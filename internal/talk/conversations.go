@@ -126,7 +126,7 @@ func (s *Service) createGroup(ctx context.Context, p Person, n NewRoom, members 
 func (s *Service) NoteToSelf(ctx context.Context, p Person) (int64, error) {
 	key := "self:" + strconv.FormatInt(p.ID, 10)
 	q := store.New(s.d.Pool)
-	if id, err := q.TalkDirectRoom(ctx, &key); err == nil {
+	if id, err := q.TalkKeyedRoom(ctx, &key); err == nil {
 		// Opened again: back in the list if the person had hidden it.
 		return id, s.unhide(ctx, p, id)
 	} else if !db.NotFound(err) {
@@ -142,7 +142,7 @@ func (s *Service) NoteToSelf(ctx context.Context, p Person) (int64, error) {
 	})
 	if db.NotFound(err) {
 		// Made in another tab at the same moment: theirs is the room.
-		return q.TalkDirectRoom(ctx, &key)
+		return q.TalkKeyedRoom(ctx, &key)
 	}
 	if err != nil {
 		return 0, err

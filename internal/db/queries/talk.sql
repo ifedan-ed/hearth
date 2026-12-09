@@ -55,8 +55,16 @@ SELECT id, name, gen FROM talk_rooms WHERE file_id = $1 FOR UPDATE;
 INSERT INTO talk_rooms (kind, name, file_id, created_by, members) VALUES ('file', $1, $2, $3, 1)
 ON CONFLICT (file_id) DO NOTHING RETURNING id;
 
--- name: TalkDirectRoom :one
+-- A room by its key: the person's Note to self ('self:<id>').
+-- name: TalkKeyedRoom :one
 SELECT id FROM talk_rooms WHERE direct_key = $1;
+
+-- A pair's direct rooms, at most one of each kind (low and high: the
+-- pair's ids as text, lower first). Reaches talk_rooms_direct_pair_kind,
+-- whose expressions and condition these are (migration 00217).
+-- name: TalkDirectRooms :many
+SELECT id, standard FROM talk_rooms
+WHERE kind = 'direct' AND split_part(direct_key, ':', 1) = @low::text AND split_part(direct_key, ':', 2) = @high::text;
 
 -- name: TalkAddMember :exec
 INSERT INTO talk_members (room_id, user_id, role, read_seq) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING;

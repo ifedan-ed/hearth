@@ -228,7 +228,7 @@ function RoomList({ rooms, status, error, selected, threads, onNew }: {
       ) : (
         <div ref={box} className="talk-list" role="list" aria-label="Chats">
           <div style={{ height: win.padTop }} />
-          {shown.slice(win.start, win.end).map((r) => <RoomRow key={r.id} r={r} active={r.id === selected} />)}
+          {shown.slice(win.start, win.end).map((r) => <RoomRow key={r.id} r={r} active={r.id === selected} twin={!!r.peer && rooms.some((o) => o !== r && o.peer?.user === r.peer!.user)} />)}
           <div style={{ height: win.padBottom }} />
         </div>
       )}
@@ -253,7 +253,12 @@ function ListSkeleton() {
 
 // RoomRow is one chat in the list: its picture, name, time, last line and
 // unread count. Memoised: a message elsewhere does not redraw it.
-const RoomRow = memo(function RoomRow({ r, active }: { r: Room; active: boolean }) {
+// twin: the person has a second direct chat with the same person, of the
+// other kind (decisions.md, "Two direct chats per pair"); both rows then
+// carry their kind's mark, so the two of one name read apart. A Standard
+// chat is marked in any case.
+const RoomRow = memo(function RoomRow({ r, active, twin }: { r: Room; active: boolean; twin: boolean }) {
+  const kind = r.standard ? 'Standard' : twin ? 'Encrypted' : ''
   const name = roomName(r)
   const preview = usePlainText(r.preview)
   const line = r.typing.length ? typingLine(r) : r.waiting ? 'Waiting for a member to share the keys' : preview ? `${r.previewMine ? 'You: ' : ''}${preview}` : ''
@@ -263,7 +268,7 @@ const RoomRow = memo(function RoomRow({ r, active }: { r: Room; active: boolean 
       <span className="talk-row-text">
         <span className="talk-row-top">
           <span className="talk-row-name">{name}</span>
-          {r.standard && <span className="talk-kind-mark" title="Standard"><Icon name="lockOpen" size={14} label="Standard" /></span>}
+          {kind && <span className="talk-kind-mark" title={kind}><Icon name={r.standard ? 'lockOpen' : 'lock'} size={14} label={kind} /></span>}
           {r.favourite && <Icon name="starFilled" size={14} />}
           {r.muted && <span className="talk-muted-mark" title="Muted"><Icon name="bellOff" size={14} label="Muted" /></span>}
           {r.last && <time className="talk-row-time" dateTime={r.lastAt}>{shortTime(r.lastAt)}</time>}

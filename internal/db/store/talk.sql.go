@@ -325,15 +325,42 @@ func (q *Queries) TalkDeleteRequest(ctx context.Context, arg TalkDeleteRequestPa
 	return err
 }
 
-const talkDirectRoom = `-- name: TalkDirectRoom :one
-SELECT id FROM talk_rooms WHERE direct_key = $1
+const talkDirectRooms = `-- name: TalkDirectRooms :many
+SELECT id, standard FROM talk_rooms
+WHERE kind = 'direct' AND split_part(direct_key, ':', 1) = $1::text AND split_part(direct_key, ':', 2) = $2::text
 `
 
-func (q *Queries) TalkDirectRoom(ctx context.Context, directKey *string) (int64, error) {
-	row := q.db.QueryRow(ctx, talkDirectRoom, directKey)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
+type TalkDirectRoomsParams struct {
+	Low  string
+	High string
+}
+
+type TalkDirectRoomsRow struct {
+	ID       int64
+	Standard bool
+}
+
+// A pair's direct rooms, at most one of each kind (low and high: the
+// pair's ids as text, lower first). Reaches talk_rooms_direct_pair_kind,
+// whose expressions and condition these are (migration 00217).
+func (q *Queries) TalkDirectRooms(ctx context.Context, arg TalkDirectRoomsParams) ([]TalkDirectRoomsRow, error) {
+	rows, err := q.db.Query(ctx, talkDirectRooms, arg.Low, arg.High)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkDirectRoomsRow{}
+	for rows.Next() {
+		var i TalkDirectRoomsRow
+		if err := rows.Scan(&i.ID, &i.Standard); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const talkFileRoom = `-- name: TalkFileRoom :one
@@ -759,6 +786,18 @@ func (q *Queries) TalkKeepsSealedCopy(ctx context.Context, userID int64) (bool, 
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const talkKeyedRoom = `-- name: TalkKeyedRoom :one
+SELECT id FROM talk_rooms WHERE direct_key = $1
+`
+
+// A room by its key: the person's Note to self ('self:<id>').
+func (q *Queries) TalkKeyedRoom(ctx context.Context, directKey *string) (int64, error) {
+	row := q.db.QueryRow(ctx, talkKeyedRoom, directKey)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const talkMarkRead = `-- name: TalkMarkRead :one

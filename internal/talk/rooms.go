@@ -3,16 +3,16 @@ package talk
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 )
 
-// Rooms and their members. A room is direct (two people, one room per
-// pair) or a group (named, with an owner). Making a room needs no keys:
+// Rooms and their members. A room is direct (two people; one Standard
+// and one Encrypted room per pair at most) or a group (named, with an owner). Making a room needs no keys:
 // the first message's sender makes generation 1 (rotate is set on a new
 // room), so a room can be started with people who have not opened Talk.
 
@@ -60,17 +60,61 @@ func (n NewRoom) standardOf() bool {
 	return StandardByDefault(n.Kind)
 }
 
-// directKey is the one key of a pair's direct room.
+// A pair's direct rooms: at most one of each kind, Standard and
+// Encrypted (Maintainer, 2026-12-09), held by the unique index
+// talk_rooms_direct_pair_kind on the pair and the kind. Their keys
+// (direct_key, itself unique, which Note to self's ON CONFLICT needs):
+// the pair's first chat is "<low>:<high>", the key one chat per pair
+// had before, so a release from before both kinds still finds it; a
+// second chat, of the other kind, has its kind after the pair.
+
+// directKey is the key of a pair's first direct room.
 func directKey(a, b int64) string {
+	low, high := pair(a, b)
+	return low + ":" + high
+}
+
+// pair is the two ids as text, lower first: the first two fields of
+// every key of the pair's direct rooms.
+func pair(a, b int64) (low, high string) {
 	if a > b {
 		a, b = b, a
 	}
-	return fmt.Sprintf("%d:%d", a, b)
+	return strconv.FormatInt(a, 10), strconv.FormatInt(b, 10)
+}
+
+// secondKey is the key of a pair's second direct room, of kind standard.
+func secondKey(a, b int64, standard bool) string {
+	if standard {
+		return directKey(a, b) + ":standard"
+	}
+	return directKey(a, b) + ":encrypted"
+}
+
+// pickDirect is the pair's room that a request for a direct chat means
+// (decisions.md, "Two direct chats per pair"): the one of the kind asked
+// for; with no kind asked, the one that exists, Standard first. False:
+// none fits, so one is made.
+func pickDirect(rooms []store.TalkDirectRoomsRow, want *bool) (int64, bool) {
+	var found *store.TalkDirectRoomsRow
+	for i, r := range rooms {
+		switch {
+		case want != nil && r.Standard == *want:
+			return r.ID, true
+		case want == nil && (found == nil || r.Standard):
+			found = &rooms[i]
+		}
+	}
+	if found == nil {
+		return 0, false
+	}
+	return found.ID, true
 }
 
 // CreateRoom makes a room with the person as owner: a direct room (one
-// per pair; one that exists already is given back as it is) or a group,
-// which may start with the person alone (conversations.go).
+// of each kind per pair; one that exists already is given back as it
+// is, pickDirect) or a group, which may start with the person alone
+// (conversations.go).
 func (s *Service) CreateRoom(ctx context.Context, p Person, n NewRoom) (int64, error) {
 	members := slices.DeleteFunc(slices.Compact(slices.Sorted(slices.Values(n.Members))), func(id int64) bool { return id == p.ID })
 	switch {
@@ -91,16 +135,50 @@ func (s *Service) CreateRoom(ctx context.Context, p Person, n NewRoom) (int64, e
 	if n.Kind == "group" {
 		return s.createGroup(ctx, p, n, members)
 	}
-	dk := directKey(p.ID, members[0])
-	if id, err := q.TalkDirectRoom(ctx, &dk); err == nil {
-		// Started again: back in the person's list if they had hidden it.
-		return id, s.unhide(ctx, p, id)
-	} else if !db.NotFound(err) {
-		return 0, err
+	return s.openDirect(ctx, p, members[0], n)
+}
+
+// openDirect gives the pair's direct room that n means, making it when
+// there is none. Two starts at once (both people, or two tabs) race on
+// the keys' and the index's uniqueness: the one that lost looks again
+// and finds the winner's room, or, when the winner made the other kind,
+// makes its own as the pair's second.
+func (s *Service) openDirect(ctx context.Context, p Person, peer int64, n NewRoom) (int64, error) {
+	q := store.New(s.d.Pool)
+	low, high := pair(p.ID, peer)
+	for try := 0; ; try++ {
+		rooms, err := q.TalkDirectRooms(ctx, store.TalkDirectRoomsParams{Low: low, High: high})
+		if err != nil {
+			return 0, err
+		}
+		if id, ok := pickDirect(rooms, n.Standard); ok {
+			// Started again: back in the person's list if they had hidden it.
+			return id, s.unhide(ctx, p, id)
+		}
+		standard := n.standardOf()
+		key := directKey(p.ID, peer)
+		if len(rooms) > 0 {
+			key = secondKey(p.ID, peer, standard)
+		}
+		id, err := s.makeDirect(ctx, p, peer, key, standard)
+		// Two lookups and a lost race at most: past that, something
+		// other than a race is wrong, and it is said.
+		if db.IsUniqueViolation(err) && try < 2 {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		s.publish(ctx, []int64{peer, p.ID}, event{T: "room", Room: id})
+		return id, nil
 	}
+}
+
+// makeDirect makes a direct room under key with its two members.
+func (s *Service) makeDirect(ctx context.Context, p Person, peer int64, key string, standard bool) (int64, error) {
 	var id int64
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-		r, err := q.TalkCreateRoom(ctx, store.TalkCreateRoomParams{Kind: "direct", DirectKey: &dk, CreatedBy: &p.ID, Members: 2, Standard: n.standardOf()})
+		r, err := q.TalkCreateRoom(ctx, store.TalkCreateRoomParams{Kind: "direct", DirectKey: &key, CreatedBy: &p.ID, Members: 2, Standard: standard})
 		if err != nil {
 			return err
 		}
@@ -108,17 +186,9 @@ func (s *Service) CreateRoom(ctx context.Context, p Person, n NewRoom) (int64, e
 		if err := q.TalkAddMember(ctx, store.TalkAddMemberParams{RoomID: id, UserID: p.ID, Role: "owner"}); err != nil {
 			return err
 		}
-		return q.TalkAddMember(ctx, store.TalkAddMemberParams{RoomID: id, UserID: members[0], Role: "member"})
+		return q.TalkAddMember(ctx, store.TalkAddMemberParams{RoomID: id, UserID: peer, Role: "member"})
 	})
-	if db.IsUniqueViolation(err) {
-		// Both people started the same direct room at once: one won.
-		return q.TalkDirectRoom(ctx, &dk)
-	}
-	if err != nil {
-		return 0, err
-	}
-	s.publish(ctx, append(members, p.ID), event{T: "room", Room: id})
-	return id, nil
+	return id, err
 }
 
 // Member is one member as a room's details show them.

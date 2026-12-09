@@ -47,6 +47,12 @@ When you start a chat or a conversation, Kind chooses Encrypted or
 Standard. A direct chat starts as Encrypted, and a group or a
 conversation as Standard. The kind cannot be changed later.
 
+You can have two direct chats with the same person, one Encrypted and
+one Standard. Start a New chat with the person and choose the Kind:
+the chat of that kind opens, and it is made the first time. In the
+chat list both show the person's name; the Standard one has an open
+lock and the Encrypted one a closed lock.
+
 To narrow the list to the chats that match, type in Search chats above
 it. Messages that match in your Standard chats are listed above the
 chats; select one to open its chat.
@@ -180,8 +186,8 @@ out of your list:
 The chat leaves your list on every device you use. Nothing is deleted,
 and the other person's list does not change. The chat comes back by
 itself with the next message written in it or a call in it. To open it
-sooner, start a New chat with the same person, or choose Note to self
-in New.
+sooner, start a New chat with the same person and the chat's Kind, or
+choose Note to self in New.
 
 ## Replying in a thread
 

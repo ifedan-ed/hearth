@@ -216,3 +216,78 @@ test('an Encrypted chat stays Encrypted whatever the server says', async ({ brow
 
   await Promise.all([ada.ctx.close(), ben.ctx.close()])
 })
+
+// Two direct chats with one person, one of each kind (decisions.md, "Two
+// direct chats per pair"): New chat with the same person opens the chat
+// of the kind chosen, making it the first time; the list shows both
+// under the person's name, the Standard one with the open lock and the
+// Encrypted one with the closed lock, and so does the other person's.
+// Screenshots td1-td3.
+test('a Standard and an Encrypted chat with the same person', async ({ browser, baseURL }, info) => {
+  test.setTimeout(120_000)
+  const a = unique(info, 'dka')
+  const b = unique(info, 'dkb')
+  const adaName = `Ada ${a}`
+  const benName = `Ben ${b}`
+  await makeUser(baseURL!, a, { displayName: adaName })
+  await makeUser(baseURL!, b, { displayName: benName })
+  const ada = await person(browser, info, a)
+  await openTalk(ada.page)
+  const head = ada.page.locator('.talk-room-head')
+  const chatWithBen = async (kind: 'Encrypted' | 'Standard') => {
+    if (isPhone(info) && await ada.page.getByRole('button', { name: 'Back to chats' }).isVisible()) {
+      await ada.page.getByRole('button', { name: 'Back to chats' }).click()
+    }
+    await newFrom(ada.page, 'New chat')
+    const dlg = ada.page.getByRole('dialog', { name: 'New chat' })
+    await dlg.getByLabel('Find people').fill(b)
+    await dlg.getByRole('option').filter({ hasText: benName }).getByRole('button').click()
+    await dlg.getByRole('tab', { name: kind }).click()
+    await expect(dlg.getByRole('tab', { name: kind })).toHaveAttribute('aria-selected', 'true')
+    await dlg.getByRole('button', { name: 'Start' }).click()
+    await expect(dlg).toBeHidden()
+    await expect(head.getByRole('heading', { name: benName, level: 1 })).toBeVisible()
+    return Number(new URL(ada.page.url()).pathname.split('/').pop())
+  }
+
+  const sealed = await chatWithBen('Encrypted')
+  await expect(head.getByRole('img', { name: 'Standard' })).toHaveCount(0)
+  await say(ada.page, info, 'Only for us')
+  await expect(ada.page.locator('.talk-msg').filter({ hasText: 'Only for us' })).toBeVisible()
+
+  const open = await chatWithBen('Standard')
+  expect(open).not.toBe(sealed)
+  await expect(head.getByRole('img', { name: 'Standard' })).toBeVisible()
+  await say(ada.page, info, 'Searchable plans')
+  await expect(ada.page.locator('.talk-msg').filter({ hasText: 'Searchable plans' })).toBeVisible()
+  await expect(ada.page.locator('.talk-msg').filter({ hasText: 'Only for us' })).toHaveCount(0)
+  await shot(ada.page, info, 'td1-standard-beside-encrypted')
+
+  // Asked again: the chat of that kind, not a third.
+  expect(await chatWithBen('Encrypted')).toBe(sealed)
+  await expect(head.getByRole('img', { name: 'Standard' })).toHaveCount(0)
+  await expect(ada.page.locator('.talk-msg').filter({ hasText: 'Only for us' })).toBeVisible()
+  expect(await chatWithBen('Standard')).toBe(open)
+
+  // The list: both under Ben's name, each with its kind's mark.
+  if (isPhone(info)) await ada.page.getByRole('button', { name: 'Back to chats' }).click()
+  const list = ada.page.getByRole('list', { name: 'Chats' })
+  const rows = list.getByRole('listitem').filter({ hasText: benName })
+  await expect(rows).toHaveCount(2)
+  await expect(list.locator(`a[href="/talk/r/${open}"]`).getByRole('img', { name: 'Standard' })).toBeVisible()
+  await expect(list.locator(`a[href="/talk/r/${sealed}"]`).getByRole('img', { name: 'Encrypted' })).toBeVisible()
+  await shot(ada.page, info, 'td2-list-both-kinds')
+
+  // Ben sees the same two chats with Ada, each with its own message.
+  const ben = await person(browser, info, b)
+  await openTalk(ben.page)
+  const benList = ben.page.getByRole('list', { name: 'Chats' })
+  await expect(benList.getByRole('listitem').filter({ hasText: adaName })).toHaveCount(2)
+  await expect(benList.locator(`a[href="/talk/r/${open}"]`).getByRole('img', { name: 'Standard' })).toBeVisible()
+  await expect(benList.locator(`a[href="/talk/r/${sealed}"]`).getByRole('img', { name: 'Encrypted' })).toBeVisible()
+  await shot(ben.page, info, 'td3-other-side')
+  await benList.locator(`a[href="/talk/r/${sealed}"]`).click()
+  await expect(ben.page.locator('.talk-msg').filter({ hasText: 'Only for us' })).toBeVisible({ timeout: 15_000 })
+
+  await Promise.all([ada.ctx.close(), ben.ctx.close()])
+})

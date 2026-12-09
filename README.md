@@ -955,7 +955,8 @@ not been reviewed by an outside party yet.
 - Two kinds of chat ([plan](docs/plans/talk-standard.md)): Encrypted, as
   above, and Standard, which the server can read. Direct chats start
   Encrypted, groups and conversations Standard; the kind is chosen when
-  the chat is made and never changes. Standard chats get search across
+  the chat is made and never changes. Two people can have one direct
+  chat of each kind. Standard chats get search across
   chats on the server, full history for whoever joins, guests by link
   with no account (a name, then read and write; a new link shuts them
   out), and the Copilot answering on the server, with a Draft reply
