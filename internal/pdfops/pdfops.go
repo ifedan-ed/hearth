@@ -30,6 +30,7 @@ import (
 	"hearth/internal/files"
 	"hearth/internal/imageops"
 	"hearth/internal/ocrengine"
+	"hearth/internal/pdfdetect"
 	"hearth/internal/pdfengine"
 )
 
@@ -175,6 +176,11 @@ func run(ctx context.Context, j *pdfengine.Job, steps ...pdfengine.Step) (*pdfen
 		// What the document's security does not allow, in Hearth's words.
 		if f, ok := permissionFault(se.Message); ok {
 			return rep, f
+		}
+		// A signature field signed already (the engine's form_set_image
+		// refuses it, by hand or with a certificate).
+		if se.Tool == "form_set_image" && strings.Contains(se.Message, " is already signed") {
+			return rep, pdfdetect.ErrSigned
 		}
 		return rep, se.Fault()
 	}

@@ -1985,6 +1985,13 @@ Verify).
   a picture only or as a certificate signature (PAdES) with your picture
   in it. The signed file replaces the original, which stays as a version,
   or is saved beside it.
+- A click inside one of the document's own empty signature fields signs
+  in that field, with a certificate or as a picture: an update appended
+  to the file, so a form that allows only filling and signing can be
+  signed, its security settings and earlier signatures untouched. A
+  field already signed (with a certificate, or with a picture, which
+  makes the field read-only), or locked by an earlier signature, is
+  refused.
 - A certificate signature, and the name, initials and text fields a
   signer fills, show their words in their own script: Yoruba with its
   dots and tones, Arabic and Hebrew (right to left), Devanagari, Chinese,
