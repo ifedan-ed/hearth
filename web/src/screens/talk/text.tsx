@@ -9,8 +9,8 @@ import { Fragment, memo, type ReactNode } from 'react'
 // A link is http, https or mailto: at a word's start, up to white space
 // or an angle bracket. Brackets belong to it only in pairs
 // (".../Rust_(language)" is whole; the ")" of a sentence's own brackets
-// ends it), and the stop or comma after it does not.
-const LINK = /\b(?:https?:\/\/|mailto:)(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!?'"]|\([^\s<>()]*\))/gi
+// ends it), and the stop, comma or shortcut's mark after it does not.
+const LINK = /\b(?:https?:\/\/|mailto:)(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!?'"*_~`]|\([^\s<>()]*\))/gi
 // An underscore inside a word (snake_case) is never italic's mark.
 const INLINE = /(`[^`\n]+`|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^*\n]+\*|(?<!\w)_[^_\n]+_(?!\w))/g
 
@@ -23,14 +23,14 @@ function inline(s: string, key: string): ReactNode[] {
   let n = 0
   // words draws text with its links. LINK matches http, https and
   // mailto: addresses only, so nothing else (a javascript: address) can
-  // become a link. A mailto: link opens Hearth's composer
-  // (lib/mailtoLinks.ts).
+  // become a link. A mailto: link (the one kind that starts with "m")
+  // opens Hearth's composer (lib/mailtoLinks.ts), in this tab.
   const words = (t: string, k: string) => t.split('\ue000').flatMap((w, i) => {
     const l = i && held[n++]
-    return l ? [<a key={k + i} href={l} target={/^mailto:/i.test(l) ? undefined : '_blank'} rel="noopener noreferrer">{l}</a>, w] : [w]
+    return l ? [<a key={k + i} href={l} target={/^m/i.test(l) ? undefined : '_blank'} rel="noopener noreferrer">{l}</a>, w] : [w]
   })
   return s.replace(LINK, (l) => (held.push(l), '\ue000')).split(INLINE).map((part, i) => {
-    const k = `${key}i${i}`
+    const k = key + 'i' + i
     if (i % 2 === 0) return words(part, k)
     // An address inside code is its characters.
     if (part[0] === '`') return <code key={k}>{part.slice(1, -1).replace(/\ue000/g, () => held[n++]!)}</code>
