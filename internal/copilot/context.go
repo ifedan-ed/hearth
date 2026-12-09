@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"hearth/internal/copilot/tool"
-	daytool "hearth/internal/copilot/tools/day"
 	"hearth/internal/db/store"
 )
 
@@ -104,32 +103,6 @@ func (c personContext) lines() string {
 		}
 	}
 	return b.String()
-}
-
-// talkChats are my_day's unread chats (tools/day): the person's own
-// memberships' counts, read from Talk's tables.
-type talkChats struct{ q *store.Queries }
-
-// UnreadChats lists the person's chats with unread messages.
-func (t talkChats) UnreadChats(ctx context.Context, userID int64, limit int) ([]daytool.Chat, error) {
-	rows, err := t.q.TalkUnreadChats(ctx, store.TalkUnreadChatsParams{UserID: userID, Limit: int32(limit)})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]daytool.Chat, 0, len(rows))
-	for _, r := range rows {
-		name := r.Name
-		if r.Kind == "direct" {
-			if name = r.PeerDisplayName; name == "" {
-				name = r.PeerUsername
-			}
-		}
-		if strings.TrimSpace(name) == "" {
-			name = "Chat"
-		}
-		out = append(out, daytool.Chat{ID: r.ID, Name: name, Unread: r.Unread})
-	}
-	return out, nil
 }
 
 // memoryStore is update_memory's store (tools/memory): the person's row,
