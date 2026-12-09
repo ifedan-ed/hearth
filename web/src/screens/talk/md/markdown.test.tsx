@@ -178,7 +178,8 @@ describe('messages written to attack the reader', () => {
       const t0 = performance.now()
       const host = draw(text)
       expect(performance.now() - t0, text.slice(0, 20)).toBeLessThan(3000)
-      expect(host.textContent!.length).toBeGreaterThan(0)
+      // Drawn, whatever it came to (a fence of 30,000 backticks is an empty block of code).
+      expect(host.querySelector('.talk-md'), text.slice(0, 20)).not.toBeNull()
     }
   })
 })
