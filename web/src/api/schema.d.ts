@@ -21311,6 +21311,9 @@ export interface components {
             pages: number;
             path: string;
             readOnlyReason?: string;
+            restricted?: {
+                [key: string]: string;
+            };
             /** Format: int64 */
             signatures: number;
             /** Format: int64 */
@@ -21401,7 +21404,7 @@ export interface components {
             mark?: components["schemas"]["PDFStamp"];
             name?: string;
             /** @enum {string} */
-            op: "rotate" | "delete" | "move" | "blank" | "insert" | "edit_block" | "image" | "add_text" | "add_image" | "add_field" | "field_props" | "field_rules" | "delete_field" | "note" | "stamp" | "flatten" | "watermark" | "header_footer" | "remove_marks" | "crop" | "reverse" | "set_info" | "bookmark" | "attach" | "detach" | "remove" | "turn" | "fit";
+            op: "rotate" | "delete" | "move" | "blank" | "insert" | "edit_block" | "image" | "add_text" | "add_image" | "add_field" | "field_props" | "field_rules" | "delete_field" | "sign_field" | "note" | "stamp" | "flatten" | "watermark" | "header_footer" | "remove_marks" | "crop" | "reverse" | "set_info" | "bookmark" | "attach" | "detach" | "remove" | "turn" | "fit";
             options?: string[];
             /** Format: int64 */
             page?: number;
@@ -53479,6 +53482,37 @@ export interface operations {
             };
         };
     };
+    "signing-request-finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignRequest"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "signing-request-hold": {
         parameters: {
             query?: never;
@@ -53611,42 +53645,6 @@ export interface operations {
             };
         };
     };
-    "signing-request-assign": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-                signer: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NewRequestSigner"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SignRequest"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     "signing-request-placeholder-remove": {
         parameters: {
             query?: never;
@@ -53679,16 +53677,21 @@ export interface operations {
             };
         };
     };
-    "signing-request-finish": {
+    "signing-request-assign": {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 id: number;
+                signer: number;
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewRequestSigner"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

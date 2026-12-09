@@ -45,6 +45,8 @@ describe('steps', () => {
     } as unknown as Needs
     const got = steps(n)
     expect(got.map((s) => s.key)).toEqual(['s:Signature 1', 's:Signature 2', 'f:Name 1', 'f:Deg 1', 'f:Date 1', 'f:Name 2', 'f:Deg 2', 'f:Date 2'])
+    // A signature field's place names its field (signed in the field).
+    expect(got.filter((s) => s.kind === 'place').map((s) => s.kind === 'place' && s.field)).toEqual(['Signature 1', 'Signature 2'])
     expect(got.filter((s) => s.kind === 'place').every((s) => s.key.startsWith('s:'))).toBe(true)
   })
 
@@ -56,6 +58,7 @@ describe('steps', () => {
 describe('handStep', () => {
   it('centres the place on the point, inside the page', () => {
     expect(handStep('h:1', 'signature', { page: 1, x: 300, y: 400 }, { width: 612, height: 792 }).box).toEqual([220, 380, 380, 420])
+    expect(handStep('h:1', 'signature', { page: 1, x: 300, y: 400 }, { width: 612, height: 792 })).not.toHaveProperty('field')
     expect(handStep('h:2', 'initials', { page: 3, x: 2, y: 790 }, { width: 612, height: 792 })).toMatchObject({ page: 3, box: [0, 762, 60, 792], place: 'initials', required: false })
   })
 })

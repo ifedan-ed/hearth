@@ -7,14 +7,21 @@
 // fields and empty signature fields, nothing guessed from its printed
 // lines. Fields are filled in pdf.js's own form widgets (each focused in
 // turn, so a phone's keyboard opens on it); a signature field gets the
-// person's signature, chosen here. Add puts a signature, initials or
-// text anywhere by hand; marks (a tick, a cross, a dot: marks.ts) go
-// anywhere the same way, for a box the form prints without a field. What
-// is placed shows over the page until Done, which saves the form values
-// (pdf.js) and then places everything else in one change on the server
-// (internal/pdfops add_image and add_text, an incremental update: the
-// page keeps its structure). Every place can be moved, resized or
-// removed.
+// person's signature, chosen here, put into the field itself (sign_field:
+// filling the field, never a drawing over it). Add puts a signature,
+// initials or text anywhere by hand; marks (a tick, a cross, a dot:
+// marks.ts) go anywhere the same way, for a box the form prints without a
+// field. What is placed shows over the page until Done, which saves the
+// form values (pdf.js) and then makes everything else in one change on
+// the server (internal/pdfops sign_field, add_image and add_text, an
+// incremental update: the page keeps its structure). What was put on a
+// page by hand can be moved, resized or removed.
+//
+// A PDF's own security settings (Workspace.tsx) are kept to per kind:
+// a form locked against changes very often still allows filling and
+// signing its fields, which then work as on any form, while what is
+// drawn onto its pages (marks, Add) is switched off with the reason; one
+// that allows no filling says so in the bar, and the guide never starts.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { currentBoot } from '../../lib/boot'
 import { Icon } from '../../ui/icons'
@@ -26,6 +33,7 @@ import { base64Of, markURL, sapi } from '../signing/sapi'
 import type { PDFOp } from './api'
 import { handStep, steps as order, summary, today, type Needs, type Step } from './needs'
 import type { Shape } from './Overlay'
+import { off, reasonFor, type Restricted } from './Workspace'
 import { clearOf, markAt, markKinds, markPicture, type Mark, type MarkKind } from './marks'
 import { scaleOf, visibleCentre, type Box, type Surface } from './viewer'
 
@@ -33,6 +41,8 @@ type Props = {
   needs: Needs
   surface: Surface
   canEdit: boolean
+  // restricted: what the PDF's own security settings refuse.
+  restricted: Restricted
   // dirty: pdf.js holds form values not saved yet.
   dirty: boolean
   save: () => Promise<void>
@@ -44,7 +54,11 @@ type Props = {
 // Placed is what a place will get on Done: the change and its preview.
 type Placed = { op: PDFOp; preview: { text?: string; image?: string } }
 
-export default function FillSign({ needs, surface, canEdit, dirty, save, edit, setShapes, onDone }: Props) {
+export default function FillSign({ needs, surface, canEdit, restricted, dirty, save, edit, setShapes, onDone }: Props) {
+  // Filling and signing the form's own fields, and drawing onto its
+  // pages, are permissions of their own.
+  const noFill = reasonFor(restricted, 'fill') || reasonFor(restricted, 'sign')
+  const noPlace = reasonFor(restricted, 'place')
   const [active, setActive] = useState(false)
   const [closed, setClosed] = useState(false)
   const [skipped, setSkipped] = useState<Set<string>>(new Set())
@@ -90,7 +104,9 @@ export default function FillSign({ needs, surface, canEdit, dirty, save, edit, s
       return {
         key: 'fs:' + s.key, page: s.page, box: boxOf(s), kind: p ? 'placed' : 'place', label: s.kind === 'place' ? placeWords[s.place] : '',
         onClick: () => setAt(all.indexOf(s)),
-        onMove: here ? (b: Box) => setBoxes((cur) => ({ ...cur, [s.key]: b })) : undefined,
+        // A signature field is where the form put it; only what was put
+        // on the page by hand moves.
+        onMove: here && !(s.kind === 'place' && s.field) ? (b: Box) => setBoxes((cur) => ({ ...cur, [s.key]: b })) : undefined,
         children: p ? (p.preview.image ? <img src={p.preview.image} alt="" /> : <span>{p.preview.text}</span>) : here ? <span className="pdf-place-label">{placeWords[s.kind === 'place' ? s.place : 'text']}</span> : null,
       }
     })])
@@ -183,8 +199,8 @@ export default function FillSign({ needs, surface, canEdit, dirty, save, edit, s
     return (
       <div className="pdf-needs" role="status">
         <Icon name="signature" size={20} />
-        <span>{text}</span>
-        {canEdit && <Button kind="primary" onClick={() => { setActive(true); setAt(0) }}>Fill & Sign</Button>}
+        <span>{noFill || text}</span>
+        {canEdit && !noFill && <Button kind="primary" onClick={() => { setActive(true); setAt(0) }}>Fill & Sign</Button>}
         <IconButton icon="x" label="Close" onClick={() => setClosed(true)} />
       </div>
     )
@@ -210,13 +226,13 @@ export default function FillSign({ needs, surface, canEdit, dirty, save, edit, s
         )}
         <Button icon="chevronDown" disabled={at >= n - 1} onClick={() => setAt(at + 1)} aria-label="Next">Next</Button>
         <span className="pdf-guide-marks" role="group" aria-label="Marks">
-          {markKinds.map((k) => <IconButton key={k.kind} icon={k.icon} label={k.label} onClick={() => addMark(k.kind)} />)}
+          {markKinds.map((k) => <IconButton key={k.kind} icon={k.icon} label={k.label} onClick={() => addMark(k.kind)} {...off(noPlace)} />)}
           {picked && <IconButton icon="trash" label="Remove mark" onClick={() => removeMark(picked)} />}
         </span>
         <Button icon="plus" aria-label="Add" aria-haspopup="menu" aria-expanded={!!adding} onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect()
           setAdding({ x: r.left, y: r.bottom + 4 })
-        }}>Add</Button>
+        }} {...off(noPlace)}>Add</Button>
         <Button kind="primary" busy={busy} onClick={() => void finish()}>Done</Button>
         <IconButton icon="x" label="Leave Fill & Sign" className="icon-btn pdf-guide-leave" onClick={() => setActive(false)} />
       </div>
@@ -247,6 +263,8 @@ function fieldWords(s: Extract<Step, { kind: 'field' }>) {
 
 // fitOp moves a change to where its place ended up (moved or resized).
 function fitOp(op: PDFOp, b: Box): PDFOp {
+  // (A signature in a signature field goes where the field is.)
+  if (op.op === 'sign_field') return op
   if (op.op === 'add_image') return { ...op, rect: [...b] }
   const size = textSize(b, op.text ?? '')
   return { ...op, point: [b[0] + 2, b[3] - size - 2], size }
@@ -266,7 +284,9 @@ function PlaceDialog({ step, box, onClose, onPlace }: { step: Extract<Step, { ki
   return (
     <Dialog open title={placeWords[step.place]} onClose={onClose}>
       {picture ? <PictureChoice role={step.place === 'initials' ? 'initials' : 'signature'} onPick={async (png, url) => {
-        onPlace({ op: { op: 'add_image', page: step.page, rect: [...box], png }, preview: { image: url } })
+        // The form's own signature field takes the signature itself; a
+        // place put by hand gets it drawn onto the page.
+        onPlace({ op: step.field ? { op: 'sign_field', field: step.field, png } : { op: 'add_image', page: step.page, rect: [...box], png }, preview: { image: url } })
       }} /> : <TextChoice initial={step.place === 'date' ? today() : step.place === 'name' ? currentBoot()?.user?.displayName ?? '' : ''} onPick={(text) => {
         const size = textSize(box, text)
         onPlace({ op: { op: 'add_text', page: step.page, point: [box[0] + 2, box[3] - size - 2], text, size }, preview: { text } })

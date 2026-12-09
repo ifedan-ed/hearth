@@ -8,7 +8,9 @@
 // hand, and initials below it); no bar for a flat form or a scan; the Files mark and "Needs my
 // signature" for a signature field; and a signing request whose fields
 // are placed for two signers from the layout, then moved, given to the
-// other signer and removed (the sender's own suggestions, kept).
+// other signer and removed (the sender's own suggestions, kept); and a
+// form locked by its own security settings, filled and signed in its
+// fields, with what the settings refuse switched off beforehand.
 //
 // Fixtures (all US government works, public domain): fw9.pdf (IRS Form
 // W-9: fields, and a flat signature line), flat-form.pdf (CIA's FOIA
@@ -39,6 +41,12 @@ async function person(page: Page, info: TestInfo, baseURL: string, base: string)
       const r = await ctx.put(`/api/v1/files/content?path=${encodeURIComponent(path)}`, { data, headers: h })
       expect(r.status(), await r.text()).toBeLessThan(300)
       return (await r.json()).id as number
+    },
+    // bytes downloads a file's content by its path.
+    bytes: async (path: string) => {
+      const r = await ctx.get(`/api/v1/files/content?path=${encodeURIComponent(path)}`)
+      expect(r.status(), path).toBe(200)
+      return r.body()
     },
     json: async (method: string, path: string, data?: unknown) => {
       const r = await ctx.fetch('/api/v1' + path, { method, data, headers: h })
@@ -209,6 +217,128 @@ test('Fill & Sign through an author form: each signature in its own field', asyn
   await shot(page, info, 'pdf-detect-rows-placed')
   await g.getByRole('button', { name: 'Done' }).click()
   await expect(page.getByText('Saved').first()).toBeVisible({ timeout: 60_000 })
+})
+
+// lockedForm makes a form (a name, a tick box, a signature field) and a
+// protected copy of it with a permissions password and no password to
+// open: `changes` is what its security settings still allow, as Protect
+// names it. Made here, with nobody's data in it. It returns the copy's
+// id, path and bytes, and the /P flags of its /Encrypt dictionary.
+async function lockedForm(p: Awaited<ReturnType<typeof person>>, name: string, changes: string, printing: string) {
+  const made = await p.json('POST', '/pdf/new', { folder: '/', name: `${name}.pdf`, from: 'blank', pages: 1 })
+  const doc = await p.json('GET', `/pdf/${made.id}`)
+  await p.json('POST', `/pdf/${made.id}/edit`, { etag: doc.etag, ops: [
+    { op: 'add_text', page: 1, point: [72, 126], text: 'Name', size: 11 },
+    { op: 'add_field', page: 1, type: 'text', rect: [150, 120, 400, 142], name: 'Name' },
+    { op: 'add_text', page: 1, point: [72, 173], text: 'I agree', size: 11 },
+    { op: 'add_field', page: 1, type: 'checkbox', rect: [150, 170, 164, 184], name: 'Agree' },
+    { op: 'add_text', page: 1, point: [72, 240], text: 'Signature', size: 11 },
+    { op: 'add_field', page: 1, type: 'signature', rect: [150, 220, 400, 270], name: 'Signature' },
+  ] })
+  const copy = await p.json('POST', `/pdf/${made.id}/protect`, { owner: 'owner-pw', changes, printing })
+  const bytes = await p.bytes(copy.path)
+  return { id: copy.id as number, path: copy.path as string, bytes, flags: flagsOf(bytes) }
+}
+
+// flagsOf reads /P from a PDF's /Encrypt dictionary (never itself
+// encrypted): the permission flags.
+function flagsOf(pdf: Buffer): number {
+  const text = pdf.toString('latin1')
+  const at = text.lastIndexOf('/Standard')
+  const m = /\/P\s+(-?\d+)\b/.exec(text.slice(Math.max(0, at - 600), at + 900))
+  expect(m, 'the file has an /Encrypt dictionary with /P').not.toBeNull()
+  return Number(m![1])
+}
+
+// A form its author locked against changes still allows filling in its
+// fields and signing its signature field (the PDF's permission flags,
+// ISO 32000-2 Table 22: bit 9), and that is what Fill & Sign does there:
+// the fields filled, the signature put into the signature field itself,
+// saved as an update of the same file with its security untouched. What
+// the flags do refuse (marks and anything else drawn onto the pages,
+// comments, editing) is switched off beforehand, each tool saying why
+// when pressed: never a refusal after the work (Maintainer, 2026-12-09: a
+// rental application filled in, then "the document's security settings
+// don't allow changes to the document" on Done).
+test('a locked form is filled and signed in its own fields; what its security refuses is switched off', async ({ page, baseURL }, info) => {
+  const p = await person(page, info, baseURL!, 'locked')
+  const form = await lockedForm(p, 'Application', 'fill-sign', 'high')
+  // Bit 9 (filling), not bits 4 (changes), 6 (comments) or 11 (pages).
+  const bit = (n: number) => ((form.flags >>> 0) >> (n - 1)) & 1
+  expect([bit(9), bit(4), bit(6), bit(11)]).toEqual([1, 0, 0, 0])
+  const told = (await p.json('GET', `/pdf/${form.id}`)).restricted as Record<string, string>
+  expect(Object.keys(told).sort()).toEqual(['annotate', 'content', 'copy', 'edit', 'form', 'pages', 'place'])
+
+  await openWithBar(page, form.id, /^This document has 2 fields to fill and 1 place to sign$/)
+  // The tools the file refuses keep their places, switched off; a press
+  // says why and does nothing else.
+  const tools = page.getByRole('toolbar', { name: 'PDF tools' })
+  const editText = tools.getByRole('button', { name: 'Edit text and pictures' })
+  await expect(editText).toHaveAttribute('aria-disabled', 'true')
+  // (force: Playwright itself waits for an aria-disabled button to be enabled.)
+  await editText.click({ force: true })
+  await expect(page.getByText('This PDF allows filling its form but not editing its text and pictures').first()).toBeVisible()
+  await expect(page.locator('.pdf-panel-body')).toHaveCount(0)
+  await shot(page, info, 'pdf-locked-tools')
+
+  await page.getByRole('button', { name: 'Fill & Sign' }).click()
+  const g = guide(page)
+  await expect(g).toContainText('1 of 3 · Signature')
+  // Marks and Add draw onto the page: off, with the reason.
+  for (const name of ['Add a tick', 'Add a cross', 'Add a dot', 'Add']) await expect(g.getByRole('button', { name, exact: true })).toHaveAttribute('aria-disabled', 'true')
+  await g.getByRole('button', { name: 'Add', exact: true }).click({ force: true })
+  await expect(page.getByText('This PDF allows filling its form but not adding marks, text or pictures').first()).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Signature' })).toHaveCount(0)
+  await g.getByRole('button', { name: 'Add a tick' }).click({ force: true })
+  await expect(page.locator('.pdf-shape.placed')).toHaveCount(0)
+  await shot(page, info, 'pdf-locked-guide')
+
+  // The signature goes into the form's signature field, where it is.
+  await g.getByRole('button', { name: 'Sign', exact: true }).click()
+  await draw(page)
+  await page.getByRole('dialog', { name: 'Signature' }).getByRole('button', { name: 'Use this' }).click()
+  await expect(page.locator('.pdf-shape.placed img')).toBeVisible()
+  await expect(page.locator('.pdf-shape.movable')).toHaveCount(0)
+  // Then its fields, each focused in turn.
+  await expect(g).toContainText('2 of 3 · Field')
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.annotationLayer') !== null), { timeout: 10_000 }).toBe(true)
+  await page.keyboard.type('Ada Lovelace')
+  await g.getByRole('button', { name: 'Next' }).click()
+  await expect(g).toContainText('3 of 3 · Tick box')
+  await page.locator('.annotationLayer input[type="checkbox"]').first().check()
+  await shot(page, info, 'pdf-locked-filled')
+  await g.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByText('Saved').first()).toBeVisible({ timeout: 60_000 })
+  await expect(g).toBeHidden({ timeout: 60_000 })
+  await expect(page.locator('.error-text')).toHaveCount(0)
+
+  // Saved: the values and the signature in its field, nothing left to
+  // ask for, and the file's security exactly as it was (the same flags,
+  // the same bytes with the change appended).
+  await expect.poll(async () => (await p.json('GET', `/pdf/${form.id}/needs`)).counts, { timeout: 30_000 }).toEqual({ fill: 0, sign: 0 })
+  const fields = (await p.json('GET', `/pdf/${form.id}/fields`)).fields as { name: string; value: unknown; picture?: boolean }[]
+  const field = (n: string) => fields.find((f) => f.name === n)!
+  expect(field('Name').value).toBe('Ada Lovelace')
+  expect(field('Agree').value).toBe(true)
+  expect([field('Signature').picture, field('Signature').value]).toEqual([true, null])
+  const saved = await p.bytes(form.path)
+  expect(flagsOf(saved)).toBe(form.flags)
+  expect(saved.subarray(0, form.bytes.length).equals(form.bytes), 'saved as an update of the same file').toBe(true)
+  const after = await p.json('GET', `/pdf/${form.id}`)
+  expect([after.encrypted, Object.keys(after.restricted).sort()]).toEqual([true, Object.keys(told).sort()])
+  // The bar is gone (nothing to fill or sign), the signature drawn in its field.
+  await expect(page.locator('.pdf-needs')).toHaveCount(0, { timeout: 30_000 })
+  await shot(page, info, 'pdf-locked-saved')
+
+  // A form that allows no filling at all says so in the bar, in place of
+  // Fill & Sign, and its fields take no typing.
+  const none = await lockedForm(p, 'Sealed', 'none', 'none')
+  await openWithBar(page, none.id, /^This PDF doesn't allow filling its form$/)
+  await expect(page.getByRole('button', { name: 'Fill & Sign' })).toHaveCount(0)
+  const inputs = page.locator('.page[data-page-number="1"] .annotationLayer input')
+  await expect(inputs).toHaveCount(2, { timeout: 15_000 })
+  for (const el of await inputs.all()) await expect(el).toBeDisabled()
+  await shot(page, info, 'pdf-locked-sealed')
 })
 
 test('no bar for a flat form or a scan: printed lines are not fields', async ({ page, baseURL }, info) => {

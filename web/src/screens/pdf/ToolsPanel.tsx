@@ -4,14 +4,14 @@
 // and the rest, pictures, print layouts), taking things out of it, repair,
 // and comparing it with a version or another PDF. Every tool runs on the
 // server; the long ones show how long they have been working and can be
-// cancelled (tools/kit.tsx).
+// cancelled (Workspace.tsx).
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Button, Loading } from '../../ui/ui'
 import { filesApi } from '../files/fapi'
 import { folderOf, pdfApi, size, type Comparison } from './api'
 import { PickFiles } from '../files/pick'
 import { isPdfItem } from './Pick'
-import { PanelHead, type PanelProps } from './Workspace'
+import { PanelHead, reasonFor, Refused, type PanelProps } from './Workspace'
 import { JobStatus, Tool, useJob } from './tools/kit'
 import { HeaderFooterForm, PageNumbersForm, WatermarkForm } from './tools/Marks'
 import { ProtectForm, UnprotectForm } from './tools/Security'
@@ -34,6 +34,11 @@ export default function ToolsPanel({ info, doc, apply, edit, onClose, ocr }: Pan
   }, [info.etag])
 
   const canChange = info.canEdit && info.editable
+  // Marks on the pages and taking things out change the document's
+  // content: a PDF whose own security settings refuse that shows the
+  // reason in their place (Workspace.tsx).
+  const noContent = reasonFor(info.restricted, 'content')
+  const canMark = canChange && !noContent
   const count = doc.numPages
   const marks = { job, count, path: info.path, edit }
   const tool = { id: info.id, canCreate: info.canCreate }
@@ -45,7 +50,8 @@ export default function ToolsPanel({ info, doc, apply, edit, onClose, ocr }: Pan
   return (
     <div className="pdf-panel-body">
       <PanelHead title="More tools" onClose={onClose} />
-      {canChange && (
+      {canChange && <Refused reason={noContent} />}
+      {canMark && (
         <>
           <Tool id="watermark" icon="watermark" title="Watermark" {...item}><WatermarkForm {...marks} /></Tool>
           <Tool id="header" icon="text" title="Header and footer" {...item}><HeaderFooterForm {...marks} /></Tool>
@@ -99,12 +105,8 @@ export default function ToolsPanel({ info, doc, apply, edit, onClose, ocr }: Pan
       <Tool id="export" icon="exportFile" title="Export" {...item}><ExportForm job={job} {...tool} /></Tool>
       <Tool id="images" icon="image" title="Pages to pictures" {...item}><ImagesForm job={job} count={count} {...tool} /></Tool>
       <Tool id="layout" icon="print" title="Print layout" {...item}><LayoutForm job={job} {...tool} /></Tool>
-      {canChange && (
-        <>
-          <Tool id="sanitize" icon="hidden" title="Remove comments and hidden data" {...item}><SanitizeForm job={job} id={info.id} etag={info.etag} edit={edit} /></Tool>
-          <Tool id="repair" icon="repair" title="Repair" {...item}><RepairForm job={job} id={info.id} apply={apply} /></Tool>
-        </>
-      )}
+      {canMark && <Tool id="sanitize" icon="hidden" title="Remove comments and hidden data" {...item}><SanitizeForm job={job} id={info.id} etag={info.etag} edit={edit} /></Tool>}
+      {canChange && <Tool id="repair" icon="repair" title="Repair" {...item}><RepairForm job={job} id={info.id} apply={apply} /></Tool>}
       <Tool id="compare" icon="compare" title="Compare" {...item}>
         {versions === null ? <Loading /> : versions.length > 0 && (
           <div className="pdf-row">

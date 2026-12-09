@@ -420,6 +420,11 @@ impl Automation {
                         o.insert("multi_select".into(), json!(f.has(field_flags::MULTI_SELECT)));
                         o.insert("editable".into(), json!(f.has(field_flags::EDIT)));
                     }
+                    // A signature field signed by hand: a picture drawn in it, no digital
+                    // signature (its value stays null). A form filler counts it as signed.
+                    FormFieldKind::Signature if doc.signature_picture(&f.name) => {
+                        o.insert("picture".into(), json!(true));
+                    }
                     FormFieldKind::Text => {
                         o.insert("multiline".into(), json!(f.has(field_flags::MULTILINE)));
                         if let Some(m) = f.max_len {

@@ -25,6 +25,7 @@ pub(crate) use look::button_appearance;
 pub(crate) use look::redraw_field_object;
 pub use look::{
     BorderStyle, CheckStyle, FieldFont, Look, LookPatch, check_style, look, redraw_field, redraw_fields, set_button_icon, set_button_icon_target,
+    set_signature_picture, signature_picture,
 };
 pub(crate) use tree::{ensure_form, form_fonts_as_objects};
 

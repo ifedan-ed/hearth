@@ -837,6 +837,7 @@ func operations() []fidOp {
 		{"field_props", false, opFieldProps},
 		{"field_rules", false, opFieldRules},
 		{"field_delete", false, opFieldDelete},
+		{"field_sign", false, opFieldSign},
 		{"flatten", true, opFlatten},
 		{"annotate_pdfjs", true, opAnnotate},
 		{"page_turn", true, opPageTurn},
@@ -1710,6 +1711,24 @@ func opFieldDelete(r *opRun) (*opResult, error) {
 	out, err := r.edit(
 		PDFOp{Op: "add_field", Page: 1, Rect: spot[:], Type: "text", Name: "FidelityGone"},
 		PDFOp{Op: "delete_field", Field: "FidelityGone"})
+	if err != nil {
+		return refused(err)
+	}
+	return &opResult{out: out, expect: r.onPage(1, fidelity.Mask{spot})}, nil
+}
+
+// opFieldSign is Fill & Sign's signature in a signature field of the
+// form's own: a field placed, then signed by hand (sign_field: the
+// picture drawn in the field, which is filling it), as one edit. Only
+// the field's own box may change on the page.
+func opFieldSign(r *opRun) (*opResult, error) {
+	spot, ok := r.blankSpot(1, 160, 40)
+	if !ok {
+		return &opResult{skip: "no blank place on page 1"}, nil
+	}
+	out, err := r.edit(
+		PDFOp{Op: "add_field", Page: 1, Rect: spot[:], Type: "signature", Name: "FidelitySignature"},
+		PDFOp{Op: "sign_field", Field: "FidelitySignature", PNG: samplePicture()})
 	if err != nil {
 		return refused(err)
 	}

@@ -1930,6 +1930,57 @@ fn encrypted_documents_open_edit_and_save_encrypted() {
     assert_eq!(s2.get(id2).unwrap().info.pages[0].rotation, 90);
 }
 
+/// A form that allows filling only (Table 22, bit 9: "fill in existing interactive form fields
+/// (including signature fields)") is filled and signed by hand in its signature field, and saved
+/// with its protection as it was; what draws on its pages or comments on them is refused.
+#[test]
+fn a_fill_only_document_is_filled_and_signed_in_its_signature_field() {
+    use pdfcraft_forms::NewField;
+    let mut doc = pdfcraft_cos::Document::open(Arc::new(fixture(1))).unwrap();
+    let text = pdfcraft_forms::add_field(&mut doc, 0, [20.0, 250.0, 180.0, 270.0], &NewField::Text { multiline: false }, Some("Name")).unwrap();
+    let sig = pdfcraft_forms::add_field(&mut doc, 0, [20.0, 180.0, 180.0, 230.0], &NewField::Signature, Some("Sign")).unwrap();
+    let fill_only = 1 << 8; // bit 9
+    doc.set_encryption_legacy(&pdfcraft_cos::NewEncryption {
+        algorithm: pdfcraft_cos::Algorithm::Aes256,
+        user_password: "",
+        owner_password: "owner",
+        permissions: fill_only,
+        encrypt_metadata: true,
+        seed: [7; 32],
+    })
+    .unwrap();
+    let bytes = Arc::new(pdfcraft_cos::write_full(&doc, &Default::default()).unwrap());
+    let mut s = Session::new();
+    let id = s.open("form.pdf", None, bytes.clone(), None).unwrap();
+    let d = s.get(id).unwrap();
+    assert!(d.allows_form_filling() && !d.allows_annotation() && !d.allows_modification() && !d.allows_assembly());
+    let before = d.security_summary().unwrap().permissions.bits;
+    let png = pdfcraft_xfa::fixtures::tiny_png();
+    // What the flags forbid, each by its name.
+    assert_eq!(
+        s.apply(id, Edit::AddImage { page: 0, rect: Some([50.0, 100.0, 150.0, 140.0]), name: "s.png".into(), bytes: Arc::new(png.clone()) }),
+        Err(EditError::NotPermitted("changes to the document"))
+    );
+    assert_eq!(s.apply(id, Edit::RotatePages { pages: vec![0], degrees: 90 }), Err(EditError::NotPermitted("page changes")));
+    assert!(!s.get(id).unwrap().dirty);
+    // What they allow.
+    s.apply(id, Edit::SetFieldValue { name: text.clone(), value: FieldValue::Text("Ada".into()) }).unwrap();
+    assert!(!s.get(id).unwrap().signature_picture(&sig));
+    s.apply(id, Edit::SetFieldImage { name: sig.clone(), image: Arc::new(png) }).unwrap();
+    assert!(s.get(id).unwrap().signature_picture(&sig));
+    // Saved as an update of the same file, protected as before.
+    let saved = s.save_bytes(id).unwrap();
+    assert_eq!(&saved[..bytes.len()], &bytes[..], "incremental");
+    let mut s2 = Session::new();
+    let id2 = s2.open("form.pdf", None, saved, None).unwrap();
+    let d2 = s2.get(id2).unwrap();
+    let summary = d2.security_summary().unwrap();
+    assert!(!summary.owner && summary.permissions.bits == before, "the same permissions, still not the owner's");
+    assert_eq!(d2.form.iter().find(|f| f.name == text).unwrap().value, vec!["Ada".to_string()]);
+    assert!(d2.signature_picture(&sig), "the picture is read back with the empty password");
+    assert!(d2.form.iter().find(|f| f.name == sig).unwrap().value.is_empty(), "no digital signature");
+}
+
 #[test]
 fn restricted_documents_refuse_changes_unless_opened_by_the_owner() {
     let bytes = protected("", "owner", 0b0100); // print only, no password to open

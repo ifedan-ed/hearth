@@ -71,6 +71,20 @@ export function makeSurface(container: HTMLDivElement): Surface {
   return { viewer, bus, find, destroy: () => viewer.cleanup() }
 }
 
+// lockForm switches the form's inputs off (shown, never typed into or
+// ticked): those on the pages now, and each page's as pdf.js draws it. For
+// a PDF whose own security settings do not allow filling its form. It
+// returns the way to stop.
+export function lockForm(surface: Surface): () => void {
+  const lock = (root: ParentNode | undefined) => root
+    ?.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('.annotationLayer input, .annotationLayer select, .annotationLayer textarea')
+    .forEach((el) => { el.disabled = true })
+  const drawn = (e: { source?: { div?: HTMLElement } }) => lock(e.source?.div)
+  lock(surface.viewer.container)
+  surface.bus.on('annotationlayerrendered', drawn)
+  return () => surface.bus.off('annotationlayerrendered', drawn)
+}
+
 // autoDirection gives the text inputs of a page's form layer dir="auto":
 // the browser then takes each value's direction from its first strong
 // letter, as the field's own appearance does (the engine draws a value
