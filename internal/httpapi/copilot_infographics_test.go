@@ -61,7 +61,7 @@ func TestCopilotInfographics(t *testing.T) {
 		t.Errorf("in Files before Save: %s", r.raw)
 	}
 	s1 := must(t, al.do("POST", "/api/v1/copilot/infographics/"+key+"/save", map[string]string{}), 200)
-	if p, _ := s1.body["path"].(string); !strings.HasPrefix(p, "/Stand-in- honeybees.") {
+	if p, _ := s1.body["path"].(string); !strings.HasPrefix(p, "/Copilot/Stand-in- honeybees.") {
 		t.Errorf("saved as %v", s1.body["path"])
 	}
 }

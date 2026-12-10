@@ -230,9 +230,10 @@ type Service struct {
 	// folderRule is a person's encryption policy for the folders they
 	// make at the top of their files (folderpolicy.go; O4); nil: none.
 	folderRule func(ctx context.Context, userID int64) (string, error)
-	// keeper names the folders of a person's own that stay where they
-	// are (kept.go; Notes' default folder); nil: none.
-	keeper Keeper
+	// keepers name the folders of a person's own that stay where they
+	// are (kept.go; Notes' default folder, the Copilot's folder); set at
+	// start-up, read-only after.
+	keepers []Keeper
 
 	// Hooks of other modules' storages, by key kind (hooks.go); set at
 	// start-up, read-only after.

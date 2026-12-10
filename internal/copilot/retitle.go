@@ -35,8 +35,8 @@ const (
 	// llmtest.RetitleSystem starts the same way (the stand-in answers it).
 	retitleSystem = "You keep a conversation's title current. You are given its title now, the person's latest messages " +
 		"(oldest first) and the opening of the latest answer. If the title still fits what the conversation is now mostly about, " +
-		"answer KEEP. Otherwise answer a new title of 2 to 6 words for what it is now mostly about, in the language the person " +
-		"writes in, no quotes, no full stop. Answer with KEEP or the title only."
+		"answer KEEP. Otherwise answer a new title of 2 to 6 words for what it is now mostly about, no quotes, no full stop. " +
+		titleLanguage + " Answer with KEEP or the title only."
 	// keepTitle is the check's answer for "the title still fits".
 	keepTitle = "KEEP"
 )

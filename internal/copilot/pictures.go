@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"path"
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
@@ -105,8 +106,8 @@ func pictureName(title, mime string) string {
 	return pictures.TitleName(title, "Picture") + imageops.Extension(imageops.FormatOf(mime))
 }
 
-// SavePicture writes a picture of the person's own chats at the top of
-// their files, under its title and a name no file there has (the
+// SavePicture writes a picture of the person's own chats in their
+// Copilot folder (saveFolder), under its title and a name no file there has (the
 // picture viewer's Save to Files; the press is the person's yes, as
 // "Save as" under an answer). A figure is saved as drawn for a light
 // page.
@@ -118,10 +119,14 @@ func (s *Service) SavePicture(ctx context.Context, p Person, key string) (files.
 	if err != nil {
 		return files.Node{}, err
 	}
-	free, err := s.files.FreeName(ctx, p.Files, "/", pictureName(r.Title, r.Mime))
+	dir, err := s.saveFolder(ctx, p, "")
 	if err != nil {
 		return files.Node{}, err
 	}
-	n, _, err := s.files.Write(ctx, p.Files, "/"+free, bytes.NewReader(r.Data), int64(len(r.Data)), files.WriteOptions{IfNoneMatch: "*"})
+	free, err := s.files.FreeName(ctx, p.Files, dir, pictureName(r.Title, r.Mime))
+	if err != nil {
+		return files.Node{}, err
+	}
+	n, _, err := s.files.Write(ctx, p.Files, path.Join(dir, free), bytes.NewReader(r.Data), int64(len(r.Data)), files.WriteOptions{IfNoneMatch: "*"})
 	return n, err
 }

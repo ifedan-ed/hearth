@@ -45,6 +45,7 @@ import (
 	"hearth/internal/copilot/tools"
 	"hearth/internal/copilot/tools/books"
 	"hearth/internal/copilot/tools/documents"
+	filestool "hearth/internal/copilot/tools/files"
 	"hearth/internal/db/store"
 	"hearth/internal/deck"
 	"hearth/internal/docpdf"
@@ -199,6 +200,9 @@ type Service struct {
 	// later counts the work a turn left running after it ended (the
 	// title checks, retitle.go); tests wait on it.
 	later sync.WaitGroup
+	// folders are the people whose Copilot folder is known to be there
+	// (folder.go), by id.
+	folders sync.Map
 }
 
 // New builds the Copilot. Without a model proxy (LLM nil) it is off and
@@ -222,6 +226,11 @@ func New(d Deps) *Service {
 		reader: d.Reader, pdfPages: d.PDFPages, pageFigures: d.PageFigures, mail: d.Mail, users: d.Users}
 	if s.inst == nil {
 		s.inst = func(context.Context) string { return "Hearth" }
+	}
+	if d.Files != nil {
+		// The Copilot folder stays where it is, whichever door asks
+		// (folder.go).
+		d.Files.AddKeeper(filestool.Keeper(d.Files))
 	}
 	return s
 }

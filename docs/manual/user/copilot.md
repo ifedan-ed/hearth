@@ -118,6 +118,21 @@ every recipient and the whole message for mail. Click Confirm to do it,
 as you, or Decline. Recipients who are not in your contacts are pointed
 out.
 
+Everyone has a Copilot folder at the top of their files. It is made
+when you first open the Copilot, and it cannot be deleted, renamed or
+moved; what is in it can. Save as under an answer and Save to Files on a
+page, picture, presentation, report or infographic save into it too,
+and tell you the path.
+
+A new file goes into the Copilot folder unless you named a
+folder: by its name in the chat ("save it in Intern Year"), by typing a
+whole path ("/Notes/Plan.md"), by asking from that folder in Files, or
+by attaching a file that lies in it. The card shows the folder before
+you confirm, and the answer says where the file went. This holds for
+new text files and drawings, saved answers, Word, Excel and PowerPoint
+files, saved figures and pictures, and copies of files. To save
+somewhere else, decline and ask again with the folder's name.
+
 A new message, a reply and a forward can each carry files from Files:
 name them in your request ("reply to Sam's message and attach my CV").
 The card lists the attachments by name. A reply stays in its
@@ -172,7 +187,7 @@ Files.
 ### Saving an answer
 
 Under an answer, Save as saves it with its sources as Markdown, PDF,
-Word document, PowerPoint or Excel at the top of your files. Copy answer
+Word document, PowerPoint or Excel in your Copilot folder. Copy answer
 copies the text with its numbered sources.
 
 ## Searching the web and research papers
@@ -227,7 +242,8 @@ looks through your own questions and answers.
 A new chat is named a little after its first answer, and its name
 follows the conversation: as it moves to a new subject, the chat is
 renamed a little after an answer, and the history and the chat's
-heading change by themselves. A chat you renamed keeps your name.
+heading change by themselves. The name is in the language you write
+in. A chat you renamed keeps your name.
 
 Share link makes a link that anyone signed in to your Hearth can read.
 Nobody else can continue the chat. Choose Stop sharing to end it.

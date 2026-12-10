@@ -303,6 +303,8 @@ func TestCopilotNothingWithoutConfirm(t *testing.T) {
 	}
 	tr := al.ask(0, `/tool load_tools {"groups":["file_actions"]}`)
 	chat := tr.chat()
+	// Opened as a person opens the Copilot: their Copilot folder is there.
+	must(t, al.do("GET", "/api/v1/copilot/chats", nil), 200)
 	before := snapshot()
 	calls := map[string]any{
 		"edit_file":    map[string]any{"path": "/A/a.md", "content": "omega\n"},
@@ -600,10 +602,11 @@ func TestCopilotCreateFileSVG(t *testing.T) {
 		t.Fatalf("card %+v", w.Fields)
 	}
 	got := decided(t, al.decide(chat, w, true))
-	if got.State != "done" || got.Link != "/files/all/Oxygen.svg" {
+	// No folder was named: it is in the Copilot folder (deliver.go).
+	if got.State != "done" || got.Link != "/files/all/Copilot/Oxygen.svg" {
 		t.Fatalf("done: %+v", got)
 	}
-	if n, err := e.app.Files.Stat(ctx, fu, "/Oxygen.svg"); err != nil || n.IsDir {
+	if n, err := e.app.Files.Stat(ctx, fu, "/Copilot/Oxygen.svg"); err != nil || n.IsDir {
 		t.Fatalf("written: %+v %v", n, err)
 	}
 

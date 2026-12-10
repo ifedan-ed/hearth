@@ -4180,7 +4180,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Save a page of one of your chats at the top of your files */
+        /** Save a page of one of your chats in your Copilot folder */
         post: operations["copilot-page-save"];
         delete?: never;
         options?: never;
@@ -4214,7 +4214,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Save a picture of one of your chats at the top of your files */
+        /** Save a picture of one of your chats in your Copilot folder */
         post: operations["copilot-picture-save"];
         delete?: never;
         options?: never;
@@ -17377,7 +17377,7 @@ export interface components {
             models: string[];
         };
         CopilotPresentationSaveInputBody: {
-            /** @description Where to save it (the top folder when left out) */
+            /** @description Where to save it (your Copilot folder when left out) */
             folder?: string;
             /** @description The file's name (the title when left out) */
             name?: string;
