@@ -8,8 +8,12 @@ import type { Item } from '../screens/files/fapi'
 
 const sections = () => import('../screens/reader/Settings')
 
-// isBook: an EPUB, by type or name, or an audiobook (.m4b).
-export const isBook = (it: Item) => !it.isDir && (it.mime === 'application/epub+zip' || /\.(epub|m4b)$/i.test(it.name))
+// isBook: an EPUB, by type or name, or an audiobook (.m4b, by name). One
+// pattern over the type and the name together (the type first, so "^"
+// is its start and "$" the name's end): this file is on the first page,
+// whose script is at its ceiling, and this is no longer than the two
+// tests it replaced.
+export const isBook = (it: Item) => !it.isDir && /^application\/epub\+zip|\.(epub|m4b)$/i.test(it.mime + it.name)
 
 export const reader: HearthModule = {
   id: 'reader', name: 'Library', icon: 'book', order: 51, kind: 'part', route: '/reader',
