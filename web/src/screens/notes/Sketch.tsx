@@ -14,7 +14,7 @@
 // (lib/compat: its Mermaid import calls URL.canParse).
 import '../../lib/compat'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Excalidraw, exportToBlob, loadFromBlob, reconcileElements, CaptureUpdateAction } from '@excalidraw/excalidraw'
+import { Excalidraw, exportToBlob, loadFromBlob, newElementWith, reconcileElements, CaptureUpdateAction } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 import { api } from '../../api/client'
 import { isDark } from '../../lib/dark'
@@ -23,7 +23,18 @@ import { Button, toast } from '../../ui/ui'
 import './sketch.css'
 
 
-type API = Parameters<NonNullable<React.ComponentProps<typeof Excalidraw>['excalidrawAPI']>>[0]
+export type API = Parameters<NonNullable<React.ComponentProps<typeof Excalidraw>['excalidrawAPI']>>[0]
+
+// What a call's live whiteboard draws with (talk/call/Board.tsx): the
+// same engine from this chunk, so the board brings no second copy of it.
+export { CaptureUpdateAction, Excalidraw, newElementWith, reconcileElements }
+
+// whiteboardPng is a whiteboard document's file: the picture with the
+// drawing inside it (a sketch's, a call board's saved to its chat).
+export function whiteboardPng(x: API) {
+  return exportToBlob({ elements: x.getSceneElements(), appState: { ...x.getAppState(), exportEmbedScene: true, exportBackground: true, viewBackgroundColor: '#ffffff' },
+    files: x.getFiles(), mimeType: 'image/png', exportPadding: 16 })
+}
 type Elements = ReturnType<API['getSceneElementsIncludingDeleted']>
 
 const base = (p: string) => p.split('/').pop() ?? p
@@ -65,11 +76,9 @@ export default function SketchEditor({ path: start, create, onClose, title }: Pr
   const save = useCallback(async () => {
     const x = apiRef.current
     if (!x) return
-    const els = x.getSceneElements()
     const fp = fingerprint(x.getSceneElementsIncludingDeleted())
     if (fp === saved.current) return
-    const blob = await exportToBlob({ elements: els, appState: { ...x.getAppState(), exportEmbedScene: true, exportBackground: true, viewBackgroundColor: '#ffffff' },
-      files: x.getFiles(), mimeType: 'image/png', exportPadding: 16 })
+    const blob = await whiteboardPng(x)
     ownSave.current = Date.now()
     if (!pathRef.current) {
       if (!create) return

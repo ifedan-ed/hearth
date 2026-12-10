@@ -13,6 +13,9 @@ import './live.css'
 // Devices: choosing the microphone, camera and speaker, its own chunk
 // loaded on the first press.
 const Devices = lazy(() => import('./Devices'))
+// Extras: the whiteboard and breakout rooms (Extras.tsx), their own chunk
+// once the call is on.
+const Extras = lazy(() => import('./Extras'))
 
 // screenShare: this browser can share a screen (computers; phones cannot).
 const screenShare = () => typeof navigator.mediaDevices?.getDisplayMedia === 'function' && !handheld()
@@ -66,6 +69,7 @@ export default function LiveView({ full, tools, aside }: { full: boolean; tools?
         {screenShare() && <Ctl big icon="screenShare" label={l.screen ? 'Stop sharing' : 'Share screen'} active={l.screen} onClick={() => void live.toggleScreen()} disabled={l.phase !== 'in'} />}
         <Ctl big icon="hand" label={l.hand ? 'Lower hand' : 'Raise hand'} active={l.hand} onClick={() => void live.toggleHand()} disabled={l.phase !== 'in'} />
         {tools}
+        {l.phase === 'in' && <Suspense fallback={null}><Extras /></Suspense>}
         <Ctl big icon="devices" label="Devices" onClick={() => setDevicesOpen(true)} />
         <Ctl big icon="hangUp" label="Leave" danger onClick={() => void live.hangUp()} />
       </footer>
@@ -77,7 +81,7 @@ export default function LiveView({ full, tools, aside }: { full: boolean; tools?
 }
 
 // Ctl is one round control.
-function Ctl({ icon, label, onClick, on, active, danger, big, disabled }: {
+export function Ctl({ icon, label, onClick, on, active, danger, big, disabled }: {
   icon: IconName; label: string; onClick: () => void; on?: boolean; active?: boolean; danger?: boolean; big?: boolean; disabled?: boolean
 }) {
   return (
@@ -152,15 +156,7 @@ function TileView({ t, small }: { t: Tile; small?: boolean }) {
 // Video shows a track; LiveKit's adaptive stream sends what the element's
 // size needs.
 function Video({ track, mirror, contain }: { track: LkVideo; mirror: boolean; contain: boolean }) {
-  const ref = useRef<HTMLVideoElement>(null)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    track.attach(el)
-    return () => {
-      track.detach(el)
-    }
-  }, [track])
+  const ref = useTrack<HTMLVideoElement>(track)
   return <video ref={ref} className={`call-video${mirror ? ' mirror' : ''}${contain ? ' contain' : ''}`} autoPlay playsInline muted />
 }
 
@@ -174,7 +170,14 @@ function Sounds({ p }: { p: Participant }) {
 }
 
 function Audio({ track }: { track: RemoteTrack }) {
-  const ref = useRef<HTMLAudioElement>(null)
+  const ref = useTrack<HTMLAudioElement>(track)
+  return <audio ref={ref} autoPlay data-call-audio={track.source} />
+}
+
+// useTrack shows or plays a LiveKit track in the element it gives the ref
+// for, while the element and the track last.
+function useTrack<E extends HTMLMediaElement>(track: { attach(el: E): unknown; detach(el: E): unknown }) {
+  const ref = useRef<E>(null)
   useEffect(() => {
     const el = ref.current
     if (!el) return
@@ -183,5 +186,5 @@ function Audio({ track }: { track: RemoteTrack }) {
       track.detach(el)
     }
   }, [track])
-  return <audio ref={ref} autoPlay data-call-audio={track.source} />
+  return ref
 }

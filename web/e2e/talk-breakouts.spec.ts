@@ -1,0 +1,188 @@
+// Breakout rooms and the whiteboard in a call (docs/decisions.md, "Talk's
+// breakout rooms", "A whiteboard in a call"), through a real LiveKit
+// (E2E_CALLS=1), in an encrypted group chat of five: the host splits the
+// call by hand, each moves to their own room (the LiveKit room each page
+// is in, and who they see), a broadcast reaches every room, the host
+// visits a room, someone who joined late is placed, Bring everyone back
+// returns everyone; then at random with a one-minute timer, which brings
+// everyone back by itself. Two people draw on one board in a breakout
+// room and see each other's drawing; Undo takes back one's own stroke
+// for both; back in the main room the host clears the board and saves
+// it to the chat. Screenshots bb0-bb6 at each size.
+import { chromium, expect, test, type Browser, type Page } from '@playwright/test'
+import { chromeArgs, openTalk, person } from './calls'
+import { isPhone, makeUser, shot, unique } from './helpers'
+
+test.skip(!process.env.E2E_CALLS_PORT, 'E2E_CALLS=1 runs the calls (a real LiveKit)')
+
+let chrome: Browser
+test.beforeAll(async () => {
+  chrome = await chromium.launch({ args: chromeArgs })
+})
+test.afterAll(async () => {
+  await chrome?.close()
+})
+
+// lkRoom is the LiveKit room a page's call is in now.
+const lkRoom = (page: Page) => page.evaluate(() => (globalThis as { hearthCall?: { name: string; state: string } }).hearthCall?.name ?? '')
+
+// boardOf is what a page's board holds (board.ts's handle).
+const boardOf = (page: Page) => page.evaluate(() => (globalThis as { hearthBoard?: () => string[] }).hearthBoard?.() ?? [])
+
+// tilesOf is who a page's call shows, by identity.
+const tilesOf = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.call-tile:not([data-screen])')].map((t) => t.dataset.identity).sort())
+
+// drag draws on a page's board from one point to another (fractions of
+// its canvas).
+async function drag(page: Page, from: [number, number], to: [number, number]) {
+  const box = (await page.locator('.call-board-canvas canvas.interactive').boundingBox())!
+  const at = (f: [number, number]) => [box.x + box.width * f[0], box.y + box.height * f[1]] as const
+  await page.mouse.move(...at(from))
+  await page.mouse.down()
+  for (let i = 1; i <= 8; i++) await page.mouse.move(at(from)[0] + (at(to)[0] - at(from)[0]) * i / 8, at(from)[1] + (at(to)[1] - at(from)[1]) * i / 8)
+  await page.mouse.up()
+}
+
+test('breakout rooms: split, move, broadcast, visit, late joiner, timer, return; two people on one board', async ({ baseURL }, info) => {
+  test.setTimeout(420_000)
+  const tag = unique(info, 'bk')
+  const names = ['Ada', 'Ben', 'Cleo', 'Dan', 'Eve']
+  const logins = names.map((n) => `${n.toLowerCase()}${tag}`)
+  const users = await Promise.all(logins.map((l, i) => makeUser(baseURL!, l, { displayName: `${names[i]} ${tag}` })))
+  const id = Object.fromEntries(names.map((n, i) => [n, String(users[i].id)]))
+  const use = { ...info.project.use, permissions: ['camera', 'microphone'] }
+  const people = await Promise.all(logins.map(async (l) => {
+    const p = await person(chrome, baseURL!, l, use)
+    await openTalk(p.page)
+    return p
+  }))
+  const [ada, ben, cleo, dan, eve] = people.map((p) => p.page)
+  const group = `Workshop ${tag}`
+
+  // Ada makes an encrypted group of the five and calls.
+  await ada.getByRole('button', { name: 'New', exact: true }).first().click()
+  await ada.getByRole('menuitem', { name: 'New chat' }).click()
+  const dlg = ada.getByRole('dialog', { name: 'New chat' })
+  for (const l of logins.slice(1)) {
+    await dlg.getByLabel('Find people').fill(l)
+    await dlg.getByRole('option').first().getByRole('button').click()
+  }
+  await dlg.getByLabel('Group name').fill(group)
+  await dlg.getByRole('tab', { name: 'Encrypted' }).click()
+  await dlg.getByRole('button', { name: 'Start' }).click()
+  await expect(ada.getByRole('heading', { name: group, level: 1 })).toBeVisible()
+  await ada.getByRole('button', { name: 'Call', exact: true }).click()
+  // Ben, Cleo and Dan answer; Eve comes later.
+  for (const p of [ben, cleo, dan]) {
+    const ring = p.getByRole('alertdialog', { name: `Call from ${group}` })
+    await expect(ring).toBeVisible({ timeout: 30_000 })
+    await ring.getByRole('button', { name: 'Answer' }).click()
+  }
+  const call = (p: Page) => p.getByRole('dialog', { name: `Call: ${group}` })
+  await expect.poll(() => tilesOf(ada), { timeout: 30_000 }).toEqual([id.Ada, id.Ben, id.Cleo, id.Dan].sort())
+  const main = await lkRoom(ada)
+  expect(main).toMatch(/^hearth-call-\d+$/)
+  // Only the host has Breakout rooms.
+  await expect(call(ben).getByRole('button', { name: 'Breakout rooms' })).toHaveCount(0)
+
+  // By hand into two rooms: Ben and Cleo in Room 1, Dan in Room 2.
+  await call(ada).getByRole('button', { name: 'Breakout rooms' }).click()
+  const panel = ada.getByRole('region', { name: 'Breakout rooms' })
+  await panel.getByLabel('Rooms').fill('2')
+  await panel.getByLabel('By hand').check()
+  await shot(ada, info, 'bb0-split')
+  await panel.getByRole('button', { name: 'Open rooms' }).click()
+  for (const [who, room] of [['Ben', '1'], ['Cleo', '1'], ['Dan', '2']]) {
+    await panel.getByLabel(`Room for ${who} ${tag}`).selectOption({ label: `Room ${room}` })
+  }
+  await expect.poll(() => lkRoom(ben), { timeout: 20_000 }).toBe(`${main}-r1`)
+  await expect.poll(() => lkRoom(cleo), { timeout: 20_000 }).toBe(`${main}-r1`)
+  await expect.poll(() => lkRoom(dan), { timeout: 20_000 }).toBe(`${main}-r2`)
+  expect(await lkRoom(ada)).toBe(main)
+  // Each sees the people of their own room alone.
+  await expect.poll(() => tilesOf(ben), { timeout: 20_000 }).toEqual([id.Ben, id.Cleo].sort())
+  await expect.poll(() => tilesOf(dan), { timeout: 20_000 }).toEqual([id.Dan])
+  await expect(call(ben).getByRole('status').filter({ hasText: 'Room 1' })).toBeVisible()
+  await expect(call(dan).getByRole('status').filter({ hasText: 'Room 2' })).toBeVisible()
+  await shot(ada, info, 'bb1-rooms-host')
+  await shot(ben, info, 'bb2-room-1')
+
+  // A broadcast reaches every room.
+  await panel.getByLabel('Message to every room').fill('Five minutes left')
+  await panel.getByRole('button', { name: 'Send' }).click()
+  for (const p of [ben, cleo, dan]) await expect(p.getByRole('log', { name: 'Messages to every room' })).toContainText('Five minutes left', { timeout: 20_000 })
+  await shot(dan, info, 'bb3-broadcast')
+
+  // The host visits Room 2: Dan sees her; Return takes her back.
+  await panel.locator('[data-room="2"]').getByRole('button', { name: 'Join' }).click()
+  await expect.poll(() => lkRoom(ada), { timeout: 20_000 }).toBe(`${main}-r2`)
+  await expect.poll(() => tilesOf(dan), { timeout: 20_000 }).toEqual([id.Ada, id.Dan].sort())
+  await panel.locator('[data-room="0"]').getByRole('button', { name: 'Return' }).click()
+  await expect.poll(() => lkRoom(ada), { timeout: 20_000 }).toBe(main)
+
+  // Eve joins late: in the main room until the host places her in Room 2.
+  await eve.getByRole('listitem').filter({ hasText: group }).click()
+  await eve.getByRole('status', { name: 'Call going on' }).getByRole('button', { name: 'Join' }).click()
+  await expect.poll(() => lkRoom(eve), { timeout: 20_000 }).toBe(main)
+  await expect(panel.locator('[data-room="0"]')).toContainText(`Eve ${tag}`, { timeout: 20_000 })
+  await panel.getByLabel(`Room for Eve ${tag}`).selectOption({ label: 'Room 2' })
+  await expect.poll(() => lkRoom(eve), { timeout: 20_000 }).toBe(`${main}-r2`)
+
+  // Two people on one board in Room 1: Ben opens it, Cleo sees it open;
+  // each draws, each sees both drawings.
+  await call(ben).getByRole('button', { name: 'Whiteboard' }).click()
+  await expect(cleo.locator('.call-board')).toBeVisible({ timeout: 20_000 })
+  await expect(ben.locator('.call-board-canvas canvas.interactive')).toBeVisible({ timeout: 30_000 })
+  await expect(cleo.locator('.call-board-canvas canvas.interactive')).toBeVisible({ timeout: 30_000 })
+  await ben.locator('.call-board [aria-label="Rectangle"]').first().click()
+  await drag(ben, [0.2, 0.3], [0.45, 0.6])
+  await cleo.locator('.call-board [aria-label="Draw"]').first().click()
+  await drag(cleo, [0.55, 0.3], [0.85, 0.7])
+  for (const p of [ben, cleo]) await expect.poll(async () => (await boardOf(p)).sort(), { timeout: 20_000 }).toEqual(['freedraw', 'rectangle'])
+  // Dan, in another room, has none of it.
+  expect(await boardOf(dan)).toEqual([])
+  await shot(ben, info, 'bb4-board-ben')
+  await shot(cleo, info, 'bb5-board-cleo')
+  // Ben's Undo takes back his rectangle, for both; Cleo's stroke stays.
+  await ben.locator('.call-board-canvas canvas.interactive').click({ position: { x: 5, y: 5 } })
+  await ben.keyboard.press('ControlOrMeta+z')
+  for (const p of [ben, cleo]) await expect.poll(() => boardOf(p), { timeout: 20_000 }).toEqual(['freedraw'])
+
+  // Bring everyone back: all in the main room again.
+  await panel.getByRole('button', { name: 'Bring everyone back' }).click()
+  for (const p of [ben, cleo, dan, eve]) await expect.poll(() => lkRoom(p), { timeout: 30_000 }).toBe(main)
+  await expect.poll(() => tilesOf(ada), { timeout: 20_000 }).toEqual([id.Ada, id.Ben, id.Cleo, id.Dan, id.Eve].sort())
+  await expect(call(ben).getByRole('status').filter({ hasText: 'Room 1' })).toHaveCount(0)
+
+  // The main room's board: Ada draws, the host clears it for everyone,
+  // and saves it to the chat.
+  await call(ada).getByRole('button', { name: 'Whiteboard' }).click()
+  await expect(ada.locator('.call-board-canvas canvas.interactive')).toBeVisible({ timeout: 30_000 })
+  await ada.locator('.call-board [aria-label="Ellipse"]').first().click()
+  await drag(ada, [0.3, 0.3], [0.6, 0.6])
+  await expect.poll(() => boardOf(dan), { timeout: 20_000 }).toEqual(['ellipse'])
+  await expect(call(ben).getByRole('button', { name: 'Clear the whiteboard' })).toHaveCount(0)
+  await ada.getByRole('button', { name: 'Save to the chat' }).click()
+  await expect(ada.getByText('Whiteboard saved to the chat')).toBeVisible({ timeout: 20_000 })
+  await ada.getByRole('button', { name: 'Clear the whiteboard' }).click()
+  for (const p of [ada, dan]) await expect.poll(() => boardOf(p), { timeout: 20_000 }).toEqual([])
+  await call(ada).getByRole('button', { name: 'Hide the whiteboard' }).click()
+
+  // At random into two rooms with a one-minute timer: everyone but the
+  // host placed, two and two; the time shows; at its end all come back.
+  await panel.getByLabel('Rooms').fill('2')
+  await panel.getByLabel('At random').check()
+  await panel.getByLabel('Timer (minutes)').fill('1')
+  await panel.getByRole('button', { name: 'Open rooms' }).click()
+  const rooms = async () => Promise.all([ben, cleo, dan, eve].map(lkRoom))
+  await expect.poll(async () => (await rooms()).filter((r) => r !== main).length, { timeout: 30_000 }).toBe(4)
+  const split = await rooms()
+  expect(split.filter((r) => r === `${main}-r1`).length).toBe(2)
+  expect(split.filter((r) => r === `${main}-r2`).length).toBe(2)
+  await expect(call(ben).getByRole('status').filter({ hasText: /Room \d\s*[01]:\d\d/ })).toBeVisible()
+  await shot(ben, info, 'bb6-timer')
+  await expect.poll(async () => (await rooms()).every((r) => r === main), { timeout: 100_000, intervals: [2_000] }).toBe(true)
+
+  if (!isPhone(info)) await shot(ada, info, 'bb7-back')
+  for (const p of people) await p.ctx.close()
+})

@@ -78,6 +78,10 @@ export type Way = {
   noAnswer: number
   // chat: the call has its own chat (a meeting's; chat.ts).
   chat?: boolean
+  // breakouts: where the call's breakout rooms are asked (breakouts.ts),
+  // and the headers the asking takes; absent where a call cannot be
+  // split (a direct chat's).
+  breakouts?: { base(c: Call): string; headers(): Record<string, string> }
 }
 
 // LayerPatch is what a call tells its page's layer (index.ts's state).
@@ -151,6 +155,9 @@ export type Live = {
   // muteAudio: the browser holds the others' sound back until a press
   // (a call joined again without one, after a reload).
   muteAudio: boolean
+  // part: which of the call's rooms this tab is in (0: the main room, 1
+  // and up a breakout room; breakouts.ts).
+  part: number
   since: number
   version: number
 }
@@ -183,17 +190,20 @@ const GONE_FOR = 15_000
 const REJOIN_FOR = 90_000
 const REJOIN_PAUSE = 2_000
 const listeners = new Set<() => void>()
-// data: who listens to a data channel topic (onData).
-const data = new Map<string, Set<(payload: Uint8Array) => void>>()
+// data: who listens to a data channel topic (onData), with the sender's
+// identity as LiveKit's server stamped it ("" for the server itself).
+const data = new Map<string, Set<(payload: Uint8Array, from: string) => void>>()
 // chat: the meeting chat's chunk, once a meeting's call loaded it.
 let chat: typeof import('./chat') | null = null
 
 export const getLive = () => live
 export const lkRoom = () => lk
+// breakoutWay: where this call's breakout rooms are asked, if it has any.
+export const breakoutWay = () => way?.breakouts
 
 // onData hears data channel messages under a topic in the call (a
 // meeting's page: the server saying the lobby changed).
-export function onData(topic: string, fn: (payload: Uint8Array) => void) {
+export function onData(topic: string, fn: (payload: Uint8Array, from: string) => void) {
   let fns = data.get(topic)
   if (!fns) data.set(topic, (fns = new Set()))
   fns.add(fn)
@@ -249,6 +259,7 @@ export async function resumeChat(ctl: Ctl, ready: () => Promise<void>) {
 function chatWay(talk: Talk, o: { room: number; video: boolean; call?: Call }, title: string, direct: boolean, ctl: Ctl): Way {
   return {
     title, direct, mini: true, layer: ctl.layer, noAnswer: ctl.ringFor, resume: `chat:${o.room}`,
+    breakouts: direct ? undefined : { base: (c) => `/talk/rooms/${o.room}/calls/${c.id}/breakouts`, headers: () => ({}) },
     async join(again?: Call) {
       if (!isE2EESupported()) throw new Error('This browser cannot join encrypted calls')
       const call = again ?? o.call
@@ -286,7 +297,7 @@ export async function enterBy(room: number, video: boolean, by: Way, call?: Call
   way = by
   setLayer = by.layer
   live = { phase: 'connecting', room, title: by.title, mini: by.mini, video, encrypted: false, mic: true, camera: video, screen: false, hand: false,
-    grid: false, facing: 'user', unread: 0, reconnecting: false, weak: false, muteAudio: false, since: Date.now(), version: 0 }
+    grid: false, facing: 'user', unread: 0, reconnecting: false, weak: false, muteAudio: false, part: 0, since: Date.now(), version: 0 }
   want.mic = true
   want.camera = video
   if (call) setLayer({ inCall: call.id })
@@ -386,7 +397,11 @@ const FINAL = new Set<DisconnectReason | undefined>([DisconnectReason.CLIENT_INI
 // open connects one LiveKit room for the call (the first time, or again
 // after a lost connection) and puts this tab's microphone, camera and
 // shared screen in it as kept.
+// callKeyNow: the key of the last connection, for a move to another of
+// the call's rooms (moveTo) and a host's broadcast (relay).
+let callKeyNow: Key | null = null
 async function open(j: Joining, key: Key | null, kept: Kept) {
+  callKeyNow = key
   keyIndex = key?.n ?? 0
   keySeq = j.call.keySeq
   keys = key ? new CallKeys() : null
@@ -473,8 +488,8 @@ async function open(j: Joining, key: Key | null, kept: Kept) {
     if (live?.phase === 'in' && !FINAL.has(reason)) void rejoin(room)
     else void end(live?.phase === 'in' ? '' : 'The call ended')
   })
-  room.on(RoomEvent.DataReceived, (payload: Uint8Array, _p?: RemoteParticipant, _k?: unknown, topic?: string) => {
-    if (mine() && topic) data.get(topic)?.forEach((fn) => fn(payload))
+  room.on(RoomEvent.DataReceived, (payload: Uint8Array, p?: RemoteParticipant, _k?: unknown, topic?: string, _e?: unknown, from?: string) => {
+    if (mine() && topic) data.get(topic)?.forEach((fn) => fn(payload, p?.identity ?? from ?? ''))
   })
   // The chat listens before connecting: a history handed over the moment
   // this tab arrives is not lost.
@@ -523,17 +538,8 @@ async function rejoin(was: Room) {
   rejoining = true
   const by = way
   set({ reconnecting: true })
-  const screen = own.get(Track.Source.ScreenShare)
-  const sound = own.get(Track.Source.ScreenShareAudio)
-  const kept: Kept = { ...want, screen, sound }
-  // The screen's tracks stay (sharing again would need a press);
-  // everything else of the old room goes.
-  await was.disconnect(false).catch(() => {})
-  // A track LiveKit restarted (its device went) is the publication's now,
-  // not the one first published: both are stopped.
-  const tracks = [...own.values(), ...[...was.localParticipant.trackPublications.values()].map((p) => p.track?.mediaStreamTrack)]
-  for (const t of tracks) if (t && t !== screen && t !== sound) t.stop()
-  own.clear()
+  const kept = await leaveRoom(was)
+  const { screen, sound } = kept
   const until = Date.now() + REJOIN_FOR
   try {
     while (live && way === by && Date.now() < until) {
@@ -550,7 +556,8 @@ async function rejoin(was: Room) {
         set({ call: j.call })
         await open(j, key, kept)
         if (lk?.state === ConnectionState.Connected) {
-          set({ reconnecting: false })
+          // Back in the main room: breakouts.ts moves on from there.
+          set({ reconnecting: false, part: 0 })
           return
         }
       } catch (e) {
@@ -565,6 +572,62 @@ async function rejoin(was: Room) {
   } finally {
     rejoining = false
   }
+}
+
+// leaveRoom leaves one of the call's LiveKit rooms on the way to another
+// connection (a rejoin, a move): the shared screen's tracks stay (sharing
+// again would need a press), everything else of the old room goes. It
+// gives what the next connection takes.
+async function leaveRoom(was: Room): Promise<Kept> {
+  const screen = own.get(Track.Source.ScreenShare)
+  const sound = own.get(Track.Source.ScreenShareAudio)
+  await was.disconnect(false).catch(() => {})
+  // A track LiveKit restarted (its device went) is the publication's now,
+  // not the one first published: both are stopped.
+  const tracks = [...own.values(), ...[...was.localParticipant.trackPublications.values()].map((p) => p.track?.mediaStreamTrack)]
+  for (const t of tracks) if (t && t !== screen && t !== sound) t.stop()
+  own.clear()
+  return { ...want, screen, sound }
+}
+
+// moveTo takes this tab into another of the call's rooms (breakouts.ts:
+// a breakout room, back to the main room, a host's visit) with the token
+// Hearth gave for it; the key is the call's. The old room is left first
+// (lk no longer names it, so its leaving is no end of the call here);
+// a move that fails is mended as a lost connection is.
+export async function moveTo(j: Joining, part: number) {
+  const was = lk
+  if (!was || !live || live.phase !== 'in' || rejoining) return
+  lk = null
+  set({ part, reconnecting: true })
+  const kept = await leaveRoom(was)
+  try {
+    await open(j, callKeyNow, kept)
+    set({ reconnecting: false })
+  } catch {
+    if (lk) void rejoin(lk)
+  }
+}
+
+// relay sends one data message into each room a host has a ticket for
+// (breakouts.ts: a broadcast), each through a hidden connection that
+// publishes nothing else and leaves at once, under the call's key.
+export async function relay(url: string, tokens: string[], topic: string, payload: Uint8Array<ArrayBuffer>) {
+  const key = callKeyNow
+  await Promise.all(tokens.map(async (t) => {
+    const ring = key ? new CallKeys() : null
+    if (key) ring?.set(key.key, key.n)
+    const r = new Room({ encryption: ring ? { keyProvider: ring, worker: e2eeWorker() } : undefined })
+    try {
+      if (ring) await r.setE2EEEnabled(true)
+      await r.connect(url, t, { autoSubscribe: false })
+      await r.localParticipant.publishData(payload, { reliable: true, topic })
+      // The message leaves the data channel's buffer before the room goes.
+      await new Promise((ok) => setTimeout(ok, 600))
+    } finally {
+      await r.disconnect()
+    }
+  }))
 }
 
 // onEvent is a call event while this chunk is loaded: a new key, a member

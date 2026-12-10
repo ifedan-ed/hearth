@@ -14247,6 +14247,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/meet/{token}/calls/{call}/breakouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The meeting call's breakout rooms */
+        get: operations["talk-meeting-breakouts"];
+        put?: never;
+        /** Split the meeting's call into breakout rooms (a host) */
+        post: operations["talk-meeting-breakouts-open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/calls/{call}/breakouts/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring everyone in the meeting back to the main room (a host) */
+        post: operations["talk-meeting-breakouts-close"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/calls/{call}/breakouts/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A token into one of the meeting call's rooms */
+        post: operations["talk-meeting-breakouts-join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/calls/{call}/breakouts/relay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A host's tickets into every room of the meeting's call, to broadcast */
+        post: operations["talk-meeting-breakouts-relay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/calls/{call}/breakouts/seats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Place people in the meeting's rooms (a host) */
+        put: operations["talk-meeting-breakouts-seats"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/calls/{call}/breakouts/timer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set or clear the meeting's rooms' timer (a host) */
+        put: operations["talk-meeting-breakouts-timer"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/meet/{token}/calls/{call}/leave": {
         parameters: {
             query?: never;
@@ -14584,6 +14687,109 @@ export interface paths {
         put?: never;
         /** Start a call in a chat (or join the one going on there), from the notice with its key */
         post: operations["talk-call-start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/calls/{call}/breakouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The call's breakout rooms: open or not, who is where, the timer */
+        get: operations["talk-breakouts"];
+        put?: never;
+        /** Split the call into breakout rooms (the host): by hand or at random, with a timer */
+        post: operations["talk-breakouts-open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/calls/{call}/breakouts/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring everyone back to the main room (the host) */
+        post: operations["talk-breakouts-close"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/calls/{call}/breakouts/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A token into one of the call's rooms: one's own, or any for a host */
+        post: operations["talk-breakouts-join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/calls/{call}/breakouts/relay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A host's hidden, data-only tickets into every room, to broadcast */
+        post: operations["talk-breakouts-relay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/calls/{call}/breakouts/seats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Place people in rooms while they are open (the host): late joiners, moves */
+        put: operations["talk-breakouts-seats"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/calls/{call}/breakouts/timer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set or clear the rooms' timer (the host) */
+        put: operations["talk-breakouts-timer"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -16667,6 +16873,23 @@ export interface components {
             unread: number;
             user?: components["schemas"]["User"];
             ways?: components["schemas"]["WaysBoot"];
+        };
+        BreakoutsJoinBody: {
+            /**
+             * Format: int64
+             * @description The room: 0 the main room, 1 and up a breakout room
+             */
+            room: number;
+        };
+        BreakoutsSeatsBody: {
+            seats: components["schemas"]["TalkBreakoutSeat"][];
+        };
+        BreakoutsTimerBody: {
+            /**
+             * Format: int64
+             * @description Everyone comes back this many minutes from now; 0: no timer
+             */
+            minutes: number;
         };
         Brief: {
             /** Format: int64 */
@@ -25008,6 +25231,53 @@ export interface components {
             bot: components["schemas"]["TalkBotsBot"];
             hook?: string;
             secret?: string;
+        };
+        TalkBreakoutPerson: {
+            name: string;
+            /** Format: int64 */
+            room: number;
+            /** Format: int64 */
+            who: number;
+        };
+        TalkBreakoutPlan: {
+            /** Format: int64 */
+            minutes?: number;
+            random?: boolean;
+            /** Format: int64 */
+            rooms: number;
+            seats?: components["schemas"]["TalkBreakoutSeat"][];
+        };
+        TalkBreakoutRelay: {
+            tickets: components["schemas"]["TalkBreakoutTicket"][];
+            url: string;
+        };
+        TalkBreakoutSeat: {
+            /** Format: int64 */
+            room: number;
+            /** Format: int64 */
+            who: number;
+        };
+        TalkBreakoutTicket: {
+            /** Format: int64 */
+            room: number;
+            token: string;
+        };
+        TalkBreakouts: {
+            /** Format: date-time */
+            endsAt?: string;
+            host: boolean;
+            hosts: number[];
+            /** Format: int64 */
+            me: number;
+            open: boolean;
+            people: components["schemas"]["TalkBreakoutPerson"][];
+            /** Format: int64 */
+            room: number;
+            /** Format: int64 */
+            rooms: number;
+            seats: components["schemas"]["TalkBreakoutSeat"][];
+            /** Format: int64 */
+            version: number;
         };
         TalkCall: {
             /** Format: date-time */
@@ -59470,6 +59740,243 @@ export interface operations {
             };
         };
     };
+    "talk-meeting-breakouts": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-breakouts-open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkBreakoutPlan"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-breakouts-close": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-breakouts-join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BreakoutsJoinBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkJoining"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-breakouts-relay": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakoutRelay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-breakouts-seats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BreakoutsSeatsBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-breakouts-timer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BreakoutsTimerBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "talk-meeting-leave": {
         parameters: {
             query?: never;
@@ -60210,6 +60717,234 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TalkJoining"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-breakouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-breakouts-open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkBreakoutPlan"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-breakouts-close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-breakouts-join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BreakoutsJoinBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkJoining"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-breakouts-relay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakoutRelay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-breakouts-seats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BreakoutsSeatsBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-breakouts-timer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BreakoutsTimerBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
                 };
             };
             /** @description Error */

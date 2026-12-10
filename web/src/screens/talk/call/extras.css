@@ -1,0 +1,82 @@
+/* A call's extras (Extras.tsx): the whiteboard beside the videos or over
+   them, the room line in the top bar, the host's broadcasts and the
+   host's breakout rooms panel. The board is a solid card; the panel is
+   the meeting chat's panel (chat.css), on the right on a computer and
+   over the call on a phone. */
+.call-board {
+  grid-area: board; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; margin: 8px 0 8px 16px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border-dark); border-radius: var(--radius-lg);
+}
+/* With the board, the call is a grid: the board beside the videos (or
+   over their place, full), the top bar and the controls across. */
+.call-full:has(> .call-board) {
+  display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "top top" "note note" "board stage" "ctl ctl";
+}
+.call-full:has(> .call-board) > .call-top { grid-area: top; }
+.call-full:has(> .call-board) > .call-status,
+.call-full:has(> .call-board) > .call-sound { grid-area: note; }
+.call-full:has(> .call-board) > .call-stage { grid-area: stage; overflow-y: auto; }
+.call-full:has(> .call-board) > .call-controls { grid-area: ctl; }
+.call-full:has(> .call-board.full) { grid-template-areas: "top top" "note note" "board board" "ctl ctl"; }
+.call-full:has(> .call-board.full) > .call-stage { display: none; }
+.call-board.full { margin: 8px 16px; }
+.call-board-bar { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--border); }
+.call-board-title { font-size: var(--font-size-300); }
+.call-board-canvas { flex: 1; min-height: 0; position: relative; }
+.call-board-canvas .excalidraw .default-sidebar-trigger,
+.call-board-canvas .excalidraw .sidebar-trigger { display: none; }
+
+/* The room line stands after the call's title in its top bar. */
+.call-top > .call-title { order: -2; }
+.call-room-line { order: -1; }
+.call-room-line {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; border-radius: var(--radius-pill);
+  background: var(--on-media-hover); font-size: var(--font-size-300); white-space: nowrap;
+}
+.call-room-left { font-variant-numeric: tabular-nums; opacity: .8; }
+
+.call-said {
+  position: absolute; z-index: 3; top: calc(64px + var(--safe-top)); left: 50%; transform: translateX(-50%);
+  width: min(480px, calc(100% - 32px)); display: flex; flex-direction: column; gap: 8px;
+}
+.call-said-item {
+  display: flex; align-items: flex-start; gap: 8px; padding: 8px 4px 8px 16px;
+  background: var(--surface-raised); color: var(--text); border: 1px solid var(--border-dark); border-radius: var(--radius-lg); box-shadow: var(--shadow-28);
+}
+.call-said-text { flex: 1; min-width: 0; padding-top: 4px; overflow-wrap: anywhere; font-size: var(--font-size-300); }
+
+.call-panel {
+  position: absolute; z-index: 2; right: max(16px, var(--safe-right)); top: calc(56px + var(--safe-top));
+  bottom: calc(96px + var(--safe-bottom)); width: 340px; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border-dark); border-radius: var(--radius-lg); box-shadow: var(--shadow-28);
+}
+.call-panel-head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--border); }
+.call-panel-head h2 { flex: 1; font-size: var(--font-size-400); font-weight: 600; margin: 0; }
+.call-panel-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; }
+.call-panel-choice { display: flex; gap: 16px; border: 0; margin: 0; padding: 0; font-size: var(--font-size-300); }
+.call-panel-choice legend { padding: 0; margin-bottom: 4px; }
+.call-panel-choice label { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
+.call-panel-row { display: flex; align-items: flex-end; gap: 8px; margin-top: 16px; }
+.call-panel-row .field { flex: 1; }
+.call-panel-body > .actions { margin-top: 16px; }
+.call-rooms { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.call-room { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; }
+.call-room-head { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.call-room-head strong { font-size: var(--font-size-300); }
+.call-room-count { flex: 1; color: var(--muted); font-size: var(--font-size-200); }
+.call-room-you { color: var(--muted); font-size: var(--font-size-200); }
+.call-room-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.call-room-people li { display: flex; align-items: center; gap: 8px; }
+.call-room-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-300); }
+.call-room-people select { max-width: 132px; }
+
+@media (max-width: 720px) {
+  .call-board, .call-board.full { margin: 8px; }
+  .call-full:has(> .call-board.side) {
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) 128px auto;
+    grid-template-areas: "top" "note" "board" "stage" "ctl";
+  }
+  .call-full:has(> .call-board.full) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "note" "board" "ctl"; }
+  .call-panel { inset: 0; width: auto; border-radius: 0; border: 0; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+}
