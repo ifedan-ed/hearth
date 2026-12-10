@@ -13,7 +13,7 @@
 // messages or a message waiting to be sealed again first need it.
 import { api, ApiError, type Schemas } from '../../api/client'
 import { call, csrf } from './crypt'
-import { joinable, keepsSealedCopy, makeGeneration, me, newClient, ready, refresh, roomOf } from './store'
+import { joinable, keepsSealedCopy, makeGeneration, me, newClient, ready, refresh, roomOf, sealGen } from './store'
 import type { Payload } from './worker'
 
 type Item = Schemas['TalkScheduled']
@@ -28,8 +28,8 @@ async function sealFor(room: number, payload: Payload, ref: number, client: stri
   await ready()
   const r = roomOf(room)
   if (!r) throw new Error('That chat is not there')
-  const gen = r.gen < 1 || r.rotate ? r.gen + 1 : r.gen
-  const generation = gen !== r.gen ? await makeGeneration(room, gen) : undefined
+  const gen = sealGen(r)
+  const generation = gen !== 0 && gen !== r.gen ? await makeGeneration(room, gen) : undefined
   const sealed = await call('seal', { room, gen, kind: 1, ref, payload, client })
   return { body: sealed.body, generation, gen, joinable: joinable(r) }
 }

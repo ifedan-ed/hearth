@@ -16,7 +16,7 @@ var pagesCSS []byte
 
 var pageTmpl = template.Must(template.New("p").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}} · Hearth</title><link rel="stylesheet" href="/p/sched.css"><meta name="robots" content="noindex"></head>
+<title>{{.Title}} · Hearth Suite</title><link rel="stylesheet" href="/p/sched.css"><meta name="robots" content="noindex"></head>
 <body><main>
 <p class="brand">Hearth</p>
 <h1>{{.Title}}</h1>

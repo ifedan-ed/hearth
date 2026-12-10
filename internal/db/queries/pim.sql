@@ -1,8 +1,12 @@
 -- Calendars, address books and tasks (internal/pim).
 
 -- name: CreateCollection :one
+-- An address already taken returns no row (pgx.ErrNoRows) instead of a
+-- unique violation: two first requests of a new account both making its
+-- Personal calendar is ordinary, not an error worth Postgres' log.
 INSERT INTO pim_collections (owner_id, kind, uri, name, description, color, sort_order, timezone, components, source_url, refresh_seconds)
 VALUES (@owner_id, @kind, @uri, @name, @description, @color, @sort_order, @timezone, @components::text[], @source_url, @refresh_seconds)
+ON CONFLICT (owner_id, kind, uri) DO NOTHING
 RETURNING *;
 
 -- name: GetCollection :one
@@ -230,6 +234,15 @@ SELECT * FROM pim_alarms WHERE object_id = $1;
 -- A local person by their address, for scheduling (organizer, attendee).
 SELECT id, username, display_name, email FROM users WHERE lower(email) = lower($1) AND disabled_at IS NULL LIMIT 1;
 
+-- name: UsersByNativeMailbox :many
+-- The people whose own (native) Hearth Mail mailbox has this address,
+-- for scheduling: an invitation to it is theirs, and their events'
+-- organizer is it (pim.User.Mailbox). More than one row is a mistake in
+-- the setup, and then the address is nobody's (as for the mail channel).
+-- The index mail_accounts_native_address finds it.
+SELECT u.id, m.username::text AS stored FROM mail_accounts m JOIN users u ON u.id = m.user_id
+WHERE m.native AND lower(m.username) = lower(@address::text) AND u.kind = 'user' AND u.disabled_at IS NULL;
+
 -- name: SetUserTimezone :exec
 UPDATE users SET timezone = $2 WHERE id = $1;
 
@@ -273,3 +286,58 @@ FROM pim_objects WHERE id = ANY(@ids::bigint[]);
 -- Every calendar and address book the content index holds (not
 -- subscriptions), with its change number.
 SELECT id, sync_token FROM pim_collections WHERE kind <> 'subscription' ORDER BY id;
+
+-- name: SetTaskSections :exec
+UPDATE pim_collections SET task_sections = @sections::text[] WHERE id = @id;
+
+-- name: AddTaskSection :exec
+UPDATE pim_collections SET task_sections = array_append(task_sections, @name::text)
+WHERE id = @id AND NOT (task_sections @> ARRAY[@name::text]);
+
+-- name: TaskPrefs :one
+SELECT * FROM task_prefs WHERE user_id = $1;
+
+-- name: EnsureTaskPrefs :exec
+INSERT INTO task_prefs (user_id) VALUES ($1) ON CONFLICT DO NOTHING;
+
+-- name: LockTaskPrefs :one
+SELECT * FROM task_prefs WHERE user_id = $1 FOR UPDATE;
+
+-- name: SetTaskInbox :exec
+UPDATE task_prefs SET inbox_id = @inbox_id, inbox_made = true WHERE user_id = @user_id;
+
+-- name: SetTaskDefaultList :exec
+UPDATE task_prefs SET default_list = sqlc.narg(default_list) WHERE user_id = @user_id;
+
+-- name: OwnTaskListNamed :many
+SELECT * FROM pim_collections
+WHERE owner_id = @owner_id AND kind = 'calendar' AND components @> ARRAY['VTODO']::text[] AND lower(name) = lower(@name::text)
+ORDER BY id LIMIT 1;
+
+-- name: CountOwnEventCalendars :one
+SELECT count(*) FROM pim_collections WHERE owner_id = $1 AND kind = 'calendar' AND components @> ARRAY['VEVENT']::text[];
+
+-- name: CardsNamingAddresses :many
+-- Cards in these address books whose search text holds any of these
+-- addresses (lower case, as the search text is): the candidates for "is
+-- this sender in my contacts" (internal/pim addresses.go, which then reads
+-- each card's EMAIL lines exactly; a note that quotes an address is no
+-- contact). Only the candidates' text is read, never every card's: a
+-- card's photo can make it megabytes. One pass over the books' rows
+-- (pim_objects' collection_id index), a few substring checks per row.
+SELECT o.collection_id, o.uri, o.data FROM pim_objects o
+WHERE o.collection_id = ANY(@collection_ids::bigint[]) AND o.component = 'VCARD'
+  AND EXISTS (SELECT 1 FROM unnest(@addresses::text[]) a WHERE strpos(o.search_text, a) > 0)
+ORDER BY o.collection_id, o.id;
+
+-- name: CardsMatchingText :many
+-- Cards in these address books whose search text holds the words typed
+-- (lower case), those where a word starts with them first (a name's
+-- word, an address): the candidates for recipient suggestions, at most
+-- lim, read exactly afterwards (internal/pim addresses.go). strpos, not
+-- LIKE: what a person types is never a pattern.
+SELECT o.collection_id, o.uri, o.data FROM pim_objects o
+WHERE o.collection_id = ANY(@collection_ids::bigint[]) AND o.component = 'VCARD'
+  AND strpos(o.search_text, @query::text) > 0
+ORDER BY (strpos(' ' || o.search_text, ' ' || @query::text) > 0) DESC, lower(o.title), o.id
+LIMIT @lim;

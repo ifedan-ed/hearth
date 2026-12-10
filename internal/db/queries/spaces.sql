@@ -67,7 +67,7 @@ SELECT EXISTS (SELECT 1 FROM spaces WHERE slug = $1);
 
 -- name: UpdateSpace :exec
 UPDATE spaces SET title = $2, description = $3, nav = $4, page_approval = $5, is_hub = $6, hub_id = $7,
-    members_share = $8 WHERE id = $1;
+    members_share = $8, comments = $9, moderation = $10 WHERE id = $1;
 
 -- name: SetSpaceHome :exec
 UPDATE spaces SET home_page_id = $2 WHERE id = $1;
@@ -91,30 +91,36 @@ SELECT t.id, t.name, t.description, t.created_by FROM teams t
 WHERE NOT EXISTS (SELECT 1 FROM spaces s WHERE s.team_id = t.id) ORDER BY t.id;
 
 -- name: SpaceCounts :one
-SELECT (SELECT count(*) FROM space_pages p WHERE p.space_id = $1)::bigint AS pages,
+SELECT (SELECT count(*) FROM space_pages p WHERE p.space_id = $1 AND p.deleted_at IS NULL)::bigint AS pages,
        (SELECT count(*) FROM space_libraries l WHERE l.space_id = $1)::bigint AS libraries,
        (SELECT count(*) FROM tbl_tables x WHERE x.space_id = $1)::bigint AS lists;
 
 -- ------------------------------------------------------------------ pages --
 
+-- A new page goes last among its siblings (the wiki's order).
 -- name: CreatePage :one
-INSERT INTO space_pages (space_id, kind, parent_id, slug, title, content, draft_text, created_by, modified_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8) RETURNING *;
+INSERT INTO space_pages (space_id, kind, parent_id, slug, title, content, draft_text, created_by, modified_by, icon, is_template, sort_order)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, sqlc.arg(icon), sqlc.arg(is_template),
+        (SELECT COALESCE(max(o.sort_order), 0) + 1 FROM space_pages o
+         WHERE o.space_id = $1 AND o.kind = $2 AND o.parent_id IS NOT DISTINCT FROM $3))
+RETURNING *;
 
+-- Pages in the trash (deleted_at set) are left out of every read but the
+-- trash's own.
 -- name: GetPage :one
-SELECT * FROM space_pages WHERE id = $1 AND space_id = $2;
+SELECT * FROM space_pages WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL;
 
 -- name: GetPageBySlug :one
-SELECT * FROM space_pages WHERE space_id = $1 AND slug = $2;
+SELECT * FROM space_pages WHERE space_id = $1 AND slug = $2 AND deleted_at IS NULL;
 
 -- name: PageSlugTaken :one
 SELECT EXISTS (SELECT 1 FROM space_pages WHERE space_id = $1 AND slug = $2);
 
 -- name: ListPages :many
 SELECT id, space_id, kind, parent_id, slug, title, state, major, minor, pub_title, published_at, scope_id,
-       created_by, created_at, modified_by, modified_at,
+       created_by, created_at, modified_by, modified_at, sort_order, icon, is_template,
        (pub_content IS NOT NULL)::boolean AS has_published
-FROM space_pages WHERE space_id = $1 AND (sqlc.arg(kind)::text = '' OR kind = sqlc.arg(kind)::text)
+FROM space_pages WHERE space_id = $1 AND deleted_at IS NULL AND (sqlc.arg(kind)::text = '' OR kind = sqlc.arg(kind)::text)
 ORDER BY CASE WHEN kind = 'news' THEN 0 ELSE 1 END, COALESCE(published_at, modified_at) DESC, lower(title);
 
 -- name: SaveDraft :one
@@ -155,27 +161,171 @@ SELECT * FROM space_page_versions WHERE page_id = $1 AND major = $2 AND minor = 
 -- name: NewsFeed :many
 SELECT p.id, p.space_id, p.slug, p.pub_title, p.pub_text, p.pub_content, p.published_at,
        COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS author,
-       s.title AS space_title, s.slug AS space_slug
+       s.title AS space_title, s.slug AS space_slug,
+       CASE WHEN s.comments = 'off' THEN 0 ELSE
+           (SELECT count(*) FROM comments c WHERE c.kind = 'page' AND c.target_id = p.id AND NOT c.held) END::int AS comments
 FROM space_pages p JOIN spaces s ON s.id = p.space_id LEFT JOIN users u ON u.id = p.published_by
-WHERE p.kind = 'news' AND p.pub_content IS NOT NULL
+WHERE p.kind = 'news' AND p.pub_content IS NOT NULL AND p.deleted_at IS NULL
   AND (sqlc.arg(only_spaces)::bigint[] = '{}' OR p.space_id = ANY(sqlc.arg(only_spaces)::bigint[]))
   AND COALESCE(p.scope_id, s.scope_id) = ANY(sqlc.arg(scopes)::bigint[])
 ORDER BY p.published_at DESC LIMIT sqlc.arg(lim);
 
 -- Wiki pages whose text names a title as a [[link]].
 -- name: WikiBacklinks :many
-SELECT id, slug, title, scope_id FROM space_pages
-WHERE space_id = $1 AND kind = 'wiki' AND id <> $2 AND position(lower('[[' || sqlc.arg(title)::text || ']]') in lower(draft_text)) > 0
+SELECT id, slug, title, icon, scope_id FROM space_pages
+WHERE space_id = $1 AND kind = 'wiki' AND id <> $2 AND deleted_at IS NULL AND position(lower('[[' || sqlc.arg(title)::text || ']]') in lower(draft_text)) > 0
 ORDER BY lower(title);
 
 -- name: SearchPages :many
 SELECT id, kind, slug, title, pub_title, scope_id, (pub_content IS NOT NULL)::boolean AS has_published,
        left(CASE WHEN sqlc.arg(editor)::boolean THEN draft_text ELSE pub_text END, 200)::text AS snippet
 FROM space_pages
-WHERE space_id = sqlc.arg(space_id)::bigint AND (
+WHERE space_id = sqlc.arg(space_id)::bigint AND deleted_at IS NULL AND (
     CASE WHEN sqlc.arg(editor)::boolean THEN lower(title) || ' ' || lower(draft_text)
          ELSE lower(COALESCE(pub_title, '')) || ' ' || lower(pub_text) END) LIKE '%' || sqlc.arg(q)::text || '%'
 ORDER BY modified_at DESC LIMIT 30;
+
+-- ------------------------------------------------- the wiki's tree, trash --
+
+-- name: SetPageLook :exec
+UPDATE space_pages SET icon = $3, is_template = $4 WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL;
+
+-- name: SetPageParent :exec
+UPDATE space_pages SET parent_id = $3 WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL;
+
+-- A wiki parent's children in their order (parent NULL: the top);
+-- templates are listed apart and keep their own numbers.
+-- name: WikiSiblings :many
+SELECT id FROM space_pages
+WHERE space_id = $1 AND kind = 'wiki' AND parent_id IS NOT DISTINCT FROM sqlc.narg(parent_id) AND deleted_at IS NULL AND NOT is_template
+ORDER BY sort_order, lower(title), id;
+
+-- Numbers pages 1, 2, 3... in the order given (one statement per move).
+-- name: SetSortOrder :exec
+UPDATE space_pages p SET sort_order = o.n::int
+FROM unnest(sqlc.arg(ids)::bigint[]) WITH ORDINALITY AS o(id, n)
+WHERE p.id = o.id AND p.space_id = sqlc.arg(space_id);
+
+-- Moves a page and every page under it to the trash, at one instant
+-- (the instant names the deletion: restoring brings back what went with it).
+-- name: TrashPageTree :many
+WITH RECURSIVE t AS (
+    SELECT p.id FROM space_pages p WHERE p.id = sqlc.arg(id) AND p.space_id = sqlc.arg(space_id) AND p.deleted_at IS NULL
+    UNION ALL
+    SELECT c.id FROM space_pages c JOIN t ON c.parent_id = t.id WHERE c.deleted_at IS NULL)
+UPDATE space_pages p SET deleted_at = now(), deleted_by = sqlc.arg(by) FROM t WHERE p.id = t.id RETURNING p.id;
+
+-- The trash: each deletion once, by the page that was deleted (pages
+-- that went with it are counted, not listed).
+-- name: TrashedPages :many
+SELECT p.id, p.kind, p.title, p.icon, p.scope_id, p.deleted_at::timestamptz AS deleted_at,
+       COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS deleted_by_name,
+       (SELECT count(*) FROM space_pages c WHERE c.space_id = p.space_id AND c.deleted_at = p.deleted_at)::bigint AS pages
+FROM space_pages p
+LEFT JOIN space_pages par ON par.id = p.parent_id
+LEFT JOIN users u ON u.id = p.deleted_by
+WHERE p.space_id = $1 AND p.deleted_at IS NOT NULL AND (par.id IS NULL OR par.deleted_at IS DISTINCT FROM p.deleted_at)
+ORDER BY p.deleted_at DESC, p.id;
+
+-- name: GetTrashedPage :one
+SELECT * FROM space_pages WHERE id = $1 AND space_id = $2 AND deleted_at IS NOT NULL;
+
+-- Brings back a page and the pages deleted with it; a page whose parent
+-- is still in the trash comes back at the top.
+-- name: RestorePageTree :many
+WITH RECURSIVE r AS (
+    SELECT p.id, p.deleted_at FROM space_pages p WHERE p.id = sqlc.arg(id) AND p.space_id = sqlc.arg(space_id) AND p.deleted_at IS NOT NULL
+    UNION ALL
+    SELECT c.id, c.deleted_at FROM space_pages c JOIN r ON c.parent_id = r.id WHERE c.deleted_at = r.deleted_at)
+UPDATE space_pages p SET deleted_at = NULL, deleted_by = NULL FROM r WHERE p.id = r.id RETURNING p.id;
+
+-- name: DetachFromTrashedParent :exec
+UPDATE space_pages p SET parent_id = NULL
+WHERE p.id = $1 AND EXISTS (SELECT 1 FROM space_pages par WHERE par.id = p.parent_id AND par.deleted_at IS NOT NULL);
+
+-- Deletes a trashed page and everything under it for good.
+-- name: PurgePageTree :many
+WITH RECURSIVE t AS (
+    SELECT p.id FROM space_pages p WHERE p.id = sqlc.arg(id) AND p.space_id = sqlc.arg(space_id) AND p.deleted_at IS NOT NULL
+    UNION ALL
+    SELECT c.id FROM space_pages c JOIN t ON c.parent_id = t.id)
+DELETE FROM space_pages p USING t WHERE p.id = t.id RETURNING p.id;
+
+-- Deletions older than the trash keeps (by their first page).
+-- name: ExpiredPageTrash :many
+SELECT p.id, p.space_id FROM space_pages p
+WHERE p.deleted_at < sqlc.arg(before)
+  AND NOT EXISTS (SELECT 1 FROM space_pages par WHERE par.id = p.parent_id AND par.deleted_at IS NOT NULL)
+ORDER BY p.deleted_at LIMIT 200;
+
+-- -------------------------------------------------- published to the web --
+
+-- Every page of a space readers could see (published, not in the trash),
+-- with what a public link decides on: internal/spaces publish.go chooses
+-- which of them one link shows.
+-- name: PublishedTree :many
+SELECT id, kind, parent_id, slug, COALESCE(pub_title, title)::text AS title, icon, scope_id, sort_order, is_template,
+       published_at
+FROM space_pages
+WHERE space_id = $1 AND deleted_at IS NULL AND pub_content IS NOT NULL
+ORDER BY sort_order, lower(COALESCE(pub_title, title)), id;
+
+-- The team's chat: the newest Talk group open to the team (its members
+-- join it from the space).
+-- name: TeamChatRoom :one
+SELECT id FROM talk_rooms WHERE open_team = $1 ORDER BY last_at DESC NULLS LAST, id DESC LIMIT 1;
+
+-- name: PageSpace :one
+SELECT space_id FROM space_pages WHERE id = $1 AND deleted_at IS NULL;
+
+-- A published page's content and who published it, for a public link.
+-- name: PublishedPage :one
+SELECT p.id, p.kind, p.slug, COALESCE(p.pub_title, p.title)::text AS title, p.icon, p.pub_content, p.published_at,
+       COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS published_by
+FROM space_pages p LEFT JOIN users u ON u.id = p.published_by
+WHERE p.id = $1 AND p.space_id = $2 AND p.deleted_at IS NULL AND p.pub_content IS NOT NULL;
+
+-- The published content of some of a space's pages (a public link's
+-- news cards: their teasers and pictures in one round trip).
+-- name: PublishedContents :many
+SELECT id, pub_content FROM space_pages
+WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND space_id = sqlc.arg(space_id) AND deleted_at IS NULL AND pub_content IS NOT NULL;
+
+-- Words in the published title or text of the pages a link shows.
+-- name: SearchPublished :many
+SELECT id, left(pub_text, 240)::text AS snippet FROM space_pages
+WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND deleted_at IS NULL AND pub_content IS NOT NULL
+  AND (lower(COALESCE(pub_title, '')) || ' ' || lower(pub_text)) LIKE '%' || sqlc.arg(q)::text || '%' ESCAPE '\'
+ORDER BY published_at DESC LIMIT 30;
+
+-- Pages among the given ones whose published text links to a title.
+-- name: PublishedBacklinks :many
+SELECT id FROM space_pages
+WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND id <> sqlc.arg(id) AND deleted_at IS NULL
+  AND position(lower('[[' || sqlc.arg(title)::text || ']]') in lower(pub_text)) > 0;
+
+-- A space's public links (its own, its wiki's and its pages'), newest
+-- first, with their makers' names and the pages' titles.
+-- name: SpacePublicLinks :many
+SELECT l.id, l.token, l.kind, l.target_id, (l.password_hash IS NOT NULL)::boolean AS has_password, l.expires_at, l.created_at,
+       l.created_by, l.shows, COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS maker, COALESCE(p.title, '')::text AS page_title
+FROM public_links l
+LEFT JOIN space_pages p ON l.kind = 'page' AND p.id = l.target_id
+LEFT JOIN users u ON u.id = l.created_by
+WHERE (l.kind IN ('space', 'wiki') AND l.target_id = sqlc.arg(space_id)) OR (l.kind = 'page' AND p.space_id = sqlc.arg(space_id))
+ORDER BY l.created_at DESC;
+
+-- What a space's public link shows beyond its pages (files, lists).
+-- name: SetPublicLinkShows :exec
+UPDATE public_links SET shows = sqlc.arg(shows)::text[] WHERE id = sqlc.arg(id);
+
+-- name: DeleteSpacePublicLinks :exec
+DELETE FROM public_links l
+WHERE (l.kind IN ('space', 'wiki') AND l.target_id = sqlc.arg(space_id))
+   OR (l.kind = 'page' AND l.target_id IN (SELECT p.id FROM space_pages p WHERE p.space_id = sqlc.arg(space_id)));
+
+-- name: DeletePagePublicLinks :exec
+DELETE FROM public_links WHERE kind = 'page' AND target_id = ANY(sqlc.arg(ids)::bigint[]);
 
 -- -------------------------------------------------------------- libraries --
 
@@ -218,7 +368,7 @@ DELETE FROM space_libraries WHERE id = $1 AND space_id = $2;
 -- name: FilesLibraries :many
 SELECT l.id, l.title, l.scope_id, l.storage_key, l.quota_bytes, l.content_approval, s.id AS space_id, s.title AS space_title,
        s.scope_id AS space_scope_id, s.members_share,
-       (SELECT min(x.id) FROM space_libraries x WHERE x.space_id = s.id)::bigint AS first_id
+       (SELECT min(x.id) FROM space_libraries x WHERE x.space_id = s.id)::bigint AS first_id, s.slug AS space_slug
 FROM space_libraries l JOIN spaces s ON s.id = l.space_id
 WHERE l.show_in_files AND COALESCE(l.scope_id, s.scope_id) = ANY(sqlc.arg(scopes)::bigint[])
 ORDER BY lower(s.title), l.id;
@@ -441,7 +591,7 @@ WHERE sc.space_id IS NOT NULL AND (
 SELECT p.id, p.space_id, p.kind, p.pub_title, p.pub_text, p.published_at, p.modified_at, p.major, p.scope_id,
        s.slug AS space_slug, s.title AS space_title, s.scope_id AS space_scope
 FROM space_pages p JOIN spaces s ON s.id = p.space_id
-WHERE p.id = ANY(sqlc.arg(ids)::bigint[]) AND p.pub_content IS NOT NULL;
+WHERE p.id = ANY(sqlc.arg(ids)::bigint[]) AND p.pub_content IS NOT NULL AND p.deleted_at IS NULL;
 
 -- ----------------------------------------------- Administration, Spaces --
 
@@ -470,3 +620,31 @@ ORDER BY l.space_id, l.id;
 
 -- name: SetLibraryQuota :exec
 UPDATE space_libraries SET quota_bytes = $2 WHERE id = $1;
+
+-- ------------------------------------------------- comments under pages --
+
+-- A page's comment with what the review needs of its page and space.
+-- name: PageCommentOf :one
+SELECT c.id, c.target_id AS page_id, p.space_id, c.held
+FROM comments c JOIN space_pages p ON p.id = c.target_id
+WHERE c.id = $1 AND c.kind = 'page' AND p.deleted_at IS NULL;
+
+-- Held comments waiting for review: in the scopes given (the pages one
+-- manages), or everywhere (admins).
+-- name: HeldPageComments :many
+SELECT c.id, c.body, c.scores, c.created_at, c.parent_id,
+       COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS author_name,
+       p.id AS page_id, p.kind AS page_kind, COALESCE(p.pub_title, p.title)::text AS page_title,
+       s.id AS space_id, s.slug AS space_slug, s.title AS space_title
+FROM comments c
+JOIN space_pages p ON c.kind = 'page' AND p.id = c.target_id AND p.deleted_at IS NULL
+JOIN spaces s ON s.id = p.space_id
+LEFT JOIN users u ON u.id = c.author_id
+WHERE c.held AND (@everywhere::boolean OR COALESCE(p.scope_id, s.scope_id) = ANY(@scopes::bigint[]))
+ORDER BY c.id LIMIT 200;
+
+-- name: CountHeldPageComments :one
+SELECT count(*) FROM comments c
+JOIN space_pages p ON c.kind = 'page' AND p.id = c.target_id AND p.deleted_at IS NULL
+JOIN spaces s ON s.id = p.space_id
+WHERE c.held AND COALESCE(p.scope_id, s.scope_id) = ANY(@scopes::bigint[]);

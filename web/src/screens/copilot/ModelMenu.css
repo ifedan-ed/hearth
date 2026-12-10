@@ -1,4 +1,25 @@
+/* The model picker: a menu beside its button; a sheet on a phone (moved
+   here from copilot.css: it loads with the picker, not with the chat). */
+.cp-models { position: fixed; z-index: 40; display: flex; flex-direction: column; width: 320px; max-height: 420px; padding: 6px; border: 1px solid var(--border-dark); border-radius: var(--radius); background: var(--surface-raised); box-shadow: var(--shadow-16); }
+.cp-models-search { height: 36px; margin: 2px 2px 6px; padding: 0 10px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+.cp-models ul { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+.cp-models li[role='option'] { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 10px; border-radius: var(--radius-sm); cursor: pointer; }
+.cp-models li.cp-models-at { background: var(--surface-2); }
+.cp-models li[aria-selected='true'] { font-weight: 600; }
+.cp-models-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-models-tag { font-size: var(--font-size-200); color: var(--muted); }
+.cp-models .icon { color: var(--muted); flex: none; }
+.cp-models-none { padding: 10px; color: var(--muted); }
+.cp-sheet-scrim { display: none; }
 /* The model menu's own rules, loaded with its chunk (ModelMenu.tsx): the
    chat's pictures switch under the list. */
 .cp-models-pictures { display: flex; align-items: center; justify-content: space-between; gap: 12px;
   min-height: 44px; padding: 4px 12px; border-top: 1px solid var(--border); }
+
+/* Phones: the picker as a sheet, 16 px search field. */
+@media (max-width: 720px) {
+  .cp-models-search { font-size: var(--font-size-400); }
+  .cp-models { left: 0 !important; right: 0; bottom: 0 !important; top: auto !important; width: auto; max-height: calc(70 * var(--dvh)) !important; border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding-bottom: max(8px, var(--safe-bottom)); }
+  .cp-models li[role='option'] { min-height: 48px; }
+  .cp-sheet-scrim { display: block; position: fixed; inset: 0; z-index: 39; background: var(--overlay); }
+}

@@ -16,14 +16,42 @@ import { captureDrop } from '../files/dropcapture'
 import { AppFrame } from '../../ui/layout'
 import { Avatar, Badge, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { useScrollWindow } from '../../ui/scrollwindow'
-import { asksCopilot, closeRoom, older, open, openRoom, react, refresh, send, typing, useRoomMessages, useTalk, wire, type Call, type Msg, type Reaction, type Room } from './store'
-import { MessageText, plainText } from './text'
+import { asksCopilot, closeRoom, older, open, openRoom, react, send, typing, useRoomMessages, useTalk, wire, type Call, type Msg, type Reaction, type Room } from './store'
+import { useReadingPlace } from './anchor'
+import { box as picBox } from './media/box'
+import { useHold, useSwipeReply } from './gestures'
+import { usePicture } from './making'
+import { OpenCard } from './openctx'
+import type { Opening } from './opening'
+import type { Card } from './media/types'
+import { hasMarks, MessageText, plainText, useLoaded, useMarkdown, usePlainText } from './text'
+import { BotName, Poll } from './bots/Message'
+import { fill, isCommand } from './bots/commands'
+import { isVote } from './bots/poll'
 import './talk.css'
+
+// warm starts fetching a chunk the person is about to open (the pointer
+// over its button, or the focus on it) as a hint only. A fetch cut off
+// (the page left meanwhile, the network gone) is not the page's error:
+// the real opening (lazy, or the click's own import) loads it again and
+// reports its own failure. Left unhandled, a cut-off hint was a page
+// error (the phone audit, leaving /talk while a hover's chunk loaded).
+export const warm = (load: () => Promise<unknown>) => () => { load().catch(() => {}) }
+// warmOn is warm on being pointed at and on taking the focus, the pair a
+// button that opens a chunk carries.
+const warmOn = (load: () => Promise<unknown>) => {
+  const w = warm(load)
+  return { onPointerEnter: w, onFocus: w }
+}
 
 // The emoji picker and its host (reacting.tsx) are their own chunks,
 // fetched when a button that opens them is first pointed at or focused,
 // so they are there by the press.
 const loadPicker = () => import('./reacting')
+// A chat's pinned bar, and with it the pins' list and their live updates.
+const PinBar = lazy(() => import('./pinbar'))
+// The list search's message matches (Standard chats, on the server).
+const FoundMessages = lazy(() => import('./found'))
 const EmojiHost = lazy(loadPicker)
 
 // The chat's details and New chat are their own chunk (panels.tsx),
@@ -47,7 +75,32 @@ const CallLine = lazy(() => import('./call/lines').then((m) => ({ default: m.Cal
 // messages are chunks of their own (media/), fetched on first use.
 const loadMedia = () => import('./media/Picker')
 const MediaPicker = lazy(loadMedia)
-const Rich = lazy(() => import('./media/Rich'))
+// The media's chunk is held as a plain component once loaded, not as a
+// lazy one: a lazy component waits once more at each new row even when
+// its chunk is there, and its empty stand-in had no size, so every
+// picture's row grew a frame later. A chat whose first page carries
+// media is drawn when the chunk is in (Messages); after that each row
+// draws its media in the same frame as itself.
+type RichView = typeof import('./media/Rich').default
+let RichNow: RichView | null = null
+let richLoad: Promise<RichView> | null = null
+const loadRich = () => (richLoad ??= import('./media/Rich').then((m) => (RichNow = m.default)))
+
+// useRich gives the media's component once its chunk is in (null until
+// then), fetching it when need is first true.
+function useRich(need: boolean): RichView | null {
+  useLoaded(need && !RichNow, loadRich)
+  return RichNow
+}
+
+// RichSlot draws a message's media; while the chunk is still on its way
+// (a first picture arriving live) a box of the picture's size stands in.
+function RichSlot({ room, rich }: { room: number; rich: Msg['rich'] & object }) {
+  const R = useRich(true)
+  if (R) return <R room={room} rich={rich} />
+  const p = rich.pic
+  return <span className="talk-pic loading" style={p && !rich.xkcd ? picBox(p.w, p.h, ...(rich.sticker ? [160, 160] : [])) : undefined} />
+}
 
 // Threads and send later (thread.tsx, later.tsx): the thread panel, the
 // Threads view, the send button's menu, a custom time and the scheduled
@@ -66,8 +119,21 @@ const Recorder = lazy(() => loadVoice().then((m) => ({ default: m.Recorder })))
 // The composer's + menu (plus.tsx): what can be put into the chat.
 const loadPlus = () => import('./plus')
 const PlusMenu = lazy(() => loadPlus().then((m) => ({ default: m.PlusMenu })))
+// A message's actions (actions.tsx): fetched when a message is first
+// pointed at, focused or tapped.
+const loadActions = () => import('./actions')
+const Actions = lazy(loadActions)
+// The composer's formatting (md/format.tsx): the bar, and the shortcuts
+// and the reading of pasted formatting, which it puts on a field that
+// takes the focus.
+const loadFormat = () => import('./md/format')
+const FormatBar = lazy(() => loadFormat().then((m) => ({ default: m.FormatBar })))
+// Where the device keeps whether the bar is shown ("1", or nothing).
+const FORMAT = 'hearth.talk.format'
 // The smart picker ("/" in an empty composer, or the + menu).
 const SmartPicker = lazy(() => import('./picker'))
+// A card's file or a file made in the chat, opened over the chat.
+const Opened = lazy(() => import('./opening'))
 
 // Picking: the picker is open for the composer or for a message's
 // reaction; media: the GIFs, stickers and xkcd picker (with /xkcd's words).
@@ -89,7 +155,8 @@ export default function Talk({ boot, path }: ScreenProps) {
   const user = boot.user!
   const m = match('/talk/r/:id', path)
   const roomId = m ? Number(m.id) : null
-  const link = match('/talk/join/:token', path)?.token
+  // A Standard chat's guest address opened signed in joins as a member.
+  const link = match('/talk/join/:token', path)?.token ?? match('/talk/guest/:token', path)?.token
   const threads = path === '/talk/threads'
   const st = useTalk()
   const [making, setMaking] = useState<MakingWhat | null>(null)
@@ -99,7 +166,7 @@ export default function Talk({ boot, path }: ScreenProps) {
     void open(user.id)
   }, [user.id])
   useEffect(() => {
-    document.title = 'Talk - Hearth'
+    document.title = 'Talk - Hearth Suite'
   }, [])
   useUsable(st.status === 'ready')
   const room = roomId ? st.rooms.find((r) => r.id === roomId) : undefined
@@ -146,7 +213,7 @@ function RoomList({ rooms, status, error, selected, threads, onNew }: {
     <>
       <div className="talk-list-title">
         <h2>Chats</h2>
-        <IconButton icon="plus" label="New" aria-haspopup="menu" onPointerEnter={loadPanels} onFocus={loadPanels} onClick={onNew} />
+        <IconButton icon="plus" label="New" aria-haspopup="menu" {...warmOn(loadPanels)} onClick={onNew} />
       </div>
       <div className="talk-list-head">
         <div className="search-field">
@@ -155,18 +222,19 @@ function RoomList({ rooms, status, error, selected, threads, onNew }: {
         </div>
       </div>
       <Link href="/talk/threads" className={`talk-row talk-threads-row${threads ? ' active' : ''}${threadUnread ? ' unread' : ''}`} aria-current={threads ? 'page' : undefined}
-        onPointerEnter={loadThread} onFocus={loadThread}>
+        {...warmOn(loadThread)}>
         <Icon name="comment" size={20} />
         <span className="talk-row-name">Threads</span>
         {threadUnread > 0 && <span className="talk-unread" aria-label={`${threadUnread} unread`}>{threadUnread > 99 ? '99+' : threadUnread}</span>}
       </Link>
       {status === 'error' && <div className="talk-list-error"><ErrorText error={new Error(error)} /><Button onClick={() => location.reload()}>Try again</Button></div>}
+      {q.trim() && <Suspense fallback={null}><FoundMessages q={q.trim()} /></Suspense>}
       {(status === 'opening' || status === 'idle') && !rooms.length ? <ListSkeleton /> : shown.length === 0 && status === 'ready' ? (
         <div className="talk-list-empty"><Empty icon="chat" text={q ? 'No chat matches' : 'No chats yet'}>{!q && <Button kind="primary" icon="plus" aria-haspopup="menu" onClick={onNew}>New</Button>}</Empty></div>
       ) : (
         <div ref={box} className="talk-list" role="list" aria-label="Chats">
           <div style={{ height: win.padTop }} />
-          {shown.slice(win.start, win.end).map((r) => <RoomRow key={r.id} r={r} active={r.id === selected} />)}
+          {shown.slice(win.start, win.end).map((r) => <RoomRow key={r.id} r={r} active={r.id === selected} twin={!!r.peer && rooms.some((o) => o !== r && o.peer?.user === r.peer!.user)} />)}
           <div style={{ height: win.padBottom }} />
         </div>
       )}
@@ -191,21 +259,29 @@ function ListSkeleton() {
 
 // RoomRow is one chat in the list: its picture, name, time, last line and
 // unread count. Memoised: a message elsewhere does not redraw it.
-const RoomRow = memo(function RoomRow({ r, active }: { r: Room; active: boolean }) {
+// twin: the person has a second direct chat with the same person, of the
+// other kind (decisions.md, "Two direct chats per pair"); both rows then
+// carry their kind's mark, so the two of one name read apart. A Standard
+// chat is marked in any case.
+const RoomRow = memo(function RoomRow({ r, active, twin }: { r: Room; active: boolean; twin: boolean }) {
+  const kind = r.standard ? 'Standard' : twin ? 'Encrypted' : ''
   const name = roomName(r)
-  const line = r.typing.length ? 'typing…' : r.waiting ? 'Waiting for a member to share the keys' : r.preview ? `${r.previewMine ? 'You: ' : ''}${plainText(r.preview)}` : ''
+  const preview = usePlainText(r.preview)
+  const line = r.typing.length ? typingLine(r) : r.waiting ? 'Waiting for a member to share the keys' : preview ? `${r.previewMine ? 'You: ' : ''}${preview}` : ''
   return (
     <Link href={`/talk/r/${r.id}`} role="listitem" className={`talk-row${active ? ' active' : ''}${r.unread > 0 ? ' unread' : ''}`} aria-current={active ? 'true' : undefined}>
       <RoomAvatar r={r} size={44} />
       <span className="talk-row-text">
         <span className="talk-row-top">
           <span className="talk-row-name">{name}</span>
+          {kind && <span className="talk-kind-mark" title={kind}><Icon name={r.standard ? 'lockOpen' : 'lock'} size={14} label={kind} /></span>}
           {r.favourite && <Icon name="starFilled" size={14} />}
+          {r.muted && <span className="talk-muted-mark" title="Muted"><Icon name="bellOff" size={14} label="Muted" /></span>}
           {r.last && <time className="talk-row-time" dateTime={r.lastAt}>{shortTime(r.lastAt)}</time>}
         </span>
         <span className="talk-row-bottom">
           <span className={`talk-row-line${r.typing.length ? ' typing' : ''}`}>{line}</span>
-          {r.unread > 0 && <span className="talk-unread" aria-label={`${r.unread} unread`}>{r.unread > 99 ? '99+' : r.unread}</span>}
+          {r.unread > 0 && <span className={`talk-unread${r.muted ? ' muted' : ''}`} aria-label={`${r.unread} unread`}>{r.unread > 99 ? '99+' : r.unread}</span>}
         </span>
       </span>
     </Link>
@@ -243,14 +319,6 @@ function sendFiles(room: number, files: File[], thread = 0) {
   })
 }
 
-// clearField empties the composer after its text went another way (sent
-// later), as a send does.
-export function clearField(el: HTMLTextAreaElement) {
-  el.value = ''
-  el.style.height = 'auto'
-  el.dispatchEvent(new Event('input', { bubbles: true }))
-}
-
 // shortTime is a list's time: the hour today, the day this week, the date.
 export function shortTime(iso: string): string {
   const d = new Date(iso)
@@ -260,10 +328,14 @@ export function shortTime(iso: string): string {
   return d.toLocaleDateString([], { day: 'numeric', month: 'short' })
 }
 
+// typingLine is who is writing, as the list and the header say it: the
+// Copilot answering in a Standard room is "user" 0.
+const typingLine = (r: Room) => (r.typing.includes(0) ? 'Copilot is writing…' : 'typing…')
+
 // presenceLine is what a direct chat's header says under the name.
 function presenceLine(r: Room): string {
   const p = r.peer?.presence
-  if (r.typing.length) return 'typing…'
+  if (r.typing.length) return typingLine(r)
   if (r.kind === 'self') return ''
   if (r.kind !== 'direct') return r.members === 1 ? '1 member' : `${r.members} members`
   if (!p || !p.state) return ''
@@ -278,6 +350,9 @@ function presenceLine(r: Room): string {
 // file's chat in its details), which has its own title: no header.
 export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; me: number; copilot: boolean; embedded?: boolean; calls?: boolean }) {
   const msgs = useRoomMessages(room.id)
+  // The chat's pins (pinbar.tsx, its own chunk): the bar tells which
+  // messages are pinned, for their actions' Pin or Unpin.
+  const [pinnedSeqs, setPinnedSeqs] = useState<Set<number>>(() => new Set())
   const [details, setDetails] = useState(false)
   // Finding words among the messages loaded (they are opened here only).
   const [finding, setFinding] = useState<string | null>(null)
@@ -287,6 +362,12 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
     setQuote(q)
     requestAnimationFrame(() => composer.current?.focus())
   }, [])
+  // The Copilot's draft of a reply to a message, into the composer (a
+  // Standard room the Copilot is in; bot.ts).
+  const onDraft = useCallback((seq: number) => {
+    const el = composer.current
+    if (el) void import('./bot').then((b) => b.draftReply(room.id, seq, el)).catch((e: Error) => toast(e.message || 'No draft'))
+  }, [room.id])
   // The thread open beside the chat (?thread=<root>), or a new one.
   const search = useSearch()
   const linked = Number(new URLSearchParams(search).get('thread')) || 0
@@ -300,11 +381,19 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
     setMaking(false)
     if (linked) navigate(`/talk/r/${room.id}`)
   }
+  // What a card or the + menu opened over the chat (opening.tsx); drawn
+  // here, outside every message (openctx.ts says why).
+  const [opened, setOpened] = useState<Opening | null>(null)
+  const openCard = useCallback((card: Card) => setOpened({ card }), [])
+  const closeOpened = useCallback(() => setOpened(null), [])
   // The + menu and the send button's menu, by where they were opened.
   const [plus, setPlus] = useState<DOMRect | null>(null)
   const [later, setLater] = useState<{ anchor: DOMRect; text: string } | null>(null)
   const [scheduled, setScheduled] = useState(false)
-  const [picker, setPicker] = useState(false)
+  // The smart picker: open, or open at AI image (the picture chip).
+  const [picker, setPicker] = useState<boolean | 'image'>(false)
+  // An AI picture being made for this chat (making.ts), shown as a chip.
+  const picture = usePicture(room.id)
   const gifs = () => composer.current && setMedia({ anchor: composer.current.getBoundingClientRect(), tab: 'gifs' })
   const [picking, setPicking] = useState<Picking | null>(null)
   const [media, setMedia] = useState<Media | null>(null)
@@ -323,31 +412,32 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
     sendFiles(room.id, dropped.flatMap((d) => (d.entry?.isDirectory || !d.file ? [] : [d.file])))
   }, room.kind !== 'file')
   return (
+    <OpenCard.Provider value={openCard}>
     <div className="talk-room" {...zone.area}>
       {zone.over !== null && <DropOverlay text="Attach" />}
-      {!embedded && <header className="talk-room-head">
+      {!embedded && <header className="talk-room-head" data-ring-above>
         <span className="only-phone"><IconButton icon="chevronLeft" label="Back to chats" className="icon-btn talk-back" onClick={() => navigate('/talk')} /></span>
         {/* The name opens the details too, as a phone's chat apps do (the
             info button is the keyboard's way). */}
-        <div className="talk-room-who" onPointerEnter={loadPanels} onClick={() => setDetails(true)}>
+        <div className="talk-room-who" onPointerEnter={warm(loadPanels)} onClick={() => setDetails(true)}>
           <RoomAvatar r={room} size={40} />
           <span className="talk-room-title">
-            <h1>{roomName(room)}</h1>
+            <h1>{roomName(room)}{room.standard && <span className="talk-kind-mark" title="Standard"><Icon name="lockOpen" size={16} label="Standard" /></span>}</h1>
             <span className="talk-room-sub">{presenceLine(room)}</span>
           </span>
         </div>
         {room.copilot && <span className="talk-copilot-mark" title="Copilot is in this chat"><Badge tone="accent"><Icon name="sparkles" size={14} />Copilot</Badge></span>}
         {calls && room.kind !== 'self' && !room.call && <span className="talk-call-pill">
-          <IconButton icon="video" label="Video call" onPointerEnter={loadCall} onFocus={loadCall} onClick={() => void loadCall().then((c) => c.startCall(room.id, true))} />
-          <IconButton icon="phone" label="Call" onPointerEnter={loadCall} onFocus={loadCall} onClick={() => void loadCall().then((c) => c.startCall(room.id, false))} />
+          <IconButton icon="video" label="Video call" {...warmOn(loadCall)} onClick={() => void loadCall().then((c) => c.startCall(room.id, true))} />
+          <IconButton icon="phone" label="Call" {...warmOn(loadCall)} onClick={() => void loadCall().then((c) => c.startCall(room.id, false))} />
         </span>}
         <IconButton icon="search" label="Find in chat" aria-pressed={finding !== null} className="icon-btn hide-phone" onClick={() => setFinding(finding === null ? '' : null)} />
         <IconButton icon={room.favourite ? 'starFilled' : 'star'} label={room.favourite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={room.favourite}
-          className={`icon-btn hide-phone talk-fav${room.favourite ? ' on' : ''}`} onClick={() => void setFavourite(room.id, !room.favourite)} />
-        <IconButton icon="info" label="Chat details" aria-pressed={details} onPointerEnter={loadPanels} onFocus={loadPanels} onClick={() => setDetails(!details)} />
+          className={`icon-btn hide-phone talk-fav${room.favourite ? ' on' : ''}`} onClick={() => void loadPanels().then((p) => p.setFavourite(room.id, !room.favourite))} />
+        <IconButton icon="info" label="Chat details" aria-pressed={details} {...warmOn(loadPanels)} onClick={() => setDetails(!details)} />
       </header>}
       {finding !== null && (
-        <div className="talk-find">
+        <div className="talk-find" data-ring-above>
           <div className="search-field">
             <Icon name="search" size={18} />
             <input type="search" autoFocus placeholder="Find in chat" aria-label="Find in chat" value={finding} onChange={(e) => setFinding(e.target.value)}
@@ -356,22 +446,31 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
         </div>
       )}
       {calls && room.call && <Suspense fallback={null}><CallStrip room={room} me={me} /></Suspense>}
-      <Messages room={room} me={me} msgs={msgs.messages} calls={msgs.calls} reacts={msgs.reacts} more={msgs.more} loading={msgs.loading} onMore={onMore}
-        onThread={room.kind === 'file' ? undefined : openThreadAt} onQuote={onQuote} find={finding ?? ''} />
+      <Suspense fallback={null}><PinBar room={room.id} onPinned={setPinnedSeqs} /></Suspense>
+      <Messages room={room} me={me} pinned={room.kind === 'file' ? undefined : pinnedSeqs} msgs={msgs.messages} calls={msgs.calls} reacts={msgs.reacts} more={msgs.more} loading={msgs.loading} onMore={onMore}
+        onThread={room.kind === 'file' ? undefined : openThreadAt} onQuote={onQuote} find={finding ?? ''} embedded={embedded}
+        onDraft={copilot && room.standard && room.copilot ? onDraft : undefined} />
       {room.waiting && <div className="talk-waiting" role="status">Waiting for a member to share the keys</div>}
       {room.scheduled > 0 && (
-        <button type="button" className="talk-scheduled-bar" onPointerEnter={loadLater} onFocus={loadLater} onClick={() => setScheduled(true)}>
+        <button type="button" className="talk-scheduled-bar" {...warmOn(loadLater)} onClick={() => setScheduled(true)}>
           <Icon name="scheduled" size={16} />{room.scheduled === 1 ? '1 scheduled message' : `${room.scheduled} scheduled messages`}
+        </button>
+      )}
+      {picture && (
+        <button type="button" className="talk-scheduled-bar talk-picture-chip" onClick={() => setPicker('image')}>
+          {picture.state === 'making' ? <span className="talk-chip-spin" aria-hidden /> : <Icon name="sparkles" size={16} />}
+          {picture.state === 'making' ? 'Making picture' : picture.state === 'made' ? 'Picture ready' : 'Picture not made'}
         </button>
       )}
       <Composer room={room} field={composer} onEmoji={(anchor) => setPicking({ anchor })} onMedia={setMedia} copilot={copilot} quote={quote} onQuoteDone={() => setQuote(null)}
         onPlus={room.kind === 'file' ? undefined : setPlus} onLater={(anchor, text) => setLater({ anchor, text })} onPicker={room.kind === 'file' ? undefined : () => setPicker(true)} />
-      {plus && <Suspense fallback={null}><PlusMenu anchor={plus} room={room} onClose={() => setPlus(null)} onThread={() => setMaking(true)} onGifs={gifs} /></Suspense>}
-      {picker && <Suspense fallback={null}><SmartPicker room={room} onClose={() => setPicker(false)} onGifs={gifs} /></Suspense>}
+      {plus && <Suspense fallback={null}><PlusMenu anchor={plus} room={room} onClose={() => setPlus(null)} onOpen={setOpened} onThread={() => setMaking(true)} onGifs={gifs} /></Suspense>}
+      {picker && <Suspense fallback={null}><SmartPicker room={room} start={picker === 'image' ? 'image' : undefined} onClose={() => setPicker(false)} onGifs={gifs}
+        onCommand={room.standard ? (t) => fill(composer.current, t) : undefined} /></Suspense>}
       {later && (
         <Suspense fallback={null}>
           <SendLater anchor={later.anchor} room={room} text={later.text} onClose={() => setLater(null)}
-            onSent={() => composer.current && clearField(composer.current)} onList={() => setScheduled(true)} />
+            field={composer} onList={() => setScheduled(true)} />
         </Suspense>
       )}
       {scheduled && <Suspense fallback={null}><ScheduledPanel room={room} onClose={() => setScheduled(false)} /></Suspense>}
@@ -388,7 +487,9 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
         </Suspense>
       )}
       {details && <Suspense fallback={null}><Details room={room} me={me} copilot={copilot} onClose={() => setDetails(false)} /></Suspense>}
+      {opened && <Suspense fallback={null}><Opened what={opened} room={room.id} onClose={closeOpened} /></Suspense>}
     </div>
+    </OpenCard.Provider>
   )
 }
 
@@ -399,22 +500,28 @@ const GROUP_GAP = 5 * 60_000
 // an older page added above moves nothing; each row's size is kept by the
 // browser once drawn (content-visibility), so long histories scroll at
 // full speed.
-function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThread, onQuote, find }: {
+function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThread, onQuote, find, embedded, onDraft, pinned }: {
   room: Room; me: number; msgs: Msg[]; calls: Map<number, Call>; reacts: Map<number, Reaction[]>; more: boolean; loading: boolean; onMore: (seq: number, at: DOMRect) => void
-  onThread?: (root: number) => void; onQuote: (q: Quote) => void; find: string
+  onThread?: (root: number) => void; onQuote: (q: Quote) => void; find: string; embedded?: boolean; onDraft?: (seq: number) => void
+  // pinned: the chat's pinned messages (none in a file's chat, which has no pins).
+  pinned?: Set<number>
 }) {
   // On a touch screen a tap on a message shows its reaction button (no
   // hover there); one message at a time.
   const [active, setActive] = useState(0)
   const top = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLDivElement>(null)
+  const inner = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = top.current
     if (!el || !more) return
-    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && void older(room.id), { root: box.current, rootMargin: '400px 0px 0px 0px' })
+    // Embedded, the messages do not scroll on their own (the panel they
+    // are in does, talk.css): older ones load as the panel brings the top
+    // into view.
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && void older(room.id), { root: embedded ? null : box.current, rootMargin: '400px 0px 0px 0px' })
     io.observe(el)
     return () => io.disconnect()
-  }, [room.id, more, msgs.length])
+  }, [room.id, more, msgs.length, embedded])
   // A message of one's own brings the view back to the foot.
   const last = msgs[msgs.length - 1]
   useLayoutEffect(() => {
@@ -428,7 +535,7 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
     const words = find.trim().toLowerCase()
     let prev: Msg | undefined
     for (const m of msgs) {
-      if (words && !(m.text.toLowerCase().includes(words) || m.rich?.file?.name.toLowerCase().includes(words) || m.rich?.card?.title.toLowerCase().includes(words))) continue
+      if (words && !(plainText(m.text).toLowerCase().includes(words) || m.rich?.file?.name.toLowerCase().includes(words) || m.rich?.card?.title.toLowerCase().includes(words))) continue
       const d = new Date(m.at)
       const day = !prev || new Date(prev.at).toDateString() !== d.toDateString() ? dayLabel(d) : null
       const first = !!day || !prev || prev.sender !== m.sender || !!prev.notice || d.getTime() - new Date(prev.at).getTime() > GROUP_GAP
@@ -445,6 +552,18 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
     if (out.length) out[out.length - 1].last = true
     return out
   }, [msgs, find])
+  // Away from the foot, the message being read stays where it is whatever
+  // changes below or above it (anchor.ts).
+  useReadingPlace(box, inner, [rows, reacts, calls])
+  // A first page with pictures waits for the media's chunk (useRich), so
+  // it is drawn once, at its size; later rows never wait.
+  // The same for a first page with Markdown and its renderer (text.tsx).
+  const [needRich, needMd] = useMemo(() => [msgs.some((m) => !!m.rich), msgs.some((m) => hasMarks(m.text))], [msgs])
+  const richIn = useRich(needRich)
+  const drawn = useRef(false)
+  const mdIn = useMarkdown(needMd)
+  const hold = ((needRich && !richIn) || (needMd && !mdIn)) && !drawn.current
+  if (msgs.length && !hold) drawn.current = true
   // Others' messages carry their avatar in a group (not in a direct chat,
   // where the header says who).
   const avatars = room.kind !== 'direct' && room.kind !== 'self'
@@ -455,74 +574,29 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
   const askedBy = (m: Msg) => (m.sender === me ? 'you' : room.kind !== 'direct' ? names.get(m.sender) ?? '' : roomName(room))
   return (
     <div ref={box} className="talk-messages" role="log" aria-label="Messages" aria-live="polite">
-      <div className="talk-messages-inner">
+      <div ref={inner} className="talk-messages-inner">
         <div ref={top} className="talk-top">{loading && msgs.length > 0 && <Loading />}</div>
-        {loading && !msgs.length && <MessagesSkeleton />}
-        {!loading && !msgs.length && !find && <div className="talk-start"><RoomAvatar r={room} size={64} /><strong>{roomName(room)}</strong></div>}
-        {rows.map(({ m, first, last, day, grid }) => (
-          <MessageRow key={m.pending || !m.seq ? `c${m.client}` : `s${m.seq}`} m={m} mine={m.sender === me} first={first} last={last} day={day} grid={grid}
-            name={m.bot || m.notice ? askedBy(m) : room.kind !== 'direct' ? names.get(m.sender) ?? '' : ''} onRetry={() => void send(room.id, m.text)}
+        {((loading && !msgs.length) || hold) && <MessagesSkeleton />}
+        {/* An empty chat's picture and name: not in a panel, which has its own title. */}
+        {!loading && !msgs.length && !find && !embedded && <div className="talk-start"><RoomAvatar r={room} size={64} /><strong>{roomName(room)}</strong></div>}
+        {!hold && rows.map(({ m, first, last, day, grid }) => (
+          <MessageRow key={rowKey(m)} m={m} mine={m.sender === me} first={first} last={last} day={day} grid={grid}
+            name={m.sender <= 0 ? m.botName || m.from || '' : m.bot || m.notice ? askedBy(m) : room.kind !== 'direct' ? names.get(m.sender) ?? '' : ''} onRetry={() => void send(room.id, m.text)}
             reacts={m.seq ? reacts.get(m.seq) : undefined} me={me} room={room.id} active={active === m.seq} setActive={setActive} onMore={onMore}
             call={m.notice === 'call' ? calls.get(m.seq) : undefined} onThread={onThread} onQuote={onQuote} avatar={avatars}
-            read={m.sender === me && !!m.seq && peerRead >= m.seq} from={room.kind === 'direct' && m.sender !== me ? roomName(room) : undefined} />
+            read={m.sender === me && !!m.seq && peerRead >= m.seq} from={room.kind === 'direct' && m.sender !== me ? roomName(room) : undefined}
+            onDraft={m.sender !== me ? onDraft : undefined} pinned={pinned && pinned.has(m.seq)} />
         ))}
       </div>
     </div>
   )
 }
 
-// SWIPE is how far a message is pulled to the right to reply quoting it.
-const SWIPE = 64
-
-// useSwipeReply lets a touch pull a message to the right, as phones' chat
-// apps do: it follows the finger (a transform set on the element, no
-// redraw per move), shows the reply mark once far enough, and on release
-// there answers by quoting it. A mostly vertical move is the list's
-// scroll and is left alone.
-function useSwipeReply(onReply?: () => void) {
-  const ref = useRef<HTMLDivElement>(null)
-  const start = useRef<{ x: number; y: number; on: boolean | null } | null>(null)
-  const [ready, setReady] = useState(false)
-  // Following the finger with no easing; the way back eases (talk.css).
-  const set = (dx: number) => {
-    const el = ref.current
-    if (!el) return
-    el.style.transition = dx ? 'none' : ''
-    el.style.transform = dx ? `translateX(${dx}px)` : ''
-  }
-  const handlers = onReply ? {
-    onTouchStart: (e: React.TouchEvent) => {
-      const t = e.touches[0]
-      start.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, on: null } : null
-    },
-    onTouchMove: (e: React.TouchEvent) => {
-      const st = start.current
-      if (!st) return
-      const t = e.touches[0]
-      const dx = t.clientX - st.x
-      const dy = t.clientY - st.y
-      if (st.on === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) st.on = dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.5
-      if (!st.on) return
-      const pull = Math.min(Math.max(dx, 0), SWIPE * 1.4)
-      set(pull)
-      if ((pull >= SWIPE) !== ready) setReady(pull >= SWIPE)
-    },
-    onTouchEnd: () => {
-      const st = start.current
-      start.current = null
-      if (!st?.on) return
-      set(0)
-      if (ready) onReply()
-      setReady(false)
-    },
-    onTouchCancel: () => {
-      start.current = null
-      set(0)
-      setReady(false)
-    },
-  } : {}
-  return { ref, handlers, ready }
-}
+// rowKey keeps one row per message from its pending copy to the one the
+// server numbered: the client id it was sealed with is in both. A new key
+// on delivery drew the row again from nothing (and a long message's line
+// was laid out twice: the chat jumped by its height and back).
+export const rowKey = (m: Msg) => (m.client ? `c${m.client}` : `s${m.seq}`)
 
 // picOnly: a message that is only a picture (no words), which a run of
 // them draws as one grid.
@@ -552,16 +626,6 @@ function MessagesSkeleton() {
 // start of its words (all sealed inside the reply).
 export type Quote = { seq: number; from: string; text: string }
 
-// setFavourite puts the chat among one's favourites (listed first).
-async function setFavourite(id: number, on: boolean) {
-  try {
-    await api('PUT', `/talk/rooms/${id}/favourite`, { on })
-    await refresh()
-  } catch (e) {
-    toast(e instanceof Error ? e.message : 'Not saved')
-  }
-}
-
 // useNames gives the display names of a group's members, for the names
 // above their messages.
 export function useNames(room: Room): Map<number, string> {
@@ -589,12 +653,16 @@ export function useNames(room: Room): Map<number, string> {
 // avatar, in a group); grid: pictures sent right after this one, drawn
 // with it; read: the other person of a direct chat has read it; onQuote:
 // a reply quoting it is offered.
-export const MessageRow = memo(function MessageRow({ m, mine, first, last = true, day, name, onRetry, reacts, me, room, active, setActive, onMore, call, onThread, onQuote, avatar, read, grid, from }: {
+export const MessageRow = memo(function MessageRow({ m, mine, first, last = true, day, name, onRetry, reacts, me, room, active, setActive, onMore, call, onThread, onQuote, avatar, read, grid, from, onDraft, pinned }: {
   m: Msg; mine: boolean; first: boolean; last?: boolean; day: string | null; name: string; onRetry: () => void
   reacts?: Reaction[]; me: number; room: number; active: boolean; setActive: (seq: number) => void; onMore: (seq: number, at: DOMRect) => void
   call?: Call; onThread?: (root: number) => void; onQuote?: (q: Quote) => void; avatar?: boolean; read?: boolean; grid?: Msg[]
   // from: the writer's name where the row shows none (a direct chat's), for a quote.
   from?: string
+  // onDraft: the Copilot may draft a reply to it (a Standard room's).
+  onDraft?: (seq: number) => void
+  // pinned: pinned in the chat (undefined where nothing is pinned: no Pin).
+  pinned?: boolean
 }) {
   const time = new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   const canReact = !!m.seq && !m.pending && m.ok
@@ -604,33 +672,50 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
   // so the keyboard reaches it.
   const [hot, setHot] = useState(false)
   // Swiping a message to the right on a touch screen replies quoting it.
-  const quoteIt = () => onQuote?.({ seq: m.seq, from: mine ? 'You' : name || from || 'Message', text: plainText(m.text || (m.rich ? 'Attachment' : '')).slice(0, 140) })
+  const quoteIt = () => onQuote?.({ seq: m.seq, from: mine ? 'You' : m.botName || name || from || 'Message', text: plainText(m.text || (m.rich ? 'Attachment' : '')).slice(0, 140) })
   const swipe = useSwipeReply(canReact && !!onQuote && m.bot !== 'copilot' ? quoteIt : undefined)
+  // byServer: written by the server in a Standard room (the Copilot, a
+  // bot, a command's output; sender 0), named by the message itself.
+  const byServer = m.sender === 0 && !!m.bot
+  // Holding a message (a right click with a mouse) shows its actions, on
+  // anyone's message, as a tap does.
+  const hold = useHold(canReact ? () => setActive(m.seq) : undefined)
   if (m.notice) {
     // A line about the room: who let the Copilot in or sent it out.
     const who = name === 'you' ? 'You' : name
     return (
       <>
         {day && <div className="talk-day" role="separator"><span>{day}</span></div>}
-        {m.notice === 'copilot' && <div className="talk-notice" role="note"><Icon name="sparkles" size={14} />{`${who} turned Copilot ${m.on ? 'on' : 'off'}`}</div>}
-        {m.notice === 'call' && <Suspense fallback={null}><CallLine m={m} call={call} mine={mine} me={me} /></Suspense>}
+        {m.notice === 'copilot' && <div className="talk-notice" role="note" data-anchor><Icon name="sparkles" size={14} />{`${who} turned Copilot ${m.on ? 'on' : 'off'}`}</div>}
+        {byServer && m.text && <div className="talk-notice" role="note" data-anchor><Icon name="bot" size={14} />{m.text}</div>}
+        {/* The line's chunk loads with the first call in a chat: until
+            then the same line without its state, so nothing moves. */}
+        {m.notice === 'call' && (
+          <Suspense fallback={<div className="talk-notice talk-call-line" role="note" data-anchor><Icon name={m.video ? 'video' : 'phone'} size={14} />{m.video ? 'Video call' : 'Call'}</div>}>
+            <CallLine m={m} call={call} mine={mine} me={me} />
+          </Suspense>
+        )}
       </>
     )
   }
-  const showAvatar = !!avatar && !mine && m.bot !== 'copilot'
-  // The Copilot's answer stands on the left, named as the Copilot's and
-  // asked by whoever's device sent it.
-  const bot = m.bot === 'copilot'
+  const showAvatar = !!avatar && !mine && m.bot !== 'copilot' && !byServer
+  // The Copilot's answer stands on the left, named as the Copilot's and,
+  // in an Encrypted room, asked by whoever's device sent it; a Standard
+  // room's server-written messages (byServer) the same, named as sent.
+  const bot = m.bot === 'copilot' || byServer
+  // A poll's votes are counted in it, not in the row of reactions.
+  const shownReacts = m.poll ? reacts?.filter((r) => !isVote(r.emoji)) : reacts
   const side = mine && !bot
   return (
     <>
       {day && <div className="talk-day" role="separator"><span>{day}</span></div>}
-      <div className={`talk-msg${side ? ' mine' : ''}${first || bot ? ' first' : ''}${last ? ' last' : ''}${m.pending ? ' pending' : ''}${active ? ' active' : ''}${bot ? ' bot' : ''}${showAvatar ? ' with-av' : ''}`} data-seq={m.seq || undefined}
+      <div className={`talk-msg${side ? ' mine' : ''}${first || bot ? ' first' : ''}${last ? ' last' : ''}${m.pending ? ' pending' : ''}${active ? ' active' : ''}${bot ? ' bot' : ''}${showAvatar ? ' with-av' : ''}`} data-seq={m.seq || undefined} data-anchor
         tabIndex={canReact ? 0 : undefined} onPointerEnter={(e) => e.pointerType === 'mouse' && setHot(true)} onPointerLeave={() => setHot(false)}
         onFocus={() => setHot(true)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setHot(false)}>
-        {bot ? <div className="talk-msg-name"><Icon name="sparkles" size={14} />Copilot<span className="talk-asked">{`asked by ${name}`}</span></div>
-          : first && !mine && name && <div className="talk-msg-name">{name}</div>}
-        <div className="talk-msg-line" ref={swipe.ref} {...swipe.handlers}>
+        {byServer ? <BotName m={m} name={name} />
+          : bot ? <div className="talk-msg-name"><Icon name="sparkles" size={14} />Copilot<span className="talk-asked">{`asked by ${name}`}</span></div>
+          : first && !mine && (name || avatar) && <div className="talk-msg-name">{name || '\u00a0'}{m.guest && <span className="talk-asked">Guest</span>}</div>}
+        <div className="talk-msg-line" ref={swipe.ref} {...swipe.handlers} {...hold}>
           {swipe.ready && <span className="talk-swipe-mark" aria-hidden><Icon name="reply" size={18} /></span>}
           {showAvatar && last && <span className="talk-msg-av" aria-hidden><Avatar name={name || '?'} size={28} /></span>}
           <div className={`talk-bubble${grid ? ' talk-bubble-grid' : ''}`} onClick={(e) => canReact && !(e.target as Element).closest('a,button') && matchMedia('(pointer: coarse)').matches && setActive(active ? 0 : m.seq)}>
@@ -642,12 +727,14 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
             )}
             {grid ? (
               <span className={`talk-grid n${Math.min(grid.length + 1, 4)}`}>
-                {[m, ...grid].map((g) => <Suspense key={g.seq || g.client} fallback={<span className="talk-pic loading" />}><Rich room={room} rich={g.rich!} /></Suspense>)}
+                {[m, ...grid].map((g) => <RichSlot key={rowKey(g)} room={room} rich={g.rich!} />)}
               </span>
-            ) : m.rich && <Suspense fallback={<span className="talk-pic loading" />}><Rich room={room} rich={m.rich} /></Suspense>}
-            {m.ok ? m.text && <MessageText text={m.text} /> : <span className="talk-unreadable">This message could not be opened</span>}
+            ) : m.rich && <RichSlot room={room} rich={m.rich} />}
+            {!m.ok ? <span className="talk-unreadable">This message could not be opened</span>
+              : m.poll ? <Poll m={m} reacts={reacts} me={me} room={room} />
+              : m.refused ? <span className="talk-unreadable">{m.text}</span> : m.text && <MessageText text={m.text} />}
             {m.thread && m.thread.replies > 0 && onThread && (
-              <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} onPointerEnter={loadThread} onFocus={loadThread} onClick={() => onThread(m.seq)}>
+              <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} {...warmOn(loadThread)} onClick={() => onThread(m.seq)}>
                 <Icon name="comment" size={16} />{m.thread.replies === 1 ? '1 reply' : `${m.thread.replies} replies`}
                 {m.thread.unread > 0 && <span className="talk-unread" aria-label={`${m.thread.unread} unread`}>{m.thread.unread}</span>}
               </button>
@@ -658,19 +745,14 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
             </span>
           </div>
           {canReact && (hot || active) && (
-            <span className="talk-msg-actions" role="toolbar" aria-label="Message actions">
-              <IconButton icon="react" label="React" className="icon-btn talk-react-btn" onPointerEnter={loadPicker} onFocus={loadPicker}
-                onClick={(e) => (setActive(0), onMore(m.seq, e.currentTarget.getBoundingClientRect()))} />
-              {onQuote && !bot && <IconButton icon="reply" label="Reply" className="icon-btn talk-react-btn"
-                onClick={() => (setActive(0), quoteIt())} />}
-              {onThread && !bot && <IconButton icon="comment" label="Reply in thread" className="icon-btn talk-react-btn"
-                onPointerEnter={loadThread} onFocus={loadThread} onClick={() => (setActive(0), onThread(m.seq))} />}
-            </span>
+            <Suspense fallback={null}>
+              <Actions m={m} me={me} room={room} pinned={pinned} setActive={setActive} onMore={onMore} onQuote={onQuote && quoteIt} onThread={onThread} onDraft={onDraft} />
+            </Suspense>
           )}
         </div>
-        {reacts && (
+        {!!shownReacts?.length && (
           <div className="talk-reacts" role="group" aria-label="Reactions">
-            {reacts.map((r) => {
+            {shownReacts.map((r) => {
               const given = r.users.includes(me)
               return (
                 <button key={r.emoji} type="button" className="talk-react" aria-pressed={given} aria-label={`${r.emoji} ${r.users.length}`} onClick={() => void react(room, m.seq, r.emoji)}>
@@ -701,6 +783,9 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
   // A state worth saying: "@Copilot" in a chat the Copilot is not in
   // sends nothing (not even to the Copilot) and keeps the text.
   const [note, setNote] = useState('')
+  // The formatting bar (md/format.tsx), shown or not as last chosen on
+  // this device.
+  const [bar, setBar] = useState(() => !!localStorage[FORMAT])
   const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
   const grow = () => {
     const el = ref.current
@@ -712,6 +797,15 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
     const el = ref.current
     if (!el || !el.value.trim()) return
     const text = el.value
+    // A command in a Standard chat goes to its route, never into the
+    // chat (bots/commands.ts); refused, its text comes back to fix.
+    if (room.standard && isCommand(text)) {
+      el.value = ''
+      setHas(false)
+      grow()
+      void import('./bots/run').then((r) => r.runCommand(room.id, text, thread)).then((ok) => !ok && !el.value && fill(el, text))
+      return
+    }
     // "/xkcd words" (or a number) opens the xkcd picker with them.
     const x = /^\s*\/xkcd\b\s*(.*)$/is.exec(text)
     if (x && onMedia) {
@@ -751,8 +845,9 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
           <IconButton icon="x" label="Cancel reply" type="button" onClick={onQuoteDone} />
         </div>
       )}
+      {bar && <Suspense fallback={null}><FormatBar field={ref} /></Suspense>}
       <div className="talk-compose-row">
-      {onPlus && <IconButton icon="plus" label="Add" type="button" aria-haspopup="menu" className="icon-btn talk-plus" onPointerEnter={loadPlus} onFocus={loadPlus} onClick={(e) => onPlus(e.currentTarget.getBoundingClientRect())} />}
+      {onPlus && <IconButton icon="plus" label="Add" type="button" aria-haspopup="menu" className="icon-btn talk-plus" {...warmOn(loadPlus)} onClick={(e) => onPlus(e.currentTarget.getBoundingClientRect())} />}
       <div className="talk-compose-box">
       <textarea ref={ref} rows={1} aria-label="Message" placeholder={thread ? 'Reply' : 'Message'} onKeyDown={onKey}
         onPaste={(e) => {
@@ -761,6 +856,11 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
           if (!files.length || room.kind === 'file') return
           e.preventDefault()
           sendFiles(room.id, files, thread)
+        }}
+        onFocus={(e) => {
+          // The field in use: its shortcuts and its reading of pasted
+          // formatting come now (md/format.tsx, attach).
+          void loadFormat().then((f) => f.attach(e.target), () => {})
         }}
         onInput={(e) => {
           // "/" alone opens the smart picker.
@@ -775,12 +875,14 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
           grow()
         }} />
         {onLater && has && <IconButton icon="sendLater" label="Send later" type="button" aria-haspopup="menu" className="icon-btn talk-send-more"
-          onPointerEnter={loadLater} onFocus={loadLater} onClick={(e) => ref.current && onLater(e.currentTarget.getBoundingClientRect(), ref.current.value)} />}
-        <IconButton icon="emoji" label="Emoji" type="button" onPointerEnter={loadPicker} onFocus={loadPicker} onClick={(e) => onEmoji(e.currentTarget.getBoundingClientRect())} />
-        {onMedia && <IconButton icon="gif" label="GIFs and stickers" type="button" onPointerEnter={loadMedia} onFocus={loadMedia} onClick={(e) => onMedia({ anchor: e.currentTarget.getBoundingClientRect(), tab: 'gifs' })} />}
+          {...warmOn(loadLater)} onClick={(e) => ref.current && onLater(e.currentTarget.getBoundingClientRect(), ref.current.value)} />}
+        <IconButton icon="text" label="Formatting" type="button" aria-pressed={bar}
+          onClick={() => setBar(!!(localStorage[FORMAT] = bar ? '' : 1))} />
+        <IconButton icon="emoji" label="Emoji" type="button" {...warmOn(loadPicker)} onClick={(e) => onEmoji(e.currentTarget.getBoundingClientRect())} />
+        {onMedia && <IconButton icon="gif" label="GIFs and stickers" type="button" {...warmOn(loadMedia)} onClick={(e) => onMedia({ anchor: e.currentTarget.getBoundingClientRect(), tab: 'gifs' })} />}
       </div>
       {!has && room.kind !== 'file' && typeof MediaRecorder !== 'undefined' ? (
-        <IconButton icon="mic" label="Record voice message" type="button" className="icon-btn talk-round" onPointerEnter={loadVoice} onFocus={loadVoice} onClick={() => setRecording(true)} />
+        <IconButton icon="mic" label="Record voice message" type="button" className="icon-btn talk-round" {...warmOn(loadVoice)} onClick={() => setRecording(true)} />
       ) : <IconButton icon="send" label="Send" type="submit" disabled={!has} className="icon-btn talk-round talk-send" />}
       </div>
     </form>

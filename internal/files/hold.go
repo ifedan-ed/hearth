@@ -46,6 +46,14 @@ import (
 //     either undone at once by the operation that wrote it, before
 //     anything became visible, or carried out.
 
+// errStuck answers a request whose places an earlier, unfinished
+// operation holds that could not be finished now (holdAs). It is
+// ErrUnavailable's status and code, so clients try again, with words that
+// say where an administrator settles it if it stays.
+var errStuck = &fault.Error{Status: 503, Code: "unavailable",
+	Message:    "An earlier operation here is not finished yet; it is tried again every minute (an administrator can settle it with " + SettleCommand + ")",
+	RetryAfter: 5 * time.Second}
+
 // ErrUnavailable answers an operation that could not be brought to its
 // end right now: the storage or the database failed after the point where
 // the change began to show. The operation stays recorded as an intent and
@@ -110,6 +118,7 @@ func (s *Service) holdAs(ctx context.Context, set section.Set, change bool, fn f
 	_, judge := epochsOf(ctx)
 	judge = judge && change
 	set.Fence = judge
+	set = farSet(set)
 	for round := 0; ; round++ {
 		var pending []intent.Intent
 		err := s.sections.Do(ctx, set, func(sh *section.Hold) error {
@@ -139,11 +148,40 @@ func (s *Service) holdAs(ctx context.Context, set section.Set, change bool, fn f
 		// their own, then this hold is taken again.
 		for _, it := range pending {
 			if err := s.finish(ctx, it, true); err != nil {
-				s.log.ErrorContext(ctx, "files: an unfinished operation could not be finished", "intent", it.ID, "kind", it.Kind, "err", err)
-				return ErrUnavailable
+				s.log.ErrorContext(ctx, "files: an unfinished operation could not be finished", "intent", it.ID, "kind", it.Kind, "err", err,
+					"settle", SettleCommand)
+				// Kept for a person: its own answer says so. Anything else
+				// (the storage failing, or a step it refuses) is retried by
+				// recovery every minute, and the answer names the command
+				// that settles it if it never goes.
+				if errors.Is(err, errUnjudged) {
+					return errUnjudged
+				}
+				return errStuck
 			}
 		}
 	}
+}
+
+// farSet marks a set whose places include storage on another server
+// (an external mount's "ext:", another server's share's "remote:") as
+// Remote, so its hold counts under the ceiling of such holds and never
+// takes the room of the holds of this server's own storage.
+func farSet(set section.Set) section.Set {
+	for _, ps := range [][]section.Place{set.Excl, set.Shared} {
+		for _, p := range ps {
+			if isFarKey(p.Key) {
+				set.Remote = true
+				return set
+			}
+		}
+	}
+	return set
+}
+
+// isFarKey says whether a storage key is storage on another server.
+func isFarKey(key string) bool {
+	return strings.HasPrefix(key, "ext:") || strings.HasPrefix(key, "remote:")
 }
 
 // finish carries out an intent's operation under an exclusive hold of its
@@ -154,7 +192,7 @@ func (s *Service) finish(ctx context.Context, it intent.Intent, wait bool) error
 	if !wait {
 		run = s.sections.Try
 	}
-	set := section.Set{Excl: it.Places()}
+	set := farSet(section.Set{Excl: it.Places()})
 	return run(ctx, set, func(sh *section.Hold) error {
 		conn := sh.Conn()
 		cur, ok, err := intent.Get(ctx, conn, it.ID)
@@ -199,7 +237,8 @@ func (s *Service) Recover(ctx context.Context) (int, error) {
 		case errors.Is(err, section.ErrBusy):
 			// Live.
 		default:
-			s.log.ErrorContext(ctx, "files: an unfinished operation could not be finished", "intent", it.ID, "kind", it.Kind, "err", err)
+			s.log.ErrorContext(ctx, "files: an unfinished operation could not be finished", "intent", it.ID, "kind", it.Kind, "err", err,
+				"settle", SettleCommand)
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -503,8 +542,9 @@ func (m *mark) copied(info storage.Info) bool {
 // behind Hearth's back in a way it cannot settle without losing one of
 // the two (its source replaced, or its target already holding other
 // bytes). It neither goes on nor undoes: its intent stays, its places
-// answer 503, and the log says why, every minute, until a person looks.
-var errUnjudged = fault.New(503, "unavailable", "Changed outside Hearth in the middle of an operation; it is kept as it is until it is looked at")
+// answer 503, and the log says why, every minute, until a person settles
+// it with SettleCommand (stuck.go).
+var errUnjudged = fault.New(503, "unavailable", "Changed outside Hearth in the middle of an operation; kept as it is until an administrator settles it ("+SettleCommand+")")
 
 // look is what the primary store holds at full, nil when nothing: asked
 // under the hold before an intent is written. Nothing there means the

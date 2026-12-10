@@ -39,7 +39,7 @@
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Page } from '@playwright/test'
 import { calibrate, fmt, median, REFERENCE_MS } from './budget'
-import { baseline, countReactCommits, cpuDuring, reactCommits } from './cpu'
+import { countReactCommits, keysLessMeasuring, reactCommits } from './cpu'
 import { isPhone, makeUser, nav, password, sendChat, shot, signIn, signedIn, unique } from './helpers'
 
 test.skip(!process.env.E2E_COPILOT_STANDIN, 'the speed budgets run with the stand-in model (E2E_COPILOT_STANDIN=1)')
@@ -120,15 +120,21 @@ test('copilot speed: the panel opens, first word, a long chat', async ({ page, b
   console.log(`${tag} calibration ${cal.ms.toFixed(1)} ms (reference ${REFERENCE_MS} ms): budgets x${cal.factor.toFixed(2)}`)
 
   // The first time: each run in a new browser context (nothing cached),
-  // signed in as the same person.
+  // signed in as the same person. Five runs, after one not counted (the
+  // first new context also pays the browser's own warm-up, not Hearth's):
+  // with three, one or two slow runs decided the median. On GitHub's
+  // iPhone (WebKit) one run of three had a median of 369 ms and a slowest
+  // of 1.2 s, the two others 144 and 162 ms. Each counted run is as cold
+  // for Hearth's code as before; the samples are printed.
   const state = await page.context().storageState()
   const first: number[] = []
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 6; i++) {
     const ctx = await browser.newContext({ storageState: state, viewport: page.viewportSize()!, isMobile: isPhone(info), hasTouch: isPhone(info) })
     const p = await ctx.newPage()
     await p.goto('/files/all')
     await expect(p.locator('header button[aria-label="Copilot"]')).toBeVisible()
-    first.push(await openPanel(p))
+    const ms = await openPanel(p)
+    if (i > 0) first.push(ms)
     await ctx.close()
   }
   // Once loaded: open and close in the same page.
@@ -141,7 +147,7 @@ test('copilot speed: the panel opens, first word, a long chat', async ({ page, b
     again.push(await openPanel(page))
     await closePanel(page)
   }
-  console.log(`${tag} panel opens, first time: ${fmt(first)}; once loaded: ${fmt(again)}`)
+  console.log(`${tag} panel opens, first time: ${fmt(first)} (${first.map(Math.round).join(', ')}); once loaded: ${fmt(again)}`)
 
   // First word with the stand-in: a greeting (no tool), five new chats.
   await openPanel(page)
@@ -228,13 +234,13 @@ test('copilot speed: the panel opens, first word, a long chat', async ({ page, b
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
     }
   }
-  // The measuring's own cost per key (cpu.ts, baseline) is taken off, as
-  // Notes' typing is held.
+  // The measuring's own cost per key is taken off, each key against a
+  // Shift press just before it in the same trace (cpu.ts,
+  // keysLessMeasuring: a baseline taken apart swung with the shared
+  // machine's load by more than the budget).
   let base = 0
-  if (browserName === 'chromium') {
-    base = await baseline(page, browser, typed.length)
-    perKey = (await cpuDuring(browser, page, typeAll)).perKey.slice(0, -1).map((v) => Math.max(0, v - base))
-  } else await typeAll()
+  if (browserName === 'chromium') ({ perKey, base } = await keysLessMeasuring(browser, page, typed))
+  else await typeAll()
   const typingCommits = (await reactCommits(page)).slice(commits0).filter((c) => c.length > 0)
   const drewThread = typingCommits.filter((c) => c.some((n) => n === 'TurnView' || n === 'ThreadView' || n === 'LiveTurn'))
   console.log(`${tag} typing in a 500-message chat: ${typingCommits.length} commits for ${typed.length} keys, components ${[...new Set(typingCommits.flat())].join(', ')}` +

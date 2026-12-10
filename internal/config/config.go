@@ -72,11 +72,17 @@ type Config struct {
 	Scan      Scan
 	Mail      Mail
 	Mailboxes Mailboxes
-	LiteLLM   LiteLLM
-	Qdrant    Qdrant
-	Push      Push
+	// MailChannel is the internal listener Hearth Mail calls
+	// (INTERNAL_LISTEN, MAIL_SERVICE_KEY_FILE).
+	MailChannel MailChannel
+	LiteLLM     LiteLLM
+	Qdrant      Qdrant
+	Push        Push
 	// ProfileSigner is the profile signer (cmd/hearth-signer).
 	ProfileSigner ProfileSigner
+	// MailConsole is Hearth Mail's admin console signed in through
+	// Hearth (mailconsole.go).
+	MailConsole MailConsole
 	// NativeMinBuilds: NATIVE_MIN_BUILD_IOS (the iPhone and iPad app),
 	// NATIVE_MIN_BUILD_MACOS and NATIVE_MIN_BUILD_ANDROID, the oldest
 	// build of each native app the API still serves (default 0: any). An
@@ -103,6 +109,8 @@ type Config struct {
 	Talk           Talk
 	Jobs           Jobs
 	Photos         Photos
+	Immich         Immich
+	WebAssets      WebAssets
 	Backup         Backup
 
 	// MIGRATE_ON_START: apply database migrations when serving starts
@@ -114,6 +122,14 @@ type Config struct {
 	// may take to finish before the process exits (default 30; 1 to 600).
 	// The event streams are ended at once and /readyz answers 503.
 	ShutdownGrace time.Duration
+	// SCRATCH_DIR: a folder on disk of this process's own for its large
+	// temporary files: the engines' job folders, a notes export or a
+	// workbook while it is imported, OneNote's pages, OneDrive's spool
+	// (internal/scratch). serve empties it of Hearth's leftovers at start,
+	// so it must not be shared with another Hearth process. Empty: the
+	// system's temporary folder, never emptied. Where /tmp is memory (a
+	// tmpfs), set it, or those files count as the container's memory.
+	ScratchDir string
 	// LOG_LEVEL: debug, info (default), warn or error.
 	LogLevel string
 	// WEB_DIR: serve the web app from this folder instead of the copy built
@@ -194,15 +210,32 @@ type Files struct {
 	// has not signed in for this long is switched off and whoever shared
 	// with them told (default 180, 0 to 3650; 0: never).
 	GuestIdleDays int
-	// SYNC_LINEAGE_DIR (required): the sync restore guard's folder, outside
-	// the database and the primary store, never in a backup and never
-	// written by a restore (docs/sync-api.md 6.8). Lost, it costs every
-	// sync device one listing of each folder, never data.
+	// SYNC_RESTORE_GUARD: where the sync restore guard keeps its value
+	// outside the database and the primary store, never in a backup and
+	// never written by a restore (docs/sync-api.md 6.8; internal/changes
+	// outside.go). folder (the default, the Compose install): the folder
+	// SYNC_LINEAGE_DIR. kubernetes (a cluster): the ConfigMap
+	// SYNC_RESTORE_GUARD_CONFIGMAP in the pod's own namespace, through
+	// the cluster's API with the pod's service account. Each mode refuses
+	// the other's setting. Lost, the value costs every sync device one
+	// listing of each folder, never data.
+	SyncRestoreGuard string
+	// SYNC_LINEAGE_DIR: the guard's folder; required with folder, refused
+	// with kubernetes.
 	SyncLineageDir string
+	// SYNC_RESTORE_GUARD_CONFIGMAP: the guard's ConfigMap's name; required
+	// with kubernetes, refused with folder.
+	SyncRestoreGuardConfigMap string
 	// FILES_LINK_ALLOW_PRIVATE: let uploads from a link reach private and
 	// loopback addresses (internal/linkfetch). Tests on one machine only;
 	// never on a deployment.
 	LinkAllowPrivate bool
+	// EXTERNAL_OWN_ALLOW_PRIVATE: let people's own external storage and
+	// personal backup targets be on private and loopback addresses
+	// (external.OwnDialer). Tests on one machine only; never on a
+	// deployment: storage on the local network is an administrator's
+	// mount.
+	OwnStorageAllowPrivate bool
 }
 
 // Sessions are browser sign-ins (internal/auth/session).
@@ -330,14 +363,39 @@ type Backup struct {
 type Photos struct {
 	// PHOTOS: on or off (default on). Off leaves the module out whole.
 	Enabled bool
-	// PHOTOS_FACES and PHOTOS_PLACES: off, optin (each person turns it
-	// on; the default) or on (on until a person turns it off).
-	Faces, Places string
 	// PHOTOS_RATE_DAY and PHOTOS_RATE_NIGHT: how many backlog jobs a
 	// minute each Photos lane may start, by day and in the night window
 	// (default 60 and 600). What a person is waiting for is never capped
 	// by these.
 	RateDay, RateNight int
+}
+
+// WebAssets is where the web app's built files are kept from one release
+// to the next (internal/web, keep.go): a page opened before a deploy goes
+// on asking for the files of the build it came from, and they are served
+// from here.
+type WebAssets struct {
+	// WEB_ASSETS_DIR: the folder, on a volume that outlives the container
+	// and that every web instance shares. Empty keeps none: only this
+	// build's own files are served, and a page opened before a deploy
+	// loads itself again at its next step.
+	Dir string
+	// WEB_ASSETS_DAYS: how long a file no running build has is kept
+	// (default 14). WEB_ASSETS_MB: the folder's size, past which the
+	// oldest such files go first (default 1024).
+	Days int
+	MB   int
+}
+
+// Immich is people's own Immich, connected in Settings
+// (internal/immichlive).
+type Immich struct {
+	// IMMICH_CACHE_DIR: where the web process keeps the thumbnails and
+	// previews it fetched for the Immich picker (internal/immichlive
+	// cache.go); empty keeps none on disk (the browser's cache still
+	// holds them). IMMICH_CACHE_MB: its size (default 512).
+	CacheDir string
+	CacheMB  int
 }
 
 // Translate is the reader's Look up's translation of phrases
@@ -387,7 +445,7 @@ type Spaces struct {
 // mailboxes, which each sign in on their own.
 type Mailboxes struct {
 	// MAIL_OAUTH_CLIENTS: OAuth clients registered for Hearth on mail
-	// servers that accept only registered clients (inbuxa), as
+	// servers that accept only registered clients (Hearth Mail), as
 	// "issuer=client-id" pairs, comma-separated, e.g.
 	// "https://mail.example=hearth-maintainer-com". Servers not listed use
 	// the client ID metadata document or dynamic registration when they
@@ -403,6 +461,12 @@ type Mailboxes struct {
 	// MAIL_MICROSOFT_CLIENT_ID and MAIL_MICROSOFT_CLIENT_SECRET_FILE: the
 	// same for Outlook and Microsoft 365.
 	MicrosoftClientID, MicrosoftClientSecret string
+	// MAIL_PRIVATE_SERVERS: the mail servers on the organisation's own
+	// network that mailboxes may be on, by host name or address as people
+	// type it, comma-separated (default: none). Mailboxes otherwise live
+	// on the open internet only: an address someone types must not make
+	// Hearth connect into its own network. TLS is required as everywhere.
+	PrivateServers []string
 	// MAIL_ALLOW_PRIVATE_SERVERS: let mailboxes live on private or
 	// loopback addresses (default false). For tests on one machine only:
 	// otherwise an address someone types could make Hearth connect into
@@ -414,7 +478,34 @@ type Mailboxes struct {
 	// (internal/mailprov; docs/plans/organisations.md). Both or neither;
 	// neither: mailboxes are connected by an admin (`hearth mail native`).
 	ProvisionURL, ProvisionToken string
+	// MAIL_GROUP_MAILBOXES: show a member the group mailboxes of their
+	// mail server beside their own mailbox in Mail (default false). They
+	// are the other accounts the mailbox's own sign-in may use, as its
+	// JMAP session lists them (Hearth Mail: a group mailbox for its
+	// members); nothing is stored for them in Hearth. Off, Mail shows
+	// each person's own mailboxes only, as before.
+	GroupMailboxes bool
 }
+
+// MailChannel is the channel Hearth Mail reaches Hearth by
+// (internal/mailchannel; docs/mail-integration.md, section 2): a listener
+// of its own on the private network, which serves /internal/mail/ and
+// nothing else, and the key every request there carries. The public
+// listener (LISTEN) never serves an /internal/ path.
+type MailChannel struct {
+	// INTERNAL_LISTEN: where the channel is served, an address with its
+	// host, e.g. "172.30.81.2:8081" on a network only Hearth and Hearth
+	// Mail join; never all interfaces, never an address published to the
+	// internet. Empty: there is no channel.
+	Listen string
+	// MAIL_SERVICE_KEY_FILE: a file holding the shared key (32
+	// characters or more), the same one Hearth Mail has as
+	// HEARTH_MAIL_HEARTH_KEY_FILE. Both settings or neither.
+	Key string
+}
+
+// Enabled reports whether the channel is served.
+func (m MailChannel) Enabled() bool { return m.Listen != "" }
 
 // PDF is Hearth's PDF engine, hearth-pdf (pdf/, internal/pdfengine): the
 // PDF workspace's tools, signing and verifying.
@@ -423,12 +514,6 @@ type PDF struct {
 	// /usr/local/bin/hearth-pdf). Empty: the PDF tools are off; PDFs still
 	// open in the viewer.
 	Engine string
-	// PDF_MODELS_DIR: the folder with the engine's own text recognition
-	// models (ocrs; the image ships /usr/local/share/hearth-pdf/models),
-	// which only the detection of places to sign or fill still reads
-	// scanned pages with (decisions.md, "Text recognition on PP-OCR").
-	// Empty: that detection leaves scanned pages unread.
-	ModelsDir string
 	// PDF_FONTS_DIR: the fonts the engine draws text beyond Western
 	// European with in a visible signature (the signer's name in Yoruba,
 	// Arabic, Chinese...): the image ships them with Typst's, in
@@ -488,7 +573,31 @@ type OCR struct {
 	// Limiter is the jail program that sets the limits before the
 	// helper starts (cmd/hearth-jail, as PDF.Limiter): not a setting.
 	Limiter string
+	// OCR_PROVIDER: what reads every scan and picture (the content
+	// index, Recognise text, and so Fill & Sign's places on scans):
+	//   - local (the default): the helper above (OCR_HELPER; without it
+	//     nothing is read, as before);
+	//   - google-vision: Cloud Vision's DOCUMENT_TEXT_DETECTION, called
+	//     directly with the key in GOOGLE_VISION_API_KEY_FILE (required);
+	//     words come with their boxes, as the helper's;
+	//   - mistral: Mistral OCR through the LiteLLM proxy (LITELLM_URL
+	//     required; model mistral-ocr there), text only: Recognise text
+	//     lays a page's text as one block and Fill & Sign finds nothing
+	//     on scans.
+	// No other is tried when the one named fails, and one missing what it
+	// needs stops the start.
+	Provider string
+	// GOOGLE_VISION_API_KEY_FILE: Cloud Vision's API key, for
+	// google-vision.
+	GoogleVisionKey string
 }
+
+// The OCR_PROVIDER values.
+const (
+	OCRLocal        = "local"
+	OCRGoogleVision = "google-vision"
+	OCRMistral      = "mistral"
+)
 
 // Images is Hearth's picture engine, hearth-image (imageops/,
 // internal/imageops): thumbnails of every picture kind, the editor, batch
@@ -706,6 +815,10 @@ type Push struct {
 	// PUSH_APNS_TEAM_ID and PUSH_APNS_TOPIC (the app's bundle ID): Apple's
 	// push service, sent to directly.
 	APNsKey, APNsKeyID, APNsTeamID, APNsTopic string
+	// PUSH_APNS_VOIP_TOPIC: Hearth Talk's VoIP topic (its bundle ID and
+	// ".voip", com.maintainer.hearth.talk.voip), which calls ring closed
+	// iPhones on; empty: calls ring only an open app. Needs the APNs key.
+	APNsVoIPTopic string
 	// PUSH_FCM_SERVICE_ACCOUNT_FILE: a Google service account's JSON key
 	// for Firebase Cloud Messaging (Android).
 	FCMServiceAccount string
@@ -753,23 +866,25 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 		MigrateOnStart:   r.bool("MIGRATE_ON_START", true),
 		ShutdownGrace:    time.Duration(r.int("SHUTDOWN_SECONDS", 30, 1, 600)) * time.Second,
 		WebDir:           r.str("WEB_DIR", ""),
+		ScratchDir:       r.str("SCRATCH_DIR", ""),
 	}
 	c.PublicURL = r.publicURL("PUBLIC_URL")
 	c.MasterKey = r.key("MASTER_KEY_FILE")
 	c.TrustedProxies = r.prefixes("TRUSTED_PROXIES")
 	c.Storage = r.storage()
 	c.Files = Files{
-		TrashDays:        r.int("TRASH_DAYS", 30, 1, 3650),
-		MaxVersions:      r.int("MAX_VERSIONS", 50, 1, 1000),
-		ScanEvery:        time.Duration(r.int("FILES_SCAN_MINUTES", 15, 1, 1440)) * time.Minute,
-		LocalRoots:       r.list("EXTERNAL_LOCAL_ROOTS"),
-		SyncGoneDays:     r.int("SYNC_GONE_DAYS", 90, 1, 3650),
-		SyncHashRate:     int64(r.int("SYNC_HASH_MB_PER_S", 16, 1, 1000)) << 20,
-		SyncIdleDays:     r.int("SYNC_TOKEN_IDLE_DAYS", 180, 0, 3650),
-		GuestIdleDays:    r.int("GUEST_IDLE_DAYS", 180, 0, 3650),
-		SyncLineageDir:   r.required("SYNC_LINEAGE_DIR"),
-		LinkAllowPrivate: r.bool("FILES_LINK_ALLOW_PRIVATE", false),
+		TrashDays:              r.int("TRASH_DAYS", 30, 1, 3650),
+		MaxVersions:            r.int("MAX_VERSIONS", 50, 1, 1000),
+		ScanEvery:              time.Duration(r.int("FILES_SCAN_MINUTES", 15, 1, 1440)) * time.Minute,
+		LocalRoots:             r.list("EXTERNAL_LOCAL_ROOTS"),
+		SyncGoneDays:           r.int("SYNC_GONE_DAYS", 90, 1, 3650),
+		SyncHashRate:           int64(r.int("SYNC_HASH_MB_PER_S", 16, 1, 1000)) << 20,
+		SyncIdleDays:           r.int("SYNC_TOKEN_IDLE_DAYS", 180, 0, 3650),
+		GuestIdleDays:          r.int("GUEST_IDLE_DAYS", 180, 0, 3650),
+		LinkAllowPrivate:       r.bool("FILES_LINK_ALLOW_PRIVATE", false),
+		OwnStorageAllowPrivate: r.bool("EXTERNAL_OWN_ALLOW_PRIVATE", false),
 	}
+	c.Files.SyncRestoreGuard, c.Files.SyncLineageDir, c.Files.SyncRestoreGuardConfigMap = r.restoreGuard()
 	c.Sessions = Sessions{
 		Idle:    time.Duration(r.int("SESSION_IDLE_HOURS", 168, 1, 2160)) * time.Hour,
 		Max:     time.Duration(r.int("SESSION_MAX_DAYS", 30, 1, 365)) * 24 * time.Hour,
@@ -794,6 +909,8 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	}
 	c.Mail = r.mail()
 	c.Mailboxes = r.mailboxes()
+	c.MailChannel = r.mailChannel(c.Listen, c.MetricsListen)
+	c.MailConsole = r.mailConsole(c.PublicURL)
 	c.LiteLLM = r.litellm()
 	c.Qdrant = r.qdrant()
 	c.ProfileSigner = r.profileSigner()
@@ -823,7 +940,6 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	c.Spaces = Spaces{EmbedHosts: r.hosts("SPACES_EMBED_HOSTS")}
 	c.PDF = PDF{
 		Engine:         r.str("PDF_ENGINE", ""),
-		ModelsDir:      r.str("PDF_MODELS_DIR", ""),
 		FontsDir:       r.str("PDF_FONTS_DIR", ""),
 		ServerFontsDir: r.str("PDF_SERVER_FONTS_DIR", ""),
 		Workers:        r.int("PDF_WORKERS", 2, 1, 32),
@@ -843,6 +959,21 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	}
 	if c.OCR.Helper != "" && c.OCR.ModelsDir == "" {
 		r.fail("OCR_MODELS_DIR: required with OCR_HELPER")
+	}
+	switch c.OCR.Provider = r.str("OCR_PROVIDER", OCRLocal); c.OCR.Provider {
+	case OCRLocal:
+	case OCRGoogleVision:
+		if r.str("GOOGLE_VISION_API_KEY_FILE", "") == "" {
+			r.fail("GOOGLE_VISION_API_KEY_FILE: required with OCR_PROVIDER=google-vision")
+		} else {
+			c.OCR.GoogleVisionKey = r.secretFile("GOOGLE_VISION_API_KEY_FILE")
+		}
+	case OCRMistral:
+		if !c.LiteLLM.Enabled() {
+			r.fail("LITELLM_URL: required with OCR_PROVIDER=mistral (Mistral OCR is called through the LiteLLM proxy)")
+		}
+	default:
+		r.fail("OCR_PROVIDER: %q is none of local, google-vision, mistral", c.OCR.Provider)
 	}
 	c.Images = Images{
 		Engine:        r.str("IMAGE_ENGINE", ""),
@@ -935,15 +1066,67 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	}
 	c.Photos = Photos{
 		Enabled:   r.oneOf("PHOTOS", "on", "on", "off") == "on",
-		Faces:     r.oneOf("PHOTOS_FACES", "optin", "off", "optin", "on"),
-		Places:    r.oneOf("PHOTOS_PLACES", "optin", "off", "optin", "on"),
 		RateDay:   r.int("PHOTOS_RATE_DAY", 60, 0, 100000),
 		RateNight: r.int("PHOTOS_RATE_NIGHT", 600, 0, 100000),
 	}
+	c.Immich = Immich{CacheDir: r.str("IMMICH_CACHE_DIR", ""), CacheMB: r.int("IMMICH_CACHE_MB", 512, 16, 1<<20)}
+	c.WebAssets = WebAssets{Dir: r.str("WEB_ASSETS_DIR", ""), Days: r.int("WEB_ASSETS_DAYS", 14, 1, 3650), MB: r.int("WEB_ASSETS_MB", 1024, 16, 1<<20)}
+	if d := c.WebAssets.Dir; d != "" {
+		if st, err := os.Stat(d); !filepath.IsAbs(d) || err != nil || !st.IsDir() {
+			r.fail("WEB_ASSETS_DIR %q must be an existing folder, given as an absolute path", d)
+		}
+	}
+	r.scratchApart(c)
 	if err := r.err(); err != nil {
 		return nil, err
 	}
 	return c, nil
+}
+
+// scratchApart checks SCRATCH_DIR: an existing folder given as an
+// absolute path, and apart from every folder that holds data (the file
+// store, the lineage, Office's folder, the Typst mirror, the backup's
+// folders, the caches, the roots people's storages and backups may use):
+// serve removes what it finds named "hearth-*" there at start
+// (internal/scratch), which must never reach data.
+func (r *reader) scratchApart(c *Config) {
+	d := c.ScratchDir
+	if d == "" {
+		return
+	}
+	if st, err := os.Stat(d); !filepath.IsAbs(d) || err != nil || !st.IsDir() {
+		r.fail("SCRATCH_DIR %q must be an existing folder, given as an absolute path", d)
+		return
+	}
+	data := map[string]string{
+		"SYNC_LINEAGE_DIR": c.Files.SyncLineageDir, "APP_RELEASES_DIR": c.AppReleasesDir,
+		"OFFICE_SHARED_DIR": c.Office.SharedDir, "TYPST_PACKAGES": c.Typst.Packages,
+		"TYPST_SHARED_FONTS": c.Typst.SharedFonts, "BACKUP_WORK_DIR": c.Backup.WorkDir,
+		"BACKUP_VAULTWARDEN_DIR": c.Backup.VaultwardenDir, "IMMICH_CACHE_DIR": c.Immich.CacheDir,
+		"PDF_SERVER_FONTS_DIR": c.PDF.ServerFontsDir, "WEB_ASSETS_DIR": c.WebAssets.Dir,
+	}
+	if c.Storage.Kind == "local" {
+		data["STORAGE_DIR"] = c.Storage.Dir
+	}
+	for i, root := range c.Files.LocalRoots {
+		data[fmt.Sprintf("EXTERNAL_LOCAL_ROOTS[%d]", i)] = root
+	}
+	for i, root := range c.Backup.LocalRoots {
+		data[fmt.Sprintf("BACKUP_LOCAL_ROOTS[%d]", i)] = root
+	}
+	for name, dir := range data {
+		if dir != "" && overlaps(d, dir) {
+			r.fail("SCRATCH_DIR %q overlaps %s %q: it is emptied of Hearth's leftovers at each start, so it must be a folder apart from every data folder", d, name, dir)
+		}
+	}
+}
+
+// overlaps reports whether a and b are the same folder or one is inside
+// the other.
+func overlaps(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	inside := func(x, y string) bool { return x == y || strings.HasPrefix(x, y+string(filepath.Separator)) || y == "/" }
+	return inside(a, b) || inside(b, a)
 }
 
 // zone is an IANA time zone name.
@@ -1017,9 +1200,11 @@ func (r *reader) mail() Mail {
 // mailboxes reads the mail app's settings.
 func (r *reader) mailboxes() Mailboxes {
 	m := Mailboxes{
-		OAuthClients:  map[string]string{},
-		LinkThreshold: int64(r.int("MAIL_LINK_THRESHOLD_MB", 10, 1, 1000)) << 20,
-		AllowPrivate:  r.bool("MAIL_ALLOW_PRIVATE_SERVERS", false),
+		OAuthClients:   map[string]string{},
+		LinkThreshold:  int64(r.int("MAIL_LINK_THRESHOLD_MB", 10, 1, 1000)) << 20,
+		AllowPrivate:   r.bool("MAIL_ALLOW_PRIVATE_SERVERS", false),
+		PrivateServers: r.list("MAIL_PRIVATE_SERVERS"),
+		GroupMailboxes: r.bool("MAIL_GROUP_MAILBOXES", false),
 	}
 	for _, pair := range r.list("MAIL_OAUTH_CLIENTS") {
 		issuer, id, ok := strings.Cut(pair, "=")
@@ -1051,6 +1236,48 @@ func (r *reader) mailboxes() Mailboxes {
 		if m.ProvisionToken == "" {
 			r.fail("MAIL_PROVISION_URL is set without MAIL_PROVISION_TOKEN_FILE")
 		}
+	}
+	return m
+}
+
+// mailChannelKeyMin is the shortest shared key accepted: a key is random
+// text made for this (openssl rand -hex 32), never a word someone chose.
+const mailChannelKeyMin = 32
+
+// mailChannel reads the channel's listener and key: both or neither. The
+// listener must be an address of its own: served on the public one, the
+// internal API would be published with it.
+func (r *reader) mailChannel(public, metrics string) MailChannel {
+	listen, keyFile := r.str("INTERNAL_LISTEN", ""), r.str("MAIL_SERVICE_KEY_FILE", "")
+	switch {
+	case listen == "" && keyFile == "":
+		return MailChannel{}
+	case listen == "":
+		r.fail("MAIL_SERVICE_KEY_FILE is set without INTERNAL_LISTEN")
+		return MailChannel{}
+	case keyFile == "":
+		r.fail("INTERNAL_LISTEN is set without MAIL_SERVICE_KEY_FILE")
+		return MailChannel{}
+	}
+	m := MailChannel{Listen: listen, Key: r.secretFile("MAIL_SERVICE_KEY_FILE")}
+	host, port, err := net.SplitHostPort(listen)
+	if n, perr := strconv.Atoi(port); err != nil || perr != nil || n < 1 || n > 65535 {
+		r.fail("INTERNAL_LISTEN must be host:port, like 172.31.187.2:8081 (it is %q)", listen)
+	} else if ip, ipErr := netip.ParseAddr(host); ipErr != nil || ip.WithZone("").Unmap().IsUnspecified() {
+		// All interfaces would put the channel on every network the
+		// container joins, where any neighbour could knock on it: the
+		// address must be named, one network only Hearth and Hearth Mail
+		// share (deploy/docker-compose.yml). A literal address only: a
+		// name could resolve to one on a shared network. Unspecified is
+		// judged without a zone and with an IPv4-mapped address unmapped,
+		// so [::%eth0] and [::ffff:0.0.0.0] are all interfaces too.
+		r.fail("INTERNAL_LISTEN must be an IP address of its own network and a port, not a name and not all interfaces (it is %q)", listen)
+	}
+	if listen == public || (metrics != "" && listen == metrics) {
+		r.fail("INTERNAL_LISTEN must be an address of its own, not LISTEN's or METRICS_LISTEN's (%q)", listen)
+	}
+	if m.Key != "" && len(m.Key) < mailChannelKeyMin {
+		r.fail("MAIL_SERVICE_KEY_FILE: the key is shorter than %d characters", mailChannelKeyMin)
 	}
 	return m
 }
@@ -1158,6 +1385,9 @@ func (r *reader) push() Push {
 			break
 		}
 	}
+	if p.APNsVoIPTopic = r.str("PUSH_APNS_VOIP_TOPIC", ""); p.APNsVoIPTopic != "" && p.APNsKey == "" {
+		r.fail("PUSH_APNS_VOIP_TOPIC needs PUSH_APNS_KEY_FILE, PUSH_APNS_KEY_ID, PUSH_APNS_TEAM_ID and PUSH_APNS_TOPIC")
+	}
 	if r.str("PUSH_FCM_SERVICE_ACCOUNT_FILE", "") != "" {
 		p.FCMServiceAccount = r.secretFile("PUSH_FCM_SERVICE_ACCOUNT_FILE")
 	}
@@ -1185,6 +1415,42 @@ func (c *Config) Secure() bool { return c.PublicURL.Scheme == "https" }
 // Origin is the public address's origin ("https://hearth.example"),
 // the only one a changing request may come from.
 func (c *Config) Origin() string { return c.PublicURL.Scheme + "://" + c.PublicURL.Host }
+
+// The sync restore guard's places (SYNC_RESTORE_GUARD).
+const (
+	RestoreGuardFolder     = "folder"
+	RestoreGuardKubernetes = "kubernetes"
+)
+
+// configMapName is a Kubernetes object name (a DNS subdomain).
+var configMapName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$`)
+
+// restoreGuard reads SYNC_RESTORE_GUARD and the one setting its mode
+// needs; the other mode's setting given as well is a mistake, never
+// ignored (no quiet second place for the value).
+func (r *reader) restoreGuard() (mode, dir, configMap string) {
+	mode = r.oneOf("SYNC_RESTORE_GUARD", RestoreGuardFolder, RestoreGuardFolder, RestoreGuardKubernetes)
+	dir, configMap = r.str("SYNC_LINEAGE_DIR", ""), r.str("SYNC_RESTORE_GUARD_CONFIGMAP", "")
+	switch mode {
+	case RestoreGuardFolder:
+		if dir == "" {
+			r.fail("SYNC_LINEAGE_DIR must be set (the sync restore guard's folder; or SYNC_RESTORE_GUARD=kubernetes in a cluster)")
+		}
+		if configMap != "" {
+			r.fail("SYNC_RESTORE_GUARD_CONFIGMAP is set but SYNC_RESTORE_GUARD is folder: set SYNC_RESTORE_GUARD=kubernetes, or remove it")
+		}
+	case RestoreGuardKubernetes:
+		if dir != "" {
+			r.fail("SYNC_LINEAGE_DIR is set but SYNC_RESTORE_GUARD is kubernetes: the guard keeps its value in SYNC_RESTORE_GUARD_CONFIGMAP; remove it")
+		}
+		if configMap == "" {
+			r.fail("SYNC_RESTORE_GUARD_CONFIGMAP must be set with SYNC_RESTORE_GUARD=kubernetes (the ConfigMap's name)")
+		} else if !configMapName.MatchString(configMap) {
+			r.fail("SYNC_RESTORE_GUARD_CONFIGMAP: %q is not a Kubernetes object name (lower-case letters, digits, '-' and '.')", configMap)
+		}
+	}
+	return mode, dir, configMap
+}
 
 func (r *reader) storage() Storage {
 	s := Storage{Kind: r.oneOf("STORAGE", "", "local", "s3")}

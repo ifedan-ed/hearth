@@ -20,7 +20,7 @@
 //   - H4. An operation uses exactly one database connection while it
 //     holds: the one the hold gives it. So operations that hold can never
 //     wait for a connection that another holder needs to finish.
-//   - H5. Holds do not deadlock each other: the in-process stripes are
+//   - H5. Holds do not deadlock each other: the in-process queues are
 //     taken in ascending order before the database is asked, and the
 //     database's locks in ascending key order in one statement. (Should
 //     Postgres still name a hold as a deadlock's victim, it has nothing
@@ -44,7 +44,7 @@
 // its change (8.1, internal/files epochs.go): so no new epoch is made
 // between that judgment and the change. A hold asks for the fence
 // without waiting, first, before any place; while new epochs hold it or
-// wait for it the hold lets go of everything (stripes, its place under
+// wait for it the hold lets go of everything (queues, its place under
 // the ceiling, its connection) and asks again after a pause. Holds
 // waiting so take no room from the others, and those that do not ask
 // for it (reads, the other doors) never wait for it.
@@ -57,6 +57,7 @@ import (
 	"log/slog"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -117,6 +118,17 @@ type Set struct {
 	Shared []Place
 	// Fence: hold the fence shared too (H6), for as long as the places.
 	Fence bool
+	// Remote: the places are in storage on another server (external
+	// storage, another server's share), so the hold may last as long as
+	// that server takes to answer. Such holds count under a ceiling of
+	// their own (New's maxRemote), never under the one of the holds that
+	// only wait for this server: however many of them wait on slow or
+	// stuck servers, a hold of this server's own storage always finds
+	// room. That is also what lets a mount of this same server work: its
+	// outer hold waits for the inner write, which is a hold of local
+	// storage (the inner request never reaches another server's storage:
+	// internal/files FromMount).
+	Remote bool
 }
 
 // Overlaps reports whether a hold of s excludes a hold that has other
@@ -141,14 +153,23 @@ func (s Set) Overlaps(other Place) bool {
 type Sections struct {
 	pool *pgxpool.Pool
 	log  *slog.Logger
-	// stripes queue this process's holders of one exclusive place in
+	// queues line up this process's holders of one exclusive place in
 	// memory, so that many writers of one file use one connection, not
-	// one each while they wait. Each is a one-slot channel rather than a
-	// mutex, so a waiter whose request ends stops waiting.
-	stripes [64]chan struct{}
+	// one each while they wait: one queue per place held or waited for,
+	// keyed by the place's lock key, made on first use and dropped when
+	// nobody is in it. Holds of different places never wait for each
+	// other here. (A fixed set of 64 stripes did, one pair in 64: a write
+	// to external storage holds its place while it talks to the other
+	// server, so a local write sharing its stripe waited for that server,
+	// and a mount of this same Hearth waited for itself for good.)
+	mu     sync.Mutex
+	queues map[int32]*queue
 	// room bounds the holds in progress, so holders never take every
-	// connection of the pool from the requests that hold nothing.
-	room chan struct{}
+	// connection of the pool from the requests that hold nothing;
+	// remoteRoom bounds the holds over another server's storage
+	// (Set.Remote) apart from them.
+	room       chan struct{}
+	remoteRoom chan struct{}
 	// unlocked: holds exclude nobody (Unlocked).
 	unlocked bool
 }
@@ -159,21 +180,18 @@ type Sections struct {
 // once without the protection and must see the fault it prevents. The
 // server never makes one.
 func Unlocked(pool *pgxpool.Pool, maxHolds int, log *slog.Logger) *Sections {
-	s := New(pool, maxHolds, log)
+	s := New(pool, maxHolds, 1, log)
 	s.unlocked = true
 	return s
 }
 
-// New makes holds on pool, at most maxHolds at once (at least one).
-func New(pool *pgxpool.Pool, maxHolds int, log *slog.Logger) *Sections {
-	if maxHolds < 1 {
-		maxHolds = 1
-	}
-	s := &Sections{pool: pool, log: log, room: make(chan struct{}, maxHolds)}
-	for i := range s.stripes {
-		s.stripes[i] = make(chan struct{}, 1)
-	}
-	return s
+// New makes holds on pool: at most maxHolds at once over this server's
+// own storage and, besides them, at most maxRemote over storage on
+// another server (Set.Remote); each at least one.
+func New(pool *pgxpool.Pool, maxHolds, maxRemote int, log *slog.Logger) *Sections {
+	maxHolds, maxRemote = max(maxHolds, 1), max(maxRemote, 1)
+	return &Sections{pool: pool, log: log, room: make(chan struct{}, maxHolds), remoteRoom: make(chan struct{}, maxRemote),
+		queues: map[int32]*queue{}}
 }
 
 // Hold is what an operation has while it holds its places.
@@ -200,6 +218,37 @@ func (s *Sections) Do(ctx context.Context, set Set, fn func(h *Hold) error) erro
 // held belongs to a live operation.
 func (s *Sections) Try(ctx context.Context, set Set, fn func(h *Hold) error) error {
 	return s.hold(ctx, set, false, fn)
+}
+
+// queue is one place's line: a one-slot channel rather than a mutex, so
+// a waiter whose request ends stops waiting; users counts the holds in it
+// or waiting for it, so the last to leave drops it.
+type queue struct {
+	slot  chan struct{}
+	users int
+}
+
+// join is the queue of the place with lock key id, counting one more
+// user.
+func (s *Sections) join(id int32) *queue {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	q := s.queues[id]
+	if q == nil {
+		q = &queue{slot: make(chan struct{}, 1)}
+		s.queues[id] = q
+	}
+	q.users++
+	return q
+}
+
+// leave counts one user less, dropping the queue when it was the last.
+func (s *Sections) leave(id int32, q *queue) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if q.users--; q.users == 0 {
+		delete(s.queues, id)
+	}
 }
 
 // wanted is one lock to take.
@@ -242,7 +291,7 @@ func locks(set Set) []wanted {
 
 // hold is holdOnce, again after a pause for as long as the fence is
 // taken. A hold that wants the fence asks for it without waiting and,
-// when new epochs hold it or wait for it, lets go of its stripes, its
+// when new epochs hold it or wait for it, lets go of its queues, its
 // place under the ceiling and its connection before it pauses: so holds
 // waiting for new epochs never take the room that readers and the other
 // doors need (they wait for nothing of the fence's).
@@ -278,7 +327,7 @@ func (s *Sections) hold(ctx context.Context, set Set, wait bool, fn func(h *Hold
 	}
 }
 
-// holdOnce takes set's stripes, a place under the ceiling, a connection,
+// holdOnce takes set's queues, a place under the ceiling, a connection,
 // the fence when asked for, then the places, and runs fn.
 func (s *Sections) holdOnce(ctx context.Context, set Set, wait bool, fn func(h *Hold) error) error {
 	want := locks(set)
@@ -286,32 +335,37 @@ func (s *Sections) holdOnce(ctx context.Context, set Set, wait bool, fn func(h *
 		want = nil
 	}
 
-	// This process's stripes first, ascending (H5).
-	var stripes []int
-	seen := map[int]bool{}
-	for _, w := range want {
-		if i := int(uint32(w.id) % uint32(len(s.stripes))); w.excl && !seen[i] {
-			seen[i] = true
-			stripes = append(stripes, i)
-		}
+	// This process's queues first, ascending (H5): want is sorted by key,
+	// and each exclusive key is in it once.
+	type joined struct {
+		id int32
+		q  *queue
 	}
-	sort.Ints(stripes)
+	var lines []joined
 	taken := 0
 	defer func() {
-		for _, i := range stripes[:taken] {
-			<-s.stripes[i]
+		for i, l := range lines {
+			if i < taken {
+				<-l.q.slot
+			}
+			s.leave(l.id, l.q)
 		}
 	}()
-	for _, i := range stripes {
+	for _, w := range want {
+		if !w.excl {
+			continue
+		}
+		l := joined{w.id, s.join(w.id)}
+		lines = append(lines, l)
 		if wait {
 			select {
-			case s.stripes[i] <- struct{}{}:
+			case l.q.slot <- struct{}{}:
 			case <-ctx.Done():
 				return ctx.Err()
 			}
 		} else {
 			select {
-			case s.stripes[i] <- struct{}{}:
+			case l.q.slot <- struct{}{}:
 			default:
 				return ErrBusy
 			}
@@ -319,12 +373,16 @@ func (s *Sections) holdOnce(ctx context.Context, set Set, wait bool, fn func(h *
 		taken++
 	}
 
+	room := s.room
+	if set.Remote {
+		room = s.remoteRoom
+	}
 	select {
-	case s.room <- struct{}{}:
+	case room <- struct{}{}:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	defer func() { <-s.room }()
+	defer func() { <-room }()
 
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {

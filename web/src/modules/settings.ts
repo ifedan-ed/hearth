@@ -12,8 +12,10 @@ export const settings: HearthModule = {
   settings: [
     { id: 'profile', title: 'Profile', icon: 'user', order: 10, component: lazyNamed(sections, 'Profile') },
     { id: 'password', title: 'Password', icon: 'lock', order: 20, component: lazyNamed(sections, 'Password') },
-    { id: 'security', title: 'Two-factor and passkeys', icon: 'shield', order: 30, component: lazyNamed(sections, 'Security') },
-    { id: 'app-passwords', title: 'App passwords', icon: 'key', order: 40, component: lazyNamed(sections, 'AppPasswords') },
+    // Guests sign in with a mailed code only: no second steps, passkeys
+    // or app passwords to set up.
+    { id: 'security', title: 'Two-factor and passkeys', icon: 'shield', order: 30, component: lazyNamed(sections, 'Security'), visible: (u) => u.kind !== 'guest' },
+    { id: 'app-passwords', title: 'App passwords', icon: 'key', order: 40, component: lazyNamed(sections, 'AppPasswords'), visible: (u) => u.kind !== 'guest' },
     { id: 'sessions', title: 'Sessions', icon: 'device', order: 50, component: lazyNamed(sections, 'Sessions') },
     // The works Hearth shows from others (the dictionaries), with their
     // licences.

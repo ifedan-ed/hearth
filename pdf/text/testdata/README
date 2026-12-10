@@ -34,3 +34,7 @@ indented-book.pdf          from indented-book.ps: gs -sDEVICE=pdfwrite -dPDFSETT
                            8 pt, one of two rows with a short second row; a justified preface
                            column with an indented first row (2026-11-26, after a textbook's)
 
+web/e2e/fixtures/book-pages.pdf   from indented-book.pdf: book-pages.py (pypdf) sets that page four
+                           times with a printed book's page boxes and turns: an odd and an even
+                           page cropped inside a media box that starts off the origin, a page
+                           shown turned a quarter, one turned three quarters and cropped

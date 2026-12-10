@@ -40,6 +40,7 @@ import (
 	hmail "hearth/internal/mail"
 	"hearth/internal/notifications"
 	"hearth/internal/orgpolicy"
+	"hearth/internal/publink"
 	"hearth/internal/secretbox"
 	"hearth/internal/users"
 )
@@ -107,6 +108,9 @@ type Service struct {
 	storages StorageAccess
 	// policy is the people's policies (policy.go; O5); nil: none.
 	policy *orgpolicy.Cache
+	// linkFor, when set, gives a share's notification an app's own
+	// address for what was shared (SetNotifyLink); "" keeps Files' Shared.
+	linkFor func(item files.Node, shareID int64) string
 	// davOK caches correct link passwords of WebDAV clients (OpenDAV).
 	davMu sync.Mutex
 	davOK map[string]davEntry
@@ -122,6 +126,10 @@ type Federation struct {
 	AllowInsecure bool
 	// HTTP is the client for other servers; nil: built from the above.
 	HTTP *http.Client
+	// Offers is the one control on shares other servers offer (POST
+	// /ocm/shares, which nobody signs in to): the public pages' limiter,
+	// counted per recipient name. Nil: not limited (tests).
+	Offers *publink.Limiter
 }
 
 // Deps is what the Service is built from.
@@ -202,7 +210,8 @@ type Request struct {
 	Note          *string
 }
 
-// tokenAlphabet makes 15-character tokens like Nextcloud's.
+// tokenAlphabet makes 15-character tokens with no look-alike characters
+// (no 0, O, 1, l or I), so a link read aloud or typed is not mistaken.
 const tokenAlphabet = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 func newToken() string {
@@ -291,8 +300,9 @@ func (s *Service) Create(ctx context.Context, actor files.User, r Request) (Shar
 		}
 		r.Type, r.WithID = TypeUser, inv.User.ID
 	}
-	// AutoPlace false: listed under Shared until each recipient adds it
-	// (step S6), but for a guest, whom mounts.go places at once.
+	// AutoPlace false: each recipient's own choice decides (share_prefs):
+	// placed in their files at once by default, or waiting under Shared
+	// until they add it; a guest's is placed at once (mounts.go).
 	p := store.CreateShareRowParams{OwnerID: actor.ID, FileID: item.ID, ShareType: r.Type, Permissions: int32(perm), AutoPlace: false}
 	var recipients []int64
 	var guest *store.User
@@ -386,7 +396,7 @@ func (s *Service) Create(ctx context.Context, actor files.User, r Request) (Shar
 			return Share{}, err
 		}
 		s.files.Invalidate(recipients...)
-		s.notify(ctx, actor, item, recipients)
+		s.notify(ctx, actor, item, row.ID, recipients)
 		if guest != nil {
 			// A guest hears by mail: they have no Hearth open to see the
 			// bell. The share stands if the mail fails; it says so.
@@ -502,10 +512,22 @@ func (s *Service) applyOptions(pw **string, exp **time.Time, limit **int32, hide
 	return nil
 }
 
-// notify tells the recipients under the bell.
-func (s *Service) notify(ctx context.Context, actor files.User, item files.Node, who []int64) {
+// SetNotifyLink lets an app open what was shared from the bell (Notes:
+// a shared notebook opens in Notes, not in Files' Shared view). Set once
+// at start, before any share is made.
+func (s *Service) SetNotifyLink(f func(item files.Node, shareID int64) string) { s.linkFor = f }
+
+// notify tells the recipients under the bell. The link is the app's own
+// for the item when one claims it (SetNotifyLink), else Files' Shared.
+func (s *Service) notify(ctx context.Context, actor files.User, item files.Node, shareID int64, who []int64) {
 	if s.notes == nil {
 		return
+	}
+	link := "/files/shared"
+	if s.linkFor != nil {
+		if l := s.linkFor(item, shareID); l != "" {
+			link = l
+		}
 	}
 	name := actor.Username
 	if u, err := store.New(s.pool).GetUser(ctx, actor.ID); err == nil && u.DisplayName != "" {
@@ -515,7 +537,7 @@ func (s *Service) notify(ctx context.Context, actor files.User, item files.Node,
 		if uid == actor.ID {
 			continue
 		}
-		announce, err := s.notes.Notify(ctx, nil, uid, notifications.KindShare, name+" shared "+item.Name+" with you", "/files/shared")
+		announce, err := s.notes.Notify(ctx, nil, uid, notifications.KindShare, name+" shared "+item.Name+" with you", link)
 		if err != nil {
 			s.log.ErrorContext(ctx, "share notification failed", "err", err)
 			continue
@@ -616,12 +638,18 @@ func (s *Service) Update(ctx context.Context, actor files.User, id int64, r Requ
 		return Share{}, err
 	}
 	s.scheduleExpiry(ctx, row.ID, p.ExpiresAt)
-	if who, err := store.New(s.pool).ShareRecipients(ctx, row.ID); err == nil {
+	who, err := store.New(s.pool).ShareRecipients(ctx, row.ID)
+	if err == nil {
 		s.files.Invalidate(who...)
 	}
 	// An expiry moved closer, or fewer rights: whoever no longer reads it
 	// leaves what follows its access (a file's chat).
 	s.files.Narrowed(ctx, files.Narrowing{Entries: []int64{row.FileID}})
+	if files.Perm(row.Permissions)&^perm != 0 {
+		// Fewer rights: what its recipients shared on is held to them
+		// (derived.go).
+		s.settle(ctx, row, who)
+	}
 	return s.get(ctx, actor, row.ID)
 }
 
@@ -638,6 +666,8 @@ func (s *Service) Delete(ctx context.Context, actor files.User, id int64) error 
 	}
 	s.files.Invalidate(who...)
 	s.files.Narrowed(ctx, files.Narrowing{Entries: []int64{row.FileID}})
+	// What its recipients shared on goes with it (derived.go).
+	s.settle(ctx, row, who)
 	if row.ShareType == TypeRemote {
 		s.notifyRemoteUnshare(ctx, row)
 	}
@@ -797,6 +827,7 @@ func (s *Service) ExpireDue(ctx context.Context) (int, error) {
 		}
 		s.files.Invalidate(who...)
 		s.files.Narrowed(ctx, files.Narrowing{Entries: []int64{row.FileID}})
+		s.settle(ctx, row, who)
 		if row.ShareType == TypeRemote {
 			s.notifyRemoteUnshare(ctx, row)
 		}

@@ -11,7 +11,7 @@ import (
 
 // Hooks let a module that keeps its own storages in the files system (Spaces'
 // document libraries, storage key "lib:<id>") add its rules to every change,
-// whoever makes it: the web app, WebDAV, the Nextcloud apps or a public
+// whoever makes it: the web app, WebDAV, the sync apps or a public
 // link. The files code stays the one place changes happen; the module only
 // says yes or no first (a Guard) and hears of the change after (an
 // Observer). Hooks are keyed by the storage key's kind ("lib"), so storages
@@ -52,11 +52,15 @@ type Observer interface {
 // top, with what they may do there (spaces' libraries in Files). Limit is
 // the storage's quota in bytes (-1: none); writes there count against the
 // storage itself.
+// Space and SpaceSlug name the space the library belongs to and its
+// address, for the refusal to delete the mount's top (delete.go).
 type LibraryMount struct {
-	Name  string
-	Key   string
-	Perm  Perm
-	Limit int64
+	Name      string
+	Key       string
+	Perm      Perm
+	Limit     int64
+	Space     string
+	SpaceSlug string
 }
 
 // MountSource lists the extra mounts of a person (nil: none).

@@ -112,7 +112,7 @@ func New(cfg Config) (*Engine, error) {
 // backgroundThreads is how many cores a background reading uses: idle
 // priority already keeps it off a person's processors, and two keep its
 // memory and the machine's caches modest (the evaluation's speeds were
-// measured at four on the Dell; docs/performance.md has both).
+// measured at four on the test machine; docs/performance.md has both).
 const backgroundThreads = 2
 
 // Background is the same helper for work nobody waits on (the content

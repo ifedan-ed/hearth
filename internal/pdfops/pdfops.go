@@ -30,6 +30,7 @@ import (
 	"hearth/internal/files"
 	"hearth/internal/imageops"
 	"hearth/internal/ocrengine"
+	"hearth/internal/pdfdetect"
 	"hearth/internal/pdfengine"
 )
 
@@ -50,9 +51,9 @@ type Service struct {
 	// not read (HEIC, WebP, AVIF) become pages through it, and pages
 	// become WebP. Nil: those kinds are refused.
 	images *imageops.Engine
-	// ocr is the text recognition helper Recognise text reads with
-	// (ocr.go). Nil: Recognise text is off.
-	ocr *ocrengine.Engine
+	// ocr is what Recognise text reads with (ocr.go): the helper or the
+	// provider OCR_PROVIDER names. Nil: Recognise text is off.
+	ocr ocrengine.Reader
 	log *slog.Logger
 }
 
@@ -68,7 +69,7 @@ type Converter interface {
 type Deps struct {
 	Files  *files.Service
 	Engine *pdfengine.Engine
-	OCR    *ocrengine.Engine
+	OCR    ocrengine.Reader
 	Images *imageops.Engine
 	Log    *slog.Logger
 }
@@ -77,6 +78,9 @@ type Deps struct {
 // pdfengine.ErrOff; with no converter (SetConverter), or one that cannot
 // now, only conversion does.
 func New(d Deps) *Service {
+	if e, ok := d.OCR.(*ocrengine.Engine); ok && e == nil {
+		d.OCR = nil // no helper: no recognition, not a reader that fails
+	}
 	return &Service{files: d.Files, engine: d.Engine, detector: d.Engine.Separate(1), images: d.Images, ocr: d.OCR, log: d.Log}
 }
 
@@ -160,13 +164,23 @@ func (s *Service) stage(ctx context.Context, u files.User, j *pdfengine.Job, n f
 }
 
 // run runs steps, turning a step's failure into the API's 422 with the
-// engine's words.
+// engine's words, or Hearth's own for a refusal people meet (letters a
+// font lacks, what the document's security does not allow).
 func run(ctx context.Context, j *pdfengine.Job, steps ...pdfengine.Step) (*pdfengine.Report, error) {
 	rep, err := j.Run(ctx, steps)
 	var se *pdfengine.StepError
 	if errors.As(err, &se) {
 		if chars, ok := missingGlyphs(se.Message); ok {
 			return rep, fault.Conflict("missing_glyphs", "This text's font has no letters for "+chars)
+		}
+		// What the document's security does not allow, in Hearth's words.
+		if f, ok := permissionFault(se.Message); ok {
+			return rep, f
+		}
+		// A signature field signed already (the engine's form_set_image
+		// refuses it, by hand or with a certificate).
+		if se.Tool == "form_set_image" && strings.Contains(se.Message, " is already signed") {
+			return rep, pdfdetect.ErrSigned
 		}
 		return rep, se.Fault()
 	}

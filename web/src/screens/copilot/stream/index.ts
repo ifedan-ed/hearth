@@ -11,6 +11,7 @@ import type { ActivityProps } from '../Activity'
 import type { ConfirmProps } from '../views/Confirm'
 import type { ChatItem, ChatSource, ToolStep, TurnEvent } from '../capi'
 import { applyLive, type Live, type Turn } from '../thread'
+import type { ChatStore } from '../store'
 
 type Helpers = typeof import('./helpers')
 let helpers: Helpers | null = null
@@ -20,6 +21,14 @@ let loading: Promise<unknown> | null = null
 export function loadStream(): Promise<unknown> {
   loading ??= import('./helpers').then((m) => { helpers = m }, () => { loading = null })
   return loading
+}
+
+/**
+ * watchChat follows a store's open chat for turns made on other devices
+ * (watch.ts), once the helpers are here; it returns the end of the watch.
+ */
+export function watchChat(store: ChatStore): () => void {
+  return helpers ? helpers.watch(store) : () => {}
 }
 
 /** readyText is the part of an answer being written that is ready to draw. */

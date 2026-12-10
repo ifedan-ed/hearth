@@ -61,10 +61,8 @@ func (q *Queries) AddIndexOCRPage(ctx context.Context, arg AddIndexOCRPageParams
 }
 
 const addIndexParts = `-- name: AddIndexParts :exec
-INSERT INTO index_parts (hash, n, heading, body, tsv)
-SELECT $1::bytea, i - 1, ($2::text[])[i], ($3::text[])[i],
-       setweight(to_tsvector('english', ($2::text[])[i]), 'B') ||
-       setweight(to_tsvector('english', ($3::text[])[i]), 'D')
+INSERT INTO index_parts (hash, n, heading, body)
+SELECT $1::bytea, i - 1, ($2::text[])[i], ($3::text[])[i]
 FROM generate_series(1, cardinality($3::text[])) AS i
 ON CONFLICT (hash, n) DO NOTHING
 `
@@ -75,8 +73,9 @@ type AddIndexPartsParams struct {
 	Bodies   []string
 }
 
-// A text's parts in one statement, each with its words (the heading
-// weighted above the body).
+// A text's parts in one statement. Each part's words (tsv: the heading
+// weighted above the body) are a generated column, computed by Postgres
+// from the two texts (migration 00192), so nothing here names it.
 func (q *Queries) AddIndexParts(ctx context.Context, arg AddIndexPartsParams) error {
 	_, err := q.db.Exec(ctx, addIndexParts, arg.Hash, arg.Headings, arg.Bodies)
 	return err
@@ -736,7 +735,7 @@ func (q *Queries) IndexFilesUnder(ctx context.Context, arg IndexFilesUnderParams
 const indexGonePages = `-- name: IndexGonePages :many
 SELECT d.ref FROM index_docs d
 WHERE d.kind = 'page' AND NOT EXISTS (
-    SELECT 1 FROM space_pages p WHERE p.id = d.ref::bigint AND p.pub_content IS NOT NULL)
+    SELECT 1 FROM space_pages p WHERE p.id = d.ref::bigint AND p.pub_content IS NOT NULL AND p.deleted_at IS NULL)
 `
 
 // Documents of space pages that are gone (deleted, or their space was).
@@ -1281,7 +1280,7 @@ func (q *Queries) IndexStaleFiles(ctx context.Context, arg IndexStaleFilesParams
 const indexStalePages = `-- name: IndexStalePages :many
 SELECT p.id FROM space_pages p
 LEFT JOIN index_docs d ON d.kind = 'page' AND d.ref = p.id::text
-WHERE p.pub_content IS NOT NULL AND p.id > $1
+WHERE p.pub_content IS NOT NULL AND p.deleted_at IS NULL AND p.id > $1
   AND ($2::boolean OR d.id IS NULL OR d.etag <> p.major::text)
 ORDER BY p.id LIMIT $3
 `
@@ -1538,6 +1537,44 @@ UPDATE index_feeds SET seq = -1, last_id = 0, caught_up_at = NULL
 func (q *Queries) RestartIndexFeeds(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, restartIndexFeeds)
 	return err
+}
+
+const retryFailedIndexOCR = `-- name: RetryFailedIndexOCR :many
+WITH gone AS (
+    DELETE FROM index_ocr_pages p USING index_texts t
+    WHERE p.hash = t.hash AND t.state = 'failed' AND t.ocr AND t.reason LIKE 'text recognition: %'
+      AND t.reason <> 'text recognition: ' || $1::text
+)
+UPDATE index_texts SET state = 'none', reason = '', ocr_wanted = true, ocr_again = false, ocr_done = 0, ocr_pages = 0,
+    ocr_models = '{}', ocr_reread_at = NULL, read_at = now()
+WHERE state = 'failed' AND ocr AND reason LIKE 'text recognition: %'
+  AND reason <> 'text recognition: ' || $1::text
+RETURNING hash
+`
+
+// Texts whose recognition failed for good (a reader that crashed or ran
+// out of memory) wait for it again from their first page, for `hearth
+// index ocr-retry` after the cause is fixed. A text too large to read is
+// left failed: reading it again would only fail again. The hashes come
+// back so their documents are indexed again (waiting, page 1 queued).
+func (q *Queries) RetryFailedIndexOCR(ctx context.Context, tooBig string) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, retryFailedIndexOCR, tooBig)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := [][]byte{}
+	for rows.Next() {
+		var hash []byte
+		if err := rows.Scan(&hash); err != nil {
+			return nil, err
+		}
+		items = append(items, hash)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setIndexDocState = `-- name: SetIndexDocState :exec

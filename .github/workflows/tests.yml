@@ -1,7 +1,7 @@
 # Hearth's whole test suite on GitHub's runners, in parallel: the Go suite
 # in shards (scripts/ci/go-plan.py) and the browser suite in shards per
 # Playwright project, against the same test services, engines and
-# switches as a complete local run (web/e2e/README.md) or a dellrun job.
+# switches as a complete local run (web/e2e/README.md) or a the test runner job.
 # Runs on the public build copy (scripts/export/public-mirror.sh);
 # scripts/gh-test.sh exports a branch, starts this and prints the result.
 #
@@ -10,9 +10,12 @@
 #                        a part of it (the inputs); a newer run of the same
 #                        branch cancels the older one
 #
+# The Helm chart's check (job chart) runs beside everything, on its own.
+#
 # Order: plan (the shards) and the engines first; the web build when its
 # two WebAssembly parts are ready; the Go shards when the engines are; the
-# browser shards when the web build is; then one merged report. Every
+# browser shards when the web build is; then one merged report. The
+# expand-and-contract check (docs/migrations.md) runs beside them all. Every
 # engine is built once per change to its sources and restored from the
 # cache otherwise (scripts/ci/engines.sh).
 name: tests
@@ -237,6 +240,19 @@ jobs:
         working-directory: web
         run: npm test
 
+  chart:
+    # The Helm chart (deploy/kubernetes/hearth) rendered and held to the
+    # server, no cluster needed: helm lint, kubeconform and
+    # scripts/ci/chart-check.py (both roles, every *_FILE setting of
+    # internal/config mounted, the grace period against
+    # cmd/hearth/serve.go). Under a minute, so on every run, narrowed or
+    # not.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Chart
+        run: scripts/ci/chart-check.sh
+
   checks:
     # What the Go shards leave out: generated code is current, and vet
     # over every package, once.
@@ -260,6 +276,40 @@ jobs:
       - name: go vet
         run: go vet ./...
 
+  expand-contract:
+    # The previous release on the schema this tree's migrations make
+    # (scripts/test-expand-contract.sh, docs/migrations.md): main's head
+    # for a branch, the commit main was at before a push to it. Skips in
+    # seconds when no migration was added; otherwise it builds the
+    # previous release's binary and starts it on both schemas.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.6-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
+      valkey:
+        image: valkey/valkey:9.1.2-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "valkey-cli ping" --health-interval 2s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The previous release's source comes from the history.
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Expand and contract
+        env:
+          BASE: ${{ github.event_name == 'push' && github.event.before || 'origin/main' }}
+          TEST_DATABASE_URL: postgres://postgres:ci@127.0.0.1:5432/postgres?sslmode=disable
+          TEST_VALKEY_URL: redis://127.0.0.1:6379/0
+        run: scripts/test-expand-contract.sh --base-rev "$BASE"
+
   go:
     needs: [plan, engines]
     if: needs.plan.outputs.go != '[]'
@@ -269,6 +319,9 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.go) }}
+    # The mail tests here run against upstream Inbuxa (below), and the job
+    # says so: its green is no proof for Hearth Mail.
+    name: go (${{ matrix.shard }}; mail on upstream Inbuxa, not Hearth Mail)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -286,14 +339,22 @@ jobs:
         with:
           name: go-plan
           path: .work/go-plan
-      - name: Typst, restic and the fidelity harness's tools
+      - name: Typst, restic, the fidelity harness's tools and the signing tests' verifier
         run: |
           scripts/fetch-typst.sh
           scripts/fetch-restic.sh
           scripts/pdftools/build.sh
+          scripts/pyhanko/build.sh
       - name: Go tests (shard ${{ matrix.shard }})
         run: |
           cut -c1-200 .work/go-plan/plan-${{ matrix.shard }}.txt
+          # The mail server: Hearth's tests run against a Hearth Mail build
+          # (scripts/mail-image), which no runner here can have: its image
+          # is in no registry. So these runs name the upstream Inbuxa
+          # release on purpose, as an extra run that keeps another JMAP
+          # server working. The proof for Hearth Mail is the run on the
+          # test machines (AGENTS.md, "Mail and Hearth Mail").
+          export MAIL_TEST_IMAGE=$(cat scripts/mail-image-upstream)
           TEST_PLAN=.work/go-plan/plan-${{ matrix.shard }}.txt scripts/test.sh
 
   e2e:
@@ -304,7 +365,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.e2e) }}
-    name: e2e (${{ matrix.id }})
+    # Mail on upstream Inbuxa here too (the Go job's note).
+    name: e2e (${{ matrix.id }}; mail on upstream Inbuxa, not Hearth Mail)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -362,6 +424,7 @@ jobs:
         run: |
           read -ra specs <<< "$SPECS"
           read -ra projects <<< "${{ matrix.projects }}"
+          export MAIL_TEST_IMAGE=$(cat scripts/mail-image-upstream)
           scripts/ci/e2e-shard.sh "${projects[@]}" --shard=${{ matrix.shard }} "${specs[@]}"
       # The shard's report for the merged one. Like every artifact here it
       # is public: checked for private words first (only test data may be
@@ -371,9 +434,11 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           DENYLIST: ${{ secrets.PUBLIC_DENYLIST }}
+          SPECS: ${{ inputs.specs }}
         run: |
           paths=(web/blob-report)
           [ -d web/test-results ] && paths+=(web/test-results)
+          [ -n "$SPECS" ] && [ -d web/screenshots ] && paths+=(web/screenshots)
           scripts/ci/check-artifacts.py "${paths[@]}"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.check.outcome == 'success' }}
@@ -381,6 +446,15 @@ jobs:
           name: blob-${{ matrix.id }}
           path: web/blob-report
           retention-days: 7
+      # A narrowed run's screenshots (--specs), to look at when the test machine
+      # is busy or full: a whole run's would be too many to keep.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.specs != '' && steps.check.outcome == 'success' }}
+        with:
+          name: shots-${{ matrix.id }}
+          path: web/screenshots
+          retention-days: 7
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: ${{ failure() && steps.check.outcome == 'success' }}
         with:

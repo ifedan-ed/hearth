@@ -114,7 +114,7 @@ func (s *Service) indexDoc(ctx context.Context, kind, ref string, prio int) erro
 		// numbers it again and its text row is made then.
 		state, reason = StateWaiting, waitReason
 	} else if ld.Skip == "" {
-		if had && old.Etag == ld.Doc.Etag && old.Hash != nil && old.State != StateFailed {
+		if had && old.Etag == ld.Doc.Etag && old.Hash != nil && old.State != StateFailed && !s.cutBook(ctx, ld, old.Hash) {
 			// Unchanged content: only the place may have moved.
 			hash = old.Hash
 		} else if hash, err = s.textOf(ctx, ld, prio); err != nil {
@@ -159,6 +159,17 @@ func (s *Service) indexDoc(ctx context.Context, kind, ref string, prio int) erro
 	return s.vectorsOf(ctx, row.ID, row.VecModel, hash, state, d, moved, had && !bytes.Equal(old.Hash, hash), prio)
 }
 
+// cutBook says whether a document read in place (a PDF) holds a text
+// stored cut at MaxChars, from before paged documents were kept whole:
+// it is read again (streamText), once.
+func (s *Service) cutBook(ctx context.Context, ld Loaded, hash []byte) bool {
+	if !s.streamed(ld) {
+		return false
+	}
+	t, err := s.q.IndexText(ctx, hash)
+	return err == nil && t.Cut && t.State == "ready"
+}
+
 // textOf is the hash of the document's bytes, its text stored under it
 // (read at prio's pace: streamed reads of the backlog wait while the
 // server is busy).
@@ -167,9 +178,9 @@ func (s *Service) textOf(ctx context.Context, ld Loaded, prio int) ([]byte, erro
 		return s.sourceText(ctx, *ld.Text)
 	}
 	if ld.Hash != nil {
-		if _, err := s.q.IndexText(ctx, ld.Hash); err == nil {
+		if _, err := s.q.IndexText(ctx, ld.Hash); err == nil && !s.cutBook(ctx, ld, ld.Hash) {
 			return ld.Hash, nil
-		} else if !errors.Is(err, pgx.ErrNoRows) {
+		} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return nil, err
 		}
 	}
@@ -179,7 +190,7 @@ func (s *Service) textOf(ctx context.Context, ld Loaded, prio int) ([]byte, erro
 		return ld.Hash, s.q.AddIndexText(ctx, store.AddIndexTextParams{Hash: ld.Hash, State: "none", OcrWanted: true})
 	}
 	if s.streamed(ld) {
-		return s.streamText(ctx, ld, prio)
+		return s.streamText(ctx, ld, prio, true)
 	}
 	start := time.Now()
 	data, sum, cut, err := s.readBytes(ctx, ld)

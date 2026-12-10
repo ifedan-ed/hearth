@@ -3,10 +3,12 @@
 // who has access and why (on the folder and on a file inside it), make a
 // link with a password, an expiry and as an upload drop, see the people
 // and globe marks in the list, the Shared view's three tabs as both
-// sides, copy the internal link and follow it as the recipient. Fails on
-// any Content Security Policy or Trusted Types violation.
+// sides, copy the internal link and follow it as the recipient; a share
+// is in the recipient's files at once, unless they add shares by hand
+// (Settings, Files). Fails on any Content Security Policy or Trusted
+// Types violation.
 import { expect, request, test } from '@playwright/test'
-import { makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { api, gotoSettings, isPhone, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 test('sharing a folder', async ({ page, browser, baseURL }, info) => {
   const owner = unique(info, 'sho')
@@ -107,22 +109,19 @@ test('sharing a folder', async ({ page, browser, baseURL }, info) => {
   const internal = (await sharing.getByLabel('Internal link').textContent())!
   expect(internal).toMatch(/\/files\/id\/\d+$/)
 
-  // Felix: listed under Shared, not yet in his files (step S6).
+  // Felix: in his files at once, and listed under
+  // Shared with its place, nothing to add.
   const other = await browser.newContext()
   const fp = await other.newPage()
   await signIn(fp, friend, password)
   await signedIn(fp)
   await fp.goto('/files')
-  await expect(fp.getByRole('grid', { name: 'Files' }).or(fp.getByText('Empty folder'))).toBeVisible()
-  await expect(fp.locator('.frow', { hasText: 'Holiday' })).toHaveCount(0)
+  await expect(fp.locator('.frow', { hasText: 'Holiday' }).first()).toBeVisible()
   await fp.goto('/files/shared')
   const withYou = fp.getByRole('list', { name: 'Shared with you' }).getByRole('listitem').filter({ hasText: 'Holiday' })
   await expect(withYou).toContainText('Sharon Sharer · Can edit')
-  await shot(fp, info, 'shared-with-you')
-  // Add to My files: then it opens from there.
-  await withYou.getByRole('button', { name: 'Add to My files' }).click()
   await expect(withYou.getByRole('button', { name: 'Add to My files' })).toHaveCount(0)
-  await shot(fp, info, 'shared-with-you-added')
+  await shot(fp, info, 'shared-with-you')
   await withYou.getByRole('button', { name: 'Holiday' }).click()
   await expect(fp).toHaveURL(/\/files\/all\/Holiday/)
   await fp.goto('/files')
@@ -141,5 +140,67 @@ test('sharing a folder', async ({ page, browser, baseURL }, info) => {
   // Stop sharing with Felix.
   await sharing.getByRole('button', { name: 'Stop sharing with Felix Friend' }).click()
   await expect(sharing.getByRole('listitem').filter({ hasText: 'Felix Friend' })).toHaveCount(0)
+  expect(bad).toEqual([])
+})
+
+// Settings, Files: a person who adds shares by hand finds a new share
+// under Shared only, adds it there, and it is in their files; switched
+// back, the next share is in their files at once.
+test('adding shares by hand', async ({ page, baseURL }, info) => {
+  const owner = unique(info, 'sbo')
+  const friend = unique(info, 'sbf')
+  await makeUser(baseURL!, owner, { displayName: 'Hana Owner' })
+  const them = await makeUser(baseURL!, friend, { displayName: 'Ike Hand' })
+  const o = await api(baseURL!, owner, password)
+  await o.call('POST', '/files/folder', { path: '/Waiting' })
+  await o.call('POST', '/files/folder', { path: '/Straight' })
+
+  const bad = watchPolicy(page)
+  await signIn(page, friend, password)
+  await signedIn(page)
+  await gotoSettings(page, 'Files')
+  const auto = page.getByRole('switch', { name: 'Add shares to My files automatically' })
+  await expect(auto).toHaveAttribute('aria-checked', 'true')
+  await auto.click()
+  await expect(auto).toHaveAttribute('aria-checked', 'false')
+  await expect(page.getByText('Saved').first()).toBeVisible()
+  await shot(page, info, 'files-settings-shares')
+
+  await o.call('POST', '/shares', { path: '/Waiting', type: 'user', withId: them.id, permissions: 1 })
+  await page.goto('/files')
+  await expect(page.getByRole('grid', { name: 'Files' }).or(page.getByText('Empty folder'))).toBeVisible()
+  await expect(page.locator('.frow', { hasText: 'Waiting' })).toHaveCount(0)
+  await page.goto('/files/shared')
+  const row = page.getByRole('list', { name: 'Shared with you' }).getByRole('listitem').filter({ hasText: 'Waiting' })
+  // Who and what role are read whole, and Add to My files stands clear of
+  // them (on a phone it goes under the text): never cut off or overlapped.
+  const sub = row.locator('.shared-sub')
+  await expect(sub).toHaveText(/Hana Owner · Can view/)
+  expect(await sub.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  const add = row.getByRole('button', { name: 'Add to My files' })
+  const [t, b] = [(await row.locator('.shared-text').boundingBox())!, (await add.boundingBox())!]
+  const apart = b.y >= t.y + t.height || b.x >= t.x + t.width
+  expect(apart, `button ${JSON.stringify(b)} over the text ${JSON.stringify(t)}`).toBe(true)
+  if (isPhone(info)) {
+    expect(b.y).toBeGreaterThanOrEqual(t.y + t.height)
+    expect(b.height).toBeGreaterThanOrEqual(44)
+  }
+  await shot(page, info, 'shared-with-you-waiting')
+  // In the report too, so the row is looked at from any run (GitHub keeps
+  // no screenshots of passing tests otherwise).
+  await info.attach('shared-with-you-waiting', { path: `screenshots/${info.project.name}/shared-with-you-waiting.png`, contentType: 'image/png' })
+  await row.getByRole('button', { name: 'Add to My files' }).click()
+  await expect(row.getByRole('button', { name: 'Add to My files' })).toHaveCount(0)
+  await page.goto('/files')
+  await expect(page.locator('.frow', { hasText: 'Waiting' }).first()).toBeVisible()
+
+  // Back to the default: the next share is there at once.
+  await gotoSettings(page, 'Files')
+  await auto.click()
+  await expect(auto).toHaveAttribute('aria-checked', 'true')
+  await o.call('POST', '/shares', { path: '/Straight', type: 'user', withId: them.id, permissions: 1 })
+  await page.goto('/files')
+  await expect(page.locator('.frow', { hasText: 'Straight' }).first()).toBeVisible()
+  await o.dispose()
   expect(bad).toEqual([])
 })

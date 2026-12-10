@@ -10,12 +10,16 @@
 // Copilot) and work on it a part at a time, so a 3,000-page book is
 // never loaded into the model whole:
 //
-//   - find_in_book: the word index over every page (index.Within,
-//     through the reader's Find, which also searches an EPUB's chapters)
-//     plus meaning on the pages that have vectors (index.Nearest);
-//   - read_pages: a range of a PDF's pages from the index's text of it
-//     (PDFium on the file while the index has not read it yet), or one
-//     section of an EPUB;
+//   - find_in_book: a PDF's words on the pages the content index holds
+//     (their text from the index, matched in memory by internal/booktext,
+//     best pages first) and, past them, read from the file (all of a
+//     short book, a few seconds' worth of a long one, saying which pages
+//     were searched); an EPUB's chapters through the reader's Find; plus
+//     meaning on the pages that have vectors (index.Nearest);
+//   - read_pages: a range of a PDF's pages read from the file through
+//     PDFium, laid out for reading (tables as Markdown tables, columns
+//     one after the other; internal/pdflayout), the index's text for a
+//     scanned page; or one section of an EPUB;
 //   - book_contents: the PDF's outline or the EPUB's table of contents,
 //     with pages, so "chapter 12" becomes a page range.
 //
@@ -35,11 +39,14 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"hearth/internal/booktext"
 	"hearth/internal/copilot/tool"
+	"hearth/internal/copilot/tools/pagepics"
 	"hearth/internal/fault"
 	filesvc "hearth/internal/files"
 	indexsvc "hearth/internal/index"
@@ -50,7 +57,9 @@ import (
 // PDF reads a PDF a part at a time (internal/preview's PDFium pool).
 type PDF interface {
 	PDFOutline(ctx context.Context, src preview.Source) (int, []preview.OutlineEntry, error)
-	PDFPageText(ctx context.Context, src preview.Source, from, to int) ([]string, int, error)
+	// PDFPageTextFigures reads pages laid out for reading and, in the
+	// same pass over each page, the pictures of those figures names.
+	PDFPageTextFigures(ctx context.Context, src preview.Source, from, to int, figures func(page int) bool) ([]string, map[int][]preview.PageFigure, int, error)
 	PDFEachPage(ctx context.Context, src preview.Source, from, to int, fn func(page int, text string) bool) (int, error)
 }
 
@@ -80,18 +89,25 @@ type Deps struct {
 	Reader *reader.Service
 	Index  *indexsvc.Service
 	PDF    PDF
+	// Pictures show the model the pictures on the pages read_pages reads
+	// (pagepics); off when its parts are nil.
+	Pictures pagepics.Deps
 }
 
 var access = tool.Access{Area: "files", Check: "files.Service as the person (their files, shares and spaces' libraries; end-to-end encrypted folders refused), then reader.Service and index.Service, which check the file again as the person before reading any of its text"}
 
-type module struct{ Deps }
+type module struct {
+	Deps
+	// cache keeps the index's pages of the books searched, folded.
+	cache *pageCache
+}
 
 // on: the tools need Files and the reader.
 func (m module) on() bool { return m.Files != nil && m.Reader != nil }
 
 // Module is the book tools.
 func Module(d Deps) tool.Module {
-	m := module{d}
+	m := module{Deps: d, cache: newPageCache()}
 	return tool.Module{Name: "books", Tools: []*tool.Tool{m.find(), m.read(), m.contents()},
 		OnDemand: &tool.OnDemand{Summary: "search, read pages or chapters of, and list the contents of one long book or PDF, every page",
 			Hints: []string{"book", "books", "textbook", "chapter", "chapters", "page", "pages", "epub"}}}
@@ -181,6 +197,11 @@ func (m module) bookAt(ctx context.Context, c *tool.Call) (book, error) {
 			return book{}, err
 		}
 		if len(nodes) == 0 {
+			if c.Off(tool.AreaFiles) {
+				// A book attached from their files while they keep the
+				// Copilot out of them (one uploaded to the chat is read).
+				return book{}, tool.SwitchedOff(tool.AreaFiles)
+			}
 			return book{}, errNoBook
 		}
 		n, in = nodes[0], c.Open.In
@@ -264,16 +285,20 @@ func (m module) source(ctx context.Context, b book) (preview.Source, error) {
 func (m module) find() *tool.Tool {
 	return &tool.Tool{
 		Name:  "find_in_book",
+		Areas: tool.Areas{tool.AreaMail: tool.Never, tool.AreaFiles: tool.Part, tool.AreaCalendar: tool.Never, tool.AreaNotes: tool.Never},
 		Title: "Search inside a book",
-		Description: "Search inside one book or PDF, every page, by its words and by meaning. " +
-			"Returns passages with their page (or chapter), each a numbered source to cite.",
+		Description: "Search inside one book or PDF by its words and by meaning; a PDF's best pages first. " +
+			"Returns passages with their page (or chapter), each a numbered source to cite, and which pages were searched: " +
+			"a PDF not fully indexed is searched only in part, and searching it again reaches no further.",
 		Params: `{"type":"object","properties":{` +
 			`"path":{"type":"string","description":"The book's path; leave out for the one open or attached"},` +
 			`"query":{"type":"string","description":"Words, a phrase in quotes, or a question"},` +
 			`"limit":{"type":"integer","minimum":1,"maximum":30,"description":"Passages found by their words (default 12)"}},"required":["query"]}`,
 		Access: access, Cites: []string{"file"}, Parallel: true, Needs: m.on,
-		// A PDF the index has not read is scanned for up to scanBudget.
-		Timeout: scanBudget + 25*time.Second, MaxResult: 24000,
+		// The pages the index holds are searched in memory; those it does
+		// not are read from the file for at most scanTime (all of a book
+		// of at most smallBook pages).
+		Timeout: 45 * time.Second, MaxResult: 24000,
 		Label: func(a tool.Args) string { return "Searching the book for " + a.Str("query") },
 		Run:   m.runFind,
 	}
@@ -293,6 +318,9 @@ func (m module) runFind(ctx context.Context, c *tool.Call) (tool.Result, error) 
 		limit = wordsShown
 	}
 	limit = min(limit, wordsMax)
+	if b.kind == reader.KindPDF {
+		return m.findPDF(ctx, c, b, q, limit)
+	}
 	head, err := m.cite(ctx, c, b, 0)
 	if err != nil {
 		return tool.Result{}, err
@@ -300,46 +328,25 @@ func (m module) runFind(ctx context.Context, c *tool.Call) (tool.Result, error) 
 	var out strings.Builder
 	out.WriteString(head + "\n")
 	shown := 0
-	// Words, over every page or chapter, in the book's order: the
-	// index's (a PDF) or the book's own chapters (an EPUB); a PDF the
-	// index has not read (too large for it, or not yet) is scanned here,
-	// as far as the time allows.
-	var ep *epubView
-	wq := q
-	if b.kind == reader.KindEPUB {
-		if ep, err = m.epub(ctx, c, b); err != nil {
-			return tool.Result{}, err
-		}
-		// A book is searched for the words as one phrase; quotes are
-		// not part of it.
-		wq = strings.Trim(strings.TrimSpace(q), `"'“”`)
-	}
-	words, err := m.Reader.Find(ctx, c.Person.Files, b.node.ID, wq)
-	fe, _ := fault.As(err)
-	off := fe != nil && fe.Code == "search_off"
-	if err != nil && !off {
+	// An EPUB: its own chapters, every one, in the book's order. A book
+	// is searched for the words as one phrase; quotes are not part of it.
+	ep, err := m.epub(ctx, c, b)
+	if err != nil {
 		return tool.Result{}, err
 	}
-	scanned := ""
-	if b.kind == reader.KindPDF && m.PDF != nil {
-		if words, scanned, err = m.wordsBeyond(ctx, c, b, q, words, off); err != nil {
-			return tool.Result{}, err
-		}
-		off = false
+	words, err := m.Reader.Find(ctx, c.Person.Files, b.node.ID, strings.Trim(strings.TrimSpace(q), `"'“”`))
+	if err != nil {
+		return tool.Result{}, err
 	}
 	switch {
-	case off:
-		out.WriteString("Words: searching inside PDFs is not set up on this server.\n")
-	case words.State != "" && words.State != "ready":
-		out.WriteString("Words: " + notReady(words.State, words.Reason) + "\n")
 	case len(words.Found) == 0:
-		out.WriteString("Words: no page" + scanned + " holds all of " + strconv.Quote(q) + ".\n")
+		out.WriteString("Words: no section holds " + strconv.Quote(q) + ".\n")
 	default:
 		total := tool.Count(len(words.Found), "place")
 		if words.More {
 			total = fmt.Sprintf("more than %d places", len(words.Found))
 		}
-		fmt.Fprintf(&out, "Words: %s%s, in the book's order:\n", total, scanned)
+		fmt.Fprintf(&out, "Words: %s, in the book's order:\n", total)
 		for i, f := range words.Found {
 			if i == limit {
 				break
@@ -352,26 +359,7 @@ func (m module) runFind(ctx context.Context, c *tool.Call) (tool.Result, error) 
 			shown++
 		}
 		if rest := words.Found[min(limit, len(words.Found)):]; len(rest) > 0 {
-			out.WriteString("Also on " + elsewhere(b, rest) + ".\n")
-		}
-	}
-	// Meaning, on the pages that have vectors (a PDF's first
-	// indexsvc.EmbedPages pages; EPUBs are not in the index).
-	if b.kind == reader.KindPDF && m.Index != nil {
-		near, err := m.Index.Nearest(ctx, indexsvc.Viewer{ID: c.Person.ID, Files: c.Person.Files}, "file", b.id(), q, meaningShown)
-		if err != nil && !errors.Is(err, indexsvc.ErrEmptyQuery) {
-			return tool.Result{}, err
-		}
-		if near.State == "on" && len(near.Passages) > 0 {
-			fmt.Fprintf(&out, "By meaning (pages 1 to %d only):\n", indexsvc.EmbedPages)
-			for _, p := range near.Passages {
-				line, err := m.place(ctx, c, b, ep, p.Page, reader.Found{Page: p.Page, Text: p.Text})
-				if err != nil {
-					return tool.Result{}, err
-				}
-				out.WriteString(line)
-				shown++
-			}
+			out.WriteString("Also in " + elsewhere(b, rest) + ".\n")
 		}
 	}
 	if shown == 0 {
@@ -380,49 +368,250 @@ func (m module) runFind(ctx context.Context, c *tool.Call) (tool.Result, error) 
 	return tool.Result{Text: out.String(), Note: tool.Count(shown, "passage")}, nil
 }
 
-// wordsBeyond completes a PDF's word search with the pages the index
-// does not hold: all of them when it has not read the PDF (not yet, too
-// large for it, or no index), else those after the last page it read
-// (the index reads a PDF's first pages only). They are scanned from the
-// file for up to scanBudget; where says how far, when not to the end
-// (" in pages 1 to 800 of 2 400 ...").
-func (m module) wordsBeyond(ctx context.Context, c *tool.Call, b book, q string, words reader.Search, off bool) (reader.Search, string, error) {
-	from := 1
-	if !off && words.State == "ready" {
-		if m.Index == nil {
-			return words, "", nil
+// Reading a PDF's pages that the content index does not hold, from the
+// file through PDFium (about 12 ms a page on the live server): every one
+// of a book of at most smallBook pages; of a longer one, only what
+// scanTime allows, and the result says which pages that was, so the
+// model tells the person rather than search again (run 1579: seven
+// searches of twenty seconds each on a textbook the index holds 1,258
+// of 4,534 pages of).
+const (
+	smallBook = 50
+	scanTime  = 3 * time.Second
+)
+
+// scanning says whether the read of a book's unindexed pages goes on
+// after the page just read: to the end of a book of at most smallBook
+// pages, else until stop.
+func scanning(total int, now, stop time.Time) bool {
+	return total <= smallBook || now.Before(stop)
+}
+
+// findPDF searches a PDF for the words: the pages the content index holds
+// (their text from the index, searched in memory, kept per version) and
+// the pages it does not, read from the file (all of a short book, a few
+// seconds' worth of a long one); best pages first, with the pages
+// searched and not searched said plainly. Then meaning, on the first
+// index.EmbedPages pages.
+func (m module) findPDF(ctx context.Context, c *tool.Call, b book, q string, limit int) (tool.Result, error) {
+	v := indexsvc.Viewer{ID: c.Person.ID, Files: c.Person.Files}
+	total := 0
+	var src preview.Source
+	if m.PDF != nil {
+		var err error
+		if src, err = m.source(ctx, b); err != nil {
+			return tool.Result{}, err
 		}
-		last, err := m.Index.LastPage(ctx, indexsvc.Viewer{ID: c.Person.ID, Files: c.Person.Files}, "file", b.id())
+		total, _, err = m.PDF.PDFOutline(ctx, src)
+		if errors.Is(err, preview.ErrUnsupported) {
+			return tool.Result{}, tool.Refuse(b.node.Name + " could not be opened as a PDF (broken or protected by a password)")
+		}
 		if err != nil {
-			return words, "", err
+			return tool.Result{}, err
 		}
-		src, err := m.source(ctx, b)
-		if err != nil {
-			return words, "", err
-		}
-		pages, _, err := m.PDF.PDFOutline(ctx, src)
-		if err != nil || last == 0 || last >= pages {
-			return words, "", nil
-		}
-		if len(words.Found) >= reader.MaxFound {
-			return words, "", nil
-		}
-		from = last + 1
-	} else {
-		words = reader.Search{State: "ready", Found: []reader.Found{}}
 	}
-	more, read, total, err := m.scan(ctx, b, q, from, reader.MaxFound-len(words.Found))
+	indexed, err := m.indexedPages(ctx, v, b, total)
 	if err != nil {
-		return words, "", err
+		return tool.Result{}, err
 	}
-	words.Found = append(words.Found, more...)
-	if len(words.Found) >= reader.MaxFound {
-		words.More = true
+	// The pages after those the index holds, read from the file.
+	var read *booktext.Book
+	from := indexed.Last() + 1
+	if m.PDF != nil && from <= total {
+		var texts []string
+		stop := time.Now().Add(scanTime)
+		_, err := m.PDF.PDFEachPage(ctx, src, from, total, func(_ int, text string) bool {
+			texts = append(texts, text)
+			return scanning(total, time.Now(), stop)
+		})
+		if err != nil {
+			return tool.Result{}, err
+		}
+		read = booktext.NewBook(from, texts)
 	}
-	if read < total && !words.More {
-		return words, fmt.Sprintf(" in pages 1 to %s of %s (the time it had; read_pages reads any page)", thousands(read), thousands(total)), nil
+	if indexed.Last() == 0 && read == nil {
+		return tool.Result{}, tool.Refuse("searching inside PDFs is not set up on this server")
 	}
-	return words, "", nil
+	head, err := m.cite(ctx, c, b, total)
+	if err != nil {
+		return tool.Result{}, err
+	}
+	var out strings.Builder
+	out.WriteString(head + "\n")
+	reached := indexed.Last()
+	found := indexed.Find(q, limit)
+	if read != nil {
+		found = booktext.Merge(found, read.Find(q, limit))
+		reached = read.Last()
+	}
+	out.WriteString(searched(indexed, read, total) + "\n")
+	shown, err := m.words(ctx, c, b, &out, found, limit)
+	if err != nil {
+		return tool.Result{}, err
+	}
+	// Meaning, on the pages that have vectors (a PDF's first
+	// indexsvc.EmbedPages pages).
+	if m.Index != nil {
+		near, err := m.Index.Nearest(ctx, v, "file", b.id(), q, meaningShown)
+		if err != nil && !errors.Is(err, indexsvc.ErrEmptyQuery) {
+			return tool.Result{}, err
+		}
+		if near.State == "on" && len(near.Passages) > 0 {
+			fmt.Fprintf(&out, "By meaning (pages 1 to %d only):\n", indexsvc.EmbedPages)
+			for _, p := range near.Passages {
+				line, err := m.place(ctx, c, b, nil, p.Page, reader.Found{Page: p.Page, Text: p.Text})
+				if err != nil {
+					return tool.Result{}, err
+				}
+				out.WriteString(line)
+				shown++
+			}
+		}
+	}
+	note := tool.Count(shown, "passage")
+	if shown == 0 {
+		note = "nothing found"
+	}
+	if total > 0 && reached < total {
+		note += fmt.Sprintf("; pages %s to %s not searched (not indexed)", thousands(reached+1), thousands(total))
+	}
+	return tool.Result{Text: out.String(), Note: note}, nil
+}
+
+// searched says which pages a search went over, and which it did not:
+// the model must not take a part of a book for all of it, nor search an
+// unindexed book again for pages a search does not reach.
+func searched(indexed, read *booktext.Book, total int) string {
+	var parts []string
+	if indexed.Last() > 0 {
+		parts = append(parts, pageRange(1, indexed.Last())+" (indexed)")
+	}
+	if read != nil && read.Last() >= read.First() {
+		parts = append(parts, pageRange(read.First(), read.Last())+" (read from the file now)")
+	}
+	reached := indexed.Last()
+	if read != nil {
+		reached = max(reached, read.Last())
+	}
+	if total == 0 || reached >= total {
+		if len(parts) == 1 && indexed.Last() > 0 {
+			return "Searched: all " + thousands(reached) + " pages."
+		}
+		return "Searched: every page: " + strings.Join(parts, " and ") + "."
+	}
+	return "Searched: " + strings.Join(parts, " and ") + ". Not searched: " + pageRange(reached+1, total) +
+		". This book is not fully indexed, so a search reaches only these pages; searching it again reaches no further. " +
+		"Tell the person which pages were searched; book_contents and read_pages read any chapter."
+}
+
+// pageRange is "page 7" or "pages 1 to 1 257".
+func pageRange(from, to int) string {
+	if from == to {
+		return "page " + thousands(from)
+	}
+	return "pages " + thousands(from) + " to " + thousands(to)
+}
+
+// words writes what a search found by words: pages holding every term
+// first; when fewer than limit do, the pages holding most of them (at
+// least half) follow, each saying which it lacks; when none holds them
+// all, the best pages. It gives how many passages it wrote.
+func (m module) words(ctx context.Context, c *tool.Call, b book, out *strings.Builder, found booktext.Found, limit int) (int, error) {
+	terms := quoted(found.Terms)
+	switch {
+	case len(found.Terms) == 0:
+		out.WriteString("Words: nothing to search for.\n")
+		return 0, nil
+	case len(found.Hits) == 0:
+		fmt.Fprintf(out, "Words: no page searched holds any of %s.\n", terms)
+		return 0, nil
+	case found.All > 0:
+		verb := "hold"
+		if found.All == 1 {
+			verb = "holds"
+		}
+		fmt.Fprintf(out, "Words: %s %s all of %s, best first:\n", tool.Count(found.All, "page"), verb, terms)
+	default:
+		fmt.Fprintf(out, "Words: no page searched holds all of %s; the pages holding most of them, best first:\n", terms)
+	}
+	least := max(1, (len(found.Terms)+1)/2)
+	shown := 0
+	for _, h := range found.Hits[:min(limit, len(found.Hits))] {
+		if found.All > 0 && h.Has < least {
+			break
+		}
+		if found.All > 0 && h.Has < len(found.Terms) && shown == found.All {
+			out.WriteString("Pages holding most of them:\n")
+		}
+		n, err := m.page(ctx, c, b, h.Page)
+		if err != nil {
+			return 0, err
+		}
+		lacks := ""
+		if len(h.Missing) > 0 {
+			lacks = " (without " + quoted(h.Missing) + ")"
+		}
+		fmt.Fprintf(out, "[%d] page %d%s: %s\n", n, h.Page, lacks, tool.OneLine(h.Text, passageChars))
+		shown++
+	}
+	if found.All > limit {
+		rest := make([]reader.Found, 0, found.All-limit)
+		for _, h := range found.Hits[limit:found.All] {
+			rest = append(rest, reader.Found{Page: h.Page})
+		}
+		out.WriteString("Also on " + elsewhere(b, rest) + " (best first).\n")
+	}
+	return shown, nil
+}
+
+// quoted names terms for the model: "iron-fortified formula", "kcal".
+func quoted(terms []string) string {
+	q := make([]string, len(terms))
+	for i, t := range terms {
+		q[i] = strconv.Quote(t)
+	}
+	return strings.Join(q, ", ")
+}
+
+// indexedPages are the pages of a PDF the content index holds, as the
+// person, every one of them whole: all it holds when it holds the book
+// to its last page (total unknown: all it holds), else all but its last
+// (the index's text stops at index.MaxChars, part way through that
+// page), which is then read from the file. Kept in memory per version of
+// the file (pageCache), so a second search costs no reading. An empty
+// run (Last 0) when the index holds none.
+func (m module) indexedPages(ctx context.Context, v indexsvc.Viewer, b book, total int) (*booktext.Book, error) {
+	none := booktext.NewBook(1, nil)
+	if m.Index == nil {
+		return none, nil
+	}
+	last, err := m.Index.LastPage(ctx, v, "file", b.id())
+	if err != nil || last == 0 {
+		return none, err
+	}
+	if total > 0 && last < total {
+		last--
+	}
+	if last == 0 {
+		return none, nil
+	}
+	k := cacheKey{id: b.node.ID, etag: b.node.ETag, last: last}
+	if bk := m.cache.get(k); bk != nil {
+		return bk, nil
+	}
+	got, err := m.Index.Pages(ctx, v, "file", b.id(), 1, last)
+	if err != nil || got.State != "ready" {
+		return none, err
+	}
+	texts := make([]string, last)
+	for _, p := range got.Pages {
+		if p.Page >= 1 && p.Page <= last {
+			texts[p.Page-1] = p.Text
+		}
+	}
+	bk := booktext.NewBook(1, texts)
+	m.cache.put(k, bk)
+	return bk, nil
 }
 
 // place is one passage's line: its own source number, where it is (its
@@ -533,23 +722,10 @@ func elsewhere(b book, rest []reader.Found) string {
 	return strings.Join(names, ", ")
 }
 
-// notReady says why a PDF's text cannot be searched yet.
-func notReady(state, reason string) string {
-	switch state {
-	case "waiting", "none":
-		return "the book's text is still being read for search; read_pages and book_contents work now."
-	case "skipped", "failed":
-		if reason != "" {
-			return "the book could not be read for search (" + reason + ")."
-		}
-		return "the book could not be read for search."
-	}
-	return "the book cannot be searched now."
-}
-
 func (m module) read() *tool.Tool {
 	return &tool.Tool{
 		Name:  "read_pages",
+		Areas: tool.Areas{tool.AreaMail: tool.Never, tool.AreaFiles: tool.Part, tool.AreaCalendar: tool.Never, tool.AreaNotes: tool.Never},
 		Title: "Read pages of a book",
 		Description: fmt.Sprintf("Read pages of a PDF (from, to; at most %d pages a call), or a chapter of an EPUB book (entry, as book_contents numbers them; section for a book without contents). ", pagesMax) +
 			"Each page or chapter is a numbered source to cite.",
@@ -594,7 +770,10 @@ func (m module) runRead(ctx context.Context, c *tool.Call) (tool.Result, error) 
 	}
 	cut := to > from+pagesMax-1
 	to = min(to, from+pagesMax-1)
-	pages, total, err := m.pageTexts(ctx, c, b, from, to)
+	// The pages' pictures, for a model that sees them: those kept are
+	// read now, the others drawn in the pass that reads the pages' text.
+	pics := pagepics.Begin(ctx, c, m.Pictures, b.node, pageNumbers(from, to))
+	pages, total, err := m.pageTexts(ctx, c, b, from, to, pics)
 	if err != nil {
 		return tool.Result{}, err
 	}
@@ -608,6 +787,7 @@ func (m module) runRead(ctx context.Context, c *tool.Call) (tool.Result, error) 
 	var out strings.Builder
 	out.WriteString(head + "\n")
 	last, chars := from-1, 0
+	var refs []tool.PagePicture
 	for _, p := range pages {
 		if chars > 0 && chars+len(p.Text) > pageChars {
 			cut = true
@@ -622,6 +802,10 @@ func (m module) runRead(ctx context.Context, c *tool.Call) (tool.Result, error) 
 			return tool.Result{}, err
 		}
 		fmt.Fprintf(&out, "\n[%d] page %d:\n%s\n", n, p.Page, text)
+		if l, pr := pics.Show(p.Page); l != "" {
+			out.WriteString(l + "\n")
+			refs = append(refs, pr...)
+		}
 		chars += len(text)
 		last = p.Page
 	}
@@ -636,43 +820,79 @@ func (m module) runRead(ctx context.Context, c *tool.Call) (tool.Result, error) 
 	if last <= from {
 		note = fmt.Sprintf("page %d", from)
 	}
-	return tool.Result{Text: out.String(), Note: note}, nil
+	return tool.Result{Text: out.String(), Note: note, PagePictures: refs}, nil
+}
+
+// pageNumbers are the pages from to to.
+func pageNumbers(from, to int) []int {
+	out := make([]int, 0, max(to-from+1, 0))
+	for p := from; p <= to; p++ {
+		out = append(out, p)
+	}
+	return out
 }
 
 // pageTexts are a PDF's pages from to to with text, and its page count
-// when known (0 when only the index was read): from the index's text
-// when it has read the PDF, else from the file through PDFium.
-func (m module) pageTexts(ctx context.Context, c *tool.Call, b book, from, to int) ([]indexsvc.PageText, int, error) {
-	if m.Index != nil {
-		got, err := m.Index.Pages(ctx, indexsvc.Viewer{ID: c.Person.ID, Files: c.Person.Files}, "file", b.id(), from, to)
-		if err != nil {
-			return nil, 0, err
-		}
-		if got.State == "ready" && (len(got.Pages) > 0 || got.Last >= from || m.PDF == nil) {
-			return got.Pages, 0, nil
-		}
-	}
+// when known (0 when only the index was read). Through PDFium they are
+// read from the file laid out for reading (preview's PDFPageTextFigures: tables
+// as Markdown, columns one after the other), and a page without a text
+// layer there takes the index's text of it, which holds what text
+// recognition read of a scan. Without PDFium, the index's text alone.
+// The pages whose pictures pics still has to draw are drawn in the same
+// pass (each page loaded once, its characters read once).
+func (m module) pageTexts(ctx context.Context, c *tool.Call, b book, from, to int, pics *pagepics.Prepared) ([]indexsvc.PageText, int, error) {
 	if m.PDF == nil {
+		if m.Index != nil {
+			got, err := m.indexPages(ctx, c, b, from, to)
+			if err != nil || got.State == "ready" {
+				return got.Pages, 0, err
+			}
+		}
 		return nil, 0, tool.Refuse("this server cannot read PDFs' pages")
 	}
 	src, err := m.source(ctx, b)
 	if err != nil {
 		return nil, 0, err
 	}
-	texts, total, err := m.PDF.PDFPageText(ctx, src, from, to)
+	texts, figs, total, err := m.PDF.PDFPageTextFigures(ctx, src, from, to, pics.Missing)
 	if errors.Is(err, preview.ErrUnsupported) {
 		return nil, 0, tool.Refuse(b.node.Name + " could not be opened as a PDF (broken or protected by a password)")
 	}
 	if err != nil {
 		return nil, 0, err
 	}
+	pics.Made(ctx, figs, total)
 	var out []indexsvc.PageText
+	have := map[int]bool{}
 	for i, t := range texts {
 		if t = strings.TrimSpace(t); t != "" {
 			out = append(out, indexsvc.PageText{Page: from + i, Text: t})
+			have[from+i] = true
 		}
 	}
+	if len(out) == len(texts) || m.Index == nil {
+		return out, total, nil
+	}
+	got, err := m.indexPages(ctx, c, b, from, to)
+	if err != nil {
+		return nil, 0, err
+	}
+	if got.State != "ready" {
+		return out, total, nil
+	}
+	for _, p := range got.Pages {
+		if !have[p.Page] {
+			out = append(out, p)
+		}
+	}
+	slices.SortFunc(out, func(a, b indexsvc.PageText) int { return a.Page - b.Page })
 	return out, total, nil
+}
+
+// indexPages are the index's text of a PDF's pages from to to, read as
+// the person.
+func (m module) indexPages(ctx context.Context, c *tool.Call, b book, from, to int) (indexsvc.Paged, error) {
+	return m.Index.Pages(ctx, indexsvc.Viewer{ID: c.Person.ID, Files: c.Person.Files}, "file", b.id(), from, to)
 }
 
 // readSection reads an EPUB a chapter at a time: one contents entry (from
@@ -740,6 +960,7 @@ func (m module) readSection(ctx context.Context, c *tool.Call, b book) (tool.Res
 func (m module) contents() *tool.Tool {
 	return &tool.Tool{
 		Name:        "book_contents",
+		Areas:       tool.Areas{tool.AreaMail: tool.Never, tool.AreaFiles: tool.Part, tool.AreaCalendar: tool.Never, tool.AreaNotes: tool.Never},
 		Title:       "Contents of a book",
 		Description: "The table of contents of a PDF (its outline, with pages) or an EPUB book (its sections), to find a chapter's pages before reading them.",
 		Params: `{"type":"object","properties":{` +

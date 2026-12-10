@@ -61,6 +61,7 @@ func Module(d Deps) tool.Module {
 func (m module) events() *tool.Tool {
 	return &tool.Tool{
 		Name:        "list_events",
+		Areas:       tool.Areas{tool.AreaCalendar: tool.Whole},
 		Title:       "Look at the calendar",
 		Description: "List the person's events between two days (their calendars and those shared with them), optionally only those whose title or place contains words.",
 		Params: `{"type":"object","properties":{"from":{"type":"string","description":"First day, 2026-11-30"},"to":{"type":"string","description":"Last day, included"},` +
@@ -146,6 +147,7 @@ func (m module) events() *tool.Tool {
 func (m module) contacts() *tool.Tool {
 	return &tool.Tool{
 		Name:        "search_contacts",
+		Areas:       tool.Areas{tool.AreaCalendar: tool.Whole},
 		Title:       "Look up contacts",
 		Description: "Find people in the person's address books by name, address, phone or organisation.",
 		Params:      `{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`,
@@ -201,6 +203,7 @@ func (m module) contacts() *tool.Tool {
 func (m module) tasks() *tool.Tool {
 	return &tool.Tool{
 		Name:        "list_tasks",
+		Areas:       tool.Areas{tool.AreaCalendar: tool.Whole},
 		Title:       "Look at tasks",
 		Description: "List the person's tasks (open ones unless done is true), soonest due first, optionally only those whose title contains words.",
 		Params:      `{"type":"object","properties":{"query":{"type":"string"},"done":{"type":"boolean","description":"Completed tasks instead"}}}`,
@@ -269,6 +272,7 @@ func (m module) tasks() *tool.Tool {
 func (m module) createEvent() *tool.Tool {
 	return &tool.Tool{
 		Name:        "create_event",
+		Areas:       tool.Areas{tool.AreaCalendar: tool.Whole},
 		Title:       "Add an event",
 		Kind:        tool.Action,
 		Description: "Put an event in one of the person's calendars (their default one unless another is named). Invites no one.",
@@ -347,9 +351,10 @@ func (m module) createEvent() *tool.Tool {
 func (m module) createTask() *tool.Tool {
 	return &tool.Tool{
 		Name:        "create_task",
+		Areas:       tool.Areas{tool.AreaCalendar: tool.Whole},
 		Title:       "Add a task",
 		Kind:        tool.Action,
-		Description: "Add a task to one of the person's task lists (the first they own unless another is named).",
+		Description: "Add a task to one of the person's task lists (their default list, the Inbox unless they chose another, unless one is named).",
 		Params: `{"type":"object","properties":{"title":{"type":"string"},"due":{"type":"string","description":"2026-11-30, or 2026-11-30T17:00 local time"},` +
 			`"notes":{"type":"string"},"list":{"type":"integer","description":"A task list id"}},"required":["title"]}`,
 		Access: write, Cites: []string{"task"},
@@ -459,19 +464,20 @@ func (m module) eventCalendar(ctx context.Context, p tool.Person, id int64) (pim
 }
 
 // taskList is the list a new task goes in: the one named (writable) or
-// the first the person owns.
+// the person's default list.
 func (m module) taskList(ctx context.Context, p tool.Person, id int64) (pimsvc.Collection, error) {
+	if id == 0 {
+		// None named: the person's default list (their Inbox unless they chose another).
+		return m.PIM.DefaultTaskList(ctx, p.PIM)
+	}
 	lists, err := m.PIM.TaskLists(ctx, p.PIM)
 	if err != nil {
 		return pimsvc.Collection{}, err
 	}
 	for _, l := range lists {
-		if (id != 0 && l.ID == id && l.Writable) || (id == 0 && l.Owned && l.Writable && l.SourceURL == "") {
+		if l.ID == id && l.Writable {
 			return l, nil
 		}
 	}
-	if id != 0 {
-		return pimsvc.Collection{}, tool.Refuse("you cannot add tasks to that list")
-	}
-	return pimsvc.Collection{}, tool.Refuse("you have no task list")
+	return pimsvc.Collection{}, tool.Refuse("you cannot add tasks to that list")
 }

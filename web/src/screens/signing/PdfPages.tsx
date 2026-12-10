@@ -65,13 +65,27 @@ function drag(e: PointerEvent<HTMLElement>, p: Placed, scale: number, resize: bo
 
 type PageSize = { w: number; h: number }
 
-export function PdfPages({ url, placed, onPlace, placing }: {
+// Ghost is what a press will place, shown before it is placed: a faint
+// box of its size (in points) that follows the pointer where there is
+// one to hover with, and stands in the middle of the first page on a
+// touch screen until something is placed. It is the page's own way of saying where a press goes,
+// instead of a sentence about it (AGENTS.md, "Screen text").
+export type Ghost = { w: number; h: number; children: ReactNode }
+
+// canHover: a mouse or a pen, which can point before it presses.
+const canHover = () => typeof matchMedia === 'function' && matchMedia('(hover: hover)').matches
+
+export function PdfPages({ url, placed, onPlace, placing, ghost }: {
   url: string
   placed: Placed[]
   // onPlace gets a click's point on a page (points from its top-left).
   onPlace?: (page: number, x: number, y: number, size: PageSize) => void
   placing?: boolean
+  ghost?: Ghost
 }) {
+  // Where the pointer is over a page (points), for the ghost.
+  const [hover, setHover] = useState<{ page: number; x: number; y: number } | null>(null)
+  const [hovers] = useState(canHover)
   const box = useRef<HTMLDivElement>(null)
   const doc = useRef<PDFDocumentProxy | null>(null)
   const [sizes, setSizes] = useState<PageSize[] | null>(null)
@@ -144,7 +158,24 @@ export function PdfPages({ url, placed, onPlace, placing }: {
             <canvas data-page={i + 1} aria-label={`Page ${i + 1}`} />
             {/* data-own-layout: the phone rules (styles.css) leave the boxes
                 and their remove buttons the size the page gives them. */}
-            <div className="sign-layer" data-own-layout data-testid={`page-${i + 1}`} onClick={click}>
+            <div className="sign-layer" data-own-layout data-testid={`page-${i + 1}`} onClick={click}
+              onPointerMove={ghost && hovers ? (e) => {
+                if (e.target !== e.currentTarget) { setHover(null); return }
+                const r = e.currentTarget.getBoundingClientRect()
+                setHover({ page: i + 1, x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale })
+              } : undefined}
+              onPointerLeave={ghost && hovers ? () => setHover(null) : undefined}>
+              {ghost && (() => {
+                // Centred on the pointer (or the first page's middle on a
+                // touch screen) and kept on the page, as the press will place it.
+                // (On a touch screen only until the first press has placed
+                // something: after that the boxes on the page say it.)
+                const at = hovers ? (hover?.page === i + 1 ? hover : null) : (i === 0 && placed.length === 0 ? { x: s.w / 2, y: s.h / 2 } : null)
+                if (!at) return null
+                const w = Math.min(ghost.w, s.w), h = Math.min(ghost.h, s.h)
+                const x = Math.max(0, Math.min(s.w - w, at.x - w / 2)), y = Math.max(0, Math.min(s.h - h, at.y - h / 2))
+                return <div className="sign-box sign-ghost" aria-hidden="true" style={{ left: x * scale, top: y * scale, width: w * scale, height: h * scale }}>{ghost.children}</div>
+              })()}
               {placed.filter((p) => p.box.page === i + 1).map((p) => (
                 <div key={p.key} className={'sign-box ' + (p.className ?? '') + (p.onMove ? ' movable' : '')} title={p.title}
                   style={{ left: p.box.x * scale, top: p.box.y * scale, width: p.box.w * scale, height: p.box.h * scale }}

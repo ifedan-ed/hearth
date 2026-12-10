@@ -2,17 +2,21 @@
 // its settings in the page editor. Blocks that show other data (a library,
 // a list, news, events) ask for it themselves, so a page's first answer
 // stays one request and the rest arrive in parallel.
-import { useEffect, useState, type ReactNode } from 'react'
-import { api, type Schemas } from '../../../api/client'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { api, ApiError, type Schemas } from '../../../api/client'
+import { currentBoot } from '../../../lib/boot'
 import { useData } from '../../../lib/data'
 import { Link } from '../../../lib/router'
 import { Icon, type IconName } from '../../../ui/icons'
-import { Avatar, Button, Field, IconButton } from '../../../ui/ui'
+import { Avatar, Button, Field, IconButton, toast } from '../../../ui/ui'
+import { uniqueName } from '../../files/paths'
 import { NewsCards } from '../news'
-import { docURL, libraryHref, listHref, previewURL, type Block, type Folder, type ListPage, type NewsItem } from '../sapi'
+import { docURL, libraryHref, listHref, previewURL, uploadDoc, type Block, type Folder, type ListPage, type NewsItem } from '../sapi'
 import type { SpaceCtx } from '../SpacesScreen'
 import { Markdown } from '../../../ui/markdown'
 import '../../../ui/shared.css'
+
+const ImmichPicker = lazy(() => import('../../immich/Picker').then((m) => ({ default: m.ImmichPicker })))
 
 // The kinds of block, as the "Add a block" menu offers them.
 export const blockKinds: { kind: Block['kind']; name: string; icon: IconName }[] = [
@@ -25,6 +29,7 @@ export const blockKinds: { kind: Block['kind']; name: string; icon: IconName }[]
   { kind: 'events', name: 'Events', icon: 'calendar' },
   { kind: 'people', name: 'People', icon: 'people' },
   { kind: 'embed', name: 'Embed', icon: 'embed' },
+  { kind: 'form', name: 'Form', icon: 'forms' },
   { kind: 'divider', name: 'Divider', icon: 'divider' },
 ]
 
@@ -53,6 +58,8 @@ export function newBlock(kind: Block['kind'], ctx: SpaceCtx): Block {
       return { id, kind, span: 3, url: '', height: 400 }
     case 'people':
       return { id, kind, span: 1, title: 'People', userIds: [], names: [] }
+    case 'form':
+      return { id, kind, span: 3, formToken: '' }
   }
   return { id, kind, span: 3 }
 }
@@ -102,8 +109,30 @@ export function BlockView({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
       )
     case 'events':
       return titled(<EventsBlock block={block} />)
+    case 'form':
+      return titled(block.formToken ? <FormBlock token={block.formToken} title={block.title || 'Form'} /> : null)
   }
   return null
+}
+
+// FormBlock is a form's own page in a frame (/p/f/<token>?embed=1), so
+// the form's sharing decides who may answer it here, as anywhere: a
+// reader it is not for reads why. The page tells its height (fill.js),
+// only to Hearth's own address, and the frame takes it: no scroll inside
+// the page's scroll.
+function FormBlock({ token, title }: { token: string; title: string }) {
+  const frame = useRef<HTMLIFrameElement>(null)
+  const [height, setHeight] = useState(480)
+  useEffect(() => {
+    const told = (e: MessageEvent) => {
+      if (e.origin !== location.origin || e.source !== frame.current?.contentWindow) return
+      const d = e.data as { hearthForm?: string; height?: number }
+      if (d?.hearthForm === 'height' && typeof d.height === 'number') setHeight(Math.max(160, Math.min(20000, Math.ceil(d.height))))
+    }
+    window.addEventListener('message', told)
+    return () => window.removeEventListener('message', told)
+  }, [])
+  return <iframe ref={frame} className="blk-form" src={`/p/f/${encodeURIComponent(token)}?embed=1`} height={height} title={title} loading="lazy" />
 }
 
 function ImageBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
@@ -160,6 +189,13 @@ function ListBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
   if (error) return <p className="muted">Not available</p>
   if (!data) return <div className="blk-loading" />
   const slug = ctx.space.slug
+  // The date a row is about (an event's start, a task's due date): the
+  // list's first date column, else when the row last changed.
+  const dated = data.columns.find((c) => c.kind === 'date' || c.kind === 'datetime')?.key
+  const dateOf = (it: (typeof data.items)[number]) => {
+    const v = dated ? it.data[dated] : undefined
+    return typeof v === 'string' && v ? new Date(v) : new Date(it.modified)
+  }
   return (
     <>
       {!block.title && <h3 className="blk-title">{data.list.title}</h3>}
@@ -167,7 +203,7 @@ function ListBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
         {data.items.map((it) => (
           <li key={it.id}>
             <Link href={`${listHref(slug, data.list.id)}?item=${it.id}`}><Icon name="table" size={18} /><span className="blk-row-name">{String(it.data.title ?? `#${it.id}`)}</span></Link>
-            <span className="muted">{day.format(new Date(it.modified))}</span>
+            <span className="muted">{day.format(dateOf(it))}</span>
           </li>
         ))}
         {data.items.length === 0 && <li className="muted">Empty</li>}
@@ -294,6 +330,13 @@ export function BlockSettings({ block, ctx, onChange }: { block: Block; ctx: Spa
           <PeoplePicker block={block} onChange={(userIds, names) => set({ userIds, names })} />
         </>
       )
+    case 'form':
+      return (
+        <>
+          {title}
+          <FormSelect value={block.formToken ?? ''} onChange={(formToken) => set({ formToken })} />
+        </>
+      )
     case 'events':
       return (
         <>
@@ -319,16 +362,49 @@ function LibrarySelect({ libs, value, onChange }: { libs: { id: number; title: s
   )
 }
 
-// PicturePicker lists the pictures at the top of a library.
+// PicturePicker lists the pictures at the top of a library; with Immich
+// connected, a photo from there is put in the library and chosen.
 function PicturePicker({ ctx, lib, value, onChange }: { ctx: SpaceCtx; lib: number; value: string; onChange: (p: string) => void }) {
-  const { data } = useData(() => api<Folder>('GET', `/spaces/${ctx.space.id}/libraries/${lib}?path=/`), [lib])
+  const { data, reload } = useData(() => api<Folder>('GET', `/spaces/${ctx.space.id}/libraries/${lib}?path=/`), [lib])
+  const [immich, setImmich] = useState(false)
   const pics = (data?.items ?? []).filter((d) => !d.isDir && d.mime.startsWith('image/'))
+  const fromImmich = async (f: File) => {
+    setImmich(false)
+    try {
+      const taken = new Set((data?.items ?? []).map((d) => d.name))
+      const doc = await uploadDoc(ctx.space.id, lib, '/' + uniqueName(f.name, taken), f)
+      reload()
+      onChange(doc.path)
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'Not added')
+    }
+  }
   return (
     <div className="field">
       <label htmlFor="blk-pic">Picture</label>
-      <select id="blk-pic" value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="" disabled>{pics.length ? 'Pick a picture' : 'No pictures in this library'}</option>
-        {pics.map((d) => <option key={d.id} value={d.path}>{d.name}</option>)}
+      <div className="row blk-pic-row">
+        <select id="blk-pic" value={value} onChange={(e) => onChange(e.target.value)}>
+          <option value="" disabled>{pics.length ? 'Pick a picture' : 'No pictures in this library'}</option>
+          {pics.map((d) => <option key={d.id} value={d.path}>{d.name}</option>)}
+        </select>
+        {currentBoot()?.immich && <Button type="button" icon="photos" onClick={() => setImmich(true)}>From Immich</Button>}
+      </div>
+      {immich && <Suspense fallback={null}><ImmichPicker multiple={false} onClose={() => setImmich(false)} onPick={(files) => void fromImmich(files[0])} /></Suspense>}
+    </div>
+  )
+}
+
+// FormSelect lists one's forms (those whose tables one may edit) by
+// their addresses; who may answer stays the form's own setting.
+function FormSelect({ value, onChange }: { value: string; onChange: (token: string) => void }) {
+  const { data } = useData(() => api<Schemas['FormsList']>('GET', '/forms'))
+  const forms = (data?.forms ?? []).map((f) => ({ title: f.title, token: f.address.slice(f.address.lastIndexOf('/') + 1) }))
+  return (
+    <div className="field">
+      <label htmlFor="blk-form">Form</label>
+      <select id="blk-form" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="" disabled>{data && forms.length === 0 ? 'No forms yet' : 'Pick a form'}</option>
+        {forms.map((f) => <option key={f.token} value={f.token}>{f.title}</option>)}
       </select>
     </div>
   )

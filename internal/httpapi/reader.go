@@ -298,9 +298,9 @@ func (s *Server) registerReader() {
 			return out, err
 		})
 
-	register(s, huma.Operation{OperationID: "reader-export", Method: http.MethodGet, Path: "/reader/library/highlights/export", Tags: tags,
+	register(s, withBytes("The highlights", []string{"text/markdown", "text/csv", "application/json"}, huma.Operation{OperationID: "reader-export", Method: http.MethodGet, Path: "/reader/library/highlights/export", Tags: tags,
 		Summary:   "Your highlights as Markdown, CSV or JSON",
-		Responses: map[string]*huma.Response{"200": {Description: "The file"}}}, Browser,
+		Responses: map[string]*huma.Response{"200": {Description: "The file"}}}), Browser,
 		func(ctx context.Context, in *readerExportInput) (*huma.StreamResponse, error) {
 			data, media, name, err := s.reader.Export(ctx, fuser(principal(ctx)), in.File, in.Format)
 			if err != nil {

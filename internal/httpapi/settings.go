@@ -3,12 +3,16 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-webauthn/webauthn/protocol"
 
 	"hearth/internal/audit"
 	"hearth/internal/auth"
+	"hearth/internal/db/store"
+	"hearth/internal/fault"
+	"hearth/internal/mailprov"
 	"hearth/internal/notifications"
 	"hearth/internal/users"
 )
@@ -20,7 +24,23 @@ type userOutput struct{ Body users.User }
 type profileInput struct {
 	Body struct {
 		DisplayName string `json:"displayName,omitempty" maxLength:"128"`
-		Email       string `json:"email,omitempty" maxLength:"254"`
+		Email       string `json:"email,omitempty" maxLength:"254" doc:"The address one has, none to take it away, or a new one: that one is not set but mailed a code (pendingEmail in the answer)"`
+	}
+}
+
+// profileOutput is the account after one's own edit, and the new address
+// that waits for its mailed code, when one was typed.
+type profileOutput struct{ Body OwnProfile }
+
+// OwnProfile is the account, with the address that is not its own yet.
+type OwnProfile struct {
+	users.User
+	PendingEmail string `json:"pendingEmail,omitempty" doc:"A new address that was mailed a code: it becomes the account's with POST /me/email/confirm"`
+}
+
+type emailConfirmInput struct {
+	Body struct {
+		Code string `json:"code" minLength:"6" maxLength:"16" doc:"The six-digit code mailed to the new address"`
 	}
 }
 
@@ -38,6 +58,20 @@ type Security struct {
 	BackupCodes  auth.BackupCodeStatus `json:"backupCodes"`
 	AppPasswords []auth.AppPassword    `json:"appPasswords"`
 	Sessions     []auth.SessionInfo    `json:"sessions"`
+	// MailScope: an app password for mail can be made, because the
+	// channel to Hearth Mail is set up and the person has a mailbox of
+	// their own to sign in to. Settings offers the choice only then.
+	MailScope bool `json:"mailScope"`
+	// Mailboxes are the addresses of the mailboxes assigned to the
+	// person, their own first: a Mail app password may be made for one of
+	// them alone, or (none named) for all of them.
+	Mailboxes []string `json:"mailboxes"`
+	// MailServer is Hearth Mail's host, the server a phone's own Exchange
+	// setup is given (Settings, Set up Android), the same one the Apple
+	// profile names. Only with MailScope, and only when Hearth knows
+	// Hearth Mail's address (MAIL_PROVISION_URL): without it there is no
+	// host to show, so the setup is not offered.
+	MailServer string `json:"mailServer,omitempty"`
 }
 
 type securityOutput struct{ Body Security }
@@ -50,9 +84,16 @@ type codesOutput struct {
 	}
 }
 
-type nameInput struct {
+// appPasswordInput is a new app password: the device's name and what the
+// password opens (auth scope.go).
+type appPasswordInput struct {
 	Body struct {
-		Name string `json:"name" maxLength:"64"`
+		Name  string `json:"name" maxLength:"64"`
+		Scope string `json:"scope,omitempty" enum:"dav,mail" default:"dav" doc:"What it opens: dav (files, calendars and contacts) or mail (a mail program, with calendars and contacts)"`
+		// Mailbox: with scope mail, the address of the one mailbox of the
+		// person's the password opens (one of security's mailboxes);
+		// empty: every mailbox they own.
+		Mailbox string `json:"mailbox,omitempty" maxLength:"254"`
 	}
 }
 
@@ -122,15 +163,85 @@ func (s *Server) security(ctx context.Context, p *Principal) (*securityOutput, e
 	if out.Body.Sessions, err = s.auth.ListSessions(ctx, p.Session); err != nil {
 		return nil, err
 	}
+	if _, out.Body.MailScope, err = s.mailSignin(ctx, p.User); err != nil {
+		return nil, err
+	}
+	out.Body.Mailboxes = []string{}
+	if out.Body.MailScope {
+		if out.Body.Mailboxes, err = s.mailprov.AddressesOf(ctx, uid); err != nil {
+			return nil, err
+		}
+	}
+	if out.Body.MailScope {
+		out.Body.MailServer = mailprov.Host(s.cfg.Mailboxes.ProvisionURL)
+	}
 	return &out, nil
+}
+
+// mailSignin is the address a person's mail programs sign in with (their
+// native mailbox's, else the first mailbox assigned to them), and whether
+// a Mail app password can be used at all: only with the channel to
+// Hearth Mail set up, which asks Hearth about it, and only by someone
+// who owns a mailbox, the one rule a sign-in accepts (internal/mailapp
+// owner.go). Guests own no mailbox (internal/mailapp owner.go), even one
+// wrongly connected to them as native.
+func (s *Server) mailSignin(ctx context.Context, u store.User) (string, bool, error) {
+	if !s.cfg.MailChannel.Enabled() || u.Kind == users.KindGuest {
+		return "", false, nil
+	}
+	box, err := s.mail.NativeAddress(ctx, u.ID)
+	if err != nil || box != "" {
+		return box, box != "", err
+	}
+	own, err := s.mailprov.AddressesOf(ctx, u.ID)
+	if err != nil || len(own) == 0 {
+		return "", false, err
+	}
+	return own[0], true, nil
 }
 
 func (s *Server) registerSettings() {
 	tags := []string{"Settings"}
 	register(s, huma.Operation{OperationID: "update-profile", Method: http.MethodPatch, Path: "/me/profile", Tags: tags,
-		Summary: "Change one's display name and email"}, Browser,
-		func(ctx context.Context, in *profileInput) (*userOutput, error) {
-			u, err := s.users.UpdateProfile(ctx, principal(ctx).User.ID, in.Body.DisplayName, in.Body.Email)
+		Summary: "Change one's display name and email",
+		Description: "The display name is saved at once. A new address is never saved here: a six-digit code is mailed to it (ten minutes, once), " +
+			"the answer names it as pendingEmail, and POST /me/email/confirm with the code makes it the account's. " +
+			"Guests cannot change their address (403 guest_address); an address of another account is 409 email_taken; " +
+			"503 mail_off when the server sends no mail."}, Browser,
+		func(ctx context.Context, in *profileInput) (*profileOutput, error) {
+			p := principal(ctx)
+			// The address is judged, and its code mailed, before the name
+			// is saved: a refusal changes nothing.
+			edit, err := s.users.OwnAddressEdit(ctx, p.User.ID, in.Body.Email)
+			if err != nil {
+				return nil, err
+			}
+			if edit.Confirm != "" {
+				if err := s.auth.BeginEmailChange(ctx, p.Session, edit.Confirm); err != nil {
+					return nil, err
+				}
+			}
+			u, err := s.users.UpdateOwnProfile(ctx, p.User.ID, in.Body.DisplayName, edit.Clear)
+			if err != nil {
+				return nil, err
+			}
+			out := &profileOutput{}
+			out.Body.User, out.Body.PendingEmail = u, edit.Confirm
+			return out, nil
+		})
+
+	// MemberFresh: an address is an identity (a share with an address,
+	// an invitation, a certificate), so the session that takes a new one
+	// has confirmed its password lately, and is no guest's.
+	register(s, huma.Operation{OperationID: "confirm-email", Method: http.MethodPost, Path: "/me/email/confirm", Tags: tags,
+		Summary:     "Make the new address one's own with the code mailed to it",
+		Description: "The code PATCH /me/profile mailed, from the session that asked. The address it replaces is sent a notice. 401 wrong_code; 409 email_taken."}, MemberFresh,
+		func(ctx context.Context, in *emailConfirmInput) (*userOutput, error) {
+			p := principal(ctx)
+			if err := s.auth.ConfirmEmailChange(ctx, clientOf(ctx), p.Session, in.Body.Code); err != nil {
+				return nil, err
+			}
+			u, err := s.users.Get(ctx, p.User.ID)
 			return &userOutput{Body: u}, err
 		})
 
@@ -215,14 +326,32 @@ func (s *Server) registerSettings() {
 
 	register(s, huma.Operation{OperationID: "app-password-create", Method: http.MethodPost, Path: "/me/app-passwords", Tags: tags,
 		Summary: "Make an app password for a device (shown once)"}, Fresh,
-		func(ctx context.Context, in *nameInput) (*newAppPasswordOutput, error) {
+		func(ctx context.Context, in *appPasswordInput) (*newAppPasswordOutput, error) {
 			p := principal(ctx)
-			ap, secret, err := s.auth.CreateAppPassword(ctx, p.User.ID, in.Body.Name)
+			// The name to type beside it: the username for files and DAV;
+			// for a mail program the address of the mailbox it was made
+			// for, else of the native mailbox, without which a Mail
+			// password could never sign in (mailSignin).
+			loginName := p.User.Username
+			if in.Body.Scope == auth.ScopeMail {
+				box, ok, err := s.mailSignin(ctx, p.User)
+				if err != nil {
+					return nil, err
+				}
+				if !ok {
+					return nil, fault.Invalid("scope", "Mail app passwords need a Hearth Mail mailbox")
+				}
+				loginName = box
+				if in.Body.Mailbox != "" {
+					loginName = strings.ToLower(strings.TrimSpace(in.Body.Mailbox))
+				}
+			}
+			ap, secret, err := s.auth.CreateAppPasswordFor(ctx, p.User.ID, in.Body.Name, in.Body.Scope, in.Body.Mailbox)
 			if err != nil {
 				return nil, err
 			}
 			out := &newAppPasswordOutput{}
-			out.Body.AppPassword, out.Body.LoginName, out.Body.Secret = ap, p.User.Username, secret
+			out.Body.AppPassword, out.Body.Secret, out.Body.LoginName = ap, secret, loginName
 			return out, nil
 		})
 
@@ -230,7 +359,13 @@ func (s *Server) registerSettings() {
 	register(s, huma.Operation{OperationID: "app-password-revoke", Method: http.MethodDelete, Path: "/me/app-passwords/{id}", Tags: tags,
 		Summary: "Revoke an app password"}, Browser,
 		func(ctx context.Context, in *idPath) (*empty, error) {
-			return &empty{}, s.auth.RevokeAppPassword(ctx, principal(ctx).User.ID, in.ID)
+			if err := s.auth.RevokeAppPassword(ctx, principal(ctx).User.ID, in.ID); err != nil {
+				return nil, err
+			}
+			// A phone profile's mailbox passwords stop now, not at the
+			// next sweep, as when the app revokes it.
+			s.mailprov.Kick(ctx)
+			return &empty{}, nil
 		})
 
 	register(s, huma.Operation{OperationID: "session-revoke", Method: http.MethodDelete, Path: "/me/sessions/{id}", Tags: tags,

@@ -13,6 +13,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/events"
 	"hearth/internal/files/section"
+	"hearth/internal/quota"
 	"hearth/internal/storage"
 )
 
@@ -103,13 +104,13 @@ func (s *Service) LabelVersion(ctx context.Context, u User, p string, vid int64,
 	return err
 }
 
-// expireVersions thins a file's versions as Nextcloud does: one per 2
+// expireVersions thins a file's versions: one per 2
 // seconds in the first 10 seconds, per 10 seconds in the first minute, per
 // minute in the first hour, per hour in
 // the first day, per day in the first month, per week after; named ones
 // always stay; at most MaxVersions unnamed. A version's age is its
-// content's (its time), as in Nextcloud, not when it was put aside: a
-// history written in one go (the Nextcloud importer writes a file's old
+// content's (its time), not when it was put aside: a
+// history written in one go (the server importer writes a file's old
 // contents oldest first, each with its own date) keeps its dates apart.
 func (s *Service) expireVersions(ctx context.Context, fileID int64) error {
 	q := store.New(s.pool)
@@ -382,15 +383,21 @@ func (s *Service) RoomIn(ctx context.Context, u User, dir string) (int64, error)
 	if !l.m.perm.Has(PermCreate) {
 		return 0, ErrForbidden
 	}
-	r := s.read()
-	limit := l.m.limit
-	if l.m.kind == MountShare {
-		limit = r.limitOf(ctx, l.m.quotaKey)
+	return s.read().room(ctx, l.m)
+}
+
+// room is how many bytes more the storage behind m may hold before its
+// quota refuses a write (-1: no limit), as checkQuota judges it.
+func (r rows) room(ctx context.Context, m *mount) (int64, error) {
+	limit := m.limit
+	if m.kind == MountShare {
+		// A share counts against its owner's quota (or the library's).
+		limit = r.limitOf(ctx, m.quotaKey)
 	}
 	if limit < 0 {
 		return -1, nil
 	}
-	root, err := r.entry(ctx, l.m.key, "")
+	root, err := r.entry(ctx, m.key, "")
 	if err != nil || root == nil {
 		return limit, err
 	}
@@ -455,8 +462,10 @@ func (r rows) limitOf(ctx context.Context, key string) int64 {
 	id, _ := strconv.ParseInt(idText, 10, 64)
 	switch kind {
 	case "user":
-		if v, err := r.q.UserQuota(ctx, id); err == nil && v != nil {
-			return *v
+		// The owner's effective quota (internal/quota), as their home
+		// mount holds it.
+		if eff, err := quota.Of(ctx, r.q, id); err == nil {
+			return eff.Limit
 		}
 	case "lib", "tf":
 		if l, err := r.q.LibraryByKey(ctx, key); err == nil && l.QuotaBytes != nil {

@@ -96,7 +96,7 @@ func together(n int, fn func(i int)) {
 // numbers than one.
 func a1Round(e *raceEnv, p string, round, n int) error {
 	before := e.row(p)
-	// Versions made seconds apart are thinned to one (as in Nextcloud), so
+	// Versions made seconds apart are thinned to one, so
 	// they are counted by their ids, which only grow: the ones made in
 	// this round are those above the last id before it.
 	lastVersion, head := e.count(`SELECT coalesce(max(version_id), 0) FROM file_versions WHERE file_id = $1`, before.ID), e.head()

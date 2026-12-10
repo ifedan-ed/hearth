@@ -157,6 +157,9 @@ func (s *Server) syncUploadOf(ctx context.Context, u files.User, se files.Sessio
 func syncUploadStart(in *syncUploadStartInput) (files.SessionStart, error) {
 	b := in.Body
 	out := files.SessionStart{ID: b.ID, Size: b.Size, ChunkSize: b.ChunkSize, MTime: syncTime(b.MTime), Exec: b.Exec}
+	if !syncTimeOK(b.MTime) {
+		return out, errSyncInvalid
+	}
 	var err error
 	if out.Hash, err = syncHash(b.Hash); err != nil || out.Hash == nil {
 		return out, errSyncInvalid

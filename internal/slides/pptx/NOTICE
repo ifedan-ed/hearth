@@ -1,7 +1,7 @@
 The files in template/ come from python-pptx's default template
 (https://github.com/scanny/python-pptx, src/pptx/templates/default.pptx),
 MIT License, Copyright (c) 2013 Steve Canny, https://github.com/scanny.
-They reached Hearth through another app and Soloclef (same owner).
+They reached Hearth through another app and another app (same owner).
 Changed: set to 16:9; its printer settings, thumbnail and author removed;
 docProps/app.xml names Hearth as the application.
 

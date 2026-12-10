@@ -34,7 +34,7 @@ func TestAppSignin(t *testing.T) {
 	if !strings.Contains(string(sec.raw), `"app":true`) {
 		t.Fatalf("app session not marked: %s", sec.raw)
 	}
-	// Another space's page cannot use it either: Origin is still checked.
+	// Another site's page cannot use it either: Origin is still checked.
 	req, _ := http.NewRequest("POST", e.base+"/api/v1/teams", strings.NewReader(`{"name":"x"}`))
 	req.Header.Set("Authorization", "Bearer "+a.bearer)
 	req.Header.Set("Origin", "https://evil.example")
@@ -157,6 +157,10 @@ func TestPushDevices(t *testing.T) {
 	must(t, a.do("POST", "/api/v1/push/devices", map[string]string{"platform": "android", "token": "fcm-token-abcdefghijklmnop", "environment": "production"}), 400)
 	must(t, a.do("POST", "/api/v1/push/devices", map[string]string{"platform": "ios", "token": tok, "environment": "production"}), 204)
 	must(t, a.do("POST", "/api/v1/push/devices", map[string]string{"platform": "android", "token": "fcm-token-abcdefghijklmnop"}), 204)
+	// Hearth Talk's VoIP token (calls): a kind of its own; an unknown kind
+	// is refused.
+	must(t, a.do("POST", "/api/v1/push/devices", map[string]string{"platform": "ios", "token": strings.Repeat("cd", 32), "environment": "production", "kind": "voip"}), 204)
+	must(t, a.do("POST", "/api/v1/push/devices", map[string]string{"platform": "ios", "token": strings.Repeat("ef", 32), "environment": "production", "kind": "pager"}), 422)
 	// Registering again is no error.
 	must(t, a.do("POST", "/api/v1/push/devices", map[string]string{"platform": "ios", "token": tok, "environment": "production"}), 204)
 	// Neither platform is set up here: both devices count as off.

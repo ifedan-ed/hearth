@@ -3,8 +3,10 @@
 // phone one of them at a time. The logic is Tidings' (core/), talking to
 // the mail servers through Hearth; these are its screens.
 //
-// Routes: /mail (with ?open=<account>:<email>, ?mailto=, ?account= and
-// ?connectError= from a sign-in), /mail/compose?to=, /mail/settings/...,
+// Routes: /mail (with ?open=<account>:<email>, ?account= and
+// ?connectError= from a sign-in), /mail/compose?uri=<mailto: link> (a
+// mailto: link clicked in Hearth, or the browser's handler) and
+// /mail/compose?to=<address> (a person card's Send mail), /mail/settings/...,
 // and /mail/compose?window=1[&draft=<account>:<email>]: the composer alone
 // in a browser window of its own (its "Open in a new window").
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
@@ -19,10 +21,14 @@ import { setMailInView } from '../../shell/mailNotify'
 import { boot as start, reloadAccounts, teardown } from './core/accounts'
 import { fetchBoot, type MailBoot } from './core/api'
 import { compose, composer, composeFromMailto, editDraftByRef } from './core/composer'
+import { linkFromQuery } from './core/mailto'
+import { composeHref } from '../../lib/mailtoLinks'
+import { restoreReturn } from '../../lib/signinReturn'
 import { listenForOffer } from './core/notifications'
 import { useMailVersion } from './core/reactive'
-import { account, onError, state } from './core/state'
-import { closeThread, openEmail, setAutoAdvance } from './core/store'
+import { account, connectedAccounts, onError, state } from './core/state'
+import { openMessage } from './core/open'
+import { closeThread, setAutoAdvance } from './core/store'
 import { showError } from './core/toast'
 import { useShortcuts } from './shortcuts'
 import { Sidebar } from './Sidebar'
@@ -62,16 +68,27 @@ function useLayout(): Layout {
 
 let booting: Promise<void> | null = null
 
+/** A mailto: link opened before the person had a mailbox: composed once one is added. */
+let waitingLink: string | null = null
+
 /** Start the mail state once per page; later visits reuse it. */
 function startOnce(initial: MailBoot | undefined): Promise<void> {
   if (!booting) {
+    // Back from the organisation's sign-in with an address too long for
+    // its round trip (a long mailto: link): the rest of it.
+    restoreReturn()
     const params = new URLSearchParams(location.search)
     booting = (async () => start(initial ?? await fetchBoot(), params))().catch((e) => {
       booting = null
       throw e
     })
-    // The query did its work (a sign-in coming back, a link to open).
-    if (location.search && !params.get('open')) history.replaceState(history.state, '', location.pathname)
+    // The handler's address before 2026-12-03 (/mail?mailto=%s), which
+    // browsers that registered it still open: the composer's address now.
+    const legacy = location.pathname === '/mail' ? linkFromQuery(location.search, 'mailto') : null
+    if (legacy) navigate(composeHref(legacy), true)
+    // The query did its work (a sign-in coming back, a link to open); a
+    // message to write is read once mail has started.
+    else if (location.search && !params.get('open') && !(location.pathname === '/mail/compose' && !ownWindow)) history.replaceState(history.state, '', location.pathname)
   }
   return booting
 }
@@ -99,20 +116,40 @@ export default function Mail({ boot, path }: { boot: Boot; path: string }) {
   useEffect(() => {
     if (state.booted && new URLSearchParams(location.search).get('account')) void reloadAccounts()
   }, [])
-  // /mail/compose?to= (the person card's Send mail): the composer to them.
-  useEffect(() => {
-    if (path !== '/mail/compose' || !state.booted || ownWindow) return
-    const to = new URLSearchParams(location.search).get('to')
-    composeFromMailto(`mailto:${to ?? ''}`)
-    navigate('/mail', true)
-  }, [path, state.booted])
-  // A link into a message (a notification, the top bar's search).
+  // /mail/compose: the message a mailto: link (?uri=) or a person card
+  // (?to=) asks for, from the default mailbox, once mail has started;
+  // then the address is the mail screen's again. Without a mailbox the
+  // address stays, under Connect, and the link waits for the first
+  // mailbox added (waitingLink).
   const search = useSearch()
+  const live = connectedAccounts().length > 0
+  useEffect(() => {
+    if (!state.booted || ownWindow) return
+    if (path === '/mail/compose') {
+      const to = new URLSearchParams(location.search).get('to')
+      const link = linkFromQuery(location.search) ?? (to ? `mailto:${encodeURIComponent(to)}` : null)
+      if (!live) {
+        waitingLink = link ?? waitingLink
+        return
+      }
+      if (link) composeFromMailto(link)
+      else if (!composer.open) compose()
+      waitingLink = null
+      navigate('/mail', true)
+    } else if (waitingLink && live) {
+      composeFromMailto(waitingLink)
+      waitingLink = null
+    }
+  }, [path, search, state.booted, live])
+  // A link into a message (a notification, the top bar's search).
   useEffect(() => {
     const ref = new URLSearchParams(search).get('open')
     if (state.booted && ref && account(ref.split(':')[0])?.connected) {
-      void openEmail(ref)
-      history.replaceState(history.state, '', location.pathname)
+      void openMessage(ref)
+      // The query did its work: taken off through the router (in place,
+      // the window left where it is), so useSearch hears of it and the
+      // same link clicked again is a change, acted on again.
+      navigate(location.pathname, true, false, true)
     }
   }, [search, state.booted])
   useUsable(state.booted)
@@ -136,7 +173,7 @@ export default function Mail({ boot, path }: { boot: Boot; path: string }) {
   const inView = view?.kind === 'mailbox' ? { account: view.account, mailbox: view.mailboxId } : null
   useEffect(() => setMailInView(inView), [inView?.account, inView?.mailbox])
   useEffect(() => {
-    if (!settings) document.title = 'Mail - Hearth'
+    if (!settings) document.title = 'Mail - Hearth Suite'
   }, [settings])
   useShortcuts(useCallback(() => setHelp(true), []))
 

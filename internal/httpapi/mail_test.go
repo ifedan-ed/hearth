@@ -5,16 +5,16 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net/mail"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"hearth/internal/config"
 	hmail "hearth/internal/mail"
+	"hearth/internal/testenv"
 )
 
-// The mail API against a real JMAP server: a throwaway inbuxa
+// The mail API against a real JMAP server: a throwaway Hearth Mail
 // (scripts/mail-server.sh) with three test mailboxes, never a live one.
 // One Hearth person connects two of them and every feature that needs
 // Hearth runs end to end: the proxy, push to the event stream, snooze,
@@ -26,12 +26,10 @@ type mailUser struct{ login, password string }
 
 func mailTestEnv(t *testing.T) (string, []mailUser) {
 	t.Helper()
-	base := os.Getenv("MAIL_TEST_JMAP_URL")
-	if base == "" {
-		t.Skip("MAIL_TEST_JMAP_URL not set; run scripts/test.sh (it starts scripts/mail-server.sh)")
-	}
+	env := testenv.Mail(t, "MAIL_TEST_JMAP_URL", "MAIL_TEST_USERS")
+	base := env[0]
 	var users []mailUser
-	for _, pair := range strings.Fields(os.Getenv("MAIL_TEST_USERS")) {
+	for _, pair := range strings.Fields(env[1]) {
 		l, p, _ := strings.Cut(pair, ":")
 		users = append(users, mailUser{l, p})
 	}
@@ -149,7 +147,7 @@ func TestMailAPI(t *testing.T) {
 	c := e.client()
 	must(t, c.signin("ada", pw), 200)
 	// Her Hearth address is her first mailbox's, as Maintainer's is his.
-	must(t, c.do("PATCH", "/api/v1/me/profile", map[string]string{"displayName": "Ada Lovelace", "email": users[0].login}), 200)
+	e.setProfile("ada", "Ada Lovelace", users[0].login)
 
 	// A guest has no mail.
 	g := e.client()
@@ -343,9 +341,20 @@ func TestMailAPI(t *testing.T) {
 	if known[strings.ToLower(users[1].login)] != true || known["nobody@example.org"] != false {
 		t.Fatalf("known: %v", known)
 	}
+	// The saved contact comes first, once; people mailed earlier in this
+	// test follow as other contacts (docs/manual/user/contacts.md,
+	// "Other contacts").
 	sugg := must(t, c.do("GET", "/api/v1/mail/contacts?q=test", nil), 200).body["contacts"].([]any)
-	if len(sugg) != 1 {
+	if len(sugg) == 0 {
+		t.Fatal("no suggestions")
+	}
+	if first := sugg[0].(map[string]any); first["kind"] != "contact" || !strings.EqualFold(first["email"].(string), users[1].login) {
 		t.Fatalf("suggestions: %v", sugg)
+	}
+	for _, x := range sugg[1:] {
+		if x := x.(map[string]any); x["kind"] != "other" || strings.EqualFold(x["email"].(string), users[1].login) {
+			t.Fatalf("suggestions: %v", sugg)
+		}
 	}
 	if r := must(t, c.do("PUT", "/api/v1/mail/contacts", map[string]string{"name": "Test Two", "email": users[1].login, "phone": "+44 20 7946 1111"}), 200); r.body["result"] != "updated" {
 		t.Fatalf("second save: %v", r.body)
@@ -383,14 +392,12 @@ func TestMailAPI(t *testing.T) {
 }
 
 // An IMAP and SMTP account through Hearth's connector: the same JMAP
-// through the same proxy, against the throwaway inbuxa's IMAP and
+// through the same proxy, against the throwaway server's IMAP and
 // submission ports (plain on loopback: test only).
 func TestMailIMAPAccount(t *testing.T) {
 	base, users := mailTestEnv(t)
-	imapAddr, smtpAddr := os.Getenv("MAIL_TEST_IMAP"), os.Getenv("MAIL_TEST_SMTP")
-	if imapAddr == "" || smtpAddr == "" {
-		t.Skip("MAIL_TEST_IMAP and MAIL_TEST_SMTP not set")
-	}
+	listeners := testenv.Mail(t, "MAIL_TEST_IMAP", "MAIL_TEST_SMTP")
+	imapAddr, smtpAddr := listeners[0], listeners[1]
 	e := newEnv(t, func(c *config.Config) {
 		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}}
 	})
@@ -413,7 +420,7 @@ func TestMailIMAPAccount(t *testing.T) {
 			"host": host, "port": ip, "security": "starttls", "username": users[2].login,
 			"smtpHost": host, "smtpPort": sp, "smtpSecurity": "starttls", "name": "Test Three", "email": users[2].login}})
 	}
-	// (A wrong IMAP password is not tried here: inbuxa bans the address
+	// (A wrong IMAP password is not tried here: the server bans the address
 	// after failed IMAP sign-ins, which would end the other tests. The
 	// connector's own tests cover it on Dovecot: TestWrongPassword.)
 	acct := int(must(t, add(users[2].password), 201).body["account"].(map[string]any)["id"].(float64))

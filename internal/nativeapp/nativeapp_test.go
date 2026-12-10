@@ -28,7 +28,7 @@ func TestAndroidOrigin(t *testing.T) {
 
 // Apple's file has both parts in the current form, and no pattern that
 // takes the API or WebDAV into the app.
-func TestAppleAppSpaceAssociation(t *testing.T) {
+func TestAppleAppSiteAssociation(t *testing.T) {
 	var doc struct {
 		Applinks struct {
 			Details []struct {
@@ -40,14 +40,26 @@ func TestAppleAppSpaceAssociation(t *testing.T) {
 			Apps []string `json:"apps"`
 		} `json:"webcredentials"`
 	}
-	if err := json.Unmarshal(AppleAppSpaceAssociation(), &doc); err != nil {
+	if err := json.Unmarshal(AppleAppSiteAssociation(), &doc); err != nil {
 		t.Fatal(err)
 	}
 	if len(doc.Webcredentials.Apps) != 1 || doc.Webcredentials.Apps[0] != "BCNM824X74.com.maintainer.hearth" {
 		t.Fatalf("webcredentials: %+v", doc.Webcredentials)
 	}
-	if len(doc.Applinks.Details) != 1 || doc.Applinks.Details[0].AppIDs[0] != "BCNM824X74.com.maintainer.hearth" {
+	if len(doc.Applinks.Details) != 2 || doc.Applinks.Details[0].AppIDs[0] != "BCNM824X74.com.maintainer.hearth" ||
+		doc.Applinks.Details[1].AppIDs[0] != "BCNM824X74.com.maintainer.hearth.talk" {
 		t.Fatalf("applinks: %+v", doc.Applinks)
+	}
+	// A meeting's link opens Hearth Talk, never Hearth's app; Talk opens
+	// nothing else.
+	talkComponents := doc.Applinks.Details[1].Components
+	if !opensApp(talkComponents, "/meet/abc123") || opensApp(doc.Applinks.Details[0].Components, "/meet/abc123") {
+		t.Error("/meet/<token> must open Hearth Talk alone")
+	}
+	for _, other := range []string{"/talk/r/7", "/files", "/s/tok", "/api/v1/talk/meet/x", "/meeting"} {
+		if opensApp(talkComponents, other) {
+			t.Errorf("%s opens Hearth Talk", other)
+		}
 	}
 	included := map[string]bool{}
 	seenInclude := false
@@ -67,19 +79,19 @@ func TestAppleAppSpaceAssociation(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"/s/*", "/files", "/files/*", "/talk/*", "/mail", "/calendar/*", "/reader/*", "/app/signin/*"} {
+	for _, want := range []string{"/s/*", "/files", "/files/*", "/talk/*", "/calendar/*", "/reader/*", "/app/signin/*"} {
 		if !included[want] {
 			t.Errorf("link path %s missing: %v", want, included)
 		}
 	}
 	// What must stay on the web never reaches the app, whatever pattern
 	// is added later: matched against Apple's rule (first match decides).
-	for _, web := range []string{"/admin/users", "/office/12", "/signin/code", "/connect/g_x", "/login/v2/flow/x", "/index.php/s/x", "/api/v1/auth/me", "/sign/tok", "/p/book/x"} {
+	for _, web := range []string{"/admin/users", "/office/12", "/signin/code", "/connect/g_x", "/login/v2/flow/x", "/index.php/s/x", "/api/v1/auth/me", "/sign/tok", "/p/book/x", "/mail", "/mail/inbox"} {
 		if opensApp(doc.Applinks.Details[0].Components, web) {
 			t.Errorf("%s opens the app", web)
 		}
 	}
-	for _, app := range []string{"/s/tok", "/files/all/Docs/a.pdf", "/files/library", "/talk/r/7", "/mail", "/calendar/week/2026-11-28", "/app/signin/code"} {
+	for _, app := range []string{"/s/tok", "/files/all/Docs/a.pdf", "/files/library", "/talk/r/7", "/calendar/week/2026-11-28", "/app/signin/code"} {
 		if !opensApp(doc.Applinks.Details[0].Components, app) {
 			t.Errorf("%s does not open the app", app)
 		}
@@ -98,13 +110,19 @@ func TestAssetLinks(t *testing.T) {
 	if err := json.Unmarshal(AssetLinks(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if len(doc) != 1 || doc[0].Target.Namespace != "android_app" || doc[0].Target.Package != "com.maintainer.hearth" ||
-		len(doc[0].Target.Fingerprints) != 1 || doc[0].Target.Fingerprints[0] != AndroidCertSHA256 {
-		t.Fatalf("target: %+v", doc)
+	if len(doc) != 2 {
+		t.Fatalf("statements: %+v", doc)
 	}
-	rel := strings.Join(doc[0].Relation, ",")
-	if rel != "delegate_permission/common.handle_all_urls,delegate_permission/common.get_login_creds" {
-		t.Fatalf("relations: %s", rel)
+	for i, pkg := range []string{"com.maintainer.hearth", "com.maintainer.hearth.talk"} {
+		d := doc[i]
+		if d.Target.Namespace != "android_app" || d.Target.Package != pkg ||
+			len(d.Target.Fingerprints) != 1 || d.Target.Fingerprints[0] != AndroidCertSHA256 {
+			t.Fatalf("target %d: %+v", i, d)
+		}
+		rel := strings.Join(d.Relation, ",")
+		if rel != "delegate_permission/common.handle_all_urls,delegate_permission/common.get_login_creds" {
+			t.Fatalf("relations of %s: %s", pkg, rel)
+		}
 	}
 }
 
@@ -177,7 +195,7 @@ func TestAppLinkPaths(t *testing.T) {
 		}
 	}
 	got := strings.Join(in, " ")
-	if got != "/s/* /files /files/* /reader /reader/* /talk /talk/* /mail /mail/* /calendar /calendar/* /app/signin/*" {
+	if got != "/s/* /files /files/* /reader /reader/* /talk /talk/* /calendar /calendar/* /app/signin/*" {
 		t.Fatalf("app link paths: %s", got)
 	}
 }

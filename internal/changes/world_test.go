@@ -23,6 +23,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/events"
 	"hearth/internal/files"
+	"hearth/internal/kube/kubetest"
 	"hearth/internal/storage"
 	"hearth/internal/storage/local"
 	"hearth/internal/testenv"
@@ -40,9 +41,12 @@ type world struct {
 	disk   storage.Backend
 	hub    *events.Hub
 	master []byte
-	// lineage is the restore guard's outside place, kept across restarts
-	// as the host's folder is (lineage.go).
-	lineage string
+	// outside makes the restore guard's outside place for each start of
+	// the feed; what it holds is kept across restarts, as the host's
+	// folder or the cluster's ConfigMap is (outside.go). loseOutside
+	// empties it, as a lost folder or a deleted ConfigMap would.
+	outside     func() Outside
+	loseOutside func()
 	// keys: the at-rest keyring when disk is wrapped for it (TestB4).
 	keys  *atrest.Keyring
 	files *files.Service
@@ -76,8 +80,8 @@ func newWorldOn(t testing.TB, disk storage.Backend, keys *atrest.Keyring) *world
 	kv := testenv.Valkey(t)
 	master := make([]byte, 32)
 	rand.Read(master)
-	w := &world{t: t, ctx: context.Background(), pool: pool, kv: kv, disk: disk, keys: keys, hub: events.NewHub(kv, slog.Default()), master: master,
-		lineage: t.TempDir()}
+	w := &world{t: t, ctx: context.Background(), pool: pool, kv: kv, disk: disk, keys: keys, hub: events.NewHub(kv, slog.Default()), master: master}
+	w.outside, w.loseOutside = folderPlace(t)
 	t.Cleanup(func() {
 		// The next test empties this database: nothing of this one may
 		// still be writing to it.
@@ -89,6 +93,58 @@ func newWorldOn(t testing.TB, disk storage.Backend, keys *atrest.Keyring) *world
 	return w
 }
 
+// newWorldIn is newWorld with the restore guard's outside value kept in
+// the place named (guardPlaces).
+func newWorldIn(t testing.TB, place string) *world {
+	t.Helper()
+	w := newWorld(t)
+	w.placeIn(place)
+	return w
+}
+
+// placeIn moves the restore guard's outside value to a new, empty place
+// of the kind named and restarts the feed on it.
+func (w *world) placeIn(place string) {
+	w.t.Helper()
+	w.outside, w.loseOutside = guardPlaces[place](w.t, w.pool)
+	w.restart()
+}
+
+// guardPlaces makes each place the restore guard can keep its outside
+// value in: the folder, and the cluster's ConfigMap behind the stand-in
+// Kubernetes API (internal/kube/kubetest). The guard's tests run in both.
+var guardPlaces = map[string]func(testing.TB, *pgxpool.Pool) (func() Outside, func()){
+	"folder": func(t testing.TB, _ *pgxpool.Pool) (func() Outside, func()) { return folderPlace(t) },
+	"kubernetes": func(t testing.TB, pool *pgxpool.Pool) (func() Outside, func()) {
+		if os.Getenv("HEARTH_TEST_KUBE_REAL") != "" {
+			return realKubePlace(t, pool)
+		}
+		api := kubetest.New(t, "hearth")
+		return func() Outside { return KubeOutside(api.Client(t), "hearth-sync-guard", pool) },
+			func() { api.Delete("hearth-sync-guard") }
+	},
+}
+
+// folderPlace is a folder of the test's as SYNC_LINEAGE_DIR.
+func folderPlace(t testing.TB) (func() Outside, func()) {
+	dir := t.TempDir()
+	return func() Outside { return FolderOutside(dir) }, func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// eachPlace runs test once for each place of the guard's outside value.
+func eachPlace(t *testing.T, test func(t *testing.T, place string)) {
+	for _, place := range []string{"folder", "kubernetes"} {
+		t.Run(place, func(t *testing.T) { test(t, place) })
+	}
+}
+
 // restart makes the files service and the feed anew on the same database
 // and disk: what a server restart leaves (F9).
 func (w *world) restart() {
@@ -97,7 +153,7 @@ func (w *world) restart() {
 	for _, src := range w.sources {
 		w.files.SetHooks("tf", nil, nil, src)
 	}
-	f, err := New(Deps{Pool: w.pool, Files: w.files, Store: w.disk, Hub: w.hub, MasterKey: w.master, GoneDays: 90, LineageDir: w.lineage, Log: slog.Default()})
+	f, err := New(Deps{Pool: w.pool, Files: w.files, Store: w.disk, Hub: w.hub, MasterKey: w.master, GoneDays: 90, Outside: w.outside(), Log: slog.Default()})
 	if err != nil {
 		w.t.Fatal(err)
 	}

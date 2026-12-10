@@ -40,7 +40,7 @@ func (q *Queries) CountGrace(ctx context.Context, userID int64) (CountGraceRow, 
 }
 
 const deletePolicy = `-- name: DeletePolicy :one
-DELETE FROM security_policies WHERE group_id IS NOT DISTINCT FROM $1 RETURNING id, group_id, two_factor, grace_signins, grace_days, updated_at, idle_minutes, max_hours, sso_only, mail_mode, mail_domains, e2ee, no_links, link_password, link_days, no_federation, no_guests, audit_reads, keep_days, copilot_off, ai_models, no_web_search, ai_off_areas, watermark_links, watermark_views, watermark_office
+DELETE FROM security_policies WHERE group_id IS NOT DISTINCT FROM $1 RETURNING id, group_id, two_factor, grace_signins, grace_days, updated_at, idle_minutes, max_hours, sso_only, mail_mode, mail_domains, e2ee, no_links, link_password, link_days, no_federation, no_guests, audit_reads, keep_days, copilot_off, ai_models, no_web_search, ai_off_areas, watermark_links, watermark_views, watermark_office, no_publish
 `
 
 func (q *Queries) DeletePolicy(ctx context.Context, groupID *int64) (SecurityPolicy, error) {
@@ -73,6 +73,7 @@ func (q *Queries) DeletePolicy(ctx context.Context, groupID *int64) (SecurityPol
 		&i.WatermarkLinks,
 		&i.WatermarkViews,
 		&i.WatermarkOffice,
+		&i.NoPublish,
 	)
 	return i, err
 }
@@ -136,7 +137,7 @@ func (q *Queries) EndGrace(ctx context.Context, userID int64) error {
 }
 
 const getPolicyByGroup = `-- name: GetPolicyByGroup :one
-SELECT id, group_id, two_factor, grace_signins, grace_days, updated_at, idle_minutes, max_hours, sso_only, mail_mode, mail_domains, e2ee, no_links, link_password, link_days, no_federation, no_guests, audit_reads, keep_days, copilot_off, ai_models, no_web_search, ai_off_areas, watermark_links, watermark_views, watermark_office FROM security_policies WHERE group_id IS NOT DISTINCT FROM $1
+SELECT id, group_id, two_factor, grace_signins, grace_days, updated_at, idle_minutes, max_hours, sso_only, mail_mode, mail_domains, e2ee, no_links, link_password, link_days, no_federation, no_guests, audit_reads, keep_days, copilot_off, ai_models, no_web_search, ai_off_areas, watermark_links, watermark_views, watermark_office, no_publish FROM security_policies WHERE group_id IS NOT DISTINCT FROM $1
 `
 
 func (q *Queries) GetPolicyByGroup(ctx context.Context, groupID *int64) (SecurityPolicy, error) {
@@ -169,6 +170,7 @@ func (q *Queries) GetPolicyByGroup(ctx context.Context, groupID *int64) (Securit
 		&i.WatermarkLinks,
 		&i.WatermarkViews,
 		&i.WatermarkOffice,
+		&i.NoPublish,
 	)
 	return i, err
 }
@@ -176,8 +178,8 @@ func (q *Queries) GetPolicyByGroup(ctx context.Context, groupID *int64) (Securit
 const insertPolicy = `-- name: InsertPolicy :one
 INSERT INTO security_policies (group_id, two_factor, grace_signins, grace_days, idle_minutes, max_hours, sso_only, mail_mode, mail_domains, e2ee,
     no_links, link_password, link_days, no_federation, no_guests, audit_reads, keep_days,
-    copilot_off, ai_models, no_web_search, ai_off_areas, watermark_links, watermark_views, watermark_office)
-VALUES ($24, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23) RETURNING id, group_id, two_factor, grace_signins, grace_days, updated_at, idle_minutes, max_hours, sso_only, mail_mode, mail_domains, e2ee, no_links, link_password, link_days, no_federation, no_guests, audit_reads, keep_days, copilot_off, ai_models, no_web_search, ai_off_areas, watermark_links, watermark_views, watermark_office
+    copilot_off, ai_models, no_web_search, ai_off_areas, watermark_links, watermark_views, watermark_office, no_publish)
+VALUES ($25, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24) RETURNING id, group_id, two_factor, grace_signins, grace_days, updated_at, idle_minutes, max_hours, sso_only, mail_mode, mail_domains, e2ee, no_links, link_password, link_days, no_federation, no_guests, audit_reads, keep_days, copilot_off, ai_models, no_web_search, ai_off_areas, watermark_links, watermark_views, watermark_office, no_publish
 `
 
 type InsertPolicyParams struct {
@@ -204,6 +206,7 @@ type InsertPolicyParams struct {
 	WatermarkLinks  bool
 	WatermarkViews  bool
 	WatermarkOffice bool
+	NoPublish       bool
 	GroupID         *int64
 }
 
@@ -232,6 +235,7 @@ func (q *Queries) InsertPolicy(ctx context.Context, arg InsertPolicyParams) (Sec
 		arg.WatermarkLinks,
 		arg.WatermarkViews,
 		arg.WatermarkOffice,
+		arg.NoPublish,
 		arg.GroupID,
 	)
 	var i SecurityPolicy
@@ -262,6 +266,7 @@ func (q *Queries) InsertPolicy(ctx context.Context, arg InsertPolicyParams) (Sec
 		&i.WatermarkLinks,
 		&i.WatermarkViews,
 		&i.WatermarkOffice,
+		&i.NoPublish,
 	)
 	return i, err
 }
@@ -270,26 +275,28 @@ const linksStopped = `-- name: LinksStopped :one
 WITH covered AS (
     SELECT u.id FROM users u
     WHERE u.kind <> 'guest'
-      AND ($4::bigint IS NULL OR u.id IN (SELECT m.user_id FROM group_members m WHERE m.group_id = $4))
+      AND ($5::bigint IS NULL OR u.id IN (SELECT m.user_id FROM group_members m WHERE m.group_id = $5))
 ), links AS (
-    SELECT s.password_hash IS NOT NULL AS pw, s.created_at, s.expires_at FROM shares s
+    SELECT s.password_hash IS NOT NULL AS pw, s.created_at, s.expires_at, false AS pub FROM shares s
     WHERE s.share_type IN ('link', 'email') AND s.owner_id IN (SELECT id FROM covered)
       AND (s.expires_at IS NULL OR s.expires_at > now())
     UNION ALL
-    SELECT l.password_hash IS NOT NULL, l.created_at, l.expires_at FROM public_links l
+    SELECT l.password_hash IS NOT NULL, l.created_at, l.expires_at, l.kind IN ('space', 'wiki', 'page') FROM public_links l
     WHERE l.created_by IN (SELECT id FROM covered) AND (l.expires_at IS NULL OR l.expires_at > now())
     UNION ALL
-    SELECT e.salt IS NOT NULL, e.created_at, e.expires_at FROM e2ee_links e
+    SELECT e.salt IS NOT NULL, e.created_at, e.expires_at, false FROM e2ee_links e
     WHERE e.created_by IN (SELECT id FROM covered) AND (e.expires_at IS NULL OR e.expires_at > now())
 )
 SELECT count(*) FROM links
 WHERE $1::boolean
-   OR ($2::boolean AND NOT pw)
-   OR ($3::int > 0 AND (expires_at IS NULL OR expires_at > created_at + make_interval(days => $3::int)))
+   OR ($2::boolean AND pub)
+   OR ($3::boolean AND NOT pw)
+   OR ($4::int > 0 AND (expires_at IS NULL OR expires_at > created_at + make_interval(days => $4::int)))
 `
 
 type LinksStoppedParams struct {
 	NoLinks      bool
+	NoPublish    bool
 	NeedPassword bool
 	Days         int32
 	GroupID      *int64
@@ -300,10 +307,11 @@ type LinksStoppedParams struct {
 // Spaces' links), for
 // Administration, Security: listed before they stop. $2 no links at all;
 // $3 links need a password; $4 links end within so many days (0: no
-// limit). Everyone's (no group) covers every member.
+// limit); no_publish: no space published to the web. Everyone's (no group) covers every member.
 func (q *Queries) LinksStopped(ctx context.Context, arg LinksStoppedParams) (int64, error) {
 	row := q.db.QueryRow(ctx, linksStopped,
 		arg.NoLinks,
+		arg.NoPublish,
 		arg.NeedPassword,
 		arg.Days,
 		arg.GroupID,
@@ -314,7 +322,7 @@ func (q *Queries) LinksStopped(ctx context.Context, arg LinksStoppedParams) (int
 }
 
 const listPolicies = `-- name: ListPolicies :many
-SELECT p.id, p.group_id, p.two_factor, p.grace_signins, p.grace_days, p.updated_at, p.idle_minutes, p.max_hours, p.sso_only, p.mail_mode, p.mail_domains, p.e2ee, p.no_links, p.link_password, p.link_days, p.no_federation, p.no_guests, p.audit_reads, p.keep_days, p.copilot_off, p.ai_models, p.no_web_search, p.ai_off_areas, p.watermark_links, p.watermark_views, p.watermark_office, coalesce(g.name, '')::text AS group_name
+SELECT p.id, p.group_id, p.two_factor, p.grace_signins, p.grace_days, p.updated_at, p.idle_minutes, p.max_hours, p.sso_only, p.mail_mode, p.mail_domains, p.e2ee, p.no_links, p.link_password, p.link_days, p.no_federation, p.no_guests, p.audit_reads, p.keep_days, p.copilot_off, p.ai_models, p.no_web_search, p.ai_off_areas, p.watermark_links, p.watermark_views, p.watermark_office, p.no_publish, coalesce(g.name, '')::text AS group_name
 FROM security_policies p LEFT JOIN groups g ON g.id = p.group_id
 ORDER BY p.group_id NULLS FIRST, lower(g.name)
 `
@@ -346,6 +354,7 @@ type ListPoliciesRow struct {
 	WatermarkLinks  bool
 	WatermarkViews  bool
 	WatermarkOffice bool
+	NoPublish       bool
 	GroupName       string
 }
 
@@ -385,6 +394,7 @@ func (q *Queries) ListPolicies(ctx context.Context) ([]ListPoliciesRow, error) {
 			&i.WatermarkLinks,
 			&i.WatermarkViews,
 			&i.WatermarkOffice,
+			&i.NoPublish,
 			&i.GroupName,
 		); err != nil {
 			return nil, err
@@ -433,7 +443,7 @@ func (q *Queries) PlainTopFolders(ctx context.Context, groupID *int64) (int64, e
 const policiesFor = `-- name: PoliciesFor :many
 SELECT p.group_id, p.two_factor, p.grace_signins, p.grace_days, p.idle_minutes, p.max_hours, p.sso_only, p.mail_mode, p.mail_domains, p.e2ee,
     p.no_links, p.link_password, p.link_days, p.no_federation, p.no_guests, p.audit_reads, p.keep_days,
-    p.copilot_off, p.ai_models, p.no_web_search, p.ai_off_areas, p.watermark_links, p.watermark_views, p.watermark_office,
+    p.copilot_off, p.ai_models, p.no_web_search, p.ai_off_areas, p.watermark_links, p.watermark_views, p.watermark_office, p.no_publish,
     (SELECT s.methods FROM security_settings s)::text[] AS methods
 FROM security_policies p
 WHERE p.group_id IS NULL
@@ -465,6 +475,7 @@ type PoliciesForRow struct {
 	WatermarkLinks  bool
 	WatermarkViews  bool
 	WatermarkOffice bool
+	NoPublish       bool
 	Methods         []string
 }
 
@@ -504,6 +515,7 @@ func (q *Queries) PoliciesFor(ctx context.Context, userID int64) ([]PoliciesForR
 			&i.WatermarkLinks,
 			&i.WatermarkViews,
 			&i.WatermarkOffice,
+			&i.NoPublish,
 			&i.Methods,
 		); err != nil {
 			return nil, err
@@ -576,8 +588,8 @@ const updatePolicy = `-- name: UpdatePolicy :one
 UPDATE security_policies SET two_factor = $2, grace_signins = $3, grace_days = $4, idle_minutes = $5, max_hours = $6, sso_only = $7, mail_mode = $8, mail_domains = $9, e2ee = $10,
     no_links = $11, link_password = $12, link_days = $13, no_federation = $14, no_guests = $15, audit_reads = $16, keep_days = $17,
     copilot_off = $18, ai_models = $19, no_web_search = $20, ai_off_areas = $21,
-    watermark_links = $22, watermark_views = $23, watermark_office = $24, updated_at = now()
-WHERE id = $1 RETURNING id, group_id, two_factor, grace_signins, grace_days, updated_at, idle_minutes, max_hours, sso_only, mail_mode, mail_domains, e2ee, no_links, link_password, link_days, no_federation, no_guests, audit_reads, keep_days, copilot_off, ai_models, no_web_search, ai_off_areas, watermark_links, watermark_views, watermark_office
+    watermark_links = $22, watermark_views = $23, watermark_office = $24, no_publish = $25, updated_at = now()
+WHERE id = $1 RETURNING id, group_id, two_factor, grace_signins, grace_days, updated_at, idle_minutes, max_hours, sso_only, mail_mode, mail_domains, e2ee, no_links, link_password, link_days, no_federation, no_guests, audit_reads, keep_days, copilot_off, ai_models, no_web_search, ai_off_areas, watermark_links, watermark_views, watermark_office, no_publish
 `
 
 type UpdatePolicyParams struct {
@@ -605,6 +617,7 @@ type UpdatePolicyParams struct {
 	WatermarkLinks  bool
 	WatermarkViews  bool
 	WatermarkOffice bool
+	NoPublish       bool
 }
 
 func (q *Queries) UpdatePolicy(ctx context.Context, arg UpdatePolicyParams) (SecurityPolicy, error) {
@@ -633,6 +646,7 @@ func (q *Queries) UpdatePolicy(ctx context.Context, arg UpdatePolicyParams) (Sec
 		arg.WatermarkLinks,
 		arg.WatermarkViews,
 		arg.WatermarkOffice,
+		arg.NoPublish,
 	)
 	var i SecurityPolicy
 	err := row.Scan(
@@ -662,6 +676,7 @@ func (q *Queries) UpdatePolicy(ctx context.Context, arg UpdatePolicyParams) (Sec
 		&i.WatermarkLinks,
 		&i.WatermarkViews,
 		&i.WatermarkOffice,
+		&i.NoPublish,
 	)
 	return i, err
 }

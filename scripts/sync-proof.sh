@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proves that the real Nextcloud desktop client (nextcloudcmd, from the
+# Proves that the real desktop sync app's engine (sync-engine, from the
 # hearth-clienttest image scripts/test-clients.sh builds) syncs a folder to
 # a running Hearth and back: up from SRC, down into an empty folder, then
 # byte-for-byte comparison by sha256. Afterwards the uploaded copy is
@@ -30,7 +30,7 @@ def call(path, body, csrf=""):
         headers={"Content-Type": "application/json", "Origin": url, "X-CSRF-Token": csrf})
     return json.load(op.open(req))
 boot = call("/api/v1/auth/signin", {"login": user, "password": open(pwfile).read().strip()})
-ap = call("/api/v1/me/app-passwords", {"name": "sync proof (nextcloudcmd)"}, boot["csrf"])
+ap = call("/api/v1/me/app-passwords", {"name": "sync proof (desktop sync engine)"}, boot["csrf"])
 open(out, "w").write(json.dumps({"secret": ap["secret"], "id": ap["appPassword"]["id"], "csrf": boot["csrf"],
     "cookies": [(c.name, c.value) for c in jar]}))
 PY
@@ -39,12 +39,12 @@ run() { docker run --rm --network host -e OWNCLOUD_CHUNK_SIZE=10000000 -v "$work
 remote=/Sync-proof-$(date +%s)
 curl -fsS -u "$user:$secret" -X MKCOL "$url/remote.php/dav/files/$user$remote" >/dev/null
 t0=$(date +%s.%N)
-run nextcloudcmd --non-interactive --silent -u "$user" -p "$secret" --path "$remote" /w/up "$url" > "$work/up.log" 2>&1
+run sync-engine --non-interactive --silent -u "$user" -p "$secret" --path "$remote" /w/up "$url" > "$work/up.log" 2>&1
 t1=$(date +%s.%N)
-run nextcloudcmd --non-interactive --silent -u "$user" -p "$secret" --path "$remote" /w/down "$url" > "$work/down.log" 2>&1
+run sync-engine --non-interactive --silent -u "$user" -p "$secret" --path "$remote" /w/down "$url" > "$work/down.log" 2>&1
 t2=$(date +%s.%N)
-sums() { (cd "$1" && find . -type f ! -name '.sync_*' ! -name '.nextcloudsync.log' ! -name '*.db*' -print0 | sort -z | xargs -0 sha256sum); }
-n=$(find "$work/up" -type f ! -name '.sync_*' ! -name '.nextcloudsync.log' ! -name '*.db*' | wc -l)
+sums() { (cd "$1" && find . -type f ! -name '.sync_*' ! -name '.*sync.log' ! -name '*.db*' -print0 | sort -z | xargs -0 sha256sum); }
+n=$(find "$work/up" -type f ! -name '.sync_*' ! -name '.*sync.log' ! -name '*.db*' | wc -l)
 bytes=$(du -sb "$src" | cut -f1)
 if diff <(sums "$work/up") <(sums "$work/down") >/dev/null; then result=identical; else result=DIFFERENT; fi
 printf 'files %s, %s MB; up %.1f s, down %.1f s; down equals up by sha256: %s\n' "$n" "$((bytes/1000000))" \

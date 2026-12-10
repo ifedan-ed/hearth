@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -135,6 +136,63 @@ func TestLanePriority(t *testing.T) {
 		if order[i] != want[i] {
 			t.Fatalf("ran in order %v, want %v", order, want)
 		}
+	}
+}
+
+// A job that gives its place back (Yield) goes behind the jobs waiting at
+// its new priority, keeps its key and payload, and does not use up its
+// one attempt; LaneWaiting counts what is due behind a running job.
+func TestLaneYield(t *testing.T) {
+	pool := testenv.Postgres(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var mu sync.Mutex
+	var order []string
+	var waiting []int64
+	turns := 0
+	r := jobs.New(pool, slog.Default(), 2)
+	r.AddLane(jobs.Lane{Name: "long", Width: 1})
+	r.Register(jobs.Kind{Name: "test.long", Lane: "long", MaxAttempts: 1, Forget: true, Handler: func(ctx context.Context, p json.RawMessage) error {
+		var v struct{ K string }
+		_ = json.Unmarshal(p, &v)
+		mu.Lock()
+		defer mu.Unlock()
+		order = append(order, v.K)
+		if v.K == "long" {
+			turns++
+			n, err := r.LaneWaiting(ctx, "long")
+			if err != nil {
+				return err
+			}
+			waiting = append(waiting, n)
+			if turns < 3 {
+				return jobs.Yield(jobs.PriorityBulk)
+			}
+		}
+		return nil
+	}})
+	if _, err := r.EnqueueAt(ctx, "test.long", "long", map[string]string{"K": "long"}, time.Now(), jobs.PriorityNormal); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"a", "b"} {
+		if _, err := r.EnqueueAt(ctx, "test.long", k, map[string]string{"K": k}, time.Now(), jobs.PriorityBulk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	go r.Run(ctx)
+	waitFor(t, "five turns", 10*time.Second, func() bool { mu.Lock(); defer mu.Unlock(); return len(order) == 5 })
+	// It yields behind a and b (due earlier), then has nobody behind it.
+	want := []string{"long", "a", "b", "long", "long"}
+	if !slices.Equal(order, want) {
+		t.Fatalf("ran in order %v, want %v", order, want)
+	}
+	if !slices.Equal(waiting, []int64{2, 0, 0}) {
+		t.Fatalf("waiting behind the long job: %v, want [2 0 0]", waiting)
+	}
+	// Done and forgotten: no row left, none failed.
+	var left int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind = 'test.long'`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("rows left: %d %v", left, err)
 	}
 }
 

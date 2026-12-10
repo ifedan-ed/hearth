@@ -13,7 +13,7 @@ package pdfops
 //
 // Settings (environment):
 //
-//	TEST_PDF_ENGINE, TEST_PDF_MODELS  the engine (pdf/bin), as for every PDF test
+//	TEST_PDF_ENGINE                  the engine (pdf/bin), as for every PDF test
 //	TEST_OCR_HELPER, TEST_OCR_MODELS  the recognition helper (ocr/bin), for Recognise text
 //	FIDELITY=full                     the whole corpus (default: the quick subset)
 //	FIDELITY_CORPUS=DIR               where downloaded corpus files are kept
@@ -94,7 +94,7 @@ func TestFidelity(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(runDir, "files"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e, err := pdfengine.New(pdfengine.Config{Path: path, Limiter: jailtest.Program(t), ModelsDir: os.Getenv("TEST_PDF_MODELS"), Workers: 1,
+	e, err := pdfengine.New(pdfengine.Config{Path: path, Limiter: jailtest.Program(t), Workers: 1,
 		Timeout: 5 * time.Minute, MemoryMB: 4096, WorkDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -820,7 +820,6 @@ func operations() []fidOp {
 		{"block_shrink", false, opBlockShrink},
 		{"block_new_glyph", false, opBlockNewGlyph},
 		{"block_typo", true, opBlockTypo},
-		{"replace", false, opReplace},
 		{"add_text", true, opAddText},
 		{"comment", true, opComment},
 		{"picture_replace", false, opPicture("replace")},
@@ -836,7 +835,9 @@ func operations() []fidOp {
 		{"form_fill_engine", true, opFormFillEngine},
 		{"field_add", false, opFieldAdd},
 		{"field_props", false, opFieldProps},
+		{"field_rules", false, opFieldRules},
 		{"field_delete", false, opFieldDelete},
+		{"field_sign", false, opFieldSign},
 		{"flatten", true, opFlatten},
 		{"annotate_pdfjs", true, opAnnotate},
 		{"page_turn", true, opPageTurn},
@@ -1052,52 +1053,6 @@ func (r *opRun) paragraphs(path string, page int) ([]paragraph, error) {
 		Paragraphs []paragraph `json:"paragraphs"`
 	}
 	return out.Paragraphs, rep.First(1, &out)
-}
-
-// opReplace corrects a word throughout one page: a word that occurs in a
-// paragraph is replaced by another word of the same paragraph (so its
-// font has the glyphs), the way a typo is fixed.
-func opReplace(r *opRun) (*opResult, error) {
-	page, l, ok := r.pickLine()
-	if !ok {
-		return &opResult{skip: "no running text"}, nil
-	}
-	words := strings.Fields(l.Text)
-	var find, repl string
-	for _, w := range words {
-		w = strings.TrimFunc(w, func(c rune) bool { return !unicode.IsLetter(c) })
-		if len([]rune(w)) >= 5 && find == "" {
-			find = w
-		} else if len([]rune(w)) >= 4 && find != "" && w != find && repl == "" {
-			repl = w
-		}
-	}
-	if find == "" || repl == "" {
-		return &opResult{skip: "no two words to swap in the chosen line"}, nil
-	}
-	pb, err := r.paragraphs(r.in, page)
-	if err != nil {
-		return nil, err
-	}
-	out, err := r.edit(PDFOp{Op: "replace", Find: find, Text: repl, Pages: []int{page}})
-	if err != nil {
-		return refused(err)
-	}
-	pa, _ := r.paragraphs(out, page)
-	var mask fidelity.Mask
-	// Find and replace ignores letter case, as the find bar does.
-	has := func(text, word string) bool { return strings.Contains(strings.ToLower(text), strings.ToLower(word)) }
-	for _, p := range pb {
-		if has(p.Text, find) {
-			mask = append(mask, toRect(p.Rect))
-		}
-	}
-	for _, p := range pa {
-		if has(p.Text, repl) {
-			mask = append(mask, toRect(p.Rect))
-		}
-	}
-	return &opResult{out: out, expect: r.onPage(page, mask), note: fmt.Sprintf("page %d: %q -> %q", page, find, repl)}, nil
 }
 
 func opAddText(r *opRun) (*opResult, error) {
@@ -1727,6 +1682,25 @@ func opFieldProps(r *opRun) (*opResult, error) {
 	return &opResult{out: out, expect: r.onPage(1, fidelity.Mask{spot})}, nil
 }
 
+// opFieldRules is a field given rules (rules.go): a number with a range,
+// then an email address, each written as scripts, MaxLen and the flag.
+// Only the field's own box may change on the page.
+func opFieldRules(r *opRun) (*opResult, error) {
+	spot, ok := r.blankSpot(1, 160, 20)
+	if !ok {
+		return &opResult{skip: "no blank place on page 1"}, nil
+	}
+	lo, hi := 18.0, 99.0
+	out, err := r.edit(
+		PDFOp{Op: "add_field", Page: 1, Rect: spot[:], Type: "text", Name: "FidelityRules"},
+		PDFOp{Op: "field_rules", Field: "FidelityRules", Rules: &PDFFieldRules{Kind: "number", Min: &lo, Max: &hi, Required: true}},
+		PDFOp{Op: "field_rules", Field: "FidelityRules", Rules: &PDFFieldRules{Kind: "email", MaxChars: 80}})
+	if err != nil {
+		return refused(err)
+	}
+	return &opResult{out: out, expect: r.onPage(1, fidelity.Mask{spot})}, nil
+}
+
 // opFieldDelete is Prepare form's Delete: a field placed and removed in
 // one edit leaves the pages as they were.
 func opFieldDelete(r *opRun) (*opResult, error) {
@@ -1737,6 +1711,24 @@ func opFieldDelete(r *opRun) (*opResult, error) {
 	out, err := r.edit(
 		PDFOp{Op: "add_field", Page: 1, Rect: spot[:], Type: "text", Name: "FidelityGone"},
 		PDFOp{Op: "delete_field", Field: "FidelityGone"})
+	if err != nil {
+		return refused(err)
+	}
+	return &opResult{out: out, expect: r.onPage(1, fidelity.Mask{spot})}, nil
+}
+
+// opFieldSign is Fill & Sign's signature in a signature field of the
+// form's own: a field placed, then signed by hand (sign_field: the
+// picture drawn in the field, which is filling it), as one edit. Only
+// the field's own box may change on the page.
+func opFieldSign(r *opRun) (*opResult, error) {
+	spot, ok := r.blankSpot(1, 160, 40)
+	if !ok {
+		return &opResult{skip: "no blank place on page 1"}, nil
+	}
+	out, err := r.edit(
+		PDFOp{Op: "add_field", Page: 1, Rect: spot[:], Type: "signature", Name: "FidelitySignature"},
+		PDFOp{Op: "sign_field", Field: "FidelitySignature", PNG: samplePicture()})
 	if err != nil {
 		return refused(err)
 	}
@@ -2383,7 +2375,7 @@ func (r *opRun) detected() (pdfdetect.Result, error) {
 		return pdfdetect.Result{}, err
 	}
 	defer j.Close()
-	return AnalyseJob(r.h.ctx, j, r.h.engine.OCR())
+	return AnalyseJob(r.h.ctx, j)
 }
 
 // opFillDetected fills the first three empty text fields the detection
@@ -2395,7 +2387,7 @@ func opFillDetected(r *opRun) (*opResult, error) {
 	}
 	values := map[string]any{}
 	for _, f := range res.Fields {
-		if f.Type == "text" && !f.Filled && !f.ReadOnly && !f.Sign && len(values) < 3 {
+		if f.Type == "text" && !f.Filled && !f.ReadOnly && len(values) < 3 {
 			values[f.Name] = "Ada Lovelace"
 		}
 	}
@@ -2420,9 +2412,9 @@ func opFillDetected(r *opRun) (*opResult, error) {
 	return &opResult{out: out, expect: e, note: fmt.Sprintf("%d fields", len(rects))}, nil
 }
 
-// placeFor is the first place of the given kinds Fill & Sign offers: a
-// suggestion, or for signatures an empty signature field or a text field
-// its label calls a signature.
+// placeFor is the first place of the given kinds a change is put in: a
+// suggestion (a place found on a printed line, as one put there by hand
+// in Fill & Sign would be), or for signatures an empty signature field.
 func placeFor(res pdfdetect.Result, kinds ...string) (int, pdfdetect.Rect, bool) {
 	for _, s := range res.Suggestions {
 		if slices.Contains(kinds, s.Kind) {
@@ -2433,11 +2425,6 @@ func placeFor(res pdfdetect.Result, kinds ...string) (int, pdfdetect.Rect, bool)
 		for _, sg := range res.Signatures {
 			if !sg.Signed && sg.Page > 0 {
 				return sg.Page, sg.Box, true
-			}
-		}
-		for _, f := range res.Fields {
-			if f.Sign && !f.Filled {
-				return f.Page, f.Box, true
 			}
 		}
 	}

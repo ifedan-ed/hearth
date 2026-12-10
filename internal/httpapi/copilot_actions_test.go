@@ -344,7 +344,8 @@ func TestCopilotNothingWithoutConfirm(t *testing.T) {
 func TestCopilotMailActions(t *testing.T) {
 	base, users := mailTestEnv(t)
 	e := newCopilotEnv(t, func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}}
+		// 1 MB: small enough for the test to go over it with one file.
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 1 << 20, OAuthClients: map[string]string{}}
 	})
 	run := fmt.Sprintf("r%d", time.Now().UnixNano()%1e9)
 	connect := func(c *client, u mailUser) int {
@@ -356,7 +357,7 @@ func TestCopilotMailActions(t *testing.T) {
 		return r.body["primaryAccounts"].(map[string]any)["urn:ietf:params:jmap:mail"].(string)
 	}
 	ada, _ := e.person("ada")
-	must(t, ada.do("PATCH", "/api/v1/me/profile", map[string]string{"email": users[0].login}), 200)
+	e.setProfile("ada", "", users[0].login)
 	bob, _ := e.person("bob")
 	sam, _ := e.person("sam")
 	a1, b1, s1 := connect(ada, users[0]), connect(bob, users[1]), connect(sam, users[2])
@@ -379,7 +380,32 @@ func TestCopilotMailActions(t *testing.T) {
 		return out
 	}
 	inbox := func(c *client, acct int, j, subject string) []string { return in(c, acct, j, "inbox", subject) }
+	// noDraft: nothing of this run waits in Ada's Drafts. A send through
+	// any of the tools leaves the message in Sent only.
+	noDraft := func(after string) {
+		t.Helper()
+		if ids := ada.query(a1, ja, ada.boxes(a1, ja)["drafts"], run); len(ids) != 0 {
+			t.Fatalf("after %s: %d left in Drafts", after, len(ids))
+		}
+	}
+	// received is one message as its recipient got it: how it is
+	// threaded and what it carries.
+	received := func(c *client, acct int, j, id string) map[string]any {
+		return c.jm(acct, []any{"Email/get", map[string]any{"accountId": j, "ids": []string{id},
+			"properties": []string{"messageId", "inReplyTo", "references", "preview", "attachments"}}, "g"})["g"]["list"].([]any)[0].(map[string]any)
+	}
+	attached := func(m map[string]any) []string {
+		var out []string
+		list, _ := m["attachments"].([]any)
+		for _, a := range list {
+			out = append(out, fmt.Sprint(a.(map[string]any)["name"]))
+		}
+		return out
+	}
 	upload(t, ada, "/report.txt", "the quarterly report")
+	upload(t, ada, "/cv.txt", "curriculum vitae")
+	// Over the 1 MB this server's mail carries.
+	upload(t, ada, "/big.bin", strings.Repeat("x", 1<<20+1))
 
 	// Send, with an attachment from Files: the card shows it all; nothing
 	// goes before the yes.
@@ -408,6 +434,7 @@ func TestCopilotMailActions(t *testing.T) {
 	if len(in(ada, a1, ja, "sent", "Report "+run)) != 1 {
 		t.Fatal("not in Sent")
 	}
+	noDraft("a send")
 
 	// Reply: to the sender, threaded, with the original quoted.
 	sam.send(s1, js, users[2].login, users[0].login, "Invoice "+run, "Please pay 240 EUR by Friday.")
@@ -421,10 +448,58 @@ func TestCopilotMailActions(t *testing.T) {
 		t.Fatalf("reply: %+v", got)
 	}
 	eventually(t, "the reply to arrive", 20*time.Second, func() bool { return len(inbox(sam, s1, js, "Re: Invoice "+run)) == 1 })
-	got := sam.jm(s1, []any{"Email/get", map[string]any{"accountId": js, "ids": inbox(sam, s1, js, "Re: Invoice "+run),
-		"properties": []string{"inReplyTo", "preview"}}, "g"})["g"]["list"].([]any)[0].(map[string]any)
-	if got["inReplyTo"] == nil || !strings.Contains(fmt.Sprint(got["preview"]), "Paid today.") {
+	got := received(sam, s1, js, inbox(sam, s1, js, "Re: Invoice "+run)[0])
+	if got["inReplyTo"] == nil || !strings.Contains(fmt.Sprint(got["preview"]), "Paid today.") || len(attached(got)) != 0 {
 		t.Fatalf("the reply: %v", got)
+	}
+	noDraft("a reply")
+
+	// Reply with files from Files: the same argument and card line as a
+	// send's, and still a reply (In-Reply-To and References name the
+	// message answered, the original is quoted), never a new message.
+	sam.send(s1, js, users[2].login, users[0].login, "Vacancy "+run, "Please send your CV.")
+	eventually(t, "the vacancy to arrive", 20*time.Second, func() bool { return len(inbox(ada, a1, ja, "Vacancy "+run)) == 1 })
+	vac := inbox(ada, a1, ja, "Vacancy "+run)[0]
+	asked := received(ada, a1, ja, vac)["messageId"].([]any)[0].(string)
+	rp = proposal(t, ada.ask(chat, fmt.Sprintf(`/tool reply_mail {"account":%d,"id":%q,"body":"My CV is attached.","attachments":["cv.txt","/report.txt"]}`, a1, vac)))
+	if field(rp, "To") != users[2].login || field(rp, "Subject") != "Re: Vacancy "+run || field(rp, "Attachments") != "cv.txt, report.txt" {
+		t.Fatalf("reply with files, proposal %+v", rp.Fields)
+	}
+	time.Sleep(2 * time.Second)
+	if n := len(inbox(sam, s1, js, "Re: Vacancy "+run)); n != 0 {
+		t.Fatalf("%d replies sent before the yes", n)
+	}
+	if got := decided(t, ada.decide(chat, rp, true)); got.State != "done" {
+		t.Fatalf("reply with files: %+v", got)
+	}
+	eventually(t, "the reply with files to arrive", 20*time.Second, func() bool { return len(inbox(sam, s1, js, "Re: Vacancy "+run)) == 1 })
+	got = received(sam, s1, js, inbox(sam, s1, js, "Re: Vacancy "+run)[0])
+	if fmt.Sprint(got["inReplyTo"]) != fmt.Sprint([]any{asked}) || !strings.Contains(fmt.Sprint(got["references"]), asked) {
+		t.Fatalf("the reply with files is not threaded to %s: %v", asked, got)
+	}
+	if fmt.Sprint(attached(got)) != "[cv.txt report.txt]" || !strings.Contains(fmt.Sprint(got["preview"]), "My CV is attached.") {
+		t.Fatalf("the reply with files: %v", got)
+	}
+	if len(in(ada, a1, ja, "sent", "Re: Vacancy "+run)) != 1 {
+		t.Fatal("the reply with files is not in Sent")
+	}
+	noDraft("a reply with files")
+
+	// The limit is the send's, on all three: files over what mail carries
+	// here are refused (they go as a link), and nothing is proposed.
+	for _, call := range []string{
+		fmt.Sprintf(`/tool send_mail {"to":[%q],"subject":"Big %s","body":"x","attachments":["/big.bin"]}`, users[2].login, run),
+		fmt.Sprintf(`/tool reply_mail {"account":%d,"id":%q,"body":"x","attachments":["/cv.txt","/big.bin"]}`, a1, vac),
+		fmt.Sprintf(`/tool forward_mail {"account":%d,"id":%q,"to":[%q],"attachments":["/big.bin"]}`, a1, vac, users[1].login),
+		// A file that is not there, and a folder.
+		fmt.Sprintf(`/tool reply_mail {"account":%d,"id":%q,"body":"x","attachments":["/nowhere.txt"]}`, a1, vac),
+	} {
+		if tr := ada.ask(chat, call); len(tr.of("action")) != 0 {
+			t.Fatalf("proposed %s: %s", call, tr.raw)
+		}
+	}
+	if got := e.toolResults(chat); strings.Count(got, "share them with a link instead") != 3 || !strings.Contains(got, "no file /nowhere.txt in your files") {
+		t.Fatalf("the refusals: %s", got)
 	}
 
 	// Forward: to Bob, with the original under Ada's words.
@@ -434,6 +509,23 @@ func TestCopilotMailActions(t *testing.T) {
 	}
 	ada.decide(chat, fw, true)
 	eventually(t, "the forward to arrive", 20*time.Second, func() bool { return len(inbox(bob, b1, jb, "Fwd: Invoice "+run)) == 1 })
+	noDraft("a forward")
+
+	// Forward with a file added from Files: the card lists what the
+	// message carries already, then the file; both arrive.
+	sent := in(ada, a1, ja, "sent", "Report "+run)[0]
+	fw = proposal(t, ada.ask(chat, fmt.Sprintf(`/tool forward_mail {"account":%d,"id":%q,"to":[%q],"attachments":["/cv.txt"]}`, a1, sent, users[1].login)))
+	if field(fw, "Attachments") != "report.txt, cv.txt" {
+		t.Fatalf("forward with a file, proposal %+v", fw.Fields)
+	}
+	if got := decided(t, ada.decide(chat, fw, true)); got.State != "done" {
+		t.Fatalf("forward with a file: %+v", got)
+	}
+	eventually(t, "the forward with a file to arrive", 20*time.Second, func() bool { return len(inbox(bob, b1, jb, "Fwd: Report "+run)) == 1 })
+	if got := received(bob, b1, jb, inbox(bob, b1, jb, "Fwd: Report "+run)[0]); fmt.Sprint(attached(got)) != "[report.txt cv.txt]" {
+		t.Fatalf("the forward with a file: %v", got)
+	}
+	noDraft("a forward with a file")
 
 	// Sort: flag it, then move it to the trash, both after the yes.
 	fl := proposal(t, ada.ask(chat, fmt.Sprintf(`/tool organise_mail {"account":%d,"ids":[%q],"op":"flag"}`, a1, inv)))
@@ -473,5 +565,79 @@ func TestCopilotMailActions(t *testing.T) {
 	}
 	if got := e.toolResults(bchat); strings.Contains(got, "240 EUR") || strings.Contains(got, "Invoice") {
 		t.Fatalf("bob's Copilot read ada's mail: %s", got)
+	}
+}
+
+// TestCopilotCreateFileSVG: an SVG written with create_file is shown on
+// its card as the drawing (svgsafe's, marked as a picture), never as its
+// text; any other file's content stays text. A card kept from before,
+// holding the drawing's text cut short, is shown with the drawing too.
+// Done, its Open leads to the file.
+func TestCopilotCreateFileSVG(t *testing.T) {
+	e := newCopilotEnv(t)
+	ctx := context.Background()
+	al, alID := e.person("alice")
+	fu := files.User{ID: alID, Username: "alice"}
+	picture := func(a *copilot.ActionView, label string) {
+		t.Helper()
+		for _, f := range a.Fields {
+			if f.Label == label && !f.Picture {
+				t.Fatalf("%s not marked as a picture: %+v", label, a.Fields)
+			}
+		}
+	}
+	tr := al.ask(0, call("create_file", map[string]any{"path": "/Oxygen.svg", "content": hostileSVG}))
+	chat := tr.chat()
+	w := proposal(t, tr)
+	picture(w, "Drawing")
+	d := field(w, "Drawing")
+	for _, bad := range []string{"<script", "onload", "onclick", "foreignObject", "javascript:", "evil.example", "@import"} {
+		if strings.Contains(d, bad) {
+			t.Fatalf("%q survived on the card: %s", bad, d)
+		}
+	}
+	if !strings.Contains(d, "<circle") || field(w, "Content") != "" {
+		t.Fatalf("card %+v", w.Fields)
+	}
+	got := decided(t, al.decide(chat, w, true))
+	if got.State != "done" || got.Link != "/files/all/Oxygen.svg" {
+		t.Fatalf("done: %+v", got)
+	}
+	if n, err := e.app.Files.Stat(ctx, fu, "/Oxygen.svg"); err != nil || n.IsDir {
+		t.Fatalf("written: %+v %v", n, err)
+	}
+
+	// A text file keeps its text on the card, not marked.
+	tx := proposal(t, al.ask(chat, call("create_file", map[string]any{"path": "/plan.txt", "content": "step one"})))
+	for _, f := range tx.Fields {
+		if f.Picture {
+			t.Fatalf("text marked as a picture: %+v", tx.Fields)
+		}
+	}
+	if field(tx, "Content") != "step one" {
+		t.Fatalf("text card %+v", tx.Fields)
+	}
+
+	// A card kept before SVGs were drawn: its text, cut, as "Content".
+	old, _ := json.Marshal([]map[string]string{{"label": "Folder", "value": "/"}, {"label": "Name", "value": "Oxygen.svg"},
+		{"label": "Content", "value": "<svg xmlns=\"http://www.w3.org/2000/svg\"><circle\n[... cut here]"}})
+	if _, err := e.app.Pool.Exec(ctx, `UPDATE copilot_actions SET fields = $1 WHERE id = $2`, old, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	var kept *copilot.ActionView
+	for _, it := range al.chat(chat, "").Items {
+		if it.Action != nil && it.Action.ID == w.ID {
+			kept = it.Action
+		}
+	}
+	if kept == nil {
+		t.Fatal("the kept card is not in the chat")
+	}
+	picture(kept, "Drawing")
+	if k := field(kept, "Drawing"); !strings.Contains(k, "<circle") || strings.Contains(k, "cut here") || strings.Contains(k, "<script") || field(kept, "Content") != "" {
+		t.Fatalf("kept card %+v", kept.Fields)
+	}
+	if field(kept, "Name") != "Oxygen.svg" {
+		t.Fatalf("kept card lost its other fields: %+v", kept.Fields)
 	}
 }

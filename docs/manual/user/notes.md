@@ -17,12 +17,23 @@ The navigation lists your notebooks under Notebooks, with their sections.
 The middle column lists the pages of the section you are in.
 
 1. Click New notebook (the plus beside Notebooks), type a name and click
-   Create.
-2. Open the notebook's menu and click New section.
+   Create. A new notebook starts with one section, General.
+2. To add another section, open the notebook's menu and click New
+   section.
 3. Select the section, then click New page above its list of pages.
 
-A notebook's menu also has Rename, Colour, Share and Show in Files. A
+A notebook's menu also has Rename, Colour, Share, Show in Files and
+Delete. A
 section's menu has New page, Rename, Colour and Delete.
+
+Your default folder is the section Notes in the notebook Notes. A new
+page made with no section of your own open (New page with nothing open,
+or with a notebook shared with you read-only) goes there, and Hearth
+makes the folder when it is missing. You can move pages out of it and
+empty it, but not rename, move or delete it or its notebook. Files, file
+managers connected over WebDAV and the sync apps refuse that too, and
+so they do for the Notebooks folder that holds them. A page the Copilot
+writes for you goes there too, unless you name a notebook.
 
 Pages are saved as you type. Search pages, above the list, finds pages by
 their words.
@@ -40,6 +51,24 @@ list, Numbered list and To-do list; Quote, Code and Table; and:
 - Ink (draw with a pen): a drawing area on the page.
 - Sketch: a drawing in Excalidraw, kept on the page as a picture.
 
+### Tables
+
+Table adds a table of three rows and three columns, the first row its
+headings. Tab moves to the next cell. While the cursor is in a table, a
+second row of buttons shows under the toolbar:
+
+- Add row above and Add row below.
+- Delete row. Deleting the first row makes the next one the headings.
+- Add column left and Add column right.
+- Delete column.
+- Align left, Align centre and Align right: the column the cursor is in.
+  The column's alignment shows pressed; press it again for none. A new
+  row lines up with its columns; a new column starts with none.
+- Delete table.
+
+Undo takes back one button press at a time. The page's file keeps the
+table as a Markdown table, so other apps that read Markdown show it too.
+
 The usual keys work: Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+Z and Ctrl+Shift+Z (Cmd
 on a Mac).
 
@@ -50,11 +79,29 @@ on a Mac).
 
 On a tablet with a pen, write on the page: the pen draws at any time,
 with its pressure, and its eraser end erases. With a mouse or a finger,
-click Draw first; it reads Drawing while it is on.
+click Draw first; the button shows a tick while Draw is on, and clicking
+it again ends drawing.
 
-Choose Pen, Highlighter or Eraser, and a Colour. A drawing keeps its size
-beside the text at any window width. Make the drawing taller adds room;
-Remove the drawing deletes it.
+In Draw, one finger draws and two fingers scroll or zoom the page. A
+hand resting on the screen while the pen writes leaves no marks. To draw
+with the pen only and scroll with a finger, choose Pen only in the
+drawing's More menu; this device remembers it.
+
+The tools while drawing:
+
+- Pen and Highlighter. Click the colour button (or the chosen tool
+  again) for five colours and Thin, Medium or Thick. The highlighter lies
+  under the pen's lines.
+- Eraser: its options button chooses Whole strokes, which takes every
+  stroke it touches, or Part, which erases only what is under it.
+- Lasso: draw a loop round strokes to select them, drag the selection to
+  move it, or click Delete selection.
+- Undo and Redo, also Ctrl+Z and Ctrl+Shift+Z. On a narrow screen Redo
+  is in the More menu.
+
+A drawing keeps its size beside the text at any window width. The More
+menu has Make the drawing taller, which adds room, and Remove the
+drawing.
 
 ## Organising pages
 
@@ -86,6 +133,9 @@ Open the notebook's menu and click Share. Sharing a notebook is sharing
 its folder: it appears in the other person's Notes, read only or editable
 as you chose. See [Sharing](sharing.md).
 
+When someone shares a notebook with you, the notification opens it in
+Notes. The first time, click Add to my notes to keep it there.
+
 ## Clipping from the web
 
 1. Go to Settings > Notes.
@@ -105,9 +155,9 @@ and pick the file:
 - OneNote (.onepkg, .one, .zip, .mht): a whole notebook exported from
   OneNote for Windows, a notebook folder downloaded from OneDrive, one
   section, or a page saved as a single web page;
-- Markdown or Nextcloud Notes (.zip), including Joplin's and Obsidian's
-  Markdown exports;
-- Nextcloud Notes folder in Files.
+- Markdown notes (.zip), including Joplin's and Obsidian's Markdown
+  exports;
+- Notes folder in Files.
 
 Each import makes new notebooks; links between the imported notes stay
 links. The dialog shows the upload's progress and ends with what was

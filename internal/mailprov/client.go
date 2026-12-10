@@ -10,14 +10,16 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 // Client is Hearth Mail's management API as Hearth uses it: the JMAP
 // registry objects (x:Domain, x:Account) behind POST /jmap/, signed in
 // with an API key of an admin account (a Bearer token). The same API
-// serves inbuxa, the server Hearth Mail is forked from, and Stalwart;
-// the admin capability's name is read from the session.
+// serves other servers of its family (upstream Inbuxa, which the public
+// test runs use, and Stalwart); the admin capability's name is read from
+// the session, and the server's own methods carry that name (ownMethod).
 type Client struct {
 	base  string
 	token string
@@ -26,9 +28,20 @@ type Client struct {
 	mu  sync.Mutex
 	cap string
 	// acct is the key's own account id for the capability (the session's
-	// primary account), which the server's inbuxa: methods name.
+	// primary account), which the server's own methods (ownMethod) name.
 	acct string
+	// maxGet and maxSet are the server's own limits on one method call
+	// (the session's maxObjectsInGet and maxObjectsInSet): the directory
+	// is read and changed in pieces of that size, never guessed.
+	maxGet, maxSet int
+
+	// requests counts the HTTP requests made, so a reconcile can say
+	// what it cost (Requests).
+	requests atomic.Int64
 }
+
+// Requests is how many HTTP requests the Client has made so far.
+func (c *Client) Requests() int64 { return c.requests.Load() }
 
 // NewClient makes a Client for the server at base (its HTTP origin).
 func NewClient(base, token string, hc *http.Client) *Client {
@@ -50,8 +63,9 @@ type Account struct {
 	Password string
 	// QuotaBytes is the disk quota (0: the server's default).
 	QuotaBytes int64
-	// ExternalID ties it to the Hearth person ("hearth:<user id>"), so
-	// a run that failed halfway finds it again.
+	// ExternalID ties it to the Hearth person (MarkOf:
+	// "hearth:<instance>:<user id>"), so a run that failed halfway finds
+	// it again.
 	ExternalID  string
 	Description string
 }
@@ -69,6 +83,7 @@ func (c *Client) capability(ctx context.Context) (string, error) {
 		return "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
+	c.requests.Add(1)
 	res, err := c.http.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrUnavailable, err)
@@ -78,16 +93,25 @@ func (c *Client) capability(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("%w: session HTTP %d", ErrUnavailable, res.StatusCode)
 	}
 	var s struct {
-		Capabilities    map[string]any    `json:"capabilities"`
-		PrimaryAccounts map[string]string `json:"primaryAccounts"`
+		Capabilities    map[string]json.RawMessage `json:"capabilities"`
+		PrimaryAccounts map[string]string          `json:"primaryAccounts"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&s); err != nil {
 		return "", err
 	}
-	for _, name := range []string{"urn:inbuxa:jmap", "urn:stalwart:jmap"} {
+	var core struct {
+		MaxGet int `json:"maxObjectsInGet"`
+		MaxSet int `json:"maxObjectsInSet"`
+	}
+	_ = json.Unmarshal(s.Capabilities["urn:ietf:params:jmap:core"], &core)
+	if core.MaxGet < 1 || core.MaxSet < 1 {
+		return "", errors.New("mailprov: the server's session names no maxObjectsInGet and maxObjectsInSet")
+	}
+	for _, name := range []string{"urn:hearth-mail:jmap", "urn:inbuxa:jmap", "urn:stalwart:jmap"} {
 		if _, ok := s.Capabilities[name]; ok {
 			c.mu.Lock()
 			c.cap = name
+			c.maxGet, c.maxSet = core.MaxGet, core.MaxSet
 			c.acct = s.PrimaryAccounts[name]
 			for _, k := range []string{"urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"} {
 				if c.acct == "" {
@@ -101,70 +125,200 @@ func (c *Client) capability(ctx context.Context) (string, error) {
 	return "", errors.New("mailprov: the server offers no management API to this key")
 }
 
-// call makes one JMAP method call and decodes its answer into out. A
-// method error, or anything not created, updated or destroyed, is an
-// error naming the method.
-func (c *Client) call(ctx context.Context, method string, args, out any) error {
+// Invocation is one method call of a Batch: the method, its arguments
+// and the id its answer is filed under (a later call of the same batch
+// may name it in a back-reference, "#ids" with resultOf).
+type Invocation struct {
+	Method string
+	Args   any
+	ID     string
+}
+
+// Batch makes several method calls in one request to the server, in
+// order, and returns each answer's arguments by call id. A method error
+// is an error naming the method; anything not created, updated or
+// destroyed is a *SetError. One round trip for what a screen needs
+// (the domains with their keys and tasks, a domain's accounts with their
+// properties) keeps the admin pages as fast as the server.
+func (c *Client) Batch(ctx context.Context, calls ...Invocation) (map[string]json.RawMessage, error) {
+	out, err := c.roundTrip(ctx, calls)
+	if err != nil {
+		return nil, err
+	}
+	for _, x := range calls {
+		var set setResult
+		_ = json.Unmarshal(out[x.ID], &set)
+		for _, sm := range []map[string]setError{set.NotCreated, set.NotUpdated, set.NotDestroyed} {
+			for _, e := range sm {
+				return nil, &SetError{Method: x.Method, Type: e.Type, Description: e.Description, Properties: e.Properties}
+			}
+		}
+	}
+	return out, nil
+}
+
+// setResult is what a /set answer says was refused, by object id.
+type setResult struct {
+	NotCreated   map[string]setError `json:"notCreated"`
+	NotUpdated   map[string]setError `json:"notUpdated"`
+	NotDestroyed map[string]setError `json:"notDestroyed"`
+}
+
+// roundTrip sends the calls in one request and returns each answer's
+// arguments by call id. A method error is an error naming the method;
+// what a /set refused per object is left in its answer for the caller
+// (Batch makes it an error; Update reports it per object).
+//
+// The capability's name is read once and kept. When the server refuses it
+// (unknownCapability: the server was renamed under a running Hearth, as
+// Inbuxa became Hearth Mail on 2026-12-07 and Administration, Mailboxes
+// answered 502 until Hearth restarted), the session is read again and the
+// calls go once more under the name it offers now, the server's own
+// methods renamed with it.
+func (c *Client) roundTrip(ctx context.Context, calls []Invocation) (map[string]json.RawMessage, error) {
 	cp, err := c.capability(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	body, err := json.Marshal(map[string]any{"using": []string{"urn:ietf:params:jmap:core", cp}, "methodCalls": []any{[]any{method, args, "0"}}})
+	out, err := c.post(ctx, cp, calls)
+	if !errors.Is(err, errUnknownCapability) {
+		return out, err
+	}
+	c.mu.Lock()
+	if c.cap == cp {
+		c.cap = ""
+	}
+	c.mu.Unlock()
+	now, err := c.capability(ctx)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if now == cp {
+		return nil, fmt.Errorf("mailprov: the server refuses %s, which its session still offers", cp)
+	}
+	return c.post(ctx, now, renamed(calls, cp, now))
+}
+
+// errUnknownCapability: the server refused the request's admin capability
+// (unknownCapability), the whole request unread.
+var errUnknownCapability = errors.New("mailprov: the server does not know the admin capability")
+
+// ownPrefix is the prefix of the server's own methods under capability cp
+// ("urn:hearth-mail:jmap" gives "hearth-mail:").
+func ownPrefix(cp string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(cp, "urn:"), ":jmap") + ":"
+}
+
+// renamed is calls with the server's own methods named after capability
+// now instead of was (ownMethod); registry methods (x:...) and standard
+// ones are left as they are.
+func renamed(calls []Invocation, was, now string) []Invocation {
+	out := make([]Invocation, len(calls))
+	for i, x := range calls {
+		if rest, ok := strings.CutPrefix(x.Method, ownPrefix(was)); ok {
+			x.Method = ownPrefix(now) + rest
+		}
+		out[i] = x
+	}
+	return out
+}
+
+// post sends the calls under capability cp; see roundTrip.
+func (c *Client) post(ctx context.Context, cp string, calls []Invocation) (map[string]json.RawMessage, error) {
+	list := make([]any, len(calls))
+	for i, x := range calls {
+		list[i] = []any{x.Method, x.Args, x.ID}
+	}
+	body, err := json.Marshal(map[string]any{"using": []string{"urn:ietf:params:jmap:core", cp}, "methodCalls": list})
+	if err != nil {
+		return nil, err
+	}
+	names := calls[0].Method
+	if len(calls) > 1 {
+		names += fmt.Sprintf(" and %d more", len(calls)-1)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/jmap/", bytes.NewReader(body))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Content-Type", "application/json")
+	c.requests.Add(1)
 	res, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	defer res.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	if res.StatusCode >= 500 {
-		return fmt.Errorf("%w: %s HTTP %d", ErrUnavailable, method, res.StatusCode)
+		return nil, fmt.Errorf("%w: %s HTTP %d", ErrUnavailable, names, res.StatusCode)
 	}
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("mailprov: %s answered HTTP %d", method, res.StatusCode)
+		var problem struct {
+			Type string `json:"type"`
+		}
+		if res.StatusCode == http.StatusBadRequest && json.Unmarshal(raw, &problem) == nil &&
+			problem.Type == "urn:ietf:params:jmap:error:unknownCapability" {
+			return nil, fmt.Errorf("%w (%s)", errUnknownCapability, cp)
+		}
+		return nil, fmt.Errorf("mailprov: %s answered HTTP %d", names, res.StatusCode)
 	}
 	var r struct {
 		MethodResponses [][]json.RawMessage `json:"methodResponses"`
 	}
-	if err := json.Unmarshal(raw, &r); err != nil || len(r.MethodResponses) != 1 || len(r.MethodResponses[0]) < 2 {
-		return fmt.Errorf("mailprov: %s: an answer it could not read", method)
+	if err := json.Unmarshal(raw, &r); err != nil || len(r.MethodResponses) == 0 {
+		return nil, fmt.Errorf("mailprov: %s: an answer it could not read", names)
 	}
-	var name string
-	_ = json.Unmarshal(r.MethodResponses[0][0], &name)
-	if name == "error" {
-		var e struct {
-			Type        string `json:"type"`
-			Description string `json:"description"`
+	out := make(map[string]json.RawMessage, len(r.MethodResponses))
+	for _, m := range r.MethodResponses {
+		if len(m) < 3 {
+			return nil, fmt.Errorf("mailprov: %s: an answer it could not read", names)
 		}
-		_ = json.Unmarshal(r.MethodResponses[0][1], &e)
-		return fmt.Errorf("mailprov: %s: %s %s", method, e.Type, e.Description)
-	}
-	var set struct {
-		NotCreated   map[string]setError `json:"notCreated"`
-		NotUpdated   map[string]setError `json:"notUpdated"`
-		NotDestroyed map[string]setError `json:"notDestroyed"`
-	}
-	_ = json.Unmarshal(r.MethodResponses[0][1], &set)
-	for _, m := range []map[string]setError{set.NotCreated, set.NotUpdated, set.NotDestroyed} {
-		for _, e := range m {
-			return &SetError{Method: method, Type: e.Type, Description: e.Description, Properties: e.Properties}
+		var name, id string
+		_ = json.Unmarshal(m[0], &name)
+		_ = json.Unmarshal(m[2], &id)
+		method := name
+		for _, x := range calls {
+			if x.ID == id {
+				method = x.Method
+			}
 		}
+		if name == "error" {
+			var e struct {
+				Type        string `json:"type"`
+				Description string `json:"description"`
+			}
+			_ = json.Unmarshal(m[1], &e)
+			return nil, fmt.Errorf("mailprov: %s: %s %s", method, e.Type, e.Description)
+		}
+		out[id] = m[1]
 	}
-	if out != nil {
-		return json.Unmarshal(r.MethodResponses[0][1], out)
+	return out, nil
+}
+
+// Call makes one method call and decodes its answer's arguments into out
+// (nil: not read); errors as Batch's.
+func (c *Client) Call(ctx context.Context, method string, args, out any) error {
+	r, err := c.Batch(ctx, Invocation{Method: method, Args: args, ID: "0"})
+	if err != nil {
+		return err
 	}
-	return nil
+	if out == nil {
+		return nil
+	}
+	a, ok := r["0"]
+	if !ok {
+		return fmt.Errorf("mailprov: %s: no answer", method)
+	}
+	return json.Unmarshal(a, out)
+}
+
+// call is Call, as the provisioning's own calls name it.
+func (c *Client) call(ctx context.Context, method string, args, out any) error {
+	return c.Call(ctx, method, args, out)
 }
 
 type setError struct {
@@ -200,6 +354,28 @@ func (c *Client) DomainID(ctx context.Context, name string) (string, error) {
 	return q.IDs[0], nil
 }
 
+// HearthAuthOnly says whether the server checks a domain's mail sign-ins
+// with Hearth only (x:Domain hearthAuthOnly, Hearth Mail's "Hearth App
+// Passwords Only"). The domain is read whole, not by naming the property:
+// a server older than the switch refuses an unknown property by name,
+// and for such a server the answer is no, which is what its domain
+// lacking the property says. No such domain: no.
+func (c *Client) HearthAuthOnly(ctx context.Context, domain string) (bool, error) {
+	id, err := c.DomainID(ctx, domain)
+	if err != nil || id == "" {
+		return false, err
+	}
+	var r struct {
+		List []struct {
+			HearthAuthOnly bool `json:"hearthAuthOnly"`
+		} `json:"list"`
+	}
+	if err := c.call(ctx, "x:Domain/get", map[string]any{"ids": []string{id}}, &r); err != nil {
+		return false, err
+	}
+	return len(r.List) == 1 && r.List[0].HearthAuthOnly, nil
+}
+
 // ByExternalID is the id of the account Hearth made for externalID, ""
 // for none.
 func (c *Client) ByExternalID(ctx context.Context, externalID string) (string, error) {
@@ -213,6 +389,34 @@ func (c *Client) ByExternalID(ctx context.Context, externalID string) (string, e
 		return "", nil
 	}
 	return q.IDs[0], nil
+}
+
+// MarkedAccounts are the ids of every account carrying the mark
+// externalID: a person's own mailbox and the ones assigned to them all
+// carry that person's mark.
+func (c *Client) MarkedAccounts(ctx context.Context, externalID string) ([]string, error) {
+	var q struct {
+		IDs []string `json:"ids"`
+	}
+	if err := c.call(ctx, "x:Account/query", map[string]any{"filter": map[string]any{"externalId": externalID}}, &q); err != nil {
+		return nil, err
+	}
+	return q.IDs, nil
+}
+
+// Account reads one account by id as the directory lists it; ok false
+// when the server has none with that id.
+func (c *Client) Account(ctx context.Context, id string) (a DirAccount, ok bool, err error) {
+	var r struct {
+		List []DirAccount `json:"list"`
+	}
+	if err := c.call(ctx, "x:Account/get", map[string]any{"ids": []string{id}, "properties": dirProps}, &r); err != nil {
+		return DirAccount{}, false, err
+	}
+	if len(r.List) != 1 {
+		return DirAccount{}, false, nil
+	}
+	return r.List[0], true, nil
 }
 
 // quotas is an account's quota map: the disk quota only.
@@ -253,6 +457,87 @@ func (c *Client) SetPassword(ctx context.Context, id, password string) error {
 		"credentials": map[string]any{"0": map[string]any{"@type": "Password", "secret": password}}}}}, nil)
 }
 
+// AppPassword is a password of its own on an account for one device's
+// mail app (a phone's IMAP and SMTP sign-in): the server makes the
+// secret, answers it once, and it is revoked alone, leaving the person's
+// password and every other device as they are.
+type AppPassword struct {
+	// ID is the credential's id on the account (to revoke it).
+	ID string
+	// Secret is the password, answered this once.
+	Secret string
+}
+
+// CreateAppPassword makes an app password on the account (the key acts
+// for that account: the registry's AppPassword objects are the
+// account's own).
+func (c *Client) CreateAppPassword(ctx context.Context, accountID, description string) (AppPassword, error) {
+	var r struct {
+		Created map[string]struct {
+			ID     json.RawMessage `json:"id"`
+			Secret string          `json:"secret"`
+		} `json:"created"`
+	}
+	args := map[string]any{"accountId": accountID, "create": map[string]any{"p": map[string]any{"description": description,
+		"permissions": map[string]any{"@type": "Inherit"}}}}
+	if err := c.call(ctx, "x:AppPassword/set", args, &r); err != nil {
+		return AppPassword{}, err
+	}
+	got := r.Created["p"]
+	id := strings.Trim(string(got.ID), `"`)
+	if id == "" || got.Secret == "" {
+		return AppPassword{}, errors.New("mailprov: the app password was made without an id or a secret")
+	}
+	return AppPassword{ID: id, Secret: got.Secret}, nil
+}
+
+// RevokeAppPassword removes one app password of the account; one already
+// gone is fine.
+func (c *Client) RevokeAppPassword(ctx context.Context, accountID, id string) error {
+	err := c.call(ctx, "x:AppPassword/set", map[string]any{"accountId": accountID, "destroy": []string{id}}, nil)
+	var se *SetError
+	if errors.As(err, &se) && se.Type == "notFound" {
+		return nil
+	}
+	return err
+}
+
+// AccountByAddress is the id of the user account whose address is
+// local@domain on the mail server, "" when there is none. Accounts are
+// found by name (the local part) and then by their domain, as the server
+// queries no address.
+func (c *Client) AccountByAddress(ctx context.Context, local, domain string) (string, error) {
+	domainID, err := c.DomainID(ctx, domain)
+	if err != nil || domainID == "" {
+		return "", err
+	}
+	var q struct {
+		IDs []string `json:"ids"`
+	}
+	if err := c.call(ctx, "x:Account/query", map[string]any{"filter": map[string]any{"name": strings.ToLower(local)}}, &q); err != nil {
+		return "", err
+	}
+	if len(q.IDs) == 0 {
+		return "", nil
+	}
+	var r struct {
+		List []struct {
+			ID       string `json:"id"`
+			Name     string `json:"name"`
+			DomainID string `json:"domainId"`
+		} `json:"list"`
+	}
+	if err := c.call(ctx, "x:Account/get", map[string]any{"ids": q.IDs, "properties": []string{"name", "domainId"}}, &r); err != nil {
+		return "", err
+	}
+	for _, a := range r.List {
+		if a.DomainID == domainID && strings.EqualFold(a.Name, local) {
+			return a.ID, nil
+		}
+	}
+	return "", nil
+}
+
 // Name is an account's name (its address's local part).
 func (c *Client) Name(ctx context.Context, id string) (string, error) {
 	var r struct {
@@ -274,6 +559,11 @@ func (c *Client) Destroy(ctx context.Context, id string) error {
 	return c.call(ctx, "x:Account/set", map[string]any{"destroy": []string{id}}, nil)
 }
 
+// KeyAccount is the id of the account the API key belongs to (an admin
+// of the mail server): Hearth's own way in, which mail administration
+// never deletes or signs out (its password replaced would end the key).
+func (c *Client) KeyAccount(ctx context.Context) (string, error) { return c.account(ctx) }
+
 // account is the key's own account id (after the session is read).
 func (c *Client) account(ctx context.Context) (string, error) {
 	if _, err := c.capability(ctx); err != nil {
@@ -284,8 +574,18 @@ func (c *Client) account(ctx context.Context) (string, error) {
 	return c.acct, nil
 }
 
+// ownMethod names one of the server's own JMAP methods (its objects
+// outside the registry) after its admin capability: the capability
+// urn:hearth-mail:jmap makes LegalHold/set "hearth-mail:LegalHold/set".
+// Called after account, which has read the session.
+func (c *Client) ownMethod(name string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return ownPrefix(c.cap) + name
+}
+
 // Hold places a legal hold of the mail server's own on one account
-// (inbuxa:LegalHold: while it is on, the server destroys nothing of the
+// (hearth-mail:LegalHold: while it is on, the server destroys nothing of the
 // account, whichever client asks, and keeps what is deleted in its
 // archive). reference ties it to the Hearth hold ("hearth:hold:<user
 // id>"); reason is recorded by the server's own audit. It returns the
@@ -301,7 +601,7 @@ func (c *Client) Hold(ctx context.Context, accountID, name, reference, reason st
 		return "", err
 	}
 	hold := map[string]any{"name": name, "reference": reference, "scope": map[string]any{"accounts": []string{accountID}}}
-	if err := c.call(ctx, "inbuxa:LegalHold/set", map[string]any{"accountId": acct, "create": map[string]any{"h": hold}, "reason": reason}, &r); err != nil {
+	if err := c.call(ctx, c.ownMethod("LegalHold/set"), map[string]any{"accountId": acct, "create": map[string]any{"h": hold}, "reason": reason}, &r); err != nil {
 		return "", err
 	}
 	id := r.Created["h"].ID
@@ -326,7 +626,7 @@ func (c *Client) HoldByReference(ctx context.Context, reference string) (string,
 	if err != nil {
 		return "", err
 	}
-	if err := c.call(ctx, "inbuxa:LegalHold/get", map[string]any{"accountId": acct, "ids": nil, "properties": []string{"id", "reference", "released"}}, &r); err != nil {
+	if err := c.call(ctx, c.ownMethod("LegalHold/get"), map[string]any{"accountId": acct, "ids": nil, "properties": []string{"id", "reference", "released"}}, &r); err != nil {
 		return "", err
 	}
 	for _, h := range r.List {
@@ -345,6 +645,6 @@ func (c *Client) Release(ctx context.Context, holdID, reason string) error {
 	if err != nil {
 		return err
 	}
-	return c.call(ctx, "inbuxa:LegalHold/set", map[string]any{"accountId": acct, "update": map[string]any{holdID: map[string]any{
+	return c.call(ctx, c.ownMethod("LegalHold/set"), map[string]any{"accountId": acct, "update": map[string]any{holdID: map[string]any{
 		"released": true}}, "reason": reason}, nil)
 }

@@ -14,6 +14,15 @@
 .pdf-tool { flex: none; display: inline-flex; align-items: center; justify-content: center; width: calc(var(--click) + 4px); height: calc(var(--click) + 4px); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); cursor: pointer; }
 .pdf-tool:hover { background: var(--surface-2); }
 .pdf-tool[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-soft-text); }
+/* A tool the PDF's own security settings refuse (Workspace.tsx): in its
+   place, dimmed; a press says why. */
+.pdf-tool[aria-disabled=true], .pdf-pop-item[aria-disabled=true] { opacity: .45; cursor: default; }
+.pdf-ws .btn[aria-disabled=true], .pdf-ws .icon-btn[aria-disabled=true] { opacity: .5; cursor: default; }
+.pdf-tool[aria-disabled=true]:hover { background: transparent; }
+/* The reason, where a panel's controls would be. */
+.pdf-refused { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 8px 12px; color: var(--muted); font-size: var(--font-size-300); }
+.pdf-refused > svg { flex: none; margin-top: 2px; }
+.pdf-refused > span { min-width: 0; overflow-wrap: anywhere; }
 .pdf-sep { flex: none; width: 1px; height: 24px; margin: 0 6px; background: var(--border); }
 .pdf-pageno { flex: none; display: flex; align-items: center; gap: 6px; font-size: var(--font-size-300); color: var(--muted); }
 .pdf-pageno input { width: 3.2em; min-height: 28px; padding: 0 4px; text-align: center; border: 1px solid var(--border-strong); border-bottom-color: var(--border-max); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
@@ -32,6 +41,11 @@
 /* A PDF page in the workspace: a shadow instead of pdf.js's border. */
 .pdf-ws .pdfViewer .page { box-shadow: var(--shadow-4); border: 0; margin: 12px auto; }
 .mode-redact .pdf-scroll, .mode-field .pdf-scroll { cursor: crosshair; touch-action: none; }
+/* On a touch screen the pages zoom themselves by pinch (pinch.ts): the
+   browser's own pinch, which zooms the whole screen and never below its
+   scale, is off over them; one finger still pans. Not in the two modes
+   that draw boxes with a finger, which take every touch (above). */
+.pdf-ws.own-pinch:not(.mode-redact):not(.mode-field) .pdf-scroll { touch-action: pan-x pan-y; }
 .mode-comment .pdf-scroll { cursor: copy; }
 /* The Edit mode: text is edited where it is, an empty spot takes new
    text (the text cursor everywhere), a picture is moved. */
@@ -89,6 +103,7 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
    sliver of scrolled content a fractional scroll position (the sheet's
    dvh height) left visible above it. */
 .pdf-panel-head { position: sticky; top: 0; z-index: 1; box-shadow: 0 -8px 0 var(--surface); display: flex; align-items: center; justify-content: space-between; margin: 0 -16px; padding: 8px 8px 8px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.pdf-panel-acts { margin-left: auto; display: flex; align-items: center; gap: 4px; }
 .pdf-panel-head h2 { margin: 0; font-size: var(--font-size-400); line-height: var(--line-height-400); font-weight: 600; }
 .pdf-row { display: flex; align-items: center; gap: 8px; }
 .pdf-row.wrap { flex-wrap: wrap; }
@@ -171,7 +186,7 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
 .pdf-recent a:hover { background: var(--surface-2); }
 .pdf-recent-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* The tools' lists (tools/kit.tsx): a tool's name opens its form below
+/* The tools' lists (Workspace.tsx): a tool's name opens its form below
    it, one at a time; a running job's bar, time and Cancel. */
 .pdf-tool-item { display: flex; flex-direction: column; align-items: stretch; gap: 0; border-bottom: 1px solid var(--border); }
 .pdf-acc { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 4px; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--font-size-400); text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
@@ -195,6 +210,11 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
 .pdf-facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: var(--font-size-300); }
 .pdf-facts dt { color: var(--muted); }
 .pdf-facts dd { margin: 0; overflow-wrap: anywhere; }
+/* Contents (ContentsPanel.tsx): the tree fills the panel and scrolls on
+   its own, so its rows can be windowed; on a phone the sheet keeps its
+   height while the filter narrows the rows. */
+.pdf-panel:has(.pdf-contents) { overflow: hidden; max-height: var(--frame-h); }
+.pdf-contents { flex: 1; min-height: 0; padding-bottom: 8px; }
 .pdf-outline, .pdf-outline ul { list-style: none; margin: 0; padding: 0; align-self: stretch; }
 .pdf-outline ul { padding-left: 16px; }
 .pdf-outline-row { display: flex; align-items: center; gap: 4px; }
@@ -214,6 +234,7 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
      the bottom third so the page stays reachable (the pages end above
      the sheet: Workspace measures it). */
   .mode-field .pdf-panel, .mode-redact .pdf-panel, .mode-crop .pdf-panel { max-height: 34dvh; }
+  .pdf-panel:has(.pdf-contents) { height: 62dvh; }
   /* The Edit mode's sheet holds a picture's actions or new text's field
      with its buttons, which must show whole. */
   .mode-edit .pdf-panel { max-height: 40dvh; }
@@ -255,27 +276,45 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
 .pdf-pop-extra { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; padding: 2px 6px 6px; border-bottom: 1px solid var(--border); margin-bottom: 2px; }
 .pdf-pop-extra .pdf-zoom { display: inline; }
 .pdf-pop-extra .pdf-pageno { margin-right: auto; }
+/* Back after a link inside the PDF or a Contents entry (viewer.ts Jumps):
+   at the pages' foot on the right (the page chip is on the left). */
+.pdf-back { position: absolute; bottom: 12px; right: 16px; z-index: 3; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px 0 8px;
+  background: var(--surface-raised); color: var(--text); border: 1px solid var(--border-dark); border-radius: var(--radius-pill); box-shadow: var(--shadow-8); font: inherit; cursor: pointer; }
+.pdf-back:hover { background: var(--surface-2); }
+@media (pointer: coarse), (max-width: 720px) { .pdf-back { min-height: 44px; } }
 .pdf-pagechip { position: absolute; left: 8px; bottom: 8px; z-index: 2; padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface); color: var(--muted); font-size: var(--font-size-200); pointer-events: none; }
 
 /* Fill & Sign (FillSign.tsx): the bar saying what the PDF asks for, the
    guide through it (at the foot of the screen on phones, above the
    on-screen keyboard), and the places over the pages. */
 .pdf-needs { display: flex; align-items: center; gap: 10px; padding: 8px 12px; margin: 0 8px 4px; border: 1px solid var(--border); border-radius: var(--radius, 8px);
-  background: var(--surface); color: var(--text); font-size: var(--font-size-300); flex-wrap: wrap; box-shadow: var(--shadow-2); }
-.pdf-needs > svg { color: var(--accent); }
-.pdf-needs > span { flex: 1; min-width: 12em; }
+  background: var(--surface); color: var(--text); font-size: var(--font-size-300); box-shadow: var(--shadow-2); }
+/* One row at every width (a phone's too): the words wrap in their own
+   room, Fill & Sign and Close stay beside them. */
+.pdf-needs > svg { flex: none; color: var(--accent); }
+.pdf-needs > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pdf-needs > .btn, .pdf-needs > .icon-btn { flex: none; }
+@media (max-width: 720px) { .pdf-needs { gap: 8px; padding: 6px 8px 6px 12px; } }
 .pdf-guide { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--surface); flex-wrap: wrap; }
 .pdf-guide .btn, .pdf-guide .icon-btn { min-height: 44px; min-width: 44px; }
 .pdf-guide-what { flex: 1; min-width: 8em; font-size: var(--font-size-300); color: var(--text); }
+/* Fill & Sign's marks (marks.ts): a tick, a cross, a dot, set apart from the steps. */
+.pdf-guide-marks { display: inline-flex; align-items: center; gap: 4px; padding-left: 8px; border-left: 1px solid var(--border); }
 .pdf-req { color: var(--danger); }
 .pdf-shape.place { border: 2px dashed var(--accent); background: transparent; pointer-events: auto; }
-.pdf-shape.placed { border: 1px solid var(--accent); background: transparent; pointer-events: auto; overflow: hidden; }
+.pdf-shape.placed { border: 1px solid var(--accent); background: transparent; pointer-events: auto; overflow: hidden; container-type: size; }
+/* Placed text previews at the size it is written in its place (fitOp's
+   textSize: most of the place's height), whatever the zoom. */
+.pdf-shape.placed > span { font-size: 70cqh; /* raw: the place's own height, as the text is written */ line-height: 1.2; }
 .pdf-shape.movable { pointer-events: auto; touch-action: none; cursor: move; border-style: solid; overflow: visible; }
 .pdf-shape img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
 .pdf-shape > span { display: block; font-size: var(--font-size-200); line-height: 1.2; padding: 1px 4px; color: var(--text); white-space: nowrap; overflow: hidden; pointer-events: none; }
 .pdf-shape > .pdf-place-label { position: absolute; left: -2px; bottom: 100%; padding: 1px 6px; border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: var(--accent); color: var(--accent-text, #fff); font-size: var(--font-size-200); line-height: 1.4; font-weight: 600; }
 .pdf-shape > .pdf-resize { position: absolute; padding: 0; overflow: visible; right: -8px; bottom: -8px; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); touch-action: none; cursor: nwse-resize; pointer-events: auto; }
 .pdf-shape > .pdf-resize::before { content: ""; position: absolute; inset: -14px; }
+/* A small box's handle stands off its corner: its 44 px target then lies
+   outside the box, which can still be taken to move it. */
+.pdf-shape.small > .pdf-resize { right: -30px; bottom: -30px; }
 .annotationLayer .pdf-current { outline: 3px solid var(--accent); outline-offset: 1px; }
 .pdf-marks { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
 .pdf-mark { min-height: 64px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); cursor: pointer; }
@@ -285,7 +324,10 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
     padding: 6px 8px calc(6px + var(--safe-bottom)); border-top: 1px solid var(--border-dark); }
   .pdf-guide .btn > span:not(.spinner) { display: none; }
   .pdf-guide .btn.btn-primary > span { display: inline; }
-  .pdf-guide-what { order: -1; flex-basis: 100%; }
+  /* The step's words and Leave share the top row, so the buttons
+     (Previous, the place's own, Next, the marks, Add, Done) have the rows below. */
+  .pdf-guide-what { order: -2; flex-basis: calc(100% - 52px); }
+  .pdf-guide .pdf-guide-leave { order: -1; }
 }
 
 /* The Stamp tool (StampTool.tsx): its stamps in a row under the tools,
@@ -304,3 +346,11 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
 @media (max-width: 720px) {
   .pdf-stamp-choice { min-height: 44px; }
 }
+
+/* The form filler's word on a field (fill.ts): in the strip under the
+   toolbar, never over the page. A field it is about has a red edge. */
+.pdf-rule-note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 12px; color: var(--danger); font-size: var(--font-size-300); line-height: var(--line-height-300); border-bottom: 1px solid var(--border); background: var(--surface); }
+.pdf-rule-note > span { min-width: 0; overflow-wrap: anywhere; }
+/* (pdf.js already edges a required field in red: a wrong value also
+   takes a tinted fill, so the two never look alike.) */
+.annotationLayer .pdf-invalid { outline: 2px solid var(--danger); outline-offset: 0; background: var(--danger-soft) !important; }

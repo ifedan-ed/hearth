@@ -6,26 +6,32 @@
 // comparison) runs on the server (internal/pdfops), which answers with
 // the new version, and the document is drawn again where one was.
 import { inApp } from '../../lib/inApp'
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { navigate } from '../../lib/router'
+import { on, onCatchUp } from '../../lib/events'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon, type IconName } from '../../ui/icons'
-import { Button, Dialog, ErrorText, Field, IconButton, Loading, PhoneNote, toast } from '../../ui/ui'
+import { ask, Button, Dialog, ErrorText, Field, IconButton, Loading, PhoneNote, toast } from '../../ui/ui'
 import { download, urls } from '../files/fapi'
 import { parent, routeOf } from '../files/paths'
 import { ApiError } from '../../api/client'
 import type { Needs } from './needs'
 import { pdfApi, type Agreed, type PDFDoc, type PDFInfo, type PDFOp, type PDFUndo } from './api'
 import { Overlay, type Shape } from './Overlay'
-import { EditorType, makeSurface, openPdf, pageAt, visibleCentre, type Box, type Doc, type Surface } from './viewer'
+import { MAX_SCALE, MIN_SCALE } from './scale'
+import { EditorType, lockForm, makeSurface, openPdf, pageAt, visibleCentre, type Box, type Doc, type Surface } from './viewer'
 import { useStamp } from './StampTool'
 import type { Engine } from './textedit/engine'
 import type { BlockSave } from './textedit/TextLayer'
 import type { TextBlock } from './textedit/model'
 import { reveal, useEditMode, type EditMode } from './EditMode'
 import { PhoneTools, type PhoneItem } from './PhoneTools'
+import { mark, review, ruleSet, watch, type RuleSet } from './fill'
+import { onFormField } from './widgets'
 import { useMedia, usePhone } from '../../lib/media'
 import './pdf.css'
+import { holdPage } from '../../lib/stale'
+import type { PdfOutlineEntry } from '../../ui/outline/pdf'
 
 const PagesPanel = lazy(() => import('./PagesPanel'))
 const RedactPanel = lazy(() => import('./RedactPanel'))
@@ -33,6 +39,7 @@ const FormsPanel = lazy(() => import('./FormsPanel'))
 const EditPanel = lazy(() => import('./EditPanel'))
 const ToolsPanel = lazy(() => import('./ToolsPanel'))
 const DocumentPanel = lazy(() => import('./DocumentPanel'))
+const ContentsPanel = lazy(() => import('./ContentsPanel'))
 const Locked = lazy(() => import('./Locked'))
 // Fill & Sign: loaded only when the PDF asks for something.
 const FillSign = lazy(() => import('./FillSign'))
@@ -62,7 +69,7 @@ const editorOf: Partial<Record<Mode, number>> = {
 // The modes that draw a box rather than take a click.
 const boxModes: Mode[] = ['redact', 'field', 'crop']
 
-export type Panel = 'pages' | 'search' | 'edit' | 'forms' | 'redact' | 'document' | 'tools'
+export type Panel = 'contents' | 'pages' | 'search' | 'edit' | 'forms' | 'redact' | 'document' | 'tools'
 
 // What a panel is given.
 export type PanelProps = {
@@ -90,6 +97,9 @@ export type PanelProps = {
   // find: the panel was opened to make a form (Files, New, PDF form):
   // Prepare form looks for fields at once.
   find: boolean
+  // Recognise text, run in the background: whether it waits or runs,
+  // what the last one read (its notification), and how to queue one.
+  ocr: { recognising: boolean; note: string; run: (force: boolean) => Promise<void> }
 }
 
 const tools: { id: Mode; icon: IconName; label: string }[] = [
@@ -101,6 +111,15 @@ const tools: { id: Mode; icon: IconName; label: string }[] = [
   { id: 'comment', icon: 'comment', label: 'Comment' },
 ]
 
+// The kind of change each mode makes, by which the PDF's own security
+// settings allow or refuse it (off and Refused, below); select makes none.
+const modeKind: Partial<Record<Mode, Kind>> = {
+  highlight: 'annotate', ink: 'annotate', freetext: 'annotate', comment: 'annotate', stamp: 'annotate',
+  edit: 'edit', field: 'form', redact: 'content',
+}
+// And each panel that is for changing the file (the others also read).
+const panelKind: Partial<Record<Panel, Kind>> = { edit: 'edit', forms: 'form', redact: 'content' }
+
 export default function Workspace({ path }: ScreenProps) {
   const id = Number(path.split('/')[2])
   const [info, setInfo] = useState<PDFInfo | null>(null)
@@ -108,6 +127,22 @@ export default function Workspace({ path }: ScreenProps) {
   const box = useRef<HTMLDivElement>(null)
   const [surface, setSurface] = useState<Surface | null>(null)
   const [doc, setDoc] = useState<Doc | null>(null)
+  // The PDF's outline (its contents), read with each version drawn: a PDF
+  // that has one gets Contents in the toolbar.
+  const [outline, setOutline] = useState<PdfOutlineEntry[]>([])
+  useEffect(() => {
+    let live = true
+    // (Fetched with the outline's code, not with this screen's: a module
+    // this screen imports is named in the first page's preload map.)
+    // Not read from a document replaced while the code came (two saves
+    // in a row: the first one's document is closed by then).
+    if (doc) void import('../../ui/outline/pdf').then((m) => (live ? m.readOutline(doc) : [])).then((o) => { if (live) setOutline(o) }, () => {})
+    else setOutline([])
+    return () => { live = false }
+  }, [doc])
+  // The page Back returns to after a link inside the PDF (0: none).
+  const [backTo, setBackTo] = useState(0)
+  useEffect(() => surface?.jumps.on(() => setBackTo(surface.jumps.last())), [surface])
   const [page, setPage] = useState(1)
   const [pages, setPages] = useState(0)
   const [zoom, setZoom] = useState(1)
@@ -160,11 +195,16 @@ export default function Workspace({ path }: ScreenProps) {
   // has no room for there).
   const narrow = usePhone()
   const tiny = useMedia('(max-width: 389px)')
+  const cramped = useMedia('(max-width: 374px)')
+  const roomy = useMedia('(min-width: 450px)')
 
   // The pdf.js viewer, made once for this screen.
   useEffect(() => {
     if (!box.current) return
     const s = makeSurface(box.current)
+    // The view to come back to a second time (pagesloaded, below), until
+    // the person moves the view themselves.
+    let again: { top: number; left: number } | null = null
     s.bus.on('pagechanging', (e: { pageNumber: number }) => setPage(e.pageNumber))
     s.bus.on('scalechanging', (e: { scale: number }) => { setZoom(e.scale); setTick((t) => t + 1) })
     s.bus.on('pagesinit', () => {
@@ -178,10 +218,36 @@ export default function Workspace({ path }: ScreenProps) {
         s.viewer.currentScale = v.scale
         s.viewer.container.scrollTop = v.top
         s.viewer.container.scrollLeft = v.left
+        again = { top: v.top, left: v.left }
       } else {
+        again = null
         s.viewer.currentScaleValue = innerWidth < 720 ? 'page-width' : 'auto'
         s.viewer.currentPageNumber = Math.min(restore.current, s.viewer.pagesCount)
       }
+      setTick((t) => t + 1)
+    })
+    // The person's own moves (a wheel, a touch, a press, a key) between
+    // pagesinit and pagesloaded: the view is then theirs.
+    const theirs = () => { again = null }
+    const moves = ['wheel', 'pointerdown', 'touchstart', 'keydown'] as const
+    for (const m of moves) addEventListener(m, theirs, { capture: true, passive: true })
+    // At pagesinit every page may still have the first page's size; pdf.js
+    // reads the others' after it. A page of another size (one shown
+    // turned in a book of upright pages) is then wider or further down
+    // than the scroll could reach, and the view came back short of where
+    // it was: the saved page jumped sideways. Once all sizes are known
+    // (pagesloaded) the scroll is set again, unless the person moved the
+    // view meanwhile. Not judged by where the scroll is: the pages' sizes
+    // settling move it too, also when pagesinit already had them all
+    // (2026-12-08: from 149 to 93 px in a third of the runs of pdf-book's
+    // save test, and the page stood 56 px off).
+    s.bus.on('pagesloaded', () => {
+      const a = again
+      again = null
+      if (!a) return
+      const c = s.viewer.container
+      c.scrollTop = a.top
+      c.scrollLeft = a.left
       setTick((t) => t + 1)
     })
     s.bus.on('pagerendered', () => setTick((t) => t + 1))
@@ -192,8 +258,30 @@ export default function Workspace({ path }: ScreenProps) {
     })
     const resized = () => setTick((t) => t + 1)
     addEventListener('resize', resized)
+    // The pages' room changes without the window's (a bar above them
+    // comes or goes: Fill & Sign's, after a change): pdf.js draws
+    // what is in view only on a scroll, so it is told. Without this a
+    // phone showed a new version's first page blank. Only a change of
+    // height counts: a zoom brings or takes away the scroll bar, which
+    // changes the width, and an update then made pdf.js draw the pages
+    // at the new scale again while the form layer was being placed.
+    let roomHeight = -1
+    const room = new ResizeObserver((entries) => {
+      const h = entries[entries.length - 1].contentRect.height
+      if (h === roomHeight) return
+      const first = roomHeight < 0
+      roomHeight = h
+      // The first report is the size the viewer was made at: nothing moved.
+      if (!first && s.viewer.pdfDocument) s.viewer.update()
+    })
+    room.observe(box.current)
     setSurface(s)
-    return () => { removeEventListener('resize', resized); s.destroy() }
+    return () => {
+      removeEventListener('resize', resized)
+      for (const m of moves) removeEventListener(m, theirs, { capture: true })
+      room.disconnect()
+      s.destroy()
+    }
   }, [])
 
   const load = useCallback(async () => {
@@ -206,7 +294,7 @@ export default function Workspace({ path }: ScreenProps) {
   }, [id])
   useEffect(() => { void load() }, [load])
   useEffect(() => {
-    if (info) document.title = `${info.name} - Hearth`
+    if (info) document.title = `${info.name} - Hearth Suite`
   }, [info?.name])
 
   // The document, opened again whenever its version changes.
@@ -233,15 +321,83 @@ export default function Workspace({ path }: ScreenProps) {
     }
   }, [etag, info?.path, info?.locked, surface])
 
+  // A form the PDF's own security settings do not allow filling is shown,
+  // not typed into: its inputs are switched off as pdf.js draws them.
+  const noFill = !!reasonFor(info?.restricted, 'fill')
+  useEffect(() => (surface && noFill ? lockForm(surface) : undefined), [surface, noFill])
+
+  // The form's rules (fill.ts): read once the document is on screen and
+  // again for each version, only for a PDF with fields; the filler then
+  // keeps to them, and a field's fault is said in the strip.
+  const [rules, setRules] = useState<RuleSet>(new Map())
+  const [ruleNote, setRuleNote] = useState<{ name: string; message: string } | null>(null)
+  useEffect(() => {
+    setRuleNote(null)
+    if (!doc || !info?.fields) { setRules(new Map()); return }
+    let gone = false
+    pdfApi.fields(id).then((r) => { if (!gone) setRules(ruleSet(r.fields as unknown as Parameters<typeof ruleSet>[0])) }, () => {})
+    return () => { gone = true }
+  }, [doc])
+  useEffect(() => {
+    const root = box.current
+    if (!root || !rules.size) return
+    return watch(root, rules, (name, message) => setRuleNote((n) => (message ? { name, message } : n?.name === name ? null : n)))
+  }, [rules])
+
   // What the PDF asks for (fields to fill, places to sign), asked for once
   // the document is on screen and again for each new version: never on
   // the way to the first page.
   useEffect(() => {
     if (!doc || !info) return
     let gone = false
-    import('./needs').then((m) => m.needsApi.get(id)).then((n) => { if (!gone) setNeeds(n) }, () => {})
+    import('./needs').then((m) => m.needsApi.get(id)).then((n) => {
+      if (gone) return
+      setNeeds(n)
+      setRecognising(!!n.recognising)
+    }, () => {})
     return () => { gone = true }
   }, [doc, info?.etag])
+
+  // Recognise text runs as a background job (internal/pdfneeds): the
+  // request only queues it. While it waits or runs the screen says
+  // "Recognising…"; its notification (a link to this PDF) brings the new
+  // version, with the text layer, and says what was read. A tab that
+  // missed the event (its stream was down) asks again on catching up.
+  const [recognising, setRecognising] = useState(false)
+  const [ocrNote, setOcrNote] = useState('')
+  useEffect(() => {
+    const off = on('notification', (n: { kind?: string; link?: string; subject?: string }) => {
+      if (n.link !== `/pdf/${id}`) return
+      setRecognising(false)
+      setOcrNote(n.subject ?? '')
+      // The new version is drawn as a change's is (apply: in the queue
+      // of changes, at the zoom and scroll it was left at). The current
+      // apply: this handler outlives the render that made it.
+      void applyNow.current(() => pdfApi.open(id))
+    })
+    const offCatch = onCatchUp(() => { if (recognisingNow.current) void load() })
+    return () => { off(); offCatch() }
+  }, [id, load])
+  const recognisingNow = useRef(false)
+  recognisingNow.current = recognising
+  const applyNow = useRef<(fn: (etag: string, agreed: Agreed) => Promise<PDFDoc>) => Promise<boolean>>(async () => false)
+  // recognise queues Recognise text for the version on screen; a signed
+  // PDF asks first, as an edit does (questions).
+  const recognise = async (force: boolean, agreed: Agreed = {}): Promise<void> => {
+    if (!latest.current) return
+    try {
+      await pdfApi.ocr(id, latest.current, force, agreed)
+      setOcrNote('')
+      setRecognising(true)
+    } catch (e) {
+      const more = e instanceof ApiError ? questions[e.code] : undefined
+      if (!more) { setError(e); return }
+      const yes = await new Promise<boolean>((resolve) => setQuestion({
+        ...more, message: (e as ApiError).message, answer: (y) => { setQuestion(null); resolve(y) },
+      }))
+      if (yes) await recognise(force, { ...agreed, ...more.agree })
+    }
+  }
 
   // The text editor's way to save its block before the Edit mode ends,
   // and its blocks of a page.
@@ -254,6 +410,10 @@ export default function Workspace({ path }: ScreenProps) {
   // a question to answer). Another tool ends the Edit mode, and the Edit
   // panel with it (it would show actions for a mode that is off).
   const setMode = async (m: Mode): Promise<boolean> => {
+    // A mode the PDF's own security settings refuse is never entered,
+    // whichever way it was asked for (a button, a panel, a key).
+    const refused = reasonFor(info?.restricted, modeKind[m])
+    if (refused) { toast(refused); return false }
     if (mode === 'edit' && m !== 'edit') {
       if (finishText.current && !(await finishText.current())) return false
       await editMode.commitText()
@@ -326,6 +486,7 @@ export default function Workspace({ path }: ScreenProps) {
     queue.current = next
     return next
   }
+  applyNow.current = apply
   // change runs server edits as one undo step: the server answers an
   // edit saved as an incremental update with the way back (undo); one it
   // had to write in full ends what can be undone (an undo writes back
@@ -413,6 +574,26 @@ export default function Workspace({ path }: ScreenProps) {
     // A block open with changes is saved first (its own server step).
     if (textChanged && finishText.current && !(await finishText.current())) return
     if (!dirty) return
+    // The form's rules first: a wrong value is not saved (the first is
+    // shown and taken to), empty required fields are asked about.
+    if (rules.size) {
+      const root = box.current
+      const r = await review(doc, rules, root)
+      if (r.wrong.length) {
+        const first = r.wrong[0]
+        if (root) for (const f of r.wrong) mark(root, f.name, f.message)
+        setRuleNote({ name: first.name, message: first.message })
+        surface?.viewer.scrollPageIntoView({ pageNumber: first.page })
+        requestAnimationFrame(() => root?.querySelector<HTMLElement>(`.annotationLayer [name="${CSS.escape(first.name)}"]`)?.focus())
+        toast(r.wrong.length === 1 ? 'Not saved: 1 field to correct' : `Not saved: ${r.wrong.length} fields to correct`)
+        return
+      }
+      if (r.missing.length) {
+        const n = r.missing.length
+        const names = r.missing.slice(0, 3).map((f) => f.name).join(', ') + (n > 3 ? ', …' : '')
+        if (!(await ask(`${n === 1 ? '1 required field is' : `${n} required fields are`} empty: ${names}. Save anyway?`, 'Save', false))) return
+      }
+    }
     setSaving(true)
     try {
       const data = await doc.saveDocument()
@@ -431,12 +612,7 @@ export default function Workspace({ path }: ScreenProps) {
     }
   }
   // Leaving with unsaved changes asks first.
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
-    addEventListener('beforeunload', warn)
-    return () => removeEventListener('beforeunload', warn)
-  }, [dirty])
+  useEffect(() => (dirty ? holdPage(() => true, true) : undefined), [dirty])
 
   // Clicks and drags on pages, for the server's tools.
   const onPointerDown = (e: React.PointerEvent) => {
@@ -445,6 +621,8 @@ export default function Workspace({ path }: ScreenProps) {
     // the first click into text used to do nothing, and only a second one
     // edited. (A finger's, on its tap: the click below.)
     if (surface && mode === 'edit' && !textLayerOn()) {
+      // (A press on one of the PDF's form fields is the field's: widgets.ts.)
+      if (onFormField(e.target)) return
       const at = pageAt(surface.viewer, e)
       if (at && e.pointerType === 'mouse') firstPress.current = { page: at.page, p: [at.x, at.y] }
       return
@@ -478,6 +656,7 @@ export default function Workspace({ path }: ScreenProps) {
   }
   const onClick = (e: React.MouseEvent) => {
     if (surface && mode === 'edit' && !textLayerOn() && !firstPress.current) {
+      if (onFormField(e.target)) return
       const at = pageAt(surface.viewer, e)
       if (at) firstPress.current = { page: at.page, p: [at.x, at.y] }
       return
@@ -531,9 +710,39 @@ export default function Workspace({ path }: ScreenProps) {
     measure()
     const ro = new ResizeObserver(measure)
     sheets.forEach((el) => ro.observe(el))
-    visualViewport?.addEventListener('resize', measure)
-    return () => { ro.disconnect(); visualViewport?.removeEventListener('resize', measure) }
+    // The keyboard's bar is placed by the text editor on the same resize
+    // (TextLayer keyboardNow), maybe after this listener: measured again
+    // in the next frame as well.
+    let frame = 0
+    const resized = () => {
+      measure()
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(measure)
+    }
+    visualViewport?.addEventListener('resize', resized)
+    addEventListener('pdf-te-bar', measure)
+    return () => { ro.disconnect(); cancelAnimationFrame(frame); visualViewport?.removeEventListener('resize', resized); removeEventListener('pdf-te-bar', measure) }
   }, [phone, panel, textOpen, mode, editMode.selected, editMode.newText])
+
+  // On a touch screen two fingers zoom the pages (pinch.ts), in every mode
+  // but the two that draw boxes with a finger (redact, field), whose
+  // touches stay theirs as before.
+  const modeNow = useRef(mode)
+  modeNow.current = mode
+  // Its code is fetched on touch screens only (a computer never needs it).
+  useEffect(() => {
+    const sc = box.current
+    if (!surface || !sc || !phone) return
+    let stop: (() => void) | null = null
+    let gone = false
+    void import('./pinch').then(({ attachPinch }) => {
+      if (!gone) stop = attachPinch(surface.viewer, sc, () => modeNow.current !== 'redact' && modeNow.current !== 'field')
+    })
+    return () => {
+      gone = true
+      stop?.()
+    }
+  }, [surface, phone])
 
   // The shapes: the panel's own, Fill & Sign's, the Edit mode's selected
   // picture and new text, and the box being dragged. (Text is edited in
@@ -543,13 +752,19 @@ export default function Workspace({ path }: ScreenProps) {
   // (A new field's box is the Forms panel's own shape: it sizes a click.)
   if (drawn && mode === 'crop') all.push({ key: 'drawn', page: drawn.page, box: drawn.box, kind: 'draft' })
 
-  const back = () => navigate(info ? routeOf(parent(info.path)) : '/files')
+  // back: a return (lib/router), so the folder comes back where it was left.
+  const back = () => navigate(info ? routeOf(parent(info.path)) : '/files', false, true)
   const go = (n: number) => { if (surface && n >= 1 && n <= pages) surface.viewer.currentPageNumber = n }
-  const zoomBy = (f: number) => { if (surface) surface.viewer.currentScale = Math.min(5, Math.max(0.25, surface.viewer.currentScale * f)) }
+  const zoomBy = (f: number) => { if (surface) surface.viewer.currentScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, surface.viewer.currentScale * f)) }
   const canEdit = !!info?.canEdit && info.editable
+  // no is why the PDF's own security settings refuse a kind of change
+  // ('' when they allow it): its tools stay in their places, switched off.
+  const no = (kind: Kind | undefined) => reasonFor(info?.restricted, kind)
   // Leaving the Edit panel for another ends the Edit mode (the others set
   // their own mode or none).
   const toggle = async (p: Panel) => {
+    const refused = panel === p ? '' : reasonFor(info?.restricted, panelKind[p])
+    if (refused) { toast(refused); return }
     // Fields are looked for by themselves once only, as the form was made.
     prepareAsked.current = false
     if (panel === 'edit' && p !== 'edit' && mode === 'edit' && !(await setMode('select'))) return
@@ -559,7 +774,7 @@ export default function Workspace({ path }: ScreenProps) {
     // lost, and only a second click edited).
     if (p === 'edit' && panel !== 'edit' && mode !== 'edit') void setMode('edit')
   }
-  // A panel's own changes (pages, forms, find and replace, the tools) are
+  // A panel's own changes (pages, forms, the tools) are
   // not replayed by Redo: one made after an undo ends what can be redone
   // and undone, as a typed edit does in any editor (a redo replayed onto
   // other pages would change the wrong picture or text).
@@ -570,10 +785,12 @@ export default function Workspace({ path }: ScreenProps) {
   }
   const panelProps = info && doc && surface
     ? { info, doc, surface, page, mode, setMode, apply: panelApply, edit, reload: () => void load(), setShapes, drawn, editMode, phone, find: prepareAsked.current,
+      ocr: { recognising, note: ocrNote, run: (force: boolean) => recognise(force) },
       onClose: () => { prepareAsked.current = false; setPanel(null); setShapes([]); void setMode('select') } }
     : null
 
   const editTools: { id: Panel; icon: IconName; label: string; edit?: boolean }[] = [
+    ...(outline.length ? [{ id: 'contents' as Panel, icon: 'toc' as IconName, label: 'Contents' }] : []),
     { id: 'pages', icon: 'pages', label: 'Pages' },
     { id: 'search', icon: 'search', label: 'Search' },
     { id: 'edit', icon: 'editText', label: 'Edit text and pictures', edit: true },
@@ -589,7 +806,9 @@ export default function Workspace({ path }: ScreenProps) {
   const canRedo = redos.length > 0 && !busy
   // Save is on when there is something to save: what pdf.js's editors and
   // the form hold, or a text block open with changes (Save saves it).
-  const saveButton = info && canEdit && (narrow && tiny
+  // (Save is its icon alone under 390 px, and under 450 px when Contents
+  // is in the phone's row too: its word would push the row off the screen.)
+  const saveButton = info && canEdit && (narrow && (tiny || (!roomy && outline.length > 0))
     ? <button type="button" className="pdf-tool pdf-save-icon" aria-label="Save" title="Save" aria-busy={saving || busy} disabled={(!dirty && !textChanged) || saving || busy} onClick={() => void save()}><Icon name="save" size={20} /></button>
     : <Button kind="primary" icon="save" className="pdf-save" busy={saving || (narrow && busy)} disabled={!dirty && !textChanged} aria-label="Save" onClick={() => void save()}>Save</Button>
   )
@@ -614,15 +833,22 @@ export default function Workspace({ path }: ScreenProps) {
   // Pages; the rest under More.
   const panelItem = (id: Panel): PhoneItem => {
     const t = editTools.find((x) => x.id === id)!
-    return { label: t.label, icon: t.icon, pressed: panel === id, run: () => void toggle(id) }
+    return { label: t.label, icon: t.icon, pressed: panel === id, off: off(no(panelKind[id])), run: () => void toggle(id) }
   }
   const phoneBefore: PhoneItem[] = [
     { label: tools[0].label, icon: tools[0].icon, pressed: mode === 'select', run: () => pickTool('select') },
     ...(canEdit ? [panelItem('edit')] : []),
   ]
-  const phoneAnnotate: PhoneItem[] = canEdit ? tools.slice(1).map((t) => ({ label: t.label, icon: t.icon, pressed: mode === t.id, run: () => pickTool(t.id) })) : []
+  const phoneAnnotate: PhoneItem[] = canEdit ? tools.slice(1).map((t) => ({ label: t.label, icon: t.icon, pressed: mode === t.id, off: off(no(modeKind[t.id])), run: () => pickTool(t.id) })) : []
+  // Contents stands in the row when the PDF has one (Maintainer, 2026-12-09:
+  // the outline was not to be found); under 375 px, with the editing
+  // tools there too (seven tools and Save need 364 px), Sign makes room
+  // for it and goes under More.
+  const sign: PhoneItem = { label: 'Sign', icon: 'signature', run: () => navigate(`/pdf/signing/sign?file=${id}`) }
+  const signInMore = cramped && canEdit && outline.length > 0
   const phoneAfter: PhoneItem[] = [
-    { label: 'Sign', icon: 'signature', run: () => navigate(`/pdf/signing/sign?file=${id}`) },
+    ...(signInMore ? [] : [sign]),
+    ...(outline.length ? [panelItem('contents')] : []),
     panelItem('pages'),
   ]
   const phoneMore: PhoneItem[] = [
@@ -630,7 +856,8 @@ export default function Workspace({ path }: ScreenProps) {
       { label: 'Undo', icon: 'undo' as IconName, disabled: !canUndo, run: () => void undo() },
       { label: 'Redo', icon: 'redo' as IconName, disabled: !canRedo, run: () => void redo() },
     ] : []),
-    ...editTools.filter((t) => t.id !== 'edit' && t.id !== 'pages' && (!t.edit || canEdit)).map((t) => panelItem(t.id)),
+    ...(signInMore ? [sign] : []),
+    ...editTools.filter((t) => t.id !== 'edit' && t.id !== 'pages' && t.id !== 'contents' && (!t.edit || canEdit)).map((t) => panelItem(t.id)),
     { label: 'Read', icon: 'read', run: () => navigate(`/reader/${id}`) },
     ...(info ? [{ label: 'Download', icon: 'download' as IconName, run: () => download(urls.content(info.path, true)) }] : []),
     ...(info && (info.signed ?? 0) > 0 ? [
@@ -640,7 +867,7 @@ export default function Workspace({ path }: ScreenProps) {
   ]
 
   return (
-    <main className={`app-frame no-nav pdf-ws mode-${mode}${panel ? ' with-panel' : ''}${textOpen ? ' te-open' : ''}${editMode.hovering ? ' on-picture' : ''}`}>
+    <main className={`app-frame no-nav pdf-ws mode-${mode}${phone ? ' own-pinch' : ''}${panel ? ' with-panel' : ''}${textOpen ? ' te-open' : ''}${editMode.hovering ? ' on-picture' : ''}`}>
       <div className="app-content pdf-content">
         {/* The name and the way back. In the native app its own bar has both
             (lib/inApp), so on a phone there is no row of them at all. */}
@@ -662,13 +889,13 @@ export default function Workspace({ path }: ScreenProps) {
         ) : (
           <div className="pdf-tools" role="toolbar" aria-label="PDF tools">
             {tools.filter((t) => canEdit || t.id === 'select').map((t) => (
-              <button key={t.id} type="button" className="pdf-tool" aria-pressed={mode === t.id} title={t.label} aria-label={t.label} onClick={() => pickTool(t.id)}>
+              <button key={t.id} type="button" className="pdf-tool" aria-pressed={mode === t.id} title={t.label} aria-label={t.label} onClick={() => pickTool(t.id)} {...off(no(modeKind[t.id]))}>
                 <Icon name={t.icon} size={20} />
               </button>
             ))}
             <span className="pdf-sep" />
             {editTools.filter((t) => !t.edit || canEdit).map((t) => (
-              <button key={t.id} type="button" className="pdf-tool" aria-pressed={panel === t.id} title={t.label} aria-label={t.label} onClick={() => void toggle(t.id)}>
+              <button key={t.id} type="button" className="pdf-tool" aria-pressed={panel === t.id} title={t.label} aria-label={t.label} onClick={() => void toggle(t.id)} {...off(no(panelKind[t.id]))}>
                 <Icon name={t.icon} size={20} />
               </button>
             ))}
@@ -698,14 +925,16 @@ export default function Workspace({ path }: ScreenProps) {
         {/* (Not while preparing a form: its fields are being made.) */}
         {needs && surface && panel !== 'forms' && (needs.counts.fill > 0 || needs.counts.sign > 0) && (
           <Suspense fallback={null}>
-            <FillSign needs={needs} surface={surface} canEdit={canEdit} dirty={dirty} save={() => save(true)} setShapes={setFillShapes}
+            <FillSign needs={needs} surface={surface} canEdit={canEdit} restricted={info?.restricted} dirty={dirty} save={() => save(true)} setShapes={setFillShapes}
               edit={(ops) => edit(ops)} onDone={() => toast('Saved')} />
           </Suspense>
         )}
         <ErrorText error={error} />
         {/* The in-place editor's notes and questions (TextLayer), beside
             the pages rather than over their text. */}
-        <div className="pdf-te-strip" />
+        <div className="pdf-te-strip">
+          {ruleNote && <p className="pdf-rule-note" role="alert"><Icon name="alert" size={16} /><span>{ruleNote.name}: {ruleNote.message}</span></p>}
+        </div>
         <div className="pdf-stage" ref={stage}>
           <div ref={box} className="pdf-scroll" tabIndex={0} aria-label="Pages" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onClick={(e) => void onClick(e)}>
             <div className="pdfViewer" />
@@ -725,6 +954,11 @@ export default function Workspace({ path }: ScreenProps) {
               </Suspense>
             )}
           </div>
+          {backTo > 0 && surface && (
+            <button type="button" className="pdf-back" aria-label={`Back to page ${backTo}`} onClick={() => surface.jumps.back()}>
+              <Icon name="back" size={16} /><span>Back</span>
+            </button>
+          )}
           {/* On a phone the page number is under More; the page in view
               and the count stay on the pages' corner. */}
           {narrow && pages > 0 && <div className="pdf-pageno pdf-pagechip">{page} of {pages}</div>}
@@ -739,6 +973,7 @@ export default function Workspace({ path }: ScreenProps) {
       {panel && panelProps && (
         <aside className="pdf-panel" aria-label={editTools.find((t) => t.id === panel)?.label}>
           <Suspense fallback={<Loading />}>
+            {panel === 'contents' && <ContentsPanel {...panelProps} outline={outline} />}
             {panel === 'pages' && <PagesPanel {...panelProps} />}
             {panel === 'search' && <SearchPanel surface={panelProps.surface} onClose={panelProps.onClose} />}
             {panel === 'edit' && <EditPanel {...panelProps} />}
@@ -805,11 +1040,14 @@ function SearchPanel({ surface, onClose }: { surface: Surface; onClose: () => vo
   )
 }
 
-export function PanelHead({ title, onClose }: { title: string; onClose: () => void }) {
+// note: "Best on a computer" on phones, for a panel that edits (not
+// Contents, which only goes to places).
+export function PanelHead({ title, onClose, actions, note = true }: { title: string; onClose: () => void; actions?: ReactNode; note?: boolean }) {
   return (
     <header className="pdf-panel-head">
       <h2>{title}</h2>
-      <PhoneNote />
+      {note && <PhoneNote />}
+      {actions && <span className="pdf-panel-acts">{actions}</span>}
       <IconButton icon="x" label="Close panel" onClick={onClose} />
     </header>
   )
@@ -830,4 +1068,51 @@ export function TextDialog({ title, action, initial = '', onClose, onDone }: { t
       </form>
     </Dialog>
   )
+}
+
+// ---- What a PDF's own security settings refuse ----
+//
+// The server reads the file's permission flags and answers, per kind of
+// change (fill, sign, annotate, place, edit, form, content, pages, copy,
+// print), the sentence for each one the file does not allow
+// (PDFInfo.restricted; internal/pdfops permissions.go, which also holds
+// the list of what each kind covers). A tool for a refused kind is
+// switched off before the person does any work with it:
+//
+// - a button in a toolbar keeps its place, dimmed, and a press says the
+//   reason (off): on a phone there is no hover to read a title by;
+// - a group of controls in a panel gives way to the reason (Refused).
+//
+// (Here, with PanelHead, and not in a module of its own: a chunk more
+// for the workspace is one more name in the first page's list of them,
+// and the first page is at its ceiling.)
+
+// Restricted is PDFInfo.restricted: the reason by kind of change.
+export type Restricted = Record<string, string> | null | undefined
+
+// A kind of change, as the server names them.
+export type Kind = 'fill' | 'sign' | 'annotate' | 'place' | 'edit' | 'form' | 'content' | 'pages' | 'copy' | 'print'
+
+// reasonFor is why the file refuses a kind of change, '' when it allows
+// it (and for no kind: a tool that changes nothing).
+export const reasonFor = (r: Restricted, kind: Kind | undefined): string => (kind && r?.[kind]) || ''
+
+// off are the props that switch a button off for a reason: dimmed
+// (aria-disabled, pdf.css), still focusable, and a press says why
+// instead of acting. Spread after the button's own props; nothing when
+// there is no reason.
+export function off(reason: string) {
+  if (!reason) return {}
+  return {
+    'aria-disabled': true as const,
+    title: reason,
+    onClick: (e: ReactMouseEvent) => { e.preventDefault(); e.stopPropagation(); toast(reason) },
+  }
+}
+
+// Refused stands where a panel's controls would be when the file does not
+// allow what they do.
+export function Refused({ reason }: { reason: string }) {
+  if (!reason) return null
+  return <p className="pdf-refused" role="note"><Icon name="lock" size={16} /><span>{reason}</span></p>
 }

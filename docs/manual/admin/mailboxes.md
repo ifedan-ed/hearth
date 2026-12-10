@@ -1,11 +1,14 @@
 # Mailboxes and mail
 
-Mail touches Hearth in three ways, each set up on its own:
+Mail touches Hearth in four ways, each set up on its own:
 
 - outgoing mail from Hearth itself: invitations, guests' sign-in codes,
   emailed two-factor codes, calendar invitations to outside people,
   signing requests, booking confirmations and the weekly summary;
-- a Hearth Mail mailbox made for every new member (Administration >
+- a Hearth Mail mailbox made for every member (Administration >
+  Mailboxes, Members);
+- the day-to-day administration of Hearth Mail itself: its domains,
+  mailboxes, group mailboxes and mailing lists (Administration >
   Mailboxes);
 - the mailboxes people connect in Mail, and the policy that limits them.
 
@@ -32,13 +35,15 @@ Restart Hearth after changing them.
 > Note: Without outgoing mail, inviting people, guests and emailed codes
 > are not available.
 
-Administration, Mail server shows these settings as Hearth uses them,
+Administration > Mail server shows these settings as Hearth uses them,
 each with the setting it comes from, and whether a password is set (never
-the password). You cannot change them there: they are part of the
-deployment, so a change means editing the settings and restarting
-Hearth. To check them:
+the password). Set in says where they are read from: Hearth's
+environment variables, however your deployment sets them (a `.env` file,
+the compose file or a Kubernetes secret), and the password from the file
+`MAIL_SMTP_PASSWORD_FILE` names. You cannot change them there: a change
+means editing the settings and restarting Hearth. To check them:
 
-1. Open Administration, Mail server.
+1. Open Administration > Mail server.
 2. In Send test mail to, keep your own address or type another.
 3. Select Send test mail.
 
@@ -58,54 +63,311 @@ similar), nor to accounts that have only a placeholder address.
 > needs a clean server address with matching reverse DNS, outbound port 25
 > open at your host, and SPF, DKIM and DMARC for your domain.
 
-## Creating a mailbox for every new member
+## Creating a mailbox for every member
 
 With Hearth Mail, the suite's mail server, Hearth can make a mailbox for
 each new member and connect it as their own mailbox in Mail.
 
 ### Connecting Hearth Mail
 
-On the mail server, make an API key for an account that may manage
-accounts (find, create, change and delete them, and read domains) but not
-change the server's settings. Then set:
+On the mail server, make an API key for an account that holds the
+administrators' role. Hearth's administrators are the mail server's
+administrators: with that key Hearth manages every mailbox of its
+domains, whatever role the mailbox's own account holds, and runs the
+server's domains, group mailboxes and mailing lists. Then set:
 
 - `MAIL_PROVISION_URL`: the mail server's address, such as
   `https://mail.example.org` (the origin only, no path);
 - `MAIL_PROVISION_TOKEN_FILE`: a file holding that API key.
 
+> Note: The mail server lets nobody change an account that may do more
+> than they may. With a key of a lesser role, a mailbox whose account is
+> an administrator on the mail server cannot be assigned or linked:
+> Hearth says "The mail server refused Hearth's key for this mailbox".
+> Give the key's account the administrators' role.
+
 Restart Hearth. Administration > Mailboxes then reads "Hearth Mail
 connected". Without the settings it reads "Hearth Mail not connected" and
 cannot be switched on.
 
-### Switching on mailboxes for new members
+### Switching on mailboxes for members
 
-1. Go to Administration > Mailboxes.
+1. Go to Administration > Mailboxes, Members.
 2. Type the Domain the mail server hosts, such as `example.org`.
 3. Under Address, choose the pattern for new addresses: first.last,
    firstlast, flast, first or username.
-4. Optionally set a Quota (GB) for each mailbox. Leave it empty to use
+4. Under For, choose Everyone, or one group: then only that group's
+   members get a mailbox.
+5. Optionally set a Quota (GB) for each mailbox. Leave it empty to use
    the mail server's own.
-5. Set Keep a deleted member's mail (days).
-6. Turn on A mailbox for every new member and select Save. Hearth checks
-   that the mail server hosts the domain.
+6. Set Keep a deleted member's mail (days).
+7. Turn on A mailbox for every new member.
+8. To bring in the members you already have and the mailboxes already
+   on the domain too, also turn on Bring in existing members and
+   mailboxes (see [Keeping the mail server in
+   step](#keeping-the-mail-server-in-step)). It can only be on beside A
+   mailbox for every new member.
+9. Select Save. Hearth checks that the mail server hosts the domain.
 
 ![Administration, Mailboxes.](../images/admin-mailboxes.png)
 
-From then on, when an invitation is accepted, or someone signs in through
-your organisation's provider for the first time, Hearth makes a mailbox
-at the first free address of the pattern, with a random password and the
-quota, and connects it as the person's own mailbox in Mail. Names without
-the letters a to z (in Arabic script, for example) use the username
-instead.
+From then on Hearth makes a mailbox for each new member (guests get
+none), at the first free address of the pattern, with a random password
+and the quota, and connects it as the person's own mailbox in Mail. This
+happens when an invitation is accepted, when someone's own account from
+the sign-in page is ready (Creating accounts), and when someone signs in
+through your organisation's provider for the first time. Accounts you
+make yourself (New user, Add by email) get none at once. With Bring in
+existing members and mailboxes on, it also happens at each check (see
+below) for everyone else, including the members you had before. Names without the
+letters a to z (in Arabic script, for example) use the username instead.
 
 The line under the switch counts the active mailboxes and those kept
 after their owner's account was deleted.
 
+> Note: Taking someone out of the group does not remove their mailbox.
+> A mailbox goes only when its member's account is deleted.
+
+### Keeping the mail server in step
+
+With Bring in existing members and mailboxes on, every night, and a few
+seconds after a change (a name or email address, a group's members,
+these settings), Hearth compares its people with the mail server's list
+of mailboxes on the domain and brings the mail server in step. While it
+is off, Hearth changes nothing on the mail server except making new
+members' mailboxes:
+
+- a member without a mailbox gets one;
+- a mailbox that was on the mail server before you switched this on is
+  linked to its member when its address is exactly the address of the
+  mailbox already connected as their own in Mail, or else exactly their
+  email address in Hearth. An address that is the own mailbox in Mail
+  of two people (guests included), or an email address that is someone
+  else's own mailbox, links nobody: it is listed as Address in doubt
+  until you change one of them. Its password and mail stay as they are,
+  and it keeps the quota it has. If the member has no mailbox of their
+  own in Mail yet (and the For setting includes them), Hearth connects it
+  there by itself, with a sign-in of its own. Hearth never links by a
+  name that only looks alike. Each link is listed under Last check and written to
+  the audit log;
+- each mailbox carries its member's name;
+- each mailbox has the quota of the settings, or its member's own quota
+  if you set one (see [Changing one member's
+  mailbox](#changing-one-members-mailbox));
+- a mailbox deleted on the mail server is made again, empty, under its
+  address;
+- a member who has a mailbox from Hearth but no mailbox of their own in
+  Mail gets it connected again: to give someone another mailbox of
+  their own, connect that one instead of only removing Hearth's;
+- the mailbox of a deleted account that was not kept at the time is
+  locked at once and kept for the days you set, but never less than 7
+  days (also when the days are 0), then deleted.
+
+Only mailboxes on the domain of the settings are compared. After you
+change the domain, the mailboxes on the old one stay as they are, and
+new mailboxes are made on the new one.
+
+Mailboxes on the domain that belong to no member are never changed.
+Last check counts them in a sentence, such as "8 mailboxes on the mail
+server have no Hearth account", and the Mailboxes tab lists each with
+the badge No Hearth account and Assign (see [Giving a person several
+mailboxes](#giving-a-person-several-mailboxes)). The mailboxes you have
+assigned to people are kept theirs by the check: it never renames them
+or changes their quota, and it connects one again in its person's Mail
+if it is not.
+
+Hearth marks each mailbox it makes or links with this Hearth's own
+identity. A mailbox that another Hearth marked (listed as Another
+Hearth), or that carries an older mark this Hearth has no record of
+(listed as Old mark), is never linked, locked or deleted from here, and
+no mailbox is made beside an Old mark for the same member, also not
+when they arrive. A mailbox Hearth made for someone but had not yet
+recorded is taken back as theirs with the quota it has, kept as their
+own quota even when it differs from the settings' only because the
+settings changed since.
+
+Last check, under the settings, shows when the last check ran and what it
+did. Select Check now to run one.
+
+| Line | Meaning |
+|---|---|
+| Mailboxes | Members' mailboxes on the domain |
+| Made, Linked | Mailboxes made, and existing ones linked to their member |
+| Linked (with an address) | Each mailbox this check linked, and to whom |
+| Names, Quotas | Names and quotas put back in step |
+| Addresses | Mailboxes whose address changed on the mail server; Hearth followed |
+| Kept | Mailboxes of deleted accounts, now locked and kept |
+| Renames offered | Members whose name changed (see below) |
+| Not done | Why the check changed nothing |
+| Taken, Refused, Missing, No person | A mailbox the check could not bring in step, with its address |
+| Address in doubt | An email address that is another member's own mailbox: linked to nobody, and no mailbox made for the member with that email |
+| Another Hearth, Old mark | A mailbox marked by another Hearth, or with an old mark this Hearth has no record of: left as it is |
+| Not connected | A linked mailbox Hearth could not connect in its member's Mail; tried again at the next check |
+
+> Warning: The check changes nothing when the mail server's answer looks
+> wrong: an incomplete list (Incomplete listing), or more than two
+> mailboxes and more than a tenth of them gone from the mail server (Too
+> many missing) or left without a person (Too many without a person).
+> Admins get a notification. Nothing is made or kept until the mail
+> server lists its mailboxes again: look at the mail server first (a
+> restore that is still running, a domain removed by mistake), then
+> select Check now.
+
+### Keeping people's mail passwords
+
+A mailbox that was on the mail server before Hearth linked it has a
+password its member already uses in their mail programs. When it is
+linked, Hearth asks the mail server for that password, as the mail
+server stores it (a one-way hash, never the password itself), and keeps
+it as one of the member's Mail app passwords, named Mail. It opens that
+mailbox only, and goes with the mailbox when you move it to another
+person. Their mail programs go on signing in with the password they
+have, also after the domain is switched to Hearth checking mail
+passwords. The same happens when you assign a mailbox to a person. The member sees it
+in Settings, App passwords, and can revoke it like any other; a revoked
+one is not brought back.
+
+Only passwords the mail server stores as Argon2id (its own way for every
+password set on it) are kept. Mailboxes Hearth made itself are not asked
+about: their password is Hearth's own. Mail passwords, under the
+settings, shows how many were kept, how many wait, and each member whose
+password was not kept, with why. Select Import now to run it at once,
+for example for members linked before this Hearth version; a member
+whose password was not kept is asked about again each time.
+
+| Line | Meaning |
+|---|---|
+| Imported | Mailboxes whose password is kept as their owner's Mail app password |
+| Waiting | Linked or assigned mailboxes not asked about yet |
+| Not Argon2id | The mail server stores the password another way |
+| Second factor, Address limits, Expired, Expires, Several passwords | The password has a one-time code, works only from some addresses, has ended, has an end date, or the mailbox has more than one: an app password cannot keep that |
+| No password | The mailbox has no password of its own |
+| Refused | The mail server would not answer for the mailbox (it no longer carries this member's mark) |
+
+Members listed here make a Mail app password in Settings, App passwords,
+and put it into their mail programs. Switch a domain to Hearth checking
+only when no member of it is listed and nothing waits.
+
+### Giving a person several mailboxes
+
+A person can own any number of mailboxes of the mail server: their own,
+and others you assign to them, such as a shop's address or an address
+they had before. Each mailbox belongs to one person or to nobody.
+
+To assign a mailbox:
+
+1. Open the Mailboxes tab and choose the domain. A sentence above the
+   list counts the mailboxes that have no Hearth account.
+2. Select Assign on the mailbox, or select the mailbox.
+3. Under Hearth account, choose the person.
+4. Select Assign.
+
+You are not asked for the mailbox's password. The mailbox is the
+person's at once:
+
+- it appears in their Mail with its folders, and they are not asked for
+  a password;
+- it is offered in their phone profile;
+- the password it had on the mail server keeps working in the mail
+  programs already set up with it, as a Mail app password of the person
+  that opens this mailbox only (see [Keeping people's mail
+  passwords](#keeping-peoples-mail-passwords));
+- the person's own Mail app passwords open it too, and they can make
+  one for this mailbox alone in Settings > App passwords.
+
+The row then shows the person's name. A mailbox you assigned keeps its
+own Name and quota.
+
+To move a mailbox to another person, select it, choose the other person
+under Hearth account and select Move. It leaves the first person's Mail
+and phone profiles, the app passwords they made for it stop opening it,
+and the password it had on the mail server goes with it.
+
+To leave a mailbox without a Hearth account, choose None and select
+Unassign. It stays on the mail server with its mail.
+
+> Warning: On a domain where the mail server takes Hearth app passwords
+> only, nobody can sign in to a mailbox that has no Hearth account,
+> until you assign it again.
+
+When you make a mailbox (New mailbox), Hearth account assigns it in the
+same step.
+
+Assigning and moving work the same whether or not the mail server takes
+Hearth app passwords only for the domain: that switch never has to be
+turned off for them.
+
+To bring several mailboxes together under one person from the server,
+for example mailboxes that each had an account of their own, run:
+
+```sh
+docker compose exec hearth /hearth mail move --to <username> <address> <address>
+```
+
+Without `--apply` it changes nothing and prints one line per mailbox
+saying what would happen. Add `--apply` to move them. An account left
+without a mailbox can then be deleted in Users: a mailbox moved away
+first is no longer that account's, so it is neither locked nor deleted.
+
+### Changing one member's mailbox
+
+1. Open the Mailboxes tab and choose the domain.
+2. Select the member's mailbox. It shows the person's name.
+3. Change the Quota (GB) or the Aliases and select Save. A quota changed
+   here is this member's own and stays when the settings' quota changes;
+   set it to the settings' quota to follow the settings again. Saving
+   with only the aliases changed leaves the quota following the
+   settings.
+
+The Name is the person's name in Hearth and cannot be changed here.
+
+### Renaming a mailbox
+
+When a member's name changes, their address stays as it is. The check
+counts them under Renames offered, and their mailbox offers the address
+the pattern now gives.
+
+1. Open the Mailboxes tab and select the mailbox.
+2. Under Address, check the new address, or type another.
+3. Select Rename.
+
+The old address stays on the mailbox as an alias, so mail sent to it
+still arrives and the person can still send from it. The person's Mail
+follows by itself. If the new address is taken, nothing changes.
+
+> Note: Mail programs set up with the old address keep signing in with
+> it.
+
+### Mail in phone profiles
+
+The phone profile (from the Hearth app, or from Settings > App passwords
+on the web) adds each person's Hearth Mail mailboxes to the iPhone's Mail
+app as Exchange accounts, besides contacts and calendars. Every mailbox
+the person has in Mail that lives on Hearth Mail and signs in with a
+password is offered and ticked, the mailboxes they own first; a profile
+carries at most 20. On a domain where Hearth Mail has Hearth App
+Passwords Only on, every mailbox the person owns is offered and signs in
+with the profile's own Hearth password, and a mailbox they do not own is
+not offered (assign it to them instead); elsewhere each mailbox gets an
+app password of its own on the mail server. Revoking the profile's
+Hearth app password ends all of them.
+
+This is on by default. To switch it off, turn off Mail in phone profiles
+under Administration > Mailboxes, New members, and select Save. Profiles
+then carry contacts and calendars only.
+
+> Note: When you upgrade to the version that made it on by default, a
+> server whose switch was off is turned on, unless the audit log shows an
+> admin once saved it on: then the off was a choice and stays. If your
+> audit log was trimmed since, check the switch after the upgrade.
+
 ### Removing a member's mailbox
 
-When you delete an account, its mailbox is locked at once (a new password
-nobody knows, its other sign-ins removed) and deleted with its mail after
-the number of days you set.
+When you delete an account, every mailbox it owns is locked at once (a
+new password nobody knows, its other sign-ins removed) and deleted with
+its mail after the number of days you set. To keep one, move it to
+another person first (see [Giving a person several
+mailboxes](#giving-a-person-several-mailboxes)).
 
 > Note: If the person is under a [legal
 > hold](retention.md#placing-a-legal-hold-on-people), the mail server is
@@ -113,8 +375,10 @@ the number of days you set.
 
 ### Connecting a mailbox by hand
 
-For people who joined before Mailboxes was switched on, or whose mailbox
-is on Hearth Mail already, connect it from the server. The password is
+A mailbox of your own mail server is assigned in Administration (see
+[Giving a person several mailboxes](#giving-a-person-several-mailboxes)).
+For a mailbox on another mail server that should be a person's own,
+connect it from the server. The password is
 read from standard input. Run:
 
 ```sh
@@ -132,6 +396,176 @@ The mail stays on the server.
 
 A person's own mailbox is listed first in Mail and is the default sender.
 Only an admin can remove it.
+
+## Running Hearth Mail from Hearth
+
+With Hearth Mail connected, Administration > Mailboxes has the tabs
+Domains, Mailboxes, Groups and Lists beside Members. Everything there
+is read from and written to the mail server as you work: Hearth keeps no
+copy of it. The mail server's other settings (spam filtering, TLS, the
+queue, relays) stay in its own console, which opens from Server console
+at the foot of Domains.
+
+> Note: Hearth looks after the mailboxes it relies on. A member's
+> mailbox, and one kept after a member was deleted, are marked with the
+> member's name or Kept: you can change their quota, aliases and address, but not their
+> password, and they are not deleted here (delete the member in Users
+> instead). The account of Hearth's own API key is marked Hearth and is
+> left alone too. A domain those mailboxes are on cannot be switched off
+> or removed.
+
+When you delete a mailbox here, anyone who had it in Mail sees it as
+Removed from the mail server, and Hearth stops checking it for new mail.
+
+### Adding a domain
+
+1. Open the Domains tab.
+2. Type the Domain, such as `example.org`, and select Add.
+3. Select the domain to see its state and the DNS records it needs.
+4. Add the records at your DNS provider. Each value has a copy button;
+   Copy zone file copies all of them for a provider that imports a zone
+   file.
+
+The list shows each domain's DKIM signing (automatic or manual) and DNS
+(automatic or manual). For automatic DNS, a badge shows whether the
+records are published, pending, or failed; the domain's page shows the
+server's reason for a failure.
+
+### Publishing DNS records automatically
+
+The mail server can add a domain's records at your DNS provider itself
+and keep them current.
+
+1. Open the Domains tab.
+2. Under DNS providers, choose the Provider, type a Name for the account
+   and its API Token, and select Connect. For Cloudflare, make the token
+   with permission to edit the zone's DNS.
+3. Select the domain, and under DNS publishing choose the account.
+
+To go back to adding records by hand, choose Manual. Nothing is deleted
+at the provider and mail keeps flowing: the domain's page lists the
+records the server published under Kept by hand, and they are yours to
+keep or change. To remove an account, first set every domain that uses
+it to Manual, then select its Remove button. An account is not removed
+while a removed domain's records are still being taken out through it.
+
+> Note: The token is kept on the mail server only. Hearth never shows it
+> again; to change it, remove the account and connect it again.
+
+Providers that need more than one token are set up in the mail server's
+own console.
+
+To stop the server taking mail for a domain, turn off Enabled. To remove
+a domain, first delete its mailboxes, group mailboxes and mailing lists,
+then select Remove domain. The question lists what happens to its DNS
+records:
+
+- Removed from DNS: the domain publishes automatically, and the records
+  the server published are taken out of the zone after the domain is
+  gone. Only those values are removed; anything else at the same names
+  stays, and so does a record someone changed since.
+- Left in DNS: the domain's DNS is manual, so every record stays. Delete
+  them at your provider if you no longer need them.
+
+If the records change while the question is open (a publish finishes),
+removing is refused and the question shows them as they are now. A mail
+server that keeps no list of what it published only asks whether to
+remove the domain; nothing it published is removed.
+
+If the provider refuses the removal (a revoked token, for example), the
+domain is listed under DNS removals with the reason and the records left
+in the zone. Select Try again once the provider takes the account again,
+or select Dismiss and delete the records by hand.
+
+### Managing mailboxes
+
+1. Open the Mailboxes tab and choose the Domain.
+2. Select New mailbox, type the Address, Name and Password, optionally a
+   Quota (GB) and the Hearth account it belongs to, and select Make.
+
+Select a mailbox to change its Name, Quota (GB) and Aliases, and select
+Save. An alias is another address the mailbox receives mail at. People
+can also send from an alias: it appears in From when they write a
+message in Mail.
+
+To give a mailbox a new password, type it in New password and select
+Set. Its app passwords keep working. To delete a mailbox and all its
+mail, select Delete mailbox.
+
+### Managing group mailboxes
+
+A group mailbox is shared by its members.
+
+1. Open the Groups tab and select New group mailbox.
+2. Type the Address and Name, optionally a Quota (GB), and select Make.
+3. Select the group mailbox, add Members by their address, and select
+   Save.
+
+With `MAIL_GROUP_MAILBOXES=true`, each member finds the group mailbox in
+Mail, after their own mailbox. They open it with their own sign-in: there
+is no password for the group. A member you add sees it at once, and a
+member you remove loses it at once.
+
+Every member can read, move and delete the group's mail, make folders
+and send from the group's address. There is no read-only membership.
+Whether a message is read or starred is the same for every member.
+
+Mail sent from a group mailbox comes from the group's address. Hearth
+names the member who sent it in the message's Sender header, with their
+name and address in Hearth, and refuses a message in Hearth's Mail that
+names anyone else or nobody. The mail server itself does not check the
+Sender header, so a member using a mail program can write any. It
+records each send in its audit log with the member's name. It does not
+record who read, starred or moved a message.
+
+> Note: Members can also open the group mailbox in any mail program, with
+> their own login. Its folders are under "Shared Folders", followed by the
+> group's address.
+
+### Managing mailing lists
+
+Mail to a mailing list goes to each of its recipients, on this server or
+elsewhere.
+
+1. Open the Lists tab and select New mailing list.
+2. Type the Address and Name, add Recipients, and select Make.
+
+Select a list to change its Name, Aliases and Recipients.
+
+### Setting the sending limits
+
+The Limits tab is the one place to change how much the mail server lets
+people send:
+
+- Recipients a day: how many recipients one mailbox may send to in a day.
+- Recipients per message.
+- Largest attachment (MB): the most attachments one message may carry.
+  It can't be set below `MAIL_LINK_THRESHOLD_MB`, the size above which
+  Hearth sends files as links.
+- Messages per SMTP connection.
+
+1. Open the Limits tab. The values are read from the mail server; one it
+   does not give shows as Unavailable.
+2. Change the values and select Save. If you last confirmed your password
+   a while ago, Hearth asks for it first.
+
+The new limits apply at once. A field left Unavailable is not changed.
+
+### Opening the mail server's own console
+
+1. Open the Domains tab.
+2. Select Server console at its foot. If you last confirmed your password
+   a while ago, Hearth asks for it first.
+
+The console opens signed in as the mail server's administrator: there is
+no second sign-in. It is open only to Hearth's admins, and closes when
+you sign out of Hearth.
+
+The button shows when the console is set up to open through Hearth: the
+three `MAIL_CONSOLE_*` settings in
+[Configuration](configuration.md#mail_console_url), the mail server's own
+settings, and the console's site in the reverse proxy. The README's
+"Hearth Mail's admin console" lists the steps.
 
 ## Limiting the mailboxes people add
 
@@ -189,8 +623,26 @@ MAIL_OAUTH_CLIENTS=https://mail.example.org=hearth-example-org
 
 - `MAIL_LINK_THRESHOLD_MB` (default 10): attachments larger than this are
   sent as share links.
+- `MAIL_PRIVATE_SERVERS` (default empty): the mail servers on your own
+  network that mailboxes may be on, by host name or address, separated
+  by commas.
 - `MAIL_ALLOW_PRIVATE_SERVERS` (default false): lets mailboxes live on
   private or loopback addresses.
+- `MAIL_GROUP_MAILBOXES` (default false): shows members the group
+  mailboxes of their mail server in Mail.
+
+Hearth connects mailboxes only to servers on the internet, so that an
+address someone types cannot make it reach into your network (private,
+local and private network addresses are refused). If your mail server is on the
+same private network as Hearth, name it in `MAIL_PRIVATE_SERVERS`
+exactly as people type it when they add a mailbox:
+
+```
+MAIL_PRIVATE_SERVERS=mail.internal.example.org
+```
+
+Only the hosts listed are reached there. TLS is required as for any
+other server.
 
 > Warning: Leave `MAIL_ALLOW_PRIVATE_SERVERS` off in production. It is for
 > tests on one machine.

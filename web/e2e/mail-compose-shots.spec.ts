@@ -32,10 +32,10 @@ async function dropPicture(page: Page, area: Locator) {
     g.fillRect(0, 0, 320, 180)
     g.fillStyle = '#fff'
     g.font = 'bold 28px sans-serif'
-    g.fillText('Space plan', 24, 100)
+    g.fillText('Site plan', 24, 100)
     const blob: Blob = await new Promise((r) => c.toBlob((b) => r(b!), 'image/png'))
     const dt = new DataTransfer()
-    dt.items.add(new File([blob], 'space-plan.png', { type: 'image/png' }))
+    dt.items.add(new File([blob], 'site-plan.png', { type: 'image/png' }))
     const r = el.getBoundingClientRect()
     const at = { clientX: r.left + 20, clientY: r.bottom - 6, bubbles: true, cancelable: true, dataTransfer: dt }
     el.dispatchEvent(new DragEvent('dragover', at))
@@ -61,12 +61,12 @@ test('composer screenshots', async ({ page, baseURL }, info) => {
     const compose = page.getByRole('dialog', { name: 'New message' })
     await compose.getByRole('combobox', { name: 'To' }).fill('ann@example.org')
     await compose.getByRole('combobox', { name: 'To' }).press('Enter')
-    await compose.getByLabel('Subject').fill('Space visit on Thursday')
+    await compose.getByLabel('Subject').fill('Site visit on Thursday')
     const area = compose.getByRole('textbox', { name: 'Message' })
     await area.click()
     await page.keyboard.type('Hello Ann,')
     await page.keyboard.press('Enter')
-    await page.keyboard.type('Here are the plans for Thursday. The table has the times; the picture is the space.')
+    await page.keyboard.type('Here are the plans for Thursday. The table has the times; the picture is the site.')
     await page.keyboard.press('Enter')
     await snap(page, project, 'composer', scheme)
     const bar = compose.getByRole('toolbar', { name: 'Formatting' })

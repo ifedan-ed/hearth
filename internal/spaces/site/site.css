@@ -1,0 +1,60 @@
+/* A published space's own rules (internal/spaces/site), after the app's
+   (app.css, lifted from the app's stylesheets by
+   web/scripts/public-site.mjs). Only what differs from the app by
+   nature: there is no Hearth bar above the frame, no script to open the
+   navigation, links where the app has buttons, and two pages outside the
+   frame. Everything is from the app's tokens. */
+
+/* No bar: the frame keeps the app's gap from the window on every side
+   (none on a phone), so a page is as wide as in the app; where the bar
+   would be is that gap, below a notch. */
+:root { --bar-inner: var(--frame-gap); }
+body { padding-top: var(--bar); }
+
+/* The navigation's toggle is a checkbox (site.html): not checked is how
+   the app starts (open on a computer, closed on a phone), checked the
+   other way. The declarations are the app's for .nav-closed. */
+.nav-toggle, .app-navigation-scrim { cursor: pointer; }
+.nav-check:focus-visible ~ .app-frame .nav-toggle { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (min-width: 1024px) {
+  .nav-check:checked ~ .app-frame .app-navigation { display: none; }
+}
+@media (max-width: 1023px) {
+  .nav-check:not(:checked) ~ .app-frame .app-navigation { transform: translateX(-102%); visibility: hidden;
+    transition: transform var(--duration-normal) var(--ease-out), visibility 0s var(--duration-normal); box-shadow: none; }
+  .nav-check:not(:checked) ~ .app-frame .app-navigation-scrim { display: none; }
+}
+
+/* Sign in's row at the drawer's foot is a phone's only (beside the
+   search otherwise): the app's .only-phone, said again for a part that
+   sets its own display. */
+.app-navigation-footer.only-phone { display: none; }
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .app-navigation-footer.only-phone { display: flex; }
+}
+
+/* Links where the app has buttons: a folder's crumbs, a file's name. */
+.lib-crumbs a { color: var(--text); padding: 4px 8px; border-radius: var(--radius-sm); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-crumbs a:hover { background: var(--surface-2); }
+.lib-crumbs a[aria-current='page'] { font-weight: 600; }
+.lib-table tbody tr { cursor: default; }
+
+/* A table's rows as the app's grid draws them (screens/tables, laid out
+   there by script): 36 px rows, a head on the second surface in the
+   text's own size and colour, a line between columns. */
+.list-table .space-table th { height: 36px; padding: 0 8px; background: var(--surface-2); color: var(--text); font-size: var(--font-size-300); border-right: 1px solid var(--border); }
+.list-table .space-table td { height: 36px; padding: 0 8px; border-right: 1px solid var(--border); white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+.list-table .space-table tr:last-child td { border-bottom: 0; }
+.list-table .space-table :is(th, td):last-child { border-right: 0; }
+
+/* The password, and a link that does not work: a card in the middle. */
+.pub-alone { min-height: calc(100 * var(--dvh) - var(--safe-top)); display: grid; place-items: center; padding: 16px 16px max(16px, var(--safe-bottom)); }
+.pub-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 24px; width: min(100%, 360px); display: grid; gap: 12px; }
+.pub-card h1 { font-size: var(--font-size-500); }
+.pub-msg { margin: 0; padding: 8px 12px; border-left: 3px solid var(--danger); background: var(--surface-2); border-radius: var(--radius-sm); }
+
+/* Printing leaves only the page. */
+@media print {
+  .app-navigation, .app-navigation-scrim, .space-header { display: none; }
+  .app-frame, .app-content { display: block; background: none; }
+}

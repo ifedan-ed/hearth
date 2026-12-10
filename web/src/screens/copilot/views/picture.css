@@ -1,4 +1,4 @@
-/* Pictures in the chat (Picture.tsx, SvgDrawing.tsx): their own chunk,
+/* Pictures in the chat (Picture.tsx, Drawing.tsx): their own chunk,
    loaded when a chat first shows one. A neutral frame with a visible
    edge (docs/design.md, "Surfaces"); the picture keeps its proportions,
    is never drawn larger than it is, and never makes the column scroll
@@ -14,3 +14,5 @@
 /* A drawing that opens in the viewer (Lightbox.tsx). */
 .cp-picture-open { all: unset; display: block; cursor: zoom-in; }
 .cp-picture-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cp-picture .cp-picture-file { line-height: var(--line-height-300); font-size: var(--font-size-300); color: var(--muted); overflow-wrap: anywhere; }
+.cp-picture .cp-picture-file:hover { color: var(--text); }

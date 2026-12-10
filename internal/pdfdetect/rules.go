@@ -406,6 +406,28 @@ func (p *Picture) written(r Rect, text []Line) bool {
 	return inked*1000 > w*h*7
 }
 
+// TrimToInk moves r's right edge back to the last ink in its middle
+// band (half its height, off any rule under or over it), or leaves r
+// when there is none. A recognised text layer's line (Recognise text,
+// the engine's ocr_add_words) ends in a space laid across the gap to the
+// next word, and its box spans that gap: kept, it covered the empty
+// place beside a label as if it were text there.
+func (p *Picture) TrimToInk(r Rect) Rect {
+	h := r[3] - r[1]
+	y0 := max(0, int((r[1]+h/4)/p.pt))
+	y1 := min(p.g.h-1, int((r[3]-h/4)/p.pt))
+	x0 := max(0, int(r[0]/p.pt))
+	for x := min(p.g.w-1, int(r[2]/p.pt)); x > x0; x-- {
+		for y := y0; y <= y1; y++ {
+			if p.g.pix[y*p.g.w+x] < p.dark {
+				r[2] = min(r[2], float64(x+1)*p.pt)
+				return r
+			}
+		}
+	}
+	return r
+}
+
 // Inked says whether a page picture has any marks on it (more than a
 // thousandth of its pixels), so a blank page is not sent to text
 // recognition as if it were a scan.

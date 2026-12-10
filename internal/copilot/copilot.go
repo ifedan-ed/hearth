@@ -17,7 +17,7 @@
 //     no index of its own with a second copy of the rules. Folders
 //     encrypted end to end are never read (the server could not anyway;
 //     the tools refuse them by name and leave them out of results).
-//   - Sources are numbered once per chat (citations.go, Soloclef's
+//   - Sources are numbered once per chat (citations.go, another app's
 //     citation registry): a tool result shows "[3] Budget.xlsx", the
 //     model writes [3] after what it took from there, and the web app
 //     turns that into a link to the item.
@@ -59,6 +59,7 @@ import (
 	"hearth/internal/mailapp"
 	"hearth/internal/ncbi"
 	"hearth/internal/notes"
+	"hearth/internal/pagefigures"
 	"hearth/internal/pdfops"
 	"hearth/internal/pictures"
 	"hearth/internal/pim"
@@ -126,6 +127,10 @@ type Deps struct {
 	// text goes.
 	Reader   *reader.Service
 	PDFPages books.PDF
+	// PageFigures are the pictures on PDF pages, shown to a model that
+	// sees pictures beside the pages its tools read (tools/pagepics) and
+	// in the chat when an answer cites one; nil leaves them out.
+	PageFigures *pagefigures.Service
 	// Jobs runs presentations in the "slides" lane and Hub tells the
 	// person's tabs of each step (presentations.go); nil Jobs leaves
 	// presentations out.
@@ -171,7 +176,10 @@ type Service struct {
 	// person's tabs (presentations.go).
 	kv   valkey.Client
 	jobs *jobs.Runner
-	hub  *events.Hub
+	// mail and users serve the replies drafted as mail arrives (drafts.go).
+	mail  *mailapp.Service
+	users *users.Service
+	hub   *events.Hub
 	// accentOf and logoOf are the organisation's colour and logo
 	// (Deps.Accent, Deps.Logo); images the picture engine, which scales
 	// and draws a presentation's pictures (art.go).
@@ -183,9 +191,14 @@ type Service struct {
 	// reader and pdfPages serve books attached to a question (books.go).
 	reader   *reader.Service
 	pdfPages books.PDF
+	// pageFigures are the pictures on PDF pages (Deps.PageFigures).
+	pageFigures *pagefigures.Service
 	// logo is the logo as last scaled for a presentation (art.go).
 	logoMu sync.Mutex
 	logo   logoCache
+	// later counts the work a turn left running after it ended (the
+	// title checks, retitle.go); tests wait on it.
+	later sync.WaitGroup
 }
 
 // New builds the Copilot. Without a model proxy (LLM nil) it is off and
@@ -198,7 +211,7 @@ func New(d Deps) *Service {
 		Index: d.Index, Shares: d.Shares, Users: d.Users, LLM: d.LLM, Web: d.Web,
 		Literature: d.Literature, Preprints: d.Preprints, References: d.References,
 		Sched: d.Sched, Notes: d.Notes, PDF: d.PDF, Signing: d.Signing, Documents: d.Documents, Origin: d.Origin, Pictures: d.Pictures, Images: d.Images,
-		Reader: d.Reader, PDFPages: d.PDFPages, Log: d.Log})...)
+		Reader: d.Reader, PDFPages: d.PDFPages, PageFigures: d.PageFigures, Memory: memoryStore{q: store.New(d.Pool)}, Log: d.Log})...)
 	if err != nil {
 		panic("copilot: " + err.Error())
 	}
@@ -206,12 +219,17 @@ func New(d Deps) *Service {
 		tools: reg, run: tool.NewRunner(tool.Slots, d.Log), stops: newStopper(d.KV, d.Log), now: time.Now,
 		docs: documents.Deps{Files: d.Files, PDF: d.Documents, Origin: d.Origin}, kv: d.KV, jobs: d.Jobs, hub: d.Hub, accentOf: d.Accent,
 		logoOf: d.Logo, images: d.Images, checkVoice: d.CheckVoice,
-		reader: d.Reader, pdfPages: d.PDFPages}
+		reader: d.Reader, pdfPages: d.PDFPages, pageFigures: d.PageFigures, mail: d.Mail, users: d.Users}
 	if s.inst == nil {
 		s.inst = func(context.Context) string { return "Hearth" }
 	}
 	return s
 }
+
+// Wait returns once the work turns left running has ended (the title
+// checks, retitle.go, each bounded by titleTimeout): the app waits before
+// it closes the database.
+func (s *Service) Wait() { s.later.Wait() }
 
 // Refusals.
 var (

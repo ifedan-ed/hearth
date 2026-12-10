@@ -220,7 +220,7 @@ var errNoContinue = fault.New(409, "not_unfinished", "This answer cannot be cont
 // everything the run stored, so nothing is searched again.
 func (s *Service) Continue(ctx context.Context, p Person, chatID, runID int64, emit Emit) error {
 	start := s.now()
-	cfg, err := s.turnSettings(ctx, p, "")
+	cfg, err := s.turnSettings(ctx, p, "", chatID, 0)
 	if err != nil {
 		return err
 	}
@@ -242,13 +242,14 @@ func (s *Service) Continue(ctx context.Context, p Person, chatID, runID int64, e
 		return err
 	}
 	chat := store.CopilotChat(r)
-	release := s.releaser(ctx, chat.ID)
+	release := s.releaser(ctx, chat)
 	defer release()
 	run, err := s.q.GetCopilotRun(ctx, runID)
 	if err != nil {
 		return err
 	}
-	tn := turn{p: p, chatID: chat.ID, run: run.ID, prompt: run.PromptID, model: llm.ModelInfo{Name: run.Model}, lim: cfg.lim, settings: cfg.tools}
+	tn := cfg.turn(p, chat.ID)
+	tn.run, tn.prompt, tn.model = run.ID, run.PromptID, llm.ModelInfo{Name: run.Model}
 	info := infoOf(chat, true)
 	emit(TurnEvent{Type: "chat", Chat: &info})
 	emit(TurnEvent{Type: "run", Run: &RunInfo{ID: run.ID, Prompt: run.PromptID, Model: run.Model, State: "running", CreatedAt: run.CreatedAt}})

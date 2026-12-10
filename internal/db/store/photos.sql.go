@@ -77,82 +77,6 @@ func (q *Queries) AddPhotoSource(ctx context.Context, arg AddPhotoSourceParams) 
 	return i, err
 }
 
-const allPhotoSources = `-- name: AllPhotoSources :many
-SELECT id, user_id, path, kind, storage_key, root, state, added_at, scanned_at FROM photo_sources WHERE state = 'ok' ORDER BY id
-`
-
-func (q *Queries) AllPhotoSources(ctx context.Context) ([]PhotoSource, error) {
-	rows, err := q.db.Query(ctx, allPhotoSources)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []PhotoSource{}
-	for rows.Next() {
-		var i PhotoSource
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.Path,
-			&i.Kind,
-			&i.StorageKey,
-			&i.Root,
-			&i.State,
-			&i.AddedAt,
-			&i.ScannedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const applyPhotoImport = `-- name: ApplyPhotoImport :many
-
-UPDATE photo_assets a SET
-    taken_at = CASE WHEN f.taken_at IS NOT NULL AND a.date_source <> 'manual' THEN f.taken_at ELSE a.taken_at END,
-    taken_local = CASE WHEN f.taken_at IS NOT NULL AND a.date_source <> 'manual' THEN f.taken_local ELSE a.taken_local END,
-    tz_offset = CASE WHEN f.taken_at IS NOT NULL AND a.date_source <> 'manual' THEN f.tz_offset ELSE a.tz_offset END,
-    date_source = CASE WHEN f.taken_at IS NOT NULL AND a.date_source <> 'manual' THEN 'import' ELSE a.date_source END,
-    latitude = coalesce(f.latitude, a.latitude),
-    longitude = coalesce(f.longitude, a.longitude),
-    description = f.description,
-    rating = f.rating
-FROM photo_import_assets f
-WHERE f.file_id = a.file_id AND a.file_id = ANY($1::bigint[])
-RETURNING a.file_id
-`
-
-// --------------------------------------------------------------- imports --
-// What an import says of a file, laid over what the file says
-// (photo_import_assets, internal/photoimport): its date with its zone
-// (unless the person corrected the date in Hearth), its place where it
-// has one, its description and rating. Run after the meta stage and by
-// the importer, so either order ends the same.
-func (q *Queries) ApplyPhotoImport(ctx context.Context, ids []int64) ([]int64, error) {
-	rows, err := q.db.Query(ctx, applyPhotoImport, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []int64{}
-	for rows.Next() {
-		var file_id int64
-		if err := rows.Scan(&file_id); err != nil {
-			return nil, err
-		}
-		items = append(items, file_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const deletePhotoSource = `-- name: DeletePhotoSource :execrows
 DELETE FROM photo_sources WHERE id = $1 AND user_id = $2 AND kind = 'folder'
 `
@@ -170,12 +94,30 @@ func (q *Queries) DeletePhotoSource(ctx context.Context, arg DeletePhotoSourcePa
 	return result.RowsAffected(), nil
 }
 
+const deletePhotoSourcesIn = `-- name: DeletePhotoSourcesIn :execrows
+DELETE FROM photo_sources WHERE user_id = $1 AND storage_key = $2 AND kind = 'folder'
+`
+
+type DeletePhotoSourcesInParams struct {
+	UserID     int64
+	StorageKey string
+}
+
+// A mount left out again: its sources go, and their items with them.
+func (q *Queries) DeletePhotoSourcesIn(ctx context.Context, arg DeletePhotoSourcesInParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePhotoSourcesIn, arg.UserID, arg.StorageKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const ensurePhotoLibrary = `-- name: EnsurePhotoLibrary :one
 
 
 INSERT INTO photo_libraries (user_id) VALUES ($1)
 ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
-RETURNING user_id, version, faces, places, created_at
+RETURNING user_id, version, created_at
 `
 
 // Photos (internal/photos): the index over files, the timeline, the
@@ -184,14 +126,22 @@ RETURNING user_id, version, faces, places, created_at
 func (q *Queries) EnsurePhotoLibrary(ctx context.Context, userID int64) (PhotoLibrary, error) {
 	row := q.db.QueryRow(ctx, ensurePhotoLibrary, userID)
 	var i PhotoLibrary
-	err := row.Scan(
-		&i.UserID,
-		&i.Version,
-		&i.Faces,
-		&i.Places,
-		&i.CreatedAt,
-	)
+	err := row.Scan(&i.UserID, &i.Version, &i.CreatedAt)
 	return i, err
+}
+
+const excludePhotoMount = `-- name: ExcludePhotoMount :exec
+DELETE FROM photo_mounts WHERE user_id = $1 AND storage_key = $2
+`
+
+type ExcludePhotoMountParams struct {
+	UserID     int64
+	StorageKey string
+}
+
+func (q *Queries) ExcludePhotoMount(ctx context.Context, arg ExcludePhotoMountParams) error {
+	_, err := q.db.Exec(ctx, excludePhotoMount, arg.UserID, arg.StorageKey)
+	return err
 }
 
 const finishPhotoStage = `-- name: FinishPhotoStage :exec
@@ -219,36 +169,18 @@ func (q *Queries) FinishPhotoStage(ctx context.Context, arg FinishPhotoStagePara
 	return err
 }
 
-const linkImportedLive = `-- name: LinkImportedLive :many
-UPDATE photo_assets v SET parent_id = f.file_id, role = 'live'
-FROM photo_import_assets f
-WHERE f.live_video = v.file_id AND (f.file_id = ANY($1::bigint[]) OR f.live_video = ANY($1::bigint[]))
-  AND EXISTS (SELECT 1 FROM photo_assets s WHERE s.file_id = f.file_id)
-  AND v.parent_id IS DISTINCT FROM f.file_id
-RETURNING v.file_id
+const includePhotoMount = `-- name: IncludePhotoMount :exec
+INSERT INTO photo_mounts (user_id, storage_key) VALUES ($1, $2) ON CONFLICT DO NOTHING
 `
 
-// A Live Photo the source paired: the video under its still, whether the
-// files carry Apple's identifier or not. Either half may be the one just
-// indexed.
-func (q *Queries) LinkImportedLive(ctx context.Context, ids []int64) ([]int64, error) {
-	rows, err := q.db.Query(ctx, linkImportedLive, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []int64{}
-	for rows.Next() {
-		var file_id int64
-		if err := rows.Scan(&file_id); err != nil {
-			return nil, err
-		}
-		items = append(items, file_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+type IncludePhotoMountParams struct {
+	UserID     int64
+	StorageKey string
+}
+
+func (q *Queries) IncludePhotoMount(ctx context.Context, arg IncludePhotoMountParams) error {
+	_, err := q.db.Exec(ctx, includePhotoMount, arg.UserID, arg.StorageKey)
+	return err
 }
 
 const linkLivePhoto = `-- name: LinkLivePhoto :many
@@ -354,10 +286,21 @@ func (q *Queries) MarkPhotoItems(ctx context.Context, arg MarkPhotoItemsParams) 
 	return result.RowsAffected(), nil
 }
 
-const markPhotoSourceScanned = `-- name: MarkPhotoSourceScanned :exec
-UPDATE photo_sources SET scanned_at = now() WHERE id = $1
+const markPhotoSourceOffline = `-- name: MarkPhotoSourceOffline :exec
+UPDATE photo_sources SET state = 'offline' WHERE id = $1 AND state = 'ok'
 `
 
+// A scan whose storage did not answer.
+func (q *Queries) MarkPhotoSourceOffline(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, markPhotoSourceOffline, id)
+	return err
+}
+
+const markPhotoSourceScanned = `-- name: MarkPhotoSourceScanned :exec
+UPDATE photo_sources SET scanned_at = now(), state = CASE WHEN state = 'offline' THEN 'ok' ELSE state END WHERE id = $1
+`
+
+// A scan that read its storage: the source is answering again.
 func (q *Queries) MarkPhotoSourceScanned(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, markPhotoSourceScanned, id)
 	return err
@@ -463,6 +406,129 @@ func (q *Queries) PhotoAsset(ctx context.Context, fileID int64) (PhotoAsset, err
 		&i.IndexedAt,
 	)
 	return i, err
+}
+
+const photoCatchupChanged = `-- name: PhotoCatchupChanged :many
+SELECT id, change_seq FROM fs_entries
+WHERE storage_key = $1 AND change_seq > $2 AND NOT is_dir AND mime = ANY($3::text[])
+ORDER BY change_seq LIMIT $4::int
+`
+
+type PhotoCatchupChangedParams struct {
+	StorageKey string
+	ChangeSeq  int64
+	Mimes      []string
+	Max        int32
+}
+
+type PhotoCatchupChangedRow struct {
+	ID        int64
+	ChangeSeq int64
+}
+
+// Media files of a storage changed after a change number, in order: the
+// catch-up's next step (fs_entries_feed). Those whose asset is current
+// are skipped by the sync they get.
+func (q *Queries) PhotoCatchupChanged(ctx context.Context, arg PhotoCatchupChangedParams) ([]PhotoCatchupChangedRow, error) {
+	rows, err := q.db.Query(ctx, photoCatchupChanged,
+		arg.StorageKey,
+		arg.ChangeSeq,
+		arg.Mimes,
+		arg.Max,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PhotoCatchupChangedRow{}
+	for rows.Next() {
+		var i PhotoCatchupChangedRow
+		if err := rows.Scan(&i.ID, &i.ChangeSeq); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const photoCatchupHead = `-- name: PhotoCatchupHead :one
+SELECT coalesce(max(change_seq), 0)::bigint FROM fs_entries WHERE storage_key = $1
+`
+
+// The newest change number of a storage (where a new storage's catch-up
+// starts: what came before is the first index's).
+func (q *Queries) PhotoCatchupHead(ctx context.Context, storageKey string) (int64, error) {
+	row := q.db.QueryRow(ctx, photoCatchupHead, storageKey)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const photoCatchupStale = `-- name: PhotoCatchupStale :many
+SELECT e.id FROM fs_entries e
+WHERE e.id = ANY($1::bigint[])
+  AND NOT EXISTS (SELECT 1 FROM photo_assets a WHERE a.file_id = e.id AND a.etag = e.etag)
+  AND NOT EXISTS (SELECT 1 FROM photo_stages st WHERE st.file_id = e.id AND st.stage = 'meta' AND st.state = 'waiting')
+`
+
+// Of those, the ones the index does not have as they are now: no asset
+// of this version, and no meta stage waiting (a write through Hearth
+// placed it already and queued it).
+func (q *Queries) PhotoCatchupStale(ctx context.Context, ids []int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, photoCatchupStale, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const photoCatchupStorages = `-- name: PhotoCatchupStorages :many
+
+SELECT DISTINCT s.storage_key, coalesce(c.seq, 0)::bigint AS seq FROM photo_sources s
+LEFT JOIN photo_catchup c ON c.storage_key = s.storage_key
+WHERE s.state <> 'missing'
+`
+
+type PhotoCatchupStoragesRow struct {
+	StorageKey string
+	Seq        int64
+}
+
+// --------------------------------------------------------------- catch-up --
+// The storages the catch-up follows: those some source shows.
+func (q *Queries) PhotoCatchupStorages(ctx context.Context) ([]PhotoCatchupStoragesRow, error) {
+	rows, err := q.db.Query(ctx, photoCatchupStorages)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PhotoCatchupStoragesRow{}
+	for rows.Next() {
+		var i PhotoCatchupStoragesRow
+		if err := rows.Scan(&i.StorageKey, &i.Seq); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const photoChildren = `-- name: PhotoChildren :many
@@ -574,19 +640,13 @@ func (q *Queries) PhotoItemsOf(ctx context.Context, arg PhotoItemsOfParams) ([]i
 }
 
 const photoLibrary = `-- name: PhotoLibrary :one
-SELECT user_id, version, faces, places, created_at FROM photo_libraries WHERE user_id = $1
+SELECT user_id, version, created_at FROM photo_libraries WHERE user_id = $1
 `
 
 func (q *Queries) PhotoLibrary(ctx context.Context, userID int64) (PhotoLibrary, error) {
 	row := q.db.QueryRow(ctx, photoLibrary, userID)
 	var i PhotoLibrary
-	err := row.Scan(
-		&i.UserID,
-		&i.Version,
-		&i.Faces,
-		&i.Places,
-		&i.CreatedAt,
-	)
+	err := row.Scan(&i.UserID, &i.Version, &i.CreatedAt)
 	return i, err
 }
 
@@ -599,6 +659,33 @@ func (q *Queries) PhotoLibraryVersion(ctx context.Context, userID int64) (int64,
 	var version int64
 	err := row.Scan(&version)
 	return version, err
+}
+
+const photoMountsIncluded = `-- name: PhotoMountsIncluded :many
+
+SELECT storage_key FROM photo_mounts WHERE user_id = $1
+`
+
+// ---------------------------------------------------------------- mounts --
+// The external and network mounts a person shows in their timeline.
+func (q *Queries) PhotoMountsIncluded(ctx context.Context, userID int64) ([]string, error) {
+	rows, err := q.db.Query(ctx, photoMountsIncluded, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var storage_key string
+		if err := rows.Scan(&storage_key); err != nil {
+			return nil, err
+		}
+		items = append(items, storage_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const photoPreparedSpine = `-- name: PhotoPreparedSpine :one
@@ -681,7 +768,7 @@ func (q *Queries) PhotoSources(ctx context.Context, userID int64) ([]PhotoSource
 
 const photoSourcesCovering = `-- name: PhotoSourcesCovering :many
 SELECT id, user_id, path, kind, storage_key, root, state, added_at, scanned_at FROM photo_sources
-WHERE storage_key = $1 AND state = 'ok'
+WHERE storage_key = $1 AND state <> 'missing'
   AND (root = '' OR $2::text = root OR left($2::text, length(root) + 1) = root || '/'
        OR left(root, length($2::text) + 1) = $2::text || '/' OR $2::text = '')
 `
@@ -749,6 +836,66 @@ func (q *Queries) PhotoSpineFavourites(ctx context.Context, arg PhotoSpineFavour
 	items := []PhotoSpineFavouritesRow{}
 	for rows.Next() {
 		var i PhotoSpineFavouritesRow
+		if err := rows.Scan(&i.FileID, &i.Day, &i.Shape); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const photoSpineIn = `-- name: PhotoSpineIn :many
+SELECT i.file_id, (i.taken_local::date - date '1970-01-01')::int AS day, i.shape FROM photo_items i
+JOIN fs_entries e ON e.id = i.file_id
+WHERE i.user_id = $1::bigint AND i.shown
+  AND i.source_id = ANY($2::bigint[])
+  AND CASE $3::text
+        WHEN 'hidden' THEN i.hidden
+        WHEN 'archive' THEN i.archived AND NOT i.hidden
+        WHEN 'favourites' THEN NOT i.hidden AND EXISTS (SELECT 1 FROM favourites f WHERE f.user_id = i.user_id AND f.file_id = i.file_id)
+        WHEN 'videos' THEN i.video AND NOT i.archived AND NOT i.hidden
+        ELSE NOT i.archived AND NOT i.hidden END
+  AND EXISTS (SELECT 1 FROM unnest($4::text[]) WITH ORDINALITY AS a(k, n)
+              JOIN unnest($5::text[]) WITH ORDINALITY AS b(p, n) USING (n)
+              WHERE e.storage_key = a.k AND (b.p = '' OR e.path = b.p OR starts_with(e.path, b.p || '/')))
+ORDER BY i.taken_local DESC, i.file_id DESC
+`
+
+type PhotoSpineInParams struct {
+	UserID  int64
+	Sources []int64
+	View    string
+	Keys    []string
+	Paths   []string
+}
+
+type PhotoSpineInRow struct {
+	FileID int64
+	Day    int32
+	Shape  int16
+}
+
+// Files' Timeline view of one folder: a view of the timeline narrowed to
+// the areas the folder shows (keys and paths in pairs: a storage, and the
+// folder or file of it; path ” is all of it), as listing shows them.
+func (q *Queries) PhotoSpineIn(ctx context.Context, arg PhotoSpineInParams) ([]PhotoSpineInRow, error) {
+	rows, err := q.db.Query(ctx, photoSpineIn,
+		arg.UserID,
+		arg.Sources,
+		arg.View,
+		arg.Keys,
+		arg.Paths,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PhotoSpineInRow{}
+	for rows.Next() {
+		var i PhotoSpineInRow
 		if err := rows.Scan(&i.FileID, &i.Day, &i.Shape); err != nil {
 			return nil, err
 		}
@@ -1052,6 +1199,51 @@ func (q *Queries) RemovePhotoItems(ctx context.Context, ids []int64) error {
 	return err
 }
 
+const savePhotoHeader = `-- name: SavePhotoHeader :exec
+INSERT INTO photo_assets (file_id, kind, mime, taken_at, taken_local, tz_offset, date_source, width, height, orientation, duration_ms)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+ON CONFLICT (file_id) DO UPDATE SET kind = EXCLUDED.kind, mime = EXCLUDED.mime, width = EXCLUDED.width, height = EXCLUDED.height,
+    orientation = EXCLUDED.orientation, duration_ms = EXCLUDED.duration_ms,
+    taken_at = CASE WHEN photo_assets.date_source IN ('import', 'manual') THEN photo_assets.taken_at ELSE EXCLUDED.taken_at END,
+    taken_local = CASE WHEN photo_assets.date_source IN ('import', 'manual') THEN photo_assets.taken_local ELSE EXCLUDED.taken_local END,
+    tz_offset = CASE WHEN photo_assets.date_source IN ('import', 'manual') THEN photo_assets.tz_offset ELSE EXCLUDED.tz_offset END,
+    date_source = CASE WHEN photo_assets.date_source IN ('import', 'manual') THEN photo_assets.date_source ELSE EXCLUDED.date_source END
+`
+
+type SavePhotoHeaderParams struct {
+	FileID      int64
+	Kind        string
+	Mime        string
+	TakenAt     time.Time
+	TakenLocal  time.Time
+	TzOffset    *int16
+	DateSource  string
+	Width       int32
+	Height      int32
+	Orientation int16
+	DurationMs  int32
+}
+
+// What a file's headers say, read when it is written (header.go): its
+// date and size at once, before the meta stage reads the rest. A date an
+// import or a person set (import, manual) stays.
+func (q *Queries) SavePhotoHeader(ctx context.Context, arg SavePhotoHeaderParams) error {
+	_, err := q.db.Exec(ctx, savePhotoHeader,
+		arg.FileID,
+		arg.Kind,
+		arg.Mime,
+		arg.TakenAt,
+		arg.TakenLocal,
+		arg.TzOffset,
+		arg.DateSource,
+		arg.Width,
+		arg.Height,
+		arg.Orientation,
+		arg.DurationMs,
+	)
+	return err
+}
+
 const savePhotoMeta = `-- name: SavePhotoMeta :exec
 UPDATE photo_assets SET etag = $2, kind = $3, mime = $4, sha256 = $5, sha1 = $6, first_sha256 = coalesce(first_sha256, $5),
     taken_at = $7, taken_local = $8, tz_offset = $9, date_source = $10, width = $11, height = $12, orientation = $13,
@@ -1135,6 +1327,21 @@ func (q *Queries) SavePhotoSpine(ctx context.Context, arg SavePhotoSpineParams) 
 	return err
 }
 
+const setPhotoCatchup = `-- name: SetPhotoCatchup :exec
+INSERT INTO photo_catchup (storage_key, seq) VALUES ($1, $2)
+ON CONFLICT (storage_key) DO UPDATE SET seq = greatest(photo_catchup.seq, EXCLUDED.seq)
+`
+
+type SetPhotoCatchupParams struct {
+	StorageKey string
+	Seq        int64
+}
+
+func (q *Queries) SetPhotoCatchup(ctx context.Context, arg SetPhotoCatchupParams) error {
+	_, err := q.db.Exec(ctx, setPhotoCatchup, arg.StorageKey, arg.Seq)
+	return err
+}
+
 const setPhotoItems = `-- name: SetPhotoItems :exec
 WITH want AS (
     SELECT u AS user_id, f AS file_id, s AS source_id
@@ -1207,21 +1414,6 @@ type SetPhotoStagesParams struct {
 // --------------------------------------------------------------- stages --
 func (q *Queries) SetPhotoStages(ctx context.Context, arg SetPhotoStagesParams) error {
 	_, err := q.db.Exec(ctx, setPhotoStages, arg.Ids, arg.Stage)
-	return err
-}
-
-const setPhotoSwitches = `-- name: SetPhotoSwitches :exec
-UPDATE photo_libraries SET faces = $2, places = $3 WHERE user_id = $1
-`
-
-type SetPhotoSwitchesParams struct {
-	UserID int64
-	Faces  *bool
-	Places *bool
-}
-
-func (q *Queries) SetPhotoSwitches(ctx context.Context, arg SetPhotoSwitchesParams) error {
-	_, err := q.db.Exec(ctx, setPhotoSwitches, arg.UserID, arg.Faces, arg.Places)
 	return err
 }
 

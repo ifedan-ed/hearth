@@ -74,6 +74,23 @@ var ErrCrossStorage = fault.Conflict("cross_storage", "That cannot go to another
 // ErrIntoItself refuses moving a folder into itself or below itself.
 var ErrIntoItself = fault.Conflict("into_itself", "A folder cannot be moved into itself")
 
+// ErrOntoParent refuses a move or copy whose target is a folder the
+// source is in. Taking that folder's place (WebDAV's Overwrite, which is
+// the default there) would first remove it with everything in it, the
+// source included: on storage without a trash, for good.
+var ErrOntoParent = fault.Conflict("onto_parent", "Something cannot take the place of a folder it is in")
+
+// under says whether user path p is dir or inside it. "/" holds
+// everything: a test by prefix alone misses it ("/x/" does not start
+// with "//").
+func under(p, dir string) bool {
+	return dir == "/" || p == dir || strings.HasPrefix(p, dir+"/")
+}
+
+// Under is under for the doors that take a target apart themselves
+// (WebDAV's COPY of a folder without its contents); both paths cleaned.
+func Under(p, dir string) bool { return under(p, dir) }
+
 // Move moves or renames. overwrite replaces what is at the target (WebDAV
 // Overwrite: T), which then goes to the trash. The bool answers whether
 // the target's name was free.
@@ -111,8 +128,14 @@ func (s *Service) MoveEntry(ctx context.Context, u User, from, to string, opt Mo
 		}
 		return Done{Node: node(src.m, *e), Row: *e, Unchanged: true}, nil
 	}
-	if strings.HasPrefix(dst.user+"/", src.user+"/") {
+	if under(dst.user, src.user) {
+		// Also the whole tree ("/"): one's own, or the shared folder a
+		// link's visitor sees as its root.
 		return Done{}, ErrIntoItself
+	}
+	if opt.Overwrite && under(src.user, dst.user) {
+		// Without Overwrite the taken name is refused as ever (exists).
+		return Done{}, ErrOntoParent
 	}
 	// Moving the top of a share: it is the recipient's own placement.
 	if src.isMountRoot() {
@@ -155,6 +178,16 @@ func (s *Service) MoveEntry(ctx context.Context, u User, from, to string, opt Mo
 	}
 	if !src.m.perm.Has(PermRead) || !src.m.perm.Has(PermDelete) {
 		return Done{}, noPerm("delete")
+	}
+	// A kept folder neither leaves its place nor has its place taken
+	// (kept.go): asked before the hold, as the keeper reads the files.
+	if err := s.checkKept(ctx, u, src); err != nil {
+		return Done{}, err
+	}
+	if opt.Overwrite || opt.Replace != nil {
+		if err := s.checkKept(ctx, u, dst); err != nil {
+			return Done{}, err
+		}
 	}
 	if err := s.checkE2EEMove(ctx, src, dst, false); err != nil {
 		return Done{}, err
@@ -264,6 +297,10 @@ func (s *Service) MoveEntry(ctx context.Context, u User, from, to string, opt Mo
 			if srcWas, err = h.look(ctx, fullOf(src)); err != nil {
 				return mapStorageErr(err)
 			} else if srcWas == nil {
+				// Gone, unless it is the store that is gone (storemark.go).
+				if err := s.storeThere(ctx, src.m.key); err != nil {
+					return err
+				}
 				if _, err := h.forget(ctx, src.m.key, src.inner, se); err != nil {
 					return err
 				}
@@ -273,6 +310,9 @@ func (s *Service) MoveEntry(ctx context.Context, u User, from, to string, opt Mo
 				if occWas, err = h.look(ctx, fullOf(dst)); err != nil {
 					return mapStorageErr(err)
 				} else if occWas == nil {
+					if err := s.storeThere(ctx, dst.m.key); err != nil {
+						return err
+					}
 					if _, err := h.forget(ctx, dst.m.key, dst.inner, occupant); err != nil {
 						return err
 					}

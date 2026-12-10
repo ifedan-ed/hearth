@@ -124,6 +124,25 @@ VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *;
 -- name: ListSigners :many
 SELECT * FROM sign_signers WHERE request_id = $1 ORDER BY position;
 
+-- name: SignersOutOfTheWay :exec
+-- Making room at a position in the order (a signer added late): everyone
+-- from there on moves to a negative place first, as the request's
+-- (request, position) key is checked row by row, then SignersBackOneLater
+-- puts them back one later.
+UPDATE sign_signers SET position = -(position + 1) WHERE request_id = $1 AND position >= $2;
+
+-- name: SignersBackOneLater :exec
+UPDATE sign_signers SET position = -position WHERE request_id = $1 AND position < 0;
+
+-- name: AssignPlaceholder :execrows
+-- A placeholder signer (status unassigned) given to a person; their turn
+-- is worked out by the caller.
+UPDATE sign_signers SET user_id = $2, name = $3, email = $4, verify_method = $5, status = 'waiting'
+WHERE id = $1 AND status = 'unassigned';
+
+-- name: DeletePlaceholder :execrows
+DELETE FROM sign_signers WHERE id = $1 AND status = 'unassigned';
+
 -- name: SignerByToken :one
 SELECT * FROM sign_signers WHERE token_hash = $1;
 
@@ -142,8 +161,8 @@ UPDATE sign_signers SET token_hash = $2 WHERE id = $1;
 UPDATE sign_signers SET last_reminded_at = now() WHERE id = $1;
 
 -- name: AddSignField :one
-INSERT INTO sign_fields (request_id, signer_id, kind, page, x, y, w, h, label)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *;
+INSERT INTO sign_fields (request_id, signer_id, kind, page, x, y, w, h, label, rules)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *;
 
 -- name: ListSignFields :many
 SELECT * FROM sign_fields WHERE request_id = $1 ORDER BY signer_id, page, id;
@@ -181,7 +200,7 @@ INSERT INTO signing_settings DEFAULT VALUES ON CONFLICT (id) DO NOTHING;
 
 -- name: SetSigningSettings :one
 UPDATE signing_settings SET disclosure = $1, archive = $2, keep_completed_days = $3, keep_closed_days = $4,
-    keep_evidence_days = $5, qtsp_url = $6, qtsp_client_id = $7, qtsp_secret_sealed = $8, updated_at = now()
+    keep_evidence_days = $5, qtsp_url = $6, qtsp_client_id = $7, qtsp_secret_sealed = $8, mail_wording = $9, updated_at = now()
 WHERE id RETURNING *;
 
 -- name: AddDisclosure :exec

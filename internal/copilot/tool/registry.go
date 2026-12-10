@@ -29,6 +29,12 @@ type Module struct {
 	// (sending mail, editing files, the web, the literature) wait behind
 	// one small tool, load_tools, that names the groups in a line each.
 	OnDemand *OnDemand
+	// Reach are the person's areas (areas.go) the services this module
+	// was given can reach: every one of its tools must say how it stands
+	// to each (Tool.Areas), or the registry refuses to start. Set where
+	// the modules are listed, from the services themselves
+	// (internal/copilot/tools, All), never by hand.
+	Reach []string
 }
 
 // OnDemand says how a module offered on demand is found.
@@ -63,14 +69,24 @@ type Registry struct {
 	// sent with every turn stays byte-for-byte the same, so providers'
 	// prompt caches keep hitting (C7).
 	wire map[string]llm.Tool
+	// whole are, for each tool that is nothing without one of the
+	// person's areas (Areas: Whole), the settings that say the area is
+	// off (PersonOff), and the area each stands for: made once, so the
+	// check on every offer and call is a map lookup per area.
+	whole map[string][]areaKey
 }
+
+// areaKey is one area a tool needs, with the setting that switches it
+// off.
+type areaKey struct{ area, setting string }
 
 // NewRegistry checks every module's tools (Validate) and holds them.
 // Any problem in any tool is returned, all at once, so a missing
 // permission check or a repeated name stops the server from starting
 // rather than reaching a person.
 func NewRegistry(mods ...Module) (*Registry, error) {
-	r := &Registry{byName: map[string]*Tool{}, group: map[string]string{}, wire: map[string]llm.Tool{}, hints: map[string]*regexp.Regexp{}}
+	r := &Registry{byName: map[string]*Tool{}, group: map[string]string{}, wire: map[string]llm.Tool{}, hints: map[string]*regexp.Regexp{},
+		whole: map[string][]areaKey{}}
 	var errs []error
 	var lines []string
 	for _, m := range mods {
@@ -99,6 +115,17 @@ func NewRegistry(mods ...Module) (*Registry, error) {
 			if _, dup := r.byName[t.Name]; dup {
 				errs = append(errs, fmt.Errorf("tool %q: registered twice (modules %s and %s)", t.Name, r.group[t.Name], m.Name))
 				continue
+			}
+			if err := checkAreas(t, m.Reach); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			// In the settings' order, so a refusal names the same switch
+			// every time.
+			for _, a := range AllAreas {
+				if t.Areas[a] == Whole {
+					r.whole[t.Name] = append(r.whole[t.Name], areaKey{area: a, setting: PersonOff(a)})
+				}
 			}
 			r.byName[t.Name], r.group[t.Name] = t, m.Name
 			r.order = append(r.order, t)
@@ -143,19 +170,33 @@ func (r *Registry) loader(lines []string) *Tool {
 		Parallel: true, Timeout: 5 * time.Second, MaxResult: 4000,
 		Label: func(Args) string { return "Getting more tools" },
 		Quiet: true,
+		// Its result names tools, in Hearth's own words.
+		Fixed: true,
 		Run: func(_ context.Context, c *Call) (Result, error) {
 			var names []string
+			kept := "" // the first area that keeps a tool of these groups out
 			for _, g := range c.Args.Strs("groups") {
 				if !slices.Contains(r.onDemand, g) {
 					return Result{}, Refuse("no group " + g + "; the groups are " + strings.Join(r.onDemand, ", "))
 				}
 				for _, t := range r.order {
-					if r.group[t.Name] == g && r.usable(t, c.Settings) {
+					if r.group[t.Name] != g {
+						continue
+					}
+					if r.usable(t, c.Settings) {
 						names = append(names, t.Name)
+					} else if a := r.areaOff(t.Name, c.Settings); a != "" && kept == "" {
+						kept = a
 					}
 				}
 			}
 			if len(names) == 0 {
+				// Nothing to load because of one of the person's switches:
+				// said, so the model can tell them why and looks for no
+				// other way in.
+				if kept != "" {
+					return Result{}, SwitchedOff(kept)
+				}
 				return Result{}, Refuse("none of these tools can be used on this server now")
 			}
 			return Result{Text: "Loaded: " + strings.Join(names, ", ") + ". Call them now.", Note: Count(len(names), "tool")}, nil
@@ -233,20 +274,59 @@ func (r *Registry) Offered(name string, settings map[string]string) (*Tool, bool
 	return t, true
 }
 
-// usable: a tool's service is there, its admin setting is filled, and
-// the person has not kept the Copilot out of its module (Off).
+// usable: a tool's service is there, its admin setting is filled, its
+// module is not switched off (Off: the memory), and none of the person's
+// areas it is nothing without (Areas: Whole) is switched off. It runs
+// for every tool of every offer and for every call, so it asks nothing:
+// map lookups only.
 func (r *Registry) usable(t *Tool, settings map[string]string) bool {
-	return (t.Needs == nil || t.Needs()) && (t.Setting == "" || settings[t.Setting] != "") && settings[Off(r.group[t.Name])] == ""
+	if t.Needs != nil && !t.Needs() || t.Setting != "" && settings[t.Setting] == "" || settings[Off(r.group[t.Name])] != "" {
+		return false
+	}
+	return r.areaOff(t.Name, settings) == ""
+}
+
+// AreaOff is the first of the person's areas a tool is nothing without
+// (Areas: Whole) that is switched off in these settings ("" when none
+// is, or there is no such tool): why a tool is not offered, asked of
+// the registry rather than read from a refusal's words.
+func (r *Registry) AreaOff(name string, settings map[string]string) string {
+	return r.areaOff(name, settings)
+}
+
+// areaOff is AreaOff for a tool known to the registry.
+func (r *Registry) areaOff(name string, settings map[string]string) string {
+	for _, k := range r.whole[name] {
+		if settings[k.setting] != "" {
+			return k.area
+		}
+	}
+	return ""
+}
+
+// NotOffered is what the model is told when it calls a tool that cannot
+// be called now: a tool kept out by one of the person's switches says
+// which (so the model can tell the person, and does not look for another
+// way in), anything else that there is no such tool.
+func (r *Registry) NotOffered(name string, settings map[string]string) string {
+	if _, ok := r.byName[name]; ok {
+		if a := r.areaOff(name, settings); a != "" {
+			return "Could not: " + switchedOff(a) + "."
+		}
+	}
+	return "Could not: there is no tool " + name + "."
 }
 
 // Off is the turn's setting that keeps a module's tools from a person
-// who switched the Copilot's use of it off (Settings, Copilot): set, the
-// module is not offered, loaded or run.
+// who switched it off as a whole (the memory; the index's search with
+// every area off): set, the module is not
+// offered, loaded or run. The person's four areas are not switched by
+// module but by what each tool reaches (PersonOff, areas.go).
 func Off(module string) string { return "off:" + module }
 
-// PersonOff is the turn's setting saying a person keeps the Copilot out
-// of one of their areas ("files", "notes"), for a tool that reaches
-// several (the content index's search narrows its kinds).
+// PersonOff is the turn's setting saying a person, or their
+// organisation's policy, keeps the Copilot out of one of their areas
+// (AreaMail, AreaFiles, AreaCalendar, AreaNotes).
 func PersonOff(area string) string { return "person-off:" + area }
 
 // Offer is what one turn offers: the tools whose Needs are met, as the

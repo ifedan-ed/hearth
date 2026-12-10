@@ -8,6 +8,7 @@
 #   scripts/test-imap.sh               the package's tests
 #   scripts/test-imap.sh -run Watch    anything `go test` takes
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
 dc=hearth-imaptest-dc-$$

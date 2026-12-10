@@ -14,6 +14,7 @@ import { ask, Button, ErrorText, toast } from '../../ui/ui'
 import { filesApi, urls, type Item } from './fapi'
 import { decodeText, encodeText, type FileText } from './markdown/refs'
 import { join, parent, uniqueName } from './paths'
+import { holdPage } from '../../lib/stale'
 
 // Loaded is the file as last read or saved: its text and the version
 // (ETag) a save must still find.
@@ -154,12 +155,7 @@ export function useTextFile({ item, items, onOpen, mime, onClose }: { item: Item
     return () => { document.body.style.overflow = '' }
   }, [])
   // Leaving the page with unsaved changes asks the browser's question.
-  useEffect(() => {
-    if (!dirty) return
-    const k = (e: BeforeUnloadEvent) => e.preventDefault()
-    addEventListener('beforeunload', k)
-    return () => removeEventListener('beforeunload', k)
-  }, [dirty])
+  useEffect(() => (dirty ? holdPage(() => true, true) : undefined), [dirty])
 
   return { file, unreadable, error, setError, editing, setEditing, draft, setDraft, setDraftQuiet, saving, conflict, dirty, leave, save, keepBoth, takeTheirs, startEditing }
 }

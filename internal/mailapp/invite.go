@@ -16,6 +16,7 @@ import (
 
 	"hearth/internal/fault"
 	"hearth/internal/jmap"
+	"hearth/internal/jobs"
 	hmail "hearth/internal/mail"
 	"hearth/internal/pim"
 	"hearth/internal/pim/sched"
@@ -351,6 +352,29 @@ func (s *Service) ApplyReply(ctx context.Context, u User, account int64, blobID 
 	}
 	_, _, err = s.pim.PutObject(ctx, u.pim(), coll, obj.URI, data, pim.Put{IfMatch: obj.ETag, Origin: sched.OriginDelivered})
 	return "updated", err
+}
+
+// SendOwn sends a calendar mail Hearth Calendar wrote (an invitation,
+// a cancellation, an answer: internal/pim/sched) from the person's own
+// mailbox whose address is from: as them, DKIM-signed for their domain
+// by the mail server, with a copy in their Sent folder. A mailbox that is
+// not connected, or needs signing in again, is a lasting failure (the
+// scheduler then tells them); anything else is retried.
+func (s *Service) SendOwn(ctx context.Context, userID int64, from string, raw []byte) error {
+	list, err := s.Accounts(ctx, User{ID: userID})
+	if err != nil {
+		return err
+	}
+	for _, a := range list {
+		if !a.Native || pim.FoldAddress(a.Username) != pim.FoldAddress(from) {
+			continue
+		}
+		if a.NeedsSignIn {
+			return jobs.Permanent(ErrNeedsSignIn)
+		}
+		return s.sendRaw(ctx, a, raw, from)
+	}
+	return jobs.Permanent(fmt.Errorf("mail: %s is not connected", from))
 }
 
 // sendRaw sends a complete message from an account: uploaded, imported

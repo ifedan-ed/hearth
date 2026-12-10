@@ -97,7 +97,7 @@ function VoiceList({ room }: { room: number }) {
 }
 
 // Section is one heading that opens in place.
-function Section({ title, children }: { title: string; children: () => React.ReactNode }) {
+export function Section({ title, children }: { title: string; children: () => React.ReactNode }) {
   const [open, setOpen] = useState(false)
   return (
     <section className="talk-details-section">

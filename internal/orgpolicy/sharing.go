@@ -21,6 +21,10 @@ type Sharing struct {
 	// NoLinks: no public links (file links, links by mail, Tables',
 	// Forms' and Spaces' links).
 	NoLinks bool `json:"noLinks,omitempty"`
+	// NoPublish: no space, wiki or page published to the web (Spaces'
+	// public links, internal/spaces publish.go); file links stay as
+	// NoLinks says. NoLinks stops these too.
+	NoPublish bool `json:"noPublish,omitempty"`
 	// LinkPassword: every link has a password.
 	LinkPassword bool `json:"linkPassword,omitempty"`
 	// LinkDays: every link ends within this many days of being made; 0
@@ -47,7 +51,7 @@ type Sharing struct {
 // stricter is the stricter of two sharing policies: any switch on wins,
 // the shorter limit of days.
 func (a Sharing) stricter(b Sharing) Sharing {
-	return Sharing{NoLinks: a.NoLinks || b.NoLinks, LinkPassword: a.LinkPassword || b.LinkPassword,
+	return Sharing{NoLinks: a.NoLinks || b.NoLinks, NoPublish: a.NoPublish || b.NoPublish, LinkPassword: a.LinkPassword || b.LinkPassword,
 		LinkDays: shortest(a.LinkDays, b.LinkDays), NoFederation: a.NoFederation || b.NoFederation, NoGuests: a.NoGuests || b.NoGuests,
 		WatermarkLinks: a.WatermarkLinks || b.WatermarkLinks, WatermarkViews: a.WatermarkViews || b.WatermarkViews,
 		WatermarkOffice: a.WatermarkOffice || b.WatermarkOffice}
@@ -60,11 +64,17 @@ func (a Sharing) OfficeMarked() bool {
 }
 
 // limitsLinks says whether the policy can stop a link.
-func (a Sharing) limitsLinks() bool { return a.NoLinks || a.LinkPassword || a.LinkDays > 0 }
+func (a Sharing) limitsLinks() bool {
+	return a.NoLinks || a.NoPublish || a.LinkPassword || a.LinkDays > 0
+}
+
+// Publishes says whether the people may publish spaces to the web.
+func (a Sharing) Publishes() bool { return !a.NoLinks && !a.NoPublish }
 
 // Refusals of the sharing policy.
 var (
 	ErrNoLinks      = fault.New(403, "links_off", "Your organisation does not allow public links")
+	ErrNoPublish    = fault.New(403, "publish_off", "Your organisation does not allow publishing to the web")
 	ErrLinkPassword = fault.Invalid("link_password_required", "Your organisation requires a password for links")
 	ErrLinkEnd      = fault.Invalid("link_end_required", "Your organisation requires links to end sooner")
 	ErrNoGuests     = fault.New(403, "guests_off", "Your organisation does not allow sharing with people outside")

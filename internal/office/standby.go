@@ -77,7 +77,9 @@ func (s *Service) StandbyFor(ctx context.Context, person store.User, in StandbyR
 		return Standby{}, err
 	}
 	dark := pers.Theme == "dark" || pers.Theme == "hearth" && in.Dark
-	cfg, err := s.docsAPIConfig(ctx, set, pers, &person, dark, false, "")
+	// Not the app's look: the name setting does not decide which
+	// application loads, and the open's own settings replace these.
+	cfg, err := s.docsAPIConfig(ctx, set, pers, &person, look{dark: dark})
 	if err != nil {
 		return Standby{}, err
 	}

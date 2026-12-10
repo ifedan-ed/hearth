@@ -1,0 +1,86 @@
+package pim
+
+// An event's Talk meeting (internal/talk meetings.go; docs/decisions.md,
+// "Talk meetings for events and bookings"). The event names its meeting
+// by the link's token in PropTalkMeeting, kept by calendar apps as any
+// X- property; the link itself is in its location, its address and a
+// line of its description, so invitations carry it to people anywhere.
+// The calendar knows nothing more of Talk: making, moving and ending the
+// meeting is done by its callers (the web's event routes, Appointments)
+// and by a hook on calendar changes (internal/app talkmeetings.go).
+
+import (
+	"strings"
+
+	"github.com/emersion/go-ical"
+)
+
+// PropTalkMeeting holds an event's meeting token.
+const PropTalkMeeting = "X-HEARTH-TALK-MEETING"
+
+// MeetingNew in Event.TalkMeeting asks the web's event routes to make a
+// meeting for the event being saved.
+const MeetingNew = "new"
+
+// MeetingLine is the description's line with a meeting's link.
+func MeetingLine(link string) string { return "Join the Talk meeting: " + link }
+
+// MeetingOf reads a stored event's meeting token (its series' or one
+// event's, not an override's) and whether the event is cancelled as a
+// whole. One substring test for every event without a meeting.
+func MeetingOf(data string) (token string, cancelled bool) {
+	if !strings.Contains(data, PropTalkMeeting) {
+		return "", false
+	}
+	cal, err := ParseICS([]byte(data))
+	if err != nil {
+		return "", false
+	}
+	for _, c := range cal.Children {
+		if c.Name != ical.CompEvent || c.Props.Get(ical.PropRecurrenceID) != nil {
+			continue
+		}
+		return text(c, PropTalkMeeting), strings.EqualFold(text(c, ical.PropStatus), "CANCELLED")
+	}
+	return "", false
+}
+
+// WithMeetingLink is the event naming its new meeting: the token, and the
+// link where invitations show it (the location and address when they are
+// empty, and a line of the description).
+func WithMeetingLink(e Event, token, link string) Event {
+	e.TalkMeeting = token
+	if e.URL == "" {
+		e.URL = link
+	}
+	if strings.TrimSpace(e.Location) == "" {
+		e.Location = link
+	}
+	if !strings.Contains(e.Description, link) {
+		if d := strings.TrimRight(e.Description, "\n "); d != "" {
+			e.Description = d + "\n\n" + MeetingLine(link)
+		} else {
+			e.Description = MeetingLine(link)
+		}
+	}
+	return e
+}
+
+// WithoutMeetingLink takes a meeting's link out of the event again (the
+// switch turned off): the token, the description's line, and the
+// location and address where they are the link itself. What the person
+// wrote around them stays.
+func WithoutMeetingLink(e Event, link string) Event {
+	e.TalkMeeting = ""
+	if e.URL == link {
+		e.URL = ""
+	}
+	if strings.TrimSpace(e.Location) == link {
+		e.Location = ""
+	}
+	if line := MeetingLine(link); strings.Contains(e.Description, line) {
+		d := strings.Replace(e.Description, line, "", 1)
+		e.Description = strings.TrimSpace(strings.ReplaceAll(d, "\n\n\n", "\n\n"))
+	}
+	return e
+}

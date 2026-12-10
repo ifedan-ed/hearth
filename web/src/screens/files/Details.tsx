@@ -5,7 +5,7 @@
 // Signatures, Picture, PDF; shell/modules.ts, fileActions.details).
 //
 // Each section is a header that opens and closes in place, as the details
-// panes of Dropbox and OneDrive work, instead of Nextcloud's row of six or
+// panes of Dropbox and OneDrive work, instead of a row of six or
 // more icon tabs squeezed into the sidebar's width (docs/design.md,
 // "Details pane"): every name stays readable at any width, several can be
 // open at once, and a closed section costs nothing, because its code and
@@ -15,7 +15,7 @@ import { Suspense, useEffect, useId, useRef, useState } from 'react'
 import { currentBoot } from '../../lib/boot'
 import { when } from '../../lib/format'
 import { useBackCloses } from '../../lib/viewport'
-import { type DetailSection } from '../../shell/modules'
+import { type DetailSection, type Registry } from '../../shell/modules'
 import { useRegistry } from '../../shell/registry'
 import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
@@ -48,10 +48,29 @@ function rememberOpen(ids: string[]) {
   }
 }
 
+// CONVERSATION are the sections where people talk about a file (Files'
+// Comments, Talk's Chat); KEEP_THEIR_OWN the openers that keep a file's
+// comments and chat inside the file (Office: the editor's own, on the
+// text, seen live by every co-editor; docs/decisions.md, 2026-12-02,
+// "One place to talk about an Office document"). Both are named here,
+// not as flags on the registrations, which are on the first page (it
+// sits at its ceiling).
+const CONVERSATION = new Set(['comments', 'chat'])
+const KEEP_THEIR_OWN = new Set(['office'])
+
+// paneSections are the sections the pane shows for an item: those that
+// accept it, without the conversation ones when the app that opens it
+// keeps its own.
+export function paneSections(registry: Registry, item: Item): DetailSection[] {
+  const opener = item.isDir ? undefined : registry.openWith(item)?.id
+  const own = !!opener && KEEP_THEIR_OWN.has(opener)
+  return registry.detailSections(item).filter((s) => !(own && CONVERSATION.has(s.id)))
+}
+
 // Details is the pane. section, when given, is opened and scrolled to
 // (a row's Share button opens the pane at Sharing; Notes at Versions).
 export function Details({ item, section, onClose, onChanged }: { item: Item; section?: string; onClose: () => void; onChanged: () => void }) {
-  const sections = useRegistry().detailSections(item)
+  const sections = paneSections(useRegistry(), item)
   const [open, setOpen] = useState<string[]>(() => {
     const ids = rememberedOpen()
     return section && !ids.includes(section) ? [...ids, section] : ids

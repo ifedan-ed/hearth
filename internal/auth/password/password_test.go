@@ -42,7 +42,7 @@ func TestWeakerParamsAskForRehash(t *testing.T) {
 	}
 }
 
-// Hashes written by PHP 8.4's password_hash, the function Nextcloud calls
+// Hashes written by PHP 8.4's password_hash
 // (made for this test; the password is "correct horse").
 const (
 	ncArgon2id   = "3|$argon2id$v=19$m=65536,t=4,p=1$VmhrLkdVUVIuTTZBUS8zWA$mezyIuEqNqMNexbDjZ06hr3uQV/IWROjlBotf6wu4Ps"
@@ -54,7 +54,7 @@ const (
 	ncBcryptLong = "1|$2y$04$0jQDdU24Yh1Lopzdd/veL.6bvcIEduQuBX7cFuoDtlzhXNJF.nQku"
 )
 
-func TestNextcloudFormats(t *testing.T) {
+func TestPHPHashFormats(t *testing.T) {
 	h := NewHasher(DefaultParams, 2, "legacysalt123")
 	for name, stored := range map[string]string{
 		"argon2id": ncArgon2id, "argon2i": ncArgon2i, "bcrypt": ncBcrypt,
@@ -102,15 +102,15 @@ func TestMalformedHashesAreErrors(t *testing.T) {
 	}
 }
 
-// TestLiveNextcloudHashes reads real stored hashes, one per line, from the
-// file TEST_NEXTCLOUD_HASHES_FILE (taken read-only from a Nextcloud's
+// TestLivePHPHashes reads real stored hashes, one per line, from the
+// file TEST_PHP_HASHES_FILE (taken read-only from a PHP server's
 // oc_users and deleted after the run; never committed). Without knowing the
 // passwords it can still prove each one parses: a wrong password must give
 // "no match", never ErrUnknownFormat. Skipped when the file is not given.
-func TestLiveNextcloudHashes(t *testing.T) {
-	path := os.Getenv("TEST_NEXTCLOUD_HASHES_FILE")
+func TestLivePHPHashes(t *testing.T) {
+	path := os.Getenv("TEST_PHP_HASHES_FILE")
 	if path == "" {
-		t.Skip("TEST_NEXTCLOUD_HASHES_FILE not set")
+		t.Skip("TEST_PHP_HASHES_FILE not set")
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -127,4 +127,44 @@ func TestLiveNextcloudHashes(t *testing.T) {
 		n++
 	}
 	t.Logf("%d live hashes parsed", n)
+}
+
+// A mail password imported from Hearth Mail (internal/auth importedmail.go):
+// the hash its own hasher writes (Argon2::default(): m=19456, t=2, p=1,
+// 16-byte salt, 32-byte key), taken from the Stalwart 0.16.27 export kept
+// as a fixture in Hearth Mail (tests/resources/import-0.16.27; the admin
+// account, password from admin.json). Hearth checks it as it stands, and
+// asks for it to be rehashed (its cost is below Hearth's own).
+const (
+	mailServerHash     = "$argon2id$v=19$m=19456,t=2,p=1$Fe/uxFHlRCJlMf7+IMsIKQ$a6wSwgegzbPTXAFHDuMTGUJyVZQPCcdZfkvC57Eq568"
+	mailServerPassword = "wZoDr0W3jv30PGK3" // gitleaks:allow: the throwaway test server's made-up admin password
+)
+
+func TestMailServerArgon2id(t *testing.T) {
+	h := NewHasher(DefaultParams, 1, "")
+	if !IsArgon2id(mailServerHash) {
+		t.Fatal("the mail server's own Argon2id hash is not taken for one")
+	}
+	if ok, rehash, err := h.Verify(mailServerPassword, mailServerHash); !ok || !rehash || err != nil {
+		t.Fatalf("its password: ok=%v rehash=%v err=%v", ok, rehash, err)
+	}
+	if ok, _, err := h.Verify(mailServerPassword+" ", mailServerHash); ok || err != nil {
+		t.Fatalf("another password: ok=%v err=%v", ok, err)
+	}
+	// Only well-formed argon2id within the bounds Verify accepts: what the
+	// import refuses instead of storing.
+	for name, s := range map[string]string{
+		"argon2i":         ncArgon2i[2:],
+		"bcrypt":          "$2y$10$ZYaeo60T3pUbPpEKdToGTetjD5x8OsUsBSC1ml9QTLDK0oKVEpjoi",
+		"sha512-crypt":    "$6$rounds=5000$saltsalt$abc",
+		"plain":           mailServerPassword,
+		"too much memory": strings.Replace(mailServerHash, "m=19456", "m=4194304", 1),
+		"short key":       "$argon2id$v=19$m=19456,t=2,p=1$Fe/uxFHlRCJlMf7+IMsIKQ$a6wSwgegzbPTXA",
+		"old version":     strings.Replace(mailServerHash, "v=19", "v=16", 1),
+		"empty":           "",
+	} {
+		if IsArgon2id(s) {
+			t.Errorf("%s taken for an argon2id hash", name)
+		}
+	}
 }

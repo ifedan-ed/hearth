@@ -1,6 +1,7 @@
 // The mail screen's left column (docs/design.md, "Mail: mailboxes"):
 // New message; Mailboxes, a short list of All mailboxes, each mailbox
-// (the native one first, as the server lists them) and Add mailbox; then
+// (the native one first, as the server lists them; a member's group
+// mailboxes after the mailbox they are reached through) and Add mailbox; then
 // the folders once, for what is selected there: the combined folders for
 // All mailboxes, or the selected mailbox's own folders. A mailbox that is
 // signed out or cannot be reached says so under its row and leaves the
@@ -13,7 +14,7 @@ import { compose } from './core/composer'
 import { describeIndex, indexStatus } from './core/indexStatus'
 import { mailboxLabel, orderMailboxes } from './core/mailboxes'
 import { POLICY_OFF } from './core/accounts'
-import { connectedAccounts, state, type MailAccount } from './core/state'
+import { connectedAccounts, ownAccounts, ownMailboxes, state, type MailAccount } from './core/state'
 import { openMailbox, openUnified, roleMailbox, selectedScope } from './core/store'
 import { COMBINED, inboxUnreadOf, mailboxName, selectMailbox } from './core/selection'
 import { connectUrl } from './core/api'
@@ -33,7 +34,7 @@ function countFor(role: string | null, unread: number, total: number): number {
 /** Unread across inboxes; how many drafts across Drafts; nothing elsewhere. */
 function combinedCount(role: string): number {
   if (role !== 'inbox' && role !== 'drafts') return 0
-  return connectedAccounts().reduce((n, a) => {
+  return ownAccounts().reduce((n, a) => {
     const m = roleMailbox(a.id, role)
     return n + (m ? (role === 'drafts' ? m.totalEmails : m.unreadEmails) : 0)
   }, 0)
@@ -50,9 +51,10 @@ export function Sidebar() {
     fn()
   }
   const scope = selectedScope()
-  const several = state.accounts.length > 1
+  // All mailboxes is the person's own mailboxes together; group mailboxes are opened one at a time.
+  const several = ownMailboxes().length > 1
   const selected = scope === 'all' ? null : state.accounts.find((a) => a.id === scope) ?? null
-  const totalUnread = connectedAccounts().reduce((n, a) => n + inboxUnreadOf(a), 0)
+  const totalUnread = ownAccounts().reduce((n, a) => n + inboxUnreadOf(a), 0)
   return (
     <AppNavigation label="Folders"
       top={
@@ -64,7 +66,7 @@ export function Sidebar() {
       <section className="mail-boxes" aria-label="Mailboxes">
         <NavCaption title="Mailboxes" />
         {several && (
-          <NavItem name="All mailboxes" lead={<StackedDots colours={state.accounts.map((a) => a.colour)} />} className="strong-count"
+          <NavItem name="All mailboxes" lead={<StackedDots colours={ownMailboxes().map((a) => a.colour)} />} className="strong-count"
             active={!settings && scope === 'all'} count={totalUnread > 0 ? count(totalUnread) : undefined} onClick={() => go(() => void selectMailbox('all'))} />
         )}
         {state.accounts.map((a) => <MailboxRow key={a.id} a={a} active={!settings && scope === a.id} go={go} />)}
@@ -73,7 +75,7 @@ export function Sidebar() {
       <section className="mail-folders" aria-label="Folders">
         <NavCaption title="Folders" />
         {selected ? <MailboxFolders a={selected} settings={settings} go={go} /> : COMBINED
-          .filter(({ role }) => role === 'starred' || connectedAccounts().some((a) => roleMailbox(a.id, role)))
+          .filter(({ role }) => role === 'starred' || ownAccounts().some((a) => roleMailbox(a.id, role)))
           .map((c) => {
             const n = combinedCount(c.role)
             return (
@@ -102,7 +104,7 @@ function MailboxRow({ a, active, go }: { a: MailAccount, active: boolean, go: (f
       {!a.connected && (
         <div className="mail-problem">
           <span title={a.error}><Icon name="alert" size={15} />{a.needsSignIn ? 'Signed out' : a.error === POLICY_OFF ? 'Switched off' : 'Not reachable'}</span>
-          {a.needsSignIn && (a.auth === 'oauth'
+          {a.needsSignIn && !a.owned && (a.auth === 'oauth'
             ? <a className="btn" href={connectUrl({ address: a.username, provider: a.provider })}>Sign in</a>
             : <Link className="btn" href="/mail/settings">Sign in</Link>)}
         </div>

@@ -27,3 +27,13 @@ func TestPeopleBlockNames(t *testing.T) {
 		}
 	}
 }
+
+// A page's emoji is one emoji, never words or markup.
+func TestCleanIcon(t *testing.T) {
+	for icon, ok := range map[string]bool{"": true, "🚀": true, "📘": true, "👍🏽": true, "🇳🇬": true, "❤️": true, "👩‍💻": true,
+		"a": false, "abc": false, "<b>": false, "🚀🚀🚀🚀🚀": false, "1": false, "一": false} {
+		if _, err := cleanIcon(icon); (err == nil) != ok {
+			t.Errorf("%q: %v", icon, err)
+		}
+	}
+}

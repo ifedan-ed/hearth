@@ -5,24 +5,10 @@
 // sees only Shared, With you. Needs the throwaway mail server
 // (MAIL_TEST_DOVECOT=1, E2E_SMTP); skipped without it. Screenshots
 // guest-*.
-import { execFileSync } from 'node:child_process'
 import { expect, test } from '@playwright/test'
 import { api, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
+import { mailOn, newest } from './mailbox'
 
-const imap = process.env.MAIL_TEST_DOVECOT_IMAP ?? ''
-const mailOn = !!process.env.E2E_SMTP && !!imap
-
-// newest is the newest mail in a test mailbox (any address signs in to
-// the throwaway Dovecot with "pass") whose subject matches, or "".
-function newest(addr: string, subject: RegExp): string {
-  const list = execFileSync('curl', ['-s', `imap://${imap}/INBOX`, '-u', `${addr}:pass`, '-X', 'SEARCH ALL'], { encoding: 'utf8' })
-  for (const id of (list.match(/\d+/g) ?? []).reverse()) {
-    const msg = execFileSync('curl', ['-s', `imap://${imap}/INBOX;MAILINDEX=${id}`, '-u', `${addr}:pass`], { encoding: 'utf8' })
-    const subj = msg.match(/^Subject: (.*)$/m)?.[1] ?? ''
-    if (subject.test(subj)) return msg
-  }
-  return ''
-}
 
 test('a guest invited by address signs in with a mailed code', async ({ page, browser, baseURL }, info) => {
   test.skip(!mailOn, 'needs the throwaway mail server (MAIL_TEST_DOVECOT=1)')
@@ -100,7 +86,7 @@ test('a sign-in link comes back where the sign-in began', async ({ page, browser
   }
   const ask = async (p: typeof page) => {
     await p.goto('/')
-    await p.getByRole('button', { name: 'Sign in with a code' }).click()
+    await p.getByRole('button', { name: 'Guest sign in' }).click()
     await p.getByLabel('Email').fill(guest)
     await p.getByRole('button', { name: 'Send code' }).click()
     await expect(p.getByLabel('Code')).toBeVisible()

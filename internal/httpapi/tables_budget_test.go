@@ -19,7 +19,7 @@ import (
 // window filtered on two columns and sorted on a third (and one most rows
 // pass), search over every value, and the first window with its total.
 // Held without the race detector only: TEST_NO_RACE=1 scripts/test.sh, or
-// DELLRUN_NO_RACE=1 dellrun (performance.md, "Tables at scale"). Loading
+// RUNNER_NO_RACE=1 the test runner (performance.md, "Tables at scale"). Loading
 // takes about 15 s; -short leaves it out.
 func TestTablesBudgets(t *testing.T) {
 	if testing.Short() {
@@ -62,7 +62,7 @@ func TestTablesBudgets(t *testing.T) {
 		{"filtered on two columns, sorted on a third, with the total", fmt.Sprintf("%s&view=%d", list, view), 150 * time.Millisecond},
 		{"search over every value", list + "&q=harbor&offset=200", 100 * time.Millisecond},
 		// Most rows pass the filters, then a sort of their JSON values:
-		// 50 ms p95 on the Dell (2026-11-28), inside the filtered budget;
+		// 50 ms p95 on the test machine (2026-11-28), inside the filtered budget;
 		// the cells index stays the named fix if it ever is not
 		// (decisions.md, "Tables: the engine's fixes at 50,000 rows").
 		{"wide filters, sorted on an amount", fmt.Sprintf("%s&view=%d&offset=200", list, wide), 100 * time.Millisecond},
@@ -126,7 +126,7 @@ func TestTablesBudgets(t *testing.T) {
 			t.Fatalf("the import: %v", st)
 		}
 		// The plan's budget is 10 s; today it is a known miss, held at the
-		// figure: 13.7 s on the Dell (2026-11-28), 9.6 s of it the rows'
+		// figure: 13.7 s on the test machine (2026-11-28), 9.6 s of it the rows'
 		// INSERTs with their two GIN indexes (values, search trigrams).
 		// performance.md, "Import"; todo.md.
 		if whole > 10*time.Second {

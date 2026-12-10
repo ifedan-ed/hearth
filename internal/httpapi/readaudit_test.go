@@ -84,6 +84,18 @@ func TestReadAudit(t *testing.T) {
 	if r := reads("?username=nurse&kind=mail"); len(r) != 0 {
 		t.Fatalf("by kind: %v", r)
 	}
+	// A mail request the audit could read otherwise than the mail server
+	// (a repeated key, "methodCalls" in another letter case) is refused
+	// while reads are audited, before it reaches any mailbox: it could
+	// keep the reads it makes out of the audit.
+	for _, body := range []string{
+		`{"methodCalls":[["Email/get",{"ids":["m1"],"fetchTextBodyValues":true},"g"]],"methodcalls":[]}`,
+		`{"methodCalls":[["Email/get",{"ids":["m1"],"ids":[],"fetchTextBodyValues":true},"g"]]}`,
+	} {
+		if r := c.do("POST", "/api/v1/mail/accounts/1/jmap", []byte(body)); r.status != 400 || r.code() != "ambiguous_request" {
+			t.Fatalf("an ambiguous mail request under the audit: %d %s", r.status, r.raw)
+		}
+	}
 
 	// Exports: CSV and JSON Lines, each recorded first.
 	day := time.Now().UTC().Format(time.DateOnly)

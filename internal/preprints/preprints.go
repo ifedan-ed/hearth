@@ -102,7 +102,7 @@ func New(cfg Config) *Client {
 		cfg.EuropePMCLimiter = rate.NewLimiter(5, 1)
 	}
 	t := &http.Transport{
-		DialContext:         netguard.Dialer(10*time.Second, cfg.AllowPrivate).DialContext,
+		DialContext:         netguard.InternetDialer(10*time.Second, cfg.AllowPrivate).DialContext,
 		TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 20 * time.Second,
 		MaxIdleConnsPerHost: 2, IdleConnTimeout: 90 * time.Second,
 	}

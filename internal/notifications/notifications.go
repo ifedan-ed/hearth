@@ -1,16 +1,20 @@
 // Package notifications is what appears under the bell: stored in Postgres,
-// announced to the person's open tabs through the event stream, and pushed
-// to their phones (internal/push).
+// announced to the person's open tabs through the event stream, pushed
+// to their phones (internal/push), and, for a mention, mailed to them
+// unless they switched that off (Prefs).
 package notifications
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/events"
+	hmail "hearth/internal/mail"
 )
 
 // Kinds of notification made in phase 0.
@@ -24,6 +28,9 @@ const (
 	KindServer   = "server"   // admins: a part of the server stopped working (the virus scanner)
 	KindDeck     = "deck"     // a board shared with you, a card assigned to you or due, a mention
 	KindFiles    = "files"    // a download from a link is done, or failed
+	KindTasks    = "tasks"    // a task's reminder
+	KindMention  = "mention"  // someone mentioned you in a comment (also mailed: Prefs)
+	KindForms    = "forms"    // an answer to one of your forms (also mailed when the form says so: MailTo)
 )
 
 // Notification as the web app shows it.
@@ -41,9 +48,17 @@ func fromRow(r store.Notification) Notification {
 }
 
 // Pusher sends a stored notification to a person's phones without
-// waiting (internal/push.Service).
+// waiting (internal/push.Service); Badge tells them the person's unread
+// count after it dropped, silently, once for a run of reads.
 type Pusher interface {
 	Push(userID int64, n Notification)
+	Badge(userID int64)
+}
+
+// Mailer sends mail (internal/mail; a nil one is mail switched off).
+type Mailer interface {
+	Enabled() bool
+	Send(ctx context.Context, msg hmail.Message) error
 }
 
 // Service stores and announces notifications.
@@ -51,12 +66,80 @@ type Service struct {
 	pool *pgxpool.Pool
 	hub  *events.Hub
 	push Pusher
+	// mail, origin and log mail mentions (SetMail); mail nil sends none.
+	mail   Mailer
+	origin string
+	log    *slog.Logger
 }
 
 // New makes the Service. push is nil where no phone is ever told (tests
 // and command-line tools); the server always passes internal/push.
 func New(pool *pgxpool.Pool, hub *events.Hub, push Pusher) *Service {
 	return &Service{pool: pool, hub: hub, push: push}
+}
+
+// SetMail lets mentions be mailed: m sends, origin makes the link whole
+// (https://hearth.example). Set once at start, before any Notify.
+func (s *Service) SetMail(m Mailer, origin string, log *slog.Logger) {
+	if m != nil && m.Enabled() {
+		s.mail, s.origin, s.log = m, origin, log
+	}
+}
+
+// Prefs are what a person is told by mail.
+type Prefs struct {
+	// MailMentions: a mention is mailed as well (on by default).
+	MailMentions bool `json:"mailMentions"`
+}
+
+// GetPrefs is a person's choices.
+func (s *Service) GetPrefs(ctx context.Context, userID int64) (Prefs, error) {
+	on, err := store.New(s.pool).GetNotificationPrefs(ctx, userID)
+	return Prefs{MailMentions: on}, err
+}
+
+// SetPrefs keeps a person's choices.
+func (s *Service) SetPrefs(ctx context.Context, userID int64, p Prefs) error {
+	return store.New(s.pool).SetNotificationPrefs(ctx, store.SetNotificationPrefsParams{UserID: userID, MailMentions: p.MailMentions})
+}
+
+// mailTimeout bounds one mention's mail, sent after the request ended.
+const mailTimeout = time.Minute
+
+// mailMention mails a mention to the person's address, when they have
+// one and want it: the subject and the link, nothing of the comment.
+func (s *Service) mailMention(ctx context.Context, userID int64, subject, link string) {
+	s.mailOne(ctx, userID, subject, link, "You can stop these mails in Settings, Profile.", store.New(s.pool).MentionMailAddress)
+}
+
+// MailTo mails a notification's subject and link to the person's
+// address, without waiting, for a module that mails by a setting of its
+// own (a form's "Email me each answer": where to stop them is said in
+// stop). Nothing is sent when mail is not set up or the person has no
+// address.
+func (s *Service) MailTo(ctx context.Context, userID int64, subject, link, stop string) {
+	if s.mail == nil {
+		return
+	}
+	go s.mailOne(ctx, userID, subject, link, stop, store.New(s.pool).NotificationMailAddress)
+}
+
+// mailOne mails a subject and a link to the address addr finds for the
+// person (none: nothing sent), after the request that caused it.
+func (s *Service) mailOne(ctx context.Context, userID int64, subject, link, stop string, addr func(context.Context, int64) (string, error)) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mailTimeout)
+	defer cancel()
+	to, err := addr(ctx, userID)
+	if db.NotFound(err) {
+		return
+	}
+	if err == nil {
+		err = s.mail.Send(ctx, hmail.Message{To: to, Subject: subject, Text: subject + ".\n\nOpen it here:\n" + s.origin + link +
+			"\n\n" + stop + "\n"})
+	}
+	if err != nil {
+		s.log.WarnContext(ctx, "notifications: not mailed", "user", userID, "err", err)
+	}
 }
 
 // Notify stores a notification through q (the transaction of what caused
@@ -78,6 +161,9 @@ func (s *Service) Notify(ctx context.Context, q *store.Queries, userID int64, ki
 		_ = s.hub.Publish(context.WithoutCancel(ctx), []int64{userID}, nil, events.Notification, n)
 		if s.push != nil {
 			s.push.Push(userID, n)
+		}
+		if kind == KindMention && s.mail != nil {
+			go s.mailMention(ctx, userID, subject, link)
 		}
 	}, nil
 }
@@ -105,13 +191,22 @@ func (s *Service) Unread(ctx context.Context, userID int64) (int64, error) {
 	return store.New(s.pool).CountUnreadNotifications(ctx, userID)
 }
 
-// MarkRead marks one (id > 0) or all (id == 0) as read.
+// MarkRead marks one (id > 0) or all (id == 0) as read. When the unread
+// count dropped, the person's phones are told the new count (their app
+// icons' badges); reading what was read already tells them nothing.
 func (s *Service) MarkRead(ctx context.Context, userID, id int64) error {
 	q := store.New(s.pool)
+	var n int64
+	var err error
 	if id == 0 {
-		return q.MarkAllNotificationsRead(ctx, userID)
+		n, err = q.MarkAllNotificationsRead(ctx, userID)
+	} else {
+		n, err = q.MarkNotificationRead(ctx, store.MarkNotificationReadParams{ID: id, UserID: userID})
 	}
-	return q.MarkNotificationRead(ctx, store.MarkNotificationReadParams{ID: id, UserID: userID})
+	if err == nil && n > 0 && s.push != nil {
+		s.push.Badge(userID)
+	}
+	return err
 }
 
 // Delete removes one notification.

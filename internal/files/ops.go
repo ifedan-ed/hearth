@@ -21,6 +21,14 @@ func (s *Service) Stat(ctx context.Context, u User, p string) (Node, error) {
 	if err != nil {
 		return Node{}, err
 	}
+	if l.unseen() {
+		return Node{}, ErrForbidden
+	}
+	return s.statAt(ctx, l)
+}
+
+// statAt is Stat once the place is known and may be looked at.
+func (s *Service) statAt(ctx context.Context, l loc) (Node, error) {
 	e, err := s.ensure(ctx, l.m.key, l.m.backend, l.inner)
 	if err != nil {
 		return Node{}, err
@@ -67,6 +75,9 @@ func (s *Service) List(ctx context.Context, u User, p string) (Node, []Node, err
 	out := make([]Node, 0, len(children))
 	seen := map[string]bool{}
 	for _, c := range children {
+		if u.hides(c.StorageKey, c.Path) {
+			continue // kept from this user (Hiding): the folder is listed without it
+		}
 		n := node(l.m, c)
 		out = append(out, n)
 		seen[strings.ToLower(n.Name)] = true
@@ -76,6 +87,9 @@ func (s *Service) List(ctx context.Context, u User, p string) (Node, []Node, err
 		return Node{}, nil, err
 	}
 	for _, m := range s.childMounts(ms, l.user) {
+		if u.hides(m.key, m.root) {
+			continue
+		}
 		mn, err := s.Stat(ctx, u, "/"+m.point)
 		if err != nil {
 			// One broken external storage must not break the folder.
@@ -210,7 +224,13 @@ func (s *Service) FreeName(ctx context.Context, u User, dir, name string) (strin
 	base := strings.TrimSuffix(name, ext)
 	cand := name
 	for i := 2; i < 1000; i++ {
-		_, err := s.Stat(ctx, u, path.Join(dir, cand))
+		// Asked of the place itself, not through Stat: an upload-only
+		// link's visitor may not look, yet their upload must not take a
+		// name that is in use (the name chosen is not told to them).
+		l, err := s.resolve(ctx, u, path.Join(dir, cand))
+		if err == nil {
+			_, err = s.statAt(ctx, l)
+		}
 		if errors.Is(err, ErrNotFound) {
 			return cand, nil
 		}

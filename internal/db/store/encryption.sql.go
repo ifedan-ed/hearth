@@ -24,36 +24,6 @@ func (q *Queries) AddCryptKey(ctx context.Context, arg AddCryptKeyParams) error 
 	return err
 }
 
-const allCryptKeys = `-- name: AllCryptKeys :many
-SELECT id, owner, sealed, created_at, retired_at FROM crypt_keys ORDER BY created_at
-`
-
-func (q *Queries) AllCryptKeys(ctx context.Context) ([]CryptKey, error) {
-	rows, err := q.db.Query(ctx, allCryptKeys)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []CryptKey{}
-	for rows.Next() {
-		var i CryptKey
-		if err := rows.Scan(
-			&i.ID,
-			&i.Owner,
-			&i.Sealed,
-			&i.CreatedAt,
-			&i.RetiredAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const cryptFolder = `-- name: CryptFolder :one
 SELECT entry_id, mode, state, set_by, set_at, done, total FROM crypt_folders WHERE entry_id = $1
 `
@@ -426,20 +396,6 @@ func (q *Queries) PutCryptIdentity(ctx context.Context, arg PutCryptIdentityPara
 		arg.PassWrap,
 		arg.RecoveryWrap,
 	)
-	return err
-}
-
-const resealCryptKey = `-- name: ResealCryptKey :exec
-UPDATE crypt_keys SET sealed = $2 WHERE id = $1
-`
-
-type ResealCryptKeyParams struct {
-	ID     []byte
-	Sealed []byte
-}
-
-func (q *Queries) ResealCryptKey(ctx context.Context, arg ResealCryptKeyParams) error {
-	_, err := q.db.Exec(ctx, resealCryptKey, arg.ID, arg.Sealed)
 	return err
 }
 

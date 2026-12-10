@@ -77,3 +77,10 @@
   .call-mini { width: 200px; }
   .call-stage.mini { height: 112px; }
 }
+
+/* The connection said beside the call: a weak one of this tab's, the
+   press a browser wants before it plays the others' sound, and a dot on
+   the tile of anyone whose connection is weak. */
+.call-weak { color: var(--warn); }
+.call-sound { align-self: center; margin: 4px; }
+.call-poor { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--warn); }

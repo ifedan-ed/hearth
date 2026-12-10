@@ -2,11 +2,20 @@
 // three script faces; or a picture of one's signature, its paper
 // background taken out. Each comes out as a PNG with a transparent
 // background, cropped to the ink, which is all the server keeps.
+//
+// Used in a dialog (My signatures, the PDF workspace's Fill & Sign) and on
+// the signer's page, so it brings its own styles (maker.css) and the
+// shared segmented switch rather than leaning on a screen's stylesheet.
+// It is one .stack whose last row is the .actions row: in a dialog on a
+// phone that row is the sheet's sticky foot (ui/sheet.css).
 import { useRef, useState, type PointerEvent } from 'react'
 import '@fontsource/dancing-script/latin-400.css'
 import '@fontsource/great-vibes/latin-400.css'
 import '@fontsource/caveat/latin-400.css'
+import { Icon } from '../../ui/icons'
 import { Button, ErrorText } from '../../ui/ui'
+import '../../ui/shared.css'
+import './maker.css'
 
 export type Made = { png: string; source: 'drawn' | 'typed' | 'image' }
 
@@ -22,10 +31,10 @@ const INK = '#1b2a5c'
 export function Maker({ initials, onMade, busy }: { initials?: boolean; onMade: (m: Made) => void; busy?: boolean }) {
   const [tab, setTab] = useState<'draw' | 'type' | 'upload'>('draw')
   return (
-    <div className="sign-maker">
-      <div className="seg" role="tablist" aria-label="How to make it">
+    <div className="stack sign-maker">
+      <div className="segmented" role="tablist" aria-label="How to make it">
         {(['draw', 'type', 'upload'] as const).map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
+          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
             {{ draw: 'Draw', type: 'Type', upload: 'Upload' }[t]}
           </button>
         ))}
@@ -106,17 +115,17 @@ function Draw({ onMade, busy }: { onMade: (m: Made) => void; busy?: boolean }) {
     setEmpty(true)
   }
   return (
-    <div className="stack">
+    <>
       <canvas ref={ref} className="sign-pad" aria-label="Draw your signature here" data-testid="sign-pad"
         onPointerDown={down} onPointerMove={move} onPointerUp={() => (last.current = null)} onPointerCancel={() => (last.current = null)} />
-      <div className="row">
+      <div className="actions">
         <Button onClick={clear} disabled={empty}>Clear</Button>
         <Button kind="primary" busy={busy} disabled={empty} onClick={() => {
           const png = crop(ref.current!)
           if (png) onMade({ png, source: 'drawn' })
         }}>Use this</Button>
       </div>
-    </div>
+    </>
   )
 }
 
@@ -144,7 +153,7 @@ function Type({ initials, onMade, busy }: { initials?: boolean; onMade: (m: Made
     }
   }
   return (
-    <div className="stack">
+    <>
       <label className="field">
         <span>{initials ? 'Your initials' : 'Your name'}</span>
         <input value={text} maxLength={initials ? 8 : 60} onChange={(e) => setText(e.target.value)} autoComplete="name" />
@@ -158,8 +167,8 @@ function Type({ initials, onMade, busy }: { initials?: boolean; onMade: (m: Made
         ))}
       </div>
       <ErrorText error={error} />
-      <div className="row"><Button kind="primary" busy={busy} disabled={!text.trim()} onClick={() => void make()}>Use this</Button></div>
-    </div>
+      <div className="actions"><Button kind="primary" busy={busy} disabled={!text.trim()} onClick={() => void make()}>Use this</Button></div>
+    </>
   )
 }
 
@@ -182,7 +191,10 @@ function clean(img: HTMLImageElement): string | null {
   return crop(c)
 }
 
+// Upload takes the picture through the app's own button (the file input
+// itself is hidden: a browser's bare "Choose file" control is not ours).
 function Upload({ onMade, busy }: { onMade: (m: Made) => void; busy?: boolean }) {
+  const input = useRef<HTMLInputElement>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const pick = (f: File | undefined) => {
@@ -205,14 +217,17 @@ function Upload({ onMade, busy }: { onMade: (m: Made) => void; busy?: boolean })
     img.src = url
   }
   return (
-    <div className="stack">
-      <label className="field">
-        <span>A photo or scan of your signature on white paper</span>
-        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e) => pick(e.target.files?.[0])} />
-      </label>
-      {error && <p className="error">{error}</p>}
-      {preview && <img className="sign-preview" src={preview} alt="Your signature, background removed" />}
-      <div className="row"><Button kind="primary" busy={busy} disabled={!preview} onClick={() => preview && onMade({ png: preview, source: 'image' })}>Use this</Button></div>
-    </div>
+    <>
+      <input ref={input} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif" aria-label="A photo or scan on white paper"
+        onChange={(e) => { pick(e.target.files?.[0]); e.target.value = '' }} />
+      {preview
+        ? <img className="sign-preview" src={preview} alt="Your signature, background removed" />
+        : <button type="button" className="sign-drop" onClick={() => input.current?.click()}><Icon name="upload" size={20} /><span>A photo or scan on white paper</span></button>}
+      {error && <p className="error-text">{error}</p>}
+      <div className="actions">
+        {preview && <Button onClick={() => input.current?.click()}>Another picture</Button>}
+        <Button kind="primary" busy={busy} disabled={!preview} onClick={() => preview && onMade({ png: preview, source: 'image' })}>Use this</Button>
+      </div>
+    </>
   )
 }

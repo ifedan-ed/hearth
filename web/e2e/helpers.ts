@@ -1,6 +1,6 @@
 // Shared steps for the end-to-end tests.
 import { createHmac } from 'node:crypto'
-import { expect, request, type Locator, type Page, type TestInfo } from '@playwright/test'
+import { expect, request, type BrowserContext, type Locator, type Page, type TestInfo } from '@playwright/test'
 
 export const adminPassword = () => process.env.E2E_ADMIN_PASSWORD!
 export const password = 'a long test password'
@@ -26,7 +26,42 @@ export async function shot(page: Page, info: TestInfo, name: string) {
     Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))),
     new Promise((r) => setTimeout(r, 1500)),
   ])).catch(() => {})
-  await page.screenshot({ path: `screenshots/${info.project.name}/${name}.png`, fullPage: true })
+  // A full-page picture makes the window as tall as the page for a
+  // moment: a panel that scrolls inside it (the calendar's hours) grows,
+  // its scroll drops to 0 and stays there once the window is back. The
+  // places are put back after the picture, so a shot never moves what
+  // the test does next (calendar.spec: a drag at 16:00 landed on 00:00
+  // after the editor's shot, whenever the editor made the page taller).
+  const kept = await page.evaluate(() => {
+    const w = window as unknown as { shotScrolled?: Element[] }
+    w.shotScrolled = [...document.querySelectorAll('*')].filter((el) => el.scrollTop > 0 || el.scrollLeft > 0)
+    return w.shotScrolled.map((el) => [el.scrollTop, el.scrollLeft])
+  }).catch(() => [] as number[][])
+  await page.screenshot({ path: `screenshots/${info.project.name}/${name}.png`, fullPage: true, clip: await webkitClip(page, info) })
+  if (kept.length) {
+    await page.evaluate((at) => {
+      const w = window as unknown as { shotScrolled?: Element[] }
+      w.shotScrolled?.forEach((el, i) => { el.scrollTop = at[i][0]; el.scrollLeft = at[i][1] })
+      delete w.shotScrolled
+    }, kept).catch(() => {})
+  }
+}
+
+// webkitClip: Playwright's WebKit on Linux refuses a picture taller or
+// wider than 32,767 device pixels ("Cannot take screenshot larger than
+// 32767 pixels on any dimension", its wkPage.validateScreenshotDimension;
+// Chromium and Firefox have no such limit). A long page in Safari's
+// engine (a note of 300 blocks, 2x on the desktop, or a list of 200 jobs
+// at an iPhone's 3x) is then pictured from its top down as far as the
+// engine allows, not refused; undefined (the whole page) otherwise.
+const WEBKIT_MAX_SIDE = 32767
+async function webkitClip(page: Page, info: TestInfo) {
+  if ((info.project.use.browserName ?? info.project.use.defaultBrowserType) !== 'webkit') return undefined
+  const { w, h, dpr } = await page.evaluate(() => ({
+    w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight, dpr: devicePixelRatio,
+  }))
+  const most = Math.floor(WEBKIT_MAX_SIDE / dpr)
+  return w > most || h > most ? { x: 0, y: 0, width: Math.min(w, most), height: Math.min(h, most) } : undefined
 }
 
 // api signs in through the API (as the web app does) and returns a client
@@ -62,9 +97,10 @@ export async function uploadFile(baseURL: string, login: string, path: string, d
   return id
 }
 
-// placeShare is the recipient's Add to My files (Files, Shared): since
-// step S6 a share is listed under Shared and is in the recipient's files
-// only once they add it. login signs in with the shared test password.
+// placeShare is the recipient's Add to My files (Files, Shared): a share
+// is in their files at once unless they add shares by hand, and then it
+// answers where it is; specs call it so the share's place is settled
+// before they go on. login signs in with the shared test password.
 export async function placeShare(baseURL: string, login: string, shareId: number) {
   const r = await api(baseURL, login, password)
   await r.call('POST', `/shares/${shareId}/place`)
@@ -108,7 +144,15 @@ export async function allowLarge(baseURL: string) {
 
 export async function signIn(page: Page, login: string, pw: string) {
   await page.goto('/')
+  await fillSignIn(page, login, pw)
+}
+
+// fillSignIn signs in on the sign-in page as it stands (wherever a
+// signed-out visitor was sent through it): the name, Next, then the
+// password on its own page.
+export async function fillSignIn(page: Page, login: string, pw: string) {
   await page.getByLabel('Username or email').fill(login)
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
   await page.getByLabel('Password', { exact: true }).fill(pw)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 }
@@ -150,6 +194,10 @@ export async function signOut(page: Page) {
 // isPhone reports whether the test runs at phone width (the Chromium
 // phone and the WebKit iPhones).
 export const isPhone = (info: TestInfo) => (info.project.use.viewport?.width ?? 1440) < 720
+// isIPhone: an iPhone project in WebKit, the everyday iphone one or
+// E2E_WEBKIT's iphone-webkit (and the audit's iphone-*): no mouse, no
+// folder picking, iOS's own rules.
+export const isIPhone = (info: TestInfo) => info.project.name.startsWith('iphone')
 
 // sendChat sends what is typed in a Copilot composer or an edited
 // question (scope: the box holding its Send button), as the app reads the
@@ -160,15 +208,24 @@ export async function sendChat(page: Page, scope: Locator = page.locator('.cp-co
   else await page.keyboard.press('Enter')
 }
 
-// openSteps opens the activity above an answer (its thoughts and tool
-// steps, folded to one line by default) and openSources the sources
-// under it (one row by default); scope is the turn or answer, or the
-// thread for its last one. Each does nothing when already open.
-export async function openSteps(scope: Locator) {
-  const head = scope.locator('.cp-activity-head').last()
-  await expect(head).toBeVisible({ timeout: 30_000 })
-  if (await head.getAttribute('aria-expanded') !== 'true') await head.click()
-  await expect(head).toHaveAttribute('aria-expanded', 'true')
+// openSteps opens the Summary of an answer's steps (its thoughts and
+// tool steps; Summary under the answer, the person's default "Show
+// steps") and gives the sheet, whose rows are .cp-sum-row with the step's
+// state as cp-step-<state> and its tool as data-tool; failed steps are
+// not listed. scope is the turn, or the thread for its last one. Close it
+// with closeSteps before going on in the chat.
+export async function openSteps(scope: Locator): Promise<Locator> {
+  const button = scope.locator('.cp-details').last()
+  await expect(button).toBeVisible({ timeout: 30_000 })
+  await button.click()
+  const sheet = scope.page().getByRole('dialog', { name: 'Summary' })
+  await expect(sheet).toBeVisible()
+  return sheet
+}
+
+export async function closeSteps(sheet: Locator) {
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await expect(sheet).toBeHidden()
 }
 
 export async function openSources(scope: Locator) {
@@ -248,6 +305,12 @@ const SHOT_STYLE = 'hearth-e2e: the screenshot tool\'s stylesheet'
 // This happens for the test tool's own screenshots too, the ones taken
 // when a context closes or a test ends, which no spec can wrap.
 function markShotStyle(mark: string) {
+  // Once per document: a page watched both by itself and through its
+  // context (watchPopupPolicy) must not log the mark twice, or the second
+  // would take away a real refusal.
+  const w = window as unknown as { hearthShotMark?: boolean }
+  if (w.hearthShotMark) return
+  w.hearthShotMark = true
   new MutationObserver((records) => {
     for (const r of records) {
       for (const n of r.addedNodes) {
@@ -267,19 +330,45 @@ function markShotStyle(mark: string) {
 export function watchPolicy(page: Page): string[] {
   const seen: string[] = []
   void page.addInitScript(markShotStyle, SHOT_STYLE).catch(() => {})
-  page.on('console', (m) => {
-    const t = m.text()
-    if (t === SHOT_STYLE) {
-      const i = seen.findLastIndex((x) => x.startsWith('Refused to apply a stylesheet'))
-      if (i >= 0) seen.splice(i, 1)
-      return
-    }
-    if (/Content.Security.Policy|Trusted ?Type|TrustedHTML|TrustedScript/i.test(t)) seen.push(t)
+  page.on('console', (m) => noteConsole(seen, m.text()))
+  page.on('pageerror', (e) => noteError(seen, e))
+  return seen
+}
+
+// watchPopupPolicy is watchPolicy for the pages a context opens from now
+// on (a window a page opens, such as the web clipper's): a popup exists
+// only once it has loaded, too late for its own init script and console,
+// so the mark is installed on the context first and the context's console
+// is read for pages that were not there yet. Await it before the opening.
+export async function watchPopupPolicy(context: BrowserContext): Promise<string[]> {
+  const seen: string[] = []
+  const before = new Set(context.pages())
+  await context.addInitScript(markShotStyle, SHOT_STYLE)
+  context.on('console', (m) => {
+    const p = m.page()
+    if (p && !before.has(p)) noteConsole(seen, m.text())
   })
-  page.on('pageerror', (e) => {
-    if (/Trusted|Content Security/i.test(e.message)) seen.push(e.message)
+  context.on('weberror', (e) => {
+    const p = e.page()
+    if (p && !before.has(p)) noteError(seen, e.error())
   })
   return seen
+}
+
+// noteConsole keeps a console line about the policy; the screenshot
+// mark takes away the refusal just before it (markShotStyle).
+function noteConsole(seen: string[], t: string) {
+  if (t === SHOT_STYLE) {
+    const i = seen.findLastIndex((x) => x.startsWith('Refused to apply a stylesheet'))
+    if (i >= 0) seen.splice(i, 1)
+    return
+  }
+  if (/Content.Security.Policy|Trusted ?Type|TrustedHTML|TrustedScript/i.test(t)) seen.push(t)
+}
+
+// noteError keeps a page error about the policy.
+function noteError(seen: string[], e: Error) {
+  if (/Trusted|Content Security/i.test(e.message)) seen.push(e.message)
 }
 
 // expectInside checks that every field, label and button of a dialog (or
@@ -319,4 +408,21 @@ export async function section(details: Locator, name: string) {
   if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
   await expect(head).toHaveAttribute('aria-expanded', 'true')
   return details.getByRole('region', { name: label })
+}
+
+// chooseView picks Files' List, Grid or Timeline: the View group's own
+// button where it shows (wider than a phone), else the head's Folder
+// actions menu, which offers the views not in use (Browser.tsx).
+export async function chooseView(page: Page, name: 'List' | 'Grid' | 'Timeline') {
+  await expect(page.locator('.files-tools')).toBeVisible()
+  const group = page.getByRole('group', { name: 'View' })
+  if (await group.isVisible()) {
+    await group.getByRole('button', { name, exact: true }).click()
+    await expect(group.getByRole('button', { name, exact: true })).toHaveAttribute('aria-pressed', 'true')
+    return
+  }
+  await page.getByRole('button', { name: 'Folder actions' }).click()
+  const item = page.getByRole('menuitem', { name, exact: true })
+  if (await item.count()) await item.click()
+  else await page.keyboard.press('Escape')
 }

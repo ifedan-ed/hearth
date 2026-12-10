@@ -1,0 +1,36 @@
+/* The Immich picker (Picker.tsx) and the Immich settings (Settings.tsx). */
+.im-tabs { display: flex; gap: 4px; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
+.im-tabs button { border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 600; padding: 8px 12px; min-height: 40px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.im-tabs button.on { color: var(--accent); border-bottom-color: var(--accent); }
+.im-body { height: min(520px, 60dvh); overflow-y: auto; overscroll-behavior: contain; margin-bottom: 12px; }
+.im-month h3 { font-size: var(--font-size-300); font-weight: 600; margin: 12px 0 6px; }
+.im-month:first-child h3 { margin-top: 0; }
+.im-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; }
+.im-tile { position: relative; aspect-ratio: 1; border: 0; padding: 0; overflow: hidden; border-radius: var(--radius-xs); cursor: pointer;
+  background: var(--surface-3) center / cover no-repeat; }
+.im-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity var(--duration-normal), transform var(--duration-fast); }
+.im-tile img.in { opacity: 1; }
+.im-tile.on img { transform: scale(.86); border-radius: var(--radius-sm); }
+.im-tile.on { background-color: var(--accent-soft); background-image: none !important; }
+.im-tile:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.im-wait { cursor: default; }
+.im-check { position: absolute; top: 4px; left: 4px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-text); }
+.im-video { position: absolute; right: 4px; top: 4px; color: var(--on-colour); filter: drop-shadow(0 0 2px var(--overlay)); }
+.im-albums { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.im-album { display: flex; flex-direction: column; gap: 4px; border: 0; padding: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.im-cover { aspect-ratio: 1; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-3); }
+.im-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.im-album-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.im-back { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--text); font: inherit; font-weight: 600; padding: 6px 4px; min-height: 40px; cursor: pointer; }
+.im-search { margin-bottom: 8px; }
+.im-empty { padding: 16px 4px; }
+.im-progress { margin-right: auto; font-size: var(--font-size-300); }
+.im-edit { display: flex; gap: 4px; margin-right: auto; flex-wrap: wrap; }
+.im-fav { position: absolute; left: 4px; bottom: 4px; color: var(--on-colour); filter: drop-shadow(0 0 2px var(--overlay)); }
+
+@media (max-width: 720px) {
+  .im-grid { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 2px; }
+  .im-body { height: auto; flex: 1; min-height: 50dvh; }
+  .im-albums { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.im-settings .setting-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }

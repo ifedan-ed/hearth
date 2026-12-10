@@ -10,7 +10,7 @@
 // Office and in LibreOffice, and in the still pictures package draw makes
 // from these very outlines.
 //
-// Origin: Soloclef's deckrender (fonts.go), commit b099d1e50, same owner;
+// Origin: another app's deckrender (fonts.go), commit b099d1e50, same owner;
 // Hearth's own from then on. Changed: a package of its own (layout
 // measures, draw outlines), and glyph outlines for drawing text as paths.
 package fonts

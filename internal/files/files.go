@@ -10,7 +10,7 @@
 // with what is really there, so files changed outside Hearth are picked up.
 //
 // Every operation goes through here, whoever asks (the web app, WebDAV, the
-// Nextcloud clients' endpoints, shares): permissions, quotas, locks,
+// sync apps' endpoints, shares): permissions, quotas, locks,
 // versions, the virus scan, the activity feed and live events are applied
 // in one place, never per caller.
 package files
@@ -37,8 +37,8 @@ import (
 	"hearth/internal/storage"
 )
 
-// Perm is what one may do with a file or folder; the bits are Nextcloud's,
-// so they pass to its clients unchanged.
+// Perm is what one may do with a file or folder; the bits are the ones
+// the sync apps read, so they pass to them unchanged.
 type Perm int
 
 const (
@@ -105,6 +105,9 @@ type User struct {
 	// item, at "/" (a public link's visitor, a federated server reading a
 	// share). Made only by ScopedUser.
 	scope *mount
+	// hide, when set, keeps a part of what the user can reach from them
+	// (Hiding, hiding.go).
+	hide *hiding
 }
 
 // Scoped says whether the user is a link's visitor or another server
@@ -148,7 +151,7 @@ type ExternalMount struct {
 
 // Options are the service's settings.
 type Options struct {
-	// TrashDays: how long deleted items are kept (Nextcloud: 30).
+	// TrashDays: how long deleted items are kept (default 30).
 	TrashDays int
 	// MaxVersions caps the versions of one file; the expiry rules thin them
 	// first (versions.go).
@@ -199,6 +202,9 @@ type Service struct {
 	// beyond Backend (hold.go); sections makes their holds.
 	store    primaryOps
 	sections *section.Sections
+	// parts puts an upload's chunks together where they are staged
+	// (uploads.go); nil when the primary store cannot (S3).
+	parts storage.PartStager
 	// clock stands in for time.Now in the tests that need a known instant
 	// (the restored name's minute); nil outside them (now).
 	clock func() time.Time
@@ -224,6 +230,9 @@ type Service struct {
 	// folderRule is a person's encryption policy for the folders they
 	// make at the top of their files (folderpolicy.go; O4); nil: none.
 	folderRule func(ctx context.Context, userID int64) (string, error)
+	// keeper names the folders of a person's own that stay where they
+	// are (kept.go; Notes' default folder); nil: none.
+	keeper Keeper
 
 	// Hooks of other modules' storages, by key kind (hooks.go); set at
 	// start-up, read-only after.
@@ -265,25 +274,38 @@ type Deps struct {
 // New makes the Service. The primary store must stage, link, replace and
 // move (storage/staging.go): local disk and S3 do, also wrapped for
 // encryption at rest. Anything else is a fault of the program's wiring
-// and stops it at once.
+// and stops it at once. So does a store that is not the one the database
+// describes (ClaimStore, storemark.go): the program asks that first and
+// answers with an error (internal/app); this is the last guard.
 func New(d Deps) *Service {
 	ops, ok := d.Primary.(primaryOps)
 	if !ok || !storage.CanStage(d.Primary) {
 		panic("files: the primary store cannot stage, link, replace and move")
 	}
+	claim, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := ClaimStore(claim, d.Pool, d.Primary); err != nil {
+		panic(err.Error())
+	}
 	// Half the pool at most is ever inside holds: every hold uses one
 	// connection, and what an operation reads besides (hold.go) finds the
-	// other half.
-	holds := int(d.Pool.Config().MaxConns) / 2
+	// other half. An eighth of the pool of that half is for the holds
+	// over another server's storage (section.Set.Remote), which last as
+	// long as that server takes: so they can never fill the room the
+	// holds of this server's own storage need.
+	half := int(d.Pool.Config().MaxConns) / 2
+	remoteHolds := max(1, int(d.Pool.Config().MaxConns)/8)
+	holds := max(1, half-remoteHolds)
 	if d.Options.TrashDays <= 0 {
 		d.Options.TrashDays = 30
 	}
 	if d.Options.MaxVersions <= 0 {
 		d.Options.MaxVersions = 50
 	}
-	return &Service{pool: d.Pool, primary: d.Primary, hub: d.Hub, log: d.Log, scanner: d.Scanner, external: d.External, remote: d.Remote,
+	parts, _ := d.Primary.(storage.PartStager)
+	return &Service{parts: parts, pool: d.Pool, primary: d.Primary, hub: d.Hub, log: d.Log, scanner: d.Scanner, external: d.External, remote: d.Remote,
 		locks: d.Locks, opt: d.Options, keyring: d.Keyring, mounts: map[int64]cachedMounts{}, extBackends: map[int64]storage.Backend{},
-		counting: make(chan struct{}, 2), store: ops, sections: section.New(d.Pool, holds, d.Log), sessions: newSessions(), cuts: newCuts()}
+		counting: make(chan struct{}, 2), store: ops, sections: section.New(d.Pool, holds, remoteHolds, d.Log), sessions: newSessions(), cuts: newCuts()}
 }
 
 // now is the present instant: time.Now, or the tests' clock.
@@ -317,8 +339,8 @@ func CleanUserPath(p string) (string, error) {
 	return "/" + c, nil
 }
 
-// validName refuses names no client can hold (Nextcloud's forbidden list
-// plus what CleanPath already refuses).
+// validName refuses names no client can hold (the names the
+// desktop sync app refuses, plus what CleanPath already refuses).
 func validName(name string) bool {
 	if name == "" || name == "." || name == ".." || len(name) > 250 || strings.ContainsAny(name, "/\\") {
 		return false
@@ -384,4 +406,12 @@ var extraTypes = map[string]string{
 	// out as application/octet-stream (internal/extract reads by the
 	// extension too, so files stored before this read as text as well).
 	".typ": "text/x-typst",
+	// Settings files are plain text a person reads and changes, so the
+	// viewer shows and edits them (web Viewer.tsx isPlainText); no system
+	// table names most of them. A name that is only a dot and a word
+	// (.gitignore) is its own extension. Migration 00205 gives files
+	// stored before this the same type.
+	".ini": "text/plain", ".conf": "text/plain", ".cfg": "text/plain", ".cnf": "text/plain",
+	".properties": "text/plain", ".env": "text/plain", ".editorconfig": "text/plain",
+	".gitignore": "text/plain", ".gitattributes": "text/plain", ".dockerignore": "text/plain",
 }

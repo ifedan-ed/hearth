@@ -6,6 +6,7 @@
 #
 #   scripts/build-crypt.sh
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 out=web/src/crypt/pkg
 rm -rf "$out"

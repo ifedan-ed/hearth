@@ -432,17 +432,91 @@ func TestActions(t *testing.T) {
 	}
 }
 
-// TestMarkFields: the fields a tool declares as Markdown are marked by
-// label, the others left as written; a tool no longer offered marks none.
+// TestMarkFields: the fields a tool declares as Markdown or as drawings
+// are marked by label, the others left as written; a tool no longer
+// offered marks none.
 func TestMarkFields(t *testing.T) {
-	fs := []ActionField{{Label: "Name", Value: "a.pptx"}, {Label: "Text", Value: "# A"}}
-	MarkFields(&Tool{MarkdownFields: []string{"Text"}}, fs)
-	if fs[0].Markdown || !fs[1].Markdown {
+	fs := []ActionField{{Label: "Name", Value: "a.pptx"}, {Label: "Text", Value: "# A"}, {Label: "Drawing", Value: "<svg/>"}}
+	MarkFields(&Tool{MarkdownFields: []string{"Text"}, PictureFields: []string{"Drawing"}}, fs)
+	if fs[0].Markdown || fs[0].Picture || !fs[1].Markdown || fs[1].Picture || fs[2].Markdown || !fs[2].Picture {
 		t.Fatalf("%+v", fs)
 	}
 	gone := []ActionField{{Label: "Text", Value: "# A"}}
 	MarkFields(nil, gone)
 	if gone[0].Markdown {
 		t.Fatal("marked without a tool")
+	}
+}
+
+// TestAreas: a tool that is nothing without one of the person's areas
+// (Whole) is not offered, loaded or run while that area is off, and a
+// call to it is told which area it is kept out of; a tool only partly
+// about the area (Part) or not at all (Never) stays. A module whose
+// services reach an area refuses a tool that does not say how it stands
+// to it, and Areas takes only the four areas and the three answers.
+func TestAreas(t *testing.T) {
+	run := func(context.Context, *Call) (Result, error) { return Result{Text: "ok"}, nil }
+	whole, part, never := fake("whole", run), fake("part", run), fake("never", run)
+	whole.Areas, part.Areas, never.Areas = Areas{AreaFiles: Whole}, Areas{AreaFiles: Part}, Areas{AreaFiles: Never}
+	both := fake("both", run)
+	both.Areas = Areas{AreaMail: Whole, AreaFiles: Whole}
+	reg, err := NewRegistry(Module{Name: "m", Reach: []string{AreaFiles}, Tools: []*Tool{whole, part, never, both}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := func(o Offer) string {
+		var out []string
+		for _, t := range o.Tools {
+			out = append(out, t.Name)
+		}
+		return strings.Join(out, ",")
+	}
+	if got := names(reg.Offer(nil, nil)); got != "whole,part,never,both" {
+		t.Fatalf("all on: %s", got)
+	}
+	off := map[string]string{PersonOff(AreaFiles): "off"}
+	if got := names(reg.Offer(nil, off)); got != "part,never" {
+		t.Fatalf("files off: %s", got)
+	}
+	if _, ok := reg.Offered("whole", off); ok {
+		t.Fatal("a tool that is nothing without Files can be called with Files off")
+	}
+	if got := names(reg.Offer(nil, map[string]string{PersonOff(AreaMail): "off"})); got != "whole,part,never" {
+		t.Fatalf("mail off: %s", got)
+	}
+	if got := reg.NotOffered("whole", off); got != "Could not: the Copilot is kept out of their files." {
+		t.Fatalf("the refusal: %q", got)
+	}
+	// The first area off, in the settings' order.
+	if got := reg.NotOffered("both", map[string]string{PersonOff(AreaFiles): "off", PersonOff(AreaMail): "off"}); got != "Could not: the Copilot is kept out of their mail." {
+		t.Fatalf("the refusal with two off: %q", got)
+	}
+	if got := reg.NotOffered("nonesuch", off); got != "Could not: there is no tool nonesuch." {
+		t.Fatalf("no such tool: %q", got)
+	}
+	if got := reg.NotOffered("part", off); got != "Could not: there is no tool part." {
+		t.Fatalf("a tool that is offered: %q", got)
+	}
+	c := &Call{Settings: off}
+	if !c.Off(AreaFiles) || c.Off(AreaMail) || (&Call{}).Off(AreaFiles) {
+		t.Fatal("Call.Off")
+	}
+	if msg, _ := Refusal(SwitchedOff(AreaCalendar)); msg != "Could not: the Copilot is kept out of their calendar, contacts and tasks" {
+		t.Fatalf("SwitchedOff: %q", msg)
+	}
+
+	silent := fake("silent", run)
+	if _, err := NewRegistry(Module{Name: "m", Reach: []string{AreaFiles, AreaNotes}, Tools: []*Tool{silent}}); err == nil || !strings.Contains(err.Error(), "does not say how it stands") {
+		t.Fatalf("a tool silent about its module's areas: %v", err)
+	}
+	wrong := fake("wrong", run)
+	wrong.Areas = Areas{"deck": Whole}
+	if _, err := NewRegistry(Module{Name: "m", Tools: []*Tool{wrong}}); err == nil || !strings.Contains(err.Error(), "not one of the person's areas") {
+		t.Fatalf("an area that is none of the four: %v", err)
+	}
+	zero := fake("zero", run)
+	zero.Areas = Areas{AreaFiles: 0}
+	if _, err := NewRegistry(Module{Name: "m", Tools: []*Tool{zero}}); err == nil || !strings.Contains(err.Error(), "Never, Part or Whole") {
+		t.Fatalf("no answer for an area: %v", err)
 	}
 }

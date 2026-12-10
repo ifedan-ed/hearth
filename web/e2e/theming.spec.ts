@@ -1,5 +1,5 @@
-// Theming, as Nextcloud's: the admins' name, slogan, colour and images,
-// each person's Appearance, and the Nextcloud apps' capabilities. The
+// Theming: the admins' name, slogan, colour and images,
+// each person's Appearance, and the sync apps' capabilities. The
 // tests share one server, so each puts the defaults back at its end.
 import { expect, test, type Page } from '@playwright/test'
 import { join } from 'node:path'
@@ -79,7 +79,7 @@ test('admins theme the instance', async ({ page }, info) => {
   await shot(page, info, '49b-svg-logo')
   if (isPhone(info)) await page.goto('/admin/theming')
 
-  // The Nextcloud apps read the same values.
+  // The sync apps read the same values.
   const caps = await (await page.request.get('/ocs/v1.php/cloud/capabilities?format=json', { headers: { 'OCS-APIRequest': 'true' } })).json()
   const t = caps.ocs.data.capabilities.theming
   expect(t.name).toBe('Taylor Cloud')

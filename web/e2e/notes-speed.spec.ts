@@ -387,12 +387,12 @@ const UPDATE_BYTES_PER_KEY = 40
 // more on the clock): every keystroke's transaction walks the whole
 // document (the co-editing binding compares the whole Yjs tree with the
 // editor's, and the toolbar's state is recomputed).
-const SCALING_KNOWN = 'each keystroke walks the whole document (co-editing binding, toolbar state); steps N2 and N4'
+const SCALING_KNOWN = 'each keystroke walks the whole document (co-editing binding, toolbar state); step N4'
 const LONG_KEY_CEILING = 1500
 // At 4x throttle (2026-11-24): the editor's CPU per key 52 to 76 ms (desktop
 // and phone emulation, best of three), four times its unthrottled figure:
 // the same whole-document work per key as gate 2.
-const THROTTLED_KNOWN = 'each keystroke walks the whole document even on 50 blocks; steps N2 and N4'
+const THROTTLED_KNOWN = 'each keystroke walks the whole document even on 50 blocks; step N4'
 const THROTTLED_CEILING = 150
 
 test('notes speed: a 5,000-block page opens and scrolls', async ({ page, baseURL }, info) => {
@@ -452,7 +452,7 @@ test('notes speed: a 5,000-block page opens and scrolls', async ({ page, baseURL
 // Before N0 it did not open for editing at all (its 2.3 MB document was
 // refused by the 1 MB request limit; fixed in N0). The whole page is
 // built into the editor and its co-editing state before anything shows.
-const LONG_OPEN_KNOWN = 'the whole page is built into the editor and its co-editing state before the first screenful; steps N2 and N4'
+const LONG_OPEN_KNOWN = 'the whole page is built into the editor and its co-editing state before the first screenful; step N4'
 const LONG_OPEN_CEILING = 12000
 
 test('notes speed: another person\'s keystroke; typing stops to the file written', async ({ page, browser, baseURL }, info) => {
@@ -561,5 +561,5 @@ test('notes speed: a notebook of 10,000 pages', async ({ page, baseURL }, info) 
   console.log(`[${info.project.name}] 10,000-page notebook, each section's list drawn: ${rows.join('; ')}`)
   await shot(page, info, 'nb4-big-notebook')
   const worst = Math.max(...firsts)
-  knownFailure(info, 'a section of the 10,000-page notebook drawn', `worst ${Math.round(worst)} ms (budget ${Math.round(100 * cal.factor)} ms a branch)`, worst < 100 * cal.factor, 'the list walks the folder and draws every row; step N3 (the tree from the index, virtualised)')
+  knownFailure(info, 'a section of the 10,000-page notebook drawn', `worst ${Math.round(worst)} ms (budget ${Math.round(100 * cal.factor)} ms a branch)`, worst < 100 * cal.factor, 'the list walks the folder and draws every row')
 })

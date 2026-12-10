@@ -5,7 +5,7 @@
 // Edit opens the editor (its code loads then, not before); an SVG opens
 // in its code view. Everything here is light: the editor, the code view
 // and their styles are chunks of their own.
-import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { currentBoot } from '../../../lib/boot'
 import { IconButton } from '../../../ui/ui'
 import type { OpenWithProps } from '../../../shell/modules'
@@ -138,20 +138,23 @@ function Stage({ item, pictures, turn, onZoomed, onSwipe, ref }: {
     const r = box.current!.getBoundingClientRect()
     return turn % 2 ? { w: r.height, h: r.width } : { w: r.width, h: r.height }
   }
+  // draw sizes and places the picture now; apply does it on the next
+  // frame, so a gesture's many moves cost one layout per frame.
+  const draw = useCallback(() => {
+    const el = img.current
+    if (!el) return
+    const v = view.current
+    const d = drag.current
+    // Drawn at its fitted size, centred; zoom and pan are a transform.
+    const f = fitted(pic.current, stageSize())
+    el.style.width = `${f.w}px`
+    el.style.height = `${f.h}px`
+    el.style.transform = `translate(-50%, -50%) translate(${v.x + d.x}px, ${v.y + d.y}px) rotate(${turn * 90}deg) scale(${v.scale})`
+  }, [turn])
   const apply = useCallback(() => {
     cancelAnimationFrame(frame.current)
-    frame.current = requestAnimationFrame(() => {
-      const el = img.current
-      if (!el) return
-      const v = view.current
-      const d = drag.current
-      // Drawn at its fitted size, centred; zoom and pan are a transform.
-      const f = fitted(pic.current, stageSize())
-      el.style.width = `${f.w}px`
-      el.style.height = `${f.h}px`
-      el.style.transform = `translate(-50%, -50%) translate(${v.x + d.x}px, ${v.y + d.y}px) rotate(${turn * 90}deg) scale(${v.scale})`
-    })
-  }, [turn])
+    frame.current = requestAnimationFrame(draw)
+  }, [draw])
   const set = useCallback((v: View) => {
     view.current = clamp(v, pic.current, stageSize())
     apply()
@@ -172,14 +175,18 @@ function Stage({ item, pictures, turn, onZoomed, onSwipe, ref }: {
     }
   }, [apply, list, onZoomed, tier, ready]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { set(FIT) }, [turn]) // eslint-disable-line react-hooks/exhaustive-deps
-  // A new copy (or the stage's new size) is sized at once, whether or not
-  // the browser fires load for an image it already had.
-  useEffect(() => {
-    apply()
+  // A new copy is sized before it is painted, whether or not the browser
+  // fires load for an image it already had: in the commit that swaps it
+  // in, not a frame later. A frame later the 2048 copy was first drawn at
+  // the thumbnail's 256 px (WebKit's frames came about 300 ms apart on
+  // a busy test runner). The stage's new size waits for a frame.
+  useLayoutEffect(() => {
+    cancelAnimationFrame(frame.current)
+    draw()
     const ro = new ResizeObserver(() => apply())
     ro.observe(box.current!)
     return () => ro.disconnect()
-  }, [src, apply])
+  }, [src, draw, apply])
 
   // Handles for the bar's buttons and the keyboard.
   useImperativeHandle(ref, () => ({
@@ -275,9 +282,13 @@ function Stage({ item, pictures, turn, onZoomed, onSwipe, ref }: {
         ? <img src={urls.content(item.path)} alt={item.name} className="pic" draggable={false} />
         : src && <img ref={img} src={src} alt={item.name} className={`pic${ready ? '' : ' pic-thumb'}`} draggable={false}
             onLoad={(e) => {
-              // The element's own size, except a late thumbnail's: once the
-              // real copy is decoded its size wins.
-              if (ready || pic.current.w <= 1) pic.current = { w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight }
+              // The thumbnail's size, only until a real copy is decoded:
+              // from then on the decoded size (set where the copy is
+              // swapped in) is the truth. Safari fires the thumbnail's load
+              // late, after the 2048 copy has replaced it, while the element
+              // still reports the thumbnail's 256 pixels; taking that drew a
+              // 12 MP photo at 256 px in the middle of the screen.
+              if (pic.current.w <= 1) pic.current = { w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight }
               apply()
             }} />}
     </div>

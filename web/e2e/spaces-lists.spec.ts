@@ -46,13 +46,19 @@ test('lists: columns, items, views, item permissions, forms and approval', async
   await page.locator('.space-card', { hasText: space.title }).click()
   await expect(page.getByRole('heading', { level: 1, name: space.title })).toBeVisible()
   await (await nav(page, 'Space')).getByRole('link', { name: 'Contents' }).click()
-  await page.getByRole('button', { name: 'New list' }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'List' }).click()
   const nl = page.getByRole('dialog', { name: 'New list' })
   await nl.getByLabel('Name').fill('Jobs')
   await nl.getByLabel('Template').selectOption('tasks')
   await shot(page, info, 'spaces-list-01-new')
   await nl.getByRole('button', { name: 'Create' }).click()
   await expect(page.getByRole('heading', { level: 2, name: 'Jobs' })).toBeVisible()
+  // The title stays one line beside its actions (Form, the alert bell,
+  // settings): on a phone they wrap under it, never squeeze it to a
+  // letter a line ("J o b s").
+  const titleBox = (await page.getByRole('heading', { level: 2, name: 'Jobs' }).boundingBox())!
+  expect(titleBox.height).toBeLessThan(40)
   // The list's items are the Tables grid (a card per item on a phone).
   const grid = page.getByRole('grid', { name: isPhone(info) ? 'Jobs rows' : 'Jobs', exact: true })
   const rows = isPhone(info) ? grid.getByRole('row') : grid.locator('.tg-row[aria-rowindex]')

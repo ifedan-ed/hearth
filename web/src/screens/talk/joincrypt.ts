@@ -30,6 +30,8 @@ export async function join(k: Kit, a: { room?: number; token?: string; csrf: str
   // Sealed before the transaction opens (WebKit closes one that waits).
   const st = await k.store('roomkeys', 'readwrite')
   for (const [key, v] of kept) st.put(v, key)
+  // Keys of it are held now: Encrypted for good on this device (kinds.ts).
+  k.kinds.hold(j.room)
   await k.post(`/talk/rooms/${j.room}/keys/${k.device.user}`, a.csrf, { wraps })
   return { room: j.room, keyed: true }
 }

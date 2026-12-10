@@ -60,7 +60,7 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (username, email, display_name, password_hash, kind, is_admin, webauthn_handle, created_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by
+RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at
 `
 
 type CreateUserParams struct {
@@ -109,6 +109,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Timezone,
 		&i.EmailCodeAt,
 		&i.DisabledBy,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -147,6 +148,23 @@ func (q *Queries) DisableTOTP(ctx context.Context, id int64) error {
 	return err
 }
 
+const emailTaken = `-- name: EmailTaken :one
+SELECT EXISTS (SELECT 1 FROM users WHERE lower(email) = lower($1::text) AND id <> $2::bigint)
+`
+
+type EmailTakenParams struct {
+	Email string
+	ID    int64
+}
+
+// Whether another account holds this address.
+func (q *Queries) EmailTaken(ctx context.Context, arg EmailTakenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, emailTaken, arg.Email, arg.ID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const enableByProvider = `-- name: EnableByProvider :execrows
 UPDATE users SET disabled_at = NULL, disabled_by = NULL, updated_at = now()
 WHERE id = $1 AND disabled_by = 'provider'
@@ -177,7 +195,7 @@ func (q *Queries) EnableTOTP(ctx context.Context, arg EnableTOTPParams) error {
 }
 
 const findUserByLogin = `-- name: FindUserByLogin :one
-SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by FROM users
+SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at FROM users
 WHERE lower(username) = lower($1::text) OR lower(email) = lower($1::text)
 ORDER BY (lower(username) = lower($1::text)) DESC
 LIMIT 1
@@ -210,12 +228,13 @@ func (q *Queries) FindUserByLogin(ctx context.Context, login string) (User, erro
 		&i.Timezone,
 		&i.EmailCodeAt,
 		&i.DisabledBy,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by FROM users WHERE id = $1
+SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
@@ -244,12 +263,13 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.Timezone,
 		&i.EmailCodeAt,
 		&i.DisabledBy,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by FROM users WHERE lower(username) = lower($1::text)
+SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at FROM users WHERE lower(username) = lower($1::text)
 `
 
 // The account with this username exactly (any case), never an email:
@@ -280,12 +300,13 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 		&i.Timezone,
 		&i.EmailCodeAt,
 		&i.DisabledBy,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const getUserByWebauthnHandle = `-- name: GetUserByWebauthnHandle :one
-SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by FROM users WHERE webauthn_handle = $1
+SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at FROM users WHERE webauthn_handle = $1
 `
 
 func (q *Queries) GetUserByWebauthnHandle(ctx context.Context, webauthnHandle []byte) (User, error) {
@@ -314,12 +335,13 @@ func (q *Queries) GetUserByWebauthnHandle(ctx context.Context, webauthnHandle []
 		&i.Timezone,
 		&i.EmailCodeAt,
 		&i.DisabledBy,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const getUserForUpdate = `-- name: GetUserForUpdate :one
-SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by FROM users WHERE id = $1 FOR UPDATE
+SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at FROM users WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetUserForUpdate(ctx context.Context, id int64) (User, error) {
@@ -348,6 +370,7 @@ func (q *Queries) GetUserForUpdate(ctx context.Context, id int64) (User, error) 
 		&i.Timezone,
 		&i.EmailCodeAt,
 		&i.DisabledBy,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -387,7 +410,7 @@ func (q *Queries) IdleGuests(ctx context.Context, cut time.Time) ([]IdleGuestsRo
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by FROM users
+SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at FROM users
 WHERE $1::text = ''
    OR lower(username) LIKE '%' || lower($1::text) || '%'
    OR lower(coalesce(email, '')) LIKE '%' || lower($1::text) || '%'
@@ -434,6 +457,7 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, e
 			&i.Timezone,
 			&i.EmailCodeAt,
 			&i.DisabledBy,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -454,6 +478,21 @@ SELECT pg_advisory_xact_lock(7300001)
 func (q *Queries) LockAdmins(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockAdmins)
 	return err
+}
+
+const markUserDeleted = `-- name: MarkUserDeleted :one
+UPDATE users SET disabled_at = coalesce(disabled_at, now()), disabled_by = NULL,
+    deleted_at = coalesce(deleted_at, now()), updated_at = now()
+WHERE id = $1 RETURNING deleted_at::timestamptz
+`
+
+// An account deleted under a retention policy (users.Delete): disabled by
+// the admin's word and marked, the first deletion's time kept.
+func (q *Queries) MarkUserDeleted(ctx context.Context, id int64) (time.Time, error) {
+	row := q.db.QueryRow(ctx, markUserDeleted, id)
+	var deleted_at time.Time
+	err := row.Scan(&deleted_at)
+	return deleted_at, err
 }
 
 const rehashPassword = `-- name: RehashPassword :exec
@@ -478,12 +517,13 @@ WHERE disabled_at IS NULL
        OR lower(coalesce(email, '')) = lower($1::text)
        OR (kind = 'user' AND (lower(username) LIKE lower($1::text) || '%'
                               OR lower(display_name) LIKE '%' || lower($1::text) || '%')))
-ORDER BY lower(username)
-LIMIT $2
+ORDER BY lower(username), id
+LIMIT $3 OFFSET $2
 `
 
 type SearchPeopleParams struct {
 	Q   string
+	Off int32
 	Lim int32
 }
 
@@ -498,7 +538,7 @@ type SearchPeopleRow struct {
 // accounts found by name. Guests are found only by their exact username or
 // email, so the directory never lists them but they can still be let in.
 func (q *Queries) SearchPeople(ctx context.Context, arg SearchPeopleParams) ([]SearchPeopleRow, error) {
-	rows, err := q.db.Query(ctx, searchPeople, arg.Q, arg.Lim)
+	rows, err := q.db.Query(ctx, searchPeople, arg.Q, arg.Off, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
@@ -520,6 +560,25 @@ func (q *Queries) SearchPeople(ctx context.Context, arg SearchPeopleParams) ([]S
 		return nil, err
 	}
 	return items, nil
+}
+
+const setConfirmedEmail = `-- name: SetConfirmedEmail :execrows
+UPDATE users SET email = $1::text, updated_at = now() WHERE id = $2 AND kind = 'user'
+`
+
+type SetConfirmedEmailParams struct {
+	Email string
+	ID    int64
+}
+
+// The address a member proved with the code mailed to it. Emailed codes
+// (email_code_at) stay on: the proof they need is the one just given.
+func (q *Queries) SetConfirmedEmail(ctx context.Context, arg SetConfirmedEmailParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setConfirmedEmail, arg.Email, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setPassword = `-- name: SetPassword :exec
@@ -565,7 +624,8 @@ func (q *Queries) SetUserAdmin(ctx context.Context, arg SetUserAdminParams) erro
 }
 
 const setUserDisabled = `-- name: SetUserDisabled :exec
-UPDATE users SET disabled_at = CASE WHEN $2::boolean THEN now() END, disabled_by = NULL, updated_at = now() WHERE id = $1
+UPDATE users SET disabled_at = CASE WHEN $2::boolean THEN now() END, disabled_by = NULL,
+    deleted_at = CASE WHEN $2::boolean THEN deleted_at END, updated_at = now() WHERE id = $1
 `
 
 type SetUserDisabledParams struct {
@@ -574,7 +634,8 @@ type SetUserDisabledParams struct {
 }
 
 // An admin's change: whatever disabled the account before, it is now the
-// admin's word (disabled_by cleared).
+// admin's word (disabled_by cleared). Enabling an account waiting to be
+// deleted undoes the deletion (deleted_at cleared).
 func (q *Queries) SetUserDisabled(ctx context.Context, arg SetUserDisabledParams) error {
 	_, err := q.db.Exec(ctx, setUserDisabled, arg.ID, arg.Disabled)
 	return err
@@ -615,10 +676,57 @@ func (q *Queries) TouchLogin(ctx context.Context, id int64) error {
 	return err
 }
 
+const updateOwnProfile = `-- name: UpdateOwnProfile :one
+UPDATE users SET display_name = $1, updated_at = now(),
+    email = CASE WHEN $2::bool THEN NULL ELSE email END,
+    email_code_at = CASE WHEN $2::bool THEN NULL ELSE email_code_at END
+WHERE id = $3 RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at
+`
+
+type UpdateOwnProfileParams struct {
+	DisplayName string
+	Clear       bool
+	ID          int64
+}
+
+// A person's own profile edit: the display name, and the address only
+// to take it away (clear). A new address is never written here: it is
+// confirmed first (SetConfirmedEmail; internal/auth emailchange.go).
+func (q *Queries) UpdateOwnProfile(ctx context.Context, arg UpdateOwnProfileParams) (User, error) {
+	row := q.db.QueryRow(ctx, updateOwnProfile, arg.DisplayName, arg.Clear, arg.ID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.Email,
+		&i.DisplayName,
+		&i.PasswordHash,
+		&i.Kind,
+		&i.IsAdmin,
+		&i.DisabledAt,
+		&i.WebauthnHandle,
+		&i.TotpSecretEnc,
+		&i.TotpPendingEnc,
+		&i.TotpEnabledAt,
+		&i.TotpLastStep,
+		&i.PasswordChangedAt,
+		&i.LastLoginAt,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.QuotaBytes,
+		&i.Timezone,
+		&i.EmailCodeAt,
+		&i.DisabledBy,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
 const updateProfile = `-- name: UpdateProfile :one
 UPDATE users SET display_name = $2, email = $3, updated_at = now(),
     email_code_at = CASE WHEN lower(email) IS DISTINCT FROM lower($3) THEN NULL ELSE email_code_at END
-WHERE id = $1 RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by
+WHERE id = $1 RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at
 `
 
 type UpdateProfileParams struct {
@@ -627,6 +735,8 @@ type UpdateProfileParams struct {
 	Email       *string
 }
 
+// The trusted write of a name and address: an admin's tools and the
+// directory (SCIM), never a person's own request (UpdateOwnProfile).
 // A changed address is no longer proven for emailed codes
 // (email_code_at; docs/plans/organisations.md, O2).
 func (q *Queries) UpdateProfile(ctx context.Context, arg UpdateProfileParams) (User, error) {
@@ -655,6 +765,7 @@ func (q *Queries) UpdateProfile(ctx context.Context, arg UpdateProfileParams) (U
 		&i.Timezone,
 		&i.EmailCodeAt,
 		&i.DisabledBy,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -676,4 +787,36 @@ func (q *Queries) UseTOTPStep(ctx context.Context, arg UseTOTPStepParams) (int64
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const usersWaitingDeletion = `-- name: UsersWaitingDeletion :many
+SELECT id, username, deleted_at::timestamptz AS deleted_at FROM users WHERE deleted_at IS NOT NULL ORDER BY id
+`
+
+type UsersWaitingDeletionRow struct {
+	ID        int64
+	Username  string
+	DeletedAt time.Time
+}
+
+// Accounts deleted under a retention policy, for the daily round that
+// removes them once their kept days have passed.
+func (q *Queries) UsersWaitingDeletion(ctx context.Context) ([]UsersWaitingDeletionRow, error) {
+	rows, err := q.db.Query(ctx, usersWaitingDeletion)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UsersWaitingDeletionRow{}
+	for rows.Next() {
+		var i UsersWaitingDeletionRow
+		if err := rows.Scan(&i.ID, &i.Username, &i.DeletedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

@@ -1,7 +1,7 @@
 package caldav
 
 // POST: sharing a calendar or address book the ways clients ask for it
-// (Nextcloud's oc:share, CalendarServer's cs:share, the share-resource
+// (oc:share, CalendarServer's cs:share, the share-resource
 // draft), publishing a calendar, and free/busy through the scheduling
 // outbox (RFC 6638 5).
 
@@ -247,8 +247,8 @@ func propValue(c *ical.Component, n string) string {
 // isMe says whether a calendar user address is the asker's.
 func (h *Handler) isMe(req *request, addr string) bool {
 	a := strings.ToLower(strings.TrimSpace(addr))
-	if req.u.Email != "" && a == "mailto:"+strings.ToLower(req.u.Email) {
-		return true
+	if strings.HasPrefix(a, "mailto:") && h.pim.Addressed(req.ctx, req.u).Is(a) {
+		return true // their account's address or their own mailbox's
 	}
 	if p, ok := h.hrefPath(addr); ok && strings.EqualFold(strings.TrimSuffix(p, "/"), strings.TrimSuffix(principalHref(req.u.Username), "/")) {
 		return true

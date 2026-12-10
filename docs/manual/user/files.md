@@ -13,20 +13,40 @@ in the trash before they are gone.
 The navigation on the left has:
 
 - All files: your own files and folders, and shares you have added.
-- Recent: what you opened or changed lately.
+- Recent: what you opened or changed lately. Your notes are not listed
+  here; Notes and Home's Notes section show them.
 - Favourites: what you starred.
 - Shared: what others share with you, what you share, and your links.
   See [Sharing](sharing.md).
 - Spaces: the libraries of every space you are in.
 - Tags: your files by tag.
 - Activity: what happened to your files and who did it.
-- Trash, and under it how much storage you use.
+- Library: your books and PDFs for reading, and Highlights: what you
+  marked in them. See [Reader and Library](reader.md).
+- Needs my signature: PDFs others asked you to sign. See
+  [Asking others to sign](pdf.md#asking-others-to-sign).
+- At the foot: Trash, how much storage you use, and Files settings
+  (your WebDAV address).
 
 Click a folder to open it. The path across the top shows where you are;
 click any part of it to go back up.
 
-The button next to Select switches between List and Grid. In the list,
-click a column heading to sort by name, size or date.
+To type a path, click the empty part of the path bar or the open
+folder's name, or press Ctrl+L (Cmd+L on a Mac). The bar shows the whole
+path, for example `/Projects/2025/Reports`, selected so you can copy it
+or type over it. As you type, the folders that match appear under it
+(capitals do not matter); press Tab to take the first one or pick one
+with the arrow keys. Press Enter to go there, or Esc to leave the path
+as it was. A path that does not exist shows "Not found" and keeps what
+you typed. You can also paste a Files address from the browser. This
+is on a computer; on a phone the path stays as it is.
+
+The view buttons next to Select show your files as a List, a Grid or a
+Timeline of pictures; the one in use is highlighted. On a phone they are
+in the menu at the top right. List or Grid is kept for every folder;
+Timeline is kept only for the folder you chose it in (see
+[Photos](photos.md)). In the list, click a column heading to sort by
+name, size or date.
 
 ## Opening files
 
@@ -34,6 +54,46 @@ Click a file to open it. Pictures, video, audio, text and PDFs open in
 Hearth's viewer, Markdown files open formatted, and Word, Excel and
 PowerPoint files open in Office when your organisation has it. A file
 Hearth cannot show is offered as a download.
+
+A web page (an .html file) opens working: its buttons, forms and
+animations run. Click Source to see its text, and Page to go back.
+
+> Note: A web page opened in Files runs apart from Hearth. It cannot see
+> your files or your account, and it cannot reach the internet, so a
+> page that loads pictures or scripts from the web shows without them.
+> A page in a folder encrypted end to end opens as text.
+
+## Editing text files
+
+Text files open as text: .txt, .csv, .log, .json, .yaml, .xml and
+source code files. Markdown files and Typst documents have their own
+editors (see [Editing Markdown files](office.md#editing-markdown-files)).
+
+1. Click the file to open it.
+2. Click Edit.
+3. Change the text.
+4. Click Save, or press Ctrl+S (Cmd+S on a Mac).
+
+Click Wrap lines to turn wrapping of long lines on or off. Hearth
+remembers the choice on that browser.
+
+Each save keeps the text before it as a version, which you can restore
+from the file's details. The file keeps its line endings and encoding.
+
+If you close the file with changes that are not saved, Hearth asks
+whether to discard them.
+
+If someone else saved the file while you were editing it, nothing is
+overwritten. Choose one of these:
+
+- Keep both: your text is saved as a new file beside the original.
+- Replace: your text replaces theirs; theirs is kept as a version.
+- Discard mine: their text replaces yours in the editor.
+
+> Note: Files shared with you read-only have no Edit. A file locked by
+> a program on a computer cannot be saved until the lock is released;
+> Hearth says so when you click Save. A file that is not UTF-8 text,
+> or that is larger than 5 MB, is shown read-only with a note.
 
 ## Creating folders and files
 
@@ -95,12 +155,21 @@ device.
 3. Under Save to, click Change to pick another folder if you need to.
 4. Click Download.
 
-The download carries on in the background. Its progress is in the
-uploads panel, and a notification tells you when it is done or if it
-failed.
+The server starts the download at once and it carries on in the
+background, even if you close the page. The dialog shows its progress:
+
+- Continue in background closes the dialog; the download goes on.
+- Stop download asks first, then cancels the download. Nothing of it is
+  kept.
+
+The progress is also in the uploads panel in Files, with its own Stop
+download, even when you open Files later or on another device, and a
+notification tells you when it is done or if it failed.
 
 > Note: Only ordinary web addresses (http and https) on the internet
-> work. Your administrator sets the largest size allowed.
+> work. Your administrator sets the largest size allowed. You can have
+> three downloads going at once; when the server is busy with others, a
+> download shows Waiting until its turn.
 
 ## Moving and copying files
 
@@ -126,7 +195,7 @@ download together as one zip.
 
 Right-click a row, or use its menu button, for:
 
-- Open, Download, Add to favourites, Details;
+- Open, Download, Add to favourites, Details, Chat;
 - Rename, Move, Copy;
 - Compress, and Extract for archives;
 - actions other apps add, such as Repair a copy for office files;
@@ -194,17 +263,25 @@ Contents section. Select the items you want, then click Extract.
 
 Choose Details from a row's menu, or Folder details for the open folder,
 to see a file's preview and facts. Below them are sections that open
-when you click them:
+and close when you click their names. Sharing is open the first time;
+after that the pane opens the sections you left open.
 
 - Sharing: who can reach the item and why, and its links. See
   [Sharing](sharing.md).
+- Chat: a conversation about the file with the people who share it
+  (files only). See [Chatting about a file](talk.md#chatting-about-a-file).
 - Activity: what happened to it.
 - Versions: its earlier versions (files only).
 - Comments: notes for the people who share it.
 - Tags: your labels for it.
 
 Other apps add their own sections, such as Contents for an archive,
-Encryption for a folder, and signatures for a PDF.
+Encryption for a folder, PDF for a PDF or a file that can be converted
+to one, and Signatures for a PDF.
+
+> Note: Word, Excel and PowerPoint files have no Chat or Comments
+> section: their comments and chat are in the editor. See
+> [Office](office.md#comments-and-chat).
 
 Each item also has an Internal link. It opens the item in its folder for
 anyone who can already reach it; it gives nobody new access.
@@ -219,7 +296,10 @@ default).
 In the Versions section:
 
 - Restore version makes that version the current one.
-- Compare with current shows the lines that changed (text files).
+- Compare with current shows what changed since that version: the
+  lines of a text file, the words added and removed in a document or
+  presentation (by slide), the cells of a spreadsheet, or a PDF's pages
+  side by side with the changes marked.
 - More for this version has Download, and Name version. A version with a
   name is kept when older ones are thinned out.
 
@@ -263,7 +343,7 @@ sets (30 days by default).
 
 You can add folders from other places to your files: S3 or compatible
 storage, a Windows share (SMB), SFTP, FTP or FTPS, WebDAV, another
-Nextcloud or Hearth, Google Drive, OneDrive or Dropbox. Your
+Hearth or compatible server, Google Drive, OneDrive or Dropbox. Your
 administrator may also add some for everyone.
 
 1. Go to Settings > External storage.

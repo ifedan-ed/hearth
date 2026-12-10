@@ -20,11 +20,14 @@ import (
 
 // APNsConfig is Apple's push service's token sign-in: a team's .p8 key
 // (PEM text), its key ID, the team ID, and the topic (the app's bundle ID).
+// VoIPTopic is Hearth Talk's VoIP topic (its bundle ID and ".voip"), which
+// calls are pushed to; empty: calls do not ring closed iPhones.
 type APNsConfig struct {
-	Key    string
-	KeyID  string
-	TeamID string
-	Topic  string
+	Key       string
+	KeyID     string
+	TeamID    string
+	Topic     string
+	VoIPTopic string
 }
 
 // APNs sends to Apple's push service directly, without a middleman such
@@ -37,7 +40,9 @@ type APNs struct {
 	keyID  string
 	teamID string
 	topic  string
-	client *http.Client
+	// voipTopic: calls' topic (APNsConfig.VoIPTopic); empty: calls off.
+	voipTopic string
+	client    *http.Client
 	// hosts maps an environment to its service; replaced in tests.
 	hosts map[string]string
 	now   func() time.Time
@@ -64,7 +69,7 @@ func NewAPNs(c APNsConfig) (*APNs, error) {
 	if !ok {
 		return nil, errors.New("PUSH_APNS_KEY: not an EC key")
 	}
-	return &APNs{key: ek, keyID: c.KeyID, teamID: c.TeamID, topic: c.Topic,
+	return &APNs{key: ek, keyID: c.KeyID, teamID: c.TeamID, topic: c.Topic, voipTopic: c.VoIPTopic,
 		client: &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{
 			ForceAttemptHTTP2: true, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
 			IdleConnTimeout: 10 * time.Minute, MaxIdleConnsPerHost: 4,
@@ -130,6 +135,19 @@ func (a *APNs) Send(ctx context.Context, env, device string, m Message) error {
 	if err != nil {
 		return err
 	}
+	return a.post(ctx, host, device, apnsHeaders{topic: a.topic, pushType: "alert", priority: "10"}, body)
+}
+
+// apnsHeaders is how Apple is to take one push: its topic, push type
+// (alert for notifications and badges, voip for calls), priority (10 now,
+// 5 when it may wait for the phone's convenience) and collapse id (pushes
+// with the same one replace each other while undelivered; empty: none).
+type apnsHeaders struct {
+	topic, pushType, priority, collapseID string
+}
+
+// post sends one push's body to a device as h says.
+func (a *APNs) post(ctx context.Context, host, device string, h apnsHeaders, body []byte) error {
 	tok, err := a.token()
 	if err != nil {
 		return err
@@ -139,9 +157,16 @@ func (a *APNs) Send(ctx context.Context, env, device string, m Message) error {
 		return err
 	}
 	req.Header.Set("authorization", "bearer "+tok)
-	req.Header.Set("apns-topic", a.topic)
-	req.Header.Set("apns-push-type", "alert")
-	req.Header.Set("apns-priority", "10")
+	req.Header.Set("apns-topic", h.topic)
+	req.Header.Set("apns-push-type", h.pushType)
+	req.Header.Set("apns-priority", h.priority)
+	if h.collapseID != "" {
+		req.Header.Set("apns-collapse-id", h.collapseID)
+	}
+	if h.pushType == "voip" {
+		// A ring is now or never: Apple keeps no call to deliver later.
+		req.Header.Set("apns-expiration", "0")
+	}
 	req.Header.Set("content-type", "application/json")
 	res, err := a.client.Do(req)
 	if err != nil {

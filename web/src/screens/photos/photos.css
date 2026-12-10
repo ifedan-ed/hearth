@@ -9,6 +9,13 @@
 .ph-bar-actions { display: flex; align-items: center; gap: 4px; }
 .ph-page > .selbar:not(.foot) { min-height: 52px; border-radius: 0; flex: none; }
 .ph-uploading { color: var(--muted); font-size: var(--font-size-300); margin-right: 6px; }
+/* Files' Timeline view: the view menu and the quiet note above the
+   timeline; while selecting, the selection bar takes its place. */
+.ft-bar { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; flex: none; }
+.ft-mode { font-weight: 600; }
+.ft-note { font-size: var(--font-size-300); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ft-select { margin-left: auto; }
+.ft-page.selecting > .ft-bar { display: none; }
 .ph-page-body { padding: 8px 24px 64px; overflow-y: auto; flex: 1; min-height: 0; }
 .ph-page-body .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
 
@@ -59,7 +66,7 @@
 .ph-viewer .icon-btn { color: var(--on-colour); }
 .ph-viewer .icon-btn:hover { background: var(--on-media-hover); }
 .ph-viewer-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
-.ph-viewer-title span { font-weight: 600; }
+.ph-viewer-title span { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ph-viewer-title small { opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ph-viewer-actions { display: flex; gap: 2px; }
 .ph-stage { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; user-select: none; }
@@ -122,6 +129,9 @@
   /* 16 px gutters for the days' titles (docs/design.md, "Phone", rule 10). */
   .ph-page-body { padding: 8px 16px 48px; }
   .ph-day { right: 0; padding: 0 16px; height: 40px; }
+  /* The view menu (All) on the same 16 px edge: at 8 px its button sat
+     inside the phone's gutter (mobile audit, gutter-under-16px). */
+  .ft-bar { padding: 0 16px; }
   .ph-day h3 { font-size: var(--font-size-300); }
   .ph-scrubber { width: 28px; }
   .ph-year { display: none; }

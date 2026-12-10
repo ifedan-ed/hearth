@@ -3,6 +3,7 @@ package talk
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -10,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -61,6 +63,7 @@ type videoGrant struct {
 	Room                 string `json:"room,omitempty"`
 	RoomJoin             bool   `json:"roomJoin,omitempty"`
 	RoomAdmin            bool   `json:"roomAdmin,omitempty"`
+	RoomCreate           bool   `json:"roomCreate,omitempty"`
 	CanPublish           *bool  `json:"canPublish,omitempty"`
 	CanSubscribe         *bool  `json:"canSubscribe,omitempty"`
 	CanPublishData       *bool  `json:"canPublishData,omitempty"`
@@ -86,8 +89,8 @@ func (l *LiveKit) sign(c lkClaims, life time.Duration) (string, error) {
 
 // JoinToken lets one person into one call's LiveKit room: publish their
 // microphone, camera and screen, hear and see the others, and set their
-// own attributes (a raised hand). The identity is the user's id, which is
-// how webhooks name them back.
+// own attributes (a raised hand). The identity is the user's id (a
+// meeting's guest's id negated), which is how webhooks name them back.
 func (l *LiveKit) JoinToken(call, user int64, name string) (string, error) {
 	yes := true
 	return l.sign(lkClaims{RegisteredClaims: jwt.RegisteredClaims{Subject: strconv.FormatInt(user, 10)}, Name: name,
@@ -124,17 +127,70 @@ func (l *LiveKit) readHook(auth string, body []byte) (hook, error) {
 	return h, nil
 }
 
-// removeParticipant takes someone out of a call's LiveKit room (LiveKit's
-// RoomService over its Twirp JSON API). Not there is no error.
+// removeParticipant takes someone out of a call's LiveKit room. Not
+// there is no error.
 func (l *LiveKit) removeParticipant(ctx context.Context, call, user int64) error {
-	tok, err := l.sign(lkClaims{Video: &videoGrant{Room: roomName(call), RoomAdmin: true}}, time.Minute)
-	if err != nil {
-		return err
+	_, err := l.twirp(ctx, "RemoveParticipant", call, map[string]string{"room": roomName(call), "identity": strconv.FormatInt(user, 10)})
+	return err
+}
+
+// deleteRoom closes a call's LiveKit room, which disconnects everyone
+// still in it: a call that is over here is over for every device, even
+// one whose event stream is down. Not there is no error.
+func (l *LiveKit) deleteRoom(ctx context.Context, call int64) error {
+	_, err := l.twirp(ctx, "DeleteRoom", call, map[string]string{"room": roomName(call)})
+	return err
+}
+
+// sendData sends a small message to everyone in a call's room over
+// LiveKit's reliable data channel, under a topic the pages listen for (a
+// meeting's lobby changed: "hearth.lobby"). A room not there is no
+// error: nobody is in it to tell.
+func (l *LiveKit) sendData(ctx context.Context, call int64, topic string, data []byte) error {
+	// The nonce lets LiveKit drop a repeat of the same request.
+	nonce := make([]byte, 16)
+	_, _ = rand.Read(nonce)
+	_, err := l.twirp(ctx, "SendData", call, map[string]any{"room": roomName(call), "data": data, "kind": "RELIABLE", "topic": topic, "nonce": nonce})
+	return err
+}
+
+// participants says who LiveKit has in a call's room now (by user id);
+// none when the room is not there (closed, or never opened).
+func (l *LiveKit) participants(ctx context.Context, call int64) ([]int64, error) {
+	body, err := l.twirp(ctx, "ListParticipants", call, map[string]string{"room": roomName(call)})
+	if err != nil || body == nil {
+		return nil, err
 	}
-	body, _ := json.Marshal(map[string]string{"room": roomName(call), "identity": strconv.FormatInt(user, 10)})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(l.APIURL, "/")+"/twirp/livekit.RoomService/RemoveParticipant", bytes.NewReader(body))
+	var out struct {
+		Participants []struct {
+			Identity string `json:"identity"`
+		} `json:"participants"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, fmt.Errorf("livekit: participants: %w", err)
+	}
+	ids := make([]int64, 0, len(out.Participants))
+	for _, p := range out.Participants {
+		if id, ok := userOf(p.Identity); ok && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
+// twirp calls one method of LiveKit's RoomService (its Twirp JSON API)
+// about a call's room, with an admin token for that room alone (and the
+// right to close rooms). A room or participant not there (not_found) is
+// a nil body and no error.
+func (l *LiveKit) twirp(ctx context.Context, method string, call int64, in any) ([]byte, error) {
+	tok, err := l.sign(lkClaims{Video: &videoGrant{Room: roomName(call), RoomAdmin: true, RoomCreate: true}}, time.Minute)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	body, _ := json.Marshal(in)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(l.APIURL, "/")+"/twirp/livekit.RoomService/"+method, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Content-Type", "application/json")
@@ -144,13 +200,15 @@ func (l *LiveKit) removeParticipant(ctx context.Context, call, user int64) error
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer res.Body.Close()
-	msg, _ := io.ReadAll(io.LimitReader(res.Body, 512))
-	// not_found: they had left already.
-	if res.StatusCode == http.StatusOK || (res.StatusCode == http.StatusNotFound && bytes.Contains(msg, []byte("not_found"))) {
-		return nil
+	msg, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	switch {
+	case res.StatusCode == http.StatusOK:
+		return msg, nil
+	case res.StatusCode == http.StatusNotFound && bytes.Contains(msg, []byte("not_found")):
+		return nil, nil
 	}
-	return fmt.Errorf("livekit: remove participant: %s: %s", res.Status, msg)
+	return nil, fmt.Errorf("livekit: %s: %s: %.200s", method, res.Status, msg)
 }

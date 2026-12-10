@@ -5,12 +5,14 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"hearth/internal/davns"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/files"
@@ -19,8 +21,8 @@ import (
 // Namespaces of the properties Hearth knows.
 const (
 	nsDAV = "DAV:"
-	nsOC  = "http://owncloud.org/ns"
-	nsNC  = "http://nextcloud.org/ns"
+	nsOC  = davns.OC
+	nsNC  = davns.NC
 	nsOCS = "http://open-collaboration-services.org/ns"
 )
 
@@ -28,7 +30,7 @@ const (
 var prefixes = map[string]string{nsDAV: "d", nsOC: "oc", nsNC: "nc", nsOCS: "x1"}
 
 // rootNS declares them on every multistatus.
-const rootNS = `xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns" xmlns:s="http://sabredav.org/ns" xmlns:x1="http://open-collaboration-services.org/ns"`
+const rootNS = `xmlns:d="DAV:" xmlns:oc="` + nsOC + `" xmlns:nc="` + nsNC + `" xmlns:s="http://sabredav.org/ns" xmlns:x1="http://open-collaboration-services.org/ns"`
 
 // pname is a property's name.
 type pname struct{ ns, local string }
@@ -44,7 +46,7 @@ func (p pname) tag(extra string) (string, string) {
 }
 
 // allprop is what an allprop PROPFIND (or an empty body) returns: the DAV
-// properties, as Nextcloud does.
+// properties.
 var allprop = []pname{
 	{nsDAV, "getlastmodified"}, {nsDAV, "getcontentlength"}, {nsDAV, "getcontenttype"}, {nsDAV, "resourcetype"},
 	{nsDAV, "getetag"}, {nsDAV, "quota-used-bytes"}, {nsDAV, "quota-available-bytes"}, {nsDAV, "supportedlock"},
@@ -61,6 +63,7 @@ func init() {
 		{nsDAV, "lockdiscovery"}, {nsDAV, "creationdate"}, {nsOC, "id"}, {nsOC, "fileid"}, {nsOC, "permissions"},
 		{nsOC, "size"}, {nsOC, "owner-id"}, {nsOC, "owner-display-name"}, {nsOC, "share-types"}, {nsOC, "checksums"},
 		{nsOC, "data-fingerprint"}, {nsNC, "has-preview"}, {nsNC, "mount-type"}, {nsNC, "is-encrypted"},
+		{nsDAV, "displayname"}, {nsNC, "system-tags"},
 	} {
 		protected[p.key()] = true
 	}
@@ -142,7 +145,8 @@ type nodeInfo struct {
 	lock   map[string][]files.Lock
 }
 
-// shareTypeNumbers are Nextcloud's numbers for share kinds.
+// shareTypeNumbers are the share kinds' numbers in oc:share-types, as
+// the sync apps read them.
 var shareTypeNumbers = map[string]int{"user": 0, "group": 1, "link": 3, "email": 4, "remote": 6, "team": 7}
 
 func (h *Handler) loadInfo(req *request, nodes []files.Node, wantDead, wantLocks bool) (nodeInfo, error) {
@@ -152,7 +156,14 @@ func (h *Handler) loadInfo(req *request, nodes []files.Node, wantDead, wantLocks
 		ids = append(ids, n.ID)
 	}
 	var err error
-	if info.extras, err = h.files.ExtrasOf(req.ctx, req.u, ids); err != nil {
+	// A link's visitor acts with the owner's id, and is not the owner:
+	// the owner's stars, tags, comment counts and the kinds of shares on
+	// each item are not shown to them, nor the owner's storage in use.
+	visitor := req.u.Scoped()
+	if visitor {
+		info.extras = files.Extras{Favourite: map[int64]bool{}, Tags: map[int64][]files.Tag{}, Comments: map[int64]int64{}, ShareTypes: map[int64][]string{}}
+		info.quota = files.Quota{Limit: -1}
+	} else if info.extras, err = h.files.ExtrasOf(req.ctx, req.u, ids); err != nil {
 		return info, err
 	}
 	q := store.New(h.pool)
@@ -172,8 +183,10 @@ func (h *Handler) loadInfo(req *request, nodes []files.Node, wantDead, wantLocks
 			info.shares[id] = append(info.shares[id], shareTypeNumbers[k])
 		}
 	}
-	if info.quota, err = h.files.QuotaOf(req.ctx, req.u); err != nil {
-		return info, err
+	if !visitor {
+		if info.quota, err = h.files.QuotaOf(req.ctx, req.u); err != nil {
+			return info, err
+		}
 	}
 	if wantLocks {
 		for _, n := range nodes {
@@ -187,7 +200,7 @@ func (h *Handler) loadInfo(req *request, nodes []files.Node, wantDead, wantLocks
 	return info, nil
 }
 
-// permString is oc:permissions as Nextcloud writes it.
+// permString is oc:permissions in the letters the sync apps read.
 func permString(n files.Node) string {
 	var b strings.Builder
 	if n.MountKind == files.MountShare {
@@ -256,6 +269,14 @@ func (h *Handler) value(req *request, b *bytes.Buffer, n files.Node, info nodeIn
 			return put("")
 		case "getetag":
 			return put(`"` + xmlEscape(n.ETag) + `"`)
+		case "displayname":
+			// The item's own name, as Nextcloud serves it; the top of a
+			// person's tree is named after them. Clients that read names
+			// from here no longer have to decode them out of the href.
+			if n.Path == "/" || n.Name == "" {
+				return put(xmlEscape(req.u.Username))
+			}
+			return put(xmlEscape(n.Name))
 		case "quota-used-bytes":
 			if !n.IsDir {
 				return false
@@ -265,7 +286,7 @@ func (h *Handler) value(req *request, b *bytes.Buffer, n files.Node, info nodeIn
 			if !n.IsDir {
 				return false
 			}
-			avail := int64(-3) // Nextcloud's "no limit"
+			avail := int64(-3) // "no limit", as the sync apps read it
 			if info.quota.Limit >= 0 && n.MountKind == "" {
 				avail = max(info.quota.Limit-info.quota.Used, 0)
 			}
@@ -344,6 +365,17 @@ func (h *Handler) value(req *request, b *bytes.Buffer, n files.Node, info nodeIn
 			return put("")
 		case "is-encrypted":
 			return put("0")
+		case "system-tags":
+			// Hearth's tags are shared by everyone, as Nextcloud's
+			// collaborative ("system") tags are, so the same list is served
+			// here with the tag ids clients pass back to systemtag filters.
+			// An untagged item answers an empty list, never a 404, so a
+			// client can tell "no tags" from "property not supported".
+			var s strings.Builder
+			for _, t := range info.extras.Tags[n.ID] {
+				s.WriteString(`<nc:system-tag oc:id="` + strconv.FormatInt(t.ID, 10) + `" oc:user-visible="true" oc:user-assignable="true">` + xmlEscape(t.Name) + "</nc:system-tag>")
+			}
+			return put(s.String())
 		case "creation_time", "upload_time":
 			return put("0")
 		}
@@ -435,7 +467,7 @@ func (h *Handler) writeResponse(req *request, b *bytes.Buffer, n files.Node, inf
 }
 
 // propfind answers PROPFIND with depth 0 or 1. Depth infinity is refused,
-// as Nextcloud refuses it: a whole tree in one answer is a cost no client
+// as servers commonly do: a whole tree in one answer is a cost no client
 // needs.
 func (h *Handler) propfind(req *request) error {
 	depth := req.r.Header.Get("Depth")
@@ -620,10 +652,26 @@ func (h *Handler) proppatch(req *request, tokens []string) error {
 	}
 	status := make([]int, len(ops))
 	failed := false
+	// {DAV:}lastmodified sets the time (decoded first, so
+	// a bad value refuses the whole request before anything changes).
+	times := make([]time.Time, len(ops))
 	for i, op := range ops {
 		switch {
+		case op.name.ns == nsOC && op.name.local == "favorite" && req.u.Scoped():
+			// The owner's star, not a visitor's to set.
+			status[i], failed = 403, true
 		case op.name.ns == nsOC && op.name.local == "favorite":
 			status[i] = 200
+		case op.name == lastModified:
+			t, ok := unixTime(op.value)
+			switch {
+			case op.remove || !ok:
+				status[i], failed = 409, true
+			case !n.Perm.Has(files.PermUpdate):
+				status[i], failed = 403, true
+			default:
+				status[i], times[i] = 200, t
+			}
 		case protected[op.name.key()]:
 			status[i], failed = 403, true
 		case !n.Perm.Has(files.PermUpdate) && n.MountKind != "":
@@ -634,8 +682,12 @@ func (h *Handler) proppatch(req *request, tokens []string) error {
 	}
 	if !failed {
 		q := store.New(h.pool)
-		for _, op := range ops {
+		for i, op := range ops {
 			switch {
+			case op.name == lastModified:
+				if err := h.setTime(req, n, times[i], tokens); err != nil {
+					return err
+				}
 			case op.name.ns == nsOC && op.name.local == "favorite":
 				on := strings.TrimSpace(op.value) == "1" && !op.remove
 				if _, err := h.files.SetFavourite(req.ctx, req.u, req.path, on); err != nil {
@@ -682,6 +734,52 @@ func (h *Handler) proppatch(req *request, tokens []string) error {
 		}
 		b.WriteString("</d:response>")
 	})
+}
+
+// lastModified is the property a client sets a file's or a folder's time
+// with: the sync apps', Unix seconds (README, "WebDAV": file and folder
+// times). getlastmodified stays protected.
+var lastModified = pname{nsDAV, "lastmodified"}
+
+// maxUnixTime is the first second of the year 10000: a time from then
+// on has no HTTP date (getlastmodified's four-digit year) and is refused.
+const maxUnixTime = 253402300800
+
+// unixTime reads a lastmodified value: Unix seconds, maybe with a
+// fraction, after 1970 and before the year 10000.
+func unixTime(v string) (time.Time, bool) {
+	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+	if err != nil || f <= 0 || f >= maxUnixTime || math.IsNaN(f) {
+		return time.Time{}, false
+	}
+	sec, frac := math.Modf(f)
+	return time.Unix(int64(sec), int64(frac*1e9)).UTC(), true
+}
+
+// setTime gives the item at the request's path the time t: a file's on
+// its storage and in its row (SetMeta), a folder's in its row, where a
+// folder's time lives (files.SetFolderTime). A storage that keeps its own
+// file times (S3), or not this one (a disk whose times end in 2038),
+// cannot take it, and says so (409) rather than answer as if it had; the
+// file keeps the time it had, never the one the storage made of t.
+func (h *Handler) setTime(req *request, n files.Node, t time.Time, tokens []string) error {
+	if n.IsDir {
+		return h.files.SetFolderTime(req.ctx, req.u, req.path, t)
+	}
+	d, err := h.files.SetMeta(req.ctx, req.u, req.path, files.MetaOptions{MTime: &t, LockTokens: tokens})
+	if err != nil {
+		return err
+	}
+	if !d.Node.MTime.Equal(t.Truncate(time.Microsecond)) {
+		if !d.Node.MTime.Equal(n.MTime) {
+			was := n.MTime
+			if _, err := h.files.SetMeta(req.ctx, req.u, req.path, files.MetaOptions{MTime: &was, LockTokens: tokens}); err != nil {
+				return err
+			}
+		}
+		return fault.New(409, "time_not_kept", "This storage cannot keep that file time")
+	}
+	return nil
 }
 
 func contains(xs []string, x string) bool {

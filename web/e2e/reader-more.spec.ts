@@ -127,9 +127,9 @@ test('a zoom keeps the place, a PDF\'s outline is its Contents', async ({ page, 
   await page.goto(`/reader/${id}`)
   await expect(page.locator('.rpdf-page[data-page="1"] .textLayer span').first()).toBeAttached()
   const toc = await openPanel(page, 'Contents')
-  await expect(toc.getByRole('button', { name: 'The middle' })).toBeVisible()
+  await expect(toc.getByRole('treeitem', { name: 'The middle' })).toBeVisible()
   await shot(page, info, 'reader-72-pdf-contents')
-  await toc.getByRole('button', { name: 'The middle' }).click()
+  await toc.getByRole('treeitem', { name: 'The middle' }).click()
   if (await toc.isVisible()) await page.getByRole('button', { name: 'Close sidebar' }).click()
   await expect(where(page)).toContainText('Page 21 of 40')
   // Zoom in twice and out once: still on page 21 (the middle of the

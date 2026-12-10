@@ -1,5 +1,5 @@
 // pdf.js, set up once for every screen that draws PDFs (the Files viewer,
-// the reader): its own chunk, and its worker from this space (the page
+// the reader): its own chunk, and its worker from this site (the page
 // allows scripts from here only).
 //
 // The page enforces Trusted Types: a worker's script URL must come from a

@@ -147,8 +147,12 @@ test('draws, fills in and comments, each saved as a version', async ({ page, bas
   await expect(save).toBeEnabled()
   await shot(page, info, 'pdf-draw')
   await save.click()
-  await expect(save).toBeDisabled({ timeout: 30_000 })
-  expect(await versions(s, '/fw9.pdf')).toBe(1)
+  // Save is disabled from the click on (busy while the file goes up), so
+  // being disabled does not say the save is done: the version is waited
+  // for (Safari's engine read the versions before the upload ended).
+  await expect(save).not.toHaveAttribute('aria-busy', 'true', { timeout: 30_000 })
+  await expect(save).toBeDisabled()
+  await expect.poll(() => versions(s, '/fw9.pdf'), { timeout: 30_000 }).toBe(1)
 
   await tool(page, 'Select and fill in')
   // The saved version is drawn again, which replaces the fields: find the
@@ -161,9 +165,12 @@ test('draws, fills in and comments, each saved as a version', async ({ page, bas
     await expect(save).toBeEnabled({ timeout: 2_000 })
   }).toPass({ timeout: 30_000 })
   await save.click()
-  await expect(save).toBeDisabled({ timeout: 30_000 })
-  const fields = (await s.json('GET', `/pdf/${id}/fields`)).fields as { value: unknown }[]
-  expect(fields.some((f) => f.value === 'Jane Example' || (Array.isArray(f.value) && f.value.includes('Jane Example')))).toBe(true)
+  await expect(save).not.toHaveAttribute('aria-busy', 'true', { timeout: 30_000 })
+  await expect(save).toBeDisabled()
+  await expect.poll(async () => {
+    const fields = (await s.json('GET', `/pdf/${id}/fields`)).fields as { value: unknown }[]
+    return fields.some((f) => f.value === 'Jane Example' || (Array.isArray(f.value) && f.value.includes('Jane Example')))
+  }, { timeout: 30_000 }).toBe(true)
 
   await tool(page, 'Comment')
   await clickAt(page, 1, 0.8, 0.3)
@@ -209,10 +216,8 @@ test('edits text, adds text and form fields, flattens', async ({ page, baseURL }
   await open(page, made.id)
   await tool(page, 'Edit text and pictures')
   const panel = page.locator('.pdf-panel')
-  await panel.getByLabel('Find').fill('Lagos')
-  await panel.getByLabel('Replace with').fill('Abuja')
-  await panel.getByRole('button', { name: 'Replace all' }).click()
-  await expect.poll(() => s.lines(made.id), { timeout: 30_000 }).toContain('Abuja')
+  // No find and replace across the document (decisions.md, 2026-12-02).
+  await expect(panel.getByLabel('Replace with')).toHaveCount(0)
   await shot(page, info, 'pdf-edit')
   // Text in place: a click in the greeting, the word typed over (the
   // Edit panel's one mode: no choice to make first).
@@ -313,7 +318,8 @@ test('recognises text, compresses, exports and compares', async ({ page, baseURL
     await panel.getByRole('button', { name, exact: true }).last().click()
   }
   await run('Recognise text')
-  await expect(panel.getByText(/\d+ words read/)).toBeVisible({ timeout: 90_000 })
+  // Queued, then done in the background: its notification's words.
+  await expect(panel.getByText(/\d+ words on \d+ page/)).toBeVisible({ timeout: 90_000 })
   // The test picture's bitmap letters read back closely, not always exactly.
   expect((await s.lines(made.id)).toUpperCase()).toMatch(/EARCHABLE|HELLO/)
   await panel.getByRole('button', { name: 'Export', exact: true }).first().click()

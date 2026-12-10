@@ -87,7 +87,7 @@ func TestRunSeesOnlyItsFolderAndNoSecrets(t *testing.T) {
 		t.Fatalf("run: %v %+v", err, res)
 	}
 	out := string(res.Stdout)
-	if !strings.HasPrefix(out, "job\n") || strings.Contains(out, "s3cret") || !strings.Contains(out, "ENGINE_SETTING=1") || !strings.Contains(out, "HOME="+d.Root()) {
+	if !strings.HasPrefix(out, "job\n") || strings.Contains(out, "s3cret") || !strings.Contains(out, "ENGINE_SETTING=1") || !strings.Contains(out, "HOME="+d.Root()) || !strings.Contains(out, "TMPDIR="+d.Root()+"\n") {
 		t.Fatalf("stdout = %q", out)
 	}
 	if got, err := d.ReadFile("out.txt"); err != nil || string(got) != "made\n" {

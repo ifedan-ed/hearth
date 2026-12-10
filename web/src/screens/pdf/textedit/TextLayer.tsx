@@ -42,7 +42,9 @@ import {
   caretAt, centredRows, draggedFrame, drawable, inRegular, offsetAt, paragraphAt, restyle, rowEdge, rows, runs, runsInto, selectionQuads, singleRow, styleOf, union,
   vertical, widened, wordAt, type Box, type Draft, type Frame, type Style, type TextBlock, type TextLine, type Variants,
 } from './model'
+import { onFormField } from '../widgets'
 import './textedit.css'
+import { holdPage } from '../../../lib/stale'
 
 // What the workspace gives the layer.
 export type TextLayerProps = {
@@ -253,10 +255,15 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
     const el = ev.currentTarget as HTMLElement
     try { el.setPointerCapture(ev.pointerId) } catch { /* no such pointer */ }
     const box = layer.current!.getBoundingClientRect()
+    // Where in the mark the pointer took hold, as a distance from the box's
+    // side (the mark sits a little outside it, FrameHandles): the side then
+    // follows the pointer from where it is, without a jump at the start.
+    const sides = frameSides(e0.block, e0.frame)
+    const grab = (ev.clientX - box.left - pl.left) / pl.k - (side === 'left' ? sides.left : sides.right)
     const move = (m: PointerEvent) => {
       const cur = editRef.current
       if (!cur || cur.block !== e0.block) return
-      const x = (m.clientX - box.left - pl.left) / pl.k
+      const x = (m.clientX - box.left - pl.left) / pl.k - grab
       const next = { ...cur, frame: draggedFrame(cur.block, cur.frame ?? null, side, x), auto: false }
       setEdit(next)
       void lay(next)
@@ -281,7 +288,7 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
     if (!t || !l) return
     const sr = scroll.getBoundingClientRect()
     const vv = visualViewport
-    const shown = vv && keyboardInset(innerHeight, vv) > 0 ? vv.offsetTop + vv.height - 96 : sr.top + innerHeight / 3
+    const shown = vv && keyboardNow() > 0 ? vv.offsetTop + vv.height - 96 : sr.top + innerHeight / 3
     const lr = l.getBoundingClientRect()
     t.style.left = `${Math.min(Math.max(x, sr.left + 4), sr.right - 8) - lr.left}px`
     t.style.top = `${Math.min(Math.max(y, sr.top + 4), Math.max(sr.top + 4, shown)) - lr.top}px`
@@ -306,18 +313,34 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
   // zoomTo zooms in on a block whose letters are too small to edit with
   // a finger (under 12 px on screen): to about 15 px, no wider than the
   // view, with the block at the view's left and a little below its top.
-  // Once, as the block opens; never out again by itself.
+  // Once, as the block opens.
+  //
+  // A zoom this made is its own to change: while the view is still at it
+  // (nobody pinched or zoomed since), the next block opened is fitted the
+  // same way, out as well as in. Zoomed in for a short line (a title, the
+  // authors), the view stayed there for the wide paragraph tapped next,
+  // which then ran off the screen's right edge (Maintainer, 2026-12-06, an
+  // iPhone). A zoom the person chose is left as it is.
+  const autoZoom = useRef<number | null>(null)
   const zoomTo = (page: number, b: TextBlock) => {
     const pl = place(page)
+    if (!pl || !pageUpright(page)) return
     const size = Math.max(...b.lines.map((l) => l.size), 1)
-    if (!pl || size * pl.k >= 12 || !pageUpright(page)) return
     const width = Math.max(1, b.ink[2] - b.ink[0])
-    const k = Math.min(15 / size, (scroll.clientWidth - 24) / width)
-    if (k < pl.k * 1.15) return
+    // The most the block can be zoomed to and still fit the view's width.
+    const fit = (scroll.clientWidth - 24) / width
+    const k = Math.min(15 / size, fit)
+    const ours = autoZoom.current !== null && Math.abs(viewer.currentScale - autoZoom.current) < 1e-3
+    // In: letters under 12 px, by more than a little. Out: only from a
+    // zoom of ours, for a block wider than the view at it.
+    const zoomIn = size * pl.k < 12 && k >= pl.k * 1.15
+    const zoomOut = ours && pl.k > fit * 1.01
+    if (!zoomIn && !zoomOut) return
     const one = viewer.getPageView(page - 1)?.viewport.clone({ scale: 1 })
     if (!one) return
     const [ux, uy] = one.convertToPdfPoint(Math.max(0, b.ink[0] - 12 / k), Math.max(0, b.ink[1] - 64 / k))
     viewer.scrollPageIntoView({ pageNumber: page, destArray: [null, { name: 'XYZ' }, ux, uy, (viewer.currentScale * k) / pl.k] })
+    autoZoom.current = viewer.currentScale
   }
 
   // A press made while the engine was loading: the block there opens with
@@ -526,12 +549,7 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
   const pending = !!edit && dirtyOf(edit) && !edit.saving
   useEffect(() => { onEditing(open, pending) }, [open, pending])
   // Leaving the page with a changed block asks first, as unsaved drawings do.
-  useEffect(() => {
-    if (!pending) return
-    const warn = (ev: BeforeUnloadEvent) => ev.preventDefault()
-    addEventListener('beforeunload', warn)
-    return () => removeEventListener('beforeunload', warn)
-  }, [pending])
+  useEffect(() => (pending ? holdPage(() => true, true) : undefined), [pending])
 
   // The blocks a draft runs into.
   const others = (e: Editing) => e.draft ? runsInto(e.draft.ink, e.block.ink, (blocks.get(e.page) ?? []).filter((b) => b.index !== e.block.index)) : []
@@ -574,9 +592,12 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
       // page under a tap, and iPhone Safari then takes the first tap as a
       // hover only (a second tap was needed to edit).
       if (ev.pointerType === 'touch') return
-      const at = pointOf(ev)
+      // Over one of the PDF's form fields nothing is outlined: a press
+      // there is the field's (widgets.ts).
+      const field = onFormField(ev.target)
+      const at = field ? null : pointOf(ev)
       pointer.current = at
-      if (!at) { setHover(null); return }
+      if (!at) { setHover(null); if (field && ev.pointerType === 'mouse') onMiss(null, false); return }
       if (!blocks.has(at.page)) void blocksOf(at.page)
       const b = blockAt(at.page, at.p)
       setHover(b ? { page: at.page, index: b.index } : null)
@@ -604,7 +625,10 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
       // Not a press on the page's other layers (Fill & Sign's places,
       // the Edit mode's picture and new text, this editor's own bar and
       // questions).
-      if (ev.button !== 0 || (ev.target as HTMLElement | null)?.closest('.pdf-shape, .pdf-te-bar, .pdf-te-note, .pdf-te-handle')) return
+      // Nor one on the PDF's own form fields: a tick box or a field is
+      // filled in the Edit mode as anywhere else (widgets.ts), and the
+      // block being edited, if any, stays open.
+      if (ev.button !== 0 || (ev.target as HTMLElement | null)?.closest('.pdf-shape, .pdf-te-bar, .pdf-te-note, .pdf-te-handle') || onFormField(ev.target)) return
       const at = pointOf(ev)
       const e = editRef.current
       if (!at) return
@@ -895,21 +919,66 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
     if (!phone || !open) return
     const vv = visualViewport
     let was = -1
+    let tall = -1
     const seen = () => {
-      const kb = vv ? keyboardInset(innerHeight, vv) : 0
-      if (kb === was) return
+      // The workspace fits the window, so the document itself never
+      // scrolls; a browser that scrolls it anyway to show the unseen field
+      // (Brave on an iPhone, Maintainer, 2026-12-06: the file's name row gone,
+      // the bar half under Brave's own bar, the line edited out of sight)
+      // is put back first. The bar and the line are then placed in a
+      // window that is where it seems. Safari never scrolls it: nothing
+      // happens there.
+      const doc = document.scrollingElement
+      const moved = !!doc && doc.scrollTop !== 0
+      if (moved) doc.scrollTop = 0
+      const kb = keyboardNow()
+      const bar = touchBar.current
+      // A bar not yet placed: a new one (the next block's) stands where
+      // the stylesheet puts it until placed here.
+      const unplaced = !!bar && bar.style.bottom === ''
+      // The keyboard's own height, the same however far the person pans
+      // the page over it: the line is shown again and the pages' room
+      // measured only when it changes (or a bar is new), never as the
+      // person pans (a frame at a time, the line was pulled back against
+      // the finger: lib/viewport.ts installViewport). The bar alone
+      // follows the pan, to stay on the keyboard.
+      const h = vv && vv.scale <= 1.01 ? Math.round(innerHeight - vv.height) : 0
+      const resized = h !== tall || unplaced
+      tall = h
+      if (kb === was && !unplaced) {
+        if (moved) showLineNow.current()
+        return
+      }
       was = kb
+      // The bar stands on the keyboard as measured (keyboardNow), not on
+      // --kb; the workspace measures it again after this (its stage's
+      // room, Workspace 'pdf-te-bar').
+      if (bar) bar.style.bottom = `${kb}px`
       setKeys(kb > 0)
+      if (!resized && !moved) return
+      dispatchEvent(new Event('pdf-te-bar'))
       showLineNow.current()
     }
     seen()
     vv?.addEventListener('resize', seen)
     vv?.addEventListener('scroll', seen)
+    // (the document's own scroll, which no visual viewport event reports)
+    addEventListener('scroll', seen)
+    // And looked at again a few times a second while a block is open: a
+    // browser does not always say when what is seen changes. In Brave on
+    // an iPhone the first block was right and the next ones were not
+    // (Maintainer, 2026-12-06, 9:09: the bar half under Brave's bar, the line
+    // out of sight): its toolbar settled over the keyboard with no event,
+    // after the measure. Only a change acts (moving the bar and showing
+    // the line), so a person scrolling away to look is left alone.
+    const poll = setInterval(seen, 250)
     const ro = new ResizeObserver(() => showLineNow.current())
     ro.observe(scroll)
     return () => {
+      clearInterval(poll)
       vv?.removeEventListener('resize', seen)
       vv?.removeEventListener('scroll', seen)
+      removeEventListener('scroll', seen)
       ro.disconnect()
       cancelAnimationFrame(frame.current)
       frame.current = 0
@@ -999,6 +1068,34 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
   )
 }
 
+// foot is an empty layer fixed to the window's foot (.pdf-te-foot),
+// made the first time the keyboard is measured.
+let foot: HTMLElement | undefined
+
+// keyboardNow is the keyboard's height now, measured up from where a
+// layer with bottom: 0 stands rather than from innerHeight, as
+// lib/viewport.ts's --kb is. In Safari the two are the same: fixed
+// layers stay on the window's foot, behind the keyboard. Where a browser
+// lays fixed layers out on the foot of what is seen above the keyboard
+// while innerHeight stays the whole window's, --kb counts the keyboard a
+// second time: the bar on the keyboard, at bottom: var(--kb), stood that
+// far up the screen and the pages above it were squeezed to nothing
+// (Brave on an iPhone, Maintainer, 2026-12-06: the bar about 250 px above
+// the keyboard; the screenshot's measures fit this, though no iPhone was
+// at hand to read them on). The bar is placed from this (TextLayer's
+// keyboard watch). (--kb itself stays as it is: the first page has no
+// bytes to spare for the layer, web/size-budget.json.)
+function keyboardNow(): number {
+  const vv = visualViewport
+  if (!vv) return 0
+  if (!foot?.isConnected) {
+    foot = document.createElement('div')
+    foot.className = 'pdf-te-foot'
+    document.body.append(foot)
+  }
+  return keyboardInset(foot.getBoundingClientRect().bottom, vv)
+}
+
 // viewTop is the user-space y of a view-space y on page n (pdf.js's
 // destinations are in user space): a little above the block, so it shows
 // with its outline.
@@ -1035,20 +1132,56 @@ function Outline({ place, box, kind }: { place: Place; box: Box; kind: 'hover' |
 }
 
 // FrameHandles are the two handles on the sides of the box a block is laid
-// out in (its own, or the frame it was widened or dragged to): dragging one
-// makes the box wider or narrower, and the text rewraps in it. 16 px marks
-// in 44 px targets, for fingers.
+// out in: dragging one makes the box wider or narrower, and the text
+// rewraps in it. Marks in 44 px targets, for fingers.
+//
+// A mark stands on the edit outline and inside its footprint: it reaches
+// from 2 px outside the side (clear of the first and last letters, which
+// a bar centred on the side half hid) to HANDLE_REACH, a pixel short of
+// where the outline's own 4 px of room around the block ends (a block
+// sits at a fraction of a pixel, and the bar's edge spills into the next
+// one), and is never taller than the outline. Nothing of the editor is then drawn over the page beyond that
+// room: an 8 px bar centred 6 px out reached 10 px, over what stood beside
+// the block (pdf-book.spec: the screen outside the block stays as it was).
+// Screen pixels, so the same at every zoom.
+const HANDLE_REACH = 7
+const HANDLE_CLEAR = 2
+const HANDLE_TALL = 20
+
+// handleSides is where the handles stand, in page units: on the outline
+// (the block's ink and its draft's, which is what the person sees as the
+// box) until the box is one the editor or the person set (a frame:
+// widened to keep a row, or dragged). Then they stand on that box's
+// sides, as far from each as the block's ink was from its own box's (a
+// letter's overhang or bearing, a pixel or so), so a mark does not jump
+// as a drag begins.
+function handleSides(block: TextBlock, frame: Frame | undefined, box: Box) {
+  if (!frame) return { left: box[0], right: box[2] }
+  const sides = frameSides(block, frame)
+  return { left: sides.left + block.ink[0] - block.rect[0], right: sides.right + block.ink[2] - block.rect[2] }
+}
+
+// frameSides is where a block's box's sides are, in page units: its own,
+// or the frame it was widened or dragged to.
+function frameSides(block: TextBlock, frame?: Frame | null) {
+  const left = block.rect[0] + (frame?.dx ?? 0)
+  return { left, right: left + (frame?.width ?? block.rect[2] - block.rect[0]) }
+}
+
 function FrameHandles({ place, block, frame, box, onDrag }: {
   place: Place; block: TextBlock; frame?: Frame; box: Box; onDrag: (ev: React.PointerEvent, side: 'left' | 'right') => void
 }) {
-  const left = block.rect[0] + (frame?.dx ?? 0)
-  const right = left + (frame?.width ?? block.rect[2] - block.rect[0])
+  const { left, right } = handleSides(block, frame, box)
   const top = place.top + ((box[1] + box[3]) / 2) * place.k - 22
+  // The mark's middle, out from its side; its height, the outline's at most
+  // (the outline is the block's ink and 4 px around it).
+  const out = (HANDLE_CLEAR + HANDLE_REACH) / 2
+  const tall = Math.min(HANDLE_TALL, (box[3] - box[1]) * place.k + 8)
   return (
     <>
       {(['left', 'right'] as const).map((side) => (
         <span key={side} className={`pdf-te-handle ${side}`} aria-hidden="true"
-          style={{ left: place.left + (side === 'left' ? left : right) * place.k - 22, top }}
+          style={{ left: place.left + (side === 'left' ? left : right) * place.k - 22 + (side === 'left' ? -out : out), top, '--mark-w': `${HANDLE_REACH - HANDLE_CLEAR}px`, '--mark-h': `${tall}px` } as React.CSSProperties}
           onPointerDown={(ev) => onDrag(ev, side)} />
       ))}
     </>

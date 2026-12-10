@@ -28,6 +28,7 @@ import (
 	"hearth/internal/index/mailsrc"
 	"hearth/internal/jmap"
 	"hearth/internal/mailapp"
+	"hearth/internal/searchpage"
 	"hearth/internal/vectors"
 )
 
@@ -68,8 +69,20 @@ type mailAccountPath struct {
 type mailAccountPatchInput struct {
 	ID   int64 `path:"id"`
 	Body struct {
-		// Colour is one of mailapp.Colours.
-		Colour string `json:"colour" enum:"blue,orange,violet,green,pink,teal,amber,slate"`
+		// Colour is one of mailapp.Colours; left out: kept.
+		Colour string `json:"colour,omitempty" enum:"blue,orange,violet,green,pink,teal,amber,slate"`
+		// Hidden takes the mailbox out of the person's lists, or puts it
+		// back (it stays connected); left out: kept. The native mailbox
+		// is never hidden.
+		Hidden *bool `json:"hidden,omitempty"`
+	}
+}
+
+// mailOrderInput is the person's own order of their mailboxes: every
+// one of their mailboxes' ids, once.
+type mailOrderInput struct {
+	Body struct {
+		IDs []int64 `json:"ids" maxItems:"100"`
 	}
 }
 
@@ -290,6 +303,26 @@ type mailKnownOutput struct {
 	}
 }
 
+// mailInvitationsBody is which arriving invitations go into Calendar.
+type mailInvitationsBody struct {
+	Invitations string `json:"invitations" enum:"known,always,never"`
+}
+
+type mailInvitationsInput struct{ Body mailInvitationsBody }
+type mailInvitationsOutput struct{ Body mailInvitationsBody }
+
+type mailOtherDeleteInput struct {
+	Email string `path:"email" maxLength:"254"`
+}
+
+// mailOthersOutput is the person's Other contacts and their switch.
+type mailOthersOutput struct {
+	Body struct {
+		Enabled  bool                   `json:"enabled"`
+		Contacts []mailapp.OtherContact `json:"contacts"`
+	}
+}
+
 type mailSaveContactInput struct {
 	Body mailapp.ContactDetails
 }
@@ -298,6 +331,9 @@ type mailPathInput struct {
 	ID   int64 `path:"id"`
 	Body struct {
 		Path string `json:"path" maxLength:"4096"`
+		// Shared: the group mailbox the message is sent from (its JMAP
+		// account id within the mailbox's session; mailapp groups.go).
+		Shared string `json:"shared,omitempty" maxLength:"255"`
 	}
 }
 
@@ -329,6 +365,8 @@ type mailSaveInput struct {
 		BlobID string `json:"blobId" maxLength:"512"`
 		Name   string `json:"name" maxLength:"255"`
 		Folder string `json:"folder" maxLength:"4096"`
+		// Shared: the group mailbox the message is in, as mailPathInput's.
+		Shared string `json:"shared,omitempty" maxLength:"255"`
 	}
 }
 
@@ -339,13 +377,17 @@ type mailUnsubscribeInput struct {
 }
 
 type mailSearchInput struct {
-	Q     string `query:"q" maxLength:"500"`
-	Limit int    `query:"limit" minimum:"1" maximum:"50" default:"8"`
+	Q      string `query:"q" maxLength:"500"`
+	Limit  int    `query:"limit" minimum:"1" maximum:"50" default:"8"`
+	Paged  bool   `query:"paged" doc:"Paged through (the search's Mail group): every page reads the same, deeper lists"`
+	Cursor string `query:"cursor" maxLength:"200" doc:"The next page of a paged search: the answer's next, as it was"`
 }
 
 type mailSearchOutput struct {
 	Body struct {
 		Results []mailapp.FoundMail `json:"results"`
+		// Next asks for the page after this one (absent: the last).
+		Next string `json:"next,omitempty"`
 	}
 }
 
@@ -415,12 +457,28 @@ func (s *Server) registerMail() {
 		})
 
 	register(s, reg(huma.Operation{OperationID: "mail-account-update", Method: http.MethodPatch, Path: "/mail/accounts/{id}",
-		Summary: "Change a mailbox's colour"}), Member,
+		Summary: "Change a mailbox's colour, or hide or show it"}), Member,
 		func(ctx context.Context, in *mailAccountPatchInput) (*mailAccountOutput, error) {
-			a, err := s.mail.SetColour(ctx, muser(principal(ctx)), in.ID, in.Body.Colour)
+			u := muser(principal(ctx))
+			if in.Body.Hidden != nil {
+				if err := s.mail.SetHidden(ctx, u, in.ID, *in.Body.Hidden); err != nil {
+					return nil, err
+				}
+			}
 			out := &mailAccountOutput{}
-			out.Body.Account = a
+			var err error
+			if in.Body.Colour != "" {
+				out.Body.Account, err = s.mail.SetColour(ctx, u, in.ID, in.Body.Colour)
+			} else {
+				out.Body.Account, err = s.mail.Account(ctx, u, in.ID)
+			}
 			return out, err
+		})
+
+	register(s, reg(huma.Operation{OperationID: "mail-accounts-order", Method: http.MethodPut, Path: "/mail/accounts/order",
+		Summary: "Put one's mailboxes in an order of one's own (the native one stays first)", DefaultStatus: 204}), Member,
+		func(ctx context.Context, in *mailOrderInput) (*empty, error) {
+			return &empty{}, s.mail.Reorder(ctx, muser(principal(ctx)), in.Body.IDs)
 		})
 
 	register(s, reg(huma.Operation{OperationID: "mail-session", Method: http.MethodGet, Path: "/mail/accounts/{id}/session",
@@ -436,12 +494,25 @@ func (s *Server) registerMail() {
 			if !json.Valid(in.RawBody) {
 				return nil, fault.New(400, "bad_json", "Not a JMAP request")
 			}
+			// While reads are audited, a request the audit could read
+			// otherwise than the mail server (a repeated key, "methodCalls"
+			// in other letter case) is not passed on: it could keep reads
+			// out of the audit. No client sends one.
+			if s.reads.On() && readaudit.Ambiguous(in.RawBody) {
+				return nil, mailapp.ErrAmbiguousRequest
+			}
 			raw, err := s.mail.API(ctx, muser(principal(ctx)), in.ID, in.RawBody)
 			if err == nil && s.reads.On() {
 				// The messages opened (their bodies fetched) are reads of
 				// the organisation's audit (O6); parsed only while it is on.
-				for _, id := range readaudit.OpenedMessages(in.RawBody) {
-					s.reads.Note(ctx, principal(ctx).User.ID, readaudit.KindMail, strconv.FormatInt(in.ID, 10)+"/"+id, "", readaudit.Opened)
+				// A message of a group mailbox is named with the group's
+				// account: message ids are only unique within one.
+				for _, m := range readaudit.OpenedMessages(in.RawBody) {
+					ref := strconv.FormatInt(in.ID, 10) + "/"
+					if s.mail.InGroupMailbox(ctx, muser(principal(ctx)), in.ID, m.Account) {
+						ref += m.Account + "/"
+					}
+					s.reads.Note(ctx, principal(ctx).User.ID, readaudit.KindMail, ref+m.ID, "", readaudit.Opened)
 				}
 			}
 			return &rawJSONOutput{ContentType: "application/json", Body: raw}, err
@@ -454,8 +525,8 @@ func (s *Server) registerMail() {
 			return &mailBlobOutput{Body: b}, err
 		})
 
-	register(s, reg(huma.Operation{OperationID: "mail-download", Method: http.MethodGet, Path: "/mail/accounts/{id}/download/{accountId}/{blobId}",
-		Summary: "Download a blob of a mailbox (an attachment, an inline picture)"}), Member,
+	register(s, withBytes("The blob, with its own media type", []string{"application/octet-stream"}, reg(huma.Operation{OperationID: "mail-download", Method: http.MethodGet, Path: "/mail/accounts/{id}/download/{accountId}/{blobId}",
+		Summary: "Download a blob of a mailbox (an attachment, an inline picture)"})), Member,
 		func(ctx context.Context, in *mailDownloadInput) (*huma.StreamResponse, error) {
 			rc, typ, err := s.mail.Download(ctx, muser(principal(ctx)), in.ID, in.AccountID, in.BlobID)
 			if err != nil {
@@ -485,7 +556,7 @@ func (s *Server) registerMail() {
 				hctx.SetHeader("Content-Type", typ)
 				hctx.SetHeader("Content-Disposition", contentDisposition(kind, name))
 				// A mail's part is someone's and from someone else: never in
-				// a shared cache, and never run as a page of this space.
+				// a shared cache, and never run as a page of this site.
 				hctx.SetHeader("Cache-Control", "private, max-age=3600")
 				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
 				hctx.SetStatus(http.StatusOK)
@@ -691,7 +762,7 @@ func (s *Server) registerMail() {
 		})
 
 	register(s, reg(huma.Operation{OperationID: "mail-contacts", Method: http.MethodGet, Path: "/mail/contacts",
-		Summary: "Recipients from your contacts"}), Member,
+		Summary: "Recipients from the directory, your contacts and your Other contacts"}), Member,
 		func(ctx context.Context, in *mailContactsInput) (*mailContactsOutput, error) {
 			list, err := s.mail.SearchContacts(ctx, muser(principal(ctx)), in.Q, in.Limit)
 			out := &mailContactsOutput{}
@@ -708,6 +779,52 @@ func (s *Server) registerMail() {
 			return out, err
 		})
 
+	others := func(ctx context.Context, u mailapp.User) (*mailOthersOutput, error) {
+		on, list, err := s.mail.OtherContacts(ctx, u)
+		out := &mailOthersOutput{}
+		out.Body.Enabled, out.Body.Contacts = on, orEmpty(list)
+		return out, err
+	}
+	register(s, reg(huma.Operation{OperationID: "mail-other-contacts", Method: http.MethodGet, Path: "/mail/other-contacts",
+		Summary: "People you wrote to who are not in your contacts, and whether they are kept"}), Member,
+		func(ctx context.Context, _ *empty) (*mailOthersOutput, error) {
+			return others(ctx, muser(principal(ctx)))
+		})
+
+	register(s, reg(huma.Operation{OperationID: "mail-other-contacts-set", Method: http.MethodPut, Path: "/mail/other-contacts",
+		Summary: "Keep people you write to as Other contacts, or stop (they are deleted)"}), Member,
+		func(ctx context.Context, in *mailSemanticInput) (*mailOthersOutput, error) {
+			u := muser(principal(ctx))
+			if err := s.mail.SetOtherContacts(ctx, u, in.Body.Enabled); err != nil {
+				return nil, err
+			}
+			return others(ctx, u)
+		})
+
+	register(s, reg(huma.Operation{OperationID: "mail-other-contact-delete", Method: http.MethodDelete, Path: "/mail/other-contacts/{email}",
+		Summary: "Forget one of your Other contacts", DefaultStatus: 204}), Member,
+		func(ctx context.Context, in *mailOtherDeleteInput) (*empty, error) {
+			return &empty{}, s.mail.DeleteOtherContact(ctx, muser(principal(ctx)), in.Email)
+		})
+
+	register(s, reg(huma.Operation{OperationID: "mail-invitations", Method: http.MethodGet, Path: "/mail/prefs/invitations",
+		Summary: "Which invitations that arrive by mail go into your calendar"}), Member,
+		func(ctx context.Context, _ *empty) (*mailInvitationsOutput, error) {
+			p, err := s.mail.Prefs(ctx, muser(principal(ctx)))
+			out := &mailInvitationsOutput{}
+			out.Body.Invitations = p.Invitations
+			return out, err
+		})
+
+	register(s, reg(huma.Operation{OperationID: "mail-invitations-set", Method: http.MethodPut, Path: "/mail/prefs/invitations",
+		Summary: "Choose which invitations that arrive by mail go into your calendar"}), Member,
+		func(ctx context.Context, in *mailInvitationsInput) (*mailInvitationsOutput, error) {
+			if err := s.mail.SetInvitations(ctx, muser(principal(ctx)), in.Body.Invitations); err != nil {
+				return nil, err
+			}
+			return &mailInvitationsOutput{Body: in.Body}, nil
+		})
+
 	register(s, reg(huma.Operation{OperationID: "mail-contact-save", Method: http.MethodPut, Path: "/mail/contacts",
 		Summary: "Save a sender to your contacts, or fill in their card"}), Member,
 		func(ctx context.Context, in *mailSaveContactInput) (*mailResultOutput, error) {
@@ -720,7 +837,7 @@ func (s *Server) registerMail() {
 	register(s, reg(huma.Operation{OperationID: "mail-attach-file", Method: http.MethodPost, Path: "/mail/accounts/{id}/attach-file",
 		Summary: "Attach a file from Files (copied on the server)"}), Member,
 		func(ctx context.Context, in *mailPathInput) (*mailAttachedOutput, error) {
-			a, err := s.mail.AttachFile(ctx, muser(principal(ctx)), in.ID, in.Body.Path)
+			a, err := s.mail.AttachFile(ctx, muser(principal(ctx)), in.ID, in.Body.Shared, in.Body.Path)
 			return &mailAttachedOutput{Body: a}, err
 		})
 
@@ -743,7 +860,7 @@ func (s *Server) registerMail() {
 	register(s, reg(huma.Operation{OperationID: "mail-save-to-files", Method: http.MethodPost, Path: "/mail/accounts/{id}/save-to-files",
 		Summary: "Save an attachment into Files (copied on the server)"}), Member,
 		func(ctx context.Context, in *mailSaveInput) (*mailPathOutput, error) {
-			p, err := s.mail.SaveAttachment(ctx, muser(principal(ctx)), in.ID, in.Body.BlobID, in.Body.Name, in.Body.Folder)
+			p, err := s.mail.SaveAttachment(ctx, muser(principal(ctx)), in.ID, in.Body.Shared, in.Body.BlobID, in.Body.Name, in.Body.Folder)
 			out := &mailPathOutput{}
 			out.Body.Path = p
 			return out, err
@@ -758,9 +875,14 @@ func (s *Server) registerMail() {
 	register(s, reg(huma.Operation{OperationID: "mail-search", Method: http.MethodGet, Path: "/mail/search",
 		Summary: "Mail in every mailbox, by words and by meaning (the top bar's search)"}), Member,
 		func(ctx context.Context, in *mailSearchInput) (*mailSearchOutput, error) {
-			list, err := s.mail.SearchMail(ctx, muser(principal(ctx)), in.Q, in.Limit)
+			at, err := searchpage.At(in.Cursor)
+			if err != nil {
+				return nil, err
+			}
+			// A cursor is only ever a paged search's.
+			list, end, more, err := s.mail.SearchMailPage(ctx, muser(principal(ctx)), in.Q, in.Limit, at, in.Paged || in.Cursor != "")
 			out := &mailSearchOutput{}
-			out.Body.Results = list
+			out.Body.Results, out.Body.Next = list, searchpage.Next(end, more)
 			return out, err
 		})
 

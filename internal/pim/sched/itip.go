@@ -45,14 +45,15 @@ func addr(v string) string {
 	return strings.ToLower(v)
 }
 
-// isMe says whether a calendar user address is this person: their email
-// or their principal's address (some clients write that).
+// isMe says whether a calendar user address is this person: their
+// account's address, their own mailbox's (pim.User.Is), or their
+// principal's address (some clients write that).
 func isMe(u pim.User, value string) bool {
 	a := addr(value)
 	if a == "" {
 		return false
 	}
-	if u.Email != "" && a == strings.ToLower(u.Email) {
+	if u.Is(a) {
 		return true
 	}
 	return strings.TrimSuffix(a, "/") == strings.ToLower("/remote.php/dav/principals/users/"+u.Username)

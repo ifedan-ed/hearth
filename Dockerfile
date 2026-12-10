@@ -38,8 +38,7 @@ COPY --from=crypt /pkg/ /
 # hearth-pdfcraft, which began as PdfCraft; decisions.md, 2026-11-28,
 # "The PDF engine is Hearth's own code") at the commit in pdf/ENGINE_REV,
 # with pdf/Cargo.lock (the engine's lock plus Hearth's crates), static
-# (musl), so it runs on the distroless image. The OCR models (ocrs,
-# CC-BY-SA-4.0) come pinned by checksum. The same source builds
+# (musl), so it runs on the distroless image. The same source builds
 # hearth-pdf-text (pdf/text) to WebAssembly for the browser's in-place text
 # editor ("Editing PDF text in place"), with wasm-bindgen-cli at exactly
 # the lock's wasm-bindgen.
@@ -87,8 +86,6 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,targe
  && cargo clean --release --target x86_64-unknown-linux-musl -p hearth-pdf \
  && cargo build --release --locked -j6 -p hearth-pdf --target x86_64-unknown-linux-musl \
  && install -D $CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/hearth-pdf /out/hearth-pdf
-ADD --chmod=644 --checksum=sha256:a917b23dbd9524b465df7e922641b3ff2981623df4ded5a0234004ef2fee7cfe https://ocrs-models.s3-accelerate.amazonaws.com/text-detection.onnx /out/models/text-detection.onnx
-ADD --chmod=644 --checksum=sha256:86c145c2edb96c8caed5b1ebb8f44d706408922211451c309c625157dd6061c5 https://ocrs-models.s3-accelerate.amazonaws.com/text-recognition.onnx /out/models/text-recognition.onnx
 FROM pdfsrc AS pdftext
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/usr/local/cargo/git --mount=type=cache,id=hearth-pdfcraft-target,target=/cache,sharing=locked \
     export CARGO_TARGET_DIR=/cache/$(cat /src/pdfcraft-key) \
@@ -247,6 +244,10 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /hearth-jail ./cmd/hear
 # empty and owned by the image's user, so the named volume mounted on it
 # starts owned by that user too (distroless has no shell to make it).
 RUN install -d -o 65532 -g 65532 /typst-packages
+# The large temporary files' folders (SCRATCH_DIR, internal/scratch):
+# one per role in the compose file's volume scratch, which starts from
+# these, so they are owned by the image's user with no step on the host.
+RUN install -d -o 65532 -g 65532 /scratch /scratch/web /scratch/jobs
 
 # ffmpeg, built static (no C library at run time), for video poster frames
 # only (internal/preview, FFMPEG_PATH). 7.1.1, pinned by digest, as another app.
@@ -261,7 +262,6 @@ FROM mwader/static-ffmpeg:7.1.1@sha256:11a44711684c0b9f754c047dcd64235b8b52deab2
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
 COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 COPY --from=pdfengine /out/hearth-pdf /usr/local/bin/hearth-pdf
-COPY --from=pdfengine /out/models/ /usr/local/share/hearth-pdf/models/
 COPY --from=imageops /out/hearth-image /usr/local/bin/hearth-image
 COPY --from=ocr /out/hearth-ocr /usr/local/bin/hearth-ocr
 COPY --from=ocr /out/models/ /usr/local/share/hearth-ocr/models/
@@ -276,6 +276,16 @@ COPY typst/fonts/ /usr/local/share/typst/fonts/
 COPY --from=build /hearth /hearth
 COPY --from=build /hearth-jail /hearth-jail
 COPY --from=build --chown=65532:65532 /typst-packages /data/typst-packages
+# The Immich picker's picture cache (IMMICH_CACHE_DIR): a named volume
+# started from this empty folder, so owned by 65532.
+COPY --from=build --chown=65532:65532 /typst-packages /data/immich-cache
+COPY --from=build --chown=65532:65532 /scratch /data/scratch
+# The web app's files kept from one release to the next (WEB_ASSETS_DIR):
+# a named volume started from this empty folder, so owned by 65532.
+COPY --from=build --chown=65532:65532 /typst-packages /data/web-assets
+# The bridge's temporary files (deploy/docker-compose.yml, hearth-bridge):
+# a volume of its own, started from these folders (it uses web/).
+COPY --from=build --chown=65532:65532 /scratch /data/scratch-bridge
 EXPOSE 8080 9090
 ENTRYPOINT ["/hearth"]
 CMD ["serve"]

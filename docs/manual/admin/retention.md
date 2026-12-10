@@ -30,6 +30,8 @@ covered:
   clean-up, until that many days after they were deleted;
 - their files' versions are not thinned away within that many days of
   being set aside.
+- deleting their account keeps it, disabled, with all its files, until
+  that many days have passed ([Deleting an account](users.md#deleting-an-account)).
 
 When several policies cover someone, the longest number of days applies.
 Trying to empty the trash early is refused for the items still kept.

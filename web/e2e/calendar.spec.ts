@@ -66,10 +66,17 @@ test('the calendar', async ({ page, baseURL }, info) => {
   await shot(page, info, phone ? '91-calendar-day' : '91-calendar-week')
 
   if (!phone) {
-    // Drag over Thursday 14:00–15:30 to make an event.
+    // Drag over Thursday 14:00–15:30 to make an event. The grid opens
+    // scrolled to the time of day when the week holds today (TimeGrid),
+    // so at night 14:00 is out of sight: scroll it in first, whatever
+    // the clock says.
+    const hour = 48
+    const grid = page.locator('.tg-body')
+    // show scrolls the grid so hour h is near its top.
+    const show = (h: number) => grid.evaluate((el, top) => { el.scrollTop = top }, h * hour)
+    await show(13)
     const col = page.locator('.tg-col[data-day="2026-12-10"]')
     const box = (await col.boundingBox())!
-    const hour = 48
     // The column's box is in page terms, its scroll already counted.
     const yAt = (h: number) => box.y + h * hour
     await page.mouse.move(box.x + box.width / 2, yAt(14) + 2)
@@ -83,7 +90,10 @@ test('the calendar', async ({ page, baseURL }, info) => {
     await ed.getByLabel('Title').fill('Design review')
     await ed.getByLabel('Add a reminder').selectOption('-PT15M')
     await ed.getByLabel('Attendees').fill('Bob')
-    await ed.getByRole('button', { name: /Bob Builder/ }).click()
+    // Every project's run makes its own Bob Builder on the one test
+    // server, so "Bob" finds as many as have run before this one (three
+    // by desktop-webkit's turn): take this test's Bob by his address.
+    await ed.getByRole('button', { name: new RegExp(`Bob Builder ${bob}@`) }).click()
     await ed.getByRole('button', { name: 'Show busy times' }).click()
     await expect(ed.getByLabel('Busy times')).toBeVisible()
     await shot(page, info, '92-editor')
@@ -91,6 +101,7 @@ test('the calendar', async ({ page, baseURL }, info) => {
     await expect(page.getByRole('button', { name: /^Design review,/ })).toBeVisible()
 
     // Drag the lunch from Tuesday to Wednesday, an hour later.
+    await show(11)
     const lunch = page.getByRole('button', { name: /^Lunch with Grace,/ })
     const lb = (await lunch.boundingBox())!
     await page.mouse.move(lb.x + lb.width / 2, lb.y + 8)
@@ -99,6 +110,7 @@ test('the calendar', async ({ page, baseURL }, info) => {
     await page.mouse.up()
     await expect(page.locator('.tg-col[data-day="2026-12-09"]').getByRole('button', { name: /^Lunch with Grace, 13:00/ })).toBeVisible()
     // Make the dentist longer by its bottom edge.
+    await show(14)
     const dentist = page.getByRole('button', { name: /^Dentist,/ })
     const db = (await dentist.boundingBox())!
     await page.mouse.move(db.x + db.width / 2, db.y + db.height - 3)
@@ -146,6 +158,9 @@ test('the calendar', async ({ page, baseURL }, info) => {
   const asked = page.getByRole('dialog', { name: 'Discard' })
   await expect(asked).toBeVisible()
   await asked.getByRole('button', { name: 'Cancel' }).click()
+  // The question gone first: a key or back pressed while it still closes
+  // went to it, not to the editor (GitHub, run 46915010940).
+  await expect(asked).toBeHidden()
   await expect(fresh.getByLabel('Title')).toHaveValue('Half typed')
   await leave()
   await asked.getByRole('button', { name: 'Discard' }).click()
@@ -184,7 +199,7 @@ test('the calendar', async ({ page, baseURL }, info) => {
   await scope.getByRole('button', { name: 'This event' }).click()
   await expect(page.getByRole('button', { name: /^Standup \(planning\),/ })).toHaveCount(1)
 
-  // Month, agenda, day by keyboard (Nextcloud's keys).
+  // Month, agenda, day by keyboard (m, a, d).
   await page.locator('body').press('m')
   await expect(page.locator('.mv')).toBeVisible()
   await shot(page, info, '94-calendar-month')
@@ -253,4 +268,75 @@ test('the calendar', async ({ page, baseURL }, info) => {
   await shot(page, info, 'a4-settings-time-zone')
 
   expect(policy).toEqual([])
+})
+
+// The Discard question asked again right after Cancel: the browser's
+// close event for the question's last closing comes a moment later, and
+// once answered the new question "no" before it was seen (ui.tsx,
+// Dialog). Rounds, because it depends on that moment: before the fix
+// nearly every round failed on GitHub's runners.
+test('the Discard question, asked again at once', async ({ page, baseURL }, info) => {
+  const name = unique(info, 'cdq')
+  await makeUser(baseURL!, name)
+  await signIn(page, name, password)
+  await signedIn(page)
+  await page.goto('/calendar')
+  const phone = isPhone(info)
+  const fresh = page.getByRole('dialog', { name: 'New event' })
+  const asked = page.getByRole('dialog', { name: 'Discard' })
+  const leave = () => (phone ? page.goBack() : page.keyboard.press('Escape'))
+  for (let round = 0; round < 6; round++) {
+    await page.getByRole('main').getByRole('button', { name: 'New event' }).click()
+    await fresh.getByLabel('Title').fill('Half typed')
+    await leave()
+    await asked.getByRole('button', { name: 'Cancel' }).click()
+    await expect(fresh.getByLabel('Title')).toHaveValue('Half typed')
+    await leave()
+    await asked.getByRole('button', { name: 'Discard' }).click()
+    await expect(fresh).toBeHidden()
+  }
+})
+
+// Saving new events keeps the hours where they were: four events made
+// one after another by dragging, each editor pictured before its Save
+// (a full-page picture used to drop the grid's scroll to 00:00 whenever
+// the editor made the page taller: helpers.ts, shot).
+test('making events keeps the hours in sight', async ({ page, baseURL }, info) => {
+  test.skip(isPhone(info), 'dragging over the hours is the desktop grid')
+  const ada = unique(info, 'adh')
+  const bob = unique(info, 'bbh')
+  await makeUser(baseURL!, ada, { displayName: 'Ada', email: `${ada}@example.org` })
+  await makeUser(baseURL!, bob, { displayName: 'Bob Builder', email: `${bob}@example.org` })
+  const a = await api(baseURL!, ada, password)
+  await a.call('PUT', '/me/timezone', { timeZone: 'Europe/Berlin' })
+  await a.dispose()
+  await signIn(page, ada, password)
+  await signedIn(page)
+  await page.goto(`/calendar/week/${WEEK}`)
+  const grid = page.locator('.tg-body')
+  await expect(grid).toBeVisible()
+  const hour = 48
+  await grid.evaluate((el, top) => { el.scrollTop = top }, 13 * hour)
+  const at = await grid.evaluate((el) => el.scrollTop)
+  expect(at).toBeGreaterThan(0)
+  for (const [i, day] of ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10'].entries()) {
+    const box = (await page.locator(`.tg-col[data-day="${day}"]`).boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + (14 + i * 0.5) * hour + 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2, box.y + (15 + i * 0.5) * hour, { steps: 4 })
+    await page.mouse.up()
+    const ed = page.getByRole('dialog', { name: 'New event' })
+    await expect(ed).toBeVisible()
+    await ed.getByLabel('Title').fill(`Block ${i + 1}`)
+    // With someone invited and their busy times shown, the editor is as
+    // tall as it gets.
+    await ed.getByLabel('Attendees').fill(bob)
+    await ed.getByRole('button', { name: new RegExp(`Bob Builder ${bob}@`) }).click()
+    await ed.getByRole('button', { name: 'Show busy times' }).click()
+    await expect(ed.getByLabel('Busy times')).toBeVisible()
+    await shot(page, info, `93-editor-${i + 1}`)
+    await ed.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('button', { name: new RegExp(`^Block ${i + 1},`) })).toBeVisible()
+    expect(await grid.evaluate((el) => el.scrollTop), `after saving Block ${i + 1}`).toBe(at)
+  }
 })

@@ -31,6 +31,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"hearth/internal/db/store"
+	"hearth/internal/fault"
 )
 
 // LinkSigner is who a link names, resolved, and who opened it (the access
@@ -186,7 +187,7 @@ func signerStep(status string, me store.SignSigner, passed bool) string {
 		return "signed"
 	case me.Status == "declined":
 		return "closed"
-	case me.Status == "waiting":
+	case me.Status == "waiting" || me.Status == "unassigned":
 		return "waiting"
 	case me.ConsentedAt == nil:
 		return "consent"
@@ -450,6 +451,16 @@ func (s *Service) SignAsSigner(ctx context.Context, ls *LinkSigner, in SignerInp
 			if v == "" {
 				return SignerView{}, ErrMissingValue
 			}
+			// The field's rules, as the PDF's own script would refuse it.
+			if r := rulesOf(f); r != nil {
+				if msg := r.Check(v); msg != "" {
+					name := f.Label
+					if name == "" {
+						name = "A field"
+					}
+					return SignerView{}, fault.Invalid("breaks_rule", name+": "+msg)
+				}
+			}
 			v = truncate(v, 500)
 		}
 		fill[fieldName(f)] = v
@@ -495,36 +506,17 @@ func (s *Service) SignAsSigner(ctx context.Context, ls *LinkSigner, in SignerInp
 	if err := s.appendEvent(ctx, q, r.ID, entry{signer: &id, kind: evSigned, actor: who(me), client: c, before: before, after: after, detail: detail}); err != nil {
 		return SignerView{}, err
 	}
-	// Who is next: in order, the next waiting signer; all signed: done.
-	signers, err := q.ListSigners(ctx, r.ID)
+	// Who is next (placeholders.go, advance); all signed: done.
+	next, done, err := s.advance(ctx, q, r.ID, r.Ordered)
 	if err != nil {
 		return SignerView{}, err
-	}
-	var next *store.SignSigner
-	done := true
-	for i := range signers {
-		sg := signers[i]
-		if sg.ID == me.ID {
-			continue
-		}
-		if sg.Status != "signed" {
-			done = false
-		}
-		if r.Ordered && sg.Status == "waiting" && next == nil {
-			next = &signers[i]
-		}
-	}
-	if next != nil {
-		if err := q.SetSignerStatus(ctx, store.SetSignerStatusParams{ID: next.ID, Status: "pending"}); err != nil {
-			return SignerView{}, err
-		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return SignerView{}, err
 	}
 	s.tellOwner(ctx, r.ID, "signed", me.Name)
-	if next != nil {
-		s.tellSigner(ctx, r.ID, *next, "invite")
+	for _, sg := range next {
+		s.tellSigner(ctx, r.ID, sg, "invite")
 	}
 	if done {
 		// The signature is kept whatever follows: a failure in the closing

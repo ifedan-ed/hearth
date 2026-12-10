@@ -76,7 +76,7 @@ export default function Help({ boot, path }: ScreenProps) {
   }, [here.part, here.slug])
   useEffect(() => {
     if (page) {
-      document.title = `${page.title} - Help - Hearth`
+      document.title = `${page.title} - Help - Hearth Suite`
       toAnchor()
     }
   }, [page])
@@ -101,7 +101,9 @@ export default function Help({ boot, path }: ScreenProps) {
       {readable.map((p) => (
         <div key={p.id} role="group" aria-label={p.title}>
           <NavCaption title={p.title} />
-          <NavItem name="Contents" icon="list" href={hrefOf({ part: p.id, slug: 'index' })} active={key === `${p.id}/index`} />
+          {/* A guide's index.md is its introduction; its pages are the
+              items below (docs/manual/<part>/pages.txt). */}
+          <NavItem name="Introduction" icon="info" href={hrefOf({ part: p.id, slug: 'index' })} active={key === `${p.id}/index`} />
           {p.pages.map((pg) => <NavItem key={pg.slug} name={pg.title} icon="file" href={hrefOf({ part: p.id, slug: pg.slug })} active={key === `${p.id}/${pg.slug}`} />)}
         </div>
       ))}

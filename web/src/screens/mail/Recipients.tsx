@@ -1,6 +1,7 @@
 // A recipient field: addresses as chips, typed or pasted text turned into
 // addresses on comma, Enter or leaving the field, and suggestions from
-// Hearth Contacts first, then people in mail already on the page.
+// the directory, Hearth Contacts and Other contacts (the server's one
+// ranking), then people in mail already on the page.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon } from '../../ui/icons'
 import { displayName, formatAddress, parseAddressList } from './core/address'
@@ -27,7 +28,7 @@ export function Recipients({ label, value, onChange, autoFocus }: { label: strin
     const t = setTimeout(async () => {
       const contacts = await searchContacts(term).catch(() => [])
       if (!gone) {
-        setHits(mergeSuggestions(contacts.map((c) => ({ ...c, source: 'contacts' as const })), recentPeople(term), chosen))
+        setHits(mergeSuggestions(contacts.map((c) => ({ name: c.name, email: c.email, source: c.kind })), recentPeople(term), chosen))
         setSel(0)
       }
     }, 120)
@@ -71,7 +72,8 @@ export function Recipients({ label, value, onChange, autoFocus }: { label: strin
             <button type="button" aria-label={`Remove ${displayName(a)}`} onClick={(e) => { e.stopPropagation(); onChange(value.filter((_, j) => j !== i)) }}><Icon name="x" size={13} /></button>
           </span>
         ))}
-        <input ref={input} aria-label={label} value={text} autoFocus={autoFocus} autoComplete="off" role="combobox" aria-expanded={hits.length > 0}
+        {/* Addresses, never a sign-in: the email keyboard, and nothing for a browser to fill in. */}
+        <input ref={input} inputMode="email" aria-label={label} value={text} autoFocus={autoFocus} autoComplete="off" role="combobox" aria-expanded={hits.length > 0}
           onChange={(e) => { const v = e.target.value; if (/[,;]\s*$/.test(v)) take(v); else setText(v) }}
           onPaste={(e) => { const v = e.clipboardData.getData('text'); if (/[,;\n]/.test(v)) { e.preventDefault(); take(text + v) } }}
           onKeyDown={key} onBlur={() => setTimeout(() => { if (text.trim()) take(text); setHits([]) }, 150)} />
@@ -82,7 +84,7 @@ export function Recipients({ label, value, onChange, autoFocus }: { label: strin
             <li key={h.email} role="option" aria-selected={i === sel} onMouseDown={(e) => { e.preventDefault(); choose(h) }}>
               <span className="mail-rcpt-name">{h.name || h.email}</span>
               {h.name && <span className="muted">{h.email}</span>}
-              {h.source === 'contacts' && <Icon name="contacts" size={14} label="In Contacts" />}
+              {h.source === 'contact' && <Icon name="contacts" size={14} label="In Contacts" />}
             </li>
           ))}
         </ul>

@@ -17,9 +17,10 @@ import { Button, ErrorText, Field, IconButton, Loading, Page, useAction } from '
 import { urls } from '../files/fapi'
 import { PdfPages } from './PdfPages'
 import { PdfPicker } from './Picker'
-import { currentBoot } from '../../lib/boot'
-import { fieldWords, fileRef, sapi, verifyWords, type Box, type FieldKind } from './sapi'
+import { fieldWords, fileRef, sapi, type Box, type FieldKind } from './sapi'
 import { autoFields, needsApi, type Needs } from '../pdf/needs'
+import type { Rules } from '../pdf/rules'
+import { blankSigner, fieldSize, PickedField, placeAt, signerBody, signerComplete, signerLabel, SignerFields, type SignerRow } from './SignerForm'
 
 export default function NewRequest({ file }: { file: number }) {
   if (!file) {
@@ -32,25 +33,15 @@ export default function NewRequest({ file }: { file: number }) {
   return <Compose file={file} />
 }
 
-type Verify = 'link' | 'email_code' | 'account'
-type SignerRow = { hearth: boolean; username: string; name: string; email: string; verify: Verify }
 // signer is -1 for a field found in the document that nobody has yet;
 // role is the party the layout named for it ("Tenant"); auto: placed from
 // the analysis and not changed since (it follows the number of signers).
-type Placed = { signer: number; kind: FieldKind; box: Box; label: string; role?: string; auto?: boolean }
-
-// Field sizes in points, as each kind usually needs.
-const size: Record<FieldKind, [number, number]> = { signature: [170, 50], initials: [60, 30], date: [110, 22], name: [160, 22], text: [160, 22] }
-
-// Each signer's identity check starts as the strongest that works for
-// them: a Hearth sign-in for an account, an email code for anyone else
-// (when this server can send mail), else the link alone.
-const firstCheck = (hearth: boolean): Verify => (hearth ? 'account' : currentBoot()?.pdf?.codes ? 'email_code' : 'link')
-const blank = (): SignerRow => ({ hearth: false, username: '', name: '', email: '', verify: firstCheck(false) })
+// rules: a text field's rules (RequestRules), sent with the request.
+type Placed = { signer: number; kind: FieldKind; box: Box; label: string; role?: string; auto?: boolean; rules?: Rules }
 
 function Compose({ file }: { file: number }) {
   const ref = useData(() => fileRef(file), [file])
-  const [signers, setSigners] = useState<SignerRow[]>([blank()])
+  const [signers, setSigners] = useState<SignerRow[]>([blankSigner()])
   const [ordered, setOrdered] = useState(true)
   const [message, setMessage] = useState('')
   const [expires, setExpires] = useState(30)
@@ -76,15 +67,12 @@ function Compose({ file }: { file: number }) {
   }, [found, signers.length])
   const change = (i: number, patch: Partial<Placed>) => setFields(fields.map((f, j) => (j === i ? { ...f, ...patch, auto: false } : f)))
 
-  const label = (i: number) => {
-    const s = signers[i]
-    return (s?.hearth ? s.username : s?.name) || `Signer ${i + 1}`
-  }
+  const label = (i: number) => signerLabel(signers[i], i + 1)
   const send = useAction(async () => {
     const r = await sapi.create({
       fileId: file, ordered, message: message.trim() || undefined, expiresDays: expires, remindDays: remind,
-      signers: signers.map((s) => (s.hearth ? { username: s.username.trim(), verify: s.verify } : { name: s.name.trim(), email: s.email.trim(), verify: s.verify })),
-      fields: fields.map((f) => ({ signer: f.signer, kind: f.kind, box: f.box, label: f.label || undefined })),
+      signers: signers.map(signerBody),
+      fields: fields.map((f) => ({ signer: f.signer, kind: f.kind, box: f.box, label: f.label || undefined, rules: f.kind === 'text' ? f.rules : undefined })),
     })
     navigate(`/pdf/signing/requests/${r.id}`)
   })
@@ -103,14 +91,13 @@ function Compose({ file }: { file: number }) {
     setSigners(next)
     setFields(fields.map((f) => (f.signer === i ? { ...f, signer: j } : f.signer === j ? { ...f, signer: i } : f)))
   }
-  const place = (page: number, x: number, y: number, s: { w: number; h: number }) => {
-    const [w, h] = size[kind]
-    setFields([...fields, { signer: who, kind, label: kind === 'text' ? 'Text' : '', box: { page, x: Math.max(0, Math.min(s.w - w, x - w / 2)), y: Math.max(0, Math.min(s.h - h, y - h / 2)), w, h } }])
-  }
+  const place = (page: number, x: number, y: number, s: { w: number; h: number }) =>
+    setFields([...fields, { signer: who, kind, label: kind === 'text' ? 'Text' : '', box: placeAt(kind, page, x, y, s) }])
   const missing = signers.findIndex((_, i) => !fields.some((f) => f.signer === i && f.kind === 'signature'))
   const unassigned = fields.filter((f) => f.signer < 0).length
   const sel = picked !== null ? fields[picked] : undefined
-  const incomplete = signers.some((s) => (s.hearth ? !s.username.trim() : !s.name.trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.email.trim())))
+  const incomplete = !signers.every(signerComplete)
+  const nobody = signers.every((s) => s.placeholder)
 
   if (ref.error) return <Page title="Request signatures"><ErrorText error={ref.error} /></Page>
   if (!ref.data) return <Loading />
@@ -130,24 +117,11 @@ function Compose({ file }: { file: number }) {
                     <IconButton icon="trash" label={`Remove signer ${i + 1}`} disabled={signers.length === 1} onClick={() => removeSigner(i)} />
                   </span>
                 </div>
-                <label className="sign-radio"><input type="checkbox" checked={s.hearth} onChange={(e) => set(i, { hearth: e.target.checked, verify: firstCheck(e.target.checked) })} /><span>Has a Hearth account</span></label>
-                {s.hearth
-                  ? <Field label="Username" value={s.username} onChange={(e) => set(i, { username: e.target.value })} />
-                  : <>
-                    <Field label="Name" value={s.name} onChange={(e) => set(i, { name: e.target.value })} />
-                    <Field label="Email" type="email" value={s.email} onChange={(e) => set(i, { email: e.target.value })} />
-                  </>}
-                <label className="field"><span>Identity check</span>
-                  <select aria-label={`Identity check for signer ${i + 1}`} value={s.verify} onChange={(e) => set(i, { verify: e.target.value as Verify })}>
-                    {(['email_code', 'account', 'link'] as Verify[])
-                      .filter((v) => (v === 'account' ? s.hearth : v === 'email_code' ? !!currentBoot()?.pdf?.codes : true))
-                      .map((v) => <option key={v} value={v}>{verifyWords[v]}</option>)}
-                  </select>
-                </label>
+                <SignerFields row={s} n={i + 1} canWait onChange={(patch) => set(i, patch)} />
               </li>
             ))}
           </ol>
-          <Button icon="plus" disabled={signers.length >= 20} onClick={() => setSigners([...signers, blank()])}>Add a signer</Button>
+          <Button icon="plus" disabled={signers.length >= 20} onClick={() => setSigners([...signers, blankSigner()])}>Add a signer</Button>
           <label className="sign-radio"><input type="checkbox" checked={ordered} onChange={(e) => setOrdered(e.target.checked)} /><span>Sign one after another, in this order</span></label>
           <label className="field"><span>Message</span><textarea rows={3} maxLength={4000} value={message} onChange={(e) => setMessage(e.target.value)} /></label>
           <div className="field-pair">
@@ -163,26 +137,27 @@ function Compose({ file }: { file: number }) {
               <select aria-label="Field" value={kind} onChange={(e) => setKind(e.target.value as FieldKind)}>{(Object.keys(fieldWords) as FieldKind[]).map((k) => <option key={k} value={k}>{fieldWords[k]}</option>)}</select>
             </label>
           </div>
-          <p className="muted">Click on the page to place the field. {fields.length} placed.</p>
+          <p className="muted">{fields.length} placed.</p>
           {sel && picked !== null && (
-            <div className="sign-picked stack" aria-label="Selected field">
-              <div className="field-pair">
-                <label className="field"><span>{fieldWords[sel.kind]}{sel.role ? ` · ${sel.role}` : ''}</span>
-                  <select aria-label="Field for" value={sel.signer} onChange={(e) => change(picked, { signer: Number(e.target.value) })}>
-                    {sel.signer < 0 && <option value={-1}>Choose a signer</option>}
-                    {signers.map((_, i) => <option key={i} value={i}>{i + 1}. {label(i)}</option>)}
-                  </select>
-                </label>
-                <Button icon="trash" onClick={() => { setFields(fields.filter((_, j) => j !== picked)); setPicked(null) }}>Remove</Button>
-              </div>
-            </div>
+            <PickedField kind={sel.kind} role={sel.role} label={sel.label} rules={sel.rules} pick={picked}
+              onChange={(patch) => change(picked, patch)}
+              onRemove={() => { setFields(fields.filter((_, j) => j !== picked)); setPicked(null) }}
+              who={
+                <select aria-label="Field for" value={sel.signer} onChange={(e) => change(picked, { signer: Number(e.target.value) })}>
+                  {sel.signer < 0 && <option value={-1}>Choose a signer</option>}
+                  {signers.map((_, i) => <option key={i} value={i}>{i + 1}. {label(i)}</option>)}
+                </select>
+              } />
           )}
           {unassigned > 0 && <p className="muted">{unassigned === 1 ? '1 field has' : `${unassigned} fields have`} no signer yet.</p>}
           {missing >= 0 && <p className="muted">{label(missing)} still needs a signature field.</p>}
+          {nobody && <p className="muted">Name at least one signer.</p>}
           <ErrorText error={send.error} />
-          <Button kind="primary" busy={send.busy} disabled={missing >= 0 || incomplete || unassigned > 0} onClick={() => void send.run()}>Send</Button>
+          <Button kind="primary" busy={send.busy} disabled={missing >= 0 || incomplete || nobody || unassigned > 0} onClick={() => void send.run()}>Send</Button>
         </aside>
+        {/* The chosen kind's ghost shows where a press puts it: no sentence says so. */}
         <PdfPages url={urls.content(ref.data.path)} placing onPlace={place}
+          ghost={{ w: fieldSize[kind][0], h: fieldSize[kind][1], children: <span>{fieldWords[kind]}</span> }}
           placed={fields.map((f, i) => ({
             key: String(i), box: f.box, className: (f.signer < 0 ? 'unassigned' : `signer-${f.signer % 6}`) + (picked === i ? ' picked' : ''),
             title: f.signer < 0 ? `${fieldWords[f.kind]}, no signer yet` : `${fieldWords[f.kind]} for ${label(f.signer)}`,

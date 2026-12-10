@@ -7,7 +7,7 @@ package httpapi
 // right there before the handler runs (access.go, deckAccess), and the
 // handler reads the result with deckGrant. Lists across boards (the
 // navigation, Upcoming, search) are the person's own by construction.
-// Browser only: Nextcloud's Deck apps (its REST API) are not served
+// Browser only: the Deck REST API of other Deck apps is not served
 // (decisions.md, "how Deck is built").
 
 import (
@@ -22,6 +22,7 @@ import (
 	"hearth/internal/deck"
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/searchpage"
 )
 
 // maxDeckImport bounds an import file (Maintainer's three boards export to a
@@ -213,9 +214,18 @@ type deckRangeIn struct {
 	To   time.Time `query:"to" required:"true"`
 }
 type deckSearchIn struct {
-	Q string `query:"q" maxLength:"200"`
+	Q      string `query:"q" maxLength:"200"`
+	Limit  int    `query:"limit" minimum:"1" maximum:"50" default:"20"`
+	Cursor string `query:"cursor" maxLength:"200" doc:"The next page: the answer's next, as it was"`
 }
-type deckSearchOut struct{ Body deck.Found }
+
+// deckFoundPage is a page of a search: the boards (first page only) and
+// cards, and next for the page after.
+type deckFoundPage struct {
+	deck.Found
+	Next string `json:"next,omitempty"`
+}
+type deckSearchOut struct{ Body deckFoundPage }
 type deckImportIn struct{ streamBody }
 type deckImportOut struct{ Body deck.Imported }
 type deckCountOut struct {
@@ -248,7 +258,7 @@ func (s *Server) registerDeck() {
 			b, err := s.deck.CreateBoard(ctx, actor(ctx), in.Body)
 			return &deckBoardOut{Body: b}, err
 		})
-	register(s, reg("deck-import", http.MethodPost, "/deck/import", "Bring boards in from a Nextcloud Deck export (JSON)"), Member,
+	register(s, reg("deck-import", http.MethodPost, "/deck/import", "Bring boards in from a Deck export (JSON)"), Member,
 		func(ctx context.Context, in *deckImportIn) (*deckImportOut, error) {
 			raw, err := io.ReadAll(io.LimitReader(in.body, maxDeckImport+1))
 			if err != nil {
@@ -280,8 +290,12 @@ func (s *Server) registerDeck() {
 		})
 	register(s, reg("deck-search", http.MethodGet, "/deck/search", "Boards and cards you can read matching words"), Browser,
 		func(ctx context.Context, in *deckSearchIn) (*deckSearchOut, error) {
-			f, err := s.deck.Search(ctx, actor(ctx), in.Q, 20)
-			return &deckSearchOut{Body: f}, err
+			at, err := searchpage.At(in.Cursor)
+			if err != nil {
+				return nil, err
+			}
+			f, next, more, err := s.deck.SearchPage(ctx, actor(ctx), in.Q, in.Limit, at)
+			return &deckSearchOut{Body: deckFoundPage{Found: f, Next: searchpage.Next(next, more)}}, err
 		})
 
 	// A board.
@@ -311,7 +325,7 @@ func (s *Server) registerDeck() {
 			b, err := s.deck.DuplicateBoard(ctx, actor(ctx), deckGrant(ctx))
 			return &deckBoardOut{Body: b}, err
 		})
-	exp := reg("deck-board-export", http.MethodGet, "/deck/boards/{board}/export", "The board in Nextcloud Deck's JSON export format")
+	exp := reg("deck-board-export", http.MethodGet, "/deck/boards/{board}/export", "The board in Deck's JSON export format")
 	exp.Responses = map[string]*huma.Response{"200": {Description: "The export", Content: map[string]*huma.MediaType{"application/json": {}}}}
 	register(s, exp, DeckRead,
 		func(ctx context.Context, _ *deckBoardPath) (*huma.StreamResponse, error) {

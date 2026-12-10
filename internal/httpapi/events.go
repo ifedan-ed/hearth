@@ -198,7 +198,12 @@ func (s *Server) registerEvents() {
 			if err != nil {
 				return nil, err
 			}
+			made, err := s.eventMeeting(ctx, u.ID, &in.Body, "")
+			if err != nil {
+				return nil, err
+			}
 			e, err := s.pim.CreateEvent(ctx, u, c, in.Body)
+			s.unmakeMeeting(ctx, u.ID, made, err)
 			return &eventOutput{Body: e}, err
 		})
 
@@ -210,7 +215,16 @@ func (s *Server) registerEvents() {
 			if err != nil {
 				return nil, err
 			}
+			old, err := s.storedMeeting(ctx, u, c, in.URI, in.Body.Event)
+			if err != nil {
+				return nil, err
+			}
+			made, err := s.eventMeeting(ctx, u.ID, &in.Body.Event, old)
+			if err != nil {
+				return nil, err
+			}
 			e, err := s.pim.UpdateEvent(ctx, u, c, in.URI, in.Body.ETag, in.Body.Scope, in.Body.RecurrenceID, in.Body.Event)
+			s.unmakeMeeting(ctx, u.ID, made, err)
 			return &eventOutput{Body: e}, err
 		})
 
@@ -276,8 +290,8 @@ func (s *Server) registerEvents() {
 			return &icsImportOutput{Body: res}, err
 		})
 
-	register(s, huma.Operation{OperationID: "calendar-export", Method: http.MethodGet, Path: "/pim/calendars/{id}/export", Tags: tags,
-		Summary: "A calendar as one .ics file"}, Device,
+	register(s, withBytes("The calendar", []string{"text/calendar"}, huma.Operation{OperationID: "calendar-export", Method: http.MethodGet, Path: "/pim/calendars/{id}/export", Tags: tags,
+		Summary: "A calendar as one .ics file"}), Device,
 		func(ctx context.Context, in *idPath) (*huma.StreamResponse, error) {
 			u := puser(principal(ctx))
 			c, err := s.calendarFor(ctx, u, in.ID)

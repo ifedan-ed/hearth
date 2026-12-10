@@ -12,6 +12,7 @@ import (
 
 	"hearth/internal/db"
 	"hearth/internal/db/store"
+	"hearth/internal/quota"
 	"hearth/internal/storage"
 )
 
@@ -44,6 +45,9 @@ type mount struct {
 	// and limit is it (-1: none).
 	quotaKey string
 	limit    int64
+	// space and spaceSlug: a library's space, its title and address (the
+	// refusal to delete the mount's top points there; delete.go).
+	space, spaceSlug string
 	// pending: a share that reaches the person but is not in their files
 	// (not added, docs/plans/sharing-and-sites.md "Found before it is
 	// added"): reachable at PendingPoint, never listed in a folder or
@@ -158,6 +162,44 @@ func (s *Service) Invalidate(userIDs ...int64) {
 // mountsOf is a person's mount table, longest point first, so the first
 // match of a path is the right mount.
 func (s *Service) mountsOf(ctx context.Context, u User) ([]*mount, error) {
+	list, err := s.allMountsOf(ctx, u)
+	if err != nil || !fromMount(ctx) {
+		return list, err
+	}
+	return nearOnly(list), nil
+}
+
+// fromMountKey marks a request made by a Hearth's own external storage
+// client (FromMount).
+type fromMountKey struct{}
+
+// FromMount marks ctx as a request made by external storage on a Hearth
+// (internal/storage/webdav sends its MountHeader): for it, a person's
+// files are their storage on this server only, without the folders of
+// external storage or of another server's shares. A mount of this same
+// Hearth can then never reach a mount again: a write through it holds
+// only this server's storage (section.Set.Remote), and a mount that
+// points at itself, directly or round a loop, finds nothing instead of
+// calling itself until every hold waits.
+func FromMount(ctx context.Context) context.Context {
+	return context.WithValue(ctx, fromMountKey{}, true)
+}
+
+func fromMount(ctx context.Context) bool { v, _ := ctx.Value(fromMountKey{}).(bool); return v }
+
+// nearOnly is list without the mounts of storage on another server.
+func nearOnly(list []*mount) []*mount {
+	out := make([]*mount, 0, len(list))
+	for _, m := range list {
+		if !isFarKey(m.key) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// allMountsOf is mountsOf for every request: a person's whole mount table.
+func (s *Service) allMountsOf(ctx context.Context, u User) ([]*mount, error) {
 	if u.scope != nil {
 		return []*mount{u.scope}, nil
 	}
@@ -197,8 +239,15 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 	case err != nil:
 		return nil, err
 	}
-	if me.QuotaBytes != nil {
-		limit = *me.QuotaBytes
+	if err == nil && !u.Guest {
+		// The effective quota: own, the largest group's, the default
+		// (internal/quota). Held with the mount table (mountTTL), so a
+		// changed group or default reaches every process within it.
+		eff, err := quota.Of(ctx, q, u.ID)
+		if err != nil {
+			return nil, err
+		}
+		limit = eff.Limit
 	}
 	home := &mount{point: "", key: homeKey(u.ID), backend: storage.NewSub(s.primary, homePrefix(u.ID)), perm: PermAll,
 		kind: MountHome, versioned: true, quotaKey: "user:" + strconv.FormatInt(u.ID, 10), limit: limit,
@@ -265,7 +314,7 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 			}
 			have[x.Key] = true
 			keep(arrival{m: &mount{key: x.Key, backend: b, perm: x.Perm, kind: MountLibrary, versioned: versioned,
-				quotaKey: x.Key, limit: x.Limit, ownerKey: x.Key, ownerName: x.Name}, name: mountName(x.Name), save: savePoint(x.Key), now: pointNow(x.Key)}, recorded[x.Key])
+				quotaKey: x.Key, limit: x.Limit, ownerKey: x.Key, ownerName: x.Name, space: x.Space, spaceSlug: x.SpaceSlug}, name: mountName(x.Name), save: savePoint(x.Key), now: pointNow(x.Key)}, recorded[x.Key])
 		}
 	}
 
@@ -335,14 +384,16 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 		m := &mount{key: sh.StorageKey, backend: b, root: sh.ItemPath, perm: perm, kind: MountShare,
 			versioned: versioned, shareID: sh.ID, itemID: sh.FileID, owner: owner, quotaKey: qk, limit: -1,
 			ownerKey: ownerKey, ownerName: ownerName}
-		// Not yet in the person's files: a share made since step S6
-		// (docs/plans/sharing-and-sites.md) is listed under Shared until
-		// they choose Add to My files (PlaceShare). Older shares, and
-		// everything shared with a guest (who has no files of their own
-		// to keep it apart from), are placed when first seen, as before.
-		// Such a share is still reachable, apart from the tree, so search,
-		// Recent, References and opening by id find it (pending).
-		if (sh.MountPath == nil || *sh.MountPath == "") && !sh.AutoPlace && !u.Guest {
+		// A share not placed yet goes into the person's files when first
+		// seen (2026-12-04), under its name or the first
+		// free " (2)" beside it. Only a person who chose to add shares by
+		// hand (share_prefs) has it wait under Shared until Add to My
+		// files (PlaceShare); never a guest (no files of their own to
+		// keep it apart from) or a share from before step S6
+		// (auto_place). A waiting share is still reachable, apart from
+		// the tree, so search, Recent, References and opening by id find
+		// it (pending).
+		if (sh.MountPath == nil || *sh.MountPath == "") && sh.AddManually && !sh.AutoPlace && !u.Guest {
 			m.point, m.pending = PendingPoint(sh.ID, sh.ItemName), true
 			list = append(list, m)
 			continue
@@ -464,6 +515,14 @@ type loc struct {
 // isMountRoot: the path is the top of a mount other than home.
 func (l loc) isMountRoot() bool { return l.m.point != "" && strings.Trim(l.user, "/") == l.m.point }
 
+// unseen: the place is inside a tree its user may add to but not look
+// into (an upload-only link's visitor): nothing below its top is
+// described to them, whether it exists or not, so a guessed name tells
+// nothing of other people's uploads. The top itself is the link's own.
+func (l loc) unseen() bool {
+	return l.m.point == "" && l.m.kind == MountShare && !l.m.perm.Has(PermRead) && l.user != "/"
+}
+
 // resolve finds where a user path lives.
 func (s *Service) resolve(ctx context.Context, u User, userPath string) (loc, error) {
 	m, p, inner, err := s.mountAt(ctx, u, userPath)
@@ -510,6 +569,11 @@ func (s *Service) mountAt(ctx context.Context, u User, userPath string) (m *moun
 			} else {
 				inner = rest
 			}
+		}
+		if u.refused(m.key, inner) {
+			// Kept from this user (Hiding): not there, as far as they
+			// are told.
+			return nil, "", "", ErrNotFound
 		}
 		return m, p, inner, nil
 	}
@@ -559,8 +623,8 @@ func (s *Service) storageKeys(ctx context.Context, u User) ([]*mount, error) {
 
 // ScopedUser is a user who sees only one item, at "/": a public link's
 // visitor, or a federated server reading a share. Changes they make are
-// recorded as by actor (the share's owner, as Nextcloud does for uploads
-// through a link). fileID is the shared item; perm what the share allows.
+// recorded as by actor (the share's owner, so uploads through a link
+// are the owner's). fileID is the shared item; perm what the share allows.
 func (s *Service) ScopedUser(ctx context.Context, actor User, fileID int64, perm Perm) (User, Node, error) {
 	e, err := store.New(s.pool).GetEntryByID(ctx, fileID)
 	if err != nil {
@@ -580,4 +644,49 @@ func (s *Service) ScopedUser(ctx context.Context, actor User, fileID int64, perm
 		quotaKey: quotaKeyOf(e.StorageKey, actor.ID), limit: -1}
 	actor.scope = m
 	return actor, node(m, e), nil
+}
+
+// MountArea is a part of a person's tree in one storage, as the photo
+// timeline reads it: where it appears (Point, a user path), the storage
+// and the folder of it shown there (Root, "" for the storage's top), what
+// kind of mount it is and its name.
+type MountArea struct {
+	Point, Key, Root, Kind, Name string
+}
+
+// MountsAt gives the areas a user folder shows, as listing does: first
+// the folder itself (in the mount that holds it), then every mount placed
+// anywhere below it. It reads the mount table only and opens no storage,
+// so an external storage that is down or slow costs nothing here.
+// Shares not added to one's files are not in it.
+func (s *Service) MountsAt(ctx context.Context, u User, userPath string) ([]MountArea, error) {
+	m, p, inner, err := s.mountAt(ctx, u, userPath)
+	if err != nil {
+		return nil, err
+	}
+	out := []MountArea{{Point: p, Key: m.key, Root: inner, Kind: m.kind, Name: mountLabel(m)}}
+	ms, err := s.mountsOf(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	rel := strings.Trim(p, "/")
+	for _, x := range ms {
+		if x == m || x.point == "" || x.pending {
+			continue
+		}
+		if rel != "" && !strings.HasPrefix(x.point, rel+"/") {
+			continue
+		}
+		out = append(out, MountArea{Point: "/" + x.point, Key: x.key, Root: x.root, Kind: x.kind, Name: mountLabel(x)})
+	}
+	return out, nil
+}
+
+// mountLabel is what a mount is called where it is placed: the last part
+// of its point (the home has none).
+func mountLabel(m *mount) string {
+	if m.point == "" {
+		return ""
+	}
+	return path.Base(m.point)
 }

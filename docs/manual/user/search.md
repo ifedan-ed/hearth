@@ -17,8 +17,33 @@ finds only what you are allowed to see at that moment.
 
 ![Search results grouped by kind.](../images/search-results.png)
 
+## Seeing all the results of one group
+
+The search box shows a few results of each group. To see all of them:
+
+1. Under the group, click Show all. The search page opens with that
+   group chosen.
+2. Click Load more at the end of the list for the next results.
+3. Click another group above the results, or All for every group again.
+
+Click All results at the foot of the search box, or press Enter before
+choosing a result, to open the search page with every group.
+
+The address of the search page holds what you searched for and the group,
+so the browser's Back and Forward buttons and reloading the page keep
+them. A reloaded group starts again from its first results.
+
+> Note: Mail and In contents list their best few hundred results. The
+> other groups list every match.
+
 Under In contents, each result shows a passage with the words you typed
 marked. A PDF opens at the page of that passage.
+
+On the search page, In contents also says when it cannot find
+everything: Search in contents is off when your administrator has
+switched the index off (names are still searched), and Still indexing
+while many files are waiting to be read, for example after a large
+import.
 
 Calendar events, tasks and contacts are found by their words too: an
 event by its title, place, description or attendees, a contact by name,

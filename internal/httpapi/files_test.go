@@ -4,9 +4,11 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -123,6 +125,42 @@ func TestFilesAPI(t *testing.T) {
 		t.Fatalf("joined %q", b)
 	}
 
+	// A file saved or fetched in ranges tells proxies not to compress it
+	// (it keeps its length and its ranges); one shown in the page may be.
+	for path, want := range map[string]bool{"/api/v1/files/content?download=true&path=" + q("/editor.md"): true, "/api/v1/files/content?path=" + q("/editor.md"): false} {
+		res, _ := c.raw("GET", path, nil, nil)
+		if got := strings.Contains(res.Header.Get("Cache-Control"), "no-transform"); got != want {
+			t.Fatalf("%s: Cache-Control %q", path, res.Header.Get("Cache-Control"))
+		}
+	}
+	if res, _ := c.raw("GET", "/api/v1/files/content?path="+q("/editor.md"), nil, map[string]string{"Range": "bytes=0-1"}); res.StatusCode != 206 || !strings.Contains(res.Header.Get("Cache-Control"), "no-transform") {
+		t.Fatalf("a range: %d, Cache-Control %q", res.StatusCode, res.Header.Get("Cache-Control"))
+	}
+
+	// Chunks that say where they go (the web app's way): put together as
+	// they arrive, in any order; one without its offset is refused.
+	must(t, c.do("POST", "/api/v1/files/uploads?inPlace=true", map[string]any{"id": "u2", "path": "/Docs/placed.bin", "size": 6}), 201)
+	if res, b := c.raw("PUT", "/api/v1/files/uploads/u2/2?offset=3", strings.NewReader("def"), nil); res.StatusCode != 204 {
+		t.Fatalf("chunk with its offset: %d %s", res.StatusCode, b)
+	}
+	if res, _ := c.raw("PUT", "/api/v1/files/uploads/u2/1", strings.NewReader("abc"), nil); res.StatusCode != 422 {
+		t.Fatalf("chunk without its offset: %d", res.StatusCode)
+	}
+	if r := c.do("POST", "/api/v1/files/uploads/u2/finish", map[string]any{"size": 6}); r.status != 409 {
+		t.Fatalf("finish with a chunk missing: %d %s", r.status, r.raw)
+	}
+	c.raw("PUT", "/api/v1/files/uploads/u2/1?offset=0", strings.NewReader("abc"), nil)
+	if st := must(t, c.do("GET", "/api/v1/files/uploads/u2", nil), 200); len(st.body["chunks"].([]any)) != 2 || bytes.Contains(st.raw, []byte("staged")) {
+		t.Fatalf("status: %s", st.raw)
+	}
+	must(t, c.do("POST", "/api/v1/files/uploads/u2/finish", map[string]any{"size": 6, "overwrite": true}), 200)
+	if _, b := c.raw("GET", "/api/v1/files/content?path="+q("/Docs/placed.bin"), nil, nil); string(b) != "abcdef" {
+		t.Fatalf("put together %q", b)
+	}
+	must(t, c.do("DELETE", "/api/v1/files?path="+q("/Docs/placed.bin"), nil), 204)
+	// Emptied, so the trash below holds only what it deletes itself.
+	must(t, c.do("DELETE", "/api/v1/trash", nil), 204)
+
 	// Move, copy, zip.
 	must(t, c.do("POST", "/api/v1/files/move", map[string]any{"from": "/Docs/big.bin", "to": "/big.bin"}), 200)
 	must(t, c.do("POST", "/api/v1/files/copy", map[string]any{"from": "/big.bin", "to": "/Docs/copy.bin"}), 200)
@@ -151,6 +189,11 @@ func TestFilesAPI(t *testing.T) {
 	vid := int64(list[0].(map[string]any)["id"].(float64))
 	if _, b := c.raw("GET", "/api/v1/files/versions/"+itoa(vid)+"/content?path="+q("/Docs/hello.txt"), nil, nil); string(b) != "hello world" {
 		t.Fatalf("version content %q", b)
+	}
+	// Compared with the current file: one line edited, its words marked.
+	cmp := must(t, c.do("GET", "/api/v1/files/versions/"+itoa(vid)+"/compare?path="+q("/Docs/hello.txt"), nil), 200)
+	if cmp.body["kind"] != "lines" || cmp.body["changed"].(float64) != 1 || !strings.Contains(string(cmp.raw), `{"kind":"added","text":"again"}`) {
+		t.Fatalf("compare: %s", cmp.raw)
 	}
 	must(t, c.do("PATCH", "/api/v1/files/versions/"+itoa(vid), map[string]string{"path": "/Docs/hello.txt", "label": "first"}), 204)
 	must(t, c.do("POST", "/api/v1/files/versions/"+itoa(vid)+"/restore", map[string]string{"path": "/Docs/hello.txt"}), 200)
@@ -337,4 +380,69 @@ func TestFileByID(t *testing.T) {
 	// Someone it is not shared with, and an id that does not exist: alike.
 	must(t, m.do("GET", byID, nil), 404)
 	must(t, d.do("GET", "/api/v1/files/by-id/999999999", nil), 404)
+}
+
+// TestRecentLeavesOutNotes: Recent (GET /files/recent, which the apps'
+// Home reads, and Home's own Recent section) shows no file of Notes'
+// area: pages, _notebook.json and _resources, one's own and those of a
+// notebook shared with one. The rest is unchanged: a folder elsewhere
+// named Notebooks, and a file whose name only starts so, still show. A
+// run of note edits newer than every other file still leaves the other
+// files in a short list, since the area is left out before the limit.
+func TestRecentLeavesOutNotes(t *testing.T) {
+	e := newEnv(t)
+	e.user("dan", false, "user")
+	eve := e.user("eve", false, "user")
+	d, ev := e.client(), e.client()
+	must(t, d.signin("dan", pw), 200)
+	must(t, ev.signin("eve", pw), 200)
+
+	for _, dir := range []string{"/Docs", "/Docs/Notebooks", "/Notebooks", "/Notebooks/Team", "/Notebooks/Team/General", "/Notebooks/Team/_resources"} {
+		must(t, d.do("POST", "/api/v1/files/folder", map[string]string{"path": dir}), 201)
+	}
+	must(t, d.put("/report.txt", "a report"), 200)
+	must(t, d.put("/Notebooks.txt", "not a notebook"), 200)
+	must(t, d.put("/Docs/Notebooks/kept.txt", "a folder of that name elsewhere"), 200)
+	// Written after the files above, so a list cut before leaving the
+	// notes out would hold nothing else.
+	for i := range 12 {
+		must(t, d.put(fmt.Sprintf("/Notebooks/Team/General/Page %d.md", i), "a page"), 200)
+	}
+	must(t, d.put("/Notebooks/Team/_notebook.json", `{"color":"#123456"}`), 200)
+	must(t, d.put("/Notebooks/Team/_resources/pic.txt", "a pasted file"), 200)
+	shareTo(t, d, map[string]any{"path": "/Notebooks/Team", "type": "user", "withId": eve.ID, "permissions": 1})
+	must(t, ev.put("/eve.txt", "eve's own"), 200)
+
+	paths := func(c *client, limit int) []string {
+		t.Helper()
+		var out []string
+		for _, it := range must(t, c.do("GET", fmt.Sprintf("/api/v1/files/recent?limit=%d", limit), nil), 200).body["items"].([]any) {
+			out = append(out, it.(map[string]any)["path"].(string))
+		}
+		return out
+	}
+	for _, limit := range []int{3, 100} {
+		got := paths(d, limit)
+		for _, want := range []string{"/report.txt", "/Notebooks.txt", "/Docs/Notebooks/kept.txt"} {
+			if !slices.Contains(got, want) {
+				t.Errorf("dan's recent (limit %d) lacks %s: %v", limit, want, got)
+			}
+		}
+		if len(got) != 3 {
+			t.Errorf("dan's recent (limit %d): %v", limit, got)
+		}
+	}
+	// eve reaches the shared notebook, but its pages are not her recent
+	// files either.
+	if got := paths(ev, 100); len(got) != 1 || got[0] != "/eve.txt" {
+		t.Errorf("eve's recent: %v", got)
+	}
+	// Home's Recent reads the same list.
+	var home []string
+	for _, it := range must(t, d.do("GET", "/api/v1/home?layout=files", nil), 200).body["recentFiles"].([]any) {
+		home = append(home, it.(map[string]any)["path"].(string))
+	}
+	if len(home) != 3 || !slices.Contains(home, "/report.txt") {
+		t.Errorf("Home's recent files: %v", home)
+	}
 }

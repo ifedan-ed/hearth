@@ -158,12 +158,14 @@ mail](mailboxes.md).
 ## Restricting sharing
 
 - Public links: turn off to stop public links altogether.
+- Publish to the web: turn off to stop people publishing spaces, wikis
+  and pages to the web, while file links still work.
 - Links need a password: every new or changed link must have one.
 - Links end within (days): every link ends at most this many days after
   it was made. A link without an end gets this one.
 - Guests: turn off to stop sharing with outside addresses and guests.
 - Other servers: turn off to stop sharing with, and accepting shares
-  from, other Hearth or Nextcloud servers.
+  from, other Hearth or compatible servers.
 
 Links are judged by the policy of the person who made them, when they are
 made and every time they are opened. The share dialog follows the policy

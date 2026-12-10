@@ -826,3 +826,31 @@ func TestOfficeStandby(t *testing.T) {
 		t.Fatalf("signed out: %d", r.status)
 	}
 }
+
+// TestOfficeOpenInApp: an open from Hearth's native apps (app) tells the
+// engine to leave the file's name out of its own header
+// (customization.toolbarHideFileName), since the app's bar already shows
+// it; an open from a browser, and the editor kept ready, keep the name.
+func TestOfficeOpenInApp(t *testing.T) {
+	o := newOfficeEnv(t, true)
+	o.user("alice", false, "user")
+	alice := o.client()
+	must(t, alice.signin("alice", pw), 200)
+	id := upload(t, alice, "/a.docx", "x")
+
+	const hide = `"toolbarHideFileName":true`
+	for _, mode := range []string{"edit", "view"} {
+		r := must(t, alice.do("POST", "/api/v1/office/open", map[string]any{"fileId": id, "mode": mode, "phone": true, "app": true}), 200)
+		if cfg := r.body["fields"].(map[string]any)["docs_api_config"].(string); !strings.Contains(cfg, hide) {
+			t.Fatalf("%s in the app: the engine's header keeps the name: %s", mode, cfg)
+		}
+	}
+	r := must(t, alice.do("POST", "/api/v1/office/open", map[string]any{"fileId": id, "mode": "edit", "phone": true}), 200)
+	if cfg := r.body["fields"].(map[string]any)["docs_api_config"].(string); strings.Contains(cfg, "toolbarHideFileName") {
+		t.Fatalf("a phone's browser loses the name: %s", cfg)
+	}
+	s := must(t, alice.do("POST", "/api/v1/office/standby", map[string]any{"ext": "docx", "phone": true}), 200)
+	if strings.Contains(s.body["config"].(string), "toolbarHideFileName") {
+		t.Fatalf("the editor kept ready has the app's setting: %s", s.body["config"])
+	}
+}

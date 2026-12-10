@@ -6,16 +6,20 @@
 import { observable } from './reactive'
 import * as nc from './api'
 import { showAction } from './toast'
-import { emails, handleError, refOf, splitRef, state, threadRefOf } from './state'
+import { emails, handleError, isGroup, refOf, splitRef, state, threadRefOf } from './state'
 import { currentRole, destroyThreads, ensureRoleMailbox, moveThreads, openThread, refreshAccount, setKeyword, threadEmails, viewMailboxFor } from './store'
 import { whenText } from './when'
 
 /** The conversation whose snooze time is being picked (toolbar or "b"). */
 export const snoozing = observable({ thread: null as string | null })
 
-/** Folders a conversation can be snoozed from. */
-export function canSnooze(role: string | null): boolean {
-  return !['snoozed', 'scheduled', 'drafts', 'trash'].includes(role ?? '')
+/**
+ * Folders a conversation can be snoozed from. Never in a group mailbox:
+ * timed work (snooze, send later, remind) is done later by Hearth with
+ * the person's own sign-in, in their own mailbox only.
+ */
+export function canSnooze(role: string | null, acct: string): boolean {
+  return !isGroup(acct) && !['snoozed', 'scheduled', 'drafts', 'trash'].includes(role ?? '')
 }
 
 export function threadOfRow(ref: string): string | null {

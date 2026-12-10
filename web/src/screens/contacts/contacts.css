@@ -12,6 +12,8 @@
 .clist-head { display: flex; gap: 6px; align-items: center; padding: 8px 8px 6px; }
 .clist { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 24px; overscroll-behavior: contain; }
 .clist-empty { padding: 12px; }
+/* Other contacts' on/off switch above their list. */
+.other-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 16px 8px; color: var(--text); }
 .crow { display: flex; align-items: center; gap: 10px; height: 60px; box-sizing: border-box; padding: 0 8px; border-radius: var(--radius-sm); color: var(--text); text-decoration: none; position: relative; }
 .crow:hover { background: var(--surface-2); }
 .crow.active { background: var(--accent-soft); }

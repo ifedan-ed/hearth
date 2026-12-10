@@ -4,7 +4,7 @@ import { emails } from './state'
 
 describe('recipient suggestions', () => {
   it('puts contacts first, drops chosen and duplicate addresses', () => {
-    const contacts = [{ name: 'Ann', email: 'ann@x.org', source: 'contacts' as const }]
+    const contacts = [{ name: 'Ann', email: 'ann@x.org', source: 'contact' as const }]
     const recent = [
       { name: 'Ann S', email: 'ANN@x.org', source: 'recent' as const },
       { name: 'Annette', email: 'annette@y.org', source: 'recent' as const },

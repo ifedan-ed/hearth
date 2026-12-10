@@ -111,9 +111,15 @@ test('spaces: menu, home, hub, settings, access, sections, members, contents, se
   await expect(sn.getByRole('link', { name: 'New table' })).toBeVisible()
   await shot(page, info, 'spaces-05b-sections')
   await sn.getByRole('link', { name: 'Members' }).click()
-  const members = page.getByRole('list', { name: 'Members' })
+  // People, each once with their strongest role (the team's grants opened
+  // into its owner and member), then the grants they come through.
+  const members = page.getByRole('list', { name: 'People' })
   await expect(members.getByRole('listitem').filter({ hasText: 'Rita Reader' })).toContainText('Can view')
-  await expect(members.getByRole('listitem').filter({ hasText: 'Team owners and admins' })).toContainText('Can manage')
+  await expect(members.getByRole('listitem').filter({ hasText: 'Olive Owner' })).toContainText('Can manage')
+  await expect(members.getByRole('listitem').filter({ hasText: 'Milo Member' })).toContainText('Can edit')
+  await expect(members.getByRole('listitem').filter({ hasText: 'Olive Owner' })).toHaveCount(1)
+  const through = page.getByRole('list', { name: 'Access through' })
+  await expect(through.getByRole('listitem').filter({ hasText: "Team's owners and admins" })).toContainText('Can manage')
   await shot(page, info, 'spaces-05c-members')
 
   // Contents, and search within the space.
@@ -122,9 +128,20 @@ test('spaces: menu, home, hub, settings, access, sections, members, contents, se
   await expect(table.getByRole('link', { name: 'Documents' })).toBeVisible()
   await expect(table.getByRole('link', { name: 'Home' })).toBeVisible()
   await shot(page, info, 'spaces-06-contents')
-  await page.getByLabel(`Search ${team.name}`).fill('welcome')
-  await page.getByLabel(`Search ${team.name}`).press('Enter')
+  // A computer searches from the header's field; a phone from its search
+  // button, which opens the search screen with its own field.
+  if (page.viewportSize()!.width < 720) {
+    await expect(page.getByLabel(`Search ${team.name}`)).toBeHidden()
+    await page.getByRole('link', { name: 'Search this space' }).click()
+    await expect(page.getByRole('heading', { name: 'Search', level: 2 })).toBeVisible()
+    await page.getByLabel('Search for').fill('welcome')
+    await page.getByLabel('Search for').press('Enter')
+  } else {
+    await page.getByLabel(`Search ${team.name}`).fill('welcome')
+    await page.getByLabel(`Search ${team.name}`).press('Enter')
+  }
   await expect(page.getByRole('heading', { name: /Results for/ })).toBeVisible()
+  await expect(page.getByLabel('Search for')).toHaveValue('welcome')
   await expect(page.locator('.space-hits').getByRole('link', { name: 'Home' })).toBeVisible()
   await shot(page, info, 'spaces-07-search')
 
@@ -181,4 +198,34 @@ test('spaces: menu, home, hub, settings, access, sections, members, contents, se
   await rctx.close()
   await oa.dispose()
   await ma.dispose()
+})
+
+// Someone in no space yet: Files' Spaces says so and offers New space, and
+// the space made there opens at once (the app menu is read again: Spaces
+// is in it only for people in a space). Back in Spaces, it is listed and
+// New space is in the header.
+test('spaces: none yet, New space from Files', async ({ page, baseURL }, info) => {
+  const fresh = unique(info, 'se')
+  await makeUser(baseURL!, fresh, { displayName: 'Esme Empty' })
+  await signIn(page, fresh, password)
+  await signedIn(page)
+  expect(await inLauncher(page, 'Spaces')).toBe(false)
+  // Spaces open to everyone that other tests made are listed for anyone,
+  // so the list is held empty here, as on a server with none.
+  const list = '**/api/v1/spaces/in-files'
+  await page.route(list, (r) => r.fulfill({ json: { spaces: [] } }))
+  await page.goto('/files/spaces')
+  const empty = page.locator('.empty', { hasText: 'No spaces yet' })
+  await expect(empty).toBeVisible()
+  await shot(page, info, 'spaces-00-none')
+  await empty.getByRole('button', { name: 'New space' }).click()
+  const d = page.getByRole('dialog', { name: 'New space' })
+  await d.getByLabel('Name').fill(`First ${fresh}`)
+  await d.getByRole('button', { name: 'Create' }).click()
+  await expect(page.getByRole('heading', { name: `First ${fresh}`, level: 1 })).toBeVisible()
+  await page.unroute(list)
+  expect(await inLauncher(page, 'Spaces')).toBe(true)
+  await page.goto('/spaces')
+  await expect(page.locator('.space-card', { hasText: `First ${fresh}` })).toBeVisible()
+  await expect(page.locator('.page-action').getByRole('button', { name: 'New space' })).toBeVisible()
 })

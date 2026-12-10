@@ -9,7 +9,7 @@
 // launcher, notifications, the account card: shell/menus.ts) is a chunk
 // of its own, fetched when the page is idle, so a menu is on screen in
 // the frame after the press and the first page does not carry it.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Boot } from '../api/client'
 import { useDismiss } from '../lib/dismiss'
 import { whenIdle } from '../lib/idle'
@@ -38,6 +38,12 @@ let loading: Promise<Menus> | null = null
 // A load that failed (the connection dropped) is tried again at the next
 // press.
 const loadMenus = () => (loading ??= import('./menus').then((m) => (menus = m), (e) => { loading = null; throw e }))
+
+// The open app's name on a phone, where the header's buttons leave it
+// little room (CurrentApp.tsx), kept off the first page's script
+// (size-budget.json); a computer's header always has room for the whole
+// name. Until it has loaded, the whole name shows as before.
+const CurrentApp = lazy(() => import('./CurrentApp'))
 
 // Where the launcher is a full-screen sheet (menus.css has the same
 // width).
@@ -128,7 +134,9 @@ export function Header({ boot, current, unread, setUnread, signOut, mailUnread, 
         </div>
         <Link href="/" className="topbar-brand" aria-label={`${theming().name} home`}><Brand small /></Link>
         {/* The open app beside the name, as "Hearth | Files". */}
-        {current?.route && current.route !== '/' && <Link href={current.route} className="topbar-current">{current.name}</Link>}
+        {current?.route && current.route !== '/' && (phone()
+          ? <Suspense fallback={<Link href={current.route} className="topbar-current">{current.name}</Link>}><CurrentApp app={current} /></Suspense>
+          : <Link href={current.route} className="topbar-current">{current.name}</Link>)}
       </div>
       <Search boot={boot} />
       <div className="topbar-right">

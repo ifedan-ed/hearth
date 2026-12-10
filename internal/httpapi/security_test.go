@@ -3,8 +3,10 @@ package httpapi_test
 import (
 	"encoding/base32"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -69,15 +71,36 @@ func TestCSRF(t *testing.T) {
 	c.csrf = token
 	must(t, c.do("PATCH", "/api/v1/me/profile", map[string]string{"displayName": "D"}), 200)
 
-	// Another space's page is refused outright, even with the token, and so
+	// Another site's page is refused outright, even with the token, and so
 	// is a sign-in posted from it (login CSRF).
 	c.origin = "https://evil.example"
-	if r := must(t, c.do("PATCH", "/api/v1/me/profile", map[string]string{"displayName": "E"}), 403); r.code() != "cross_space" {
+	if r := must(t, c.do("PATCH", "/api/v1/me/profile", map[string]string{"displayName": "E"}), 403); r.code() != "cross_site" {
 		t.Fatal(r.code())
 	}
 	other := e.client()
 	other.origin = "https://evil.example"
 	must(t, other.signin("dan", pw), 403)
+	// So is a changing request the browser itself marks as another
+	// site's (Sec-Fetch-Site), whatever Origin it carries or lacks: with
+	// the session's cookie and the right token, and no Origin at all.
+	// (The check read a header no browser sends, "Sec-Fetch-Space", from
+	// 2026-11-28 until the identity audit of 2026-12-04.)
+	req, err := http.NewRequest("PATCH", e.base+"/api/v1/me/profile", strings.NewReader(`{"displayName":"F"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CSRF-Token", token)
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	res, err := c.hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 403 || !strings.Contains(string(body), "cross_site") {
+		t.Fatalf("Sec-Fetch-Site cross-site: %d %s", res.StatusCode, body)
+	}
 	// Reading needs no token.
 	c.origin = e.base
 	c.csrf = ""
@@ -411,4 +434,51 @@ func TestEveryRouteChecksAccess(t *testing.T) {
 		t.Fatalf("only %d operations checked", checked)
 	}
 	t.Logf("%d operations checked", checked)
+}
+
+// membersOnly are the features guests have no part in, by the start of
+// their paths: every operation under one refuses a guest, whichever
+// access level it was registered with. External storage's write routes
+// were once "fresh" (a guest's browser passes) while its reads were
+// "member"; the Copilot's read-aloud and the web clipper were "browser".
+var membersOnly = []string{"/me/mounts", "/me/backups", "/files/links", "/notes/clip", "/copilot/", "/me/copilot",
+	"/mail/", "/passwords", "/appointments/", "/photos"}
+
+// TestGuestsHaveNoMembersFeatures walks the OpenAPI document: a guest's
+// freshly signed-in browser is refused (403) on every operation of the
+// members' features that is not public, reads and writes alike.
+func TestGuestsHaveNoMembersFeatures(t *testing.T) {
+	e := newEnv(t)
+	e.user("guest", false, "guest")
+	anon, guest := e.client(), e.client()
+	must(t, guest.signin("guest", pw), 200)
+	spec := must(t, anon.do("GET", "/api/v1/openapi.json", nil), 200)
+	param := regexp.MustCompile(`\{[^}]+\}`)
+	seen := map[string]int{}
+	for path, ops := range spec.body["paths"].(map[string]any) {
+		feature := ""
+		for _, pre := range membersOnly {
+			if strings.HasPrefix(path, pre) || path == strings.TrimSuffix(pre, "/") {
+				feature = pre
+			}
+		}
+		if feature == "" {
+			continue
+		}
+		for method, raw := range ops.(map[string]any) {
+			if access, _ := raw.(map[string]any)["x-access"].(string); access == "public" {
+				continue
+			}
+			m := strings.ToUpper(method)
+			if r := guest.do(m, "/api/v1"+param.ReplaceAllString(path, "1"), map[string]any{}); r.status != 403 {
+				t.Errorf("%s %s as a guest: %d", m, path, r.status)
+			}
+			seen[feature]++
+		}
+	}
+	for _, pre := range membersOnly {
+		if seen[pre] == 0 {
+			t.Errorf("no operation found under %s", pre)
+		}
+	}
 }

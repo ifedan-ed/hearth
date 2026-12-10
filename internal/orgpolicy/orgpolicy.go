@@ -201,7 +201,7 @@ func Combine(rows []store.PoliciesForRow) Effective {
 		e.AuditReads = e.AuditReads || r.AuditReads
 		e.KeepDays = max(e.KeepDays, int(r.KeepDays))
 		e.AI = e.AI.stricter(AI{CopilotOff: r.CopilotOff, Models: r.AiModels, NoWebSearch: r.NoWebSearch, OffAreas: r.AiOffAreas})
-		e.Sharing = e.Sharing.stricter(Sharing{NoLinks: r.NoLinks, LinkPassword: r.LinkPassword, LinkDays: int(r.LinkDays),
+		e.Sharing = e.Sharing.stricter(Sharing{NoLinks: r.NoLinks, NoPublish: r.NoPublish, LinkPassword: r.LinkPassword, LinkDays: int(r.LinkDays),
 			NoFederation: r.NoFederation, NoGuests: r.NoGuests, WatermarkLinks: r.WatermarkLinks, WatermarkViews: r.WatermarkViews,
 			WatermarkOffice: r.WatermarkOffice})
 		if !r.TwoFactor {
@@ -294,7 +294,7 @@ func (s *Service) List(ctx context.Context) ([]Policy, []string, error) {
 			Rules: Rules{TwoFactor: r.TwoFactor, GraceSignins: int(r.GraceSignins), GraceDays: int(r.GraceDays),
 				IdleMinutes: int(r.IdleMinutes), MaxHours: int(r.MaxHours), SSOOnly: r.SsoOnly,
 				MailMode: r.MailMode, MailDomains: r.MailDomains, E2EE: r.E2ee,
-				Sharing: Sharing{NoLinks: r.NoLinks, LinkPassword: r.LinkPassword, LinkDays: int(r.LinkDays), NoFederation: r.NoFederation, NoGuests: r.NoGuests,
+				Sharing: Sharing{NoLinks: r.NoLinks, NoPublish: r.NoPublish, LinkPassword: r.LinkPassword, LinkDays: int(r.LinkDays), NoFederation: r.NoFederation, NoGuests: r.NoGuests,
 					WatermarkLinks: r.WatermarkLinks, WatermarkViews: r.WatermarkViews, WatermarkOffice: r.WatermarkOffice}, AuditReads: r.AuditReads, KeepDays: int(r.KeepDays),
 				AI: AI{CopilotOff: r.CopilotOff, Models: r.AiModels, NoWebSearch: r.NoWebSearch, OffAreas: r.AiOffAreas}}}
 		if r.GroupID != nil {
@@ -306,7 +306,7 @@ func (s *Service) List(ctx context.Context) ([]Policy, []string, error) {
 			}
 		}
 		if sh := out[i].Sharing; sh.limitsLinks() {
-			if out[i].LinksStopped, err = q.LinksStopped(ctx, store.LinksStoppedParams{GroupID: r.GroupID, NoLinks: sh.NoLinks,
+			if out[i].LinksStopped, err = q.LinksStopped(ctx, store.LinksStoppedParams{GroupID: r.GroupID, NoLinks: sh.NoLinks, NoPublish: sh.NoPublish,
 				NeedPassword: sh.LinkPassword, Days: int32(sh.LinkDays)}); err != nil {
 				return nil, nil, err
 			}
@@ -340,7 +340,7 @@ func rulesOf(p store.SecurityPolicy) map[string]any {
 		"idleMinutes": p.IdleMinutes, "maxHours": p.MaxHours, "ssoOnly": p.SsoOnly, "mailMode": p.MailMode, "mailDomains": p.MailDomains, "e2ee": p.E2ee,
 		"noLinks": p.NoLinks, "linkPassword": p.LinkPassword, "linkDays": p.LinkDays, "noFederation": p.NoFederation, "noGuests": p.NoGuests, "auditReads": p.AuditReads, "keepDays": p.KeepDays,
 		"copilotOff": p.CopilotOff, "aiModels": p.AiModels, "noWebSearch": p.NoWebSearch, "aiOffAreas": p.AiOffAreas,
-		"watermarkLinks": p.WatermarkLinks, "watermarkViews": p.WatermarkViews, "watermarkOffice": p.WatermarkOffice}
+		"watermarkLinks": p.WatermarkLinks, "watermarkViews": p.WatermarkViews, "watermarkOffice": p.WatermarkOffice, "noPublish": p.NoPublish}
 }
 
 // Save sets the policy for everyone (groupID 0) or a group, recording
@@ -399,7 +399,7 @@ func (s *Service) Save(ctx context.Context, actor audit.Actor, groupID int64, r 
 				MailMode: r.MailMode, MailDomains: r.MailDomains, E2ee: r.E2EE,
 				NoLinks: r.NoLinks, LinkPassword: r.LinkPassword, LinkDays: int32(r.LinkDays), NoFederation: r.NoFederation, NoGuests: r.NoGuests, AuditReads: r.AuditReads, KeepDays: int32(r.KeepDays),
 				CopilotOff: r.CopilotOff, AiModels: r.AI.Models, NoWebSearch: r.NoWebSearch, AiOffAreas: r.AI.OffAreas,
-				WatermarkLinks: r.WatermarkLinks, WatermarkViews: r.WatermarkViews, WatermarkOffice: r.WatermarkOffice})
+				WatermarkLinks: r.WatermarkLinks, WatermarkViews: r.WatermarkViews, WatermarkOffice: r.WatermarkOffice, NoPublish: r.NoPublish})
 		case err == nil:
 			before = rulesOf(old)
 			saved, err = q.UpdatePolicy(ctx, store.UpdatePolicyParams{ID: old.ID, TwoFactor: r.TwoFactor,
@@ -407,7 +407,7 @@ func (s *Service) Save(ctx context.Context, actor audit.Actor, groupID int64, r 
 				MailMode: r.MailMode, MailDomains: r.MailDomains, E2ee: r.E2EE,
 				NoLinks: r.NoLinks, LinkPassword: r.LinkPassword, LinkDays: int32(r.LinkDays), NoFederation: r.NoFederation, NoGuests: r.NoGuests, AuditReads: r.AuditReads, KeepDays: int32(r.KeepDays),
 				CopilotOff: r.CopilotOff, AiModels: r.AI.Models, NoWebSearch: r.NoWebSearch, AiOffAreas: r.AI.OffAreas,
-				WatermarkLinks: r.WatermarkLinks, WatermarkViews: r.WatermarkViews, WatermarkOffice: r.WatermarkOffice})
+				WatermarkLinks: r.WatermarkLinks, WatermarkViews: r.WatermarkViews, WatermarkOffice: r.WatermarkOffice, NoPublish: r.NoPublish})
 		}
 		if err != nil {
 			return err

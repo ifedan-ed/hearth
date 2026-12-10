@@ -71,6 +71,9 @@ type Outcome struct {
 	View json.RawMessage
 	// Pictures are the files the result shows the model (Result.Pictures).
 	Pictures []int64
+	// PagePictures are the pictures on PDF pages it shows the model
+	// (Result.PagePictures).
+	PagePictures []PagePicture
 }
 
 // Pending is one call to run: the tool and its call.
@@ -154,7 +157,7 @@ func (r *Runner) read(ctx context.Context, p Pending, lim Limiter) Outcome {
 	start := time.Now()
 	res, err := invoke(ctx, t, c, t.Run)
 	if err != nil {
-		o, result := r.failure(ctx, t, err)
+		o, result := r.failure(ctx, t, kept(c, err))
 		r.record(ctx, t, result, start, err)
 		return o
 	}
@@ -172,7 +175,7 @@ func (r *Runner) Propose(ctx context.Context, p Pending) (Proposal, *Outcome, er
 	if err == nil {
 		return prop, nil, nil
 	}
-	o, result := r.failure(ctx, p.Tool, err)
+	o, result := r.failure(ctx, p.Tool, kept(p.Call, err))
 	if result == resultError || result == resultCancelled {
 		r.record(ctx, p.Tool, result, start, err)
 		return Proposal{}, nil, err
@@ -186,12 +189,18 @@ func (r *Runner) Propose(ctx context.Context, p Pending) (Proposal, *Outcome, er
 // it), then the deployment's limit is counted and the action runs. A
 // refusal at any point is a failed outcome; an error is the server
 // failing, which ends the turn rather than claim a half-done action.
+//
+// A read the person confirmed (Tool.Hold) runs the same way without the
+// second proposal: its card showed its arguments, which are what runs,
+// and its own Run makes every check a read makes.
 func (r *Runner) Act(ctx context.Context, p Pending, lim Limiter) (Outcome, error) {
-	if _, refused, err := r.Propose(ctx, p); err != nil || refused != nil {
-		if refused != nil {
-			return *refused, nil
+	if p.Tool.Kind == Action {
+		if _, refused, err := r.Propose(ctx, p); err != nil || refused != nil {
+			if refused != nil {
+				return *refused, nil
+			}
+			return Outcome{}, err
 		}
-		return Outcome{}, err
 	}
 	if o, ok := r.limit(ctx, p.Tool, p.Call, lim); !ok {
 		if o.State == "" {
@@ -202,9 +211,11 @@ func (r *Runner) Act(ctx context.Context, p Pending, lim Limiter) (Outcome, erro
 	start := time.Now()
 	res, err := invoke(ctx, p.Tool, p.Call, p.Tool.Run)
 	if err != nil {
-		o, result := r.failure(ctx, p.Tool, err)
+		o, result := r.failure(ctx, p.Tool, kept(p.Call, err))
 		r.record(ctx, p.Tool, result, start, err)
-		if result == resultError || result == resultCancelled {
+		// A read that failed changed nothing: the model is told, as for
+		// any read. An action that failed may be half done.
+		if result == resultCancelled || (result == resultError && p.Tool.Kind == Action) {
 			return Outcome{}, err
 		}
 		return o, nil
@@ -238,7 +249,7 @@ func (r *Runner) limit(ctx context.Context, t *Tool, c *Call, lim Limiter) (o Ou
 // done is a successful call's outcome: the text cut to the tool's cap,
 // the view's data within MaxView.
 func (r *Runner) done(ctx context.Context, t *Tool, res Result) Outcome {
-	o := Outcome{State: "done", Text: Clip(res.Text, t.MaxResult), Note: res.Note, Link: res.Link, Pictures: res.Pictures}
+	o := Outcome{State: "done", Text: Clip(res.Text, t.MaxResult), Note: res.Note, Link: res.Link, Pictures: res.Pictures, PagePictures: res.PagePictures}
 	if res.View != nil {
 		raw, err := json.Marshal(res.View)
 		switch {
@@ -251,6 +262,25 @@ func (r *Runner) done(ctx context.Context, t *Tool, res Result) Outcome {
 		}
 	}
 	return o
+}
+
+// kept words a refusal for what the person keeps the Copilot out of. A
+// call's reads of Files run as a person who cannot reach an area that
+// is switched off (files.User.Hiding), so a tool asking for something
+// there is told it is not found and refuses in its own words ("there is
+// no /Notebooks/Plan.md in your files"), which is not so. When the call
+// was refused and Files says it kept something from this call
+// (files.User.Kept: the area's name), the refusal names the switch
+// instead and nothing else. It is done here, once, so no tool has to
+// tell the two apart; a server failure stays what it is.
+func kept(c *Call, err error) error {
+	if _, refused := Refusal(err); !refused {
+		return err
+	}
+	if area := c.Person.Files.Kept(); area != "" {
+		return SwitchedOff(area)
+	}
+	return err
 }
 
 // failure is a failed call's outcome and how it is counted.

@@ -687,6 +687,9 @@ func (s *Service) importRows(ctx context.Context, tq *store.Queries, p importJob
 		if err := acl.Need(a.Level, acl.Edit); err != nil {
 			return 0, nil, err
 		}
+		if err := LockForRows(ctx, tq, t.ID); err != nil {
+			return 0, nil, err
+		}
 		if have, err = Columns(ctx, tq, t.ID); err != nil {
 			return 0, nil, err
 		}

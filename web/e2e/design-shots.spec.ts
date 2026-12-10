@@ -3,7 +3,7 @@
 // the project it runs in (desktop 1440x900, phone 390x844, the iPhone in
 // WebKit with E2E_WEBKIT=1). Only when DESIGN_SHOTS names the set
 // (before, after, or a step's name); the pictures go to
-// screenshots/design-shots/<set> (dellrun brings web/screenshots back).
+// screenshots/design-shots/<set> (the test runner brings web/screenshots back).
 //
 //   DESIGN_SHOTS=before npx playwright test design-shots --project=desktop --project=phone
 import { expect, test, type Page, type TestInfo } from '@playwright/test'

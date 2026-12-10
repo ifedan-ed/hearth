@@ -313,7 +313,7 @@ func TestSyncTokenScope(t *testing.T) {
 			t.Errorf("%s with a sync token: %d", p, s)
 		}
 	}
-	// The Nextcloud endpoints keep their own answer for a credential they
+	// The sync apps' endpoints keep their own answer for a credential they
 	// do not take (401, as for any), unchanged for their clients.
 	if s := dav("GET", "/ocs/v2.php/cloud/user?format=json"); s != 401 {
 		t.Errorf("OCS with a sync token: %d", s)
@@ -616,6 +616,12 @@ func TestSyncAccessMatrix(t *testing.T) {
 				}
 			case "sync-open", "sync-hello", "browser-or-sync", "sign-link", "wopi", "engine":
 				continue
+			case "scim-token":
+				// SCIM, served beside the API, takes the directory's token
+				// alone and refuses any other in SCIM's own shape.
+				if r := d.do(m, url, map[string]any{}); r.status != 401 {
+					t.Errorf("%s %s with a sync token: %d %s", m, path, r.status, r.raw)
+				}
 			default:
 				if r := d.do(m, url, map[string]any{}); r.status != 403 || r.code() != "forbidden" {
 					t.Errorf("%s %s with a sync token: %d %s", m, path, r.status, r.raw)

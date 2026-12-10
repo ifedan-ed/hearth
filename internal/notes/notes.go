@@ -6,8 +6,8 @@
 // Notes keeps no content of its own. Every page is a Markdown file in its
 // owner's Files, at /Notebooks/<notebook>/<section>/<page>.md, with the
 // pictures, ink, sketches and attachments in the notebook's _resources
-// folder beside it (as Joplin keeps notes), so the Nextcloud desktop and
-// phone clients sync them and any editor opens them. Every read and write
+// folder beside it (as Joplin keeps notes), so the desktop and phone
+// sync apps sync them and any editor opens them. Every read and write
 // goes through internal/files as the person asking, so its permissions,
 // versions, trash, quota, virus scan, locks and activity apply unchanged,
 // and sharing a notebook is sharing its folder. What a file tree cannot
@@ -39,9 +39,20 @@ import (
 )
 
 // Root is the folder, in each person's Files, that holds their notebooks.
-// Not "Notes": Nextcloud Notes keeps its own (flat) notes there, which the
-// importer reads.
-const Root = "Notebooks"
+// Not "Notes": other notes apps keep their own (flat) notes in a folder
+// of that name, which Notes imports from (ImportFolder) and leaves alone.
+const Root = files.NotesRoot
+
+// Holds says whether an entry of a storage is in the Notes area: a
+// person's notebooks folder itself or anything under it (notebooks,
+// sections, pages, and the pictures and files pasted into pages, which
+// sit beside them in _resources). It is the place, not the kind: a
+// notebook shared with someone lies in its owner's storage and is in
+// the area for both. What the Copilot leaves alone while a person keeps
+// it out of their notes (internal/copilot, keepOut).
+func Holds(storageKey, inner string) bool {
+	return strings.HasPrefix(storageKey, "home:") && (inner == Root || strings.HasPrefix(inner, Root+"/"))
+}
 
 // The refusals Notes gives besides the files system's own.
 var (
@@ -84,11 +95,13 @@ type Deps struct {
 }
 
 // New makes the service and hooks it into the files system, so a page
-// changed through any door is reindexed.
+// changed through any door is reindexed and the default folder is kept
+// whichever door asks to delete or rename it (keeps).
 func New(d Deps) *Service {
 	s := &Service{pool: d.Pool, files: d.Files, hub: d.Hub, kv: d.KV, log: d.Log, web: clipClient(d.ClipAllowPrivate), cache: newFileCache(cacheBudget)}
 	if d.Files != nil {
 		d.Files.SetHooks("home", nil, observer{s}, nil)
+		d.Files.SetKeeper(s.keeps)
 	}
 	return s
 }
@@ -152,6 +165,13 @@ func kindOf(key, p string, isDir bool) string {
 }
 
 const resourceDir = "_resources"
+
+// IsNotebook says whether a node, as its owner sees it, is a notebook: a
+// folder of their own straight under /Notebooks (kindOf's rule). Shares
+// use it to open a shared notebook in Notes from the bell.
+func IsNotebook(n files.Node) bool {
+	return n.IsDir && n.Mount == "" && !n.Foreign && kindOf("home:", strings.TrimPrefix(n.Path, "/"), true) == "notebook"
+}
 
 var badName = regexp.MustCompile(`[/\\\x00-\x1f]`)
 

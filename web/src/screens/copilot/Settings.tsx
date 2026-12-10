@@ -4,8 +4,8 @@
 // Office editor's AI Tools share (a person's own model comes first in
 // both); and the
 // deployment's limits on each tool (none until an admin sets one); the
-// title model, the web search tool and the image model, each off until
-// chosen.
+// web search tool and the image model, each off until chosen. Chats are
+// named by the model they answer with: no setting.
 import { useState } from 'react'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
@@ -79,11 +79,21 @@ export function Personal() {
       <label className="setting">
         <span className="setting-label"><strong>Show steps</strong></span>
         <select value={d.steps} onChange={(e) => run({ steps: e.target.value as Change['steps'] })}>
-          <option value="collapsed">Collapsed</option>
-          <option value="expanded">Expanded</option>
+          <option value="collapsed">Summary</option>
+          <option value="expanded">Listed</option>
           <option value="hidden">Hidden</option>
         </select>
       </label>
+      <TextSetting id="cp-instructions" label="Instructions" value={d.instructions} busy={save.busy}
+        placeholder="Answer in British English. I teach maths in Lagos." onSave={(v) => run({ instructions: v })} />
+      <div className="setting">
+        <span className="setting-label"><strong>Use memory</strong></span>
+        <Switch checked={d.memoryOn} onChange={(v) => run({ memoryOn: v })} label="Use memory" />
+      </div>
+      {d.memoryOn && (
+        <TextSetting id="cp-memory" label="Memory" value={d.memory} busy={save.busy} placeholder="Nothing remembered yet"
+          onSave={(v) => run({ memory: v })} />
+      )}
       {voices.data && (
         <VoiceChoice ids="copilot" modelLabel="Read answers aloud" voiceLabel="Voice" models={voices.data}
           model={d.voiceModel === 'reader' ? 'instance' : d.voiceModel} voice={d.voice} busy={save.busy} instance="My Reader voice"
@@ -97,6 +107,12 @@ export function Personal() {
             <Switch checked={d[key]} onChange={(v) => run({ [key]: v })} label={label} />
           </div>
         ))}
+        {d.mail && (
+          <div className="setting">
+            <span className="setting-label"><strong>Draft replies to new mail</strong></span>
+            <Switch checked={d.draftReplies} onChange={(v) => run({ draftReplies: v })} label="Draft replies to new mail" />
+          </div>
+        )}
       </section>
       <ErrorText error={save.error} />
     </div>
@@ -104,6 +120,33 @@ export function Personal() {
 }
 
 type Change = Schemas['CopilotChange']
+
+/**
+ * TextSetting is a person's text the Copilot reads every turn (their
+ * instructions, its memory of them): a box of at most 4,000 characters
+ * and Save, enabled once it differs from what is saved; an emptied box
+ * saved clears it.
+ */
+function TextSetting({ id, label, value, placeholder, busy, onSave }: {
+  id: string; label: string; value: string; placeholder: string; busy: boolean; onSave: (v: string) => void
+}) {
+  const [text, setText] = useState(value)
+  const [was, setWas] = useState(value)
+  // A save (or another tab's) brings a new value: the box follows it.
+  if (value !== was) {
+    setWas(value)
+    setText(value)
+  }
+  return (
+    <div className="field cp-text-setting">
+      <label htmlFor={id}>{label}</label>
+      <textarea id={id} rows={4} maxLength={4000} value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)} />
+      <div className="actions">
+        <button type="button" className="btn btn-secondary" disabled={busy || text.trim() === value.trim()} onClick={() => onSave(text)}>Save</button>
+      </div>
+    </div>
+  )
+}
 
 // access are the person's areas the Copilot may reach, each its switch.
 const access: ['mail' | 'files' | 'calendar' | 'notes', string][] = [
@@ -117,10 +160,6 @@ export function Admin() {
   const save = useAction(async (patch: Partial<AdminView>) => {
     const next = { ...data!, ...patch }
     setData(await sapi.setAdmin({ enabled: next.enabled, office: next.office, model: next.model }))
-    toast('Saved')
-  })
-  const saveTitle = useAction(async (model: string) => {
-    setData(await sapi.setTitleModel(model))
     toast('Saved')
   })
   const saveSearch = useAction(async (tool: string) => {
@@ -152,14 +191,6 @@ export function Admin() {
         </select>
       </label>
       <label className="setting">
-        <span className="setting-label"><strong>Title model</strong></span>
-        <select value={data.titleModel} onChange={(e) => void saveTitle.run(e.target.value)}>
-          <option value="">None (first words)</option>
-          {data.titleModel && !data.models.includes(data.titleModel) && <option value={data.titleModel}>{data.titleModel} (not offered)</option>}
-          {data.models.map((m) => <option key={m} value={m}>{m}</option>)}
-        </select>
-      </label>
-      <label className="setting">
         <span className="setting-label"><strong>Web search</strong></span>
         <select value={data.webSearch} onChange={(e) => void saveSearch.run(e.target.value)}>
           <option value="">Off</option>
@@ -176,7 +207,7 @@ export function Admin() {
         </select>
       </label>
       {data.error && <p className="error-text">{data.error}</p>}
-      <ErrorText error={save.error || saveTitle.error || saveSearch.error || saveImage.error} />
+      <ErrorText error={save.error || saveSearch.error || saveImage.error} />
       <PeopleModels data={data} onSaved={setData} />
       <Limits data={data} onSaved={setData} />
     </div>

@@ -39,9 +39,12 @@ type Props = {
   // reading: read aloud is on (a tap reads from there instead of turning
   // the page).
   reading?: boolean
+  // onJump: a link inside the book is about to move the view, so the
+  // screen keeps the place for Back.
+  onJump?: () => void
 }
 
-export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition, onTap, flow = 'scroll', reading }: Props) {
+export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition, onTap, onJump, flow = 'scroll', reading }: Props) {
   const paged = flow === 'pages'
   const id = opened.file.id
   const chapters = opened.chapters ?? []
@@ -97,7 +100,7 @@ export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition,
     const el = page.current
     if (!el || html === null) return
     const keep = { top: scroller.current?.scrollTop ?? 0, left: scroller.current?.scrollLeft ?? 0 }
-    el.replaceChildren(DOMPurify.sanitize(html, CLEAN))
+    el.replaceChildren(DOMPurify.sanitize(html, CLEAN) ?? '')
     for (const m of mine) {
       const a = m.anchor as EpubAnchor
       wrap(el, a.start, a.end, () => {
@@ -349,6 +352,7 @@ export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition,
     if (a?.dataset.chapter !== undefined) {
       e.preventDefault()
       const target = (a.getAttribute('href') ?? '').replace(/^#/, '')
+      onJump?.()
       go(Number(a.dataset.chapter), target ? { target } : { at: 0 })
       return
     }

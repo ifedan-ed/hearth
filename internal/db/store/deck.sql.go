@@ -1734,26 +1734,6 @@ func (q *Queries) EditDeckComment(ctx context.Context, arg EditDeckCommentParams
 	return err
 }
 
-const forgetDeckUserACL = `-- name: ForgetDeckUserACL :exec
-DELETE FROM deck_acl WHERE kind = 'user' AND subject_id = $1
-`
-
-// A deleted account's place on other people's boards and cards (its own
-// boards go with it by the foreign key).
-func (q *Queries) ForgetDeckUserACL(ctx context.Context, subjectID int64) error {
-	_, err := q.db.Exec(ctx, forgetDeckUserACL, subjectID)
-	return err
-}
-
-const forgetDeckUserCards = `-- name: ForgetDeckUserCards :exec
-DELETE FROM deck_assignees WHERE kind = 'user' AND subject_id = $1
-`
-
-func (q *Queries) ForgetDeckUserCards(ctx context.Context, subjectID int64) error {
-	_, err := q.db.Exec(ctx, forgetDeckUserCards, subjectID)
-	return err
-}
-
 const lockDeckBoard = `-- name: LockDeckBoard :one
 SELECT id FROM deck_boards WHERE id = $1 FOR UPDATE
 `
@@ -1858,14 +1838,15 @@ WHERE c.deleted_at IS NULL AND s.deleted_at IS NULL AND b.deleted_at IS NULL
               (a.kind = 'user' AND a.subject_id = $3::bigint)
            OR (a.kind = 'group' AND a.subject_id IN (SELECT group_id FROM group_members WHERE user_id = $3::bigint))
            OR (a.kind = 'team' AND a.subject_id IN (SELECT team_id FROM team_members WHERE user_id = $3::bigint)))))
-ORDER BY ts_rank(c.search, to_tsquery('simple', $1::text)) DESC, c.updated_at DESC
-LIMIT $4
+ORDER BY ts_rank(c.search, to_tsquery('simple', $1::text)) DESC, c.updated_at DESC, c.id DESC
+LIMIT $5 OFFSET $4
 `
 
 type SearchDeckCardsParams struct {
 	Query   string
 	Pattern string
 	UserID  int64
+	Off     int32
 	Lim     int32
 }
 
@@ -1880,12 +1861,14 @@ type SearchDeckCardsRow struct {
 }
 
 // Search -------------------------------------------------------------------
-// Cards on boards a person may read matching words, best first.
+// Cards on boards a person may read matching words, best first, a page
+// of the order at a time (the id ends it: no card twice, none skipped).
 func (q *Queries) SearchDeckCards(ctx context.Context, arg SearchDeckCardsParams) ([]SearchDeckCardsRow, error) {
 	rows, err := q.db.Query(ctx, searchDeckCards,
 		arg.Query,
 		arg.Pattern,
 		arg.UserID,
+		arg.Off,
 		arg.Lim,
 	)
 	if err != nil {

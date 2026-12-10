@@ -30,6 +30,16 @@ func newMountEnv(t *testing.T) *mountEnv {
 	return &mountEnv{env: e, sh: shares.New(shares.Deps{Pool: e.pool, Files: e.svc, Log: slog.Default(), MasterKey: make([]byte, 32)})}
 }
 
+// byHand has u add received shares to their files by hand (Settings,
+// Files), so a share waits for PlaceShare instead of being placed by the
+// next request.
+func (e *mountEnv) byHand(u files.User) {
+	e.t.Helper()
+	if _, err := e.sh.SetSettings(e.ctx, u, shares.ShareSettings{AddManually: true}); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 // share shares p of from with to, with every right but resharing, and
 // gives the share's id and the shared entry's id.
 func (e *mountEnv) share(from files.User, p string, to files.User) (int64, int64) {
@@ -180,6 +190,9 @@ func TestMountArrivalRace(t *testing.T) {
 				e.svc.WithoutHolds()
 			}
 			ada, carol := e.user("ada"), e.user("carol")
+			// The share waits for Add to My files, so the placing and the
+			// mkdir meet (placed at once, the Stat below would place it).
+			e.byHand(ada)
 			faults, mkdirWon, shareWon := 0, 0, 0
 			for i := range rounds {
 				name := "Team" + strconv.Itoa(i)

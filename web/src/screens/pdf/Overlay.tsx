@@ -14,7 +14,7 @@ export type Shape = {
   key: string
   page: number
   box: Box
-  kind: 'mark' | 'picture' | 'hover' | 'cropping' | 'draft' | 'match' | 'field' | 'place' | 'placed' | 'newtext' | 'proposal' | 'skipped'
+  kind: 'mark' | 'picture' | 'hover' | 'cropping' | 'draft' | 'match' | 'field' | 'place' | 'placed' | 'newtext' | 'proposal' | 'skipped' | 'signed'
   label?: string
   // onClick gets whether Shift was held (Prepare form adds to its
   // selection so).
@@ -32,6 +32,9 @@ export type Shape = {
   // onKey takes the keys while the shape has the focus (the selected
   // picture's arrows and Delete).
   onKey?: (e: ReactKeyboardEvent) => void
+  // focus: the shape takes the focus back when it is shown again and the
+  // focus had nowhere else to be (takeFocus).
+  focus?: boolean
   // children are drawn inside (a placed signature or text, as a preview).
   children?: ReactNode
 }
@@ -70,6 +73,19 @@ function drag(e: ReactPointerEvent, s: Shape, k: number, corner: Corner | 'one' 
 
 const cornerNames: Corner[] = ['nw', 'ne', 'sw', 'se']
 
+// takeFocus focuses a shape as it is put on the page, unless the focus is
+// on something else. A shape is taken off while its page is drawn again
+// from a new version (the page's element is not there for a moment) and
+// put back as a new element: the focus it had went to the body with it
+// (Safari's engine draws later than Chromium, so the selected picture
+// added from the picker lost the keyboard there; pdf-edit.spec "one
+// Edit mode"). One function for every render, so React calls it only as
+// the element comes and goes.
+function takeFocus(el: HTMLElement | null) {
+  const now = document.activeElement
+  if (el && (now === null || now === document.body)) el.focus({ preventScroll: true })
+}
+
 /** Shapes over the pages; tick changes when the layout does. */
 export function Overlay({ viewer, shapes }: { viewer: PDFViewer | null; shapes: Shape[]; tick: number }) {
   if (!viewer) return null
@@ -88,10 +104,11 @@ export function Overlay({ viewer, shapes }: { viewer: PDFViewer | null; shapes: 
         const style = { left: x + s.box[0] * k, top: y + s.box[1] * k, width: (s.box[2] - s.box[0]) * k, height: (s.box[3] - s.box[1]) * k }
         if (s.onMove) {
           return (
-            // small: a picture under 64 pixels a side, whose corner targets
-            // stand outside it, so its body can still be taken to move it.
-            <div key={s.key} className={`pdf-shape ${s.kind} movable${s.corners && (style.width < 64 || style.height < 64) ? ' small' : ''}`} style={style} title={s.label} role="group" aria-label={s.label}
-              tabIndex={s.onKey ? 0 : undefined} onKeyDown={s.onKey}
+            // small: a picture or a Fill & Sign mark under 64 pixels a
+            // side, whose resize targets stand outside it, so its body can
+            // still be taken to move it.
+            <div key={s.key} className={`pdf-shape ${s.kind} movable${(s.corners || s.kind === 'placed') && (style.width < 64 || style.height < 64) ? ' small' : ''}`} style={style} title={s.label} role="group" aria-label={s.label}
+              tabIndex={s.onKey ? 0 : undefined} onKeyDown={s.onKey} ref={s.focus ? takeFocus : undefined}
               onPointerDown={(e) => drag(e, s, k, null)} onClick={(e) => { e.stopPropagation(); s.onClick?.(e) }}>
               {s.children}
               {s.corners

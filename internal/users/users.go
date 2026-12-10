@@ -22,8 +22,12 @@ import (
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	hmail "hearth/internal/mail"
 	"hearth/internal/notifications"
 	"hearth/internal/orgpolicy"
+	"hearth/internal/quota"
+	"hearth/internal/searchpage"
+	"hearth/internal/signinways"
 )
 
 // Kinds of account.
@@ -32,10 +36,10 @@ const (
 	KindGuest = "guest"
 )
 
-// Password length limits: at least 10, as Nextcloud's password policy asks
-// by default; at most 1024 so nobody can make the server hash a megabyte.
+// Password length limits: at least 8 (Maintainer, 2026-12-06: "make it 8";
+// it was 10); at most 1024 so nobody can make the server hash a megabyte.
 const (
-	MinPasswordLen = 10
+	MinPasswordLen = 8
 	MaxPasswordLen = 1024
 )
 
@@ -55,11 +59,21 @@ type User struct {
 	GroupAdmin  bool       `json:"groupAdmin"`
 	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`
-	// Quota in bytes for their own files; -1: no limit.
+	// Quota is their own storage quota in bytes; -1 (quota.OwnNone):
+	// none of their own, so a group's or the default applies; -2
+	// (quota.OwnNoLimit): their own No limit.
 	Quota int64 `json:"quota"`
+	// EffectiveQuota is the quota that applies and where it comes from;
+	// InheritedQuota what would apply without their own (internal/quota).
+	// Filled for admins' views only (List, WithQuotas).
+	EffectiveQuota *quota.EffectiveQuota `json:"effectiveQuota,omitempty"`
+	InheritedQuota *quota.EffectiveQuota `json:"inheritedQuota,omitempty"`
 	// NoPassword: made through the organisation's identity provider,
 	// with no password of its own (internal/sso).
 	NoPassword bool `json:"noPassword,omitempty"`
+	// DeletedAt: deleted under a retention policy and waiting, disabled,
+	// for the kept days to pass (Delete); enabling it undoes the deletion.
+	DeletedAt *time.Time `json:"deletedAt,omitempty"`
 }
 
 // Group is a group's name and id, and whether the person it is listed
@@ -83,10 +97,7 @@ func (u User) Name() string {
 func FromRow(r store.User, twoFactor bool) User {
 	u := User{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, Kind: r.Kind, IsAdmin: r.IsAdmin,
 		Disabled: r.DisabledAt != nil, TwoFactor: twoFactor || r.TotpEnabledAt != nil, LastLoginAt: r.LastLoginAt,
-		CreatedAt: r.CreatedAt, Groups: []Group{}, Quota: -1, NoPassword: r.PasswordHash == password.None}
-	if r.QuotaBytes != nil {
-		u.Quota = *r.QuotaBytes
-	}
+		CreatedAt: r.CreatedAt, Groups: []Group{}, Quota: quota.APIOwn(r.QuotaBytes), NoPassword: r.PasswordHash == password.None, DeletedAt: r.DeletedAt}
 	if r.Email != nil {
 		u.Email = *r.Email
 	}
@@ -110,7 +121,9 @@ type Remover func(ctx context.Context, userID int64) error
 
 // Service manages accounts and groups.
 type Service struct {
-	pool     *pgxpool.Pool
+	pool *pgxpool.Pool
+	// cache keeps the accounts requests are made as (cache.go).
+	cache    rowCache
 	hasher   *password.Hasher
 	sessions SessionEnder
 	notes    *notifications.Service
@@ -123,8 +136,32 @@ type Service struct {
 	// mailer and origin send invitations (invites.go, SetMailer).
 	mailer Mailer
 	origin string
+	// ways reads the admins' sign-in settings (signup.go,
+	// SetSigninSettings); later sends a sign-up's mail after its answer.
+	ways  func(ctx context.Context) (signinways.Ways, error)
+	later hmail.Later
 	// newMember hear of a member who arrived by themselves (OnNewMember).
 	newMember []func(ctx context.Context, userID int64)
+	// profile hear of people whose name or address was written
+	// (OnProfile).
+	profile []func(ctx context.Context, users []int64)
+}
+
+// OnProfile adds a listener of people whose display name or address was
+// just written (by themselves, an admin or the directory): what carries
+// the name elsewhere follows (their Hearth Mail mailbox's name,
+// internal/mailprov). It runs after the write is saved and must not
+// fail. Called at start-up only.
+func (s *Service) OnProfile(f func(ctx context.Context, users []int64)) {
+	s.profile = append(s.profile, f)
+}
+
+// tellProfile calls the listeners for a person whose profile was written.
+func (s *Service) tellProfile(ctx context.Context, userID int64) {
+	ctx = context.WithoutCancel(ctx)
+	for _, f := range s.profile {
+		f(ctx, []int64{userID})
+	}
 }
 
 // OnNewMember adds a listener of members who arrived by themselves: an
@@ -166,7 +203,7 @@ func New(pool *pgxpool.Pool, hasher *password.Hasher, sessions SessionEnder, not
 // CheckPassword refuses a password too short or too long to accept.
 func CheckPassword(pw string) error {
 	if n := utf8.RuneCountInString(pw); n < MinPasswordLen {
-		return fault.Invalid("password_too_short", "Use at least 10 characters")
+		return fault.Invalid("password_too_short", "Use at least 8 characters")
 	}
 	if len(pw) > MaxPasswordLen {
 		return fault.Invalid("password_too_long", "Use at most 1024 characters")
@@ -239,6 +276,9 @@ func (s *Service) Create(ctx context.Context, actor audit.Actor, n NewUser) (Use
 	if err != nil {
 		return User{}, err
 	}
+	// An account an admin made has its name and address written too
+	// (its Hearth Mail mailbox is made by the reconcile that follows).
+	s.tellProfile(ctx, id)
 	return s.Get(ctx, id)
 }
 
@@ -349,7 +389,30 @@ func (s *Service) List(ctx context.Context, query string, offset, limit int32) (
 		return nil, 0, err
 	}
 	list, err := s.withGroups(ctx, q, rows)
-	return list, total, err
+	if err != nil {
+		return nil, 0, err
+	}
+	return list, total, s.WithQuotas(ctx, list)
+}
+
+// WithQuotas fills each account's effective and inherited storage quota
+// (internal/quota), in one statement whatever their number. Admins' views
+// only: nobody else needs to know where a quota comes from.
+func (s *Service) WithQuotas(ctx context.Context, list []User) error {
+	ids := make([]int64, len(list))
+	for i, u := range list {
+		ids[i] = u.ID
+	}
+	inputs, err := quota.Read(ctx, store.New(s.pool), ids...)
+	if err != nil {
+		return err
+	}
+	for i := range list {
+		in := inputs[list[i].ID]
+		eff, inh := quota.Resolve(in), quota.Inherited(in)
+		list[i].EffectiveQuota, list[i].InheritedQuota = &eff, &inh
+	}
+	return nil
 }
 
 // Person is someone a member can pick, shown without private details.
@@ -363,24 +426,109 @@ type Person struct {
 // SearchPeople finds accounts by name to share with or add to a team. An
 // exact email finds its owner; otherwise emails are not searched, so the
 // directory does not hand out addresses. Guests show up only for their
-// exact username or email.
+// exact username or email. The first page of SearchPeoplePage.
 func (s *Service) SearchPeople(ctx context.Context, query string, limit int32) ([]Person, error) {
+	out, _, _, err := s.SearchPeoplePage(ctx, query, int(limit), 0)
+	return out, err
+}
+
+// SearchPeoplePage is one page of SearchPeople from place at in its order
+// (by username, then id), where the next page starts and whether there is
+// one: the header's Teams and people group pages through the directory.
+func (s *Service) SearchPeoplePage(ctx context.Context, query string, limit, at int) ([]Person, int, bool, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
-		return []Person{}, nil
+		return []Person{}, 0, false, nil
 	}
-	rows, err := store.New(s.pool).SearchPeople(ctx, store.SearchPeopleParams{Q: query, Lim: limit})
+	rows, next, more, err := searchpage.Page(at, limit, func(off, n int) ([]store.SearchPeopleRow, error) {
+		return store.New(s.pool).SearchPeople(ctx, store.SearchPeopleParams{Q: query, Off: int32(off), Lim: int32(n)})
+	}, nil)
 	if err != nil {
-		return nil, err
+		return nil, 0, false, err
 	}
 	out := make([]Person, len(rows))
 	for i, r := range rows {
 		out[i] = Person{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, Guest: r.Kind == KindGuest}
 	}
-	return out, nil
+	return out, next, more, nil
 }
 
-// UpdateProfile changes a person's own display name and email.
+// AddressEdit is what a person's own edit of their address comes to:
+// nothing (both zero: the address they have), taking it away (Clear), or
+// a new one that must be confirmed before it is theirs (Confirm).
+type AddressEdit struct {
+	Clear   bool
+	Confirm string
+}
+
+// errGuestAddress refuses a guest's change of address: a guest is their
+// address (it is how they sign in and what was shared with).
+var errGuestAddress = fault.New(403, "guest_address", "A guest's address cannot be changed")
+
+// OwnAddressEdit judges the address a person typed into their own
+// profile. An account's address is an identity elsewhere (a share "with
+// an address" lands in the account that holds it, as do calendar
+// invitations, the directory's users and the signing certificate), so a
+// person never sets one by typing it: a new address is only named here,
+// for the code mailed to it (auth.BeginEmailChange). Guests change
+// nothing; an address another account holds is refused now, and again
+// when it is written.
+func (s *Service) OwnAddressEdit(ctx context.Context, id int64, email string) (AddressEdit, error) {
+	next, err := cleanEmail(email)
+	if err != nil {
+		return AddressEdit{}, err
+	}
+	q := store.New(s.pool)
+	row, err := q.GetUser(ctx, id)
+	if err != nil {
+		if db.NotFound(err) {
+			return AddressEdit{}, fault.NotFound
+		}
+		return AddressEdit{}, err
+	}
+	have := ""
+	if row.Email != nil {
+		have = *row.Email
+	}
+	switch {
+	case next == nil && have == "", next != nil && strings.EqualFold(*next, have):
+		return AddressEdit{}, nil
+	case row.Kind == KindGuest:
+		return AddressEdit{}, errGuestAddress
+	case next == nil:
+		return AddressEdit{Clear: true}, nil
+	}
+	taken, err := q.EmailTaken(ctx, store.EmailTakenParams{Email: *next, ID: id})
+	if err != nil {
+		return AddressEdit{}, err
+	}
+	if taken {
+		return AddressEdit{}, fault.Conflict("email_taken", "Email already in use")
+	}
+	return AddressEdit{Confirm: *next}, nil
+}
+
+// UpdateOwnProfile is a person's own edit: the display name, and the
+// address only to take it away (OwnAddressEdit's Clear).
+func (s *Service) UpdateOwnProfile(ctx context.Context, id int64, displayName string, clearEmail bool) (User, error) {
+	displayName = strings.TrimSpace(displayName)
+	if utf8.RuneCountInString(displayName) > 128 {
+		return User{}, fault.Invalid("name_too_long", "Use at most 128 characters")
+	}
+	if _, err := store.New(s.pool).UpdateOwnProfile(ctx, store.UpdateOwnProfileParams{ID: id, DisplayName: displayName, Clear: clearEmail}); err != nil {
+		if db.NotFound(err) {
+			return User{}, fault.NotFound
+		}
+		return User{}, conflictOrInvalid(err)
+	}
+	s.tellProfile(ctx, id)
+	return s.Get(ctx, id)
+}
+
+// UpdateProfile writes a display name and an address on trust: for the
+// directory (SCIM) and an admin's tools, which speak for the
+// organisation. Never for a person's own request, which goes through
+// OwnAddressEdit and UpdateOwnProfile.
 func (s *Service) UpdateProfile(ctx context.Context, id int64, displayName, email string) (User, error) {
 	e, err := cleanEmail(email)
 	if err != nil {
@@ -396,6 +544,7 @@ func (s *Service) UpdateProfile(ctx context.Context, id int64, displayName, emai
 		}
 		return User{}, conflictOrInvalid(err)
 	}
+	s.tellProfile(ctx, id)
 	return s.Get(ctx, id)
 }
 
@@ -575,33 +724,139 @@ func (s *Service) SetAdmin(ctx context.Context, actor audit.Actor, id int64, adm
 // ErrHeld refuses to delete an account under a legal hold.
 var ErrHeld = fault.Conflict("legal_hold", "A legal hold is on this person: release it first")
 
+// Deletion is what Delete did: the account is gone, or, under a retention
+// policy, it waits disabled until KeptUntil and goes then.
+type Deletion struct {
+	KeptUntil *time.Time `json:"keptUntil,omitempty"`
+}
+
 // Delete removes an account and everything it holds. Teams it alone owned
 // pass to their next admin or member, and are removed if nobody is left.
 //
-// The order makes a failure safe to retry: the checks, then the person's
-// sessions end (nothing new arrives meanwhile), then the removers delete
-// their files and the like, and only then the account row goes (its
-// other rows go with it through the foreign keys). A remover that fails
-// leaves the account in place, to be deleted again.
-func (s *Service) Delete(ctx context.Context, actor audit.Actor, id int64) error {
+// When a retention policy keeps the person's deleted files
+// (security_policies.keep_days, O7), deleting the account at once would
+// delete their trash and versions within the kept days; the account is
+// disabled and marked instead (MarkUserDeleted), and FinishDeletions
+// removes it when the days have passed. Enabling it again undoes the
+// deletion. A legal hold refuses the deletion outright.
+func (s *Service) Delete(ctx context.Context, actor audit.Actor, id int64) (Deletion, error) {
+	return s.delete(ctx, actor, id, false)
+}
+
+// DeleteNow removes an account at once, whatever the kept days: the
+// operator's `hearth user delete --now`, for accounts whose files need no
+// keeping (a temporary test account). A legal hold still refuses it.
+func (s *Service) DeleteNow(ctx context.Context, actor audit.Actor, id int64) error {
+	_, err := s.delete(ctx, actor, id, true)
+	return err
+}
+
+func (s *Service) delete(ctx context.Context, actor audit.Actor, id int64, now bool) (Deletion, error) {
 	if actor.ID == id {
-		return fault.Conflict("delete_self", "You cannot delete your own account here")
+		return Deletion{}, fault.Conflict("delete_self", "You cannot delete your own account here")
 	}
 	q := store.New(s.pool)
 	row, err := load(ctx, q, id)
 	if err != nil {
-		return err
+		return Deletion{}, err
 	}
 	if err := keepAnAdmin(ctx, q, row); err != nil {
-		return err
+		return Deletion{}, err
 	}
 	// A legal hold keeps everything of the person, the account with it
 	// (docs/plans/organisations.md, O7).
-	if r, err := q.RetentionOf(ctx, id); err != nil {
-		return err
-	} else if r.Held {
-		return ErrHeld
+	r, err := q.RetentionOf(ctx, id)
+	if err != nil {
+		return Deletion{}, err
 	}
+	if r.Held {
+		return Deletion{}, ErrHeld
+	}
+	if !now && r.KeepDays > 0 {
+		since := time.Now()
+		if row.DeletedAt != nil {
+			since = *row.DeletedAt
+		}
+		if until := since.AddDate(0, 0, int(r.KeepDays)); time.Now().Before(until) {
+			return Deletion{KeptUntil: &until}, s.keep(ctx, actor, row, until)
+		}
+	}
+	return Deletion{}, s.purge(ctx, actor, id)
+}
+
+// keep disables an account and marks it deleted, to be removed by
+// FinishDeletions once until has passed. Marking it again changes
+// nothing: the first deletion's time stands.
+func (s *Service) keep(ctx context.Context, actor audit.Actor, row store.User, until time.Time) error {
+	if row.DeletedAt != nil {
+		return nil
+	}
+	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		row, err := load(ctx, q, row.ID)
+		if err != nil {
+			return err
+		}
+		if err := keepAnAdmin(ctx, q, row); err != nil {
+			return err
+		}
+		if _, err := q.MarkUserDeleted(ctx, row.ID); err != nil {
+			return err
+		}
+		return audit.Record(ctx, q, actor, audit.UserDeletionKept, audit.UserTarget(row.ID, row.Username),
+			map[string]any{"keptUntil": until.UTC().Format(time.RFC3339)})
+	})
+	if err != nil {
+		return err
+	}
+	if err := s.sessions.EndSyncDevices(ctx, row.ID); err != nil {
+		return err
+	}
+	if err := s.sessions.EndSessions(ctx, row.ID, ""); err != nil {
+		return err
+	}
+	for _, t := range s.toggles {
+		if err := t(ctx, row.ID, true); err != nil {
+			return fmt.Errorf("account %d disabled for deletion, but: %w", row.ID, err)
+		}
+	}
+	return nil
+}
+
+// FinishDeletions removes the accounts deleted under a retention policy
+// whose kept days have passed since their deletion (the daily
+// users.finish_deletions). The days are read again each time, so a
+// shorter or longer policy, or a legal hold put on meanwhile, counts.
+func (s *Service) FinishDeletions(ctx context.Context) (int, error) {
+	q := store.New(s.pool)
+	waiting, err := q.UsersWaitingDeletion(ctx)
+	if err != nil {
+		return 0, err
+	}
+	done := 0
+	for _, w := range waiting {
+		r, err := q.RetentionOf(ctx, w.ID)
+		if err != nil {
+			return done, err
+		}
+		if r.Held || time.Now().Before(w.DeletedAt.AddDate(0, 0, int(r.KeepDays))) {
+			continue
+		}
+		if err := s.purge(ctx, audit.Actor{Name: "retention"}, w.ID); err != nil {
+			return done, fmt.Errorf("finishing the deletion of %s: %w", w.Username, err)
+		}
+		done++
+	}
+	return done, nil
+}
+
+// purge removes an account and everything it holds, now.
+//
+// The order makes a failure safe to retry: the person's sessions end
+// (nothing new arrives meanwhile), then the removers delete their files
+// and the like, and only then the account row goes (its other rows go
+// with it through the foreign keys). A remover that fails leaves the
+// account in place, to be deleted again.
+func (s *Service) purge(ctx context.Context, actor audit.Actor, id int64) error {
 	if err := s.sessions.EndSessions(ctx, id, ""); err != nil {
 		return err
 	}
@@ -610,7 +865,7 @@ func (s *Service) Delete(ctx context.Context, actor audit.Actor, id int64) error
 			return fmt.Errorf("delete account %d: %w", id, err)
 		}
 	}
-	err = db.InTx(ctx, s.pool, func(q *store.Queries) error {
+	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		row, err := load(ctx, q, id)
 		if err != nil {
 			return err
@@ -726,17 +981,4 @@ func (s *Service) SetGroups(ctx context.Context, actor audit.Actor, id int64, gi
 		s.tellJoinedGroups(ctx, []int64{id})
 	}
 	return nil
-}
-
-// Row is the stored account, or nil when there is none: the access check's
-// one query per request (internal/httpapi).
-func (s *Service) Row(ctx context.Context, id int64) (*store.User, error) {
-	row, err := store.New(s.pool).GetUser(ctx, id)
-	if db.NotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &row, nil
 }

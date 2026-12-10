@@ -38,7 +38,7 @@ describe('pasting', () => {
     expect(out).toContain('<p hearth-style="text-align:center"><i>Thanks</i></p>')
     expect(out).not.toContain('<img')
   })
-  it('Google Docs: styles become tags, the wrapper goes, pictures on other spaces go', () => {
+  it('Google Docs: styles become tags, the wrapper goes, pictures on other sites go', () => {
     const out = html(cleanPastedHtml(GDOCS))
     expect(out).not.toContain('docs-internal-guid')
     expect(out).toContain('<strong>Bold</strong>')

@@ -68,10 +68,23 @@ func (s *Service) SenderOf(ctx context.Context, u User, account int64) (Sender, 
 		return Sender{}, err
 	}
 	out := Sender{Own: map[string]bool{strings.ToLower(a.Username): true}}
+	// The mailbox's own address first, then the person's address, then
+	// the server's first: an account's identities include its aliases and
+	// its groups' addresses (the server makes one for each), in no order
+	// that says which is the person's.
+	rank := func(i jmap.Identity) int {
+		switch {
+		case strings.EqualFold(i.Email, a.Username):
+			return 2
+		case u.Email != "" && strings.EqualFold(i.Email, u.Email):
+			return 1
+		}
+		return 0
+	}
 	found := false
 	for _, i := range ids.List {
 		out.Own[strings.ToLower(i.Email)] = true
-		if !found || strings.EqualFold(i.Email, u.Email) {
+		if !found || rank(i) > rank(out.Identity) {
 			out.Identity, found = i, true
 		}
 	}

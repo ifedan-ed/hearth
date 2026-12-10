@@ -41,11 +41,18 @@
 .hm-act.primary svg { color: inherit; }
 .hm-act.primary:hover { background: var(--accent-hover); }
 .hm-failed { align-self: center; color: var(--danger); font-size: var(--font-size-300); }
-/* The folder the next upload goes to, chosen for once (Upload's menu). */
-.hm-once { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 32px; align-self: center; padding: 0 4px 0 12px; border: 1px solid var(--border-dark); border-radius: var(--radius-pill); background: var(--surface); font-size: var(--font-size-300); }
-.hm-once-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The folder the next upload goes to, chosen for once (Upload's menu),
+   and the upload folder shown when none is (a button, below). */
+.hm-once, .hm-dest { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 32px; align-self: center; padding: 0 4px 0 12px; border: 1px solid var(--border-dark); border-radius: var(--radius-pill); background: var(--surface); font-size: var(--font-size-300); }
+.hm-once-name, .hm-dest-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hm-once-x { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--muted); cursor: pointer; }
 .hm-once-x:hover { background: var(--surface-2); color: var(--text); }
+/* The upload folder, where uploads go when none is chosen for once: the
+   same pill as a button that opens the folder picker. */
+.hm-dest { min-width: 44px; padding: 0 12px; color: var(--text); font: inherit; font-size: var(--font-size-300); cursor: pointer; }
+.hm-dest svg { flex: none; color: var(--muted); }
+.hm-dest:hover { background: var(--surface-2); }
+.hm-dest.gone, .hm-dest.gone svg { color: var(--danger); }
 
 /* Filter chips beside a heading. */
 .hm-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
@@ -108,7 +115,7 @@
 @media (max-width: 720px) {
   .hm { --hm-pad: 16px; }
   .hm-act { height: 44px; }
-  .hm-once { height: 44px; }
+  .hm-once, .hm-dest { height: 44px; }
   .hm-once-x { width: 44px; height: 44px; margin-right: -4px; }
     .hm-wrap { padding: 20px max(var(--hm-pad), var(--safe-right)) calc(32px + var(--safe-bottom)) max(var(--hm-pad), var(--safe-left)); }
   .hm h1 { font-size: var(--font-size-500); }

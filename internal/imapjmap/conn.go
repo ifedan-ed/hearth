@@ -18,7 +18,6 @@ import (
 	"github.com/emersion/go-sasl"
 
 	"hearth/internal/jmap"
-	"hearth/internal/netguard"
 )
 
 // Conn is one IMAP and SMTP account answering JMAP. One request runs at a
@@ -71,7 +70,7 @@ type link struct {
 // unsolicited data (IDLE's EXISTS and EXPUNGE).
 func (c *Conn) dialIMAP(ctx context.Context, handler *imapclient.UnilateralDataHandler) (*link, error) {
 	s := c.cfg.IMAP
-	raw, err := netguard.Dialer(15*time.Second, c.cfg.AllowPrivate).DialContext(ctx, "tcp", s.addr())
+	raw, err := c.cfg.dial(ctx, s.addr())
 	if err != nil {
 		return nil, fmt.Errorf("the IMAP server is not reachable: %w", err)
 	}

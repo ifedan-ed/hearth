@@ -9,10 +9,14 @@
 // Playwright's WebKit: docs/todo.md lists them for a real iPhone.
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
-import { password, shot, signIn, signedIn } from './helpers'
+import { chooseView, isPhone, password, shot, signIn, signedIn } from './helpers'
 import { filesPerson, mailPerson, notesPerson, photosPerson, referencesPerson, spacesPerson } from './selection-setup'
 
-const desk = (info: TestInfo) => info.project.name === 'desktop'
+// desk: a computer's window (the mouse and the keyboard), in any engine.
+// By the window's width, not the project's name: desktop-webkit (Safari's
+// engine, E2E_WEBKIT=1) is a computer too, and took the touch checks when
+// only the project called 'desktop' counted.
+const desk = (info: TestInfo) => !isPhone(info)
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 // snap is a screenshot for the project's screenshots and, when SEL_SHOTS
@@ -192,12 +196,13 @@ async function touchChecks(page: Page, rows: Locator, info: TestInfo, name: stri
   await expectCount(page, 0)
   expect(page.url()).toBe(url)
   // The list's Select: selecting with nothing chosen, every box shown.
-  // (In Files on a phone it is in the head's menu.)
+  // (On a phone it is in a menu: Files' head's, a table's bar's.)
   const select = page.getByRole('button', { name: 'Select', exact: true }).locator('visible=true').first()
   if (await select.count()) await select.click()
   else {
-    await page.getByRole('button', { name: 'Folder actions' }).click()
-    await page.getByRole('menuitem', { name: 'Select' }).click()
+    const tableMenu = page.getByRole('button', { name: 'Table menu' }).locator('visible=true')
+    await (await tableMenu.count() ? tableMenu.first() : page.getByRole('button', { name: 'Folder actions' })).click()
+    await page.getByRole('menuitem', { name: 'Select', exact: true }).click()
   }
   await expect(bar(page)).toBeVisible()
   await expect.poll(() => opacity(box(rows.nth(1)))).toBe(1)
@@ -236,7 +241,7 @@ test('Files: the list, the grid and the trash', async ({ page, baseURL }, info) 
     await page.goBack()
 
     // The grid: the round check on a tile's corner.
-    await page.getByRole('button', { name: 'Grid', exact: true }).click()
+    await chooseView(page, 'Grid')
     const tiles = page.getByRole('grid', { name: 'Files' }).locator('.fcard')
     await expect(tiles.first()).toBeVisible()
     await tiles.nth(1).hover()
@@ -245,7 +250,7 @@ test('Files: the list, the grid and the trash', async ({ page, baseURL }, info) 
     await box(tiles.nth(1)).locator('input').click()
     await snap(page, info, 'files-grid-selected')
     await page.keyboard.press('Escape')
-    await page.getByRole('button', { name: 'List', exact: true }).click()
+    await chooseView(page, 'List')
   } else {
     await touchChecks(page, rows, info, 'files-list')
     // A tap with nothing selected opens.
@@ -289,6 +294,8 @@ test('Photos: the timeline', async ({ page, baseURL }, info) => {
   const list = page.getByRole('grid', { name: 'Photos' })
   const tiles = list.locator('.ph-tile')
   await accessible(list, tiles, await tiles.first().getAttribute('aria-label') ?? '')
+  // The bar above the timeline: the view menu and Select.
+  await snap(page, info, 'photos')
   if (desk(info)) {
     await tiles.nth(1).hover()
     await snap(page, info, 'photos-hover')

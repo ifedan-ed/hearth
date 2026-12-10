@@ -27,16 +27,16 @@ import (
 // Randall Munroe under CC BY-NC 2.5: the card always names xkcd, the
 // comic's number and title and links to it.
 
-// XkcdSpace is where the comics' JSON and pictures come from (a field so
+// XkcdSite is where the comics' JSON and pictures come from (a field so
 // tests can point it at a stand-in; live it is always xkcd.com).
-type XkcdSpace struct {
+type XkcdSite struct {
 	// Base: https://xkcd.com; Images: the pictures' host, imgs.xkcd.com.
 	Base   string
 	Images string
 }
 
 // Xkcd is xkcd.com itself.
-var Xkcd = XkcdSpace{Base: "https://xkcd.com", Images: "imgs.xkcd.com"}
+var Xkcd = XkcdSite{Base: "https://xkcd.com", Images: "imgs.xkcd.com"}
 
 // Comic is one comic as the picker shows it.
 type Comic struct {
@@ -51,7 +51,7 @@ var (
 	errXkcdShape = fault.New(502, "xkcd_unreadable", "xkcd.com's answer was not understood")
 )
 
-// xkcdClient fetches from xkcd: a fixed space, short timeouts.
+// xkcdClient fetches from xkcd: a fixed site, short timeouts.
 var xkcdClient = &http.Client{Timeout: 20 * time.Second}
 
 // XkcdSearch finds comics: a number is that comic, words are searched in
@@ -126,7 +126,7 @@ func (s *Service) XkcdPicture(ctx context.Context, num int32) (string, []byte, e
 	return mime, b, nil
 }
 
-func (s *Service) xkcd() XkcdSpace {
+func (s *Service) xkcd() XkcdSite {
 	if s.d.Xkcd.Base == "" {
 		return Xkcd
 	}
@@ -225,7 +225,7 @@ func (s *Service) keepComic(ctx context.Context, st *store.Queries, c xkcdJSON) 
 }
 
 // UseXkcd points the service at another xkcd (tests: a stand-in server).
-func (s *Service) UseXkcd(x XkcdSpace) { s.d.Xkcd = x }
+func (s *Service) UseXkcd(x XkcdSite) { s.d.Xkcd = x }
 
 // maxComic is the largest xkcd picture fetched (xkcd's are far smaller).
 const maxComic = 4 << 20

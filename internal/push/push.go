@@ -1,6 +1,7 @@
-// Package push sends Hearth's notifications to the phone app: straight to
-// Apple's push service (APNs) for iPhones and through Firebase Cloud
-// Messaging (FCM) for Android, never through a third party's relay.
+// Package push sends Hearth's notifications to the phone app, and Talk's
+// calls to the Hearth Talk app (call.go): straight to Apple's push service
+// (APNs) for iPhones and through Firebase Cloud Messaging (FCM) for
+// Android, never through a third party's relay.
 //
 // A phone registers its push token once it is signed in; the token is
 // bound to that app session, so signing out (or the session ending any
@@ -85,11 +86,20 @@ type Service struct {
 	queue chan job
 	stop  context.CancelFunc
 	wg    sync.WaitGroup
+	// badgeDue: people with a badge push waiting to fold in more reads
+	// (badge.go); badgeDelay is badge.go's, shorter in tests.
+	badgeMu    sync.Mutex
+	badgeDue   map[int64]bool
+	badgeDelay time.Duration
 }
 
+// job is one queued push: a notification, a call when call is set, or
+// the person's unread count alone when badge is.
 type job struct {
 	userID int64
 	n      notifications.Notification
+	call   *Call
+	badge  bool
 }
 
 // Queue size and workers: enough for bursts (a calendar invitation to a
@@ -114,7 +124,7 @@ func New(d Deps) *Service {
 		d.Log.Info("push: Android notifications on (FCM)", "project", d.FCM.project)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{d: d, queue: make(chan job, queueSize), stop: cancel}
+	s := &Service{d: d, queue: make(chan job, queueSize), stop: cancel, badgeDue: map[int64]bool{}, badgeDelay: badgeDelay}
 	for range workers {
 		s.wg.Add(1)
 		go s.work(ctx)
@@ -140,9 +150,17 @@ func (s *Service) work(ctx context.Context) {
 		case j = <-s.queue:
 		}
 		c, cancel := context.WithTimeout(ctx, sendTimeout)
-		m, err := s.message(c, j.userID, j.n)
-		if err == nil {
-			_, err = s.Send(c, j.userID, m)
+		var err error
+		switch {
+		case j.call != nil:
+			_, err = s.SendCall(c, j.userID, *j.call)
+		case j.badge:
+			_, err = s.SendBadge(c, j.userID)
+		default:
+			var m Message
+			if m, err = s.message(c, j.userID, j.n); err == nil {
+				_, err = s.Send(c, j.userID, m)
+			}
 		}
 		cancel()
 		if err != nil {
@@ -155,7 +173,7 @@ func (s *Service) work(ctx context.Context) {
 // waits (notifications.Pusher).
 func (s *Service) Push(userID int64, n notifications.Notification) {
 	select {
-	case s.queue <- job{userID, n}:
+	case s.queue <- job{userID: userID, n: n}:
 	default:
 		s.d.Log.Warn("push queue full; push dropped", "user", userID, "kind", n.Kind)
 	}
@@ -185,11 +203,29 @@ func (s *Service) Test(ctx context.Context, userID int64) (Report, error) {
 	return s.Send(ctx, userID, m)
 }
 
-// Send delivers m to every live device of a person now. Devices whose
-// session ended, or whose token the push service calls dead, are deleted.
+// Send delivers m to every live alert device of a person now.
 func (s *Service) Send(ctx context.Context, userID int64, m Message) (Report, error) {
+	return s.send(ctx, userID, KindAlert, func(d device) error {
+		if d.ios {
+			return s.d.APNs.Send(ctx, d.env, d.token, m)
+		}
+		return s.d.FCM.Send(ctx, d.token, m)
+	})
+}
+
+// device is one registered phone as a send sees it.
+type device struct {
+	ios   bool
+	env   string
+	token string
+}
+
+// send runs deliver for every live device of a person of one kind (alert
+// or voip), on the platforms set up for that kind. Devices whose session
+// ended, or whose token the push service calls dead, are deleted.
+func (s *Service) send(ctx context.Context, userID int64, kind string, deliver func(device) error) (Report, error) {
 	q := store.New(s.d.Pool)
-	devs, err := q.ListPushDevices(ctx, userID)
+	devs, err := q.ListPushDevices(ctx, store.ListPushDevicesParams{UserID: userID, Kind: kind})
 	if err != nil {
 		return Report{}, err
 	}
@@ -205,20 +241,20 @@ func (s *Service) Send(ctx context.Context, userID int64, m Message) (Report, er
 			}
 			continue
 		}
+		ios := d.Platform == PlatformIOS
 		c := &r.Android
-		if d.Platform == PlatformIOS {
+		if ios {
 			c = &r.IOS
 		}
-		var serr error
-		switch {
-		case d.Platform == PlatformIOS && s.d.APNs != nil && d.ApnsEnvironment != nil:
-			serr = s.d.APNs.Send(ctx, *d.ApnsEnvironment, d.Token, m)
-		case d.Platform == PlatformAndroid && s.d.FCM != nil:
-			serr = s.d.FCM.Send(ctx, d.Token, m)
-		default:
+		if !s.on(ios, kind) || (ios && d.ApnsEnvironment == nil) {
 			c.Off++
 			continue
 		}
+		env := ""
+		if d.ApnsEnvironment != nil {
+			env = *d.ApnsEnvironment
+		}
+		serr := deliver(device{ios: ios, env: env, token: d.Token})
 		switch {
 		case serr == nil:
 			c.Sent++
@@ -230,10 +266,19 @@ func (s *Service) Send(ctx context.Context, userID int64, m Message) (Report, er
 			}
 		default:
 			c.Failed++
-			s.d.Log.Warn("push not delivered", "user", userID, "platform", d.Platform, "err", serr)
+			s.d.Log.Warn("push not delivered", "user", userID, "platform", d.Platform, "kind", kind, "err", serr)
 		}
 	}
 	return r, nil
+}
+
+// on reports whether a platform sends pushes of a kind: Apple's calls need
+// the VoIP topic besides the key.
+func (s *Service) on(ios bool, kind string) bool {
+	if ios {
+		return s.d.APNs != nil && (kind != KindVoIP || s.d.APNs.voipTopic != "")
+	}
+	return s.d.FCM != nil
 }
 
 // Token shapes: APNs tokens are hex (32 bytes today; Apple may lengthen
@@ -244,11 +289,15 @@ var (
 	fcmToken  = regexp.MustCompile(`^[A-Za-z0-9_:\-]+$`)
 )
 
-var errDevice = fault.New(400, "bad_device", "Unknown platform, environment or token")
+var errDevice = fault.New(400, "bad_device", "Unknown platform, environment, kind or token")
 
-// Register keeps a phone's push token for a person's app session. An
-// iPhone must say which APNs environment its build uses; Android must not.
-func (s *Service) Register(ctx context.Context, userID int64, sessionID, platform, token, env string) error {
+// Register keeps a phone's push token of a kind (alert or voip) for a
+// person's app session. An iPhone must say which APNs environment its
+// build uses; Android must not.
+func (s *Service) Register(ctx context.Context, userID int64, sessionID, platform, token, env, kind string) error {
+	if kind != KindAlert && kind != KindVoIP {
+		return errDevice
+	}
 	var envp *string
 	switch platform {
 	case PlatformIOS:
@@ -263,9 +312,40 @@ func (s *Service) Register(ctx context.Context, userID int64, sessionID, platfor
 	default:
 		return errDevice
 	}
-	_, err := store.New(s.d.Pool).UpsertPushDevice(ctx, store.UpsertPushDeviceParams{UserID: userID, SessionID: sessionID,
-		Platform: platform, Token: token, ApnsEnvironment: envp})
+	q := store.New(s.d.Pool)
+	if err := s.mayTake(ctx, q, userID, token); err != nil {
+		return err
+	}
+	_, err := q.UpsertPushDevice(ctx, store.UpsertPushDeviceParams{UserID: userID, SessionID: sessionID,
+		Platform: platform, Token: token, ApnsEnvironment: envp, Kind: kind})
 	return err
+}
+
+// errTokenTaken: the token is another person's, whose app session that
+// registered it is still signed in.
+var errTokenTaken = fault.Conflict("push_token_taken", "This phone's notifications belong to another account that is still signed in on it")
+
+// mayTake says whether userID may register token. A token another
+// account registered moves only once the session that registered it has
+// ended (signed out, expired, ended from Sessions): a phone handed to
+// someone else, signed in again. While that session lives, the token is
+// refused rather than moved, so nobody who learns a phone's token can
+// silence its owner's notifications by registering it as theirs. There
+// is no device id to compare: a token is per app install, and an app
+// signed in again on the same phone has ended its previous session.
+func (s *Service) mayTake(ctx context.Context, q *store.Queries, userID int64, token string) error {
+	rows, err := q.PushDeviceByToken(ctx, token)
+	if err != nil || len(rows) == 0 || rows[0].UserID == userID {
+		return err
+	}
+	alive, err := s.d.Sessions.Alive(ctx, rows[0].SessionID)
+	if err != nil {
+		return err
+	}
+	if alive {
+		return errTokenTaken
+	}
+	return nil
 }
 
 // Unregister forgets one of a person's tokens (the app does it when the

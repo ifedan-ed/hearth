@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { isPhone, shot, watchPolicy } from './helpers'
-import { canvasOf, differs, editor, keep, open, person, pointIn, settle, showLine, startText, tool, touchBar, waitForChange, type Para, type Rect } from './pdfpage'
+import { canvasOf, differs, editor, goToPage, keep, open, person, pointIn, settle, showLine, startText, tool, touchBar, waitForChange, type Para, type Rect } from './pdfpage'
 
 const fx = (n: string) => readFileSync(fileURLToPath(new URL(`fixtures/${n}`, import.meta.url)))
 test.setTimeout(180_000)
@@ -182,10 +182,16 @@ test('moved pages look exactly as before', async ({ page, baseURL }, info) => {
   await panel.getByLabel('Move to page').fill('1')
   await panel.getByRole('button', { name: 'Move to' }).click()
   await expect.poll(() => s.versions('/fw9.pdf'), { timeout: 30_000 }).toBeGreaterThan(0)
-  await page.getByLabel('Page', { exact: true }).fill('1')
-  await waitForChange(page, 1, 'one', 612)
+  // The new version opens a moment later, where the view was left (page
+  // 6): page 1 is gone to until it is the new version's, however the
+  // opening and the jump fall in time.
+  await expect.poll(async () => {
+    await goToPage(page, 1)
+    const d = await differs(page, 1, 'one', [], 612)
+    return d.sized && d.outside > 0
+  }, { timeout: 60_000, intervals: [300] }).toBe(true)
   expect((await differs(page, 1, 'six', [], 612)).outside, 'the old page 6, now first').toBe(0)
-  await page.getByLabel('Page', { exact: true }).fill('2')
+  await goToPage(page, 2)
   await expect(page.locator(canvasOf(2)).first()).toBeVisible({ timeout: 30_000 })
   expect((await differs(page, 2, 'one', [], 612)).outside, 'the old page 1, now second').toBe(0)
   await shot(page, info, 'pdf-fidelity-moved')

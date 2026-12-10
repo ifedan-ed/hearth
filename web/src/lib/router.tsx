@@ -1,22 +1,40 @@
 // A small router on the History API: the app has a handful of screens, so
 // a library's worth of routing would cost more bytes than it saves.
 import { useEffect, useState, type AnchorHTMLAttributes, type MouseEvent, type Ref } from 'react'
+import { takeNavigation } from './stale'
 import { replaceOnNavigate } from './viewport'
 
 const listeners = new Set<() => void>()
 
-export function navigate(to: string, replace = false) {
+// How the address last changed: 'pop' by Back or Forward, 'return' by a
+// screen's own way back to where it was opened from (an editor's back
+// arrow: navigate's back), 'push' by anything else (a link, the
+// navigation). A list reached by 'pop' or 'return' may put back the
+// place it was left at (screens/files/place.ts); a 'push' starts at the top.
+let how: 'push' | 'pop' | 'return' = 'push'
+export const arrival = () => how
+
+// keep leaves the window where it is (a wiki's tree, whose screen stays and
+// only its content changes); every other navigation starts at the top.
+export function navigate(to: string, replace = false, back = false, keep = false) {
   if (to === location.pathname + location.search) return
+  // A newer build of the app is deployed and nothing here would be lost:
+  // the address is loaded as a page, which brings it (lib/stale.ts).
+  if (takeNavigation(to)) return
+  how = back ? 'return' : 'push'
   // Leaving from an open overlay (a menu's link): the overlay's own entry
   // (lib/viewport.ts) gives way to the new address, so back returns to
   // the screen the overlay was opened on.
   if (replaceOnNavigate() || replace) history.replaceState(null, '', to)
   else history.pushState(null, '', to)
   listeners.forEach((l) => l())
-  window.scrollTo(0, 0)
+  if (!keep) window.scrollTo(0, 0)
 }
 
-window.addEventListener('popstate', () => listeners.forEach((l) => l()))
+window.addEventListener('popstate', () => {
+  how = 'pop'
+  listeners.forEach((l) => l())
+})
 
 // usePath re-renders on navigation and returns the current path.
 export function usePath(): string {
@@ -60,13 +78,14 @@ export function match(pattern: string, path: string): Record<string, string> | n
 
 // Link is an <a> that navigates without a page load (plain clicks only).
 // An address elsewhere (https://..., mailto:) is an ordinary link.
-export function Link({ href, onClick, ref, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; ref?: Ref<HTMLAnchorElement> }) {
+// keepScroll leaves the window's scroll as it is (navigate's keep).
+export function Link({ href, onClick, ref, keepScroll, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; ref?: Ref<HTMLAnchorElement>; keepScroll?: boolean }) {
   const click = (e: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(e)
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(href)) return
     e.preventDefault()
-    navigate(href)
+    navigate(href, false, false, keepScroll)
   }
   return <a ref={ref} href={href} onClick={click} {...rest} />
 }

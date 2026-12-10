@@ -23,8 +23,9 @@ import { mergeParts, type Part } from './unified'
 import { fuse, strongHits, type RankedList } from './merge'
 import { subjectWords } from './words'
 import * as nc from './api'
+import { showNotice } from './toast'
 import {
-  account, client, connectedAccounts, emails, errorText, handleError, refOf, remember, runtimes, splitRef,
+  account, client, connectedAccounts, emails, errorText, handleError, isGroup, ownAccounts, refOf, remember, runtimes, splitRef,
   state, threadRefOf, threads, type View,
 } from './state'
 
@@ -136,11 +137,19 @@ export function absorb(acct: string, r: Responses) {
   if (rt && r.e.args.state && !rt.emailState) rt.emailState = r.e.args.state
 }
 
-/** Keep body properties already loaded when a lighter copy arrives. */
+/**
+ * Keep body properties already loaded when a lighter copy arrives. A
+ * message with no words has no preview at all from Hearth Mail (left out,
+ * not ""): it is "" here, where every email enters the cache, so nothing
+ * that reads one meets a missing one (the reader's page fell over on a
+ * draft with a subject and no text, 2026-12-10).
+ */
 export function mergeEmail(acct: string, e: Omit<Email, 'acct'> | Email) {
   const ref = `${acct}:${e.id}`
   const old = emails.get(ref)
-  emails.set(ref, old ? { ...old, ...e, acct } : { ...e, acct } as Email)
+  const merged = (old ? { ...old, ...e, acct } : { ...e, acct }) as Email
+  merged.preview ??= ''
+  emails.set(ref, merged)
 }
 
 const refsOf = (acct: string, ids: string[]) => ids.map((id) => `${acct}:${id}`)
@@ -179,6 +188,9 @@ async function fetchBodies(refs: string[]) {
       fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 2_000_000,
     }, 'b']])
     for (const e of r.b.args.list as Email[]) mergeEmail(acct, e)
+    // Deleted since it was listed (in another window, on a phone): it
+    // leaves the list now rather than open as an empty card.
+    for (const id of (r.b.args.notFound ?? []) as string[]) forgetEmail(acct, id)
   }))
 }
 
@@ -231,7 +243,9 @@ export function showPreloaded(view: View) {
 export async function openMailbox(acct: string, mailboxId: string) {
   state.view = { kind: 'mailbox', account: acct, mailboxId }
   state.selectedThread = null
-  nc.rememberView(acct)
+  // Mail opens on the person's own mail: a group mailbox is never the
+  // remembered view, so it is never fetched while the page is made.
+  if (!isGroup(acct)) nc.rememberView(acct)
   await reloadList(false)
 }
 
@@ -250,7 +264,7 @@ export async function openUnified(role = 'inbox', acct?: string) {
 
 /** The inbox of an account, or the unified inbox when there are several. */
 export async function openHome(preferred: string | null = null) {
-  const live = connectedAccounts()
+  const live = ownAccounts()
   const pick = live.find((a) => a.id === preferred) ?? (live.length > 1 ? null : live[0])
   if (!pick) {
     if (live.length > 1) await openUnified('inbox')
@@ -260,9 +274,9 @@ export async function openHome(preferred: string | null = null) {
   if (inbox) await openMailbox(pick.id, inbox.id)
 }
 
-/** The accounts a combined view reads: every connected one, or its one. */
+/** The accounts a combined view reads: the person's own connected ones, or its one (which may be a group mailbox: its Starred). */
 function unifiedTargets(only: string | undefined) {
-  return connectedAccounts().filter((a) => !only || a.id === only)
+  return only ? connectedAccounts().filter((a) => a.id === only) : ownAccounts()
 }
 
 function mergedUnified(role: string, only?: string) {
@@ -389,6 +403,15 @@ export function hasMore(): boolean {
 // ---------------------------------------------------------------------------
 // Search
 
+/**
+ * Whether searches also ask by meaning: the server has it set up
+ * (semanticAvailable) and the person has it on, which a new person has by
+ * default. Where it is not set up nothing is asked and nothing is said
+ * about it: every search used to be answered 409 and showed "Search by
+ * meaning is not set up on this server".
+ */
+const meaningOn = () => state.semanticAvailable && state.semanticEnabled
+
 /** Trash and Junk of an account: left out of searches. */
 const excludedOf = (acct: string) => ['trash', 'junk'].map((r) => roleMailbox(acct, r)?.id).filter((x): x is string => !!x)
 
@@ -432,7 +455,8 @@ export async function findSimilar(ref: string) {
   const e = emails.get(ref)
   if (!e) return
   if (state.view?.kind !== 'search') beforeSearch = state.view
-  state.view = { kind: 'search', query: '', scope: 'all', similar: ref, label: e.subject ?? '' }
+  // In a group mailbox, mail like this one in that mailbox; else across the person's own.
+  state.view = { kind: 'search', query: '', scope: isGroup(e.acct) ? e.acct : 'all', similar: ref, label: e.subject ?? '' }
   await showSimilar(ref, false)
 }
 
@@ -446,11 +470,14 @@ async function showSimilar(ref: string, silent: boolean) {
     state.list = []
   }
   state.listError = ''
-  const targets = connectedAccounts()
+  // Search by meaning covers the person's own mail only: in a group
+  // mailbox it is the subject's words, in that mailbox.
+  const byMeaning = meaningOn() && !isGroup(e.acct)
+  const targets = isGroup(e.acct) ? connectedAccounts().filter((a) => a.id === e.acct) : ownAccounts()
   try {
     let meaning: string[] = []
     let note: string | null = null
-    if (state.semanticEnabled) {
+    if (byMeaning) {
       try {
         // The head of the list only: past it, "similar" is just "also mail".
         const hits = strongHits(await nc.semanticSimilar(e.acct, e.id, targets.map((a) => a.id)), 0.07, 1)
@@ -479,7 +506,7 @@ async function showSimilar(ref: string, silent: boolean) {
     }
     if (token !== viewToken) return
     showRanked([{ ids: usableOf(meaning), source: 'meaning', weight: 2 }, { ids: text, source: 'text' }],
-      { meaningError: note, meaningUsed: state.semanticEnabled }, threadRefOf(e))
+      { meaningError: note, meaningUsed: byMeaning }, threadRefOf(e))
     if (!silent) void prefetchBodies()
   } catch (err) {
     if (token === viewToken) state.listError = errorText(err)
@@ -499,6 +526,10 @@ async function showSimilar(ref: string, silent: boolean) {
 export async function runSearch(query: string, silent = false) {
   const q = query.trim()
   if (!q) {
+    // Nothing to clear: the box was emptied and then Enter pressed, and
+    // the first of the two already went back. (Going home here would
+    // leave a group mailbox for the person's own Inbox.)
+    if (state.view && state.view.kind !== 'search') return
     const back = beforeSearch
     beforeSearch = null
     if (back?.kind === 'mailbox' && account(back.account)?.connected) await openMailbox(back.account, back.mailboxId)
@@ -516,8 +547,12 @@ export async function runSearch(query: string, silent = false) {
     state.list = []
   }
   state.listError = ''
-  const targets = connectedAccounts().filter((a) => scope === 'all' || a.id === scope)
-  const meaning = state.semanticEnabled
+  // All mailboxes are the person's own; a group mailbox is searched when
+  // it is the one open, by the mail server's own search only (search by
+  // meaning reads Hearth's index, which holds the person's own mail).
+  const targets = scope === 'all' ? ownAccounts() : connectedAccounts().filter((a) => a.id === scope)
+  const byMeaning = meaningOn() && !(scope !== 'all' && isGroup(scope))
+  const meaning = byMeaning
     ? nc.semanticSearch(q, targets.map((a) => a.id)).then((hits) => ({ hits, error: null as string | null }), (e) => ({ hits: [] as nc.SemanticHit[], error: nc.messageOf(e) }))
     : Promise.resolve({ hits: [] as nc.SemanticHit[], error: null })
   try {
@@ -560,7 +595,7 @@ export async function runSearch(query: string, silent = false) {
       { ids: textRefs, source: 'text' },
       { ids: subjectRefs, source: 'text' },
       { ids: usableOf(meaningRefs), source: 'meaning' },
-    ], { meaningError: sem.error, meaningUsed: state.semanticEnabled })
+    ], { meaningError: sem.error, meaningUsed: byMeaning })
     if (!silent) void prefetchBodies()
   } catch (e) {
     if (token === viewToken) state.listError = errorText(e)
@@ -570,19 +605,12 @@ export async function runSearch(query: string, silent = false) {
   }
 }
 
-/** Open the conversation of one email (a link from Hearth's search), loading it first if needed. */
-export async function openEmail(ref: string) {
-  try {
-    if (!emails.has(ref)) await loadUnknown([ref])
-    const e = emails.get(ref)
-    if (e) await openThread(threadRefOf(e))
-  } catch (err) {
-    handleError(err, splitRef(ref).acct)
-  }
-}
-
-/** Mails found only by meaning may not be cached yet: load them and their threads. */
-async function loadUnknown(refs: string[]) {
+/**
+ * Mails not cached yet (found only by meaning, or named by a link from
+ * Hearth's search or a notification): load them and their threads. One
+ * that is no longer on the server stays unknown.
+ */
+export async function loadUnknown(refs: string[]) {
   const byAccount = new Map<string, string[]>()
   for (const ref of refs) {
     const { acct, id } = splitRef(ref)
@@ -614,6 +642,12 @@ export async function openThread(threadRef: string) {
     } finally {
       state.threadLoading = false
     }
+  }
+  // Every message of it was deleted since the list was drawn.
+  if (threadEmails(threadRef).length === 0) {
+    if (state.selectedThread === threadRef) state.selectedThread = null
+    showNotice(GONE)
+    return
   }
   const unread = threadEmails(threadRef).filter((e) => !e.keywords.$seen).map(refOf)
   if (unread.length) void setKeyword(unread, '$seen', true)
@@ -715,8 +749,15 @@ export async function destroyThreads(threadRefs: string[]) {
   }
 }
 
-/** A draft that was sent or discarded leaves the list at once, before the server's change arrives. */
-export function forgetDraft(acct: string, id: string) {
+/** What a person is told when what they opened was deleted meanwhile. */
+export const GONE = 'This message is gone'
+
+/**
+ * An email that is no longer there (a draft sent or discarded, a message
+ * deleted elsewhere since it was listed) leaves the cache and the list at
+ * once, before the server's change arrives.
+ */
+export function forgetEmail(acct: string, id: string) {
   const ref = `${acct}:${id}`
   const e = emails.get(ref)
   if (!e) return
@@ -758,10 +799,23 @@ function removeRows(gone: Set<string>) {
 let autoAdvance = true
 export function setAutoAdvance(on: boolean) { autoAdvance = on }
 
+/**
+ * One Email/set, refused changes thrown. An email that is no longer on the
+ * server (deleted elsewhere; a draft saved anew, which is a new email)
+ * cannot be changed and need not be: it leaves the cache, and the rest of
+ * the change stands. A conversation marked unread or archived just after
+ * its reply's draft was saved again answered "notFound" for the old copy.
+ */
 export async function setOrThrow(acct: string, args: Record<string, unknown>) {
   const c = client(acct)
   const r = await c.request([['Email/set', { accountId: c.accountId, ...args }, 's']])
-  const failed = { ...(r.s.args.notUpdated ?? {}), ...(r.s.args.notDestroyed ?? {}), ...(r.s.args.notCreated ?? {}) }
+  const stale: Record<string, { type?: string, description?: string }> = { ...(r.s.args.notUpdated ?? {}), ...(r.s.args.notDestroyed ?? {}) }
+  for (const [id, why] of Object.entries(stale)) {
+    if (why.type !== 'notFound') continue
+    forgetEmail(acct, id)
+    delete stale[id]
+  }
+  const failed = { ...stale, ...(r.s.args.notCreated ?? {}) }
   const first = Object.values(failed)[0] as { type?: string, description?: string } | undefined
   if (first) throw new Error(first.description || first.type || 'The mail server refused the change.')
   return r

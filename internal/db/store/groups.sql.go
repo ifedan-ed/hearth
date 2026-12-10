@@ -25,13 +25,18 @@ func (q *Queries) AddGroupMember(ctx context.Context, arg AddGroupMemberParams) 
 }
 
 const createGroup = `-- name: CreateGroup :one
-INSERT INTO groups (name) VALUES ($1) RETURNING id, name, created_at
+INSERT INTO groups (name) VALUES ($1) RETURNING id, name, created_at, quota_bytes
 `
 
 func (q *Queries) CreateGroup(ctx context.Context, name string) (Group, error) {
 	row := q.db.QueryRow(ctx, createGroup, name)
 	var i Group
-	err := row.Scan(&i.ID, &i.Name, &i.CreatedAt)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.QuotaBytes,
+	)
 	return i, err
 }
 
@@ -45,13 +50,18 @@ func (q *Queries) DeleteGroup(ctx context.Context, id int64) error {
 }
 
 const getGroup = `-- name: GetGroup :one
-SELECT id, name, created_at FROM groups WHERE id = $1
+SELECT id, name, created_at, quota_bytes FROM groups WHERE id = $1
 `
 
 func (q *Queries) GetGroup(ctx context.Context, id int64) (Group, error) {
 	row := q.db.QueryRow(ctx, getGroup, id)
 	var i Group
-	err := row.Scan(&i.ID, &i.Name, &i.CreatedAt)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.QuotaBytes,
+	)
 	return i, err
 }
 
@@ -160,15 +170,16 @@ func (q *Queries) ListGroupMembers(ctx context.Context, groupID int64) ([]ListGr
 }
 
 const listGroups = `-- name: ListGroups :many
-SELECT g.id, g.name, g.created_at, (SELECT count(*) FROM group_members m WHERE m.group_id = g.id)::bigint AS members
+SELECT g.id, g.name, g.created_at, g.quota_bytes, (SELECT count(*) FROM group_members m WHERE m.group_id = g.id)::bigint AS members
 FROM groups g ORDER BY lower(g.name)
 `
 
 type ListGroupsRow struct {
-	ID        int64
-	Name      string
-	CreatedAt time.Time
-	Members   int64
+	ID         int64
+	Name       string
+	CreatedAt  time.Time
+	QuotaBytes *int64
+	Members    int64
 }
 
 func (q *Queries) ListGroups(ctx context.Context) ([]ListGroupsRow, error) {
@@ -184,6 +195,7 @@ func (q *Queries) ListGroups(ctx context.Context) ([]ListGroupsRow, error) {
 			&i.ID,
 			&i.Name,
 			&i.CreatedAt,
+			&i.QuotaBytes,
 			&i.Members,
 		); err != nil {
 			return nil, err

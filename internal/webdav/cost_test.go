@@ -7,7 +7,7 @@ import (
 	"hearth/internal/db"
 )
 
-// TestListingCost pins what a Nextcloud client's most frequent request
+// TestListingCost pins what a sync app's most frequent request
 // costs the database: a PROPFIND of a folder (Depth 1) and a PUT take the
 // same number of statements for a folder of 10 files as for one of 200.
 // A per-entry lookup (a mark, a lock, a property read one file at a time)

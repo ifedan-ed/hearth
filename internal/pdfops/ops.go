@@ -17,6 +17,7 @@ import (
 	"unicode"
 
 	"hearth/internal/fault"
+	"hearth/internal/fieldrules"
 	"hearth/internal/files"
 	"hearth/internal/imageops"
 	"hearth/internal/pdfengine"
@@ -73,6 +74,12 @@ type PDFInfo struct {
 	// Locked: the PDF needs a password to open. Nothing else is read;
 	// the workspace asks for the password to remove it (Unprotect).
 	Locked bool `json:"locked"`
+	// Restricted is what the PDF's own security settings do not allow
+	// (permissions.go): each kind of change refused (fill, sign,
+	// annotate, place, edit, form, content, pages, copy, print), with the
+	// sentence that says so. The workspace switches those tools off with
+	// that reason. Absent when nothing is restricted.
+	Restricted map[string]string `json:"restricted,omitempty"`
 }
 
 // Open describes the PDF with id for u.
@@ -119,8 +126,15 @@ func (s *Service) Open(ctx context.Context, u files.User, id int64) (PDFInfo, er
 	if xfaRefusal(rep, 3) != nil {
 		opened.Editable, opened.Reason = false, ErrDynamicXFA.Message
 	}
+	// What its security settings allow (all, when the answer is missing:
+	// the engine refuses each change itself).
+	allows, err := allowsOf(rep, 3)
+	if err != nil {
+		allows = allowsAll
+	}
 	return PDFInfo{PDFDoc: s.doc(ctx, u, n), Pages: opened.Pages, Editable: opened.Editable, ReadOnly: opened.Reason, Encrypted: opened.Encrypted,
-		Fields: fields.Count, Signatures: sigs.Count, Signed: sigs.Signed, OCR: s.OCRReady(), Converts: s.Converts(ctx)}, nil
+		Fields: fields.Count, Signatures: sigs.Count, Signed: sigs.Signed, OCR: s.OCRReady(), Converts: s.Converts(ctx),
+		Restricted: restricted(allows, fields.Count)}, nil
 }
 
 // Save stores content the browser made (pdf.js writes annotations,
@@ -147,14 +161,17 @@ func (s *Service) Save(ctx context.Context, u files.User, id int64, etag string,
 // Page numbers are 1-based; rectangles are [x0, y0, x1, y1] in points
 // from the top-left corner of the page as displayed (rotation applied).
 type PDFOp struct {
-	// Op: rotate, delete, move, blank, insert, edit_block, replace, image,
-	// add_text, add_image, add_field, field_props and delete_field (Prepare
-	// form), note (a comment), stamp (a rubber stamp: Stamp, in Rect),
+	// Op: rotate, delete, move, blank, insert, edit_block, image,
+	// add_text, add_image, add_field, field_props, field_rules and
+	// delete_field (Prepare form), sign_field (a signature's picture put
+	// into the form's own signature field Field: filling it, which a
+	// locked form allows where drawing on its pages is not),
+	// note (a comment), stamp (a rubber stamp: Stamp, in Rect),
 	// flatten; and the page and document tools of
 	// more.go: watermark, header_footer, remove_marks, crop, reverse,
 	// set_info, bookmark, attach, detach, remove, turn (by any angle),
 	// fit (to a sheet).
-	Op      string    `json:"op" enum:"rotate,delete,move,blank,insert,edit_block,replace,image,add_text,add_image,add_field,field_props,delete_field,note,stamp,flatten,watermark,header_footer,remove_marks,crop,reverse,set_info,bookmark,attach,detach,remove,turn,fit"`
+	Op      string    `json:"op" enum:"rotate,delete,move,blank,insert,edit_block,image,add_text,add_image,add_field,field_props,field_rules,delete_field,sign_field,note,stamp,flatten,watermark,header_footer,remove_marks,crop,reverse,set_info,bookmark,attach,detach,remove,turn,fit"`
 	Pages   []int     `json:"pages,omitempty" maxItems:"10000"`
 	Degrees int       `json:"degrees,omitempty"`
 	To      int       `json:"to,omitempty"`
@@ -165,7 +182,7 @@ type PDFOp struct {
 	// File is another file's id (insert: a PDF; image, add_image: a
 	// picture).
 	File int64 `json:"file,omitempty"`
-	// PNG (add_image, instead of File) is a picture made in the browser:
+	// PNG (add_image instead of File; sign_field) is a picture made in the browser:
 	// a signature or initials from the person's saved ones or drawn
 	// there and then (Fill & Sign), at most 1 MB.
 	PNG []byte `json:"png,omitempty" maxLength:"1398102"`
@@ -182,7 +199,6 @@ type PDFOp struct {
 	// layout gave them.
 	Ranges []PDFTextRange `json:"ranges,omitempty" maxItems:"1024"`
 	Text   string         `json:"text,omitempty" maxLength:"20000"`
-	Find   string         `json:"find,omitempty" maxLength:"1000"`
 	Image  int            `json:"image,omitempty"`
 	// Action (image): move takes Rect, the picture's whole new box (a move,
 	// a resize, or both); crop takes Rect, the part to keep; remove_crop
@@ -237,6 +253,10 @@ type PDFOp struct {
 	Widget   int      `json:"widget,omitempty" minimum:"0"`
 	Required *bool    `json:"required,omitempty"`
 	FontSize *float64 `json:"fontSize,omitempty" minimum:"0" maximum:"200"`
+	// Rules (field_rules) are what text field Field takes (rules.go):
+	// written into the PDF as AF calls, MaxLen, the Required flag and
+	// Hearth's validate script, so every reader enforces them.
+	Rules *PDFFieldRules `json:"rules,omitempty"`
 	// Margins (crop) are what to cut off each page: left, bottom, right
 	// and top in the page's own unrotated units, from its full size.
 	Margins []float64 `json:"margins,omitempty" minItems:"4" maxItems:"4"`
@@ -319,6 +339,13 @@ func (s *Service) Edit(ctx context.Context, u files.User, id int64, etag string,
 	}
 	rep, err := run(ctx, j, steps...)
 	if err != nil {
+		// A change the document's security refuses is named by what the
+		// person asked for (permissions.go), not by the engine's step.
+		if f, ok := fault.As(err); ok && f.Code == codeNotAllowed {
+			if named := editRefusal(rep, ops); named != nil {
+				return PDFDoc{}, named
+			}
+		}
 		return PDFDoc{}, err
 	}
 	if err := xfaRefusal(rep, 2); err != nil {
@@ -455,6 +482,16 @@ func editSteps(ops []PDFOp, author string, other otherFile) ([]pdfengine.Step, [
 	steps := []pdfengine.Step{step("doc_open", map[string]any{"path": "in.pdf"}), step("sign_list", map[string]any{"doc": 1}), infoStep()}
 	var checks []blockCheck
 	for i, op := range ops {
+		if op.Op == "field_rules" {
+			// A step for each part of the rules (rulesSteps: the script,
+			// then the properties), all in this one edit and one Undo.
+			more, err := fieldRulesSteps(i, op)
+			if err != nil {
+				return nil, nil, err
+			}
+			steps = append(steps, more...)
+			continue
+		}
 		st, err := opStep(i, op, author, other)
 		if err != nil {
 			return nil, nil, err
@@ -723,15 +760,6 @@ func opStep(i int, op PDFOp, author string, other otherFile) (pdfengine.Step, er
 			a["ranges"] = ranges
 		}
 		return step("text_edit", a), nil
-	case "replace":
-		if op.Find == "" {
-			return pdfengine.Step{}, bad("what to find?")
-		}
-		a["find"], a["replace"] = op.Find, op.Text
-		if len(op.Pages) > 0 {
-			a["pages"] = op.Pages
-		}
-		return step("text_replace", a), nil
 	case "image":
 		if err := needPage(); err != nil || op.Image < 1 || op.Action == "" {
 			return pdfengine.Step{}, bad("which picture, and what to do?")
@@ -858,6 +886,18 @@ func opStep(i int, op PDFOp, author string, other otherFile) (pdfengine.Step, er
 			a["widget"] = op.Widget
 		}
 		return step("form_delete_field", a), nil
+	case "sign_field":
+		// The engine draws the picture in the field, fitted and centred;
+		// the field gets no value (it is no digital signature).
+		if op.Field == "" || len(op.PNG) == 0 {
+			return pdfengine.Step{}, bad("which signature field, and what signature?")
+		}
+		name, err := other(i, op, asPicture)
+		if err != nil {
+			return pdfengine.Step{}, err
+		}
+		a["field"], a["path"] = op.Field, name
+		return step("form_set_image", a), nil
 	case "note":
 		if err := needPage(); err != nil || len(op.Point) != 2 || strings.TrimSpace(op.Text) == "" {
 			return pdfengine.Step{}, bad("what comment, and where?")
@@ -893,9 +933,38 @@ func (s *Service) Images(ctx context.Context, u files.User, id int64, page int) 
 	return s.query(ctx, u, id, step("page_images", map[string]any{"doc": 1, "page": page}))
 }
 
-// Fields lists the form fields.
+// Fields lists the form fields as the engine's form_fields does, each
+// text field with its rules read back (rules.go ruleOf) beside what the
+// engine says.
 func (s *Service) Fields(ctx context.Context, u files.User, id int64) (json.RawMessage, error) {
-	return s.query(ctx, u, id, step("form_fields", map[string]any{"doc": 1}))
+	raw, err := s.query(ctx, u, id, step("form_fields", map[string]any{"doc": 1}))
+	if err != nil {
+		return nil, err
+	}
+	return withRules(raw)
+}
+
+// withRules adds rules to each text field of a form_fields answer,
+// keeping every other key as the engine wrote it.
+func withRules(raw json.RawMessage) (json.RawMessage, error) {
+	var listed struct {
+		Count  int                          `json:"count"`
+		Fields []map[string]json.RawMessage `json:"fields"`
+	}
+	if err := json.Unmarshal(raw, &listed); err != nil {
+		return nil, err
+	}
+	for _, f := range listed.Fields {
+		var lf fieldrules.Listed
+		b, _ := json.Marshal(f)
+		if json.Unmarshal(b, &lf) != nil {
+			continue
+		}
+		if r := fieldrules.Of(lf); r != nil {
+			f["rules"], _ = json.Marshal(r)
+		}
+	}
+	return json.Marshal(listed)
 }
 
 // query runs one read-only step on the PDF and returns its answer.

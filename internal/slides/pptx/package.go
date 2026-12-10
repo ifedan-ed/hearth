@@ -4,10 +4,10 @@
 // scenes as exactly those shapes. Every text is a text box and every
 // shape a preset shape, so a person edits the slides in Hearth Office or
 // PowerPoint as their own; nothing is a picture of text. No slide has a
-// transition or an animation (Soloclef's themes had them for its videos):
+// transition or an animation (another app's themes had them for its videos):
 // a presentation comes in as plain slides unless the person adds them.
 //
-// Origin: Soloclef's deckrender/pptx and topptx.go, commit b099d1e50,
+// Origin: another app's deckrender/pptx and topptx.go, commit b099d1e50,
 // same owner (itself from another app' Go writer, tools-go
 // internal/ooxml), and the default template python-pptx ships (MIT,
 // NOTICE). Hearth's own from then on. Changed: the file names Hearth as

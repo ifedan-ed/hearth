@@ -5,12 +5,13 @@
 # workflow passes --project and --shard).
 #
 # This is web/e2e/README.md's "A complete local run" in one script, the
-# steps dellrun's Playwright job takes too: the services come from
+# steps the test runner's Playwright job takes too: the services come from
 # scripts/test.sh --keep (Postgres, Valkey, S3 (Silo), Vaultwarden, Qdrant,
-# the inbuxa mail server, and Dovecot with its SMTP for Hearth's own
-# mail), and the stand-in model, timestamp authority and clamd from their
-# switches. Office (its own run), the real model and the 100,000-photo
-# library stay out, as in a complete local run.
+# the mail server (the workflow names upstream Inbuxa in MAIL_TEST_IMAGE:
+# no runner has a Hearth Mail image), and Dovecot with its SMTP for
+# Hearth's own mail), and the stand-in model, timestamp authority, clamd and LiveKit
+# (Talk's calls) from their switches. Office (its own run), the real model
+# and the 100,000-photo library stay out, as in a complete local run.
 #
 # Expects the engines and WebAssembly parts in place, the web app built
 # into internal/web/dist and web/node_modules installed (the workflow's
@@ -26,6 +27,13 @@ env=$(E2E_PORT=$port MAIL_TEST_DOVECOT=1 MAIL_TEST_QDRANT=1 scripts/test.sh --ke
 eval "$env"
 export E2E_PORT=$port E2E_SMTP=${MAIL_TEST_DOVECOT_SMTP:?Dovecot gave no SMTP address}
 export E2E_COPILOT_STANDIN=1 E2E_PDF_TSA=1 E2E_CLAMD=1
+# Talk's calls through a real LiveKit: the live deploy's own server, the
+# image pinned by digest in deploy/livekit/Dockerfile, its binary taken
+# out once (scripts/fetch-livekit.sh) and run by scripts/e2e-server.sh on
+# ports Playwright's config picks. Before this, talk-calls.spec ran only
+# on the test machine (2026-12-04: the test machine short of disk held a fix back).
+export E2E_CALLS=1
+scripts/fetch-livekit.sh
 export E2E_PDF_SAMPLES=${E2E_SAMPLES:?} E2E_READER_SAMPLES=${E2E_SAMPLES:?}
 # The test server is built by scripts/e2e-server.sh within Playwright's
 # three minutes for it to answer; built here first, its build is cached

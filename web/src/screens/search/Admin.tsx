@@ -1,5 +1,6 @@
 // Search index (admins): the content index of files and notes
-// (internal/index). On or off, the embedding model for search by meaning
+// (internal/index). On or off (the word search of contents; names are
+// found without it), the embedding model for search by meaning
 // (Off, or one LiteLLM offers; the parts still to embed are shown before
 // one is chosen, as its cost) with its meaning cutoff (filled in with the
 // calibrated value when a model Hearth has measured is chosen), the
@@ -86,12 +87,15 @@ function Form({ data, reload }: { data: Status; reload: () => Promise<void> }) {
   return (
     <form className="stack" onSubmit={(e) => void save.run(e)}>
       <div className="setting">
-        <span className="setting-label"><strong>Search contents</strong></span>
-        <Switch checked={enabled} onChange={setEnabled} label="Search contents" />
+        <span className="setting-label"><strong>Search contents by words</strong></span>
+        <Switch checked={enabled} onChange={setEnabled} label="Search contents by words" />
       </div>
+      {/* The two finders are named alike, so Off here reads as what it
+          is: words go on being found (an admin took it for the whole
+          search on 2026-12-06). It rests on the index: not without it. */}
       <label className="setting">
-        <span className="setting-label"><strong>Search by meaning</strong></span>
-        <select value={model} onChange={(e) => pick(e.target.value)} disabled={!data.meaningPossible}>
+        <span className="setting-label"><strong>Search contents by meaning</strong></span>
+        <select value={model} onChange={(e) => pick(e.target.value)} disabled={!data.meaningPossible || !enabled}>
           <option value="">Off</option>
           {models.map((m) => <option key={m} value={m}>{m}</option>)}
         </select>

@@ -12,6 +12,7 @@ import { ask, Avatar, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, Icon
 import { ExportDialog, KeepDialog, Reads, VerifyDialog } from './Reads'
 import '../settings/settings.css'
 import '../../ui/shared.css'
+import { Moderation } from './Moderation'
 
 // Each section is registered by its module (modules/admin.ts,
 // modules/files.ts) and drawn by the shared admin screen
@@ -39,7 +40,12 @@ function Users({ me }: { me: User }) {
   }, [q])
   const { data, reload } = useData(() => api<Schemas['UsersListOutputBody']>('GET', `/admin/users?q=${encodeURIComponent(term)}&limit=200`), [term])
   const groups = useData(() => api<Schemas['GroupsOutputBody']>('GET', '/admin/groups'))
+  // Accounts people asked for themselves that wait for an admin
+  // (Administration, Sign-in: Creating accounts, Needs approval).
+  const waiting = useData(() => api<Schemas['WaitingSignupsOutputBody']>('GET', '/admin/signups'))
+  const answer = useAction(async (fn: () => Promise<void>) => { await fn(); await waiting.reload(); await reload() })
   const [creating, setCreating] = useState(false)
+  const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<User | null>(null)
   useUsable(data !== null)
   const list = data?.users ?? []
@@ -50,8 +56,33 @@ function Users({ me }: { me: User }) {
           <Icon name="search" size={18} />
           <input type="search" placeholder="Search users" aria-label="Search users" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
+        <Button icon="mail" onClick={() => setAdding(true)}>Add by email</Button>
         <Button kind="primary" icon="plus" onClick={() => setCreating(true)}>New user</Button>
       </div>
+      {(waiting.data?.signups ?? []).length > 0 && (
+        <section className="stack" aria-label="Waiting for approval">
+          <h2 className="section-title">Waiting for approval</h2>
+          <ErrorText error={answer.error} />
+          <ul className="list">
+            {waiting.data!.signups.map((w) => (
+              <li key={w.id}>
+                <span className="list-main">
+                  <Avatar name={w.displayName || w.username} />
+                  <span className="list-text">
+                    <span className="list-title">{w.displayName || w.username}</span>
+                    <span className="muted">{w.username} · {w.email}</span>
+                  </span>
+                </span>
+                <span className="actions">
+                  <Button disabled={answer.busy} onClick={() => void answer.run(async () => { await api('DELETE', `/admin/signups/${w.id}`); toast('Declined') })}>Decline</Button>
+                  <Button kind="primary" disabled={answer.busy} onClick={() => void answer.run(async () => { await api('POST', `/admin/signups/${w.id}/approve`); toast('Approved') })}>Approve</Button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {data && <DefaultQuota value={data.defaultQuota} onSaved={() => void reload()} />}
       {data === null ? <Loading /> : list.length === 0 ? <Empty icon="user" text="No users" /> : (
         <ul className="list">
           {list.map((u) => (
@@ -66,15 +97,19 @@ function Users({ me }: { me: User }) {
               <span className="badges">
                 {u.isAdmin && <Badge tone="accent">Admin</Badge>}
                 {u.kind === 'guest' && <Badge>Guest</Badge>}
-                {u.disabled && <Badge tone="warn">Disabled</Badge>}
+                {u.deletedAt ? <Badge tone="warn">Deleted</Badge> : u.disabled && <Badge tone="warn">Disabled</Badge>}
                 {u.twoFactor && <Badge tone="ok">2FA</Badge>}
               </span>
+              {u.kind !== 'guest' && u.effectiveQuota && u.effectiveQuota.source !== 'none' && (
+                <span className="muted list-meta">{quotaText(u.effectiveQuota)}</span>
+              )}
               <span className="muted list-meta hide-phone">{u.lastLoginAt ? ago(u.lastLoginAt) : 'Never signed in'}</span>
             </li>
           ))}
         </ul>
       )}
       <CreateUser open={creating} groups={groups.data?.groups ?? []} onClose={() => setCreating(false)} onCreated={() => { void reload(); void groups.reload() }} />
+      <AddByEmail open={adding} groups={groups.data?.groups ?? []} onClose={() => setAdding(false)} onAdded={() => { void reload(); void groups.reload() }} />
       <UserDialog user={open} me={me} groups={groups.data?.groups ?? []} onClose={() => setOpen(null)} onChanged={(u) => { setOpen(u); void reload(); void groups.reload() }} />
     </div>
   )
@@ -84,6 +119,10 @@ function CreateUser({ open, groups, onClose, onCreated }: { open: boolean; group
   const blank = { username: '', email: '', displayName: '', password: '', kind: 'user', isAdmin: false, groupIds: [] as number[] }
   const [f, setF] = useState(blank)
   const [made, setMade] = useState<{ username: string; password: string } | null>(null)
+  // Every change below goes through the latest form (setF with a
+  // function): a field typed into before the opening's password was
+  // rendered kept a form without it, and the password field came up
+  // empty (admin.spec, "admin manages users and groups").
   useEffect(() => {
     if (open) setF({ ...blank, password: randomPassword() })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -113,23 +152,78 @@ function CreateUser({ open, groups, onClose, onCreated }: { open: boolean; group
       ) : (
         <form className="stack" onSubmit={submit}>
           <Field label="Username" required maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9._@\-]*" autoCapitalize="none" spellCheck={false}
-            value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} autoFocus />
-          <Field label="Display name" maxLength={128} value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} />
-          <Field label="Email" type="email" maxLength={254} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+            value={f.username} onChange={(e) => setF((x) => ({ ...x, username: e.target.value }))} autoFocus />
+          <Field label="Display name" maxLength={128} value={f.displayName} onChange={(e) => setF((x) => ({ ...x, displayName: e.target.value }))} />
+          <Field label="Email" type="email" maxLength={254} value={f.email} onChange={(e) => setF((x) => ({ ...x, email: e.target.value }))} />
           <div className="field-row">
-            <Field label="Password" className="grow" required minLength={10} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="off" spellCheck={false} />
-            <IconButton icon="key" label="New password" type="button" onClick={() => setF({ ...f, password: randomPassword() })} />
+            <Field label="Password" className="grow" required minLength={8} value={f.password} onChange={(e) => setF((x) => ({ ...x, password: e.target.value }))} autoComplete="off" spellCheck={false} />
+            <IconButton icon="key" label="New password" type="button" onClick={() => setF((x) => ({ ...x, password: randomPassword() }))} />
           </div>
           <fieldset className="choice">
             <legend>Account</legend>
             {[['user', 'Member'], ['guest', 'Guest']].map(([k, label]) => (
-              <label key={k}><input type="radio" name="kind" checked={f.kind === k} onChange={() => setF({ ...f, kind: k })} />{label}</label>
+              <label key={k}><input type="radio" name="kind" checked={f.kind === k} onChange={() => setF((x) => ({ ...x, kind: k }))} />{label}</label>
             ))}
-            {f.kind === 'user' && <label><input type="checkbox" checked={f.isAdmin} onChange={(e) => setF({ ...f, isAdmin: e.target.checked })} />Admin</label>}
+            {f.kind === 'user' && <label><input type="checkbox" checked={f.isAdmin} onChange={(e) => setF((x) => ({ ...x, isAdmin: e.target.checked }))} />Admin</label>}
           </fieldset>
-          {groups.length > 0 && <GroupPicker groups={groups} value={f.groupIds} onChange={(groupIds) => setF({ ...f, groupIds })} />}
+          {groups.length > 0 && <GroupPicker groups={groups} value={f.groupIds} onChange={(groupIds) => setF((x) => ({ ...x, groupIds }))} />}
           <ErrorText error={save.error} />
           <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Create</Button></div>
+        </form>
+      )}
+    </Dialog>
+  )
+}
+
+// What became of an address in Add by email.
+const addedWords: Record<string, string> = { added: 'Added', exists: 'Has an account', invalid: 'Not an address', mail_failed: 'Added, mail not sent' }
+
+// AddByEmail adds people by address alone: each gets an account with no
+// password and a mailed link to set one (internal/users byemail.go).
+// One or many addresses, separated by commas, spaces or new lines.
+function AddByEmail({ open, groups, onClose, onAdded }: { open: boolean; groups: Schemas['GroupInfo'][]; onClose: () => void; onAdded: () => void }) {
+  const [text, setText] = useState('')
+  const [groupIds, setGroupIds] = useState<number[]>([])
+  const [results, setResults] = useState<Schemas['Added'][] | null>(null)
+  const save = useAction(async () => {
+    const emails = text.split(/[\s,;]+/).filter(Boolean)
+    const r = await api<Schemas['AddByEmailOutputBody']>('POST', '/admin/users/by-email', { emails, groupIds })
+    setResults(r.results)
+    onAdded()
+  })
+  const close = () => {
+    setText('')
+    setGroupIds([])
+    setResults(null)
+    save.setError(null)
+    onClose()
+  }
+  return (
+    <Dialog open={open} title={results ? 'Added by email' : 'Add by email'} onClose={close}>
+      {results ? (
+        <div className="stack">
+          <ul className="list">
+            {results.map((r) => (
+              <li key={r.email}>
+                <span className="list-text grow">
+                  <span className="list-title">{r.email}</span>
+                  {r.username && <span className="muted">{r.username}</span>}
+                </span>
+                <Badge tone={r.status === 'added' ? 'ok' : r.status === 'exists' ? undefined : 'warn'}>{addedWords[r.status] ?? r.status}</Badge>
+              </li>
+            ))}
+          </ul>
+          <div className="actions"><Button kind="primary" onClick={close}>Done</Button></div>
+        </div>
+      ) : (
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); void save.run() }}>
+          <div className="field">
+            <label htmlFor="add-by-email">Email addresses</label>
+            <textarea id="add-by-email" rows={5} required autoFocus autoCapitalize="none" spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
+          </div>
+          {groups.length > 0 && <GroupPicker groups={groups} value={groupIds} onChange={setGroupIds} />}
+          <ErrorText error={save.error} />
+          <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Add</Button></div>
         </form>
       )}
     </Dialog>
@@ -172,10 +266,17 @@ function UserDialog({ user, me, groups, onClose, onChanged }: { user: User | nul
           </div>
         </div>
         <ErrorText error={act.error} />
-        <div className="setting">
-          <span>Disabled</span>
-          <Switch checked={user.disabled} label="Disabled" disabled={self} onChange={(v) => patch({ disabled: v })} />
-        </div>
+        {user.deletedAt ? (
+          <div className="setting">
+            <span>Deleted {when(user.deletedAt)}</span>
+            <Button onClick={() => patch({ disabled: false })}>Undo</Button>
+          </div>
+        ) : (
+          <div className="setting">
+            <span>Disabled</span>
+            <Switch checked={user.disabled} label="Disabled" disabled={self} onChange={(v) => patch({ disabled: v })} />
+          </div>
+        )}
         {user.kind !== 'guest' && (
           <div className="setting">
             <span>Admin</span>
@@ -189,7 +290,12 @@ function UserDialog({ user, me, groups, onClose, onChanged }: { user: User | nul
         <div className="setting setting-block">
           <div className="setting-row">
             <span>Password</span>
-            <Button onClick={() => setReset(randomPassword())}>Reset</Button>
+            <span className="actions">
+              {user.kind !== 'guest' && user.email && !user.disabled && (
+                <Button onClick={() => void act.run(async () => { await api('POST', `/admin/users/${user.id}/password-link`); toast('Link sent') })}>Mail a link</Button>
+              )}
+              <Button onClick={() => setReset(randomPassword())}>Reset</Button>
+            </span>
           </div>
           {reset !== null && (
             <form className="stack" onSubmit={(e) => { e.preventDefault(); void act.run(async () => { await api('POST', `/admin/users/${user.id}/password`, { password: reset }); toast('Password set'); }) }}>
@@ -208,6 +314,13 @@ function UserDialog({ user, me, groups, onClose, onChanged }: { user: User | nul
             })}>Reset</Button>
           </div>
         )}
+        <div className="setting">
+          <span>Sign-in waits</span>
+          <Button onClick={() => act.run(async () => {
+            await api('POST', `/admin/users/${user.id}/clear-signin-waits`)
+            toast('Sign-in waits cleared')
+          })}>Clear</Button>
+        </div>
         {!self && (
           <div className="setting">
             <span>Devices</span>
@@ -218,11 +331,18 @@ function UserDialog({ user, me, groups, onClose, onChanged }: { user: User | nul
             })}>Wipe</Button>
           </div>
         )}
-        {!self && (
+        {!self && !user.deletedAt && (
           <div className="danger-zone">
             <Button kind="danger" icon="trash" onClick={() => act.run(async () => {
               if (!(await ask(`Delete ${user.username} and everything theirs?`, 'Delete user'))) return
-              await api('DELETE', `/admin/users/${user.id}`)
+              // Under a retention policy the account waits, disabled, until
+              // its kept days pass (users.Delete): it stays in the list.
+              const d = await api<Schemas['Deletion'] | undefined>('DELETE', `/admin/users/${user.id}`)
+              if (d?.keptUntil) {
+                toast(`Kept until ${when(d.keptUntil)}`)
+                onChanged(await api<User>('GET', `/admin/users/${user.id}`))
+                return
+              }
               toast('User deleted')
               onChanged(null)
             })}>Delete user</Button>
@@ -257,7 +377,10 @@ export function Groups() {
             <li key={g.id}>
               <button className="list-main" onClick={() => setOpen(g)}>
                 <span className="list-icon"><Icon name="users" /></span>
-                <span className="list-text"><span className="list-title">{g.name}</span></span>
+                <span className="list-text">
+                  <span className="list-title">{g.name}</span>
+                  {g.quota >= 0 && <span className="muted">{formatBytes(g.quota)}</span>}
+                </span>
               </button>
               <span className="muted list-meta">{g.members}</span>
             </li>
@@ -282,6 +405,7 @@ function GroupDialog({ group, onClose, onChanged }: { group: Schemas['GroupInfo'
           <Field label="Name" required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
           <Button type="submit">Rename</Button>
         </form>
+        <GroupQuota group={group} onSaved={onChanged} />
         <ErrorText error={act.error} />
         {members.data && ((members.data.members ?? []).length === 0 ? <p className="muted">No members</p> : (
           <ul className="list compact">
@@ -324,8 +448,12 @@ const SIGNIN_WORDS: Record<string, string> = {
   'signin.signout': 'Signed out', 'signin.second_factor_failed': 'Second factor failed',
   'signin.sso_logout': 'Signed out by the organisation', 'identity.linked': 'Linked to the organisation',
   'identity.account_created': 'Account made at first sign-in', 'identity.disabled_by_provider': 'Disabled by the organisation',
-  'identity.enabled_by_provider': 'Enabled by the organisation', 'admin.sso_changed': 'Organisation sign-in changed',
+  'identity.enabled_by_provider': 'Enabled by the organisation', 'admin.sso_changed': 'Organisation sign-in changed', 'admin.kerberos_changed': 'Kerberos sign-in changed',
+  'identity.kerberos_linked': 'Linked to Kerberos', 'identity.kerberos_unlinked': 'Unlinked from Kerberos',
   'admin.mail_provisioning_changed': 'Mailboxes changed',
+  'admin.user_deletion_kept': 'User deleted, kept for the retention days',
+  'admin.user_signin_waits_cleared': 'Sign-in waits cleared',
+  'signin.app_password_not_here': 'App password refused for a mailbox or use it does not open',
 }
 
 function actionText(a: string) {
@@ -408,20 +536,112 @@ function gbOrNone(text: string): number {
   return Number.isFinite(n) && n >= 0 ? Math.round(n * GB) : NaN
 }
 
+// quotaText says a storage quota that applies and where it comes from,
+// for the Users list: "20 GB · group Staff", "10 GB · default".
+function quotaText(q: Schemas['EffectiveQuota']): string {
+  const from = q.source === 'group' ? `group ${q.group}` : q.source
+  return `${formatBytes(q.limit)} · ${from}`
+}
+
+// inheritedText names what applies to a person without a quota of their
+// own: their largest group's, the default or none.
+function inheritedText(q: Schemas['EffectiveQuota'] | undefined): string {
+  if (!q || q.source === 'none') return 'No limit'
+  return q.source === 'group' ? `Group ${q.group}: ${formatBytes(q.limit)}` : `Default: ${formatBytes(q.limit)}`
+}
+
+// A person's own quota as the API says it (internal/quota): bytes, or
+// one of these.
+const OWN_NONE = -1
+const OWN_NO_LIMIT = -2
+
+// QuotaSetting is a person's storage quota: what they inherit (their
+// largest group's or the default), a size of their own, or their own No
+// limit (offered only when they would inherit a limit). Their own always
+// wins.
 function QuotaSetting({ user, onSave }: { user: User; onSave: (quota: number) => void }) {
-  const [text, setText] = useState(user.quota < 0 ? '' : String(user.quota / GB))
+  const start = user.quota === OWN_NONE ? 'inherit' : user.quota === OWN_NO_LIMIT ? 'nolimit' : 'own'
+  const [mode, setMode] = useState(start)
+  const [text, setText] = useState(user.quota >= 0 ? String(user.quota / GB) : '')
+  useEffect(() => {
+    setMode(start)
+    setText(user.quota >= 0 ? String(user.quota / GB) : '')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user.id, user.quota])
   const usage = useData(() => api<Schemas['UsageOutputBody']>('GET', `/admin/users/${user.id}/usage`), [user.id])
-  const value = gbOrNone(text)
+  const typed = text.trim() === '' ? NaN : gbOrNone(text)
+  const value = mode === 'inherit' ? OWN_NONE : mode === 'nolimit' ? OWN_NO_LIMIT : typed
+  const inherited = user.inheritedQuota
   return (
     <form className="setting" onSubmit={(e) => { e.preventDefault(); if (!Number.isNaN(value)) onSave(value) }}>
       <span>Quota <span className="muted">{usage.data ? formatBytes(usage.data.used) + ' used' : ''}</span></span>
-      <span className="row">
-        <input className="quota-input" aria-label="Quota in GB" inputMode="decimal" placeholder="No limit" value={text}
-          onChange={(e) => setText(e.target.value)} aria-invalid={Number.isNaN(value) || undefined} />
-        <span className="muted">GB</span>
+      <span className="row quota-row">
+        <select aria-label="Quota" value={mode} onChange={(e) => setMode(e.target.value)}>
+          <option value="inherit">{inheritedText(inherited)}</option>
+          <option value="own">Own</option>
+          {(mode === 'nolimit' || (inherited && inherited.limit >= 0)) && <option value="nolimit">No limit</option>}
+        </select>
+        {mode === 'own' && (
+          <span className="setting-amount">
+            <input inputMode="decimal" aria-label="Quota in GB" value={text} onChange={(e) => setText(e.target.value)}
+              aria-invalid={Number.isNaN(typed) || undefined} autoFocus={start !== 'own'} />
+            <span className="muted">GB</span>
+          </span>
+        )}
         <Button type="submit" disabled={Number.isNaN(value) || value === user.quota}>Save</Button>
       </span>
     </form>
+  )
+}
+
+// DefaultQuota is the quota of everyone with none of their own and no
+// group's, at the top of Users. Empty is none.
+function DefaultQuota({ value, onSaved }: { value: number; onSaved: () => void }) {
+  const [text, setText] = useState(value < 0 ? '' : String(value / GB))
+  useEffect(() => setText(value < 0 ? '' : String(value / GB)), [value])
+  const bytes = gbOrNone(text)
+  const save = useAction(async () => {
+    await api('PUT', '/admin/default-quota', { quota: bytes })
+    toast('Saved')
+    onSaved()
+  })
+  return (
+    <>
+      <form className="setting" onSubmit={(e) => { e.preventDefault(); if (!Number.isNaN(bytes)) void save.run() }}>
+        <span className="setting-label"><strong>Default quota</strong></span>
+        <span className="row">
+          <span className="setting-amount">
+            <input inputMode="decimal" aria-label="Default quota in GB" placeholder="No limit" value={text}
+              onChange={(e) => setText(e.target.value)} aria-invalid={Number.isNaN(bytes) || undefined} />
+            <span className="muted">GB</span>
+          </span>
+          {bytes !== value && <Button type="submit" busy={save.busy} disabled={Number.isNaN(bytes)}>Save</Button>}
+        </span>
+      </form>
+      <ErrorText error={save.error} />
+    </>
+  )
+}
+
+// GroupQuota is a group's storage quota in its dialog. Empty is none.
+function GroupQuota({ group, onSaved }: { group: Schemas['GroupInfo']; onSaved: () => void }) {
+  const [text, setText] = useState(group.quota < 0 ? '' : String(group.quota / GB))
+  useEffect(() => setText(group.quota < 0 ? '' : String(group.quota / GB)), [group.id, group.quota])
+  const bytes = gbOrNone(text)
+  const save = useAction(async () => {
+    await api('PUT', `/admin/groups/${group.id}/quota`, { quota: bytes })
+    toast('Saved')
+    onSaved()
+  })
+  return (
+    <>
+      <form className="inline-form" onSubmit={(e) => { e.preventDefault(); if (!Number.isNaN(bytes)) void save.run() }}>
+        <Field label="Quota (GB)" inputMode="decimal" placeholder="None" value={text} onChange={(e) => setText(e.target.value)}
+          aria-invalid={Number.isNaN(bytes) || undefined} />
+        <Button type="submit" busy={save.busy} disabled={Number.isNaN(bytes) || bytes === group.quota}>Save</Button>
+      </form>
+      <ErrorText error={save.error} />
+    </>
   )
 }
 
@@ -429,7 +649,8 @@ function QuotaSetting({ user, onSave }: { user: User; onSave: (quota: number) =>
 // size and quota. Team folders became spaces, so this replaced the Team
 // folders page. A space opens to its quotas, Add manager (for a space
 // whose managers have gone; a team folder's space starts with none) and,
-// for a space that is no team's, Delete.
+// for a space that is no team's, Delete. Below the list: comment
+// moderation and the comments held for review (Moderation.tsx).
 export function Spaces() {
   const { data, reload } = useData(() => api<Schemas['AdminSpacesOutputBody']>('GET', '/admin/spaces'))
   const [open, setOpen] = useState<Schemas['AdminSpace'] | null>(null)
@@ -455,6 +676,7 @@ export function Spaces() {
         </ul>
       )}
       <SpaceDialog space={open} onClose={() => setOpen(null)} onSaved={(close) => { if (close) setOpen(null); void reload() }} />
+      <Moderation />
     </div>
   )
 }
@@ -665,12 +887,12 @@ function InviteDialog({ open, groups, groupsOnly, onClose, onSent }: { open: boo
   return (
     <Dialog open={open} title="Invite" onClose={onClose}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); void send.run() }}>
-        <Field label="Email" type="email" required maxLength={254} autoCapitalize="none" spellCheck={false} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoFocus />
-        <Field label="Name" maxLength={128} value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} />
-        {groups.length > 0 && <GroupPicker groups={groups} value={f.groupIds} onChange={(groupIds) => setF({ ...f, groupIds })} />}
+        <Field label="Email" type="email" required maxLength={254} autoCapitalize="none" spellCheck={false} value={f.email} onChange={(e) => setF((x) => ({ ...x, email: e.target.value }))} autoFocus />
+        <Field label="Name" maxLength={128} value={f.displayName} onChange={(e) => setF((x) => ({ ...x, displayName: e.target.value }))} />
+        {groups.length > 0 && <GroupPicker groups={groups} value={f.groupIds} onChange={(groupIds) => setF((x) => ({ ...x, groupIds }))} />}
         <div className="field">
           <label htmlFor="invite-days">Valid for</label>
-          <select id="invite-days" value={f.days} onChange={(e) => setF({ ...f, days: Number(e.target.value) })}>
+          <select id="invite-days" value={f.days} onChange={(e) => setF((x) => ({ ...x, days: Number(e.target.value) }))}>
             {INVITE_DAYS.map((d) => <option key={d} value={d}>{d === 1 ? '1 day' : `${d} days`}</option>)}
           </select>
         </div>
@@ -703,6 +925,7 @@ function policySummary(p: Schemas['Policy']) {
   if (p.mailMode === 'domains') parts.push(`Mail: ${(p.mailDomains ?? []).join(', ')}`)
   if (p.noLinks) parts.push('No public links')
   else {
+    if (p.noPublish) parts.push('No publishing to the web')
     if (p.linkPassword) parts.push('Links need a password')
     if (p.linkDays) parts.push(`Links end within ${p.linkDays} ${p.linkDays === 1 ? 'day' : 'days'}`)
   }
@@ -800,7 +1023,7 @@ function PolicyDialog({ open, groups, models, taken, onClose, onSaved }: { open:
   const choices = [{ id: 0, name: 'Everyone' }, ...groups].filter((g) => !taken.includes(g.id))
   const blank = { group: 0, twoFactor: true, graceSignins: 3, graceDays: 14, idleMinutes: 0, maxHours: 0, ssoOnly: false,
     mailMode: '' as NonNullable<Schemas['Policy']['mailMode']>, mailDomains: '', e2ee: '' as NonNullable<Schemas['Policy']['e2ee']>,
-    noLinks: false, linkPassword: false, linkDays: 0, noGuests: false, noFederation: false, auditReads: false, keepDays: 0,
+    noLinks: false, noPublish: false, linkPassword: false, linkDays: 0, noGuests: false, noFederation: false, auditReads: false, keepDays: 0,
     watermarkLinks: false, watermarkViews: false, watermarkOffice: false,
     copilotOff: false, aiModels: [] as string[], noWebSearch: false, aiOffAreas: [] as NonNullable<Schemas['Policy']['aiOffAreas']> }
   const [f, setF] = useState(blank)
@@ -820,7 +1043,7 @@ function PolicyDialog({ open, groups, models, taken, onClose, onSaved }: { open:
     if (existing) setF({ group: existing.groupId, twoFactor: existing.twoFactor, graceSignins: existing.graceSignins, graceDays: existing.graceDays,
       idleMinutes: existing.idleMinutes ?? 0, maxHours: existing.maxHours ?? 0, ssoOnly: existing.ssoOnly ?? false,
       mailMode: existing.mailMode ?? '', mailDomains: (existing.mailDomains ?? []).join(', '), e2ee: existing.e2ee ?? '',
-      noLinks: existing.noLinks ?? false, linkPassword: existing.linkPassword ?? false, linkDays: existing.linkDays ?? 0,
+      noLinks: existing.noLinks ?? false, noPublish: existing.noPublish ?? false, linkPassword: existing.linkPassword ?? false, linkDays: existing.linkDays ?? 0,
       noGuests: existing.noGuests ?? false, noFederation: existing.noFederation ?? false, auditReads: existing.auditReads ?? false,
       keepDays: existing.keepDays ?? 0, copilotOff: existing.copilotOff ?? false, aiModels: existing.aiModels ?? [],
       noWebSearch: existing.noWebSearch ?? false, aiOffAreas: existing.aiOffAreas ?? [],
@@ -883,6 +1106,11 @@ function PolicyDialog({ open, groups, models, taken, onClose, onSaved }: { open:
         </div>
         {!f.noLinks && (
           <>
+            {/* Spaces published to the web (internal/spaces publish.go). */}
+            <div className="setting">
+              <span className="setting-label">Publish to the web</span>
+              <Switch label="Publish to the web" checked={!f.noPublish} onChange={(on) => setF({ ...f, noPublish: !on })} />
+            </div>
             <div className="setting">
               <span className="setting-label">Links need a password</span>
               <Switch label="Links need a password" checked={f.linkPassword} onChange={(linkPassword) => setF({ ...f, linkPassword })} />

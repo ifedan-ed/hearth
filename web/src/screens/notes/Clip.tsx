@@ -41,7 +41,7 @@ export function ClipScreen() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   useEffect(() => {
-    document.title = 'Clip to Notes - Hearth'
+    document.title = 'Clip to Notes - Hearth Suite'
     if (location.hash) history.replaceState(history.state, '', location.pathname)
     napi.notebooks().then((b) => {
       setBooks(b)

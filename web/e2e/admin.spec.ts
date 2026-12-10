@@ -105,6 +105,7 @@ test('spaces and quotas', async ({ page, baseURL }, info) => {
   await page.getByLabel('Search users').fill(member)
   await page.getByRole('button', { name: new RegExp(member) }).click()
   const ud = page.getByRole('dialog', { name: 'Tina Folder' })
+  await ud.getByLabel('Quota', { exact: true }).selectOption('own')
   await ud.getByLabel('Quota in GB').fill('2')
   await ud.getByRole('button', { name: 'Save' }).click()
   await expect(ud.getByLabel('Quota in GB')).toHaveValue('2')

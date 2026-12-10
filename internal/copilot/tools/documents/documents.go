@@ -4,7 +4,8 @@
 // answer, and save_answer saves the last answer as a Markdown file or a
 // PDF (Hearth's Markdown page, internal/docpdf over Typst), each with
 // the sources the answer cites listed at its end. Both are proposals:
-// nothing is written before the person's yes.
+// nothing is written before the person's yes. make_workbook
+// (workbook.go) is a deliverable: a new file, written at once.
 //
 // The same saving serves the answer's own "Save as" on the web (Save,
 // called by copilot.Service.SaveAnswer): there the person's click is
@@ -49,9 +50,9 @@ type module struct{ Deps }
 // Module is the documents module.
 func Module(d Deps) tool.Module {
 	m := module{d}
-	return tool.Module{Name: "documents", Tools: []*tool.Tool{m.write(), m.saveAnswer()},
-		OnDemand: &tool.OnDemand{Summary: "write Word, Excel or PowerPoint files; save an answer as Markdown or PDF",
-			Hints: []string{"docx", "xlsx", "pptx", "word", "excel", "spreadsheet", "powerpoint", "presentation", "slides", "export"}}}
+	return tool.Module{Name: "documents", Tools: []*tool.Tool{m.write(), m.saveAnswer(), m.workbook()},
+		OnDemand: &tool.OnDemand{Summary: "write Word, Excel or PowerPoint files; make workbooks with formulas; save an answer as Markdown or PDF",
+			Hints: []string{"docx", "xlsx", "pptx", "word", "excel", "spreadsheet", "workbook", "powerpoint", "presentation", "slides", "export"}}}
 }
 
 func (m module) on() bool { return m.Files != nil }
@@ -67,6 +68,7 @@ const maxShown = 4000
 func (m module) write() *tool.Tool {
 	return &tool.Tool{
 		Name:  "write_document",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Write an Office document",
 		Kind:  tool.Action,
 		Description: "Write a Word document (docx), Excel workbook (xlsx: one sheet per Markdown table) or PowerPoint presentation (pptx: a slide per " +
@@ -89,6 +91,7 @@ func (m module) write() *tool.Tool {
 func (m module) saveAnswer() *tool.Tool {
 	return &tool.Tool{
 		Name:  "save_answer",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Save an answer",
 		Kind:  tool.Action,
 		Description: "Save your last answer, as written, with the sources it cites listed at the end, as a Markdown file (md) or a PDF (pdf) " +

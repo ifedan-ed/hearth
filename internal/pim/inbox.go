@@ -90,12 +90,31 @@ func UserOf(r store.User) User {
 	return u
 }
 
-// LocalUser finds an account by email address (scheduling: is this
-// attendee someone here?).
+// LocalUser finds a person here by an address (scheduling: is this
+// attendee or organizer someone here?): their account's address, else
+// their own Hearth Mail mailbox's (one person's only; two holding one
+// address is a mistake in the setup and it is nobody's). The User comes
+// with Mailbox filled.
 func (s *Service) LocalUser(ctx context.Context, email string) (User, bool, error) {
 	r, err := s.q.UserByEmail(ctx, email)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return User{}, false, nil
+		rows, err := s.q.UsersByNativeMailbox(ctx, email)
+		if err != nil {
+			return User{}, false, err
+		}
+		// lower() finds the candidates; only the address itself folded A
+		// to Z counts (a lookalike is another address).
+		var ids []int64
+		for _, r := range rows {
+			if FoldAddress(r.Stored) == FoldAddress(email) {
+				ids = append(ids, r.ID)
+			}
+		}
+		if len(ids) != 1 {
+			return User{}, false, nil
+		}
+		u, err := s.UserByID(ctx, ids[0])
+		return u, err == nil, err
 	}
 	if err != nil {
 		return User{}, false, err
@@ -104,7 +123,27 @@ func (s *Service) LocalUser(ctx context.Context, email string) (User, bool, erro
 	if r.Email != nil {
 		u.Email = *r.Email
 	}
-	return u, true, nil
+	return s.Addressed(ctx, u), true, nil
+}
+
+// Addressed fills in the person's own mailbox address (User.Mailbox)
+// when it is not known yet: one indexed read. Where it cannot be read the
+// person is known by their account's address alone, as before mailboxes.
+func (s *Service) Addressed(ctx context.Context, u User) User {
+	if u.Mailbox != "" || u.ID == 0 {
+		return u
+	}
+	boxes, err := s.q.NativeMailboxOf(ctx, u.ID)
+	if err != nil {
+		if s.log != nil {
+			s.log.WarnContext(ctx, "pim: own mailbox not read", "user", u.ID, "err", err)
+		}
+		return u
+	}
+	if len(boxes) > 0 {
+		u.Mailbox = boxes[0]
+	}
+	return u
 }
 
 // SetTimeZone sets a person's zone ("" for none).

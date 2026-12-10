@@ -65,6 +65,19 @@ func (q *Queries) DeleteNotification(ctx context.Context, arg DeleteNotification
 	return err
 }
 
+const getNotificationPrefs = `-- name: GetNotificationPrefs :one
+SELECT COALESCE((SELECT mail_mentions FROM notification_prefs WHERE user_id = $1), true)::boolean AS mail_mentions
+`
+
+// What a person is told by mail (notification_prefs; no row: the
+// defaults).
+func (q *Queries) GetNotificationPrefs(ctx context.Context, userID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, getNotificationPrefs, userID)
+	var mail_mentions bool
+	err := row.Scan(&mail_mentions)
+	return mail_mentions, err
+}
+
 const listNotifications = `-- name: ListNotifications :many
 SELECT id, user_id, kind, subject, link, created_at, read_at FROM notifications WHERE user_id = $1 ORDER BY id DESC LIMIT $2
 `
@@ -102,16 +115,19 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 	return items, nil
 }
 
-const markAllNotificationsRead = `-- name: MarkAllNotificationsRead :exec
+const markAllNotificationsRead = `-- name: MarkAllNotificationsRead :execrows
 UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL
 `
 
-func (q *Queries) MarkAllNotificationsRead(ctx context.Context, userID int64) error {
-	_, err := q.db.Exec(ctx, markAllNotificationsRead, userID)
-	return err
+func (q *Queries) MarkAllNotificationsRead(ctx context.Context, userID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, markAllNotificationsRead, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const markNotificationRead = `-- name: MarkNotificationRead :exec
+const markNotificationRead = `-- name: MarkNotificationRead :execrows
 UPDATE notifications SET read_at = now() WHERE id = $1 AND user_id = $2 AND read_at IS NULL
 `
 
@@ -120,7 +136,53 @@ type MarkNotificationReadParams struct {
 	UserID int64
 }
 
-func (q *Queries) MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) error {
-	_, err := q.db.Exec(ctx, markNotificationRead, arg.ID, arg.UserID)
+func (q *Queries) MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markNotificationRead, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const mentionMailAddress = `-- name: MentionMailAddress :one
+SELECT u.email::text FROM users u LEFT JOIN notification_prefs p ON p.user_id = u.id
+WHERE u.id = $1 AND u.disabled_at IS NULL AND COALESCE(p.mail_mentions, true) AND COALESCE(u.email, '') <> ''
+`
+
+// The address a mention is mailed to: none when the person switched it
+// off, has no address, or is disabled.
+func (q *Queries) MentionMailAddress(ctx context.Context, id int64) (string, error) {
+	row := q.db.QueryRow(ctx, mentionMailAddress, id)
+	var u_email string
+	err := row.Scan(&u_email)
+	return u_email, err
+}
+
+const notificationMailAddress = `-- name: NotificationMailAddress :one
+SELECT u.email::text FROM users u WHERE u.id = $1 AND u.disabled_at IS NULL AND COALESCE(u.email, '') <> ''
+`
+
+// A person's address for a notification their module mails by its own
+// setting (a form's "Email me each answer"): an account that is on and
+// has one.
+func (q *Queries) NotificationMailAddress(ctx context.Context, id int64) (string, error) {
+	row := q.db.QueryRow(ctx, notificationMailAddress, id)
+	var u_email string
+	err := row.Scan(&u_email)
+	return u_email, err
+}
+
+const setNotificationPrefs = `-- name: SetNotificationPrefs :exec
+INSERT INTO notification_prefs (user_id, mail_mentions) VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET mail_mentions = EXCLUDED.mail_mentions
+`
+
+type SetNotificationPrefsParams struct {
+	UserID       int64
+	MailMentions bool
+}
+
+func (q *Queries) SetNotificationPrefs(ctx context.Context, arg SetNotificationPrefsParams) error {
+	_, err := q.db.Exec(ctx, setNotificationPrefs, arg.UserID, arg.MailMentions)
 	return err
 }

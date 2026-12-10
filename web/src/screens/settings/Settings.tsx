@@ -1,5 +1,5 @@
-// Settings sections of the core: profile, password, two-factor and
-// passkeys, app passwords, sessions and the time zone.
+// Settings sections of the core: profile (with mentions by mail), password, two-factor and
+// passkeys, app passwords (with the phone profile), sessions and the time zone.
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
@@ -8,7 +8,7 @@ import { useUsable } from '../../lib/usable'
 import * as webauthn from '../../lib/webauthn'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
-import { ask, Badge, Button, Copy, Dialog, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import { ask, Badge, Button, Copy, Dialog, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
 import './settings.css'
 import '../../ui/sheet.css'
 
@@ -19,25 +19,73 @@ export function Profile({ boot, setBoot }: ScreenProps) {
   const u = boot.user!
   const [displayName, setDisplayName] = useState(u.displayName)
   const [email, setEmail] = useState(u.email)
+  // A new address is not the account's until the code mailed to it comes
+  // back: pending is that address, while its code is awaited.
+  const [pending, setPending] = useState('')
+  const [code, setCode] = useState('')
   useUsable()
   const save = useAction(async () => {
-    const user = await api<Schemas['User']>('PATCH', '/me/profile', { displayName, email })
+    const { pendingEmail, ...user } = await api<Schemas['OwnProfile']>('PATCH', '/me/profile', { displayName, email })
     setBoot({ ...boot, user })
+    setPending(pendingEmail ?? '')
+    setCode('')
+    if (!pendingEmail) toast('Saved')
+  })
+  const confirm = useAction(async () => {
+    const user = await api<Schemas['User']>('POST', '/me/email/confirm', { code })
+    setBoot({ ...boot, user })
+    setEmail(user.email)
+    setPending('')
     toast('Saved')
   })
   const submit = (e: FormEvent) => {
     e.preventDefault()
     void save.run()
   }
+  const submitCode = (e: FormEvent) => {
+    e.preventDefault()
+    void confirm.run()
+  }
   return (
-    <form className="stack narrow" onSubmit={submit}>
-      {/* The username cannot change: shown as text, not as a field one cannot type in. */}
-      <div className="field"><span className="field-name">Username</span><span className="field-value">{u.username}</span></div>
-      <Field label="Display name" maxLength={128} value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" />
-      <Field label="Email" type="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+    <div className="stack narrow">
+      <form className="stack" onSubmit={submit}>
+        {/* The username cannot change: shown as text, not as a field one cannot type in. */}
+        <div className="field"><span className="field-name">Username</span><span className="field-value">{u.username}</span></div>
+        <Field label="Display name" maxLength={128} value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" />
+        {/* Nor can a guest's address: it is what was shared with. */}
+        {u.kind === 'guest'
+          ? <div className="field"><span className="field-name">Email</span><span className="field-value">{u.email}</span></div>
+          : <Field label="Email" type="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />}
+        <ErrorText error={save.error} />
+        <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Save</Button></div>
+      </form>
+      {pending && (
+        <form className="stack" onSubmit={submitCode}>
+          <Field label={`Code sent to ${pending}`} inputMode="numeric" autoComplete="one-time-code" maxLength={6} required autoFocus
+            value={code} onChange={(e) => setCode(e.target.value)} />
+          <ErrorText error={confirm.error} />
+          <div className="actions"><Button kind="primary" type="submit" busy={confirm.busy}>Confirm</Button></div>
+        </form>
+      )}
+      <MentionMail />
+    </div>
+  )
+}
+
+// MentionMail is whether a mention in a comment is mailed as well as
+// shown under the bell (internal/notifications, Prefs); saved at once.
+function MentionMail() {
+  const { data, setData } = useData(() => api<Schemas['NotificationPrefs']>('GET', '/me/notification-prefs'))
+  const save = useAction(async (on: boolean) => setData(await api<Schemas['NotificationPrefs']>('PUT', '/me/notification-prefs', { mailMentions: on })))
+  if (!data) return null
+  return (
+    <>
+      <div className="setting">
+        <span className="setting-label"><strong>Email me mentions</strong></span>
+        <Switch label="Email me mentions" checked={data.mailMentions} disabled={save.busy} onChange={(on) => void save.run(on)} />
+      </div>
       <ErrorText error={save.error} />
-      <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Save</Button></div>
-    </form>
+    </>
   )
 }
 
@@ -61,7 +109,7 @@ export function Password() {
   return (
     <form className="stack narrow" onSubmit={submit}>
       <Field label="Current password" type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
-      <Field label="New password" type="password" autoComplete="new-password" required minLength={10} value={next} onChange={(e) => setNext(e.target.value)} />
+      <Field label="New password" type="password" autoComplete="new-password" required minLength={8} value={next} onChange={(e) => setNext(e.target.value)} />
       <Field label="New password again" type="password" autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)}
         error={mismatch ? 'Does not match' : undefined} />
       <ErrorText error={save.error} />
@@ -131,6 +179,8 @@ export function Security() {
         )}
       </div>
 
+      <KerberosLink />
+
       <div className="setting">
         <div className="setting-label"><Icon name="list" /><span><strong>Backup codes</strong>
           {data.backupCodes.total > 0 && <span className="muted"> {data.backupCodes.unused} of {data.backupCodes.total} left</span>}</span></div>
@@ -155,11 +205,44 @@ export function Security() {
   )
 }
 
-// guessName names a new passkey after the device it was made on.
-function guessName() {
+// KerberosLink is the account's link to the computer's Kerberos sign-in,
+// shown while Kerberos is on: an account Kerberos did not make is reached
+// by a ticket only once it is linked (docs/decisions.md, 2026-12-07). Link
+// is one request the browser answers with its ticket (HTTP Negotiate).
+function KerberosLink() {
+  const { data, reload } = useData(() => api<Schemas['KerberosOwnOutputBody']>('GET', '/me/kerberos-link'))
+  const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); await reload() })
+  if (!data?.on) return null
+  const link = () => act.run(async () => {
+    await api('POST', '/me/kerberos-link')
+    toast('Linked')
+  })
+  const unlink = () => act.run(async () => {
+    if (await ask('Unlink Kerberos? This computer\'s sign-in no longer opens this account.', 'Unlink')) await api('DELETE', '/me/kerberos-link')
+  })
+  return (
+    <div className="setting setting-block">
+      <div className="setting-row">
+        <div className="setting-label"><Icon name="monitor" /><span><strong>Kerberos</strong>
+          {data.link && <span className="muted"> {data.link.principal}</span>}</span></div>
+        {data.link ? <Button onClick={unlink} busy={act.busy}>Unlink</Button> : <Button onClick={link} busy={act.busy}>Link this computer</Button>}
+      </div>
+      <ErrorText error={act.error} />
+    </div>
+  )
+}
+
+// deviceKind is the kind of device this browser runs on, '' when it
+// cannot tell: what a new passkey or a phone profile is named after.
+function deviceKind() {
   const ua = navigator.userAgent
   return /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac'
-    : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : 'Passkey'
+    : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : ''
+}
+
+// guessName names a new passkey after the device it was made on.
+function guessName() {
+  return deviceKind() || 'Passkey'
 }
 
 function TOTPSetup({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: (codes: string[]) => void }) {
@@ -198,13 +281,25 @@ function TOTPSetup({ open, onClose, onDone }: { open: boolean; onClose: () => vo
   )
 }
 
+// What an app password opens, as the server stores it and as the screen
+// names it (internal/auth scope.go).
+const scopeNames: Record<Schemas['AppPassword']['scope'], string> = { dav: 'Files and DAV', mail: 'Mail' }
+
 export function AppPasswords() {
   const { data, reload } = useData(() => api<Schemas['Security']>('GET', '/me/security'))
   const [name, setName] = useState('')
+  const [scope, setScope] = useState<Schemas['AppPassword']['scope']>('dav')
+  // The one mailbox a Mail password opens; '' for every mailbox the
+  // person owns.
+  const [mailbox, setMailbox] = useState('')
   const [made, setMade] = useState<Schemas['NewAppPasswordOutputBody'] | null>(null)
+  const [android, setAndroid] = useState(false)
   const create = useAction(async () => {
-    setMade(await api<Schemas['NewAppPasswordOutputBody']>('POST', '/me/app-passwords', { name }))
+    setMade(await api<Schemas['NewAppPasswordOutputBody']>('POST', '/me/app-passwords', { name, scope, ...(scope === 'mail' && mailbox ? { mailbox } : {}) }))
     setName('')
+    // Back to the usual choice, so the next one is not made for mail unnoticed.
+    setScope('dav')
+    setMailbox('')
     await reload()
   })
   const revoke = useAction(async (a: Schemas['AppPassword']) => {
@@ -214,11 +309,36 @@ export function AppPasswords() {
   })
   useUsable(data !== null)
   const list = data?.appPasswords ?? []
+  const mailboxes = data?.mailboxes ?? []
   return (
     <div className="stack">
+      <PhoneProfile onMade={reload} />
       <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void create.run() }}>
         <Field label="Device name" required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} placeholder="Laptop" />
+        {/* Mail passwords only where one can sign in: the server says so
+            (the channel to Hearth Mail set up, a native mailbox). */}
+        {data?.mailScope && (
+          <div className="field fit">
+            <label htmlFor="ap-scope">For</label>
+            <select id="ap-scope" value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>
+              {Object.entries(scopeNames).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </div>
+        )}
+        {/* With several mailboxes, a Mail password opens them all or one. */}
+        {scope === 'mail' && mailboxes.length > 1 && (
+          <div className="field fit">
+            <label htmlFor="ap-mailbox">Mailbox</label>
+            <select id="ap-mailbox" value={mailbox} onChange={(e) => setMailbox(e.target.value)}>
+              <option value="">All mailboxes</option>
+              {mailboxes.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+          </div>
+        )}
         <Button kind="primary" type="submit" icon="plus" busy={create.busy}>Create</Button>
+        {/* Offered only where a phone can sign in to mail: the server names
+            Hearth Mail's host only then (mailServer, with mailScope). */}
+        {data?.mailServer && <Button type="button" icon="device" onClick={() => setAndroid(true)}>Set up Android</Button>}
       </form>
       <ErrorText error={create.error || revoke.error} />
       {data === null ? <Loading /> : list.length === 0 ? <p className="muted">No app passwords</p> : (
@@ -227,7 +347,7 @@ export function AppPasswords() {
             <li key={a.id}>
               <span className="list-main"><span className="list-icon"><Icon name="key" /></span><span className="list-text">
                 <span className="list-title">{a.name}</span>
-                <span className="muted">{a.lastUsedAt ? `Used ${ago(a.lastUsedAt).toLowerCase()}${a.lastUsedIp ? ' · ' + a.lastUsedIp : ''}` : 'Not used yet'}</span>
+                <span className="muted">{scopeNames[a.scope]}{a.mailbox ? ` · ${a.mailbox}` : ''} · {a.lastUsedAt ? `Used ${ago(a.lastUsedAt).toLowerCase()}${a.lastUsedIp ? ' · ' + a.lastUsedIp : ''}` : 'Not used yet'}</span>
               </span></span>
               <Button kind="ghost" onClick={() => revoke.run(a)}>Revoke</Button>
             </li>
@@ -243,7 +363,119 @@ export function AppPasswords() {
           </div>
         )}
       </Dialog>
+      {data?.mailServer && <AndroidMail open={android} server={data.mailServer} onClose={() => setAndroid(false)} onMade={reload} />}
     </div>
+  )
+}
+
+// profileMax is the most mailboxes one profile carries (the server's
+// mailprov.ProfileMailboxMax and the operation's maxItems).
+const profileMax = 20
+
+// PhoneProfile downloads the phone's configuration profile: contacts and
+// calendars on a new app password, and the chosen Hearth Mail mailboxes
+// as Exchange accounts (the same profile the native app makes). The
+// server offers the mailboxes already ticked; with none offered the
+// download starts at once. Safari on an iPhone then offers to install
+// it. Making one needs a recent password confirmation, which the API
+// client asks for (confirm_required).
+function PhoneProfile({ onMade }: { onMade: () => Promise<void> | void }) {
+  const [boxes, setBoxes] = useState<Schemas['ProfileMailbox'][] | null>(null)
+  const [chosen, setChosen] = useState<Set<number>>(new Set())
+  const make = useAction(async (mailboxes: number[]) => {
+    const r = await api<Schemas['DavProfileOutputBody']>('POST', '/me/dav-profile', { device: deviceKind() || 'Phone', mailboxes })
+    setBoxes(null)
+    // The list first: Safari (WebKit) cancels a request still running
+    // when the page starts a navigation, even one that ends as a
+    // download, so the new app password would not show.
+    await onMade()
+    // The link answers the profile as an attachment: the page stays.
+    location.assign(r.url)
+  })
+  const open = useAction(async () => {
+    const r = await api<Schemas['DavProfileMailboxesOutputBody']>('GET', '/me/dav-profile/mailboxes')
+    if (r.mailboxes.length === 0) return make.run([])
+    setChosen(new Set(r.mailboxes.filter((m) => m.chosen).map((m) => m.id)))
+    setBoxes(r.mailboxes)
+  })
+  const toggle = (id: number, on: boolean) => {
+    const next = new Set(chosen)
+    if (on) next.add(id)
+    else next.delete(id)
+    setChosen(next)
+  }
+  return (
+    <>
+      <div className="setting">
+        <span className="setting-label"><strong>Phone profile</strong></span>
+        <Button icon="download" busy={open.busy || make.busy} onClick={() => void open.run()}>Download</Button>
+      </div>
+      <ErrorText error={open.error || (boxes === null ? make.error : null)} />
+      <Dialog open={boxes !== null} title="Phone profile" onClose={() => setBoxes(null)}>
+        {boxes && (
+          <div className="stack">
+            <div>
+              {boxes.map((m) => (
+                <label key={m.id} className="setting">
+                  <span className="setting-label">{m.address}</span>
+                  <input type="checkbox" className="switch-box" checked={chosen.has(m.id)}
+                    disabled={!chosen.has(m.id) && chosen.size >= profileMax} onChange={(e) => toggle(m.id, e.target.checked)} />
+                </label>
+              ))}
+            </div>
+            <ErrorText error={make.error} />
+            <div className="actions">
+              <Button kind="primary" icon="download" busy={make.busy}
+                onClick={() => void make.run(boxes.filter((m) => chosen.has(m.id)).map((m) => m.id))}>Download</Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
+    </>
+  )
+}
+
+// AndroidMail fills in a phone's own Exchange setup (the Gmail app on
+// Android): the native mailbox's address, Hearth Mail's host and a Mail
+// app password made for that phone. The password is made through the
+// ordinary App passwords route, so it needs a recent password
+// confirmation (the api client asks for it), shows in the list and is
+// revoked there. It is kept only while the dialog is open: closing
+// forgets it, and opening again makes a new one.
+function AndroidMail({ open, server, onClose, onMade }: { open: boolean; server: string; onClose: () => void; onMade: () => Promise<unknown> }) {
+  const [name, setName] = useState('')
+  const [made, setMade] = useState<Schemas['NewAppPasswordOutputBody'] | null>(null)
+  const create = useAction(async () => {
+    setMade(await api<Schemas['NewAppPasswordOutputBody']>('POST', '/me/app-passwords', { name: name.trim() || 'Android', scope: 'mail' }))
+    await onMade()
+  })
+  const close = () => {
+    setMade(null)
+    setName('')
+    create.setError(null)
+    onClose()
+  }
+  return (
+    <Dialog open={open} title="Set up Android" onClose={close}>
+      {made ? (
+        <div className="stack">
+          {/* Each value under the name the phone's setup asks it by. */}
+          {([['Email', made.loginName], ['Server', server], ['Password', made.secret]] as const).map(([label, value]) => (
+            <div className="field" key={label}>
+              <label aria-hidden="true">{label}</label>
+              <Copy value={value} label={label} />
+            </div>
+          ))}
+          <div className="actions"><Button kind="primary" onClick={close}>Done</Button></div>
+        </div>
+      ) : (
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); void create.run() }}>
+          <Field label="Device name" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} placeholder="Android" autoFocus />
+          <ErrorText error={create.error} />
+          <div className="actions"><Button kind="primary" type="submit" busy={create.busy}>Create</Button></div>
+        </form>
+      )}
+    </Dialog>
   )
 }
 

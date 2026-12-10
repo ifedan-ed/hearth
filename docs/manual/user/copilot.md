@@ -28,6 +28,10 @@ You can open the Copilot in two ways:
 The answer is written as it comes, already formatted. Click Stop (or
 press Esc) to end it early; what was written so far is kept.
 
+You can write your next question while an answer is being written. Send
+puts it in a queue, shown above the field, and it is sent as soon as the
+answer ends. Click the cross on it to take it back.
+
 General questions are answered from the model's own knowledge. Your own
 files, mail and the rest are used only when the question is about them,
 for example "my files", "this folder", a file you name or attach, or
@@ -64,14 +68,26 @@ On a computer, point at a number to preview its source.
 
 ## Seeing what the Copilot did
 
-One quiet line above the answer says what the Copilot did on the way,
-such as "Searched files, read 4 documents · 12 s". While an answer is
-written, the line shows the step under way. Click it to see the full list
-of thoughts and steps. A step that failed is listed there, not in the
-line, unless the whole answer failed.
+While the Copilot works, one line under your question shows what it is
+doing, such as "Searching the web for train times". When the answer is
+ready, it takes the place of that line.
+
+To see the steps the Copilot took:
+
+1. Click the line while it works, or Summary under the answer.
+2. The Summary lists each step, such as "Searched the web" with what was
+   searched, and each thought.
+
+Things it made, such as a chart or a page, appear as one card in the
+chat and are saved as new files in the Copilot folder of your files, or
+in the folder you named.
+
+> Note: If you switch Files off under Uses in Settings > Copilot, what
+> the Copilot makes stays in the chat, and its card has Save to Files
+> instead of Show in Files.
 
 To choose how the steps appear, go to Settings > Copilot and set Show
-steps to Collapsed (the default), Expanded or Hidden.
+steps to Summary (the default), Listed (above each answer) or Hidden.
 
 ## Attaching files
 
@@ -82,7 +98,8 @@ kept in a "Copilot uploads" folder in your files.
 Long documents and books are read in parts. You can ask about a whole
 book or a long PDF ("summarise chapter 12 of ...") by naming it,
 attaching it, or asking from beside it in the reader or the PDF
-workspace.
+workspace. With a model that can see pictures, the Copilot also looks at
+the pictures on the pages it reads.
 
 > Note: Pictures go only to models that can see pictures. The composer
 > tells you before sending if the chosen one cannot.
@@ -91,14 +108,22 @@ workspace.
 
 The Copilot can prepare actions for you: a mail draft or a reply, an
 event or an invitation answer, a task, a contact, a note page, a new or
-changed text file, renaming, moving, sharing or deleting files, filling
-in a PDF form, sending a PDF for signing, writing a space page or list
-item, changing a Deck card, and more.
+changed text file of any kind (Markdown, plain text, HTML, CSS, code in
+any language, CSV, JSON, SVG, LaTeX), renaming, moving, sharing or
+deleting files, filling in a PDF form, sending a PDF for signing,
+writing a space page or list item, changing a Deck card, and more.
 
 Each one appears as a card that shows exactly what will happen, with
 every recipient and the whole message for mail. Click Confirm to do it,
 as you, or Decline. Recipients who are not in your contacts are pointed
 out.
+
+A new message, a reply and a forward can each carry files from Files:
+name them in your request ("reply to Sam's message and attach my CV").
+The card lists the attachments by name. A reply stays in its
+conversation, with the original quoted below your words, and a forward
+keeps the attachments the message already had. Files too large for
+mail are refused; share them with a link instead.
 
 > Note: If someone else changed the same thing in the meantime, the
 > action is refused rather than written over their change.
@@ -109,12 +134,28 @@ out.
   appears within seconds, then each slide. Ask for changes in the chat
   ("make slide 4 a timeline", "take out slide 6"). Click Save to Files,
   then Open in Office, or Download.
+- Workbooks: "make a budget for my trip as a spreadsheet" makes an Excel
+  workbook with sheets and formulas and saves it in your Copilot folder.
 - Reports: "write a report on ..." makes a Word document with numbered
   headings, tables, figures and references.
 - Infographics: "make an infographic of ..." makes a poster you can save
   as a PNG.
-- Figures: charts, flowcharts, timelines and concept maps are drawn in
-  the chat and saved to Files after you confirm.
+- Figures: charts (pies, histograms and heat maps among them),
+  flowcharts, timelines, Gantt charts, sequence diagrams and concept maps
+  are drawn in the chat and saved as SVG files in your Copilot folder. Ask for a PNG
+  or another folder, and confirm.
+- Charts from your data: "chart sales by region from /Reports/sales.csv"
+  draws a chart from a CSV or TSV file, or from a sheet of an Excel or
+  OpenDocument spreadsheet ("from the Sales sheet of budget.xlsx") and saves it as an SVG file in
+  your Copilot folder. The numbers are read from the file itself; rows
+  with the same category can be summed, averaged or counted.
+- Interactive pages: "make a quiz on ...", "make a loan calculator" or
+  "make a simulation of ..." makes a page that works in the chat and is
+  saved as an HTML file in your Copilot folder. Ask for changes in the
+  chat; each change is saved over that file, and the earlier page stays
+  in the chat and as a version of the file. Under the
+  page, Show in Files opens its folder, Open shows the page on its own
+  in a new tab, and Download saves it to your device.
 - Pictures: with a model that sees pictures, the Copilot can look at a
   picture in your files and crop, resize, rotate or adjust it after you
   confirm. If your organisation chose an image model and you turn on
@@ -122,6 +163,11 @@ out.
 
 Click a picture in a chat to see it larger, download it, or save it to
 Files.
+
+> Note: A page made by the Copilot, like an HTML file in Files, runs on
+> its own, apart from Hearth: it cannot see your files, your account or
+> anything else in Hearth, and it cannot reach the internet. Pictures
+> and fonts it needs are part of the page.
 
 ### Saving an answer
 
@@ -135,6 +181,12 @@ When your organisation has turned on web search, the Copilot searches
 the web for things that change, such as news and prices, and cites each
 page with its link. A page you name is read even with web search off.
 It can also search PubMed and open full texts of research papers.
+
+Pages at addresses you wrote in the chat, or that a web search listed,
+are read straight away. Before reading a page at any other address the
+Copilot shows you the whole address and waits for Confirm or Decline.
+Text inside a mail, a file or a page can ask the Copilot to open an
+address with your data in it; check the address before you confirm.
 
 You can switch web search off for yourself in Settings > Copilot.
 
@@ -172,8 +224,43 @@ Chats are kept. In the history, each chat's menu has Rename, Pin, Move
 to folder, Archive, Share link and Delete (with Undo). Search chats
 looks through your own questions and answers.
 
+A new chat is named a little after its first answer, and its name
+follows the conversation: as it moves to a new subject, the chat is
+renamed a little after an answer, and the history and the chat's
+heading change by themselves. A chat you renamed keeps your name.
+
 Share link makes a link that anyone signed in to your Hearth can read.
 Nobody else can continue the chat. Choose Stop sharing to end it.
+
+## Working in projects
+
+A chat folder can be a project: instructions and files that every chat
+in it is given, such as "Use metric units" and your garden plan.
+
+1. In the history, open a folder's menu and choose Project.
+2. Write the instructions, and click Add files to choose files.
+3. Click Save.
+
+To start a chat in the project, choose New chat in the folder's menu.
+Chats in a folder inside the project are given its instructions too.
+The Copilot reads a project file when a question needs it.
+
+> Note: A file in a folder encrypted end to end cannot be added to a
+> project, because the Copilot cannot read it.
+
+## Instructions and memory
+
+Your instructions are given to the Copilot in every chat, such as the
+language to answer in or what you do.
+
+The Copilot can also remember things between chats. Ask it to remember
+something ("remember that I prefer short answers") or to forget it. Its
+memory is shown in Settings > Copilot, where you can change or empty it.
+
+When you ask it to remember something, it does so straight away. If it
+has just read a file, a message or a web page in the same answer, it
+shows you what the memory would say and waits for Confirm or Decline,
+so nothing written in what it read is remembered without you.
 
 ## Changing your Copilot settings
 
@@ -183,10 +270,30 @@ Go to Settings > Copilot:
 - Make pictures, and the Image model it uses, when your organisation
   offers one.
 - Web search: on or off for you.
-- Show steps: Collapsed, Expanded or Hidden.
+- Show steps: Summary, Listed or Hidden.
+- Instructions: what the Copilot should know or do in every chat. Click
+  Save to keep them.
+- Use memory: whether the Copilot remembers things between chats.
+  Memory: what it remembers; change it and click Save, or empty it.
 - Read answers aloud and Voice: the voice for Read aloud.
 - Uses: whether the Copilot may use your Mail, Files, Calendar, contacts
   and tasks, and Notes. Each is on until you switch it off.
+- Draft replies to new mail: see "Replies waiting in Drafts" below. Off
+  until you switch it on.
+
+### Replies waiting in Drafts
+
+With Draft replies to new mail on, the Copilot reads each new message
+that reaches your inbox. When it needs an answer from you, a short reply
+waits in Drafts, addressed to the sender and in the same conversation,
+when you open the message. Newsletters, notifications, mailing lists and
+mail from no-reply addresses get none.
+
+Nothing is sent: open the draft, change what you want and send it, or
+delete it. Where the Copilot cannot know something, such as a time, it
+leaves a gap in square brackets for you to fill.
+
+> Note: Only mail that arrives after you switch it on gets a draft.
 
 Each change applies from your next question.
 

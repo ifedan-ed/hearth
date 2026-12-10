@@ -262,6 +262,15 @@ test('tables on a phone: cards, the record, a new row', async ({ page, baseURL }
   await page.goto(`/tables/${t.id}`)
   const cards = page.getByRole('grid', { name: 'Office moves rows' })
   await expect(cards.getByRole('row')).toHaveCount(2)
+  // The bar: the search as wide as it can be beside Filter and the
+  // menu (five icons cut it to "Sea"); Sort, Share and Select lead the
+  // menu.
+  expect((await page.getByLabel('Search the table').boundingBox())!.width).toBeGreaterThan(160)
+  await page.getByRole('button', { name: 'Table menu' }).click()
+  for (const item of ['Sort', 'Share', 'Select']) await expect(page.getByRole('menuitem', { name: item, exact: true })).toBeVisible()
+  await page.getByRole('menuitem', { name: 'Sort', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Sort' })).toBeVisible()
+  await page.keyboard.press('Escape')
   await shot(page, info, 'tables-phone-01-cards')
   await cards.getByRole('row').filter({ hasText: 'Meeting room' }).click()
   const sheet = page.getByRole('dialog', { name: 'Meeting room' })
@@ -338,7 +347,7 @@ test('tables speed: scrolling 50,000 rows', async ({ page, browser, baseURL, bro
   await throttle(page, 1)
   console.log(`tables scroll: main-thread CPU per frame median ${median(perFrame).toFixed(1)} ms, at 4x throttle ${median(slow).toFixed(1)} ms`)
   // Budget: under 8 ms a frame, 16 ms at 4x (phase-8a.md). Met at 1x
-  // (5.2 to 5.5 ms on the Dell, 2026-11-28, from 14.9). At 4x a known
+  // (5.2 to 5.5 ms on the test machine, 2026-11-28, from 14.9). At 4x a known
   // miss held to its figure (19.7 to 25.1 ms, from 49.4): what is left is
   // the browser's layout, paint and compositing of the eleven rows a
   // 400 px frame brings in (performance.md, "The grid's scroll"; todo.md).

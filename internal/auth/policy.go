@@ -2,10 +2,7 @@ package auth
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
-	"fmt"
-	"math/big"
 	"strconv"
 	"strings"
 	"time"
@@ -82,7 +79,7 @@ func (s *Service) gate(ctx context.Context, q *store.Queries, row store.User, me
 		return false, nil, eff, nil
 	}
 	met, err := s.policyMet(ctx, q, row, eff)
-	met = met || method == session.SigninSSOMFA
+	met = met || method == session.SigninSSOMFA || method == session.SigninKerberosStrong
 	if err != nil {
 		return false, nil, eff, err
 	}
@@ -234,7 +231,7 @@ func (s *Service) SetupConfirmTOTP(ctx context.Context, c Client, sess *session.
 	if err != nil {
 		return Result{}, nil, err
 	}
-	res, err := s.signIn(ctx, c, row, session.SigninPasswordTOTP, sess)
+	res, err := s.signIn(ctx, c, row, sess.WithSecond(MethodTOTP), sess)
 	return res, codes, err
 }
 
@@ -267,7 +264,7 @@ func (s *Service) SetupFinishPasskey(ctx context.Context, c Client, sess *sessio
 	}); err != nil {
 		return Result{}, nil, err
 	}
-	res, err := s.signIn(ctx, c, row, session.SigninPasswordPasskey, sess)
+	res, err := s.signIn(ctx, c, row, sess.WithSecond(MethodPasskey), sess)
 	return res, codes, err
 }
 
@@ -281,7 +278,9 @@ func (s *Service) SendMailCode(ctx context.Context, sess *session.Session) error
 		return err
 	}
 	switch {
-	case sess.State == session.Pending && !emailCodeOn(row):
+	case sess.State == session.Pending && (!emailCodeOn(row) || sess.Method == session.SigninEmailCode):
+		// Also after a first step that was a mailed code already
+		// (secondAfter): a second one proves nothing more.
 		return errNotAllowed
 	case sess.State == session.Setup:
 		if err := s.allowedHere(ctx, row, orgpolicy.MethodEmailCode); err != nil {
@@ -302,11 +301,10 @@ func (s *Service) SendMailCode(ctx context.Context, sess *session.Session) error
 	case err != nil:
 		return err
 	}
-	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	code, err := mailedCode()
 	if err != nil {
 		return err
 	}
-	code := fmt.Sprintf("%06d", n.Int64())
 	// Bound to the session that asked: a code mailed for one sign-in
 	// never completes another.
 	if err := s.kv.Do(ctx, s.kv.B().Hset().Key(mailCodeKey(row.ID)).FieldValue().FieldValue("hash", hashCode(code)).FieldValue("sess", sess.ID).Build()).Error(); err != nil {
@@ -360,13 +358,14 @@ func (s *Service) MailCode(ctx context.Context, c Client, pending *session.Sessi
 	if err != nil {
 		return Result{}, err
 	}
-	if pending.State != session.Pending || !emailCodeOn(row) {
+	if pending.State != session.Pending || !emailCodeOn(row) || pending.Method == session.SigninEmailCode {
 		return Result{}, errMailCode
 	}
 	if err := s.takeMailCode(ctx, c, pending, row, code); err != nil {
 		return Result{}, err
 	}
-	return s.signIn(ctx, c, row, session.SigninPasswordEmailCode, pending)
+	// "password+email_code", or "kerberos+email_code" after a ticket.
+	return s.signIn(ctx, c, row, pending.WithSecond(MethodEmailCode), pending)
 }
 
 // SetupMailCode proves the address with the code mailed to it, turns
@@ -392,7 +391,13 @@ func (s *Service) SetupMailCode(ctx context.Context, c Client, sess *session.Ses
 	if row, err = s.user(ctx, row.ID); err != nil {
 		return Result{}, err
 	}
-	return s.signIn(ctx, c, row, session.SigninPasswordEmailCode, sess)
+	// Set up after a sign-in that was a mailed code already: that code
+	// is the sign-in (secondAfter).
+	method := sess.WithSecond(MethodEmailCode)
+	if sess.Method == session.SigninEmailCode {
+		method = session.SigninEmailCode
+	}
+	return s.signIn(ctx, c, row, method, sess)
 }
 
 // MailOn says whether mail is set up, so codes can be mailed.

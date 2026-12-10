@@ -32,6 +32,11 @@ test('Help: from the account menu, the user guide, links, search; no admin guide
   const nav = page.getByRole('navigation', { name: 'Help' })
   await expect(nav.getByRole('group', { name: 'User guide' })).toBeVisible()
   await expect(nav.getByRole('group', { name: 'Administration guide' })).toHaveCount(0)
+  // The guide's first page is its introduction: the pages are listed in
+  // the navigation only, never a second time in the page.
+  await expect(nav.getByRole('link', { name: 'Introduction' })).toBeVisible()
+  await expect(page.locator('.help-doc a[href*="/help/user/"]')).toHaveCount(0)
+  await page.screenshot({ path: `screenshots/${info.project.name}/help-introduction.png` })
 
   // A page from the navigation, then a link inside it to another page.
   await nav.getByRole('link', { name: 'Getting started' }).click()
@@ -43,8 +48,8 @@ test('Help: from the account menu, the user guide, links, search; no admin guide
   await expect(page.getByRole('heading', { level: 1, name: 'Files' })).toBeVisible()
 
   // A link to a heading lands on it.
-  await page.goto('/help/user/getting-started#passkeys')
-  await expect(page.locator('#user-content-passkeys')).toBeInViewport()
+  await page.goto('/help/user/getting-started#using-passkeys')
+  await expect(page.locator('#user-content-using-passkeys')).toBeInViewport()
 
   // The admin guide is not there for someone who is not an admin.
   await page.goto('/help/admin/install')

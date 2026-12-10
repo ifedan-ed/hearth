@@ -15,12 +15,13 @@ import (
 // Recognise text (decisions.md, "Text recognition on PP-OCR"): the PDF
 // engine draws each page as its own Recognize Text would (ocr_render: a
 // scan at its own resolution, at most 300 dpi; pages with text of their
-// own left alone unless forced), the recognition helper reads the
-// drawings (internal/ocrengine: PP-OCRv6, columns in reading order,
-// tilted lines along their slant), and the engine lays the words it
-// found as the invisible text layer (ocr_add_words: one undoable step,
-// an incremental save). The helper is the same one the content index
-// reads scans with.
+// own left alone unless forced), the reader OCR_PROVIDER names reads the
+// drawings (the helper, internal/ocrengine: PP-OCRv6, columns in reading
+// order, tilted lines along their slant; or Google Vision or Mistral OCR,
+// internal/ocrcloud), and the engine lays the words it found as the
+// invisible text layer (ocr_add_words: one undoable step, an incremental
+// save). The content index reads scans with the same reader. Mistral's
+// text has no word boxes: a page's text is one word over the page.
 
 // ocrBatch is how many pages are drawn and read in one engine run and
 // one helper process: the models load once per batch (about half a
@@ -45,12 +46,21 @@ type PDFOCRResult struct {
 // and the recognition helper.
 func (s *Service) OCRReady() bool { return s.Enabled() && s.ocr != nil }
 
+// OCRPlaced says whether Recognise text lays each word at its place, so
+// places to sign can be found on a recognised scan (ocrengine.Reader
+// Placed: the helper and Google Vision do, Mistral OCR does not).
+func (s *Service) OCRPlaced() bool { return s.OCRReady() && s.ocr.Placed() }
+
 // OCR recognises the text of scanned pages and lays it invisibly over
 // them (the pictures stay as they are), so the PDF can be searched and
 // its text selected. Pages with text are skipped unless force.
 //
 // The text layer changes the pages, so on a signed PDF it is refused with
 // breaks_signatures unless breakSignatures says the person agreed.
+//
+// It is the body of a background job (internal/pdfneeds, kind pdf.ocr),
+// never of a request: a long scan takes minutes. The request checks
+// first with CanRecognise and queues.
 func (s *Service) OCR(ctx context.Context, u files.User, id int64, etag string, force, breakSignatures bool) (PDFOCRResult, error) {
 	if !s.OCRReady() {
 		return PDFOCRResult{}, fault.New(503, "ocr_off", "Text recognition is not set up on this server")
@@ -87,6 +97,41 @@ func (s *Service) OCR(ctx context.Context, u files.User, id int64, etag string, 
 	}
 	out.Saved, out.Doc = true, s.doc(ctx, u, saved)
 	return out, nil
+}
+
+// CanRecognise checks, before Recognise text is queued, what the person
+// can act on at once: recognition set up, the file a PDF they may change
+// at etag, not a dynamic XFA form, and, unless breakSignatures, not
+// signed (breaks_signatures, which the workspace asks about and sends
+// again). A short engine run that reads the signatures and the form
+// type; it recognises nothing. The job checks it all again when it runs.
+func (s *Service) CanRecognise(ctx context.Context, u files.User, id int64, etag string, breakSignatures bool) error {
+	if !s.OCRReady() {
+		return fault.New(503, "ocr_off", "Text recognition is not set up on this server")
+	}
+	n, err := s.editable(ctx, u, id, etag)
+	if err != nil {
+		return err
+	}
+	j, err := s.job()
+	if err != nil {
+		return err
+	}
+	defer j.Close()
+	if err := s.stage(ctx, u, j, n, "in.pdf"); err != nil {
+		return err
+	}
+	info, err := run(ctx, j, step("doc_open", map[string]any{"path": "in.pdf"}), step("sign_list", map[string]any{"doc": 1}), infoStep())
+	if err != nil {
+		return err
+	}
+	if err := xfaRefusal(info, 2); err != nil {
+		return err
+	}
+	if breakSignatures {
+		return nil
+	}
+	return signedRefusal(info)
 }
 
 // ocrRun is what recogniseJob did.
@@ -126,7 +171,7 @@ type ocrWord struct {
 // recogniseJob reads in.pdf's pages in the job with the model and writes
 // out.pdf with the words laid on them. beforeWrite, when there are words,
 // may refuse the write (a signed PDF) from the first run's report.
-func recogniseJob(ctx context.Context, j *pdfengine.Job, ocr *ocrengine.Engine, model ocrengine.Model, force bool,
+func recogniseJob(ctx context.Context, j *pdfengine.Job, ocr ocrengine.Reader, model ocrengine.Model, force bool,
 	beforeWrite func(info *pdfengine.Report) error) (ocrRun, error) {
 	info, err := run(ctx, j, step("doc_open", map[string]any{"path": "in.pdf"}), step("sign_list", map[string]any{"doc": 1}), infoStep())
 	if err != nil {
@@ -187,7 +232,7 @@ func recogniseJob(ctx context.Context, j *pdfengine.Job, ocr *ocrengine.Engine, 
 // readBatch draws pages first to last (1-based) and reads them. A page
 // the engine leaves alone (it has text of its own) comes back with no
 // size; a page the helper cannot read, with no lines.
-func readBatch(ctx context.Context, j *pdfengine.Job, ocr *ocrengine.Engine, model ocrengine.Model, force bool, first, last int) ([]ocrPage, error) {
+func readBatch(ctx context.Context, j *pdfengine.Job, ocr ocrengine.Reader, model ocrengine.Model, force bool, first, last int) ([]ocrPage, error) {
 	steps := []pdfengine.Step{step("doc_open", map[string]any{"path": "in.pdf"})}
 	for p := first; p <= last; p++ {
 		steps = append(steps, pdfengine.Step{Tool: "ocr_render", Args: map[string]any{"doc": 1, "page": p, "force_ocr": force},

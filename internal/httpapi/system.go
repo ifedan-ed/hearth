@@ -18,8 +18,9 @@ type mailServerOutput struct {
 	Body struct {
 		// Configured: MAIL_* is set; without it Hearth sends no mail
 		// (invitations, sign-in codes, shares by mail, the summary).
-		Configured bool          `json:"configured"`
-		Settings   mail.Settings `json:"settings"`
+		Configured bool `json:"configured"`
+		// Settings are absent when it is not.
+		Settings *mail.Settings `json:"settings,omitempty"`
 		// To is the test's default address: the admin's own, or "".
 		To string `json:"to"`
 	}
@@ -45,7 +46,7 @@ var (
 // settings stay with the deployment"), and a test message that shows
 // the server's own answer.
 func (s *Server) registerSystem() {
-	tags := []string{"Admin"}
+	tags := []string{"Administration"}
 	register(s, huma.Operation{OperationID: "admin-system", Method: http.MethodGet, Path: "/admin/system", Tags: tags,
 		Summary: "The server and Hearth now and over the last hour"}, Admin,
 		func(ctx context.Context, _ *struct{}) (*systemOutput, error) {
@@ -57,7 +58,9 @@ func (s *Server) registerSystem() {
 		Summary: "The outgoing mail's settings (read-only: set at deploy)"}, Admin,
 		func(ctx context.Context, _ *struct{}) (*mailServerOutput, error) {
 			out := &mailServerOutput{}
-			out.Body.Settings, out.Body.Configured = s.mailer.Settings()
+			if set, ok := s.mailer.Settings(); ok {
+				out.Body.Settings, out.Body.Configured = &set, true
+			}
 			if e := principal(ctx).User.Email; e != nil {
 				out.Body.To = *e
 			}

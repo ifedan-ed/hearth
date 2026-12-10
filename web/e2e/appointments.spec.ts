@@ -65,6 +65,15 @@ test('booking pages: set up, book from another zone, move, cancel', async ({ pag
   await page.getByLabel('Name', { exact: true }).fill('Consultation')
   await page.getByRole('button', { name: '1 h', exact: true }).click()
   await page.getByLabel('Location').fill('Room 4, Main building')
+  // A video link to another service instead of a Talk meeting: the
+  // meeting (on by default where Talk is) goes off first, and only then
+  // is there a Video link to type.
+  const meeting = page.getByRole('switch', { name: 'Talk meeting for each booking' })
+  if (await meeting.count()) {
+    await expect(meeting).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByLabel('Video link')).toHaveCount(0)
+    await meeting.click()
+  }
   await page.getByLabel('Video link').fill('https://meet.jit.si/hearth-e2e')
   await page.getByRole('button', { name: 'Add question' }).click()
   await page.getByLabel('Question 1').fill('What would you like to discuss?')

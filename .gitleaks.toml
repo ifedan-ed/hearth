@@ -24,6 +24,8 @@ paths = [
   # fingerprint (public: Hearth serves it in assetlinks.json); a made-up
   # bad NCBI key; the alphabets tokens are drawn from; a comment naming
   # the master key.
+  # The mail channel's test key, a made-up hex string (its door tests).
+  '''(^|/)internal/mailchannel/mailchannel_test\.go$''',
   '''(^|/)internal/auth/totp/totp_test\.go$''',
   '''(^|/)internal/nativeapp/nativeapp_test\.go$''',
   '''(^|/)internal/references/references(_test)?\.go$''',

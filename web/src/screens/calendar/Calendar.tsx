@@ -276,7 +276,7 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
     setEditing({ kind: 'new', start: s, end: s + 3600_000, allDay: false })
   }, [view, day, todayDay, tz])
 
-  // Keyboard shortcuts, as Nextcloud's calendar has them.
+  // Keyboard shortcuts: m, a and d for month, agenda and day.
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || editing || scopeAsk) return
@@ -294,7 +294,7 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
   }, [view, day, todayDay, editing, scopeAsk, go, step, newEvent])
 
   useEffect(() => {
-    document.title = 'Calendar - Hearth'
+    document.title = 'Calendar - Hearth Suite'
   }, [])
 
   const title = useMemo(() => {

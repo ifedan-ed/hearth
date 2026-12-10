@@ -77,9 +77,19 @@ const (
 	// (internal/auth webticket.go); 256 random bits, so, as a passkey,
 	// counted against the network only.
 	WebTicket = "web_ticket"
+	// AppHandoff: the code an app session gives another app on the same
+	// device (internal/auth handoff.go); 256 random bits, counted against
+	// the network only.
+	AppHandoff = "app_handoff"
 	// Invite: an invitation's link (internal/users invites.go), 256
 	// random bits too, counted against the network only.
 	Invite = "invite"
+	// Reset: a password reset's link (internal/auth reset.go), and
+	// Signup: the link confirming an account somebody asked for
+	// (internal/users signup.go): 256 random bits each, counted against
+	// the network only.
+	Reset  = "reset"
+	Signup = "signup"
 	// SSO: the organisation's sign-in's round trip (its state), link
 	// ticket and the app's code (internal/sso), 256 random bits each,
 	// counted against the network only.
@@ -91,6 +101,11 @@ const (
 	// SCIM: the directory's provisioning token (internal/scim), 256
 	// random bits, counted against the network only.
 	SCIM = "scim"
+	// Kerberos: a Negotiate token that fails its check with the keytab
+	// (internal/kerbsignin). A ticket cannot be guessed, so, as a
+	// passkey, counted against the network only; a computer that merely
+	// has no ticket (NTLM, a clock off) is not counted at all.
+	Kerberos = "kerberos"
 )
 
 // Closed is how long a count lives after its last try, and so how long a
@@ -179,6 +194,19 @@ type Counter struct {
 // New makes a Counter with the network ceiling (config.Signin).
 func New(c valkey.Client, perNetwork int, window time.Duration) *Counter {
 	return &Counter{kv: c, perNetwork: int64(perNetwork), window: window, now: time.Now}
+}
+
+// Window is how long a network's wrong tries are counted
+// (SIGNIN_WINDOW_MINUTES).
+func (c *Counter) Window() time.Duration { return c.window }
+
+// NetworkClosed reports whether the network of ip is at its ceiling of
+// wrong tries now: what a refusal (TooMany) was for, when the caller
+// needs to tell a network held back from one secret held back. A
+// failure to ask counts as not closed.
+func (c *Counter) NetworkClosed(ctx context.Context, ip netip.Addr) bool {
+	n, err := c.kv.Do(ctx, c.kv.B().Get().Key(kv.Prefix+"tries-net:"+Network(ip)).Build()).AsInt64()
+	return err == nil && n >= c.perNetwork
 }
 
 // SetClock replaces the clock (tests).
@@ -303,6 +331,15 @@ func (t *Try) Wrong(ctx context.Context, said error) error {
 	return TooMany(d)
 }
 
+// Also marks a try as a second count of an attempt another Try already
+// counts against the network (one secret judged on two counts: the
+// secret's and the account's): its wrong answer adds to its own count
+// only, so the network's ceiling counts the attempt once.
+func (t *Try) Also() *Try {
+	t.net = ""
+	return t
+}
+
 // Right clears this count and its wait. Only this one: the owner signing
 // in on a known device never lifts a stranger's wait, and the reverse.
 func (t *Try) Right(ctx context.Context) {
@@ -327,4 +364,66 @@ func (c *Counter) Forget(ctx context.Context, subject string, kinds ...string) e
 		keys = append(keys, kv.Prefix+"tries:"+k+":"+subject, kv.Prefix+"tries-wait:"+k+":"+subject)
 	}
 	return c.kv.Do(ctx, c.kv.B().Del().Key(keys...).Build()).Error()
+}
+
+// ForgetAll clears every count and wait of a subject (Account(id)), of
+// every kind, the stranger's and each known device's: an admin lifting a
+// person's sign-in waits (Administration, People, "Clear sign-in waits")
+// without the database. It answers how many counts it cleared. A
+// network's count is not the person's and stays; so do the counts of
+// wrong app passwords, which are kept per secret (a right one is never
+// held back by them).
+//
+// A known device's id is not known here, so the keys are found by SCAN
+// (one pass, MATCH on the subject; an admin's rare action) and filtered
+// to this exact subject, never one that merely starts with it (u58 is
+// not u587).
+func (c *Counter) ForgetAll(ctx context.Context, subject string) (int, error) {
+	if subject == "" {
+		return 0, nil
+	}
+	var keys []string
+	cleared := 0
+	cursor := uint64(0)
+	for {
+		e, err := c.kv.Do(ctx, c.kv.B().Scan().Cursor(cursor).Match(kv.Prefix+"tries*:"+subject+"*").Count(1000).Build()).AsScanEntry()
+		if err != nil {
+			return cleared, err
+		}
+		for _, k := range e.Elements {
+			if ofSubject(k, subject) {
+				keys = append(keys, k)
+				if strings.HasPrefix(k, kv.Prefix+"tries:") {
+					cleared++
+				}
+			}
+		}
+		if cursor = e.Cursor; cursor == 0 {
+			break
+		}
+	}
+	if len(keys) == 0 {
+		return 0, nil
+	}
+	return cleared, c.kv.Do(ctx, c.kv.B().Del().Key(keys...).Build()).Error()
+}
+
+// ofSubject says whether a key is a count or wait of exactly this
+// subject: tries:<kind>:<subject> or tries:<kind>:<subject>:<device>
+// (and the same under tries-wait:).
+func ofSubject(key, subject string) bool {
+	var rest string
+	switch {
+	case strings.HasPrefix(key, kv.Prefix+"tries:"):
+		rest = strings.TrimPrefix(key, kv.Prefix+"tries:")
+	case strings.HasPrefix(key, kv.Prefix+"tries-wait:"):
+		rest = strings.TrimPrefix(key, kv.Prefix+"tries-wait:")
+	default:
+		return false
+	}
+	_, after, ok := strings.Cut(rest, ":") // the kind
+	if !ok {
+		return false
+	}
+	return after == subject || strings.HasPrefix(after, subject+":")
 }

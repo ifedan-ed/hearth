@@ -1,0 +1,66 @@
+[
+ {
+  "text": "Hi **Bold** _it_ *it* ~~x~~ `c`\nnext",
+  "plain": "Hi Bold it it x c next"
+ },
+ {
+  "text": "***both*** and __strong__",
+  "plain": "both and strong"
+ },
+ {
+  "text": "2 * 3 * 4 and snake_case_name, a_b",
+  "plain": "2 * 3 * 4 and snake_case_name, a_b"
+ },
+ {
+  "text": "\\*not italic\\* and \\# no heading",
+  "plain": "*not italic* and # no heading"
+ },
+ {
+  "text": "# Title\n\n> quoted\n> > twice\n\n- one\n- [x] done\n  1. inner\n\n---\nend",
+  "plain": "Title quoted twice one done inner end"
+ },
+ {
+  "text": "| a | b |\n|---|:-:|\n| 1 | 2 |",
+  "plain": "a b 1 2"
+ },
+ {
+  "text": "run `a*b*c` then\n```js\nx = **y**\n# not a heading\n```\nok",
+  "plain": "run a*b*c then x = **y** # not a heading ok"
+ },
+ {
+  "text": "~~~\n- kept\n~~~",
+  "plain": "- kept"
+ },
+ {
+  "text": "[the page](https://x.org/a \"t\") and ![a cat](https://x.org/c.png) <https://x.org>",
+  "plain": "the page and a cat https://x.org"
+ },
+ {
+  "text": "https://example.org/my_long_file_name.txt",
+  "plain": "https://example.org/my_long_file_name.txt"
+ },
+ {
+  "text": "* * *\n_ _ _\nword",
+  "plain": "word"
+ },
+ {
+  "text": "  \n\n  plain   words \n",
+  "plain": "plain words"
+ },
+ {
+  "text": "1) first\n2) second",
+  "plain": "first second"
+ },
+ {
+  "text": "a ~one~ b ~~two~~ ~5 min",
+  "plain": "a one b two ~5 min"
+ },
+ {
+  "text": "`` a ` b `` and ``` not closed",
+  "plain": "a ` b and ``` not closed"
+ },
+ {
+  "text": "Café **été** 日本語 _語_",
+  "plain": "Café été 日本語 語"
+ }
+]

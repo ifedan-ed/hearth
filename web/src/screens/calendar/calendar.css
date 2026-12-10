@@ -177,6 +177,9 @@
    110px cut the AM/PM off. */
 .dt input[type=time] { flex: none; width: auto; }
 .ed-checks { gap: 16px; }
+/* The "Add Talk meeting" switch, with Join once the meeting is saved. */
+.ed-meeting { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.ed-meeting-label { flex: 1 1 auto; min-width: 0; }
 .check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-300); cursor: pointer; }
 .check.small { font-size: var(--font-size-200); color: var(--muted); }
 .link { border: 0; background: transparent; color: var(--accent); font: inherit; cursor: pointer; padding: 0; display: inline-flex; align-items: center; gap: 4px; font-size: var(--font-size-300); align-self: flex-start; }

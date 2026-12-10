@@ -445,8 +445,18 @@ func (s *Service) runItems(run int64, started time.Time, msgs []store.CopilotMes
 			cut = m.Note == noteCut
 			m.Content, m.Reasoning = "", ""
 		}
+		// Words written before or between tool calls are the Copilot's
+		// working ("I'll read the file first"), never its answer (Maintainer,
+		// 2026-12-02: no workings in the chat): they go with the reasoning,
+		// which the chat shows only in its Summary. The answer is what a
+		// round without tool calls writes.
+		calls := callsOf(m.ToolCalls)
+		if len(calls) > 0 && m.Content != "" {
+			m.Reasoning = working(m.Reasoning, m.Content)
+			m.Content = ""
+		}
 		// The reasoning before a tool call is kept too: a chat read back
-		// shows what was shown while it was written (folded "Thought").
+		// shows it in the Summary.
 		if m.Content != "" || m.Reasoning != "" {
 			cut = m.Note == noteCut && m.Content != ""
 			it := ChatItem{Kind: "answer", ID: idStr(m.ID), Text: m.Content, Reasoning: m.Reasoning, Model: m.Model, Run: run}
@@ -455,7 +465,7 @@ func (s *Service) runItems(run int64, started time.Time, msgs []store.CopilotMes
 			}
 			out = append(out, it)
 		}
-		for _, tc := range callsOf(m.ToolCalls) {
+		for _, tc := range calls {
 			if a, ok := byCall[tc.ID]; ok {
 				av := s.actionView(a)
 				out = append(out, ChatItem{Kind: "action", ID: idStr(a.ID), Action: &av, Run: run})
@@ -511,12 +521,22 @@ func (s *Service) storedStep(id, name, args string) ToolStep {
 	return stepOf(t, id, a, "failed")
 }
 
-// actionView is a kept action as the chat shows it, its document text
-// marked by its tool's declaration (a tool no longer offered: as kept).
+// actionView is a kept action as the chat shows it: its fields drawn
+// again where its tool now draws them otherwise (Tool.Redraw), then its
+// document text and drawings marked by the tool's declaration (a tool
+// no longer offered: as kept).
 func (s *Service) actionView(a store.CopilotAction) ActionView {
 	v := ActionView{ID: a.ID, Tool: a.Tool, Summary: a.Summary, State: a.State, Result: a.Result, Link: a.Link, Fields: []tool.ActionField{}}
 	_ = json.Unmarshal(a.Fields, &v.Fields)
 	t, _ := s.tools.Get(a.Tool)
+	if t != nil && t.Redraw != nil {
+		var args tool.Args
+		_ = json.Unmarshal(a.Args, &args)
+		if args == nil {
+			args = tool.Args{}
+		}
+		v.Fields = t.Redraw(args, v.Fields)
+	}
 	tool.MarkFields(t, v.Fields)
 	return v
 }
@@ -526,6 +546,15 @@ type storedCall struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Args string `json:"args"`
+}
+
+// working joins a round's reasoning and the words it wrote before its
+// tool calls, in that order, as the Summary shows them.
+func working(reasoning, words string) string {
+	if strings.TrimSpace(reasoning) == "" {
+		return words
+	}
+	return strings.TrimRight(reasoning, "\n") + "\n\n" + words
 }
 
 func callsOf(raw []byte) []storedCall {

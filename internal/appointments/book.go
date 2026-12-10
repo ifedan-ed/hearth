@@ -248,12 +248,18 @@ func (s *Service) Book(ctx context.Context, slug string, in BookInput) (Booking,
 	if err != nil {
 		return Booking{}, "", err
 	}
+	row = s.withMeeting(ctx, o, row)
 	if _, _, err := s.pim.PutObject(ctx, o.owner, coll, row.EventUri, s.ownerCopy(o, row, 0).encode(s.now()),
 		pim.Put{IfNoneMatch: true, Origin: sched.OriginDelivered}); err != nil {
 		// The time is given back: a booking with no event would be a
-		// booking the owner never sees.
+		// booking the owner never sees; its meeting goes with it.
 		if _, err2 := s.pool.Exec(ctx, "DELETE FROM appt_bookings WHERE id = $1", row.ID); err2 != nil {
 			s.log.ErrorContext(ctx, "booking without its event not removed", "booking", row.ID, "err", err2)
+		}
+		if row.Meeting != nil {
+			if err2 := s.meetings.EndMeetingOf(ctx, o.owner.ID, *row.Meeting); err2 != nil {
+				s.log.WarnContext(ctx, "meeting of a booking not made left open", "booking", row.ID, "err", err2)
+			}
 		}
 		return Booking{}, "", fmt.Errorf("writing the booking's event: %w", err)
 	}
@@ -262,6 +268,45 @@ func (s *Service) Book(ctx context.Context, slug string, in BookInput) (Booking,
 	s.planReminder(ctx, o.rules, row)
 	s.notify(ctx, o.owner.ID, fmt.Sprintf("%s booked %s, %s", row.Name, o.page.Title, whenText(row.StartsAt, row.EndsAt, o.owner.Zone)), linkBookings)
 	return b, token, nil
+}
+
+// withMeeting gives a new booking its own Talk meeting when its page
+// asks for one (Rules.TalkMeeting) and Talk is on: made for the booking's
+// times, its token kept on the row. Moving or cancelling the booking
+// moves or ends it through the event (internal/app talkmeetings.go). A
+// meeting that cannot be made leaves the booking without one, logged:
+// the booking itself has succeeded.
+func (s *Service) withMeeting(ctx context.Context, o offer, b store.ApptBooking) store.ApptBooking {
+	if !o.rules.TalkMeeting || s.meetings == nil {
+		return b
+	}
+	m, err := s.meetings.CreateMeeting(ctx, o.owner.ID, b.Title+": "+b.Name, b.StartsAt, &b.EndsAt)
+	if err == nil {
+		err = s.q.ApptSetBookingMeeting(ctx, store.ApptSetBookingMeetingParams{ID: b.ID, Meeting: &m.Token})
+	}
+	if err != nil {
+		s.log.WarnContext(ctx, "booking's meeting not made", "booking", b.ID, "err", err)
+		return b
+	}
+	b.Meeting = &m.Token
+	return b
+}
+
+// meetingLink is a booking's meeting's link, "" for none.
+func (s *Service) meetingLink(b store.ApptBooking) string {
+	if b.Meeting == nil || s.meetings == nil {
+		return ""
+	}
+	return s.meetings.MeetingLink(*b.Meeting)
+}
+
+// joinLink is the address a booker joins at: the booking's own meeting,
+// else the page's video link.
+func (s *Service) joinLink(o offer, b store.ApptBooking) string {
+	if l := s.meetingLink(b); l != "" {
+		return l
+	}
+	return o.rules.Link
 }
 
 // ownerCopy is the event in the owner's calendar.
@@ -274,8 +319,19 @@ func (s *Service) ownerCopy(o offer, b store.ApptBooking, seq int) eventParts {
 			desc = append(desc, a.Question+"\n"+a.Answer)
 		}
 	}
+	where, link := whereText(o.rules), s.joinLink(o, b)
+	meeting := ""
+	if l := s.meetingLink(b); l != "" {
+		// The booking's meeting: named by its token (the calendar's hook
+		// follows it) and its link where invitations show it.
+		meeting = *b.Meeting
+		desc = append(desc, pim.MeetingLine(l))
+		if where == "" {
+			where = l
+		}
+	}
 	e := eventParts{UID: b.EventUid, Start: b.StartsAt, End: b.EndsAt, Zone: o.rules.Zone, Summary: b.Title + ": " + b.Name,
-		Location: whereText(o.rules), URL: o.rules.Link, Description: strings.Join(desc, "\n\n"), Sequence: seq,
+		Location: where, URL: link, Description: strings.Join(desc, "\n\n"), Meeting: meeting, Sequence: seq,
 		AttendeeEmail: b.Email, AttendeeName: b.Name, PartStat: "ACCEPTED", Alarm: o.rules.Reminder}
 	if o.owner.Email != "" && !mail.Placeholder(o.owner.Email) {
 		e.OrganizerEmail, e.OrganizerName = o.owner.Email, ownerName(o.owner)

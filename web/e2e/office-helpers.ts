@@ -3,7 +3,8 @@
 // waiting for the editor and finding its frame, closing first-run tips,
 // typing into the canvas.
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { crc32, deflateRawSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, request, type Frame, type Page } from '@playwright/test'
@@ -78,6 +79,52 @@ export const docText = (b: Buffer): string => zipPart(b, 'word/document.xml').re
 function wholeZip(b: Buffer): boolean {
   const from = Math.max(0, b.length - 22 - 0xffff)
   return b.length >= 22 && b.subarray(from).lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])) >= 0
+}
+
+// withParts is an Office file (a zip) with some parts' text replaced,
+// the rest copied byte for byte: a test's documents start from the blank
+// file Office makes (POST /office/new) and get their words this way. The
+// zip is written whole here (deflated entries, one central directory):
+// no zip tool is on the test machines, only unzip.
+export function withParts(b: Buffer, change: Record<string, (text: string) => string>): Buffer {
+  const dir = mkdtempSync(join(tmpdir(), 'office-e2e-'))
+  try {
+    writeFileSync(join(dir, 'f.zip'), b)
+    const names = execFileSync('unzip', ['-Z1', join(dir, 'f.zip')]).toString().split('\n').filter((n) => n && !n.endsWith('/'))
+    execFileSync('unzip', ['-q', join(dir, 'f.zip'), '-d', join(dir, 'x')])
+    const files = names.map((name) => {
+      let data = readFileSync(join(dir, 'x', name))
+      if (change[name]) data = Buffer.from(change[name](data.toString()))
+      return { name, data }
+    })
+    return zip(files)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+// zip writes files as a zip: each entry's local header and deflated
+// bytes, then the central directory and its end record.
+function zip(files: { name: string; data: Buffer }[]): Buffer {
+  const parts: Buffer[] = [], central: Buffer[] = []
+  let offset = 0
+  for (const f of files) {
+    const name = Buffer.from(f.name), body = deflateRawSync(f.data), crc = crc32(f.data)
+    const local = Buffer.alloc(30)
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(8, 8)
+    local.writeUInt32LE(crc, 14); local.writeUInt32LE(body.length, 18); local.writeUInt32LE(f.data.length, 22); local.writeUInt16LE(name.length, 26)
+    const dirEntry = Buffer.alloc(46)
+    dirEntry.writeUInt32LE(0x02014b50, 0); dirEntry.writeUInt16LE(20, 4); dirEntry.writeUInt16LE(20, 6); dirEntry.writeUInt16LE(8, 10)
+    dirEntry.writeUInt32LE(crc, 16); dirEntry.writeUInt32LE(body.length, 20); dirEntry.writeUInt32LE(f.data.length, 24); dirEntry.writeUInt16LE(name.length, 28)
+    dirEntry.writeUInt32LE(offset, 42)
+    parts.push(local, name, body)
+    central.push(dirEntry, name)
+    offset += 30 + name.length + body.length
+  }
+  const dirBytes = Buffer.concat(central), end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10)
+  end.writeUInt32LE(dirBytes.length, 12); end.writeUInt32LE(offset, 16)
+  return Buffer.concat([...parts, dirBytes, end])
 }
 
 // loaded waits until the editor says the document is drawn, and returns

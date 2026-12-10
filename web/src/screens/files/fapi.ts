@@ -7,7 +7,10 @@ export type Quota = Schemas['Quota']
 const enc = encodeURIComponent
 
 export const filesApi = {
-  list: (p: string) => api<Schemas['ListOutputBody']>('GET', `/files/list?path=${enc(p)}`),
+  // links: also one's downloads from links still waiting or running
+  // (X-Hearth-Links), asked on Files' first listing of a page only.
+  list: (p: string, links = false) => api<Schemas['ListOutputBody']>('GET', `/files/list?path=${enc(p)}`, undefined,
+    links ? { headers: { 'X-Hearth-Links': 'true' } } : undefined),
   stat: (p: string) => api<Item>('GET', `/files/stat?path=${enc(p)}`),
   // An item by id, at its place in one's own tree (internal links).
   byId: (id: number) => api<Item>('GET', `/files/by-id/${id}`),
@@ -25,7 +28,7 @@ export const filesApi = {
   tagged: (id: number) => api<Schemas['ItemsOutputBody']>('GET', `/tags/${id}/files`),
   recent: () => api<Schemas['ItemsOutputBody']>('GET', '/files/recent'),
   favourites: () => api<Schemas['ItemsOutputBody']>('GET', '/files/favourites'),
-  search: (q: string) => api<Schemas['ItemsOutputBody']>('GET', `/files/search?q=${enc(q)}&limit=20`),
+  search: (q: string) => api<Schemas['SearchFilesOutputBody']>('GET', `/files/search?q=${enc(q)}&limit=20`),
   trash: () => api<Schemas['TrashOutputBody']>('GET', '/trash'),
   restore: (id: number) => api<Item>('POST', `/trash/${id}/restore`),
   purge: (id: number) => api('DELETE', `/trash/${id}`),
@@ -33,6 +36,9 @@ export const filesApi = {
   versions: (p: string) => api<Schemas['VersionsOutputBody']>('GET', `/files/versions?path=${enc(p)}`),
   restoreVersion: (p: string, vid: number) => api<Item>('POST', `/files/versions/${vid}/restore`, { path: p }),
   labelVersion: (p: string, vid: number, label: string) => api('PATCH', `/files/versions/${vid}`, { path: p, label }),
+  // What changed from a version to the current file, read on the server
+  // (internal/versiondiff).
+  compareVersion: (p: string, vid: number) => api<Schemas['Comparison']>('GET', `/files/versions/${vid}/compare?path=${enc(p)}`),
   comments: (p: string) => api<Schemas['CommentsOutputBody']>('GET', `/files/comments?path=${enc(p)}`),
   addComment: (p: string, body: string) => api<Schemas['Comment']>('POST', '/files/comments', { path: p, body }),
   editComment: (p: string, id: number, body: string) => api('PATCH', `/files/comments/${id}`, { path: p, body }),

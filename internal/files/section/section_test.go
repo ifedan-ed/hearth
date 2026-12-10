@@ -3,8 +3,10 @@ package section_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -28,7 +30,7 @@ func instance(t *testing.T, holds int) *section.Sections {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	return section.New(pool, holds, slog.Default())
+	return section.New(pool, holds, holds, slog.Default())
 }
 
 func excl(paths ...string) section.Set {
@@ -278,4 +280,66 @@ func TestManyPlacesNoDeadlock(t *testing.T) {
 		}
 	}
 	wg.Wait()
+}
+
+// TestDifferentPlacesNeverQueue: while one request holds a place (as a
+// write to external storage does while it talks to the other server),
+// another request in the same process holds any other place at once.
+// With the 64 fixed stripes this process once queued its holders in,
+// about one place in 64 waited for the first hold to end, and when the
+// first hold's server was this same Hearth (a mount of itself), for
+// good. 300 places cover every one of the old stripes several times.
+func TestDifferentPlacesNeverQueue(t *testing.T) {
+	s := instance(t, 4)
+	ctx := context.Background()
+	err := s.Do(ctx, excl("mount/upload.txt"), func(*section.Hold) error {
+		for i := range 300 {
+			done := make(chan error, 1)
+			go func() {
+				c, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+				done <- s.Do(c, excl("home/"+strconv.Itoa(i)+".txt"), func(*section.Hold) error { return nil })
+			}()
+			if err := <-done; err != nil {
+				return fmt.Errorf("place %d waited for an unrelated hold: %w", i, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestRemoteHoldsHaveTheirOwnCeiling: holds over another server's
+// storage (Set.Remote) never take the room of the others. With room for
+// one of each, a remote hold that waits (on a slow server) leaves the
+// local one free, and a second remote hold waits for the first.
+func TestRemoteHoldsHaveTheirOwnCeiling(t *testing.T) {
+	testenv.Postgres(t)
+	pool, err := db.Open(context.Background(), os.Getenv("TEST_DATABASE_URL"), 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	s := section.New(pool, 1, 1, slog.Default())
+	ctx := context.Background()
+	far := section.Set{Excl: []section.Place{{Key: "ext:1", Path: "slow.txt"}}, Remote: true}
+	inside, release := make(chan struct{}), make(chan struct{})
+	go func() {
+		_ = s.Do(ctx, far, func(*section.Hold) error { close(inside); <-release; return nil })
+	}()
+	<-inside
+	c, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if err := s.Do(c, excl("local.txt"), func(*section.Hold) error { return nil }); err != nil {
+		t.Fatalf("a local hold waited for a remote one: %v", err)
+	}
+	other := section.Set{Excl: []section.Place{{Key: "ext:2", Path: "other.txt"}}, Remote: true}
+	c2, cancel2 := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel2()
+	if err := s.Do(c2, other, func(*section.Hold) error { return nil }); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a second remote hold beyond its ceiling: %v", err)
+	}
+	close(release)
 }

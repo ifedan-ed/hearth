@@ -15,11 +15,11 @@ import (
 
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/secretbox"
 )
 
-// OfficeSettings are the admins' Office settings (office_settings), as Nextcloud
-// Office's admin page has them. One stored value each; the migration
-// writes the defaults.
+// OfficeSettings are the admins' Office settings (office_settings). One
+// stored value each; the migration writes the defaults.
 type OfficeSettings struct {
 	// Enabled: Office is on. Off, nothing opens in it and nothing
 	// converts to PDF.
@@ -436,4 +436,19 @@ func (s *Service) SetSigningMaterial(ctx context.Context, userID int64, cert, ke
 	}
 	_, err = s.SetPersonal(ctx, userID, OfficePersonalInput{Interface: row.Interface, Theme: row.Theme, SignCert: &cert, SignKey: &key, SignCA: &chain})
 	return err
+}
+
+// SealedColumns are a person's Office secrets, sealed with the key Office
+// derives from the master key (internal/reseal).
+var SealedColumns = []secretbox.Column{
+	{Table: "user_office", Column: "zotero_key", Fields: []string{"user_id"}, Key: secretsBox,
+		Context: secretbox.ByID(func(id int64) string { return sealContext(id, "zotero") })},
+	{Table: "user_office", Column: "sign_key", Fields: []string{"user_id"}, Key: secretsBox,
+		Context: secretbox.ByID(func(id int64) string { return sealContext(id, "signkey") })},
+}
+
+// secretsBox is the Box Office seals personal secrets with: a key derived
+// from the master key for this one purpose.
+func secretsBox(masterKey []byte) (*secretbox.Box, error) {
+	return secretbox.New(deriveKey(masterKey, "office-secrets"))
 }

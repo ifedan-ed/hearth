@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hearth/internal/moderation"
 	"hearth/internal/orgpolicy"
+	"hearth/internal/signinways"
 	"hearth/internal/sso"
 	"hearth/internal/sysinfo"
 	"io/fs"
@@ -25,6 +27,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"hearth/internal/appointments"
+	"hearth/internal/appreports"
 	"hearth/internal/archives"
 	"hearth/internal/atrest"
 	"hearth/internal/auth"
@@ -48,36 +51,43 @@ import (
 	"hearth/internal/events"
 	"hearth/internal/extract"
 	"hearth/internal/files"
+	"hearth/internal/forms"
 	"hearth/internal/httpapi"
 	"hearth/internal/imageops"
+	"hearth/internal/immichlive"
 	"hearth/internal/index"
 	"hearth/internal/index/filesrc"
 	"hearth/internal/index/mailsrc"
 	"hearth/internal/index/pimsrc"
 	"hearth/internal/index/spacesrc"
 	"hearth/internal/jobs"
+	"hearth/internal/kerbsignin"
+	"hearth/internal/kube"
 	"hearth/internal/kv"
 	"hearth/internal/linkfetch"
 	"hearth/internal/linkupload"
 	"hearth/internal/llm"
 	"hearth/internal/mail"
+	"hearth/internal/mailadmin"
 	"hearth/internal/mailapp"
+	"hearth/internal/mailchannel"
+	"hearth/internal/mailconsole"
 	"hearth/internal/mailprov"
 	"hearth/internal/mounts"
-	"hearth/internal/ncapi"
 	"hearth/internal/ncbi"
 	"hearth/internal/notes"
 	"hearth/internal/notifications"
 	"hearth/internal/observe"
+	"hearth/internal/ocrcloud"
 	"hearth/internal/ocrengine"
 	"hearth/internal/ocrtext"
+	"hearth/internal/ocs"
 	"hearth/internal/office"
+	"hearth/internal/pagefigures"
 	"hearth/internal/passwords"
 	"hearth/internal/pdfengine"
 	"hearth/internal/pdfneeds"
 	"hearth/internal/pdfops"
-	"hearth/internal/photoimport"
-	"hearth/internal/photoimport/nightly"
 	"hearth/internal/photos"
 	"hearth/internal/pictures"
 	"hearth/internal/pim"
@@ -98,6 +108,7 @@ import (
 	"hearth/internal/signerclient"
 	"hearth/internal/signing"
 	"hearth/internal/spaces"
+	"hearth/internal/spaces/site"
 	"hearth/internal/stats"
 	"hearth/internal/storage"
 	"hearth/internal/storage/local"
@@ -105,6 +116,7 @@ import (
 	"hearth/internal/tables"
 	"hearth/internal/talk"
 	"hearth/internal/talk/fileaccess"
+	"hearth/internal/talkbots"
 	"hearth/internal/teams"
 	"hearth/internal/theming"
 	"hearth/internal/translate"
@@ -113,6 +125,7 @@ import (
 	"hearth/internal/typstpkg"
 	"hearth/internal/users"
 	"hearth/internal/vaultwarden"
+	"hearth/internal/versiondiff"
 	"hearth/internal/watermark"
 	"hearth/internal/web"
 	"hearth/internal/webdav"
@@ -147,9 +160,17 @@ type App struct {
 	// SSO is sign-in through the organisation's identity provider
 	// (internal/sso), off until an admin sets it up.
 	SSO *sso.Service
+	// SigninWays are the admins' sign-in settings (internal/signinways).
+	SigninWays *signinways.Service
+	// Kerberos is Kerberos sign-in (internal/kerbsignin): off until an
+	// admin sets it up.
+	Kerberos *kerbsignin.Service
 	// MailProv makes new members' Hearth Mail mailboxes (internal/mailprov).
 	MailProv *mailprov.Service
-	teams    *teams.Service
+	// MailAdmin administers Hearth Mail from Administration, Mailboxes
+	// (internal/mailadmin).
+	MailAdmin *mailadmin.Service
+	teams     *teams.Service
 	// Files is the file system (internal/files).
 	Files *files.Service
 	// Feed is the sync feed's reading half (internal/changes): run its
@@ -174,8 +195,12 @@ type App struct {
 	Appointments *appointments.Service
 	// Spaces is SharePoint's part (internal/spaces).
 	Spaces *spaces.Service
+	// Moderation checks comments under Spaces' pages (internal/moderation).
+	Moderation *moderation.Service
 	// Tables is the one rows engine: people's tables and spaces' lists.
 	Tables *tables.Service
+	// Forms is forms whose answers are rows of their owners' tables.
+	Forms *forms.Service
 	// Archives is Files' compressing and extracting.
 	Archives *archives.Service
 	// Links are uploads from a link and the person's upload folder.
@@ -202,6 +227,9 @@ type App struct {
 	// OCR_HELPER is not set (no recognition: scans are not searchable by
 	// their words, and Recognise text is off).
 	OCR *ocrengine.Engine
+	// OCRReader is what every recognition reads with (OCR_PROVIDER): the
+	// helper above, or a provider. Nil: no recognition.
+	OCRReader ocrengine.Reader
 	// Signing is document signing (internal/signing).
 	Signing *signing.Service
 	// PDFTools is the PDF workspace's operations (internal/pdfops).
@@ -216,6 +244,9 @@ type App struct {
 	// (internal/docpdf over internal/typst; refuses when TYPST_ENGINE is
 	// not set).
 	Documents *docpdf.Service
+	// Compare compares a version of a file with the current one
+	// (internal/versiondiff).
+	Compare *versiondiff.Comparer
 	// TypstPackages is the mirror of Typst Universe (internal/typstpkg);
 	// nil when TYPST_PACKAGES is not set (packages off).
 	TypstPackages *typstpkg.Service
@@ -234,6 +265,8 @@ type App struct {
 	// ReadAudit is the organisation's audit of reads (O6): gathered in
 	// memory, written every few seconds by ReadAudit.Run.
 	ReadAudit *readaudit.Service
+	// AppReports is the native apps' problem reports (internal/appreports).
+	AppReports *appreports.Service
 	// SCIM is the directory's provisioning (O10).
 	SCIM *scim.Service
 	// ContentMail is the content index's mail source (internal/index/
@@ -262,15 +295,15 @@ type App struct {
 	// Passwords is the vault accounts on Hearth's Vaultwarden
 	// (internal/passwords); nil when VAULTWARDEN_* is not set.
 	Passwords *passwords.Service
-	// Talk is Hearth's chat; nil with TALK off.
-	Talk *talk.Service
+	// Talk is Hearth's chat; nil with TALK off. TalkBots is its bots
+	// (webhooks, outgoing bots, commands), nil with Talk.
+	Talk     *talk.Service
+	TalkBots *talkbots.Service
 	// Photos is nil when PHOTOS=off.
 	Photos *photos.Service
-	// PhotoImporter copies photo libraries into Photos
-	// (internal/photoimport); PhotoNightly repeats an Immich import every
-	// night for the accounts an admin set up. Both nil when PHOTOS=off.
-	PhotoImporter *photoimport.Importer
-	PhotoNightly  *nightly.Service
+	// Immich is people's own Immich, connected in Settings
+	// (internal/immichlive).
+	Immich *immichlive.Service
 	// Load is the machine's load, read for the job lanes' pause.
 	Load *jobs.ProcLoad
 	// Backup is the server's own backup (internal/backup).
@@ -282,6 +315,9 @@ type App struct {
 	Stats   *stats.Recorder
 	hasher  *password.Hasher
 	cleanup []func()
+	// keepAssets, set by Handler when WEB_ASSETS_DIR is, brings the kept
+	// web files up to date (KeepAssets runs it daily).
+	keepAssets func() error
 	// draining: SIGTERM came; see Drain.
 	draining atomic.Bool
 	// guestIdle is GUEST_IDLE_DAYS (the job users.idle_guests).
@@ -373,6 +409,13 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// auth's signIn; SSO-only policies apply only while it is on.
 	a.SSO = sso.New(sso.Deps{Pool: a.Pool, KV: a.KV, Box: box, Auth: a.Auth, Users: a.Users, Log: a.Log, Origin: cfg.Origin()})
 	a.Auth.SetSSO(a.SSO.On)
+	// Who may get in by themselves (Administration, Sign-in): members'
+	// emailed codes, and creating accounts.
+	a.SigninWays = signinways.New(a.Pool)
+	a.Auth.SetSigninSettings(a.SigninWays.Get)
+	a.Users.SetSigninSettings(a.SigninWays.Get)
+	// Kerberos sign-in: its sessions are made by auth's SignInKerberos.
+	a.Kerberos = kerbsignin.New(kerbsignin.Deps{Pool: a.Pool, KV: a.KV, Box: box, Auth: a.Auth, Users: a.Users, Ways: a.SigninWays.Get, Log: a.Log})
 	a.teams = teams.New(a.Pool, a.notes)
 	var scanner files.Scanner
 	if cfg.Scan.Address != "" {
@@ -382,6 +425,13 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// external storage through the mounts service, both made just below (the
 	// files core asks for them only when used).
 	var sh *shares.Service
+	// The store must be the one the database describes before anything
+	// reads it: an empty folder where the files should be (a disk not
+	// mounted) would otherwise be recorded as everything deleted
+	// (internal/files storemark.go).
+	if err := files.ClaimStore(ctx, a.Pool, a.store); err != nil {
+		return a, err
+	}
 	a.Files = files.New(files.Deps{Pool: a.Pool, Primary: a.store, Keyring: a.Keyring, Hub: a.Hub, Log: a.Log, Locks: files.NewLocks(a.KV), Scanner: scanner,
 		External: func(ctx context.Context, m files.ExternalMount) (storage.Backend, error) {
 			return a.Mounts.Opener()(ctx, m)
@@ -394,8 +444,12 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		eff, err := orgpolicy.For(ctx, store.New(a.Pool), userID)
 		return eff.E2EE, err
 	})
+	guard, err := restoreGuard(cfg.Files, a.Pool)
+	if err != nil {
+		return a, err
+	}
 	if a.Feed, err = changes.New(changes.Deps{Pool: a.Pool, Files: a.Files, Store: a.store, Hub: a.Hub, MasterKey: cfg.MasterKey,
-		GoneDays: cfg.Files.SyncGoneDays, LineageDir: cfg.Files.SyncLineageDir, Log: a.Log}); err != nil {
+		GoneDays: cfg.Files.SyncGoneDays, Outside: guard, Log: a.Log}); err != nil {
 		return a, err
 	}
 	m := cfg.Mail
@@ -404,11 +458,19 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	sh = shares.New(shares.Deps{Pool: a.Pool, Files: a.Files, Notes: a.notes, Hasher: a.hasher, Tries: thr, Box: box,
 		Mailer: mailer, Guests: a.Users,
 		Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey,
-		Federation: shares.Federation{Enabled: cfg.Federation.Enabled, AllowInsecure: cfg.Federation.AllowInsecure}})
+		Federation: shares.Federation{Enabled: cfg.Federation.Enabled, AllowInsecure: cfg.Federation.AllowInsecure,
+			Offers: publink.NewLimiter(a.KV, "ocm")}})
 	a.Shares = sh
 	// The sharing policy (O5): judged at making and every opening.
 	a.PolicyCache = orgpolicy.NewCache(a.Pool, a.Auth.Sessions().CachedPolicyVersion)
 	sh.SetPolicy(a.PolicyCache)
+	// A notebook shared with someone opens in their Notes from the bell.
+	sh.SetNotifyLink(func(n files.Node, id int64) string {
+		if notes.IsNotebook(n) {
+			return fmt.Sprintf("/notes/shared/%d", id)
+		}
+		return ""
+	})
 	// End-to-end public links (internal/elinks), under the same policy.
 	a.ELinks = elinks.New(a.Pool, a.Files, thr, cfg.MasterKey)
 	a.ELinks.SetPolicy(a.PolicyCache)
@@ -488,24 +550,23 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		return a, err
 	}
 	a.registerScanJobs(night)
+	// A person's own Immich (Settings, Immich): the disk cache of its
+	// pictures is the web process's alone (jobs serve no pictures).
+	var immichCache *immichlive.Cache
+	if cfg.Immich.CacheDir != "" && cfg.Role.Web() {
+		if immichCache, err = immichlive.NewCache(cfg.Immich.CacheDir, int64(cfg.Immich.CacheMB)<<20); err != nil {
+			return a, fmt.Errorf("IMMICH_CACHE_DIR: %w", err)
+		}
+	}
+	a.Immich = immichlive.New(immichlive.Deps{Pool: a.Pool, Box: box, Log: a.Log, Cache: immichCache})
 	// Photos: an index over pictures already in Files, its work in the
 	// job lanes above.
 	if cfg.Photos.Enabled {
 		a.Photos = photos.New(photos.Deps{Pool: a.Pool, Files: a.Files, Jobs: a.Jobs, Hub: a.Hub, Log: a.Log,
 			Previewer: pv,
-			Config: photos.Config{Faces: cfg.Photos.Faces, Places: cfg.Photos.Places, RateDay: cfg.Photos.RateDay,
+			Config: photos.Config{RateDay: cfg.Photos.RateDay,
 				RateNight: cfg.Photos.RateNight, NightHours: night}})
 		a.Photos.Register()
-		storageDir := ""
-		if cfg.Storage.Kind == "local" {
-			storageDir = cfg.Storage.Dir
-		}
-		if a.PhotoImporter, err = photoimport.New(photoimport.Deps{Pool: a.Pool, Files: a.Files, Photos: a.Photos, Log: a.Log,
-			StorageDir: storageDir}); err != nil {
-			return a, err
-		}
-		a.PhotoNightly = nightly.New(nightly.Deps{Pool: a.Pool, Box: box, Jobs: a.Jobs, Importer: a.PhotoImporter, Log: a.Log, Night: night})
-		a.PhotoNightly.Register()
 	}
 	// Scheduling, reminders, subscriptions and published calendars hook
 	// into the calendar store and the scheduler (internal/pim/sched).
@@ -525,13 +586,14 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Appointments = appointments.New(appointments.Deps{Pool: a.Pool, PIM: a.PIM, Mailer: apptMail, Notes: a.notes, Jobs: a.Jobs,
 		Limit: publink.NewLimiter(a.KV, "appt"), Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey})
 	a.Appointments.Register()
-	a.Mounts = mounts.New(a.Pool, a.KV, box, a.Files, cfg.Files.LocalRoots, cfg.Origin())
+	a.Mounts = mounts.New(a.Pool, a.KV, box, a.Files, cfg.Files.LocalRoots, cfg.Origin(), cfg.Files.OwnStorageAllowPrivate)
 	// Spaces: a space is made with each team, in the team's transaction
 	// (teams made before Spaces get theirs when serving starts).
 	// Tables: the rows engine; a space's lists are its tables, served
 	// through Spaces' rules (Spaces registers itself with it).
 	a.Tables = tables.New(a.Pool)
 	a.Tables.SetBackground(a.Jobs, a.Hub)
+	a.Tables.SetWatchers(a.Hub)
 	// Its imports: two runs at once across instances, in the jobs
 	// process; staged files go after a day (registered here, not in
 	// registerJobs, which runs before the engine is made).
@@ -558,8 +620,22 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Jobs.AddLane(jobs.Lane{Name: linkupload.Lane, Width: linkupload.LaneWidth})
 	a.Jobs.Register(a.Links.Job())
 	a.Jobs.Register(a.Links.SweepJob())
+	// Public links of spaces published to the web (internal/publink):
+	// under the sharing policy, wrong passwords counted as files' links'.
+	pubLinks := publink.New(a.Pool, a.hasher, publink.NewLimiter(a.KV, "link"))
+	pubLinks.SetPolicy(a.PolicyCache)
+	pubLinks.SetUnlock(thr, cfg.MasterKey)
+	// A mention is mailed as well, unless the person said no (Settings).
+	a.notes.SetMail(mailer, cfg.Origin(), a.Log)
+	// Forms: answers as rows of the owner's table, uploads into their
+	// Files, a public link (under the sharing policy) while anyone may
+	// answer.
+	a.Forms = forms.New(forms.Deps{Pool: a.Pool, Tables: a.Tables, Links: pubLinks, Files: a.Files, Notes: a.notes, Origin: cfg.Origin(), Log: a.Log})
+	// The one LiteLLM client: comment moderation and the Copilot.
+	models := llm.New(cfg.LiteLLM.URL, cfg.LiteLLM.Key)
+	a.Moderation = moderation.New(a.Pool, models, nil, a.Log)
 	a.Spaces = spaces.New(spaces.Deps{Pool: a.Pool, Tables: a.Tables, Files: a.Files, Notes: a.notes, Jobs: a.Jobs, Hub: a.Hub, Log: a.Log,
-		Options: spaces.Options{EmbedHosts: cfg.Spaces.EmbedHosts}})
+		Options: spaces.Options{EmbedHosts: cfg.Spaces.EmbedHosts}, Links: pubLinks, Moderation: a.Moderation})
 	a.teams.OnMade(a.Spaces.TeamCreated)
 	// A team's change reaches its members' files at once (its space's
 	// library), not when the mount table's cache lapses.
@@ -572,7 +648,8 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// Deck: boards of cards; its reminders and trash run on the scheduler.
 	a.Deck = deck.New(deck.Deps{Pool: a.Pool, Files: a.Files, Hub: a.Hub, Notes: a.notes, Jobs: a.Jobs, Log: a.Log})
 	a.Deck.RegisterJobs()
-	a.Users.OnDelete(a.Deck.ForgetUser)
+	// A deleted account's, group's or team's place on boards and cards
+	// goes with its row (migration 00212's trigger).
 	// Tables: a person's own tables go before the account (its cascade
 	// cannot delete a table and null its rows' makers in one statement).
 	a.Users.OnDelete(a.Tables.ForgetUser)
@@ -599,6 +676,11 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.cleanup = append(a.cleanup, a.Mail.Close)
 	a.Mail.RegisterJobs()
 	a.Mail.UseIMAP()
+	// Calendar mail goes from people's own mailboxes when they have one,
+	// and answers that reach a mailbox are recorded on the event
+	// (docs/decisions.md, "One sender of invitations").
+	a.Sched.UseOwnMail(a.Mail)
+	a.Mail.UseScheduling(a.Sched)
 	// The mail policy's answers follow the policy version (O3's).
 	a.Mail.SetPolicyVersion(a.Auth.Sessions().CachedPolicyVersion)
 	// Each new member's Hearth Mail mailbox (internal/mailprov), when
@@ -608,18 +690,30 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	if mb := cfg.Mailboxes; mb.ProvisionURL != "" {
 		mailAdmin = mailprov.NewClient(mb.ProvisionURL, mb.ProvisionToken, nil)
 	}
-	a.MailProv = mailprov.New(mailprov.Deps{Pool: a.Pool, Jobs: a.Jobs, Mail: a.Mail, Client: mailAdmin, URL: cfg.Mailboxes.ProvisionURL, Log: a.Log,
+	a.MailProv = mailprov.New(mailprov.Deps{Pool: a.Pool, Jobs: a.Jobs, Mail: a.Mail, Client: mailAdmin, URL: cfg.Mailboxes.ProvisionURL, Log: a.Log, Notes: a.notes,
+		Channel: cfg.MailChannel.Enabled(),
 		Person: func(ctx context.Context, id int64) (mailapp.User, error) {
 			u, err := a.Users.Get(ctx, id)
 			return mailapp.User{ID: u.ID, Username: u.Username, Email: u.Email, Name: u.Name(), Guest: u.Kind == users.KindGuest}, err
 		}})
 	a.MailProv.RegisterJobs(a.Jobs)
+	// The same management API for an admin's day-to-day mail
+	// administration (domains, mailboxes, groups, lists), read and written
+	// live on the server.
+	a.MailAdmin = mailadmin.New(mailadmin.Deps{Pool: a.Pool, Client: mailAdmin, Console: cfg.MailConsole.On(), Log: a.Log, Prov: a.MailProv,
+		MembersChanged: a.Mail.MembersChanged, MailboxRemoved: a.Mail.MailboxRemoved, LinkThreshold: cfg.Mailboxes.LinkThreshold})
 	// A person's legal hold reaches their Hearth Mail mailbox as a hold
 	// of the mail server's own (O7; mailprov holds.go).
 	a.Policies.OnHold(a.MailProv.HoldChanged)
 	a.Users.OnNewMember(a.MailProv.NewMember)
 	a.Users.OnDelete(a.MailProv.Retain)
-	if a.PDF, err = pdfengine.New(pdfengine.Config{Path: cfg.PDF.Engine, ModelsDir: cfg.PDF.ModelsDir, FontsDir: cfg.PDF.FontsDir,
+	// A name or address written (by an admin, the directory, or the
+	// person's own confirmed change), or someone added to a group: the
+	// reconcile brings Hearth Mail's directory in step shortly after.
+	a.Users.OnProfile(a.MailProv.PeopleChanged)
+	a.Users.OnJoinedGroups(a.MailProv.PeopleChanged)
+	a.Auth.OnEmailChanged(a.MailProv.PeopleChanged)
+	if a.PDF, err = pdfengine.New(pdfengine.Config{Path: cfg.PDF.Engine, FontsDir: cfg.PDF.FontsDir,
 		ServerFontsDir: cfg.PDF.ServerFontsDir, Workers: cfg.PDF.Workers, Timeout: cfg.PDF.Timeout, MemoryMB: cfg.PDF.MemoryMB, Limiter: cfg.PDF.Limiter, TSA: cfg.PDF.TSA}); err != nil {
 		return a, err
 	}
@@ -652,9 +746,26 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// search finds words inside books).
 	ixDeps := index.Deps{Pool: a.Pool, Jobs: a.Jobs, Log: a.Log, Reader: index.GoReader{X: extract.New(gen).WithPages(extract.BookPages).WithStream(preview.Paged{G: gen}).WithEPUB(reader.BookText)},
 		LiteLLMURL: cfg.LiteLLM.URL, LiteLLMKey: cfg.LiteLLM.Key, QdrantURL: cfg.Qdrant.URL, QdrantKey: cfg.Qdrant.Key, Night: night}
-	// Scans and pictures are read in the background on the engines'
-	// background copies: their own slot, the idle priority.
-	if ocr := ocrtext.New(a.OCR.Background(), a.PDF.Background(), a.Images.Background()); ocr != nil {
+	// One reader for all text recognition (OCR_PROVIDER): the helper, or
+	// a provider (internal/ocrcloud). The index reads scans and pictures
+	// in the background with it, its pages drawn on the engines'
+	// background copies (their own slot, the idle priority); the helper
+	// itself reads there through its background copy too. A Config made
+	// by a test names no provider: the helper, when it has one.
+	var bgReader ocrengine.Reader
+	switch cfg.OCR.Provider {
+	case config.OCRGoogleVision:
+		a.OCRReader = ocrcloud.NewVision(cfg.OCR.GoogleVisionKey, "")
+		bgReader = a.OCRReader
+	case config.OCRMistral:
+		a.OCRReader = ocrcloud.NewMistral(cfg.LiteLLM.URL, cfg.LiteLLM.Key)
+		bgReader = a.OCRReader
+	default:
+		if a.OCR != nil {
+			a.OCRReader, bgReader = a.OCR, a.OCR.Background()
+		}
+	}
+	if ocr := ocrtext.New(bgReader, a.PDF.Background(), a.Images.Background()); ocr != nil {
 		ixDeps.OCR = ocr
 	}
 	a.Content = index.New(ixDeps)
@@ -678,6 +789,8 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Signals.RegisterJobs(a.Jobs)
 	a.ReadAudit = readaudit.New(a.Pool, a.Log, a.Auth.Sessions().CachedPolicyVersion)
 	a.ReadAudit.RegisterJobs(a.Jobs)
+	a.AppReports = appreports.New(a.Pool)
+	a.AppReports.RegisterJobs(a.Jobs)
 	a.SCIM = scim.New(a.Pool, a.Users)
 	a.Files.AddWatcher(savedFiles{a.Signals})
 	a.Shares.OnShared(shared(a.Signals))
@@ -685,11 +798,15 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.ContentMail.OnSent(sentMail(a.Signals))
 	// The PDF tools come before the Copilot, which fills forms and finds
 	// places to sign through them.
-	a.PDFTools = pdfops.New(pdfops.Deps{Files: a.Files, Engine: a.PDF, OCR: a.OCR, Images: a.Images, Log: a.Log})
+	a.PDFTools = pdfops.New(pdfops.Deps{Files: a.Files, Engine: a.PDF, OCR: a.OCRReader, Images: a.Images, Log: a.Log})
 	// The Copilot reads as each person through the services above; its
 	// settings are shared with the Office editor's assistant.
-	// The Copilot's web reading reads PDFs through the same extractor.
+	// The Copilot's web reading reads PDFs through the same extractor;
+	// the Copilot's own reading of files and attachments lays their pages
+	// out (tables as Markdown: extract's WithLayout).
 	cx := extract.New(gen)
+	// Comparing a file's versions reads them through it too.
+	a.Compare = versiondiff.New(cx)
 	web := webread.New(func(ctx context.Context, data []byte) (string, error) {
 		return cx.Text(ctx, "page.pdf", "application/pdf", data)
 	}, cfg.LiteLLM.WebAllowPrivate)
@@ -698,11 +815,11 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// literature's answers.
 	pre := preprints.New(preprints.Config{ArxivLimiter: kv.NewPacerEvery(a.KV, "arxiv", 3*time.Second),
 		EuropePMCLimiter: kv.NewPacer(a.KV, "europepmc", 5), Cache: kv.NewCache(a.KV, "literature")})
-	a.Copilot = copilot.New(copilot.Deps{Pool: a.Pool, LLM: llm.New(cfg.LiteLLM.URL, cfg.LiteLLM.Key), Files: a.Files, PIM: a.PIM, Web: web,
+	a.Copilot = copilot.New(copilot.Deps{Pool: a.Pool, LLM: models, Files: a.Files, PIM: a.PIM, Web: web,
 		Literature: a.Literature, Preprints: pre, References: a.References,
-		Mail: a.Mail, Spaces: a.Spaces, Deck: a.Deck, Extract: cx, KV: a.KV, Index: a.Content, Shares: a.Shares, Users: a.Users, Log: a.Log,
+		Mail: a.Mail, Spaces: a.Spaces, Deck: a.Deck, Extract: cx.WithLayout(gen), KV: a.KV, Index: a.Content, Shares: a.Shares, Users: a.Users, Log: a.Log,
 		Sched: a.Sched, Notes: a.Notes, PDF: a.PDFTools, Documents: a.Documents, Origin: cfg.Origin(), Pictures: a.Pictures, Images: a.Images,
-		Reader: a.Reader, PDFPages: gen, Jobs: a.Jobs, Hub: a.Hub,
+		Reader: a.Reader, PDFPages: gen, PageFigures: pagefigures.New(a.Files, gen, a.Log), Jobs: a.Jobs, Hub: a.Hub,
 		Accent: func(ctx context.Context) string {
 			if inst, err := a.themes.Instance(ctx); err == nil {
 				return inst.Primary
@@ -721,6 +838,11 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 			}
 			return "Hearth"
 		}})
+	// Title checks a turn left running finish before the database closes.
+	a.cleanup = append(a.cleanup, a.Copilot.Wait)
+	// New mail is told to the Copilot, which drafts replies for those who
+	// asked it to (copilot/drafts.go; the job kind is in registerJobs).
+	a.Mail.OnArrival(a.Copilot.MailArrived)
 	if a.Office, err = office.New(office.Deps{Pool: a.Pool, KV: a.KV, Files: a.Files, Shares: a.Shares, Theming: a.themes,
 		MasterKey: cfg.MasterKey, Origin: cfg.Origin(), LiteLLMURL: cfg.LiteLLM.URL, LiteLLMKey: cfg.LiteLLM.Key, Assistant: a.Copilot,
 		EngineKey: cfg.Office.EngineKey, SharedDir: cfg.Office.SharedDir, Proofing: cfg.Office.LanguageToolURL != "", JWTSecret: cfg.Office.JWTSecret, Log: a.Log}); err != nil {
@@ -742,7 +864,13 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	}
 	if a.Signing, err = signing.New(signing.Deps{Pool: a.Pool, Files: a.Files, Engine: a.PDF, Typst: te, Office: a.Office, Mailer: signMail,
 		Notes: a.notes, Jobs: a.Jobs, MasterKey: cfg.MasterKey, Origin: cfg.Origin(), Log: a.Log,
-		SystemRoots: "/etc/ssl/certs/ca-certificates.crt", Tries: thr, Build: observe.Release()}); err != nil {
+		SystemRoots: "/etc/ssl/certs/ca-certificates.crt", Tries: thr, Build: observe.Release(),
+		Instance: func(ctx context.Context) (string, string) {
+			if inst, err := a.themes.Instance(ctx); err == nil {
+				return inst.Name, inst.Primary
+			}
+			return "Hearth", mail.DefaultColor
+		}}); err != nil {
 		return a, err
 	}
 	for _, k := range a.Signing.JobKinds() {
@@ -752,7 +880,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// What PDFs ask of their readers: analysed in the background as they
 	// are written (only with the engine; without it the answers are the
 	// engine's "off").
-	a.PDFNeeds = pdfneeds.New(pdfneeds.Deps{Pool: a.Pool, Files: a.Files, PDF: a.PDFTools, Jobs: a.Jobs, Log: a.Log})
+	a.PDFNeeds = pdfneeds.New(pdfneeds.Deps{Pool: a.Pool, Files: a.Files, PDF: a.PDFTools, Jobs: a.Jobs, Notify: a.notes, OCRWorkers: cfg.OCR.Workers, Log: a.Log})
 	if a.PDFTools.Enabled() {
 		a.PDFNeeds.Register()
 	}
@@ -785,9 +913,18 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	})
 	if cfg.Talk.Enabled {
 		a.Talk = talk.New(talk.Deps{Pool: a.Pool, KV: a.KV, Box: box, Hub: a.Hub, SealedCopyDefault: cfg.Talk.SealedCopyDefault,
-			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Jobs: a.Jobs, Log: a.Log})
+			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Origin: cfg.Origin(), Log: a.Log})
+		// Meetings follow their events (talkmeetings.go), and booking
+		// pages make one per booking.
+		a.PIM.AddHook(talkMeetings{t: a.Talk, pim: a.PIM, log: a.Log})
+		a.Appointments.SetMeetings(a.Talk)
 		// A file's chat keeps only those who can read the file.
 		fileaccess.New(a.Pool, a.Talk, a.Files, a.Jobs, a.Log).Register()
+		// Bots reach their addresses through the link fetcher's rules:
+		// the open internet, or any address for a bot an admin allowed
+		// on a private network.
+		a.TalkBots = talkbots.New(talkbots.Deps{Pool: a.Pool, KV: a.KV, Box: box, Talk: a.Talk, Jobs: a.Jobs, Notify: a.notes,
+			Fetch: linkfetch.New(cfg.Files.LinkAllowPrivate), Private: linkfetch.New(true), Log: a.Log})
 		a.registerTalkJobs()
 	}
 	// The weekly summary for admins, through the same mail as invitations,
@@ -874,6 +1011,25 @@ func (a *App) engines() []digest.Engine {
 	return out
 }
 
+// restoreGuard is the sync restore guard's outside place that
+// SYNC_RESTORE_GUARD names (internal/changes outside.go). In a cluster the
+// client is made from the pod's service account here, at start: a pod
+// without one stops now, and web's first check (cmd/hearth serve) stops
+// it when the API refuses, never a quiet switch to a folder.
+func restoreGuard(c config.Files, pool *pgxpool.Pool) (changes.Outside, error) {
+	switch c.SyncRestoreGuard {
+	case config.RestoreGuardFolder:
+		return changes.FolderOutside(c.SyncLineageDir), nil
+	case config.RestoreGuardKubernetes:
+		api, err := kube.InCluster()
+		if err != nil {
+			return nil, fmt.Errorf("SYNC_RESTORE_GUARD=kubernetes: %w", err)
+		}
+		return changes.KubeOutside(api, c.SyncRestoreGuardConfigMap, pool), nil
+	}
+	return nil, fmt.Errorf("SYNC_RESTORE_GUARD: unknown place %q", c.SyncRestoreGuard)
+}
+
 // openStorage opens the configured file store and proves it answers.
 func openStorage(ctx context.Context, c config.Storage) (storage.Backend, error) {
 	switch c.Kind {
@@ -918,10 +1074,11 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		webErrs = we
 		a.cleanup = append(a.cleanup, we.Flush)
 	}
-	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, MailProv: a.MailProv, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
-		Spaces: a.Spaces, Tables: a.Tables, Archives: a.Archives, Links: a.Links, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
-		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
-		Feed: a.Feed, Draining: a.draining.Load})
+	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, SigninWays: a.SigninWays, Kerberos: a.Kerberos, MailProv: a.MailProv, MailAdmin: a.MailAdmin, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Immich: a.Immich, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
+		Spaces: a.Spaces, Moderation: a.Moderation, Tables: a.Tables, Forms: a.Forms, Archives: a.Archives, Links: a.Links, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
+		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, TalkBots: a.TalkBots, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, Compare: a.Compare, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
+		MailConsole: mailconsole.New(a.Config, a.KV),
+		Feed:        a.Feed, Draining: a.draining.Load})
 	page, err := web.New(webFiles, func(r *http.Request) web.Page {
 		b := api.BootFor(r)
 		p := web.Page{Data: b, Theme: b.Theming}
@@ -951,6 +1108,22 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Earlier builds' files stay served (internal/web, keep.go): this
+	// build's are copied to WEB_ASSETS_DIR before the first page goes out,
+	// and a folder that cannot be written stops the start, since pages
+	// already open would fail at their next step as if nothing were kept.
+	if wa := a.Config.WebAssets; wa.Dir != "" {
+		keep := web.Keep{Dir: wa.Dir, MaxAge: time.Duration(wa.Days) * 24 * time.Hour, MaxBytes: int64(wa.MB) << 20}
+		kept, err := keep.Sync(webFiles, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		page.Kept(kept)
+		a.keepAssets = func() error {
+			_, err := keep.Sync(webFiles, time.Now())
+			return err
+		}
+	}
 	// The Office editor's address connects to the engine ahead of the page
 	// (docs/office-speed-capacity.md, section 8): on a distant line the
 	// connection is a round trip or more before the editor's frame can ask
@@ -965,15 +1138,15 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		}
 		return nil
 	})
-	// WebDAV and the addresses Nextcloud's apps call (more specific than the
+	// WebDAV and the addresses the sync apps call (more specific than the
 	// web app's catch-all, so they are never answered with its page).
 	dav := webdav.New(webdav.Deps{Files: a.Files, Auth: a.Auth, Users: a.Users, Pool: a.Pool, Config: a.Config, Log: a.Log, ReadAudit: a.ReadAudit})
 	dav.Extend(caldav.New(caldav.Deps{PIM: a.PIM, Pool: a.Pool, Config: a.Config, Log: a.Log}))
-	// Shares by link, mail and federation, over WebDAV (Nextcloud's apps and
+	// Shares by link, mail and federation, over WebDAV (the sync apps and
 	// other servers read them here).
 	mux.Handle("/public.php/", dav.Public(a.Shares))
 	dav.Mount(mux)
-	ncapi.New(ncapi.Deps{Config: a.Config, Auth: a.Auth, Users: a.Users, Files: a.Files, KV: a.KV, Log: a.Log, Theming: a.themes,
+	ocs.New(ocs.Deps{Config: a.Config, Auth: a.Auth, Users: a.Users, Files: a.Files, KV: a.KV, Log: a.Log, Theming: a.themes,
 		Authenticate: dav.Authenticate, CookieName: httpapi.CookieName(a.Config)}).Mount(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, "ok", observe.Release())
@@ -991,14 +1164,65 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 	api.MountNativeApps(mux)
 	a.Sched.Mount(mux)
 	a.Appointments.Mount(mux)
+	// Forms' fill pages (/p/f/<token>).
+	api.MountForms(mux)
+	// Spaces published to the web (/p/s/<token>).
+	site.New(a.Spaces, a.Log, a.Config.Secure()).Mount(mux)
 	mux.Handle("/", page)
+	// Service workers left in browsers by what ran at this address before
+	// Hearth: each is answered with a worker that removes itself.
+	for _, path := range web.RetiredWorkers {
+		mux.HandleFunc("GET "+path, web.ServeRetiredWorker)
+	}
+	// The internal API (Hearth Mail's channel, MailChannelHandler) has a
+	// listener of its own: on the public one nothing is served below
+	// /internal/, not even the web app's page.
+	mux.HandleFunc("/internal/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprint(w, `{"error":"not_found"}`)
+	})
 	// Anything else under the API's prefix is a JSON 404, not the web app.
 	mux.HandleFunc(httpapi.Prefix+"/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(http.StatusNotFound)
 		fmt.Fprint(w, `{"status":404,"code":"not_found","message":"Not found"}`)
 	})
-	return api.SecurityHeaders(api.Client(observe.HTTP(a.Log, api.NativeApps(mux)))), nil
+	return api.SecurityHeaders(api.Client(observe.HTTP(a.Log, api.NativeApps(page.MarkBuild(httpapi.Prefix+"/", mux))))), nil
+}
+
+// KeepAssets marks this build's web files as in use once a day and
+// removes the ones past their time (internal/web, keep.go), until ctx
+// ends: a server that runs for weeks keeps its own build's files fresh
+// in a folder shared with other instances, and the folder within its
+// size. Nothing to do when WEB_ASSETS_DIR is not set.
+func (a *App) KeepAssets(ctx context.Context) {
+	if a.keepAssets == nil {
+		return
+	}
+	t := time.NewTicker(web.KeepEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := a.keepAssets(); err != nil {
+				a.Log.Error("keeping the web app's files", "err", err)
+			}
+		}
+	}
+}
+
+// MailChannelHandler is the internal API Hearth Mail calls
+// (internal/mailchannel), for its own listener (INTERNAL_LISTEN); nil
+// when the channel is not set up. It serves /internal/mail/ and nothing
+// else: no web app, no public API, no health check.
+func (a *App) MailChannelHandler() http.Handler {
+	if !a.Config.MailChannel.Enabled() {
+		return nil
+	}
+	return observe.HTTP(a.Log, mailchannel.New(mailchannel.Deps{Key: a.Config.MailChannel.Key, Mail: a.Mail, Calendars: a.PIM, Signin: a.Auth, Log: a.Log}))
 }
 
 // Drain starts a graceful stop: /readyz answers 503 from now on, so the
@@ -1078,10 +1302,40 @@ func (a *App) registerTalkJobs() {
 	// to a thread's people a little after a burst of replies
 	// (internal/talk scheduled.go, threads.go).
 	a.Jobs.Register(jobs.Kind{Name: talk.ReleaseKind, Timeout: time.Minute, Handler: a.Talk.ReleaseJob})
+	// The Copilot's answers in Standard rooms (internal/talk standard.go),
+	// and guests by link nobody has seen for a month (guests.go).
+	// Talk's bots (internal/talkbots): a message to an outgoing bot, its
+	// tries bounded and a failure in the audit log; a reminder due.
+	a.Jobs.Register(jobs.Kind{Name: talkbots.DeliverKind, Timeout: time.Minute, MaxAttempts: talkbots.DeliverAttempts,
+		Handler: a.TalkBots.DeliverJob, OnFail: a.TalkBots.DeliverFailed})
+	a.Jobs.Register(jobs.Kind{Name: talkbots.RemindKind, Timeout: time.Minute, MaxAttempts: 3, Handler: a.TalkBots.RemindJob})
+	a.Jobs.Register(jobs.Kind{Name: talk.CopilotKind, Timeout: 3 * time.Minute, MaxAttempts: 2, Handler: a.Talk.CopilotJob})
+	a.Jobs.Register(jobs.Kind{Name: "talk.guests_gone", Every: 24 * time.Hour, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+		_, err := a.Talk.GuestsGone(ctx)
+		return err
+	}})
 	a.Jobs.Register(jobs.Kind{Name: talk.ReleaseDueKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
 		n, err := a.Talk.ReleaseDue(ctx)
 		if n > 0 {
 			a.Log.InfoContext(ctx, "talk: late messages released by the sweep", "messages", n)
+		}
+		return err
+	}})
+	// Meetings whose time is up ended, and ended ones forgotten after
+	// their days, each minute (meetings.go). Timed, unlaned: a few rows.
+	a.Jobs.Register(jobs.Kind{Name: talk.MeetingEndKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+		n, err := a.Talk.EndDueMeetings(ctx)
+		if n > 0 {
+			a.Log.InfoContext(ctx, "talk: meetings ended at their time", "meetings", n)
+		}
+		return err
+	}})
+	// Calls LiveKit has nobody in any more (a webhook lost, a caller's
+	// page gone before it connected) ended each minute (calls.go).
+	a.Jobs.Register(jobs.Kind{Name: talk.CallSweepKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+		n, err := a.Talk.SweepCalls(ctx)
+		if n > 0 {
+			a.Log.InfoContext(ctx, "talk: calls nobody was in ended by the sweep", "calls", n)
 		}
 		return err
 	}})
@@ -1134,11 +1388,16 @@ func (a *App) registerJobs() {
 	a.Jobs.AddLane(jobs.Lane{Name: copilot.SlidesLane, Width: copilot.SlidesLaneWidth})
 	a.Jobs.Register(jobs.Kind{Name: copilot.PresentationKind, Lane: copilot.SlidesLane, Timeout: copilot.PresentationTimeout, MaxAttempts: 3,
 		Handler: func(ctx context.Context, raw json.RawMessage) error { return a.Copilot.MakePresentation(ctx, raw) }})
+	// Replies the Copilot drafts as mail arrives, for those who asked it
+	// to (copilot/drafts.go): the watcher tells, a lane of one drafts.
+	a.Jobs.AddLane(jobs.Lane{Name: copilot.DraftsLane, Width: copilot.DraftsLaneWidth})
+	a.Jobs.Register(jobs.Kind{Name: copilot.DraftKind, Lane: copilot.DraftsLane, Timeout: copilot.DraftTimeout, MaxAttempts: 2,
+		Handler: func(ctx context.Context, raw json.RawMessage) error { return a.Copilot.DraftReply(ctx, raw) }})
 	a.Jobs.Register(jobs.Kind{Name: "copilot.drafts_expiry", Every: time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error {
 		return a.Copilot.ExpireDrafts(ctx)
 	}})
-	// Uploads left unfinished: the web app's and Nextcloud's chunked
-	// uploads, and the sync API's sessions (idle for a day, or finished a
+	// Uploads left unfinished: the web app's and the sync apps'
+	// chunked uploads, and the sync API's sessions (idle for a day, or finished a
 	// day ago).
 	a.Jobs.Register(jobs.Kind{Name: "files.upload_expiry", Every: time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error {
 		_, uerr := a.Files.ExpireUploads(ctx)
@@ -1255,6 +1514,15 @@ func (a *App) registerJobs() {
 		}
 		return err
 	}})
+	// Daily: accounts deleted under a retention policy go once its kept
+	// days have passed (users.Delete).
+	a.Jobs.Register(jobs.Kind{Name: "users.finish_deletions", Every: 24 * time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error {
+		n, err := a.Users.FinishDeletions(ctx)
+		if n > 0 {
+			a.Log.InfoContext(ctx, "accounts deleted after their kept days", "accounts", n)
+		}
+		return err
+	}})
 	// Daily: guests with no sign-in for GUEST_IDLE_DAYS are switched off,
 	// and whoever shares with them told.
 	guestIdle := a.guestIdle
@@ -1316,7 +1584,8 @@ func (p *previews) Generate(ctx context.Context, mime string, src files.PreviewS
 func openPush(c config.Push, pool *pgxpool.Pool, sessions *session.Store, themes *theming.Service, log *slog.Logger) (*push.Service, error) {
 	d := push.Deps{Pool: pool, Sessions: sessions, Theming: themes, Log: log}
 	if c.APNsKey != "" {
-		a, err := push.NewAPNs(push.APNsConfig{Key: c.APNsKey, KeyID: c.APNsKeyID, TeamID: c.APNsTeamID, Topic: c.APNsTopic})
+		a, err := push.NewAPNs(push.APNsConfig{Key: c.APNsKey, KeyID: c.APNsKeyID, TeamID: c.APNsTeamID, Topic: c.APNsTopic,
+			VoIPTopic: c.APNsVoIPTopic})
 		if err != nil {
 			return nil, err
 		}

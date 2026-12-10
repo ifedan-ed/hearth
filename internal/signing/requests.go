@@ -20,10 +20,12 @@ package signing
 // stored; the database holds only its hash.
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -37,6 +39,7 @@ import (
 
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/fieldrules"
 	"hearth/internal/pdfengine"
 )
 
@@ -60,11 +63,17 @@ type NewSignRequest struct {
 // NewRequestSigner is one signer: a Hearth account (Username) or anyone
 // with an email address (Name and Email), and how they confirm who they
 // are (identity.go).
+//
+// Placeholder: someone not known yet. Name is then only a label ("Signer
+// 3", "Co-author"; empty: "Signer <n>"); their fields go into the
+// document with everyone's, and the sender names the person later
+// (placeholders.go). Verify is then ignored.
 type NewRequestSigner struct {
-	Username string `json:"username,omitempty" maxLength:"100"`
-	Name     string `json:"name,omitempty" maxLength:"200"`
-	Email    string `json:"email,omitempty" maxLength:"320"`
-	Verify   string `json:"verify" enum:"link,email_code,account"`
+	Placeholder bool   `json:"placeholder,omitempty"`
+	Username    string `json:"username,omitempty" maxLength:"100"`
+	Name        string `json:"name,omitempty" maxLength:"200"`
+	Email       string `json:"email,omitempty" maxLength:"320"`
+	Verify      string `json:"verify,omitempty" enum:"link,email_code,account"`
 }
 
 // NewSignField is a field for one signer (by their index in Signers).
@@ -73,6 +82,11 @@ type NewSignField struct {
 	Kind   string  `json:"kind" enum:"signature,initials,date,name,text"`
 	Box    PageBox `json:"box"`
 	Label  string  `json:"label,omitempty" maxLength:"100"`
+	// Rules (text only) are what the signer's answer must be: a number,
+	// a date, an email address, a pattern, limits (internal/fieldrules).
+	// Written into the PDF with the field, so other readers keep to them
+	// too, and checked when the signer signs.
+	Rules *fieldrules.FieldRules `json:"rules,omitempty"`
 }
 
 // SignRequest is a request as its owner sees it.
@@ -116,12 +130,13 @@ type TrailState struct {
 
 // RequestSigner is one signer of a request.
 type RequestSigner struct {
-	ID       int64      `json:"id"`
-	Position int        `json:"position"`
-	Name     string     `json:"name"`
-	Email    string     `json:"email"`
-	Hearth   bool       `json:"hearth"`
-	Status   string     `json:"status" enum:"waiting,pending,signed,declined"`
+	ID       int64  `json:"id"`
+	Position int    `json:"position"`
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	Hearth   bool   `json:"hearth"`
+	// Status unassigned: a placeholder, nobody named yet.
+	Status   string     `json:"status" enum:"waiting,pending,signed,declined,unassigned"`
 	SignedAt *time.Time `json:"signedAt,omitempty"`
 	Reason   string     `json:"declinedReason,omitempty"`
 	// Verify is the identity check, VerifiedAt and Verified its result.
@@ -144,6 +159,8 @@ type SignField struct {
 	Box      PageBox `json:"box"`
 	Label    string  `json:"label,omitempty"`
 	Value    string  `json:"value,omitempty"`
+	// Rules: a text field's rules ("" kinds and any text: none).
+	Rules *fieldrules.FieldRules `json:"rules,omitempty"`
 }
 
 // SignEvent is one entry of the audit trail.
@@ -225,21 +242,16 @@ func (s *Service) Create(ctx context.Context, u User, in NewSignRequest, c Clien
 	if err != nil {
 		return SignRequest{}, err
 	}
-	hasSig := make([]bool, len(signers))
-	for _, f := range in.Fields {
-		if f.Signer < 0 || f.Signer >= len(signers) {
-			return SignRequest{}, fault.Invalid("bad_field", "A field names a signer that is not on the list")
-		}
-		if f.Box.Page < 1 || f.Box.Page > pages {
-			return SignRequest{}, fault.Invalid("bad_field", fmt.Sprintf("A field is on page %d; the document has %d", f.Box.Page, pages))
-		}
-		switch f.Kind {
-		case "signature":
-			hasSig[f.Signer] = true
-		case "initials", "date", "name", "text":
-		default:
-			return SignRequest{}, fault.Invalid("bad_field", "Fields are signature, initials, date, name or text")
-		}
+	named := false
+	for _, sg := range signers {
+		named = named || !sg.placeholder
+	}
+	if !named {
+		return SignRequest{}, ErrNobodyNamed
+	}
+	hasSig, err := checkFields(in.Fields, len(signers), pages)
+	if err != nil {
+		return SignRequest{}, err
 	}
 	for _, ok := range hasSig {
 		if !ok {
@@ -273,40 +285,20 @@ func (s *Service) Create(ctx context.Context, u User, in NewSignRequest, c Clien
 		return SignRequest{}, err
 	}
 	rows := make([]store.SignSigner, len(signers))
+	ids := make([]int64, len(signers))
 	for i, sg := range signers {
-		placeholder := tokenHash(fmt.Sprintf("pending:%d:%d:%d", id, i, s.now().UnixNano()))
-		r, err := q.AddSigner(ctx, store.AddSignerParams{RequestID: id, Position: int32(i + 1), UserID: sg.userID, Name: sg.name,
-			Email: sg.email, TokenHash: placeholder, VerifyMethod: sg.verify})
-		if err != nil {
+		if rows[i], err = s.insertSigner(ctx, q, id, i+1, sg); err != nil {
 			return SignRequest{}, err
 		}
-		if err := q.SetSignerToken(ctx, store.SetSignerTokenParams{ID: r.ID, TokenHash: tokenHash(s.linkToken(r.ID))}); err != nil {
-			return SignRequest{}, err
-		}
-		rows[i] = r
+		ids[i] = rows[i].ID
 	}
-	var add []pdfengine.Step
-	for _, f := range in.Fields {
-		row, err := q.AddSignField(ctx, store.AddSignFieldParams{RequestID: id, SignerID: rows[f.Signer].ID, Kind: f.Kind,
-			Page: int32(f.Box.Page), X: f.Box.X, Y: f.Box.Y, W: f.Box.W, H: f.Box.H, Label: strings.TrimSpace(f.Label)})
-		if err != nil {
-			return SignRequest{}, err
-		}
-		kind := "text"
-		if f.Kind == "signature" {
-			kind = "signature"
-		}
-		add = append(add, pdfengine.Step{Tool: "form_add_field", Args: map[string]any{"doc": 1, "page": f.Box.Page, "type": kind, "rect": f.Box.rect(), "name": fieldName(row)}})
+	add, err := s.addFields(ctx, q, id, ids, in.Fields)
+	if err != nil {
+		return SignRequest{}, err
 	}
 	// The fields go into the document before anyone signs.
-	steps := append([]pdfengine.Step{{Tool: "doc_open", Args: map[string]any{"path": "in.pdf"}}}, add...)
-	steps = append(steps, pdfengine.Step{Tool: "doc_save", Args: map[string]any{"doc": 1, "path": "out.pdf"}})
-	var prepared []byte
-	if err := s.run(ctx, map[string][]byte{"in.pdf": doc}, steps, func(j *pdfengine.Job, _ *pdfengine.Report) error {
-		var err error
-		prepared, err = j.ReadFile("out.pdf")
-		return err
-	}); err != nil {
+	prepared, err := s.withFields(ctx, doc, add, false)
+	if err != nil {
 		return SignRequest{}, err
 	}
 	if err := q.SetSignRequestDoc(ctx, store.SetSignRequestDocParams{ID: id, Doc: prepared, DocSha256: sha256Hex(prepared), Certs: [][]byte{}}); err != nil {
@@ -315,6 +307,9 @@ func (s *Service) Create(ctx context.Context, u User, in NewSignRequest, c Clien
 	methods := make([]string, len(rows))
 	for i, r := range rows {
 		methods[i] = fmt.Sprintf("%d. %s: %s", r.Position, r.Name, r.VerifyMethod)
+		if r.Status == "unassigned" {
+			methods[i] = fmt.Sprintf("%d. %s: not assigned yet", r.Position, r.Name)
+		}
 	}
 	if err := s.appendEvent(ctx, q, id, entry{kind: evCreated, actor: u.name(), client: c, before: sum, after: sha256Hex(prepared),
 		detail: fmt.Sprintf("%d signers (%s), %d fields, from %s", len(rows), strings.Join(methods, "; "), len(in.Fields), node.Path)}); err != nil {
@@ -323,14 +318,9 @@ func (s *Service) Create(ctx context.Context, u User, in NewSignRequest, c Clien
 	if err := q.SetSignRequestStatus(ctx, store.SetSignRequestStatusParams{ID: id, Status: "active"}); err != nil {
 		return SignRequest{}, err
 	}
-	var turn []store.SignSigner
-	for _, r := range rows {
-		if !in.Ordered || r.Position == 1 {
-			if err := q.SetSignerStatus(ctx, store.SetSignerStatusParams{ID: r.ID, Status: "pending"}); err != nil {
-				return SignRequest{}, err
-			}
-			turn = append(turn, r)
-		}
+	turn, _, err := s.advance(ctx, q, id, in.Ordered)
+	if err != nil {
+		return SignRequest{}, err
 	}
 	if err := s.appendEvent(ctx, q, id, entry{kind: evSent, actor: u.name(), client: c}); err != nil {
 		return SignRequest{}, err
@@ -345,25 +335,145 @@ func (s *Service) Create(ctx context.Context, u User, in NewSignRequest, c Clien
 	return s.Get(ctx, u, id)
 }
 
+// checkFields checks fields for n signers (by index) on a document of
+// pages pages, and says which signers have a signature field.
+func checkFields(fields []NewSignField, n, pages int) ([]bool, error) {
+	hasSig := make([]bool, n)
+	for _, f := range fields {
+		if f.Signer < 0 || f.Signer >= n {
+			return nil, fault.Invalid("bad_field", "A field names a signer that is not on the list")
+		}
+		if f.Box.Page < 1 || f.Box.Page > pages {
+			return nil, fault.Invalid("bad_field", fmt.Sprintf("A field is on page %d; the document has %d", f.Box.Page, pages))
+		}
+		switch f.Kind {
+		case "signature":
+			hasSig[f.Signer] = true
+		case "initials", "date", "name", "text":
+		default:
+			return nil, fault.Invalid("bad_field", "Fields are signature, initials, date, name or text")
+		}
+		if f.Rules != nil && f.Kind != "text" {
+			return nil, fault.Invalid("bad_field", "Only a text field takes rules")
+		}
+	}
+	return hasSig, nil
+}
+
+// insertSigner stores a checked signer of request at position, with the
+// hash of their link token (derived from the row's id, so set after it).
+func (s *Service) insertSigner(ctx context.Context, q *store.Queries, request int64, position int, sg checked) (store.SignSigner, error) {
+	placeholder := tokenHash(fmt.Sprintf("pending:%d:%d:%d", request, position, s.now().UnixNano()))
+	r, err := q.AddSigner(ctx, store.AddSignerParams{RequestID: request, Position: int32(position), UserID: sg.userID, Name: sg.name,
+		Email: sg.email, TokenHash: placeholder, VerifyMethod: sg.verify})
+	if err != nil {
+		return r, err
+	}
+	r.TokenHash = tokenHash(s.linkToken(r.ID))
+	if err := q.SetSignerToken(ctx, store.SetSignerTokenParams{ID: r.ID, TokenHash: r.TokenHash}); err != nil {
+		return r, err
+	}
+	if sg.placeholder {
+		r.Status = "unassigned"
+		err = q.SetSignerStatus(ctx, store.SetSignerStatusParams{ID: r.ID, Status: r.Status})
+	}
+	return r, err
+}
+
+// addFields stores fields for the signers (their row ids by the fields'
+// signer index) and returns the engine steps that add them to the
+// document (doc 1) as form fields, a text field's rules with it.
+func (s *Service) addFields(ctx context.Context, q *store.Queries, request int64, signerIDs []int64, fields []NewSignField) ([]pdfengine.Step, error) {
+	var add []pdfengine.Step
+	for _, f := range fields {
+		// A text field's rules, made normal (refused when they cannot be
+		// written); the signer must answer it, so it is Required.
+		var rules []byte
+		var n fieldrules.FieldRules
+		if f.Rules != nil {
+			n = *f.Rules
+			n.Required, n.Custom = true, false
+			var err error
+			if n, err = n.Normal(); err != nil {
+				return nil, err
+			}
+			rules, _ = json.Marshal(n)
+		}
+		row, err := q.AddSignField(ctx, store.AddSignFieldParams{RequestID: request, SignerID: signerIDs[f.Signer], Kind: f.Kind,
+			Page: int32(f.Box.Page), X: f.Box.X, Y: f.Box.Y, W: f.Box.W, H: f.Box.H, Label: strings.TrimSpace(f.Label), Rules: rules})
+		if err != nil {
+			return nil, err
+		}
+		kind := "text"
+		if f.Kind == "signature" {
+			kind = "signature"
+		}
+		add = append(add, pdfengine.Step{Tool: "form_add_field", Args: map[string]any{"doc": 1, "page": f.Box.Page, "type": kind, "rect": f.Box.rect(), "name": fieldName(row)}})
+		if f.Rules != nil {
+			more, err := fieldrules.Steps(fieldName(row), n, 1)
+			if err != nil {
+				return nil, err
+			}
+			add = append(add, more...)
+		}
+	}
+	return add, nil
+}
+
+// withFields runs the steps that add fields on doc and returns the
+// result. incremental: saved as an update appended to doc, which is
+// checked (a document already signed keeps its signatures only so);
+// otherwise written afresh, as a request is when it is sent.
+func (s *Service) withFields(ctx context.Context, doc []byte, add []pdfengine.Step, incremental bool) ([]byte, error) {
+	save := map[string]any{"doc": 1, "path": "out.pdf"}
+	if incremental {
+		save["full"] = false
+	}
+	steps := append([]pdfengine.Step{{Tool: "doc_open", Args: map[string]any{"path": "in.pdf"}}}, add...)
+	steps = append(steps, pdfengine.Step{Tool: "doc_save", Args: save})
+	var out []byte
+	if err := s.run(ctx, map[string][]byte{"in.pdf": doc}, steps, func(j *pdfengine.Job, _ *pdfengine.Report) error {
+		var err error
+		out, err = j.ReadFile("out.pdf")
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if incremental && !bytes.HasPrefix(out, doc) {
+		return nil, fmt.Errorf("signing: the engine rewrote the document instead of adding to it")
+	}
+	return out, nil
+}
+
 // checked is a signer, resolved.
 type checked struct {
-	userID *int64
-	name   string
-	email  string
-	verify string
+	// placeholder: nobody named yet (name is its label).
+	placeholder bool
+	userID      *int64
+	name        string
+	email       string
+	verify      string
 }
 
 // checkSigners resolves Hearth accounts, checks addresses and that each
 // signer's identity check can work for them; nobody may be on the list
 // twice.
 func (s *Service) checkSigners(ctx context.Context, in []NewRequestSigner) ([]checked, error) {
-	if len(in) == 0 || len(in) > 20 {
+	if len(in) == 0 || len(in) > maxSigners {
 		return nil, fault.Invalid("bad_signers", "One to 20 signers")
 	}
 	seen := map[string]bool{}
 	out := make([]checked, 0, len(in))
-	for _, sg := range in {
+	for i, sg := range in {
 		var c checked
+		if sg.Placeholder {
+			label := strings.TrimSpace(sg.Name)
+			if label == "" {
+				label = fmt.Sprintf("Signer %d", i+1)
+			}
+			out = append(out, checked{placeholder: true, name: label, verify: VerifyLink})
+			continue
+		}
 		if sg.Username != "" {
 			row, err := s.q.GetUserByUsername(ctx, sg.Username)
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -407,10 +517,7 @@ func (s *Service) checkSigners(ctx context.Context, in []NewRequestSigner) ([]ch
 		default:
 			return nil, fault.Invalid("bad_verify", "Choose how "+c.name+" confirms who they are")
 		}
-		key := strings.ToLower(c.email)
-		if c.userID != nil {
-			key = "u:" + strconv.FormatInt(*c.userID, 10)
-		}
+		key := signerKey(c.userID, c.email)
 		if seen[key] {
 			return nil, fault.Invalid("bad_signer", c.name+" is on the list twice")
 		}
@@ -418,6 +525,15 @@ func (s *Service) checkSigners(ctx context.Context, in []NewRequestSigner) ([]ch
 		out = append(out, c)
 	}
 	return out, nil
+}
+
+// signerKey is who a signer is, for refusing the same person twice: their
+// account, or their address.
+func signerKey(userID *int64, email string) string {
+	if userID != nil {
+		return "u:" + strconv.FormatInt(*userID, 10)
+	}
+	return strings.ToLower(email)
 }
 
 // owned loads a request u owns.
@@ -443,7 +559,20 @@ func toSigner(r store.SignSigner) RequestSigner {
 }
 
 func toField(f store.SignField) SignField {
-	return SignField{ID: f.ID, SignerID: f.SignerID, Kind: f.Kind, Box: PageBox{Page: int(f.Page), X: f.X, Y: f.Y, W: f.W, H: f.H}, Label: f.Label, Value: f.Value}
+	return SignField{ID: f.ID, SignerID: f.SignerID, Kind: f.Kind, Box: PageBox{Page: int(f.Page), X: f.X, Y: f.Y, W: f.W, H: f.H}, Label: f.Label, Value: f.Value,
+		Rules: rulesOf(f)}
+}
+
+// rulesOf is a field's stored rules, or nil (none, or unreadable).
+func rulesOf(f store.SignField) *fieldrules.FieldRules {
+	if len(f.Rules) == 0 {
+		return nil
+	}
+	var r fieldrules.FieldRules
+	if json.Unmarshal(f.Rules, &r) != nil {
+		return nil
+	}
+	return &r
 }
 
 // Get is a request with its signers (and their links), fields and trail,
@@ -460,7 +589,7 @@ func (s *Service) Get(ctx context.Context, u User, id int64) (SignRequest, error
 	}
 	for _, sg := range signers {
 		v := toSigner(sg)
-		if r.Status == "active" && sg.Status != "signed" && sg.Status != "declined" {
+		if r.Status == "active" && (sg.Status == "waiting" || sg.Status == "pending") {
 			v.Link = s.Link(sg.ID)
 		}
 		out.Signers = append(out.Signers, v)
@@ -597,7 +726,7 @@ func (s *Service) closeIn(ctx context.Context, q *store.Queries, id int64, statu
 func (s *Service) afterClose(ctx context.Context, id int64, status, detail string) {
 	signers, _ := s.q.ListSigners(ctx, id)
 	for _, sg := range signers {
-		if sg.Status != "signed" && sg.Status != "declined" {
+		if sg.Status == "waiting" || sg.Status == "pending" {
 			s.tellSigner(ctx, id, sg, status)
 		}
 	}

@@ -13,6 +13,14 @@
 //     signature", with the signing requests waiting for the person, which
 //     internal/signing answers).
 //
+// Recognise text runs here too, as a background job (Recognise, runOCR;
+// pdfops OCR is its body): from the workspace's Tools and from Fill &
+// Sign alike, the request only queues it. A scan without text is analysed
+// without its places (pdfdetect Result.Unread), as the analysis never
+// recognises text itself; Fill & Sign offers Recognise text, whose new
+// version (the text layer) is analysed like any other, its places read
+// from the layer.
+//
 // Keyed by content, not by file: a copy, a file moved or shared, or a
 // version restored to content already seen is never analysed twice, and
 // any change to the bytes is a new key, so a result is never stale.
@@ -26,6 +34,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"path"
 	"sort"
@@ -41,18 +50,26 @@ import (
 	"hearth/internal/fault"
 	"hearth/internal/files"
 	"hearth/internal/jobs"
+	"hearth/internal/notifications"
 	"hearth/internal/pdfdetect"
 	"hearth/internal/pdfops"
 )
 
 // Service answers what PDFs need.
 type Service struct {
-	pool   *pgxpool.Pool
-	files  *files.Service
-	pdf    *pdfops.Service
-	jobs   *jobs.Runner
-	log    *slog.Logger
-	flight singleflight.Group
+	pool       *pgxpool.Pool
+	files      *files.Service
+	pdf        *pdfops.Service
+	jobs       *jobs.Runner
+	notes      Notifier
+	ocrWorkers int
+	log        *slog.Logger
+	flight     singleflight.Group
+}
+
+// Notifier tells a person Recognise text is done (internal/notifications).
+type Notifier interface {
+	Notify(ctx context.Context, q *store.Queries, userID int64, kind, subject, link string) (func(), error)
 }
 
 // Deps is what the service needs.
@@ -61,12 +78,17 @@ type Deps struct {
 	Files *files.Service
 	PDF   *pdfops.Service
 	Jobs  *jobs.Runner
-	Log   *slog.Logger
+	// Notify (nil: none) hears of each Recognise text done or failed.
+	Notify Notifier
+	// OCRWorkers is the recognition helper's slots for people
+	// (OCR_WORKERS): how many Recognise text jobs run at once.
+	OCRWorkers int
+	Log        *slog.Logger
 }
 
 // New makes the service.
 func New(d Deps) *Service {
-	return &Service{pool: d.Pool, files: d.Files, pdf: d.PDF, jobs: d.Jobs, log: d.Log}
+	return &Service{pool: d.Pool, files: d.Files, pdf: d.PDF, jobs: d.Jobs, notes: d.Notify, ocrWorkers: d.OCRWorkers, log: d.Log}
 }
 
 // The lane and kinds of the background work. One analysis at a time
@@ -76,6 +98,12 @@ const (
 	lane      = "pdf-detect"
 	kindFile  = "pdf.detect"
 	kindSweep = "pdf.detect.sweep"
+	// ocrLane runs Recognise text, as many at once across instances as
+	// the recognition helper has slots for people (OCR_WORKERS): a lane,
+	// so long scans never take the timed jobs' places, and of its own,
+	// so they never wait behind the content index's backlog.
+	ocrLane = "pdf-ocr"
+	kindOCR = "pdf.ocr"
 )
 
 // Register adds the lane, the kinds and the watcher of Files. Call once
@@ -84,6 +112,10 @@ func (s *Service) Register() {
 	s.jobs.AddLane(jobs.Lane{Name: lane, Width: 1})
 	s.jobs.Register(jobs.Kind{Name: kindFile, Lane: lane, Forget: true, MaxAttempts: 2, Timeout: 10 * time.Minute, Handler: s.runFile})
 	s.jobs.Register(jobs.Kind{Name: kindSweep, Every: 24 * time.Hour, Handler: s.runSweep})
+	s.jobs.AddLane(jobs.Lane{Name: ocrLane, Width: max(1, s.ocrWorkers)})
+	// A long scan takes minutes: its own timeout, never a longer lease
+	// (AGENTS.md, "Background work").
+	s.jobs.Register(jobs.Kind{Name: kindOCR, Lane: ocrLane, Forget: true, MaxAttempts: 2, Timeout: time.Hour, Handler: s.runOCR, OnFail: s.ocrFailed})
 	s.files.AddWatcher(watcher{s})
 }
 
@@ -91,6 +123,9 @@ func (s *Service) Register() {
 type PDFNeeds struct {
 	pdfdetect.Result
 	Counts pdfdetect.DetectedCounts `json:"counts"`
+	// Recognising: Recognise text was asked for and waits or runs
+	// (Recognise); its new version is analysed when it is written.
+	Recognising bool `json:"recognising,omitempty"`
 }
 
 // Get answers what the PDF with id asks for, as u sees it: from the cache,
@@ -103,7 +138,7 @@ func (s *Service) Get(ctx context.Context, u files.User, id int64) (PDFNeeds, er
 	}
 	if hash != nil {
 		if v, ok, err := s.cached(ctx, hash); err != nil || ok {
-			return v, err
+			return s.recognising(ctx, n.ID, v), err
 		}
 	}
 	// Keyed by the version the person sees, so a newer upload is never
@@ -119,7 +154,138 @@ func (s *Service) Get(ctx context.Context, u files.User, id int64) (PDFNeeds, er
 	if err != nil {
 		return PDFNeeds{}, err
 	}
-	return out.(PDFNeeds), nil
+	return s.recognising(ctx, n.ID, out.(PDFNeeds)), nil
+}
+
+// recognising marks v when the file's Recognise text is queued or
+// running (one index look-up; a failed look-up leaves the mark off
+// rather than failing the answer), and drops the unread pages when the
+// reader cannot place words.
+func (s *Service) recognising(ctx context.Context, id int64, v PDFNeeds) PDFNeeds {
+	v.Recognising, _ = s.jobs.Queued(ctx, kindOCR, ocrKey(id))
+	if !s.pdf.OCRPlaced() {
+		// Recognise text cannot place words here (Mistral OCR, or none):
+		// it would find no place, so Fill & Sign does not offer it.
+		v.Unread = nil
+	}
+	return v
+}
+
+// Recognising says whether Recognise text waits or runs for the file
+// with id (the workspace's Tools show it).
+func (s *Service) Recognising(ctx context.Context, u files.User, id int64) (bool, error) {
+	if _, _, err := s.pdfNode(ctx, u, id); err != nil {
+		return false, err
+	}
+	return s.jobs.Queued(ctx, kindOCR, ocrKey(id))
+}
+
+// ocrJob is a Recognise text job's payload: who asked (the new version
+// is written as them, their rights checked again), the file, the
+// version they saw and its name (for the notification), and what they
+// chose.
+type ocrJob struct {
+	User            int64  `json:"user"`
+	Entry           int64  `json:"entry"`
+	ETag            string `json:"etag"`
+	Name            string `json:"name"`
+	Force           bool   `json:"force,omitempty"`
+	BreakSignatures bool   `json:"breakSignatures,omitempty"`
+}
+
+// ocrKey is a file's Recognise text job's key: asked twice, it is queued
+// once.
+func ocrKey(id int64) string { return "f" + strconv.FormatInt(id, 10) }
+
+// Recognise queues Recognise text for the PDF with id as u sees it at
+// etag, ahead of the lane's other work (PriorityInteractive: the person
+// asked), and returns at once: the recognition never runs in the
+// request. What the person can act on (read-only, changed since, a
+// signed PDF without breakSignatures, recognition off) is refused now
+// (pdfops CanRecognise); the job checks it all again when it runs.
+func (s *Service) Recognise(ctx context.Context, u files.User, id int64, etag string, force, breakSignatures bool) error {
+	n, _, err := s.pdfNode(ctx, u, id)
+	if err != nil {
+		return err
+	}
+	if err := s.pdf.CanRecognise(ctx, u, id, etag, breakSignatures); err != nil {
+		return err
+	}
+	_, err = s.jobs.EnqueueAt(ctx, kindOCR, ocrKey(id), ocrJob{User: u.ID, Entry: id, ETag: etag, Name: n.Name, Force: force, BreakSignatures: breakSignatures},
+		time.Now(), jobs.PriorityInteractive)
+	return err
+}
+
+// runOCR runs one Recognise text as the person who asked, then tells
+// them (the bell, and the open workspace, which reads the new version
+// when it hears). A refusal (the file changed or went since, rights
+// taken away) is final. The new version is analysed by the watcher's
+// job like any change.
+func (s *Service) runOCR(ctx context.Context, raw json.RawMessage) error {
+	var j ocrJob
+	if err := json.Unmarshal(raw, &j); err != nil {
+		return jobs.Permanent(err)
+	}
+	row, err := store.New(s.pool).GetUser(ctx, j.User)
+	if db.NotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	u := files.User{ID: row.ID, Username: row.Username, Guest: row.Kind == "guest"}
+	r, err := s.pdf.OCR(ctx, u, j.Entry, j.ETag, j.Force, j.BreakSignatures)
+	if err != nil {
+		var f *fault.Error
+		if errors.As(err, &f) && f.Status < 500 {
+			return jobs.Permanent(err)
+		}
+		return err
+	}
+	subject := "No text found to add in " + j.Name
+	if r.Words > 0 {
+		subject = fmt.Sprintf("Text recognised in %s: %d words on %d page%s", j.Name, r.Words, r.Pages, plural(r.Pages))
+	}
+	s.notify(ctx, j, subject)
+	return nil
+}
+
+// ocrFailed tells the person Recognise text failed for good, and logs
+// why: a scan left without text looks the same as one with nothing on
+// it, so the reason must be findable.
+func (s *Service) ocrFailed(ctx context.Context, raw json.RawMessage, err error) {
+	s.log.WarnContext(ctx, "pdfneeds: text recognition failed", "job", string(raw), "err", err)
+	var j ocrJob
+	if json.Unmarshal(raw, &j) != nil {
+		return
+	}
+	why := "it failed"
+	var f *fault.Error
+	if errors.As(err, &f) && f.Status < 500 {
+		why = f.Message
+	}
+	s.notify(ctx, j, "Text could not be recognised in "+j.Name+": "+why)
+}
+
+// notify sends the person a notification that opens the PDF.
+func (s *Service) notify(ctx context.Context, j ocrJob, subject string) {
+	if s.notes == nil {
+		return
+	}
+	tell, err := s.notes.Notify(ctx, nil, j.User, notifications.KindFiles, subject, "/pdf/"+strconv.FormatInt(j.Entry, 10))
+	if err != nil {
+		s.log.WarnContext(ctx, "pdfneeds: notification not stored", "entry", j.Entry, "err", err)
+		return
+	}
+	tell()
+}
+
+// plural is "s" but for one.
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
 }
 
 // pdfNode finds a PDF u may open and its content hash (nil while Files

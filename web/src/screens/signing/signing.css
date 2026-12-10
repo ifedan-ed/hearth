@@ -41,16 +41,7 @@
 .sign-radio input { margin-top: 4px; flex: none; }
 .sign-consent { padding: 10px; background: var(--surface-2); border-radius: var(--radius-sm); font-size: var(--font-size-300); }
 
-/* Making a signature. */
-.seg { display: inline-flex; align-self: flex-start; border: 1px solid var(--border-max); border-radius: var(--radius-pill); overflow: hidden; }
-.seg button { border: 0; background: none; padding: 6px 16px; font: inherit; color: var(--text); cursor: pointer; }
-.seg button.on { background: var(--accent); color: var(--accent-text); }
-.sign-maker { display: flex; flex-direction: column; gap: 12px; }
-.sign-pad { width: 100%; height: 160px; border: 1px solid var(--border-max); border-radius: var(--radius-sm); background: var(--paper); touch-action: none; cursor: crosshair; }
-.sign-faces { display: grid; grid-template-columns: 1fr; gap: 6px; }
-.sign-face { font-size: var(--font-size-800); padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--paper); color: #1b2a5c; cursor: pointer; /* raw: a signature's ink */ text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.sign-face.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.sign-preview { max-width: 100%; max-height: 120px; object-fit: contain; background: var(--paper); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px; align-self: flex-start; }
+/* Choosing a saved signature (making one is maker.css). */
 .sign-mark-choice { display: flex; flex-wrap: wrap; gap: 8px; }
 .sign-mark-choice button { width: 132px; height: 56px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--paper); cursor: pointer; }
 .sign-mark-choice button.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
@@ -139,6 +130,9 @@
 .sign-box.movable { cursor: move; touch-action: none; overflow: visible; }
 .sign-resize { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; border-radius: 50%; background: currentColor; border: 2px solid var(--surface); cursor: nwse-resize; touch-action: none; }
 .sign-resize::before { content: ""; position: absolute; inset: -15px; }
+/* Sign a PDF: the document's own empty signature fields. A press goes
+   through to the page, which puts the signature in the field. */
+.sign-box.spot { pointer-events: none; }
 .sign-picked { padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); }
 
 /* On touch screens a field's × would grow to a 44 px target and cover a
@@ -189,3 +183,23 @@
 .page-head button.back { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; }
 /* The file's name on one line, cut short rather than wrapped. */
 .app-page:has(.sign-self) .page-head h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+
+/* Mail wording's preview (MailWording.tsx): the mail as sent, in the
+   mail reader's frame, under its subject. */
+.sign-mail-preview { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+.sign-mail-subject { padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: var(--font-size-300); overflow-wrap: anywhere; }
+.sign-mail-preview iframe { width: 100%; height: 760px; border: 0; background: var(--surface); }
+@media (max-width: 720px) { .sign-mail-preview iframe { height: 900px; } }
+/* What a press will place, before it is placed (PdfPages' ghost): faint,
+   and never in the way of the press itself. */
+.sign-ghost { opacity: .55; border-style: dotted; pointer-events: none; }
+
+/* Add signer: the new signer's box, and the others' fields shown faded
+   where they are (not movable). */
+.sign-signer-edit-one { border-left: 4px solid var(--signer); padding: 4px 0 4px 10px; }
+.sign-box.fixed { opacity: 0.55; }
+
+/* A placeholder signer on a sent request: Assign and Remove, or the
+   signer form in place, on a row of their own. */
+.sign-signers .sign-placeholder { flex-basis: 100%; }
+.sign-signers .sign-assign { max-width: 420px; }

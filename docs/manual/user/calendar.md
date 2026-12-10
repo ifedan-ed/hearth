@@ -93,6 +93,10 @@ To import, select Import at the foot of the navigation, or Import in a
 calendar's Actions. Choose an .ics file and the calendar to put the
 events Into.
 
+An import sends nothing: attendees of a meeting you organize are not
+invited, and organizers of a meeting you were invited to get no answer.
+Reminders still ahead ring as usual.
+
 To export, select Export in a calendar's Actions. Hearth downloads the
 calendar as one .ics file.
 
@@ -131,8 +135,8 @@ is a Notification in Hearth and on your phone, or an Email.
 
 ### Choosing a time zone
 
-Events are saved in your time zone unless you choose another under Time
-zone. "Floating (the same clock time everywhere)" keeps an event at the
+Events are saved in your time zone. To choose another, click the time
+zone shown beside All day, then pick one under Time zone. "Floating (the same clock time everywhere)" keeps an event at the
 same clock time wherever you are, for things like a daily alarm.
 
 ### Showing yourself as busy or free
@@ -159,12 +163,42 @@ To move an event to another calendar, open it and change Calendar.
 
 People with a Hearth account get the invitation in their calendar.
 Everyone else gets an email with the event attached and links to
-accept, answer maybe or decline. When you change the event, they get an
-update. When you remove someone or delete the event, they get a
-cancellation. Answers come back to you and show next to each attendee.
+accept, answer maybe or decline. Gmail, Outlook and Apple Mail show it
+with their own Accept and Decline buttons. When you change the event,
+they get an update. When you remove someone or delete the event, they
+get a cancellation. Answers come back to you and show next to each
+attendee.
+
+If you have a Hearth Mail mailbox, the invitations go from it, in your
+name, and a copy is in your Sent folder. Answers come back to that
+mailbox, and Hearth puts them on the event at once, whether or not you
+open the mail. Colleagues with a Hearth account get the email too.
+If your mailbox cannot send an invitation, you get a notification
+saying who did not get it.
 
 Rooms and other resources set up in your organisation answer by
 themselves: they accept when they are free and decline a clash.
+
+## Adding a Talk meeting to an event
+
+A Talk meeting gives an event its own video call, with a link that goes
+out with the invitations.
+
+1. In the event editor, turn on Add Talk meeting.
+2. Select Save.
+
+The link is added to the event's Location and Description, so everyone
+invited gets it, with or without a Hearth account. Open the event again
+and select Join to go to the meeting. See
+[Joining a meeting](talk.md#joining-a-meeting).
+
+The meeting follows the event. When you move the event, the meeting
+moves too. When you cancel or delete the event, or turn off Add Talk
+meeting and save, the meeting ends.
+
+> Note: A meeting's link works from the moment you save until an hour
+> after the event ends. You can choose another time on the meeting's
+> page.
 
 ## Answering an invitation
 
@@ -174,7 +208,9 @@ you, with Accept, Maybe and Decline. For a repeating event, you can
 answer for one occurrence or for the whole series.
 
 Invitations that arrive by email can also be answered from the card in
-Mail ([Mail](mail.md#answering-invitations)).
+Mail ([Mail](mail.md#answering-invitations)). Those that reach your
+Hearth Mail mailbox from people you know are already in your calendar,
+waiting for your answer ([Mail](mail.md#invitations-in-your-calendar)).
 
 ## Booking pages and date polls
 
@@ -191,8 +227,10 @@ or Microsoft Bookings.
 1. In Appointments, under Booking pages, select New page.
 2. Give it a Name. The Address is made from the name; change it if you
    like.
-3. Choose the Lengths people may book, a Location and, for online
-   meetings, a Video link to your meeting service.
+3. Choose the Lengths people may book and a Location. For online
+   meetings, Talk meeting for each booking is on when your organisation
+   has Talk. To use another meeting service instead, turn it off and
+   give the Video link.
 4. Under Calendars, choose which calendars count as busy (Busy from) and
    where new bookings go (Bookings go to).
 5. Set your Weekly hours, and under Dates any days with other hours.
@@ -205,6 +243,11 @@ or Microsoft Bookings.
 The page shows times in the visitor's own time zone. Visitors get a
 confirmation email with the event attached and links to change the time
 or cancel, and a reminder before the meeting.
+
+With Talk meeting for each booking turned on, every booking gets its own
+meeting. Its link is in the event in your calendar, in the confirmation
+email and on the booking's page. When the booking moves, the meeting
+moves with it; when the booking is cancelled, the meeting ends.
 
 ### Managing bookings
 

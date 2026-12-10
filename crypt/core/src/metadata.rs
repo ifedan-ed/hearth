@@ -7,10 +7,9 @@
 //! The signature covers the body's exact bytes, so verifying never depends
 //! on how JSON is written; the body is parsed only after it verifies.
 //!
-//! Learned from Nextcloud's metadata v2: random names on the server, a
-//! counter against replay, a key wrapped per member. Unlike it, the
-//! signature is Ed25519 over bytes (no CMS), and the signer must be a
-//! member allowed to write.
+//! The design: random names on the server, a counter against replay, a
+//! key wrapped per member, and the signature Ed25519 over bytes (no CMS),
+//! by a member allowed to write.
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;

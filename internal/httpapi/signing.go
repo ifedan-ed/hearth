@@ -234,7 +234,7 @@ func (s *Server) registerSigning() {
 			return &certsOutput{Body: c}, err
 		})
 	register(s, huma.Operation{OperationID: "signing-certificate-issue", Method: http.MethodPost, Path: "/signing/certificates/hearth", Tags: tags,
-		Summary: "Get a certificate from Hearth's authority (replaces and revokes the last one)"}, Fresh,
+		Summary: "Get a certificate from Hearth's authority (replaces and revokes the last one)"}, MemberFresh,
 		func(ctx context.Context, _ *struct{}) (*certsOutput, error) {
 			c, err := s.signing.IssuePersonal(ctx, suser(principal(ctx)))
 			return &certsOutput{Body: c}, err
@@ -325,6 +325,40 @@ func (s *Server) registerSigning() {
 			r, err := s.signing.Cancel(ctx, suser(principal(ctx)), in.ID, sclient(ctx))
 			return &requestOutput{Body: r}, err
 		})
+	register(s, huma.Operation{OperationID: "signing-request-add-signer", Method: http.MethodPost, Path: "/signing/requests/{id}/signers", Tags: tags,
+		Summary: "Add a signer, and their fields, to a request that is still open"}, Member,
+		func(ctx context.Context, in *struct {
+			ID   int64 `path:"id"`
+			Body signing.LateSigner
+		}) (*requestOutput, error) {
+			r, err := s.signing.AddSigner(ctx, suser(principal(ctx)), in.ID, in.Body, sclient(ctx))
+			return &requestOutput{Body: r}, err
+		})
+	register(s, huma.Operation{OperationID: "signing-request-assign", Method: http.MethodPost, Path: "/signing/requests/{id}/signers/{signer}/assign", Tags: tags,
+		Summary: "Name the person for a placeholder signer of an open request"}, Member,
+		func(ctx context.Context, in *struct {
+			ID     int64 `path:"id"`
+			Signer int64 `path:"signer"`
+			Body   signing.NewRequestSigner
+		}) (*requestOutput, error) {
+			r, err := s.signing.Assign(ctx, suser(principal(ctx)), in.ID, in.Signer, in.Body, sclient(ctx))
+			return &requestOutput{Body: r}, err
+		})
+	register(s, huma.Operation{OperationID: "signing-request-placeholder-remove", Method: http.MethodDelete, Path: "/signing/requests/{id}/signers/{signer}", Tags: tags,
+		Summary: "Remove a placeholder signer from an open request (its fields stay in the document, empty)"}, Member,
+		func(ctx context.Context, in *struct {
+			ID     int64 `path:"id"`
+			Signer int64 `path:"signer"`
+		}) (*requestOutput, error) {
+			r, err := s.signing.RemovePlaceholder(ctx, suser(principal(ctx)), in.ID, in.Signer, sclient(ctx))
+			return &requestOutput{Body: r}, err
+		})
+	register(s, huma.Operation{OperationID: "signing-request-finish", Method: http.MethodPost, Path: "/signing/requests/{id}/finish", Tags: tags,
+		Summary: "Finish without the placeholders not yet named, once everyone named has signed"}, Member,
+		func(ctx context.Context, in *idParam) (*requestOutput, error) {
+			r, err := s.signing.FinishWithoutRest(ctx, suser(principal(ctx)), in.ID, sclient(ctx))
+			return &requestOutput{Body: r}, err
+		})
 	register(s, huma.Operation{OperationID: "signing-request-delete", Method: http.MethodDelete, Path: "/signing/requests/{id}", Tags: tags,
 		Summary: "Delete a request that is no longer open"}, Member,
 		func(ctx context.Context, in *idParam) (*struct{}, error) {
@@ -387,6 +421,61 @@ func (s *Server) registerSigning() {
 						"keepClosedDays": v.Settings.KeepClosedDays, "keepEvidenceDays": v.Settings.KeepEvidenceDays, "qtspUrl": v.Settings.QTSPURL})
 			}
 			return &signingSettingsOutput{Body: v}, err
+		})
+	// A signing mail as it will look with the wording being edited, with
+	// sample values (Administration, Signing, Mail wording).
+	type mailPreviewIn struct {
+		Body struct {
+			Kind    signing.MailKind `json:"kind" enum:"invite,reminder,completed,declined,cancelled,expired,owner_completed,owner_declined,paper"`
+			Wording signing.Wording  `json:"wording"`
+		}
+	}
+	type mailPreviewOut struct {
+		Body struct {
+			Subject string `json:"subject"`
+			HTML    string `json:"html"`
+			Text    string `json:"text"`
+		}
+	}
+	register(s, huma.Operation{OperationID: "admin-signing-mail-preview", Method: http.MethodPost, Path: "/admin/signing/mail-preview", Tags: tags,
+		Summary: "A signing mail with the given wording and sample values"}, Admin,
+		func(ctx context.Context, in *mailPreviewIn) (*mailPreviewOut, error) {
+			out := &mailPreviewOut{}
+			subject, html, err := s.signing.PreviewMail(ctx, in.Body.Kind, in.Body.Wording, false)
+			if err != nil {
+				return nil, err
+			}
+			_, text, err := s.signing.PreviewMail(ctx, in.Body.Kind, in.Body.Wording, true)
+			out.Body.Subject, out.Body.HTML, out.Body.Text = subject, html, text
+			return out, err
+		})
+	// The same mail's HTML as a page of its own, for the preview's frame:
+	// served with a policy that runs no script and loads nothing, inline
+	// styles only, framed by Hearth's own pages alone, so the admin sees
+	// the mail as it is mailed (the page's own policy and Trusted Types
+	// forbid writing it in from the page). Its button and address lead
+	// nowhere (PreviewMailPage), and the sandbox opens no window.
+	type mailPreviewPage struct {
+		Kind    signing.MailKind `query:"kind" enum:"invite,reminder,completed,declined,cancelled,expired,owner_completed,owner_declined,paper"`
+		Subject string           `query:"subject" maxLength:"200"`
+		Heading string           `query:"heading" maxLength:"1000"`
+	}
+	register(s, withBytes("The page", []string{"text/html"}, huma.Operation{OperationID: "admin-signing-mail-preview-page", Method: http.MethodGet, Path: "/admin/signing/mail-preview", Tags: tags,
+		Summary: "A signing mail's HTML with the given wording, as a page for the preview's frame"}), Admin,
+		func(ctx context.Context, in *mailPreviewPage) (*huma.StreamResponse, error) {
+			html, err := s.signing.PreviewMailPage(ctx, in.Kind, signing.Wording{Subject: in.Subject, Heading: in.Heading})
+			if err != nil {
+				return nil, err
+			}
+			return &huma.StreamResponse{Body: func(hctx huma.Context) {
+				hctx.SetHeader("Content-Type", "text/html; charset=utf-8")
+				hctx.SetHeader("Cache-Control", "no-store")
+				hctx.SetHeader("X-Content-Type-Options", "nosniff")
+				hctx.SetHeader("X-Frame-Options", "SAMEORIGIN")
+				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox")
+				hctx.SetStatus(http.StatusOK)
+				_, _ = hctx.BodyWriter().Write([]byte(html))
+			}}, nil
 		})
 	register(s, huma.Operation{OperationID: "admin-signing-qtsp-check", Method: http.MethodPost, Path: "/admin/signing/qtsp-check", Tags: tags,
 		Summary: "Reach the remote signing service: what it is and the credentials it offers"}, Admin,

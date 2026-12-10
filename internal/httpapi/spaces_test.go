@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"hearth/internal/config"
 	"hearth/internal/files"
 )
 
@@ -63,8 +64,8 @@ type spaceWorld struct {
 	base                             string
 }
 
-func newSpaceWorld(t *testing.T) *spaceWorld {
-	e := newEnv(t)
+func newSpaceWorld(t *testing.T, tweak ...func(*config.Config)) *spaceWorld {
+	e := newEnv(t, tweak...)
 	w := &spaceWorld{e: e}
 	w.ownerID = e.user("olive", false, "user").ID
 	w.memberID = e.user("milo", false, "user").ID
@@ -104,6 +105,23 @@ func TestSpacesTeamSpaceAndAppMenu(t *testing.T) {
 	}
 	must(t, w.stranger.do("GET", w.base, nil), 404)
 	must(t, w.stranger.do("GET", "/api/v1/space-at/crew", nil), 404)
+
+	// Members lists people, not only the grants: the team's grants are
+	// opened into its owner and member, each once with their strongest
+	// role (the owner is both in the team and its owners), and the
+	// visitor named on the space; the stranger is not in it.
+	m := must(t, w.visitor.do("GET", w.base+"/members", nil), 200)
+	got := map[string]string{}
+	for _, p := range m.body["people"].([]any) {
+		pp := p.(map[string]any)
+		got[pp["username"].(string)] = pp["level"].(string)
+	}
+	if want := map[string]string{"olive": "full", "milo": "edit", "vera": "read"}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("members' people %v, want %v", got, want)
+	}
+	if len(m.body["members"].([]any)) != 3 {
+		t.Errorf("members' grants: %s", m.raw)
+	}
 
 	// The app menu: Spaces for people in a team with a space or given a
 	// space; not for the stranger.
@@ -194,6 +212,7 @@ func TestSpacesEveryEndpointChecksLevels(t *testing.T) {
 	pageID := num(t, must(t, o.do("POST", b+"/pages", map[string]any{"kind": "page", "title": "About", "content": map[string]any{"blocks": []any{}}}), 201).body, "id")
 	must(t, o.do("POST", fmt.Sprintf("%s/pages/%d/publish", b, pageID), map[string]any{}), 200)
 	pg := fmt.Sprintf("%s/pages/%d", b, pageID)
+	wk := fmt.Sprintf("%s/pages/%d", b, num(t, must(t, o.do("POST", b+"/pages", map[string]any{"kind": "wiki", "title": "Wiki one", "content": map[string]any{"blocks": []any{}}}), 201).body, "id"))
 	col := num(t, must(t, o.do("POST", b+"/columns", map[string]any{"listId": list, "title": "Notes", "kind": "note", "settings": map[string]any{}}), 201).body, "id")
 	view := num(t, must(t, o.do("POST", b+"/views", map[string]any{"listId": list, "title": "Mine", "columns": []string{"title"}, "filters": []any{}, "sort": []any{}}), 201).body, "id")
 	versions := must(t, o.do("GET", lb+"/versions?path=/a.txt", nil), 200).body["versions"].([]any)
@@ -220,6 +239,15 @@ func TestSpacesEveryEndpointChecksLevels(t *testing.T) {
 			return name
 		}
 		panic(kind)
+	}
+	comment := func(c *client) (string, any) { // a comment of c's own
+		id := num(t, must(t, c.do("POST", wk+"/comments", map[string]any{"body": "Mine"}), 201).body, "id")
+		return wk + "/comments/" + itoa(id), nil
+	}
+	trashed := func() string { // a published page in the trash
+		id := fresh("page")
+		must(t, o.do("DELETE", b+"/pages/"+id, nil), 204)
+		return id
 	}
 	grants := func() []any {
 		return must(t, o.do("GET", b+"/permissions?kind=space&object="+itoa(w.space), nil), 200).body["grants"].([]any)
@@ -317,6 +345,39 @@ func TestSpacesEveryEndpointChecksLevels(t *testing.T) {
 		{method: "GET", path: b + "/approvals?target=item&object=" + itoa(item), min: "read"},
 		{method: "GET", path: b + "/alerts", min: "read"},
 		{method: "PUT", path: b + "/alerts", body: map[string]any{"listId": list, "frequency": "daily"}, min: "read"},
+		{method: "POST", path: b + "/set-up", body: map[string]any{"use": "club"}, min: "full"},
+		// The wiki as Collectives, and publishing to the web.
+		{method: "GET", path: pg + "/export?format=md", min: "read"},
+		{method: "PUT", path: wk + "/look", body: map[string]any{"icon": "📘", "isTemplate": false}, min: "edit"},
+		{method: "POST", path: wk + "/move", body: map[string]any{"parentId": 0, "index": 0}, min: "edit"},
+		{method: "GET", path: b + "/trash", min: "edit"},
+		{method: "POST", path: b + "/trash/{fresh}/restore", min: "edit", before: func(*client) (string, any) { return b + "/trash/" + trashed() + "/restore", nil }},
+		{method: "DELETE", path: b + "/trash/{fresh}", min: "full", before: func(*client) (string, any) { return b + "/trash/" + trashed(), nil }},
+		// Comments under the wiki page (readers may comment by default);
+		// a comment is edited or deleted by its author, so each level
+		// tries its own.
+		{method: "GET", path: wk + "/comments", min: "read"},
+		{method: "POST", path: wk + "/comments", body: map[string]any{"body": "Looks good"}, min: "read"},
+		{method: "GET", path: wk + "/comments/people?q=o", min: "read"},
+		{method: "POST", path: wk + "/comments/watch", min: "read"},
+		{method: "PUT", path: wk + "/comments/{fresh}", body: map[string]any{"body": "Looks fine"}, min: "read", before: comment},
+		{method: "DELETE", path: wk + "/comments/{fresh}", min: "read", before: comment},
+		{method: "POST", path: wk + "/comments/{fresh}/react", body: map[string]any{"reaction": "like", "on": true}, min: "read", before: func(*client) (string, any) {
+			p, _ := comment(o)
+			return p + "/react", nil
+		}},
+		{method: "GET", path: b + "/public-links", min: "full"},
+		{method: "POST", path: b + "/public-links", body: map[string]any{"kind": "wiki"}, min: "full"},
+		{method: "DELETE", path: b + "/public-links/{fresh}", min: "full", before: func(*client) (string, any) {
+			l := must(t, o.do("POST", b+"/public-links", map[string]any{"kind": "space"}), 201)
+			return b + "/public-links/" + itoa(num(t, l.body, "id")), nil
+		}},
+		{method: "GET", path: b + "/public-link-parts", min: "full"},
+		// Choosing what a space's link includes: a link the owner made.
+		{method: "PUT", path: b + "/public-links/{fresh}", body: map[string]any{"include": map[string]any{"news": true}}, min: "full", before: func(*client) (string, any) {
+			l := must(t, o.do("POST", b+"/public-links", map[string]any{"kind": "space"}), 201)
+			return b + "/public-links/" + itoa(num(t, l.body, "id")), nil
+		}},
 	}
 	rank := map[string]int{"read": 1, "edit": 2, "full": 3}
 	people := []struct {

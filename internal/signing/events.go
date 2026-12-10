@@ -40,6 +40,9 @@ const (
 	evDownloaded     = "downloaded"
 	evArchiveRenewed = "archive_renewed"
 	evHold           = "legal_hold"
+	evSignerAdded    = "signer_added"
+	evAssigned       = "signer_assigned"
+	evUnassignedOut  = "placeholder_removed"
 )
 
 // entry is one event to record.

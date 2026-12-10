@@ -34,7 +34,7 @@ type SearchAttendeesRow struct {
 
 // The web calendar (internal/httpapi/events.go).
 // People with an address to invite, by name or address (not guests, not
-// disabled accounts), as Nextcloud's calendar suggests them.
+// disabled accounts), for the invite field's suggestions.
 func (q *Queries) SearchAttendees(ctx context.Context, arg SearchAttendeesParams) ([]SearchAttendeesRow, error) {
 	rows, err := q.db.Query(ctx, searchAttendees, arg.Q, arg.Lim)
 	if err != nil {

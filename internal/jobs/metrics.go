@@ -31,7 +31,7 @@ var (
 	laneHeldDesc = prometheus.NewDesc("hearth_job_lane_held",
 		"1 while this process holds a lane's backlog back (the server is busy, or the lane's rate is used).", []string{"lane"}, nil)
 	jobSeconds = prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "hearth_job_seconds",
-		Help:    "How long a job ran, by kind and result (done, retry, failed).",
+		Help:    "How long a job ran, by kind and result (done, retry, failed, yielded).",
 		Buckets: []float64{.01, .05, .1, .25, .5, 1, 2.5, 5, 10, 30, 60, 300, 1800}}, []string{"kind", "result"})
 )
 

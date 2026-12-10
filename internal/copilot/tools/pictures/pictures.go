@@ -207,6 +207,7 @@ func cite(ctx context.Context, c *tool.Call, n filesvc.Node) (string, error) {
 func (m module) view() *tool.Tool {
 	return &tool.Tool{
 		Name:  "view_picture",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Look at a picture",
 		Description: "Look at a picture in the person's files (JPEG, PNG, WebP, HEIC, GIF, TIFF, SVG): it is shown to you after the results, " +
 			"at most 2048 pixels a side. Works only when you see pictures.",

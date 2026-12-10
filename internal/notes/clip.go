@@ -44,10 +44,11 @@ const (
 	clipPictureMax = 10 << 20
 )
 
-// clipClient fetches clipped pictures: public addresses only (unless
-// tests allow private ones), short timeouts, a few redirects.
+// clipClient fetches clipped pictures: addresses on the open internet
+// only (netguard.Internet; unless tests allow private ones), short
+// timeouts, a few redirects.
 func clipClient(allowPrivate bool) *http.Client {
-	t := &http.Transport{DialContext: netguard.Dialer(10*time.Second, allowPrivate).DialContext, TLSHandshakeTimeout: 10 * time.Second,
+	t := &http.Transport{DialContext: netguard.InternetDialer(10*time.Second, allowPrivate).DialContext, TLSHandshakeTimeout: 10 * time.Second,
 		ResponseHeaderTimeout: 15 * time.Second, MaxIdleConns: 4}
 	return &http.Client{Transport: t, Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 3 {

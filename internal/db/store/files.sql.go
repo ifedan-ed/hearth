@@ -684,11 +684,17 @@ func (q *Queries) ExpiredTrash(ctx context.Context, deletedAt time.Time) ([]Tras
 const externalMountsOfUser = `-- name: ExternalMountsOfUser :many
 SELECT id, owner_id, name, kind, params, secret_enc, read_only, group_ids, created_at FROM external_mounts
 WHERE owner_id = $1::bigint
-   OR (owner_id IS NULL AND (cardinality(group_ids) = 0
+   OR (owner_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = $1::bigint AND u.kind = 'guest')
+       AND (cardinality(group_ids) = 0
        OR group_ids && ARRAY(SELECT group_id FROM group_members WHERE user_id = $1::bigint)))
 ORDER BY lower(name)
 `
 
+// The outside storages in a person's tree: their own, and the admin's
+// (no owner) offered to everyone or to a group of theirs. A guest sees
+// only what is shared with them (00001_accounts.sql), so never an admin's
+// storage, also not one "offered to everyone": everyone is the members.
 func (q *Queries) ExternalMountsOfUser(ctx context.Context, userID int64) ([]ExternalMount, error) {
 	rows, err := q.db.Query(ctx, externalMountsOfUser, userID)
 	if err != nil {
@@ -1619,6 +1625,22 @@ func (q *Queries) PathsWithEntries(ctx context.Context, arg PathsWithEntriesPara
 	return items, nil
 }
 
+const primaryStoreListed = `-- name: PrimaryStoreListed :one
+SELECT EXISTS (SELECT 1 FROM fs_entries
+               WHERE path <> '' AND (starts_with(storage_key, 'home:') OR starts_with(storage_key, 'tf:') OR starts_with(storage_key, 'lib:')))
+`
+
+// Whether the database lists anything kept in the primary store (people's
+// files, team folders, libraries): asked once at start, before a store
+// with no mark is taken for the store (files storemark.go). It stops at
+// the first such row.
+func (q *Queries) PrimaryStoreListed(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, primaryStoreListed)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const propagateChange = `-- name: PropagateChange :exec
 UPDATE fs_entries SET etag = $1::text || '-' || fs_entries.id::text, size = greatest(fs_entries.size + $2::bigint, 0),
        mtime = greatest(fs_entries.mtime, now()), updated_at = now()
@@ -1737,23 +1759,29 @@ func (q *Queries) PutFile(ctx context.Context, arg PutFileParams) (FsEntry, erro
 const recentFiles = `-- name: RecentFiles :many
 SELECT f.id, f.storage_key, f.path, f.parent_id, f.name, f.is_dir, f.size, f.mtime, f.etag, f.mime, f.updated_at, f.change_seq, f.placed_seq, f.content_hash, f.exec FROM unnest($1::text[]) AS k(key)
 CROSS JOIN LATERAL (SELECT id, storage_key, path, parent_id, name, is_dir, size, mtime, etag, mime, updated_at, change_seq, placed_seq, content_hash, exec FROM fs_entries e WHERE e.storage_key = k.key AND NOT e.is_dir
-                    ORDER BY e.mtime DESC LIMIT $2) f
+                      AND NOT (starts_with(k.key, 'home:') AND starts_with(e.path, $2::text || '/'))
+                    ORDER BY e.mtime DESC LIMIT $3) f
 ORDER BY f.mtime DESC
-LIMIT $2
+LIMIT $3
 `
 
 type RecentFilesParams struct {
-	Keys []string
-	Lim  int32
+	Keys      []string
+	NotesRoot string
+	Lim       int32
 }
 
 // The newest files of these storages: the newest lim of each, through
 // fs_entries_recent, then the newest lim of those. As one scan of
 // storage_key = ANY(keys) ordered by mtime, the index could give no
 // order across two storages, and Postgres read every file of them all
-// (84 ms for 30,000 files; 3 ms per storage this way).
+// (84 ms for 30,000 files; 3 ms per storage this way). Notes' area of
+// a home storage (the folder notes_root and everything under it: pages,
+// _notebook.json, _resources) is left out here, before the limit, so a
+// run of note edits never empties the list; Notes has its own recent
+// pages.
 func (q *Queries) RecentFiles(ctx context.Context, arg RecentFilesParams) ([]FsEntry, error) {
-	rows, err := q.db.Query(ctx, recentFiles, arg.Keys, arg.Lim)
+	rows, err := q.db.Query(ctx, recentFiles, arg.Keys, arg.NotesRoot, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
@@ -1826,46 +1854,81 @@ func (q *Queries) ReserveTrashID(ctx context.Context) (int64, error) {
 	return column_1, err
 }
 
-const searchNames = `-- name: SearchNames :many
-SELECT id, storage_key, path, parent_id, name, is_dir, size, mtime, etag, mime, updated_at, change_seq, placed_seq, content_hash, exec FROM fs_entries
-WHERE storage_key = ANY($1::text[]) AND path <> ''
-  AND lower(name) LIKE '%' || lower($2::text) || '%'
-ORDER BY (lower(name) = lower($2::text)) DESC, mtime DESC
-LIMIT $3
+const searchNamesPage = `-- name: SearchNamesPage :many
+SELECT e.id, e.storage_key, e.path, e.parent_id, e.name, e.is_dir, e.size, e.mtime, e.etag, e.mime, e.updated_at, e.change_seq, e.placed_seq, e.content_hash, e.exec, lower(e.name) = lower($1::text) AS exact FROM fs_entries e
+WHERE e.storage_key = ANY($2::text[]) AND e.path <> ''
+  AND lower(e.name) LIKE '%' || lower($3::text) || '%'
+  AND EXISTS (SELECT 1 FROM (SELECT unnest($2::text[]) AS k, unnest($4::text[]) AS r) m
+              WHERE m.k = e.storage_key AND (m.r = '' OR e.path = m.r OR starts_with(e.path, m.r || '/')))
+  AND (NOT $5::bool
+       OR (lower(e.name) = lower($1::text), e.mtime, e.id) < ($6::bool, $7::timestamptz, $8::bigint))
+ORDER BY lower(e.name) = lower($1::text) DESC, e.mtime DESC, e.id DESC
+LIMIT $9
 `
 
-type SearchNamesParams struct {
-	Keys []string
-	Q    string
-	Lim  int32
+type SearchNamesPageParams struct {
+	Name       string
+	Keys       []string
+	Pattern    string
+	Roots      []string
+	After      bool
+	AfterExact bool
+	AfterMtime time.Time
+	AfterID    int64
+	Lim        int32
 }
 
-// Search by name in the storages (and parts of storages) one can open.
-func (q *Queries) SearchNames(ctx context.Context, arg SearchNamesParams) ([]FsEntry, error) {
-	rows, err := q.db.Query(ctx, searchNames, arg.Keys, arg.Q, arg.Lim)
+type SearchNamesPageRow struct {
+	FsEntry FsEntry
+	Exact   bool
+}
+
+// Search by name a page at a time (the header's Files results and its
+// Files group): the mounts' storages and roots as two arrays, pairwise
+// (root ” is the whole storage), so a shared folder's storage is read
+// only inside that folder and a page is full without reading more rows
+// than it shows. The order (an exact name first, then the newest, then
+// the id) has a unique key; the next page starts after the last row of
+// the one before (keyset), never at an offset. pattern is the typed text
+// escaped for LIKE, name the typed text itself; exact is the order's
+// first key as Postgres computed it (the next page's cursor keeps it, so
+// Go never redoes lower() under the column's collation).
+func (q *Queries) SearchNamesPage(ctx context.Context, arg SearchNamesPageParams) ([]SearchNamesPageRow, error) {
+	rows, err := q.db.Query(ctx, searchNamesPage,
+		arg.Name,
+		arg.Keys,
+		arg.Pattern,
+		arg.Roots,
+		arg.After,
+		arg.AfterExact,
+		arg.AfterMtime,
+		arg.AfterID,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []FsEntry{}
+	items := []SearchNamesPageRow{}
 	for rows.Next() {
-		var i FsEntry
+		var i SearchNamesPageRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.StorageKey,
-			&i.Path,
-			&i.ParentID,
-			&i.Name,
-			&i.IsDir,
-			&i.Size,
-			&i.Mtime,
-			&i.Etag,
-			&i.Mime,
-			&i.UpdatedAt,
-			&i.ChangeSeq,
-			&i.PlacedSeq,
-			&i.ContentHash,
-			&i.Exec,
+			&i.FsEntry.ID,
+			&i.FsEntry.StorageKey,
+			&i.FsEntry.Path,
+			&i.FsEntry.ParentID,
+			&i.FsEntry.Name,
+			&i.FsEntry.IsDir,
+			&i.FsEntry.Size,
+			&i.FsEntry.Mtime,
+			&i.FsEntry.Etag,
+			&i.FsEntry.Mime,
+			&i.FsEntry.UpdatedAt,
+			&i.FsEntry.ChangeSeq,
+			&i.FsEntry.PlacedSeq,
+			&i.FsEntry.ContentHash,
+			&i.FsEntry.Exec,
+			&i.Exact,
 		); err != nil {
 			return nil, err
 		}
@@ -1921,6 +1984,50 @@ type SetDirSizeParams struct {
 func (q *Queries) SetDirSize(ctx context.Context, arg SetDirSizeParams) error {
 	_, err := q.db.Exec(ctx, setDirSize, arg.ID, arg.Size)
 	return err
+}
+
+const setDirTime = `-- name: SetDirTime :one
+WITH e AS (
+    SELECT id, storage_key FROM fs_entries WHERE id = $2::bigint AND is_dir FOR UPDATE
+), num AS (
+    INSERT INTO fs_feed_heads AS h (storage_key, seq) SELECT e.storage_key, 1 FROM e WHERE NOT starts_with(e.storage_key, 'trash:')
+    ON CONFLICT (storage_key) DO UPDATE SET seq = h.seq + 1
+    RETURNING h.seq
+)
+UPDATE fs_entries f SET mtime = $1::timestamptz, change_seq = coalesce((SELECT seq FROM num), f.change_seq), updated_at = now()
+FROM e WHERE f.id = e.id
+RETURNING f.id, f.storage_key, f.path, f.parent_id, f.name, f.is_dir, f.size, f.mtime, f.etag, f.mime, f.updated_at, f.change_seq, f.placed_seq, f.content_hash, f.exec
+`
+
+type SetDirTimeParams struct {
+	Mtime time.Time
+	ID    int64
+}
+
+// A folder's time, set as given (a copy from another server keeps the
+// folder's own time): the row only, with the storage's next change
+// number. A folder's time on the backend is never compared (agrees).
+func (q *Queries) SetDirTime(ctx context.Context, arg SetDirTimeParams) (FsEntry, error) {
+	row := q.db.QueryRow(ctx, setDirTime, arg.Mtime, arg.ID)
+	var i FsEntry
+	err := row.Scan(
+		&i.ID,
+		&i.StorageKey,
+		&i.Path,
+		&i.ParentID,
+		&i.Name,
+		&i.IsDir,
+		&i.Size,
+		&i.Mtime,
+		&i.Etag,
+		&i.Mime,
+		&i.UpdatedAt,
+		&i.ChangeSeq,
+		&i.PlacedSeq,
+		&i.ContentHash,
+		&i.Exec,
+	)
+	return i, err
 }
 
 const setEntryPlace = `-- name: SetEntryPlace :exec
@@ -2134,7 +2241,10 @@ SELECT s.id, s.owner_id, s.file_id, s.share_type, s.permissions, s.created_at, s
        -- Whose files these are (a reshare's maker is not): the person
        -- whose quota the writes count against, for the sync API's owner.
        coalesce(so.username, '')::text AS storage_owner_name, coalesce(so.display_name, '')::text AS storage_owner_display,
-       m.path AS mount_path, coalesce(m.hidden, false) AS hidden
+       m.path AS mount_path, coalesce(m.hidden, false) AS hidden,
+       -- The recipient keeps shares waiting until they add them
+       -- (share_prefs); the same for every row, worked out once.
+       coalesce((SELECT p.add_manually FROM share_prefs p WHERE p.user_id = $1::bigint), false)::boolean AS add_manually
 FROM (SELECT x.id FROM shares x WHERE x.with_user_id = $1::bigint
       UNION SELECT x.id FROM shares x JOIN group_members gm ON gm.group_id = x.with_group_id WHERE gm.user_id = $1::bigint
       UNION SELECT x.id FROM shares x JOIN team_members tm ON tm.team_id = x.with_team_id WHERE tm.user_id = $1::bigint) r
@@ -2170,6 +2280,7 @@ type SharesForUserRow struct {
 	StorageOwnerDisplay string
 	MountPath           *string
 	Hidden              bool
+	AddManually         bool
 }
 
 // -------------------------------------------------------------- mounts --
@@ -2214,6 +2325,7 @@ func (q *Queries) SharesForUser(ctx context.Context, userID int64) ([]SharesForU
 			&i.StorageOwnerDisplay,
 			&i.MountPath,
 			&i.Hidden,
+			&i.AddManually,
 		); err != nil {
 			return nil, err
 		}
@@ -2504,17 +2616,6 @@ func (q *Queries) UpsertEntry(ctx context.Context, arg UpsertEntryParams) (FsEnt
 		&i.Exec,
 	)
 	return i, err
-}
-
-const userQuota = `-- name: UserQuota :one
-SELECT quota_bytes FROM users WHERE id = $1
-`
-
-func (q *Queries) UserQuota(ctx context.Context, id int64) (*int64, error) {
-	row := q.db.QueryRow(ctx, userQuota, id)
-	var quota_bytes *int64
-	err := row.Scan(&quota_bytes)
-	return quota_bytes, err
 }
 
 const vanishEntries = `-- name: VanishEntries :many

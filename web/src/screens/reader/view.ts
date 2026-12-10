@@ -38,12 +38,17 @@ export type Found = { chapter: number; page?: number; offset: number; length: nu
 export type ViewHandle = {
   goToMark: (m: Mark) => void
   goToEntry: (e: Entry) => void
+  // pagesOf is the page of each of a PDF's outline destinations (null
+  // where one goes nowhere), for Contents to mark the entry one is in.
+  pagesOf?: (dests: readonly unknown[], signal?: AbortSignal) => Promise<(number | null)[]>
   // readSource reads from the first sentence on screen, or from the
   // sentence at from; null when from is on no text.
   readSource: (from?: From) => ReadSource | null
   scroller: () => HTMLElement | null
-  // goToFound goes to a search's result and shows its words.
-  goToFound: (f: Found) => void
+  // goToFound goes to a search's result and shows its words; nth is its
+  // place among the results on its page with the same words (text.ts
+  // foundNth), for a PDF whose page has them more than once.
+  goToFound: (f: Found, nth: number) => void
   // place is where one is now, to keep as a bookmark: the position, how
   // far through and a name for it ("Page 12", the chapter's title).
   place: () => { position: EpubPosition | PdfPosition; percent: number; label: string } | null

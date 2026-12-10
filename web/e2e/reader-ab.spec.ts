@@ -4,7 +4,7 @@
 // highlight tapped in Highlights to it on screen (page 250 of a 300-page
 // PDF, and a book's last chapter), the tap made at once and after a
 // moment on the list. Medians of many runs, printed; run it on a quiet
-// machine (the Dell) on each build, one after the other.
+// machine (the test machine) on each build, one after the other.
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { api, makeUser, password, signIn, signedIn, unique, uploadFile } from './helpers'

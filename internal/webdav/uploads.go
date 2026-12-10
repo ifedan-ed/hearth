@@ -2,6 +2,7 @@ package webdav
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -10,7 +11,7 @@ import (
 	"hearth/internal/files"
 )
 
-// serveUpload is Nextcloud's chunked upload, as its clients use it:
+// serveUpload is the sync apps' chunked upload, as they use it:
 //
 //	MKCOL  uploads/<user>/<id>            (Destination: the file; v2)
 //	PUT    uploads/<user>/<id>/<n>        chunk n (v2: 1..10000; older
@@ -76,6 +77,11 @@ func (h *Handler) uploadStart(req *request) error {
 		dest = d
 	}
 	if _, err := h.files.StartUpload(req.ctx, req.u, req.upload, dest, totalLength(req.r)); err != nil {
+		if errors.Is(err, files.ErrUploadExists) {
+			// MKCOL of a collection that exists (RFC 4918 9.3.1), as
+			// the sync apps expect for a second MKCOL of an upload's folder.
+			return fault.New(405, "exists", "This upload was started already")
+		}
 		return err
 	}
 	req.w.WriteHeader(http.StatusCreated)
@@ -122,7 +128,8 @@ func (h *Handler) uploadFinish(req *request) error {
 	if err != nil {
 		return h.parentMissing(fr, dest, err)
 	}
-	h.wrote(req, n, created, !opt.MTime.IsZero())
+	n, kept := h.keptTime(fr, dest, n, opt.MTime, tokens)
+	h.wrote(req, n, created, kept)
 	return nil
 }
 

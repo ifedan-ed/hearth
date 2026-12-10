@@ -61,7 +61,10 @@ var patterns = func() []pattern {
 }()
 
 // notALabel are phrases that contain a place word but name no place.
-var notALabel = regexp.MustCompile(`\b(section|middle initial|first initial|electronic signature|digital signature|signature card|signature authority|signature requirements?|date of (issue|expiry)|due date|effective date|expiration date|update(d)? date|revised|rev\.|catalog|cat\. no|omb no|form \S+ \(rev)\b`)
+// A question about one's name ("Does your name match the name on your
+// social security card?", the W-4's) asks for a tick, not a name: read
+// from a scan its line is cut short and looked like a label.
+var notALabel = regexp.MustCompile(`\b(section|middle initial|first initial|(does|do|did|is|has) your name|electronic signature|digital signature|signature card|signature authority|signature requirements?|date of (issue|expiry)|due date|effective date|expiration date|update(d)? date|revised|rev\.|catalog|cat\. no|omb no|form \S+ \(rev)\b`)
 
 // signingDate says whether a date label is the date of signing, from
 // the words before and after it in its label: "Date", "Date signed",
@@ -83,8 +86,10 @@ func signingDate(before, after string) bool {
 
 var (
 	// dateLead: what may come before "date" in a signing date's label
-	// (numbering, "signature and", "today's").
-	dateLead = regexp.MustCompile(`^(\(?[0-9a-z]{1,3}[.)]|signature|signed|and|&|/|today'?s|today’s|ort,?|et|y|e|und|-|–)$`)
+	// (numbering, "signature and", "today's"), and the dot left of a
+	// leader of an odd number of dots ("Signature: ..... Date:", whose
+	// leader normalise takes in pairs).
+	dateLead = regexp.MustCompile(`^(\(?[0-9a-z]{1,3}[.)]|signature|signed|and|&|/|today'?s|today’s|ort,?|et|y|e|und|-|–|[.:]+)$`)
 	// dateTail: what may follow it ("signed", a format in brackets,
 	// punctuation).
 	dateTail = regexp.MustCompile(`^(signed|of signature|[(:/.,\-–].*|\d.*)$`)

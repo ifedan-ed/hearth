@@ -2,7 +2,7 @@
 // (RFC 8620 core, RFC 8621 mail): the wire types, and Conn, one signed-in
 // mail account, whatever server is behind it.
 //
-// Two kinds of Conn exist. HTTPConn talks JMAP to a JMAP server (inbuxa,
+// Two kinds of Conn exist. HTTPConn talks JMAP to a JMAP server (Hearth Mail,
 // Stalwart, Fastmail). internal/imapjmap answers the same requests itself
 // from an IMAP and SMTP server (Gmail, Outlook, Dovecot), so the web app,
 // the jobs and the indexer never need to know which kind an account is.
@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 )
 
@@ -68,6 +69,30 @@ type Account struct {
 
 // MailAccount is the id of the session's primary mail account.
 func (s *Session) MailAccount() string { return s.PrimaryAccounts[CapMail] }
+
+// MailAccounts are the ids of every account of the session that holds
+// mail: the person's own (MailAccount) and the others their sign-in may
+// use, a group's or a shared mailbox (RFC 8620 1.6.2: one sign-in, several
+// accounts).
+func (s *Session) MailAccounts() []string {
+	out := make([]string, 0, len(s.Accounts))
+	for id, a := range s.Accounts {
+		if _, ok := a.AccountCapabilities[CapMail]; ok {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// HoldsMail says whether id is one of the session's accounts with mail.
+func (s *Session) HoldsMail(id string) bool {
+	a, ok := s.Accounts[id]
+	if !ok {
+		return false
+	}
+	_, ok = a.AccountCapabilities[CapMail]
+	return ok
+}
 
 // Supports says whether the server offers a capability.
 func (s *Session) Supports(capability string) bool {
@@ -345,14 +370,15 @@ type Email struct {
 // Text is the email's text: its text parts joined, and whether that is
 // HTML (RFC 8621 puts the HTML part in textBody when a message has no
 // plain alternative). Without body values the server's preview is all the
-// text there is.
+// text there is. A plain part that is really an HTML document (some
+// senders label their HTML text/plain) counts as HTML too.
 func (e Email) Text() (string, bool) {
 	var parts []string
 	html := false
 	for _, p := range e.TextBody {
 		if v, ok := e.BodyValues[p.PartID]; ok && strings.TrimSpace(v.Value) != "" {
 			parts = append(parts, v.Value)
-			if strings.EqualFold(p.Type, "text/html") {
+			if strings.EqualFold(p.Type, "text/html") || LooksLikeHTML(v.Value) {
 				html = true
 			}
 		}
@@ -361,6 +387,20 @@ func (e Email) Text() (string, bool) {
 		return e.Preview, false
 	}
 	return strings.Join(parts, "\n\n"), html
+}
+
+// htmlDocument finds a document's start: a doctype or <html> at the
+// beginning, or an <html ...> ... </html> pair anywhere.
+var (
+	htmlStart    = regexp.MustCompile(`(?i)^\s*(?:<!doctype\s+html|<html[\s>])`)
+	htmlDocument = regexp.MustCompile(`(?is)<html[\s>].*</html\s*>`)
+)
+
+// LooksLikeHTML says whether a "text/plain" body is really an HTML
+// document, the same test as the web app's (web/src/screens/mail/core/
+// html.ts looksLikeHtml). Text that merely mentions a tag stays text.
+func LooksLikeHTML(text string) bool {
+	return htmlStart.MatchString(text) || htmlDocument.MatchString(text)
 }
 
 // Changes is an Email/changes or Mailbox/changes answer.

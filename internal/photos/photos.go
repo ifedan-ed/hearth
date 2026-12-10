@@ -51,10 +51,6 @@ import (
 
 // Config is Photos' deploy settings (config.Photos).
 type Config struct {
-	// Faces and Places: "off" (not offered), "optin" (each person turns
-	// it on) or "on" (on until a person turns it off). Read by later
-	// steps; the switches are stored now.
-	Faces, Places string
 	// RateDay and RateNight cap the backlog's jobs a minute in each lane
 	// (jobs.DayNight), Night inside NightHours.
 	RateDay, RateNight int
@@ -85,17 +81,20 @@ type Service struct {
 	prev  files.Previewer
 
 	spines spineCache
-	// checked remembers when each person's sources were last checked
-	// against their tree (validate), so the timeline does it at most every
-	// half minute.
-	mu      sync.Mutex
-	checked map[int64]time.Time
+	mu     sync.Mutex
+	// scanQueued: sources whose first scan this process queued (Open).
+	scanQueued map[int64]bool
+	// retried: when each offline source was last asked again (cover).
+	retried map[int64]time.Time
+	// placing bounds the pictures placed beside their write at once
+	// (header.go); more go to the sync job.
+	placing chan struct{}
 }
 
 // New makes the service.
 func New(d Deps) *Service {
 	return &Service{pool: d.Pool, files: d.Files, jobs: d.Jobs, hub: d.Hub, log: d.Log, cfg: d.Config, prev: d.Previewer,
-		spines: newSpineCache(32), checked: map[int64]time.Time{}}
+		spines: newSpineCache(32), scanQueued: map[int64]bool{}, retried: map[int64]time.Time{}, placing: make(chan struct{}, 4)}
 }
 
 // The lanes Photos' work runs in (docs/photos.md 7.1): reading files
@@ -110,7 +109,7 @@ const (
 const (
 	kindSync    = "photos.sync"    // a changed file or folder
 	kindScan    = "photos.scan"    // walk one source
-	kindRescan  = "photos.rescan"  // nightly: every source
+	kindCatchup = "photos.catchup" // hourly: files changed outside Hearth's writes
 	kindMeta    = "photos.meta"    // stage meta
 	kindThumb   = "photos.thumb"   // stage thumb
 	kindPreview = "photos.preview" // stage preview
@@ -124,7 +123,7 @@ func (s *Service) Register() {
 	s.jobs.AddLane(jobs.Lane{Name: laneImaging, Width: 2, Rate: rate.At})
 	s.jobs.Register(jobs.Kind{Name: kindSync, Lane: laneMeta, Forget: true, Handler: s.runSync})
 	s.jobs.Register(jobs.Kind{Name: kindScan, Lane: laneMeta, Forget: true, Timeout: time.Hour, Handler: s.runScan})
-	s.jobs.Register(jobs.Kind{Name: kindRescan, Every: 24 * time.Hour, Handler: s.runRescan})
+	s.jobs.Register(jobs.Kind{Name: kindCatchup, Lane: laneMeta, Every: time.Hour, Handler: s.runCatchup})
 	s.jobs.Register(jobs.Kind{Name: kindMeta, Lane: laneMeta, Forget: true, MaxAttempts: 3, Handler: s.stage(s.runMeta, "meta"), OnFail: s.stageFailed("meta")})
 	s.jobs.Register(jobs.Kind{Name: kindThumb, Lane: laneImaging, Forget: true, MaxAttempts: 3, Handler: s.stage(s.runThumb, "thumb"), OnFail: s.stageFailed("thumb")})
 	s.jobs.Register(jobs.Kind{Name: kindPreview, Lane: laneImaging, Forget: true, MaxAttempts: 3, Handler: s.stage(s.runPreview, "preview"), OnFail: s.stageFailed("preview")})

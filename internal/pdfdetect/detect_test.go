@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"slices"
 	"testing"
 )
 
@@ -55,6 +56,9 @@ func TestNotPlaces(t *testing.T) {
 		{"Date Rented", Rect{300, 500, 360, 510}},
 		// A name's middle initial.
 		{"Name (First, Middle Initial, Last)", Rect{72, 600, 240, 610}},
+		// A question about one's name (the W-4's, its line cut short as
+		// text recognition read it from a scan).
+		{"Does your name match the", Rect{474, 94, 576, 107}},
 	} {
 		p := page([]Line{l}, Rect{l.Rect[2] + 4, l.Rect[3] - 1, l.Rect[2] + 200, l.Rect[3]})
 		if got := suggest(p, nil, nil); len(got) != 0 {
@@ -62,8 +66,42 @@ func TestNotPlaces(t *testing.T) {
 		}
 	}
 	// A label with no place beside it is not suggested either.
-	if got := suggest(page([]Line{{"Signature", Rect{72, 300, 120, 310}}, {"Lorem ipsum dolor sit amet", Rect{72, 312, 300, 322}}}), []*DetectedField{{}}, nil); len(got) != 0 {
+	if got := suggest(page([]Line{{"Signature", Rect{72, 300, 120, 310}}, {"Lorem ipsum dolor sit amet", Rect{72, 312, 300, 322}}}), []DetectedField{{}}, nil); len(got) != 0 {
 		t.Errorf("a bare label: %+v", got)
+	}
+}
+
+// TestWrappedDateLabel: "Requested Lease Start" over "Date" (HUD-52517's
+// item 3, found on live 2026-12-02) is one label, an answer of its own:
+// no date of signing, and so no place taken from the box above it (that
+// form's "Name of Public Housing Agency"). A "Date" under a line that is
+// a label of its own, or ends with a colon, still stands alone.
+func TestWrappedDateLabel(t *testing.T) {
+	box := []Rect{{29, 147, 29, 147}}
+	p := page([]Line{
+		{"1.", Rect{29, 105, 37, 118}},
+		{"Name of Public Housing Agency (PHA)", Rect{38, 106, 185, 118}},
+		{"3.", Rect{29, 147, 37, 160}},
+		{"Requested Lease Start", Rect{38, 148, 127, 160}},
+		{"Date", Rect{38, 159, 58, 170}},
+	}, box...)
+	if got := suggest(p, nil, nil); len(got) != 0 {
+		t.Fatalf("a wrapped answer date: %+v", got)
+	}
+	if got := continued([]Line{{"Signature of tenant", Rect{72, 680, 180, 690}}, {"Date", Rect{72, 691, 92, 701}}}, 1); got != "" {
+		t.Errorf("a signature label over Date is not one label: %q", got)
+	}
+	if got := continued([]Line{{"Lease start:", Rect{72, 680, 140, 690}}, {"Date", Rect{72, 691, 92, 701}}}, 1); got != "" {
+		t.Errorf("a line ended by a colon is a label of its own: %q", got)
+	}
+	for _, above := range []Line{{"Requested Lease Start", Rect{38, 148, 127, 160}}, {"3. Requested Lease Start", Rect{29, 147, 127, 160}}} {
+		if got := continued([]Line{above, {"Date", Rect{38, 159, 58, 170}}}, 1); got != above.Text {
+			t.Errorf("continued: %q", got)
+		}
+	}
+	// A line far to the left (another column) is not continued.
+	if got := continued([]Line{{"Requested Lease Start", Rect{0, 148, 30, 160}}, {"Date", Rect{38, 159, 58, 170}}}, 1); got != "" {
+		t.Errorf("another column: %q", got)
 	}
 }
 
@@ -77,12 +115,13 @@ func TestInitialsBox(t *testing.T) {
 }
 
 func TestFieldNamedByLabel(t *testing.T) {
-	// "Signature" under a text field: the field is the place (Sign), no
-	// suggestion is made over it.
-	f := &DetectedField{Name: "sig", Type: "text", Page: 1, Box: Rect{72, 680, 300, 698}}
-	got := suggest(page([]Line{{"Signature", Rect{72, 700, 120, 710}}}), []*DetectedField{f}, []Rect{f.Box})
-	if len(got) != 0 || !f.Sign {
-		t.Fatalf("got %+v, sign %v", got, f.Sign)
+	// "Signature" under a text field names that field: no suggestion is
+	// made, and the field stays a text field (the document says what it
+	// is, not its label).
+	f := DetectedField{Name: "sig", Type: "text", Page: 1, Box: Rect{72, 680, 300, 698}}
+	got := suggest(page([]Line{{"Signature", Rect{72, 700, 120, 710}}}), []DetectedField{f}, []Rect{f.Box})
+	if len(got) != 0 {
+		t.Fatalf("got %+v", got)
 	}
 }
 
@@ -93,14 +132,14 @@ func TestCountsAndBlocks(t *testing.T) {
 			{Name: "r", Type: "radio", Page: 1, Box: Rect{0, 20, 10, 30}},
 			{Name: "r", Type: "radio", Page: 1, Box: Rect{20, 20, 30, 30}},
 			{Name: "done", Type: "text", Page: 1, Filled: true, Box: Rect{0, 40, 10, 50}},
-			{Name: "s", Type: "text", Page: 1, Sign: true, Box: Rect{0, 60, 10, 70}},
 		},
 		Signatures: []DetectedSignature{{Field: "x", Page: 1, Signed: true, Signer: "Ada"}, {Field: "y", Page: 1}},
 		Analysed: []Page{page([]Line{{"Landlord", Rect{72, 600, 120, 610}}, {"Signature", Rect{72, 650, 120, 660}}, {"Date", Rect{300, 650, 330, 660}}},
 			Rect{72, 646, 250, 647}, Rect{300, 646, 450, 647})}})
 	c := r.Counts()
-	// Fill: a, the radio group once, the date; sign: s, y, the signature.
-	if c.Fill != 3 || c.Sign != 3 {
+	// Fill: a and the radio group once; sign: y. The signature and date
+	// found on the flat lines are suggestions, never counted.
+	if c.Fill != 2 || c.Sign != 1 || len(r.Suggestions) != 2 {
 		t.Fatalf("counts %+v (suggestions %+v)", c, r.Suggestions)
 	}
 	for _, s := range r.Suggestions {
@@ -168,5 +207,37 @@ func TestWrittenPlaceLeftOut(t *testing.T) {
 	draw.Draw(img, image.Rect(200, 960, 380, 984), &image.Uniform{color.Gray{30}}, image.Point{}, draw.Src)
 	if got := suggest(mk(), nil, nil); len(got) != 0 {
 		t.Fatalf("a signed line is still offered: %+v", got)
+	}
+}
+
+// TestUnreadOnlyScans: Recognise text is offered for scans not recognised
+// yet, never for the pictures of a document of text (unreadPages).
+func TestUnreadOnlyScans(t *testing.T) {
+	text := []Line{{"Samples were dried at 105 degrees for 24 hours.", Rect{72, 100, 500, 112}}}
+	textPage := func(n int) Page { return Page{Number: n, Width: 595, Height: 842, Lines: text} }
+	scanPage := func(n int) Page { return Page{Number: n, Width: 595, Height: 842, Scan: true} }
+	// A page of only a chart, drawn or pictured over part of it, or of
+	// only a logo: no text, and no picture over the page.
+	figure := func(n int) Page { return Page{Number: n, Width: 595, Height: 842} }
+	for _, c := range []struct {
+		name  string
+		pages []Page
+		want  []int
+	}{
+		{"a scan", []Page{scanPage(1), scanPage(2), scanPage(3)}, []int{1, 2, 3}},
+		{"text with charts", []Page{textPage(1), figure(2), figure(3), textPage(4)}, nil},
+		{"text with a logo page", []Page{figure(1), textPage(2), textPage(3)}, nil},
+		{"a chart alone", []Page{figure(1)}, nil},
+		{"text with a few page-sized pictures", []Page{textPage(1), scanPage(2), textPage(3), textPage(4), scanPage(5)}, nil},
+		{"a typed page with scanned pages", []Page{textPage(1), scanPage(2), scanPage(3)}, []int{2, 3}},
+		{"scans and typed pages, half each", []Page{scanPage(1), textPage(2), scanPage(3), textPage(4)}, []int{1, 3}},
+		{"a recognised scan", []Page{{Number: 1, Scan: true, OCR: true, Lines: text}}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := Analyse(Input{Pages: len(c.pages), Analysed: c.pages}).Unread
+			if !slices.Equal(got, c.want) {
+				t.Fatalf("unread %v, want %v", got, c.want)
+			}
+		})
 	}
 }

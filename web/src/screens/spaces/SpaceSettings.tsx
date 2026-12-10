@@ -1,15 +1,49 @@
 // A space's settings (full control): the name and description, whether
-// members may share its files, page approval, hubs, the navigation's
-// links, its access (Manage access), and deleting a space that is no
-// team's.
+// members may share its files, page approval, who may comment under its
+// pages and whether comments are moderated, hubs, the navigation's
+// links, its access (Manage access), its pages published to the web,
+// and deleting a space that is no team's.
 import { useEffect, useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
 import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { ask, Button, ErrorText, Field, IconButton, toast, useAction } from '../../ui/ui'
 import { SpacePermissionsDialog } from './perms'
+import { SpaceLinks } from './publish'
 import type { Link as SpaceLink, Space } from './sapi'
 import { SpacePage, type SpaceCtx } from './SpacesScreen'
+
+// SetUp makes the space ready for a use (internal/spaces uses.go): its
+// lists, wiki pages and a home page of what is new, coming up and to do.
+function SetUp({ ctx }: { ctx: SpaceCtx }) {
+  const [use, setUse] = useState('club')
+  const run = useAction(async () => {
+    if (!(await ask('This adds lists and wiki pages and replaces the home page.', 'Set up', false))) return
+    await api('POST', `/spaces/${ctx.space.id}/set-up`, { use })
+    await ctx.reloadSpace()
+    await ctx.reloadContents()
+    toast('Set up')
+    navigate(`/spaces/${ctx.space.slug}`)
+  })
+  return (
+    <section className="stack">
+      <h3>Set up for</h3>
+      <div className="field-row">
+        <div className="field grow">
+          <label htmlFor="space-use">Use</label>
+          <select id="space-use" value={use} onChange={(e) => setUse(e.target.value)}>
+            <option value="club">Club</option>
+            <option value="family">Family</option>
+            <option value="project">Project</option>
+            <option value="class">Class</option>
+          </select>
+        </div>
+      </div>
+      <ErrorText error={run.error} />
+      <div className="actions pub-start"><Button type="button" busy={run.busy} onClick={() => void run.run()}>Set up</Button></div>
+    </section>
+  )
+}
 
 export default function SpaceSettings({ ctx }: { ctx: SpaceCtx }) {
   const { space } = ctx
@@ -17,6 +51,8 @@ export default function SpaceSettings({ ctx }: { ctx: SpaceCtx }) {
   const [description, setDescription] = useState(space.description)
   const [pageApproval, setPageApproval] = useState(space.pageApproval)
   const [membersShare, setMembersShare] = useState(space.membersShare)
+  const [comments, setComments] = useState(space.comments)
+  const [moderation, setModeration] = useState(space.moderation)
   const [isHub, setIsHub] = useState(space.isHub)
   const [hubId, setHubId] = useState(space.hubId ?? 0)
   const [nav, setNav] = useState<SpaceLink[]>(space.nav)
@@ -27,7 +63,7 @@ export default function SpaceSettings({ ctx }: { ctx: SpaceCtx }) {
     api<{ spaces: Space[] }>('GET', '/spaces/hubs').then((r) => setHubs(r.spaces.filter((h) => h.id !== space.id)), () => setHubs([]))
   }, [space.id])
   const save = useAction(async () => {
-    await api<Space>('PUT', `/spaces/${space.id}`, { title, description, nav: nav.filter((l) => l.title || l.url), pageApproval, membersShare, isHub, hubId: isHub ? 0 : hubId })
+    await api<Space>('PUT', `/spaces/${space.id}`, { title, description, nav: nav.filter((l) => l.title || l.url), pageApproval, membersShare, comments, moderation, isHub, hubId: isHub ? 0 : hubId })
     await ctx.reloadSpace()
     toast('Saved')
   })
@@ -57,6 +93,27 @@ export default function SpaceSettings({ ctx }: { ctx: SpaceCtx }) {
         <section className="stack">
           <h3>Pages</h3>
           <label className="check-row"><input type="checkbox" checked={pageApproval} onChange={(e) => setPageApproval(e.target.checked)} />Pages and news need an owner's approval before they are published</label>
+        </section>
+        <section className="stack">
+          <h3>Comments</h3>
+          <div className="field">
+            <label htmlFor="space-comments">Who may comment</label>
+            <select id="space-comments" value={comments} onChange={(e) => setComments(e.target.value as Space['comments'])}>
+              <option value="readers">Everyone who can view</option>
+              <option value="members">Members</option>
+              <option value="off">Off</option>
+            </select>
+          </div>
+          {comments !== 'off' && (
+            <div className="field">
+              <label htmlFor="space-moderation">Moderation</label>
+              <select id="space-moderation" value={moderation} onChange={(e) => setModeration(e.target.value as Space['moderation'])}>
+                <option value="default">Organisation setting</option>
+                <option value="on">On</option>
+                <option value="off">Off</option>
+              </select>
+            </div>
+          )}
         </section>
         <section className="stack">
           <h3>Hub</h3>
@@ -90,6 +147,9 @@ export default function SpaceSettings({ ctx }: { ctx: SpaceCtx }) {
           <Button kind="primary" type="submit" busy={save.busy}>Save</Button>
         </div>
       </form>
+      <div className="space-settings"><SetUp ctx={ctx} /></div>
+      {/* Outside the form: its dialog has a form of its own. */}
+      <div className="space-settings"><SpaceLinks space={space} /></div>
       <SpacePermissionsDialog open={perms} onClose={() => setPerms(false)} space={space.id} object={{ kind: 'space', id: space.id }} title={space.title} />
     </SpacePage>
   )

@@ -279,6 +279,13 @@ func (s *Service) reconcile(ctx context.Context, key string, b storage.Backend, 
 		set.Excl = append(set.Excl, place(key, c.Path))
 		differing = append(differing, c.Path)
 	}
+	// A name gone beside a name unknown may be one thing renamed on the
+	// disk (renames.go): the unknown names are then held exclusively too,
+	// since the gone rows may be moved there.
+	if len(byName) > 0 && len(set.Shared) > 0 {
+		set.Excl = append(set.Excl, set.Shared...)
+		set.Shared = nil
+	}
 	if len(differing) == 0 {
 		return out, nil
 	}
@@ -329,12 +336,41 @@ func (h *held) reconcileHeld(ctx context.Context, key string, b storage.Backend,
 	var gone []int64
 	var delta int64
 	changed := false
+	seen := make([]seenPath, 0, len(paths))
 	for _, p := range paths {
 		row, err := h.entry(ctx, key, p)
 		if err != nil {
 			return nil, err
 		}
 		info, err := b.Stat(ctx, p)
+		seen = append(seen, seenPath{path: p, row: row, info: info, err: err})
+	}
+	// A row is about to be removed (its file is not there), or replaced
+	// by another kind of thing: only while the store itself is there. A
+	// disk that is not mounted has none of the files either, and must
+	// never be read as everything deleted (storemark.go).
+	for _, sp := range seen {
+		if sp.row != nil && (errors.Is(sp.err, storage.ErrNotFound) || sp.err == nil && sp.row.IsDir != sp.info.IsDir) {
+			if err := h.s.storeThere(ctx, key); err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
+	// Renamed on the disk by hand: the rows move with their ids, so their
+	// shares, versions and tags stay (renames.go).
+	moved, err := h.renamedOnDisk(ctx, key, b, dir, seen)
+	if err != nil {
+		return nil, err
+	}
+	if len(moved) > 0 {
+		changed = true
+	}
+	for _, sp := range seen {
+		if moved[sp.path] {
+			continue
+		}
+		p, row, info, err := sp.path, sp.row, sp.info, sp.err
 		switch {
 		case errors.Is(err, storage.ErrNotFound):
 			if row != nil {

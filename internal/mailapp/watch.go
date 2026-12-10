@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"hearth/internal/db/store"
@@ -24,7 +25,9 @@ import (
 // Events the tabs hear.
 const (
 	// EventChanged: something changed in an account; the mail screen
-	// fetches the changes (data: {account}).
+	// fetches the changes (data: {account}; with shared, the JMAP account
+	// id of a group mailbox of that account's sign-in, the change is in
+	// that group mailbox).
 	EventChanged = "mail"
 	// EventUnread: an inbox's unread count changed (data: {account,
 	// unread, total}); the top bar and the tab title show the total.
@@ -41,9 +44,21 @@ const (
 	scanEvery    = 20 * time.Second
 	pollEvery    = 60 * time.Second
 	debounceWait = 250 * time.Millisecond
+	// checkRetry is the first pause before a refused check is tried
+	// again; it doubles while the refusals go on, up to checkRetryMax.
+	checkRetry    = time.Second
+	checkRetryMax = 30 * time.Second
 	// maxNotify: more new mails than this at once are announced as a count.
 	maxNotify = 20
 )
+
+// OnArrival names who is told of new mail worth a notification (the
+// Copilot, which drafts replies for those who asked it to): with the
+// person, the account and the messages, from the watcher's own loop, so
+// it must only queue work, never do it there. Set once at start-up.
+func (s *Service) OnArrival(fn func(ctx context.Context, userID, account int64, mails []NewMail)) {
+	s.arrived = fn
+}
 
 // NewMail is one arrived message as a notification needs it.
 type NewMail struct {
@@ -57,6 +72,9 @@ type NewMail struct {
 
 type changedEvent struct {
 	Account int64 `json:"account"`
+	// Shared is the group mailbox the change is in (its JMAP account id
+	// within the account's session); empty: the person's own mailbox.
+	Shared string `json:"shared,omitempty"`
 }
 
 type unreadEvent struct {
@@ -94,6 +112,14 @@ func (s *Service) Run(ctx context.Context) {
 	// shutdown can wait for them to sign out of their mail servers.
 	var followers sync.WaitGroup
 	defer followers.Wait()
+	if s.cfg.GroupMailboxes && s.kv != nil {
+		// Changes of group members made on another instance (groups.go).
+		followers.Add(1)
+		go func() {
+			defer followers.Done()
+			s.listenGroups(ctx)
+		}()
+	}
 	var mu sync.Mutex
 	following := map[int64]bool{}
 	instance := randomToken()
@@ -190,6 +216,18 @@ func (s *Service) follow(ctx context.Context, id int64, instance string) {
 	}()
 
 	st := &watchState{}
+	// retry is the pause before a failed check is tried again; zero while
+	// the last check went through.
+	var retry time.Duration
+	// The push stream that is open now: the session state it was opened
+	// at and how to end it, so it can be opened again when the accounts
+	// the sign-in may use changed (group mailboxes; a stream is subscribed
+	// to the accounts of the moment it opened).
+	var stream struct {
+		sync.Mutex
+		state string
+		stop  context.CancelFunc
+	}
 	// The first check (it records where Email/changes starts) runs now,
 	// before anything follows the account: run after the debounce, it
 	// could start from a state that already holds mail that arrived in
@@ -197,8 +235,12 @@ func (s *Service) follow(ctx context.Context, id int64, instance string) {
 	if a, err := s.accountByID(ctx, id); err == nil && !a.NeedsSignIn {
 		if err := s.check(ctx, a, st); err != nil && ctx.Err() == nil {
 			s.log.DebugContext(ctx, "mail: first check failed", "account", id, "err", err)
+			retry = checkRetry
 		}
 	}
+	// catchUp: a stream was (re)opened, and the next check announces the
+	// group mailboxes too (announceGroups).
+	var catchUp atomic.Bool
 	kick := make(chan struct{}, 1)
 	nudge := func() {
 		select {
@@ -209,11 +251,25 @@ func (s *Service) follow(ctx context.Context, id int64, instance string) {
 	go func() {
 		// Checks run one at a time, after a short pause that gathers the
 		// several state changes one new mail causes.
+		//
+		// A check the mail server refuses (most often its limit on
+		// requests at once per mailbox, which the person's other mail
+		// apps and Hearth's own indexing share) is tried again after a
+		// pause that grows while it keeps failing. The push stream told
+		// of the change once and will not again: without the retry the
+		// new mail went unannounced, the unread count stayed where it
+		// was and open Mail screens did not fetch it, until some later
+		// change in the mailbox.
 		for {
+			var again <-chan time.Time
+			if retry > 0 {
+				again = time.After(retry)
+			}
 			select {
 			case <-ctx.Done():
 				return
 			case <-kick:
+			case <-again:
 			}
 			select {
 			case <-ctx.Done():
@@ -225,13 +281,40 @@ func (s *Service) follow(ctx context.Context, id int64, instance string) {
 				cancel()
 				return
 			}
+			// After a (re)open, the group mailboxes' changes made while
+			// there was no stream, or while its subscription was being set
+			// up on the server, reach nobody by push: the screens are told
+			// to look (they read from their own state). Run here, one pause
+			// after the open, when the subscription is in place.
+			if s.cfg.GroupMailboxes && catchUp.Swap(false) {
+				s.announceGroups(ctx, a)
+			}
 			if err := s.check(ctx, a, st); errors.Is(err, ErrMailPolicy) {
 				cancel() // the policy ended it while it was followed
 				return
+			} else if errors.Is(err, ErrNeedsSignIn) {
+				// Signed out: no retry can succeed; the push stream ends
+				// on the same refusal and the follower stops there.
+				retry = 0
 			} else if err != nil && ctx.Err() == nil {
-				s.log.DebugContext(ctx, "mail: check failed", "account", id, "err", err)
+				retry = min(max(retry*2, checkRetry), checkRetryMax)
+				s.log.DebugContext(ctx, "mail: check failed", "account", id, "err", err, "retry", retry)
 			} else {
+				retry = 0
 				s.log.DebugContext(ctx, "mail: checked", "account", id, "state", st.emailState)
+				// The check's answer carried the session's state: when it
+				// is no longer the stream's, the stream starts again.
+				// (Only with group mailboxes on: the setting is asked
+				// first, so off nothing more is read.)
+				if s.cfg.GroupMailboxes {
+					if now := s.sessionState(ctx, a); now != "" {
+						stream.Lock()
+						if stream.stop != nil && stream.state != now {
+							stream.stop()
+						}
+						stream.Unlock()
+					}
+				}
 			}
 		}
 	}()
@@ -242,14 +325,48 @@ func (s *Service) follow(ctx context.Context, id int64, instance string) {
 		if err != nil || a.NeedsSignIn {
 			return
 		}
+		catchUp.Store(true)
 		nudge() // catch up on whatever happened while there was no stream
 		var c jmap.Conn
 		err = s.checked(ctx, a, func(conn jmap.Conn) error { c = conn; return nil })
 		if err == nil {
 			started := time.Now()
 			s.log.DebugContext(ctx, "mail: following", "account", id)
-			err = c.Watch(ctx, []string{"Email", "Mailbox"}, func(jmap.StateChange) { nudge() })
-			s.log.DebugContext(ctx, "mail: stream ended", "account", id, "err", err)
+			wctx, stop := context.WithCancel(ctx)
+			stream.Lock()
+			// The session's state the stream opened with, for the check
+			// that restarts it when the accounts change (group mailboxes
+			// only: off, nothing more is read than before).
+			stream.state, stream.stop = "", stop
+			if s.cfg.GroupMailboxes {
+				stream.state = s.sessionState(ctx, a)
+			}
+			stream.Unlock()
+			s.setWatch(id, stop)
+			err = c.Watch(wctx, []string{"Email", "Mailbox"}, s.route(wctx, a, c, nudge))
+			again := wctx.Err() != nil && ctx.Err() == nil
+			stream.Lock()
+			stream.stop = nil
+			stream.Unlock()
+			s.setWatch(id, nil)
+			stop()
+			s.log.DebugContext(ctx, "mail: stream ended", "account", id, "err", err, "again", again)
+			// Hearth Mail ends a person's streams when their groups change,
+			// so that the client comes back with the groups of now. The
+			// kept session may be from before the change (read while the
+			// server caught up), and route judges the next stream's events
+			// by it: it is read again with the stream.
+			if s.cfg.GroupMailboxes && ctx.Err() == nil {
+				if r, ok := c.(refresher); ok {
+					r.Refresh()
+				}
+			}
+			if again {
+				// Ended here to be opened again with the sign-in's
+				// accounts of now: at once, it is no failure.
+				backoff = time.Second
+				continue
+			}
 			if time.Since(started) > time.Minute {
 				backoff = time.Second
 			}
@@ -278,6 +395,78 @@ func (s *Service) follow(ctx context.Context, id int64, instance string) {
 	}
 }
 
+// route is what a push event of an account's stream leads to. A change
+// in the person's own mailbox is checked here (nudge: counts, new-mail
+// notices, the index). A change in a group mailbox of the same sign-in
+// is only passed on to the person's open Mail screens, which fetch it
+// themselves if that mailbox is loaded there: Hearth does nothing by
+// itself in a group mailbox (groups.go). Without group mailboxes every
+// event is the person's own, as it always was.
+func (s *Service) route(ctx context.Context, a MailAccount, c jmap.Conn, nudge func()) func(jmap.StateChange) {
+	return func(ch jmap.StateChange) {
+		if ch == nil || !s.cfg.GroupMailboxes {
+			nudge()
+			return
+		}
+		// The kept session: a stream opened before a member was removed
+		// goes on naming the group, and is not passed on once the session
+		// no longer lists it.
+		sess, err := c.Session(ctx)
+		if err != nil {
+			nudge()
+			return
+		}
+		for id := range ch {
+			switch {
+			case id == sess.MailAccount():
+				nudge()
+			case sess.HoldsMail(id):
+				if err := s.hub.Publish(ctx, []int64{a.userID}, nil, EventChanged, changedEvent{Account: a.ID, Shared: id}); err != nil {
+					s.log.WarnContext(ctx, "mail: event not published", "type", EventChanged, "err", err)
+				}
+			}
+		}
+	}
+}
+
+// sessionState is the state of the account's kept session ("" when it
+// cannot be read now).
+func (s *Service) sessionState(ctx context.Context, a MailAccount) string {
+	c, err := s.connFor(ctx, a)
+	if err != nil {
+		return ""
+	}
+	sess, err := c.Session(ctx)
+	if err != nil {
+		return ""
+	}
+	return sess.State
+}
+
+// setWatch keeps how to end an account's open push stream (nil: none is
+// open), for restartWatch.
+func (s *Service) setWatch(id int64, stop context.CancelFunc) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if stop == nil {
+		delete(s.watches, id)
+		return
+	}
+	s.watches[id] = stop
+}
+
+// restartWatch ends an account's push stream, if this instance holds it:
+// its follower opens it again at once, subscribed to the accounts the
+// sign-in may use now.
+func (s *Service) restartWatch(id int64) {
+	s.mu.Lock()
+	stop := s.watches[id]
+	s.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+}
+
 // check brings the account's counts up to date and announces what
 // changed: always "mail" (open mail screens fetch the changes), the
 // unread count when it moved, and new mail worth a notification.
@@ -290,7 +479,12 @@ func (s *Service) check(ctx context.Context, a MailAccount, st *watchState) erro
 		calls = append(calls,
 			jmap.Call("Email/changes", map[string]any{"sinceState": st.emailState, "maxChanges": 500}, "c"),
 			jmap.Call("Email/get", map[string]any{"#ids": jmap.Ref{ResultOf: "c", Name: "Email/changes", Path: "/created"},
-				"properties": []string{"id", "threadId", "mailboxIds", "keywords", "from", "subject", "preview"}}, "n"))
+				"properties": []string{"id", "threadId", "mailboxIds", "keywords", "from", "to", "cc", "bcc", "receivedAt", "subject", "preview"}}, "n"),
+			// Mail moved into Sent since (Hearth's composer writes a draft
+			// and moves it there when sent): its recipients, for Other
+			// contacts (arrivals.go). Addresses only, never a body.
+			jmap.Call("Email/get", map[string]any{"#ids": jmap.Ref{ResultOf: "c", Name: "Email/changes", Path: "/updated"},
+				"properties": []string{"id", "mailboxIds", "to", "cc", "bcc", "receivedAt"}}, "u"))
 	} else {
 		calls = append(calls, jmap.Call("Email/get", map[string]any{"ids": []string{}}, "s"))
 	}
@@ -324,7 +518,7 @@ func (s *Service) check(ctx context.Context, a MailAccount, st *watchState) erro
 		}
 	}
 
-	var created []jmap.Email
+	var created, updated []jmap.Email
 	if st.emailState == "" {
 		var g struct {
 			State string `json:"state"`
@@ -341,9 +535,13 @@ func (s *Service) check(ctx context.Context, a MailAccount, st *watchState) erro
 			return err
 		default:
 			st.emailState = ch.NewState
-			var n struct{ List []jmap.Email }
+			var n, u struct{ List []jmap.Email }
 			_ = r.Get("n", &n)
 			created = n.List
+			// A server that cannot answer this leaves Other contacts to
+			// the mail created in Sent; nothing else depends on it.
+			_ = r.Get("u", &u)
+			updated = u.List
 			if len(ch.Created)+len(ch.Updated)+len(ch.Destroyed) > 0 && s.index != nil {
 				if err := s.index.Changed(ctx, a.ID); err != nil {
 					s.log.DebugContext(ctx, "mail: indexer not nudged", "account", a.ID, "err", err)
@@ -367,7 +565,11 @@ func (s *Service) check(ctx context.Context, a MailAccount, st *watchState) erro
 		pub(EventUnread, unreadEvent{Account: a.ID, Unread: unread, Total: total})
 	}
 	st.primed = true
+	s.noteArrivals(ctx, a, roles, created, updated, st.own)
 	if fresh := notifiable(created, roles, st.own); len(fresh) > 0 {
+		if s.arrived != nil {
+			s.arrived(ctx, a.userID, a.ID, fresh)
+		}
 		ev := newEvent{Account: a.ID, Emails: fresh}
 		if len(fresh) > maxNotify {
 			ev.Emails, ev.More = fresh[:maxNotify], len(fresh)-maxNotify

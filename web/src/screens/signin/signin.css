@@ -8,7 +8,7 @@
    light-dark() picks by the page's colour scheme, which the theme sets
    on :root (styles.css), so each colour is written once for both.
 
-   Why this is not Nextcloud's page (docs/design.md): no text on a
+   Why the page looks this way (docs/design.md): no text on a
    picture or a tinted ground, no glass; solid neutral surfaces, the
    primary colour as an accent. */
 
@@ -157,6 +157,9 @@
 /* The other ways in (a passkey; an identity provider's rows would join
    it): one under another. */
 .sx-ways-in { display: flex; flex-direction: column; gap: 10px; }
+/* The quiet ways beside a form's button (Guest sign in, Create account; Get
+   a code, Forgot password): side by side, wrapping on a narrow form. */
+.sx-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; margin: -4px -12px; }
 .sx-ways-in .sx-btn { width: 100%; }
 
 .sx-or { display: flex; align-items: center; gap: 14px; color: var(--sx-ink-2); font-size: .8125rem; }
@@ -174,23 +177,42 @@
 /* The other ways through the second step, and Cancel. */
 .sx-ways { display: flex; flex-direction: column; align-items: stretch; gap: 2px; margin-top: calc(var(--sx-gap) - 6px); padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--sx-line) 70%, transparent); }
 
-/* The authenticator's code: one field (so the keyboard's and the
-   system's code suggestions fill it), drawn as six places. The digits
-   are tabular, so each sits over its own bar: the pitch is a sixth of
-   the field, the letter-spacing the pitch less one digit. */
+/* A one-time code (parts.tsx, CodeBoxes): six places, each digit
+   drawn in its own, over one field whose text, caret and selection are
+   never painted. The field's text is short against its width (16px,
+   no letter-spacing), so it never scrolls; what is seen is the places
+   alone, the same in every engine. The places are a sixth of the field
+   each, at most 56px. */
 .sx-code { container-type: inline-size; }
-.sx-code .sx-box { --pitch: calc(min(336px, 100cqw) / 6); width: calc(var(--pitch) * 6); margin: 2px auto 0; }
-.sx-code .sx-input {
-  min-height: 60px; padding: 0 0 6px calc((var(--pitch) - 1ch) / 2); border: 0; border-radius: 0; box-shadow: none; background-color: transparent;
-  font-size: 1.75rem; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: calc(var(--pitch) - 1ch);
-  background-image: repeating-linear-gradient(90deg, transparent 0 5px, var(--bar, var(--sx-line-strong)) 5px calc(var(--pitch) - 5px), transparent calc(var(--pitch) - 5px) var(--pitch));
-  background-size: 100% 2px; background-position: 0 100%; background-repeat: no-repeat;
-  /* The caret after the sixth digit stays inside the field. */
-  overflow: hidden; text-overflow: clip;
-}
-.sx-code .sx-input:focus, .sx-code .sx-input:focus-visible { --bar: var(--sx-primary); box-shadow: none; background-size: 100% 3px; }
-.sx-code .sx-input[aria-invalid='true'] { --bar: var(--sx-danger); }
 .sx-code label { text-align: center; }
+.sx-code-boxes { --pitch: calc(min(336px, 100cqw) / 6); position: relative; display: flex; width: calc(var(--pitch) * 6); margin: 2px auto 0; }
+.sx-code-input {
+  position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; outline: none; box-shadow: none; appearance: none;
+  /* 16px: iOS Safari zooms the page on anything smaller (AGENTS.md, Phones). */
+  font-size: 16px; letter-spacing: normal; text-align: left;
+  background: transparent; color: transparent; -webkit-text-fill-color: transparent; caret-color: transparent; cursor: text;
+}
+.sx-code-input::selection { background: transparent; color: transparent; }
+/* The system's autofill tint stays off the places. */
+.sx-code-input:-webkit-autofill { -webkit-text-fill-color: transparent; box-shadow: none; transition: background-color 9999s; }
+.sx .sx-code-input:focus-visible { outline: none; }
+.sx-code-cell {
+  position: relative; flex: 1 1 0; min-width: 0; min-height: 60px; padding-bottom: 6px; display: grid; place-items: center;
+  font-size: 1.75rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; color: var(--sx-ink);
+}
+.sx-code-cell::after { content: ''; position: absolute; left: 5px; right: 5px; bottom: 0; height: 2px; border-radius: 1px; background: var(--bar, var(--sx-line-strong)); }
+.sx-code-boxes:focus-within .sx-code-cell { --bar: var(--sx-primary); }
+.sx-code-boxes:focus-within .sx-code-cell::after { height: 3px; }
+.sx-code-input[aria-invalid='true'] ~ .sx-code-cell { --bar: var(--sx-danger); }
+.sx-code-input:disabled ~ .sx-code-cell { opacity: .55; }
+/* The caret, in the next empty place while the field has the focus;
+   none once all six are there. */
+.sx-code-boxes:focus-within .sx-code-cell[data-caret]::before { content: ''; width: 2px; height: 1.1em; border-radius: 1px; background: var(--sx-ink); animation: sx-caret 1.1s steps(1) infinite; }
+/* The whole code selected: the digits marked, no caret. */
+.sx-code-boxes[data-whole] .sx-code-cell:not(:empty) { background: color-mix(in srgb, var(--sx-primary) 22%, transparent); border-radius: 6px 6px 0 0; }
+.sx-code-boxes[data-whole]:focus-within .sx-code-cell[data-caret]::before { content: none; }
+@keyframes sx-caret { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .sx-code-boxes:focus-within .sx-code-cell[data-caret]::before { animation: none; } }
 
 /* The contrast themes, and a system asking for more contrast: every
    line at full strength, every surface with a full border and no

@@ -94,6 +94,7 @@ func afterSave(space spacesvc.Space, kind, level string, publish bool) string {
 func (m module) writePage() *tool.Tool {
 	return &tool.Tool{
 		Name:  "write_space_page",
+		Areas: tool.Areas{tool.AreaFiles: tool.Never},
 		Title: "Write a space page",
 		Kind:  tool.Action,
 		Description: "Make a new page on a space the person edits, from Markdown: kind page (the default), wiki, or news (a news post, published or " +
@@ -203,6 +204,7 @@ type pageEdit struct {
 func (m module) editPage() *tool.Tool {
 	return &tool.Tool{
 		Name:  "edit_space_page",
+		Areas: tool.Areas{tool.AreaFiles: tool.Never},
 		Title: "Edit a space page",
 		Kind:  tool.Action,
 		Description: "Change the text of a space page the person edits (space and page numbers as search_spaces gives them): edits (each find occurs once " +
@@ -377,6 +379,7 @@ type itemPlan struct {
 func (m module) saveItem() *tool.Tool {
 	return &tool.Tool{
 		Name:  "save_list_item",
+		Areas: tool.Areas{tool.AreaFiles: tool.Never},
 		Title: "Add or change a list item",
 		Kind:  tool.Action,
 		Description: "Add an item to a space list, or change one (item: its number), with values by column (key or title). Only the columns given " +

@@ -14,6 +14,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -65,6 +66,9 @@ type Service struct {
 	files       *files.Service
 	localRoots  []string
 	callbackURL string
+	// ownDialer makes the connections of mounts that have an owner
+	// (external.OwnDialer: the open internet only).
+	ownDialer *net.Dialer
 	// owners are the other parts of Hearth that connect cloud drives
 	// through this consent flow, by name (AddOAuthOwner).
 	owners map[string]OAuthOwner
@@ -72,10 +76,11 @@ type Service struct {
 
 // New makes the Service. localRoots are the server folders admins may
 // mount (EXTERNAL_LOCAL_ROOTS); publicURL is Hearth's address, for the
-// OAuth callback.
-func New(pool *pgxpool.Pool, c valkey.Client, box *secretbox.Box, f *files.Service, localRoots []string, publicURL string) *Service {
+// OAuth callback; ownAllowPrivate (EXTERNAL_OWN_ALLOW_PRIVATE, tests on
+// one machine) lets people's own mounts reach private addresses.
+func New(pool *pgxpool.Pool, c valkey.Client, box *secretbox.Box, f *files.Service, localRoots []string, publicURL string, ownAllowPrivate bool) *Service {
 	return &Service{pool: pool, kv: c, box: box, files: f, localRoots: localRoots, callbackURL: publicURL + "/api/v1/mounts/oauth/callback",
-		owners: map[string]OAuthOwner{}}
+		ownDialer: external.OwnDialer(ownAllowPrivate), owners: map[string]OAuthOwner{}}
 }
 
 func secretContext(id int64) string { return "mount:" + strconv.FormatInt(id, 10) }
@@ -98,27 +103,50 @@ func (s *Service) seal(id int64, secrets map[string]string) ([]byte, error) {
 	return s.box.Seal(raw, secretContext(id))
 }
 
-// Opener is files.Service's way to open an external mount.
+// Opener is files.Service's way to open an external mount. Whose the
+// mount is, is read from its row here (files does not carry it, and
+// which addresses a mount may reach must not rest on what a caller
+// says): one query each time a mount's backend is built, which files
+// then keeps.
 func (s *Service) Opener() files.ExternalOpener {
 	return func(ctx context.Context, m files.ExternalMount) (storage.Backend, error) {
-		sec, err := s.secrets(m.ID, m.Secret)
+		row, err := store.New(s.pool).GetExternalMount(ctx, m.ID)
+		if db.NotFound(err) {
+			return nil, files.ErrNotFound
+		}
 		if err != nil {
 			return nil, err
 		}
-		cfg := external.Config{Kind: m.Kind, Params: m.Params, Secret: sec}
-		if m.ReadOnly {
-			cfg.Params["read_only"] = "true"
-		}
-		return external.Open(ctx, cfg, external.Options{LocalRoots: s.localRoots, SaveSecret: func(name, value string) error {
-			// A provider rotated a token: keep the new one, sealed.
-			sec[name] = value
-			sealed, err := s.seal(m.ID, sec)
-			if err != nil {
-				return err
-			}
-			return store.New(s.pool).SetExternalSecret(context.WithoutCancel(ctx), store.SetExternalSecretParams{ID: m.ID, SecretEnc: sealed})
-		}})
+		return s.open(ctx, m, row.OwnerID != nil)
 	}
+}
+
+// open builds a mount's backend. A mount with an owner (owned) reaches
+// the open internet only (external.OwnDialer); the admins' mounts reach
+// the local network too, which is what a NAS needs. That is the whole
+// rule: there is no per-mount switch.
+func (s *Service) open(ctx context.Context, m files.ExternalMount, owned bool) (storage.Backend, error) {
+	sec, err := s.secrets(m.ID, m.Secret)
+	if err != nil {
+		return nil, err
+	}
+	cfg := external.Config{Kind: m.Kind, Params: m.Params, Secret: sec}
+	if m.ReadOnly {
+		cfg.Params["read_only"] = "true"
+	}
+	opts := external.Options{LocalRoots: s.localRoots, SaveSecret: func(name, value string) error {
+		// A provider rotated a token: keep the new one, sealed.
+		sec[name] = value
+		sealed, err := s.seal(m.ID, sec)
+		if err != nil {
+			return err
+		}
+		return store.New(s.pool).SetExternalSecret(context.WithoutCancel(ctx), store.SetExternalSecretParams{ID: m.ID, SecretEnc: sealed})
+	}}
+	if owned {
+		opts.Dialer = s.ownDialer
+	}
+	return external.Open(ctx, cfg, opts)
 }
 
 // Kinds lists the kinds one may mount (server folders: admins only).
@@ -316,12 +344,12 @@ func (s *Service) Check(ctx context.Context, owner *int64, id int64) (string, er
 	_ = json.Unmarshal(row.Params, &params)
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	b, err := s.Opener()(ctx, files.ExternalMount{ID: row.ID, Kind: row.Kind, Params: params, Secret: row.SecretEnc, ReadOnly: row.ReadOnly})
+	b, err := s.open(ctx, files.ExternalMount{ID: row.ID, Kind: row.Kind, Params: params, Secret: row.SecretEnc, ReadOnly: row.ReadOnly}, row.OwnerID != nil)
 	if err == nil {
 		_, err = b.List(ctx, "")
 	}
 	if err != nil {
-		return err.Error(), nil
+		return external.CheckFailure(err), nil
 	}
 	s.files.ForgetExternal(id)
 	return "ok", nil
@@ -493,4 +521,10 @@ func (s *Service) finishFor(ctx context.Context, st oauthState, code string) (st
 		return "", fault.New(502, "oauth_no_refresh", "The provider gave no lasting access")
 	}
 	return o.SaveRefreshToken(ctx, st.UserID, st.MountID, tok.RefreshToken)
+}
+
+// SealedColumns is the external storage secret sealed with the master key
+// (internal/reseal).
+var SealedColumns = []secretbox.Column{
+	{Table: "external_mounts", Column: "secret_enc", Fields: []string{"id"}, Context: secretbox.ByID(secretContext)},
 }

@@ -14,7 +14,12 @@
 //
 // Everything it finds is a suggestion. Nothing is written into the file by
 // detection; the screens let the person accept, move, resize or remove
-// each one.
+// each one. Suggestions are offered only where someone asks for them:
+// Prepare form's Find fields, and the fields a signing request (or the
+// Copilot's) places for the sender to confirm. What a document asks of
+// its reader (Counts: Fill & Sign's bar, Files' badges, "Needs my
+// signature") is its own fields and signature fields alone, as Acrobat
+// reads it (Maintainer, 2026-12-08): a printed line is never a required step.
 //
 // Why the page picture and not the content stream's paths: the engine has
 // no tool that lists a page's vector paths, and the picture serves three
@@ -33,12 +38,27 @@ package pdfdetect
 import (
 	"math"
 	"sort"
+
+	"hearth/internal/fault"
 )
 
 // Version is the analysis's version. A cached Result made by an older
 // version is analysed again (internal/pdfneeds), so improving the rules
-// reaches files already seen.
-const Version = 1
+// reaches files already seen. 2 (2026-12-05): a scan's pages are no
+// longer recognised by the analysis itself; a scan without text says so
+// (Result.Unread), so Fill & Sign can offer Recognise text instead of
+// showing nothing (results of 1 had neither places nor that mark), and a
+// question about one's name is no label. 3 (2026-12-07): only a page
+// that is one picture over nearly all of it counts as an unread scan,
+// and only when such pages are not a few among a document of text
+// (unreadPages), so a chart, a figure or a logo on a page of its own no
+// longer offers Recognise text. 4 (2026-12-08): the counts are the
+// document's own fields alone (no suggestions, no text field taken for a
+// signature by its label), so badges and "Needs my signature" read
+// again. 5 (2026-12-09): a signature field says whether it holds a
+// certificate signature (DetectedSignature.Digital), so the apps can
+// tell a field signed for good from one with only a picture drawn in.
+const Version = 5
 
 // RenderDPI is the resolution the engine draws pages at for the rules and
 // boxes: 100 dpi makes a 0.5 pt rule about one pixel, still dark enough
@@ -89,7 +109,13 @@ type Page struct {
 	// Shapes are the lines and boxes found in the page's picture
 	// (FindRules).
 	Shapes
-	// OCR: the lines were recognised from a scan, not read from text.
+	// Scan: one picture covers nearly the whole page and something is
+	// drawn on it (a scanner's or a phone's page, not a blank sheet; a
+	// chart, a figure or a logo covers far less).
+	Scan bool
+	// OCR: the page is a scan and its lines are the words text
+	// recognition laid over it (Recognise text), not text the page was
+	// made with: their boxes are less exact.
 	OCR bool
 	// Picture, when given, lets places already written in be left out.
 	Picture *Picture
@@ -105,11 +131,13 @@ type DetectedField struct {
 	Required bool   `json:"required"`
 	Filled   bool   `json:"filled"`
 	ReadOnly bool   `json:"readOnly,omitempty"`
-	// Sign: a text field its label calls a signature ("Signature" under
-	// or beside it), as many forms make the signature line: offered as a
-	// place to sign, with the person's signature picture, not as text.
-	Sign bool `json:"sign,omitempty"`
 }
+
+// ErrSigned refuses to sign a signature field that is signed already,
+// with a certificate or by hand (a picture in it, which makes the field
+// read-only): Fill & Sign's sign_field and Signing's self-sign say the
+// same.
+var ErrSigned = fault.Conflict("field_signed", "This box is already signed")
 
 // DetectedSignature is a signature field, empty or signed.
 type DetectedSignature struct {
@@ -117,6 +145,11 @@ type DetectedSignature struct {
 	Page   int    `json:"page"`
 	Box    Rect   `json:"box"`
 	Signed bool   `json:"signed"`
+	// Digital: it holds a certificate signature (or a document
+	// timestamp), so it cannot be signed again (signing-sign refuses it
+	// with field_signed). Signed without Digital is a picture drawn in
+	// by hand, which a certificate signature may still go over.
+	Digital bool `json:"digital,omitempty"`
 	// Signer is who signed, from the signature's certificate.
 	Signer string `json:"signer,omitempty"`
 }
@@ -170,34 +203,36 @@ type Result struct {
 	Version int `json:"version"`
 	Pages   int `json:"pages"`
 	// XFA: "dynamic" (the workspace shows it read-only), "static", or "".
-	XFA         string       `json:"xfa,omitempty"`
+	XFA         string               `json:"xfa,omitempty"`
 	Fields      []DetectedField      `json:"fields"`
 	Signatures  []DetectedSignature  `json:"signatures"`
 	Suggestions []DetectedSuggestion `json:"suggestions"`
 	// Partial: a long document whose middle pages were not read for
 	// suggestions (MaxPages).
 	Partial bool `json:"partial,omitempty"`
-	// Recognised lists the scanned pages read by text recognition.
+	// Recognised lists the scanned pages whose text came from text
+	// recognition (a layer Recognise text laid over them).
 	Recognised []int `json:"recognised,omitempty"`
+	// Unread lists the scanned pages with no text: their places can be
+	// suggested only once Recognise text has run.
+	Unread []int `json:"unread,omitempty"`
 }
 
 // DetectedCounts is what the bar and the Files badge say.
 type DetectedCounts struct {
-	// Fill: fields not filled in plus places to fill (dates, names, text).
+	// Fill: the document's fields not filled in.
 	Fill int `json:"fill"`
-	// Sign: empty signature fields plus places to sign or initial.
+	// Sign: the document's empty signature fields.
 	Sign int `json:"sign"`
 }
 
-// Counts sums what is left to do.
+// Counts sums what is left to do: the document's own fields and
+// signature fields, never the suggestions (a printed line is not a field
+// the document asks for).
 func (r Result) Counts() DetectedCounts {
 	var c DetectedCounts
 	for _, f := range r.Fields {
 		if f.ReadOnly || f.Filled || f.Type == "signature" || f.Type == "button" {
-			continue
-		}
-		if f.Sign {
-			c.Sign++
 			continue
 		}
 		// A group of radio buttons is one answer, but the engine lists
@@ -208,14 +243,6 @@ func (r Result) Counts() DetectedCounts {
 	for _, s := range r.Signatures {
 		if !s.Signed {
 			c.Sign++
-		}
-	}
-	for _, s := range r.Suggestions {
-		switch s.Kind {
-		case KindSignature, KindInitials:
-			c.Sign++
-		default:
-			c.Fill++
 		}
 	}
 	return c
@@ -248,13 +275,12 @@ func Analyse(in Input) Result {
 		res.Signatures = []DetectedSignature{}
 	}
 	res.Partial = len(in.Analysed) < in.Pages
-	// Widgets already in the file: a suggestion over one is the field
-	// itself, found exactly, and is dropped; a label beside one names
-	// that field.
+	res.Unread = unreadPages(in.Analysed)
+	// Widgets already in the file: a place over one is never suggested
+	// (the field is already there); a label beside one names that field.
 	taken := map[int][]Rect{}
-	fields := map[int][]*DetectedField{}
-	for i := range res.Fields {
-		f := &res.Fields[i]
+	fields := map[int][]DetectedField{}
+	for _, f := range res.Fields {
 		taken[f.Page] = append(taken[f.Page], f.Box)
 		fields[f.Page] = append(fields[f.Page], f)
 	}
@@ -269,6 +295,33 @@ func Analyse(in Input) Result {
 	}
 	numberBlocks(res.Suggestions)
 	return res
+}
+
+// unreadPages are the scanned pages without text whose places Recognise
+// text would let the analysis find: pages that are one picture over
+// nearly all of the page (Page.Scan) and have no text at all. A page of
+// vector drawings or a smaller picture is a chart or a figure, never a
+// scan. And a document with text on most of the pages read is a
+// document of text: its few page-sized pictures (a full-page photo, a
+// scanned chart) are pictures in it, not pages to recognise (the owner
+// met such an offer on a lab report full of text and charts,
+// 2026-12-07). A scan with one typed page, or a recognised scan with
+// pages left over, keeps its unread pages.
+func unreadPages(pages []Page) []int {
+	var unread []int
+	text := 0
+	for _, p := range pages {
+		switch {
+		case len(p.Lines) > 0:
+			text++
+		case p.Scan:
+			unread = append(unread, p.Number)
+		}
+	}
+	if 2*text > len(pages) {
+		return nil
+	}
+	return unread
 }
 
 // numberBlocks gives places close together on a page one block number,

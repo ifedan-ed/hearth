@@ -35,3 +35,17 @@ func TestParentNameWithin(t *testing.T) {
 		t.Error("Within")
 	}
 }
+
+// TestValidName: one entry of a folder, and nothing that would name
+// something else once joined onto the folder's path.
+func TestValidName(t *testing.T) {
+	for name, want := range map[string]bool{
+		"a.txt": true, "Ünïcødé name": true, "..hidden": true, "a..b": true, "notes?.txt": true,
+		"": false, ".": false, "..": false, "a/b": false, "../x": false, "/x": false, `a\b`: false,
+		"a\x00b": false, "line\nbreak": false, "\x7f": false, "\xff\xfe": false,
+	} {
+		if got := ValidName(name); got != want {
+			t.Errorf("%q: %v", name, got)
+		}
+	}
+}

@@ -14,6 +14,7 @@
 # pdftoppm and pdfinfo (poppler), Go. Everything is kept in
 # .work/typst-docs; sources are fetched once, at pinned commits.
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 scripts/fetch-typst.sh >/dev/null
 version=$(sed -n 's/^ARG TYPST_VERSION=//p' Dockerfile)

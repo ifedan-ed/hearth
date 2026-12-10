@@ -33,6 +33,22 @@ Your username is shown but cannot be changed. You can change:
 
 Select Save to keep your changes.
 
+A new email address is yours only after you confirm it:
+
+1. Type the address and select Save. Hearth mails a six-digit code to
+   the new address.
+2. Type the code in the field that appears and select Confirm. Hearth
+   may ask for your password first.
+
+The code works once, for ten minutes; select Save again for a new one.
+Your old address gets a message saying the address was changed. Guests
+cannot change their address, and on a server that sends no mail only an
+administrator can set one.
+
+Email me mentions sends you a mail when someone mentions you in a
+comment, besides the bell and your phones. It is on until you switch it
+off, and needs an email address.
+
 ## Password
 
 See [Changing your password](getting-started.md#changing-your-password).
@@ -79,6 +95,53 @@ See [Talk](talk.md).
 > Note: If the section says "Dictate is not set up on this server", your
 > organisation has not turned it on.
 
+## Copilot
+
+- Model: the model the Copilot answers with, from those your
+  organisation allows. Default uses your organisation's choice.
+- Make pictures: whether the Copilot may draw pictures, and Image model
+  for which model draws them.
+- Web search: whether the Copilot may search the web for things that
+  change, such as news and prices.
+- Show steps: how the steps the Copilot took are shown: Summary (one
+  line while it works, and Summary under the answer), Listed (above each
+  answer) or Hidden.
+- Instructions: what the Copilot is told in every chat.
+- Use memory and Memory: whether the Copilot remembers things between
+  chats, and what it remembers.
+- Read answers aloud and Voice: the voice for answers read aloud. "My
+  Reader voice" uses the voice you chose for the reader.
+- Uses: which parts of your account the Copilot may read: Mail, Files,
+  "Calendar, contacts and tasks" and Notes. Switch one off and the
+  Copilot neither searches nor reads it. Notes is your notebooks and
+  everything in them; Files is everything else in Files, with the
+  libraries of your spaces and your own tables. A file you attach to a
+  question yourself is still read in that chat, a long book too (one
+  from your notebooks only while Notes is on); other files, earlier
+  uploads to the Copilot among them, are not. An Office document open
+  beside the chat goes with your question only while the Copilot may
+  read its file. The editor's quick actions (AI Tools) send the
+  document's text when you ask for one, whatever the switches.
+  Switching one off changes what the Copilot reads from then on: its
+  earlier answers stay in their chats, and what you asked it to
+  remember stays in its memory, until you delete the chat or the
+  memory.
+- Draft replies to new mail: the Copilot writes a reply to each new
+  message that needs one and leaves it in Drafts for you; nothing is
+  sent. Shown while Mail is on.
+
+> Note: Some of these appear only when your organisation allows them.
+
+See [Copilot](copilot.md).
+
+## References
+
+NCBI API key: your own key for PubMed searches, used by the references
+tools and the Copilot. With a key, PubMed answers up to 10 requests a
+second instead of 3. Select Add to enter it (Replace once one is set),
+and Remove to delete it. Without one, your organisation's key (if any)
+is used.
+
 ## Office
 
 These settings control how the Office editor looks for you:
@@ -89,33 +152,6 @@ These settings control how the Office editor looks for you:
   library. Paste the key and select Save; Remove deletes it.
 
 See [Office](office.md).
-
-## Copilot
-
-- Model: the model the Copilot answers with, from those your
-  organisation allows. Default uses your organisation's choice.
-- Make pictures: whether the Copilot may draw pictures, and Image model
-  for which model draws them.
-- Web search: whether the Copilot may search the web for things that
-  change, such as news and prices.
-- Show steps: how the steps the Copilot took are shown above an answer:
-  Collapsed, Expanded or Hidden.
-- Read answers aloud and Voice: the voice for answers read aloud. "My
-  Reader voice" uses the voice you chose for the reader.
-- Uses: which parts of your account the Copilot may read: Mail, Files,
-  "Calendar, contacts and tasks" and Notes. Switch one off and the
-  Copilot neither searches nor reads it.
-
-> Note: Some of these appear only when your organisation allows them.
-
-See [Copilot](copilot.md).
-
-## References
-
-NCBI API key: your own key for PubMed searches, used by the references
-tools and the Copilot. With a key, PubMed answers up to 10 requests a
-second instead of 3. Select Set or Replace to enter it, and Remove to
-delete it. Without one, your organisation's key (if any) is used.
 
 ## Reader
 
@@ -142,7 +178,7 @@ file of yours encrypted on the server's disk. See
 ## App passwords
 
 An app password lets one app or device into your account without your
-real password: the Nextcloud apps, calendar and contacts apps, a file
+real password: the desktop and phone sync apps, calendar and contacts apps, a file
 manager over WebDAV, or a script. Give each device its own, so you can
 revoke one without touching the others.
 
@@ -150,8 +186,8 @@ To create an app password:
 
 1. Go to Settings > App passwords.
 2. Type a Device name, such as "Laptop", and select Create.
-3. The dialog shows the Username and the App password. Copy them into
-   the app now.
+3. A dialog named after the device shows your username and the app
+   password, each with a copy button. Copy them into the app now.
 4. Select Done.
 
 > Note: The password is shown only once. If you lose it, create a new
@@ -160,27 +196,66 @@ To create an app password:
 The list shows when and from where each app password was last used.
 Select Revoke to stop one; that device is signed out at once.
 
-## Devices
+### App passwords for mail programs
 
-The devices connected to your account for sync. Select Remove to
-disconnect one. See
-[Seeing and removing devices](desktop-sync.md#seeing-and-removing-devices).
+If you have a mailbox on your organisation's mail server, an app password
+can be made for a mail program such as Thunderbird, Outlook or Apple Mail
+(IMAP and SMTP):
+
+1. Type a Device name.
+2. Under For, choose Mail.
+3. If you have several mailboxes, choose under Mailbox which one the
+   password opens, or keep All mailboxes.
+4. Select Create. The dialog shows the address to sign in with and the
+   password.
+
+A password for All mailboxes signs in to each of your mailboxes: type
+that mailbox's address as the username in the mail program. A password
+for one mailbox opens that mailbox only, which suits a program or a
+device that should reach nothing else. The list names the mailbox beside
+such a password.
+
+A password named Mail in the list is the one a mailbox already had on
+the mail server before your organisation moved it to Hearth. It opens
+that mailbox only, so the mail programs you had set up keep working. You
+can revoke it like any other.
+
+Phone profile, at the top of App passwords, downloads a profile that
+sets up an iPhone or iPad's Contacts, Calendar, Reminders and Mail in one
+step. See [Phone apps](phone-apps.md#without-the-hearth-app).
+
+If you have a Hearth Mail address, Set up Android makes an app password
+for the mail app on an Android phone. See
+[Mail on Android](phone-apps.md#mail-on-android).
 
 ## Notes
 
 - Web clipper: Clip to Hearth is a bookmark that saves the page you are
   reading into Notes. Drag it to your browser's bookmarks bar.
 - Import notes: brings in notes from OneNote, Evernote (.enex), Joplin
-  (.jex), Markdown or Nextcloud Notes. Choose where they come From, pick
+  (.jex) or Markdown notes. Choose where they come From, pick
   the export file, and select Import.
 
 See [Notes](notes.md).
+
+## Devices
+
+The devices connected to your account for sync. Select Remove to
+disconnect one. See
+[Seeing and removing devices](desktop-sync.md#seeing-and-removing-devices).
 
 ## Sessions
 
 Every browser and app signed in to your account, with its address and
 when it was last used. See [Signing out](getting-started.md#signing-out)
 and [Wiping a lost or stolen device](privacy.md#wiping-a-lost-or-stolen-device).
+
+## Tasks
+
+Default list: where a new task goes when you add it from Today or
+Upcoming, or when no list is named. It is your Inbox unless you choose
+another list. If the list you chose is deleted, or you can no longer add
+to it, new tasks go to the Inbox again. See [Tasks](tasks.md).
 
 ## Files
 
@@ -190,7 +265,7 @@ files. Select Change and pick a folder.
 ## External storage
 
 You can mount folders from elsewhere into your own Files: S3, a Windows
-share (SMB), SFTP, FTP, WebDAV, another Nextcloud or Hearth, Google Drive,
+share (SMB), SFTP, FTP, WebDAV, another Hearth or compatible server, Google Drive,
 OneDrive or Dropbox, as your organisation allows.
 
 To add external storage:
@@ -203,6 +278,9 @@ To add external storage:
 
 The folder appears in Files. Check tests the connection. Remove takes the
 folder out of Hearth and leaves its files where they are.
+
+The storage must be reachable on the internet. For storage on your
+organisation's own network, ask an administrator to add it.
 
 > Note: Passwords and keys for external storage are stored sealed on the
 > server.
@@ -229,7 +307,9 @@ own choosing (the same kinds as external storage).
 To add a backup:
 
 1. Go to Settings > Backups and select Add backup.
-2. Give it a Name, choose the Kind and fill in where it goes.
+2. Give it a Name, choose the Kind and fill in where it goes. A folder
+   named there that does not exist yet is made at the first run (or by
+   Check).
 3. Under Folders, pick the folders to copy. With none, all your files are
    copied.
 4. Optionally:
@@ -239,9 +319,11 @@ To add a backup:
      file in Hearth. When this is off, copies stay.
 5. Select Save (or Save and connect).
 
-Each backup shows its last run. Back up now starts one at once, Check
-tests the target, Edit changes it, and Remove stops it (the copies stay
-where they are). Every night switches the nightly run off and on.
+Each backup shows its last run. Back up now starts one as soon as the
+server's backup before it is done (backups run one at a time, taking
+turns), Check tests the target, Edit changes it, and Remove stops it
+(the copies stay where they are). Every night switches the nightly run
+off and on.
 
 ## Time zone
 

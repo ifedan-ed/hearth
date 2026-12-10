@@ -16,7 +16,7 @@ type Crypt = Schemas['Crypt']
 const enc = encodeURIComponent
 
 // What an end-to-end folder cannot do, said plainly wherever one is.
-export const E2EE_LIMITS = 'Not available in end-to-end folders: server previews, search, the Copilot, Office editing and the Nextcloud desktop and phone apps.'
+export const E2EE_LIMITS = 'Not available in end-to-end folders: server previews, search, the Copilot, Office editing and the desktop and phone sync apps.'
 
 // EncryptionSection is the Encryption section of a folder's details.
 export function EncryptionSection({ item, onChanged }: { item: Item; onChanged: () => void }) {
@@ -26,7 +26,7 @@ export function EncryptionSection({ item, onChanged }: { item: Item; onChanged: 
   const [e2eeSetup, setE2eeSetup] = useState(false)
   const load = async () => {
     try {
-      setCrypt((await api<{ crypt: Crypt | null }>('GET', `/crypt/folder?path=${enc(item.path)}`)).crypt)
+      setCrypt((await api<{ crypt?: Crypt }>('GET', `/crypt/folder?path=${enc(item.path)}`)).crypt ?? null)
     } catch (e) {
       setError(e)
     }
@@ -49,7 +49,7 @@ export function EncryptionSection({ item, onChanged }: { item: Item; onChanged: 
     setBusy(true)
     setError(null)
     try {
-      setCrypt((await api<{ crypt: Crypt | null }>('PUT', '/crypt/folder', { path: item.path, mode })).crypt)
+      setCrypt((await api<{ crypt?: Crypt }>('PUT', '/crypt/folder', { path: item.path, mode })).crypt ?? null)
       onChanged()
     } catch (e) {
       setError(e)

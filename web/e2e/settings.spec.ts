@@ -1,7 +1,23 @@
 // Settings: profile, password, app passwords, sessions, and the password
 // prompt that comes back for security changes.
+import { execFileSync } from 'node:child_process'
 import { expect, request, test } from '@playwright/test'
-import { gotoSettings, makeUser, password, shot, signIn, signedIn, signOut, unique } from './helpers'
+import { api, gotoSettings, makeUser, password, shot, signIn, signedIn, signOut, unique } from './helpers'
+
+const imap = process.env.MAIL_TEST_DOVECOT_IMAP ?? ''
+const mailOn = !!process.env.E2E_SMTP && !!imap
+
+// newest is the newest mail in a test mailbox (any address signs in to
+// the throwaway Dovecot with "pass") whose subject matches, or "".
+function newest(addr: string, subject: RegExp): string {
+  const list = execFileSync('curl', ['-s', `imap://${imap}/INBOX`, '-u', `${addr}:pass`, '-X', 'SEARCH ALL'], { encoding: 'utf8' })
+  for (const id of (list.match(/\d+/g) ?? []).reverse()) {
+    const msg = execFileSync('curl', ['-s', `imap://${imap}/INBOX;MAILINDEX=${id}`, '-u', `${addr}:pass`], { encoding: 'utf8' })
+    const subj = msg.match(/^Subject: (.*)$/m)?.[1] ?? ''
+    if (subject.test(subj)) return msg
+  }
+  return ''
+}
 
 test('profile and password', async ({ page, baseURL }, info) => {
   const name = unique(info, 'pr')
@@ -10,7 +26,6 @@ test('profile and password', async ({ page, baseURL }, info) => {
   await signedIn(page)
   await gotoSettings(page, 'Profile')
   await page.getByLabel('Display name').fill('Grace Hopper')
-  await page.getByLabel('Email').fill(`${name}@example.org`)
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Saved')).toBeVisible()
   await shot(page, info, '30-settings-profile')
@@ -27,6 +42,41 @@ test('profile and password', async ({ page, baseURL }, info) => {
   await signOut(page)
   await signIn(page, name, 'the new long password')
   await signedIn(page)
+})
+
+// A new address is not the account's until the code mailed to it comes
+// back (the identity audit of 2026-12-04): Save mails the code and shows
+// its field, the code sets the address. Needs the throwaway mail server
+// (MAIL_TEST_DOVECOT=1, E2E_SMTP); skipped without it.
+test('a new address is confirmed with the code mailed to it', async ({ page, baseURL }, info) => {
+  test.skip(!mailOn, 'needs the throwaway mail server (MAIL_TEST_DOVECOT=1)')
+  const name = unique(info, 'em')
+  const addr = `${name}@hearth.test`
+  await makeUser(baseURL!, name)
+  await signIn(page, name, password)
+  await signedIn(page)
+  await gotoSettings(page, 'Profile')
+  // Exact: the Profile page also has the switch "Email me mentions"
+  // (Spaces' comments), whose label begins with the same word.
+  await page.getByLabel('Email', { exact: true }).fill(addr)
+  await page.getByRole('button', { name: 'Save' }).click()
+  const codeField = page.getByLabel(`Code sent to ${addr}`)
+  await expect(codeField).toBeVisible()
+  await shot(page, info, '30b-settings-profile-code')
+  // Not the account's yet.
+  const a = await api(baseURL!, name, password)
+  expect((await a.call('GET', '/auth/me')).user.email).toBe('')
+  let mail = ''
+  await expect.poll(() => (mail = newest(addr, /is your Hearth code/)), { timeout: 20_000 }).not.toBe('')
+  const code = mail.match(/Your code is (\d{6})/)?.[1] ?? ''
+  expect(code).not.toBe('')
+  await codeField.fill(code)
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(codeField).toHaveCount(0)
+  await expect(page.getByLabel('Email', { exact: true })).toHaveValue(addr)
+  expect((await a.call('GET', '/auth/me')).user.email).toBe(addr)
+  await a.dispose()
 })
 
 test('app passwords and sessions', async ({ page, browser, baseURL }, info) => {
@@ -54,6 +104,28 @@ test('app passwords and sessions', async ({ page, browser, baseURL }, info) => {
   await shot(page, info, '34-app-passwords')
   await page.getByRole('button', { name: 'Revoke' }).click()
   await page.getByRole('dialog', { name: 'Revoke' }).getByRole('button', { name: 'Revoke' }).click()
+  await expect(page.getByText('No app passwords')).toBeVisible()
+
+  // Mail passwords are offered only to a person with a Hearth Mail
+  // mailbox on a server whose channel to it is set up (mailScope): not
+  // here, so there is no choice.
+  await expect(page.getByLabel('For')).toHaveCount(0)
+  // The choice as such a person sees it (the server's answer changed in
+  // the browser only). The server still decides: it refuses a Mail
+  // password to this person, and the screen says why.
+  await page.route('**/api/v1/me/security', async (route) => {
+    const res = await route.fetch()
+    await route.fulfill({ response: res, json: { ...(await res.json()), mailScope: true } })
+  })
+  await page.reload()
+  await page.getByLabel('Device name').fill('Phone mail')
+  await page.getByLabel('For').selectOption({ label: 'Mail' })
+  await shot(page, info, '35-app-password-scope')
+  await page.getByRole('button', { name: 'Create' }).click()
+  await expect(page.getByText('Mail app passwords need a Hearth Mail mailbox')).toBeVisible()
+  await shot(page, info, '36-app-password-mail-refused')
+  await page.unroute('**/api/v1/me/security')
+  await page.reload()
   await expect(page.getByText('No app passwords')).toBeVisible()
 
   // A second browser shows in the sessions list and can be signed out.

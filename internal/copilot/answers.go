@@ -45,11 +45,12 @@ func (t turnChat) Answer(ctx context.Context) (tool.Answer, bool, error) {
 }
 
 // answerText is the text of the last assistant message with words among
-// the rows whose depth is taken (a run's answer is its last words; the
-// steps before it that only called tools have none).
+// the rows whose depth is taken (a run's answer is its last words). A
+// message that also called tools is working, not an answer ("I'll read
+// the file first"), and is passed over.
 func answerText(rows []store.CopilotPathRow, take func(depth int32) bool) string {
 	for _, r := range slices.Backward(rows) {
-		if r.Role == "assistant" && r.Content != "" && take(r.Depth) {
+		if r.Role == "assistant" && r.Content != "" && take(r.Depth) && len(callsOf(r.ToolCalls)) == 0 {
 			return r.Content
 		}
 	}

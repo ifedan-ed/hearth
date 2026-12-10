@@ -6,7 +6,7 @@ import (
 	"hearth/internal/ncbi"
 )
 
-// PubMed XML (PubmedArticleSet, as efetch returns it and PubMed's space
+// PubMed XML (PubmedArticleSet, as efetch returns it and PubMed's site
 // saves it) is read by internal/ncbi, which Hearth's PubMed lookups use;
 // this wraps its records as entries, MeSH headings and keywords becoming
 // tags as they do from MEDLINE text. Its decoder knows only the XML and

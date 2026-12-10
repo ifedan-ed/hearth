@@ -1,0 +1,219 @@
+// A Talk call staying up (docs/decisions.md, "Talk's calls: staying in"),
+// through a real LiveKit (E2E_CALLS=1) with the browsers' stand-in camera
+// and microphone: two people in a direct video call while one side's
+// connection breaks in each of the ways LiveKit's own client is tested
+// with (its simulated scenarios: the signalling dropped, an ICE restart, a
+// full reconnect, the server sending it away, media forced over TCP), the
+// browser going offline, a reload in the middle of the call, the
+// microphone's device going, little bandwidth, and a shared screen through
+// a reconnect and stopped from the browser. After each, both sides see and
+// hear each other again and the call never ended. Join and recovery times
+// are measured and printed (the figures in docs/performance.md, "Talk:
+// calls staying up"). Screenshots r0-r4.
+import { chromium, expect, test, type Browser, type Page } from '@playwright/test'
+import { chromeArgs, framesOf, openTalk, person, soundLevel, startWith } from './calls'
+import { isPhone, makeUser, shot, unique } from './helpers'
+
+test.skip(!process.env.E2E_CALLS_PORT, 'E2E_CALLS=1 runs the calls (a real LiveKit)')
+
+// Screen sharing chooses the whole (stand-in) screen without asking.
+const args = [...chromeArgs, '--auto-select-desktop-capture-source=Entire screen', '--enable-usermedia-screen-capturing']
+
+let chrome: Browser
+test.beforeAll(async () => {
+  chrome = await chromium.launch({ args })
+})
+test.afterAll(async () => {
+  await chrome?.close()
+})
+
+// scenario asks LiveKit's client in the page to go through one of its
+// simulated failures (Room.simulateScenario, through the call's
+// diagnostic handle).
+async function scenario(page: Page, name: string, arg?: number) {
+  await page.evaluate(async ({ name, arg }) => {
+    const room = (globalThis as unknown as { hearthCall: { simulateScenario(s: string, a?: number): Promise<void> } }).hearthCall
+    await room.simulateScenario(name, arg)
+  }, { name, arg })
+}
+
+// endTrack makes one of the page's own tracks end as when its device goes
+// (a headset pulled out) or the browser's Stop sharing is pressed.
+async function endTrack(page: Page, source: 'microphone' | 'screen_share') {
+  await page.evaluate((source) => {
+    type Pub = { source: string; track?: { mediaStreamTrack: MediaStreamTrack } }
+    const room = (globalThis as unknown as { hearthCall: { localParticipant: { trackPublications: Map<string, Pub> } } }).hearthCall
+    const pub = [...room.localParticipant.trackPublications.values()].find((p) => p.source === source)
+    const t = pub?.track?.mediaStreamTrack
+    if (!t) throw new Error(`no ${source} track`)
+    t.stop()
+    t.dispatchEvent(new Event('ended'))
+  }, source)
+}
+
+// mediaProtocol is the transport of the connection a page receives on
+// ('udp' or 'tcp'), from a received track's statistics.
+async function mediaProtocol(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    type Room = { remoteParticipants: Map<string, { trackPublications: Map<string, { track?: { getRTCStatsReport(): Promise<RTCStatsReport | undefined> } }> }> }
+    const room = (globalThis as unknown as { hearthCall: Room }).hearthCall
+    for (const p of room.remoteParticipants.values()) {
+      for (const pub of p.trackPublications.values()) {
+        const stats = await pub.track?.getRTCStatsReport()
+        if (!stats) continue
+        // The transport names the pair in use; its local candidate says how.
+        const all = [...stats.values()]
+        const transport = all.find((s) => s.type === 'transport' && s.selectedCandidatePairId)
+        const pair = all.find((s) => s.id === transport?.selectedCandidatePairId)
+        const local = pair && all.find((s) => s.id === pair.localCandidateId)
+        if (local) return local.protocol as string
+      }
+    }
+    return ''
+  })
+}
+
+test('calls: a call stays up through network trouble, a reload and a lost device', async ({ baseURL }, info) => {
+  test.setTimeout(600_000)
+  const phone = isPhone(info)
+  const a = unique(info, 'ra')
+  const b = unique(info, 'rb')
+  const adaName = `Ada ${a}`
+  const benName = `Ben ${b}`
+  const ada0 = await makeUser(baseURL!, a, { displayName: adaName })
+  const ben0 = await makeUser(baseURL!, b, { displayName: benName })
+  const use = { ...info.project.use, permissions: ['camera', 'microphone'] }
+  const ben = await person(chrome, baseURL!, b, use)
+  await openTalk(ben.page)
+  const ada = await person(chrome, baseURL!, a, use)
+  await openTalk(ada.page)
+  // LiveKit's own word on leaving and reconnecting, for a failing step.
+  for (const [who, p] of [['ada', ada.page], ['ben', ben.page]] as const) {
+    p.on('console', (m) => m.type() === 'warning' && /leave|disconnect|reconnect|resum/i.test(m.text()) && console.log(`[${who}] ${m.text().slice(0, 300)}`))
+  }
+  await startWith(ada.page, b, benName)
+  await ben.page.getByRole('listitem').filter({ hasText: adaName }).click()
+
+  const adaCall = ada.page.getByRole('dialog', { name: `Call: ${benName}` })
+  const benCall = () => ben.page.getByRole('dialog', { name: `Call: ${adaName}` })
+  const figures: Record<string, number> = {}
+  const note = (k: string, ms: number) => {
+    figures[k] = ms
+    console.log(`recovery: ${k} ${ms} ms`)
+    info.annotations.push({ type: 'figure', description: `${k}: ${ms} ms` })
+  }
+  // flowing: each decodes the other's pictures and hears the other, and
+  // neither says it is mending its connection.
+  const flowing = async (within = 30_000) => {
+    await expect.poll(async () => (await framesOf(ben.page, String(ada0.id))).frames, { timeout: within }).toBeGreaterThan(3)
+    await expect.poll(async () => (await framesOf(ada.page, String(ben0.id))).frames, { timeout: within }).toBeGreaterThan(3)
+    await expect.poll(() => soundLevel(ben.page), { timeout: within }).toBeGreaterThan(0.01)
+    await expect.poll(() => soundLevel(ada.page), { timeout: within }).toBeGreaterThan(0.01)
+    await expect(adaCall.getByRole('status').filter({ hasText: /Reconnecting|Waiting for/ })).toHaveCount(0, { timeout: within })
+    await expect(benCall().getByRole('status').filter({ hasText: /Reconnecting|Waiting for/ })).toHaveCount(0, { timeout: within })
+  }
+  // recovered times one trouble from its start until both sides flow
+  // again, and checks the call is the same one, still going on.
+  const callId = async () => ada.page.evaluate(() => (globalThis as unknown as { hearthCall?: { name: string } }).hearthCall?.name ?? '')
+  // state says what each side's LiveKit room has, when a step fails.
+  const state = (page: Page) => page.evaluate(() => {
+    type Pub = { source: string; isMuted: boolean; track?: { mediaStreamTrack: MediaStreamTrack } }
+    type R = { state: string; localParticipant: { trackPublications: Map<string, Pub> }; remoteParticipants: Map<string, { identity: string; trackPublications: Map<string, Pub> }> }
+    const r = (globalThis as unknown as { hearthCall?: R }).hearthCall
+    if (!r) return 'no room'
+    const pubs = (m: Map<string, Pub>) => [...m.values()].map((p) => `${p.source}${p.isMuted ? ' muted' : ''}${p.track ? ' ' + p.track.mediaStreamTrack.readyState : ' no track'}`).join(', ')
+    return `${r.state}; local: ${pubs(r.localParticipant.trackPublications)}; remote: ${[...r.remoteParticipants.values()].map((p) => `${p.identity} [${pubs(p.trackPublications)}]`).join(' ')}`
+  })
+  const recovered = async (k: string, trouble: () => Promise<void>) => {
+    const before = await callId()
+    const t0 = Date.now()
+    await trouble()
+    await flowing().catch(async (e) => {
+      console.log(`after ${k}: Ada ${await state(ada.page)}`)
+      console.log(`after ${k}: Ben ${await state(ben.page)}`)
+      throw e
+    })
+    note(k, Date.now() - t0)
+    expect(await callId(), `${k}: the same call`).toBe(before)
+  }
+
+  // Joining: Ada calls, Ben answers; timed from Answer to both seeing and
+  // hearing each other.
+  await ada.page.getByRole('button', { name: 'Video call' }).click()
+  const ring = ben.page.getByRole('alertdialog', { name: `Video call from ${adaName}` })
+  await expect(ring).toBeVisible({ timeout: 20_000 })
+  const answered = Date.now()
+  await ring.getByRole('button', { name: 'Answer' }).click()
+  await flowing()
+  note('join', Date.now() - answered)
+
+  // LiveKit's client mending things itself.
+  await recovered('signalling dropped', () => scenario(ada.page, 'signal-reconnect'))
+  await recovered('ICE restart', () => scenario(ada.page, 'resume-reconnect'))
+  await recovered('full reconnect', async () => {
+    await scenario(ada.page, 'full-reconnect')
+    await expect(adaCall.getByRole('status')).toHaveText('Reconnecting', { timeout: 5_000 })
+    await shot(ada.page, info, 'r0-reconnecting')
+  })
+  // Media over TCP, as on a network that blocks UDP.
+  await recovered('switched to TCP', () => scenario(ben.page, 'force-tcp'))
+  expect(await mediaProtocol(ben.page)).toBe('tcp')
+  // The server sending this side away: the call is joined again by the
+  // page itself, with a new token, the same call.
+  await recovered('server sent it away', () => scenario(ada.page, 'server-leave'))
+
+  // The browser offline for a while (a train's tunnel, Wi-Fi to mobile):
+  // Reconnecting shows, and the call comes back with the network.
+  await recovered('offline 8 s', async () => {
+    await ada.ctx.setOffline(true)
+    await ada.page.waitForTimeout(8_000)
+    await ada.ctx.setOffline(false)
+  })
+
+  // A reload in the middle of the call: the other side waits for them,
+  // and the page comes back into the same call by itself.
+  await recovered('reload', async () => {
+    await ben.page.reload()
+    await expect(adaCall.getByRole('status')).toHaveText(`Waiting for ${benName} to come back`, { timeout: 10_000 })
+    await shot(ada.page, info, 'r1-waiting-for-reload')
+    await expect(benCall()).toBeVisible({ timeout: 15_000 })
+  })
+
+  // The microphone's device goes (a headset pulled out): LiveKit takes
+  // the default one, and Ben hears Ada again.
+  await recovered('microphone device gone', () => endTrack(ada.page, 'microphone'))
+  await expect(adaCall.getByRole('button', { name: 'Mute' })).toBeVisible()
+
+  // Little bandwidth for Ben: speech still comes through.
+  await scenario(ben.page, 'subscriber-bandwidth', 60_000)
+  for (let i = 0; i < 5; i++) {
+    expect(await soundLevel(ben.page), 'Ada heard on 60 kbit/s').toBeGreaterThan(0.01)
+    await ben.page.waitForTimeout(1_000)
+  }
+  await shot(ben.page, info, 'r2-little-bandwidth')
+  await scenario(ben.page, 'subscriber-bandwidth', 10_000_000)
+  await flowing()
+
+  // A shared screen (computers): through a reconnect that LiveKit gave up
+  // on, then stopped from the browser's own bar.
+  if (!phone) {
+    await adaCall.getByRole('button', { name: 'Share screen' }).click()
+    const screenTile = benCall().locator(`.call-tile[data-identity="${ada0.id}"][data-screen]`)
+    await expect(screenTile).toBeVisible({ timeout: 15_000 })
+    await recovered('server sent it away, sharing', () => scenario(ada.page, 'server-leave'))
+    await expect(screenTile).toBeVisible({ timeout: 15_000 })
+    await expect(adaCall.getByRole('button', { name: 'Stop sharing' })).toBeVisible()
+    await shot(ben.page, info, 'r3-screen-after-reconnect')
+    await endTrack(ada.page, 'screen_share')
+    await expect(adaCall.getByRole('button', { name: 'Share screen' })).toBeVisible({ timeout: 10_000 })
+    await expect(screenTile).toHaveCount(0, { timeout: 10_000 })
+  }
+  await shot(ada.page, info, 'r4-after-everything')
+  console.log(`recovery figures: ${JSON.stringify(figures)}`)
+
+  // Hanging up still ends it for both.
+  await adaCall.getByRole('button', { name: 'Leave' }).click()
+  await expect(benCall()).toHaveCount(0, { timeout: 10_000 })
+  await ada.ctx.close()
+  await ben.ctx.close()
+})

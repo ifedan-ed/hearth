@@ -11,6 +11,7 @@ import (
 	"io"
 	"strings"
 
+	"hearth/internal/davns"
 	"hearth/internal/fault"
 )
 
@@ -21,8 +22,8 @@ const (
 	nsCard  = "urn:ietf:params:xml:ns:carddav"
 	nsCS    = "http://calendarserver.org/ns/"
 	nsApple = "http://apple.com/ns/ical/"
-	nsOC    = "http://owncloud.org/ns"
-	nsNC    = "http://nextcloud.org/ns"
+	nsOC    = davns.OC
+	nsNC    = davns.NC
 	nsSabre = "http://sabredav.org/ns"
 )
 
@@ -30,8 +31,8 @@ const (
 var prefixes = map[string]string{nsDAV: "d", nsCal: "cal", nsCard: "card", nsCS: "cs", nsApple: "x1", nsOC: "oc", nsNC: "nc", nsSabre: "s"}
 
 const rootNS = `xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav" xmlns:card="urn:ietf:params:xml:ns:carddav" ` +
-	`xmlns:cs="http://calendarserver.org/ns/" xmlns:x1="http://apple.com/ns/ical/" xmlns:oc="http://owncloud.org/ns" ` +
-	`xmlns:nc="http://nextcloud.org/ns" xmlns:s="http://sabredav.org/ns"`
+	`xmlns:cs="http://calendarserver.org/ns/" xmlns:x1="http://apple.com/ns/ical/" xmlns:oc="` + nsOC + `" ` +
+	`xmlns:nc="` + nsNC + `" xmlns:s="http://sabredav.org/ns"`
 
 // name is an element or property name.
 type name struct{ ns, local string }

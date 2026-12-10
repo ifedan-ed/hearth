@@ -54,6 +54,58 @@ func (b *Backend) Stage(ctx context.Context, target string, r io.Reader, size in
 	return st, nil
 }
 
+// StageParts lets bytes be put together in place only where they stay
+// plain: a sealed file is one stream under one file key, which parts
+// written in any order cannot be. Sealed places answer ok false, and
+// their uploads keep their chunks until the finish seals the whole.
+func (b *Backend) StageParts(ctx context.Context, target string, size int64) (storage.Staged, bool, error) {
+	ps, can := b.base.(storage.PartStager)
+	if !can {
+		return storage.Staged{}, false, nil
+	}
+	_, seal, err := b.policy.SealFor(ctx, target)
+	if err != nil || seal {
+		return storage.Staged{}, false, err
+	}
+	return ps.StageParts(ctx, target, size)
+}
+
+// WritePart writes a part of plain bytes StageParts made room for.
+func (b *Backend) WritePart(ctx context.Context, ref string, off int64, r io.Reader, n int64) error {
+	ps, can := b.base.(storage.PartStager)
+	if !can {
+		return storage.Wrap("part", ref, storage.ErrNotFound)
+	}
+	return ps.WritePart(ctx, ref, off, r, n)
+}
+
+// SealParts ends the writing of plain bytes StageParts made room for.
+func (b *Backend) SealParts(ctx context.Context, ref string, whole func() error) error {
+	ps, can := b.base.(storage.PartStager)
+	if !can {
+		return storage.Wrap("seal", ref, storage.ErrNotFound)
+	}
+	return ps.SealParts(ctx, ref, whole)
+}
+
+// PartsHeld is what the wrapped store says: such bytes are plain.
+func (b *Backend) PartsHeld(ctx context.Context, ref string) (int64, error) {
+	ps, can := b.base.(storage.PartStager)
+	if !can {
+		return 0, storage.Wrap("staged", ref, storage.ErrNotFound)
+	}
+	return ps.PartsHeld(ctx, ref)
+}
+
+// PartsFit: plain bytes fit wherever the policy seals nothing.
+func (b *Backend) PartsFit(ctx context.Context, target string) (bool, error) {
+	if _, can := b.base.(storage.PartStager); !can {
+		return false, nil
+	}
+	_, seal, err := b.policy.SealFor(ctx, target)
+	return !seal && err == nil, err
+}
+
 // countingReader counts the plain bytes that pass into a sealing.
 type countingReader struct {
 	r io.Reader

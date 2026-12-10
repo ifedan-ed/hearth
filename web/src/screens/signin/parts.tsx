@@ -5,8 +5,9 @@
 // for screen readers and what password managers see are the same in all.
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentType, type FormEvent, type InputHTMLAttributes, type ReactNode, type Ref } from 'react'
 import { ApiError } from '../../api/client'
+import { returnPath } from '../../lib/signinReturn'
 import { theming } from '../../lib/theming'
-import { methodTitles, type GuestFlow, type Method, type SecondFlow, type SigninLink, type SignInFlow } from './flow'
+import { methodTitles, type GuestFlow, type KerberosFlow, type Method, type ResetFlow, type SecondFlow, type SigninLink, type SignInFlow } from './flow'
 import './signin.css'
 
 // ------------------------------------------------------------- mark --
@@ -67,6 +68,8 @@ const glyphs = {
   back: 'M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z',
   chevron: 'M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z',
   eye: 'M12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9M12,4.5C17,4.5 21.27,7.61 23,12C21.27,16.39 17,19.5 12,19.5C7,19.5 2.73,16.39 1,12C2.73,7.61 7,4.5 12,4.5M3.18,12C4.83,15.36 8.24,17.5 12,17.5C15.76,17.5 19.17,15.36 20.82,12C19.17,8.64 15.76,6.5 12,6.5C8.24,6.5 4.83,8.64 3.18,12Z',
+  // A desktop computer: signing in with the computer's own (Kerberos).
+  computer: 'M21,16H3V4H21M21,2H3C1.89,2 1,2.89 1,4V16A2,2 0 0,0 3,18H10V20H8V22H16V20H14V18H21A2,2 0 0,0 23,16V4C23,2.89 22.1,2 21,2Z',
   // An office building: the organisation's own sign-in.
   org: 'M18,15H16V17H18M18,11H16V13H18M20,19H12V17H14V15H12V13H14V11H12V9H20M10,7H8V5H10M10,11H8V9H10M10,15H8V13H10M10,19H8V17H10M6,7H4V5H6M6,11H4V9H6M6,15H4V13H6M6,19H4V17H6M12,7V3H2V21H22V7H12Z',
   eyeOff: 'M2,5.27L3.28,4L20,20.72L18.73,22L15.65,18.92C14.5,19.3 13.28,19.5 12,19.5C7,19.5 2.73,16.39 1,12C1.69,10.24 2.79,8.69 4.19,7.46L2,5.27M12,9A3,3 0 0,1 15,12C15,12.35 14.94,12.69 14.83,13L11,9.17C11.31,9.06 11.65,9 12,9M12,4.5C17,4.5 21.27,7.61 23,12C22.18,14.08 20.79,15.88 19,17.19L17.58,15.76C18.94,14.82 20.06,13.54 20.82,12C19.17,8.64 15.76,6.5 12,6.5C10.91,6.5 9.84,6.68 8.84,7L7.3,5.47C8.74,4.85 10.33,4.5 12,4.5M3.18,12C4.83,15.36 8.24,17.5 12,17.5C12.69,17.5 13.37,17.43 14,17.29L11.72,15C10.29,14.85 9.15,13.71 9,12.28L5.6,8.87C4.61,9.72 3.78,10.78 3.18,12Z',
@@ -101,6 +104,73 @@ export function Text({ label, inputRef, after, className = '', id, ...rest }: Te
         {/* placeholder " ": the stylesheet tells an empty field by it. */}
         <input id={fid} ref={inputRef} className="sx-input" placeholder=" " {...rest} />
         {after && <div className="sx-after">{after}</div>}
+      </div>
+    </div>
+  )
+}
+
+// codeLength is the length of every typed one-time code: the
+// authenticator's and the mailed ones alike.
+export const codeLength = 6
+
+// codeDigits is what a code field keeps of what arrived: the digits, at
+// most six, so a pasted "123 456" or "123-456" fills all six places.
+export function codeDigits(text: string): string {
+  return text.replace(/\D/g, '').slice(0, codeLength)
+}
+
+type CodeProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type' | 'maxLength'> & { label: string; value: string; onValue: (code: string) => void }
+
+// CodeBoxes is a six-digit code drawn as six places. One real field takes
+// the keys, a paste, the keyboard's code suggestion and the system's
+// autofill (one field is what iOS and Android fill from a text or an
+// authenticator); its own text and caret are never painted. Each digit
+// is drawn in its own place over it, with a caret drawn in the next
+// empty one, so nothing depends on how a browser lays out or scrolls the
+// field's text: on iPhone Safari a letter-spaced field scrolled sideways
+// and drew the digits one place to the right (2026-12-09). The field
+// carries no maxlength: the browser would cut a pasted "123 456" to
+// "123 45" before codeDigits could drop the space.
+export function CodeBoxes({ label, value, onValue, id, className = '', ...rest }: CodeProps) {
+  const auto = useId()
+  const fid = id ?? auto
+  const field = useRef<HTMLInputElement>(null)
+  // whole: every digit is selected (Select All, or a long press), so the
+  // next key or paste replaces the code; the places show it.
+  const [whole, setWhole] = useState(false)
+  // The caret is always after the last digit: a tap on an earlier place
+  // or a part selected would otherwise put it where no place shows it.
+  // A selection of the whole code stays, as it is how a code is replaced.
+  // Followed through the document's selectionchange and the field's
+  // select event: React's onSelect misses a selection made by script.
+  useEffect(() => {
+    const el = field.current
+    if (!el) return
+    const follow = () => {
+      if (document.activeElement !== el) return
+      const n = el.value.length
+      const all = n > 0 && el.selectionStart === 0 && el.selectionEnd === n
+      setWhole(all)
+      if (!all && (el.selectionStart !== n || el.selectionEnd !== n)) el.setSelectionRange(n, n)
+    }
+    document.addEventListener('selectionchange', follow)
+    el.addEventListener('select', follow)
+    el.addEventListener('focus', follow)
+    return () => {
+      document.removeEventListener('selectionchange', follow)
+      el.removeEventListener('select', follow)
+      el.removeEventListener('focus', follow)
+    }
+  }, [])
+  return (
+    <div className={`sx-field sx-code ${className}`}>
+      <label htmlFor={fid}>{label}</label>
+      <div className="sx-code-boxes" data-whole={(whole && value !== '') || undefined}>
+        <input id={fid} className="sx-code-input" type="text" inputMode="numeric" autoComplete="one-time-code" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+          {...rest} ref={field} value={value} onChange={(e) => onValue(codeDigits(e.target.value))} />
+        {Array.from({ length: codeLength }, (_, i) => (
+          <span key={i} className="sx-code-cell" aria-hidden="true" data-caret={i === value.length || undefined}>{value[i] ?? ''}</span>
+        ))}
       </div>
     </div>
   )
@@ -144,28 +214,41 @@ export function Or() {
 export type FrameProps = { title: string; children: ReactNode; aside?: ReactNode }
 export type Frame = ComponentType<FrameProps>
 
-// How the first step is staged:
-// - together: the other ways in first, then username and password in one
-//   form (the split design).
-// - identifier: the username alone, then the password with the account
-//   shown and a way back (the card design).
-// - passkey: a passkey is the one primary action; the password form is
-//   one press away (the photo design).
-export type Staging = 'together' | 'identifier' | 'passkey'
+// What the page offers beside the password (Boot.ways): mail is set up,
+// so a forgotten password can be reset; members may get a mailed code
+// (codes: the admins left Emailed sign-in codes on); anyone may create
+// an account.
+export type Ways = { mail: boolean; codes: boolean; signup: boolean; kerberos?: boolean; kerberosSilent?: boolean }
 
 const passwordProps = { label: 'Password', name: 'password', autoComplete: 'current-password', required: true } as const
 
-// onCode: the guests' way in (a code by mail), a quiet button under
-// every staging's form. sso: the organisation's identity provider's name
-// (docs/plans/organisations.md, O10a), whose button leads the other ways
-// in; notice: why its last round trip came back refused.
-export function SignInForm({ flow, staging, Frame, onCode, sso, notice }: { flow: SignInFlow; staging: Staging; Frame: Frame; onCode?: () => void; sso?: string; notice?: unknown }) {
-  const [step, setStep] = useState<'id' | 'pw'>('id')
-  // The passkey staging's other view: the password form.
-  const [byPassword, setByPassword] = useState(!flow.passkeys && !sso)
+// SignInForm is signing in, the same two pages in every design (Maintainer,
+// 2026-12-06):
+// - the name: username or email, Next, and on the same page the other
+//   ways in (the organisation's provider, a passkey), Guest sign in and,
+//   where the admins allow it, Create account;
+// - the password, with the name shown as the way back, Get a code (a
+//   code mailed to the account's address) and Forgot password.
+// The name is typed once: the code, the reset and Guest sign in take it
+// from here. A password manager that filled both fields on the first
+// page (the password's sits there unseen) signs in from it.
+//
+// sso: the organisation's identity provider's name (docs/plans/
+// organisations.md, O10a); notice: why its last round trip came back
+// refused. beside: the design puts the other ways in on a row of its own
+// beside the form (the card), not under the field. code: asking for the
+// mailed code (its busy and error are the code flow's). kerberos: Kerberos
+// sign-in, when the admins switched it on.
+export function SignInForm({ flow, beside, Frame, sso, notice, ways, step, setStep, code, kerberos, onGuest, onForgot, onSignup }: {
+  flow: SignInFlow; beside: boolean; Frame: Frame; sso?: string; notice?: unknown; ways: Ways; kerberos?: KerberosFlow
+  step: 'id' | 'pw'; setStep: (s: 'id' | 'pw') => void
+  code: { busy: boolean; error: unknown; ask: () => void }; onGuest: () => void; onForgot: () => void; onSignup: () => void
+}) {
   const pw = useRef<HTMLInputElement>(null)
-  // A refused password: the cursor goes back into the emptied field.
-  useEffect(() => { if (flow.failures) pw.current?.focus() }, [flow.failures])
+  // A refused password: the cursor goes back into the emptied field (on
+  // the password's page; a password manager's try from the first page
+  // lands there too).
+  useEffect(() => { if (flow.failures) { setStep('pw'); pw.current?.focus() } }, [flow.failures]) // eslint-disable-line react-hooks/exhaustive-deps
   // Focus that the field's own autoFocus gives it as the form appears is
   // not the person's: it comes before the first effect has run. (Their
   // earlier press, signing out, would otherwise count as having touched
@@ -185,20 +268,20 @@ export function SignInForm({ flow, staging, Frame, onCode, sso, notice }: { flow
     onFocus: () => { if (shown.current && navigator.userActivation?.hasBeenActive) flow.startOffer() },
   } as const
   const password = { ...passwordProps, value: flow.password, onChange: (e: { target: { value: string } }) => flow.setPassword(e.target.value), inputRef: pw, 'aria-invalid': flow.error && flow.failures ? true : undefined } as const
-  // The other ways in, as a list: the organisation's provider, then the
-  // passkey. The provider's button is a top-level navigation to Hearth's
-  // start (internal/sso), which sends the browser on to the provider.
-  const hasWays = flow.passkeys || !!sso
-  const ways = (kind: BtnProps['kind'], props: BtnProps = {}) => hasWays && (
+  // The other ways in, as a list: the organisation's provider, Kerberos,
+  // then the passkey. The provider's button is a top-level navigation to
+  // Hearth's start (internal/sso), which sends the browser on to the
+  // provider; Kerberos's is one request (flow.ts, useKerberos).
+  const hasWays = flow.passkeys || !!sso || !!kerberos
+  const others = (props: BtnProps = {}) => hasWays && (
     <div className="sx-ways-in">
-      {sso && <Btn kind={kind} glyph={glyphs.org} onClick={() => location.assign(ssoStart())} {...props}>{`Sign in with ${sso}`}</Btn>}
-      {flow.passkeys && <Btn kind={kind} glyph={glyphs.passkey} busy={flow.prompting} onClick={flow.withPasskey} {...props}>Sign in with a passkey</Btn>}
+      {sso && <Btn kind="secondary" glyph={glyphs.org} onClick={() => location.assign(ssoStart())} {...props}>{`Sign in with ${sso}`}</Btn>}
+      {kerberos && <Btn kind="secondary" glyph={glyphs.computer} busy={kerberos.busy} onClick={() => { flow.clearError(); kerberos.run() }} {...props}>Sign in with Kerberos</Btn>}
+      {flow.passkeys && <Btn kind="secondary" glyph={glyphs.passkey} busy={flow.prompting} onClick={flow.withPasskey} {...props}>Sign in with a passkey</Btn>}
     </div>
   )
-  const code = onCode && <Btn kind="quiet" disabled={flow.sending} onClick={() => { flow.clearError(); onCode() }}>Sign in with a code</Btn>
-  // The identifier's Next: a password manager may have filled both
-  // fields already (the password's sits hidden on this step), and then
-  // there is nothing more to ask.
+  // Next: a password manager may have filled both fields already, and
+  // then there is nothing more to ask.
   const next = (e: FormEvent) => {
     e.preventDefault()
     if (flow.password) return void flow.submit()
@@ -206,69 +289,28 @@ export function SignInForm({ flow, staging, Frame, onCode, sso, notice }: { flow
     setStep('pw')
   }
 
-  if (staging === 'together') {
-    return (
-      <Frame title="Sign in">
-        <form className="sx-form" onSubmit={flow.submit}>
-          <Notice error={notice} />
-          {hasWays && <>{ways('secondary')}<Or /></>}
-          <Text {...username} autoFocus />
-          <Secret {...password} />
-          <Notice error={flow.error} />
-          <Btn kind="primary" type="submit" busy={flow.sending}>Sign in</Btn>
-          {code}
-        </form>
-      </Frame>
-    )
-  }
-
-  if (staging === 'passkey') {
-    if (!byPassword && hasWays) {
-      return (
-        <Frame title="Sign in">
-          <div className="sx-form">
-            <Notice error={notice} />
-            {ways('primary')}
-            <Notice error={flow.error} />
-            <Btn kind="quiet" onClick={() => { flow.clearError(); setByPassword(true) }}>Use a password</Btn>
-            {code}
-          </div>
-        </Frame>
-      )
-    }
-    return (
-      <Frame title="Sign in">
-        <form className="sx-form" onSubmit={flow.submit}>
-          <Notice error={notice} />
-          <Text {...username} autoFocus />
-          <Secret {...password} />
-          <Notice error={flow.error} />
-          <Btn kind="primary" type="submit" busy={flow.sending}>Sign in</Btn>
-          {hasWays && <Btn kind="quiet" onClick={() => { flow.clearError(); setByPassword(false) }}>{flow.passkeys ? 'Use a passkey' : `Use ${sso}`}</Btn>}
-          {code}
-        </form>
-      </Frame>
-    )
-  }
-
-  // identifier
-  const other = ways('secondary', { trailing: glyphs.chevron, className: 'sx-row-btn' })
   if (step === 'id') {
     return (
-      <Frame title="Sign in" aside={other}>
+      <Frame title="Sign in" aside={beside ? others({ trailing: glyphs.chevron, className: 'sx-row-btn' }) : undefined}>
         <form className="sx-form" onSubmit={next}>
           <Notice error={notice} />
           <Text {...username} autoFocus />
           <input className="sx-offstage" type="password" name="password" autoComplete="current-password" tabIndex={-1} aria-hidden="true" value={flow.password} onChange={(e) => flow.setPassword(e.target.value)} />
-          <Notice error={flow.error} />
-          {/* The code way in shares Next's row: the card adds no height. */}
-          <div className={`sx-actions${code ? ' sx-actions-two' : ''}`}>{code}<Btn kind="primary" type="submit" disabled={flow.sending}>Next</Btn></div>
+          <Notice error={flow.error ?? kerberos?.error} />
+          <div className="sx-actions"><Btn kind="primary" type="submit" busy={flow.sending}>Next</Btn></div>
+          {!beside && hasWays && <><Or />{others()}</>}
+          {(ways.mail || ways.signup) && (
+            <div className="sx-links">
+              {ways.mail && <Btn kind="quiet" disabled={flow.sending} onClick={() => { flow.clearError(); onGuest() }}>Guest sign in</Btn>}
+              {ways.signup && <Btn kind="quiet" disabled={flow.sending} onClick={() => { flow.clearError(); onSignup() }}>Create account</Btn>}
+            </div>
+          )}
         </form>
       </Frame>
     )
   }
   return (
-    <Frame title="Enter password" aside={other}>
+    <Frame title="Enter password">
       <form className="sx-form" onSubmit={flow.submit}>
         <button type="button" className="sx-identity" aria-label={`${flow.login}, change`} disabled={flow.sending} onClick={() => { flow.clearError(); flow.setPassword(''); setStep('id') }}>
           <Glyph d={glyphs.back} /><span>{flow.login}</span>
@@ -276,17 +318,24 @@ export function SignInForm({ flow, staging, Frame, onCode, sso, notice }: { flow
         {/* The username stays in the form for password managers. */}
         <input className="sx-offstage" type="text" name="username" autoComplete="username" tabIndex={-1} aria-hidden="true" readOnly value={flow.login} />
         <Secret {...password} autoFocus />
-        <Notice error={flow.error} />
+        <Notice error={flow.error ?? code.error} />
         <div className="sx-actions"><Btn kind="primary" type="submit" busy={flow.sending}>Sign in</Btn></div>
+        {ways.mail && (
+          <div className="sx-links">
+            {ways.codes && <Btn kind="quiet" busy={code.busy} disabled={flow.sending} onClick={() => { flow.clearError(); code.ask() }}>Get a code</Btn>}
+            <Btn kind="quiet" disabled={flow.sending || code.busy} onClick={() => { flow.clearError(); onForgot() }}>Forgot password</Btn>
+          </div>
+        )}
       </form>
     </Frame>
   )
 }
 
 // ssoStart is the provider's round trip, coming back to where the page is
-// (a path of this space; the server checks it again).
+// (a path of this site; the server checks it again; lib/signinReturn.ts
+// keeps one too long to carry).
 function ssoStart(): string {
-  const back = location.pathname + location.search
+  const back = returnPath()
   return '/api/v1/auth/sso/start' + (back !== '/' ? `?next=${encodeURIComponent(back)}` : '')
 }
 
@@ -311,10 +360,13 @@ export function SecondForm({ flow, Frame }: { flow: SecondFlow; Frame: Frame }) 
       ) : (
         <form className="sx-form" onSubmit={flow.submit}>
           {/* key: a fresh field (and its focus) for each method. */}
-          <Text key={flow.method} className={totp ? 'sx-code' : ''} label="Code" name="code" required autoFocus
-            inputMode={totp ? 'numeric' : 'text'} autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} maxLength={totp ? 6 : 16}
-            aria-invalid={flow.error ? true : undefined}
-            value={flow.code} onChange={(e) => flow.setCode(totp ? e.target.value.replace(/\D/g, '').slice(0, 6) : e.target.value)} />
+          {totp ? (
+            <CodeBoxes key={flow.method} label="Code" name="code" required autoFocus aria-invalid={flow.error ? true : undefined}
+              value={flow.code} onValue={flow.setCode} />
+          ) : (
+            <Text key={flow.method} label="Code" name="code" required autoFocus autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} maxLength={32}
+              aria-invalid={flow.error ? true : undefined} value={flow.code} onChange={(e) => flow.setCode(e.target.value)} />
+          )}
           <Notice error={flow.error} />
           <div className="sx-actions"><Btn kind="primary" type="submit" busy={flow.busy}>Verify</Btn></div>
           {flow.method === 'email_code' && <Btn kind="quiet" disabled={flow.busy} onClick={() => void flow.sendCode()}>Send again</Btn>}
@@ -328,35 +380,70 @@ export function SecondForm({ flow, Frame }: { flow: SecondFlow; Frame: Frame }) 
   )
 }
 
-// GuestForm is a guest's way in, in a design's frame: their address,
-// then the code mailed there, with Send again after a wait and the way
-// back to the usual sign-in.
-export function GuestForm({ flow, Frame, onBack }: { flow: GuestFlow; Frame: Frame; onBack: () => void }) {
-  if (!flow.sent) {
-    return (
-      <Frame title="Sign in with a code">
-        <form className="sx-form" onSubmit={flow.send}>
-          <Text label="Email" name="email" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} required autoFocus
-            value={flow.addr} onChange={(e) => flow.setAddr(e.target.value)} />
-          <Notice error={flow.error} />
-          <div className="sx-actions"><Btn kind="primary" type="submit" busy={flow.busy}>Send code</Btn></div>
-          <Btn kind="quiet" disabled={flow.busy} onClick={onBack}>Back</Btn>
-        </form>
-      </Frame>
-    )
-  }
+// GuestForm is Guest sign in: the guest's address (the name typed on
+// the sign-in page, when one was) and Send code. Named as the guests'
+// page; it answers the same for every address, and a member's is mailed
+// its code as from Get a code.
+export function GuestForm({ flow, login, setLogin, Frame, onBack }: { flow: GuestFlow; login: string; setLogin: (v: string) => void; Frame: Frame; onBack: () => void }) {
+  return (
+    <Frame title="Guest sign in">
+      <form className="sx-form" onSubmit={flow.send}>
+        <Text label="Email" name="email" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} required autoFocus
+          value={login} onChange={(e) => setLogin(e.target.value)} />
+        <Notice error={flow.error} />
+        <div className="sx-actions"><Btn kind="primary" type="submit" busy={flow.busy}>Send code</Btn></div>
+        <Btn kind="quiet" disabled={flow.busy} onClick={onBack}>Back</Btn>
+      </form>
+    </Frame>
+  )
+}
+
+// CodeForm is the mailed code's page, for a guest and for a member's Get
+// a code alike: the name as the way back, the code, and Send again after
+// a wait.
+export function CodeForm({ flow, Frame }: { flow: GuestFlow; Frame: Frame }) {
   return (
     <Frame title="Enter the code">
       <form className="sx-form" onSubmit={flow.verify}>
         <button type="button" className="sx-identity" aria-label={`${flow.addr}, change`} disabled={flow.busy} onClick={flow.change}>
           <Glyph d={glyphs.back} /><span>{flow.addr}</span>
         </button>
-        <Text className="sx-code" label="Code" name="code" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-          aria-invalid={flow.error ? true : undefined} value={flow.code} onChange={(e) => flow.setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+        <CodeBoxes label="Code" name="code" required autoFocus aria-invalid={flow.error ? true : undefined} value={flow.code} onValue={flow.setCode} />
         <Notice error={flow.error} />
         <div className="sx-actions"><Btn kind="primary" type="submit" busy={flow.busy}>Sign in</Btn></div>
         <Btn kind="quiet" disabled={flow.busy || flow.again > 0} onClick={() => void flow.send()}>{flow.again > 0 ? `Send again in ${flow.again} s` : 'Send again'}</Btn>
       </form>
+    </Frame>
+  )
+}
+
+// ForgotForm is Forgot password: the name typed on the sign-in page, and
+// Send link. Sent says so for every name, with the name as the way back.
+export function ForgotForm({ flow, login, setLogin, Frame, onBack }: { flow: ResetFlow; login: string; setLogin: (v: string) => void; Frame: Frame; onBack: () => void }) {
+  if (flow.sent) return <Sent Frame={Frame} to={login} onBack={onBack} />
+  return (
+    <Frame title="Forgot password">
+      <form className="sx-form" onSubmit={flow.send}>
+        <Text label="Username or email" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required autoFocus
+          value={login} onChange={(e) => setLogin(e.target.value)} />
+        <Notice error={flow.error} />
+        <div className="sx-actions"><Btn kind="primary" type="submit" busy={flow.busy}>Send link</Btn></div>
+        <Btn kind="quiet" disabled={flow.busy} onClick={onBack}>Back</Btn>
+      </form>
+    </Frame>
+  )
+}
+
+// Sent is the page after a link was asked for: where it went, as the way
+// back to signing in.
+export function Sent({ Frame, to, onBack }: { Frame: Frame; to: string; onBack: () => void }) {
+  return (
+    <Frame title="Check your mail">
+      <div className="sx-form">
+        <button type="button" className="sx-identity" aria-label={`${to}, back to sign in`} onClick={onBack}>
+          <Glyph d={glyphs.back} /><span>{to}</span>
+        </button>
+      </div>
     </Frame>
   )
 }

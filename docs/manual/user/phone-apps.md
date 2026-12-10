@@ -18,7 +18,7 @@ You can use Hearth on a phone or tablet in three ways:
 | Hearth for Android (Android 10 or later) | Available from your administrator, not on Google Play yet |
 | Hearth for Mac | Not released yet |
 | Hearth for Windows and Linux | Not released yet |
-| The Nextcloud phone apps | Work with Hearth for files |
+| Phone sync apps | Work with Hearth for files |
 | DAVx5, Thunderbird and other CalDAV and CardDAV apps | Work with Hearth for calendars, contacts and tasks |
 
 > Note: The Hearth app has no Mail. On a phone or tablet, read your mail
@@ -152,6 +152,29 @@ To stop, select Remove in the Hearth app. The app password stops working
 at once. Remove the profile itself in the iPhone's Settings > General >
 VPN & Device Management.
 
+### Without the Hearth app
+
+You can download the same profile from Hearth in Safari on the iPhone or
+iPad:
+
+1. Sign in to Hearth in Safari and go to Settings > App passwords.
+2. Next to Phone profile, select Download. Hearth may ask for your
+   password first.
+3. If you have mailboxes on your organisation's mail server, they are
+   listed, all ticked. Untick any you do not want on the phone, then
+   select Download.
+4. Safari asks to allow the download. Allow it, then install the profile
+   as in step 3 above.
+
+The profile adds your contacts, calendars and task lists, and each
+ticked mailbox as an account in the iPhone's Mail app. A profile holds at
+most 20 mailboxes: if you have more, the first 20 are ticked and you can
+swap others in. The download link works once and for ten minutes.
+
+To stop, revoke the "Contacts and calendars (iPhone)" password in
+Settings > App passwords. Contacts, calendars and the profile's mail
+accounts stop working at once.
+
 ## Adding contacts and calendars on Android
 
 The Hearth app adds a Hearth account to Android, so no other app is
@@ -175,6 +198,26 @@ hour, or straight away with Sync now.
 Selecting Remove, or signing out of the app, takes the account and the
 contacts and calendars it brought off the phone.
 
+## Mail on Android
+
+Your Hearth Mail address can go into the Gmail app on Android, with no
+other app.
+
+1. In Hearth, go to Settings > App passwords and select Set up Android.
+2. Type a Device name, such as "Pixel", and select Create. Confirm your
+   password if Hearth asks.
+3. Hearth shows your Email, the Server and a Password, each with a copy
+   button.
+4. In the Gmail app, add an account and choose Exchange and Office 365.
+   Enter the email address and the password. If the app asks for a
+   server, enter the one Hearth showed.
+
+> Note: The password is shown only once. To stop the phone reading your
+> mail, revoke it under Settings > App passwords.
+
+Set up Android shows only when you have a Hearth Mail address and your
+administrator has connected Hearth Mail.
+
 ## Using other apps
 
 ### Connecting a calendar or contacts app
@@ -192,11 +235,11 @@ Most apps find your calendars and address books from the address alone.
 If one asks for the full address, use
 `https://hearth.example.org/remote.php/dav/`.
 
-### Connecting the Nextcloud app
+### Connecting a phone sync app
 
-The Nextcloud phone app works with Hearth for files.
+A phone sync app that works with Hearth syncs your files.
 
-1. In the Nextcloud app, add an account with your Hearth address.
+1. In the sync app, add an account with your Hearth address.
 2. The app opens a browser page titled "Connect" followed by the app's
    name. Sign in if asked, then select Grant access.
 3. The page says Connected. Go back to the app.

@@ -5,7 +5,7 @@
 // tables, quotes, alignment, and pictures that came with the text. What
 // goes: fonts, sizes and colours (the person's own font and size apply,
 // as Outlook's "merge formatting"), classes, Office's XML and its
-// conditional comments, Google's wrapper, and pictures on other spaces
+// conditional comments, Google's wrapper, and pictures on other sites
 // (the page may load pictures from Hearth only, so they could not even be
 // shown here).
 //
@@ -127,7 +127,7 @@ function stripAttributes(root: DocumentFragment) {
 
 /** Clean pasted HTML into nodes the editor's schema reads. */
 export function cleanPastedHtml(html: string): DocumentFragment {
-  const frag = DOMPurify.sanitize(holdStyles(html), { FORBID_TAGS: FORBID, ALLOW_DATA_ATTR: false, ADD_ATTR: [HELD_STYLE], ADD_URI_SAFE_ATTR: [HELD_STYLE], RETURN_DOM_FRAGMENT: true, WHOLE_DOCUMENT: false }) as unknown as DocumentFragment
+  const frag = DOMPurify.sanitize(holdStyles(html), { FORBID_TAGS: FORBID, ALLOW_DATA_ATTR: false, ADD_ATTR: [HELD_STYLE], ADD_URI_SAFE_ATTR: [HELD_STYLE], RETURN_DOM_FRAGMENT: true, WHOLE_DOCUMENT: false }) ?? document.createDocumentFragment()
   // Comments (Word's StartFragment and conditional comments), wherever they are.
   const walker = frag.ownerDocument!.createTreeWalker(frag, 128 /* NodeFilter.SHOW_COMMENT */)
   const comments: Node[] = []

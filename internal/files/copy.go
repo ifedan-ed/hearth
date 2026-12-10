@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"hearth/internal/db/store"
@@ -71,8 +70,12 @@ func (s *Service) CopyEntry(ctx context.Context, u User, from, to string, opt Co
 	if src.user == dst.user {
 		return Done{}, ErrForbidden
 	}
-	if strings.HasPrefix(dst.user+"/", src.user+"/") {
+	if under(dst.user, src.user) {
 		return Done{}, ErrIntoItself
+	}
+	if opt.Overwrite && under(src.user, dst.user) {
+		// Without Overwrite the taken name is refused as ever (exists).
+		return Done{}, ErrOntoParent
 	}
 	if dst.isMountRoot() {
 		if opt.Overwrite {
@@ -98,14 +101,33 @@ func (s *Service) CopyEntry(ctx context.Context, u User, from, to string, opt Co
 	if opt.EntryID != 0 && se.ID != opt.EntryID {
 		return Done{}, errElsewhere
 	}
+	// WebDAV's overwriting copy: what is there goes to the trash first,
+	// as a delete of its own. Only once the copy can be made, though: a
+	// copy refused for its rights or the quota, or whose source cannot be
+	// read, leaves what was there (on storage without a trash it would
+	// be lost for nothing).
 	replaced := false
-	if opt.Overwrite {
-		// WebDAV's overwriting copy: what is there goes to the trash
-		// first, as a delete of its own.
+	replace := func() error {
+		if !opt.Overwrite {
+			return nil
+		}
 		switch _, err := s.DeleteEntry(ctx, u, dst.user, DeleteOptions{LockTokens: opt.LockTokens}); {
 		case err == nil:
 			replaced = true
 		case !errors.Is(err, ErrNotFound):
+			return err
+		}
+		return nil
+	}
+	if opt.Overwrite {
+		if !dst.m.perm.Has(PermCreate) {
+			return Done{}, noPerm("create")
+		}
+		occupant, err := s.entry(ctx, dst.m.key, dst.inner)
+		if err != nil {
+			return Done{}, err
+		}
+		if err := s.read().checkQuota(ctx, dst.m, se.Size-sizeOf(occupant)); err != nil {
 			return Done{}, err
 		}
 	}
@@ -114,9 +136,16 @@ func (s *Service) CopyEntry(ctx context.Context, u User, from, to string, opt Co
 		if opt.IfHash != nil {
 			return Done{}, ErrIsDir.With(Refused{Entry: &se})
 		}
+		// The folder must still be there to copy.
+		if _, err := src.m.backend.Stat(ctx, src.inner); err != nil {
+			return Done{}, mapStorageErr(err)
+		}
+		if err := replace(); err != nil {
+			return Done{}, err
+		}
 		done, err = s.copyFolder(ctx, u, src, dst, se, opt.LockTokens)
 	} else {
-		done, err = s.copyFile(ctx, u, src, dst, opt)
+		done, err = s.copyFile(ctx, u, src, dst, opt, replace)
 	}
 	if err != nil {
 		return Done{}, err
@@ -128,8 +157,9 @@ func (s *Service) CopyEntry(ctx context.Context, u User, from, to string, opt Co
 }
 
 // copyFile writes the source's bytes, as they are when it is opened, to a
-// new file at dst.
-func (s *Service) copyFile(ctx context.Context, u User, src, dst loc, opt CopyOptions) (Done, error) {
+// new file at dst. replace takes away what an overwriting copy replaces,
+// once the source is open and judged.
+func (s *Service) copyFile(ctx context.Context, u User, src, dst loc, opt CopyOptions, replace func() error) (Done, error) {
 	r, se, err := s.openHeld(ctx, src, opt.EntryID, "", 0, -1)
 	if err != nil {
 		return Done{}, err
@@ -154,6 +184,9 @@ func (s *Service) copyFile(ctx context.Context, u User, src, dst loc, opt CopyOp
 	}
 	if opt.Exec != nil {
 		w.Exec = opt.Exec
+	}
+	if err := replace(); err != nil {
+		return Done{}, err
 	}
 	d, err := s.writeAs(ctx, u, dst, r, se.Size, w, false)
 	if errors.Is(err, ErrPrecondition) {

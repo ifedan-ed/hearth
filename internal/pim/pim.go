@@ -21,6 +21,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -84,28 +85,59 @@ func AsInvalid(err error) (*Invalid, bool) {
 type User struct {
 	ID       int64
 	Username string
-	// Email is their address (scheduling knows them by it).
-	Email       string
+	// Email is their account's address (scheduling knows them by it).
+	Email string
+	// Mailbox is the address of their own Hearth Mail mailbox, when they
+	// have one (mail_accounts.native), else empty. Scheduling knows them
+	// by it too: invitations they organize carry it as ORGANIZER, so
+	// answers by mail come back to the mailbox Hearth follows, and an
+	// invitation sent to it is theirs. Filled by UserByID, LocalUser and
+	// Addressed; a User built elsewhere has it empty until Addressed.
+	Mailbox     string
 	DisplayName string
 	Guest       bool
 	// Zone is their time zone, for floating times; nil is UTC.
 	Zone *time.Location
 }
 
+// Is says whether an address (mailto: or bare, any case) is the
+// person's: their account's or their own mailbox's.
+func (u User) Is(address string) bool {
+	a := strings.TrimPrefix(FoldAddress(address), "mailto:")
+	if a == "" {
+		return false
+	}
+	return (u.Email != "" && a == FoldAddress(u.Email)) || (u.Mailbox != "" && a == FoldAddress(u.Mailbox))
+}
+
+// OrganizerAddress is the address the person organizes events as: their
+// own mailbox's when they have one (answers by mail then reach a mailbox
+// Hearth follows, and the invitations go out from it), else their
+// account's.
+func (u User) OrganizerAddress() string {
+	if u.Mailbox != "" {
+		return u.Mailbox
+	}
+	return u.Email
+}
+
 // Collection is a calendar, address book or subscription as one user sees
 // it (their own colour and name for a shared one).
 type Collection struct {
-	ID          int64      `json:"id"`
-	OwnerID     int64      `json:"ownerId"`
-	OwnerName   string     `json:"owner"`
-	Kind        string     `json:"kind"`
-	URI         string     `json:"uri"`
-	Name        string     `json:"name"`
-	Description string     `json:"description"`
-	Color       string     `json:"color"`
-	Order       int32      `json:"order"`
-	TimeZone    string     `json:"timeZone"`
-	Components  []string   `json:"components"`
+	ID          int64    `json:"id"`
+	OwnerID     int64    `json:"ownerId"`
+	OwnerName   string   `json:"owner"`
+	Kind        string   `json:"kind"`
+	URI         string   `json:"uri"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Color       string   `json:"color"`
+	Order       int32    `json:"order"`
+	TimeZone    string   `json:"timeZone"`
+	Components  []string `json:"components"`
+	// Sections are a task list's sections in order (Tasks): an empty one
+	// stays, and a task names its own (X-HEARTH-SECTION).
+	Sections    []string   `json:"sections"`
 	SyncToken   int64      `json:"syncToken"`
 	Access      Access     `json:"-"`
 	Writable    bool       `json:"writable"`
@@ -164,19 +196,32 @@ type Change struct {
 	Collection Collection
 	Old, New   *Object
 	// Origin says who made it: "dav", "web", "import", "subscription",
-	// "scheduling" (a hook's own writes, which it skips), OriginMigration.
+	// "scheduling" (a hook's own writes, which it skips), "restore".
 	Origin string
 	// NoScheduleReply as in Put.
 	NoScheduleReply bool
+	// MailProgram as in Put.
+	MailProgram bool
 }
 
-// OriginMigration marks a copy brought over from another server (the
-// Nextcloud importer, internal/ncimport). It is stored exactly as it came
-// and schedules nothing: its invitations and answers were sent long ago by
-// the server it came from, and sending them again would mail every
-// attendee of years of meetings. Reminders still follow it, from now on
-// only (internal/pim/sched).
-const OriginMigration = "migration"
+// OriginImport marks what a person brings in from a file (.ics or .vcf
+// import). It schedules nothing either: a file of meetings is a record of
+// them, not a request to send each attendee an invitation (or each
+// organizer an answer) again. Reminders still follow it, from now on only.
+const OriginImport = "import"
+
+// OriginRestore marks calendars and contacts brought back from a backup
+// (internal/backup): what they say happened long ago, so they schedule
+// nothing either.
+const OriginRestore = "restore"
+
+// Silent says whether a change from origin is stored as it came and sends
+// no scheduling message (invitation, answer, cancellation): copies,
+// imports and restores. internal/pim/sched holds both its guard and its hook to it, so
+// a new way to bring data in is made quiet in one place.
+func Silent(origin string) bool {
+	return origin == OriginImport || origin == OriginRestore
+}
 
 // Hook runs after a change is committed. Errors are logged, not returned:
 // the change has happened.
@@ -212,11 +257,19 @@ type Deps struct {
 	Pool   *pgxpool.Pool
 	Log    *slog.Logger
 	Events Publisher
+	// Now is the clock (nil: time.Now). What a task does on a date (a
+	// completed repeating task moves to its next occurrence after now)
+	// reads it, so a test sets a fixed moment and never depends on the
+	// day it runs.
+	Now func() time.Time
 }
 
 // New makes the Service.
 func New(d Deps) *Service {
-	return &Service{pool: d.Pool, q: store.New(d.Pool), log: d.Log, events: d.Events, now: time.Now}
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	return &Service{pool: d.Pool, q: store.New(d.Pool), log: d.Log, events: d.Events, now: d.Now}
 }
 
 // AddHook adds a hook run after every change.

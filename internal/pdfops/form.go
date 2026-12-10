@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 
+	"hearth/internal/fault"
+	"hearth/internal/fieldrules"
 	"hearth/internal/files"
 	"hearth/internal/pdfdetect"
 	"hearth/internal/pdfengine"
@@ -40,6 +42,9 @@ type PDFFormField struct {
 	ReadOnly bool `json:"readOnly"`
 	Required bool `json:"required"`
 	MaxLen   int  `json:"maxLength,omitempty"`
+	// Rules are what a text field takes (rules.go), read back from the
+	// file: a filler checks values against them before filling.
+	Rules *PDFFieldRules `json:"rules,omitempty"`
 }
 
 // PDFForm is a PDF's fields and the version they were read from.
@@ -73,8 +78,8 @@ func (s *Service) FormFields(ctx context.Context, u files.User, id int64) (PDFFo
 	}
 	var ff struct {
 		Fields []struct {
+			fieldrules.Listed
 			Name     string            `json:"name"`
-			Type     string            `json:"type"`
 			Tooltip  string            `json:"tooltip"`
 			Value    json.RawMessage   `json:"value"`
 			Options  []json.RawMessage `json:"options"`
@@ -82,8 +87,6 @@ func (s *Service) FormFields(ctx context.Context, u files.User, id int64) (PDFFo
 			Page     *int              `json:"page"`
 			Rect     *[4]float64       `json:"rect"`
 			ReadOnly bool              `json:"read_only"`
-			Required bool              `json:"required"`
-			MaxLen   int               `json:"max_length"`
 		} `json:"fields"`
 	}
 	if err := rep.First(1, &ff); err != nil {
@@ -94,7 +97,7 @@ func (s *Service) FormFields(ctx context.Context, u files.User, id int64) (PDFFo
 	idx := map[int][]int{}
 	for _, f := range ff.Fields {
 		pf := PDFFormField{Name: f.Name, Type: f.Type, Label: strings.TrimSpace(f.Tooltip), Value: f.Value, ReadOnly: f.ReadOnly,
-			Required: f.Required, MaxLen: f.MaxLen, Options: optionNames(f.Options), Editable: f.Editable}
+			Required: f.Required, MaxLen: f.MaxLen, Options: optionNames(f.Options), Editable: f.Editable, Rules: fieldrules.Of(f.Listed)}
 		if len(pf.Value) == 0 {
 			pf.Value = json.RawMessage("null")
 		}
@@ -262,6 +265,30 @@ func (s *Service) FillForm(ctx context.Context, u files.User, id int64, etag str
 	defer j.Close()
 	if err := s.stage(ctx, u, j, n, "in.pdf"); err != nil {
 		return PDFDoc{}, err
+	}
+	// The fields' rules first, so a value they refuse is refused with
+	// their own message (the engine would refuse it too, running the
+	// file's scripts, but in its own words).
+	rep, err := run(ctx, j, step("doc_open", map[string]any{"path": "in.pdf"}), step("form_fields", map[string]any{"doc": 1}))
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	var listed struct {
+		Fields []struct {
+			fieldrules.Listed
+			Name string `json:"name"`
+		} `json:"fields"`
+	}
+	if err := rep.First(1, &listed); err != nil {
+		return PDFDoc{}, err
+	}
+	for _, f := range listed.Fields {
+		v, ok := values[f.Name].(string)
+		if r := fieldrules.Of(f.Listed); ok && r != nil {
+			if msg := r.Check(v); msg != "" {
+				return PDFDoc{}, fault.Invalid("breaks_rule", f.Name+": "+msg)
+			}
+		}
 	}
 	if err := fillJob(ctx, j, values); err != nil {
 		return PDFDoc{}, err

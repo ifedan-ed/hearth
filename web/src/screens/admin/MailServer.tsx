@@ -1,9 +1,12 @@
 // Administration, Mail server: the outgoing mail Hearth sends itself
 // (invitations, sign-in codes, shares by mail, reminders, the weekly
 // summary), as the deployment set it. Read-only here: each part is one
-// setting made at deploy (MAIL_* in the deployment's settings, the
-// password a secret file from SOPS; docs/decisions.md, "Mail server
-// settings stay with the deployment"). A test message shows the server's
+// environment variable Hearth reads when it starts (MAIL_*, however the
+// deployment sets them: a .env file, the compose file, a Kubernetes
+// secret), the password the contents of the file MAIL_SMTP_PASSWORD_FILE
+// names (docs/decisions.md, "Mail server settings stay with the
+// deployment"). "Set in" says exactly that and nothing about any one
+// deployment's tooling. A test message shows the server's
 // own answer. The other mail admin (new members' mailboxes, the mail
 // policy) is linked from here so it is all in one place.
 import { useEffect, useState, type FormEvent } from 'react'
@@ -32,7 +35,7 @@ export function MailServer() {
           <h2 className="sys-title">Outgoing mail</h2>
           <Badge tone={data.configured ? 'ok' : 'warn'}>{data.configured ? 'On' : 'Off'}</Badge>
         </div>
-        {data.configured && (
+        {s && (
           <>
             <Setting label="Server" value={`${s.host}:${s.port}`} name="MAIL_SMTP_HOST, MAIL_SMTP_PORT" />
             <Setting label="Encryption" value={TLS[s.tls] ?? s.tls} name="MAIL_SMTP_TLS" />
@@ -41,7 +44,7 @@ export function MailServer() {
             <Setting label="From" value={s.fromName ? `${s.fromName} <${s.from}>` : s.from} name="MAIL_FROM, MAIL_FROM_NAME" />
           </>
         )}
-        <Setting label="Set in" value="Deployment settings and secrets (SOPS)" />
+        <Setting label="Set in" value={setIn(!!s?.password)} />
       </section>
       {data.configured && <TestMail to={data.to} />}
       <section className="card sys-card" aria-label="More mail settings">
@@ -53,6 +56,13 @@ export function MailServer() {
       </section>
     </div>
   )
+}
+
+// setIn says where the settings come from, in the words of any
+// deployment: Hearth's environment, and a file for the password.
+function setIn(passwordFile: boolean): string {
+  const env = 'Environment variables (for example a .env file), read when Hearth starts'
+  return passwordFile ? `${env}; the password from a secret file` : env
 }
 
 // Setting is one part of the settings with the variable that sets it.

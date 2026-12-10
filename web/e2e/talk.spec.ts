@@ -516,6 +516,11 @@ test('talk: a file\'s chat follows who can read the file', async ({ browser, bas
   await chat.getByRole('textbox', { name: 'Message' }).fill('Before')
   await chat.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(chat.locator('.talk-msg.mine').filter({ hasText: 'Before' })).not.toHaveClass(/pending/)
+  // In the pane's one scroll, as Comments and Tags: no scroller of its
+  // own and no height kept empty (it was a fixed 520 px box).
+  expect(await chat.locator('.talk-messages').evaluate((e) => getComputedStyle(e).overflowY)).toBe('visible')
+  expect((await chat.locator('.talk-file-chat').boundingBox())!.height).toBeLessThan(300)
+  await shot(ada.page, info, 't21b-file-chat-in-pane')
   const benChat = await chatOf(benP.page)
   await expect(benChat.locator('.talk-msg').filter({ hasText: 'Before' })).toBeVisible({ timeout: 20_000 })
   await shot(benP.page, info, 't22-file-chat-shared')
@@ -534,7 +539,7 @@ test('talk: a file\'s chat follows who can read the file', async ({ browser, bas
   for (const p of [ada, benP]) await p.ctx.close()
 })
 
-// Conversations as Nextcloud Talk has them (docs/plans/talk.md, section
+// Talk's conversations (docs/plans/talk.md, section
 // 4a): Note to self; a conversation made with nobody in it, described,
 // with a picture, open to everyone; another person finds it in Browse
 // and joins, reading what came before from the room's sealed copy with
@@ -564,6 +569,8 @@ test('talk: conversations without people, Note to self, open ones and links', as
   await dlg.getByLabel('Name').fill(topic)
   await dlg.getByLabel('Description').fill('Weekend plans')
   await dlg.getByLabel('Who can find it').selectOption({ label: 'Everyone' })
+  // Encrypted: this test follows the sealed copy of the room's keys.
+  await dlg.getByRole('tab', { name: 'Encrypted' }).click()
   if (pictures) await dlg.locator('input[type=file]').setInputFiles({ name: 'p.png', mimeType: 'image/png', buffer: PNG })
   await shot(ada.page, info, 'tc2-new-conversation')
   await dlg.getByRole('button', { name: 'Create' }).click()

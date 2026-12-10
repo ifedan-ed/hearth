@@ -20,7 +20,7 @@ import (
 // Block is one part of a page. Fields not used by its kind stay empty.
 type Block struct {
 	ID   string `json:"id" pattern:"^[A-Za-z0-9_-]{1,40}$"`
-	Kind string `json:"kind" enum:"text,image,links,embed,library,list,news,people,events,divider"`
+	Kind string `json:"kind" enum:"text,image,links,embed,library,list,news,people,events,divider,form"`
 	// Span: thirds of the row (1 to 3).
 	Span int `json:"span,omitempty" minimum:"0" maximum:"3"`
 	// Title heads the block (all kinds but text and divider).
@@ -52,6 +52,10 @@ type Block struct {
 	// events: a calendar (one the reader can see) and how many days ahead.
 	CalendarID int64 `json:"calendarId,omitempty"`
 	Days       int   `json:"days,omitempty" minimum:"0" maximum:"365"`
+	// form: the form's address token (/p/f/<token>). The page shows the
+	// form's own fill page in a frame, so the form's sharing decides who
+	// may answer it there: a page reader the form is not for reads why.
+	FormToken string `json:"formToken,omitempty" maxLength:"64"`
 }
 
 // Content is a page's body.
@@ -60,6 +64,9 @@ type Content struct {
 }
 
 var blockID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
+
+// formToken is a form's address token (forms.token).
+var formToken = regexp.MustCompile(`^[A-Za-z0-9]{16,64}$`)
 
 // checkContent refuses a block that is malformed or reaches outside the
 // space, and fills in defaults (a full width, a few rows).
@@ -127,6 +134,13 @@ func (s *Service) checkContent(ctx context.Context, q *store.Queries, spaceID in
 					return bad("A name is too long")
 				}
 			}
+		case "form":
+			if !formToken.MatchString(b.FormToken) {
+				return bad("Pick a form")
+			}
+			if _, err := q.FormByToken(ctx, b.FormToken); err != nil {
+				return bad("Pick a form")
+			}
 		case "events":
 			if b.CalendarID == 0 {
 				return bad("Pick a calendar")
@@ -186,16 +200,45 @@ func plainText(c Content) string {
 
 var mdMarks = regexp.MustCompile("(?m)^\\s{0,3}(#{1,6}|>|[-*+]|\\d+\\.)\\s+|[*_`~]|!?\\[([^\\]]*)\\]\\([^)]*\\)|\\[\\[|\\]\\]")
 
+// blockMark is a Markdown line's block mark (a heading, quote, list item).
+var blockMark = regexp.MustCompile(`^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+`)
+
 // teaser is the start of a page's text without Markdown's marks, for news
-// cards and search results.
+// cards and search results. Blocks (headings, list items, paragraphs) are
+// joined with " · " where the one before ends without a stop, so a list
+// reads "Plant sale: Chi · Tours: Ben", not "Plant sale: Chi Tours: Ben";
+// lines wrapped inside a paragraph are joined with a space.
 func teaser(md string, n int) string {
-	t := mdMarks.ReplaceAllStringFunc(md, func(m string) string {
-		if i := strings.Index(m, "]("); i > 0 {
-			return strings.TrimPrefix(strings.TrimPrefix(m[:i], "!"), "[")
+	var b strings.Builder
+	block, prevBlock := false, false // this line, and the one before, stand alone
+	for _, line := range strings.Split(md, "\n") {
+		if strings.TrimSpace(line) == "" {
+			block = true
+			continue
 		}
-		return ""
-	})
-	t = strings.Join(strings.Fields(t), " ")
+		marked := blockMark.MatchString(line)
+		t := mdMarks.ReplaceAllStringFunc(line, func(m string) string {
+			if i := strings.Index(m, "]("); i > 0 {
+				return strings.TrimPrefix(strings.TrimPrefix(m[:i], "!"), "[")
+			}
+			return ""
+		})
+		t = strings.Join(strings.Fields(t), " ")
+		if t == "" {
+			continue
+		}
+		if b.Len() > 0 {
+			prev := b.String()
+			if (block || marked || prevBlock) && !strings.ContainsAny(prev[len(prev)-1:], ".!?:;,") {
+				b.WriteString(" · ")
+			} else {
+				b.WriteByte(' ')
+			}
+		}
+		b.WriteString(t)
+		block, prevBlock = false, marked
+	}
+	t := b.String()
 	if r := []rune(t); len(r) > n {
 		return strings.TrimSpace(string(r[:n])) + "…"
 	}

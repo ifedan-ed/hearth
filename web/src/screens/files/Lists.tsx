@@ -3,7 +3,7 @@
 // rows select as in the folder browser (ui/selection).
 import { NavToggle } from '../../ui/layout'
 import { useEffect, useMemo, useState } from 'react'
-import { arraySource, SelectBox, SelectionBar, useSelection, type BarAction } from '../../ui/selection'
+import { arraySource, SelectBox, SelectionBar, useBarAtFoot, useSelection, type BarAction } from '../../ui/selection'
 import { useData } from '../../lib/data'
 import { on } from '../../lib/events'
 import { ago, when } from '../../lib/format'
@@ -15,15 +15,17 @@ import { Feed } from './details/activity'
 import { download, filesApi, urls, type Item } from './fapi'
 import { FileIcon } from './parts'
 import { iconOf, kindOf, parent, placeOf, routeOf, size } from './paths'
+import { signature, usePlace } from './place'
+import { stickyHead } from './sticky'
 import '../../ui/shared.css'
 
 // Head is a view's top row; onSelect puts the list's Select in it.
 export function Head({ title, children, onSelect }: { title: string; children?: React.ReactNode; onSelect?: () => void }) {
   useEffect(() => {
-    document.title = `${title} - Hearth`
+    document.title = `${title} - Hearth Suite`
   }, [title])
   return (
-    <div className="files-head"><NavToggle /><div className="crumbs"><span aria-current="page">{title}</span></div>
+    <div className="files-head" data-ring-above ref={stickyHead}><NavToggle /><div className="crumbs"><span aria-current="page">{title}</span></div>
       {(children || onSelect) && <div className="files-tools">{children}{onSelect && <IconButton icon="select" label="Select" onClick={onSelect} />}</div>}
     </div>
   )
@@ -44,7 +46,23 @@ export function FlatRows({ title, items, empty, reload, head }: {
   useUsable(items !== null)
   const rows = useMemo(() => items ?? [], [items])
   const source = useMemo(() => arraySource(rows, (it) => it.id), [rows])
-  const sel = useSelection({ source, version: rows, open: (i) => navigate(routeOf(rows[i].path)) })
+  // Coming back from an item opened here (Back, an editor's back arrow)
+  // puts the list where it was, the item focused (place.ts).
+  const sig = useMemo(() => signature(rows.map((it) => it.id)), [rows])
+  const place = usePlace({
+    list: 'view:' + location.pathname, sig, ready: items !== null, version: rows,
+    focus: (id) => {
+      const i = rows.findIndex((it) => it.id === id)
+      if (i >= 0) sel.focusRow(i)
+    },
+  })
+  const openRow = (it: Item) => {
+    place.leave(it.id)
+    navigate(routeOf(it.path))
+  }
+  const sel = useSelection({ source, version: rows, open: (i) => openRow(rows[i]) })
+  // While selecting on a computer the bar is what stays at the top (files.css, .bar-top).
+  const barAtFoot = useBarAtFoot()
   const chosen = rows.filter((it) => sel.keys.has(it.id))
   const actions: BarAction[] = [
     { label: 'Download', icon: 'download', run: () => download(chosen.length === 1 && !chosen[0].isDir ? urls.content(chosen[0].path, true) : urls.zip(chosen.map((c) => c.path), title)) },
@@ -55,17 +73,17 @@ export function FlatRows({ title, items, empty, reload, head }: {
     } },
   ]
   return (
-    <div className="flat-rows" onKeyDown={sel.onKeyDown}>
+    <div className={`flat-rows${sel.selecting && !barAtFoot ? ' bar-top' : ''}`} onKeyDown={sel.onKeyDown}>
       {head?.(rows.length ? sel.enter : undefined)}
       {items === null ? <Loading /> : !items.length ? <Empty icon="file" text={empty} /> : (
         <>
           <SelectionBar sel={sel} actions={actions} label="Selection" />
           <div className="flist" role="grid" aria-label={title} {...sel.listProps} onKeyDown={undefined}>
             {rows.map((it, i) => (
-              <div key={it.id} role="row" {...sel.rowProps(i)} className="frow flat-row" onClick={() => navigate(routeOf(it.path))}>
+              <div key={it.id} role="row" {...sel.rowProps(i)} data-place={it.id} className="frow flat-row" onClick={() => openRow(it)}>
                 <span className={`ficon sel-slot ${kindOf(it.mime, it.isDir)}`} role="gridcell"><FileIcon item={it} /><SelectBox sel={sel} i={i} label={it.name} /></span>
                 <span className="fname" role="gridcell" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 0 }}>
-                  <Link href={routeOf(it.path)} tabIndex={-1}>{it.name}</Link>
+                  <Link href={routeOf(it.path)} tabIndex={-1} onClick={() => place.leave(it.id)}>{it.name}</Link>
                   <span className="flat-path">{folderName(it.path)}</span>
                 </span>
                 <span className="fmeta c-size" role="gridcell">{it.isDir ? '' : size(it.size)}</span>
@@ -149,6 +167,7 @@ export function Trash() {
   const source = useMemo(() => arraySource(rows, (t) => t.id), [rows])
   // Nothing in the trash opens: a click on a row selects it.
   const sel = useSelection({ source, version: rows })
+  const barAtFoot = useBarAtFoot()
   const chosen = rows.filter((t) => sel.keys.has(t.id))
   const many = (what: string) => (chosen.length === 1 ? chosen[0].name : `${chosen.length} items`) + ' ' + what
   const actions: BarAction[] = [
@@ -160,7 +179,7 @@ export function Trash() {
     } },
   ]
   return (
-    <div className="files-main" onKeyDown={sel.onKeyDown}>
+    <div className={`files-main${sel.selecting && !barAtFoot ? ' bar-top' : ''}`} onKeyDown={sel.onKeyDown}>
       <Head title="Trash" onSelect={rows.length ? sel.enter : undefined}>
         {items && items.length > 0 && <Button kind="danger" icon="trash" onClick={async () => {
           if (await ask('Delete everything in the trash for good?', 'Empty trash')) await act.run(() => filesApi.emptyTrash(), 'Trash emptied')

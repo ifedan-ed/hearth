@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -167,4 +168,13 @@ func writeMigrateReport(w io.Writer, who string, r *notes.MigrateReport, undo bo
 	for _, f := range r.Failed {
 		fmt.Fprintln(w, "  failed:", f)
 	}
+}
+
+// writeJSON writes v as indented JSON to file, readable by its owner only.
+func writeJSON(file string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(file, append(b, '\n'), 0o600)
 }

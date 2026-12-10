@@ -3,11 +3,15 @@
 // scripts, what they import, and its stylesheets), the Copilot's chunks
 // (its panel and its screen, each alone and with what its first use
 // fetches that the first page did not already have) and Notes' (its
-// shared code, its screen, the sketch editor, its settings and opener).
+// shared code, its screen, the sketch and ink editors, its settings and
+// opener).
 //
 //   npm run size            print them
 //   npm run size -- --check also fail when one is over its ceiling in
 //                           size-budget.json (CI runs this after the build)
+//
+// firstPageJs is measured with the chunk names it holds given fixed hashes
+// (stablesize.mjs), so that only first-page code moves it.
 //
 // The ceilings are docs/copilot-v2.md C7's (the first page may grow by at
 // most 1 KB compressed for all of Copilot v2 over the figures measured
@@ -18,6 +22,7 @@
 // docs/performance.md, not a fix for a failing build.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
+import { placeholders, stableGzip } from './stablesize.mjs'
 
 const dir = new URL('../../internal/web/dist/', import.meta.url)
 const assets = new URL('assets/', dir)
@@ -51,6 +56,11 @@ function closure(names) {
   return seen
 }
 const sum = (names) => [...names].reduce((n, x) => n + gz(x), 0)
+// The first page's script is held to its ceiling by its steady size: its
+// chunk names with fixed hashes (stablesize.mjs), so a change to a chunk
+// that loads later cannot move it. The real size is printed beside it.
+const steadyNames = placeholders(files)
+const steadySum = (names) => [...names].reduce((n, x) => n + stableGzip(readFileSync(new URL(x, assets), 'utf8'), steadyNames), 0)
 
 // The first page: index.html's scripts (and what they import), preloads
 // and stylesheets.
@@ -76,9 +86,10 @@ const panel = chunk('Panel'), screen = chunk('Copilot')
 // Notes (docs/notes-v2.md B6): the code shared by its registration's
 // widget and its screens (napi and the widget's styles, loaded on the
 // first app screen), its screen, and what loads only on first use: a
-// sketch's editor (Excalidraw), the settings section, the opener Files
-// uses.
-const notesShared = chunk('notes'), notesScreen = chunk('NotesScreen'), notesSketch = chunk('Sketch')
+// sketch's editor (Excalidraw), the ink editor (the pen's tools, loaded
+// when a page that can be edited is idle), the settings section, the
+// opener Files uses.
+const notesShared = chunk('notes'), notesScreen = chunk('NotesScreen'), notesSketch = chunk('Sketch'), notesInk = chunk('InkEditor')
 const notesSettings = chunk('Settings', 'Clip to Hearth'), notesOpener = chunk('OpenPage')
 // Typst (docs/performance.md, "Typst documents"): what a .typ file or
 // the New dialog loads (one entry: the screen, the dialog and its
@@ -105,6 +116,10 @@ const mail = chunk('Mail')
 // table's view: bar, grid, record, cards) beside the app's screen; the
 // import dialog, loaded when it is first opened.
 const tablesScreen = chunk('Tables'), tablesView = chunk('TableView'), tablesImport = chunk('TableImport')
+// Forms (docs/plans/phase-8a.md, "Speed budgets"): the app's one screen
+// chunk (Home, the editor, the summary, the settings) and its style; the
+// fill page is the server's own, never the web app.
+const formsScreen = chunk('Forms')
 const mailLoaded = closure(files.filter((f) => /^Mail-[\w-]+\.js$/.test(f)))
 const composerFiles = files.filter((f) => /^Composer-[\w-]+\.js$/.test(f))
 const composerAdded = [...closure(composerFiles)].filter((n) => !firstJs.has(n) && !mailLoaded.has(n))
@@ -129,7 +144,7 @@ const talkCall = chunk('call', '/decline'), talkCallLive = chunk('live', 'No ans
 const emojiPicker = chunk('Picker', 'hearth-emoji-recent')
 
 const figures = {
-  firstPageJs: sum(firstJs),
+  firstPageJs: steadySum(firstJs),
   firstPageCss: sum(firstCss),
   copilotPanel: panel.own,
   copilotPanelFirstUse: panel.firstUse,
@@ -141,6 +156,8 @@ const figures = {
   notesScreenFirstUse: notesScreen.firstUse,
   notesSketch: notesSketch.own,
   notesSketchFirstUse: notesSketch.firstUse,
+  notesInk: notesInk.own,
+  notesInkCss: cssOf('InkEditor'),
   notesSettings: notesSettings.own,
   notesOpener: notesOpener.own,
   referencesScreen: refs.own,
@@ -169,6 +186,8 @@ const figures = {
   tablesGridCss: cssOf('TableView'),
   tablesImport: tablesImport.own,
   tablesImportCss: cssOf('TableImport'),
+  formsScreen: formsScreen.own,
+  formsScreenCss: cssOf('Forms'),
 }
 
 console.log(rows.join('\n'))
@@ -176,6 +195,7 @@ console.log(`JS total  ${kb(js)} KB, ${kb(jsGz)} KB gzipped`)
 console.log(`CSS total ${kb(css)} KB, ${kb(cssGz)} KB gzipped`)
 console.log('')
 for (const [k, v] of Object.entries(figures)) console.log(`${k.padEnd(24)} ${kb(v).padStart(6)} KB gz`)
+console.log(`firstPageJs is ${figures.firstPageJs} bytes gzipped with its chunk names steady (the figure checked), ${sum(firstJs)} as built`)
 
 // Bare module names left in the output ("@codemirror/collab" where a
 // package was missing from node_modules): no browser can load them, and
@@ -202,7 +222,13 @@ if (process.argv.includes('--check')) {
   }
   const { ceilings } = JSON.parse(readFileSync(new URL('../size-budget.json', import.meta.url), 'utf8'))
   const over = Object.entries(ceilings).filter(([k, max]) => figures[k] === undefined || figures[k] > max * 1024)
-  for (const [k, max] of over) console.error(`over budget: ${k} is ${figures[k] === undefined ? 'missing' : kb(figures[k]) + ' KB'}, ceiling ${max} KB`)
+  for (const [k, max] of over) console.error(`over budget: ${k} is ${figures[k] === undefined ? 'missing' : `${kb(figures[k])} KB (${figures[k]} bytes)`}, ceiling ${max} KB (${Math.floor(max * 1024)} bytes)`)
+  // Within 100 bytes of a ceiling, in bytes: a tenth of a kilobyte rounds
+  // away whether the next change fits.
+  for (const [k, max] of Object.entries(ceilings)) {
+    const left = max * 1024 - (figures[k] ?? 0)
+    if (left >= 0 && left < 100) console.log(`near budget: ${k} is ${figures[k]} bytes, ${Math.floor(left)} under its ceiling`)
+  }
   if (over.length) process.exit(1)
   console.log('every size is under its ceiling (web/size-budget.json)')
 }

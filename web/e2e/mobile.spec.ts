@@ -17,7 +17,7 @@
 // screenshots/mobile/<project>/).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { expect, request, test, type Locator, type Page, type TestInfo } from '@playwright/test'
-import { api, makeUser, nav, password, placeShare, sendChat, section, signIn, signedIn, unique } from './helpers'
+import { api, fillSignIn, makeUser, nav, password, placeShare, section, sendChat, signedIn, signIn, unique } from './helpers'
 import { boxes, connect, deliver, message } from './mail'
 import { audit, auditDir, barFaults, simulateInsets, type Finding } from './phone-audit'
 import { signButton } from './signing-helpers'
@@ -113,9 +113,10 @@ async function fits(w: Walk, name: string, doc: Locator) {
     // A viewer that does its own pinch zoom (the picture viewer,
     // files/image/zoom.ts; a Typst document's pages, typst/Preview.tsx;
     // the reader's PDF pages, reader/Pdf.tsx, which redraws them sharp at
-    // the new scale) turns the browser's off on purpose, as lint-mobile's
+    // the new scale; the PDF workspace's pages on a touch screen,
+    // pdf/pinch.ts) turns the browser's off on purpose, as lint-mobile's
     // ownPinch lists.
-    if (el.closest('.pic-stage, .ty-pages, .rpdf')) return ''
+    if (el.closest('.pic-stage, .ty-pages, .rpdf, .own-pinch .pdf-scroll')) return ''
     for (let e: Element | null = el; e; e = e.parentElement) {
       const t = getComputedStyle(e).touchAction
       if (t !== 'auto' && t !== 'manipulation' && !t.includes('pinch-zoom')) return `${e.tagName.toLowerCase()}.${(e as HTMLElement).className}: ${t}`
@@ -219,7 +220,7 @@ async function seed(baseURL: string, info: TestInfo) {
   const space = await a.call('GET', `/space-of-team/${team.id}`)
   // A live account is seeded again after a failed test (a new worker): names made once per seeding.
   const nb = await a.call('POST', '/notes/notebooks', { name: live ? `Field notes ${Date.now().toString(36)}` : 'Field notes' })
-  const page = await a.call('POST', `/notes/sections/${nb.sections[0].id}/pages`, { title: 'Minutes of the space visit' })
+  const page = await a.call('POST', `/notes/sections/${nb.sections[0].id}/pages`, { title: 'Minutes of the site visit' })
   // A signing request to someone outside Hearth: the link's page (not on
   // live, where it would mail the signer).
   const req = live ? {} : await a.call('POST', '/signing/requests', {
@@ -247,9 +248,7 @@ test('signed out: sign-in, public links, the signing link', async ({ page, baseU
   await expect(page.getByLabel('Username or email')).toBeVisible()
   await w.step('signin')
   await w.part('signin error', async () => {
-    await page.getByLabel('Username or email').fill('nobody')
-    await page.getByLabel('Password', { exact: true }).fill('wrong password')
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await fillSignIn(page, 'nobody', 'wrong password')
     await expect(page.getByRole('alert')).toBeVisible()
     await w.step('signin-error')
   })
@@ -345,6 +344,16 @@ test('shell: dashboard, menus, search, notifications', async ({ page, baseURL },
     await w.step('search-results', { focus: false })
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
+  })
+  await w.part('search page', async () => {
+    // The search page: All, then one group (its tabs scroll in their row).
+    await page.goto('/search?q=report')
+    await page.waitForTimeout(1200)
+    await w.step('search-page', { focus: false })
+    await page.goto('/search?q=report&group=files')
+    await page.waitForTimeout(800)
+    await w.step('search-group', { focus: false })
+    await page.goto('/')
   })
   await w.dialog('dashboard-customize', async () => { await page.getByRole('button', { name: 'Customize' }).click() }, 'Customize')
   w.done()
@@ -495,6 +504,10 @@ test('files: lists, menus, sidebar, viewers', async ({ page, baseURL }, info) =>
     await page.getByRole('button', { name: 'notes.txt', exact: true }).click()
     await page.waitForTimeout(800)
     await w.step('files-view-text')
+    await page.getByRole('button', { name: 'Edit' }).click()
+    await page.getByRole('textbox', { name: 'Text' }).click()
+    await page.waitForTimeout(500)
+    await w.step('files-text-edit', { focus: true })
     await page.keyboard.press('Escape')
   })
   await w.part('markdown', async () => {
@@ -540,7 +553,7 @@ test('files: lists, menus, sidebar, viewers', async ({ page, baseURL }, info) =>
     await fits(w, 'files-picture', page.locator('.viewer img').first())
     await w.step('files-view-picture')
     await page.keyboard.press('Escape')
-    // The view switch: in the row, or in the head's menu at 320 px.
+    // The view switch: in the row, or in the head's menu up to 380 px.
     const view = async (name: string) => {
       const b = page.getByRole('button', { name, exact: true }).locator('visible=true')
       if (await b.count()) return b.click()
@@ -549,6 +562,9 @@ test('files: lists, menus, sidebar, viewers', async ({ page, baseURL }, info) =>
     }
     await view('Grid')
     await w.step('files-photos-grid')
+    await view('Timeline')
+    await page.waitForTimeout(1200)
+    await w.step('files-photos-timeline')
     await view('List')
   })
   await w.part('picture editor', async () => {
@@ -694,6 +710,19 @@ test('calendar, contacts, tasks', async ({ page, baseURL }, info) => {
     await w.step('tasks-row-menu')
     await page.keyboard.press('Escape')
   })
+  await w.part('task quick add', async () => {
+    const add = page.getByRole('textbox', { name: 'Add a task' }).first()
+    await add.fill('Call the bank tomorrow 9am every mon p1 @money')
+    await expect(page.getByLabel('Read as')).toBeVisible()
+    await w.step('tasks-quick-add')
+    await add.fill('')
+  })
+  await w.part('tasks upcoming', async () => {
+    await openNav(page)
+    await page.getByRole('navigation', { name: 'Task lists' }).getByRole('button', { name: /^Upcoming/ }).click()
+    await page.waitForTimeout(400)
+    await w.step('tasks-upcoming')
+  })
   w.done()
 })
 
@@ -745,6 +774,44 @@ test('appointments: pages, editor, bookings, polls, the public pages', async ({ 
   w.done()
 })
 
+test('a space published to the web', async ({ baseURL, browser }, info) => {
+  // Its own team and space (internal/spaces publish.go); not on live,
+  // where it would leave a team behind in someone's account.
+  test.skip(!!live, 'makes a team')
+  const who = unique(info, 'mobpub')
+  await makeUser(baseURL!, who, { displayName: 'Morgan Featherstonehaugh-Whitley' })
+  const a = await api(baseURL!, who, password)
+  const team = (await a.call('POST', '/teams', { name: 'The regional planning and infrastructure coordination office' })).team
+  const space = await a.call('GET', `/space-of-team/${team.id}`)
+  const sp = `/spaces/${space.id}`
+  const text = (t: string) => ({ blocks: [{ id: 'wiki', kind: 'text', span: 3, text: t }] })
+  const top = await a.call('POST', `${sp}/pages`, { kind: 'wiki', title: 'How we plan roads, bridges and footpaths across the northern districts',
+    content: text('## Before you start\nRead [[Glossary]]. A long word: Donaudampfschifffahrtsgesellschaftskapitän.\n\n| Step | Who | When |\n| --- | --- | --- |\n| Survey the ground and the drainage | Engineers | Spring |\n\n```\nsome-long-command --with-a-very-long-flag-name=value-that-does-not-wrap\n```') })
+  await a.call('POST', `${sp}/pages`, { kind: 'wiki', title: 'Glossary', parentId: top.id, content: text('Words we use.') })
+  await a.call('PUT', `${sp}/pages/${top.id}/look`, { icon: '🛣️', isTemplate: false })
+  const open = await a.call('POST', `${sp}/public-links`, { kind: 'wiki' })
+  const locked = await a.call('POST', `${sp}/public-links`, { kind: 'page', pageId: top.id, password: 'a long test password' })
+  await a.dispose()
+  const ctx = await browser.newContext({ ...info.project.use, baseURL })
+  const pub = await ctx.newPage()
+  const pw = new Walk(pub, info)
+  await pw.part('published space', async () => {
+    await pub.goto(open.path)
+    await pw.step('published-contents')
+    await pub.goto(`${open.path}/${top.slug}`)
+    await expect(pub.getByRole('heading', { level: 1 })).toBeVisible()
+    await pw.step('published-page')
+    await pub.getByRole('navigation', { name: 'Wiki pages' }).getByRole('link', { name: 'Glossary' }).click()
+    await pw.step('published-nav')
+    await pub.goto(`${open.path}?q=bridges`)
+    await pw.step('published-search')
+    await pub.goto(locked.path)
+    await pw.step('published-password')
+  })
+  await ctx.close()
+  pw.done()
+})
+
 test('notes, teams, spaces', async ({ page, baseURL }, info) => {
   const w = new Walk(page, info)
   const s = await start(page, baseURL!, info)
@@ -759,6 +826,16 @@ test('notes, teams, spaces', async ({ page, baseURL }, info) => {
     await page.keyboard.type('A line typed on a phone, with a long word: Donaudampfschifffahrtsgesellschaftskapitän.')
     await fits(w, 'notes-page', page.locator('.note-sheet, .ProseMirror').first())
     await w.step('notes-page')
+    // A drawing, in Draw with the pen's tools out (the ink editor).
+    await page.keyboard.press('Enter')
+    await page.getByRole('button', { name: 'Ink (draw with a pen)' }).click()
+    const ink = page.locator('.note-ink').last()
+    await expect(ink.locator('.ink-canvas')).toHaveClass(/tool-/, { timeout: 15_000 })
+    // Pressed in the page, as a finger does: Playwright's click scrolls
+    // every box up to the page itself first, which a tap never does.
+    await ink.getByRole('button', { name: 'Draw', exact: true }).evaluate((b: HTMLButtonElement) => b.click())
+    await expect(ink.getByRole('button', { name: 'Draw', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await w.step('notes-ink')
   })
   await w.dialog('notes-import', async () => {
     await page.goto('/notes')
@@ -773,7 +850,7 @@ test('notes, teams, spaces', async ({ page, baseURL }, info) => {
     await page.waitForTimeout(600)
     await w.step('teams-team')
   })
-  for (const sub of ['', '/pages', '/news', '/wiki', '/members', '/contents', '/settings', '/search?q=plan']) {
+  for (const sub of ['', '/pages', '/news', '/wiki', '/members', '/contents', '/settings', '/search', '/search?q=plan']) {
     await w.part(`space ${sub || 'home'}`, async () => {
       await page.goto(`/spaces/${s.space}${sub}`)
       await page.waitForTimeout(800)
@@ -813,6 +890,33 @@ test('tables: home, a table, a record', async ({ page, baseURL }, info) => {
     await page.waitForTimeout(500)
     await w.step('tables-record')
   })
+  w.done()
+})
+
+test('forms: home, the questions, the answers, the settings', async ({ page, baseURL }, info) => {
+  const w = new Walk(page, info)
+  const who = live?.user ?? unique(info, 'mobform')
+  if (!live) await makeUser(baseURL!, who, { displayName: 'Morgan Featherstonehaugh-Whitley' })
+  await signIn(page, who, live?.password ?? password)
+  await signedIn(page)
+  const a = await api(baseURL!, who, live?.password ?? password)
+  const f = await a.call('POST', '/forms', { title: 'A survey of the members about the season and the new training ground' })
+  await a.call('PUT', `/forms/${f.id}`, { version: f.version, title: f.title, body: { sections: [{ id: 's1', questions: [
+    { id: 'a', kind: 'single', title: 'Which of the training evenings during the week suits you best, all things considered?', choices: ['Monday', 'Wednesday', 'A very long choice that has to wrap on a narrow screen'] },
+    { id: 'b', kind: 'scale', title: 'How was the season?', min: 0, max: 10, lowLabel: 'Poor', highLabel: 'Great' },
+    { id: 'c', kind: 'grid', title: 'Facilities', rows: ['Pitch', 'Changing rooms'], choices: ['Good', 'Fair', 'Poor'] },
+  ] }] } })
+  await a.call('PUT', `/forms/${f.id}/settings`, { state: 'open', audience: 'anyone' })
+  await a.dispose()
+  await w.part('forms', async () => { await page.goto('/forms'); await page.waitForTimeout(600); await w.step('forms') })
+  await w.part('forms-questions', async () => {
+    await page.goto(`/forms/${f.id}`)
+    await page.getByRole('button', { name: /^Edit question: Which/ }).click()
+    await page.waitForTimeout(500)
+    await w.step('forms-questions')
+  })
+  await w.part('forms-answers', async () => { await page.goto(`/forms/${f.id}/answers`); await page.waitForTimeout(600); await w.step('forms-answers') })
+  await w.part('forms-settings', async () => { await page.goto(`/forms/${f.id}/settings`); await page.waitForTimeout(600); await w.step('forms-settings') })
   w.done()
 })
 
@@ -1053,5 +1157,14 @@ test('settings and administration: every section', async ({ page, baseURL }, inf
     await page.goto('/admin/users')
     await page.getByRole('button', { name: /New (user|account)/ }).first().click()
   })
+  // Hearth Mail's administration (with the throwaway mail server's key):
+  // a mailbox editor as a page on a phone.
+  if (process.env.MAIL_TEST_ADMIN_TOKEN) {
+    await w.dialog('admin-mail-new-mailbox', async () => {
+      await page.goto('/admin/mailboxes')
+      await page.getByRole('tablist', { name: 'Mailboxes' }).getByRole('tab', { name: 'Mailboxes' }).click()
+      await page.getByRole('button', { name: 'New mailbox' }).click()
+    })
+  }
   w.done()
 })

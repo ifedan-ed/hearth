@@ -16,9 +16,9 @@
  */
 import type { ComposeAttachment } from './compose'
 import * as nc from './api'
-import { client, state } from './state'
+import { pictureBlob } from './html'
+import { client, connOf, sharedOf, state } from './state'
 import { upload } from './outgoing'
-import { uploadFile } from '../../files/upload'
 import { urls as filesUrls } from '../../files/fapi'
 
 let counter = 0
@@ -91,10 +91,11 @@ export function limitBroken(size: number, list: ComposeAttachment[], limits: Att
 /**
  * A local file too big to attach: uploaded into the person's "Mail
  * attachments" folder with the ordinary (chunked, resumable) upload,
- * then shared read-only.
+ * then shared read-only. The upload engine is loaded here, on the first
+ * such file, so that opening the composer does not fetch it.
  */
 async function uploadAndShare(file: File, onProgress: (fraction: number) => void): Promise<nc.ShareLink> {
-  const path = await nc.uploadTarget(file.name)
+  const [path, { uploadFile }] = await Promise.all([nc.uploadTarget(file.name), import('../../files/upload')])
   await uploadFile(file, path, { overwrite: false, signal: new AbortController().signal, onProgress: (sent) => onProgress(file.size ? sent / file.size : 1) })
   return nc.createShareLink(path)
 }
@@ -110,7 +111,7 @@ async function process(item: ComposeAttachment, acct: string) {
   try {
     if (item.mode === 'attach') {
       if (item.path) {
-        const blob = await nc.attachFromFiles(acct, item.path)
+        const blob = await nc.attachFromFiles(connOf(acct), item.path, sharedOf(acct))
         item.blobId = blob.blobId
         item.type = blob.type
       } else if (item.file) {
@@ -233,7 +234,7 @@ export async function bringPictures(list: ComposeAttachment[], html: string, acc
   const wanted = new Set<string>()
   for (const m of html.matchAll(BORROWED)) if (!have.has(m[1])) wanted.add(m[1])
   await Promise.all([...wanted].map(async (src) => {
-    const blob = await (await fetch(src, { credentials: 'same-origin' })).blob()
+    const blob = await pictureBlob(src)
     const type = blob.type || 'image/png'
     const file = new File([blob], `picture.${type.split('/')[1] ?? 'png'}`, { type })
     list.push({ key: nextKey(), name: file.name, type, size: file.size, file, mode: 'attach', state: 'uploading', cid: newCid(), src })

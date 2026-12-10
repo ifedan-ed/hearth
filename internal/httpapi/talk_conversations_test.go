@@ -14,7 +14,7 @@ import (
 	"hearth/internal/talk/talktest"
 )
 
-// Conversations as Nextcloud Talk has them (internal/talk
+// Talk's conversations (internal/talk
 // conversations.go; docs/plans/talk.md, section 4a): a group made with
 // nobody else, Note to self, open conversations found and joined by
 // those they are open to (never by others), links, and the keys of those
@@ -48,7 +48,7 @@ func TestTalkConversationWithNobody(t *testing.T) {
 	a := newTalker(t, e, "alice")
 	b := newTalker(t, e, "bob")
 	// A group with only its maker, a name and a description.
-	r := must(t, a.do("POST", "/api/v1/talk/rooms", map[string]any{"kind": "group", "name": "Ideas", "description": "Loose thoughts", "members": []int64{}}), 200)
+	r := must(t, a.do("POST", "/api/v1/talk/rooms", map[string]any{"kind": "group", "standard": false, "name": "Ideas", "description": "Loose thoughts", "members": []int64{}}), 200)
 	room := int64(r.body["id"].(float64))
 	v := listRoom(t, a, room)
 	if v["members"].(float64) != 1 || v["description"] != "Loose thoughts" || v["rotate"] != true || v["role"] != "owner" {
@@ -110,7 +110,7 @@ func TestTalkOpenConversations(t *testing.T) {
 	b := newTalker(t, e, "bob")
 	c := newTalker(t, e, "carol")
 	g := newTalkerAs(t, e, "gus", "guest")
-	room := int64(must(t, a.do("POST", "/api/v1/talk/rooms", map[string]any{"kind": "group", "name": "Town hall", "members": []int64{b.p.User},
+	room := int64(must(t, a.do("POST", "/api/v1/talk/rooms", map[string]any{"kind": "group", "standard": false, "name": "Town hall", "members": []int64{b.p.User},
 		"open": map[string]any{"org": true}}), 200).body["id"].(float64))
 	// Listed for members who are not in it; never for a guest, who may
 	// neither browse nor join.
@@ -205,7 +205,7 @@ func TestTalkTeamConversations(t *testing.T) {
 	// Opening to a team one is not in is refused.
 	must(t, c.do("POST", "/api/v1/talk/rooms", map[string]any{"kind": "group", "name": "Not mine", "members": []int64{}, "open": map[string]any{"team": team}}), 403)
 	must(t, a.do("POST", "/api/v1/talk/rooms", map[string]any{"kind": "group", "name": "Both", "members": []int64{}, "open": map[string]any{"org": true, "team": team}}), 422)
-	room := int64(must(t, a.do("POST", "/api/v1/talk/rooms", map[string]any{"kind": "group", "name": "Crew room", "members": []int64{},
+	room := int64(must(t, a.do("POST", "/api/v1/talk/rooms", map[string]any{"kind": "group", "standard": false, "name": "Crew room", "members": []int64{},
 		"open": map[string]any{"team": team}}), 200).body["id"].(float64))
 	if teams := must(t, a.do("GET", "/api/v1/talk/teams", nil), 200).body["teams"].([]any); len(teams) != 1 {
 		t.Fatalf("teams: %v", teams)
@@ -228,7 +228,7 @@ func TestTalkConversationLinks(t *testing.T) {
 	a := newTalker(t, e, "alice")
 	c := newTalker(t, e, "carol")
 	g := newTalkerAs(t, e, "gus", "guest")
-	room := int64(must(t, a.do("POST", "/api/v1/talk/rooms", map[string]any{"kind": "group", "name": "Book club", "description": "Monthly", "members": []int64{}}), 200).body["id"].(float64))
+	room := int64(must(t, a.do("POST", "/api/v1/talk/rooms", map[string]any{"kind": "group", "standard": false, "name": "Book club", "description": "Monthly", "members": []int64{}}), 200).body["id"].(float64))
 	must(t, a.send(t, room, 1, "chapter one", map[int64]string{a.p.User: a.p.Fingerprint()}), 200)
 	// Not open: no copy may be kept.
 	must(t, a.do("POST", roomPath(room, "/copies"), map[string]any{"keys": []map[string]any{{"gen": 1, "key": a.keys[roomKeyName(room, 1)]}}}), 404)
@@ -267,7 +267,7 @@ func TestTalkConversationPicture(t *testing.T) {
 	e := talkEnv(t)
 	a := newTalker(t, e, "alice")
 	c := newTalker(t, e, "carol")
-	room := int64(must(t, a.do("POST", "/api/v1/talk/rooms", map[string]any{"kind": "group", "name": "Pics", "members": []int64{}}), 200).body["id"].(float64))
+	room := int64(must(t, a.do("POST", "/api/v1/talk/rooms", map[string]any{"kind": "group", "standard": false, "name": "Pics", "members": []int64{}}), 200).body["id"].(float64))
 	img := image.NewRGBA(image.Rect(0, 0, 900, 600))
 	for i := range img.Pix {
 		img.Pix[i] = byte(i)

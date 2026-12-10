@@ -3,6 +3,7 @@ package references
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"strconv"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/ncbi"
+	"hearth/internal/searchpage"
 )
 
 // Found is a record found by a search across the person's libraries,
@@ -46,19 +48,30 @@ func (s *Service) readable(ctx context.Context, a Actor) ([]int64, error) {
 }
 
 // Search finds records matching words in all the person's libraries,
-// best first (the header's search and the editor's).
+// best first (the header's search and the editor's): the first page of
+// SearchPage.
 func (s *Service) Search(ctx context.Context, a Actor, words string, limit int) ([]Found, error) {
+	out, _, _, err := s.SearchPage(ctx, a, words, limit, 0)
+	return out, err
+}
+
+// SearchPage is one page of a search from place at in its order (the
+// libraries the person reads narrow the statement itself), where the next
+// page starts and whether there is one.
+func (s *Service) SearchPage(ctx context.Context, a Actor, words string, limit, at int) ([]Found, int, bool, error) {
 	words = strings.TrimSpace(words)
 	if words == "" {
-		return []Found{}, nil
+		return []Found{}, 0, false, nil
 	}
 	libs, err := s.readable(ctx, a)
 	if err != nil {
-		return nil, err
+		return nil, 0, false, err
 	}
-	rows, err := s.q.RefSearch(ctx, store.RefSearchParams{Libraries: libs, Query: words, Max: int32(limit)})
+	rows, next, more, err := searchpage.Page(at, limit, func(off, n int) ([]store.RefSearchRow, error) {
+		return s.q.RefSearch(ctx, store.RefSearchParams{Libraries: libs, Query: words, Off: int32(off), Max: int32(n)})
+	}, nil)
 	if err != nil {
-		return nil, err
+		return nil, 0, false, err
 	}
 	out := make([]Found, 0, len(rows))
 	for _, r := range rows {
@@ -68,11 +81,11 @@ func (s *Service) Search(ctx context.Context, a Actor, words string, limit int) 
 			f.Year = int(*r.Year)
 		}
 		if err := json.Unmarshal(r.Csl, &f.CSL); err != nil {
-			return nil, err
+			return nil, 0, false, err
 		}
 		out = append(out, f)
 	}
-	return out, nil
+	return out, next, more, nil
 }
 
 // Paper is a PubMed search result, and the person's records of it.
@@ -88,7 +101,15 @@ type PubMedResults struct {
 	Total       int     `json:"total"`
 	Papers      []Paper `json:"papers"`
 	Translation string  `json:"translation,omitempty"`
+	// Suggestion: PubMed's spelling of the terms when the search found
+	// fewer than spellBelow papers ("Did you mean ..."); "" otherwise.
+	Suggestion string `json:"suggestion,omitempty"`
 }
+
+// spellBelow: a first page with fewer papers than this asks ESpell for a
+// better spelling. Only such searches make the extra request; a search
+// that finds plenty never does.
+const spellBelow = 5
 
 // PubMed searches PubMed (one esearch and one esummary request, both
 // cached) and marks the papers already in the person's libraries.
@@ -101,11 +122,20 @@ func (s *Service) PubMed(ctx context.Context, a Actor, q ncbi.Query) (PubMedResu
 	if err != nil {
 		return PubMedResults{}, err
 	}
+	var suggestion string
+	if hits.Total < spellBelow && q.Offset == 0 {
+		// A suggestion is a help, not the answer: a failed spelling
+		// request leaves the results as they are.
+		if suggestion, err = lit.Spell(ctx, q.Terms); err != nil {
+			slog.WarnContext(ctx, "pubmed spelling", "err", err)
+			suggestion = ""
+		}
+	}
 	sums, err := lit.Summaries(ctx, hits.PMIDs)
 	if err != nil {
 		return PubMedResults{}, err
 	}
-	out := PubMedResults{Total: hits.Total, Translation: hits.Translation, Papers: make([]Paper, len(sums))}
+	out := PubMedResults{Total: hits.Total, Translation: hits.Translation, Suggestion: suggestion, Papers: make([]Paper, len(sums))}
 	libs, err := s.readable(ctx, a)
 	if err != nil {
 		return PubMedResults{}, err
@@ -184,6 +214,53 @@ func (s *Service) Resolve(ctx context.Context, a Actor, ids []int64, uris []stri
 		}
 		if u, ok := byRef[r.Uid+"/"+r.Key]; ok {
 			out[u] = c
+			delete(byRef, r.Uid+"/"+r.Key)
+		}
+	}
+	// URIs of records merged into others: their kept record.
+	if len(byRef) > 0 {
+		left := make([]string, 0, len(byRef))
+		for ref := range byRef {
+			left = append(left, ref)
+		}
+		rows, err := s.q.RefItemsByAlias(ctx, store.RefItemsByAliasParams{Libraries: libs, Refs: left})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			c := Citable{ID: r.ID, URI: s.URI(r.Uid, r.Key)}
+			if err := json.Unmarshal(r.Csl, &c.CSL); err != nil {
+				return nil, err
+			}
+			out[byRef[r.Uid+"/"+r.Alias]] = c
+		}
+	}
+	return out, nil
+}
+
+// maxAbstracts bounds one PubMedAbstracts: a page of results.
+const maxAbstracts = 100
+
+// PubMedAbstracts reads the abstracts of a page of PubMed results (one
+// efetch, cached a week like every record), keyed by PMID; a paper with
+// no abstract is left out. The results are shown first and this is asked
+// after, so a search never waits for it.
+func (s *Service) PubMedAbstracts(ctx context.Context, a Actor, pmids []string) (map[string]string, error) {
+	if len(pmids) > maxAbstracts {
+		return nil, fault.Invalid("references_too_many", "Ask for at most 100 abstracts at a time")
+	}
+	lit, err := s.literature(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	recs, err := lit.Records(ctx, pmids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(recs))
+	for _, r := range recs {
+		if r.Abstract != "" {
+			out[r.PMID] = r.Abstract
 		}
 	}
 	return out, nil

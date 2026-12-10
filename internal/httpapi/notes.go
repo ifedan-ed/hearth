@@ -16,6 +16,9 @@ import (
 
 	"hearth/internal/fault"
 	"hearth/internal/notes"
+	"hearth/internal/notes/doc"
+	"hearth/internal/notes/paste"
+	"hearth/internal/searchpage"
 )
 
 // maxImportFile bounds one uploaded export (a large Evernote notebook with
@@ -118,6 +121,8 @@ type nResourceOutput struct{ Body notes.NoteResource }
 const (
 	noteStateBody = 44 << 20
 	noteSaveBody  = 48 << 20
+	// A paste: its HTML and text at their longest, JSON's escapes included.
+	notePasteBody = 16 << 20
 )
 
 type nYInitInput struct {
@@ -160,7 +165,17 @@ type nViewersOutput struct {
 }
 
 type notesSearchInput struct {
-	Q string `query:"q" maxLength:"200"`
+	Q      string `query:"q" maxLength:"200"`
+	Limit  int    `query:"limit" minimum:"1" maximum:"50" default:"20"`
+	Cursor string `query:"cursor" maxLength:"200" doc:"The next page: the answer's next, as it was"`
+}
+
+// notesSearchOutput is a page of a search; next asks for the one after.
+type notesSearchOutput struct {
+	Body struct {
+		Pages []notes.NotePageRef `json:"pages"`
+		Next  string              `json:"next,omitempty"`
+	}
 }
 
 type nPageRefsOutput struct {
@@ -177,6 +192,23 @@ type nByFileOutput struct {
 
 type nClipInput struct{ Body notes.NoteClip }
 
+// nPasteInput is a clipboard: its HTML (when it has any) and its plain
+// text, as the browser or the app read them.
+type nPasteInput struct {
+	Body struct {
+		HTML string `json:"html,omitempty" maxLength:"4000000" doc:"The clipboard's text/html, when it has one"`
+		Text string `json:"text,omitempty" maxLength:"2000000" doc:"The clipboard's plain text"`
+	}
+}
+
+// nPasteOutput is the paste as blocks of a page.
+type nPasteOutput struct {
+	Body struct {
+		Kind   string      `json:"kind" doc:"What was found: empty when there is nothing to convert (paste the clipboard as it is), html (a table in the HTML), markdown, table (tab-separated rows in the text)"`
+		Blocks []*doc.Node `json:"blocks" doc:"The blocks to insert (ProseMirror JSON, as a page's doc holds them); none when kind is empty"`
+	}
+}
+
 type nImportInput struct {
 	Kind string `query:"kind" enum:"joplin,evernote,onenote,markdown" required:"true" doc:"onenote takes a .one section, a .onepkg package, OneDrive's .zip of a notebook or a .mht page"`
 	Name string `query:"name" maxLength:"120" doc:"The new notebook's name (Joplin's notebooks keep their own)"`
@@ -192,6 +224,9 @@ type nImportFolderInput struct {
 
 type nImportOutput struct{ Body notes.NotesImported }
 
+// nDefaultOutput names the default folder.
+type nDefaultOutput struct{ Body notes.NoteDefault }
+
 // registerNotes registers Notes' operations.
 func (s *Server) registerNotes() {
 	tags := []string{"Notes"}
@@ -204,6 +239,12 @@ func (s *Server) registerNotes() {
 			out := &nNotebooksOutput{}
 			out.Body.Notebooks = list
 			return out, err
+		})
+	register(s, reg(huma.Operation{OperationID: "notes-default", Method: http.MethodPost, Path: "/notes/default",
+		Summary: "Your default folder (Notes in your notebook Notes), made when missing: where a new note made outside a folder goes"}), Device,
+		func(ctx context.Context, _ *struct{}) (*nDefaultOutput, error) {
+			d, err := s.notebook.DefaultFolder(ctx, fuser(principal(ctx)))
+			return &nDefaultOutput{Body: d}, err
 		})
 	register(s, reg(huma.Operation{OperationID: "notes-notebook-create", Method: http.MethodPost, Path: "/notes/notebooks",
 		Summary: "Make a notebook (with a first section)", DefaultStatus: 201}), Device,
@@ -353,10 +394,14 @@ func (s *Server) registerNotes() {
 	// Finding pages.
 	register(s, reg(huma.Operation{OperationID: "notes-search", Method: http.MethodGet, Path: "/notes/search",
 		Summary: "Pages whose words or title match"}), Device,
-		func(ctx context.Context, in *notesSearchInput) (*nPageRefsOutput, error) {
-			list, err := s.notebook.Search(ctx, fuser(principal(ctx)), in.Q, 20)
-			out := &nPageRefsOutput{}
-			out.Body.Pages = list
+		func(ctx context.Context, in *notesSearchInput) (*notesSearchOutput, error) {
+			at, err := searchpage.At(in.Cursor)
+			if err != nil {
+				return nil, err
+			}
+			list, next, more, err := s.notebook.SearchPage(ctx, fuser(principal(ctx)), in.Q, in.Limit, at)
+			out := &notesSearchOutput{}
+			out.Body.Pages, out.Body.Next = list, searchpage.Next(next, more)
 			return out, err
 		})
 	register(s, reg(huma.Operation{OperationID: "notes-recent", Method: http.MethodGet, Path: "/notes/recent",
@@ -376,14 +421,32 @@ func (s *Server) registerNotes() {
 			return out, err
 		})
 
-	// Bringing notes in.
+	// Bringing notes in. The clipper makes the server fetch the clip's
+	// pictures from the web: a member's, like uploads from a link (Member,
+	// never Browser, which lets a guest's browser in).
 	register(s, reg(huma.Operation{OperationID: "notes-clip", Method: http.MethodPost, Path: "/notes/clip",
-		Summary: "Make a page from the web clipper's selection or page", DefaultStatus: 201}), Browser,
+		Summary: "Make a page from the web clipper's selection or page", DefaultStatus: 201}), Member,
 		func(ctx context.Context, in *nClipInput) (*nByFileOutput, error) {
 			id, err := s.notebook.ClipPage(ctx, fuser(principal(ctx)), in.Body)
 			out := &nByFileOutput{}
 			out.Body.ID = id
 			return out, err
+		})
+	// A paste that is more than words (a table, Markdown, tab-separated
+	// rows) is read here, by the page file's own reader, for every editor
+	// alike (internal/notes/paste). It reads nothing of the person's and
+	// stores nothing.
+	register(s, reg(huma.Operation{OperationID: "notes-paste", Method: http.MethodPost, Path: "/notes/paste",
+		Summary: "Turn a clipboard (HTML with a table, Markdown, tab-separated rows) into a page's blocks", MaxBodyBytes: notePasteBody}), Device,
+		func(_ context.Context, in *nPasteInput) (*nPasteOutput, error) {
+			r := paste.Convert(in.Body.HTML, in.Body.Text)
+			out := &nPasteOutput{}
+			out.Body.Kind = r.Kind
+			out.Body.Blocks = r.Blocks
+			if out.Body.Blocks == nil {
+				out.Body.Blocks = []*doc.Node{}
+			}
+			return out, nil
 		})
 	register(s, reg(huma.Operation{OperationID: "notes-import", Method: http.MethodPost, Path: "/notes/import",
 		Summary: "Import a Joplin (.jex), Evernote (.enex), OneNote (.one, .onepkg, .zip, .mht) or Markdown (.zip) export into new notebooks"}), Browser,
@@ -397,7 +460,7 @@ func (s *Server) registerNotes() {
 			return &nImportOutput{Body: r}, err
 		})
 	register(s, reg(huma.Operation{OperationID: "notes-import-folder", Method: http.MethodPost, Path: "/notes/import-folder",
-		Summary: "Import a folder of Markdown notes from your Files (Nextcloud Notes) into a new notebook"}), Browser,
+		Summary: "Import a folder of Markdown notes from your Files into a new notebook"}), Browser,
 		func(ctx context.Context, in *nImportFolderInput) (*nImportOutput, error) {
 			r, err := s.notebook.ImportFolder(ctx, fuser(principal(ctx)), in.Body.Path, in.Body.Name)
 			return &nImportOutput{Body: r}, err

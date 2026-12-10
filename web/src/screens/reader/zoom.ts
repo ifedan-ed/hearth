@@ -38,6 +38,10 @@ export type Target<Z> = {
   tap2: (p: Pt) => Jump<Z> | null
   // factor is what a jump's zoom comes to as a factor (a fit's).
   factor: (z: Z | number) => number
+  // on, when given, says whether gestures zoom now (the PDF workspace's
+  // drawing modes keep two fingers for themselves); a gesture under way
+  // goes on to its end.
+  on?: () => boolean
 }
 
 // How near and quick two taps are to be one double tap, and how far a
@@ -51,8 +55,15 @@ const WHEEL_END = 150
 const GLIDE = 180
 
 // attachZoom listens on the scroller; column() is the pages' column the
-// transform goes on. It returns the function that stops it.
-export function attachZoom<Z>(sc: HTMLElement, column: () => HTMLElement | null, t: Target<Z>): () => void {
+// transform goes on (or several layers laid over each other from the
+// scroller's top left corner, as the PDF workspace's pages and the
+// editor's layers over them, screens/pdf/pinch.ts, which all move as
+// one). It returns the function that stops it.
+export function attachZoom<Z>(sc: HTMLElement, column: () => HTMLElement | HTMLElement[] | null, t: Target<Z>): () => void {
+  const columns = () => {
+    const c = column()
+    return c === null ? [] : Array.isArray(c) ? c : [c]
+  }
   // What is going on: nothing, a wheel's pinch, two fingers, Safari's
   // trackpad gesture, or a double tap's glide.
   let mode: '' | 'wheel' | 'touch' | 'gesture' | 'glide' = ''
@@ -79,15 +90,14 @@ export function attachZoom<Z>(sc: HTMLElement, column: () => HTMLElement | null,
   // show scales the column by k around from (in the pages' own pixels)
   // and moves that point to to.
   const show = () => {
-    const col = column()
-    if (!col) return
     const s = t.scroll()
-    col.style.transformOrigin = `${s.left + from.x}px ${s.top + from.y}px`
-    col.style.transform = `translate(${to.x - from.x}px, ${to.y - from.y}px) scale(${k})`
+    for (const col of columns()) {
+      col.style.transformOrigin = `${s.left + from.x}px ${s.top + from.y}px`
+      col.style.transform = `translate(${to.x - from.x}px, ${to.y - from.y}px) scale(${k})`
+    }
   }
   const clear = () => {
-    const col = column()
-    if (col) col.style.transform = ''
+    for (const col of columns()) col.style.transform = ''
   }
   // end ends a gesture: the new factor is set, or the column is put back
   // when it comes to the same.
@@ -101,8 +111,10 @@ export function attachZoom<Z>(sc: HTMLElement, column: () => HTMLElement | null,
     k = 1
   }
 
+  const off = () => t.on !== undefined && !t.on()
+
   const wheel = (e: WheelEvent) => {
-    if (!e.ctrlKey && !e.metaKey) return
+    if ((!e.ctrlKey && !e.metaKey) || (mode === '' && off())) return
     e.preventDefault()
     if (mode !== '' && mode !== 'wheel') return
     if (mode === '') {
@@ -122,7 +134,7 @@ export function attachZoom<Z>(sc: HTMLElement, column: () => HTMLElement | null,
   const dist = (l: TouchList) => Math.hypot(l[0].clientX - l[1].clientX, l[0].clientY - l[1].clientY)
   const mid = (l: TouchList) => local((l[0].clientX + l[1].clientX) / 2, (l[0].clientY + l[1].clientY) / 2)
   const tstart = (e: TouchEvent) => {
-    if (e.touches.length === 2) {
+    if (e.touches.length === 2 && !off()) {
       // Two fingers: a pinch (whatever went on before, even a glide).
       cancelAnimationFrame(glide)
       mode = 'touch'
@@ -158,6 +170,12 @@ export function attachZoom<Z>(sc: HTMLElement, column: () => HTMLElement | null,
     }
     const done = tap
     tap = null
+    // A tap on a link is the link's (pdflinks.ts): never half of a double
+    // tap, so following links in a row never zooms.
+    if ((e.target as Element | null)?.closest?.('.rpdf-links a')) {
+      lastTap = null
+      return
+    }
     if (!done || e.touches.length || e.timeStamp - done.t > TAP_GAP || mode !== '') return
     const prev = lastTap
     lastTap = { ...done, t: e.timeStamp }
@@ -205,7 +223,7 @@ export function attachZoom<Z>(sc: HTMLElement, column: () => HTMLElement | null,
   type Gesture = Event & { scale: number; clientX: number; clientY: number }
   const gstart = (e: Event) => {
     e.preventDefault()
-    if (mode !== '') return
+    if (mode !== '' || off()) return
     const g = e as Gesture
     mode = 'gesture'
     from = to = local(g.clientX, g.clientY)

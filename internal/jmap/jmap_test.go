@@ -3,12 +3,14 @@ package jmap
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // fakeServer is a JMAP server answering the session, the API (echoing the
@@ -191,5 +193,68 @@ func TestInvocationJSON(t *testing.T) {
 	res := SetResult{NotUpdated: map[string]SetError{"e1": {Type: "notFound"}}}
 	if res.Err() == nil || (SetResult{}).Err() != nil {
 		t.Fatal("SetResult.Err")
+	}
+}
+
+// A busy server (429) is a BusyError with the wait it named, from the
+// session and from the API alike, never a failure that reads as broken.
+func TestBusyServer(t *testing.T) {
+	var sessionBusy atomic.Bool
+	sessionBusy.Store(true)
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	mux.HandleFunc("GET /.well-known/jmap", func(w http.ResponseWriter, r *http.Request) {
+		if sessionBusy.Load() {
+			w.Header().Set("Retry-After", "7")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"capabilities":    map[string]any{CapCore: map[string]any{}, CapMail: map[string]any{}},
+			"accounts":        map[string]any{"A1": map[string]any{"name": "ann@example.org", "isPersonal": true}},
+			"primaryAccounts": map[string]string{CapMail: "A1"},
+			"apiUrl":          srv.URL + "/api", "state": "s1", "username": "ann@example.org",
+		})
+	})
+	mux.HandleFunc("POST /api", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	})
+	c := NewHTTPConn(srv.URL+"/.well-known/jmap", func(context.Context, bool) (string, error) { return "Bearer good", nil }, http.DefaultTransport)
+	_, err := c.Session(context.Background())
+	var busy *BusyError
+	if !errors.As(err, &busy) || busy.After != 7*time.Second {
+		t.Fatalf("session: got %v", err)
+	}
+	sessionBusy.Store(false)
+	_, err = c.Do(context.Background(), []byte(`{"using":[],"methodCalls":[]}`))
+	if !errors.As(err, &busy) || busy.After != 0 {
+		t.Fatalf("api: got %v", err)
+	}
+}
+
+// A marketing message whose HTML document came labelled text/plain is
+// read as HTML; plain text that only mentions a tag stays text, and a
+// real text/html part is HTML as before.
+func TestTextHTMLInPlainPart(t *testing.T) {
+	const doc = "\r\n<!DOCTYPE html><html><head><style>* { box-sizing: border-box; } body { margin: 0; }</style></head>" +
+		`<body><div data-block="image"><img src="https://d1.cloudfront.example/logo.png"></div><p>Please ignore our email from Friday.</p></body></html>`
+	mail := func(typ, value string) Email {
+		return Email{TextBody: []BodyPart{{PartID: "1", Type: typ}}, BodyValues: map[string]BodyValue{"1": {Value: value}}}
+	}
+	for _, c := range []struct {
+		name, typ, value string
+		html             bool
+	}{
+		{"document as text/plain", "text/plain", doc, true},
+		{"html element mid-text", "text/plain", "Forwarded:\n<html lang=\"en\"><body>x</body></html>", true},
+		{"plain text mentioning a tag", "text/plain", "Use <b> for bold, and a < b.\n<html> starts a page.", false},
+		{"text/html part", "text/html", "<p>Hi</p>", true},
+		{"plain text", "text/plain", "Hello,\nsee you.", false},
+	} {
+		text, html := mail(c.typ, c.value).Text()
+		if html != c.html || text != c.value {
+			t.Errorf("%s: html %v, want %v (text %q)", c.name, html, c.html, text)
+		}
 	}
 }

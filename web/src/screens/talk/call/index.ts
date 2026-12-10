@@ -21,15 +21,20 @@ export const RING_FOR = 45_000
 export type Ringing = { room: number; call: Call; name: string; video: boolean }
 
 type State = {
+  // ringing: the calls ringing here; a chat's strip offers no Join for
+  // one of them while it rings (lines.tsx), the ring's Answer is the way in.
   ringing: Ringing[]
   // live: a call is starting or going on in this tab (live.ts owns it).
   live: boolean
   // full: the call fills the screen; otherwise it is the small one.
   full: boolean
+  // inCall: the call this tab is in or connecting to (live.ts), 0 for
+  // none: its chat's strip offers no Join meanwhile (lines.tsx).
+  inCall: number
   version: number
 }
 
-let state: State = { ringing: [], live: false, full: true, version: 0 }
+let state: State = { ringing: [], live: false, full: true, inCall: 0, version: 0 }
 const listeners = new Set<() => void>()
 
 export function getState() {
@@ -58,6 +63,11 @@ function ready(): Promise<void> {
   return talk.open(me())
 }
 
+// ctl is what a chat's call is handed (live.ts Ctl): the layer, the
+// ring's length and the store's functions it uses, named one by one so
+// the bundler keeps no more of the store than before.
+const ctl = { layer: setState, ringFor: RING_FOR, talk: { roomOf: talk.roomOf, callKey: talk.callKey, sendCallNotice: talk.sendCallNotice, applyCall: talk.applyCall } }
+
 // live is the call's chunk, fetched on the first start or answer.
 let livePromise: Promise<typeof import('./live')> | null = null
 export const loadLive = () => (livePromise ??= import('./live'))
@@ -67,7 +77,7 @@ export async function startCall(room: number, video: boolean) {
   mount()
   setState({ live: true, full: true })
   const [live] = await Promise.all([loadLive(), ready()])
-  await live.enter({ room, video })
+  await live.enter({ room, video }, ctl)
 }
 
 // joinCall joins a call going on in a chat (Join in the chat, Answer on a
@@ -77,8 +87,13 @@ export async function joinCall(room: number, call: Call, video: boolean) {
   mount()
   setState({ live: true, full: true })
   const [live] = await Promise.all([loadLive(), ready()])
-  await live.enter({ room, video, call })
+  await live.enter({ room, video, call }, ctl)
 }
+
+// resume comes back into the chat's call this tab was in when its page
+// went (a reload: call/resume.ts); live.ts decides. The shell calls it as
+// the page starts, only when the tab remembers a call.
+export const resume = async () => (await loadLive()).resumeChat(ctl, async () => (await ready(), mount()))
 
 // decline says no to a ringing call; the person's other tabs stop too.
 export function decline(r: Ringing) {

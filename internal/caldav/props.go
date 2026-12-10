@@ -2,11 +2,12 @@ package caldav
 
 // Properties: what PROPFIND and the reports say about each kind of
 // resource. Every value is computed from the store; nothing is kept per
-// property (unknown ones answer 404, as Nextcloud's do for calendars).
+// property (unknown ones answer 404).
 
 import (
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -108,7 +109,8 @@ func (h *Handler) propsOf(req *request, t target, want []name) response {
 	return response{href: t.href, stats: []propstat{{200, ok}, {404, missing}}}
 }
 
-// syncTokenOf is a collection's sync token as Nextcloud writes it.
+// syncTokenOf is a collection's sync token, in the sabre.io form clients
+// already hold.
 func syncTokenOf(n int64) string { return "http://sabre.io/ns/sync/" + strconv.FormatInt(n, 10) }
 
 // parseSyncToken reads one back (any prefix; the number is what counts).
@@ -263,6 +265,56 @@ func (h *Handler) home(req *request, k kind) ([]pim.Collection, error) {
 	return out, nil
 }
 
+// defaultsFirst puts a calendar home's defaults at the head of its
+// listing, and says how many it put there. A client that shows "the
+// first" of each kind as the default one (Hearth Mail's ActiveSync bridge
+// does: the first calendar with events is the phone's Calendar, the first
+// with to-dos its Tasks) then agrees with Hearth: the list new tasks go
+// to comes first when it holds tasks only (the Inbox does), then the
+// calendar invitations land in; the rest keep their order. A task list
+// that also holds events cannot lead (it would become the phone's
+// calendar too), so there the first calendar with to-dos is the phone's
+// Tasks. The order of a PROPFIND's responses means nothing else to
+// clients: they sort by calendar-order or by name.
+func (h *Handler) defaultsFirst(req *request, cols []pim.Collection) ([]pim.Collection, int, error) {
+	var tasks, events int64
+	if c, ok, err := h.pim.TaskListForNew(req.ctx, req.u); err != nil {
+		return nil, 0, err
+	} else if ok && !c.Has(pim.CompEvent) {
+		tasks = c.ID
+	}
+	for _, c := range cols {
+		if !c.Owned || c.Kind != pim.KindCalendar || !c.Has(pim.CompEvent) {
+			continue
+		}
+		if c.URI == pim.DefaultCalendar {
+			events = c.ID
+			break
+		}
+		if events == 0 {
+			events = c.ID
+		}
+	}
+	rank := func(c pim.Collection) int {
+		switch c.ID {
+		case tasks:
+			return 0
+		case events:
+			return 1
+		}
+		return 2
+	}
+	out := append([]pim.Collection(nil), cols...)
+	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
+	lead := 0
+	for _, c := range out {
+		if rank(c) < 2 {
+			lead++
+		}
+	}
+	return out, lead, nil
+}
+
 // defaultCalendar is where invitations land: the first own calendar that
 // takes events ("personal" when it is there).
 func (h *Handler) defaultCalendar(req *request) string {
@@ -338,6 +390,12 @@ func (h *Handler) principalValue(req *request, t target, n name) (string, bool) 
 		s := hrefEl(t.href)
 		if email != "" {
 			s = hrefEl("mailto:"+email) + s
+		}
+		// The person's own Hearth Mail mailbox first: the events they
+		// organize carry it (pim.User.OrganizerAddress), and clients take
+		// the first address as the one they schedule as.
+		if boxes, err := h.q.NativeMailboxOf(req.ctx, u.ID); err == nil && len(boxes) > 0 && !strings.EqualFold(boxes[0], email) {
+			s = hrefEl("mailto:"+boxes[0]) + s
 		}
 		return wrap(s)
 	case pEmails:
@@ -536,8 +594,8 @@ func (h *Handler) objectValue(req *request, t target, n name) (string, bool) {
 	return "", false
 }
 
-// inviteValue lists who a collection is shared with, in Nextcloud's
-// (oc:invite) or CalendarServer's (cs:invite) form. Owners only.
+// inviteValue lists who a collection is shared with, in the
+// oc:invite or CalendarServer's (cs:invite) form. Owners only.
 func (h *Handler) inviteValue(req *request, t target, n name) (string, bool) {
 	if !t.coll.Owned {
 		return el(n, ""), true

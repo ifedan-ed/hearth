@@ -15,14 +15,15 @@ import { Button, IconButton, toast } from '../../ui/ui'
 import type { ChatInfo } from './capi'
 import { Conversation, Welcome } from './Conversation'
 import { History } from './History'
-import { SHORTCUTS, touchScreen, useChatKeys } from './keys'
+import { touchScreen, useChatKeys } from './keys'
 import { useChatStore, useStore } from './store'
 import { ThreadView } from './Thread'
 import { shownRun } from './thread'
 import './copilot.css'
 
-// The shortcuts dialog (shared with Mail), fetched when first asked for.
-const ShortcutsDialog = lazy(() => import('../../ui/keys'))
+// The shortcuts dialog with the chat's list (Shortcuts.tsx), fetched
+// when first asked for.
+const ShortcutsDialog = lazy(() => import('./Shortcuts'))
 
 export default function Copilot({ boot, path }: { boot: Boot; path: string }) {
   const shared = match('/copilot/shared/:token', path)
@@ -38,12 +39,14 @@ function Chats({ boot, id }: { boot: Boot; id: number | null }) {
   const [version, setVersion] = useState(0)
   const [help, setHelp] = useState(false)
   const bump = useCallback(() => setVersion((v) => v + 1), [])
-  // A new chat gets its address (and its row) as soon as the server names it.
+  // A new chat gets its address (and its row) as soon as the server names
+  // it; a chat named again later is listed again with its new title.
   useEffect(() => {
     store.onChat = (c: ChatInfo) => {
       navigate(`/copilot/c/${c.id}`, true)
       bump()
     }
+    store.onTitled = bump
   }, [store, bump])
   useLayoutEffect(() => { void store.open(id) }, [store, id])
   const info = useStore(store, (s) => s.thread.info)
@@ -60,7 +63,10 @@ function Chats({ boot, id }: { boot: Boot; id: number | null }) {
     was.current = writing
   }, [writing, bump])
 
-  const page = useCallback(() => ({ page: registry.describe('/copilot', boot) }), [registry, boot])
+  // /copilot?folder=N: a new chat in that folder (a folder's New chat),
+  // which its project's instructions and files reach from the first
+  // question.
+  const page = useCallback(() => ({ page: registry.describe('/copilot', boot), folder: Number(new URLSearchParams(location.search).get('folder')) || undefined }), [registry, boot])
   // /copilot?ask=...: a question to start from (Home's "Summarise my
   // day"), put in the field for the person to send or change, never sent
   // by itself: a link must not spend a person's model use. The address
@@ -111,7 +117,7 @@ function Chats({ boot, id }: { boot: Boot; id: number | null }) {
           <IconButton icon="keyboard" label="Keyboard shortcuts" className="icon-btn hide-phone" onClick={() => setHelp(true)} />
         </div>
       </Conversation>
-      {help && <Suspense fallback={null}><ShortcutsDialog open onClose={() => setHelp(false)} list={SHORTCUTS} /></Suspense>}
+      {help && <Suspense fallback={null}><ShortcutsDialog onClose={() => setHelp(false)} /></Suspense>}
     </AppFrame>
   )
 }

@@ -39,6 +39,7 @@ export function Conversation({ store, page, empty, autoFocus, field, children }:
   const failed = useStore(store, (s) => s.failed)
   const loading = useStore(store, (s) => s.loading)
   const writing = useStore(store, (s) => (s.live ? !s.live.done : s.thread.busy))
+  const settled = useStore(store, (s) => s.live === null && !s.thread.busy)
   const [branching, setBranching] = useState<number | null>(null)
   const [again, setAgain] = useState<{ key: number; anchor: HTMLElement } | null>(null)
   const models = useModels()
@@ -108,7 +109,7 @@ export function Conversation({ store, page, empty, autoFocus, field, children }:
         <ThreadView store={store} actions={actions} empty={empty} branching={branching} />
       )}
       <div className="cp-bottom">
-        <Composer onSend={send} onStop={() => void store.stop()} writing={writing} disabled={loading || !!failed} offline={!online}
+        <Composer onSend={send} onStop={() => void store.stop()} writing={writing} settled={settled} disabled={loading || !!failed} offline={!online}
           dropZone={zone} branching={branching !== null} onUnbranch={() => setBranching(null)} onEditLast={editLast}
           autoFocus={autoFocus} field={text} />
       </div>
@@ -148,7 +149,7 @@ function useComposerRoom(el: RefObject<HTMLElement | null>) {
     if (!main || !bottom) return
     const ro = new ResizeObserver(() => {
       const box = main.querySelector<HTMLElement>('.cp-scroll')
-      const atEnd = !!box && box.scrollHeight - box.scrollTop - box.clientHeight < 80
+      const atEnd = !!box && box.scrollHeight - box.scrollTop - box.clientHeight <= 40
       main.style.setProperty('--cp-compose', `${Math.ceil(bottom.offsetHeight) + 12}px`)
       if (box && atEnd) box.scrollTop = box.scrollHeight
     })

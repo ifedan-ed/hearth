@@ -1,10 +1,15 @@
 package httpapi_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
+	"strings"
 	"testing"
+
+	"hearth/internal/files"
+	"hearth/internal/pdfengine"
 )
 
 // formField is a field as /pdf/{id}/fields lists it.
@@ -170,4 +175,166 @@ func TestPDFPrepareForm(t *testing.T) {
 	// A field too small, and a field not named.
 	must(t, edit(map[string]any{"op": "field_props", "field": "Name", "rect": []float64{0, 0, 2, 2}}), 422)
 	must(t, edit(map[string]any{"op": "delete_field"}), 422)
+}
+
+// TestPDFFieldRules: rules set in Prepare form (docs/plans/pdf-forms-rules.md)
+// are written into the PDF as one step Undo takes back, read back from the
+// file as they were set (the engine lists the AF calls, MaxLen, the flag
+// and Hearth's script), refused when they cannot be written, and enforced
+// when the form is filled on the server: by FillForm's own check in its
+// words, and by the file's own scripts in the engine.
+func TestPDFFieldRules(t *testing.T) {
+	e := pdfEnv(t)
+	dan := e.user("dan", false, "user")
+	c := e.client()
+	must(t, c.signin("dan", pw), 200)
+	id := newPDF(t, c, "/", "Rules", "Age\n\nEmail\n\nBorn\n\nCode\n\nNote")
+	edit := func(ops ...map[string]any) resp {
+		t.Helper()
+		etag := info(t, c, id).body["etag"].(string)
+		return c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/edit", id), map[string]any{"etag": etag, "ops": ops})
+	}
+	var adds []map[string]any
+	for i, name := range []string{"Age", "Email", "Born", "Code", "Note"} {
+		y := 100 + float64(i)*40
+		adds = append(adds, map[string]any{"op": "add_field", "page": 1, "type": "text", "rect": []float64{200, y, 400, y + 22}, "name": name})
+	}
+	must(t, edit(adds...), 200)
+	rules := map[string]map[string]any{
+		"Age":   {"kind": "number", "min": 18, "max": 99, "required": true},
+		"Email": {"kind": "email", "maxChars": 80, "required": true},
+		"Born":  {"kind": "date", "dateFormat": "dd/mm/yyyy", "earliest": "1900-01-01", "latest": "2026-12-31"},
+		"Code":  {"kind": "pattern", "pattern": "[A-Z]{2}-[0-9]{4}", "hint": "As AB-1234."},
+		"Note":  {"kind": "text", "maxWords": 5, "maxChars": 60},
+	}
+	var ops []map[string]any
+	for name, r := range rules {
+		ops = append(ops, map[string]any{"op": "field_rules", "field": name, "rules": r})
+	}
+	set := must(t, edit(ops...), 200)
+
+	// Read back from the file as set.
+	type listed struct {
+		Name  string         `json:"name"`
+		Rules map[string]any `json:"rules"`
+	}
+	read := func() map[string]map[string]any {
+		var list struct {
+			Fields []listed `json:"fields"`
+		}
+		r := must(t, c.do("GET", fmt.Sprintf("/api/v1/pdf/%d/fields", id), nil), 200)
+		if err := json.Unmarshal(r.raw, &list); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]map[string]any{}
+		for _, f := range list.Fields {
+			out[f.Name] = f.Rules
+		}
+		return out
+	}
+	got := read()
+	for name, want := range rules {
+		for k, v := range want {
+			if fmt.Sprint(got[name][k]) != fmt.Sprint(v) {
+				t.Errorf("%s %s: %v, want %v (%v)", name, k, got[name][k], v, got[name])
+			}
+		}
+		if got[name]["custom"] == true {
+			t.Errorf("%s read as custom", name)
+		}
+	}
+
+	// Enforced on the server: FillForm's own words first.
+	ctx := context.Background()
+	u := files.User{ID: dan.ID, Username: "dan"}
+	fill := func(values map[string]any) error {
+		etag := info(t, c, id).body["etag"].(string)
+		_, err := e.app.PDFTools.FillForm(ctx, u, id, etag, values)
+		return err
+	}
+	for name, v := range map[string]string{"Age": "12", "Email": "not an address", "Born": "31/02/2000", "Code": "ab-12", "Note": "one two three four five six"} {
+		err := fill(map[string]any{name: v})
+		if err == nil || !strings.Contains(err.Error(), name+": ") {
+			t.Errorf("%s %q: %v", name, v, err)
+		}
+	}
+	if err := fill(map[string]any{"Age": "42", "Email": "ada@example.org", "Born": "10/12/1990", "Code": "AB-1234", "Note": "Five words or fewer here"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The file's own scripts refuse too: a fill the engine runs straight
+	// (as signing's fill does), past Hearth's check.
+	pdf := download(t, c, "/Rules.pdf")
+	for _, bad := range []map[string]any{{"Email": "nobody"}, {"Age": "120"}, {"Code": "zz"}, {"Note": "one two three four five six"}} {
+		j, err := e.app.PDF.NewJob()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := j.PutBytes("in.pdf", pdf); err != nil {
+			t.Fatal(err)
+		}
+		_, err = j.Run(ctx, []pdfengine.Step{{Tool: "doc_open", Args: map[string]any{"path": "in.pdf"}},
+			{Tool: "form_fill", Args: map[string]any{"doc": 1, "values": bad}}})
+		j.Close()
+		if err == nil {
+			t.Errorf("the file's scripts took %v", bad)
+		}
+	}
+
+	// Refused before the engine: rules that cannot be written.
+	must(t, edit(map[string]any{"op": "field_rules", "field": "Code", "rules": map[string]any{"kind": "pattern", "pattern": "(?i)ab"}}), 422)
+	must(t, edit(map[string]any{"op": "field_rules", "field": "Age", "rules": map[string]any{"kind": "number", "min": 5, "max": 1}}), 422)
+
+	// One step: Undo takes the rules away again.
+	_ = set
+	if u, _ := set.body["undo"].(map[string]any); u == nil {
+		t.Fatalf("no way back: %s", set.raw)
+	}
+}
+
+// TestPDFFindFieldsBesideFields: Find fields on a form that has some
+// fields already proposes none over them (the document's own field is
+// the place), and still proposes the blanks that have none.
+func TestPDFFindFieldsBesideFields(t *testing.T) {
+	e := pdfEnv(t)
+	e.user("dan", false, "user")
+	c := e.client()
+	must(t, c.signin("dan", pw), 200)
+	id := newPDF(t, c, "/", "Rows", "Name: ____________________\n\nDegree: ____________________\n\nCity: ____________________")
+	type proposal struct {
+		Kind string     `json:"kind"`
+		Page int        `json:"page"`
+		Rect [4]float64 `json:"rect"`
+		Name string     `json:"name"`
+	}
+	find := func() []proposal {
+		t.Helper()
+		var found struct {
+			Fields []proposal `json:"fields"`
+		}
+		r := must(t, c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/form/find", id), nil), 200)
+		if err := json.Unmarshal(r.raw, &found); err != nil {
+			t.Fatal(err)
+		}
+		return found.Fields
+	}
+	before := find()
+	if len(before) != 3 {
+		t.Fatalf("found %+v", before)
+	}
+	// The degree's blank becomes a field of the document's own.
+	deg := before[1]
+	etag := info(t, c, id).body["etag"].(string)
+	must(t, c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/edit", id), map[string]any{"etag": etag, "ops": []map[string]any{
+		{"op": "add_field", "page": 1, "type": "text", "rect": deg.Rect, "name": "Deg 1"},
+	}}), 200)
+	after := find()
+	if len(after) != 2 || after[0].Name != before[0].Name || after[1].Name != before[2].Name {
+		t.Fatalf("after the field was added: %+v", after)
+	}
+	for _, p := range after {
+		if w, h := math.Min(p.Rect[2], deg.Rect[2])-math.Max(p.Rect[0], deg.Rect[0]), math.Min(p.Rect[3], deg.Rect[3])-math.Max(p.Rect[1], deg.Rect[1]); w > 0 && h > 0 {
+			t.Errorf("%s is proposed over the field: %v", p.Name, p.Rect)
+		}
+	}
 }

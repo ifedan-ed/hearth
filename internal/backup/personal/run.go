@@ -36,6 +36,12 @@ const (
 	tellAfter = 3
 	// pageSize is how many files one query of the walk reads.
 	pageSize = 500
+	// turn is how long a run goes on while other backups wait in the
+	// lane before it gives its place to the next and waits its turn again
+	// (Deps.Turn in tests). Runs go on from where they stopped, so a
+	// person's first copy of 200 GB never keeps the others' nightly runs
+	// waiting until it is done; a run with nobody waiting just goes on.
+	turn = 10 * time.Minute
 )
 
 // Register adds the lane and the kinds. Call once before the runner runs.
@@ -110,7 +116,13 @@ func (s *Service) runJob(ctx context.Context, raw json.RawMessage) error {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return jobs.Permanent(err)
 	}
-	_, err := s.Run(ctx, p.ID, p.Now)
+	_, err := s.run(ctx, p.ID, p.Now, true)
+	if errors.Is(err, errTurn) {
+		// Behind the backups waiting now, as backlog: a run the person
+		// asked for started at once, and its rest takes turns with the
+		// nightly ones (the hours still do not apply to it).
+		return jobs.Yield(jobs.PriorityBulk)
+	}
 	// The outcome is on the backup's row; the next night tries again.
 	if err != nil && !errors.Is(err, context.Canceled) {
 		s.d.Log.WarnContext(ctx, "personal backup failed", "backup", p.ID, "err", err)
@@ -136,9 +148,19 @@ type Report struct {
 // errHours: the hours ended; the run stops and goes on tomorrow.
 var errHours = errors.New("the hours for backups ended")
 
+// errTurn: the run's turn ended with other backups waiting; it stops and
+// goes on when its turn comes again.
+var errTurn = errors.New("other backups are waiting")
+
 // Run copies one backup now. asked: the person pressed "Back up now" (the
 // hours do not apply).
 func (s *Service) Run(ctx context.Context, id int64, asked bool) (Report, error) {
+	return s.run(ctx, id, asked, false)
+}
+
+// run is Run; with turns (a run of the lane), it stops with errTurn when
+// its turn has ended and other backups wait.
+func (s *Service) run(ctx context.Context, id int64, asked, turns bool) (Report, error) {
 	var rep Report
 	q := store.New(s.d.Pool)
 	r, err := q.PersonalBackup(ctx, id)
@@ -159,10 +181,11 @@ func (s *Service) Run(ctx context.Context, id int64, asked bool) (Report, error)
 		return rep, err
 	}
 	started := s.d.Now()
-	runErr := s.copyAll(ctx, r, w, asked, &rep)
+	runErr := s.copyAll(ctx, r, w, asked, turns, &rep)
 	rep.Seconds = s.d.Now().Sub(started).Seconds()
 	msg := ""
-	stopped := errors.Is(runErr, errHours) || errors.Is(runErr, context.Canceled) || errors.Is(runErr, context.DeadlineExceeded)
+	stopped := errors.Is(runErr, errHours) || errors.Is(runErr, errTurn) || errors.Is(runErr, context.Canceled) ||
+		errors.Is(runErr, context.DeadlineExceeded)
 	if runErr != nil && !stopped {
 		msg = runErr.Error()
 	}
@@ -182,6 +205,9 @@ func (s *Service) Run(ctx context.Context, id int64, asked bool) (Report, error)
 			announce()
 		}
 	}
+	if errors.Is(runErr, errTurn) {
+		return rep, errTurn
+	}
 	if stopped {
 		return rep, nil
 	}
@@ -195,8 +221,9 @@ func short(m string) string {
 	return m
 }
 
-// copyAll walks the person's files and copies what changed.
-func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window, asked bool, rep *Report) error {
+// copyAll walks the person's files and copies what changed. With turns,
+// it stops with errTurn once its turn is over and another backup waits.
+func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window, asked, turns bool, rep *Report) error {
 	q := store.New(s.d.Pool)
 	u, err := q.GetUser(ctx, r.UserID)
 	if err != nil {
@@ -208,6 +235,11 @@ func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window,
 		return err
 	}
 	defer closeBackend(target)
+	// A folder named at the target but not made yet is made first: else
+	// every file of the run fails on its missing parent.
+	if err := makeRoot(ctx, target); err != nil {
+		return fmt.Errorf("%w: %v", errTarget, err)
+	}
 	var recipient age.Recipient
 	if r.AgeRecipient != "" {
 		if recipient, err = age.ParseX25519Recipient(r.AgeRecipient); err != nil {
@@ -222,7 +254,7 @@ func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window,
 	for _, f := range rows {
 		known[f.EntryID] = f
 	}
-	limit := rate.NewLimiter(rate.Limit(w.bytes), max(w.bytes, 256<<10))
+	limit := s.limiter(w.bytes)
 	c := &copier{s: s, ctx: ctx, target: target, recipient: recipient, limit: limit, rep: rep, backup: r.ID, made: map[string]bool{"": true}}
 	seen := map[int64]bool{}
 	folders := r.Folders
@@ -230,6 +262,7 @@ func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window,
 		folders = []string{"/"}
 	}
 	key := homeKey(u.ID)
+	turnEnds := s.d.Now().Add(s.d.Turn)
 	e2ee, err := q.BackupEndToEndFolders(ctx)
 	if err != nil {
 		return err
@@ -270,6 +303,16 @@ func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window,
 				}
 				if err := ctx.Err(); err != nil {
 					return err
+				}
+				if turns && s.d.Now().After(turnEnds) {
+					waiting, err := s.d.Jobs.LaneWaiting(ctx, lane)
+					if err != nil {
+						return err
+					}
+					if waiting > 0 {
+						return errTurn
+					}
+					turnEnds = s.d.Now().Add(s.d.Turn)
 				}
 				dest := e.Path
 				if recipient != nil {
@@ -393,6 +436,16 @@ func (c *copier) copy(id int64, dest, etag string, size int64) error {
 		Etag: entry.Etag, Size: size})
 }
 
+// makeRoot makes the target's own folder when its kind can (a WebDAV
+// address or a file server's folder: webdav.Backend's MakeRoot); other
+// kinds keep their root as they are.
+func makeRoot(ctx context.Context, b storage.Backend) error {
+	if m, ok := b.(interface{ MakeRoot(context.Context) error }); ok {
+		return m.MakeRoot(ctx)
+	}
+	return nil
+}
+
 // mkdirs makes a folder at the target once per run.
 func (c *copier) mkdirs(dir string) error {
 	if dir == "." || dir == "/" {
@@ -416,6 +469,24 @@ func (c *copier) remove(p string) {
 		return
 	}
 	c.rep.Removed++
+}
+
+// limiter is the admins' bandwidth for a run: one bucket that every run
+// and every turn of this process shares, set to the bandwidth now. A
+// bucket per run would start full each time, so two hundred small runs
+// in a row would each read their first second's worth at once and the
+// total would pass the bandwidth.
+func (s *Service) limiter(bytes int) *rate.Limiter {
+	s.limitMu.Lock()
+	defer s.limitMu.Unlock()
+	burst := max(bytes, 256<<10)
+	if s.limit == nil {
+		s.limit = rate.NewLimiter(rate.Limit(bytes), burst)
+	} else if s.limit.Limit() != rate.Limit(bytes) || s.limit.Burst() != burst {
+		s.limit.SetLimit(rate.Limit(bytes))
+		s.limit.SetBurst(burst)
+	}
+	return s.limit
 }
 
 // throttled reads at most the limiter's rate.
@@ -443,6 +514,9 @@ func (t *throttled) Read(p []byte) (int, error) {
 			case <-timer.C:
 			case <-t.ctx.Done():
 				timer.Stop()
+				// The bytes dropped give their time back to the shared
+				// bucket, so the next run does not wait for them.
+				r.Cancel()
 				return 0, t.ctx.Err()
 			}
 		}

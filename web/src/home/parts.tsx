@@ -4,7 +4,7 @@
 // storage meter, dates, the Upload action and a new account's first
 // steps.
 import { mdiArrowRight, mdiCheckCircle, mdiClose, mdiCloudUploadOutline, mdiCircleOutline, mdiFileDocumentOutline, mdiFileExcelOutline, mdiFileImageOutline, mdiFileMusicOutline, mdiFileOutline,
-  mdiFilePdfBox, mdiFilePowerpointOutline, mdiFileVideoOutline, mdiFolder, mdiFolderAccount, mdiLanguageMarkdownOutline, mdiZipBoxOutline } from './glyphs'
+  mdiFilePdfBox, mdiFilePowerpointOutline, mdiFileVideoOutline, mdiFolder, mdiFolderAccount, mdiFolderOutline, mdiLanguageMarkdownOutline, mdiZipBoxOutline } from './glyphs'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type Boot, type Schemas } from '../api/client'
 import { captureDrop, pickFolder, type Captured, type DirHandle } from '../screens/files/dropcapture'
@@ -48,21 +48,40 @@ export function None({ text }: { text: string }) {
 export const firstName = (boot: Boot) => (boot.user!.displayName || boot.user!.username).split(' ')[0]
 
 export function greeting(now = new Date()) {
-  const h = now.getHours()
+  const h = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: zone }).format(now))
   return h < 5 ? 'Good evening' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
 }
 
 // ----------------------------------------------------------------- dates --
 
-const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+// zone is the time zone Home's dates and times are shown in: the
+// person's Hearth time zone (Settings, Time zone), as Calendar uses,
+// else the device's (undefined). Each layout sets it
+// from its data before drawing (setHomeZone).
+let zone: string | undefined
+
+// setHomeZone takes Home's data's zone ("" or an unknown name: the
+// device's).
+export function setHomeZone(z: string | undefined) {
+  zone = undefined
+  if (!z) return
+  try {
+    new Intl.DateTimeFormat([], { timeZone: z })
+    zone = z
+  } catch { /* an old name the browser does not know: the device's */ }
+}
+
+// ymd is a moment's date in Home's zone, "2026-12-08".
+const ymd = (d: Date) => d.toLocaleDateString('sv', { timeZone: zone })
+const dayStart = (d: Date) => Date.parse(ymd(d))
 export const daysOff = (t: Date, now = new Date()) => Math.round((dayStart(t) - dayStart(now)) / 86_400_000)
-export const clock = (t: Date) => t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-export const longDate = (t: Date) => t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })
-export const shortDate = (t: Date) => t.toLocaleDateString([], { day: 'numeric', month: 'short' })
+export const clock = (t: Date) => t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: zone })
+export const longDate = (t: Date) => t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', timeZone: zone })
+export const shortDate = (t: Date) => t.toLocaleDateString([], { day: 'numeric', month: 'short', timeZone: zone })
 
 export function dayName(t: Date, now = new Date()): string {
   const n = daysOff(t, now)
-  return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : n > 1 && n < 7 ? t.toLocaleDateString([], { weekday: 'long' }) : shortDate(t)
+  return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : n > 1 && n < 7 ? t.toLocaleDateString([], { weekday: 'long', timeZone: zone }) : shortDate(t)
 }
 
 // since words an age briefly, for a line that also names who did what:
@@ -88,9 +107,9 @@ export function until(start: Date, end: Date, now = new Date()): string {
   return dayName(start, now)
 }
 
-// A task's due date: a day ("2026-11-30") counts as that day's noon so
-// no time zone moves it to its neighbour.
-export const dueDate = (due?: string) => (due ? new Date(due.length === 10 ? due + 'T12:00:00' : due) : null)
+// A task's due date: a day ("2026-11-30") counts as that day's noon in
+// UTC, which is the same day in every zone from UTC-11 to UTC+11.
+export const dueDate = (due?: string) => (due ? new Date(due.length === 10 ? due + 'T12:00:00Z' : due) : null)
 // dueClass marks a due date that is late or today.
 export const dueClass = (d: Date, now = new Date()) => (daysOff(d, now) < 0 ? ' late' : daysOff(d, now) === 0 ? ' today' : '')
 
@@ -106,7 +125,7 @@ export function byDay<T extends { start: string }>(list: T[], now = new Date()):
   return out
 }
 
-export const eventHref = (e: Schemas['View']) => `/calendar/day/${e.day ?? new Date(e.start).toLocaleDateString('sv')}`
+export const eventHref = (e: Schemas['View']) => `/calendar/day/${e.day ?? ymd(new Date(e.start))}`
 export const eventKey = (e: Schemas['View']) => `${e.calendarId}:${e.uri}:${e.recurrenceId ?? ''}`
 export const taskHref = (t: Schemas['Task']) => `/tasks/t/${t.list}/${encodeURIComponent(t.uri)}`
 
@@ -236,11 +255,22 @@ export function StorageBar({ s, tall }: { s: Schemas['StorageUse']; tall?: boole
 
 type Folder = Schemas['UploadFolder']
 
-// The person's upload folder (Settings, Files), asked for on the first
-// upload of the page and kept for the rest of it (Customize sets it anew).
+// The person's upload folder (Settings, Files), kept for the page: it
+// comes with Home's data for the layouts with Upload (shown beside the
+// button), else it is asked for on the first upload; Customize and the
+// folder beside Upload set it anew.
 let folderAsked: Promise<Folder> | null = null
+// Who shows it (the folder beside Upload) hears when it is set anew.
+const folderShown = new Set<(f: Folder) => void>()
 export const uploadFolder = () => (folderAsked ??= api<Folder>('GET', '/me/upload-folder').catch((e) => { folderAsked = null; throw e }))
-export const setUploadFolder = (f: Folder) => { folderAsked = Promise.resolve(f) }
+export const setUploadFolder = (f: Folder) => {
+  folderAsked = Promise.resolve(f)
+  folderShown.forEach((show) => show(f))
+}
+
+// placeName is a folder's path as Home words it: "Files" for the top,
+// else its folders ("Documents › Taxes").
+export const placeName = (path: string) => (path === '/' ? 'Files' : path.split('/').filter(Boolean).join(' › '))
 
 // The menu and its dialogs (home/upload.tsx), fetched on the first press;
 // the uploader (home/uploader.tsx: Files' queue and panel), on the first
@@ -258,8 +288,11 @@ type What = { files: File[] } | { drop: Captured[] } | { handle: DirHandle }
 // chosen for this once), through Files' uploader: chunked and resumable,
 // a folder as one row with its progress, Cancel and Retry, a name already
 // there asked about once. left counts files still going, for the button;
-// failed says when the upload folder is gone.
-export function useUpload(onDone: () => void, droppable = true) {
+// failed says when the upload folder is gone. known is the upload folder
+// as Home's data gave it (none on Today, which has no Upload): shown
+// beside the button and changed there (changeFolder: the folder picker,
+// saved to the same setting as Settings, Files and Customize).
+export function useUpload(onDone: () => void, droppable = true, known?: Folder) {
   const input = useRef<HTMLInputElement>(null)
   const dirInput = useRef<HTMLInputElement>(null)
   const [left, setLeft] = useState(0)
@@ -269,6 +302,16 @@ export function useUpload(onDone: () => void, droppable = true) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [Menu, setMenuChunk] = useState<typeof import('./upload')['UploadMenu'] | null>(null)
   const [Uploader, setUploader] = useState<typeof import('./uploader')['HomeUploader'] | null>(null)
+  // The upload folder shown beside Upload: Home's data's, then what the
+  // person chose here. Home's data is the page's freshest word on it.
+  const [folder, setFolder] = useState<Folder | null>(known ?? null)
+  useEffect(() => {
+    folderShown.add(setFolder)
+    return () => { folderShown.delete(setFolder) }
+  }, [])
+  useEffect(() => { if (known) setUploadFolder(known) }, [known])
+  const [choosing, setChoosing] = useState(false)
+  const [Chooser, setChooser] = useState<typeof import('./upload')['UploadFolderPicker'] | null>(null)
   // The uploader's send, once it is mounted; what came before it waits.
   const sender = useRef<Send | null>(null)
   const waiting = useRef<{ what: What; dir: string }[]>([])
@@ -309,19 +352,18 @@ export function useUpload(onDone: () => void, droppable = true) {
   // Files and folders dropped anywhere on Home, into the upload folder
   // (or the one chosen for once), which the overlay names.
   const zone = useFileDrop((dt) => void drop(dt), droppable)
-  const [where, setWhere] = useState<Folder | null>(null)
   useEffect(() => {
-    if (zone.over !== null && !where) void uploadFolder().then(setWhere, () => {})
-  }, [zone.over, where])
+    if (zone.over !== null && !folder) void uploadFolder().then(setFolder, () => {})
+  }, [zone.over, folder])
   const [Overlay, setOverlay] = useState<typeof import('../ui/dropzone')['DropOverlay'] | null>(null)
   useEffect(() => {
     if (zone.over !== null && !Overlay) void overlayChunk().then((m) => setOverlay(() => m.DropOverlay))
   }, [zone.over, Overlay])
   useMoreIcons(zone.over !== null)
-  const dest = once ?? (where && !where.gone ? where.path : null)
+  const dest = once ?? (folder && !folder.gone ? folder.path : null)
   // Until its chunk is here (a moment after the drag starts; the drop
   // itself never waits for it) the overlay is not drawn.
-  const overlay = zone.over !== null && Overlay ? <Overlay fixed text={dest === null ? 'Upload' : `Upload to ${dest === '/' ? 'Files' : dest.split('/').filter(Boolean).join(' › ')}`} /> : null
+  const overlay = zone.over !== null && Overlay ? <Overlay fixed text={dest === null ? 'Upload' : `Upload to ${placeName(dest)}`} /> : null
   const pick = () => input.current?.click()
   // open shows the menu under the button, fetching it the first time.
   const open = (el: HTMLElement) => {
@@ -332,7 +374,21 @@ export function useUpload(onDone: () => void, droppable = true) {
   const menuNode = menu && Menu
     ? <Menu at={menu} close={() => setMenu(null)} once={once} setOnce={setOnce} pickFiles={pick} pickFolder={() => pickFolder(dirInput.current, (h) => void put({ handle: h }))} />
     : null
-  return { field, left, failed, pick, send, drop, open, menu: menuNode, once, clearOnce: () => setOnce(null), area: zone.area, over: zone.over !== null, overlay }
+  // changeFolder opens the folder picker (in the menu's chunk, fetched
+  // on the first press); the folder picked is saved as the setting.
+  const changeFolder = () => {
+    setChoosing(true)
+    if (!Chooser) void menuChunk().then((m) => setChooser(() => m.UploadFolderPicker))
+  }
+  const chosen = (f: Folder) => {
+    setFailed('')
+    setUploadFolder(f)
+  }
+  const chooser = choosing && Chooser
+    ? <Chooser start={folder && !folder.gone ? folder.path : '/'} onClose={() => setChoosing(false)} onSaved={chosen} onFailed={setFailed} />
+    : null
+  return { field, left, failed, pick, send, drop, open, menu: menuNode, once, clearOnce: () => setOnce(null), area: zone.area, over: zone.over !== null, overlay,
+    folder, changeFolder, chooser }
 }
 
 function go(s: Send, what: What, dir: string) {
@@ -343,21 +399,30 @@ export type Upload = ReturnType<typeof useUpload>
 
 // UploadButton is Home's Upload: the button that opens the menu (Upload
 // files, Upload a folder, From a link, Choose folder), what is still
-// going, what failed, and the folder chosen for this once.
+// going, what failed, and where the next upload goes: the folder chosen
+// for this once (with its ✕), else the upload folder, which a press
+// changes.
 export function UploadButton({ upload }: { upload: Upload }) {
   return (
     <>
       <button type="button" className="hm-act primary" aria-haspopup="menu" aria-busy={upload.left > 0} onClick={(e) => upload.open(e.currentTarget)}>
         <Glyph d={mdiCloudUploadOutline} /><span>{upload.left > 0 ? `Uploading ${upload.left}` : 'Upload'}</span>
       </button>
-      {upload.once && (
+      {upload.once ? (
         <span className="hm-once">
-          <span className="hm-once-name" title={upload.once}>{upload.once === '/' ? 'Files' : upload.once.split('/').filter(Boolean).join(' › ')}</span>
+          <span className="hm-once-name" title={upload.once}>{placeName(upload.once)}</span>
           <button type="button" className="hm-once-x" aria-label="Upload to the usual folder" onClick={upload.clearOnce}><Glyph d={mdiClose} size={16} /></button>
         </span>
+      ) : upload.folder && (
+        <button type="button" className={`hm-dest${upload.folder.gone ? ' gone' : ''}`} aria-label={`Upload folder: ${upload.folder.gone ? 'Folder not found' : placeName(upload.folder.path)}`}
+          title={upload.folder.gone ? undefined : upload.folder.path} onClick={upload.changeFolder}>
+          <Glyph d={mdiFolderOutline} size={16} />
+          <span className="hm-dest-name">{upload.folder.gone ? 'Folder not found' : placeName(upload.folder.path)}</span>
+        </button>
       )}
       {upload.failed && <span className="hm-failed" role="alert">{upload.failed}</span>}
       {upload.menu}
+      {upload.chooser}
     </>
   )
 }

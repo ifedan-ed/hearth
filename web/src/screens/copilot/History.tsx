@@ -14,7 +14,7 @@ import { csrfToken } from '../../api/client'
 import { useData } from '../../lib/data'
 import { NavCaption, NavItem } from '../../ui/layout'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
-import { ask, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import { ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { capi, type ChatFolder, type ChatInfo, type ListQuery } from './capi'
 
 // The dialogs (naming a chat or folder, moving a chat): their own chunk,
@@ -24,6 +24,9 @@ const dialogs = () => import('./HistoryDialogs')
 const NameDialog = lazy(() => dialogs().then((m) => ({ default: m.NameDialog })))
 const Rename = lazy(() => dialogs().then((m) => ({ default: m.Rename })))
 const Move = lazy(() => dialogs().then((m) => ({ default: m.Move })))
+// A folder's menu and the dialogs it opens (rename, project): only when
+// a folder's menu is opened, so the history's own chunk does not carry them.
+const FolderMenu = lazy(() => dialogs().then((m) => ({ default: m.FolderMenu })))
 
 type Props = {
   active: number | null
@@ -103,19 +106,16 @@ export function History({ active, href, onPick, full, version, onChanged, onGone
       },
     })
   }
-  const share = (c: ChatInfo) => act.run(async () => {
-    const s = c.share ? c : await capi.share(c.id, true)
-    copyLink(s.share!)
-    onChanged?.(s)
-  })
+  // Sharing is the dialogs' chunk's (shareLink), loaded on use.
+  const share = (c: ChatInfo, on: boolean) => act.run(async () => onChanged?.(await (await dialogs()).shareLink(c, on)))
   const actions = (c: ChatInfo): MenuAction[] => [
     { label: 'Rename', icon: 'pencil', run: () => setRenaming(c) },
     { label: c.pinned ? 'Unpin' : 'Pin', icon: c.pinned ? 'unpin' : 'pinned', hidden: !full, run: () => void change(c, { pinned: !c.pinned }) },
     { label: 'Move to folder', icon: 'move', hidden: !full, run: () => setMoving(c) },
     { label: c.archived ? 'Unarchive' : 'Archive', icon: c.archived ? 'unarchive' : 'archive', run: () => void change(c, { archived: !c.archived }) },
     'sep',
-    { label: c.share ? 'Copy link' : 'Share link', icon: c.share ? 'link' : 'share', run: () => void share(c) },
-    { label: 'Stop sharing', icon: 'ban', hidden: !c.share, run: () => void act.run(async () => onChanged?.(await capi.share(c.id, false))) },
+    { label: c.share ? 'Copy link' : 'Share link', icon: c.share ? 'link' : 'share', run: () => void share(c, true) },
+    { label: 'Stop sharing', icon: 'ban', hidden: !c.share, run: () => void share(c, false) },
     'sep',
     { label: 'Delete', icon: 'trash', danger: true, run: () => remove(c) },
   ]
@@ -220,8 +220,6 @@ function More({ onSeen }: { onSeen: () => void }) {
 function FolderRow({ folder, open, toggle, row, version, onChange }: { folder: ChatFolder; open: boolean; toggle: () => void; row: (c: ChatInfo) => ReactNode; version: number; onChange: () => void }) {
   const chats = useData(() => (open ? capi.chats({ folder: folder.id }) : Promise.resolve(null)), [open, version])
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
-  const [naming, setNaming] = useState(false)
-  const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); onChange() })
   const at = (e: MouseEvent) => {
     e.preventDefault()
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -238,17 +236,8 @@ function FolderRow({ folder, open, toggle, row, version, onChange }: { folder: C
           {chats.data?.chats.map(row)}
         </div>
       )}
-      <ErrorText error={act.error || chats.error} />
-      <Overlay>
-      {menu && <RowMenu at={menu} close={() => setMenu(null)} actions={[
-        { label: 'Rename', icon: 'pencil', run: () => setNaming(true) },
-        { label: 'Delete folder', icon: 'trash', danger: true, run: () => void (async () => {
-          if (await ask(`Delete "${folder.name}"? Its chats stay.`, 'Delete folder')) await act.run(() => capi.removeFolder(folder.id))
-        })() },
-      ]} />}
-      {naming && <NameDialog title="Rename folder" label="Name" value={folder.name} action="Rename" onClose={() => setNaming(false)}
-        onSave={async (name) => { await capi.renameFolder(folder.id, name); setNaming(false); onChange() }} />}
-      </Overlay>
+      <ErrorText error={chats.error} />
+      <Overlay>{menu && <FolderMenu folder={folder} at={menu} onClose={() => setMenu(null)} onChange={onChange} />}</Overlay>
     </div>
   )
 }
@@ -267,7 +256,3 @@ function snippet(s: string) {
   return s.split(/(<<.*?>>)/).map((p, i) => (p.startsWith('<<') && p.endsWith('>>') ? <mark key={i}>{p.slice(2, -2)}</mark> : p))
 }
 
-function copyLink(token: string) {
-  void navigator.clipboard?.writeText(`${location.origin}/copilot/shared/${token}`)
-  toast('Link copied')
-}

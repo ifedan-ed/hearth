@@ -2,6 +2,8 @@ package config
 
 import (
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -174,6 +176,43 @@ func TestLiteLLM(t *testing.T) {
 	}
 }
 
+// OCR_PROVIDER: local by default; google-vision needs its key file (read,
+// never printed), mistral the LiteLLM proxy; anything else, or one
+// missing what it needs, stops the start with the setting named.
+func TestOCRProvider(t *testing.T) {
+	c, err := load(env(base()), files(key))
+	if err != nil || c.OCR.Provider != OCRLocal {
+		t.Fatalf("default: %q, %v", c.OCR.Provider, err)
+	}
+	m := base()
+	m["OCR_PROVIDER"] = "google-vision"
+	if _, err := load(env(m), files(key)); err == nil || !strings.Contains(err.Error(), "GOOGLE_VISION_API_KEY_FILE") {
+		t.Fatalf("google-vision without a key: %v", err)
+	}
+	m["GOOGLE_VISION_API_KEY_FILE"] = "/gv"
+	if _, err := load(env(m), files(key)); err == nil || !strings.Contains(err.Error(), "GOOGLE_VISION_API_KEY_FILE") {
+		t.Fatalf("google-vision with its key file missing: %v", err)
+	}
+	c, err = load(env(m), files(map[string]string{"/k": key["/k"], "/gv": "AIza-secret\n"}))
+	if err != nil || c.OCR.Provider != OCRGoogleVision || c.OCR.GoogleVisionKey != "AIza-secret" {
+		t.Fatalf("google-vision: %q, %v", c.OCR.Provider, err)
+	}
+	m = base()
+	m["OCR_PROVIDER"] = "mistral"
+	if _, err := load(env(m), files(key)); err == nil || !strings.Contains(err.Error(), "LITELLM_URL") {
+		t.Fatalf("mistral without the proxy: %v", err)
+	}
+	m["LITELLM_URL"], m["LITELLM_KEY_FILE"] = "http://litellm:4000", "/llm"
+	if c, err := load(env(m), files(map[string]string{"/k": key["/k"], "/llm": "sk-1\n"})); err != nil || c.OCR.Provider != OCRMistral {
+		t.Fatalf("mistral: %q, %v", c.OCR.Provider, err)
+	}
+	m = base()
+	m["OCR_PROVIDER"] = "tesseract"
+	if _, err := load(env(m), files(key)); err == nil || !strings.Contains(err.Error(), "OCR_PROVIDER") {
+		t.Fatalf("an unknown provider: %v", err)
+	}
+}
+
 // The profile signer: both settings or neither, an http address and a
 // secret long enough.
 func TestProfileSigner(t *testing.T) {
@@ -287,5 +326,146 @@ func TestAppReleasesDir(t *testing.T) {
 	m["APP_RELEASES_DIR"] = "data/app-releases"
 	if _, err := load(env(m), files(key)); err == nil || !strings.Contains(err.Error(), "APP_RELEASES_DIR") {
 		t.Fatalf("a relative path: %v", err)
+	}
+}
+
+// TestRestoreGuardPlaces (SYNC_RESTORE_GUARD): folder is the default and
+// needs SYNC_LINEAGE_DIR; kubernetes needs a ConfigMap's name; each
+// refuses the other's setting, so the value never has two places.
+func TestRestoreGuardPlaces(t *testing.T) {
+	cases := []struct {
+		name       string
+		set        map[string]string
+		mode, dir  string
+		configMap  string
+		wantErrors []string
+	}{
+		{name: "folder by default", set: map[string]string{}, mode: "folder", dir: "/lineage"},
+		{name: "folder named", set: map[string]string{"SYNC_RESTORE_GUARD": "folder"}, mode: "folder", dir: "/lineage"},
+		{name: "folder without its folder", set: map[string]string{"SYNC_RESTORE_GUARD": "folder", "SYNC_LINEAGE_DIR": ""},
+			wantErrors: []string{"SYNC_LINEAGE_DIR must be set"}},
+		{name: "folder with a ConfigMap", set: map[string]string{"SYNC_RESTORE_GUARD_CONFIGMAP": "hearth-sync-guard"},
+			wantErrors: []string{"SYNC_RESTORE_GUARD_CONFIGMAP is set but SYNC_RESTORE_GUARD is folder"}},
+		{name: "kubernetes", set: map[string]string{"SYNC_RESTORE_GUARD": "kubernetes", "SYNC_LINEAGE_DIR": "", "SYNC_RESTORE_GUARD_CONFIGMAP": "hearth-sync-guard"},
+			mode: "kubernetes", configMap: "hearth-sync-guard"},
+		{name: "kubernetes with a folder too", set: map[string]string{"SYNC_RESTORE_GUARD": "kubernetes", "SYNC_RESTORE_GUARD_CONFIGMAP": "hearth-sync-guard"},
+			wantErrors: []string{"SYNC_LINEAGE_DIR is set but SYNC_RESTORE_GUARD is kubernetes"}},
+		{name: "kubernetes without a name", set: map[string]string{"SYNC_RESTORE_GUARD": "kubernetes", "SYNC_LINEAGE_DIR": ""},
+			wantErrors: []string{"SYNC_RESTORE_GUARD_CONFIGMAP must be set"}},
+		{name: "kubernetes with a bad name", set: map[string]string{"SYNC_RESTORE_GUARD": "kubernetes", "SYNC_LINEAGE_DIR": "", "SYNC_RESTORE_GUARD_CONFIGMAP": "Hearth_Guard"},
+			wantErrors: []string{"not a Kubernetes object name"}},
+		{name: "kubernetes with both wrong", set: map[string]string{"SYNC_RESTORE_GUARD": "kubernetes"},
+			wantErrors: []string{"SYNC_LINEAGE_DIR is set", "SYNC_RESTORE_GUARD_CONFIGMAP must be set"}},
+		{name: "an unknown place", set: map[string]string{"SYNC_RESTORE_GUARD": "nfs"},
+			wantErrors: []string{"SYNC_RESTORE_GUARD must be one of folder, kubernetes"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := base()
+			for k, v := range tc.set {
+				m[k] = v
+			}
+			c, err := load(env(m), files(key))
+			if len(tc.wantErrors) > 0 {
+				for _, want := range tc.wantErrors {
+					if err == nil || !strings.Contains(err.Error(), want) {
+						t.Errorf("want %q in %v", want, err)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if f := c.Files; f.SyncRestoreGuard != tc.mode || f.SyncLineageDir != tc.dir || f.SyncRestoreGuardConfigMap != tc.configMap {
+				t.Fatalf("got %q %q %q", f.SyncRestoreGuard, f.SyncLineageDir, f.SyncRestoreGuardConfigMap)
+			}
+		})
+	}
+}
+
+// The channel to Hearth Mail: its listener and key together or not at
+// all, the key long enough, and never the public listener's address.
+func TestMailChannel(t *testing.T) {
+	m := base()
+	c, err := load(env(m), files(key))
+	if err != nil || c.MailChannel.Enabled() {
+		t.Fatalf("unset: %+v %v", c.MailChannel, err)
+	}
+	long := strings.Repeat("k", 32)
+	sec := map[string]string{"/k": key["/k"], "/mk": long + "\n", "/short": strings.Repeat("k", 31), "/empty": "\n"}
+	set := func() map[string]string {
+		mm := base()
+		mm["INTERNAL_LISTEN"], mm["MAIL_SERVICE_KEY_FILE"] = "172.31.187.2:8081", "/mk"
+		return mm
+	}
+	if c, err = load(env(set()), files(sec)); err != nil || c.MailChannel != (MailChannel{Listen: "172.31.187.2:8081", Key: long}) {
+		t.Fatalf("set: %+v %v", c.MailChannel, err)
+	}
+	for name, tc := range map[string]struct {
+		change func(map[string]string)
+		says   string
+	}{
+		"no key":          {func(m map[string]string) { delete(m, "MAIL_SERVICE_KEY_FILE") }, "INTERNAL_LISTEN is set without MAIL_SERVICE_KEY_FILE"},
+		"no listener":     {func(m map[string]string) { delete(m, "INTERNAL_LISTEN") }, "MAIL_SERVICE_KEY_FILE is set without INTERNAL_LISTEN"},
+		"short key":       {func(m map[string]string) { m["MAIL_SERVICE_KEY_FILE"] = "/short" }, "shorter than 32"},
+		"empty key":       {func(m map[string]string) { m["MAIL_SERVICE_KEY_FILE"] = "/empty" }, "MAIL_SERVICE_KEY_FILE"},
+		"missing file":    {func(m map[string]string) { m["MAIL_SERVICE_KEY_FILE"] = "/none" }, "MAIL_SERVICE_KEY_FILE"},
+		"not an address":  {func(m map[string]string) { m["INTERNAL_LISTEN"] = "8081" }, "INTERNAL_LISTEN must be"},
+		"public listener": {func(m map[string]string) { m["LISTEN"], m["INTERNAL_LISTEN"] = "10.0.0.2:8080", "10.0.0.2:8080" }, "address of its own"},
+		"metrics listener": {func(m map[string]string) {
+			m["METRICS_LISTEN"], m["INTERNAL_LISTEN"] = "10.0.0.2:9090", "10.0.0.2:9090"
+		}, "address of its own"},
+		// All interfaces, however written, and a name: refused, never served quietly.
+		"no host":     {func(m map[string]string) { m["INTERNAL_LISTEN"] = ":8081" }, "not a name and not all interfaces"},
+		"any IPv4":    {func(m map[string]string) { m["INTERNAL_LISTEN"] = "0.0.0.0:8081" }, "not a name and not all interfaces"},
+		"any IPv6":    {func(m map[string]string) { m["INTERNAL_LISTEN"] = "[::]:8081" }, "not a name and not all interfaces"},
+		"any, mapped": {func(m map[string]string) { m["INTERNAL_LISTEN"] = "[::ffff:0.0.0.0]:8081" }, "not a name and not all interfaces"},
+		"any, zoned":  {func(m map[string]string) { m["INTERNAL_LISTEN"] = "[::%eth0]:8081" }, "not a name and not all interfaces"},
+		"a host name": {func(m map[string]string) { m["INTERNAL_LISTEN"] = "hearth:8081" }, "not a name and not all interfaces"},
+	} {
+		mm := set()
+		tc.change(mm)
+		if _, err := load(env(mm), files(sec)); err == nil || !strings.Contains(err.Error(), tc.says) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		// The key itself is never in a message.
+		if _, err := load(env(mm), files(sec)); err != nil && strings.Contains(err.Error(), "kkkk") {
+			t.Fatalf("%s: the key is in the message: %v", name, err)
+		}
+	}
+}
+
+// SCRATCH_DIR is swept of "hearth-*" at each start, so it is refused when
+// it is a data folder, inside one or holds one; a folder apart is taken.
+func TestScratchDirApartFromData(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{"files", "files/tmp", "lineage", "scratch", "backups"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := func(p string) string { return filepath.Join(root, p) }
+	for _, c := range []struct {
+		scratch, refused string
+	}{
+		{at("files"), "STORAGE_DIR"},
+		{at("files/tmp"), "STORAGE_DIR"},
+		{root, "STORAGE_DIR"},
+		{at("lineage"), "SYNC_LINEAGE_DIR"},
+		{at("backups"), "BACKUP_LOCAL_ROOTS[0]"},
+		{at("scratch"), ""},
+		{"scratch", "absolute"},
+	} {
+		m := base()
+		m["STORAGE_DIR"], m["SYNC_LINEAGE_DIR"], m["BACKUP_LOCAL_ROOTS"] = at("files"), at("lineage"), at("backups")
+		m["SCRATCH_DIR"] = c.scratch
+		_, err := load(env(m), files(key))
+		switch {
+		case c.refused == "" && err != nil:
+			t.Errorf("%s refused: %v", c.scratch, err)
+		case c.refused != "" && (err == nil || !strings.Contains(err.Error(), c.refused)):
+			t.Errorf("%s: want refused naming %s, got %v", c.scratch, c.refused, err)
+		}
 	}
 }

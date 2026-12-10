@@ -24,16 +24,20 @@ Open Spaces from the launcher. The page lists Your spaces; the
 navigation lists them too, with Approvals for anything waiting for you.
 Search in the header finds spaces by name.
 
-Inside a space, the navigation has Home, its libraries, Pages, News,
-Wiki, its lists and forms, Members, and for managers Contents and
-Settings. All spaces takes you back to the list.
+Inside a space, the navigation has Home; Files, with the space's
+libraries; Pages, News and Wiki; Tables, with its lists; Forms; and
+Members, with Team in a team's space. At its foot are Contents, Settings for managers, and All spaces,
+which takes you back to the list.
 
 ## Creating a space
 
-1. In Spaces, click New space.
+1. In Spaces, click New space. In no space yet, open Files, choose
+   Spaces and click New space there.
 2. Type a Name and, if you like, a Description.
-3. Under Design, choose Topic, Showcase or Blank. The design sets out
-   the first home page; you can change it later.
+3. Under Design, choose what it is for: Club, Family, Project or Class
+   make the lists, wiki pages and home page that use needs (what is new,
+   what is coming up, what is to do, the latest files). Topic, Showcase
+   and Blank set out a plain first home page. You can change it later.
 4. Tick Everyone may read it (not guests) for an intranet-style space.
    Leave it off to choose readers yourself.
 5. Click Create.
@@ -44,7 +48,8 @@ You manage the space you made.
 
 ## Managing members and access
 
-Members lists who is in and their role:
+Members lists the people in the space, each with their role, and under
+Access through the teams and groups that let them in:
 
 - Can view: read pages, open files and lists.
 - Can edit: also change files, pages and items.
@@ -59,10 +64,16 @@ use the space's permissions unless they are given their own.
 Managers open Settings in the space's navigation:
 
 - Title and description.
+- Set up for: Club, Family, Project or Class adds that use's lists and
+  wiki pages and gives the space a new home page. Useful for a team's
+  space, which starts plain.
 - Sharing: Members who can edit may share lets editors share the
   space's files with others. Managers always may.
 - Pages: Pages and news need an owner's approval before they are
   published.
+- Comments: who may comment under pages, news and wiki pages (Everyone
+  who can view, Members, or Off), and Moderation (Organisation setting,
+  On or Off). See [Commenting](#commenting).
 - Hub: This space is a hub, or Joined hub to join another hub. Spaces
   that join a hub show its links, and the hub's news gathers theirs.
 - Navigation: links shown in the space's navigation. Click Add link,
@@ -75,8 +86,20 @@ Click Save.
 
 ## Adding libraries, pages and lists
 
-Managers open Contents and choose New page, New library or New list.
-Editors can make pages.
+Contents lists everything in the space. Click New there and choose
+Page, News post, Wiki page, Document library or List. Editors can make
+pages, news posts and wiki pages; libraries and lists are for managers.
+
+When a space has no library, table or form yet, managers see New
+library, New table or New form in the navigation; each opens
+Contents.
+
+To make a list:
+
+1. In Contents, click New, then List.
+2. Type a Name and choose a Template: Blank list, Tasks, Issue tracker,
+   Links, Contacts, Events or Form.
+3. Click Create. The list opens.
 
 ## Working with document libraries
 
@@ -95,7 +118,9 @@ In a library you can:
   view);
 - Check out a file so nobody else changes it while you work, then Check
   in with a comment, or Discard check-out;
-- set Alert me to No alerts, Alert me at once or Daily summary.
+- click the bell beside the library's name and choose Alert me at
+  once, Daily summary or No alerts. The bell is filled while an alert is
+  on. Lists have the same bell.
 
 Library settings, for managers, include Retention (days), which keeps
 deleted files and old versions for that long, and New and changed items
@@ -109,7 +134,7 @@ need approval.
 1. Click New page under Pages (or New news post under News).
 2. Give it a title and click Add a block to add text, a picture from
    one of the space's libraries, quick links, an embed, a library, a
-   list, news, people, or a calendar's next events.
+   list, news, people, a calendar's next events, or a form.
 3. Arrange blocks in full width, two-thirds or one-third columns.
 4. Click Save as draft to keep working. Only editors see drafts.
 5. Click Publish to make it visible to readers. When the space needs
@@ -123,14 +148,129 @@ in the space.
 
 > Note: Embeds show only pages from sites your administrator allows.
 
+A Form block shows one of your forms (see [Forms](forms.md)) on the page,
+where readers answer it without leaving the page. Choose the form under
+Form in the block's settings. Who may answer is the form's own setting:
+a reader it is not for reads why in its place. On a published page the
+block is a link that opens the form.
+
+## Commenting
+
+Pages, news posts and wiki pages have comments under them, unless the
+space's managers turned them off. A space's home page and wiki templates
+have none.
+
+1. Type in Add a comment and select Post. Type @ and the first letters
+   of a name to mention someone; only people who can see the page are
+   offered, and they are told under the bell, on their phones and by
+   mail.
+2. Select Reply under a comment to answer it. Replies stay under the
+   comment they answer.
+3. Select React to add a reaction; select a reaction again to take it
+   back.
+4. Open More on your own comment to edit or delete it. Managers can
+   delete any comment.
+
+New comments appear while the page is open. News cards show how many
+comments a post has. Pages published to the web never show comments.
+
+When moderation is on, a comment may be held for review: it shows Held
+for review to you and the space's managers until a manager approves it,
+from the comment itself or from Approvals. A comment that is refused is
+not posted, and a short reason says why.
+
 ## Using the wiki
 
 Wiki pages form a tree. Click New wiki page, choose where it goes (Top
-level or under another page) and write in Markdown.
+level or under another page) and, if you like, a Template: Meeting
+notes, Decision, How-to, Project brief, or one of the space's own
+templates. Write in Markdown.
 
 Link to another wiki page by its title in double brackets, such as
 `[[Onboarding]]`. Linked from lists the pages that link to the one you
-are reading.
+are reading, and Subpages the pages under it.
+
+- Order: on a computer, drag a page in the tree above or below another,
+  or onto it to put it underneath. On a phone, open the page, choose
+  More, then Move, and pick Under and Place.
+- Find a page: type in the field above the tree.
+- Emoji: More, then Add emoji.
+- Templates: More, then Template makes the page one. Templates are
+  listed at the foot of the tree, for editors only.
+- Download: More, then Download PDF or Download Markdown, with the
+  subpages if the page has any.
+- Trash: deleting a page moves it, and the pages under it, to the
+  Trash at the foot of the tree. Restore brings them back. After 30
+  days they are deleted for good; managers can delete them sooner.
+
+## Publishing to the web
+
+You can give anyone a link to read a whole space, its wiki, or one page
+with the pages under it. They need no account, and they can read but not
+change anything.
+
+1. For a page: open it, choose More, then Publish to web (on other pages,
+   the globe button). For the whole space or its wiki: Settings, then
+   Publish space or Publish wiki.
+2. For the whole space, choose what to include:
+   - Pages and wiki: always included.
+   - News: on unless you turn it off.
+   - Files: off unless you turn it on. Then pick one folder of the
+     space's Documents (or the whole library); readers can open and
+     download the files in it, and nothing outside it.
+   - One switch for each table the space's Home shows (Events, To do
+     and so on): off unless you turn it on.
+3. Add a Password and an end date (Ends) if you like.
+4. Click Create link and copy the link.
+
+The link opens the space as its members see it, with the same side
+menu, header and pages, and without anything a reader cannot use.
+
+![A published space as a reader sees it.](../images/spaces-published.png)
+
+- The side menu shows the space's name, then Home, Files, Pages and
+  Tables. Files holds the folder you included. Pages holds Pages, News
+  and Wiki. Tables holds each table you included. News, Files and
+  Tables are there only when you included them.
+- The header shows the space's name and a search of the published
+  pages.
+- Home is laid out as in the space: news as cards with their pictures,
+  then the tables and the shared folder's latest files you included.
+- Pages lists the published pages. News shows the posts as cards. Wiki
+  shows the tree of pages beside the open page.
+- A page shows its title, the day it was published, and its text beside
+  its pictures. It does not show who wrote it, its versions or its
+  comments.
+- A table shows the rows of its default view, at most the first 500.
+  Columns that hold people, email addresses, phone numbers, lookups and
+  calculated values are left out.
+- Files lists the folder you included. Clicking a file downloads it.
+
+On a phone, the side menu opens from the button beside the space's name,
+and search from the magnifier. The pages follow the reader's light or
+dark setting. A reader never meets an Edit button or a comment box.
+
+Every link stays on the public pages, except Sign in. On a whole
+space's link, Sign in is beside the search (on a phone, at the foot of
+the side menu). It opens the same page, news post, wiki page, folder or
+table in the space itself, after signing in. A wiki's or a page's link
+has no Sign in.
+
+The link shows only published pages. Drafts, templates, pages in the
+trash and pages with permissions of their own are never shown, and
+neither are calendars, people or embedded pages. Libraries, tables and
+items with permissions of their own are never shown, even if included.
+A wiki's or a page's link shows its pages and their pictures only: the
+tree of pages beside the open page, and no side menu.
+
+To change what a space's link includes, use the same switches beside the
+link under Published to the web in Settings; the link stays the same.
+
+To stop a link, click Take down beside it, in the same dialog or under
+Published to the web in Settings, which lists every link of the space.
+
+> Note: Managers can publish. People who can edit can publish when the
+> space lets members share. Your organisation may turn publishing off.
 
 ## Using lists and forms
 
@@ -140,8 +280,11 @@ links, email, phone, ratings and calculated columns. Lists work like
 [Tables](tables.md), with views, versions of every item and optional
 approval.
 
-A list can also be a form. In List settings, tick Anyone who can read
-the list may add items so that readers can fill it in. Set Items people
+A list can also be a form. A list made with the Form template is listed
+under Forms and starts ready to fill in: readers may add items and each
+person sees only their own answers. For any other list, open List
+settings and tick Anyone who can read the list may add items so that
+readers can fill it in. Set Items people
 may read, or Items people may edit, to Only their own so that each
 person sees or changes only their own answers. The Thank-you message is
 shown after someone sends the form.
@@ -164,5 +307,5 @@ with a comment if they like. Reminders go out on the due date.
 ## Searching a space
 
 The search box in a space looks through its pages, list items and file
-names. The header's search also finds published pages and list items in
+names. On a phone, tap the magnifier beside the space's name. The header's search also finds published pages and list items in
 every space you can read.

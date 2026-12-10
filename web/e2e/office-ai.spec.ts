@@ -236,6 +236,48 @@ test('AI Tools: a quick action offered first, accepted as a tracked change; the 
   onlyOurs(seen, baseURL!)
 })
 
+// The chat beside a document that lies under the notebooks (a page's
+// _resources): the page sends the open file's id with its text, and the
+// Copilot leaves the text out while the person keeps it out of their
+// notes (Settings, Copilot, Uses); switched on again, the chat has it.
+test('AI Tools chat: a document under the notebooks is not read with Notes off', async ({ page, baseURL }, info) => {
+  test.skip(!standIn, 'needs the stand-in model (E2E_COPILOT_STANDIN=1): its answer says what it was given')
+  await assistantOn(baseURL!, 'standin')
+  const who = unique(info, 'onb')
+  await makeUser(baseURL!, who)
+  const api = await session(baseURL!, who)
+  await api.json('POST', '/files/folder', { path: '/Notebooks' })
+  await api.json('POST', '/files/folder', { path: '/Notebooks/_resources' })
+  const doc = await api.json('POST', '/office/new', { folder: '/Notebooks/_resources', kind: 'document', name: 'Minutes' })
+  await signIn(page, who, password)
+  await signedIn(page)
+  const { ed } = await openDoc(page, doc.id)
+  // The chat reads the text as it is in the editor, not as saved, so
+  // nothing waits for a save here.
+  await typeIn(page, 'The aardvark minutes of the garden club.')
+  await tab(ed, 'AI Tools')
+  await button(ed, 'Summarise')
+  const p = await panelOf(page, 'hearth-ai')
+  await p.getByRole('tab', { name: 'Chat' }).click()
+  const ask = async (q: string) => {
+    await p.getByPlaceholder('Ask about this document').fill(q)
+    await p.getByRole('button', { name: 'Send' }).click()
+    const a = p.locator('.turn-a .answer').last()
+    await expect(a).not.toBeEmpty({ timeout: 90_000 })
+    await expect(p.locator('.turn-a').last().getByRole('button', { name: 'Insert' })).toBeVisible({ timeout: 90_000 })
+    return a
+  }
+  await api.json('PUT', '/me/copilot', { notes: false })
+  const off = await ask('Tell me how it starts.')
+  await expect(off).not.toContainText('aardvark')
+  await expect(off).not.toContainText('The document begins')
+  await shot(page, info, 'office-ai-chat-notes-off')
+  await api.json('PUT', '/me/copilot', { notes: true })
+  const on = await ask('Tell me how it starts.')
+  await expect(on).toContainText('The document begins: The aardvark minutes of the garden club.')
+  await shot(page, info, 'office-ai-chat-notes-on')
+})
+
 test('Thesaurus: synonyms from the server\'s own data, put in place of the word', async ({ page, baseURL }, info) => {
   const { who, api, doc } = await newDoc(baseURL!, info, 'oth', 'Words')
   await signIn(page, who, password)
@@ -342,6 +384,10 @@ test('Highlight code, QR Code Generator and Date picker open and call nothing ou
   await page.waitForTimeout(2000)
   await shot(page, info, 'office-ai-highlightcode')
   await ed.locator('.asc-window button, .modal-dlg button, button', { hasText: /^\s*Cancel\s*$/ }).last().click()
+  // The editor's modal mask stays over the page for a moment after the
+  // dialog closes (200 to 400 ms on the x86 test machine): a right-click
+  // then lands on the mask and opens no menu, so wait for it to go.
+  await expect(ed.locator('.modals-mask:visible')).toHaveCount(0)
   await page.keyboard.press('Control+End')
   await page.keyboard.press('Shift+Home')
   // QR codes: a background add-in with its own entry in the right-click

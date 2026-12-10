@@ -7,6 +7,7 @@ old builds it still accepts, and sends push notifications.
 This page covers:
 
 - the Get the apps page and the releases folder;
+- problem reports sent from the apps;
 - signing the contacts and calendars profile;
 - refusing old builds;
 - how long the apps stay signed in;
@@ -65,6 +66,19 @@ Hearth reads it again when it changes.
 
 > Note: Without `APP_RELEASES_DIR`, the page shows no builds.
 
+## Reading problem reports
+
+When something fails in an app, the person can send a problem report
+from the app. It holds what they wrote and what the app adds: the kind
+of error and its code, never a file's name or content.
+
+Administration > Problem reports lists the reports, newest first, with
+who sent each, when, and the app's platform, version, build and device.
+
+- Delete removes a report once it is dealt with.
+
+> Note: Hearth deletes reports after 30 days.
+
 ## Signing the contacts and calendars profile
 
 On an iPhone, iPad or Mac, the Hearth app adds the device's own
@@ -74,7 +88,8 @@ with the certificate's name. Both install the same accounts.
 
 A small service of its own, hearth-signer, signs the profile, so Hearth
 never holds the signing key. It signs only a profile that adds Contacts
-and Calendar accounts for your server over https, and nothing else.
+and Calendar accounts for your server and mail accounts on your Hearth
+Mail server, over https, and nothing else.
 
 Administration > Profile signing shows what the signer has and lets you
 choose what signs:
@@ -90,8 +105,13 @@ choose what signs:
   copy. Remove forgets it and the server certificate signs again.
 - Unsigned: profiles are not signed.
 
-> Note: When the chosen certificate cannot sign, or no signer is set up,
-> the profile is served unsigned.
+> Note: When the chosen certificate cannot sign, when Unsigned is chosen,
+> or when no signer is set up, the profile is served unsigned.
+
+When the signer is set up but refuses the profile or does not answer,
+the download fails with "The profile could not be signed", and the
+reason is in Hearth's log. The profile is never served unsigned then.
+Fix the signer, and the person selects Add again.
 
 ### Running the signer
 
@@ -111,6 +131,7 @@ Then add it to the compose file:
     image: hearth-signer
     environment:
       SIGNER_DOMAIN: cloud.example.com
+      SIGNER_MAIL_HOST: mail.example.com
       SIGNER_SECRET_FILE: /run/secrets/signer-secret
       SIGNER_STATE_DIR: /state
       SIGNER_CERT_FILE: /cert/fullchain.pem
@@ -134,6 +155,7 @@ The signer's settings:
 | Setting | Meaning |
 | --- | --- |
 | SIGNER_DOMAIN | Your server's host name (required) |
+| SIGNER_MAIL_HOST | Your Hearth Mail server's host name, such as `mail.example.com`. Needed when profiles carry mail; without it, those downloads fail |
 | SIGNER_SECRET_FILE | The shared secret, 32 characters or more (required) |
 | SIGNER_STATE_DIR | Where the choice and an uploaded certificate are kept (required) |
 | SIGNER_LISTEN | Where it listens (default `:8090`) |
@@ -187,6 +209,13 @@ The apps stay signed in while they are used. An app's sign-in ends only:
 
 Each app shows in the person's Sessions list.
 
+Hearth Talk, the separate chat and calls app, is signed in by the Hearth
+app on the same phone: the person signs in once. Talk's sign-in shows in
+the Sessions list as its own row, marked as Talk's. Signing the Hearth app
+out, or ending its session from the list, also signs Talk out; signing
+Talk out leaves the Hearth app signed in. Each hand-off is in the audit
+log.
+
 ## Sending push notifications
 
 Notifications reach phones as push notifications, sent straight from
@@ -205,6 +234,16 @@ PUSH_APNS_TEAM_ID: TEAM123456
 PUSH_APNS_TOPIC: org.example.hearth
 ```
 
+To make Talk's calls ring a closed iPhone, also set Hearth Talk's VoIP
+topic (its bundle ID followed by `.voip`):
+
+```yaml
+PUSH_APNS_VOIP_TOPIC: org.example.hearth.talk.voip
+```
+
+A call push carries the chat, the call and the caller's name, never a
+key: the app opens the call's key from the chat itself.
+
 ### Configuring push for Android (Firebase Cloud Messaging)
 
 Set:
@@ -214,7 +253,8 @@ PUSH_FCM_SERVICE_ACCOUNT_FILE: /run/hearth/fcm-service-account.json
 ```
 
 The file is a Google service account's JSON key for the Firebase project
-the Android app belongs to.
+the Android apps belong to. Calls reach Hearth Talk on Android as
+high-priority data messages through the same key.
 
 > Note: Push works only for app builds made for the same Apple team and
 > Firebase project as these keys. To check it, a signed-in app can ask

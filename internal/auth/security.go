@@ -2,9 +2,11 @@ package auth
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base32"
+	"encoding/binary"
 	"strings"
 	"time"
 
@@ -141,11 +143,45 @@ func (s *Service) DisableTOTP(ctx context.Context, userID int64) error {
 
 // -------------------------------------------------------- backup codes --
 
-const backupCodeCount = 10
+// Backup codes are second factors kept for the day the phone is lost.
+// Ten of them, each 80 random bits shown as xxxx-xxxx-xxxx-xxxx, kept
+// only as an HMAC-SHA-256 under a key derived from the master key, with
+// the account's id in the message (backup_codes.version 2): a copy of
+// the database alone neither shows a code nor lets one be searched for,
+// and the same code on two accounts has two hashes.
+//
+// Codes made before 2026-12-04 were 50 bits kept as a bare SHA-256
+// (version 1), which a database copy gave up to an offline search in
+// hours. They keep working until used or replaced: the row's version
+// says which rule it was made by, and a typed code is checked against a
+// row only by that rule (UseBackupCode).
+const (
+	backupCodeCount = 10
+	// backupCodeBytes random bytes make a code: 10 bytes, 16 letters.
+	backupCodeBytes = 10
+)
 
-func backupHash(code string) []byte {
+// backupHashV1 is the hash of the codes made before 2026-12-04.
+func backupHashV1(code string) []byte {
 	sum := sha256.Sum256([]byte(normalizeCode(code)))
 	return sum[:]
+}
+
+// backupHash is a code's hash as it is kept now (version 2).
+func (s *Service) backupHash(userID int64, code string) []byte {
+	m := hmac.New(sha256.New, s.backupKey)
+	var id [8]byte
+	binary.BigEndian.PutUint64(id[:], uint64(userID))
+	m.Write(id[:])
+	m.Write([]byte(normalizeCode(code)))
+	return m.Sum(nil)
+}
+
+// useBackupCode uses up the account's unused code that was typed, if it
+// is one: true when it was.
+func (s *Service) useBackupCode(ctx context.Context, userID int64, code string) (bool, error) {
+	n, err := store.New(s.pool).UseBackupCode(ctx, store.UseBackupCodeParams{UserID: userID, HashV1: backupHashV1(code), HashV2: s.backupHash(userID, code)})
+	return n > 0, err
 }
 
 // BackupCodeStatus is how many backup codes are left.
@@ -166,20 +202,20 @@ func (s *Service) ensureBackupCodes(ctx context.Context, q *store.Queries, userI
 	if err != nil || c.Total > 0 {
 		return nil, err
 	}
-	return replaceBackupCodes(ctx, q, userID)
+	return s.replaceBackupCodes(ctx, q, userID)
 }
 
-// replaceBackupCodes throws away old codes and makes ten new ones, each 50
-// random bits shown as xxxxx-xxxxx.
-func replaceBackupCodes(ctx context.Context, q *store.Queries, userID int64) ([]string, error) {
+// replaceBackupCodes throws away old codes (of either version) and makes
+// ten new ones.
+func (s *Service) replaceBackupCodes(ctx context.Context, q *store.Queries, userID int64) ([]string, error) {
 	if err := q.DeleteBackupCodes(ctx, userID); err != nil {
 		return nil, err
 	}
 	codes := make([]string, backupCodeCount)
 	for i := range codes {
-		raw := randomCode(7)[:10]
-		codes[i] = group(raw, 5)
-		if err := q.InsertBackupCode(ctx, store.InsertBackupCodeParams{UserID: userID, CodeHash: backupHash(raw)}); err != nil {
+		raw := randomCode(backupCodeBytes)
+		codes[i] = group(raw, 4)
+		if err := q.InsertBackupCode(ctx, store.InsertBackupCodeParams{UserID: userID, CodeHash: s.backupHash(userID, raw)}); err != nil {
 			return nil, err
 		}
 	}
@@ -195,7 +231,7 @@ func (s *Service) RegenerateBackupCodes(ctx context.Context, userID int64) ([]st
 	}
 	var codes []string
 	err = s.inTx(ctx, func(q *store.Queries) error {
-		if codes, err = replaceBackupCodes(ctx, q, userID); err != nil {
+		if codes, err = s.replaceBackupCodes(ctx, q, userID); err != nil {
 			return err
 		}
 		return audit.Record(ctx, q, actorOf(row), audit.BackupCodesMade, target(row), nil)
@@ -207,11 +243,22 @@ func (s *Service) RegenerateBackupCodes(ctx context.Context, userID int64) ([]st
 
 // AppPassword is one device's password, as listed (never the secret).
 type AppPassword struct {
-	ID         int64      `json:"id"`
-	Name       string     `json:"name"`
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// Scope is what it opens (scope.go): dav (files, calendars and
+	// contacts) or mail (a mail program, with calendars and contacts).
+	Scope string `json:"scope" enum:"dav,mail"`
+	// Mailbox is the address of the one mailbox a Mail password opens;
+	// empty for one that opens every mailbox the person owns.
+	Mailbox    string     `json:"mailbox,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 	LastUsedIP string     `json:"lastUsedIp"`
+}
+
+// appPasswordOf is a stored app password as it is listed.
+func appPasswordOf(r store.AppPassword) AppPassword {
+	return AppPassword{ID: r.ID, Name: r.Name, Scope: r.Scope, CreatedAt: r.CreatedAt, LastUsedAt: r.LastUsedAt, LastUsedIP: r.LastUsedIp}
 }
 
 // ListAppPasswords lists a person's app passwords.
@@ -222,7 +269,7 @@ func (s *Service) ListAppPasswords(ctx context.Context, userID int64) ([]AppPass
 	}
 	out := make([]AppPassword, len(rows))
 	for i, r := range rows {
-		out[i] = AppPassword{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt, LastUsedAt: r.LastUsedAt, LastUsedIP: r.LastUsedIp}
+		out[i] = AppPassword{ID: r.ID, Name: r.Name, Scope: r.Scope, Mailbox: r.Mailbox, CreatedAt: r.CreatedAt, LastUsedAt: r.LastUsedAt, LastUsedIP: r.LastUsedIp}
 	}
 	return out, nil
 }
@@ -238,30 +285,74 @@ func (s *Service) GetAppPassword(ctx context.Context, userID, id int64) (AppPass
 	if err != nil {
 		return AppPassword{}, err
 	}
-	return AppPassword{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt, LastUsedAt: r.LastUsedAt, LastUsedIP: r.LastUsedIp}, nil
+	return appPasswordOf(r), nil
 }
 
 // CreateAppPassword makes an app password for a device and returns it with
 // its secret, which is shown this once: 125 random bits as five groups of
-// five letters and digits, easy to type into a phone.
-func (s *Service) CreateAppPassword(ctx context.Context, userID int64, name string) (AppPassword, string, error) {
+// five letters and digits, easy to type into a phone. scope is what it
+// opens (ScopeDAV or ScopeMail, scope.go), fixed for its life.
+func (s *Service) CreateAppPassword(ctx context.Context, userID int64, name, scope string) (AppPassword, string, error) {
+	return s.CreateAppPasswordFor(ctx, userID, name, scope, "")
+}
+
+// errGuestCodesOnly refuses a guest a passkey or an app password: a
+// guest's one way in is the code mailed to their address (AGENTS.md,
+// Sharing), checked here, where every route that makes either ends up
+// (Settings, the phone profile, the app's system accounts, the sync
+// apps' login flow).
+var errGuestCodesOnly = fault.New(403, "guest_codes_only", "Guests sign in with a code mailed to them")
+
+// errNotOwnMailbox refuses a Mail password for a mailbox that is not one
+// assigned to the person.
+var errNotOwnMailbox = fault.Invalid("mailbox", "Choose one of your mailboxes")
+
+// CreateAppPasswordFor is CreateAppPassword for one mailbox: with mailbox
+// (the address of a mailbox assigned to the person) the Mail password
+// opens that mailbox only, for a mail program that should reach no other;
+// with none it opens every mailbox they own. Only a Mail password can be
+// bound.
+func (s *Service) CreateAppPasswordFor(ctx context.Context, userID int64, name, scope, mailbox string) (AppPassword, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len([]rune(name)) > 64 {
 		return AppPassword{}, "", fault.Invalid("name", "Use 1 to 64 characters")
+	}
+	if scope != ScopeDAV && scope != ScopeMail {
+		return AppPassword{}, "", errScope
 	}
 	row, err := s.user(ctx, userID)
 	if err != nil {
 		return AppPassword{}, "", err
 	}
+	if row.Kind == "guest" {
+		return AppPassword{}, "", errGuestCodesOnly
+	}
 	secret := group(randomCode(16)[:25], 5)
 	var out AppPassword
 	err = s.inTx(ctx, func(q *store.Queries) error {
-		ap, err := q.CreateAppPassword(ctx, store.CreateAppPasswordParams{UserID: userID, Name: name, TokenHash: appPasswordHash(secret)})
+		var mailboxID *int64
+		details := map[string]any{"name": name, "scope": scope}
+		if mailbox = strings.ToLower(strings.TrimSpace(mailbox)); mailbox != "" {
+			if scope != ScopeMail {
+				return errNotOwnMailbox
+			}
+			m, err := q.ProvisionedByAddress(ctx, mailbox)
+			if db.NotFound(err) || err == nil && (m.UserID == nil || *m.UserID != userID || m.DeleteAt != nil) {
+				return errNotOwnMailbox
+			}
+			if err != nil {
+				return err
+			}
+			mailboxID, details["mailbox"] = &m.ID, mailbox
+		}
+		ap, err := q.CreateAppPassword(ctx, store.CreateAppPasswordParams{UserID: userID, Name: name, TokenHash: appPasswordHash(secret), Scope: scope, MailboxID: mailboxID})
 		if err != nil {
 			return err
 		}
-		out = AppPassword{ID: ap.ID, Name: ap.Name, CreatedAt: ap.CreatedAt}
-		return audit.Record(ctx, q, actorOf(row), audit.AppPasswordMade, target(row), map[string]any{"name": name})
+		out = appPasswordOf(ap)
+		out.Mailbox = mailbox
+		details["id"] = ap.ID // profiles' passwords share a name; the id tells them apart
+		return audit.Record(ctx, q, actorOf(row), audit.AppPasswordMade, target(row), details)
 	})
 	if err != nil {
 		return AppPassword{}, "", err
@@ -284,7 +375,9 @@ func (s *Service) RevokeAppPassword(ctx context.Context, userID, id int64) error
 		if err != nil {
 			return err
 		}
-		return audit.Record(ctx, q, actorOf(row), audit.AppPasswordGone, target(row), map[string]any{"name": name})
+		// The id as well as the name: a phone profile's passwords all share
+		// one name, and only the id tells which one went.
+		return audit.Record(ctx, q, actorOf(row), audit.AppPasswordGone, target(row), map[string]any{"name": name, "id": id})
 	})
 }
 
@@ -301,6 +394,12 @@ type SessionInfo struct {
 	Method    string    `json:"method"`
 	// App: a phone app's sign-in, which lasts while it is used.
 	App bool `json:"app"`
+	// Client, Device and From: an app's sign-in handed off by the Hearth
+	// app (handoff.go): which app ("talk"), the device's name, and the id
+	// of the session it came from, which ends it when it ends.
+	Client string `json:"client,omitempty"`
+	Device string `json:"device,omitempty"`
+	From   string `json:"from,omitempty"`
 }
 
 // ListSessions lists a person's signed-in browsers.
@@ -314,8 +413,12 @@ func (s *Service) ListSessions(ctx context.Context, current *session.Session) ([
 		if x.State != session.Full {
 			continue
 		}
-		out = append(out, SessionInfo{ID: x.ID, Current: x.ID == current.ID, CreatedAt: x.CreatedAt, LastSeen: x.LastSeen,
-			IP: x.IP, UserAgent: x.UserAgent, Method: x.Method, App: x.App})
+		info := SessionInfo{ID: x.ID, Current: x.ID == current.ID, CreatedAt: x.CreatedAt, LastSeen: x.LastSeen,
+			IP: x.IP, UserAgent: x.UserAgent, Method: x.Method, App: x.App}
+		if x.App && x.Parent != "" {
+			info.Client, info.Device, info.From = x.Client, x.Device, x.Parent
+		}
+		out = append(out, info)
 	}
 	return out, nil
 }

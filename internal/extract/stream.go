@@ -76,6 +76,12 @@ type StreamOptions struct {
 	// index waits there while the server is busy (the backlog's rule).
 	// An error ends the reading with it. nil: nothing.
 	Between func(ctx context.Context) error
+	// Page, when set, is handed each page with text (tidied) as it is
+	// read, instead of the text being gathered into Doc.Text: a reader
+	// that stores a book as it goes holds one part of it at a time,
+	// whatever its length. An error ends the reading with it. MaxChars
+	// does not apply.
+	Page func(page int, text string) error
 }
 
 // ReadPDF is a PDF's text, read page by page from src, and its page
@@ -86,6 +92,7 @@ func (x *Extractor) ReadPDF(ctx context.Context, src Source, o StreamOptions) (D
 		return Doc{}, ErrUnsupported
 	}
 	var b strings.Builder
+	var pageErr error
 	next, total, full := 1, 0, false
 	counted := &countedSource{Source: src}
 	for {
@@ -98,7 +105,11 @@ func (x *Extractor) ReadPDF(ctx context.Context, src Source, o StreamOptions) (D
 				upTo = counted.read.Load() + pdfRoundBytes
 			}
 			next = p + 1
-			if t := tidy(text); t != "" {
+			if t := tidy(text); t != "" && o.Page != nil {
+				if pageErr = o.Page(p, t); pageErr != nil {
+					return false
+				}
+			} else if t != "" {
 				b.WriteString("--- Page " + strconv.Itoa(p) + " ---\n")
 				b.WriteString(t)
 				b.WriteString("\n\n")
@@ -109,6 +120,9 @@ func (x *Extractor) ReadPDF(ctx context.Context, src Source, o StreamOptions) (D
 			}
 			return time.Now().Before(until) && counted.read.Load() < upTo
 		})
+		if err == nil {
+			err = pageErr
+		}
 		if err != nil {
 			return Doc{}, err
 		}

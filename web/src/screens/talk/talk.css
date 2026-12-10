@@ -29,12 +29,32 @@
 .talk-row-top .icon { flex: none; color: var(--favourite); }
 .talk-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-300); font-weight: 600; }
 .talk-row-time { flex: none; font-size: var(--font-size-200); color: var(--muted); }
+/* The list search's message matches (Standard chats, from the server). */
+.talk-found-msgs { display: flex; flex-direction: column; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+.talk-found-h { margin: 8px 16px 4px; font-size: var(--font-size-200); font-weight: 600; color: var(--muted); }
+.talk-found-msg { display: flex; flex-direction: column; gap: 2px; padding: 8px 16px; min-height: 44px; color: var(--text); text-decoration: none; }
+.talk-found-msg:hover { background: var(--surface-2); }
+.talk-found-snip { font-size: var(--font-size-200); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk-found-snip mark { background: none; color: var(--text); font-weight: 600; }
+/* A Standard room's mark (the server can read it): an open lock in the
+   muted colour, after the name in the list and the chat's header. */
+.talk-kind-mark { display: inline-flex; flex: none; color: var(--muted); }
+.talk-row-top .talk-kind-mark .icon { color: var(--muted); }
+.talk-room-title h1 .talk-kind-mark { margin-left: 4px; vertical-align: -2px; }
+/* A new room's kind: its label over the segmented choice. */
+.talk-kind-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-size-200); color: var(--muted); }
+.talk-kind-field .segmented { align-self: flex-start; }
+.talk-kind-field .segmented button { display: inline-flex; align-items: center; gap: 6px; }
 .talk-row.unread .talk-row-time { color: var(--accent); font-weight: 600; }
 .talk-row-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--font-size-300); min-height: 1.2em; }
 .talk-row.unread .talk-row-line { color: var(--text); font-weight: 600; }
 .talk-row-line.typing { color: var(--accent); font-style: italic; }
 .talk-unread { flex: none; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: var(--radius-pill); background: var(--accent); color: var(--accent-text);
   font-size: var(--font-size-200); font-weight: 600; display: inline-grid; place-items: center; }
+/* A muted chat: its count in grey (no accent pulls the eye), a bell-off mark by its name. */
+.talk-unread.muted { background: var(--muted); }
+.talk-muted-mark { display: inline-flex; }
+.talk-row-top .talk-muted-mark .icon { color: var(--muted); }
 
 /* Skeletons: rows and bubbles of the real sizes while the first answer
    comes. */
@@ -78,8 +98,11 @@
 .talk-find .search-field { max-width: 480px; }
 
 /* The messages scroll from the foot (column-reverse), so the newest stay
-   in view and older pages added above move nothing. */
-.talk-messages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column-reverse; overscroll-behavior: contain; }
+   in view and older pages added above move nothing. The browser's own
+   scroll anchoring is off: in a reversed list Chrome corrected an older
+   page a second time (the view jumped 600 to 1,400 px) and Safari has
+   none; the place is kept by anchor.ts instead, alike in every engine. */
+.talk-messages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column-reverse; overscroll-behavior: contain; overflow-anchor: none; }
 .talk-messages-inner { display: flex; flex-direction: column; padding: 8px 24px 16px; max-width: 960px; width: 100%; box-sizing: border-box; margin: 0 auto; }
 .talk-top { min-height: 8px; display: grid; place-items: center; }
 .talk-start { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 48px 0 24px; color: var(--muted); }
@@ -89,15 +112,16 @@
 .talk-day span { font-size: var(--font-size-200); font-weight: 600; color: var(--muted); }
 
 /* A message: its name over the run's first, its avatar beside the run's
-   last (groups), its bubble keeping its size while off screen. */
-.talk-msg { display: flex; flex-direction: column; align-items: flex-start; margin-top: 2px; position: relative; content-visibility: auto; contain-intrinsic-size: auto 44px; }
+   last (groups). Every row is laid out at its real size from its first
+   frame: content-visibility: auto drew a new row at a stand-in height and
+   its real one a frame later, so each message that came, each one sent
+   and each chat opened shook the list (measured on live, 2026-12-03). */
+.talk-msg { display: flex; flex-direction: column; align-items: flex-start; margin-top: 2px; position: relative; }
 .talk-msg.first { margin-top: 12px; }
-/* The row in use shows its floating actions over its top edge: its paint
-   is not held to its own box then. */
-.talk-msg:hover, .talk-msg:focus-within, .talk-msg.active { content-visibility: visible; z-index: 2; }
+/* The row in use shows its floating actions over the row above it. */
+.talk-msg:hover, .talk-msg:focus-within, .talk-msg.active { z-index: 2; }
 .talk-msg.mine { align-items: flex-end; padding-right: 8px; }
-/* Room for the tail inside the row: content-visibility paints nothing
-   outside a row's box. */
+/* Room for the bubble's tail inside the row. */
 .talk-msg:not(.mine):not(.with-av) { padding-left: 8px; }
 .talk-msg.with-av { padding-left: 36px; }
 .talk-msg-av { position: absolute; left: -36px; bottom: 0; }
@@ -124,9 +148,6 @@
 .talk-msg.pending .talk-bubble { opacity: .7; }
 .talk-bubble a { color: var(--accent); }
 .talk-msg.mine .talk-bubble a { color: inherit; text-decoration: underline; }
-.talk-bubble code { font-size: .9em; padding: 1px 4px; border-radius: var(--radius-sm); background: var(--surface-3); }
-.talk-bubble pre { margin: 4px 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-3); overflow-x: auto; white-space: pre; }
-.talk-bubble pre code { padding: 0; background: none; }
 .talk-msg-meta { float: right; margin: 6px 0 -4px 12px; font-size: var(--font-size-100); line-height: var(--line-height-200); color: var(--muted); display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
 .talk-tick { display: inline-flex; }
 .talk-tick.read { color: var(--accent); }
@@ -177,6 +198,17 @@
   background: var(--surface); color: var(--text); font: inherit; font-size: var(--font-size-200); font-weight: 600; cursor: pointer; align-self: center; }
 .talk-scheduled-bar:hover { background: var(--surface-2); }
 @media (pointer: coarse) { .talk-scheduled-bar { min-height: 44px; } }
+/* A chat's pinned messages under its header (pins.ts): one line, the accent
+   on the label; the whole bar goes to the message and on to the next. */
+.talk-pinned-bar { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 16px; border: 0;
+  border-bottom: 1px solid var(--border-dark); background: var(--surface); color: var(--accent); font: inherit; text-align: start; cursor: pointer; }
+.talk-pinned-bar:hover { background: var(--surface-2); }
+.talk-pinned-text { display: flex; flex-direction: column; min-width: 0; }
+.talk-pinned-label { font-size: var(--font-size-200); font-weight: 600; }
+.talk-pinned-line { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* An AI picture being made while the picker is minimised: the same chip,
+   with a small turning mark while it is made. */
+.talk-chip-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border-dark); border-top-color: var(--accent); animation: spin .8s linear infinite; } /* raw: a spinner's turn, a loop's period */
 
 /* The details sidebar. */
 .talk-details-h { margin: 8px 0 0; font-size: var(--font-size-200); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
@@ -208,20 +240,35 @@
   .talk-list-title { padding: 8px 8px 4px 16px; }
   .talk-messages-inner { padding: 6px 12px 10px; }
   .talk-room-head { padding: 6px 8px; gap: 8px; min-height: 56px; }
-  .talk-composer { padding: 6px 8px calc(8px + var(--safe-bottom)); }
   .talk-compose-box textarea { font-size: var(--font-size-400); }
-  .talk-composer { padding: 6px 8px calc(8px + max(0px, var(--safe-bottom) - var(--kb))); }
+  /* A phone's field is narrow: Formatting (the box's one button that is
+     pressed or not) shows once something is written, in the place of
+     GIFs (which the + menu's picker has too). */
+  .talk-compose-box:has(:placeholder-shown) [aria-pressed], .talk-compose-box:not(:has(:placeholder-shown)) [aria-label^=GIF] { display: none; }
+  /* The home bar's room, but not over the keyboard: what is not seen of
+     the window (100dvh less --vv-h) is the keyboard, wherever Safari has
+     panned (--kb alone shrinks to 0 as it pans); --kb too, for a keyboard
+     told only through it (the phone audit's). */
+  .talk-composer { padding: 6px 8px calc(8px + max(0px, var(--safe-bottom) - max(var(--kb), 100 * var(--dvh) - var(--vv-h, 100 * var(--dvh))))); }
   .talk-compose-row > .talk-plus, .talk-round { width: 44px; height: 44px; }
   /* An open chat is the whole screen, as a phone's chat apps: Hearth's bar
      gives way to the chat's own header (Back, who, calls), and the layer
-     fills what is seen above the keyboard (--kb, --vv-top: lib/viewport.ts),
-     so the keyboard pushes the composer up rather than panning the page
-     under it. */
+     is exactly what is seen (--vv-top and --vv-h: lib/viewport.ts), so the
+     keyboard pushes the composer up. It was the window's height less the
+     keyboard from where Safari had panned to: each pan put the composer
+     that much further under the keyboard, Safari panned again to show it,
+     and the chat followed every pan ("vibrating"). Its foot is also never
+     below the window less --kb from where what is seen starts: on a phone
+     that is the same line (lib/viewport.ts writes --kb as the window less
+     what is seen and the pan), and a keyboard told through --kb alone, as
+     the phone audit simulates one, is cleared too. A drag on the header
+     pans nothing (touch-action; pinching still zooms), so only the
+     messages scroll. */
   body:has(.app-frame.talk.has-room) .topbar { display: none; }
-  .app-frame.talk.has-room { position: fixed; z-index: 1; left: 0; right: 0; top: var(--vv-top); height: calc(100 * var(--dvh) - var(--kb)); min-height: 0;
+  .app-frame.talk.has-room { position: fixed; z-index: 1; left: 0; right: 0; top: var(--vv-top); height: min(var(--vv-h, 100 * var(--dvh)), 100 * var(--dvh) - var(--vv-top) - var(--kb)); min-height: 0;
     margin: 0; border-radius: 0; padding: 0 var(--safe-right) 0 var(--safe-left); }
   .app-frame.talk.has-room .talk-body { height: 100%; }
-  .talk-room-head { padding-top: calc(6px + var(--safe-top)); border-bottom-color: var(--border); }
+  .talk-room-head { padding-top: calc(6px + var(--safe-top)); border-bottom-color: var(--border); touch-action: pinch-zoom; }
   .talk-room-who { gap: 10px; }
 }
 
@@ -232,7 +279,10 @@
 /* Swiping to reply: the line follows the finger (only across, the list
    keeps its vertical scroll), and the reply mark shows at its left once
    it is far enough. */
-@media (pointer: coarse) { .talk-msg-line { touch-action: pan-y pinch-zoom; transition: transform var(--duration-fast) var(--ease-out); } }
+/* Holding a message on a touch screen shows its actions (Copy among them),
+   so the hold neither selects words nor opens iOS's callout. */
+@media (pointer: coarse) { .talk-msg-line { touch-action: pan-y pinch-zoom; transition: transform var(--duration-fast) var(--ease-out);
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } }
 .talk-swipe-mark { position: absolute; left: -40px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
   background: var(--surface); color: var(--accent); box-shadow: var(--shadow-4); }
 @media (max-width: 720px) { .talk-msg-line { max-width: 92%; } }
@@ -277,9 +327,14 @@
 .talk-call-count { margin-left: 4px; font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .talk-note { margin: 0 16px 4px; font-size: var(--font-size-300); color: var(--muted); }
 
-/* A file's chat inside its details pane: the room at a fixed height, its
-   composer at the foot of the section. */
-.talk-file-chat { display: flex; flex-direction: column; height: min(520px, calc(60 * var(--dvh))); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+/* A file's chat inside its details pane: as tall as its messages, in the
+   pane's one scroll like Comments and Tags (no box of its own scrolling
+   inside the pane, no height kept empty), its composer under the last
+   message. */
+.talk-file-chat { display: flex; flex-direction: column; }
+.talk-file-chat .talk-room, .talk-file-chat .talk-messages { flex: none; min-height: 0; overflow: visible; }
+.talk-file-chat .talk-messages-inner { padding: 0; }
+.talk-file-chat .talk-composer { padding: 8px 0 0; }
 
 /* Conversations (panels.tsx): pictures, the description, Browse, a link's
    page. */

@@ -1,4 +1,4 @@
-/* Deck, as Nextcloud's: the board's stacks side by side, 300 px columns
+/* Deck: the board's stacks side by side, 300 px columns
    of white cards with a 2 px border and rounded corners, labels as
    coloured pills, a row of badges under each card, "+ Add card" at each
    stack's foot; the card's and the board's details in the sidebar.
@@ -137,12 +137,8 @@ a.deck-file-name:hover { text-decoration: underline; }
 
 .deck-comments { display: flex; flex-direction: column; gap: 16px; }
 .deck-comment-box { display: flex; flex-direction: column; gap: 8px; }
-.deck-mention-wrap { position: relative; }
 .deck-comment-box textarea { width: 100%; min-height: 72px; box-sizing: border-box; border: 2px solid var(--border-dark); border-radius: var(--radius-sm); padding: 8px 10px; font: inherit; background: var(--surface); color: var(--text); resize: vertical; }
 .deck-comment-box textarea:focus { outline: none; border-color: var(--focus); }
-.deck-mentions { position: absolute; left: 0; right: 0; top: 100%; z-index: 5; list-style: none; margin: 4px 0 0; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-16); }
-.deck-mentions li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; }
-.deck-mentions li:hover { background: var(--surface-2); }
 .deck-comment-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
 .deck-comment-list > li { display: flex; gap: 10px; }
 .deck-comment { flex: 1; min-width: 0; }
@@ -151,7 +147,6 @@ a.deck-file-name:hover { text-decoration: underline; }
 .deck-comment-head time { color: var(--muted); font-size: var(--font-size-200); }
 .deck-comment-tools { margin-left: auto; display: inline-flex; }
 .deck-comment-body { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.deck-mention { background: var(--accent-soft); color: var(--accent-soft-text); border-radius: var(--radius-pill); padding: 0 6px; }
 
 .deck-sharing { display: flex; flex-direction: column; gap: 16px; }
 .deck-acl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }

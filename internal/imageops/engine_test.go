@@ -678,3 +678,40 @@ func TestFraming(t *testing.T) {
 		}
 	}
 }
+
+// TestBackgroundReadsPicturesItsMemoryDecodes: the background copy (the
+// text reader's) draws smaller a picture over the picture tools' pixel
+// limit when its memory can decode it, as the 13,000 x 12,615 diagram
+// that failed recognition for good on 2026-11-28; the ordinary engine
+// still refuses it.
+func TestBackgroundReadsPicturesItsMemoryDecodes(t *testing.T) {
+	const w, h = 13000, 12615
+	img := image.NewGray(image.Rect(0, 0, w, h))
+	for i := range img.Pix {
+		img.Pix[i] = 0xff
+	}
+	for y := 6000; y < 6600; y++ { // a dark band, so the picture is not blank
+		for x := 1000; x < 12000; x++ {
+			img.Pix[y*img.Stride+x] = 0
+		}
+	}
+	var buf bytes.Buffer
+	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	img = nil
+	people := engine(t, func(c *Config) { c.MemoryMB = 3072 })
+	shrink := Recipe{Ops: []Op{{Op: OpResize, Width: 4000, Height: 4000, Fit: FitInside}}, Output: Output{Format: PNG, Metadata: KeepNone}}
+	if _, err := people.Info(context.Background(), bytes.NewReader(buf.Bytes())); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("the picture tools' limit: %v", err)
+	}
+	bg := people.Background()
+	res, err := bg.Render(context.Background(), bytes.NewReader(buf.Bytes()), shrink, nil, 0)
+	if err != nil {
+		t.Fatalf("the background copy: %v", err)
+	}
+	defer res.Close()
+	if res.Width != 4000 || res.Height != 3882 {
+		t.Fatalf("drawn %d x %d, want 4000 x 3882", res.Width, res.Height)
+	}
+}

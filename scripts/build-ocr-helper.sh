@@ -11,6 +11,7 @@
 #
 #   scripts/build-ocr-helper.sh
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 out=ocr/bin
 rm -rf "$out"

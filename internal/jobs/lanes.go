@@ -188,6 +188,14 @@ func (r *Runner) Busy() (bool, string) {
 	return r.load.Busy()
 }
 
+// LaneWaiting is how many of a lane's jobs are due and waiting now (not
+// counting those running): a long job asks it before it gives its place
+// back (Yield), which is pointless with nobody behind it.
+func (r *Runner) LaneWaiting(ctx context.Context, lane string) (int64, error) {
+	due, err := store.New(r.pool).LaneDue(ctx, store.LaneDueParams{Lane: lane, MinPriority: PriorityNormal})
+	return due.Total, err
+}
+
 // LoadReadings are the machine's memory and processor use, percent, as
 // the lanes last read them (ok false when the load is not read here).
 func (r *Runner) LoadReadings() (memory, cpu float64, ok bool) {
@@ -288,11 +296,11 @@ func (r *Runner) claimLane(ctx context.Context, l *laneRun) (int, bool, error) {
 		if room <= 0 {
 			return nil
 		}
-		due, err := q.LaneDue(ctx, store.LaneDueParams{Lane: l.Name, MinPriority: PriorityNormal})
+		backlog, err := q.LaneBacklogDue(ctx, store.LaneBacklogDueParams{Lane: l.Name, Below: PriorityNormal})
 		if err != nil {
 			return err
 		}
-		if due.Total == due.Urgent {
+		if !backlog {
 			return nil // no backlog due
 		}
 		// Then the backlog, if the machine has room and the rate allows.

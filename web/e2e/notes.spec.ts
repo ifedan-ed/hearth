@@ -9,7 +9,8 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { api, isPhone, makeUser, nav, openApp, password, shot, signIn, signedIn, unique, watchPolicy, placeShare } from './helpers'
+import { api, isPhone, makeUser, nav, openApp, password, shot, signIn, signedIn, signOut, unique, watchPolicy, watchPopupPolicy, placeShare } from './helpers'
+import { loadNotebooks } from './notesgen'
 
 const sample = (name: string) => fileURLToPath(new URL(`../../internal/notes/importer/testdata/${name}`, import.meta.url))
 
@@ -94,10 +95,14 @@ test('notes: notebooks, pages, formatting, links, pictures, ink, sketch', async 
   await saved(page)
   expect(await fileText(page, '/Notebooks/Medicine/General/Ward round.md')).toMatch(/!\[rash\.png\]\(\.\.\/_resources\/[0-9a-f]{8}-rash\.png\)/)
 
-  // Ink: a pen draws at once, with its pressure; a mouse once Draw is on.
+  // Ink: a pen draws at once, with its pressure, and turns Draw on; a
+  // mouse draws in Draw.
   await page.getByRole('button', { name: 'Ink (draw with a pen)' }).click()
   const canvas = page.getByRole('img', { name: 'Ink drawing' })
-  await expect(canvas).toBeVisible()
+  // The ink editor in place (the page's editor may make the block's view
+  // again first: events sent to the view it replaced reach nothing). A pen
+  // before the editor has loaded is notes-ink.spec's.
+  await expect(canvas).toHaveClass(/tool-/, { timeout: 15_000 })
   await canvas.evaluate((el) => {
     const r = el.getBoundingClientRect()
     const ev = (type: string, x: number, y: number, pressure: number) => el.dispatchEvent(new PointerEvent(type, {
@@ -107,10 +112,11 @@ test('notes: notebooks, pages, formatting, links, pictures, ink, sketch', async 
     for (let i = 1; i <= 30; i++) ev('pointermove', 40 + i * 8, 40 + Math.sin(i / 3) * 25, 0.3 + i / 60)
     ev('pointerup', 280, 60, 0)
   })
-  await expect(canvas).toHaveAttribute('data-strokes', '1')
+  // The ink editor may still be loading: it takes the stroke over.
+  await expect(canvas).toHaveAttribute('data-strokes', '1', { timeout: 20_000 })
+  // The pen put the drawing in Draw, so the mouse draws too.
   const ink = page.locator('.note-ink')
-  await ink.hover()
-  await ink.getByRole('button', { name: 'Draw', exact: true }).click()
+  await expect(ink.getByRole('button', { name: 'Draw', exact: true })).toHaveAttribute('aria-pressed', 'true')
   const box = (await canvas.boundingBox())!
   await page.mouse.move(box.x + 60, box.y + 120)
   await page.mouse.down()
@@ -125,7 +131,7 @@ test('notes: notebooks, pages, formatting, links, pictures, ink, sketch', async 
   // The picture is still there: the drawing went in after it.
   await expect(page.locator('.note-image img')).toHaveCount(1)
   await shot(page, info, 'n2-ink')
-  await ink.getByRole('button', { name: 'Drawing', exact: true }).click()
+  await ink.getByRole('button', { name: 'Draw', exact: true }).click()
 
   // A sketch in Excalidraw: a rectangle, then Done; the page shows it.
   await page.getByRole('button', { name: 'Sketch', exact: true }).click()
@@ -133,9 +139,17 @@ test('notes: notebooks, pages, formatting, links, pictures, ink, sketch', async 
   await expect(sketch.locator('canvas').first()).toBeVisible({ timeout: 30_000 })
   await sketch.getByTitle(/^Rectangle/).click()
   const area = (await sketch.locator('.sketch-canvas').boundingBox())!
-  await page.mouse.move(area.x + area.width / 2 - 120, area.y + area.height / 2 - 60)
+  const from = { x: area.x + area.width / 2 - 120, y: area.y + area.height / 2 - 60 }
+  const to = { x: area.x + area.width / 2 + 120, y: area.y + area.height / 2 + 60 }
+  // The drag in steps a frame apart, as a hand gives them: eight moves
+  // sent in one burst reach Excalidraw in the iPhone's WebKit as the
+  // first alone, and the rectangle came out a fraction of its size.
+  await page.mouse.move(from.x, from.y)
   await page.mouse.down()
-  await page.mouse.move(area.x + area.width / 2 + 120, area.y + area.height / 2 + 60, { steps: 8 })
+  for (let i = 1; i <= 8; i++) {
+    await page.mouse.move(from.x + (to.x - from.x) * i / 8, from.y + (to.y - from.y) * i / 8)
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(null))))
+  }
   await page.mouse.up()
   await shot(page, info, 'n3-sketch-editor')
   await sketch.getByRole('button', { name: 'Done' }).click()
@@ -183,9 +197,193 @@ test('notes: notebooks, pages, formatting, links, pictures, ink, sketch', async 
   await pick.getByRole('option', { name: 'Cardiology' }).click()
   await pick.getByRole('button', { name: 'File it' }).click()
   await (await nav(page, 'Notebooks')).getByRole('link', { name: 'Cardiology' }).click()
-  await expect(list.getByRole('link', { name: /Ward round/ })).toBeVisible()
+  // Wait for Cardiology's list before reading it: right after the click
+  // the list can still be General's, where Discharge plan's preview
+  // ("Follow up after Ward round") matches /Ward round/ too and the
+  // locator's strict mode failed at once (main, 2026-12-01). A row's
+  // name is its title then its preview, so match the title at the start.
+  await expect(page.getByRole('heading', { level: 1, name: 'Cardiology' })).toBeVisible()
+  await expect(list.getByRole('link')).toHaveCount(1)
+  await expect(list.getByRole('link', { name: /^Ward round/ })).toBeVisible()
   await shot(page, info, 'n6-filed')
 
+  expect(policy).toEqual([])
+})
+
+// A notebook shared with someone: the bell's notice opens it in Notes.
+// A share is in one's files at once by default (decisions.md,
+// 2026-12-04, "Received shares go into one's files at once"), so the
+// notice opens the notebook straight away. Someone who adds shares by
+// hand (Files settings) is asked to add it to their notes first; once
+// added, the same notice opens it straight away too.
+test('notes: a shared notebook opens in Notes from its notice', async ({ page, baseURL }, info) => {
+  const policy = watchPolicy(page)
+  const owner = unique(info, 'nsa')
+  const guest = unique(info, 'nsb')
+  const manual = unique(info, 'nsc')
+  const g = await makeUser(baseURL!, guest, { displayName: 'Gil Guest' })
+  const m = await makeUser(baseURL!, manual, { displayName: 'Mo Manual' })
+  await makeUser(baseURL!, owner, { displayName: 'Ola Owner' })
+  const c = await api(baseURL!, manual, password)
+  await c.call('PUT', '/me/share-settings', { addManually: true })
+  await c.dispose()
+  const a = await api(baseURL!, owner, password)
+  const nb = await a.call('POST', '/notes/notebooks', { name: 'Plans' })
+  await a.call('POST', `/notes/sections/${nb.sections[0].id}/pages`, { title: 'Spring list' })
+  await a.call('POST', '/shares', { path: '/Notebooks/Plans', type: 'user', withId: g.id, permissions: 1 })
+  await a.call('POST', '/shares', { path: '/Notebooks/Plans', type: 'user', withId: m.id, permissions: 1 })
+  await a.dispose()
+  const noticeOf = async (user: string) => {
+    const b = await api(baseURL!, user, password)
+    const n = ((await b.call('GET', '/notifications')).items as { subject: string; link: string }[]).find((x) => x.subject.includes('Plans'))!
+    await b.dispose()
+    expect(n.link).toMatch(/^\/notes\/shared\/\d+$/)
+    return n.link
+  }
+  const opened = async () => {
+    await expect(page).toHaveURL(new RegExp(`/notes/s/${nb.sections[0].id}$`))
+    await expect(page.getByRole('link', { name: /Spring list/ })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Add to my notes' })).toHaveCount(0)
+  }
+
+  // By default: already in the guest's files, so it opens at once.
+  const link = await noticeOf(guest)
+  await signIn(page, guest, password)
+  await signedIn(page)
+  await page.goto(link)
+  await opened()
+  await shot(page, info, 'notes-shared-open')
+  await signOut(page)
+
+  // Adding by hand: asked first, then open; the notice then opens it at once.
+  const manualLink = await noticeOf(manual)
+  await signIn(page, manual, password)
+  await signedIn(page)
+  await page.goto(manualLink)
+  const d = page.getByRole('dialog', { name: 'Add to my notes' })
+  await expect(d).toContainText('Plans')
+  await shot(page, info, 'notes-shared-add')
+  await d.getByRole('button', { name: 'Add to my notes' }).click()
+  await opened()
+  await page.goto(manualLink)
+  await opened()
+  expect(policy).toEqual([])
+})
+
+// A long page scrolls the document (the frame grows with it, at every
+// width) while the header stays at the top: the formatting toolbar sticks
+// just below the header, whole and clickable, however far down the page
+// is read. It stuck at the very top before, under the header.
+test('notes: the formatting toolbar stays below the header on a long page', async ({ page, baseURL }, info) => {
+  test.setTimeout(120_000)
+  const policy = watchPolicy(page)
+  const who = unique(info, 'ntb')
+  await makeUser(baseURL!, who, { displayName: 'Tia Toolbar' })
+  const loaded = loadNotebooks(baseURL!, who, 'long', ['-long', '300'])
+  const a = await api(baseURL!, who, password)
+  const sec = loaded.notebooks['Long pages'].sections.General
+  const { pages } = await a.call('GET', `/notes/sections/${sec}/pages`) as { pages: { id: string; title: string }[] }
+  await a.dispose()
+  await signIn(page, who, password)
+  await signedIn(page)
+  await page.goto(`/notes/p/${pages.find((p) => p.title === 'Long 300 blocks')!.id}`)
+  await expect(page.getByLabel('Page title')).toHaveValue('Long 300 blocks')
+  const bar = page.getByRole('toolbar', { name: 'Formatting' })
+  await expect(bar).toBeVisible()
+  // Far down the page (the document scrolls; a wheel is not there on
+  // Safari's phone engine).
+  await page.evaluate(() => scrollBy(0, 4000))
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(3000)
+  const at = await page.evaluate(() => {
+    const head = document.querySelector('.topbar')!.getBoundingClientRect()
+    const tb = document.querySelector('.note-toolbar')!.getBoundingClientRect()
+    // What is drawn at the toolbar's middle: the toolbar, not the header.
+    const hit = document.elementFromPoint(tb.left + tb.width / 2, tb.top + tb.height / 2)
+    return { headBottom: head.bottom, top: tb.top, covered: !hit?.closest('.note-toolbar') }
+  })
+  expect(at.top, 'the toolbar sticks at the header\'s foot').toBeGreaterThanOrEqual(at.headBottom - 1)
+  expect(at.top).toBeLessThan(at.headBottom + 2)
+  expect(at.covered, 'something covers the toolbar').toBe(false)
+  // On a computer the section's page list and the notebooks stay in view
+  // beside the page however far it is read: they stick at the header's
+  // foot as the navigation does (the list scrolled away with the page
+  // before, leaving an empty column). On a phone the list and the page
+  // take turns, so the list is not beside it.
+  if (!isPhone(info)) {
+    const side = await page.evaluate(() => {
+      const head = document.querySelector('.topbar')!.getBoundingClientRect().bottom
+      const box = (s: string) => {
+        const r = document.querySelector(s)!.getBoundingClientRect()
+        // Seen: on screen below the header, and what is drawn at its
+        // middle is itself.
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return { top: r.top, seen: r.top >= head - 1 && r.bottom <= innerHeight + 1 && !!hit?.closest(s) }
+      }
+      return { head, list: box('.notes-list'), row: box('.notes-pages li.active'), nav: box('.app-navigation') }
+    })
+    expect(side.list.top, 'the page list sticks at the header\'s foot').toBeGreaterThanOrEqual(side.head - 1)
+    expect(side.list.top).toBeLessThan(side.head + 2)
+    expect(side.row.seen, 'the open page\'s row in the list is in view').toBe(true)
+    expect(side.nav.seen, 'the notebooks are in view').toBe(true)
+  }
+  // The screen as the person sees it, scrolled (a full-page picture of
+  // the long page is not what this shows); then the toolbar takes a press.
+  await page.screenshot({ path: `screenshots/${info.project.name}/notes-long-toolbar.png` })
+  await bar.getByRole('button', { name: 'Bold' }).click()
+  expect(policy).toEqual([])
+})
+
+// Two loads of the open page overlap when another page is clicked while
+// the open one is being loaded again (co-editing asks for a reload when
+// the server has folded its updates into a newer state, collab.ts; a long
+// page's answer takes a while): the page clicked last stays, whichever
+// answer lands last. Before the fix the earlier page's late answer put it
+// back on screen under the later page's address, where typing edits it
+// (notes-speed's 5,000-block page in WebKit, 2026-12-05).
+test('notes: a page clicked while the open one reloads stays open', async ({ page, baseURL }, info) => {
+  const policy = watchPolicy(page)
+  const who = unique(info, 'nlt')
+  await makeUser(baseURL!, who, { displayName: 'Lou Late' })
+  const a = await api(baseURL!, who, password)
+  const nb = await a.call('POST', '/notes/notebooks', { name: 'Rounds' })
+  const sec = nb.sections[0].id as number
+  const slow = await a.call('POST', `/notes/sections/${sec}/pages`, { title: 'Slow page' })
+  const next = await a.call('POST', `/notes/sections/${sec}/pages`, { title: 'Quick page' })
+  await a.dispose()
+
+  // The slow page's first load passes; co-editing's first catch-up is
+  // answered 409 (as when the state was folded meanwhile), so the page
+  // is loaded again, and that second load is held back until the quick
+  // page is open.
+  let release = () => {}
+  const held = new Promise<void>((ok) => { release = ok })
+  let loads = 0
+  await page.route(`**/api/v1/notes/pages/${slow.id}`, async (r) => {
+    if (r.request().method() !== 'GET' || ++loads === 1) return r.continue()
+    await held
+    await r.continue().catch(() => {})
+  })
+  await page.route(new RegExp(`/api/v1/notes/pages/${slow.id}/updates\\?after=`), (r) => r.fulfill({
+    status: 409, contentType: 'application/problem+json', body: JSON.stringify({ status: 409, title: 'Conflict' }),
+  }), { times: 1 })
+  await signIn(page, who, password)
+  await signedIn(page)
+  await page.goto(`/notes/p/${slow.id}`)
+  await expect(page.getByLabel('Page title')).toHaveValue('Slow page')
+  await expect.poll(() => loads).toBe(2)
+  // On a phone the list and the page take turns: back to the list.
+  if (isPhone(info)) await page.getByRole('button', { name: 'Back to the pages' }).click()
+  await page.getByRole('region', { name: 'Pages' }).getByRole('link', { name: /Quick page/ }).click()
+  await expect(page).toHaveURL(new RegExp(`/notes/p/${next.id}$`))
+  await expect(page.getByLabel('Page title')).toHaveValue('Quick page')
+  const landed = page.waitForResponse((r) => r.url().endsWith(`/api/v1/notes/pages/${slow.id}`) && r.request().method() === 'GET')
+  release()
+  // The slow answer has landed and, two frames on, changed nothing.
+  await landed
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  await expect(page.getByLabel('Page title')).toHaveValue('Quick page')
+  await expect(page).toHaveURL(new RegExp(`/notes/p/${next.id}$`))
+  await shot(page, info, 'notes-late-load')
   expect(policy).toEqual([])
 })
 
@@ -284,10 +482,10 @@ test('notes: web clipper and imports', async ({ page, context, baseURL }, info) 
     r.selectNodeContents(document.getElementById('p')!)
     getSelection()!.addRange(r)
   })
+  const clipPolicy = await watchPopupPolicy(context)
   const popup = context.waitForEvent('page')
   await space.evaluate(code)
   const clip = await popup
-  const clipPolicy = watchPolicy(clip)
   await expect(clip.getByRole('heading', { name: 'Clip to Notes' })).toBeVisible()
   await expect(clip.getByLabel('Title')).toHaveValue('Bread recipe')
   await shot(clip, info, 'n10-clip')
@@ -303,6 +501,8 @@ test('notes: web clipper and imports', async ({ page, context, baseURL }, info) 
   const n = await nav(page, 'Notebooks')
   await n.getByRole('button', { name: 'Import notes' }).click()
   const d = page.getByRole('dialog', { name: 'Import notes' })
+  // The kinds by what they are: Markdown in a zip, or a notes folder in Files.
+  await expect(d.getByLabel('From').locator('option')).toContainText(['Markdown notes (.zip)', 'Notes folder in Files'])
   await d.getByLabel('From').selectOption('joplin')
   await d.getByLabel('Export file').setInputFiles(sample('joplin.jex'))
   await shot(page, info, 'n11-import')

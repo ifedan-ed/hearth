@@ -1,6 +1,6 @@
 // Settings and Admin: one screen each, built from the sections every
-// module registers (modules/*.ts), as Nextcloud's settings list every
-// app's sections. The navigation lists the sections; the open one loads
+// module registers (modules/*.ts), every app's sections in one
+// list. The navigation lists the sections; the open one loads
 // its code on first visit.
 import { Suspense, useEffect } from 'react'
 import { navigate } from '../lib/router'
@@ -20,7 +20,7 @@ function SectionsScreen({ kind, props }: { kind: 'settings' | 'admin'; props: Sc
     if (!open && sections.length) navigate(base + sections[0].id, true)
   }, [open, sections, base])
   useEffect(() => {
-    if (open) document.title = `${open.title} - ${title} - Hearth`
+    if (open) document.title = `${open.title} - ${title} - Hearth Suite`
   }, [open, title])
   const nav = (
     <AppNavigation label={title} top={<h2 className="nav-title">{kind === 'settings' ? 'Personal' : 'Administration'}</h2>}>

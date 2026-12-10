@@ -13,13 +13,20 @@
 import type { Email, Identity, Mailbox } from './types'
 import type { JmapClient } from './client'
 import type { AuthKind } from './api'
-import { NotConnectedError } from './errors'
+import { GoneError, NotConnectedError } from './errors'
 import { observable, ObservableMap } from './reactive'
 import * as nc from './api'
 
-/** One connected (or formerly connected) mailbox. */
+/**
+ * One connected (or formerly connected) mailbox: one of the person's own
+ * (a connection: Hearth's account id), or a group mailbox they are a
+ * member of, which is another account of one of their connections'
+ * sessions (core/groupboxes.ts) and has the id "<connection>.<JMAP account>".
+ */
 export interface MailAccount {
   id: string
+  /** Set for a group mailbox: the connection it is reached through and its JMAP account id there. */
+  group: { conn: string, accountId: string } | null
   kind: 'jmap' | 'imap'
   server: string
   auth: AuthKind
@@ -34,6 +41,8 @@ export interface MailAccount {
   colour: string
   /** The person's own Hearth Mail address: listed first, the default sender. */
   native: boolean
+  /** Assigned to the person and connected by Hearth: hidden, never removed, by them. */
+  owned: boolean
   mailboxes: Mailbox[]
   identities: Identity[]
   /** Unread mail in its inbox, as Hearth's watcher last counted it. */
@@ -62,6 +71,8 @@ export interface SearchInfo {
 export const state = observable({
   booted: false,
   configured: false,
+  /** Group mailboxes are shown (MAIL_GROUP_MAILBOXES). */
+  groupMailboxes: false,
   /** IMAP accounts, and Google's and Microsoft's sign-in, can be added. */
   imapAvailable: false,
   /** Servers without TLS may be added (a test setup on one machine). */
@@ -71,6 +82,11 @@ export const state = observable({
   /** A sign-in error passed back to the page. */
   error: '',
   accounts: [] as MailAccount[],
+  /**
+   * Mailboxes the person hid: connected, in none of the lists, and not
+   * loaded here. Mail settings lists them, to show again.
+   */
+  hidden: [] as nc.AccountInfo[],
   view: null as View | null,
   /** One email reference per conversation row. */
   list: [] as string[],
@@ -122,6 +138,33 @@ export function connectedAccounts(): MailAccount[] {
   return state.accounts.filter((a) => a.connected)
 }
 
+/**
+ * The person's own connected mailboxes: what All mailboxes combines,
+ * search by meaning covers and new mail is sent from by default. Group
+ * mailboxes are opened one at a time and are in none of those.
+ */
+export function ownAccounts(): MailAccount[] {
+  return state.accounts.filter((a) => a.connected && !a.group)
+}
+
+/** The person's own mailboxes as listed, connected or not (All mailboxes is offered for two or more). */
+export function ownMailboxes(): MailAccount[] {
+  return state.accounts.filter((a) => !a.group)
+}
+
+/** Whether the mailbox is a group mailbox. */
+export const isGroup = (acct: string) => !!account(acct)?.group
+
+/**
+ * The connection a mailbox is reached through, as Hearth's API names it
+ * (/mail/accounts/<connection>/...): a group mailbox's is its member's
+ * own mailbox, any other is itself.
+ */
+export const connOf = (acct: string) => account(acct)?.group?.conn ?? acct.split('.')[0]
+
+/** For Hearth's API: the group mailbox's JMAP account id, or nothing for the person's own mailbox. */
+export const sharedOf = (acct: string): string | undefined => account(acct)?.group?.accountId
+
 /** The JMAP client of an account; throws if it is not connected. */
 export function client(acct: string): JmapClient {
   const rt = runtimes.get(acct)
@@ -132,9 +175,9 @@ export function client(acct: string): JmapClient {
 export function newAccount(info: nc.AccountInfo): MailAccount {
   const id = String(info.id)
   return {
-    id, kind: info.kind, server: info.server, auth: info.auth, provider: info.provider, username: info.username,
+    id, group: null, kind: info.kind, server: info.server, auth: info.auth, provider: info.provider, username: info.username,
     connected: false, error: info.error, needsSignIn: !!info.needsSignIn,
-    colour: info.colour, native: info.native, mailboxes: [], identities: [], unread: 0,
+    colour: info.colour, native: info.native, owned: !!info.owned, mailboxes: [], identities: [], unread: 0,
   }
 }
 
@@ -160,9 +203,17 @@ export function onError(fn: (message: string) => void) { toast = fn }
  * accounts keep working); other errors are shown as a toast.
  */
 export function handleError(e: unknown, acct: string | null = null, quiet = false) {
+  // A group mailbox that went: its row goes with its own notice (core/groupboxes.ts).
+  if (e instanceof GoneError) return
   if (e instanceof NotConnectedError || nc.codeOf(e) === 'not_connected') {
-    const a = acct ? account(acct) : undefined
+    // The sign-in is the connection's: a group mailbox's is its member's own mailbox.
+    const a = acct ? account(connOf(acct)) : undefined
     if (a) {
+      // Its group mailboxes stop with it; they work again when it signs in again.
+      for (const g of state.accounts.filter((x) => x.group?.conn === a.id)) {
+        runtimes.delete(g.id)
+        g.connected = false
+      }
       runtimes.delete(a.id)
       a.connected = false
       a.needsSignIn = true

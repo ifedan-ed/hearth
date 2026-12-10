@@ -40,8 +40,8 @@ type Config struct {
 	MemoryMB int
 	// FileMB is the largest file a job may write (0: none).
 	FileMB int
-	// Env is the whole environment the program gets (besides PATH, TZ and
-	// HOME, which point at nothing of Hearth's).
+	// Env is the whole environment the program gets (besides PATH, TZ,
+	// HOME and TMPDIR, which point at nothing of Hearth's).
 	Env []string
 	// WorkDir is where job folders are made ("" the system's temp dir).
 	WorkDir string
@@ -302,7 +302,11 @@ func (r *Runner) Run(ctx context.Context, d *Dir, args []string, stdin []byte, m
 		cmd = exec.CommandContext(ctx, r.cfg.Limiter)
 		cmd.Args = limitsArgs(r.limits(), r.cfg.Path, args)
 	}
-	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "TZ=UTC", "HOME=" + d.dir}, r.cfg.Env...)
+	// HOME and TMPDIR are the job's folder: a program's caches and its own
+	// temporary files stay inside the job (and its Landlock rules) and go
+	// with it, never to the server's TMPDIR (SCRATCH_DIR, shared by every
+	// job) or a small in-memory /tmp.
+	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "TZ=UTC", "HOME=" + d.dir, "TMPDIR=" + d.dir}, r.cfg.Env...)
 	cmd.Dir = d.dir
 	// Its own process group, so a timeout ends any threads' children too.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

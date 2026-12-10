@@ -19,14 +19,18 @@ import (
 type Row struct {
 	ID int64 `json:"id"`
 	// Data: the values by column key, calculated columns filled in.
-	Data       map[string]any `json:"data"`
-	Version    int32          `json:"version"`
-	Approval   string         `json:"approval,omitempty" enum:"pending,approved,rejected,"`
-	CreatedBy  int64          `json:"createdBy,omitempty"`
-	CreatedAt  time.Time      `json:"created"`
-	ModifiedBy int64          `json:"modifiedBy,omitempty"`
-	ModifiedAt time.Time      `json:"modified"`
-	CanEdit    bool           `json:"canEdit"`
+	Data      map[string]any `json:"data"`
+	Version   int32          `json:"version"`
+	Approval  string         `json:"approval,omitempty" enum:"pending,approved,rejected,"`
+	CreatedBy int64          `json:"createdBy,omitempty"`
+	// CreatedByName is the maker's name as kept with the row, given only
+	// when their account is gone (CreatedBy 0): a form's answer keeps
+	// who answered (formerMakers).
+	CreatedByName string    `json:"createdByName,omitempty"`
+	CreatedAt     time.Time `json:"created"`
+	ModifiedBy    int64     `json:"modifiedBy,omitempty"`
+	ModifiedAt    time.Time `json:"modified"`
+	CanEdit       bool      `json:"canEdit"`
 	// Unique: a row with permissions of its own (Spaces' item permissions).
 	Unique bool `json:"unique"`
 }
@@ -136,7 +140,42 @@ func (s *Service) Rows(ctx context.Context, open Open, rq Query) (RowsPage, erro
 	if err := names(ctx, q, have, out.Rows, out.People, out.Lookups); err != nil {
 		return RowsPage{}, err
 	}
+	if err := formerMakers(ctx, q, t, out.Rows); err != nil {
+		return RowsPage{}, err
+	}
 	return out, nil
+}
+
+// formerMakers fills in CreatedByName for the rows of a form's answers
+// whose maker's account is gone: the name kept with the answer when it
+// was given (form_answers.respondent_name), so "Created by" and its
+// export still name the person (docs/decisions.md, "Forms: a deleted
+// person's answers keep their name"). One query by key, only for an
+// answers table with such rows; an answer nobody signed in to give has
+// no name and stays empty.
+func formerMakers(ctx context.Context, q *store.Queries, t store.TblTable, rows []Row) error {
+	if t.Template != "answers" {
+		return nil
+	}
+	var ids []int64
+	at := map[int64]int{}
+	for i, r := range rows {
+		if r.CreatedBy == 0 {
+			ids = append(ids, r.ID)
+			at[r.ID] = i
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	found, err := q.FormerRespondents(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, f := range found {
+		rows[at[f.RowID]].CreatedByName = f.Name
+	}
+	return nil
 }
 
 // rowOut is a row as one may see it: a reader of a table with content
@@ -287,6 +326,8 @@ type checker struct {
 	q     *store.Queries
 	cols  []cols.Column
 	byKey map[string]cols.Column // the columns by key, made on the first check
+	// optional: required columns are not asked for (Access.Unrequired).
+	optional bool
 }
 
 // Check turns what was sent into what is kept, as for a row: for Spaces'
@@ -335,7 +376,7 @@ func (c *checker) check(ctx context.Context, in map[string]any, old map[string]a
 		}
 	}
 	for _, col := range c.cols {
-		if col.Required {
+		if col.Required && !c.optional {
 			if _, ok := out[col.Key]; !ok {
 				return nil, fault.Invalid("item_required", col.Title+" is required")
 			}
@@ -392,21 +433,26 @@ func (s *Service) AddRows(ctx context.Context, open Open, data []map[string]any)
 	}
 	var out []Row
 	var afters []func()
+	var table int64
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		t, a, err := open(ctx, q)
 		if err != nil {
 			return err
 		}
+		table = t.ID
 		if !(t.AllowSubmit && a.Level >= acl.Read) {
 			if err := acl.Need(a.Level, acl.Edit); err != nil {
 				return err
 			}
 		}
+		if err := LockForRows(ctx, q, t.ID); err != nil {
+			return err
+		}
 		have, err := Columns(ctx, q, t.ID)
 		if err != nil {
 			return err
 		}
-		check := &checker{q: q, cols: have}
+		check := &checker{q: q, cols: have, optional: a.Unrequired}
 		vals := make([]map[string]any, len(data))
 		for i, d := range data {
 			if vals[i], err = check.check(ctx, d, nil); err != nil {
@@ -437,7 +483,7 @@ func (s *Service) AddRows(ctx context.Context, open Open, data []map[string]any)
 	for i, r := range out {
 		changed[i] = r.ID
 	}
-	s.changed(ctx, Change{Rows: changed})
+	s.changed(ctx, Change{Table: table, Rows: changed})
 	return out, nil
 }
 
@@ -448,7 +494,7 @@ func (s *Service) AddRows(ctx context.Context, open Open, data []map[string]any)
 func insertRows(ctx context.Context, q *store.Queries, t store.TblTable, a Access, vals []map[string]any) ([]store.TblRow, []func(), error) {
 	raws, approval := rowsToWrite(t, a, vals)
 	pending := approval != nil
-	made, err := q.CreateRows(ctx, store.CreateRowsParams{TableID: t.ID, Data: raws, Approval: approval, CreatedBy: &a.Actor.ID})
+	made, err := q.CreateRows(ctx, store.CreateRowsParams{TableID: t.ID, Data: raws, Approval: approval, CreatedBy: a.Actor.ref()})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -515,16 +561,21 @@ func (s *Service) ChangeRows(ctx context.Context, open Open, changes []RowChange
 	}
 	var out []Row
 	var afters []func()
+	var table int64
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		t, a, err := open(ctx, q)
 		if err != nil {
+			return err
+		}
+		table = t.ID
+		if err := LockForRows(ctx, q, t.ID); err != nil {
 			return err
 		}
 		have, err := Columns(ctx, q, t.ID)
 		if err != nil {
 			return err
 		}
-		check := &checker{q: q, cols: have}
+		check := &checker{q: q, cols: have, optional: a.Unrequired}
 		out = make([]Row, len(changes))
 		for i, c := range changes {
 			r, err := q.GetRowForUpdate(ctx, store.GetRowForUpdateParams{ID: c.ID, TableID: t.ID})
@@ -562,7 +613,7 @@ func (s *Service) ChangeRows(ctx context.Context, open Open, changes []RowChange
 				approval = &p
 			}
 			next, err := q.UpdateRow(ctx, store.UpdateRowParams{ID: r.ID, TableID: t.ID, Data: raw, Approval: approval, ApprovedValues: approved,
-				ModifiedBy: &a.Actor.ID})
+				ModifiedBy: a.Actor.ref()})
 			if err != nil {
 				return err
 			}
@@ -587,7 +638,7 @@ func (s *Service) ChangeRows(ctx context.Context, open Open, changes []RowChange
 	for i, r := range out {
 		changed[i] = r.ID
 	}
-	s.changed(ctx, Change{Rows: changed})
+	s.changed(ctx, Change{Table: table, Rows: changed})
 	return out, nil
 }
 
@@ -602,9 +653,15 @@ func (s *Service) DeleteRows(ctx context.Context, open Open, ids []int64) error 
 		return fault.Invalid("rows_count", "Delete 1 to 1,000 rows at a time")
 	}
 	var afters []func()
+	var table int64
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		t, a, err := open(ctx, q)
 		if err != nil {
+			return err
+		}
+		table = t.ID
+		// The table before the rows, as a change of columns takes them.
+		if err := LockForRows(ctx, q, t.ID); err != nil {
 			return err
 		}
 		for _, id := range ids {
@@ -644,7 +701,7 @@ func (s *Service) DeleteRows(ctx context.Context, open Open, ids []int64) error 
 	for _, f := range afters {
 		f()
 	}
-	s.changed(ctx, Change{Rows: ids, Gone: true})
+	s.changed(ctx, Change{Table: table, Rows: ids, Gone: true})
 	return nil
 }
 

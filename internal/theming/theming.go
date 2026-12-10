@@ -1,4 +1,4 @@
-// Package theming is Hearth's theming, as Nextcloud's theming app: the
+// Package theming is Hearth's theming: the
 // instance's name, slogan, primary colour, background, imprint and privacy
 // links and its images (logo, header logo, favicon, background), set by
 // admins; and each person's own theme (light, dark, high contrast, the
@@ -10,8 +10,8 @@
 // Everything the web app shows comes from Effective: the instance's
 // settings with the person's on top. The web app's built-in stylesheet
 // holds the default theme; CSS gives only what differs, so a default
-// instance sends nothing extra. The Nextcloud clients read the same values
-// from the capabilities (internal/ncapi).
+// instance sends nothing extra. The sync apps read the same values
+// from the capabilities (internal/ocs).
 package theming
 
 import (
@@ -543,8 +543,8 @@ func (s *Service) Effective(ctx context.Context, userID int64) (Effective, error
 	return e, nil
 }
 
-// Capabilities is the theming block of the OCS capabilities, as
-// Nextcloud's theming app writes it: the phone and desktop apps colour
+// Capabilities is the theming block of the OCS capabilities, in the
+// shape the sync apps read: the phone and desktop apps colour
 // themselves from it (the Android app reads color and the color-element
 // values) and show the name, slogan and logo. URLs are absolute.
 func Capabilities(e Effective, origin string) map[string]any {

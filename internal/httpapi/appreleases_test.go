@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -42,6 +43,15 @@ func releasesDir(t *testing.T) (string, map[string][]byte, []byte) {
 		entries = append(entries, fmt.Sprintf(`{"platform":%q,"version":%q,"build":%d,"commit":"abc1234","date":"2026-11-29T12:00:00Z","file":%q,"sha256":%q,"size":%d,"signer":"AA:BB","bundleId":"com.maintainer.hearth"}`,
 			platform, version, build, f, hex.EncodeToString(sum[:]), len(builds[f])))
 	}
+	// Hearth Talk's first build, listed beside Hearth's with its own number.
+	talk := []byte(strings.Repeat("talk ipa ", 100))
+	builds["ios/talk-0.1.0-1.ipa"] = talk
+	if err := os.WriteFile(filepath.Join(dir, "ios", "talk-0.1.0-1.ipa"), talk, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	talkSum := sha256.Sum256(talk)
+	entries = append(entries, fmt.Sprintf(`{"app":"talk","platform":"ios","version":"0.1.0","build":1,"commit":"abc1234","date":"2026-12-03T12:00:00Z","file":"ios/talk-0.1.0-1.ipa","sha256":%q,"size":%d,"signer":"AA:BB","bundleId":"com.maintainer.hearth.talk"}`,
+		hex.EncodeToString(talkSum[:]), len(talk)))
 	// A file beside the builds that the index does not list.
 	_ = os.WriteFile(filepath.Join(dir, "android", "unlisted.apk"), []byte("x"), 0o644)
 	if err := os.WriteFile(filepath.Join(dir, "index.json"), []byte(`{"schema":1,"releases":[`+strings.Join(entries, ",")+`]}`), 0o644); err != nil {
@@ -51,6 +61,135 @@ func releasesDir(t *testing.T) (string, map[string][]byte, []byte) {
 	_ = os.WriteFile(filepath.Join(dir, "update-android.json"), manifest, 0o644)
 	_ = os.WriteFile(filepath.Join(dir, "update-android.json.sig"), []byte(base64.StdEncoding.EncodeToString(make([]byte, 64))+"\n"), 0o644)
 	return dir, builds, manifest
+}
+
+// addDesktop adds a Hearth build and a signed manifest for each desktop
+// platform to a releasesDir folder, and an unlisted file beside them. It
+// returns the builds' bytes by path and the manifests by platform.
+func addDesktop(t *testing.T, dir string) (map[string][]byte, map[string][]byte) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Schema   int              `json:"schema"`
+		Releases []map[string]any `json:"releases"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	builds, manifests := map[string][]byte{}, map[string][]byte{}
+	for platform, ext := range map[string]string{"windows": ".msix", "macos": ".dmg", "linux": ".AppImage"} {
+		f := platform + "/hearth-1.0.0-1" + ext
+		body := []byte(strings.Repeat(platform+" build ", 64))
+		_ = os.MkdirAll(filepath.Join(dir, platform), 0o755)
+		if err := os.WriteFile(filepath.Join(dir, f), body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.WriteFile(filepath.Join(dir, platform, "unlisted"+ext), []byte("x"), 0o644)
+		sum := sha256.Sum256(body)
+		doc.Releases = append(doc.Releases, map[string]any{"platform": platform, "version": "1.0.0", "build": 1, "commit": "abc1234",
+			"date": "2026-12-04T12:00:00Z", "file": f, "sha256": hex.EncodeToString(sum[:]), "size": len(body)})
+		builds[f] = body
+		m := []byte(fmt.Sprintf(`{"schema":1,"platform":%q,"version":"1.0.0","build":1,"file":%q}`, platform, f))
+		_ = os.WriteFile(filepath.Join(dir, "update-"+platform+".json"), m, 0o644)
+		_ = os.WriteFile(filepath.Join(dir, "update-"+platform+".json.sig"), []byte(base64.StdEncoding.EncodeToString(make([]byte, 64))+"\n"), 0o644)
+		manifests[platform] = m
+	}
+	// iOS gets a manifest too, so its refusal below is the token's and
+	// not a missing file's.
+	_ = os.WriteFile(filepath.Join(dir, "update-ios.json"), []byte(`{"schema":1,"platform":"ios"}`), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "update-ios.json.sig"), []byte(base64.StdEncoding.EncodeToString(make([]byte, 64))), 0o644)
+	out, _ := json.Marshal(doc)
+	if err := os.WriteFile(filepath.Join(dir, "index.json"), out, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return builds, manifests
+}
+
+// The desktop app's sync service holds a sync device's token and no
+// session: the token reads the desktop platforms' manifests and listed
+// builds, and nothing else of the releases; sessions keep their access.
+func TestAppReleasesSyncToken(t *testing.T) {
+	dir, phoneBuilds, _ := releasesDir(t)
+	builds, manifests := addDesktop(t, dir)
+	e := newEnv(t, func(c *config.Config) { c.AppReleasesDir = dir })
+	e.user("dan", false, "user")
+	person, nobody := e.client(), e.client()
+	must(t, person.signin("dan", pw), 200)
+	d := connectDevice(t, e, person, "Desktop")
+	const api = "/api/v1/apps/native"
+
+	for platform, m := range manifests {
+		for _, c := range []interface {
+			do(string, string, any) resp
+		}{d, person} {
+			r := must(t, c.do("GET", api+"/releases/"+platform+"/latest", nil), 200)
+			got, err := base64.StdEncoding.DecodeString(r.body["manifest"].(string))
+			if err != nil || string(got) != string(m) {
+				t.Fatalf("%s manifest %q", platform, got)
+			}
+		}
+	}
+	for f, body := range builds {
+		for _, p := range []string{f, url.PathEscape(f)} {
+			r := must(t, d.do("GET", api+"/release-files/"+p, nil), 200)
+			if string(r.raw) != string(body) || r.header.Get("Content-Type") != "application/octet-stream" {
+				t.Fatalf("%s: %d bytes, %v", p, len(r.raw), r.header)
+			}
+		}
+		must(t, person.do("GET", api+"/release-files/"+f, nil), 200)
+	}
+	// Ranges work for the token too (a resumed download).
+	f := "linux/hearth-1.0.0-1.AppImage"
+	d.header = http.Header{"Range": {"bytes=4-9"}}
+	if r := must(t, d.do("GET", api+"/release-files/"+f, nil), 206); string(r.raw) != string(builds[f][4:10]) {
+		t.Fatalf("range %q", r.raw)
+	}
+	d.header = nil
+	// A desktop path the index does not list is 404, as for a session.
+	must(t, d.do("GET", api+"/release-files/linux/unlisted.AppImage", nil), 404)
+
+	// The phones' manifests and builds, a path out of a desktop folder,
+	// the admins' list and iOS's install link: refused to the token,
+	// though a session reads the phones' ones.
+	refused := []string{
+		api + "/releases/android/latest", api + "/releases/ios/latest", api + "/releases/symbian/latest",
+		api + "/release-files/android/hearth-1.3.0-9.apk", api + "/release-files/ios/hearth-1.3.0-9.ipa",
+		api + "/release-files/android%2Fhearth-1.3.0-9.apk",
+		api + "/release-files/linux/..%2Fandroid%2Fhearth-1.3.0-9.apk", api + "/release-files/linux%2F..%2Fandroid%2Fhearth-1.3.0-9.apk",
+		api + "/release-files/linux%2F%2E%2E%2Fios%2Fhearth-1.3.0-9.ipa", api + "/release-files/windows%2F..%2Findex.json",
+		api + "/release-files/linux", api + "/release-files/update-linux.json", api + "/releases",
+	}
+	for _, p := range refused {
+		if r := d.do("GET", p, nil); r.status != 403 || r.code() != "forbidden" {
+			t.Errorf("%s with a sync token: %d %s", p, r.status, r.raw)
+		}
+	}
+	if r := d.do("POST", api+"/releases/ios/install-link", map[string]any{}); r.status != 403 || r.code() != "forbidden" {
+		t.Errorf("install link with a sync token: %d %s", r.status, r.raw)
+	}
+	// The same paths through a session: unchanged.
+	must(t, person.do("GET", api+"/releases/ios/latest", nil), 200)
+	must(t, person.do("GET", api+"/releases/android/latest", nil), 200)
+	if r := must(t, person.do("GET", api+"/release-files/android/hearth-1.3.0-9.apk", nil), 200); string(r.raw) != string(phoneBuilds["android/hearth-1.3.0-9.apk"]) {
+		t.Fatal("session download changed")
+	}
+	must(t, person.do("GET", api+"/releases", nil), 403)
+
+	// No credentials at all: refused, desktop or not.
+	for _, p := range []string{api + "/releases/linux/latest", api + "/release-files/" + f, api + "/releases/android/latest"} {
+		must(t, nobody.do("GET", p, nil), 401)
+		if res, _ := bareGet(t, e.base+p); res.StatusCode != 401 {
+			t.Errorf("%s bare: %d", p, res.StatusCode)
+		}
+	}
+	// A made-up token is no token.
+	bad := &syncClient{e: e, token: "hsd_" + strings.Repeat("A", 43)}
+	if r := bad.do("GET", api+"/releases/linux/latest", nil); r.status != 401 {
+		t.Errorf("made-up token: %d %s", r.status, r.raw)
+	}
 }
 
 // get fetches with no session at all (iOS's installer, a stranger).
@@ -83,7 +222,10 @@ func TestAppReleasesAccess(t *testing.T) {
 
 	list := must(t, admin.do("GET", "/api/v1/apps/native/releases", nil), 200)
 	rs, _ := list.body["releases"].([]any)
-	if len(rs) != 3 || rs[0].(map[string]any)["file"] != "android/hearth-1.3.0-9.apk" || rs[1].(map[string]any)["platform"] != "ios" {
+	// Hearth's three entries (written with no app, listed as Hearth's) and
+	// Talk's one.
+	if len(rs) != 4 || rs[0].(map[string]any)["file"] != "android/hearth-1.3.0-9.apk" || rs[1].(map[string]any)["platform"] != "ios" ||
+		rs[0].(map[string]any)["app"] != "hearth" || rs[3].(map[string]any)["app"] != "talk" {
 		t.Fatalf("list: %s", list.raw)
 	}
 	must(t, person.do("GET", "/api/v1/apps/native/releases", nil), 403)
@@ -102,7 +244,8 @@ func TestAppReleasesAccess(t *testing.T) {
 		}
 	}
 	must(t, person.do("GET", "/api/v1/apps/native/releases/ios/latest", nil), 404)
-	must(t, person.do("GET", "/api/v1/apps/native/releases/windows/latest", nil), 422)
+	must(t, person.do("GET", "/api/v1/apps/native/releases/windows/latest", nil), 404)
+	must(t, person.do("GET", "/api/v1/apps/native/releases/symbian/latest", nil), 422)
 	must(t, nobody.do("GET", "/api/v1/apps/native/releases/android/latest", nil), 401)
 
 	// Downloads: listed paths only, with the build's type and ranges.
@@ -197,6 +340,17 @@ func TestAppReleasesInstall(t *testing.T) {
 	if res.StatusCode != 200 || string(body) != string(builds["ios/hearth-1.3.0-9.ipa"]) || res.Header.Get("Content-Type") != "application/octet-stream" {
 		t.Fatalf("ipa: %d %d bytes", res.StatusCode, len(body))
 	}
+	// Hearth Talk's build installs by its app's own number, under its own
+	// name; Hearth's build 1 does not exist.
+	r = must(t, app.do("POST", "/api/v1/apps/native/releases/ios/install-link", map[string]any{"app": "talk", "build": 1}), 200)
+	talkLink, _ := r.body["url"].(string)
+	talkManifest, _ := url.QueryUnescape(strings.TrimPrefix(talkLink, lead))
+	res, body = bareGet(t, "http"+strings.TrimPrefix(talkManifest, "https"))
+	if res.StatusCode != 200 || !strings.Contains(string(body), "<string>com.maintainer.hearth.talk</string>") || !strings.Contains(string(body), "<string>Hearth Talk</string>") {
+		t.Fatalf("talk manifest.plist: %d %s", res.StatusCode, body)
+	}
+	must(t, app.do("POST", "/api/v1/apps/native/releases/ios/install-link", map[string]any{"build": 1}), 404)
+	must(t, app.do("POST", "/api/v1/apps/native/releases/ios/install-link", map[string]any{"app": "mail"}), 422)
 	// A token changed by one character, or made up, opens nothing.
 	token := strings.TrimSuffix(strings.TrimPrefix(plain, e.base+"/app-install/"), "/manifest.plist")
 	flip := []byte(token)

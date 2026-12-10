@@ -344,6 +344,18 @@ impl Automation {
                 if !f.actions.unsupported.is_empty() {
                     o.insert("unsupported_scripts".into(), json!(f.actions.unsupported));
                 }
+                // The field's own keystroke, format and validate scripts (those that are not one of
+                // Acrobat's AF calls, which format and validate already describe), by event, so a
+                // form editor can show and keep what another program or an earlier edit wrote
+                // (Hearth reads its field rules back from the validate script it wrote).
+                let s = &f.actions.scripts;
+                let own: serde_json::Map<String, Value> = [("keystroke", &s.keystroke), ("format", &s.format), ("validate", &s.validate)]
+                    .into_iter()
+                    .filter_map(|(event, js)| js.as_ref().map(|js| (event.to_owned(), json!(js))))
+                    .collect();
+                if !own.is_empty() {
+                    o.insert("scripts".into(), Value::Object(own));
+                }
                 // Every widget's place when there are several (a radio group's
                 // buttons, a field shown in more than one place): rect is the
                 // first one's only, and a form editor draws each.
@@ -407,6 +419,11 @@ impl Automation {
                         o.insert("selected".into(), json!(f.selected.iter().map(|i| i.saturating_add(1)).collect::<Vec<_>>()));
                         o.insert("multi_select".into(), json!(f.has(field_flags::MULTI_SELECT)));
                         o.insert("editable".into(), json!(f.has(field_flags::EDIT)));
+                    }
+                    // A signature field signed by hand: a picture drawn in it, no digital
+                    // signature (its value stays null). A form filler counts it as signed.
+                    FormFieldKind::Signature if doc.signature_picture(&f.name) => {
+                        o.insert("picture".into(), json!(true));
                     }
                     FormFieldKind::Text => {
                         o.insert("multiline".into(), json!(f.has(field_flags::MULTILINE)));

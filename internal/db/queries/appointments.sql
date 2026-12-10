@@ -123,3 +123,7 @@ UPDATE appt_poll_votes SET name = $2, email = $3, answers = $4, updated_at = now
 
 -- name: ApptDeleteVote :execrows
 DELETE FROM appt_poll_votes v USING appt_polls p WHERE v.id = $1 AND v.poll_id = p.id AND p.id = sqlc.arg(poll_id)::bigint AND p.owner_id = $2;
+
+-- A booking's Talk meeting, once made (after its row is committed).
+-- name: ApptSetBookingMeeting :exec
+UPDATE appt_bookings SET meeting = $2 WHERE id = $1;

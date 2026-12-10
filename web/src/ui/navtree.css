@@ -1,0 +1,14 @@
+/* A tree's rows in the navigation (ui/navtree.tsx): indented 16 px a
+   level after room for the chevron, which sits beside the row's link. */
+.nav-tree { position: relative; --nav-indent: 0px; }
+.nav-depth-1 { --nav-indent: 16px; } .nav-depth-2 { --nav-indent: 32px; } .nav-depth-3 { --nav-indent: 48px; }
+.nav-depth-4 { --nav-indent: 64px; } .nav-depth-5 { --nav-indent: 80px; } .nav-depth-6 { --nav-indent: 96px; }
+.nav-tree .nav-item { padding-left: calc(var(--nav-indent) + 36px); }
+.nav-fold { position: absolute; z-index: 1; left: calc(var(--nav-indent) + 4px); top: 0; bottom: 0; width: 28px; display: grid; place-items: center;
+  border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); cursor: pointer; padding: 0; }
+.nav-fold:hover { color: var(--text); background: var(--surface-3); }
+/* Touch: the chevron is a 44 px target. */
+@media (pointer: coarse) {
+  .nav-fold { width: 44px; left: var(--nav-indent); }
+  .nav-tree .nav-item { padding-left: calc(var(--nav-indent) + 48px); }
+}

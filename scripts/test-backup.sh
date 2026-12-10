@@ -10,6 +10,7 @@
 #   scripts/test-backup.sh --keep          start the services, print their
 #                                          settings (for the browser tests)
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
 scripts/fetch-restic.sh >/dev/null

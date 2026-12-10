@@ -16,7 +16,7 @@ import (
 // figures-go draws a figure as one picture for a chat answer, while a slide
 // needs the same diagram as editable shapes in the deck and as separate
 // parts that come in one by one in the video; and figures-go is a private
-// module, which the public copy of Soloclef could not build.
+// module, which the public copy of another app could not build.
 
 // timelineEvent is where one event's parts go.
 type timelineEvent struct {

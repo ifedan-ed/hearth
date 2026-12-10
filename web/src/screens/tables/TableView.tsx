@@ -20,7 +20,7 @@ import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { rangeSource, SelectBox, SelectionBar, useSelection } from '../../ui/selection'
 import { ask as confirmIt, Badge, Button, Dialog, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { ColumnDialog, formatValue, ValueInput, type Names } from './columns'
-import { Grid, valueOf, type Change, type GridCol } from './Grid'
+import { Grid, makerName, valueOf, type Change, type GridCol } from './Grid'
 import { RowMarks } from './marks'
 import { useRows } from './rows'
 import './tables.css'
@@ -92,10 +92,9 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
     for (const k of shownKeys) {
       const c = columns.find((x) => x.key === k)
       if (c) out.push({ key: c.key, title: c.title, kind: c.kind, col: c, width: widths[c.key] ?? defaultWidth[c.kind] ?? (c.key === 'title' ? 240 : 170), builtin: false })
-      else if (rowBuiltIns[k]) {
-        const kind = k === 'id' ? 'number' : k.endsWith('_by') ? 'person' : 'datetime'
-        out.push({ key: k, title: rowBuiltIns[k], kind: 'builtin', col: { id: 0, key: k, title: rowBuiltIns[k], kind, required: false, settings: {}, position: 0 } as Column,
-          width: widths[k] ?? (k === 'id' ? 80 : 180), builtin: true })
+      else {
+        const b = builtinCol(k)
+        if (b) out.push({ ...b, width: widths[k] ?? (k === 'id' ? 80 : 180) })
       }
     }
     return out
@@ -116,6 +115,33 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
     return () => { gone = true; clearTimeout(t) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, id, JSON.stringify(ask), JSON.stringify(draft.summary), wantSummary, tick])
+
+  // Live (live.ts, loaded apart): others' changes (a form's answers,
+  // another person's edits) are fetched as they come, never while a cell
+  // is being typed in (the grid would move under the editor): then once
+  // it closes.
+  const typing = useRef(false)
+  const behind = useRef(false)
+  const catchUp = store.reload
+  useEffect(() => {
+    let stop: (() => void) | undefined
+    let gone = false
+    void import('./live').then((m) => {
+      if (!gone) stop = m.watchTable(id, () => {
+        if (typing.current) behind.current = true
+        else { catchUp(); setTick((t) => t + 1) }
+      })
+    })
+    return () => { gone = true; stop?.() }
+  }, [id, catchUp])
+  const onEditing = useCallback((now: boolean) => {
+    typing.current = now
+    if (!now && behind.current) {
+      behind.current = false
+      catchUp()
+      setTick((t) => t + 1)
+    }
+  }, [catchUp])
 
   // ------------------------------------------------------------ edits --
   // A change to what the view filters, sorts or groups on moves rows: the
@@ -258,7 +284,16 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
     if (!view || !(await confirmIt(`Delete the view “${view.title}”?`, 'Delete'))) return
     try { await tapi.removeView(id, view.id); onView(0); store.reload() } catch (e) { toast(e instanceof ApiError ? e.message : 'Not deleted') }
   }
+  // On a phone the bar holds the search, Filter and this menu only:
+  // Sort, Share and Select come first in the menu, so the search field
+  // keeps the row's width (beside five icons it was cut to "Sea").
   const tableMenu: MenuAction[] = [
+    ...(phone ? [
+      { label: sort.length ? `Sort (${sort.length})` : 'Sort', icon: 'sort', run: () => setDialog('sort') },
+      { label: 'Share', icon: 'share', run: () => (spacePerms ? spacePerms() : setDialog('share')), hidden: !(full || spacePerms) },
+      { label: 'Select', icon: 'select', run: () => sel.enter() },
+      'sep',
+    ] satisfies MenuAction[] : []),
     { label: 'Add column', icon: 'columnAdd', run: () => { setEditing(undefined); setDialog('column') }, hidden: !full },
     { label: 'Save view', icon: 'check', run: () => void saveView.run(), hidden: !changed || !canSaveView },
     { label: 'Save as a new view', icon: 'plus', run: () => setDialog('view') },
@@ -304,17 +339,14 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
           </label>
           {phone ? <IconButton icon="filter" label={filterCount ? `Filter (${filterCount})` : 'Filter'} onClick={() => setDialog('filter')} />
             : <Button kind="ghost" icon="filter" onClick={() => setDialog('filter')}>Filter{filterCount ? ` ${filterCount}` : ''}</Button>}
-          {phone ? <IconButton icon="sort" label={sort.length ? `Sort (${sort.length})` : 'Sort'} onClick={() => setDialog('sort')} />
-            : <Button kind="ghost" icon="sort" onClick={() => setDialog('sort')}>Sort{sort.length ? ` ${sort.length}` : ''}</Button>}
+          {!phone && <Button kind="ghost" icon="sort" onClick={() => setDialog('sort')}>Sort{sort.length ? ` ${sort.length}` : ''}</Button>}
           {!phone && <Button kind="ghost" icon="group" onClick={(e) => setMenu({ at: { x: e.clientX, y: e.clientY }, actions: [
             { label: 'No grouping', icon: 'x', checked: !group, run: () => setDraft((d) => ({ ...d, group: '' })) },
             ...cols.filter((c) => c.kind !== 'calculated' && c.kind !== 'note').map((c) => ({ label: c.title, icon: 'group' as const, checked: group === c.key, run: () => setDraft((d) => ({ ...d, group: c.key })) })),
           ] })}>Group</Button>}
-          {(full || spacePerms) && (phone ? <IconButton icon="share" label="Share" onClick={() => (spacePerms ? spacePerms() : setDialog('share'))} />
-            : <Button kind="ghost" icon="share" onClick={() => (spacePerms ? spacePerms() : setDialog('share'))}>Share</Button>)}
+          {(full || spacePerms) && !phone && <Button kind="ghost" icon="share" onClick={() => (spacePerms ? spacePerms() : setDialog('share'))}>Share</Button>}
           {changed && canSaveView && !phone && <Button onClick={() => void saveView.run()} busy={saveView.busy}>Save view</Button>}
           {page.canAdd && !phone && <Button kind="primary" icon="plus" onClick={() => setRecord(-1)}>New row</Button>}
-          {phone && <IconButton icon="select" label="Select" onClick={() => sel.enter()} />}
           <IconButton icon="more" label="Table menu" onClick={(e) => setMenu({ at: { x: e.clientX, y: e.clientY }, actions: tableMenu })} />
         </div>
       </div>
@@ -334,10 +366,10 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
         <Cards store={store} cols={cols} view={view} onOpen={setRecord} canAdd={page.canAdd} onAdd={() => setRecord(-1)} sel={sel} label={page.table.title} />
       ) : (
         <Grid store={store} cols={cols} save={save} add={add} undo={undo} canAdd={page.canAdd} open={setRecord} sel={sel}
-          groups={group ? summary?.groups : undefined} groupCol={cols.find((c) => c.key === group) ?? (group ? builtinCol(group, columns) : undefined)}
+          groups={group ? summary?.groups : undefined} groupCol={cols.find((c) => c.key === group) ?? (group ? builtinCol(group) : undefined)}
           summary={summary} summaries={summaries}
           onWidth={(k, w) => setDraft((d) => ({ ...d, widths: { ...d.widths, [k]: w } }))}
-          onHeader={headerMenu} onFooter={footerMenu} onAddColumn={full ? () => { setEditing(undefined); setDialog('column') } : undefined}
+          onHeader={headerMenu} onFooter={footerMenu} onAddColumn={full ? () => { setEditing(undefined); setDialog('column') } : undefined} onEditing={onEditing}
           label={page.table.title} />
       )}
       <SelectionBar sel={sel} label="Selection" actions={[{ label: 'Delete', icon: 'trash', danger: true, run: () => void removeSelected(), hidden: !page.canAdd && level === 'read' }]} />
@@ -379,7 +411,9 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
   )
 }
 
-function builtinCol(key: string, _cols: Column[]): GridCol | undefined {
+// builtinCol is a row's built-in value (ID, Created, Modified and by whom)
+// as a column: shown in the grid or grouped by.
+function builtinCol(key: string): GridCol | undefined {
   if (!rowBuiltIns[key]) return undefined
   const kind = key === 'id' ? 'number' : key.endsWith('_by') ? 'person' : 'datetime'
   return { key, title: rowBuiltIns[key], kind: 'builtin', builtin: true, width: 160, col: { id: 0, key, title: rowBuiltIns[key], kind, required: false, settings: {}, position: 0 } as Column }
@@ -517,7 +551,6 @@ function Cards({ store, cols, view, onOpen, canAdd, onAdd, sel, label }: {
 }) {
   const ref = useRef<HTMLDivElement | null>(null)
   const { ref: selRef, ...selProps } = sel.listProps
-  const H = 88
   const [top, setTop] = useState(0)
   const [height, setHeight] = useState(800)
   useEffect(() => {
@@ -528,12 +561,16 @@ function Cards({ store, cols, view, onOpen, canAdd, onAdd, sel, label }: {
     el.addEventListener('scroll', f, { passive: true })
     return () => el.removeEventListener('scroll', f)
   }, [])
-  const first = Math.max(0, Math.floor(top / H) - 6)
-  const last = Math.min(store.total, Math.ceil((top + height) / H) + 6)
-  useEffect(() => { store.want(first, last) }, [first, last, store])
   const title = cols[0]
   const picked = (view?.settings?.cards?.length ? view.settings.cards : cols.slice(1, 4).map((c) => c.key))
   const fields = picked.map((k) => cols.find((c) => c.key === k)).filter((c): c is GridCol => !!c).slice(0, 3)
+  // A card's height from what it shows (tables.css sets these lines): the
+  // padding, the title's line, a line and a gap per field, and the 8 px
+  // between cards. A fixed 88 px cut a card of three fields mid-line.
+  const H = 20 + 24 + fields.length * 22 + 8
+  const first = Math.max(0, Math.floor(top / H) - 6)
+  const last = Math.min(store.total, Math.ceil((top + height) / H) + 6)
+  useEffect(() => { store.want(first, last) }, [first, last, store])
   const cards = []
   for (let i = first; i < last; i++) {
     const r = store.at(i)
@@ -546,7 +583,7 @@ function Cards({ store, cols, view, onOpen, canAdd, onAdd, sel, label }: {
           {r && <RowMarks row={r} />}
         </span>
         {r && fields.map((c) => {
-          const t = formatValue(c.col, valueOf(r, c), store.names)
+          const t = makerName(r, c, store.names) ?? formatValue(c.col, valueOf(r, c), store.names)
           return t ? <span key={c.key} role="gridcell" className="tv-card-field"><span className="muted">{c.title}</span> {t}</span> : null
         })}
       </div>,

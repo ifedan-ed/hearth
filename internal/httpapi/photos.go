@@ -54,6 +54,12 @@ func (s *Server) photoAccess(ctx huma.Context, p *Principal) (context.Context, e
 
 type photoViewInput struct {
 	View string `query:"view" enum:",favourites,videos,archive" default:""`
+	// Folder narrows the timeline to a folder and its subfolders (Files'
+	// Timeline view); "" or "/" is all of Files.
+	Folder string `query:"folder" maxLength:"4096"`
+	// First: the first window comes with the spine (First), so the view
+	// draws after one request.
+	First bool `query:"first"`
 }
 
 type photoSpineOutput struct {
@@ -62,15 +68,24 @@ type photoSpineOutput struct {
 
 type photoWindowInput struct {
 	View    string `query:"view" enum:",favourites,videos,archive" default:""`
+	Folder  string `query:"folder" maxLength:"4096"`
 	From    int    `query:"from" minimum:"0"`
 	Count   int    `query:"count" minimum:"1" maximum:"500" default:"500"`
 	Version int64  `query:"v"`
 }
 
+// photoHiddenInput is the hidden view's spine: in a folder, with its
+// first window.
+type photoHiddenInput struct {
+	Folder string `query:"folder" maxLength:"4096"`
+	First  bool   `query:"first"`
+}
+
 type photoHiddenWindowInput struct {
-	From    int   `query:"from" minimum:"0"`
-	Count   int   `query:"count" minimum:"1" maximum:"500" default:"500"`
-	Version int64 `query:"v"`
+	Folder  string `query:"folder" maxLength:"4096"`
+	From    int    `query:"from" minimum:"0"`
+	Count   int    `query:"count" minimum:"1" maximum:"500" default:"500"`
+	Version int64  `query:"v"`
 }
 
 type photoWindowOutput struct {
@@ -116,8 +131,16 @@ type photoTrashTierInput struct {
 type photoSettingsOutput struct {
 	Body struct {
 		Sources       []photos.PhotoFolder `json:"sources"`
-		PhotoSwitches photos.PhotoSwitches `json:"switches"`
 		IndexProgress photos.IndexProgress `json:"progress"`
+	}
+}
+
+// photoMountInput shows an external or network mount (at Folder) in the
+// person's timelines, or leaves it out again.
+type photoMountInput struct {
+	Body struct {
+		Folder string `json:"folder" minLength:"1" maxLength:"4096"`
+		Shown  bool   `json:"shown"`
 	}
 }
 
@@ -131,13 +154,6 @@ type photoSourceOutput struct {
 	Body photos.PhotoFolder
 }
 
-type photoSwitchesInput struct {
-	Body struct {
-		Faces  *bool `json:"faces,omitempty"`
-		Places *bool `json:"places,omitempty"`
-	}
-}
-
 func (s *Server) registerPhotos() {
 	tags := []string{"Photos"}
 	op := func(id, method, path, summary string) huma.Operation {
@@ -145,22 +161,38 @@ func (s *Server) registerPhotos() {
 	}
 	register(s, op("photos-timeline", http.MethodGet, "/photos/timeline", "The timeline's spine: every photo's day and shape, packed"), MemberDevice,
 		photosOn(s, func(ctx context.Context, in *photoViewInput) (*photoSpineOutput, error) {
-			sp, err := s.photos.Timeline(ctx, fuser(principal(ctx)), in.View)
+			u := fuser(principal(ctx))
+			sp, err := s.photos.Timeline(ctx, u, in.View, in.Folder)
+			if err == nil && in.First {
+				w, werr := s.photos.WindowOf(ctx, u, in.View, in.Folder, 0, photos.WindowSize, sp.Version)
+				if werr != nil {
+					return nil, werr
+				}
+				sp.First = &w
+			}
 			return &photoSpineOutput{Body: sp}, err
 		}))
 	register(s, op("photos-hidden-timeline", http.MethodGet, "/photos/hidden/timeline", "The hidden photos' spine"), PhotoFresh,
-		photosOn(s, func(ctx context.Context, _ *empty) (*photoSpineOutput, error) {
-			sp, err := s.photos.Timeline(ctx, fuser(principal(ctx)), "hidden")
+		photosOn(s, func(ctx context.Context, in *photoHiddenInput) (*photoSpineOutput, error) {
+			u := fuser(principal(ctx))
+			sp, err := s.photos.Timeline(ctx, u, "hidden", in.Folder)
+			if err == nil && in.First {
+				w, werr := s.photos.WindowOf(ctx, u, "hidden", in.Folder, 0, photos.WindowSize, sp.Version)
+				if werr != nil {
+					return nil, werr
+				}
+				sp.First = &w
+			}
 			return &photoSpineOutput{Body: sp}, err
 		}))
 	register(s, op("photos-window", http.MethodGet, "/photos/timeline/window", "Photos n to n+count of a timeline, as parallel arrays"), MemberDevice,
 		photosOn(s, func(ctx context.Context, in *photoWindowInput) (*photoWindowOutput, error) {
-			w, err := s.photos.WindowOf(ctx, fuser(principal(ctx)), in.View, in.From, in.Count, in.Version)
+			w, err := s.photos.WindowOf(ctx, fuser(principal(ctx)), in.View, in.Folder, in.From, in.Count, in.Version)
 			return &photoWindowOutput{Body: w}, err
 		}))
 	register(s, op("photos-hidden-window", http.MethodGet, "/photos/hidden/timeline/window", "A window of the hidden photos"), PhotoFresh,
 		photosOn(s, func(ctx context.Context, in *photoHiddenWindowInput) (*photoWindowOutput, error) {
-			w, err := s.photos.WindowOf(ctx, fuser(principal(ctx)), "hidden", in.From, in.Count, in.Version)
+			w, err := s.photos.WindowOf(ctx, fuser(principal(ctx)), "hidden", in.Folder, in.From, in.Count, in.Version)
 			return &photoWindowOutput{Body: w}, err
 		}))
 	register(s, op("photos-asset", http.MethodGet, "/photos/{id}", "One photo's details"), PhotoID,
@@ -216,7 +248,7 @@ func (s *Server) registerPhotos() {
 			pic, err := s.photos.TrashTier(ctx, fuser(principal(ctx)), in.ID, t)
 			return s.picture(pic, "", err)
 		}))
-	register(s, op("photos-settings", http.MethodGet, "/photos/settings", "Photos settings: folders, switches, progress"), MemberDevice,
+	register(s, op("photos-settings", http.MethodGet, "/photos/settings", "Photos settings: folders and progress"), MemberDevice,
 		photosOn(s, func(ctx context.Context, _ *empty) (*photoSettingsOutput, error) {
 			u := fuser(principal(ctx))
 			if err := s.photos.Open(ctx, u); err != nil {
@@ -227,11 +259,12 @@ func (s *Server) registerPhotos() {
 			if out.Body.Sources, err = s.photos.Sources(ctx, u); err != nil {
 				return nil, err
 			}
-			if out.Body.PhotoSwitches, err = s.photos.SwitchesOf(ctx, u); err != nil {
-				return nil, err
-			}
 			out.Body.IndexProgress, err = s.photos.ProgressOf(ctx, u)
 			return out, err
+		}))
+	register(s, op("photos-mount", http.MethodPut, "/photos/mounts", "Show an external or network mount in the timeline, or leave it out"), MemberDevice,
+		photosOn(s, func(ctx context.Context, in *photoMountInput) (*empty, error) {
+			return &empty{}, s.photos.Include(ctx, fuser(principal(ctx)), in.Body.Folder, in.Body.Shown)
 		}))
 	add := op("photos-source-add", http.MethodPost, "/photos/sources", "Show a folder in Photos")
 	add.DefaultStatus = 201
@@ -247,10 +280,6 @@ func (s *Server) registerPhotos() {
 	register(s, op("photos-source-rescan", http.MethodPost, "/photos/sources/{id}/rescan", "Read a folder again"), MemberDevice,
 		photosOn(s, func(ctx context.Context, in *idPath) (*empty, error) {
 			return &empty{}, s.photos.Rescan(ctx, fuser(principal(ctx)), in.ID)
-		}))
-	register(s, op("photos-switches", http.MethodPut, "/photos/switches", "Face recognition and places, on or off"), MemberDevice,
-		photosOn(s, func(ctx context.Context, in *photoSwitchesInput) (*empty, error) {
-			return &empty{}, s.photos.SetSwitches(ctx, fuser(principal(ctx)), in.Body.Faces, in.Body.Places)
 		}))
 }
 

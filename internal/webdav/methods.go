@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -16,6 +15,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/httpapi"
 	"hearth/internal/readaudit"
 )
 
@@ -77,6 +77,10 @@ func mapErr(method string, err error) error {
 		return fault.New(409, "conflict", "A folder in the path is a file")
 	case errors.Is(err, files.ErrInvalid):
 		return fault.New(400, "bad_request", "Not a valid name or path")
+	case errors.Is(err, files.ErrOntoParent):
+		// RFC 4918 9.8.5 and 9.9.4: the source and the destination
+		// overlap.
+		return fault.New(403, "forbidden", "The destination holds the source")
 	case errors.Is(err, files.ErrIntoItself):
 		// The sync API's 409 `into_itself`; WebDAV clients have always had
 		// a 400 for it here.
@@ -108,6 +112,13 @@ func (h *Handler) get(req *request) error {
 		req.w.Header().Set("Allow", allowed)
 		return fault.New(405, "is_folder", "A folder cannot be downloaded here")
 	}
+	// A link that hides downloads, or whose maker's policy watermarks
+	// what links show, gives no stored bytes here (HEAD gives none).
+	if req.r.Method == http.MethodGet {
+		if err := req.visit.refused(); err != nil {
+			return err
+		}
+	}
 	hd := req.w.Header()
 	etag := `"` + n.ETag + `"`
 	hd.Set("ETag", etag)
@@ -117,6 +128,16 @@ func (h *Handler) get(req *request) error {
 	hd.Set("Accept-Ranges", "bytes")
 	hd.Set("Content-Type", n.Mime)
 	hd.Set("X-Content-Type-Options", "nosniff")
+	// A file here may be anyone's: put into a share, or uploaded through a
+	// link by a visitor. A browser sent to its address (a session cookie
+	// is enough for GET, a link needs nothing) must never show it as a
+	// page of Hearth's own origin, where its script would act as the
+	// person signed in: it is downloaded, and if shown all the same, shown
+	// in a sandbox with nothing allowed (as the API's download routes,
+	// internal/httpapi files.go). Sync clients and file managers read the
+	// bytes and ignore both headers.
+	hd.Set("Content-Disposition", httpapi.ContentDisposition("attachment", n.Name))
+	hd.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	if m := req.r.Header.Get("If-None-Match"); m != "" && etagMatches(m, n.ETag) {
 		req.w.WriteHeader(http.StatusNotModified)
 		return nil
@@ -156,6 +177,13 @@ func (h *Handler) get(req *request) error {
 		return err
 	}
 	defer r.Close()
+	// Through a link, a download counts against its limit as the link's
+	// page counts it; one already used up ends here.
+	if err := req.visit.count(req.ctx, offset); err != nil {
+		hd.Del("Content-Length")
+		hd.Del("Content-Range")
+		return err
+	}
 	if partial {
 		req.w.WriteHeader(http.StatusPartialContent)
 	}
@@ -219,18 +247,30 @@ func (h *Handler) ocID(id int64) string { return fmt.Sprintf("%08d%s", id, h.ins
 
 // ------------------------------------------------------------------ PUT --
 
-// mtimeHeader reads X-OC-Mtime (Unix seconds, maybe with a fraction).
+// mtimeHeader reads X-OC-Mtime (Unix seconds, maybe with a fraction),
+// held to the times unixTime takes; any other value is no time at all.
 func mtimeHeader(r *http.Request) time.Time {
-	v := r.Header.Get("X-OC-Mtime")
-	if v == "" {
-		return time.Time{}
+	t, _ := unixTime(r.Header.Get("X-OC-Mtime"))
+	return t
+}
+
+// keptTime says whether the storage kept the time a write asked for
+// (X-OC-Mtime). One it could not keep (past what its disk holds) is not
+// left as the storage made it (1901 and 2216 were seen live): the file
+// takes the time it was written instead, and the client is not told the
+// time was accepted, so it sets the time again its own way.
+func (h *Handler) keptTime(req *request, p string, n files.Node, asked time.Time, tokens []string) (files.Node, bool) {
+	if asked.IsZero() {
+		return n, false
 	}
-	f, err := strconv.ParseFloat(v, 64)
-	if err != nil || f <= 0 || math.IsInf(f, 0) {
-		return time.Time{}
+	if n.MTime.Equal(asked.Truncate(time.Microsecond)) {
+		return n, true
 	}
-	sec, frac := math.Modf(f)
-	return time.Unix(int64(sec), int64(frac*1e9)).UTC()
+	now := time.Now()
+	if d, err := h.files.SetMeta(req.ctx, req.u, p, files.MetaOptions{MTime: &now, LockTokens: tokens}); err == nil {
+		return d.Node, false
+	}
+	return n, false
 }
 
 func (h *Handler) put(req *request, tokens []string) error {
@@ -246,7 +286,8 @@ func (h *Handler) put(req *request, tokens []string) error {
 	if err != nil {
 		return h.parentMissing(req, req.path, err)
 	}
-	h.wrote(req, n, created, !opt.MTime.IsZero())
+	n, kept := h.keptTime(req, req.path, n, opt.MTime, tokens)
+	h.wrote(req, n, created, kept)
 	return nil
 }
 
@@ -322,7 +363,14 @@ func (h *Handler) copyMove(req *request, tokens []string) error {
 		return err
 	}
 	if copying && src.IsDir && depth == "0" {
-		// A folder copied without its contents.
+		// A folder copied without its contents. Never onto a folder it
+		// is in: that folder would be deleted to make room (files.Copy
+		// refuses the same).
+		if from, err := files.CleanUserPath(req.path); err == nil {
+			if to, err := files.CleanUserPath(dest); err == nil && files.Under(from, to) {
+				return files.ErrOntoParent
+			}
+		}
 		existed := false
 		if _, err := h.files.Stat(req.ctx, req.u, dest); err == nil {
 			if !overwrite {
@@ -673,7 +721,7 @@ func (h *Handler) unlock(req *request) error {
 
 // --------------------------------------------------------------- REPORT --
 
-// report answers oc:filter-files (the favourites, as Nextcloud's apps ask
+// report answers oc:filter-files (the favourites, as the sync apps ask
 // for them); other reports are not supported.
 func (h *Handler) report(req *request) error {
 	data, err := io.ReadAll(io.LimitReader(req.r.Body, 1<<20))

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -225,6 +226,33 @@ func (s *Service) markAgain(ctx context.Context) error {
 	return err
 }
 
+// RetryFailedOCR reads again, from their first page, the texts whose
+// recognition failed for good (`hearth index ocr-retry`, after the cause
+// of the failures is fixed and deployed): their documents wait again and
+// their first pages are queued as a saved file's are. A text too large to read
+// stays failed. It answers how many texts wait again.
+func (s *Service) RetryFailedOCR(ctx context.Context) (int, error) {
+	set, err := s.settings(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if !s.ocrOn(set) {
+		return 0, errors.New("index: text recognition is off on this server")
+	}
+	hashes, err := s.q.RetryFailedIndexOCR(ctx, reasonTooBig)
+	if err != nil {
+		return 0, err
+	}
+	for _, h := range hashes {
+		// Indexing the documents again marks them waiting and queues
+		// page 1 (indexDoc: a text of state none that wants recognition).
+		if err := s.requeueHolders(ctx, h); err != nil {
+			return 0, err
+		}
+	}
+	return len(hashes), nil
+}
+
 // SweepOCR queues the texts waiting for recognition now (the admin
 // switched it on; tests), instead of at the next sweep.
 func (s *Service) SweepOCR(ctx context.Context) error { return s.ocrDue(ctx, nil) }
@@ -414,10 +442,11 @@ func (s *Service) finishOCR(ctx context.Context, hash []byte, cut, again bool) e
 		b.WriteString(p.Text)
 		b.WriteString("\n\n")
 	}
-	text, capped := keep(strings.TrimSpace(b.String()))
+	// A recognised text is a paged document's: kept whole, every page.
+	text := strings.TrimSpace(b.String())
 	fin := store.FinishIndexOCRParams{Hash: hash, State: "none"}
 	if words {
-		fin.State, fin.Chars, fin.Cut = "ready", int32(len(text)), cut || capped
+		fin.State, fin.Chars, fin.Cut = "ready", int32(min(len(text), math.MaxInt32)), cut
 	}
 	if err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		q := store.New(tx)

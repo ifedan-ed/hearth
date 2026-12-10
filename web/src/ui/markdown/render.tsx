@@ -54,8 +54,8 @@ export type Options = {
   // is an address in Hearth and a relative one stays text.
   link?: LinkResolver
   // top: the element "#" becomes (1: <h1>, for a file shown alone; 2,
-  // the default, under a page's own title).
-  top?: 1 | 2
+  // the default, under a page's own title; 3, in a chat's message).
+  top?: 1 | 2 | 3
 }
 
 type Ctx = { o: Options; doc: DocState; depth: number }

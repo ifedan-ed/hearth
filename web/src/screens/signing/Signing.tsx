@@ -20,6 +20,7 @@ import Verify from './Verify'
 // The two screens that draw PDF pages load pdf.js with them.
 const SignYourself = lazy(() => import('./SignYourself'))
 const NewRequest = lazy(() => import('./NewRequest'))
+const AddSigner = lazy(() => import('./AddSigner'))
 
 // Where Signing's views are (modules/signing.ts, hosted.path).
 const base = '/pdf/signing'
@@ -28,9 +29,11 @@ export default function Signing({ path }: ScreenProps) {
   const q = new URLSearchParams(useSearch())
   const file = Number(q.get('file')) || 0
   const req = match(`${base}/requests/:id`, path)
+  const adding = match(`${base}/requests/:id/add`, path)
   let view = <Inbox />
   if (path === `${base}/sent`) view = <Sent />
   else if (req) view = <RequestView id={Number(req.id)} />
+  else if (adding) view = <AddSigner id={Number(adding.id)} />
   else if (path === `${base}/signatures`) view = <Marks />
   else if (path === `${base}/certificates`) view = <Certificates />
   else if (path === `${base}/verify`) view = <Verify file={file} />

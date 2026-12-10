@@ -1,8 +1,8 @@
 // Package importer reads other note apps' exports into Notes' pages:
 // Joplin (.jex), Evernote (.enex), OneNote (its own .one sections and
 // .onepkg packages, OneDrive's .zip of a notebook, and .mht pages) and
-// Markdown folders in a .zip (Nextcloud Notes, Joplin's and Obsidian's
-// Markdown exports).
+// Markdown folders in a .zip (a notes app's folder, Joplin's and
+// Obsidian's Markdown exports).
 //
 // Each importer hands pages to a Sink one at a time, so a large export is
 // never held whole: a page carries its notebook and section names, its

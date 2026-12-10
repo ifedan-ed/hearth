@@ -1,25 +1,49 @@
-// Settings, Files: the upload folder, saved as soon as one is chosen.
+// Settings, Files: the upload folder, and whether shares from others go
+// into one's files at once (the default) or wait under
+// Files' Shared until added. Each is saved as soon as it is changed.
 import { useState } from 'react'
+import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
-import { ErrorText, toast, useAction } from '../../ui/ui'
+import { ErrorText, Switch, toast, useAction } from '../../ui/ui'
 import { loadUploadFolder, saveUploadFolder, UploadFolderRow, type UploadFolder } from './UploadFolder'
 import '../settings/settings.css'
 import './link.css'
 
+type ShareSettings = Schemas['ShareSettings']
+
+const shareLabel = 'Add shares to My files automatically'
+
+/** Both settings in one load, side by side: the screen shows once both answered. */
+const load = async () => {
+  const [folder, shares] = await Promise.all([loadUploadFolder(), api<ShareSettings>('GET', '/me/share-settings')])
+  return { folder, shares }
+}
+
 export function FilesSettings() {
-  const { data, error } = useData(loadUploadFolder)
-  const [mine, setMine] = useState<UploadFolder | null>(null)
+  const { data, error } = useData(load)
+  const [folder, setFolder] = useState<UploadFolder | null>(null)
+  const [shares, setShares] = useState<ShareSettings | null>(null)
   useUsable(data !== null || error !== null)
   const save = useAction(async (path: string) => {
-    setMine(await saveUploadFolder(path))
+    setFolder(await saveUploadFolder(path))
+    toast('Saved')
+  })
+  const saveShares = useAction(async (addManually: boolean) => {
+    setShares(await api<ShareSettings>('PUT', '/me/share-settings', { addManually }))
     toast('Saved')
   })
   if (error) return <ErrorText error={error} />
+  const manual = (shares ?? data?.shares)?.addManually ?? false
   return (
     <div className="stack">
-      <UploadFolderRow value={mine ?? data} busy={save.busy} onPick={(p) => void save.run(p)} />
-      <ErrorText error={save.error} />
+      <UploadFolderRow value={folder ?? data?.folder ?? null} busy={save.busy} onPick={(p) => void save.run(p)} />
+      <div className="setting">
+        <span className="setting-label"><strong>{shareLabel}</strong></span>
+        <Switch label={shareLabel} checked={!manual} disabled={data === null || saveShares.busy}
+          onChange={(auto) => void saveShares.run(!auto)} />
+      </div>
+      <ErrorText error={save.error ?? saveShares.error} />
     </div>
   )
 }

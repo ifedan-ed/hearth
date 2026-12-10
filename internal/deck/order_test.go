@@ -50,11 +50,11 @@ func TestMentionNames(t *testing.T) {
 	}
 }
 
-// TestReadsNextcloudExport reads a real export (a throwaway Nextcloud 35
-// with Deck 1.19.2, `occ deck:export admin`): boards and stacks as
+// TestReadsDeckExport reads a real export (Deck 1.19.2,
+// `occ deck:export admin`): boards and stacks as
 // objects keyed by id, the owner as an object, times as Deck writes them.
-func TestReadsNextcloudExport(t *testing.T) {
-	raw, err := os.ReadFile("testdata/nextcloud-deck-1.19.json")
+func TestReadsDeckExport(t *testing.T) {
+	raw, err := os.ReadFile("testdata/deck-export-1.19.json")
 	if err != nil {
 		t.Fatal(err)
 	}

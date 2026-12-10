@@ -7,17 +7,22 @@
  * on its one event stream; an event "mail" for an account makes this
  * module fetch that account's changes (refreshAccount). One account
  * failing (signed out, server down) never stops the others.
+ *
+ * A member's group mailboxes are mailboxes here too, found in their own
+ * mailbox's session (groupboxes.ts): never asked for before the opening view
+ * is on screen.
  */
 import { on } from '../../../lib/events'
-import { JmapClient } from './client'
 import type { Identity, Mailbox, Session } from './types'
 import * as nc from './api'
 import {
-  account, connectedAccounts, handleError, newAccount, runtimes, state, type MailAccount, type View,
+  account, handleError, newAccount, ownAccounts, runtimes, state, type MailAccount, type View,
 } from './state'
+import { GoneError } from './errors'
+import { clientFor, groupId, loadGroups, setLoader, syncGroups } from './groupboxes'
 import { withLocalRoles } from './mailboxes'
-import { dropAccountRows, openEmail, openHome, openMailbox, refreshAccount, roleMailbox, showPreloaded, useFirstScreen } from './store'
-import { composeFromMailto } from './composer'
+import { dropAccountRows, openHome, openMailbox, refreshAccount, roleMailbox, showPreloaded, useFirstScreen, viewAccount } from './store'
+import { showNotice } from './toast'
 import { startIndexStatus } from './indexStatus'
 import { adoptServerSignatures, reloadSignatures } from './signatures'
 
@@ -30,8 +35,9 @@ let stopLive: (() => void) | null = null
 /**
  * Start from what the page (or GET /mail/boot) brought: accounts, their
  * sessions and the inboxes of the view that was open last, so the list
- * draws without a request. `params` are the address's query: a mailto:
- * handed over by the browser, a result to open, a sign-in coming back.
+ * draws without a request. `params` are the address's query: a sign-in
+ * coming back. A message to open (?open=) or to write (/mail/compose) is
+ * the screen's, once mail has started (Mail.tsx).
  */
 export async function boot(initial: nc.MailBoot, params: URLSearchParams): Promise<void> {
   state.semanticAvailable = initial.semanticAvailable
@@ -39,22 +45,23 @@ export async function boot(initial: nc.MailBoot, params: URLSearchParams): Promi
   state.linkThresholdBytes = initial.linkThreshold
   state.imapAvailable = initial.imap
   state.plainAllowed = initial.plain
+  state.groupMailboxes = !!initial.groupMailboxes
   state.googleAvailable = initial.google
   state.microsoftAvailable = initial.microsoft
-  state.accounts = initial.accounts.map(newAccount)
+  state.hidden = initial.accounts.filter((a) => a.hidden)
+  state.accounts = initial.accounts.filter((a) => !a.hidden).map(newAccount)
   state.signatures = initial.signatures ?? []
   state.composeFont = initial.composeFont
   state.composeSize = initial.composeSize
   state.error = params.get('connectError') ?? ''
-  const mailto = params.get('mailto')
-  const openRef = params.get('open')
-  const composeTo = params.get('to')
 
-  for (const a of state.accounts) {
+  // The group mailboxes join the list as each session is taken in, so
+  // the loop runs over the person's own mailboxes as they came.
+  for (const a of [...state.accounts]) {
     const session = initial.sessions[a.id]
     if (session && !a.needsSignIn) startClient(a, session)
   }
-  const live = connectedAccounts()
+  const live = ownAccounts()
   const firstScreens = initial.firstScreens ?? {}
   for (const a of live) {
     const first = firstScreens[a.id]
@@ -81,15 +88,14 @@ export async function boot(initial: nc.MailBoot, params: URLSearchParams): Promi
   state.booted = true
   follow()
   startIndexStatus()
+  // Group mailboxes' folders and counts: now that the view is on screen.
+  void loadGroups()
   // Each address's own signature on its server comes into Hearth once.
-  for (const a of connectedAccounts()) void adoptServerSignatures(a)
-  if (mailto && connectedAccounts().length) composeFromMailto(mailto)
-  else if (composeTo && connectedAccounts().length) composeFromMailto(`mailto:${composeTo}`)
-  if (openRef && account(openRef.split(':')[0])?.connected) void openEmail(openRef)
+  for (const a of ownAccounts()) void adoptServerSignatures(a)
 }
 
 function pickView(view: string): View | null {
-  const live = connectedAccounts()
+  const live = ownAccounts()
   if (live.length === 0) return null
   if (view === 'all' && live.length > 1) return { kind: 'unified', role: 'inbox' }
   const a = live.find((x) => x.id === view) ?? (live.length > 1 ? null : live[0])
@@ -99,12 +105,16 @@ function pickView(view: string): View | null {
 }
 
 function startClient(a: MailAccount, session: Session) {
-  runtimes.set(a.id, { client: new JmapClient(session), emailState: null })
+  runtimes.set(a.id, { client: clientFor(a.id, session), emailState: null })
   a.connected = true
   a.needsSignIn = false
   a.error = ''
   a.username = session.username || a.username
+  // The group mailboxes its sign-in may use, from the same session.
+  syncGroups(a, session)
 }
+
+setLoader(loadAccount)
 
 /** Folders and sending identities, in one request. */
 async function loadAccount(a: MailAccount) {
@@ -118,6 +128,8 @@ async function loadAccount(a: MailAccount) {
     if (r.i && r.i.name !== 'error') a.identities = r.i.args.list as Identity[]
   } catch (e) {
     handleError(e, a.id, true)
+    // A group mailbox that went leaves the list (groupboxes.ts): no error to keep.
+    if (e instanceof GoneError) return
     // The organisation's mail policy says so in its own words (POLICY_OFF).
     if (!a.needsSignIn) a.error = accountError(e)
   }
@@ -128,7 +140,8 @@ function follow() {
   if (started) return
   started = true
   const offs = [
-    on('mail', (d: { account: number }) => schedule(String(d.account))),
+    // `shared`: the change is in that group mailbox of the account's sign-in.
+    on('mail', (d: { account: number, shared?: string }) => schedule(d.shared ? groupId(String(d.account), d.shared) : String(d.account))),
     on('mail.unread', (d: { account: number, unread: number }) => {
       const a = account(String(d.account))
       if (a) a.unread = d.unread
@@ -169,20 +182,32 @@ function nudgeAll() {
 export async function reloadAccounts() {
   let infos: nc.AccountInfo[]
   try {
-    infos = await nc.fetchAccounts()
+    // A hidden mailbox is in none of the lists: it leaves like a removed
+    // one, and comes back like a new one when it is shown again.
+    const all = await nc.fetchAccounts()
+    state.hidden = all.filter((a) => a.hidden)
+    infos = all.filter((a) => !a.hidden)
   } catch (e) {
     handleError(e)
     return
   }
   const ids = new Set(infos.map((i) => String(i.id)))
-  for (const a of [...state.accounts]) {
-    if (!ids.has(a.id)) {
-      runtimes.delete(a.id)
-      dropAccountRows(a.id)
-    }
+  const open = viewAccount()
+  // A group mailbox goes with the mailbox it is reached through.
+  const going = state.accounts.filter((a) => !ids.has(a.group?.conn ?? a.id)).map((a) => a.id)
+  if (going.length > 0) {
+    // Out of the list at once, with their clients: a screen drawn while
+    // the rest is read (Mail settings asks each connected mailbox what
+    // its server offers) must not meet a mailbox without its client.
+    for (const x of going) runtimes.delete(x)
+    state.accounts = state.accounts.filter((a) => !going.includes(a.id))
+    // The view on one of them is left; home opens once the list is read.
+    if (open && going.includes(open)) state.view = null
+    for (const x of going) dropAccountRows(x)
   }
-  const next: MailAccount[] = []
-  for (const info of infos) {
+  const groups = state.accounts.filter((a) => a.group)
+  const sessions = new Map<string, Session>()
+  const chunks = await Promise.all(infos.map(async (info): Promise<MailAccount[]> => {
     const id = String(info.id)
     const old = account(id)
     if (old && old.connected && !info.needsSignIn) {
@@ -190,23 +215,47 @@ export async function reloadAccounts() {
       // Changed in Mail settings, here or in another tab.
       old.colour = info.colour
       old.native = info.native
-      next.push(old)
-      continue
+      old.owned = !!info.owned
+      // Where group mailboxes are shown its session is read again: this
+      // is how a member's list follows a change of a group's members
+      // made in Hearth at once (the server sends mail.accounts for it).
+      if (state.groupMailboxes && old.kind === 'jmap') {
+        try {
+          sessions.set(id, await nc.fetchSession(id))
+        } catch (e) {
+          handleError(e, id, true)
+        }
+      }
+      return [old, ...groups.filter((g) => g.group!.conn === id)]
     }
     const a = newAccount(info)
-    next.push(a)
     if (!info.needsSignIn) {
       try {
-        startClient(a, await nc.fetchSession(id))
+        sessions.set(id, await nc.fetchSession(id))
       } catch (e) {
         a.error = accountError(e)
         a.needsSignIn = nc.codeOf(e) === 'not_connected'
       }
     }
+    return [a]
+  }))
+  state.accounts = chunks.flat()
+  // With the list in place, each session read brings its mailbox's group
+  // mailboxes in line: new ones join after it, those that went leave.
+  const gone: string[] = []
+  for (const a of state.accounts.filter((x) => !x.group)) {
+    const session = sessions.get(a.id)
+    if (!session) continue
+    if (a.connected) {
+      runtimes.get(a.id)?.client.adopt(session)
+      gone.push(...syncGroups(a, session))
+    } else {
+      startClient(a, session)
+    }
   }
-  state.accounts = next
+  for (const name of gone) showNotice(`${name} is no longer available`)
   await Promise.all(state.accounts.filter((a) => a.connected && a.mailboxes.length === 0).map(loadAccount))
-  if (!state.view || (state.view.kind === 'mailbox' && !account(state.view.account)?.connected)) await openHome()
+  if (!state.view || (open && !account(open)?.connected)) await openHome()
 }
 
 /** Show an account that was just added (its inbox). */
@@ -217,21 +266,48 @@ export async function adoptAccount(info: nc.AccountInfo) {
   if (a && inbox) await openMailbox(a.id, inbox.id)
 }
 
+/**
+ * Take a mailbox out of the lists (it stays connected), or put a hidden
+ * one back. The list is read again: a hidden mailbox leaves like a
+ * removed one.
+ */
+export async function setAccountHidden(id: string | number, hidden: boolean) {
+  await nc.setHidden(id, hidden)
+  await reloadAccounts()
+}
+
+/**
+ * Move one of the person's mailboxes up or down among those they can
+ * order (the native one stays first). The server takes the whole order,
+ * the hidden ones after the shown.
+ */
+export async function moveAccount(id: string, by: -1 | 1) {
+  const shown = state.accounts.filter((a) => !a.group).map((a) => a.id)
+  const at = shown.indexOf(id)
+  const to = at + by
+  if (at === -1 || to < 0 || to >= shown.length || account(shown[to])?.native || account(id)?.native) return
+  ;[shown[at], shown[to]] = [shown[to], shown[at]]
+  await nc.orderAccounts([...shown.map(Number), ...state.hidden.map((a) => a.id)])
+  await reloadAccounts()
+}
+
 /** Disconnect an account; its mail stays on its server. */
 export async function removeAccount(id: string) {
   await nc.removeAccount(id)
-  runtimes.delete(id)
-  state.accounts = state.accounts.filter((a) => a.id !== id)
+  // Its group mailboxes are reached through it: they go too.
+  const going = state.accounts.filter((a) => a.id === id || a.group?.conn === id).map((a) => a.id)
+  for (const x of going) runtimes.delete(x)
+  state.accounts = state.accounts.filter((a) => !going.includes(a.id))
   const view = state.view
-  const wasHere = view && ((view.kind === 'mailbox' && view.account === id) || (view.kind === 'search' && view.scope === id))
-  dropAccountRows(id)
+  const wasHere = view && going.some((x) => (view.kind === 'mailbox' && view.account === x) || (view.kind === 'search' && view.scope === x) || (view.kind === 'unified' && view.account === x))
+  for (const x of going) dropAccountRows(x)
   if (wasHere || view?.kind === 'unified') await openHome()
 }
 
 /** Unread mail in every inbox, for the page title. */
 export function inboxUnread(): number {
   let n = 0
-  for (const a of connectedAccounts()) n += roleMailbox(a.id, 'inbox')?.unreadEmails ?? a.unread
+  for (const a of ownAccounts()) n += roleMailbox(a.id, 'inbox')?.unreadEmails ?? a.unread
   return n
 }
 

@@ -4,14 +4,14 @@
 // and the rest, pictures, print layouts), taking things out of it, repair,
 // and comparing it with a version or another PDF. Every tool runs on the
 // server; the long ones show how long they have been working and can be
-// cancelled (tools/kit.tsx).
+// cancelled (Workspace.tsx).
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Button, Loading } from '../../ui/ui'
 import { filesApi } from '../files/fapi'
 import { folderOf, pdfApi, size, type Comparison } from './api'
 import { PickFiles } from '../files/pick'
 import { isPdfItem } from './Pick'
-import { PanelHead, type PanelProps } from './Workspace'
+import { PanelHead, reasonFor, Refused, type PanelProps } from './Workspace'
 import { JobStatus, Tool, useJob } from './tools/kit'
 import { HeaderFooterForm, PageNumbersForm, WatermarkForm } from './tools/Marks'
 import { ProtectForm, UnprotectForm } from './tools/Security'
@@ -20,7 +20,7 @@ import { RepairForm, SanitizeForm } from './tools/Cleanup'
 
 const CompareView = lazy(() => import('./Compare'))
 
-export default function ToolsPanel({ info, doc, apply, edit, onClose }: PanelProps) {
+export default function ToolsPanel({ info, doc, apply, edit, onClose, ocr }: PanelProps) {
   const job = useJob()
   const [open, setOpen] = useState('')
   const [preset, setPreset] = useState<'standard' | 'mobile'>('standard')
@@ -34,6 +34,11 @@ export default function ToolsPanel({ info, doc, apply, edit, onClose }: PanelPro
   }, [info.etag])
 
   const canChange = info.canEdit && info.editable
+  // Marks on the pages and taking things out change the document's
+  // content: a PDF whose own security settings refuse that shows the
+  // reason in their place (Workspace.tsx).
+  const noContent = reasonFor(info.restricted, 'content')
+  const canMark = canChange && !noContent
   const count = doc.numPages
   const marks = { job, count, path: info.path, edit }
   const tool = { id: info.id, canCreate: info.canCreate }
@@ -45,7 +50,8 @@ export default function ToolsPanel({ info, doc, apply, edit, onClose }: PanelPro
   return (
     <div className="pdf-panel-body">
       <PanelHead title="More tools" onClose={onClose} />
-      {canChange && (
+      {canChange && <Refused reason={noContent} />}
+      {canMark && (
         <>
           <Tool id="watermark" icon="watermark" title="Watermark" {...item}><WatermarkForm {...marks} /></Tool>
           <Tool id="header" icon="text" title="Header and footer" {...item}><HeaderFooterForm {...marks} /></Tool>
@@ -86,31 +92,21 @@ export default function ToolsPanel({ info, doc, apply, edit, onClose }: PanelPro
       {canChange && info.ocr && (
         <Tool id="ocr" icon="ocr" title="Recognise text" {...item}>
           <label className="check-row"><input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Also pages that already have text</label>
+          {/* Queued, not waited for: the person may leave; a
+              notification says when it is done (Workspace, ocr). */}
           <div className="actions start">
-            <Button kind="primary" busy={job.running === 'ocr'} icon="ocr" onClick={() => void job.run('ocr', async (signal) => {
-              let words = 0
-              let pages = 0
-              await apply(async (etag, agreed) => {
-                const r = await pdfApi.ocr(info.id, etag, force, agreed, signal)
-                words = r.words
-                pages = r.pages
-                return r.doc
-              })
-              return words ? `${words} words read on ${pages} page${pages === 1 ? '' : 's'}` : 'No text found to add (pages with text are left as they are)'
-            })}>Recognise text</Button>
+            <Button kind="primary" busy={ocr.recognising} disabled={ocr.recognising} icon="ocr" onClick={() => void ocr.run(force)}>
+              {ocr.recognising ? 'Recognising…' : 'Recognise text'}
+            </Button>
           </div>
-          <JobStatus job={job} what="ocr" />
+          {!ocr.recognising && ocr.note && <p className="muted" role="status">{ocr.note}</p>}
         </Tool>
       )}
       <Tool id="export" icon="exportFile" title="Export" {...item}><ExportForm job={job} {...tool} /></Tool>
       <Tool id="images" icon="image" title="Pages to pictures" {...item}><ImagesForm job={job} count={count} {...tool} /></Tool>
       <Tool id="layout" icon="print" title="Print layout" {...item}><LayoutForm job={job} {...tool} /></Tool>
-      {canChange && (
-        <>
-          <Tool id="sanitize" icon="hidden" title="Remove comments and hidden data" {...item}><SanitizeForm job={job} id={info.id} etag={info.etag} edit={edit} /></Tool>
-          <Tool id="repair" icon="repair" title="Repair" {...item}><RepairForm job={job} id={info.id} apply={apply} /></Tool>
-        </>
-      )}
+      {canMark && <Tool id="sanitize" icon="hidden" title="Remove comments and hidden data" {...item}><SanitizeForm job={job} id={info.id} etag={info.etag} edit={edit} /></Tool>}
+      {canChange && <Tool id="repair" icon="repair" title="Repair" {...item}><RepairForm job={job} id={info.id} apply={apply} /></Tool>}
       <Tool id="compare" icon="compare" title="Compare" {...item}>
         {versions === null ? <Loading /> : versions.length > 0 && (
           <div className="pdf-row">

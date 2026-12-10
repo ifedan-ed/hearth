@@ -254,6 +254,11 @@ func TestNotesEveryEndpointChecksAccess(t *testing.T) {
 	if r := must(t, w.eve.do("GET", "/api/v1/notes/notebooks", nil), 200); !strings.Contains(string(r.raw), `"shared":true`) || !strings.Contains(string(r.raw), `"canEdit":false`) {
 		t.Fatalf("eve's notebooks: %s", r.raw)
 	}
+	// Her bell's notice opens it in Notes (/notes/shared/<share>), not in
+	// Files' Shared view.
+	if r := must(t, w.eve.do("GET", "/api/v1/notifications", nil), 200); !strings.Contains(string(r.raw), `"link":"/notes/shared/`) {
+		t.Fatalf("eve's notice of the shared notebook: %s", r.raw)
+	}
 
 	fresh := func(kind string) string {
 		switch kind {
@@ -283,6 +288,8 @@ func TestNotesEveryEndpointChecksAccess(t *testing.T) {
 	eps := []ep{
 		{method: "GET", path: "/api/v1/notes/notebooks", read: true},
 		{method: "POST", path: "/api/v1/notes/notebooks", body: map[string]string{"name": "Mine"}, read: true},
+		// One's own default folder, made in one's own files: anyone.
+		{method: "POST", path: "/api/v1/notes/default", read: true},
 		{method: "PATCH", path: nbp, body: map[string]any{"name": "Team"}},
 		{method: "POST", path: nbp + "/sections", body: map[string]string{"name": "New"}},
 		{method: "PATCH", path: ns, body: map[string]any{"color": "#123456"}},
@@ -306,6 +313,8 @@ func TestNotesEveryEndpointChecksAccess(t *testing.T) {
 		{method: "GET", path: "/api/v1/notes/recent", read: true},
 		{method: "GET", path: "/api/v1/notes/by-file/" + itoa(num(t, p, "fileId")), read: true},
 		{method: "POST", path: "/api/v1/notes/clip", body: map[string]any{"sectionId": sec, "url": "https://example.org/a", "html": "<p>clipped</p>", "selection": true}},
+		// Reading a clipboard touches nobody's notes: anyone signed in.
+		{method: "POST", path: "/api/v1/notes/paste", body: map[string]any{"text": "# Title"}, read: true},
 		{method: "POST", path: "/api/v1/notes/import?kind=markdown&name=Imp", body: zipOfNote(t), read: true},
 		// The owner's own folder (at another path for the others).
 		{method: "POST", path: "/api/v1/notes/import-folder", body: map[string]any{"path": "/Notebooks/Team", "name": "Copy"}, own: true},
@@ -346,7 +355,7 @@ func TestNotesEveryEndpointChecksAccess(t *testing.T) {
 			return strings.Replace(x.path, "{x}", fresh(x.prep), 1)
 		}
 		// A stranger sees nothing of dan's (lists answer empty).
-		if r := ca.do(x.method, target(), x.body); r.status < 400 && x.method != "GET" && !strings.HasSuffix(x.path, "/notebooks") && !strings.Contains(x.path, "/import") {
+		if r := ca.do(x.method, target(), x.body); r.status < 400 && x.method != "GET" && !strings.HasSuffix(x.path, "/notebooks") && !strings.HasSuffix(x.path, "/paste") && !strings.HasSuffix(x.path, "/default") && !strings.Contains(x.path, "/import") {
 			t.Errorf("%s as a stranger: %d %s", name, r.status, r.raw)
 		} else if x.method == "GET" && r.status == 200 && strings.Contains(string(r.raw), id) {
 			t.Errorf("%s as a stranger shows the page: %s", name, r.raw)
@@ -407,7 +416,7 @@ func randName() string {
 // zipOfNote is the smallest Markdown export: one note in a zip.
 func zipOfNote(t *testing.T) []byte {
 	t.Helper()
-	b, err := os.ReadFile("../notes/importer/testdata/nextcloud-notes.zip")
+	b, err := os.ReadFile("../notes/importer/testdata/notes-folder.zip")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,7 +444,7 @@ func TestNotesImports(t *testing.T) {
 	}{
 		{"joplin", "joplin.jex", "", []string{"Recipes", "Medicine"}, 3, "/Notebooks/Recipes/General/Pancakes.md", "- [x] buy flour"},
 		{"markdown", "joplin-markdown.zip", "Joplin export", []string{"Joplin export"}, 3, "/Notebooks/Joplin export/Medicine - Cardiology/Murmurs.md", "*Systolic*"},
-		{"markdown", "nextcloud-notes.zip", "Nextcloud Notes", []string{"Nextcloud Notes"}, 2, "/Notebooks/Nextcloud Notes/Cardiology/Murmurs.md", "**1**"},
+		{"markdown", "notes-folder.zip", "Notes folder", []string{"Notes folder"}, 2, "/Notebooks/Notes folder/Cardiology/Murmurs.md", "**1**"},
 		{"evernote", "evernote-export.enex", "Evernote", []string{"Evernote"}, 1, "/Notebooks/Evernote/General/Sample note.md", "**bold text**"},
 		{"onenote", "onenote-page.mht", "OneNote", []string{"OneNote"}, 1, "/Notebooks/OneNote/General/Ward round 24 November.md", "| 4 | Home tomorrow |"},
 	}
@@ -468,16 +477,16 @@ func TestNotesImports(t *testing.T) {
 	if !strings.Contains(string(r.raw), `"name":"Evernote (2)"`) {
 		t.Fatalf("second import: %s", r.raw)
 	}
-	// Nextcloud Notes already in Files: imported from the folder.
+	// A notes folder already in Files: imported from the folder.
 	must(t, d.do("POST", "/api/v1/files/folder", map[string]string{"path": "/Notes"}), 201)
 	must(t, d.do("POST", "/api/v1/files/folder", map[string]string{"path": "/Notes/Work"}), 201)
 	must(t, d.put("/Notes/Work/Standup.md", "Daily at nine"), 200)
 	must(t, d.put("/Notes/Loose.txt", "Loose note"), 200)
-	r = must(t, d.do("POST", "/api/v1/notes/import-folder", map[string]any{"path": "/Notes", "name": "From Nextcloud"}), 200)
+	r = must(t, d.do("POST", "/api/v1/notes/import-folder", map[string]any{"path": "/Notes", "name": "From Files"}), 200)
 	if num(t, r.body, "pages") != 2 {
 		t.Fatalf("folder import: %s", r.raw)
 	}
-	fileText(t, d, "/Notebooks/From Nextcloud/Work/Standup.md")
+	fileText(t, d, "/Notebooks/From Files/Work/Standup.md")
 	// A broken file is the person's mistake, not a server error.
 	if r := d.do("POST", "/api/v1/notes/import?kind=joplin&name=x", []byte("not a tar")); r.status != 422 {
 		t.Fatalf("bad export: %d %s", r.status, r.raw)
@@ -549,6 +558,48 @@ func TestNotesImportOneNote(t *testing.T) {
 	}
 }
 
+// A paste is read by the server and saved as read: a table copied with
+// no heading cells and a paragraph a line (the shape that was refused,
+// 2026-12-08), Markdown, and words that are neither.
+func TestNotesPaste(t *testing.T) {
+	w := newNotesWorld(t)
+	d := w.dan
+	_, sec := w.notebook(t, d, "Pastes")
+	id := w.page(t, d, sec, "Pasted")["id"].(string)
+	html := `<table><tr><td><p>Town</p></td><td><p>Notes</p></td></tr><tr><td><p><b>Jos</b></p></td><td><p>cool</p><p>high</p></td></tr></table>`
+	r := must(t, d.do("POST", "/api/v1/notes/paste", map[string]any{"html": html, "text": "Town\tNotes"}), 200)
+	if r.body["kind"] != "html" {
+		t.Fatalf("a table in HTML: %s", r.raw)
+	}
+	must(t, d.do("PUT", "/api/v1/notes/pages/"+id, map[string]any{"doc": map[string]any{"type": "doc", "content": r.body["blocks"]}}), 200)
+	if md := fileText(t, d, "/Notebooks/Pastes/General/Pasted.md"); !strings.Contains(md, "| Town | Notes |\n| --- | --- |\n| **Jos** | cool<br>high |") {
+		t.Fatalf("the page's file:\n%s", md)
+	}
+	// The editor's own table, as it holds one pasted without the server
+	// (a first row of plain cells, two paragraphs in a cell), is saved too.
+	cell := func(kind string, paras ...string) map[string]any {
+		var content []any
+		for _, p := range paras {
+			content = append(content, map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": p}}})
+		}
+		return map[string]any{"type": kind, "attrs": map[string]any{"colspan": 1, "rowspan": 1, "colwidth": nil}, "content": content}
+	}
+	row := func(cells ...any) map[string]any { return map[string]any{"type": "tableRow", "content": cells} }
+	table := map[string]any{"type": "table", "content": []any{row(cell("tableCell", "A"), cell("tableCell", "B")), row(cell("tableCell", "1", "one"), cell("tableCell", "2"))}}
+	must(t, d.do("PUT", "/api/v1/notes/pages/"+id, map[string]any{"doc": map[string]any{"type": "doc", "content": []any{table}}}), 200)
+	if md := fileText(t, d, "/Notebooks/Pastes/General/Pasted.md"); !strings.Contains(md, "| A | B |\n| --- | --- |\n| 1<br>one | 2 |") {
+		t.Fatalf("the page's file:\n%s", md)
+	}
+	r = must(t, d.do("POST", "/api/v1/notes/paste", map[string]any{"text": "# Title\n\n- [x] done\n"}), 200)
+	if r.body["kind"] != "markdown" || !strings.Contains(string(r.raw), `"taskItem"`) || !strings.Contains(string(r.raw), `"heading"`) {
+		t.Fatalf("Markdown: %s", r.raw)
+	}
+	r = must(t, d.do("POST", "/api/v1/notes/paste", map[string]any{"text": "Just some words."}), 200)
+	if r.body["kind"] != "" || len(r.body["blocks"].([]any)) != 0 {
+		t.Fatalf("plain words: %s", r.raw)
+	}
+}
+
 func TestNotesClipper(t *testing.T) {
 	pic := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/pic.png" {
@@ -616,4 +667,114 @@ func TestNotesLongPageSavesAndStarts(t *testing.T) {
 	if r := must(t, d.do("GET", "/api/v1/notes/pages/"+id, nil), 200); !strings.Contains(string(r.raw), "Block 4999:") {
 		t.Fatal("the long page did not come back whole")
 	}
+}
+
+// TestNotesDefaultFolder: the default folder (decisions.md, 2026-12-09,
+// "Notes' default folder") is made when missing, marked in the list, and
+// neither it nor its notebook can be deleted or renamed; pages still move
+// out of it. Other folders are as before, and a notebook named Notes that
+// someone else shares is not one's default.
+func TestNotesDefaultFolder(t *testing.T) {
+	w := newNotesWorld(t)
+	d := w.dan
+	// flags reads the default marks from the notebooks list: notebook id
+	// to its mark and its sections' marks by id.
+	flags := func(c *client) (map[int64]bool, map[int64]bool) {
+		t.Helper()
+		books, secs := map[int64]bool{}, map[int64]bool{}
+		for _, b := range must(t, c.do("GET", "/api/v1/notes/notebooks", nil), 200).body["notebooks"].([]any) {
+			nb := b.(map[string]any)
+			books[num(t, nb, "id")] = nb["default"] == true
+			for _, s := range nb["sections"].([]any) {
+				sc := s.(map[string]any)
+				secs[num(t, sc, "id")] = sc["default"] == true
+			}
+		}
+		return books, secs
+	}
+	refused := func(r resp, what string) {
+		t.Helper()
+		if r.status != 409 || !strings.Contains(string(r.raw), "default_folder") {
+			t.Errorf("%s: %d %s, want 409 default_folder", what, r.status, r.raw)
+		}
+	}
+
+	// Another notebook first: the default is made beside it, not in it.
+	work, general := w.notebook(t, d, "Work")
+	if b, s := flags(d); b[work] || s[general] {
+		t.Fatalf("Work is marked default before any default exists: %v %v", b, s)
+	}
+	// Made when missing, once: a second call answers the same folder.
+	def := must(t, d.do("POST", "/api/v1/notes/default", nil), 200).body
+	nb, sec := num(t, def, "notebookId"), num(t, def, "sectionId")
+	if again := must(t, d.do("POST", "/api/v1/notes/default", nil), 200).body; num(t, again, "notebookId") != nb || num(t, again, "sectionId") != sec {
+		t.Fatalf("a second call made another default: %v, then %v", def, again)
+	}
+	if r := must(t, d.do("GET", "/api/v1/files/stat?path="+url.QueryEscape("/Notebooks/Notes/Notes"), nil), 200); num(t, r.body, "id") != sec {
+		t.Fatalf("the default is not /Notebooks/Notes/Notes: %s", r.raw)
+	}
+	b, s := flags(d)
+	if !b[nb] || !s[sec] || b[work] || s[general] {
+		t.Fatalf("marks: notebooks %v, sections %v", b, s)
+	}
+
+	// Refused: deleting or renaming the folder or its notebook.
+	refused(d.do("DELETE", fmt.Sprintf("/api/v1/notes/sections/%d", sec), nil), "delete the default section")
+	refused(d.do("DELETE", fmt.Sprintf("/api/v1/notes/notebooks/%d", nb), nil), "delete the default notebook")
+	refused(d.do("PATCH", fmt.Sprintf("/api/v1/notes/sections/%d", sec), map[string]any{"name": "Inbox"}), "rename the default section")
+	refused(d.do("PATCH", fmt.Sprintf("/api/v1/notes/notebooks/%d", nb), map[string]any{"name": "Mine"}), "rename the default notebook")
+	// Its colour and place change as any folder's, and a "rename" to its
+	// own name changes nothing.
+	must(t, d.do("PATCH", fmt.Sprintf("/api/v1/notes/sections/%d", sec), map[string]any{"color": "#123456", "name": "Notes"}), 204)
+	must(t, d.do("PATCH", fmt.Sprintf("/api/v1/notes/notebooks/%d", nb), map[string]any{"color": "#654321", "after": 0}), 204)
+
+	// Its pages move out and are deleted as any page: it can be emptied.
+	p := w.page(t, d, sec, "Draft")
+	q := w.page(t, d, sec, "Scrap")
+	must(t, d.do("PATCH", "/api/v1/notes/pages/"+p["id"].(string), map[string]any{"sectionId": general}), 200)
+	must(t, d.do("DELETE", "/api/v1/notes/pages/"+q["id"].(string), nil), 204)
+	if r := must(t, d.do("GET", fmt.Sprintf("/api/v1/notes/sections/%d/pages", sec), nil), 200); len(r.body["pages"].([]any)) != 0 {
+		t.Fatalf("the default folder did not empty: %s", r.raw)
+	}
+
+	// Other folders: renamed and deleted as before.
+	other := num(t, must(t, d.do("POST", fmt.Sprintf("/api/v1/notes/notebooks/%d/sections", nb), map[string]string{"name": "Ideas"}), 201).body, "id")
+	must(t, d.do("PATCH", fmt.Sprintf("/api/v1/notes/sections/%d", other), map[string]any{"name": "Plans"}), 204)
+	must(t, d.do("DELETE", fmt.Sprintf("/api/v1/notes/sections/%d", other), nil), 204)
+	must(t, d.do("PATCH", fmt.Sprintf("/api/v1/notes/notebooks/%d", work), map[string]any{"name": "Job"}), 204)
+	must(t, d.do("DELETE", fmt.Sprintf("/api/v1/notes/sections/%d", general), nil), 204)
+
+	// Someone else's notebook named Notes, shared with eve to edit: not
+	// eve's default, so she leaves it as any shared notebook; her own
+	// default is made in her own files.
+	shareTo(t, d, map[string]any{"path": "/Notebooks/Notes", "type": "user", "withId": w.eveID, "permissions": 31})
+	if b, s := flags(w.eve); b[nb] || s[sec] || len(b) != 1 {
+		t.Fatalf("eve's marks of dan's shared Notes: notebooks %v, sections %v", b, s)
+	}
+	mine := must(t, w.eve.do("POST", "/api/v1/notes/default", nil), 200).body
+	if num(t, mine, "notebookId") == nb || num(t, mine, "sectionId") == sec {
+		t.Fatalf("eve's default is dan's shared one: %v", mine)
+	}
+	if b, s := flags(w.eve); b[nb] || s[sec] || !b[num(t, mine, "notebookId")] || !s[num(t, mine, "sectionId")] {
+		t.Fatalf("eve's marks with her own default: notebooks %v, sections %v", b, s)
+	}
+	must(t, w.eve.do("DELETE", fmt.Sprintf("/api/v1/notes/notebooks/%d", nb), nil), 204)
+	refused(w.eve.do("DELETE", fmt.Sprintf("/api/v1/notes/notebooks/%d", num(t, mine, "notebookId")), nil), "eve deletes her own default notebook")
+	// Dan's stays his default.
+	if b, s := flags(d); !b[nb] || !s[sec] {
+		t.Fatalf("dan's default after eve left it: %v %v", b, s)
+	}
+
+	// A section named Notes the apps made in another notebook before
+	// there was a default notebook counts; the Notes notebook wins once
+	// it has one.
+	w.e.user("carol", false, "user")
+	c := w.e.client()
+	must(t, c.signin("carol", pw), 200)
+	diary, _ := w.notebook(t, c, "Diary")
+	made := num(t, must(t, c.do("POST", fmt.Sprintf("/api/v1/notes/notebooks/%d/sections", diary), map[string]string{"name": "Notes"}), 201).body, "id")
+	if got := must(t, c.do("POST", "/api/v1/notes/default", nil), 200).body; num(t, got, "sectionId") != made {
+		t.Fatalf("carol's Notes section in Diary is not her default: %v", got)
+	}
+	refused(c.do("DELETE", fmt.Sprintf("/api/v1/notes/notebooks/%d", diary), nil), "carol deletes the notebook holding her default")
 }

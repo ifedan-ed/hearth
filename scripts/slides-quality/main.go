@@ -11,7 +11,7 @@
 //   - outline-thinks: the same, with reasoning on for the outline only;
 //   - one-call: the whole presentation in one call with reasoning on,
 //     refused and written whole again when a slide does not fit (the way
-//     Soloclef makes a deck), through the same checks and layout.
+//     another app makes a deck), through the same checks and layout.
 //
 // What is measured, per presentation: the time to the first slide and to
 // the last, model calls, slides refused, cut to fit or failed, the kinds

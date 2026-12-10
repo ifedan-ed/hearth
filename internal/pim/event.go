@@ -60,6 +60,9 @@ type Event struct {
 	Sequence   int        `json:"sequence,omitempty"`
 	// Exceptions are the occurrences removed from a series (EXDATE).
 	Exceptions int `json:"exceptions,omitempty"`
+	// TalkMeeting is the event's Talk meeting's token (meeting.go), ""
+	// for none. Saving "new" through the web's routes makes one.
+	TalkMeeting string `json:"talkMeeting,omitempty" maxLength:"22"`
 }
 
 // Alarm is a reminder (VALARM).
@@ -109,8 +112,11 @@ type View struct {
 	Invited    bool   `json:"invited"`
 	Organizer  string `json:"organizer,omitempty"`
 	MyPartStat string `json:"myPartStat,omitempty"`
-	Busy       bool   `json:"busy"`
-	Private    bool   `json:"private,omitempty"`
+	// IOrganize: the organizer is the person, by their account's address
+	// or their own mailbox's (the screen cannot tell the second).
+	IOrganize bool `json:"iOrganize,omitempty"`
+	Busy      bool `json:"busy"`
+	Private   bool `json:"private,omitempty"`
 }
 
 // Edit scopes for a recurring series.
@@ -244,18 +250,30 @@ func eventOf(c *ical.Component, z *zones) Event {
 	for _, p := range c.Props[ical.PropAttendee] {
 		e.Attendees = append(e.Attendees, attendeeOf(p))
 	}
-	for _, a := range c.Children {
-		if a.Name != ical.CompAlarm {
-			continue
-		}
-		al := Alarm{Action: strings.ToUpper(text(a, ical.PropAction))}
-		if p := a.Props.Get(ical.PropTrigger); p != nil {
-			al.Trigger = p.Value
-			al.RelatedEnd = strings.EqualFold(p.Params.Get("RELATED"), "END")
-		}
-		e.Alarms = append(e.Alarms, al)
-	}
+	e.Alarms = alarmsOf(c)
+	e.TalkMeeting = text(c, PropTalkMeeting)
 	return e
+}
+
+// alarmsOf reads a component's reminders (events' and tasks').
+func alarmsOf(c *ical.Component) []Alarm {
+	var out []Alarm
+	for _, a := range c.Children {
+		if a.Name == ical.CompAlarm {
+			out = append(out, alarmOf(a))
+		}
+	}
+	return out
+}
+
+// alarmOf is one VALARM as the model has it.
+func alarmOf(a *ical.Component) Alarm {
+	al := Alarm{Action: strings.ToUpper(text(a, ical.PropAction))}
+	if p := a.Props.Get(ical.PropTrigger); p != nil {
+		al.Trigger = p.Value
+		al.RelatedEnd = strings.EqualFold(p.Params.Get("RELATED"), "END")
+	}
+	return al
 }
 
 // ReadEvent reads a stored event: the series (rid "") or one occurrence,
@@ -437,6 +455,7 @@ func (e Event) apply(c *ical.Component, cal *ical.Calendar, floating *time.Locat
 	setText(c, ical.PropSummary, e.Title)
 	setText(c, ical.PropLocation, e.Location)
 	setText(c, ical.PropDescription, e.Description)
+	setText(c, PropTalkMeeting, e.TalkMeeting)
 	if e.URL == "" {
 		c.Props.Del(ical.PropURL)
 	} else {
@@ -511,16 +530,38 @@ func checkRule(rule string) error {
 	return nil
 }
 
-// applyAlarms replaces the reminders with the model's.
+// applyAlarms makes the reminders the model's. A VALARM the model still
+// has (the same action, trigger and anchor) is kept as it is, with what
+// its client put on it (Apple's X-WR-ALARMUID, ACKNOWLEDGED); only those
+// removed go and only those added are written.
 func applyAlarms(c *ical.Component, alarms []Alarm) {
+	same := func(a, b Alarm) bool {
+		action := func(x string) string {
+			if x == "" {
+				return "DISPLAY"
+			}
+			return strings.ToUpper(x)
+		}
+		return action(a.Action) == action(b.Action) && a.Trigger == b.Trigger && a.RelatedEnd == b.RelatedEnd
+	}
+	wanted := append([]Alarm(nil), alarms...)
 	kept := c.Children[:0]
 	for _, ch := range c.Children {
 		if ch.Name != ical.CompAlarm {
 			kept = append(kept, ch)
+			continue
+		}
+		have := alarmOf(ch)
+		for i, w := range wanted {
+			if same(have, w) {
+				kept = append(kept, ch)
+				wanted = append(wanted[:i], wanted[i+1:]...)
+				break
+			}
 		}
 	}
 	c.Children = kept
-	for _, a := range alarms {
+	for _, a := range wanted {
 		if a.Trigger == "" {
 			continue
 		}
@@ -557,14 +598,16 @@ func applyAttendees(c *ical.Component, e Event, me User) {
 	c.Props.Del(ical.PropAttendee)
 	if len(e.Attendees) == 0 {
 		// No one invited: no organizer either (a plain event again).
-		if p := c.Props.Get(ical.PropOrganizer); p != nil && strings.EqualFold(mailOf(p.Value), me.Email) {
+		if p := c.Props.Get(ical.PropOrganizer); p != nil && me.Is(mailOf(p.Value)) {
 			c.Props.Del(ical.PropOrganizer)
 		}
 		return
 	}
-	if c.Props.Get(ical.PropOrganizer) == nil && me.Email != "" {
+	// The organizer's address is their own mailbox's when they have one
+	// (User.OrganizerAddress): guests' answers by mail come back to it.
+	if c.Props.Get(ical.PropOrganizer) == nil && me.OrganizerAddress() != "" {
 		o := ical.NewProp(ical.PropOrganizer)
-		o.Value = "mailto:" + me.Email
+		o.Value = "mailto:" + me.OrganizerAddress()
 		if me.DisplayName != "" {
 			o.Params.Set(ical.ParamCommonName, me.DisplayName)
 		}

@@ -1,12 +1,23 @@
 package pim
 
 // Tasks (VTODO) as the web app sees them, and what the tasks screen does:
-// make, change, complete (recurring ones advance), nest, move. Edits are
-// written onto the stored component, so what other apps put on a task
-// (alarms, attendees, X-properties) survives.
+// make, change, complete (recurring ones advance), nest, move, group into
+// sections. Edits are written onto the stored component, so what other
+// apps put on a task (alarms, attendees, X-properties) survives.
+//
+// How each part is kept, so Apple's Reminders, Thunderbird and DAVx5 read
+// the same task (docs/decisions.md, "Tasks as Todoist has them"): lists
+// are calendars holding VTODO; a subtask is RELATED-TO;RELTYPE=PARENT;
+// priority is PRIORITY 1 (high), 5 (medium), 9 (low) as Apple writes it;
+// due is DUE, a date or a time with its TZID; a repeat is RRULE; a
+// reminder is a VALARM; the manual order is X-APPLE-SORT-ORDER; a section
+// is X-HEARTH-SECTION, which Hearth puts back when a client that does not
+// know it sends the task without it.
 
 import (
+	"bytes"
 	"context"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,6 +36,10 @@ const (
 	TaskCompleted   = "COMPLETED"
 	TaskCancelled   = "CANCELLED"
 )
+
+// PropSection is the property naming a task's section in its list. Only
+// Hearth writes it; keepHearthProps puts it back when a client drops it.
+const PropSection = "X-HEARTH-SECTION"
 
 // Task is one task.
 type Task struct {
@@ -45,12 +60,17 @@ type Task struct {
 	Categories []string   `json:"categories"`
 	// Parent is the UID of the task this one is a subtask of.
 	Parent string `json:"parent,omitempty"`
-	// Order is the manual order (X-APPLE-SORT-ORDER, as Nextcloud Tasks
-	// and Apple Reminders keep it); lower first.
+	// Order is the manual order (X-APPLE-SORT-ORDER, as Apple
+	// Reminders and other task apps keep it); lower first.
 	Order    *int64     `json:"order,omitempty"`
 	RRule    string     `json:"rrule,omitempty"`
 	Created  *time.Time `json:"created,omitempty"`
 	Modified *time.Time `json:"modified,omitempty"`
+	// Section is the section of its list it is in ("" for none).
+	Section string `json:"section,omitempty"`
+	// Alarms are its reminders (VALARM): a duration from the due
+	// (RelatedEnd) or a moment.
+	Alarms []Alarm `json:"alarms,omitempty"`
 }
 
 // TaskEdit is a change to a task: nil fields stay as they are.
@@ -66,6 +86,11 @@ type TaskEdit struct {
 	Parent      *string   `json:"parent,omitempty" doc:"A task's UID; \"\" makes it a top-level task"`
 	Order       *int64    `json:"order,omitempty"`
 	RRule       *string   `json:"rrule,omitempty" doc:"\"\" stops it repeating"`
+	Section     *string   `json:"section,omitempty" maxLength:"100" doc:"A section of its list; \"\" for none"`
+	Alarms      *[]Alarm  `json:"alarms,omitempty" maxItems:"20" doc:"The reminders; an empty list removes them"`
+	// Zone is where a timed start or due is written (DUE;TZID=...), as
+	// Apple's Reminders writes them; empty writes UTC.
+	Zone string `json:"zone,omitempty" maxLength:"64" doc:"IANA zone timed dates are written in; empty for UTC"`
 }
 
 var errTaskDate = fault.Invalid("task_date", "Give dates as 2026-11-30 or 2026-11-30T17:00:00Z")
@@ -148,6 +173,8 @@ func taskOf(o Object, list int64, zone *time.Location) (Task, bool) {
 	if p := c.Props.Get(ical.PropRecurrenceRule); p != nil {
 		t.RRule = p.Value
 	}
+	t.Section = strings.TrimSpace(text(PropSection))
+	t.Alarms = alarmsOf(c)
 	for n, dst := range map[string]**time.Time{ical.PropCreated: &t.Created, ical.PropLastModified: &t.Modified} {
 		if w, err := z.at(c.Props.Get(n)); err == nil {
 			tm := w.Time.UTC()
@@ -175,8 +202,9 @@ func whenString(z *zones, p *ical.Prop) string {
 }
 
 // setWhen writes DTSTART or DUE from "2026-11-30" or an RFC 3339 time
-// ("" removes it). Times are stored in UTC.
-func setWhen(c *ical.Component, name, v string) error {
+// ("" removes it). A time is written in zone with its TZID (the
+// VTIMEZONE is added on storing), or in UTC when zone is nil or UTC.
+func setWhen(c *ical.Component, name, v string, zone *time.Location) error {
 	v = strings.TrimSpace(v)
 	if v == "" {
 		c.Props.Del(name)
@@ -194,14 +222,37 @@ func setWhen(c *ical.Component, name, v string) error {
 		if err != nil {
 			return errTaskDate
 		}
-		p.SetDateTime(t.UTC())
+		if zone == nil {
+			zone = time.UTC
+		}
+		p.SetDateTime(t.In(zone))
 	}
 	c.Props.Set(p)
 	return nil
 }
 
-// applyTask writes an edit onto the component.
-func applyTask(c *ical.Component, e TaskEdit, now time.Time) error {
+// errTaskZone refuses a zone this server does not know.
+var errTaskZone = fault.Invalid("zone", "Not a time zone this server knows")
+
+// editZone is the zone an edit writes times in.
+func editZone(e TaskEdit) (*time.Location, error) {
+	if e.Zone == "" {
+		return time.UTC, nil
+	}
+	l := LoadZone(e.Zone)
+	if l == nil {
+		return nil, errTaskZone
+	}
+	return l, nil
+}
+
+// applyTask writes an edit onto the component. z reads what is stored
+// (nil for a new task).
+func applyTask(c *ical.Component, e TaskEdit, now time.Time, z *zones) error {
+	zone, err := editZone(e)
+	if err != nil {
+		return err
+	}
 	if e.Summary != nil {
 		c.Props.SetText(ical.PropSummary, strings.TrimSpace(*e.Summary))
 	}
@@ -213,13 +264,24 @@ func applyTask(c *ical.Component, e TaskEdit, now time.Time) error {
 		}
 	}
 	if e.Start != nil {
-		if err := setWhen(c, ical.PropDateTimeStart, *e.Start); err != nil {
+		if err := setWhen(c, ical.PropDateTimeStart, *e.Start, zone); err != nil {
 			return err
 		}
 	}
 	if e.Due != nil {
-		if err := setWhen(c, ical.PropDue, *e.Due); err != nil {
+		var oldDue When
+		if z != nil {
+			oldDue, _ = z.at(c.Props.Get(ical.PropDue))
+		}
+		if err := setWhen(c, ical.PropDue, *e.Due, zone); err != nil {
 			return err
+		}
+		// A reminder at the moment the task was due (Apple's Reminders
+		// writes its reminder so) moves with the due.
+		if z != nil && !oldDue.AllDay && !oldDue.Time.IsZero() {
+			if newDue, err := z.at(c.Props.Get(ical.PropDue)); err == nil && !newDue.AllDay {
+				moveAbsoluteAlarms(c, func(t time.Time) (time.Time, bool) { return newDue.Time, t.Equal(oldDue.Time) })
+			}
 		}
 		// DUE and DURATION may not both be there (RFC 5545 3.6.2).
 		if *e.Due != "" {
@@ -283,6 +345,17 @@ func applyTask(c *ical.Component, e TaskEdit, now time.Time) error {
 	if e.Order != nil {
 		c.Props.Set(&ical.Prop{Name: "X-APPLE-SORT-ORDER", Params: ical.Params{}, Value: strconv.FormatInt(*e.Order, 10)})
 	}
+	if e.Section != nil {
+		setSection(c, *e.Section)
+	}
+	if e.Alarms != nil {
+		for _, a := range *e.Alarms {
+			if a.Trigger == "" || len(a.Trigger) > 40 {
+				return fault.Invalid("alarm", "A reminder needs a time")
+			}
+		}
+		applyAlarms(c, *e.Alarms)
+	}
 	if e.RRule != nil {
 		r := strings.TrimSpace(strings.TrimPrefix(strings.ToUpper(*e.RRule), "RRULE:"))
 		if r == "" {
@@ -330,11 +403,16 @@ func setStatus(c *ical.Component, status string, now time.Time) {
 }
 
 // advance moves a repeating task to its next occurrence (Hearth's way of
-// completing one, as Tasks.org and OpenTasks with DAVx5 do): start and due
-// move by the rule, COUNT goes down by one, the task stays open. It
+// completing one, as Todoist, Tasks.org and OpenTasks do): start and due
+// move by the rule and the task stays open. Occurrences already past are
+// skipped, so an overdue daily task moves to today or later, as Todoist
+// does: for a task with a time, the next one after now; for a day, today
+// or later. Each occurrence used counts against COUNT. Times keep their
+// form (TZID, UTC or floating) and their wall-clock time across summer
+// time; a reminder set at a moment moves by as much as the task. It
 // reports false when the rule has no next occurrence (the series is then
 // done).
-func advance(c *ical.Component, z *zones) (bool, error) {
+func advance(c *ical.Component, z *zones, now time.Time) (bool, error) {
 	rp := c.Props.Get(ical.PropRecurrenceRule)
 	if rp == nil {
 		return false, nil
@@ -356,10 +434,19 @@ func advance(c *ical.Component, z *zones) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	next := r.After(anchor.Time, false)
+	cutoff := now
+	if anchor.AllDay {
+		n := now.In(anchor.Time.Location())
+		cutoff = time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, n.Location())
+	}
+	next, used := r.After(anchor.Time, false), 1
+	for !next.IsZero() && next.Before(cutoff) && used < 100000 {
+		next, used = r.After(next, false), used+1
+	}
 	if next.IsZero() {
 		return false, nil
 	}
+	days := int(math.Round(next.Sub(anchor.Time).Hours() / 24))
 	shift := func(name string) {
 		p := c.Props.Get(name)
 		if p == nil {
@@ -369,39 +456,113 @@ func advance(c *ical.Component, z *zones) (bool, error) {
 		if err != nil {
 			return
 		}
-		var t time.Time
-		if w.AllDay {
-			days := int(next.Sub(anchor.Time).Round(24*time.Hour) / (24 * time.Hour))
-			t = w.Time.AddDate(0, 0, days)
-		} else {
-			t = w.Time.Add(next.Sub(anchor.Time))
-		}
 		np := ical.NewProp(name)
-		if w.AllDay {
-			np.SetDate(t)
-		} else {
-			np.SetDateTime(t.UTC())
+		switch {
+		case w.AllDay:
+			np.SetDate(w.Time.AddDate(0, 0, days))
+		case w.Floating:
+			np.Value = next.Add(w.Time.Sub(anchor.Time)).In(z.floating).Format(fmtDateTime)
+		default:
+			loc := time.UTC
+			if tz := p.Params.Get(ical.PropTimezoneID); tz != "" {
+				loc = z.get(tz)
+				np.Params.Set(ical.PropTimezoneID, tz)
+			}
+			t := next.Add(w.Time.Sub(anchor.Time)).In(loc)
+			if loc == time.UTC {
+				np.SetDateTime(t)
+			} else {
+				np.Value = t.Format(fmtDateTime) // the client's own TZID name, kept
+			}
 		}
 		c.Props.Set(np)
 	}
 	shift(ical.PropDateTimeStart)
 	shift(ical.PropDue)
+	by := next.Sub(anchor.Time)
+	if anchor.AllDay {
+		by = time.Duration(days) * 24 * time.Hour
+	}
+	moveAbsoluteAlarms(c, func(t time.Time) (time.Time, bool) { return t.Add(by), true })
 	if opt.Count > 0 {
-		if opt.Count <= 1 {
+		if left := opt.Count - used; left <= 1 {
 			c.Props.Del(ical.PropRecurrenceRule)
 		} else {
 			parts := strings.Split(rp.Value, ";")
 			for i, p := range parts {
 				if strings.HasPrefix(strings.ToUpper(p), "COUNT=") {
-					parts[i] = "COUNT=" + strconv.Itoa(opt.Count-1)
+					parts[i] = "COUNT=" + strconv.Itoa(left)
 				}
 			}
 			c.Props.Set(&ical.Prop{Name: ical.PropRecurrenceRule, Params: ical.Params{}, Value: strings.Join(parts, ";")})
 		}
 	}
-	setStatus(c, TaskNeedsAction, time.Now())
+	setStatus(c, TaskNeedsAction, now)
 	c.Props.Del(ical.PropPercentComplete)
 	return true, nil
+}
+
+// moveAbsoluteAlarms moves the reminders set at a moment (TRIGGER;
+// VALUE=DATE-TIME) that to accepts to the moment it gives.
+func moveAbsoluteAlarms(c *ical.Component, to func(time.Time) (time.Time, bool)) {
+	for _, a := range c.Children {
+		p := a.Props.Get(ical.PropTrigger)
+		if a.Name != ical.CompAlarm || p == nil {
+			continue
+		}
+		t, err := time.Parse(fmtUTC, strings.TrimSpace(p.Value))
+		if err != nil {
+			continue
+		}
+		if n, ok := to(t); ok {
+			p.Value = n.UTC().Format(fmtUTC)
+		}
+	}
+}
+
+// setSection writes a task's section ("" removes it), as escaped text
+// without a VALUE parameter (go-ical adds VALUE=TEXT to X- properties).
+func setSection(c *ical.Component, v string) {
+	if v = strings.TrimSpace(v); v == "" {
+		c.Props.Del(PropSection)
+		return
+	}
+	p := ical.NewProp(PropSection)
+	p.SetText(v)
+	p.Params.Del(ical.ParamValue)
+	c.Props.Set(p)
+}
+
+// keepHearthProps puts Hearth's own task properties back onto a task a
+// CalDAV client sent without them (it did not know them and wrote the
+// task anew), so a section chosen in Hearth survives an edit on a phone.
+// The text is returned unchanged unless something is put back.
+func keepHearthProps(old string, data []byte) []byte {
+	if !strings.Contains(old, PropSection) || bytes.Contains(data, []byte(PropSection)) {
+		return data
+	}
+	oc, err := ParseICS([]byte(old))
+	if err != nil {
+		return data
+	}
+	nc, err := ParseICS(data)
+	if err != nil {
+		return data
+	}
+	o, n := todoOf(oc), todoOf(nc)
+	if o == nil || n == nil {
+		return data
+	}
+	p := o.Props.Get(PropSection)
+	if p == nil {
+		return data
+	}
+	n.Props.Set(p)
+	out, err := EncodeICS(nc)
+	if err != nil {
+		return data
+	}
+	return out
 }
 
 // TaskLists are the user's calendars that hold tasks.
@@ -484,7 +645,7 @@ func (s *Service) CreateTask(ctx context.Context, u User, list Collection, e Tas
 	if e.Summary == nil || strings.TrimSpace(*e.Summary) == "" {
 		return Task{}, fault.Invalid("summary", "Give the task a title")
 	}
-	now := timeNow()
+	now := s.now()
 	uid := NewUID()
 	cal := ical.NewCalendar()
 	cal.Props.SetText(ical.PropVersion, "2.0")
@@ -496,7 +657,7 @@ func (s *Service) CreateTask(ctx context.Context, u User, list Collection, e Tas
 		st := TaskNeedsAction
 		e.Status = &st
 	}
-	if err := applyTask(c, e, now); err != nil {
+	if err := applyTask(c, e, now, nil); err != nil {
 		return Task{}, err
 	}
 	c.Props.Set(&ical.Prop{Name: ical.PropSequence, Params: ical.Params{}, Value: "0"})
@@ -507,6 +668,9 @@ func (s *Service) CreateTask(ctx context.Context, u User, list Collection, e Tas
 	}
 	o, _, err := s.PutObject(ctx, u, list, uid+".ics", data, Put{IfNoneMatch: true, Origin: "web"})
 	if err != nil {
+		return Task{}, err
+	}
+	if err := s.noteSection(ctx, list, e.Section); err != nil {
 		return Task{}, err
 	}
 	t, _ := taskOf(o, list.ID, list.zone())
@@ -555,7 +719,11 @@ func (s *Service) UpdateTask(ctx context.Context, u User, list Collection, uri, 
 			return Task{}, err
 		}
 	}
-	return s.editTask(ctx, u, list, uri, etag, func(c *ical.Component, _ *zones) error { return applyTask(c, e, timeNow()) })
+	t, err := s.editTask(ctx, u, list, uri, etag, func(c *ical.Component, z *zones) error { return applyTask(c, e, s.now(), z) })
+	if err != nil {
+		return t, err
+	}
+	return t, s.noteSection(ctx, list, e.Section)
 }
 
 // checkParent refuses a parent that would make a loop (a task under its
@@ -589,9 +757,9 @@ func (s *Service) checkParent(ctx context.Context, u User, list Collection, uri,
 func (s *Service) CompleteTask(ctx context.Context, u User, list Collection, uri, etag string, done, children bool) ([]Task, error) {
 	var changed []Task
 	t, err := s.editTask(ctx, u, list, uri, etag, func(c *ical.Component, z *zones) error {
-		now := timeNow()
+		now := s.now()
 		if done && c.Props.Get(ical.PropRecurrenceRule) != nil {
-			more, err := advance(c, z)
+			more, err := advance(c, z, now)
 			if err != nil {
 				return err
 			}
@@ -635,8 +803,8 @@ func (s *Service) CompleteTask(ctx context.Context, u User, list Collection, uri
 				continue
 			}
 			ct, err := s.editTask(ctx, u, list, k.URI, k.ETag, func(c *ical.Component, _ *zones) error {
-				setStatus(c, TaskCompleted, timeNow())
-				stamp(c, timeNow())
+				setStatus(c, TaskCompleted, s.now())
+				stamp(c, s.now())
 				return nil
 			})
 			if err != nil {
@@ -670,8 +838,8 @@ func (s *Service) DeleteTask(ctx context.Context, u User, list Collection, uri, 
 			continue
 		}
 		up := t.Parent
-		if _, err := s.editTask(ctx, u, list, k.URI, k.ETag, func(c *ical.Component, _ *zones) error {
-			return applyTask(c, TaskEdit{Parent: &up}, timeNow())
+		if _, err := s.editTask(ctx, u, list, k.URI, k.ETag, func(c *ical.Component, z *zones) error {
+			return applyTask(c, TaskEdit{Parent: &up}, s.now(), z)
 		}); err != nil {
 			return err
 		}

@@ -1,7 +1,7 @@
 // Package digest is the weekly summary for admins: one mail a week with
 // what needs their attention at the top (real problems only, each checked
 // when the mail is made) and then a few plain figures per area, each with
-// a link to its admin page. It is modelled on inbuxa's weekly digest, and
+// a link to its admin page. It is modelled on Hearth Mail's weekly digest, and
 // built to avoid that digest's trap: an attention line is a fresh
 // measurement taken when the mail is made, never an old report read back.
 //

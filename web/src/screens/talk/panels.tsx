@@ -10,14 +10,42 @@ import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
 import { RowMenu } from '../../ui/rowmenu'
-import { ask, Avatar, Button, Copy, Dialog, Empty, ErrorText, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { ask, Avatar, Button, Copy, Dialog, Empty, ErrorText, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { addMembers, join, leave, noteToSelf, setAbout, setAccess, setPicture, startConversation } from './members'
-import { sendNotice, startChat, type Room } from './store'
+import { refresh, sendNotice, startChat, type Room } from './store'
 import { RoomAvatar, roomName, type MakingWhat } from './Talk'
+import '../../ui/shared.css'
+
+// setMuted mutes the chat for oneself on every device (Hearth keeps it):
+// no notifications from it, and its unread count shown quietly. Only Chat
+// details offers it, so it lives in this lazy chunk.
+export async function setMuted(id: number, on: boolean) {
+  try {
+    await api('PUT', `/talk/rooms/${id}/mute`, { on })
+    await refresh()
+  } catch (e) {
+    toast(e instanceof Error ? e.message : 'Not saved')
+  }
+}
+
+// hide puts a direct chat or Note to self out of one's list (every
+// device) until a new message comes in it; New chat or Note to self
+// brings it back sooner. A group is left instead.
+async function hide(id: number) {
+  try {
+    await api('PUT', `/talk/rooms/${id}/hide`)
+    await refresh()
+    navigate('/talk')
+  } catch (e) {
+    toast(e instanceof Error ? e.message : 'Not hidden')
+  }
+}
 
 // Media, Files and Voice messages: a chunk of their own, with the media
 // drawing they share.
 const MediaSections = lazy(() => import('./media/Sections'))
+// A Standard chat's bots (bots/RoomBots.tsx).
+const RoomBots = lazy(() => import('./bots/RoomBots'))
 
 type Person = Schemas['Person']
 type Openness = Schemas['TalkOpenness']
@@ -32,8 +60,27 @@ const OPEN_NONE: Openness = { org: false }
 const openValue = (o: Openness) => (o.org ? 'org' : o.team ? `team:${o.team}` : '')
 const openOf = (v: string): Openness => (v === 'org' ? { org: true } : v.startsWith('team:') ? { org: false, team: Number(v.slice(5)) } : OPEN_NONE)
 
-// linkUrl is a conversation link as someone opens it.
-const linkUrl = (token: string) => `${location.origin}/talk/join/${token}`
+// linkUrl is a conversation link as someone opens it: a Standard one's
+// opens to guests with no account too (signed in, it joins as before).
+const linkUrl = (token: string, standard = false) => `${location.origin}/talk/${standard ? 'guest' : 'join'}/${token}`
+
+// KindPick chooses a new room's kind: Encrypted (sealed on the devices)
+// or Standard (the server can read it: search, history for whoever joins,
+// guests by link, the Copilot, bots). Fixed once the room is made.
+function KindPick({ standard, onChange }: { standard: boolean; onChange: (standard: boolean) => void }) {
+  return (
+    <div className="talk-kind-field">
+      <span id="talk-kind-label">Kind</span>
+      <div className="segmented" role="tablist" aria-labelledby="talk-kind-label">
+        {([[false, 'Encrypted', 'lock'], [true, 'Standard', 'lockOpen']] as const).map(([v, label, icon]) => (
+          <button key={label} type="button" role="tab" aria-selected={standard === v} onClick={() => onChange(v)}>
+            <Icon name={icon} size={16} />{label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
 
 // useTeams is the person's teams, for opening a conversation to one.
 function useTeams(): Schemas['TalkTeam'][] {
@@ -83,6 +130,16 @@ function PicturePick({ label, onPick }: { label: string; onPick: (f: File) => vo
 async function setCopilot(id: number, on: boolean) {
   await api('PUT', `/talk/rooms/${id}/copilot`, { on })
   await sendNotice(id, { notice: 'copilot', on })
+}
+
+// removeGuest takes a guest by link out of a Standard chat (its owner).
+async function removeGuest(room: number, guest: number) {
+  try {
+    await api('DELETE', `/talk/rooms/${room}/guests/${guest}`)
+  } catch (e) {
+    toast(e instanceof Error ? e.message : 'Not removed')
+    throw e
+  }
 }
 
 // Details is the chat's members and what can be done with them.
@@ -143,7 +200,7 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
             <h2 className="talk-details-h">Link</h2>
             {room.link ? (
               <div className="stack">
-                <Copy value={linkUrl(room.link)} label="Copy link" />
+                <Copy value={linkUrl(room.link, room.standard)} label="Copy link" />
                 {owner && <div className="actions">
                   <Button type="button" onClick={() => void doAccess.run(room.open, 'new')}>New link</Button>
                   <Button type="button" onClick={() => void doAccess.run(room.open, 'off')}>Remove link</Button>
@@ -155,6 +212,11 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
             <ErrorText error={doAccess.error} />
           </>
         )}
+        {/* Mute: for oneself, on every device (Hearth keeps it). */}
+        <div className="setting">
+          <div className="setting-label"><span><strong>Mute</strong></span></div>
+          <Switch checked={room.muted} label="Mute" onChange={(v) => void setMuted(room.id, v)} />
+        </div>
         {copilot && (
           <div className="setting">
             <div className="setting-label"><span><strong>Copilot</strong></span></div>
@@ -174,13 +236,27 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
                 {x.role === 'owner' && room.kind === 'group' && <span className="talk-member-note">Owner</span>}
               </li>
             ))}
+            {(d.guests ?? []).map((g) => (
+              <li key={`g${g.id}`}>
+                <Avatar name={g.name} size={32} />
+                <span className="talk-member-name">{g.name}</span>
+                <span className="talk-member-note">Guest</span>
+                {owner && <IconButton icon="x" label={`Remove ${g.name}`} onClick={() => void removeGuest(room.id, g.id).then(() => setD({ ...d, guests: (d.guests ?? []).filter((x) => x.id !== g.id) }), () => {})} />}
+              </li>
+            ))}
           </ul>
         )}
         <Suspense fallback={<Loading />}><MediaSections room={room.id} /></Suspense>
+        {room.standard && room.kind !== 'self' && room.kind !== 'file' && <Suspense fallback={null}><RoomBots room={room} /></Suspense>}
         {room.kind === 'group' && (
           <div className="actions">
             <Button icon="plus" onClick={() => setAdding(true)}>Add people</Button>
             <Button onClick={() => void doLeave()}>Leave</Button>
+          </div>
+        )}
+        {(room.kind === 'direct' || room.kind === 'self') && (
+          <div className="actions">
+            <Button onClick={() => void hide(room.id)}>Hide chat</Button>
           </div>
         )}
       </div>
@@ -229,10 +305,11 @@ function NewConversation({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [open, setOpen] = useState<Openness>(OPEN_NONE)
+  const [standard, setStandard] = useState(true)
   const [pic, setPic] = useState<File | null>(null)
   const preview = usePreview(pic)
   const act = useAction(async () => {
-    const id = await startConversation(name.trim(), description.trim(), open)
+    const id = await startConversation(name.trim(), description.trim(), open, standard)
     if (pic) await setPicture(id, pic).catch(() => toast('The picture was not added'))
     onClose()
     navigate(`/talk/r/${id}`)
@@ -248,6 +325,7 @@ function NewConversation({ onClose }: { onClose: () => void }) {
         <input className="talk-name-field" autoFocus aria-label="Name" placeholder="Name" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
         <textarea className="talk-description" aria-label="Description" placeholder="Description" maxLength={2000} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
         <label className="talk-open-field"><span>Who can find it</span><OpenSelect value={open} onChange={setOpen} /></label>
+        <KindPick standard={standard} onChange={setStandard} />
         <ErrorText error={act.error} />
         <div className="actions">
           <Button type="button" onClick={onClose}>Cancel</Button>
@@ -353,8 +431,8 @@ export function JoinLink({ token }: { token: string }) {
 function NewChat({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <PeoplePicker open={open} title="New chat" action="Start" named onClose={onClose}
-      onPick={async (people, name) => {
-        const id = await startChat(people.length === 1 ? 'direct' : 'group', people.map((p) => p.id), name)
+      onPick={async (people, name, standard) => {
+        const id = await startChat(people.length === 1 ? 'direct' : 'group', people.map((p) => p.id), name, standard)
         onClose()
         navigate(`/talk/r/${id}`)
       }} />
@@ -364,18 +442,22 @@ function NewChat({ open, onClose }: { open: boolean; onClose: () => void }) {
 // PeoplePicker finds people by name and collects them.
 function PeoplePicker({ open, title, action, named, exclude, onClose, onPick }: {
   open: boolean; title: string; action: string; named?: boolean; exclude?: Set<number>; onClose: () => void
-  onPick: (people: Person[], name: string) => Promise<void>
+  onPick: (people: Person[], name: string, standard?: boolean) => Promise<void>
 }) {
   const [q, setQ] = useState('')
   const [found, setFound] = useState<Person[]>([])
   const [picked, setPicked] = useState<Person[]>([])
   const [name, setName] = useState('')
+  // kind: what the person chose for a new chat; null keeps the default
+  // (Encrypted with one person, Standard for a group).
+  const [kind, setKind] = useState<boolean | null>(null)
   useEffect(() => {
     if (!open) return
     setQ('')
     setFound([])
     setPicked([])
     setName('')
+    setKind(null)
   }, [open])
   useEffect(() => {
     const t = q.trim()
@@ -393,8 +475,9 @@ function PeoplePicker({ open, title, action, named, exclude, onClose, onPick }: 
     }
   }, [q])
   const group = named && picked.length > 1
+  const standard = kind ?? !!group
   const act = useAction(async () => {
-    await onPick(picked, name.trim())
+    await onPick(picked, name.trim(), named ? standard : undefined)
   })
   const shown = found.filter((p) => !picked.some((x) => x.id === p.id) && !exclude?.has(p.id))
   return (
@@ -428,6 +511,7 @@ function PeoplePicker({ open, title, action, named, exclude, onClose, onPick }: 
           </ul>
         )}
         {group && <input className="talk-name-field" aria-label="Group name" placeholder="Group name" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}
+        {named && picked.length > 0 && <KindPick standard={standard} onChange={setKind} />}
         <ErrorText error={act.error} />
         <div className="actions">
           <Button type="button" onClick={onClose}>Cancel</Button>
@@ -436,4 +520,15 @@ function PeoplePicker({ open, title, action, named, exclude, onClose, onPick }: 
       </form>
     </Dialog>
   )
+}
+
+// setFavourite puts the chat among one's favourites (listed first):
+// the header's star, which fetches this chunk when pressed.
+export async function setFavourite(id: number, on: boolean) {
+  try {
+    await api('PUT', `/talk/rooms/${id}/favourite`, { on })
+    await refresh()
+  } catch (e) {
+    toast(e instanceof Error ? e.message : 'Not saved')
+  }
 }

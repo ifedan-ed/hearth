@@ -43,7 +43,9 @@ export const handle: Handler = async (op, args, io) => {
       let chat = typeof args.chat === 'number' ? args.chat : 0
       const body = {
         chat, text: str(args.text), model: str(args.model), key: str(args.key), page: 'Office: ' + str(doc?.name),
-        document: doc ? { name: str(doc.name).slice(0, 300), text: str(doc.text).slice(0, MAX_DOCUMENT) } : undefined,
+        // The file it is: the Copilot leaves the text out when the person
+        // keeps it out of where that file lies (Files or Notes off).
+        document: doc ? { file: io.file, name: str(doc.name).slice(0, 300), text: str(doc.text).slice(0, MAX_DOCUMENT) } : undefined,
       }
       await streamTurn('/copilot/send', body, (e) => {
         if (e.type === 'chat' && e.chat) chat = e.chat.id

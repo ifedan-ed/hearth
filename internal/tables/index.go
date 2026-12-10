@@ -22,9 +22,9 @@ import (
 
 // Change is what a Hook hears.
 type Change struct {
-	// Rows are the rows added, changed or (Gone) deleted. Empty: the
-	// whole of Table: its columns changed (every row's text names them),
-	// or (Gone) it was deleted.
+	// Rows are the rows added, changed or (Gone) deleted, of Table. Empty:
+	// the whole of Table: its columns changed (every row's text names
+	// them), or (Gone) it was deleted.
 	Rows  []int64
 	Table int64
 	Gone  bool
@@ -44,11 +44,13 @@ type Hook interface {
 // AddHook adds a hook run after every such change. Call at start-up.
 func (s *Service) AddHook(h Hook) { s.hooks = append(s.hooks, h) }
 
-// changed tells the hooks. Never called inside a transaction.
+// changed tells the hooks, and the tabs showing the table (live.go).
+// Never called inside a transaction.
 func (s *Service) changed(ctx context.Context, c Change) {
 	for _, h := range s.hooks {
 		h.RowsChanged(ctx, c)
 	}
+	s.tellWatchers(ctx, c)
 }
 
 // RowChanged tells the hooks of a row changed by its table's home outside

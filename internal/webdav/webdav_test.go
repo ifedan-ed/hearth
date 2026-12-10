@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -17,7 +18,9 @@ import (
 
 	"hearth/internal/app"
 	"hearth/internal/audit"
+	"hearth/internal/auth"
 	"hearth/internal/config"
+	"hearth/internal/davns"
 	"hearth/internal/db/store"
 	"hearth/internal/files"
 	"hearth/internal/testenv"
@@ -46,7 +49,7 @@ func newEnv(t *testing.T) *env {
 		PublicURL: u, DatabaseURL: os.Getenv("TEST_DATABASE_URL"), DatabaseMaxConns: 10,
 		ValkeyURL: os.Getenv("TEST_VALKEY_URL"), MasterKey: key, LogLevel: "error",
 		Storage:  config.Storage{Kind: "local", Dir: t.TempDir()},
-		Files:    config.Files{SyncGoneDays: 90, SyncHashRate: 16 << 20, SyncLineageDir: t.TempDir()},
+		Files:    config.Files{SyncGoneDays: 90, SyncHashRate: 16 << 20, SyncRestoreGuard: config.RestoreGuardFolder, SyncLineageDir: t.TempDir()},
 		Sessions: config.Sessions{Idle: time.Hour, Max: 24 * time.Hour, Confirm: 30 * time.Minute, AppIdle: 180 * 24 * time.Hour},
 		Signin:   config.Signin{PerNetwork: 1000, Window: 15 * time.Minute, HashesAtOnce: 4},
 	}
@@ -78,7 +81,7 @@ func (e *env) user(name string) (users.User, string) {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	_, secret, err := e.app.Auth.CreateAppPassword(context.Background(), u.ID, "test")
+	_, secret, err := e.app.Auth.CreateAppPassword(context.Background(), u.ID, "test", auth.ScopeDAV)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -160,7 +163,7 @@ func TestMethods(t *testing.T) {
 		t.Fatalf("range: %q %v", g.body, g.header)
 	}
 	want(t, d("GET", "/Docs/a.txt", "", map[string]string{"If-None-Match": g.header.Get("ETag")}), 304)
-	pf := want(t, d("PROPFIND", "/Docs", `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns"><d:prop><d:getetag/><d:getlastmodified/><oc:fileid/><oc:permissions/><oc:size/><d:quota-available-bytes/><nc:has-preview/><x:nothing xmlns:x="urn:x"/></d:prop></d:propfind>`, map[string]string{"Depth": "1"}), 207)
+	pf := want(t, d("PROPFIND", "/Docs", `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="` + davns.NC + `"><d:prop><d:getetag/><d:getlastmodified/><oc:fileid/><oc:permissions/><oc:size/><d:quota-available-bytes/><nc:has-preview/><x:nothing xmlns:x="urn:x"/></d:prop></d:propfind>`, map[string]string{"Depth": "1"}), 207)
 	for _, s := range []string{"/remote.php/dav/files/dan/Docs/", "/remote.php/dav/files/dan/Docs/a.txt", "<oc:permissions>RDNVCKG</oc:permissions>",
 		"<oc:permissions>RDNVWG</oc:permissions>", "Tue, 14 Nov 2023 22:13:20 GMT", "<oc:size>11</oc:size>", "HTTP/1.1 404 Not Found", "<nothing xmlns=\"urn:x\"></nothing>"} {
 		if !strings.Contains(pf.body, s) {
@@ -293,7 +296,7 @@ func TestSharePermissionsAndQuota(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.app.Files.Invalidate()
-	pf := want(t, e.do("PROPFIND", "/remote.php/dav/files/eve/Shared", "eve", es, `<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns"><d:prop><oc:permissions/><nc:mount-type/></d:prop></d:propfind>`, map[string]string{"Depth": "1"}), 207)
+	pf := want(t, e.do("PROPFIND", "/remote.php/dav/files/eve/Shared", "eve", es, `<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="` + davns.NC + `"><d:prop><oc:permissions/><nc:mount-type/></d:prop></d:propfind>`, map[string]string{"Depth": "1"}), 207)
 	if !strings.Contains(pf.body, "<oc:permissions>SNVG</oc:permissions>") || !strings.Contains(pf.body, "<nc:mount-type>shared</nc:mount-type>") {
 		t.Fatalf("share props: %s", pf.body)
 	}
@@ -307,7 +310,7 @@ func TestSharePermissionsAndQuota(t *testing.T) {
 	want(t, e.do("PUT", "/remote.php/dav/files/dan/big.txt", "dan", ds, "123456789", nil), 507)
 }
 
-func TestNextcloudEndpoints(t *testing.T) {
+func TestSyncAppEndpoints(t *testing.T) {
 	e := newEnv(t)
 	_, s := e.user("dan")
 	st := want(t, e.do("GET", "/status.php", "", "", "", nil), 200)
@@ -337,7 +340,7 @@ func TestNextcloudEndpoints(t *testing.T) {
 func TestLoginFlowV2(t *testing.T) {
 	e := newEnv(t)
 	e.user("dan")
-	start := want(t, e.do("POST", "/index.php/login/v2", "", "", "", map[string]string{"User-Agent": "Mozilla/5.0 (Linux) mirall/3.16.0 (Nextcloud)"}), 200)
+	start := want(t, e.do("POST", "/index.php/login/v2", "", "", "", map[string]string{"User-Agent": "Mozilla/5.0 (Linux) mirall/3.16.0"}), 200)
 	var flow struct {
 		Poll  struct{ Token, Endpoint string }
 		Login string
@@ -355,7 +358,7 @@ func TestLoginFlowV2(t *testing.T) {
 	page, _ := browser.Get(flow.Login)
 	b, _ := io.ReadAll(page.Body)
 	page.Body.Close()
-	if !strings.Contains(string(b), "/?then=/index.php/login/v2/flow/") {
+	if !strings.Contains(string(b), "/?then=/index.php/login/v2/flow/") || !strings.Contains(string(b), "<title>Connect - Hearth Suite</title>") {
 		t.Fatalf("signed-out page: %s", b)
 	}
 	// Signed in (through the API), the page offers to grant access.
@@ -380,23 +383,49 @@ func TestLoginFlowV2(t *testing.T) {
 	if forged.StatusCode != 403 {
 		t.Fatalf("forged grant: %d", forged.StatusCode)
 	}
-	gr, _ := http.NewRequest("POST", flow.Login, strings.NewReader(url.Values{"csrf": {boot.CSRF}}.Encode()))
-	gr.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	gr.Header.Set("Origin", e.base)
-	done, err := browser.Do(gr)
-	if err != nil || done.StatusCode != 200 {
-		t.Fatalf("grant: %v %v", err, done)
+	grant := func(form url.Values) string {
+		t.Helper()
+		gr, _ := http.NewRequest("POST", flow.Login, strings.NewReader(form.Encode()))
+		gr.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		gr.Header.Set("Origin", e.base)
+		done, err := browser.Do(gr)
+		if err != nil || done.StatusCode != 200 {
+			t.Fatalf("grant: %v %v", err, done)
+		}
+		defer done.Body.Close()
+		db, _ := io.ReadAll(done.Body)
+		return string(db)
 	}
-	db, _ := io.ReadAll(done.Body)
-	done.Body.Close()
-	if !strings.Contains(string(db), "Connected") {
-		t.Fatalf("after grant: %s", db)
+	// Never one click: the session signed in a moment ago (its password
+	// confirmation is fresh), and the page still asks for the password.
+	// Anyone can start a flow and send its link (the identity audit of
+	// 2026-12-04, item 5).
+	if !strings.Contains(string(b), `name="password"`) {
+		t.Fatalf("the grant page asks for no password: %s", b)
 	}
+	if body := grant(url.Values{"csrf": {boot.CSRF}}); strings.Contains(body, "Connected") || !strings.Contains(body, "Wrong password") {
+		t.Fatalf("granted without the password: %s", body)
+	}
+	want(t, poll(), 404)
+	if body := grant(url.Values{"csrf": {boot.CSRF}, "password": {pw}}); !strings.Contains(body, "Connected") {
+		t.Fatalf("after grant: %s", body)
+	}
+	// What waits for the poll holds no working secret: the record is read
+	// here and compared with the app password the poll then answers.
+	ctx := context.Background()
+	keys, err := e.app.KV.Do(ctx, e.app.KV.B().Keys().Pattern("*lf:poll:*").Build()).AsStrSlice()
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("the flow's record: %v %v", keys, err)
+	}
+	waiting, _ := e.app.KV.Do(ctx, e.app.KV.B().Get().Key(keys[0]).Build()).ToString()
 	p := want(t, poll(), 200)
 	var cred struct{ Server, LoginName, AppPassword string }
 	_ = json.Unmarshal([]byte(p.body), &cred)
 	if cred.LoginName != "dan" || cred.AppPassword == "" || cred.Server != e.base {
 		t.Fatalf("poll: %s", p.body)
+	}
+	if !strings.Contains(waiting, `"granted":true`) || strings.Contains(waiting, cred.AppPassword) {
+		t.Fatalf("the app password waited in Valkey in clear: %s", waiting)
 	}
 	want(t, poll(), 404) // once only
 	want(t, e.do("PROPFIND", "/remote.php/dav/files/dan/", cred.LoginName, cred.AppPassword, "", map[string]string{"Depth": "0"}), 207)
@@ -437,4 +466,47 @@ func TestAppBearer(t *testing.T) {
 		}
 	}
 	want(t, e.do("PROPFIND", "/remote.php/dav/files/dan/", "", "", "", map[string]string{"Authorization": "Bearer " + cookie, "Depth": "0"}), 401)
+}
+
+// TestNameAndSystemTags: DAV:displayname and nc:system-tags answer 200 as
+// Nextcloud's do, so clients that ask for them (indexers, sync apps) get
+// the name and the shared tags instead of a 404 they must special-case.
+func TestNameAndSystemTags(t *testing.T) {
+	e := newEnv(t)
+	u, s := e.user("dan")
+	d := func(method, path, body string, h map[string]string) resp {
+		return e.do(method, "/remote.php/dav/files/dan"+path, "dan", s, body, h)
+	}
+	want(t, d("MKCOL", "/Docs", "", nil), 201)
+	want(t, d("PUT", "/Docs/a & b.txt", "hello", nil), 201)
+	want(t, d("PUT", "/Docs/plain.txt", "hi", nil), 201)
+	tag, err := e.app.Files.SetTag(context.Background(), files.User{ID: u.ID, Username: "dan"}, "/Docs/a & b.txt", "R&D", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `<d:propfind xmlns:d="DAV:" xmlns:nc="` + davns.NC + `"><d:prop><d:displayname/><nc:system-tags/></d:prop></d:propfind>`
+	pf := want(t, d("PROPFIND", "/Docs", body, map[string]string{"Depth": "1"}), 207)
+	for _, w := range []string{
+		"<d:displayname>Docs</d:displayname>",
+		"<d:displayname>a &amp; b.txt</d:displayname>",
+		"<d:displayname>plain.txt</d:displayname>",
+		`<nc:system-tag oc:id="` + strconv.FormatInt(tag.ID, 10) + `" oc:user-visible="true" oc:user-assignable="true">R&amp;D</nc:system-tag>`,
+		"<nc:system-tags></nc:system-tags>",
+	} {
+		if !strings.Contains(pf.body, w) {
+			t.Fatalf("propfind lacks %q: %s", w, pf.body)
+		}
+	}
+	if strings.Contains(pf.body, "404") {
+		t.Fatalf("a property answered 404: %s", pf.body)
+	}
+	root := want(t, d("PROPFIND", "/", body, map[string]string{"Depth": "0"}), 207)
+	if !strings.Contains(root.body, "<d:displayname>dan</d:displayname>") {
+		t.Fatalf("root name: %s", root.body)
+	}
+	// Both are live properties: a PROPPATCH cannot store a stale copy.
+	pp := want(t, d("PROPPATCH", "/Docs/plain.txt", `<d:propertyupdate xmlns:d="DAV:"><d:set><d:prop><d:displayname>x</d:displayname></d:prop></d:set></d:propertyupdate>`, nil), 207)
+	if !strings.Contains(pp.body, "403 Forbidden") {
+		t.Fatal(pp.body)
+	}
 }

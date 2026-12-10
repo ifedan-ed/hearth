@@ -9,6 +9,7 @@ import { DropOverlay } from '../../ui/dropzone'
 import { lazy, Suspense, useLayoutEffect, useState, type ReactNode } from 'react'
 import { usePhone } from '../../lib/media'
 import { EditorBar } from '../../ui/editorbar'
+import { NavTreeRow } from '../../ui/navtree'
 import { Sparkline } from '../../ui/sparkline'
 import { Icon } from '../../ui/icons'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
@@ -58,6 +59,15 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 
 // The emoji picker, its own chunk as everywhere it is used.
 const EmojiPicker = lazy(() => import('../../ui/emoji/Picker'))
+// The outline tree (ui/outline), its own chunk as in the reader and the PDF view.
+const OutlineTree = lazy(() => import('../../ui/outline/OutlineTree'))
+// A book's contents for the sample: the entry on page 4 is the one read.
+const OUTLINE_SAMPLE = [
+  { title: 'Preface' },
+  { title: 'Part 1: Éléments', children: [{ title: 'Chapter 1', children: [{ title: 'Points and lines' }] }, { title: 'Chapter 2' }] },
+  { title: 'Index' },
+]
+const samplePages = async () => [1, 2, 3, 4, 6, 9]
 
 const menu: MenuAction[] = [
   { label: 'Open', icon: 'file', run: () => {} },
@@ -213,6 +223,18 @@ export function Design() {
         <div className="ds-drop"><DropOverlay text="Upload to Documents › Taxes" /></div>
       </Group>
 
+      <Group title="Navigation tree">
+        <NavTreeSample />
+      </Group>
+
+      <Group title="Outline tree">
+        <div className="ds-outline">
+          <Suspense fallback={null}>
+            <OutlineTree items={OUTLINE_SAMPLE} label="Contents" placesOf={samplePages} at={4} showPlace onPick={() => {}} />
+          </Suspense>
+        </div>
+      </Group>
+
       <Group title="Tooltips">
         <div className="row ds-wrap">
           <a href="#tooltips" className="chip" data-tip="Documents › Taxes">Budget 2026.xlsx</a>
@@ -234,5 +256,18 @@ export function Design() {
         </div>
       </Group>
     </div>
+  )
+}
+
+// NavTreeSample: ui/navtree's rows (depth, fold), as References'
+// collections use them; the second row folds the third.
+function NavTreeSample() {
+  const [open, setOpen] = useState(true)
+  return (
+    <nav className="ds-navtree" aria-label="Tree sample">
+      <NavTreeRow name="Thesis" icon="folder" href="#navigation-tree" depth={0} fold={{ open, toggle: () => setOpen(!open) }} count={12} />
+      {open && <NavTreeRow name="Chapter 1" icon="folder" href="#navigation-tree" depth={1} active count={4} />}
+      <NavTreeRow name="Grant" icon="folder" href="#navigation-tree" depth={0} count={7} />
+    </nav>
   )
 }

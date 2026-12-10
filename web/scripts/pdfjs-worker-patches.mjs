@@ -16,6 +16,14 @@
 //    the XFA data (with a new appearance) on every save, so adding one
 //    comment to an IRS form rewrote all its fields. Fields the person did
 //    not change are left as they are.
+// 4. A field with several widgets (a Yes/No pair of tick boxes, one
+//    field with a kid per answer): pdf.js wrote /V on the field from the
+//    first widget it saved and ignored the rest, so moving a tick from
+//    Yes to No saved /V /Off (from the Yes kid, now off) beside the No
+//    kid's /AS /No. Readers that go by /V (pdf.js itself, on opening
+//    again) showed nothing ticked. A widget turned on now sets the
+//    field's /V even when another widget saved the field first; one
+//    turned off never overwrites it.
 //
 // Each change names the exact code it replaces and how often it must
 // occur; a pdf.js whose code no longer matches stops the build, so the
@@ -27,6 +35,7 @@ const patches = {
     [/\b([a-z])\.set\("M",`D:\$\{getModificationDate\(\)\}`\)/g, (_, d) => `${d}.has("M")&&${d}.set("M",\`D:\${getModificationDate()}\`)`, 3],
     ['if(!this._hasValueFromXFA&&void 0===o&&void 0===r)return;', 'if(void 0===o&&void 0===r)return;', 1],
     ['if(void 0===o&&!this._hasValueFromXFA&&Array.isArray(i)', 'if(void 0===o&&Array.isArray(i)', 1],
+    ['n.put(r,{data:e});return e}}else e.set("V",t);return null}', 'n.put(r,{data:e});return e}t!==Name.get("Off")&&n.get(r)?.data instanceof Dict&&n.get(r).data.set("V",t)}else e.set("V",t);return null}', 1],
   ],
   legacy: [
     ['    if (mk.size > 0) {\n      dict.set("MK", mk);\n    } else {\n      dict.delete("MK");\n    }',
@@ -34,6 +43,8 @@ const patches = {
     [/(\w+)\.set\("M", `D:\$\{getModificationDate\(\)\}`\);/g, (_, d) => `if (${d}.has("M")) ${d}.set("M", \`D:\${getModificationDate()}\`);`, 3],
     ['if (!this._hasValueFromXFA && rotation === undefined && flags === undefined) {', 'if (rotation === undefined && flags === undefined) {', 1],
     ['if (rotation === undefined && !this._hasValueFromXFA && Array.isArray(value)', 'if (rotation === undefined && Array.isArray(value)', 1],
+    ['      return newParentDict;\n    }\n    return null;\n  }',
+      '      return newParentDict;\n    } else if (value !== Name.get("Off") && changes.get(parentRef)?.data instanceof Dict) {\n      changes.get(parentRef).data.set("V", value);\n    }\n    return null;\n  }', 1],
   ],
 }
 

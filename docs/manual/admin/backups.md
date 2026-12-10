@@ -141,10 +141,35 @@ passwords: everything needed to read the backup, except the age
 identity.
 
 Download it once after setting up the target, and again after changing
-it.
+it. On the command line, `hearth backup kit` prints the same file.
+
+There is no passphrase to choose or remember: Hearth makes the two
+repositories' passwords itself when the target is first saved, keeps
+them sealed with the master key, and keeps them when the target changes.
+The restore kit is the only copy outside the server. Without it, the
+backup cannot be opened once the server is gone.
 
 > Warning: Anyone with the restore kit can read the backup. Keep it
 > offline, for example printed or on a USB stick in a safe.
+
+## What to keep for a restore
+
+| What | Where it comes from | What it opens |
+| --- | --- | --- |
+| The restore kit | Restore kit, or `hearth backup kit` | The backup itself: the database, files, sessions and vaults |
+| The age identity | `age-keygen`, on your own computer | The copy of the master key in the backup |
+| The master key, if no age key is set | `MASTER_KEY_FILE` on the server | Files encrypted at rest, and everything Hearth seals (passwords of external storage, mail, sign-in methods) |
+| The `.env` file and the other secrets | The deploy folder | The server's settings |
+
+Keep the restore kit and the age identity in different places. If Master
+key copy is empty, the backup holds no copy of the master key: keep the
+key file itself somewhere safe, away from the kit, and skip the
+`restore-key` step below by putting it where `MASTER_KEY_FILE` points.
+
+A target on the same machine (a folder, or an object store beside
+Hearth) protects against mistakes and a damaged database, not against
+losing the machine. Keep another copy elsewhere, with Hearth's own
+backup or another tool.
 
 ## Checking that backups work
 
@@ -164,7 +189,11 @@ throwaway places:
 - a twelfth of the repository's data, read and checked, so the whole
   repository is read about every three months.
 
-Administrators get a notification when a backup or a restore test fails.
+Administrators get a notification and an email (to the address on their
+account, when the server's outgoing mail is set up) when a backup or a
+restore test fails. One that a restart of the server stopped (an update,
+for example) shows "stopped by a restart of the server" in History and
+starts again by itself; nobody is told of it.
 
 ## Restoring files for one person
 
@@ -181,6 +210,20 @@ source, in that person's files. Nothing already there is overwritten.
 > Note: Folders encrypted end to end are not in the restore: only their
 > owner's keys can open them.
 
+## Restoring one person's calendars and contacts
+
+1. Click Restore files.
+2. Choose the Backup.
+3. Under Files of, choose the person.
+4. Under Restore, choose Calendars and contacts.
+5. Under Into the calendars and contacts of, choose who receives them.
+6. Click Restore calendars and contacts.
+
+Each calendar, task list and address book arrives as a new one named
+with "(backup" and the backup's date, beside what the person has now.
+Nothing already there is overwritten, and nobody is sent an invitation.
+Subscriptions and shares are not restored.
+
 ## Restoring a whole server
 
 You need the restore kit, your age identity, a new server with Hearth
@@ -194,7 +237,8 @@ under `/restore`.
 
 1. Install Hearth as in [Installing and updating](install.md), with the
    same settings as the old server, but do not create any users.
-2. Make a new, empty `SYNC_LINEAGE_DIR` folder. Never copy the old one.
+2. Make a new, empty `SYNC_LINEAGE_DIR` folder. Never copy the old one
+   (on Kubernetes: never restore the guard's ConfigMap).
 3. Get the master key back from its copy:
 
    ```sh
@@ -225,6 +269,21 @@ under `/restore`.
 > server went back in time, and the apps then compare their folders
 > instead of deleting files that the restored database does not know
 > about.
+
+> Note: A restored copy that is not the server itself (a test, or a
+> copy beside the running one) must start with `MAIL_PROVISION_URL` or
+> `MAIL_PROVISION_TOKEN_FILE` unset, or with both switches of
+> Administration > Mailboxes, Members off: Hearth Mail takes it for the
+> same Hearth and it would change that server's mailboxes.
+
+> Note: On Kubernetes with `SYNC_RESTORE_GUARD=kubernetes`, commands that
+> open the whole app (`restore-server`, `hearth sync new-epoch`, `hearth
+> user create`) need the
+> release's service account, as the server does: run them in a server
+> pod (`kubectl exec deploy/<release>-web -- /hearth ...`) or, for
+> `restore-server` with the server scaled to zero, in a one-off pod with
+> `serviceAccountName` set to the release's. `restore-key` needs neither.
+> Never restore the guard's ConfigMap.
 
 ## Backing up by hand
 
@@ -269,7 +328,7 @@ it knew.
 
 In Settings > Backups, each person can copy their own files, or chosen
 folders, to storage of their own: S3 and compatible services, WebDAV,
-Nextcloud, SFTP, Google Drive or OneDrive.
+another Hearth or compatible server, SFTP, Google Drive or OneDrive.
 
 - The copies are plain files laid out as in Hearth. Nothing is restored
   through Hearth; the person browses their own target.
@@ -281,6 +340,15 @@ Nextcloud, SFTP, Google Drive or OneDrive.
 
 You set two limits for everyone under Personal backups in
 Administration > Backups: Hours (the window personal backups run in,
-01:00-07:00 by default) and Bandwidth (KiB/s). Back up now in a
-person's settings runs at once. A person is notified after three failed
+01:00-07:00 by default) and Bandwidth (KiB/s, 4096 by default), which is
+also the most the server reads for them in all.
+
+However many people use personal backups, one runs at a time on the
+whole server, across every Hearth container. The others wait their turn
+in the order they became due, and the nightly runs wait while the server
+is busy (80 % memory or 90 % processor). A run that has gone on for ten
+minutes while others wait stops and goes on from where it was when its
+turn comes again, so one person's large first copy never holds up the
+others. Back up now in a person's settings runs outside the hours and
+goes ahead of the nightly runs. A person is notified after three failed
 runs in a row.

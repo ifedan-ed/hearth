@@ -27,7 +27,7 @@ for old in "$root"/server.*; do
   rm -rf "$old"
 done
 work=$(mktemp -d "$root/server.XXXXXX")
-trap 'rm -rf "$work"; for p in ${relay_pid:-} ${registry_pid:-} ${standin_pid:-} ${clamd_pid:-} ${tsa_pid:-} ${translate_pid:-} ${livekit_pid:-}; do kill "$p" 2>/dev/null; done; true' EXIT
+trap 'rm -rf "$work"; for p in ${relay_pid:-} ${registry_pid:-} ${standin_pid:-} ${clamd_pid:-} ${tsa_pid:-} ${translate_pid:-} ${livekit_pid:-} ${immich_pid:-}; do kill "$p" 2>/dev/null; done; true' EXIT
 go build -o "$work/hearth" ./cmd/hearth
 # The jail, beside the binary as in the image (cmd/hearth-jail): it
 # confines Typst and sets every engine's limits before it starts.
@@ -72,6 +72,9 @@ rtc:
   node_ip: 127.0.0.1
   use_external_ip: false
   enable_loopback_candidate: true
+  congestion_control:
+    enabled: true
+    allow_pause: true
 keys:
   e2e-calls: $E2E_CALLS_SECRET
 webhook:
@@ -110,17 +113,41 @@ fi
 # Uploads from a link (web/e2e/link-upload.spec.ts): the spec's own file
 # server is on 127.0.0.1, which only this switch lets the fetcher reach.
 export FILES_LINK_ALLOW_PRIVATE=true
+# People's own storage and backup targets (web/e2e/personal-backups.spec.ts):
+# the throwaway WebDAV server is on 127.0.0.1 too.
+export EXTERNAL_OWN_ALLOW_PRIVATE=true
 # Mail tests: the throwaway mail server (scripts/mail-server.sh) is on
 # 127.0.0.1, which only this switch lets Hearth reach; its registered
 # OAuth client is named for its issuer.
 if [ -n "${MAIL_TEST_JMAP_URL:-}" ]; then
   export MAIL_ALLOW_PRIVATE_SERVERS=true
+  # The mail server's own log (its first container), kept beside the
+  # screenshots, which the test machines bring back: when the server
+  # stops answering mid-run, the reason is there (a ban, an error),
+  # after its container is gone. The follower ends with the container.
+  if [ -n "${MAIL_TEST_CONTAINER:-}" ]; then
+    mkdir -p web/screenshots
+    (docker logs -f "${MAIL_TEST_CONTAINER%% *}" > web/screenshots/mail-server.log 2>&1 &)
+  fi
+  # Group mailboxes shown in Mail (web/e2e/mail-groups.spec.ts); a person
+  # who is in no group sees no difference.
+  export MAIL_GROUP_MAILBOXES=${MAIL_GROUP_MAILBOXES:-true}
   [ -n "${MAIL_TEST_OAUTH_CLIENT:-}" ] && export MAIL_OAUTH_CLIENTS="$MAIL_TEST_JMAP_URL=$MAIL_TEST_OAUTH_CLIENT"
   # New members' mailboxes (internal/mailprov) are made on the throwaway
   # server with its admin's API key (scripts/mailtest/setup.py).
   if [ -n "${MAIL_TEST_ADMIN_TOKEN:-}" ]; then
     printf '%s' "$MAIL_TEST_ADMIN_TOKEN" > "$work/mail-admin.key"
     export MAIL_PROVISION_URL=$MAIL_TEST_JMAP_URL MAIL_PROVISION_TOKEN_FILE=$work/mail-admin.key
+  fi
+  # The channel (docs/mail-integration.md, section 2): this Hearth serves
+  # its internal listener where the mail server was told it is, with the
+  # run's key, as a deployment does. A Hearth Mail build asks it about
+  # every password it does not hold; with nothing there each such sign-in
+  # was a failure, and after enough of them the server banned the Docker
+  # bridge's gateway, where every test connects from (seen 2026-12-05 with
+  # hearth-mail:b1547e9227db: every later mail test failed).
+  if [ -n "${MAIL_TEST_HEARTH_URL:-}" ]; then
+    export INTERNAL_LISTEN=${MAIL_TEST_HEARTH_URL#http://} MAIL_SERVICE_KEY_FILE=${MAIL_TEST_HEARTH_KEY:?MAIL_TEST_HEARTH_URL without MAIL_TEST_HEARTH_KEY}
   fi
   # Mail's search by meaning is the content index's (its embedding model
   # is the index's admin setting): the throwaway Qdrant given for the
@@ -154,7 +181,7 @@ fi
 # The PDF engine (scripts/build-pdf-engine.sh), when built; the test
 # server's own timestamp authority is given by the signing tests.
 if [ -x pdf/bin/hearth-pdf ]; then
-  export PDF_ENGINE="$PWD/pdf/bin/hearth-pdf" PDF_MODELS_DIR="$PWD/pdf/bin/models" PDF_FONTS_DIR="$PWD/typst/fonts"
+  export PDF_ENGINE="$PWD/pdf/bin/hearth-pdf" PDF_FONTS_DIR="$PWD/typst/fonts"
   # E2E_PDF_TSA=1: the test timestamp authority (scripts/tsa) on the
   # free port web/playwright.config.ts chose.
   if [ -n "${E2E_PDF_TSA_PORT:-}" ]; then
@@ -229,6 +256,14 @@ translate_pid=$!
 until [ -s "$work/translate.addr" ]; do sleep 0.1; done
 export LIBRETRANSLATE_URL=$(cat "$work/translate.addr")
 "$work/hearth" migrate >/dev/null
+# The stand-in Immich (scripts/standin-immich: a made-up library, on the
+# port the kernel gives it), the admins' default Immich address, so the
+# Immich tests (files-timeline.spec.ts) connect with its key.
+go build -o "$work/standin-immich" ./scripts/standin-immich
+"$work/standin-immich" 127.0.0.1:0 "$work/immich.addr" &
+immich_pid=$!
+until [ -s "$work/immich.addr" ]; do sleep 0.1; done
+"$work/hearth" immich default "http://$(cat "$work/immich.addr")" >/dev/null
 for d in wordnet:wordnet.xml wiktionary-en:kaikki-en.jsonl wiktionary-es:kaikki-es.jsonl wiktionary-fr:kaikki-fr.jsonl; do
   "$work/hearth" dict import "${d%%:*}" --version e2e "internal/dict/testdata/${d#*:}" >/dev/null
 done

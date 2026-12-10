@@ -277,6 +277,48 @@ func TestForget(t *testing.T) {
 	}
 }
 
+// TestForgetAll: an admin's "Clear sign-in waits" lifts every count and
+// wait of the account, of every kind and on every known device, and
+// leaves another account's (one whose id merely starts the same) alone.
+func TestForgetAll(t *testing.T) {
+	c, _ := newCounter(t, 1000)
+	ctx := context.Background()
+	closeKind := func(kind, subject, device string) {
+		for i := 0; i < 12; i++ {
+			tr, err := c.Begin(ctx, kind, subject, device, here)
+			if err != nil {
+				return // closed
+			}
+			_ = tr.Wrong(ctx, errSaid)
+		}
+		t.Fatalf("%s for %s never closed", kind, subject)
+	}
+	closeKind(Password, Account(4170), "")
+	closeKind(Password, Account(4170), "phone")
+	closeKind(AppPassword, Account(4170), "")
+	closeKind(TOTP, Account(4170), "")
+	closeKind(Password, Account(41700), "")
+
+	n, err := c.ForgetAll(ctx, Account(4170))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 4 {
+		t.Fatalf("cleared %d counts, want 4", n)
+	}
+	for _, tc := range []struct{ kind, device string }{{Password, ""}, {Password, "phone"}, {AppPassword, ""}, {TOTP, ""}} {
+		if _, err := c.Begin(ctx, tc.kind, Account(4170), tc.device, here); err != nil {
+			t.Fatalf("%s/%q still held back after ForgetAll: %v", tc.kind, tc.device, err)
+		}
+	}
+	if _, err := c.Begin(ctx, Password, Account(41700), "", here); err == nil {
+		t.Fatal("another account's wait was cleared too")
+	}
+	if n, err := c.ForgetAll(ctx, ""); n != 0 || err != nil {
+		t.Fatalf("empty subject: %d, %v", n, err)
+	}
+}
+
 func TestValkeyDownRefuses(t *testing.T) {
 	testenv.Valkey(t)
 	kvc, err := kv.Open(context.Background(), os.Getenv("TEST_VALKEY_URL"))

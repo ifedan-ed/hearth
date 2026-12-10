@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"hearth/internal/audit"
 	"hearth/internal/auth/password"
 	"hearth/internal/db/store"
@@ -23,6 +25,8 @@ type env struct {
 	p   *pim.Service
 	us  *users.Service
 	q   *store.Queries
+	// pool is the test database, for a transaction of a test's own.
+	pool *pgxpool.Pool
 }
 
 type noSessions struct{}
@@ -30,12 +34,16 @@ type noSessions struct{}
 func (noSessions) EndSessions(context.Context, int64, string) error { return nil }
 func (noSessions) EndSyncDevices(context.Context, int64) error      { return nil }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { return newEnvAt(t, nil) }
+
+// newEnvAt is newEnv with the service's clock set (nil: the real one),
+// for tests whose answer depends on the date.
+func newEnvAt(t *testing.T, now func() time.Time) *env {
 	pool := testenv.Postgres(t)
 	fast := password.Params{MemoryKiB: 1024, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32}
 	hasher := password.NewHasher(fast, 2, "")
-	return &env{t: t, ctx: context.Background(), p: pim.New(pim.Deps{Pool: pool, Log: slog.Default()}),
-		us: users.New(pool, hasher, noSessions{}, notifications.New(pool, nil, nil)), q: store.New(pool)}
+	return &env{t: t, ctx: context.Background(), p: pim.New(pim.Deps{Pool: pool, Log: slog.Default(), Now: now}),
+		us: users.New(pool, hasher, noSessions{}, notifications.New(pool, nil, nil)), q: store.New(pool), pool: pool}
 }
 
 func (e *env) user(name string) pim.User {
@@ -70,13 +78,13 @@ func card(uid, fn, mail string) []byte {
 	return []byte("BEGIN:VCARD\r\nVERSION:4.0\r\nUID:" + uid + "\r\nFN:" + fn + "\r\nEMAIL:" + mail + "\r\nTEL:+49 151 2345\r\nEND:VCARD\r\n")
 }
 
-// Every account starts with a calendar and an address book at Nextcloud's
+// Every account starts with a calendar and an address book at the usual
 // addresses; the last of each cannot be deleted.
 func TestDefaults(t *testing.T) {
 	e := newEnv(t)
 	a := e.user("ada")
 	all, err := e.p.Collections(e.ctx, a, "")
-	if err != nil || len(all) != 2 {
+	if err != nil || len(all) != 3 { // Personal, Contacts and the Inbox
 		t.Fatalf("%v %v", all, err)
 	}
 	c := e.cal(a, pim.DefaultCalendar)

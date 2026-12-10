@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,30 @@ type HTTPConn struct {
 	mu      sync.Mutex
 	session *Session
 	fetched time.Time
+}
+
+// BusyError is a mail server's "too many requests" (HTTP 429): its limit
+// on requests per sign-in, shared with the person's other apps, was
+// reached. It says nothing about the account, so it is told apart from a
+// refusal: the caller waits and asks again, or says the server is busy.
+// After is the wait the server asked for (Retry-After), zero if none.
+type BusyError struct{ After time.Duration }
+
+func (e *BusyError) Error() string {
+	if e.After > 0 {
+		return fmt.Sprintf("the mail server is busy (too many requests); it asked to wait %s", e.After)
+	}
+	return "the mail server is busy (too many requests)"
+}
+
+// busyFrom reads a 429's Retry-After (seconds; a date is taken as no
+// wait named, which callers treat as their own short pause).
+func busyFrom(resp *http.Response) *BusyError {
+	n, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After")))
+	if err != nil || n < 0 {
+		n = 0
+	}
+	return &BusyError{After: time.Duration(n) * time.Second}
 }
 
 // sessionTTL is how long a fetched session is trusted before it is fetched
@@ -112,6 +137,9 @@ func (c *HTTPConn) Session(ctx context.Context) (*Session, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return nil, busyFrom(resp)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("the mail server's JMAP session answered HTTP %d", resp.StatusCode)
 	}
@@ -169,6 +197,11 @@ func (c *HTTPConn) resolve(raw string) string {
 	return u.String()
 }
 
+// Refresh makes the next Session ask the server again: the accounts a
+// sign-in may use change without a request of this Conn's saying so (an
+// admin added the person to a group mailbox).
+func (c *HTTPConn) Refresh() { c.forget() }
+
 // forget drops the cached session (it changed, or the sign-in did).
 func (c *HTTPConn) forget() {
 	c.mu.Lock()
@@ -197,6 +230,9 @@ func (c *HTTPConn) Do(ctx context.Context, request []byte) ([]byte, error) {
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
 	if err != nil {
 		return nil, err
+	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return nil, busyFrom(resp)
 	}
 	if resp.StatusCode != http.StatusOK {
 		// A request-level error (RFC 8620 3.6.1) is a problem document.

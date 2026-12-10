@@ -69,6 +69,9 @@ type PublicBoot struct {
 	// Error: why the link does not open (link_not_found, link_used_up).
 	Error string       `json:"error,omitempty"`
 	Share *PublicShare `json:"share,omitempty"`
+	// Meeting: the page is a Talk meeting's (/meet/<token>), Token its
+	// token; the page asks for the rest (talk-meeting).
+	Meeting bool `json:"meeting,omitempty"`
 }
 
 func (s *Server) publicItem(n files.Node) PublicItem {
@@ -208,8 +211,14 @@ type publicUploadStart struct {
 	Body struct {
 		Name string `json:"name" minLength:"1" maxLength:"250"`
 		Dir  string `json:"dir,omitempty" maxLength:"4096"`
-		Size int64  `json:"size" minimum:"-1"`
+		// Size is the whole file's length, which a visitor must say: the
+		// chunks are held to it (files.PutChunk), so an upload never
+		// finished cannot fill the disk.
+		Size int64 `json:"size" minimum:"0"`
 	}
+	// InPlace: every chunk will come with its offset (uploads-start's
+	// inPlace), so the file is put together as the chunks arrive.
+	InPlace bool `query:"inPlace" doc:"Every chunk will be sent with its offset in the file"`
 }
 
 type publicUploadOutput struct {
@@ -224,6 +233,9 @@ type publicChunkInput struct {
 	linkAuth
 	ID string `path:"id" maxLength:"64"`
 	N  int    `path:"n" minimum:"1" maximum:"10000"`
+	// Offset is where the chunk lies in the file, for an upload started
+	// with inPlace (-1: not said).
+	Offset int64 `query:"offset" default:"-1" minimum:"-1" doc:"Where the chunk lies in the file (uploads started with inPlace)"`
 	streamBody
 }
 
@@ -358,7 +370,7 @@ func (s *Server) registerPublic() {
 				hctx.SetHeader("Content-Length", strconv.FormatInt(length, 10))
 				hctx.SetHeader("Accept-Ranges", "bytes")
 				hctx.SetHeader("ETag", `"`+n.ETag+`"`)
-				hctx.SetHeader("Cache-Control", "private, no-cache")
+				hctx.SetHeader("Cache-Control", fileCache(in.Download, partial))
 				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
 				if partial {
 					hctx.SetHeader("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, start+length-1, n.Size))
@@ -370,8 +382,8 @@ func (s *Server) registerPublic() {
 			}}, nil
 		})
 
-	register(s, huma.Operation{OperationID: "public-preview", Method: http.MethodGet, Path: "/public/{token}/preview", Tags: tags,
-		Summary: "A thumbnail of a shared file"}, Public,
+	register(s, withBytes("The thumbnail", []string{"image/*"}, huma.Operation{OperationID: "public-preview", Method: http.MethodGet, Path: "/public/{token}/preview", Tags: tags,
+		Summary: "A thumbnail of a shared file"}), Public,
 		func(ctx context.Context, in *publicPreviewInput) (*huma.StreamResponse, error) {
 			l, err := s.link(ctx, in.linkAuth)
 			if err != nil {
@@ -440,18 +452,24 @@ func (s *Server) registerPublic() {
 			if !l.Root.IsDir || !l.Perm().Has(files.PermCreate) {
 				return nil, files.ErrForbidden
 			}
+			// Into the folder the visitor is in; a drop's visitor sees
+			// no folders, so theirs go to the top.
 			dir := "/"
 			if !l.DropOnly() && in.Body.Dir != "" {
 				dir = in.Body.Dir
 			}
-			dest, err := s.shares.DropName(ctx, l, strings.TrimRight(dir, "/")+"/"+in.Body.Name)
+			dest, err := s.shares.DropName(ctx, l, dir, in.Body.Name)
 			if err != nil {
 				return nil, err
 			}
 			b := make([]byte, 12)
 			_, _ = rand.Read(b)
 			id := "link-" + hex.EncodeToString(b)
-			if _, err := s.files.StartUpload(ctx, l.User, id, dest, in.Body.Size); err != nil {
+			start := s.files.StartUpload
+			if in.InPlace {
+				start = s.files.StartUploadInPlace
+			}
+			if _, err := start(ctx, l.User, id, dest, in.Body.Size); err != nil {
 				return nil, err
 			}
 			out := &publicUploadOutput{}
@@ -470,10 +488,19 @@ func (s *Server) registerPublic() {
 			if err != nil {
 				return nil, err
 			}
+			if !l.Root.IsDir || !l.Perm().Has(files.PermCreate) {
+				return nil, files.ErrForbidden
+			}
 			if !strings.HasPrefix(in.ID, "link-") || in.size > maxPublicChunk {
 				return nil, fault.Invalid("chunk", "Not a valid chunk")
 			}
-			return &empty{}, s.files.PutChunk(ctx, l.User, in.ID, in.N, io.LimitReader(in.body, maxPublicChunk), in.size)
+			// Held to the length the upload announced and to the room
+			// its folder has left (files.PutChunk).
+			body := io.LimitReader(in.body, maxPublicChunk)
+			if in.Offset >= 0 {
+				return &empty{}, s.files.PutPart(ctx, l.User, in.ID, in.N, in.Offset, body, in.size)
+			}
+			return &empty{}, s.files.PutChunk(ctx, l.User, in.ID, in.N, body, in.size)
 		})
 
 	register(s, huma.Operation{OperationID: "public-upload-finish", Method: http.MethodPost, Path: "/public/{token}/uploads/{id}/finish", Tags: tags,

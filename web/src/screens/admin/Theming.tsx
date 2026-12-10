@@ -3,7 +3,7 @@
 // (the signed-in pages stand on neutral surfaces and take none), images
 // and links, the default Home layout and the apps' default order. Every
 // field shows the value in use, Hearth's defaults included, and a reset
-// puts one default back. The Nextcloud apps take the same values from the
+// puts one default back. The sync apps take the same values from the
 // capabilities.
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../api/client'

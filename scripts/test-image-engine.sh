@@ -7,5 +7,6 @@
 #
 #   scripts/test-image-engine.sh
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 /usr/local/bin/loadwait docker buildx build --target imageops-test --progress plain --no-cache-filter imageops-test .

@@ -48,9 +48,29 @@ WHERE disabled_at IS NULL
        OR lower(coalesce(email, '')) = lower(sqlc.arg(q)::text)
        OR (kind = 'user' AND (lower(username) LIKE lower(sqlc.arg(q)::text) || '%'
                               OR lower(display_name) LIKE '%' || lower(sqlc.arg(q)::text) || '%')))
-ORDER BY lower(username)
-LIMIT sqlc.arg(lim);
+ORDER BY lower(username), id
+LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 
+-- A person's own profile edit: the display name, and the address only
+-- to take it away (clear). A new address is never written here: it is
+-- confirmed first (SetConfirmedEmail; internal/auth emailchange.go).
+-- name: UpdateOwnProfile :one
+UPDATE users SET display_name = sqlc.arg(display_name), updated_at = now(),
+    email = CASE WHEN sqlc.arg(clear)::bool THEN NULL ELSE email END,
+    email_code_at = CASE WHEN sqlc.arg(clear)::bool THEN NULL ELSE email_code_at END
+WHERE id = sqlc.arg(id) RETURNING *;
+
+-- Whether another account holds this address.
+-- name: EmailTaken :one
+SELECT EXISTS (SELECT 1 FROM users WHERE lower(email) = lower(sqlc.arg(email)::text) AND id <> sqlc.arg(id)::bigint);
+
+-- The address a member proved with the code mailed to it. Emailed codes
+-- (email_code_at) stay on: the proof they need is the one just given.
+-- name: SetConfirmedEmail :execrows
+UPDATE users SET email = sqlc.arg(email)::text, updated_at = now() WHERE id = sqlc.arg(id) AND kind = 'user';
+
+-- The trusted write of a name and address: an admin's tools and the
+-- directory (SCIM), never a person's own request (UpdateOwnProfile).
 -- name: UpdateProfile :one
 -- A changed address is no longer proven for emailed codes
 -- (email_code_at; docs/plans/organisations.md, O2).
@@ -70,8 +90,22 @@ UPDATE users SET is_admin = $2, updated_at = now() WHERE id = $1;
 
 -- name: SetUserDisabled :exec
 -- An admin's change: whatever disabled the account before, it is now the
--- admin's word (disabled_by cleared).
-UPDATE users SET disabled_at = CASE WHEN sqlc.arg(disabled)::boolean THEN now() END, disabled_by = NULL, updated_at = now() WHERE id = $1;
+-- admin's word (disabled_by cleared). Enabling an account waiting to be
+-- deleted undoes the deletion (deleted_at cleared).
+UPDATE users SET disabled_at = CASE WHEN sqlc.arg(disabled)::boolean THEN now() END, disabled_by = NULL,
+    deleted_at = CASE WHEN sqlc.arg(disabled)::boolean THEN deleted_at END, updated_at = now() WHERE id = $1;
+
+-- name: MarkUserDeleted :one
+-- An account deleted under a retention policy (users.Delete): disabled by
+-- the admin's word and marked, the first deletion's time kept.
+UPDATE users SET disabled_at = coalesce(disabled_at, now()), disabled_by = NULL,
+    deleted_at = coalesce(deleted_at, now()), updated_at = now()
+WHERE id = $1 RETURNING deleted_at::timestamptz;
+
+-- name: UsersWaitingDeletion :many
+-- Accounts deleted under a retention policy, for the daily round that
+-- removes them once their kept days have passed.
+SELECT id, username, deleted_at::timestamptz AS deleted_at FROM users WHERE deleted_at IS NOT NULL ORDER BY id;
 
 -- name: DisableByProvider :execrows
 -- The organisation's provider no longer knows the person (internal/sso):

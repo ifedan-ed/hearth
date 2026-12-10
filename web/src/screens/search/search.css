@@ -1,0 +1,17 @@
+/* The search page (SearchScreen.tsx): the field, the groups as tabs that
+   scroll sideways inside their row on a phone (never the page), and the
+   results as list rows of links. */
+.search-page-field { margin-bottom: 8px; max-width: 640px; }
+/* Each tab keeps its width: the row scrolls rather than squeezing names over each other. */
+.search-tabs > a { flex: none; }
+.search-group { margin-bottom: 24px; }
+.search-group-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.search-group-head h2 { font-size: var(--font-size-400); margin: 0; }
+.search-group-head .card-link { display: inline-flex; align-items: center; min-height: var(--click); }
+.search-list .list-main { color: var(--text); text-decoration: none; min-height: 44px; }
+.search-snippet { font-size: var(--font-size-300); color: var(--muted); white-space: normal; }
+.search-snippet mark { background: var(--accent-soft); color: var(--accent-soft-text); border-radius: var(--radius-xs); font-weight: 600; }
+.search-more { justify-content: center; margin-top: 16px; }
+/* A group's state ("Search in contents is off"): under its heading, or centred under No results. */
+.search-note { margin: 0 0 8px; }
+.empty + .search-note { text-align: center; }

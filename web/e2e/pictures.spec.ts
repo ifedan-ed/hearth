@@ -91,6 +91,25 @@ test('the picture viewer', async ({ page, baseURL }, info) => {
 
   // Opening: the folder's thumbnail at once, then the 2048 copy; how long
   // until the picture is drawn.
+  // The moment the copy replaces the thumbnail (its src changes), it must
+  // already be fitted: measured in that commit, before any frame. Sized a
+  // frame later, WebKit on a busy runner drew it at the thumbnail's 256 px
+  // for about 300 ms, long enough for a measurement to catch.
+  await page.evaluate(() => {
+    const w = window as unknown as { fitAtSwap: number | null }
+    w.fitAtSwap = null
+    new MutationObserver((ms, mo) => {
+      for (const m of ms) {
+        const i = m.target as HTMLImageElement
+        if (!i.matches('img.pic') || !i.getAttribute('src')?.includes('w=2048')) continue
+        const a = i.closest('.pic-stage')!.getBoundingClientRect()
+        const b = i.getBoundingClientRect()
+        w.fitAtSwap = Math.max(b.width / a.width, b.height / a.height)
+        mo.disconnect()
+        return
+      }
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['src'] })
+  })
   const t0 = Date.now()
   const v = await open(page, 'a-big.jpg')
   const openMs = Date.now() - t0
@@ -105,7 +124,27 @@ test('the picture viewer', async ({ page, baseURL }, info) => {
     const im = st.querySelector('img.pic') as HTMLImageElement
     return { ratio: Math.max(b.width / a.width, b.height / a.height), style: im.style.cssText, natural: im.naturalWidth, stage: [a.width, a.height], img: [b.width, b.height] }
   })
-  expect(fits.ratio).toBeGreaterThan(0.95)
+  expect(fits.ratio, JSON.stringify(fits)).toBeGreaterThan(0.95)
+  const atSwap = await page.evaluate(() => (window as unknown as { fitAtSwap: number | null }).fitAtSwap)
+  expect(atSwap, 'fitted when the copy replaced the thumbnail').toBeGreaterThan(0.95)
+  // Safari can fire the thumbnail's load after the copy replaced it, with
+  // the element still at the thumbnail's 256 x 192: replayed here in every
+  // engine, the picture stays fitted (it was drawn at 256 px before).
+  // The viewer sizes on the next frame, so two frames are waited before
+  // measuring.
+  const afterLateLoad = await v.locator('.pic-stage').evaluate(async (st) => {
+    const i = st.querySelector('img.pic') as HTMLImageElement
+    Object.defineProperty(i, 'naturalWidth', { configurable: true, get: () => 256 })
+    Object.defineProperty(i, 'naturalHeight', { configurable: true, get: () => 192 })
+    i.dispatchEvent(new Event('load'))
+    delete (i as { naturalWidth?: number }).naturalWidth
+    delete (i as { naturalHeight?: number }).naturalHeight
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    const a = st.getBoundingClientRect()
+    const b = i.getBoundingClientRect()
+    return Math.max(b.width / a.width, b.height / a.height)
+  })
+  expect(afterLateLoad, 'fitted after a late thumbnail load').toBeGreaterThan(0.95)
   await shot(page, info, 'pictures-01-viewer')
 
   // Zoom in past the copy: the original arrives; pan; back to fitted.
@@ -273,15 +312,18 @@ test('the picture editor', async ({ page, baseURL }, info) => {
     await ed.getByRole('button', { name: '50%' }).click()
     await expect(ed.getByTestId('estimate')).toHaveText(/→ \d+(\.\d)? KB · \d+ × \d+/, { timeout: 30_000 })
     await shot(page, info, 'pictures-16-export')
-    // Another format cannot be a new version: Save as copy.
-    await ed.getByRole('button', { name: 'Save as copy' }).click()
+    // Another format cannot replace the file: Save asks only for the
+    // copy's name.
+    await ed.getByRole('button', { name: 'Save', exact: true }).click()
     await page.getByRole('dialog', { name: 'Save as copy' }).getByRole('button', { name: 'Save' }).click()
     await expect(page.getByRole('dialog', { name: 'edit (edited).webp' })).toBeVisible({ timeout: 30_000 })
     await page.keyboard.press('Escape')
     await expect(page.getByRole('button', { name: 'edit (edited).webp', exact: true })).toBeVisible()
   } else {
-    // A phone saves the crop and the colour as a new version.
+    // A phone saves the crop and the colour as a new version: Save asks,
+    // Replace keeps the picture before as a version.
     await ed.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Save' }).getByRole('button', { name: 'Replace' }).click()
     await expect(ed).toHaveCount(0, { timeout: 30_000 })
     const vers = await (await page.request.get('/api/v1/files/versions?path=/edit.jpg')).json()
     expect(vers.versions.length).toBe(1)
@@ -311,7 +353,7 @@ test('the preview matches the saved picture', async ({ page, baseURL }, info) =>
   await page.waitForTimeout(300)
   // The preview's pixels, kept in the page for after the save.
   await ed.locator('canvas.ed-canvas').evaluate(async (c: HTMLCanvasElement) => { (window as unknown as { preview: ImageBitmap }).preview = await createImageBitmap(c) })
-  await ed.getByRole('button', { name: 'Save as copy' }).click()
+  await ed.getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByRole('dialog', { name: 'Save as copy' }).getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('dialog', { name: 'm (edited).png' })).toBeVisible({ timeout: 30_000 })
   const diff = await page.evaluate(async () => {
@@ -362,7 +404,7 @@ test('redaction removes the pixels', async ({ page, baseURL }, info) => {
   await page.mouse.up()
   await ed.getByRole('tab', { name: 'Export' }).click()
   await ed.getByRole('radio', { name: 'PNG' }).click()
-  await ed.getByRole('button', { name: 'Save as copy' }).click()
+  await ed.getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByRole('dialog', { name: 'Save as copy' }).getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('dialog', { name: 'r (edited).png' })).toBeVisible({ timeout: 30_000 })
   const left = await page.evaluate(async () => {

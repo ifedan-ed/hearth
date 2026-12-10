@@ -19,6 +19,7 @@ import (
 	"hearth/internal/copilot"
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/htmlpage"
 	"hearth/internal/llm"
 	"hearth/internal/pim"
 	"hearth/internal/spaces"
@@ -91,6 +92,13 @@ type copilotImageModelInput struct {
 	}
 }
 
+// copilotPageInput names a page the Copilot made, by its key.
+type copilotPageInput struct {
+	Key string `path:"key" minLength:"10" maxLength:"64" pattern:"^[A-Za-z0-9_-]+$"`
+	// Download asks for it as a file to save, under its title.
+	Download bool `query:"download" doc:"Sent as a download, named after the page"`
+}
+
 // copilotPictureInput names a picture the Copilot made, by its key.
 type copilotPictureInput struct {
 	Key   string `path:"key" minLength:"10" maxLength:"64" pattern:"^[A-Za-z0-9_-]+$"`
@@ -139,12 +147,6 @@ type copilotPresentationThemeInput struct {
 	Key  string `path:"key" minLength:"10" maxLength:"64" pattern:"^[A-Za-z0-9_-]+$"`
 	Body struct {
 		Theme string `json:"theme" maxLength:"40" doc:"One of the presentation themes"`
-	}
-}
-
-type copilotTitleModelInput struct {
-	Body struct {
-		Model string `json:"model" maxLength:"200" doc:"A chat model that names new chats; empty: chats are named by their first words"`
 	}
 }
 
@@ -248,8 +250,9 @@ type copilotSendInput struct {
 		Text   string `json:"text" minLength:"1" maxLength:"20000"`
 		// Page says what the person has open ("Files: /Projects").
 		Page  string `json:"page,omitempty" maxLength:"500"`
-		After int64  `json:"after,omitempty" minimum:"0" doc:"The answer (run) this question follows; 0: the end of the branch shown"`
+		After int64  `json:"after,omitempty" minimum:"0" doc:"The answer (run) this question follows, a branch made on purpose; 0: the end of the branch shown"`
 		Edit  int64  `json:"edit,omitempty" minimum:"0" doc:"Send this as a new version of that question instead (not with after)"`
+		Seen  int64  `json:"seen,omitempty" minimum:"0" doc:"The last answer (run) the device showed, for the next question: it goes after the newest answer at or below that one (another device may have asked meanwhile; the run event's follows says which). Not with after or edit"`
 		Model string `json:"model,omitempty" maxLength:"200" doc:"Answer with this model; empty: the person's"`
 		Key   string `json:"key,omitempty" maxLength:"64" doc:"The sender's own key for this send: a retry with it is not answered twice"`
 		// Pictures turns the image model's pictures on or off for this
@@ -311,6 +314,16 @@ type copilotFolderCreateInput struct {
 
 type copilotFolderPath struct {
 	Folder int64 `path:"folder"`
+}
+
+// copilotFolderProjectInput is a folder's project: its instructions and
+// its files by id (empty both: an ordinary folder again).
+type copilotFolderProjectInput struct {
+	Folder int64 `path:"folder"`
+	Body   struct {
+		Instructions string  `json:"instructions" maxLength:"4000"`
+		Files        []int64 `json:"files" maxItems:"50"`
+	}
 }
 
 type copilotFolderChangeInput struct {
@@ -377,15 +390,35 @@ func (c *capped) Read(p []byte) (int, error) {
 // proxies keep it open while a tool reads a large folder.
 const keepAlive = 15 * time.Second
 
-// copilotStream runs a turn and streams its events (text/event-stream,
-// one JSON event per "data:" line). A refusal before the first event
-// (the chat is busy, the Copilot is off) is an ordinary error answer.
+// copilotStream runs a task whose answer is not kept (Office's and
+// Talk's quick answers) and streams its events (text/event-stream, one
+// JSON event per "data:" line): the device going away ends it, since
+// nobody could read it afterwards. A refusal before the first event (the
+// Copilot is off) is an ordinary error answer.
 func (s *Server) copilotStream(run func(ctx context.Context, emit copilot.Emit) error) *huma.StreamResponse {
+	return s.turnStream(false, run)
+}
+
+// chatStream runs a chat's turn and streams its events as copilotStream
+// does, but the turn does not depend on the device: it runs to its end
+// on the server, and is kept, when the device closes the chat, locks
+// the phone or loses the network; only Stop ends it early. Events after
+// the device left are dropped; another device sees the turn through the
+// live event (copilot.EventChat) and reads the chat.
+func (s *Server) chatStream(run func(ctx context.Context, emit copilot.Emit) error) *huma.StreamResponse {
+	return s.turnStream(true, run)
+}
+
+func (s *Server) turnStream(detach bool, run func(ctx context.Context, emit copilot.Emit) error) *huma.StreamResponse {
 	return &huma.StreamResponse{Body: func(hctx huma.Context) {
 		_, w := humago.Unwrap(hctx)
 		rc := http.NewResponseController(w)
 		_ = rc.SetWriteDeadline(time.Time{})
 		ctx := hctx.Context()
+		runCtx := ctx
+		if detach {
+			runCtx = context.WithoutCancel(ctx)
+		}
 		var mu sync.Mutex
 		started := false
 		write := func(line string) {
@@ -395,6 +428,9 @@ func (s *Server) copilotStream(run func(ctx context.Context, emit copilot.Emit) 
 		emit := func(e copilot.TurnEvent) {
 			mu.Lock()
 			defer mu.Unlock()
+			if ctx.Err() != nil {
+				return // the device has gone; the turn goes on
+			}
 			if !started {
 				started = true
 				hctx.SetHeader("Content-Type", "text/event-stream")
@@ -425,7 +461,7 @@ func (s *Server) copilotStream(run func(ctx context.Context, emit copilot.Emit) 
 				}
 			}
 		}()
-		err := run(ctx, emit)
+		err := run(runCtx, emit)
 		if err == nil {
 			return
 		}
@@ -464,7 +500,7 @@ func (s *Server) registerCopilot() {
 		})
 	register(s, huma.Operation{OperationID: "copilot-speech", Method: http.MethodPost, Path: "/copilot/speech", Tags: tags,
 		Summary:   "A piece of an answer read aloud in your Copilot voice, as audio. Nothing is kept.",
-		Responses: map[string]*huma.Response{"200": {Description: "The audio", Content: map[string]*huma.MediaType{"audio/mpeg": {}, "audio/wav": {}}}}}, Browser,
+		Responses: map[string]*huma.Response{"200": {Description: "The audio", Content: map[string]*huma.MediaType{"audio/mpeg": {}, "audio/wav": {}}}}}, Member,
 		func(ctx context.Context, in *copilotSpeechInput) (*huma.StreamResponse, error) {
 			uid := principal(ctx).User.ID
 			model, voice, err := s.copilot.Voice(ctx, uid)
@@ -500,12 +536,6 @@ func (s *Server) registerCopilot() {
 	register(s, op("admin-copilot-limits", http.MethodPut, "/admin/copilot/limits", "Set this server's limits on the Copilot's tools (none by default)"), AdminFresh,
 		func(ctx context.Context, in *copilotLimitsInput) (*copilotAdminOutput, error) {
 			out, err := s.copilot.SetLimits(ctx, in.Body.Limits)
-			return &copilotAdminOutput{Body: out}, err
-		})
-
-	register(s, op("admin-copilot-title-model", http.MethodPut, "/admin/copilot/title-model", "Choose the model that names new chats (none by default)"), AdminFresh,
-		func(ctx context.Context, in *copilotTitleModelInput) (*copilotAdminOutput, error) {
-			out, err := s.copilot.SetTitleModel(ctx, in.Body.Model)
 			return &copilotAdminOutput{Body: out}, err
 		})
 
@@ -744,6 +774,41 @@ func (s *Server) registerCopilot() {
 			out.Body.ID, out.Body.Path, out.Body.Name = n.ID, n.Path, n.Name
 			return out, err
 		})
+	// A page the Copilot made in a chat (make_page, edit_page), by its
+	// key, as a picture is: for its person, or for anyone signed in while
+	// the chat is shared by link. Served only with htmlpage's policy, so
+	// in the chat's frame or opened alone it is an origin of its own with
+	// no network: its script runs and can never act as the viewer.
+	register(s, huma.Operation{OperationID: "copilot-page", Method: http.MethodGet, Path: "/copilot/pages/{key}", Tags: tags,
+		Summary:   "An interactive page the Copilot made in a chat, sandboxed",
+		Responses: map[string]*huma.Response{"200": {Description: "The page", Content: map[string]*huma.MediaType{"text/html": {}}}}}, Member,
+		func(ctx context.Context, in *copilotPageInput) (*huma.StreamResponse, error) {
+			html, name, err := s.copilot.Page(ctx, principal(ctx).User.ID, in.Key)
+			if err != nil {
+				return nil, err
+			}
+			return &huma.StreamResponse{Body: func(hctx huma.Context) {
+				for k, v := range htmlpage.Headers {
+					hctx.SetHeader(k, v)
+				}
+				if in.Download {
+					hctx.SetHeader("Content-Disposition", contentDisposition("attachment", name))
+				}
+				// A page never changes under its key (an edit is a new page).
+				hctx.SetHeader("Cache-Control", "private, max-age=31536000, immutable")
+				hctx.SetStatus(http.StatusOK)
+				_, _ = io.WriteString(hctx.BodyWriter(), html)
+			}}, nil
+		})
+	spg := op("copilot-page-save", http.MethodPost, "/copilot/pages/{key}/save", "Save a page of one of your chats at the top of your files")
+	spg.DefaultStatus = 201
+	register(s, spg, Member,
+		func(ctx context.Context, in *copilotPicturePath) (*copilotSavedOutput, error) {
+			n, err := s.copilot.SavePage(ctx, cuser(principal(ctx)), in.Key)
+			out := &copilotSavedOutput{}
+			out.Body.ID, out.Body.Path, out.Body.Name = n.ID, n.Path, n.Name
+			return out, err
+		})
 	register(s, huma.Operation{OperationID: "copilot-chat-delete", Method: http.MethodDelete, Path: "/copilot/chats/{id}", Tags: tags,
 		Summary: "Delete a chat with every branch in it", DefaultStatus: 204}, CopilotChat,
 		func(ctx context.Context, in *copilotChatPath) (*empty, error) {
@@ -771,6 +836,11 @@ func (s *Server) registerCopilot() {
 	register(s, op("copilot-folder-change", http.MethodPatch, "/copilot/folders/{folder}", "Rename, move or reorder a chat folder"), CopilotFolder,
 		func(ctx context.Context, in *copilotFolderChangeInput) (*copilotFolderOutput, error) {
 			f, err := s.copilot.ChangeFolder(ctx, principal(ctx).User.ID, in.Folder, copilot.FolderChange{Name: in.Body.Name, Parent: in.Body.Parent, Position: in.Body.Position})
+			return &copilotFolderOutput{Body: f}, err
+		})
+	register(s, op("copilot-folder-project", http.MethodPut, "/copilot/folders/{folder}/project", "Make a chat folder a project: instructions and files every chat in it is told"), CopilotFolder,
+		func(ctx context.Context, in *copilotFolderProjectInput) (*copilotFolderOutput, error) {
+			f, err := s.copilot.SetProject(ctx, cuser(principal(ctx)), in.Folder, in.Body.Instructions, in.Body.Files)
 			return &copilotFolderOutput{Body: f}, err
 		})
 	register(s, huma.Operation{OperationID: "copilot-folder-delete", Method: http.MethodDelete, Path: "/copilot/folders/{folder}", Tags: tags,
@@ -834,12 +904,12 @@ func (s *Server) registerCopilot() {
 		func(ctx context.Context, in *copilotSendInput) (*huma.StreamResponse, error) {
 			p := cuser(principal(ctx))
 			b := in.Body
-			req := copilot.SendRequest{Chat: b.Chat, Folder: b.Folder, Text: b.Text, Page: b.Page, After: b.After, Edit: b.Edit,
+			req := copilot.SendRequest{Chat: b.Chat, Folder: b.Folder, Text: b.Text, Page: b.Page, After: b.After, Edit: b.Edit, Seen: b.Seen,
 				Model: b.Model, Key: b.Key, Pictures: b.Pictures, Attachments: b.Attachments, Document: b.Document}
 			if b.Open != nil {
 				req.Open = &copilot.OpenFile{ID: b.Open.File, In: b.Open.In}
 			}
-			return s.copilotStream(func(ctx context.Context, emit copilot.Emit) error {
+			return s.chatStream(func(ctx context.Context, emit copilot.Emit) error {
 				return s.copilot.Send(ctx, p, req, emit)
 			}), nil
 		})
@@ -869,7 +939,7 @@ func (s *Server) registerCopilot() {
 		Summary: "Answer a question again (beside its other answers; with another model if named) and stream the turn"}, CopilotChat,
 		func(ctx context.Context, in *copilotRegenerateInput) (*huma.StreamResponse, error) {
 			p := cuser(principal(ctx))
-			return s.copilotStream(func(ctx context.Context, emit copilot.Emit) error {
+			return s.chatStream(func(ctx context.Context, emit copilot.Emit) error {
 				return s.copilot.Regenerate(ctx, p, in.ID, in.Body.Message, in.Body.Model, emit)
 			}), nil
 		})
@@ -877,7 +947,7 @@ func (s *Server) registerCopilot() {
 		Summary: "Run or decline a proposed action, and stream the rest of the turn"}, CopilotChat,
 		func(ctx context.Context, in *copilotDecideInput) (*huma.StreamResponse, error) {
 			p := cuser(principal(ctx))
-			return s.copilotStream(func(ctx context.Context, emit copilot.Emit) error {
+			return s.chatStream(func(ctx context.Context, emit copilot.Emit) error {
 				return s.copilot.Decide(ctx, p, in.ID, in.Action, in.Body.Run, emit)
 			}), nil
 		})
@@ -885,7 +955,7 @@ func (s *Server) registerCopilot() {
 		Summary: "Go on with an answer that ended before it had finished (at a limit, stopped or failed; the last of its branch) and stream the rest of the turn"}, CopilotChat,
 		func(ctx context.Context, in *copilotContinueInput) (*huma.StreamResponse, error) {
 			p := cuser(principal(ctx))
-			return s.copilotStream(func(ctx context.Context, emit copilot.Emit) error {
+			return s.chatStream(func(ctx context.Context, emit copilot.Emit) error {
 				return s.copilot.Continue(ctx, p, in.ID, in.Run, emit)
 			}), nil
 		})

@@ -1,0 +1,34 @@
+/* A meeting's chat beside the call (ChatPanel.tsx): a panel on the right
+   of the call on a computer, the whole call's height between its top bar
+   and its controls; on a phone it covers the call, which goes on under it. */
+.call-chat {
+  position: absolute; z-index: 2; right: max(16px, var(--safe-right)); top: calc(56px + var(--safe-top));
+  bottom: calc(96px + var(--safe-bottom)); width: 340px; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--surface); color: var(--text); border-radius: var(--radius-lg); box-shadow: var(--shadow-28);
+}
+.call-chat-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--border); }
+.call-chat-head h2 { font-size: var(--font-size-400); font-weight: 600; margin: 0; }
+.call-chat-empty { flex: 1; margin: 0; padding: 16px; color: var(--muted); font-size: var(--font-size-300); }
+.call-chat-list { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 8px 16px; display: flex; flex-direction: column; gap: 12px; }
+.call-chat-list li { display: flex; flex-direction: column; gap: 2px; }
+.call-chat-meta { font-size: var(--font-size-200); color: var(--muted); }
+.call-chat-name { font-weight: 600; color: var(--text); }
+.call-chat-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-size-300); }
+.call-chat-form { display: flex; align-items: flex-end; gap: 8px; padding: 8px; border-top: 1px solid var(--border); }
+.call-chat-form textarea {
+  flex: 1; min-width: 0; resize: none; max-height: 120px; padding: 8px 12px; border-radius: var(--radius);
+  border: 1px solid var(--border-dark); background: var(--surface); color: var(--text); font: inherit; font-size: var(--font-size-300);
+  field-sizing: content;
+}
+.call-chat-form textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+.call-chat-send {
+  display: grid; place-items: center; width: 40px; height: 40px; flex: none; border: 0; border-radius: 50%; cursor: pointer;
+  background: var(--accent); color: var(--on-colour);
+}
+.call-chat-send:disabled { opacity: .5; cursor: default; }
+.call-chat-send:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.call-chat-failed { margin: 0; padding: 0 16px 8px; color: var(--danger); font-size: var(--font-size-200); }
+
+@media (max-width: 720px) {
+  .call-chat { inset: 0; width: auto; border-radius: 0; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+}

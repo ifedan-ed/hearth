@@ -98,7 +98,7 @@ func authorization(a MailAccount, sec Secret) string {
 
 // renew gets a new access token with the refresh token. Only one renewal
 // per account runs at a time across every instance (a Valkey lock),
-// because servers that rotate refresh tokens (Microsoft always, inbuxa
+// because servers that rotate refresh tokens (Microsoft always, Hearth Mail
 // sometimes) invalidate the old one: two renewals racing would sign the
 // account out. After taking the lock the stored grant is read again; if
 // another instance renewed meanwhile, its token is used.

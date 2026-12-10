@@ -27,6 +27,9 @@ type fp [2]uint64
 
 // canon appends a node's canonical form to b.
 func canon(b []byte, n *Node) []byte {
+	if n.Type == "table" {
+		return canonTable(b, n)
+	}
 	b = append(b, '(')
 	b = append(b, n.Type...)
 	switch n.Type {
@@ -60,6 +63,37 @@ func canon(b []byte, n *Node) []byte {
 		for _, c := range n.Content {
 			b = canon(b, c)
 		}
+	}
+	return append(b, ')')
+}
+
+// canonTable writes a table as the file holds it (tableRows): the first
+// row headings, the others cells, each cell its one line of text. What
+// the editor's table has beyond that (a cell's paragraphs, a cell
+// spanning columns, which cells are headings) is not seen, since the
+// file cannot say it. The columns' alignment is seen (the delimiter row
+// says it), written only when a column has one, so a table without any
+// keeps the form it always had.
+func canonTable(b []byte, n *Node) []byte {
+	b = append(b, "(table"...)
+	rows := tableRows(n)
+	if len(rows) > 0 {
+		aligns := tableAligns(n, len(rows[0]))
+		if strings.Join(aligns, "") != "" {
+			b = append(append(b, " align="...), strings.Join(aligns, ",")...)
+		}
+	}
+	for i, r := range rows {
+		b = append(b, "(tableRow"...)
+		for _, c := range r {
+			if i == 0 {
+				b = append(b, "(tableHeader(paragraph"...)
+			} else {
+				b = append(b, "(tableCell(paragraph"...)
+			}
+			b = append(canonInline(b, c), "))"...)
+		}
+		b = append(b, ')')
 	}
 	return append(b, ')')
 }

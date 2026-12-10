@@ -40,6 +40,9 @@ type MailBoot struct {
 	// Plain: mail servers without TLS may be added (MAIL_ALLOW_PRIVATE_SERVERS,
 	// test setups on one machine only).
 	Plain bool `json:"plain"`
+	// GroupMailboxes: the other accounts the sessions list are shown as
+	// mailboxes (MAIL_GROUP_MAILBOXES; groups.go).
+	GroupMailboxes bool `json:"groupMailboxes"`
 	// Signatures, every sending address's that has one, and the font and
 	// size new mail is written in: the composer needs them at once.
 	Signatures  []Signature `json:"signatures"`
@@ -88,7 +91,7 @@ func (s *Service) Boot(ctx context.Context, u User) (MailBoot, error) {
 	}
 	b := MailBoot{Accounts: accts, Sessions: map[string]json.RawMessage{}, FirstScreens: map[string]FirstScreen{}, View: prefs.View,
 		Semantic: prefs.Semantic, SemanticOn: s.index != nil && s.index.Meaning(ctx), LinkThreshold: s.cfg.LinkThreshold, IMAP: s.imap != nil,
-		Google: s.ProviderAvailable("google"), Microsoft: s.ProviderAvailable("microsoft"), Plain: s.cfg.AllowPrivate,
+		Google: s.ProviderAvailable("google"), Microsoft: s.ProviderAvailable("microsoft"), Plain: s.cfg.AllowPrivate, GroupMailboxes: s.cfg.GroupMailboxes,
 		ComposeFont: prefs.ComposeFont, ComposeSize: prefs.ComposeSize}
 	if b.Signatures, err = s.Signatures(ctx, u); err != nil {
 		return MailBoot{}, err
@@ -134,13 +137,24 @@ func (s *Service) Boot(ctx context.Context, u User) (MailBoot, error) {
 			if err != nil {
 				return
 			}
-			bs, err := browserSession(sess, a.ID)
-			if err != nil {
-				return
-			}
 			var fs *FirstScreen
 			if want[a.ID] {
 				fs = s.firstScreen(ctx, a, c, sess.MailAccount())
+				// The first screen's answer said whether the kept session
+				// is still the server's (jmap.HTTPConn drops it when not):
+				// the page gets the one of now, so a group mailbox that
+				// came or went is right from the first paint. Kept: no
+				// request. (With group mailboxes off, the session as it
+				// always was.)
+				if s.cfg.GroupMailboxes {
+					if now, err := c.Session(ctx); err == nil {
+						sess = now
+					}
+				}
+			}
+			bs, err := browserSession(sess, a.ID)
+			if err != nil {
+				return
 			}
 			mu.Lock()
 			b.Sessions[a.Ref()] = bs

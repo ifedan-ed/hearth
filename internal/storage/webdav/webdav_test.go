@@ -1,14 +1,22 @@
 package webdav
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
+	"time"
 
 	"hearth/internal/storage"
 	"hearth/internal/storage/storagetest"
@@ -57,20 +65,21 @@ func TestContract(t *testing.T) {
 	})
 }
 
-// TestNextcloud runs the contract against a real Nextcloud server's files:
-// TEST_NEXTCLOUD_URL (the nextcloud image in scripts/test-external.sh).
-func TestNextcloud(t *testing.T) {
-	u := os.Getenv("TEST_NEXTCLOUD_URL")
+// TestReferenceServer runs the contract against a real compatible
+// server's files: TEST_REFERENCE_URL (the reference server that
+// scripts/test-external.sh starts).
+func TestReferenceServer(t *testing.T) {
+	u := os.Getenv("TEST_REFERENCE_URL")
 	if u == "" {
-		t.Skip("TEST_NEXTCLOUD_URL not set: run scripts/test-external.sh (needs a real Nextcloud)")
+		t.Skip("TEST_REFERENCE_URL not set: run scripts/test-external.sh (it starts the reference server)")
 	}
-	user, pass := os.Getenv("TEST_NEXTCLOUD_USER"), os.Getenv("TEST_NEXTCLOUD_PASSWORD")
-	base, err := NewNextcloud(u, user, pass, "", false)
+	user, pass := os.Getenv("TEST_REFERENCE_USER"), os.Getenv("TEST_REFERENCE_PASSWORD")
+	base, err := NewFileServer(u, user, pass, "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	storagetest.Run(t, func(t *testing.T) storage.Backend {
-		return fresh(t, base, func(dir string) (*Backend, error) { return NewNextcloud(u, user, pass, dir, false) })
+		return fresh(t, base, func(dir string) (*Backend, error) { return NewFileServer(u, user, pass, dir, false, nil) })
 	})
 }
 
@@ -98,8 +107,243 @@ func TestURLEscaping(t *testing.T) {
 	if got := b.ops.url("a #?/b%", false); got != "https://h/dav/my%20files/a%20%23%3F/b%25" {
 		t.Fatal(got)
 	}
-	n, _ := NewNextcloud("https://cloud.example.com/", "dan vics", "x", "Photos/2026", false)
+	n, _ := NewFileServer("https://cloud.example.com/", "dan vics", "x", "Photos/2026", false, nil)
 	if got := n.ops.base.String(); got != "https://cloud.example.com/remote.php/dav/files/dan%20vics/Photos/2026/" {
 		t.Fatal(got)
+	}
+}
+
+// TestCheckKeepsTheAnswerOut: a refused request's error names the method
+// and the status only. Whoever made a mount reads this error, so what the
+// server at that address said (its body, its own status words) stays out
+// of it.
+func TestCheckKeepsTheAnswerOut(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		w.Write([]byte("internal-only words"))
+	}))
+	defer srv.Close()
+	b, _ := New(Config{URL: srv.URL})
+	_, err := b.ops.Stat(context.Background(), "")
+	if err == nil || strings.Contains(err.Error(), "internal-only") {
+		t.Fatalf("the answer's body is in the error: %v", err)
+	}
+	if !strings.Contains(err.Error(), "PROPFIND answered 500") {
+		t.Fatalf("the error does not name the method and status: %v", err)
+	}
+}
+
+// errRefused stands in for the address guard in these tests (both servers
+// are on this machine, so the real one would refuse them alike).
+var errRefused = errors.New("refused by the test's dialer")
+
+// refusing is a dialer that refuses one address, as Config.Dialer.
+func refusing(addr string) *net.Dialer {
+	return &net.Dialer{Control: func(_, address string, _ syscall.RawConn) error {
+		if address == addr {
+			return errRefused
+		}
+		return nil
+	}}
+}
+
+// TestDialerJudgesRedirects: with a Dialer, a server that answers with a
+// redirect to another address gets the reader no further than the dialer
+// lets it: the second address is dialled through it too, and never
+// reached. Without one the redirect is followed (an admin's mount).
+func TestDialerJudgesRedirects(t *testing.T) {
+	var hits atomic.Int32
+	inner := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Write([]byte("inner words"))
+	}))
+	defer inner.Close()
+	outer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, inner.URL+"/secret", http.StatusFound)
+	}))
+	defer outer.Close()
+
+	guarded, _ := New(Config{URL: outer.URL, Dialer: refusing(inner.Listener.Addr().String())})
+	if rc, err := guarded.ops.Open(context.Background(), "f", 0); !errors.Is(err, errRefused) {
+		if err == nil {
+			rc.Close()
+		}
+		t.Fatalf("the redirect was not judged by the dialer: %v", err)
+	}
+	if hits.Load() != 0 {
+		t.Fatal("the redirect's address was reached")
+	}
+
+	open, _ := New(Config{URL: outer.URL})
+	rc, err := open.ops.Open(context.Background(), "f", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	if got, _ := io.ReadAll(rc); string(got) != "inner words" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// TestDialerMeansNoProxy: with a Dialer the requests go straight to the
+// server; through a proxy the dialer would judge the proxy's address and
+// the proxy would reach anything.
+func TestDialerMeansNoProxy(t *testing.T) {
+	b, _ := New(Config{URL: "https://dav.example.com/", Dialer: &net.Dialer{}})
+	if tr := b.ops.http.Transport.(*http.Transport); tr.Proxy != nil {
+		t.Fatal("a proxy is still set")
+	}
+}
+
+// TestListingBounded: a server that never ends its listing is stopped at
+// the limit (MaxListing; a megabyte here) with an error, instead of being
+// decoded into memory for as long as it sends.
+func TestListingBounded(t *testing.T) {
+	entry := []byte(`<d:response><d:href>/f</d:href><d:propstat><d:prop><d:getcontentlength>1</d:getcontentlength></d:prop>` +
+		`<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`)
+	chunk := bytes.Repeat(entry, 512)
+	const limit = 1 << 20
+	var sent atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusMultiStatus)
+		w.Write([]byte(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">`))
+		for r.Context().Err() == nil && sent.Load() < 64*limit {
+			n, err := w.Write(chunk)
+			if err != nil {
+				return
+			}
+			sent.Add(int64(n))
+		}
+	}))
+	defer srv.Close()
+	b, _ := New(Config{URL: srv.URL})
+	b.ops.maxListing = limit
+	if _, err := b.ops.List(context.Background(), ""); !errors.Is(err, errListingTooLarge) {
+		t.Fatalf("an endless listing: %v", err)
+	}
+	if n := sent.Load(); n >= 64*limit {
+		t.Fatalf("the whole answer (%d bytes) was read", n)
+	}
+}
+
+// TestListingTimeout: a server that starts a listing and then says
+// nothing more is let go after ListTimeout. Before, a request that
+// carries a body (PROPFIND does) had no time limit at all.
+func TestListingTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusMultiStatus)
+		w.Write([]byte(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">`))
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	b, _ := New(Config{URL: srv.URL, ListTimeout: 200 * time.Millisecond})
+	done := make(chan error, 1)
+	go func() {
+		_, err := b.ops.Stat(context.Background(), "")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("a stalled listing: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a stalled listing was waited for without end")
+	}
+}
+
+// TestListedNamesCleaned: what a server's listing names is shown only
+// when it is one entry of the folder: "..", an escaped slash or
+// backslash, a control character are left out.
+func TestListedNamesCleaned(t *testing.T) {
+	var body strings.Builder
+	body.WriteString(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">`)
+	body.WriteString(`<d:response><d:href>/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`)
+	for _, href := range []string{"/ok.txt", "/sub/", "/..", "/%2e%2e/", "/a%2Fb", "/..%2Fup.txt", "/bad%5Cname", "/ctl%01x", "/%ff%fe", "/%zz"} {
+		body.WriteString(`<d:response><d:href>` + href + `</d:href><d:propstat><d:prop><d:getcontentlength>1</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`)
+	}
+	body.WriteString(`</d:multistatus>`)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusMultiStatus)
+		w.Write([]byte(body.String()))
+	}))
+	defer srv.Close()
+	b, _ := New(Config{URL: srv.URL})
+	list, err := b.List(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, in := range list {
+		names = append(names, in.Path)
+	}
+	if got := strings.Join(names, " "); got != "ok.txt sub" {
+		t.Fatalf("listed: %q", got)
+	}
+}
+
+// TestMakeRoot: a backup's folder named at a file server but never made
+// is made level by level under the person's files, a plain address's
+// last folder alone, and a folder already there is left as it is (no
+// MKCOL). Before, every file of such a backup failed on its missing
+// parent (live, 2026-12-08).
+func TestMakeRoot(t *testing.T) {
+	var mu sync.Mutex
+	have := map[string]bool{"/remote.php/dav/files/dan/": true}
+	var made []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		p := r.URL.EscapedPath()
+		if !strings.HasSuffix(p, "/") {
+			p += "/"
+		}
+		switch r.Method {
+		case "PROPFIND":
+			if !have[p] {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.WriteHeader(http.StatusMultiStatus)
+			w.Write([]byte(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>` + p +
+				`</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`))
+		case "MKCOL":
+			parent := p[:strings.LastIndex(strings.TrimSuffix(p, "/"), "/")+1]
+			switch {
+			case have[p]:
+				w.WriteHeader(http.StatusMethodNotAllowed)
+			case !have[parent]:
+				w.WriteHeader(http.StatusConflict)
+			default:
+				have[p] = true
+				made = append(made, p)
+				w.WriteHeader(http.StatusCreated)
+			}
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	fs, _ := NewFileServer(srv.URL, "dan", "x", "Backups/My Hearth", false, nil)
+	if err := fs.MakeRoot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.MakeRoot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	plain, _ := New(Config{URL: srv.URL + "/remote.php/dav/files/dan/Box/"})
+	if err := plain.MakeRoot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(made, " "); got != "/remote.php/dav/files/dan/Backups/ /remote.php/dav/files/dan/Backups/My%20Hearth/ /remote.php/dav/files/dan/Box/" {
+		t.Fatalf("made %s", got)
+	}
+	// A plain address two folders deep under one that is missing makes
+	// only its last folder, and says the parent is missing.
+	deep, _ := New(Config{URL: srv.URL + "/remote.php/dav/files/dan/No/Such/"})
+	if err := deep.MakeRoot(ctx); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("a missing parent: %v", err)
 	}
 }

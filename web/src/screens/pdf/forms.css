@@ -27,6 +27,9 @@
 .pdf-shape > .pdf-field-name { color: var(--accent-soft-text); font-size: var(--font-size-100); line-height: 14px; /* raw: one line inside a 16 px box */ text-overflow: ellipsis; }
 /* Proposals of Find fields: kept, and left out (a click toggles). */
 .pdf-shape.proposal { border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: auto; cursor: pointer; }
+/* Fill & Sign: a signature field signed already shows its own signature;
+   the shape over it only takes the press that says it is taken. */
+.pdf-shape.signed { border-color: transparent; background: transparent; }
 .pdf-shape.skipped { border: 1px dashed var(--border-strong); background: transparent; pointer-events: auto; cursor: pointer; opacity: .6; }
 
 /* The selected field's properties, beside it. */
@@ -53,3 +56,11 @@
    text editor's too, styled there once that editor has loaded. */
 .pdf-te-strip:has(> .pdf-form-bar) { padding: 0; border: 0; }
 .pdf-form-bar { padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--surface); }
+
+/* A text field's rules (FieldRules.tsx): a line that sums them up and
+   opens their settings. */
+.pdf-rules { display: flex; flex-direction: column; gap: 8px; }
+.pdf-rules > .pdf-acc { display: flex; align-items: center; gap: 8px; width: 100%; }
+.pdf-rules > .pdf-acc > .muted { flex: 1; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pdf-rules .field-row > .field { flex: 1; min-width: 0; }
+.pdf-rules select { width: 100%; }

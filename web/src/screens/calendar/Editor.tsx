@@ -8,10 +8,11 @@
 // back gesture) asks first.
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../api/client'
+import { currentBoot } from '../../lib/boot'
 import { usePhone } from '../../lib/media'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { Icon } from '../../ui/icons'
-import { ask, Badge, Button, Dialog, ErrorText, Field, IconButton, Loading, toast } from '../../ui/ui'
+import { ask, Badge, Button, Dialog, ErrorText, Field, IconButton, Loading, Switch, toast } from '../../ui/ui'
 import { lookupPerson, PersonHover, type Person } from '../../people/PersonCard'
 import type { Editing } from './Calendar'
 import { capi, isCalendar, textOn, type Alarm, type Attendee, type Busy, type Collection, type Ev, type Scope, type Suggestion } from './capi'
@@ -50,6 +51,9 @@ type Form = {
   free: boolean
   private: boolean
   status: string
+  // meeting: the event's Talk meeting's token, "new" to make one on
+  // saving, "" for none (internal/pim meeting.go).
+  meeting: string
 }
 
 const hhmm = (w: { h: number; mi: number }) => `${String(w.h).padStart(2, '0')}:${String(w.mi).padStart(2, '0')}`
@@ -60,7 +64,7 @@ function formOf(ev: Ev, tz: string): Form {
     calendarId: ev.calendarId ?? 0, title: ev.title, allDay: !!ev.allDay, startDay: '', startTime: '09:00', endDay: '', endTime: '10:00',
     timeZone: ev.timeZone ?? '', location: ev.location ?? '', description: ev.description ?? '', url: ev.url ?? '', rrule: ev.rrule ?? '',
     alarms: ev.alarms ?? [], attendees: ev.attendees ?? [], free: !!ev.free, private: ev.class === 'PRIVATE' || ev.class === 'CONFIDENTIAL',
-    status: ev.status ?? '',
+    status: ev.status ?? '', meeting: ev.talkMeeting ?? '',
   }
   if (ev.allDay) {
     f.startDay = ev.start
@@ -87,7 +91,7 @@ function formOf(ev: Ev, tz: string): Form {
 function evOf(f: Form, base: Ev): Ev {
   const ev: Ev = { ...base, title: f.title.trim() || 'Untitled event', allDay: f.allDay, location: f.location, description: f.description, url: f.url,
     rrule: f.rrule, alarms: f.alarms, attendees: f.attendees, free: f.free, status: (f.status || '') as Ev['status'],
-    class: f.private ? 'PRIVATE' : '', timeZone: f.allDay ? '' : f.timeZone, endTimeZone: '' }
+    class: f.private ? 'PRIVATE' : '', timeZone: f.allDay ? '' : f.timeZone, endTimeZone: '', talkMeeting: f.meeting }
   if (f.allDay) {
     ev.start = f.startDay
     ev.end = addDays(f.endDay < f.startDay ? f.startDay : f.endDay, 1)
@@ -143,7 +147,7 @@ export default function Editor({ editing, tz, me, collections, askScope, close }
   const opened = useRef('')
   const occ = editing.kind === 'open' ? editing.occ : null
   const cal = occ ? byId.get(occ.calendarId) : undefined
-  const invitedHere = !!occ?.organizer && !!me && occ.organizer.toLowerCase() !== me.toLowerCase() && !!occ.myPartStat
+  const invitedHere = !!occ?.organizer && !!me && occ.organizer.toLowerCase() !== me.toLowerCase() && !occ.iOrganize && !!occ.myPartStat
   const readOnly = !!occ && (!cal?.writable || !!occ.private || invitedHere)
 
   useEffect(() => {
@@ -296,6 +300,7 @@ export default function Editor({ editing, tz, me, collections, askScope, close }
                 </div>
               </div>
               <Field label="Location" value={form.location} onChange={(e) => set('location', e.target.value)} maxLength={2000} />
+              {talkOn() && <Meeting f={form} set={set} saved={base.talkMeeting ?? ''} />}
               <div className="field">
                 <div className="field-head">
                   <label htmlFor="ed-desc">Description</label>
@@ -371,6 +376,7 @@ function Details({ ev, f, tz, cal }: { ev: Ev; f: Form; tz: string; cal?: Collec
       <p><Icon name="clock" size={16} /> {when}</p>
       {ev.rrule && <p><Icon name="restore" size={16} /> {describeRule(ev.rrule)}</p>}
       {ev.location && <p><Icon name="home" size={16} /> {ev.location}</p>}
+      {ev.talkMeeting && <p><JoinMeeting token={ev.talkMeeting} /></p>}
       {cal && <p><span className="cal-dot" style={{ background: cal.color || '#0082c9' }} aria-hidden /> {cal.name}{cal.owned ? '' : ` (${cal.owner})`}</p>}
       {ev.description && <p className="ed-desc">{ev.description}</p>}
       {(ev.attendees ?? []).length > 0 && (
@@ -384,6 +390,33 @@ function Details({ ev, f, tz, cal }: { ev: Ev; f: Form; tz: string; cal?: Collec
 }
 
 type Set = <K extends keyof Form>(k: K, v: Form[K]) => void
+
+// talkOn: this server has Talk, so an event can have a Talk meeting.
+const talkOn = () => !!currentBoot()?.apps.some((a) => a.id === 'talk')
+
+// Meeting is the "Add Talk meeting" switch, as Teams' meeting switch: on,
+// saving makes the meeting and puts its link in the event's location,
+// address and description, so invitations carry it; off again, saving
+// takes the link out and ends the meeting. Once saved, Join opens it.
+function Meeting({ f, set, saved }: { f: Form; set: Set; saved: string }) {
+  return (
+    <div className="ed-meeting">
+      <span className="ed-meeting-label">Add Talk meeting</span>
+      {saved && f.meeting === saved && <JoinMeeting token={saved} />}
+      <Switch label="Add Talk meeting" checked={!!f.meeting} onChange={(on) => set('meeting', on ? saved || 'new' : '')} />
+    </div>
+  )
+}
+
+// JoinMeeting opens a meeting's page in a tab of its own, so the call
+// does not take the calendar's place.
+function JoinMeeting({ token }: { token: string }) {
+  return (
+    <a className="btn btn-secondary" href={`/meet/${encodeURIComponent(token)}`} target="_blank" rel="noopener">
+      <Icon name="video" size={18} /><span>Join</span>
+    </a>
+  )
+}
 
 // When holds the dates and times, all-day and the time zone. Moving the
 // start keeps the length.

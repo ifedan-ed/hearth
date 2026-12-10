@@ -1,0 +1,8 @@
+/* Comments (Moderation.tsx): the thresholds' table keeps its three
+   columns at 320 px; long model names shrink their list. */
+.mod-settings .setting select { min-width: 0; max-width: 62%; }
+.mod-thresholds { width: 100%; border-collapse: collapse; }
+.mod-thresholds th, .mod-thresholds td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--border); }
+.mod-thresholds thead th { font-size: var(--font-size-200); color: var(--muted); font-weight: 600; }
+/* The figures are the shared text boxes (.field), a figure wide. */
+.mod-thresholds .field { width: 88px; max-width: 100%; }

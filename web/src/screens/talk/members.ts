@@ -49,8 +49,8 @@ export async function setPicture(room: number, file: File | null) {
 
 // startConversation makes a group with only the person in it (people are
 // added later), named and described, open to whom open says.
-export async function startConversation(name: string, description: string, openTo: Schemas['TalkOpenness']) {
-  const r = await api<{ id: number }>('POST', '/talk/rooms', { kind: 'group', name, description, members: [], open: openTo })
+export async function startConversation(name: string, description: string, openTo: Schemas['TalkOpenness'], standard: boolean) {
+  const r = await api<{ id: number }>('POST', '/talk/rooms', { kind: 'group', name, description, members: [], open: openTo, standard })
   await refresh()
   return r.id
 }

@@ -15,8 +15,7 @@ import (
 )
 
 // Timed work on mail, on Hearth's scheduler (internal/jobs), so it
-// happens to the second with every browser closed (Tidings on Nextcloud
-// waited for a five-minute cron):
+// happens to the second with every browser closed:
 //
 //   - snooze: a conversation waits in Snoozed, then comes back to the
 //     Inbox unread and on top;
@@ -37,6 +36,9 @@ const (
 	jobSnooze = "mail.snooze"
 	jobRemind = "mail.remind"
 	jobSend   = "mail.send"
+	// jobItip acts on an invitation, cancellation or answer that arrived
+	// (arrivals.go).
+	jobItip = "mail.itip"
 	// maxAhead bounds how far ahead anything can be set.
 	maxAhead = 366 * 24 * time.Hour
 	// Keywords the jobs set: the web app shows "No reply yet" for $remind.
@@ -44,7 +46,7 @@ const (
 	kwSnoozed = "$snoozed"
 )
 
-var jobKinds = []string{jobSnooze, jobRemind, jobSend}
+var jobKinds = []string{jobSnooze, jobRemind, jobSend, jobItip}
 
 func jobPrefix(account int64) string { return fmt.Sprintf("acct:%d:", account) }
 
@@ -214,6 +216,8 @@ func (s *Service) RegisterJobs() {
 	}
 	s.jobs.Register(jobs.Kind{Name: jobSnooze, Handler: handle(s.wake), MaxAttempts: 12})
 	s.jobs.Register(jobs.Kind{Name: jobRemind, Handler: handle(s.remindDue), MaxAttempts: 12})
+	// Forget: an arrival's record is the calendar it changed.
+	s.jobs.Register(jobs.Kind{Name: jobItip, Handler: handle(s.itipArrived), MaxAttempts: 5, Timeout: time.Minute, Forget: true})
 	s.jobs.Register(jobs.Kind{Name: jobSend, Handler: handle(s.sendDue), MaxAttempts: 8,
 		OnFail: func(ctx context.Context, raw json.RawMessage, err error) {
 			var p jobPayload

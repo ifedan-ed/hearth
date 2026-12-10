@@ -4,19 +4,23 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 
+	"hearth/internal/netguard"
 	"hearth/internal/storage"
 	"hearth/internal/storage/oauthtoken"
 )
 
 func TestKindsDescribeEveryBuilder(t *testing.T) {
-	want := "dropbox ftp gdrive local nextcloud onedrive s3 sftp smb webdav"
+	want := "dropbox ftp gdrive local " + KindFileServer + " onedrive s3 sftp smb webdav"
 	if got := strings.Join(Names(), " "); got != want {
 		t.Fatalf("kinds %q", got)
 	}
@@ -87,15 +91,15 @@ func TestBuildEveryKindWithoutConnecting(t *testing.T) {
 	ctx := context.Background()
 	oauth := map[string]string{"client_secret": "s", "refresh_token": "r"}
 	for kind, c := range map[string]Config{
-		"s3":        {Params: map[string]string{"endpoint": "s3.example.com", "bucket": "b", "access_key": "a"}, Secret: map[string]string{"secret_key": "k"}},
-		"smb":       {Params: map[string]string{"host": "nas", "share": "s", "username": "u"}, Secret: map[string]string{"password": "p"}},
-		"sftp":      {Params: map[string]string{"host": "h", "username": "u", "host_key": "SHA256:x"}, Secret: map[string]string{"password": "p"}},
-		"ftp":       {Params: map[string]string{"host": "h", "username": "u", "tls": "true"}, Secret: map[string]string{"password": "p"}},
-		"webdav":    {Params: map[string]string{"url": "https://dav.example.com/x"}},
-		"nextcloud": {Params: map[string]string{"url": "https://cloud.example.com", "username": "u"}, Secret: map[string]string{"app_password": "p"}},
-		"gdrive":    {Params: map[string]string{"client_id": "c"}, Secret: oauth},
-		"onedrive":  {Params: map[string]string{"client_id": "c", "drive_id": "d"}, Secret: oauth},
-		"dropbox":   {Params: map[string]string{"client_id": "c", "root": "Apps/Hearth"}, Secret: oauth},
+		"s3":           {Params: map[string]string{"endpoint": "s3.example.com", "bucket": "b", "access_key": "a"}, Secret: map[string]string{"secret_key": "k"}},
+		"smb":          {Params: map[string]string{"host": "nas", "share": "s", "username": "u"}, Secret: map[string]string{"password": "p"}},
+		"sftp":         {Params: map[string]string{"host": "h", "username": "u", "host_key": "SHA256:x"}, Secret: map[string]string{"password": "p"}},
+		"ftp":          {Params: map[string]string{"host": "h", "username": "u", "tls": "true"}, Secret: map[string]string{"password": "p"}},
+		"webdav":       {Params: map[string]string{"url": "https://dav.example.com/x"}},
+		KindFileServer: {Params: map[string]string{"url": "https://cloud.example.com", "username": "u"}, Secret: map[string]string{"app_password": "p"}},
+		"gdrive":       {Params: map[string]string{"client_id": "c"}, Secret: oauth},
+		"onedrive":     {Params: map[string]string{"client_id": "c", "drive_id": "d"}, Secret: oauth},
+		"dropbox":      {Params: map[string]string{"client_id": "c", "root": "Apps/Hearth"}, Secret: oauth},
 	} {
 		c.Kind = kind
 		if _, err := Open(ctx, c, Options{}); err != nil {
@@ -148,9 +152,9 @@ func TestOpenRealServers(t *testing.T) {
 		cases["webdav"] = Config{Kind: "webdav", Params: map[string]string{"url": os.Getenv("TEST_WEBDAV_URL"), "username": os.Getenv("TEST_WEBDAV_USER")},
 			Secret: map[string]string{"password": os.Getenv("TEST_WEBDAV_PASSWORD")}}
 	}
-	if os.Getenv("TEST_NEXTCLOUD_URL") != "" {
-		cases["nextcloud"] = Config{Kind: "nextcloud", Params: map[string]string{"url": os.Getenv("TEST_NEXTCLOUD_URL"), "username": os.Getenv("TEST_NEXTCLOUD_USER")},
-			Secret: map[string]string{"app_password": os.Getenv("TEST_NEXTCLOUD_PASSWORD")}}
+	if os.Getenv("TEST_REFERENCE_URL") != "" {
+		cases[KindFileServer] = Config{Kind: KindFileServer, Params: map[string]string{"url": os.Getenv("TEST_REFERENCE_URL"), "username": os.Getenv("TEST_REFERENCE_USER")},
+			Secret: map[string]string{"app_password": os.Getenv("TEST_REFERENCE_PASSWORD")}}
 	}
 	if os.Getenv("TEST_S3_ENDPOINT") != "" {
 		cases["s3"] = Config{Kind: "s3", Params: map[string]string{"endpoint": os.Getenv("TEST_S3_ENDPOINT"), "bucket": os.Getenv("TEST_S3_BUCKET"),
@@ -192,5 +196,83 @@ func TestOpenRealServers(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// TestOwnDialerKeepsEveryKindOffTheLocalNetwork: with OwnDialer, no kind
+// that names a server connects to an address on this machine (the stand-in
+// for Hearth's own network): nothing arrives at the listener, and the
+// check's words say why. Without a dialer (an admin's mount) the same
+// settings do connect.
+func TestOwnDialerKeepsEveryKindOffTheLocalNetwork(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var accepted atomic.Int32
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			accepted.Add(1)
+			c.Close()
+		}
+	}()
+	host, port, _ := net.SplitHostPort(ln.Addr().String())
+	kinds := map[string]Config{
+		"s3": {Kind: "s3", Params: map[string]string{"endpoint": ln.Addr().String(), "bucket": "bucket", "access_key": "a", "use_ssl": "false"},
+			Secret: map[string]string{"secret_key": "s"}},
+		"smb": {Kind: "smb", Params: map[string]string{"host": host, "port": port, "share": "s", "username": "u"},
+			Secret: map[string]string{"password": "p"}},
+		"sftp": {Kind: "sftp", Params: map[string]string{"host": host, "port": port, "username": "u", "insecure_host_key": "true"},
+			Secret: map[string]string{"password": "p"}},
+		"ftp": {Kind: "ftp", Params: map[string]string{"host": host, "port": port, "username": "u"},
+			Secret: map[string]string{"password": "p"}},
+		"webdav":       {Kind: "webdav", Params: map[string]string{"url": "http://" + ln.Addr().String() + "/"}},
+		KindFileServer: {Kind: KindFileServer, Params: map[string]string{"url": "http://" + ln.Addr().String(), "username": "u"}, Secret: map[string]string{"app_password": "p"}},
+	}
+	// Every kind that names a server is here: a new one joins the list.
+	for _, k := range Kinds() {
+		if _, ok := kinds[k.Name]; !ok && k.Name != "local" && !k.OAuth {
+			t.Errorf("kind %q is not tried against the own dialer", k.Name)
+		}
+	}
+	list := func(cfg Config, opts Options) error {
+		// Short: S3's client tries again for a while after a refusal.
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		b, err := Open(ctx, cfg, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c, ok := b.(io.Closer); ok {
+			defer c.Close()
+		}
+		_, err = b.List(ctx, "")
+		return err
+	}
+	for name, cfg := range kinds {
+		err := list(cfg, Options{Dialer: OwnDialer(false)})
+		if err == nil {
+			t.Errorf("%s: listed a server on this machine", name)
+		}
+		// S3's client may end on its own time limit instead; the others
+		// carry the refusal, which the check words for the person.
+		if name != "s3" && (!errors.Is(err, netguard.ErrPrivate) || CheckFailure(err) != NotOnInternet) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if n := accepted.Load(); n != 0 {
+		t.Fatalf("%d connections reached this machine through the own dialer", n)
+	}
+	// An admin's mount (no dialer) reaches the same address.
+	for name, cfg := range kinds {
+		err := list(cfg, Options{})
+		if accepted.Swap(0) == 0 {
+			t.Errorf("%s: an admin's mount did not connect: %v", name, err)
+		}
 	}
 }

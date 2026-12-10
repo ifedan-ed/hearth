@@ -40,6 +40,7 @@ type fakeApple struct {
 	pub    *ecdsa.PublicKey
 	mu     sync.Mutex
 	got    []map[string]any
+	header []http.Header
 	paths  []string
 	tokens []string
 	answer func(device string) (int, string)
@@ -57,7 +58,11 @@ func (f *fakeApple) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if c, _ := parsed.Claims.(jwt.MapClaims); c["iss"] != "TEAM123" {
 		f.t.Errorf("issuer: %v", c)
 	}
-	if r.Header.Get("apns-topic") != "com.example.app" || r.Header.Get("apns-push-type") != "alert" {
+	// Notifications go to the app's topic as alerts; calls to the Talk
+	// app's VoIP topic as voip pushes.
+	alert := r.Header.Get("apns-topic") == "com.example.app" && r.Header.Get("apns-push-type") == "alert"
+	voip := r.Header.Get("apns-topic") == "com.example.talk.voip" && r.Header.Get("apns-push-type") == "voip"
+	if !alert && !voip {
 		f.t.Errorf("headers: %v", r.Header)
 	}
 	var body map[string]any
@@ -66,6 +71,7 @@ func (f *fakeApple) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	device := strings.TrimPrefix(r.URL.Path, "/3/device/")
 	f.mu.Lock()
 	f.got, f.paths, f.tokens = append(f.got, body), append(f.paths, device), append(f.tokens, tok)
+	f.header = append(f.header, r.Header.Clone())
 	f.mu.Unlock()
 	status, reason := f.answer(device)
 	w.WriteHeader(status)
@@ -81,7 +87,8 @@ func newFakeApple(t *testing.T) (*APNs, *fakeApple) {
 	srv.EnableHTTP2 = true
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
-	a, err := NewAPNs(APNsConfig{Key: pemKey, KeyID: "KEY123", TeamID: "TEAM123", Topic: "com.example.app"})
+	a, err := NewAPNs(APNsConfig{Key: pemKey, KeyID: "KEY123", TeamID: "TEAM123", Topic: "com.example.app",
+		VoIPTopic: "com.example.talk.voip"})
 	if err != nil {
 		t.Fatal(err)
 	}

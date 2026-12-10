@@ -1,16 +1,16 @@
-// Notes, as OneNote lays it out inside Nextcloud's frame: the notebooks
+// Notes, as OneNote lays it out, inside Hearth's frame: the notebooks
 // and their sections on the left, the section's pages beside them, and
 // the open page. On a phone one of the three shows at a time (the
 // navigation slides in; the page list gives way to the open page).
 //
 // Routes: /notes (the last section), /notes/s/<section>, /notes/p/<page>
 // (?s=<section> when opened from a section it is filed in), /notes/new
-// (a page in the last section: /notes/new),
+// (a page in the default folder, made when missing),
 // /notes/file/<file id> (Files opens a page here), /notes/clip (the web
 // clipper's tab).
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ScreenProps } from '../../shell/modules'
-import { ApiError } from '../../api/client'
+import { api, ApiError, type Schemas } from '../../api/client'
 import { on } from '../../lib/events'
 import { match, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
@@ -22,7 +22,7 @@ import { ask, Button, Dialog, Empty, ErrorText, IconButton, Loading, toast } fro
 import { Details } from '../files/Details'
 import { filesApi, type Item } from '../files/fapi'
 import { NameDialog } from '../files/parts'
-import { fullWidth, lastSection, napi, rememberFullWidth, rememberSection, type Notebook, type Page, type PageInfo } from './napi'
+import { fullWidth, lastSection, napi, rememberFullWidth, rememberSection, type Notebook, type Page, type PageInfo, type Section } from './napi'
 import { PageEditor } from './PageEditor'
 import './notes.css'
 import '../../ui/shared.css'
@@ -75,6 +75,7 @@ function Notes({ path, me }: { path: string; me: number }) {
   const section = routeSection || fromSection || (pageID ? page?.section.id ?? 0 : 0)
   const allSections = useMemo(() => (books ?? []).flatMap((b) => b.sections.map((s) => ({ ...s, notebook: b }))), [books])
   const current = allSections.find((s) => s.id === section)
+  const canEditHere = current?.notebook.canEdit ?? false
 
   const loadBooks = useCallback(async () => {
     try {
@@ -85,9 +86,12 @@ function Notes({ path, me }: { path: string; me: number }) {
     }
   }, [])
   useEffect(() => { void loadBooks() }, [loadBooks])
-  useEffect(() => { document.title = (page?.title ? page.title + ' - ' : '') + 'Notes - Hearth' }, [page?.title])
+  useEffect(() => { document.title = (page?.title ? page.title + ' - ' : '') + 'Notes - Hearth Suite' }, [page?.title])
 
-  // /notes, /notes/new and /notes/file/<id> lead somewhere real.
+  // /notes, /notes/new and /notes/file/<id> lead somewhere real. One
+  // page per visit to /notes/new: the notebooks reload while it is made
+  // (the default folder may be new), and that must not make another.
+  const making = useRef(false)
   useEffect(() => {
     if (!books) return
     const file = Number(match('/notes/file/:id', path)?.id)
@@ -97,12 +101,46 @@ function Notes({ path, me }: { path: string; me: number }) {
     }
     const first = allSections.find((s) => s.id === lastSection())?.id ?? allSections[0]?.id
     if (path === '/notes/new') {
-      if (!first) { navigate('/notes', true); return }
-      void napi.createPage(first, 'Untitled page').then((p) => navigate(`/notes/p/${p.id}`, true), (e) => { setError(e); navigate('/notes', true) })
+      if (making.current) return
+      making.current = true
+      void newPage(0, true).finally(() => { making.current = false })
       return
     }
     if (path === '/notes' && first) navigate(`/notes/s/${first}`, true)
   }, [books, path, allSections])
+
+  // /notes/shared/<share>: a notebook shared with one, opened from the
+  // bell (shares.SetNotifyLink). In one's files it opens at its first
+  // section; not yet, Add to my notes places the share at the top of
+  // one's files, where Notes finds shared notebooks, and opens it. Asked
+  // once per address (the effect runs again as the notebooks reload).
+  const askedShare = useRef(0)
+  useEffect(() => {
+    const share = Number(match('/notes/shared/:id', path)?.id)
+    if (!share || !books || askedShare.current === share) return
+    askedShare.current = share
+    const openIn = (list: Notebook[], file: number) => {
+      const first = list.find((b) => b.id === file)?.sections[0]
+      navigate(first ? `/notes/s/${first.id}` : '/notes', true)
+    }
+    void (async () => {
+      const { shares } = await api<{ shares: Schemas['Incoming'][] }>('GET', '/shares/with-me')
+      const s = shares.find((x) => x.shareId === share)
+      if (!s) {
+        toast('That notebook is no longer shared with you')
+        navigate('/notes', true)
+      } else if (s.path) {
+        openIn(books, s.fileId)
+      } else if (await ask(`${s.name} · ${s.ownerName || s.owner}`, 'Add to my notes', false)) {
+        await api('POST', `/shares/${share}/place`)
+        const list = await napi.notebooks()
+        setBooks(list)
+        openIn(list, s.fileId)
+      } else {
+        navigate('/notes', true)
+      }
+    })().catch(setError)
+  }, [path, books])
 
   // The section's pages. Only the latest load's answer is kept: loads
   // overlap (a section opened while a reload after a change, such as an
@@ -128,13 +166,24 @@ function Notes({ path, me }: { path: string; me: number }) {
     void loadPages(section)
   }, [section, loadPages])
 
-  // The open page.
+  // The open page. Only the latest load's answer is kept, as for the
+  // pages above: a reload of the page being left (co-editing asked for
+  // one, collab.ts) can still be on its way when another page is
+  // clicked, and a long page's answer landing after a short one's put
+  // the page left back on screen under the new page's address, where
+  // typing would have edited it (notes-speed's 5,000-block page in
+  // WebKit, 2026-12-05).
+  const pageLoad = useRef(0)
   const loadPage = useCallback(async () => {
+    const n = ++pageLoad.current
     if (!pageID) { setPage(null); return }
     try {
-      setPage(await napi.page(pageID))
+      const p = await napi.page(pageID)
+      if (n !== pageLoad.current) return
+      setPage(p)
       setPageError(null)
     } catch (e) {
+      if (n !== pageLoad.current) return
       setPage(null)
       setPageError(e)
     }
@@ -157,14 +206,25 @@ function Notes({ path, me }: { path: string; me: number }) {
     return () => { off(); clearTimeout(t) }
   }, [section, loadPages, loadBooks])
 
-  const newPage = async (sec = section) => {
-    if (!sec) return
+  // newPage makes a page in sec; with none (0: made outside a section,
+  // or the open one is read-only), in the default folder, which Hearth
+  // makes when missing (decisions.md, 2026-12-09, "Notes' default
+  // folder"). replace: the address is /notes/new, which the page takes.
+  const newPage = async (sec = canEditHere ? section : 0, replace = false) => {
     try {
+      let made = false
+      if (!sec) {
+        const known = allSections.find((s) => s.default)?.id
+        sec = known ?? (await napi.defaultFolder()).sectionId
+        made = !known
+      }
       const p = await napi.createPage(sec, 'Untitled page')
+      if (made) void loadBooks()
       void loadPages(sec)
-      navigate(`/notes/p/${p.id}`)
+      navigate(`/notes/p/${p.id}`, replace)
     } catch (e) {
       toast(e instanceof ApiError ? e.message : 'Could not make a page')
+      if (replace) navigate('/notes', true)
     }
   }
 
@@ -181,12 +241,12 @@ function Notes({ path, me }: { path: string; me: number }) {
     e.stopPropagation()
     setMenu({ at: { x: e.clientX, y: e.clientY }, actions: [
       { label: 'New section', icon: 'plus', run: () => setDialog({ kind: 'section', nb }), hidden: !nb.canEdit },
-      { label: 'Rename', icon: 'pencil', run: () => setDialog({ kind: 'rename-notebook', nb }), hidden: nb.shared },
+      { label: 'Rename', icon: 'pencil', run: () => setDialog({ kind: 'rename-notebook', nb }), hidden: nb.shared || nb.default },
       { label: 'Colour', icon: 'palette', run: () => setDialog({ kind: 'color', id: nb.id, what: 'notebook', color: nb.color }), hidden: !nb.canEdit },
       { label: 'Share', icon: 'share', run: () => void share(nb.path, 'sharing'), hidden: nb.shared },
       { label: 'Show in Files', icon: 'folder', run: () => navigate('/files' + nb.path) },
-      'sep',
-      { label: nb.shared ? 'Leave' : 'Delete', icon: 'trash', danger: true, run: () => void deleteBook(nb) },
+      // The default folder's notebook has no Delete, nor its separator.
+      ...(nb.default ? [] : ['sep', { label: nb.shared ? 'Leave' : 'Delete', icon: 'trash', danger: true, run: () => void deleteBook(nb) }] satisfies MenuAction[]),
     ] })
   }
   const deleteBook = async (nb: Notebook) => {
@@ -199,15 +259,16 @@ function Notes({ path, me }: { path: string; me: number }) {
       toast(e instanceof ApiError ? e.message : 'Could not delete it')
     }
   }
-  const sectionMenu = (e: React.MouseEvent, id: number, name: string, nb: Notebook, color: string) => {
+  const sectionMenu = (e: React.MouseEvent, { id, name, color, default: isDefault }: Section, nb: Notebook) => {
     e.preventDefault()
     e.stopPropagation()
     setMenu({ at: { x: e.clientX, y: e.clientY }, actions: [
       { label: 'New page', icon: 'plus', run: () => void newPage(id), hidden: !nb.canEdit },
-      { label: 'Rename', icon: 'pencil', run: () => setDialog({ kind: 'rename-section', id, name }), hidden: !nb.canEdit },
+      { label: 'Rename', icon: 'pencil', run: () => setDialog({ kind: 'rename-section', id, name }), hidden: !nb.canEdit || isDefault },
       { label: 'Colour', icon: 'palette', run: () => setDialog({ kind: 'color', id, what: 'section', color }), hidden: !nb.canEdit },
-      'sep',
-      { label: 'Delete', icon: 'trash', danger: true, hidden: !nb.canEdit, run: async () => {
+      // The separator goes with Delete (not the default folder's).
+      ...(nb.canEdit && !isDefault ? ['sep' as const] : []),
+      { label: 'Delete', icon: 'trash', danger: true, hidden: !nb.canEdit || isDefault, run: async () => {
         if (!(await ask(`Delete the section ${name} and its pages? It goes to the trash in Files.`, 'Delete'))) return
         try {
           await napi.deleteSection(id)
@@ -265,7 +326,6 @@ function Notes({ path, me }: { path: string; me: number }) {
   const pageHref = (p: PageInfo) => `/notes/p/${p.id}${p.placed ? `?s=${section}` : ''}`
   const openPage = (p: PageInfo) => navigate(pageHref(p))
   const showList = !pageID
-  const canEditHere = current?.notebook.canEdit ?? false
 
   // The section's pages select as every list does (ui/selection); a
   // selection moves, takes out or deletes pages together.
@@ -299,7 +359,7 @@ function Notes({ path, me }: { path: string; me: number }) {
   return (
     <AppFrame className={`notes-app${pageID ? ' has-page' : ''}`} navigation={
       <AppNavigation label="Notebooks" top={
-        <Button kind="primary" icon="plus" disabled={!canEditHere} onClick={() => void newPage()}>New page</Button>
+        <Button kind="primary" icon="plus" onClick={() => void newPage()}>New page</Button>
       } footer={
         <>
           <NavItem name="Import notes" icon="importIn" onClick={() => setDialog({ kind: 'import' })} />
@@ -315,8 +375,8 @@ function Notes({ path, me }: { path: string; me: number }) {
               actions={<IconButton icon="more" label={`Actions for ${nb.name}`} onClick={(e) => bookMenu(e, nb)} />} />
             {nb.sections.map((s) => (
               <NavItem key={s.id} className="note-section-row" name={s.name} lead={<span className="note-tab" style={{ background: s.color || nb.color || 'var(--accent)' }} />}
-                href={`/notes/s/${s.id}`} active={s.id === section} onContextMenu={(e) => sectionMenu(e, s.id, s.name, nb, s.color)}
-                actions={<IconButton icon="more" label={`Actions for ${s.name}`} onClick={(e) => sectionMenu(e, s.id, s.name, nb, s.color)} />} />
+                href={`/notes/s/${s.id}`} active={s.id === section} onContextMenu={(e) => sectionMenu(e, s, nb)}
+                actions={<IconButton icon="more" label={`Actions for ${s.name}`} onClick={(e) => sectionMenu(e, s, nb)} />} />
             ))}
           </div>
         ))}

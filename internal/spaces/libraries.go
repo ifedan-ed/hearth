@@ -28,7 +28,7 @@ import (
 // are the files code itself. Spaces adds the SharePoint parts on top:
 // columns kept per file id, views, check-out and check-in, content
 // approval, retention and holds. Check-out, retention and holds are
-// enforced by a guard inside internal/files, so the Nextcloud apps and
+// enforced by a guard inside internal/files, so the sync apps and
 // WebDAV meet the same rules as the web app.
 
 // Library is a library as its space shows it.
@@ -290,6 +290,13 @@ func (s *Service) Folder(ctx context.Context, actor Actor, spaceID, id int64, pa
 	if err != nil {
 		return Folder{}, err
 	}
+	return s.folder(ctx, q, o, path, viewID, limit, actor.ID)
+}
+
+// folder is Folder for a library already opened (o): a member's, or a
+// public link's with a reader's rights (publichome.go); me is whom a
+// view's "me" means (0: nobody).
+func (s *Service) folder(ctx context.Context, q *store.Queries, o opened, path string, viewID int64, limit int, me int64) (Folder, error) {
 	have, err := libColumns(ctx, q, o.lib.ID)
 	if err != nil {
 		return Folder{}, err
@@ -319,7 +326,7 @@ func (s *Service) Folder(ctx context.Context, actor Actor, spaceID, id int64, pa
 			sorts = append([]cols.Sort{{Column: v.GroupBy}}, sorts...)
 		}
 	}
-	docs = applyView(docs, have, filters, sorts, actor.ID)
+	docs = applyView(docs, have, filters, sorts, me)
 	if limit > 0 && len(docs) > limit {
 		docs = docs[:limit]
 	}
@@ -594,6 +601,12 @@ func (s *Service) Download(ctx context.Context, actor Actor, spaceID, id int64, 
 	if err != nil {
 		return nil, files.Node{}, err
 	}
+	return s.download(ctx, q, o, path)
+}
+
+// download is Download for a library already opened (o): a member's, or
+// a public link's with a reader's rights (publichome.go).
+func (s *Service) download(ctx context.Context, q *store.Queries, o opened, path string) (io.ReadCloser, files.Node, error) {
 	n, err := s.files.Stat(ctx, o.fu, path)
 	if err != nil {
 		return nil, files.Node{}, err
@@ -898,7 +911,7 @@ func (s *Service) deletable(ctx context.Context, q *store.Queries, lib store.Spa
 
 // libraryGuard is the files system's guard for libraries' storages ("lib:"
 // and "tf:"; a "tf:" storage is always a library since step S5): whoever
-// changes a library's file (the web app, WebDAV, a Nextcloud app), its
+// changes a library's file (the web app, WebDAV, a sync app), its
 // check-out, holds and retention apply.
 type libraryGuard struct{ s *Service }
 
@@ -1041,7 +1054,7 @@ func (s *Service) filesMounts(ctx context.Context, u files.User) ([]files.Librar
 			limit = *r.QuotaBytes
 		}
 		out = append(out, files.LibraryMount{Name: strings.ReplaceAll(name, "/", "-"), Key: r.StorageKey,
-			Perm: permOf(lv, r.MembersShare), Limit: limit})
+			Perm: permOf(lv, r.MembersShare), Limit: limit, Space: r.SpaceTitle, SpaceSlug: r.SpaceSlug})
 	}
 	return out, nil
 }

@@ -34,8 +34,11 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"net"
 	"sync"
 	"time"
+
+	"hearth/internal/netguard"
 )
 
 // Security is how a connection is protected.
@@ -100,6 +103,11 @@ type Config struct {
 	// AllowPrivate lets connections reach loopback and private addresses,
 	// and allows Security None: tests on one machine only.
 	AllowPrivate bool
+	// PrivateHosts are the mail servers the administrator listed on the
+	// organisation's own network (MAIL_PRIVATE_SERVERS): a server named
+	// exactly so is connected to wherever it is. Every other one must be
+	// on the open internet.
+	PrivateHosts []string
 	// Timeout bounds one network operation; default 60 s.
 	Timeout time.Duration
 	// MaxUpload bounds one upload and one message; default 25 MB, what
@@ -210,4 +218,10 @@ func (c *Config) validate() error {
 		c.Name = c.Identities[0].Email
 	}
 	return nil
+}
+
+// dial connects to one of the account's servers: on the open internet,
+// or one of PrivateHosts (netguard.DialerWithHosts).
+func (c Config) dial(ctx context.Context, addr string) (net.Conn, error) {
+	return netguard.DialerWithHosts(15*time.Second, c.AllowPrivate, c.PrivateHosts)(ctx, "tcp", addr)
 }

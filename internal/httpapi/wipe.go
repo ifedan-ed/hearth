@@ -17,7 +17,7 @@ import (
 type wipeOutput struct{ Body auth.Wiped }
 
 func (s *Server) registerWipe() {
-	register(s, huma.Operation{OperationID: "admin-user-wipe", Method: http.MethodPost, Path: "/admin/users/{id}/wipe", Tags: []string{"Admin"},
+	register(s, huma.Operation{OperationID: "admin-user-wipe", Method: http.MethodPost, Path: "/admin/users/{id}/wipe", Tags: []string{"Administration"},
 		Summary: "Wipe a person's devices: every session, sync device and app password ends; the apps delete Hearth's data"}, AdminFresh,
 		func(ctx context.Context, in *idPath) (*wipeOutput, error) {
 			w, err := s.auth.WipeDevices(ctx, actor(principal(ctx)), in.ID)

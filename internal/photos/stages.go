@@ -54,20 +54,10 @@ func (s *Service) runMeta(ctx context.Context, j stageJob) error {
 	if err != nil {
 		return err
 	}
-	// What an import said of the file (its date, place, description) is
-	// laid over what the file says, whichever of the two came last.
-	if _, err := q.ApplyPhotoImport(ctx, []int64{e.ID}); err != nil {
-		return err
-	}
 	if err := q.SyncPhotoItems(ctx, e.ID); err != nil {
 		return err
 	}
 	linked := []int64{e.ID}
-	imported, err := q.LinkImportedLive(ctx, []int64{e.ID})
-	if err != nil {
-		return err
-	}
-	linked = append(linked, imported...)
 	if info.LiveID != "" {
 		ids, err := q.LinkLivePhoto(ctx, info.LiveID)
 		if err != nil {

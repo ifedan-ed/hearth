@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/danielgtaylor/huma/v2"
+
 	"hearth/internal/auth/tries"
 	"hearth/internal/fault"
 	"hearth/internal/scim"
@@ -38,34 +40,95 @@ const (
 // errSCIMToken answers a wrong or missing token (and provisioning off).
 var errSCIMToken = fault.New(401, "unauthorized", "The directory's token is not valid")
 
+// scimRoute is one SCIM address: served by MountSCIM and written into
+// the OpenAPI document by documentSCIM from the same list, so the two
+// cannot drift apart.
+type scimRoute struct {
+	method, path, summary string
+	// status is the answer on success: 200, 201 for a resource made, 204
+	// for one deleted.
+	status int
+	handle func(w http.ResponseWriter, r *http.Request) error
+}
+
+// scimRoutes are SCIM's addresses under SCIMPath.
+func (s *Server) scimRoutes() []scimRoute {
+	return []scimRoute{
+		{"GET", "/ServiceProviderConfig", "What this SCIM service supports (RFC 7643, section 5)", 200, s.scimConfig},
+		{"GET", "/ResourceTypes", "The resource types: User and Group", 200, s.scimResourceTypes},
+		{"GET", "/Schemas", "The User and Group schemas as RFC 7643 describes them", 200, s.scimSchemas},
+		{"GET", "/Users", "Accounts, a page at a time (startIndex, count; eq filters on userName, externalId, id)", 200, s.scimListUsers},
+		{"POST", "/Users", "Make an account", 201, s.scimCreateUser},
+		{"GET", "/Users/{id}", "One account", 200, s.scimGetUser},
+		{"PUT", "/Users/{id}", "Replace an account's attributes", 200, s.scimPutUser},
+		{"PATCH", "/Users/{id}", "Change an account (PatchOp: add, replace, remove; active false disables it)", 200, s.scimPatchUser},
+		{"DELETE", "/Users/{id}", "Delete an account", 204, s.scimDeleteUser},
+		{"GET", "/Groups", "Teams, a page at a time (eq filters on displayName, externalId, id)", 200, s.scimListGroups},
+		{"POST", "/Groups", "Make a team", 201, s.scimCreateGroup},
+		{"GET", "/Groups/{id}", "One team with its members", 200, s.scimGetGroup},
+		{"PUT", "/Groups/{id}", "Replace a team's name and members", 200, s.scimPutGroup},
+		{"PATCH", "/Groups/{id}", "Change a team (PatchOp: members added or removed, the name replaced)", 200, s.scimPatchGroup},
+		{"DELETE", "/Groups/{id}", "Delete a team", 204, s.scimDeleteGroup},
+	}
+}
+
 // MountSCIM serves SCIM on the mux.
-func (s *Server) MountSCIM(mux *http.ServeMux) {
-	h := func(f func(w http.ResponseWriter, r *http.Request) error) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) MountSCIM(mux Mux) {
+	for _, rt := range s.scimRoutes() {
+		mux.HandleFunc(rt.method+" "+SCIMPath+rt.path, func(w http.ResponseWriter, r *http.Request) {
 			err := s.scimAuth(r)
 			if err == nil {
-				err = f(w, r)
+				err = rt.handle(w, r)
 			}
 			if err != nil {
 				s.scimFail(w, r, err)
 			}
-		}
+		})
 	}
-	mux.HandleFunc("GET "+SCIMPath+"/ServiceProviderConfig", h(s.scimConfig))
-	mux.HandleFunc("GET "+SCIMPath+"/ResourceTypes", h(s.scimResourceTypes))
-	mux.HandleFunc("GET "+SCIMPath+"/Schemas", h(s.scimSchemas))
-	mux.HandleFunc("GET "+SCIMPath+"/Users", h(s.scimListUsers))
-	mux.HandleFunc("POST "+SCIMPath+"/Users", h(s.scimCreateUser))
-	mux.HandleFunc("GET "+SCIMPath+"/Users/{id}", h(s.scimGetUser))
-	mux.HandleFunc("PUT "+SCIMPath+"/Users/{id}", h(s.scimPutUser))
-	mux.HandleFunc("PATCH "+SCIMPath+"/Users/{id}", h(s.scimPatchUser))
-	mux.HandleFunc("DELETE "+SCIMPath+"/Users/{id}", h(s.scimDeleteUser))
-	mux.HandleFunc("GET "+SCIMPath+"/Groups", h(s.scimListGroups))
-	mux.HandleFunc("POST "+SCIMPath+"/Groups", h(s.scimCreateGroup))
-	mux.HandleFunc("GET "+SCIMPath+"/Groups/{id}", h(s.scimGetGroup))
-	mux.HandleFunc("PUT "+SCIMPath+"/Groups/{id}", h(s.scimPutGroup))
-	mux.HandleFunc("PATCH "+SCIMPath+"/Groups/{id}", h(s.scimPatchGroup))
-	mux.HandleFunc("DELETE "+SCIMPath+"/Groups/{id}", h(s.scimDeleteGroup))
+}
+
+// documentSCIM writes SCIM's addresses into the OpenAPI document. SCIM
+// is served beside Huma (its bodies are application/scim+json in RFC
+// 7643's shapes, its errors in RFC 7644's), so its operations are added
+// by hand: the bodies are described as SCIM objects, with the schemas
+// themselves at /scim/v2/Schemas, as directories expect.
+func (s *Server) documentSCIM() {
+	scimObject := &huma.Schema{Type: huma.TypeObject, AdditionalProperties: true,
+		Description: "A SCIM object (RFC 7643): a User, a Group, a ListResponse or a PatchOp, with its schemas array"}
+	scimErr := &huma.Schema{Type: huma.TypeObject, AdditionalProperties: true, Required: []string{"schemas", "status"},
+		Description: "A SCIM error (RFC 7644, section 3.12): schemas, status as text, scimType, detail",
+		Properties: map[string]*huma.Schema{
+			"schemas":  {Type: huma.TypeArray, Items: &huma.Schema{Type: huma.TypeString}},
+			"status":   {Type: huma.TypeString},
+			"scimType": {Type: huma.TypeString},
+			"detail":   {Type: huma.TypeString},
+		}}
+	body := func(sc *huma.Schema) map[string]*huma.MediaType {
+		return map[string]*huma.MediaType{"application/scim+json": {Schema: sc}}
+	}
+	for _, rt := range s.scimRoutes() {
+		op := &huma.Operation{
+			OperationID: "scim-" + strings.ToLower(rt.method) + strings.NewReplacer("/", "-", "{", "", "}", "").Replace(strings.ToLower(rt.path)),
+			Method:      rt.method, Path: strings.TrimPrefix(SCIMPath, Prefix) + rt.path,
+			Tags: []string{"SCIM"}, Summary: rt.summary,
+			Security:   []map[string][]string{{schemeSCIM: {}}},
+			Extensions: map[string]any{"x-access": "scim-token"},
+			Responses: map[string]*huma.Response{
+				strconv.Itoa(rt.status): {Description: http.StatusText(rt.status)},
+				"default":               {Description: "Error", Content: body(scimErr)},
+			},
+		}
+		if rt.status != http.StatusNoContent {
+			op.Responses[strconv.Itoa(rt.status)].Content = body(scimObject)
+		}
+		if strings.Contains(rt.path, "{id}") {
+			op.Parameters = []*huma.Param{{Name: "id", In: "path", Required: true, Schema: &huma.Schema{Type: huma.TypeString}}}
+		}
+		if rt.method == "POST" || rt.method == "PUT" || rt.method == "PATCH" {
+			op.RequestBody = &huma.RequestBody{Required: true, Content: body(scimObject)}
+		}
+		s.api.OpenAPI().AddOperation(op)
+	}
 }
 
 // scimAuth checks the directory's token, counted as a ticket (256 random

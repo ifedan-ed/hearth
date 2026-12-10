@@ -81,7 +81,7 @@ func readAll(t *testing.T, d *Download) ([]byte, error) {
 // the deployment's judge (netguard.Internet and this machine's own
 // networks): loopback, RFC 1918, link-local and the metadata service's
 // addresses, carrier-grade NAT (a cloud's metadata at 100.100.100.200,
-// the tailnet), "this network", the reserved blocks, IPv6 loopback,
+// the private network), "this network", the reserved blocks, IPv6 loopback,
 // link-local and unique-local (fd00:ec2::254 is a metadata address),
 // IPv4 mapped into IPv6, NAT64, and the Docker networks Hearth's
 // container is on.
@@ -91,6 +91,10 @@ func TestBlockedAddresses(t *testing.T) {
 		"169.254.169.254", "169.254.0.1", "100.100.100.200", "100.64.0.1", "0.0.0.0", "198.18.0.1", "240.0.0.1",
 		"255.255.255.255", "224.0.0.1", "::1", "fe80::1", "fd00:ec2::254", "fc00::1", "::ffff:127.0.0.1",
 		"::ffff:10.0.0.1", "64:ff9b::a00:1", "::",
+		// IPv6 ways back into IPv4 or a tunnel: IPv4-compatible
+		// (::127.0.0.1), 6to4 carrying a private address, Teredo,
+		// site-local.
+		"::127.0.0.1", "::a00:1", "2002:7f00:1::1", "2002:a9fe:a9fe::1", "2001::1", "fec0::1",
 	}
 	f := New(false)
 	for _, ip := range blocked {
@@ -118,6 +122,39 @@ func TestBlockedAddresses(t *testing.T) {
 	g := &Fetcher{allow: func(netip.Addr) bool { return true }, local: []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}}
 	if g.ok(netip.MustParseAddr("203.0.113.7")) || !g.ok(netip.MustParseAddr("203.0.114.7")) {
 		t.Fatal("the machine's own networks are not judged")
+	}
+}
+
+// TestIPSpellings: an IP address written the ways C's inet_aton takes
+// (decimal, octal, hexadecimal, short) is not an address to Go, so it
+// goes to the resolver as a name; whatever that answers is judged like
+// any name's answer. A resolver that turns them into 127.0.0.1 (as
+// getaddrinfo does) is refused, and with the deployment's own fetcher
+// and the real resolver none of them reaches a server on this machine.
+func TestIPSpellings(t *testing.T) {
+	var reached atomic.Int32
+	port := serve(t, func(w http.ResponseWriter, _ *http.Request) { reached.Add(1); _, _ = w.Write([]byte("local")) })
+	spellings := []string{"2130706433", "017700000001", "0x7f000001", "0x7f.1", "0177.0.0.1", "127.1", "127.0.1"}
+	answers := map[string][]netip.Addr{}
+	for _, h := range spellings {
+		answers[h] = addrs("127.0.0.2")
+	}
+	stub := NewWith(judge, (&dns{answers: answers}).lookup, time.Second)
+	real := New(false)
+	for _, h := range spellings {
+		u := "http://" + h + ":" + port + "/a.txt"
+		if _, err := stub.Check(u); err != nil {
+			t.Errorf("%s refused before resolving: %v", h, err)
+		}
+		if _, err := open(stub, u, 1<<20); !errors.Is(err, ErrPrivate) {
+			t.Errorf("%s resolved to a private address: %v", h, err)
+		}
+		if _, err := open(real, u, 1<<20); !errors.Is(err, ErrPrivate) && !errors.Is(err, ErrUnreachable) {
+			t.Errorf("%s with the real resolver: %v", h, err)
+		}
+	}
+	if n := reached.Load(); n != 0 {
+		t.Fatalf("the local server was reached %d times", n)
 	}
 }
 
@@ -420,4 +457,52 @@ func TestUnreachable(t *testing.T) {
 func qe(s string) string {
 	r := strings.NewReplacer("%", "%25", " ", "%20", ";", "%3B", "\"", "%22", "=", "%3D", "'", "%27", "&", "%26", "\x01", "%01")
 	return r.Replace(s)
+}
+
+// TestPost: Post (Talk's outgoing bots) sends the body and headers and
+// reads the answer within its limit; it is held to the same judge as a
+// download (a name or an address off the internet is refused before
+// anything is sent), follows no redirect, and gives back no error that
+// carries the address.
+func TestPost(t *testing.T) {
+	var got atomic.Value
+	port := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/hook":
+			b, _ := io.ReadAll(r.Body)
+			got.Store(r.Method + " " + r.Header.Get("X-Test") + " " + string(b))
+			_, _ = w.Write([]byte(`{"text":"hi"}`))
+		case "/away":
+			http.Redirect(w, r, "http://10.0.0.1/", http.StatusTemporaryRedirect)
+		case "/long":
+			_, _ = w.Write([]byte(strings.Repeat("x", 100)))
+		case "/slow":
+			time.Sleep(300 * time.Millisecond)
+		}
+	})
+	d := &dns{answers: map[string][]netip.Addr{"bot.test": addrs("127.0.0.1"), "inside.test": addrs("127.0.0.2")}}
+	f := NewWith(judge, d.lookup, time.Second)
+	ctx := context.Background()
+	h := http.Header{"X-Test": {"yes"}}
+	status, body, err := f.Post(ctx, "http://bot.test:"+port+"/hook?secret=s3cr3t", h, []byte(`{"a":1}`), 64)
+	if err != nil || status != 200 || string(body) != `{"text":"hi"}` || got.Load() != `POST yes {"a":1}` {
+		t.Fatalf("post: %d %q %v (server saw %v)", status, body, err, got.Load())
+	}
+	if status, _, err := f.Post(ctx, "http://bot.test:"+port+"/away", nil, nil, 64); err != nil || status != http.StatusTemporaryRedirect {
+		t.Fatalf("a redirect is not followed: %d %v", status, err)
+	}
+	if _, _, err := f.Post(ctx, "http://bot.test:"+port+"/long", nil, nil, 10); !errors.Is(err, ErrTooLong) {
+		t.Fatalf("long answer: %v", err)
+	}
+	for _, u := range []string{"http://inside.test:" + port + "/hook?secret=s3cr3t", "http://127.0.0.2:" + port + "/hook?secret=s3cr3t"} {
+		_, _, err := f.Post(ctx, u, nil, nil, 64)
+		if !errors.Is(err, ErrPrivate) || strings.Contains(err.Error(), "s3cr3t") {
+			t.Fatalf("%s: %v", u, err)
+		}
+	}
+	short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	if _, _, err := f.Post(short, "http://bot.test:"+port+"/slow?secret=s3cr3t", nil, nil, 64); !errors.Is(err, ErrSlow) || strings.Contains(err.Error(), "s3cr3t") {
+		t.Fatalf("slow: %v", err)
+	}
 }

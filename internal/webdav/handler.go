@@ -1,11 +1,11 @@
-// Package webdav is Hearth's WebDAV server: the protocol Nextcloud's
-// desktop and phone apps sync with, and that file managers (Finder,
-// Windows, Nautilus, rclone) mount. It answers at the addresses Nextcloud
-// uses, so its clients work against Hearth unchanged:
+// Package webdav is Hearth's WebDAV server: the protocol the desktop
+// and phone sync apps sync with, and that file managers (Finder,
+// Windows, Nautilus, rclone) mount. It answers at the addresses those
+// apps call (fixed in the apps, so they never change):
 //
 //	/remote.php/dav/files/<user>/...     files (the current address)
 //	/remote.php/webdav/...               files (the legacy address)
-//	/remote.php/dav/uploads/<user>/<id>/ chunked uploads (Nextcloud's)
+//	/remote.php/dav/uploads/<user>/<id>/ chunked uploads (the sync apps')
 //
 // It is written over internal/files and never touches a storage backend:
 // permissions, quotas, locks, versions and the virus scan are the file
@@ -33,6 +33,7 @@ import (
 	"hearth/internal/files"
 	"hearth/internal/httpapi"
 	"hearth/internal/reqctx"
+	storagedav "hearth/internal/storage/webdav"
 	"hearth/internal/users"
 )
 
@@ -46,8 +47,8 @@ type Handler struct {
 	cfg        *config.Config
 	log        *slog.Logger
 	cookieName string
-	// instanceID ends every oc:id, as Nextcloud's does (its own instance
-	// id), so ids from two servers never look alike.
+	// instanceID ends every oc:id (the server's own instance id, as the sync
+	// apps expect), so ids from two servers never look alike.
 	instanceID string
 	// ext serves the rest of /remote.php/dav (calendars and contacts).
 	ext Extension
@@ -111,6 +112,8 @@ type request struct {
 	// upload: the upload id and the chunk name, for kind "uploads".
 	upload string
 	chunk  string
+	// visit is set when the request came through a link (public.go).
+	visit *visit
 }
 
 // ServeHTTP routes a request: who asks, which tree, then the method.
@@ -120,12 +123,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.ext.Options(w, r)
 			return
 		}
-		u, err := h.authenticate(w, r)
+		// Calendars and contacts: an app password made for a mail program
+		// opens them too (auth scope.go); files below, never.
+		// Which kind of app password it was goes with the request (the
+		// phone's notes are shown to a mail program's sign-in only).
+		var scope string
+		u, err := h.who(w, r, auth.UseCalendars, &scope)
 		if err != nil {
 			h.fail(w, r, err)
 			return
 		}
-		h.ext.Serve(w, r, u)
+		reqctx.SetUser(r.Context(), u.ID)
+		h.ext.Serve(w, r.WithContext(auth.WithAppScope(r.Context(), scope)), u)
 		return
 	}
 	w.Header().Set("DAV", "1, 2, 3")
@@ -137,12 +146,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	u, err := h.authenticate(w, r)
+	u, err := h.authenticate(w, r, auth.UseFiles)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	req := &request{w: w, r: r, u: u, ctx: r.Context()}
+	req := &request{w: w, r: r, u: u, ctx: mountCtx(r)}
 	if err := h.route(req); err != nil {
 		h.fail(w, r, err)
 		return
@@ -153,6 +162,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		h.serveFiles(req)
 	}
+}
+
+// mountCtx is the request's context, marked when it comes from external
+// storage on a Hearth (another one's, or this one's): such a request
+// sees this server's own storage only, never its mounts of other
+// servers (files.FromMount), so a mount can never loop back into one.
+func mountCtx(r *http.Request) context.Context {
+	if r.Header.Get(storagedav.MountHeader) != "" {
+		return files.FromMount(r.Context())
+	}
+	return r.Context()
 }
 
 const allowed = "OPTIONS, GET, HEAD, POST, DELETE, TRACE, PROPFIND, PROPPATCH, COPY, MOVE, LOCK, UNLOCK, PUT, MKCOL, REPORT"
@@ -197,10 +217,10 @@ var (
 	errSyncTokenHere = fault.New(403, "forbidden", "A sync token does not open this")
 )
 
-// Authenticate is authenticate for the Nextcloud endpoints (internal/ncapi):
+// Authenticate is authenticate for the sync apps' endpoints (internal/ocs):
 // one way of deciding who asks.
 func (h *Handler) Authenticate(w http.ResponseWriter, r *http.Request) (files.User, error) {
-	return h.authenticate(w, r)
+	return h.authenticate(w, r, auth.UseFiles)
 }
 
 // authenticate decides who a request acts as, in one place: an app
@@ -208,9 +228,11 @@ func (h *Handler) Authenticate(w http.ResponseWriter, r *http.Request) (files.Us
 // a Bearer token, or a signed-in browser session with its CSRF token on
 // anything that changes files (the web app). The
 // account password itself is never accepted here (phase 0's decision: each
-// device has its own revocable password).
-func (h *Handler) authenticate(w http.ResponseWriter, r *http.Request) (files.User, error) {
-	u, err := h.who(w, r)
+// device has its own revocable password). use is what the request is for
+// (files, or calendars and contacts): an app password opens only what
+// its scope reaches.
+func (h *Handler) authenticate(w http.ResponseWriter, r *http.Request, use auth.Use) (files.User, error) {
+	u, err := h.who(w, r, use, nil)
 	if err == nil {
 		// The request's log line names the account by its id (reqctx).
 		reqctx.SetUser(r.Context(), u.ID)
@@ -218,20 +240,25 @@ func (h *Handler) authenticate(w http.ResponseWriter, r *http.Request) (files.Us
 	return u, err
 }
 
-// who is authenticate's decision, before the request is told.
-func (h *Handler) who(w http.ResponseWriter, r *http.Request) (files.User, error) {
+// who is authenticate's decision, before the request is told. scope,
+// when asked for, is set to the scope of the app password that signed
+// the request in (left as it is for any other sign-in).
+func (h *Handler) who(w http.ResponseWriter, r *http.Request, use auth.Use, scope *string) (files.User, error) {
 	ctx := r.Context()
 	if name, secret, ok := r.BasicAuth(); ok {
-		row, _, err := h.auth.AppPasswordUser(ctx, h.client(r), name, secret)
+		row, _, sc, err := h.auth.AppPasswordSignin(ctx, h.client(r), name, secret, use)
 		if err != nil {
 			return files.User{}, err
+		}
+		if scope != nil {
+			*scope = sc
 		}
 		return files.User{ID: row.ID, Username: row.Username, Guest: row.Kind == users.KindGuest}, nil
 	}
 	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && auth.IsSyncToken(token) {
 		// A sync device's token (docs/sync-api.md 3.3) opens the person's
 		// files here and nothing else of DAV: no uploads tree, no
-		// calendars or contacts, none of the Nextcloud endpoints.
+		// calendars or contacts, none of the sync apps' endpoints.
 		if !strings.HasPrefix(r.URL.Path, "/remote.php/dav/files/") && !strings.HasPrefix(r.URL.Path, "/remote.php/webdav") {
 			return files.User{}, errSyncTokenHere
 		}
@@ -280,7 +307,7 @@ func (h *Handler) sessionUser(ctx context.Context, sess *session.Session) (files
 }
 
 // csrfOK: a browser's changing request carries its session's token
-// (X-CSRF-Token, or "requesttoken" as Nextcloud's web app sends it) and
+// (X-CSRF-Token, or the "requesttoken" header older web clients send) and
 // comes from Hearth's own pages.
 func (h *Handler) csrfOK(r *http.Request, sess *session.Session) bool {
 	if o := r.Header.Get("Origin"); o != "" && o != h.cfg.Origin() {
@@ -311,7 +338,7 @@ func (h *Handler) client(r *http.Request) auth.Client {
 }
 
 // fail answers an error as WebDAV clients expect: a status, and for most a
-// small Sabre-style XML body Nextcloud's clients show the message of.
+// small Sabre-style XML body the sync apps show the message of.
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	status := http.StatusInternalServerError
 	msg := "Internal error"
@@ -338,7 +365,7 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-// exceptionName is the Sabre exception Nextcloud's clients see for a status.
+// exceptionName is the Sabre exception the sync apps see for a status.
 func exceptionName(status int) string {
 	switch status {
 	case 401:

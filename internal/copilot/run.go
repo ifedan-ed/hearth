@@ -53,16 +53,14 @@ const (
 	// document, when the history is long) is sent again; the model has
 	// already answered from it.
 	oldResult = 1500
-	// titleWait is how long a new chat's stream waits after the answer
-	// for the title model's title.
-	titleWait = 15 * time.Second
 )
 
 // TurnEvent is one thing that happened in a turn, as streamed.
 type TurnEvent struct {
 	Type string `json:"type" enum:"chat,run,reasoning,text,step,source,action,done,error"`
-	// Chat: the chat (made for a first message) and its title; sent again
-	// when a title model names a new chat.
+	// Chat: the chat (made for a first message) and its title. Titles
+	// made after the answer (retitle.go) come on the live event stream
+	// (EventTitle).
 	Chat *ChatInfo `json:"chat,omitempty"`
 	// Run (run, done): the run answering, as it starts and as it ends.
 	Run *RunInfo `json:"run,omitempty"`
@@ -79,6 +77,11 @@ type TurnEvent struct {
 	// Repeat (done): this send was made before (the same key) and is not
 	// answered again; the chat has its answer.
 	Repeat bool `json:"repeat,omitempty"`
+	// Follows (run, for a question): the answer the question went after.
+	// When the send named the answer it had seen and this differs, other
+	// answers came first (another device asked meanwhile): the device
+	// reads the chat again.
+	Follows int64 `json:"follows,omitempty"`
 	// Error: what went wrong, for the person.
 	Error string `json:"error,omitempty"`
 }
@@ -95,10 +98,14 @@ type SendRequest struct {
 	// Page says what the person has open ("Files: /Projects"), for
 	// "this folder" questions.
 	Page string
-	// After is the run this question follows (0: the end of the branch
-	// shown). Edit instead makes it a new version of that question (sent
-	// after the same answer as it). At most one of the two.
-	After, Edit int64
+	// After is the run this question follows, a branch made on purpose
+	// (0: the end of the branch shown). Edit instead makes it a new
+	// version of that question (sent after the same answer as it). Seen
+	// is the last answer the device showed when the question is simply
+	// the next one: it goes after the newest answer at or below that one
+	// (another device may have asked meanwhile), never beside it. At most
+	// one of the three.
+	After, Edit, Seen int64
 	// Model answers this question ("": the person's model).
 	Model string
 	// Pictures turns the image model's pictures on or off for this
@@ -121,7 +128,7 @@ type SendRequest struct {
 
 var (
 	errEmpty    = fault.Invalid("empty", "Write something first")
-	errAfter    = fault.Invalid("bad_branch", "Give the answer to follow or the question to edit, not both")
+	errAfter    = fault.Invalid("bad_branch", "Give one of the answer to follow, the question to edit or the answer seen")
 	errNoAnswer = fault.New(404, "not_found", "No such answer in this chat")
 )
 
@@ -132,14 +139,14 @@ func (s *Service) Send(ctx context.Context, p Person, req SendRequest, emit Emit
 	if text == "" {
 		return errEmpty
 	}
-	if req.After != 0 && req.Edit != 0 {
+	if (req.After != 0 && req.Edit != 0) || (req.Seen != 0 && (req.After != 0 || req.Edit != 0)) {
 		return errAfter
 	}
 	if req.Document != nil && len(req.Document.Text) > MaxDocument {
 		return errTaskLarge
 	}
 	start := s.now()
-	cfg, err := s.turnSettings(ctx, p, req.Key)
+	cfg, err := s.turnSettings(ctx, p, req.Key, req.Chat, req.Folder)
 	if err != nil {
 		return err
 	}
@@ -158,9 +165,17 @@ func (s *Service) Send(ctx context.Context, p Person, req SendRequest, emit Emit
 	if err != nil {
 		return err
 	}
-	ids := make([]int64, len(drafts))
+	ids, fileIDs := make([]int64, len(drafts)), make([]int64, len(drafts))
 	for i, d := range drafts {
-		ids[i] = d.ID
+		ids[i], fileIDs[i] = d.ID, d.FileID
+	}
+	// What is attached now joins the chat's attachments: read in spite
+	// of Files off, in this chat (keepOut).
+	if err := cfg.keep.let(ctx, s.files, p, fileIDs); err != nil {
+		return err
+	}
+	if req.Document, err = s.documentSeen(ctx, cfg.keep, p, req.Document); err != nil {
+		return err
 	}
 	var key *string
 	if req.Key != "" {
@@ -168,7 +183,7 @@ func (s *Service) Send(ctx context.Context, p Person, req SendRequest, emit Emit
 	}
 	busy := new(s.now().Add(holdFor))
 	var chat store.CopilotChat
-	var prompt int64
+	var prompt, follows int64
 	if req.Chat == 0 {
 		var folder *int64
 		if req.Folder != 0 {
@@ -187,41 +202,36 @@ func (s *Service) Send(ctx context.Context, p Person, req SendRequest, emit Emit
 			LeafRun: r.LeafRun, TitleAuto: r.TitleAuto}, r.MessageID
 	} else {
 		r, err := s.q.ContinueCopilotChat(ctx, store.ContinueCopilotChatParams{BusyUntil: busy, ID: req.Chat, UserID: p.ID,
-			After: nonZero(req.After), Edit: nonZero(req.Edit), Content: text, SendKey: key, Model: model, Attachments: ids})
+			After: nonZero(req.After), Edit: nonZero(req.Edit), Seen: nonZero(req.Seen), Content: text, SendKey: key, Model: model, Attachments: ids})
 		if err != nil {
 			return s.sendFailed(ctx, p, req, err, emit)
 		}
 		chat, prompt = store.CopilotChat{ID: r.ID, UserID: r.UserID, Title: r.Title, ShareToken: r.ShareToken, BusyUntil: r.BusyUntil,
 			CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, FolderID: r.FolderID, Pinned: r.Pinned, Archived: r.Archived,
 			LeafRun: r.LeafRun, TitleAuto: r.TitleAuto}, r.MessageID
+		if r.Follows != nil {
+			follows = *r.Follows
+		}
 	}
-	release := s.releaser(ctx, chat.ID)
+	release := s.releaser(ctx, chat)
 	defer release()
 	info.Name = model
-	tn := turn{p: p, chatID: chat.ID, run: *chat.LeafRun, prompt: prompt, model: info, lim: cfg.lim, settings: cfg.tools, page: req.Page, attached: drafts,
-		document: req.Document}
-	tn.open, tn.openNode = s.openBook(ctx, p, req.Open)
+	tn := cfg.turn(p, chat.ID)
+	tn.run, tn.prompt, tn.model, tn.page, tn.attached, tn.document = *chat.LeafRun, prompt, info, req.Page, drafts, req.Document
+	// The book open beside the panel is looked up as the person the
+	// switches leave (keepOut): a book in an area that is off is not
+	// "this book".
+	tn.open, tn.openNode = s.openBook(ctx, cfg.keep.person(p), req.Open)
 	cinfo := infoOf(chat, true)
 	emit(TurnEvent{Type: "chat", Chat: &cinfo})
-	emit(TurnEvent{Type: "run", Run: &RunInfo{ID: tn.run, Prompt: prompt, Model: model, State: "running", CreatedAt: start}})
-	var title chan string
-	if req.Chat == 0 && cfg.titleModel != "" {
-		// Named while the answer is written, never before its first word.
-		title = make(chan string, 1)
-		tn.first = func() { go s.makeTitle(context.WithoutCancel(ctx), cfg.titleModel, chat.ID, text, title) }
-	}
+	emit(TurnEvent{Type: "run", Run: &RunInfo{ID: tn.run, Prompt: prompt, Model: model, State: "running", CreatedAt: start}, Follows: follows})
 	err = s.loop(ctx, tn, start, emit)
 	release()
-	if title != nil && err == nil && ctx.Err() == nil {
-		select {
-		case t := <-title:
-			if t != "" {
-				cinfo.Title = t
-				emit(TurnEvent{Type: "chat", Chat: &cinfo})
-			}
-		case <-time.After(titleWait):
-		case <-ctx.Done():
-		}
+	// The chat is named (a new one) or its name checked (retitle.go) by
+	// the model that just answered, in the background once the answer is
+	// sent and the chat is free.
+	if chat.TitleAuto && err == nil && ctx.Err() == nil {
+		s.titleLater(ctx, model, chat, tn.run, text, req.Chat == 0)
 	}
 	return err
 }
@@ -232,7 +242,7 @@ func (s *Service) Send(ctx context.Context, p Person, req SendRequest, emit Emit
 func (s *Service) sendFailed(ctx context.Context, p Person, req SendRequest, err error, emit Emit) error {
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) && pe.Code == "23505" && pe.ConstraintName == "copilot_messages_send_key" {
-		cfg, err := s.turnSettings(ctx, p, req.Key)
+		cfg, err := s.turnSettings(ctx, p, req.Key, req.Chat, req.Folder)
 		if err != nil {
 			return err
 		}
@@ -301,7 +311,7 @@ func (s *Service) chosen(ctx context.Context, cfg turnConfig, asked string, need
 // new answer is shown.
 func (s *Service) Regenerate(ctx context.Context, p Person, chatID, prompt int64, model string, emit Emit) error {
 	start := s.now()
-	cfg, err := s.turnSettings(ctx, p, "")
+	cfg, err := s.turnSettings(ctx, p, "", chatID, 0)
 	if err != nil {
 		return err
 	}
@@ -321,17 +331,25 @@ func (s *Service) Regenerate(ctx context.Context, p Person, chatID, prompt int64
 		return err
 	}
 	chat := store.CopilotChat(r)
-	release := s.releaser(ctx, chat.ID)
+	release := s.releaser(ctx, chat)
 	defer release()
-	tn := turn{p: p, chatID: chat.ID, run: *chat.LeafRun, prompt: prompt, model: info, lim: cfg.lim, settings: cfg.tools}
+	tn := cfg.turn(p, chat.ID)
+	tn.run, tn.prompt, tn.model = *chat.LeafRun, prompt, info
 	cinfo := infoOf(chat, true)
 	emit(TurnEvent{Type: "chat", Chat: &cinfo})
 	emit(TurnEvent{Type: "run", Run: &RunInfo{ID: tn.run, Prompt: prompt, Model: model, State: "running", CreatedAt: start}})
 	return s.loop(ctx, tn, start, emit)
 }
 
-// turn is what one turn runs with.
+// turn is what one turn runs with. Made only by turnConfig.turn, which
+// fills in everything the person's settings decide (the limits, the
+// settings tools read, what is kept out of their files, what the model
+// is told of them), so no way into the loop can leave the switches out
+// (TestTurnsAreMadeInOnePlace).
 type turn struct {
+	// made: by turnConfig.turn, with the person's settings and switches
+	// (the loop refuses a turn without it).
+	made   bool
 	p      Person
 	chatID int64
 	// run answers prompt.
@@ -341,7 +359,14 @@ type turn struct {
 	lim tool.Limiter
 	// settings are the deployment's settings tools read (tool.Setting).
 	settings map[string]string
-	page     string
+	// keep is what the turn keeps the Copilot out of in the person's
+	// files (keepOut): every read of Files in the turn is made as
+	// keep.person.
+	keep keepOut
+	// person is what the model is told of the person and the project
+	// (context.go).
+	person personContext
+	page   string
 	// attached are the files sent with the question now (cited first).
 	attached []store.CopilotAttachment
 	// document is the open Office document the question came with.
@@ -350,18 +375,19 @@ type turn struct {
 	// file.
 	open     *OpenFile
 	openNode files.Node
-	// first, when set, is called once as the model's first word arrives.
-	first func()
 	// question is the person's question this step answers, as the branch
 	// holds it (a tool may hold the model to what the person said).
 	question string
+	// origin is where the text the model has read came from, as of this
+	// step (origin.go): what a tool with a Hold decides by.
+	origin *tool.Origin
 }
 
 // Decide runs (yes) or declines a proposed action and goes on with its
 // run once nothing of it is waiting.
 func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, yes bool, emit Emit) error {
 	start := s.now()
-	cfg, err := s.turnSettings(ctx, p, "")
+	cfg, err := s.turnSettings(ctx, p, "", chatID, 0)
 	if err != nil {
 		return err
 	}
@@ -389,13 +415,14 @@ func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, 
 		return err
 	}
 	chat := store.CopilotChat(r)
-	release := s.releaser(ctx, chat.ID)
+	release := s.releaser(ctx, chat)
 	defer release()
 	run, err := s.q.GetCopilotRun(ctx, *a.RunID)
 	if err != nil {
 		return err
 	}
-	tn := turn{p: p, chatID: chat.ID, run: run.ID, prompt: run.PromptID, model: llm.ModelInfo{Name: run.Model}, lim: cfg.lim, settings: cfg.tools}
+	tn := cfg.turn(p, chat.ID)
+	tn.run, tn.prompt, tn.model = run.ID, run.PromptID, llm.ModelInfo{Name: run.Model}
 	info := infoOf(chat, true)
 	emit(TurnEvent{Type: "chat", Chat: &info})
 	cites, err := s.loadCitations(ctx, chat.ID, func(src ChatSource) { emit(TurnEvent{Type: "source", Source: &src}) })
@@ -404,7 +431,7 @@ func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, 
 	}
 	state, text, note, link := "declined", "The person declined; nothing was done.", "declined", ""
 	if yes {
-		state, text, note, link, err = s.runAction(ctx, p, run.Model, cfg.lim, cfg.tools, cites, chatPictures{s: s, chat: chat.ID, user: p.ID}, a)
+		state, text, note, link, err = s.runAction(ctx, p, run.Model, cfg.lim, cfg.tools, cfg.keep, cites, chatPictures{s: s, chat: chat.ID, user: p.ID}, chatPages{s: s, chat: chat.ID, user: p.ID}, a)
 		if err != nil {
 			return err
 		}
@@ -439,17 +466,28 @@ func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, 
 // (which makes its proposal again first, then counts the deployment's
 // limit): its state, the text for the model, the note and link for the
 // person.
-func (s *Service) runAction(ctx context.Context, p Person, model string, lim tool.Limiter, settings map[string]string, cites *citations, pics tool.Pictures, a store.CopilotAction) (state, text, note, link string, err error) {
+func (s *Service) runAction(ctx context.Context, p Person, model string, lim tool.Limiter, settings map[string]string, keep keepOut, cites *citations, pics tool.Pictures, pages tool.Pages, a store.CopilotAction) (state, text, note, link string, err error) {
+	// A read that was held for the person's Confirm (tool.Hold) is run
+	// from its card like an action.
 	t, ok := s.tools.Offered(a.Tool, settings)
-	if !ok || t.Kind != tool.Action {
+	if !ok && s.tools.AreaOff(a.Tool, settings) != "" {
+		// One of the person's switches went off since it was proposed:
+		// said in the switch's words, as a call is (NotOffered), so the
+		// model tells them why rather than that the tool is gone.
+		return "failed", s.tools.NotOffered(a.Tool, settings), "switched off", "", nil
+	}
+	if !ok || (t.Kind != tool.Action && t.Hold == nil) {
 		return "failed", "Could not: that action is not offered any more.", "not offered", "", nil
 	}
+	// As the person the switches leave now (keepOut): an action proposed
+	// before a switch went off does not reach past it when confirmed.
+	p = keep.person(p)
 	var args tool.Args
 	if err := json.Unmarshal(a.Args, &args); err != nil {
 		return "", "", "", "", err
 	}
 	o, err := s.run.Act(ctx, tool.Pending{Tool: t, Call: &tool.Call{Person: p, Args: args, Model: model, Settings: settings, Sources: cites,
-		Chat: turnChat{s: s, run: *a.RunID, cites: cites}, Pictures: pics}}, lim)
+		Chat: turnChat{s: s, run: *a.RunID, cites: cites}, Pictures: pics, Pages: pages}}, lim)
 	if err != nil {
 		return "", "", "", "", err
 	}
@@ -458,14 +496,54 @@ func (s *Service) runAction(ctx context.Context, p Person, model string, lim too
 
 // releaser gives a chat's hold back once (even when the request was
 // cancelled); calling it again does nothing.
-func (s *Service) releaser(ctx context.Context, chatID int64) func() {
+//
+// The person's other devices hear of the turn on the live event stream
+// (EventChat): once as it starts (sent beside the turn, so the first word
+// waits for nothing) and once the chat is free again, so they read the
+// chat and show the new question and answer.
+func (s *Service) releaser(ctx context.Context, chat store.CopilotChat) func() {
+	bg := context.WithoutCancel(ctx)
+	started := make(chan struct{})
+	go func() {
+		defer close(started)
+		s.announce(bg, chat, true)
+	}()
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			if err := s.q.ReleaseCopilotChat(context.WithoutCancel(ctx), chatID); err != nil {
-				s.log.ErrorContext(ctx, "copilot: release chat", "chat", chatID, "err", err)
+			if err := s.q.ReleaseCopilotChat(bg, chat.ID); err != nil {
+				s.log.ErrorContext(ctx, "copilot: release chat", "chat", chat.ID, "err", err)
 			}
+			<-started // the end is never heard before the start
+			s.announce(bg, chat, false)
 		})
+	}
+}
+
+// EventChat is the live event a chat's turn sends to the person's open
+// tabs and apps as it starts (busy) and once it has ended: a device
+// showing that chat, and not writing the turn itself, reads it again.
+const EventChat = "copilot_chat"
+
+// ChatEvent is EventChat's data: the chat, the run answering (the
+// device writing it knows it from its stream and ignores the event) and
+// whether it is still being written.
+type ChatEvent struct {
+	Chat int64 `json:"chat"`
+	Run  int64 `json:"run,omitempty"`
+	Busy bool  `json:"busy"`
+}
+
+func (s *Service) announce(ctx context.Context, chat store.CopilotChat, busy bool) {
+	if s.hub == nil {
+		return
+	}
+	var run int64
+	if chat.LeafRun != nil {
+		run = *chat.LeafRun // the run the hold was taken for
+	}
+	if err := s.hub.Publish(ctx, []int64{chat.UserID}, nil, EventChat, ChatEvent{Chat: chat.ID, Run: run, Busy: busy}); err != nil && s.log != nil {
+		s.log.WarnContext(ctx, "copilot: chat event", "chat", chat.ID, "err", err)
 	}
 }
 
@@ -517,6 +595,11 @@ func (s *Service) finish(ctx context.Context, run int64, state, reason, unfinish
 // call after its time or one over the context budget is the wrap-up
 // (wrapup.go): an answer from what was found, never nothing.
 func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) error {
+	// A turn not made by turnConfig.turn has no switches in it: refused
+	// before anything is read, rather than run as the whole person.
+	if !tn.made {
+		return errTurnUnmade
+	}
 	ctx, untrack := s.stops.track(ctx, tn.run)
 	defer untrack()
 	// Tools of one step emit from several goroutines.
@@ -540,7 +623,7 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 	if err := s.citeAttached(ctx, tn.p, cites, tn.attached); err != nil {
 		return err
 	}
-	h := &historian{s: s, p: tn.p, model: tn.model.Name, vision: tn.model.Vision, known: tn.model.Vision}
+	h := &historian{s: s, p: tn.p, as: tn.keep.person(tn.p), model: tn.model.Name, vision: tn.model.Vision, known: tn.model.Vision}
 	pics := chatPictures{s: s, chat: tn.chatID, user: tn.p.ID}
 	// silent: the model ended after its tools without a word (some models
 	// do); it is asked once to answer from the results (wrapEmpty).
@@ -556,15 +639,17 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 		}
 		offer := offerFor(s.tools, rows, tn.settings, extra...)
 		tn.question = lastQuestion(rows)
+		tn.origin = originOf(s.tools, rows, cites, tn.document != nil)
 		msgs, attached, err := h.history(ctx, rows, cites)
 		if err != nil {
 			return s.broke(bg, ctx, tn, totals, start, err, end)
 		}
+		shownTo(tn.origin, h.atts, cites, tn.open, tn.document, pageFor(tn.settings, tn.page))
 		books, err := bookRule(ctx, cites, tn.open, tn.openNode, tn.attached)
 		if err != nil {
 			return s.broke(bg, ctx, tn, totals, start, err, end)
 		}
-		system := s.system(ctx, tn.p, tn.page, offer.Actions, attached) + documentRule(tn.document) + books
+		system := s.system(ctx, tn.p, tn.person, pageFor(tn.settings, tn.page), offer.Actions, attached) + documentRule(tn.document) + books
 		msgs = append([]llm.Message{{Role: llm.RoleSystem, Content: system}}, msgs...)
 		req := llm.Request{Model: tn.model.Name, Messages: msgs, Tools: offer.Tools}
 		// The wrap-up keeps the tools declared (the same request
@@ -582,16 +667,24 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 		mark := func() {
 			if firstAt.IsZero() {
 				firstAt = s.now()
-				if tn.first != nil {
-					tn.first()
-					tn.first = nil
-				}
 			}
 		}
-		resp, err := s.llm.Chat(ctx, req, llm.Stream{
+		stream := llm.Stream{
 			Reasoning: func(t string) { mark(); thought.WriteString(t); emit(TurnEvent{Type: "reasoning", Text: t}) },
 			Text:      func(t string) { mark(); partial.WriteString(t); emit(TurnEvent{Type: "text", Text: t}) },
-		})
+		}
+		resp, err := s.llm.Chat(ctx, req, stream)
+		// A busy or briefly failing model is asked again, the same model
+		// with the same request (never another model: no hidden
+		// fallbacks), while nothing of its answer has come yet (Maintainer,
+		// 2026-12-02: "No need for errors").
+		for try := 0; err != nil && try < len(retryWaits) && transient(err) && partial.Len() == 0 && thought.Len() == 0 && ctx.Err() == nil; try++ {
+			select {
+			case <-ctx.Done():
+			case <-time.After(retryWaits[try]):
+				resp, err = s.llm.Chat(ctx, req, stream)
+			}
+		}
 		if !firstAt.IsZero() && totals.first == 0 {
 			totals.first = int(firstAt.Sub(start).Milliseconds())
 		}
@@ -703,6 +796,39 @@ func (s *Service) broke(bg, ctx context.Context, tn turn, t runTotals, start tim
 	return err
 }
 
+// retryWaits are the pauses before asking a busy model again.
+var retryWaits = []time.Duration{time.Second, 3 * time.Second}
+
+// transient says whether a model call may work if asked again: the model
+// busy (429), its server failing for a moment (500 to 504), or the
+// connection dropped before an answer.
+func transient(err error) bool {
+	var me *llm.Error
+	if errors.As(err, &me) {
+		return me.Status == 429 || (me.Status >= 500 && me.Status <= 504)
+	}
+	return true
+}
+
+// modelTrouble is what the person reads when the model could not answer,
+// in plain words by its kind: never the provider's own message, which is
+// in the log (the reason, for admins).
+func modelTrouble(status int) string {
+	switch {
+	case status == 401 || status == 403:
+		return "The model refused Hearth's key. An admin can check it in Administration, Copilot, or you can choose another model."
+	case status == 402:
+		return "The model's account has run out of credit. An admin can add credit, or you can choose another model."
+	case status == 404 || status == 400:
+		return "This model cannot answer this chat. Choose another model and ask again."
+	case status == 413:
+		return "This chat is too long for the model. Start a new chat, or choose a model that reads more."
+	case status == 429:
+		return "The model is busy. Ask again in a moment, or choose another model."
+	}
+	return "The model could not answer just now. Ask again, or choose another model."
+}
+
 // failed reports a model failure in the stream (the person sees the
 // reason) rather than as an error answer, which the stream has already
 // started past, and records it on the run, so the chat shows it when
@@ -711,7 +837,7 @@ func (s *Service) failed(bg, ctx context.Context, tn turn, t runTotals, start ti
 	var me *llm.Error
 	if errors.As(err, &me) {
 		s.log.WarnContext(ctx, "copilot: model failed", "status", me.Status, "reason", me.Reason)
-		reason := "The model failed: " + me.Reason
+		reason := modelTrouble(me.Status)
 		emit(TurnEvent{Type: "error", Error: reason})
 		end("failed", reason, false)
 		return nil
@@ -737,7 +863,8 @@ func (s *Service) step(ctx context.Context, tn turn, cites *citations, pics tool
 	for i, tc := range calls {
 		t, ok := s.tools.Offered(tc.Name, tn.settings)
 		if !ok {
-			results[i] = &tool.Outcome{State: "failed", Text: "Could not: there is no tool " + tc.Name + ".", Note: "no such tool"}
+			// A tool one of the person's switches keeps out says which.
+			results[i] = &tool.Outcome{State: "failed", Text: s.tools.NotOffered(tc.Name, tn.settings), Note: "no such tool"}
 			continue
 		}
 		// No arguments at all (some models send "" for a tool without
@@ -750,8 +877,11 @@ func (s *Service) step(ctx context.Context, tn turn, cites *citations, pics tool
 		if args == nil {
 			args = tool.Args{}
 		}
-		p := tool.Pending{Tool: t, Call: &tool.Call{Person: tn.p, Args: args, Model: tn.model.Name, Settings: tn.settings, Sources: cites,
-			Chat: turnChat{s: s, run: tn.run, cites: cites}, Pictures: pics, Open: defaultBook(tn.open, tn.attached),
+		// Each call reads Files as the person the switches leave (keepOut),
+		// with its own record of what was kept from it.
+		p := tool.Pending{Tool: t, Call: &tool.Call{Person: tn.keep.person(tn.p), Args: args, Model: tn.model.Name, Settings: tn.settings, Sources: cites,
+			Chat: turnChat{s: s, run: tn.run, cites: cites}, Pictures: pics, Pages: chatPages{s: s, chat: tn.chatID, user: tn.p.ID}, Open: defaultBook(tn.open, tn.attached),
+			Origin: tn.origin,
 			Presentations: chatPresentations{s: s, chat: tn.chatID, user: tn.p.ID, model: tn.model.Name, author: tn.p.Name,
 				imageModel: tn.settings[SettingImageModel], question: tn.question}}}
 		if t.Kind == tool.Action {
@@ -766,17 +896,24 @@ func (s *Service) step(ctx context.Context, tn turn, cites *citations, pics tool
 				emit(TurnEvent{Type: "step", Step: &st})
 				continue
 			}
-			argsRaw, _ := json.Marshal(p.Call.Args)
-			fields, _ := json.Marshal(prop.Fields)
-			a, err := s.q.AddCopilotAction(ctx, store.AddCopilotActionParams{ChatID: tn.chatID, RunID: &tn.run, ToolCallID: tc.ID, Tool: tc.Name, Args: argsRaw,
-				Summary: prop.Summary, Fields: fields})
-			if err != nil {
+			if err := s.propose(ctx, tn, tc, p, prop, emit); err != nil {
 				return false, err
 			}
-			av := s.actionView(a)
-			emit(TurnEvent{Type: "action", Action: &av})
 			waiting = true
 			continue
+		}
+		// A read that could carry text out of Hearth or keep it for later
+		// chats waits for the person when the text may not be theirs
+		// (tool.Hold): the same card as an action, and nothing runs
+		// before their Confirm.
+		if t.Hold != nil {
+			if prop, held := t.Hold(p.Call); held {
+				if err := s.propose(ctx, tn, tc, p, prop, emit); err != nil {
+					return false, err
+				}
+				waiting = true
+				continue
+			}
 		}
 		st := stepOf(t, tc.ID, args, "running")
 		emit(TurnEvent{Type: "step", Step: &st})
@@ -806,6 +943,21 @@ func (s *Service) step(ctx context.Context, tn turn, cites *citations, pics tool
 	return waiting, s.store(context.WithoutCancel(ctx), tn, calls, results)
 }
 
+// propose keeps a call as a proposal for the person to decide (an
+// action, or a read that is held) and shows its card.
+func (s *Service) propose(ctx context.Context, tn turn, tc storedCall, p tool.Pending, prop tool.Proposal, emit Emit) error {
+	argsRaw, _ := json.Marshal(p.Call.Args)
+	fields, _ := json.Marshal(prop.Fields)
+	a, err := s.q.AddCopilotAction(ctx, store.AddCopilotActionParams{ChatID: tn.chatID, RunID: &tn.run, ToolCallID: tc.ID, Tool: tc.Name, Args: argsRaw,
+		Summary: prop.Summary, Fields: fields})
+	if err != nil {
+		return err
+	}
+	av := s.actionView(a)
+	emit(TurnEvent{Type: "action", Action: &av})
+	return nil
+}
+
 // store keeps a step's results, each under its call (nil: none, an
 // action waiting or a call cut short).
 func (s *Service) store(bg context.Context, tn turn, calls []storedCall, results []*tool.Outcome) error {
@@ -814,11 +966,23 @@ func (s *Service) store(bg context.Context, tn turn, calls []storedCall, results
 			continue
 		}
 		if _, err := s.q.AddCopilotMessage(bg, store.AddCopilotMessageParams{ChatID: tn.chatID, RunID: &tn.run, Role: "tool", Content: r.Text, ToolCalls: []byte("[]"),
-			ToolCallID: calls[i].ID, ToolName: calls[i].Name, Note: r.Note, View: r.View, Pictures: r.Pictures}); err != nil {
+			ToolCallID: calls[i].ID, ToolName: calls[i].Name, Note: r.Note, View: r.View, Pictures: r.Pictures, PagePictures: pageRefs(r.PagePictures)}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// pageRefs are a result's pictures on PDF pages as stored (nil: none).
+func pageRefs(ps []tool.PagePicture) []string {
+	if len(ps) == 0 {
+		return nil
+	}
+	out := make([]string, len(ps))
+	for i, p := range ps {
+		out[i] = p.Ref()
+	}
+	return out
 }
 
 func nonZero(n int64) *int64 {

@@ -79,7 +79,7 @@ test.describe('organisation sign-in', () => {
     await page.getByLabel('New people').selectOption('create')
     await expect(page.getByLabel('Redirect URI')).toHaveText(`${baseURL}/api/v1/auth/sso/callback`)
     await shot(page, info, 'sso-admin')
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByRole('form', { name: 'Identity provider' }).getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Saved')).toBeVisible()
     await expect(page.locator('.sso-status')).toContainText('On')
     // The policy dialog's switch.
@@ -179,7 +179,7 @@ test('the Entra preset fills the provider for a tenant', async ({ page, baseURL 
     await expect(page.getByText('Front-channel logout URL')).toBeVisible()
     await page.getByLabel('Client ID').fill('11111111-2222-3333-4444-555555555555')
     await shot(page, info, 'sso-entra')
-    await page.getByRole('button', { name: 'Save' }).click()
+    await page.getByRole('form', { name: 'Identity provider' }).getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Saved')).toBeVisible()
     const saved = (await admin.call('GET', '/admin/sso')) as { settings: { provider: string; issuer: string } }
     expect(saved.settings.provider).toBe('entra')

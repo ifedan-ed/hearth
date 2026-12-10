@@ -1,4 +1,4 @@
-// Package teams is Hearth's teams, as Nextcloud's Teams (once Circles):
+// Package teams is Hearth's teams:
 // groups that people make and run themselves, without an admin, for sharing
 // with a set of people.
 //

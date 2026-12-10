@@ -17,13 +17,13 @@ import { arraySource, SelectionBar, SelectMark, useBarAtFoot, useSelection, type
 import { Button, IconButton } from '../../ui/ui'
 import { archive, isThreadFlagged, isThreadUnread, markJunk, setFlag, setRead, toggleFlag, toggleRead, trash } from './core/actions'
 import { displayName } from './core/address'
-import { editDraft } from './core/composer'
 import { shortDate } from './core/format'
 import { bucketOf } from './core/groups'
 import { mailboxLabel, roleLabel } from './core/mailboxes'
 import { askPermission, dismissOffer, notifications } from './core/notifications'
-import { account, connectedAccounts, emails, refOf, state, threadRefOf } from './core/state'
-import { currentRole, selectedScope, hasMore, loadBodies, loadMore, mailboxById, openThread, refreshAll, runSearch, threadEmails } from './core/store'
+import { openMessage } from './core/open'
+import { account, emails, ownAccounts, refOf, state, threadRefOf } from './core/state'
+import { currentRole, selectedScope, hasMore, loadMore, mailboxById, refreshAll, runSearch, threadEmails } from './core/store'
 import type { Email } from './core/types'
 import { useMailVersion } from './core/reactive'
 import { colourVar } from './core/colours'
@@ -56,7 +56,7 @@ function subtitleOf(): string {
 function unreadOf(): number {
   const view = state.view
   if (view?.kind === 'mailbox') return mailboxById(view.account, view.mailboxId)?.unreadEmails ?? 0
-  if (view?.kind === 'unified' && view.role === 'inbox' && !view.account) return connectedAccounts().reduce((n, a) => n + (a.mailboxes.find((m) => m.role === 'inbox')?.unreadEmails ?? 0), 0)
+  if (view?.kind === 'unified' && view.role === 'inbox' && !view.account) return ownAccounts().reduce((n, a) => n + (a.mailboxes.find((m) => m.role === 'inbox')?.unreadEmails ?? 0), 0)
   return 0
 }
 
@@ -68,7 +68,7 @@ export function MessageList() {
   const searching = state.view?.kind === 'search'
   const outgoing = ['sent', 'drafts', 'scheduled'].includes(currentRole() ?? '')
   // Rows of several mailboxes carry their mailbox's colour.
-  const mixed = connectedAccounts().length > 1 && selectedScope() === 'all'
+  const mixed = ownAccounts().length > 1 && selectedScope() === 'all'
 
   // Rows with a header whenever the date bucket changes. Search results
   // keep their rank order, so they have no headers.
@@ -137,7 +137,7 @@ export function MessageList() {
   const source = useMemo(() => arraySource(rows, (r) => r), [rows])
   const sel = useSelection({
     source, version: rows, reset: viewKey,
-    open: (i) => void open(rows[i]),
+    open: (i) => void openMessage(rows[i]),
     reveal: (i) => {
       const el = scroller.current
       const line = lines.out.find((l) => l.kind === 'row' && l.ref === rows[i])
@@ -166,17 +166,6 @@ export function MessageList() {
   const unread = unreadOf()
   const subtitle = subtitleOf()
 
-  const open = async (ref: string) => {
-    const e = emails.get(ref)
-    if (!e) return
-    if (currentRole() === 'drafts') {
-      // A draft opens in the composer, with its body loaded first.
-      await loadBodies([ref]).catch(() => undefined)
-      await editDraft(emails.get(ref) ?? e)
-      return
-    }
-    void openThread(threadRefOf(e))
-  }
 
   return (
     <section className="mail-list" aria-label="Messages">
@@ -217,7 +206,7 @@ export function MessageList() {
             ? <div key={'h' + l.text} className="mail-group" style={{ top: l.top }}>{l.text}</div>
             : <Row key={l.ref} email={emails.get(l.ref)!} info={rowInfo(l.ref)} top={l.top} showFolder={searching} showAccount={mixed} outgoing={outgoing}
               current={threadOfRef(l.ref) === state.selectedThread} fresh={state.fresh.has(l.ref)}
-              byMeaning={state.search.meaning.has(l.ref)} onOpen={open}
+              byMeaning={state.search.meaning.has(l.ref)} onOpen={openMessage}
               index={rowIndex.get(l.ref) ?? -1} checked={sel.keys.has(l.ref)} focused={sel.focus === rowIndex.get(l.ref)} onPick={pick} />)}
         </div>
         {state.listLoading && <div className="mail-more"><span className="mail-spinner" /></div>}

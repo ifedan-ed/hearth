@@ -6,12 +6,12 @@ import (
 	"net/netip"
 	"strings"
 
-	"hearth/internal/files"
+	"hearth/internal/shares"
 )
 
 // Public WebDAV: a shared item read (and, where the share allows, written)
-// over WebDAV without an account, as Nextcloud serves it to its own apps
-// and to federated servers:
+// over WebDAV without an account, as the sync apps and federated
+// servers ask for it:
 //
 //	/public.php/webdav/...           Basic: the share's token as the user
 //	                                 name, its password (or nothing)
@@ -23,9 +23,36 @@ import (
 
 // LinkOpener opens a share for WebDAV (internal/shares implements it).
 type LinkOpener interface {
-	// OpenDAV checks token and password (throttled) and returns the user
-	// who sees the shared item at "/".
-	OpenDAV(ctx context.Context, ip netip.Addr, token, password string) (files.User, error)
+	// OpenDAV checks token and password (throttled) and returns the
+	// opened share, whose User sees the shared item at "/".
+	OpenDAV(ctx context.Context, ip netip.Addr, token, password string) (*shares.Link, error)
+	// CountDownload counts one download against the link's limit and
+	// refuses once it is reached.
+	CountDownload(ctx context.Context, l *shares.Link) error
+}
+
+// visit is the link a public request came through: what a link limits
+// beyond the rights of its files (methods.go, get).
+type visit struct {
+	links LinkOpener
+	link  *shares.Link
+}
+
+// refused answers a GET the link does not allow over WebDAV at all.
+func (v *visit) refused() error {
+	if v != nil && v.link.StoredBytesRefused() {
+		return shares.ErrNoDownload
+	}
+	return nil
+}
+
+// count counts a download that starts at a file's first byte: one in
+// several ranges counts once, by its first. A link used up refuses it.
+func (v *visit) count(ctx context.Context, offset int64) error {
+	if v == nil || offset != 0 || !v.link.Counted() {
+		return nil
+	}
+	return v.links.CountDownload(ctx, v.link)
 }
 
 // Public serves public WebDAV for shares opened by links.
@@ -55,13 +82,14 @@ func (h *Handler) Public(links LinkOpener) http.Handler {
 			h.fail(w, r, errNotHere)
 			return
 		}
-		u, err := links.OpenDAV(r.Context(), h.client(r).IP, token, pass)
+		l, err := links.OpenDAV(r.Context(), h.client(r).IP, token, pass)
 		if err != nil {
 			h.fail(w, r, err)
 			return
 		}
+		u := l.User
 		// The path inside the share, as route gives it for one's own tree.
 		inner := strings.TrimPrefix(strings.TrimPrefix(p, base), "/")
-		h.serveFiles(&request{w: w, r: r, u: u, ctx: r.Context(), kind: "files", base: base, path: "/" + inner})
+		h.serveFiles(&request{w: w, r: r, u: u, ctx: mountCtx(r), kind: "files", base: base, path: "/" + inner, visit: &visit{links: links, link: l}})
 	})
 }

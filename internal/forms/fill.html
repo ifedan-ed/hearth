@@ -1,0 +1,69 @@
+{{define "head"}}<!doctype html>
+<html lang="en"{{if .Embedded}} data-embed{{end}}><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex">
+<title>{{.Title}}</title><style>{{.CSS}}</style><script>{{.JS}}</script></head>
+<body><main>{{end}}
+
+{{define "foot"}}<p class="foot">Hearth</p></main></body></html>{{end}}
+
+{{define "message"}}{{template "head" .}}
+<h1>{{.Heading}}</h1>
+{{if .Message}}<p class="card">{{.Message}}</p>{{end}}
+{{if .Again}}<p><a class="button" href="{{.Again}}">{{.AgainLabel}}</a></p>{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "done"}}{{template "head" .}}
+<h1>{{.Heading}}</h1>
+<div class="card done" role="status"><p>{{if .Thanks}}{{.Thanks}}{{else}}Your answer was sent.{{end}}</p></div>
+{{if .Score}}<section class="card score" aria-labelledby="score-h"><h2 id="score-h">Your score</h2><p class="score-n">{{.Score}}</p>
+{{if .Results}}<ul class="results">{{range .Results}}<li class="{{if .Right}}right{{else}}wrong{{end}}"><span class="mark" aria-hidden="true">{{if .Right}}✓{{else}}✗{{end}}</span><span>{{.Title}}<span class="offstage">: {{if .Right}}right{{else}}wrong{{end}}</span></span></li>{{end}}</ul>{{end}}</section>
+{{else if .ScoreLater}}<p class="card muted">Your score is shown at this page's address once the answers are reviewed. Keep the address to come back to it.</p>{{end}}
+<div class="actions">{{if .EditLink}}<a class="button" href="{{.EditLink}}">Change your answer</a>{{end}}{{if .Again}}<a class="button" href="{{.Again}}">{{.AgainLabel}}</a>{{end}}</div>
+{{template "foot" .}}{{end}}
+
+{{define "fill"}}{{template "head" .}}
+{{if .Preview}}<div class="msg" role="note">Preview: this form is not taking answers.</div>{{end}}
+{{if .Header}}<img class="header-pic" src="{{.Header}}" srcset="{{.Header}} 1024w, {{.Header}}&amp;w=2048 2048w" sizes="(max-width: 712px) 100vw, 680px" alt="" width="1024" height="320" decoding="async" fetchpriority="high">{{end}}
+<header class="card intro{{if .Header}} with-pic{{end}}">
+<h1>{{.Heading}}</h1>
+{{if .Description}}<p class="desc">{{.Description}}</p>{{end}}
+{{if .As}}<p class="muted">{{.As}}</p>{{end}}
+{{if .Editing}}<p class="muted">You are changing your answer.</p>{{end}}
+{{if .HasRequired}}<p class="muted"><span class="req" aria-hidden="true">*</span> Required</p>{{end}}
+</header>
+{{if .Error}}<div class="msg" role="alert" id="form-error">{{.Error}}</div>{{end}}
+<form method="post" enctype="multipart/form-data" class="form" novalidate data-preview="{{if .Preview}}1{{end}}">
+{{if .CSRF}}<input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
+{{if .Edit}}<input type="hidden" name="edit" value="{{.Edit}}">{{end}}
+{{if .Embedded}}<input type="hidden" name="embed" value="1">{{end}}
+{{range $si, $s := .Sections}}<section class="section" id="sec-{{$s.ID}}" data-section="{{$s.ID}}" aria-labelledby="sec-{{$s.ID}}-h">
+{{if $s.Title}}<div class="card sec-head"><h2 id="sec-{{$s.ID}}-h">{{$s.Title}}</h2>{{if $s.Description}}<p class="desc">{{$s.Description}}</p>{{end}}</div>{{else}}<h2 id="sec-{{$s.ID}}-h" class="offstage">{{$.Heading}}, part {{$s.Number}}</h2>{{end}}
+{{range $s.Questions}}{{template "question" .}}{{end}}
+<div class="nav"><button type="button" class="back">Back</button><span class="grow"></span><button type="button" class="next primary">Next</button>{{if not $.Preview}}<button type="submit" class="send primary">{{if $.Editing}}Save changes{{else}}Send{{end}}</button>{{end}}</div>
+</section>
+{{end}}
+<script type="application/json" id="form-rules">{{.Rules}}</script>
+</form>
+{{template "foot" .}}{{end}}
+
+{{define "label"}}<span class="q-title" id="{{.ID}}-t">{{.Title}}{{if .Required}}<span class="req" aria-hidden="true"> *</span>{{end}}</span>{{if .Help}}<span class="help" id="{{.ID}}-h">{{.Help}}</span>{{end}}{{end}}
+
+{{define "problem"}}<p class="problem" id="{{.ID}}-e"{{if not .Problem}} hidden{{end}}>{{.Problem}}</p>{{end}}
+
+{{define "question"}}<div class="card q{{if .Problem}} bad{{end}}" id="q-{{.ID}}" data-q="{{.ID}}" data-kind="{{.Kind}}"{{if .Required}} data-required{{end}}{{if .Min}} data-min="{{.Min}}"{{end}}{{if .Max}} data-max="{{.Max}}"{{end}}{{if .Pattern}} data-pattern="{{.Pattern}}"{{end}}{{if .Message}} data-message="{{.Message}}"{{end}}{{if .MaxMB}} data-max-mb="{{.MaxMB}}"{{end}}{{if .Types}} data-types="{{.Types}}"{{end}}{{if .Kept}} data-kept{{end}}>
+{{if .Group}}<fieldset aria-describedby="{{.Described}}"{{if .Required}} aria-required="true"{{end}}><legend>{{template "label" .}}</legend>
+{{if eq .Kind "grid"}}<div class="grid-wrap"><table class="grid"><thead><tr><td></td>{{range .Choices}}<th scope="col">{{.Label}}</th>{{end}}</tr></thead><tbody>
+{{range .Rows}}<tr><th scope="row" id="{{.ID}}">{{.Label}}</th>{{$row := .}}{{range .Choices}}<td><label class="cell"><input type="{{$row.Input}}" name="{{$row.Name}}" value="{{.Value}}"{{if .Checked}} checked{{end}}><span class="offstage">{{$row.Label}}: {{.Label}}</span></label></td>{{end}}</tr>
+{{end}}</tbody></table></div>
+{{else if or (eq .Kind "scale") (eq .Kind "rating")}}<div class="scale{{if eq .Kind "rating"}} stars{{end}}">{{if .LowLabel}}<span class="end">{{.LowLabel}}</span>{{end}}<div class="steps">{{$n := .Name}}{{range .Choices}}<label class="step"><input type="radio" name="{{$n}}" value="{{.Value}}"{{if .Checked}} checked{{end}}><span>{{.Label}}</span></label>{{end}}</div>{{if .HighLabel}}<span class="end">{{.HighLabel}}</span>{{end}}</div>
+{{else if eq .Kind "ranking"}}<ol class="rank" id="{{.ID}}-list">{{range .Items}}<li class="rank-item" data-item="{{.Name}}"><span class="rank-label" id="{{.ID}}">{{.Label}}</span><label class="rank-place"><span class="offstage">Place of {{.Label}}</span><select name="{{.Name}}" aria-describedby="{{.ID}}"><option value="">Place</option>{{$p := .Place}}{{range .Places}}<option value="{{.}}"{{if eq . $p}} selected{{end}}>{{.}}</option>{{end}}</select></label></li>{{end}}</ol><p class="offstage" aria-live="polite" id="{{.ID}}-said"></p>
+{{else}}<div class="choices">{{$n := .Name}}{{$t := .Input}}{{range .Choices}}<label class="choice"><input type="{{$t}}" name="{{$n}}" value="{{.Value}}"{{if .Checked}} checked{{end}}><span>{{.Label}}</span></label>{{end}}{{if .Other}}<div class="choice other"><label class="other-pick"><input type="{{$t}}" name="{{$n}}" value="Other"{{if .OtherChecked}} checked{{end}}><span>Other</span></label><input type="text" class="other-text" name="{{$n}}.other" value="{{.OtherText}}" maxlength="500" aria-label="Other answer to {{.Title}}"></div>{{end}}</div>{{end}}
+{{template "problem" .}}</fieldset>
+{{else}}<label class="field" for="{{.ID}}-i">{{template "label" .}}</label>
+{{if eq .Kind "long"}}<textarea id="{{.ID}}-i" name="{{.Name}}" rows="4" aria-describedby="{{.Described}}"{{if .Required}} aria-required="true"{{end}}{{if .Problem}} aria-invalid="true"{{end}}>{{.Text}}</textarea>
+{{else if eq .Kind "dropdown"}}<select id="{{.ID}}-i" name="{{.Name}}" aria-describedby="{{.Described}}"{{if .Required}} aria-required="true"{{end}}{{if .Problem}} aria-invalid="true"{{end}}><option value="">Choose</option>{{range .Choices}}<option value="{{.Value}}"{{if .Checked}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+{{else if eq .Kind "file"}}<input id="{{.ID}}-i" type="file" name="{{.Name}}"{{if .Accept}} accept="{{.Accept}}"{{end}} aria-describedby="{{.Described}}"{{if .Required}} aria-required="true"{{end}}{{if .Problem}} aria-invalid="true"{{end}}>
+<span class="help">{{.FileNote}}</span>
+{{else}}<input id="{{.ID}}-i" type="{{.Input}}" name="{{.Name}}" value="{{.Text}}"{{if .Mode}} inputmode="{{.Mode}}"{{end}}{{if .Auto}} autocomplete="{{.Auto}}"{{end}} aria-describedby="{{.Described}}"{{if .Required}} aria-required="true"{{end}}{{if .Problem}} aria-invalid="true"{{end}}>{{end}}
+{{template "problem" .}}{{end}}
+</div>{{end}}

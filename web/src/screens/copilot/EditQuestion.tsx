@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../../ui/ui'
 import { touchScreen } from './keys'
+import './edit.css'
 
 // EditQuestion is a question being changed: sent, it becomes a new
 // version beside the old one (nothing is overwritten).

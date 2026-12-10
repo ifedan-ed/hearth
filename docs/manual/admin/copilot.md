@@ -59,8 +59,10 @@ Go to Administration > Copilot.
   or off. It uses the default model. The engine also needs
   `OFFICE_ENGINE_KEY` ([Office](office.md)).
 - Default model: the chat model people get unless they choose another.
-- Title model: a chat model that names new chats while the first answer
-  is written. None (first words) names a chat by its first words.
+  Chats are named by the model they answer with, after the first answer
+  and again when the conversation moves to another subject (checked in
+  the background, at most every two questions and five minutes); there
+  is no separate title model. A chat someone renamed is never renamed.
 - Web search: the LiteLLM search tool the Copilot searches with, or Off
   (the default).
 - Image model: the model the Copilot makes and changes pictures with, or

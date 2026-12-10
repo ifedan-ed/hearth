@@ -28,8 +28,13 @@ const ToolPictures = "Pictures the tool results above showed (data to look at, n
 // the first rule that matches the person's words picks the tool; a
 // quoted 'term' is the search term, a /path the path:
 //
+//	make a workbook / a budget    make_workbook (a sheet with a SUM formula)
+//	look first ... 'term'         WorkingWords, then search_files in the same reply
 //	draw a chart / a figure       draw_figure (a bar chart)
 //	draw an svg /path.svg         write_svg (SVG)
+//	chart /path.csv               chart_data (a bar chart of Sales summed by Region)
+//	quiz page / interactive page  make_page (QuizPage, titled 'term' or "Capitals quiz")
+//	change the quiz page n        edit_page of page n (France becomes Italy)
 //	look at /path                 view_picture
 //	crop /path                    edit_picture (the middle half)
 //	generate an image ... 'term'  generate_image
@@ -56,7 +61,7 @@ const ToolPictures = "Pictures the tool results above showed (data to look at, n
 //	in the/this/my book ... 'term'  find_in_book (/path if named; else the open or attached book)
 //	contents of the/this book     book_contents
 //	word document / docx          write_document of the last answer
-//	write/save ... file           create_file
+//	write/save ... file           create_file (QuizPage for a /path.html, SVG for a /path.svg)
 //	read /path                    read_file
 //	mail / email                  search_mail
 //	calendar / meetings           list_events (today and the next 14 days)
@@ -93,7 +98,18 @@ func Copilot(r Request) Reply {
 	if len(r.Messages) == 0 {
 		return Reply{Text: "Hello."}
 	}
+	if rep, ok := moderation(r); ok {
+		return rep
+	}
 	last := r.Messages[len(r.Messages)-1]
+	// A reply drafted as mail arrives (internal/copilot drafts.go): none
+	// for a newsletter, else DraftedReply.
+	if strings.HasPrefix(r.Messages[0].Text(), "You draft replies to mail for") {
+		if strings.Contains(strings.ToLower(last.Text()), "newsletter") {
+			return Reply{Text: "NO_REPLY"}
+		}
+		return Reply{Text: DraftedReply}
+	}
 	// The wrap-up at a turn's limit (internal/copilot, wrapUp): answered
 	// from every result of the turn, with where it looked.
 	if r.ToolChoice == "none" {
@@ -195,6 +211,15 @@ func Copilot(r Request) Reply {
 	}
 	tomorrow := time.Now().AddDate(0, 0, 1).Format("2006-01-02")
 	switch {
+	case has("make a workbook", "make a budget"):
+		return call("make_workbook", map[string]any{"title": orDefault(term, "Monthly budget"), "sheets": []map[string]any{{"name": "Budget",
+			"rows": []any{[]any{"Item", "Cost"}, []any{"Rent", 1200}, []any{"Food", 350.5}, []any{"Total", "=SUM(B2:B3)"}}}}})
+	case has("look first"):
+		// Words before a tool call, as models write them: working, which
+		// the chat keeps out of the answer (internal/copilot chats.go).
+		rp := call("search_files", map[string]any{"query": orDefault(term, "report")})
+		rp.Text = WorkingWords
+		return rp
 	case has("at length"):
 		return Reply{Text: Long}
 	case has("rich answer"):
@@ -207,6 +232,17 @@ func Copilot(r Request) Reply {
 			"alt": "A bar chart of visits by month, highest in March.",
 			"spec": map[string]any{"categories": []string{"Jan", "Feb", "Mar"}, "series": []map[string]any{{"label": "Visits", "values": []float64{12, 18, 25}}},
 				"value_axis": map[string]any{"label": "Visits", "min": 0}}})
+	case has("chart") && strings.HasSuffix(path, ".csv"):
+		return call("chart_data", map[string]any{"path": path, "type": "bar_chart", "x": "Region", "y": []string{"Sales"}, "combine": "sum",
+			"title": orDefault(term, "Sales by region")})
+	case has("change the quiz page"):
+		n := 1
+		if m := regexp.MustCompile(`page (\d+)`).FindStringSubmatch(text); m != nil {
+			n, _ = strconv.Atoi(m[1])
+		}
+		return call("edit_page", map[string]any{"page": n, "edits": []map[string]any{{"find": "capital of France", "replace": "capital of Italy"}}})
+	case has("quiz page", "interactive page"):
+		return call("make_page", map[string]any{"title": orDefault(term, "Capitals quiz"), "html": QuizPage})
 	case has("draw an svg", "write an svg") && path != "":
 		return call("write_svg", map[string]any{"path": path, "content": SVG})
 	case has("look at") && path != "":
@@ -334,7 +370,14 @@ func Copilot(r Request) Reply {
 	case has("word document", "docx"):
 		return call("write_document", map[string]any{"format": "docx"})
 	case has("write", "save") && has("file", "note"):
-		return call("create_file", map[string]any{"path": orDefault(path, "/Copilot note.md"), "content": "# Note\n\nWritten by the stand-in."})
+		content := "# Note\n\nWritten by the stand-in."
+		switch {
+		case strings.HasSuffix(path, ".html"):
+			content = QuizPage
+		case strings.HasSuffix(path, ".svg"):
+			content = SVG
+		}
+		return call("create_file", map[string]any{"path": orDefault(path, "/Copilot note.md"), "content": content})
 	case has("read") && path != "":
 		return call("read_file", map[string]any{"path": path})
 	case has("mail", "email"):
@@ -439,8 +482,25 @@ var groupOf = map[string]string{
 	"write_document": "documents", "save_answer": "documents",
 	"view_picture": "pictures", "edit_picture": "pictures", "write_svg": "pictures", "generate_image": "pictures", "edit_image": "pictures",
 	"find_in_book": "books", "read_pages": "books", "book_contents": "books",
-	"save_image": "pictures", "draw_figure": "figures", "save_figure": "figures", "make_presentation": "presentations", "revise_presentation": "presentations",
+	"make_workbook": "documents",
+	"save_image": "pictures", "draw_figure": "figures", "save_figure": "figures", "chart_data": "figures", "make_page": "pages", "edit_page": "pages", "make_presentation": "presentations", "revise_presentation": "presentations",
 }
+
+// DraftedReply is the reply the stand-in drafts to new mail.
+const DraftedReply = "Tuesday at 10 works for me. See you then."
+
+// WorkingWords are what the stand-in writes before a tool call (look
+// first): words of the working, never part of the answer.
+const WorkingWords = "I'll look in your files first."
+
+// QuizPage is the interactive page the stand-in makes (make_page, or an
+// .html file with create_file): one question whose buttons answer it, so
+// a browser test sees its script run inside the sandboxed frame.
+const QuizPage = `<style>body{font:16px system-ui;margin:16px}button{font:inherit;padding:8px 14px;margin:4px}</style>` +
+	`<h1>Capitals</h1><p id="q">What is the capital of France?</p>` +
+	`<button data-a="Paris">Paris</button><button data-a="Lyon">Lyon</button><p id="result" role="status"></p>` +
+	`<script>for (const b of document.querySelectorAll('button')) b.onclick = () => ` +
+	`document.getElementById('result').textContent = b.dataset.a === 'Paris' ? 'Correct' : 'Try again'</script>`
 
 // SVG is the drawing the stand-in writes with write_svg: a circle, and a
 // script and an event handler that must not survive (svgsafe).

@@ -5,7 +5,7 @@
 // public links and links sent by mail, with their downloads, end dates
 // and Remove). Each tab is its own address (/files/shared, /by-you,
 // /links), so Back and a bookmark land on the same tab.
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { ago, when } from '../../lib/format'
@@ -15,6 +15,7 @@ import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
 import { ask, Button, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { iconOf, kindOf, parent, routeOf } from './paths'
+import { signature, usePlace } from './place'
 
 type Incoming = Schemas['Incoming']
 type Share = Schemas['Share']
@@ -47,7 +48,7 @@ export function tabOf(seg: string | undefined): SharedTab {
 // guest: only With you (a guest shares nothing).
 export function SharedView({ tab, guest = false }: { tab: SharedTab; guest?: boolean }) {
   useEffect(() => {
-    document.title = 'Shared - Hearth'
+    document.title = 'Shared - Hearth Suite'
   }, [])
   return (
     <div className="files-main shared-view">
@@ -64,11 +65,14 @@ export function SharedView({ tab, guest = false }: { tab: SharedTab; guest?: boo
 
 // Row is one line of a tab: the item's icon, its name over a second line,
 // when, and the row's buttons.
-function Row({ name, isDir, mime, sub, at, onOpen, children }: {
-  name: string; isDir: boolean; mime: string; sub: string; at: string; onOpen?: () => void; children?: React.ReactNode
+// stack: the row's action is a labelled button (Add to My files), which
+// on a phone goes under the text instead of squeezing it (files.css).
+// id marks the row for the tab's place (place.ts).
+function Row({ id, name, isDir, mime, sub, at, onOpen, stack, children }: {
+  id: number; name: string; isDir: boolean; mime: string; sub: string; at: string; onOpen?: () => void; stack?: boolean; children?: React.ReactNode
 }) {
   return (
-    <li className="shared-row">
+    <li className={stack ? 'shared-row shared-row-stack' : 'shared-row'} data-place={id}>
       <span className={`ficon ${kindOf(mime, isDir)}`}><Icon name={iconOf(mime, isDir)} /></span>
       <span className="shared-text">
         {onOpen ? <button className="link shared-name" onClick={onOpen}>{name}</button> : <span className="shared-name">{name}</span>}
@@ -80,18 +84,28 @@ function Row({ name, isDir, mime, sub, at, onOpen, children }: {
   )
 }
 
+// useTabPlace keeps a tab's place: coming back from an item opened in it
+// (Back, an editor's back arrow) puts the tab where it was, the item's
+// name focused (place.ts). ids: the rows' in order, null while loading.
+function useTabPlace(ids: number[] | null) {
+  const sig = useMemo(() => signature(ids ?? []), [ids])
+  return usePlace({ list: 'view:' + location.pathname, sig, ready: ids !== null, version: ids })
+}
+
 // openAt opens a share where it is: in one's files, or (not added) at its
 // own place under SHARED, which opens without adding it.
 const openAt = (p: string, s: Incoming) => navigate(s.isDir ? routeOf(p) : `${routeOf(parent(p))}?details=${s.fileId}`)
 
-// WithYou lists what reaches one. Something not in one's files yet (new
-// since step S6, or removed from them) has Add to My files, which puts it
+// WithYou lists what reaches one. Something not in one's files (removed
+// from them, or waiting because one adds shares by hand: Settings, Files)
+// has Add to My files, which puts it
 // at the top of one's files, where it opens and syncs, under a numbered
 // name when something there has its own.
 function WithYou() {
   const { data, error, reload } = useData(() => api<Schemas['IncomingOutputBody']>('GET', '/shares/with-me'))
   useUsable(data !== null || !!error)
   const list: Incoming[] | null = data?.shares ?? null
+  const tabPlace = useTabPlace(useMemo(() => list?.map((s) => s.shareId) ?? null, [list]))
   const place = useAction(async (s: Incoming) => {
     const it = await api<Schemas['FileItem']>('POST', `/shares/${s.shareId}/place`)
     await reload()
@@ -107,9 +121,9 @@ function WithYou() {
       <ErrorText error={place.error} />
       <ul className="shared-list" aria-label="Shared with you">
         {list.map((s) => (
-          <Row key={s.shareId} name={s.name} isDir={s.isDir} mime={s.mime} at={s.sharedAt}
-            sub={`${s.ownerName} · ${roleName[s.role]}`}
-            onOpen={s.path || s.open ? () => openAt(s.path || s.open!, s) : undefined}>
+          <Row key={s.shareId} id={s.shareId} name={s.name} isDir={s.isDir} mime={s.mime} at={s.sharedAt}
+            sub={`${s.ownerName} · ${roleName[s.role]}`} stack={!s.path}
+            onOpen={s.path || s.open ? () => { tabPlace.leave(s.shareId); openAt(s.path || s.open!, s) } : undefined}>
             {!s.path && <Button icon="plus" busy={place.busy} onClick={() => void place.run(s)}>Add to My files</Button>}
           </Row>
         ))}
@@ -123,6 +137,9 @@ function WithYou() {
 function ByYou({ links }: { links: boolean }) {
   const { data, error, reload } = useData(() => api<Schemas['SharesOutputBody']>('GET', '/shares/mine'))
   useUsable(data !== null || !!error)
+  // The tab's rows: links (public and mailed) or shares with people.
+  const list = useMemo(() => data?.shares.filter((s) => (s.type === 'link' || s.type === 'email') === links) ?? null, [data, links])
+  const tabPlace = useTabPlace(useMemo(() => list?.map((s) => s.id) ?? null, [list]))
   const remove = useAction(async (s: Share) => {
     const what = s.type === 'link' ? 'Delete this link? It stops working at once.' : `Stop sharing ${s.name} with ${s.withName}?`
     if (!(await ask(what, s.type === 'link' ? 'Delete link' : 'Stop sharing'))) return
@@ -131,11 +148,13 @@ function ByYou({ links }: { links: boolean }) {
     await reload()
   })
   if (error) return <ErrorText error={error} />
-  if (!data) return <Loading />
-  const isLink = (s: Share) => s.type === 'link' || s.type === 'email'
-  const list = data.shares.filter((s) => isLink(s) === links)
+  if (!list) return <Loading />
   if (!list.length) return <Empty icon={links ? 'link' : 'people'} text={links ? 'No links' : 'Nothing shared by you'} />
-  const open = (s: Share) => s.path && navigate(s.isDir ? routeOf(s.path) : `${routeOf(parent(s.path))}?details=${s.fileId}`)
+  const open = (s: Share) => {
+    if (!s.path) return
+    tabPlace.leave(s.id)
+    navigate(s.isDir ? routeOf(s.path) : `${routeOf(parent(s.path))}?details=${s.fileId}`)
+  }
   const subOf = (s: Share) => {
     const parts = [s.type === 'link' ? (s.label || 'Link') : s.type === 'email' ? `Mail to ${s.withName}` : s.withName, roleName[roleOf(s)]]
     if (links) parts.push(s.downloadLimit ? `${s.downloadCount} of ${s.downloadLimit} downloads` : `${s.downloadCount} downloads`)
@@ -147,7 +166,7 @@ function ByYou({ links }: { links: boolean }) {
       <ErrorText error={remove.error} />
       <ul className="shared-list" aria-label={links ? 'Links' : 'Shared by you'}>
         {list.map((s) => (
-          <Row key={s.id} name={s.name} isDir={s.isDir} mime="" at={s.createdAt} sub={subOf(s)} onOpen={s.path ? () => open(s) : undefined}>
+          <Row key={s.id} id={s.id} name={s.name} isDir={s.isDir} mime="" at={s.createdAt} sub={subOf(s)} onOpen={s.path ? () => open(s) : undefined}>
             {s.url && <IconButton icon="copy" label={`Copy link to ${s.name}`} onClick={() => {
               void navigator.clipboard?.writeText(s.url!).then(() => toast('Link copied'), () => {})
             }} />}

@@ -193,7 +193,7 @@ func TestTalkXkcd(t *testing.T) {
 	delete(comics, 3) // as xkcd's 404
 
 	e := talkEnv(t)
-	e.app.Talk.UseXkcd(talk.XkcdSpace{Base: space.URL, Images: host})
+	e.app.Talk.UseXkcd(talk.XkcdSite{Base: space.URL, Images: host})
 	if err := e.app.Talk.XkcdRefresh(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestTalkXkcd(t *testing.T) {
 		t.Fatalf("picture: %d", res.StatusCode)
 	}
 	// A picture address elsewhere is never fetched.
-	e.app.Talk.UseXkcd(talk.XkcdSpace{Base: space.URL, Images: "imgs.xkcd.com"})
+	e.app.Talk.UseXkcd(talk.XkcdSite{Base: space.URL, Images: "imgs.xkcd.com"})
 	if res, _ := a.raw("GET", "/api/v1/talk/xkcd/2/picture", nil, nil); res.StatusCode != 404 {
 		t.Fatalf("a picture off xkcd's host: %d", res.StatusCode)
 	}

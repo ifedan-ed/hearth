@@ -1,0 +1,65 @@
+/* Administration, Mailboxes: Hearth Mail's domains, mailboxes, groups and
+   lists (screens/admin/mail). The shared list, tabs, chips and dialog
+   styles do most of it; here only what these screens add. */
+
+/* The domain picker keeps to its content beside the filter; on a phone
+   the toolbar wraps and each takes the row. */
+.mailadm-toolbar > select { max-width: 280px; min-width: 0; }
+@media (max-width: 720px) {
+  .mailadm-toolbar > select { max-width: none; flex-basis: 100%; }
+}
+
+/* The server's console: a link, at the foot of Domains. */
+.mailadm-console { align-self: flex-start; }
+
+/* A domain's state: names and values in two columns. */
+.mailadm-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+.mailadm-facts dt { color: var(--muted); }
+.mailadm-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+.mailadm-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.mailadm-section-head h3 { margin: 0; font-size: var(--font-size-400); font-weight: 600; }
+
+/* DNS records: the type and name over the value, which wraps anywhere
+   (a DKIM key is one long word) and is copied with its button. */
+.mailadm-records { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.mailadm-records li { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mailadm-record-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mailadm-record-name { font-weight: 500; overflow-wrap: anywhere; min-width: 0; }
+.mailadm-records .copy code { font-family: var(--font-mono); font-size: var(--font-size-200); }
+
+/* An address's local part with its domain after it. */
+.mailadm-address { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mailadm-address input { flex: 1; min-width: 0; }
+.mailadm-address span { overflow-wrap: anywhere; min-width: 0; }
+
+/* A list of addresses as chips, the field to add one under them. */
+.mailadm-chips .chips { margin-bottom: 4px; }
+.mailadm-chips .chip { overflow-wrap: anywhere; max-width: 100%; }
+.mailadm-add { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.mailadm-add input { flex: 1; min-width: 0; }
+
+.mailadm-use { margin: 0; font-size: var(--font-size-300); }
+.mailadm-provider { flex-wrap: wrap; }
+
+/* Members: a long switch label wraps beside its switch, never pushing
+   the switch onto a line of its own on a phone. */
+.mailadm-members .setting { flex-wrap: nowrap; }
+.mailadm-members .setting-label { flex: 1 1 auto; min-width: 0; }
+
+/* Published records named at a removal, after a switch to manual and on
+   a removal that failed: type and name over the value, no copy buttons. */
+.mailadm-h3 { margin: 0; font-size: var(--font-size-400); font-weight: 600; }
+.mailadm-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mailadm-rows li { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mailadm-rows code { font-family: var(--font-mono); font-size: var(--font-size-200); color: var(--muted); overflow-wrap: anywhere; }
+
+/* Removed domains' records still in DNS: one block each. */
+.mailadm-removals { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.mailadm-removals > li { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; min-width: 0; }
+.mailadm-removal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.mailadm-removal-head .list-title { overflow-wrap: anywhere; min-width: 0; }
+.mailadm-removal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* The sentence above the mailboxes that have no Hearth account. */
+.mailadm-unowned { margin: 0; color: var(--muted); }

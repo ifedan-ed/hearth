@@ -98,6 +98,11 @@ func newWorld(t *testing.T) *world {
 			file = "efetch.xml"
 		case strings.HasSuffix(r.URL.Path, "/esearch.fcgi"):
 			file = "esearch.json"
+			if strings.Contains(q.Get("term"), "rheumatik") {
+				file = "esearch-empty.json"
+			}
+		case strings.HasSuffix(r.URL.Path, "/espell.fcgi"):
+			file = "espell.xml"
 		case strings.HasSuffix(r.URL.Path, "/esummary.fcgi"):
 			file = "esummary.json"
 		case strings.HasPrefix(r.URL.Path, "/idconv"):
@@ -242,7 +247,7 @@ func TestRecordsNotesSearchAndTrash(t *testing.T) {
 	if err := w.s.Apply(ctx, g, Batch{IDs: []int64{r.ID}, AddTo: sub.ID, AddTags: []string{"chapter two"}}); err != nil {
 		t.Fatal(err)
 	}
-	if rows, _ := w.s.List(ctx, g, ListQuery{Collection: sub.ID}); len(rows) != 1 || rows[0].Tags[0] != "chapter two" {
+	if rows, _ := w.s.List(ctx, g, ListQuery{Collections: []int64{sub.ID}}); len(rows) != 1 || rows[0].Tags[0] != "chapter two" {
 		t.Fatalf("in the collection %+v", rows)
 	}
 	if err := w.s.Apply(ctx, w.teamLib, Batch{IDs: []int64{r.ID}, AddTo: sub.ID}); err == nil {
@@ -323,7 +328,7 @@ func TestIdentifiersAndPubMed(t *testing.T) {
 	b2 := base
 	b2.Title = "A Randomised Trial of Penicillin Prophylaxis."
 	b, _ := w.s.Create(ctx, w.dan, g, NewRecord{CSL: b2})
-	groups, err := w.s.Duplicates(ctx, g)
+	groups, err := w.s.Duplicates(ctx, g, DuplicateQuery{})
 	if err != nil || len(groups) != 1 || groups[0].Reason != "title" || groups[0].IDs[0] != a.ID || groups[0].IDs[1] != b.ID {
 		t.Fatalf("groups %+v %v", groups, err)
 	}

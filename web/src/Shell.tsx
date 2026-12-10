@@ -1,23 +1,26 @@
 // The signed-in frame around every screen: the header (shell/Header.tsx),
-// the password prompt that security changes ask for, the live event
+// the confirmation that security changes ask for (shell/ConfirmPassword.tsx,
+// loaded when asked), the live event
 // stream, and the open module's screen. Which screens, settings,
 // search providers and widgets exist is the module registry's
 // (modules/index.ts); nothing here names an app.
-import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
-import { api, ApiError, setHooks, type Boot } from './api/client'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { api, setHooks, type Boot } from './api/client'
 import { forgetDeviceKeys } from './lib/devicekeys'
 import { connect, disconnect, on } from './lib/events'
+import { followInApp } from './lib/mailtoLinks'
 import { Link, navigate, usePath } from './lib/router'
 import { registry } from './modules'
 import { setMailRoute, setScheduleRoute } from './people/routes'
 import { setUnreadTitle, startMailNotifications } from './shell/mailNotify'
+import { Guard } from './shell/Guard'
 import { Header } from './shell/Header'
 import { RegistryContext } from './shell/registry'
 import { ScannerBanner } from './shell/ScannerBanner'
 import { useBackCloses } from './lib/viewport'
 import { inApp } from './lib/inApp'
 import { Icon } from './ui/icons'
-import { Asker, Button, Dialog, ErrorText, Field, Loading, Toasts } from './ui/ui'
+import { Asker, Loading, Toasts } from './ui/ui'
 
 // A person card's "Schedule a meeting" opens the calendar's new event
 // with them invited (screens/calendar/Calendar.tsx reads the address).
@@ -33,6 +36,9 @@ const Due = lazy(() => import('./screens/security/Due'))
 // An organisation's idle limit signs out after a warning
 // (shell/IdleWatch.tsx), fetched only when one applies.
 const IdleWatch = lazy(() => import('./shell/IdleWatch'))
+// The confirmation security changes ask for (shell/ConfirmPassword.tsx),
+// fetched when one is asked for: most visits never see it.
+const ConfirmPassword = lazy(() => import('./shell/ConfirmPassword'))
 
 export function Shell({ boot, setBoot }: ShellProps) {
   const path = usePath()
@@ -42,6 +48,9 @@ export function Shell({ boot, setBoot }: ShellProps) {
   const [mailUnread, setMailUnread] = useState(boot.mailUnread ?? 0)
   useEffect(() => setUnreadTitle(mailUnread), [mailUnread])
   const [confirming, setConfirming] = useState<((ok: boolean) => void) | null>(null)
+  // mailto: links on every screen open Mail's composer, when the person
+  // has Mail (lib/mailtoLinks.ts); without it the browser does as usual.
+  useEffect(() => (registry.moduleFor('/mail', boot) ? followInApp() : undefined), [])
   useEffect(() => {
     setHooks({
       confirm: () => new Promise<boolean>((resolve) => setConfirming(() => resolve)),
@@ -52,6 +61,9 @@ export function Shell({ boot, setBoot }: ShellProps) {
     // parallel with its code (shell/modules.ts, lazyScreen); fetching them
     // ahead here only added a request to every dashboard.
     const stopMail = startMailNotifications(setMailUnread)
+    // A reload during a Talk call comes back into it (talk/call/resume.ts):
+    // only a tab that remembers one loads the call's small chunk.
+    if (sessionStorage.getItem('hearth.call')) void import('./screens/talk/call').then((m) => m.resume())
     const offs = [
       on('hello', (d) => setUnread(d.unread ?? 0)),
       on('notification', () => setUnread((n) => n + 1)),
@@ -80,6 +92,10 @@ export function Shell({ boot, setBoot }: ShellProps) {
     const out = await api<{ next?: string }>('POST', '/auth/signout').catch(() => null)
     disconnect()
     forgetDeviceKeys()
+    // The sign-in page must not sign this tab straight back in with the
+    // computer's Kerberos ticket (screens/signin/flow.ts, signedOutKey;
+    // the name is written out so this page does not load that chunk).
+    try { sessionStorage.setItem('hearth.signed-out', '1') } catch { /* no storage: the page then may try */ }
     location.assign(out?.next || '/')
   }
 
@@ -121,22 +137,28 @@ export function Shell({ boot, setBoot }: ShellProps) {
       {/* In a native app's web view the app draws the frame (lib/inApp.ts). */}
       {!inApp && <Header boot={boot} current={mod} unread={unread} setUnread={setUnread} signOut={signOut} mailUnread={mailUnread}
         panel={minimised ? null : panel} setPanel={setPanel} />}
-      <div className="shell-body"><Suspense fallback={<Loading />}>{screen}</Suspense></div>
+      {/* A screen that fails says so in its place; the header stays (shell/Guard.tsx). */}
+      <div className="shell-body"><Guard at={path}><Suspense fallback={<Loading />}>{screen}</Suspense></Guard></div>
       {Panel && open && (
         <aside className="side-panel" aria-label={open.label} data-surface="panel" data-minimised={minimised || undefined} inert={minimised}>
-          <Panel boot={boot} path={path} onClose={() => setPanel(null)} minimise={() => setMinimised(true)} />
+          <Guard at={open.id}><Panel boot={boot} path={path} onClose={() => setPanel(null)} minimise={() => setMinimised(true)} /></Guard>
         </aside>
       )}
-      <ConfirmPassword
-        sso={boot.sso?.name}
-        noPassword={!!boot.user!.noPassword}
-        open={confirming !== null}
-        done={(ok, b) => {
-          if (b) setBoot(b)
-          confirming?.(ok)
-          setConfirming(null)
-        }}
-      />
+      {confirming !== null && (
+        <Suspense fallback={null}>
+          <ConfirmPassword
+            sso={boot.sso?.name}
+            kerberos={!!boot.kerberos}
+            noPassword={!!boot.user!.noPassword}
+            open
+            done={(ok, b) => {
+              if (b) setBoot(b)
+              confirming?.(ok)
+              setConfirming(null)
+            }}
+          />
+        </Suspense>
+      )}
       <Toasts />
       <Asker />
       {boot.user!.isAdmin && <ScannerBanner />}
@@ -147,50 +169,3 @@ export function Shell({ boot, setBoot }: ShellProps) {
   )
 }
 
-// ConfirmPassword is asked before security changes when the last
-// confirmation is too old (the API answers confirm_required). Signed in
-// through the organisation's provider (sso), the person may confirm by
-// signing in there again, in a window of its own that reports back
-// (App.tsx, /signin/sso/done); an account without a password of its own
-// confirms only so.
-function ConfirmPassword({ open, done, sso, noPassword }: { open: boolean; done: (ok: boolean, b?: Boot) => void; sso?: string; noPassword: boolean }) {
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState<unknown>(null)
-  const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    if (!open || !sso) return
-    const heard = (e: MessageEvent) => {
-      if (e.origin !== location.origin || typeof e.data?.hearthSSO !== 'boolean') return
-      void api<Boot>('GET', '/auth/me').then((b) => b.confirmed && done(true, b), setError)
-    }
-    addEventListener('message', heard)
-    return () => removeEventListener('message', heard)
-  }, [open, sso, done])
-  const viaSSO = () => window.open('/api/v1/auth/sso/start?confirm=1', 'hearth-sso', 'popup,width=520,height=680')
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    setBusy(true)
-    try {
-      const b = await api<Boot>('POST', '/auth/confirm', { password })
-      setPassword('')
-      setError(null)
-      done(true, b)
-    } catch (err) {
-      setError(err instanceof ApiError ? err : null)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <Dialog open={open} title={noPassword ? "Confirm it's you" : "Confirm your password"} onClose={() => { setPassword(''); setError(null); done(false) }}>
-      <form onSubmit={submit} className="stack">
-        {!noPassword && <Field label="Password" type="password" autoComplete="current-password" required autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />}
-        <ErrorText error={error} />
-        <div className="actions">
-          {sso && <Button kind={noPassword ? 'primary' : undefined} type="button" onClick={viaSSO}>{`Confirm with ${sso}`}</Button>}
-          {!noPassword && <Button kind="primary" type="submit" busy={busy}>Confirm</Button>}
-        </div>
-      </form>
-    </Dialog>
-  )
-}

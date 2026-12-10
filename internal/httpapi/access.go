@@ -56,6 +56,12 @@ type Access struct {
 	// stream); every other operation outside the sync API refuses one
 	// (syncaccess.go).
 	syncScope bool
+	// syncDesktopRelease: a sync token may open this operation too, read
+	// only, when the path's {platform} is a desktop platform or its
+	// {path} lies in a desktop platform's folder (desktopRelease): the
+	// desktop app's sync service, which holds no session, updates the
+	// app through it.
+	syncDesktopRelease bool
 	// hello and register refine the sync levels (syncaccess.go).
 	hello, register bool
 	// talkRoom: the {room} in the path is a Talk room the person is a
@@ -106,6 +112,9 @@ const (
 	// (syncaccess.go): no cookies, a version header, the device.
 	levelSyncOpen
 	levelSync
+	// levelMailConsoleGate: the mail console's gate cookie, for the
+	// reverse proxy's forward_auth (mailconsole.go).
+	levelMailConsoleGate
 )
 
 // The access levels operations use.
@@ -124,6 +133,10 @@ var (
 	// BrowserOrSync: Browser, or a sync device's token (the event stream,
 	// which then carries only the files events and pings).
 	BrowserOrSync = Access{name: "browser-or-sync", level: levelUser, browser: true, syncScope: true}
+	// DeviceOrDesktopSync: Device, or a sync device's token for the
+	// desktop platforms' release manifest and files only (the in-app
+	// updater of the desktop app; syncDesktopRelease).
+	DeviceOrDesktopSync = Access{name: "device-or-desktop-sync", level: levelUser, syncDesktopRelease: true}
 	// Member: a signed-in browser, not a guest.
 	Member = Access{name: "member", level: levelUser, browser: true, members: true}
 	// Fresh: a signed-in browser whose password was confirmed recently.
@@ -281,17 +294,17 @@ func (s *Server) accessMiddleware(ctx huma.Context, next func(huma.Context)) {
 		return
 	}
 	// A changing request must come from Hearth's own pages. Browsers send
-	// Origin on every such request; a request from another space is
+	// Origin on every such request; a request from another site is
 	// refused whatever it carries. No Origin at all is a non-browser
 	// client, which has no ambient cookie to abuse... unless it sends one,
 	// and then the CSRF token below is still required.
 	if unsafeMethod(ctx.Method()) {
 		if o := ctx.Header("Origin"); o != "" && o != s.cfg.Origin() {
-			s.writeErr(ctx, errCrossSpace)
+			s.writeErr(ctx, errCrossSite)
 			return
 		}
-		if ctx.Header("Sec-Fetch-Space") == "cross-site" {
-			s.writeErr(ctx, errCrossSpace)
+		if ctx.Header("Sec-Fetch-Site") == "cross-site" {
+			s.writeErr(ctx, errCrossSite)
 			return
 		}
 	}
@@ -308,6 +321,9 @@ func (s *Server) accessMiddleware(ctx huma.Context, next func(huma.Context)) {
 	case levelSyncOpen, levelSync:
 		s.syncAccess(ctx, a, next)
 		return
+	case levelMailConsoleGate:
+		s.mailConsoleGateAccess(ctx, next)
+		return
 	case levelEngine:
 		presented, _ := strings.CutPrefix(ctx.Header("Authorization"), "Bearer ")
 		if s.office == nil || !s.office.EngineKeyOK(presented) {
@@ -320,8 +336,9 @@ func (s *Server) accessMiddleware(ctx huma.Context, next func(huma.Context)) {
 
 	if token, ok := strings.CutPrefix(ctx.Header("Authorization"), "Bearer "); ok && auth.IsSyncToken(token) {
 		// A sync device's token: only the sync API and what syncScope
-		// allows; it never has a session or a CSRF token.
-		if !a.syncScope {
+		// or syncDesktopRelease allows; it never has a session or a CSRF
+		// token.
+		if !a.syncScope && !(a.syncDesktopRelease && !unsafeMethod(ctx.Method()) && desktopRelease(ctx)) {
 			s.writeErr(ctx, errSyncToken)
 			return
 		}
@@ -340,9 +357,9 @@ func (s *Server) accessMiddleware(ctx huma.Context, next func(huma.Context)) {
 	}
 	// The CSRF token guards the cookie, which a browser sends by itself; a
 	// Bearer token is only ever sent by the app's own code, so a page on
-	// another space cannot make a request carry it.
+	// another site cannot make a request carry it.
 	if sess != nil && !bearer && unsafeMethod(ctx.Method()) {
-		// The session's own token, which a page on another space cannot read.
+		// The session's own token, which a page on another site cannot read.
 		if subtle.ConstantTimeCompare([]byte(ctx.Header("X-CSRF-Token")), []byte(sess.CSRF)) != 1 {
 			s.writeErr(ctx, errCSRF)
 			return
@@ -588,16 +605,24 @@ func (s *Server) requestSession(ctx huma.Context) (*session.Session, bool, error
 }
 
 var (
-	errCrossSpace = fault.New(403, "cross_space", "Request refused")
-	errCSRF       = fault.New(403, "csrf", "Reload the page and try again")
-	errConfirm    = fault.New(403, "confirm_required", "Confirm your password")
+	errCrossSite = fault.New(403, "cross_site", "Request refused")
+	errCSRF      = fault.New(403, "csrf", "Reload the page and try again")
+	errConfirm   = fault.New(403, "confirm_required", "Confirm your password")
 )
 
 // resolve finds the signed-in account: a full browser session, or (where
 // the operation allows devices) an app password sent as HTTP Basic.
 func (s *Server) resolve(ctx huma.Context, sess *session.Session, a Access) (*Principal, error) {
 	if sess != nil && sess.State == session.Full {
-		row, err := s.users.Row(ctx.Context(), sess.UserID)
+		// The account from memory (internal/users, cache.go), changes to
+		// it heard by every instance within a notification's time; an
+		// admin's operation reads it fresh, so admin rights taken away
+		// stop the very next one on every instance.
+		rowOf := s.users.Row
+		if a.level == levelAdmin {
+			rowOf = s.users.FreshRow
+		}
+		row, err := rowOf(ctx.Context(), sess.UserID)
 		if err != nil {
 			return nil, err
 		}
@@ -616,7 +641,7 @@ func (s *Server) resolve(ctx huma.Context, sess *session.Session, a Access) (*Pr
 		if !ok {
 			return nil, fault.Unauthorized
 		}
-		row, apID, err := s.auth.AppPasswordUser(ctx.Context(), clientOf(ctx.Context()), user, secret)
+		row, apID, err := s.auth.AppPasswordUser(ctx.Context(), clientOf(ctx.Context()), user, secret, auth.UseFiles)
 		if err != nil {
 			return nil, err
 		}

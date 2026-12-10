@@ -143,10 +143,11 @@ the restored database no longer knows. Nothing is deleted on either side
 by this.
 
 Hearth notices by comparing the database with the value in
-`SYNC_LINEAGE_DIR`.
+`SYNC_LINEAGE_DIR` (or, on Kubernetes, the ConfigMap
+`SYNC_RESTORE_GUARD_CONFIGMAP`).
 
 > Warning: If you restored the database by hand and also copied an old
-> `SYNC_LINEAGE_DIR` back, Hearth cannot tell. Run `hearth sync
+> `SYNC_LINEAGE_DIR` back (or restored the ConfigMap), Hearth cannot tell. Run `hearth sync
 > new-epoch` yourself, and never back up or restore that folder.
 
 To see the sync feed's storages and the files still waiting for a
@@ -155,6 +156,26 @@ content hash, run:
 ```sh
 docker compose exec -T hearth /hearth sync status
 ```
+
+## A file or folder answers "not finished yet"
+
+A file operation that stopped half way (the server died, the storage
+failed, or someone changed the files on the disk in the middle of it) is
+finished by Hearth within a minute. While it cannot be, its file or
+folder answers 503 and the log names `hearth sync intents`. To see those
+operations and why they stopped, run:
+
+```sh
+docker compose exec -T hearth /hearth sync intents
+```
+
+- If something stands in its way (for example a folder made by hand where
+  the operation was moving from), take it away, then finish it:
+  `hearth sync settle --intent ID`.
+- To give the operation up instead, first put the files back where
+  Hearth's records say they are (the `from` or `full` path in its body,
+  inside the storage folder), then run
+  `hearth sync settle --intent ID --drop`.
 
 ## Background work is slow or stuck
 

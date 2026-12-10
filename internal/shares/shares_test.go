@@ -53,6 +53,15 @@ type env struct {
 	pool  *pgxpool.Pool
 }
 
+// byHand has u add received shares to their files by hand (Settings,
+// Files): each waits under Shared until Add to My files.
+func (e *env) byHand(u files.User) {
+	e.t.Helper()
+	if _, err := e.sh.SetSettings(e.ctx, u, shares.ShareSettings{AddManually: true}); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 func newEnv(t *testing.T, mailOn bool) *env {
 	pool := testenv.Postgres(t)
 	kv := testenv.Valkey(t)
@@ -108,8 +117,9 @@ func (e *env) read(u files.User, p string) (string, error) {
 
 func perm(p files.Perm) *files.Perm { return &p }
 
-// place is the recipient's Add to My files (step S6: a new share is
-// listed under Shared until they add it).
+// place is the recipient's Add to My files: for a share placed at once
+// it answers where the share already is, for one waiting (byHand) it
+// adds it.
 func (e *env) place(u files.User, shareID int64) {
 	e.t.Helper()
 	if _, err := e.files.PlaceShare(e.ctx, u, shareID); err != nil {
@@ -338,7 +348,7 @@ func TestDownloadLimitAndDropFolder(t *testing.T) {
 	if _, _, err := e.files.Read(e.ctx, link.User, "/secret.txt", 0, -1); !errors.Is(err, files.ErrForbidden) {
 		t.Fatalf("drop read: %v", err)
 	}
-	name, err := e.sh.DropName(e.ctx, link, "secret.txt")
+	name, err := e.sh.DropName(e.ctx, link, "/", "secret.txt")
 	if err != nil || name != "/secret (2).txt" {
 		t.Fatalf("drop name %q %v", name, err)
 	}
@@ -363,11 +373,14 @@ func TestMailShares(t *testing.T) {
 	on := newEnv(t, true)
 	dan = on.user("dan", "user")
 	on.write(dan, "/m.txt", "m")
-	s, err := on.sh.Create(on.ctx, dan, shares.Request{Path: "/m.txt", Type: shares.TypeEmail, WithText: "Ann <Ann@Hospital.org>", Password: str("pw")})
+	// The password is long and odd enough that the link's random token
+	// cannot hold it: with "pw" a token that happened to contain it
+	// failed the check below (GitHub run 46977921720).
+	s, err := on.sh.Create(on.ctx, dan, shares.Request{Path: "/m.txt", Type: shares.TypeEmail, WithText: "Ann <Ann@Hospital.org>", Password: str("Quartz-Lantern-58")})
 	if err != nil || s.With != "ann@hospital.org" {
 		t.Fatalf("mail share: %+v %v", s, err)
 	}
-	if len(on.mail.sent) != 1 || !strings.Contains(on.mail.sent[0].Text, s.URL) || strings.Contains(on.mail.sent[0].Text, "pw") {
+	if len(on.mail.sent) != 1 || !strings.Contains(on.mail.sent[0].Text, s.URL) || strings.Contains(on.mail.sent[0].Text, "Quartz-Lantern-58") {
 		t.Fatalf("mail: %+v", on.mail.sent)
 	}
 	if _, err := on.sh.Create(on.ctx, dan, shares.Request{Path: "/m.txt", Type: shares.TypeEmail, WithText: "not an address"}); err == nil {

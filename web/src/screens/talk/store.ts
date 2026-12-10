@@ -15,6 +15,14 @@
 // sequence number says whether it is on, so pages arriving in any order
 // (a newer page first, then older ones) fold to the same state.
 //
+// Deletions are messages too (kind 3, naming the sender's own message by
+// its ref; the server keeps the message and refuses a deletion of anyone
+// else's): the message named leaves the room and its thread, at once on
+// the sender's device and by the stream on every other. Pages load newest
+// first, so a deletion can come before the message it names: each room's
+// deletions are kept (removed) and every page loaded after is cleared of
+// what they name.
+//
 // Threads (docs/plans/talk.md, "Threads and send later"): a reply in a
 // thread is a written message whose ref names its root. The chat's pages
 // leave replies out; the root carries its thread's count (thread), and a
@@ -31,6 +39,7 @@ import { on } from '../../lib/events'
 import { takePrf } from '../../lib/prf'
 import { call, csrf, TalkCryptError } from './crypt'
 import { mediaKind, type Rich } from './media/types'
+import { pollOf, type PollData } from './bots/poll'
 import type { Opened, Payload } from './worker'
 
 type RoomView = Schemas['TalkRoomView']
@@ -55,6 +64,17 @@ export type Msg = {
   // device of the member who asked (shown as the Copilot's, asked by
   // them); notice: a line about the room ("copilot", with on).
   bot?: string
+  // botName: the name of what the server wrote it as (a bot, the
+  // Copilot in a Standard room; sender 0); from: the writer's name when no
+  // member wrote it (a guest, someone in an imported chat); guest: a
+  // guest by link wrote it; refused: the Copilot could not answer.
+  botName?: string
+  from?: string
+  guest?: boolean
+  refused?: boolean
+  // poll: a /poll's question and options, voted on by reactions
+  // (bots/poll.ts).
+  poll?: PollData
   notice?: string
   on?: boolean
   // rich: a GIF, a sealed picture or a comic (media/types.ts).
@@ -83,9 +103,11 @@ export type Room = RoomView & { preview: string; previewMine: boolean; typing: n
 // Reaction is one emoji on a message and who gave it, in the order given.
 export type Reaction = { emoji: string; users: number[] }
 
-// KIND_MESSAGE is a written message, KIND_REACTION a reaction
-// (docs/talk-format.md); only written messages are listed.
+// KIND_MESSAGE is a written message, KIND_DELETE a deletion of one,
+// KIND_REACTION a reaction (docs/talk-format.md); only written messages
+// are listed.
 const KIND_MESSAGE = 1
+export const KIND_DELETE = 3
 const KIND_REACTION = 4
 const KIND_NOTICE = 5
 
@@ -112,6 +134,9 @@ type State = {
 const listeners = new Set<() => void>()
 let state: State = { status: 'idle', me: 0, rooms: [], calls: false, version: 0 }
 const roomStates = new Map<number, RoomState>()
+// endedCalls: calls known to be over; a later word of one as going on is
+// an older state (applyCall).
+const endedCalls = new Set<number>()
 const typingTimers = new Map<string, ReturnType<typeof setTimeout>>()
 let keysTo = 0
 let opened: number | null = null
@@ -130,7 +155,7 @@ function setState(p: Partial<State>) {
   emit()
 }
 
-function roomState(id: number): RoomState {
+export function roomState(id: number): RoomState {
   let r = roomStates.get(id)
   if (!r) {
     r = { messages: [], reacts: new Map(), more: true, loading: false, version: 0, minSeq: 0, maxSeq: 0, calls: new Map() }
@@ -139,7 +164,7 @@ function roomState(id: number): RoomState {
   return r
 }
 
-function setRoom(id: number, p: Partial<RoomState>) {
+export function setRoom(id: number, p: Partial<RoomState>) {
   roomStates.set(id, { ...roomState(id), ...p, version: roomState(id).version + 1 })
   emit()
 }
@@ -169,7 +194,16 @@ function toMsg(w: { seq: number; sender: number; at: string; kind: number; threa
   if (w.thread) m.thread = w.thread
   if (p?.title) m.title = p.title
   if (p?.reply && typeof p.reply.seq === 'number') m.reply = { seq: p.reply.seq, from: String(p.reply.from ?? ''), text: String(p.reply.text ?? '') }
-  if (p?.bot === 'copilot') m.bot = 'copilot'
+  if (typeof p?.bot === 'string') m.bot = p.bot
+  // A name in the payload counts only on a message no member sent (the
+  // server's: a bot, a guest); a member is named by their account.
+  if (w.sender <= 0) {
+    if (typeof p?.botName === 'string') m.botName = p.botName
+    if (typeof p?.from === 'string') m.from = p.from
+    if (p?.guest === true) m.guest = true
+  }
+  if (p?.failed === true && m.bot) m.refused = true
+  if (w.sender === 0 && p?.poll) m.poll = pollOf(p.poll)
   if (p && (p.gif || p.pic || p.file || p.voice || p.card)) m.rich = richOf(p)
   if (w.kind === KIND_NOTICE && p?.notice) {
     m.notice = p.notice
@@ -186,12 +220,16 @@ export const richOf = (p: Rich): Rich => ({ gif: p.gif, pic: p.pic, xkcd: p.xkcd
 // reactions to fold, and the range of sequence numbers they cover.
 // replies: written messages in a thread (the chat's pages have none; a
 // thread's page and the stream do).
-type Batch = { msgs: Msg[]; replies: Msg[]; reactions: Array<{ seq: number; sender: number; ref: number; emoji: string; on: boolean }>; min: number; max: number }
+// deletes: the deletions, each with the message it names and its sender.
+type Batch = {
+  msgs: Msg[]; replies: Msg[]; reactions: Array<{ seq: number; sender: number; ref: number; emoji: string; on: boolean }>
+  deletes: Array<{ sender: number; ref: number }>; min: number; max: number
+}
 
 type WireLike = { seq: number; sender: number; at: string; kind: number; ref?: number; thread?: Thread }
 
 function batch(ws: WireLike[], os: Array<Opened | undefined>): Batch {
-  const out: Batch = { msgs: [], replies: [], reactions: [], min: 0, max: 0 }
+  const out: Batch = { msgs: [], replies: [], reactions: [], deletes: [], min: 0, max: 0 }
   ws.forEach((w, i) => {
     const o = os[i]
     if (w.seq) {
@@ -202,6 +240,10 @@ function batch(ws: WireLike[], os: Array<Opened | undefined>): Batch {
       // A reaction that did not open, or names no emoji, changes nothing.
       const emoji = o?.ok ? o.payload?.emoji : undefined
       if (emoji && o!.ref > 0) out.reactions.push({ seq: w.seq, sender: w.sender, ref: o!.ref, emoji, on: o!.payload?.on !== false })
+    } else if (w.kind === KIND_DELETE) {
+      // The message it names is read from the opened (signed, in an
+      // Encrypted room) header; one that did not open removes nothing.
+      if (o?.ok && o.ref > 0) out.deletes.push({ sender: w.sender, ref: o.ref })
     } else if (w.kind === KIND_MESSAGE || w.kind === KIND_NOTICE) {
       // A call's new key is no line of its own.
       const m = toMsg(w, o)
@@ -218,7 +260,7 @@ const given = new Map<number, Map<number, Map<string, Map<number, { seq: number;
 
 // fold applies reactions to a room's reacts, making a new array only for
 // the messages they change (their rows redraw; the others keep theirs).
-function fold(id: number, reactions: Batch['reactions'], into: Map<number, Reaction[]>): Map<number, Reaction[]> {
+export function fold(id: number, reactions: Batch['reactions'], into: Map<number, Reaction[]>): Map<number, Reaction[]> {
   if (!reactions.length) return into
   let room = given.get(id)
   if (!room) given.set(id, (room = new Map()))
@@ -249,9 +291,52 @@ function fold(id: number, reactions: Batch['reactions'], into: Map<number, React
   return out
 }
 
+// removed: each room's deletions known, by the message named, to the
+// person who deleted it (only a message of theirs is taken away; the
+// server refuses any other, and the device checks it again here).
+const removed = new Map<number, Map<number, number>>()
+
+// kept is msgs without the ones deleted; the same array when none is.
+function kept(id: number, msgs: Msg[]): Msg[] {
+  const r = removed.get(id)
+  if (!r?.size || !msgs.some((m) => m.seq && r.get(m.seq) === m.sender)) return msgs
+  return msgs.filter((m) => !m.seq || r.get(m.seq) !== m.sender)
+}
+
+// applyDeletes keeps a room's deletions and takes the messages they name
+// out of the room and its loaded threads.
+export function applyDeletes(id: number, ds: Batch['deletes']) {
+  if (!ds.length) return
+  let r = removed.get(id)
+  if (!r) removed.set(id, (r = new Map()))
+  for (const d of ds) r.set(d.ref, d.sender)
+  const rs = roomStates.get(id)
+  if (rs) {
+    const ms = kept(id, rs.messages)
+    if (ms !== rs.messages) setRoom(id, { messages: ms })
+  }
+  for (const [k, t] of threadStates) {
+    const [room, root] = k.split('/').map(Number)
+    if (room !== id) continue
+    const ms = kept(id, t.messages)
+    if (ms !== t.messages) setThread(id, root, { messages: ms })
+    // The thread's own message deleted: the open panel says so.
+    if (t.root && r.get(t.root.seq) === t.root.sender) setThread(id, root, { root: undefined, error: 'This message was deleted' })
+  }
+}
+
+// undelete puts back a message whose deletion the server refused.
+export function undelete(id: number, m: Msg) {
+  removed.get(id)?.delete(m.seq)
+  if (m.ref) {
+    if (threadStates.has(tkey(id, m.ref))) mergeThread(id, m.ref, [m])
+  } else merge(id, [m])
+}
+
 // take puts a batch into a room: written messages in order (merge), the
-// reactions folded, the loaded range widened.
+// reactions folded, the deletions applied, the loaded range widened.
 function take1(id: number, b: Batch) {
+  applyDeletes(id, b.deletes)
   const rs = roomState(id)
   const p: Partial<RoomState> = {}
   if (b.reactions.length) p.reacts = fold(id, b.reactions, rs.reacts)
@@ -266,7 +351,23 @@ function take1(id: number, b: Batch) {
 // not know yet: a request only in a chat that has had calls.
 async function callsOf(id: number, msgs: Msg[]) {
   const known = roomState(id).calls
-  const seqs = msgs.filter((m) => m.notice === 'call' && m.seq && !known.has(m.seq)).map((m) => m.seq)
+  await fetchCalls(id, msgs.filter((m) => m.notice === 'call' && m.seq && !known.has(m.seq)).map((m) => m.seq))
+}
+
+// staleCalls fetches again the calls a chat's lines hold as going on that
+// the list no longer has going on: they ended while this tab missed the
+// event (asleep, offline, the stream reconnecting), and a line must not
+// stay "going on" after a call is over.
+function staleCalls(rooms: RoomView[]) {
+  for (const r of rooms) {
+    const rs = roomStates.get(r.id)
+    if (!rs) continue
+    const seqs = [...rs.calls.values()].filter((c) => !c.endedAt && c.id !== r.call?.id).map((c) => c.startSeq)
+    void fetchCalls(r.id, seqs)
+  }
+}
+
+async function fetchCalls(id: number, seqs: number[]) {
   if (!seqs.length) return
   const got = await api<Schemas['TalkCallsOutputBody']>('GET', `/talk/rooms/${id}/calls?seqs=${seqs.join(',')}`).catch(() => null)
   if (!got?.calls.length) return
@@ -379,6 +480,10 @@ async function take(list: List) {
       if (opened === room) void openRoom(room)
     }
   }
+  // Each room's kind is what this device knows it as (kinds.ts), learned
+  // at first sight and after the keys above: never the list's word of the
+  // moment, so a room cannot be turned Standard from outside.
+  const standard = new Set(list.rooms.length ? await call('rooms', { rooms: list.rooms.map((r) => ({ id: r.id, standard: r.standard })) }) : [])
   const lasts = list.rooms.filter((r) => r.last).map((r) => r.last!)
   const lines = lasts.length ? await call('open', { messages: lasts }) : []
   const byRoom = new Map(lines.map((o) => [o.room, o]))
@@ -386,11 +491,14 @@ async function take(list: List) {
   const rooms = list.rooms.map((r): Room => {
     const o = byRoom.get(r.id)
     return {
-      ...r, preview: o?.ok ? lineOf(o.payload) : r.last ? 'Message' : '', previewMine: r.last?.sender === state.me,
+      ...r, standard: standard.has(r.id), preview: o?.ok ? lineOf(o.payload) : r.last ? 'Message' : '', previewMine: r.last?.sender === state.me,
       typing: prev.get(r.id)?.typing ?? [],
+      // A list asked for before a call's end came after it: not going on.
+      call: r.call && endedCalls.has(r.call.id) ? undefined : r.call,
     }
   })
   setState({ rooms, calls: list.calls })
+  staleCalls(rooms)
   void answerRequests(list.requests)
   // Messages to send later whose room's keys moved on: this device seals
   // them again (later.ts, its own chunk, fetched only then).
@@ -450,9 +558,17 @@ export async function openRoom(id: number) {
     const page = await api<Schemas['TalkPage']>('GET', `/talk/rooms/${id}/messages?limit=50`)
     const b = await openPage(page)
     b.msgs.reverse()
-    const pending = roomState(id).messages.filter((m) => m.pending)
+    const now = roomState(id)
+    const pending = now.messages.filter((m) => m.pending)
+    // Messages that came by the event stream while the page was fetched
+    // and opened, newer than its newest, stay: replaced by the page, a
+    // message posted just after the page was read was lost from the room
+    // until it was opened again (a person's own "turned Copilot on" line,
+    // talk.spec on GitHub: the room reloads when the list brings keys).
+    const newer = now.messages.filter((m) => !m.pending && m.seq > b.max)
     given.delete(id)
-    setRoom(id, { messages: [...b.msgs, ...pending], reacts: fold(id, b.reactions, new Map()), minSeq: b.min, maxSeq: b.max,
+    applyDeletes(id, b.deletes)
+    setRoom(id, { messages: kept(id, [...b.msgs, ...newer, ...pending]), reacts: fold(id, b.reactions, new Map()), minSeq: b.min, maxSeq: Math.max(b.max, now.maxSeq),
       more: page.more, loading: false, error: undefined })
     void callsOf(id, b.msgs)
     markRead(id)
@@ -465,7 +581,7 @@ export function closeRoom(id: number) {
   if (opened === id) opened = null
 }
 
-async function openPage(page: Schemas['TalkPage']): Promise<Batch> {
+export async function openPage(page: Schemas['TalkPage']): Promise<Batch> {
   if (page.signers.length) await call('signers', { signers: page.signers })
   if (!page.messages.length) return batch([], [])
   return batch(page.messages, await call('open', { messages: page.messages }))
@@ -480,7 +596,8 @@ export async function older(id: number) {
     const page = await api<Schemas['TalkPage']>('GET', `/talk/rooms/${id}/messages?before=${rs.minSeq}&limit=50`)
     const b = await openPage(page)
     const now = roomState(id)
-    setRoom(id, { messages: [...b.msgs.reverse(), ...now.messages], reacts: fold(id, b.reactions, now.reacts),
+    applyDeletes(id, b.deletes)
+    setRoom(id, { messages: kept(id, [...b.msgs.reverse(), ...now.messages]), reacts: fold(id, b.reactions, now.reacts),
       minSeq: b.min || now.minSeq, more: page.more, loading: false })
     void callsOf(id, b.msgs)
   } catch {
@@ -506,7 +623,7 @@ async function catchUp(id: number) {
 function merge(id: number, msgs: Msg[]) {
   const rs = roomState(id)
   const have = new Set(rs.messages.filter((m) => !m.pending).map((m) => m.seq))
-  const fresh = msgs.filter((m) => !have.has(m.seq))
+  const fresh = kept(id, msgs).filter((m) => !have.has(m.seq))
   if (!fresh.length) return
   const clients = new Set(fresh.map((m) => m.client))
   const numbered = [...rs.messages.filter((m) => !m.pending), ...fresh].sort((a, b) => a.seq - b.seq)
@@ -529,7 +646,7 @@ function threadState(id: number, root: number): ThreadState {
   return threadStates.get(tkey(id, root)) ?? { messages: [], loading: false, more: false, maxSeq: 0, version: 0 }
 }
 
-function setThread(id: number, root: number, p: Partial<ThreadState>) {
+export function setThread(id: number, root: number, p: Partial<ThreadState>) {
   const t = threadState(id, root)
   threadStates.set(tkey(id, root), { ...t, ...p, version: t.version + 1 })
   emit()
@@ -542,41 +659,21 @@ export function useThread(id: number, root: number): ThreadState {
 
 // mergeThread puts numbered replies in order, replacing the pending one
 // with the same client id.
-function mergeThread(id: number, root: number, msgs: Msg[]) {
+export function mergeThread(id: number, root: number, msgs: Msg[]) {
   const t = threadState(id, root)
   const have = new Set(t.messages.filter((m) => !m.pending).map((m) => m.seq))
-  const fresh = msgs.filter((m) => !have.has(m.seq))
+  const fresh = kept(id, msgs).filter((m) => !have.has(m.seq))
   if (!fresh.length) return
   const clients = new Set(fresh.map((m) => m.client))
   const numbered = [...t.messages.filter((m) => !m.pending), ...fresh].sort((a, b) => a.seq - b.seq)
   setThread(id, root, { messages: [...numbered, ...t.messages.filter((m) => m.pending && !clients.has(m.client))], maxSeq: Math.max(t.maxSeq, ...fresh.map((m) => m.seq)) })
 }
 
-// openThread loads a thread (its root, replies and their reactions) and
-// marks it read; viewing it, replies that come are read too.
-export async function openThread(id: number, root: number) {
+// viewThread says which thread is open on screen (threadload.ts, which
+// loads a thread: it is in the thread panel's lazy chunk, as only the
+// panel opens one).
+export function viewThread(id: number, root: number) {
   viewingThread = tkey(id, root)
-  await startPromise
-  setThread(id, root, { loading: true })
-  try {
-    let after = 0
-    for (let i = 0; i < 10; i++) {
-      const page = await api<Schemas['TalkThreadPage']>('GET', `/talk/rooms/${id}/threads/${root}?after=${after}&limit=500`)
-      const b = await openPage(page)
-      if (b.reactions.length) setRoom(id, { reacts: fold(id, b.reactions, roomState(id).reacts) })
-      const top = b.msgs.find((m) => m.seq === root)
-      if (top) setThread(id, root, { root: { ...top, thread: { replies: page.replies, lastAt: top.thread?.lastAt ?? top.at, unread: 0 } } })
-      mergeThread(id, root, b.replies)
-      after = b.max || after
-      if (!page.more) {
-        if (page.unread > 0) void readThread(id, root)
-        break
-      }
-    }
-    setThread(id, root, { loading: false, error: undefined })
-  } catch (e) {
-    setThread(id, root, { loading: false, error: e instanceof Error ? e.message : String(e) })
-  }
 }
 
 export function closeThread(id: number, root: number) {
@@ -584,7 +681,7 @@ export function closeThread(id: number, root: number) {
 }
 
 // readThread marks a thread read: its unread off the root and the room.
-async function readThread(id: number, root: number) {
+export async function readThread(id: number, root: number) {
   setThreadInfo(id, root, (t) => ({ ...t, unread: 0 }))
   await api('PUT', `/talk/rooms/${id}/threads/${root}/read`).catch(() => {})
   void refresh()
@@ -626,9 +723,6 @@ export async function send(id: number, text: string, extra: { bot?: string; for?
   const room = state.rooms.find((r) => r.id === id)
   const rich: Rich | undefined = extra.gif || extra.pic || extra.file || extra.voice || extra.card ? richOf(extra) : undefined
   if (!room || (!text.trim() && !rich)) return
-  // A room whose key generation must be made first (new, or someone left):
-  // the generation is made before sealing, with the message.
-  const gen = room.gen < 1 || room.rotate ? room.gen + 1 : room.gen
   const at = new Date().toISOString()
   // given: the client id of a message already shown (the Copilot's
   // answer being written), which this send takes over.
@@ -638,19 +732,48 @@ export async function send(id: number, text: string, extra: { bot?: string; for?
     ...(extra.title ? { title: extra.title } : {}), ...(extra.reply ? { reply: extra.reply } : {}), ...(thread ? { ref: thread } : {}) }
   if (thread) setThread(id, thread, { messages: [...threadState(id, thread).messages.filter((m) => m.client !== client), shown] })
   else setRoom(id, { messages: rs.messages.some((m) => m.client === client) ? rs.messages.map((m) => (m.client === client ? shown : m)) : [...rs.messages, shown] })
-  let sent: number | undefined
-  try {
-    const generation = gen !== room.gen ? await makeGeneration(id, gen) : undefined
-    const sealed = await call('seal', { room: id, gen, kind: 1, ref: thread, payload: { v: 1, text, ...extra }, client })
-    await call('outboxPut', { client, room: id, body: sealed.body, at: Date.now(), media: rich && mediaKind(rich) })
-    sent = await deliver(id, client, sealed.body, generation, thread, rich && mediaKind(rich))
-  } catch (e) {
-    fail(id, client, e, thread)
-  }
-  // "@Copilot ..." in a room the Copilot is in: the answer is asked for
-  // once the question is in the room (bot.ts, its own chunk).
-  if (sent && !extra.bot && room.copilot && asksCopilot(text)) void import('./bot').then((b) => b.answer(id, text, sent!))
+  // Shown at once above; sealed and posted after the room's sends before
+  // it (inOrder), so the server numbers them in the order they were
+  // written.
+  const sent = await inOrder(id, async () => {
+    try {
+      // A room whose key generation must be made first (new, or someone
+      // left): the generation is made before sealing, with the message.
+      // Read in turn, so two first messages never make a generation each.
+      const now = state.rooms.find((r) => r.id === id) ?? room
+      const gen = sealGen(now)
+      const generation = gen !== 0 && gen !== now.gen ? await makeGeneration(id, gen) : undefined
+      const sealed = await call('seal', { room: id, gen, kind: 1, ref: thread, payload: { v: 1, text, ...extra }, client })
+      await call('outboxPut', { client, room: id, body: sealed.body, at: Date.now(), media: rich && mediaKind(rich) })
+      return await deliver(id, client, sealed.body, generation, thread, rich && mediaKind(rich))
+    } catch (e) {
+      fail(id, client, e, thread)
+      return undefined
+    }
+  })
+  // "@Copilot ..." in an Encrypted room the Copilot is in: this device
+  // asks for the answer once the question is in the room (bot.ts, its own
+  // chunk). In a Standard room the server answers by itself.
+  if (sent && !extra.bot && room.copilot && !room.standard && asksCopilot(text)) void import('./bot').then((b) => b.answer(id, text, sent!))
   return sent
+}
+
+// sending holds each room's last send still going. A person's messages
+// went out side by side before: each sealed and posted on its own, so
+// two written quickly could be numbered by the server in the other order
+// (the room then showed message 9 after 10; talk.spec's speed test, on
+// GitHub). Each send now starts when the one before it in the room has
+// been posted (or has failed), as the outbox flushes after a reload.
+const sending = new Map<number, Promise<unknown>>()
+
+// inOrder runs work after the room's earlier sends, and returns its result.
+export function inOrder<T>(id: number, work: () => Promise<T>): Promise<T> {
+  const done = (sending.get(id) ?? Promise.resolve()).then(work)
+  const tail = done.catch(() => {})
+  sending.set(id, tail)
+  // The map keeps no finished room.
+  void tail.then(() => { if (sending.get(id) === tail) sending.delete(id) })
+  return done
 }
 
 // lineOf is a message as one line of the chat list: its text, or what it
@@ -696,7 +819,7 @@ export const me = () => state.me
 export async function react(id: number, seq: number, emoji: string) {
   await startPromise
   const room = state.rooms.find((r) => r.id === id)
-  if (!room || room.gen < 1 || room.rotate || !seq) return
+  if (!room || !canWrite(room) || !seq) return
   const mine = roomState(id).reacts.get(seq)?.some((r) => r.emoji === emoji && r.users.includes(state.me))
   const on = !mine
   // Shown with a sequence number between the newest held and the next,
@@ -705,7 +828,7 @@ export async function react(id: number, seq: number, emoji: string) {
   const show = (v: boolean, at: number) => setRoom(id, { reacts: fold(id, [{ seq: at, sender: state.me, ref: seq, emoji, on: v }], roomState(id).reacts) })
   show(on, local)
   try {
-    const sealed = await call('seal', { room: id, gen: room.gen, kind: KIND_REACTION, ref: seq, payload: { v: 1, emoji, on } })
+    const sealed = await call('seal', { room: id, gen: room.standard ? 0 : room.gen, kind: KIND_REACTION, ref: seq, payload: { v: 1, emoji, on } })
     await call('outboxPut', { client: sealed.client, room: id, body: sealed.body, at: Date.now() })
     await deliver(id, sealed.client, sealed.body)
   } catch {
@@ -724,8 +847,10 @@ export async function makeGeneration(id: number, gen: number) {
 }
 
 // deliver posts a sealed message; on success it is numbered (unless the
-// event did it first) and leaves the outbox.
-async function deliver(id: number, client: string, body: string, generation?: unknown, thread = 0, media?: string): Promise<number | undefined> {
+// event did it first) and leaves the outbox. again: what sends it once
+// more when the room's keys moved on (a written message is sent again
+// from what the room shows of it).
+export async function deliver(id: number, client: string, body: string, generation?: unknown, thread = 0, media?: string, again?: () => void): Promise<number | undefined> {
   try {
     const sent = await api<Schemas['TalkSent']>('POST', `/talk/rooms/${id}/messages`, { body, ...(generation ? { generation } : {}), ...(media ? { media } : {}) })
     await call('outboxDelete', { client })
@@ -748,10 +873,16 @@ async function deliver(id: number, client: string, body: string, generation?: un
       // next generation and send again, once.
       await call('outboxDelete', { client })
       await refresh()
+      if (again) {
+        again()
+        return
+      }
       const old = (thread ? threadState(id, thread) : roomState(id)).messages.find((m) => m.client === client)
       if (thread) setThread(id, thread, { messages: threadState(id, thread).messages.filter((m) => m.client !== client) })
       else setRoom(id, { messages: roomState(id).messages.filter((m) => m.client !== client) })
-      if (old && (old.text || old.rich)) await send(id, old.text, { ...(old.bot ? { bot: old.bot } : {}), ...(old.title ? { title: old.title } : {}), ...old.rich }, undefined, thread)
+      // Sent again after this one's turn (inOrder): awaited here, it would
+      // wait for itself.
+      if (old && (old.text || old.rich)) void send(id, old.text, { ...(old.bot ? { bot: old.bot } : {}), ...(old.title ? { title: old.title } : {}), ...old.rich }, undefined, thread)
       return
     }
     if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
@@ -780,9 +911,10 @@ async function flushOutbox() {
       const rs = roomState(it.room)
       if (!rs.messages.some((m) => m.client === it.client)) {
         const [o] = await call('open', { messages: [{ room: it.room, seq: 0, sender: state.me, gen: 0, body: it.body }] })
-        // A reaction waiting to go was already shown where it belongs; a
-        // reply in a thread shows in its thread when that is opened.
-        if (o?.kind === KIND_REACTION || o?.kind === KIND_NOTICE || (o?.ref ?? 0) > 0) {
+        // A reaction waiting to go was already shown where it belongs, a
+        // deletion is shown by the stream once taken; a reply in a thread
+        // shows in its thread when that is opened.
+        if (o?.kind === KIND_REACTION || o?.kind === KIND_DELETE || o?.kind === KIND_NOTICE || (o?.ref ?? 0) > 0) {
           await deliver(it.room, it.client, it.body).catch(() => {})
           continue
         }
@@ -828,8 +960,11 @@ export function typing(id: number) {
 export type TalkEvent = {
   t: string; room: number; message?: Wire; signer?: Schemas['TalkSigner']; user?: number; seq?: number; n?: number; presence?: Presence
   call?: Call; ring?: boolean; rekey?: boolean; declined?: number
-  // A reply's thread: its replies now and who is in it; a thread read.
+  // A reply's thread: its replies now and who is in it; a thread read;
+  // a reply deleted: its root and the replies left.
   replies?: number; following?: number[]; root?: number
+  // bot: with typing, the server's Copilot writes (Standard rooms).
+  bot?: string
 }
 
 async function onMessage(ev: TalkEvent) {
@@ -852,6 +987,16 @@ async function onMessage(ev: TalkEvent) {
     return
   }
   const b = batch([w], [o])
+  // A deletion: out of the room and its threads, and the list's line
+  // fetched again when it may have been the message deleted. A reply's:
+  // the server names its root and the replies left (none: absent), so
+  // the root's count in the chat drops whether the thread is open or not
+  // (and its unread, never more than the replies left).
+  if (b.deletes.length) {
+    applyDeletes(ev.room, b.deletes)
+    if (ev.root) setThreadInfo(ev.room, ev.root, (t, n = ev.replies ?? 0) => ({ ...t, replies: n, unread: Math.min(t.unread, n) }))
+    void refresh()
+  }
   if (b.replies.length) {
     onReply(ev, b.replies[0])
     return
@@ -877,6 +1022,8 @@ async function onMessage(ev: TalkEvent) {
 }
 
 function onTyping(ev: TalkEvent) {
+  // The Copilot writing in a Standard room is "user" 0.
+  if (ev.bot) ev = { ...ev, user: 0 }
   const key = `${ev.room}/${ev.user}`
   clearTimeout(typingTimers.get(key))
   const set = (on: boolean) =>
@@ -899,11 +1046,21 @@ function onRead(ev: TalkEvent) {
 // ended) and the call line's. Ringing, keys and the call itself are the
 // call screen's (call/), which hears the same events.
 function onCall(ev: TalkEvent) {
-  const c = ev.call!
-  setState({ rooms: state.rooms.map((r) => (r.id === ev.room ? { ...r, call: c.endedAt ? undefined : c } : r)) })
-  const rs = roomStates.get(ev.room)
-  if (rs) setRoom(ev.room, { calls: new Map(rs.calls).set(c.startSeq, c) })
+  applyCall(ev.call!)
 }
+
+// applyCall takes a call's state as the server gave it (an event, or the
+// answer to hanging up, which needs no event to show the line at once).
+// An ended call never comes back as going on: an older state arriving
+// after the end (events and answers cross) is dropped.
+export function applyCall(c: Call) {
+  if (c.endedAt) endedCalls.add(c.id)
+  else if (endedCalls.has(c.id)) return
+  setState({ rooms: state.rooms.map((r) => (r.id !== c.room ? r : c.endedAt ? (r.call?.id === c.id ? { ...r, call: undefined } : r) : { ...r, call: c })) })
+  const rs = roomStates.get(c.room)
+  if (rs) setRoom(c.room, { calls: new Map(rs.calls).set(c.startSeq, c) })
+}
+
 
 function onPresence(ev: TalkEvent) {
   const p = ev.presence!
@@ -980,12 +1137,25 @@ function watchAway() {
   active()
 }
 
+// sealGen is the generation a room's next message is written in: 0 in a
+// Standard room (in the clear, no keys; r.standard is the device's own
+// record of the kind, take above, and the worker refuses generation 0 in
+// any other room); in an Encrypted one the current,
+// or the next when it must be made first (a new room, someone left).
+export const sealGen = (r: RoomView) => (r.standard ? 0 : r.gen < 1 || r.rotate ? r.gen + 1 : r.gen)
+
+// canWrite: a message that makes no generation (a reaction, a notice) can
+// go now: always in a Standard room, in an Encrypted one once it has keys
+// that need not move on.
+export const canWrite = (r: RoomView) => r.standard || (r.gen >= 1 && !r.rotate)
+
 // joinable: people can join the room by themselves (open, or a link).
 export const joinable = (r: RoomView) => r.open.org || !!r.open.team || !!r.link
 
 // startChat opens (or finds) a direct room or makes a group.
-export async function startChat(kind: 'direct' | 'group', members: number[], name = '') {
-  const r = await api<{ id: number }>('POST', '/talk/rooms', { kind, members, name })
+// standard: the room's kind as chosen (undefined: the kind's default).
+export async function startChat(kind: 'direct' | 'group', members: number[], name = '', standard?: boolean) {
+  const r = await api<{ id: number }>('POST', '/talk/rooms', { kind, members, name, ...(standard === undefined ? {} : { standard }) })
   await refresh()
   return r.id
 }
@@ -1000,8 +1170,8 @@ export async function sendCallNotice(id: number, ref: number, payload: { notice:
   await startPromise
   const room = state.rooms.find((r) => r.id === id)
   if (!room) throw new Error('That chat is not there')
-  const gen = room.gen < 1 || room.rotate ? room.gen + 1 : room.gen
-  const generation = gen !== room.gen ? await makeGeneration(id, gen) : undefined
+  const gen = sealGen(room)
+  const generation = gen !== 0 && gen !== room.gen ? await makeGeneration(id, gen) : undefined
   const sealed = await call('callSeal', { room: id, gen, ref, payload })
   const sent = await api<Schemas['TalkSent']>('POST', `/talk/rooms/${id}/messages`, { body: sealed.body, ...(generation ? { generation } : {}) })
   if (generation) {
@@ -1018,9 +1188,12 @@ export const callKey = (room: number, seq: number, client?: string) => call('cal
 // in the room's current generation; nothing when the next message must
 // make a new one first.
 export async function sendNotice(id: number, payload: Record<string, unknown>) {
-  const room = state.rooms.find((r) => r.id === id)
-  if (!room || room.gen < 1 || room.rotate) return
-  const sealed = await call('seal', { room: id, gen: room.gen, kind: KIND_NOTICE, ref: 0, payload: { v: 1, ...payload } })
-  await call('outboxPut', { client: sealed.client, room: id, body: sealed.body, at: Date.now() })
-  await deliver(id, sealed.client, sealed.body)
+  // After the room's messages written before it (inOrder).
+  await inOrder(id, async () => {
+    const room = state.rooms.find((r) => r.id === id)
+    if (!room || !canWrite(room)) return
+    const sealed = await call('seal', { room: id, gen: room.standard ? 0 : room.gen, kind: KIND_NOTICE, ref: 0, payload: { v: 1, ...payload } })
+    await call('outboxPut', { client: sealed.client, room: id, body: sealed.body, at: Date.now() })
+    await deliver(id, sealed.client, sealed.body)
+  })
 }

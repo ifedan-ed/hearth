@@ -36,6 +36,13 @@ type PageInfo struct {
 	ModifiedAt  time.Time  `json:"modifiedAt"`
 	// Unique: the page has permissions of its own.
 	Unique bool `json:"unique"`
+	// Icon: an emoji shown before the title ("" for none).
+	Icon string `json:"icon,omitempty"`
+	// IsTemplate: a wiki page new pages can start from; only editors
+	// see templates.
+	IsTemplate bool `json:"isTemplate,omitempty"`
+	// Order: its place among its siblings in the wiki's tree.
+	Order int `json:"order"`
 }
 
 // Page is one page with the content one may see: editors the latest
@@ -82,7 +89,8 @@ func ParseVersion(v string) (int32, int32, error) {
 
 func infoOf(r store.SpacePage) PageInfo {
 	p := PageInfo{ID: r.ID, Kind: r.Kind, Slug: r.Slug, Title: r.Title, State: r.State, Version: version(r.Major, r.Minor),
-		Published: r.PubContent != nil, PublishedAt: r.PublishedAt, ModifiedAt: r.ModifiedAt, Unique: r.ScopeID != nil}
+		Published: r.PubContent != nil, PublishedAt: r.PublishedAt, ModifiedAt: r.ModifiedAt, Unique: r.ScopeID != nil,
+		Icon: r.Icon, IsTemplate: r.IsTemplate, Order: int(r.SortOrder)}
 	if r.ParentID != nil {
 		p.ParentID = *r.ParentID
 	}
@@ -100,11 +108,12 @@ func (s *Service) pages(ctx context.Context, q *store.Queries, a access, kind st
 	out := []PageInfo{}
 	for _, r := range rows {
 		lv := a.at(r.ScopeID)
-		if lv < acl.Read || (lv < acl.Edit && !r.HasPublished) {
+		if lv < acl.Read || (lv < acl.Edit && (!r.HasPublished || r.IsTemplate)) {
 			continue
 		}
 		p := PageInfo{ID: r.ID, Kind: r.Kind, Slug: r.Slug, Title: r.Title, State: r.State, Version: version(r.Major, r.Minor),
-			Published: r.HasPublished, PublishedAt: r.PublishedAt, ModifiedAt: r.ModifiedAt, Unique: r.ScopeID != nil}
+			Published: r.HasPublished, PublishedAt: r.PublishedAt, ModifiedAt: r.ModifiedAt, Unique: r.ScopeID != nil,
+			Icon: r.Icon, IsTemplate: r.IsTemplate, Order: int(r.SortOrder)}
 		if r.ParentID != nil {
 			p.ParentID = *r.ParentID
 		}
@@ -180,7 +189,7 @@ func (s *Service) pageOut(ctx context.Context, q *store.Queries, a access, r sto
 		out.Backlinks = []PageInfo{}
 		for _, b := range rows {
 			if a.at(b.ScopeID) >= acl.Read {
-				out.Backlinks = append(out.Backlinks, PageInfo{ID: b.ID, Kind: "wiki", Slug: b.Slug, Title: b.Title})
+				out.Backlinks = append(out.Backlinks, PageInfo{ID: b.ID, Kind: "wiki", Slug: b.Slug, Title: b.Title, Icon: b.Icon})
 			}
 		}
 	}
@@ -221,6 +230,15 @@ type NewPage struct {
 	// ParentID: a wiki page's parent (0: at the top).
 	ParentID int64   `json:"parentId,omitempty"`
 	Content  Content `json:"content,omitempty"`
+	// Icon: an emoji before the title.
+	Icon string `json:"icon,omitempty" maxLength:"16"`
+	// A wiki page may start from a template: one of the space's template
+	// pages (FromID) or a built-in one (Template, wiki.go); its text
+	// takes the place of Content.
+	FromID   int64  `json:"fromId,omitempty"`
+	Template string `json:"template,omitempty" enum:"meeting,decision,howto,project,"`
+	// IsTemplate makes the new page a template.
+	IsTemplate bool `json:"isTemplate,omitempty"`
 }
 
 func cleanTitle(t string) (string, error) {
@@ -247,7 +265,18 @@ func (s *Service) CreatePage(ctx context.Context, actor Actor, spaceID int64, n 
 		if err := acl.Need(a.at(), acl.Edit); err != nil {
 			return err
 		}
-		r, err := s.makePage(ctx, q, a.space, n.Kind, title, n.ParentID, n.Content, &actor.ID)
+		icon, err := cleanIcon(n.Icon)
+		if err != nil {
+			return err
+		}
+		if n.Kind == "wiki" {
+			if n.Content, err = s.startFrom(ctx, q, a, n); err != nil {
+				return err
+			}
+		} else if n.FromID != 0 || n.Template != "" || n.IsTemplate {
+			return fault.Invalid("page_template", "Only wiki pages use templates")
+		}
+		r, err := s.makePage(ctx, q, a.space, n.Kind, title, n.ParentID, n.Content, &actor.ID, look{icon: icon, template: n.IsTemplate})
 		if err != nil {
 			return err
 		}
@@ -267,7 +296,7 @@ func (s *Service) CreatePage(ctx context.Context, actor Actor, spaceID int64, n 
 
 // makePage writes a new page and its first version (no permission check:
 // callers have made theirs; templates use it too).
-func (s *Service) makePage(ctx context.Context, q *store.Queries, space store.Space, kind, title string, parentID int64, c Content, author *int64) (store.SpacePage, error) {
+func (s *Service) makePage(ctx context.Context, q *store.Queries, space store.Space, kind, title string, parentID int64, c Content, author *int64, lk look) (store.SpacePage, error) {
 	if kind != "page" && kind != "news" && kind != "wiki" {
 		return store.SpacePage{}, fault.Invalid("page_kind", "Unknown kind")
 	}
@@ -284,7 +313,7 @@ func (s *Service) makePage(ctx context.Context, q *store.Queries, space store.Sp
 	}
 	raw, _ := json.Marshal(c)
 	r, err := q.CreatePage(ctx, store.CreatePageParams{SpaceID: space.ID, Kind: kind, ParentID: parent, Slug: slug, Title: title,
-		Content: raw, DraftText: plainText(c), CreatedBy: author})
+		Content: raw, DraftText: plainText(c), CreatedBy: author, Icon: lk.icon, IsTemplate: lk.template})
 	if err != nil {
 		return store.SpacePage{}, err
 	}
@@ -349,8 +378,15 @@ func (s *Service) SavePage(ctx context.Context, actor Actor, spaceID, id int64, 
 		if e.Over != "" && e.Over != version(r.Major, r.Minor) {
 			return ErrPageChanged
 		}
+		was := r.ParentID
 		if r, err = s.saveDraft(ctx, q, a, r, title, e.ParentID, e.Content, e.Comment); err != nil {
 			return err
+		}
+		if r.Kind == "wiki" && !samePtr(was, r.ParentID) {
+			// Moved under another parent by the editor: last there.
+			if err := s.placeAt(ctx, q, spaceID, r.ParentID, r.ID, -1); err != nil {
+				return err
+			}
 		}
 		if r.Kind == "wiki" {
 			if r, err = s.publish(ctx, q, r, &actor.ID, e.Comment); err != nil {
@@ -526,8 +562,10 @@ func (s *Service) RestorePageVersion(ctx context.Context, actor Actor, spaceID, 
 	return s.SavePage(ctx, actor, spaceID, id, PageEdit{Title: old.Title, ParentID: p.ParentID, Content: *old.Content, Comment: "Restored " + v})
 }
 
-// DeletePage removes a page (editors); the space's home stays.
+// DeletePage moves a page, and every page under it, to the space's
+// trash (editors; wiki.go has the trash). The space's home stays.
 func (s *Service) DeletePage(ctx context.Context, actor Actor, spaceID, id int64) error {
+	var gone []int64
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		a, _, err := s.editable(ctx, q, actor, spaceID, id)
 		if err != nil {
@@ -536,13 +574,20 @@ func (s *Service) DeletePage(ctx context.Context, actor Actor, spaceID, id int64
 		if a.space.HomePageID != nil && *a.space.HomePageID == id {
 			return fault.Conflict("home_page", "Make another page the home page first")
 		}
-		if err := q.CancelApprovalsFor(ctx, store.CancelApprovalsForParams{Target: "page", TargetID: id}); err != nil {
+		if gone, err = q.TrashPageTree(ctx, store.TrashPageTreeParams{ID: id, SpaceID: spaceID, By: &actor.ID}); err != nil {
 			return err
 		}
-		return q.DeletePage(ctx, store.DeletePageParams{ID: id, SpaceID: spaceID})
+		for _, g := range gone {
+			if err := q.CancelApprovalsFor(ctx, store.CancelApprovalsForParams{Target: "page", TargetID: g}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err == nil {
-		s.changed(ctx, Change{SpaceID: spaceID, PageID: id, Gone: true})
+		for _, g := range gone {
+			s.changed(ctx, Change{SpaceID: spaceID, PageID: g, Gone: true})
+		}
 	}
 	return err
 }
@@ -570,6 +615,9 @@ func (s *Service) SetHome(ctx context.Context, actor Actor, spaceID, id int64) e
 		return q.SetSpaceHome(ctx, store.SetSpaceHomeParams{ID: spaceID, HomePageID: &id})
 	})
 }
+
+// samePtr says whether two optional ids are the same.
+func samePtr(a, b *int64) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
 
 func freePageSlug(ctx context.Context, q *store.Queries, spaceID int64, title string) (string, error) {
 	base := slugOf(title, 70)
@@ -601,6 +649,9 @@ type NewsItem struct {
 	// The post's first picture, if it has one.
 	ImageLibraryID int64  `json:"imageLibraryId,omitempty"`
 	ImagePath      string `json:"imagePath,omitempty"`
+	// Comments: how many comments readers see under it (0 where the
+	// space has comments off).
+	Comments int `json:"comments"`
 }
 
 // News is a feed of published news: scope "all" (every space one can read:
@@ -655,7 +706,8 @@ func (s *Service) News(ctx context.Context, actor Actor, scope string, spaceID i
 	}
 	out := make([]NewsItem, len(rows))
 	for i, r := range rows {
-		n := NewsItem{ID: r.ID, SpaceID: r.SpaceID, SpaceSlug: r.SpaceSlug, SpaceTitle: r.SpaceTitle, Slug: r.Slug, Author: r.Author}
+		n := NewsItem{ID: r.ID, SpaceID: r.SpaceID, SpaceSlug: r.SpaceSlug, SpaceTitle: r.SpaceTitle, Slug: r.Slug, Author: r.Author,
+			Comments: int(r.Comments)}
 		if r.PubTitle != nil {
 			n.Title = *r.PubTitle
 		}

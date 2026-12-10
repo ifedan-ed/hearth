@@ -1,7 +1,7 @@
 // Package personal is personal backups (Settings, Backups): each person
 // copies all of their files, or folders they choose, to storage of their
 // own (S3 and compatible such as Backblaze B2, Scaleway or MinIO; WebDAV;
-// Nextcloud; SFTP; Google Drive; OneDrive), for their own peace of mind.
+// another Hearth or compatible server; SFTP; Google Drive; OneDrive), for their own peace of mind.
 //
 // The copies are plain files the person browses at their target, laid
 // out as in Hearth; there is no restore through Hearth. With an age public
@@ -9,9 +9,14 @@
 // to it: Hearth holds nothing that can open them (the age tool does).
 //
 // It runs gently (AGENTS.md, "Background work"): one backup at a time
-// across every instance (a lane of width one), as backlog that waits
-// while the server is busy, inside the admins' hours (01:00-07:00 by
-// default) unless the person asks for a run now, at the admins' bandwidth.
+// across every instance (a lane of width one), however many people have
+// one, as backlog that waits while the server is busy, inside the
+// admins' hours (01:00-07:00 by default) unless the person asks for a run
+// now, at the admins' bandwidth. The backups waiting are served in the
+// order they became due, and they take turns: a run that has gone on for
+// ten minutes while others wait gives its place to the next and goes on
+// when its turn comes again, so nobody's large first copy holds up the
+// others' nightly ones.
 // Each run copies only what changed since the last (each file's etag is
 // kept per backup, by file id, so a rename is a new path and a changed
 // file a new copy), and records every file as it is written, so a run
@@ -31,10 +36,12 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"filippo.io/age"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/time/rate"
 
 	"hearth/internal/db"
 	"hearth/internal/db/store"
@@ -57,26 +64,43 @@ type Deps struct {
 	Log   *slog.Logger
 	// Zone is the admins' hours' zone (JOBS_TIME_ZONE).
 	Zone *time.Location
+	// AllowPrivate (EXTERNAL_OWN_ALLOW_PRIVATE, tests on one machine)
+	// lets targets be on private addresses; otherwise a target is
+	// reached on the open internet only (external.OwnDialer), as a
+	// person's own mount is.
+	AllowPrivate bool
 	// Open builds a target's backend (external.Open; tests may wrap it).
 	Open func(ctx context.Context, cfg external.Config, save func(name, value string) error) (storage.Backend, error)
 	// Now is the clock (tests set it).
 	Now func() time.Time
+	// Turn is how long a run goes on while others wait (turn, 10
+	// minutes; tests set less).
+	Turn time.Duration
 }
 
 // Service is personal backups.
-type Service struct{ d Deps }
+type Service struct {
+	d Deps
+	// limit is the admins' bandwidth as one bucket for every run of this
+	// process (limiter, run.go). One run at a time, so it is the server's.
+	limitMu sync.Mutex
+	limit   *rate.Limiter
+}
 
 // New makes the service.
 func New(d Deps) *Service {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
+	if d.Turn <= 0 {
+		d.Turn = turn
+	}
 	if d.Zone == nil {
 		d.Zone = time.UTC
 	}
 	if d.Open == nil {
 		d.Open = func(ctx context.Context, cfg external.Config, save func(name, value string) error) (storage.Backend, error) {
-			return external.Open(ctx, cfg, external.Options{SaveSecret: save})
+			return external.Open(ctx, cfg, external.Options{SaveSecret: save, Dialer: external.OwnDialer(d.AllowPrivate)})
 		}
 	}
 	return &Service{d: d}
@@ -85,7 +109,7 @@ func New(d Deps) *Service {
 // The kinds a person may back up to: storage that is theirs elsewhere.
 // Not a folder on the server (that is the server's, not theirs), not SMB
 // or FTP (not reachable from outside a network, or unencrypted).
-var allowedKinds = []string{"s3", "webdav", "nextcloud", "sftp", "gdrive", "onedrive"}
+var allowedKinds = []string{"s3", "webdav", external.KindFileServer, "sftp", "gdrive", "onedrive"}
 
 // Kinds lists the kinds with their fields (the read-only switch, which
 // means nothing for a backup, left out).
@@ -372,7 +396,8 @@ func (s *Service) target(ctx context.Context, r store.PersonalBackup) (storage.B
 	})
 }
 
-// Check opens the target and lists its top folder: "ok", or what failed.
+// Check opens the target, makes its folder when it can and is not there
+// yet (makeRoot), and lists it: "ok", or what failed.
 func (s *Service) Check(ctx context.Context, userID, id int64) (string, error) {
 	r, err := s.own(ctx, userID, id)
 	if err != nil {
@@ -380,13 +405,17 @@ func (s *Service) Check(ctx context.Context, userID, id int64) (string, error) {
 	}
 	b, err := s.target(ctx, r)
 	if err != nil {
-		return err.Error(), nil
+		return external.CheckFailure(err), nil
 	}
 	defer closeBackend(b)
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	// The folder the backup goes to is made as a run would make it.
+	if err := makeRoot(ctx, b); err != nil {
+		return external.CheckFailure(err), nil
+	}
 	if _, err := b.List(ctx, ""); err != nil {
-		return err.Error(), nil
+		return external.CheckFailure(err), nil
 	}
 	return "ok", nil
 }
@@ -432,4 +461,10 @@ func (s *Service) SaveRefreshToken(ctx context.Context, userID, id int64, token 
 		return "", err
 	}
 	return "/settings/backups?connected=" + r.Name, nil
+}
+
+// SealedColumns is a personal backup target's secret sealed with the
+// master key (internal/reseal).
+var SealedColumns = []secretbox.Column{
+	{Table: "personal_backups", Column: "secret_sealed", Fields: []string{"id"}, Context: secretbox.ByID(secretContext)},
 }

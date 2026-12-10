@@ -50,6 +50,7 @@ func cardLinkOf(board, card int64) string {
 func (m module) search() *tool.Tool {
 	return &tool.Tool{
 		Name:        "search_deck",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Never},
 		Title:       "Search Deck",
 		Description: "Find the person's Deck boards and cards by words in titles and card descriptions; with no words, list their boards and the open cards due soon (assigned to them or to nobody).",
 		Params:      `{"type":"object","properties":{"query":{"type":"string"}}}`,
@@ -126,6 +127,7 @@ func (m module) search() *tool.Tool {
 func (m module) board() *tool.Tool {
 	return &tool.Tool{
 		Name:        "read_board",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Never},
 		Title:       "Read a board",
 		Description: "Read a Deck board: its stacks (columns) in order and their cards with labels, assignees and due dates.",
 		Params:      `{"type":"object","properties":{"board":{"type":"integer","description":"A board id"}},"required":["board"]}`,
@@ -199,6 +201,7 @@ func (m module) board() *tool.Tool {
 func (m module) card() *tool.Tool {
 	return &tool.Tool{
 		Name:        "read_card",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Never},
 		Title:       "Read a card",
 		Description: "Read one Deck card in full: its description (with checklists), labels, assignees, due date and comments.",
 		Params:      `{"type":"object","properties":{"card":{"type":"integer","description":"A card id"}},"required":["card"]}`,
@@ -249,6 +252,7 @@ func (m module) card() *tool.Tool {
 func (m module) create() *tool.Tool {
 	return &tool.Tool{
 		Name:        "create_card",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Never},
 		Title:       "Add a card",
 		Kind:        tool.Action,
 		Description: "Add a card to a Deck board the person may edit: to the named stack, or the board's first stack.",

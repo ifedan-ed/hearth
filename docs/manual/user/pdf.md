@@ -48,7 +48,24 @@ file's name.
 - Scroll through the pages, or type a page number into the box and press
   Enter.
 - Click Zoom in or Zoom out. Ctrl and the mouse wheel (Cmd on a Mac), or
-  a pinch on a trackpad or touch screen, zoom too.
+  a pinch on a trackpad, zoom too. On a phone or tablet, pinch with two
+  fingers: the pages zoom in and out, the tools stay as they are.
+
+### Contents and links
+
+A PDF with contents (an outline) has Contents in the toolbar, on a phone
+too. It opens with the top level expanded: the arrow beside an entry
+opens or closes what is under it, and Expand all and Collapse all are
+beside the Filter box. Type in Filter to find entries by their words
+(capitals and accents do not matter); each match shows with the entries
+it sits under. The entry you are reading is marked. Click or tap an
+entry to go there. On a computer, the arrow keys move through the list,
+Left and Right close and open entries, and Enter goes there.
+
+Links inside the PDF (a contents page, "see Chapter 2") go to their
+place when clicked or tapped, and Back at the top left of the pages
+returns to where you were. Links to websites and email addresses open
+in a new tab.
 
 ### Searching a PDF
 
@@ -135,10 +152,9 @@ it. The arrow keys move it too. The Edit panel then offers:
 
 Add a picture places a new picture on the page, ready to move.
 
-### Finding and replacing text
-
-In the Edit panel, under Find and replace, type the words in Find and
-their replacement in Replace with, then click Replace all.
+To change a word wherever it appears, find it with Search (see
+[Searching a PDF](#searching-a-pdf)), then click each match and type over
+it. Hearth has no Replace all.
 
 > Note: Scanned pages have no text to edit until their text has been
 > recognised (see [Recognising text](#recognising-text-ocr)). A click on a
@@ -158,21 +174,54 @@ Comments and filling in a form do not break signatures that allow them.
 
 ## Filling in forms
 
-A PDF that asks for something says so in a bar above the pages, for
-example "This document has 3 fields to fill and 1 place to sign".
+A PDF with fields to fill in or sign says so in a bar above the pages,
+for example "This document has 3 fields to fill and 1 place to sign".
+Hearth counts the fields the document itself has, its signature fields
+included, as Adobe Acrobat does. A line printed on a page is not a
+field: a document without fields has no bar.
 
 1. Click Fill & Sign.
 2. Hearth goes through the fields, required ones first, then in reading
    order. Fill each one, then click Next. Previous goes back.
-3. At a place to sign, choose a saved signature or initials, or draw one
-   there. Dates start as today, names as yours.
-4. Click Done. Hearth saves the values and places what you signed.
+3. At a signature field, click Sign and choose a saved signature, or
+   draw one. It goes into the signature field itself.
+4. Click Done. Hearth saves the values and what you signed.
+   Leave Fill & Sign (the cross) closes the guide.
 
-Every place Hearth suggests can be moved, resized or skipped with Skip
-this place. Hearth finds places to sign in form fields and signature
-fields, and in flat and scanned documents from labels such as
-"Signature", "Date", "Print name" and "Initials" and the lines beside
-them.
+To sign or write where the document has no field, click Add and choose
+Signature, Initials or Text. It is placed in the middle of the page in
+view: drag it where it belongs and drag its corner to size it. Skip this
+place removes it again. Add a tick, Add a cross and Add a dot put a mark
+the same way, for a box the form prints without a field.
+
+A field that has rules keeps to them while you fill it: a number field
+takes only a number, a field with a word limit stops at it, and a field
+left with a value it does not take gets a red edge and its reason under
+the toolbar, for example "Age: Enter a number from 18 to 99." Save does
+not save a form with such a value, and asks before saving one with
+required fields left empty.
+
+### Filling in a protected form
+
+The author of a form can protect it with a permissions password, so
+that it can be filled in and signed but not changed. Hearth keeps to
+what the form allows, one kind of change at a time:
+
+- When it allows filling in, Fill & Sign fills its fields and signs its
+  signature fields as on any form, and Done saves it with its protection
+  as it was.
+- Tools the form does not allow stay in their places, dimmed. Click one
+  to read why, for example "This PDF allows filling its form but not
+  adding marks, text or pictures". On such a form Add and the marks are
+  off: they draw on the page, which is changing it.
+- A form that does not allow filling in says so in the bar, and its
+  fields take no typing.
+
+To lift the restrictions you need the form's permissions password: see
+[Opening a PDF with a password](#opening-a-pdf-with-a-password).
+
+To turn a printed form's lines into fields, use Find fields in
+[Making a form](#making-a-form).
 
 ## Making a form
 
@@ -184,8 +233,8 @@ Prepare form turns a PDF into a fillable form.
 3. Click where the field goes, or drag its box.
 4. Select the field to change it: move it, resize it from its handles (or
    with the arrow keys), Duplicate it, align it with others (Left, Top,
-   Same size), make it required, give a drop-down its Choices, or set its
-   text size.
+   Same size), make it required, set its Rules, give a drop-down its
+   Choices, or set its text size.
 5. Click Save.
 
 ![Prepare form with the row of field kinds across the page.](../images/pdf-prepare-form.png)
@@ -193,13 +242,40 @@ Prepare form turns a PDF into a fillable form.
 Fields are named from the label printed beside them.
 
 - Find fields proposes fields for the blanks of a printed form (lines,
-  boxes, check boxes, signature lines); keep the ones you want.
+  boxes, check boxes, signature lines); keep the ones you want. It never
+  proposes a field where the document already has one.
 - Preview lets you try the form.
 - Flatten form turns the filled fields into ordinary page content.
 - Send for signature takes the form to Request signatures.
 
 To start a new form, go to Files, click New, then New PDF form, and
 choose Blank page or From a PDF or document.
+
+### Setting rules for a field
+
+Rules say what a text field takes. They are written into the PDF, so
+Acrobat, Foxit, the browsers' PDF viewers and other readers that run form
+scripts keep to them too, not only Hearth.
+
+1. Select the field and open Rules.
+2. Choose its Content:
+   - Any text, with Max characters and Max words;
+   - Number, with Decimal places, Minimum and Maximum;
+   - Date, with its Date format, Earliest and Latest;
+   - Email, an email address, with Max characters;
+   - Pattern, a regular expression the whole value must match, with a
+     Hint shown when it does not, Max characters and Max words.
+3. Tick Required for a field that must be filled.
+
+Each change is saved in the file at once and can be undone.
+
+> Note: Max characters is kept by every reader. The other rules are kept
+> by readers that run a form's scripts; a reader that does not (some
+> phone viewers) lets any value in.
+
+> Note: A field made in another program with a script of its own shows
+> Custom script (kept). Hearth keeps that script and lets you change only
+> Required and Max characters.
 
 ## Redacting a PDF
 
@@ -234,8 +310,17 @@ search the PDF and select its text; the pictures stay as they were.
 2. Tick Also pages that already have text if you want those read again.
 3. Click Recognise text.
 
-Hearth shows how many words it read on how many pages. Columns are read
-in order. Recognition works for English.
+Recognition runs in the background: the button shows Recognising… and
+you can leave the page. When it is done you get a notification saying
+how many words were read on how many pages, and the PDF has a new
+version with the text. A page that is still open shows it at once.
+Columns are read in order. The built-in reader reads English; Google
+Cloud Vision and Mistral OCR read other languages too.
+
+> Note: Your administrator chooses what reads the text. With some
+> readers (Mistral OCR) the words have no exact places: each page's text
+> is added as one block, so you can search the PDF but not select its
+> text word by word, and Find fields finds no fields on scans.
 
 > Note: If Recognise text is not in More tools, your administrator has
 > not set it up.
@@ -243,10 +328,13 @@ in order. Recognition works for English.
 ## Editing the document details
 
 Document shows and edits the file's Properties (title, author, subject
-and keywords), its Bookmarks and its Attachments.
+and keywords) and its Attachments. A PDF with no contents yet can get
+its first entry there, for the page in view.
 
-- Bookmarks: Add makes one for the page in view. Rename, Move up, Move
-  down, Under the one above, Out one level and Delete arrange them.
+- Contents: in Contents, Edit contents adds an entry for the page in
+  view; each entry's button has Rename, Move up, Move down, Under the
+  one above, Out one level, To page and Delete. Done goes back to the
+  list.
 - Attachments: Attach adds a file from your files. Each attachment can be
   saved to Files or deleted.
 
@@ -291,6 +379,12 @@ Type the password to open it.
 > Note: Hearth then saves the PDF without the password as its new
 > version.
 
+A PDF that opens without a password can still carry restrictions under
+a permissions password (no changes, no copying, no printing). It opens
+as usual, and the tools it does not allow are dimmed. To lift the
+restrictions, open More tools > Password, type the permissions password
+under Remove the password and click Remove.
+
 ## Creating, merging and converting PDFs
 
 To create a PDF, in Files click New, then New PDF, and choose Blank
@@ -314,7 +408,11 @@ workbook is printed, each within its print area.
 
 1. Open the PDF and click Sign in the bar, or go to the PDF app, then
    Signing > Sign a PDF.
-2. Under 1. Where, click on the page where your signature goes.
+2. Click on the page where your signature goes. Until you do, a faint
+   copy of it follows the pointer (on a touch screen, it stands on the
+   first page); 1. Where says Not placed. The document's own empty
+   signature fields show as dashed boxes: click inside one to sign in
+   that field (1. Where then says Page 1, field).
 3. Under 2. Your signature, choose a saved signature, or click New
    signature to make one.
 4. Under 3. Certificate, choose My own certificate, My certificate from
@@ -329,6 +427,16 @@ workbook is printed, each within its print area.
 A signature with a certificate is a digital signature (PAdES): anyone can
 check later that the file has not changed since you signed it. The
 picture only is like signing a printed page.
+
+Signing in a signature field is filling in the form, so it works on a
+form whose security settings allow filling and signing but not other
+changes, and it leaves earlier signatures valid. A field that is
+already signed, with a certificate or with a picture of a signature,
+cannot be signed again ("This box is already signed"), and a field an
+earlier signature locked cannot be signed at all: Hearth says so and
+leaves the file as it was. A picture put in a signature field makes the
+field read-only, so other PDF readers do not let anyone sign over it
+either.
 
 ### Managing your signatures
 
@@ -362,6 +470,9 @@ Certificates (in Signing) holds the certificate your signatures use:
    same place.
 2. For each signer, tick Has a Hearth account and type their username,
    or type their name and email. Add a signer adds more (up to 20).
+   For someone not known yet (a co-author still to be found), tick Not
+   known yet and give a Label; you name them later (below). At least
+   one signer must be named.
 3. Choose each signer's Identity check:
    - Hearth sign-in: they sign in to Hearth as that account;
    - Email code: a six-digit code sent to their address, valid for ten
@@ -374,7 +485,10 @@ Certificates (in Signing) holds the certificate your signatures use:
 6. Under Fields, choose who a field is For and which Field (Signature,
    Initials, Date, Name or Text), then click on the page to place it.
    Drag a placed field to move it; select it to give it to another signer
-   or Remove it.
+   or Remove it. A Text field also takes a Name, which the signer sees,
+   and a Content: Any text, Number, Date, Email or Pattern, with its
+   limits. The signer cannot sign until the answer fits, and the rules
+   go into the PDF with the field.
 7. Click Send. It is available once every signer has a signature field.
 
 ![Request signatures: the signers on the left, the fields on the pages.](../images/pdf-request.png)
@@ -394,15 +508,56 @@ and click Sign. Signing works on a phone too.
 
 Signing > Sent lists your requests. Open one to see each signer's state
 and the audit trail: every step with its time, network address and
-browser. Remind sends a reminder now; Cancel request ends it.
+browser. While it waits, Add signer adds someone who joins late, Remind
+sends a reminder now and Cancel request ends it. Legal hold keeps the request and its records whatever the
+organisation's keeping periods say, until Release hold. A finished
+request also has Signing certificate, How it was produced (a statement
+of how the signed file was made) and Delete.
 
 When everyone has signed, Hearth saves the signed PDF and a signing
-certificate next to the original, and emails both to every signer and to
+certificate next to the original, as "name (signed).pdf" and "name
+(signing certificate).pdf", and emails both to every signer and to
 you. The signing certificate is a PDF naming every signer, how they were
 identified and when they signed, with the whole trail attached.
 
+### Naming a signer later
+
+A signer sent as Not known yet shows under Signing > Sent as Not
+assigned yet, with all their fields already in the document. Open the
+request and click Assign beside them, describe the person as when
+sending, and click Assign. They get their link when it is their turn,
+and every kind of field works for them, even after others have signed.
+In a request signed one after another, the request waits at a signer
+not yet named.
+
+Remove beside them takes them off the request. Once everyone named has
+signed, Finish without the rest removes all of them and completes the
+request. Their fields stay in the document, empty: taking fields out of
+a signed document would count as a change to what was signed. The audit
+trail records each name given and each removal.
+
+### Adding a signer later
+
+When someone joins after the request has gone out (a co-author, say),
+open the request under Signing > Sent and click Add signer:
+
+1. Describe them as when sending: Has a Hearth account and their
+   username, or their name and email, and their Identity check.
+2. For a request signed one after another, choose under Signs where they
+   come: before any signer whose turn has not yet come, or Last.
+3. Place their fields on the pages. The other signers' fields are shown
+   faded where they are.
+4. Click Send. They get their link by email when it is their turn (at
+   once when everyone signs at the same time).
+
+Nobody who has already signed is asked again, and their signatures stay
+valid: the new fields are added to the document after them. Once anyone
+has signed, only Signature fields can be added; initials, date, name and
+text fields would count as a change to what was signed. A request has at
+most 20 signers. The audit trail records who added the signer and when.
+
 Requests waiting for you are under Signing > To sign, and in Files under
-Needs my signature. PDFs in Files that need your signature or have fields
+Needs my signature. PDFs in Files with an empty signature field or fields
 to fill carry a small mark.
 
 ### Checking signatures

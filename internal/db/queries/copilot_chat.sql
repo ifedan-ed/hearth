@@ -29,16 +29,27 @@ SELECT c.*, m.id AS message_id, (SELECT count(*) FROM a)::int AS attached FROM c
 -- the actions still waiting passed over (the person wrote again; each
 -- gets its answer so the model's calls are all answered, and its run is
 -- done), the question after the run it follows (the one named, a version
--- beside the question edited, or the one shown), its run (shown) and its
--- attachments. Nothing happens when a named run or question is not this
--- chat's: no row comes back (as when the chat is not theirs or is busy).
+-- beside the question edited, the newest answer at or below the one the
+-- device last showed (seen: another device may have asked meanwhile), or
+-- the one shown), its run (shown) and its attachments; follows is the run
+-- the question went after. Nothing happens when a named run or question
+-- is not this chat's: no row comes back (as when the chat is not theirs
+-- or is busy).
 -- name: ContinueCopilotChat :one
-WITH c AS (
+WITH RECURSIVE d(id) AS (
+    -- seen and the runs below it, on every branch (none without seen).
+    SELECT sqlc.narg(seen)::bigint
+    UNION ALL
+    SELECT r.id FROM d
+    JOIN copilot_messages q ON q.chat_id = @id AND q.parent_run = d.id AND q.role = 'user'
+    JOIN copilot_runs r ON r.prompt_id = q.id
+), c AS (
     UPDATE copilot_chats ch SET busy_until = @busy_until, updated_at = now(),
         leaf_run = nextval(pg_get_serial_sequence('copilot_runs', 'id'))
     WHERE ch.id = @id AND ch.user_id = @user_id AND (ch.busy_until IS NULL OR ch.busy_until < now())
       AND (sqlc.narg(after)::bigint IS NULL OR EXISTS (SELECT 1 FROM copilot_runs x WHERE x.id = sqlc.narg(after)::bigint AND x.chat_id = ch.id))
       AND (sqlc.narg(edit)::bigint IS NULL OR EXISTS (SELECT 1 FROM copilot_messages x WHERE x.id = sqlc.narg(edit)::bigint AND x.chat_id = ch.id AND x.role = 'user'))
+      AND (sqlc.narg(seen)::bigint IS NULL OR EXISTS (SELECT 1 FROM copilot_runs x WHERE x.id = sqlc.narg(seen)::bigint AND x.chat_id = ch.id))
     RETURNING ch.*
 ), p AS (
     UPDATE copilot_actions x SET state = 'declined', result = 'passed over', decided_at = now()
@@ -56,8 +67,15 @@ WITH c AS (
     SELECT c.id, 'user', @content, '[]', sqlc.narg(send_key),
            CASE WHEN sqlc.narg(edit)::bigint IS NOT NULL THEN (SELECT e.parent_run FROM copilot_messages e WHERE e.id = sqlc.narg(edit)::bigint)
                 WHEN sqlc.narg(after)::bigint IS NOT NULL THEN sqlc.narg(after)::bigint
+                -- The chat's shown answer when it is at or below seen (the
+                -- usual case: seen is it), else the newest run below seen
+                -- (a run's answers come after it, so the newest has none:
+                -- the end of a branch).
+                WHEN sqlc.narg(seen)::bigint IS NOT NULL THEN (
+                    SELECT CASE WHEN o.leaf_run IN (SELECT id FROM d) THEN o.leaf_run ELSE (SELECT max(id) FROM d) END
+                    FROM copilot_chats o WHERE o.id = c.id)
                 ELSE (SELECT o.leaf_run FROM copilot_chats o WHERE o.id = c.id) END
-    FROM c RETURNING id
+    FROM c RETURNING id, parent_run
 ), r AS (
     INSERT INTO copilot_runs (id, chat_id, prompt_id, model) SELECT c.leaf_run, c.id, m.id, @model FROM c, m RETURNING id
 ), a AS (
@@ -66,7 +84,7 @@ WITH c AS (
       AND copilot_attachments.message_id IS NULL
     RETURNING copilot_attachments.id
 )
-SELECT c.*, m.id AS message_id, (SELECT count(*) FROM a)::int AS attached FROM c, m;
+SELECT c.*, m.id AS message_id, m.parent_run AS follows, (SELECT count(*) FROM a)::int AS attached FROM c, m;
 
 -- Another answer to a question of the chat (regenerate, perhaps with
 -- another model): the hold, the actions still waiting passed over as for
@@ -134,14 +152,14 @@ UPDATE copilot_runs SET state = @state, error = @error, unfinished = @unfinished
 WHERE id = @id;
 
 -- name: AddCopilotMessage :one
-INSERT INTO copilot_messages (chat_id, run_id, role, content, reasoning, tool_calls, tool_call_id, tool_name, note, model, first_ms, view, pictures)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, coalesce(sqlc.narg(pictures)::bigint[], '{}')) RETURNING *;
+INSERT INTO copilot_messages (chat_id, run_id, role, content, reasoning, tool_calls, tool_call_id, tool_name, note, model, first_ms, view, pictures, page_pictures)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, coalesce(sqlc.narg(pictures)::bigint[], '{}'), coalesce(sqlc.narg(page_pictures)::text[], '{}')) RETURNING *;
 
 -- The branch ending at a run, as the model reads it: from the first
 -- question down, each question followed by its run's messages in order,
 -- with how many files each question has attached (so the attachments are
 -- read only when there are some) and the files a tool showed the model as
--- pictures (view_picture).
+-- pictures (view_picture), and the pictures on PDF pages (page_pictures).
 -- name: CopilotPath :many
 WITH RECURSIVE path AS (
     SELECT r.id AS run, r.prompt_id AS prompt, 0 AS depth FROM copilot_runs r WHERE r.id = @run::bigint
@@ -149,7 +167,7 @@ WITH RECURSIVE path AS (
     SELECT pr.id, pr.prompt_id, path.depth + 1
     FROM path JOIN copilot_messages q ON q.id = path.prompt JOIN copilot_runs pr ON pr.id = q.parent_run
 )
-SELECT m.id, m.run_id, m.role, m.content, m.reasoning, m.tool_calls, m.tool_call_id, m.tool_name, m.note, m.pictures,
+SELECT m.id, m.run_id, m.role, m.content, m.reasoning, m.tool_calls, m.tool_call_id, m.tool_name, m.note, m.pictures, m.page_pictures,
        path.depth::int AS depth,
        (SELECT count(*) FROM copilot_attachments a WHERE a.message_id = m.id)::int AS attached
 FROM path JOIN copilot_messages m ON m.id = path.prompt OR m.run_id = path.run
@@ -235,9 +253,40 @@ UPDATE copilot_chats SET
     archived = coalesce(sqlc.narg(archived), archived)
 WHERE id = @id AND user_id = @user_id;
 
--- A title model's title, unless the person named the chat meanwhile.
+-- A new chat's first title from its model, unless the person named the chat
+-- meanwhile. The chat stays named by Hearth (title_auto), so it can be
+-- named again as the conversation moves on; this counts as its first
+-- check (one question, now).
 -- name: SetCopilotAutoTitle :execrows
-UPDATE copilot_chats SET title = @title, title_auto = false WHERE id = @id AND title_auto;
+UPDATE copilot_chats SET title = @title, title_checked_at = @checked_at::timestamptz, title_checked_turns = 1
+WHERE id = @id AND title_auto;
+
+-- Claims a check of a chat's title (retitle.go): only a chat still named
+-- by Hearth, with at least min_turns questions since the last check and
+-- that check made at or before checked_before. Claimed in one statement,
+-- so two finishing turns never both ask; the title it had is returned.
+-- No row: nothing to check yet.
+-- name: ClaimCopilotRetitle :one
+UPDATE copilot_chats c SET title_checked_at = @now::timestamptz, title_checked_turns = q.n
+FROM (SELECT count(*)::int AS n FROM copilot_messages WHERE chat_id = @id AND role = 'user') q
+WHERE c.id = @id AND c.title_auto
+  AND q.n >= c.title_checked_turns + @min_turns::int
+  AND (c.title_checked_at IS NULL OR c.title_checked_at <= @checked_before::timestamptz)
+RETURNING c.title;
+
+-- What a title check reads: the chat's latest questions (newest first,
+-- each clipped) and the opening of the answer just written.
+-- name: CopilotRetitleDigest :many
+(SELECT m.role, left(m.content, 400)::text AS content, m.id FROM copilot_messages m
+ WHERE m.chat_id = @chat_id AND m.role = 'user' ORDER BY m.id DESC LIMIT 6)
+UNION ALL
+(SELECT a.role, left(a.content, 600)::text, a.id FROM copilot_messages a
+ WHERE a.run_id = @run_id::bigint AND a.role = 'assistant' AND a.content <> '' ORDER BY a.id DESC LIMIT 1);
+
+-- A checked chat's new title, unless the person renamed it, or it was
+-- named again, since the check began.
+-- name: SetCopilotRetitle :execrows
+UPDATE copilot_chats SET title = @title WHERE id = @id AND title_auto AND title = @was;
 
 -- name: ShareCopilotChat :execrows
 UPDATE copilot_chats SET share_token = $3 WHERE id = $1 AND user_id = $2;
@@ -295,6 +344,12 @@ SELECT * FROM copilot_folders WHERE id = $1 AND user_id = $2;
 UPDATE copilot_folders SET name = @name, parent_id = sqlc.narg(parent_id), position = @position, updated_at = now()
 WHERE id = @id AND user_id = @user_id RETURNING *;
 
+-- A folder's project: its instructions and files (Project in a chat
+-- folder's menu).
+-- name: SetCopilotFolderProject :one
+UPDATE copilot_folders SET instructions = @instructions, files = @files, updated_at = now()
+WHERE id = @id AND user_id = @user_id RETURNING *;
+
 -- name: DeleteCopilotFolder :execrows
 DELETE FROM copilot_folders WHERE id = $1 AND user_id = $2;
 
@@ -329,6 +384,13 @@ SELECT * FROM copilot_attachments WHERE user_id = $1 AND id = ANY(@ids::bigint[]
 
 -- name: ListCopilotAttachments :many
 SELECT * FROM copilot_attachments WHERE message_id = ANY(@messages::bigint[]) ORDER BY message_id, id;
+
+-- The files attached to any question of one chat of a person's: what the
+-- Copilot may still read in that chat while they keep it out of their
+-- files (internal/copilot, keepOut).
+-- name: CopilotChatFiles :many
+SELECT DISTINCT a.file_id FROM copilot_attachments a JOIN copilot_messages m ON m.id = a.message_id
+WHERE m.chat_id = @chat_id AND a.user_id = @user_id;
 
 -- name: GetCopilotRun :one
 SELECT * FROM copilot_runs WHERE id = $1;
@@ -397,3 +459,24 @@ DELETE FROM copilot_presentation_art WHERE presentation_id = @presentation_id AN
 -- chat shared by link shows its pictures to others, never saves them
 -- into their files from it).
 SELECT mime, data, title FROM copilot_pictures WHERE key = @key AND user_id = @user_id::bigint;
+
+-- Pages the Copilot made in a chat (copilot_pages).
+
+-- name: AddCopilotPage :one
+INSERT INTO copilot_pages (chat_id, user_id, key, title, html, from_id)
+SELECT c.id, c.user_id, @key, @title, @html, sqlc.narg(from_id) FROM copilot_chats c WHERE c.id = @chat_id AND c.user_id = @user_id
+RETURNING id, key, title;
+
+-- One of a chat's pages, for a tool of that chat's owner.
+-- name: GetCopilotPage :one
+SELECT id, key, title, html, file_id, file_etag FROM copilot_pages WHERE id = @id AND chat_id = @chat_id AND user_id = @user_id;
+
+-- The file a page was delivered as.
+-- name: SetCopilotPageFile :exec
+UPDATE copilot_pages SET file_id = @file_id, file_etag = @file_etag WHERE id = @id AND user_id = @user_id;
+
+-- A page by its key, for its owner, or for anyone signed in while its
+-- chat is shared by link (as a picture is).
+-- name: CopilotPageByKey :one
+SELECT p.title, p.html, (p.user_id = @viewer::bigint)::boolean AS mine FROM copilot_pages p JOIN copilot_chats c ON c.id = p.chat_id
+WHERE p.key = @key AND (p.user_id = @viewer::bigint OR c.share_token IS NOT NULL);

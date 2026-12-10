@@ -20,6 +20,7 @@ import (
 
 	"hearth/internal/app"
 	"hearth/internal/audit"
+	"hearth/internal/auth"
 	"hearth/internal/config"
 	"hearth/internal/pim"
 	"hearth/internal/testenv"
@@ -39,7 +40,9 @@ type who struct {
 	id           int64
 }
 
-func newEnv(t *testing.T) *env {
+// newEnv starts a Hearth; opts change its settings first (the mail
+// count test turns mail on).
+func newEnv(t *testing.T, opts ...func(*config.Config)) *env {
 	t.Helper()
 	testenv.Postgres(t)
 	testenv.Valkey(t)
@@ -52,9 +55,12 @@ func newEnv(t *testing.T) *env {
 		PublicURL: u, DatabaseURL: os.Getenv("TEST_DATABASE_URL"), DatabaseMaxConns: 10,
 		ValkeyURL: os.Getenv("TEST_VALKEY_URL"), MasterKey: key, LogLevel: "error",
 		Storage:  config.Storage{Kind: "local", Dir: t.TempDir()},
-		Files:    config.Files{SyncGoneDays: 90, SyncHashRate: 16 << 20, SyncLineageDir: t.TempDir()},
+		Files:    config.Files{SyncGoneDays: 90, SyncHashRate: 16 << 20, SyncRestoreGuard: config.RestoreGuardFolder, SyncLineageDir: t.TempDir()},
 		Sessions: config.Sessions{Idle: time.Hour, Max: 24 * time.Hour, Confirm: 30 * time.Minute, AppIdle: 180 * 24 * time.Hour},
 		Signin:   config.Signin{PerNetwork: 1000, Window: 15 * time.Minute, HashesAtOnce: 4},
+	}
+	for _, o := range opts {
+		o(cfg)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a, err := app.Open(ctx, cfg)
@@ -84,7 +90,7 @@ func (e *env) user(name, display string) who {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	_, secret, err := e.app.Auth.CreateAppPassword(context.Background(), u.ID, "test")
+	_, secret, err := e.app.Auth.CreateAppPassword(context.Background(), u.ID, "test", auth.ScopeDAV)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -398,7 +404,7 @@ func TestCardDAV(t *testing.T) {
 	must(t, e.do(ada, "GET", book, ""), 200, "Grace Hopper", "Alan Turing")
 }
 
-// Sharing as Nextcloud's apps and Apple's do it, and what a sharee may do.
+// Sharing as the oc:share and Apple's cs:share requests ask for it, and what a sharee may do.
 func TestSharing(t *testing.T) {
 	e := newEnv(t)
 	ada := e.user("ada", "Ada")

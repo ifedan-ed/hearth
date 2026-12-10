@@ -11,6 +11,7 @@
 // and tab is a lazy import (a Home section is a name in its layout's
 // chunk), so the first page carries only this
 // table and each module's code arrives when its route is first opened.
+import { reloadOnce } from '../lib/stale'
 import { createElement, useEffect, useState, type ComponentType, type FunctionComponent, type JSX, type LazyExoticComponent } from 'react'
 import type { Boot, Schemas, User } from '../api/client'
 import type { Item } from '../screens/files/fapi'
@@ -76,15 +77,30 @@ export type FirstStep = { id: string; label: string; icon: IconName; order: numb
 export type SearchResult = { href: string; title: string; sub?: string; icon: IconName; snippet?: Snippet }
 export type Snippet = { text: string; marks: [number, number][] }
 
+// One page of a provider's results; next asks for the page after it
+// (absent on the last). The token is the server's, handed back as it was.
+// note: a state of the provider worth knowing beside its results ("Search
+// in contents is off"); the search page shows it with the group, also
+// when the group is empty.
+export type SearchPage = { items: SearchResult[]; next?: string; note?: string }
+// What a page asks of a provider: how many, from where (the next of the
+// page before), and paged: asked by the search's group view, which pages
+// on (a provider whose order is fused from several lists, Mail and the
+// contents, then ranks the same deeper lists for every page).
+export type PageAsk = { limit: number; cursor?: string; paged?: boolean }
+
 // A search provider: `local` answers at once while typing (no request);
-// `remote` is asked after a pause. Results are listed by provider order.
+// `remote` is asked after a pause, a page at a time. Results are listed by
+// provider order; the header and the search's All view show `few` of
+// each (default 8), its group view (/search?group=<id>) pages through all.
 export type SearchProvider = {
   id: string
   // The heading its results are grouped under.
   name: string
   order: number
+  few?: number
   local?: (term: string, ctx: SearchContext) => SearchResult[]
-  remote?: (term: string, ctx: SearchContext) => Promise<SearchResult[]>
+  remote?: (term: string, ctx: SearchContext, ask: PageAsk) => Promise<SearchPage>
   // Also asked by the launcher's find field (shell/Launcher.tsx), which
   // looks for places to go: apps and, through the providers that set
   // this, the things inside them (Files' provider does).
@@ -123,7 +139,14 @@ export type NewFileEntry = {
   dialog?: Lazy<NewFileDialogProps>
   visible?: (b: Boot) => boolean
 }
-export type OpenWithProps = { item: Item; items: Item[]; onOpen: (it: Item) => void; onClose: () => void; onDetails: (it: Item) => void }
+// from: where the file was opened from when that is not Files (a Talk
+// chat); an opener that leaves for an address of its own (Office) returns
+// there, one drawn over the page just calls onClose.
+// replace: the address is the file's own (a link to it, a row of Recent
+// or Favourites): an opener that goes to an address of its own takes that
+// entry's place, so Back returns to where the file was chosen, not to an
+// address that opens it again.
+export type OpenWithProps = { item: Item; items: Item[]; onOpen: (it: Item) => void; onClose: () => void; onDetails: (it: Item) => void; from?: string; replace?: boolean }
 export type OpenWith = { id: string; order: number; accepts: (it: Item) => boolean; component: Lazy<OpenWithProps>; prepare?: (it: Item, when: 'press' | 'open') => void }
 export type FileListed = { id: string; accepts: (it: Item) => boolean; run: (items: Item[]) => void }
 export type DetailSectionProps = { item: Item; onChanged: () => void }
@@ -198,6 +221,10 @@ export type MenuGroup = { id: AppGroup; caption: string; apps: HearthModule[] }
 export type HearthModule = {
   id: string
   name: string
+  // The name the header shows on a phone when the whole one does not fit
+  // beside its buttons even at body size (Administration on an iPhone
+  // SE), before it falls back to the app's icon (shell/CurrentApp.tsx).
+  short?: string
   icon: IconName
   // The route it owns: the path and everything under it ('part' modules
   // have none).
@@ -433,11 +460,14 @@ export function lazyScreen<P>(load: () => Promise<{ default: ComponentType<P> }>
     useEffect(() => {
       if (loaded) return
       let live = true
-      start().then(() => live && setReady(true), (e) => live && setError(e))
+      // A failed load (a deploy replaced the chunk): the page is loaded
+      // again at this address, once (lib/stale.ts); the next try starts
+      // the fetch anew.
+      start().then(() => live && setReady(true), (e) => { loading = null; if (live && !reloadOnce()) setError(e) })
       return () => { live = false }
     }, [])
-    // A failed load (a deploy replaced the chunk) goes to the error
-    // boundary, as React.lazy's did.
+    // What a load of the page did not mend goes to the shell's Guard,
+    // which draws it as a message.
     if (error) throw error
     return loaded ? createElement(loaded as ComponentType<P & JSX.IntrinsicAttributes>, props as P & JSX.IntrinsicAttributes) : createElement(Loading)
   }

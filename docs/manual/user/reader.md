@@ -44,6 +44,19 @@ each one.
 A PDF shows every page at its own size. Its outline, if it has one, is
 its Contents.
 
+Contents opens with the top level expanded: the arrow beside an entry
+opens or closes what is under it, and Expand all and Collapse all are
+beside the Filter box. Type in Filter to find entries by their words
+(capitals and accents do not matter); each match shows with the entries
+it sits under. The part you are reading is marked, and a PDF's entries
+show their page numbers. On a computer, the arrow keys move through the
+list, Left and Right close and open entries, and Enter goes there.
+
+Links inside a book or a PDF (a contents page, a footnote, "see Chapter
+2") go to their place, and Back at the top left returns to where you
+were; Contents does the same. Links to websites and email addresses open
+in a new tab.
+
 ## Changing the text and display
 
 Text and display opens under its button (a sheet on a phone). Changes
@@ -132,6 +145,10 @@ sentence by sentence, and marks the sentence being read.
   here on a selection starts at that sentence.
 
 PDFs with several columns are read column by column.
+
+Reading goes on when you switch to another tab or app, or lock a phone.
+The phone's lock screen and the media keys on a computer can pause,
+resume and move between sentences.
 
 To choose your own voice and speed, go to Settings > Reader. Pick a voice
 and click Play sample to hear it.

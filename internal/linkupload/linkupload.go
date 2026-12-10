@@ -76,6 +76,7 @@ var (
 	ErrBusy      = fault.New(429, "link_busy", "Three links are downloading already; wait for one to finish")
 	ErrEncrypted = fault.Conflict("link_encrypted", "End-to-end encrypted folders take files from your devices only")
 	ErrGone      = fault.Invalid("link_folder_gone", "The folder is gone")
+	ErrTooLong   = fault.Invalid("link_too_long", "The download took longer than "+strconv.Itoa(int(Timeout/time.Hour))+" hours")
 )
 
 // errCancelled is the cause a Cancel stops a running download with.
@@ -190,11 +191,22 @@ type UploadFolder struct {
 // UploadFolder is where u's uploads go.
 func (s *Service) UploadFolder(ctx context.Context, u files.User) (UploadFolder, error) {
 	id, err := store.New(s.d.Pool).GetUploadFolder(ctx, u.ID)
-	if db.NotFound(err) || err == nil && id == nil {
-		return UploadFolder{Path: "/"}, nil
+	if db.NotFound(err) {
+		id, err = nil, nil
 	}
 	if err != nil {
 		return UploadFolder{}, err
+	}
+	return s.FolderOf(ctx, u, id)
+}
+
+// FolderOf is the upload folder whose entry the setting holds (nil: none
+// chosen, the top of u's files), where it is now. Home reads the setting's
+// id in a statement of its own (HomeStarted) and answers through this, so
+// its Upload shows the folder without a request of the page's.
+func (s *Service) FolderOf(ctx context.Context, u files.User, id *int64) (UploadFolder, error) {
+	if id == nil {
+		return UploadFolder{Path: "/"}, nil
 	}
 	p, _, err := s.d.Files.PathOfID(ctx, u, *id)
 	if errors.Is(err, files.ErrNotFound) {
@@ -302,6 +314,20 @@ type payload struct {
 // List is u's uploads, newest first.
 func (s *Service) List(ctx context.Context, u files.User) ([]LinkUpload, error) {
 	rows, err := store.New(s.d.Pool).ListLinkUploads(ctx, store.ListLinkUploadsParams{UserID: u.ID, Limit: 50})
+	out := make([]LinkUpload, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, view(r))
+	}
+	return out, err
+}
+
+// Unfinished is u's uploads still waiting or running, oldest first: Files
+// sends them with its first listing (internal/httpapi files-list, the
+// X-Hearth-Links header), so a page opened while one waits shows it as
+// Waiting at once, with no request of its own; the event stream carries it
+// from there. One statement through link_uploads_user.
+func (s *Service) Unfinished(ctx context.Context, u files.User) ([]LinkUpload, error) {
+	rows, err := store.New(s.d.Pool).ListUnfinishedLinkUploads(ctx, u.ID)
 	out := make([]LinkUpload, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, view(r))
@@ -457,20 +483,23 @@ func (d *download) run(ctx context.Context) error {
 	}
 	d.name.Store(&name)
 	d.total.Store(dl.Size)
+	// Counted as it comes off the network, read ahead of the write.
 	body := &counting{r: dl.Body, n: &d.received}
+	in := readAhead(body)
+	defer in.stop()
 	var done files.Done
 	opt := files.WriteOptions{IfNoneMatch: "*"}
 	if d.row.FolderID != nil {
 		// By the folder's id: a move of the folder during the download
 		// takes the file with it, never to whatever has its old path.
-		done, err = s.d.Files.WriteTo(ctx, d.u, files.Target{Parent: n.ID, Name: name}, body, dl.Size, opt)
+		done, err = s.d.Files.WriteTo(ctx, d.u, files.Target{Parent: n.ID, Name: name}, in, dl.Size, opt)
 	} else {
-		done, err = s.d.Files.WriteEntry(ctx, d.u, path.Join(dir, name), body, dl.Size, opt)
+		done, err = s.d.Files.WriteEntry(ctx, d.u, path.Join(dir, name), in, dl.Size, opt)
 	}
 	if err != nil {
 		// The body's own refusal says more than the write's.
-		if body.err != nil && !errors.Is(err, files.ErrQuota) {
-			err = body.err
+		if berr := body.failed(); berr != nil && !errors.Is(err, files.ErrQuota) {
+			err = berr
 		}
 		return d.fail(ctx, err)
 	}
@@ -497,7 +526,16 @@ func (d *download) fail(ctx context.Context, err error) error {
 		d.s.end(ctx, d.row, "cancelled", "", nil, d.received.Load(), d.nameNow())
 		return nil
 	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		// The job's own bound (Timeout): trying again from the first byte
+		// would take as long, so it ends here with its reason rather than
+		// being retried for hours more.
+		d.s.end(ctx, d.row, "failed", ErrTooLong.Message, nil, d.received.Load(), d.nameNow())
+		return nil
+	}
 	if ctx.Err() != nil {
+		// A deploy's stop: the runner releases the job, and the next
+		// instance runs it again from the start.
 		return ctx.Err()
 	}
 	if f, ok := fault.As(err); ok {
@@ -547,20 +585,30 @@ func (d *download) tick(ctx context.Context, cancel context.CancelCauseFunc, sto
 	}
 }
 
-// counting counts what passes and keeps the body's own error.
+// counting counts what passes and keeps the body's own error. It is
+// read on the read-ahead's goroutine and asked from the job's, so both
+// are atomic.
 type counting struct {
 	r   io.Reader
 	n   *atomic.Int64
-	err error
+	err atomic.Pointer[error]
 }
 
 func (c *counting) Read(p []byte) (int, error) {
 	k, err := c.r.Read(p)
 	c.n.Add(int64(k))
 	if err != nil && !errors.Is(err, io.EOF) {
-		c.err = err
+		c.err.Store(&err)
 	}
 	return k, err
+}
+
+// failed is the body's own error, nil while it has none.
+func (c *counting) failed() error {
+	if p := c.err.Load(); p != nil {
+		return *p
+	}
+	return nil
 }
 
 // end records how an upload ended (if it had not already), tells the

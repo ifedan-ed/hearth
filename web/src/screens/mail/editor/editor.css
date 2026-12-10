@@ -61,8 +61,14 @@
 .mail-editor-area td, .mail-editor-area th { min-width: 3em; padding: 4px 8px; border: 1px solid var(--border-dark); vertical-align: top; }
 .mail-editor-area th { background: var(--surface-2); text-align: left; }
 .mail-editor-area .selectedCell { background: var(--accent-soft); }
-.mail-editor-area .hearth-quote { margin-top: 12px; color: var(--muted); }
-.mail-editor-area .hearth-signature { margin-top: 8px; }
+/* The room above the signature and the quoted message is the foot of
+   the block before them, never their own margin: a tap in a margin goes
+   to the start of the block under it, so a finger a little under the
+   typing line put the caret on "On ... wrote:" (or the signature's first
+   line) and the words typed joined it (Maintainer, 2026-12-08, an iPhone). */
+.mail-editor-area .hearth-quote { color: var(--muted); }
+.mail-editor-area > :has(+ .hearth-quote) { padding-bottom: 12px; }
+.mail-editor-area > :has(+ .hearth-signature) { padding-bottom: 8px; }
 .mail-editor-area { position: relative; white-space: pre-wrap; word-wrap: break-word; }
 .mail-editor-area .ProseMirror-selectednode { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mail-editor-area .ProseMirror-hideselection *::selection { background: transparent; }
@@ -76,6 +82,7 @@
 .mail-pic { position: relative; display: inline-block; max-width: 100%; vertical-align: bottom; }
 .mail-pic img { display: block; }
 .mail-pic img { max-width: 100%; height: auto; border-radius: var(--radius-xs); }
+.mail-pic-web img { min-width: 24px; min-height: 24px; background: var(--surface-2); border: 1px dashed var(--border); }
 .mail-pic.selected img { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mail-pic-handle { display: none; position: absolute; right: -6px; bottom: -6px; width: 14px; height: 14px; border-radius: var(--radius-xs);
   background: var(--accent); border: 2px solid var(--surface); cursor: nwse-resize; touch-action: none; }

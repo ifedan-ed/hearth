@@ -50,6 +50,11 @@ if (process.env.E2E_CALLS) {
   for (const k of ['E2E_CALLS_PORT', 'E2E_CALLS_TCP_PORT', 'E2E_CALLS_UDP_PORT']) chosen(k, () => String(freePort()))
   chosen('E2E_CALLS_SECRET', () => 'e2e-calls-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2))
 }
+// The throwaway mail server (MAIL_TEST_DOVECOT=1, started by
+// scripts/test.sh --keep) also takes Hearth's own mail: sign-in codes,
+// reset links, invitations (e2e/mailbox.ts reads them back). E2E_SMTP
+// given by hand names another server.
+if (process.env.MAIL_TEST_DOVECOT_SMTP) process.env.E2E_SMTP ??= process.env.MAIL_TEST_DOVECOT_SMTP
 process.env.E2E_ADMIN_PASSWORD ??= 'e2e-admin-' + Math.random().toString(36).slice(2)
 // The folder a backup may go to in the backups test (inside the run's
 // own test results, removed with them).
@@ -63,6 +68,11 @@ process.env.E2E_APP_RELEASES ??= new URL('test-results/app-releases', import.met
 // What the older engines' projects run: the short walk, or with
 // E2E_OLD_ENGINE=1 the PDF and reader specs whole.
 const oldEngineSpecs = process.env.E2E_OLD_ENGINE ? /[\\/](old-engine|pdf|reader|pdf-edit)\.spec\.ts$/ : /old-engine\.spec\.ts$/
+
+// --project kerberos-real asked for (the project below); kept in the
+// environment for the workers, which load this file without arguments.
+if (process.argv.some((a) => a.endsWith('kerberos-real'))) process.env.E2E_KERBEROS_REAL = '1'
+const kerberosReal = process.env.E2E_KERBEROS_REAL === '1'
 
 export default defineConfig({
   testDir: 'e2e',
@@ -95,20 +105,42 @@ export default defineConfig({
     // one press that gives a device the person's files) on an iPhone
     // (WebKit, as iOS Safari): viewing must be flawless on phones
     // (AGENTS.md, Phones).
-    { name: 'iphone', testMatch: /(search|photos(-bench)?|pdf-detect|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic|-drop)?|typst(-live)?|signing(-legal|-phone|-scripts)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-repair|archives|details-pane|backups|personal-backups|mail-mailboxes|reader(-aloud|-more|-library|-chrome|-lookup|-zoom|-jump|-search|-ab)?|app-inset|appointments|app-releases|pdf-book|pdf-tools|pdf-ocr|sync-devices|signin(-designs)?|home|sharing|guests|organisations|sso(-saml)?|mail-org|e2ee-links|mail-compose(-shots)?|pdf-edit|pdf-forms|tables|talk(-threads|-plus|-look)?|link-upload|folder-upload|admin-system)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
+    { name: 'iphone', testMatch: /(pdf-ticks|-scroll|phone-profile(-handoff)?|-mail|forms(-extras)?|files-return|files-path|search|docs-site|photos(-bench)?|pdf-detect|talk-delete|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic|-drop|-pages|-memory|-queue|-workbook|-maildrafts|-retitle)?|typst(-live)?|signing(-legal|-phone|-scripts|-mails|-add|-placeholders|-field)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-app|office-repair|office-versions|archives|details-pane|backups|personal-backups|mail-mailboxes|reader(-aloud|-more|-library|-chrome|-lookup|-zoom|-jump|-search|-ab)?|app-inset|appointments|app-releases|pdf-book|pdf-tools|pdf-ocr|sync-devices|signin(-designs|-self|-code)?|home(-zone)?|sharing|guests|organisations|sso(-saml)?|kerberos|mail-org|mail-admin|e2ee-links|mail-compose(-shots)?|mail-mailto|mail-reply-quote|pdf-edit|pdf-ios-edit|keyboard-pan|pdf-forms|tables(-live)?|spaces-wiki|spaces-comments|talk(-markdown|-threads|-plus|-look|-steady|-standard|-bots|-meetings|-pins|-mute|-admin-rooms|-hide)?|link-upload|folder-upload|admin-system|admin-quotas|references(-folders)?|notes-ink|tasks|textfile|deploy-pages|notes-paste|notes-tables|files-views|notes-default|pdf-contents|pdf-links)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
     // Editing PDF text in place, also in WebKit (Safari's engine) at both
     // widths: text input, selection and input methods differ there. The
     // sign-in designs on a desktop Safari too: every design, every state.
     // The reader's canvas cap on an iPad's 2x screen (reader-speed.spec).
     // Office's add-in panels closing, with the microphone let go, in
-    // Safari's engine and Firefox too (office-addins-close.spec).
-    { name: 'ipad-webkit', testMatch: /(reader-speed|drop)\.spec\.ts/, use: { ...devices['iPad Pro 11'] } },
-    { name: 'desktop-webkit', testMatch: /(pdf-textedit(-draw)?|pdf-book|signin-designs|office-addins-close)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+    // Safari's engine and Firefox too (office-addins-close.spec). Deleting
+    // a Talk message on a desktop Safari as well (talk-delete.spec).
+    // A plain text file edited and saved in Safari's engine on a computer
+    // too (textfile.spec; the iPhone lane above has it at phone width).
+    // The editor's right-click Paste on the first try (office-paste.spec),
+    // in Safari's engine and Firefox too: each has its own rule for a
+    // clipboard read.
+    { name: 'ipad-webkit', testMatch: /(reader-speed|drop|notes-ink)\.spec\.ts/, use: { ...devices['iPad Pro 11'] } },
+    // (E2E_WEBKIT's desktop-webkit below takes its place, as a project of
+    // the same name: both ran each of these specs twice.)
+    ...(process.env.E2E_WEBKIT ? [] : [
+      { name: 'desktop-webkit', testMatch: /(files-return|pdf-textedit(-draw)?|pdf-book|signin-designs|signin-self|signin-code|kerberos|office-addins-close|office-address-change|signing-mails|textfile|talk-delete|office-paste)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+    ]),
     // The PDF Edit mode's clicks in Firefox too (Maintainer edits there):
     // pointer and focus events come in another order than in Chromium.
-    // (The long one-Edit-mode walk is left out until a picture added from
-    // the picker takes the focus in Firefox: docs/todo.md.)
-    { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms|office-addins-close)\.spec\.ts/, grepInvert: /one Edit mode: text, pictures/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    // And the search's states (search-states.spec.ts): the page that
+    // went blank on 2026-12-06 was Firefox's.
+    // And a draft found by a search (mail-draft-search.spec.ts): met in
+    // Firefox on 2026-12-10. (The iphone project above has it by its
+    // name's end, "search".)
+    { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms|office-addins-close|office-address-change|office-paste|search-states|mail-draft-search)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    // Kerberos sign-in in the real browsers (kerberos-real.spec.ts): a
+    // real MIT KDC in Docker and Chromium's and Firefox's own Negotiate.
+    // Defined only when asked for by name (--project kerberos-real), as on
+    // the test machine, so no whole run starts it; every other project skips the
+    // spec and says why. The workers load this file again without the
+    // arguments, so the choice is passed on in the environment.
+    ...(kerberosReal ? [
+      { name: 'kerberos-real', testMatch: /kerberos-real\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+    ] : []),
     { name: 'phone-webkit', testMatch: /pdf-textedit\.spec\.ts/, use: { ...devices['iPhone 15'], viewport: { width: 390, height: 844 } } },
     { name: 'iphone-15', testMatch: /(mobile|walkthrough)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
     { name: 'iphone-se', testMatch: /(mobile|walkthrough)\.spec\.ts/, use: { ...devices['iPhone SE (3rd gen)'] } },
@@ -150,10 +182,11 @@ export default defineConfig({
     ] : []),
     // Any spec on Safari's engine at both widths (E2E_WEBKIT=1, with the
     // specs named on the command line): for changes to the shell, which
-    // every screen stands in.
+    // every screen stands in. Not old-engine.spec: it plays an older
+    // engine only in the old-* projects (as desktop and phone leave it).
     ...(process.env.E2E_WEBKIT ? [
-      { name: 'desktop-webkit', testIgnore: /mobile\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
-      { name: 'iphone-webkit', testIgnore: /mobile\.spec\.ts/, use: { ...devices['iPhone 15'] } },
+      { name: 'desktop-webkit', testIgnore: /(mobile|old-engine)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+      { name: 'iphone-webkit', testIgnore: /(mobile|old-engine)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
     ] : []),
   ],
   webServer: process.env.E2E_BASE_URL ? undefined : {

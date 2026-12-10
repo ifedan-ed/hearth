@@ -111,17 +111,18 @@ func (scanReader) Read(_ context.Context, _, _ string, data []byte) (Extracted, 
 	return Extracted{Text: "", Pages: bytes.Count(data, []byte("|")) + 1}, nil
 }
 func (scanReader) Streams(name, _ string) bool { return strings.HasSuffix(name, ".pdf") }
-func (r scanReader) ReadStream(ctx context.Context, name, mime string, src Seekable, _ func(context.Context) error) (Extracted, error) {
+func (r scanReader) ReadStream(ctx context.Context, name, mime string, src Seekable, _ func(context.Context) error, _ func(int, string) error) (int, error) {
 	rc, err := src.Open(ctx)
 	if err != nil {
-		return Extracted{}, err
+		return 0, err
 	}
 	defer rc.Close()
 	data, err := io.ReadAll(rc)
 	if err != nil {
-		return Extracted{}, err
+		return 0, err
 	}
-	return r.Read(ctx, name, mime, data)
+	x, err := r.Read(ctx, name, mime, data)
+	return x.Pages, err
 }
 func (r scanReader) PageAlone(ctx context.Context, _, _ string, src Seekable, n int) ([]byte, int, error) {
 	rc, err := src.Open(ctx)
@@ -427,6 +428,68 @@ func TestRecognitionFailures(t *testing.T) {
 	parts, _ := s.q.IndexPartsOf(ctx, sha(src.files["torn.pdf"].data))
 	if len(parts) == 0 || !strings.Contains(parts[len(parts)-1].Body, "last page words") {
 		t.Fatalf("torn's text: %+v", parts)
+	}
+}
+
+// TestRetryFailedRecognition: `hearth index ocr-retry` after the cause of
+// a failure is fixed (2026-12-04: 22 pages failed out of memory). A text
+// whose recognition failed for good waits again from page 1 and is read;
+// one too large to read stays failed.
+func TestRetryFailedRecognition(t *testing.T) {
+	s, src, rec := ocrService(t)
+	ctx := context.Background()
+	src.files["scan.pdf"] = ocrFile{"scan.pdf", "application/pdf", []byte("page one words|page two words")}
+	rec.set("", "", true) // the reader crashes on every page
+	if err := s.IndexNow(ctx, "file", "scan.pdf"); err != nil {
+		t.Fatal(err)
+	}
+	runQueued(t, s)
+	if err := s.IndexNow(ctx, "file", "scan.pdf"); err != nil { // the index job requeueHolders queued
+		t.Fatal(err)
+	}
+	if st, _ := ocrDoc(t, s, "scan.pdf"); st != StateFailed {
+		t.Fatalf("before the fix: %s", st)
+	}
+	// A text failed as too large: left alone.
+	big := sha([]byte("too big"))
+	if err := s.q.AddIndexText(ctx, store.AddIndexTextParams{Hash: big, State: "failed", Reason: "text recognition: " + reasonTooBig}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Pool.Exec(ctx, `UPDATE index_texts SET ocr = true WHERE hash = $1`, big); err != nil {
+		t.Fatal(err)
+	}
+
+	rec.set("", "", false) // the fix is deployed
+	n, err := s.RetryFailedOCR(ctx)
+	if err != nil || n != 1 {
+		t.Fatalf("retried %d, %v; want 1", n, err)
+	}
+	if err := s.IndexNow(ctx, "file", "scan.pdf"); err != nil { // the index job the retry queued
+		t.Fatal(err)
+	}
+	if st, _ := ocrDoc(t, s, "scan.pdf"); st != StateWaiting {
+		t.Fatalf("after the retry: %s, want waiting", st)
+	}
+	if q := ocrQueued(t, s); len(q) != 1 || q[0] != ":1" {
+		t.Fatalf("queued %v, want page 1", q)
+	}
+	runQueued(t, s)
+	if err := s.IndexNow(ctx, "file", "scan.pdf"); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := ocrDoc(t, s, "scan.pdf"); st != StateReady {
+		t.Fatalf("read again: %s", st)
+	}
+	parts, _ := s.q.IndexPartsOf(ctx, sha(src.files["scan.pdf"].data))
+	if len(parts) == 0 || !strings.Contains(parts[len(parts)-1].Body, "page two words") {
+		t.Fatalf("text after the retry: %+v", parts)
+	}
+	if tb, err := s.q.IndexText(ctx, big); err != nil || tb.State != "failed" || tb.OcrWanted {
+		t.Fatalf("too large: %+v %v", tb, err)
+	}
+	// Nothing failed is left: a second retry finds none.
+	if n, err := s.RetryFailedOCR(ctx); err != nil || n != 0 {
+		t.Fatalf("second retry %d, %v", n, err)
 	}
 }
 

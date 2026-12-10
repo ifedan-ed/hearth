@@ -31,6 +31,8 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -144,6 +146,34 @@ type Pictures interface {
 	Get(ctx context.Context, id int64) (Picture, error)
 }
 
+// Page is an HTML page the Copilot made in a chat (make_page, edit_page):
+// a quiz, a calculator, a simulation. It is kept with the chat, never in
+// Files before the person saves it, and shown only in a sandboxed frame
+// (no network, an origin of its own). From is the page an edit was made
+// from (0: none).
+type Page struct {
+	ID    int64
+	Key   string
+	Title string
+	// HTML is the whole document; Keep's answer leaves it out.
+	HTML string
+	From int64
+	// File and FileETag: the file it was delivered as and the version
+	// written (0: none, the person keeps the Copilot out of Files).
+	File     int64
+	FileETag string
+}
+
+// Pages keeps the pages a chat's tools make, for its person, as Pictures
+// keeps pictures: Keep stores one (an edit is a new page) and Get is one
+// of this chat's by id.
+type Pages interface {
+	Keep(ctx context.Context, p Page) (Page, error)
+	Get(ctx context.Context, id int64) (Page, error)
+	// Delivered records the file a page was written to.
+	Delivered(ctx context.Context, id, file int64, etag string) error
+}
+
 // Presentations starts presentations in a chat (the Copilot implements it
 // per chat, as it does Pictures): Start keeps the request with the chat,
 // starts the job that makes the presentation, and gives back its key.
@@ -237,6 +267,9 @@ type Call struct {
 	// Pictures keeps and finds the pictures of this chat (nil where a
 	// call has no chat, as in some tests).
 	Pictures Pictures
+	// Pages keeps and finds the HTML pages of this chat (nil where a call
+	// has no chat).
+	Pages Pages
 	// Presentations starts presentations in this chat (nil where a call
 	// has no chat).
 	Presentations Presentations
@@ -252,6 +285,11 @@ type Call struct {
 	// Chat is the conversation the call is part of, for a tool that
 	// works on the chat itself (save_answer); nil outside a chat.
 	Chat Chat
+	// Origin is where the turn's text came from (origin.go): the
+	// addresses the person wrote or a web search listed, and whether the
+	// turn has read anything but the person's own words. A tool with a
+	// Hold decides by it; nil where a call has no chat, which holds.
+	Origin *Origin
 	// Open is the book the question is about without naming it: the file
 	// the person has open where they asked (the reader or the PDF
 	// workspace beside the Copilot's panel), else the one book attached
@@ -312,6 +350,39 @@ type Result struct {
 	// sent, so no picture data is kept in the chat; a model that does not
 	// see pictures never gets them.
 	Pictures []int64
+	// PagePictures are pictures on a PDF's pages shown to the model after
+	// the step's results (read_pages, read_file on a PDF): stored as
+	// references with the result and prepared again (from what
+	// internal/pagefigures keeps) each time the branch is sent, as the
+	// person, so no picture data is kept in the chat either.
+	PagePictures []PagePicture
+}
+
+// PagePicture is picture N (from 1) of page Page of the PDF File, as
+// internal/pagefigures numbers a page's figures.
+type PagePicture struct {
+	File    int64
+	Page, N int
+}
+
+// Ref is the picture as stored with a result: "file:page:n".
+func (p PagePicture) Ref() string {
+	return strconv.FormatInt(p.File, 10) + ":" + strconv.Itoa(p.Page) + ":" + strconv.Itoa(p.N)
+}
+
+// ParsePagePicture reads a stored Ref; ok is false for anything else.
+func ParsePagePicture(s string) (p PagePicture, ok bool) {
+	parts := strings.Split(s, ":")
+	if len(parts) != 3 {
+		return p, false
+	}
+	f, err1 := strconv.ParseInt(parts[0], 10, 64)
+	pg, err2 := strconv.Atoi(parts[1])
+	n, err3 := strconv.Atoi(parts[2])
+	if err1 != nil || err2 != nil || err3 != nil || f <= 0 || pg < 1 || n < 1 {
+		return p, false
+	}
+	return PagePicture{File: f, Page: pg, N: n}, true
 }
 
 // Proposal is what the person is asked to confirm: a one-line summary
@@ -330,20 +401,23 @@ type ActionField struct {
 	// as written. Set from the tool's MarkdownFields when the card is
 	// shown (MarkFields), so cards kept from before are drawn the same.
 	Markdown bool `json:"markdown,omitempty"`
+	// Picture: the value is an SVG drawing already cleaned by svgsafe
+	// (no scripts, no outside references), which the card draws as a
+	// picture (an <img>, the apps' isolated web view), never as text.
+	// Set from the tool's PictureFields as Markdown is.
+	Picture bool `json:"picture,omitempty"`
 }
 
 // MarkFields marks the fields an action's tool declares as Markdown
-// (Tool.MarkdownFields); a nil tool marks none.
+// (Tool.MarkdownFields) or as a drawing (Tool.PictureFields); a nil
+// tool marks none.
 func MarkFields(t *Tool, fs []ActionField) {
 	if t == nil {
 		return
 	}
 	for i := range fs {
-		for _, l := range t.MarkdownFields {
-			if fs[i].Label == l {
-				fs[i].Markdown = true
-			}
-		}
+		fs[i].Markdown = fs[i].Markdown || slices.Contains(t.MarkdownFields, fs[i].Label)
+		fs[i].Picture = fs[i].Picture || slices.Contains(t.PictureFields, fs[i].Label)
 	}
 }
 
@@ -362,6 +436,11 @@ type Tool struct {
 	Params string
 	Kind   Kind
 	Access Access
+	// Areas says how the tool stands to each of the person's areas
+	// (mail, files, calendar, notes) that its module's services can
+	// reach: Whole, Part or Never (areas.go). The registry refuses a
+	// tool that leaves one of them out.
+	Areas Areas
 	// Cites are the source kinds its results number (ChatSource.Kind:
 	// "file", "mail", ...); empty for a tool that cites nothing.
 	Cites []string
@@ -389,6 +468,17 @@ type Tool struct {
 	// fields that hold a document's Markdown text ("Text"), drawn
 	// formatted on the card (ActionField.Markdown).
 	MarkdownFields []string
+	// PictureFields, on an action, are the labels of its proposal's
+	// fields that hold an SVG drawing cleaned by svgsafe ("Drawing"),
+	// drawn as a picture on the card (ActionField.Picture).
+	PictureFields []string
+	// Redraw, on an action, draws a kept card's fields again from the
+	// arguments kept with it, for a card kept before the tool drew its
+	// fields as it does now (create_file's SVG was once shown as its
+	// text). It returns the fields unchanged when they are current, and
+	// must not fail: the arguments are the model's. Nil keeps every card
+	// as stored.
+	Redraw func(a Args, fs []ActionField) []ActionField
 	// Label is the step as the person sees it while it runs ("Searching
 	// files for budget"). It must not fail: arguments are the model's.
 	Label func(a Args) string
@@ -400,6 +490,23 @@ type Tool struct {
 	// still in the full list.
 	DidOne, DidMany string
 	Quiet           bool
+	// Fixed: its result is Hearth's own fixed words (the names of the
+	// tools loaded, a guide, "the memory now reads as you gave it"),
+	// never text from a file, a message, a page or a model. A turn that
+	// has called only such tools has read nothing but the person's own
+	// messages (Origin.Outside); any other tool's result counts as
+	// outside text, so a new tool is on the careful side unless it says
+	// otherwise here.
+	Fixed bool
+	// Hold, on a read tool whose call can carry text out of Hearth (a
+	// page read at an address) or keep it for later chats (the memory),
+	// says whether this call must wait for the person's Confirm, and
+	// what the card shows: exactly what will be used. It decides from
+	// the call's arguments and c.Origin alone and must not fail; held
+	// false, the call runs at once like any read. It is asked when the
+	// model calls, never again: once confirmed, the stored arguments run
+	// as the person saw them. Actions have none (they always confirm).
+	Hold func(c *Call) (p Proposal, held bool)
 	// Propose, on an action, checks the arguments as the person, may
 	// complete them (the default calendar) and says what will be done. It
 	// runs when the model asks and again just before the confirmed run,
@@ -471,6 +578,12 @@ func (t *Tool) Validate() error {
 	case Action:
 		if t.Propose == nil {
 			bad("an action needs its confirmation (Propose)")
+		}
+		if t.Hold != nil {
+			bad("an action always confirms: Hold is for read tools")
+		}
+		if t.Fixed {
+			bad("an action's result is not fixed words (Fixed)")
 		}
 	default:
 		bad("kind %d", t.Kind)

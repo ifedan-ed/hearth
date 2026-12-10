@@ -10,8 +10,15 @@ import { audit, tabWalk, type Known } from './a11y'
 import { isPhone, makeUser, nav, password, shot, signIn, signedIn, unique } from './helpers'
 import { loadNotebooks } from './notesgen'
 
-// Known findings (2026-11-24), each with why it is left for now.
-const KNOWN: Known[] = []
+// Known findings, each with why it is left. On a phone only (on a
+// computer the page's table fits and does not scroll):
+// - a table wider than the page scrolls sideways in its own box, inside
+//   the page's editable text. The keyboard reaches it there: the caret
+//   moves through the cells and the box follows it. A Tab stop on the box
+//   would take the focus from the editor, so the box is one only on a
+//   page that is read, not edited (extensions.ts, ScrollTable).
+const PHONE_KNOWN: Known[] = [{ rule: 'scrollable-region-focusable', target: /\.tableWrapper/, reason: 'a wide table\'s scroll box inside editable text: reached by the caret' }]
+let KNOWN: Known[] = []
 
 // check audits the screen and fails on new findings; stale known lines
 // are gathered and checked once at the end of the test.
@@ -37,6 +44,7 @@ test('notes accessibility: every screen audited and walked by keyboard', async (
   await makeUser(baseURL!, name, { displayName: 'Ada Access' })
   await signIn(page, name, password)
   await signedIn(page)
+  KNOWN = isPhone(info) ? PHONE_KNOWN : []
   const stale = new Set<Known>(), seen = new Set<Known>()
 
   // No notebooks yet.

@@ -19,6 +19,10 @@ import (
 
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/htmlpage"
+	"hearth/internal/linkupload"
+	"hearth/internal/searchpage"
+	"hearth/internal/versiondiff"
 )
 
 // The Files API: everything the web app does with files, over
@@ -112,6 +116,10 @@ type itemOutput struct{ Body FileItem }
 type listInput struct {
 	Path        string `query:"path" maxLength:"4096" doc:"Path in one's tree, e.g. /Docs/a.pdf"`
 	IfNoneMatch string `header:"If-None-Match" maxLength:"200" doc:"The ETag of an earlier listing: 304 when it still holds"`
+	// Links asks for one's downloads from links still waiting or running
+	// beside the listing: the web's Files sends it on its first listing of
+	// a page only, so other listings (and other clients) cost nothing more.
+	Links bool `header:"X-Hearth-Links" doc:"Also answer one's unfinished downloads from links (links)"`
 }
 
 // listOutput is a folder and its children. ETag validates what the apps
@@ -127,6 +135,9 @@ type listOutputBody struct {
 	Folder   FileItem    `json:"folder"`
 	Children []FileItem  `json:"children"`
 	Quota    files.Quota `json:"quota"`
+	// Links is one's downloads from links still waiting or running, when
+	// asked for (X-Hearth-Links); not part of the ETag.
+	Links []linkupload.LinkUpload `json:"links,omitempty"`
 }
 
 // listValidator is the strong validator of a listing: SHA-256 over the
@@ -216,7 +227,13 @@ type putInput struct {
 }
 
 type uploadStart struct {
-	Body struct {
+	// InPlace: the sender cuts the file itself and gives every chunk's
+	// offset, so the server may put the file together as the chunks
+	// arrive instead of joining them at the finish. In the address, not
+	// the body: a server from before it then takes the same request (it
+	// refuses a body field it does not know) and joins the chunks.
+	InPlace bool `query:"inPlace" doc:"Every chunk will be sent with its offset in the file"`
+	Body    struct {
 		ID   string `json:"id" maxLength:"64" doc:"The client's id for the upload"`
 		Path string `json:"path" maxLength:"4096"`
 		Size int64  `json:"size" minimum:"-1"`
@@ -232,6 +249,9 @@ type uploadID struct {
 type chunkInput struct {
 	ID string `path:"id" maxLength:"64"`
 	N  int    `path:"n" minimum:"1" maximum:"10000"`
+	// Offset is where the chunk lies in the file, for an upload started
+	// with inPlace (-1: not said).
+	Offset int64 `query:"offset" default:"-1" minimum:"-1" doc:"Where the chunk lies in the file (uploads started with inPlace)"`
 	streamBody
 }
 
@@ -251,7 +271,12 @@ type uploadFinish struct {
 type contentInput struct {
 	Path     string `query:"path" maxLength:"4096"`
 	Download bool   `query:"download"`
-	Range    string `header:"Range"`
+	// Page asks for an HTML file as a page to show: served with
+	// htmlpage's policy (an origin of its own, its script allowed, no
+	// network) for Files' page frame, instead of the policy that runs
+	// nothing.
+	Page  bool   `query:"page" doc:"An HTML file as a sandboxed page (Files' page view)"`
+	Range string `header:"Range"`
 }
 
 type zipInput struct {
@@ -276,6 +301,46 @@ type versionsOutput struct {
 	Body struct {
 		Versions []files.Version `json:"versions"`
 	}
+}
+
+// compareVersion reads a kept version and the current file (each at most
+// versiondiff.MaxInput, refused past it before anything is compared) and
+// compares them in the terms of the file's kind.
+func (s *Server) compareVersion(ctx context.Context, u files.User, p string, vid int64) (versiondiff.Comparison, error) {
+	n, _, vr, err := s.files.ReadVersion(ctx, u, p, vid)
+	if err != nil {
+		return versiondiff.Comparison{}, err
+	}
+	defer vr.Close()
+	if !s.compare.Supported(n.Name, n.Mime) {
+		return versiondiff.Comparison{}, versiondiff.ErrUnsupported
+	}
+	before, err := readCapped(vr, versiondiff.MaxInput)
+	if err != nil {
+		return versiondiff.Comparison{}, err
+	}
+	cr, _, err := s.files.Read(ctx, u, p, 0, -1)
+	if err != nil {
+		return versiondiff.Comparison{}, err
+	}
+	defer cr.Close()
+	after, err := readCapped(cr, versiondiff.MaxInput)
+	if err != nil {
+		return versiondiff.Comparison{}, err
+	}
+	return s.compare.Compare(ctx, n.Name, n.Mime, before, after)
+}
+
+// readCapped reads r whole, or refuses it as too large past max bytes.
+func readCapped(r io.Reader, max int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > max {
+		return nil, versiondiff.ErrTooLarge
+	}
+	return b, nil
 }
 
 type versionPath struct {
@@ -356,8 +421,18 @@ type commentDelete struct {
 }
 
 type searchFilesInput struct {
-	Q     string `query:"q" maxLength:"200"`
-	Limit int32  `query:"limit" minimum:"1" maximum:"200" default:"50"`
+	Q      string `query:"q" maxLength:"200"`
+	Limit  int32  `query:"limit" minimum:"1" maximum:"200" default:"50"`
+	Cursor string `query:"cursor" maxLength:"200" doc:"The next page: the answer's next, as it was"`
+}
+
+// searchFilesOutput is a page of a search by name; next (absent on the
+// last page) asks for the page after it.
+type searchFilesOutput struct {
+	Body struct {
+		Items []FileItem `json:"items"`
+		Next  string     `json:"next,omitempty"`
+	}
 }
 
 type activityInput struct {
@@ -428,9 +503,13 @@ func previewResponse(data []byte, ctype, tag, ifNoneMatch, cacheControl string) 
 	}}
 }
 
-// contentDisposition names a download for every browser: an ASCII
-// fallback and the real name encoded (RFC 6266, RFC 5987).
-func contentDisposition(kind, name string) string {
+// contentDisposition is ContentDisposition, by its name inside this package.
+func contentDisposition(kind, name string) string { return ContentDisposition(kind, name) }
+
+// ContentDisposition names a download for every browser: an ASCII
+// fallback and the real name encoded (RFC 6266, RFC 5987). Exported for
+// the other door that hands out file bytes (internal/webdav).
+func ContentDisposition(kind, name string) string {
 	ascii := strings.Map(func(r rune) rune {
 		if r < 0x20 || r > 0x7e || r == '"' || r == '\\' {
 			return '_'
@@ -482,6 +561,19 @@ func parseRange(h string, size int64) (start, length int64, ok bool, err error) 
 	return 0, size, false, nil
 }
 
+// fileCache is the Cache-Control of a file's bytes: someone's, so never
+// in a shared cache. A file being saved, or fetched in ranges (a resumed
+// download, a player seeking), is also not to be compressed on the way:
+// compressed by the proxy, a text file loses its Content-Length (no size
+// or time left in the browser) and its ranges. Caddy's encode leaves a
+// no-transform answer alone (docs/performance.md, "Transfer speed").
+func fileCache(saved, ranged bool) string {
+	if saved || ranged {
+		return "private, no-cache, no-transform"
+	}
+	return "private, no-cache"
+}
+
 var errRange = fault.New(http.StatusRequestedRangeNotSatisfiable, "range", "Range not satisfiable")
 
 func (s *Server) registerFiles() {
@@ -522,10 +614,18 @@ func (s *Server) registerFiles() {
 			if err != nil {
 				return nil, err
 			}
+			body := &listOutputBody{Folder: all[0], Children: all[1:], Quota: q}
+			if in.Links && s.links != nil && !u.Guest {
+				// Never a 304 then: the downloads are not in the ETag.
+				if body.Links, err = s.links.Unfinished(ctx, u); err != nil {
+					return nil, err
+				}
+				return &listOutput{Status: http.StatusOK, ETag: tag, Body: body}, nil
+			}
 			if in.IfNoneMatch == tag {
 				return &listOutput{Status: http.StatusNotModified, ETag: tag}, nil
 			}
-			return &listOutput{Status: http.StatusOK, ETag: tag, Body: &listOutputBody{Folder: all[0], Children: all[1:], Quota: q}}, nil
+			return &listOutput{Status: http.StatusOK, ETag: tag, Body: body}, nil
 		})
 
 	register(s, reg(huma.Operation{OperationID: "files-stat", Method: http.MethodGet, Path: "/files/stat", Summary: "One file or folder"}), Device,
@@ -651,9 +751,14 @@ func (s *Server) registerFiles() {
 				hctx.SetHeader("ETag", `"`+n.ETag+`"`)
 				hctx.SetHeader("Last-Modified", n.MTime.UTC().Format(http.TimeFormat))
 				// The file is someone's: never in a shared cache; and never
-				// run as a page of this space.
-				hctx.SetHeader("Cache-Control", "private, no-cache")
+				// run as a page of this site.
+				hctx.SetHeader("Cache-Control", fileCache(in.Download, in.Range != ""))
 				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
+				if in.Page && !in.Download && htmlpage.Is(n.Name) {
+					for k, v := range htmlpage.Headers {
+						hctx.SetHeader(k, v)
+					}
+				}
 				if partial {
 					hctx.SetHeader("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, start+length-1, n.Size))
 					hctx.SetStatus(http.StatusPartialContent)
@@ -685,7 +790,11 @@ func (s *Server) registerFiles() {
 
 	register(s, reg(huma.Operation{OperationID: "uploads-start", Method: http.MethodPost, Path: "/files/uploads", Summary: "Start a chunked upload", DefaultStatus: 201}), Device,
 		func(ctx context.Context, in *uploadStart) (*uploadOutput, error) {
-			up, err := s.files.StartUpload(ctx, fuser(principal(ctx)), in.Body.ID, in.Body.Path, in.Body.Size)
+			start := s.files.StartUpload
+			if in.InPlace {
+				start = s.files.StartUploadInPlace
+			}
+			up, err := start(ctx, fuser(principal(ctx)), in.Body.ID, in.Body.Path, in.Body.Size)
 			return &uploadOutput{Body: up}, err
 		})
 
@@ -697,6 +806,9 @@ func (s *Server) registerFiles() {
 
 	register(s, reg(huma.Operation{OperationID: "uploads-chunk", Method: http.MethodPut, Path: "/files/uploads/{id}/{n}", Summary: "Send chunk n"}), Device,
 		func(ctx context.Context, in *chunkInput) (*empty, error) {
+			if in.Offset >= 0 {
+				return &empty{}, s.files.PutPart(ctx, fuser(principal(ctx)), in.ID, in.N, in.Offset, in.body, in.size)
+			}
 			return &empty{}, s.files.PutChunk(ctx, fuser(principal(ctx)), in.ID, in.N, in.body, in.size)
 		})
 
@@ -841,6 +953,11 @@ func (s *Server) registerFiles() {
 				_, _ = io.Copy(hctx.BodyWriter(), r)
 			}}, nil
 		})
+	register(s, reg(huma.Operation{OperationID: "version-compare", Method: http.MethodGet, Path: "/files/versions/{vid}/compare", Summary: "What changed from a version to the current file"}), Device,
+		func(ctx context.Context, in *versionPath) (*body[versiondiff.Comparison], error) {
+			r, err := s.compareVersion(ctx, fuser(principal(ctx)), in.Path, in.VID)
+			return &body[versiondiff.Comparison]{Body: r}, err
+		})
 	register(s, reg(huma.Operation{OperationID: "version-restore", Method: http.MethodPost, Path: "/files/versions/{vid}/restore", Summary: "Make a version current"}), Device,
 		func(ctx context.Context, in *versionRestore) (*itemOutput, error) {
 			u := fuser(principal(ctx))
@@ -917,9 +1034,26 @@ func (s *Server) registerFiles() {
 			return s.itemsOut(ctx, u)(s.files.Recent(ctx, u, in.Limit))
 		})
 	register(s, reg(huma.Operation{OperationID: "files-search", Method: http.MethodGet, Path: "/files/search", Summary: "Find files and folders by name"}), Device,
-		func(ctx context.Context, in *searchFilesInput) (*itemsOutput, error) {
+		func(ctx context.Context, in *searchFilesInput) (*searchFilesOutput, error) {
 			u := fuser(principal(ctx))
-			return s.itemsOut(ctx, u)(s.files.Search(ctx, u, in.Q, in.Limit))
+			var after *files.NameCursor
+			if ok, err := searchpage.Decode(in.Cursor, &after); err != nil {
+				return nil, err
+			} else if ok && after == nil {
+				return nil, searchpage.ErrCursor
+			}
+			nodes, next, err := s.files.SearchPage(ctx, u, in.Q, in.Limit, after)
+			if err != nil {
+				return nil, err
+			}
+			out := &searchFilesOutput{}
+			if out.Body.Items, err = s.items(ctx, u, nodes); err != nil {
+				return nil, err
+			}
+			if next != nil {
+				out.Body.Next = searchpage.Encode(next)
+			}
+			return out, nil
 		})
 	register(s, reg(huma.Operation{OperationID: "activity", Method: http.MethodGet, Path: "/activity", Summary: "The activity feed, newest first"}), Device,
 		func(ctx context.Context, in *activityInput) (*activityOutput, error) {

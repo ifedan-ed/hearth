@@ -1,6 +1,6 @@
 // Package jobs runs scheduled work at its time: a mail snoozed until 9:00
-// comes back at 9:00:01, not at the next five-minute cron tick (Nextcloud's
-// weakness). Jobs are rows in Postgres (table jobs); every instance runs a
+// comes back at 9:00:01, not at the next tick of a
+// five-minute timer. Jobs are rows in Postgres (table jobs); every instance runs a
 // Runner that sleeps until the earliest due job, woken early by a Postgres
 // NOTIFY whenever a job is scheduled sooner, claims due jobs with
 // FOR UPDATE SKIP LOCKED (so each runs once, whatever the number of
@@ -26,13 +26,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	mrand "math/rand/v2"
 	"os"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
@@ -82,8 +82,25 @@ func (p permanent) Unwrap() error { return p.err }
 // Permanent marks an error that retrying cannot fix.
 func Permanent(err error) error { return permanent{err} }
 
+// IsPermanent says whether err is one Permanent marked: the runner fails
+// such a job at once, whatever attempts it has left.
+func IsPermanent(err error) bool { return errors.As(err, new(permanent)) }
+
+// yield is a laned job giving its place back (Yield).
+type yield struct{ priority int }
+
+func (y yield) Error() string { return "the job gave its place back" }
+
+// Yield, returned by a laned kind's handler, ends this turn without a
+// result: the job is due again at once, behind the lane's jobs already
+// waiting at that priority, and its attempt is not counted. A long job
+// that goes on from where it stopped (a person's backup) uses it to take
+// turns with the others in its lane, so one large job never holds the
+// lane while others wait. The job keeps its key and payload.
+func Yield(priority int) error { return yield{priority} }
+
 var (
-	ran = promauto.NewCounterVec(prometheus.CounterOpts{Name: "hearth_jobs_total", Help: "Jobs run, by kind and result (done, retry, failed)."},
+	ran = promauto.NewCounterVec(prometheus.CounterOpts{Name: "hearth_jobs_total", Help: "Jobs run, by kind and result (done, retry, failed, yielded)."},
 		[]string{"kind", "result"})
 	lateness = promauto.NewHistogramVec(prometheus.HistogramOpts{Name: "hearth_job_lateness_seconds",
 		Help: "How long after its time a job started.", Buckets: []float64{.05, .1, .25, .5, 1, 2, 5, 10, 30, 60, 300}}, []string{"kind"})
@@ -444,9 +461,18 @@ func (r *Runner) signal() {
 
 // backoff is the wait before attempt n+1: 5 s doubling, at most an hour,
 // with a little jitter so many failures do not retry in step.
+//
+// The doubling is only worked out while it is under the hour (attempt
+// 10 waits 2560 s; from 11 on it is the hour). Doubled without that
+// limit, attempt 33 was past what a Duration holds: a negative wait, a
+// panic in Int64N, and the whole jobs process down and restarting for
+// as long as such a job was due (the deploy rehearsal of 2026-12-08:
+// virus checks retried for hours with the scanner away).
 func backoff(attempt int32) time.Duration {
-	d := 5 * time.Second * time.Duration(math.Pow(2, float64(attempt-1)))
-	d = min(d, time.Hour)
+	d := time.Hour
+	if attempt <= 10 {
+		d = 5 * time.Second << (max(attempt, 1) - 1)
+	}
 	return d + time.Duration(mrand.Int64N(int64(d/5)+1))
 }
 
@@ -490,7 +516,18 @@ func (r *Runner) runOne(j store.Job) {
 		r.notify(ctx) // another instance takes it now, not at its next wake-up
 		return
 	}
+	var y yield
 	switch {
+	case errors.As(err, &y) && j.Lane != "":
+		if yerr := q.YieldJob(ctx, store.YieldJobParams{ID: j.ID, LockedBy: r.worker, Priority: int32(y.priority)}); yerr != nil {
+			r.log.ErrorContext(ctx, "jobs: could not give the place back", "job", j.ID, "err", yerr)
+		}
+		ran.WithLabelValues(j.Kind, "yielded").Inc()
+		jobSeconds.WithLabelValues(j.Kind, "yielded").Observe(took.Seconds())
+		r.log.LogAttrs(ctx, slog.LevelInfo, "job yielded", slog.String("kind", j.Kind), slog.String("lane", j.Lane),
+			slog.Int64("job", j.ID), slog.Int64("ms", ms), slog.String("result", "yielded"))
+		r.notify(ctx) // the next in the lane starts now, on any instance
+		return
 	case err == nil:
 		finish := q.FinishJob
 		if k.Forget {
@@ -636,6 +673,30 @@ func (r *Runner) WaitingByPrefix(ctx context.Context, prefix string, kinds ...st
 func (r *Runner) Cancel(ctx context.Context, kind, key string) (bool, error) {
 	n, err := store.New(r.pool).DeleteWaitingJobByKey(ctx, store.DeleteWaitingJobByKeyParams{Kind: kind, Key: &key})
 	return n > 0, err
+}
+
+// TakeWaiting removes the waiting job of kind and key and answers its
+// payload; ok false when none waits (it ran or is running already, or
+// never existed).
+func (r *Runner) TakeWaiting(ctx context.Context, kind, key string) (payload json.RawMessage, ok bool, err error) {
+	p, err := store.New(r.pool).TakeWaitingJob(ctx, store.TakeWaitingJobParams{Kind: kind, Key: &key})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return p, true, nil
+}
+
+// Queued says whether a job of kind and key waits or runs: what a
+// screen asks to show that work it asked for is under way (Fill & Sign's
+// Recognise text). One look-up in the (kind, key) index of jobs not
+// finished.
+func (r *Runner) Queued(ctx context.Context, kind, key string) (bool, error) {
+	var ok bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM jobs WHERE kind = $1 AND key = $2 AND state IN ('pending', 'running'))`, kind, key).Scan(&ok)
+	return ok, err
 }
 
 // RunNow makes the waiting job of kind and key due at once and wakes the

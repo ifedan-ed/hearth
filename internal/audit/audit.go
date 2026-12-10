@@ -23,9 +23,19 @@ const (
 	SigninThrottled  = "signin.throttled"
 	SignOut          = "signin.signout"
 	SecondFactorFail = "signin.second_factor_failed"
+	// SigninNotHere: one of the person's own app passwords was sent
+	// where it does not open (a mailbox that is no longer theirs, a scope
+	// it lacks); refused without counting, written once a day per
+	// password and login (internal/auth appPassword).
+	SigninNotHere = "signin.app_password_not_here"
 	// WebViewFromApp: the native app opened a web screen signed in, with
 	// a one-time ticket (internal/auth, webticket.go).
-	WebViewFromApp    = "signin.web_view_from_app"
+	WebViewFromApp = "signin.web_view_from_app"
+	// AppHandoffMade: an app session made a code to sign another app in
+	// (Hearth Talk by Hearth; internal/auth, handoff.go);
+	// AppFromHandoff: that app signed in with it.
+	AppHandoffMade    = "signin.app_handoff"
+	AppFromHandoff    = "signin.app_from_handoff"
 	PasswordChanged   = "security.password_changed"
 	PasswordConfirmed = "security.password_confirmed"
 	TOTPEnabled       = "security.totp_enabled"
@@ -53,11 +63,19 @@ const (
 	VirusDeleted      = "security.virus_deleted"
 	UserCreated       = "admin.user_created"
 	UserDeleted       = "admin.user_deleted"
+	// UserDeletionKept: an account deleted while a retention policy keeps
+	// its deleted files; disabled now, removed when the days have passed
+	// (details: keptUntil).
+	UserDeletionKept  = "admin.user_deletion_kept"
 	UserDisabled      = "admin.user_disabled"
 	UserEnabled       = "admin.user_enabled"
 	UserAdminChanged  = "admin.user_admin_changed"
 	UserPasswordReset = "admin.user_password_reset"
 	UserTwoFactorOff  = "admin.user_two_factor_reset"
+	// UserSigninWaitsCleared: an admin lifted a person's sign-in waits
+	// (auth ClearSigninWaits; details: cleared, the counts removed).
+	UserSigninWaitsCleared = "admin.user_signin_waits_cleared"
+
 	UserGroupsChanged = "admin.user_groups_changed"
 	GroupCreated      = "admin.group_created"
 	GroupRenamed      = "admin.group_renamed"
@@ -72,6 +90,19 @@ const (
 	InviteResent   = "admin.invite_resent"
 	InviteRevoked  = "admin.invite_revoked"
 	InviteAccepted = "signin.invite_accepted"
+	// Self-service sign-in (docs/decisions.md, 2026-12-06): a reset link
+	// mailed to an account and the password set with one; an account
+	// asked for on the sign-in page whose address was confirmed (by the
+	// new account, or by nobody while it waits for an admin), approved or
+	// declined; accounts an admin added by address alone; the settings.
+	ResetSent             = "signin.reset_sent"
+	PasswordResetByMail   = "security.password_reset_by_mail"
+	SignupConfirmed       = "signin.signup_confirmed"
+	SignupWaiting         = "signin.signup_waiting"
+	SignupApproved        = "admin.signup_approved"
+	SignupDeclined        = "admin.signup_declined"
+	UserAddedByEmail      = "admin.user_added_by_email"
+	SigninSettingsChanged = "admin.signin_settings_changed"
 	// PolicyChanged: a security policy saved or removed, for everyone or
 	// a group, or the ways that count (details: before and after).
 	PolicyChanged = "admin.policy_changed"
@@ -81,8 +112,26 @@ const (
 	// MailProvisioningChanged: Administration, Mailboxes saved (details:
 	// the fields).
 	MailProvisioningChanged = "admin.mail_provisioning_changed"
+	// MailReconciled: the reconcile of Hearth's people with Hearth Mail's
+	// directory changed something or refused to (details: the counts,
+	// "refused").
+	MailReconciled = "admin.mail_reconciled"
+	// MailLinked: whose a mailbox on the mail server is changed (target:
+	// the person; details: the address, and how: "linked" by its address
+	// or "adopted" by this Hearth's mark, both the reconcile's; "assigned"
+	// or "moved" (with from) by an admin; "unassigned", the person it was
+	// taken from as target).
+	MailLinked = "admin.mail_linked"
+	// MailAdminChanged: Hearth Mail administered from Administration,
+	// Mailboxes (internal/mailadmin): a domain, mailbox, group or list
+	// added, changed or removed, a password reset (target: the domain or
+	// address; details: the operation and what changed, never a password).
+	MailAdminChanged = "admin.mail_admin_changed"
 	// EmailCodeOn: the person chose emailed codes as their second step.
 	EmailCodeOn = "security.email_code_enabled"
+	// A person's own address, changed with the code mailed to the new
+	// one (auth emailchange.go); the addresses in its details are masked.
+	EmailChanged = "security.email_changed"
 	// The organisation's identity provider (O10a, internal/sso): its
 	// settings saved (details: the fields, never the secret); an account
 	// linked to a provider's subject (details: how), made at a first
@@ -96,11 +145,35 @@ const (
 	IdentityEnabled        = "identity.enabled_by_provider"
 	SSOLogout              = "signin.sso_logout"
 	UserQuotaChanged       = "admin.user_quota_changed"
+	// KerberosChanged: Kerberos sign-in's settings saved (internal/
+	// kerbsignin; details: the fields and the keytab's principals, never
+	// its keys).
+	KerberosChanged = "admin.kerberos_changed"
+	// An account linked to a Kerberos principal, or unlinked (details:
+	// the principal and who linked it: admin or self).
+	KerberosLinked   = "identity.kerberos_linked"
+	KerberosUnlinked = "identity.kerberos_unlinked"
+	// The default storage quota and a group's (internal/quota; details:
+	// the quota in bytes, -1 for none).
+	DefaultQuotaChanged = "admin.default_quota_changed"
+	GroupQuotaChanged   = "admin.group_quota_changed"
 	// Administration, Spaces (team folders became spaces in sharing step
 	// S5; old entries keep their admin.team_folder_* actions).
 	SpaceQuotaChanged = "admin.space_quota_changed"
 	SpaceManagerAdded = "admin.space_manager_added"
 	SpaceDeleted      = "admin.space_deleted"
+	// A space, its wiki or a page published to the web as a public link,
+	// and such a link taken down (internal/spaces publish.go; target: the
+	// space or the page; details: what it shows, password, end).
+	// CommentApproved and CommentRejected: a held comment under a Spaces
+	// page reviewed by one of its managers or an admin (details: the
+	// comment's id, never its text); ModerationChanged: the admins'
+	// comment moderation settings.
+	CommentApproved   = "content.comment_approved"
+	CommentRejected   = "content.comment_rejected"
+	ModerationChanged = "admin.comment_moderation_changed"
+	WebPublished      = "security.web_published"
+	WebUnpublished    = "security.web_unpublished"
 	MountCreated      = "admin.mount_created"
 	MountChanged      = "admin.mount_changed"
 	MountDeleted      = "admin.mount_deleted"
@@ -159,6 +232,30 @@ const (
 	// TalkRoomCopy: an open conversation's sealed copy of its keys given
 	// to someone who joined it by themselves (the target is the room).
 	TalkRoomCopy = "talk.room_copy"
+)
+
+// Talk's bots (internal/talkbots): a bot made, changed or deleted, its
+// secret made anew, an outgoing bot put into or taken out of a room by
+// its owner, and a post or delivery that failed (with why, never the
+// bot's address or a message). The target is the bot.
+const (
+	TalkBotMade     = "talk.bot_created"
+	TalkBotChanged  = "talk.bot_changed"
+	TalkBotDeleted  = "talk.bot_deleted"
+	TalkBotSecret   = "talk.bot_secret_new"
+	TalkBotRoomIn   = "talk.bot_room_added"
+	TalkBotRoomOut  = "talk.bot_room_removed"
+	TalkBotPostFail = "talk.bot_post_failed"
+)
+
+// Hearth Mail's admin console through Hearth (internal/mailconsole): an
+// admin let through the console's gate (the browser's gate cookie made;
+// details: none), and an admin signed in to the console as the mail
+// server's admin account (details: the account and the assertion's id,
+// which the mail server's log names too).
+const (
+	MailConsoleOpened = "admin.mail_console_opened"
+	MailConsoleSignin = "admin.mail_console_signin"
 )
 
 // TalkRoomTarget names a Talk room as a target (by id only: a room's

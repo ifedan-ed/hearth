@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -17,8 +18,10 @@ import (
 	"hearth/internal/config"
 	"hearth/internal/db"
 	"hearth/internal/httpapi"
-	"hearth/internal/jobs"
+	"hearth/internal/linger"
 	"hearth/internal/observe"
+	"hearth/internal/scratch"
+	"hearth/internal/stopping"
 	"hearth/internal/web"
 )
 
@@ -33,7 +36,9 @@ import (
 //	      live event stream's subscription, Copilot stops, the virus
 //	      scanner's watch (its outage notice goes out once), Office's
 //	      shared folder, every mailbox's push stream (it hears of a new
-//	      account in this process at once)
+//	      account in this process at once), the internal listener Hearth
+//	      Mail calls (INTERNAL_LISTEN; it answers from the same data the
+//	      web app does, and is asked while mail is delivered)
 //	jobs  the job runner: every lane and every timed job, the content
 //	      index's backfill, the mail indexer; a health listener only
 //
@@ -50,12 +55,26 @@ func serve() error {
 	if err != nil {
 		return err
 	}
+	// Large temporary files on SCRATCH_DIR, emptied first of what a
+	// killed run left (internal/scratch); the folder is this process's.
+	// What the sweep cannot remove is logged once the logger exists, and
+	// the server starts anyway: a leftover costs disk, never correctness.
+	swept, sweepErr := scratch.Sweep(cfg.ScratchDir)
+	if err := scratch.Use(cfg.ScratchDir); err != nil {
+		return err
+	}
 	a, err := app.Open(ctx, cfg)
 	if a != nil {
 		defer a.Close()
 	}
 	if err != nil {
 		return err
+	}
+	if swept > 0 {
+		a.Log.Info("scratch: leftovers of an earlier run removed", "entries", swept)
+	}
+	if sweepErr != nil {
+		a.Log.Warn("scratch: leftovers not removed; serving anyway", "err", sweepErr)
 	}
 	role := cfg.Role
 	var h http.Handler
@@ -136,8 +155,31 @@ func serve() error {
 		// are bounded by their own contexts instead.
 		ErrorLog: slog.NewLogLogger(a.Log.Handler(), slog.LevelWarn),
 	}
-	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
+	ln, err := listen(cfg.Listen)
+	if err != nil {
+		return err
+	}
+	errc := make(chan error, 2)
+	go func() { errc <- srv.Serve(ln) }()
+	// Hearth Mail's channel on its own listener (internal/mailchannel):
+	// never on the public one, so publishing Hearth cannot publish it.
+	// Short timeouts: its requests are small questions on a private
+	// network.
+	var internal *http.Server
+	var internalLn *linger.Listener
+	if ch := a.MailChannelHandler(); ch != nil && role.Web() {
+		internal = &http.Server{
+			Addr: cfg.MailChannel.Listen, Handler: ch,
+			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute,
+			MaxHeaderBytes: 64 << 10,
+			ErrorLog:       slog.NewLogLogger(a.Log.Handler(), slog.LevelWarn),
+		}
+		if internalLn, err = listen(cfg.MailChannel.Listen); err != nil {
+			return err
+		}
+		go func() { errc <- internal.Serve(internalLn) }()
+		a.Log.Info("mail channel started", "listen", cfg.MailChannel.Listen)
+	}
 	a.Log.Info("hearth started", "role", string(role), "listen", cfg.Listen, "public", cfg.Origin(), "release", observe.Release())
 	select {
 	case err := <-errc:
@@ -152,45 +194,71 @@ func serve() error {
 	shutdown, cancel := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
 	defer cancel()
 	err = srv.Shutdown(shutdown)
-	// The mail followers end their IDLE and sign out of each server (they
-	// started on ctx's end, alongside the drain); a few seconds at most,
-	// since every LOGOUT has its own deadline.
-	select {
-	case <-mailDone:
-	case <-time.After(mailSignOutWait):
-		a.Log.Warn("mail followers still signing out at shutdown")
+	if internal != nil {
+		// Its requests take milliseconds: the same grace is ample.
+		if ierr := internal.Shutdown(shutdown); ierr != nil {
+			_ = internal.Close()
+		}
 	}
-	// Running jobs released (their grace began with the stop, alongside
-	// the drain; jobs.DefaultGrace plus the release itself).
-	select {
-	case <-jobsDone:
-	case <-time.After(jobs.DefaultGrace + 3*time.Second):
-		a.Log.Warn("jobs still running at shutdown; their leases run out within a minute")
-	}
-	// The stats' last flush is bounded to 5 s.
-	select {
-	case <-statsDone:
-	case <-time.After(6 * time.Second):
-	}
-	// So is the signals'.
-	select {
-	case <-signalsDone:
-	case <-time.After(6 * time.Second):
-	}
-	// And the reads'.
-	select {
-	case <-readsDone:
-	case <-time.After(6 * time.Second):
-	}
+	// The connections just closed still have their last bytes on the way
+	// to slow readers; they get until here plus connLinger to arrive,
+	// alongside the steps below (see the Wait at the end).
+	lingerUntil := time.Now().Add(connLinger)
+	// Then the steps internal/stopping names, one after another, each up
+	// to its bound (stopping.AfterGrace in all; the deployment's stop
+	// timeout allows for it: stopping.Budget). The mail followers sign
+	// out (they started on ctx's end, alongside the drain), running jobs
+	// are released (their grace began with the stop), and the stats',
+	// signals' and reads' last flushes.
+	stopping.Wait(context.Background(), a.Log, role, stopping.Done{
+		stopping.MailSignOut:  mailDone,
+		stopping.JobsReleased: jobsDone,
+		stopping.StatsFlush:   statsDone,
+		stopping.SignalsFlush: signalsDone,
+		stopping.ReadsFlush:   readsDone,
+	})
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			a.Log.Warn("requests still running at the end of the grace period were cut")
-			return srv.Close()
+			err = srv.Close()
 		}
-		return err
 	}
-	a.Log.Info("hearth stopped cleanly")
-	return nil
+	// Last: the process (and with it, in a container, its network) ends
+	// only once every reader has the end of its response (internal/linger).
+	if cut := ln.Wait(lingerUntil); cut > 0 {
+		a.Log.Warn("connections closed before their readers had the last bytes", "count", cut)
+	}
+	if internalLn != nil {
+		internalLn.Wait(lingerUntil)
+	}
+	if err == nil {
+		a.Log.Info("hearth stopped cleanly")
+	}
+	return err
+}
+
+// connLinger bounds how long a stopping process waits for readers to
+// take the bytes still queued for them when their responses ended
+// (internal/linger): what is in the socket's send buffer (tcp_wmem's
+// maximum, 4 MB by default) and in a proxy in between. 20 s covers a
+// reader of 200 KB/s for a full 4 MB buffer; a slower one loses no more
+// than it would have without the wait. The wait starts when Shutdown
+// returns and runs beside internal/stopping's steps after it, so as long
+// as it is no longer than the shortest role's steps
+// (stopping.ShortestAfterGrace, 26 s; TestConnLingerWithinStopBudget),
+// the longest stop is unchanged and so are the stop timeouts sized for
+// it (Compose's stop_grace_period, the chart's
+// terminationGracePeriodSeconds).
+const connLinger = 20 * time.Second
+
+// listen opens a listener for an HTTP server whose closed connections
+// wait for their readers (internal/linger), each for at most connLinger.
+func listen(addr string) (*linger.Listener, error) {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	return linger.Wrap(ln, connLinger), nil
 }
 
 // startWeb starts what only a process serving people runs (see serve) and
@@ -219,6 +287,12 @@ func startWeb(ctx context.Context, a *app.App) (http.Handler, error) {
 		return nil, err
 	}
 	go a.Hub.Run(ctx)
+	// The accounts requests are made as, kept in memory while this
+	// instance hears every change to them (internal/users, cache.go).
+	go a.Users.RunCache(ctx)
+	// The web app's files of this and earlier builds, kept in use and in
+	// bounds (WEB_ASSETS_DIR).
+	go a.KeepAssets(ctx)
 	// Stops of Copilot answers asked on other instances.
 	go a.Copilot.Run(ctx)
 	// Whether clamd answers: uploads stop waiting for it during a long
@@ -238,10 +312,6 @@ func startWeb(ctx context.Context, a *app.App) (http.Handler, error) {
 	}()
 	return h, nil
 }
-
-// mailSignOutWait bounds the wait for the mail followers at shutdown: an
-// IMAP LOGOUT waits at most 5 s (internal/imapjmap), so 10 s covers it.
-const mailSignOutWait = 10 * time.Second
 
 func migrateOnly() error {
 	cfg, err := config.Load()

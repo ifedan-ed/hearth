@@ -13,7 +13,7 @@ import (
 // book's markup is kept only as far as it carries meaning (headings,
 // paragraphs, emphasis, lists, tables, pictures, links), and everything
 // that could act (scripts, event handlers, forms, frames, styles, links
-// to other spaces' resources) is dropped here, on the server, before the
+// to other sites' resources) is dropped here, on the server, before the
 // browser sees it. The browser cleans it once more with DOMPurify.
 //
 // The book's own CSS is left out: Hearth's reading column sets the type,
@@ -211,7 +211,7 @@ func (s *sanitizer) start(name string, t xml.StartElement) {
 		case key == "src" && name == "img":
 			src := s.picture(a.Value)
 			if src == "" {
-				// A picture from another space is not fetched: its words
+				// A picture from another site is not fetched: its words
 				// stand in for it.
 				alt := attr(t, "alt")
 				s.stack = append(s.stack, "")
@@ -274,7 +274,7 @@ func (s *sanitizer) link(href string) string {
 }
 
 // picture is the address a picture inside the book is fetched from, or ""
-// for one that is not in the book (another space's, data:, broken).
+// for one that is not in the book (another site's, data:, broken).
 func (s *sanitizer) picture(src string) string {
 	full, ok := resolve(path.Dir(s.base), strings.TrimSpace(src))
 	if !ok {

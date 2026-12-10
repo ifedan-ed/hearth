@@ -92,10 +92,24 @@ func drawOver(dst *image.RGBA, src image.Image) {
 	}
 }
 
-// PDFText is a PDF's text, page by page, up to maxPages (internal/extract
-// reads PDFs for the Copilot through this, on the same pool and slots as
-// the thumbnails). A scanned page without a text layer comes back empty.
+// PDFText is a PDF's text, page by page, up to maxPages, as PDFium gives
+// it (plainPage): internal/extract reads PDFs this way for the content
+// index and for comparing versions, on the same pool and slots as the
+// thumbnails. A scanned page without a text layer comes back empty.
 func (g *Generator) PDFText(ctx context.Context, data []byte, maxPages int) ([]string, error) {
+	return g.pdfTexts(ctx, data, maxPages, plainPage)
+}
+
+// PDFLaidText is PDFText laid out for reading (laidPage: tables as
+// Markdown, columns one after the other): what the Copilot reads of a PDF
+// file or attachment (extract's WithLayout).
+func (g *Generator) PDFLaidText(ctx context.Context, data []byte, maxPages int) ([]string, error) {
+	return g.pdfTexts(ctx, data, maxPages, laidPage)
+}
+
+// pdfTexts is the text of a PDF in memory, each page read by read, up to
+// maxPages.
+func (g *Generator) pdfTexts(ctx context.Context, data []byte, maxPages int, read pageReader) ([]string, error) {
 	if err := g.startPDF(); err != nil {
 		return nil, fmt.Errorf("preview: pdfium: %w", err)
 	}
@@ -125,11 +139,11 @@ func (g *Generator) PDFText(ctx context.Context, data []byte, maxPages int) ([]s
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		t, err := inst.GetPageText(&requests.GetPageText{Page: requests.Page{ByIndex: &requests.PageByIndex{Document: doc.Document, Index: i}}})
+		t, err := read(inst, doc.Document, i)
 		if err != nil {
 			return nil, fmt.Errorf("preview: pdf text: %w", err)
 		}
-		out = append(out, t.Text)
+		out = append(out, t)
 	}
 	return out, nil
 }

@@ -14,11 +14,11 @@ import (
 )
 
 // Markdown reads a folder (a .zip, or a folder in Files) of Markdown (and plain text) files in folders:
-// Nextcloud Notes' folder (its categories are folders), Joplin's
+// a notes app's folder (its categories are folders), Joplin's
 // "Markdown + Front Matter" export, an Obsidian vault. The zip becomes
 // one notebook: its top folders are sections (deeper ones "Parent /
 // Child"), loose files go to General. A single folder holding everything
-// (Nextcloud's "Notes") is looked into. Relative links between the files
+// (the Notes app's "Notes") is looked into. Relative links between the files
 // become links between pages, and the pictures and files they point at
 // come along.
 func Markdown(t Tree, notebook string, sink Sink) error {
@@ -33,8 +33,8 @@ func Markdown(t Tree, notebook string, sink Sink) error {
 		if strings.HasPrefix(name, "../") || strings.HasPrefix(name, "__MACOSX/") {
 			continue
 		}
-		// Hidden files are never pages, but a page may show one: Nextcloud
-		// Notes keeps a note's pictures in ".attachments.<id>" beside it.
+		// Hidden files are never pages, but a page may show one: the Notes
+		// app keeps a note's pictures in ".attachments.<id>" beside it.
 		all[name] = true
 		if strings.Contains(name, "/.") || strings.HasPrefix(name, ".") {
 			continue

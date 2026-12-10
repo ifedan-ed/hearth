@@ -161,7 +161,9 @@ func (b *Backend) List(ctx context.Context, dir string) ([]storage.Info, error) 
 	}
 	out := make([]storage.Info, 0, len(raw))
 	for _, e := range raw {
-		if e.Name == "" || e.Name == "." || e.Name == ".." || IsTemp(e.Name) {
+		// The names are the other side's: only those that are one
+		// entry of this folder are joined onto its path.
+		if !storage.ValidName(e.Name) || IsTemp(e.Name) {
 			continue
 		}
 		out = append(out, fill(e, path.Join(dir, e.Name)))
@@ -353,7 +355,9 @@ func (b *Backend) remove(ctx context.Context, in storage.Info) error {
 		return err
 	}
 	for _, c := range children {
-		if c.Name == "." || c.Name == ".." {
+		// Never ".." or a name with a slash: joined, it would remove
+		// something outside this folder.
+		if !storage.ValidName(c.Name) {
 			continue
 		}
 		if err := b.remove(ctx, fill(c, path.Join(in.Path, c.Name))); err != nil {
@@ -438,7 +442,7 @@ func (b *Backend) copy(ctx context.Context, src storage.Info, to string) error {
 		return err
 	}
 	for _, c := range children {
-		if c.Name == "." || c.Name == ".." || IsTemp(c.Name) {
+		if !storage.ValidName(c.Name) || IsTemp(c.Name) {
 			continue
 		}
 		if err := b.copy(ctx, fill(c, path.Join(src.Path, c.Name)), path.Join(to, c.Name)); err != nil {

@@ -15,7 +15,7 @@
 // 3. waitForAnswer resolves with the answer carrying this dialog's random
 //    value, and the dialog sends it to Vaultwarden through the relay.
 //
-// A new tab, not a frame: a key can be made in a frame of another space
+// A new tab, not a frame: a key can be made in a frame of another site
 // only in some browsers, and Hearth's pages forbid frames of other
 // addresses. Hearth's opener policy (same-origin) cuts the tie to the
 // tab, so the answer comes back by address, not by window.opener.

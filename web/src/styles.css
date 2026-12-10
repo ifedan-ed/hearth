@@ -163,7 +163,7 @@
   :root { --dvh: 1dvh; }
 }
 
-/* Dark: Nextcloud's dark theme values. Written twice (the system's
+/* Dark: the dark theme's values. Written twice (the system's
    preference, and the person's own choice in Appearance) because CSS
    cannot share one block. */
 @media (prefers-color-scheme: dark) {
@@ -338,6 +338,8 @@ select { width: auto; padding-right: 28px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .inline-form { display: flex; align-items: flex-end; gap: 8px; }
 .inline-form .field { flex: 1; max-width: 360px; }
+/* A short chooser beside the main field keeps its own width. */
+.inline-form .field.fit { flex: 0 0 auto; }
 .choice { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .choice legend { font-size: var(--font-size-300); padding: 0; margin-bottom: 6px; }
 .choice label { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; cursor: pointer; }
@@ -385,7 +387,9 @@ select { width: auto; padding-right: 28px; }
 .dialog-body { padding: 8px 24px 24px; }
 .dialog-body > p { margin-top: 0; }
 
-.toasts { position: fixed; top: calc(var(--bar) + 12px); right: max(16px, var(--safe-right)); display: flex; flex-direction: column; gap: 8px; z-index: 70; pointer-events: none; }
+/* Above full-screen layers (the photo viewer 900, the sketch 1000): an Undo
+   toast raised from inside one must be seen and pressed there. */
+.toasts { position: fixed; top: calc(var(--bar) + 12px); right: max(16px, var(--safe-right)); display: flex; flex-direction: column; gap: 8px; z-index: 1100; pointer-events: none; }
 .toast { background: var(--surface-raised); color: var(--text); padding: 12px 16px; border-radius: var(--radius); border: 1px solid var(--border-dark); box-shadow: var(--shadow-8); font-size: var(--font-size-300); }
 .toast.with-action { display: flex; align-items: center; gap: 16px; pointer-events: auto; }
 .toast.with-action button { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; padding: 4px 6px; border-radius: var(--radius-sm); }
@@ -424,6 +428,9 @@ select { width: auto; padding-right: 28px; }
 .search-results .group { display: block; padding: 10px 10px 2px; font-weight: 600; font-size: var(--font-size-300); color: var(--text); }
 .search-results li[aria-selected='true'], .search-results li[role='option']:hover { background: var(--surface-2); }
 .search-results li[aria-selected='true'] { box-shadow: inset 3px 0 0 var(--accent); }
+/* A group's Show all and the foot's All results: links, not results. */
+.search-results .result-more { color: var(--accent); font-weight: 600; }
+.search-results .result-all { border-top: 1px solid var(--border); margin-top: 4px; border-radius: 0; }
 .result-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
 .result-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-text .muted { font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -500,7 +507,7 @@ select { width: auto; padding-right: 28px; }
 .app-sidebar-body { flex: 1; padding: 12px; display: flex; flex-direction: column; gap: 16px; }
 
 /* ------------------------------------------------------------- pages -- */
-/* A page inside a frame (settings, admin, teams): Nextcloud's settings
+/* A page inside a frame (settings, admin, teams): a settings
    column, about 900px wide. Named app-page, not page: pdf.js gives each
    of its PDF pages the class "page", and this column's max-width and
    padding once shrank those drawings under their text and form layers. */
@@ -526,7 +533,7 @@ select { width: auto; padding-right: 28px; }
 .plain-list a { display: inline-flex; align-items: center; gap: 10px; }
 .plain-list a:hover { color: var(--accent); }
 
-/* A list of rows (users, teams, sessions): Nextcloud's list rows, no box. */
+/* A list of rows (users, teams, sessions): plain rows, no box. */
 .list { list-style: none; margin: 0; padding: 0; }
 .list > li { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 10px; border-bottom: 1px solid var(--border); min-height: 56px; border-radius: 0; }
 .list > li:hover { background: var(--surface-2); }
@@ -549,7 +556,7 @@ span.list-main { cursor: default; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; overflow-x: auto; }
 /* Fluent's tab list: the open tab semibold over a 3px rounded accent bar
    inset from its edges; a grey bar on hover. */
-.tabs a, .tabs button { position: relative; padding: 10px 12px; color: var(--text); border: 0; background: none; cursor: pointer; white-space: nowrap; }
+.tabs a, .tabs button { position: relative; padding: 10px 12px; color: var(--text); border: 0; background: none; cursor: pointer; white-space: nowrap; flex: none; }
 .tabs a::after, .tabs button::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 3px; border-radius: var(--radius-pill); }
 .tabs a:hover::after, .tabs button:hover::after { background: var(--border-strong); }
 .tabs a.active, .tabs button[aria-selected='true'] { font-weight: 600; }
@@ -575,10 +582,15 @@ span.list-main { cursor: default; }
 .side-panel[data-minimised] { visibility: hidden; }
 
 /* ------------------------------------------------- narrow and phone -- */
-/* Below 1024px (Nextcloud's breakpoint) the navigation slides in over the
+/* Below 1024px the navigation slides in over the
    content and the sidebar covers the content. */
 @media (max-width: 1023px) {
   .shell.with-panel .shell-body { margin-right: 0; }
+  /* The panel covers the app here: everything the app floats over its own
+     page (Mail's New message button, Files' uploads, z-index 30) stays
+     under the panel, not over its composer. Mail's pencil sat on the
+     Copilot's Send on an iPhone and took the tap (2026-12-07). */
+  .shell.with-panel .shell-body { isolation: isolate; }
   .side-panel { inset: var(--bar) 0 0 auto; width: min(460px, 100vw); border-radius: 0; z-index: 27; box-shadow: var(--shadow-28); }
   .app-frame.nav-closed .app-navigation { display: flex; }
   .app-navigation { position: fixed; top: var(--bar); left: 0; bottom: 0; height: auto; width: min(var(--nav-w), 86vw); z-index: 25;
@@ -636,7 +648,7 @@ span.list-main { cursor: default; }
    narrow desktop window keeps its desktop density. Nothing here changes
    a screen used with a mouse. */
 @media (pointer: coarse) {
-  /* 44px targets: Nextcloud's 34px rows and buttons grow to Apple's and
+  /* 44px targets: the 34px rows and buttons grow to Apple's and
      Google's minimum. min-height and min-width only ever enlarge (and do
      nothing to a link inside a sentence, which is inline). */
   :root { --click: 44px; }

@@ -18,7 +18,9 @@ import (
 
 type cryptOutput struct {
 	Body struct {
-		Crypt *files.Crypt `json:"crypt"`
+		// Crypt is absent when the folder is not encrypted (the
+		// document cannot say null for an object).
+		Crypt *files.Crypt `json:"crypt,omitempty"`
 	}
 }
 
@@ -152,7 +154,7 @@ func (s *Server) registerEncryption() {
 			return &metadataOutput{Body: f}, err
 		})
 
-	register(s, huma.Operation{OperationID: "admin-crypt", Method: http.MethodGet, Path: "/admin/crypt", Tags: []string{"Admin"},
+	register(s, huma.Operation{OperationID: "admin-crypt", Method: http.MethodGet, Path: "/admin/crypt", Tags: []string{"Administration"},
 		Summary: "Encryption on this instance"}, Admin,
 		func(ctx context.Context, _ *struct{}) (*cryptAdminOutput, error) {
 			c, err := store.New(s.pool).CryptFolderCounts(ctx)

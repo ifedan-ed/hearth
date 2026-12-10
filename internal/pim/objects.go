@@ -89,6 +89,15 @@ type Put struct {
 	// NoScheduleReply: an attendee's change sends no reply to the
 	// organizer (CalDAV Schedule-Reply: F, RFC 6638 8.1).
 	NoScheduleReply bool
+	// MailProgram: the write came from a mail program's account (Hearth
+	// Mail's ActiveSync, signed in with an app password of the Mail
+	// scope). Scheduling sends the answer of an invitation such a client
+	// files already answered; from any other client a new copy says
+	// nothing, as a calendar copied in must not. A copy such a client
+	// writes or deletes while the person holds another copy of the same
+	// event (a move between calendars done as a write and a delete) says
+	// nothing either.
+	MailProgram bool
 }
 
 // index is what is stored beside a resource's text.
@@ -165,6 +174,9 @@ func (s *Service) PutObject(ctx context.Context, u User, coll Collection, uri st
 		oldObj = &o
 	}
 	if coll.Kind != KindAddressBook {
+		if exists && p.Origin == "dav" {
+			data = keepHearthProps(old.Data, data)
+		}
 		data = completeTimezones(data)
 		for _, g := range s.guards {
 			data, err = g.BeforeStore(ctx, u, coll, oldObj, data, p.Origin)
@@ -212,7 +224,7 @@ func (s *Service) PutObject(ctx context.Context, u User, coll Collection, uri st
 		return Object{}, false, err
 	}
 	obj := objectOf(row)
-	s.changed(ctx, Change{Actor: u, Collection: coll, Old: oldObj, New: &obj, Origin: p.Origin, NoScheduleReply: p.NoScheduleReply})
+	s.changed(ctx, Change{Actor: u, Collection: coll, Old: oldObj, New: &obj, Origin: p.Origin, NoScheduleReply: p.NoScheduleReply, MailProgram: p.MailProgram})
 	return obj, !exists, nil
 }
 
@@ -246,7 +258,7 @@ func (s *Service) DeleteObject(ctx context.Context, u User, coll Collection, uri
 		return err
 	}
 	o := objectOf(old)
-	s.changed(ctx, Change{Actor: u, Collection: coll, Old: &o, Origin: p.Origin, NoScheduleReply: p.NoScheduleReply})
+	s.changed(ctx, Change{Actor: u, Collection: coll, Old: &o, Origin: p.Origin, NoScheduleReply: p.NoScheduleReply, MailProgram: p.MailProgram})
 	return nil
 }
 

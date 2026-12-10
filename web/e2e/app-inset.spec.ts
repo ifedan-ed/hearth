@@ -28,7 +28,7 @@ test('every long place ends above the app\'s bar', async ({ page, baseURL }, inf
   await signIn(page, name, password)
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeHidden({ timeout: 20_000 })
   const found: Record<string, string[]> = {}
-  for (const path of ['/files/all', '/files/library', '/files/library/highlights', '/files/recent', '/tasks', '/contacts', '/calendar', '/notes', '/settings', '/talk', '/mail', '/photos', '/copilot', '/spaces', '/deck', `/reader/${pdf}`]) {
+  for (const path of ['/files/all', '/files/library', '/files/library/highlights', '/files/recent', '/tasks', '/contacts', '/calendar', '/notes', '/settings', '/talk', '/mail', '/photos', '/copilot', '/spaces', '/deck', '/forms', `/reader/${pdf}`]) {
     await page.goto(path)
     await page.waitForTimeout(1500)
     found[path] = await underBar(page)

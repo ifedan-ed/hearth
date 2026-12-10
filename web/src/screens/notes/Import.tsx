@@ -1,5 +1,5 @@
-// Import notes from another app: an export file, or (Nextcloud Notes) a
-// folder already in Files. Each import makes new notebooks; nothing that
+// Import notes from another app: an export file, or a notes folder
+// already in Files. Each import makes new notebooks; nothing that
 // is there is changed. The upload shows its progress, then the reading
 // step; the dialog ends on what was imported and what could not be.
 import { useEffect, useState, type FormEvent } from 'react'
@@ -11,8 +11,8 @@ const kinds = [
   { id: 'joplin', name: 'Joplin (.jex)', accept: '.jex', file: true },
   { id: 'evernote', name: 'Evernote (.enex)', accept: '.enex', file: true },
   { id: 'onenote', name: 'OneNote (.onepkg, .one, .zip, .mht)', accept: '.onepkg,.one,.zip,.mht,.mhtml', file: true },
-  { id: 'markdown', name: 'Markdown or Nextcloud Notes (.zip)', accept: '.zip', file: true },
-  { id: 'folder', name: 'Nextcloud Notes folder in Files', accept: '', file: false },
+  { id: 'markdown', name: 'Markdown notes (.zip)', accept: '.zip', file: true },
+  { id: 'folder', name: 'Notes folder in Files', accept: '', file: false },
 ] as const
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -35,7 +35,7 @@ export function ImportDialog({ open, onClose, onDone }: { open: boolean; onClose
     setSent(0)
     try {
       const fallback = file ? file.name.replace(/\.[^.]+$/, '') : 'Imported'
-      const r = k.file ? await napi.importFile(kind, name.trim() || fallback, file!, setSent) : await napi.importFolder(folder, name.trim() || 'Nextcloud Notes')
+      const r = k.file ? await napi.importFile(kind, name.trim() || fallback, file!, setSent) : await napi.importFolder(folder, name.trim() || 'Notes')
       onDone?.(r)
       setResult(r)
     } catch (err) {

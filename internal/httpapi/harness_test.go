@@ -36,6 +36,8 @@ type env struct {
 	// cfg is what the app was opened with (a second instance on the same
 	// database: a restart).
 	cfg *config.Config
+	// accountCache turns the accounts cache off and on (newEnv).
+	accountCache func(on bool)
 }
 
 var page = fstest.MapFS{"index.html": {Data: []byte(`<html data-theme="system"><head><link rel="icon" href="/favicon.svg" type="image/svg+xml" /><!--hearth:boot--></head><body><div id="root"></div></body></html>`)}}
@@ -54,7 +56,7 @@ func newEnv(t *testing.T, tweak ...func(*config.Config)) *env {
 		PublicURL: u, DatabaseURL: os.Getenv("TEST_DATABASE_URL"), DatabaseMaxConns: 10,
 		ValkeyURL: os.Getenv("TEST_VALKEY_URL"), MasterKey: key, LogLevel: "error",
 		Storage:  config.Storage{Kind: "local", Dir: t.TempDir()},
-		Files:    config.Files{SyncGoneDays: 90, SyncHashRate: 16 << 20, SyncIdleDays: 180, SyncLineageDir: t.TempDir()},
+		Files:    config.Files{SyncGoneDays: 90, SyncHashRate: 16 << 20, SyncIdleDays: 180, SyncRestoreGuard: config.RestoreGuardFolder, SyncLineageDir: t.TempDir()},
 		Sessions: config.Sessions{Idle: time.Hour, Max: 24 * time.Hour, Confirm: 30 * time.Minute, AppIdle: 180 * 24 * time.Hour},
 		Signin:   config.Signin{PerNetwork: 30, Window: 15 * time.Minute, HashesAtOnce: 4},
 	}
@@ -76,6 +78,9 @@ func newEnv(t *testing.T, tweak ...func(*config.Config)) *env {
 		t.Fatal(err)
 	}
 	go a.Hub.Run(ctx)
+	// As serve: the accounts kept in memory, every test with it on.
+	cacheCtx, cacheStop := context.WithCancel(ctx)
+	go a.Users.RunCache(cacheCtx)
 	srv.Config.Handler = h
 	srv.Start()
 	t.Cleanup(func() {
@@ -88,7 +93,27 @@ func newEnv(t *testing.T, tweak ...func(*config.Config)) *env {
 	for n, _ := a.Hub.Subscribers(ctx); n == 0; n, _ = a.Hub.Subscribers(ctx) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	return &env{t: t, app: a, srv: srv, base: u.String(), cfg: cfg}
+	for !a.Users.Listening() {
+		time.Sleep(10 * time.Millisecond)
+	}
+	e := &env{t: t, app: a, srv: srv, base: u.String(), cfg: cfg}
+	// accountCache turns the instance's accounts cache off (every
+	// request reads its account) and on again (the load test compares).
+	e.accountCache = func(on bool) {
+		if !on {
+			cacheStop()
+			for a.Users.Listening() {
+				time.Sleep(10 * time.Millisecond)
+			}
+			return
+		}
+		cacheCtx, cacheStop = context.WithCancel(ctx)
+		go a.Users.RunCache(cacheCtx)
+		for !a.Users.Listening() {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	return e
 }
 
 const pw = "correct horse battery"
@@ -97,6 +122,23 @@ const pw = "correct horse battery"
 func (e *env) user(name string, admin bool, kind string) users.User {
 	e.t.Helper()
 	u, err := e.app.Users.Create(context.Background(), audit.Actor{Name: "test"}, users.NewUser{Username: name, Password: pw, IsAdmin: admin, Kind: kind})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return u
+}
+
+// setProfile gives an account its display name and address on trust, as
+// an admin's tools and the directory do (users.UpdateProfile). A person's
+// own request cannot: a new address of theirs waits for its mailed code
+// (TestOwnAddressNeedsItsCode).
+func (e *env) setProfile(username, displayName, email string) users.User {
+	e.t.Helper()
+	ctx := context.Background()
+	u, err := e.app.Users.ByUsername(ctx, username)
+	if err == nil {
+		u, err = e.app.Users.UpdateProfile(ctx, u.ID, displayName, email)
+	}
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -118,6 +160,9 @@ type client struct {
 	// known is the app's known-device token (Boot.known), sent back in
 	// X-Hearth-Known as the app does.
 	known string
+	// extra are headers sent with the next request only (a Negotiate
+	// token: kerberos_test.go's negotiate).
+	extra http.Header
 }
 
 // appClient is the phone app.
@@ -174,6 +219,10 @@ func (c *client) do(method, path string, body any) resp {
 	if c.basic != nil {
 		req.SetBasicAuth(c.basic[0], c.basic[1])
 	}
+	for k, v := range c.extra {
+		req.Header[k] = v
+	}
+	c.extra = nil
 	res, err := c.hc.Do(req)
 	if err != nil {
 		c.e.t.Fatal(err)
@@ -208,9 +257,9 @@ func must(t *testing.T, r resp, status int) resp {
 	return r
 }
 
-// shareTo shares as c with the person in body's withId and adds the share
-// to that person's files (Add to My files): since step S6 a new share is
-// listed under Shared until its recipient adds it.
+// shareTo shares as c with the person in body's withId and settles the
+// share's place in that person's files (Add to My files answers where a
+// share placed at once already is).
 func shareTo(t *testing.T, c *client, body map[string]any) resp {
 	t.Helper()
 	r := must(t, c.do("POST", "/api/v1/shares", body), 201)

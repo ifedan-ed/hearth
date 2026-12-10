@@ -1,6 +1,6 @@
 // Recording a voice message (docs/plans/talk.md, section 4b): the
-// microphone's sound through the browser's MediaRecorder (Opus in WebM,
-// or AAC in MP4 where WebM is not recorded, as in Safari), its loudness
+// microphone's sound through the browser's MediaRecorder (AAC in MP4
+// first, WebM where MP4 is not recorded: voicetype.ts), its loudness
 // sampled as it comes for the waveform, then sealed on the device into the
 // chat like any attachment and sent with its length and waveform. Its own
 // chunk, fetched when the microphone is first pointed at or pressed.
@@ -10,16 +10,12 @@ import { IconButton, toast } from '../../ui/ui'
 import { call } from './crypt'
 import { send } from './store'
 import { clock } from './media/Voice'
+import { recordType } from './voicetype'
 
 // MAX_SECONDS: a voice message stops itself after ten minutes.
 const MAX_SECONDS = 600
 // BARS is the waveform's number of steps, as the message carries it.
 const BARS = 48
-
-function recordType(): string {
-  for (const t of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']) if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(t)) return t
-  return ''
-}
 
 // waveOf squeezes the loudness samples into BARS steps, as base64 bytes
 // (0 to 255), scaled to the loudest.

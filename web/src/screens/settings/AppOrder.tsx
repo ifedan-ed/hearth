@@ -1,6 +1,5 @@
 // The apps' order and which of them show: one row per app with a handle,
-// the app's icon and name, and a show switch, as Nextcloud's "Navigation
-// bar settings". Appearance uses it for a person's own order and the
+// the app's icon and name, and a show switch. Appearance uses it for a person's own order and the
 // admins' Theming for the default. Rows move by dragging the handle
 // (mouse or touch) or, with the handle focused, by the arrow keys.
 //

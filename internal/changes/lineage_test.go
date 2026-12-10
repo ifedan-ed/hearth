@@ -131,8 +131,10 @@ func writeN(w *world, u files.User, prefix string, n int) {
 // back to before the last ten numbers, lineage row with it; at start new
 // epochs exist before the first answer, and the device's cursor is
 // answered 410 `epoch`, never 200.
-func TestGSmall(t *testing.T) {
-	w := newWorld(t)
+func TestGSmall(t *testing.T) { eachPlace(t, testGSmall) }
+
+func testGSmall(t *testing.T, place string) {
+	w := newWorldIn(t, place)
 	ada := w.user("ada")
 	c := w.client(ada, "home")
 	writeN(w, ada, "a", 10)
@@ -154,13 +156,16 @@ func TestGSmall(t *testing.T) {
 
 // TestGStore (R29): the same with the primary store put back as well, so
 // that whatever the store held (the old restore mark did) comes back too.
-func TestGStore(t *testing.T) {
+func TestGStore(t *testing.T) { eachPlace(t, testGStore) }
+
+func testGStore(t *testing.T, place string) {
 	dir := t.TempDir()
 	disk, err := local.New(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := newWorldOn(t, disk, nil)
+	w.placeIn(place)
 	ada := w.user("ada")
 	c := w.client(ada, "home")
 	key := "home:" + strconv.FormatInt(ada.ID, 10)
@@ -207,8 +212,10 @@ func TestGStore(t *testing.T) {
 // TestGLive (R29): the lineage row replaced under a running server: new
 // epochs within 60 seconds of the clock (the test's clock ticks twice,
 // 30 seconds each, as the server's own ticker does).
-func TestGLive(t *testing.T) {
-	w := newWorld(t)
+func TestGLive(t *testing.T) { eachPlace(t, testGLive) }
+
+func testGLive(t *testing.T, place string) {
+	w := newWorldIn(t, place)
 	ada := w.user("ada")
 	c := w.client(ada, "home")
 	writeN(w, ada, "a", 3)
@@ -247,10 +254,12 @@ func TestGLive(t *testing.T) {
 // TestGCrash (R29): the server killed between each two writes of a
 // renewal (outside "next", the database, outside "current"): the next
 // start makes no new epochs.
-func TestGCrash(t *testing.T) {
+func TestGCrash(t *testing.T) { eachPlace(t, testGCrash) }
+
+func testGCrash(t *testing.T, place string) {
 	for _, point := range []string{"next", "database"} {
 		t.Run(point, func(t *testing.T) {
-			w := newWorld(t)
+			w := newWorldIn(t, place)
 			ada := w.user("ada")
 			c := w.client(ada, "home")
 			writeN(w, ada, "a", 3)
@@ -283,8 +292,10 @@ func TestGCrash(t *testing.T) {
 
 // TestGMissing (R29): the outside value removed: new epochs. A first start
 // on a database with no feed rows yet is not a restore and makes none.
-func TestGMissing(t *testing.T) {
-	w := newWorld(t)
+func TestGMissing(t *testing.T) { eachPlace(t, testGMissing) }
+
+func testGMissing(t *testing.T, place string) {
+	w := newWorldIn(t, place)
 	had, err := store.New(w.pool).HasFeedRows(w.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -297,12 +308,7 @@ func TestGMissing(t *testing.T) {
 	c := w.client(ada, "home")
 	writeN(w, ada, "a", 3)
 	w.settle(c)
-	if err := os.RemoveAll(w.lineage); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(w.lineage, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	w.loseOutside()
 	w.restart()
 	if renewed, err := w.feed.CheckLineage(w.ctx); err != nil || !renewed {
 		t.Fatalf("the outside value missing: renewed %v, %v", renewed, err)
@@ -315,8 +321,10 @@ func TestGMissing(t *testing.T) {
 // TestGIDs (R22): entries, a share and a device made; a dump; more made;
 // the dump restored; after new epochs every id given next is above every
 // id given before the restore. `hearth sync new-epoch` moves them on too.
-func TestGIDs(t *testing.T) {
-	w := newWorld(t)
+func TestGIDs(t *testing.T) { eachPlace(t, testGIDs) }
+
+func testGIDs(t *testing.T, place string) {
+	w := newWorldIn(t, place)
 	ada, bob := w.user("ada"), w.user("bob")
 	c := w.client(ada, "home")
 	w.mkdir(ada, "/s1")
@@ -399,11 +407,11 @@ func TestGIDs(t *testing.T) {
 	}
 }
 
-// settled is a world whose lineage was renewed once, with a client
+// settledWorld is a world whose lineage was renewed once, with a client
 // caught up, and its epochs.
-func settledWorld(t *testing.T) (*world, map[string]string) {
+func settledWorld(t *testing.T, place string) (*world, map[string]string) {
 	t.Helper()
-	w := newWorld(t)
+	w := newWorldIn(t, place)
 	ada := w.user("ada")
 	c := w.client(ada, "home")
 	writeN(w, ada, "a", 3)
@@ -425,8 +433,10 @@ func sameEpochs(t *testing.T, what string, before, after map[string]string) {
 // start makes no new epochs. Seen failing when a renewal wrote the
 // outside file's old "current" back as "current" (the database then held
 // a value the file no longer named).
-func TestGCrashTwice(t *testing.T) {
-	w, before := settledWorld(t)
+func TestGCrashTwice(t *testing.T) { eachPlace(t, testGCrashTwice) }
+
+func testGCrashTwice(t *testing.T, place string) {
+	w, before := settledWorld(t, place)
 	for _, point := range []string{"database", "next"} {
 		w.feed.lineageStop = func(p string) bool { return p == point }
 		if _, err := w.feed.CheckLineage(w.ctx); !errors.Is(err, errStopped) {
@@ -443,8 +453,10 @@ func TestGCrashTwice(t *testing.T) {
 // TestGRestoreWhileChecking (R29): a database put back between the
 // comparison and the renewal's write is found, never written over. Seen
 // failing when the renewal wrote its value whatever the database held.
-func TestGRestoreWhileChecking(t *testing.T) {
-	w, before := settledWorld(t)
+func TestGRestoreWhileChecking(t *testing.T) { eachPlace(t, testGRestoreWhileChecking) }
+
+func testGRestoreWhileChecking(t *testing.T, place string) {
+	w, before := settledWorld(t, place)
 	w.feed.lineageStop = func(p string) bool {
 		if p == "compared" {
 			if _, err := w.pool.Exec(w.ctx, "UPDATE sync_lineage SET value = 'put back'"); err != nil {
@@ -474,8 +486,10 @@ func TestGRestoreWhileChecking(t *testing.T) {
 // again for the same restored value, and the renewal finishes once the
 // file can be written. Seen failing when every tick made new epochs and
 // moved the ids on again.
-func TestGAlarmOnce(t *testing.T) {
-	w, _ := settledWorld(t)
+func TestGAlarmOnce(t *testing.T) { eachPlace(t, testGAlarmOnce) }
+
+func testGAlarmOnce(t *testing.T, place string) {
+	w, _ := settledWorld(t, place)
 	if _, err := w.pool.Exec(w.ctx, "UPDATE sync_lineage SET value = 'put back'"); err != nil {
 		t.Fatal(err)
 	}

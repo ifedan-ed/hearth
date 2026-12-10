@@ -1,11 +1,14 @@
 // Space contents, as SharePoint's: every library, list and page of the
-// space one may see, and the "New" menu that makes them (libraries and
+// space one may see, and the New menu that makes them (libraries and
 // lists need full control; pages, news posts and wiki pages need edit).
+// One New button with a menu, as Files' and SharePoint's: five buttons
+// in a row took three rows of a phone before the contents.
 import { useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
+import { RowMenu } from '../../ui/rowmenu'
 import { Badge, Button, Dialog, ErrorText, Field, useAction } from '../../ui/ui'
 import { can, libraryHref, listHref, pageHref, spaceHref, type Library, type ListInfo, type Page } from './sapi'
 import { SpacePage, type SpaceCtx } from './SpacesScreen'
@@ -20,19 +23,24 @@ const pageKinds = { page: 'Page', news: 'News post', wiki: 'Wiki page' } as cons
 export default function SpaceContents({ ctx }: { ctx: SpaceCtx }) {
   const { space, contents } = ctx
   const [making, setMaking] = useState<'' | 'library' | 'list' | 'page' | 'news' | 'wiki'>('')
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   useUsable(true)
   const full = can(space.level, 'full')
   const edit = can(space.level, 'edit')
   return (
-    <SpacePage title="Contents" actions={
-      <>
-        {edit && <Button icon="pageEdit" onClick={() => setMaking('page')}>New page</Button>}
-        {edit && <Button icon="news" onClick={() => setMaking('news')}>New news post</Button>}
-        {edit && <Button icon="wiki" onClick={() => setMaking('wiki')}>New wiki page</Button>}
-        {full && <Button icon="library" onClick={() => setMaking('library')}>New library</Button>}
-        {full && <Button kind="primary" icon="table" onClick={() => setMaking('list')}>New list</Button>}
-      </>
-    }>
+    <SpacePage title="Contents" actions={edit && (
+      <Button kind="primary" icon="plus" aria-haspopup="menu"
+        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.right - 220, y: r.bottom + 4 }) }}>New</Button>
+    )}>
+      {menu && (
+        <RowMenu at={menu} close={() => setMenu(null)} actions={[
+          { label: 'Page', icon: 'pageEdit', run: () => setMaking('page') },
+          { label: 'News post', icon: 'news', run: () => setMaking('news') },
+          { label: 'Wiki page', icon: 'wiki', run: () => setMaking('wiki') },
+          { label: 'Document library', icon: 'library', run: () => setMaking('library'), hidden: !full },
+          { label: 'List', icon: 'table', run: () => setMaking('list'), hidden: !full },
+        ]} />
+      )}
       <div className="space-table-wrap">
         <table className="space-table" aria-label="Contents">
           <thead><tr><th>Name</th><th>Type</th><th className="num">Items</th><th>Modified</th></tr></thead>

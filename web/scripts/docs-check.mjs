@@ -1,6 +1,6 @@
 // The manual's check (npm run docs:check, part of npm run lint and CI):
 //
-// 1. Every setting internal/config/config.go reads has an entry in the
+// 1. Every setting internal/config (its non-test files) reads has an entry in the
 //    configuration reference (docs/manual/admin/configuration.md, a
 //    "### NAME" heading), and every entry there is a setting the code
 //    reads, or a compose variable under "Deployment variables". Where the
@@ -10,8 +10,8 @@
 //    so does the heading its #anchor names.
 // 3. Every picture a page shows exists in docs/manual/images, and every
 //    file there is shown by some page.
-// 4. Every page is listed in its part's index.md, and every listed page
-//    exists.
+// 4. Every part has its index.md (the introduction); every page is
+//    listed in its part's pages.txt, and every listed page exists.
 // 5. The voice: no bold, and none of the words the manual's style rules
 //    out (docs/manual/README.md).
 //
@@ -83,7 +83,11 @@ function referenceEntries(md) {
 
 function checkSettings() {
   const where = 'admin/configuration.md'
-  const code = configKeys(readFileSync(join(repo, 'internal/config/config.go'), 'utf8'))
+  // Every file of the package, not config.go alone: a setting may be read
+  // in a file of its own (mailconsole.go).
+  const configDir = join(repo, 'internal/config')
+  const code = configKeys(readdirSync(configDir).filter((f) => f.endsWith('.go') && !f.endsWith('_test.go')).sort()
+    .map((f) => readFileSync(join(configDir, f), 'utf8')).join('\n'))
   const ref = referenceEntries(readFileSync(join(manualRoot, 'admin/configuration.md'), 'utf8'))
   for (const [k, defs] of code) {
     const e = ref.get(k)
@@ -109,12 +113,13 @@ function checkPages() {
   const anchors = new Map()
   const all = []
   for (const part of manual) {
-    if (part.index.md === null) fail(`${part.id}/index.md`, 'is missing (it lists the pages in order)')
+    if (part.index.md === null) fail(`${part.id}/index.md`, 'is missing (the guide\'s introduction)')
+    if (!existsSync(join(manualRoot, part.id, 'pages.txt'))) fail(`${part.id}/pages.txt`, 'is missing (it lists the pages in order)')
     const listed = new Set(part.pages.map((p) => p.slug))
-    for (const p of part.pages) if (p.md === null) fail(`${part.id}/index.md`, `lists ${p.slug}.md, which does not exist`)
+    for (const p of part.pages) if (p.md === null) fail(`${part.id}/pages.txt`, `lists ${p.slug}.md, which does not exist`)
     for (const f of readdirSync(join(manualRoot, part.id)).filter((f) => f.endsWith('.md'))) {
       const name = f.slice(0, -3)
-      if (name !== 'index' && !listed.has(name)) fail(`${part.id}/${f}`, `is not listed in ${part.id}/index.md`)
+      if (name !== 'index' && !listed.has(name)) fail(`${part.id}/${f}`, `is not listed in ${part.id}/pages.txt`)
     }
     for (const p of [part.index, ...part.pages]) {
       if (p.md === null) continue

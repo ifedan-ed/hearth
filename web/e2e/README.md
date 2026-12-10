@@ -61,11 +61,34 @@ E2E_BASE_URL=https://hearth.example.org MOBILE_LIVE_USER=<temporary account> \
 MOBILE_LIVE_PASSWORD=<its password> npx playwright test --project=iphone-15 --project=iphone-se mobile.spec
 ```
 
+## The go-live check
+
+web/golive/golive.spec.ts walks a running Hearth through what a person
+uses every day, with two temporary accounts, at desktop size (Chromium)
+and on an iPhone (WebKit): Office open, edit, save, reopen; a PDF drawn
+on, saved, reopened; Notes text and ink; Talk messages both ways and a
+call; Photos upload and view; a share from one to the other, versions
+and the trash. It has its own config (web/golive.config.ts), so the
+everyday suite never runs it, and it runs on the test machine, never on the
+server:
+
+```sh
+# two accounts, deleted afterwards (AGENTS.md, live checks)
+scripts/golive-dell.sh https://hearth.example.org <file with GOLIVE_A=, GOLIVE_B=, GOLIVE_PASSWORD=>
+```
+
+Screenshots go to web/screenshots/{desktop,iphone}/golive-*.png.
+
 ## Other settings
 
 - E2E_PORT: this run's port; every other test service's port is a free
   one the config or its script picks (below).
 - MAIL_TEST_DOVECOT=1 with scripts/mail-server.sh: the IMAP tests.
+- The mail server is the Hearth Mail build scripts/mail-image names, on
+  this machine already (the README's "The tests' mail server"); the
+  services' script stops without it.
+  MAIL_TEST_INTERNET=cloudflare lets it reach Cloudflare's API for
+  mail-dns.spec's refused publish (a made-up token and name only).
 - E2E_LITELLM_KEY_FILE: the real model for Dictate's tests.
 - E2E_LANGUAGETOOL_URL: a throwaway LanguageTool for office-ai.spec's
   Spelling and grammar, started by hand on 127.0.0.1 with the image of
@@ -104,7 +127,7 @@ scripts/pdftools/build.sh         # the fidelity harness's quick part (Go suite)
 # 2. Services, on your own E2E_PORT (one port for all of them)
 export E2E_PORT=18989
 MAIL_TEST_DOVECOT=1 MAIL_TEST_QDRANT=1 scripts/test.sh --keep > .work/env-e2e.sh
-. .work/env-e2e.sh                # Postgres, Valkey, S3 (Silo), Vaultwarden, inbuxa, Dovecot, Qdrant
+. .work/env-e2e.sh                # Postgres, Valkey, S3 (Silo), Vaultwarden, Hearth Mail, Dovecot, Qdrant
 export E2E_SMTP=$MAIL_TEST_DOVECOT_SMTP      # digest.spec sends a real preview
 
 # 3. Switches: the config picks free ports for these itself

@@ -26,6 +26,7 @@ import (
 	"github.com/emersion/go-smtp"
 
 	"hearth/internal/jmap"
+	"hearth/internal/testenv"
 )
 
 func env(t *testing.T, key string) string {
@@ -644,8 +645,8 @@ func title(s string) string {
 // the same Conn and from inside the callback, for the folder counts and
 // what arrived. That request must answer while Watch keeps following. On
 // Dovecot (deliveries over LMTP) and, when scripts/mail-server.sh's
-// MAIL_TEST_* are set, on inbuxa's IMAP over STARTTLS (deliveries over
-// its submission port).
+// MAIL_TEST_* are set, on the throwaway mail server's IMAP over STARTTLS
+// (Hearth Mail by default; deliveries over its submission port).
 func TestRequestFromWatch(t *testing.T) {
 	t.Run("dovecot", func(t *testing.T) {
 		imapAddr, lmtpAddr := env(t, "IMAPTEST_DC_IMAP"), env(t, "IMAPTEST_DC_LMTP")
@@ -655,8 +656,9 @@ func TestRequestFromWatch(t *testing.T) {
 			lmtp(t, lmtpAddr, user, fmt.Sprintf("From: ed@example.net\r\nTo: %s\r\nSubject: Ping %d\r\nMessage-ID: <p%d-%s>\r\n\r\nhi\r\n", user, i, i, user))
 		})
 	})
-	t.Run("inbuxa", func(t *testing.T) {
-		imapAddr, smtpAddr, users := env(t, "MAIL_TEST_IMAP"), env(t, "MAIL_TEST_SMTP"), strings.Fields(env(t, "MAIL_TEST_USERS"))
+	t.Run("mailserver", func(t *testing.T) {
+		mail := testenv.Mail(t, "MAIL_TEST_IMAP", "MAIL_TEST_SMTP", "MAIL_TEST_USERS")
+		imapAddr, smtpAddr, users := mail[0], mail[1], strings.Fields(mail[2])
 		to, toPass, _ := strings.Cut(users[2], ":")
 		from, fromPass, _ := strings.Cut(users[0], ":")
 		open := func(user, pass string) *Conn {
@@ -829,7 +831,7 @@ func TestWatchSignsOut(t *testing.T) {
 // a server failure: Watch (which the mail watcher holds) returns
 // jmap.ErrUnauthorized, so Hearth asks for the mailbox's sign-in again
 // rather than retrying, and a JMAP call gets the method error
-// "forbidden". (The browser tests cannot try this on inbuxa, which bans an
+// "forbidden". (The browser tests cannot try this on Hearth Mail, which bans an
 // address after failed IMAP sign-ins.)
 func TestWrongPassword(t *testing.T) {
 	imapAddr := env(t, "IMAPTEST_DC_IMAP")

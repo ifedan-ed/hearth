@@ -257,6 +257,41 @@ func (q *Queries) DigestFilesAdded(ctx context.Context, arg DigestFilesAddedPara
 	return count, err
 }
 
+const digestHomeUse = `-- name: DigestHomeUse :many
+SELECT u.id, u.username, e.size::bigint AS used
+FROM users u JOIN fs_entries e ON e.storage_key = 'home:' || u.id AND e.path = ''
+WHERE u.disabled_at IS NULL AND u.kind = 'user' AND e.size > 0
+`
+
+type DigestHomeUseRow struct {
+	ID       int64
+	Username string
+	Used     int64
+}
+
+// What each active member's own files take, for the near-quota check
+// (internal/digest checkQuota, which judges it against internal/quota's
+// effective limit). Empty storages are left out: they are near nothing.
+func (q *Queries) DigestHomeUse(ctx context.Context) ([]DigestHomeUseRow, error) {
+	rows, err := q.db.Query(ctx, digestHomeUse)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DigestHomeUseRow{}
+	for rows.Next() {
+		var i DigestHomeUseRow
+		if err := rows.Scan(&i.ID, &i.Username, &i.Used); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const digestLinksExpiring = `-- name: DigestLinksExpiring :one
 SELECT count(*) FROM shares WHERE share_type IN ('link', 'email')
     AND expires_at > $1 AND expires_at <= $2
@@ -314,47 +349,6 @@ func (q *Queries) DigestNearQuotaFolders(ctx context.Context, share float64) ([]
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
-			&i.Quota,
-			&i.Used,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const digestNearQuotaUsers = `-- name: DigestNearQuotaUsers :many
-SELECT u.id, u.username, u.quota_bytes::bigint AS quota, coalesce(e.size, 0)::bigint AS used
-FROM users u JOIN fs_entries e ON e.storage_key = 'home:' || u.id AND e.path = ''
-WHERE u.quota_bytes IS NOT NULL AND u.quota_bytes > 0 AND u.disabled_at IS NULL
-  AND e.size >= u.quota_bytes * $1::float8
-ORDER BY e.size::float8 / u.quota_bytes DESC, u.username
-`
-
-type DigestNearQuotaUsersRow struct {
-	ID       int64
-	Username string
-	Quota    int64
-	Used     int64
-}
-
-// Personal storages at or past the share of their quota given.
-func (q *Queries) DigestNearQuotaUsers(ctx context.Context, share float64) ([]DigestNearQuotaUsersRow, error) {
-	rows, err := q.db.Query(ctx, digestNearQuotaUsers, share)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []DigestNearQuotaUsersRow{}
-	for rows.Next() {
-		var i DigestNearQuotaUsersRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Username,
 			&i.Quota,
 			&i.Used,
 		); err != nil {

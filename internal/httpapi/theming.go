@@ -114,7 +114,7 @@ func (s *Server) registerTheming() {
 			return &themingOutput{Body: out}, err
 		})
 
-	// Images are public: the sign-in page and the Nextcloud apps show them
+	// Images are public: the sign-in page and the sync apps show them
 	// before anyone signs in.
 	register(s, huma.Operation{OperationID: "theming-image", Method: http.MethodGet, Path: "/theming/images/{kind}", Tags: tags,
 		Summary:   "An instance image",

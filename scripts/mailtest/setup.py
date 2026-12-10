@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Set up a throwaway inbuxa (or Stalwart) for Hearth's mail tests.
+"""Set up a throwaway Hearth Mail (or upstream Inbuxa, or Stalwart) for Hearth's mail tests.
 
-  setup.py bootstrap <url> <recovery-password>   prints "user:secret" of the admin
-  setup.py populate  <url> <user:secret> <redirect URIs>  prints export lines
+  setup.py bootstrap <url> <recovery-password> [<postgres-host> <postgres-password>]
+                                                  prints "user:secret" of the admin
+  setup.py populate  <url> <user:secret> <redirect URIs> [<Hearth's address>]
+                                                  prints export lines; the address
+                                                  becomes an allowed one (x:AllowedIp)
 
 Only the standard library, run with python3 -I by scripts/mail-server.sh.
 The accounts and passwords are made up here and live as long as the
@@ -23,8 +26,10 @@ class Jmap:
         self.base = base.rstrip("/")
         self.auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
         session = self.get("/jmap/session")
-        # The admin API's capability is the server's own name.
-        self.admin_cap = next((c for c in session["capabilities"] if c in ("urn:inbuxa:jmap", "urn:stalwart:jmap")), None)
+        # The admin API's capability is the server's own name: Hearth
+        # Mail's, or another server's this script is pointed at on purpose
+        # (upstream Inbuxa, Stalwart).
+        self.admin_cap = next((c for c in ("urn:hearth-mail:jmap", "urn:inbuxa:jmap", "urn:stalwart:jmap") if c in session["capabilities"]), None)
         self.using = ["urn:ietf:params:jmap:core"] + ([self.admin_cap] if self.admin_cap else [])
 
     def get(self, path):
@@ -49,18 +54,31 @@ class Jmap:
         return res[1]
 
 
-def bootstrap(url, password):
+def bootstrap(url, password, pg_host=None, pg_password=None):
     j = Jmap(url, "admin", password)
-    # inbuxa names the host serverHostname; Stalwart 1.0 defaultHostname.
+    # Hearth Mail names the host serverHostname; Stalwart 1.0 defaultHostname.
     names = [k for k in j.call("x:Bootstrap/get", {"ids": None})["list"][0] if k in ("serverHostname", "defaultHostname")]
-    r = j.call("x:Bootstrap/set", {"update": {"singleton": {
-        names[0] if names else "serverHostname": "mail.example.org", "defaultDomain": "example.org",
-        "requestTlsCertificate": False, "generateDkimKeys": False}}})
+    setup = {names[0] if names else "serverHostname": "mail.example.org", "defaultDomain": "example.org",
+             "requestTlsCertificate": False, "generateDkimKeys": False}
+    # The store: PostgreSQL for everything when a host is given, as
+    # Hearth Mail is built and run (its README, "Stores"; the same object
+    # its tools/hearth/smoke.py bootstraps with). scripts/mail-server.sh
+    # always gives one: Hearth Mail refuses to start on RocksDB with
+    # ActiveSync on. Without one (scripts/mailtest/ci-image.sh, a
+    # Stalwart image baked ahead of time) the server keeps its own.
+    if pg_host:
+        setup["dataStore"] = {"@type": "PostgreSql", "host": pg_host, "port": 5432, "database": "hearth_mail",
+                              "authUsername": "hearth_mail", "authSecret": {"@type": "Value", "secret": pg_password}}
+        # Its log on stdout, as smoke.py sets it: `docker logs` then has
+        # what the server did (mail-server.sh's fail() shows its tail);
+        # left alone it writes to a file in the throwaway data folder.
+        setup["tracer"] = {"@type": "Stdout", "level": "info", "ansi": False}
+    r = j.call("x:Bootstrap/set", {"update": {"singleton": setup}})
     a = r["updated"]["singleton"]
     print(f"{a['username']}:{a['secret']}")
 
 
-def populate(url, admin, redirects):
+def populate(url, admin, redirects, hearth_address=None):
     user, secret = admin.split(":", 1)
     # The configured server can take a moment to accept its new admin.
     for _ in range(40):
@@ -88,7 +106,8 @@ def populate(url, admin, redirects):
     # connector's tests through Hearth: the server's own listeners are
     # implicit TLS with a certificate for a made-up name.
     # Best effort: a server whose admin API differs (Stalwart 1.0) runs
-    # without them, and the IMAP tests skip.
+    # without them, and the IMAP tests skip. On Hearth Mail
+    # scripts/mail-server.sh takes their absence as a failure.
     plain = True
     try:
         existing = {l.get("name") for l in j.call("x:NetworkListener/get", {"ids": None}).get("list", [])}
@@ -116,13 +135,32 @@ def populate(url, admin, redirects):
         token = r["created"]["k"].get("secret", "")
     except SystemExit as e:
         print(f"# no API key: {e}", file=sys.stderr)
+    # Hearth's address, allowed (x:AllowedIp) as on a live Hearth Mail:
+    # its retries for mailboxes removed on the server never block it.
+    # Best effort like the parts above: a server without the object runs
+    # without it, and on Hearth Mail scripts/mail-server.sh takes that as
+    # a failure. Not given (scripts/mailtest/ci-image.sh, the upstream CI
+    # image), nothing is allowed.
+    allowed = False
+    if hearth_address:
+        try:
+            j.call("x:AllowedIp/set", {"create": {"h": {"address": hearth_address, "reason": "Hearth"}}})
+            allowed = True
+        except SystemExit as e:
+            print(f"# Hearth's address not allowed: {e}", file=sys.stderr)
     print(f"export MAIL_TEST_USERS='{' '.join(users)}' MAIL_TEST_OAUTH_CLIENT={client} MAIL_TEST_ADMIN_TOKEN='{token}'")
     if plain:
         print("# plain-listeners")
+    if allowed:
+        print("# allowed-hearth")
 
 
 if __name__ == "__main__":
     if sys.argv[1] == "bootstrap":
-        bootstrap(sys.argv[2], sys.argv[3])
+        if len(sys.argv) not in (4, 6):
+            raise SystemExit("usage: setup.py bootstrap <url> <recovery-password> [<postgres-host> <postgres-password>]")
+        bootstrap(*sys.argv[2:])
     else:
-        populate(sys.argv[2], sys.argv[3], sys.argv[4])
+        if len(sys.argv) not in (5, 6):
+            raise SystemExit("usage: setup.py populate <url> <admin> <redirects> [<hearth-address>]")
+        populate(*sys.argv[2:])

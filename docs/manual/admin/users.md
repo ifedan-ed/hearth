@@ -16,10 +16,12 @@ Hearth has four kinds of account:
   and cannot share on, sync or use the Copilot.
 
 > Note: Hearth asks for your password again before admin actions and
-> security changes ("Confirm your password"). The confirmation lasts 30
+> security changes ("Confirm your password"). If you have a passkey, Use
+> a passkey confirms instead of the password. The confirmation lasts 30
 > minutes by default (`CONFIRM_MINUTES`). If you signed in through your
 > organisation's provider and have no Hearth password, the dialog offers
-> "Confirm with" and the provider's name instead.
+> "Confirm with" and the provider's name instead; after a Kerberos
+> sign-in, Confirm with Kerberos.
 
 ## Inviting people
 
@@ -40,7 +42,7 @@ security policy requires two-factor sign-in for them, they set it up
 straight away, with no grace period.
 
 If Mailboxes are switched on, the new member also gets a Hearth Mail
-mailbox when they accept ([Mailboxes and mail](mailboxes.md#creating-a-mailbox-for-every-new-member)).
+mailbox when they accept ([Mailboxes and mail](mailboxes.md#creating-a-mailbox-for-every-member)).
 
 > Note: A group admin can invite only into their own groups, and each
 > invitation must name at least one of them.
@@ -68,6 +70,39 @@ row's menu to:
 The link's secret is after `#` in the address, so it never reaches
 server or proxy logs. Hearth keeps only a hash of it.
 
+## Adding people by email
+
+Add people by email when they should have an account straight away, for
+example people moving from another server. Each address gets an account
+with no password, and an email with a link to set one.
+
+1. Go to Administration > Users and select Add by email.
+2. Type or paste the addresses, separated by commas, spaces or new
+   lines. You can add up to 200 at a time.
+3. Tick the groups they join, if any, and select Add.
+4. Check the list: Added, Has an account or Not an address is shown for
+   each address. Select Done.
+
+The username is made from the part of the address before the @. The link
+in the email works once, for 7 days. After that, the person selects
+Forgot password on the sign-in page to get a new one.
+
+> Note: Unlike an invitation, the account exists at once: you can share
+> with it and add it to groups before the person has signed in.
+
+## Approving new accounts
+
+When [Creating accounts](signin.md#letting-people-create-accounts) is
+set to Needs approval, people who confirmed their email address wait in
+Administration > Users under Waiting for approval. Every administrator
+gets a notification when someone is waiting.
+
+- Select Approve to make the account. The person gets an email and signs
+  in with the password they chose.
+- Select Decline to remove the request. No email is sent.
+
+A request that nobody answers is removed after 30 days.
+
 ## Creating an account by hand
 
 Create an account by hand when the person cannot receive mail, or for a
@@ -77,7 +112,7 @@ service account.
 2. Type a username (letters, digits and `. _ @ -`, starting with a letter
    or digit), and optionally a display name and an email address.
 3. A strong password is filled in for you. Select the key button for a
-   new one, or type your own of at least ten characters.
+   new one, or type your own of at least eight characters.
 4. Under Account, choose Member or Guest. For a member, tick Admin to make
    them an administrator.
 5. Tick their groups and select Create.
@@ -135,17 +170,53 @@ Tick or untick the groups the person belongs to.
 
 ### Setting a quota
 
-Type a limit in GB next to Quota and select Save. Leave the field empty
-for no limit. The line shows how much the person uses now.
+A quota limits how much a person's own files may take. Three settings
+can give someone a quota, and the first that applies wins:
+
+1. Their own quota, set here. It always wins, even when it is smaller
+   than their groups' or the default.
+2. Their groups' quotas ([Managing groups](#managing-groups)). In several
+   groups, they get the largest.
+3. The default quota ([Setting the default quota](#setting-the-default-quota)).
+
+With none of these, there is no limit.
+
+Next to Quota, choose:
+
+- the first choice, which names what applies without a quota of their
+  own: "Group Staff: 50 GB", "Default: 10 GB" or "No limit";
+- Own, then type a limit in GB;
+- No limit, so that neither a group nor the default limits them. It is
+  offered when a group or the default would.
+
+Select Save. The line shows how much the person uses now.
+
+The Users list shows each person's quota and where it comes from: "50 GB
+· group Staff", "10 GB · default" or "3 GB · own". People with no limit
+show none.
 
 A quota covers the person's own files. A space's libraries have quotas of
-their own ([Managing spaces](#managing-spaces)).
+their own ([Managing spaces](#managing-spaces)), and a mailbox's quota is
+set under Administration > Mailboxes ([Mailboxes and mail](mailboxes.md)).
+
+### Setting the default quota
+
+The default quota applies to everyone without a quota of their own or
+from a group, existing accounts and new ones alike.
+
+1. Go to Administration > Users.
+2. Type a limit in GB next to Default quota. Leave it empty for none.
+3. Select Save.
 
 ### Resetting a password
 
 1. Next to Password, select Reset. A new random password is shown.
 2. Copy it and select Set password.
 3. Pass it on safely. The person can change it in Settings > Password.
+
+To let the person choose the password themselves, select Mail a link
+instead. Hearth sends a link to the account's email address that works
+once, for 7 days. The button is shown for members with an email address.
 
 ### Resetting two-factor authentication
 
@@ -156,6 +227,13 @@ sign-in goes straight to the setup step, with no grace period.
 
 > Warning: This is the only way back for a person who lost their second
 > factor. Check who is asking before you do it.
+
+### Clearing sign-in waits
+
+When someone is held back after wrong passwords or codes ("Too many
+tries. Wait ..."), select Clear next to Sign-in waits. Their waits end
+at once, on every device. Their password, sessions and app passwords
+stay as they are. The audit log records who cleared them.
 
 ### Wiping a lost device
 
@@ -179,19 +257,32 @@ Wipe all my devices.
 Select Delete user and confirm. This removes the account with its files,
 versions, previews, trash, shares and sessions.
 
-> Warning: Deleting an account cannot be undone.
+> Warning: Deleting an account cannot be undone, except while it is
+> kept for a retention policy (below).
 
+- If a [security policy](retention.md#keeping-deleted-files-longer)
+  keeps the person's deleted files, the account is disabled and marked
+  Deleted instead, with everything in it, and removed once that many days
+  have passed. Until then, Undo in the account's details gives it back.
 - You cannot delete yourself, or the last admin.
 - An account under a [legal hold](retention.md#placing-a-legal-hold-on-people)
   cannot be deleted until the hold is released.
 - If Mailboxes are on, the person's Hearth Mail mailbox is locked at once
   and deleted after the number of days set there.
+- Their place in spaces, on Deck boards and cards and in Talk meetings
+  goes with them. A Talk group they alone owned passes to the member who
+  has been in it longest; a chat nobody else is in is deleted with its
+  bots, unless someone under a legal hold wrote in it. Deleting a group
+  or a team removes its place in spaces and on boards the same way.
 
 To delete an account from the command line, run:
 
 ```sh
 docker compose exec hearth /hearth user delete --username <username>
 ```
+
+Add `--now` to delete it at once even within a policy's kept days (for
+example a test account); a legal hold still refuses it.
 
 ## Managing groups
 
@@ -208,6 +299,10 @@ invitation, or through your directory
 Select a group to open it. There you can:
 
 - rename it: type the new name and select Rename;
+- give it a storage quota: type a limit in GB next to Quota (GB) and
+  select Save. Leave it empty for none. Members without a quota of their
+  own get the largest quota of their groups
+  ([Setting a quota](#setting-a-quota));
 - see its members, and turn on Group admin for the people who may invite
   into it;
 - delete it with Delete group. The people stay; only the group goes.

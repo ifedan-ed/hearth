@@ -2,7 +2,10 @@
 // styles load only then). Non-destructive: every save goes through the
 // server (internal/pictures), which applies the edit to the original at
 // full resolution and stores the result as a new version of the file or
-// as a copy; the version before stays in the file's history.
+// as a copy; the version before stays in the file's history. Save asks
+// which (Maintainer, 2026-12-04): Replace (the picture before is kept as a
+// version, and the toast's Undo puts it back) or Save as copy (a new
+// file beside it).
 //
 // What is on screen is a live preview of the same edit (editState.ts
 // says the order of the steps): the picture turned, flipped and
@@ -13,7 +16,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMedia } from '../../../lib/media'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../../ui/ui'
-import { urls, type Item } from '../fapi'
+import { filesApi, urls, type Item } from '../fapi'
 import { splitExt } from '../paths'
 import { ownFormat, picturesApi, type PictureInfo } from './api'
 import { Icon } from '../../../ui/icons'
@@ -44,7 +47,7 @@ export default function Editor({ item, writable, onClose, onSaved }: { item: Ite
   const [tool, setTool] = useState<Tool>('crop')
   const [pen, setPen] = useState<Pen>({ kind: 'arrow', color: '#e53935', width: 6 })
   const [comparing, setComparing] = useState(false)
-  const [saveAs, setSaveAs] = useState(false)
+  const [saving, setSaving] = useState<'ask' | 'copy' | null>(null)
   const [note, setNote] = useState(() => phone && !seen())
   const e = hist.now
   const set = useCallback((patch: Partial<Edit>, merge = false) => setHist((h) => change(h, patch, merge)), [])
@@ -86,10 +89,15 @@ export default function Editor({ item, writable, onClose, onSaved }: { item: Ite
   const save = useAction(async (copy: boolean, name?: string) => {
     if (!info) return
     const it = await picturesApi.edit(item.id, item.etag, recipe(e, info.width, info.height), { copy, name })
-    toast(copy ? `Saved as ${it.name}` : 'Saved')
+    setSaving(null)
+    if (copy) toast(`Saved as ${it.name}`)
+    else toast('Replaced', { label: 'Undo', run: () => void undoReplace(it) })
     onSaved(it)
   })
-  const canSave = writable && own !== null && e.output.format === own && changed(hist)
+  // Replace is offered when the edit keeps the file's own format and the
+  // person may write it; otherwise only a copy.
+  const canReplace = writable && own !== null && e.output.format === own
+  const canSave = changed(hist) || e.output.format !== own
 
   return (
     <div className="ed" role="dialog" aria-modal="true" aria-label={`Edit ${item.name}`}>
@@ -104,9 +112,8 @@ export default function Editor({ item, writable, onClose, onSaved }: { item: Ite
           <CompareIcon />
         </button>
         <span className="ed-spacer" />
-        {!phone && <Button onClick={() => setSaveAs(true)} disabled={!info || save.busy}>Save as copy</Button>}
-        <Button kind="primary" icon="save" busy={save.busy} disabled={!info || (!canSave && !phone)}
-          onClick={() => (canSave ? void save.run(false) : setSaveAs(true))}>{phone && !canSave ? 'Save copy' : 'Save'}</Button>
+        <Button kind="primary" icon="save" busy={save.busy} disabled={!info || !canSave}
+          onClick={() => setSaving(canReplace ? 'ask' : 'copy')}>Save</Button>
       </header>
       {note && (
         <div className="ed-note" role="status">
@@ -137,9 +144,30 @@ export default function Editor({ item, writable, onClose, onSaved }: { item: Ite
           </div>
         </aside>
       </div>
-      {saveAs && <SaveAs item={item} edit={e} busy={save.busy} error={save.error} onClose={() => setSaveAs(false)} onSave={(name) => void save.run(true, name)} />}
+      {saving === 'ask' && (
+        <Dialog open title="Save" onClose={() => setSaving(null)}>
+          <ErrorText error={save.error} />
+          <div className="actions">
+            <Button kind="ghost" type="button" onClick={() => setSaving('copy')}>Save as copy</Button>
+            <Button kind="primary" type="button" busy={save.busy} onClick={() => void save.run(false)}>Replace</Button>
+          </div>
+        </Dialog>
+      )}
+      {saving === 'copy' && <SaveAs item={item} edit={e} busy={save.busy} error={save.error} onClose={() => setSaving(null)} onSave={(name) => void save.run(true, name)} />}
     </div>
   )
+}
+
+// undoReplace puts back the picture a Replace kept as the newest version.
+async function undoReplace(it: Item) {
+  try {
+    const { versions } = await filesApi.versions(it.path)
+    if (!versions.length) throw new Error('no version')
+    await filesApi.restoreVersion(it.path, versions[0].id)
+    toast('Put back')
+  } catch {
+    toast('Could not undo: the version is in the file\'s history')
+  }
 }
 
 function seen(): boolean {

@@ -2,9 +2,13 @@
 // in the office engine, full screen inside Hearth's frame (the header
 // stays), with a slim bar for the way back, the name, and Hearth's own
 // sharing and versions panels, which the editor's Share and Version
-// history entries open too.
+// history entries open too. Opened from somewhere else (?from=, a document
+// made in a Talk chat: lib/from.ts), Back returns there. Comments and chat
+// are the editor's own, in the document: the details pane leaves Hearth's
+// out for Office files (screens/files/Details.tsx, paneSections).
 import { inApp } from '../../lib/inApp'
 import { lazy, Suspense, useEffect, useState } from 'react'
+import { chatOf, fromOf } from '../../lib/from'
 import { navigate } from '../../lib/router'
 import type { ScreenProps } from '../../shell/modules'
 import { AppFrame } from '../../ui/layout'
@@ -25,6 +29,8 @@ const RepairDialog = lazy(() => import('./Repair').then((m) => ({ default: m.Rep
 export default function Editor({ path }: ScreenProps) {
   const id = Number(path.split('/')[2])
   const [view, setView] = useState(() => new URLSearchParams(location.search).get('view') === '1')
+  // Read once: Edit (editNow) takes the query off the address.
+  const [from] = useState(() => fromOf(location.search))
   const [session, setSession] = useState<OfficeSession | null>(null)
   // The editor kept ready while the person was in Files, when it was kept
   // ready for this document (standby.ts); taken as the session arrives.
@@ -61,10 +67,12 @@ export default function Editor({ path }: ScreenProps) {
     return () => { live = false }
   }, [id, view])
   useEffect(() => {
-    if (name) document.title = `${name} - Hearth`
+    if (name) document.title = `${name} - Hearth Suite`
   }, [name])
 
-  const back = () => navigate(session ? routeOf(parent(session.path)) : '/files')
+  // back: a return (lib/router), so the folder comes back where it was left.
+  const back = () => navigate(from ?? (session ? routeOf(parent(session.path)) : '/files'), false, true)
+  const fromChat = chatOf(from) !== null
   const details = async (section: string) => {
     if (!session) return
     try {
@@ -73,6 +81,14 @@ export default function Editor({ path }: ScreenProps) {
       setError(e)
     }
   }
+  // In a native app (lib/inApp.ts) the app's own top bar has the way back
+  // and the file's name (from the page's title), so this bar's name and
+  // its "Best on a computer" note would only repeat it on a second line.
+  // There the bar shows only for a step the app's bar lacks: Edit on a
+  // document opened to read, Repair a copy after a failed load. Versions
+  // and Share stay reachable from the editor's own File menu (onVersions,
+  // onShare below).
+  const bar = !inApp || session?.mode === 'view' || failed
   const editNow = () => {
     history.replaceState(null, '', location.pathname)
     setView(false)
@@ -84,19 +100,19 @@ export default function Editor({ path }: ScreenProps) {
     // the page's background).
     <AppFrame className="office">
       <div className="office-content">
-        <div className="office-bar">
-          {/* In a native app the app's own bar has the way back (lib/inApp.ts). */}
-          {!inApp && <IconButton icon="back" label="Back to files" onClick={back} />}
-          <span className="office-name" title={name}>{name}</span>
+        {bar && <div className="office-bar">
+          {!inApp && <IconButton icon="back" label={fromChat ? 'Back to chat' : from ? 'Back' : 'Back to files'} onClick={back} />}
+          {!inApp && <span className="office-name" title={name}>{name}</span>}
           {session?.mode === 'view' && <span className="office-badge">{session.secure ? 'Secure view' : 'Read only'}</span>}
-          {session?.mode === 'edit' && <PhoneNote />}
+          {!inApp && session?.mode === 'edit' && <PhoneNote />}
           <span className="office-spacer" />
-          {failed && <Button kind="primary" icon="repair" onClick={() => setRepairing(true)}>Repair a copy</Button>}
-          {session?.mode === 'view' && session.canEdit && <Button kind="primary" icon="pencil" onClick={editNow}>Edit</Button>}
-          {session && currentBoot()?.apps.some((a) => a.id === 'talk') && <IconButton icon="chat" label="Chat" onClick={() => void details('chat')} />}
+          {/* Named on the button itself: office.css hides the words on a
+              phone, and the icon alone has no name. */}
+          {failed && <Button kind="primary" icon="repair" aria-label="Repair a copy" title="Repair a copy" onClick={() => setRepairing(true)}>Repair a copy</Button>}
+          {session?.mode === 'view' && session.canEdit && <Button kind="primary" icon="pencil" aria-label="Edit" title="Edit" onClick={editNow}>Edit</Button>}
           {session && <IconButton icon="restore" label="Versions" onClick={() => void details('versions')} />}
           {session && <IconButton icon="share" label="Share" onClick={() => void details('sharing')} />}
-        </div>
+        </div>}
         <ErrorText error={error} />
         {session && <OfficeFrame session={session} standby={standby} addins onClose={back} onShare={() => void details('sharing')}
           onVersions={() => void details('versions')} onRename={(n) => setName(n + name.slice(name.lastIndexOf('.')))}

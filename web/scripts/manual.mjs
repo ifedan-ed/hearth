@@ -1,5 +1,5 @@
 // The manual (docs/manual) as data: its two parts, their pages in the
-// order each part's index.md lists them, and each page's sections as
+// order each part's pages.txt lists them, and each page's sections as
 // plain text for search. One reader for the three that use it: the
 // in-app Help (scripts/help-docs.mjs, a Vite plugin), the static site
 // (scripts/docs-site.mjs) and the docs check (scripts/docs-check.mjs), so
@@ -102,14 +102,16 @@ export function sections(md) {
   return out.map((s) => ({ heading: s.heading, anchor: s.anchor, text: plain(s.text.join('\n')) })).filter((s) => s.heading || s.text)
 }
 
-// readPart reads one part: its index.md, then the pages the index's
-// list links to, in that order. A page's title is its first "#" line.
+// readPart reads one part: its index.md (the guide's introduction), then
+// the pages its pages.txt names, in that order. The order is a file of
+// its own, not a list in the introduction, so the introduction does not
+// repeat the contents Help and the site already show beside it (Maintainer,
+// 2026-12-06). A page's title is its first "#" line.
 export function readPart(id, root = manualRoot) {
   const dir = join(root, id)
   const indexFile = join(dir, 'index.md')
   const index = existsSync(indexFile) ? readFileSync(indexFile, 'utf8') : ''
-  const order = []
-  for (const m of index.matchAll(/^\s*(?:\d+\.|[-*])\s+\[[^\]]*\]\(([a-z0-9-]+)\.md\)/gm)) if (!order.includes(m[1])) order.push(m[1])
+  const order = pageOrder(dir)
   const page = (slugName) => {
     const file = join(dir, `${slugName}.md`)
     const md = existsSync(file) ? readFileSync(file, 'utf8') : null
@@ -117,6 +119,19 @@ export function readPart(id, root = manualRoot) {
     return { part: id, slug: slugName, file, md, title: title || slugName }
   }
   return { id, index: { ...page('index'), md: existsSync(indexFile) ? index : null }, pages: order.map(page) }
+}
+
+// pageOrder reads a part's pages.txt: one page name per line, blank
+// lines and "#" comments skipped, a repeat ignored.
+export function pageOrder(dir) {
+  const file = join(dir, 'pages.txt')
+  if (!existsSync(file)) return []
+  const order = []
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    const name = line.trim()
+    if (name && !name.startsWith('#') && !order.includes(name)) order.push(name)
+  }
+  return order
 }
 
 // readManual reads both parts.

@@ -45,8 +45,9 @@ func (m *codeMail) last(t *testing.T) string {
 
 // TestGuestCodeSignin: a guest signs in with a code mailed to their
 // address, once, wrong codes counted as sign-in counts them; asking
-// answers alike for anyone, and only guests are mailed; a new code
-// waits 30 seconds; a switched-off guest gets none.
+// answers alike for anyone, and nobody and an account without an
+// address are mailed nothing (members' codes: TestMemberCodeSignin); a
+// new code waits 30 seconds; a switched-off guest gets none.
 func TestGuestCodeSignin(t *testing.T) {
 	e := newEnv(t)
 	mail := &codeMail{}
@@ -57,14 +58,14 @@ func TestGuestCodeSignin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.app.Users.Create(ctx, audit.Actor{Name: "test"}, users.NewUser{Username: "eve", Email: "eve@hospital.org", Password: pw}); err != nil {
+	if _, err := e.app.Users.Create(ctx, audit.Actor{Name: "test"}, users.NewUser{Username: "eve", Password: pw}); err != nil {
 		t.Fatal(err)
 	}
 
 	c := e.client()
-	// Nobody, and a member: the same answer, no mail.
+	// Nobody, and a member without an address: the same answer, no mail.
 	must(t, c.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "nobody@uni.example.ac.uk"}), 200)
-	must(t, c.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "eve@hospital.org"}), 200)
+	must(t, c.do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "eve"}), 200)
 	if len(mail.sent) != 0 {
 		t.Fatalf("mailed: %+v", mail.sent)
 	}

@@ -50,7 +50,7 @@ type talkPictureOutput struct {
 }
 
 func (s *Server) registerTalkCopilot() {
-	tags := []string{"talk"}
+	tags := []string{"Talk"}
 	event := s.api.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[copilot.TurnEvent](), true, "")
 	stream := map[string]*huma.Response{"200": {Description: "Server-sent events, one JSON TurnEvent per data line",
 		Content: map[string]*huma.MediaType{"text/event-stream": {Schema: event}}}}

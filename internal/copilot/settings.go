@@ -11,7 +11,9 @@ import (
 
 	"hearth/internal/copilot/tool"
 	"hearth/internal/db/store"
+	"hearth/internal/files"
 	"hearth/internal/llm"
+	"hearth/internal/notes"
 )
 
 // Instance in a person's model choice means "the admins' model".
@@ -37,9 +39,6 @@ type CopilotAdminView struct {
 	Limits map[string]int `json:"limits" readOnly:"true"`
 	// Tools are every tool there is, for the limits' list.
 	Tools []ToolInfo `json:"tools" readOnly:"true"`
-	// TitleModel names new chats after their first answer ("": a chat is
-	// named by its first words). Set with its own request.
-	TitleModel string `json:"titleModel" readOnly:"true"`
 	// WebSearch is the LiteLLM search tool the Copilot searches the web
 	// with ("": web search is off). Set with its own request.
 	WebSearch string `json:"webSearch" readOnly:"true"`
@@ -110,6 +109,15 @@ type CopilotSettings struct {
 	// the list; StepsExpanded, the list; StepsHidden, the answer alone
 	// (the steps behind the answer's menu).
 	Steps string `json:"steps" enum:"collapsed,expanded,hidden"`
+	// Instructions are theirs for every chat; Memory is what the Copilot
+	// keeps about them (update_memory), shown and edited here; MemoryOn
+	// switches its use and its keeping (context.go).
+	Instructions string `json:"instructions"`
+	Memory       string `json:"memory"`
+	MemoryOn     bool   `json:"memoryOn"`
+	// DraftReplies: the Copilot drafts a reply to each new message that
+	// needs one, into Drafts, never sending (drafts.go).
+	DraftReplies bool `json:"draftReplies"`
 	Access
 }
 
@@ -138,13 +146,19 @@ type CopilotChange struct {
 	ImageModel   *string `json:"imageModel,omitempty" maxLength:"200"`
 	WebSearch    *bool   `json:"webSearch,omitempty"`
 	// VoiceModel and Voice change together.
-	VoiceModel *string `json:"voiceModel,omitempty" maxLength:"200"`
-	Voice      *string `json:"voice,omitempty" maxLength:"64"`
-	Steps      *string `json:"steps,omitempty" enum:"collapsed,expanded,hidden"`
-	Mail       *bool   `json:"mail,omitempty"`
-	Files      *bool   `json:"files,omitempty"`
-	Calendar   *bool   `json:"calendar,omitempty"`
-	Notes      *bool   `json:"notes,omitempty"`
+	VoiceModel   *string `json:"voiceModel,omitempty" maxLength:"200"`
+	Voice        *string `json:"voice,omitempty" maxLength:"64"`
+	Steps        *string `json:"steps,omitempty" enum:"collapsed,expanded,hidden"`
+	DraftReplies *bool   `json:"draftReplies,omitempty"`
+	// Instructions and Memory are the whole new texts (at most
+	// MaxContextText characters each); "" empties one.
+	Instructions *string `json:"instructions,omitempty" maxLength:"4000"`
+	Memory       *string `json:"memory,omitempty" maxLength:"4000"`
+	MemoryOn     *bool   `json:"memoryOn,omitempty"`
+	Mail         *bool   `json:"mail,omitempty"`
+	Files        *bool   `json:"files,omitempty"`
+	Calendar     *bool   `json:"calendar,omitempty"`
+	Notes        *bool   `json:"notes,omitempty"`
 }
 
 // VoiceReader in a person's voice model means "my Reader voice".
@@ -152,7 +166,7 @@ const VoiceReader = "reader"
 
 // settings reads the one row, putting it back if it went (the migration
 // writes it; tests empty tables).
-func (s *Service) settings(ctx context.Context) (store.AiSetting, error) {
+func (s *Service) settings(ctx context.Context) (store.GetAISettingsRow, error) {
 	row, err := s.q.GetAISettings(ctx)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if err := s.q.EnsureAISettings(ctx); err != nil {
@@ -199,12 +213,12 @@ func (s *Service) AdminSettings(ctx context.Context) (CopilotAdminView, error) {
 	if err != nil {
 		return CopilotAdminView{}, err
 	}
-	limits, err := limitsOf(row)
+	limits, err := limitsOf(row.ToolLimits)
 	if err != nil {
 		return CopilotAdminView{}, err
 	}
 	v := CopilotAdminView{CopilotAdmin: CopilotAdmin{Enabled: row.CopilotEnabled, Office: row.OfficeEnabled, Model: row.Model},
-		Limits: limits, Tools: s.toolList(), TitleModel: row.TitleModel, WebSearch: row.WebSearch, ImageModel: row.ImageModel,
+		Limits: limits, Tools: s.toolList(), WebSearch: row.WebSearch, ImageModel: row.ImageModel,
 		PeopleModels: row.PeopleModels, PeopleImageModels: row.PeopleImageModels,
 		Possible: s.llm.Enabled(), Models: []string{}, SearchTools: []string{}, ImageModels: []string{}}
 	if v.Possible {
@@ -240,29 +254,7 @@ func (s *Service) SetAdmin(ctx context.Context, a CopilotAdmin) (CopilotAdminVie
 	if _, err := s.settings(ctx); err != nil {
 		return CopilotAdminView{}, err
 	}
-	if _, err := s.q.SetAISettings(ctx, store.SetAISettingsParams{CopilotEnabled: a.Enabled, OfficeEnabled: a.Office, Model: a.Model}); err != nil {
-		return CopilotAdminView{}, err
-	}
-	return s.AdminSettings(ctx)
-}
-
-// SetTitleModel chooses the model that names new chats ("": none, chats
-// are named by their first words); it must be a chat model the proxy
-// offers.
-func (s *Service) SetTitleModel(ctx context.Context, model string) (CopilotAdminView, error) {
-	if model = strings.TrimSpace(model); model != "" {
-		models, err := s.Models(ctx)
-		if err != nil {
-			return CopilotAdminView{}, err
-		}
-		if !slices.Contains(models, model) {
-			return CopilotAdminView{}, errModel
-		}
-	}
-	if _, err := s.settings(ctx); err != nil {
-		return CopilotAdminView{}, err
-	}
-	if err := s.q.SetCopilotTitleModel(ctx, model); err != nil {
+	if err := s.q.SetAISettings(ctx, store.SetAISettingsParams{CopilotEnabled: a.Enabled, OfficeEnabled: a.Office, Model: a.Model}); err != nil {
 		return CopilotAdminView{}, err
 	}
 	return s.AdminSettings(ctx)
@@ -413,8 +405,9 @@ func (s *Service) For(ctx context.Context, userID int64) (CopilotSettings, error
 	return CopilotSettings{Available: s.llm.Enabled() && row.CopilotEnabled && !pol.CopilotOff, Model: u.Model, DefaultModel: row.Model,
 		Models: models, MakePictures: u.MakePictures, ImageModel: u.ImageModel, DefaultImageModel: row.ImageModel,
 		ImageModels: others(row.PeopleImageModels, row.ImageModel), WebSearch: u.WebSearch, WebSearchPossible: row.WebSearch != "" && !pol.NoWebSearch,
-		VoiceModel: u.VoiceModel, Voice: u.Voice, Steps: u.Steps,
-		Access: Access{Mail: u.UseMail, Files: u.UseFiles, Calendar: u.UseCalendar, Notes: u.UseNotes}}, nil
+		VoiceModel: u.VoiceModel, Voice: u.Voice, Steps: u.Steps, Instructions: u.Instructions, Memory: u.Memory, MemoryOn: u.MemoryOn,
+		DraftReplies: u.DraftReplies,
+		Access:       Access{Mail: u.UseMail, Files: u.UseFiles, Calendar: u.UseCalendar, Notes: u.UseNotes}}, nil
 }
 
 // others is an allowed list without the default (which the screens show
@@ -428,7 +421,7 @@ func (s *Service) personal(ctx context.Context, userID int64) (store.UserCopilot
 	u, err := s.q.GetUserCopilot(ctx, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return store.UserCopilot{UserID: userID, Model: Instance, MakePictures: false, ImageModel: Instance, WebSearch: true, VoiceModel: VoiceReader,
-			Steps: StepsCollapsed, UseMail: true, UseFiles: true, UseCalendar: true, UseNotes: true}, nil
+			Steps: StepsCollapsed, UseMail: true, UseFiles: true, UseCalendar: true, UseNotes: true, MemoryOn: true}, nil
 	}
 	return u, err
 }
@@ -479,17 +472,24 @@ func (s *Service) SetPersonal(ctx context.Context, userID int64, c CopilotChange
 		// check is the last guard.
 		u.Steps = *c.Steps
 	}
+	if c.Instructions != nil {
+		u.Instructions = strings.TrimSpace(*c.Instructions)
+	}
+	if c.Memory != nil {
+		u.Memory = strings.TrimSpace(*c.Memory)
+	}
 	for _, f := range []struct {
 		in  *bool
 		out *bool
-	}{{c.MakePictures, &u.MakePictures}, {c.WebSearch, &u.WebSearch}, {c.Mail, &u.UseMail}, {c.Files, &u.UseFiles}, {c.Calendar, &u.UseCalendar}, {c.Notes, &u.UseNotes}} {
+	}{{c.MemoryOn, &u.MemoryOn}, {c.DraftReplies, &u.DraftReplies}, {c.MakePictures, &u.MakePictures}, {c.WebSearch, &u.WebSearch}, {c.Mail, &u.UseMail}, {c.Files, &u.UseFiles}, {c.Calendar, &u.UseCalendar}, {c.Notes, &u.UseNotes}} {
 		if f.in != nil {
 			*f.out = *f.in
 		}
 	}
 	if err := s.q.PutUserCopilot(ctx, store.PutUserCopilotParams{UserID: userID, Model: u.Model, MakePictures: u.MakePictures, ImageModel: u.ImageModel,
 		WebSearch: u.WebSearch, VoiceModel: u.VoiceModel, Voice: u.Voice, UseMail: u.UseMail, UseFiles: u.UseFiles,
-		UseCalendar: u.UseCalendar, UseNotes: u.UseNotes, Steps: u.Steps}); err != nil {
+		UseCalendar: u.UseCalendar, UseNotes: u.UseNotes, Steps: u.Steps, Instructions: u.Instructions, Memory: u.Memory, MemoryOn: u.MemoryOn,
+		DraftReplies: u.DraftReplies}); err != nil {
 		return CopilotSettings{}, err
 	}
 	return s.For(ctx, userID)
@@ -509,9 +509,8 @@ func (s *Service) Voice(ctx context.Context, userID int64) (model, voice string,
 type turnConfig struct {
 	// policy is the organisation's AI policy the turn runs under (O8).
 	policy orgpolicy.AI
-	// model is the person's (or the admins') model; titleModel names new
-	// chats ("": by their first words).
-	model, titleModel string
+	// model is the person's (or the admins') model.
+	model string
 	// lim applies the deployment's limits (nil: none).
 	lim tool.Limiter
 	// sentIn: a send with this key went to that chat already (0: none).
@@ -528,13 +527,20 @@ type turnConfig struct {
 	// it only while pictures are on (the person's default, or the
 	// chat's, Pictures).
 	pictureModel string
+	// person is what the turn tells the model of the person and the
+	// chat's project (context.go).
+	person personContext
+	// draftReplies: the person has the Copilot draft replies to new mail
+	// (with mail theirs to use, under the policy).
+	draftReplies bool
+	// keep is what the turn keeps the Copilot out of in their files,
+	// with the chat's attachments let through (keepOut).
+	keep keepOut
 }
 
 // underPolicy narrows a turn to the organisation's AI policy: off is
 // refused; the models are those it allows (the person's choice, else the
-// first allowed; none left is off); a title model it does not allow is
-// not used (chats are named by their first words); web search goes when
-// it says so.
+// first allowed; none left is off); web search goes when it says so.
 func (c *turnConfig) underPolicy(pol orgpolicy.AI) error {
 	if pol.CopilotOff {
 		return orgpolicy.ErrCopilotOff
@@ -545,9 +551,6 @@ func (c *turnConfig) underPolicy(pol orgpolicy.AI) error {
 	}
 	if !pol.Allows(c.model) {
 		c.model = c.models[0]
-	}
-	if c.titleModel != "" && !pol.Allows(c.titleModel) {
-		c.titleModel = ""
 	}
 	if pol.NoWebSearch && c.tools != nil {
 		c.tools[SettingWebSearch] = ""
@@ -566,14 +569,99 @@ func (c *turnConfig) Pictures(on *bool) {
 	}
 }
 
-// areaModules are the tool modules each of a person's Access switches
-// keeps the Copilot out of (tool.Off). The content index's search is
-// narrowed instead (tool.PersonOff), as it holds both files and notes.
-var areaModules = map[string][]string{
-	"mail":     {"mail", "mail_actions"},
-	"files":    {"files", "file_actions", "pdf_actions", "documents"},
-	"calendar": {"pim", "pim_actions"},
-	"notes":    {"notes_actions"},
+// turn starts a turn of p's in a chat with what these settings decide:
+// the one place a turn is made, so the switches (keep) and the rest can
+// be left out by none of the ways into the loop (Send, Regenerate,
+// Decide, Continue).
+func (c turnConfig) turn(p Person, chatID int64) turn {
+	return turn{made: true, p: p, chatID: chatID, lim: c.lim, settings: c.tools, keep: c.keep, person: c.person}
+}
+
+// errTurnUnmade: a turn reached the loop without its settings
+// (turnConfig.turn), a fault in the code, never the person's.
+var errTurnUnmade = errors.New("copilot: a turn made without its settings (turnConfig.turn)")
+
+// keepOut is what a turn keeps the Copilot out of in the person's
+// files: the Notes area, the Files area, or both, as their switches and
+// their organisation's policy say (turnSettings). Its zero value keeps
+// out nothing.
+type keepOut struct {
+	notes, files bool
+	// attached are, with Files off, where the files attached to the
+	// chat's questions lie (files.Place): the one part of Files the
+	// person handed over themselves, in this chat (Attach), so the book
+	// tools and the rest still read what was attached here. Files
+	// attached in another chat, or uploaded to the Copilot long ago, are
+	// not: Files off is the whole of their files but these.
+	attached map[files.Place]bool
+}
+
+// keepOutOf is a turn's keepOut from its settings, before any file is
+// let through.
+func keepOutOf(settings map[string]string) keepOut {
+	return keepOut{notes: settings[tool.PersonOff(tool.AreaNotes)] != "", files: settings[tool.PersonOff(tool.AreaFiles)] != ""}
+}
+
+// any says whether anything is kept out.
+func (k keepOut) any() bool { return k.notes || k.files }
+
+// let adds the files ids to those read in spite of Files off: the
+// chat's attachments. Only while Files is off (otherwise nothing is
+// asked), and only those the person can reach (files.Service.PlacesOf);
+// one query and the cached mount table.
+func (k *keepOut) let(ctx context.Context, fs *files.Service, p Person, ids []int64) error {
+	if !k.files || len(ids) == 0 || fs == nil {
+		return nil
+	}
+	places, err := fs.PlacesOf(ctx, p.Files, ids)
+	if err != nil {
+		return err
+	}
+	if k.attached == nil {
+		k.attached = make(map[files.Place]bool, len(places))
+	}
+	for _, pl := range places {
+		k.attached[pl] = true
+	}
+	return nil
+}
+
+// person is p as one piece of a turn's work reads their files: unable
+// to reach what the person, or their organisation's policy, keeps the
+// Copilot out of (files.User.Hiding), so no tool and no step of the
+// loop has to remember the switches for Files' sake.
+//
+//   - Notes off: nothing in the Notes area (notes.Holds: the notebooks
+//     folder and everything under it, the person's own and those shared
+//     with them). A files tool lists their top folder without it and
+//     finds, reads and writes nothing in it.
+//   - Files off: nothing but the Notes area (the notes tools write pages
+//     there) and the files attached to this chat (attached). The top
+//     folder itself stays, so what is left can be listed.
+//
+// The reason given for a hidden entry is the area's name, which the
+// runner turns into the refusal that names the switch
+// (tool.Runner, files.User.Kept). Each call makes a person with a
+// record of their own, so make one per tool call.
+//
+// With both areas on it is p itself: nothing is added to a turn.
+func (k keepOut) person(p Person) Person {
+	if !k.any() {
+		return p
+	}
+	home := files.HomeKey(p.ID)
+	p.Files = p.Files.Hiding(func(key, inner string) string {
+		switch {
+		case notes.Holds(key, inner):
+			if k.notes {
+				return tool.AreaNotes
+			}
+		case k.files && !(key == home && inner == "") && !k.attached[files.Place{StorageKey: key, Inner: inner}]:
+			return tool.AreaFiles
+		}
+		return ""
+	})
+	return p
 }
 
 // Settings tools read (tool.Setting).
@@ -587,14 +675,16 @@ const (
 
 // turnSettings are what a person's turn runs with, checking the Copilot
 // is on, in one statement (CopilotTurnSettings): the settings row with
-// the deployment's limits and the title model, the person's own model,
+// the deployment's limits, the person's own model,
 // and whether a send with this key ("": none) was made before. Each is in
 // front of the first word, so they are one round trip.
-func (s *Service) turnSettings(ctx context.Context, p Person, key string) (turnConfig, error) {
+// chatID names the chat the turn is in, and folderID the folder a new
+// chat is made in (0: none); they choose the project (context.go).
+func (s *Service) turnSettings(ctx context.Context, p Person, key string, chatID, folderID int64) (turnConfig, error) {
 	if !s.llm.Enabled() {
 		return turnConfig{}, ErrOff
 	}
-	arg := store.CopilotTurnSettingsParams{SendKey: key, UserID: p.ID}
+	arg := store.CopilotTurnSettingsParams{SendKey: key, UserID: p.ID, ChatID: chatID, FolderID: folderID}
 	row, err := s.q.CopilotTurnSettings(ctx, arg)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The migration writes the row; tests empty tables.
@@ -609,8 +699,14 @@ func (s *Service) turnSettings(ctx context.Context, p Person, key string) (turnC
 	if !row.CopilotEnabled {
 		return turnConfig{}, ErrDisabled
 	}
-	c := turnConfig{model: row.Model, titleModel: row.TitleModel, sentIn: row.SentIn, tools: map[string]string{SettingWebSearch: row.WebSearch, SettingImageModel: row.ImageModel},
-		models: append([]string{row.Model}, row.PeopleModels...)}
+	c := turnConfig{model: row.Model, sentIn: row.SentIn, tools: map[string]string{SettingWebSearch: row.WebSearch, SettingImageModel: row.ImageModel},
+		models: append([]string{row.Model}, row.PeopleModels...), draftReplies: row.DraftReplies,
+		person: personContext{instructions: row.PersonalInstructions, memoryOn: row.MemoryOn, memory: row.Memory,
+			project: row.ProjectNames, projectRules: row.ProjectInstructions, projectFiles: projectFilesOf(row.ProjectFiles)}}
+	if !c.person.memoryOn {
+		// Memory off: neither told nor kept (update_memory not offered).
+		c.tools[tool.Off("memory")] = "off"
+	}
 	// The person's choices, each within what the admins allow now: a
 	// choice the admins have since taken off their list is the default
 	// again.
@@ -644,20 +740,37 @@ func (s *Service) turnSettings(ctx context.Context, p Person, key string) (turnC
 	for _, area := range pol.OffAreas {
 		use[area] = false
 	}
-	row.UseFiles, row.UseNotes = use["files"], use["notes"]
+	// Drafted replies read the person's mail: only while mail is theirs
+	// to use, under the policy too.
+	c.draftReplies = c.draftReplies && use["mail"]
+	// One setting per area switched off: what the registry (tools that
+	// are nothing without the area), the tools partly about it and the
+	// person's identity for Files (keepOut) all read.
 	for area, on := range use {
-		if on {
-			continue
-		}
-		c.tools[tool.PersonOff(area)] = "off"
-		for _, m := range areaModules[area] {
-			c.tools[tool.Off(m)] = "off"
+		if !on {
+			c.tools[tool.PersonOff(area)] = "off"
 		}
 	}
-	if !row.UseFiles && !row.UseNotes {
-		c.tools[tool.Off("index")] = "off" // nothing left for it to search
+	// With every area off the index's search is withdrawn too: a person
+	// who switched everything off expects no search of their things; the
+	// spaces keep their own search (search_spaces).
+	if !use["mail"] && !use["files"] && !use["calendar"] && !use["notes"] {
+		c.tools[tool.Off("index")] = "off"
 	}
-	limits, err := limitsOf(store.AiSetting{ToolLimits: row.ToolLimits})
+	c.keep = keepOutOf(c.tools)
+	if c.keep.files && chatID != 0 {
+		ids, err := s.q.CopilotChatFiles(ctx, store.CopilotChatFilesParams{ChatID: chatID, UserID: p.ID})
+		if err != nil {
+			return turnConfig{}, err
+		}
+		if err := c.keep.let(ctx, s.files, p, ids); err != nil {
+			return turnConfig{}, err
+		}
+	}
+	if err := s.keptProjectFiles(ctx, p, &c); err != nil {
+		return turnConfig{}, err
+	}
+	limits, err := limitsOf(row.ToolLimits)
 	if err != nil {
 		return turnConfig{}, err
 	}
@@ -679,4 +792,35 @@ func (s *Service) OfferedModels(ctx context.Context) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// keptProjectFiles takes out of a turn's instructions the project's
+// files the person keeps the Copilot out of: their names and paths are
+// written into every turn of the project's chats (context.go), which
+// with Files or Notes off would tell the model of what it may not read.
+// Asked of Files as the narrowed person (keepOut), so the rule is the
+// one the tools run under; one query, and only for a person with a
+// switch off whose chat is in a project with files.
+func (s *Service) keptProjectFiles(ctx context.Context, p Person, c *turnConfig) error {
+	if len(c.person.projectFiles) == 0 || !c.keep.any() {
+		return nil
+	}
+	if s.files == nil {
+		c.person.projectFiles = nil
+		return nil
+	}
+	ids := make([]int64, len(c.person.projectFiles))
+	for i, f := range c.person.projectFiles {
+		ids[i] = f.ID
+	}
+	nodes, err := s.files.ByIDs(ctx, c.keep.person(p).Files, ids)
+	if err != nil {
+		return err
+	}
+	seen := make(map[int64]bool, len(nodes))
+	for _, n := range nodes {
+		seen[n.ID] = true
+	}
+	c.person.projectFiles = slices.DeleteFunc(c.person.projectFiles, func(f ProjectFile) bool { return !seen[f.ID] })
+	return nil
 }

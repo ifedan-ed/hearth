@@ -6,8 +6,9 @@ with sees changes as they happen.
 
 ![A Deck board with three stacks of cards.](../images/deck-board.png)
 
-The navigation lists Upcoming cards, All boards, Archived boards and
-Shared with you, then your boards.
+The navigation lists Upcoming cards and All boards, then your boards.
+Archived boards, Shared with you and Deleted boards appear there once
+they hold something.
 
 ## Creating a board
 
@@ -104,7 +105,7 @@ on Home.
 Search cards above a board narrows it to the cards that match. Hearth's
 search box in the header finds boards and cards across Deck.
 
-## Importing a board from Nextcloud Deck
+## Importing a board
 
 1. Select Import board at the foot of the navigation.
 2. Choose the Deck export (JSON) file.

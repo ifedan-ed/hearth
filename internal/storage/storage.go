@@ -1,7 +1,7 @@
 // Package storage is the one interface every file store in Hearth sits
 // behind: the primary store (local disk or S3, chosen per instance or per
 // team folder) and, later, external storage mounted as folders (SMB, SFTP,
-// FTP, WebDAV, another Nextcloud or Hearth, Google Drive, OneDrive,
+// FTP, WebDAV, another Hearth or compatible server, Google Drive, OneDrive,
 // Dropbox).
 //
 // The interface is deliberately small and file-system shaped, so a backend
@@ -141,6 +141,26 @@ func CleanPath(p string) (string, error) {
 		return "", nil
 	}
 	return c, nil
+}
+
+// ValidName says whether name can be one entry of a folder: a single
+// path element that CleanPath would keep as it is. A listing comes from
+// the other side (a WebDAV, SFTP, FTP or SMB server, a bucket's keys, a
+// cloud drive), which may be hostile or merely odd, and its names are
+// joined onto paths here: "..", a name with a slash in it, a backslash,
+// a control character or bytes that are not UTF-8 would name something
+// else than the entry, or nothing any later call accepts. Backends leave
+// such entries out of their listings.
+func ValidName(name string) bool {
+	if name == "" || name == "." || name == ".." || !utf8.ValidString(name) {
+		return false
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || r == '/' || r == '\\' {
+			return false
+		}
+	}
+	return true
 }
 
 // Parent is the folder that holds p ("" for anything at the root).

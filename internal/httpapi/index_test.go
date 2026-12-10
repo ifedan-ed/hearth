@@ -62,9 +62,15 @@ func indexEnv(t *testing.T, tweak ...func(*config.Config)) (e *env, llm *llmtest
 // nudge (two seconds) has passed and no index job is due.
 func settle(t *testing.T, e *env) {
 	t.Helper()
-	time.Sleep(2500 * time.Millisecond)
 	// A loaded test server reads a long PDF slowly: wait up to 90 s.
-	deadline := time.Now().Add(90 * time.Second)
+	settleFor(t, e, 90*time.Second)
+}
+
+// settleFor is settle waiting up to d (a book of thousands of pages).
+func settleFor(t *testing.T, e *env, d time.Duration) {
+	t.Helper()
+	time.Sleep(2500 * time.Millisecond)
+	deadline := time.Now().Add(d)
 	for {
 		var n int
 		if err := e.app.Pool.QueryRow(context.Background(), `SELECT count(*) FROM jobs WHERE kind LIKE 'index.%'
@@ -353,7 +359,7 @@ func TestIndexReadWhole(t *testing.T) {
 		t.Fatal("bob read alice's document")
 	}
 	// A deleted account's documents are forgotten at once.
-	if err := e.app.Users.Delete(ctx, audit.Actor{Name: "test"}, e.idOf("alice")); err != nil {
+	if _, err := e.app.Users.Delete(ctx, audit.Actor{Name: "test"}, e.idOf("alice")); err != nil {
 		t.Fatal(err)
 	}
 	var left int

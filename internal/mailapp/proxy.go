@@ -14,11 +14,17 @@ import (
 // and Hearth passes them on with the account's sign-in (or answers them
 // itself through the IMAP connector). The browser never holds a token or
 // a password, and a request can only ever reach the person's own
-// account's server.
+// account's server. Which of the sign-in's accounts a request is for
+// (the person's own, or a group mailbox: groups.go) is in the request
+// itself, as JMAP has it, and the mail server judges it.
 
 // BrowserSession is an account's JMAP session as the web app gets it: the
 // server's own document with its URLs pointed at Hearth, and no push URL
-// (new mail arrives on Hearth's event stream instead).
+// (new mail arrives on Hearth's event stream instead). It is asked of the
+// mail server now, never the kept copy: the web app comes here when its
+// own copy is out of date (the accounts the sign-in may use changed: a
+// group mailbox came or went), and the page itself brings the kept one
+// (Boot).
 func (s *Service) BrowserSession(ctx context.Context, u User, id int64) (json.RawMessage, error) {
 	c, a, err := s.conn(ctx, u, id)
 	if err != nil {
@@ -26,6 +32,11 @@ func (s *Service) BrowserSession(ctx context.Context, u User, id int64) (json.Ra
 	}
 	var sess *jmap.Session
 	err = s.checked(ctx, a, func(jmap.Conn) error {
+		// With group mailboxes off this is the kept copy, as it always
+		// was: nothing asks for a fresher one.
+		if r, ok := c.(refresher); ok && s.cfg.GroupMailboxes {
+			r.Refresh()
+		}
 		var err error
 		sess, err = c.Session(ctx)
 		return err
@@ -63,6 +74,9 @@ func (s *Service) API(ctx context.Context, u User, id int64, request []byte) ([]
 	}
 	var out []byte
 	err = s.checked(ctx, a, func(c jmap.Conn) error {
+		if err := s.checkGroupSender(ctx, u, a, c, request); err != nil {
+			return err
+		}
 		var err error
 		out, err = c.Do(ctx, request)
 		return err
@@ -78,6 +92,9 @@ func (s *Service) Upload(ctx context.Context, u User, id int64, accountID, conte
 	}
 	var b jmap.Blob
 	err = s.checked(ctx, a, func(c jmap.Conn) error {
+		if err := s.listed(ctx, c, accountID); err != nil {
+			return err
+		}
 		var err error
 		b, err = c.Upload(ctx, accountID, contentType, r)
 		return err
@@ -94,11 +111,33 @@ func (s *Service) Download(ctx context.Context, u User, id int64, accountID, blo
 	var rc io.ReadCloser
 	var typ string
 	err = s.checked(ctx, a, func(c jmap.Conn) error {
+		if err := s.listed(ctx, c, accountID); err != nil {
+			return err
+		}
 		var err error
 		rc, typ, err = c.Download(ctx, accountID, blobID)
 		return err
 	})
 	return rc, typ, err
+}
+
+// listed refuses a blob request for an account the connection's session
+// does not list (a group mailbox the member was removed from) as what it
+// is, "no longer available", instead of a failure of the mail server.
+// With group mailboxes off the mail server answers every blob request
+// itself, as it always did.
+func (s *Service) listed(ctx context.Context, c jmap.Conn, accountID string) error {
+	if !s.cfg.GroupMailboxes {
+		return nil
+	}
+	sess, err := c.Session(ctx)
+	if err != nil {
+		return err
+	}
+	if _, ok := sess.Accounts[accountID]; !ok && accountID != sess.MailAccount() {
+		return ErrNoGroupMailbox
+	}
+	return nil
 }
 
 // run is a server-side request on an account (jobs, invitations): the

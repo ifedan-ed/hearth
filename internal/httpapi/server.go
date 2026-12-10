@@ -11,8 +11,12 @@ package httpapi
 import (
 	"context"
 	"hearth/internal/appreleases"
+	"hearth/internal/appreports"
+	"hearth/internal/comments"
 	"hearth/internal/mail"
+	"hearth/internal/moderation"
 	"hearth/internal/orgpolicy"
+	"hearth/internal/signinways"
 	"hearth/internal/sso"
 	"hearth/internal/sysinfo"
 	"log/slog"
@@ -41,11 +45,16 @@ import (
 	"hearth/internal/elinks"
 	"hearth/internal/events"
 	"hearth/internal/files"
+	"hearth/internal/forms"
+	"hearth/internal/immichlive"
 	"hearth/internal/index"
 	"hearth/internal/index/filesrc"
 	"hearth/internal/jobs"
+	"hearth/internal/kerbsignin"
 	"hearth/internal/linkupload"
+	"hearth/internal/mailadmin"
 	"hearth/internal/mailapp"
+	"hearth/internal/mailconsole"
 	"hearth/internal/mailprov"
 	"hearth/internal/mounts"
 	"hearth/internal/notes"
@@ -72,6 +81,7 @@ import (
 	"hearth/internal/spaces"
 	"hearth/internal/tables"
 	"hearth/internal/talk"
+	"hearth/internal/talkbots"
 	"hearth/internal/teams"
 	"hearth/internal/theming"
 	"hearth/internal/translate"
@@ -79,6 +89,7 @@ import (
 	"hearth/internal/typstlive"
 	"hearth/internal/typstpkg"
 	"hearth/internal/users"
+	"hearth/internal/versiondiff"
 	"hearth/internal/watermark"
 )
 
@@ -93,7 +104,6 @@ type Server struct {
 	cfg     *config.Config
 	pool    *pgxpool.Pool
 	api     huma.API
-	mux     *http.ServeMux
 	auth    *auth.Service
 	users   *users.Service
 	// policies: Administration, Security (docs/plans/organisations.md).
@@ -119,10 +129,13 @@ type Server struct {
 	profileSigner *signerclient.Client
 	// passwords is nil when Vaultwarden is not set up.
 	passwords *passwords.Service
-	// talk is Hearth's chat; nil with TALK off.
-	talk *talk.Service
+	// talk is Hearth's chat; nil with TALK off. talkbots is its bots
+	// (nil with Talk).
+	talk     *talk.Service
+	talkbots *talkbots.Service
 	// photos is nil when PHOTOS=off.
 	photos *photos.Service
+	immich *immichlive.Service
 	// content is the content index; contentFiles its files source (a
 	// person's folders kept out).
 	content      *index.Service
@@ -140,6 +153,8 @@ type Server struct {
 	pdfneeds *pdfneeds.Service
 	// documents makes PDFs of .typ and Markdown files (internal/docpdf).
 	documents *docpdf.Service
+	// compare compares a version of a file with the current one.
+	compare *versiondiff.Comparer
 	// typstbib keeps Typst documents' bibliographies from References.
 	typstbib *typstbib.Service
 	// typstpkg is the mirror of Typst Universe (nil: packages off).
@@ -148,19 +163,27 @@ type Server struct {
 	typstlive *typstlive.Service
 	// sso is the organisation's identity provider's sign-in.
 	sso *sso.Service
+	// ways are the admins' sign-in settings (selfservice.go).
+	ways *signinways.Service
+	// kerberos is Kerberos sign-in (kerberos.go).
+	kerberos *kerbsignin.Service
 	// mailprov makes new members' Hearth Mail mailboxes.
 	mailprov *mailprov.Service
-	files    *files.Service
-	mounts   *mounts.Service
-	jobs     *jobs.Runner
-	shares   *shares.Service
-	elinks   *elinks.Service
-	pim      *pim.Service
-	mail     *mailapp.Service
-	spaces   *spaces.Service
-	tables   *tables.Service
-	archives *archives.Service
-	links    *linkupload.Service
+	// mailadmin administers Hearth Mail (domains, mailboxes, groups, lists).
+	mailadmin *mailadmin.Service
+	files     *files.Service
+	mounts    *mounts.Service
+	jobs      *jobs.Runner
+	shares    *shares.Service
+	elinks    *elinks.Service
+	pim       *pim.Service
+	mail      *mailapp.Service
+	spaces    *spaces.Service
+	mod       *moderation.Service
+	tables    *tables.Service
+	forms     *forms.Service
+	archives  *archives.Service
+	links     *linkupload.Service
 	// notebook is Notes (internal/notes); notes is the notifications.
 	notebook   *notes.Service
 	notes      *notifications.Service
@@ -182,6 +205,11 @@ type Server struct {
 	// as in Spec).
 	releases      *appreleases.Store
 	installTokens *appreleases.Tokens
+	// appReports is the native apps' problem reports (nativeapps.go).
+	appReports *appreports.Service
+	// mailConsole is Hearth Mail's admin console through Hearth
+	// (mailconsole.go); nil when MAIL_CONSOLE_* is not set.
+	mailConsole *mailconsole.Service
 	// instanceID is read once (syncaccess.go).
 	instanceMu sync.Mutex
 	instanceID string
@@ -203,13 +231,19 @@ type Deps struct {
 	// SSO: sign-in through the organisation's identity provider
 	// (internal/sso); nil in tests that make none.
 	SSO *sso.Service
+	// SigninWays are the admins' sign-in settings (internal/signinways).
+	SigninWays *signinways.Service
+	// Kerberos is Kerberos sign-in (internal/kerbsignin).
+	Kerberos *kerbsignin.Service
 	// MailProv makes new members' Hearth Mail mailboxes (internal/mailprov).
 	MailProv *mailprov.Service
-	Teams    *teams.Service
-	Theming  *theming.Service
-	Dictate  *dictate.Service
-	Reader   *reader.Service
-	Office   *office.Service
+	// MailAdmin administers Hearth Mail (internal/mailadmin).
+	MailAdmin *mailadmin.Service
+	Teams     *teams.Service
+	Theming   *theming.Service
+	Dictate   *dictate.Service
+	Reader    *reader.Service
+	Office    *office.Service
 	// Proofing is the LanguageTool client (nil: not set up).
 	Proofing *proofing.Client
 	// ProfileSigner is the profile signer's client (nil: not set up).
@@ -221,12 +255,14 @@ type Deps struct {
 	PDF       *pdfengine.Engine
 	// Watermarks draws the sharing policy's watermarks (nil in tests
 	// that need none).
-	Watermarks    *watermark.Service
-	Signing       *signing.Service
-	PDFTools      *pdfops.Service
-	Pictures      *pictures.Service
-	PDFNeeds      *pdfneeds.Service
-	Documents     *docpdf.Service
+	Watermarks *watermark.Service
+	Signing    *signing.Service
+	PDFTools   *pdfops.Service
+	Pictures   *pictures.Service
+	PDFNeeds   *pdfneeds.Service
+	Documents  *docpdf.Service
+	// Compare compares a file's versions (internal/versiondiff).
+	Compare       *versiondiff.Comparer
 	TypstPackages *typstpkg.Service
 	TypstLive     *typstlive.Service
 	Copilot       *copilot.Service
@@ -239,22 +275,32 @@ type Deps struct {
 	PersonalBackup *personal.Service
 	Passwords      *passwords.Service
 	Talk           *talk.Service
+	TalkBots       *talkbots.Service
 	Photos         *photos.Service
-	Content        *index.Service
-	Signals        *signals.Service
-	ReadAudit      *readaudit.Service
-	SCIM           *scim.Service
-	ContentFiles   *filesrc.Source
-	Files          *files.Service
-	Mounts         *mounts.Service
-	Jobs           *jobs.Runner
-	Shares         *shares.Service
+	// Immich is people's own Immich, live in Photos; nil with Photos off.
+	Immich    *immichlive.Service
+	Content   *index.Service
+	Signals   *signals.Service
+	ReadAudit *readaudit.Service
+	// AppReports: the native apps' problem reports (internal/appreports).
+	AppReports   *appreports.Service
+	SCIM         *scim.Service
+	ContentFiles *filesrc.Source
+	Files        *files.Service
+	Mounts       *mounts.Service
+	Jobs         *jobs.Runner
+	Shares       *shares.Service
 	// ELinks: end-to-end public links (nil: none).
 	ELinks *elinks.Service
 	PIM    *pim.Service
 	Mail   *mailapp.Service
 	Spaces *spaces.Service
-	Tables *tables.Service
+	// Moderation is comment moderation's settings (Administration,
+	// Comments); Spaces does the checking.
+	Moderation *moderation.Service
+	Tables     *tables.Service
+	// Forms is forms whose answers are tables' rows (internal/forms).
+	Forms *forms.Service
 	// Archives is Files' compressing and extracting.
 	Archives      *archives.Service
 	Links         *linkupload.Service
@@ -274,13 +320,25 @@ type Deps struct {
 	Feed *changes.Feed
 	// Draining reports a graceful stop in progress (internal/app).
 	Draining func() bool
+	// MailConsole: Hearth Mail's admin console through Hearth (nil: off).
+	MailConsole *mailconsole.Service
+}
+
+// Mux is what the API puts its routes on: net/http's ServeMux when
+// serving, and a ServeMux that also notes each pattern in
+// TestEveryRouteDocumented, which holds every route under Prefix to the
+// OpenAPI document.
+type Mux interface {
+	HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request))
+	ServeHTTP(http.ResponseWriter, *http.Request)
 }
 
 // New builds the API on mux.
-func New(mux *http.ServeMux, d Deps) *Server {
-	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, mailprov: d.MailProv, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, photos: d.Photos, content: d.Content, signals: d.Signals, reads: d.ReadAudit, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, tables: d.Tables, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
+func New(mux Mux, d Deps) *Server {
+	s := &Server{cfg: d.Config, pool: d.Pool, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, ways: d.SigninWays, kerberos: d.Kerberos, mailprov: d.MailProv, mailadmin: d.MailAdmin, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, compare: d.Compare, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, talkbots: d.TalkBots, photos: d.Photos, immich: d.Immich, content: d.Content, signals: d.Signals, reads: d.ReadAudit, appReports: d.AppReports, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, mod: d.Moderation, tables: d.Tables, forms: d.Forms, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
 		hub: d.Hub, scanner: d.ScanWatch, errors: d.ClientErrors, log: d.Log, cookieName: CookieName(d.Config),
 		feed: d.Feed, draining: d.Draining}
+	s.mailConsole = d.MailConsole
 	s.releases = appreleases.New(d.Config.AppReleasesDir)
 	if len(d.Config.MasterKey) > 0 {
 		var err error
@@ -288,23 +346,29 @@ func New(mux *http.ServeMux, d Deps) *Server {
 			panic(err) // hkdf of a key of this size does not fail
 		}
 	}
-	s.api = humago.NewWithPrefix(mux, Prefix, apiConfig())
+	s.api = humago.NewWithPrefix(mux, Prefix, apiConfig(CookieName(d.Config)))
 	s.api.UseMiddleware(s.accessMiddleware)
 	s.registerAuth()
 	s.registerNativeApps()
 	s.registerAppReleases()
+	s.registerAppReports()
 	s.registerDavAccounts()
 	s.registerProfileSigning()
 	s.registerSettings()
 	s.registerTeams()
 	s.registerAdmin()
 	s.registerInvites()
+	s.registerSelfService()
 	s.registerPolicies()
 	s.registerReadAudit()
 	s.registerWipe()
 	s.registerSCIMAdmin()
+	s.documentSCIM()
 	s.registerSSO()
+	s.registerKerberos()
 	s.registerMailProvisioning()
+	s.registerMailAdmin()
+	s.registerMailConsole()
 	s.registerAdminSpaces()
 	s.registerMounts()
 	s.registerJobs()
@@ -325,7 +389,9 @@ func New(mux *http.ServeMux, d Deps) *Server {
 	s.registerEncryption()
 	s.registerELinks()
 	s.registerSpaces()
+	s.registerSpaceComments()
 	s.registerTables()
+	s.registerForms()
 	s.registerTableImports()
 	s.registerArchives()
 	s.registerOffice()
@@ -357,6 +423,7 @@ func New(mux *http.ServeMux, d Deps) *Server {
 	s.registerTalkFiles()
 	s.registerDeck()
 	s.registerPhotos()
+	s.registerImmich()
 	s.registerSync()
 	s.registerSecurityDevices()
 	s.registerReferences()
@@ -366,10 +433,15 @@ func New(mux *http.ServeMux, d Deps) *Server {
 }
 
 // apiConfig is Huma's configuration: the document at /api/v1/openapi.json,
-// no documentation page (it would load scripts from elsewhere).
-func apiConfig() huma.Config {
-	c := huma.DefaultConfig("Hearth", "0.1.0")
-	c.Info.Description = "Hearth's HTTP API. Every operation's x-access says who may call it."
+// no documentation page (it would load scripts from elsewhere). The
+// version is the API's, the one in the path and in X-Hearth-API
+// (docs/api.md, "Versions"); cookie is the session cookie's name.
+func apiConfig(cookie string) huma.Config {
+	c := huma.DefaultConfig("Hearth", "1")
+	c.Info.Description = "Hearth's HTTP API, version 1. Every operation lists the ways it may be signed (security) " +
+		"and carries x-access, the rule that decides who may call it. Errors are application/problem+json " +
+		"(ApiError: status, code, message, errors). The guide is docs/api.md."
+	c.Components.SecuritySchemes = securitySchemes(cookie)
 	c.DocsPath = ""
 	c.SchemasPath = ""
 	c.OpenAPIPath = "/openapi"
@@ -391,6 +463,15 @@ var renamed = map[reflect.Type]string{
 	reflect.TypeFor[passwords.Settings](): "PasswordsSettings",
 	reflect.TypeFor[mail.Settings]():      "MailServerSettings",
 	reflect.TypeFor[mail.Answer]():        "MailTestAnswer",
+	// Comments on rows and pages (internal/comments), beside Files' own.
+	reflect.TypeFor[comments.Comment]():  "ThreadComment",
+	reflect.TypeFor[comments.Reaction](): "CommentReaction",
+	reflect.TypeFor[comments.Person]():   "CommentPerson",
+	// Comment moderation's (internal/moderation) and what one is mailed.
+	reflect.TypeFor[moderation.Settings]():  "ModerationSettings",
+	reflect.TypeFor[moderation.Threshold](): "ModerationThreshold",
+	reflect.TypeFor[moderation.Scores]():    "ModerationScores",
+	reflect.TypeFor[notifications.Prefs]():  "NotificationPrefs",
 }
 
 // schemaName names the API's schemas as Huma does, except the renamed.
@@ -424,13 +505,22 @@ func schemaName(t reflect.Type, hint string) string {
 	if t.PkgPath() == "hearth/internal/csl" && t.Name() != "" {
 		return "CSL" + huma.DefaultSchemaNamer(t, hint)
 	}
-	// Talk's (Me, Message, Page, Member, ...) likewise, named for Talk.
+	// Talk's (Me, Message, Page, Member, ...) likewise, named for Talk,
+	// and its bots' (Bot, Room, Secret, Command, ...) for Talk's bots.
 	if t.PkgPath() == "hearth/internal/talk" && t.Name() != "" {
 		return "Talk" + huma.DefaultSchemaNamer(t, hint)
+	}
+	if t.PkgPath() == "hearth/internal/talkbots" && t.Name() != "" {
+		return "TalkBots" + huma.DefaultSchemaNamer(t, hint)
 	}
 	// So are the content index's (Result, Hit, Status, Settings...).
 	if (t.PkgPath() == "hearth/internal/index" || t.PkgPath() == "hearth/internal/index/filesrc") && t.Name() != "" {
 		return "Index" + huma.DefaultSchemaNamer(t, hint)
+	}
+	// Forms' (Form, Body, Question, Settings, Summary, ...) likewise,
+	// named for Forms.
+	if t.PkgPath() == "hearth/internal/forms" && t.Name() != "" {
+		return "Forms" + huma.DefaultSchemaNamer(t, hint)
 	}
 	// Administration, System's (Overview, Process, Machine, Point, ...)
 	// likewise, named for System.
@@ -443,10 +533,14 @@ func schemaName(t reflect.Type, hint string) string {
 // Spec is the OpenAPI document, built without any service: the web app's
 // build makes its types from it (`hearth openapi`).
 func Spec() ([]byte, error) {
-	mux := http.NewServeMux()
-	cfg := &config.Config{}
-	s := New(mux, Deps{Config: cfg, Log: slog.Default()})
-	return s.api.OpenAPI().MarshalJSON()
+	return Document().MarshalJSON()
+}
+
+// Document is the OpenAPI document as Huma holds it, built without any
+// service: Spec's source, and what the contract test validates answers
+// against (its schemas resolve in Components.Schemas).
+func Document() *huma.OpenAPI {
+	return New(http.NewServeMux(), Deps{Config: &config.Config{}, Log: slog.Default()}).api.OpenAPI()
 }
 
 // CookieName is the session cookie's name: __Host- on https, which the
@@ -469,6 +563,7 @@ func register[I, O any](s *Server, op huma.Operation, a Access, fn func(context.
 		op.Extensions = map[string]any{}
 	}
 	op.Extensions["x-access"] = a.name
+	op.Security = securityFor(a)
 	huma.Register(s.api, op, func(ctx context.Context, in *I) (*O, error) {
 		out, err := fn(ctx, in)
 		if err != nil {
@@ -495,7 +590,7 @@ func (s *Server) knownCookie(token string) http.Cookie {
 }
 
 // sessionCookie sets the session cookie: HttpOnly (no script reads it),
-// SameSite=Lax (not sent on other spaces' requests that change things), and
+// SameSite=Lax (not sent on other sites' requests that change things), and
 // Secure with the __Host- prefix on https. Max-Age is the session's longest
 // life, so the browser keeps it across restarts; the server ends the
 // session sooner when it goes unused. An empty token clears the cookie.

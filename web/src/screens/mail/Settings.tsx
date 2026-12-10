@@ -1,5 +1,8 @@
 // Mail settings, in the mail screen's main pane: the mailboxes (add,
-// sign in again, their colour, remove the additional ones), desktop notifications, Hearth as the browser's
+// sign in again, their colour and order, hide one or show it again,
+// remove the additional ones; a mailbox of the organisation's assigned
+// to the person is hidden, never removed), which invitations go into
+// Calendar by themselves, desktop notifications, Hearth as the browser's
 // mail handler, search by meaning with its progress, and per mailbox out
 // of office and rules with blocked senders, where its server offers them
 // (JMAP VacationResponse and Sieve).
@@ -14,7 +17,7 @@ import { useDismiss } from '../../lib/dismiss'
 import { Link, match, navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { ask, Button, ErrorText, Field, IconButton, Loading } from '../../ui/ui'
-import { POLICY_OFF, removeAccount } from './core/accounts'
+import { moveAccount, POLICY_OFF, removeAccount, setAccountHidden } from './core/accounts'
 import * as nc from './core/api'
 import { applyToInbox, canFilter, canVacation, readFilters, saveFilters, saveVacation, type Vacation } from './core/filters'
 import { describeIndex, refreshIndexStatus } from './core/indexStatus'
@@ -22,7 +25,7 @@ import { mailboxLabel, orderMailboxes } from './core/mailboxes'
 import { canRegisterHandler, handlerRequested, registerHandler } from './core/mailto'
 import { askPermission, notifications, setEnabled } from './core/notifications'
 import type { Filters, Rule, RuleField } from './core/sieve'
-import { account, errorText, state, type MailAccount } from './core/state'
+import { account, errorText, ownMailboxes, state, type MailAccount } from './core/state'
 import { showError, showSuccess } from './core/toast'
 import { useMailVersion } from './core/reactive'
 import type { Layout } from './Mail'
@@ -36,7 +39,7 @@ const SignatureSettings = lazy(() => import('./SignatureSettings'))
 
 export default function Settings({ path, layout }: { path: string, layout: Layout }) {
   let m
-  useEffect(() => { document.title = 'Mail settings - Hearth' }, [])
+  useEffect(() => { document.title = 'Mail settings - Hearth Suite' }, [])
   const head = (title: string, back = '/mail/settings') => (
     <div className="mail-settings-head">
       <IconButton icon="back" label="Back" onClick={() => navigate(back)} />
@@ -104,26 +107,53 @@ function Main() {
       showError(errorText(e))
     }
   }
+  const act = async (what: () => Promise<void>) => {
+    try {
+      await what()
+    } catch (e) {
+      showError(errorText(e))
+    }
+  }
+  // The mailboxes the person can order: all but the native one, which
+  // stays first.
+  const movable = ownMailboxes().filter((a) => !a.native)
   const byAccount = new Map((status?.status?.accounts ?? []).map((s) => [String(s.account), s]))
   return (
     <>
       <section className="mail-settings-section" aria-labelledby="mail-set-accounts">
         <h2 id="mail-set-accounts">Mailboxes</h2>
         <ul className="mail-set-list">
-          {state.accounts.map((a) => (
+          {/* The person's own: a group mailbox is the mail server's and its admin's, nothing here is set for it. */}
+          {ownMailboxes().map((a) => (
             <li key={a.id} className="mail-set-row">
               <ColourPicker a={a} />
               <span className="mail-set-text">
                 <span className="mail-set-name">{a.username}</span>
-                <span className="muted">{a.needsSignIn ? 'Signed out' : a.error === POLICY_OFF ? 'Switched off by your organisation' : a.error ? 'Not reachable' : a.native ? 'Hearth' : a.kind === 'imap' ? `IMAP · ${a.server}` : a.server.replace(/^https?:\/\//, '')}</span>
+                <span className="muted">{a.needsSignIn ? 'Signed out' : a.error === POLICY_OFF ? 'Switched off by your organisation' : a.error ? 'Not reachable' : a.native || a.owned ? 'Hearth' : a.kind === 'imap' ? `IMAP · ${a.server}` : a.server.replace(/^https?:\/\//, '')}</span>
               </span>
-              {a.needsSignIn && (a.auth === 'oauth'
+              {a.needsSignIn && !a.owned && (a.auth === 'oauth'
                 ? <a className="btn" href={nc.connectUrl({ address: a.username, provider: a.provider })}>Sign in</a>
                 : <Link className="btn" href="/mail/settings/add">Sign in</Link>)}
               {a.connected && canVacation(a.id) && <Link className="btn btn-ghost" href={`/mail/settings/${a.id}/vacation`}>Out of office</Link>}
               {a.connected && canFilter(a.id) && <Link className="btn btn-ghost" href={`/mail/settings/${a.id}/rules`}>Rules</Link>}
-              {/* The native mailbox is the admin's to remove. */}
-              {!a.native && <IconButton icon="trash" label={`Remove ${a.username}`} onClick={() => void remove(a)} />}
+              {movable.length > 1 && !a.native && (
+                <>
+                  <IconButton icon="arrowUp" label={`Move ${a.username} up`} disabled={movable[0] === a} onClick={() => void act(() => moveAccount(a.id, -1))} />
+                  <IconButton icon="arrowDown" label={`Move ${a.username} down`} disabled={movable[movable.length - 1] === a} onClick={() => void act(() => moveAccount(a.id, 1))} />
+                </>
+              )}
+              {!a.native && <IconButton icon="eyeOff" label={`Hide ${a.username}`} onClick={() => void act(() => setAccountHidden(a.id, true))} />}
+              {/* The native mailbox and one assigned by an admin are the admin's to remove. */}
+              {!a.native && !a.owned && <IconButton icon="trash" label={`Remove ${a.username}`} onClick={() => void remove(a)} />}
+            </li>
+          ))}
+          {state.hidden.map((a) => (
+            <li key={a.id} className="mail-set-row mail-set-hidden">
+              <span className="mail-set-text">
+                <span className="mail-set-name">{a.username}</span>
+                <span className="muted">Hidden</span>
+              </span>
+              <Button onClick={() => void act(() => setAccountHidden(a.id, false))}>Show</Button>
             </li>
           ))}
         </ul>
@@ -137,6 +167,11 @@ function Main() {
           <Link className="btn" href="/mail/settings/signatures">Edit</Link>
         </div>
         <ComposeFont />
+      </section>
+
+      <section className="mail-settings-section" aria-labelledby="mail-set-invites">
+        <h2 id="mail-set-invites">Invitations</h2>
+        <InvitationsSetting />
       </section>
 
       <section className="mail-settings-section" aria-labelledby="mail-set-notes">
@@ -155,7 +190,8 @@ function Main() {
           <h2 id="mail-set-links">Email links</h2>
           <div className="mail-set-row">
             <span className="mail-set-text"><span className="mail-set-name">Open email links in Hearth</span>{asked && <span className="muted">Asked</span>}</span>
-            <Button onClick={() => { registerHandler(`${location.origin}/mail`); setAsked(true) }}>Use Hearth</Button>
+            {/* Offered once: the browser keeps the answer in its own settings. */}
+            {!asked && <Button onClick={() => { registerHandler(location.origin); setAsked(true) }}>Use Hearth</Button>}
           </div>
         </section>
       )}
@@ -170,7 +206,7 @@ function Main() {
           {state.semanticEnabled && (
             <ul className="mail-set-list">
               {status?.error && <li className="error-text">{status.error}</li>}
-              {state.accounts.map((a) => {
+              {ownMailboxes().map((a) => {
                 const s = byAccount.get(a.id)
                 const d = s ? describeIndex(s, status?.status?.error ?? null) : null
                 return (
@@ -186,6 +222,32 @@ function Main() {
         </section>
       )}
     </>
+  )
+}
+
+/** Which invitations arriving by mail go into Calendar by themselves (unanswered), saved as soon as one is picked. */
+function InvitationsSetting() {
+  const [value, setValue] = useState<nc.Invitations | null>(null)
+  useEffect(() => { nc.invitations().then(setValue, () => setValue(null)) }, [])
+  const save = async (next: nc.Invitations) => {
+    const before = value
+    setValue(next)
+    try {
+      await nc.setInvitations(next)
+    } catch (e) {
+      setValue(before)
+      showError(errorText(e))
+    }
+  }
+  return (
+    <div className="mail-set-row">
+      <span className="mail-set-text"><span className="mail-set-name">Add invitations to my calendar</span></span>
+      <select aria-label="Add invitations to my calendar" value={value ?? 'known'} disabled={value === null} onChange={(e) => void save(e.target.value as nc.Invitations)}>
+        <option value="known">From people I know</option>
+        <option value="always">Always</option>
+        <option value="never">Never</option>
+      </select>
+    </div>
   )
 }
 

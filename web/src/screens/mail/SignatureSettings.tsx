@@ -16,7 +16,7 @@ import * as nc from './core/api'
 import { allIdentities } from './core/outgoing'
 import { useMailVersion } from './core/reactive'
 import { savedSignature, serverSignatureHtml } from './core/signatures'
-import { errorText, state } from './core/state'
+import { connOf, errorText, state } from './core/state'
 import { showSuccess } from './core/toast'
 import { Editor, type EditorHandle, type PictureSource } from './editor/Editor'
 
@@ -75,8 +75,8 @@ export default function SignatureSettings() {
     try {
       // An editor with no words and no picture is no signature.
       const html = v.text.trim() || /<img /.test(v.html) ? v.html : ''
-      const sig = await nc.saveSignature({ account: Number(acct), email, html, ...form })
-      state.signatures = [...state.signatures.filter((s) => !(String(s.account) === acct && s.email === email)), sig]
+      const sig = await nc.saveSignature({ account: Number(connOf(acct)), email, html, ...form })
+      state.signatures = [...state.signatures.filter((s) => !(String(s.account) === connOf(acct) && s.email === email)), sig]
       showSuccess('Signature saved')
     } catch (err) {
       setError(errorText(err))

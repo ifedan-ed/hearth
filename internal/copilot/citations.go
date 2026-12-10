@@ -49,8 +49,8 @@ func showOf(kind, ref string) string {
 	return "/files/id/" + id
 }
 
-// citations numbers a chat's sources from one sequence, as Soloclef's
-// citation registry does (soloclef_agent/citation): the number the model
+// citations numbers a chat's sources from one sequence, as another app's
+// citation registry does (agent/citation): the number the model
 // writes ("[3]") must keep meaning the same source for as long as text
 // citing it exists, so a source keeps its first number for the whole
 // chat, and tools running side by side draw from the same sequence.
@@ -114,4 +114,32 @@ func (r *citations) numberOf(kind, ref string) int {
 		return s.N
 	}
 	return 0
+}
+
+// refsWith are the refs of the chat's sources of one kind numbered with
+// one detail (the books that were open beside the panel: "open").
+func (r *citations) refsWith(kind, detail string) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for _, s := range r.list {
+		if s.Kind == kind && s.Detail == detail {
+			out = append(out, s.ref)
+		}
+	}
+	return out
+}
+
+// refsOf are the refs of the chat's sources of one kind (the addresses
+// of its web sources).
+func (r *citations) refsOf(kind string) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for _, s := range r.list {
+		if s.Kind == kind {
+			out = append(out, s.ref)
+		}
+	}
+	return out
 }

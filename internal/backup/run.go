@@ -17,6 +17,7 @@ import (
 	"hearth/internal/backup/restic"
 	"hearth/internal/db/store"
 	"hearth/internal/jobs"
+	hmail "hearth/internal/mail"
 	"hearth/internal/notifications"
 )
 
@@ -59,11 +60,29 @@ func (s *Service) Run(ctx context.Context, by *int64) (RunReport, error) {
 	}
 	runErr := s.run(ctx, started, &rep)
 	rep.Seconds = s.d.Now().Sub(started).Seconds()
+	runErr = stopped(ctx, runErr)
 	s.finish(ctx, row.ID, rep.Run, rep, runErr)
-	if runErr != nil {
+	if runErr != nil && !errors.Is(runErr, errStopped) {
 		s.tellFailure(ctx, "backup", "The backup failed: "+short(runErr))
 	}
 	return rep, runErr
+}
+
+// errStopped: the server stopped while a run or test went on (a deploy
+// restarts hearth-jobs). The runner hands the job to the next instance,
+// where it starts again, so it is recorded as stopped and nobody is told
+// of a failure. Live, 2026-12-08: three deploys in four hours stopped two
+// runs and a test, each mailed to the admins as a failure, and the test
+// was never run again.
+var errStopped = errors.New("stopped by a restart of the server; it starts again")
+
+// stopped turns err into errStopped when the job's context was cancelled
+// (the server stopping), not timed out or failed.
+func stopped(ctx context.Context, err error) error {
+	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
+		return errStopped
+	}
+	return err
 }
 
 func (s *Service) run(ctx context.Context, started time.Time, rep *RunReport) error {
@@ -292,16 +311,18 @@ func (s *Service) finish(ctx context.Context, id int64, ref string, report any, 
 	}
 }
 
-// tellFailure notifies every admin, unless the run before this one of the
-// same kind failed too (one notification per stretch of failures).
+// tellFailure notifies every admin, in Hearth and by email, unless the run
+// before this one of the same kind failed too (one notice per stretch of
+// failures).
 func (s *Service) tellFailure(ctx context.Context, kind, text string) {
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	q := store.New(s.d.Pool)
 	runs, err := q.BackupRuns(fctx, store.BackupRunsParams{Kinds: []string{kind}, Lim: 2})
-	if err == nil && len(runs) == 2 && runs[1].State == "failed" {
+	if err == nil && len(runs) == 2 && runs[1].State == "failed" && runs[1].Error != errStopped.Error() {
 		return
 	}
+	s.mailAdmins(fctx, text)
 	if s.d.Admins == nil || s.d.Notes == nil {
 		return
 	}
@@ -317,6 +338,37 @@ func (s *Service) tellFailure(ctx context.Context, kind, text string) {
 			continue
 		}
 		announce()
+	}
+}
+
+// mailAdmins emails text to every active admin with an address, each on
+// their own, through Hearth's outgoing mail. Nothing is sent when mail is
+// not set up; a failed send is logged (the notification still goes).
+func (s *Service) mailAdmins(ctx context.Context, text string) {
+	if s.d.Mailer == nil || !s.d.Mailer.Enabled() || s.d.AdminEmails == nil {
+		return
+	}
+	to, err := s.d.AdminEmails(ctx)
+	if err != nil {
+		s.d.Log.ErrorContext(ctx, "backup: admins not mailed of a failure", "err", err)
+		return
+	}
+	msg := failureMail(s.d.Origin, text)
+	for _, addr := range to {
+		m := msg
+		m.To = addr
+		if err := s.d.Mailer.Send(ctx, m); err != nil {
+			s.d.Log.ErrorContext(ctx, "backup: admin not mailed of a failure", "to", addr, "err", err)
+		}
+	}
+}
+
+// failureMail is the email of one failure: what failed, and where the
+// backups page is.
+func failureMail(origin, text string) hmail.Message {
+	return hmail.Message{
+		Subject: "Hearth backup FAILED",
+		Text:    text + "\n\nBackups: " + origin + "/admin/backups\n",
 	}
 }
 

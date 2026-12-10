@@ -88,9 +88,9 @@ func TestSharedWithMe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// New shares are listed, not yet in eve's files (step S6).
-	if len(list) != 2 || list[0].Name != "notes.txt" || list[0].Role != shares.RoleView || list[0].Path != "" ||
-		list[1].Name != "Holiday" || list[1].Role != shares.RoleEdit || list[1].Path != "" || list[1].OwnerName != "dan" {
+	// New shares are listed with their place in eve's files (placed at once).
+	if len(list) != 2 || list[0].Name != "notes.txt" || list[0].Role != shares.RoleView || list[0].Path != "/notes.txt" ||
+		list[1].Name != "Holiday" || list[1].Role != shares.RoleEdit || list[1].Path != "/Holiday" || list[1].OwnerName != "dan" {
 		t.Fatalf("with eve: %+v", list)
 	}
 	if none, err := e.sh.SharedWithMe(e.ctx, dan); err != nil || len(none) != 0 {

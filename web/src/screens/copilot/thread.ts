@@ -120,6 +120,12 @@ function mergeSources(a: ChatSource[], b: ChatSource[]): ChatSource[] {
 
 let made = 0
 
+/** asWorking is an answer whose words turned out to be working: they join its reasoning. */
+export function asWorking(a: ChatItem): ChatItem {
+  const r = (a.reasoning ?? '').trimEnd()
+  return { ...a, reasoning: r ? `${r}\n\n${a.text}` : a.text, text: '' }
+}
+
 /** startLive is a new live turn: the question as typed, nothing answered yet. */
 export function startLive(cut: number, text: string, question?: ChatItem): Live {
   const key = -++made
@@ -156,7 +162,13 @@ export function applyLive(l: Live, e: TurnEvent): Live {
   }
   const put = (it: ChatItem, same: (x: ChatItem) => boolean): Live => {
     const at = items.findIndex(same)
-    return { ...l, turn: { ...l.turn, items: at >= 0 ? items.map((x, i) => (i === at ? it : x)) : [...items, it] } }
+    if (at >= 0) return { ...l, turn: { ...l.turn, items: items.map((x, i) => (i === at ? it : x)) } }
+    // A step or action after words: those words were working ("I'll read
+    // the file first"), never the answer (Maintainer, 2026-12-02); they join
+    // the reasoning, shown only in the Summary, as the server stores the
+    // chat (internal/copilot chats.go, working).
+    const prior = last?.kind === 'answer' && last.text ? [...items.slice(0, -1), asWorking(last)] : items
+    return { ...l, turn: { ...l.turn, items: [...prior, it] } }
   }
   switch (e.type) {
     case 'run': {

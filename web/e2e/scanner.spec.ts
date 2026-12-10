@@ -202,6 +202,11 @@ test('a virus found: warned, readable, deleted or ignored', async ({ browser, pa
   await expect(trashed.getByText('Virus found')).toBeVisible()
   await shot(page, info, 'scan-5b-trash-marked')
   await trashed.getByRole('button', { name: 'Restore report.pdf' }).click()
+  // The row leaves the trash only once the restore has answered (the
+  // trash reloads after it). Wait for that before leaving: a page load
+  // cancels a request still in flight, and Safari's engine did ("Load
+  // request cancelled" in the trace), so the file stayed in the trash.
+  await expect(trashed).toHaveCount(0)
   await page.goto('/files/all/Box')
   await expect(row(page, 'report.pdf').getByText('Virus found')).toBeVisible()
   // Deleted again, so the admins' list below has only holiday.jpg.

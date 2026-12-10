@@ -29,6 +29,10 @@ export const sapi = {
   create: (body: Schemas['NewSignRequest']) => api<Request>('POST', '/signing/requests', body),
   request: (id: number) => api<Request>('GET', `/signing/requests/${id}`),
   remind: (id: number) => api<Request>('POST', `/signing/requests/${id}/remind`),
+  addSigner: (id: number, body: Schemas['LateSigner']) => api<Request>('POST', `/signing/requests/${id}/signers`, body),
+  assign: (id: number, signer: number, body: Schemas['NewRequestSigner']) => api<Request>('POST', `/signing/requests/${id}/signers/${signer}/assign`, body),
+  removePlaceholder: (id: number, signer: number) => api<Request>('DELETE', `/signing/requests/${id}/signers/${signer}`),
+  finish: (id: number) => api<Request>('POST', `/signing/requests/${id}/finish`),
   cancel: (id: number) => api<Request>('POST', `/signing/requests/${id}/cancel`),
   remove: (id: number) => api('DELETE', `/signing/requests/${id}`),
   // A signer's link (the public page).
@@ -43,6 +47,8 @@ export const sapi = {
   settings: () => api<SigningSettings>('GET', '/admin/signing'),
   setSettings: (body: Schemas['SigningSettingsInput']) => api<SigningSettings>('PUT', '/admin/signing', body),
   checkQTSP: () => api<Schemas['QTSPCheck']>('POST', '/admin/signing/qtsp-check'),
+  previewMail: (kind: MailKind, wording: Schemas['Wording']) =>
+    api<{ subject: string; html: string; text: string }>('POST', '/admin/signing/mail-preview', { kind, wording }),
 }
 
 export type SigningSettings = Schemas['SigningSettingsView']
@@ -72,10 +78,13 @@ export function fileBase64(f: File): Promise<string> {
 
 export const statusWords: Record<string, string> = {
   draft: 'Draft', active: 'Waiting for signatures', completed: 'Signed by everyone', declined: 'Declined',
-  cancelled: 'Cancelled', expired: 'Expired', waiting: 'Waiting for others', pending: 'To sign', signed: 'Signed',
+  cancelled: 'Cancelled', expired: 'Expired', waiting: 'Waiting for others', pending: 'To sign', signed: 'Signed', unassigned: 'Not assigned yet',
 }
 
 export const fieldWords: Record<FieldKind, string> = { signature: 'Signature', initials: 'Initials', date: 'Date', name: 'Name', text: 'Text' }
 
 export type FileRef = Schemas['FileRef']
 export const fileRef = (id: number) => api<FileRef>('GET', `/signing/file?id=${id}`)
+
+// MailKind is one of the signing mails (internal/signing mailtpl.go).
+export type MailKind = Schemas['MailText']['kind']

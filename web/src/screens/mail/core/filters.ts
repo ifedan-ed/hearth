@@ -5,7 +5,7 @@
  * See sieve.ts for why rules and out-of-office share one active script:
  * this module keeps that true whenever either is changed.
  */
-import { client, handleError } from './state'
+import { client, handleError, isGroup } from './state'
 import { buildScript, emptyFilters, hasOwnFilters, readScript, ruleQuery, SCRIPT_NAME, type Filters, type Rule } from './sieve'
 import { ensureRoleMailbox, refreshAccount, roleMailbox, setOrThrow } from './store'
 
@@ -30,8 +30,10 @@ interface Loaded {
   vacation: Vacation | null
 }
 
-export const canFilter = (acct: string) => client(acct).supports(SIEVE)
-export const canVacation = (acct: string) => client(acct).supports(VACATION)
+// Rules and out of office are a person's own mailbox's: a group mailbox's
+// would be every member's, which nobody has decided.
+export const canFilter = (acct: string) => !isGroup(acct) && client(acct).supports(SIEVE)
+export const canVacation = (acct: string) => !isGroup(acct) && client(acct).supports(VACATION)
 
 async function load(acct: string): Promise<Loaded> {
   const c = client(acct)

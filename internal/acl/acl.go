@@ -113,6 +113,23 @@ func Grants(ctx context.Context, q *store.Queries, scope int64) ([]Grant, error)
 // level and someone who exists, and one must keep full control, so nobody
 // locks the owners out.
 func SetGrants(ctx context.Context, q *store.Queries, scope int64, grants []Grant) error {
+	return setGrants(ctx, q, scope, grants, true)
+}
+
+// SetReaders replaces a scope's grants with these, each at read: a scope
+// that only says who may do one thing (who may answer a form,
+// internal/forms), where nobody holds full control. Every grant must name
+// someone who exists.
+func SetReaders(ctx context.Context, q *store.Queries, scope int64, grants []Grant) error {
+	for i := range grants {
+		grants[i].Level = Read.String()
+	}
+	return setGrants(ctx, q, scope, grants, false)
+}
+
+// setGrants replaces a scope's grants; needFull: one must keep full
+// control.
+func setGrants(ctx context.Context, q *store.Queries, scope int64, grants []Grant, needFull bool) error {
 	full := false
 	for _, g := range grants {
 		lv := ParseLevel(g.Level)
@@ -128,7 +145,7 @@ func SetGrants(ctx context.Context, q *store.Queries, scope int64, grants []Gran
 		}
 		full = full || lv == Full
 	}
-	if !full {
+	if needFull && !full {
 		return fault.Invalid("grant_owner", "Someone must keep full control")
 	}
 	if err := q.ClearGrants(ctx, scope); err != nil {
@@ -161,6 +178,30 @@ func Levels(ctx context.Context, q *store.Queries, who Subject, scopes []int64) 
 	}
 	for _, r := range rows {
 		out[r.ScopeID] = Level(r.Level)
+	}
+	return out, nil
+}
+
+// ScopeMember is someone a scope gives a level to, with the strongest level
+// any of their grants gives: one row of a space's Members.
+type ScopeMember struct {
+	ID       int64  `json:"id"`
+	Username string `json:"username"`
+	Name     string `json:"name"`
+	Level    string `json:"level" enum:"read,edit,full"`
+}
+
+// People are the people a scope reaches through grants to them, their
+// groups and teams, each once (ScopePeople): "everyone" is left out, as it
+// is no list of people.
+func People(ctx context.Context, q *store.Queries, scope int64) ([]ScopeMember, error) {
+	rows, err := q.ScopePeople(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ScopeMember, len(rows))
+	for i, r := range rows {
+		out[i] = ScopeMember{ID: r.ID, Username: r.Username, Name: r.Name, Level: Level(r.Level).String()}
 	}
 	return out, nil
 }

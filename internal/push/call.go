@@ -1,0 +1,111 @@
+package push
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strconv"
+)
+
+// Kinds of push token (push_devices.kind): alert tokens get notifications,
+// voip tokens get calls (Hearth Talk's PushKit token on an iPhone, its FCM
+// token on Android).
+const (
+	KindAlert = "alert"
+	KindVoIP  = "voip"
+)
+
+// Call states a call push says.
+const (
+	// CallRing: a call started; the phone shows the system's call screen.
+	CallRing = "ring"
+	// CallAnswered: the person answered on another device; stop ringing.
+	CallAnswered = "answered"
+	// CallEnd: the call ended (or was declined); stop ringing.
+	CallEnd = "end"
+)
+
+// Call is one call push: which room's call, who calls, and what happened.
+// It carries no key: the app joins the call and opens its key from the
+// room's sealed notice, as every client does (Hearth's docs/talk-format.md,
+// "Calls").
+type Call struct {
+	Room   int64  `json:"room"`
+	Call   int64  `json:"call"`
+	Caller string `json:"caller,omitempty"`
+	Video  bool   `json:"video,omitempty"`
+	State  string `json:"state"`
+}
+
+var errNoVoIP = errors.New("apns: no VoIP topic (PUSH_APNS_VOIP_TOPIC)")
+
+// SendCall delivers a call push to one iPhone's PushKit token: push type
+// voip on the VoIP topic, so iOS wakes the app to report the call to
+// CallKit even when it is closed. Never an alert: iOS shows the call.
+func (a *APNs) SendCall(ctx context.Context, env, device string, c Call) error {
+	if a.voipTopic == "" {
+		return errNoVoIP
+	}
+	host, ok := a.hosts[env]
+	if !ok {
+		return errors.New("apns: unknown environment " + env)
+	}
+	body, err := json.Marshal(struct {
+		APS  struct{} `json:"aps"`
+		Call Call     `json:"call"`
+	}{Call: c})
+	if err != nil {
+		return err
+	}
+	return a.post(ctx, host, device, apnsHeaders{topic: a.voipTopic, pushType: "voip", priority: "10"}, body)
+}
+
+// callTTL: an FCM call message older than a ring is worth nothing.
+const callTTL = "30s"
+
+// SendCall delivers a call push to one Android device as a data message
+// alone (the app shows the call through ConnectionService, not as a
+// notification), at high priority so a phone in Doze wakes for it.
+func (f *FCM) SendCall(ctx context.Context, device string, c Call) error {
+	var msg struct {
+		Message struct {
+			Token   string            `json:"token"`
+			Data    map[string]string `json:"data"`
+			Android struct {
+				Priority string `json:"priority"`
+				TTL      string `json:"ttl"`
+			} `json:"android"`
+		} `json:"message"`
+	}
+	msg.Message.Token = device
+	msg.Message.Data = map[string]string{"kind": "call", "room": strconv.FormatInt(c.Room, 10),
+		"call": strconv.FormatInt(c.Call, 10), "caller": c.Caller, "video": strconv.FormatBool(c.Video), "state": c.State}
+	msg.Message.Android.Priority, msg.Message.Android.TTL = "high", callTTL
+	body, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	return f.post(ctx, body)
+}
+
+// Call queues a call push to people's VoIP tokens; it never waits (Talk
+// calls it while answering a request).
+func (s *Service) Call(users []int64, c Call) {
+	for _, u := range users {
+		select {
+		case s.queue <- job{userID: u, call: &c}:
+		default:
+			s.d.Log.Warn("push queue full; call push dropped", "user", u, "room", c.Room)
+		}
+	}
+}
+
+// SendCall delivers a call push to every live VoIP token of a person now.
+func (s *Service) SendCall(ctx context.Context, userID int64, c Call) (Report, error) {
+	return s.send(ctx, userID, KindVoIP, func(d device) error {
+		if d.ios {
+			return s.d.APNs.SendCall(ctx, d.env, d.token, c)
+		}
+		return s.d.FCM.SendCall(ctx, d.token, c)
+	})
+}

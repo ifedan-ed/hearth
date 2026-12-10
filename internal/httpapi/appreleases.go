@@ -28,9 +28,6 @@ import (
 // /app-install/{token}/Hearth.ipa.
 const installPrefix = "/app-install/"
 
-// installTitle is the name iOS shows while it installs.
-const installTitle = "Hearth"
-
 // updatePaths are the API's releases addresses an app below its
 // platform's NATIVE_MIN_BUILD_* may still open: they are how it updates
 // (NativeApps). The downloads sit beside the releases, not under them:
@@ -71,7 +68,18 @@ type releasesOutput struct {
 }
 
 type releasePlatformInput struct {
-	Platform string `path:"platform" enum:"android,ios"`
+	Platform string `path:"platform" enum:"android,ios,windows,macos,linux"`
+}
+
+// desktopRelease is a request for a desktop platform's manifest or for a
+// file in a desktop platform's folder: what a sync token may read here
+// (DeviceOrDesktopSync). It is decided from the path alone, before the
+// handler runs; the file must still be one index.json lists.
+func desktopRelease(ctx huma.Context) bool {
+	if p := ctx.Param("platform"); p != "" {
+		return appreleases.Desktop(p)
+	}
+	return appreleases.DesktopFile(ctx.Param("path"))
 }
 
 type releaseLatestOutput struct {
@@ -88,7 +96,10 @@ type releaseFileInput struct {
 
 type installLinkInput struct {
 	Body *struct {
-		Build int `json:"build,omitempty" minimum:"0" doc:"The iOS build to install; 0 or none: the latest"`
+		// App is required only of new callers: Hearth's own updater, in
+		// builds already installed, sends no app and means Hearth.
+		App   string `json:"app,omitempty" enum:"hearth,talk" doc:"Which app's build: hearth or talk; none: Hearth's"`
+		Build int    `json:"build,omitempty" minimum:"0" doc:"The iOS build to install; 0 or none: the app's latest"`
 	} `required:"false"`
 }
 
@@ -114,9 +125,10 @@ func (s *Server) registerAppReleases() {
 		})
 
 	register(s, huma.Operation{OperationID: "native-release-latest", Method: http.MethodGet, Path: "/apps/native/releases/{platform}/latest", Tags: tags,
-		Summary:     "The in-app updater's signed manifest for a platform",
-		Description: "The manifest is passed on byte for byte; the app checks the signature with its built-in public key. 404 when the platform has none."},
-		Device,
+		Summary: "The in-app updater's signed manifest for a platform",
+		Description: "The manifest is passed on byte for byte; the app checks the signature with its built-in public key. 404 when the platform has none. " +
+			"A sync device's token reads the desktop platforms' (windows, macos, linux) and no other."},
+		DeviceOrDesktopSync,
 		func(ctx context.Context, in *releasePlatformInput) (*releaseLatestOutput, error) {
 			m, sig, err := s.releases.Manifest(in.Platform)
 			if err != nil {
@@ -127,11 +139,12 @@ func (s *Server) registerAppReleases() {
 			return out, nil
 		})
 
-	register(s, huma.Operation{OperationID: "native-release-download", Method: http.MethodGet, Path: "/apps/native/release-files/{path...}", Tags: tags,
-		Summary:     "A native app build (Range supported)",
-		Description: "Only a path index.json lists; any other is 404. An .apk is application/vnd.android.package-archive, an .ipa application/octet-stream.",
-		Responses:   map[string]*huma.Response{"200": {Description: "The build's bytes"}, "206": {Description: "A range of them"}}},
-		Device,
+	register(s, withBytes("The build", []string{"application/vnd.android.package-archive", "application/octet-stream"}, huma.Operation{OperationID: "native-release-download", Method: http.MethodGet, Path: "/apps/native/release-files/{path...}", Tags: tags,
+		Summary: "A native app build (Range supported)",
+		Description: "Only a path index.json lists; any other is 404. An .apk is application/vnd.android.package-archive, an .ipa and a desktop build application/octet-stream. " +
+			"A sync device's token reads only files under windows/, macos/ and linux/.",
+		Responses: map[string]*huma.Response{"200": {Description: "The build's bytes"}, "206": {Description: "A range of them"}}}),
+		DeviceOrDesktopSync,
 		func(ctx context.Context, in *releaseFileInput) (*huma.StreamResponse, error) {
 			r, err := s.releases.Find(in.Path)
 			if err != nil {
@@ -147,11 +160,14 @@ func (s *Server) registerAppReleases() {
 			"404 when there is no such iOS build; 409 https_required on a Hearth not on https."},
 		Device,
 		func(ctx context.Context, in *installLinkInput) (*installLinkOutput, error) {
-			build := 0
+			app, build := appreleases.AppHearth, 0
 			if in.Body != nil {
 				build = in.Body.Build
+				if in.Body.App != "" {
+					app = in.Body.App
+				}
 			}
-			r, err := s.releases.Build(appreleases.IOS, build)
+			r, err := s.releases.Build(app, appreleases.IOS, build)
 			if err != nil {
 				return nil, releaseErr(err)
 			}
@@ -196,7 +212,7 @@ func (s *Server) serveRelease(r appreleases.Release) (*huma.StreamResponse, erro
 // mountAppInstall serves iOS's installer: the manifest.plist and the IPA
 // a token from install-link opens. A bad, expired or tampered token, or
 // one whose build is gone from index.json, is a plain 404.
-func (s *Server) mountAppInstall(mux *http.ServeMux) {
+func (s *Server) mountAppInstall(mux Mux) {
 	release := func(w http.ResponseWriter, req *http.Request) (appreleases.Release, bool) {
 		if s.installTokens == nil {
 			http.NotFound(w, req)
@@ -224,7 +240,7 @@ func (s *Server) mountAppInstall(mux *http.ServeMux) {
 			return
 		}
 		ipa := s.cfg.Origin() + installPrefix + req.PathValue("token") + "/Hearth.ipa"
-		body := appreleases.Plist(r, ipa, installTitle)
+		body := appreleases.Plist(r, ipa, appreleases.Title(r.App))
 		w.Header().Set("Content-Type", "application/xml")
 		http.ServeContent(w, req, "manifest.plist", r.Date, bytes.NewReader(body))
 	})

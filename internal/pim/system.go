@@ -33,7 +33,8 @@ func (s *Service) Owner(ctx context.Context, collectionID int64) (User, Collecti
 	return u, s.view(r, u.Username, AccessOwner), nil
 }
 
-// UserByID loads a person as the store sees them.
+// UserByID loads a person as the store sees them, with their own
+// mailbox's address (Addressed).
 func (s *Service) UserByID(ctx context.Context, id int64) (User, error) {
 	r, err := s.q.GetUser(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -42,7 +43,7 @@ func (s *Service) UserByID(ctx context.Context, id int64) (User, error) {
 	if err != nil {
 		return User{}, err
 	}
-	return UserOf(r), nil
+	return s.Addressed(ctx, UserOf(r)), nil
 }
 
 // ObjectByID finds a resource by its id.

@@ -98,6 +98,7 @@ func TestScrub(t *testing.T) {
 	log.Warn("virus found", "path", "Holiday/beach.jpg", "user", int64(3))
 	log.Warn("mail not queued", "to", "dan@example.com", "token", "s3cr3t", "err", errors.New("refused for dan@example.com?x=1"))
 	log.Warn("engine refused", "body", strings.Repeat("x", 2000))
+	log.Warn("bot not reached", "url", "https://bot.example.com/hook/s3cr3t", "signature", "sha256=abc")
 	got := lines(t, &buf)
 	p := got[0]["path"].(string)
 	if !strings.HasPrefix(p, "~") || len(p) != 9 || got[1]["path"] != p {
@@ -114,6 +115,9 @@ func TestScrub(t *testing.T) {
 	}
 	if b := got[3]["body"].(string); len(b) > maxText+4 {
 		t.Fatalf("body not cut: %d bytes", len(b))
+	}
+	if got[4]["url"] != "[redacted]" || got[4]["signature"] != "[redacted]" {
+		t.Fatalf("a bot's address or signature: %v", got[4])
 	}
 }
 

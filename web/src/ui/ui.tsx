@@ -161,7 +161,11 @@ export function Dialog({ open, title, onClose, children, wide, page, action, gua
     // Only this dialog's own close and cancel: React passes a nested
     // dialog's events up to its parents, which must stay open. Escape is
     // held back from the browser so that the guard decides.
-    <dialog ref={ref} className={`dialog${wide === 'full' ? ' dialog-wide dialog-full' : wide ? ' dialog-wide' : ''}${page ? ' dialog-page' : ''}`} data-surface="dialog" onClose={(e) => { if (e.target === e.currentTarget) onClose() }}
+    // A close event is acted on only while the dialog is still closed: the
+    // browser sends it a task after close(), so a dialog shown again at
+    // once (the Discard question asked again right after Cancel) got the
+    // old closing's event and was answered "no" before anyone saw it.
+    <dialog ref={ref} className={`dialog${wide === 'full' ? ' dialog-wide dialog-full' : wide ? ' dialog-wide' : ''}${page ? ' dialog-page' : ''}`} data-surface="dialog" onClose={(e) => { if (e.target === e.currentTarget && !e.currentTarget.open) onClose() }}
       onCancel={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); tryClose() } }} aria-labelledby={titleId}>
       {open && (
         <>
@@ -189,7 +193,7 @@ export function PhoneNote() {
 // Page is a screen's frame: its title and an optional action.
 export function Page({ title, action, children, back }: { title: string; action?: ReactNode; children: ReactNode; back?: ReactNode }) {
   useEffect(() => {
-    document.title = `${title} - Hearth`
+    document.title = `${title} - Hearth Suite`
   }, [title])
   return (
     <div className="app-page">

@@ -69,8 +69,8 @@ this address; keep it on an internal network ([Monitoring](monitoring.md)).
 Default: empty (no link).
 
 The address of a Grafana dashboard that watches this Hearth, for
-example `https://grafana.example.org/d/hearth`. Administration, System
-links to it for anything older than the last hour ([Monitoring](monitoring.md#administration-system)).
+example `https://grafana.example.org/d/hearth`. Administration > System
+links to it for anything older than the last hour ([Monitoring](monitoring.md#viewing-the-system-state)).
 
 ### TRUSTED_PROXIES
 
@@ -113,7 +113,34 @@ Default: `30`. Allowed: 1 to 600.
 
 On SIGTERM, how long requests in flight (uploads) may take to finish
 before the process exits. The event streams end at once and `/readyz`
-answers 503 meanwhile.
+answers 503 meanwhile. Responses already finished but still on their
+way to slow readers get up to 20 seconds more, alongside the rest of
+the stop.
+
+After that grace the stop takes up to 28 seconds more in the web
+container (mail sign-out, the last flushes), 26 in the jobs container
+(running jobs released, the flushes) and 36 when one process does both;
+`hearth stop-budget --json` prints the steps. Whatever stops the
+container must wait longer than that: Docker's own default of 10
+seconds cuts uploads short. The example compose file sets this value
+itself next to `stop_grace_period` (80 seconds for 30) and stops with
+an error if `.env` or the shell running compose sets it as well; change
+the two together.
+
+### SCRATCH_DIR
+
+Default: empty (the system's temporary folder, never emptied).
+
+A folder on disk for Hearth's large temporary files: the engines' job
+folders, a notes export or workbook while it is imported, OneNote's
+pages, OneDrive's spool. It must exist, be given as an absolute path and
+belong to this one Hearth process: the server removes the files an
+earlier run left in it (those named `hearth-...`) when it starts, and
+logs any it cannot remove instead of stopping. Hearth refuses to start
+when it is the same folder as a data folder (`STORAGE_DIR`,
+`SYNC_LINEAGE_DIR`, Office's shared folder, the Typst mirror, the
+backup's folders, the caches, the local roots), inside one, or holds
+one. Set it whenever `/tmp` is a tmpfs, which is memory.
 
 ### WEB_DIR
 
@@ -245,14 +272,33 @@ Default: `15`. Allowed: 1 to 1440.
 How often Hearth compares its records with the files on disk, to pick
 up changes made outside it.
 
+### SYNC_RESTORE_GUARD
+
+Default: `folder`. Allowed: `folder`, `kubernetes`.
+
+Where Hearth keeps a value that tells it when the database was put back
+from a backup; every sync app then compares its folders again instead of
+trusting its last state. The value must be outside the database and the
+file store, kept out of backups and never written by a restore. `folder`
+keeps it in `SYNC_LINEAGE_DIR`; `kubernetes` keeps it in the ConfigMap
+`SYNC_RESTORE_GUARD_CONFIGMAP`. Setting the other mode's setting as well
+stops the start.
+
 ### SYNC_LINEAGE_DIR
 
-Required.
+Required with `SYNC_RESTORE_GUARD=folder`.
 
-A folder outside the database and the file store, kept out of backups
-and never written by a restore. Hearth keeps a value there that tells it
-when the database was put back from a backup; every sync app then
-compares its folders again instead of trusting its last state.
+The folder for the value above, on the host.
+
+### SYNC_RESTORE_GUARD_CONFIGMAP
+
+Required with `SYNC_RESTORE_GUARD=kubernetes`.
+
+The name of the ConfigMap, in the pod's own namespace, for the value
+above. Hearth makes and renews it with the pod's service account, which
+needs get, create and patch on it (the Helm chart's Role). A refusal
+stops the start. Keep it out of every backup of the namespace and never
+restore it.
 
 ### SYNC_GONE_DAYS
 
@@ -288,7 +334,7 @@ with them is told. 0 keeps guests forever.
 
 Default: `on`.
 
-`on` or `off`: sharing with people on other Hearth and Nextcloud
+`on` or `off`: sharing with people on other Hearth and compatible
 servers.
 
 ### SPACES_EMBED_HOSTS
@@ -406,6 +452,15 @@ The sender's display name.
 These settings are for the Mail app, where people read their own
 mailboxes. See [Mailboxes and mail policy](mailboxes.md).
 
+### MAIL_PRIVATE_SERVERS
+
+Default: empty.
+
+Mail servers on your own network that mailboxes may be on, by host name
+or address as people type it, separated by commas. Every other mail
+server must be on the internet. See
+[Mailboxes](mailboxes.md#other-mail-settings).
+
 ### MAIL_LINK_THRESHOLD_MB
 
 Default: `10`. Allowed: 1 to 1000.
@@ -446,6 +501,13 @@ Required with `MAIL_MICROSOFT_CLIENT_ID`.
 
 A file holding that registration's client secret.
 
+### MAIL_GROUP_MAILBOXES
+
+Default: `false`.
+
+Show each member the group mailboxes of their mail server in Mail, after
+their own mailbox. `true` or `false`.
+
 ### MAIL_PROVISION_URL
 
 Default: empty (no mailboxes made).
@@ -460,6 +522,66 @@ Required with `MAIL_PROVISION_URL`.
 
 A file holding an API key of an account on that mail server that may
 make, change and delete accounts.
+
+### INTERNAL_LISTEN
+
+Default: empty (no channel for the mail server).
+
+Where Hearth serves the internal API your Hearth Mail server calls: an
+IP address and port, for example `172.31.187.2:8081` on a network only
+Hearth and the mail server join. Hearth does not start with a name
+(`hearth:8081`), `:8081` or `0.0.0.0:8081` (every interface). Through it the mail server asks Hearth whether a sender
+is in the recipient's contacts, and finds recipients for phones.
+
+Only `/internal/mail/` is served there. Use an address of its own, not
+`LISTEN`'s or `METRICS_LISTEN`'s.
+
+> Warning: Never publish this address. Keep it on the internal network
+> that Hearth and the mail server share, and leave it out of the reverse
+> proxy.
+
+In Hearth Mail, set `HEARTH_MAIL_HEARTH_URL` to this listener, such as
+`http://172.31.187.2:8081`.
+
+A request with a wrong key is refused and logged, at most one line a
+minute for each address, with the number of refusals since the last
+line.
+
+### MAIL_SERVICE_KEY_FILE
+
+Required with `INTERNAL_LISTEN`.
+
+A file holding the key the mail server sends with every request, 32
+characters or more (`openssl rand -hex 32`). Give Hearth Mail the same
+key as `HEARTH_MAIL_HEARTH_KEY_FILE`. To replace it, change the file on both
+servers and restart both.
+
+### MAIL_CONSOLE_URL
+
+Default: empty (no Server console button).
+
+The address of the mail server's own administration console, such as
+`https://mail-admin.example.org`: https, a host of its own (never
+Hearth's), no path. With it and the two settings below, Administration,
+Mailboxes, Domains has a Server console button that opens the console
+with your Hearth sign-in and no second one; see
+[Mailboxes](mailboxes.md#opening-the-mail-servers-own-console). All
+three or none.
+
+### MAIL_CONSOLE_ACCOUNT
+
+Required with `MAIL_CONSOLE_URL`.
+
+The administrator account on the mail server that the console is signed
+in as, by its address, such as `admin@example.org`.
+
+### MAIL_CONSOLE_SIGNING_KEY_FILE
+
+Required with `MAIL_CONSOLE_URL`.
+
+A file holding Hearth's Ed25519 private key (PEM), made with `openssl
+genpkey -algorithm ed25519`. The mail server is given the matching
+public key.
 
 ## Virus scan
 
@@ -498,14 +620,6 @@ Hearth's own PDF engine, `hearth-pdf`, which the image ships.
 Default: empty (PDF tools off).
 
 The engine's path: `/usr/local/bin/hearth-pdf` in the image.
-
-### PDF_MODELS_DIR
-
-Default: empty (scanned pages are not read when finding places to sign).
-
-The engine's own text recognition models, used only to find places to
-sign or fill on scanned pages: `/usr/local/share/hearth-pdf/models` in
-the image.
 
 ### PDF_FONTS_DIR
 
@@ -561,8 +675,8 @@ Reading scans and pictures ([Search and text recognition](search.md#enabling-tex
 Default: empty (no text recognition).
 
 The text recognition helper, `/usr/local/bin/hearth-ocr` in the image.
-It serves Recognise text in the PDF workspace and the search index's
-reading of scans and pictures.
+With `OCR_PROVIDER=local` (the default) it serves Recognise text in the
+PDF workspace and the search index's reading of scans and pictures.
 
 ### OCR_MODELS_DIR
 
@@ -574,8 +688,41 @@ The helper's models: `/usr/local/share/hearth-ocr/models` in the image.
 
 Default: `2`. Allowed: 1 to 16.
 
-Readings at once for Recognise text. The background indexing has one of
-its own.
+Recognise text jobs at once, across the server. Recognise text runs as
+a background job; the search index's reading of scans has one slot of its
+own.
+
+### OCR_PROVIDER
+
+Default: `local`. Allowed: `local`, `google-vision`, `mistral`.
+
+What reads the text of every scanned PDF page and picture: the search
+index's reading (search and the Copilot), Recognise text in the PDF
+workspace, and so the places to sign that Fill & Sign finds on scans.
+
+- `local`: Hearth's own reader (`OCR_HELPER`), on your server. Without
+  `OCR_HELPER`, nothing is read.
+- `google-vision`: Google Cloud Vision (document text detection), called
+  directly at `vision.googleapis.com` with the key in
+  `GOOGLE_VISION_API_KEY_FILE`. Every word comes with its place, so
+  Recognise text and Fill & Sign work as with `local`. Scanned pages and
+  pictures are sent to Google.
+- `mistral`: Mistral OCR through your LiteLLM proxy (`LITELLM_URL`; the
+  proxy must define the model `mistral-ocr`). It returns text without the
+  places of the words: Recognise text adds each page's text as one block,
+  so the PDF can be searched but its text cannot be selected word by
+  word, and Fill & Sign finds no places on scans.
+
+Hearth never switches to another reader when the one set fails: the
+reading fails and says why. A provider missing its key or proxy stops
+Hearth at start, naming the setting.
+
+### GOOGLE_VISION_API_KEY_FILE
+
+Default: empty. Required with `OCR_PROVIDER=google-vision`.
+
+A file holding the Google Cloud Vision API key. The key is sent in a
+request header, never in an address or a log.
 
 ### OCR_THREADS
 
@@ -788,7 +935,9 @@ Default: empty (profiles are not signed).
 
 The address of the profile signer, hearth-signer, on a network shared
 with Hearth's web process only, such as `http://hearth-signer:8090`. Set
-it together with SIGNER_SECRET_FILE. See
+it together with SIGNER_SECRET_FILE. When it is set and the signer
+refuses a profile or does not answer, the download fails; the profile is
+never served unsigned then. See
 [Signing the contacts and calendars profile](apps.md#signing-the-contacts-and-calendars-profile).
 
 ### SIGNER_SECRET_FILE
@@ -967,26 +1116,14 @@ an https address. It is shown in the Passwords settings.
 
 ## Photos
 
-The Photos app and its face recognition and places.
+The index behind Files' Timeline view: each picture's date, shape and
+small copies, made in the background.
 
 ### PHOTOS
 
 Default: `on`.
 
-`on` or `off`: the Photos app.
-
-### PHOTOS_FACES
-
-Default: `optin`.
-
-Face recognition: `off`, `optin` (each person turns it on) or `on` (on
-until a person turns it off).
-
-### PHOTOS_PLACES
-
-Default: `optin`.
-
-Places from photos' locations: `off`, `optin` or `on`, as above.
+`on` or `off`: the Timeline view and its index.
 
 ### PHOTOS_RATE_DAY
 
@@ -1000,6 +1137,64 @@ day. What someone is looking at is never held back.
 Default: `600`. Allowed: 0 to 100000.
 
 The same, during the night window (`JOBS_NIGHT_HOURS`).
+
+## Deploys and open pages
+
+The web app's code is fetched in parts, each a file named after its
+contents. A page that was open before a deploy goes on asking for the
+files of the release it came from, which the new release does not have.
+Hearth keeps them.
+
+### WEB_ASSETS_DIR
+
+Default: empty (nothing is kept).
+
+A folder where each release's web files are copied at start, and from
+which the server answers for whatever file its own release lacks. It
+must outlive the container (a volume) and be writable by the server;
+with several web instances, all of them mount the same one, so that
+during a rollout a page from one release is answered by an instance of
+the other. The Compose file sets it to a named volume, `web-assets`; the
+Helm chart sets it when `webAssets.claimName` names a claim.
+
+A folder that cannot be written stops the server at start, with the
+reason. It needs no backup: a start fills it again.
+
+Without it, a page that asks for a file that is gone loads itself
+again, once, at the same address, and carries on in the new release.
+
+### WEB_ASSETS_DAYS
+
+Default: `14`. Allowed: 1 to 3650.
+
+How long a file is kept after the last day a running release had it.
+
+### WEB_ASSETS_MB
+
+Default: `1024`. Allowed: 16 to 1048576.
+
+The folder's size. Past it the oldest files of earlier releases are
+removed first; the running release's own never are.
+
+## Immich
+
+People connect their own Immich in Settings, Immich, with their own API
+key; the address offered to them is set in Administration, Immich (or
+with `hearth immich default URL`). Its photos are read live: nothing is
+copied or indexed.
+
+### IMMICH_CACHE_DIR
+
+Default: empty (no disk cache; browsers still keep the pictures).
+
+A folder where the web server keeps the thumbnails it fetched from
+people's Immich for the picker. It can be emptied at any time.
+
+### IMMICH_CACHE_MB
+
+Default: `512`. Allowed: 16 to 1048576.
+
+The most the picture cache holds; the least recently used go first.
 
 ## Phone and desktop apps
 
@@ -1029,6 +1224,13 @@ The Apple developer team ID.
 Required with `PUSH_APNS_KEY_FILE`.
 
 The app's bundle ID.
+
+### PUSH_APNS_VOIP_TOPIC
+
+Default: empty (calls do not ring a closed iPhone).
+
+Hearth Talk's VoIP topic: its bundle ID followed by `.voip`. Needs the
+other `PUSH_APNS_*` settings.
 
 ### PUSH_FCM_SERVICE_ACCOUNT_FILE
 
@@ -1176,6 +1378,13 @@ internal network.
 Default: `false`.
 
 Let Upload from link fetch from private addresses.
+
+### EXTERNAL_OWN_ALLOW_PRIVATE
+
+Default: `false`.
+
+Let people's own external storage and personal backup targets be on
+private addresses. Without it only an admin's mounts reach your network.
 
 ### NOTES_CLIP_ALLOW_PRIVATE
 

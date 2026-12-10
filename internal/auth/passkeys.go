@@ -63,6 +63,9 @@ func (s *Service) BeginPasskeyRegistration(ctx context.Context, sess *session.Se
 	if err != nil {
 		return nil, err
 	}
+	if row.Kind == "guest" {
+		return nil, errGuestCodesOnly
+	}
 	u, _, err := s.loadWA(ctx, store.New(s.pool), row)
 	if err != nil {
 		return nil, err
@@ -102,6 +105,9 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, sess *session.S
 	row, err := s.user(ctx, sess.UserID)
 	if err != nil {
 		return Passkey{}, err
+	}
+	if row.Kind == "guest" {
+		return Passkey{}, errGuestCodesOnly
 	}
 	u, _, err := s.loadWA(ctx, store.New(s.pool), row)
 	if err != nil {
@@ -190,7 +196,7 @@ func (s *Service) FinishPasskeySecondFactor(ctx context.Context, c Client, pendi
 	if err := s.notePasskeyUse(ctx, q, keys, cred); err != nil {
 		return Result{}, err
 	}
-	return s.signIn(ctx, c, row, session.SigninPasswordPasskey, pending)
+	return s.signIn(ctx, c, row, pending.WithSecond(MethodPasskey), pending)
 }
 
 // notePasskeyUse saves the passkey's new signature counter and flags.
@@ -310,4 +316,65 @@ func (s *Service) DeletePasskey(ctx context.Context, userID, id int64) error {
 		s.NotifySecurity(ctx, userID, "Passkey removed: "+name)
 	}
 	return err
+}
+
+// BeginPasskeyConfirm starts confirming it is the person with one of
+// their own passkeys, instead of their password (Maintainer, 2026-12-04:
+// opening hidden photos asks as Passwords does). The passkey must verify
+// the person (PIN, fingerprint, face). It answers false when they have no
+// passkey (the password is asked instead).
+func (s *Service) BeginPasskeyConfirm(ctx context.Context, sess *session.Session) (*protocol.CredentialAssertion, bool, error) {
+	row, err := s.user(ctx, sess.UserID)
+	if err != nil {
+		return nil, false, err
+	}
+	u, _, err := s.loadWA(ctx, store.New(s.pool), row)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(u.creds) == 0 {
+		return nil, false, nil
+	}
+	opts, data, err := s.webauthn.BeginLogin(u, webauthn.WithUserVerification(protocol.VerificationRequired))
+	if err != nil {
+		return nil, false, err
+	}
+	return opts, true, s.saveCeremony(ctx, ceremonyKey("confirm", sess.ID), data)
+}
+
+// FinishPasskeyConfirm records the confirmation from the passkey's
+// answer, as ConfirmPassword does from the password.
+func (s *Service) FinishPasskeyConfirm(ctx context.Context, c Client, sess *session.Session, body []byte) error {
+	row, err := s.user(ctx, sess.UserID)
+	if err != nil {
+		return err
+	}
+	try, err := s.begin(ctx, c, tries.Passkey, "", "", row.Username)
+	if err != nil {
+		return err
+	}
+	data, err := s.takeCeremony(ctx, ceremonyKey("confirm", sess.ID))
+	if err != nil {
+		return err
+	}
+	q := store.New(s.pool)
+	u, keys, err := s.loadWA(ctx, q, row)
+	if err != nil {
+		return err
+	}
+	parsed, err := protocol.ParseCredentialRequestResponseBytes(body)
+	if err != nil {
+		return try.Wrong(ctx, errPasskey)
+	}
+	cred, err := s.webauthn.ValidateLogin(u, data, parsed)
+	if err != nil || cred.Authenticator.CloneWarning {
+		return try.Wrong(ctx, errPasskey)
+	}
+	if err := s.notePasskeyUse(ctx, q, keys, cred); err != nil {
+		return err
+	}
+	if err := s.sessions.Confirm(ctx, sess); err != nil {
+		return err
+	}
+	return s.record(ctx, actorOf(row), audit.PasswordConfirmed, target(row), map[string]any{"method": "passkey"})
 }

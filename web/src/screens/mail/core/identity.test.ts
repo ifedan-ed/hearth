@@ -52,6 +52,14 @@ describe('signatures', () => {
     expect(below.html.indexOf('hearth-signature')).toBeGreaterThan(below.html.indexOf('hearth-quote'))
     expect(replyDraft('reply', mail('dan@x.org'), 'Old', main, [], null).html).not.toContain('hearth-signature')
   })
+  it('an answer starts with a line to type on and one blank line, above the signature and the quote', () => {
+    const sig = { html: '<p>Dan</p>', position: 'above' as const }
+    for (const kind of ['reply', 'replyAll', 'forward'] as const) {
+      expect(replyDraft(kind, mail('dan@x.org'), 'Old', main, [], null).html).toMatch(/^<p><\/p><p><\/p><div class="hearth-quote">/)
+      expect(replyDraft(kind, mail('dan@x.org'), 'Old', main, [], sig).html).toMatch(/^<p><\/p><p><\/p><div class="hearth-signature">/)
+      expect(replyDraft(kind, mail('dan@x.org'), 'Old', main, [], { ...sig, position: 'below' }).html).toMatch(/^<p><\/p><p><\/p><div class="hearth-quote">/)
+    }
+  })
   it('new mail has a line to type on, then the signature', () => {
     expect(newMessageHtml({ html: '<p>Dan</p>', position: 'above' })).toBe('<p></p><div class="hearth-signature"><p>Dan</p></div>')
     expect(newMessageHtml(null)).toBe('<p></p>')

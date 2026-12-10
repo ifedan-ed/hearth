@@ -91,10 +91,10 @@ type Deps struct {
 	MasterKey []byte
 	// GoneDays is how long removal markers are kept (SYNC_GONE_DAYS).
 	GoneDays int
-	// LineageDir is the restore guard's place outside the database and the
-	// primary store (SYNC_LINEAGE_DIR, lineage.go).
-	LineageDir string
-	Log        *slog.Logger
+	// Outside is the restore guard's place apart from the database and
+	// the primary store (SYNC_RESTORE_GUARD; outside.go, lineage.go).
+	Outside Outside
+	Log     *slog.Logger
 }
 
 // Feed reads the sync feed.
@@ -134,8 +134,8 @@ func New(d Deps) (*Feed, error) {
 	if err != nil {
 		return nil, err
 	}
-	if d.LineageDir == "" {
-		return nil, fmt.Errorf("changes: SYNC_LINEAGE_DIR is not set (the restore guard's folder, lineage.go)")
+	if d.Outside == nil {
+		return nil, fmt.Errorf("changes: no place for the restore guard's outside value (SYNC_RESTORE_GUARD, outside.go)")
 	}
 	return &Feed{d: d, key: k}, nil
 }

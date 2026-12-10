@@ -9,6 +9,7 @@ import (
 	"hearth/internal/copilot/tool"
 	"hearth/internal/fault"
 	"hearth/internal/llm"
+	"hearth/internal/talk"
 )
 
 // The Copilot in a Talk room (decisions.md, "The Copilot in a Talk
@@ -93,4 +94,49 @@ func (s *Service) ChatTask(ctx context.Context, p Person, t ChatTask, text func(
 	}
 	msgs := []llm.Message{{Role: llm.RoleSystem, Content: chatSystem}, {Role: llm.RoleUser, Content: b.String()}}
 	return s.oneCall(ctx, p, row, "", ErrOff, msgs, text)
+}
+
+// In a Standard room (internal/talk standard.go) the server reads the chat
+// itself, so the lines come from Talk rather than a device: the same one
+// call over them, as the member who asked.
+
+// LinesOf is a Standard room's lines as ChatTask takes them.
+func LinesOf(lines []talk.ChatLine) []ChatLine {
+	out := make([]ChatLine, len(lines))
+	for i, l := range lines {
+		out[i] = ChatLine{From: l.From, At: l.At, Text: l.Text}
+	}
+	return out
+}
+
+// TalkAsker is the Copilot as Talk asks it to answer "@Copilot" in a
+// Standard room (talk.Asker).
+type TalkAsker struct{ S *Service }
+
+// AskChat answers asker's question about the lines, its text streamed.
+func (t TalkAsker) AskChat(ctx context.Context, asker int64, question string, lines []talk.ChatLine, text func(string)) (string, error) {
+	if t.S == nil {
+		return "", ErrOff
+	}
+	var b strings.Builder
+	_, err := t.S.ChatTask(ctx, Person{ID: asker}, ChatTask{Question: question, Lines: LinesOf(lines)}, func(s string) {
+		b.WriteString(s)
+		text(s)
+	})
+	return b.String(), err
+}
+
+// DraftQuestion is what the Copilot is asked for a draft reply: me
+// answering from's message (its words cut to what a question may hold),
+// with the person's own hint when they gave one.
+func DraftQuestion(me, from, text, hint string) string {
+	if r := []rune(text); len(r) > MaxChatQuestion/2 {
+		text = string(r[:MaxChatQuestion/2]) + "..."
+	}
+	q := "Draft a reply for " + tool.OneLine(me, 200) + " to send in this chat, answering this message from " + tool.OneLine(from, 200) + ": \"" +
+		strings.Join(strings.Fields(text), " ") + "\". Write only the reply itself, in the chat's language, as " + tool.OneLine(me, 200) + " would write it."
+	if h := strings.TrimSpace(hint); h != "" {
+		q += " It should say: " + strings.Join(strings.Fields(h), " ")
+	}
+	return q
 }

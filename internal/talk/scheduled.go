@@ -60,11 +60,11 @@ func (s *Service) Schedule(ctx context.Context, p Person, room int64, body []byt
 		return Scheduled{}, ErrBadTime
 	}
 	at = maxTime(at, now)
-	h, key, err := s.checkSealed(ctx, p, room, body)
+	h, key, err := s.checkAny(ctx, p, room, body)
 	if err != nil {
 		return Scheduled{}, err
 	}
-	if h.Kind != KindMessage {
+	if h.Kind != KindMessage || (gen != nil && IsPlain(body)) {
 		return Scheduled{}, ErrBadMessage
 	}
 	params := store.TalkScheduleParams{RoomID: room, SenderID: p.ID, ClientID: h.Client, Ref: h.Ref, Gen: h.Generation, Body: body, SendAt: at}
@@ -134,10 +134,10 @@ func (s *Service) ScheduleEdit(ctx context.Context, p Person, room, id int64, bo
 	if body != nil {
 		var h Head
 		var err error
-		if h, key, err = s.checkSealed(ctx, p, room, body); err != nil {
+		if h, key, err = s.checkAny(ctx, p, room, body); err != nil {
 			return Scheduled{}, err
 		}
-		if h.Kind != KindMessage {
+		if h.Kind != KindMessage || (gen != nil && IsPlain(body)) {
 			return Scheduled{}, ErrBadMessage
 		}
 		params.Body, params.ClientID, params.Gen, params.Ref = body, h.Client, &h.Generation, &h.Ref
@@ -292,8 +292,12 @@ func (s *Service) Release(ctx context.Context, id int64) (Released, error) {
 		} else if !db.NotFound(err) {
 			return err
 		}
-		row, err = q.TalkSend(ctx, store.TalkSendParams{RoomID: due.RoomID, Gen: due.Gen, SenderID: due.SenderID, ClientID: due.ClientID,
-			Kind: KindMessage, Ref: due.Ref, Body: due.Body})
+		params := store.TalkSendParams{RoomID: due.RoomID, Gen: due.Gen, SenderID: due.SenderID, ClientID: due.ClientID,
+			Kind: KindMessage, Ref: due.Ref, Body: due.Body}
+		if pl, ok := ParsePlain(due.Body); ok {
+			params.Standard, params.Words = true, Words(KindMessage, pl.Payload)
+		}
+		row, err = q.TalkSend(ctx, params)
 		if err == nil {
 			out = Released{Outcome: ReleasedSent, Sent: Sent{Seq: row.Seq, At: row.CreatedAt}}
 			return q.TalkScheduledGone(ctx, id)
@@ -318,8 +322,10 @@ func (s *Service) Release(ctx context.Context, id int64) (Released, error) {
 	if out.Outcome == ReleasedSent {
 		h := HeadOf(due.Body)
 		signers, err := s.signers(ctx, map[[2]int64]bool{{h.Sender, int64(h.SenderPgen)}: true})
-		if err == nil && len(signers) == 1 {
-			s.delivered(ctx, signers[0], h, due.Body, row)
+		if err == nil && IsPlain(due.Body) {
+			s.delivered(ctx, nil, h, due.Body, row)
+		} else if err == nil && len(signers) == 1 {
+			s.delivered(ctx, &signers[0], h, due.Body, row)
 		} else {
 			s.d.Log.Warn("talk: sent later but not delivered", "room", due.RoomID, "err", err)
 		}

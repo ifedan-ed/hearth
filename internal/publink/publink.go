@@ -15,11 +15,17 @@ package publink
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"hearth/internal/auth/tries"
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
@@ -30,8 +36,17 @@ import (
 const (
 	KindForm      = "form"
 	KindTableView = "table_view"
-	KindPage      = "page"
+	// KindPage is a space's page and the wiki pages under it; KindSpace
+	// a whole space and KindWiki a space's wiki (both target the space).
+	// These three are publishing to the web (internal/spaces publish.go),
+	// which the sharing policy can stop on its own (NoPublish).
+	KindPage  = "page"
+	KindSpace = "space"
+	KindWiki  = "wiki"
 )
+
+// publishes says whether a kind is a space published to the web.
+func publishes(kind string) bool { return kind == KindPage || kind == KindSpace || kind == KindWiki }
 
 // Link is a public link as its owners see it (never its password).
 type Link struct {
@@ -42,11 +57,17 @@ type Link struct {
 	HasPassword bool       `json:"hasPassword"`
 	ExpiresAt   *time.Time `json:"expiresAt,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`
+	// CreatedBy is the maker (nil: their account was deleted), whose
+	// rights the module checks again at every opening.
+	CreatedBy *int64 `json:"-"`
+	// Shows is what a space's link shows beyond its pages (files,
+	// lists; internal/spaces publish.go), empty for every other kind.
+	Shows []string `json:"-"`
 }
 
 func linkOut(r store.PublicLink) Link {
 	return Link{ID: r.ID, Token: r.Token, Kind: r.Kind, TargetID: r.TargetID, HasPassword: r.PasswordHash != nil,
-		ExpiresAt: r.ExpiresAt, CreatedAt: r.CreatedAt}
+		ExpiresAt: r.ExpiresAt, CreatedAt: r.CreatedAt, CreatedBy: r.CreatedBy, Shows: r.Shows}
 }
 
 // Hasher hashes and checks link passwords: the accounts' own hasher
@@ -69,12 +90,32 @@ type Service struct {
 	// policy is the people's policies (the organisation's sharing
 	// policy, O5); nil: none.
 	policy *orgpolicy.Cache
+	// tries counts wrong passwords per link and network (sign-in's
+	// ladder, as files' links); key signs the cookie that remembers a
+	// right one (SetUnlock; nil: Unlock refuses).
+	tries *tries.Counter
+	key   []byte
+}
+
+// SetUnlock wires in the counter of wrong passwords and the master key
+// the password cookie is signed with, for pages that take more than one
+// request (a published space). Start-up only.
+func (s *Service) SetUnlock(t *tries.Counter, master []byte) {
+	m := hmac.New(sha256.New, master)
+	m.Write([]byte("public-link-cookie"))
+	s.tries, s.key = t, m.Sum(nil)
 }
 
 // SetPolicy wires in the organisation's sharing policy: a link is
 // judged by its maker's policy when made and at every opening, as
 // files' links are (internal/shares policy.go). Start-up only.
 func (s *Service) SetPolicy(c *orgpolicy.Cache) { s.policy = c }
+
+// SharingOf is a link maker's sharing policy now (from the cache): the
+// module serving a link reads its other switches (watermarks) here.
+func (s *Service) SharingOf(ctx context.Context, by int64) (orgpolicy.Sharing, error) {
+	return s.sharingOf(ctx, &by)
+}
 
 // sharingOf is a person's sharing policy now (none without a policy or
 // a maker).
@@ -95,8 +136,10 @@ func New(pool *pgxpool.Pool, hash Hasher, limit Allower) *Service {
 // survives being read aloud, pasted into a chat or put in a QR code.
 const tokenChars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
 
-// newToken is 22 characters from crypto/rand (56 letters: 127 bits).
-func newToken() string {
+// NewToken is 22 characters from crypto/rand (56 letters: 127 bits): a
+// link's token, and a thing's own address where its link comes and goes
+// with the same token (a form, internal/forms; CreateWithToken).
+func NewToken() string {
 	b := make([]byte, 22)
 	_, _ = rand.Read(b) // never fails (crypto/rand's documentation)
 	for i := range b {
@@ -109,12 +152,25 @@ func newToken() string {
 
 // Create makes a link to the thing, made by someone; password "" for none.
 func (s *Service) Create(ctx context.Context, q *store.Queries, kind string, target, by int64, password string, expires *time.Time) (Link, error) {
+	return s.CreateWithToken(ctx, q, kind, target, by, NewToken(), password, expires)
+}
+
+// CreateWithToken is Create with the token given: a thing whose address
+// stays when its link is taken away and made again (a form's, while
+// anyone may answer it) passes its own, made by NewToken.
+func (s *Service) CreateWithToken(ctx context.Context, q *store.Queries, kind string, target, by int64, token, password string, expires *time.Time) (Link, error) {
 	if expires != nil && !expires.After(time.Now()) {
 		return Link{}, fault.Invalid("link_expires", "The end must be in the future")
 	}
 	sh, err := s.sharingOf(ctx, &by)
 	if err != nil {
 		return Link{}, err
+	}
+	if publishes(kind) && !sh.Publishes() {
+		if sh.NoLinks {
+			return Link{}, orgpolicy.ErrNoLinks
+		}
+		return Link{}, orgpolicy.ErrNoPublish
 	}
 	if expires, err = sh.NewLink(password != "", expires, time.Now()); err != nil {
 		return Link{}, err
@@ -127,7 +183,7 @@ func (s *Service) Create(ctx context.Context, q *store.Queries, kind string, tar
 		}
 		hash = &h
 	}
-	r, err := q.CreatePublicLink(ctx, store.CreatePublicLinkParams{Token: newToken(), Kind: kind, TargetID: target, PasswordHash: hash,
+	r, err := q.CreatePublicLink(ctx, store.CreatePublicLinkParams{Token: token, Kind: kind, TargetID: target, PasswordHash: hash,
 		ExpiresAt: expires, CreatedBy: &by})
 	return linkOut(r), err
 }
@@ -167,21 +223,9 @@ var ErrPassword = fault.Forbidden
 // not ended, and the password (if it has one) is right. An unknown,
 // ended or other kind of link is not found, alike.
 func (s *Service) Open(ctx context.Context, token, kind, password string) (Link, error) {
-	if len(token) < 16 || len(token) > 64 {
-		return Link{}, fault.NotFound
-	}
-	r, err := store.New(s.pool).PublicLinkByToken(ctx, token)
-	if db.NotFound(err) || err == nil && (r.Kind != kind || r.ExpiresAt != nil && !r.ExpiresAt.After(time.Now())) {
-		return Link{}, fault.NotFound
-	}
+	r, err := s.live(ctx, token, kind)
 	if err != nil {
 		return Link{}, err
-	}
-	if sh, err := s.sharingOf(ctx, r.CreatedBy); err != nil || !sh.LinkWorks(r.PasswordHash != nil, r.CreatedAt, r.ExpiresAt) {
-		if err != nil {
-			return Link{}, err
-		}
-		return Link{}, fault.NotFound
 	}
 	if r.PasswordHash != nil {
 		if password == "" {
@@ -196,6 +240,95 @@ func (s *Service) Open(ctx context.Context, token, kind, password string) (Link,
 		}
 	}
 	return linkOut(r), nil
+}
+
+// live is a link by its token if it is of one of the kinds, has not
+// ended and its maker's policy lets it work now; anything else is not
+// found.
+func (s *Service) live(ctx context.Context, token string, kinds ...string) (store.PublicLink, error) {
+	if len(token) < 16 || len(token) > 64 {
+		return store.PublicLink{}, fault.NotFound
+	}
+	r, err := store.New(s.pool).PublicLinkByToken(ctx, token)
+	if db.NotFound(err) || err == nil && (!slices.Contains(kinds, r.Kind) || r.ExpiresAt != nil && !r.ExpiresAt.After(time.Now())) {
+		return store.PublicLink{}, fault.NotFound
+	}
+	if err != nil {
+		return store.PublicLink{}, err
+	}
+	sh, err := s.sharingOf(ctx, r.CreatedBy)
+	if err != nil {
+		return store.PublicLink{}, err
+	}
+	if !sh.LinkWorks(r.PasswordHash != nil, r.CreatedAt, r.ExpiresAt) || publishes(r.Kind) && !sh.Publishes() {
+		return store.PublicLink{}, fault.NotFound
+	}
+	return r, nil
+}
+
+// CookieName is the cookie that remembers a link's password was given
+// (OpenCookie), set on the link's own pages only.
+func CookieName(token string) string { return "hearth_pl_" + token }
+
+// cookie proves the link's password as it is now: a new password, or a
+// new link, makes old cookies worthless.
+func (s *Service) cookie(r store.PublicLink) string {
+	m := hmac.New(sha256.New, s.key)
+	m.Write([]byte(r.Token))
+	m.Write([]byte{0})
+	if r.PasswordHash != nil {
+		m.Write([]byte(*r.PasswordHash))
+	}
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+// OpenCookie is Open for a page of many requests, for a link of any of
+// the kinds: the password is proven by the cookie Unlock gave (cookie, ""
+// for none). A link with a password and no right cookie answers
+// ErrPassword.
+func (s *Service) OpenCookie(ctx context.Context, token, cookie string, kinds ...string) (Link, error) {
+	r, err := s.live(ctx, token, kinds...)
+	if err != nil {
+		return Link{}, err
+	}
+	if r.PasswordHash != nil && (s.key == nil || !hmac.Equal([]byte(cookie), []byte(s.cookie(r)))) {
+		return Link{}, ErrPassword
+	}
+	return linkOut(r), nil
+}
+
+// ErrWrongPassword answers a wrong password given to Unlock.
+var ErrWrongPassword = fault.New(403, "wrong_password", "Wrong password")
+
+// Unlock checks a link's password and returns the cookie value that
+// remembers it. Wrong passwords are counted per link and against the
+// visitor's network, by sign-in's ladder (internal/auth/tries), so a
+// password cannot be guessed at speed.
+func (s *Service) Unlock(ctx context.Context, ip netip.Addr, token, password string, kinds ...string) (string, error) {
+	r, err := s.live(ctx, token, kinds...)
+	if err != nil {
+		return "", err
+	}
+	if s.key == nil || s.tries == nil {
+		return "", fault.NotFound
+	}
+	if r.PasswordHash == nil {
+		return s.cookie(r), nil
+	}
+	try, err := s.tries.Begin(ctx, tries.LinkPassword, "pl:"+r.Token, "", ip)
+	if err != nil {
+		return "", err
+	}
+	ok, _, err := s.hash.Verify(password, *r.PasswordHash)
+	if err != nil {
+		try.Void(ctx)
+		return "", err
+	}
+	if !ok {
+		return "", try.Wrong(ctx, ErrWrongPassword)
+	}
+	try.Right(ctx)
+	return s.cookie(r), nil
 }
 
 // Allow counts one submission through a link and says whether the link

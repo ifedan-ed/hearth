@@ -20,6 +20,7 @@ import (
 func TestSharedNotAdded(t *testing.T) {
 	e := newEnv(t, false)
 	dan, eve, cy := e.user("dan", "user"), e.user("eve", "user"), e.user("cy", "user")
+	e.byHand(eve)
 	e.files.Mkdir(e.ctx, dan, "/Plans")
 	e.write(dan, "/Plans/quarry.txt", "quarry plans")
 	e.write(dan, "/budget.txt", "budget")

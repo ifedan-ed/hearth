@@ -253,7 +253,7 @@ function useFilesSearch(boot: Boot, term: string): SearchResult[] {
     let live = true
     const ctx = { user: boot.user!, apps: boot.apps.map((a) => a.id), registry }
     const t = setTimeout(async () => {
-      const lists = await Promise.all(registry.search(boot).filter((p) => p.launcher && p.remote).map((p) => p.remote!(term.toLowerCase(), ctx).catch(() => [] as SearchResult[])))
+      const lists = await Promise.all(registry.search(boot).filter((p) => p.launcher && p.remote).map((p) => p.remote!(term.toLowerCase(), ctx, { limit: p.few ?? 8 }).then((r) => r.items, () => [] as SearchResult[])))
       if (live) setResults(lists.flat())
     }, PAUSE_MS)
     return () => {

@@ -32,6 +32,21 @@ func (q *Queries) AddChange(ctx context.Context, arg AddChangeParams) error {
 	return err
 }
 
+const addTaskSection = `-- name: AddTaskSection :exec
+UPDATE pim_collections SET task_sections = array_append(task_sections, $1::text)
+WHERE id = $2 AND NOT (task_sections @> ARRAY[$1::text])
+`
+
+type AddTaskSectionParams struct {
+	Name string
+	ID   int64
+}
+
+func (q *Queries) AddTaskSection(ctx context.Context, arg AddTaskSectionParams) error {
+	_, err := q.db.Exec(ctx, addTaskSection, arg.Name, arg.ID)
+	return err
+}
+
 const alarmsOf = `-- name: AlarmsOf :many
 SELECT object_id, user_id, fire_at, occurrence, action FROM pim_alarms WHERE object_id = $1
 `
@@ -71,6 +86,96 @@ func (q *Queries) BumpSyncToken(ctx context.Context, id int64) (int64, error) {
 	var sync_token int64
 	err := row.Scan(&sync_token)
 	return sync_token, err
+}
+
+const cardsMatchingText = `-- name: CardsMatchingText :many
+SELECT o.collection_id, o.uri, o.data FROM pim_objects o
+WHERE o.collection_id = ANY($1::bigint[]) AND o.component = 'VCARD'
+  AND strpos(o.search_text, $2::text) > 0
+ORDER BY (strpos(' ' || o.search_text, ' ' || $2::text) > 0) DESC, lower(o.title), o.id
+LIMIT $3
+`
+
+type CardsMatchingTextParams struct {
+	CollectionIds []int64
+	Query         string
+	Lim           int32
+}
+
+type CardsMatchingTextRow struct {
+	CollectionID int64
+	Uri          string
+	Data         string
+}
+
+// Cards in these address books whose search text holds the words typed
+// (lower case), those where a word starts with them first (a name's
+// word, an address): the candidates for recipient suggestions, at most
+// lim, read exactly afterwards (internal/pim addresses.go). strpos, not
+// LIKE: what a person types is never a pattern.
+func (q *Queries) CardsMatchingText(ctx context.Context, arg CardsMatchingTextParams) ([]CardsMatchingTextRow, error) {
+	rows, err := q.db.Query(ctx, cardsMatchingText, arg.CollectionIds, arg.Query, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CardsMatchingTextRow{}
+	for rows.Next() {
+		var i CardsMatchingTextRow
+		if err := rows.Scan(&i.CollectionID, &i.Uri, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const cardsNamingAddresses = `-- name: CardsNamingAddresses :many
+SELECT o.collection_id, o.uri, o.data FROM pim_objects o
+WHERE o.collection_id = ANY($1::bigint[]) AND o.component = 'VCARD'
+  AND EXISTS (SELECT 1 FROM unnest($2::text[]) a WHERE strpos(o.search_text, a) > 0)
+ORDER BY o.collection_id, o.id
+`
+
+type CardsNamingAddressesParams struct {
+	CollectionIds []int64
+	Addresses     []string
+}
+
+type CardsNamingAddressesRow struct {
+	CollectionID int64
+	Uri          string
+	Data         string
+}
+
+// Cards in these address books whose search text holds any of these
+// addresses (lower case, as the search text is): the candidates for "is
+// this sender in my contacts" (internal/pim addresses.go, which then reads
+// each card's EMAIL lines exactly; a note that quotes an address is no
+// contact). Only the candidates' text is read, never every card's: a
+// card's photo can make it megabytes. One pass over the books' rows
+// (pim_objects' collection_id index), a few substring checks per row.
+func (q *Queries) CardsNamingAddresses(ctx context.Context, arg CardsNamingAddressesParams) ([]CardsNamingAddressesRow, error) {
+	rows, err := q.db.Query(ctx, cardsNamingAddresses, arg.CollectionIds, arg.Addresses)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CardsNamingAddressesRow{}
+	for rows.Next() {
+		var i CardsNamingAddressesRow
+		if err := rows.Scan(&i.CollectionID, &i.Uri, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const changesSince = `-- name: ChangesSince :many
@@ -135,7 +240,7 @@ func (q *Queries) ClearAlarms(ctx context.Context, objectID int64) error {
 }
 
 const collectionByPublishToken = `-- name: CollectionByPublishToken :one
-SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at FROM pim_collections WHERE publish_token = $1
+SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at, task_sections FROM pim_collections WHERE publish_token = $1
 `
 
 func (q *Queries) CollectionByPublishToken(ctx context.Context, publishToken *string) (PimCollection, error) {
@@ -160,12 +265,13 @@ func (q *Queries) CollectionByPublishToken(ctx context.Context, publishToken *st
 		&i.PublishToken,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TaskSections,
 	)
 	return i, err
 }
 
 const collectionByURI = `-- name: CollectionByURI :one
-SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at FROM pim_collections WHERE owner_id = $1 AND kind = $2 AND uri = $3
+SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at, task_sections FROM pim_collections WHERE owner_id = $1 AND kind = $2 AND uri = $3
 `
 
 type CollectionByURIParams struct {
@@ -196,6 +302,7 @@ func (q *Queries) CollectionByURI(ctx context.Context, arg CollectionByURIParams
 		&i.PublishToken,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TaskSections,
 	)
 	return i, err
 }
@@ -232,11 +339,23 @@ func (q *Queries) CountOwnCollections(ctx context.Context, arg CountOwnCollectio
 	return count, err
 }
 
+const countOwnEventCalendars = `-- name: CountOwnEventCalendars :one
+SELECT count(*) FROM pim_collections WHERE owner_id = $1 AND kind = 'calendar' AND components @> ARRAY['VEVENT']::text[]
+`
+
+func (q *Queries) CountOwnEventCalendars(ctx context.Context, ownerID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countOwnEventCalendars, ownerID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createCollection = `-- name: CreateCollection :one
 
 INSERT INTO pim_collections (owner_id, kind, uri, name, description, color, sort_order, timezone, components, source_url, refresh_seconds)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[], $10, $11)
-RETURNING id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at
+ON CONFLICT (owner_id, kind, uri) DO NOTHING
+RETURNING id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at, task_sections
 `
 
 type CreateCollectionParams struct {
@@ -254,6 +373,9 @@ type CreateCollectionParams struct {
 }
 
 // Calendars, address books and tasks (internal/pim).
+// An address already taken returns no row (pgx.ErrNoRows) instead of a
+// unique violation: two first requests of a new account both making its
+// Personal calendar is ordinary, not an error worth Postgres' log.
 func (q *Queries) CreateCollection(ctx context.Context, arg CreateCollectionParams) (PimCollection, error) {
 	row := q.db.QueryRow(ctx, createCollection,
 		arg.OwnerID,
@@ -288,6 +410,7 @@ func (q *Queries) CreateCollection(ctx context.Context, arg CreateCollectionPara
 		&i.PublishToken,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TaskSections,
 	)
 	return i, err
 }
@@ -379,7 +502,7 @@ func (q *Queries) DeleteUserPimShare(ctx context.Context, arg DeleteUserPimShare
 }
 
 const dueSubscriptions = `-- name: DueSubscriptions :many
-SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at FROM pim_collections
+SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at, task_sections FROM pim_collections
 WHERE kind = 'subscription' AND (refreshed_at IS NULL OR refreshed_at + make_interval(secs => greatest(refresh_seconds, 300)) <= now())
 ORDER BY refreshed_at NULLS FIRST
 LIMIT $1
@@ -413,6 +536,7 @@ func (q *Queries) DueSubscriptions(ctx context.Context, limit int32) ([]PimColle
 			&i.PublishToken,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TaskSections,
 		); err != nil {
 			return nil, err
 		}
@@ -424,8 +548,17 @@ func (q *Queries) DueSubscriptions(ctx context.Context, limit int32) ([]PimColle
 	return items, nil
 }
 
+const ensureTaskPrefs = `-- name: EnsureTaskPrefs :exec
+INSERT INTO task_prefs (user_id) VALUES ($1) ON CONFLICT DO NOTHING
+`
+
+func (q *Queries) EnsureTaskPrefs(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, ensureTaskPrefs, userID)
+	return err
+}
+
 const getCollection = `-- name: GetCollection :one
-SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at FROM pim_collections WHERE id = $1
+SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at, task_sections FROM pim_collections WHERE id = $1
 `
 
 func (q *Queries) GetCollection(ctx context.Context, id int64) (PimCollection, error) {
@@ -450,6 +583,7 @@ func (q *Queries) GetCollection(ctx context.Context, id int64) (PimCollection, e
 		&i.PublishToken,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TaskSections,
 	)
 	return i, err
 }
@@ -831,6 +965,22 @@ func (q *Queries) ListObjects(ctx context.Context, collectionID int64) ([]PimObj
 	return items, nil
 }
 
+const lockTaskPrefs = `-- name: LockTaskPrefs :one
+SELECT user_id, inbox_id, inbox_made, default_list FROM task_prefs WHERE user_id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockTaskPrefs(ctx context.Context, userID int64) (TaskPref, error) {
+	row := q.db.QueryRow(ctx, lockTaskPrefs, userID)
+	var i TaskPref
+	err := row.Scan(
+		&i.UserID,
+		&i.InboxID,
+		&i.InboxMade,
+		&i.DefaultList,
+	)
+	return i, err
+}
+
 const moveObject = `-- name: MoveObject :exec
 UPDATE pim_objects SET collection_id = $1, uri = $2, modified_at = now() WHERE id = $3
 `
@@ -1137,7 +1287,7 @@ func (q *Queries) OldestChange(ctx context.Context, collectionID int64) (int64, 
 }
 
 const ownCollections = `-- name: OwnCollections :many
-SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at FROM pim_collections WHERE owner_id = $1 ORDER BY sort_order, id
+SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at, task_sections FROM pim_collections WHERE owner_id = $1 ORDER BY sort_order, id
 `
 
 func (q *Queries) OwnCollections(ctx context.Context, ownerID int64) ([]PimCollection, error) {
@@ -1168,6 +1318,58 @@ func (q *Queries) OwnCollections(ctx context.Context, ownerID int64) ([]PimColle
 			&i.PublishToken,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TaskSections,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const ownTaskListNamed = `-- name: OwnTaskListNamed :many
+SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at, task_sections FROM pim_collections
+WHERE owner_id = $1 AND kind = 'calendar' AND components @> ARRAY['VTODO']::text[] AND lower(name) = lower($2::text)
+ORDER BY id LIMIT 1
+`
+
+type OwnTaskListNamedParams struct {
+	OwnerID int64
+	Name    string
+}
+
+func (q *Queries) OwnTaskListNamed(ctx context.Context, arg OwnTaskListNamedParams) ([]PimCollection, error) {
+	rows, err := q.db.Query(ctx, ownTaskListNamed, arg.OwnerID, arg.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PimCollection{}
+	for rows.Next() {
+		var i PimCollection
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.Kind,
+			&i.Uri,
+			&i.Name,
+			&i.Description,
+			&i.Color,
+			&i.SortOrder,
+			&i.Timezone,
+			&i.Components,
+			&i.SyncToken,
+			&i.SourceUrl,
+			&i.RefreshSeconds,
+			&i.RefreshedAt,
+			&i.RefreshError,
+			&i.PublishToken,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.TaskSections,
 		); err != nil {
 			return nil, err
 		}
@@ -1403,6 +1605,48 @@ func (q *Queries) SetRefreshResult(ctx context.Context, arg SetRefreshResultPara
 	return err
 }
 
+const setTaskDefaultList = `-- name: SetTaskDefaultList :exec
+UPDATE task_prefs SET default_list = $1 WHERE user_id = $2
+`
+
+type SetTaskDefaultListParams struct {
+	DefaultList *int64
+	UserID      int64
+}
+
+func (q *Queries) SetTaskDefaultList(ctx context.Context, arg SetTaskDefaultListParams) error {
+	_, err := q.db.Exec(ctx, setTaskDefaultList, arg.DefaultList, arg.UserID)
+	return err
+}
+
+const setTaskInbox = `-- name: SetTaskInbox :exec
+UPDATE task_prefs SET inbox_id = $1, inbox_made = true WHERE user_id = $2
+`
+
+type SetTaskInboxParams struct {
+	InboxID *int64
+	UserID  int64
+}
+
+func (q *Queries) SetTaskInbox(ctx context.Context, arg SetTaskInboxParams) error {
+	_, err := q.db.Exec(ctx, setTaskInbox, arg.InboxID, arg.UserID)
+	return err
+}
+
+const setTaskSections = `-- name: SetTaskSections :exec
+UPDATE pim_collections SET task_sections = $1::text[] WHERE id = $2
+`
+
+type SetTaskSectionsParams struct {
+	Sections []string
+	ID       int64
+}
+
+func (q *Queries) SetTaskSections(ctx context.Context, arg SetTaskSectionsParams) error {
+	_, err := q.db.Exec(ctx, setTaskSections, arg.Sections, arg.ID)
+	return err
+}
+
 const setUserTimezone = `-- name: SetUserTimezone :exec
 UPDATE users SET timezone = $2 WHERE id = $1
 `
@@ -1445,7 +1689,7 @@ func (q *Queries) ShareAccess(ctx context.Context, arg ShareAccessParams) (Share
 }
 
 const sharedCollections = `-- name: SharedCollections :many
-SELECT c.id, c.owner_id, c.kind, c.uri, c.name, c.description, c.color, c.sort_order, c.timezone, c.components, c.sync_token, c.source_url, c.refresh_seconds, c.refreshed_at, c.refresh_error, c.publish_token, c.created_at, c.updated_at, u.username AS owner_name, bool_or(s.writable)::boolean AS writable
+SELECT c.id, c.owner_id, c.kind, c.uri, c.name, c.description, c.color, c.sort_order, c.timezone, c.components, c.sync_token, c.source_url, c.refresh_seconds, c.refreshed_at, c.refresh_error, c.publish_token, c.created_at, c.updated_at, c.task_sections, u.username AS owner_name, bool_or(s.writable)::boolean AS writable
 FROM pim_shares s
 JOIN pim_collections c ON c.id = s.collection_id
 JOIN users u ON u.id = c.owner_id
@@ -1476,6 +1720,7 @@ type SharedCollectionsRow struct {
 	PublishToken   *string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	TaskSections   []string
 	OwnerName      string
 	Writable       bool
 }
@@ -1510,6 +1755,7 @@ func (q *Queries) SharedCollections(ctx context.Context, userID int64) ([]Shared
 			&i.PublishToken,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TaskSections,
 			&i.OwnerName,
 			&i.Writable,
 		); err != nil {
@@ -1521,6 +1767,22 @@ func (q *Queries) SharedCollections(ctx context.Context, userID int64) ([]Shared
 		return nil, err
 	}
 	return items, nil
+}
+
+const taskPrefs = `-- name: TaskPrefs :one
+SELECT user_id, inbox_id, inbox_made, default_list FROM task_prefs WHERE user_id = $1
+`
+
+func (q *Queries) TaskPrefs(ctx context.Context, userID int64) (TaskPref, error) {
+	row := q.db.QueryRow(ctx, taskPrefs, userID)
+	var i TaskPref
+	err := row.Scan(
+		&i.UserID,
+		&i.InboxID,
+		&i.InboxMade,
+		&i.DefaultList,
+	)
+	return i, err
 }
 
 const trimChanges = `-- name: TrimChanges :execrows
@@ -1543,7 +1805,7 @@ const updateCollection = `-- name: UpdateCollection :one
 UPDATE pim_collections SET name = $1, description = $2, color = $3, sort_order = $4,
     timezone = $5, components = $6::text[], source_url = $7, refresh_seconds = $8, updated_at = now()
 WHERE id = $9
-RETURNING id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at
+RETURNING id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at, task_sections
 `
 
 type UpdateCollectionParams struct {
@@ -1590,6 +1852,7 @@ func (q *Queries) UpdateCollection(ctx context.Context, arg UpdateCollectionPara
 		&i.PublishToken,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TaskSections,
 	)
 	return i, err
 }
@@ -1697,6 +1960,41 @@ func (q *Queries) UserByEmail(ctx context.Context, lower string) (UserByEmailRow
 		&i.Email,
 	)
 	return i, err
+}
+
+const usersByNativeMailbox = `-- name: UsersByNativeMailbox :many
+SELECT u.id, m.username::text AS stored FROM mail_accounts m JOIN users u ON u.id = m.user_id
+WHERE m.native AND lower(m.username) = lower($1::text) AND u.kind = 'user' AND u.disabled_at IS NULL
+`
+
+type UsersByNativeMailboxRow struct {
+	ID     int64
+	Stored string
+}
+
+// The people whose own (native) Hearth Mail mailbox has this address,
+// for scheduling: an invitation to it is theirs, and their events'
+// organizer is it (pim.User.Mailbox). More than one row is a mistake in
+// the setup, and then the address is nobody's (as for the mail channel).
+// The index mail_accounts_native_address finds it.
+func (q *Queries) UsersByNativeMailbox(ctx context.Context, address string) ([]UsersByNativeMailboxRow, error) {
+	rows, err := q.db.Query(ctx, usersByNativeMailbox, address)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UsersByNativeMailboxRow{}
+	for rows.Next() {
+		var i UsersByNativeMailboxRow
+		if err := rows.Scan(&i.ID, &i.Stored); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const usersWithAccess = `-- name: UsersWithAccess :many

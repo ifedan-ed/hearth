@@ -47,6 +47,23 @@ WHERE id = $1 RETURNING *;
 -- name: DeleteShare :exec
 DELETE FROM shares WHERE id = $1;
 
+-- What these people shared on of an entry, or of anything in it, that is
+-- not in their own files: made on the strength of a share that reached
+-- them. Judged again when that share goes or narrows (shares derived.go).
+-- By the makers' index (shares_owner): a person's own shares are few.
+-- name: ResharesUnder :many
+SELECT s.id, s.owner_id, s.file_id, s.share_type, s.permissions, e.path AS item_path, e.is_dir
+FROM shares s
+JOIN fs_entries e ON e.id = s.file_id
+WHERE s.owner_id = ANY(sqlc.arg(makers)::bigint[])
+  AND e.storage_key = sqlc.arg(storage_key)::text
+  AND (sqlc.arg(path)::text = '' OR e.path = sqlc.arg(path)::text OR starts_with(e.path, sqlc.arg(path)::text || '/'))
+  AND e.storage_key <> 'home:' || s.owner_id::text
+ORDER BY s.id;
+
+-- name: SetSharePermissions :exec
+UPDATE shares SET permissions = $2 WHERE id = $1;
+
 -- Counts one full download; refuses (no row) once the limit is reached.
 -- name: CountDownload :one
 UPDATE shares SET download_count = download_count + 1
@@ -78,10 +95,13 @@ SELECT EXISTS (SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2);
 
 -- ---------------------------------------------------- federated (OCM) --
 
+-- An offer already there is left exactly as it is (no row comes back):
+-- the post that brings an offer is not signed in, so it must never
+-- change the name or the secret of a share somebody may have accepted.
 -- name: CreateRemoteShare :one
 INSERT INTO remote_shares (user_id, remote_url, remote_share_id, owner, sender, name, resource_type, secret_enc, permissions)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-ON CONFLICT (remote_url, remote_share_id, user_id) DO UPDATE SET name = EXCLUDED.name, secret_enc = EXCLUDED.secret_enc
+ON CONFLICT (remote_url, remote_share_id, user_id) DO NOTHING
 RETURNING *;
 
 -- name: GetRemoteShare :one
@@ -126,3 +146,15 @@ ORDER BY length(e.path), s.id;
 -- name: MembershipsOf :many
 SELECT 'group'::text AS kind, gm.group_id AS id FROM group_members gm WHERE gm.user_id = sqlc.arg(user_id)::bigint
 UNION ALL SELECT 'team'::text, tm.team_id FROM team_members tm WHERE tm.user_id = sqlc.arg(user_id)::bigint;
+
+-- ------------------------------------------------------ share settings --
+
+-- Whether a person adds received shares to their files by hand (Files'
+-- Shared, Add to My files) instead of having them placed at once. No
+-- row: placed at once.
+-- name: ShareAddManually :one
+SELECT coalesce((SELECT add_manually FROM share_prefs WHERE user_id = $1), false)::boolean;
+
+-- name: SetShareAddManually :exec
+INSERT INTO share_prefs (user_id, add_manually) VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET add_manually = EXCLUDED.add_manually;

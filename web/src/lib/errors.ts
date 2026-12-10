@@ -5,7 +5,8 @@ import { csrfToken } from '../api/client'
 
 let sent = 0
 
-function report(message: string, stack?: string) {
+// report sends one error; the shell's Guard reports what it caught with it.
+export function report(message: string, stack?: string) {
   if (sent++ > 10) return // one broken page must not flood
   const body = JSON.stringify({ message: message.slice(0, 1000), stack: stack?.slice(0, 8000), path: location.pathname })
   // keepalive: the report still goes if the page is closing. The CSRF token

@@ -1,6 +1,6 @@
 /* Notes: the navigation (notebooks and their sections, OneNote's coloured
-   tabs as dots), the section's pages (a 300 px column, as Nextcloud
-   Notes' list) and the open page on a white sheet. Below 1024 px the
+   tabs as dots), the section's pages (a 300 px
+   column) and the open page on a white sheet. Below 1024 px the
    list and the page take turns.
 
    The page's own layout follows the room the page has (container
@@ -42,7 +42,13 @@
 .note-where { color: var(--muted); font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .note-status { font-size: var(--font-size-200); color: var(--muted); white-space: nowrap; }
 .note-viewers { display: flex; gap: 2px; }
-.note-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 4px 8px; background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 2; }
+/* Sticky below the header: the document scrolls with a long page (the
+   frame grows with its content, at every width), and the header stays at
+   the top above everything (shell/header.css, z-index 30). --bar is the
+   header's height with the notch's inset in it, and 0 in the app, whose
+   header is native: at top 0 or --safe-top the toolbar slid under the
+   header and was hidden while a long page was read or edited. */
+.note-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 4px 8px; background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: var(--bar); z-index: 2; }
 .note-toolbar select { min-height: 32px; }
 .note-tool-group { display: inline-flex; align-items: center; gap: 0; padding-left: 6px; border-left: 1px solid var(--border); }
 .note-toolbar .icon-btn.on { background: var(--accent-soft); color: var(--accent-soft-text); }
@@ -95,7 +101,11 @@
 .note-body ul[data-type='taskList'] li > label > input { width: 24px; height: 24px; margin: 0; }
 .note-body ul[data-type='taskList'] li > div { flex: 1; }
 .note-body ul[data-type='taskList'] li[data-checked='true'] > div { color: var(--muted); text-decoration: line-through; }
-.note-body table { border-collapse: collapse; width: 100%; table-layout: fixed; margin: .6em 0; }
+/* A table is as wide as the text, or wider when it has many columns (its
+   min-width is 140 px a column, set on it by the editor): then its box
+   scrolls sideways and the page does not. */
+.note-body .tableWrapper { overflow-x: auto; margin: .6em 0; }
+.note-body table { border-collapse: collapse; width: 100%; table-layout: fixed; margin: 0; }
 .note-body td, .note-body th { border: 1px solid var(--border-dark); padding: 4px 8px; vertical-align: top; }
 .note-body th { background: var(--surface-2); font-weight: 600; text-align: left; }
 .note-body .selectedCell { background: var(--accent-soft); }
@@ -111,26 +121,9 @@
 .note-image-missing { display: inline-block; padding: 6px 10px; border: 1px dashed var(--border-max); border-radius: var(--radius-sm); color: var(--muted); font-size: var(--font-size-300); }
 .note-attachment { display: inline-flex !important; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); color: var(--text) !important; text-decoration: none !important; background: var(--surface-2); }
 
-/* Ink: drawn on the page; the tools above the drawing. */
-/* The frame is an outline, not a border, so the drawing has the column's
-   whole width (a new one is made as wide as the column). */
-.note-ink { margin: .6em 0; outline: 1px dashed transparent; outline-offset: 0; border-radius: var(--radius-sm); position: relative; }
-.note-ink:hover, .note-ink.drawing, .note-ink.selected { outline-color: var(--border-dark); }
-.ink-tools { display: flex; align-items: center; gap: 4px; padding: 2px 4px; opacity: 0; transition: opacity var(--duration-fast); flex-wrap: wrap; }
-.note-ink:hover .ink-tools, .note-ink.drawing .ink-tools, .note-ink:focus-within .ink-tools, .note-ink.selected .ink-tools { opacity: 1; }
-/* Touch screens: a page's menu button and the ink tools always show (no
-   hover to bring them out). */
-@media (hover: none) { .np-more, .ink-tools { opacity: 1; } }
-.ink-btn { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border-dark); background: var(--surface); color: var(--text); border-radius: var(--radius-pill); padding: 2px 10px; min-height: 30px; font: inherit; font-size: var(--font-size-300); cursor: pointer; }
-.ink-btn.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
-.ink-color { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; background: none; padding: 2px; cursor: pointer; }
-.ink-color span { display: block; width: 100%; height: 100%; border-radius: 50%; }
-.ink-color.on { border-color: var(--text); }
-.ink-canvas { display: block; width: 100%; height: auto; touch-action: pan-y pinch-zoom; }
-.note-ink.drawing .ink-canvas { touch-action: none; cursor: crosshair; background: repeating-linear-gradient(to bottom, transparent 0 31px, color-mix(in srgb, var(--border) 70%, transparent) 31px 32px); }
-.ink-loading { position: absolute; inset: 0; display: grid; place-items: center; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .ink-canvas path[fill='#1d1d1f'] { fill: #e6e6e6; } } /* raw: the default ink drawn light on a dark page */
-:root[data-theme^='dark'] .ink-canvas path[fill='#1d1d1f'] { fill: #e6e6e6; } /* raw: as above */
+/* Touch screens: a page's menu button always shows (no hover to bring
+   it out). */
+@media (hover: none) { .np-more { opacity: 1; } }
 
 /* Sketches: the picture, with Edit below it. */
 .note-sketch { margin: .6em 0; }
@@ -167,5 +160,16 @@
   .note-toolbar { flex-wrap: nowrap; overflow-x: auto; }
   .note-tool-group { flex: none; }
 }
-@media (min-width: 1024px) { .note-back, .note-navtoggle { display: none; } }
+@media (min-width: 1024px) {
+  .note-back, .note-navtoggle { display: none; }
+  /* The section's pages stay beside the page as the navigation does
+     (styles.css, .app-navigation): a long page scrolls the document (the
+     frame grows with it, which the toolbar's sticking and the page's
+     speed work rely on), and the list scrolled away with it, leaving an
+     empty column. Stuck at the header's foot, a window high, with
+     .notes-pages scrolling inside it; flex-start so the row does not
+     stretch it to the page's height. Phones are untouched: there the
+     list and the page take turns. */
+  .notes-list { position: sticky; top: var(--bar); height: var(--frame-h); align-self: flex-start; }
+}
 .note-body p.is-editor-empty:has(.dictate-interim)::before { content: none; }

@@ -14,9 +14,6 @@ SELECT * FROM photo_libraries WHERE user_id = $1;
 -- name: PhotoLibraryVersion :one
 SELECT version FROM photo_libraries WHERE user_id = $1;
 
--- name: SetPhotoSwitches :exec
-UPDATE photo_libraries SET faces = $2, places = $3 WHERE user_id = $1;
-
 -- Whether a person uses Photos: a library already, or a folder called
 -- Photos at the top of their own files.
 -- name: UsesPhotos :one
@@ -42,16 +39,68 @@ DELETE FROM photo_sources WHERE id = $1 AND user_id = $2 AND kind = 'folder';
 -- name: SetPhotoSourcePlace :exec
 UPDATE photo_sources SET storage_key = $2, root = $3, state = $4 WHERE id = $1;
 
+-- A scan that read its storage: the source is answering again.
 -- name: MarkPhotoSourceScanned :exec
-UPDATE photo_sources SET scanned_at = now() WHERE id = $1;
+UPDATE photo_sources SET scanned_at = now(), state = CASE WHEN state = 'offline' THEN 'ok' ELSE state END WHERE id = $1;
 
--- name: AllPhotoSources :many
-SELECT * FROM photo_sources WHERE state = 'ok' ORDER BY id;
+-- A scan whose storage did not answer.
+-- name: MarkPhotoSourceOffline :exec
+UPDATE photo_sources SET state = 'offline' WHERE id = $1 AND state = 'ok';
+
+-- ---------------------------------------------------------------- mounts --
+
+-- The external and network mounts a person shows in their timeline.
+-- name: PhotoMountsIncluded :many
+SELECT storage_key FROM photo_mounts WHERE user_id = $1;
+
+-- name: IncludePhotoMount :exec
+INSERT INTO photo_mounts (user_id, storage_key) VALUES ($1, $2) ON CONFLICT DO NOTHING;
+
+-- name: ExcludePhotoMount :exec
+DELETE FROM photo_mounts WHERE user_id = $1 AND storage_key = $2;
+
+-- A mount left out again: its sources go, and their items with them.
+-- name: DeletePhotoSourcesIn :execrows
+DELETE FROM photo_sources WHERE user_id = $1 AND storage_key = $2 AND kind = 'folder';
+
+-- --------------------------------------------------------------- catch-up --
+
+-- The storages the catch-up follows: those some source shows.
+-- name: PhotoCatchupStorages :many
+SELECT DISTINCT s.storage_key, coalesce(c.seq, 0)::bigint AS seq FROM photo_sources s
+LEFT JOIN photo_catchup c ON c.storage_key = s.storage_key
+WHERE s.state <> 'missing';
+
+-- Media files of a storage changed after a change number, in order: the
+-- catch-up's next step (fs_entries_feed). Those whose asset is current
+-- are skipped by the sync they get.
+-- name: PhotoCatchupChanged :many
+SELECT id, change_seq FROM fs_entries
+WHERE storage_key = $1 AND change_seq > $2 AND NOT is_dir AND mime = ANY(sqlc.arg(mimes)::text[])
+ORDER BY change_seq LIMIT sqlc.arg(max)::int;
+
+-- Of those, the ones the index does not have as they are now: no asset
+-- of this version, and no meta stage waiting (a write through Hearth
+-- placed it already and queued it).
+-- name: PhotoCatchupStale :many
+SELECT e.id FROM fs_entries e
+WHERE e.id = ANY(sqlc.arg(ids)::bigint[])
+  AND NOT EXISTS (SELECT 1 FROM photo_assets a WHERE a.file_id = e.id AND a.etag = e.etag)
+  AND NOT EXISTS (SELECT 1 FROM photo_stages st WHERE st.file_id = e.id AND st.stage = 'meta' AND st.state = 'waiting');
+
+-- The newest change number of a storage (where a new storage's catch-up
+-- starts: what came before is the first index's).
+-- name: PhotoCatchupHead :one
+SELECT coalesce(max(change_seq), 0)::bigint FROM fs_entries WHERE storage_key = $1;
+
+-- name: SetPhotoCatchup :exec
+INSERT INTO photo_catchup (storage_key, seq) VALUES ($1, $2)
+ON CONFLICT (storage_key) DO UPDATE SET seq = greatest(photo_catchup.seq, EXCLUDED.seq);
 
 -- Sources whose storage holds a path: the people a change there concerns.
 -- name: PhotoSourcesCovering :many
 SELECT * FROM photo_sources
-WHERE storage_key = $1 AND state = 'ok'
+WHERE storage_key = $1 AND state <> 'missing'
   AND (root = '' OR sqlc.arg(path)::text = root OR left(sqlc.arg(path)::text, length(root) + 1) = root || '/'
        OR left(root, length(sqlc.arg(path)::text) + 1) = sqlc.arg(path)::text || '/' OR sqlc.arg(path)::text = '');
 
@@ -120,6 +169,19 @@ UPDATE photo_assets SET etag = $2, kind = $3, mime = $4, sha256 = $5, sha1 = $6,
     duration_ms = $14, camera_make = $15, camera_model = $16, lens = $17, exif = $18, latitude = $19, longitude = $20,
     altitude = $21, live_id = $22, raw_preview_offset = $23, raw_preview_length = $24, indexed_at = now()
 WHERE file_id = $1;
+
+-- What a file's headers say, read when it is written (header.go): its
+-- date and size at once, before the meta stage reads the rest. A date an
+-- import or a person set (import, manual) stays.
+-- name: SavePhotoHeader :exec
+INSERT INTO photo_assets (file_id, kind, mime, taken_at, taken_local, tz_offset, date_source, width, height, orientation, duration_ms)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+ON CONFLICT (file_id) DO UPDATE SET kind = EXCLUDED.kind, mime = EXCLUDED.mime, width = EXCLUDED.width, height = EXCLUDED.height,
+    orientation = EXCLUDED.orientation, duration_ms = EXCLUDED.duration_ms,
+    taken_at = CASE WHEN photo_assets.date_source IN ('import', 'manual') THEN photo_assets.taken_at ELSE EXCLUDED.taken_at END,
+    taken_local = CASE WHEN photo_assets.date_source IN ('import', 'manual') THEN photo_assets.taken_local ELSE EXCLUDED.taken_local END,
+    tz_offset = CASE WHEN photo_assets.date_source IN ('import', 'manual') THEN photo_assets.tz_offset ELSE EXCLUDED.tz_offset END,
+    date_source = CASE WHEN photo_assets.date_source IN ('import', 'manual') THEN photo_assets.date_source ELSE EXCLUDED.date_source END;
 
 -- Copy what the timeline orders by into everyone's items.
 -- name: SyncPhotoItems :exec
@@ -254,34 +316,21 @@ JOIN fs_entries e ON e.storage_key = 'trash:' || t.id::text AND e.path = ''
 JOIN photo_assets a ON a.file_id = e.id
 WHERE t.id = ANY(sqlc.arg(ids)::bigint[]);
 
--- --------------------------------------------------------------- imports --
-
--- What an import says of a file, laid over what the file says
--- (photo_import_assets, internal/photoimport): its date with its zone
--- (unless the person corrected the date in Hearth), its place where it
--- has one, its description and rating. Run after the meta stage and by
--- the importer, so either order ends the same.
--- name: ApplyPhotoImport :many
-UPDATE photo_assets a SET
-    taken_at = CASE WHEN f.taken_at IS NOT NULL AND a.date_source <> 'manual' THEN f.taken_at ELSE a.taken_at END,
-    taken_local = CASE WHEN f.taken_at IS NOT NULL AND a.date_source <> 'manual' THEN f.taken_local ELSE a.taken_local END,
-    tz_offset = CASE WHEN f.taken_at IS NOT NULL AND a.date_source <> 'manual' THEN f.tz_offset ELSE a.tz_offset END,
-    date_source = CASE WHEN f.taken_at IS NOT NULL AND a.date_source <> 'manual' THEN 'import' ELSE a.date_source END,
-    latitude = coalesce(f.latitude, a.latitude),
-    longitude = coalesce(f.longitude, a.longitude),
-    description = f.description,
-    rating = f.rating
-FROM photo_import_assets f
-WHERE f.file_id = a.file_id AND a.file_id = ANY(sqlc.arg(ids)::bigint[])
-RETURNING a.file_id;
-
--- A Live Photo the source paired: the video under its still, whether the
--- files carry Apple's identifier or not. Either half may be the one just
--- indexed.
--- name: LinkImportedLive :many
-UPDATE photo_assets v SET parent_id = f.file_id, role = 'live'
-FROM photo_import_assets f
-WHERE f.live_video = v.file_id AND (f.file_id = ANY(sqlc.arg(ids)::bigint[]) OR f.live_video = ANY(sqlc.arg(ids)::bigint[]))
-  AND EXISTS (SELECT 1 FROM photo_assets s WHERE s.file_id = f.file_id)
-  AND v.parent_id IS DISTINCT FROM f.file_id
-RETURNING v.file_id;
+-- name: PhotoSpineIn :many
+-- Files' Timeline view of one folder: a view of the timeline narrowed to
+-- the areas the folder shows (keys and paths in pairs: a storage, and the
+-- folder or file of it; path '' is all of it), as listing shows them.
+SELECT i.file_id, (i.taken_local::date - date '1970-01-01')::int AS day, i.shape FROM photo_items i
+JOIN fs_entries e ON e.id = i.file_id
+WHERE i.user_id = sqlc.arg(user_id)::bigint AND i.shown
+  AND i.source_id = ANY(sqlc.arg(sources)::bigint[])
+  AND CASE sqlc.arg(view)::text
+        WHEN 'hidden' THEN i.hidden
+        WHEN 'archive' THEN i.archived AND NOT i.hidden
+        WHEN 'favourites' THEN NOT i.hidden AND EXISTS (SELECT 1 FROM favourites f WHERE f.user_id = i.user_id AND f.file_id = i.file_id)
+        WHEN 'videos' THEN i.video AND NOT i.archived AND NOT i.hidden
+        ELSE NOT i.archived AND NOT i.hidden END
+  AND EXISTS (SELECT 1 FROM unnest(sqlc.arg(keys)::text[]) WITH ORDINALITY AS a(k, n)
+              JOIN unnest(sqlc.arg(paths)::text[]) WITH ORDINALITY AS b(p, n) USING (n)
+              WHERE e.storage_key = a.k AND (b.p = '' OR e.path = b.p OR starts_with(e.path, b.p || '/')))
+ORDER BY i.taken_local DESC, i.file_id DESC;

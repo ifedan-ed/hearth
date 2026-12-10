@@ -37,7 +37,7 @@ async function person(baseURL: string, name: string, layout: Layout) {
   const o = await api(baseURL, name + 'o', password)
   const sh = await o.call('POST', '/shares', { path: '/Minutes.txt', type: 'user', withId: u.id, permissions: 1 })
   await o.dispose()
-  // Added to her files (step S6), so it is among her recent files too.
+  // In her files (placed at once; settled here), so among her recent files too.
   await placeShare(baseURL, name, sh.id)
 }
 
@@ -58,6 +58,36 @@ async function open(page: Page, name: string) {
 
 const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 const noSidewaysScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+
+// Notes keeps its pages as files under /Notebooks, but they are Notes'
+// own: Home's Recent (and Files' Recent and the apps', which read the
+// same list) leave them out, and Home's Notes section lists them.
+test('Recent leaves note pages to Notes', async ({ page, baseURL }, info) => {
+  const name = unique(info, 'hn')
+  await makeUser(baseURL!, name, { displayName: 'Nell Page' })
+  await putFile(baseURL!, name, password, '/Plan.txt', 'the plan')
+  const a = await api(baseURL!, name, password)
+  const nb = await a.call('POST', '/notes/notebooks', { name: 'Garden' })
+  // Written after Plan.txt, so they would be the newest files.
+  for (const title of ['Quince jelly', 'Pruning roses']) await a.call('POST', `/notes/sections/${nb.sections[0].id}/pages`, { title })
+  await a.call('PUT', '/me/theming', { ...(await a.call('GET', '/me/theming')), homeLayout: 'files' })
+  const listed = await a.call('GET', '/files/recent')
+  expect((listed.items as { path: string }[]).map((i) => i.path)).toEqual(['/Plan.txt'])
+  await a.dispose()
+
+  await open(page, name)
+  const recent = region(page, 'Recent')
+  await expect(recent.getByRole('link', { name: /Plan\.txt/ })).toBeVisible()
+  await expect(recent.getByText(/Quince jelly|Pruning roses|_notebook/)).toHaveCount(0)
+  await expect(region(page, 'Notes').getByRole('link', { name: /Quince jelly/ })).toBeVisible()
+  await noSidewaysScroll(page)
+  await shot(page, info, 'home-recent-no-notes')
+
+  await page.goto('/files/recent')
+  await expect(page.getByText('Plan.txt').first()).toBeVisible()
+  await expect(page.getByText(/Quince jelly|Pruning roses|_notebook/)).toHaveCount(0)
+  await shot(page, info, 'files-recent-no-notes')
+})
 
 test('Files first: recent files with who did what, the day, storage; no request for its data', async ({ page, baseURL }, info) => {
   const name = unique(info, 'hf')
@@ -137,7 +167,9 @@ test('Overview: figures and panels; the same page is Settings, Account', async (
   await noSidewaysScroll(page)
   await shot(page, info, 'home-overview')
 
-  await expect(page.getByRole('button', { name: 'Upload' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Upload', exact: true })).toBeVisible()
+  // Where uploads go, beside Upload (a press changes it).
+  await expect(page.getByRole('button', { name: 'Upload folder: Files' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Customize' })).toBeVisible()
 
   // Settings, Account is the same component with the same sections, but
@@ -148,7 +180,7 @@ test('Overview: figures and panels; the same page is Settings, Account', async (
   await expect(page.getByRole('heading', { level: 1, name: 'Account' })).toBeVisible()
   await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toHaveCount(0)
   await expect(region(page, 'Storage')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Upload' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Upload/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Customize' })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Devices' })).toHaveCount(0)
   const figure = page.locator('.hmb-stats > div', { hasText: 'Devices signed in' })

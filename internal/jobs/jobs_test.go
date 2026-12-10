@@ -154,3 +154,28 @@ func TestKeyedAndRecurring(t *testing.T) {
 		t.Fatalf("snooze ran %d times, recurring %d times", got%100, got/100)
 	}
 }
+
+// A waiting keyed job is taken back by its exact key with what it
+// carried, once; a key that only starts the same takes nothing.
+func TestTakeWaiting(t *testing.T) {
+	pool := testenv.Postgres(t)
+	ctx := context.Background()
+	r := jobs.New(pool, slog.Default(), 2)
+	r.Register(jobs.Kind{Name: "test.later", Handler: func(context.Context, json.RawMessage) error { return nil }})
+	if _, err := r.Enqueue(ctx, "test.later", "decline:7:uid-1", map[string]string{"data": "copy"}, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := r.TakeWaiting(ctx, "test.later", "decline:7:uid"); err != nil || ok {
+		t.Fatalf("a key's prefix took the job: %v %v", ok, err)
+	}
+	p, ok, err := r.TakeWaiting(ctx, "test.later", "decline:7:uid-1")
+	if err != nil || !ok || string(p) != `{"data": "copy"}` && string(p) != `{"data":"copy"}` {
+		t.Fatalf("taken: %s %v %v", p, ok, err)
+	}
+	if _, ok, err := r.TakeWaiting(ctx, "test.later", "decline:7:uid-1"); err != nil || ok {
+		t.Fatalf("taken twice: %v %v", ok, err)
+	}
+	if _, counts, _ := r.List(ctx, "pending", 10); counts["pending"] != 0 {
+		t.Fatalf("left waiting: %v", counts)
+	}
+}

@@ -147,7 +147,9 @@ test('sign a PDF yourself, verify it, the Files tab', async ({ page, baseURL }, 
   const bar = page.locator('.sign-self-bar')
   if (phone) {
     await expect(page.getByRole('button', { name: 'Back' })).toBeVisible()
-    await expect(page.getByText('Tap to place')).toBeVisible()
+    await expect(bar.getByText('Not placed')).toBeVisible()
+    // On a touch screen the signature's ghost stands on the first page.
+    await expect(page.getByTestId('page-1').locator('.sign-ghost')).toBeVisible()
     const view = page.viewportSize()!
     const first = (await page.getByTestId('page-1').boundingBox())!
     expect(first.y, 'the document comes first').toBeLessThan(view.height / 3)
@@ -162,9 +164,28 @@ test('sign a PDF yourself, verify it, the Files tab', async ({ page, baseURL }, 
   }
   await page.getByRole('button', { name: 'New signature' }).click()
   await draw(page)
-  await page.getByRole('dialog', { name: 'Add a signature' }).getByRole('button', { name: 'Use this' }).click()
+  const adding = page.getByRole('dialog', { name: 'Add a signature' })
+  await adding.getByRole('button', { name: 'Use this' }).click()
+  // The dialog closes once the signature is saved (a request): until then
+  // it is modal and takes the pointer, so a hover sent before would never
+  // reach the page (the ghost below was missing on a slow run).
+  await expect(adding).toBeHidden()
   if (phone) await page.getByRole('complementary', { name: 'Signing' }).getByRole('button', { name: 'Close' }).click()
+  // No sentence says where to press (AGENTS.md, "Screen text"): the
+  // signature's ghost follows the pointer, centred on it, as a press will
+  // place it.
+  await expect(page.getByText(/where your signature goes|to place/i)).toHaveCount(0)
+  if (!phone) {
+    const pg = (await page.getByTestId('page-1').boundingBox())!
+    await page.mouse.move(pg.x + pg.width * 0.5, pg.y + pg.height * 0.5)
+    const ghost = page.getByTestId('page-1').locator('.sign-ghost')
+    await expect(ghost).toBeVisible()
+    const g = (await ghost.boundingBox())!
+    expect(Math.abs(g.x + g.width / 2 - (pg.x + pg.width * 0.5))).toBeLessThan(3)
+    await look('sg-desktop-ghost')
+  }
   await clickPage(page, 1, 0.65, 0.6)
+  await expect(page.locator('.sign-ghost')).toHaveCount(0)
   await expect(page.getByRole('img', { name: 'Your signature here' })).toBeVisible()
   // The placed box is dragged where it goes and sized from its corner in
   // its own shape (Maintainer, 2026-11-27: it could only be moved by a click).
@@ -295,4 +316,50 @@ test('a request to two signers', async ({ page, baseURL, browser }, info) => {
   // authority, which Hearth does not trust, so it is intact but unknown.
   await expect(page.getByText('Valid', { exact: true })).toHaveCount(2, { timeout: 30_000 })
   await shot(page, info, 'sg16-verify-request')
+})
+
+// A request's text field with rules (internal/fieldrules): the sender
+// names it and chooses its content in Request signatures; the signer sees
+// a wrong answer named under the field and cannot sign until it is right.
+test('a request\'s text field with rules', async ({ page, baseURL, browser }, info) => {
+  const owner = unique(info, 'rul')
+  await makeUser(baseURL!, owner)
+  const id = await putPDF(baseURL!, owner, '/Order.pdf')
+  await signIn(page, owner, password)
+  await signedIn(page)
+  await page.goto(`/pdf/signing/new?file=${id}`)
+  await expect(page.getByRole('heading', { name: 'Request signatures: Order.pdf' })).toBeVisible()
+  await page.getByLabel('Name', { exact: true }).fill('Carol Outside')
+  await page.getByLabel('Email').fill('carol@example.org')
+  await page.getByLabel('Identity check for signer 1').selectOption('link')
+  await clickPage(page, 1, 0.3, 0.8)
+  await page.getByLabel('Field', { exact: true }).selectOption('text')
+  await clickPage(page, 1, 0.3, 0.6)
+  await page.locator('.sign-box:not(.sign-ghost)', { hasText: 'Text' }).first().click()
+  const picked = page.getByLabel('Selected field')
+  await picked.getByLabel('Name').fill('Email address')
+  await picked.getByLabel('Content').selectOption('email')
+  await expect(page.getByText(/Click on the page/)).toHaveCount(0)
+  await shot(page, info, 'sg30-request-rules')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByRole('heading', { name: 'Signers' })).toBeVisible({ timeout: 30_000 })
+  const link = await page.getByLabel('Signing link for Carol Outside').textContent()
+
+  const outside = await browser.newContext({ viewport: page.viewportSize()! })
+  const cp = await outside.newPage()
+  await cp.goto(link!)
+  await cp.getByRole('button', { name: 'Agree' }).click()
+  await cp.getByRole('tab', { name: 'Type' }).click()
+  await cp.getByLabel('Your name').fill('Carol Outside')
+  await cp.getByRole('button', { name: 'Use this' }).click()
+  await cp.getByLabel('Email address').fill('carol at example')
+  await expect(cp.getByText('Enter an email address, such as name@example.com.')).toBeVisible()
+  const signNow = cp.getByRole('button', { name: 'Sign', exact: true }).filter({ visible: true }).first()
+  await expect(signNow).toBeDisabled()
+  await shot(cp, info, 'sg31-signer-rule')
+  await cp.getByLabel('Email address').fill('carol@example.org')
+  await expect(signNow).toBeEnabled()
+  await signButton(cp).click()
+  await expect(cp.getByText('Everyone has signed.')).toBeVisible({ timeout: 90_000 })
+  await outside.close()
 })

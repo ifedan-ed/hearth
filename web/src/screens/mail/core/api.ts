@@ -35,6 +35,13 @@ export interface AccountInfo {
   colour: string
   /** The person's own Hearth Mail address (only an admin removes it). */
   native: boolean
+  /**
+   * A mailbox of the organisation's mail server assigned to the person,
+   * connected by Hearth itself: hidden, never removed, by them.
+   */
+  owned?: boolean
+  /** Taken out of the lists by the person; it stays connected. */
+  hidden?: boolean
 }
 
 export interface IMAPSettings {
@@ -68,6 +75,8 @@ export interface MailBoot {
   microsoft: boolean
   /** Servers without TLS may be added (test setups only). */
   plain: boolean
+  /** Group mailboxes are shown (MAIL_GROUP_MAILBOXES). */
+  groupMailboxes?: boolean
   signatures: Signature[]
   composeFont: string
   composeSize: number
@@ -108,6 +117,10 @@ export async function addIMAP(imap: IMAPSettings, password: string): Promise<Acc
 }
 
 export const removeAccount = (id: string) => api('DELETE', `/mail/accounts/${id}`)
+/** Take a mailbox out of the person's lists, or put it back. */
+export const setHidden = (id: string | number, hidden: boolean) => api('PATCH', `/mail/accounts/${id}`, { hidden })
+/** The person's own order of their mailboxes: every id, once. */
+export const orderAccounts = (ids: number[]) => api('PUT', '/mail/accounts/order', { ids })
 export const setAccountColour = async (id: string, colour: string) => (await api<{ account: AccountInfo }>('PATCH', `/mail/accounts/${id}`, { colour })).account
 
 /** Where the mail server's own sign-in starts (a navigation, not a fetch). */
@@ -124,7 +137,8 @@ export function rememberView(view: string): void {
   void api('PUT', '/mail/prefs/view', { view }).catch(() => undefined)
 }
 
-export interface ContactHit { name: string, email: string }
+/** A suggested recipient: a member, a group, a contact, or an Other contact (someone written to before). */
+export interface ContactHit { name: string, email: string, kind: 'person' | 'group' | 'contact' | 'other' }
 
 export async function searchContacts(q: string): Promise<ContactHit[]> {
   return (await api<{ contacts: ContactHit[] }>('GET', `/mail/contacts?q=${encodeURIComponent(q)}&limit=8`)).contacts
@@ -142,8 +156,12 @@ export async function upsertContact(body: { name: string, email: string, phone?:
 
 export interface UploadedBlob { blobId: string, name: string, type: string, size: number }
 
-/** A Hearth file copied on the server into a blob of the account. */
-export const attachFromFiles = (account: string, path: string) => api<UploadedBlob>('POST', `/mail/accounts/${account}/attach-file`, { path })
+/**
+ * A Hearth file copied on the server into a blob of the account; with
+ * `shared`, of that group mailbox of the account's sign-in (its JMAP
+ * account id; state.ts connOf and sharedOf give both).
+ */
+export const attachFromFiles = (account: string, path: string, shared?: string) => api<UploadedBlob>('POST', `/mail/accounts/${account}/attach-file`, { path, shared })
 
 export interface ShareLink { url: string, name: string, size: number }
 
@@ -153,8 +171,8 @@ export async function uploadTarget(name: string): Promise<string> {
   return (await api<{ path: string }>('POST', '/mail/upload-target', { name })).path
 }
 
-export async function saveToFiles(account: string, blobId: string, name: string, folder: string): Promise<string> {
-  return (await api<{ path: string }>('POST', `/mail/accounts/${account}/save-to-files`, { blobId, name, folder })).path
+export async function saveToFiles(account: string, blobId: string, name: string, folder: string, shared?: string): Promise<string> {
+  return (await api<{ path: string }>('POST', `/mail/accounts/${account}/save-to-files`, { blobId, name, folder, shared })).path
 }
 
 export interface AccountIndexStatus {
@@ -172,6 +190,11 @@ export interface SemanticStatus {
   status?: { accounts: AccountIndexStatus[], model: { name: string, ok: boolean }, qdrant: { ok: boolean }, error: string | null }
   error?: string
 }
+
+/** Which invitations arriving by mail go into Calendar unanswered: from people the person knows, all, or none. */
+export type Invitations = 'known' | 'always' | 'never'
+export const invitations = async () => (await api<{ invitations: Invitations }>('GET', '/mail/prefs/invitations')).invitations
+export const setInvitations = (invitations: Invitations) => api<{ invitations: Invitations }>('PUT', '/mail/prefs/invitations', { invitations })
 
 export const semanticStatus = () => api<SemanticStatus>('GET', '/mail/semantic')
 export const setSemantic = (enabled: boolean) => api<SemanticStatus>('PUT', '/mail/semantic', { enabled })

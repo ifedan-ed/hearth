@@ -2,9 +2,16 @@ package pdfops
 
 // Reading a PDF for what it asks of its reader (internal/pdfdetect): the
 // engine job that gathers the fields, the signatures, each page's text
-// and picture, and the text recognised on scanned pages, handed to
-// pdfdetect.Analyse. The cache, the background job and the API are
-// internal/pdfneeds'; this file only reads.
+// and picture, handed to pdfdetect.Analyse. The cache, the background
+// jobs and the API are internal/pdfneeds'; this file only reads.
+//
+// A scanned page is read through the text Recognise text laid over it
+// (ocr.go), never recognised here: the analysis runs for every PDF
+// uploaded and on first open, and recognition is a heavy job of its own
+// (the engine's ocrs needed 2.1 to 3.2 GB for one page, past a job's
+// memory, 2026-12-05). A scan with no text yet is listed as unread, and
+// Fill & Sign offers Recognise text as a background job
+// (internal/pdfneeds).
 
 import (
 	"bytes"
@@ -15,6 +22,7 @@ import (
 	"fmt"
 	"image/png"
 	"io"
+	"strings"
 	"time"
 
 	"hearth/internal/fault"
@@ -25,24 +33,22 @@ import (
 
 // Bounds of one analysis, so a 2,000-page book or a hostile file costs a
 // known amount. A long document is read at its first and last pages,
-// where forms and signature blocks are; scanned pages are recognised
-// only a few at a time, the last ones first (signature pages close a
-// document), within their own time limit.
+// where forms and signature blocks are.
 const (
 	// detectAllUpTo: documents this long are read whole.
 	detectAllUpTo = 40
 	// detectHead and detectTail are the pages read of a longer one.
 	detectHead = 10
 	detectTail = 30
-	// detectOCRPages is how many scanned pages are recognised.
-	detectOCRPages = 4
-	// detectOCRTime bounds the recognition.
-	detectOCRTime = 2 * time.Minute
 	// darkDrawn and darkScan are the grey levels counted as ink
 	// (pdfdetect.FindRules): a drawn page's thin rules are anti-aliased
 	// to light grey; a scan's paper is itself grey.
 	darkDrawn = 200
 	darkScan  = 140
+	// scanCover is the share of a page one picture must cover for the
+	// page to be a scan (a scanner's or a phone's page; a logo or a
+	// photo on a drawn page covers far less).
+	scanCover = 0.85
 )
 
 // Detection is a PDF's analysis and the SHA-256 of the bytes analysed
@@ -85,7 +91,7 @@ func (s *Service) DetectReader(ctx context.Context, r io.Reader) (Detection, err
 	if err := j.Put("in.pdf", io.TeeReader(r, sum), MaxInput); err != nil {
 		return Detection{}, err
 	}
-	res, err := AnalyseJob(ctx, j, s.engine.OCR())
+	res, err := AnalyseJob(ctx, j)
 	if passwordFault(err) == ErrPassword {
 		// A PDF that needs a password to open asks for nothing anyone
 		// can fill here; it is analysed again once the password is gone
@@ -99,9 +105,11 @@ func (s *Service) DetectReader(ctx context.Context, r io.Reader) (Detection, err
 }
 
 // AnalyseJob analyses in.pdf in the job (the fidelity harness and the
-// corpus test call it on their own files). ocr: scanned pages may be
-// recognised.
-func AnalyseJob(ctx context.Context, j *pdfengine.Job, ocr bool) (pdfdetect.Result, error) {
+// corpus test call it on their own files). It never recognises text: a
+// scanned page is read through the text layer Recognise text laid over
+// it, or listed in Result.Unread when it has none (pdfdetect decides
+// which pages those are, from each page's text and Page.Scan).
+func AnalyseJob(ctx context.Context, j *pdfengine.Job) (pdfdetect.Result, error) {
 	// First the document: its pages and sizes, fields, signatures, XFA.
 	rep, err := run(ctx, j,
 		step("doc_open", map[string]any{"path": "in.pdf"}),
@@ -132,12 +140,14 @@ func AnalyseJob(ctx context.Context, j *pdfengine.Job, ocr bool) (pdfdetect.Resu
 	if in.Signatures, err = readSignatures(rep, 3, in.Fields); err != nil {
 		return pdfdetect.Result{}, err
 	}
-	// Then the pages to read: their text and pictures, in one process.
+	// Then the pages to read: their text, pictures and drawing, in one
+	// process.
 	pages := pagesToRead(in.Pages)
 	steps := []pdfengine.Step{step("doc_open", map[string]any{"path": "in.pdf"})}
 	for _, p := range pages {
 		steps = append(steps,
 			step("text_lines", map[string]any{"doc": 1, "page": p}),
+			step("page_images", map[string]any{"doc": 1, "page": p}),
 			pdfengine.Step{Tool: "page_render", Args: map[string]any{"doc": 1, "page": p, "dpi": pdfdetect.RenderDPI}, Out: fmt.Sprintf("p%d.png", p)})
 	}
 	if rep, err = run(ctx, j, steps...); err != nil {
@@ -145,41 +155,82 @@ func AnalyseJob(ctx context.Context, j *pdfengine.Job, ocr bool) (pdfdetect.Resu
 		// permissions forbid copying it: its fields and signatures are
 		// still what it asks for, without suggestions.
 		var f *fault.Error
-		if errors.As(err, &f) && f.Code == "pdf_failed" {
+		if errors.As(err, &f) && (f.Code == "pdf_failed" || f.Code == codeNotAllowed) {
 			return pdfdetect.Analyse(in), nil
 		}
 		return pdfdetect.Result{}, err
 	}
-	var scanned []int
 	for k, p := range pages {
 		var lines struct {
 			Lines []pdfdetect.Line `json:"lines"`
 		}
-		if err := rep.First(1+2*k, &lines); err != nil {
+		if err := rep.First(1+3*k, &lines); err != nil {
 			return pdfdetect.Result{}, err
 		}
 		pg := pdfdetect.Page{Number: p, Lines: lines.Lines}
 		if p-1 < len(info.Pages) {
 			pg.Width, pg.Height = info.Pages[p-1].Width, info.Pages[p-1].Height
 		}
+		scan, err := scanned(rep, 2+3*k, pg.Width, pg.Height)
+		if err != nil {
+			return pdfdetect.Result{}, err
+		}
+		// A scan's paper is grey: only darker marks are its rules. Its
+		// text, when it has any, is the recognised layer over it.
 		dark := uint8(darkDrawn)
-		if len(lines.Lines) == 0 {
+		if scan || len(lines.Lines) == 0 {
 			dark = darkScan
 		}
+		pg.OCR = scan && len(lines.Lines) > 0
 		ink, err := readRules(j, fmt.Sprintf("p%d.png", p), dark, &pg)
 		if err != nil {
 			return pdfdetect.Result{}, err
 		}
-		// A page with ink but no text is a scan (a blank page is not).
-		if len(lines.Lines) == 0 && ink {
-			scanned = append(scanned, len(in.Analysed))
+		if pg.OCR {
+			// A recognised layer's lines end in a space spanning the gap
+			// to the next word: their boxes end at their ink.
+			for i, l := range pg.Lines {
+				if strings.HasSuffix(l.Text, " ") {
+					pg.Lines[i].Rect = pg.Picture.TrimToInk(l.Rect)
+				}
+			}
 		}
+		// A blank sheet scanned is no scan to recognise.
+		pg.Scan = scan && ink
 		in.Analysed = append(in.Analysed, pg)
 	}
-	if ocr && len(scanned) > 0 {
-		recognise(ctx, j, in.Analysed, scanned)
-	}
 	return pdfdetect.Analyse(in), nil
+}
+
+// scanned says whether page_images' answer (step i) shows a scan: one
+// picture covering nearly the whole page (scanCover).
+func scanned(rep *pdfengine.Report, i int, w, h float64) (bool, error) {
+	var im struct {
+		Images []struct {
+			Rect    [4]float64  `json:"rect"`
+			Visible *[4]float64 `json:"visible_rect"`
+		} `json:"images"`
+	}
+	if err := rep.First(i, &im); err != nil {
+		return false, err
+	}
+	if w <= 0 || h <= 0 {
+		return false, nil
+	}
+	for _, x := range im.Images {
+		r := x.Rect
+		if x.Visible != nil {
+			r = *x.Visible
+		}
+		// Clipped to the page: a scan placed a little larger than the
+		// page still covers it once.
+		cw := min(r[2], w) - max(r[0], 0)
+		ch := min(r[3], h) - max(r[1], 0)
+		if cw > 0 && ch > 0 && cw*ch >= scanCover*w*h {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // pagesToRead are the pages a document of n pages is read at.
@@ -209,46 +260,6 @@ func readRules(j *pdfengine.Job, name string, dark uint8, pg *pdfdetect.Page) (b
 	return pg.Picture.Inked(), nil
 }
 
-// recognise reads the text of scanned pages (at most detectOCRPages, the
-// last first) and puts it on them. One engine process per page: the
-// recognition models take most of a job's memory limit, and three pages
-// in one process went over it. Recognition is a help, not a
-// requirement: a page that fails or runs out of time is left without
-// text, and the analysis goes on.
-func recognise(ctx context.Context, j *pdfengine.Job, pages []pdfdetect.Page, scanned []int) {
-	if len(scanned) > detectOCRPages {
-		scanned = scanned[len(scanned)-detectOCRPages:]
-	}
-	ctx, cancel := context.WithTimeout(ctx, detectOCRTime)
-	defer cancel()
-	for k := len(scanned) - 1; k >= 0 && ctx.Err() == nil; k-- {
-		pg := &pages[scanned[k]]
-		rep, err := run(ctx, j,
-			step("doc_open", map[string]any{"path": "in.pdf"}),
-			step("ocr_words", map[string]any{"doc": 1, "pages": []int{pg.Number}, "skip_text_pages": true}))
-		if err != nil {
-			continue
-		}
-		var out struct {
-			Pages []struct {
-				Words []struct {
-					Text string     `json:"text"`
-					Box  [4]float64 `json:"box"` // x, y, width, height
-				} `json:"words"`
-			} `json:"pages"`
-		}
-		if rep.First(1, &out) != nil || len(out.Pages) == 0 {
-			continue
-		}
-		ws := make([]pdfdetect.Word, 0, len(out.Pages[0].Words))
-		for _, w := range out.Pages[0].Words {
-			ws = append(ws, pdfdetect.Word{Text: w.Text, Rect: pdfdetect.Rect{w.Box[0], w.Box[1], w.Box[0] + w.Box[2], w.Box[1] + w.Box[3]}})
-		}
-		pg.Lines = pdfdetect.LinesFromWords(ws)
-		pg.OCR = true
-	}
-}
-
 // readFields reads form_fields' answer (step i).
 func readFields(rep *pdfengine.Report, i int) ([]pdfdetect.DetectedField, error) {
 	var ff struct {
@@ -260,6 +271,9 @@ func readFields(rep *pdfengine.Report, i int) ([]pdfdetect.DetectedField, error)
 			Required bool            `json:"required"`
 			ReadOnly bool            `json:"read_only"`
 			Value    json.RawMessage `json:"value"`
+			// Picture: a signature field signed by hand, a picture of
+			// the signature drawn in it (sign_field).
+			Picture bool `json:"picture"`
 		} `json:"fields"`
 	}
 	if err := rep.First(i, &ff); err != nil {
@@ -271,7 +285,7 @@ func readFields(rep *pdfengine.Report, i int) ([]pdfdetect.DetectedField, error)
 			continue // not shown on any page: nothing to fill there
 		}
 		out = append(out, pdfdetect.DetectedField{Name: f.Name, Type: f.Type, Page: *f.Page, Box: pdfdetect.Rect(*f.Rect),
-			Required: f.Required, ReadOnly: f.ReadOnly, Filled: filled(f.Value)})
+			Required: f.Required, ReadOnly: f.ReadOnly, Filled: filled(f.Value) || f.Picture})
 	}
 	return out, nil
 }
@@ -308,12 +322,15 @@ func readSignatures(rep *pdfengine.Report, i int, fields []pdfdetect.DetectedFie
 	seen := map[string]bool{}
 	out := []pdfdetect.DetectedSignature{}
 	for _, s := range sl.Signatures {
-		sg := pdfdetect.DetectedSignature{Field: s.Field, Signed: s.Signed}
+		sg := pdfdetect.DetectedSignature{Field: s.Field, Signed: s.Signed, Digital: s.Signed}
 		if s.Signer != nil {
 			sg.Signer = *s.Signer
 		}
 		if f, ok := byName[s.Field]; ok {
 			sg.Page, sg.Box = f.Page, f.Box
+			// Signed by hand in the field (sign_field) is signed too:
+			// nothing is left to ask of the reader there.
+			sg.Signed = sg.Signed || f.Filled
 		} else if s.Page != nil && s.Rect != nil {
 			sg.Page, sg.Box = *s.Page, pdfdetect.Rect(*s.Rect)
 		}

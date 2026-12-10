@@ -1,4 +1,4 @@
-// Deck, as Nextcloud's Deck lays it out inside Hearth's frame: the boards
+// Deck inside Hearth's frame: the boards
 // in the left navigation (Upcoming cards, All boards with each board,
 // Archived boards, Shared with you, Deleted boards with undo), the open
 // board's stacks as columns in the content, and a card's or the board's
@@ -76,7 +76,7 @@ export default function DeckScreen({ path, boot }: ScreenProps) {
   const isList = !boardId
   useUsable(boards !== null || !!error)
   useEffect(() => {
-    if (isList) document.title = 'Deck - Hearth'
+    if (isList) document.title = 'Deck - Hearth Suite'
   }, [isList, path])
 
   const boardMenu = (e: React.MouseEvent, b: Board) => {

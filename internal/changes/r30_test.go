@@ -124,7 +124,7 @@ func TestSOther(t *testing.T) {
 	// table, which it fills now by serving bob) and feed, on the same
 	// database, disk and key.
 	second := files.New(files.Deps{Pool: w.pool, Primary: w.disk, Hub: w.hub, Log: slog.Default(), Locks: files.NewLocks(w.kv)})
-	feed2, err := New(Deps{Pool: w.pool, Files: second, Store: w.disk, Hub: w.hub, MasterKey: w.master, GoneDays: 90, LineageDir: w.lineage, Log: slog.Default()})
+	feed2, err := New(Deps{Pool: w.pool, Files: second, Store: w.disk, Hub: w.hub, MasterKey: w.master, GoneDays: 90, Outside: w.outside(), Log: slog.Default()})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -38,6 +38,8 @@ you run, so the engine and Hearth match.
       # The engine reaches Hearth on the private Docker network.
       ALLOW_PRIVATE_IP_ADDRESS: "true"
       JWT_SECRET: ${OFFICE_JWT_SECRET}
+      # Hearth's own address: the only site that may show the editor.
+      HEARTH_FRAME_ANCESTORS: ${PUBLIC_URL}
     volumes:
       - ./data/office/themes:/var/www/euro-office/documentserver/web-apps/apps/common/main/resources/themes:ro
       - ./data/office/fonts:/usr/share/fonts/truetype/hearth:ro
@@ -52,6 +54,16 @@ you run, so the engine and Hearth match.
       start_period: 120s
     mem_limit: 4g
 ```
+
+`HEARTH_FRAME_ANCESTORS` is Hearth's address as people's browsers see it
+(`PUBLIC_URL`). The engine lets only that site show the editor in a
+frame. When Hearth's address changes, change this with it and start the
+engine again; every browser then fetches the editor once more.
+
+> Warning: Do not add a `Content-Security-Policy` header for the engine
+> in your proxy. Browsers keep the editor's pages for a year with the
+> headers they came with; after an address change they would keep
+> refusing the editor.
 
 The two volumes keep converted documents across engine updates, so a
 document's first open after an update does not wait for a new
@@ -82,12 +94,11 @@ On the Hearth containers, set:
 
 Give the engine its own address through your proxy, such as
 `office.example.org`, with WebSockets passed through (co-editing uses
-them) and framing allowed only by Hearth. With Caddy:
+them). With Caddy:
 
 ```
 office.example.org {
 	encode zstd gzip
-	header Content-Security-Policy "frame-ancestors 'self' https://hearth.example.org"
 	reverse_proxy 127.0.0.1:8085
 }
 ```

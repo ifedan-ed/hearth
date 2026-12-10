@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { api, isPhone, makeUser, nav, openApp, openUserMenu, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 
-const fixture = fileURLToPath(new URL('../../internal/deck/testdata/nextcloud-deck-1.19.json', import.meta.url))
+const fixture = fileURLToPath(new URL('../../internal/deck/testdata/deck-export-1.19.json', import.meta.url))
 
 const stack = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 const titles = (s: Locator) => s.locator('.deck-card-title').allInnerTexts()
@@ -392,7 +392,7 @@ test('deck: sharing with another person, and live changes both ways', async ({ b
   await bs.getByLabel('New comment').pressSequentially('Which colour, @Ann')
   await other.getByRole('listbox', { name: 'Mention' }).getByRole('option', { name: /Ann Owner/ }).click()
   await bs.getByRole('button', { name: 'Post' }).click()
-  await expect(bs.locator('.deck-mention')).toHaveText('@Ann Owner')
+  await expect(bs.locator('.mention')).toHaveText('@Ann Owner')
   await page.getByRole('button', { name: /Notifications/ }).click()
   await expect(page.getByText(/mentioned you on the card/)).toBeVisible()
   await page.keyboard.press('Escape')
@@ -404,7 +404,7 @@ test('deck: sharing with another person, and live changes both ways', async ({ b
   await ctx.close()
 })
 
-test('deck: import a Nextcloud Deck export, export it, duplicate it', async ({ page, baseURL }, info) => {
+test('deck: import a Deck export, export it, duplicate it', async ({ page, baseURL }, info) => {
   const name = unique(info, 'dki')
   await makeUser(baseURL!, name, { displayName: 'Ivy Import' })
   await signIn(page, name, password)
@@ -413,7 +413,7 @@ test('deck: import a Nextcloud Deck export, export it, duplicate it', async ({ p
   const n = await nav(page, 'Boards')
   await n.getByRole('button', { name: 'Import board' }).click()
   const d = page.getByRole('dialog', { name: 'Import board' })
-  await d.getByLabel('Deck export (JSON)').setInputFiles(fixture)
+  await d.getByLabel('Deck boards (JSON export)').setInputFiles(fixture)
   await d.getByRole('button', { name: 'Import' }).click()
   // Bea is not on this server: she is named ("admin" is, the test
   // server's admin, and keeps the board she owned).

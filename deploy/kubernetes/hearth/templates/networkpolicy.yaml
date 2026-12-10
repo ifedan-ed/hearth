@@ -1,0 +1,47 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- range $role := list "web" "jobs" }}
+---
+# In: {{ if eq $role "web" }}the ingress controller and extraIngressFrom (the app port) and {{ end }}Prometheus (metrics).
+# Out: DNS, and the ports in networkPolicy.egressPorts.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "hearth.name" $ }}-{{ $role }}
+  labels:
+    {{- include "hearth.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $role }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "hearth.selector" $ | nindent 6 }}
+      app.kubernetes.io/component: {{ $role }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- if eq $role "web" }}
+    - from:
+        - namespaceSelector:
+            matchLabels: {{- toYaml $.Values.networkPolicy.ingressNamespaceLabels | nindent 14 }}
+        {{- with $.Values.networkPolicy.extraIngressFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      ports: [{port: 8080, protocol: TCP}]
+    {{- if $.Values.mailChannel.enabled }}
+    {{- if not $.Values.mailChannel.from }}{{ fail "mailChannel.from: the mail server's pods (NetworkPolicyPeer entries); the channel is never open to every pod" }}{{ end }}
+    - from: {{- toYaml $.Values.mailChannel.from | nindent 8 }}
+      ports: [{port: {{ $.Values.mailChannel.port }}, protocol: TCP}]
+    {{- end }}
+    {{- end }}
+    - from:
+        - namespaceSelector:
+            matchLabels: {{- toYaml $.Values.networkPolicy.prometheusNamespaceLabels | nindent 14 }}
+      ports: [{port: 9090, protocol: TCP}]
+  egress:
+    - ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    - ports:
+        {{- range $.Values.networkPolicy.egressPorts }}
+        - {port: {{ . }}, protocol: TCP}
+        {{- end }}
+{{- end }}
+{{- end }}

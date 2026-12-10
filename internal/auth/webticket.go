@@ -61,7 +61,7 @@ func webTicketKey(ticket string) string {
 
 // WebTicket makes a ticket for an app session. next is where the web view
 // lands after the exchange when the exchange names none; the caller has
-// checked it is a path of this space (or left it empty).
+// checked it is a path of this site (or left it empty).
 func (s *Service) WebTicket(ctx context.Context, app *session.Session, next string) (string, error) {
 	if app == nil || !app.App || app.State != session.Full {
 		return "", ErrAppOnly

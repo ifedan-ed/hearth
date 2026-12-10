@@ -34,9 +34,13 @@ type Props = {
    *  from ("the space", "its list"); absent for a thing that inherits from
    *  nothing (a space, a person's table). */
   inherit?: { thing: string; from: string }
+  /** The roles offered and their names, when not the three: a scope that
+   *  says who may do one thing (who may answer a form: { read: 'Can
+   *  answer' }) has one role, and then no role to choose. */
+  roles?: Partial<Record<Grant['level'], string>>
 }
 
-export function PermissionsDialog({ open, onClose, title, load, save, inherit }: Props) {
+export function PermissionsDialog({ open, onClose, title, load, save, inherit, roles = roleName }: Props) {
   const [perms, setPerms] = useState<Perms | null>(null)
   const [draft, setDraft] = useState<Grant[]>([])
   const [adding, setAdding] = useState(false)
@@ -78,12 +82,14 @@ export function PermissionsDialog({ open, onClose, title, load, save, inherit }:
                   {kindName[g.kind] && <span className="muted">{kindName[g.kind]}</span>}</span></span>
                 {editable ? (
                   <>
-                    <select aria-label={`Role of ${who(g)}`} value={g.level} onChange={(e) => setDraft((d) => d.map((x, j) => j === i ? { ...x, level: e.target.value as Grant['level'] } : x))}>
-                      {Object.entries(roleName).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
-                    </select>
+                    {Object.keys(roles).length > 1 ? (
+                      <select aria-label={`Role of ${who(g)}`} value={g.level} onChange={(e) => setDraft((d) => d.map((x, j) => j === i ? { ...x, level: e.target.value as Grant['level'] } : x))}>
+                        {Object.entries(roles).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+                      </select>
+                    ) : <Badge>{roles[g.level] ?? roleName[g.level]}</Badge>}
                     <IconButton icon="x" label={`Remove ${who(g)}`} onClick={() => setDraft((d) => d.filter((_, j) => j !== i))} />
                   </>
-                ) : <Badge>{roleName[g.level]}</Badge>}
+                ) : <Badge>{roles[g.level] ?? roleName[g.level]}</Badge>}
               </li>
             ))}
           </ul>
@@ -94,7 +100,7 @@ export function PermissionsDialog({ open, onClose, title, load, save, inherit }:
               <Button kind="primary" disabled={!changed} busy={send.busy} onClick={() => void send.run(false, draft)}>Save</Button>
             </div>
           )}
-          <GrantDialog open={adding} onClose={() => setAdding(false)} onPick={(g) => setDraft((d) => [...d.filter((x) => !(x.kind === g.kind && x.id === g.id)), g])} />
+          <GrantDialog open={adding} roles={roles} onClose={() => setAdding(false)} onPick={(g) => setDraft((d) => [...d.filter((x) => !(x.kind === g.kind && x.id === g.id)), g])} />
         </div>
       )}
     </Dialog>
@@ -103,11 +109,12 @@ export function PermissionsDialog({ open, onClose, title, load, save, inherit }:
 
 // GrantDialog picks who to give a role to: a person found by name, one of
 // one's teams (all members, or its owners and admins), or everyone.
-function GrantDialog({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (g: Grant) => void }) {
+function GrantDialog({ open, roles, onClose, onPick }: { open: boolean; roles: Partial<Record<Grant['level'], string>>; onClose: () => void; onPick: (g: Grant) => void }) {
   const [q, setQ] = useState('')
   const [people, setPeople] = useState<Schemas['Person'][]>([])
   const [teams, setTeams] = useState<Schemas['Team'][]>([])
-  const [level, setLevel] = useState<Grant['level']>('read')
+  const first = Object.keys(roles)[0] as Grant['level']
+  const [level, setLevel] = useState<Grant['level']>(first)
   useEffect(() => {
     if (!open) return
     setQ('')
@@ -128,12 +135,14 @@ function GrantDialog({ open, onClose, onPick }: { open: boolean; onClose: () => 
   return (
     <Dialog open={open} title="Grant access" onClose={onClose}>
       <div className="stack">
-        <div className="field">
-          <label htmlFor="grant-level">Role</label>
-          <select id="grant-level" value={level} onChange={(e) => setLevel(e.target.value as Grant['level'])}>
-            {Object.entries(roleName).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
-          </select>
-        </div>
+        {Object.keys(roles).length > 1 && (
+          <div className="field">
+            <label htmlFor="grant-level">Role</label>
+            <select id="grant-level" value={level} onChange={(e) => setLevel(e.target.value as Grant['level'])}>
+              {Object.entries(roles).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+            </select>
+          </div>
+        )}
         <div className="field">
           <label htmlFor="grant-q">Person</label>
           <input id="grant-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or username" autoComplete="off" autoFocus />

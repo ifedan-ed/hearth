@@ -49,7 +49,7 @@ func BenchmarkTimelineSpine(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		s.Forget(u.ID) // computed afresh each time
-		if sp, err := s.Timeline(ctx, u, ""); err != nil || sp.Count != 100_000 {
+		if sp, err := s.Timeline(ctx, u, "", ""); err != nil || sp.Count != 100_000 {
 			b.Fatal(err, sp.Count)
 		}
 	}
@@ -58,14 +58,14 @@ func BenchmarkTimelineSpine(b *testing.B) {
 func BenchmarkTimelineWindow(b *testing.B) {
 	s, u := benchLibrary(b)
 	ctx := context.Background()
-	sp, err := s.Timeline(ctx, u, "")
+	sp, err := s.Timeline(ctx, u, "", "")
 	if err != nil {
 		b.Fatal(err)
 	}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		from := (i * 7919 * 500) % 99_500
-		if _, err := s.WindowOf(ctx, u, "", from, 500, sp.Version); err != nil {
+		if _, err := s.WindowOf(ctx, u, "", "", from, 500, sp.Version); err != nil {
 			b.Fatal(err)
 		}
 	}

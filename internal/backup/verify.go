@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -71,6 +72,10 @@ func (s *Service) testJob(ctx context.Context, raw json.RawMessage) error {
 	}
 	_ = json.Unmarshal(raw, &p)
 	_, err := s.Test(ctx, p.By)
+	if errors.Is(err, errStopped) {
+		// Handed to the next instance, where it runs again.
+		return err
+	}
 	// A failed test is recorded and reported, not retried.
 	if err != nil {
 		s.d.Log.WarnContext(ctx, "backup: the restore test failed", "err", err)
@@ -91,8 +96,9 @@ func (s *Service) Test(ctx context.Context, by *int64) (TestReport, error) {
 		runErr = fmt.Errorf("%d problems: %s", len(rep.Problems), strings.Join(rep.Problems[:min(3, len(rep.Problems))], "; "))
 	}
 	rep.Seconds = s.d.Now().Sub(started).Seconds()
+	runErr = stopped(ctx, runErr)
 	s.finish(ctx, row.ID, rep.Run, rep, runErr)
-	if runErr != nil {
+	if runErr != nil && !errors.Is(runErr, errStopped) {
 		s.tellFailure(ctx, "test", "The backup's restore test failed: "+short(runErr))
 	}
 	return rep, runErr

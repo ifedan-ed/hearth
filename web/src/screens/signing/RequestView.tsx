@@ -1,16 +1,19 @@
 // One sent request: its signers and where each stands (their identity
 // check and its result, their agreement to sign electronically, a request
 // for paper; the link to pass on when mail cannot reach someone), what to
-// do with it (remind, cancel, the signed document, the signing
+// do with it (add a signer, name or remove a placeholder, finish without
+// the placeholders left, remind, cancel, the signed document, the signing
 // certificate, the production statement, a legal hold, delete), and the
 // audit trail with its hash chain checked, every event with its time,
 // address and document hashes.
+import { useState } from 'react'
 import { useData } from '../../lib/data'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { ask, Badge, Button, Copy, ErrorText, Loading, Page, toast, useAction } from '../../ui/ui'
 import { parent, routeOf } from '../files/paths'
-import { requestDocURL, requestRecordURL, sapi, statementURL, statusWords, verifyWords, type Request } from './sapi'
+import { requestDocURL, requestRecordURL, sapi, statementURL, statusWords, verifyWords, type Request, type Signer } from './sapi'
+import { blankSigner, signerBody, signerComplete, SignerFields } from './SignerForm'
 
 const at = (s?: string | null) => (s ? new Date(s).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '')
 const short = (h?: string) => (h ? h.slice(0, 12) + '…' : '')
@@ -20,14 +23,18 @@ const eventWords: Record<string, string> = {
   cancelled: 'Cancelled', expired: 'Expired', completed: 'Completed', code_sent: 'Code sent', verified: 'Identity confirmed',
   verify_failed: 'Wrong code', consented: 'Agreed to sign electronically', paper_requested: 'Asked for paper',
   document_viewed: 'Opened the document', sealed: 'Sealed', copy_sent: 'Copy mailed', copy_saved: 'Copy saved',
-  downloaded: 'Downloaded', archive_renewed: 'Archive timestamp renewed', legal_hold: 'Legal hold',
+  downloaded: 'Downloaded', archive_renewed: 'Archive timestamp renewed', legal_hold: 'Legal hold', signer_added: 'Signer added',
+  signer_assigned: 'Signer named', placeholder_removed: 'Placeholder removed',
 }
 
 export default function RequestView({ id }: { id: number }) {
   const { data: r, error, setData } = useData(() => sapi.request(id), [id])
   useUsable(r !== null || error !== null)
-  const act = useAction(async (what: 'remind' | 'cancel' | 'remove' | 'hold') => {
-    if (what === 'hold') {
+  const act = useAction(async (what: 'remind' | 'cancel' | 'remove' | 'hold' | 'finish') => {
+    if (what === 'finish') {
+      if (!(await ask('Finish without the signers not yet named? Their fields stay empty.', 'Finish'))) return
+      setData(await sapi.finish(id))
+    } else if (what === 'hold') {
       setData(await sapi.hold(id, !r!.legalHold))
     } else if (what === 'remind') {
       setData(await sapi.remind(id))
@@ -43,6 +50,9 @@ export default function RequestView({ id }: { id: number }) {
   })
   if (error) return <Page title="Request"><ErrorText error={error} /></Page>
   if (!r) return <Loading />
+  const open = r.status === 'active'
+  // Finish without the rest: placeholders left, everyone named has signed.
+  const rest = open && (r.signers ?? []).some((s) => s.status === 'unassigned') && !(r.signers ?? []).some((s) => s.status === 'waiting' || s.status === 'pending')
   return (
     <Page title={r.name} back={<Link href="/pdf/signing/sent" className="icon-btn" aria-label="Back to Sent">‹</Link>}>
       <div className="stack sign-request">
@@ -57,7 +67,9 @@ export default function RequestView({ id }: { id: number }) {
           <a className="btn btn-secondary" href={requestDocURL(r.id)} download>Download</a>
           {r.record && <a className="btn btn-secondary" href={requestRecordURL(r.id)} download>Signing certificate</a>}
           {r.status !== 'active' && <a className="btn btn-secondary" href={statementURL(r.id)} download>How it was produced</a>}
+          {r.status === 'active' && (r.signers ?? []).length < 20 && <Button icon="plus" onClick={() => navigate(`/pdf/signing/requests/${r.id}/add`)}>Add signer</Button>}
           {r.status === 'active' && <Button busy={act.busy} onClick={() => void act.run('remind')}>Remind</Button>}
+          {rest && <Button busy={act.busy} onClick={() => void act.run('finish')}>Finish without the rest</Button>}
           {r.status === 'active' && <Button busy={act.busy} onClick={() => void act.run('cancel')}>Cancel request</Button>}
           <Button busy={act.busy} onClick={() => void act.run('hold')}>{r.legalHold ? 'Release hold' : 'Legal hold'}</Button>
           {r.status !== 'active' && !r.legalHold && <Button busy={act.busy} onClick={() => void act.run('remove')}>Delete</Button>}
@@ -70,13 +82,16 @@ export default function RequestView({ id }: { id: number }) {
             <li key={s.id}>
               <div className="sign-row-main">
                 <strong>{s.position}. {s.name}</strong>
-                <span className="muted">{s.email || 'Hearth account'}{s.signedAt ? ` · signed ${at(s.signedAt)}` : ''}</span>
-                <span className="muted small">{verifyWords[s.verify]}{s.verifiedAt ? ` · ${s.verified}` : ''}{s.consentedAt ? ` · agreed ${at(s.consentedAt)}` : ''}</span>
+                {s.status !== 'unassigned' && <>
+                  <span className="muted">{s.email || 'Hearth account'}{s.signedAt ? ` · signed ${at(s.signedAt)}` : ''}</span>
+                  <span className="muted small">{verifyWords[s.verify]}{s.verifiedAt ? ` · ${s.verified}` : ''}{s.consentedAt ? ` · agreed ${at(s.consentedAt)}` : ''}</span>
+                </>}
                 {s.paperRequestedAt && <span className="muted small">Asked for paper {at(s.paperRequestedAt)}</span>}
                 {s.declinedReason && <span className="muted">“{s.declinedReason}”</span>}
               </div>
               <Badge tone={s.status === 'signed' ? 'ok' : s.status === 'pending' ? 'accent' : s.status === 'declined' ? 'warn' : 'neutral'}>{statusWords[s.status]}</Badge>
               {s.link && <Copy value={s.link} label={`Signing link for ${s.name}`} />}
+              {open && s.status === 'unassigned' && <Placeholder id={r.id} s={s} onDone={setData} />}
             </li>
           ))}
         </ul>
@@ -98,6 +113,40 @@ export default function RequestView({ id }: { id: number }) {
         </ol>
       </div>
     </Page>
+  )
+}
+
+// Placeholder: a signer not named yet. Assign opens the signer form in
+// place; Remove takes them off (their fields stay in the document, empty).
+function Placeholder({ id, s, onDone }: { id: number; s: Signer; onDone: (r: Request) => void }) {
+  const [row, setRow] = useState<ReturnType<typeof blankSigner> | null>(null)
+  const act = useAction(async (what: 'assign' | 'remove') => {
+    if (what === 'assign') {
+      onDone(await sapi.assign(id, s.id, signerBody(row!)))
+      setRow(null)
+      return
+    }
+    if (!(await ask(`Remove ${s.name}? Their fields stay empty.`, 'Remove'))) return
+    onDone(await sapi.removePlaceholder(id, s.id))
+  })
+  if (!row) {
+    return (
+      <div className="row wrap sign-placeholder">
+        <Button onClick={() => setRow(blankSigner())}>Assign</Button>
+        <Button busy={act.busy} onClick={() => void act.run('remove')}>Remove</Button>
+        <ErrorText error={act.error} />
+      </div>
+    )
+  }
+  return (
+    <div className="stack sign-placeholder sign-assign" aria-label={`Assign ${s.name}`}>
+      <SignerFields row={row} n={s.position} onChange={(patch) => setRow({ ...row, ...patch })} />
+      <ErrorText error={act.error} />
+      <div className="row">
+        <Button kind="primary" busy={act.busy} disabled={!signerComplete(row)} onClick={() => void act.run('assign')}>Assign</Button>
+        <Button onClick={() => setRow(null)}>Cancel</Button>
+      </div>
+    </div>
   )
 }
 

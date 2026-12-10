@@ -633,6 +633,59 @@ func (q *Queries) IndexRow(ctx context.Context, id int64) (IndexRowRow, error) {
 	return i, err
 }
 
+const lockTableForColumns = `-- name: LockTableForColumns :one
+SELECT id FROM tbl_tables WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockTableForColumns(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRow(ctx, lockTableForColumns, id)
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockTableForRows = `-- name: LockTableForRows :one
+SELECT id FROM tbl_tables WHERE id = $1 FOR KEY SHARE
+`
+
+// The two locks that keep a table's rows and its columns in step
+// (internal/tables, lock.go). A write of rows takes the table's row FOR
+// KEY SHARE before it reads the columns it checks values against: writes
+// of rows never wait on each other for it (nor on TouchTable's update),
+// but a change of columns, which takes the row FOR UPDATE, waits for
+// them, and they for it. So a value is never written under a column
+// deleted meanwhile, nor checked against choices taken away meanwhile.
+func (q *Queries) LockTableForRows(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRow(ctx, lockTableForRows, id)
+	err := row.Scan(&id)
+	return id, err
+}
+
+const ownTableTitles = `-- name: OwnTableTitles :many
+SELECT lower(title)::text FROM tbl_tables WHERE owner_id = $1
+`
+
+// A person's own tables' titles, in lower case: a home that makes a
+// table with something of its own (a form) numbers its title past them.
+func (q *Queries) OwnTableTitles(ctx context.Context, ownerID *int64) ([]string, error) {
+	rows, err := q.db.Query(ctx, ownTableTitles, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var column_1 string
+		if err := rows.Scan(&column_1); err != nil {
+			return nil, err
+		}
+		items = append(items, column_1)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const ownedTables = `-- name: OwnedTables :many
 SELECT id, scope_id FROM tbl_tables WHERE owner_id = $1
 `
@@ -988,6 +1041,20 @@ func (q *Queries) SetRowScope(ctx context.Context, arg SetRowScopeParams) error 
 	return err
 }
 
+const setTableColumnKind = `-- name: SetTableColumnKind :exec
+UPDATE tbl_columns SET kind = $2 WHERE id = $1
+`
+
+type SetTableColumnKindParams struct {
+	ID   int64
+	Kind string
+}
+
+func (q *Queries) SetTableColumnKind(ctx context.Context, arg SetTableColumnKindParams) error {
+	_, err := q.db.Exec(ctx, setTableColumnKind, arg.ID, arg.Kind)
+	return err
+}
+
 const setTableScope = `-- name: SetTableScope :exec
 UPDATE tbl_tables SET scope_id = $2 WHERE id = $1
 `
@@ -1091,6 +1158,26 @@ func (q *Queries) SpaceTables(ctx context.Context, spaceID *int64) ([]TblTable, 
 		return nil, err
 	}
 	return items, nil
+}
+
+const tableColumnHasValues = `-- name: TableColumnHasValues :one
+SELECT EXISTS (SELECT 1 FROM tbl_rows WHERE table_id = $1::bigint
+    AND (data ? $2::text OR coalesce(approved_values ? $2::text, false)))::bool
+`
+
+type TableColumnHasValuesParams struct {
+	TableID int64
+	Key     string
+}
+
+// Whether any row holds a value under a column's key (its data or a
+// change waiting for approval): an empty column may change its kind in
+// place (KeepColumns).
+func (q *Queries) TableColumnHasValues(ctx context.Context, arg TableColumnHasValuesParams) (bool, error) {
+	row := q.db.QueryRow(ctx, tableColumnHasValues, arg.TableID, arg.Key)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const tableColumnKeyTaken = `-- name: TableColumnKeyTaken :one

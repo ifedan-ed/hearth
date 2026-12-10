@@ -3,7 +3,8 @@
 // and edit it in place (?edit=1): add blocks, set their width and
 // settings, move and remove them, then save a draft (a minor version) or
 // publish (a major one), or submit it for approval where the space asks
-// for it. Version history, permissions and "make home page" are here too.
+// for it. Version history, permissions and "make home page" are here too,
+// and the comments under the page (comments.tsx).
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../../../api/client'
 import { Link, navigate, useSearch } from '../../../lib/router'
@@ -12,9 +13,11 @@ import { Icon } from '../../../ui/icons'
 import { AppSidebar } from '../../../ui/layout'
 import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../../ui/ui'
 import { SpacePermissionsDialog } from '../perms'
+import { PublishDialog, mayPublish } from '../publish'
 import { can, pageHref, spaceHref, type Block, type Page } from '../sapi'
 import { SpacePage, type SpaceCtx } from '../SpacesScreen'
 import { BlockSettings, blockKinds, blockName, BlockView, newBlock } from './blocks'
+import { PageComments } from './comments'
 import { VersionsPanel } from './versions'
 import './pages.css'
 
@@ -68,6 +71,7 @@ function PageState({ page }: { page: Page }) {
 function PageView({ ctx, page, onChanged }: { ctx: SpaceCtx; page: Page; onChanged: (p: Page) => void }) {
   const [versions, setVersions] = useState(false)
   const [perms, setPerms] = useState(false)
+  const [webOpen, setWebOpen] = useState(false)
   const edit = can(page.level, 'edit')
   const full = can(page.level, 'full')
   const act = useAction(async (fn: () => Promise<unknown>) => { await fn() })
@@ -88,26 +92,34 @@ function PageView({ ctx, page, onChanged }: { ctx: SpaceCtx; page: Page; onChang
     navigate(spaceHref(ctx.space.slug, page.kind === 'news' ? '/news' : '/pages'))
   })
   const submitting = ctx.space.pageApproval && !full
+  // The space's home, published, reads as the space itself: no "Home"
+  // title and version line over it (the space header names it; editors
+  // see the version in Version history). A draft or a page waiting for
+  // approval still says so.
+  const quiet = page.isHome && page.state === 'published'
   return (
-    <SpacePage title={page.title} actions={edit && (
+    <SpacePage title={page.title} quiet={quiet} actions={edit && (
       <>
         <Button kind="primary" icon="pencil" onClick={() => navigate(here(page, ctx.space.slug, true))}>Edit</Button>
         {page.state === 'draft' && <Button icon="send" busy={act.busy} onClick={() => void publish()}>{submitting ? 'Submit for approval' : 'Publish'}</Button>}
         <IconButton icon="history" label="Version history" onClick={() => setVersions(true)} />
         {full && <IconButton icon="shield" label="Page permissions" onClick={() => setPerms(true)} />}
+        {page.published && mayPublish(ctx.space, page.level) && <IconButton icon="globe" label="Publish to web" onClick={() => setWebOpen(true)} />}
         {full && !page.isHome && page.kind === 'page' && page.published && <IconButton icon="home" label="Make home page" onClick={() => void makeHome()} />}
         {!page.isHome && <IconButton icon="trash" label="Delete page" onClick={() => void del()} />}
       </>
     )}>
-      <PageState page={page} />
+      {!quiet && <PageState page={page} />}
       {page.state === 'pending' && full && <p className="pg-note"><Link href="/spaces/approvals">Approvals</Link></p>}
       <ErrorText error={act.error} />
       <div className="pg-grid">
         {(page.content.blocks ?? []).map((b) => <div key={b.id} className={`pg-blk span-${b.span || 3} kind-${b.kind}`}><BlockView block={b} ctx={ctx} /></div>)}
       </div>
+      {!page.isHome && <PageComments space={ctx.space.id} page={page.id} />}
       {versions && <VersionsPanel ctx={ctx} page={page} onClose={() => setVersions(false)}
         onRestored={(p) => { onChanged(p); setVersions(false); toast(`Restored as version ${p.version}`) }} />}
       <SpacePermissionsDialog open={perms} onClose={() => setPerms(false)} space={ctx.space.id} object={{ kind: 'page', id: page.id }} title={page.title} />
+      <PublishDialog space={ctx.space} kind="page" pageId={page.id} title={page.title} open={webOpen} onClose={() => setWebOpen(false)} />
     </SpacePage>
   )
 }

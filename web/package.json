@@ -4,12 +4,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build && node scripts/compat.mjs",
+    "build": "tsc --noEmit && node scripts/public-site.mjs --check && vite build && node scripts/compat.mjs",
     "compat": "node scripts/compat.mjs",
     "gen:api": "cd .. && go run ./cmd/hearth openapi > web/openapi.json && cd web && openapi-typescript openapi.json -o src/api/schema.d.ts && rm openapi.json",
     "test": "vitest run",
     "e2e": "playwright test",
-    "lint": "node scripts/lint-mobile.mjs && node scripts/lint-tokens.mjs && node scripts/docs-check.mjs",
+    "lint": "node scripts/lint-mobile.mjs && node scripts/lint-tokens.mjs && node scripts/docs-check.mjs && node scripts/public-site.mjs --check",
+    "public-site": "node scripts/public-site.mjs",
     "docs:check": "node scripts/docs-check.mjs",
     "docs:site": "node scripts/docs-site.mjs",
     "audit:mobile": "E2E_AUDIT=all playwright test mobile.spec",
@@ -45,7 +46,7 @@
     "@tiptap/starter-kit": "3.35.0",
     "@tiptap/y-tiptap": "3.3.1",
     "citeproc": "2.4.63",
-    "dompurify": "3.4.18",
+    "dompurify": "3.5.1",
     "livekit-client": "2.24.1",
     "marked": "18.2.0",
     "pdfjs-dist": "6.5.438",
@@ -66,5 +67,8 @@
     "typescript": "5.9.3",
     "vite": "8.3.8",
     "vitest": "5.1.1"
+  },
+  "overrides": {
+    "lodash-es": "4.18.1"
   }
 }

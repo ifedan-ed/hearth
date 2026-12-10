@@ -27,6 +27,12 @@ connected. It is listed first under Mailboxes, and new mail is sent from
 it unless you choose another address. Only an administrator can remove
 it.
 
+An administrator can give you further mailboxes of your organisation
+(a shop's address, an older address of yours). They appear in Mail by
+themselves, each with its own folders, and you are never asked for a
+password. You cannot remove them, but you can hide one or change their
+order: see [Hiding and ordering mailboxes](#hiding-and-ordering-mailboxes).
+
 Signing in to Hearth does not open any other mail by itself. Each
 mailbox you add signs in on its own.
 
@@ -55,6 +61,10 @@ mailbox you add signs in on its own.
 > password that you make in your account settings there. Your usual
 > password does not work.
 
+> Note: If Hearth says the mail server is busy, wait a minute and select
+> Add mailbox again. Mail servers limit how many requests one mailbox
+> may make, and your other mail apps count towards that limit too.
+
 > Note: Your organisation can allow only certain mailboxes. Hearth then
 > refuses the others when you add them. A mailbox added before such a
 > rule shows "Switched off" and stops syncing; nothing is deleted on its
@@ -77,6 +87,31 @@ answer. The other mailboxes keep working.
 To change a mailbox's colour, go to Mail settings and select the dot
 next to the mailbox.
 
+## Using a group mailbox
+
+A group mailbox belongs to a group, such as a front desk or a team, and
+its members share it. When your admin makes you a member, the mailbox
+appears in your list of mailboxes, after your own. You do not sign in to
+it and it has no password of its own.
+
+Select it to see its folders and mail. Reading, starring, moving,
+deleting and searching work as in your own mailbox, and new mail appears
+as it arrives. Whether a message is read or starred is the same for every
+member: a message you open is read for the others too.
+
+A message you write or answer there is sent from the group's address.
+Your name goes with it as the sender, and the copy is kept in the group's
+Sent folder, where the other members see it under "Sent by" with your
+name.
+
+Search covers the group mailbox while it is the one selected. All
+mailboxes, search by meaning and the search box in the header show your
+own mail only. Snooze, Send later and reminders are not offered in a
+group mailbox.
+
+When you are no longer a member, the mailbox leaves your list and Hearth
+tells you that it is no longer available.
+
 ## Removing a mailbox
 
 1. Select Mail settings at the foot of the navigation.
@@ -84,6 +119,21 @@ next to the mailbox.
 3. Confirm with Remove mailbox.
 
 The mailbox is disconnected from Hearth. Its mail stays on its server.
+
+Your Hearth Mail address and the mailboxes an administrator gave you
+have no bin: only an administrator takes them away.
+
+## Hiding and ordering mailboxes
+
+1. Select Mail settings at the foot of the navigation.
+2. Under Mailboxes, select the arrows next to a mailbox to move it up or
+   down. Your Hearth Mail address stays first.
+3. To take a mailbox out of Mail's lists, select Hide next to it (the
+   crossed-out eye). It moves to the end of the list, marked Hidden.
+4. To bring it back, select Show.
+
+A hidden mailbox stays connected and keeps receiving mail. It is only
+left out of the navigation, All mailboxes and the sender list.
 
 ## Reading mail
 
@@ -137,7 +187,8 @@ Press ? in Mail for the full list.
 ## Writing a message
 
 1. Select New message, or press c.
-2. Fill in To. Names and addresses are suggested from your contacts.
+2. Fill in To. Names and addresses are suggested from your
+   organisation, your contacts and your Other contacts, in that order.
    Select Cc Bcc to add those lines.
 3. Type a Subject and the message.
 4. Select Send, or press Ctrl+Enter.
@@ -158,7 +209,23 @@ saved". Select Discard to throw a draft away.
 
 A reply is sent from the address the message was sent to. A new message
 is sent from the selected mailbox, or from your Hearth Mail address when
-All mailboxes is selected. Use From to pick another address.
+All mailboxes is selected. A message started from an email link comes
+from your Hearth Mail address (or your first mailbox). Use From to pick
+another address. With a group mailbox selected, a new message is sent
+from the group's address.
+
+### Email links
+
+An email link (mailto:) anywhere in Hearth opens a new message in Mail:
+in a message, a contact, a file, Talk, Spaces, Notes or the Copilot's
+answers. Everything the link gives is filled in: the recipients, Cc and
+Bcc, the subject and the text, line by line. Hold Ctrl (Cmd on a Mac)
+to open it in a new tab.
+
+To have email links in other websites and programs open Hearth too,
+select Use Hearth under Email links in Mail settings and accept your
+browser's question. If you are signed out, you sign in first and the
+message is waiting.
 
 ### Formatting a message
 
@@ -228,6 +295,29 @@ the place, the people invited and any clash with your calendar.
   invitation" and offers Update calendar.
 - A cancelled meeting offers Remove from calendar.
 
+## Invitations in your calendar
+
+An invitation that reaches your Hearth Mail mailbox goes into your
+calendar by itself, as an event waiting for your answer. Nothing is
+sent until you answer, from the card in Mail, from the event in
+Calendar or from your phone.
+
+- Updates to the meeting change the event. Your answer stays, unless
+  the time changed.
+- A cancellation marks the event cancelled. It stays in your calendar
+  until you delete it.
+- Answers to meetings you organise are put on your event.
+
+To choose which invitations go in by themselves, open Mail settings
+and pick under Add invitations to my calendar:
+
+- From people I know (the default): your contacts, your Other contacts
+  and people in your organisation.
+- Always.
+- Never: invitations wait in Mail until you answer them.
+
+Mail that fails the sender's checks (DMARC) is never added.
+
 ## Adding dates from mail to your calendar
 
 Other mail can mention a booking or an appointment. Hearth then offers
@@ -260,13 +350,16 @@ Mail also appears in Hearth's search box in the header
 
 Select Mail settings at the foot of Mail's navigation.
 
-- Mailboxes: colours, signing in again, Out of office and Rules where
-  the server offers them, and removing a mailbox.
+- Mailboxes: colours, the order, hiding and showing, signing in again,
+  Out of office and Rules where the server offers them, and removing a
+  mailbox.
 - Writing: signatures, and the default font and size.
 - Notifications: Desktop notifications for new mail. Your browser asks
-  for permission the first time.
-- Email links: Use Hearth makes Hearth open the mailto: links you click
-  in your browser.
+  for permission the first time. A notification stays until you press
+  or dismiss it where the browser lets a page say so (Chrome, Edge,
+  Firefox on Windows); elsewhere for the browser's own few seconds.
+- Email links: Use Hearth makes your browser open email links from
+  other websites and programs in Hearth ("Email links" above).
 - Search by meaning: on or off for your mail, with each mailbox's
   progress.
 

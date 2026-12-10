@@ -23,7 +23,7 @@ This page covers:
 For Hearth with the core services only, start with:
 
 - 2 processor cores and 4 GB of memory for Hearth, plus 2 GB for
-  Postgres (the limits the reference deployment gives them);
+  Postgres (the reference deployment gives Hearth 8 cores and 16 GB);
 - disk for the files, plus about 20% for versions and trash;
 - Docker Engine 24 or later with the Compose plugin;
 - a domain name for Hearth and a reverse proxy that gets certificates
@@ -143,16 +143,18 @@ services:
       # The engines inside the image.
       FFMPEG_PATH: /usr/local/bin/ffmpeg
       PDF_ENGINE: /usr/local/bin/hearth-pdf
-      PDF_MODELS_DIR: /usr/local/share/hearth-pdf/models
       PDF_FONTS_DIR: /usr/local/share/typst/fonts
       IMAGE_ENGINE: /usr/local/bin/hearth-image
       OCR_HELPER: /usr/local/bin/hearth-ocr
       OCR_MODELS_DIR: /usr/local/share/hearth-ocr/models
       TYPST_ENGINE: /usr/local/bin/typst
       TYPST_FONTS: /usr/local/share/typst/fonts
+      # Large temporary files on disk, in the volume below.
+      SCRATCH_DIR: /data/scratch
     volumes:
       - ./data/files:/data/files
       - ./data/sync-lineage:/data/sync-lineage
+      - scratch:/data/scratch
       - ./secrets/master.key:/run/hearth/master.key:ro
     ports:
       - 127.0.0.1:8080:8080
@@ -168,6 +170,16 @@ services:
       retries: 3
       start_period: 20s
     mem_limit: 4g
+    # A read-only image, a small /tmp in memory (large files go to
+    # SCRATCH_DIR), no capabilities, and a stop longer than
+    # SHUTDOWN_SECONDS (30) plus the stop's own 36 seconds.
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 80s
 
   hearth-postgres:
     image: postgres:18-alpine
@@ -201,6 +213,9 @@ services:
       interval: 10s
       retries: 10
     mem_limit: 320m
+
+volumes:
+  scratch:
 
 networks:
   default:
@@ -309,7 +324,11 @@ Whatever proxy you use, it must:
 - set `X-Forwarded-For` from the real client. Hearth believes the header
   only from the addresses in `TRUSTED_PROXIES`. Without that setting,
   every visitor looks like the proxy: the sign-in limit per network,
-  the audit log and the signing trail all record the wrong address.
+  the audit log and the signing trail all record the wrong address;
+- pass the `Authorization` request header and the `WWW-Authenticate`
+  response header through unchanged, and never answer a `401` itself:
+  [Kerberos sign-in](signin.md#signing-in-with-kerberos) is an exchange
+  of the two. The configurations below do.
 
 When the proxy runs on the Docker host, its connections come from the
 gateway of the Docker network Hearth is on (`172.31.184.1` in the
@@ -325,7 +344,10 @@ hearth.example.org {
 ```
 
 Caddy gets the certificate, flushes the event stream as it comes and
-sets `X-Forwarded-For` itself.
+sets `X-Forwarded-For` itself. `encode` compresses pages and API answers;
+files being saved and ranged requests come with `Cache-Control:
+no-transform`, which `encode` respects, so they keep their length and
+their ranges.
 
 ### Configuring Traefik
 
@@ -436,7 +458,7 @@ and [Talk and calls](calls.md).
 5. Check `/readyz` again.
 
 When something is wrong, go back to the previous image tag and restore
-the dump. [Upgrades, migrations and imports](upgrades.md) has the
+the dump. [Upgrades and migrations](upgrades.md) has the
 details.
 
 > Warning: Hearth never migrates a database back down, so an older
@@ -445,29 +467,62 @@ details.
 A running Hearth stops gracefully: on SIGTERM it reports itself not
 ready, ends the event streams (browsers reconnect by themselves) and
 gives uploads in flight `SHUTDOWN_SECONDS` (30 by default) to finish.
+It then stays until every reader has the end of its response (at most
+20 seconds more), so a slow download is never short by its last bytes.
+The compose file's `stop_grace_period` (80 seconds) is longer than that
+and the stop's own steps together, so a restart never cuts the drain
+short.
+
+Both Hearth containers run with a read-only root file system, no Linux
+capabilities and `no-new-privileges`. They write only to their mounted
+folders and volumes and to `/tmp`, a small tmpfs (256 MB). The large
+temporary files (the PDF, text recognition, picture and Typst engines'
+work, notes and workbook imports, OneDrive's spool) go to
+`SCRATCH_DIR`, a folder in the volume `scratch` on disk, which Hearth
+empties of its leftovers at each start. A tmpfs is memory: what is in it
+counts towards the container's memory limit and is never swapped, which
+is why only small files stay there. A command run with `docker compose
+exec` that writes a file must write it under `/tmp` or a mounted folder.
 
 ## Installing on Kubernetes
 
-A Helm chart is in `deploy/kubernetes/hearth`. Pods keep nothing of their
-own: sessions and live events are in Valkey, metadata in Postgres and
-files in S3 (`STORAGE=s3`). You provide Postgres, Valkey and the bucket.
+A Helm chart is in `deploy/kubernetes/hearth`, with its own README.
+Pods keep nothing of their own: sessions and live events are in Valkey,
+metadata in Postgres and files in S3 (`STORAGE=s3`). You provide
+Postgres, Valkey, the bucket and any companion you use (Qdrant, the model
+proxy, the mail server, the Office engine, ClamAV and the others), each
+referenced by its address.
 
 ```sh
 helm install hearth deploy/kubernetes/hearth -f my-values.yaml
 ```
 
+- Hearth runs as two Deployments: web answers people (behind the
+  Service, the ingress and an autoscaler) and jobs does the background
+  work (indexing, text recognition, imports, backups).
 - Migrations run in a Job before each install or upgrade; the pods start
   with `MIGRATE_ON_START=false`.
 - Postgres's `max_connections` must cover every pod's pool during a
-  rolling update: (most replicas + 2) x (`DATABASE_MAX_CONNS` + 5) + 5.
-  The chart sets `DATABASE_MAX_CONNS` to 10, so six pods need 125.
-- `SYNC_LINEAGE_DIR` needs a ReadWriteMany volume of your own
-  (`syncLineage.claimName`), shared by every pod and the migration Job
-  and kept out of backups.
-- Plain settings go under `config`, secret ones in a Secret
-  (`secrets.existingSecret`); the master key and the S3 secret key are
-  mounted as files.
+  rolling update: (most web pods + 1 + jobs pods + 1) x
+  (`DATABASE_MAX_CONNS` + 5) + 5. With six web pods, one jobs pod and
+  `DATABASE_MAX_CONNS` 10 that is 140.
+- The sync restore guard: with `syncRestoreGuard.mode: kubernetes` its
+  value is a ConfigMap Hearth makes through the API (the chart adds the
+  ServiceAccount and Role); keep it out of backups. The default,
+  `folder`, needs a volume of your own (`syncLineage.claimName`),
+  mounted by every web pod and kept out of backups: ReadWriteMany when
+  web pods run on several nodes.
+- Plain settings go under `config` (or `web.config` and `jobs.config`
+  for one role). Secret ones come from Secrets: variables under
+  `secrets.env`, and every `*_FILE` setting under `secrets.files`,
+  mounted as files. `examples/full.yaml` in the chart sets them all.
 - The ingress is set up for nginx with buffering off and no body limit.
+- Each pod keeps its temporary files on a volume of its own
+  (`SCRATCH_DIR`), made and removed with the pod, so the cluster needs a
+  StorageClass that provisions volumes on demand.
+- Office's shared themes, the apps' downloads, a shared Typst package
+  mirror and the backup of Passwords are not available in a cluster yet;
+  the chart's README lists what each means.
 
 > Warning: Do not put pgbouncer in transaction mode in front of Hearth.
 > It holds advisory locks and listens for notifications on its own

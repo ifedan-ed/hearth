@@ -286,7 +286,10 @@ func (s *Service) Get(ctx context.Context) (ProviderSettings, ProviderStatus, er
 	q := store.New(s.d.Pool)
 	rows, err := q.SSOSettings(ctx)
 	if err != nil || len(rows) == 0 {
-		return ProviderSettings{Scopes: []string{}, Groups: []GroupMapping{}}, ProviderStatus{}, err
+		// Nothing saved: the kinds a new provider starts as on
+		// Administration's screen, so the answer stays within their
+		// values (a standard OpenID Connect provider; invited accounts).
+		return ProviderSettings{Provider: "oidc", Accounts: "invite", Scopes: []string{}, Groups: []GroupMapping{}}, ProviderStatus{}, err
 	}
 	r := rows[0]
 	out := ProviderSettings{Enabled: r.Enabled, Provider: r.Provider, Name: r.Name, Issuer: r.Issuer, ClientID: r.ClientID, HasSecret: len(r.ClientSecretEnc) > 0,
@@ -510,3 +513,12 @@ func (a *active) emailVerified(claims oidc.Claims, email string) bool {
 // isRefusal tells a provider's refusal of the person from its silence,
 // or from a refusal of only the token (Entra: refusedFor).
 func (a *active) isRefusal(err error) bool { return refusedFor(a.row.Provider, err) }
+
+// SealedColumns are single sign-on's secrets sealed with the master key:
+// the provider's client secret, people's refresh tokens and the SAML
+// service provider key (internal/reseal).
+var SealedColumns = []secretbox.Column{
+	{Table: "sso_settings", Column: "client_secret_enc", Context: secretbox.Fixed(secretContext)},
+	{Table: "identity_links", Column: "refresh_enc", Context: secretbox.Fixed(refreshContext)},
+	{Table: "saml_sp_keys", Column: "key_enc", Context: secretbox.Fixed(samlKeyContext)},
+}

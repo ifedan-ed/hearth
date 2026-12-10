@@ -28,6 +28,7 @@ import (
 	"hearth/internal/events"
 	"hearth/internal/fault"
 	"hearth/internal/imageops"
+	"hearth/internal/push"
 	"hearth/internal/secretbox"
 )
 
@@ -52,12 +53,22 @@ type Deps struct {
 	Images *imageops.Engine
 	// Xkcd is where xkcd's comics come from (zero: xkcd.com; tests set a
 	// stand-in).
-	Xkcd XkcdSpace
+	Xkcd XkcdSite
 	// LiveKit carries calls (calls.go); nil: no calls on this server.
 	LiveKit *LiveKit
 	// Notify puts a ringing call under the people's bell (and on their
 	// phones); internal/notifications.
 	Notify Notifier
+	// Phones rings Hearth Talk on people's phones, closed apps included
+	// (internal/push: APNs VoIP and high-priority FCM, straight from
+	// Hearth); nil: calls ring open apps and tabs only.
+	Phones Phones
+	// Asker is the Copilot answering in Standard rooms (standard.go); nil:
+	// no Copilot on this server.
+	Asker Asker
+	// Origin is the server's public address (https://hearth.example.org),
+	// for meetings' links (meetings.go).
+	Origin string
 	// Jobs runs what is due later: messages sent later (scheduled.go) and
 	// the word to a thread's people (threads.go).
 	Jobs Jobs
@@ -75,6 +86,12 @@ type Notifier interface {
 	Notify(ctx context.Context, q *store.Queries, userID int64, kind, subject, link string) (func(), error)
 }
 
+// Phones is what Talk asks of Hearth's push: a call's state to people's
+// Talk apps (push.Service.Call). It never waits, and carries no key.
+type Phones interface {
+	Call(users []int64, c push.Call)
+}
+
 // TwoFactor is what Talk asks of Hearth's sign-in.
 type TwoFactor interface {
 	HasSecondFactor(ctx context.Context, userID int64) (bool, error)
@@ -84,7 +101,28 @@ type TwoFactor interface {
 type Service struct {
 	d        Deps
 	presence *Presence
+	// watch hears of members' written messages in Standard rooms (Talk's
+	// outgoing bots, internal/talkbots); nil: nobody listens.
+	watch Watcher
 }
+
+// Watcher hears of each written message a member sends into a Standard
+// room, after it is stored. It must not be slow: it runs on the send's
+// request, so it only queues work (internal/talkbots queues a job per
+// bot to tell, and nothing when the room has none).
+type Watcher interface {
+	MemberWrote(ctx context.Context, w Written)
+}
+
+// Written is a member's written message as a Watcher hears of it.
+type Written struct {
+	Room, Seq, Sender int64
+	// Ref is the thread's root for a reply, 0 in the chat.
+	Ref int64
+}
+
+// Watch sets the one Watcher; called once at start, before any request.
+func (s *Service) Watch(w Watcher) { s.watch = w }
 
 // New makes the Service.
 func New(d Deps) *Service {
@@ -111,12 +149,19 @@ var (
 	ErrBadMessage = fault.Invalid("talk_bad_message", "The message is not valid")
 	// ErrHeld: a person under a legal hold (O7) deletes no message;
 	// their sealed messages stay as they are.
-	ErrHeld         = fault.New(403, "legal_hold", "Your organisation keeps your messages: they cannot be deleted")
+	ErrHeld = fault.New(403, "legal_hold", "Your organisation keeps your messages: they cannot be deleted")
+	// ErrNotYours: an edit or a deletion names a message someone else
+	// wrote, or none.
+	ErrNotYours     = fault.New(403, "talk_not_yours", "Only your own messages can be changed")
 	ErrStale        = fault.Conflict("talk_stale_keys", "The chat's keys changed; send again")
 	ErrNoSealedCopy = fault.New(409, "talk_no_sealed_copy", "Open your messages with your passkey")
 	ErrNeedsTwo     = fault.New(403, "talk_needs_two_factor", "This sign-in did not use two-factor")
 	ErrNotAllowed   = fault.New(403, "talk_not_allowed", "Only the chat's owner can do that")
+	// ErrNotForGuests: a guest's account changes no group's name,
+	// description or picture.
+	ErrNotForGuests = fault.New(403, "talk_not_for_guests", "A guest cannot change that")
 	ErrBadMembers   = fault.Invalid("talk_bad_members", "Choose people to chat with")
+	ErrNotHidable   = fault.Invalid("talk_not_hidable", "Only a direct chat or Note to self can be hidden; leave a group instead")
 	ErrBadName      = fault.Invalid("talk_bad_name", "Name the chat (at most 200 characters)")
 	ErrCopilotOff   = fault.New(403, "talk_copilot_off", "Copilot is off in this chat")
 	// ErrNoThread: the message named as a thread's root is not a written
@@ -126,6 +171,9 @@ var (
 	ErrBadTime = fault.Invalid("talk_bad_time", "Choose a time within a year")
 	// ErrNoScheduled: not one of the person's messages to send later.
 	ErrNoScheduled = fault.New(404, "talk_no_scheduled", "That message is not there")
+	// ErrNoMessage: no written message of the chat has that number (or it
+	// was deleted).
+	ErrNoMessage = fault.New(404, "talk_no_message", "That message is not there")
 )
 
 // event is the data of a "talk" event; T says which kind.
@@ -155,11 +203,17 @@ type event struct {
 	Rekey    bool  `json:"rekey,omitempty"`
 	Declined int64 `json:"declined,omitempty"`
 	// Replies and Following: with a reply in a thread, the thread's
-	// replies now and who is in it (threads.go).
+	// replies now and who is in it (threads.go). With a reply's deletion,
+	// Root names its thread and Replies is the count without it (absent:
+	// none left).
 	Replies   int64   `json:"replies,omitempty"`
 	Following []int64 `json:"following,omitempty"`
-	// Root: a thread's root (t "thread_read": the person read it).
+	// Root: a thread's root (t "thread_read": the person read it; or a
+	// deleted reply's, above).
 	Root int64 `json:"root,omitempty"`
+	// Bot: with "typing", the one writing is the server's ("copilot")
+	// rather than a person (standard.go).
+	Bot string `json:"bot,omitempty"`
 }
 
 // publish sends one Talk event to people, logging a failure: the stream

@@ -20,8 +20,11 @@ type eventParts struct {
 	Start, End time.Time
 	// Zone is the page's zone: the times are written in it, with its
 	// VTIMEZONE, so the owner's calendar shows the wall times they set.
-	Zone                                  string
-	Summary, Location, Description, URL   string
+	Zone                                string
+	Summary, Location, Description, URL string
+	// Meeting is the booking's Talk meeting's token, on the owner's
+	// stored copy only (pim.PropTalkMeeting).
+	Meeting                               string
 	OrganizerEmail, OrganizerName         string
 	AttendeeEmail, AttendeeName, PartStat string
 	Sequence                              int
@@ -79,6 +82,9 @@ func (e eventParts) calendar(now time.Time) *ical.Calendar {
 	text(ev, ical.PropDescription, e.Description)
 	if e.URL != "" {
 		raw(ev, ical.PropURL, e.URL)
+	}
+	if e.Meeting != "" && e.Method == "" {
+		raw(ev, pim.PropTalkMeeting, e.Meeting)
 	}
 	if e.Cancelled {
 		raw(ev, ical.PropStatus, "CANCELLED")

@@ -15,6 +15,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/jmap"
+	"hearth/internal/secretbox"
 )
 
 // Kinds and sign-ins of an account (mail_accounts.kind, .auth).
@@ -45,6 +46,12 @@ type MailAccount struct {
 	// Native: the person's own address on Hearth Mail, listed first, the
 	// default sender of new mail; only an admin removes it.
 	Native bool `json:"native"`
+	// Owned: a mailbox of the organisation's mail server assigned to the
+	// person, connected by Hearth itself (the native one is): they cannot
+	// remove it, only hide it.
+	Owned bool `json:"owned"`
+	// Hidden: the person took it out of their lists; it stays connected.
+	Hidden bool `json:"hidden"`
 
 	userID   int64
 	settings Settings
@@ -98,7 +105,7 @@ type IMAPSettings struct {
 // fromRow turns a database row into an Account.
 func fromRow(r store.MailAccount) MailAccount {
 	a := MailAccount{ID: r.ID, Kind: r.Kind, Auth: r.Auth, Server: r.Server, Username: r.Username, Error: r.Error,
-		NeedsSignIn: r.NeedsSignin, Colour: r.Colour, Native: r.Native, userID: r.UserID}
+		NeedsSignIn: r.NeedsSignin, Colour: r.Colour, Native: r.Native, Owned: r.Owned || r.Native, Hidden: r.Hidden, userID: r.UserID}
 	_ = json.Unmarshal(r.Settings, &a.settings)
 	if a.settings.OAuth != nil {
 		a.Provider = a.settings.OAuth.Provider
@@ -219,14 +226,15 @@ func (s *Service) Remove(ctx context.Context, u User, id int64) error {
 	if err != nil {
 		return err
 	}
-	if a.Native {
+	if a.Native || a.Owned {
 		return ErrNativeMailbox
 	}
 	return s.remove(ctx, u, a)
 }
 
 // remove is Remove's work once who may remove it is settled (the person
-// for an additional mailbox, an admin for the native one).
+// for an additional mailbox, an admin for the native one and for one
+// assigned to the person).
 func (s *Service) remove(ctx context.Context, u User, a MailAccount) error {
 	id := a.ID
 	if a.Auth == AuthOAuth {
@@ -240,6 +248,14 @@ func (s *Service) remove(ctx context.Context, u User, a MailAccount) error {
 			return ErrNoAccount
 		} else if err != nil {
 			return err
+		}
+	} else if a.Owned {
+		ids, err := q.DeleteOwnedMailAccount(ctx, store.DeleteOwnedMailAccountParams{UserID: u.ID, Address: strings.ToLower(a.Username)})
+		if err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return ErrNoAccount
 		}
 	} else {
 		n, err := q.DeleteMailAccount(ctx, store.DeleteMailAccountParams{ID: id, UserID: u.ID})
@@ -260,6 +276,33 @@ func (s *Service) remove(ctx context.Context, u User, a MailAccount) error {
 	_ = s.kv.Do(ctx, s.kv.B().Hdel().Key(unreadKey(u.ID)).Field(a.Ref()).Build()).Error()
 	s.announceAccounts(ctx, u.ID)
 	return nil
+}
+
+// MailboxRemoved tells Hearth that the mailbox at this address was
+// removed from Hearth Mail (Administration, Mailboxes): every person's
+// connected mailbox with that login is marked signed out at once, its
+// connection closed, so nothing of Hearth's signs in to it again.
+//
+// Without it the push follower and the indexer go on signing in to the
+// removed mailbox. Each try is a wrong password to the mail server, and
+// once Hearth's own lockout holds the login (the channel counts the
+// tries, all from Hearth's address) the server answers "try again" (503)
+// rather than "refused", so Hearth never reaches "Sign in again" and
+// keeps going; the server counts every try against Hearth's address and
+// bans it, and then nobody's mail through Hearth works (seen in the full
+// run's mail part, 2026-12-06: 93 tries in 7 minutes from one removed
+// mailbox). The login is matched alone, whatever the account's server:
+// an address on Hearth Mail's own domain is not a login elsewhere.
+func (s *Service) MailboxRemoved(ctx context.Context, address string) {
+	rows, err := store.New(s.pool).MailAccountsByUsername(ctx, []string{strings.ToLower(address)})
+	if err != nil {
+		s.log.WarnContext(ctx, "mail: a removed mailbox's accounts were not found", "err", err)
+		return
+	}
+	for _, r := range rows {
+		s.setState(ctx, fromRow(r), "Removed from the mail server", true)
+		s.dropConn(r.ID)
+	}
 }
 
 // setState records why an account does not work (empty: it works again)
@@ -298,17 +341,25 @@ type Prefs struct {
 	// ComposeFonts, ComposeSizes).
 	ComposeFont string `json:"composeFont"`
 	ComposeSize int16  `json:"composeSize"`
+	// OtherContacts: people written to are kept as Other contacts
+	// (others.go).
+	OtherContacts bool `json:"otherContacts"`
+	// Invitations: which invitations arriving by mail are put in Hearth
+	// Calendar unanswered (arrivals.go): known, always or never.
+	Invitations string `json:"invitations" enum:"known,always,never"`
 }
 
 // Prefs reads them (defaults when never set).
 func (s *Service) Prefs(ctx context.Context, u User) (Prefs, error) {
 	p, err := store.New(s.pool).MailPrefs(ctx, u.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		// The table's defaults (migrations 70 and 84), for a person who
-		// never set any: mail is searched unless they switch it off.
-		return Prefs{Semantic: true, ComposeFont: "sans", ComposeSize: 11}, nil
+		// The table's defaults (migrations 70, 84 and 208), for a person
+		// who never set any: mail is searched, Other contacts kept, and
+		// invitations from people they know put in Calendar.
+		return Prefs{Semantic: true, ComposeFont: "sans", ComposeSize: 11, OtherContacts: true, Invitations: InvitationsKnown}, nil
 	}
-	return Prefs{View: p.View, Semantic: p.Semantic, ComposeFont: p.ComposeFont, ComposeSize: p.ComposeSize}, err
+	return Prefs{View: p.View, Semantic: p.Semantic, ComposeFont: p.ComposeFont, ComposeSize: p.ComposeSize,
+		OtherContacts: p.OtherContacts, Invitations: p.Invitations}, err
 }
 
 // SetView remembers the view to open first ("all", an account id, or "").
@@ -367,4 +418,10 @@ func parseRef(ref string) (int64, error) {
 		return 0, fmt.Errorf("bad account %q", ref)
 	}
 	return id, nil
+}
+
+// SealedColumns is the mail account secret sealed with the master key
+// (internal/reseal).
+var SealedColumns = []secretbox.Column{
+	{Table: "mail_accounts", Column: "secret", Fields: []string{"id"}, Context: secretbox.ByID(sealContext)},
 }

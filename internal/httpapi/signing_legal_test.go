@@ -25,7 +25,9 @@ import (
 	"time"
 
 	"hearth/internal/db/store"
+	"hearth/internal/fieldrules"
 	"hearth/internal/files"
+	"hearth/internal/pdfengine"
 	"hearth/internal/pdfengine/pdftest"
 )
 
@@ -170,7 +172,7 @@ func TestSigningEmailCodeConsentRecord(t *testing.T) {
 	// Copies: mailed to the signer and the sender with both files attached
 	// (recorded once delivered), and saved in the sender's folder.
 	for _, to := range []string{"dan@example.org", ownerEmail} {
-		m := mb.to(t, to, "Signed by everyone")
+		m := mb.to(t, to, "Completed: ")
 		if len(m.Attachments) != 2 || !bytes.HasPrefix(m.Attachments[0].Data, []byte("%PDF-")) || !strings.HasSuffix(m.Attachments[1].Name, "(signing certificate).pdf") {
 			t.Errorf("copy to %s: %d attachments", to, len(m.Attachments))
 		}
@@ -382,6 +384,40 @@ func TestSigningArchiveRenewalRetentionHold(t *testing.T) {
 	s["qtspUrl"] = ""
 	must(t, ac.do("PUT", "/api/v1/admin/signing", map[string]any{"settings": s}), 200)
 
+	// The mails' wording: placeholders from the list only, previewed with
+	// sample values, kept as set; admins only.
+	s["mailWording"] = map[string]any{"invite": map[string]any{"subject": "{secret} for you"}}
+	must(t, ac.do("PUT", "/api/v1/admin/signing", map[string]any{"settings": s}), 422)
+	s["mailWording"] = map[string]any{"invite": map[string]any{"subject": "Please sign {document} for {sender}", "heading": ""}}
+	set = must(t, ac.do("PUT", "/api/v1/admin/signing", map[string]any{"settings": s}), 200)
+	if w := set.body["settings"].(map[string]any)["mailWording"].(map[string]any)["invite"].(map[string]any); w["subject"] != "Please sign {document} for {sender}" {
+		t.Fatalf("wording: %s", set.raw)
+	}
+	if mails := set.body["mails"].([]any); len(mails) != 9 {
+		t.Fatalf("mails: %s", set.raw)
+	}
+	p := must(t, ac.do("POST", "/api/v1/admin/signing/mail-preview", map[string]any{"kind": "invite", "wording": map[string]any{"subject": "Please sign {document} for {sender}", "heading": ""}}), 200)
+	if p.body["subject"] != "Please sign Service agreement for Alex Morgan" || !strings.Contains(p.body["html"].(string), "Review and sign") || !strings.Contains(p.body["text"].(string), "Sign by:") {
+		t.Fatalf("preview: %s", p.raw)
+	}
+	must(t, oc.do("POST", "/api/v1/admin/signing/mail-preview", map[string]any{"kind": "invite", "wording": map[string]any{"subject": "", "heading": ""}}), 403)
+	// The preview's page: the mail's HTML under a policy of its own.
+	res, body := ac.raw("GET", "/api/v1/admin/signing/mail-preview?kind=invite&heading="+q("{sender} needs you"), nil, nil)
+	if res.StatusCode != 200 || !strings.Contains(string(body), "Alex Morgan needs you") || !strings.Contains(res.Header.Get("Content-Security-Policy"), "default-src 'none'") ||
+		!strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") {
+		t.Fatalf("preview page: %d %s %s", res.StatusCode, res.Header, body)
+	}
+	// The page is to be read, not pressed: the button and the address
+	// are there but link nowhere, and the frame may open no window; the
+	// mail itself (the POST's html) keeps its links.
+	if !strings.Contains(string(body), "Review and sign") || !strings.Contains(string(body), "/sign/sample</a>") || strings.Contains(string(body), "href=") ||
+		strings.Contains(res.Header.Get("Content-Security-Policy"), "allow-") || strings.Count(p.body["html"].(string), `href="`) != 2 {
+		t.Fatalf("preview page's links: %s %s", res.Header.Get("Content-Security-Policy"), body)
+	}
+	if res, _ := oc.raw("GET", "/api/v1/admin/signing/mail-preview?kind=invite", nil, nil); res.StatusCode != 403 {
+		t.Fatalf("preview page for a non-admin: %d", res.StatusCode)
+	}
+
 	// A legal hold keeps it past its time and from deletion.
 	must(t, oc.do("PUT", fmt.Sprintf("/api/v1/signing/requests/%d/hold", id), map[string]any{"hold": true}), 200)
 	must(t, oc.do("DELETE", fmt.Sprintf("/api/v1/signing/requests/%d", id), nil), 409)
@@ -549,4 +585,82 @@ func TestSigningLegalArtefacts(t *testing.T) {
 	}
 	e.app.Signing.SetClock(time.Now)
 	save(id1, "one-link-blta-renewed")
+}
+
+// TestSigningFieldRules: a request's text field with rules (an email
+// address, at most 40 characters): refused for any other field kind and
+// for rules that cannot be written; shown to the signer; written into the
+// signed PDF where the engine reads them back; a wrong answer refused
+// with the rule's words, a right one signed.
+func TestSigningFieldRules(t *testing.T) {
+	e, _, _ := signingEnv(t)
+	owner := e.user("olga", false, "user")
+	oc, dc := e.client(), e.client()
+	must(t, oc.signin("olga", pw), 200)
+	fu := files.User{ID: owner.ID, Username: "olga"}
+	doc := e.textPDF(fu, "/Form.pdf", "Form")
+	req := func(field map[string]any) resp {
+		return oc.do("POST", "/api/v1/signing/requests", map[string]any{"fileId": doc.ID, "ordered": true, "message": "", "signers": []any{map[string]any{"name": "Lee", "email": "lee@example.org", "verify": "link"}},
+			"fields": []any{map[string]any{"signer": 0, "kind": "signature", "box": map[string]any{"page": 1, "x": 60, "y": 600, "w": 180, "h": 50}}, field}})
+	}
+	box := map[string]any{"page": 1, "x": 60, "y": 500, "w": 200, "h": 22}
+	must(t, req(map[string]any{"signer": 0, "kind": "date", "box": box, "rules": map[string]any{"kind": "email"}}), 422)
+	must(t, req(map[string]any{"signer": 0, "kind": "text", "box": box, "rules": map[string]any{"kind": "pattern", "pattern": "(?i)x"}}), 422)
+	r := must(t, req(map[string]any{"signer": 0, "kind": "text", "box": box, "label": "Email", "rules": map[string]any{"kind": "email", "maxChars": 40}}), 200)
+	l := r.body["signers"].([]any)[0].(map[string]any)["link"].(string)
+	base := "/api/v1/sign/" + l[strings.LastIndex(l, "/")+1:]
+	must(t, dc.do("POST", base+"/consent", nil), 200)
+	v := must(t, dc.do("GET", base, nil), 200)
+	var textID string
+	for _, f := range v.body["fields"].([]any) {
+		f := f.(map[string]any)
+		if f["kind"] == "text" {
+			textID = fmt.Sprint(int64(f["id"].(float64)))
+			if rr, _ := f["rules"].(map[string]any); rr["kind"] != "email" || rr["required"] != true {
+				t.Fatalf("the signer's field rules: %v", f)
+			}
+		}
+	}
+	sign := func(value string) resp {
+		return dc.do("POST", base+"/sign", map[string]any{"source": "image", "signature": signaturePNG(), "values": map[string]string{textID: value}})
+	}
+	if bad := sign("not an address"); bad.status != 422 || !strings.Contains(string(bad.raw), "Email: Enter an email address") {
+		t.Fatalf("a wrong answer: %d %s", bad.status, bad.raw)
+	}
+	must(t, sign("lee@example.org"), 200)
+	// In the signed PDF: the field keeps its rules (script, MaxLen, flag).
+	id := int64(r.body["id"].(float64))
+	got := must(t, oc.do("GET", fmt.Sprintf("/api/v1/signing/requests/%d", id), nil), 200)
+	if got.body["status"] != "completed" {
+		t.Fatalf("status: %s", got.raw)
+	}
+	pdf := download(t, oc, got.body["resultPath"].(string))
+	j, err := e.app.PDF.NewJob()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.Close()
+	_ = j.PutBytes("in.pdf", pdf)
+	rep, err := j.Run(context.Background(), []pdfengine.Step{{Tool: "doc_open", Args: map[string]any{"path": "in.pdf"}}, {Tool: "form_fields", Args: map[string]any{"doc": 1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed struct {
+		Fields []struct {
+			fieldrules.Listed
+			Name string `json:"name"`
+		} `json:"fields"`
+	}
+	if err := rep.First(1, &listed); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, f := range listed.Fields {
+		if r := fieldrules.Of(f.Listed); r != nil && r.Kind == "email" && r.MaxChars == 40 && r.Required {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no field with the rules in the signed PDF: %+v", listed.Fields)
+	}
 }

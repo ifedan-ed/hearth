@@ -5,6 +5,8 @@ import { setCsrf, type Boot } from './api/client'
 import { currentBoot, setCurrentBoot } from './lib/boot'
 import { App } from './App'
 import { installErrorReporting } from './lib/errors'
+import { cleanAddress, watchCode } from './lib/stale'
+import { Guard } from './shell/Guard'
 import { setTheming } from './lib/theming'
 import { startSignedOut } from './screens/signedOut'
 import { installViewport } from './lib/viewport'
@@ -17,6 +19,10 @@ import './styles.css'
 import './shell/header.css'
 
 installErrorReporting()
+// Code that cannot be fetched loads the page again, once; a page that
+// came by such a load takes its mark off the address (lib/stale.ts).
+watchCode()
+cleanAddress()
 const el = document.getElementById('boot')
 const boot: Boot = el ? JSON.parse(el.textContent || '{}') : { signedIn: false, apps: [], unread: 0, confirmed: false }
 // Home's first screen, which the server read after the page's head went
@@ -46,6 +52,7 @@ installAppBridge({
 // for it, so Home's first drawing is whole, with the data that came with
 // the page. Anything else draws at once.
 const layout = boot.signedIn && location.pathname === '/' ? boot.theming?.homeLayout : undefined
-const draw = () => createRoot(document.getElementById('root')!).render(<App initial={boot} />)
+// The Guard: whatever fails outside a screen is said, never a blank page.
+const draw = () => createRoot(document.getElementById('root')!).render(<Guard><App initial={boot} /></Guard>)
 if (layout) loadLayout(layout).then(draw, draw)
 else draw()

@@ -40,6 +40,7 @@ func (m module) imagesOn() bool { return m.LLM != nil && m.Engine.Enabled() }
 func (m module) generate() *tool.Tool {
 	return &tool.Tool{
 		Name:  "generate_image",
+		Areas: tool.Areas{tool.AreaFiles: tool.Never},
 		Title: "Make a picture",
 		Description: "Make a picture with the image model from a description (what it shows, its style, its words if any). It is shown to the person; " +
 			"save it to their files with save_image only when they ask.",
@@ -65,6 +66,7 @@ func (m module) generate() *tool.Tool {
 func (m module) change() *tool.Tool {
 	return &tool.Tool{
 		Name:  "edit_image",
+		Areas: tool.Areas{tool.AreaFiles: tool.Part},
 		Title: "Redraw a picture",
 		Description: "Change a picture with the image model as the prompt says (remove the background, change the style, add or take away things): " +
 			"a picture in the person's files (path) or one made or drawn in this chat (picture, its number). The result is shown to the person; " +
@@ -209,6 +211,9 @@ type View struct {
 	Height int    `json:"height"`
 	// ID is its number in the chat, as the model names it.
 	ID int64 `json:"id"`
+	// File is the file a figure was delivered as (0: none) and Path where.
+	File int64  `json:"file,omitempty"`
+	Path string `json:"path,omitempty"`
 }
 
 func pictureView(p tool.Picture, alt string) View {
@@ -229,6 +234,7 @@ type saved struct {
 func (m module) saveImage() *tool.Tool {
 	return &tool.Tool{
 		Name:  "save_image",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Save a made picture",
 		Kind:  tool.Action,
 		Description: "Save a picture made in this chat (generate_image, edit_image) into the person's files: a new file in a folder, " +

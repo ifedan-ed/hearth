@@ -16,27 +16,71 @@
 #                                   the sqlc check and vet are then left to
 #                                   the workflow's checks job, which runs
 #                                   them once for all shards.
+#   scripts/test.sh --fidelity [options]
+#                                   the whole-corpus PDF fidelity harness
+#                                   (scripts/test-pdf-fidelity.sh, with its
+#                                   options) instead of the suite. It needs
+#                                   none of the services below. Here so a
+#                                   test machine's runner, which starts
+#                                   this script only, can run the harness:
+#                                   `the test runner go-test WORKTREE --fidelity`
+#                                   (AGENTS.md, "Running tests on the test machine").
+#   scripts/test.sh --external [go test args]
+#                                   also start the external storage test
+#                                   servers (scripts/lib/external-servers.sh:
+#                                   SFTP, SMB, FTP, WebDAV, the reference
+#                                   server), so the storage backends' and the
+#                                   API's mount tests run against them:
+#                                   `x86run go-test WORKTREE --external
+#                                   ./internal/storage/... ./internal/httpapi`.
+#   scripts/test.sh --detect [options]
+#                                   the whole detection corpus
+#                                   (scripts/test-pdf-detect.sh), the same
+#                                   way: `x86run go-test WORKTREE --detect`.
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
+[ "${1:-}" = --fidelity ] && { shift; exec scripts/test-pdf-fidelity.sh "$@"; }
+[ "${1:-}" = --detect ] && { shift; exec scripts/test-pdf-detect.sh "$@"; }
 
 id=$$
 pg=hearth-test-pg-$id kv=hearth-test-kv-$id s3=hearth-test-s3-$id vw=hearth-test-vw-$id qd=hearth-test-qdrant-$id
 pass=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
+# --clients: the real-client proof instead (scripts/test-clients.sh:
+# litmus and the desktop sync app's engine against a throwaway hearth), so a test machine's
+# runner, which starts this script only, can run it: `the test runner go-test
+# WORKTREE --clients`. It starts its own services, none of those below.
+[ "${1:-}" = --clients ] && { shift; exec scripts/test-clients.sh "$@"; }
+# --expand-contract --base-rev REV | --base-dir DIR: the previous release
+# on this tree's schema (scripts/test-expand-contract.sh) instead of the
+# suite, with Postgres and Valkey only: `the test runner go-test WORKTREE
+# --expand-contract --base-dir DIR`.
+expand=false
+[ "${1:-}" = --expand-contract ] && { expand=true; shift; }
+external=false
+[ "${1:-}" = --external ] && { external=true; shift; }
 keep=false
 [ "${1:-}" = --keep ] && { keep=true; shift; }
-mailc= maild=
+mailc= maild= chkey=
 cleanup() {
   docker rm -f "$pg" "$kv" "$s3" "$vw" "$qd" >/dev/null 2>&1 || true
-  # $mailc is a list (inbuxa, and Dovecot or Qdrant when asked for): split
+  # $mailc is a list (the mail server, and Dovecot or Qdrant when asked for): split
   # on purpose. Quoted, it named one container that did not exist, and every
   # run with MAIL_TEST_DOVECOT=1 left both mail containers running.
   # shellcheck disable=SC2086
   [ -n "$mailc" ] && docker rm -f $mailc >/dev/null 2>&1
   [ -n "$maild" ] && rm -rf "$maild"
+  [ -n "$chkey" ] && rm -f "$chkey"
+  declare -F ext_down >/dev/null && ext_down
   true
 }
 $keep || trap cleanup EXIT
+
+# The mail server's image first, before any service starts: a missing or
+# unlabelled Hearth Mail image stops the run here, not after five
+# containers were started for nothing (scripts/mail-server.sh --check).
+[ -z "${NO_MAIL_SERVER:-}" ] && { scripts/mail-server.sh --check || exit 1; }
 
 # Postgres on live's settings (deploy/postgres/postgresql.conf: the
 # planner's costs, JIT off, pg_stat_statements and auto_explain loaded),
@@ -47,6 +91,19 @@ docker run -d --name "$pg" -e POSTGRES_PASSWORD="$pass" -e POSTGRES_DB=hearth -p
   postgres:18.6-alpine postgres -c config_file=/etc/postgresql/postgresql.conf \
   -c shared_buffers=128MB -c max_connections=200 >/dev/null
 docker run -d --name "$kv" -p 127.0.0.1::6379 valkey/valkey:9.1.2-alpine >/dev/null
+port() { docker port "$1" "$2/tcp" | head -1 | sed 's/.*://'; }
+# pg_kv_ready: wait for Postgres and Valkey and name them for the tests.
+pg_kv_ready() {
+  until docker exec "$pg" pg_isready -U postgres -d hearth >/dev/null 2>&1; do sleep 0.3; done
+  until docker exec "$kv" valkey-cli ping 2>/dev/null | grep -q PONG; do sleep 0.2; done
+  export TEST_DATABASE_URL="postgres://postgres:$pass@127.0.0.1:$(port "$pg" 5432)/hearth?sslmode=disable"
+  export TEST_VALKEY_URL="redis://127.0.0.1:$(port "$kv" 6379)/0"
+}
+if $expand; then
+  pg_kv_ready
+  scripts/test-expand-contract.sh "$@"
+  exit
+fi
 # S3: Silo, the maintained fork of MinIO's server (MinIO's own is archived,
 # with no images and no security fixes; docs/decisions.md, "The S3 test
 # server: Silo"). Same settings, health check and API as MinIO.
@@ -71,23 +128,25 @@ docker run -d --name "$vw" -p "127.0.0.1:$vwport:80" --tmpfs /data -e ADMIN_TOKE
   -e INVITATIONS_ALLOWED=false -e WEB_VAULT_ENABLED=true -e WEB_VAULT_FOLDER=/vault-pages -e DOMAIN="http://localhost:$vwport" \
   -e ADMIN_RATELIMIT_SECONDS=60 -e ADMIN_RATELIMIT_MAX_BURST=30 -e IP_HEADER=X-Forwarded-For \
   -e LOGIN_RATELIMIT_MAX_BURST=1000 -e UNAUTHENTICATED_RATELIMIT_MAX_BURST=1000 "$vwimage" >/dev/null
-port() { docker port "$1" "$2/tcp" | head -1 | sed 's/.*://'; }
-pgport=$(port "$pg" 5432) kvport=$(port "$kv" 6379) s3port=$(port "$s3" 9000) qdport=$(port "$qd" 6333)
-until docker exec "$pg" pg_isready -U postgres -d hearth >/dev/null 2>&1; do sleep 0.3; done
-until docker exec "$kv" valkey-cli ping 2>/dev/null | grep -q PONG; do sleep 0.2; done
+s3port=$(port "$s3" 9000) qdport=$(port "$qd" 6333)
+pg_kv_ready
 until curl -fsS "http://127.0.0.1:$s3port/minio/health/ready" >/dev/null 2>&1; do sleep 0.3; done
 until curl -fsS "http://127.0.0.1:$vwport/alive" >/dev/null 2>&1; do sleep 0.3; done
 until curl -fsS "http://127.0.0.1:$qdport/readyz" >/dev/null 2>&1; do sleep 0.3; done
 
-export TEST_DATABASE_URL="postgres://postgres:$pass@127.0.0.1:$pgport/hearth?sslmode=disable"
-export TEST_VALKEY_URL="redis://127.0.0.1:$kvport/0"
 export TEST_VAULTWARDEN_URL="http://127.0.0.1:$vwport" TEST_VAULTWARDEN_ADMIN_TOKEN="$pass$pass" TEST_VAULTWARDEN_PUBLIC_URL="http://localhost:$vwport"
 export TEST_QDRANT_URL="http://127.0.0.1:$qdport" TEST_QDRANT_KEY="$pass"
 export TEST_S3_ENDPOINT="127.0.0.1:$s3port" TEST_S3_ACCESS_KEY=hearthtest TEST_S3_SECRET_KEY="$pass" TEST_S3_BUCKET=hearth-test
 # The PDF engine, when scripts/build-pdf-engine.sh has built it (its tests
 # skip otherwise).
+if $external; then
+  # shellcheck source=lib/external-servers.sh
+  . scripts/lib/external-servers.sh
+  ext_up || exit 1
+fi
+
 if [ -x pdf/bin/hearth-pdf ]; then
-  export TEST_PDF_ENGINE="$PWD/pdf/bin/hearth-pdf" TEST_PDF_MODELS="$PWD/pdf/bin/models"
+  export TEST_PDF_ENGINE="$PWD/pdf/bin/hearth-pdf"
   # The fonts a visible signature draws other scripts with: Typst's.
   export TEST_PDF_FONTS="$PWD/typst/fonts"
 fi
@@ -117,11 +176,52 @@ if [ -x typst/bin/typst ]; then
   export TEST_TYPST="$PWD/typst/bin/typst" TEST_TYPST_FONTS="$PWD/typst/fonts"
 fi
 
-# A throwaway JMAP mail server with three test mailboxes (the mail tests
-# skip without it). NO_MAIL_SERVER=1 leaves it out.
+# A throwaway mail server with three test mailboxes: Hearth Mail, the
+# build scripts/mail-image names (scripts/mail-server.sh). The run stops
+# if it does not start: `eval "$(...)"` alone went on without it, and
+# every mail test skipped without a word. NO_MAIL_SERVER=1 leaves it out
+# on purpose (the mail tests then skip).
 if [ -z "${NO_MAIL_SERVER:-}" ]; then
-  eval "$(scripts/mail-server.sh)"
+  # The mail server is told where Hearth's internal listener will be (the
+  # channel, docs/mail-integration.md section 2): a free port on the
+  # Docker bridge's address, which its container reaches and the tests
+  # (on the host's network) can serve, and a key made now. The
+  # internal/httpapi tests listen there for their whole run, as a Hearth
+  # that knows nobody, and the channel's proofs lend it a real Hearth's
+  # channel (TestMailChannelEndToEnd, TestMailAppPasswordEndToEnd; they
+  # run whenever the server is a Hearth Mail build, the default); a
+  # server without the channel ignores both settings.
+  bridge=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
+  chport=$(python3 -I -c 'import socket,sys; s=socket.socket(); s.bind((sys.argv[1], 0)); print(s.getsockname()[1])' "$bridge")
+  # Hearth's CalDAV and CardDAV for the server's ActiveSync bridge, on a
+  # port of its own beside the channel (a live Hearth serves them on its
+  # public listener, never the channel's): internal/httpapi answers 401
+  # there for its whole run and TestPhoneExchangeAccountEndToEnd lends it
+  # a real Hearth.
+  davport=$(python3 -I -c 'import socket,sys; s=socket.socket(); s.bind((sys.argv[1], 0)); print(s.getsockname()[1])' "$bridge")
+  # Can a container reach this machine at the bridge's address at all? A
+  # host firewall that drops what comes in from docker0 (ufw with INPUT
+  # DROP, on the test machine 2026-12-07) leaves the mail server unable to reach
+  # the channel and DAV ports above: every channel proof and every app
+  # password sign-in then fails with 503 or "sign-in temporarily
+  # unavailable", which says nothing of the cause. It is said here, once.
+  python3 -I -c 'import socket,sys,time; s=socket.socket(); s.bind((sys.argv[1], int(sys.argv[2]))); s.listen(1); s.settimeout(8)
+try: s.accept()
+except OSError: pass' "$bridge" "$chport" &
+  probe=$!
+  if ! docker run --rm postgres:18.6-alpine sh -c "nc -z -w 4 $bridge $chport" >/dev/null 2>&1; then
+    echo "test.sh: containers cannot reach this machine at $bridge (a host firewall drops what comes in from the Docker bridge):" >&2
+    echo "  Hearth Mail cannot reach Hearth's channel or DAV here, so the channel proofs and Hearth app-password sign-ins fail." >&2
+    echo "  Allow it on this machine, for example: ufw allow in on docker0 from 172.17.0.0/16 to $bridge" >&2
+  fi
+  wait "$probe" 2>/dev/null || true
+  mkdir -p .work/mail
+  chkey=$(mktemp "$PWD/.work/mail/channel-key.XXXXXX")
+  head -c 32 /dev/urandom | base64 | tr -d '/+=\n' > "$chkey" && chmod 644 "$chkey"
+  mailenv=$(MAIL_TEST_HEARTH_URL="http://$bridge:$chport" MAIL_TEST_HEARTH_KEY="$chkey" MAIL_TEST_HEARTH_DAV_URL="http://$bridge:$davport/remote.php/dav" scripts/mail-server.sh) || { echo "test.sh: the mail server did not start (scripts/mail-server.sh); NO_MAIL_SERVER=1 runs without it" >&2; exit 1; }
+  eval "$mailenv"
   mailc=$MAIL_TEST_CONTAINER maild=$MAIL_TEST_DIR
+  [ -n "${MAIL_TEST_HEARTH_MAIL:-}" ] || echo "test.sh: note: the mail server is not Hearth Mail ($MAIL_TEST_IMAGE): the channel's proofs (TestMailChannelEndToEnd, TestMailAppPasswordEndToEnd) are skipped" >&2
 fi
 
 if $keep; then
@@ -132,13 +232,13 @@ if $keep; then
   # OAuth redirects included): a hand-picked list here dropped the
   # Dovecot ones, and their browser tests skipped without a word.
   for v in "${!MAIL_TEST_@}"; do printf 'export %s=%q\n' "$v" "${!v}"; done
-  echo "# remove with: docker rm -f $pg $kv $s3 $vw $qd $mailc; rm -rf $maild"
+  echo "# remove with: docker rm -f $pg $kv $s3 $vw $qd $mailc; rm -rf $maild $chkey"
   exit 0
 fi
 
 race=-race
 [ "$(go env CGO_ENABLED)" = 1 ] || race=
-# TEST_NO_RACE=1 (dellrun's DELLRUN_NO_RACE=1): without the race detector,
+# TEST_NO_RACE=1 (the test runner's RUNNER_NO_RACE=1): without the race detector,
 # for speed budgets it would distort (TestTablesBudgets). Everyday runs
 # keep -race.
 [ "${TEST_NO_RACE:-}" = 1 ] && race=

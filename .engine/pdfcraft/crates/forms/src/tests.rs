@@ -3245,6 +3245,44 @@ fn image_fields_ask_for_a_picture_and_show_it() {
 }
 
 #[test]
+fn a_signature_field_takes_a_picture_of_a_signature() {
+    let mut doc = one_page();
+    let name = add_field(&mut doc, 0, [50.0, 600.0, 250.0, 700.0], &NewField::Signature, None).unwrap();
+    let text = add_field(&mut doc, 0, [50.0, 500.0, 250.0, 520.0], &NewField::Text { multiline: false }, None).unwrap();
+    let field_of = |doc: &Document, name: &str| fields(doc).into_iter().find(|f| f.name == name).unwrap();
+    assert!(!signature_picture(&doc, &field_of(&doc, &name)), "empty");
+    // A 4×1 image in the 200×100 box: as wide as the box, its shape kept, centred.
+    let mut d = Dict::new();
+    for (k, v) in
+        [(&b"Type"[..], Object::name("XObject")), (b"Subtype", Object::name("Image")), (b"Width", Object::Int(4)), (b"Height", Object::Int(1))]
+    {
+        d.set(k.to_vec(), v);
+    }
+    let img = doc.add(Object::Stream(pdfcraft_cos::Stream::from_raw(d, vec![0; 12])));
+    set_signature_picture(&mut doc, &name, None, img, (4, 1)).unwrap();
+    let f = field_of(&doc, &name);
+    let w = doc.get(f.widgets[0].obj).as_dict().cloned().unwrap();
+    let ap = w.get(b"AP").unwrap().as_dict().unwrap().reference(b"N").unwrap();
+    let Object::Stream(s) = &*doc.get(ap) else { panic!("appearance") };
+    let drawn = String::from_utf8(s.decoded().unwrap()).unwrap();
+    assert!(drawn.contains("q 200.000 0 0 50.000 0.000 25.000 cm /Signature Do Q"), "{drawn}");
+    // No value: it is not a digital signature, and the field says it is signed by hand.
+    assert!(f.value.is_empty() && !doc.get(f.obj).as_dict().unwrap().contains(b"V"));
+    assert!(signature_picture(&doc, &f));
+    assert!(signature_picture(&reopen(&doc), &field_of(&reopen(&doc), &name)), "kept by a save");
+    // Taken: read-only for every reader, and a second picture is refused.
+    assert!(f.read_only() && field_of(&reopen(&doc), &name).read_only(), "read-only");
+    assert!(set_signature_picture(&mut doc, &name, None, img, (4, 1)).is_err(), "signed by hand already");
+    // Only a signature field, and only an unsigned one.
+    assert!(set_signature_picture(&mut doc, &text, None, img, (4, 1)).is_err(), "a text field");
+    assert!(!signature_picture(&doc, &field_of(&doc, &text)));
+    assert!(set_signature_picture(&mut doc, "nope", None, img, (4, 1)).is_err());
+    doc.update_dict(f.obj, |d| d.set(b"V".to_vec(), Object::Dict(Dict::new()))).unwrap();
+    assert!(set_signature_picture(&mut doc, &name, None, img, (4, 1)).is_err(), "digitally signed");
+    assert!(!signature_picture(&doc, &field_of(&doc, &name)), "a digital signature is not a picture");
+}
+
+#[test]
 fn field_actions_round_trip_on_every_trigger() {
     let mut doc = fixture();
     let name = "go".to_string();

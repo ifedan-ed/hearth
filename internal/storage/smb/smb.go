@@ -42,6 +42,9 @@ type Config struct {
 	// Root is the folder inside the share the mount shows ("" for all).
 	Root    string
 	Timeout time.Duration // dialling, 10 s when 0
+	// Dialer, when set, makes the connection (a person's own mount:
+	// external.OwnDialer, the open internet only).
+	Dialer *net.Dialer
 }
 
 // Backend is an SMB mount.
@@ -89,7 +92,10 @@ func (o *ops) mount(ctx context.Context) (*smb2.Share, error) {
 	if o.share != nil {
 		return o.share, nil
 	}
-	d := net.Dialer{Timeout: o.cfg.Timeout}
+	d := &net.Dialer{Timeout: o.cfg.Timeout}
+	if o.cfg.Dialer != nil {
+		d = o.cfg.Dialer
+	}
 	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(o.cfg.Host, strconv.Itoa(o.cfg.Port)))
 	if err != nil {
 		return nil, fmt.Errorf("smb: %w", err)

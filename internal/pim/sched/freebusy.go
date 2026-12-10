@@ -36,7 +36,7 @@ const (
 )
 
 // FreeBusy says when each address is busy in [from, to). Busy time is
-// shown to anyone signed in, as in Nextcloud and Exchange: what is busy,
+// shown to anyone signed in, as in Exchange: what is busy,
 // never why.
 func (s *Service) FreeBusy(ctx context.Context, addresses []string, from, to time.Time) ([]Availability, error) {
 	if len(addresses) > maxFreeBusyPeople {

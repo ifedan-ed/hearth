@@ -1,16 +1,15 @@
-// Photos' API as the screens use it (internal/httpapi/photos.go), and the
-// timeline's data: the spine of a view and its windows, fetched as the
-// person scrolls and kept in a bounded cache.
+// The timeline's API (internal/httpapi/photos.go) as Files' Timeline view
+// uses it, and its data: the spine of a folder and its subfolders (or of
+// all of Files) and its windows, fetched as the person scrolls and kept
+// in a bounded cache.
 import { api, type Schemas } from '../../api/client'
 
 export type Spine = Schemas['TimelineSpine']
 export type Window = Schemas['TimelineWindow']
 export type Details = Schemas['PhotoDetails']
-export type Deleted = Schemas['DeletedPhoto']
-export type Folder = Schemas['PhotoFolder']
-export type Settings = Schemas['PhotoSettingsOutputBody']
 
-// Views: the timeline and its filters. hidden asks for the password.
+// Views: the timeline and its filters. hidden asks to confirm it is you
+// (password or passkey) when the last confirmation is old.
 export type View = '' | 'favourites' | 'videos' | 'archive' | 'hidden'
 
 export const WINDOW = 500
@@ -18,40 +17,45 @@ export const WINDOW = 500
 // Window flags (internal/photos timeline.go).
 export const F = { favourite: 1, video: 2, live: 4, raw: 8, archived: 16, hidden: 32 }
 
+const enc = encodeURIComponent
+
 export const photosApi = {
-  spine: (view: View) => api<Spine>('GET', view === 'hidden' ? '/photos/hidden/timeline' : `/photos/timeline?view=${view}`),
-  window: (view: View, from: number, version: number) =>
-    api<Window>('GET', view === 'hidden' ? `/photos/hidden/timeline/window?from=${from}&count=${WINDOW}&v=${version}`
-      : `/photos/timeline/window?view=${view}&from=${from}&count=${WINDOW}&v=${version}`),
+  // folder narrows the timeline to a folder and its subfolders ("/" is
+  // all of Files).
+  // first: the first window comes with it.
+  spine: (view: View, folder = '/', first = false) =>
+    api<Spine>('GET', view === 'hidden' ? `/photos/hidden/timeline?folder=${enc(folder)}${first ? '&first=true' : ''}`
+      : `/photos/timeline?view=${view}&folder=${enc(folder)}${first ? '&first=true' : ''}`),
+  window: (view: View, from: number, version: number, folder = '/') =>
+    api<Window>('GET', view === 'hidden' ? `/photos/hidden/timeline/window?folder=${enc(folder)}&from=${from}&count=${WINDOW}&v=${version}`
+      : `/photos/timeline/window?view=${view}&folder=${enc(folder)}&from=${from}&count=${WINDOW}&v=${version}`),
+  // An external or network mount (at folder) shown in the timeline, or
+  // left out again.
+  mount: (folder: string, shown: boolean) => api<void>('PUT', '/photos/mounts', { folder, shown }),
   details: (id: number) => api<Details>('GET', `/photos/${id}`),
   act: (ids: number[], action: 'favourite' | 'unfavourite' | 'archive' | 'unarchive' | 'hide' | 'unhide' | 'delete') =>
     api<{ done: number }>('POST', '/photos/actions', { ids, action }),
-  trash: () => api<{ items: Deleted[] }>('GET', '/photos/trash'),
-  settings: () => api<Settings>('GET', '/photos/settings'),
-  addFolder: (path: string) => api<Folder>('POST', '/photos/sources', { path }),
-  removeFolder: (id: number) => api('DELETE', `/photos/sources/${id}`),
-  rescan: (id: number) => api('POST', `/photos/sources/${id}/rescan`),
-  switches: (faces?: boolean, places?: boolean) => api('PUT', '/photos/switches', { faces, places }),
 }
 
 // Pictures' addresses: the key versions them, so the browser keeps them a
 // year.
 export const tierURL = (id: number, tier: 'grid' | 'preview', key: string) => `/api/v1/photos/${id}/tier/${tier}?k=${key}`
-export const trashTierURL = (trashId: number) => `/api/v1/photos/trash/${trashId}/tier/grid`
 
 // Library holds one view's spine and the windows fetched so far. Windows
 // are dropped oldest first past a bound, so a long scroll through a
 // hundred thousand photos keeps memory flat on a phone.
 export class Library {
   readonly view: View
+  readonly folder: string
   spine: Spine
   shapes: Uint8Array
   private windows = new Map<number, Window>()
   private loading = new Map<number, Promise<Window | null>>()
   private static MAX = 40
 
-  constructor(view: View, spine: Spine, first?: Window) {
+  constructor(view: View, spine: Spine, folder = '/', first?: Window) {
     this.view = view
+    this.folder = folder
     this.spine = spine
     this.shapes = Uint8Array.from(atob(spine.shapes), (c) => c.charCodeAt(0))
     if (first && first.version === spine.version) this.windows.set(0, first)
@@ -79,7 +83,7 @@ export class Library {
     if (have) return Promise.resolve(have)
     let p = this.loading.get(k)
     if (!p) {
-      p = photosApi.window(this.view, k * WINDOW, this.spine.version).then((w) => {
+      p = photosApi.window(this.view, k * WINDOW, this.spine.version, this.folder).then((w) => {
         this.windows.set(k, w)
         while (this.windows.size > Library.MAX) this.windows.delete(this.windows.keys().next().value!)
         return w

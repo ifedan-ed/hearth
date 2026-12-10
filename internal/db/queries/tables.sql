@@ -29,11 +29,29 @@ UPDATE tbl_tables SET title = $2, description = $3, icon = $4, item_read = $5, i
        content_approval = $8, form = $9, modified_at = now()
 WHERE id = $1;
 
+-- A person's own tables' titles, in lower case: a home that makes a
+-- table with something of its own (a form) numbers its title past them.
+-- name: OwnTableTitles :many
+SELECT lower(title)::text FROM tbl_tables WHERE owner_id = $1;
+
 -- name: SetTableScope :exec
 UPDATE tbl_tables SET scope_id = $2 WHERE id = $1;
 
 -- name: DeleteTable :exec
 DELETE FROM tbl_tables WHERE id = $1;
+
+-- The two locks that keep a table's rows and its columns in step
+-- (internal/tables, lock.go). A write of rows takes the table's row FOR
+-- KEY SHARE before it reads the columns it checks values against: writes
+-- of rows never wait on each other for it (nor on TouchTable's update),
+-- but a change of columns, which takes the row FOR UPDATE, waits for
+-- them, and they for it. So a value is never written under a column
+-- deleted meanwhile, nor checked against choices taken away meanwhile.
+-- name: LockTableForRows :one
+SELECT id FROM tbl_tables WHERE id = $1 FOR KEY SHARE;
+
+-- name: LockTableForColumns :one
+SELECT id FROM tbl_tables WHERE id = $1 FOR UPDATE;
 
 -- A write's mark on its table: the row count moves by delta and the table
 -- is changed now, in the write's own transaction.
@@ -82,6 +100,16 @@ SELECT * FROM tbl_columns WHERE table_id = $1 ORDER BY position, id;
 
 -- name: UpdateTableColumn :exec
 UPDATE tbl_columns SET title = $2, required = $3, settings = $4, position = $5 WHERE id = $1;
+
+-- Whether any row holds a value under a column's key (its data or a
+-- change waiting for approval): an empty column may change its kind in
+-- place (KeepColumns).
+-- name: TableColumnHasValues :one
+SELECT EXISTS (SELECT 1 FROM tbl_rows WHERE table_id = sqlc.arg(table_id)::bigint
+    AND (data ? sqlc.arg(key)::text OR coalesce(approved_values ? sqlc.arg(key)::text, false)))::bool;
+
+-- name: SetTableColumnKind :exec
+UPDATE tbl_columns SET kind = $2 WHERE id = $1;
 
 -- name: DeleteTableColumn :exec
 DELETE FROM tbl_columns WHERE id = $1;

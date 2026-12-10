@@ -19,6 +19,8 @@ type NoteSection struct {
 	Name  string `json:"name"`
 	Color string `json:"color"`
 	Order string `json:"order,omitempty" doc:"Its place among the sections (a key compared as text)"`
+	// Default marks the person's default folder (defaultfolder.go).
+	Default bool `json:"default,omitempty" doc:"The default folder: new notes made outside a folder go here; it cannot be deleted or renamed"`
 }
 
 // Notebook is a notebook as one person sees it: their own (in
@@ -35,6 +37,8 @@ type Notebook struct {
 	CanEdit  bool          `json:"canEdit"`
 	Sections []NoteSection `json:"sections"`
 	Perm     files.Perm    `json:"permissions"`
+	// Default marks the notebook holding the default folder.
+	Default bool `json:"default,omitempty" doc:"Holds the default folder; it cannot be deleted or renamed"`
 }
 
 // visibleDir is a folder of the given kind ("notebook" or "section") that
@@ -159,6 +163,7 @@ func (s *Service) Notebooks(ctx context.Context, u files.User) ([]Notebook, erro
 	if out == nil {
 		out = []Notebook{}
 	}
+	markDefault(out)
 	return out, nil
 }
 
@@ -217,6 +222,9 @@ func (s *Service) UpdateFolder(ctx context.Context, u files.User, id int64, kind
 		}
 		if n.Mount != "" {
 			return n, fault.New(403, "shared_notebook", "Only the owner renames a shared notebook")
+		}
+		if err := s.refuseDefault(ctx, u, id); err != nil {
+			return n, err
 		}
 		if n, _, err = s.files.Move(ctx, u, n.Path, path.Join(path.Dir(n.Path), name), false, nil); err != nil {
 			return n, err
@@ -360,10 +368,14 @@ func (s *Service) folderKey(ctx context.Context, u files.User, nb, n files.Node,
 func (nb Notebook) node() files.Node { return files.Node{ID: nb.ID, Path: nb.Path, Name: nb.Name} }
 
 // DeleteFolder sends a notebook or section to the trash (a notebook shared
-// with one is left instead, as deleting a share does in Files).
+// with one is left instead, as deleting a share does in Files). The
+// default folder and its notebook are refused (ErrDefaultFolder).
 func (s *Service) DeleteFolder(ctx context.Context, u files.User, id int64, kind string) error {
 	n, _, err := s.visibleDir(ctx, u, id, kind)
 	if err != nil {
+		return err
+	}
+	if err := s.refuseDefault(ctx, u, id); err != nil {
 		return err
 	}
 	return s.files.Delete(ctx, u, n.Path, nil)

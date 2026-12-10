@@ -31,6 +31,7 @@ import (
 	"hearth/internal/orgpolicy"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -62,9 +63,16 @@ const (
 	// SigninPasskey: a passkey alone, which must verify the person (PIN,
 	// fingerprint, face), so it stands for both factors.
 	SigninPasskey = "passkey"
-	// SigninEmailCode: a guest's code mailed to their address
-	// (auth/guestcode.go), the only way a guest signs in.
+	// SigninEmailCode: a code mailed to the account's address
+	// (auth/guestcode.go): the only way a guest signs in, and a member's
+	// way in without the password when the admins allow it.
 	SigninEmailCode = "email_code"
+	// A member's emailed code in place of the password (auth/guestcode.go),
+	// then the account's own second step: mail replaces the password,
+	// never an authenticator app or a passkey.
+	SigninEmailCodeTOTP       = "email_code+totp"
+	SigninEmailCodeBackupCode = "email_code+backup_code"
+	SigninEmailCodePasskey    = "email_code+passkey"
 	// SigninPasswordEmailCode: the password, then a code mailed to the
 	// account's proven address (a way a two-factor policy may count,
 	// O2). It proves the mailbox only, so SecondFactor stays false.
@@ -76,6 +84,15 @@ const (
 	// SigninSSOMFA: through the provider, which says it asked a second
 	// step (its amr claim), and the admins chose to count that.
 	SigninSSOMFA = "sso+mfa"
+	// SigninKerberos: a Kerberos ticket from the computer's own sign-in
+	// (internal/kerbsignin), which stands for the password: the account's
+	// second step follows as after a password ("kerberos+totp" and the
+	// rest, WithSecond).
+	SigninKerberos = "kerberos"
+	// SigninKerberosStrong: a Kerberos ticket the admins count as both
+	// factors (smart cards, Windows Hello for Business): no second step,
+	// and a two-factor policy is met.
+	SigninKerberosStrong = "kerberos+strong"
 )
 
 // PendingTTL is how long a pending session waits for the second factor.
@@ -156,10 +173,16 @@ type Session struct {
 	// App: the phone app's session (Bearer token, AppIdle lifetime, no
 	// overall limit), not a browser's cookie.
 	App bool `json:"app,omitempty"`
-	// Parent is the ID of the app session a web view's session was opened
-	// from (CreateChild); it lives only while that one does. Empty for
-	// every other session.
+	// Parent is the ID of the app session this one was opened from: a web
+	// view's (CreateChild) or another app's handed off (CreateAppChild,
+	// Hearth Talk signed in by Hearth). It lives only while that one does.
+	// Empty for every other session.
 	Parent string `json:"parent,omitempty"`
+	// Client names the app a handed-off session is for ("talk"); empty for
+	// every other session.
+	Client string `json:"client,omitempty"`
+	// Device is the device's name a handed-off session was asked for with.
+	Device string `json:"device,omitempty"`
 	// Due: signed in inside a two-factor policy's grace period.
 	Due *Due `json:"due,omitempty"`
 	// Limits are the person's policy limits, as of PolicyV.
@@ -174,6 +197,22 @@ type Session struct {
 // provider.
 func (s *Session) ViaSSO() bool { return s.Method == SigninSSO || s.Method == SigninSSOMFA }
 
+// ViaKerberos says whether this session signed in with a Kerberos
+// ticket, alone or before its second step.
+func (s *Session) ViaKerberos() bool {
+	return s.Method == SigninKerberos || strings.HasPrefix(s.Method, SigninKerberos+"+")
+}
+
+// WithSecond names the sign-in that a pending one becomes once a second
+// step (totp, backup_code, passkey or email_code) is passed: after the
+// password, after a member's emailed code, or after a Kerberos ticket.
+func (s *Session) WithSecond(second string) string {
+	if s != nil && (s.Method == SigninEmailCode || s.Method == SigninKerberos) {
+		return s.Method + "+" + second
+	}
+	return SigninPassword + "+" + second
+}
+
 // SecondFactor reports whether this sign-in went past the password: a
 // TOTP code, a backup code, or a passkey (one that verified the person
 // when it stood alone). A session signed in with the password alone stays
@@ -181,7 +220,9 @@ func (s *Session) ViaSSO() bool { return s.Method == SigninSSO || s.Method == Si
 // this sign-in proved (Passwords' "Require two-factor" reads it).
 func (s *Session) SecondFactor() bool {
 	switch s.Method {
-	case SigninPasswordTOTP, SigninPasswordBackupCode, SigninPasswordPasskey, SigninPasskey, SigninSSOMFA:
+	case SigninPasswordTOTP, SigninPasswordBackupCode, SigninPasswordPasskey, SigninPasskey, SigninSSOMFA,
+		SigninEmailCodeTOTP, SigninEmailCodeBackupCode, SigninEmailCodePasskey,
+		SigninKerberosStrong, SigninKerberos + "+totp", SigninKerberos + "+backup_code", SigninKerberos + "+passkey":
 		return true
 	}
 	return false
@@ -325,6 +366,25 @@ func (s *Store) CreateChild(ctx context.Context, parent *Session, ip, ua string)
 	return token, sess, nil
 }
 
+// CreateAppChild starts another app's session handed off by an app
+// session (parent): Hearth Talk signed in by the Hearth app on the same
+// device (internal/auth handoff.go). The same person, signed in the same
+// way (Method, the two-factor grace and the policy limits carry over), an
+// app session with its own token and its own row in the person's
+// sessions, never confirmed. It ends when its parent ends (Get, Alive);
+// ending it leaves the parent alone.
+func (s *Store) CreateAppChild(ctx context.Context, parent *Session, client, device, ip, ua string) (string, *Session, error) {
+	token := random(32)
+	now := s.now().UTC()
+	sess := &Session{ID: idOf(token), UserID: parent.UserID, State: Full, CSRF: random(32), CreatedAt: now, LastSeen: now,
+		Method: parent.Method, IP: ip, UserAgent: truncate(ua, 256), App: true, Parent: parent.ID, Client: client,
+		Device: truncate(device, 100), Due: parent.Due, Limits: parent.Limits, PolicyV: parent.PolicyV}
+	if err := s.save(ctx, sess, true); err != nil {
+		return "", nil, err
+	}
+	return token, sess, nil
+}
+
 func truncate(s string, n int) string {
 	if len(s) > n {
 		return s[:n]
@@ -374,7 +434,18 @@ func (s *Store) Get(ctx context.Context, token string) (*Session, error) {
 	if token == "" || len(token) > 128 {
 		return nil, nil
 	}
-	sess, pv, err := s.withPolicy(ctx, idOf(token))
+	return s.GetByID(ctx, idOf(token))
+}
+
+// GetByID is Get for a session named by its ID (the token's SHA-256),
+// for what keeps a reference to a session without its token (the mail
+// console's gate, internal/mailconsole): the same expiry, policy and
+// parent checks, so it ends exactly when the session does.
+func (s *Store) GetByID(ctx context.Context, id string) (*Session, error) {
+	if len(id) != sha256.Size*2 {
+		return nil, nil
+	}
+	sess, pv, err := s.withPolicy(ctx, id)
 	if err != nil || sess == nil {
 		return nil, err
 	}
@@ -501,13 +572,17 @@ func decode(id string, r valkey.ValkeyResult) (*Session, error) {
 
 // Alive reports whether the session with this ID (not token) still
 // lives: push notifications go only to phones whose sign-in has not ended
-// (internal/push).
+// (internal/push). A child session (a web view's, a handed-off app's)
+// lives only while its parent does.
 func (s *Store) Alive(ctx context.Context, id string) (bool, error) {
 	sess, err := s.byID(ctx, id)
-	if err != nil || sess == nil {
+	if err != nil || sess == nil || s.ttl(sess) <= 0 {
 		return false, err
 	}
-	return s.ttl(sess) > 0, nil
+	if sess.Parent != "" {
+		return s.Alive(ctx, sess.Parent)
+	}
+	return true, nil
 }
 
 // Confirm records that the person just gave their password again.

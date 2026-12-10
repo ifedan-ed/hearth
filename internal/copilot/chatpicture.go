@@ -42,7 +42,7 @@ func (s *Service) MakePicture(ctx context.Context, p Person, prompt string) (Pic
 	if utf8.RuneCountInString(prompt) > MaxPicturePrompt {
 		return Picture{}, errPromptLarge
 	}
-	cfg, err := s.turnSettings(ctx, p, "")
+	cfg, err := s.turnSettings(ctx, p, "", 0, 0)
 	if err != nil {
 		return Picture{}, err
 	}

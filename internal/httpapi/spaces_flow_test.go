@@ -16,7 +16,7 @@ import (
 
 // Spaces' behaviour end to end: drafts, versions and approval of pages;
 // a library's check-out, holds, retention and content approval (also
-// through Files, as WebDAV and the Nextcloud apps reach it); lists with
+// through Files, as WebDAV and the sync apps reach it); lists with
 // every column kind, views, item permissions and forms; workflows; hubs,
 // news and search; and the sweep of a deleted space's files.
 
@@ -142,7 +142,7 @@ func TestSpacePagesDraftsVersionsApproval(t *testing.T) {
 		}
 	}
 	feed := list(must(t, w.visitor.do("GET", "/api/v1/spaces/news?scope=all", nil), 200), "news")
-	if len(feed) != 1 || obj(feed[0])["title"] != "We shipped" || obj(feed[0])["teaser"] != "Big day It works." || obj(feed[0])["spaceSlug"] != "crew" {
+	if len(feed) != 1 || obj(feed[0])["title"] != "We shipped" || obj(feed[0])["teaser"] != "Big day · It works." || obj(feed[0])["spaceSlug"] != "crew" {
 		t.Fatalf("feed: %v", feed)
 	}
 	if feed := list(must(t, w.stranger.do("GET", "/api/v1/spaces/news?scope=all", nil), 200), "news"); len(feed) != 0 {

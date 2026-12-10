@@ -487,6 +487,17 @@ func (o *object) rule() (*rrule.Set, error) {
 			return nil, err
 		}
 		opt.Dtstart = start.Time
+		// BYSETPOS on a rule of a day or less is refused: its sets hold
+		// one day, so a position past what that day holds never matches,
+		// and rrule-go then walks the rule step by step (each second, for
+		// SECONDLY) up to the year 9999 inside one call of its iterator,
+		// which no step count or context can stop: one stored event kept
+		// a core busy for good (decisions.md, "Security review B").
+		// Calendars use BYSETPOS on weeks, months and years ("the last
+		// weekday of the month"), which stay allowed.
+		if len(opt.Bysetpos) > 0 && opt.Freq >= rrule.DAILY {
+			return nil, errors.New("BYSETPOS is not supported on a daily or more frequent rule")
+		}
 		// An all-day UNTIL is a date; take the whole day.
 		r, err := rrule.NewRRule(*opt)
 		if err != nil {

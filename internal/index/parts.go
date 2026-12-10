@@ -31,11 +31,24 @@ const (
 	// partMin: a heading starts a new part only when the current one
 	// holds at least this much, so short sections stay together.
 	partMin = 400
-	// MaxChars is the most text kept of one document (about 4,000 parts,
-	// a 3,000-page book): every word of it is found by the word index;
-	// only the first EmbedPages pages are embedded for meaning. The rest
-	// is cut and the document marked so.
+	// MaxChars is the most text kept of a document that is not paged
+	// (a PDF is kept whole, every page, read and stored a chunk at a
+	// time: stream.go, partWriter; Maintainer, 2026-12-09, after a 4,534-page
+	// textbook was cut at page 1,258). Every word kept is found by the
+	// word index; only a paged document's first EmbedPages pages are
+	// embedded for meaning. The rest is cut and the document marked so.
 	MaxChars = 8_000_000
+	// BookChars bounds the text kept of one paged document, far past any
+	// book: extract.BookPages pages of 13,000 characters each, where a
+	// dense page holds 5,000 (the 4,534-page textbook is 28 million in
+	// all). It is there for the file made to have no end: pages that all
+	// draw one compressed stream give a megabyte of text each from a few
+	// bytes, 20,000 times over, and without a bound the index stored
+	// whatever ten minutes could read, and the Copilot's book search then
+	// held all of it in memory. Reading stops at the last whole page
+	// under the bound; the pages after it are not indexed, as pages past
+	// BookPages are not (a search inside the book says so).
+	BookChars = 256 << 20
 	// EmbedPages is how many pages of a paged document (a PDF) are
 	// embedded for search by meaning: what a long book costs in vectors
 	// stays as it was when only its first 200 pages were read. The parts

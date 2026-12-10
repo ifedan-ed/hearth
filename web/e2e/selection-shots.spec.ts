@@ -3,7 +3,7 @@
 // SEL_SHOTS=before|after.
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
-import { password, signIn, signedIn } from './helpers'
+import { chooseView, password, signIn, signedIn } from './helpers'
 import { filesPerson, mailPerson, notesPerson, photosPerson, spacesPerson } from './selection-setup'
 
 const mode = process.env.SEL_SHOTS ?? ''
@@ -29,9 +29,9 @@ test('files', async ({ page, baseURL }, info) => {
   await page.goto('/files/all/Work')
   await expect(page.getByText('report-01.txt')).toBeVisible()
   await snap(page, info, 'files-list')
-  await page.getByRole('button', { name: 'Grid', exact: true }).click()
+  await chooseView(page, 'Grid')
   await snap(page, info, 'files-grid')
-  await page.getByRole('button', { name: 'List', exact: true }).click()
+  await chooseView(page, 'List')
   await page.goto('/files/trash')
   await snap(page, info, 'files-trash')
 })

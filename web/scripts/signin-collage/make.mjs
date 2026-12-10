@@ -179,6 +179,7 @@ async function shoot(browser, tmp, ids) {
     await page.clock.install({ time: now })
     await page.goto('/')
     await page.getByLabel('Username or email').fill(person.username)
+    await page.getByRole('button', { name: 'Next', exact: true }).click()
     await page.getByLabel('Password', { exact: true }).fill(person.password)
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     // Signed in once the sign-in page has gone (its heading is there

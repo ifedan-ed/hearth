@@ -49,13 +49,35 @@ type AiSetting struct {
 }
 
 type AppPassword struct {
-	ID         int64
-	UserID     int64
-	Name       string
-	TokenHash  []byte
-	CreatedAt  time.Time
-	LastUsedAt *time.Time
-	LastUsedIp string
+	ID           int64
+	UserID       int64
+	Name         string
+	TokenHash    []byte
+	CreatedAt    time.Time
+	LastUsedAt   *time.Time
+	LastUsedIp   string
+	Scope        string
+	PasswordHash *string
+	MailboxID    *int64
+	OwnUse       bool
+}
+
+type AppPasswordHold struct {
+	ID        int64
+	TokenHash []byte
+	HeldHash  []byte
+	HeldAt    time.Time
+}
+
+type AppReport struct {
+	ID        int64
+	UserID    int64
+	Platform  string
+	Version   string
+	Build     int32
+	Device    string
+	Text      string
+	CreatedAt time.Time
 }
 
 type ApptBooking struct {
@@ -76,6 +98,7 @@ type ApptBooking struct {
 	EventUri    string
 	CreatedAt   time.Time
 	CancelledAt *time.Time
+	Meeting     *string
 }
 
 type ApptPage struct {
@@ -194,6 +217,7 @@ type BackupCode struct {
 	UserID   int64
 	CodeHash []byte
 	UsedAt   *time.Time
+	Version  int16
 }
 
 type BackupRun struct {
@@ -243,6 +267,24 @@ type Comment struct {
 	ResolvedAt *time.Time
 	CreatedAt  time.Time
 	EditedAt   *time.Time
+	Held       bool
+	Scores     []byte
+}
+
+type CommentModeration struct {
+	ID         bool
+	Enabled    bool
+	Model      string
+	Thresholds []byte
+	IfDown     string
+	UpdatedAt  time.Time
+}
+
+type CommentReaction struct {
+	CommentID int64
+	UserID    int64
+	Reaction  string
+	CreatedAt time.Time
 }
 
 type CopilotAction struct {
@@ -276,48 +318,66 @@ type CopilotAttachment struct {
 }
 
 type CopilotChat struct {
-	ID         int64
-	UserID     int64
-	Title      string
-	ShareToken *string
-	BusyUntil  *time.Time
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	FolderID   *int64
-	Pinned     bool
-	Archived   bool
-	LeafRun    *int64
-	TitleAuto  bool
+	ID                int64
+	UserID            int64
+	Title             string
+	ShareToken        *string
+	BusyUntil         *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	FolderID          *int64
+	Pinned            bool
+	Archived          bool
+	LeafRun           *int64
+	TitleAuto         bool
+	TitleCheckedAt    *time.Time
+	TitleCheckedTurns int32
 }
 
 type CopilotFolder struct {
-	ID        int64
-	UserID    int64
-	ParentID  *int64
-	Name      string
-	Position  int32
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID           int64
+	UserID       int64
+	ParentID     *int64
+	Name         string
+	Position     int32
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	Instructions string
+	Files        []byte
 }
 
 type CopilotMessage struct {
-	ID         int64
-	ChatID     int64
-	Role       string
-	Content    string
-	Reasoning  string
-	ToolCalls  []byte
-	ToolCallID string
-	ToolName   string
-	Note       string
-	Model      string
-	FirstMs    *int32
-	CreatedAt  time.Time
-	View       []byte
-	RunID      *int64
-	ParentRun  *int64
-	SendKey    *string
-	Pictures   []int64
+	ID           int64
+	ChatID       int64
+	Role         string
+	Content      string
+	Reasoning    string
+	ToolCalls    []byte
+	ToolCallID   string
+	ToolName     string
+	Note         string
+	Model        string
+	FirstMs      *int32
+	CreatedAt    time.Time
+	View         []byte
+	RunID        *int64
+	ParentRun    *int64
+	SendKey      *string
+	Pictures     []int64
+	PagePictures []string
+}
+
+type CopilotPage struct {
+	ID        int64
+	ChatID    int64
+	UserID    int64
+	Key       string
+	Title     string
+	Html      string
+	FromID    *int64
+	FileID    *int64
+	FileEtag  string
+	CreatedAt time.Time
 }
 
 type CopilotPicture struct {
@@ -677,6 +737,43 @@ type FileVersion struct {
 	ContentHash []byte
 }
 
+type Form struct {
+	ID             int64
+	TableID        int64
+	Token          string
+	Title          string
+	Description    string
+	Body           []byte
+	State          string
+	Audience       string
+	AnswerScopeID  *int64
+	OpensAt        *time.Time
+	ClosesAt       *time.Time
+	MaxAnswers     *int32
+	OneEach        bool
+	AllowEdit      bool
+	NotifyMail     bool
+	Thanks         string
+	FolderID       *int64
+	Version        int32
+	CreatedAt      time.Time
+	ModifiedAt     time.Time
+	Quiz           bool
+	ShowScore      string
+	ScoresReleased bool
+	HeaderFileID   *int64
+}
+
+type FormAnswer struct {
+	RowID          int64
+	FormID         int64
+	RespondentID   *int64
+	SubmittedAt    time.Time
+	EditedAt       *time.Time
+	Receipt        *string
+	RespondentName *string
+}
+
 type FsEntry struct {
 	ID          int64
 	StorageKey  string
@@ -731,9 +828,10 @@ type FsPolicyEvent struct {
 }
 
 type Group struct {
-	ID        int64
-	Name      string
-	CreatedAt time.Time
+	ID         int64
+	Name       string
+	CreatedAt  time.Time
+	QuotaBytes *int64
 }
 
 type GroupMember struct {
@@ -758,6 +856,23 @@ type IdentityLink struct {
 	SeenAt     time.Time
 	RefreshEnc []byte
 	CheckedAt  time.Time
+}
+
+type ImmichConnection struct {
+	UserID      int64
+	Url         string
+	Key         []byte
+	ImmichUser  string
+	Name        string
+	Permissions []string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+type ImmichSetting struct {
+	One        bool
+	DefaultUrl string
+	UpdatedAt  time.Time
 }
 
 type ImportItem struct {
@@ -898,6 +1013,27 @@ type JobLaneRate struct {
 	Used   int32
 }
 
+type KerberosLink struct {
+	UserID    int64
+	Principal string
+	LinkedBy  string
+	CreatedAt time.Time
+}
+
+type KerberosSetting struct {
+	ID         bool
+	Enabled    bool
+	Realm      string
+	Spn        string
+	KeytabEnc  []byte
+	Mapping    string
+	Unknown    string
+	Strong     bool
+	Silent     bool
+	UpdatedAt  time.Time
+	MailDomain string
+}
+
 type LegalHold struct {
 	UserID   int64
 	Reason   string
@@ -943,12 +1079,23 @@ type MailAccount struct {
 	UpdatedAt   time.Time
 	Colour      string
 	Native      bool
+	Owned       bool
+	Hidden      bool
 }
 
 type MailBlob struct {
 	Key       string
 	Data      []byte
 	ExpiresAt time.Time
+}
+
+type MailDevicePassword struct {
+	ID            int64
+	AppPasswordID *int64
+	Address       string
+	RemoteAccount string
+	CredentialID  string
+	CreatedAt     time.Time
 }
 
 type MailIndexAccount struct {
@@ -971,23 +1118,47 @@ type MailOauthClient struct {
 	CreatedAt time.Time
 }
 
+type MailOtherContact struct {
+	UserID   int64
+	Email    string
+	Name     string
+	Uses     int32
+	LastUsed time.Time
+}
+
+type MailPasswordImport struct {
+	UserID    int64
+	Address   string
+	Outcome   string
+	Format    string
+	UpdatedAt time.Time
+}
+
 type MailPref struct {
-	UserID      int64
-	View        string
-	Semantic    bool
-	UpdatedAt   time.Time
-	ComposeFont string
-	ComposeSize int16
+	UserID        int64
+	View          string
+	Semantic      bool
+	UpdatedAt     time.Time
+	ComposeFont   string
+	ComposeSize   int16
+	OtherContacts bool
+	Invitations   string
 }
 
 type MailProvisioned struct {
-	ID        int64
-	UserID    *int64
-	Address   string
-	RemoteID  string
-	CreatedAt time.Time
-	DeleteAt  *time.Time
-	Locked    bool
+	ID             int64
+	UserID         *int64
+	Address        string
+	RemoteID       string
+	CreatedAt      time.Time
+	DeleteAt       *time.Time
+	Locked         bool
+	QuotaMb        *int32
+	QuotaRead      bool
+	NamedFor       string
+	Assigned       bool
+	PasswordImport string
+	PasswordFormat string
 }
 
 type MailProvisioning struct {
@@ -998,6 +1169,15 @@ type MailProvisioning struct {
 	QuotaMb       int32
 	RetentionDays int32
 	UpdatedAt     time.Time
+	MailInProfile bool
+	Reconcile     bool
+	GroupID       *int64
+}
+
+type MailReconcile struct {
+	ID     bool
+	At     time.Time
+	Report []byte
 }
 
 type MailSignature struct {
@@ -1117,6 +1297,11 @@ type Notification struct {
 	ReadAt    *time.Time
 }
 
+type NotificationPref struct {
+	UserID       int64
+	MailMentions bool
+}
+
 type OfficeFont struct {
 	ID        int64
 	Name      string
@@ -1179,6 +1364,13 @@ type PasswordAccount struct {
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
 	UnlockNeedsTwoFactor bool
+}
+
+type PasswordReset struct {
+	TokenHash []byte
+	UserID    int64
+	CreatedAt time.Time
+	ExpiresAt time.Time
 }
 
 type PdfDetection struct {
@@ -1255,6 +1447,11 @@ type PhotoAsset struct {
 	Description      string
 	Rating           int16
 	IndexedAt        *time.Time
+}
+
+type PhotoCatchup struct {
+	StorageKey string
+	Seq        int64
 }
 
 type PhotoImportAlbum struct {
@@ -1354,9 +1551,12 @@ type PhotoItem struct {
 type PhotoLibrary struct {
 	UserID    int64
 	Version   int64
-	Faces     *bool
-	Places    *bool
 	CreatedAt time.Time
+}
+
+type PhotoMount struct {
+	UserID     int64
+	StorageKey string
 }
 
 type PhotoSource struct {
@@ -1422,6 +1622,7 @@ type PimCollection struct {
 	PublishToken   *string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	TaskSections   []string
 }
 
 type PimInbox struct {
@@ -1481,6 +1682,7 @@ type PublicLink struct {
 	ExpiresAt    *time.Time
 	CreatedBy    *int64
 	CreatedAt    time.Time
+	Shows        []string
 }
 
 type PushDevice struct {
@@ -1492,6 +1694,7 @@ type PushDevice struct {
 	ApnsEnvironment *string
 	CreatedAt       time.Time
 	LastUsedAt      time.Time
+	Kind            string
 }
 
 type ReaderBookmark struct {
@@ -1557,6 +1760,12 @@ type RefCollection struct {
 	CreatedAt time.Time
 }
 
+type RefDistinct struct {
+	ItemA     int64
+	ItemB     int64
+	LibraryID int64
+}
+
 type RefFile struct {
 	ID        int64
 	ItemID    int64
@@ -1587,6 +1796,14 @@ type RefItem struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	DeletedAt   *time.Time
+	Isbn        []string
+}
+
+type RefItemAlias struct {
+	LibraryID int64
+	Key       string
+	ItemID    int64
+	CreatedAt time.Time
 }
 
 type RefItemCollection struct {
@@ -1720,6 +1937,7 @@ type SecurityPolicy struct {
 	WatermarkLinks  bool
 	WatermarkViews  bool
 	WatermarkOffice bool
+	NoPublish       bool
 }
 
 type SecuritySetting struct {
@@ -1755,6 +1973,11 @@ type ShareMount struct {
 	UserID  int64
 	Path    string
 	Hidden  bool
+}
+
+type SharePref struct {
+	UserID      int64
+	AddManually bool
 }
 
 type SignCode struct {
@@ -1803,6 +2026,7 @@ type SignField struct {
 	H         float64
 	Label     string
 	Value     string
+	Rules     []byte
 }
 
 type SignRequest struct {
@@ -1872,6 +2096,14 @@ type SignatureMark struct {
 	CreatedAt time.Time
 }
 
+type SigninSetting struct {
+	ID            bool
+	EmailCodes    bool
+	Signup        string
+	SignupDomains []string
+	UpdatedAt     time.Time
+}
+
 type SigningCa struct {
 	ID        bool
 	CertDer   []byte
@@ -1904,6 +2136,20 @@ type SigningSetting struct {
 	QtspClientID      string
 	QtspSecretSealed  []byte
 	UpdatedAt         time.Time
+	MailWording       []byte
+}
+
+type Signup struct {
+	ID           int64
+	TokenHash    []byte
+	BrowserHash  []byte
+	Username     string
+	Email        string
+	DisplayName  string
+	PasswordHash string
+	CreatedAt    time.Time
+	ExpiresAt    time.Time
+	ConfirmedAt  *time.Time
 }
 
 type Space struct {
@@ -1923,6 +2169,8 @@ type Space struct {
 	CreatedBy    *int64
 	CreatedAt    time.Time
 	MembersShare bool
+	Comments     string
+	Moderation   string
 }
 
 type SpaceAlert struct {
@@ -2032,6 +2280,11 @@ type SpacePage struct {
 	CreatedAt   time.Time
 	ModifiedBy  *int64
 	ModifiedAt  time.Time
+	SortOrder   int32
+	Icon        string
+	IsTemplate  bool
+	DeletedAt   *time.Time
+	DeletedBy   *int64
 }
 
 type SpacePageVersion struct {
@@ -2114,6 +2367,12 @@ type StatsRoute struct {
 	N       int64
 	TotalMs float64
 	Buckets []int64
+}
+
+type StorageSetting struct {
+	ID                bool
+	DefaultQuotaBytes *int64
+	UpdatedAt         time.Time
 }
 
 type SyncAck struct {
@@ -2247,6 +2506,29 @@ type TalkAttachment struct {
 	CreatedAt  time.Time
 }
 
+type TalkBot struct {
+	ID           int64
+	Kind         string
+	Name         string
+	Enabled      bool
+	RoomID       *int64
+	TokenHash    []byte
+	Url          *string
+	SecretSealed []byte
+	AllowPrivate bool
+	AnyRoom      bool
+	PerMinute    int32
+	CreatedBy    *int64
+	CreatedAt    time.Time
+}
+
+type TalkBotRoom struct {
+	BotID   int64
+	RoomID  int64
+	AddedBy *int64
+	AddedAt time.Time
+}
+
 type TalkCall struct {
 	ID         int64
 	RoomID     int64
@@ -2271,6 +2553,16 @@ type TalkGeneration struct {
 	CreatedAt   time.Time
 }
 
+type TalkGuest struct {
+	ID        int64
+	RoomID    int64
+	Name      string
+	TokenHash []byte
+	Link      string
+	CreatedAt time.Time
+	SeenAt    time.Time
+}
+
 type TalkIdentity struct {
 	UserID         int64
 	Pgen           int32
@@ -2293,14 +2585,41 @@ type TalkMedium struct {
 	Kind   string
 }
 
+type TalkMeeting struct {
+	ID        int64
+	Token     string
+	RoomID    *int64
+	OwnerID   int64
+	Title     string
+	StartsAt  time.Time
+	EndsAt    *time.Time
+	UntilAt   *time.Time
+	ExpiresAt *time.Time
+	EndedAt   *time.Time
+	CreatedAt time.Time
+	OpenDoor  bool
+	Invitees  []int64
+}
+
+type TalkMeetingWait struct {
+	RoomID  int64
+	Who     int64
+	Name    string
+	State   string
+	AskedAt time.Time
+	SeenAt  time.Time
+}
+
 type TalkMember struct {
-	RoomID    int64
-	UserID    int64
-	Role      string
-	ReadSeq   int64
-	JoinedAt  time.Time
-	ReadMsgs  int64
-	Favourite bool
+	RoomID     int64
+	UserID     int64
+	Role       string
+	ReadSeq    int64
+	JoinedAt   time.Time
+	ReadMsgs   int64
+	Favourite  bool
+	Muted      bool
+	HiddenUpto *int64
 }
 
 type TalkMessage struct {
@@ -2314,6 +2633,14 @@ type TalkMessage struct {
 	Body      []byte
 	CreatedAt time.Time
 	Num       int64
+	Words     *string
+}
+
+type TalkPin struct {
+	RoomID   int64
+	Seq      int64
+	PinnedBy int64
+	PinnedAt time.Time
 }
 
 type TalkRoom struct {
@@ -2336,6 +2663,7 @@ type TalkRoom struct {
 	OpenTeam    *int64
 	LinkToken   *string
 	PictureAt   *time.Time
+	Standard    bool
 }
 
 type TalkRoomCopy struct {
@@ -2419,6 +2747,13 @@ type TalkUnlockWrap struct {
 	UserID    int64
 	Wrap      []byte
 	CreatedAt time.Time
+}
+
+type TaskPref struct {
+	UserID      int64
+	InboxID     *int64
+	InboxMade   bool
+	DefaultList *int64
 }
 
 type TblColumn struct {
@@ -2636,6 +2971,7 @@ type User struct {
 	Timezone          string
 	EmailCodeAt       *time.Time
 	DisabledBy        *string
+	DeletedAt         *time.Time
 }
 
 type UserCopilot struct {
@@ -2652,6 +2988,10 @@ type UserCopilot struct {
 	UseCalendar  bool
 	UseNotes     bool
 	Steps        string
+	Instructions string
+	Memory       string
+	MemoryOn     bool
+	DraftReplies bool
 }
 
 type UserDictate struct {

@@ -21,14 +21,6 @@
 //	hearth digest preview --to ADDRESS
 //	                        send the weekly summary for admins to one address now
 //	hearth digest show      the weekly summary's settings and recipients
-//	hearth import nextcloud ...
-//	                        copy a Nextcloud account into a Hearth account
-//	                        (cmd/hearth/import.go, internal/ncimport)
-//	hearth import immich ...
-//	                        copy an Immich account's photos into a Hearth
-//	                        account's Photos; `immich nightly` repeats it
-//	                        every night (cmd/hearth/immich.go,
-//	                        internal/photoimport)
 //	hearth sync new-epoch   every storage gets a new sync epoch (after a
 //	                        database restore; cmd/hearth/sync.go)
 //	hearth sync status      the sync feed's heads, markers and files still
@@ -36,6 +28,9 @@
 //	hearth sync changes --user NAME --mount ID [--cursor C]
 //	                        read one mount's sync feed as that person sees it
 //	                        (a check; prints JSON)
+//	hearth sync intents     file operations recovery cannot finish, and why
+//	hearth sync settle --intent ID [--drop]
+//	                        finish one again, or give it up (docs/sync-server.md 12)
 //	hearth signing unfinished
 //	                        list signing requests whose record, copies or
 //	                        completion are missing (only reads;
@@ -66,6 +61,9 @@
 //	hearth audit verify [--file F]
 //	                        check the audit log's hash chain (or an export)
 //	hearth healthcheck      exit 0 if the server on LISTEN answers /healthz
+//	hearth stop-budget --json
+//	                        what a stop waits for after SHUTDOWN_SECONDS,
+//	                        per role (internal/stopping), as JSON
 //
 // Settings come from the environment (internal/config, README.md).
 package main
@@ -99,13 +97,14 @@ var commands = []struct {
 	{"index", indexCommand},
 	{"digest", digestCommand},
 	{"audit", auditCommand},
-	{"import", importCommand},
 	{"sync", syncCommand},
 	{"signing", signingCommand},
 	{"notes", notesCommand},
 	{"dict", dictCommand},
+	{"immich", immichLinkCommand},
 	{"backup", backupCommand},
 	{"healthcheck", noArgs(healthcheck)},
+	{"stop-budget", stopBudget},
 }
 
 // run finds cmd in the table and runs it with args.

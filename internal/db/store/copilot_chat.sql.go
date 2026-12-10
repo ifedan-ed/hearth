@@ -57,24 +57,25 @@ func (q *Queries) AddCopilotAttachment(ctx context.Context, arg AddCopilotAttach
 }
 
 const addCopilotMessage = `-- name: AddCopilotMessage :one
-INSERT INTO copilot_messages (chat_id, run_id, role, content, reasoning, tool_calls, tool_call_id, tool_name, note, model, first_ms, view, pictures)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, coalesce($13::bigint[], '{}')) RETURNING id, chat_id, role, content, reasoning, tool_calls, tool_call_id, tool_name, note, model, first_ms, created_at, view, run_id, parent_run, send_key, pictures
+INSERT INTO copilot_messages (chat_id, run_id, role, content, reasoning, tool_calls, tool_call_id, tool_name, note, model, first_ms, view, pictures, page_pictures)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, coalesce($13::bigint[], '{}'), coalesce($14::text[], '{}')) RETURNING id, chat_id, role, content, reasoning, tool_calls, tool_call_id, tool_name, note, model, first_ms, created_at, view, run_id, parent_run, send_key, pictures, page_pictures
 `
 
 type AddCopilotMessageParams struct {
-	ChatID     int64
-	RunID      *int64
-	Role       string
-	Content    string
-	Reasoning  string
-	ToolCalls  []byte
-	ToolCallID string
-	ToolName   string
-	Note       string
-	Model      string
-	FirstMs    *int32
-	View       []byte
-	Pictures   []int64
+	ChatID       int64
+	RunID        *int64
+	Role         string
+	Content      string
+	Reasoning    string
+	ToolCalls    []byte
+	ToolCallID   string
+	ToolName     string
+	Note         string
+	Model        string
+	FirstMs      *int32
+	View         []byte
+	Pictures     []int64
+	PagePictures []string
 }
 
 func (q *Queries) AddCopilotMessage(ctx context.Context, arg AddCopilotMessageParams) (CopilotMessage, error) {
@@ -92,6 +93,7 @@ func (q *Queries) AddCopilotMessage(ctx context.Context, arg AddCopilotMessagePa
 		arg.FirstMs,
 		arg.View,
 		arg.Pictures,
+		arg.PagePictures,
 	)
 	var i CopilotMessage
 	err := row.Scan(
@@ -112,7 +114,45 @@ func (q *Queries) AddCopilotMessage(ctx context.Context, arg AddCopilotMessagePa
 		&i.ParentRun,
 		&i.SendKey,
 		&i.Pictures,
+		&i.PagePictures,
 	)
+	return i, err
+}
+
+const addCopilotPage = `-- name: AddCopilotPage :one
+
+INSERT INTO copilot_pages (chat_id, user_id, key, title, html, from_id)
+SELECT c.id, c.user_id, $1, $2, $3, $4 FROM copilot_chats c WHERE c.id = $5 AND c.user_id = $6
+RETURNING id, key, title
+`
+
+type AddCopilotPageParams struct {
+	Key    string
+	Title  string
+	Html   string
+	FromID *int64
+	ChatID int64
+	UserID int64
+}
+
+type AddCopilotPageRow struct {
+	ID    int64
+	Key   string
+	Title string
+}
+
+// Pages the Copilot made in a chat (copilot_pages).
+func (q *Queries) AddCopilotPage(ctx context.Context, arg AddCopilotPageParams) (AddCopilotPageRow, error) {
+	row := q.db.QueryRow(ctx, addCopilotPage,
+		arg.Key,
+		arg.Title,
+		arg.Html,
+		arg.FromID,
+		arg.ChatID,
+		arg.UserID,
+	)
+	var i AddCopilotPageRow
+	err := row.Scan(&i.ID, &i.Key, &i.Title)
 	return i, err
 }
 
@@ -255,14 +295,55 @@ func (q *Queries) AddCopilotPresentationArt(ctx context.Context, arg AddCopilotP
 	return err
 }
 
+const claimCopilotRetitle = `-- name: ClaimCopilotRetitle :one
+UPDATE copilot_chats c SET title_checked_at = $1::timestamptz, title_checked_turns = q.n
+FROM (SELECT count(*)::int AS n FROM copilot_messages WHERE chat_id = $2 AND role = 'user') q
+WHERE c.id = $2 AND c.title_auto
+  AND q.n >= c.title_checked_turns + $3::int
+  AND (c.title_checked_at IS NULL OR c.title_checked_at <= $4::timestamptz)
+RETURNING c.title
+`
+
+type ClaimCopilotRetitleParams struct {
+	Now           time.Time
+	ID            int64
+	MinTurns      int32
+	CheckedBefore time.Time
+}
+
+// Claims a check of a chat's title (retitle.go): only a chat still named
+// by Hearth, with at least min_turns questions since the last check and
+// that check made at or before checked_before. Claimed in one statement,
+// so two finishing turns never both ask; the title it had is returned.
+// No row: nothing to check yet.
+func (q *Queries) ClaimCopilotRetitle(ctx context.Context, arg ClaimCopilotRetitleParams) (string, error) {
+	row := q.db.QueryRow(ctx, claimCopilotRetitle,
+		arg.Now,
+		arg.ID,
+		arg.MinTurns,
+		arg.CheckedBefore,
+	)
+	var title string
+	err := row.Scan(&title)
+	return title, err
+}
+
 const continueCopilotChat = `-- name: ContinueCopilotChat :one
-WITH c AS (
-    UPDATE copilot_chats ch SET busy_until = $1, updated_at = now(),
+WITH RECURSIVE d(id) AS (
+    -- seen and the runs below it, on every branch (none without seen).
+    SELECT $1::bigint
+    UNION ALL
+    SELECT r.id FROM d
+    JOIN copilot_messages q ON q.chat_id = $2 AND q.parent_run = d.id AND q.role = 'user'
+    JOIN copilot_runs r ON r.prompt_id = q.id
+), c AS (
+    UPDATE copilot_chats ch SET busy_until = $3, updated_at = now(),
         leaf_run = nextval(pg_get_serial_sequence('copilot_runs', 'id'))
-    WHERE ch.id = $2 AND ch.user_id = $3 AND (ch.busy_until IS NULL OR ch.busy_until < now())
-      AND ($4::bigint IS NULL OR EXISTS (SELECT 1 FROM copilot_runs x WHERE x.id = $4::bigint AND x.chat_id = ch.id))
-      AND ($5::bigint IS NULL OR EXISTS (SELECT 1 FROM copilot_messages x WHERE x.id = $5::bigint AND x.chat_id = ch.id AND x.role = 'user'))
-    RETURNING ch.id, ch.user_id, ch.title, ch.share_token, ch.busy_until, ch.created_at, ch.updated_at, ch.folder_id, ch.pinned, ch.archived, ch.leaf_run, ch.title_auto
+    WHERE ch.id = $2 AND ch.user_id = $4 AND (ch.busy_until IS NULL OR ch.busy_until < now())
+      AND ($5::bigint IS NULL OR EXISTS (SELECT 1 FROM copilot_runs x WHERE x.id = $5::bigint AND x.chat_id = ch.id))
+      AND ($6::bigint IS NULL OR EXISTS (SELECT 1 FROM copilot_messages x WHERE x.id = $6::bigint AND x.chat_id = ch.id AND x.role = 'user'))
+      AND ($1::bigint IS NULL OR EXISTS (SELECT 1 FROM copilot_runs x WHERE x.id = $1::bigint AND x.chat_id = ch.id))
+    RETURNING ch.id, ch.user_id, ch.title, ch.share_token, ch.busy_until, ch.created_at, ch.updated_at, ch.folder_id, ch.pinned, ch.archived, ch.leaf_run, ch.title_auto, ch.title_checked_at, ch.title_checked_turns
 ), p AS (
     UPDATE copilot_actions x SET state = 'declined', result = 'passed over', decided_at = now()
     FROM c WHERE x.chat_id = c.id AND x.state = 'pending'
@@ -276,25 +357,33 @@ WITH c AS (
     WHERE x.id IN (SELECT run_id FROM p) AND x.state = 'waiting'
 ), m AS (
     INSERT INTO copilot_messages (chat_id, role, content, tool_calls, send_key, parent_run)
-    SELECT c.id, 'user', $6, '[]', $7,
-           CASE WHEN $5::bigint IS NOT NULL THEN (SELECT e.parent_run FROM copilot_messages e WHERE e.id = $5::bigint)
-                WHEN $4::bigint IS NOT NULL THEN $4::bigint
+    SELECT c.id, 'user', $7, '[]', $8,
+           CASE WHEN $6::bigint IS NOT NULL THEN (SELECT e.parent_run FROM copilot_messages e WHERE e.id = $6::bigint)
+                WHEN $5::bigint IS NOT NULL THEN $5::bigint
+                -- The chat's shown answer when it is at or below seen (the
+                -- usual case: seen is it), else the newest run below seen
+                -- (a run's answers come after it, so the newest has none:
+                -- the end of a branch).
+                WHEN $1::bigint IS NOT NULL THEN (
+                    SELECT CASE WHEN o.leaf_run IN (SELECT id FROM d) THEN o.leaf_run ELSE (SELECT max(id) FROM d) END
+                    FROM copilot_chats o WHERE o.id = c.id)
                 ELSE (SELECT o.leaf_run FROM copilot_chats o WHERE o.id = c.id) END
-    FROM c RETURNING id
+    FROM c RETURNING id, parent_run
 ), r AS (
-    INSERT INTO copilot_runs (id, chat_id, prompt_id, model) SELECT c.leaf_run, c.id, m.id, $8 FROM c, m RETURNING id
+    INSERT INTO copilot_runs (id, chat_id, prompt_id, model) SELECT c.leaf_run, c.id, m.id, $9 FROM c, m RETURNING id
 ), a AS (
     UPDATE copilot_attachments SET message_id = m.id FROM m
-    WHERE copilot_attachments.id = ANY($9::bigint[]) AND copilot_attachments.user_id = $3
+    WHERE copilot_attachments.id = ANY($10::bigint[]) AND copilot_attachments.user_id = $4
       AND copilot_attachments.message_id IS NULL
     RETURNING copilot_attachments.id
 )
-SELECT c.id, c.user_id, c.title, c.share_token, c.busy_until, c.created_at, c.updated_at, c.folder_id, c.pinned, c.archived, c.leaf_run, c.title_auto, m.id AS message_id, (SELECT count(*) FROM a)::int AS attached FROM c, m
+SELECT c.id, c.user_id, c.title, c.share_token, c.busy_until, c.created_at, c.updated_at, c.folder_id, c.pinned, c.archived, c.leaf_run, c.title_auto, c.title_checked_at, c.title_checked_turns, m.id AS message_id, m.parent_run AS follows, (SELECT count(*) FROM a)::int AS attached FROM c, m
 `
 
 type ContinueCopilotChatParams struct {
-	BusyUntil   *time.Time
+	Seen        *int64
 	ID          int64
+	BusyUntil   *time.Time
 	UserID      int64
 	After       *int64
 	Edit        *int64
@@ -305,33 +394,40 @@ type ContinueCopilotChatParams struct {
 }
 
 type ContinueCopilotChatRow struct {
-	ID         int64
-	UserID     int64
-	Title      string
-	ShareToken *string
-	BusyUntil  *time.Time
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	FolderID   *int64
-	Pinned     bool
-	Archived   bool
-	LeafRun    *int64
-	TitleAuto  bool
-	MessageID  int64
-	Attached   int32
+	ID                int64
+	UserID            int64
+	Title             string
+	ShareToken        *string
+	BusyUntil         *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	FolderID          *int64
+	Pinned            bool
+	Archived          bool
+	LeafRun           *int64
+	TitleAuto         bool
+	TitleCheckedAt    *time.Time
+	TitleCheckedTurns int32
+	MessageID         int64
+	Follows           *int64
+	Attached          int32
 }
 
 // A question in a chat the person owns, unless a turn holds it: the hold,
 // the actions still waiting passed over (the person wrote again; each
 // gets its answer so the model's calls are all answered, and its run is
 // done), the question after the run it follows (the one named, a version
-// beside the question edited, or the one shown), its run (shown) and its
-// attachments. Nothing happens when a named run or question is not this
-// chat's: no row comes back (as when the chat is not theirs or is busy).
+// beside the question edited, the newest answer at or below the one the
+// device last showed (seen: another device may have asked meanwhile), or
+// the one shown), its run (shown) and its attachments; follows is the run
+// the question went after. Nothing happens when a named run or question
+// is not this chat's: no row comes back (as when the chat is not theirs
+// or is busy).
 func (q *Queries) ContinueCopilotChat(ctx context.Context, arg ContinueCopilotChatParams) (ContinueCopilotChatRow, error) {
 	row := q.db.QueryRow(ctx, continueCopilotChat,
-		arg.BusyUntil,
+		arg.Seen,
 		arg.ID,
+		arg.BusyUntil,
 		arg.UserID,
 		arg.After,
 		arg.Edit,
@@ -354,7 +450,10 @@ func (q *Queries) ContinueCopilotChat(ctx context.Context, arg ContinueCopilotCh
 		&i.Archived,
 		&i.LeafRun,
 		&i.TitleAuto,
+		&i.TitleCheckedAt,
+		&i.TitleCheckedTurns,
 		&i.MessageID,
+		&i.Follows,
 		&i.Attached,
 	)
 	return i, err
@@ -367,11 +466,11 @@ WITH c AS (
       AND EXISTS (SELECT 1 FROM copilot_runs x WHERE x.id = $2::bigint AND x.chat_id = ch.id
           AND (x.state IN ('stopped', 'failed', 'running') OR (x.state = 'done' AND x.unfinished <> '')))
       AND NOT EXISTS (SELECT 1 FROM copilot_messages q WHERE q.chat_id = ch.id AND q.parent_run = $2::bigint)
-    RETURNING ch.id, ch.user_id, ch.title, ch.share_token, ch.busy_until, ch.created_at, ch.updated_at, ch.folder_id, ch.pinned, ch.archived, ch.leaf_run, ch.title_auto
+    RETURNING ch.id, ch.user_id, ch.title, ch.share_token, ch.busy_until, ch.created_at, ch.updated_at, ch.folder_id, ch.pinned, ch.archived, ch.leaf_run, ch.title_auto, ch.title_checked_at, ch.title_checked_turns
 ), r AS (
     UPDATE copilot_runs x SET state = 'running', unfinished = '', error = '', finished_at = NULL FROM c WHERE x.id = $2::bigint RETURNING x.id
 )
-SELECT c.id, c.user_id, c.title, c.share_token, c.busy_until, c.created_at, c.updated_at, c.folder_id, c.pinned, c.archived, c.leaf_run, c.title_auto FROM c, r
+SELECT c.id, c.user_id, c.title, c.share_token, c.busy_until, c.created_at, c.updated_at, c.folder_id, c.pinned, c.archived, c.leaf_run, c.title_auto, c.title_checked_at, c.title_checked_turns FROM c, r
 `
 
 type ContinueCopilotRunParams struct {
@@ -382,18 +481,20 @@ type ContinueCopilotRunParams struct {
 }
 
 type ContinueCopilotRunRow struct {
-	ID         int64
-	UserID     int64
-	Title      string
-	ShareToken *string
-	BusyUntil  *time.Time
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	FolderID   *int64
-	Pinned     bool
-	Archived   bool
-	LeafRun    *int64
-	TitleAuto  bool
+	ID                int64
+	UserID            int64
+	Title             string
+	ShareToken        *string
+	BusyUntil         *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	FolderID          *int64
+	Pinned            bool
+	Archived          bool
+	LeafRun           *int64
+	TitleAuto         bool
+	TitleCheckedAt    *time.Time
+	TitleCheckedTurns int32
 }
 
 // A run that ended early goes on from its stored messages (Continue,
@@ -422,8 +523,43 @@ func (q *Queries) ContinueCopilotRun(ctx context.Context, arg ContinueCopilotRun
 		&i.Archived,
 		&i.LeafRun,
 		&i.TitleAuto,
+		&i.TitleCheckedAt,
+		&i.TitleCheckedTurns,
 	)
 	return i, err
+}
+
+const copilotChatFiles = `-- name: CopilotChatFiles :many
+SELECT DISTINCT a.file_id FROM copilot_attachments a JOIN copilot_messages m ON m.id = a.message_id
+WHERE m.chat_id = $1 AND a.user_id = $2
+`
+
+type CopilotChatFilesParams struct {
+	ChatID int64
+	UserID int64
+}
+
+// The files attached to any question of one chat of a person's: what the
+// Copilot may still read in that chat while they keep it out of their
+// files (internal/copilot, keepOut).
+func (q *Queries) CopilotChatFiles(ctx context.Context, arg CopilotChatFilesParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, copilotChatFiles, arg.ChatID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var file_id int64
+		if err := rows.Scan(&file_id); err != nil {
+			return nil, err
+		}
+		items = append(items, file_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const copilotFolderWithin = `-- name: CopilotFolderWithin :one
@@ -498,6 +634,31 @@ func (q *Queries) CopilotOwns(ctx context.Context, arg CopilotOwnsParams) (bool,
 	return column_1, err
 }
 
+const copilotPageByKey = `-- name: CopilotPageByKey :one
+SELECT p.title, p.html, (p.user_id = $1::bigint)::boolean AS mine FROM copilot_pages p JOIN copilot_chats c ON c.id = p.chat_id
+WHERE p.key = $2 AND (p.user_id = $1::bigint OR c.share_token IS NOT NULL)
+`
+
+type CopilotPageByKeyParams struct {
+	Viewer int64
+	Key    string
+}
+
+type CopilotPageByKeyRow struct {
+	Title string
+	Html  string
+	Mine  bool
+}
+
+// A page by its key, for its owner, or for anyone signed in while its
+// chat is shared by link (as a picture is).
+func (q *Queries) CopilotPageByKey(ctx context.Context, arg CopilotPageByKeyParams) (CopilotPageByKeyRow, error) {
+	row := q.db.QueryRow(ctx, copilotPageByKey, arg.Viewer, arg.Key)
+	var i CopilotPageByKeyRow
+	err := row.Scan(&i.Title, &i.Html, &i.Mine)
+	return i, err
+}
+
 const copilotPath = `-- name: CopilotPath :many
 WITH RECURSIVE path AS (
     SELECT r.id AS run, r.prompt_id AS prompt, 0 AS depth FROM copilot_runs r WHERE r.id = $1::bigint
@@ -505,7 +666,7 @@ WITH RECURSIVE path AS (
     SELECT pr.id, pr.prompt_id, path.depth + 1
     FROM path JOIN copilot_messages q ON q.id = path.prompt JOIN copilot_runs pr ON pr.id = q.parent_run
 )
-SELECT m.id, m.run_id, m.role, m.content, m.reasoning, m.tool_calls, m.tool_call_id, m.tool_name, m.note, m.pictures,
+SELECT m.id, m.run_id, m.role, m.content, m.reasoning, m.tool_calls, m.tool_call_id, m.tool_name, m.note, m.pictures, m.page_pictures,
        path.depth::int AS depth,
        (SELECT count(*) FROM copilot_attachments a WHERE a.message_id = m.id)::int AS attached
 FROM path JOIN copilot_messages m ON m.id = path.prompt OR m.run_id = path.run
@@ -513,25 +674,26 @@ ORDER BY path.depth DESC, m.run_id IS NOT NULL, m.id
 `
 
 type CopilotPathRow struct {
-	ID         int64
-	RunID      *int64
-	Role       string
-	Content    string
-	Reasoning  string
-	ToolCalls  []byte
-	ToolCallID string
-	ToolName   string
-	Note       string
-	Pictures   []int64
-	Depth      int32
-	Attached   int32
+	ID           int64
+	RunID        *int64
+	Role         string
+	Content      string
+	Reasoning    string
+	ToolCalls    []byte
+	ToolCallID   string
+	ToolName     string
+	Note         string
+	Pictures     []int64
+	PagePictures []string
+	Depth        int32
+	Attached     int32
 }
 
 // The branch ending at a run, as the model reads it: from the first
 // question down, each question followed by its run's messages in order,
 // with how many files each question has attached (so the attachments are
 // read only when there are some) and the files a tool showed the model as
-// pictures (view_picture).
+// pictures (view_picture), and the pictures on PDF pages (page_pictures).
 func (q *Queries) CopilotPath(ctx context.Context, run int64) ([]CopilotPathRow, error) {
 	rows, err := q.db.Query(ctx, copilotPath, run)
 	if err != nil {
@@ -552,6 +714,7 @@ func (q *Queries) CopilotPath(ctx context.Context, run int64) ([]CopilotPathRow,
 			&i.ToolName,
 			&i.Note,
 			&i.Pictures,
+			&i.PagePictures,
 			&i.Depth,
 			&i.Attached,
 		); err != nil {
@@ -728,6 +891,47 @@ func (q *Queries) CopilotPresentationByKey(ctx context.Context, arg CopilotPrese
 	return i, err
 }
 
+const copilotRetitleDigest = `-- name: CopilotRetitleDigest :many
+(SELECT m.role, left(m.content, 400)::text AS content, m.id FROM copilot_messages m
+ WHERE m.chat_id = $1 AND m.role = 'user' ORDER BY m.id DESC LIMIT 6)
+UNION ALL
+(SELECT a.role, left(a.content, 600)::text, a.id FROM copilot_messages a
+ WHERE a.run_id = $2::bigint AND a.role = 'assistant' AND a.content <> '' ORDER BY a.id DESC LIMIT 1)
+`
+
+type CopilotRetitleDigestParams struct {
+	ChatID int64
+	RunID  int64
+}
+
+type CopilotRetitleDigestRow struct {
+	Role    string
+	Content string
+	ID      int64
+}
+
+// What a title check reads: the chat's latest questions (newest first,
+// each clipped) and the opening of the answer just written.
+func (q *Queries) CopilotRetitleDigest(ctx context.Context, arg CopilotRetitleDigestParams) ([]CopilotRetitleDigestRow, error) {
+	rows, err := q.db.Query(ctx, copilotRetitleDigest, arg.ChatID, arg.RunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CopilotRetitleDigestRow{}
+	for rows.Next() {
+		var i CopilotRetitleDigestRow
+		if err := rows.Scan(&i.Role, &i.Content, &i.ID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const copilotSnippets = `-- name: CopilotSnippets :many
 SELECT id, ts_headline('simple', content, to_tsquery('simple', $1::text),
        'StartSel=<<, StopSel=>>, MaxWords=18, MinWords=6, MaxFragments=1, FragmentDelimiter=" ... "')::text AS snippet
@@ -829,7 +1033,7 @@ func (q *Queries) CopilotTree(ctx context.Context, chatID int64) ([]CopilotTreeR
 }
 
 const copilotTurnMessages = `-- name: CopilotTurnMessages :many
-SELECT id, chat_id, role, content, reasoning, tool_calls, tool_call_id, tool_name, note, model, first_ms, created_at, view, run_id, parent_run, send_key, pictures FROM copilot_messages
+SELECT id, chat_id, role, content, reasoning, tool_calls, tool_call_id, tool_name, note, model, first_ms, created_at, view, run_id, parent_run, send_key, pictures, page_pictures FROM copilot_messages
 WHERE chat_id = $1 AND (id = ANY($2::bigint[]) OR run_id = ANY($3::bigint[]))
 ORDER BY id
 `
@@ -869,6 +1073,7 @@ func (q *Queries) CopilotTurnMessages(ctx context.Context, arg CopilotTurnMessag
 			&i.ParentRun,
 			&i.SendKey,
 			&i.Pictures,
+			&i.PagePictures,
 		); err != nil {
 			return nil, err
 		}
@@ -884,7 +1089,7 @@ const createCopilotFolder = `-- name: CreateCopilotFolder :one
 INSERT INTO copilot_folders (user_id, parent_id, name, position)
 VALUES ($1, $2, $3,
         coalesce((SELECT max(position) + 1 FROM copilot_folders WHERE user_id = $1 AND parent_id IS NOT DISTINCT FROM $2), 0))
-RETURNING id, user_id, parent_id, name, position, created_at, updated_at
+RETURNING id, user_id, parent_id, name, position, created_at, updated_at, instructions, files
 `
 
 type CreateCopilotFolderParams struct {
@@ -904,6 +1109,8 @@ func (q *Queries) CreateCopilotFolder(ctx context.Context, arg CreateCopilotFold
 		&i.Position,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Instructions,
+		&i.Files,
 	)
 	return i, err
 }
@@ -1076,7 +1283,7 @@ func (q *Queries) GetCopilotAttachment(ctx context.Context, arg GetCopilotAttach
 }
 
 const getCopilotChat = `-- name: GetCopilotChat :one
-SELECT id, user_id, title, share_token, busy_until, created_at, updated_at, folder_id, pinned, archived, leaf_run, title_auto FROM copilot_chats WHERE id = $1 AND user_id = $2
+SELECT id, user_id, title, share_token, busy_until, created_at, updated_at, folder_id, pinned, archived, leaf_run, title_auto, title_checked_at, title_checked_turns FROM copilot_chats WHERE id = $1 AND user_id = $2
 `
 
 type GetCopilotChatParams struct {
@@ -1100,12 +1307,14 @@ func (q *Queries) GetCopilotChat(ctx context.Context, arg GetCopilotChatParams) 
 		&i.Archived,
 		&i.LeafRun,
 		&i.TitleAuto,
+		&i.TitleCheckedAt,
+		&i.TitleCheckedTurns,
 	)
 	return i, err
 }
 
 const getCopilotFolder = `-- name: GetCopilotFolder :one
-SELECT id, user_id, parent_id, name, position, created_at, updated_at FROM copilot_folders WHERE id = $1 AND user_id = $2
+SELECT id, user_id, parent_id, name, position, created_at, updated_at, instructions, files FROM copilot_folders WHERE id = $1 AND user_id = $2
 `
 
 type GetCopilotFolderParams struct {
@@ -1124,6 +1333,42 @@ func (q *Queries) GetCopilotFolder(ctx context.Context, arg GetCopilotFolderPara
 		&i.Position,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Instructions,
+		&i.Files,
+	)
+	return i, err
+}
+
+const getCopilotPage = `-- name: GetCopilotPage :one
+SELECT id, key, title, html, file_id, file_etag FROM copilot_pages WHERE id = $1 AND chat_id = $2 AND user_id = $3
+`
+
+type GetCopilotPageParams struct {
+	ID     int64
+	ChatID int64
+	UserID int64
+}
+
+type GetCopilotPageRow struct {
+	ID       int64
+	Key      string
+	Title    string
+	Html     string
+	FileID   *int64
+	FileEtag string
+}
+
+// One of a chat's pages, for a tool of that chat's owner.
+func (q *Queries) GetCopilotPage(ctx context.Context, arg GetCopilotPageParams) (GetCopilotPageRow, error) {
+	row := q.db.QueryRow(ctx, getCopilotPage, arg.ID, arg.ChatID, arg.UserID)
+	var i GetCopilotPageRow
+	err := row.Scan(
+		&i.ID,
+		&i.Key,
+		&i.Title,
+		&i.Html,
+		&i.FileID,
+		&i.FileEtag,
 	)
 	return i, err
 }
@@ -1216,7 +1461,7 @@ func (q *Queries) GetCopilotRun(ctx context.Context, id int64) (CopilotRun, erro
 }
 
 const getSharedCopilotChat = `-- name: GetSharedCopilotChat :one
-SELECT id, user_id, title, share_token, busy_until, created_at, updated_at, folder_id, pinned, archived, leaf_run, title_auto FROM copilot_chats WHERE share_token = $1
+SELECT id, user_id, title, share_token, busy_until, created_at, updated_at, folder_id, pinned, archived, leaf_run, title_auto, title_checked_at, title_checked_turns FROM copilot_chats WHERE share_token = $1
 `
 
 func (q *Queries) GetSharedCopilotChat(ctx context.Context, shareToken *string) (CopilotChat, error) {
@@ -1235,6 +1480,8 @@ func (q *Queries) GetSharedCopilotChat(ctx context.Context, shareToken *string) 
 		&i.Archived,
 		&i.LeafRun,
 		&i.TitleAuto,
+		&i.TitleCheckedAt,
+		&i.TitleCheckedTurns,
 	)
 	return i, err
 }
@@ -1294,7 +1541,7 @@ func (q *Queries) ListCopilotAttachments(ctx context.Context, messages []int64) 
 }
 
 const listCopilotChats = `-- name: ListCopilotChats :many
-SELECT id, user_id, title, share_token, busy_until, created_at, updated_at, folder_id, pinned, archived, leaf_run, title_auto FROM copilot_chats
+SELECT id, user_id, title, share_token, busy_until, created_at, updated_at, folder_id, pinned, archived, leaf_run, title_auto, title_checked_at, title_checked_turns FROM copilot_chats
 WHERE user_id = $1 AND archived = $2
   AND (NOT $3::boolean OR folder_id IS NOT DISTINCT FROM $4::bigint)
   AND ($5::boolean IS NULL OR pinned = $5::boolean)
@@ -1348,6 +1595,8 @@ func (q *Queries) ListCopilotChats(ctx context.Context, arg ListCopilotChatsPara
 			&i.Archived,
 			&i.LeafRun,
 			&i.TitleAuto,
+			&i.TitleCheckedAt,
+			&i.TitleCheckedTurns,
 		); err != nil {
 			return nil, err
 		}
@@ -1402,7 +1651,7 @@ func (q *Queries) ListCopilotDrafts(ctx context.Context, arg ListCopilotDraftsPa
 
 const listCopilotFolders = `-- name: ListCopilotFolders :many
 
-SELECT id, user_id, parent_id, name, position, created_at, updated_at FROM copilot_folders WHERE user_id = $1 ORDER BY parent_id NULLS FIRST, position, name, id
+SELECT id, user_id, parent_id, name, position, created_at, updated_at, instructions, files FROM copilot_folders WHERE user_id = $1 ORDER BY parent_id NULLS FIRST, position, name, id
 `
 
 // Folders.
@@ -1423,6 +1672,8 @@ func (q *Queries) ListCopilotFolders(ctx context.Context, userID int64) ([]Copil
 			&i.Position,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Instructions,
+			&i.Files,
 		); err != nil {
 			return nil, err
 		}
@@ -1477,7 +1728,7 @@ WITH c AS (
         leaf_run = nextval(pg_get_serial_sequence('copilot_runs', 'id'))
     WHERE ch.id = $2 AND ch.user_id = $3 AND (ch.busy_until IS NULL OR ch.busy_until < now())
       AND EXISTS (SELECT 1 FROM copilot_messages x WHERE x.id = $4 AND x.chat_id = ch.id AND x.role = 'user')
-    RETURNING ch.id, ch.user_id, ch.title, ch.share_token, ch.busy_until, ch.created_at, ch.updated_at, ch.folder_id, ch.pinned, ch.archived, ch.leaf_run, ch.title_auto
+    RETURNING ch.id, ch.user_id, ch.title, ch.share_token, ch.busy_until, ch.created_at, ch.updated_at, ch.folder_id, ch.pinned, ch.archived, ch.leaf_run, ch.title_auto, ch.title_checked_at, ch.title_checked_turns
 ), p AS (
     UPDATE copilot_actions x SET state = 'declined', result = 'passed over', decided_at = now()
     FROM c WHERE x.chat_id = c.id AND x.state = 'pending'
@@ -1492,7 +1743,7 @@ WITH c AS (
 ), r AS (
     INSERT INTO copilot_runs (id, chat_id, prompt_id, model) SELECT c.leaf_run, c.id, $4, $5 FROM c RETURNING id
 )
-SELECT c.id, c.user_id, c.title, c.share_token, c.busy_until, c.created_at, c.updated_at, c.folder_id, c.pinned, c.archived, c.leaf_run, c.title_auto FROM c, r
+SELECT c.id, c.user_id, c.title, c.share_token, c.busy_until, c.created_at, c.updated_at, c.folder_id, c.pinned, c.archived, c.leaf_run, c.title_auto, c.title_checked_at, c.title_checked_turns FROM c, r
 `
 
 type RegenerateCopilotRunParams struct {
@@ -1504,18 +1755,20 @@ type RegenerateCopilotRunParams struct {
 }
 
 type RegenerateCopilotRunRow struct {
-	ID         int64
-	UserID     int64
-	Title      string
-	ShareToken *string
-	BusyUntil  *time.Time
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	FolderID   *int64
-	Pinned     bool
-	Archived   bool
-	LeafRun    *int64
-	TitleAuto  bool
+	ID                int64
+	UserID            int64
+	Title             string
+	ShareToken        *string
+	BusyUntil         *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	FolderID          *int64
+	Pinned            bool
+	Archived          bool
+	LeafRun           *int64
+	TitleAuto         bool
+	TitleCheckedAt    *time.Time
+	TitleCheckedTurns int32
 }
 
 // Another answer to a question of the chat (regenerate, perhaps with
@@ -1543,6 +1796,8 @@ func (q *Queries) RegenerateCopilotRun(ctx context.Context, arg RegenerateCopilo
 		&i.Archived,
 		&i.LeafRun,
 		&i.TitleAuto,
+		&i.TitleCheckedAt,
+		&i.TitleCheckedTurns,
 	)
 	return i, err
 }
@@ -1561,11 +1816,11 @@ WITH c AS (
     UPDATE copilot_chats ch SET busy_until = $1, updated_at = now(), leaf_run = $2::bigint
     WHERE ch.id = $3 AND ch.user_id = $4 AND (ch.busy_until IS NULL OR ch.busy_until < now())
       AND EXISTS (SELECT 1 FROM copilot_runs x WHERE x.id = $2::bigint AND x.chat_id = ch.id)
-    RETURNING ch.id, ch.user_id, ch.title, ch.share_token, ch.busy_until, ch.created_at, ch.updated_at, ch.folder_id, ch.pinned, ch.archived, ch.leaf_run, ch.title_auto
+    RETURNING ch.id, ch.user_id, ch.title, ch.share_token, ch.busy_until, ch.created_at, ch.updated_at, ch.folder_id, ch.pinned, ch.archived, ch.leaf_run, ch.title_auto, ch.title_checked_at, ch.title_checked_turns
 ), r AS (
     UPDATE copilot_runs x SET state = 'running', finished_at = NULL FROM c WHERE x.id = $2::bigint RETURNING x.id
 )
-SELECT c.id, c.user_id, c.title, c.share_token, c.busy_until, c.created_at, c.updated_at, c.folder_id, c.pinned, c.archived, c.leaf_run, c.title_auto FROM c, r
+SELECT c.id, c.user_id, c.title, c.share_token, c.busy_until, c.created_at, c.updated_at, c.folder_id, c.pinned, c.archived, c.leaf_run, c.title_auto, c.title_checked_at, c.title_checked_turns FROM c, r
 `
 
 type ResumeCopilotRunParams struct {
@@ -1576,18 +1831,20 @@ type ResumeCopilotRunParams struct {
 }
 
 type ResumeCopilotRunRow struct {
-	ID         int64
-	UserID     int64
-	Title      string
-	ShareToken *string
-	BusyUntil  *time.Time
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	FolderID   *int64
-	Pinned     bool
-	Archived   bool
-	LeafRun    *int64
-	TitleAuto  bool
+	ID                int64
+	UserID            int64
+	Title             string
+	ShareToken        *string
+	BusyUntil         *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	FolderID          *int64
+	Pinned            bool
+	Archived          bool
+	LeafRun           *int64
+	TitleAuto         bool
+	TitleCheckedAt    *time.Time
+	TitleCheckedTurns int32
 }
 
 // The turn of a run goes on after the person decided an action: the hold,
@@ -1613,6 +1870,8 @@ func (q *Queries) ResumeCopilotRun(ctx context.Context, arg ResumeCopilotRunPara
 		&i.Archived,
 		&i.LeafRun,
 		&i.TitleAuto,
+		&i.TitleCheckedAt,
+		&i.TitleCheckedTurns,
 	)
 	return i, err
 }
@@ -1682,7 +1941,7 @@ WITH hits AS (
       AND to_tsvector('simple', m.content) @@ to_tsquery('simple', $10::text)
     GROUP BY m.chat_id
 )
-SELECT c.id, c.user_id, c.title, c.share_token, c.busy_until, c.created_at, c.updated_at, c.folder_id, c.pinned, c.archived, c.leaf_run, c.title_auto, coalesce(h.hit, 0)::bigint AS hit
+SELECT c.id, c.user_id, c.title, c.share_token, c.busy_until, c.created_at, c.updated_at, c.folder_id, c.pinned, c.archived, c.leaf_run, c.title_auto, c.title_checked_at, c.title_checked_turns, coalesce(h.hit, 0)::bigint AS hit
 FROM copilot_chats c LEFT JOIN hits h ON h.chat_id = c.id
 WHERE c.user_id = $1 AND c.archived = $2
   AND (h.hit IS NOT NULL OR c.title ILIKE '%' || $3::text || '%' ESCAPE '\')
@@ -1707,19 +1966,21 @@ type SearchCopilotChatsParams struct {
 }
 
 type SearchCopilotChatsRow struct {
-	ID         int64
-	UserID     int64
-	Title      string
-	ShareToken *string
-	BusyUntil  *time.Time
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	FolderID   *int64
-	Pinned     bool
-	Archived   bool
-	LeafRun    *int64
-	TitleAuto  bool
-	Hit        int64
+	ID                int64
+	UserID            int64
+	Title             string
+	ShareToken        *string
+	BusyUntil         *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	FolderID          *int64
+	Pinned            bool
+	Archived          bool
+	LeafRun           *int64
+	TitleAuto         bool
+	TitleCheckedAt    *time.Time
+	TitleCheckedTurns int32
+	Hit               int64
 }
 
 // A person's chats found by words: in their titles, or in what they asked
@@ -1758,6 +2019,8 @@ func (q *Queries) SearchCopilotChats(ctx context.Context, arg SearchCopilotChats
 			&i.Archived,
 			&i.LeafRun,
 			&i.TitleAuto,
+			&i.TitleCheckedAt,
+			&i.TitleCheckedTurns,
 			&i.Hit,
 		); err != nil {
 			return nil, err
@@ -1771,21 +2034,62 @@ func (q *Queries) SearchCopilotChats(ctx context.Context, arg SearchCopilotChats
 }
 
 const setCopilotAutoTitle = `-- name: SetCopilotAutoTitle :execrows
-UPDATE copilot_chats SET title = $1, title_auto = false WHERE id = $2 AND title_auto
+UPDATE copilot_chats SET title = $1, title_checked_at = $2::timestamptz, title_checked_turns = 1
+WHERE id = $3 AND title_auto
 `
 
 type SetCopilotAutoTitleParams struct {
-	Title string
-	ID    int64
+	Title     string
+	CheckedAt time.Time
+	ID        int64
 }
 
-// A title model's title, unless the person named the chat meanwhile.
+// A new chat's first title from its model, unless the person named the chat
+// meanwhile. The chat stays named by Hearth (title_auto), so it can be
+// named again as the conversation moves on; this counts as its first
+// check (one question, now).
 func (q *Queries) SetCopilotAutoTitle(ctx context.Context, arg SetCopilotAutoTitleParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setCopilotAutoTitle, arg.Title, arg.ID)
+	result, err := q.db.Exec(ctx, setCopilotAutoTitle, arg.Title, arg.CheckedAt, arg.ID)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setCopilotFolderProject = `-- name: SetCopilotFolderProject :one
+UPDATE copilot_folders SET instructions = $1, files = $2, updated_at = now()
+WHERE id = $3 AND user_id = $4 RETURNING id, user_id, parent_id, name, position, created_at, updated_at, instructions, files
+`
+
+type SetCopilotFolderProjectParams struct {
+	Instructions string
+	Files        []byte
+	ID           int64
+	UserID       int64
+}
+
+// A folder's project: its instructions and files (Project in a chat
+// folder's menu).
+func (q *Queries) SetCopilotFolderProject(ctx context.Context, arg SetCopilotFolderProjectParams) (CopilotFolder, error) {
+	row := q.db.QueryRow(ctx, setCopilotFolderProject,
+		arg.Instructions,
+		arg.Files,
+		arg.ID,
+		arg.UserID,
+	)
+	var i CopilotFolder
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.ParentID,
+		&i.Name,
+		&i.Position,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Instructions,
+		&i.Files,
+	)
+	return i, err
 }
 
 const setCopilotLeaf = `-- name: SetCopilotLeaf :execrows
@@ -1805,6 +2109,28 @@ func (q *Queries) SetCopilotLeaf(ctx context.Context, arg SetCopilotLeafParams) 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setCopilotPageFile = `-- name: SetCopilotPageFile :exec
+UPDATE copilot_pages SET file_id = $1, file_etag = $2 WHERE id = $3 AND user_id = $4
+`
+
+type SetCopilotPageFileParams struct {
+	FileID   *int64
+	FileEtag string
+	ID       int64
+	UserID   int64
+}
+
+// The file a page was delivered as.
+func (q *Queries) SetCopilotPageFile(ctx context.Context, arg SetCopilotPageFileParams) error {
+	_, err := q.db.Exec(ctx, setCopilotPageFile,
+		arg.FileID,
+		arg.FileEtag,
+		arg.ID,
+		arg.UserID,
+	)
+	return err
 }
 
 const setCopilotPresentationRequest = `-- name: SetCopilotPresentationRequest :exec
@@ -1836,6 +2162,26 @@ func (q *Queries) SetCopilotPresentationSaved(ctx context.Context, arg SetCopilo
 	return err
 }
 
+const setCopilotRetitle = `-- name: SetCopilotRetitle :execrows
+UPDATE copilot_chats SET title = $1 WHERE id = $2 AND title_auto AND title = $3
+`
+
+type SetCopilotRetitleParams struct {
+	Title string
+	ID    int64
+	Was   string
+}
+
+// A checked chat's new title, unless the person renamed it, or it was
+// named again, since the check began.
+func (q *Queries) SetCopilotRetitle(ctx context.Context, arg SetCopilotRetitleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setCopilotRetitle, arg.Title, arg.ID, arg.Was)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const shareCopilotChat = `-- name: ShareCopilotChat :execrows
 UPDATE copilot_chats SET share_token = $3 WHERE id = $1 AND user_id = $2
 `
@@ -1859,7 +2205,7 @@ const startCopilotChat = `-- name: StartCopilotChat :one
 WITH c AS (
     INSERT INTO copilot_chats (user_id, title, busy_until, leaf_run, folder_id)
     VALUES ($1, $2, $3, nextval(pg_get_serial_sequence('copilot_runs', 'id')), $4)
-    RETURNING id, user_id, title, share_token, busy_until, created_at, updated_at, folder_id, pinned, archived, leaf_run, title_auto
+    RETURNING id, user_id, title, share_token, busy_until, created_at, updated_at, folder_id, pinned, archived, leaf_run, title_auto, title_checked_at, title_checked_turns
 ), m AS (
     INSERT INTO copilot_messages (chat_id, role, content, tool_calls, send_key)
     SELECT c.id, 'user', $5, '[]', $6 FROM c RETURNING id
@@ -1871,7 +2217,7 @@ WITH c AS (
       AND copilot_attachments.message_id IS NULL
     RETURNING copilot_attachments.id
 )
-SELECT c.id, c.user_id, c.title, c.share_token, c.busy_until, c.created_at, c.updated_at, c.folder_id, c.pinned, c.archived, c.leaf_run, c.title_auto, m.id AS message_id, (SELECT count(*) FROM a)::int AS attached FROM c, m
+SELECT c.id, c.user_id, c.title, c.share_token, c.busy_until, c.created_at, c.updated_at, c.folder_id, c.pinned, c.archived, c.leaf_run, c.title_auto, c.title_checked_at, c.title_checked_turns, m.id AS message_id, (SELECT count(*) FROM a)::int AS attached FROM c, m
 `
 
 type StartCopilotChatParams struct {
@@ -1886,20 +2232,22 @@ type StartCopilotChatParams struct {
 }
 
 type StartCopilotChatRow struct {
-	ID         int64
-	UserID     int64
-	Title      string
-	ShareToken *string
-	BusyUntil  *time.Time
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	FolderID   *int64
-	Pinned     bool
-	Archived   bool
-	LeafRun    *int64
-	TitleAuto  bool
-	MessageID  int64
-	Attached   int32
+	ID                int64
+	UserID            int64
+	Title             string
+	ShareToken        *string
+	BusyUntil         *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	FolderID          *int64
+	Pinned            bool
+	Archived          bool
+	LeafRun           *int64
+	TitleAuto         bool
+	TitleCheckedAt    *time.Time
+	TitleCheckedTurns int32
+	MessageID         int64
+	Attached          int32
 }
 
 // The Copilot's chats as trees (internal/copilot, tree.go; migration 45).
@@ -1935,6 +2283,8 @@ func (q *Queries) StartCopilotChat(ctx context.Context, arg StartCopilotChatPara
 		&i.Archived,
 		&i.LeafRun,
 		&i.TitleAuto,
+		&i.TitleCheckedAt,
+		&i.TitleCheckedTurns,
 		&i.MessageID,
 		&i.Attached,
 	)
@@ -1943,7 +2293,7 @@ func (q *Queries) StartCopilotChat(ctx context.Context, arg StartCopilotChatPara
 
 const updateCopilotFolder = `-- name: UpdateCopilotFolder :one
 UPDATE copilot_folders SET name = $1, parent_id = $2, position = $3, updated_at = now()
-WHERE id = $4 AND user_id = $5 RETURNING id, user_id, parent_id, name, position, created_at, updated_at
+WHERE id = $4 AND user_id = $5 RETURNING id, user_id, parent_id, name, position, created_at, updated_at, instructions, files
 `
 
 type UpdateCopilotFolderParams struct {
@@ -1971,6 +2321,8 @@ func (q *Queries) UpdateCopilotFolder(ctx context.Context, arg UpdateCopilotFold
 		&i.Position,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Instructions,
+		&i.Files,
 	)
 	return i, err
 }

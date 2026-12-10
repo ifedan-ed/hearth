@@ -180,22 +180,40 @@ UPDATE fs_entries SET parent_id = $2, name = $3, mtime = $4, etag = $5 WHERE id 
 -- name: SumChildren :one
 SELECT coalesce(sum(size), 0)::bigint FROM fs_entries WHERE parent_id = $1;
 
--- Search by name in the storages (and parts of storages) one can open.
--- name: SearchNames :many
-SELECT * FROM fs_entries
-WHERE storage_key = ANY(sqlc.arg(keys)::text[]) AND path <> ''
-  AND lower(name) LIKE '%' || lower(sqlc.arg(q)::text) || '%'
-ORDER BY (lower(name) = lower(sqlc.arg(q)::text)) DESC, mtime DESC
+-- Search by name a page at a time (the header's Files results and its
+-- Files group): the mounts' storages and roots as two arrays, pairwise
+-- (root '' is the whole storage), so a shared folder's storage is read
+-- only inside that folder and a page is full without reading more rows
+-- than it shows. The order (an exact name first, then the newest, then
+-- the id) has a unique key; the next page starts after the last row of
+-- the one before (keyset), never at an offset. pattern is the typed text
+-- escaped for LIKE, name the typed text itself; exact is the order's
+-- first key as Postgres computed it (the next page's cursor keeps it, so
+-- Go never redoes lower() under the column's collation).
+-- name: SearchNamesPage :many
+SELECT sqlc.embed(e), lower(e.name) = lower(sqlc.arg(name)::text) AS exact FROM fs_entries e
+WHERE e.storage_key = ANY(sqlc.arg(keys)::text[]) AND e.path <> ''
+  AND lower(e.name) LIKE '%' || lower(sqlc.arg(pattern)::text) || '%'
+  AND EXISTS (SELECT 1 FROM (SELECT unnest(sqlc.arg(keys)::text[]) AS k, unnest(sqlc.arg(roots)::text[]) AS r) m
+              WHERE m.k = e.storage_key AND (m.r = '' OR e.path = m.r OR starts_with(e.path, m.r || '/')))
+  AND (NOT sqlc.arg(after)::bool
+       OR (lower(e.name) = lower(sqlc.arg(name)::text), e.mtime, e.id) < (sqlc.arg(after_exact)::bool, sqlc.arg(after_mtime)::timestamptz, sqlc.arg(after_id)::bigint))
+ORDER BY lower(e.name) = lower(sqlc.arg(name)::text) DESC, e.mtime DESC, e.id DESC
 LIMIT sqlc.arg(lim);
 
 -- The newest files of these storages: the newest lim of each, through
 -- fs_entries_recent, then the newest lim of those. As one scan of
 -- storage_key = ANY(keys) ordered by mtime, the index could give no
 -- order across two storages, and Postgres read every file of them all
--- (84 ms for 30,000 files; 3 ms per storage this way).
+-- (84 ms for 30,000 files; 3 ms per storage this way). Notes' area of
+-- a home storage (the folder notes_root and everything under it: pages,
+-- _notebook.json, _resources) is left out here, before the limit, so a
+-- run of note edits never empties the list; Notes has its own recent
+-- pages.
 -- name: RecentFiles :many
 SELECT f.* FROM unnest(sqlc.arg(keys)::text[]) AS k(key)
 CROSS JOIN LATERAL (SELECT * FROM fs_entries e WHERE e.storage_key = k.key AND NOT e.is_dir
+                      AND NOT (starts_with(k.key, 'home:') AND starts_with(e.path, sqlc.arg(notes_root)::text || '/'))
                     ORDER BY e.mtime DESC LIMIT sqlc.arg(lim)) f
 ORDER BY f.mtime DESC
 LIMIT sqlc.arg(lim);
@@ -324,6 +342,14 @@ WHERE a.user_ids @> ARRAY[sqlc.arg(user_id)::bigint] AND (sqlc.arg(before_id)::b
   AND (sqlc.narg(file_id)::bigint IS NULL OR a.file_id = sqlc.narg(file_id)::bigint)
 ORDER BY a.id DESC LIMIT sqlc.arg(lim);
 
+-- Whether the database lists anything kept in the primary store (people's
+-- files, team folders, libraries): asked once at start, before a store
+-- with no mark is taken for the store (files storemark.go). It stops at
+-- the first such row.
+-- name: PrimaryStoreListed :one
+SELECT EXISTS (SELECT 1 FROM fs_entries
+               WHERE path <> '' AND (starts_with(storage_key, 'home:') OR starts_with(storage_key, 'tf:') OR starts_with(storage_key, 'lib:')));
+
 -- -------------------------------------------------------------- mounts --
 
 -- Shares that reach a person: to them, their groups or their teams, with
@@ -341,7 +367,10 @@ SELECT s.id, s.owner_id, s.file_id, s.share_type, s.permissions, s.created_at, s
        -- Whose files these are (a reshare's maker is not): the person
        -- whose quota the writes count against, for the sync API's owner.
        coalesce(so.username, '')::text AS storage_owner_name, coalesce(so.display_name, '')::text AS storage_owner_display,
-       m.path AS mount_path, coalesce(m.hidden, false) AS hidden
+       m.path AS mount_path, coalesce(m.hidden, false) AS hidden,
+       -- The recipient keeps shares waiting until they add them
+       -- (share_prefs); the same for every row, worked out once.
+       coalesce((SELECT p.add_manually FROM share_prefs p WHERE p.user_id = sqlc.arg(user_id)::bigint), false)::boolean AS add_manually
 FROM (SELECT x.id FROM shares x WHERE x.with_user_id = sqlc.arg(user_id)::bigint
       UNION SELECT x.id FROM shares x JOIN group_members gm ON gm.group_id = x.with_group_id WHERE gm.user_id = sqlc.arg(user_id)::bigint
       UNION SELECT x.id FROM shares x JOIN team_members tm ON tm.team_id = x.with_team_id WHERE tm.user_id = sqlc.arg(user_id)::bigint) r
@@ -394,10 +423,16 @@ SELECT coalesce(EXISTS (SELECT 1 FROM share_mounts m WHERE m.user_id = sqlc.arg(
 -- name: PathsWithEntries :many
 SELECT path FROM fs_entries WHERE storage_key = $1 AND path = ANY(sqlc.arg(paths)::text[]);
 
+-- The outside storages in a person's tree: their own, and the admin's
+-- (no owner) offered to everyone or to a group of theirs. A guest sees
+-- only what is shared with them (00001_accounts.sql), so never an admin's
+-- storage, also not one "offered to everyone": everyone is the members.
 -- name: ExternalMountsOfUser :many
 SELECT * FROM external_mounts
 WHERE owner_id = sqlc.arg(user_id)::bigint
-   OR (owner_id IS NULL AND (cardinality(group_ids) = 0
+   OR (owner_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = sqlc.arg(user_id)::bigint AND u.kind = 'guest')
+       AND (cardinality(group_ids) = 0
        OR group_ids && ARRAY(SELECT group_id FROM group_members WHERE user_id = sqlc.arg(user_id)::bigint)))
 ORDER BY lower(name);
 
@@ -426,9 +461,6 @@ SELECT DISTINCT x.uid::bigint FROM (
     UNION SELECT tm.user_id FROM acl_grants g JOIN team_members tm ON tm.team_id = g.principal_id
           WHERE g.scope_id = sqlc.arg(scope_id)::bigint AND g.kind IN ('team', 'team_admins')
 ) x;
-
--- name: UserQuota :one
-SELECT quota_bytes FROM users WHERE id = $1;
 
 -- name: GetExternalMount :one
 SELECT * FROM external_mounts WHERE id = $1;
@@ -596,3 +628,18 @@ SELECT coalesce((SELECT path FROM share_mounts WHERE share_id = $1 AND user_id =
 
 -- name: RemoteMountOf :one
 SELECT coalesce((SELECT mount_path FROM remote_shares WHERE id = $1), '')::text;
+
+-- A folder's time, set as given (a copy from another server keeps the
+-- folder's own time): the row only, with the storage's next change
+-- number. A folder's time on the backend is never compared (agrees).
+-- name: SetDirTime :one
+WITH e AS (
+    SELECT id, storage_key FROM fs_entries WHERE id = sqlc.arg(id)::bigint AND is_dir FOR UPDATE
+), num AS (
+    INSERT INTO fs_feed_heads AS h (storage_key, seq) SELECT e.storage_key, 1 FROM e WHERE NOT starts_with(e.storage_key, 'trash:')
+    ON CONFLICT (storage_key) DO UPDATE SET seq = h.seq + 1
+    RETURNING h.seq
+)
+UPDATE fs_entries f SET mtime = sqlc.arg(mtime)::timestamptz, change_seq = coalesce((SELECT seq FROM num), f.change_seq), updated_at = now()
+FROM e WHERE f.id = e.id
+RETURNING f.*;

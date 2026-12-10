@@ -148,7 +148,7 @@ type Service struct {
 
 // New builds the service.
 func New(d Deps) (*Service, error) {
-	box, err := secretbox.New(deriveKey(d.MasterKey, "office-secrets"))
+	box, err := secretsBox(d.MasterKey)
 	if err != nil {
 		return nil, err
 	}

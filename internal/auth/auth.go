@@ -31,9 +31,11 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/events"
 	"hearth/internal/fault"
+	hmail "hearth/internal/mail"
 	"hearth/internal/nativeapp"
 	"hearth/internal/notifications"
 	"hearth/internal/secretbox"
+	"hearth/internal/signinways"
 )
 
 // now is the clock, replaceable in tests.
@@ -61,11 +63,13 @@ type Service struct {
 	tries    *tries.Counter
 	// knownKey signs known devices' tokens (known.go).
 	knownKey []byte
-	box      *secretbox.Box
-	webauthn *webauthn.WebAuthn
-	hub      *events.Hub
-	notes    *notifications.Service
-	log      *slog.Logger
+	// backupKey keys backup codes' hashes (security.go).
+	backupKey []byte
+	box       *secretbox.Box
+	webauthn  *webauthn.WebAuthn
+	hub       *events.Hub
+	notes     *notifications.Service
+	log       *slog.Logger
 	// confirm is how long a password confirmation stays good.
 	confirm time.Duration
 	// syncIdleDays: a sync device unused this long ends
@@ -75,9 +79,18 @@ type Service struct {
 	guestMail GuestMailer
 	// origin is the public origin, for the links in sign-in mails.
 	origin string
+	// ways reads the admins' sign-in settings (SetSigninSettings; nil:
+	// the defaults); mails holds back the mail strangers can cause
+	// (sendlimit.go); later sends a reset's mail after its answer.
+	ways  func(ctx context.Context) (signinways.Ways, error)
+	mails *mailGate
+	later hmail.Later
 	// ssoOn says whether the organisation's identity provider is on now
 	// (SetSSO; sso.go).
 	ssoOn func(ctx context.Context) bool
+	// emailChanged hear of a person whose own address change was
+	// confirmed (OnEmailChanged; emailchange.go).
+	emailChanged []func(ctx context.Context, users []int64)
 	// dummyHash is verified against when no account matches, so a wrong
 	// username takes as long as a wrong password and the timing does not
 	// tell which accounts exist.
@@ -125,8 +138,14 @@ func New(d Deps) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{clock: time.Now, pool: d.Pool, kv: d.KV, hasher: d.Hasher, sessions: d.Sessions, tries: d.Tries, knownKey: knownKey, box: d.Box,
-		webauthn: wa, hub: d.Hub, notes: d.Notes, log: d.Log, confirm: d.Confirm, syncIdleDays: d.SyncIdleDays, dummyHash: dummy, origin: d.Origin}
+	// Backup codes' hashes are keyed (security.go).
+	backupKey, err := hkdf.Key(sha256.New, d.MasterKey, nil, "hearth backup codes", 32)
+	if err != nil {
+		return nil, err
+	}
+	s := &Service{clock: time.Now, pool: d.Pool, kv: d.KV, hasher: d.Hasher, sessions: d.Sessions, tries: d.Tries, knownKey: knownKey, backupKey: backupKey, box: d.Box,
+		webauthn: wa, hub: d.Hub, notes: d.Notes, log: d.Log, confirm: d.Confirm, syncIdleDays: d.SyncIdleDays, dummyHash: dummy, origin: d.Origin,
+		mails: newMailGate(d.KV)}
 	// Sessions take an organisation's limits again after a policy changes
 	// (docs/plans/organisations.md, O3; policy.go).
 	if d.Sessions != nil { // tests of the passkey settings make none
@@ -272,3 +291,10 @@ func (s *Service) user(ctx context.Context, id int64) (store.User, error) {
 
 // totpContext binds a sealed TOTP secret to its account (secretbox).
 func totpContext(userID int64) string { return "totp:" + strconv.FormatInt(userID, 10) }
+
+// SealedColumns are the account columns sealed with the master key: the
+// two-factor secret and the one being set up (internal/reseal).
+var SealedColumns = []secretbox.Column{
+	{Table: "users", Column: "totp_secret_enc", Fields: []string{"id"}, Context: secretbox.ByID(totpContext)},
+	{Table: "users", Column: "totp_pending_enc", Fields: []string{"id"}, Context: secretbox.ByID(totpContext)},
+}

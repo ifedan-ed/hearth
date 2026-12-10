@@ -82,8 +82,9 @@ folder dialog has an End-to-end encrypted switch instead, and the folder
 is encrypted from the start.
 
 Inside the folder, use Upload to add files and New folder for folders
-within it. Each file is encrypted on your device as it goes up. Rename,
-Delete and Download are in each row's menu.
+within it. Each file is encrypted on your device as it goes up. Click a
+picture to see it; clicking any other file decrypts it and downloads it.
+Rename, Delete and Download are in each row's menu.
 
 ### What does not work in end-to-end folders
 
@@ -93,14 +94,16 @@ Because the server cannot read the files, these are not available there:
 - search and the Copilot;
 - editing in Office;
 - compressing and extracting archives;
-- the Nextcloud desktop and phone apps.
+- the desktop and phone sync apps.
 
 ## Sharing an end-to-end folder
 
 End-to-end folders are shared with people only, not with groups, teams
 or plain links. The person must have set up their own keys.
 
-1. Open the folder's Sharing section and pick the person in Share with.
+1. In the folder that holds it, click Share on the folder's row (or open
+   its details and the Sharing section). Unlock your keys if asked, then
+   pick the person in Share with.
 2. Hearth shows their key fingerprint and asks whether to share. If you
    can, check the fingerprint with them by another channel, such as a
    call.
@@ -132,7 +135,7 @@ it.
 To copy the address of an older link again, open the links and click
 Copy on it; Hearth rebuilds the address from the folder's keys.
 
-Revoke link ends a link at once. Removing someone from the folder ends
+Revoke link (the bin on the link) ends it at once. Removing someone from the folder ends
 the links into it.
 
 > Note: Your organisation's link rules (required password, end dates,

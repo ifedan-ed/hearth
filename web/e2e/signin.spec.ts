@@ -7,6 +7,9 @@ test('sign in and out', async ({ page, baseURL }, info) => {
   await makeUser(baseURL!, name, { email: `${name}@example.com` })
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  // The tab says the site's name, signed out and (after a screen's own
+  // name) signed in.
+  await expect(page).toHaveTitle('Hearth Suite')
   await shot(page, info, '01-sign-in')
 
   await signIn(page, name, 'not the password')
@@ -18,6 +21,7 @@ test('sign in and out', async ({ page, baseURL }, info) => {
   await signIn(page, `${name.toUpperCase()}@EXAMPLE.COM`, password)
   await signedIn(page)
   await expect(page.getByText(`, ${name[0].toUpperCase() + name.slice(1)}`)).toBeVisible()
+  await expect(page).toHaveTitle(/^(\(\d+\+?\) )?.+ - Hearth Suite$/)
   await shot(page, info, '03-home')
 
   // The first screen came with the page: a reload paints Home with no

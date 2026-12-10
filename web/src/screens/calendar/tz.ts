@@ -173,8 +173,8 @@ export function time(t: number, tz: string): string {
 
 // hourLabel writes the label of an hour line in the day and week grids:
 // "10 AM" where the clock has twelve hours, "10:00" where it has 24. The
-// minutes are left out of the twelve-hour form (as Nextcloud Calendar and
-// most calendars do) so the label fits the narrow time column on a phone;
+// minutes are left out of the twelve-hour form (as most calendars
+// do) so the label fits the narrow time column on a phone;
 // "10:00 AM" was cut off there.
 export function hourLabel(h: number, locale?: string): string {
   const twelve = new Intl.DateTimeFormat(locale, { hour: 'numeric' }).resolvedOptions().hour12 ?? false

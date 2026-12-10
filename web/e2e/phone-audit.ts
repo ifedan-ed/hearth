@@ -425,9 +425,12 @@ function inDocument({ allowed, frameOf, largeTypeAllowed }: { allowed: string[];
       for (const r of rects) {
         const x = r.left + Math.min(r.width / 2, 12), y = r.top + r.height / 2
         if (x < 0 || y < 0 || x > vw || y > vh) continue
-        // Scrolled out of its own box (a list under its footer): not drawn there.
+        // Scrolled out of its own box (a list under its footer), or past
+        // the text's own clip (a snippet held to two lines by
+        // line-clamp keeps the later lines' boxes below it, hidden): not
+        // drawn there. The text's own box counts, not only its parents'.
         let clipped = false
-        for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+        for (let a: Element | null = el; a && a !== document.body; a = a.parentElement) {
           if (getComputedStyle(a).overflowY === 'visible' && getComputedStyle(a).overflowX === 'visible') continue
           const ar = a.getBoundingClientRect()
           if (x < ar.left || x > ar.right || y < ar.top || y > ar.bottom) { clipped = true; break }
@@ -460,6 +463,16 @@ function inDocument({ allowed, frameOf, largeTypeAllowed }: { allowed: string[];
     const text = (el as HTMLElement).innerText?.trim() ?? ''
     const lh = parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.3
     if (text.length >= 12 && r.width < 64 && r.height > lh * 3.5) outPush('text-crushed', `${name(el)} ${Math.round(r.width)}x${Math.round(r.height)}`)
+  }
+
+  // 7i. The header's name of the open app is whole, never cut mid-word
+  // ("Setting" at 320 px beside search, the Copilot, the bell and the
+  // account): shell/CurrentApp.tsx steps down until it fits. A name held to one line by an ellipsis is wider inside
+  // than its box.
+  if (phone) {
+    for (const el of document.querySelectorAll('.topbar-current')) {
+      if (shown(el) && el.scrollWidth > el.clientWidth + 1) outPush('title-cut', `${name(el)} ${el.scrollWidth} > ${el.clientWidth}`)
+    }
   }
 
   // 7h. A row's content stays above its divider: a list's row with a

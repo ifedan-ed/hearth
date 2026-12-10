@@ -21,6 +21,7 @@
 //   - watch.go: push, unread counts and new-mail events
 //   - jobs.go: snooze, remind if no reply, send later
 //   - invite.go: meeting invitations into Hearth Calendar
+//   - groups.go: group mailboxes, the other accounts of a sign-in
 //   - people.go, files.go, unsubscribe.go, search.go, first.go: the rest
 package mailapp
 
@@ -100,7 +101,8 @@ type Service struct {
 	cfg    config.Mailboxes
 	origin string
 	// http reaches mail servers, OAuth endpoints and unsubscribe links,
-	// through netguard: never Hearth's own network.
+	// through netguard: never Hearth's own network, but for the mail
+	// servers the administrator listed (MAIL_PRIVATE_SERVERS).
 	transport *http.Transport
 	http      *http.Client
 
@@ -109,12 +111,24 @@ type Service struct {
 	// index is mail's place in the content index (internal/index/
 	// mailsrc); nil: this server has none (tests without one).
 	index *mailsrc.Source
+	// arrived is told of new mail worth a notification (OnArrival: the
+	// Copilot's drafted replies); nil: nobody is.
+	arrived func(ctx context.Context, userID, account int64, mails []NewMail)
+	// sched records answers that arrive by mail (UseScheduling); nil:
+	// they are applied from the mail's card only.
+	sched Scheduling
 
 	mu    sync.Mutex
 	conns map[int64]*connEntry
+	// watches ends each followed account's open push stream (watch.go
+	// restartWatch).
+	watches map[int64]context.CancelFunc
 	// poke wakes the watcher when an account was added or renewed here,
 	// so it is followed at once rather than at the next scan.
 	poke chan struct{}
+	// self names this instance on the group-change channel (groups.go
+	// groupsChannel), so it does not act twice on its own notice.
+	self string
 	// policyV is the policy version, and policy the mail policy's answers
 	// per mailbox at it (policy.go).
 	policyV func(ctx context.Context) (int64, error)
@@ -123,8 +137,10 @@ type Service struct {
 
 // New makes the Service.
 func New(d Deps) *Service {
-	dial := netguard.Dialer(10*time.Second, d.Config.AllowPrivate)
-	tr := &http.Transport{DialContext: dial.DialContext, TLSHandshakeTimeout: 10 * time.Second,
+	// The open internet, and the mail servers the administrator listed
+	// on the organisation's own network (MAIL_PRIVATE_SERVERS).
+	dial := netguard.DialerWithHosts(10*time.Second, d.Config.AllowPrivate, d.Config.PrivateServers)
+	tr := &http.Transport{DialContext: dial, TLSHandshakeTimeout: 10 * time.Second,
 		ResponseHeaderTimeout: 60 * time.Second, MaxIdleConnsPerHost: 8, IdleConnTimeout: 90 * time.Second, ForceAttemptHTTP2: true}
 	return &Service{
 		pool: d.Pool, kv: d.KV, box: d.Box, hub: d.Hub, notes: d.Notes, jobs: d.Jobs, pim: d.PIM, files: d.Files, shares: d.Shares,
@@ -132,7 +148,9 @@ func New(d Deps) *Service {
 		transport: tr,
 		http:      &http.Client{Transport: tr, Timeout: 30 * time.Second},
 		conns:     map[int64]*connEntry{},
+		watches:   map[int64]context.CancelFunc{},
 		poke:      make(chan struct{}, 1),
+		self:      randomToken(),
 	}
 }
 

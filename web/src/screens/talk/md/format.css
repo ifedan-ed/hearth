@@ -1,0 +1,12 @@
+/* The composer's formatting bar (md/format.tsx): a row of buttons over
+   the field, as wide as the field's row. */
+.talk-format { display: flex; gap: 2px; max-width: 912px; width: 100%; margin: 0 auto; box-sizing: border-box; padding: 0 44px; }
+.talk-format .icon-btn { width: 32px; height: 32px; color: var(--muted); }
+.talk-format .icon-btn:hover { color: var(--text); }
+/* The field's Formatting button while the bar is shown (this sheet
+   comes with the bar). */
+.talk-compose-box [aria-pressed='true'] { color: var(--accent); }
+@media (pointer: coarse) {
+  .talk-format { padding: 0; justify-content: space-around; }
+  .talk-format .icon-btn { width: 44px; height: 44px; }
+}

@@ -1,28 +1,67 @@
 // Uploads: small files in one request, large ones in chunks sent a few at
-// a time and resumable. A chunked upload's id is remembered per file (name,
-// size, last change, target), so sending the same file again after a
-// dropped connection or a reload asks the server which chunks it has and
-// sends only the rest.
+// a time and resumable. A chunked upload's id and the places it was cut
+// are remembered per file (name, size, last change, target), so sending
+// the same file again after a dropped connection or a reload asks the
+// server which chunks it has and sends only the rest. Every chunk says
+// where it lies in the file (inPlace, offset), so the server can put the
+// file together as the chunks arrive.
+//
+// A remembered upload belongs to one tab at a time (alone, a Web Lock
+// named by the file and its target): the server takes one cut of a file
+// under one id, and two tabs sending the same file would each cut it
+// their own way as their speeds differ, each refusing the other's chunks.
+// So a second tab sending the same file to the same place gets an upload
+// of its own, which it neither reads from nor writes to what is
+// remembered. Where the browser has no Web Locks (a page not served over
+// HTTPS) no tab can know it is alone, and nothing is remembered: every
+// upload is new. And should the server ever refuse a remembered upload
+// as one that can no longer be completed, it is forgotten and dropped,
+// so the next try starts anew instead of meeting the same refusal.
+//
+// A chunk's size follows the line (chunkSize): every chunk costs one
+// round trip and the server's flush to disk before the next can start, a
+// fixed pause that 10 MiB chunks pay often on a fast line (measured in
+// docs/performance.md, "Transfer speed": 13% of a 1 Gbit/s line). A slow
+// line keeps small chunks, so a dropped connection never loses much.
 import { api, ApiError, csrfToken, sendWithProgress, type Progress } from '../../api/client'
 
-export const CHUNK = 10 * 1024 * 1024
+const MiB = 1024 * 1024
+// CHUNK_MIN is the smallest chunk, and the largest file sent in one
+// request. CHUNK_MAX stays under 50 MiB, so a chunk passes a proxy that
+// caps a request at 100 MB.
+export const CHUNK_MIN = 10 * MiB
+export const CHUNK_MAX = 48 * MiB
+// PARALLEL chunks of one file go up at a time.
 export const PARALLEL = 3
+// CHUNK_SECONDS is how long one chunk should take at the measured speed.
+const CHUNK_SECONDS = 4
+// MAX_CHUNKS is the server's bound on the chunks of one upload.
+const MAX_CHUNKS = 10000
 const RETRIES = 4
 
-// planChunks numbers the chunks of a file of size bytes (from 1, as the
-// server counts them), each with its byte range.
-export function planChunks(size: number, chunk = CHUNK): { n: number; start: number; end: number }[] {
-  const out = []
-  for (let start = 0, n = 1; start < size || (size === 0 && n === 1); start += chunk, n++) {
-    out.push({ n, start, end: Math.min(size, start + chunk) })
-    if (size === 0) break
-  }
-  return out
+/** One chunk: its number (from 1, as the server counts them) and byte range. */
+export type Chunk = { n: number; start: number; end: number }
+
+// chunkSize is the size of the next chunk of a file of fileSize bytes
+// going up at bytesPerSecond (0: not measured yet): about CHUNK_SECONDS of
+// one sender's share of the line, between CHUNK_MIN and CHUNK_MAX, in
+// whole MiB. A file too large for MAX_CHUNKS chunks of CHUNK_MIN gets
+// larger ones from the start.
+export function chunkSize(bytesPerSecond: number, fileSize: number): number {
+  const floor = Math.min(CHUNK_MAX, Math.max(CHUNK_MIN, Math.ceil(fileSize / (MAX_CHUNKS - 1) / MiB) * MiB))
+  const want = Math.floor((bytesPerSecond * CHUNK_SECONDS) / PARALLEL / MiB) * MiB
+  return Math.min(CHUNK_MAX, Math.max(floor, want))
 }
 
-// missing are the planned chunks the server does not have yet (or has at
-// another size: a chunk cut short is sent again).
-export function missing(plan: ReturnType<typeof planChunks>, have: { n: number; size: number }[]) {
+// chunksOf are the chunks an upload was cut into so far: cuts[i] is where
+// chunk i+1 ends.
+export function chunksOf(cuts: number[]): Chunk[] {
+  return cuts.map((end, i) => ({ n: i + 1, start: i ? cuts[i - 1] : 0, end }))
+}
+
+// missing are the chunks the server does not have yet (or has at another
+// size: a chunk cut short is sent again).
+export function missing(plan: Chunk[], have: { n: number; size: number }[]): Chunk[] {
   const got = new Map(have.map((c) => [c.n, c.size]))
   return plan.filter((c) => got.get(c.n) !== c.end - c.start)
 }
@@ -32,18 +71,39 @@ export function resumeKey(file: { name: string; size: number; lastModified: numb
   return `hearth-upload:${dest}:${file.size}:${file.lastModified}`
 }
 
-function remember(key: string, id: string | null) {
+/** What is remembered of an upload under way: the server's id and the cuts made. */
+export type Resume = { id: string; cuts: number[] }
+
+// parseResume reads a remembered upload of a file of size bytes; null for
+// anything that is not one (cuts must rise and stay inside the file).
+export function parseResume(raw: string | null, size: number): Resume | null {
+  if (!raw) return null
   try {
-    if (id) localStorage.setItem(key, id)
+    const v = JSON.parse(raw) as Resume
+    if (typeof v.id !== 'string' || !Array.isArray(v.cuts)) return null
+    let last = 0
+    for (const c of v.cuts) {
+      if (!Number.isInteger(c) || c <= last || c > size) return null
+      last = c
+    }
+    return { id: v.id, cuts: v.cuts }
+  } catch {
+    return null
+  }
+}
+
+function remember(key: string, r: Resume | null) {
+  try {
+    if (r) localStorage.setItem(key, JSON.stringify(r))
     else localStorage.removeItem(key)
   } catch {
     /* private mode: no resuming across reloads, uploads still work */
   }
 }
 
-function recall(key: string): string | null {
+function recall(key: string, size: number): Resume | null {
   try {
-    return localStorage.getItem(key)
+    return parseResume(localStorage.getItem(key), size)
   } catch {
     return null
   }
@@ -88,55 +148,131 @@ async function retry<T>(fn: () => Promise<T>, signal: AbortSignal): Promise<T> {
   }
 }
 
-export type UploadOptions = { overwrite: boolean; signal: AbortSignal; onProgress: Progress; chunk?: number }
+/** Where an upload's chunks go, and what is known of it already. */
+export type Door = {
+  /** The cuts made so far (an earlier try's, or none); new ones are added. */
+  cuts: number[]
+  /** The chunks the server holds. */
+  have: { n: number; size: number }[]
+  /** A chunk's address. */
+  url: (c: Chunk) => string
+  /** Told after each new cut, before its chunk goes (to remember it). */
+  onCut?: () => void
+}
+
+// sendChunks sends what the server lacks of file through door, PARALLEL
+// chunks at a time: first the chunks cut before that did not arrive, then
+// the rest of the file, cut as it goes at the size the measured speed
+// asks for (chunkSize). The signed-in uploader and a public link's use
+// it, each with its own start and finish.
+export async function sendChunks(file: File, door: Door, opt: Pick<UploadOptions, 'signal' | 'onProgress'>): Promise<void> {
+  const { cuts } = door
+  const again = missing(chunksOf(cuts), door.have)
+  const cut = cuts.length ? cuts[cuts.length - 1] : 0
+  const already = cut - again.reduce((s, c) => s + (c.end - c.start), 0)
+  const sent = new Map<number, number>()
+  const sentNow = () => [...sent.values()].reduce((a, b) => a + b, 0)
+  const report = () => opt.onProgress(already + sentNow())
+  report()
+  // The speed of this run so far, all senders together; 0 until a second
+  // has passed (a first moment says nothing about the line).
+  const began = performance.now()
+  const speed = () => {
+    const s = (performance.now() - began) / 1000
+    return s < 1 ? 0 : sentNow() / s
+  }
+  // next is the next chunk to send: one to send again, or a new one cut
+  // off the rest of the file. The cut is told before the chunk goes, so
+  // a resume knows every chunk.
+  const next = (): Chunk | undefined => {
+    const c = again.shift()
+    if (c) return c
+    const start = cuts.length ? cuts[cuts.length - 1] : 0
+    if (start >= file.size) return undefined
+    const end = Math.min(file.size, start + chunkSize(speed(), file.size))
+    cuts.push(end)
+    door.onCut?.()
+    return { n: cuts.length, start, end }
+  }
+  const worker = async () => {
+    for (let c = next(); c; c = next()) {
+      const { n, start, end } = c
+      await retry(
+        () => put(door.url(c), file.slice(start, end), (b) => {
+          sent.set(n, b)
+          report()
+        }, opt.signal),
+        opt.signal,
+      )
+      sent.set(n, end - start)
+      report()
+    }
+  }
+  await Promise.all(Array.from({ length: PARALLEL }, worker))
+}
+
+export type UploadOptions = { overwrite: boolean; signal: AbortSignal; onProgress: Progress }
+
+// alone runs fn holding the lock named key, if no other tab holds it: fn
+// is told whether it does. The lock is the tab's until fn settles (the
+// browser gives it back when the tab closes).
+function alone<T>(key: string, fn: (mine: boolean) => Promise<T>): Promise<T> {
+  if (!navigator.locks) return fn(false)
+  return navigator.locks.request(key, { ifAvailable: true }, (lock) => fn(lock !== null)) as Promise<T>
+}
+
+// SPENT are the server's refusals that say an upload can never be
+// completed as it is: a chunk that does not fit the chunks it has, chunks
+// that do not make the file, or a finish already under way elsewhere.
+const SPENT = new Set(['chunk_mismatch', 'upload_incomplete', 'upload_finishing'])
 
 // uploadFile sends file to dest and resolves with the stored item.
 export async function uploadFile(file: File, dest: string, opt: UploadOptions): Promise<unknown> {
   const mtime = Math.floor(file.lastModified / 1000)
-  const chunk = opt.chunk ?? CHUNK
-  if (file.size <= chunk) {
+  if (file.size <= CHUNK_MIN) {
     const url = `/api/v1/files/content?path=${encodeURIComponent(dest)}&mtime=${mtime}&overwrite=${opt.overwrite}`
     await retry(() => put(url, file, opt.onProgress, opt.signal), opt.signal)
     return
   }
   const key = resumeKey(file, dest)
-  const plan = planChunks(file.size, chunk)
-  let id = recall(key)
+  return alone(key, (mine) => sendChunked(file, dest, mtime, mine ? key : null, opt))
+}
+
+// sendChunked sends a large file in chunks. key is where the upload is
+// remembered, for the one tab that may resume it; null for an upload
+// nothing remembers.
+async function sendChunked(file: File, dest: string, mtime: number, key: string | null, opt: UploadOptions): Promise<unknown> {
+  let state = key ? recall(key, file.size) : null
   let have: { n: number; size: number }[] = []
-  if (id) {
+  if (state) {
     try {
-      have = (await api<{ chunks: { n: number; size: number }[] }>('GET', `/files/uploads/${id}`)).chunks ?? []
+      have = (await api<{ chunks: { n: number; size: number }[] }>('GET', `/files/uploads/${state.id}`)).chunks ?? []
     } catch {
-      id = null
+      state = null
     }
   }
-  if (!id) {
-    id = newID()
-    await api('POST', '/files/uploads', { id, path: dest, size: file.size })
-    remember(key, id)
+  if (!state) {
+    state = { id: newID(), cuts: [] }
+    await api('POST', '/files/uploads?inPlace=true', { id: state.id, path: dest, size: file.size })
+    if (key) remember(key, state)
   }
-  const todo = missing(plan, have)
-  const sent = new Map<number, number>()
-  const already = file.size - todo.reduce((s, c) => s + (c.end - c.start), 0)
-  const report = () => opt.onProgress(already + [...sent.values()].reduce((a, b) => a + b, 0))
-  report()
-  let next = 0
-  const worker = async () => {
-    while (next < todo.length) {
-      const c = todo[next++]
-      await retry(
-        () => put(`/api/v1/files/uploads/${id}/${c.n}`, file.slice(c.start, c.end), (b) => {
-          sent.set(c.n, b)
-          report()
-        }, opt.signal),
-        opt.signal,
-      )
-      sent.set(c.n, c.end - c.start)
-      report()
+  const { id, cuts } = state
+  try {
+    await sendChunks(file, {
+      cuts,
+      have,
+      url: (c) => `/api/v1/files/uploads/${id}/${c.n}?offset=${c.start}`,
+      onCut: () => key && remember(key, state),
+    }, opt)
+    const done = await api('POST', `/files/uploads/${id}/finish`, { size: file.size, mtime, overwrite: opt.overwrite })
+    if (key) remember(key, null)
+    return done
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 409 && SPENT.has(e.code)) {
+      if (key) remember(key, null)
+      // Its bytes count against the person's room until it is dropped.
+      await api('DELETE', `/files/uploads/${id}`).catch(() => {})
     }
+    throw e
   }
-  await Promise.all(Array.from({ length: Math.min(PARALLEL, todo.length) }, worker))
-  const done = await api('POST', `/files/uploads/${id}/finish`, { size: file.size, mtime, overwrite: opt.overwrite })
-  remember(key, null)
-  return done
 }

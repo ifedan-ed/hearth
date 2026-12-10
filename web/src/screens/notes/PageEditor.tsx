@@ -7,7 +7,7 @@
 // keystroke does not redraw the screen). Saving waits for a pause in
 // typing (1.5 s) and runs beside it; co-editing updates go out in
 // batches, one request at a time.
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { getSchema, type Editor } from '@tiptap/core'
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react'
 import Collaboration from '@tiptap/extension-collaboration'
@@ -15,6 +15,7 @@ import { prosemirrorJSONToYDoc } from '@tiptap/y-tiptap'
 import * as Y from 'yjs'
 import { ApiError } from '../../api/client'
 import { on } from '../../lib/events'
+import { openMailto } from '../../lib/mailtoLinks'
 import { navigate } from '../../lib/router'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { NavToggle } from '../../ui/layout'
@@ -23,9 +24,16 @@ import { Avatar, Button, Dialog, Loading, toast } from '../../ui/ui'
 import { NoteSync } from './collab'
 import { EditorTarget } from '../../ui/dictate/editor'
 import { extensionsFor, type PageCtx } from './extensions'
-import { emptyInk, newInkWidth, toSVG } from './ink'
+import { emptyInkFile, newInkWidth } from './ink'
+import { TableBar } from './TableBar'
+import { inTable } from './tableops'
 import { napi, resolvePath, type DocJSON, type Page, type PageRef, type Viewer } from './napi'
 import SketchEditor from './SketchLoader'
+import { currentBoot } from '../../lib/boot'
+import { holdPage } from '../../lib/stale'
+
+// Photos from the person's own Immich, inserted as pictures (when connected).
+const ImmichPicker = lazy(() => import('../immich/Picker').then((m) => ({ default: m.ImmichPicker })))
 
 const SAVE_AFTER = 1500
 
@@ -121,6 +129,7 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
   }, [])
   const [linkOpen, setLinkOpen] = useState(false)
   const [sketchNew, setSketchNew] = useState(false)
+  const [immich, setImmich] = useState(false)
   const bodyRef = useRef<HTMLDivElement>(null)
   const pictureInput = useRef<HTMLInputElement>(null)
 
@@ -129,6 +138,10 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
     extensions,
     editable: page.canEdit,
     injectCSS: false,
+    // Pasted text is read as Markdown by the server or not at all
+    // (extensions.ts, pasteRead): Tiptap's own rules for pasted marks
+    // would read "_" and "*" in text the server found to be plain words.
+    enablePasteRules: false,
     // Always a document, never a string: Tiptap reads strings as HTML,
     // which the page's Trusted Types policy refuses. With co-editing the
     // Yjs state replaces it.
@@ -157,7 +170,12 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
           }, () => toast('That page could not be opened'))
           return true
         }
-        if (/^https?:|^mailto:/.test(href) && (e.ctrlKey || e.metaKey || !page.canEdit)) {
+        if (/^mailto:/i.test(href) && (e.ctrlKey || e.metaKey || !page.canEdit)) {
+          // Hearth's composer, as everywhere (lib/mailtoLinks.ts).
+          openMailto(href, e.ctrlKey || e.metaKey)
+          return true
+        }
+        if (/^https?:/.test(href) && (e.ctrlKey || e.metaKey || !page.canEdit)) {
           window.open(href, '_blank', 'noopener')
           return true
         }
@@ -211,11 +229,9 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
       void save()
     }
   }, [save])
-  useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (timer.current || (sync && !sync.idle())) e.preventDefault() }
-    addEventListener('beforeunload', warn)
-    return () => removeEventListener('beforeunload', warn)
-  }, [sync])
+  // Until it is saved the page is held (lib/stale.ts): the browser asks
+  // before the page goes, and the app's own load for a newer build waits.
+  useEffect(() => holdPage(() => !!timer.current || (!!sync && !sync.idle()), true), [sync])
 
   const rename = async () => {
     const t = title.trim()
@@ -244,14 +260,14 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
     if (!editor) return
     try {
       // As wide as the text column it goes into (ink.ts, "Coordinates").
-      const ink = emptyInk(newInkWidth(editor.view.dom.clientWidth))
-      const src = await ctx.current.upload(new Blob([toSVG(ink)], { type: 'image/svg+xml' }), 'ink.ink.svg')
+      const file = emptyInkFile(newInkWidth(editor.view.dom.clientWidth))
+      const src = await ctx.current.upload(new Blob([file], { type: 'image/svg+xml' }), 'ink.ink.svg')
       insertBlock(editor, { type: 'ink', attrs: { src } })
     } catch {
       toast('Could not add a drawing')
     }
   }
-  const addPictures = (files: FileList | null) => {
+  const addPictures = (files: FileList | File[] | null) => {
     if (!editor || !files) return
     for (const f of Array.from(files)) {
       void ctx.current.upload(f, f.name).then((src) => {
@@ -275,7 +291,7 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
         <button className="icon-btn" aria-label="Page actions" onClick={onMenu}><Icon name="more" /></button>
       </div>
       {editor && page.canEdit && (
-        <Toolbar editor={editor} onLink={() => setLinkOpen(true)} onPicture={() => pictureInput.current?.click()} onInk={() => void addInk()} onSketch={() => setSketchNew(true)}
+        <Toolbar editor={editor} onLink={() => setLinkOpen(true)} onPicture={() => pictureInput.current?.click()} onImmich={currentBoot()?.immich ? () => setImmich(true) : undefined} onInk={() => void addInk()} onSketch={() => setSketchNew(true)}
           dictate={<DictateButton target={bodyRef} makeTarget={() => new EditorTarget(editor)} />} />
       )}
       <input ref={pictureInput} type="file" multiple hidden onChange={(e) => { addPictures(e.target.files); e.target.value = '' }} />
@@ -288,6 +304,7 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
           <Backlinks refs={page.backlinks} />
         </div>
       </div>
+      {immich && <Suspense fallback={null}><ImmichPicker action="Insert" onClose={() => setImmich(false)} onPick={(files) => { setImmich(false); addPictures(files) }} /></Suspense>}
       {linkOpen && editor && <LinkDialog editor={editor} self={page.id} onClose={() => setLinkOpen(false)} />}
       {sketchNew && editor && (
         <SketchEditor create={async (png) => {
@@ -308,13 +325,14 @@ function insertBlock(editor: Editor, node: DocJSON) {
 
 type Btn = { icon: IconName; label: string; run: () => void; active?: boolean; key?: string }
 
-function Toolbar({ editor, onLink, onPicture, onInk, onSketch, dictate }: { editor: Editor; onLink: () => void; onPicture: () => void; onInk: () => void; onSketch: () => void; dictate: React.ReactNode }) {
+function Toolbar({ editor, onLink, onPicture, onImmich, onInk, onSketch, dictate }: { editor: Editor; onLink: () => void; onPicture: () => void; onImmich?: () => void; onInk: () => void; onSketch: () => void; dictate: React.ReactNode }) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
       bold: e.isActive('bold'), italic: e.isActive('italic'), underline: e.isActive('underline'), strike: e.isActive('strike'), highlight: e.isActive('highlight'),
       bullet: e.isActive('bulletList'), ordered: e.isActive('orderedList'), task: e.isActive('taskList'), quote: e.isActive('blockquote'), code: e.isActive('codeBlock'),
       level: ([1, 2, 3] as const).find((l) => e.isActive('heading', { level: l })) ?? 0,
+      table: inTable(e.state),
     }),
   })
   const c = () => editor.chain().focus()
@@ -341,35 +359,41 @@ function Toolbar({ editor, onLink, onPicture, onInk, onSketch, dictate }: { edit
     [
       { icon: 'link', label: 'Link to a page', run: onLink },
       { icon: 'picture', label: 'Picture or file', run: onPicture },
+      ...(onImmich ? [{ icon: 'photos' as const, label: 'From Immich', run: onImmich }] : []),
       { icon: 'ink', label: 'Ink (draw with a pen)', run: onInk },
       { icon: 'sketch', label: 'Sketch', run: onSketch },
     ],
   ]
+  // The bars stick together under the header; the table's shows only
+  // while the caret is in a table.
   return (
-    <div className="note-toolbar" role="toolbar" aria-label="Formatting">
-      <select aria-label="Style" value={s.level} onChange={(e) => {
-        const l = Number(e.target.value)
-        if (l === 0) c().setParagraph().run()
-        else c().setHeading({ level: l as 1 | 2 | 3 }).run()
-        // The list keeps the focus after a pick; typing goes on in the page.
-        requestAnimationFrame(() => editor.commands.focus())
-      }}>
-        <option value={0}>Normal</option>
-        <option value={1}>Heading 1</option>
-        <option value={2}>Heading 2</option>
-        <option value={3}>Heading 3</option>
-      </select>
-      {groups.map((g, i) => (
-        <span key={i} className="note-tool-group">
-          {g.map((b) => (
-            <button key={b.label} type="button" className={`icon-btn${b.active ? ' on' : ''}`} aria-label={b.label} aria-pressed={b.active ?? undefined}
-              title={b.key ? `${b.label} (${b.key})` : b.label} onMouseDown={(e) => e.preventDefault()} onClick={b.run}>
-              <Icon name={b.icon} size={20} />
-            </button>
-          ))}
-        </span>
-      ))}
-      <span className="note-tool-group">{dictate}</span>
+    <div className="note-bars">
+      <div className="note-toolbar" role="toolbar" aria-label="Formatting">
+        <select aria-label="Style" value={s.level} onChange={(e) => {
+          const l = Number(e.target.value)
+          if (l === 0) c().setParagraph().run()
+          else c().setHeading({ level: l as 1 | 2 | 3 }).run()
+          // The list keeps the focus after a pick; typing goes on in the page.
+          requestAnimationFrame(() => editor.commands.focus())
+        }}>
+          <option value={0}>Normal</option>
+          <option value={1}>Heading 1</option>
+          <option value={2}>Heading 2</option>
+          <option value={3}>Heading 3</option>
+        </select>
+        {groups.map((g, i) => (
+          <span key={i} className="note-tool-group">
+            {g.map((b) => (
+              <button key={b.label} type="button" className={`icon-btn${b.active ? ' on' : ''}`} aria-label={b.label} aria-pressed={b.active ?? undefined}
+                title={b.key ? `${b.label} (${b.key})` : b.label} onMouseDown={(e) => e.preventDefault()} onClick={b.run}>
+                <Icon name={b.icon} size={20} />
+              </button>
+            ))}
+          </span>
+        ))}
+        <span className="note-tool-group">{dictate}</span>
+      </div>
+      {s.table && <TableBar editor={editor} />}
     </div>
   )
 }

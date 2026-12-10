@@ -243,3 +243,106 @@ test('Find fields on a flat printed form proposes its blanks; one left out, the 
   await expect(panel.getByRole('heading', { name: `Fields (${had + all - 1})` })).toBeVisible({ timeout: 30_000 })
   await page.screenshot({ path: `${shots}/${info.project.name}-11-added.png` })
 })
+
+// Field rules (docs/plans/pdf-forms-rules.md): set in a field's
+// properties, written into the file (read back from it, and pdf.js's own
+// widgets keep MaxLen), and kept by the workspace's filler: a number
+// field takes no letters, a wrong value is marked with its message in
+// the strip, Save refuses it and asks about an empty required field.
+test('field rules: set in Prepare form, kept in the file, enforced while filling', async ({ page, baseURL }, info) => {
+  const s = await person(page, info, baseURL!, 'preprules')
+  const made = await s.json('POST', '/pdf/new', { folder: '/', name: 'Rules', from: 'text', text: 'Age\n\nEmail\n\nNote' })
+  const id = made.id as number
+  let etag = (await s.json('GET', `/pdf/${id}`)).etag
+  // Each field on its label's row, beside it (the page's own text, as the
+  // engine reads it), as a form would have them.
+  const paras = (await s.json('GET', `/pdf/${id}/paragraphs?page=1`)).paragraphs as { text: string; rect: number[] }[]
+  const row = (name: string) => paras.find((p) => p.text.trim() === name)!.rect
+  await s.json('POST', `/pdf/${id}/edit`, { etag, ops: ['Age', 'Email', 'Note'].map((name) => {
+    const r = row(name)
+    const mid = (r[1] + r[3]) / 2
+    return { op: 'add_field', page: 1, type: 'text', rect: [r[2] + 40, mid - 11, r[2] + 260, mid + 11], name }
+  }) })
+  type Ruled = { name: string; rules?: Record<string, unknown>; value?: unknown }
+  const fields = async () => (await s.json('GET', `/pdf/${id}/fields`)).fields as Ruled[]
+  const rulesOf = async (name: string) => (await fields()).find((f) => f.name === name)?.rules ?? {}
+  await open(page, id)
+  await tool(page, 'Prepare form')
+  const panel = page.locator('aside.pdf-panel')
+  const props = touch(info) ? panel : page.getByRole('dialog', { name: 'Field properties' })
+  const pick = async (name: string) => {
+    await panel.getByRole('button', { name: new RegExp(`^${name}`) }).click()
+    await expect(props.getByLabel('Name')).toHaveValue(name, { timeout: 30_000 })
+    const rules = props.getByRole('button', { name: /^Rules/ })
+    if ((await rules.getAttribute('aria-expanded')) !== 'true') await rules.click()
+  }
+
+  // Age: a number from 18 to 99, required.
+  await pick('Age')
+  await props.getByLabel('Content').selectOption('number')
+  await expect.poll(async () => (await rulesOf('Age')).kind, { timeout: 30_000 }).toBe('number')
+  await props.getByLabel('Minimum').fill('18')
+  await props.getByLabel('Maximum').fill('99')
+  await props.getByLabel('Maximum').press('Enter')
+  await expect.poll(async () => (await rulesOf('Age')).max, { timeout: 30_000 }).toBe(99)
+  await props.getByLabel('Required').check()
+  await expect.poll(async () => (await rulesOf('Age')).required, { timeout: 30_000 }).toBe(true)
+  await page.screenshot({ path: `${shots}/${info.project.name}-20-rules-number.png` })
+  // Email: an address, required.
+  await pick('Email')
+  await props.getByLabel('Content').selectOption('email')
+  await expect.poll(async () => (await rulesOf('Email')).kind, { timeout: 30_000 }).toBe('email')
+  await props.getByLabel('Required').check()
+  await expect.poll(async () => (await rulesOf('Email')).required, { timeout: 30_000 }).toBe(true)
+  // Note: at most 3 words and 30 characters.
+  await pick('Note')
+  await props.getByLabel('Max words').fill('3')
+  await props.getByLabel('Max characters').fill('30')
+  await props.getByLabel('Max characters').press('Enter')
+  await expect.poll(async () => (await rulesOf('Note')).maxChars, { timeout: 30_000 }).toBe(30)
+  expect((await rulesOf('Note')).maxWords).toBe(3)
+  await expect(panel.getByRole('button', { name: /^Age.*Number, 18 to 99.*required/ })).toBeVisible()
+  await page.screenshot({ path: `${shots}/${info.project.name}-21-rules-list.png` })
+
+  // Filling: pdf.js's widgets, with the rules kept.
+  await panel.getByRole('button', { name: 'Close panel' }).click()
+  await page.reload()
+  await settle(page, 1)
+  const input = (name: string) => page.locator(`.annotationLayer [name="${name}"]`)
+  await expect(input('Age')).toBeVisible({ timeout: 30_000 })
+  // pdf.js reads MaxLen from the file itself.
+  await expect(input('Note')).toHaveAttribute('maxlength', '30')
+  await input('Age').click()
+  await input('Age').pressSequentially('1a2')
+  await expect(input('Age')).toHaveValue('12')
+  await input('Note').click()
+  await expect(input('Age')).toHaveAttribute('aria-invalid', 'true')
+  const note = page.locator('.pdf-rule-note')
+  await expect(note).toHaveText('Age: Enter a number from 18 to 99.')
+  await input('Note').pressSequentially('one two three four')
+  await expect(input('Note')).toHaveValue('one two three ')
+  await page.screenshot({ path: `${shots}/${info.project.name}-22-filler-marked.png` })
+  // Save refuses the wrong value and goes to it.
+  await page.getByRole('button', { name: 'Save' }).first().click()
+  await expect(page.getByText('Not saved: 1 field to correct')).toBeVisible()
+  await expect(input('Age')).toBeFocused()
+  await input('Age').fill('42')
+  await expect(input('Age')).not.toHaveAttribute('aria-invalid', 'true')
+  // An empty required field is asked about.
+  await page.getByRole('button', { name: 'Save' }).first().click()
+  const q = page.getByRole('dialog').filter({ hasText: '1 required field is empty: Email' })
+  await expect(q).toBeVisible()
+  await page.screenshot({ path: `${shots}/${info.project.name}-23-required-asked.png` })
+  await q.getByRole('button', { name: 'Cancel' }).click()
+  await input('Email').fill('not an address')
+  await input('Age').click()
+  await expect(note).toHaveText('Email: Enter an email address, such as name@example.com.')
+  await input('Email').fill('ada@example.org')
+  await page.getByRole('button', { name: 'Save' }).first().click()
+  await expect.poll(async () => (await fields()).find((f) => f.name === 'Email')?.value, { timeout: 30_000 }).toBe('ada@example.org')
+  // The rules are still the file's after pdf.js wrote it anew.
+  expect((await rulesOf('Age')).min).toBe(18)
+  expect((await rulesOf('Email')).kind).toBe('email')
+  etag = (await s.json('GET', `/pdf/${id}`)).etag
+  expect(etag).toBeTruthy()
+})

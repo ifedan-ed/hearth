@@ -1,0 +1,48 @@
+{
+  "comment": "Which questions and sections a form asks, given the answers so far: logic.go (Body.Shown) and fill.js (shownNow) both follow these. A rule reads only questions that are asked; one skipped counts as not answered.",
+  "body": {
+    "sections": [
+      {"id": "s1", "questions": [
+        {"id": "q1", "kind": "single", "title": "Coming?", "choices": ["Yes", "No"], "other": true},
+        {"id": "q2", "kind": "short", "title": "Who with?", "showIf": {"match": "all", "conditions": [{"question": "q1", "op": "is", "value": "Yes"}]}},
+        {"id": "q3", "kind": "number", "title": "How many nights?"}
+      ]},
+      {"id": "s2", "showIf": {"match": "all", "conditions": [{"question": "q3", "op": "gt", "value": "2"}]}, "questions": [
+        {"id": "q4", "kind": "multiple", "title": "Rooms", "choices": ["Single", "Double", "Suite"]},
+        {"id": "q5", "kind": "long", "title": "Why a suite?", "showIf": {"match": "all", "conditions": [{"question": "q4", "op": "contains", "value": "Suite"}]}}
+      ]},
+      {"id": "s3", "showIf": {"match": "any", "conditions": [{"question": "q1", "op": "not", "value": "Yes"}, {"question": "q5", "op": "answered"}]}, "questions": [
+        {"id": "q6", "kind": "date", "title": "Which day?"},
+        {"id": "q7", "kind": "short", "title": "Late arrival?", "showIf": {"match": "all", "conditions": [{"question": "q6", "op": "gt", "value": "2026-12-24"}, {"question": "q2", "op": "contains", "value": "sam"}]}}
+      ]},
+      {"id": "s4", "showIf": {"match": "all", "conditions": [{"question": "q1", "op": "is", "value": "Other"}]}, "questions": [
+        {"id": "q8", "kind": "ranking", "title": "What matters most?", "choices": ["Price", "Place", "Food"]},
+        {"id": "q9", "kind": "short", "title": "Why that order?", "showIf": {"match": "all", "conditions": [{"question": "q8", "op": "answered"}]}}
+      ]}
+    ]
+  },
+  "cases": [
+    {"name": "nothing answered: the first section, and the third (Coming is not Yes)", "answers": {},
+     "shown": ["s1", "q1", "q3", "s3", "q6"]},
+    {"name": "Yes asks who with and drops the third section", "answers": {"q1": {"text": "Yes"}},
+     "shown": ["s1", "q1", "q2", "q3"]},
+    {"name": "three nights opens the rooms", "answers": {"q1": {"text": "Yes"}, "q3": {"num": 3}},
+     "shown": ["s1", "q1", "q2", "q3", "s2", "q4"]},
+    {"name": "two nights is not more than two", "answers": {"q1": {"text": "Yes"}, "q3": {"num": 2}},
+     "shown": ["s1", "q1", "q2", "q3"]},
+    {"name": "a suite asks why, and an answer opens the third section", "answers": {"q1": {"text": "Yes"}, "q3": {"num": 4}, "q4": {"list": ["Single", "Suite"]}, "q5": {"text": "Family"}},
+     "shown": ["s1", "q1", "q2", "q3", "s2", "q4", "q5", "s3", "q6"]},
+    {"name": "an answer to a question that is skipped counts for nothing", "answers": {"q1": {"text": "Yes"}, "q3": {"num": 1}, "q4": {"list": ["Suite"]}, "q5": {"text": "Family"}},
+     "shown": ["s1", "q1", "q2", "q3"]},
+    {"name": "all of: a late date and Sam (any case)", "answers": {"q1": {"text": "Yes"}, "q2": {"text": "With SAMUEL"}, "q3": {"num": 5}, "q4": {"list": ["Suite"]}, "q5": {"text": "x"}, "q6": {"text": "2026-12-31"}},
+     "shown": ["s1", "q1", "q2", "q3", "s2", "q4", "q5", "s3", "q6", "q7"]},
+    {"name": "all of fails on one", "answers": {"q1": {"text": "Yes"}, "q2": {"text": "Ada"}, "q3": {"num": 5}, "q4": {"list": ["Suite"]}, "q5": {"text": "x"}, "q6": {"text": "2026-12-31"}},
+     "shown": ["s1", "q1", "q2", "q3", "s2", "q4", "q5", "s3", "q6"]},
+    {"name": "No skips who with, whose answer then counts for nothing", "answers": {"q1": {"text": "No"}, "q2": {"text": "Sam"}, "q6": {"text": "2026-12-31"}},
+     "shown": ["s1", "q1", "q3", "s3", "q6"]},
+    {"name": "Other opens the fourth section (and the third: Coming is not Yes)", "answers": {"q1": {"text": "Other", "other": "Online"}}, "shown": ["s1", "q1", "q3", "s3", "q6", "s4", "q8"]},
+    {"name": "a ranking given asks why", "answers": {"q1": {"text": "Other"}, "q8": {"list": ["Food", "Price", "Place"]}}, "shown": ["s1", "q1", "q3", "s3", "q6", "s4", "q8", "q9"]},
+    {"name": "words beside Other without choosing it are no Other", "answers": {"q1": {"other": "Online"}}, "shown": ["s1", "q1", "q3", "s3", "q6"]}
+  
+  ]
+}

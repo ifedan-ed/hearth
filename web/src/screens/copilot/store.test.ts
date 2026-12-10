@@ -3,7 +3,9 @@
 // pace (a word or more a frame, all at once on a step or the end), a
 // refused question given back, stop; a stream dropped after the server
 // took the turn (the saved chat shown, read again while it is busy; the
-// reason only when it cannot be read), and Continue.
+// reason only when it cannot be read), and Continue; a question sent
+// from a screen that was behind (another device asked meanwhile), and
+// turns made elsewhere read in as the live event tells of them.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Chat, ChatItem, TurnEvent } from './capi'
 
@@ -22,6 +24,20 @@ function chat(ids: number[], more = false): Chat {
   }
 }
 
+// The live event stream's handlers, called by hand.
+const live: Record<string, ((d: any) => void)[]> = {}
+const catchUps: (() => void)[] = []
+vi.mock('../../lib/events', () => ({
+  on: (type: string, h: (d: any) => void) => {
+    (live[type] ??= []).push(h)
+    return () => { live[type] = live[type].filter((x) => x !== h) }
+  },
+  onCatchUp: (h: () => void) => {
+    catchUps.push(h)
+    return () => { catchUps.splice(catchUps.indexOf(h), 1) }
+  },
+}))
+
 vi.mock('./capi', () => ({
   capi: {
     chat: vi.fn(async (_id: number, w: { turns?: number; before?: number }) => windows[`${w.turns ?? 0}:${w.before ?? 0}`]),
@@ -37,7 +53,8 @@ vi.mock('./capi', () => ({
 }))
 
 const { ChatStore, FIRST, OLDER } = await import('./store')
-const { capi } = await import('./capi')
+const { watch } = await import('./watch')
+const { capi, streamTurn } = await import('./capi')
 
 // A store whose frames are run by hand, 16 ms apart.
 function made() {
@@ -79,13 +96,66 @@ describe('the chat store', () => {
     const { s } = made()
     await s.open(7)
     await s.send({ text: 'next', model: 'standin-large', attachments: [4], page: 'Files' })
-    expect(calls[0]).toEqual({ path: '/copilot/send', body: { chat: 7, text: 'next', key: 'key-1', model: 'standin-large', attachments: [4], page: 'Files', after: 30 } })
+    expect(calls[0]).toEqual({ path: '/copilot/send', body: { chat: 7, text: 'next', key: 'key-1', model: 'standin-large', attachments: [4], page: 'Files', seen: 30 } })
     await s.open(7)
     await s.send({ text: 'better', edit: 1 })
     expect(calls[1].body).toMatchObject({ edit: 2 })
     expect(calls[1].body.after).toBeUndefined()
     await s.send({ text: 'other way', after: 0 })
     expect(calls[2].body).toMatchObject({ after: 10 })
+    expect(calls[2].body.seen).toBeUndefined()
+  })
+
+  it('reads the chat again when the question went after answers asked elsewhere', async () => {
+    windows[`${FIRST}:0`] = chat([1])
+    const { s } = made()
+    const unwatch = watch(s)
+    await s.open(7)
+    // The server put it after turn 2, asked on another device.
+    windows['1:0'] = chat([3])
+    windows[`${FIRST}:0`] = chat([1, 2, 3])
+    events = [
+      { type: 'run', follows: 20, run: { id: 30, prompt: 3, model: 'standin', state: 'running', steps: 0, tokensIn: 0, tokensOut: 0, createdAt: '' } },
+      { type: 'done', run: { id: 30, prompt: 3, model: 'standin', state: 'done', steps: 1, tokensIn: 1, tokensOut: 1, createdAt: '' } },
+    ]
+    await s.send({ text: 'q3' })
+    expect(calls[0].body).toMatchObject({ seen: 10 })
+    expect(s.state.thread.turns.map((t) => t.key)).toEqual([1, 2, 3])
+    unwatch()
+  })
+
+  it('shows turns made on another device as the live event tells, but not its own', async () => {
+    windows[`${FIRST}:0`] = chat([1])
+    const { s } = made()
+    const unwatch = watch(s)
+    await s.open(7)
+    windows[`${FIRST}:0`] = chat([1, 2])
+    for (const h of live.copilot_chat) h({ chat: 8, run: 20, busy: false }) // another chat
+    await Promise.resolve()
+    expect(s.state.thread.turns.map((t) => t.key)).toEqual([1])
+    for (const h of live.copilot_chat) h({ chat: 7, run: 20, busy: false })
+    await vi.waitFor(() => expect(s.state.thread.turns.map((t) => t.key)).toEqual([1, 2]))
+    // While a turn is written here, events are its own: nothing is read.
+    let release = () => {}
+    vi.mocked(streamTurn).mockImplementationOnce(async (_p, _b, on) => {
+      on({ type: 'run', run: { id: 30, prompt: 3, model: 'standin', state: 'running', steps: 0, tokensIn: 0, tokensOut: 0, createdAt: '' } })
+      await new Promise<void>((r) => { release = r })
+    })
+    windows['1:0'] = chat([3])
+    const sending = s.send({ text: 'q3' })
+    await vi.waitFor(() => expect(s.state.live).not.toBeNull())
+    const reads = vi.mocked(capi.chat).mock.calls.length
+    for (const h of live.copilot_chat) h({ chat: 7, run: 30, busy: true })
+    await Promise.resolve()
+    expect(vi.mocked(capi.chat).mock.calls.length).toBe(reads)
+    release()
+    await sending
+    // After the stream was down: read again.
+    windows[`${FIRST}:0`] = chat([1, 2, 3, 4])
+    catchUps.forEach((h) => h())
+    await vi.waitFor(() => expect(s.state.thread.turns.map((t) => t.key)).toEqual([1, 2, 3, 4]))
+    unwatch()
+    expect(live.copilot_chat.length).toBe(0)
   })
 
   it('draws the words of one frame once, then settles the turn', async () => {
@@ -146,17 +216,59 @@ describe('the chat store', () => {
     expect(drawn()).toBe(n)
     flush()
     expect(shown()).toBe('One two ')
-    // A step shows all that came before it at once.
+    // A step makes the words before it working (the Summary's, never
+    // the answer: thread.ts asWorking), at once.
     go()
     await Promise.resolve()
     await Promise.resolve()
-    expect(shown().startsWith('One two three |')).toBe(true)
+    expect(shown().startsWith('|')).toBe(true)
+    expect(s.state.live!.turn.items[0].reasoning).toBe('One two three ')
     flush()
-    expect(shown()).toBe('One two three |Four ')
+    expect(shown()).toBe('|Four ')
     // The end shows everything at once.
     go()
     await p
     expect(s.state.live).toBeNull()
+  })
+
+  it('draws nothing for words that arrive while the reveal waits', async () => {
+    // A word arriving is not drawn by itself: it is buffered, and only
+    // the reveal's frames draw. Drawing on each arrival as well made a
+    // commit a frame that showed nothing new (488 to 523 commits for a
+    // 400-word answer on GitHub, copilot-speed.spec.ts).
+    windows[`${FIRST}:0`] = chat([1])
+    windows['1:0'] = chat([2])
+    const { s, flush, drawn } = made()
+    await s.open(7)
+    await (await import('./stream')).loadStream()
+    let push: (w: string) => void = () => {}
+    let end = () => {}
+    const { streamTurn } = await import('./capi')
+    vi.mocked(streamTurn).mockImplementationOnce(async (_p, _b, on) => {
+      on({ type: 'run', run: { id: 20, prompt: 2, model: 'standin', state: 'running', steps: 0, tokensIn: 0, tokensOut: 0, createdAt: '' } })
+      push = (w) => on({ type: 'text', text: w })
+      await new Promise<void>((r) => { end = r })
+      on({ type: 'done' })
+    })
+    const p = s.send({ text: 'q' })
+    await Promise.resolve()
+    const { revealed } = await import('./stream')
+    const shown = () => revealed(s.state.live!).items.filter((it) => it.kind === 'answer').map((it) => it.text).join('|')
+    push('One ')
+    flush()
+    expect(shown()).toBe('One ')
+    // The next word comes within GAP of the first: buffered, not drawn.
+    const n = drawn()
+    push('two ')
+    flush()
+    expect(shown()).toBe('One ')
+    expect(drawn()).toBe(n)
+    // Its frame after GAP reveals it, in one commit.
+    flush()
+    expect(shown()).toBe('One two ')
+    expect(drawn()).toBe(n + 1)
+    end()
+    await p
   })
 
   it('gives a refused question back and leaves the thread as it was', async () => {

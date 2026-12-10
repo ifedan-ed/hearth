@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, request, test, type Page, type TestInfo } from '@playwright/test'
+import { APP_UA } from './app-mode'
 import { adminPassword, isPhone, makeUser, password, shot, signIn, signOut, signedIn, unique } from './helpers'
 
 const photo = readFileSync(join(import.meta.dirname, 'fixtures', 'photo.png'))
@@ -333,7 +334,13 @@ test('editor help: completion, hover, outline, pages and source', async ({ page,
   // Completion: a name after #, then its parameters.
   await editor.click()
   await page.keyboard.press('Control+End')
-  await page.keyboard.type('\n#headi')
+  // A "#" alone at the end of the text first: typst reports it at a
+  // point where the document ends, and the editor must underline it and
+  // carry on (an empty underline threw and took the editor away, with the
+  // rest of the typing; diagmarks.ts). Wait for that compile's problem.
+  await page.keyboard.type('\n#')
+  await expect(v.locator('.ty-problems')).toBeVisible()
+  await page.keyboard.type('headi')
   const list = v.locator('.cm-tooltip-autocomplete')
   // Enter takes the option only once the list has stood for CodeMirror's
   // interactionDelay (75 ms after it opened); sooner, Enter is a new
@@ -594,4 +601,52 @@ test('the editor takes the pane\'s colours, light and dark', async ({ page, base
   }
   await page.emulateMedia({ colorScheme: 'light' })
   await a.dispose()
+})
+
+// A document at its own address (/typst/<id>, Route.tsx), as the native
+// apps open one: ?edit=1 starts in the editor; in a browser Close leads
+// to its folder.
+test('a document at its own address, straight into the editor', async ({ page, baseURL }, info) => {
+  const a = await person(baseURL!, info, 'tyr')
+  await a.mkdir('/Own')
+  const { id } = await a.put('/Own/own.typ', '= Own\nSome text.\n')
+  await signIn(page, a.name, password)
+  await signedIn(page)
+  await page.goto(`/typst/${id}?edit=1`)
+  const v = page.getByRole('dialog', { name: 'own.typ' })
+  await expect(v.getByRole('textbox', { name: 'Typst source' })).toBeVisible({ timeout: 30_000 })
+  await expect(page).toHaveTitle('own.typ - Hearth Suite')
+  await shot(page, info, 'typst-route-edit')
+  await v.getByRole('button', { name: 'View' }).click()
+  await pagesDrawn(page, 1)
+  await v.getByRole('button', { name: 'Close' }).click()
+  await expect(page).toHaveURL(/\/files\/all\/Own$/)
+  await a.dispose()
+})
+
+test.describe("in the app's web view", () => {
+  test.use({ userAgent: APP_UA })
+
+  // The app's bar has the way back and the name: this bar keeps Edit,
+  // View, Cite and Export, at its end.
+  test('the bar has no second name, close, details or download', async ({ page, baseURL }, info) => {
+    test.skip(!/phone|iphone/.test(info.project.name), 'the apps open Typst in a web view on phones')
+    const a = await person(baseURL!, info, 'tya')
+    await a.mkdir('/App')
+    const { id } = await a.put('/App/app.typ', '= In the app\nSome text.\n')
+    await signIn(page, a.name, password)
+    await signedIn(page)
+    await page.goto(`/typst/${id}`)
+    const v = page.getByRole('dialog', { name: 'app.typ' })
+    await pagesDrawn(page, 1)
+    const bar = v.locator('.viewer-bar')
+    await expect(bar.getByRole('button', { name: 'Edit' })).toBeVisible()
+    for (const name of ['Close', 'Details', 'Download']) await expect(bar.getByRole('button', { name })).toHaveCount(0)
+    await expect(bar.getByText('app.typ')).toHaveCount(0)
+    await shot(page, info, 'typst-route-app')
+    await bar.getByRole('button', { name: 'Edit' }).click()
+    await expect(v.getByRole('textbox', { name: 'Typst source' })).toBeVisible()
+    await shot(page, info, 'typst-route-app-edit')
+    await a.dispose()
+  })
 })

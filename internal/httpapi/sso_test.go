@@ -171,7 +171,7 @@ func TestSSOSignIn(t *testing.T) {
 	if loc := ssoTrip(t, e.client(), "/api/v1/auth/sso/start"); loc.RawQuery != "sso=cancelled" {
 		t.Fatal(loc)
 	}
-	// The next is a path of this space or nothing.
+	// The next is a path of this site or nothing.
 	p.SignInAs("sub-Ada.L")
 	if loc := ssoTrip(t, e.client(), "/api/v1/auth/sso/start?next=https://evil.example/"); loc.Path != "/" || loc.Host != strings.TrimPrefix(e.base, "http://") {
 		t.Fatal(loc)
@@ -236,6 +236,66 @@ func TestSSOInviteOnly(t *testing.T) {
 	p.SignInAs("sub-cy")
 	if loc := ssoTrip(t, e.client(), "/api/v1/auth/sso/start"); loc.RawQuery != "sso=no_account" {
 		t.Fatal(loc)
+	}
+}
+
+// TestSSOLinkAsksOwnSecondStep: from the link on the provider alone signs
+// the account in, so linking asks for all a sign-in to it asks. Dee has
+// an authenticator app: her password alone does not link (it did until
+// the identity audit of 2026-12-04, which let a password and a provider
+// identity with her verified address around her second step for good);
+// a wrong code does not either; a backup code does, and is used up.
+func TestSSOLinkAsksOwnSecondStep(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.user("boss", true, "")
+	dee, err := e.app.Users.Create(ctx, audit.Actor{Name: "test"}, users.NewUser{Username: "dee", Email: "dee@hospital.org", Password: pw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := e.client()
+	must(t, own.signin("dee", pw), 200)
+	codes := withTOTP(t, own)
+	p := oidctest.New(t)
+	p.Add(oidctest.Person{Username: "d.smith", Email: "dee@hospital.org", EmailVerified: true})
+	admin := e.client()
+	must(t, admin.signin("boss", pw), 200)
+	must(t, ssoSetup(t, admin, p, nil), 200)
+
+	p.SignInAs("sub-d.smith")
+	b := e.client()
+	loc := ssoTrip(t, b, "/api/v1/auth/sso/start")
+	if loc.Path != "/signin/sso/link" {
+		t.Fatal(loc)
+	}
+	ticket := loc.Fragment
+	if info := must(t, b.do("POST", "/api/v1/auth/sso/link/info", map[string]string{"ticket": ticket}), 200); info.body["secondStep"] != true {
+		t.Fatalf("the link's page is not told to ask for a code: %s", info.raw)
+	}
+	linked := func() int {
+		var n int
+		if err := e.app.Pool.QueryRow(ctx, `SELECT count(*) FROM identity_links WHERE user_id = $1`, dee.ID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if r := must(t, b.do("POST", "/api/v1/auth/sso/link", map[string]string{"ticket": ticket, "password": pw}), 401); r.code() != "second_step_required" {
+		t.Fatal(r.raw)
+	}
+	if r := must(t, b.do("POST", "/api/v1/auth/sso/link", map[string]string{"ticket": ticket, "password": pw, "code": "000000"}), 401); r.code() != "wrong_code" {
+		t.Fatal(r.raw)
+	}
+	if linked() != 0 {
+		t.Fatal("linked by the password alone")
+	}
+	must(t, b.do("GET", "/api/v1/auth/me", nil), 401)
+	r := must(t, b.do("POST", "/api/v1/auth/sso/link", map[string]string{"ticket": ticket, "password": pw, "code": codes[0]}), 200)
+	if r.body["user"].(map[string]any)["id"].(float64) != float64(dee.ID) || linked() != 1 {
+		t.Fatal(r.raw)
+	}
+	// The backup code was used up by the link.
+	if left := must(t, b.do("GET", "/api/v1/me/security", nil), 200).body["backupCodes"].(map[string]any)["unused"]; left != float64(9) {
+		t.Fatalf("%v backup codes left, want 9", left)
 	}
 }
 

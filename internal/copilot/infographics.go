@@ -27,7 +27,7 @@ import (
 const EventInfographic = "copilot_infographic"
 
 // posterScale is how many PNG pixels a poster unit is: twice
-// the poster's own, sharp when zoomed into on a phone (Soloclef's scale).
+// the poster's own, sharp when zoomed into on a phone (another app's scale).
 const posterScale = 2
 
 // infographicJob is the request as postercompose takes it.

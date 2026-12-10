@@ -2,7 +2,6 @@ package httpapi_test
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
@@ -10,6 +9,7 @@ import (
 	"hearth/internal/config"
 	"hearth/internal/mailapp"
 	"hearth/internal/mailprov"
+	"hearth/internal/testenv"
 	"hearth/internal/users"
 )
 
@@ -21,10 +21,8 @@ import (
 // retention period, then deletes it. Against the throwaway mail server
 // (scripts/mail-server.sh, with its admin's API key); skipped without it.
 func TestMailProvisioning(t *testing.T) {
-	url, tok := os.Getenv("MAIL_TEST_JMAP_URL"), os.Getenv("MAIL_TEST_ADMIN_TOKEN")
-	if url == "" || tok == "" {
-		t.Skip("needs the throwaway mail server (scripts/mail-server.sh) with its API key")
-	}
+	mailEnv := testenv.Mail(t, "MAIL_TEST_JMAP_URL", "MAIL_TEST_ADMIN_TOKEN")
+	url, tok := mailEnv[0], mailEnv[1]
 	e := newEnv(t, func(c *config.Config) {
 		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: url, ProvisionToken: tok}
 	})
@@ -83,7 +81,7 @@ func TestMailProvisioning(t *testing.T) {
 	if a := native(ada); a.Username != "ada.lovelace@example.org" || a.Error != "" {
 		t.Fatalf("native: %+v", a)
 	}
-	remoteID, err := remote.ByExternalID(ctx, "hearth:"+itoa(ada.ID))
+	remoteID, err := remote.ByExternalID(ctx, markFor(t, e, ada.ID))
 	if err != nil || remoteID == "" {
 		t.Fatalf("on the server: %q %v", remoteID, err)
 	}
@@ -134,7 +132,7 @@ func TestMailProvisioning(t *testing.T) {
 
 	// Deleted with a retention of 30 days: kept, locked.
 	must(t, admin.do("PUT", "/api/v1/admin/mail/provisioning", map[string]any{"enabled": true, "domain": "example.org", "pattern": "first.last", "quotaMb": 100, "retentionDays": 30}), 200)
-	if err := e.app.Users.Delete(ctx, audit.Actor{Name: "test"}, ada.ID); err != nil {
+	if _, err := e.app.Users.Delete(ctx, audit.Actor{Name: "test"}, ada.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.app.MailProv.Retained(ctx); err != nil {
@@ -148,7 +146,7 @@ func TestMailProvisioning(t *testing.T) {
 	if !locked || time.Until(deleteAt) < 29*24*time.Hour {
 		t.Fatalf("kept: locked %v until %s", locked, deleteAt)
 	}
-	if id, _ := remote.ByExternalID(ctx, "hearth:"+itoa(ada.ID)); id != remoteID {
+	if id, _ := remote.ByExternalID(ctx, markFor(t, e, ada.ID)); id != remoteID {
 		t.Fatal("deleted before its time")
 	}
 	// Its time comes: deleted on the server and here.
@@ -158,18 +156,18 @@ func TestMailProvisioning(t *testing.T) {
 	if err := e.app.MailProv.Retained(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if id, _ := remote.ByExternalID(ctx, "hearth:"+itoa(ada.ID)); id != "" {
+	if id, _ := remote.ByExternalID(ctx, markFor(t, e, ada.ID)); id != "" {
 		t.Fatal("still on the server")
 	}
 	// Retention 0: the next member's mailbox goes at the next round.
 	must(t, admin.do("PUT", "/api/v1/admin/mail/provisioning", map[string]any{"enabled": true, "domain": "example.org", "pattern": "first.last", "quotaMb": 100, "retentionDays": 0}), 200)
-	if err := e.app.Users.Delete(ctx, audit.Actor{Name: "test"}, ada2.ID); err != nil {
+	if _, err := e.app.Users.Delete(ctx, audit.Actor{Name: "test"}, ada2.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.app.MailProv.Retained(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if id, _ := remote.ByExternalID(ctx, "hearth:"+itoa(ada2.ID)); id != "" {
+	if id, _ := remote.ByExternalID(ctx, markFor(t, e, ada2.ID)); id != "" {
 		t.Fatal("retention 0 kept it")
 	}
 	// Switched off: a new member gets nothing queued.

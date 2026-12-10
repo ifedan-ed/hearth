@@ -25,9 +25,11 @@ type Reader interface {
 	// lives, a part at a time, with no bound on its size (a PDF, page by
 	// page): ReadStream reads it, never Read.
 	Streams(name, mime string) bool
-	// ReadStream is a streamed file's text and page count. between runs
-	// between its rounds (stream.go); nil is nothing.
-	ReadStream(ctx context.Context, name, mime string, src Seekable, between func(context.Context) error) (Extracted, error)
+	// ReadStream reads a streamed file's pages, every one, handing each
+	// page with text to page as it goes (so a book is never held whole),
+	// and gives its page count. between runs between its rounds
+	// (stream.go); nil is nothing.
+	ReadStream(ctx context.Context, name, mime string, src Seekable, between func(context.Context) error, page func(n int, text string) error) (int, error)
 	// PageAlone is page n of a streamed paged file as a file of its own,
 	// and the page count: one page of a large scan for recognition.
 	PageAlone(ctx context.Context, name, mime string, src Seekable, n int) ([]byte, int, error)
@@ -68,10 +70,10 @@ func (g GoReader) Read(ctx context.Context, name, mime string, data []byte) (Ext
 func (g GoReader) Streams(name, mime string) bool { return g.X.Streams(name, mime) }
 
 // ReadStream implements Reader: a PDF page by page (extract.ReadPDF),
-// stopping once it has more text than the index keeps.
-func (g GoReader) ReadStream(ctx context.Context, _, _ string, src Seekable, between func(context.Context) error) (Extracted, error) {
-	d, err := g.X.ReadPDF(ctx, src, extract.StreamOptions{MaxChars: MaxChars + 1, Between: between})
-	return Extracted{Text: d.Text, Pages: d.Pages}, err
+// every page (up to extract's page bound), each handed on as it is read.
+func (g GoReader) ReadStream(ctx context.Context, _, _ string, src Seekable, between func(context.Context) error, page func(int, string) error) (int, error) {
+	d, err := g.X.ReadPDF(ctx, src, extract.StreamOptions{Between: between, Page: page})
+	return d.Pages, err
 }
 
 // PageAlone implements Reader.

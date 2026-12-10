@@ -3,11 +3,25 @@
 // them directly over JMAP, and a Hearth person with mailboxes connected.
 // Only the three test mailboxes are ever written to.
 import { expect, request, test, type Page } from '@playwright/test'
-import { api } from './helpers'
+import { adminPassword, api } from './helpers'
 
 export const jmapBase = () => process.env.MAIL_TEST_JMAP_URL ?? ''
 
 export type Box = { login: string, password: string }
+
+/**
+ * Skips a test that lacks a setting of the throwaway mail server (no
+ * server in this run, or another JMAP server without that part). When the
+ * server is a Hearth Mail build (scripts/mail-server.sh says so in
+ * MAIL_TEST_HEARTH_MAIL) the test fails instead: Hearth Mail is what
+ * Hearth is proven against, and such a run must not pass by skipping.
+ */
+export function needMail(missing: boolean, what: string) {
+  if (!missing) return
+  const image = process.env.MAIL_TEST_HEARTH_MAIL
+  if (image) throw new Error(`${what}, though the mail server is Hearth Mail (${image}): scripts/mail-server.sh gives it`)
+  test.skip(true, what)
+}
 
 /** The three test mailboxes; tests skip without the mail server. */
 export function boxes(): Box[] {
@@ -15,16 +29,31 @@ export function boxes(): Box[] {
     const i = p.indexOf(':')
     return { login: p.slice(0, i), password: p.slice(i + 1) }
   })
-  test.skip(list.length < 3, 'MAIL_TEST_USERS not set: run with scripts/mail-server.sh')
+  needMail(list.length < 3, 'MAIL_TEST_USERS not set: run with scripts/mail-server.sh')
   return list
 }
 
 const auth = (b: Box) => 'Basic ' + Buffer.from(`${b.login}:${b.password}`).toString('base64')
 
+// mailFetch asks the test mail server, waiting out its rate limit. Every
+// test shares the three test mailboxes, and Hearth's watcher and indexing
+// for every earlier test's people ask about them too, so a whole run can
+// meet the server's limit of requests per mailbox (429, with
+// Retry-After). That limit is the test bed's, not what the test proves:
+// it is waited out here, a few times at most, never ignored.
+async function mailFetch(url: string, init: RequestInit): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    const r = await fetch(url, init)
+    if (r.status !== 429 || attempt === 5) return r
+    const after = Number(r.headers.get('Retry-After'))
+    await new Promise((done) => setTimeout(done, (after > 0 ? Math.min(after, 10) : attempt) * 1000))
+  }
+}
+
 /** JMAP calls straight to the test server as one mailbox. */
 export async function jmap(b: Box, calls: unknown[][]): Promise<Record<string, any>> {
   const using = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail', 'urn:ietf:params:jmap:submission']
-  const r = await fetch(jmapBase() + '/jmap/', { method: 'POST', headers: { Authorization: auth(b), 'Content-Type': 'application/json' }, body: JSON.stringify({ using, methodCalls: calls }) })
+  const r = await mailFetch(jmapBase() + '/jmap/', { method: 'POST', headers: { Authorization: auth(b), 'Content-Type': 'application/json' }, body: JSON.stringify({ using, methodCalls: calls }) })
   expect(r.ok, await r.clone().text()).toBe(true)
   const out: Record<string, any> = {}
   for (const [name, args, id] of (await r.json()).methodResponses) {
@@ -36,9 +65,13 @@ export async function jmap(b: Box, calls: unknown[][]): Promise<Record<string, a
 
 /** A mailbox's JMAP account id. */
 export async function jmapSession(b: Box) {
-  const r = await fetch(jmapBase() + '/jmap/session', { headers: { Authorization: auth(b) } })
-  const s = await r.json()
-  return s.primaryAccounts['urn:ietf:params:jmap:mail'] as string
+  const r = await mailFetch(jmapBase() + '/jmap/session', { headers: { Authorization: auth(b) } })
+  // A refusal says what the server answered (a limit, a sign-in refused):
+  // read as a session it failed on "primaryAccounts of undefined", which
+  // names nothing.
+  const body = await r.text()
+  expect(r.ok, `the mail server's session for ${b.login}: ${r.status} ${body.slice(0, 300)}`).toBe(true)
+  return JSON.parse(body).primaryAccounts['urn:ietf:params:jmap:mail'] as string
 }
 
 /** A mailbox's folders by role. */
@@ -51,7 +84,7 @@ export async function roles(b: Box): Promise<Record<string, string>> {
 /** Put a raw message into a mailbox's Inbox (as if delivered). */
 export async function deliver(to: Box, raw: string) {
   const acct = await jmapSession(to)
-  const up = await fetch(`${jmapBase()}/jmap/upload/${acct}/`, { method: 'POST', headers: { Authorization: auth(to), 'Content-Type': 'message/rfc822' }, body: raw.replace(/\r?\n/g, '\r\n') })
+  const up = await mailFetch(`${jmapBase()}/jmap/upload/${acct}/`, { method: 'POST', headers: { Authorization: auth(to), 'Content-Type': 'message/rfc822' }, body: raw.replace(/\r?\n/g, '\r\n') })
   const blob = (await up.json()).blobId
   const inbox = (await roles(to)).inbox
   const r = await jmap(to, [['Email/import', { accountId: acct, emails: { m: { blobId: blob, mailboxIds: { [inbox]: true }, keywords: {} } } }, 'i']])
@@ -72,6 +105,7 @@ export function message(o: { from: string, fromName?: string, to: string, subjec
 
 /** Connect test mailboxes to a Hearth person through the API (fast path for tests past the first). */
 export async function connect(baseURL: string, login: string, pw: string, list: Box[]) {
+  following(login)
   const a = await api(baseURL, login, pw)
   const ids: number[] = []
   for (const b of list) {
@@ -80,6 +114,49 @@ export async function connect(baseURL: string, login: string, pw: string, list: 
   }
   await a.dispose()
   return ids
+}
+
+/**
+ * The people a test connected to the shared test mailboxes, by test.
+ * Hearth follows every connected mailbox for good (internal/mailapp
+ * watch.go: push, checks, the index), so a person left behind after
+ * their test keeps asking about the same three mailboxes. In a real
+ * setup a mailbox has one Hearth person; here every test of every
+ * project added one more, each change then cost the server a check per
+ * person, and by the WebKit lanes test1 sat at the mail server's limit
+ * of requests per account (HTTP 429: adds refused, notices late).
+ */
+const followers = new Map<string, Set<string>>()
+
+/** Notes that the running test connected who to a test mailbox. */
+export function following(who: string) {
+  let id: string
+  try {
+    id = test.info().testId
+  } catch {
+    return // outside a test (a beforeAll): kept for the tests that follow
+  }
+  followers.set(id, (followers.get(id) ?? new Set<string>()).add(who))
+}
+
+/**
+ * Deletes the people the test connected (test.afterEach in the specs
+ * that use the test mailboxes), which ends Hearth's following of their
+ * mailboxes and frees their addresses for the next project's run.
+ */
+export async function releaseMail(baseURL: string, testId: string) {
+  const who = followers.get(testId)
+  followers.delete(testId)
+  if (!who) return
+  const admin = await api(baseURL, 'admin', adminPassword())
+  try {
+    for (const name of who) {
+      const { users } = await admin.call('GET', `/admin/users?q=${encodeURIComponent(name)}`) as { users: { id: number, username: string }[] }
+      for (const u of users.filter((x) => x.username === name)) await admin.call('DELETE', `/admin/users/${u.id}`)
+    }
+  } finally {
+    await admin.dispose()
+  }
 }
 
 /** Wait for the mail screen to be usable. */

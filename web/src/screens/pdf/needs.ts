@@ -7,7 +7,6 @@ import type { Badge } from '../../shell/modules'
 import type { Item } from '../files/fapi'
 
 export type Needs = Schemas['PDFNeeds']
-export type Suggestion = Schemas['DetectedSuggestion']
 export type DetectedField = Schemas['DetectedField']
 type Rect = [number, number, number, number]
 
@@ -42,16 +41,25 @@ export async function badges(items: Item[]): Promise<Map<number, Badge>> {
 }
 
 // Step is one stop of Fill & Sign: a form field (filled in pdf.js's own
-// widget), or a place on the page (a signature, initials, a date, a name
-// or text placed by the server as one change on Done).
+// widget), or a place on the page: an empty signature field of the
+// document's (signed in the field: sign_field), or a signature, initials
+// or text the person put on the page by hand (drawn onto the page:
+// add_image, add_text), each made by the server as one change on Done.
+export type Place = 'signature' | 'initials' | 'date' | 'name' | 'text'
 export type Step =
   | { kind: 'field'; key: string; page: number; box: Rect; required: boolean; field: DetectedField }
-  | { kind: 'place'; key: string; page: number; box: Rect; required: boolean; place: 'signature' | 'initials' | 'date' | 'name' | 'text'; label: string }
+  // field: the document's own signature field this place is (the
+  // signature goes into the field itself, which is filling it); absent
+  // for a place put on the page by hand.
+  | { kind: 'place'; key: string; page: number; box: Rect; required: boolean; place: Place; label: string; field?: string }
 
-// steps orders what is left to do: required fields first, then the rest,
-// each in reading order (page, then top to bottom, then left to right).
-// A group of radio buttons is one stop; filled fields, read-only ones and
-// buttons are none.
+// steps orders what the document asks for: required fields first, then
+// the rest, each in reading order (page, then top to bottom, then left to
+// right). Only the document's own fields and signature fields are steps,
+// as Acrobat's Fill & Sign takes them (Maintainer, 2026-12-08): the places
+// the analysis suggests on printed lines are never steps here (Prepare
+// form's Find fields offers them). A group of radio buttons is one stop;
+// filled fields, read-only ones and buttons are none.
 export function steps(n: Needs): Step[] {
   const out: Step[] = []
   const radios = new Set<string>()
@@ -61,16 +69,27 @@ export function steps(n: Needs): Step[] {
       if (radios.has(f.name)) continue
       radios.add(f.name)
     }
-    const box = f.box as Rect
-    if (f.sign) out.push({ kind: 'place', key: 'f:' + f.name, page: f.page, box, required: f.required, place: 'signature', label: 'Signature' })
-    else out.push({ kind: 'field', key: 'f:' + f.name, page: f.page, box, required: f.required, field: f })
+    out.push({ kind: 'field', key: 'f:' + f.name, page: f.page, box: f.box as Rect, required: f.required, field: f })
   }
   for (const s of n.signatures ?? []) {
-    if (!s.signed && s.page > 0) out.push({ kind: 'place', key: 's:' + s.field, page: s.page, box: s.box as Rect, required: true, place: 'signature', label: 'Signature' })
+    if (!s.signed && s.page > 0) out.push({ kind: 'place', key: 's:' + s.field, page: s.page, box: s.box as Rect, required: true, place: 'signature', label: 'Signature', field: s.field })
   }
-  ;(n.suggestions ?? []).forEach((s, i) => out.push({ kind: 'place', key: 'g:' + i, page: s.page, box: s.box as Rect, required: false, place: s.kind as 'signature', label: s.label }))
   const reading = (a: Step, b: Step) => a.page - b.page || (Math.abs(a.box[1] - b.box[1]) > 6 ? a.box[1] - b.box[1] : a.box[0] - b.box[0])
   return [...out.filter((s) => s.required).sort(reading), ...out.filter((s) => !s.required).sort(reading)]
+}
+
+// handSizes are the boxes, in points, of what is put on a page by hand
+// (Fill & Sign's Add): about the size each is written at on a form.
+export const handSizes: Record<'signature' | 'initials' | 'text', [number, number]> = {
+  signature: [160, 40], initials: [60, 30], text: [160, 18],
+}
+
+// handStep is a place put by hand at a point of a page (its middle
+// there), kept inside the page.
+export function handStep(key: string, place: keyof typeof handSizes, at: { page: number; x: number; y: number }, page: { width: number; height: number }): Step {
+  const [w, h] = handSizes[place]
+  const x = Math.max(0, Math.min(at.x - w / 2, page.width - w)), y = Math.max(0, Math.min(at.y - h / 2, page.height - h))
+  return { kind: 'place', key, page: at.page, box: [x, y, x + w, y + h], required: false, place, label: '' }
 }
 
 // today writes today's date as the person's browser writes dates.

@@ -4,6 +4,7 @@
 // screen: confirm_required opens the password prompt and retries once, and
 // a lost session sends the app back to sign-in.
 import type { components } from './schema'
+import { seenBuild } from '../lib/stale'
 
 export type Schemas = components['schemas']
 export type Boot = Schemas['Boot']
@@ -14,6 +15,9 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    // details: the refusal's facts, when the server sends them (a space's
+    // address with the refusal to delete its library from Files).
+    readonly details?: Record<string, unknown>,
   ) {
     super(message)
   }
@@ -65,6 +69,9 @@ export async function api<T = void>(method: string, path: string, body?: unknown
     const res = await fetch('/api/v1' + path, { method, headers, body: payload, credentials: 'same-origin', signal: opts.signal })
     status = res.status
     statusText = res.statusText
+    // The app's build on the server now: a newer one than this page's
+    // is taken at the next move to another screen (lib/stale.ts).
+    seenBuild(res.headers.get('X-Hearth-Web'))
     data = status === 204 || status === 202 ? {} : await res.json().catch(() => ({}))
   }
   if (status === 204 || status === 202) return undefined as T
@@ -72,7 +79,8 @@ export async function api<T = void>(method: string, path: string, body?: unknown
     if (data && typeof data.csrf === 'string' && data.csrf) setCsrf(data.csrf)
     return data as T
   }
-  const err = new ApiError(status, typeof data.code === 'string' ? data.code : 'error', typeof data.message === 'string' ? data.message : statusText)
+  const err = new ApiError(status, typeof data.code === 'string' ? data.code : 'error', typeof data.message === 'string' ? data.message : statusText,
+    data.details && typeof data.details === 'object' ? (data.details as Record<string, unknown>) : undefined)
   if (err.code === 'confirm_required' && !opts.retried) {
     if (await hooks.confirm()) return api<T>(method, path, body, { ...opts, retried: true })
   }

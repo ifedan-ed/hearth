@@ -23,7 +23,7 @@ test.beforeEach(({ page, browserName }) => {
 test.afterEach(() => expect(policy, 'no policy violations').toEqual([]))
 
 // recognise opens Recognise text in More tools, presses it and waits for
-// its line. The tool's heading and its button share the name: the heading
+// its line (the background job's notification). The tool's heading and its button share the name: the heading
 // is the one with aria-expanded.
 async function recognise(page: Page) {
   await tool(page, 'More tools')
@@ -31,7 +31,7 @@ async function recognise(page: Page) {
   const head = panel.locator('button[aria-expanded]', { hasText: 'Recognise text' })
   if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
   await panel.locator('button:not([aria-expanded])', { hasText: 'Recognise text' }).click()
-  await expect(panel.getByText(/\d+ words read on 1 page/)).toBeVisible({ timeout: 180_000 })
+  await expect(panel.getByText(/\d+ words on 1 page/)).toBeVisible({ timeout: 180_000 })
 }
 
 // COPIED are words of one line of the two-column scan (the second a tight

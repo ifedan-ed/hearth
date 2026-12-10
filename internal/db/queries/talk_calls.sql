@@ -53,13 +53,45 @@ UPDATE talk_calls SET
 WHERE id = @id AND ended_at IS NULL
 RETURNING *;
 
+-- Someone left the call: out of it, and the call is over once nobody is
+-- left in it. hung_up: they pressed Hang up (not LiveKit noticing them
+-- gone), which in a direct chat ends the call for both, as a phone call.
 -- name: TalkCallLeft :one
-UPDATE talk_calls SET people = array_remove(people, @user_id::bigint)
-WHERE id = @id AND ended_at IS NULL
-RETURNING *;
+UPDATE talk_calls c SET
+    people = CASE WHEN o.over THEN '{}' ELSE o.rest END,
+    ended_at = CASE WHEN o.over THEN now() END
+FROM (
+    SELECT x.id, array_remove(x.people, @user_id::bigint) AS rest,
+        cardinality(array_remove(x.people, @user_id::bigint)) = 0 OR (@hung_up::boolean AND r.kind = 'direct') AS over
+    FROM talk_calls x JOIN talk_rooms r ON r.id = x.room_id
+    WHERE x.id = @id AND x.ended_at IS NULL
+) o
+WHERE c.id = o.id
+RETURNING c.*;
 
--- LiveKit closed the room (everyone left).
+-- The call is over: LiveKit closed its room, the one called in a direct
+-- chat said no, or the sweep found nobody in it.
 -- name: TalkCallEnded :one
 UPDATE talk_calls SET ended_at = now(), people = '{}'
 WHERE id = $1 AND ended_at IS NULL
 RETURNING *;
+
+-- The calls the sweep asks LiveKit about: going on for a while.
+-- name: TalkCallsToCheck :many
+SELECT * FROM talk_calls WHERE ended_at IS NULL AND started_at < now() - interval '1 minute' ORDER BY id LIMIT 500;
+
+-- Who LiveKit says is in the call, when a webhook was lost.
+-- name: TalkCallPeople :one
+UPDATE talk_calls SET people = @people::bigint[]
+WHERE id = @id AND ended_at IS NULL
+RETURNING *;
+
+-- Direct calls nobody answered within the ring's time (talk.RingTimeout):
+-- over, whatever the caller's device did. Ended here, so they ring on
+-- nowhere.
+-- name: TalkCallsUnanswered :many
+UPDATE talk_calls c SET ended_at = now(), people = '{}'
+FROM talk_rooms r
+WHERE r.id = c.room_id AND r.kind = 'direct' AND c.ended_at IS NULL AND c.answered_at IS NULL
+    AND c.started_at < now() - make_interval(secs => @ring::float8)
+RETURNING c.*;

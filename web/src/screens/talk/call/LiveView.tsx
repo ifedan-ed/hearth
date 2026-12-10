@@ -2,29 +2,36 @@
 // sharing large, or a grid), the controls, and the small call that stays
 // in a corner while the person reads other chats. Draws what live.ts and
 // LiveKit's room hold; redraws on their changes only.
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Track, type Participant, type RemoteTrack, type VideoTrack as LkVideo } from 'livekit-client'
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { ConnectionQuality, Track, type Participant, type RemoteTrack, type VideoTrack as LkVideo } from 'livekit-client'
 import { handheld } from '../../../lib/viewport'
 import { Icon, type IconName } from '../../../ui/icons'
-import { Avatar, Dialog } from '../../../ui/ui'
-import { roomOf } from '../store'
-import { setState as setLayer } from './index'
+import { Avatar } from '../../../ui/ui'
 import * as live from './live'
 import './live.css'
+
+// Devices: choosing the microphone, camera and speaker, its own chunk
+// loaded on the first press.
+const Devices = lazy(() => import('./Devices'))
 
 // screenShare: this browser can share a screen (computers; phones cannot).
 const screenShare = () => typeof navigator.mediaDevices?.getDisplayMedia === 'function' && !handheld()
 
-export default function LiveView({ full }: { full: boolean }) {
+// tools are a page's own controls among the call's (a meeting's Chat),
+// and aside what it shows over the call (the meeting's chat): passed in,
+// so the call's view carries nothing of them.
+export default function LiveView({ full, tools, aside }: { full: boolean; tools?: ReactNode; aside?: ReactNode }) {
   const l = useSyncExternalStore(live.subscribe, live.getLive)
   const [devicesOpen, setDevicesOpen] = useState(false)
   if (!l) return null
   const room = live.lkRoom()
-  const chat = roomOf(l.room)
-  const title = chat ? (chat.kind === 'direct' ? chat.peer?.displayName || chat.peer?.username || 'Call' : chat.name || 'Call') : 'Call'
+  const title = l.title
   const people: Participant[] = room ? [...room.remoteParticipants.values(), room.localParticipant] : []
   const waiting = l.phase === 'in' && room && room.remoteParticipants.size === 0
-  const status = l.phase === 'connecting' ? 'Connecting' : l.phase === 'over' ? l.note || 'Call ended' : waiting ? 'Calling' : ''
+  // What the call says above the tiles: the connection being mended
+  // first, then someone gone who may come back, then the ring.
+  const status = l.phase === 'connecting' ? 'Connecting' : l.phase === 'over' ? l.note || 'Call ended' : l.reconnecting ? 'Reconnecting'
+    : l.waitingFor ? `Waiting for ${l.waitingFor} to come back` : waiting ? 'Calling' : ''
   if (!full) {
     return (
       <div className="call-mini" data-surface="card" role="region" aria-label={`Call: ${title}`}>
@@ -32,7 +39,7 @@ export default function LiveView({ full }: { full: boolean }) {
         <div className="call-mini-bar">
           <span className="call-mini-title">{status || title}</span>
           <Ctl icon={l.mic ? 'micOn' : 'micOff'} label={l.mic ? 'Mute' : 'Unmute'} on={!l.mic} onClick={() => void live.toggleMic()} />
-          <Ctl icon="expand" label="Open the call" onClick={() => setLayer({ full: true })} />
+          <Ctl icon="expand" label="Open the call" onClick={() => live.setFull(true)} />
           <Ctl icon="hangUp" label="Leave" danger onClick={() => void live.hangUp()} />
         </div>
       </div>
@@ -46,9 +53,11 @@ export default function LiveView({ full }: { full: boolean }) {
         {l.encrypted && <span className="call-lock" title="Encrypted end to end" aria-label="Encrypted end to end"><Icon name="lock" size={16} /></span>}
         <span className="call-top-gap" />
         {people.length > 2 && <Ctl icon={l.grid ? 'speakerView' : 'gridView'} label={l.grid ? 'Speaker view' : 'Grid view'} onClick={live.toggleGrid} />}
-        <Ctl icon="shrink" label="Minimise the call" onClick={() => setLayer({ full: false })} />
+        {l.mini && <Ctl icon="shrink" label="Minimise the call" onClick={() => live.setFull(false)} />}
       </header>
       {status && <div className="call-status" role="status">{status}</div>}
+      {!status && l.weak && <div className="call-status call-weak" role="status">Your connection is weak</div>}
+      {l.muteAudio && <button type="button" className="btn btn-primary call-sound" onClick={() => void live.hearSound()}>Turn on sound</button>}
       <Stage people={people} grid={l.grid} />
       <footer className="call-controls" role="toolbar" aria-label="Call controls">
         <Ctl big icon={l.mic ? 'micOn' : 'micOff'} label={l.mic ? 'Mute' : 'Unmute'} on={!l.mic} onClick={() => void live.toggleMic()} disabled={l.phase !== 'in'} />
@@ -56,11 +65,13 @@ export default function LiveView({ full }: { full: boolean }) {
         {handheld() && l.camera && <Ctl big icon="cameraFlip" label="Switch camera" onClick={() => void live.flipCamera()} />}
         {screenShare() && <Ctl big icon="screenShare" label={l.screen ? 'Stop sharing' : 'Share screen'} active={l.screen} onClick={() => void live.toggleScreen()} disabled={l.phase !== 'in'} />}
         <Ctl big icon="hand" label={l.hand ? 'Lower hand' : 'Raise hand'} active={l.hand} onClick={() => void live.toggleHand()} disabled={l.phase !== 'in'} />
+        {tools}
         <Ctl big icon="devices" label="Devices" onClick={() => setDevicesOpen(true)} />
         <Ctl big icon="hangUp" label="Leave" danger onClick={() => void live.hangUp()} />
       </footer>
+      {aside}
       {people.filter((p) => !p.isLocal).map((p) => <Sounds key={p.identity} p={p} />)}
-      <Devices open={devicesOpen} onClose={() => setDevicesOpen(false)} />
+      {devicesOpen && <Suspense fallback={null}><Devices onClose={() => setDevicesOpen(false)} /></Suspense>}
     </div>
   )
 }
@@ -122,13 +133,17 @@ function TileView({ t, small }: { t: Tile; small?: boolean }) {
   const mic = t.p.getTrackPublication(Track.Source.Microphone)
   const muted = !mic || mic.isMuted
   const name = t.p.isLocal ? 'You' : t.p.name || t.p.identity
+  // A connection in trouble shows on its tile (a good one shows nothing).
+  const poor = !t.screen && (t.p.connectionQuality === ConnectionQuality.Poor || t.p.connectionQuality === ConnectionQuality.Lost)
   return (
     <div className={`call-tile${t.p.isSpeaking && !t.screen ? ' speaking' : ''}${small ? ' small' : ''}`} data-identity={t.p.identity} data-screen={t.screen || undefined}>
       {video ? <Video track={video} mirror={t.p.isLocal && !t.screen} contain={t.screen} /> : <span className="call-tile-avatar"><Avatar name={name} size={small ? 40 : 72} /></span>}
       <span className="call-tile-name">
         {t.p.attributes.hand === '1' && <span className="call-hand" aria-label="Hand raised"><Icon name="hand" size={16} /></span>}
         {muted && !t.screen && <Icon name="micOff" size={16} label="Muted" />}
+        {poor && <span className="call-poor" role="img" aria-label={t.p.connectionQuality === ConnectionQuality.Lost ? 'Connection lost' : 'Weak connection'} />}
         {t.screen ? `${name}: screen` : name}
+        {t.screen && t.p.getTrackPublication(Track.Source.ScreenShareAudio) && <Icon name="shareSound" size={16} label="With sound" />}
       </span>
     </div>
   )
@@ -149,7 +164,9 @@ function Video({ track, mirror, contain }: { track: LkVideo; mirror: boolean; co
   return <video ref={ref} className={`call-video${mirror ? ' mirror' : ''}${contain ? ' contain' : ''}`} autoPlay playsInline muted />
 }
 
-// Sounds plays another person's microphone and shared-screen sound.
+// Sounds plays another person's microphone and shared-screen sound, each
+// at its own level (this tab's own are never played back to it). Each
+// element names its track's source (data-call-audio).
 function Sounds({ p }: { p: Participant }) {
   const tracks = [Track.Source.Microphone, Track.Source.ScreenShareAudio]
     .map((s) => p.getTrackPublication(s)?.track as RemoteTrack | undefined).filter((x): x is RemoteTrack => !!x)
@@ -166,32 +183,5 @@ function Audio({ track }: { track: RemoteTrack }) {
       track.detach(el)
     }
   }, [track])
-  return <audio ref={ref} autoPlay data-call-audio="" />
-}
-
-// Devices picks the microphone, the camera and (where the browser lets a
-// page choose) the speaker.
-function Devices({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [list, setList] = useState<Record<string, MediaDeviceInfo[]>>({})
-  useEffect(() => {
-    if (!open) return
-    void Promise.all((['audioinput', 'videoinput', 'audiooutput'] as const).map((k) => live.devices(k).then((d) => [k, d] as const).catch(() => [k, []] as const)))
-      .then((all) => setList(Object.fromEntries(all)))
-  }, [open])
-  const room = live.lkRoom()
-  const rows: Array<[MediaDeviceKind, string]> = [['audioinput', 'Microphone'], ['videoinput', 'Camera'], ['audiooutput', 'Speaker']]
-  return (
-    <Dialog open={open} title="Devices" onClose={onClose}>
-      <div className="stack">
-        {rows.filter(([k]) => (list[k]?.length ?? 0) > 0).map(([k, label]) => (
-          <label key={k} className="field">
-            <span>{label}</span>
-            <select value={room?.getActiveDevice(k) ?? ''} onChange={(e) => void live.useDevice(k, e.target.value)}>
-              {list[k].map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `${label} ${i + 1}`}</option>)}
-            </select>
-          </label>
-        ))}
-      </div>
-    </Dialog>
-  )
+  return <audio ref={ref} autoPlay data-call-audio={track.source} />
 }

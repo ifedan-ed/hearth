@@ -69,6 +69,7 @@ func (m module) make() *tool.Tool {
 	themes := `"` + strings.Join(spec.ThemeIDs(), `","`) + `"`
 	return &tool.Tool{
 		Name:        "make_presentation",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Part},
 		Title:       "Make a presentation",
 		Kind:        tool.Read,
 		Description: description,
@@ -163,6 +164,7 @@ const reportDescription = "Make a Word report (.docx): outlined, its sections wr
 func (m module) report() *tool.Tool {
 	return &tool.Tool{
 		Name:        "make_report",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Part},
 		Title:       "Make a report",
 		Kind:        tool.Read,
 		Description: reportDescription,
@@ -212,6 +214,7 @@ const reviseDescription = "Change a presentation made in this chat (the latest u
 func (m module) revise() *tool.Tool {
 	return &tool.Tool{
 		Name:        "revise_presentation",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Part},
 		Title:       "Change a presentation",
 		Kind:        tool.Read,
 		Description: reviseDescription,
@@ -342,6 +345,7 @@ const infographicDescription = "Make an infographic: a designed poster of key nu
 func (m module) infographic() *tool.Tool {
 	return &tool.Tool{
 		Name:        "make_infographic",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Part},
 		Title:       "Make an infographic",
 		Kind:        tool.Read,
 		Description: infographicDescription,

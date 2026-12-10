@@ -56,7 +56,7 @@ export const dapi = {
     return d as Imported
   },
   upcoming: async () => (await api<Schemas['DeckDueOutBody']>('GET', '/deck/upcoming')).cards ?? [],
-  search: (q: string) => api<Schemas['DeckFound']>('GET', `/deck/search?q=${encodeURIComponent(q)}`),
+  search: (q: string) => api<Schemas['DeckFoundPage']>('GET', `/deck/search?q=${encodeURIComponent(q)}`),
 
   share: (id: number, e: Schemas['DeckShareEdit']) => api<ACL>('POST', b(id) + '/acl', e),
   updateShare: (id: number, acl: number, e: Schemas['DeckShareEdit']) => api('PATCH', `${b(id)}/acl/${acl}`, e),

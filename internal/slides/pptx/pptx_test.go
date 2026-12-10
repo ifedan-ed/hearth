@@ -97,7 +97,7 @@ func TestThePropertiesNameThePersonAndHearth(t *testing.T) {
 		t.Errorf("app: %s", app)
 	}
 	for name, body := range all {
-		for _, word := range []string{"Soloclef", "python-pptx", "assistant", "Copilot"} {
+		for _, word := range []string{"another app", "python-pptx", "assistant", "Copilot"} {
 			if strings.Contains(body, word) {
 				t.Errorf("%s names %q", name, word)
 			}
@@ -108,7 +108,7 @@ func TestThePropertiesNameThePersonAndHearth(t *testing.T) {
 // An address wider than the whole slide is broken where a line may break,
 // and the file says so with explicit line breaks, so PowerPoint breaks it
 // in the same places; elsewhere wrapping is left to the program.
-// (Soloclef's TestAWordWiderThanTheSlideIsBrokenWhereALineMayBreak, its
+// (another app's TestAWordWiderThanTheSlideIsBrokenWhereALineMayBreak, its
 // file half.)
 func TestABrokenWordIsWrittenWithItsBreaks(t *testing.T) {
 	deck := slidestest.Asthma()

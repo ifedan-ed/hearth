@@ -8,16 +8,18 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"hearth/internal/app"
 	"hearth/internal/audit"
 	"hearth/internal/config"
 	"hearth/internal/fault"
+	"hearth/internal/scratch"
 	"hearth/internal/users"
 )
 
 const userUsage = "usage: hearth user create --username NAME [--email E] [--display-name N] [--admin] [--guest] < password\n" +
-	"       hearth user delete --username NAME"
+	"       hearth user delete --username NAME [--now]"
 
 // userCommand is `hearth user create` (the way to make the first admin)
 // and `hearth user delete` (an account and everything it holds, as the
@@ -39,6 +41,11 @@ func userCommand(args []string) error {
 func openApp(ctx context.Context) (*app.App, error) {
 	cfg, err := config.Load()
 	if err != nil {
+		return nil, err
+	}
+	// A command run beside the server (docker compose exec) spools to
+	// SCRATCH_DIR too, but never sweeps it: the server's files are there.
+	if err := scratch.Use(cfg.ScratchDir); err != nil {
 		return nil, err
 	}
 	return app.Open(ctx, cfg)
@@ -93,6 +100,7 @@ func userCreate(args []string) error {
 func userDelete(args []string) error {
 	fl := flag.NewFlagSet("user delete", flag.ContinueOnError)
 	username := fl.String("username", "", "username (required)")
+	now := fl.Bool("now", false, "delete at once, even within a retention policy's kept days (a temporary account)")
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
@@ -114,8 +122,21 @@ func userDelete(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := a.Users.Delete(ctx, audit.Actor{Name: "command line"}, u.ID); err != nil {
-		return err
+	who := audit.Actor{Name: "command line"}
+	if *now {
+		if err := a.Users.DeleteNow(ctx, who, u.ID); err != nil {
+			return err
+		}
+	} else {
+		d, err := a.Users.Delete(ctx, who, u.ID)
+		if err != nil {
+			return err
+		}
+		if d.KeptUntil != nil {
+			fmt.Printf("%s (id %d) is disabled and kept until %s for the retention policy, then deleted; --now deletes it at once\n",
+				u.Username, u.ID, d.KeptUntil.Format(time.DateOnly))
+			return nil
+		}
 	}
 	fmt.Printf("deleted %s (id %d) and everything it held\n", u.Username, u.ID)
 	return nil

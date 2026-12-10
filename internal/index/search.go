@@ -50,11 +50,25 @@ type Query struct {
 	// Scopes narrows to these scopes among the person's areas (the Mail
 	// screen's chosen mailboxes, "mail:7"); empty: every area.
 	Scopes []string
+	// Without leaves out the person's areas whose scope begins with one
+	// of these ("table:": their own tables, which the Copilot keeps out
+	// of with Files off): taken out before any finder runs, so a page
+	// comes back as full as any other.
+	Without []string
 	// Limit is the most documents returned (1 to 50; 0 is 10).
 	Limit int
 	// Match chooses the finders: MatchBoth (the default), MatchWords or
 	// MatchMeaning.
 	Match string
+	// Offset is the place in the fused order the page starts at (a
+	// Result's End from the page before; 0: the first page).
+	Offset int
+	// Paged: the search is paged through (the search's group view), so
+	// each finder ranks pagedDepth parts, not legDepth, and every page of
+	// it ranks the same lists: the order a page's Offset points into is
+	// the order of the pages before it. The header's few hits leave it
+	// off and cost what they did.
+	Paged bool
 }
 
 // Finders a query may choose.
@@ -64,6 +78,13 @@ const (
 	MatchMeaning = "meaning"
 )
 
+// What a Result's Contents says.
+const (
+	ContentsOn       = "on"
+	ContentsOff      = "off"
+	ContentsIndexing = "indexing"
+)
+
 // Result is what a search found.
 type Result struct {
 	Hits []Hit `json:"hits"`
@@ -71,6 +92,16 @@ type Result struct {
 	// chosen, or the query chose words), or "unavailable" (the model or
 	// the vector store did not answer; the words alone were used).
 	Meaning string `json:"meaning" enum:"on,off,unavailable"`
+	// Contents says what the index could be asked: "on"; "off" (the
+	// admins switched the index off: nothing in contents is found, and
+	// only the modules' own searches, a file's name among them, answer);
+	// or "indexing" (a backlog of documents is still being read: what is
+	// ready is found, the rest not yet). The search page says so.
+	Contents string `json:"contents" enum:"on,off,indexing"`
+	// More: a hit the person may see follows this page; End is the place
+	// in the fused order the next page starts at (its Query.Offset).
+	More bool `json:"-"`
+	End  int  `json:"-"`
 }
 
 // Hit is one document found.
@@ -115,12 +146,25 @@ const rrfK = 60
 // legDepth is how many parts each finder ranks before fusion.
 const legDepth = 120
 
+// pagedDepth is legDepth for a search paged through (Query.Paged): a
+// few hundred documents deep, which is as far as a ranked order is worth
+// reading; the order is the same for every page, since each page ranks
+// the same lists again. The fused order is cut, never the person's view
+// of it: what is past it is past the last page.
+const pagedDepth = 400
+
+// checkRounds bounds how many chunks of candidates one page of a paged
+// search checks with their sources when the checks drop many (each chunk
+// three times the page): the page then ends early, with More and End
+// where it stopped.
+const checkRounds = 3
+
 // ErrEmptyQuery: nothing to search for.
 var ErrEmptyQuery = fault.New(400, "empty_query", "Type something to search for")
 
 // Search runs a query as the person.
 func (s *Service) Search(ctx context.Context, v Viewer, q Query) (Result, error) {
-	res := Result{Hits: []Hit{}, Meaning: "off"}
+	res := Result{Hits: []Hit{}, Meaning: "off", Contents: ContentsOn}
 	q.Text = strings.TrimSpace(q.Text)
 	if q.Text == "" {
 		return res, ErrEmptyQuery
@@ -133,7 +177,11 @@ func (s *Service) Search(ctx context.Context, v Viewer, q Query) (Result, error)
 		q.Match = MatchBoth
 	}
 	if !s.Enabled(ctx) {
+		res.Contents = ContentsOff
 		return res, nil
+	}
+	if s.behind(ctx) {
+		res.Contents = ContentsIndexing
 	}
 	areas, err := s.areas(ctx, v, q)
 	if err != nil {
@@ -186,20 +234,42 @@ func (s *Service) Search(ctx context.Context, v Viewer, q Query) (Result, error)
 	order := fuse(w.parts, t.parts, m.parts)
 	// What the person works with rises among near-equals (rank.go).
 	order = s.personal(ctx, v.ID, order)
-	// Check a few more than asked: some may be dropped.
-	cands := order[:min(len(order), q.Limit*3)]
-	shown, err := s.check(ctx, v, cands)
-	if err != nil {
-		return res, err
-	}
+	// From the page's place, check a few more than asked (some may be
+	// dropped), until the page is full and one more hit says another page
+	// follows. A chunk at a time, and one chunk only unless paged: the
+	// header's few hits check what they always did.
+	pos := min(q.Offset, len(order))
+	shown := map[int64]Shown{}
 	var kept []fused
-	for _, c := range cands {
-		if _, ok := shown[c.doc]; ok {
-			kept = append(kept, c)
-			if len(kept) == q.Limit {
-				break
-			}
+	res.End = len(order)
+	rounds := 1
+	if q.Paged {
+		rounds = checkRounds
+	}
+check:
+	for round := 0; round < rounds && pos < len(order); round++ {
+		cands := order[pos:min(len(order), pos+q.Limit*3)]
+		got, err := s.check(ctx, v, cands)
+		if err != nil {
+			return res, err
 		}
+		for i, c := range cands {
+			if _, ok := got[c.doc]; !ok {
+				continue
+			}
+			if len(kept) == q.Limit {
+				res.More, res.End = true, pos+i
+				break check
+			}
+			kept = append(kept, c)
+			shown[c.doc] = got[c.doc]
+		}
+		pos += len(cands)
+		res.End = pos
+	}
+	if !res.More && pos < len(order) {
+		// Chunks ran out with candidates left: a next page goes on there.
+		res.More = true
 	}
 	if len(kept) == 0 {
 		return res, nil
@@ -244,12 +314,22 @@ func (s *Service) areas(ctx context.Context, v Viewer, q Query) ([]Area, error) 
 		for _, a := range as {
 			// Only narrowing: a scope named that is not among the
 			// person's areas matches nothing.
-			if len(q.Scopes) == 0 || slices.Contains(q.Scopes, a.Scope) {
+			if (len(q.Scopes) == 0 || slices.Contains(q.Scopes, a.Scope)) && !leftOut(a.Scope, q.Without) {
 				out = append(out, a)
 			}
 		}
 	}
 	return out, nil
+}
+
+// leftOut says whether a scope begins with one of the prefixes left out.
+func leftOut(scope string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(scope, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func wantsAny(have, want []string) bool {
@@ -403,9 +483,26 @@ const wordQuery = `replace(plainto_tsquery('english', $1)::text, ' & ', ' | ')::
 const termsQuery = `array_to_string(ARRAY(SELECT quote_literal(x) FROM unnest($1::text[]) x), ' | ')::tsquery`
 
 // wordParts ranks parts by their words (terms.go): each word's parts
-// found through the GIN index and their weights summed, reading only
-// the narrow rows (hash and number); the person's filter; then, for the
-// best few hundred alone, their words read to order equals by ts_rank.
+// found and their weights summed, reading only the narrow rows (hash and
+// number); then, for the best few hundred alone, their words read to
+// order equals by ts_rank.
+//
+// Only the person's own documents are read from the start (v: the
+// documents the filter lets them see, gathered through the indexes of
+// its three kinds of place, whole scopes, single files and shared
+// folders, with the whole filter checked on them; then only those
+// documents' parts). The filter's own WHERE, one OR across the three,
+// fits no index and read every document row.
+// The finder once matched the words across every person's parts and
+// applied the filter afterwards, so each search cost what the whole
+// server's matches cost: 38 ms at 50 people and 110 ms at 500 on the
+// load test's 82,000 parts, most of the database's time
+// (docs/performance.md, "Many people at once"). With v first, Postgres
+// reads the parts of the person's documents by their key, or, for one
+// who can read a great deal, still goes through the words' index and
+// keeps only v's parts: it chooses by v's size. The answer is the same
+// either way; ties are broken by document and part, so it is the same
+// list every time too.
 func (s *Service) wordParts(ctx context.Context, f filter, text string) ([]rankedPart, error) {
 	terms, err := s.wordTerms(ctx, text)
 	if err != nil || len(terms) == 0 {
@@ -415,22 +512,8 @@ func (s *Service) wordParts(ctx context.Context, f filter, text string) ([]ranke
 	for i, t := range terms {
 		lexemes[i], weights[i] = t.lexeme, t.weight
 	}
-	cond, args := f.sql(3)
-	rows, err := s.Pool.Query(ctx, `
-		WITH m AS (
-			SELECT x.hash, x.n, sum(t.w) AS sc
-			FROM unnest($1::text[], $2::float8[]) AS t (l, w)
-			JOIN LATERAL (SELECT hash, n FROM index_parts WHERE tsv @@ quote_literal(t.l)::tsquery) x ON true
-			GROUP BY x.hash, x.n),
-		c AS (
-			SELECT d.id, d.kind, d.ref, m.hash, m.n, m.sc
-			FROM m JOIN index_docs d ON d.hash = m.hash
-			WHERE d.state = 'ready' AND `+cond+`
-			ORDER BY m.sc DESC LIMIT 600),
-		q AS (SELECT `+termsQuery+` AS tq)
-		SELECT c.id, c.kind, c.ref, c.n FROM c JOIN index_parts p ON p.hash = c.hash AND p.n = c.n, q
-		ORDER BY c.sc DESC, ts_rank(p.tsv, q.tq, 1) DESC, c.id, c.n
-		LIMIT `+itoa(legDepth), append([]any{lexemes, weights}, args...)...)
+	sql, args := wordSQL(f, lexemes, weights)
+	rows, err := s.Pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -446,6 +529,38 @@ func (s *Service) wordParts(ctx context.Context, f filter, text string) ([]ranke
 	return out, rows.Err()
 }
 
+// wordSQL is the word finder's statement and its arguments: the query's
+// lexemes and their weights, then the filter's.
+func wordSQL(f filter, lexemes []string, weights []float64) (string, []any) {
+	// $3 to $6 are the filter's places (filter.sql: whole scopes, single
+	// files as "kind:ref", shared folders' scopes and their folders).
+	cond, args := f.sql(3)
+	return `
+		WITH v AS MATERIALIZED (
+			SELECT d.id, d.kind, d.ref, d.hash FROM index_docs d
+			WHERE d.id IN (
+				SELECT x.id FROM index_docs x WHERE x.scope = ANY($3::text[])
+				UNION SELECT x.id FROM unnest($4::text[]) AS r
+					JOIN index_docs x ON x.kind = split_part(r, ':', 1) AND x.ref = substr(r, strpos(r, ':') + 1)
+				UNION SELECT x.id FROM unnest($5::text[], $6::bigint[]) AS a (s, dir)
+					JOIN index_docs x ON x.scope = a.s AND x.dirs @> ARRAY[a.dir])
+			AND d.state = 'ready' AND ` + cond + `),
+		m AS (
+			SELECT x.hash, x.n, sum(t.w) AS sc
+			FROM unnest($1::text[], $2::float8[]) AS t (l, w)
+			JOIN LATERAL (SELECT p.hash, p.n FROM index_parts p
+				WHERE p.hash IN (SELECT v.hash FROM v) AND p.tsv @@ quote_literal(t.l)::tsquery) x ON true
+			GROUP BY x.hash, x.n),
+		c AS (
+			SELECT v.id, v.kind, v.ref, m.hash, m.n, m.sc
+			FROM m JOIN v ON v.hash = m.hash
+			ORDER BY m.sc DESC, v.id, m.n LIMIT ` + itoa(5*f.legs()) + `),
+		q AS (SELECT ` + termsQuery + ` AS tq)
+		SELECT c.id, c.kind, c.ref, c.n FROM c JOIN index_parts p ON p.hash = c.hash AND p.n = c.n, q
+		ORDER BY c.sc DESC, ts_rank(p.tsv, q.tq, 1) DESC, c.id, c.n
+		LIMIT ` + itoa(f.legs()), append([]any{lexemes, weights}, args...)
+}
+
 // titleDocs ranks documents by their titles (file names): the name
 // finder, so a search by a document's name needs no second tool.
 func (s *Service) titleDocs(ctx context.Context, f filter, text string) ([]rankedPart, error) {
@@ -456,7 +571,7 @@ func (s *Service) titleDocs(ctx context.Context, f filter, text string) ([]ranke
 		FROM q, index_docs d
 		WHERE d.state IN ('ready', 'waiting') AND numnode(q.tq) > 0 AND d.title_tsv @@ q.tq AND `+cond+`
 		ORDER BY ts_rank(d.title_tsv, q.tq, 1) DESC, d.doc_date DESC, d.id
-		LIMIT 40`, append([]any{text}, args...)...)
+		LIMIT `+itoa(f.legs()/3), append([]any{text}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -522,11 +637,11 @@ func (s *Service) meaningOf(ctx context.Context, f filter, text string, vector [
 		}
 		vector = vecs[0]
 	}
-	lists, err := vec.QueryBatch(ctx, vector, f.searches(legDepth, roundScore(set.EmbedMinScore)), []string{"doc", "n"})
+	lists, err := vec.QueryBatch(ctx, vector, f.searches(f.legs(), roundScore(set.EmbedMinScore)), []string{"doc", "n"})
 	if err != nil {
 		return nil, nil, err
 	}
-	hits := mergeHits(lists, legDepth)
+	hits := mergeHits(lists, f.legs())
 	if len(hits) == 0 {
 		return nil, nil, nil
 	}
@@ -594,12 +709,16 @@ type docPassages struct {
 	words int
 }
 
-// Sentinels ts_headline puts around a matched word; they cannot occur in
-// stored text (the reader keeps valid text, and these are control
-// characters it never writes).
+// Sentinels ts_headline puts around a matched word. markOpen is also
+// PDFium's mark for a hyphen it took off at a line's end, which texts
+// read before extract's tidy took it out still hold ("for\x02tified"):
+// the passages are made from unhyphened, the part's body without it, so
+// a stored one is never taken for a match's start.
 const (
 	markOpen  = "\x02"
 	markClose = "\x03"
+	// unhyphened is a part's body (p.body) with PDFium's \x02 taken out.
+	unhyphened = `replace(p.body, chr(2), '')`
 )
 
 // passages reads the best passages of the documents kept: the word
@@ -626,7 +745,7 @@ func (s *Service) passages(ctx context.Context, kept []fused, text string) (map[
 	rows, err := s.Pool.Query(ctx, `
 		WITH q AS (SELECT `+wordQuery+` AS tq)
 		SELECT x.id, x.n, p.heading,
-		       ts_headline('english', p.body, q.tq, 'StartSel=`+markOpen+`, StopSel=`+markClose+`, MaxWords=45, MinWords=20, MaxFragments=2, FragmentDelimiter=" … "'),
+		       ts_headline('english', `+unhyphened+`, q.tq, 'StartSel=`+markOpen+`, StopSel=`+markClose+`, MaxWords=45, MinWords=20, MaxFragments=2, FragmentDelimiter=" … "'),
 		       t.chars
 		FROM q, unnest($2::bigint[], $3::int[]) WITH ORDINALITY AS x (id, n, o)
 		JOIN index_docs d ON d.id = x.id

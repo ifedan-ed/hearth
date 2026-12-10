@@ -1,0 +1,47 @@
+/* A Talk meeting's page (Meeting.tsx): the brand on top, one card in the
+   middle with the meeting, the way in and the organiser's part. The call
+   itself is the call layer's own (live.css), over the whole page. */
+.meet-page { min-height: 100dvh; display: flex; flex-direction: column; background: var(--surface-2); color: var(--text); }
+.meet-bar { display: flex; align-items: center; height: var(--bar); padding: 0 16px; padding-top: var(--safe-top); background: var(--surface); border-bottom: 1px solid var(--border); }
+.meet-main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px 16px; padding-bottom: max(24px, var(--safe-bottom)); }
+.meet-card {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; width: min(440px, 100%); padding: 28px 24px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-4); text-align: center;
+}
+.meet-card h1 { margin: 4px 0 0; font-size: var(--font-size-600); overflow-wrap: anywhere; }
+.meet-card p { margin: 0; }
+.meet-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-soft-text); }
+.meet-when { font-weight: 600; }
+.meet-muted { color: var(--muted); }
+.meet-card .meet-ended { margin-top: 12px; padding: 10px 16px; border-radius: var(--radius); background: var(--surface-3); font-weight: 600; }
+.meet-in { font-weight: 500; }
+/* The way in and the organiser's part: the card's width, one under the other. */
+.meet-form, .meet-organiser { display: flex; flex-direction: column; gap: 10px; width: 100%; margin-top: 12px; text-align: left; }
+.meet-form .btn, .meet-organiser > .btn { width: 100%; justify-content: center; }
+.meet-organiser { padding-top: 16px; border-top: 1px solid var(--border); }
+.meet-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.meet-actions .btn { flex: 1 1 auto; justify-content: center; }
+/* Waiting in the lobby: a turning ring and the words, in the card. */
+.meet-waiting { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 500; }
+.meet-spinner { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 2px solid var(--border-dark); border-top-color: var(--accent); animation: spin .8s linear infinite; } /* raw: a spinner's turn, a loop's period */
+/* Who waits to come in, for those who let people in: in the card before
+   the call, and floating over the call's top while in it. */
+.meet-lobby { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 12px; text-align: left; }
+.meet-lobby h2 { margin: 0; font-size: var(--font-size-400); }
+.meet-lobby ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.meet-lobby li { display: flex; align-items: center; gap: 8px; }
+.meet-lobby-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.meet-lobby-float {
+  position: fixed; z-index: 66; top: calc(64px + var(--safe-top)); left: 50%; transform: translateX(-50%);
+  width: min(420px, calc(100% - 32px)); padding: 4px 16px 16px; color: var(--text);
+  background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-28);
+}
+/* The organiser's "Let people in directly": its words, the switch at the end. */
+.meet-door { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+/* The meeting's Chat among the call's controls, with its count. */
+.call-ctl-badged { position: relative; display: inline-flex; }
+.call-badge {
+  position: absolute; top: -2px; right: -2px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--radius-pill);
+  display: grid; place-items: center; background: var(--danger-fill); color: var(--on-colour); font-size: var(--font-size-200); font-weight: 600;
+  pointer-events: none;
+}

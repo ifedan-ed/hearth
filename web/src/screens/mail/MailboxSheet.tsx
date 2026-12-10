@@ -8,14 +8,15 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from '../../lib/router'
 import { useBackCloses } from '../../lib/viewport'
 import { Icon } from '../../ui/icons'
-import { connectedAccounts, state, type MailAccount } from './core/state'
+import { ownAccounts, ownMailboxes, state, type MailAccount } from './core/state'
 import { selectedScope } from './core/store'
 import { inboxUnreadOf, mailboxName, selectMailbox } from './core/selection'
 import { MailboxAvatar, StackedDots } from './parts'
 
 /** The second line of a mailbox in the sheet: where it lives. */
 function kindOf(a: MailAccount): string {
-  if (a.native) return 'Hearth'
+  if (a.group) return 'Group mailbox'
+  if (a.native || a.owned) return 'Hearth'
   if (a.provider === 'google') return 'Google'
   if (a.provider === 'microsoft') return 'Microsoft'
   return a.server.replace(/^https?:\/\//, '')
@@ -29,7 +30,7 @@ export function MailboxSwitch() {
   return (
     <>
       <button type="button" className="icon-btn mail-switch" aria-label="Mailboxes" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-        {a ? <MailboxAvatar name={mailboxName(a)} colour={a.colour} size={30} /> : <StackedDots colours={state.accounts.map((x) => x.colour)} />}
+        {a ? <MailboxAvatar name={mailboxName(a)} colour={a.colour} size={30} /> : <StackedDots colours={ownMailboxes().map((x) => x.colour)} />}
       </button>
       {open && <MailboxSheet onClose={() => setOpen(false)} />}
     </>
@@ -52,7 +53,7 @@ function MailboxSheet({ onClose }: { onClose: () => void }) {
     onClose()
     void selectMailbox(s)
   }
-  const total = connectedAccounts().reduce((n, a) => n + inboxUnreadOf(a), 0)
+  const total = ownAccounts().reduce((n, a) => n + inboxUnreadOf(a), 0)
   return (
     // A press on the backdrop lands on the dialog itself: it closes.
     <dialog ref={ref} className="mail-sheet" data-surface="dialog" aria-labelledby={titleId} tabIndex={-1}
@@ -61,10 +62,10 @@ function MailboxSheet({ onClose }: { onClose: () => void }) {
       <span className="mail-sheet-grip" aria-hidden />
       <h2 id={titleId}>Mailboxes</h2>
       <ul className="mail-sheet-list">
-        {state.accounts.length > 1 && (
+        {ownMailboxes().length > 1 && (
           <li>
             <button type="button" className="mail-sheet-row" aria-current={scope === 'all' || undefined} onClick={() => pick('all')}>
-              <span className="mail-sheet-mark"><StackedDots colours={state.accounts.map((a) => a.colour)} /></span>
+              <span className="mail-sheet-mark"><StackedDots colours={ownMailboxes().map((a) => a.colour)} /></span>
               <span className="mail-sheet-name">All mailboxes</span>
               {total > 0 && <span className="mail-sheet-count">{total}</span>}
             </button>

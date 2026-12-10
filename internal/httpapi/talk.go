@@ -78,6 +78,7 @@ type talkCreateInput struct {
 		Description string        `json:"description,omitempty" maxLength:"8000"`
 		Members     []int64       `json:"members" maxItems:"5000" doc:"Besides the maker: one for a direct chat; any number, none too, for a group"`
 		Open        talk.Openness `json:"open,omitempty" doc:"Who can find a group and join it by themselves"`
+		Standard    *bool         `json:"standard,omitempty" doc:"Standard (the server can read it: search, history for later joiners, guests by link, Copilot, bots) or Encrypted; fixed once made. Left out: Encrypted for a direct chat, Standard for a group"`
 	}
 }
 
@@ -161,7 +162,7 @@ type talkPresenceInput struct {
 }
 
 func (s *Server) registerTalk() {
-	tags := []string{"talk"}
+	tags := []string{"Talk"}
 	need := func() error {
 		if s.talk == nil {
 			return errTalkOff
@@ -172,6 +173,9 @@ func (s *Server) registerTalk() {
 	s.registerTalkConversations(need)
 	s.registerTalkCalls(need)
 	s.registerTalkThreads(need)
+	s.registerTalkStandard(need)
+	s.registerTalkMeetings(need)
+	s.registerTalkBots()
 
 	register(s, huma.Operation{OperationID: "talk-rooms", Method: http.MethodGet, Path: "/talk/rooms", Tags: tags,
 		Summary: "The person's Talk state, rooms, the room keys their device lacks and the requests it can answer"}, Browser,
@@ -266,7 +270,7 @@ func (s *Server) registerTalk() {
 				return nil, err
 			}
 			id, err := s.talk.CreateRoom(ctx, talkPerson(principal(ctx)), talk.NewRoom{Kind: in.Body.Kind, Name: in.Body.Name,
-				Description: in.Body.Description, Members: in.Body.Members, Open: in.Body.Open})
+				Description: in.Body.Description, Members: in.Body.Members, Open: in.Body.Open, Standard: in.Body.Standard})
 			out := &talkCreatedOutput{}
 			out.Body.ID = id
 			return out, err
@@ -282,7 +286,7 @@ func (s *Server) registerTalk() {
 	register(s, huma.Operation{OperationID: "talk-about", Method: http.MethodPut, Path: "/talk/rooms/{room}/about", Tags: tags,
 		Summary: "Name and describe a group again"}, TalkRoom,
 		func(ctx context.Context, in *talkAboutInput) (*empty, error) {
-			return nil, s.talk.SetAbout(ctx, in.Room, in.Body.Name, in.Body.Description)
+			return nil, s.talk.SetAbout(ctx, guestOf(ctx), in.Room, in.Body.Name, in.Body.Description)
 		})
 
 	register(s, huma.Operation{OperationID: "talk-add-members", Method: http.MethodPost, Path: "/talk/rooms/{room}/members", Tags: tags,

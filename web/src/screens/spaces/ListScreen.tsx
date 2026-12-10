@@ -13,9 +13,10 @@ import { AppSidebar } from '../../ui/layout'
 import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { ColumnDialog, ValueView, ValuesForm, type Names } from '../tables/columns'
 import { TableView } from '../tables/TableView'
+import { AlertButton } from './alerts'
 import { SpacePermissionsDialog } from './perms'
 import { columnKinds } from '../tables/tapi'
-import { can, listHref, spaceHref, type Alert, type Approval, type Column, type FormView, type Item, type ItemVersion, type ListInfo, type ListPage } from './sapi'
+import { can, listHref, spaceHref, type Approval, type Column, type FormView, type Item, type ItemVersion, type ListInfo, type ListPage } from './sapi'
 import { SpacePage, type SpaceCtx } from './SpacesScreen'
 import { SignOffDialog } from './signoff'
 import './list.css'
@@ -69,7 +70,7 @@ export default function ListScreen({ ctx, listId, item }: { ctx: SpaceCtx; listI
     <SpacePage title={list.title} wide actions={
       <>
         {page.canAdd && <Link href={`${listHref(space.slug, listId)}/form`} className="btn btn-secondary"><Icon name="form" size={18} /><span>Form</span></Link>}
-        <AlertMenu ctx={ctx} listId={listId} />
+        <AlertButton space={space.id} target={{ listId }} />
         {full && <IconButton icon="settings" label="List settings" onClick={() => setDialog('settings')} />}
       </>
     }>
@@ -231,29 +232,6 @@ function ItemApprovals({ ctx, list, id, canAsk }: { ctx: SpaceCtx; list: ListInf
       <SignOffDialog open={asking} onClose={() => setAsking(false)} space={ctx.space.id}
         target={{ target: 'item', targetId: id, containerId: list.id }} onSent={load} />
     </div>
-  )
-}
-
-// AlertMenu asks to be told of changes to the list: at once, daily, or
-// not at all.
-function AlertMenu({ ctx, listId }: { ctx: SpaceCtx; listId: number }) {
-  const [freq, setFreq] = useState<string | null>(null)
-  useEffect(() => {
-    api<{ alerts: Alert[] }>('GET', `/spaces/${ctx.space.id}/alerts`)
-      .then((r) => setFreq(r.alerts.find((a) => a.listId === listId)?.frequency ?? ''), () => setFreq(''))
-  }, [ctx.space.id, listId])
-  const set = useAction(async (f: string) => {
-    await api('PUT', `/spaces/${ctx.space.id}/alerts`, f ? { listId, frequency: f } : { listId })
-    setFreq(f)
-    toast(f ? 'Alert on' : 'Alert off')
-  })
-  if (freq === null) return null
-  return (
-    <select aria-label="Alert me" className="list-alert" value={freq} disabled={set.busy} onChange={(e) => void set.run(e.target.value)}>
-      <option value="">No alerts</option>
-      <option value="now">Alert me at once</option>
-      <option value="daily">Daily summary</option>
-    </select>
   )
 }
 

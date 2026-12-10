@@ -1,0 +1,48 @@
+{
+  "steps": [
+    {
+      "name": "mail sign-out",
+      "seconds": 10,
+      "roles": [
+        "web"
+      ]
+    },
+    {
+      "name": "jobs released",
+      "seconds": 8,
+      "roles": [
+        "jobs"
+      ]
+    },
+    {
+      "name": "statistics flush",
+      "seconds": 6,
+      "roles": [
+        "web",
+        "jobs"
+      ]
+    },
+    {
+      "name": "signals flush",
+      "seconds": 6,
+      "roles": [
+        "web",
+        "jobs"
+      ]
+    },
+    {
+      "name": "reads flush",
+      "seconds": 6,
+      "roles": [
+        "web",
+        "jobs"
+      ]
+    }
+  ],
+  "afterGraceSeconds": {
+    "all": 36,
+    "jobs": 26,
+    "web": 28
+  },
+  "shortestAfterGraceSeconds": 26
+}

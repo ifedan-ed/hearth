@@ -54,6 +54,11 @@ func newFake(t *testing.T) (*fake, *Client) {
 			}
 		case strings.HasSuffix(r.URL.Path, "/esummary.fcgi"):
 			file = "esummary.json"
+		case strings.HasSuffix(r.URL.Path, "/espell.fcgi"):
+			file = "espell-none.xml"
+			if strings.Contains(q.Get("term"), "rheumatik") {
+				file = "espell.xml"
+			}
 		case strings.HasSuffix(r.URL.Path, "/efetch.fcgi") && q.Get("db") == "pubmed":
 			file = "efetch.xml"
 		case strings.HasSuffix(r.URL.Path, "/efetch.fcgi") && q.Get("db") == "pmc":
@@ -122,6 +127,34 @@ func TestSearchSendsWhatNCBIAsksAndTheFilters(t *testing.T) {
 	}
 	if blank, err := c.Search(context.Background(), Query{Terms: "  "}); err != nil || blank.Total != 0 || len(f.requests()) != 2 {
 		t.Fatalf("a blank search asked PubMed: %+v %v", blank, err)
+	}
+}
+
+func TestSpellSuggestsACorrection(t *testing.T) {
+	f, c := newFake(t)
+	got, err := c.Spell(context.Background(), "rheumatik hart desease childen")
+	if err != nil || got != "rheumatic heart disease children" {
+		t.Fatalf("spell %q %v", got, err)
+	}
+	req := f.requests()[0]
+	for _, want := range []string{"/espell.fcgi", "db=pubmed", "tool=hearth-test", "api_key=secret-key"} {
+		if !strings.Contains(req, want) {
+			t.Errorf("request %q lacks %q", req, want)
+		}
+	}
+	// Nothing to correct, and blank terms (not asked at all).
+	if got, err := c.Spell(context.Background(), "asthma children"); err != nil || got != "" {
+		t.Fatalf("no correction %q %v", got, err)
+	}
+	if got, err := c.Spell(context.Background(), "  "); err != nil || got != "" || len(f.requests()) != 2 {
+		t.Fatalf("blank %q %v", got, err)
+	}
+	// A correction that only changes case is none.
+	if got, _ := parseSpell([]byte(`<eSpellResult><CorrectedQuery>Asthma  Children</CorrectedQuery></eSpellResult>`), "asthma children"); got != "" {
+		t.Fatalf("case only %q", got)
+	}
+	if _, err := parseSpell([]byte("not xml <"), "x"); err == nil {
+		t.Fatal("junk read as an answer")
 	}
 }
 
@@ -356,6 +389,39 @@ func TestSlowsDownWhenAskedThenGivesUp(t *testing.T) {
 	var e *Error
 	if !errors.As(err, &e) || e.Message != "API key invalid" || e.Service != "PubMed" {
 		t.Fatalf("a refused key: %v", err)
+	}
+}
+
+// An answer cut off on the way (the connection dropped mid-body, as
+// NCBI's servers now and then do) is asked for again: every call is a GET.
+// Before, the person saw "PubMed answered 200: the answer was cut off"
+// (references.spec on GitHub, 2026-12-01).
+func TestCutOffAnswerAskedAgain(t *testing.T) {
+	f, c := newFake(t)
+	var n atomic.Int32
+	f.hook = func(w http.ResponseWriter, r *http.Request) bool {
+		if n.Add(1) > 1 {
+			return false
+		}
+		// Promise more than is sent, then drop the connection.
+		w.Header().Set("Content-Length", "100000")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"header":`))
+		if hj, ok := w.(http.Hijacker); ok {
+			if conn, _, err := hj.Hijack(); err == nil {
+				_ = conn.Close()
+			}
+		}
+		return true
+	}
+	hits, err := c.Search(context.Background(), Query{Terms: "asthma"})
+	if err != nil || hits.Total != 5104 || n.Load() != 2 {
+		t.Fatalf("after a cut-off answer: %+v %v (%d calls)", hits, err, n.Load())
+	}
+	// Always cut off: given up, as busy, after the usual retries.
+	n.Store(-100)
+	if _, err := c.Search(context.Background(), Query{Terms: "other"}); !errors.Is(err, ErrBusy) {
+		t.Fatalf("always cut off: %v", err)
 	}
 }
 

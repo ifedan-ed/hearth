@@ -9,6 +9,7 @@ import (
 	"hearth/internal/audit"
 	"hearth/internal/db"
 	"hearth/internal/db/store"
+	"hearth/internal/secretbox"
 )
 
 // A person's Talk keys as the server keeps them (docs/talk-format.md, "The
@@ -279,7 +280,13 @@ func (s *Service) signers(ctx context.Context, want map[[2]int64]bool) ([]Signer
 	}
 	users, pgens := make([]int64, 0, len(want)), make([]int32, 0, len(want))
 	for k := range want {
-		users, pgens = append(users, k[0]), append(pgens, int32(k[1]))
+		// pgen 0: a Standard room's message, which nobody signs.
+		if k[1] > 0 {
+			users, pgens = append(users, k[0]), append(pgens, int32(k[1]))
+		}
+	}
+	if len(users) == 0 {
+		return []Signer{}, nil
 	}
 	rows, err := store.New(s.d.Pool).TalkSigners(ctx, store.TalkSignersParams{Users: users, Pgens: pgens})
 	if err != nil {
@@ -290,4 +297,19 @@ func (s *Service) signers(ctx context.Context, want map[[2]int64]bool) ([]Signer
 		out[i] = Signer{User: r.UserID, Pgen: r.Pgen, Key: SignerKey(r.PublicBundle), Fingerprint: r.Fingerprint}
 	}
 	return out, nil
+}
+
+// SealedColumns are Talk's copies sealed with the master key: a person's
+// unlock key and a room's key per generation (internal/reseal).
+var SealedColumns = []secretbox.Column{
+	{Table: "talk_accounts", Column: "unlock_sealed", Fields: []string{"user_id"}, Context: secretbox.ByID(unlockContext)},
+	{Table: "talk_room_copies", Column: "sealed", Fields: []string{"room_id", "gen"},
+		Context: func(f []string) (string, error) {
+			room, err := strconv.ParseInt(f[0], 10, 64)
+			if err != nil {
+				return "", err
+			}
+			gen, err := strconv.ParseInt(f[1], 10, 32)
+			return copyContext(room, int32(gen)), err
+		}},
 }

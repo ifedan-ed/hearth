@@ -12,6 +12,7 @@ import (
 // Talk's calls (internal/talk calls.go; docs/plans/talk.md, section 6):
 // starting one from the notice the caller's device sent with its key,
 // joining one going on, a new key after someone was taken out, saying no,
+// hanging up,
 // the calls a page of the chat shows, and LiveKit's webhooks. Every route
 // naming a room is TalkRoom: members, guests in the room included (Talk's
 // rule: guests use Talk in the rooms they are put in).
@@ -29,6 +30,12 @@ type talkJoiningOutput struct{ Body talk.Joining }
 type talkCallPath struct {
 	Room int64 `path:"room"`
 	Call int64 `path:"call"`
+}
+
+type talkCallLeaveInput struct {
+	Room int64 `path:"room"`
+	Call int64 `path:"call"`
+	Page bool  `query:"page" doc:"The page went away (a reload, a closed tab): out of the call, but in a direct chat the other may wait for them to come back"`
 }
 
 type talkCallKeyInput struct {
@@ -58,7 +65,7 @@ type talkCallHookInput struct {
 }
 
 func (s *Server) registerTalkCalls(need func() error) {
-	tags := []string{"talk"}
+	tags := []string{"Talk"}
 
 	register(s, huma.Operation{OperationID: "talk-call-start", Method: http.MethodPost, Path: "/talk/rooms/{room}/calls", Tags: tags,
 		Summary: "Start a call in a chat (or join the one going on there), from the notice with its key"}, TalkRoom,
@@ -97,6 +104,16 @@ func (s *Server) registerTalkCalls(need func() error) {
 				return nil, err
 			}
 			return nil, s.talk.DeclineCall(ctx, talkPerson(principal(ctx)), in.Room, in.Call)
+		})
+
+	register(s, huma.Operation{OperationID: "talk-call-leave", Method: http.MethodPost, Path: "/talk/rooms/{room}/calls/{call}/leave", Tags: tags,
+		Summary: "Hang up: out of the call at once (in a direct chat, the call is over unless the page only went away)"}, TalkRoom,
+		func(ctx context.Context, in *talkCallLeaveInput) (*talkCallOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			c, err := s.talk.LeaveCall(ctx, talkPerson(principal(ctx)), in.Room, in.Call, !in.Page)
+			return &talkCallOutput{Body: c}, err
 		})
 
 	register(s, huma.Operation{OperationID: "talk-calls", Method: http.MethodGet, Path: "/talk/rooms/{room}/calls", Tags: tags,

@@ -25,12 +25,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (hash) DO NOTHING;
 
 -- name: AddIndexParts :exec
--- A text's parts in one statement, each with its words (the heading
--- weighted above the body).
-INSERT INTO index_parts (hash, n, heading, body, tsv)
-SELECT sqlc.arg(hash)::bytea, i - 1, (sqlc.arg(headings)::text[])[i], (sqlc.arg(bodies)::text[])[i],
-       setweight(to_tsvector('english', (sqlc.arg(headings)::text[])[i]), 'B') ||
-       setweight(to_tsvector('english', (sqlc.arg(bodies)::text[])[i]), 'D')
+-- A text's parts in one statement. Each part's words (tsv: the heading
+-- weighted above the body) are a generated column, computed by Postgres
+-- from the two texts (migration 00192), so nothing here names it.
+INSERT INTO index_parts (hash, n, heading, body)
+SELECT sqlc.arg(hash)::bytea, i - 1, (sqlc.arg(headings)::text[])[i], (sqlc.arg(bodies)::text[])[i]
 FROM generate_series(1, cardinality(sqlc.arg(bodies)::text[])) AS i
 ON CONFLICT (hash, n) DO NOTHING;
 
@@ -254,6 +253,23 @@ SELECT EXISTS (SELECT 1 FROM index_texts WHERE ocr_wanted AND NOT ocr_again)::bo
 -- Texts being read again now.
 SELECT count(*)::bigint FROM index_texts WHERE ocr_again;
 
+-- name: RetryFailedIndexOCR :many
+-- Texts whose recognition failed for good (a reader that crashed or ran
+-- out of memory) wait for it again from their first page, for `hearth
+-- index ocr-retry` after the cause is fixed. A text too large to read is
+-- left failed: reading it again would only fail again. The hashes come
+-- back so their documents are indexed again (waiting, page 1 queued).
+WITH gone AS (
+    DELETE FROM index_ocr_pages p USING index_texts t
+    WHERE p.hash = t.hash AND t.state = 'failed' AND t.ocr AND t.reason LIKE 'text recognition: %'
+      AND t.reason <> 'text recognition: ' || sqlc.arg(too_big)::text
+)
+UPDATE index_texts SET state = 'none', reason = '', ocr_wanted = true, ocr_again = false, ocr_done = 0, ocr_pages = 0,
+    ocr_models = '{}', ocr_reread_at = NULL, read_at = now()
+WHERE state = 'failed' AND ocr AND reason LIKE 'text recognition: %'
+  AND reason <> 'text recognition: ' || sqlc.arg(too_big)::text
+RETURNING hash;
+
 -- name: GiveUpIndexOCRAgain :execrows
 -- Reading a text again is given up (the server is busy, or a page
 -- failed): it keeps its old text and readers, and waits a day.
@@ -338,7 +354,7 @@ WHERE d.scope >= 'pim:' AND d.scope < 'pim;'
 -- document's etag); every published page when all is set. In pages by id.
 SELECT p.id FROM space_pages p
 LEFT JOIN index_docs d ON d.kind = 'page' AND d.ref = p.id::text
-WHERE p.pub_content IS NOT NULL AND p.id > sqlc.arg(after)
+WHERE p.pub_content IS NOT NULL AND p.deleted_at IS NULL AND p.id > sqlc.arg(after)
   AND (sqlc.arg(every)::boolean OR d.id IS NULL OR d.etag <> p.major::text)
 ORDER BY p.id LIMIT sqlc.arg(lim);
 
@@ -346,7 +362,7 @@ ORDER BY p.id LIMIT sqlc.arg(lim);
 -- Documents of space pages that are gone (deleted, or their space was).
 SELECT d.ref FROM index_docs d
 WHERE d.kind = 'page' AND NOT EXISTS (
-    SELECT 1 FROM space_pages p WHERE p.id = d.ref::bigint AND p.pub_content IS NOT NULL);
+    SELECT 1 FROM space_pages p WHERE p.id = d.ref::bigint AND p.pub_content IS NOT NULL AND p.deleted_at IS NULL);
 
 -- name: IndexStaleRows :many
 -- Table rows a reader can see that the index does not hold as they are

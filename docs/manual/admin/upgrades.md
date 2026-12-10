@@ -1,4 +1,4 @@
-# Upgrades, migrations and imports
+# Upgrades and migrations
 
 Hearth is upgraded by building a new image and recreating its
 containers. The database is migrated when the new version starts.
@@ -8,8 +8,7 @@ This page covers:
 - versions and keeping the previous image;
 - database migrations;
 - upgrading and going back;
-- migrating Notes' file format;
-- moving accounts from Nextcloud and photos from Immich.
+- migrating Notes' file format.
 
 ## Keeping track of versions
 
@@ -44,6 +43,14 @@ hearth migrate
 
 `hearth migrate` needs only Postgres.
 
+Every migration keeps the previous version working on the new schema:
+something is only taken away (a column, a table) in a later version than
+the one that stopped using it. So the previous version's servers can
+keep serving while the new one migrates and starts, as in a rolling
+upgrade on Kubernetes. A version whose release notes say it breaks the
+previous one is the exception: stop the previous version's servers
+before you start it.
+
 > Warning: Migrations only go forward. Never rename or delete a
 > migration file in a build of your own: a renamed migration runs again,
 > and a new file that takes an old number is skipped.
@@ -77,13 +84,97 @@ hearth migrate
    LiveKit or Vaultwarden (in its `deploy/` folder), update those
    services as well.
 
-People who had Hearth open get the new web app when they reload the
-page. Phone apps keep working unless you raise their minimum build
+People who had Hearth open carry on in the page they have, which is
+served the files of the release it came from
+([Deploys and open pages](configuration.md#deploys-and-open-pages)),
+and get the new web app the next time they move to another screen, or
+when they reload the page. Phone apps keep working unless you raise their minimum build
 ([Native apps](apps.md)).
+
+### Upgrading without downtime
+
+Replacing the web container in place leaves the address unanswered for
+as long as the old one takes to stop and the new one to start, up to a
+minute. `deploy/rollover.sh` replaces it with no request refused, on a
+server with a proxy in front that can be told which of two addresses
+takes the requests (Nginx, with one `include`d file holding the
+upstream's `server` line):
+
+1. A second web container, the bridge (`hearth-bridge` in the Compose
+   file, profile `bridge`, port 8187), starts on the new release and is
+   waited for until `/readyz` answers. It applies the release's
+   migrations, which only ever add, so the old release goes on working
+   on the new schema.
+2. The proxy is told to send new requests to the bridge and reloaded.
+   Requests in flight finish where they are.
+3. The first container is replaced. The old one, on SIGTERM, ends its
+   event streams, which browsers and the apps open again at once (now
+   on the bridge), finishes the requests in flight for up to
+   `SHUTDOWN_SECONDS` (30), and stops. The new one starts and is waited
+   for.
+4. The proxy sends new requests to the first container again.
+5. The bridge stops the same way and is removed.
+
+The jobs container (`hearth-jobs`) is replaced afterwards, the plain
+way: it gives back what it was running, and the new one takes it up.
+Going back to the previous release is the same five steps with the
+previous image.
+
+When a step fails the script stops where requests are still answered:
+
+- The bridge does not become ready (exit 1): it is removed, and nothing
+  else was touched. The first container never stopped answering and
+  needs no restart; give the previous image its tag back.
+- The first container does not come back (exit 2): the bridge, on the
+  new release, keeps answering and is left running. Go back by running
+  the script with the previous release and `ROLLOVER_BRIDGE_SERVES=1`:
+  it leaves that bridge in place, brings the first container back,
+  moves the requests to it and only then stops the bridge.
+
+The script takes the deployment's own commands from its environment
+(how to start and stop the bridge, how to replace the first container,
+how to reload the proxy; its head lists them), so it fits Docker
+Compose with Nginx as well as another pair. Pages that were open keep
+working throughout because both containers serve every release's files
+from `WEB_ASSETS_DIR` (see Configuration, "Deploys and open pages").
+
+To see for yourself that nothing is refused, run a person's work
+against the server across the upgrade, with an account made for it:
+`HEARTH_PASSWORD=... go run ./scripts/rolloverload https://hearth.example.org
+login` reads and writes without a pause, keeps an event stream open and
+uploads a slow file every twenty seconds, prints each request that
+failed with its time, and ends (Ctrl-C) with the counts.
+
+What a rollover does not cover:
+
+- A request still running `SHUTDOWN_SECONDS` after its container was
+  told to stop is cut. An upload from the web app or a sync app carries
+  on from where it was; a single long download starts again.
+- The mail server's channel to Hearth has one address, the first
+  container's. While that container is replaced (step 3) the mail
+  server's questions go unanswered and it asks again, as during any
+  restart.
+- The office engine, the virus scanner and the other services are not
+  part of it; they restart only when they themselves are upgraded.
+
+On Kubernetes the chart's rolling update does the same with pods and
+needs no script.
+
+### Changes that need a look after upgrading
+
+- Mail in phone profiles is on by default. The upgrade turns it on unless
+  the audit log shows an admin once saved it on and later off; check
+  Administration > Mailboxes afterwards
+  ([Mail in phone profiles](mailboxes.md#mail-in-phone-profiles)).
 
 ## Going back to the previous version
 
-Hearth does not migrate a database down. To go back:
+Hearth does not migrate a database down. Because migrations keep the
+previous version working, you can usually go back by starting the
+previous image (`hearth:previous`) on the database as it is, without
+restoring anything. Restore the dump only when the version you are
+leaving said it breaks the previous one, or when the upgrade itself
+damaged data. To go back with the dump:
 
 1. Stop the Hearth containers.
 2. Restore the dump you made before the upgrade:
@@ -104,6 +195,41 @@ Hearth does not migrate a database down. To go back:
 > messages, events) is lost from the database. Files written to the
 > store in the meantime stay on disk and are found again by the next
 > scan.
+
+If you start a version from before app passwords for mail (migration
+00171) on the upgraded database without restoring the dump, hold the
+Mail app passwords first. That version knows no scopes and would let a
+Mail password open the person's files. Holding keeps every password but
+swaps each Mail one's stored hash for a random value, so the older
+version refuses it:
+
+```sh
+docker compose exec -T hearth-postgres psql -U hearth -d hearth < rollback/mail-app-passwords-hold.sql
+```
+
+Mail passwords kept from the mail server (migration 00199) need no
+hold: a version from before 00199 never finds them and refuses them, and
+they work again once a newer version runs.
+
+> Note: A restored copy that is not the server itself (a test, or a
+> copy beside the running one) must start with `MAIL_PROVISION_URL` or
+> `MAIL_PROVISION_TOKEN_FILE` unset, or with both switches of
+> Administration > Mailboxes, Members off: Hearth Mail takes it for the
+> same Hearth and it would change that server's mailboxes.
+Run it from the `deploy` folder of the version you are leaving (the
+older one does not have the file). Once a version with mail app
+passwords runs again, put them back, each with its own hash:
+
+```sh
+docker compose exec -T hearth-postgres psql -U hearth -d hearth < rollback/mail-app-passwords-release.sql
+```
+
+Both say how many passwords they held or put back, and both are safe to
+run twice. A Mail password deleted in the meantime stays deleted. A
+backup Hearth takes while passwords are held keeps them held, with their
+real hashes, so restoring it loses none. The hold needs a database that
+a version with migration 00196 has run on; without it, it stops and
+changes nothing.
 
 ## Migrating Notes' file format
 
@@ -127,107 +253,3 @@ docker compose exec -T hearth /hearth notes migrate --user <username> --undo [--
 
 `hearth notes reindex --user <username>` (or `--all`) builds Notes'
 index again from the files alone, and is safe at any time.
-
-## Moving from Nextcloud
-
-`hearth import nextcloud` copies one Nextcloud account into one Hearth
-account. Nextcloud is only read, never changed.
-
-1. In Nextcloud, under Settings > Security, make an app password for the
-   account.
-2. Make the Hearth account (by invitation or `hearth user create`).
-3. See what there is to copy:
-
-   ```sh
-   docker compose exec -T hearth /hearth import nextcloud \
-     --url https://cloud.example.org --nc-user alice \
-     --password-file /dev/stdin --user alice < app-password.txt
-   ```
-
-   With none of `--calendars`, `--contacts`, `--notes` or `--files`, it
-   lists each calendar and address book with its number of items, the
-   notes, and the top-level folders with their sizes.
-
-4. Copy, with `--copy` and what you want:
-
-   ```sh
-   docker compose exec -T hearth /hearth import nextcloud \
-     --url https://cloud.example.org --nc-user alice \
-     --password-file /dev/stdin --user alice --copy \
-     --calendars --contacts --notes --files /Documents --files /Photos \
-     < app-password.txt
-   ```
-
-What is copied:
-
-- Calendars and task lists keep every event and task exactly, with
-  recurrences, reminders and attendees. No invitations or mail are sent,
-  and no reminder rings for what is past.
-- Address books keep every card, with photos and groups.
-- Notes go into a notebook "Nextcloud Notes", each category a section.
-- Files keep their times, favourites, tags and earlier versions. Every
-  copied file is checked against what was read.
-
-> Note: Not copied: what others shared with the account, the birthdays
-> calendar, end-to-end encrypted folders, mail, Talk, Passwords, Deck,
-> and the account's own shares.
-
-`--dry-run` reports and writes nothing; `--report FILE` writes the report
-as JSON; `--max-bytes N` stops before N bytes. Quota and free disk space
-are checked first.
-
-Running it again copies only what changed in Nextcloud since. It never
-overwrites or deletes anything it did not make: something already in
-place, or a copy changed in Hearth since, is left alone and reported.
-
-People's phones and desktop sync apps from Nextcloud can then be pointed
-at Hearth, which speaks the same WebDAV, CalDAV and CardDAV.
-
-## Moving photos from Immich
-
-`hearth import immich` copies one Immich account's photos and videos into
-one Hearth account's Photos. Immich is only read.
-
-1. In Immich, under Account settings > API keys, make a key with only
-   these permissions: `asset.read`, `asset.download`,
-   `asset.statistics`, `user.read`, `stack.read`, `partner.read`, and
-   `album.read` (for albums) and `person.read` and `face.read` (for
-   people).
-2. See what there is:
-
-   ```sh
-   docker compose exec -T hearth /hearth import immich \
-     --url https://photos.example.org --key-file /dev/stdin --user alice < immich-key.txt
-   ```
-
-3. Copy, with `--copy`, and `--albums` and `--people` if wanted.
-
-> Note: A key that may change anything is refused.
-
-Originals are copied byte for byte into `/Photos/<year>/<year-month>/`,
-with dates, places, descriptions, ratings, favourites, archive, stacks,
-Live Photos and RAW files with their JPEG. A photo the account already
-has is not copied again. Immich's trash, locked folder, other accounts'
-photos and external libraries are not copied. The importer is tested
-with Immich 3 and refuses another major version.
-
-### Repeating the Immich import every night
-
-To repeat the import every night in the night window, run:
-
-```sh
-docker compose exec -T hearth /hearth import immich nightly \
-  --url https://photos.example.org --key-file /dev/stdin --user alice --albums --people < immich-key.txt
-```
-
-To list the nightly imports, run:
-
-```sh
-docker compose exec -T hearth /hearth import immich nightly --list
-```
-
-To stop one, run:
-
-```sh
-docker compose exec -T hearth /hearth import immich nightly --user alice --off
-```

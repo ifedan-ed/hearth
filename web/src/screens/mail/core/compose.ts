@@ -102,14 +102,16 @@ export function newMessageHtml(signature: Placed | null): string {
 }
 
 /**
- * An answer's starting HTML: a line to type on, then the quoted message
- * in its block (editor/schema.ts Quoted), with the signature above or
- * below it as the person chose.
+ * An answer's starting HTML: a line to type on at the very top, one blank
+ * line under it, then the quoted message in its block (editor/schema.ts
+ * Quoted), with the signature above or below it as the person chose. The
+ * blank line keeps what is typed apart from the signature or the "On ...
+ * wrote:" line, as other mail programs do.
  */
 function answerHtml(quote: string, signature: Placed | null): string {
   const block = `<div class="hearth-quote">${quote}</div>`
   const sig = signatureBlock(signature)
-  return signature?.position === 'below' ? `<p></p>${block}${sig}` : `<p></p>${sig}${block}`
+  return signature?.position === 'below' ? `<p></p><p></p>${block}${sig}` : `<p></p><p></p>${sig}${block}`
 }
 
 /** Inline pictures that the HTML refers to, and the HTML with cid: in their place. */
@@ -141,7 +143,7 @@ export function linksBlock(links: ComposeAttachment[]): { html: string, text: st
  * The Email object for Email/set create. Attachments that went out as
  * links appear in the body, not as parts.
  */
-export function toEmailCreate(draft: Draft, identity: Identity, mailboxId: string, extraKeywords: Record<string, boolean> = {}): Record<string, unknown> {
+export function toEmailCreate(draft: Draft, identity: Identity, mailboxId: string, extraKeywords: Record<string, boolean> = {}, sender: EmailAddress | null = null): Record<string, unknown> {
   const attached = draft.attachments.filter((a) => a.mode === 'attach' && a.blobId && !a.cid)
   const linked = draft.attachments.filter((a) => a.mode === 'link' && a.link && !a.cid)
   const block = linksBlock(linked)
@@ -163,6 +165,8 @@ export function toEmailCreate(draft: Draft, identity: Identity, mailboxId: strin
       ...inline.parts.map((a) => ({ blobId: a.blobId, type: a.type || 'image/png', name: a.name, disposition: 'inline', cid: a.cid })),
     ],
   }
+  // Sent for someone else (a group mailbox): who did, when not the From address itself.
+  if (sender && sender.email.toLowerCase() !== identity.email.toLowerCase()) email.sender = [sender]
   if (draft.cc.length) email.cc = draft.cc
   if (draft.bcc.length) email.bcc = draft.bcc
   if (identity.replyTo?.length) email.replyTo = identity.replyTo
@@ -174,11 +178,12 @@ export function toEmailCreate(draft: Draft, identity: Identity, mailboxId: strin
 export type ReplyKind = 'reply' | 'replyAll' | 'forward'
 
 /**
- * Prefill for reply, reply-all or forward. `self` excludes our own
- * addresses; `signature` is the answering address's, when it has one
- * for answers.
+ * Prefill for reply, reply-all or forward. `quote` is the original's
+ * body as safe HTML (composer.ts quoteBodyOf: its HTML part sanitised,
+ * or its text as paragraphs); `self` excludes our own addresses;
+ * `signature` is the answering address's, when it has one for answers.
  */
-export function replyDraft(kind: ReplyKind, original: Email, bodyText: string, identity: Identity | null, self: string[], signature: Placed | null = null): Draft {
+export function replyDraft(kind: ReplyKind, original: Email, quote: string, identity: Identity | null, self: string[], signature: Placed | null = null): Draft {
   const draft = emptyDraft(original.acct, identity)
   draft.kind = 'reply'
   const mine = new Set(self.map((s) => s.toLowerCase()))
@@ -193,7 +198,7 @@ export function replyDraft(kind: ReplyKind, original: Email, bodyText: string, i
       `Subject: ${original.subject ?? ''}`,
       `To: ${(original.to ?? []).map(formatAddress).join(', ')}`,
     ]
-    draft.html = answerHtml(`<p>${header.map(escapeHtml).join('<br>')}</p>${textToParagraphs(bodyText)}`, signature)
+    draft.html = answerHtml(`<p>${header.map(escapeHtml).join('<br>')}</p>${quote}`, signature)
     draft.attachments = (original.attachments ?? [])
       .filter((p) => p.blobId && p.disposition !== 'inline')
       .map((p, i) => ({ key: `fwd-${i}`, name: p.name ?? 'attachment', type: p.type, size: p.size, blobId: p.blobId!, acct: original.acct, mode: 'attach', state: 'ready' }))
@@ -217,13 +222,14 @@ export function replyDraft(kind: ReplyKind, original: Email, bodyText: string, i
       add(original.cc, draft.cc)
     }
     const who = displayName(original.from?.[0])
-    draft.html = answerHtml(`<p>On ${escapeHtml(longDate(original.receivedAt))}, ${escapeHtml(who)} wrote:</p><blockquote type="cite">${textToParagraphs(bodyText)}</blockquote>`, signature)
+    draft.html = answerHtml(`<p>On ${escapeHtml(longDate(original.receivedAt))}, ${escapeHtml(who)} wrote:</p><blockquote type="cite">${quote}</blockquote>`, signature)
     draft.inReplyTo = original.messageId ?? null
     draft.references = [...(original.references ?? []), ...(original.messageId ?? [])]
   }
   return draft
 }
 
-function textToParagraphs(text: string): string {
+/** Plain text as paragraphs: escaped, a blank line parts paragraphs, a single break stays one. */
+export function textToParagraphs(text: string): string {
   return text.trim().split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')
 }

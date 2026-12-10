@@ -2,8 +2,9 @@
 // documents"), as tests that fail:
 //
 //   - opening a .typ file to its first page drawn: cold (nothing cached:
-//     the compiler's WebAssembly and the fonts are fetched) and warm (the
-//     browser has them; a new worker still starts);
+//     the compiler's WebAssembly and the fonts are fetched) and warm (a
+//     new worker starts with the WebAssembly the first one compiled, and
+//     fetches none);
 //   - a key typed in a 20-page document to the page under it redrawn;
 //   - typing: the keys themselves make React render nothing but the
 //     Typst screen's own parts (the Files list, header and shell never),
@@ -66,6 +67,10 @@ test('opening, typing and the preview hold their budgets', async ({ browser, bas
 
   const cold = await openTimed(page, 'one.typ')
   await page.keyboard.press('Escape')
+  // A warm open's worker is given the compiled WebAssembly (preview.ts):
+  // it fetches and compiles none of it again, in any engine.
+  const wasm: string[] = []
+  page.on('request', (r) => { if (r.url().endsWith('.wasm')) wasm.push(r.url()) })
   const warm: number[] = []
   for (let i = 0; i < 5; i++) {
     warm.push(await openTimed(page, 'one.typ'))
@@ -73,6 +78,7 @@ test('opening, typing and the preview hold their budgets', async ({ browser, bas
     await expect(page.getByRole('dialog')).toHaveCount(0)
   }
   console.log(`typst open: cold ${Math.round(cold)} ms, warm ${fmt(warm)} (calibration ${ms.toFixed(1)} ms, budgets x${factor.toFixed(2)})`)
+  expect(wasm, 'WebAssembly fetched again by a warm open').toEqual([])
   expect(cold).toBeLessThan(COLD_MS * factor)
   expect(median(warm)).toBeLessThan(WARM_MS * factor)
 

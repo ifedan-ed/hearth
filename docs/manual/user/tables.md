@@ -32,15 +32,25 @@ Tables lists the tables you can reach, the most recently changed first.
   to Excel or Google Sheets, or paste from them; a paste past the last
   row adds rows. Delete clears the block, and Ctrl+D fills it down.
 - Ctrl+Z undoes (Cmd on a Mac).
-- New row opens an empty record.
+- New row opens an empty record in the side pane; fill it in and click
+  Add. You can also type straight into the empty row at the foot of the
+  grid.
 
 The header row and the first column stay in place as you scroll. Even a
 table with tens of thousands of rows scrolls straight to any of them.
 
+What others change, and new answers to a form, show by themselves while
+the table is open. A cell you are typing in is left alone until you
+save it. If someone else changed the same row since you opened it,
+Hearth says so instead of writing over their change: reload and make
+yours again.
+
 ### Opening a row's record
 
-Select a row to open its record in the side pane, with every column.
-Changes are saved as you make them. History shows who changed what.
+Point at a row and click Open (the arrows at the start of the row; on a
+touch screen they are always shown) to open its record in the side
+pane, with every column. Changes are saved as you make them. History
+shows who changed what.
 
 ## Adding columns
 
@@ -53,6 +63,9 @@ Email, Phone, Rating or Calculated.
 
 A Calculated column works out its value from other columns with a
 formula. A Lookup column shows information from a row in another list.
+
+A column's kind cannot be changed once it is made. To change it, add a
+column of the new kind and delete the old one.
 
 ### Changing a column
 
@@ -129,5 +142,5 @@ Delete table, in the table menu, removes the whole table.
 ## Using Tables on a phone
 
 Rows are shown as cards. Tap one to open its record as a full screen.
-Filter and Sort are buttons at the top; Select lets you pick rows to
-delete together.
+Search and Filter are at the top. Sort, Share and Select (to pick rows
+to delete together) are in the table menu, the three dots.

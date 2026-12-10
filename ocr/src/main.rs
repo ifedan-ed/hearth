@@ -42,7 +42,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
-use oar_ocr::core::config::OrtSessionConfig;
+use oar_ocr::core::config::{OrtExecutionProvider, OrtSessionConfig};
 use oar_ocr::domain::tasks::TextDetectionConfig;
 use oar_ocr::oarocr::{OAROCR, OAROCRBuilder, ReadingOrder};
 use oar_ocr::processors::LimitType;
@@ -196,7 +196,42 @@ struct Answer<'a> {
     error: Option<String>,
 }
 
+/// The ONNX Runtime sessions' settings: the threads, and ONNX Runtime's
+/// CPU arena off (the CPU provider named, which ort registers without
+/// it). The arena grows by doubling and never gives back, so the memory
+/// the helper's limit counts (its data, RLIMIT_DATA) went from 1.7 GB on
+/// a letter page to 2.5 GB on a square page of 4,000 pixels, past the
+/// server's 2 GB, though no more than 1.4 GB was ever in use: those
+/// readings stopped with "memory allocation of 25559040 bytes failed"
+/// (docs/decisions.md, 2026-12-04, "Text recognition's memory").
+fn session_config(threads: usize) -> OrtSessionConfig {
+    OrtSessionConfig::new()
+        .with_intra_threads(threads)
+        .with_inter_threads(1)
+        .with_log_severity_level(3)
+        .with_execution_providers(vec![OrtExecutionProvider::CPU])
+}
+
+/// Large blocks from the C library's heap, kept between uses: without
+/// the arena (session_config) every layer's tensors are a new allocation,
+/// and above the default threshold (128 KB to 32 MB) each was a fresh
+/// mapping, faulted in page by page and unmapped again, which made a
+/// reading half as slow again. Blocks up to 256 MB come from the heap and
+/// up to 512 MB of free heap is kept: a reading's time is what it was
+/// with the arena, its memory a third less (decisions.md, as above). The
+/// process reads one job and ends, so nothing is kept for long.
+fn keep_heap_blocks() -> Result<()> {
+    // SAFETY: mallopt only changes the allocator's thresholds; it is
+    // called before any thread is started.
+    let ok = unsafe { libc::mallopt(libc::M_MMAP_THRESHOLD, 256 << 20) == 1 && libc::mallopt(libc::M_TRIM_THRESHOLD, 512 << 20) == 1 };
+    if !ok {
+        bail!("the allocator's thresholds could not be set");
+    }
+    Ok(())
+}
+
 fn read(a: ReadArgs) -> Result<()> {
+    keep_heap_blocks()?;
     let dir = a.models.join(a.model.name());
     let load = |name: &str| std::fs::read(dir.join(name)).with_context(|| format!("the {} model's {name}", a.model.name()));
     let (det, rec) = (load("det.onnx")?, load("rec.onnx")?);
@@ -209,7 +244,7 @@ fn read(a: ReadArgs) -> Result<()> {
     let ocr = OAROCRBuilder::new(det, rec, "dict.txt")
         .character_dict_content(dict)
         .text_detection_config(a.model.detection(a.max_side))
-        .ort_session(OrtSessionConfig::new().with_intra_threads(a.threads).with_inter_threads(1).with_log_severity_level(3))
+        .ort_session(session_config(a.threads))
         .reading_order(ReadingOrder::TextColumns)
         .build()
         .context("starting the models")?;

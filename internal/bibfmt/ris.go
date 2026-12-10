@@ -11,42 +11,6 @@ import (
 // wild write one space or two before the dash and wrap long values onto
 // lines without a tag; both are read, as Zotero reads them.
 
-// lineReader reads lines of any length while keeping at most limit bytes
-// of each, so one enormous line costs no more memory than the field
-// limit.
-type lineReader struct {
-	r     *bufio.Reader
-	limit int
-	buf   []byte
-}
-
-func newLineReader(r io.Reader, limit int) *lineReader {
-	return &lineReader{r: bufio.NewReaderSize(r, 64<<10), limit: limit}
-}
-
-// next is the next line without its line ending; long reports whether it
-// was cut. err is io.EOF after the last line.
-func (l *lineReader) next() (line string, long bool, err error) {
-	l.buf = l.buf[:0]
-	total := 0
-	for {
-		chunk, e := l.r.ReadSlice('\n')
-		total += len(chunk)
-		if room := l.limit - len(l.buf); room > 0 {
-			l.buf = append(l.buf, chunk[:min(len(chunk), room)]...)
-		}
-		switch {
-		case e == bufio.ErrBufferFull:
-			continue
-		case e == io.EOF && total == 0:
-			return "", false, io.EOF
-		case e != nil && e != io.EOF:
-			return "", false, e
-		}
-		return strings.TrimRight(string(l.buf), "\r\n"), total > l.limit, nil
-	}
-}
-
 // risTag reads "TG  - value" (one or two spaces), the tag and value; ok
 // is false for a continuation line.
 func risTag(line string) (tag, val string, ok bool) {
@@ -75,7 +39,7 @@ func readRIS(in *input, b *builder) error {
 	lr := newLineReader(in, b.lim.MaxField+1)
 	var (
 		ty   string
-		tags []tagVal
+		f    fieldList
 		open bool
 		rec  int
 	)
@@ -84,11 +48,10 @@ func readRIS(in *input, b *builder) error {
 			return nil
 		}
 		open = false
-		for i := range tags {
-			tags[i].val = b.text(rec, tags[i].tag, tags[i].val)
-		}
+		tags := f.done()
+		repairTags(b, rec, tags)
 		e := readTagged(ty, tags, func(tag string) string { return "ris:" + tag })
-		tags = nil
+		f.reset()
 		return b.add(rec, e)
 	}
 	for {
@@ -108,7 +71,7 @@ func readRIS(in *input, b *builder) error {
 			if err := flush(); err != nil {
 				return err
 			}
-			ty, tags, open, rec = strings.ToUpper(val), nil, true, b.next()
+			ty, open, rec = strings.ToUpper(val), true, b.next()
 		case !open:
 			// Text between records (a header, blank lines) is not part of
 			// any record.
@@ -117,14 +80,10 @@ func readRIS(in *input, b *builder) error {
 				return err
 			}
 		case isTag:
-			tags = append(tags, tagVal{tag, val})
-		case strings.TrimSpace(line) != "" && len(tags) > 0:
-			// A wrapped value continues the previous field, kept to the
-			// field limit.
-			last := &tags[len(tags)-1]
-			if len(last.val) <= b.lim.MaxField {
-				last.val += "\n" + strings.TrimSpace(line)
-			}
+			f.add(tag, val)
+		case strings.TrimSpace(line) != "":
+			// A wrapped value continues the previous field.
+			f.cont(b, "\n", strings.TrimSpace(line))
 		}
 		if long && open {
 			b.problem(rec, "a line longer than %d KB, cut", b.lim.MaxField>>10)

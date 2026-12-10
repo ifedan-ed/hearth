@@ -307,6 +307,15 @@ func (s *Server) registerTables() {
 			}{v}, err)
 		})
 
+	register(s, op("table-watch", http.MethodPost, "/tables/{id}/watch", "Hear of changes to a table's rows and columns while it is shown (again every minute)"), Browser,
+		func(ctx context.Context, in *tablePath) (*empty, error) {
+			session := ""
+			if p := principal(ctx); p.Session != nil {
+				session = p.Session.ID
+			}
+			return &empty{}, s.tables.Watch(ctx, open(ctx, in.ID), session)
+		})
+
 	// -------------------------------------------------- columns, views --
 	register(s, created(op("table-column-create", http.MethodPost, "/tables/{id}/columns", "Add a column (full control)")), Browser,
 		func(ctx context.Context, in *tableColumnInput) (*body[cols.Column], error) {
