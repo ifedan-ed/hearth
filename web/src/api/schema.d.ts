@@ -17952,8 +17952,12 @@ export interface components {
             field: string;
             /** Format: int64 */
             page: number;
+            /** Format: int64 */
+            row?: number;
             signed: boolean;
             signer?: string;
+            /** Format: int64 */
+            table?: number;
         };
         DetectedSuggestion: {
             /** Format: int64 */
@@ -17967,6 +17971,10 @@ export interface components {
             /** Format: int64 */
             page: number;
             role?: string;
+            /** Format: int64 */
+            row?: number;
+            /** Format: int64 */
+            table?: number;
         };
         DevicesOutputBody: {
             devices: components["schemas"]["SyncDeviceInfo"][];
@@ -20740,6 +20748,7 @@ export interface components {
         };
         NewSignField: {
             box: components["schemas"]["PageBox"];
+            field?: string;
             /** @enum {string} */
             kind: "signature" | "initials" | "date" | "name" | "text";
             label?: string;
@@ -21530,6 +21539,8 @@ export interface components {
             hash: string;
             /** Format: int64 */
             length: number;
+            /** Format: int64 */
+            version?: number;
         };
         PRFInputs: {
             eval?: components["schemas"]["PRFValues"];
@@ -25455,6 +25466,7 @@ export interface components {
             peerRead?: number;
             /** Format: int64 */
             picture?: number;
+            pinned?: boolean;
             /** Format: int64 */
             readSeq: number;
             role: string;
@@ -46809,6 +46821,8 @@ export interface operations {
             query?: {
                 /** @description The version the page was loaded at */
                 etag?: string;
+                /** @description The body is what follows the file's present bytes, this many (an incremental update) */
+                append?: number;
             };
             header?: never;
             path: {

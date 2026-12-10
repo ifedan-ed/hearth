@@ -1511,7 +1511,10 @@ of it; each result says what it is and opens in its own app.
   so searches stay fast as the number of accounts grows.
 - Word, Excel, PowerPoint, OpenDocument, PDF, HTML, text, Markdown and
   code files are read on the server. PDFs of any size are read page by
-  page where they are stored, every page for search by words; Office
+  page where they are stored, every page for search by words (up to
+  20,000 pages and 256 MB of text, far past any book; a long book's
+  reading gets more time as it goes, an hour at most, and a file that
+  runs out of time is listed in Administration with the reason); Office
   files over 40 MB are not read; of a larger plain-text file the first
   8 MB.
 - Scans and pictures are read by text recognition in the background
@@ -1976,10 +1979,14 @@ Verify).
   you and your own PDFs with an empty signature field or a place to sign;
   PDFs in Files' lists carry a small Sign or Fill mark.
 - Requests start with their fields placed where the document has places
-  to sign, date, initial or name: given to the signers when the layout
-  names as many parties ("Tenant", "Landlord") or signature blocks as
-  there are signers, otherwise left for you to assign. Every field can be
-  moved, resized, given to another signer or removed before sending.
+  to sign, date, initial or name, and at its own empty signature fields:
+  given to the signers when the layout names as many parties ("Tenant",
+  "Landlord") or signature blocks as there are signers, a table of
+  signatures (an author list) one row to each signer in order, otherwise
+  unassigned. Each field shows its signer's name in their colour; a
+  click gives it to a signer from a menu. Fields can be placed by hand,
+  moved (never over another), resized or removed. Send waits until every
+  signer has a signature field and says who still needs one.
 - Dynamic XFA forms are not signed: signing would blank their pages for
   most viewers.
 - Sign a PDF yourself: click where the signature goes and sign, either as

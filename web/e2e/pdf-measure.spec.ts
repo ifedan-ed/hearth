@@ -59,6 +59,7 @@ const smoothNow = (fr: number[]) => {
 async function typePage(page: Page, phone: boolean, n: number) {
   if (phone) await tool(page, 'More')
   await page.getByLabel('Page', { exact: true }).fill(String(n))
+  await page.getByLabel('Page', { exact: true }).press('Enter')
   if (phone) await page.keyboard.press('Escape')
 }
 
@@ -108,7 +109,9 @@ for (const f of files) {
       try {
         await fn()
       } catch (e) {
-        out[what] = 'failed: ' + String(e).replace(/\s+/g, ' ').slice(0, 160)
+        // With what the screen said, if it said something.
+        const said = await page.locator('.error-text').first().textContent({ timeout: 1000 }).catch(() => '')
+        out[what] = 'failed: ' + String(e).replace(/\x1b\[[0-9;]*m/g, '').replace(/\s+/g, ' ').slice(0, 160) + (said ? ` (screen: ${said})` : '')
         const close = page.locator('.pdf-panel').getByRole('button', { name: 'Close panel' })
         if (await close.isVisible().catch(() => false)) await close.click().catch(() => {})
         await page.keyboard.press('Escape').catch(() => {})
@@ -203,12 +206,21 @@ for (const f of files) {
       const span = page.locator(`.page[data-page-number="${f.mark}"] .textLayer span[role="presentation"]`).nth(nth)
       await expect(span).toBeAttached({ timeout: 60_000 })
       await span.scrollIntoViewIfNeeded()
-      const b = (await span.boundingBox())!
-      await page.mouse.move(b.x + 2, b.y + b.height / 2)
-      await page.mouse.down()
-      await page.mouse.move(b.x + b.width * 0.3, b.y + b.height / 2, { steps: 5 })
-      await page.mouse.move(b.x + b.width * 0.6, b.y + b.height / 2, { steps: 5 })
-      await page.mouse.up()
+      if (phone) {
+        // A phone selects words with a long press, not a mouse drag: the
+        // selection is set, which Highlight takes as its own.
+        await span.evaluate((el) => {
+          const t = el.firstChild!
+          document.getSelection()!.setBaseAndExtent(t, 0, t, Math.floor((t.textContent ?? '').length * 0.6))
+        })
+      } else {
+        const b = (await span.boundingBox())!
+        await page.mouse.move(b.x + 2, b.y + b.height / 2)
+        await page.mouse.down()
+        await page.mouse.move(b.x + b.width * 0.3, b.y + b.height / 2, { steps: 5 })
+        await page.mouse.move(b.x + b.width * 0.6, b.y + b.height / 2, { steps: 5 })
+        await page.mouse.up()
+      }
       await expect(save).toBeEnabled({ timeout: 15_000 })
     }
     await step('saved', async () => {

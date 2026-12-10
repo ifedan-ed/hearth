@@ -13,7 +13,8 @@ package pdfops
 //
 // The ordinary run uses the three committed files; DETECT_CORPUS=full
 // (scripts/test-pdf-detect.sh) downloads the rest and holds the full
-// floors. DETECT_OUT writes the report there.
+// floors. DETECT_OUT writes the report there; DETECT_CORPUS_DIR keeps
+// the corpus somewhere other than .work/detect-corpus.
 
 import (
 	"bytes"
@@ -90,6 +91,11 @@ func TestDetectCorpus(t *testing.T) {
 	}
 	root, _ := filepath.Abs("../..")
 	dir := filepath.Join(root, ".work", "detect-corpus")
+	// DETECT_CORPUS_DIR (scripts/test-pdf-detect.sh --corpus): a folder
+	// holding files whose source refuses the machine.
+	if d := os.Getenv("DETECT_CORPUS_DIR"); d != "" {
+		dir = d
+	}
 	if err := fidelity.Fetch(context.Background(), dir, "../pdfdetect/testdata", entries); err != nil {
 		t.Fatal(err)
 	}

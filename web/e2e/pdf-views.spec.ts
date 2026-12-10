@@ -102,8 +102,10 @@ test('the PDF view, Read and a public link agree on what the file is', async ({ 
   await page.locator('.pdf-panel').getByRole('button', { name: 'Close panel' }).click()
   // The link on page 1 goes to page 5; Back returns.
   await (await toolButton(page, 'Select and fill in')).click()
-  if (isPhone(info)) { await tool(page, 'More'); await page.getByLabel('Page', { exact: true }).fill('1'); await page.keyboard.press('Escape') }
-  else await page.getByLabel('Page', { exact: true }).fill('1')
+  if (isPhone(info)) await tool(page, 'More')
+  await page.getByLabel('Page', { exact: true }).fill('1')
+  await page.getByLabel('Page', { exact: true }).press('Enter')
+  if (isPhone(info)) await page.keyboard.press('Escape')
   const vLink = page.locator('.page[data-page-number="1"] .annotationLayer .linkAnnotation a').first()
   await expect(vLink).toBeAttached({ timeout: 30_000 })
   await (touch(info) ? vLink.tap() : vLink.click())
@@ -189,9 +191,9 @@ test('the PDF view, Read and a public link agree on what the file is', async ({ 
   else if (await rFind.isVisible()) await page.keyboard.press('Escape')
   // The link.
   await page.goto(`/reader/${id}`)
-  await expect(page.locator('.rpdf-page[data-page="1"] .textLayer span').first()).toBeAttached({ timeout: 30_000 })
-  const back = page.locator('.reader-back')
   // (The reader comes back at the page it was left on.)
+  await expect(page.locator('.rpdf-page .textLayer span').first()).toBeAttached({ timeout: 30_000 })
+  const back = page.locator('.reader-back')
   const rLink = page.locator('.rpdf-page[data-page="1"] .rpdf-links a').first()
   if (!(await where.textContent())?.includes('Page 1 of')) {
     await page.getByRole('button', { name: 'Contents', exact: true }).click()

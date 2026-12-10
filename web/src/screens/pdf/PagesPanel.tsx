@@ -5,7 +5,7 @@
 // reverse their order, crop them (a box drawn on a page, or margins),
 // turn their content by any angle, fit them to A4 or Letter, and find
 // the blank pages (picked, for a look before Delete).
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { Button, Dialog, ErrorText, Field, Loading, toast } from '../../ui/ui'
 import { useFileDrop } from '../../lib/filedrop'
 import { DropOverlay } from '../../ui/dropzone'
@@ -27,7 +27,7 @@ const FitForm = lazy(() => import('./tools/Reframe').then((m) => ({ default: m.F
 type PageTool = 'crop' | 'turn' | 'fit'
 
 export default function PagesPanel(props: PanelProps) {
-  const { info, doc, surface, page, apply, onClose } = props
+  const { info, doc, surface, page, onClose } = props
   const job = useJob()
   const [tool, setTool] = useState<PageTool | null>(null)
   const toggle = (t: PageTool) => setTool(tool === t ? null : t)
@@ -52,8 +52,19 @@ export default function PagesPanel(props: PanelProps) {
     }
   }
   const target = sel.length ? sel : [page]
+  // The thumbnails near the panel's view are drawn (Thumb).
+  const list = useRef<HTMLOListElement>(null)
+  const watch = useNear(list)
+  // A page's shape as the viewer lays it out (turned pages included), for
+  // its thumbnail's box before it is drawn.
+  const ratioOf = (p: number) => {
+    const v = surface.viewer.getPageView(p - 1)?.viewport as { width: number; height: number } | undefined
+    return v ? v.width / v.height : 120 / 155
+  }
+  // A page change is one step Undo takes back (the manual: "Undo takes
+  // back each change"), as an edit's is.
   const run = async (ops: Parameters<typeof pdfApi.edit>[2]) => {
-    if (await apply((etag, agreed) => pdfApi.edit(info.id, etag, ops, agreed))) setSel([])
+    if (await props.edit(ops)) setSel([])
   }
   const made = (files: { name: string; path: string }[], what: string) => {
     toast(`${what}: ${files.map((f) => f.name).join(', ')}`)
@@ -148,14 +159,14 @@ export default function PagesPanel(props: PanelProps) {
       <div className="pdf-thumbs-drop" {...zone.area}>
       {zone.over !== null && <DropOverlay text={`Insert after page ${zone.over || Math.max(...target)}`} />}
       {taking && <p className="muted" role="status">Inserting {taking}</p>}
-      <ol className="pdf-thumbs" aria-label="Pages">
+      <ol className="pdf-thumbs" aria-label="Pages" ref={list}>
         {Array.from({ length: n }, (_, i) => i + 1).map((p) => (
           <li key={p} draggable={edit} onDragStart={() => setDragFrom(p)} {...zone.target(String(p))}
             onDragOver={(e) => { e.preventDefault(); zone.target(String(p)).onDragOver(e) }}
             onDrop={(e) => { if (dragFrom !== null) drop(p); else zone.target(String(p)).onDrop(e) }}>
             <button type="button" className={`pdf-thumb${sel.includes(p) ? ' picked' : ''}${p === page ? ' current' : ''}`} aria-pressed={sel.includes(p)}
               aria-label={`Page ${p}`} onClick={(e) => pick(p, e)}>
-              <Thumb doc={doc} page={p} />
+              <Thumb doc={doc} page={p} ratio={ratioOf(p)} watch={watch} />
               <span>{p}</span>
             </button>
           </li>
@@ -175,26 +186,76 @@ export default function PagesPanel(props: PanelProps) {
   )
 }
 
-// Thumb draws one page small, when it scrolls into view.
-function Thumb({ doc, page }: { doc: Doc; page: number }) {
+// Watch tells fn whether el is near the view (true) or far from it, until
+// the function it answers is called.
+type Watch = (el: Element, fn: (near: boolean) => void) => () => void
+
+// useNear makes one observer for a list's thumbnails, its root the panel
+// that scrolls them, so that those within a screen of the view are drawn
+// before they come into it. One for all: a book of 4,500 pages had an
+// observer per thumbnail.
+function useNear(list: RefObject<HTMLElement | null>): Watch {
+  const seen = useRef(new Map<Element, (near: boolean) => void>())
+  const io = useRef<IntersectionObserver | null>(null)
+  useEffect(() => () => io.current?.disconnect(), [])
+  return useCallback((el, fn) => {
+    io.current ??= new IntersectionObserver((es) => { for (const e of es) seen.current.get(e.target)?.(e.isIntersecting) },
+      { root: scrollParent(list.current), rootMargin: '600px 0px' })
+    seen.current.set(el, fn)
+    io.current.observe(el)
+    return () => { seen.current.delete(el); io.current?.unobserve(el) }
+  }, [list])
+}
+
+// scrollParent is the nearest element above el that scrolls (the panel's
+// body, or the phone's sheet), or null for the window.
+function scrollParent(el: HTMLElement | null): HTMLElement | null {
+  for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY
+    if (o === 'auto' || o === 'scroll') return p
+  }
+  return null
+}
+
+// Thumb is one page small: a box of the page's shape, with the page drawn
+// in it while it is near the view. One that goes far out of view gives
+// its pixels back: a book's every thumbnail kept a canvas once seen (4,500
+// of them, 367 MB, after opening Pages on a long book).
+function Thumb({ doc, page, ratio, watch }: { doc: Doc; page: number; ratio: number; watch: Watch }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [near, setNear] = useState(false)
+  useEffect(() => watch(ref.current!, setNear), [watch])
+  return (
+    <div ref={ref} className="pdf-thumb-img" style={{ aspectRatio: String(ratio) }}>
+      {near && <ThumbCanvas doc={doc} page={page} />}
+    </div>
+  )
+}
+
+// ThumbCanvas draws page 120 pixels wide (at the screen's density); its
+// drawing is stopped and its pixels freed when it goes.
+function ThumbCanvas({ doc, page }: { doc: Doc; page: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
-    const c = ref.current
-    if (!c) return
-    let done = false
-    const io = new IntersectionObserver(async ([e]) => {
-      if (!e.isIntersecting || done) return
-      done = true
-      io.disconnect()
-      const p = await doc.getPage(page)
+    const c = ref.current!
+    let task: { cancel: () => void } | null = null
+    let gone = false
+    void doc.getPage(page).then((p) => {
+      if (gone) return
       const base = p.getViewport({ scale: 1 })
       const vp = p.getViewport({ scale: (120 / base.width) * (devicePixelRatio || 1) })
       c.width = vp.width
       c.height = vp.height
-      await p.render({ canvas: c, viewport: vp }).promise
-    }, { rootMargin: '200px' })
-    io.observe(c)
-    return () => io.disconnect()
+      const t = p.render({ canvas: c, viewport: vp })
+      task = t
+      t.promise.catch(() => {})
+    }, () => {})
+    return () => {
+      gone = true
+      task?.cancel()
+      c.width = 0
+      c.height = 0
+    }
   }, [doc, page])
   return <canvas ref={ref} width={120} height={155} />
 }

@@ -10,6 +10,7 @@
 // Screenshots mailrec-*.
 import { expect, test, type Page } from '@playwright/test'
 import { adminPassword, api, isPhone, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
+import { needHearthMail } from './mail'
 
 const jmap = process.env.MAIL_TEST_JMAP_URL ?? ''
 
@@ -38,6 +39,12 @@ async function settled(page: Page) {
 
 test("mailboxes follow Hearth's people: made, linked, checked, renamed", async ({ page, baseURL }, info) => {
   test.skip(!jmap || !process.env.MAIL_TEST_ADMIN_TOKEN, 'needs the throwaway mail server with its API key')
+  // A mailbox linked or made is connected in its person's Mail with a
+  // Hearth app password the mail server checks over the channel; a server
+  // without it refuses that, and the check stops as "unavailable" before
+  // its report counts the mailbox nobody has (GitHub, 2026-12-10:
+  // refused "unavailable", lin "unconnected", notLinked not shown).
+  needHearthMail('linked mailboxes are connected through the channel')
   test.setTimeout(180_000)
   const admin = await api(baseURL!, 'admin', adminPassword())
   const before = (await admin.call('GET', '/admin/mail/provisioning')) as Prov

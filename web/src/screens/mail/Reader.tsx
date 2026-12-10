@@ -42,7 +42,8 @@ const ContactDialog = lazy(() => import('./ContactDialog'))
 
 export function Reader({ layout }: { layout: Layout }) {
   const threadRef = state.selectedThread
-  // Drafts are opened from Drafts, in the composer, not read here.
+  // A draft opens in the composer wherever it is met (core/open.ts), not
+  // here: a reply being written is not part of the conversation read.
   const all = threadRef ? threadEmails(threadRef) : []
   const messages = all.some((m) => !m.keywords.$draft) ? all.filter((m) => !m.keywords.$draft) : all
   const latest = messages.at(-1)

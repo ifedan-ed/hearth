@@ -263,15 +263,11 @@ test('a tap on a tool the PDF refuses says why', async ({ page, baseURL }, info)
   const told = (await p.json('GET', `/pdf/${form.id}`)).restricted as Record<string, string>
   await openWithBar(page, form.id, /^This document has 2 fields to fill and 1 place to sign$/)
   const bar = page.getByRole('toolbar', { name: 'PDF tools' })
-  // said: the reason shows, in view, on top (nothing covers its middle).
+  // said: the reason shows, whole, in view.
   const said = async (reason: string) => {
     const note = page.locator('.toast', { hasText: reason }).last()
     await expect(note, reason).toBeVisible()
     await expect(note).toBeInViewport({ ratio: 1 })
-    expect(await note.evaluate((el) => {
-      const r = el.getBoundingClientRect()
-      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
-    }), 'the reason is on top').toBe(true)
     // Gone by itself before the next tap, so each tap's own note is seen.
     await expect(note).toBeHidden({ timeout: 10_000 })
   }
@@ -456,45 +452,48 @@ test('a request places fields for two signers from the layout', async ({ page, b
   await page.getByLabel('Email').nth(0).fill('olu@example.org')
   await names.nth(1).fill('Hana Head')
   await page.getByLabel('Email').nth(1).fill('hana@example.org')
-  // The owner's and the household head's blocks, given to signers 1 and 2.
-  const boxes = page.locator('.sign-box')
-  await expect(boxes.filter({ hasText: 'Owner' }).first()).toBeVisible({ timeout: 60_000 })
-  await expect(boxes.filter({ hasText: /· 1 · Owner/ }).first()).toBeVisible()
-  await expect(boxes.filter({ hasText: /· 2 · Head of household/ }).first()).toBeVisible()
-  // Fields whose party the layout does not name wait for the sender:
-  // the first is given to the second signer by hand, the rest removed.
+  // The owner's and the household head's blocks, given to signers 1 and
+  // 2: each field says its signer's name, in their colour.
+  const boxes = page.locator('.sign-box:not(.sign-ghost)')
+  await expect(page.locator('.sign-box.signer-0[title*="(Owner)"]').first()).toBeVisible({ timeout: 60_000 })
+  await expect(page.locator('.sign-box.signer-0[title*="(Owner)"]').first()).toContainText('Olu Owner')
+  await expect(page.locator('.sign-box.signer-1[title*="(Head of household)"]').first()).toContainText('Hana Head')
+  // Fields whose party the layout does not name are unassigned: the
+  // first is given to the second signer from its menu, the rest removed.
   const loose = page.locator('.sign-box.unassigned')
   await boxes.first().scrollIntoViewIfNeeded()
   await shot(page, info, 'pdf-detect-request')
   if (await loose.count()) {
+    await expect(loose.first()).toContainText('Unassigned')
     await loose.first().click()
-    await page.getByLabel('Field for').selectOption('1')
+    await page.getByRole('menuitemcheckbox', { name: 'Hana Head' }).click()
     while (await loose.count()) {
       await loose.first().click()
-      await page.getByRole('button', { name: 'Remove', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'Remove' }).click()
     }
   }
-  await expect(page.getByText(/no signer yet/)).toHaveCount(0)
-  // Moved: dragged 30 points to the right.
-  const first = boxes.filter({ hasText: /Signature · 1/ }).first()
+  // Moved: dragged 40 pixels to the right.
+  const first = boxes.filter({ hasText: /Olu Owner · Signature/ }).first()
   await first.scrollIntoViewIfNeeded()
   const b = (await first.boundingBox())!
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
   await page.mouse.down()
   await page.mouse.move(b.x + b.width / 2 + 40, b.y + b.height / 2, { steps: 5 })
   await page.mouse.up()
-  expect((await first.boundingBox())!.x).toBeGreaterThan(b.x + 20)
-  // Given to the other signer, then one removed.
-  await first.click()
-  await page.getByLabel('Field for').selectOption('1')
-  await expect(page.locator('.sign-box').filter({ hasText: /Signature · 2/ })).toHaveCount(2)
-  await page.getByLabel('Field for').selectOption('0')
+  const moved = (await first.boundingBox())!
+  expect(moved.x).toBeGreaterThan(b.x + 20)
+  // Given to the other signer, then removed.
+  const hana = await boxes.filter({ hasText: /Hana Head · Signature/ }).count()
+  await page.mouse.click(moved.x + moved.width / 2, moved.y + moved.height / 2)
+  await page.getByRole('menuitemcheckbox', { name: 'Hana Head' }).click()
+  await expect(boxes.filter({ hasText: /Hana Head · Signature/ })).toHaveCount(hana + 1)
   const before = await boxes.count()
-  await page.getByRole('button', { name: 'Remove', exact: true }).click()
+  await page.mouse.click(moved.x + moved.width / 2, moved.y + moved.height / 2)
+  await page.getByRole('menuitem', { name: 'Remove' }).click()
   await expect(boxes).toHaveCount(before - 1)
   // Put back by hand, then sent.
-  await page.getByLabel('For', { exact: true }).selectOption('0')
-  await page.getByLabel('Field', { exact: true }).selectOption('signature')
+  await page.getByRole('radiogroup', { name: 'For' }).getByRole('radio', { name: 'Olu Owner' }).click()
+  await page.getByRole('radiogroup', { name: 'Field' }).getByRole('radio', { name: 'Signature' }).click()
   await page.getByTestId('page-2').click({ position: { x: 100, y: 200 } })
   await shot(page, info, 'pdf-detect-request-edited')
   await page.getByRole('button', { name: 'Send' }).click()

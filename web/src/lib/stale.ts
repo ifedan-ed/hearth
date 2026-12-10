@@ -41,6 +41,16 @@ export const FRESH = '_fresh'
 // part of the same load, not a failure to show.
 let reloading = false
 
+// leaving: the person is leaving the page (a link to elsewhere, a typed
+// address, a reload). The browser stops the code still being fetched,
+// and each stopped fetch reads as missing code; a load of the page then
+// took the person's own navigation from them (the browser tests,
+// 2026-12-09: a page.goto "interrupted by another navigation to
+// ...?_fresh=1" in WebKit and Chromium, a reload aborted in Firefox).
+// Set as the page is about to go (beforeunload); a press or a key after
+// it means the page stayed (its own question kept it), and clears it.
+let leaving = false
+
 // marked is the page's address with the mark (on) or without it.
 function marked(on: boolean): URL {
   const u = new URL(location.href)
@@ -63,7 +73,8 @@ export function cleanAddress() {
 // load from the first).
 // (now and load are the tests' to give.)
 export function reloadOnce(now = Date.now(), load = () => location.replace(marked(true))): boolean {
-  if (reloading) return true
+  // Leaving: the failure is the leave's, and the page is going anyway.
+  if (reloading || leaving) return true
   try {
     if (!navigator.onLine || now - Number(sessionStorage.getItem(KEY)) < AGAIN) return false
     sessionStorage.setItem(KEY, String(now))
@@ -100,6 +111,10 @@ export function isMissingCode(e: unknown): boolean {
 // that needs the code loads the page when it is opened.
 export function watchCode() {
   window.addEventListener('vite:preloadError', () => { if (!typing()) reloadOnce() })
+  // One handler for the three (the first page's size): about to go, or
+  // a press or a key after it.
+  const leave = (e: Event) => { leaving = e.type === 'beforeunload' }
+  for (const k of ['beforeunload', 'pointerdown', 'keydown']) addEventListener(k, leave, true)
 }
 
 // --- A newer build ---------------------------------------------------
@@ -143,6 +158,11 @@ const typing = () => !!document.activeElement?.matches('input,textarea,[contente
 // build, so this ends with the first page the new build serves.
 // (load is the tests' to give.)
 export function takeNavigation(to: string, load = (to: string) => location.assign(to)): boolean {
+  // Only a path of this site is loaded as a page: location.assign would
+  // follow any address (another site's, javascript:), which the
+  // router's own pushState refuses. "//host" and "/\host" are another
+  // site's, and a browser drops tabs and line ends before it reads one.
+  if (!/^\/(?![/\\])[^\t\n\r]*$/.test(to)) return false
   if (!newer || reloading || typing()) return false
   for (const busy of holds) if (busy()) return false
   reloading = true
@@ -153,6 +173,7 @@ export function takeNavigation(to: string, load = (to: string) => location.assig
 // forTests puts the module back as a page starts with it.
 export function forTests() {
   reloading = false
+  leaving = false
   newer = false
   holds.clear()
 }

@@ -5,15 +5,22 @@
 // and mails the first signers their links.
 //
 // The fields start where the document's analysis found places to sign,
-// date, initial or name (internal/pdfneeds): given to the signers when
-// the layout names as many parties (or has as many signature blocks) as
-// there are signers, otherwise left for the sender to assign. Each can be
-// moved, resized, given to another signer or removed before sending.
+// date, initial or name (internal/pdfneeds), and at the document's own
+// empty signature fields: given to the signers when the layout says
+// whose they are (as many parties or signature blocks as signers; a
+// table's rows one to each signer in order), otherwise unassigned:
+// grey, dashed and labelled so, and not sent. A click on any field opens
+// a menu of the signers, each in their colour, to give it to one; a
+// field shows its signer's name in their colour. Each can be moved
+// (never onto another field), resized or removed before sending. Send
+// waits until every signer has a signature field, and says who has not.
 import { useEffect, useState } from 'react'
 import { useData } from '../../lib/data'
 import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Button, ErrorText, Field, IconButton, Loading, Page, useAction } from '../../ui/ui'
+import { RowMenu } from '../../ui/rowmenu'
+import { Icon, type IconName } from '../../ui/icons'
 import { urls } from '../files/fapi'
 import { PdfPages } from './PdfPages'
 import { PdfPicker } from './Picker'
@@ -33,11 +40,49 @@ export default function NewRequest({ file }: { file: number }) {
   return <Compose file={file} />
 }
 
-// signer is -1 for a field found in the document that nobody has yet;
-// role is the party the layout named for it ("Tenant"); auto: placed from
-// the analysis and not changed since (it follows the number of signers).
-// rules: a text field's rules (RequestRules), sent with the request.
-type Placed = { signer: number; kind: FieldKind; box: Box; label: string; role?: string; auto?: boolean; rules?: Rules }
+// signer is -1 for a field found in the document that nobody has yet
+// (unassigned: drawn grey and dashed, and not sent); role is the party
+// the layout named for it ("Tenant"); auto: placed from the analysis and
+// not changed since (it follows the number of signers). rules: a text
+// field's rules (RequestRules), sent with the request. field: the
+// document's own signature field it stands at, which it replaces.
+type Placed = { signer: number; kind: FieldKind; box: Box; label: string; role?: string; auto?: boolean; rules?: Rules; field?: string }
+
+// overlapping says whether box b shares room with another field on its
+// page (half a point or more each way): fields are never stacked.
+const overlapping = (b: Box, others: Placed[]) =>
+  others.some((o) => o.box.page === b.page && Math.min(b.x + b.w, o.box.x + o.box.w) - Math.max(b.x, o.box.x) > 0.5 && Math.min(b.y + b.h, o.box.y + o.box.h) - Math.max(b.y, o.box.y) > 0.5)
+
+// freed is box b moved clear of the fields it grazes, by the smallest
+// step each time: a field dragged past another that reaches a point or
+// two into its line slides by it, where refusing the move outright
+// held it fast (found by pdf-detect.spec: a signature could not be
+// dragged sideways under a neighbour's name field). A real overlap,
+// more than GRAZE points the shortest way out, is refused (null).
+const GRAZE = 6
+function freed(b: Box, others: Placed[]): Box | null {
+  let out = b
+  for (let n = 0; n < 4; n++) {
+    const o = others.find((x) => overlapping(out, [x]))
+    if (!o) return out
+    const right = o.box.x + o.box.w - out.x, left = out.x + out.w - o.box.x
+    const down = o.box.y + o.box.h - out.y, up = out.y + out.h - o.box.y
+    const m = Math.min(right, left, down, up)
+    if (m > GRAZE) return null
+    out = m === down ? { ...out, y: out.y + down } : m === up ? { ...out, y: out.y - up } : m === right ? { ...out, x: out.x + right } : { ...out, x: out.x - left }
+    if (out.x < 0 || out.y < 0) return null
+  }
+  return overlapping(out, others) ? null : out
+}
+
+// initials are a name's first letters, two at most ("Ada Obi": "AO").
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0].toUpperCase()).join('')
+
+// kindIcon is each kind's mark in a narrow field.
+const kindIcon: Record<FieldKind, IconName> = { signature: 'signature', initials: 'signature', date: 'calendar', name: 'user', text: 'formField' }
+
+// names writes "Ada", "Ada and Bo", "Ada, Bo and Cy".
+const names = (ns: string[]) => (ns.length < 2 ? ns.join('') : `${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`)
 
 function Compose({ file }: { file: number }) {
   const ref = useData(() => fileRef(file), [file])
@@ -51,6 +96,8 @@ function Compose({ file }: { file: number }) {
   const [kind, setKind] = useState<FieldKind>('signature')
   const [found, setFound] = useState<Needs | null>(null)
   const [picked, setPicked] = useState<number | null>(null)
+  // menu: the field whose signer menu is open, and where (the window's pixels).
+  const [menu, setMenu] = useState<{ i: number; at: { x: number; y: number } } | null>(null)
   useUsable(ref.data !== null || ref.error !== null)
   // The document's places, once: an analysis that fails leaves placing by
   // hand, as before.
@@ -66,13 +113,15 @@ function Compose({ file }: { file: number }) {
     setFields(autoFields(found, signers.length).map((f) => ({ ...f, auto: true })))
   }, [found, signers.length])
   const change = (i: number, patch: Partial<Placed>) => setFields(fields.map((f, j) => (j === i ? { ...f, ...patch, auto: false } : f)))
+  const remove = (i: number) => { setFields(fields.filter((_, j) => j !== i)); setPicked(null) }
 
   const label = (i: number) => signerLabel(signers[i], i + 1)
   const send = useAction(async () => {
     const r = await sapi.create({
       fileId: file, ordered, message: message.trim() || undefined, expiresDays: expires, remindDays: remind,
       signers: signers.map(signerBody),
-      fields: fields.map((f) => ({ signer: f.signer, kind: f.kind, box: f.box, label: f.label || undefined, rules: f.kind === 'text' ? f.rules : undefined })),
+      // Unassigned places are suggestions nobody took: they are not sent.
+      fields: fields.filter((f) => f.signer >= 0).map((f) => ({ signer: f.signer, kind: f.kind, box: f.box, label: f.label || undefined, rules: f.kind === 'text' ? f.rules : undefined, field: f.field })),
     })
     navigate(`/pdf/signing/requests/${r.id}`)
   })
@@ -90,27 +139,42 @@ function Compose({ file }: { file: number }) {
     ;[next[i], next[j]] = [next[j], next[i]]
     setSigners(next)
     setFields(fields.map((f) => (f.signer === i ? { ...f, signer: j } : f.signer === j ? { ...f, signer: i } : f)))
+    if (who === i) setWho(j)
+    else if (who === j) setWho(i)
   }
-  const place = (page: number, x: number, y: number, s: { w: number; h: number }) =>
-    setFields([...fields, { signer: who, kind, label: kind === 'text' ? 'Text' : '', box: placeAt(kind, page, x, y, s) }])
-  const missing = signers.findIndex((_, i) => !fields.some((f) => f.signer === i && f.kind === 'signature'))
+  // A press on the page places the chosen kind for the chosen signer,
+  // centred on the press and moved clear of a field it only grazes;
+  // where it would cover another field, nothing is placed (the press
+  // was on or against that field).
+  const place = (page: number, x: number, y: number, s: { w: number; h: number }) => {
+    const box = freed(placeAt(kind, page, x, y, s), fields)
+    if (!box) return
+    setFields([...fields, { signer: who, kind, label: kind === 'text' ? 'Text' : '', box }])
+  }
+  const counts = signers.map((_, i) => fields.filter((f) => f.signer === i).length)
+  const missing = signers.map((_, i) => i).filter((i) => !fields.some((f) => f.signer === i && f.kind === 'signature'))
   const unassigned = fields.filter((f) => f.signer < 0).length
   const sel = picked !== null ? fields[picked] : undefined
   const incomplete = !signers.every(signerComplete)
   const nobody = signers.every((s) => s.placeholder)
+  const colour = (i: number) => (i < 0 ? 'unassigned' : `signer-${i % 6}`)
 
   if (ref.error) return <Page title="Request signatures"><ErrorText error={ref.error} /></Page>
   if (!ref.data) return <Loading />
+  const open = menu !== null ? fields[menu.i] : undefined
   return (
     <Page title={`Request signatures: ${ref.data.name}`}>
-      <div className="sign-work">
+      <div className="sign-work sign-compose">
         <aside className="sign-panel stack" aria-label="Request">
           <h2>Signers</h2>
           <ol className="sign-signer-edit">
             {signers.map((s, i) => (
-              <li key={i} className={`signer-${i % 6}`}>
+              <li key={i} className={colour(i)}>
                 <div className="row between">
-                  <strong>{i + 1}.</strong>
+                  <span className="sign-signer-head">
+                    <strong>{i + 1}.</strong>
+                    <span className="sign-count" data-testid={`fields-of-${i + 1}`}>{counts[i] === 1 ? '1 field' : `${counts[i]} fields`}</span>
+                  </span>
                   <span className="row">
                     {ordered && <IconButton icon="arrowUp" label="Earlier" disabled={i === 0} onClick={() => move(i, -1)} />}
                     {ordered && <IconButton icon="arrowDown" label="Later" disabled={i === signers.length - 1} onClick={() => move(i, 1)} />}
@@ -128,46 +192,88 @@ function Compose({ file }: { file: number }) {
             <Field label="Closes after (days)" type="number" min={0} max={365} value={expires} onChange={(e) => setExpires(Number(e.target.value))} />
             <Field label="Remind every (days)" type="number" min={0} max={60} value={remind} onChange={(e) => setRemind(Number(e.target.value))} />
           </div>
-          <h2>Fields</h2>
-          <div className="field-pair">
-            <label className="field"><span>For</span>
-              <select aria-label="For" value={who} onChange={(e) => setWho(Number(e.target.value))}>{signers.map((_, i) => <option key={i} value={i}>{i + 1}. {label(i)}</option>)}</select>
-            </label>
-            <label className="field"><span>Field</span>
-              <select aria-label="Field" value={kind} onChange={(e) => setKind(e.target.value as FieldKind)}>{(Object.keys(fieldWords) as FieldKind[]).map((k) => <option key={k} value={k}>{fieldWords[k]}</option>)}</select>
-            </label>
-          </div>
-          <p className="muted">{fields.length} placed.</p>
-          {sel && picked !== null && (
-            <PickedField kind={sel.kind} role={sel.role} label={sel.label} rules={sel.rules} pick={picked}
-              onChange={(patch) => change(picked, patch)}
-              onRemove={() => { setFields(fields.filter((_, j) => j !== picked)); setPicked(null) }}
-              who={
-                <select aria-label="Field for" value={sel.signer} onChange={(e) => change(picked, { signer: Number(e.target.value) })}>
-                  {sel.signer < 0 && <option value={-1}>Choose a signer</option>}
-                  {signers.map((_, i) => <option key={i} value={i}>{i + 1}. {label(i)}</option>)}
-                </select>
-              } />
-          )}
-          {unassigned > 0 && <p className="muted">{unassigned === 1 ? '1 field has' : `${unassigned} fields have`} no signer yet.</p>}
-          {missing >= 0 && <p className="muted">{label(missing)} still needs a signature field.</p>}
           {nobody && <p className="muted">Name at least one signer.</p>}
-          <ErrorText error={send.error} />
-          <Button kind="primary" busy={send.busy} disabled={missing >= 0 || incomplete || nobody || unassigned > 0} onClick={() => void send.run()}>Send</Button>
         </aside>
-        {/* The chosen kind's ghost shows where a press puts it: no sentence says so. */}
+        {/* The fields' bar, over the document and kept in view (on a
+            phone at the top or the foot of the window, whichever way
+            the page scrolls): the person and the kind a press places,
+            the screen's one line of instruction (Maintainer, 2026-12-10:
+            how to add a field was not to be found), who still needs a
+            signature field, what happens to unassigned boxes, and Send. */}
+        <div className="sign-bar" data-surface="toolbar" role="toolbar" aria-label="Fields">
+          <p className="sign-hint">Pick a person and a field, then click on the page. Click a box to choose who signs it.</p>
+          <div className="sign-bar-row">
+            <div className="sign-who" role="radiogroup" aria-label="For">
+              {signers.map((_, i) => (
+                <button key={i} type="button" role="radio" aria-checked={who === i} className={`sign-who-chip ${colour(i)}`} onClick={() => setWho(i)}>
+                  <span className="sign-dot" aria-hidden />{label(i)}
+                </button>
+              ))}
+            </div>
+            <div className="segmented sign-kinds" role="radiogroup" aria-label="Field">
+              {(Object.keys(fieldWords) as FieldKind[]).map((k) => (
+                <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}>{fieldWords[k]}</button>
+              ))}
+            </div>
+          </div>
+          {sel && picked !== null && sel.kind === 'text' && (
+            <PickedField kind={sel.kind} role={sel.role} label={sel.label} rules={sel.rules} pick={picked}
+              onChange={(patch) => change(picked, patch)} onRemove={() => remove(picked)} />
+          )}
+          <ErrorText error={send.error} />
+          <div className="sign-bar-row sign-bar-foot">
+            <div className="sign-bar-state" role="status">
+              {missing.length > 0 && <span className="sign-missing">{names(missing.map(label))} {missing.length === 1 ? 'still needs' : 'still need'} a signature field.</span>}
+              {unassigned > 0 && <span className="sign-left-out">{unassigned === 1 ? '1 unassigned box is left out.' : `${unassigned} unassigned boxes are left out.`}</span>}
+            </div>
+            <Button kind="primary" busy={send.busy} disabled={missing.length > 0 || incomplete || nobody} onClick={() => void send.run()}>Send</Button>
+          </div>
+        </div>
+        {/* The chosen kind's ghost, in the chosen signer's colour, shows
+            where a press puts it and whose it is. */}
         <PdfPages url={urls.content(ref.data.path)} placing onPlace={place}
-          ghost={{ w: fieldSize[kind][0], h: fieldSize[kind][1], children: <span>{fieldWords[kind]}</span> }}
-          placed={fields.map((f, i) => ({
-            key: String(i), box: f.box, className: (f.signer < 0 ? 'unassigned' : `signer-${f.signer % 6}`) + (picked === i ? ' picked' : ''),
-            title: f.signer < 0 ? `${fieldWords[f.kind]}, no signer yet` : `${fieldWords[f.kind]} for ${label(f.signer)}`,
-            onMove: (b) => change(i, { box: b }), onSelect: () => setPicked(i),
-            children: <>
-              <span>{fieldWords[f.kind]} · {f.signer < 0 ? '?' : f.signer + 1}{f.role ? ` · ${f.role}` : ''}</span>
-              <button className="sign-box-x" aria-label={`Remove ${fieldWords[f.kind]} for ${f.signer < 0 ? 'nobody' : label(f.signer)}`} onClick={() => { setFields(fields.filter((_, j) => j !== i)); setPicked(null) }}>×</button>
-            </>,
-          }))} />
+          ghost={{ w: fieldSize[kind][0], h: fieldSize[kind][1], className: colour(who), children: <span className="sign-box-text">{label(who)} · {fieldWords[kind]}</span> }}
+          placed={fields.map((f, i) => {
+            const whose = f.signer < 0 ? 'Unassigned' : label(f.signer)
+            return {
+              key: String(i), box: f.box, className: colour(f.signer) + (picked === i ? ' picked' : ''),
+              label: `${whose} · ${fieldWords[f.kind]}${f.role ? ` (${f.role})` : ''}`,
+              // Dragged, a field keeps clear of the others: it stays where
+              // it last fitted until the pointer reaches free room.
+              // (Resized, w or h changed, it is held to the room it has.)
+              onMove: (b: Box) => {
+                const rest = fields.filter((_, j) => j !== i)
+                const to = b.w !== f.box.w || b.h !== f.box.h ? (overlapping(b, rest) ? null : b) : freed(b, rest)
+                if (to) change(i, { box: to })
+              },
+              onSelect: (at: { x: number; y: number }) => { setPicked(i); setMenu({ i, at }) },
+              children: <>
+                {/* The whole label where the box has room for it; in a
+                    narrow one the signer's initials and the kind's icon
+                    (an unassigned one shows nothing: its outline says
+                    it). Which one shows is the box's own width
+                    (signing.css, container queries). */}
+                <span className="sign-box-text sign-box-full" aria-hidden>{whose} · {fieldWords[f.kind]}</span>
+                <span className="sign-box-short" aria-hidden>
+                  {f.signer >= 0 && <><b>{initials(whose)}</b><Icon name={kindIcon[f.kind]} size={12} /></>}
+                </span>
+                <button className="sign-box-x" aria-label={`Remove ${fieldWords[f.kind]} for ${f.signer < 0 ? 'nobody' : whose}`} onClick={() => remove(i)}>×</button>
+              </>,
+            }
+          })} />
       </div>
+      {menu && open && (
+        // The signers' colours in this menu are drawn by signing.css from
+        // the rows' order (the shared RowMenu stays as it is, and small).
+        <div className="sign-menu">
+          <RowMenu at={menu.at} close={() => setMenu(null)} actions={[
+            ...signers.map((_, i) => ({ label: label(i), checked: open.signer === i, run: () => { change(menu.i, { signer: i }); setWho(i) } })),
+            { label: 'Unassigned', checked: open.signer < 0, run: () => change(menu.i, { signer: -1 }) },
+            'sep',
+            { label: 'Remove', icon: 'trash', danger: true, run: () => remove(menu.i) },
+          ]} />
+        </div>
+      )}
     </Page>
   )
 }

@@ -222,13 +222,6 @@ export function makeTickForm(): Buffer {
   objs[3] = `<< /Fields [${fields.map(ref).join(' ')}] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 5 0 R /ZaDb 6 0 R >> >> >>`
   objs[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'
   objs[5] = '<< /Type /Font /Subtype /Type1 /BaseFont /ZapfDingbats >>'
-  for (const l of links) {
-    const t = l.to
-    const go = 'page' in t ? `/Dest ${at(t.page)}` : 'name' in t ? (t.goto ? `/A << /S /GoTo /D (${esc(t.name)}) >>` : `/Dest (${esc(t.name)})`)
-      : 'url' in t ? `/A << /S /URI /URI (${esc(t.url)}) >>` : `/A << /S /Named /N /${t.action} >>`
-    objs.push(`<< /Type /Annot /Subtype /Link /Rect [${l.rect.join(' ')}] /Border [0 0 0] ${go} >>`)
-  }
-  if (names.length) objs.push(`<< /Names [${names.map(([n, p]) => `(${esc(n)}) ${at(p)}`).join(' ')}] >>`)
   let out = '%PDF-1.7\n'
   const offsets: number[] = []
   objs.forEach((o, i) => {

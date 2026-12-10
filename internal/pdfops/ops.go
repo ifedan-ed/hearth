@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image/png"
 	"io"
@@ -42,10 +43,14 @@ type PDFDoc struct {
 // PDFUndo names the version before an edit by what it was: the first
 // Length bytes of the edited file, whose SHA-256 is Hash. An incremental
 // update only appends, so the older version is exactly that prefix and
-// undoing writes it back byte for byte.
+// undoing writes it back byte for byte. An edit written in full names
+// instead the kept version (files' versions) that holds those bytes.
 type PDFUndo struct {
 	Length int64  `json:"length"`
 	Hash   string `json:"hash" maxLength:"64"`
+	// Version, for a change written in full, is the id of the file's kept
+	// version with the bytes before it.
+	Version int64 `json:"version,omitempty"`
 }
 
 func (s *Service) doc(ctx context.Context, u files.User, n files.Node) PDFDoc {
@@ -139,10 +144,20 @@ func (s *Service) Open(ctx context.Context, u files.User, id int64) (PDFInfo, er
 
 // Save stores content the browser made (pdf.js writes annotations,
 // comments and form values into the file) as the PDF's new version.
-func (s *Service) Save(ctx context.Context, u files.User, id int64, etag string, body io.Reader) (PDFDoc, error) {
+//
+// appendAt, when not 0, says body is only what the browser added after
+// the file's present bytes: pdf.js saves as an incremental update (the
+// file as it was, then the changed objects), so a highlight on a 60 MB
+// book sends a few kilobytes, not the book again. appendAt must be the
+// file's present size (the version the page has, etag). Such a save is
+// an undoable step like an Edit's: its Undo is that prefix.
+func (s *Service) Save(ctx context.Context, u files.User, id int64, etag string, appendAt int64, body io.Reader) (PDFDoc, error) {
 	n, err := s.editable(ctx, u, id, etag)
 	if err != nil {
 		return PDFDoc{}, err
+	}
+	if appendAt != 0 {
+		return s.saveAppended(ctx, u, n, appendAt, body)
 	}
 	// Only a PDF replaces a PDF: the first bytes say so.
 	head := make([]byte, 5)
@@ -155,6 +170,42 @@ func (s *Service) Save(ctx context.Context, u files.User, id int64, etag string,
 		return PDFDoc{}, err
 	}
 	return s.doc(ctx, u, out), nil
+}
+
+// ErrAppendAt refuses an appended save made from other bytes than the
+// file's present ones.
+var ErrAppendAt = fault.Conflict("file_changed", "The file changed meanwhile: open it again to save.")
+
+// saveAppended writes n's present bytes and then body (Save's appendAt)
+// as n's next version, hashing the present bytes on the way for the undo.
+func (s *Service) saveAppended(ctx context.Context, u files.User, n files.Node, appendAt int64, body io.Reader) (PDFDoc, error) {
+	if appendAt != n.Size {
+		return PDFDoc{}, ErrAppendAt
+	}
+	tail, err := io.ReadAll(io.LimitReader(body, MaxInput-n.Size+1))
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	if len(tail) == 0 {
+		return PDFDoc{}, ErrNoChange
+	}
+	if int64(len(tail)) > MaxInput-n.Size {
+		return PDFDoc{}, ErrTooLarge
+	}
+	r, _, err := s.files.Read(ctx, u, n.Path, 0, -1)
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	defer r.Close()
+	h := sha256.New()
+	head := io.TeeReader(io.LimitReader(r, n.Size), h)
+	out, _, err := s.files.Write(ctx, u, n.Path, io.MultiReader(head, bytes.NewReader(tail)), n.Size+int64(len(tail)), files.WriteOptions{IfMatch: n.ETag})
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	d := s.doc(ctx, u, out)
+	d.Undo = &PDFUndo{Length: n.Size, Hash: hex.EncodeToString(h.Sum(nil))}
+	return d, nil
 }
 
 // Op is one change in an Edit: pages, text, pictures, form fields.
@@ -359,13 +410,35 @@ func (s *Service) Edit(ctx context.Context, u files.User, id int64, etag string,
 			return PDFDoc{}, err
 		}
 	}
-	undo, err := undoOf(j, "in.pdf", "out.pdf")
+	return s.keepStep(ctx, u, j, n)
+}
+
+// keepStep stores the job's out.pdf, made from in.pdf (n's content), as
+// n's next version and answers it with the way back (Undo):
+//
+//   - an incremental update (out begins with in byte for byte) goes back
+//     to that prefix;
+//   - a file the engine had to write in full (deleted pages, flattened
+//     or cleaned files) goes back to the version the write kept of in,
+//     named by its id, while it is kept (files' version thinning may
+//     drop it, and the undo is then refused in words);
+//   - out the same as in (a flatten with nothing to flatten) is no
+//     change: nothing is written, and the version stays as it was, so
+//     the screen's undo steps stay as they were.
+func (s *Service) keepStep(ctx context.Context, u files.User, j *pdfengine.Job, n files.Node) (PDFDoc, error) {
+	undo, same, err := undoOf(j, "in.pdf", "out.pdf")
 	if err != nil {
 		return PDFDoc{}, err
+	}
+	if same {
+		return s.doc(ctx, u, n), nil
 	}
 	out, err := s.writeBack(ctx, u, j, "out.pdf", n)
 	if err != nil {
 		return PDFDoc{}, err
+	}
+	if undo == nil {
+		undo = s.keptBefore(ctx, u, j, out)
 	}
 	d := s.doc(ctx, u, out)
 	d.Undo = undo
@@ -374,23 +447,52 @@ func (s *Service) Edit(ctx context.Context, u files.User, id int64, etag string,
 
 // undoOf is the way back from the edit that turned the job's file in
 // into out: in's length and hash when out begins with in byte for byte
-// (an incremental update), else nil.
-func undoOf(j *pdfengine.Job, in, out string) (*PDFUndo, error) {
+// (an incremental update), else nil; same when out is in, unchanged.
+func undoOf(j *pdfengine.Job, in, out string) (*PDFUndo, bool, error) {
 	before, err := j.ReadFile(in)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	f, err := j.Open(out)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer f.Close()
 	head := make([]byte, len(before))
 	if _, err := io.ReadFull(f, head); err != nil || !bytes.Equal(head, before) {
-		return nil, nil
+		return nil, false, nil
+	}
+	// Nothing after the prefix: the file did not change.
+	if k, _ := f.Read(make([]byte, 1)); k == 0 {
+		return nil, true, nil
 	}
 	sum := sha256.Sum256(before)
-	return &PDFUndo{Length: int64(len(before)), Hash: hex.EncodeToString(sum[:])}, nil
+	return &PDFUndo{Length: int64(len(before)), Hash: hex.EncodeToString(sum[:])}, false, nil
+}
+
+// keptBefore is the way back from a change written in full: the version
+// of n's path the write kept of the content before it (the newest one of
+// that size whose bytes hash as in.pdf), or nil when none was kept (a
+// storage without versions).
+func (s *Service) keptBefore(ctx context.Context, u files.User, j *pdfengine.Job, out files.Node) *PDFUndo {
+	before, err := j.ReadFile("in.pdf")
+	if err != nil {
+		return nil
+	}
+	vs, err := s.files.Versions(ctx, u, out.Path)
+	if err != nil {
+		return nil
+	}
+	sum := sha256.Sum256(before)
+	for _, v := range vs {
+		if v.Size != int64(len(before)) {
+			continue
+		}
+		// The newest of that size is the one this write kept; its bytes
+		// are checked again when it is asked for (Undo).
+		return &PDFUndo{Length: v.Size, Hash: hex.EncodeToString(sum[:]), Version: v.ID}
+	}
+	return nil
 }
 
 // ErrNoUndo refuses an undo whose version is no longer the start of the
@@ -407,14 +509,23 @@ func (s *Service) Undo(ctx context.Context, u files.User, id int64, etag string,
 	if err != nil {
 		return PDFDoc{}, err
 	}
-	if back.Length <= 0 || back.Length >= n.Size {
+	if back.Length <= 0 || (back.Version == 0 && back.Length >= n.Size) {
 		return PDFDoc{}, ErrNoUndo
 	}
-	r, _, err := s.files.Read(ctx, u, n.Path, 0, back.Length)
-	if err != nil {
+	var r io.ReadCloser
+	if back.Version != 0 {
+		// A change written in full: the version kept of the file before it.
+		_, _, vr, err := s.files.ReadVersion(ctx, u, n.Path, back.Version)
+		if errors.Is(err, files.ErrNotFound) {
+			return PDFDoc{}, ErrNoUndo
+		} else if err != nil {
+			return PDFDoc{}, err
+		}
+		r = vr
+	} else if r, _, err = s.files.Read(ctx, u, n.Path, 0, back.Length); err != nil {
 		return PDFDoc{}, err
 	}
-	data, err := io.ReadAll(io.LimitReader(r, back.Length))
+	data, err := io.ReadAll(io.LimitReader(r, back.Length+1))
 	r.Close()
 	if err != nil {
 		return PDFDoc{}, err

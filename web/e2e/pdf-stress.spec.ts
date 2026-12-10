@@ -41,13 +41,32 @@ const overlap = (a: Box, b: Box) => {
 // line is the text-layer line of page n that holds words.
 const line = (page: Page, n: number, words: string) => page.locator(`.page[data-page-number="${n}"] .textLayer span`, { hasText: words }).first()
 
-// selectLine drags across the middle of a line of text, along the way it
-// runs on screen (down or up a turned page), and answers the line's box.
-async function selectLine(page: Page, n: number, words: string) {
+// showLine brings page n into view (pdf.js makes a page's text layer only
+// near the view) and answers its line that holds words, once it is there.
+async function showLine(page: Page, n: number, words: string) {
+  await page.locator(`.page[data-page-number="${n}"]`).scrollIntoViewIfNeeded()
   const span = line(page, n, words)
   await expect(span).toBeAttached({ timeout: 30_000 })
   await span.scrollIntoViewIfNeeded()
+  return span
+}
+
+// selectLine drags across the middle of a line of text, along the way it
+// runs on screen (down or up a turned page), and answers the line's box.
+// On a touch screen the words are selected as a long press and the
+// handles leave them (a mouse drag selects nothing there): the selection
+// is set, which Highlight takes as its own.
+async function selectLine(page: Page, n: number, words: string, touch: boolean) {
+  const span = await showLine(page, n, words)
   const b = (await span.boundingBox())!
+  if (touch) {
+    await span.evaluate((el) => {
+      const t = el.firstChild!
+      const len = (t.textContent ?? '').length
+      document.getSelection()!.setBaseAndExtent(t, Math.floor(len * 0.1), t, Math.floor(len * 0.9))
+    })
+    return b
+  }
   const along = b.width >= b.height
   const from = along ? { x: b.x + b.width * 0.1, y: b.y + b.height / 2 } : { x: b.x + b.width / 2, y: b.y + b.height * 0.1 }
   const to = along ? { x: b.x + b.width * 0.9, y: b.y + b.height / 2 } : { x: b.x + b.width / 2, y: b.y + b.height * 0.9 }
@@ -70,6 +89,25 @@ async function saved(page: Page, s: { json: (m: string, p: string) => Promise<{ 
   await expect(save).toBeDisabled()
 }
 
+// inked says whether there are dark pixels in a box of page n (fractions
+// of its size) on screen: a drawing there, on paper that is blank.
+async function inked(page: Page, n: number, from: [number, number], to: [number, number]) {
+  const p = (await page.locator(`.page[data-page-number="${n}"]`).boundingBox())!
+  const clip = { x: p.x + p.width * from[0], y: p.y + p.height * from[1], width: p.width * (to[0] - from[0]), height: p.height * (to[1] - from[1]) }
+  const png = await page.screenshot({ clip })
+  return page.evaluate(async (b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+    const bm = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+    const c = new OffscreenCanvas(bm.width, bm.height)
+    const g = c.getContext('2d')!
+    g.drawImage(bm, 0, 0)
+    const d = g.getImageData(0, 0, bm.width, bm.height).data
+    let dark = 0
+    for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 300) dark++
+    return dark > 20
+  }, png.toString('base64'))
+}
+
 let policy: string[] = []
 test.beforeEach(({ page }) => {
   policy = watchPolicy(page)
@@ -87,7 +125,7 @@ test('marks land where they are made on pages of every turn and size, and are sa
   await tool(page, 'Highlight')
   const words = ['Upright, line 3', 'Quarter turn, line 3', 'Upside down, line 3', 'Three quarters, line 3']
   for (let n = 1; n <= 4; n++) {
-    await selectLine(page, n, words[n - 1])
+    await selectLine(page, n, words[n - 1], isPhone(info))
     await expect(page.locator(`.page[data-page-number="${n}"] .annotationEditorLayer .highlightEditor`), `a highlight on page ${n}`).toHaveCount(1)
   }
   await shot(page, info, 'pdf-stress-1-highlights')
@@ -99,9 +137,7 @@ test('marks land where they are made on pages of every turn and size, and are sa
   // Drawn again from the file, each lies on its line.
   await tool(page, 'Select and fill in')
   for (let n = 1; n <= 4; n++) {
-    const span = line(page, n, words[n - 1])
-    await expect(span).toBeAttached({ timeout: 30_000 })
-    await span.scrollIntoViewIfNeeded()
+    const span = await showLine(page, n, words[n - 1])
     const mark = page.locator(`.page[data-page-number="${n}"] .annotationLayer .highlightAnnotation`).first()
     await expect(mark, `page ${n}'s highlight is drawn from the file`).toBeAttached({ timeout: 30_000 })
     const [a, b] = [(await span.boundingBox())!, (await mark.boundingBox())!]
@@ -144,7 +180,7 @@ test('a highlight not yet saved is kept when the server changes the file', async
   const id = await s.upload('/kept.pdf', makePdf(sheets))
   await open(page, id)
   await tool(page, 'Highlight')
-  await selectLine(page, 1, 'Upright, line 5')
+  await selectLine(page, 1, 'Upright, line 5', isPhone(info))
   await expect(page.locator('.page[data-page-number="1"] .annotationEditorLayer .highlightEditor')).toHaveCount(1)
   // A comment: the server writes it and the file is drawn anew.
   await tool(page, 'Comment')
@@ -167,7 +203,10 @@ test('Undo takes back the last thing done: a drawing before the comment made bef
   const id = await s.upload('/undo.pdf', makePdf(sheets))
   await open(page, id)
   const notes = page.locator('.page[data-page-number="1"] .annotationLayer .textAnnotation')
-  const drawings = page.locator('.page[data-page-number="1"] .annotationEditorLayer .inkEditor')
+  // The drawing, on the paper below the page's lines (pdf.js keeps the
+  // strokes of a drawing under way in its own layer until the tool is
+  // left: no editor of its own to count).
+  const drawn = () => inked(page, 1, [0.32, 0.6], [0.58, 0.7])
   const undo = () => tool(page, 'Undo')
 
   await tool(page, 'Comment')
@@ -179,20 +218,20 @@ test('Undo takes back the last thing done: a drawing before the comment made bef
   // Then a drawing, not saved. The keys take it back, and only it.
   await tool(page, 'Draw')
   await drag(page, 1, [0.3, 0.6], [0.6, 0.7])
-  await expect(drawings).toHaveCount(1)
+  await expect.poll(drawn, { message: 'the drawing is there' }).toBe(true)
   if (!isPhone(info)) {
     await page.keyboard.press('Control+z')
-    await expect(drawings).toHaveCount(0)
+    await expect.poll(drawn, { message: 'Ctrl+Z took the drawing back' }).toBe(false)
     // The comment was not taken back with it (the server's undo would
     // draw the file anew without it).
     await page.waitForTimeout(1500)
     expect((await s.raw('/undo.pdf')).toString('latin1').match(/\/Subtype\s*\/Text\b/g)?.length ?? 0, 'the comment stays').toBe(1)
     await drag(page, 1, [0.3, 0.6], [0.6, 0.7])
-    await expect(drawings).toHaveCount(1)
+    await expect.poll(drawn).toBe(true)
   }
   // The toolbar's Undo: the drawing first, then the comment.
   await undo()
-  await expect(drawings).toHaveCount(0)
+  await expect.poll(drawn, { message: 'Undo took the drawing back' }).toBe(false)
   expect((await s.raw('/undo.pdf')).toString('latin1').match(/\/Subtype\s*\/Text\b/g)?.length ?? 0, 'the comment stays').toBe(1)
   await undo()
   await expect.poll(async () => (await s.raw('/undo.pdf')).toString('latin1').match(/\/Subtype\s*\/Text\b/g)?.length ?? 0, { timeout: 30_000 }).toBe(0)
@@ -216,7 +255,19 @@ test('Undo takes back a page turned in Pages', async ({ page, baseURL }, info) =
   await panel.getByRole('button', { name: 'Right', exact: true }).click()
   await expect.poll(async () => (await s.json('GET', `/pdf/${id}`)).etag, { timeout: 30_000 }).not.toBe(was)
   expect((await s.raw('/pages.pdf')).equals(pdf), 'the page was turned').toBe(false)
+  // Undo is in the row on a computer, under More on a phone.
   await tool(page, 'Undo')
   await expect.poll(async () => (await s.raw('/pages.pdf')).equals(pdf), { timeout: 30_000, message: 'Undo gives back the file as it was' }).toBe(true)
   await shot(page, info, 'pdf-stress-6-page-undone')
+  // Deleting a page (the file written in full) is undone too.
+  await panel.getByRole('button', { name: 'Page 2', exact: true }).click()
+  const was2 = (await s.json('GET', `/pdf/${id}`)).etag
+  await panel.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect.poll(async () => (await s.json('GET', `/pdf/${id}`)).etag, { timeout: 30_000 }).not.toBe(was2)
+  expect(((await s.json('GET', `/pdf/${id}`)) as unknown as { pages: number }).pages).toBe(3)
+  await tool(page, 'Undo')
+  await expect.poll(async () => (await s.raw('/pages.pdf')).equals(pdf), { timeout: 30_000, message: 'Undo gives back the deleted page' }).toBe(true)
+  // And Redo deletes it again.
+  await tool(page, 'Redo')
+  await expect.poll(async () => ((await s.json('GET', `/pdf/${id}`)) as unknown as { pages: number }).pages, { timeout: 30_000 }).toBe(3)
 })

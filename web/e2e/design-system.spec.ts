@@ -31,6 +31,8 @@ test('the catalogue draws every shared component', async ({ page }, info) => {
   for (const group of ['Colour', 'Type', 'Corners and elevation', 'Buttons', 'Fields', 'Choices', 'Tabs', 'Badges, avatars, chips', 'Menus, dialogs, toasts', 'Tooltips', 'Lists and cards']) {
     await expect(page.getByRole('region', { name: group })).toBeVisible()
   }
+  // The outline tree is loaded apart: audited only once it is drawn.
+  await expect(page.getByRole('region', { name: 'Outline tree' }).getByRole('tree', { name: 'Contents' })).toBeVisible()
   // Every colour token resolves to a colour in both schemes.
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme })

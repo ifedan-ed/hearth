@@ -128,9 +128,21 @@ func TestPDFStress(t *testing.T) {
 			if ch.keeps {
 				wordsBefore = wordsOf(id)
 			}
+			etagBefore := etagOf(id)
 			r := edit(id, agreed, ch.ops...)
+			if refusedRightly(ch.name, r) {
+				continue
+			}
 			if r.status != 200 {
 				faults = append(faults, fmt.Sprintf("%s: %d %s", ch.name, r.status, r.raw))
+				continue
+			}
+			// The same version back: nothing to do on this file (a flatten
+			// with nothing to flatten), and nothing written.
+			if r.body["etag"] == etagBefore {
+				if sum(p) != before {
+					faults = append(faults, fmt.Sprintf("%s: unchanged, yet the file changed", ch.name))
+				}
 				continue
 			}
 			if got := pagesOf(id); got != was+ch.pages {
@@ -147,7 +159,7 @@ func TestPDFStress(t *testing.T) {
 			}
 			undo, ok := r.body["undo"].(map[string]any)
 			if !ok {
-				t.Logf("%s on %s: saved in full, no undo offered", ch.name, p)
+				faults = append(faults, fmt.Sprintf("%s: no undo offered", ch.name))
 				// Put back by hand, so the next change starts from the same file.
 				write(p, bytesBefore)
 				continue
@@ -232,7 +244,7 @@ func TestPDFStress(t *testing.T) {
 				}
 				continue
 			}
-			if r.status != 409 || r.code() != "breaks_signatures" {
+			if (r.status != 409 || r.code() != "breaks_signatures") && !refusedRightly(ch.name, r) {
 				t.Errorf("%s on a signed file without the yes: %d %s", ch.name, r.status, r.raw)
 			}
 			if r.status != 200 && sum("/signed.pdf") != before {
@@ -419,13 +431,51 @@ func TestPDFStress(t *testing.T) {
 		}
 	})
 
+	// What the browser saves is an incremental update (pdf.js adds its
+	// objects after the file's bytes), sent as only what it added: the
+	// file becomes its bytes and those, and Undo gives back the bytes
+	// before. Made from other bytes than the file's present ones, it is
+	// refused and nothing is written.
+	t.Run("a save of only what the browser added", func(t *testing.T) {
+		id := write("/appended.pdf", mixed)
+		tail := []byte("\n% what the browser added\n")
+		put := func(at int) (int, []byte) {
+			res, b := c.raw("PUT", fmt.Sprintf("/api/v1/pdf/%d/content?etag=%s&append=%d", id, q(etagOf(id)), at), bytes.NewReader(tail), nil)
+			return res.StatusCode, b
+		}
+		if st, b := put(len(mixed) - 1); st != 409 {
+			t.Fatalf("appended at the wrong length: %d %s", st, b)
+		}
+		if !bytes.Equal(e.readFile(fu, "/appended.pdf"), mixed) {
+			t.Fatal("a refused save changed the file")
+		}
+		st, b := put(len(mixed))
+		if st != 200 {
+			t.Fatalf("appended save: %d %s", st, b)
+		}
+		if got := e.readFile(fu, "/appended.pdf"); !bytes.Equal(got, append(append([]byte{}, mixed...), tail...)) {
+			t.Fatalf("saved %d bytes, want the file and what was added", len(got))
+		}
+		var saved struct {
+			ETag string         `json:"etag"`
+			Undo map[string]any `json:"undo"`
+		}
+		if err := json.Unmarshal(b, &saved); err != nil || saved.Undo == nil {
+			t.Fatalf("no undo with the save: %s", b)
+		}
+		must(t, c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/undo", id), map[string]any{"etag": saved.ETag, "undo": saved.Undo}), 200)
+		if !bytes.Equal(e.readFile(fu, "/appended.pdf"), mixed) {
+			t.Fatal("undo of the save did not give back the bytes before")
+		}
+	})
+
 	t.Run("a 300 MB file", func(t *testing.T) {
 		if testing.Short() {
 			t.Skip("300 MB: not with -short")
 		}
 		var b bytes.Buffer
 		// 600 pages, each with a picture of half a megabyte.
-		if _, err := testpdf.WriteBook(&b, 600, 100, map[int]string{599: "A pangolin near the end."}, 500_000); err != nil {
+		if _, err := testpdf.WriteBook(&b, 600, 100, map[int]string{599: "A pangolin near the end."}, 530_000); err != nil {
 			t.Fatal(err)
 		}
 		if b.Len() < 290<<20 {
@@ -455,4 +505,17 @@ func TestPDFStress(t *testing.T) {
 			}
 		}
 	})
+}
+
+// refusedRightly says whether a change was refused in words for a reason
+// that is the file's, not a fault: Remove hidden information with
+// nothing of that kind in the file, or on a signed file (the engine
+// rewrites the whole file for it, which no signature survives, so it is
+// refused even when the person agreed to break them).
+func refusedRightly(name string, r resp) bool {
+	if name != "remove" || r.status != 422 {
+		return false
+	}
+	msg := string(r.raw)
+	return strings.Contains(msg, "nothing to remove") || strings.Contains(msg, "isn't possible in a signed document")
 }
