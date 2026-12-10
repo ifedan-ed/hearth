@@ -128,7 +128,10 @@ export default defineConfig({
     // pointer and focus events come in another order than in Chromium.
     // And the search's states (search-states.spec.ts): the page that
     // went blank on 2026-12-06 was Firefox's.
-    { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms|office-addins-close|office-address-change|office-paste|search-states)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    // And a draft found by a search (mail-draft-search.spec.ts): met in
+    // Firefox on 2026-12-10. (The iphone project above has it by its
+    // name's end, "search".)
+    { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms|office-addins-close|office-address-change|office-paste|search-states|mail-draft-search)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
     // Kerberos sign-in in the real browsers (kerberos-real.spec.ts): a
     // real MIT KDC in Docker and Chromium's and Firefox's own Negotiate.
     // Defined only when asked for by name (--project kerberos-real), as on
