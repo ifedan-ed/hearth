@@ -69,6 +69,9 @@ func (s *Service) Find(ctx context.Context, u files.User, id int64, text string)
 	if err != nil {
 		return Search{}, err
 	}
+	if kind == KindAudiobook {
+		return Search{}, ErrNotReadable
+	}
 	if kind == KindPDF {
 		if s.content == nil {
 			return Search{}, errNoSearch

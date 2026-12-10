@@ -109,3 +109,21 @@ SELECT f.shelf_id, f.file_id FROM reader_shelf_files f JOIN reader_shelves s ON 
 
 -- name: DeleteReaderMark :execrows
 DELETE FROM reader_marks WHERE id = $1 AND user_id = $2 AND file_id = $3;
+
+-- Where a person is in one file (another device asks before it plays on).
+-- name: GetReaderProgress :one
+SELECT * FROM reader_progress WHERE user_id = $1 AND file_id = $2;
+
+-- Audiobooks (internal/reader audiobook.go).
+
+-- name: GetReaderAudiobook :one
+SELECT * FROM reader_audiobooks WHERE file_id = $1;
+
+-- name: PutReaderAudiobook :exec
+INSERT INTO reader_audiobooks (file_id, etag, duration, narrator, has_cover, meta) VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (file_id) DO UPDATE SET etag = excluded.etag, duration = excluded.duration, narrator = excluded.narrator,
+    has_cover = excluded.has_cover, meta = excluded.meta, read_at = now();
+
+-- The Library's audiobooks in one statement, without their chapters.
+-- name: ReaderAudiobookSummaries :many
+SELECT file_id, etag, duration, narrator, has_cover FROM reader_audiobooks WHERE file_id = ANY(sqlc.arg(ids)::bigint[]);

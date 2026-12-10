@@ -1142,7 +1142,8 @@ microphone is not shown.
 
 ## Reader
 
-A reading view for EPUB books and PDFs, at /reader/<file id>.
+A reading view for EPUB books and PDFs, and a player for audiobooks, at
+/reader/<file id>.
 
 - The bar: back, the title with the chapter or page and the percentage,
   then Contents, Find, Highlights, Text and display, Read aloud and More
@@ -1238,6 +1239,37 @@ A reading view for EPUB books and PDFs, at /reader/<file id>.
   Deepgram Aura 2, Orpheus, Sesame and Gemini speech models the voice is
   picked from a list, with Play sample; for any other model it is typed,
   and Save tries it once and refuses a voice the model does not take.
+
+- Audiobooks: an .m4b file opens as one from Files; a folder of audio
+  files (MP3, M4A, M4B, Ogg, Opus, FLAC) becomes one with Add to Library
+  on the folder. The files directly inside the folder are its parts, in
+  the order of their track tags when every file has a track number and
+  no two clash, otherwise in the natural order of their names.
+- The book's screen: cover, title, author, narrator and length; play and
+  pause, back 15 s and forward 30 s, a line to seek along, speed from
+  0.5× to 3× with the pitch kept, volume, a sleep timer (minutes, or the
+  end of the chapter), the chapters with the one playing marked (an
+  .m4b's own, or one per file), and bookmarks at a time with a note.
+- Audio is streamed from the files as they are, in ranges, so seeking
+  fetches only what it needs; nothing is transcoded. A format the
+  browser cannot play (Ogg, Opus: not in Safari before 18.4) is said so;
+  copy-protected books are refused.
+- The place is kept per person and book, saved while listening and on
+  pause, and picked up on another device; a device that plays again
+  goes to where another got to. The speed is kept with the place.
+- Keyboard media keys, headphones and a phone browser's lock screen show
+  the book, its author, cover and chapter, with play, pause, the two
+  skips, previous and next chapter and seeking (the Media Session).
+- A small player stays at the foot of the window while one moves around
+  the Reader and the rest of Hearth; a page load ends playing, the place
+  kept. Read aloud and an audiobook never talk at once: starting
+  one stops the other.
+- Tags, lengths and chapters are read by Hearth itself in small bounded
+  pieces (internal/audiometa), never by a program started on the file,
+  and kept until the files change.
+- For apps: the Library, a book's tracks and chapters, its audio with
+  ranges, its cover and its place are in the API (the manual's "The
+  HTTP API", Audiobooks).
 
 Read aloud needs LITELLM_URL and LITELLM_KEY_FILE; without them its
 button is not shown. Look up's definitions and words need the
@@ -1511,10 +1543,7 @@ of it; each result says what it is and opens in its own app.
   so searches stay fast as the number of accounts grows.
 - Word, Excel, PowerPoint, OpenDocument, PDF, HTML, text, Markdown and
   code files are read on the server. PDFs of any size are read page by
-  page where they are stored, every page for search by words (up to
-  20,000 pages and 256 MB of text, far past any book; a long book's
-  reading gets more time as it goes, an hour at most, and a file that
-  runs out of time is listed in Administration with the reason); Office
+  page where they are stored, every page for search by words; Office
   files over 40 MB are not read; of a larger plain-text file the first
   8 MB.
 - Scans and pictures are read by text recognition in the background

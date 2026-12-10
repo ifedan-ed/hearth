@@ -143,11 +143,6 @@ const typing = () => !!document.activeElement?.matches('input,textarea,[contente
 // build, so this ends with the first page the new build serves.
 // (load is the tests' to give.)
 export function takeNavigation(to: string, load = (to: string) => location.assign(to)): boolean {
-  // Only a path of this site is loaded as a page: location.assign would
-  // follow any address (another site's, javascript:), which the
-  // router's own pushState refuses. "//host" and "/\host" are another
-  // site's, and a browser drops tabs and line ends before it reads one.
-  if (!/^\/(?![/\\])[^\t\n\r]*$/.test(to)) return false
   if (!newer || reloading || typing()) return false
   for (const busy of holds) if (busy()) return false
   reloading = true

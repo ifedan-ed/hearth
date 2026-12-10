@@ -13,7 +13,8 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { adminPassword, api, makeUser, password, placeShare, signIn, signedIn, section, openDetails } from './helpers'
+import { audiobooks } from './audiobooks'
+import { adminPassword, api, makeUser, password, placeShare, signIn, signedIn, section, openDetails, uploadFile } from './helpers'
 import { boxes, connect, deliver, message } from './mail'
 
 test.skip(process.env.DESIGN_SHOTS !== 'docs', 'DESIGN_SHOTS is not docs')
@@ -328,6 +329,13 @@ test('PDF, signing and the reader', async ({ page, baseURL }) => {
   await shot(page, 'reader-library', async () => {
     await page.goto('/files/library')
     await page.waitForTimeout(1500)
+  })
+  // An audiobook, made in the run (audiobooks.ts: tones, no one's book).
+  await shot(page, 'reader-audiobook', async () => {
+    const id = await uploadFile(baseURL!, 'alex', '/Documents/The Lighthouse.m4b', audiobooks().m4b)
+    await page.goto(`/reader/${id}`)
+    await expect(page.getByRole('heading', { name: 'The Lighthouse' })).toBeVisible()
+    await page.waitForTimeout(1000)
   })
 })
 

@@ -596,6 +596,10 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     { label: 'Download', icon: 'download', run: () => download(it.isDir ? urls.zip([it.path], it.name) : urls.content(it.path, true)) },
     { label: it.favourite ? 'Remove from favourites' : 'Add to favourites', icon: 'star', run: () => void favourite(it) },
     { label: 'Details', icon: 'info', run: () => setDetails(it) },
+    // A folder of audio files as one audiobook in the Library: opening
+    // it in the reader adds it (the server says so when it has no audio).
+    // Not in end-to-end folders: the server cannot read them.
+    { label: 'Add to Library', icon: 'book', hidden: !it.isDir || !!it.crypt, run: () => navigate('/reader/' + it.id) },
     // A person's own Immich (Settings, Immich): a picture or video sent
     // there as a new asset, or opened where Immich already has it.
     { label: 'Send to Immich', icon: 'upload', hidden: !immich || it.isDir || !isMedia(it.mime), run: () => void sendToImmich(it) },

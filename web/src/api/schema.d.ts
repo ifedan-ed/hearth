@@ -10194,7 +10194,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Books and PDFs you opened in the reader, latest first */
+        /** Books, PDFs and audiobooks you opened in the reader, latest first */
         get: operations["reader-library"];
         put?: never;
         post?: never;
@@ -10445,6 +10445,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reader/{id}/audio/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One track of an audiobook, as the audio file it is (Range supported) */
+        get: operations["reader-audio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/reader/{id}/bookmarks": {
         parameters: {
             query?: never;
@@ -10488,6 +10505,23 @@ export interface paths {
         };
         /** One chapter of an EPUB as safe HTML */
         get: operations["reader-chapter"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reader/{id}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An audiobook's cover picture */
+        get: operations["reader-cover"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10558,7 +10592,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Open a file in the reader: where you were, your highlights, and an EPUB's contents */
+        /** Open a file in the reader: where you were, your highlights, an EPUB's contents, an audiobook's tracks and chapters (a folder of audio files is added as one) */
         post: operations["reader-open"];
         delete?: never;
         options?: never;
@@ -10573,7 +10607,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Where you are in a file, as last saved from any device */
+        get: operations["reader-progress-get"];
         /** Save where you are in a file */
         put: operations["reader-progress"];
         post?: never;
@@ -16439,6 +16474,57 @@ export interface components {
         AttendeeSearchOutputBody: {
             people: components["schemas"]["Suggestion"][];
         };
+        AudioChapter: {
+            /**
+             * Format: double
+             * @description Seconds from the start of the book
+             */
+            start: number;
+            title: string;
+            /**
+             * Format: int64
+             * @description The track it starts in
+             */
+            track: number;
+        };
+        AudioSummary: {
+            cover: boolean;
+            /** Format: double */
+            duration: number;
+            narrator?: string;
+            version: string;
+        };
+        AudioTrack: {
+            /** Format: double */
+            duration: number;
+            /**
+             * Format: int64
+             * @description The file's id
+             */
+            file: number;
+            /** @description The type it is streamed as */
+            mime: string;
+            name: string;
+            /** Format: int64 */
+            size: number;
+            /**
+             * Format: double
+             * @description Where it starts in the book, in seconds
+             */
+            start: number;
+        };
+        Audiobook: {
+            chapters: components["schemas"]["AudioChapter"][];
+            cover: boolean;
+            /**
+             * Format: double
+             * @description The whole book, in seconds
+             */
+            duration: number;
+            narrator?: string;
+            tracks: components["schemas"]["AudioTrack"][];
+            version: string;
+        };
         AuditOutputBody: {
             entries: components["schemas"]["Entry"][];
         };
@@ -19874,6 +19960,7 @@ export interface components {
             title: string;
         };
         LibraryItem: {
+            audio?: components["schemas"]["AudioSummary"];
             author?: string;
             file: components["schemas"]["FileNode"];
             kind: string;
@@ -21140,6 +21227,7 @@ export interface components {
             phone?: boolean;
         };
         Opened: {
+            audio?: components["schemas"]["Audiobook"];
             author?: string;
             bookmarks: components["schemas"]["Bookmark"][];
             chapters?: components["schemas"]["Chapter"][];
@@ -22198,6 +22286,8 @@ export interface components {
             /** Format: double */
             percent: number;
             position: unknown;
+            /** Format: date-time */
+            updatedAt: string;
         };
         ProjectFile: {
             /** Format: int64 */
@@ -23403,7 +23493,7 @@ export interface components {
         SaveProgress: {
             /** Format: double */
             percent: number;
-            /** @description The reader's own place: {chapter, at} or {page, at, zoom} */
+            /** @description The reader's own place: {chapter, at}, {page, at, zoom} or, in an audiobook, {t, speed} */
             position: unknown;
             title?: string;
         };
@@ -49995,6 +50085,42 @@ export interface operations {
             };
         };
     };
+    "reader-audio": {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string;
+            };
+            path: {
+                /** @description The audiobook's id: its .m4b file's, or its folder's */
+                id: number;
+                /** @description The track's place in the book's tracks, from 0 */
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The audio */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": unknown;
+                };
+            };
+            /** @description The range asked for */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": unknown;
+                };
+            };
+        };
+    };
     "reader-bookmark-add": {
         parameters: {
             query?: never;
@@ -50083,6 +50209,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReaderChapterOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "reader-cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file's id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": unknown;
                 };
             };
             /** @description Error */
@@ -50284,6 +50442,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Opened"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "reader-progress-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file's id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Progress"];
                 };
             };
             /** @description Error */
