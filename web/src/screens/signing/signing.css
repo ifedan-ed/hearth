@@ -192,7 +192,7 @@
 @media (max-width: 720px) { .sign-mail-preview iframe { height: 900px; } }
 /* What a press will place, before it is placed (PdfPages' ghost): faint,
    and never in the way of the press itself. */
-.sign-ghost { opacity: .55; border-style: dotted; pointer-events: none; }
+.sign-box.sign-ghost { opacity: .55; border-style: dotted; pointer-events: none; }
 
 /* Add signer: the new signer's box, and the others' fields shown faded
    where they are (not movable). */
@@ -203,3 +203,90 @@
    signer form in place, on a row of their own. */
 .sign-signers .sign-placeholder { flex-basis: 100%; }
 .sign-signers .sign-assign { max-width: 420px; }
+
+/* Request signatures (NewRequest.tsx): the one line of instruction, the
+   person a press places for (chips in their colours) and the kind of
+   field; each signer's count of fields; who still needs a signature
+   field. A field shows its signer's name in their colour on a solid
+   edge; an unassigned one is grey, dashed, and says so. */
+.sign-hint { margin: 0; color: var(--text); }
+.sign-who { display: flex; flex-wrap: wrap; gap: 6px; }
+.sign-who-chip { display: inline-flex; align-items: center; gap: 6px; min-height: var(--click); padding: 4px 10px; border: 1px solid var(--border-dark); border-radius: var(--radius-pill); background: var(--surface); color: var(--text); cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sign-who-chip[aria-checked='true'] { border: 2px solid var(--signer); background: color-mix(in srgb, var(--signer) 14%, var(--surface)); font-weight: 600; }
+.sign-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; background: var(--signer, var(--muted)); }
+.sign-kinds button[aria-checked='true'] { background: var(--surface); font-weight: 600; box-shadow: var(--shadow-2); }
+.sign-signer-head { display: inline-flex; align-items: baseline; gap: 8px; }
+.sign-count { font-size: var(--font-size-200); color: var(--muted); }
+.sign-missing { margin: 0; color: var(--danger); }
+/* The words in a field fit its height (container units: a date's
+   small box on a phone keeps them inside it), and the kind drops out
+   of a narrow field, which keeps the name. Only the picked field shows
+   its resize handle, and its × too on a computer (also under the
+   pointer): forty fields each with both covered the form. */
+.sign-compose .sign-box { container-type: size; }
+.sign-box-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; min-width: 0; line-height: 1.1; font-size: clamp(7px, 62cqh, var(--font-size-200)); /* raw: the field's own height, as pdf.css's placed text */ }
+@container (max-width: 96px) { .sign-box-kind { display: none; } }
+.sign-box[class*='signer-'] { border-style: solid; }
+.sign-compose .sign-box { border-width: 1.5px; }
+.sign-box.unassigned { color: var(--muted); font-weight: 500; }
+.sign-compose .sign-box:not(.picked) .sign-resize { display: none; }
+.sign-compose .sign-box:not(.picked):not(:hover) .sign-box-x { display: none; }
+/* The signers in a field's menu (NewRequest.tsx wraps it in .sign-menu):
+   a round mark of each one's colour in the icon's place, by the rows'
+   order (the six colours above, then again), and a dashed ring for
+   nobody, the last choice before the line. */
+.sign-menu .rowmenu [role='menuitemcheckbox'] .rowmenu-noicon { width: 14px; height: 14px; margin: 2px; border-radius: 50%; box-sizing: border-box; background: var(--signer); }
+.sign-menu .rowmenu button:nth-of-type(6n+1) { --signer: #0070ad; } .sign-menu .rowmenu button:nth-of-type(6n+2) { --signer: #b5542a; }
+.sign-menu .rowmenu button:nth-of-type(6n+3) { --signer: #2a7d3b; } .sign-menu .rowmenu button:nth-of-type(6n+4) { --signer: #7a3fa8; }
+.sign-menu .rowmenu button:nth-of-type(6n+5) { --signer: #9a6b00; } .sign-menu .rowmenu button:nth-of-type(6n) { --signer: #b0305a; }
+.sign-menu .rowmenu button:has(+ hr) .rowmenu-noicon { background: none; border: 2px dashed var(--muted); }
+.sign-kinds { display: flex; flex-wrap: nowrap; width: 100%; box-sizing: border-box; }
+.sign-kinds button { flex: 1 1 0; padding: 4px 2px; min-width: 0; }
+
+/* Request signatures: the signers at the left; the fields' bar over the
+   pages, kept in view while either scrolls (Maintainer, 2026-12-10: under
+   the signers it was off the screen, and how to add a field was not to
+   be found). On a narrow window everything is one column and the bar
+   stays at the window's edge, top or foot, whichever way the rest has
+   scrolled. */
+.sign-compose { display: grid; grid-template-columns: 320px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 12px 20px; align-items: start; }
+.sign-compose > .sign-panel { grid-row: 1 / span 2; }
+/* Under the app's own bar (--bar), which stays at the window's top. */
+.sign-compose > .sign-bar { grid-column: 2; position: sticky; top: calc(var(--bar) + 8px); z-index: 3; }
+.sign-compose > .sign-panel { top: calc(var(--bar) + 12px); max-height: calc(100 * var(--dvh) - var(--bar) - 24px); }
+.sign-compose > .sign-pages { grid-column: 2; }
+.sign-bar { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-2); }
+.sign-bar-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.sign-bar .sign-who { flex: 1 1 auto; min-width: 0; }
+.sign-bar .sign-kinds { width: auto; flex: none; }
+.sign-bar .sign-kinds button { flex: none; padding: 4px 10px; }
+.sign-bar-foot { justify-content: space-between; flex-wrap: nowrap; }
+.sign-bar-state { display: flex; flex-wrap: wrap; gap: 2px 12px; min-width: 0; font-size: var(--font-size-300); }
+.sign-left-out { color: var(--muted); }
+@media (max-width: 1023px) {
+  .sign-compose { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .sign-compose > .sign-panel, .sign-compose > .sign-bar, .sign-compose > .sign-pages { grid-column: 1; grid-row: auto; }
+  .sign-compose > .sign-bar { top: var(--bar); bottom: 0; }
+  .sign-compose > .sign-panel { top: auto; max-height: none; }
+  .sign-bar { padding: 8px; gap: 6px; }
+  .sign-bar .sign-hint { font-size: var(--font-size-200); }
+  .sign-bar .sign-who { flex-wrap: nowrap; overflow-x: auto; }
+  .sign-bar .sign-who-chip { flex: none; }
+  .sign-bar .sign-kinds { width: 100%; }
+  .sign-bar .sign-kinds button { flex: 1 1 0; padding: 4px 2px; }
+}
+/* A field's words: the whole label where its box has room; in a narrow
+   box the signer's initials and the kind's icon, never a word cut
+   mid-letter (the whole label is the box's name and tooltip). */
+.sign-box-short { display: none; align-items: center; gap: 2px; line-height: 1; font-size: clamp(7px, 62cqh, var(--font-size-200)); /* raw: the field's own height */ }
+.sign-box-short svg { width: min(12px, 70cqh); height: min(12px, 70cqh); flex: none; }
+@container (max-width: 130px) {
+  .sign-box-full { display: none; }
+  .sign-box-short { display: inline-flex; }
+}
+/* An unassigned place is quiet, a faint dashed outline, until it is
+   pointed at, focused or picked: thirty of them in a table's unused
+   rows are not to cover the form. */
+.sign-compose .sign-box.unassigned { border: 1px dashed color-mix(in srgb, var(--muted) 55%, transparent); background: transparent; color: var(--muted); }
+.sign-compose .sign-box.unassigned:is(:hover, :focus-visible, .picked) { border-color: var(--muted); background: color-mix(in srgb, var(--muted) 12%, transparent); color: var(--text); }
+.sign-compose .sign-box:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 1px; }

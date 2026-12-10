@@ -97,42 +97,53 @@ export const today = (d = new Date()) => d.toLocaleDateString(undefined, { year:
 
 // Assigned is a signing request's field placed from the analysis: signer
 // is -1 while nobody is chosen (the sender must assign it), role the
-// party the layout named.
-export type Assigned = { signer: number; kind: 'signature' | 'initials' | 'date' | 'name' | 'text'; box: { page: number; x: number; y: number; w: number; h: number }; label: string; role: string }
+// party the layout named, field the document's own signature field it
+// stands at (the request's field takes its place when sent).
+export type Assigned = { signer: number; kind: 'signature' | 'initials' | 'date' | 'name' | 'text'; box: { page: number; x: number; y: number; w: number; h: number }; label: string; role: string; field?: string }
 
 // autoFields places a request's fields from the analysis: every place to
 // sign, date, initial, name or fill, and every empty signature field.
-// With one signer all are theirs. With several, the layout decides only
-// when it is plain: as many named parties ("Tenant", "Landlord") or
-// separate signature blocks as there are signers, given to the signers in
-// the order they first appear. Otherwise each is left for the sender to
-// assign; nothing is guessed silently.
+// A table of signatures (an author list: the analysis's table and row)
+// gives its rows to the signers in order, one row each; rows past the
+// last signer stay unassigned, so no signer gets a field per row. Of
+// the rest, with one signer all are theirs. With several, the layout
+// decides only when it is plain: as many named parties ("Tenant",
+// "Landlord") or separate signature blocks (in a document with no
+// table) as there are signers, given
+// to the signers in the order they first appear. Otherwise each is left
+// for the sender to assign; nothing is guessed silently.
 export function autoFields(n: Needs, signers: number): Assigned[] {
-  const fields: (Assigned & { block: number })[] = []
+  type Found = Assigned & { block: number; row: number }
+  const fields: Found[] = []
+  const box = (page: number, [x0, y0, x1, y1]: number[]) => ({ page, x: x0, y: y0, w: Math.max(8, x1 - x0), h: Math.max(8, y1 - y0) })
+  // A table's row is keyed by its table, so two tables each start at
+  // their first signer.
   for (const s of n.suggestions ?? []) {
-    const [x0, y0, x1, y1] = s.box
-    fields.push({ signer: -1, kind: s.kind as Assigned['kind'], box: { page: s.page, x: x0, y: y0, w: Math.max(8, x1 - x0), h: Math.max(8, y1 - y0) }, label: s.kind === 'text' ? s.label : '', role: s.role ?? '', block: s.block })
+    fields.push({ signer: -1, kind: s.kind as Assigned['kind'], box: box(s.page, s.box), label: s.kind === 'text' ? s.label : '', role: s.role ?? '', block: s.block, row: s.table ? s.row ?? 0 : 0 })
   }
   let extra = 1000
   for (const s of n.signatures ?? []) {
     if (s.signed || s.page < 1) continue
-    const [x0, y0, x1, y1] = s.box
     // A signature field named Initials (Prepare form's Initials) is the
     // signer's initials.
     const kind = /^initials\b/i.test(s.field) ? 'initials' : 'signature'
-    fields.push({ signer: -1, kind, box: { page: s.page, x: x0, y: y0, w: Math.max(8, x1 - x0), h: Math.max(8, y1 - y0) }, label: '', role: '', block: extra++ })
+    fields.push({ signer: -1, kind, box: box(s.page, s.box), label: '', role: '', field: s.field, block: extra++, row: s.table ? s.row ?? 0 : 0 })
   }
   // An empty field named Date signed (Prepare form's Date signed) is
   // where the signing date goes.
   for (const f of n.fields ?? []) {
     if (f.filled || f.page < 1 || f.type !== 'text' || !/^date signed\b/i.test(f.name)) continue
-    const [x0, y0, x1, y1] = f.box
-    fields.push({ signer: -1, kind: 'date', box: { page: f.page, x: x0, y: y0, w: Math.max(8, x1 - x0), h: Math.max(8, y1 - y0) }, label: '', role: '', block: extra++ })
+    fields.push({ signer: -1, kind: 'date', box: box(f.page, f.box), label: '', role: '', block: extra++, row: 0 })
   }
-  if (signers === 1) return fields.map(({ block: _, ...f }) => ({ ...f, signer: 0 }))
-  const roles = [...new Set(fields.map((f) => f.role).filter(Boolean))]
-  const blocks = [...new Set(fields.filter((f) => f.kind === 'signature').map((f) => f.block))]
-  return fields.map(({ block, ...f }) => {
+  const loose = fields.filter((f) => !f.row)
+  const roles = [...new Set(loose.map((f) => f.role).filter(Boolean))]
+  // Beside a table of signatures, separate signature blocks are not one
+  // per signer (an author form's consent and corresponding author's
+  // lines), so their count decides nothing there.
+  const blocks = loose.length < fields.length ? [] : [...new Set(loose.filter((f) => f.kind === 'signature').map((f) => f.block))]
+  return fields.map(({ block, row, ...f }) => {
+    if (row) return { ...f, signer: row <= signers ? row - 1 : -1 }
+    if (signers === 1) return { ...f, signer: 0 }
     if (roles.length === signers && f.role) return { ...f, signer: roles.indexOf(f.role) }
     if (!roles.length && blocks.length === signers && blocks.includes(block)) return { ...f, signer: blocks.indexOf(block) }
     return f

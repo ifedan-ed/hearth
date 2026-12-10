@@ -78,3 +78,32 @@ describe('autoFields', () => {
     expect(autoFields(blocks, 3).map((f) => f.signer)).toEqual([-1, -1])
   })
 })
+
+describe('autoFields with a table of signatures', () => {
+  // An author list: 5 rows of name, signature and date (table 1), and a
+  // signature of its own below (no table).
+  const rows = Array.from({ length: 5 }, (_, r) => [
+    { ...sug('name', 1, 250 + 22 * r, '', r + 1), table: 1, row: r + 1 },
+    { ...sug('signature', 1, 250 + 22 * r, '', r + 1), table: 1, row: r + 1 },
+    { ...sug('date', 1, 250 + 22 * r, '', r + 1), table: 1, row: r + 1 },
+  ]).flat()
+  const form = { ...base, suggestions: [...rows, sug('signature', 1, 600, '', 6)] } as unknown as Needs
+  it('gives the rows to the signers in order and leaves the rest', () => {
+    const got = autoFields(form, 3)
+    for (let r = 0; r < 5; r++) expect(got.slice(3 * r, 3 * r + 3).map((f) => f.signer)).toEqual(Array(3).fill(r < 3 ? r : -1))
+    expect(got[15].signer).toBe(-1)
+  })
+  it('lets no count of blocks beside a table decide', () => {
+    const two = { ...base, suggestions: [...rows, sug('signature', 1, 100, '', 7), sug('signature', 1, 600, '', 6)] } as unknown as Needs
+    expect(autoFields(two, 2).slice(-2).map((f) => f.signer)).toEqual([-1, -1])
+  })
+  it('gives a lone signer one row, never every row', () => {
+    const got = autoFields(form, 1)
+    expect(got.filter((f) => f.kind === 'signature' && f.signer === 0)).toHaveLength(2)
+    expect(got.slice(3).filter((f) => f.signer === 0 && f.kind !== 'signature')).toHaveLength(0)
+  })
+  it('numbers the rows of a table of signature fields too', () => {
+    const fields = { ...base, signatures: [1, 2, 3, 4].map((r) => ({ field: `Author ${r} signature`, page: 1, box: [338, 240 + 22 * r, 476, 254 + 22 * r], signed: false, table: 1, row: r })) } as unknown as Needs
+    expect(autoFields(fields, 2).map((f) => f.signer)).toEqual([0, 1, -1, -1])
+  })
+})

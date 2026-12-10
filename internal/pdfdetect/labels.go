@@ -49,7 +49,7 @@ var patterns = func() []pattern {
 	}
 	return []pattern{
 		p(KindInitials, true, word(`initials?( here)?|initiales|paraphe|iniciales|rubrica`)),
-		p(KindName, true, word(`print(ed)? name|print or type name|name \(print(ed)?\)|full name|your name|name in (block )?capitals|nom et prénom|nombre y apellidos|name, vorname`)),
+		p(KindName, true, word(`title and name|name and title|print(ed)? name|print or type name|name \(print(ed)?\)|full name|your name|name in (block )?capitals|nom et prénom|nombre y apellidos|name, vorname`)),
 		p(KindSignature, true, word(`signature|sign here|unterschrift|firma|assinatura|signé`)),
 		p(KindSignature, false, `^(signed|sign)\b`),
 		p(KindDate, false, word(`date|dated|datum|fecha|ort,? datum|fait le`)),

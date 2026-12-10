@@ -98,7 +98,7 @@ test('a request with identity checks, signed and sealed', async ({ page, baseURL
   await page.getByLabel('Email').fill(carol)
   await page.getByLabel('Identity check for signer 2').selectOption(mail ? 'email_code' : 'link')
   await clickPage(page, 1, 0.3, 0.8)
-  await page.getByLabel('For', { exact: true }).selectOption({ index: 1 })
+  await page.getByRole('radiogroup', { name: 'For' }).getByRole('radio').nth(1).click()
   await clickPage(page, 1, 0.7, 0.8)
   await shot(page, info, 'sl01-new-request')
   await page.getByRole('button', { name: 'Send' }).click()
