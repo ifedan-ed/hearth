@@ -131,11 +131,9 @@ func (m module) picture(ctx context.Context, u filesvc.User, p string) (filesvc.
 	return n, nil
 }
 
-// folder is a folder the person may add files to.
+// folder is a folder the person may add files to, which must be there:
+// the folder of a picture being edited.
 func (m module) folder(ctx context.Context, u filesvc.User, p string) (filesvc.Node, error) {
-	if p == "" {
-		p = "/"
-	}
 	d, err := m.open(ctx, u, clean(p))
 	if err != nil {
 		return d, err
@@ -147,6 +145,19 @@ func (m module) folder(ctx context.Context, u filesvc.User, p string) (filesvc.N
 		return d, tool.Refuse("you may not add files to " + d.Path)
 	}
 	return d, nil
+}
+
+// placed is the folder a new picture of the Copilot's goes in, by the
+// named-folder rule (tools/files deliver.go): asked (the folder the
+// model gave, "" for none) when the person named it in this chat, else
+// their Copilot folder. The caller writes the folder back into the
+// call's arguments, so the card shows it and the confirmed run uses it.
+func (m module) placed(ctx context.Context, c *tool.Call, asked string) (filesvc.Node, error) {
+	dir, err := filestool.Settle(ctx, m.Files, c, asked)
+	if err != nil {
+		return filesvc.Node{}, err
+	}
+	return filestool.NewIn(ctx, m.Files, c.Person.Files, dir)
 }
 
 // freeName is the name a new file gets in a folder: the name asked for

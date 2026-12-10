@@ -27,9 +27,32 @@ import (
 // named. So a folder the model passes is used only when the person named
 // it in this chat (namedHere); otherwise the file goes to the Copilot
 // folder and the result says so, with where it went.
+//
+// Every tool that makes a new file where the model says goes through this
+// one rule (2026-12-10: create_file took the model's path as given and
+// proposed flash cards at the top of his files). Those that save at once
+// call Deliver. Those that show a card first (create_file, write_svg,
+// save_answer, write_document, save_figure, save_image, copy_files) call
+// Settle in their proposal, so the card shows the place the rule gives.
+// A change to an existing file is not a choice of folder and does not
+// come here.
+//
+// The Copilot folder itself (Maintainer, 2026-12-10: "default is Copilot;
+// the folder is auto created and undeletable; I can tell it where to
+// store files"): everyone has it without asking. It is made when a
+// person opens the Copilot (internal/copilot, OpenFolder) and again,
+// when missing, whenever the rule lands a file in it (Ensure), and the
+// files layer keeps it where it is through every door (Keeper, a
+// files.Keeper): it cannot be deleted, renamed or moved; what is in it
+// can.
 
 // DeliverFolder is where deliverables go when no folder is named.
 const DeliverFolder = "/Copilot"
+
+// argNotIn is the argument Settle keeps the folder the model gave and the
+// person did not name under, from the proposal to the confirmed run, so
+// the result can say the file is not there (Moved).
+const argNotIn = "not_in"
 
 // ErrNotDelivered says the person keeps the Copilot out of their files:
 // the result stays in the chat. Callers say so; it is not a failure.
@@ -54,33 +77,11 @@ func Deliver(ctx context.Context, fs *filesvc.Service, c *tool.Call, folder, nam
 		return Delivered{}, ErrNotDelivered
 	}
 	u := c.Person.Files
-	dir, passed := DeliverFolder, ""
-	if strings.TrimSpace(folder) != "" {
-		if want := cleanPath(folder); want != DeliverFolder {
-			named, err := namedHere(ctx, fs, c, want)
-			if err != nil {
-				return Delivered{}, err
-			}
-			if named {
-				dir = want
-			} else {
-				passed = want
-			}
-		}
+	dir, passed, err := place(ctx, fs, c, folder)
+	if err != nil {
+		return Delivered{}, err
 	}
-	if dir == DeliverFolder {
-		if _, err := fs.Mkdir(ctx, u, dir); err != nil && !errors.Is(err, filesvc.ErrExists) {
-			return Delivered{}, err
-		}
-	}
-	d, err := fs.Stat(ctx, u, dir)
-	if err != nil || !d.IsDir {
-		return Delivered{}, tool.Refuse("there is no folder " + dir + " in your files")
-	}
-	if !d.Perm.Has(filesvc.PermCreate) {
-		return Delivered{}, tool.Refuse("you may not add files to " + dir)
-	}
-	if err := (module{Deps{Files: fs}}).readable(ctx, u, dir); err != nil {
+	if _, err := NewIn(ctx, fs, u, dir); err != nil {
 		return Delivered{}, err
 	}
 	free, err := fs.FreeName(ctx, u, dir, name)
@@ -93,10 +94,132 @@ func Deliver(ctx context.Context, fs *filesvc.Service, c *tool.Call, folder, nam
 	}
 	where := "Saved as " + n.Path + "."
 	if passed != "" {
-		where = "Saved in " + strings.TrimPrefix(n.Path, "/") + " (" + Link(n.Path) + "); name a folder to save elsewhere. " +
-			"Not in " + passed + ": the person did not name that folder in this chat. Tell them where it went, with its link."
+		where = moved(n.Path, passed)
 	}
 	return Delivered{Node: n, Where: where}, nil
+}
+
+// place is the rule itself: the folder a new file goes in, and passed,
+// the folder the model gave when the person did not name it ("" when it
+// gave none, or the one used). The Copilot folder is made when the file
+// goes there and it is missing; nothing else is written.
+func place(ctx context.Context, fs *filesvc.Service, c *tool.Call, folder string) (dir, passed string, err error) {
+	dir = DeliverFolder
+	if want := cleanPath(folder); strings.TrimSpace(folder) != "" && want != DeliverFolder {
+		ok, err := namedHere(ctx, fs, c, want)
+		if err != nil {
+			return "", "", err
+		}
+		if ok {
+			return want, "", nil
+		}
+		passed = want
+	}
+	return dir, passed, Ensure(ctx, fs, c.Person.Files)
+}
+
+// Settle is the rule for a tool that shows a card before it writes: the
+// folder its new file goes in, given the folder the model passed ("" for
+// none). In the proposal that is the folder itself when the person named
+// it in this chat, else DeliverFolder; the tool writes the answer back
+// into its arguments, so the card shows it and the confirmed run uses it.
+// On the confirmed run (tool.Call.Confirmed) the folder in the arguments
+// is the one the card showed and the person said yes to, and is used as
+// it stands: that second proposal has no chat behind it to judge "named"
+// by.
+func Settle(ctx context.Context, fs *filesvc.Service, c *tool.Call, folder string) (string, error) {
+	if c.Confirmed {
+		return cleanPath(folder), nil
+	}
+	dir, passed, err := place(ctx, fs, c, folder)
+	if err != nil {
+		return "", err
+	}
+	// Never the model's own word for it: only what the rule found.
+	delete(c.Args, argNotIn)
+	if passed != "" {
+		c.Args[argNotIn] = passed
+	}
+	return dir, nil
+}
+
+// NewIn checks that dir takes a new file from the person: it is a folder
+// of theirs, they may add to it, and it is not encrypted end to end.
+func NewIn(ctx context.Context, fs *filesvc.Service, u filesvc.User, dir string) (filesvc.Node, error) {
+	d, err := fs.Stat(ctx, u, dir)
+	if err != nil || !d.IsDir {
+		return d, tool.Refuse("there is no folder " + dir + " in your files")
+	}
+	if !d.Perm.Has(filesvc.PermCreate) {
+		return d, tool.Refuse("you may not add files to " + dir)
+	}
+	return d, (module{Deps{Files: fs}}).readable(ctx, u, dir)
+}
+
+// Ensure makes the person's Copilot folder when it is missing: one
+// statement that finds it there every other time.
+func Ensure(ctx context.Context, fs *filesvc.Service, u filesvc.User) error {
+	if _, err := fs.Mkdir(ctx, u, DeliverFolder); err != nil && !errors.Is(err, filesvc.ErrExists) {
+		return err
+	}
+	return nil
+}
+
+// keptWhy is the files layer's refusal for the Copilot folder.
+const keptWhy = "This is the Copilot's folder: it cannot be deleted, moved or renamed"
+
+// Keeper is the files layer's Keeper (files.AddKeeper) for the Copilot
+// folder: the folder of that name at the top of a person's own files
+// stays where it is, whichever door asks (Files, WebDAV, the sync API).
+// What is inside it is free, and so is a file that happens to bear the
+// name: only a folder is kept. inner is a path in their files, without
+// the leading slash; every other path pays a string test, this one a
+// look at what is there.
+func Keeper(fs *filesvc.Service) filesvc.Keeper {
+	return func(ctx context.Context, u filesvc.User, inner string) (string, error) {
+		if "/"+inner != DeliverFolder {
+			return "", nil
+		}
+		n, err := fs.Stat(ctx, u, DeliverFolder)
+		if errors.Is(err, filesvc.ErrNotFound) || err == nil && !n.IsDir {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		return keptWhy, nil
+	}
+}
+
+// Moved is what a card's tool adds to its result when Settle put the
+// file in the Copilot folder instead of the folder the model gave: where
+// it is, with its link, and that the person names a folder to save
+// elsewhere. "" when the folder asked for was used.
+func Moved(c *tool.Call, saved string) string {
+	passed := c.Args.Str(argNotIn)
+	if passed == "" {
+		return ""
+	}
+	return moved(saved, passed)
+}
+
+// Told is a card's tool's result text: done, then Moved's sentence when
+// the file was put in the Copilot folder instead of where the model said.
+func Told(c *tool.Call, done, saved string) string {
+	if m := Moved(c, saved); m != "" {
+		return done + " " + m
+	}
+	return done
+}
+
+// moved is the sentence for a file saved in the Copilot folder (saved,
+// its path) and not in passed.
+func moved(saved, passed string) string {
+	if passed == "/" {
+		passed = "the top of their files"
+	}
+	return "Saved in " + strings.TrimPrefix(saved, "/") + " (" + Link(saved) + "); name a folder to save elsewhere. " +
+		"Not in " + passed + ": the person did not name that folder in this chat. Tell them where it went, with its link."
 }
 
 // namedHere says whether the person named dir in this chat (named has

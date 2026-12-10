@@ -684,7 +684,7 @@ type SavedPresentation struct {
 }
 
 // SavePresentation saves a made presentation into the person's files, in
-// folder (their top folder when ""), under its title or name, never over
+// folder (their Copilot folder when ""), under its title or name, never over
 // a file: a name taken gets a number. The person's click is the yes.
 func (s *Service) SavePresentation(ctx context.Context, p Person, key, folder, name string) (SavedPresentation, error) {
 	row, _, err := s.presentationRow(ctx, p.ID, key)
@@ -701,12 +701,13 @@ func (s *Service) SavePresentation(ctx context.Context, p Person, key, folder, n
 }
 
 // saveDocument saves a made presentation or report (its file, of
-// extension ext) into the person's files, in folder (their top folder
-// when ""), as name (else suggested), never over a file: a name taken
+// extension ext) into the person's files, in folder (their Copilot
+// folder when "": saveFolder), as name (else suggested), never over a file: a name taken
 // gets a number.
 func (s *Service) saveDocument(ctx context.Context, p Person, row store.CopilotPresentationByKeyRow, folder, name, suggested, ext string) (SavedPresentation, error) {
-	if folder == "" {
-		folder = "/"
+	folder, err := s.saveFolder(ctx, p, folder)
+	if err != nil {
+		return SavedPresentation{}, err
 	}
 	if name == "" {
 		name = suggested

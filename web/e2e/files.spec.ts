@@ -324,7 +324,9 @@ test('manage files', async ({ page, baseURL }, info) => {
   await expect(details.getByRole('button', { name: 'Restore version' })).toHaveCount(1)
   await shot(page, info, '73-versions')
   await details.getByRole('button', { name: 'Restore version' }).click()
-  await page.getByRole('dialog', { name: 'Restore' }).getByRole('button', { name: 'Restore' }).click()
+  // A question that destroys nothing opens on its action: Enter does it.
+  await expect(page.getByRole('dialog', { name: 'Restore' }).getByRole('button', { name: 'Restore' })).toBeFocused()
+  await page.keyboard.press('Enter')
   await expect(page.getByText('Version restored')).toBeVisible()
   expect(await (await page.request.get('/api/v1/files/content?path=/report.txt')).text()).toBe('first draft')
   const activity = await section(details, 'Activity')
@@ -341,6 +343,14 @@ test('manage files', async ({ page, baseURL }, info) => {
     if (route.request().method() === 'DELETE') await held
     await route.continue()
   })
+  await page.getByRole('button', { name: 'Actions for report.txt' }).click()
+  await page.getByRole('menuitem', { name: 'Delete' }).click()
+  // A question that destroys opens on Cancel: Enter never deletes.
+  await expect(page.getByRole('dialog', { name: 'Delete' }).getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await shot(page, info, '73b-delete-question')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'Delete' })).toHaveCount(0)
+  await expect(row(page, 'report.txt')).toHaveCount(1)
   await page.getByRole('button', { name: 'Actions for report.txt' }).click()
   await page.getByRole('menuitem', { name: 'Delete' }).click()
   await page.getByRole('dialog', { name: 'Delete' }).getByRole('button', { name: 'Delete' }).click()

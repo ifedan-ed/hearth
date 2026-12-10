@@ -61,10 +61,13 @@ func TestCopilotPages(t *testing.T) {
 	if err != nil || n.Size == 0 || v["path"] != "/Copilot/Capitals quiz.html" || int64(v["file"].(float64)) != n.ID {
 		t.Fatalf("delivered: %v %v", v, err)
 	}
-	// Save to Files still writes a copy at the top (a page kept in the
-	// chat only, for a person who keeps the Copilot out of Files).
-	must(t, al.do("POST", "/api/v1/copilot/pages/"+key+"/save", nil), 201)
-	if _, err := e.app.Files.Stat(ctx, fu, "/Capitals quiz.html"); err != nil {
+	// Save to Files still writes a copy, in the Copilot folder as all it
+	// makes (a page kept in the chat only, for a person who keeps the
+	// Copilot out of Files).
+	sp := must(t, al.do("POST", "/api/v1/copilot/pages/"+key+"/save", nil), 201)
+	if p, _ := sp.body["path"].(string); !strings.HasPrefix(p, "/Copilot/Capitals quiz") {
+		t.Fatalf("saved as %v", sp.body["path"])
+	} else if _, err := e.app.Files.Stat(ctx, fu, p); err != nil {
 		t.Fatalf("saved: %v", err)
 	}
 
@@ -117,17 +120,17 @@ func TestCopilotWritesAnyTextFile(t *testing.T) {
 	if field(pr, "Name") != "Quiz.html" || !strings.Contains(field(pr, "Opens as"), "sandboxed") || !strings.Contains(field(pr, "Content"), "capital of France") {
 		t.Fatalf("card %+v", pr.Fields)
 	}
-	if _, err := e.app.Files.Stat(ctx, fu, "/Quiz.html"); err == nil {
+	if _, err := e.app.Files.Stat(ctx, fu, "/Copilot/Quiz.html"); err == nil {
 		t.Fatal("written before the yes")
 	}
 	if got := decided(t, al.decide(chat, pr, true)); got.State != "done" {
 		t.Fatalf("decided %+v", got)
 	}
-	plain := must(t, al.do("GET", "/api/v1/files/content?path=/Quiz.html", nil), 200)
+	plain := must(t, al.do("GET", "/api/v1/files/content?path=/Copilot/Quiz.html", nil), 200)
 	if got := plain.header.Get("Content-Security-Policy"); got == htmlpage.Policy || !strings.HasSuffix(got, "sandbox") {
 		t.Fatalf("plain policy %q", got)
 	}
-	page := must(t, al.do("GET", "/api/v1/files/content?path=/Quiz.html&page=true", nil), 200)
+	page := must(t, al.do("GET", "/api/v1/files/content?path=/Copilot/Quiz.html&page=true", nil), 200)
 	if page.header.Get("Content-Security-Policy") != htmlpage.Policy || page.header.Get("X-Frame-Options") != "SAMEORIGIN" {
 		t.Fatalf("page headers %v", page.header)
 	}
@@ -141,7 +144,7 @@ func TestCopilotWritesAnyTextFile(t *testing.T) {
 		t.Fatalf("docx refusal: %s", got)
 	}
 	// read_file with source gives the markup, for an edit.
-	al.ask(chat, call("read_file", map[string]any{"path": "/Quiz.html", "source": true}))
+	al.ask(chat, call("read_file", map[string]any{"path": "/Copilot/Quiz.html", "source": true}))
 	if got := e.toolResults(chat); !strings.Contains(got, "<button data-a=") {
 		t.Fatalf("source: %s", got)
 	}

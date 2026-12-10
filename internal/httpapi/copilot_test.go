@@ -443,10 +443,17 @@ func TestCopilotActions(t *testing.T) {
 	tr = al.ask(chat, "save a file /Plan.md")
 	f := tr.of("action")[0].Action
 	al.stream("/api/v1/copilot/chats/"+itoa(chat)+"/actions/"+itoa(f.ID), map[string]bool{"run": true})
-	if n, err := e.app.Files.Stat(ctx, files.User{ID: alID, Username: "alice"}, "/Plan.md"); err != nil || n.Size == 0 {
+	// No folder was named: it is in the Copilot folder (deliver.go).
+	if n, err := e.app.Files.Stat(ctx, files.User{ID: alID, Username: "alice"}, "/Copilot/Plan.md"); err != nil || n.Size == 0 {
 		t.Fatalf("file: %v", err)
 	}
+	// The same again takes the next free name there; asked for by its
+	// whole path, where the file is, it is refused.
 	tr = al.ask(chat, "save a file /Plan.md")
+	if acts := tr.of("action"); len(acts) != 1 || field(acts[0].Action, "Name") != "Plan (2).md" {
+		t.Fatalf("a second file of the name: %s", tr.raw)
+	}
+	tr = al.ask(chat, "save a file /Copilot/Plan.md")
 	if len(tr.of("action")) != 0 {
 		t.Fatal("proposed to overwrite a file")
 	}

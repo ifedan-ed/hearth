@@ -141,7 +141,7 @@ const (
 	keptRoot     = "Notebooks holds Notes' default folder: it cannot be deleted, moved or renamed"
 )
 
-// keeps is the files layer's Keeper (files.SetKeeper): the person's
+// keeps is the files layer's Keeper (files.AddKeeper): the person's
 // default folder, its notebook and /Notebooks stay where they are, so
 // deleting, moving or renaming any of them through any door is refused
 // (a folder above the default takes it along). inner is a path in the

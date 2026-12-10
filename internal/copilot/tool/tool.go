@@ -285,6 +285,13 @@ type Call struct {
 	// Chat is the conversation the call is part of, for a tool that
 	// works on the chat itself (save_answer); nil outside a chat.
 	Chat Chat
+	// Confirmed: the person pressed Confirm on this call's card, and the
+	// runner is making the proposal again before the run (Runner.Act).
+	// The arguments are then the ones the first proposal wrote back and
+	// the card showed, so a tool that settles where a new file goes
+	// (tools/files Settle) uses the place in them as the person's own
+	// choice. Set by the runner only, never from anything a model sends.
+	Confirmed bool
 	// Origin is where the turn's text came from (origin.go): the
 	// addresses the person wrote or a web search listed, and whether the
 	// turn has read anything but the person's own words. A tool with a
