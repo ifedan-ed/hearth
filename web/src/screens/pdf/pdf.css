@@ -6,6 +6,10 @@
 .pdf-bar { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 2px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .pdf-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pdf-badge { font-size: var(--font-size-200); padding: 2px 8px; border-radius: var(--radius-pill); background: var(--surface-3); color: var(--muted); white-space: nowrap; }
+/* Read only is a button around its badge: a press says why. A finger's
+   target on phones (44 px), the badge itself as small as ever. */
+.pdf-badge-why { flex: none; display: inline-flex; align-items: center; min-height: 28px; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.pdf-tools-phone .pdf-badge-why { min-height: 44px; }
 .pdf-spacer { flex: 1; }
 .pdf-link { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
 .pdf-tools { position: relative; display: flex; align-items: center; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--border); background: var(--surface); overflow-x: auto; scrollbar-width: thin; }

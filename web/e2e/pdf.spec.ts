@@ -421,6 +421,10 @@ test('a read-only share opens but changes nothing', async ({ page, baseURL }, in
   await signedIn(page)
   await open(page, (info as unknown as { fileId: number }).fileId)
   await expect(page.locator('.pdf-badge')).toHaveText('Read only')
+  // A press on it says why (a touch screen has no hover to read it by).
+  const why = page.getByRole('button', { name: 'Read only' })
+  await (info.project.use.hasTouch ? why.tap() : why.click())
+  await expect(page.locator('.toast', { hasText: 'You can only read this file' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0)
   await expect(page.getByRole('toolbar', { name: 'PDF tools' }).getByRole('button', { name: 'Draw' })).toHaveCount(0)
   await tool(page, 'Pages')

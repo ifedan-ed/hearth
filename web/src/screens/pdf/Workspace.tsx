@@ -12,11 +12,11 @@ import { on, onCatchUp } from '../../lib/events'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon, type IconName } from '../../ui/icons'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, Loading, PhoneNote, toast } from '../../ui/ui'
-import { download, urls } from '../files/fapi'
+import { can, download, filesApi, P, urls } from '../files/fapi'
 import { parent, routeOf } from '../files/paths'
 import { ApiError } from '../../api/client'
 import type { Needs } from './needs'
-import { pdfApi, type Agreed, type PDFDoc, type PDFInfo, type PDFOp, type PDFUndo } from './api'
+import { pdfApi, saveMarks, type Agreed, type PDFDoc, type PDFInfo, type PDFOp, type PDFUndo } from './api'
 import { Overlay, type Shape } from './Overlay'
 import { MAX_SCALE, MIN_SCALE } from './scale'
 import { EditorType, lockForm, makeSurface, openPdf, pageAt, visibleCentre, type Box, type Doc, type Surface } from './viewer'
@@ -52,7 +52,9 @@ const loadEngine = () => import('./textedit/engine').then((m) => m.makeEngine())
 // the first time), and the version it made, which must still be the
 // file's for the undo to apply. Every server edit saved as an
 // incremental update is one: text edited in place, pictures moved or
-// replaced, text and pictures added, pages, fields.
+// replaced, text and pictures added, pages, fields. So is a Save of
+// pdf.js's marks sent as an addition to the file (writeMarks); that one
+// has nothing to do again (redo is empty).
 type Step = { undo: PDFUndo; redo: PDFOp[]; agreed: Agreed; after: string }
 
 // Mode is what a click or drag on a page does. edit is the one Edit mode:
@@ -150,6 +152,9 @@ export default function Workspace({ path }: ScreenProps) {
   const prepareAsked = useRef(new URLSearchParams(location.search).get('prepare') === '1')
   const [panel, setPanel] = useState<Panel | null>(prepareAsked.current ? 'forms' : null)
   const [dirty, setDirty] = useState(false)
+  // (Also as it is now, for a change that runs after this render.)
+  const dirtyNow = useRef(false)
+  dirtyNow.current = dirty
   const [saving, setSaving] = useState(false)
   const [busy, setBusy] = useState(false)
   const [shapes, setShapes] = useState<Shape[]>([])
@@ -170,6 +175,14 @@ export default function Workspace({ path }: ScreenProps) {
   // Changes to undo and redo, newest last.
   const [undos, setUndos] = useState<Step[]>([])
   const [redos, setRedos] = useState<Step[]>([])
+  // Whether pdf.js's editors hold something to take back or do again (a
+  // highlight, a drawing or a text box not yet saved). These are the
+  // newest changes there can be (a change by the server saves them
+  // first: apply), so Undo takes them back before any saved step.
+  const [marksUndo, setMarksUndo] = useState(false)
+  const [marksRedo, setMarksRedo] = useState(false)
+  const marksNow = useRef({ undo: false, redo: false })
+  marksNow.current = { undo: marksUndo, redo: marksRedo }
   const [more, setMore] = useState(false)
   const [question, setQuestion] = useState<Question | null>(null)
   const [needs, setNeeds] = useState<Needs | null>(null)
@@ -251,8 +264,12 @@ export default function Workspace({ path }: ScreenProps) {
     s.bus.on('pagerendered', () => setTick((t) => t + 1))
     // An editor's drawing counts as a change as soon as there is
     // something to undo (pdf.js stores some only when they are finished).
-    s.bus.on('editingstateschanged', (e: { details: { hasSomethingToUndo?: boolean; isEmpty?: boolean } }) => {
+    s.bus.on('editingstateschanged', (e: { details: { hasSomethingToUndo?: boolean; hasSomethingToRedo?: boolean; isEmpty?: boolean } }) => {
       if (e.details.hasSomethingToUndo || e.details.isEmpty === false) setDirty(true)
+      // What its editors can take back and do again: the toolbar's Undo
+      // and Redo act on these first (marksUndo, below).
+      if (e.details.hasSomethingToUndo !== undefined) setMarksUndo(e.details.hasSomethingToUndo)
+      if (e.details.hasSomethingToRedo !== undefined) setMarksRedo(e.details.hasSomethingToRedo)
     })
     const resized = () => setTick((t) => t + 1)
     addEventListener('resize', resized)
@@ -294,30 +311,88 @@ export default function Workspace({ path }: ScreenProps) {
   useEffect(() => {
     if (info) document.title = `${info.name} - Hearth Suite`
   }, [info?.name])
-
-  // The document, opened again whenever its version changes.
-  const etag = info?.etag
+  // Where the file is and which version, asked for beside its
+  // description: that one waits for the server to copy the PDF to its
+  // engine and read it through (its fields, its signatures, what its
+  // security allows), which on a long file took as long again as drawing
+  // the first page. pdf.js starts on the file as soon as this is known;
+  // the tools come with the description.
+  // mayChange: the person may change the file (its tools stand in the
+  // toolbar from the start, not a moment after the pages; what the PDF
+  // itself refuses is known with the description and switches them off).
+  const [file, setFile] = useState<{ path: string; etag: string; mayChange: boolean } | null>(null)
   useEffect(() => {
-    if (!info || !surface || info.locked) return
     let gone = false
-    const task = openPdf(urls.content(info.path) + '&v=' + encodeURIComponent(info.etag))
-    task.promise.then((d) => {
+    filesApi.byId(id).then((it) => { if (!gone) setFile({ path: it.path, etag: it.etag, mayChange: can(it, P.update) }) }, () => {})
+    return () => { gone = true }
+  }, [id])
+  const described = useRef(false)
+  described.current = !!info
+
+  // What pdf.js holds that is not in the file yet (held), and the form
+  // values of it carried to the next version drawn (carry).
+  const docNow = useRef<Doc | null>(null)
+  const carried = useRef<[string, object][]>([])
+  // The version the document on screen was opened from. Between a change
+  // and its version being drawn the screen still has the one before:
+  // what pdf.js holds there is already in the file, or belongs to a
+  // version that is no longer the file's, and is never saved from it (it
+  // would be written over the change).
+  const docEtag = useRef('')
+  // The document, opened again whenever its version changes.
+  const etag = info?.etag ?? file?.etag
+  const filePath = info?.path ?? file?.path
+  useEffect(() => {
+    if (!etag || !filePath || !surface || info?.locked) return
+    let gone = false
+    const task = openPdf(urls.content(filePath) + '&v=' + encodeURIComponent(etag))
+    task.promise.then(async (d) => {
       if (gone) return
       // pdf.js calls these when its editors or the form change the file.
-      const store = d.annotationStorage as unknown as { onSetModified: () => void; onResetModified: () => void }
+      const store = d.annotationStorage as unknown as { onSetModified: () => void; onResetModified: () => void; setValue: (key: string, value: object) => void }
+      // Form values typed but not saved, kept across an Undo or Redo
+      // (apply's carry): the new version shows them, still to be saved.
+      // Only those of fields this version has: a field the undo took
+      // away leaves its number free for whatever is made next.
+      let typed = carried.current
+      carried.current = []
+      if (typed.length) {
+        const fields = await d.getFieldObjects().catch(() => null) as Record<string, { id: string }[]> | null
+        if (gone) return
+        const ids = new Set(Object.values(fields ?? {}).flat().map((f) => f.id))
+        typed = typed.filter(([key]) => ids.has(key))
+      }
+      for (const [key, value] of typed) store.setValue(key, value)
       store.onSetModified = () => setDirty(true)
       store.onResetModified = () => setDirty(false)
       surface.viewer.setDocument(d)
       ;(surface.viewer.linkService as { setDocument: (d: Doc) => void }).setDocument(d)
+      docNow.current = d
+      docEtag.current = etag
       setDoc(d)
       setPages(d.numPages)
-      setDirty(false)
-    }, (e) => !gone && setError(e))
+      setDirty(typed.length > 0)
+      setMarksUndo(false)
+      setMarksRedo(false)
+    }, (e: { name?: string }) => {
+      // A PDF with a password, met before its description: that says so
+      // (Locked asks for the password).
+      if (gone || (!described.current && e?.name === 'PasswordException')) return
+      setError(e)
+    })
     return () => {
       gone = true
       void task.destroy()
     }
-  }, [etag, info?.path, info?.locked, surface])
+  }, [etag, filePath, info?.locked, surface])
+
+  // A tool chosen in the moment before the description came, which the
+  // PDF's own security settings turn out to refuse, is put down again.
+  useEffect(() => {
+    if (!info?.restricted) return
+    if (reasonFor(info.restricted, modeKind[mode])) void setMode('select')
+    if (panel && reasonFor(info.restricted, panelKind[panel])) setPanel(null)
+  }, [info?.restricted])
 
   // A form the PDF's own security settings do not allow filling is shown,
   // not typed into: its inputs are switched off as pdf.js draws them.
@@ -328,6 +403,8 @@ export default function Workspace({ path }: ScreenProps) {
   // again for each version, only for a PDF with fields; the filler then
   // keeps to them, and a field's fault is said in the strip.
   const [rules, setRules] = useState<RuleSet>(new Map())
+  const rulesNow = useRef(rules)
+  rulesNow.current = rules
   const [ruleNote, setRuleNote] = useState<{ name: string; message: string } | null>(null)
   useEffect(() => {
     setRuleNote(null)
@@ -335,7 +412,7 @@ export default function Workspace({ path }: ScreenProps) {
     let gone = false
     pdfApi.fields(id).then((r) => { if (!gone) setRules(ruleSet(r.fields as unknown as Parameters<typeof ruleSet>[0])) }, () => {})
     return () => { gone = true }
-  }, [doc])
+  }, [doc, info?.fields])
   useEffect(() => {
     const root = box.current
     if (!root || !rules.size) return
@@ -449,11 +526,34 @@ export default function Workspace({ path }: ScreenProps) {
   //
   // agreed is what the person already agreed to (a redo of a change they
   // were asked about).
-  const apply = (fn: (etag: string, agreed: Agreed) => Promise<PDFDoc>, refuse?: (e: ApiError) => boolean, agreed: Agreed = {}): Promise<boolean> => {
+  //
+  // The new version is drawn from the file, so what pdf.js still holds
+  // (held) would be gone with the old one: a highlight made and not yet
+  // saved was lost to the next comment, turned page or edited paragraph.
+  // It is written into the file first (writeMarks), as Save would. An
+  // Undo instead takes the typed form values along (carry: 'values'):
+  // saving them would make a version after the one the undo goes back
+  // from, and there are no marks then (Undo takes those back first).
+  const apply = (fn: (etag: string, agreed: Agreed) => Promise<PDFDoc>, refuse?: (e: ApiError) => boolean, agreed: Agreed = {}, carry: 'save' | 'values' = 'save'): Promise<boolean> => {
     // run is one try; a yes to the server's question tries again in the
     // same turn of the queue (a new turn would wait for this one).
     const run = async (agreed: Agreed): Promise<boolean> => {
       if (!info || !latest.current) return false
+      // The version the marks were saved as on the way, not drawn: the
+      // change's own version is drawn in its place, or this one (drawMarks)
+      // when the change is not made after all.
+      let marks: PDFDoc | null = null
+      if (dirtyNow.current) {
+        const h = held()
+        if (carry === 'values' && !h.marks) carried.current = h.values
+        else if ((h.marks || h.values.length) && !(marks = await writeMarks(true, false, false))) return false
+      }
+      const drawMarks = () => {
+        if (!marks) return
+        const m = marks
+        keepView()
+        setInfo((cur) => (cur ? { ...cur, ...m } : cur))
+      }
       setBusy(true)
       try {
         const d = await fn(latest.current, agreed)
@@ -465,17 +565,20 @@ export default function Workspace({ path }: ScreenProps) {
         void pdfApi.open(id).then((fresh) => { if (n === changes.current) setInfo(fresh) }, () => {})
         return true
       } catch (e) {
-        if (e instanceof ApiError && refuse?.(e)) return false
+        if (e instanceof ApiError && refuse?.(e)) { drawMarks(); return false }
         const more = e instanceof ApiError ? questions[e.code] : undefined
         if (!more) {
           setError(e)
+          drawMarks()
           return false
         }
         setBusy(false)
         const yes = await new Promise<boolean>((resolve) => setQuestion({
           ...more, message: (e as ApiError).message, answer: (y) => { setQuestion(null); resolve(y) },
         }))
-        return yes ? run({ ...agreed, ...more.agree }) : false
+        const made = yes ? await run({ ...agreed, ...more.agree }) : false
+        if (!made) drawMarks()
+        return made
       } finally {
         setBusy(false)
       }
@@ -496,7 +599,7 @@ export default function Workspace({ path }: ScreenProps) {
       const d = await pdfApi.edit(id, etag, ops, agreed)
       made = { d, agreed }
       return d
-    }, o.refuse, o.agreed)
+    }, o.refuse, o.agreed, o.redo ? 'values' : 'save')
     const m = made as { d: PDFDoc; agreed: Agreed } | null
     if (ok && m) {
       const { d, agreed } = m
@@ -516,15 +619,21 @@ export default function Workspace({ path }: ScreenProps) {
     const ok = await change([op as PDFOp], { refuse: (e) => (e.code === 'layout_changed' ? ((refused = e.message || 'Not saved'), true) : false) })
     return refused || ok
   }
-  // undo goes back to the version before the last change, byte for byte.
+  // undo takes back the last change. The newest there can be is one not
+  // saved yet: new text not yet added, then what pdf.js's editors hold (a
+  // highlight, a drawing, a text box: its own undo). Otherwise the last
+  // saved step: back to the version before it, byte for byte.
   const undo = async () => {
-    // New text not yet added is what an undo takes back first.
     if (editMode.newText) { editMode.setNewText(null); return }
+    if (marksNow.current.undo) { surface?.bus.dispatch('editingaction', { source: null, name: 'undo' }); return }
     const s = undos[undos.length - 1]
     if (!s || latest.current !== s.after) return
+    // Marks pdf.js holds and cannot take back itself are never dropped by
+    // going back under them: they are saved, and that is the last change.
+    if (dirtyNow.current && held().marks) { await writeMarks(true, false); return }
     editMode.clear()
     let back = ''
-    if (await apply(async (etag) => { const d = await pdfApi.undo(id, etag, s.undo); back = d.etag; return d })) {
+    if (await apply(async (etag) => { const d = await pdfApi.undo(id, etag, s.undo); back = d.etag; return d }, undefined, {}, 'values')) {
       // The file is now byte for byte the version the step before made,
       // under a new version tag: that step's undo applies to it (a second
       // Undo was refused before, as the tags differed).
@@ -533,10 +642,14 @@ export default function Workspace({ path }: ScreenProps) {
         if (rest.length && back) rest[rest.length - 1] = { ...rest[rest.length - 1], after: back }
         return rest
       })
-      setRedos((r) => [...r, s])
+      // (Saved marks cannot be made again: no Redo for them.)
+      setRedos((r) => (s.redo.length ? [...r, s] : r))
     }
   }
+  // redo does again what Undo took back last: a mark of pdf.js's
+  // editors first (it was the last undone), else the last saved step.
   const redo = async () => {
+    if (marksNow.current.redo) { surface?.bus.dispatch('editingaction', { source: null, name: 'redo' }); return }
     const s = redos[redos.length - 1]
     if (!s || editMode.newText) return
     editMode.clear()
@@ -558,22 +671,47 @@ export default function Workspace({ path }: ScreenProps) {
       const t = e.target as HTMLElement | null
       if (!mod || t?.closest('input, textarea, [contenteditable="true"]')) return
       const k = e.key.toLowerCase()
-      if (k === 'z' && !e.shiftKey) { e.preventDefault(); void undo() }
-      if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); void redo() }
+      const back = k === 'z' && !e.shiftKey, again = (k === 'z' && e.shiftKey) || k === 'y'
+      // While one of pdf.js's editors is the tool, its own keys take back
+      // and redo its marks (it listens on the window too): a second undo
+      // from here took the saved step before the mark as well, and the
+      // file drawn anew dropped every other mark not yet saved.
+      const theirs = editorOf[modeNow.current] !== undefined
+      if (theirs && ((back && marksNow.current.undo) || (again && marksNow.current.redo))) return
+      if (back) { e.preventDefault(); void undo() }
+      if (again) { e.preventDefault(); void redo() }
     }
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
   })
 
-  // Save writes what pdf.js's editors and the form hold into the file.
+  // held is what pdf.js holds that the file has not got: marks (its
+  // editors' highlights, drawings and text boxes) and form values typed
+  // into the fields, by the fields' ids.
+  const held = () => {
+    const out = { marks: false, values: [] as [string, object][] }
+    const d = docNow.current
+    if (!d || docEtag.current !== latest.current) return out
+    for (const [key, v] of d.annotationStorage as unknown as Iterable<[string, { serialize?: () => unknown }]>) {
+      if (typeof v.serialize === 'function') out.marks ||= !!v.serialize()
+      else out.values.push([key, { ...v }])
+    }
+    return out
+  }
+  // writeMarks is Save's own step: what pdf.js's editors and the form
+  // hold, written into the file as its next version. False: not saved (a
+  // value its field's rules refuse, a no to the question, an error).
+  // asks: empty required fields are asked about first (Save does; a
+  // change that only saves the marks on its way does not).
   // quiet: no toast (Fill & Sign says Saved once, after its own change).
-  const save = async (quiet = false): Promise<void> => {
-    if (!doc || !info) return
-    // A block open with changes is saved first (its own server step).
-    if (textChanged && finishText.current && !(await finishText.current())) return
-    if (!dirty) return
+  // draw: the saved version is drawn (not when a change follows at once
+  // and draws its own: apply). It answers the version saved, or null.
+  const writeMarks = async (quiet: boolean, asks: boolean, draw = true): Promise<PDFDoc | null> => {
+    const doc = docNow.current
+    if (!doc || !latest.current || docEtag.current !== latest.current) return null
     // The form's rules first: a wrong value is not saved (the first is
     // shown and taken to), empty required fields are asked about.
+    const rules = rulesNow.current
     if (rules.size) {
       const root = box.current
       const r = await review(doc, rules, root)
@@ -584,30 +722,49 @@ export default function Workspace({ path }: ScreenProps) {
         surface?.viewer.scrollPageIntoView({ pageNumber: first.page })
         requestAnimationFrame(() => root?.querySelector<HTMLElement>(`.annotationLayer [name="${CSS.escape(first.name)}"]`)?.focus())
         toast(r.wrong.length === 1 ? 'Not saved: 1 field to correct' : `Not saved: ${r.wrong.length} fields to correct`)
-        return
+        return null
       }
-      if (r.missing.length) {
+      if (asks && r.missing.length) {
         const n = r.missing.length
         const names = r.missing.slice(0, 3).map((f) => f.name).join(', ') + (n > 3 ? ', …' : '')
-        if (!(await ask(`${n === 1 ? '1 required field is' : `${n} required fields are`} empty: ${names}. Save anyway?`, 'Save', false))) return
+        if (!(await ask(`${n === 1 ? '1 required field is' : `${n} required fields are`} empty: ${names}. Save anyway?`, 'Save', false))) return null
       }
     }
     setSaving(true)
     try {
       const data = await doc.saveDocument()
-      keepView()
-      const d = await pdfApi.save(id, latest.current ?? info.etag, data)
+      // (The file's length as pdf.js opened it: it appends to that.)
+      const base = (await doc.getDownloadInfo()).length
+      const d = await saveMarks(id, latest.current, data, base)
       latest.current = d.etag
-      // pdf.js writes the file anew: nothing before it can be undone.
-      setUndos([])
+      dirtyNow.current = false
+      // Saved as an addition to the file, it is a step Undo takes back
+      // like any other (not one Redo can make again: its marks were
+      // pdf.js's, gone with the version they were drawn on). Sent whole,
+      // nothing before it can be undone.
+      const back = d.undo
+      setUndos((u) => (back ? [...u, { undo: back, redo: [], agreed: {}, after: d.etag }] : []))
       setRedos([])
-      setInfo({ ...info, ...d })
+      if (draw) {
+        keepView()
+        setInfo((cur) => (cur ? { ...cur, ...d } : cur))
+      }
       if (!quiet) toast('Saved')
+      return d
     } catch (e) {
       setError(e)
+      return null
     } finally {
       setSaving(false)
     }
+  }
+  // Save: a block open with changes first (its own server step, which
+  // saves the marks on its way), then what pdf.js holds.
+  const save = async (quiet = false): Promise<void> => {
+    if (!doc || !info) return
+    if (textChanged && finishText.current && !(await finishText.current())) return
+    if (!dirtyNow.current) return
+    await writeMarks(quiet, true)
   }
   // Leaving with unsaved changes asks first.
   useEffect(() => (dirty ? holdPage(() => true, true) : undefined), [dirty])
@@ -754,7 +911,7 @@ export default function Workspace({ path }: ScreenProps) {
   const back = () => navigate(info ? routeOf(parent(info.path)) : '/files', false, true)
   const go = (n: number) => { if (surface && n >= 1 && n <= pages) surface.viewer.currentPageNumber = n }
   const zoomBy = (f: number) => { if (surface) surface.viewer.currentScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, surface.viewer.currentScale * f)) }
-  const canEdit = !!info?.canEdit && info.editable
+  const canEdit = info ? info.canEdit && info.editable : !!file?.mayChange
   // no is why the PDF's own security settings refuse a kind of change
   // ('' when they allow it): its tools stay in their places, switched off.
   const no = (kind: Kind | undefined) => reasonFor(info?.restricted, kind)
@@ -800,19 +957,24 @@ export default function Workspace({ path }: ScreenProps) {
 
   // A drawing tool chosen again (Stamp) starts over; any other is the mode.
   const pickTool = (m: Mode) => { if (m === 'stamp' && mode === 'stamp') stamp.reset(); else void setMode(m) }
-  const canUndo = undos.length > 0 && undos[undos.length - 1].after === info?.etag && !busy
-  const canRedo = redos.length > 0 && !busy
+  // Undo and Redo: a mark pdf.js's editors hold, or a saved step.
+  const canUndo = marksUndo || (undos.length > 0 && undos[undos.length - 1].after === info?.etag && !busy)
+  const canRedo = marksRedo || (redos.length > 0 && !busy)
+  const hasSteps = undos.length > 0 || redos.length > 0 || marksUndo || marksRedo
   // Save is on when there is something to save: what pdf.js's editors and
   // the form hold, or a text block open with changes (Save saves it).
   // (Save is its icon alone under 390 px, and under 450 px when Contents
   // is in the phone's row too: its word would push the row off the screen.)
-  const saveButton = info && canEdit && (narrow && (tiny || (!roomy && outline.length > 0))
+  const saveButton = canEdit && (narrow && (tiny || (!roomy && outline.length > 0))
     ? <button type="button" className="pdf-tool pdf-save-icon" aria-label="Save" title="Save" aria-busy={saving || busy} disabled={(!dirty && !textChanged) || saving || busy} onClick={() => void save()}><Icon name="save" size={20} /></button>
     : <Button kind="primary" icon="save" className="pdf-save" busy={saving || (narrow && busy)} disabled={!dirty && !textChanged} aria-label="Save" onClick={() => void save()}>Save</Button>
   )
   const badges = (
     <>
-      {info && (!info.canEdit || !info.editable) && <span className="pdf-badge" title={info.readOnlyReason}>Read only</span>}
+      {/* Why, on a press: a touch screen has no hover to read a title by. */}
+      {info && (!info.canEdit || !info.editable) && (
+        <button type="button" className="pdf-badge-why" title={readOnlyWhy(info)} onClick={() => toast(readOnlyWhy(info))}><span className="pdf-badge">Read only</span></button>
+      )}
       {busy && !narrow && <span className="pdf-badge">Working…</span>}
     </>
   )
@@ -850,14 +1012,14 @@ export default function Workspace({ path }: ScreenProps) {
     panelItem('pages'),
   ]
   const phoneMore: PhoneItem[] = [
-    ...(canEdit && (undos.length > 0 || redos.length > 0) ? [
+    ...(canEdit && hasSteps ? [
       { label: 'Undo', icon: 'undo' as IconName, disabled: !canUndo, run: () => void undo() },
       { label: 'Redo', icon: 'redo' as IconName, disabled: !canRedo, run: () => void redo() },
     ] : []),
     ...(signInMore ? [sign] : []),
     ...editTools.filter((t) => t.id !== 'edit' && t.id !== 'pages' && t.id !== 'contents' && (!t.edit || canEdit)).map((t) => panelItem(t.id)),
     { label: 'Read', icon: 'read', run: () => navigate(`/reader/${id}`) },
-    ...(info ? [{ label: 'Download', icon: 'download' as IconName, run: () => download(urls.content(info.path, true)) }] : []),
+    ...(filePath ? [{ label: 'Download', icon: 'download' as IconName, run: () => download(urls.content(filePath, true)) }] : []),
     ...(info && (info.signed ?? 0) > 0 ? [
       { label: 'Verify signatures', icon: 'certificate' as IconName, run: () => navigate(`/pdf/signing/verify?file=${id}`) },
       { label: 'Request signatures', icon: 'signature' as IconName, run: () => navigate(`/pdf/signing/new?file=${id}`) },
@@ -875,10 +1037,10 @@ export default function Workspace({ path }: ScreenProps) {
             {!inApp && <span className="pdf-name" title={info?.name}>{info?.name ?? ''}</span>}
             {!narrow && badges}
             <span className="pdf-spacer" />
-            {!narrow && info && <a className="btn btn-ghost pdf-link" aria-label="Read" title="Read" href={`/reader/${id}`} onClick={(e) => { e.preventDefault(); navigate(`/reader/${id}`) }}><Icon name="read" size={20} /><span>Read</span></a>}
-            {!narrow && info && <a className="btn btn-ghost pdf-link" aria-label="Sign" title="Sign" href={`/pdf/signing/sign?file=${id}`} onClick={(e) => { e.preventDefault(); navigate(`/pdf/signing/sign?file=${id}`) }}><Icon name="signature" size={20} /><span>Sign</span></a>}
+            {!narrow && filePath && <a className="btn btn-ghost pdf-link" aria-label="Read" title="Read" href={`/reader/${id}`} onClick={(e) => { e.preventDefault(); navigate(`/reader/${id}`) }}><Icon name="read" size={20} /><span>Read</span></a>}
+            {!narrow && filePath && <a className="btn btn-ghost pdf-link" aria-label="Sign" title="Sign" href={`/pdf/signing/sign?file=${id}`} onClick={(e) => { e.preventDefault(); navigate(`/pdf/signing/sign?file=${id}`) }}><Icon name="signature" size={20} /><span>Sign</span></a>}
             {!narrow && saveButton}
-            {!narrow && info && <IconButton icon="download" label="Download" onClick={() => download(urls.content(info.path, true))} />}
+            {!narrow && filePath && <IconButton icon="download" label="Download" onClick={() => download(urls.content(filePath, true))} />}
           </div>
         )}
         {narrow ? (
@@ -899,7 +1061,7 @@ export default function Workspace({ path }: ScreenProps) {
             ))}
             <span className="pdf-sep" />
             {pageAndZoom}
-            {canEdit && (undos.length > 0 || redos.length > 0) && (
+            {canEdit && hasSteps && (
               <>
                 <span className="pdf-sep" />
                 <IconButton icon="undo" label="Undo" disabled={!canUndo} onClick={() => void undo()} />
@@ -998,6 +1160,11 @@ export default function Workspace({ path }: ScreenProps) {
     </main>
   )
 }
+
+// readOnlyWhy is why a PDF can only be read: the engine's reason (a
+// dynamic form, a file it cannot write), else the person's rights, in
+// the words the server refuses a change with.
+const readOnlyWhy = (info: PDFInfo) => info.readOnlyReason || 'You can only read this file'
 
 // Question is what the server asked before a change, and the answer's
 // callback.

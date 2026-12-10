@@ -3,6 +3,8 @@ package httpapi_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -395,5 +397,71 @@ func TestPDFPermissions(t *testing.T) {
 	mi := info(t, ml, mine)
 	if r := ml.do("POST", fmt.Sprintf("/api/v1/pdf/%d/edit", mine), map[string]any{"etag": mi.body["etag"], "ops": []map[string]any{{"op": "insert", "at": 1, "file": id}}}); r.status != 404 {
 		t.Fatalf("mal inserted dan's pages: %d %s", r.status, r.raw)
+	}
+}
+
+// TestPDFSaveAppended: the browser's Save sends only what pdf.js
+// appended to the file. The new version is the file as it was, then
+// those bytes; its answer carries the way back, and Undo gives back the
+// file byte for byte. Appended to another file than the one stored (a
+// wrong length, a wrong hash), nothing is saved.
+func TestPDFSaveAppended(t *testing.T) {
+	e := pdfEnv(t)
+	e.user("dan", false, "user")
+	c := e.client()
+	must(t, c.signin("dan", pw), 200)
+	id := newPDF(t, c, "/", "Notes", "A page of notes.")
+	before := download(t, c, "/Notes.pdf")
+	etag := info(t, c, id).body["etag"].(string)
+	sum := sha256.Sum256(before)
+	hash := hex.EncodeToString(sum[:])
+	tail := []byte("\n% what pdf.js appends: an incremental update\n%%EOF\n")
+	save := func(etag string, after int, hash string, body []byte) resp {
+		res, b := c.raw("PUT", fmt.Sprintf("/api/v1/pdf/%d/content?etag=%s&after=%d&hash=%s", id, q(etag), after, hash), bytes.NewReader(body), map[string]string{"Content-Type": "application/pdf"})
+		r := resp{status: res.StatusCode, raw: b}
+		_ = json.Unmarshal(b, &r.body)
+		return r
+	}
+	versions := func() int {
+		return len(must(t, c.do("GET", "/api/v1/files/versions?path="+q("/Notes.pdf"), nil), 200).body["versions"].([]any))
+	}
+
+	// Not the file stored: another hash, another length. Nothing saved.
+	other := sha256.Sum256([]byte("another file"))
+	if r := save(etag, len(before), hex.EncodeToString(other[:]), tail); r.status != 409 || r.body["code"] != "not_appended" {
+		t.Fatalf("a wrong hash: %d %s", r.status, r.raw)
+	}
+	if r := save(etag, len(before)-1, hash, tail); r.status != 409 || r.body["code"] != "not_appended" {
+		t.Fatalf("a wrong length: %d %s", r.status, r.raw)
+	}
+	if got := download(t, c, "/Notes.pdf"); !bytes.Equal(got, before) || versions() != 0 {
+		t.Fatalf("a refused save changed the file (%d bytes, %d versions)", len(got), versions())
+	}
+	if now := info(t, c, id).body["etag"]; now != etag {
+		t.Fatalf("a refused save made a version: %v", now)
+	}
+
+	// The file, then what was appended.
+	r := save(etag, len(before), hash, tail)
+	if r.status != 200 {
+		t.Fatalf("save: %d %s", r.status, r.raw)
+	}
+	if got := download(t, c, "/Notes.pdf"); !bytes.Equal(got, append(append([]byte{}, before...), tail...)) {
+		t.Fatalf("saved %d bytes, want the file's %d and %d appended", len(got), len(before), len(tail))
+	}
+	undo, _ := r.body["undo"].(map[string]any)
+	if undo == nil || pnum(undo["length"]) != int64(len(before)) || undo["hash"] != hash || versions() != 1 {
+		t.Fatalf("the way back: %s (%d versions)", r.raw, versions())
+	}
+	// And back.
+	must(t, c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/undo", id), map[string]any{"etag": r.body["etag"], "undo": undo}), 200)
+	if got := download(t, c, "/Notes.pdf"); !bytes.Equal(got, before) {
+		t.Fatal("undo did not give back the file")
+	}
+	// The whole file still saves as before, with no way back offered.
+	whole := append(append([]byte{}, before...), tail...)
+	res, b := c.raw("PUT", fmt.Sprintf("/api/v1/pdf/%d/content?etag=%s", id, q(info(t, c, id).body["etag"].(string))), bytes.NewReader(whole), map[string]string{"Content-Type": "application/pdf"})
+	if res.StatusCode != 200 || strings.Contains(string(b), `"undo"`) {
+		t.Fatalf("the whole file: %d %s", res.StatusCode, b)
 	}
 }

@@ -48,6 +48,10 @@ type pdfNodeOutput struct{ Body FileItem }
 type pdfSaveInput struct {
 	FileID int64  `path:"id" doc:"The PDF's file id"`
 	ETag   string `query:"etag" maxLength:"200" doc:"The version the page was loaded at"`
+	// After and Hash: the body is only what the browser appended to the
+	// file (pdfops.Save): the file's length and its SHA-256, in hex.
+	After int64  `query:"after" minimum:"0" doc:"The body is what follows the file's first so many bytes (0: the whole file)"`
+	Hash  string `query:"hash" maxLength:"64" doc:"The SHA-256 of those first bytes, in hex"`
 	streamBody
 }
 
@@ -246,7 +250,7 @@ func (s *Server) registerPDF() {
 		})
 	register(s, op("pdf-save", http.MethodPut, "/pdf/{id}/content", "Save the PDF the browser wrote (comments, drawings, form values) as a new version"), Browser,
 		func(ctx context.Context, in *pdfSaveInput) (*pdfDocOutput, error) {
-			d, err := t.Save(ctx, fuser(principal(ctx)), in.FileID, in.ETag, in.body)
+			d, err := t.Save(ctx, fuser(principal(ctx)), in.FileID, in.ETag, in.body, in.After, in.Hash)
 			return &pdfDocOutput{Body: d}, err
 		})
 	register(s, op("pdf-edit", http.MethodPost, "/pdf/{id}/edit", "Change pages, text, pictures or form fields, as one new version"), Browser,

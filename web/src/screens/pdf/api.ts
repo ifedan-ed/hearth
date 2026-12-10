@@ -1,5 +1,5 @@
 // The PDF workspace's API as the screens use it (internal/pdfops).
-import { api, type Schemas } from '../../api/client'
+import { api, ApiError, type Schemas } from '../../api/client'
 
 export type PDFInfo = Schemas['PDFInfo']
 export type PDFDoc = Schemas['PDFDoc']
@@ -37,6 +37,11 @@ export const pdfApi = {
   recent: () => api<{ files: FileNode[] }>('GET', '/pdf/recent'),
   save: (id: number, etag: string, data: Uint8Array) =>
     api<PDFDoc>('PUT', `/pdf/${id}/content?etag=${encodeURIComponent(etag)}`, undefined, { raw: data as BodyInit, type: 'application/pdf' }),
+  // append is save with only what pdf.js appended to the file: the bytes
+  // after its first `after`, which hash to `hash` (SHA-256, hex). The
+  // server puts them after the file it has; its answer has the way back.
+  append: (id: number, etag: string, tail: Uint8Array, after: number, hash: string) =>
+    api<PDFDoc>('PUT', `/pdf/${id}/content?etag=${encodeURIComponent(etag)}&after=${after}&hash=${hash}`, undefined, { raw: tail as BodyInit, type: 'application/pdf' }),
   edit: (id: number, etag: string, ops: PDFOp[], agreed?: Agreed) =>
     api<PDFDoc>('POST', `/pdf/${id}/edit`, { etag, ops: withAgreed(ops, agreed), breakSignatures: agreed?.breakSignatures }),
   undo: (id: number, etag: string, undo: PDFUndo) => api<PDFDoc>('POST', `/pdf/${id}/undo`, { etag, undo }),
@@ -88,4 +93,23 @@ export function size(n: number) {
   if (n < 1024) return `${n} B`
   if (n < 1 << 20) return `${(n / 1024).toFixed(0)} KB`
   return `${(n / (1 << 20)).toFixed(1)} MB`
+}
+
+// saveMarks sends what pdf.js wrote (saveDocument: the file it opened,
+// `base` bytes long, with its changes appended) as the PDF's next
+// version: only the appended part when the browser can hash the rest
+// (crypto.subtle: a secure page), so a highlight in a 300 MB scan is a
+// few kilobytes up the line. The whole file otherwise, and when the
+// server's file is not the one appended to.
+export async function saveMarks(id: number, etag: string, data: Uint8Array, base: number): Promise<PDFDoc> {
+  if (base > 0 && data.length > base && globalThis.crypto?.subtle) {
+    try {
+      const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', data.subarray(0, base) as BufferSource))
+      const hash = Array.from(sum, (b) => b.toString(16).padStart(2, '0')).join('')
+      return await pdfApi.append(id, etag, data.subarray(base), base, hash)
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.code !== 'not_appended') throw e
+    }
+  }
+  return pdfApi.save(id, etag, data)
 }

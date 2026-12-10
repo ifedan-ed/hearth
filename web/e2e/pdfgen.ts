@@ -241,3 +241,111 @@ export function makeTickForm(): Buffer {
   out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
   return Buffer.from(out, 'latin1')
 }
+
+// BigSpec is a long PDF for the speed and stress tests (pdf-measure.spec.ts):
+// pages of numbered lines in Helvetica, written piece by piece so that
+// 4,500 pages or 300 MB never stand in one string.
+//   lines, size: the lines on a page and their type size (84 lines at 8
+//     points fill an A4 page as a dense book does);
+//   picture: a grey picture of w by h pixels on every page, each its own
+//     (uncompressed, so w * h bytes a page);
+//   chapters: an outline with a chapter every so many pages and five
+//     sections under each;
+//   lastWord: a word written on the last page only, to search for;
+//   sizes: the pages' sizes and turns in rotation (A4 upright otherwise).
+export type BigSpec = {
+  pages: number
+  lines?: number
+  size?: number
+  picture?: { w: number; h: number }
+  chapters?: number
+  lastWord?: string
+  sizes?: { w: number; h: number; rotate?: 0 | 90 | 180 | 270 }[]
+}
+
+// bigPdf writes spec's PDF. The same spec gives the same bytes.
+export function bigPdf(spec: BigSpec): Buffer {
+  const chunks: Buffer[] = []
+  const offsets: number[] = []
+  let at = 0
+  const put = (b: Buffer | string) => {
+    const buf = typeof b === 'string' ? Buffer.from(b, 'latin1') : b
+    chunks.push(buf)
+    at += buf.length
+  }
+  // obj writes object num: a dictionary, or one with a stream after it.
+  const obj = (num: number, dict: string, stream?: Buffer) => {
+    offsets[num] = at
+    if (!stream) { put(`${num} 0 obj\n${dict}\nendobj\n`); return }
+    put(`${num} 0 obj\n${dict}\nstream\n`)
+    put(stream)
+    put('\nendstream\nendobj\n')
+  }
+  const per = spec.picture ? 3 : 2
+  const n = spec.pages
+  const lines = spec.lines ?? 40
+  const size = spec.size ?? 11
+  const lead = size + 1
+  const pageNum = (i: number) => 4 + i * per
+  const sizeOf = (i: number) => spec.sizes?.[i % spec.sizes.length] ?? { w: 595, h: 842 }
+  put('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n')
+  obj(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>')
+  for (let i = 0; i < n; i++) {
+    const p = sizeOf(i)
+    const rows: string[] = []
+    let y = p.h - 50
+    const fit = Math.min(lines, Math.floor((p.h - 90) / lead))
+    for (let j = 0; j < fit; j++) {
+      const text = j === 0 && i === n - 1 && spec.lastWord
+        ? `Page ${i + 1}, the last: ${spec.lastWord}.`
+        : `Page ${i + 1}, line ${j + 1}: the quick brown fox jumps over the lazy dog; number ${i * lines + j} of the book.`
+      rows.push(`BT /F1 ${size} Tf 40 ${y} Td (${esc(text)}) Tj ET`)
+      y -= lead
+    }
+    let xobj = ''
+    if (spec.picture) {
+      const { w, h } = spec.picture
+      // A band of greys that differs page by page, a row at a time.
+      const px = Buffer.alloc(w * h)
+      for (let r = 0; r < h; r++) px.fill(64 + ((r * 3 + i * 17) % 160), r * w, (r + 1) * w)
+      obj(pageNum(i) + 2, `<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceGray /BitsPerComponent 8 /Length ${px.length} >>`, px)
+      // In the page's lower right corner, clear of most of the text.
+      rows.push(`q 200 0 0 ${Math.round((200 * h) / w)} ${p.w - 240} 40 cm /Im1 Do Q`)
+      xobj = ` /XObject << /Im1 ${pageNum(i) + 2} 0 R >>`
+    }
+    const body = Buffer.from(rows.join('\n'), 'latin1')
+    obj(pageNum(i), `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${p.w} ${p.h}] /Rotate ${p.rotate ?? 0} /Resources << /Font << /F1 3 0 R >>${xobj} >> /Contents ${pageNum(i) + 1} 0 R >>`)
+    obj(pageNum(i) + 1, `<< /Length ${body.length} >>`, body)
+  }
+  let next = 4 + n * per
+  let outlines = ''
+  if (spec.chapters) {
+    const root = next++
+    const dest = (page: number) => `[${pageNum(page - 1)} 0 R /XYZ 0 ${sizeOf(page - 1).h} 0]`
+    const count = Math.ceil(n / spec.chapters)
+    const step = Math.max(1, Math.floor(spec.chapters / 5))
+    // Each chapter's object and its sections' are numbered first, then written.
+    const chapters = Array.from({ length: count }, (_, c) => {
+      const first = c * spec.chapters! + 1
+      const num = next++
+      const sections = Array.from({ length: 5 }, (_, k) => first + k * step).filter((page, k) => k === 0 || (page <= n && page > first)).map((page) => ({ page, num: next++ }))
+      return { first, num, sections }
+    })
+    chapters.forEach((c, i) => {
+      const sib = `${i > 0 ? ` /Prev ${chapters[i - 1].num} 0 R` : ''}${i < count - 1 ? ` /Next ${chapters[i + 1].num} 0 R` : ''}`
+      const s = c.sections
+      obj(c.num, `<< /Title (Chapter ${i + 1}) /Parent ${root} 0 R${sib} /First ${s[0].num} 0 R /Last ${s[s.length - 1].num} 0 R /Count -${s.length} /Dest ${dest(c.first)} >>`)
+      s.forEach((sec, k) => obj(sec.num, `<< /Title (Section ${i + 1}.${k + 1}) /Parent ${c.num} 0 R${k > 0 ? ` /Prev ${s[k - 1].num} 0 R` : ''}${k < s.length - 1 ? ` /Next ${s[k + 1].num} 0 R` : ''} /Dest ${dest(sec.page)} >>`))
+    })
+    obj(root, `<< /Type /Outlines /First ${chapters[0].num} 0 R /Last ${chapters[count - 1].num} 0 R /Count ${count} >>`)
+    outlines = ` /Outlines ${root} 0 R`
+  }
+  obj(2, `<< /Type /Pages /Kids [${Array.from({ length: n }, (_, i) => `${pageNum(i)} 0 R`).join(' ')}] /Count ${n} >>`)
+  obj(1, `<< /Type /Catalog /Pages 2 0 R${outlines} >>`)
+  const xref = at
+  let table = `xref\n0 ${next}\n0000000000 65535 f \n`
+  for (let k = 1; k < next; k++) table += `${String(offsets[k]).padStart(10, '0')} 00000 n \n`
+  put(table)
+  put(`trailer\n<< /Size ${next} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`)
+  return Buffer.concat(chunks)
+}

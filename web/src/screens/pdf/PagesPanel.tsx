@@ -27,7 +27,7 @@ const FitForm = lazy(() => import('./tools/Reframe').then((m) => ({ default: m.F
 type PageTool = 'crop' | 'turn' | 'fit'
 
 export default function PagesPanel(props: PanelProps) {
-  const { info, doc, surface, page, apply, onClose } = props
+  const { info, doc, surface, page, onClose } = props
   const job = useJob()
   const [tool, setTool] = useState<PageTool | null>(null)
   const toggle = (t: PageTool) => setTool(tool === t ? null : t)
@@ -40,6 +40,8 @@ export default function PagesPanel(props: PanelProps) {
   const [error, setError] = useState<unknown>(null)
   const n = doc.numPages
   useEffect(() => setSel((s) => s.filter((p) => p <= n)), [n])
+  const thumbs = useRef<HTMLOListElement>(null)
+  useThumbs(thumbs, doc, n)
 
   const pick = (p: number, e: React.MouseEvent) => {
     surface.viewer.currentPageNumber = p
@@ -52,8 +54,11 @@ export default function PagesPanel(props: PanelProps) {
     }
   }
   const target = sel.length ? sel : [page]
+  // A page change is a step like any other edit: the toolbar's Undo takes
+  // it back when the server could save it as an addition to the file (a
+  // turn, a move, a blank page; a deletion writes the file anew).
   const run = async (ops: Parameters<typeof pdfApi.edit>[2]) => {
-    if (await apply((etag, agreed) => pdfApi.edit(info.id, etag, ops, agreed))) setSel([])
+    if (await props.edit(ops)) setSel([])
   }
   const made = (files: { name: string; path: string }[], what: string) => {
     toast(`${what}: ${files.map((f) => f.name).join(', ')}`)
@@ -148,14 +153,14 @@ export default function PagesPanel(props: PanelProps) {
       <div className="pdf-thumbs-drop" {...zone.area}>
       {zone.over !== null && <DropOverlay text={`Insert after page ${zone.over || Math.max(...target)}`} />}
       {taking && <p className="muted" role="status">Inserting {taking}</p>}
-      <ol className="pdf-thumbs" aria-label="Pages">
+      <ol className="pdf-thumbs" aria-label="Pages" ref={thumbs}>
         {Array.from({ length: n }, (_, i) => i + 1).map((p) => (
           <li key={p} draggable={edit} onDragStart={() => setDragFrom(p)} {...zone.target(String(p))}
             onDragOver={(e) => { e.preventDefault(); zone.target(String(p)).onDragOver(e) }}
             onDrop={(e) => { if (dragFrom !== null) drop(p); else zone.target(String(p)).onDrop(e) }}>
             <button type="button" className={`pdf-thumb${sel.includes(p) ? ' picked' : ''}${p === page ? ' current' : ''}`} aria-pressed={sel.includes(p)}
               aria-label={`Page ${p}`} onClick={(e) => pick(p, e)}>
-              <Thumb doc={doc} page={p} />
+              <canvas data-page={p} width={120} height={155} />
               <span>{p}</span>
             </button>
           </li>
@@ -175,28 +180,64 @@ export default function PagesPanel(props: PanelProps) {
   )
 }
 
-// Thumb draws one page small, when it scrolls into view.
-function Thumb({ doc, page }: { doc: Doc; page: number }) {
-  const ref = useRef<HTMLCanvasElement>(null)
+// useThumbs draws the thumbnails of the list as they come near the view
+// and lets go of the ones far from it, so the panel of a 4,500-page PDF
+// scrolled from end to end holds a few screens of small pictures, not
+// one for every page (on a phone's sharp screen each is half a megabyte).
+// One pair of observers for the whole list; a thumbnail that leaves
+// before it is drawn is called off.
+function useThumbs(list: React.RefObject<HTMLOListElement | null>, doc: Doc, n: number) {
   useEffect(() => {
-    const c = ref.current
-    if (!c) return
-    let done = false
-    const io = new IntersectionObserver(async ([e]) => {
-      if (!e.isIntersecting || done) return
-      done = true
-      io.disconnect()
-      const p = await doc.getPage(page)
-      const base = p.getViewport({ scale: 1 })
-      const vp = p.getViewport({ scale: (120 / base.width) * (devicePixelRatio || 1) })
-      c.width = vp.width
-      c.height = vp.height
-      await p.render({ canvas: c, viewport: vp }).promise
+    const root = list.current
+    if (!root) return
+    const drawn = new Map<HTMLCanvasElement, { done: boolean; cancel: () => void }>()
+    // Its pixels go, its shape stays (set as it was drawn); WebKit frees
+    // a canvas's memory only when it is resized.
+    const letGo = (c: HTMLCanvasElement) => {
+      drawn.get(c)?.cancel()
+      drawn.delete(c)
+      if (c.style.aspectRatio) { c.width = 0; c.height = 0 }
+    }
+    const near = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        const c = e.target as HTMLCanvasElement
+        const d = drawn.get(c)
+        if (!e.isIntersecting) { if (d && !d.done) letGo(c); continue }
+        if (!d) drawn.set(c, drawThumb(doc, Number(c.dataset.page), c))
+      }
     }, { rootMargin: '200px' })
-    io.observe(c)
-    return () => io.disconnect()
-  }, [doc, page])
-  return <canvas ref={ref} width={120} height={155} />
+    const far = new IntersectionObserver((entries) => {
+      for (const e of entries) if (!e.isIntersecting && drawn.has(e.target as HTMLCanvasElement)) letGo(e.target as HTMLCanvasElement)
+    }, { rootMargin: '2400px' })
+    root.querySelectorAll('canvas').forEach((c) => { near.observe(c); far.observe(c) })
+    return () => {
+      near.disconnect()
+      far.disconnect()
+      for (const d of drawn.values()) d.cancel()
+    }
+  }, [doc, n])
+}
+
+// drawThumb draws page n small on its canvas; it says when it is done
+// and how to call it off.
+function drawThumb(doc: Doc, n: number, c: HTMLCanvasElement) {
+  let task: { cancel: () => void } | null = null
+  let stopped = false
+  const out = { done: false, cancel: () => { stopped = true; task?.cancel() } }
+  void (async () => {
+    const p = await doc.getPage(n)
+    if (stopped) return
+    const base = p.getViewport({ scale: 1 })
+    const vp = p.getViewport({ scale: (120 / base.width) * (devicePixelRatio || 1) })
+    c.style.aspectRatio = `${base.width} / ${base.height}`
+    c.width = vp.width
+    c.height = vp.height
+    const r = p.render({ canvas: c, viewport: vp })
+    task = r
+    await r.promise
+    out.done = true
+  })().catch(() => {})
+  return out
 }
 
 // SplitDialog asks how to split: every N pages, before the picked pages,

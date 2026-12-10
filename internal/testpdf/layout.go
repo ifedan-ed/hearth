@@ -20,6 +20,25 @@ type Run struct {
 // can draw a two-column page line by line across both columns, or a
 // table row by row, as real files do. Only printable ASCII is drawn.
 func Layout(pages ...[]Run) []byte {
+	sheets := make([]Sheet, len(pages))
+	for i, runs := range pages {
+		sheets[i] = Sheet{W: 612, H: 792, Runs: runs}
+	}
+	return Sheets(sheets...)
+}
+
+// Sheet is one page of Sheets: its size in points, how it is shown
+// turned (/Rotate: 0, 90, 180 or 270) and its runs, placed in the
+// page's own unturned space.
+type Sheet struct {
+	W, H   float64
+	Rotate int
+	Runs   []Run
+}
+
+// Sheets is Layout with pages of their own sizes and turns: a file of
+// mixed paper, some of it scanned sideways, as the PDF tools must take.
+func Sheets(pages ...Sheet) []byte {
 	var b bytes.Buffer
 	var offs []int
 	obj := func(body string) {
@@ -36,16 +55,20 @@ func Layout(pages ...[]Run) []byte {
 	obj("<< /Type /Catalog /Pages 2 0 R >>")
 	obj(fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Join(kids, " "), len(pages)))
 	obj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
-	for i, runs := range pages {
+	for i, p := range pages {
 		var body strings.Builder
-		for _, r := range runs {
+		for _, r := range p.Runs {
 			size := r.Size
 			if size == 0 {
 				size = 12
 			}
 			fmt.Fprintf(&body, "BT /F1 %g Tf %g %g Td (%s) Tj ET\n", size, r.X, r.Y, escape(r.S))
 		}
-		obj(fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents %d 0 R >>", 5+2*i))
+		turn := ""
+		if p.Rotate != 0 {
+			turn = fmt.Sprintf(" /Rotate %d", p.Rotate)
+		}
+		obj(fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %g %g]%s /Resources << /Font << /F1 3 0 R >> >> /Contents %d 0 R >>", p.W, p.H, turn, 5+2*i))
 		obj(fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", body.Len(), body.String()))
 	}
 	x := b.Len()

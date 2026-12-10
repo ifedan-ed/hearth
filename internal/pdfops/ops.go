@@ -139,10 +139,21 @@ func (s *Service) Open(ctx context.Context, u files.User, id int64) (PDFInfo, er
 
 // Save stores content the browser made (pdf.js writes annotations,
 // comments and form values into the file) as the PDF's new version.
-func (s *Service) Save(ctx context.Context, u files.User, id int64, etag string, body io.Reader) (PDFDoc, error) {
+//
+// pdf.js saves by appending to the file it opened (an incremental
+// update), so the browser need not send back what the server already
+// has: with after > 0 the body is only what follows the file's first
+// after bytes, which must be the whole file as it is now and hash to
+// hash (SHA-256, hex). A highlight in a 300 MB scan is then a few
+// kilobytes sent, not 300 MB. The answer carries the way back (Undo), as
+// an Edit's does. With after == 0 the body is the whole file.
+func (s *Service) Save(ctx context.Context, u files.User, id int64, etag string, body io.Reader, after int64, hash string) (PDFDoc, error) {
 	n, err := s.editable(ctx, u, id, etag)
 	if err != nil {
 		return PDFDoc{}, err
+	}
+	if after > 0 {
+		return s.saveAppended(ctx, u, n, body, after, hash)
 	}
 	// Only a PDF replaces a PDF: the first bytes say so.
 	head := make([]byte, 5)
@@ -156,6 +167,52 @@ func (s *Service) Save(ctx context.Context, u files.User, id int64, etag string,
 	}
 	return s.doc(ctx, u, out), nil
 }
+
+// ErrNotAppended refuses a Save of only the appended part when the file
+// is not the one the browser appended to: nothing is stored, and the
+// browser sends the whole file instead.
+var ErrNotAppended = fault.Conflict("not_appended", "The file is not the one these changes were made to")
+
+// saveAppended is Save with only the appended part in tail: the new
+// version is the file as it is, then tail. The file is read through a
+// hash on its way into the new version and must come to hash, else the
+// write is called off before tail is added.
+func (s *Service) saveAppended(ctx context.Context, u files.User, n files.Node, tail io.Reader, after int64, hash string) (PDFDoc, error) {
+	if n.Size != after || len(hash) != sha256.Size*2 {
+		return PDFDoc{}, ErrNotAppended
+	}
+	r, _, err := s.files.Read(ctx, u, n.Path, 0, -1)
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	defer r.Close()
+	sum := sha256.New()
+	// same ends the file's part: an error when it was not the bytes the
+	// browser appended to, which stops the write.
+	same := readerFunc(func([]byte) (int, error) {
+		if hex.EncodeToString(sum.Sum(nil)) != hash {
+			return 0, ErrNotAppended
+		}
+		return 0, io.EOF
+	})
+	whole := io.MultiReader(io.TeeReader(io.LimitReader(r, after), sum), same, io.LimitReader(tail, MaxInput-after))
+	out, _, err := s.files.Write(ctx, u, n.Path, whole, -1, files.WriteOptions{IfMatch: n.ETag})
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	if out.Size <= after {
+		// Nothing was appended: the version is the file as it was.
+		return s.doc(ctx, u, out), nil
+	}
+	d := s.doc(ctx, u, out)
+	d.Undo = &PDFUndo{Length: after, Hash: hash}
+	return d, nil
+}
+
+// readerFunc is a Reader from a function.
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
 
 // Op is one change in an Edit: pages, text, pictures, form fields.
 // Page numbers are 1-based; rectangles are [x0, y0, x1, y1] in points
