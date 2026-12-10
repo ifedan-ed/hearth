@@ -269,7 +269,11 @@ test('Undo takes back a page turned in Pages', async ({ page, baseURL }, info) =
   await expect.poll(async () => (await s.json('GET', `/pdf/${id}`)).etag, { timeout: 30_000 }).not.toBe(was)
   expect((await s.raw('/pages.pdf')).equals(pdf), 'the page was turned').toBe(false)
   // Undo is in the row on a computer, under More on a phone.
+  const turned = (await s.json('GET', `/pdf/${id}`)).etag
   await tool(page, 'Undo')
+  // The undo's version first: a read made while it was being written
+  // stalled (reported, not yet understood: docs/progress.md).
+  await expect.poll(async () => (await s.json('GET', `/pdf/${id}`)).etag, { timeout: 30_000 }).not.toBe(turned)
   // (Its size, for the message: the size uploaded when it is back.)
   await expect.poll(async () => { const b = await s.raw('/pages.pdf'); return b.equals(pdf) ? pdf.length : -b.length }, { timeout: 30_000, message: 'Undo gives back the file as it was' }).toBe(pdf.length)
   await shot(page, info, 'pdf-stress-6-page-undone')
@@ -285,3 +289,58 @@ test('Undo takes back a page turned in Pages', async ({ page, baseURL }, info) =
   await tool(page, 'Redo')
   await expect.poll(async () => ((await s.json('GET', `/pdf/${id}`)) as unknown as { pages: number }).pages, { timeout: 30_000 }).toBe(3)
 })
+
+// A drawing on a page shown at each quarter turn, on the file as opened
+// and again on the version a Save made (pdf.js makes its editor layers
+// anew for each version): each is on the page, turns Save on, and is in
+// the saved file.
+for (const rotate of [0, 90, 180, 270] as const) {
+  test(`a drawing on a page turned ${rotate}, before and after a save`, async ({ page, baseURL }, info) => {
+    const s = await person(page, info, baseURL!, `ink${rotate}`)
+    const id = await s.upload(`/ink${rotate}.pdf`, makePdf([{ w: 595, h: 842, rotate, lines: lines('Turned') }, { w: 595, h: 842, rotate, lines: lines('Second') }]))
+    await open(page, id)
+    const save = page.getByRole('button', { name: 'Save', exact: true })
+    // What pdf.js shows of its editing on page n, for a failure's message.
+    const state = (n: number) => page.evaluate((n) => {
+      const p = document.querySelector(`.page[data-page-number="${n}"]`)
+      const l = p?.querySelector('.annotationEditorLayer') as HTMLElement | null
+      return JSON.stringify({ layer: l ? l.className : 'none', hidden: l?.hidden, svgs: p?.querySelectorAll('svg').length, viewer: document.querySelector('.pdfViewer')?.className })
+    }, n)
+    for (const round of [1, 2]) {
+      await tool(page, 'Draw')
+      // Page 2, where the first round's drawing on page 1 is not.
+      const n = round
+      await drag(page, n, [0.3, 0.55], [0.6, 0.7])
+      await expect.poll(() => inked(page, n, [0.32, 0.57], [0.58, 0.68]), { message: `round ${round}: the drawing is on the page ${await state(n)}` }).toBe(true)
+      await expect(save, `round ${round}: Save is on ${await state(n)}`).toBeEnabled()
+      await saved(page, s, id)
+      await expect.poll(async () => ((await s.raw(`/ink${rotate}.pdf`)).toString('latin1').match(/\/Subtype\s*\/Ink/g) ?? []).length, { timeout: 30_000 }).toBe(round)
+    }
+    await shot(page, info, `pdf-stress-ink-${rotate}`)
+  })
+}
+
+// The order of "marks land ...": words highlighted and saved, then a
+// drawing on another page, on pages turned each way.
+for (const rotate of [0, 180] as const) {
+  test(`a drawing after highlights were saved, on a page turned ${rotate}`, async ({ page, baseURL }, info) => {
+    const s = await person(page, info, baseURL!, `hl${rotate}`)
+    const id = await s.upload(`/hl${rotate}.pdf`, makePdf([{ w: 595, h: 842, rotate, lines: lines('Marked') }, { w: 500, h: 700, rotate, lines: lines('Drawn') }]))
+    await open(page, id)
+    await tool(page, 'Highlight')
+    await selectLine(page, 1, 'Marked, line 3', isPhone(info))
+    await expect(page.locator('.page[data-page-number="1"] .annotationEditorLayer .highlightEditor')).toHaveCount(1)
+    await saved(page, s, id)
+    await tool(page, 'Select and fill in')
+    await tool(page, 'Draw')
+    await drag(page, 2, [0.3, 0.55], [0.6, 0.7])
+    const seen = await page.evaluate(() => JSON.stringify({
+      layers: [...document.querySelectorAll('.page[data-page-number="2"] .annotationEditorLayer')].map((l) => l.className + (l.hasAttribute('hidden') ? ' hidden' : '')),
+      selected: document.getSelection()?.toString().length, viewer: document.querySelector('.pdfViewer')?.className,
+      draws: document.querySelectorAll('.page[data-page-number="2"] svg').length,
+    }))
+    await expect.poll(() => inked(page, 2, [0.32, 0.57], [0.58, 0.68]), { message: `the drawing is on the page ${seen}` }).toBe(true)
+    await saved(page, s, id)
+    expect(((await s.raw(`/hl${rotate}.pdf`)).toString('latin1').match(/\/Subtype\s*\/Ink/g) ?? []).length).toBe(1)
+  })
+}

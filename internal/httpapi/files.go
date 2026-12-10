@@ -733,10 +733,30 @@ func (s *Server) registerFiles() {
 			if err != nil {
 				return nil, err
 			}
-			r, n, err := s.files.Read(ctx, u, in.Path, start, length)
+			// Opened with its row (ReadHeld), so the length said is the
+			// length sent. Written between the look and the read (a PDF's
+			// undo, which shortens it): the range is worked out again from
+			// the version opened.
+			r, opened, err := s.files.ReadHeld(ctx, u, in.Path, start, length)
 			if err != nil {
 				return nil, err
 			}
+			if opened.ETag != n.ETag {
+				r.Close()
+				if start, length, partial, err = parseRange(in.Range, opened.Size); err != nil {
+					return nil, err
+				}
+				if r, opened, err = s.files.ReadHeld(ctx, u, in.Path, start, length); err != nil {
+					return nil, err
+				}
+				// Changed again meanwhile: what was opened is sent, but only
+				// as much of it as was said.
+				if opened.Size < start+length {
+					r.Close()
+					return nil, files.ErrPrecondition
+				}
+			}
+			n = opened
 			s.reads.File(ctx, u.ID, n.ID, n.Name, action)
 			return &huma.StreamResponse{Body: func(hctx huma.Context) {
 				defer r.Close()
@@ -765,7 +785,12 @@ func (s *Server) registerFiles() {
 				} else {
 					hctx.SetStatus(http.StatusOK)
 				}
-				_, _ = io.Copy(hctx.BodyWriter(), r)
+				// Never more or fewer bytes than said: a file changed under the
+				// read anyway ends the connection, which the client sees as
+				// an error, rather than leaving it waiting.
+				if k, _ := io.CopyN(hctx.BodyWriter(), r, length); k < length {
+					panic(http.ErrAbortHandler)
+				}
 			}}, nil
 		})
 
