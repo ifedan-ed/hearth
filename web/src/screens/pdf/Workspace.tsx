@@ -879,19 +879,22 @@ export default function Workspace({ path }: ScreenProps) {
     return () => { ro.disconnect(); cancelAnimationFrame(frame); visualViewport?.removeEventListener('resize', resized); removeEventListener('pdf-te-bar', measure) }
   }, [phone, panel, textOpen, mode, editMode.selected, editMode.newText])
 
-  // On a touch screen two fingers zoom the pages (pinch.ts), in every mode
-  // but the two that draw boxes with a finger (redact, field), whose
-  // touches stay theirs as before.
+  // Two fingers on a touch screen, and on a computer Ctrl (Cmd on a Mac)
+  // with the wheel or a trackpad's pinch, zoom the pages (pinch.ts), not
+  // the whole of Hearth around them, which is what the browser does with
+  // them when nobody takes them (the manual had the keys; only touch
+  // screens had the code). In every mode but the two that draw boxes
+  // with a finger (redact, field), whose touches stay theirs as before.
   const modeNow = useRef(mode)
   modeNow.current = mode
-  // Its code is fetched on touch screens only (a computer never needs it).
+  // (Its code is fetched as the pages come, not with this screen's.)
   useEffect(() => {
     const sc = box.current
-    if (!surface || !sc || !phone) return
+    if (!surface || !sc) return
     let stop: (() => void) | null = null
     let gone = false
     void import('./pinch').then(({ attachPinch }) => {
-      if (!gone) stop = attachPinch(surface.viewer, sc, () => modeNow.current !== 'redact' && modeNow.current !== 'field')
+      if (!gone) stop = attachPinch(surface.viewer, sc, () => !phone || (modeNow.current !== 'redact' && modeNow.current !== 'field'))
     })
     return () => {
       gone = true
@@ -981,7 +984,7 @@ export default function Workspace({ path }: ScreenProps) {
   const pageAndZoom = (
     <>
       <div className="pdf-pageno">
-        <input aria-label="Page" inputMode="numeric" value={page} onChange={(e) => go(Number(e.target.value))} />
+        <PageBox page={page} pages={pages} go={go} />
         <span>of {pages}</span>
       </div>
       <IconButton icon="zoomOut" label="Zoom out" onClick={() => zoomBy(1 / 1.2)} />
@@ -1135,7 +1138,7 @@ export default function Workspace({ path }: ScreenProps) {
           <Suspense fallback={<Loading />}>
             {panel === 'contents' && <ContentsPanel {...panelProps} outline={outline} />}
             {panel === 'pages' && <PagesPanel {...panelProps} />}
-            {panel === 'search' && <SearchPanel surface={panelProps.surface} onClose={panelProps.onClose} />}
+            {panel === 'search' && <SearchPanel id={id} surface={panelProps.surface} onClose={panelProps.onClose} />}
             {panel === 'edit' && <EditPanel {...panelProps} />}
             {panel === 'forms' && <FormsPanel {...panelProps} />}
             {panel === 'redact' && <RedactPanel {...panelProps} />}
@@ -1161,6 +1164,30 @@ export default function Workspace({ path }: ScreenProps) {
   )
 }
 
+// PageBox is the page number, to read and to type. While it has the
+// focus it holds what is typed (the page in view came back into it at
+// every key before: a click into "5" and "30" typed asked for page 530,
+// and Backspace could not empty it); it is picked whole on focus, so
+// typing replaces it, and each number typed that is a page goes there.
+// Enter or leaving it shows the page in view again.
+function PageBox({ page, pages, go }: { page: number; pages: number; go: (n: number) => void }) {
+  const [typed, setTyped] = useState<string | null>(null)
+  return (
+    <input aria-label="Page" inputMode="numeric" value={typed ?? page}
+      onFocus={(e) => e.currentTarget.select()}
+      // (A press's own caret comes after the focus and would unpick it.)
+      onClick={(e) => { if (typed === null) e.currentTarget.select() }}
+      onChange={(e) => {
+        const v = e.target.value.replace(/\D/g, '')
+        setTyped(v)
+        const n = Number(v)
+        if (n >= 1 && n <= pages) go(n)
+      }}
+      onBlur={() => setTyped(null)}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+  )
+}
+
 // readOnlyWhy is why a PDF can only be read: the engine's reason (a
 // dynamic form, a file it cannot write), else the person's rights, in
 // the words the server refuses a change with.
@@ -1179,24 +1206,60 @@ const questions: Record<string, Omit<Question, 'message' | 'answer'>> = {
 }
 
 // SearchPanel finds words with pdf.js's own search, highlighting matches.
-function SearchPanel({ surface, onClose }: { surface: Surface; onClose: () => void }) {
+//
+// pdf.js reads every page's text to search it, one after the other: in a
+// book of 4,500 pages a word on the last page was marked only when all
+// had been read. The content index has read the file long before (the
+// reader's Find answers from it in a few milliseconds), so it is asked
+// which pages have the words, and pdf.js reads those first (hearthFirst:
+// web/scripts/pdfjs-page-patches.mjs) and the view goes to the first of
+// them. What is found, marked and counted is still pdf.js's own search
+// over the whole file; a file the index has not read is searched as
+// before.
+function SearchPanel({ id, surface, onClose }: { id: number; surface: Surface; onClose: () => void }) {
   const [q, setQ] = useState('')
   const [count, setCount] = useState<{ current: number; total: number } | null>(null)
+  const total = useRef(0)
+  // Still reading the pages (pdf.js's state 3, pending): "No matches" is
+  // said only once every page has been read without one (it stood there
+  // from the first moment, for as long as a long file took to read).
+  const [reading, setReading] = useState(false)
   useEffect(() => {
-    const on = (e: { matchesCount: { current: number; total: number } }) => setCount(e.matchesCount)
+    const on = (e: { state?: number; matchesCount: { current: number; total: number } }) => {
+      total.current = e.matchesCount.total
+      setCount(e.matchesCount)
+      if (e.state !== undefined) setReading(e.state === 3)
+    }
     surface.bus.on('updatefindmatchescount', on)
     surface.bus.on('updatefindcontrolstate', on)
     return () => { surface.bus.off('updatefindmatchescount', on); surface.bus.off('updatefindcontrolstate', on) }
   }, [surface])
   const find = (again: boolean, previous = false) => surface.bus.dispatch('find', { source: null, type: again ? 'again' : '', query: q, caseSensitive: false, entireWord: false, highlightAll: true, findPrevious: previous, matchDiacritics: false })
+  // first: the pages the index names, in the order pdf.js looks (from
+  // the page in view on, then round to the ones before it).
+  const asked = useRef(0)
+  const first = (words: string) => {
+    const n = ++asked.current
+    const from = surface.viewer.currentPageNumber
+    total.current = 0
+    pdfApi.where(id, words).then((s) => {
+      if (n !== asked.current || s.state !== 'ready') return
+      const after = (p: number) => (p >= from ? p - from : p - from + surface.viewer.pagesCount)
+      const pages = [...new Set(s.found.map((f) => f.page ?? 0).filter((p) => p >= 1))].sort((a, b) => after(a) - after(b))
+      if (!pages.length) return
+      ;(surface.find as unknown as { hearthFirst?: number[] }).hearthFirst = pages.map((p) => p - 1)
+      // Nothing found yet by pdf.js itself: on to the first of them.
+      if (!total.current && pages[0] !== from) surface.viewer.currentPageNumber = pages[0]
+    }, () => {})
+  }
   return (
     <div className="pdf-panel-body">
       <PanelHead title="Search" onClose={onClose} />
-      <form onSubmit={(e) => { e.preventDefault(); find(false) }} className="pdf-row">
+      <form onSubmit={(e) => { e.preventDefault(); first(q.trim()); find(false) }} className="pdf-row">
         <input className="pdf-input" aria-label="Find in the document" placeholder="Find" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
         <Button type="submit" kind="primary" disabled={!q}>Find</Button>
       </form>
-      {count && <p className="muted">{count.total === 0 ? 'No matches' : `${count.current} of ${count.total}`}</p>}
+      {count && <p className="muted" role="status">{count.total === 0 ? (reading ? 'Searching' : 'No matches') : `${count.current} of ${count.total}`}</p>}
       <div className="pdf-row">
         <Button icon="chevronUp" disabled={!count?.total} onClick={() => find(true, true)}>Previous</Button>
         <Button icon="chevronDown" disabled={!count?.total} onClick={() => find(true)}>Next</Button>

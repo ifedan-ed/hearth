@@ -16,6 +16,17 @@
 //    the u flag and a lookahead per subtraction, which matches the same
 //    text in every engine, so one expression serves all.
 //
+// And one that is for speed, not for older browsers:
+//
+// 3. The search (PDFFindController) reads every page's text before it
+//    can say where a word is, a page after the other from the first: a
+//    word on the last page of a 4,500-page book was found only once all
+//    4,500 had been read. The order is now asked for at each step: the
+//    pages listed in the controller's hearthFirst (the workspace's Search
+//    puts there the pages the content index names for the words) are
+//    read first, then the rest in order as before. Nothing else of the
+//    search changes: the same text, the same matches, the same count.
+//
 // As in pdfjs-worker-patches.mjs, each change names the exact code it
 // replaces and how often it occurs; a pdf.js whose code no longer matches
 // stops the build, so the changes are looked at again on every upgrade.
@@ -49,6 +60,25 @@ const patches = {
     [
       String.raw`this.#regex ??= /\b(?:https?:\/\/|mailto:|www\.)(?:[\S--[\p{P}<>]]|\/|[\S--[\[\]]]+[\S--[\p{P}<>]])+|(?=\p{L})[\S--[@\p{Ps}\p{Pe}<>]]{1,64}@([\S--[[\p{P}--\-]<>]]{1,63}(?:\.[\S--[[\p{P}--\-]<>]]{1,63})+)/gv;`,
       `this.#regex ??= ${linkRegexU};`,
+      1,
+    ],
+    // 3. The order the search reads the pages' text in (below).
+    [
+      '    let deferred = Promise.resolve();\n    const textOptions = {\n      disableNormalization: true\n    };\n    const pdfDoc = this._pdfDocument;\n' +
+        '    for (let i = 0, ii = this._linkService.pagesCount; i < ii; i++) {\n',
+      '    let deferred = Promise.resolve();\n    const textOptions = {\n      disableNormalization: true\n    };\n    const pdfDoc = this._pdfDocument;\n' +
+        '    // Hearth: the page read next is one the search is known to be on (hearthFirst), else the next in order (scripts/pdfjs-page-patches.mjs).\n' +
+        '    const hearthResolvers = [], hearthRead = [];\n    let hearthAt = 0;\n' +
+        '    const hearthNext = () => {\n      const first = this.hearthFirst;\n' +
+        '      while (first?.length) {\n        const p = first.shift();\n        if (p >= 0 && p < hearthResolvers.length && !hearthRead[p]) {\n          hearthRead[p] = true;\n          return p;\n        }\n      }\n' +
+        '      while (hearthRead[hearthAt]) hearthAt++;\n      hearthRead[hearthAt] = true;\n      return hearthAt;\n    };\n' +
+        '    for (let i = 0, ii = this._linkService.pagesCount; i < ii; i++) {\n',
+      1,
+    ],
+    [
+      '      this._extractTextPromises[i] = promise;\n      deferred = deferred.then(async () => {\n',
+      '      this._extractTextPromises[i] = promise;\n      hearthResolvers[i] = resolve;\n      deferred = deferred.then(async () => {\n' +
+        '        const i = hearthNext(), resolve = hearthResolvers[i];\n',
       1,
     ],
   ],

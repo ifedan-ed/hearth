@@ -198,6 +198,11 @@ function useThumbs(list: React.RefObject<HTMLOListElement | null>, doc: Doc, n: 
       drawn.delete(c)
       if (c.style.aspectRatio) { c.width = 0; c.height = 0 }
     }
+    // Measured against the panel's own scrolling box (the side panel, the
+    // phone's sheet): a margin around the window says nothing of what
+    // that box has scrolled away.
+    let scroller: HTMLElement | null = root.parentElement
+    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement
     const near = new IntersectionObserver((entries) => {
       for (const e of entries) {
         const c = e.target as HTMLCanvasElement
@@ -205,10 +210,10 @@ function useThumbs(list: React.RefObject<HTMLOListElement | null>, doc: Doc, n: 
         if (!e.isIntersecting) { if (d && !d.done) letGo(c); continue }
         if (!d) drawn.set(c, drawThumb(doc, Number(c.dataset.page), c))
       }
-    }, { rootMargin: '200px' })
+    }, { root: scroller, rootMargin: '400px' })
     const far = new IntersectionObserver((entries) => {
       for (const e of entries) if (!e.isIntersecting && drawn.has(e.target as HTMLCanvasElement)) letGo(e.target as HTMLCanvasElement)
-    }, { rootMargin: '2400px' })
+    }, { root: scroller, rootMargin: '2400px' })
     root.querySelectorAll('canvas').forEach((c) => { near.observe(c); far.observe(c) })
     return () => {
       near.disconnect()

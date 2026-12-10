@@ -264,3 +264,62 @@ test('a phone offers every tool the manual names', async ({ page, baseURL }, inf
   await bar.getByRole('button', { name: 'More', exact: true }).click()
   for (const name of ['Undo', 'Redo']) await expect(more.getByRole('button', { name, exact: true }), `${name} under More`).toBeVisible()
 })
+
+// The manual, for both views: "Ctrl and the mouse wheel (Cmd on a Mac),
+// or a pinch on a trackpad, zoom too". In Read the pages zoom
+// (reader-zoom.spec.ts); in the PDF view the same keys must zoom the
+// pages, not the whole of Hearth around them (the browser's own zoom).
+test('the PDF view and Read agree on what Ctrl with the wheel does: the pages zoom', async ({ page, baseURL }, info) => {
+  test.skip(isPhone(info) || touch(info), 'a wheel: computers')
+  const s = await person(page, info, baseURL!, 'wheel')
+  const id = await s.upload('/views.pdf', pdf())
+  await open(page, id)
+  const zoom = page.locator('.pdf-zoom')
+  const before = parseInt((await zoom.textContent()) ?? '0')
+  const b = (await page.locator('.page[data-page-number="1"]').boundingBox())!
+  await page.mouse.move(b.x + b.width / 2, b.y + 200)
+  await page.keyboard.down('Control')
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -40)
+  await page.keyboard.up('Control')
+  await expect.poll(async () => parseInt((await zoom.textContent()) ?? '0'), { message: 'the pages zoomed in' }).toBeGreaterThan(before + 10)
+  // The page around them did not.
+  expect(await page.evaluate(() => [visualViewport?.scale ?? 1, Math.round(devicePixelRatio * 100)])).toEqual([1, 100])
+  // And back out.
+  await page.keyboard.down('Control')
+  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 40)
+  await page.keyboard.up('Control')
+  await expect.poll(async () => parseInt((await zoom.textContent()) ?? '0'), { message: 'the pages zoomed out' }).toBeLessThan(before)
+})
+
+// The manual: "type a page number into the box and press Enter". A click
+// into the box and the number typed go to that page (the number is not
+// added to the one shown), and the box can be emptied to type another.
+// (So that the view and the manual agree on what the box does.)
+test('the page box: a click, a number typed and Enter go to that page (agree on what the manual says)', async ({ page, baseURL }, info) => {
+  test.skip(isPhone(info), 'the box is in the toolbar on a computer')
+  const s = await person(page, info, baseURL!, 'pagebox')
+  const id = await s.upload('/views.pdf', pdf())
+  await open(page, id)
+  const box = page.getByLabel('Page', { exact: true })
+  const top = async (n: number) => {
+    await expect.poll(() => page.evaluate((n) => {
+      const el = document.querySelector(`.page[data-page-number="${n}"]`)!
+      const v = document.querySelector('.pdf-scroll')!
+      return Math.abs(el.getBoundingClientRect().top - v.getBoundingClientRect().top) < 120
+    }, n), { message: `page ${n} is at the top` }).toBe(true)
+  }
+  await box.click()
+  await page.keyboard.type('7')
+  await page.keyboard.press('Enter')
+  await top(7)
+  await expect(box).toHaveValue('7')
+  // Emptied with Backspace, then another number.
+  await box.click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Backspace')
+  await expect(box).toHaveValue('')
+  await page.keyboard.type('11')
+  await page.keyboard.press('Enter')
+  await top(11)
+  await expect(box).toHaveValue('11')
+})

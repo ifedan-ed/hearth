@@ -20,7 +20,7 @@
 // projects (pdf-measure, pdf-measure-phone) exist only when named:
 //   the test runner playwright <worktree> pdf-measure.spec.ts --project pdf-measure --project pdf-measure-phone
 import { expect, test, type CDPSession, type Page } from '@playwright/test'
-import { makeUser, password, signIn, signedIn, unique, uploadFile } from './helpers'
+import { api, makeUser, password, signIn, signedIn, unique, uploadFile } from './helpers'
 import { bigPdf, type BigSpec } from './pdfgen'
 import { tool } from './pdfpage'
 
@@ -82,6 +82,16 @@ for (const f of files) {
     await makeUser(baseURL!, name)
     const data = bigPdf(f.spec)
     const id = await uploadFile(baseURL!, name, `/${f.name}.pdf`, data)
+    // The content index reads the file first (minutes for the long one),
+    // as it has for any file a person opens later than they uploaded it:
+    // the search is then measured as people meet it.
+    const me = await api(baseURL!, name, password)
+    let indexed = ''
+    for (const until = Date.now() + 420_000; Date.now() < until; await new Promise((d) => setTimeout(d, 2000))) {
+      indexed = ((await me.call('GET', `/reader/${id}/find?q=${word}`).catch(() => ({ state: 'off' }))) as { state: string }).state
+      if (indexed === 'ready' || indexed === 'off') break
+    }
+    await me.dispose()
     await signIn(page, name, password)
     await signedIn(page)
     const cdp = await page.context().newCDPSession(page)
@@ -89,7 +99,7 @@ for (const f of files) {
     if (phone) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
     page.on('pageerror', (e) => console.log('pageerror:', e.message))
 
-    const out: Record<string, unknown> = { file: f.name, profile: phone ? 'phone' : 'desktop', MB: Math.round(data.length / 1048576) }
+    const out: Record<string, unknown> = { file: f.name, profile: phone ? 'phone' : 'desktop', MB: Math.round(data.length / 1048576), indexed }
     const last = f.spec.pages
 
     // The server's part of the opening: the workspace's description.

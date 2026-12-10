@@ -17,8 +17,8 @@ tools that start without a document: New PDF, Merge, Convert to PDF and
 Signing.
 
 > Note: If you can only read a PDF (it was shared with you read only, or
-> it is a signed or dynamic form), the bar shows Read only. You can still
-> view, search and export it.
+> it is a signed or dynamic form), the bar shows Read only. Click or tap
+> Read only to see why. You can still view, search and export it.
 
 ![The PDF workspace with the page thumbnails panel open.](../images/pdf-workspace.png)
 
@@ -45,8 +45,8 @@ file's name.
 
 ### Moving around and zooming
 
-- Scroll through the pages, or type a page number into the box and press
-  Enter.
+- Scroll through the pages, or click the page number, type the page you
+  want and press Enter.
 - Click Zoom in or Zoom out. Ctrl and the mouse wheel (Cmd on a Mac), or
   a pinch on a trackpad, zoom too. On a phone or tablet, pinch with two
   fingers: the pages zoom in and out, the tools stay as they are.
@@ -79,6 +79,14 @@ and Next move between them.
 2. Use it on the page. For Comment, click where the comment belongs,
    type it, and click Comment.
 3. Click Save. Your markup is written into the file as its next version.
+
+A comment or a stamp is saved as you place it. Highlights, drawings and
+text boxes wait for Save; if you go on to another kind of change first
+(a comment, an edit to the text or to the pages), Hearth saves them on
+the way, so none is lost.
+
+Undo takes back your last change, whether it is saved yet or not, and
+then the one before it. Ctrl+Z (Cmd+Z on a Mac) does the same.
 
 Stamp offers Approved, Draft, Confidential and the other standard
 stamps, or a picture from Files. Place it, then drag its corners to size

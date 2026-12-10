@@ -46,6 +46,10 @@ export const pdfApi = {
     api<PDFDoc>('POST', `/pdf/${id}/edit`, { etag, ops: withAgreed(ops, agreed), breakSignatures: agreed?.breakSignatures }),
   undo: (id: number, etag: string, undo: PDFUndo) => api<PDFDoc>('POST', `/pdf/${id}/undo`, { etag, undo }),
   images: (id: number, page: number) => api<{ images: Picture[] }>('GET', `/pdf/${id}/images?page=${page}`),
+  // where asks the content index which pages have the words (the
+  // reader's Find, internal/reader find.go): its state is "ready" when
+  // the index has read the file. For the search's reading order only.
+  where: (id: number, q: string) => api<{ found: { page?: number }[]; state: string }>('GET', `/reader/${id}/find?q=${encodeURIComponent(q)}`),
   fields: (id: number) => api<{ fields: Field[] }>('GET', `/pdf/${id}/fields`),
   extract: (id: number, pages: number[]) => api<Made>('POST', `/pdf/${id}/extract`, { pages }),
   split: (id: number, how: Schemas['PDFSplit']) => api<Made>('POST', `/pdf/${id}/split`, how),
