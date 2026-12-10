@@ -48,8 +48,10 @@ func fromRow(r store.Notification) Notification {
 }
 
 // Pusher sends a stored notification to a person's phones without
-// waiting (internal/push.Service); Badge tells them the person's unread
-// count after it dropped, silently, once for a run of reads.
+// waiting (internal/push.Service); Badge tells them, silently and once
+// for a run of changes, the person's unread count after notifications
+// were read or removed, which is also when their apps withdraw what the
+// phone still shows of them.
 type Pusher interface {
 	Push(userID int64, n Notification)
 	Badge(userID int64)
@@ -191,9 +193,37 @@ func (s *Service) Unread(ctx context.Context, userID int64) (int64, error) {
 	return store.New(s.pool).CountUnreadNotifications(ctx, userID)
 }
 
-// MarkRead marks one (id > 0) or all (id == 0) as read. When the unread
-// count dropped, the person's phones are told the new count (their app
-// icons' badges); reading what was read already tells them nothing.
+// Change is what the event stream says when a person's notifications
+// changed (events.Notifications), so every open tab and app of theirs
+// follows at once: T is "read" (ID, or 0 for all), "removed" (ID) or
+// "cleared" (every one up to Through, or all for 0). Unread is the count
+// left.
+type Change struct {
+	T       string `json:"t"`
+	ID      int64  `json:"id,omitempty"`
+	Through int64  `json:"through,omitempty"`
+	Unread  int64  `json:"unread"`
+}
+
+// changed tells the person's open tabs and apps (the event stream) and
+// their phones (a silent push: the icon's count, and the app withdraws
+// what it had shown of them) that their notifications changed. Best
+// effort, as Notify's announcement: the change is stored either way and
+// a tab or phone that missed it sees it on its next load.
+func (s *Service) changed(ctx context.Context, userID int64, c Change) {
+	ctx = context.WithoutCancel(ctx)
+	if n, err := store.New(s.pool).CountUnreadNotifications(ctx, userID); err == nil {
+		c.Unread = n
+	}
+	_ = s.hub.Publish(ctx, []int64{userID}, nil, events.Notifications, c)
+	if s.push != nil {
+		s.push.Badge(userID)
+	}
+}
+
+// MarkRead marks one (id > 0) or all (id == 0) as read. When that read
+// something, the person's other tabs and phones are told (changed);
+// reading what was read already tells them nothing.
 func (s *Service) MarkRead(ctx context.Context, userID, id int64) error {
 	q := store.New(s.pool)
 	var n int64
@@ -203,13 +233,29 @@ func (s *Service) MarkRead(ctx context.Context, userID, id int64) error {
 	} else {
 		n, err = q.MarkNotificationRead(ctx, store.MarkNotificationReadParams{ID: id, UserID: userID})
 	}
-	if err == nil && n > 0 && s.push != nil {
-		s.push.Badge(userID)
+	if err == nil && n > 0 {
+		s.changed(ctx, userID, Change{T: "read", ID: id})
 	}
 	return err
 }
 
-// Delete removes one notification.
+// Delete removes one notification; the person's other tabs and phones
+// are told when there was one to remove.
 func (s *Service) Delete(ctx context.Context, userID, id int64) error {
-	return store.New(s.pool).DeleteNotification(ctx, store.DeleteNotificationParams{ID: id, UserID: userID})
+	n, err := store.New(s.pool).DeleteNotification(ctx, store.DeleteNotificationParams{ID: id, UserID: userID})
+	if err == nil && n > 0 {
+		s.changed(ctx, userID, Change{T: "removed", ID: id})
+	}
+	return err
+}
+
+// Clear removes every notification of the person up to through, the
+// newest one the asker had listed (0: every one), so one that arrived
+// since is not deleted unseen; the other tabs and phones are told.
+func (s *Service) Clear(ctx context.Context, userID, through int64) error {
+	n, err := store.New(s.pool).DeleteNotificationsThrough(ctx, store.DeleteNotificationsThroughParams{UserID: userID, Through: through})
+	if err == nil && n > 0 {
+		s.changed(ctx, userID, Change{T: "cleared", Through: through})
+	}
+	return err
 }

@@ -51,7 +51,9 @@ func NewFCM(serviceAccountJSON string) (*FCM, error) {
 }
 
 // fcmMessage is FCM v1's message: a notification Android shows by itself
-// when the app is asleep, and the data the app reads when tapped.
+// when the app is asleep, and the data the app reads when tapped. The
+// notification's tag names Hearth's notification (fcmTag), so the app
+// can take that one off the shade when it is read or removed elsewhere.
 type fcmMessage struct {
 	Message struct {
 		Token        string            `json:"token"`
@@ -60,7 +62,8 @@ type fcmMessage struct {
 		Android      struct {
 			Priority     string `json:"priority"`
 			Notification struct {
-				Count int64 `json:"notification_count"`
+				Count int64  `json:"notification_count"`
+				Tag   string `json:"tag,omitempty"`
 			} `json:"notification"`
 		} `json:"android"`
 	} `json:"message"`
@@ -75,11 +78,22 @@ func (f *FCM) Send(ctx context.Context, device string, m Message) error {
 	msg.Message.Data = map[string]string{"id": strconv.FormatInt(m.ID, 10), "kind": m.Kind, "link": m.Link}
 	msg.Message.Android.Priority = "high"
 	msg.Message.Android.Notification.Count = m.Badge
+	msg.Message.Android.Notification.Tag = fcmTag(m.ID)
 	body, err := json.Marshal(msg)
 	if err != nil {
 		return err
 	}
 	return f.post(ctx, body)
+}
+
+// fcmTag is the tag Android shows notification id under ("n7"; none for
+// a push that is no stored notification, such as the test push). The
+// apps find Hearth's shown notifications by it.
+func fcmTag(id int64) string {
+	if id == 0 {
+		return ""
+	}
+	return "n" + strconv.FormatInt(id, 10)
 }
 
 // post sends one message to FCM's send endpoint.

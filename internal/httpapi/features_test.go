@@ -150,6 +150,26 @@ func TestTeamsNotificationsAndLiveEvents(t *testing.T) {
 	if n := must(t, m.do("GET", "/api/v1/notifications", nil), 200); n.body["unread"].(float64) != 0 {
 		t.Fatal(n.raw)
 	}
+	// Mem's other tabs and apps hear of the read, with the count left.
+	waitFor(t, lines, "event: notifications")
+	if l := waitFor(t, lines, "data: "); !strings.Contains(l, `"t":"read"`) || !strings.Contains(l, `"unread":0`) {
+		t.Fatal(l)
+	}
+	// Dismissed: gone from the bell, and the stream says which one;
+	// nobody else's notification can be dismissed.
+	id := int64(n.body["items"].([]any)[0].(map[string]any)["id"].(float64))
+	must(t, o.do("DELETE", "/api/v1/notifications/"+itoa(id), nil), 204)
+	if n := must(t, m.do("GET", "/api/v1/notifications", nil), 200); len(n.body["items"].([]any)) != 1 {
+		t.Fatal(n.raw)
+	}
+	must(t, m.do("DELETE", "/api/v1/notifications/"+itoa(id), nil), 204)
+	waitFor(t, lines, "event: notifications")
+	if l := waitFor(t, lines, "data: "); !strings.Contains(l, `"t":"removed"`) || !strings.Contains(l, `"id":`+itoa(id)) {
+		t.Fatal(l)
+	}
+	if n := must(t, m.do("GET", "/api/v1/notifications", nil), 200); len(n.body["items"].([]any)) != 0 {
+		t.Fatal(n.raw)
+	}
 
 	// A guest can be a member, not an admin, and sees only their teams.
 	// A team admin cannot appoint admins or change the owner.
@@ -194,6 +214,44 @@ func TestTeamsNotificationsAndLiveEvents(t *testing.T) {
 	must(t, third.signin("mem", "another long password"), 200)
 	must(t, third.do("DELETE", "/api/v1/me/sessions/others", nil), 204)
 	waitFor(t, lines2, "event: session_ended")
+}
+
+// Clear all removes every notification up to the newest one the asker
+// had listed, tells the person's other tabs and apps, and leaves one
+// that arrived since.
+func TestNotificationsClearedThroughTheNewestListed(t *testing.T) {
+	e := newEnv(t)
+	e.user("owner", false, "user")
+	mem := e.user("mem", false, "user")
+	o, m := e.client(), e.client()
+	must(t, o.signin("owner", pw), 200)
+	must(t, m.signin("mem", pw), 200)
+	lines, stop := openStream(t, m)
+	defer stop()
+	waitFor(t, lines, "event: hello")
+	for _, name := range []string{"Choir", "Chess"} {
+		tm := must(t, o.do("POST", "/api/v1/teams", map[string]string{"name": name}), 201)
+		id := int64(tm.body["team"].(map[string]any)["id"].(float64))
+		must(t, o.do("PUT", "/api/v1/teams/"+itoa(id)+"/members/"+itoa(mem.ID), map[string]string{"role": "admin"}), 200)
+		waitFor(t, lines, "event: notification")
+	}
+	two := must(t, m.do("GET", "/api/v1/notifications", nil), 200).body["items"].([]any)
+	if len(two) != 2 {
+		t.Fatal(two)
+	}
+	older := int64(two[1].(map[string]any)["id"].(float64))
+	must(t, m.do("DELETE", "/api/v1/notifications?through="+itoa(older), nil), 204)
+	waitFor(t, lines, "event: notifications")
+	if l := waitFor(t, lines, "data: "); !strings.Contains(l, `"t":"cleared"`) || !strings.Contains(l, `"unread":1`) {
+		t.Fatal(l)
+	}
+	if n := must(t, m.do("GET", "/api/v1/notifications", nil), 200); len(n.body["items"].([]any)) != 1 || !strings.Contains(string(n.raw), "Chess") {
+		t.Fatal(n.raw)
+	}
+	must(t, m.do("DELETE", "/api/v1/notifications", nil), 204)
+	if n := must(t, m.do("GET", "/api/v1/notifications", nil), 200); len(n.body["items"].([]any)) != 0 {
+		t.Fatal(n.raw)
+	}
 }
 
 func TestOwnerDeletionPassesTeamOn(t *testing.T) {

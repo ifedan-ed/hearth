@@ -8369,7 +8369,8 @@ export interface paths {
         get: operations["notifications"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Dismiss every notification */
+        delete: operations["notifications-clear"];
         options?: never;
         head?: never;
         patch?: never;
@@ -45780,6 +45781,36 @@ export interface operations {
             path: {
                 id: number;
             };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "notifications-clear": {
+        parameters: {
+            query?: {
+                /** @description The newest notification listed when Clear all was chosen: it and every older one go. 0 or absent: every one. */
+                through?: number;
+            };
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;

@@ -211,7 +211,14 @@ How it fits together ([architecture](docs/architecture.md)):
   own apps (see Passwords).
 - Teams that people make and run themselves; guest accounts that see only
   the teams they are let into.
-- Notifications under the bell, delivered live to every open tab.
+- Notifications under the bell, delivered live to every open tab and to
+  the phone apps. One read, dismissed or cleared anywhere (a tab, a
+  phone) is told to the person's other tabs and apps over the event
+  stream (`notifications`), so every bell and its count follow at once,
+  and to their phones by a silent push with the unread count left, on
+  which the apps also take off the lock screen what it still shows of
+  those notifications. `DELETE /api/v1/notifications?through=<id>`
+  clears all up to the newest one the asker had listed.
 - Search across people, teams and settings.
 - Light and dark mode, and a layout for phone screens: fields that do not
   zoom the page on iPhone, 44 px touch targets, 16 px side margins,
