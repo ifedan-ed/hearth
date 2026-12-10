@@ -144,6 +144,8 @@ func (w *partWriter) page(ctx context.Context, n int, text string) error {
 	}
 	w.pages++
 	w.last = n
+	// A page stored earns the job its time (jobs.go, pace).
+	paceOf(ctx).read(1, len(text))
 	w.chunk.WriteString("--- Page " + strconv.Itoa(n) + " ---\n")
 	w.chunk.WriteString(text)
 	w.chunk.WriteString("\n\n")
@@ -284,6 +286,8 @@ func (s *Service) between(prio int) func(context.Context) error {
 				return ctx.Err()
 			case <-time.After(busyWaitStep):
 				waited += busyWaitStep
+				// Not the document's own time (jobs.go, pace).
+				paceOf(ctx).waited(busyWaitStep)
 			}
 		}
 		return nil

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"sync"
 	"time"
 
 	"hearth/internal/db/store"
@@ -51,7 +52,7 @@ const reconcileEvery = 6 * time.Hour
 // Call once at start-up, after AddSource, before the runner runs.
 func (s *Service) Register() {
 	s.Jobs.AddLane(jobs.Lane{Name: Lane, Width: laneWidth, Rate: s.rate})
-	s.Jobs.Register(jobs.Kind{Name: kindDoc, Lane: Lane, Forget: true, MaxAttempts: 3, Timeout: 10 * time.Minute,
+	s.Jobs.Register(jobs.Kind{Name: kindDoc, Lane: Lane, Forget: true, MaxAttempts: 3, Timeout: docMost + time.Minute,
 		Handler: s.runDoc, OnFail: s.docFailed})
 	s.Jobs.Register(jobs.Kind{Name: kindBackfill, Handler: s.backfill})
 	s.Jobs.Register(jobs.Kind{Name: kindReconcile, Every: reconcileEvery, Timeout: time.Hour, Handler: s.runReconcile})
@@ -104,7 +105,174 @@ func (s *Service) runDoc(ctx context.Context, raw json.RawMessage) error {
 	if err := json.Unmarshal(raw, &j); err != nil {
 		return jobs.Permanent(err)
 	}
-	return s.indexNow(ctx, j.Kind, j.Ref, j.Priority)
+	p := newPace()
+	ctx, stop := p.within(ctx)
+	defer stop()
+	err := s.indexNow(ctx, j.Kind, j.Ref, j.Priority)
+	if err != nil && p.over() {
+		// Its time ran out (a shutdown cancels instead, and the runner
+		// gives such a job back uncounted): reading it again would take
+		// the same time and end the same way, so it fails now, once. A
+		// file made to read without end (sec-8) then costs one worker
+		// one time limit, not three.
+		s.timedOut(ctx, j)
+		return jobs.Permanent(errTimeLimit)
+	}
+	return err
+}
+
+// The time one document's reading gets. Ten minutes (docTime) is enough
+// for everything but a long book: 46 million characters took 572 s on
+// the live server, and three books cut before paged documents were kept
+// whole ran out of time on their re-reading (2026-12-10). A fixed limit
+// long enough for them would give a file made to waste time the same,
+// so the limit follows what the reading has to show for itself: each
+// page with text it stores adds pageTime and each megabyte of text
+// textTime, up to docMost. A reading that stores nothing ends at
+// docTime as before; one that keeps storing ends at the bound on a
+// document's text (BookChars) or its pages, or at docMost. Variables
+// for the tests.
+var (
+	docTime  = 10 * time.Minute
+	pageTime = 100 * time.Millisecond
+	textTime = 5 * time.Second
+	docMost  = time.Hour
+)
+
+// errTimeLimit is the reason a document shows when its reading ran out
+// of time (Administration, Search: the problems list).
+var errTimeLimit = errors.New("not read within the time limit for one document; it is read again when the file changes or the index is rebuilt")
+
+// pace is one document job's time: docTime, more as the reading stores
+// pages (read) and for the time it stood aside for a busy server
+// (waited). It ends the job's context when the time is up.
+type pace struct {
+	mu      sync.Mutex
+	start   time.Time
+	limit   time.Duration
+	timer   *time.Timer
+	expired bool
+}
+
+type paceKey struct{}
+
+func newPace() *pace { return &pace{start: time.Now(), limit: docTime} }
+
+// within is ctx ended when the pace's time is up, carrying the pace for
+// the reading to report to (paceOf).
+func (p *pace) within(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.WithValue(ctx, paceKey{}, p))
+	p.mu.Lock()
+	p.timer = time.AfterFunc(p.limit, func() {
+		p.mu.Lock()
+		// Run early by a Reset that lost the race: not over yet.
+		if left := time.Until(p.start.Add(p.limit)); left > 0 {
+			p.timer.Reset(left)
+			p.mu.Unlock()
+			return
+		}
+		p.expired = true
+		p.mu.Unlock()
+		cancel()
+	})
+	p.mu.Unlock()
+	return ctx, func() {
+		p.mu.Lock()
+		p.timer.Stop()
+		p.mu.Unlock()
+		cancel()
+	}
+}
+
+// paceOf is the pace of the job ctx belongs to; nil outside a job (a
+// test's IndexNow), which every method takes.
+func paceOf(ctx context.Context) *pace {
+	p, _ := ctx.Value(paceKey{}).(*pace)
+	return p
+}
+
+// more adds to the limit, never past docMost.
+func (p *pace) more(d time.Duration) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.expired || p.timer == nil {
+		return
+	}
+	p.limit = min(p.limit+d, max(docMost, docTime))
+	p.timer.Reset(time.Until(p.start.Add(p.limit)))
+}
+
+// read reports pages with text stored, and their characters.
+func (p *pace) read(pages, chars int) {
+	p.more(time.Duration(pages)*pageTime + time.Duration(float64(chars)/(1<<20)*float64(textTime)))
+}
+
+// waited reports time the reading stood aside (stream.go, between).
+func (p *pace) waited(d time.Duration) { p.more(d) }
+
+// over says whether the time ran out.
+func (p *pace) over() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.expired
+}
+
+// timedOut records a document whose reading ran out of time.
+//
+// A text it had stays: a book read before (cut at MaxChars) whose
+// reading again did not finish keeps its row ready and its old text
+// searchable, and is tried again at the next start (queueCutBooks). The
+// same file must never become harder to find because Hearth tried to
+// read more of it.
+//
+// Otherwise it is failed under the file's version as it is now, with
+// the reason, in the admin's list of problems. docFailed alone would
+// not do: it changes a row that is there, and a file never read before
+// has none (it would be missing from the index with nothing said),
+// while a row of an earlier version would keep that version's mark and
+// the reconcile would queue the file again every six hours. With the
+// version recorded, it is read again only when the file changes or an
+// admin rebuilds the index. The job's own time is over, so this takes a
+// little of its own.
+func (s *Service) timedOut(job context.Context, j docJob) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(job), 30*time.Second)
+	defer cancel()
+	src := s.byKind[j.Kind]
+	if src == nil {
+		return
+	}
+	ld, err := src.Load(ctx, j.Kind, j.Ref)
+	if err != nil {
+		return // gone meanwhile: nothing to say
+	}
+	old, err := s.q.IndexDoc(ctx, store.IndexDocParams{Kind: j.Kind, Ref: j.Ref})
+	had := err == nil
+	if had && old.Etag == ld.Doc.Etag && old.Hash != nil {
+		if t, err := s.q.IndexText(ctx, old.Hash); err == nil && t.State == "ready" {
+			s.Log.WarnContext(ctx, "index: a document's reading again ran out of time; its earlier text stays", "kind", j.Kind, "ref", j.Ref)
+			if old.State != StateReady {
+				if err := s.q.SetIndexDocState(ctx, store.SetIndexDocStateParams{Kind: j.Kind, Ref: j.Ref, State: StateReady, Reason: ""}); err != nil {
+					s.Log.WarnContext(ctx, "index: earlier text not put back", "kind", j.Kind, "ref", j.Ref, "err", err)
+				}
+			}
+			return
+		}
+	}
+	d := ld.Doc
+	row, err := s.q.PutIndexDoc(ctx, store.PutIndexDocParams{Kind: j.Kind, Ref: j.Ref, Scope: d.Scope, Dirs: nonNil(d.Dirs), Title: d.Title,
+		Path: d.Path, Mime: d.Mime, People: nonNilS(d.People), DocDate: d.Date, Size: d.Size, Etag: d.Etag, Hash: nil,
+		State: StateFailed, Reason: errTimeLimit.Error(), TitleWords: titleWords(d.Title)})
+	if err != nil {
+		s.Log.WarnContext(ctx, "index: failure not recorded", "kind", j.Kind, "ref", j.Ref, "err", err)
+		return
+	}
+	// No text now: an earlier version's vectors go.
+	if err := s.vectorsOf(ctx, row.ID, row.VecModel, nil, StateFailed, d, false, had && old.Hash != nil, j.Priority); err != nil {
+		s.Log.WarnContext(ctx, "index: vectors of a document not read in time", "kind", j.Kind, "ref", j.Ref, "err", err)
+	}
 }
 
 // IndexNow indexes one document in the caller's goroutine (the job's
@@ -143,6 +311,9 @@ func (s *Service) docFailed(ctx context.Context, raw json.RawMessage, err error)
 	var j docJob
 	if json.Unmarshal(raw, &j) != nil {
 		return
+	}
+	if errors.Is(err, errTimeLimit) {
+		return // recorded already, and not always as failed (timedOut)
 	}
 	if e := s.q.SetIndexDocState(ctx, store.SetIndexDocStateParams{Kind: j.Kind, Ref: j.Ref, State: StateFailed, Reason: shortReason(err)}); e != nil {
 		s.Log.WarnContext(ctx, "index: failure not recorded", "kind", j.Kind, "ref", j.Ref, "err", e)
@@ -190,10 +361,13 @@ func (s *Service) backfill(ctx context.Context, raw json.RawMessage) error {
 // stored cut at MaxChars before paged documents were kept whole
 // (2026-12-09): each is read again, every page (indexDoc: cutBook), and
 // is then no longer cut, so the backfill at the next start finds none.
+// One whose reading again failed (it ran out of time three times under
+// the fixed ten minutes, 2026-12-10, and was left failed with its cut
+// text hidden) is queued too.
 func (s *Service) queueCutBooks(ctx context.Context) error {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT d.kind, d.ref FROM index_docs d JOIN index_texts t ON t.hash = d.hash
-		WHERE t.cut AND t.state = 'ready' AND d.state = 'ready'
+		WHERE t.cut AND t.state = 'ready' AND d.state IN ('ready', 'failed')
 		  AND (d.mime = 'application/pdf' OR lower(d.title) LIKE '%.pdf')
 		ORDER BY d.id`)
 	if err != nil {

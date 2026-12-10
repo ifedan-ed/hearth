@@ -120,3 +120,16 @@ test('a page held with a question asks before it is left', () => {
   window.dispatchEvent(after)
   expect(after.defaultPrevented).toBe(false)
 })
+
+test('only a path of this site is loaded as a page', () => {
+  const load = vi.fn<(to: string) => void>()
+  setOwnBuild('aaaa')
+  seenBuild('bbbb')
+  // The router goes on by itself (its pushState refuses another site).
+  for (const to of ['https://evil.example/', '//evil.example/x', '/\\evil.example', '/\t/evil.example', '/\n/evil.example', 'javascript:alert(1)', 'data:text/html,x', 'mailto:a@b.example', 'files', '?q=1', '']) {
+    expect(takeNavigation(to, load), JSON.stringify(to)).toBe(false)
+  }
+  expect(load).not.toHaveBeenCalled()
+  expect(takeNavigation('/files/a b?details=3#x', load)).toBe(true)
+  expect(load).toHaveBeenCalledWith('/files/a b?details=3#x')
+})
