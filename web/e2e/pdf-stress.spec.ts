@@ -94,6 +94,8 @@ async function saved(page: Page, s: { json: (m: string, p: string) => Promise<{ 
 // touch when the next press comes (a toolbar button), as a hand's never is.
 async function drag(page: Page, n: number, from: [number, number], to: [number, number]) {
   await inView(page, n, (from[0] + to[0]) / 2, (from[1] + to[1]) / 2)
+  // As a hand waits for the pen: until the page takes drawings.
+  await expect(page.locator(`.page[data-page-number="${n}"] .annotationEditorLayer.inkEditing`), `page ${n} takes drawings`).toBeAttached({ timeout: 10_000 })
   const b = await pageBox(page, n)
   await page.mouse.move(b.x + b.width * from[0], b.y + b.height * from[1])
   await page.mouse.down()

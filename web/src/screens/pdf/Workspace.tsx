@@ -524,9 +524,9 @@ export default function Workspace({ path }: ScreenProps) {
       if (modeNow.current !== m || ++tries > 10) { stop(); return }
       sf.viewer.annotationEditorMode = { mode: EditorType.NONE }
       sf.viewer.annotationEditorMode = { mode: editor }
-      timer = window.setTimeout(again, 400)
+      timer = window.setTimeout(again, 250)
     }
-    let timer = window.setTimeout(again, 400)
+    let timer = window.setTimeout(again, 250)
     const stop = () => { clearTimeout(timer); sf.bus.off('annotationeditormodechanged', came) }
     sf.bus.on('annotationeditormodechanged', came)
     sf.viewer.annotationEditorMode = { mode: editor }
