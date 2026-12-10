@@ -138,6 +138,7 @@ type Editing = {
 // A page's placement in the layer (CSS pixels) and its scale.
 type Place = { left: number; top: number; width: number; height: number; k: number; w: number; h: number }
 
+const dbg = (...a: unknown[]) => console.log('[te]', Math.round(performance.now()), ...a.map((x) => (typeof x === 'object' ? JSON.stringify(x) : String(x))))
 export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, tick, finisher, onEditing, onMiss, blocksOf: blocksOut, firstPress }: TextLayerProps) {
   const layer = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -163,6 +164,7 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
 
   // A new version: the worker opens it; the blocks are read again.
   useEffect(() => {
+    dbg('url effect', url.slice(-8))
     loading.current = new Map()
     setBlocks(new Map())
     setFailure(null)
@@ -308,7 +310,7 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
   // tap on text came after since (grabs then).
   const letGo = (since = grabs.current) => {
     const t = input.current
-    if (phone && t && document.activeElement === t && grabs.current === since) t.blur()
+    if (phone && t && document.activeElement === t && grabs.current === since) { dbg('letGo blurs'); t.blur() }
   }
   // zoomTo zooms in on a block whose letters are too small to edit with
   // a finger (under 12 px on screen): to about 15 px, no wider than the
@@ -372,9 +374,11 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
   useEffect(() => {
     const at = afterSave.current
     const e = editRef.current
+    dbg('afterSave effect', { at, saving: e?.saving, saved: e ? saved(e) : null, url: url.slice(-8) })
     if (!at || (e?.saving && !saved(e))) return
     afterSave.current = null
-    void blocksOf(at.page).then((bs) => {
+    void blocksOf(at.page).catch((err) => { dbg('afterSave blocksOf rejected', String(err)); throw err }).then((bs) => {
+      dbg('afterSave blocks', { n: bs.length, open: !!editRef.current, openSaving: editRef.current?.saving, hit: blockAt(at.page, at.p, bs)?.index })
       // A block opened meanwhile (the save was refused and its block is
       // still open, or the keyboard opened one): that is the newer act.
       if (editRef.current && !editRef.current.saving) return
@@ -456,12 +460,15 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
   // begin starts editing a block, with the caret at offset (or a range).
   const openings = useRef(0)
   const begin = async (page: number, b: TextBlock, at: [number, number]) => {
-    if (!(await finish())) return
-    if (failure?.page === page && failure.index === b.index) return
+    dbg('begin', { page, index: b.index })
+    if (!(await finish())) { dbg('begin: finish said no'); return }
+    if (failure?.page === page && failure.index === b.index) { dbg('begin: failure'); return }
     let started: { block: TextBlock; variants: Variants }
     try {
       started = await engine.begin(page, b.index)
+      dbg('begin: engine began', { text: started.block.text.slice(0, 12) })
     } catch (err) {
+      dbg('begin: engine refused', String(err))
       setFailure({ page, index: b.index, ink: b.ink, message: err instanceof EngineBroke ? 'This text cannot be edited here' : (err as Error).message })
       return
     }
@@ -529,6 +536,7 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
     if (e.draft.missing && !e.substitute) { setNotice('missing'); return false }
     if (others(e).length > 0 && !e.overlap && e.size === undefined) { setNotice('overlap'); return false }
     savedFrom.current = urlNow.current
+    dbg('saving', { from: urlNow.current.slice(-8) })
     setEdit({ ...e, saving: true })
     const ok = await save({ op: 'edit_block', page: e.page, paragraph: e.block.index + 1, before: e.block.text, text: e.text,
       ranges: e.draft.save.length ? e.draft.save : undefined, substitute: e.substitute || undefined, size: e.size,
@@ -538,6 +546,7 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
       if (typeof ok === 'string') setNotice(ok)
       return false
     }
+    dbg('saved', { now: urlNow.current.slice(-8) })
     void engine.end()
     return true
   }
@@ -561,14 +570,14 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
   useEffect(() => {
     const e = editRef.current
     if (e?.saving) {
-      const done = () => { if (editRef.current?.opened === e.opened) setEdit(null) }
+      const done = () => { dbg('4s timer', { same: editRef.current?.opened === e.opened }); if (editRef.current?.opened === e.opened) setEdit(null) }
       const t = setTimeout(done, 4000)
       return () => clearTimeout(t)
     }
   }, [etag])
   useEffect(() => {
     const e = editRef.current
-    if (e?.saving && blocks.size === 0) setEdit(null)
+    if (e?.saving && blocks.size === 0) { dbg('tick closes the saved block'); setEdit(null) }
   }, [tick])
 
   // Pointer: hover outlines; a press in a block starts editing or moves
@@ -619,7 +628,8 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
       if (ev.pointerType === 'mouse') void press(ev)
     }
     const tap = (ev: MouseEvent) => {
-      if (ev.detail > 0 && lastDown.current !== 'mouse') void press(ev)
+      dbg('click', { detail: ev.detail, last: lastDown.current, target: (ev.target as HTMLElement).className?.toString().slice(0, 40), tag: (ev.target as HTMLElement).tagName })
+      if (ev.detail > 0 && lastDown.current !== 'mouse') void press(ev).catch((err) => { dbg('press threw', String(err)); throw err })
     }
     const press = async (ev: MouseEvent) => {
       // Not a press on the page's other layers (Fill & Sign's places,
@@ -628,9 +638,10 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
       // Nor one on the PDF's own form fields: a tick box or a field is
       // filled in the Edit mode as anywhere else (widgets.ts), and the
       // block being edited, if any, stays open.
-      if (ev.button !== 0 || (ev.target as HTMLElement | null)?.closest('.pdf-shape, .pdf-te-bar, .pdf-te-note, .pdf-te-handle') || onFormField(ev.target)) return
+      if (ev.button !== 0 || (ev.target as HTMLElement | null)?.closest('.pdf-shape, .pdf-te-bar, .pdf-te-note, .pdf-te-handle') || onFormField(ev.target)) { dbg('press: not the pages\''); return }
       const at = pointOf(ev)
       const e = editRef.current
+      dbg('press', { at, saving: e?.saving, saved: e ? saved(e) : null, known: blocks.get(at?.page ?? 0)?.length, url: url.slice(-8), active: document.activeElement?.className?.toString().slice(0, 30) })
       if (!at) return
       // A press on the pages is the editor's (no text selection of the
       // page's own, no focus leaving the field), decided before waiting
@@ -643,6 +654,7 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
       if (phone && (!known || blockAt(at.page, at.p, known))) grab(ev.clientX, ev.clientY)
       const bs = known ?? (await blocksOf(at.page))
       const b = blockAt(at.page, at.p, bs)
+      dbg('press: block', { index: b?.index, n: bs.length, eNow: editRef.current?.saving, savedNow: e ? saved(e) : null })
       if (e && !e.saving && at.page === e.page && b?.index === e.block.index) {
         // In the block being edited: caret, word, paragraph, or drag.
         const o = offsetAt(lines, at.p)
@@ -661,7 +673,7 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
       // version is here, on its blocks (the engine opens the new version
       // under a block begun on the old one). It used to be dropped, and
       // only a second click edited (Maintainer, 2026-11-29).
-      if (e?.saving && !saved(e)) { afterSave.current = at; return }
+      if (e?.saving && !saved(e)) { dbg('press kept'); afterSave.current = at; return }
       if (b && e && !e.saving && dirtyOf(e)) {
         afterSave.current = at
         void finish().then((ok) => { if (!ok) afterSave.current = null })
@@ -682,6 +694,7 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
         void finish().then((ok) => { if (ok) letGo(since) })
       }
       else {
+        dbg('press: miss')
         if (!editRef.current) letGo()
         onMiss(at, true)
       }

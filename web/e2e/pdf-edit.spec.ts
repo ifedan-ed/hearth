@@ -690,3 +690,48 @@ test('a click right after a save edits the text clicked', async ({ page, baseURL
   await page.keyboard.press('Escape')
   await expect.poll(async () => (await s.paragraphs(made.id)).some((q) => q.text.includes('and Bo')), { timeout: 30_000 }).toBe(true)
 })
+
+// DIAGNOSTIC (branch main-green-diag only): the tap after Done at chosen
+// moments of the save, with the editor's own log printed on failure.
+for (const when of ['now', 'request', 'response', 'response+15', 'response+40', 'response+90', 'response+180', 'response+350']) {
+  test(`diag aftersave ${when}`, async ({ page, baseURL }, info) => {
+    test.skip(way(info) === 'mouse', 'touch only')
+    const log: string[] = []
+    page.on('console', (m) => { if (m.text().startsWith('[te]')) log.push(m.text()) })
+    page.on('pageerror', (e) => log.push('PAGEERROR ' + e.message))
+    const s = await person(page, info, baseURL!, 'diag')
+    const made = await s.json('POST', '/pdf/new', { folder: '/', name: 'Letter', from: 'text', text: 'Dear Ada,\n\nThe garden opens on Monday morning.\n\nPlease bring your own gloves and water.' })
+    await open(page, made.id)
+    const ps = await s.paragraphs(made.id)
+    const first = ps.find((q) => q.text.startsWith('The garden'))!
+    const second = ps.find((q) => q.text.startsWith('Please bring'))!
+    await tool(page, 'Edit text and pictures')
+    await expect(page.locator('.pdf-textlayer')).toBeAttached({ timeout: 30_000 })
+    await reveal(page, first.rect)
+    await press(page, info, await at(page, first.rect, 0.02, 0.5))
+    await expect(touchBar(page)).toBeVisible({ timeout: 30_000 })
+    await expect(editor(page)).toHaveValue(/^The garden/)
+    await editor(page).fill('So: ' + (await editor(page).inputValue()))
+    const where = await at(page, second.rect, 0.5, 0.5)
+    const req = page.waitForRequest((r) => r.url().endsWith(`/pdf/${made.id}/edit`))
+    const res = page.waitForResponse((r) => r.url().endsWith(`/pdf/${made.id}/edit`))
+    await touchBar(page).getByRole('button', { name: 'Done' }).click()
+    if (when === 'request') await req
+    if (when.startsWith('response')) {
+      await res
+      const ms = Number(when.split('+')[1] ?? 0)
+      if (ms) await page.waitForTimeout(ms)
+    }
+    log.push('TEST taps')
+    await page.touchscreen.tap(where.x, where.y)
+    try {
+      await expect.poll(() => page.evaluate(() => {
+        const e = document.querySelector('textarea.pdf-te-input') as HTMLTextAreaElement | null
+        return e === document.activeElement ? e.value : null
+      }), { timeout: 12_000 }).toContain('Please bring')
+    } catch (e) {
+      console.log(`DIAG ${info.project.name} ${when} FAILED\n` + log.join('\n'))
+      throw e
+    }
+  })
+}
