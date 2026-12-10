@@ -225,10 +225,11 @@ function threadOfRef(ref: string): string | null {
 
 /** The mail search: words (and meaning, when on) in the account in view, or every account. */
 function SearchBox() {
-  const [q, setQ] = useState(state.view?.kind === 'search' ? state.view.query : '')
-  useEffect(() => {
-    if (state.view?.kind !== 'search') setQ('')
-  }, [state.view?.kind])
+  // The box shows the search in view, also one started elsewhere (a
+  // person's card, Search mail).
+  const inView = state.view?.kind === 'search' ? state.view.query : ''
+  const [q, setQ] = useState(inView)
+  useEffect(() => setQ(inView), [inView])
   return (
     <form className="mail-search" role="search" onSubmit={(e) => { e.preventDefault(); void runSearch(q) }}>
       <Icon name="search" size={17} />

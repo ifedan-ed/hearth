@@ -145,6 +145,21 @@ Archive, Delete, Junk, Snooze, Mark as unread, Move to and More. More
 holds Print, Save to Files, Block sender, Unsubscribe (when the sender
 offers it), Schedule a meeting and Similar messages.
 
+### Looking up a sender or recipient
+
+Select a name at the top of a message to open that person's card: the
+sender, or anyone after to, cc, bcc or reply to. The sender's name on a
+folded message of the conversation opens it too. The card shows the
+person's name and full address.
+
+![A person's card under the sender's name.](../images/mail-person-card.png)
+
+- Select Copy address to copy the address.
+- Select New message to write to the person.
+- Select Add to contacts to save the person in your contacts. For
+  someone who is a contact already, select Open contact.
+- Select Search mail to list your mail with the person.
+
 ### Acting on several conversations
 
 Select several conversations: hold Ctrl or Shift on a computer, or press
@@ -189,7 +204,8 @@ Press ? in Mail for the full list.
 1. Select New message, or press c.
 2. Fill in To. Names and addresses are suggested from your
    organisation, your contacts and your Other contacts, in that order.
-   Select Cc Bcc to add those lines.
+   Select Cc Bcc to add those lines. Select a recipient's name to see
+   the address; Copy address copies it.
 3. Type a Subject and the message.
 4. Select Send, or press Ctrl+Enter.
 

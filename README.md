@@ -813,8 +813,14 @@ mailbox.
   cancellations follow; mail failing DMARC is never acted on.
 - Recipients come from the directory, Hearth Contacts and Other contacts
   (the people you write to, kept from your Sent mail, managed in Contacts,
-  Other contacts); a sender's signature can fill in a contact card after
+  Other contacts); a mailbox's existing Sent mail is read once when it is
+  connected (recipients and dates only), so people written to before are
+  suggested too; a sender's signature can fill in a contact card after
   you check it.
+- A name in a message (From, To, Cc, Bcc, Reply-To) opens the person's
+  card: the full address, Copy address, New message, Add to contacts or
+  Open contact, and Search mail. A recipient chip in the composer shows
+  the address with Copy address.
 - Out of office, rules and blocked senders (Sieve) where the server offers
   them; one-click unsubscribe; print.
 - Search by words and by meaning, fused into one ranking; similar

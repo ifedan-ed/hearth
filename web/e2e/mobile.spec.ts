@@ -1043,6 +1043,14 @@ test('mail: list, a message, compose', async ({ page, baseURL }, info) => {
     if (page.viewportSize()!.width <= 720) await fits(w, 'mail-message', page.locator('.mail-reader-scroll, .mail-reader').first())
     await w.step('mail-message')
   })
+  // The sender's card (Person.tsx): a sheet on a phone.
+  await w.part('mail person card', async () => {
+    await page.getByRole('region', { name: 'Conversation' }).getByRole('button', { name: /^The Very Long Named Newsletter/ }).first().click()
+    await expect(page.getByRole('dialog', { name: /^The Very Long Named Newsletter/ })).toBeVisible()
+    await page.waitForTimeout(300)
+    await w.step('mail-person-card')
+    await page.keyboard.press('Escape')
+  })
   await w.part('mail compose', async () => {
     await page.goto('/mail')
     await page.getByRole('button', { name: 'New message' }).filter({ visible: true }).first().click()

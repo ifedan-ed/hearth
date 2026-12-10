@@ -1,4 +1,5 @@
-// A recipient field: addresses as chips, typed or pasted text turned into
+// A recipient field: addresses as chips (a chip's name opens its card:
+// the address and Copy address), typed or pasted text turned into
 // addresses on comma, Enter or leaving the field, and suggestions from
 // the directory, Hearth Contacts and Other contacts (the server's one
 // ranking), then people in mail already on the page.
@@ -7,6 +8,7 @@ import { Icon } from '../../ui/icons'
 import { displayName, formatAddress, parseAddressList } from './core/address'
 import { searchContacts } from './core/api'
 import { mergeSuggestions, recentPeople, type Suggestion } from './core/suggest'
+import { Person } from './Person'
 import type { EmailAddress } from './core/types'
 import '../../ui/shared.css'
 
@@ -68,7 +70,7 @@ export function Recipients({ label, value, onChange, autoFocus }: { label: strin
       <div className="mail-rcpt-chips">
         {value.map((a, i) => (
           <span key={a.email + i} className="mail-chip-addr" title={formatAddress(a)}>
-            {displayName(a)}
+            <Person a={a} brief />
             <button type="button" aria-label={`Remove ${displayName(a)}`} onClick={(e) => { e.stopPropagation(); onChange(value.filter((_, j) => j !== i)) }}><Icon name="x" size={13} /></button>
           </span>
         ))}
