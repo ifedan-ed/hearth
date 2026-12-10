@@ -67,6 +67,9 @@ export function Shell({ boot, setBoot }: ShellProps) {
     const offs = [
       on('hello', (d) => setUnread(d.unread ?? 0)),
       on('notification', () => setUnread((n) => n + 1)),
+      // Read, dismissed or cleared in another tab or on a phone: the
+      // count left, as Hearth has it.
+      on('notifications', (c) => setUnread(c.unread)),
       // A Talk call ringing rings on every screen: the call's small chunk
       // (screens/talk/call) loads with the first ring and hears every
       // call event after that itself.
