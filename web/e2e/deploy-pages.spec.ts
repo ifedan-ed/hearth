@@ -15,11 +15,11 @@
 //   file, which the server kept (WEB_ASSETS_DIR), with no load of the
 //   page; its next move to another screen brings the new build.
 // - The server away altogether (stopped, nothing answering at its
-//   address) when a part is asked for: the page stays as it is, asks for
-//   its address until the server is back, and loads itself then, once
-//   (lib/stale.ts, whenBack). It used to load itself at once: Chrome
-//   left for its own error page, and Safari stayed on a page that took
-//   itself for loading ever after.
+//   address) when a part is asked for: the page stays the app's (its
+//   header, the screen waiting), asks for its address until the server
+//   is back, and loads itself then, once (lib/stale.ts, whenBack). It
+//   used to load itself at once: Chrome left for its own error page, and
+//   Safari stayed on a page that took itself for loading ever after.
 //
 // At desktop and phone width and on an iPhone (WebKit). The part is
 // Files' Compress dialog: a chunk of its own, fetched when first opened.
@@ -306,11 +306,12 @@ test('a part asked for while the server is away opens once it is back, after one
     await stop(server)
     await compress(page, 'Docs')
     // Nothing answers at the address: the page is not loaded from it. It
-    // stays as it is, with neither the browser's own error page nor the
-    // failure's message, while it asks (twice by now).
+    // stays the app's own, under its header (the screen waits for the
+    // part), with neither the browser's error page nor the failure's
+    // message, while it asks (twice by now).
     await page.waitForTimeout(2500)
     expect(loads, 'no load while the server is away').toEqual([])
-    await expect(row(page, 'Docs')).toBeVisible()
+    await expect(page.getByRole('banner').getByRole('button', { name: 'Apps', exact: true })).toBeVisible()
     await expect(page.getByText(FAILED)).toHaveCount(0)
 
     // Back: one load, marked, and the part opens.
