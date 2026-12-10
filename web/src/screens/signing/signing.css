@@ -8,6 +8,10 @@
   border-radius: var(--radius-sm); color: var(--text); text-align: left; font: inherit; cursor: pointer; text-decoration: none;
 }
 .sign-row:hover { background: var(--surface-2); }
+/* A draft's row: the row opens it, the bin beside it deletes it. */
+.sign-draft { display: flex; align-items: center; gap: 4px; }
+.sign-draft > .sign-row { flex: 1; min-width: 0; }
+.sign-list + .sign-list { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 .sign-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .sign-row-main > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row.between { justify-content: space-between; }

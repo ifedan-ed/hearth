@@ -813,14 +813,8 @@ mailbox.
   cancellations follow; mail failing DMARC is never acted on.
 - Recipients come from the directory, Hearth Contacts and Other contacts
   (the people you write to, kept from your Sent mail, managed in Contacts,
-  Other contacts); a mailbox's existing Sent mail is read once when it is
-  connected (recipients and dates only), so people written to before are
-  suggested too; a sender's signature can fill in a contact card after
+  Other contacts); a sender's signature can fill in a contact card after
   you check it.
-- A name in a message (From, To, Cc, Bcc, Reply-To) opens the person's
-  card: the full address, Copy address, New message, Add to contacts or
-  Open contact, and Search mail. A recipient chip in the composer shows
-  the address with Copy address.
 - Out of office, rules and blocked senders (Sieve) where the server offers
   them; one-click unsubscribe; print.
 - Search by words and by meaning, fused into one ranking; similar
@@ -1993,6 +1987,9 @@ Verify).
   click gives it to a signer from a menu. Fields can be placed by hand,
   moved (never over another), resized or removed. Send waits until every
   signer has a signature field and says who still needs one.
+- A request in progress is kept as a draft as it is made: listed in Sent
+  as Draft with the document's name and date, reopened as it was left,
+  sent later or deleted. A draft sends nothing and gives nobody access.
 - Dynamic XFA forms are not signed: signing would blank their pages for
   most viewers.
 - Sign a PDF yourself: click where the signature goes and sign, either as

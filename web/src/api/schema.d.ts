@@ -11688,6 +11688,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/signing/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your unsent signing requests */
+        get: operations["signing-drafts"];
+        put?: never;
+        /** Save a signing request as a draft */
+        post: operations["signing-draft-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/signing/drafts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A draft, as it was left */
+        get: operations["signing-draft"];
+        /** Save a draft's changes */
+        put: operations["signing-draft-update"];
+        post?: never;
+        /** Delete a draft */
+        delete: operations["signing-draft-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/signing/file": {
         parameters: {
             query?: never;
@@ -18105,6 +18142,40 @@ export interface components {
             tookMs: number;
             warnings: components["schemas"]["Diagnostic"][];
         };
+        DraftBody: {
+            /** Format: int64 */
+            expiresDays: number;
+            fields: components["schemas"]["DraftField"][];
+            message: string;
+            ordered: boolean;
+            /** Format: int64 */
+            remindDays: number;
+            signers: components["schemas"]["DraftSigner"][];
+        };
+        DraftField: {
+            auto?: boolean;
+            box: components["schemas"]["PageBox"];
+            field?: string;
+            /** @enum {string} */
+            kind: "signature" | "initials" | "date" | "name" | "text";
+            label?: string;
+            role?: string;
+            rules?: components["schemas"]["FieldRules"];
+            /** Format: int64 */
+            signer: number;
+        };
+        DraftSigner: {
+            email: string;
+            hearth: boolean;
+            name: string;
+            placeholder: boolean;
+            username: string;
+            /** @enum {string} */
+            verify: "link" | "email_code" | "account";
+        };
+        DraftsOutputBody: {
+            drafts: components["schemas"]["SignDraft"][];
+        };
         Due: {
             /** Format: int64 */
             signins: number;
@@ -20746,6 +20817,11 @@ export interface components {
             /** @enum {string} */
             verify?: "link" | "email_code" | "account";
         };
+        NewSignDraft: {
+            draft: components["schemas"]["DraftBody"];
+            /** Format: int64 */
+            fileId: number;
+        };
         NewSignField: {
             box: components["schemas"]["PageBox"];
             field?: string;
@@ -20757,6 +20833,8 @@ export interface components {
             signer: number;
         };
         NewSignRequest: {
+            /** Format: int64 */
+            draftId?: number;
             /** Format: int64 */
             expiresDays?: number;
             fields: components["schemas"]["NewSignField"][];
@@ -23681,6 +23759,18 @@ export interface components {
         };
         "Sign-link-verifyRequest": {
             code: string;
+        };
+        SignDraft: {
+            /** Format: date-time */
+            createdAt: string;
+            draft?: components["schemas"]["DraftBody"];
+            /** Format: int64 */
+            fileId: number;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** Format: date-time */
+            updatedAt: string;
         };
         SignEvent: {
             actor: string;
@@ -53089,6 +53179,163 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SigningCertificates"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signing-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signing-draft-create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSignDraft"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignDraft"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signing-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignDraft"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signing-draft-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignDraft"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signing-draft-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

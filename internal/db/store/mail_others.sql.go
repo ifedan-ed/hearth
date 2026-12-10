@@ -33,39 +33,6 @@ func (q *Queries) AddOtherContacts(ctx context.Context, arg AddOtherContactsPara
 	return err
 }
 
-const addOtherContactsFromHistory = `-- name: AddOtherContactsFromHistory :exec
-INSERT INTO mail_other_contacts (user_id, email, name, last_used)
-SELECT $1::bigint, e.email, left(coalesce(($2::text[])[e.i], ''), 200), ($3::timestamptz[])[e.i]
-FROM unnest($4::text[]) WITH ORDINALITY AS e(email, i)
-ON CONFLICT (user_id, email) DO UPDATE
-SET last_used = greatest(mail_other_contacts.last_used, EXCLUDED.last_used),
-    name = CASE WHEN mail_other_contacts.name = '' THEN EXCLUDED.name ELSE mail_other_contacts.name END
-WHERE mail_other_contacts.last_used < EXCLUDED.last_used
-   OR (mail_other_contacts.name = '' AND EXCLUDED.name <> '')
-`
-
-type AddOtherContactsFromHistoryParams struct {
-	UserID int64
-	Names  []string
-	Sent   []time.Time
-	Emails []string
-}
-
-// People found in mail sent before Hearth watched the mailbox
-// (senthistory.go): each with the name that mail gave them and when the
-// latest message to them was sent. Someone kept already is not counted
-// again: only a later date moves them up, and a missing name is filled.
-// Running it twice with the same rows changes nothing.
-func (q *Queries) AddOtherContactsFromHistory(ctx context.Context, arg AddOtherContactsFromHistoryParams) error {
-	_, err := q.db.Exec(ctx, addOtherContactsFromHistory,
-		arg.UserID,
-		arg.Names,
-		arg.Sent,
-		arg.Emails,
-	)
-	return err
-}
-
 const clearOtherContacts = `-- name: ClearOtherContacts :exec
 DELETE FROM mail_other_contacts WHERE user_id = $1
 `
@@ -107,32 +74,6 @@ INSERT INTO mail_prefs (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING
 // table's defaults) when the person never set a mail setting.
 func (q *Queries) EnsureMailPrefs(ctx context.Context, userID int64) error {
 	_, err := q.db.Exec(ctx, ensureMailPrefs, userID)
-	return err
-}
-
-const finishSentHistory = `-- name: FinishSentHistory :exec
-INSERT INTO mail_sent_history (account_id, messages, done_at) VALUES ($1, $2, now())
-ON CONFLICT (account_id) DO UPDATE SET anchor = '', messages = EXCLUDED.messages, done_at = now()
-`
-
-type FinishSentHistoryParams struct {
-	AccountID int64
-	Messages  int32
-}
-
-func (q *Queries) FinishSentHistory(ctx context.Context, arg FinishSentHistoryParams) error {
-	_, err := q.db.Exec(ctx, finishSentHistory, arg.AccountID, arg.Messages)
-	return err
-}
-
-const forgetSentHistory = `-- name: ForgetSentHistory :exec
-DELETE FROM mail_sent_history h USING mail_accounts m WHERE m.id = h.account_id AND m.user_id = $1
-`
-
-// A person switched Other contacts off: what was read is deleted, so the
-// reading starts over if they switch it on again.
-func (q *Queries) ForgetSentHistory(ctx context.Context, userID int64) error {
-	_, err := q.db.Exec(ctx, forgetSentHistory, userID)
 	return err
 }
 
@@ -302,24 +243,6 @@ func (q *Queries) OwnMailAddresses(ctx context.Context, userID int64) ([]string,
 	return items, nil
 }
 
-const sentHistory = `-- name: SentHistory :one
-SELECT anchor, messages, done_at FROM mail_sent_history WHERE account_id = $1
-`
-
-type SentHistoryRow struct {
-	Anchor   string
-	Messages int32
-	DoneAt   *time.Time
-}
-
-// Where the reading of a mailbox's Sent folder stands (no row: not begun).
-func (q *Queries) SentHistory(ctx context.Context, accountID int64) (SentHistoryRow, error) {
-	row := q.db.QueryRow(ctx, sentHistory, accountID)
-	var i SentHistoryRow
-	err := row.Scan(&i.Anchor, &i.Messages, &i.DoneAt)
-	return i, err
-}
-
 const setMailOtherContacts = `-- name: SetMailOtherContacts :exec
 INSERT INTO mail_prefs (user_id, other_contacts) VALUES ($1, $2)
 ON CONFLICT (user_id) DO UPDATE SET other_contacts = EXCLUDED.other_contacts, updated_at = now()
@@ -332,23 +255,6 @@ type SetMailOtherContactsParams struct {
 
 func (q *Queries) SetMailOtherContacts(ctx context.Context, arg SetMailOtherContactsParams) error {
 	_, err := q.db.Exec(ctx, setMailOtherContacts, arg.UserID, arg.OtherContacts)
-	return err
-}
-
-const setSentHistory = `-- name: SetSentHistory :exec
-INSERT INTO mail_sent_history (account_id, anchor, messages) VALUES ($1, $2, $3)
-ON CONFLICT (account_id) DO UPDATE SET anchor = EXCLUDED.anchor, messages = EXCLUDED.messages
-`
-
-type SetSentHistoryParams struct {
-	AccountID int64
-	Anchor    string
-	Messages  int32
-}
-
-// One more page read: the place to go on from, and the count.
-func (q *Queries) SetSentHistory(ctx context.Context, arg SetSentHistoryParams) error {
-	_, err := q.db.Exec(ctx, setSentHistory, arg.AccountID, arg.Anchor, arg.Messages)
 	return err
 }
 

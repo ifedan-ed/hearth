@@ -285,3 +285,22 @@ WHERE (r.status IN ('completed', 'declined', 'cancelled', 'expired') AND r.recor
        AND EXISTS (SELECT 1 FROM sign_signers s WHERE s.request_id = r.id)
        AND NOT EXISTS (SELECT 1 FROM sign_signers s WHERE s.request_id = r.id AND s.status <> 'signed'))
 ORDER BY r.id;
+
+-- Drafts (drafts.go): requests being prepared, their owner's only.
+
+-- name: CreateSignDraft :one
+INSERT INTO sign_drafts (owner_id, file_id, name, body) VALUES ($1, $2, $3, $4) RETURNING *;
+
+-- name: UpdateSignDraft :one
+UPDATE sign_drafts SET name = $3, body = $4, updated_at = now()
+WHERE id = $1 AND owner_id = $2 RETURNING *;
+
+-- name: GetSignDraft :one
+SELECT * FROM sign_drafts WHERE id = $1 AND owner_id = $2;
+
+-- name: ListSignDrafts :many
+SELECT id, owner_id, file_id, name, created_at, updated_at FROM sign_drafts
+WHERE owner_id = $1 ORDER BY updated_at DESC LIMIT 200;
+
+-- name: DeleteSignDraft :execrows
+DELETE FROM sign_drafts WHERE id = $1 AND owner_id = $2;
