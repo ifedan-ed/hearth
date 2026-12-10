@@ -25455,6 +25455,7 @@ export interface components {
             peerRead?: number;
             /** Format: int64 */
             picture?: number;
+            pinned?: boolean;
             /** Format: int64 */
             readSeq: number;
             role: string;

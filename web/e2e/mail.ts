@@ -23,6 +23,18 @@ export function needMail(missing: boolean, what: string) {
   test.skip(true, what)
 }
 
+/**
+ * Skips a test that needs what only Hearth Mail does (scripts/mail-image;
+ * MAIL_TEST_HEARTH_MAIL names its image): asking Hearth over the channel
+ * about the passwords Hearth signs in with, its own JMAP extension
+ * (urn:hearth-mail:jmap), ending push when groups change. GitHub's runs
+ * use upstream Inbuxa, which has none of these (.github/workflows/tests.yml);
+ * the proof is the run on the test machines.
+ */
+export function needHearthMail(why: string) {
+  test.skip(!process.env.MAIL_TEST_HEARTH_MAIL, `needs a Hearth Mail build: ${why}`)
+}
+
 /** The three test mailboxes; tests skip without the mail server. */
 export function boxes(): Box[] {
   const list = (process.env.MAIL_TEST_USERS ?? '').split(/\s+/).filter(Boolean).map((p) => {

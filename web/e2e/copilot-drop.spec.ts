@@ -7,9 +7,11 @@
 //     be reached";
 //   - a question nothing answers runs to the step limit and is answered
 //     from what was found, with Continue under it;
-//   - a stream cut while the answer is still being written (the server
-//     stops the run and keeps the words) shows them with Continue, which
-//     carries the answer on.
+//   - a stream cut while the answer is still being written: the server
+//     writes it to its end all the same (since 2026-12-07, "One chat on
+//     several devices" in docs/copilot-v2.md: a turn no longer depends on
+//     the device), and the page, reading the saved chat while it is busy,
+//     shows it whole, with no Continue.
 //
 // The cut is made in the page: its fetch of the turn's stream is wrapped
 // so that, after a given number of events, the reader fails with
@@ -125,7 +127,7 @@ test('a dropped stream shows the saved answer; the step limit answers with Conti
   expect(policy).toEqual([])
 })
 
-test('a stream cut mid-answer keeps the words and continues', async ({ page, baseURL }, info) => {
+test('a stream cut mid-answer: the answer is written to its end and shown whole', async ({ page, baseURL }, info) => {
   test.setTimeout(120_000)
   const policy = watchPolicy(page)
   await start(page, baseURL!, info, 'cm')
@@ -133,12 +135,14 @@ test('a stream cut mid-answer keeps the words and continues', async ({ page, bas
   await cutNext(page, { events: 30, when: 'during' })
   await ask(page, 'Tell me about the weather at length')
   const turn = lastTurn(page)
-  await expect(turn.getByRole('button', { name: 'Continue' })).toBeVisible({ timeout: 30_000 })
-  await expect(page.locator('.cp-error')).toHaveCount(0)
-  await shot(page, info, 'cd03-cut')
-  await turn.getByRole('button', { name: 'Continue' }).click()
-  await expect(turn.getByText('And that is the end of the answer.')).toBeVisible({ timeout: 30_000 })
+  // What came before the cut shows at once; the page reads the saved
+  // chat while the server goes on, until every one of the stand-in's 40
+  // sentences is there.
+  const sentences = async () => ((await turn.locator('.cp-md').textContent()) ?? '').match(/keeps writing/g)?.length ?? 0
+  await expect.poll(sentences, { timeout: 30_000 }).toBe(40)
+  await expect(turn.locator('.cp-answer-tools')).toBeVisible()
   await expect(turn.getByRole('button', { name: 'Continue' })).toHaveCount(0)
-  await shot(page, info, 'cd04-cut-continued')
+  await expect(page.locator('.cp-error')).toHaveCount(0)
+  await shot(page, info, 'cd03-cut-finished')
   expect(policy).toEqual([])
 })

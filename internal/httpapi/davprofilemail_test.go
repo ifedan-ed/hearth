@@ -439,7 +439,21 @@ func (p *profileMail) revoke(t *testing.T, apID int64) {
 // the profile's password stays Files and DAV. Each signs in, a mailbox
 // not offered is refused, and revoking the profile's password revokes
 // both on the mail server.
+//
+// Needs a Hearth Mail build (MAIL_TEST_HEARTH_MAIL): with the channel
+// configured, Hearth connects the native mailbox in Nora's web Mail with
+// a Mail app password of its own that the mail server checks by asking
+// Hearth over the channel (internal/mailprov webaccess.go,
+// connectMailbox). A server without the channel (upstream Inbuxa, GitHub's
+// runs) holds no such password and refuses it ("400 wrong_secret") before
+// anything here is reached. On a machine whose firewall keeps containers
+// from the Docker bridge (the test machine, AGENTS.md) Hearth Mail cannot ask
+// Hearth, and it fails there ("JMAP session answered HTTP 503"): the
+// firewall's, not the code's.
 func TestDavProfileMail(t *testing.T) {
+	if os.Getenv("MAIL_TEST_HEARTH_MAIL") == "" {
+		t.Skip("MAIL_TEST_HEARTH_MAIL not set: with the channel configured the new mailbox is connected with a Hearth app password the mail server checks over the channel, which needs a Hearth Mail build (scripts/test.sh with the default image, scripts/mail-image)")
+	}
 	p := newProfileMail(t, true)
 
 	// A mailbox that is not offered is refused.

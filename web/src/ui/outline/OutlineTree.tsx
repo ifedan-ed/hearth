@@ -188,9 +188,11 @@ export default function OutlineTree<T extends Item>({ items, label, placesOf, at
             const isOpen = !!hits || open.has(i)
             const title = flat.titles[i]
             const place = showPlace ? places?.[i] : null
+            // The row is named by its own text (the title; the page is
+            // aria-hidden), so what is read is what is shown.
             return (
               <div key={i} id={rowId(i)} role="treeitem" aria-level={flat.depth[i] + 1} aria-posinset={flat.pos[i]} aria-setsize={flat.size[i]}
-                aria-expanded={kids ? isOpen : undefined} aria-selected={i === active} aria-current={i === cur ? 'location' : undefined} aria-label={title}
+                aria-expanded={kids ? isOpen : undefined} aria-selected={i === active} aria-current={i === cur ? 'location' : undefined}
                 className={`otree-row${i === cur ? ' cur' : ''}${i === active ? ' act' : ''}`} title={title}
                 style={{ top: (win.start + k) * rowH, ['--depth' as string]: Math.min(flat.depth[i], 12) }}
                 onClick={() => pick(i)}>

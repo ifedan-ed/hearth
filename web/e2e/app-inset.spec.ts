@@ -6,7 +6,7 @@
 // sit above it. Run at phone (Chromium) and iPhone (WebKit) widths with
 // the app's user agent and the variable set as the app sets it.
 import { expect, test } from '@playwright/test'
-import { api, makeUser, password, signIn, unique, uploadFile } from './helpers'
+import { api, makeUser, nav, password, signIn, unique, uploadFile } from './helpers'
 import { APP_UA, asApp, underBar } from './app-mode'
 import { bookPages, makePdf } from './pdfgen'
 
@@ -25,8 +25,15 @@ test('every long place ends above the app\'s bar', async ({ page, baseURL }, inf
   for (let i = 0; i < 30; i++) await me.call('POST', `/reader/${pdf}/marks`, { anchor: { page: 1 + (i % 8), rects: [[0.1, 0.1 + (i % 10) * 0.05, 0.6, 0.12 + (i % 10) * 0.05]] }, quote: `Quote ${i}`, color: 'yellow' })
   await me.dispose()
   await asApp(page)
+  // Signed in once the sign-in's answer has come and the page has left
+  // the password step. (Waiting for the heading "Sign in" to go was no
+  // wait since the sign-in has two steps: the password step's heading is
+  // "Enter password", so the first goto below cut the sign-in off, and
+  // every place was measured as the sign-in page.)
+  const answered = page.waitForResponse((r) => r.url().endsWith('/api/v1/auth/signin') && r.request().method() === 'POST')
   await signIn(page, name, password)
-  await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeHidden({ timeout: 20_000 })
+  expect((await answered).ok(), 'the sign-in').toBe(true)
+  await expect(page.getByLabel('Password', { exact: true })).toBeHidden({ timeout: 20_000 })
   const found: Record<string, string[]> = {}
   for (const path of ['/files/all', '/files/library', '/files/library/highlights', '/files/recent', '/tasks', '/contacts', '/calendar', '/notes', '/settings', '/talk', '/mail', '/photos', '/copilot', '/spaces', '/deck', '/forms', `/reader/${pdf}`]) {
     await page.goto(path)
@@ -35,8 +42,11 @@ test('every long place ends above the app\'s bar', async ({ page, baseURL }, inf
   }
   // Notes (a phone tab in the apps): a notebook made, a new page typed
   // long, and scrolled to its end in the editor.
+  // (Through the navigation's New notebook: a person may already have
+  // the default notebook Notes, and then the empty list's button is not
+  // there.)
   await page.goto('/notes')
-  await page.getByRole('button', { name: 'New notebook' }).first().click()
+  await (await nav(page, 'Notebooks')).getByRole('button', { name: 'New notebook' }).click()
   const d = page.getByRole('dialog', { name: 'New notebook' })
   await d.getByLabel('Name').fill('Long notes')
   await d.getByRole('button', { name: 'Create' }).click()

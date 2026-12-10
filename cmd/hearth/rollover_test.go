@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -149,6 +151,9 @@ func (b *slowBody) Read(p []byte) (int, error) {
 	return n, nil
 }
 
+// rolloverScript is the script TestRolloverRefusesNoRequest proves.
+const rolloverScript = "../../deploy/rollover.sh"
+
 // TestRolloverRefusesNoRequest is the proof of deploy/rollover.sh: the
 // script itself replaces a running Hearth with another release behind a
 // real Nginx while a person's requests, their event stream and two long
@@ -166,6 +171,13 @@ func TestRolloverRefusesNoRequest(t *testing.T) {
 	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("no docker: the proof needs a real Nginx (it runs on the test machines)")
+	}
+	// The public build copy (GitHub's runs) leaves the deploy scripts
+	// out on purpose (scripts/export/private-paths.txt), and with them
+	// the script this proves; the proof runs where the repository is
+	// whole (the test machines).
+	if _, err := os.Stat(rolloverScript); errors.Is(err, fs.ErrNotExist) {
+		t.Skip(rolloverScript + " is not in this checkout (the public build copy leaves deploy/ out): the proof runs on the test machines")
 	}
 	_, dbURL := testenv.FreshDatabase(t)
 	testenv.Valkey(t)
@@ -345,7 +357,7 @@ func TestRolloverRefusesNoRequest(t *testing.T) {
 
 	time.Sleep(2 * time.Second) // the load is under way before anything changes
 	before := requests.Load()
-	script := exec.Command("bash", "../../deploy/rollover.sh")
+	script := exec.Command("bash", rolloverScript)
 	script.Env = append(os.Environ(),
 		"ROLLOVER_BRIDGE_UP=curl -fsS --max-time 300 "+ctl.URL+"/bridge-up",
 		"ROLLOVER_PRIMARY_UP=curl -fsS --max-time 300 "+ctl.URL+"/primary-up",
