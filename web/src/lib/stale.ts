@@ -97,14 +97,17 @@ export function reloadOnce(now = Date.now(), load: () => void = whenBack): boole
 // Chrome leaves the app for its own error page. So the address is asked
 // for first, again after a second and then at up to 15 seconds apart,
 // and the page goes to it when the server answers (anything but a
-// proxy's or its own 5xx), never from under a field in use.
-// (go is the tests' to give.)
+// proxy's or its own 5xx). An answer at once is the load of what the
+// person just asked for (a screen opened from the header's search box,
+// which keeps the focus: search-states.spec), so it goes then; once the
+// page has had to wait, never from under a field in use since.
+// (go is the tests' to give; waited is whenBack's own.)
 let wait = 500
-export function whenBack(go = (to: URL) => location.replace(to)) {
-  const again = () => setTimeout(whenBack, (wait = Math.min(wait * 2, 15_000)), go)
+export function whenBack(go = (to: URL) => location.replace(to), waited = false) {
+  const again = () => setTimeout(whenBack, (wait = Math.min(wait * 2, 15_000)), go, true)
   // (Asked without the mark: the answer with it clears the cache, which
   // is the load's to do, once.)
-  fetch(location.href, { cache: 'no-store' }).then((r) => (r.status < 500 && !typing() ? go(marked(true)) : again()), again)
+  fetch(location.href, { cache: 'no-store' }).then((r) => (r.status < 500 && !(waited && typing()) ? go(marked(true)) : again()), again)
 }
 
 // MISSING are the engines' words for a module that could not be fetched

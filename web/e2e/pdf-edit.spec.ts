@@ -690,3 +690,53 @@ test('a click right after a save edits the text clicked', async ({ page, baseURL
   await page.keyboard.press('Escape')
   await expect.poll(async () => (await s.paragraphs(made.id)).some((q) => q.text.includes('and Bo')), { timeout: 30_000 }).toBe(true)
 })
+
+// A press in the moment the saved version's pages replace the old ones
+// (pdf.js takes them away as it is given the new document and puts them
+// back a moment later) edits the text there once the page is back. It
+// was dropped: nothing but the scroller was under it (the test above
+// failed so on phones now and then, 2026-12-10). The press is made in
+// that moment, when the old pages go, by the events a tap or a click
+// sends.
+test('a press while the saved version\'s pages are drawn again edits the text there', async ({ page, baseURL }, info) => {
+  const s = await person(page, info, baseURL!, 'redraw')
+  const made = await s.json('POST', '/pdf/new', { folder: '/', name: 'Letter', from: 'text', text: 'Dear Ada,\n\nThe garden opens on Monday morning.\n\nPlease bring your own gloves and water.' })
+  await open(page, made.id)
+  const ps = await s.paragraphs(made.id)
+  const first = ps.find((q) => q.text.startsWith('The garden'))!
+  const second = ps.find((q) => q.text.startsWith('Please bring'))!
+  await tool(page, 'Edit text and pictures')
+  await expect(page.locator('.pdf-textlayer')).toBeAttached({ timeout: 30_000 })
+  await reveal(page, first.rect)
+  await press(page, info, await at(page, first.rect, 0.02, 0.5))
+  await expect(editor(page)).toHaveValue(/^The garden/, { timeout: 30_000 })
+  // Armed: the first time the viewer's pages are all gone, the press.
+  const where = await at(page, second.rect, 0.5, 0.5)
+  await page.evaluate(({ x, y, touch }) => {
+    const pages = document.querySelector('.pdfViewer')!
+    const seen = new MutationObserver(() => {
+      if (pages.querySelector('.page')) return
+      seen.disconnect()
+      const under = document.elementFromPoint(x, y)!
+      ;(window as unknown as { offPage: boolean }).offPage = !under.closest('.page')
+      const at = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0 }
+      under.dispatchEvent(new PointerEvent('pointerdown', { ...at, pointerType: touch ? 'touch' : 'mouse', isPrimary: true }))
+      if (touch) under.dispatchEvent(new MouseEvent('click', { ...at, detail: 1 }))
+    })
+    seen.observe(pages, { childList: true })
+  }, { x: where.x, y: where.y, touch: way(info) !== 'mouse' })
+  if (way(info) === 'mouse') {
+    await page.keyboard.insertText('So: ')
+    await page.keyboard.press('Escape')
+  } else {
+    await editor(page).fill('So: ' + (await editor(page).inputValue()))
+    await touchBar(page).getByRole('button', { name: 'Done' }).click()
+  }
+  // The press was made with no page under it.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { offPage?: boolean }).offPage ?? null), { timeout: 30_000 }).toBe(true)
+  await expect.poll(() => page.evaluate(() => {
+    const e = document.querySelector('textarea.pdf-te-input') as HTMLTextAreaElement | null
+    return e === document.activeElement ? e.value : null
+  }), { timeout: 30_000 }).toContain('Please bring')
+  await expect.poll(async () => (await s.paragraphs(made.id)).some((q) => q.text.includes('So:') && q.text.includes('garden opens')), { timeout: 30_000 }).toBe(true)
+})

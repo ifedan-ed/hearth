@@ -178,7 +178,20 @@ test('only missing code loads the page again, not what the code did once it came
   expect(location.href).not.toContain('_fresh')
 })
 
-test('the load waits until the server answers, and for a field in use', async () => {
+test('an answer at once loads the page, even with a field in use', async () => {
+  history.replaceState(null, '', '/search?q=boat')
+  const go = vi.fn<(to: URL) => void>()
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('<!doctype html>'))))
+  // The header's search box keeps the focus as its screen is opened.
+  const box = document.body.appendChild(document.createElement('input'))
+  box.focus()
+  whenBack(go)
+  await vi.waitFor(() => expect(go).toHaveBeenCalledTimes(1))
+  expect(go.mock.calls[0][0].search).toBe('?q=boat&_fresh=1')
+  box.remove()
+})
+
+test('the load waits until the server answers, and then for a field in use', async () => {
   vi.useFakeTimers()
   history.replaceState(null, '', '/files?sort=name')
   const go = vi.fn<(to: URL) => void>()
