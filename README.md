@@ -4724,7 +4724,7 @@ network `proofing` with Hearth only), and Vaultwarden the part `vault`
 (deploy/vaultwarden/Dockerfile); Talk's LiveKit is the part `calls`
 (deploy/livekit: the published image by digest and livekit.yaml; on the
 host's network, signalling on 127.0.0.1:7895 behind Caddy at
-calls.example, media on UDP 50700-50800 and TCP 7896, TURN over TLS
+calls.example, media on UDP 7897 and TCP 7896, TURN over TLS
 through 443 at calls-turn.example; no state; a recreate ends the calls
 under way). The profile signer is the part `signer` (deploy/signer/Dockerfile,
 built from the repository's root; on the internal network `signing` with

@@ -138,7 +138,8 @@ LiveKit handles media directly over UDP, so run it on the host's network:
     volumes:
       - ./livekit/livekit.yaml:/etc/livekit.yaml:ro
       - ./data/livekit-turn:/etc/livekit-turn:ro
-    mem_limit: 1g
+    mem_limit: 8g
+    cpus: 4
 ```
 
 Use the version `deploy/livekit/Dockerfile` names for your Hearth
@@ -150,10 +151,12 @@ bind_addresses:
   - 127.0.0.1
 rtc:
   tcp_port: 7896
-  port_range_start: 50700
-  port_range_end: 50800
+  udp_port: 7897
   use_external_ip: false
   node_ip: 203.0.113.10
+  ips:
+    includes:
+      - 203.0.113.10/32
 turn:
   enabled: true
   domain: calls-turn.example.org
@@ -173,6 +176,10 @@ room:
 
 - `port` is signalling, on 127.0.0.1 behind your proxy.
 - `node_ip` is the server's public address.
+- `udp_port` carries the media of every call on one UDP port.
+- `ips.includes` lists the server's public addresses; without it LiveKit
+  also offers each of the host's other addresses.
+- A meeting of 50 cameras takes about 1.2 GB and 2.3 cores.
 - The webhook goes to Hearth's own port on the host. Hearth checks each
   webhook's signature with the secret.
 
@@ -234,10 +241,10 @@ Open these to the internet:
 | --- | --- | --- |
 | 443 | TCP | Hearth, signalling, and TURN over TLS |
 | 7896 | TCP | media over TCP when UDP is blocked |
-| 50700-50800 | UDP | media |
+| 7897 | UDP | media |
 | 50801-51000 | UDP | TURN relays |
 
-Use the ranges from your `livekit.yaml` if you changed them.
+Use the ports from your `livekit.yaml` if you changed them.
 
 ## Checking calls
 
