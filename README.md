@@ -1993,6 +1993,9 @@ Verify).
   click gives it to a signer from a menu. Fields can be placed by hand,
   moved (never over another), resized or removed. Send waits until every
   signer has a signature field and says who still needs one.
+- A request in progress is kept as a draft as it is made: listed in Sent
+  as Draft with the document's name and date, reopened as it was left,
+  sent later or deleted. A draft sends nothing and gives nobody access.
 - Dynamic XFA forms are not signed: signing would blank their pages for
   most viewers.
 - Sign a PDF yourself: click where the signature goes and sign, either as

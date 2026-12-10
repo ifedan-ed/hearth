@@ -58,6 +58,9 @@ type NewSignRequest struct {
 	RemindDays int                `json:"remindDays,omitempty" minimum:"0" maximum:"60"`
 	Signers    []NewRequestSigner `json:"signers" minItems:"1" maxItems:"20"`
 	Fields     []NewSignField     `json:"fields" minItems:"1" maxItems:"200"`
+	// DraftID: the draft this request was prepared in (drafts.go), removed
+	// as the request is sent; one already gone is no matter.
+	DraftID int64 `json:"draftId,omitempty"`
 }
 
 // NewRequestSigner is one signer: a Hearth account (Username) or anyone
@@ -330,6 +333,11 @@ func (s *Service) Create(ctx context.Context, u User, in NewSignRequest, c Clien
 	}
 	if err := s.appendEvent(ctx, q, id, entry{kind: evSent, actor: u.name(), client: c}); err != nil {
 		return SignRequest{}, err
+	}
+	if in.DraftID != 0 {
+		if _, err := q.DeleteSignDraft(ctx, store.DeleteSignDraftParams{ID: in.DraftID, OwnerID: u.ID}); err != nil {
+			return SignRequest{}, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return SignRequest{}, err

@@ -4,7 +4,7 @@
 // navigation; this is the view for an address under /pdf/signing. Signing
 // a file oneself and sending one for signing open from Files (and the
 // workspace) at /pdf/signing/sign and /pdf/signing/new, both with
-// ?file=<id>.
+// ?file=<id>; a request's draft reopens at /pdf/signing/new?draft=<id>.
 import { lazy, Suspense } from 'react'
 import { match, useSearch } from '../../lib/router'
 import type { ScreenProps } from '../../shell/modules'
@@ -38,6 +38,6 @@ export default function Signing({ path }: ScreenProps) {
   else if (path === `${base}/certificates`) view = <Certificates />
   else if (path === `${base}/verify`) view = <Verify file={file} />
   else if (path === `${base}/sign`) view = <SignYourself file={file} />
-  else if (path === `${base}/new`) view = <NewRequest file={file} />
+  else if (path === `${base}/new`) view = <NewRequest file={file} draft={Number(q.get('draft')) || 0} />
   return <Suspense fallback={<Loading />}>{view}</Suspense>
 }
