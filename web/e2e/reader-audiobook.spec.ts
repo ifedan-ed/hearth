@@ -63,7 +63,7 @@ test('an .m4b plays, seeks by ranges, skips, changes speed and chapters', async 
   // its audio comes in ranges.
   const code: string[] = []
   const ranges: { from: number; status: number }[] = []
-  page.on('request', (r) => { if (/\/assets\/[^/]*(Audiobook|audio)[^/]*\.(js|css)$/i.test(new URL(r.url()).pathname)) code.push(r.url()) })
+  page.on('request', (r) => { if (/\/assets\/Audiobook-[^/]*\.(js|css)$/.test(new URL(r.url()).pathname)) code.push(r.url()) })
   page.on('response', (r) => {
     if (!r.url().includes(`/reader/${id}/audio/`)) return
     const m = /bytes (\d+)-(\d+)\//.exec(r.headers()['content-range'] ?? '')
@@ -115,8 +115,10 @@ test('an .m4b plays, seeks by ranges, skips, changes speed and chapters', async 
   await expect(np.getByTestId('ab-chapter')).toHaveText('Morning')
   await expect(chapters.locator('[aria-current="true"]')).toContainText('Morning')
   expect(ranges.some((r) => r.status === 206 && r.from > size / 2), 'a range from far into the file: ' + JSON.stringify(ranges)).toBe(true)
-  // Previous chapter: to this chapter's start when well into it, then
-  // on to the one before; Next goes forward.
+  // Previous chapter, well into a chapter, goes to its start; Next goes
+  // forward.
+  await slide(page, 'Position', 262)
+  await at(page, 262)
   await np.getByRole('button', { name: 'Previous chapter' }).click()
   await at(page, 240)
   await slide(page, 'Position', 130)
