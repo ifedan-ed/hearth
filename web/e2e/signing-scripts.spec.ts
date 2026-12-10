@@ -121,7 +121,7 @@ test('an Arabic signer signs a request with name, initials, date and text fields
   // The kind chosen applies to the next place clicked: the signer's name,
   // initials, the date and a text field they fill in.
   for (const [kind, fx, fy] of [['name', 0.3, 0.68], ['initials', 0.65, 0.68], ['date', 0.3, 0.78], ['text', 0.3, 0.88]] as const) {
-    await page.getByLabel('Field', { exact: true }).selectOption(kind)
+    await page.getByRole('radiogroup', { name: 'Field' }).getByRole('radio', { name: kind[0].toUpperCase() + kind.slice(1) }).click()
     await clickPage(page, 1, fx, fy)
   }
   await page.getByRole('button', { name: 'Send' }).click()

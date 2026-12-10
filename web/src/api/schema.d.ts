@@ -17953,8 +17953,12 @@ export interface components {
             field: string;
             /** Format: int64 */
             page: number;
+            /** Format: int64 */
+            row?: number;
             signed: boolean;
             signer?: string;
+            /** Format: int64 */
+            table?: number;
         };
         DetectedSuggestion: {
             /** Format: int64 */
@@ -17968,6 +17972,10 @@ export interface components {
             /** Format: int64 */
             page: number;
             role?: string;
+            /** Format: int64 */
+            row?: number;
+            /** Format: int64 */
+            table?: number;
         };
         DevicesOutputBody: {
             devices: components["schemas"]["SyncDeviceInfo"][];
@@ -20741,6 +20749,7 @@ export interface components {
         };
         NewSignField: {
             box: components["schemas"]["PageBox"];
+            field?: string;
             /** @enum {string} */
             kind: "signature" | "initials" | "date" | "name" | "text";
             label?: string;

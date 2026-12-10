@@ -279,6 +279,10 @@ func bestPlace(p Page, lines []Line, i int, lab label, m span, flat bool, taken 
 		if !ok || overTaken(box, taken) {
 			continue
 		}
+		// One that only grazes a field is cut clear of it.
+		if box, ok = clearOf(box, taken, lab.kind); !ok {
+			continue
+		}
 		c.box = box
 		// Between equally supported places, the roomier (a cell's space
 		// under its label rather than the sliver beside it).
@@ -562,7 +566,10 @@ func overTaken(b Rect, taken []Rect) bool {
 
 // dedupe keeps one place where two labels found the same one ("Sign
 // Here" and "Signature of U.S. person" both name the W-9's line): the
-// more confident.
+// more confident. Of two places that only touch (a signature's room
+// reaching up into the date line above it), the less confident is cut
+// clear of the other, or left out when too little of it is left: places
+// never overlap, so no two fields are stacked on the page.
 func dedupe(ss []DetectedSuggestion) []DetectedSuggestion {
 	sort.SliceStable(ss, func(i, j int) bool { return ss[i].Confidence > ss[j].Confidence })
 	var out []DetectedSuggestion
@@ -574,11 +581,46 @@ func dedupe(ss []DetectedSuggestion) []DetectedSuggestion {
 				break
 			}
 		}
-		if !dup {
+		if dup {
+			continue
+		}
+		boxes := make([]Rect, len(out))
+		for i, o := range out {
+			boxes[i] = o.Box
+		}
+		if b, ok := clearOf(s.Box, boxes, s.Kind); ok {
+			s.Box = round(b)
 			out = append(out, s)
 		}
 	}
 	return out
+}
+
+// clearOf cuts a place clear of the boxes it overlaps: a box above it
+// moves its top down, a box below moves its bottom up, a box beside it
+// ends it before that box (its line stays where it was). Refused when
+// what is left is too small for its kind.
+func clearOf(b Rect, others []Rect, kind string) (Rect, bool) {
+	for _, o := range others {
+		in := b.inter(o)
+		if in.W() <= 0.5 || in.H() <= 0.5 {
+			continue
+		}
+		switch {
+		case in.W() >= in.H() && (o[1]+o[3])/2 < (b[1]+b[3])/2:
+			b[1] = o[3] + 1
+		case in.W() >= in.H():
+			b[3] = o[1] - 1
+		case (o[0]+o[2])/2 > (b[0]+b[2])/2:
+			b[2] = o[0] - 2
+		default:
+			b[0] = o[2] + 2
+		}
+	}
+	if b.W() < minWidth[kind] || b.H() < 10 {
+		return b, false
+	}
+	return b, true
 }
 
 // mergeLines joins runs of text on one baseline that the engine split

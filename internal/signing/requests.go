@@ -87,6 +87,12 @@ type NewSignField struct {
 	// Written into the PDF with the field, so other readers keep to them
 	// too, and checked when the signer signs.
 	Rules *fieldrules.FieldRules `json:"rules,omitempty"`
+	// Field names the document's own empty signature field this one is
+	// placed at (the request screen offers each as a place to assign):
+	// that field is taken out as the request's is added in its place, so
+	// the signature goes in one field there, never in a field stacked
+	// over another.
+	Field string `json:"field,omitempty" maxLength:"200"`
 }
 
 // SignRequest is a request as its owner sees it.
@@ -407,6 +413,9 @@ func (s *Service) addFields(ctx context.Context, q *store.Queries, request int64
 		kind := "text"
 		if f.Kind == "signature" {
 			kind = "signature"
+		}
+		if f.Field != "" {
+			add = append(add, pdfengine.Step{Tool: "form_delete_field", Args: map[string]any{"doc": 1, "field": f.Field}})
 		}
 		add = append(add, pdfengine.Step{Tool: "form_add_field", Args: map[string]any{"doc": 1, "page": f.Box.Page, "type": kind, "rect": f.Box.rect(), "name": fieldName(row)}})
 		if f.Rules != nil {
