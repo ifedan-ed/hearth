@@ -312,6 +312,113 @@ func TestPDFStress(t *testing.T) {
 		}
 	})
 
+	// The tools that write new files or the whole file anew, and the
+	// text editor's own change, on the same files: each answers, on a file
+	// they cannot take in words (never a server error), and what they make
+	// is what they say (a redaction on a turned page takes the words out).
+	t.Run("whole-file tools and text edits", func(t *testing.T) {
+		id := write("/tools.pdf", mixed)
+		post := func(id int64, what string, body map[string]any) resp {
+			return c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/%s", id, what), body)
+		}
+		// A word edited on the quarter-turned page, and taken back.
+		var listed struct {
+			Paragraphs []struct {
+				Paragraph  int    `json:"paragraph"`
+				EditorText string `json:"editor_text"`
+			} `json:"paragraphs"`
+		}
+		paras := must(t, c.do("GET", fmt.Sprintf("/api/v1/pdf/%d/paragraphs?page=2", id), nil), 200)
+		if err := json.Unmarshal(paras.raw, &listed); err != nil || len(listed.Paragraphs) == 0 || !strings.Contains(listed.Paragraphs[0].EditorText, "Quarter turned") {
+			t.Fatalf("the turned page's text: %s", paras.raw)
+		}
+		before := sum("/tools.pdf")
+		r := edit(id, false, map[string]any{"op": "edit_block", "page": 2, "paragraph": listed.Paragraphs[0].Paragraph,
+			"before": listed.Paragraphs[0].EditorText, "text": strings.Replace(listed.Paragraphs[0].EditorText, "Quarter", "Sideways", 1)})
+		if r.status != 200 {
+			t.Errorf("text edited on a turned page: %d %s", r.status, r.raw)
+		} else {
+			if w := wordsOf(id); !w["Sideways"] || w["Quarter"] || !w["Upright"] || !w["poster"] {
+				t.Errorf("after the edit the pages read %v", w)
+			}
+			undo, _ := r.body["undo"].(map[string]any)
+			must(t, c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/undo", id), map[string]any{"etag": r.body["etag"], "undo": undo}), 200)
+			if sum("/tools.pdf") != before {
+				t.Error("undo of the text edit did not give back the bytes before")
+			}
+		}
+		// New files out of it.
+		for _, tool := range []struct {
+			what string
+			body map[string]any
+		}{
+			{"extract", map[string]any{"pages": []int{2, 4}}},
+			{"split", map[string]any{"every": 2}},
+			{"to-images", map[string]any{"format": "png", "pages": []int{2}, "dpi": 72}},
+			{"layout", map[string]any{"kind": "nup", "perSheet": 2, "paper": "A4"}},
+			{"export", map[string]any{"format": "txt"}},
+			{"redact/preview", map[string]any{"find": []string{"turned"}}},
+			{"compare", map[string]any{"other": other}},
+		} {
+			if r := post(id, tool.what, tool.body); r.status != 200 {
+				t.Errorf("%s on mixed pages: %d %s", tool.what, r.status, r.raw)
+			}
+		}
+		if got := string(e.readFile(fu, "/tools.txt")); !strings.Contains(got, "Upside down small page") || !strings.Contains(got, "Three quarters turned poster") {
+			t.Errorf("exported text: %q", got)
+		}
+		// Redaction on the turned pages: the words are out of the new file.
+		red := post(id, "redact", map[string]any{"find": []string{"turned"}})
+		if red.status != 200 {
+			t.Errorf("redact: %d %s", red.status, red.raw)
+		} else if f, _ := red.body["file"].(map[string]any); f != nil {
+			if w := wordsOf(pnum(f["id"])); w["turned"] || !w["Upright"] {
+				t.Errorf("the redacted file reads %v", w)
+			}
+		}
+		if sum("/tools.pdf") != before {
+			t.Error("a tool that makes new files changed the file")
+		}
+		// The file written anew: smaller or left, and repaired; its pages
+		// and words stay.
+		for _, what := range []string{"compress", "repair"} {
+			body := map[string]any{"etag": etagOf(id)}
+			if what == "compress" {
+				body["preset"] = "standard"
+			}
+			if r := post(id, what, body); r.status != 200 {
+				t.Errorf("%s: %d %s", what, r.status, r.raw)
+			}
+			if w := wordsOf(id); pagesOf(id) != 5 || !w["Landscape"] || !w["poster"] {
+				t.Errorf("after %s: %d pages reading %v", what, pagesOf(id), w)
+			}
+		}
+		// On a file that refuses changes and on one with a password: an
+		// answer in words.
+		pr := must(t, post(id, "protect", map[string]any{"owner": "owner-pw", "changes": "none", "printing": "none", "copy": false}), 200)
+		locked := must(t, post(id, "protect", map[string]any{"open": "sesame", "owner": "owner-pw"}), 200)
+		for _, target := range []int64{pnum(pr.body["id"]), pnum(locked.body["id"])} {
+			for _, tool := range []struct {
+				what string
+				body map[string]any
+			}{
+				{"extract", map[string]any{"pages": []int{1}}},
+				{"split", map[string]any{"every": 2}},
+				{"to-images", map[string]any{"format": "png", "pages": []int{1}, "dpi": 72}},
+				{"layout", map[string]any{"kind": "nup", "perSheet": 2, "paper": "A4"}},
+				{"export", map[string]any{"format": "txt"}},
+				{"redact", map[string]any{"find": []string{"turned"}}},
+				{"compress", map[string]any{"etag": etagOf(target), "preset": "standard"}},
+			} {
+				if r := post(target, tool.what, tool.body); r.status >= 500 {
+					t.Errorf("%s on a protected file: %d %s", tool.what, r.status, r.raw)
+				} else {
+					t.Logf("%s on protected file %d: %d %.100s", tool.what, target, r.status, r.raw)
+				}
+			}
+		}
+	})
+
 	t.Run("a 300 MB file", func(t *testing.T) {
 		if testing.Short() {
 			t.Skip("300 MB: not with -short")
