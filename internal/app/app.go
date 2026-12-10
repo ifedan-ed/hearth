@@ -110,6 +110,7 @@ import (
 	"hearth/internal/spaces"
 	"hearth/internal/spaces/site"
 	"hearth/internal/stats"
+	"hearth/internal/stickers"
 	"hearth/internal/storage"
 	"hearth/internal/storage/local"
 	"hearth/internal/storage/s3"
@@ -118,6 +119,7 @@ import (
 	"hearth/internal/talk/fileaccess"
 	"hearth/internal/talkbots"
 	"hearth/internal/teams"
+	"hearth/internal/telegram"
 	"hearth/internal/theming"
 	"hearth/internal/translate"
 	"hearth/internal/typst"
@@ -912,7 +914,19 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		return nil
 	})
 	if cfg.Talk.Enabled {
+		// Sticker packs from Telegram (internal/talk stickersets.go): the
+		// converter over the picture engine, with ffmpeg in the jail for
+		// video stickers. An ffmpeg that cannot be jailed costs only the
+		// video stickers, so it is said and not fatal.
+		conv, err := stickers.New(stickers.Config{Images: a.Images, FFmpeg: cfg.Media.FFmpegPath, Jail: cfg.Images.Limiter})
+		if err != nil {
+			a.Log.Warn("talk: video stickers are off", "err", err)
+			if conv, err = stickers.New(stickers.Config{Images: a.Images}); err != nil {
+				return a, err
+			}
+		}
 		a.Talk = talk.New(talk.Deps{Pool: a.Pool, KV: a.KV, Box: box, Hub: a.Hub, SealedCopyDefault: cfg.Talk.SealedCopyDefault,
+			Telegram: telegram.New(cfg.Talk.TelegramAPI, cfg.Talk.TelegramToken), Stickers: conv,
 			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Origin: cfg.Origin(), Log: a.Log})
 		// Meetings follow their events (talkmeetings.go), and booking
 		// pages make one per booking.
@@ -1302,6 +1316,13 @@ func (a *App) registerTalkJobs() {
 	// to a thread's people a little after a burst of replies
 	// (internal/talk scheduled.go, threads.go).
 	a.Jobs.Register(jobs.Kind{Name: talk.ReleaseKind, Timeout: time.Minute, Handler: a.Talk.ReleaseJob})
+	// Sticker packs brought in from Telegram (internal/talk
+	// stickersets.go): one pack at a time across instances, in the jobs
+	// process; a person waits for it, so it is never held back as a
+	// backlog is.
+	a.Jobs.AddLane(jobs.Lane{Name: talk.StickerImportLane, Width: 1})
+	a.Jobs.Register(jobs.Kind{Name: talk.StickerImportKind, Lane: talk.StickerImportLane, Timeout: talk.StickerImportTimeout,
+		MaxAttempts: talk.StickerImportAttempts, Handler: a.Talk.StickerImportJob, OnFail: a.Talk.StickerImportFailed})
 	// The Copilot's answers in Standard rooms (internal/talk standard.go),
 	// and guests by link nobody has seen for a month (guests.go).
 	// Talk's bots (internal/talkbots): a message to an outgoing bot, its

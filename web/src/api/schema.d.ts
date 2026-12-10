@@ -25224,6 +25224,52 @@ export interface components {
             switches: components["schemas"]["TalkSwitches"];
             tag: string;
         };
+        TalkAdminStickerSet: {
+            addedBy?: string;
+            /** Format: int64 */
+            bytes: number;
+            /** Format: date-time */
+            created: string;
+            error?: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** Format: int32 */
+            people: number;
+            /** @enum {string} */
+            state: "fetching" | "ready" | "failed";
+            /** Format: int32 */
+            stickers: number;
+            title: string;
+            /** Format: int32 */
+            total: number;
+        };
+        TalkSetSticker: {
+            animated?: boolean;
+            emoji: string;
+            /** Format: int32 */
+            h: number;
+            /** Format: int64 */
+            id: number;
+            /** Format: int32 */
+            w: number;
+        };
+        TalkStickerSet: {
+            error?: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @enum {string} */
+            state: "fetching" | "ready" | "failed";
+            stickers: components["schemas"]["TalkSetSticker"][];
+            title: string;
+            /** Format: int32 */
+            total: number;
+        };
+        TalkStickerSets: {
+            canImport: boolean;
+            sets: components["schemas"]["TalkStickerSet"][];
+        };
         TalkMedia: {
             /** @description The server has a GIPHY key, so the admins may turn GIFs on */
             canGifs: boolean;

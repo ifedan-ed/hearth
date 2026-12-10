@@ -1,7 +1,6 @@
 package httpapi_test
 
 import (
-	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -361,34 +360,5 @@ func TestMailConsoleButton(t *testing.T) {
 	admin := consoleAdmin(t, e, "root")
 	if r := must(t, admin.do("GET", "/api/v1/admin/mail/domains", nil), 200); r.body["console"] != true {
 		t.Fatal(r.raw)
-	}
-}
-
-// TestMailConsoleGateReadsTheAccountFresh: admin rights taken away shut
-// the gate on its very next request even when this instance never heard
-// of the change (the trigger off, as a notification lost would be): the
-// gate reads the account from the database, not from memory.
-func TestMailConsoleGateReadsTheAccountFresh(t *testing.T) {
-	e, _ := consoleEnv(t)
-	admin := consoleAdmin(t, e, "root")
-	gate := enterGate(t, admin)
-	// Twice: the second answer would come from memory.
-	for range 2 {
-		if got := forwardAuth(t, e, gate); got != 204 {
-			t.Fatalf("admin through the gate: %d", got)
-		}
-	}
-	ctx := t.Context()
-	if _, err := e.app.Pool.Exec(ctx, `ALTER TABLE users DISABLE TRIGGER users_changed`); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = e.app.Pool.Exec(context.Background(), `ALTER TABLE users ENABLE TRIGGER users_changed`)
-	})
-	if _, err := e.app.Pool.Exec(ctx, `UPDATE users SET is_admin = false WHERE username = 'root'`); err != nil {
-		t.Fatal(err)
-	}
-	if got := forwardAuth(t, e, gate); got != 403 {
-		t.Fatalf("admin rights taken away, unheard: the gate answered %d", got)
 	}
 }

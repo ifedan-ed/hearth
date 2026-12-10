@@ -1,16 +1,24 @@
 // A message's media, drawn: a GIF or sticker from GIPHY, a picture sealed
-// into the chat (a sticker from a pack, a comic) and an xkcd card. Its own
+// into the chat (a sticker from an uploaded pack, a comic), a sticker of a
+// pack brought in from Telegram (the server's picture, by reference) and
+// an xkcd card. Its own
 // chunk, loaded by the first message that carries any, so a chat of words
 // fetches none of it. Every box is sized from the message before its
 // picture comes, so nothing in the chat moves when it arrives.
-import { lazy, memo, Suspense, useEffect, useState } from 'react'
+import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react'
 import { navigate } from '../../../lib/router'
 import { Icon, type IconName } from '../../../ui/icons'
 import { call } from '../crypt'
 import { useOpenCard } from '../openctx'
 import { box } from './box'
-import type { Card, FileRef, Gif, Pic, Rich as RichT } from './types'
+import { inSight } from './insight'
+import type { Card, FileRef, Gif, Pic, Rich as RichT, StickerRef } from './types'
 import './media.css'
+
+// The picker's sticker tiles watch for coming into sight the same way;
+// they take the watcher from here, so it stays in this chunk and makes
+// none of its own.
+export { inSight }
 
 // The voice player: a chunk of its own.
 const VoicePlayer = lazy(() => import('./Voice'))
@@ -37,7 +45,9 @@ export function openSealed(room: number, p: { id: number; key: string; mime: str
 }
 const openPic = openSealed
 
-export function SealedPicture({ room, p, alt, max }: { room: number; p: Pic; alt: string; max?: [number, number] }) {
+// sticker: the picture is a sticker, which stands on the chat with no
+// bubble (media.css, .talk-sticker).
+export function SealedPicture({ room, p, alt, max, sticker }: { room: number; p: Pic; alt: string; max?: [number, number]; sticker?: boolean }) {
   const [src, setSrc] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -48,8 +58,25 @@ export function SealedPicture({ room, p, alt, max }: { room: number; p: Pic; alt
     }
   }, [room, p])
   const size = box(p.w, p.h, ...(max ?? []))
-  if (failed) return <span className="talk-pic missing" style={size}>Picture not available</span>
-  return src ? <img className="talk-pic" src={src} alt={alt} {...size} /> : <span className="talk-pic loading" style={size} aria-label={alt} role="img" />
+  const cls = sticker ? 'talk-pic talk-sticker' : 'talk-pic'
+  if (failed) return <span className={`${cls} missing`} style={size}>Picture not available</span>
+  return src ? <img className={cls} src={src} alt={alt} {...size} /> : <span className={`${cls} loading`} style={size} aria-label={alt} role="img" />
+}
+
+// PackSticker is a sticker of a pack brought in from Telegram: the
+// server's own WebP of it, by its id (an ordinary image; a browser keeps
+// it for good, its bytes never change). An animated one moves only while
+// it is in sight and shows its small still otherwise (insight.ts), so a
+// long chat of stickers animates no more than fit in the window.
+function PackSticker({ s, p }: { s: StickerRef; p: Pic }) {
+  const [gone, setGone] = useState(false)
+  const [on, setOn] = useState(false)
+  const ref = useRef<HTMLImageElement>(null)
+  useEffect(() => (s.animated && ref.current ? inSight(ref.current, setOn) : undefined), [s.animated])
+  const size = box(p.w, p.h, 160, 160)
+  if (gone) return <span className="talk-pic talk-sticker missing" style={size}>Sticker not available</span>
+  const at = `/api/v1/talk/sticker-sets/stickers/${s.id}`
+  return <img ref={ref} className="talk-sticker" src={s.animated && !on ? `${at}/thumb` : at} alt={p.name || 'Sticker'} {...size} loading="lazy" decoding="async" onError={() => setGone(true)} />
 }
 
 function GifView({ g }: { g: Gif }) {
@@ -156,5 +183,6 @@ export default memo(function Rich({ room, rich }: { room: number; rich: RichT })
       </figure>
     )
   }
-  return <SealedPicture room={room} p={p} alt={p.name} max={rich.sticker ? [160, 160] : undefined} />
+  if (typeof rich.sticker === 'object') return <PackSticker s={rich.sticker} p={p} />
+  return <SealedPicture room={room} p={p} alt={p.name} max={rich.sticker ? [160, 160] : undefined} sticker={rich.sticker} />
 })

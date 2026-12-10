@@ -420,6 +420,7 @@ func New(mux Mux, d Deps) *Server {
 	s.registerTalk()
 	s.registerTalkCopilot()
 	s.registerTalkMedia()
+	s.registerTalkStickerSets()
 	s.registerTalkFiles()
 	s.registerDeck()
 	s.registerPhotos()

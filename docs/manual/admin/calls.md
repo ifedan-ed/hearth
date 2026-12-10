@@ -9,6 +9,7 @@ This page covers:
 
 - turning Talk on;
 - GIFs and stickers;
+- sticker packs from Telegram;
 - bots and webhooks;
 - installing LiveKit for calls, with TURN and the firewall;
 - checking that calls work.
@@ -51,6 +52,46 @@ GIPHY's developer site.
 > Note: The browser searches GIPHY directly, as GIPHY requires, so the
 > key is given to signed-in browsers and the page allows GIPHY's
 > addresses.
+
+## Sticker packs from Telegram
+
+People can add sticker packs from Telegram to Talk once you give Hearth
+a Telegram bot's token. The bot needs no rights and joins no chat: its
+token only lets the server read public sticker packs.
+
+1. In Telegram, open a chat with @BotFather and send `/newbot`. Give the
+   bot any name.
+2. Put the token BotFather answers with in the deployment's `.env`:
+
+```yaml
+TELEGRAM_BOT_TOKEN: "<token>"
+```
+
+3. Deploy the settings.
+
+A person then adds a pack in a chat: GIFs and stickers > Stickers >
+Packs, and pastes the pack's link (`t.me/addstickers/<name>`) or its
+name. The server fetches the pack from Telegram once, converts every
+sticker to a WebP picture (animated ones to animated WebP) and keeps
+only that. A pack is kept once for the whole server; each person adds it
+to their own picker, and the next person who adds it has it at once.
+
+Sticker packs belong to their artists; Hearth ships none, and which
+packs your server brings in is your choice as its administrator.
+
+Administration > Talk > Packs from Telegram lists every pack on the
+server with its number of stickers, its size and how many people have
+it. Remove takes a pack off the server and out of everyone's picker. A
+sticker from it that someone has not loaded yet then shows as Sticker
+not available.
+
+> Note: Video stickers are converted by ffmpeg (`FFMPEG_PATH`, set in
+> the image). It runs confined to one folder, which only a statically
+> linked ffmpeg can do. Without one, a pack's video stickers are left
+> out and the rest is added.
+
+Limits, per sticker: 256 pixels (320 for a still one), 6 seconds,
+512 KB once converted. A sticker over a limit is left out of its pack.
 
 ## A chat that a service posts into
 

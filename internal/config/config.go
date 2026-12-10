@@ -740,6 +740,17 @@ type Talk struct {
 	// (decisions.md, "Talk: GIFs, stickers and xkcd"). A beta key is
 	// limited to 100 calls an hour; a production key is GIPHY's to grant.
 	GiphyKey string
+	// TELEGRAM_BOT_TOKEN: a Telegram bot's token (optional; from
+	// @BotFather). With it people can add sticker packs from Telegram in
+	// Talk's picker: the server reads the pack through Telegram's Bot API
+	// with this token and keeps its own converted copy (decisions.md,
+	// "Talk: sticker packs from Telegram"). Without it no import is
+	// offered. The token never leaves the server.
+	TelegramToken string
+	// TELEGRAM_API_URL: the Bot API server (default
+	// https://api.telegram.org); another address only for a Bot API
+	// server run by the admins themselves.
+	TelegramAPI string
 	// Calls: Hearth's own LiveKit for voice and video calls; zero (no
 	// CALLS_LIVEKIT_URL) is no calls.
 	Calls Calls
@@ -1042,6 +1053,11 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	if c.Talk.Enabled = r.bool("TALK", false); c.Talk.Enabled {
 		c.Talk.SealedCopyDefault = r.bool("TALK_SEALED_COPY_DEFAULT", false)
 		c.Talk.GiphyKey = strings.TrimSpace(r.str("GIPHY_API_KEY", ""))
+		c.Talk.TelegramToken = strings.TrimSpace(r.str("TELEGRAM_BOT_TOKEN", ""))
+		c.Talk.TelegramAPI = strings.TrimRight(strings.TrimSpace(r.str("TELEGRAM_API_URL", "https://api.telegram.org")), "/")
+		if u, err := url.Parse(c.Talk.TelegramAPI); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" {
+			r.fail("TELEGRAM_API_URL: the Bot API server's address (https://api.telegram.org)")
+		}
 		if r.str("TALK_SEALED_COPY_DEFAULT", "") == "" {
 			r.fail("TALK_SEALED_COPY_DEFAULT: true or false, with TALK=true")
 		}

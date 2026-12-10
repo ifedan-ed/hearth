@@ -85,13 +85,46 @@ sent when you are back online.
 
 - Emoji opens the emoji picker, with the emoji you used recently first.
 - GIFs and stickers opens GIPHY's GIFs and stickers, when your
-  administrator has turned them on, and any sticker packs your
-  organisation added. Its xkcd tab finds a comic by number or words.
-  Typing `/xkcd` and a number or words in the message does the same.
+  administrator has turned them on, and your sticker packs. Its xkcd
+  tab finds a comic by number or words. Typing `/xkcd` and a number or
+  words in the message does the same.
 
 Everyone in a chat sees when you are typing, and whether you are Online,
 Away, or when you were last seen. You can turn each of these off in
 Settings > Talk.
+
+## Sending a sticker
+
+Select GIFs and stickers, then Stickers. Your recent stickers come
+first, then your packs. Select a sticker to send it. The search field
+finds stickers by their emoji, or by a word of the emoji's name, such as
+heart.
+
+A sticker is shown without a bubble, with its time underneath. Animated
+stickers play while they are on the screen.
+
+### Adding a pack from Telegram
+
+Your administrator must have set this up; otherwise there is no Pack
+link field.
+
+1. In Telegram, open the pack and copy its link. It looks like
+   `t.me/addstickers/<name>`.
+2. In the Stickers tab, select Packs.
+3. Paste the link, or the pack's name, into Pack link and select Add.
+
+The pack fills in as Hearth brings it in, which takes up to a few
+minutes for a large animated pack. A pack that someone on your server
+has added before is yours at once.
+
+> Note: Packs are added for you alone. Other people see the stickers you
+> send, and can add the same pack themselves.
+
+### Ordering and removing packs
+
+Select Packs in the Stickers tab. The arrows move a pack up or down, and
+Remove takes it out of your picker. Removing a pack does not change the
+stickers you already sent.
 
 ## Formatting a message
 

@@ -117,7 +117,8 @@ COPY --from=onenote /out/ /
 
 # The picture engine (imageops/, docs/decisions.md "Pictures in Files"):
 # hearth-image, static (musl, built on Alpine so the C++ of libheif links
-# in too), with libheif, libde265 and dav1d compiled from sources pinned by
+# in too), with libheif, libde265, dav1d and ThorVG (the Lottie renderer
+# for Talk's animated stickers) compiled from sources pinned by
 # version and checksum (imageops/native.sh). The native step is its own
 # layer, so a change to the Rust crate rebuilds only the crate.
 # scripts/build-image-engine.sh runs this stage alone (imageops-out).
@@ -250,8 +251,15 @@ RUN install -d -o 65532 -g 65532 /typst-packages
 RUN install -d -o 65532 -g 65532 /scratch /scratch/web /scratch/jobs
 
 # ffmpeg, built static (no C library at run time), for video poster frames
-# only (internal/preview, FFMPEG_PATH). 7.1.1, pinned by digest, as another app.
+# (internal/preview) and Talk's video stickers (internal/stickers); FFMPEG_PATH.
+# 7.1.1, pinned by digest, as another app.
 FROM mwader/static-ffmpeg:7.1.1@sha256:11a44711684c0b9f754c047dcd64235b8b52deab251bd0e0a86f22faa160749c AS ffmpeg
+# The same program for the tests (scripts/build-image-engine.sh takes this
+# stage alone and puts it beside hearth-image): Talk's video stickers are
+# converted by ffmpeg inside the jail, which runs a static program only
+# (internal/stickers), so a test machine's own ffmpeg will not do.
+FROM scratch AS ffmpeg-out
+COPY --from=ffmpeg /ffmpeg /ffmpeg
 
 # Run: the binary on distroless (no shell, no package manager). Its own
 # health check is `hearth healthcheck`. distroless/cc rather than

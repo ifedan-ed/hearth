@@ -35,6 +35,7 @@ mod encode;
 mod frame;
 mod info;
 mod job;
+mod lottie;
 mod meta;
 mod ops;
 mod pixels;
@@ -64,6 +65,7 @@ fn main() {
                 serde_json::json!({
                     "engine": env!("CARGO_PKG_VERSION"),
                     "libheif": libheif_version(),
+                    "thorvg": lottie::renderer_version(),
                     "formats": decode::FORMATS,
                 })
             );

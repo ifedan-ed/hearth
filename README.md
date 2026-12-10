@@ -1057,6 +1057,15 @@ not been reviewed by an outside party yet.
 - GIFs and stickers from GIPHY (an admin switch, with GIPHY_API_KEY), and
   sticker packs an admin uploads; a pack's sticker is sealed on the device
   and sent like a picture.
+- Sticker packs from Telegram: paste a pack's link in the Stickers tab
+  and the server brings it in once for everybody (with a bot token,
+  TELEGRAM_BOT_TOKEN), converting every sticker, animated and video
+  ones too, to a WebP picture any browser or phone shows as an image.
+  Each person adds packs to their own picker, orders and removes them;
+  recent stickers first, search by emoji or its name; a sticker is sent
+  with one tap and drawn without a bubble; animated ones play only
+  while on screen. Admins see every pack with its size and can remove
+  it (docs/talk-stickers.md).
 - xkcd: "/xkcd" with a number or words (title, alt text, transcript), or
   the picker's xkcd tab, posts the comic as a card with its picture, alt
   text and a link; the index is refreshed daily from xkcd.com.
@@ -1511,10 +1520,7 @@ of it; each result says what it is and opens in its own app.
   so searches stay fast as the number of accounts grows.
 - Word, Excel, PowerPoint, OpenDocument, PDF, HTML, text, Markdown and
   code files are read on the server. PDFs of any size are read page by
-  page where they are stored, every page for search by words (up to
-  20,000 pages and 256 MB of text, far past any book; a long book's
-  reading gets more time as it goes, an hour at most, and a file that
-  runs out of time is listed in Administration with the reason); Office
+  page where they are stored, every page for search by words; Office
   files over 40 MB are not read; of a larger plain-text file the first
   8 MB.
 - Scans and pictures are read by text recognition in the background
@@ -3717,6 +3723,8 @@ every mistake named.
 | CALLS_LIVEKIT_KEY | none; required with CALLS_LIVEKIT_URL | the name of the API key LiveKit runs with (deploy/livekit/livekit.yaml signs its webhooks with hearth-calls) |
 | CALLS_LIVEKIT_SECRET | none; required with CALLS_LIVEKIT_URL | that key's secret, at least 32 characters: it signs room tokens and LiveKit's webhooks (POST /api/v1/talk/calls/hook) |
 | GIPHY_API_KEY | none | GIPHY's key for GIFs and stickers in Talk (developers.giphy.com); without it the admin switch stays off. The browser searches and loads GIPHY directly, as GIPHY requires, so the key is given to signed-in browsers and the page allows GIPHY's hosts. A beta key allows 100 calls an hour; a production key needs GIPHY's approval |
+| TELEGRAM_BOT_TOKEN | none | A Telegram bot's token (from @BotFather), so people can add sticker packs from Telegram in Talk: the server reads the pack through Telegram's Bot API and keeps its own converted copy (docs/talk-stickers.md). Without it no import is offered. Used by the server only |
+| TELEGRAM_API_URL | https://api.telegram.org | The Bot API server; another address only for a Bot API server of your own |
 | VAULTWARDEN_URL | empty (Passwords off) | Passwords' Vaultwarden as Hearth reaches it (http://hearth-vaultwarden); set with the two below or not at all |
 | VAULTWARDEN_ADMIN_TOKEN_FILE | | Its admin token in plain (Vaultwarden keeps only the hash), at least 32 characters |
 | VAULTWARDEN_EMAIL_DOMAIN | | Vault sign-in names are <username>@<this>; no mail is sent to them |

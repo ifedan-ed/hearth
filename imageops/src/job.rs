@@ -1,12 +1,13 @@
 //! A job: what the caller asks for, and the report that answers it.
 //!
-//! Four commands share one shape (an input file in the job's folder, some
+//! Five commands share one shape (an input file in the job's folder, some
 //! settings, an output file): `info` reads a picture's size, format and
 //! details; `thumbnail` makes a small upright copy fast; `render` applies a
 //! list of operations and writes the result in a chosen format; `metadata`
 //! removes location or all details from a file without touching its
-//! pixels. The operations are plain data (Op), so Hearth's editor, its
-//! batch actions and later the Copilot all ask for edits the same way.
+//! pixels; `lottie` draws a Lottie animation into an animated WebP. The
+//! operations are plain data (Op), so Hearth's editor, its batch actions
+//! and later the Copilot all ask for edits the same way.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -14,7 +15,7 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::{colour, decode, encode, info, meta, ops, resize, sandbox};
+use crate::{colour, decode, encode, info, lottie, meta, ops, resize, sandbox};
 
 /// One job, as read from stdin.
 #[derive(Deserialize)]
@@ -38,6 +39,8 @@ pub struct Job {
     pub svg_width: Option<u32>,
     /// metadata: what to remove.
     pub strip: Option<Strip>,
+    /// lottie: the bounds of the animated sticker to make (lottie.rs).
+    pub lottie: Option<lottie::Spec>,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -47,6 +50,9 @@ pub enum Cmd {
     Thumbnail,
     Render,
     Metadata,
+    /// The input is a Lottie animation's JSON; the output an animated
+    /// WebP (lottie.rs).
+    Lottie,
 }
 
 /// Limits the caller sets per job, on top of the process limits it sets
@@ -214,6 +220,9 @@ pub struct Written {
     /// The quality a size limit chose (Output.max_bytes).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quality: Option<u8>,
+    /// lottie: the frames of the animated WebP.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frames: Option<u32>,
 }
 
 impl Report {
@@ -330,6 +339,28 @@ fn dispatch(root: &Path, job: &Job, t: &mut Timing) -> Result<Report> {
             }
             Ok(rep)
         }
+        Cmd::Lottie => {
+            let out = job.output.as_ref().context("lottie needs an output")?;
+            let spec = job.lottie.as_ref().context("lottie needs its bounds")?;
+            let at = Instant::now();
+            let made = lottie::convert(&data, spec)?;
+            t.encode_ms = at.elapsed().as_millis() as u64;
+            let path = in_root(root, &out.name)?;
+            std::fs::write(&path, &made.bytes).context("writing the result")?;
+            Ok(Report {
+                ok: true,
+                output: Some(Written {
+                    name: out.name.clone(),
+                    mime: encode::Format::Webp.mime().into(),
+                    width: made.w,
+                    height: made.h,
+                    bytes: made.bytes.len() as u64,
+                    quality: Some(made.quality),
+                    frames: Some(made.frames),
+                }),
+                ..Default::default()
+            })
+        }
         Cmd::Metadata => {
             let out = job.output.as_ref().context("metadata needs an output")?;
             let strip = job.strip.context("metadata needs strip")?;
@@ -341,7 +372,7 @@ fn dispatch(root: &Path, job: &Job, t: &mut Timing) -> Result<Report> {
             std::fs::write(&path, &bytes).context("writing the result")?;
             Ok(Report {
                 ok: true,
-                output: Some(Written { name: out.name.clone(), mime, width: i.width, height: i.height, bytes: bytes.len() as u64, quality: None }),
+                output: Some(Written { name: out.name.clone(), mime, width: i.width, height: i.height, bytes: bytes.len() as u64, quality: None, frames: None }),
                 ..Default::default()
             })
         }
@@ -360,6 +391,7 @@ fn write_out(root: &Path, out: &Output, fmt: encode::Format, px: &crate::pixels:
             height: px.h,
             bytes: bytes.len() as u64,
             quality: None,
+            frames: None,
         }),
         ..Default::default()
     })
