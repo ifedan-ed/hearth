@@ -128,6 +128,7 @@ export async function refresh() {
 function apply(plan: Breakouts) {
   if (state.plan && plan.version < state.plan.version) return
   set({ plan })
+  live.setSplit(plan.open)
   clearTimeout(timer)
   // At the timer's end the plan is read again: Hearth closes the rooms for
   // the first device that asks after it.

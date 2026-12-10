@@ -112,7 +112,7 @@ export default function Board({ board, full, host, onView }: {
         {host && <IconButton icon="trash" label="Clear the whiteboard" onClick={clear} />}
         <IconButton icon={live.getLive()?.room ? 'save' : 'download'} label={live.getLive()?.room ? 'Save to the chat' : 'Download'} onClick={() => void save()} disabled={saving} />
         <IconButton icon={full ? 'minimize' : 'maximize'} label={full ? 'Beside the videos' : 'Full view'} onClick={() => onView(full ? 'side' : 'full')} />
-        <IconButton icon="x" label="Hide the whiteboard" onClick={() => onView('off')} />
+        <IconButton icon="x" label="Close" onClick={() => onView('off')} />
       </div>
       <div className="call-board-canvas">
         <Excalidraw initialData={initial} excalidrawAPI={(x) => { apiRef.current = x }} theme={isDark() ? 'dark' : 'light'} onChange={changed}

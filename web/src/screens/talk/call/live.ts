@@ -158,6 +158,9 @@ export type Live = {
   // part: which of the call's rooms this tab is in (0: the main room, 1
   // and up a breakout room; breakouts.ts).
   part: number
+  // split: the call is split into breakout rooms now (breakouts.ts), so
+  // being alone in a room is not "Calling".
+  split: boolean
   since: number
   version: number
 }
@@ -200,6 +203,8 @@ export const getLive = () => live
 export const lkRoom = () => lk
 // breakoutWay: where this call's breakout rooms are asked, if it has any.
 export const breakoutWay = () => way?.breakouts
+// setSplit: breakouts.ts says whether the call is split now.
+export const setSplit = (split: boolean) => live?.split !== split && set({ split })
 
 // onData hears data channel messages under a topic in the call (a
 // meeting's page: the server saying the lobby changed).
@@ -297,7 +302,7 @@ export async function enterBy(room: number, video: boolean, by: Way, call?: Call
   way = by
   setLayer = by.layer
   live = { phase: 'connecting', room, title: by.title, mini: by.mini, video, encrypted: false, mic: true, camera: video, screen: false, hand: false,
-    grid: false, facing: 'user', unread: 0, reconnecting: false, weak: false, muteAudio: false, part: 0, since: Date.now(), version: 0 }
+    grid: false, facing: 'user', unread: 0, reconnecting: false, weak: false, muteAudio: false, part: 0, split: false, since: Date.now(), version: 0 }
   want.mic = true
   want.camera = video
   if (call) setLayer({ inCall: call.id })

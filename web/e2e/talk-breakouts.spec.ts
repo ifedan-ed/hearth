@@ -32,6 +32,10 @@ const boardOf = (page: Page) => page.evaluate(() => (globalThis as { hearthBoard
 // tilesOf is who a page's call shows, by identity.
 const tilesOf = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.call-tile:not([data-screen])')].map((t) => t.dataset.identity).sort())
 
+// tool picks one of the board's tools (Excalidraw's toolbar: its radio is
+// hidden under its label, which takes the press).
+const tool = (page: Page, name: string) => page.locator(`.call-board label:has([data-testid="toolbar-${name}"])`).click()
+
 // drag draws on a page's board from one point to another (fractions of
 // its canvas).
 async function drag(page: Page, from: [number, number], to: [number, number]) {
@@ -130,22 +134,22 @@ test('breakout rooms: split, move, broadcast, visit, late joiner, timer, return;
 
   // Two people on one board in Room 1: Ben opens it, Cleo sees it open;
   // each draws, each sees both drawings.
-  await call(ben).getByRole('button', { name: 'Whiteboard' }).click()
+  await call(ben).getByRole('button', { name: 'Whiteboard', exact: true }).click()
   await expect(cleo.locator('.call-board')).toBeVisible({ timeout: 20_000 })
   await expect(ben.locator('.call-board-canvas canvas.interactive')).toBeVisible({ timeout: 30_000 })
   await expect(cleo.locator('.call-board-canvas canvas.interactive')).toBeVisible({ timeout: 30_000 })
-  await ben.locator('.call-board [aria-label="Rectangle"]').first().click()
+  await tool(ben, 'rectangle')
   await drag(ben, [0.2, 0.3], [0.45, 0.6])
-  await cleo.locator('.call-board [aria-label="Draw"]').first().click()
+  await tool(cleo, 'freedraw')
   await drag(cleo, [0.55, 0.3], [0.85, 0.7])
   for (const p of [ben, cleo]) await expect.poll(async () => (await boardOf(p)).sort(), { timeout: 20_000 }).toEqual(['freedraw', 'rectangle'])
   // Dan, in another room, has none of it.
   expect(await boardOf(dan)).toEqual([])
   await shot(ben, info, 'bb4-board-ben')
   await shot(cleo, info, 'bb5-board-cleo')
-  // Ben's Undo takes back his rectangle, for both; Cleo's stroke stays.
-  await ben.locator('.call-board-canvas canvas.interactive').click({ position: { x: 5, y: 5 } })
-  await ben.keyboard.press('ControlOrMeta+z')
+  // Ben's Undo takes back his rectangle, for both; Cleo's stroke stays
+  // (twice: a selection change may be a step of its own).
+  for (let i = 0; i < 2; i++) await ben.locator('.call-board [data-testid="button-undo"]').click()
   for (const p of [ben, cleo]) await expect.poll(() => boardOf(p), { timeout: 20_000 }).toEqual(['freedraw'])
 
   // Bring everyone back: all in the main room again.
@@ -156,9 +160,9 @@ test('breakout rooms: split, move, broadcast, visit, late joiner, timer, return;
 
   // The main room's board: Ada draws, the host clears it for everyone,
   // and saves it to the chat.
-  await call(ada).getByRole('button', { name: 'Whiteboard' }).click()
+  await call(ada).getByRole('button', { name: 'Whiteboard', exact: true }).click()
   await expect(ada.locator('.call-board-canvas canvas.interactive')).toBeVisible({ timeout: 30_000 })
-  await ada.locator('.call-board [aria-label="Ellipse"]').first().click()
+  await tool(ada, 'ellipse')
   await drag(ada, [0.3, 0.3], [0.6, 0.6])
   await expect.poll(() => boardOf(dan), { timeout: 20_000 }).toEqual(['ellipse'])
   await expect(call(ben).getByRole('button', { name: 'Clear the whiteboard' })).toHaveCount(0)

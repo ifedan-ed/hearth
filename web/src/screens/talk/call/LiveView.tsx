@@ -30,7 +30,7 @@ export default function LiveView({ full, tools, aside }: { full: boolean; tools?
   const room = live.lkRoom()
   const title = l.title
   const people: Participant[] = room ? [...room.remoteParticipants.values(), room.localParticipant] : []
-  const waiting = l.phase === 'in' && room && room.remoteParticipants.size === 0
+  const waiting = l.phase === 'in' && room && room.remoteParticipants.size === 0 && !l.split
   // What the call says above the tiles: the connection being mended
   // first, then someone gone who may come back, then the ring.
   const status = l.phase === 'connecting' ? 'Connecting' : l.phase === 'over' ? l.note || 'Call ended' : l.reconnecting ? 'Reconnecting'
