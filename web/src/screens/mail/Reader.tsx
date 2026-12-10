@@ -1,13 +1,13 @@
 // The open conversation: its toolbar (archive, delete, junk, snooze,
 // move, print, star), the messages as cards (unread and the latest open,
 // the rest folded), and Reply, Reply all and Forward under them. Each
-// card has the sender's person card, attachments (open, download, save to
+// card has its people by header (From, To, Cc, Bcc, Reply-To; a name
+// opens the person's card, Person.tsx), attachments (open, download, save to
 // Files), an invitation's card, "Add to calendar", contact details from
 // the signature, and unsubscribe.
 import { warmComposer } from './composerCode'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { navigate } from '../../lib/router'
-import { PersonHover, lookupPerson } from '../../people/PersonCard'
 import { Icon, type IconName } from '../../ui/icons'
 import { ask, Button, IconButton } from '../../ui/ui'
 import { Link } from '../../lib/router'
@@ -34,6 +34,7 @@ import { Frame } from './Frame'
 import { Invitation } from './Invitation'
 import type { Layout } from './Mail'
 import { AccountDot, MailAvatar, MenuButton, WhenDialog } from './parts'
+import { Person } from './Person'
 import { FolderPicker } from './FilePicker'
 import '../../ui/shared.css'
 
@@ -182,20 +183,10 @@ async function cidsOf(list: Email[]): Promise<Record<string, string>> {
   return out
 }
 
-/** A sender or recipient, with their person card on hover. */
-function Who({ a, className }: { a: EmailAddress, className?: string }) {
-  const name = displayName(a)
-  return (
-    <PersonHover person={async () => (await lookupPerson(a.email)) ?? { name, email: a.email }}>
-      <span className={className} tabIndex={0}>{name}</span>
-    </PersonHover>
-  )
-}
-
 function Card({ email, expanded, onToggle }: { email: Email, expanded: boolean, onToggle: () => void }) {
   const sender = email.from?.[0]
   const own = ownOf(email.acct)
-  const recipients = [...(email.to ?? []), ...(email.cc ?? [])]
+  const recipients = [...(email.to ?? []), ...(email.cc ?? []), ...(email.bcc ?? [])]
   // Inline pictures show in the body; an invitation's unnamed calendar
   // alternative is the card above, not a file.
   const files = (email.attachments ?? []).filter((p) => (p.disposition !== 'inline' || !p.cid) && !(/^text\/calendar/i.test(p.type) && !p.name))
@@ -249,7 +240,11 @@ function Card({ email, expanded, onToggle }: { email: Email, expanded: boolean, 
       handleError(e, email.acct)
     }
   }
-  const toLine = recipients.map((a) => (own.has(a.email.toLowerCase()) ? 'me' : displayName(a))).join(', ')
+  // Who it went to, by header; Reply-To only when answers go elsewhere.
+  // (Drawn with a no-break space after each header's word, so a line
+  // never ends on "reply to" with the name on the next.)
+  const answersTo = (email.replyTo ?? []).filter((a) => a.email.toLowerCase() !== sender?.email.toLowerCase())
+  const fields: [string, EmailAddress[]][] = [['to', email.to ?? []], ['cc', email.cc ?? []], ['bcc', email.bcc ?? []], ['reply to', answersTo]]
 
   return (
     <article className={`mail-card${expanded ? ' open' : ''}${email.keywords.$seen ? '' : ' unread'}`}>
@@ -257,10 +252,10 @@ function Card({ email, expanded, onToggle }: { email: Email, expanded: boolean, 
         <MailAvatar address={sender} size={expanded ? 38 : 30} />
         <div className="mail-card-who">
           <div className="mail-card-line">
-            {sender ? <span onClick={(e) => expanded && e.stopPropagation()}><Who a={sender} className="mail-card-name" /></span> : <span className="mail-card-name">(unknown)</span>}
+            {sender ? <Person a={sender} className="mail-card-name" /> : <span className="mail-card-name">(unknown)</span>}
             {expanded && sender && displayName(sender) !== sender.email && <span className="mail-card-addr muted">{sender.email}</span>}
             {/* Sent for the From address by someone else: the member who wrote from a group mailbox. */}
-            {expanded && sentBy && <span className="mail-card-addr mail-card-sentby muted" title={sentBy.email}>Sent by {displayName(sentBy)}</span>}
+            {expanded && sentBy && <span className="mail-card-addr mail-card-sentby muted" title={sentBy.email}>Sent by <Person a={sentBy} /></span>}
             {expanded && sender && !fromMe && isKnown === false && !signature && (
               <button type="button" className="mail-chip" onClick={(e) => { e.stopPropagation(); setContact({ name: sender.name ?? '', phone: '', title: '', org: '', address: '', url: '' }) }}>
                 <Icon name="userPlus" size={14} />Save contact
@@ -278,9 +273,11 @@ function Card({ email, expanded, onToggle }: { email: Email, expanded: boolean, 
             )}
           </div>
           {expanded
-            ? <div className="mail-card-to muted" title={recipients.map(formatAddress).join(', ')}>to {recipients.length ? recipients.map((a, i) => (
-              <span key={a.email + i}>{i > 0 && ', '}{own.has(a.email.toLowerCase()) ? 'me' : <span onClick={(e) => e.stopPropagation()}><Who a={a} /></span>}</span>
-            )) : toLine}</div>
+            ? <div className="mail-card-to muted" title={recipients.map(formatAddress).join(', ')}>{fields.map(([label, list]) => list.length > 0 && (
+              <span key={label} className="mail-card-field">{label}{'\u00a0'}{list.map((a, i) => (
+                <span key={a.email + i}>{i > 0 && ', '}{own.has(a.email.toLowerCase()) ? 'me' : <Person a={a} />}</span>
+              ))}</span>
+            ))}{recipients.length === 0 && 'to'}</div>
             : <div className="mail-card-preview muted">{email.preview}</div>}
         </div>
         <time className="mail-card-date muted" dateTime={email.receivedAt} title={longDate(email.receivedAt)}>{expanded ? longDate(email.receivedAt) : shortDate(email.receivedAt)}</time>

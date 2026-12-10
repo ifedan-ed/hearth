@@ -207,12 +207,14 @@ function useNear(list: RefObject<HTMLElement | null>): Watch {
   }, [list])
 }
 
-// scrollParent is the nearest element above el that scrolls (the panel's
-// body, or the phone's sheet), or null for the window.
+// scrollParent is the nearest element above el that scrolls the list
+// (the phone's sheet), or null for the window (on a computer the panel
+// grows with its list and the page scrolls: an element that may scroll
+// but holds it all would count every thumbnail as near).
 function scrollParent(el: HTMLElement | null): HTMLElement | null {
   for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
     const o = getComputedStyle(p).overflowY
-    if (o === 'auto' || o === 'scroll') return p
+    if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight + 1) return p
   }
   return null
 }

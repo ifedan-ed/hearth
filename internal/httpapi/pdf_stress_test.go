@@ -484,6 +484,12 @@ func TestPDFStress(t *testing.T) {
 		id := write("/big.pdf", b.Bytes())
 		b.Reset()
 		t0 := time.Now()
+		// Too large for the engine's memory (PDF_MEMORY_MB, 1.5 GB by
+		// default): it still opens, read only, saying why.
+		if in := info(t, c, id).body; in["readOnlyReason"] != nil && strings.Contains(in["readOnlyReason"].(string), "too large") {
+			t.Logf("300 MB: opened read only: %v", in["readOnlyReason"])
+			return
+		}
 		if n := pagesOf(id); n != 600 {
 			t.Fatalf("pages: %d", n)
 		}
@@ -491,7 +497,17 @@ func TestPDFStress(t *testing.T) {
 		before := sum("/big.pdf")
 		for _, ch := range []change{changes[0], changes[10], changes[12]} {
 			t0 = time.Now()
-			r := must(t, edit(id, false, ch.ops...), 200)
+			r := edit(id, false, ch.ops...)
+			// The engine's memory (PDF_MEMORY_MB, 1.5 GB by default) may not
+			// hold the file: refused in words, the file untouched.
+			if r.status == 413 && r.code() == "too_large" {
+				t.Logf("300 MB: %s refused: %s", ch.name, r.raw)
+				if sum("/big.pdf") != before {
+					t.Fatalf("%s on 300 MB: refused and the file changed", ch.name)
+				}
+				continue
+			}
+			must(t, r, 200)
 			t.Logf("300 MB: %s in %s", ch.name, time.Since(t0).Round(time.Millisecond))
 			undo, ok := r.body["undo"].(map[string]any)
 			if !ok {

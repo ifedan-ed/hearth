@@ -17,7 +17,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { isPhone, shot, watchPolicy } from './helpers'
 import { makePdf, type PageSpec } from './pdfgen'
-import { clickAt, drag, inView, open, person, tool } from './pdfpage'
+import { clickAt, inView, open, pageBox, person, tool } from './pdfpage'
 
 test.setTimeout(180_000)
 
@@ -87,6 +87,18 @@ async function saved(page: Page, s: { json: (m: string, p: string) => Promise<{ 
   await expect.poll(async () => (await s.json('GET', `/pdf/${id}`)).etag, { timeout: 30_000 }).not.toBe(was)
   await expect(save).not.toHaveAttribute('aria-busy', 'true', { timeout: 30_000 })
   await expect(save).toBeDisabled()
+}
+
+// drag draws a stroke on page n between two points (fractions of its
+// size) in 30 steps: pdf.js takes a stroke of a few points back as a stray
+// touch when the next press comes (a toolbar button), as a hand's never is.
+async function drag(page: Page, n: number, from: [number, number], to: [number, number]) {
+  await inView(page, n, (from[0] + to[0]) / 2, (from[1] + to[1]) / 2)
+  const b = await pageBox(page, n)
+  await page.mouse.move(b.x + b.width * from[0], b.y + b.height * from[1])
+  await page.mouse.down()
+  await page.mouse.move(b.x + b.width * to[0], b.y + b.height * to[1], { steps: 30 })
+  await page.mouse.up()
 }
 
 // inked says whether there are dark pixels in a box of page n (fractions
@@ -247,6 +259,7 @@ test('Undo takes back a page turned in Pages', async ({ page, baseURL }, info) =
   const s = await person(page, info, baseURL!, 'pageundo')
   const pdf = makePdf(sheets)
   const id = await s.upload('/pages.pdf', pdf)
+  expect((await s.raw('/pages.pdf')).equals(pdf), 'the file as uploaded').toBe(true)
   await open(page, id)
   await tool(page, 'Pages')
   const panel = page.locator('.pdf-panel')
@@ -257,7 +270,8 @@ test('Undo takes back a page turned in Pages', async ({ page, baseURL }, info) =
   expect((await s.raw('/pages.pdf')).equals(pdf), 'the page was turned').toBe(false)
   // Undo is in the row on a computer, under More on a phone.
   await tool(page, 'Undo')
-  await expect.poll(async () => (await s.raw('/pages.pdf')).equals(pdf), { timeout: 30_000, message: 'Undo gives back the file as it was' }).toBe(true)
+  // (Its size, for the message: the size uploaded when it is back.)
+  await expect.poll(async () => { const b = await s.raw('/pages.pdf'); return b.equals(pdf) ? pdf.length : -b.length }, { timeout: 30_000, message: 'Undo gives back the file as it was' }).toBe(pdf.length)
   await shot(page, info, 'pdf-stress-6-page-undone')
   // Deleting a page (the file written in full) is undone too.
   await panel.getByRole('button', { name: 'Page 2', exact: true }).click()

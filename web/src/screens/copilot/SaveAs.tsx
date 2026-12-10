@@ -2,7 +2,7 @@
 // PDF, Word, PowerPoint, and Excel from its tables; a text with no
 // table is refused and says so), as a menu at the
 // button. The server writes the answer as stored, with the sources it
-// cites listed at its end, at the top of the person's files under a
+// cites listed at its end, in the person's Copilot folder under a
 // name no file there has (POST /copilot/chats/{id}/runs/{run}/save);
 // the click is the person's yes, so there is no second card. Loaded the
 // first time the button is pressed, never with the panel.
@@ -30,7 +30,7 @@ export default function SaveAs({ chat, run, anchor, onClose }: Props) {
     try {
       const f = await api<{ id: number; path: string; name: string }>('POST', `/copilot/chats/${chat}/runs/${run}/save`, { format })
       // Show: the file in its folder, selected (Files, /files/id/<id>).
-      toast(`Saved ${f.name}`, {
+      toast(`Saved as ${f.path}`, {
         label: 'Show',
         run: () => {
           revealOpened()

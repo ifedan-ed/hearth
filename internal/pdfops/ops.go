@@ -108,6 +108,11 @@ func (s *Service) Open(ctx context.Context, u files.User, id int64) (PDFInfo, er
 		infoStep())
 	if err := passwordFault(err); err == ErrPassword {
 		return PDFInfo{PDFDoc: s.doc(ctx, u, n), Locked: true, Encrypted: true, Editable: true}, nil
+	} else if errors.Is(err, pdfengine.ErrOutOfMemory) {
+		// Too large for the engine's memory (PDF_MEMORY_MB): the browser
+		// still shows and searches it; the server's tools say why they are
+		// off rather than the file failing to open.
+		return PDFInfo{PDFDoc: s.doc(ctx, u, n), ReadOnly: pdfengine.ErrOutOfMemory.Message}, nil
 	} else if err != nil {
 		return PDFInfo{}, err
 	}

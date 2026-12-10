@@ -187,15 +187,17 @@ export default function Workspace({ path }: ScreenProps) {
   const marksNow = useRef({ undo: false, redo: false })
   const [marks, setMarks] = useState({ undo: false, redo: false })
   // What is not saved, as pdf.js tells it: values and finished marks in
-  // its storage (stored), marks on the pages (drawn: some are stored only
-  // when finished), steps of a drawing it can undo. Undone to nothing,
-  // nothing is left to save.
-  const unsaved = useRef({ stored: false, drawn: false })
-  const recount = () => setDirty(unsaved.current.stored || unsaved.current.drawn || marksNow.current.undo)
+  // its storage (stored), and steps of its editors it can undo (a mark
+  // under way is stored only when finished). Undone to nothing, nothing
+  // is left to save. (Not whether its layer holds editors: in a drawing
+  // mode the file's own marks of that kind are editors too, and a file
+  // just saved showed Save on.)
+  const unsaved = useRef({ stored: false })
+  const recount = () => setDirty(unsaved.current.stored || marksNow.current.undo)
   // forgetMarks: nothing unsaved and nothing of pdf.js's to undo (a new
   // version is on screen, or what was drawn was just saved).
   const forgetMarks = () => {
-    unsaved.current = { stored: false, drawn: false }
+    unsaved.current = { stored: false }
     marksNow.current = { undo: false, redo: false }
     setMarks(marksNow.current)
     setDirty(false)
@@ -252,11 +254,12 @@ export default function Workspace({ path }: ScreenProps) {
         s.viewer.currentScaleValue = innerWidth < 720 ? 'page-width' : 'auto'
         s.viewer.currentPageNumber = Math.min(restore.current, s.viewer.pagesCount)
       }
-      // pdf.js starts each document in no editing mode: the tool chosen
-      // is set again, as it stays pressed (a highlight after a Save, or
-      // after any change, made nothing until Highlight was chosen again).
-      const editor = editorOf[modeNow.current] ?? EditorType.NONE
-      if (editor !== EditorType.NONE) s.viewer.annotationEditorMode = { mode: editor }
+      // pdf.js starts each document in no editing mode: a drawing tool
+      // chosen before is put down, so the toolbar says what a press does
+      // (Highlight stayed pressed after a Save and made nothing). Setting
+      // pdf.js's mode again here raced its own switch, which waits for the
+      // pages' layers, and a tool chosen next then drew nothing.
+      if (editorOf[modeNow.current] !== undefined) setModeState('select')
       setTick((t) => t + 1)
     })
     // The person's own moves (a wheel, a touch, a press, a key) between
@@ -288,7 +291,6 @@ export default function Workspace({ path }: ScreenProps) {
     // something to undo (pdf.js stores some only when they are finished).
     s.bus.on('editingstateschanged', (e: { details: { hasSomethingToUndo?: boolean; hasSomethingToRedo?: boolean; isEmpty?: boolean } }) => {
       const d = e.details
-      if (d.isEmpty !== undefined) unsaved.current.drawn = !d.isEmpty
       if (d.hasSomethingToUndo !== undefined || d.hasSomethingToRedo !== undefined) {
         marksNow.current = { undo: d.hasSomethingToUndo ?? marksNow.current.undo, redo: d.hasSomethingToRedo ?? marksNow.current.redo }
         setMarks(marksNow.current)
@@ -364,8 +366,17 @@ export default function Workspace({ path }: ScreenProps) {
       if (gone) return
       docETag.current = src.etag
       // pdf.js calls these when its editors or the form change the file.
-      const store = d.annotationStorage as unknown as { onSetModified: () => void; onResetModified: () => void }
-      store.onSetModified = () => { unsaved.current.stored = true; recount() }
+      const store = d.annotationStorage as unknown as { onSetModified: () => void; onResetModified: () => void; resetModified: () => void; serializable: { map?: Map<string, unknown> } }
+      // pdf.js counts its storage as changed when a drawing mode turns the
+      // file's own marks of that kind into editors, unchanged: Save came
+      // on, and leaving asked about unsaved changes, with nothing done.
+      // Only what it would write counts; else it is set back, so the next
+      // real change (a value typed) is heard.
+      store.onSetModified = () => {
+        if (!store.serializable.map?.size) { store.resetModified(); return }
+        unsaved.current.stored = true
+        recount()
+      }
       store.onResetModified = () => { unsaved.current.stored = false; recount() }
       surface.viewer.setDocument(d)
       ;(surface.viewer.linkService as { setDocument: (d: Doc) => void }).setDocument(d)

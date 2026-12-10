@@ -78,7 +78,13 @@ and Next move between them.
    Comment.
 2. Use it on the page. For Comment, click where the comment belongs,
    type it, and click Comment.
-3. Click Save. Your markup is written into the file as its next version.
+3. Click Save. Your markup is written into the file as its next version,
+   and the pointer is back to Select and fill in.
+
+Markup not saved yet is saved on its own when you make a change the
+server writes (a comment, a stamp, a page turned), so it is never lost.
+Undo takes back the newest thing you did: a stroke or a highlight not
+saved yet, a Save, or a change; Redo does it again.
 
 Stamp offers Approved, Draft, Confidential and the other standard
 stamps, or a picture from Files. Place it, then drag its corners to size

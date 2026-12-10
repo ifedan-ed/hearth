@@ -183,7 +183,10 @@ func run(ctx context.Context, j *pdfengine.Job, steps ...pdfengine.Step) (*pdfen
 		if se.Tool == "form_set_image" && strings.Contains(se.Message, " is already signed") {
 			return rep, pdfdetect.ErrSigned
 		}
-		return rep, se.Fault()
+		// A file that asks for a password, in Hearth's words for every tool
+		// (some answered the engine's "the document is protected by a
+		// password", others "This PDF is protected by a password").
+		return rep, passwordFault(se.Fault())
 	}
 	return rep, err
 }

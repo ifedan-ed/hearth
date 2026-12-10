@@ -16,8 +16,9 @@
 //   memory     the JavaScript heap, the pixels on canvases and the
 //              elements in the page after scrolling through 200 pages.
 //
-// It measures and prints; pdf-speed.spec.ts holds the budgets. Its
-// projects (pdf-measure, pdf-measure-phone) exist only when named:
+// It measures and prints (the PDFMEASURE lines); the numbers before and
+// after each change are in docs/performance.md. Its projects
+// (pdf-measure, pdf-measure-phone) exist only when named:
 //   the test runner playwright <worktree> pdf-measure.spec.ts --project pdf-measure --project pdf-measure-phone
 import { expect, test, type CDPSession, type Page } from '@playwright/test'
 import { api, makeUser, password, signIn, signedIn, unique, uploadFile } from './helpers'
@@ -239,6 +240,8 @@ for (const f of files) {
     // 20 Mbit/s up, 50 down, 20 ms away.
     await step('savedHomeLine', async () => {
       await expect(page.getByText('Saved', { exact: true })).toBeHidden({ timeout: 15_000 })
+      // (A new version puts the drawing tool down: chosen again.)
+      await tool(page, 'Highlight')
       await highlight(8)
       await cdp.send('Network.enable')
       await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: (50 * 1e6) / 8, uploadThroughput: (20 * 1e6) / 8 })

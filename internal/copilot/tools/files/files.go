@@ -288,14 +288,15 @@ func (m module) read() *tool.Tool {
 
 func (m module) create() *tool.Tool {
 	return &tool.Tool{
-		Name:        "create_file",
-		Areas:       tool.Areas{tool.AreaFiles: tool.Whole},
-		Title:       "Write a new file",
-		Kind:        tool.Action,
-		Description: "Write a new text file of any kind in the person's files (Markdown, text, HTML, code, CSV, JSON, SVG). It never replaces an existing file.",
-		Params:      `{"type":"object","properties":{"path":{"type":"string","description":"Where, with the name, e.g. /Notes/Plan.md"},"content":{"type":"string"}},"required":["path","content"]}`,
-		Access:      tool.Access{Area: "files", Check: "files.Service as the person: create permission on the folder; never over an existing file (If-None-Match); end-to-end folders refused; text only (UTF-8), an SVG cleaned by svgsafe"},
-		Cites:       []string{"file"},
+		Name:  "create_file",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
+		Title: "Write a new file",
+		Kind:  tool.Action,
+		Description: "Write a new text file of any kind in the person's files (Markdown, text, HTML, code, CSV, JSON, SVG). It never replaces an existing file. " +
+			"It goes in the person's Copilot folder, or the path's folder if they named that folder.",
+		Params: `{"type":"object","properties":{"path":{"type":"string","description":"The name, after the folder if they named one, e.g. /Notes/Plan.md"},"content":{"type":"string"}},"required":["path","content"]}`,
+		Access: tool.Access{Area: "files", Check: "files.Service as the person: create permission on the folder; never over an existing file (If-None-Match); end-to-end folders refused; text only (UTF-8), an SVG cleaned by svgsafe"},
+		Cites:  []string{"file"},
 		// A Markdown file's text is shown formatted, an SVG as its
 		// drawing; any other file's text as written (contentField).
 		MarkdownFields: []string{labelText},
@@ -312,17 +313,28 @@ func (m module) create() *tool.Tool {
 			if err != nil {
 				return tool.Proposal{}, err
 			}
+			// Where it goes is the rule's to say, not the model's
+			// (deliver.go): the path's folder when the person named it
+			// in this chat, else the Copilot folder, which the card
+			// shows.
+			dir, err := Settle(ctx, m.Files, c, path.Dir(p))
+			if err != nil {
+				return tool.Proposal{}, err
+			}
+			if dir != path.Dir(p) {
+				// Put elsewhere than the model said: under the next free
+				// name there, since the model could not know what the
+				// Copilot folder holds.
+				free, err := m.Files.FreeName(ctx, c.Person.Files, dir, path.Base(p))
+				if err != nil {
+					return tool.Proposal{}, err
+				}
+				p = path.Join(dir, free)
+			}
 			if _, err := m.Files.Stat(ctx, c.Person.Files, p); err == nil {
 				return tool.Proposal{}, tool.Refuse(p + " exists already; choose another name")
 			}
-			dir, err := m.Files.Stat(ctx, c.Person.Files, path.Dir(p))
-			if err != nil {
-				return tool.Proposal{}, tool.Refuse("the folder " + path.Dir(p) + " does not exist")
-			}
-			if !dir.Perm.Has(filesvc.PermCreate) {
-				return tool.Proposal{}, tool.Refuse("you may not add files to " + path.Dir(p))
-			}
-			if err := m.readable(ctx, c.Person.Files, path.Dir(p)); err != nil {
+			if _, err := NewIn(ctx, m.Files, c.Person.Files, dir); err != nil {
 				return tool.Proposal{}, err
 			}
 			c.Args["path"] = p
@@ -350,7 +362,7 @@ func (m module) create() *tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			return tool.Result{Text: "Done: created " + line, Note: "created " + n.Name, Link: Link(n.Path)}, nil
+			return tool.Result{Text: Told(c, "Done: created "+line, n.Path), Note: "created " + n.Name, Link: Link(n.Path)}, nil
 		},
 	}
 }
