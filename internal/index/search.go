@@ -709,12 +709,16 @@ type docPassages struct {
 	words int
 }
 
-// Sentinels ts_headline puts around a matched word; they cannot occur in
-// stored text (the reader keeps valid text, and these are control
-// characters it never writes).
+// Sentinels ts_headline puts around a matched word. markOpen is also
+// PDFium's mark for a hyphen it took off at a line's end, which texts
+// read before extract's tidy took it out still hold ("for\x02tified"):
+// the passages are made from unhyphened, the part's body without it, so
+// a stored one is never taken for a match's start.
 const (
 	markOpen  = "\x02"
 	markClose = "\x03"
+	// unhyphened is a part's body (p.body) with PDFium's \x02 taken out.
+	unhyphened = `replace(p.body, chr(2), '')`
 )
 
 // passages reads the best passages of the documents kept: the word
@@ -741,7 +745,7 @@ func (s *Service) passages(ctx context.Context, kept []fused, text string) (map[
 	rows, err := s.Pool.Query(ctx, `
 		WITH q AS (SELECT `+wordQuery+` AS tq)
 		SELECT x.id, x.n, p.heading,
-		       ts_headline('english', p.body, q.tq, 'StartSel=`+markOpen+`, StopSel=`+markClose+`, MaxWords=45, MinWords=20, MaxFragments=2, FragmentDelimiter=" … "'),
+		       ts_headline('english', `+unhyphened+`, q.tq, 'StartSel=`+markOpen+`, StopSel=`+markClose+`, MaxWords=45, MinWords=20, MaxFragments=2, FragmentDelimiter=" … "'),
 		       t.chars
 		FROM q, unnest($2::bigint[], $3::int[]) WITH ORDINALITY AS x (id, n, o)
 		JOIN index_docs d ON d.id = x.id

@@ -31,10 +31,12 @@ const (
 	// partMin: a heading starts a new part only when the current one
 	// holds at least this much, so short sections stay together.
 	partMin = 400
-	// MaxChars is the most text kept of one document (about 4,000 parts,
-	// a 3,000-page book): every word of it is found by the word index;
-	// only the first EmbedPages pages are embedded for meaning. The rest
-	// is cut and the document marked so.
+	// MaxChars is the most text kept of a document that is not paged
+	// (a PDF is kept whole, every page, read and stored a chunk at a
+	// time: stream.go, partWriter; Maintainer, 2026-12-09, after a 4,534-page
+	// textbook was cut at page 1,258). Every word kept is found by the
+	// word index; only a paged document's first EmbedPages pages are
+	// embedded for meaning. The rest is cut and the document marked so.
 	MaxChars = 8_000_000
 	// EmbedPages is how many pages of a paged document (a PDF) are
 	// embedded for search by meaning: what a long book costs in vectors

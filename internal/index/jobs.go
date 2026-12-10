@@ -183,7 +183,39 @@ func (s *Service) backfill(ctx context.Context, raw json.RawMessage) error {
 			return err
 		}
 	}
-	return nil
+	return s.queueCutBooks(ctx)
+}
+
+// queueCutBooks queues, at the normal priority, the PDFs whose text was
+// stored cut at MaxChars before paged documents were kept whole
+// (2026-12-09): each is read again, every page (indexDoc: cutBook), and
+// is then no longer cut, so the backfill at the next start finds none.
+func (s *Service) queueCutBooks(ctx context.Context) error {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT d.kind, d.ref FROM index_docs d JOIN index_texts t ON t.hash = d.hash
+		WHERE t.cut AND t.state = 'ready' AND d.state = 'ready'
+		  AND (d.mime = 'application/pdf' OR lower(d.title) LIKE '%.pdf')
+		ORDER BY d.id`)
+	if err != nil {
+		return err
+	}
+	var refs []Ref
+	for rows.Next() {
+		var r Ref
+		if err := rows.Scan(&r.Kind, &r.Ref); err != nil {
+			rows.Close()
+			return err
+		}
+		refs = append(refs, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(refs) > 0 {
+		s.Log.InfoContext(ctx, "index: PDFs stored cut are read again whole", "documents", len(refs))
+	}
+	return s.Queue(ctx, refs, Now)
 }
 
 // runReconcile asks each source for what its wiring missed and drops

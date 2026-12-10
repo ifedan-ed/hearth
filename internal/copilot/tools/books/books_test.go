@@ -2,8 +2,10 @@ package books
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
+	"hearth/internal/booktext"
 	"hearth/internal/preview"
 	"hearth/internal/reader"
 )
@@ -37,20 +39,25 @@ func TestEPUBLines(t *testing.T) {
 	}
 }
 
-// TestScanMatch: a page matches when it holds every word, or the quoted
-// phrase across any white space, in any case; the passage is around the
-// first word.
-func TestScanMatch(t *testing.T) {
-	terms := scanTerms(`Mitral "valve  repair" outcomes`)
-	if !slices.Equal(terms, []string{"mitral", "valve repair", "outcomes"}) {
-		t.Fatalf("terms %q", terms)
+// TestSearched: the pages a search went over, and those it did not,
+// said plainly, with no "pages 1 to N" when the index held the start and
+// the rest was read from the file.
+func TestSearched(t *testing.T) {
+	none := booktext.NewBook(1, nil)
+	idx := booktext.NewBook(1, make([]string, 1257))
+	if got := searched(idx, nil, 1257); got != "Searched: all 1 257 pages." {
+		t.Fatal(got)
 	}
-	page := "Long-term outcomes after\nvalve\trepair in MITRAL disease."
-	if at := matchAll(page, terms); at < 0 || around(page, at) == "" {
-		t.Fatalf("no match in %q", page)
+	got := searched(idx, booktext.NewBook(1258, make([]string, 223)), 4534)
+	if !strings.HasPrefix(got, "Searched: pages 1 to 1 257 (indexed) and pages 1 258 to 1 480 (read from the file now). Not searched: pages 1 481 to 4 534.") ||
+		!strings.Contains(got, "searching it again reaches no further") {
+		t.Fatal(got)
 	}
-	if matchAll("valve replacement in mitral disease outcomes", terms) >= 0 {
-		t.Fatal("a page without the phrase matched")
+	if got := searched(none, booktext.NewBook(1, make([]string, 40)), 40); got != "Searched: every page: pages 1 to 40 (read from the file now)." {
+		t.Fatal(got)
+	}
+	if got := searched(none, booktext.NewBook(1, make([]string, 230)), 4500); !strings.HasPrefix(got, "Searched: pages 1 to 230 (read from the file now). Not searched: pages 231 to 4 500.") {
+		t.Fatal(got)
 	}
 }
 

@@ -104,10 +104,12 @@ func outlineOf(bs []responses.GetBookmarksBookmark, left *int) []OutlineEntry {
 }
 
 // PDFPageText is the text of pages from to to (1-based, inclusive; to
-// past the end stops at the last page) and how many pages the PDF has.
-// A page without a text layer comes back empty.
+// past the end stops at the last page) and how many pages the PDF has,
+// laid out for reading (laidPage: tables as Markdown, columns one after
+// the other): the Copilot's read_pages gives the model these. A page
+// without a text layer comes back empty.
 func (g *Generator) PDFPageText(ctx context.Context, src Source, from, to int) (texts []string, pages int, err error) {
-	pages, err = g.PDFEachPage(ctx, src, from, to, func(_ int, text string) bool {
+	pages, err = g.eachPage(ctx, src, from, to, laidPage, func(_ int, text string) bool {
 		texts = append(texts, text)
 		return true
 	})
@@ -115,10 +117,16 @@ func (g *Generator) PDFPageText(ctx context.Context, src Source, from, to int) (
 }
 
 // PDFEachPage reads pages from to to of a PDF in order, opening the file
-// once, and hands each page's text to fn until fn says to stop (false);
-// it gives how many pages the PDF has. A search over a whole book reads
-// it this way, stopping when its time is up.
+// once, and hands each page's text, as PDFium gives it (plainPage), to fn
+// until fn says to stop (false); it gives how many pages the PDF has. A
+// search over a whole book reads it this way, stopping when its time is
+// up, and so does the content index.
 func (g *Generator) PDFEachPage(ctx context.Context, src Source, from, to int, fn func(page int, text string) bool) (pages int, err error) {
+	return g.eachPage(ctx, src, from, to, plainPage, fn)
+}
+
+// eachPage is PDFEachPage with each page read by read.
+func (g *Generator) eachPage(ctx context.Context, src Source, from, to int, read pageReader, fn func(page int, text string) bool) (pages int, err error) {
 	err = g.withPDF(ctx, src, func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
 		n, err := inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc.Document})
 		if err != nil {
@@ -129,11 +137,11 @@ func (g *Generator) PDFEachPage(ctx context.Context, src Source, from, to int, f
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			t, err := inst.GetPageText(&requests.GetPageText{Page: requests.Page{ByIndex: &requests.PageByIndex{Document: doc.Document, Index: i - 1}}})
+			t, err := read(inst, doc.Document, i-1)
 			if err != nil {
 				return fmt.Errorf("preview: pdf text: %w", err)
 			}
-			if !fn(i, t.Text) {
+			if !fn(i, t) {
 				return nil
 			}
 		}

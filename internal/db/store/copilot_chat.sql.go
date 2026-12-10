@@ -57,24 +57,25 @@ func (q *Queries) AddCopilotAttachment(ctx context.Context, arg AddCopilotAttach
 }
 
 const addCopilotMessage = `-- name: AddCopilotMessage :one
-INSERT INTO copilot_messages (chat_id, run_id, role, content, reasoning, tool_calls, tool_call_id, tool_name, note, model, first_ms, view, pictures)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, coalesce($13::bigint[], '{}')) RETURNING id, chat_id, role, content, reasoning, tool_calls, tool_call_id, tool_name, note, model, first_ms, created_at, view, run_id, parent_run, send_key, pictures
+INSERT INTO copilot_messages (chat_id, run_id, role, content, reasoning, tool_calls, tool_call_id, tool_name, note, model, first_ms, view, pictures, page_pictures)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, coalesce($13::bigint[], '{}'), coalesce($14::text[], '{}')) RETURNING id, chat_id, role, content, reasoning, tool_calls, tool_call_id, tool_name, note, model, first_ms, created_at, view, run_id, parent_run, send_key, pictures, page_pictures
 `
 
 type AddCopilotMessageParams struct {
-	ChatID     int64
-	RunID      *int64
-	Role       string
-	Content    string
-	Reasoning  string
-	ToolCalls  []byte
-	ToolCallID string
-	ToolName   string
-	Note       string
-	Model      string
-	FirstMs    *int32
-	View       []byte
-	Pictures   []int64
+	ChatID       int64
+	RunID        *int64
+	Role         string
+	Content      string
+	Reasoning    string
+	ToolCalls    []byte
+	ToolCallID   string
+	ToolName     string
+	Note         string
+	Model        string
+	FirstMs      *int32
+	View         []byte
+	Pictures     []int64
+	PagePictures []string
 }
 
 func (q *Queries) AddCopilotMessage(ctx context.Context, arg AddCopilotMessageParams) (CopilotMessage, error) {
@@ -92,6 +93,7 @@ func (q *Queries) AddCopilotMessage(ctx context.Context, arg AddCopilotMessagePa
 		arg.FirstMs,
 		arg.View,
 		arg.Pictures,
+		arg.PagePictures,
 	)
 	var i CopilotMessage
 	err := row.Scan(
@@ -112,6 +114,7 @@ func (q *Queries) AddCopilotMessage(ctx context.Context, arg AddCopilotMessagePa
 		&i.ParentRun,
 		&i.SendKey,
 		&i.Pictures,
+		&i.PagePictures,
 	)
 	return i, err
 }
@@ -663,7 +666,7 @@ WITH RECURSIVE path AS (
     SELECT pr.id, pr.prompt_id, path.depth + 1
     FROM path JOIN copilot_messages q ON q.id = path.prompt JOIN copilot_runs pr ON pr.id = q.parent_run
 )
-SELECT m.id, m.run_id, m.role, m.content, m.reasoning, m.tool_calls, m.tool_call_id, m.tool_name, m.note, m.pictures,
+SELECT m.id, m.run_id, m.role, m.content, m.reasoning, m.tool_calls, m.tool_call_id, m.tool_name, m.note, m.pictures, m.page_pictures,
        path.depth::int AS depth,
        (SELECT count(*) FROM copilot_attachments a WHERE a.message_id = m.id)::int AS attached
 FROM path JOIN copilot_messages m ON m.id = path.prompt OR m.run_id = path.run
@@ -671,25 +674,26 @@ ORDER BY path.depth DESC, m.run_id IS NOT NULL, m.id
 `
 
 type CopilotPathRow struct {
-	ID         int64
-	RunID      *int64
-	Role       string
-	Content    string
-	Reasoning  string
-	ToolCalls  []byte
-	ToolCallID string
-	ToolName   string
-	Note       string
-	Pictures   []int64
-	Depth      int32
-	Attached   int32
+	ID           int64
+	RunID        *int64
+	Role         string
+	Content      string
+	Reasoning    string
+	ToolCalls    []byte
+	ToolCallID   string
+	ToolName     string
+	Note         string
+	Pictures     []int64
+	PagePictures []string
+	Depth        int32
+	Attached     int32
 }
 
 // The branch ending at a run, as the model reads it: from the first
 // question down, each question followed by its run's messages in order,
 // with how many files each question has attached (so the attachments are
 // read only when there are some) and the files a tool showed the model as
-// pictures (view_picture).
+// pictures (view_picture), and the pictures on PDF pages (page_pictures).
 func (q *Queries) CopilotPath(ctx context.Context, run int64) ([]CopilotPathRow, error) {
 	rows, err := q.db.Query(ctx, copilotPath, run)
 	if err != nil {
@@ -710,6 +714,7 @@ func (q *Queries) CopilotPath(ctx context.Context, run int64) ([]CopilotPathRow,
 			&i.ToolName,
 			&i.Note,
 			&i.Pictures,
+			&i.PagePictures,
 			&i.Depth,
 			&i.Attached,
 		); err != nil {
@@ -1028,7 +1033,7 @@ func (q *Queries) CopilotTree(ctx context.Context, chatID int64) ([]CopilotTreeR
 }
 
 const copilotTurnMessages = `-- name: CopilotTurnMessages :many
-SELECT id, chat_id, role, content, reasoning, tool_calls, tool_call_id, tool_name, note, model, first_ms, created_at, view, run_id, parent_run, send_key, pictures FROM copilot_messages
+SELECT id, chat_id, role, content, reasoning, tool_calls, tool_call_id, tool_name, note, model, first_ms, created_at, view, run_id, parent_run, send_key, pictures, page_pictures FROM copilot_messages
 WHERE chat_id = $1 AND (id = ANY($2::bigint[]) OR run_id = ANY($3::bigint[]))
 ORDER BY id
 `
@@ -1068,6 +1073,7 @@ func (q *Queries) CopilotTurnMessages(ctx context.Context, arg CopilotTurnMessag
 			&i.ParentRun,
 			&i.SendKey,
 			&i.Pictures,
+			&i.PagePictures,
 		); err != nil {
 			return nil, err
 		}

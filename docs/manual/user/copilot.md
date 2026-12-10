@@ -98,7 +98,8 @@ kept in a "Copilot uploads" folder in your files.
 Long documents and books are read in parts. You can ask about a whole
 book or a long PDF ("summarise chapter 12 of ...") by naming it,
 attaching it, or asking from beside it in the reader or the PDF
-workspace.
+workspace. With a model that can see pictures, the Copilot also looks at
+the pictures on the pages it reads.
 
 > Note: Pictures go only to models that can see pictures. The composer
 > tells you before sending if the chosen one cannot.

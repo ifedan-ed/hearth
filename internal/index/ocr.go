@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -441,10 +442,11 @@ func (s *Service) finishOCR(ctx context.Context, hash []byte, cut, again bool) e
 		b.WriteString(p.Text)
 		b.WriteString("\n\n")
 	}
-	text, capped := keep(strings.TrimSpace(b.String()))
+	// A recognised text is a paged document's: kept whole, every page.
+	text := strings.TrimSpace(b.String())
 	fin := store.FinishIndexOCRParams{Hash: hash, State: "none"}
 	if words {
-		fin.State, fin.Chars, fin.Cut = "ready", int32(len(text)), cut || capped
+		fin.State, fin.Chars, fin.Cut = "ready", int32(min(len(text), math.MaxInt32)), cut
 	}
 	if err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		q := store.New(tx)

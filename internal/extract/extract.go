@@ -36,6 +36,13 @@ type PDF interface {
 	PDFText(ctx context.Context, data []byte, maxPages int) ([]string, error)
 }
 
+// LaidPDF reads a PDF's text page by page laid out for reading (tables as
+// Markdown, columns one after the other; internal/preview's PDFLaidText),
+// for an extractor whose reader is a model rather than an index.
+type LaidPDF interface {
+	PDFLaidText(ctx context.Context, data []byte, maxPages int) ([]string, error)
+}
+
 // EPUB reads an EPUB book's text (internal/reader BookText, given by the
 // caller so this package needs no reader of its own): its chapters in
 // order, each headed "--- Chapter N ---".
@@ -51,6 +58,9 @@ type Extractor struct {
 	// stream reads PDFs page by page from where they live (stream.go);
 	// nil: only whole files in memory, through pdf.
 	stream PDFStream
+	// laid, when set, reads whole PDFs in memory in place of pdf
+	// (WithLayout).
+	laid LaidPDF
 }
 
 // New is an extractor reading at most the first 200 pages of a PDF (a
@@ -66,6 +76,12 @@ const BookPages = 20000
 
 // WithEPUB is the same extractor reading EPUB books through epub.
 func (x *Extractor) WithEPUB(epub EPUB) *Extractor { c := *x; c.epub = epub; return &c }
+
+// WithLayout is the same extractor reading PDFs in memory through laid:
+// the Copilot's, whose model reads a table better as a Markdown table
+// than as loose words. The content index and version comparison keep
+// PDFium's text as it is.
+func (x *Extractor) WithLayout(laid LaidPDF) *Extractor { c := *x; c.laid = laid; return &c }
 
 // WithPages is the same extractor reading up to n pages of a PDF.
 func (x *Extractor) WithPages(n int) *Extractor { c := *x; c.maxPages = n; return &c }
@@ -162,7 +178,11 @@ func (x *Extractor) Read(ctx context.Context, name, mime string, data []byte) (D
 	case "epub":
 		out, err = x.epub(data)
 	case "pdf":
-		pages, err = x.pdf.PDFText(ctx, data, x.maxPages)
+		if x.laid != nil {
+			pages, err = x.laid.PDFLaidText(ctx, data, x.maxPages)
+		} else {
+			pages, err = x.pdf.PDFText(ctx, data, x.maxPages)
+		}
 		var b strings.Builder
 		for i, p := range pages {
 			if strings.TrimSpace(p) == "" {
@@ -233,8 +253,12 @@ func fromHTML(data []byte) string {
 }
 
 // tidy trims each line's trailing blanks and folds runs of empty lines,
-// so a model is not sent pages of whitespace.
+// so a model is not sent pages of whitespace. PDFium's mark for a hyphen
+// it took off at a line's end (\x02, with no space: "for\x02tified") is
+// taken out, so the word is whole again for the word index and the model;
+// it is also the index's own highlight mark (index search.go, markOpen).
 func tidy(s string) string {
+	s = strings.ReplaceAll(s, "\x02", "")
 	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
 	var b strings.Builder
 	empty := 0

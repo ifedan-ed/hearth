@@ -71,6 +71,9 @@ type Outcome struct {
 	View json.RawMessage
 	// Pictures are the files the result shows the model (Result.Pictures).
 	Pictures []int64
+	// PagePictures are the pictures on PDF pages it shows the model
+	// (Result.PagePictures).
+	PagePictures []PagePicture
 }
 
 // Pending is one call to run: the tool and its call.
@@ -246,7 +249,7 @@ func (r *Runner) limit(ctx context.Context, t *Tool, c *Call, lim Limiter) (o Ou
 // done is a successful call's outcome: the text cut to the tool's cap,
 // the view's data within MaxView.
 func (r *Runner) done(ctx context.Context, t *Tool, res Result) Outcome {
-	o := Outcome{State: "done", Text: Clip(res.Text, t.MaxResult), Note: res.Note, Link: res.Link, Pictures: res.Pictures}
+	o := Outcome{State: "done", Text: Clip(res.Text, t.MaxResult), Note: res.Note, Link: res.Link, Pictures: res.Pictures, PagePictures: res.PagePictures}
 	if res.View != nil {
 		raw, err := json.Marshal(res.View)
 		switch {

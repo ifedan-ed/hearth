@@ -36,8 +36,8 @@ func (noReader) Read(context.Context, string, string, []byte) (index.Extracted, 
 	return index.Extracted{}, errors.New("no reader")
 }
 func (noReader) Streams(string, string) bool { return false }
-func (noReader) ReadStream(context.Context, string, string, index.Seekable, func(context.Context) error) (index.Extracted, error) {
-	return index.Extracted{}, errors.New("no reader")
+func (noReader) ReadStream(context.Context, string, string, index.Seekable, func(context.Context) error, func(int, string) error) (int, error) {
+	return 0, errors.New("no reader")
 }
 func (noReader) PageAlone(context.Context, string, string, index.Seekable, int) ([]byte, int, error) {
 	return nil, 0, errors.New("no reader")
