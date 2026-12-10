@@ -271,7 +271,14 @@ for (const design of designs) {
           const r = el.getBoundingClientRect()
           if (r.bottom + scrollY > low.bottom) low = { bottom: Math.round(r.bottom + scrollY), what: `${el.tagName.toLowerCase()}.${el.className}` }
         }
-        return { scrollY, height: document.documentElement.scrollHeight, inner: innerHeight, low }
+        // The chain from the lowest element up, each with its box.
+        const chain: string[] = []
+        let el = [...document.body.querySelectorAll('*')].find((e) => Math.round(e.getBoundingClientRect().bottom + scrollY) === low.bottom) as Element | null
+        for (; el && el !== document.documentElement; el = el.parentElement) {
+          const r = el.getBoundingClientRect(), cs = getComputedStyle(el)
+          chain.push(`${el.tagName.toLowerCase()}.${el.className} top ${Math.round(r.top + scrollY)} h ${Math.round(r.height)} pad ${cs.paddingTop}/${cs.paddingBottom} margin ${cs.marginTop}/${cs.marginBottom} minh ${cs.minHeight}`)
+        }
+        return { scrollY, height: document.documentElement.scrollHeight, inner: innerHeight, low, chain }
       })
       expect(fit.scrollY, JSON.stringify(fit)).toBe(0)
       await shot(page, info, `signin-${design}-keyboard-open`)

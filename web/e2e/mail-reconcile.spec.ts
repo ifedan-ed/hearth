@@ -81,6 +81,9 @@ test("mailboxes follow Hearth's people: made, linked, checked, renamed", async (
     await expect.poll(async () => (await mailboxes(admin, dom.id)).filter((m) => m.hearth?.kind === 'member').length, { timeout: 60_000 }).toBe(2)
     await page.reload()
     await expect(check.getByText('When')).toBeVisible()
+    // The check's report as the API has it, in the run's output (a report
+    // without the unlinked mailbox was seen on GitHub, 2026-12-10).
+    console.log('mail-reconcile report:', JSON.stringify(await admin.call('GET', '/admin/mail/provisioning')))
     await expect(check.getByText(/on the mail server ha(s|ve) no Hearth account/)).toBeVisible()
     // The mailbox linked is named with its person.
     await expect(check.locator('dd', { hasText: `lin@${dom.name} · Lin Park` })).toBeVisible()
