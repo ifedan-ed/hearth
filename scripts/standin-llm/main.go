@@ -30,7 +30,7 @@ func main() {
 		log.Fatal("usage: standin-llm ADDRESS")
 	}
 	s := llmtest.New()
-	s.Delay = 25 * time.Millisecond
+	s.SetDelay(25 * time.Millisecond)
 	if up := os.Getenv("STANDIN_EMBED_UPSTREAM"); up != "" {
 		target, err := url.Parse(up)
 		if err != nil {
