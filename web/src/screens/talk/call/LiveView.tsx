@@ -52,7 +52,6 @@ export default function LiveView({ full, tools, aside }: { full: boolean; tools?
     <div className="call-full" role="dialog" aria-modal="true" aria-label={`Call: ${title}`}>
       <header className="call-top">
         <span className="call-title">{title}</span>
-        {l.phase === 'in' && !waiting && <Timer since={l.since} />}
         {l.encrypted && <span className="call-lock" title="Encrypted end to end" aria-label="Encrypted end to end"><Icon name="lock" size={16} /></span>}
         <span className="call-top-gap" />
         {people.length > 2 && <Ctl icon={l.grid ? 'speakerView' : 'gridView'} label={l.grid ? 'Speaker view' : 'Grid view'} onClick={live.toggleGrid} />}
@@ -90,17 +89,6 @@ export function Ctl({ icon, label, onClick, on, active, danger, big, disabled }:
       <Icon name={icon} size={big ? 24 : 20} />
     </button>
   )
-}
-
-function Timer({ since }: { since: number }) {
-  const [, tick] = useState(0)
-  useEffect(() => {
-    const t = setInterval(() => tick((n) => n + 1), 1000)
-    return () => clearInterval(t)
-  }, [])
-  const s = Math.max(0, Math.floor((Date.now() - since) / 1000))
-  const text = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
-  return <time className="call-timer">{s >= 3600 ? `${Math.floor(s / 3600)}:${text.padStart(5, '0')}` : text}</time>
 }
 
 // A tile is a person's camera, or the screen they share.

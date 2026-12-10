@@ -16,7 +16,7 @@ import { IconButton } from '../../../ui/ui'
 import * as board from './board'
 import * as bo from './breakouts'
 import * as live from './live'
-import Panel, { Left } from './BreakoutPanel'
+import Panel, { Clock } from './BreakoutPanel'
 import { Ctl } from './LiveView'
 import './extras.css'
 
@@ -72,6 +72,7 @@ export default function Extras() {
       <span ref={at} hidden />
       <Ctl big icon="sketch" label={view === 'off' ? 'Whiteboard' : 'Hide the whiteboard'} active={view !== 'off'} onClick={openBoard} />
       {splittable && host && <Ctl big icon="people" label="Breakout rooms" active={panel} onClick={() => setPanel(!panel)} />}
+      {parts.top && l && (live.lkRoom()?.remoteParticipants.size ?? 0) > 0 && createPortal(<Clock at={l.since} />, parts.top)}
       {parts.top && p && (p.open || part !== 0) && createPortal(<RoomLine part={part} endsAt={p.open ? p.endsAt : undefined} />, parts.top)}
       {parts.full && plan.said.length > 0 && createPortal(<Said said={plan.said} />, parts.full)}
       {parts.full && view !== 'off' && createPortal(
@@ -92,7 +93,7 @@ function RoomLine({ part, endsAt }: { part: number; endsAt?: string }) {
     <span className="call-room-line" role="status">
       <Icon name="people" size={16} />
       <span>{bo.roomName(part)}</span>
-      {endsAt && <Left until={Date.parse(endsAt)} />}
+      {endsAt && <Clock at={Date.parse(endsAt)} left />}
     </span>
   )
 }

@@ -34,7 +34,8 @@
   display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; border-radius: var(--radius-pill);
   background: var(--on-media-hover); font-size: var(--font-size-300); white-space: nowrap;
 }
-.call-room-left { font-variant-numeric: tabular-nums; opacity: .8; }
+.call-timer { order: -1; font-variant-numeric: tabular-nums; font-size: var(--font-size-300); opacity: .8; }
+.call-room-line .call-timer { order: 0; }
 
 .call-said {
   position: absolute; z-index: 3; top: calc(64px + var(--safe-top)); left: 50%; transform: translateX(-50%);

@@ -16,7 +16,7 @@ export default function BreakoutPanel({ onClose }: { onClose: () => void }) {
     <section className="call-panel" aria-label="Breakout rooms" data-surface="panel">
       <header className="call-panel-head">
         <h2>Breakout rooms</h2>
-        {plan?.open && plan.endsAt && <Left until={Date.parse(plan.endsAt)} />}
+        {plan?.open && plan.endsAt && <Clock at={Date.parse(plan.endsAt)} left />}
         <IconButton icon="x" label="Close" onClick={onClose} />
       </header>
       {!plan ? null : plan.open ? <Rooms plan={plan} /> : <Split plan={plan} />}
@@ -24,15 +24,22 @@ export default function BreakoutPanel({ onClose }: { onClose: () => void }) {
   )
 }
 
-// Left counts down to a time, as m:ss.
-export function Left({ until }: { until: number }) {
+// Clock is a call's clock, ticking each second: the time since `at`
+// (the call's length, in its top bar), or with `left` the time left until
+// it (the rooms' timer), as m:ss or h:mm:ss.
+export function Clock({ at, left }: { at: number; left?: boolean }) {
   const [, tick] = useState(0)
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 1000)
     return () => clearInterval(t)
   }, [])
-  const s = Math.max(0, Math.ceil((until - Date.now()) / 1000))
-  return <time className="call-room-left" aria-label={`${Math.ceil(s / 60)} min left`}>{Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')}</time>
+  const s = Math.max(0, Math.round((left ? at - Date.now() : Date.now() - at) / 1000))
+  const text = `${Math.floor(s / 60) % 60}:${String(s % 60).padStart(2, '0')}`
+  return (
+    <time className="call-timer" aria-label={left ? `${Math.ceil(s / 60)} min left` : undefined}>
+      {s >= 3600 ? `${Math.floor(s / 3600)}:${text.padStart(5, '0')}` : text}
+    </time>
+  )
 }
 
 // Split is the form that opens the rooms.
