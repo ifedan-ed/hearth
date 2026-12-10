@@ -294,6 +294,9 @@ func (m module) writeSVG() *tool.Tool {
 				saved = "a new version of " + w.node.Name + " (its old content stays a version)"
 			}
 			fields := []tool.ActionField{{Label: "File", Value: w.to}, {Label: "Saved as", Value: saved}}
+			if !w.version {
+				fields = filestool.WithNewFolder(c, fields)
+			}
 			if w.report.Changed() {
 				fields = append(fields, tool.ActionField{Label: "Removed", Value: strings.Join(w.report.Removed, ", ")})
 			}
@@ -307,11 +310,10 @@ func (m module) writeSVG() *tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			opt := filesvc.WriteOptions{IfNoneMatch: "*"}
 			if w.version {
-				opt = filesvc.WriteOptions{IfMatch: w.node.ETag}
+				return m.write(ctx, c, w.to, w.clean, filesvc.WriteOptions{IfMatch: w.node.ETag})
 			}
-			return m.write(ctx, c, w.to, w.clean, opt)
+			return m.writeNew(ctx, c, w.to, w.clean)
 		},
 	}
 }

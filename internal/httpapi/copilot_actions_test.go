@@ -142,7 +142,7 @@ func TestCopilotFileActions(t *testing.T) {
 	// Without a word that loads them, the model loads the tools first.
 	tr = al.ask(0, `/tool rename_file {"path":"/Docs/old.txt","name":"older.txt"}`)
 	chat2 := tr.chat()
-	if st := tr.of("step"); len(st) < 2 || st[0].Step.Tool != "load_tools" || st[len(st)-1].Step.Note != "7 tools" {
+	if st := tr.of("step"); len(st) < 2 || st[0].Step.Tool != "load_tools" || st[len(st)-1].Step.Note != "8 tools" {
 		t.Fatalf("load_tools first: %s", tr.raw)
 	}
 	rn = proposal(t, tr)
