@@ -355,7 +355,9 @@ Select Mail settings at the foot of Mail's navigation.
   mailbox.
 - Writing: signatures, and the default font and size.
 - Notifications: Desktop notifications for new mail. Your browser asks
-  for permission the first time.
+  for permission the first time. A notification stays until you press
+  or dismiss it where the browser lets a page say so (Chrome, Edge,
+  Firefox on Windows); elsewhere for the browser's own few seconds.
 - Email links: Use Hearth makes your browser open email links from
   other websites and programs in Hearth ("Email links" above).
 - Search by meaning: on or off for your mail, with each mailbox's

@@ -482,7 +482,7 @@ test('new mail on another screen: a desktop notification; shortcuts, similar, pr
   await page.addInitScript(() => {
     const seen: string[] = []
     ;(window as unknown as { __notes: string[] }).__notes = seen
-    class Fake { onclick: (() => void) | null = null; constructor(title: string, o?: { body?: string }) { seen.push(`${title}|${o?.body ?? ''}`) } close() {} static permission = 'granted'; static requestPermission = async () => 'granted' }
+    class Fake { onclick: (() => void) | null = null; constructor(title: string, o?: { body?: string; requireInteraction?: boolean }) { seen.push(`${title}|${o?.body ?? ''}|stays ${o?.requireInteraction === true}`) } close() { seen.push('closed') } static permission = 'granted'; static requestPermission = async () => 'granted' }
     ;(window as unknown as { Notification: unknown }).Notification = Fake
   })
   const mark = unique(info, 'n')
@@ -497,6 +497,10 @@ test('new mail on another screen: a desktop notification; shortcuts, similar, pr
   await expect(page).toHaveTitle(/^\(\d+\+?\) /, { timeout: 15_000 })
   await deliver(one, message({ from: two.login, fromName: 'Test Two', to: one.login, subject: `Ping ${mark}`, text: 'Are you there?' }))
   await expect.poll(() => page.evaluate(() => (window as unknown as { __notes: string[] }).__notes.join('\n')), { timeout: 15_000 }).toContain(`Ping ${mark}`)
+  // It asks to stay until pressed or dismissed (a browser's own few
+  // seconds were too short to read it), and Hearth does not close it.
+  expect(await page.evaluate(() => (window as unknown as { __notes: string[] }).__notes.join('\n'))).toContain('|stays true')
+  expect(await page.evaluate(() => (window as unknown as { __notes: string[] }).__notes.includes('closed'))).toBe(false)
   // The unread count is on Mail's tile in the launcher.
   await page.getByRole('button', { name: 'Apps', exact: true }).click()
   await expect(page.getByRole('link', { name: /^Mail, \d+ unread$/ })).toBeVisible()

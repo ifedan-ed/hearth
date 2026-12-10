@@ -137,7 +137,15 @@ func (s *Server) registerMounts() {
 				// page's address ("&connected=...") or a fragment.
 				return &redirectOutput{Status: http.StatusFound, Location: "/settings/storage?error=" + url.QueryEscape(in.Error)}, nil
 			}
-			back, err := s.mounts.Finish(ctx, p.User.ID, p.User.IsAdmin, in.State, in.Code)
+			// An everyone's storage is finished by an admin only: asked
+			// of the database, not of the account kept in memory (this
+			// operation is not an admin's, so resolve read it from there).
+			row, err := s.users.FreshRow(ctx, p.User.ID)
+			if err != nil {
+				return nil, err
+			}
+			isAdmin := row != nil && row.DisabledAt == nil && row.IsAdmin
+			back, err := s.mounts.Finish(ctx, p.User.ID, isAdmin, in.State, in.Code)
 			if err != nil {
 				return nil, err
 			}

@@ -1511,7 +1511,8 @@ of it; each result says what it is and opens in its own app.
   so searches stay fast as the number of accounts grows.
 - Word, Excel, PowerPoint, OpenDocument, PDF, HTML, text, Markdown and
   code files are read on the server. PDFs of any size are read page by
-  page where they are stored, every page for search by words; Office
+  page where they are stored, every page for search by words (up to
+  20,000 pages and 256 MB of text, far past any book); Office
   files over 40 MB are not read; of a larger plain-text file the first
   8 MB.
 - Scans and pictures are read by text recognition in the background

@@ -10,6 +10,7 @@
 // Screenshots mailrec-*.
 import { expect, test, type Page } from '@playwright/test'
 import { adminPassword, api, isPhone, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
+import { needHearthMail } from './mail'
 
 const jmap = process.env.MAIL_TEST_JMAP_URL ?? ''
 
@@ -38,6 +39,12 @@ async function settled(page: Page) {
 
 test("mailboxes follow Hearth's people: made, linked, checked, renamed", async ({ page, baseURL }, info) => {
   test.skip(!jmap || !process.env.MAIL_TEST_ADMIN_TOKEN, 'needs the throwaway mail server with its API key')
+  // A mailbox linked or made is connected in its person's Mail with a
+  // Hearth app password the mail server checks over the channel; a server
+  // without it refuses that, and the check stops as "unavailable" before
+  // its report counts the mailbox nobody has (GitHub, 2026-12-10:
+  // refused "unavailable", lin "unconnected", notLinked not shown).
+  needHearthMail('linked mailboxes are connected through the channel')
   test.setTimeout(180_000)
   const admin = await api(baseURL!, 'admin', adminPassword())
   const before = (await admin.call('GET', '/admin/mail/provisioning')) as Prov
@@ -81,9 +88,6 @@ test("mailboxes follow Hearth's people: made, linked, checked, renamed", async (
     await expect.poll(async () => (await mailboxes(admin, dom.id)).filter((m) => m.hearth?.kind === 'member').length, { timeout: 60_000 }).toBe(2)
     await page.reload()
     await expect(check.getByText('When')).toBeVisible()
-    // The check's report as the API has it, in the run's output (a report
-    // without the unlinked mailbox was seen on GitHub, 2026-12-10).
-    console.log('mail-reconcile report:', JSON.stringify(await admin.call('GET', '/admin/mail/provisioning')))
     await expect(check.getByText(/on the mail server ha(s|ve) no Hearth account/)).toBeVisible()
     // The mailbox linked is named with its person.
     await expect(check.locator('dd', { hasText: `lin@${dom.name} · Lin Park` })).toBeVisible()
@@ -140,17 +144,11 @@ test("mailboxes follow Hearth's people: made, linked, checked, renamed", async (
     expect(renamed.quotaMb).toBe(2048)
     expect(renamed.aliases.map((a) => a.address).sort()).toEqual([`rita.stone@${dom.name}`, `rita@${dom.name}`])
     expect(renamed.hearth?.renameTo).toBeUndefined()
-    // Her Mail opens the mailbox under its new address. Hearth connects
-    // it with a Hearth app password the mail server checks over the
-    // channel, which only Hearth Mail does (upstream Inbuxa, on GitHub,
-    // refuses it as a wrong password and she has no mailbox in Mail):
-    // proven where the server is Hearth Mail.
-    if (process.env.MAIL_TEST_HEARTH_MAIL) {
-      const again = await api(baseURL!, rita.username, password)
-      const accounts = (await again.call('GET', '/mail/accounts')) as { accounts: { username: string; native: boolean; error?: string }[] }
-      await again.dispose()
-      expect(accounts.accounts.find((a) => a.native)).toMatchObject({ username: `rita.moon@${dom.name}` })
-    }
+    // Her Mail opens the mailbox under its new address.
+    const again = await api(baseURL!, rita.username, password)
+    const accounts = (await again.call('GET', '/mail/accounts')) as { accounts: { username: string; native: boolean; error?: string }[] }
+    await again.dispose()
+    expect(accounts.accounts.find((a) => a.native)).toMatchObject({ username: `rita.moon@${dom.name}` })
     await settled(page)
     await shot(page, info, 'mailrec-renamed')
     if (isPhone(info)) await fits(page)

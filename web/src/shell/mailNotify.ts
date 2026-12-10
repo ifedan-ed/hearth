@@ -2,21 +2,18 @@
 // count in the tab title. Hearth's server follows every mailbox and sends
 // "mail.new" and "mail.unread" on the one event stream, so this works on
 // Files or Calendar as well as in Mail. It lives in the shell's bundle and
-// stays small; the mail screen itself loads only when opened.
+// stays small: the mail screen itself loads only when opened, and the
+// code that raises a notification (mailAnnounce.ts) when one is due.
 //
 // Notifications are off until the browser grants permission; the switch
 // is per browser (localStorage), as the permission is. Nothing is asked
 // on page load: the mail screen offers a "Turn on" bar the first time new
 // mail arrives, and its settings have the switch. Mail in the folder on
 // screen, with the tab in front, raises none (it shows in the list).
-import { navigate } from '../lib/router'
 import { on } from '../lib/events'
 
 const KEY_ON = 'hearth-mail:notifications'
 const KEY_ASKED = 'hearth-mail:notifications-asked'
-/** Up to this many arrive as separate notifications; more become one. */
-const GROUP_OVER = 3
-
 export const supported = typeof window !== 'undefined' && 'Notification' in window
 
 function read(key: string): string | null {
@@ -47,9 +44,13 @@ export async function askPermission(): Promise<NotificationPermission> {
   }
 }
 
+export type NewMail = { id: string, threadId: string, from?: { name?: string, email: string }, subject: string, preview: string, mailbox: string }
+export type NewMailEvent = { account: number, emails: NewMail[], more?: number }
+export type InView = { account: string, mailbox: string } | null
+
 // What the mail screen shows right now: mail arriving there is not
 // announced while the tab is in front.
-let inView: { account: string, mailbox: string } | null = null
+let inView: InView = null
 export function setMailInView(v: { account: string, mailbox: string } | null) {
   inView = v
 }
@@ -59,45 +60,6 @@ export function setMailInView(v: { account: string, mailbox: string } | null) {
 let onOffer: (() => void) | null = null
 export function onNotificationOffer(f: (() => void) | null) {
   onOffer = f
-}
-
-type NewMail = { id: string, threadId: string, from?: { name?: string, email: string }, subject: string, preview: string, mailbox: string }
-
-const open = (account: number, id: string) => navigate(`/mail?open=${account}:${encodeURIComponent(id)}`)
-
-function announce(d: { account: number, emails: NewMail[], more?: number }) {
-  if (!supported || !enabled()) return
-  const front = document.visibilityState === 'visible' && document.hasFocus()
-  const fresh = d.emails.filter((e) => !(front && inView && inView.account === String(d.account) && inView.mailbox === e.mailbox))
-  if (fresh.length === 0) return
-  if (Notification.permission === 'default') {
-    if (!asked()) onOffer?.()
-    return
-  }
-  if (Notification.permission !== 'granted') return
-  const total = fresh.length + (d.more ?? 0)
-  if (total <= GROUP_OVER) {
-    for (const e of fresh) {
-      const n = new Notification(e.from?.name || e.from?.email || 'New message', {
-        body: [e.subject || '(no subject)', e.preview].filter(Boolean).join('\n').slice(0, 240),
-        // Two open tabs show one notification, not two.
-        tag: `hearth-mail:${d.account}:${e.id}`,
-      })
-      n.onclick = () => {
-        window.focus()
-        open(d.account, e.id)
-        n.close()
-      }
-    }
-    return
-  }
-  const senders = [...new Set(fresh.map((e) => e.from?.name || e.from?.email || ''))].filter(Boolean).slice(0, 4)
-  const n = new Notification(`${total} new messages`, { body: senders.join(', '), tag: `hearth-mail:group:${d.account}` })
-  n.onclick = () => {
-    window.focus()
-    navigate('/mail')
-    n.close()
-  }
 }
 
 // The tab title carries the unread count: "(3) Inbox - Hearth Suite". Screens
@@ -123,7 +85,12 @@ export function setUnreadTitle(n: number) {
 /** Start listening (the shell, once per page); returns the way to stop. */
 export function startMailNotifications(setTotal: (n: number) => void): () => void {
   const offs = [
-    on('mail.new', announce),
+    // Raising the notification is its own small chunk (mailAnnounce.ts),
+    // fetched when the first mail arrives with notifications on: the
+    // first page does not carry it.
+    on('mail.new', (d: NewMailEvent) => {
+      if (supported && enabled()) void import('./mailAnnounce').then((m) => m.announce(d, inView, onOffer)).catch(() => {})
+    }),
     on('mail.unread', (d: { total: number }) => setTotal(d.total)),
   ]
   return () => offs.forEach((f) => f())
