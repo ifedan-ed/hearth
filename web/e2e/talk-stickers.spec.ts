@@ -261,6 +261,7 @@ test('talk stickers: the order of packs, and a pack that is not there', async ({
   await picker.getByRole('button', { name: 'Packs', exact: true }).click()
   const lost = picker.getByRole('list', { name: 'Packs' }).getByRole('listitem').filter({ hasText: 'Telegram has no pack of that name' })
   await expect(lost).toBeVisible({ timeout: 30_000 })
+  await lost.scrollIntoViewIfNeeded()
   await shot(ada.page, info, 'sk9-not-there')
   await lost.getByRole('button', { name: /^Remove / }).click()
   await expect(lost).toHaveCount(0)
