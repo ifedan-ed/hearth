@@ -43,6 +43,9 @@ const (
 // Backend is a folder on local disk.
 type Backend struct {
 	root *os.Root
+	// dirs shares the flushes of folders among the writes waiting for
+	// them (syncdir.go).
+	dirs *dirFlushes
 }
 
 // New opens the folder dir, which must exist. Close releases it.
@@ -51,7 +54,7 @@ func New(dir string) (*Backend, error) {
 	if err != nil {
 		return nil, fmt.Errorf("local storage %q: %w", dir, err)
 	}
-	return &Backend{root: r}, nil
+	return &Backend{root: r, dirs: newDirFlushes()}, nil
 }
 
 // Close releases the root folder's descriptor.
@@ -271,12 +274,16 @@ func (b *Backend) Write(_ context.Context, raw string, r io.Reader, size int64) 
 }
 
 // syncDir flushes a folder's entries, so a rename into it survives a
-// crash. Best effort: some file systems refuse fsync on folders.
+// crash. Best effort: some file systems refuse fsync on folders. It
+// returns once a flush that began after the call has ended; writes
+// waiting for the same folder share that flush (syncdir.go).
 func (b *Backend) syncDir(dir string) {
-	if d, err := b.root.Open(name(dir)); err == nil {
-		d.Sync()
-		d.Close()
-	}
+	b.dirs.flush(name(dir), func() {
+		if d, err := b.root.Open(name(dir)); err == nil {
+			d.Sync()
+			d.Close()
+		}
+	})
 }
 
 // randomSuffix names a temp file uniquely without coordination.

@@ -195,6 +195,7 @@ func (r *Runner) Propose(ctx context.Context, p Pending) (Proposal, *Outcome, er
 // and its own Run makes every check a read makes.
 func (r *Runner) Act(ctx context.Context, p Pending, lim Limiter) (Outcome, error) {
 	if p.Tool.Kind == Action {
+		p.Call.Confirmed = true
 		if _, refused, err := r.Propose(ctx, p); err != nil || refused != nil {
 			if refused != nil {
 				return *refused, nil

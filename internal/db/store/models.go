@@ -965,6 +965,7 @@ type IndexText struct {
 	OcrModels   []string
 	OcrAgain    bool
 	OcrRereadAt *time.Time
+	Reader      int32
 }
 
 type Invite struct {
@@ -2002,6 +2003,16 @@ type SignDisclosure struct {
 	Sha256    string
 	Text      string
 	CreatedAt time.Time
+}
+
+type SignDraft struct {
+	ID        int64
+	OwnerID   int64
+	FileID    int64
+	Name      string
+	Body      []byte
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 type SignEvent struct {

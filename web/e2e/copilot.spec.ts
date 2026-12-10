@@ -273,7 +273,9 @@ test('copilot: a space page edit shows its difference; an answer saved as a file
   await shot(page, info, 'p18-copilot-save-answer')
   await sv.getByRole('button', { name: 'Confirm' }).click()
   await expect(sv.getByText('Done', { exact: true })).toBeVisible()
-  const top = async () => JSON.stringify(await a.call('GET', '/files/list?path=%2F'))
+  // No folder was named: the Copilot folder, for the card's save and
+  // for Save as below.
+  const top = async () => JSON.stringify(await a.call('GET', '/files/list?path=%2FCopilot'))
   expect(await top()).toContain('A rich answer.md')
 
   // Save as under the rich answer: a menu of formats; a Word document at once.
@@ -286,7 +288,7 @@ test('copilot: a space page edit shows its difference; an answer saved as a file
   await expect(menu.getByRole('menuitem', { name: 'Word document' })).toBeVisible()
   await shot(page, info, 'p19-copilot-save-as')
   await menu.getByRole('menuitem', { name: 'Word document' }).click()
-  await expect(page.getByText('Saved A rich answer.docx')).toBeVisible()
+  await expect(page.getByText('Saved as /Copilot/A rich answer.docx')).toBeVisible()
   expect(await top()).toContain('A rich answer.docx')
   await a.dispose()
   expect(policy).toEqual([])
@@ -773,8 +775,8 @@ test('copilot: citations in reading order', async ({ page, baseURL, browserName 
   await page.getByRole('menu').getByRole('menuitem', { name: 'Markdown' }).click()
   const saved = page.getByText(/Saved .+\.md/)
   await expect(saved).toBeVisible()
-  const file = /Saved (.+\.md)/.exec((await saved.textContent())!)![1]
-  const md = await (await page.request.get(`/api/v1/files/content?path=${encodeURIComponent('/' + file)}`)).text()
+  const file = /Saved as (\/.+\.md)/.exec((await saved.textContent())!)![1]
+  const md = await (await page.request.get(`/api/v1/files/content?path=${encodeURIComponent(file)}`)).text()
   expect(md).toContain(`Found ${first} [1]. Found ${second} and ${first} [1][2]. Found ${third} [3].`)
   expect(md).toMatch(new RegExp(`## Sources\\n\\n- \\[1\\] \\[${first.replace(/\./g, '\\.')}\\]`))
   await a.dispose()

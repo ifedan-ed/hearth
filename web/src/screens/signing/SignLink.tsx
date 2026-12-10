@@ -13,6 +13,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../../api/client'
 import { Badge, Button, Dialog, ErrorText, Field, Loading, useAction } from '../../ui/ui'
 import { Maker, type Made } from './Maker'
+import { NameDateSwitch, useNameDate } from './NameDate'
 import { PdfPages } from './PdfPages'
 import { base64Of, fieldWords, linkDocURL, linkRecordURL, sapi, statusWords, type FieldKind, type SignerView } from './sapi'
 import { check } from '../pdf/rules'
@@ -28,6 +29,8 @@ export default function SignLink({ token }: { token: string }) {
   const [draft, setDraft] = useState<Draft>({ mark: null, values: {}, initials: '' })
   // A new version of the document after signing: the viewer reloads it.
   const [version, setVersion] = useState(0)
+  // Name and date on the signature's box (NameDate.tsx).
+  const [nameDate, setNameDate] = useNameDate()
 
   useEffect(() => {
     document.title = 'Sign - Hearth Suite'
@@ -35,7 +38,7 @@ export default function SignLink({ token }: { token: string }) {
   }, [token])
 
   const sign = useAction(async () => {
-    const v = await sapi.signAs(token, { signature: base64Of(draft.mark!.png), source: draft.mark!.source, initials: draft.initials || undefined, values: draft.values })
+    const v = await sapi.signAs(token, { signature: base64Of(draft.mark!.png), source: draft.mark!.source, initials: draft.initials || undefined, values: draft.values, hideDetails: nameDate ? undefined : true })
     setView(v)
     setVersion((n) => n + 1)
   })
@@ -71,6 +74,7 @@ export default function SignLink({ token }: { token: string }) {
           {view.step === 'consent' && <ConsentStep token={token} view={view} onDone={setView} />}
           {signing && (
             <SignStep view={view} draft={draft} setDraft={setDraft}>
+              {view.fields.some((f) => f.kind === 'signature') && <NameDateSwitch on={nameDate} onChange={setNameDate} />}
               <ErrorText error={sign.error} />
               {signButton('sign-act-wide')}
               <Others token={token} view={view} onDone={setView} />

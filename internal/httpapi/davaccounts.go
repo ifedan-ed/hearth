@@ -311,7 +311,6 @@ func (s *Server) registerDavAccounts() {
 				if rerr := s.auth.RevokeAppPassword(ctx, u.ID, p.AppPasswordID); rerr != nil && !errors.Is(rerr, fault.NotFound) {
 					s.log.ErrorContext(ctx, "dav profile: revoking the unsigned profile's app password", "err", rerr)
 				}
-				s.mailprov.Kick(ctx)
 				return davProfileNotSignedPage(), nil
 			}
 			return &davProfileDownloadOutput{Status: http.StatusOK, ContentType: mobileconfig.MediaType, ContentDisposition: `attachment; filename="` + davProfileFile + `"`,
@@ -342,11 +341,11 @@ func (s *Server) registerDavAccounts() {
 		DefaultStatus: http.StatusNoContent, Summary: "Revoke one of the person's app passwords",
 		Description: "The caller's own only (404 otherwise)." + appOnly}, AppSession,
 		func(ctx context.Context, in *idPath) (*empty, error) {
+			// Its profile's mailbox passwords stop now, not at the next sweep
+			// (mailprov.EndSignins, through auth.OnMailSigninsEnd).
 			if err := s.auth.RevokeAppPassword(ctx, principal(ctx).User.ID, in.ID); err != nil {
 				return nil, err
 			}
-			// Its profile's mailbox passwords stop now, not at the next sweep.
-			s.mailprov.Kick(ctx)
 			return &empty{}, nil
 		})
 

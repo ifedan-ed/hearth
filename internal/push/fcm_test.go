@@ -70,7 +70,9 @@ func TestFCMSends(t *testing.T) {
 	}
 	msg := (*got)[0]["message"].(map[string]any)
 	if msg["notification"].(map[string]any)["body"] != "Ada shared Plans" || msg["data"].(map[string]any)["id"] != "7" ||
-		msg["android"].(map[string]any)["notification"].(map[string]any)["notification_count"] != 2.0 {
+		msg["android"].(map[string]any)["notification"].(map[string]any)["notification_count"] != 2.0 ||
+		// The tag by which the app takes it off the shade later.
+		msg["android"].(map[string]any)["notification"].(map[string]any)["tag"] != "n7" {
 		t.Fatalf("message: %v", msg)
 	}
 	if err := f.Send(t.Context(), "dead", m); !errors.Is(err, ErrUnregistered) {

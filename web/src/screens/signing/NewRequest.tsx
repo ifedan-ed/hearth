@@ -14,22 +14,31 @@
 // field shows its signer's name in their colour. Each can be moved
 // (never onto another field), resized or removed before sending. Send
 // waits until every signer has a signature field, and says who has not.
-import { useEffect, useState } from 'react'
+//
+// The request is kept as a draft from the first change (draftsave.ts):
+// leaving and coming back, from the Sent list or a reload, opens it as it
+// was left. A draft reaches nobody; Send sends it and removes the draft.
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useData } from '../../lib/data'
 import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
-import { Button, ErrorText, Field, IconButton, Loading, Page, useAction } from '../../ui/ui'
+import { ask, Button, ErrorText, Field, IconButton, Loading, Page, useAction } from '../../ui/ui'
 import { RowMenu } from '../../ui/rowmenu'
 import { Icon, type IconName } from '../../ui/icons'
 import { urls } from '../files/fapi'
 import { PdfPages } from './PdfPages'
 import { PdfPicker } from './Picker'
-import { fieldWords, fileRef, sapi, type Box, type FieldKind } from './sapi'
+import { fieldWords, fileRef, sapi, type Box, type Draft, type FieldKind } from './sapi'
+import { useDraftSaver } from './draftsave'
 import { autoFields, needsApi, type Needs } from '../pdf/needs'
 import type { Rules } from '../pdf/rules'
 import { blankSigner, fieldSize, PickedField, placeAt, signerBody, signerComplete, signerLabel, SignerFields, type SignerRow } from './SignerForm'
 
-export default function NewRequest({ file }: { file: number }) {
+export default function NewRequest({ file, draft }: { file: number; draft: number }) {
+  // The draft the screen opened with; the id the first save puts in the
+  // address later is the screen's own and opens nothing again.
+  const [opened] = useState(draft)
+  if (opened) return <OpenDraft id={opened} />
   if (!file) {
     return (
       <Page title="Request signatures">
@@ -38,6 +47,15 @@ export default function NewRequest({ file }: { file: number }) {
     )
   }
   return <Compose file={file} />
+}
+
+// OpenDraft reads a draft and opens the request screen as it was left.
+function OpenDraft({ id }: { id: number }) {
+  const d = useData(() => sapi.draft(id), [id])
+  useUsable(d.error !== null)
+  if (d.error) return <Page title="Request signatures"><ErrorText error={d.error} /></Page>
+  if (!d.data) return <Loading />
+  return <Compose file={d.data.fileId} draft={d.data} />
 }
 
 // signer is -1 for a field found in the document that nobody has yet
@@ -84,14 +102,30 @@ const kindIcon: Record<FieldKind, IconName> = { signature: 'signature', initials
 // names writes "Ada", "Ada and Bo", "Ada, Bo and Cy".
 const names = (ns: string[]) => (ns.length < 2 ? ns.join('') : `${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`)
 
-function Compose({ file }: { file: number }) {
+function Compose({ file, draft }: { file: number; draft?: Draft }) {
   const ref = useData(() => fileRef(file), [file])
-  const [signers, setSigners] = useState<SignerRow[]>([blankSigner()])
-  const [ordered, setOrdered] = useState(true)
-  const [message, setMessage] = useState('')
-  const [expires, setExpires] = useState(30)
-  const [remind, setRemind] = useState(3)
-  const [fields, setFields] = useState<Placed[]>([])
+  const was = draft?.draft
+  const [signers, setSignersRaw] = useState<SignerRow[]>(() => (was?.signers?.length ? was.signers.map((s) => ({ ...s, verify: s.verify as SignerRow['verify'] })) : [blankSigner()]))
+  const [ordered, setOrderedRaw] = useState(was?.ordered ?? true)
+  const [message, setMessageRaw] = useState(was?.message ?? '')
+  const [expires, setExpiresRaw] = useState(was?.expiresDays ?? 30)
+  const [remind, setRemindRaw] = useState(was?.remindDays ?? 3)
+  const [fields, setFieldsRaw] = useState<Placed[]>(() => (was?.fields ?? []).map((f) => ({ ...f, kind: f.kind as FieldKind, label: f.label ?? '', rules: f.rules as Rules | undefined })))
+  // edited: the sender changed something (the analysis' own placing is
+  // not a change); from then on the screen is kept as a draft. Every
+  // change the sender makes goes through these setters.
+  const [edited, setEdited] = useState(false)
+  const edit = <T,>(set: (v: T) => void) => (v: T) => { setEdited(true); set(v) }
+  const setSigners = edit(setSignersRaw), setOrdered = edit(setOrderedRaw), setMessage = edit(setMessageRaw)
+  const setExpires = edit(setExpiresRaw), setRemind = edit(setRemindRaw), setFields = edit(setFieldsRaw)
+  const body = useMemo(() => ({
+    ordered, message, expiresDays: expires, remindDays: remind, signers,
+    fields: fields.map((f) => ({ signer: f.signer, kind: f.kind, box: f.box, label: f.label || undefined, role: f.role, auto: f.auto, rules: f.rules, field: f.field })),
+  }), [ordered, message, expires, remind, signers, fields])
+  const saver = useDraftSaver(file, draft?.id ?? null, body, edited)
+  // autoFor: the number of signers the analysis' fields were last placed
+  // for (a reopened draft's fields are already placed for its signers).
+  const autoFor = useRef<number | null>(was ? signers.length : null)
   const [who, setWho] = useState(0)
   const [kind, setKind] = useState<FieldKind>('signature')
   const [found, setFound] = useState<Needs | null>(null)
@@ -109,21 +143,39 @@ function Compose({ file }: { file: number }) {
   // Fields from the analysis follow the number of signers while the
   // sender has not touched them.
   useEffect(() => {
-    if (!found || fields.some((f) => !f.auto)) return
-    setFields(autoFields(found, signers.length).map((f) => ({ ...f, auto: true })))
+    if (!found || autoFor.current === signers.length || fields.some((f) => !f.auto)) return
+    autoFor.current = signers.length
+    setFieldsRaw(autoFields(found, signers.length).map((f) => ({ ...f, auto: true })))
   }, [found, signers.length])
   const change = (i: number, patch: Partial<Placed>) => setFields(fields.map((f, j) => (j === i ? { ...f, ...patch, auto: false } : f)))
   const remove = (i: number) => { setFields(fields.filter((_, j) => j !== i)); setPicked(null) }
 
   const label = (i: number) => signerLabel(signers[i], i + 1)
   const send = useAction(async () => {
-    const r = await sapi.create({
-      fileId: file, ordered, message: message.trim() || undefined, expiresDays: expires, remindDays: remind,
-      signers: signers.map(signerBody),
-      // Unassigned places are suggestions nobody took: they are not sent.
-      fields: fields.filter((f) => f.signer >= 0).map((f) => ({ signer: f.signer, kind: f.kind, box: f.box, label: f.label || undefined, rules: f.kind === 'text' ? f.rules : undefined, field: f.field })),
-    })
-    navigate(`/pdf/signing/requests/${r.id}`)
+    const draftId = await saver.close()
+    try {
+      const r = await sapi.create({
+        fileId: file, ordered, message: message.trim() || undefined, expiresDays: expires, remindDays: remind,
+        signers: signers.map(signerBody), draftId: draftId ?? undefined,
+        // Unassigned places are suggestions nobody took: they are not sent.
+        fields: fields.filter((f) => f.signer >= 0).map((f) => ({ signer: f.signer, kind: f.kind, box: f.box, label: f.label || undefined, rules: f.kind === 'text' ? f.rules : undefined, field: f.field })),
+      })
+      navigate(`/pdf/signing/requests/${r.id}`, true)
+    } catch (e) {
+      saver.reopen()
+      throw e
+    }
+  })
+  const discard = useAction(async () => {
+    if (!(await ask('Delete this draft?', 'Delete'))) return
+    const id = await saver.close()
+    try {
+      if (id) await sapi.removeDraft(id)
+    } catch (e) {
+      saver.reopen()
+      throw e
+    }
+    navigate('/pdf/signing/sent', true)
   })
   const set = (i: number, patch: Partial<SignerRow>) => setSigners(signers.map((s, j) => (j === i ? { ...s, ...patch } : s)))
   const removeSigner = (i: number) => {
@@ -220,12 +272,15 @@ function Compose({ file }: { file: number }) {
             <PickedField kind={sel.kind} role={sel.role} label={sel.label} rules={sel.rules} pick={picked}
               onChange={(patch) => change(picked, patch)} onRemove={() => remove(picked)} />
           )}
-          <ErrorText error={send.error} />
+          <ErrorText error={send.error ?? discard.error} />
           <div className="sign-bar-row sign-bar-foot">
             <div className="sign-bar-state" role="status">
               {missing.length > 0 && <span className="sign-missing">{names(missing.map(label))} {missing.length === 1 ? 'still needs' : 'still need'} a signature field.</span>}
               {unassigned > 0 && <span className="sign-left-out">{unassigned === 1 ? '1 unassigned box is left out.' : `${unassigned} unassigned boxes are left out.`}</span>}
+              {saver.state === 'saved' && <span className="muted">Draft saved</span>}
+              {saver.state === 'failed' && <span className="sign-missing">Draft not saved</span>}
             </div>
+            {saver.id !== null && <Button busy={discard.busy} onClick={() => void discard.run()}>Delete draft</Button>}
             <Button kind="primary" busy={send.busy} disabled={missing.length > 0 || incomplete || nobody} onClick={() => void send.run()}>Send</Button>
           </div>
         </div>

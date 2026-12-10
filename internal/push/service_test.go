@@ -111,10 +111,10 @@ func TestNotificationsReachPhones(t *testing.T) {
 	}
 }
 
-// Reading notifications tells the person's phones the unread count left,
-// silently (a badge alone: no alert or sound on an iPhone, a data message
-// on Android), once for a run of reads; reading what was read sends
-// nothing.
+// Reading or removing notifications tells the person's phones the unread
+// count left, silently (a badge and a wake: no alert or sound on an
+// iPhone, a data message on Android), once for a run of changes; reading
+// what was read, or removing what is gone, sends nothing.
 func TestBadgeAfterReads(t *testing.T) {
 	ctx := context.Background()
 	pool := testenv.Postgres(t)
@@ -141,9 +141,9 @@ func TestBadgeAfterReads(t *testing.T) {
 	if err := svc.Register(ctx, u.ID, phone.ID, PlatformAndroid, strings.Repeat("b", 40), "", KindAlert); err != nil {
 		t.Fatal(err)
 	}
-	// Three unread, stored without a push of their own.
+	// Five unread, stored without a push of their own.
 	var ids []int64
-	for _, s := range []string{"one", "two", "three"} {
+	for _, s := range []string{"one", "two", "three", "four", "five"} {
 		n, err := store.New(pool).CreateNotification(ctx, store.CreateNotificationParams{UserID: u.ID, Kind: notifications.KindShare, Subject: s, Link: "/files"})
 		if err != nil {
 			t.Fatal(err)
@@ -173,7 +173,8 @@ func TestBadgeAfterReads(t *testing.T) {
 		body, h := apple.got[i], apple.header[i]
 		apple.mu.Unlock()
 		aps := body["aps"].(map[string]any)
-		if len(aps) != 1 || aps["badge"] != float64(want) || len(body) != 1 {
+		// The badge and the wake, nothing shown or sounded.
+		if len(aps) != 2 || aps["badge"] != float64(want) || aps["content-available"] != 1.0 || len(body) != 1 {
 			t.Fatalf("iPhone badge push: %v", body)
 		}
 		if h.Get("apns-push-type") != "alert" || h.Get("apns-priority") != "5" || h.Get("apns-collapse-id") != "badge" {
@@ -194,7 +195,32 @@ func TestBadgeAfterReads(t *testing.T) {
 		}
 	}
 	wait()
-	check(0, 1)
+	check(0, 3)
+	// One dismissed (on the web, say): the phones are told, so the app
+	// withdraws what it showed of it; dismissing it again tells nothing.
+	if err := notes.Delete(ctx, u.ID, ids[2]); err != nil {
+		t.Fatal(err)
+	}
+	wait()
+	check(1, 2)
+	if err := notes.Delete(ctx, u.ID, ids[2]); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-pushed:
+		t.Fatal("dismissing a notification that is gone sent a badge")
+	case <-time.After(3 * svc.badgeDelay):
+	}
+	// Clear all up to the fourth: the fifth, newer than the list that
+	// was cleared, stays unread.
+	if err := notes.Clear(ctx, u.ID, ids[3]); err != nil {
+		t.Fatal(err)
+	}
+	wait()
+	check(2, 1)
+	if left, _, err := notes.List(ctx, u.ID, 50); err != nil || len(left) != 1 || left[0].ID != ids[4] {
+		t.Fatalf("after clear: %v %v", left, err)
+	}
 	// Read again: the count did not drop, nothing is sent.
 	if err := notes.MarkRead(ctx, u.ID, ids[0]); err != nil {
 		t.Fatal(err)
@@ -209,7 +235,7 @@ func TestBadgeAfterReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait()
-	check(1, 0)
+	check(3, 0)
 	if err := notes.MarkRead(ctx, u.ID, 0); err != nil {
 		t.Fatal(err)
 	}

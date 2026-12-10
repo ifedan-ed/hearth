@@ -20,7 +20,7 @@ import (
 )
 
 // The file actions, offered on demand (tool.OnDemand): edit a text
-// file, rename, move, copy, tag (and favourite), share (with people,
+// file, make a folder (newfolder.go), rename, move, copy, tag (and favourite), share (with people,
 // groups, by mail, or a link with its options) and delete to the trash.
 // Each is a proposal showing exactly what will happen (the difference
 // line by line, from and to, every name, who gets what rights) that the
@@ -47,9 +47,9 @@ const maxItems = 200
 func Actions(d Deps) tool.Module {
 	m := module{d}
 	return tool.Module{Name: "file_actions",
-		Tools: []*tool.Tool{m.edit(), m.rename(), m.move(false), m.move(true), m.tag(), m.share(), m.remove()},
-		OnDemand: &tool.OnDemand{Summary: "edit a text file; rename, move, copy, tag, share (people, link) or delete files and folders",
-			Hints: []string{"edit", "rename", "move", "copy", "tag", "favourite", "favorite", "share", "delete", "trash"}}}
+		Tools: []*tool.Tool{m.edit(), m.rename(), m.move(false), m.move(true), m.tag(), m.share(), m.remove(), m.createFolder()},
+		OnDemand: &tool.OnDemand{Summary: "edit a text file; make folders; rename, move, copy, tag, share or delete files and folders",
+			Hints: []string{"edit", "rename", "move", "copy", "tag", "favourite", "favorite", "share", "delete", "trash", "subfolder", "new folder"}}}
 }
 
 // node is an item of the person's that must exist, outside folders
@@ -66,18 +66,6 @@ func (m module) node(ctx context.Context, u filesvc.User, p string) (filesvc.Nod
 		return n, err
 	}
 	return n, m.readable(ctx, u, p)
-}
-
-// folderFor is a destination folder the person may add to.
-func (m module) folderFor(ctx context.Context, u filesvc.User, p string) (filesvc.Node, error) {
-	d, err := m.Files.Stat(ctx, u, p)
-	if err != nil || !d.IsDir {
-		return d, tool.Refuse("there is no folder " + p)
-	}
-	if !d.Perm.Has(filesvc.PermCreate) {
-		return d, tool.Refuse("you may not add files to " + p)
-	}
-	return d, m.readable(ctx, u, p)
 }
 
 // many are the paths a batch names, cleaned, each once, and written back.
@@ -289,15 +277,17 @@ func (m module) renamed(ctx context.Context, c *tool.Call) (filesvc.Node, string
 
 func (m module) move(copying bool) *tool.Tool {
 	name, title, verb, check := "move_files", "Move", "Move", "delete on each item and create in the folder"
+	into := ""
 	if copying {
 		name, title, verb, check = "copy_files", "Copy", "Copy", "read on each item and create in the folder"
+		into = " The copies go in the person's Copilot folder unless they named the folder."
 	}
 	return &tool.Tool{
 		Name:        name,
 		Areas:       tool.Areas{tool.AreaFiles: tool.Whole},
 		Title:       title,
 		Kind:        tool.Action,
-		Description: verb + " files and folders of the person's into a folder (to). Never over an item of the same name.",
+		Description: verb + " files and folders of the person's into a folder (to). Never over an item of the same name. A missing folder the person named is made first." + into,
 		Params:      `{"type":"object","properties":{"paths":{"type":"array","items":{"type":"string"}},"to":{"type":"string","description":"The folder"}},"required":["paths","to"]}`,
 		Access:      tool.Access{Area: "files", Check: "files.Service as the person: " + check + "; never over another item; end-to-end folders refused"},
 		Cites:       []string{"file", "folder"},
@@ -308,11 +298,15 @@ func (m module) move(copying bool) *tool.Tool {
 			if err != nil {
 				return tool.Proposal{}, err
 			}
-			return tool.Proposal{Summary: verb + " " + tool.Count(len(items), "item") + " to " + dest.Path, Fields: []tool.ActionField{
-				{Label: "To the folder", Value: dest.Path}, {Label: tool.Count(len(items), "item"), Value: listed(items)}}}, nil
+			return tool.Proposal{Summary: verb + " " + tool.Count(len(items), "item") + " to " + dest.Path, Fields: WithNewFolder(c, []tool.ActionField{
+				{Label: "To the folder", Value: dest.Path}, {Label: tool.Count(len(items), "item"), Value: listed(items)}})}, nil
 		},
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {
 			items, dest, err := m.moving(ctx, c, copying)
+			if err != nil {
+				return tool.Result{}, err
+			}
+			newDirs, err := MakeFolders(ctx, m.Files, c)
 			if err != nil {
 				return tool.Result{}, err
 			}
@@ -331,7 +325,7 @@ func (m module) move(copying bool) *tool.Tool {
 					if !ok {
 						return tool.Result{}, err
 					}
-					return tool.Result{Text: fmt.Sprintf("Done for %d of %d; then %s: %s", i, len(items), n.Path, msg), Note: fmt.Sprintf("%d of %d", i, len(items)), Link: Link(dest.Path)}, nil
+					return tool.Result{Text: newDirs + fmt.Sprintf("Done for %d of %d; then %s: %s", i, len(items), n.Path, msg), Note: fmt.Sprintf("%d of %d", i, len(items)), Link: Link(dest.Path)}, nil
 				}
 				line, err := m.cite(ctx, c, made)
 				if err != nil {
@@ -339,7 +333,7 @@ func (m module) move(copying bool) *tool.Tool {
 				}
 				lines = append(lines, line)
 			}
-			return tool.Result{Text: "Done:\n" + strings.Join(lines, "\n"), Note: tool.Count(len(items), "item"), Link: Link(dest.Path)}, nil
+			return tool.Result{Text: newDirs + Told(c, "Done:\n"+strings.Join(lines, "\n"), dest.Path), Note: tool.Count(len(items), "item"), Link: Link(dest.Path)}, nil
 		},
 	}
 }
@@ -350,7 +344,18 @@ func (m module) moving(ctx context.Context, c *tool.Call, copying bool) ([]files
 	if err != nil {
 		return nil, filesvc.Node{}, err
 	}
-	dest, err := m.folderFor(ctx, c.Person.Files, cleanPath(c.Args.Str("to")))
+	to := cleanPath(c.Args.Str("to"))
+	if copying {
+		// A copy is a new file where the model says, so the rule
+		// decides the folder (deliver.go): the one given when the
+		// person named it, else the Copilot folder. A move makes
+		// nothing new and goes where the card says.
+		if to, err = Settle(ctx, m.Files, c, to); err != nil {
+			return nil, filesvc.Node{}, err
+		}
+	}
+	// A missing folder the person named is made on the yes (newfolder.go).
+	dest, err := Into(ctx, m.Files, c, to)
 	if err != nil {
 		return nil, dest, err
 	}

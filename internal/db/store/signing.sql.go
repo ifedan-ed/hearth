@@ -333,6 +333,39 @@ func (q *Queries) CountSignatureMarks(ctx context.Context, userID int64) (int64,
 	return count, err
 }
 
+const createSignDraft = `-- name: CreateSignDraft :one
+
+INSERT INTO sign_drafts (owner_id, file_id, name, body) VALUES ($1, $2, $3, $4) RETURNING id, owner_id, file_id, name, body, created_at, updated_at
+`
+
+type CreateSignDraftParams struct {
+	OwnerID int64
+	FileID  int64
+	Name    string
+	Body    []byte
+}
+
+// Drafts (drafts.go): requests being prepared, their owner's only.
+func (q *Queries) CreateSignDraft(ctx context.Context, arg CreateSignDraftParams) (SignDraft, error) {
+	row := q.db.QueryRow(ctx, createSignDraft,
+		arg.OwnerID,
+		arg.FileID,
+		arg.Name,
+		arg.Body,
+	)
+	var i SignDraft
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.FileID,
+		&i.Name,
+		&i.Body,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const createSignRequest = `-- name: CreateSignRequest :one
 INSERT INTO sign_requests (owner_id, file_id, folder, name, message, ordered, doc, doc_sha256, original_sha256, expires_at, remind_days)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10) RETURNING id
@@ -423,6 +456,23 @@ DELETE FROM sign_signers WHERE id = $1 AND status = 'unassigned'
 
 func (q *Queries) DeletePlaceholder(ctx context.Context, id int64) (int64, error) {
 	result, err := q.db.Exec(ctx, deletePlaceholder, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteSignDraft = `-- name: DeleteSignDraft :execrows
+DELETE FROM sign_drafts WHERE id = $1 AND owner_id = $2
+`
+
+type DeleteSignDraftParams struct {
+	ID      int64
+	OwnerID int64
+}
+
+func (q *Queries) DeleteSignDraft(ctx context.Context, arg DeleteSignDraftParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSignDraft, arg.ID, arg.OwnerID)
 	if err != nil {
 		return 0, err
 	}
@@ -555,6 +605,30 @@ func (q *Queries) GetDisclosure(ctx context.Context, sha256 string) (string, err
 	var text string
 	err := row.Scan(&text)
 	return text, err
+}
+
+const getSignDraft = `-- name: GetSignDraft :one
+SELECT id, owner_id, file_id, name, body, created_at, updated_at FROM sign_drafts WHERE id = $1 AND owner_id = $2
+`
+
+type GetSignDraftParams struct {
+	ID      int64
+	OwnerID int64
+}
+
+func (q *Queries) GetSignDraft(ctx context.Context, arg GetSignDraftParams) (SignDraft, error) {
+	row := q.db.QueryRow(ctx, getSignDraft, arg.ID, arg.OwnerID)
+	var i SignDraft
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.FileID,
+		&i.Name,
+		&i.Body,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const getSignRequest = `-- name: GetSignRequest :one
@@ -912,6 +986,47 @@ func (q *Queries) ListSentRequests(ctx context.Context, ownerID int64) ([]ListSe
 			&i.TrailHead,
 			&i.ArchiveDue,
 			&i.LegalHold,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSignDrafts = `-- name: ListSignDrafts :many
+SELECT id, owner_id, file_id, name, created_at, updated_at FROM sign_drafts
+WHERE owner_id = $1 ORDER BY updated_at DESC LIMIT 200
+`
+
+type ListSignDraftsRow struct {
+	ID        int64
+	OwnerID   int64
+	FileID    int64
+	Name      string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+func (q *Queries) ListSignDrafts(ctx context.Context, ownerID int64) ([]ListSignDraftsRow, error) {
+	rows, err := q.db.Query(ctx, listSignDrafts, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSignDraftsRow{}
+	for rows.Next() {
+		var i ListSignDraftsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.FileID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1739,6 +1854,38 @@ func (q *Queries) UnfinishedSignRequests(ctx context.Context) ([]UnfinishedSignR
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateSignDraft = `-- name: UpdateSignDraft :one
+UPDATE sign_drafts SET name = $3, body = $4, updated_at = now()
+WHERE id = $1 AND owner_id = $2 RETURNING id, owner_id, file_id, name, body, created_at, updated_at
+`
+
+type UpdateSignDraftParams struct {
+	ID      int64
+	OwnerID int64
+	Name    string
+	Body    []byte
+}
+
+func (q *Queries) UpdateSignDraft(ctx context.Context, arg UpdateSignDraftParams) (SignDraft, error) {
+	row := q.db.QueryRow(ctx, updateSignDraft,
+		arg.ID,
+		arg.OwnerID,
+		arg.Name,
+		arg.Body,
+	)
+	var i SignDraft
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.FileID,
+		&i.Name,
+		&i.Body,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const useSignCode = `-- name: UseSignCode :exec

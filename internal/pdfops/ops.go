@@ -612,6 +612,69 @@ func signedRefusal(rep *pdfengine.Report) error {
 	return fault.Conflict("breaks_signatures", "This PDF is signed. This change makes "+what+" invalid.")
 }
 
+// afterListing opens the saved file name as the next document of steps
+// and lists its signatures with their verdicts (the last step), for
+// brokenRefusal.
+func afterListing(steps []pdfengine.Step, name string) []pdfengine.Step {
+	doc := 1
+	for _, st := range steps {
+		if st.Tool == "doc_open" || st.Tool == "doc_create" {
+			doc++
+		}
+	}
+	return []pdfengine.Step{step("doc_open", map[string]any{"path": name}), step("sign_list", map[string]any{"doc": doc})}
+}
+
+// listedSignature is one signature of sign_list's answer, as
+// brokenRefusal reads it.
+type listedSignature struct {
+	Field  string `json:"field"`
+	Signed bool   `json:"signed"`
+	Status string `json:"status"`
+	// Modification: none, allowed or disallowed (what later revisions
+	// changed, judged as Acrobat does under the signature's permissions).
+	Modification string `json:"modification"`
+}
+
+// brokenRefusal compares the signatures before a change (the sign_list
+// answer of step before) with the saved result's (step after) and
+// refuses with breaks_signatures when a signature that was intact
+// (valid, or intact with an unknown signer) is now invalid or reports
+// changes it does not permit (FillForm: filling a signed form is what an
+// approval signature permits, and passes).
+func brokenRefusal(rep *pdfengine.Report, before, after int) error {
+	var was, now struct {
+		Signatures []listedSignature `json:"signatures"`
+	}
+	if err := rep.First(before, &was); err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(was.Signatures, func(s listedSignature) bool { return s.Signed }) {
+		return nil
+	}
+	if err := rep.First(after, &now); err != nil {
+		return err
+	}
+	broken := 0
+	for _, w := range was.Signatures {
+		if !w.Signed || w.Status == "invalid" || w.Modification == "disallowed" {
+			continue
+		}
+		i := slices.IndexFunc(now.Signatures, func(s listedSignature) bool { return s.Field == w.Field })
+		if i < 0 || now.Signatures[i].Status == "invalid" || now.Signatures[i].Modification == "disallowed" {
+			broken++
+		}
+	}
+	if broken == 0 {
+		return nil
+	}
+	what := "its signature"
+	if broken > 1 {
+		what = fmt.Sprintf("%d of its signatures", broken)
+	}
+	return fault.Conflict("breaks_signatures", "This PDF is signed. This change makes "+what+" invalid.")
+}
+
 // infoStep describes document 1 (doc_info), for xfaRefusal.
 func infoStep() pdfengine.Step { return step("doc_info", map[string]any{"doc": 1}) }
 

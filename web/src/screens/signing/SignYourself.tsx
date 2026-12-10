@@ -26,6 +26,7 @@ import { Button, ErrorText, Field, Loading, Page, toast, useAction } from '../..
 import { urls } from '../files/fapi'
 import { parent, routeOf } from '../files/paths'
 import { AddMark } from './Marks'
+import { NameDateSwitch, useNameDate } from './NameDate'
 import { PdfPages } from './PdfPages'
 import { PdfPicker } from './Picker'
 import { needsApi } from '../pdf/needs'
@@ -60,6 +61,8 @@ function Signer({ file }: { file: number }) {
   const [cert, setCert] = useState<'none' | 'hearth' | 'own' | ''>('')
   const [reason, setReason] = useState('')
   const [copy, setCopy] = useState(false)
+  // Name and date on a certificate signature's box (NameDate.tsx).
+  const [nameDate, setNameDate] = useNameDate()
   const [adding, setAdding] = useState(false)
   // The phone's step sheet: folded to its bar, or open.
   const [open, setOpen] = useState(false)
@@ -70,7 +73,7 @@ function Signer({ file }: { file: number }) {
   const c = certs.data
   const certChoice = cert || (c?.own ? 'own' : c?.hearth ? 'hearth' : 'none')
   const sign = useAction(async () => {
-    const out = await sapi.sign({ fileId: file, box: box!, field: field || undefined, markId: chosen, certificate: certChoice, reason: reason || undefined, copy: copy || !ref.data!.canUpdate })
+    const out = await sapi.sign({ fileId: file, box: box!, field: field || undefined, markId: chosen, certificate: certChoice, reason: reason || undefined, hideDetails: certChoice !== 'none' && !nameDate ? true : undefined, copy: copy || !ref.data!.canUpdate })
     toast(out.level === 'picture' ? 'Signed' : `Signed (${out.level})`)
     navigate(out.level === 'picture' ? routeOf(parent(out.path)) : `/pdf/signing/verify?file=${out.fileId}`)
   })
@@ -151,6 +154,7 @@ function Signer({ file }: { file: number }) {
               <span>None: the picture only</span></label>
             <Link href="/pdf/signing/certificates" className="small">Manage certificates</Link>
             {certChoice !== 'none' && <Field label="Reason (optional)" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />}
+            {certChoice !== 'none' && <NameDateSwitch on={nameDate} onChange={setNameDate} />}
           </div>
           <label className="sign-radio">
             <input type="checkbox" checked={copy || !ref.data.canUpdate} disabled={!ref.data.canUpdate} onChange={(e) => setCopy(e.target.checked)} />

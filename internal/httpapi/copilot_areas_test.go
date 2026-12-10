@@ -132,7 +132,7 @@ func TestCopilotFilesOffKeepsFileToolsOut(t *testing.T) {
 	// (The stand-in reads no arguments once the book's description
 	// follows the question: the tool reads from the book's first page.)
 	tr = dan.stream("/api/v1/copilot/send", map[string]any{"chat": 0, "text": "/tool read_pages {}", "attachments": []float64{att["id"].(float64)}})
-	if got := e.toolResults(tr.chat()); !strings.Contains(got, "Tides.pdf (PDF, /Copilot uploads/Tides.pdf)") || !strings.Contains(got, "This is page 1 of the long book.") {
+	if got := e.toolResults(tr.chat()); !strings.Contains(got, "Tides.pdf (PDF, 260 pages, /Copilot uploads/Tides.pdf)") || !strings.Contains(got, "This is page 1 of the long book.") {
 		t.Fatalf("an uploaded book, Files off:\n%s\n%s", got, tr.raw)
 	}
 
@@ -580,7 +580,7 @@ func TestCopilotFilesOffReadsOnlyThisChatsAttachments(t *testing.T) {
 	}
 	tr := dan.stream("/api/v1/copilot/send", map[string]any{"chat": 0, "text": "/tool read_pages {}", "attachments": []float64{att["id"].(float64)}})
 	chat := tr.chat()
-	if got := e.toolResults(chat); !strings.Contains(got, "Estuary.pdf (PDF, /Books/Estuary.pdf)") || !strings.Contains(got, "This is page 1 of the long book.") {
+	if got := e.toolResults(chat); !strings.Contains(got, "Estuary.pdf (PDF, 260 pages, /Books/Estuary.pdf)") || !strings.Contains(got, "This is page 1 of the long book.") {
 		t.Fatalf("a book attached from Files, Files off:\n%s\n%s", got, tr.raw)
 	}
 	// A later question of the same chat reads it by its path.

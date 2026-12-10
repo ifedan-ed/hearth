@@ -136,7 +136,7 @@ export function History({ active, href, onPick, full, version, onChanged, onGone
 
   const folderRows = (f: ChatFolder) => (
     <FolderRow key={f.id} folder={f} open={open.has(f.id)} version={tick + version} row={row}
-      toggle={() => setOpen((o) => { const n = new Set(o); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n })}
+      toggle={() => setOpen((o) => { const n = new Set(o); if (!n.delete(f.id)) n.add(f.id); return n })}
       onChange={reload} />
   )
 
@@ -146,7 +146,7 @@ export function History({ active, href, onPick, full, version, onChanged, onGone
         value={q} onChange={(e) => setQ(e.target.value)} />
       <ErrorText error={list.error || act.error || folders.error || pinned.error} />
       {archive && <NavItem name="Back to chats" icon="back" onClick={() => setArchive(false)} />}
-      {!searching && !archive && (pinned.data?.chats.filter((c) => !gone.has(c.id)).length ?? 0) > 0 && (
+      {!searching && !archive && pinned.data?.chats.some((c) => !gone.has(c.id)) && (
         <>
           <NavCaption title="Pinned" />
           {pinned.data!.chats.map(row)}

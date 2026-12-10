@@ -201,17 +201,26 @@ func (s *Service) Pages(ctx context.Context, v Viewer, kind, ref string, from, t
 	for _, h := range heads {
 		out.Last = max(out.Last, h.page)
 	}
-	// The parts to read: from the last one that starts on or before the
-	// first page asked for (a page can begin inside the part before it)
-	// to the last one that starts on or before the last page asked for.
-	first, last := -1, -1
+	// The parts to read: from the part before the first one headed by
+	// the first page asked for or a later page (a page's line can lie
+	// inside the part before it, and a page longer than a part goes on in
+	// parts headed by the same page that do not hold its line), or else
+	// the last part that starts on or before it, to the last one that
+	// starts on or before the last page asked for.
+	first, last, before := -1, -1, -1
 	for i, h := range heads {
-		if h.page > 0 && h.page <= from || first < 0 && i == 0 {
-			first = i
+		if first < 0 && h.page >= from {
+			first = max(i-1, 0)
+		}
+		if h.page > 0 && h.page <= from || before < 0 && i == 0 {
+			before = i
 		}
 		if h.page > 0 && h.page <= to || last < 0 && i == 0 {
 			last = i
 		}
+	}
+	if first < 0 {
+		first = before
 	}
 	if first < 0 || from > to {
 		return out, nil
@@ -221,6 +230,7 @@ func (s *Service) Pages(ctx context.Context, v Viewer, kind, ref string, from, t
 	for last+1 < len(heads) && heads[last+1].page == 0 {
 		last++
 	}
+	first = min(first, last)
 	ns := make([]int32, 0, last-first+1)
 	for _, h := range heads[first : last+1] {
 		ns = append(ns, h.n)

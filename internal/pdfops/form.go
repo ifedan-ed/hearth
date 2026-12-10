@@ -246,9 +246,11 @@ const maxFill = 1000
 // object stay byte for byte, the fields' appearances are drawn again so
 // every viewer shows the values. etag is the version the values were
 // chosen against (a file changed meanwhile is refused); a dynamic XFA
-// form, and a signed PDF (a fill is a change its signatures may not
-// allow), are refused; a value naming no option of its field is refused
-// with the options. The Copilot's fill_pdf_form uses it; the PDF
+// form is refused, and so is a fill a signature does not permit (a
+// certification that allows no changes, a field an earlier signature
+// locked: brokenRefusal); filling a signed form is otherwise what its
+// signatures allow, and they stay valid; a value naming no option of its
+// field is refused with the options. The Copilot's fill_pdf_form uses it; the PDF
 // workspace fills forms in the browser and saves with Save.
 func (s *Service) FillForm(ctx context.Context, u files.User, id int64, etag string, values map[string]any) (PDFDoc, error) {
 	if len(values) == 0 || len(values) > maxFill {
@@ -309,15 +311,18 @@ func (s *Service) FillForm(ctx context.Context, u files.User, id int64, etag str
 // fillJob fills the job's in.pdf into out.pdf (FillForm's work, and the
 // fidelity harness's form_fill_engine): opened, its signatures and kind
 // read, filled and saved as an incremental update, then refused when it
-// is a dynamic XFA form or signed, before anything is written back.
+// is a dynamic XFA form or the fill breaks a signature, before anything
+// is written back.
 func fillJob(ctx context.Context, j *pdfengine.Job, values map[string]any) error {
-	rep, err := run(ctx, j, step("doc_open", map[string]any{"path": "in.pdf"}), step("sign_list", map[string]any{"doc": 1}), infoStep(),
-		step("form_fill", map[string]any{"doc": 1, "values": values}), saveStep("out.pdf"))
+	steps := []pdfengine.Step{step("doc_open", map[string]any{"path": "in.pdf"}), step("sign_list", map[string]any{"doc": 1}), infoStep(),
+		step("form_fill", map[string]any{"doc": 1, "values": values}), saveStep("out.pdf")}
+	steps = append(steps, afterListing(steps, "out.pdf")...)
+	rep, err := run(ctx, j, steps...)
 	if err != nil {
 		return err
 	}
 	if err := xfaRefusal(rep, 2); err != nil {
 		return err
 	}
-	return signedRefusal(rep)
+	return brokenRefusal(rep, 1, len(steps)-1)
 }

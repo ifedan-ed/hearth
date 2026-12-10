@@ -81,7 +81,7 @@ test('copilot: a document card shows its text formatted; Open from the panel sho
   await expect(panel.locator('.cp-composer').getByRole('button', { name: 'Send', exact: true })).toBeVisible()
   await shot(page, info, 'c2-card-done')
   const a = await api(baseURL!, name, password)
-  expect(JSON.stringify(await a.call('GET', '/files/list?path=%2F'))).toContain('Optimism.pptx')
+  expect(JSON.stringify(await a.call('GET', '/files/list?path=%2FCopilot'))).toContain('Optimism.pptx')
   await a.dispose()
   const covering = await covered(page)
   expect(covering).toBe(isPhone(info))
@@ -92,7 +92,7 @@ test('copilot: a document card shows its text formatted; Open from the panel sho
   const opened = office ? page.locator('.office-stage') : page.getByRole('dialog', { name: 'Optimism.pptx' })
   await expect(opened).toBeVisible({ timeout: 90_000 })
   if (office) await loaded(page)
-  await expect(page).toHaveURL(office ? /\/office\/\d+/ : /\/files\/all\/Optimism\.pptx/)
+  await expect(page).toHaveURL(office ? /\/office\/\d+/ : /\/files\/all\/Copilot\/Optimism\.pptx/)
   if (covering) {
     // The panel steps aside: the file is what is seen.
     await expect(panel).toBeHidden()
@@ -134,7 +134,7 @@ test('copilot: Show on a saved answer\'s toast shows the folder from a covering 
   await expect(panel.locator('.cp-composer').getByRole('button', { name: 'Send', exact: true })).toBeVisible()
   await panel.getByRole('button', { name: 'Save as' }).last().click()
   await page.getByRole('menuitem', { name: 'Markdown' }).click()
-  await expect(page.getByText('Saved A rich answer.md')).toBeVisible()
+  await expect(page.getByText('Saved as /Copilot/A rich answer.md')).toBeVisible()
   await page.getByRole('button', { name: 'Show', exact: true }).click()
   await expect(panel).toBeHidden()
   await expect(page.getByRole('button', { name: 'A rich answer.md' }).first()).toBeVisible()

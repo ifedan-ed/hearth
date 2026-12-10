@@ -25,8 +25,21 @@ const titleTimeout = 20 * time.Second
 
 // titleSystem is the instruction for a new chat's title.
 // llmtest.TitleSystem starts the same way (the stand-in answers it).
-const titleSystem = "Name the conversation that starts with the person's message below: a title of 2 to 6 words, in the message's language, " +
-	"no quotes, no full stop. Answer with the title only."
+const titleSystem = "Name the conversation that starts with the person's message below: a title of 2 to 6 words, " +
+	"no quotes, no full stop. " + titleLanguage + " Answer with the title only."
+
+// titleLanguage is the rule for a title's language, in both title
+// instructions (here and retitle.go). "In the message's language" was
+// not enough: a chat asked in English got a French title (2026-12-10),
+// the model taking its language from something other than the person's
+// own sentences. So the rule names what decides (the language the person
+// writes their sentences in) and everything that does not: names and
+// quoted or foreign words inside the message, the subject, the answer,
+// and the instruction's own language.
+const titleLanguage = "Write the title in the language the person writes their own sentences in. " +
+	"Names, titles of works, quoted words and words of another language inside their messages do not change that language, " +
+	"and neither does the subject, the language of an answer or the language of these instructions: " +
+	"a message written in English gets an English title, also when it asks about a French book or quotes French words."
 
 // titleLater names a chat after a turn has ended, in the background, with
 // the model that answered: a new chat from its question (first), any

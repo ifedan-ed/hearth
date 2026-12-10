@@ -1,10 +1,12 @@
 // The two lists: requests one is asked to sign (To sign), and requests one
-// sent (Sent), each with its state at a glance.
+// sent (Sent), each with its state at a glance. Sent starts with one's
+// drafts (requests being prepared, draftsave.ts), each opened again as it
+// was left or deleted from here.
 import { useData } from '../../lib/data'
 import { Link } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
-import { Badge, Empty, ErrorText, Loading, Page } from '../../ui/ui'
-import { sapi, statusWords, type Request } from './sapi'
+import { ask, Badge, Empty, ErrorText, IconButton, Loading, Page, useAction } from '../../ui/ui'
+import { sapi, statusWords, type Draft, type Request } from './sapi'
 
 const when = (s?: string | null) => (s ? new Date(s).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 
@@ -46,13 +48,35 @@ const progress = (r: Request) => {
 }
 
 export function Sent() {
-  const { data, error } = useData(() => sapi.sent())
-  useUsable(data !== null || error !== null)
+  const { data: sent, error, reload } = useData(() => Promise.all([sapi.drafts(), sapi.sent()]))
+  useUsable(sent !== null || error !== null)
+  const [drafts, data] = sent ?? [null, null]
+  const drop = useAction(async (d: Draft) => {
+    if (!(await ask(`Delete the draft for ${d.name}?`, 'Delete'))) return
+    await sapi.removeDraft(d.id)
+    await reload()
+  })
   return (
     <Page title="Sent" action={<Link href="/pdf/signing/new" className="btn btn-primary">Request signatures</Link>}>
-      <ErrorText error={error} />
+      <ErrorText error={error ?? drop.error} />
       {!data && !error && <Loading />}
-      {data?.length === 0 && (
+      {!!drafts?.length && (
+        <ul className="sign-list" aria-label="Drafts">
+          {drafts.map((d) => (
+            <li key={d.id} className="sign-draft">
+              <Link href={`/pdf/signing/new?draft=${d.id}`} className="sign-row">
+                <span className="sign-row-main">
+                  <strong>{d.name}</strong>
+                  <span className="muted">{when(d.updatedAt)}</span>
+                </span>
+                <Badge>{statusWords.draft}</Badge>
+              </Link>
+              <IconButton icon="trash" label={`Delete the draft for ${d.name}`} onClick={() => void drop.run(d)} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {data?.length === 0 && !drafts?.length && (
         <Empty icon="send" text="You have not sent anything for signing yet.">
           <Link href="/pdf/signing/new" className="btn btn-primary">Request signatures</Link>
         </Empty>

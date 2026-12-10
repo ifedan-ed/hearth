@@ -1,12 +1,15 @@
 // The notifications popover under the header's bell: the list, newest
 // first, with mark-all-read and dismiss. It loads, with its styles, when
 // the bell is first opened; the unread count is the shell's (Shell.tsx).
+// While open it follows the event stream: a new notification, and what
+// was read, dismissed or cleared in another tab or on a phone.
 import { useEffect, useState } from 'react'
 import { api, type Schemas } from '../api/client'
 import { on } from '../lib/events'
 import { ago } from '../lib/format'
 import { Link } from '../lib/router'
 import { Button, IconButton, Loading } from '../ui/ui'
+import { applyChange } from './bellChange'
 import './notifications.css'
 
 export default function Notifications({ setUnread, close }: { setUnread: (n: number) => void; close: () => void }) {
@@ -16,7 +19,11 @@ export default function Notifications({ setUnread, close }: { setUnread: (n: num
       setItems(r.items ?? [])
       setUnread(r.unread)
     })
-    return on('notification', (n) => setItems((xs) => [n, ...(xs ?? [])]))
+    const offs = [
+      on('notification', (n) => setItems((xs) => [n, ...(xs ?? [])])),
+      on('notifications', (c) => setItems((xs) => xs && applyChange(xs, c, new Date().toISOString()))),
+    ]
+    return () => offs.forEach((off) => off())
   }, [setUnread])
   const readAll = async () => {
     await api('POST', '/notifications/read', {})

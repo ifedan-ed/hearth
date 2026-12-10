@@ -713,6 +713,9 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Users.OnProfile(a.MailProv.PeopleChanged)
 	a.Users.OnJoinedGroups(a.MailProv.PeopleChanged)
 	a.Auth.OnEmailChanged(a.MailProv.PeopleChanged)
+	// An app password revoked, or the person disabled, deleted or signed
+	// out everywhere: Hearth Mail checks their mail programs again at once.
+	a.Auth.OnMailSigninsEnd(a.MailProv.EndSignins)
 	if a.PDF, err = pdfengine.New(pdfengine.Config{Path: cfg.PDF.Engine, FontsDir: cfg.PDF.FontsDir,
 		ServerFontsDir: cfg.PDF.ServerFontsDir, Workers: cfg.PDF.Workers, Timeout: cfg.PDF.Timeout, MemoryMB: cfg.PDF.MemoryMB, Limiter: cfg.PDF.Limiter, TSA: cfg.PDF.TSA}); err != nil {
 		return a, err
@@ -817,7 +820,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		EuropePMCLimiter: kv.NewPacer(a.KV, "europepmc", 5), Cache: kv.NewCache(a.KV, "literature")})
 	a.Copilot = copilot.New(copilot.Deps{Pool: a.Pool, LLM: models, Files: a.Files, PIM: a.PIM, Web: web,
 		Literature: a.Literature, Preprints: pre, References: a.References,
-		Mail: a.Mail, Spaces: a.Spaces, Deck: a.Deck, Extract: cx.WithLayout(gen), KV: a.KV, Index: a.Content, Shares: a.Shares, Users: a.Users, Log: a.Log,
+		Mail: a.Mail, Spaces: a.Spaces, Deck: a.Deck, Tables: a.Tables, Forms: a.Forms, Extract: cx.WithLayout(gen), KV: a.KV, Index: a.Content, Shares: a.Shares, Users: a.Users, Log: a.Log,
 		Sched: a.Sched, Notes: a.Notes, PDF: a.PDFTools, Documents: a.Documents, Origin: cfg.Origin(), Pictures: a.Pictures, Images: a.Images,
 		Reader: a.Reader, PDFPages: gen, PageFigures: pagefigures.New(a.Files, gen, a.Log), Jobs: a.Jobs, Hub: a.Hub,
 		Accent: func(ctx context.Context) string {

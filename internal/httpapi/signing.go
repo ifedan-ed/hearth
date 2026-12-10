@@ -107,6 +107,14 @@ type requestsOutput struct {
 	}
 }
 
+type draftOutput struct{ Body signing.SignDraft }
+
+type draftsOutput struct {
+	Body struct {
+		Drafts []signing.SignDraft `json:"drafts"`
+	}
+}
+
 type inboxOutput struct {
 	Body struct {
 		Items []signing.SigningInboxItem `json:"items"`
@@ -363,6 +371,42 @@ func (s *Server) registerSigning() {
 		Summary: "Delete a request that is no longer open"}, Member,
 		func(ctx context.Context, in *idParam) (*struct{}, error) {
 			return nil, s.signing.Delete(ctx, suser(principal(ctx)), in.ID)
+		})
+	// Drafts: requests being prepared (internal/signing drafts.go). A draft
+	// reaches nobody: sending is signing-request-create with its id.
+	register(s, huma.Operation{OperationID: "signing-drafts", Method: http.MethodGet, Path: "/signing/drafts", Tags: tags,
+		Summary: "Your unsent signing requests"}, Member,
+		func(ctx context.Context, _ *struct{}) (*draftsOutput, error) {
+			d, err := s.signing.Drafts(ctx, suser(principal(ctx)))
+			out := &draftsOutput{}
+			out.Body.Drafts = d
+			return out, err
+		})
+	register(s, huma.Operation{OperationID: "signing-draft-create", Method: http.MethodPost, Path: "/signing/drafts", Tags: tags,
+		Summary: "Save a signing request as a draft"}, Member,
+		func(ctx context.Context, in *struct{ Body signing.NewSignDraft }) (*draftOutput, error) {
+			d, err := s.signing.SaveDraft(ctx, suser(principal(ctx)), in.Body)
+			return &draftOutput{Body: d}, err
+		})
+	register(s, huma.Operation{OperationID: "signing-draft", Method: http.MethodGet, Path: "/signing/drafts/{id}", Tags: tags,
+		Summary: "A draft, as it was left"}, Member,
+		func(ctx context.Context, in *idParam) (*draftOutput, error) {
+			d, err := s.signing.Draft(ctx, suser(principal(ctx)), in.ID)
+			return &draftOutput{Body: d}, err
+		})
+	register(s, huma.Operation{OperationID: "signing-draft-update", Method: http.MethodPut, Path: "/signing/drafts/{id}", Tags: tags,
+		Summary: "Save a draft's changes"}, Member,
+		func(ctx context.Context, in *struct {
+			ID   int64 `path:"id"`
+			Body signing.DraftBody
+		}) (*draftOutput, error) {
+			d, err := s.signing.UpdateDraft(ctx, suser(principal(ctx)), in.ID, in.Body)
+			return &draftOutput{Body: d}, err
+		})
+	register(s, huma.Operation{OperationID: "signing-draft-delete", Method: http.MethodDelete, Path: "/signing/drafts/{id}", Tags: tags,
+		Summary: "Delete a draft"}, Member,
+		func(ctx context.Context, in *idParam) (*struct{}, error) {
+			return nil, s.signing.DeleteDraft(ctx, suser(principal(ctx)), in.ID)
 		})
 	register(s, huma.Operation{OperationID: "signing-inbox", Method: http.MethodGet, Path: "/signing/inbox", Tags: tags,
 		Summary: "Requests you are asked to sign"}, Browser,
