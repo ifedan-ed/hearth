@@ -33,7 +33,8 @@ type breakoutsSeatsBody struct {
 
 type breakoutsRelayOutput struct{ Body talk.BreakoutRelay }
 
-// The chat's call's inputs.
+// The chat's call's inputs (each with its path's fields: Huma reads no
+// parameters from an embedded struct).
 
 type chatBreakoutsInput struct {
 	Room int64 `path:"room"`
@@ -41,22 +42,26 @@ type chatBreakoutsInput struct {
 }
 
 type chatBreakoutsOpenInput struct {
-	chatBreakoutsInput
+	Room int64 `path:"room"`
+	Call int64 `path:"call"`
 	Body talk.BreakoutPlan
 }
 
 type chatBreakoutsSeatsInput struct {
-	chatBreakoutsInput
+	Room int64 `path:"room"`
+	Call int64 `path:"call"`
 	Body breakoutsSeatsBody
 }
 
 type chatBreakoutsTimerInput struct {
-	chatBreakoutsInput
+	Room int64 `path:"room"`
+	Call int64 `path:"call"`
 	Body breakoutsTimerBody
 }
 
 type chatBreakoutsJoinInput struct {
-	chatBreakoutsInput
+	Room int64 `path:"room"`
+	Call int64 `path:"call"`
 	Body breakoutsJoinBody
 }
 
@@ -69,42 +74,50 @@ type meetBreakoutsInput struct {
 }
 
 type meetBreakoutsOpenInput struct {
-	meetBreakoutsInput
+	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
+	Call  int64  `path:"call"`
+	TalkGuestAuth
 	Body talk.BreakoutPlan
 }
 
 type meetBreakoutsSeatsInput struct {
-	meetBreakoutsInput
+	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
+	Call  int64  `path:"call"`
+	TalkGuestAuth
 	Body breakoutsSeatsBody
 }
 
 type meetBreakoutsTimerInput struct {
-	meetBreakoutsInput
+	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
+	Call  int64  `path:"call"`
+	TalkGuestAuth
 	Body breakoutsTimerBody
 }
 
 type meetBreakoutsJoinInput struct {
-	meetBreakoutsInput
+	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
+	Call  int64  `path:"call"`
+	TalkGuestAuth
 	Body breakoutsJoinBody
 }
 
 func (s *Server) registerTalkBreakouts(need func() error) {
 	tags := []string{"Talk"}
-	chat := func(ctx context.Context, in *chatBreakoutsInput) (talk.CallSide, error) {
+	chat := func(ctx context.Context, room, call int64) (talk.CallSide, error) {
 		if err := need(); err != nil {
 			return talk.CallSide{}, err
 		}
-		return s.talk.ChatCallSide(ctx, talkPerson(principal(ctx)), talkRole(ctx), in.Room, in.Call)
+		return s.talk.ChatCallSide(ctx, talkPerson(principal(ctx)), talkRole(ctx), room, call)
 	}
-	meet := func(ctx context.Context, in *meetBreakoutsInput) (talk.CallSide, error) {
+	meet := func(ctx context.Context, token, guest string, call int64) (talk.CallSide, error) {
 		if err := need(); err != nil {
 			return talk.CallSide{}, err
 		}
-		v, err := s.meetVisitor(ctx, in.Token, in.Guest)
+		v, err := s.meetVisitor(ctx, token, guest)
 		if err != nil {
 			return talk.CallSide{}, err
 		}
-		return s.talk.MeetingCallSide(ctx, in.Token, v, in.Call)
+		return s.talk.MeetingCallSide(ctx, token, v, call)
 	}
 	chatPath := "/talk/rooms/{room}/calls/{call}/breakouts"
 	meetPath := "/talk/meet/{token}/calls/{call}/breakouts"
@@ -112,7 +125,7 @@ func (s *Server) registerTalkBreakouts(need func() error) {
 	register(s, huma.Operation{OperationID: "talk-breakouts", Method: http.MethodGet, Path: chatPath, Tags: tags,
 		Summary: "The call's breakout rooms: open or not, who is where, the timer"}, TalkRoom,
 		func(ctx context.Context, in *chatBreakoutsInput) (*breakoutsOutput, error) {
-			side, err := chat(ctx, in)
+			side, err := chat(ctx, in.Room, in.Call)
 			if err != nil {
 				return nil, err
 			}
@@ -122,7 +135,7 @@ func (s *Server) registerTalkBreakouts(need func() error) {
 	register(s, huma.Operation{OperationID: "talk-breakouts-open", Method: http.MethodPost, Path: chatPath, Tags: tags,
 		Summary: "Split the call into breakout rooms (the host): by hand or at random, with a timer"}, TalkRoom,
 		func(ctx context.Context, in *chatBreakoutsOpenInput) (*breakoutsOutput, error) {
-			side, err := chat(ctx, &in.chatBreakoutsInput)
+			side, err := chat(ctx, in.Room, in.Call)
 			if err != nil {
 				return nil, err
 			}
@@ -132,7 +145,7 @@ func (s *Server) registerTalkBreakouts(need func() error) {
 	register(s, huma.Operation{OperationID: "talk-breakouts-seats", Method: http.MethodPut, Path: chatPath + "/seats", Tags: tags,
 		Summary: "Place people in rooms while they are open (the host): late joiners, moves"}, TalkRoom,
 		func(ctx context.Context, in *chatBreakoutsSeatsInput) (*breakoutsOutput, error) {
-			side, err := chat(ctx, &in.chatBreakoutsInput)
+			side, err := chat(ctx, in.Room, in.Call)
 			if err != nil {
 				return nil, err
 			}
@@ -142,7 +155,7 @@ func (s *Server) registerTalkBreakouts(need func() error) {
 	register(s, huma.Operation{OperationID: "talk-breakouts-timer", Method: http.MethodPut, Path: chatPath + "/timer", Tags: tags,
 		Summary: "Set or clear the rooms' timer (the host)"}, TalkRoom,
 		func(ctx context.Context, in *chatBreakoutsTimerInput) (*breakoutsOutput, error) {
-			side, err := chat(ctx, &in.chatBreakoutsInput)
+			side, err := chat(ctx, in.Room, in.Call)
 			if err != nil {
 				return nil, err
 			}
@@ -152,7 +165,7 @@ func (s *Server) registerTalkBreakouts(need func() error) {
 	register(s, huma.Operation{OperationID: "talk-breakouts-close", Method: http.MethodPost, Path: chatPath + "/close", Tags: tags,
 		Summary: "Bring everyone back to the main room (the host)"}, TalkRoom,
 		func(ctx context.Context, in *chatBreakoutsInput) (*breakoutsOutput, error) {
-			side, err := chat(ctx, in)
+			side, err := chat(ctx, in.Room, in.Call)
 			if err != nil {
 				return nil, err
 			}
@@ -162,7 +175,7 @@ func (s *Server) registerTalkBreakouts(need func() error) {
 	register(s, huma.Operation{OperationID: "talk-breakouts-join", Method: http.MethodPost, Path: chatPath + "/join", Tags: tags,
 		Summary: "A token into one of the call's rooms: one's own, or any for a host"}, TalkRoom,
 		func(ctx context.Context, in *chatBreakoutsJoinInput) (*talkJoiningOutput, error) {
-			side, err := chat(ctx, &in.chatBreakoutsInput)
+			side, err := chat(ctx, in.Room, in.Call)
 			if err != nil {
 				return nil, err
 			}
@@ -172,7 +185,7 @@ func (s *Server) registerTalkBreakouts(need func() error) {
 	register(s, huma.Operation{OperationID: "talk-breakouts-relay", Method: http.MethodPost, Path: chatPath + "/relay", Tags: tags,
 		Summary: "A host's hidden, data-only tickets into every room, to broadcast"}, TalkRoom,
 		func(ctx context.Context, in *chatBreakoutsInput) (*breakoutsRelayOutput, error) {
-			side, err := chat(ctx, in)
+			side, err := chat(ctx, in.Room, in.Call)
 			if err != nil {
 				return nil, err
 			}
@@ -185,7 +198,7 @@ func (s *Server) registerTalkBreakouts(need func() error) {
 	register(s, huma.Operation{OperationID: "talk-meeting-breakouts", Method: http.MethodGet, Path: meetPath, Tags: tags,
 		Summary: "The meeting call's breakout rooms"}, Public,
 		func(ctx context.Context, in *meetBreakoutsInput) (*breakoutsOutput, error) {
-			side, err := meet(ctx, in)
+			side, err := meet(ctx, in.Token, in.Guest, in.Call)
 			if err != nil {
 				return nil, err
 			}
@@ -195,7 +208,7 @@ func (s *Server) registerTalkBreakouts(need func() error) {
 	register(s, huma.Operation{OperationID: "talk-meeting-breakouts-open", Method: http.MethodPost, Path: meetPath, Tags: tags,
 		Summary: "Split the meeting's call into breakout rooms (a host)"}, Public,
 		func(ctx context.Context, in *meetBreakoutsOpenInput) (*breakoutsOutput, error) {
-			side, err := meet(ctx, &in.meetBreakoutsInput)
+			side, err := meet(ctx, in.Token, in.Guest, in.Call)
 			if err != nil {
 				return nil, err
 			}
@@ -205,7 +218,7 @@ func (s *Server) registerTalkBreakouts(need func() error) {
 	register(s, huma.Operation{OperationID: "talk-meeting-breakouts-seats", Method: http.MethodPut, Path: meetPath + "/seats", Tags: tags,
 		Summary: "Place people in the meeting's rooms (a host)"}, Public,
 		func(ctx context.Context, in *meetBreakoutsSeatsInput) (*breakoutsOutput, error) {
-			side, err := meet(ctx, &in.meetBreakoutsInput)
+			side, err := meet(ctx, in.Token, in.Guest, in.Call)
 			if err != nil {
 				return nil, err
 			}
@@ -215,7 +228,7 @@ func (s *Server) registerTalkBreakouts(need func() error) {
 	register(s, huma.Operation{OperationID: "talk-meeting-breakouts-timer", Method: http.MethodPut, Path: meetPath + "/timer", Tags: tags,
 		Summary: "Set or clear the meeting's rooms' timer (a host)"}, Public,
 		func(ctx context.Context, in *meetBreakoutsTimerInput) (*breakoutsOutput, error) {
-			side, err := meet(ctx, &in.meetBreakoutsInput)
+			side, err := meet(ctx, in.Token, in.Guest, in.Call)
 			if err != nil {
 				return nil, err
 			}
@@ -225,7 +238,7 @@ func (s *Server) registerTalkBreakouts(need func() error) {
 	register(s, huma.Operation{OperationID: "talk-meeting-breakouts-close", Method: http.MethodPost, Path: meetPath + "/close", Tags: tags,
 		Summary: "Bring everyone in the meeting back to the main room (a host)"}, Public,
 		func(ctx context.Context, in *meetBreakoutsInput) (*breakoutsOutput, error) {
-			side, err := meet(ctx, in)
+			side, err := meet(ctx, in.Token, in.Guest, in.Call)
 			if err != nil {
 				return nil, err
 			}
@@ -235,7 +248,7 @@ func (s *Server) registerTalkBreakouts(need func() error) {
 	register(s, huma.Operation{OperationID: "talk-meeting-breakouts-join", Method: http.MethodPost, Path: meetPath + "/join", Tags: tags,
 		Summary: "A token into one of the meeting call's rooms"}, Public,
 		func(ctx context.Context, in *meetBreakoutsJoinInput) (*talkJoiningOutput, error) {
-			side, err := meet(ctx, &in.meetBreakoutsInput)
+			side, err := meet(ctx, in.Token, in.Guest, in.Call)
 			if err != nil {
 				return nil, err
 			}
@@ -245,7 +258,7 @@ func (s *Server) registerTalkBreakouts(need func() error) {
 	register(s, huma.Operation{OperationID: "talk-meeting-breakouts-relay", Method: http.MethodPost, Path: meetPath + "/relay", Tags: tags,
 		Summary: "A host's tickets into every room of the meeting's call, to broadcast"}, Public,
 		func(ctx context.Context, in *meetBreakoutsInput) (*breakoutsRelayOutput, error) {
-			side, err := meet(ctx, in)
+			side, err := meet(ctx, in.Token, in.Guest, in.Call)
 			if err != nil {
 				return nil, err
 			}
