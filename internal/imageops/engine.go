@@ -206,6 +206,7 @@ type report struct {
 		Height  int    `json:"height"`
 		Bytes   int64  `json:"bytes"`
 		Quality int    `json:"quality"`
+		Frames  int    `json:"frames"`
 	} `json:"output"`
 	Sandbox string `json:"sandbox"`
 	Timing  Timing `json:"timing"`

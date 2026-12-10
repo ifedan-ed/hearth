@@ -10,7 +10,7 @@
 #   pdftext   scripts/build-pdf-text.sh         web/src/screens/pdf/textedit/pkg
 #   crypt     scripts/build-crypt.sh            web/src/crypt/pkg
 #   onenote   scripts/build-onenote.sh          internal/notes/importer/onenote/wasm
-#   image     scripts/build-image-engine.sh     imageops/bin
+#   image     scripts/build-image-engine.sh     imageops/bin (with the image's static ffmpeg)
 #   ocr       scripts/build-ocr-helper.sh       ocr/bin
 #
 # The key is a hash of everything the build reads: the part's own folder,
@@ -40,7 +40,7 @@ crypt) srcs=(crypt scripts/build-crypt.sh) out=web/src/crypt/pkg script=scripts/
 onenote) srcs=(onenote scripts/build-onenote.sh) out=internal/notes/importer/onenote/wasm script=scripts/build-onenote.sh
   text() { stages onenote onenote-out; } ;;
 image) srcs=(imageops scripts/build-image-engine.sh) out=imageops/bin script=scripts/build-image-engine.sh
-  text() { stages imageops imageops-out; } ;;
+  text() { stages imageops imageops-out; stages ffmpeg ffmpeg-out; } ;;
 ocr) srcs=(ocr scripts/build-ocr-helper.sh) out=ocr/bin script=scripts/build-ocr-helper.sh
   text() { stages ocr ocr-out; } ;;
 *) echo "engines.sh: no engine $name" >&2; exit 2 ;;

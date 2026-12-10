@@ -2730,6 +2730,18 @@ type TalkScheduled struct {
 	UpdatedAt time.Time
 }
 
+type TalkSetSticker struct {
+	ID       int64
+	SetID    int64
+	Pos      int32
+	Emoji    string
+	Width    int32
+	Height   int32
+	Animated bool
+	Data     []byte
+	Thumb    []byte
+}
+
 type TalkSetting struct {
 	One       bool
 	Gifs      bool
@@ -2747,10 +2759,27 @@ type TalkSticker struct {
 	CreatedAt time.Time
 }
 
+type TalkStickerInstall struct {
+	UserID int64
+	SetID  int64
+	Pos    int32
+}
+
 type TalkStickerPack struct {
 	ID        int64
 	Name      string
 	CreatedBy *int64
+	CreatedAt time.Time
+}
+
+type TalkStickerSet struct {
+	ID        int64
+	Name      string
+	Title     string
+	State     string
+	Error     string
+	Total     int32
+	AddedBy   *int64
 	CreatedAt time.Time
 }
 

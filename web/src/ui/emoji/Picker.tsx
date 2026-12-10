@@ -38,6 +38,11 @@ function all() {
   return parsed
 }
 
+// emojiNamed gives the emoji whose names hold the words, for a search
+// elsewhere that is typed in letters (Talk's stickers are filed by
+// emoji).
+export const emojiNamed = (words: string) => all().flatMap((g) => g.items.filter((i) => i.name.includes(words)).map((i) => i.e))
+
 const RECENT = 'hearth-emoji-recent'
 const RECENT_MAX = 24
 

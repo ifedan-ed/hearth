@@ -1,7 +1,8 @@
 // Administration, Talk: GIPHY's GIFs and stickers in the picker (a
 // switch that needs GIPHY_API_KEY on the server), the sticker packs
-// everyone can send from (internal/talk media.go) and the bots
-// (bots/AdminBots.tsx, its own chunk).
+// everyone can send from (internal/talk media.go), the packs people
+// brought in from Telegram (AdminSets.tsx) and the bots
+// (bots/AdminBots.tsx), each of the last two its own chunk.
 import { lazy, Suspense, useRef, useState } from 'react'
 import { api, csrfToken, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
@@ -13,6 +14,7 @@ import './admin.css'
 type Media = Schemas['TalkMedia']
 
 const AdminBots = lazy(() => import('./bots/AdminBots'))
+const AdminSets = lazy(() => import('./AdminSets'))
 
 // upload sends one sticker with its size as this browser measures it.
 async function upload(pack: number, f: File) {
@@ -85,6 +87,7 @@ export default function TalkAdmin() {
           </div>
         </section>
       ))}
+      <Suspense fallback={<Loading />}><AdminSets /></Suspense>
       <Suspense fallback={<Loading />}><AdminBots /></Suspense>
     </div>
   )

@@ -1082,6 +1082,23 @@ A GIPHY API key for GIFs and stickers in Talk. Without it the switch in
 Administration stays off. The browser searches GIPHY directly, as GIPHY
 requires, so the key is given to signed-in browsers.
 
+### TELEGRAM_BOT_TOKEN
+
+Default: empty (no sticker packs from Telegram).
+
+A Telegram bot's token, from @BotFather in Telegram. With it people can
+add sticker packs from Telegram in Talk: the server reads a pack through
+Telegram's Bot API and keeps its own converted copy. Without it no
+import is offered. Only the server uses the token; it is never given to
+a browser or an app. See [Sticker packs from Telegram](calls.md#sticker-packs-from-telegram).
+
+### TELEGRAM_API_URL
+
+Default: `https://api.telegram.org`
+
+The Bot API server Hearth asks. Change it only when you run a Bot API
+server of your own.
+
 ## Passwords
 
 See [Passwords](passwords.md).

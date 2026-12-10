@@ -7,3 +7,6 @@
 .talk-admin-sticker img { width: 100%; height: 100%; object-fit: contain; }
 .talk-admin-sticker .icon-btn { position: absolute; top: -8px; right: -8px; background: var(--surface-raised); border: 1px solid var(--border-dark); border-radius: 50%; }
 .talk-details-h { margin: 8px 0 0; font-size: var(--font-size-200); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+/* A pack from Telegram: its title over its facts (AdminSets.tsx). */
+.talk-admin-set { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.talk-admin-set .muted { font-size: var(--font-size-200); overflow-wrap: anywhere; }

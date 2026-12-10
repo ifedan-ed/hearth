@@ -201,6 +201,7 @@ All outside the chart, referenced by address. The default egress ports
 | Error tracker (Sentry protocol) | `ERROR_REPORTS_ENVIRONMENT` | `ERROR_REPORTS_SERVER_DSN`, `ERROR_REPORTS_WEB_DSN` (env) | 443 | |
 | The PDF timestamp authority | `PDF_TSA_URL` | | 80 | |
 | GIPHY | | `GIPHY_API_KEY` (env) | 443 | Talk's GIFs |
+| Telegram's Bot API | `TELEGRAM_API_URL` | `TELEGRAM_BOT_TOKEN` (env) | 443 | Talk's sticker packs, from the jobs pods |
 
 ## Known limitations
 

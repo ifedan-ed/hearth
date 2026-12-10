@@ -30,6 +30,8 @@ import (
 	"hearth/internal/imageops"
 	"hearth/internal/push"
 	"hearth/internal/secretbox"
+	"hearth/internal/stickers"
+	"hearth/internal/telegram"
 )
 
 // Deps is what the service is built on.
@@ -51,6 +53,13 @@ type Deps struct {
 	// Images is the picture engine, which alone decodes a conversation's
 	// picture and makes it small (nil: pictures cannot be set).
 	Images *imageops.Engine
+	// Telegram reads sticker packs from Telegram's Bot API with the
+	// admin's bot token (stickersets.go); nil: no token, so no pack the
+	// server does not have can be added.
+	Telegram *telegram.Client
+	// Stickers converts a pack's files to WebP (internal/stickers); nil
+	// without the picture engine.
+	Stickers *stickers.Converter
 	// Xkcd is where xkcd's comics come from (zero: xkcd.com; tests set a
 	// stand-in).
 	Xkcd XkcdSite
