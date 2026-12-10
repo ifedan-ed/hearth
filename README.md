@@ -2773,6 +2773,11 @@ other desktop and phone sync apps keep using WebDAV as above.
 
 - Discovery: `GET /api/v1/sync/hello` gives the instance's id, the
   contract versions and features spoken, and the limits.
+- Many small files in one request, each way (feature `batch`): a first
+  sync of a folder of thousands of small files sends and reads them in
+  batches of up to 256 files or 8 MB. Each file is still written, checked
+  and answered on its own; clients built before the feature go on with
+  one request a file.
 - Connecting a device: the client asks for a grant and opens the browser
   at Hearth's Connect a device page; you sign in as always (with your
   second factor or passkey), see the device's name and where its request

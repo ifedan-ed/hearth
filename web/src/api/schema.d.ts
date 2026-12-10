@@ -13246,6 +13246,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sync/batch/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read many small files whole in one answer, each of the version its etag names */
+        post: operations["sync-batch-content"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/batch/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create or replace many small files in one request, each as its own write */
+        post: operations["sync-batch-upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sync/blocks/uploads": {
         parameters: {
             query?: never;
@@ -19730,6 +19764,10 @@ export interface components {
             from: string;
             to: string;
         };
+        Item1: {
+            etag: string;
+            id: string;
+        };
         ItemCreateInputBody: {
             data: {
                 [key: string]: unknown;
@@ -24335,6 +24373,23 @@ export interface components {
                 [key: string]: string;
             };
         };
+        SyncBatchReadInputBody: {
+            files: components["schemas"]["Item1"][];
+        };
+        SyncBatchResult: {
+            code?: string;
+            details?: unknown;
+            entry?: components["schemas"]["SyncEntry"];
+            errors?: components["schemas"]["FieldError"][];
+            message?: string;
+            /** Format: int64 */
+            retryAfter?: number;
+            /** Format: int64 */
+            status: number;
+        };
+        SyncBatchUploadOutputBody: {
+            results: components["schemas"]["SyncBatchResult"][];
+        };
         SyncBlockChunk: {
             hash: string;
             /** Format: int64 */
@@ -24507,6 +24562,10 @@ export interface components {
             time: number;
         };
         SyncLimits: {
+            /** Format: int64 */
+            batchBytesMax: number;
+            /** Format: int64 */
+            batchFilesMax: number;
             blocksChunker: string;
             /** Format: int64 */
             blocksChunksMax: number;
@@ -57064,6 +57123,71 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "sync-batch-content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncBatchReadInputBody"];
+            };
+        };
+        responses: {
+            /** @description The files, framed: a line of JSON and the bytes of each, then the end line */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.hearth.batch": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "sync-batch-upload": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The epochs of the storages this change was planned on, as last applied (feature epoch-writes) */
+                "X-Hearth-Epoch"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncBatchUploadOutputBody"];
+                };
             };
             /** @description Error */
             default: {
