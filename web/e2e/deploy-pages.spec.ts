@@ -14,6 +14,12 @@
 //   opened before goes on to open that part with the earlier build's
 //   file, which the server kept (WEB_ASSETS_DIR), with no load of the
 //   page; its next move to another screen brings the new build.
+// - The server away altogether (stopped, nothing answering at its
+//   address) when a part is asked for: the page stays the app's (its
+//   header, the screen waiting), asks for its address until the server
+//   is back, and loads itself then, once (lib/stale.ts, whenBack). It
+//   used to load itself at once: Chrome left for its own error page, and
+//   Safari stayed on a page that took itself for loading ever after.
 //
 // At desktop and phone width and on an iPhone (WebKit). The part is
 // Files' Compress dialog: a chunk of its own, fetched when first opened.
@@ -22,7 +28,7 @@ import { cpSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, renameSync, 
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Request } from '@playwright/test'
 import { api, makeUser, openApp, password, signIn, signedIn, unique } from './helpers'
 
 const repo = (path: string) => fileURLToPath(new URL('../../' + path, import.meta.url))
@@ -50,6 +56,37 @@ function countLoads(page: Page) {
   const seen: string[] = []
   page.on('request', (r) => { if (r.isNavigationRequest() && r.frame() === page.mainFrame()) seen.push(new URL(r.url()).search) })
   return seen
+}
+
+// codeInFlight counts the page's requests for the app's code that have
+// not ended yet. Started before the page is opened.
+function codeInFlight(page: Page) {
+  const open = new Set<Request>()
+  const done = (r: Request) => { open.delete(r) }
+  page.on('request', (r) => { if (r.url().includes('/assets/')) open.add(r) })
+  page.on('requestfinished', done)
+  page.on('requestfailed', done)
+  return () => open.size
+}
+
+// settled waits until the page has fetched what it fetches ahead of use
+// once it is idle (lib/idle.ts: the header's menus, Files' details
+// sections; in Safari's engine 1.2 s after the load). A test that stops
+// the server sooner stops it under those fetches, which is another case
+// than a page that was open before (on the iPhone the third test here
+// failed so since before 2026-12-09: the launcher's code was asked for
+// in the second the server was away).
+async function settled(page: Page, inFlight: () => number) {
+  // The page's own idle work was asked for before this, so runs before it.
+  await page.evaluate(() => new Promise<void>((done) => {
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(() => done(), { timeout: 5000 })
+    else setTimeout(done, 1300)
+  }))
+  await expect.poll(async () => {
+    if (inFlight() > 0) return false
+    await page.waitForTimeout(300)
+    return inFlight() === 0
+  }, { timeout: 30_000 }).toBe(true)
 }
 
 test('a part refused while the server restarts opens after one load of the page', async ({ page, baseURL }, info) => {
@@ -177,6 +214,21 @@ function renamed(from: string, to: string): { was: string; now: string } {
   return { was, now }
 }
 
+// openFiles signs who in at a Hearth started here and opens Files, with
+// everything the page fetches by itself fetched.
+async function openFiles(page: Page, site: string, who: string) {
+  await page.goto(site + '/')
+  await page.getByLabel('Username or email').fill(who)
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await signedIn(page)
+  const inFlight = codeInFlight(page)
+  await page.goto(site + '/files')
+  await expect(row(page, 'Docs')).toBeVisible()
+  await settled(page, inFlight)
+}
+
 test('a page opened before a deploy opens a part with the earlier build\'s file', async ({ page, baseURL }, info) => {
   test.skip(!!process.env.E2E_BASE_URL, 'needs the test server\'s own folder')
   test.setTimeout(180_000)
@@ -194,14 +246,7 @@ test('a page opened before a deploy opens a part with the earlier build\'s file'
   const site = `http://localhost:${port}`
   let server = await start(port, first, assets)
   try {
-    await page.goto(site + '/')
-    await page.getByLabel('Username or email').fill(who)
-    await page.getByRole('button', { name: 'Next', exact: true }).click()
-    await page.getByLabel('Password', { exact: true }).fill(password)
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-    await signedIn(page)
-    await page.goto(site + '/files')
-    await expect(row(page, 'Docs')).toBeVisible()
+    await openFiles(page, site, who)
     const build = () => page.evaluate(() => document.getElementById('boot')!.dataset.build)
     const before = await build()
     expect(before).toMatch(/^[0-9a-f]{12}$/)
@@ -233,6 +278,51 @@ test('a page opened before a deploy opens a part with the earlier build\'s file'
     await expect(page).toHaveURL(site + '/tasks')
     await expect.poll(build).not.toBe(before)
     expect(loads.length).toBe(1)
+  } finally {
+    await stop(server)
+    rmSync(work, { recursive: true, force: true })
+  }
+})
+
+test('a part asked for while the server is away opens once it is back, after one load of the page', async ({ page, baseURL }, info) => {
+  test.skip(!!process.env.E2E_BASE_URL, 'needs the test server\'s own folder')
+  test.setTimeout(180_000)
+  const who = unique(info, 'dpa')
+  await person(baseURL!, who)
+
+  const work = mkdtempSync(join(serverFolder(), 'away-'))
+  const assets = join(work, 'web-assets')
+  mkdirSync(assets)
+  const build = join(work, 'build')
+  cpSync(repo('internal/web/dist'), build, { recursive: true })
+  const port = await freePort()
+  const site = `http://localhost:${port}`
+  let server = await start(port, build, assets)
+  try {
+    await openFiles(page, site, who)
+    const loads = countLoads(page)
+
+    // The server goes away, and the person asks for the part.
+    await stop(server)
+    await compress(page, 'Docs')
+    // Nothing answers at the address: the page is not loaded from it. It
+    // stays the app's own, under its header (the screen waits for the
+    // part), with neither the browser's error page nor the failure's
+    // message, while it asks (twice by now).
+    await page.waitForTimeout(2500)
+    expect(loads, 'no load while the server is away').toEqual([])
+    await expect(page.getByRole('banner').getByRole('button', { name: 'Apps', exact: true })).toBeVisible()
+    await expect(page.getByText(FAILED)).toHaveCount(0)
+
+    // Back: one load, marked, and the part opens.
+    server = await start(port, build, assets)
+    await expect.poll(() => loads, { timeout: 60_000 }).toEqual(['?_fresh=1'])
+    await expect(row(page, 'Docs')).toBeVisible()
+    await expect(page).toHaveURL(site + '/files')
+    await compress(page, 'Docs')
+    await expect(page.getByRole('dialog', { name: 'Compress' }).getByLabel('Name')).toHaveValue('Docs.zip')
+    await expect(page.getByText(FAILED)).toHaveCount(0)
+    expect(loads).toEqual(['?_fresh=1'])
   } finally {
     await stop(server)
     rmSync(work, { recursive: true, force: true })

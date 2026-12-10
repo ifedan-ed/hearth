@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -190,8 +191,10 @@ func TestCopilotBooks(t *testing.T) {
 // TestCopilotBookNotIndexed: PDFs the index has not read (indexing off
 // here) are read from the file: every page of a book of at most 50
 // pages; a few seconds' worth of a longer one, the result saying which
-// pages were searched and that searching again reaches no further. Pages
-// are read from the file.
+// pages were searched and that searching again reaches no further (how
+// far those seconds reach is the machine's: either all of the book, said
+// as such with the word found, or a part, said as a part; books'
+// TestScanning holds the rule itself). Pages are read from the file.
 func TestCopilotBookNotIndexed(t *testing.T) {
 	e, _ := booksEnv(t)
 	ctx := context.Background()
@@ -216,9 +219,28 @@ func TestCopilotBookNotIndexed(t *testing.T) {
 	_, got = e.toolTurn(dan, 0, "find_in_book", map[string]any{"path": "/Long.pdf", "query": "axolotl"})
 	took := time.Since(t0)
 	t.Logf("a 4,500-page book not indexed, searched in %v", took)
-	if !strings.Contains(got, "(PDF, 4 500 pages, /Long.pdf)") || !strings.Contains(got, "Searched: pages 1 to ") || !strings.Contains(got, "(read from the file now). Not searched: pages ") ||
-		!strings.Contains(got, "to 4 500. This book is not fully indexed") || !strings.Contains(got, "searching it again reaches no further") || strings.Contains(got, "page 4400") {
+	if !strings.Contains(got, "(PDF, 4 500 pages, /Long.pdf)") {
 		t.Fatalf("long:\n%s", got)
+	}
+	if strings.Contains(got, "Searched: every page: pages 1 to 4 500 (read from the file now).") {
+		// A machine that reads all 4,500 of these light pages within the
+		// search's few seconds (GitHub's runners did in 3.07 s on
+		// 2026-12-09, and the test failed for wanting them slower): then
+		// every page was searched, and the word on page 4,400 is found.
+		if !strings.Contains(got, "] page 4400: ") || strings.Contains(got, "Not searched") {
+			t.Fatalf("long, read whole:\n%s", got)
+		}
+	} else {
+		// A part: said as a part, and the word found only if the read got
+		// as far as its page.
+		m := regexp.MustCompile(`Searched: pages 1 to ([0-9 ]+) \(read from the file now\)\. Not searched: pages `).FindStringSubmatch(got)
+		if m == nil || !strings.Contains(got, "to 4 500. This book is not fully indexed") || !strings.Contains(got, "searching it again reaches no further") {
+			t.Fatalf("long, read in part:\n%s", got)
+		}
+		reached, err := strconv.Atoi(strings.ReplaceAll(m[1], " ", ""))
+		if err != nil || reached < 1 || reached >= 4500 || strings.Contains(got, "] page 4400: ") != (reached >= 4400) {
+			t.Fatalf("long, read to page %d (%v):\n%s", reached, err, got)
+		}
 	}
 	if _, got = e.toolTurn(dan, tr.chat(), "read_pages", map[string]any{"path": "/Long.pdf", "from": 4400, "to": 4400}); !strings.Contains(got, "axolotl") {
 		t.Fatalf("read_pages from the file:\n%s", got)
