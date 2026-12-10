@@ -168,6 +168,9 @@ type Server struct {
 	// of requests never see those calls unless the test sets its own.
 	// New sets the package's Titles; nil: Script answers them too.
 	Titles func(Request) (Reply, bool)
+	// Delay is the pause between streamed pieces (0 in Go tests; the
+	// browser tests use a little, so streaming can be seen).
+	Delay time.Duration
 
 	// Embed answers /v1/embeddings when set (the evaluation forwards to
 	// the real LiteLLM's embedding model this way); nil: the stand-in's
@@ -177,11 +180,8 @@ type Server struct {
 	// ones Embed answers for.
 	ExtraModels map[string]string
 
-	mu       sync.Mutex
-	requests []Request
-	// delay is the pause between streamed pieces (SetDelay), held under
-	// mu: answers stream while a test changes it.
-	delay      time.Duration
+	mu         sync.Mutex
+	requests   []Request
 	embedCalls int
 	images     []ImageCall
 }
@@ -203,25 +203,6 @@ func (s *Server) ImageCalls() []ImageCall {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]ImageCall(nil), s.images...)
-}
-
-// SetDelay sets the pause between streamed pieces (0, the default, in
-// Go tests; the browser tests' stand-in uses a little, so streaming can
-// be seen). A test may change it while answers stream: the Copilot names
-// a chat in the background after each turn, so a title call can still be
-// streaming when the test's next step slows the stand-in down (a plain
-// field here was a data race the race detector caught).
-func (s *Server) SetDelay(d time.Duration) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.delay = d
-}
-
-// pace is the pause between streamed pieces now.
-func (s *Server) pace() time.Duration {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.delay
 }
 
 // New is a stand-in with the Copilot script.
@@ -448,9 +429,9 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, rep Reply) {
 		if f != nil {
 			f.Flush()
 		}
-		if d := s.pace(); d > 0 {
+		if s.Delay > 0 {
 			select {
-			case <-time.After(d):
+			case <-time.After(s.Delay):
 			case <-r.Context().Done():
 			}
 		}

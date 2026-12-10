@@ -966,23 +966,11 @@ func (s *Service) store(bg context.Context, tn turn, calls []storedCall, results
 			continue
 		}
 		if _, err := s.q.AddCopilotMessage(bg, store.AddCopilotMessageParams{ChatID: tn.chatID, RunID: &tn.run, Role: "tool", Content: r.Text, ToolCalls: []byte("[]"),
-			ToolCallID: calls[i].ID, ToolName: calls[i].Name, Note: r.Note, View: r.View, Pictures: r.Pictures, PagePictures: pageRefs(r.PagePictures)}); err != nil {
+			ToolCallID: calls[i].ID, ToolName: calls[i].Name, Note: r.Note, View: r.View, Pictures: r.Pictures}); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// pageRefs are a result's pictures on PDF pages as stored (nil: none).
-func pageRefs(ps []tool.PagePicture) []string {
-	if len(ps) == 0 {
-		return nil
-	}
-	out := make([]string, len(ps))
-	for i, p := range ps {
-		out[i] = p.Ref()
-	}
-	return out
 }
 
 func nonZero(n int64) *int64 {

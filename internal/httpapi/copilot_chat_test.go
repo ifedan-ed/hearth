@@ -237,7 +237,7 @@ func TestCopilotStopFromAnotherTab(t *testing.T) {
 	tab2 := e.client()
 	must(t, tab2.signin("alice", pw), 200)
 	chat := al.question(map[string]any{"chat": 0, "text": "short"}).chat()
-	e.llm.SetDelay(20 * time.Millisecond)
+	e.llm.Delay = 20 * time.Millisecond
 
 	done := make(chan turn, 1)
 	go func() { done <- al.question(map[string]any{"chat": chat, "text": "write a lot"}) }()
@@ -908,7 +908,7 @@ func TestCopilotTurnOutlivesTheDevice(t *testing.T) {
 	e.llm.Script = func(llmtest.Request) llmtest.Reply { return llmtest.Reply{Text: words} }
 	al, _ := e.person("alice")
 	chat := al.question(map[string]any{"chat": 0, "text": "short"}).chat()
-	e.llm.SetDelay(10 * time.Millisecond)
+	e.llm.Delay = 10 * time.Millisecond
 
 	al.sendAndLeave(map[string]any{"chat": chat, "text": "write a lot"}, `"type":"text"`)
 
@@ -978,7 +978,7 @@ func TestCopilotToolsRunAfterTheDeviceLeft(t *testing.T) {
 		return llmtest.Reply{Calls: []llmtest.Call{{Name: "search_files", Args: map[string]any{"query": "report"}}}}
 	}
 	chat := al.question(map[string]any{"chat": 0, "text": "Hello"}).chat()
-	e.llm.SetDelay(20 * time.Millisecond)
+	e.llm.Delay = 20 * time.Millisecond
 	al.sendAndLeave(map[string]any{"chat": chat, "text": "What does my report say?"}, `"type":"step"`)
 
 	var state string

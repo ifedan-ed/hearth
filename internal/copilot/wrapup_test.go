@@ -327,7 +327,7 @@ func TestContinueAfterAStop(t *testing.T) {
 	e.stand.Script = func(r llmtest.Request) llmtest.Reply {
 		return llmtest.Reply{Text: strings.Repeat("word ", 300)}
 	}
-	e.stand.SetDelay(5 * time.Millisecond)
+	e.stand.Delay = 5 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	var got told
 	var once sync.Once

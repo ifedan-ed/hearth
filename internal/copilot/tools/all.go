@@ -24,7 +24,6 @@ import (
 	"hearth/internal/copilot/tools/mail"
 	"hearth/internal/copilot/tools/memory"
 	"hearth/internal/copilot/tools/notes"
-	"hearth/internal/copilot/tools/pagepics"
 	"hearth/internal/copilot/tools/pages"
 	"hearth/internal/copilot/tools/pdf"
 	"hearth/internal/copilot/tools/pictures"
@@ -42,7 +41,6 @@ import (
 	"hearth/internal/mailapp"
 	"hearth/internal/ncbi"
 	notesvc "hearth/internal/notes"
-	"hearth/internal/pagefigures"
 	"hearth/internal/pdfops"
 	picsvc "hearth/internal/pictures"
 	pimsvc "hearth/internal/pim"
@@ -105,10 +103,6 @@ type Deps struct {
 	// the book tools; nil Reader leaves them out.
 	Reader   *reader.Service
 	PDFPages books.PDF
-	// PageFigures are the pictures on PDF pages, shown to a model that
-	// sees pictures beside the pages read_pages reads (pagepics); nil
-	// leaves them out.
-	PageFigures *pagefigures.Service
 	// Memory keeps the Copilot's memory of each person (update_memory);
 	// nil leaves it out.
 	Memory memory.Store
@@ -124,10 +118,6 @@ type Deps struct {
 // registry knows which of the person's areas its tools can reach and
 // refuses a tool that does not say how it stands to each (tool.Areas).
 func All(d Deps) []tool.Module {
-	pics := pagepics.Deps{Figures: d.PageFigures, Log: d.Log}
-	if d.LLM != nil {
-		pics.Sees = d.LLM
-	}
 	fd := files.Deps{Files: d.Files, Extract: d.Extract, Sharing: files.Sharing{Shares: d.Shares, Users: d.Users}, Log: d.Log}
 	md := mail.Deps{Mail: d.Mail, Files: d.Files}
 	pd := pim.Deps{PIM: d.PIM, Sched: d.Sched}
@@ -154,7 +144,7 @@ func All(d Deps) []tool.Module {
 		mod(pictures.Pictures(gd), gd),
 		mod(pictures.Figures(gd), gd),
 		with(presentations.Module, presentations.Deps{Files: d.Files, Extract: d.Extract}),
-		with(books.Module, books.Deps{Files: d.Files, Reader: d.Reader, Index: d.Index, PDF: d.PDFPages, Pictures: pics}),
+		with(books.Module, books.Deps{Files: d.Files, Reader: d.Reader, Index: d.Index, PDF: d.PDFPages}),
 		with(pages.Module, pages.Deps{Files: d.Files}),
 		with(memory.Module, memory.Deps{Store: d.Memory}),
 	}
@@ -185,12 +175,10 @@ var Reaches = map[reflect.Type][]string{
 	// the service counts for Files alone.
 	reflect.TypeFor[*filesvc.Service](): {tool.AreaFiles},
 	// Pictures and the reader read files as the person.
-	reflect.TypeFor[*picsvc.Service](): {tool.AreaFiles},
-	reflect.TypeFor[*reader.Service](): {tool.AreaFiles},
-	reflect.TypeFor[books.PDF]():       {tool.AreaFiles},
-	// Pages' pictures are read from files, as the person.
-	reflect.TypeFor[*pagefigures.Service](): {tool.AreaFiles},
-	reflect.TypeFor[*notesvc.Service]():     {tool.AreaNotes},
+	reflect.TypeFor[*picsvc.Service]():  {tool.AreaFiles},
+	reflect.TypeFor[*reader.Service]():  {tool.AreaFiles},
+	reflect.TypeFor[books.PDF]():        {tool.AreaFiles},
+	reflect.TypeFor[*notesvc.Service](): {tool.AreaNotes},
 	// Mail knows the person's contacts too (who is a stranger among a
 	// message's recipients), and reads and writes their files (a file
 	// attached from Files, an attachment saved into Files) through a
@@ -228,7 +216,6 @@ var Reaches = map[reflect.Type][]string{
 	reflect.TypeFor[*docpdf.Service]():    nil,
 	reflect.TypeFor[*imageops.Engine]():   nil,
 	reflect.TypeFor[*llm.Client]():        nil,
-	reflect.TypeFor[pagepics.Sees]():      nil,
 	reflect.TypeFor[*webread.Reader]():    nil,
 	reflect.TypeFor[*ncbi.Service]():      nil,
 	reflect.TypeFor[*preprints.Client]():  nil,

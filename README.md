@@ -1634,9 +1634,6 @@ may use it: set up, switched on in Administration, and not for guests.
   indexed is searched only in part (all of a short one), and the
   Copilot says which pages it searched. Each passage is cited by its
   page or chapter and opens there. EPUB books are read the same way.
-- Pictures in books and PDFs: with a model that sees pictures, the
-  Copilot also looks at the pictures on the pages it reads, each with the
-  caption next to it.
 - Actions are proposed, never done unasked: a draft in your Drafts folder,
   an event, a task, a new text file of any kind (Markdown, HTML, CSS,
   code in any language, CSV, JSON, SVG, LaTeX), a folder's files read for
@@ -1976,10 +1973,14 @@ Verify).
   you and your own PDFs with an empty signature field or a place to sign;
   PDFs in Files' lists carry a small Sign or Fill mark.
 - Requests start with their fields placed where the document has places
-  to sign, date, initial or name: given to the signers when the layout
-  names as many parties ("Tenant", "Landlord") or signature blocks as
-  there are signers, otherwise left for you to assign. Every field can be
-  moved, resized, given to another signer or removed before sending.
+  to sign, date, initial or name, and at its own empty signature fields:
+  given to the signers when the layout names as many parties ("Tenant",
+  "Landlord") or signature blocks as there are signers, a table of
+  signatures (an author list) one row to each signer in order, otherwise
+  unassigned. Each field shows its signer's name in their colour; a
+  click gives it to a signer from a menu. Fields can be placed by hand,
+  moved (never over another), resized or removed. Send waits until every
+  signer has a signature field and says who still needs one.
 - Dynamic XFA forms are not signed: signing would blank their pages for
   most viewers.
 - Sign a PDF yourself: click where the signature goes and sign, either as

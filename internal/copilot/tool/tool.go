@@ -32,7 +32,6 @@ import (
 	"io"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -350,39 +349,6 @@ type Result struct {
 	// sent, so no picture data is kept in the chat; a model that does not
 	// see pictures never gets them.
 	Pictures []int64
-	// PagePictures are pictures on a PDF's pages shown to the model after
-	// the step's results (read_pages, read_file on a PDF): stored as
-	// references with the result and prepared again (from what
-	// internal/pagefigures keeps) each time the branch is sent, as the
-	// person, so no picture data is kept in the chat either.
-	PagePictures []PagePicture
-}
-
-// PagePicture is picture N (from 1) of page Page of the PDF File, as
-// internal/pagefigures numbers a page's figures.
-type PagePicture struct {
-	File    int64
-	Page, N int
-}
-
-// Ref is the picture as stored with a result: "file:page:n".
-func (p PagePicture) Ref() string {
-	return strconv.FormatInt(p.File, 10) + ":" + strconv.Itoa(p.Page) + ":" + strconv.Itoa(p.N)
-}
-
-// ParsePagePicture reads a stored Ref; ok is false for anything else.
-func ParsePagePicture(s string) (p PagePicture, ok bool) {
-	parts := strings.Split(s, ":")
-	if len(parts) != 3 {
-		return p, false
-	}
-	f, err1 := strconv.ParseInt(parts[0], 10, 64)
-	pg, err2 := strconv.Atoi(parts[1])
-	n, err3 := strconv.Atoi(parts[2])
-	if err1 != nil || err2 != nil || err3 != nil || f <= 0 || pg < 1 || n < 1 {
-		return p, false
-	}
-	return PagePicture{File: f, Page: pg, N: n}, true
 }
 
 // Proposal is what the person is asked to confirm: a one-line summary

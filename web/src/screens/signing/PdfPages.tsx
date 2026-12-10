@@ -20,8 +20,9 @@ const rendering = new WeakMap<HTMLCanvasElement, { cancel: () => void; promise: 
 
 // onMove makes a box movable (drag it) and resizable (its corner); it
 // gets the new box in points. keep: its corner keeps its shape (a
-// signature's picture). onSelect: a tap on it.
-export type Placed = { key: string; box: Box; children: ReactNode; className?: string; title?: string; onMove?: (b: Box) => void; keep?: boolean; onSelect?: () => void }
+// signature's picture). onSelect: a tap on it, with where it was (the
+// window's pixels), for a menu opened there.
+export type Placed = { key: string; box: Box; children: ReactNode; className?: string; title?: string; onMove?: (b: Box) => void; keep?: boolean; onSelect?: (at: { x: number; y: number }) => void }
 
 // drag follows a pointer from a box (or its corner) and reports the box
 // moved or resized, in points (screen pixels over the page's scale).
@@ -52,11 +53,11 @@ function drag(e: PointerEvent<HTMLElement>, p: Placed, scale: number, resize: bo
     }
     p.onMove!({ ...b, w: Math.min(w, page.w - b.x), h: Math.min(h, page.h - b.y) })
   }
-  const up = () => {
+  const up = (u: globalThis.PointerEvent) => {
     el.removeEventListener('pointermove', move)
     el.removeEventListener('pointerup', up)
     el.removeEventListener('pointercancel', up)
-    if (!moved) p.onSelect?.()
+    if (!moved && u.type === 'pointerup') p.onSelect?.({ x: u.clientX, y: u.clientY })
   }
   el.addEventListener('pointermove', move)
   el.addEventListener('pointerup', up)
@@ -69,8 +70,9 @@ type PageSize = { w: number; h: number }
 // box of its size (in points) that follows the pointer where there is
 // one to hover with, and stands in the middle of the first page on a
 // touch screen until something is placed. It is the page's own way of saying where a press goes,
-// instead of a sentence about it (AGENTS.md, "Screen text").
-export type Ghost = { w: number; h: number; children: ReactNode }
+// instead of a sentence about it (AGENTS.md, "Screen text"). className
+// colours it (the signer it is for).
+export type Ghost = { w: number; h: number; children: ReactNode; className?: string }
 
 // canHover: a mouse or a pen, which can point before it presses.
 const canHover = () => typeof matchMedia === 'function' && matchMedia('(hover: hover)').matches
@@ -174,7 +176,7 @@ export function PdfPages({ url, placed, onPlace, placing, ghost }: {
                 if (!at) return null
                 const w = Math.min(ghost.w, s.w), h = Math.min(ghost.h, s.h)
                 const x = Math.max(0, Math.min(s.w - w, at.x - w / 2)), y = Math.max(0, Math.min(s.h - h, at.y - h / 2))
-                return <div className="sign-box sign-ghost" aria-hidden="true" style={{ left: x * scale, top: y * scale, width: w * scale, height: h * scale }}>{ghost.children}</div>
+                return <div className={'sign-box sign-ghost ' + (ghost.className ?? '')} aria-hidden="true" style={{ left: x * scale, top: y * scale, width: w * scale, height: h * scale }}>{ghost.children}</div>
               })()}
               {placed.filter((p) => p.box.page === i + 1).map((p) => (
                 <div key={p.key} className={'sign-box ' + (p.className ?? '') + (p.onMove ? ' movable' : '')} title={p.title}

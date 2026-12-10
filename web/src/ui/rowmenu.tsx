@@ -10,7 +10,9 @@ import './rowmenu.css'
 // checked makes the action an on/off choice (a menu checkbox with a tick
 // when on) rather than a command. icon may be left out where a word says
 // it all (a zoom's 150%): its place stays, so the labels line up.
-export type MenuAction = { label: string; icon?: IconName; run: () => void; danger?: boolean; hidden?: boolean; checked?: boolean } | 'sep'
+// swatch puts a round mark of a colour in the icon's place instead: a
+// class that sets --swatch (a signer's colour in Request signatures).
+export type MenuAction = { label: string; icon?: IconName; swatch?: string; run: () => void; danger?: boolean; hidden?: boolean; checked?: boolean } | 'sep'
 
 /**
  * The room a floating box placed by script must leave at each edge: the
@@ -55,7 +57,7 @@ export function RowMenu({ at, actions, close }: { at: { x: number; y: number }; 
       <div ref={ref} className="rowmenu" role="menu" data-surface="menu" style={{ left: pos.x, top: pos.y }}>
         {shown.map((a, i) => a === 'sep' ? <hr key={i} /> : (
           <button key={a.label} role={a.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={a.checked} className={a.danger ? 'danger' : ''} onClick={() => { close(); a.run() }}>
-            {a.icon ? <Icon name={a.icon} size={18} /> : <span className="rowmenu-noicon" aria-hidden />}{a.label}
+            {a.swatch ? <span className={'rowmenu-swatch ' + a.swatch} aria-hidden /> : a.icon ? <Icon name={a.icon} size={18} /> : <span className="rowmenu-noicon" aria-hidden />}{a.label}
             {a.checked && <span className="rowmenu-tick"><Icon name="check" size={18} /></span>}
           </button>
         ))}

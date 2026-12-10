@@ -2,13 +2,11 @@ package copilot
 
 import (
 	"context"
-	"encoding/base64"
 	"slices"
 	"strconv"
 	"strings"
 
 	"hearth/internal/copilot/tool"
-	"hearth/internal/copilot/tools/pagepics"
 	"hearth/internal/db/store"
 	"hearth/internal/llm"
 )
@@ -42,9 +40,6 @@ type historian struct {
 	// shown are the files tools showed as pictures, by file id, once
 	// read: their data: address ("" when no longer readable) and name.
 	shown map[int64]shownPicture
-	// pages are the pictures on PDF pages tools showed, by reference
-	// (tool.PagePicture.Ref), once read.
-	pages map[string]pagePicture
 	// results is the size of the current turn's tool results as the last
 	// history sent them (characters, after shortening): the loop's
 	// context budget (wrapup.go).
@@ -57,11 +52,6 @@ type shownPicture struct {
 	url, name string
 	tried     bool
 }
-
-// pagePicture is a picture on a PDF page a tool showed the model, as read
-// for this turn: its data: address ("" when no longer readable) and its
-// heading.
-type pagePicture struct{ url, label string }
 
 // seeing says whether the turn's model sees pictures, asking the proxy's
 // kept model list the first time it matters (never on a plain question).
@@ -112,17 +102,14 @@ func (h *historian) history(ctx context.Context, rows []store.CopilotPathRow, ci
 	if err != nil {
 		return nil, false, err
 	}
-	pagePics := h.pagePictures(ctx, rows, lastUser)
 	var out []llm.Message
 	// waiting are the pictures of the step whose results are being
-	// written (files, and pictures on PDF pages); they follow those
-	// results as one user message.
+	// written; they follow those results as one user message.
 	var waiting []int64
-	var waitingPages []string
 	flush := func() {
-		if len(waiting) > 0 || len(waitingPages) > 0 {
-			out = append(out, h.picturesMessage(waiting, waitingPages, cites))
-			waiting, waitingPages = nil, nil
+		if len(waiting) > 0 {
+			out = append(out, h.picturesMessage(waiting, cites))
+			waiting = nil
 		}
 	}
 	// docs are the documents' text of each earlier question, by its place
@@ -195,17 +182,6 @@ func (h *historian) history(ctx context.Context, rows []store.CopilotPathRow, ci
 				} else {
 					content += "\n(" + h.shown[id].name + " is not shown to you now; call view_picture again to look at it.)"
 				}
-			}
-			unseen := false
-			for _, ref := range r.PagePictures {
-				if pagePics[ref] {
-					waitingPages = append(waitingPages, ref)
-				} else {
-					unseen = true
-				}
-			}
-			if unseen {
-				content += "\n(The pictures of these pages are not shown to you now; read the pages again to look at them.)"
 			}
 			out = append(out, llm.Message{Role: llm.RoleTool, ToolCallID: r.ToolCallID, Content: content})
 		}
@@ -513,68 +489,13 @@ func (h *historian) toolPictures(ctx context.Context, rows []store.CopilotPathRo
 
 // picturesMessage is the user message after a step's results that shows
 // the model the pictures they named, each headed with its source number
-// (the one the tool cited it by); then the pictures on PDF pages, each
-// headed with its page, its file and its caption.
-func (h *historian) picturesMessage(ids []int64, pages []string, cites *citations) llm.Message {
+// (the one the tool cited it by).
+func (h *historian) picturesMessage(ids []int64, cites *citations) llm.Message {
 	parts := []llm.Part{{Kind: llm.PartText, Text: llm.ToolPictures}}
 	for _, id := range ids {
 		sp := h.shown[id]
 		n := strconv.Itoa(cites.numberOf("file", idStr(id)))
 		parts = append(parts, llm.Part{Kind: llm.PartText, Text: "[" + n + "] " + sp.name + ":"}, llm.Part{Kind: llm.PartImage, URL: sp.url})
 	}
-	for _, ref := range pages {
-		pp := h.pages[ref]
-		parts = append(parts, llm.Part{Kind: llm.PartText, Text: pp.label + ":"}, llm.Part{Kind: llm.PartImage, URL: pp.url})
-	}
 	return llm.Message{Role: llm.RoleUser, Parts: parts}
-}
-
-// pagePictures are the pictures on PDF pages the current turn's tool
-// results showed that are sent to the model now (by reference): the
-// newest maxPicturesSent, as with view_picture's files, to a model that
-// sees pictures, each read again as the person the switches leave
-// (pagefigures keeps them, so this is a few small reads, once a turn).
-// The rest, and earlier turns', are named in words.
-func (h *historian) pagePictures(ctx context.Context, rows []store.CopilotPathRow, lastUser int) map[string]bool {
-	var all []string
-	for i := lastUser + 1; i < len(rows); i++ {
-		if rows[i].Role == "tool" {
-			all = append(all, rows[i].PagePictures...)
-		}
-	}
-	if len(all) == 0 || h.s.pageFigures == nil || !h.seeing(ctx) {
-		return nil
-	}
-	if h.pages == nil {
-		h.pages = map[string]pagePicture{}
-	}
-	send := map[string]bool{}
-	for i := len(all) - 1; i >= 0 && len(send) < maxPicturesSent; i-- {
-		ref := all[i]
-		pp, ok := h.pages[ref]
-		if !ok {
-			pp = h.pagePicture(ctx, ref)
-			h.pages[ref] = pp
-		}
-		if pp.url != "" {
-			send[ref] = true
-		}
-	}
-	return send
-}
-
-// pagePicture reads one picture on a PDF page as the person the switches
-// leave; one that can no longer be read (the file gone, changed, or out
-// of their reach) comes back without an address and is named in words.
-func (h *historian) pagePicture(ctx context.Context, ref string) pagePicture {
-	p, ok := tool.ParsePagePicture(ref)
-	if !ok {
-		return pagePicture{}
-	}
-	f, n, err := h.s.pageFigures.Figure(ctx, h.as.Files, p.File, p.Page, p.N)
-	if err != nil {
-		h.s.log.DebugContext(ctx, "copilot: page picture not sent", "ref", ref, "err", err)
-		return pagePicture{}
-	}
-	return pagePicture{url: "data:" + f.Mime + ";base64," + base64.StdEncoding.EncodeToString(f.Data), label: pagepics.Label(p.Page, p.N, f, n.Name)}
 }

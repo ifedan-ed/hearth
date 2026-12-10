@@ -58,7 +58,10 @@ import (
 // again. 5 (2026-12-09): a signature field says whether it holds a
 // certificate signature (DetectedSignature.Digital), so the apps can
 // tell a field signed for good from one with only a picture drawn in.
-const Version = 5
+// 6 (2026-12-10): rows of a table of signatures are numbered (Table,
+// Row), a block holds one place of each kind, places never overlap one
+// another or a field, and "Title and name" names a name's line.
+const Version = 6
 
 // RenderDPI is the resolution the engine draws pages at for the rules and
 // boxes: 100 dpi makes a 0.5 pt rule about one pixel, still dark enough
@@ -152,6 +155,10 @@ type DetectedSignature struct {
 	Digital bool `json:"digital,omitempty"`
 	// Signer is who signed, from the signature's certificate.
 	Signer string `json:"signer,omitempty"`
+	// Table and Row: an empty field that is a row's signature in a
+	// table of signatures (numberRows), as DetectedSuggestion's.
+	Table int `json:"table,omitempty"`
+	Row   int `json:"row,omitempty"`
 }
 
 // Kinds of suggestion.
@@ -181,6 +188,14 @@ type DetectedSuggestion struct {
 	// Block numbers the signature blocks: places close together (a
 	// signature with its date and printed name) share one, from 1.
 	Block int `json:"block"`
+	// Table numbers the tables of signatures in the document (from 1;
+	// 0: the place is in none) and Row is the place's row in its table,
+	// from 1, top to bottom (numberRows). A signing request gives the
+	// rows to its signers in order (web/src/screens/pdf/needs.ts,
+	// autoFields), so an author list of 13 rows and 3 signers gives one
+	// row to each, never every row to one signer.
+	Table int `json:"table,omitempty"`
+	Row   int `json:"row,omitempty"`
 }
 
 // MinConfidence is the floor below which a candidate is dropped, chosen
@@ -293,6 +308,7 @@ func Analyse(in Input) Result {
 		}
 		res.Suggestions = append(res.Suggestions, suggest(p, fields[p.Number], taken[p.Number])...)
 	}
+	numberRows(res.Suggestions, res.Signatures)
 	numberBlocks(res.Suggestions)
 	return res
 }
@@ -326,30 +342,41 @@ func unreadPages(pages []Page) []int {
 
 // numberBlocks gives places close together on a page one block number,
 // in reading order, and lets a block's role reach its places that have
-// none (the date beside "Tenant's signature" belongs to the tenant).
+// none (the date beside "Tenant's signature" belongs to the tenant). A
+// block holds one place of each kind (one signature, one date, one
+// name): in a table of signatures the next row's name is close to this
+// row's places too, and belongs to a block of its own, as a row of a
+// table (numberRows, run first) is one block and nothing outside it
+// joins it. A place on the same band ("Signature ___ Date ___") is
+// joined first.
 func numberBlocks(ss []DetectedSuggestion) {
 	sort.SliceStable(ss, func(i, j int) bool { return readingLess(ss[i], ss[j]) })
 	block := 0
-	// signed: blocks that have their signature already; a second one
-	// starts a block of its own (two parties side by side).
-	signed := map[int]bool{}
+	// kinds: the kinds each block has already.
+	kinds := map[int]map[string]bool{}
 	for i := range ss {
-		joined := false
+		pick := -1
 		for j := i - 1; j >= 0 && ss[j].Page == ss[i].Page; j-- {
-			if near(ss[j].Box, ss[i].Box) && (ss[i].Role == "" || ss[j].Role == "" || ss[i].Role == ss[j].Role) &&
-				!(ss[i].Kind == KindSignature && signed[ss[j].Block]) {
-				ss[i].Block = ss[j].Block
-				joined = true
+			b := ss[j].Block
+			if !near(ss[j].Box, ss[i].Box) || kinds[b][ss[i].Kind] || ss[j].Table != ss[i].Table || ss[j].Row != ss[i].Row ||
+				!(ss[i].Role == "" || ss[j].Role == "" || ss[i].Role == ss[j].Role) {
+				continue
+			}
+			if sameBand(ss[j].Box, ss[i].Box) {
+				pick = b
 				break
 			}
+			if pick < 0 {
+				pick = b
+			}
 		}
-		if !joined {
+		if pick < 0 {
 			block++
-			ss[i].Block = block
+			pick = block
+			kinds[pick] = map[string]bool{}
 		}
-		if ss[i].Kind == KindSignature {
-			signed[ss[i].Block] = true
-		}
+		ss[i].Block = pick
+		kinds[pick][ss[i].Kind] = true
 	}
 	roles := map[int]string{}
 	for _, s := range ss {
@@ -361,6 +388,107 @@ func numberBlocks(ss []DetectedSuggestion) {
 		if ss[i].Role == "" {
 			ss[i].Role = roles[ss[i].Block]
 		}
+	}
+}
+
+// sameBand says whether two places stand on one line of the page (their
+// bottoms within a few points).
+func sameBand(a, b Rect) bool { return math.Abs(a[3]-b[3]) < 8 }
+
+// minTableRows is the fewest rows that make a table of signatures; two
+// signature lines one under the other are two parties' blocks.
+const minTableRows = 3
+
+// numberRows finds tables of signatures: three or more bands, one under
+// the other at an even step, each with exactly one place to sign (a
+// suggestion or an empty signature field) in the same column, as an
+// author list or an attendance sheet has them. Every place on such a
+// band gets the table's number and the band's row. Bands of a page are
+// read top to bottom; a band that breaks the step or the column ends
+// the table.
+func numberRows(ss []DetectedSuggestion, sigs []DetectedSignature) {
+	type item struct {
+		box Rect
+		sig bool
+		set func(table, row int)
+	}
+	pages := map[int][]item{}
+	for i := range ss {
+		s := &ss[i]
+		pages[s.Page] = append(pages[s.Page], item{s.Box, s.Kind == KindSignature, func(t, r int) { s.Table, s.Row = t, r }})
+	}
+	for i := range sigs {
+		s := &sigs[i]
+		if s.Signed || s.Page < 1 {
+			continue
+		}
+		pages[s.Page] = append(pages[s.Page], item{s.Box, true, func(t, r int) { s.Table, s.Row = t, r }})
+	}
+	order := make([]int, 0, len(pages))
+	for p := range pages {
+		order = append(order, p)
+	}
+	sort.Ints(order)
+	table := 0
+	for _, p := range order {
+		items := pages[p]
+		sort.SliceStable(items, func(i, j int) bool { return items[i].box[3] < items[j].box[3] })
+		// bands: items whose bottoms are within a few points of the
+		// band's first.
+		type band struct {
+			items []item
+			sign  Rect
+			signs int
+		}
+		var bands []band
+		for _, it := range items {
+			if n := len(bands); n > 0 && sameBand(bands[n-1].items[0].box, it.box) {
+				bands[n-1].items = append(bands[n-1].items, it)
+			} else {
+				bands = append(bands, band{items: []item{it}})
+			}
+			b := &bands[len(bands)-1]
+			if it.sig {
+				b.signs++
+				b.sign = it.box
+			}
+		}
+		// runs of rows: consecutive bands with one signature each, in
+		// one column, at an even step.
+		mark := func(run []band) {
+			if len(run) < minTableRows {
+				return
+			}
+			table++
+			for r, b := range run {
+				for _, it := range b.items {
+					it.set(table, r+1)
+				}
+			}
+		}
+		var run []band
+		step := 0.0
+		for _, b := range bands {
+			if b.signs != 1 {
+				mark(run)
+				run, step = nil, 0
+				continue
+			}
+			if n := len(run); n > 0 {
+				prev := run[n-1].sign
+				d := b.sign[3] - prev[3]
+				column := min(prev[2], b.sign[2])-max(prev[0], b.sign[0]) > 0.5*min(prev.W(), b.sign.W())
+				even := step == 0 || math.Abs(d-step) <= 0.25*step
+				if !column || !even || d > 80 {
+					mark(run)
+					run, step = nil, 0
+				} else if step == 0 {
+					step = d
+				}
+			}
+			run = append(run, b)
+		}
+		mark(run)
 	}
 }
 
