@@ -12,12 +12,10 @@ import (
 // sections of figures.
 type Report struct {
 	Instance string
-	// Color is the instance's primary colour (#rrggbb).
-	Color  string
-	Origin string
-	Since  time.Time
-	Until  time.Time
-	Zone   *time.Location
+	Origin   string
+	Since    time.Time
+	Until    time.Time
+	Zone     *time.Location
 	// Preview marks a summary sent from "send a preview".
 	Preview   bool
 	Attention []Item
@@ -50,11 +48,11 @@ func (s *Service) Build(ctx context.Context, since, until time.Time, loc *time.L
 	if err != nil {
 		return nil, err
 	}
-	name, color := "Hearth", "#0070ad"
+	name := "Hearth"
 	if s.d.Instance != nil {
-		name, color = s.d.Instance(ctx)
+		name = s.d.Instance(ctx)
 	}
-	return &Report{Instance: name, Color: color, Origin: strings.TrimRight(s.d.Origin, "/"), Since: since, Until: until, Zone: loc,
+	return &Report{Instance: name, Origin: strings.TrimRight(s.d.Origin, "/"), Since: since, Until: until, Zone: loc,
 		Preview: preview, Attention: items, Sections: sections(f, notes, until), Figures: f}, nil
 }
 

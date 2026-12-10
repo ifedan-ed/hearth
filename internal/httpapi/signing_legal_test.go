@@ -31,7 +31,7 @@ import (
 	"hearth/internal/pdfengine/pdftest"
 )
 
-var codeRe = regexp.MustCompile(`Your code: (\d{6})`)
+var codeRe = regexp.MustCompile(`(?m)^(\d{6})$`)
 
 // codeFrom waits for the newest code mailed to addr.
 func (m *mailbox) codeFrom(t *testing.T, addr string, after int) string {

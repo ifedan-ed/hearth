@@ -28,8 +28,9 @@ func inviteMsg(t *testing.T) Message {
 }
 
 // An iMIP mail as Gmail, Outlook and Apple Mail read it: multipart/mixed
-// holding a multipart/alternative (text, HTML, text/calendar with its
-// method) and the invite.ics attachment, both the same calendar.
+// holding a multipart/alternative (text, the HTML with its mark in a
+// multipart/related, text/calendar with its method) and the invite.ics
+// attachment, both the same calendar.
 func TestInvitationLayout(t *testing.T) {
 	m := New(Config{Host: "x", Port: 25, TLS: TLSNone, From: "noreply@example.org", FromName: "Hearth"})
 	to, _ := mail.ParseAddress("carol@example.net")
@@ -69,6 +70,24 @@ func TestInvitationLayout(t *testing.T) {
 		}
 		ct, cp, _ := mime.ParseMediaType(p.Header.Get("Content-Type"))
 		kinds = append(kinds, ct)
+		if ct == "multipart/related" {
+			// The HTML with the mark it shows by cid:, inline.
+			rr := multipart.NewReader(p, cp["boundary"])
+			h, err := rr.NextPart()
+			if err != nil || !strings.HasPrefix(h.Header.Get("Content-Type"), "text/html") {
+				t.Fatalf("related: first part %v", err)
+			}
+			img, err := rr.NextPart()
+			if err != nil || img.Header.Get("Content-ID") != "<"+LogoCID+">" || !strings.HasPrefix(img.Header.Get("Content-Disposition"), "inline") {
+				t.Fatalf("related: the mark %v %v", err, img.Header)
+			}
+			if b, _ := io.ReadAll(base64.NewDecoder(base64.StdEncoding, img)); !bytes.Equal(b, logoPNG) {
+				t.Fatal("related: the mark's bytes differ")
+			}
+			if _, err := rr.NextPart(); err != io.EOF {
+				t.Fatal("related: more parts than expected")
+			}
+		}
 		if ct == "text/calendar" {
 			if cp["method"] != "REQUEST" {
 				t.Errorf("method %q", cp["method"])
@@ -79,7 +98,7 @@ func TestInvitationLayout(t *testing.T) {
 			}
 		}
 	}
-	if strings.Join(kinds, ",") != "text/plain,text/html,text/calendar" {
+	if strings.Join(kinds, ",") != "text/plain,multipart/related,text/calendar" {
 		t.Fatalf("alternatives %v", kinds)
 	}
 	att, err := mr.NextPart()

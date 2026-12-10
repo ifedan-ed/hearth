@@ -1,11 +1,5 @@
 package mail
 
-import (
-	"bytes"
-	htmltemplate "html/template"
-	texttemplate "text/template"
-)
-
 // Event is what a calendar mail says about an event: an invitation, an
 // update, a cancellation, a reply or a reminder.
 type Event struct {
@@ -30,68 +24,51 @@ type Event struct {
 	// Calendar is the iCalendar text attached; Method its iTIP method.
 	Calendar []byte
 	Method   string
+	// Site is Hearth's address, for the footer.
+	Site string
 }
 
-var eventText = texttemplate.Must(texttemplate.New("t").Parse(`{{if eq .Kind "request"}}{{.From}} invites you to "{{.Title}}".
-{{else if eq .Kind "update"}}{{.From}} changed "{{.Title}}".
-{{else if eq .Kind "cancel"}}{{.From}} cancelled "{{.Title}}".
-{{else if eq .Kind "reply"}}{{.From}} {{.Answer}} "{{.Title}}".
-{{else}}Reminder: "{{.Title}}".
-{{end}}
-When: {{.When}}
-{{if .Location}}Where: {{.Location}}
-{{end}}{{if .Description}}
-{{.Description}}
-{{end}}{{if .Accept}}
-Accept: {{.Accept}}
-Maybe: {{.Tentative}}
-Decline: {{.Decline}}
-{{end}}{{if .Link}}
-Open it: {{.Link}}
-{{end}}
---
-Sent by Hearth
-`))
-
-var eventHTML = htmltemplate.Must(htmltemplate.New("h").Parse(`<!doctype html>
-<html><body style="font-family:system-ui,sans-serif;color:#1f1b16;line-height:1.5">
-<p>{{if eq .Kind "request"}}{{.From}} invites you to <b>{{.Title}}</b>.{{else if eq .Kind "update"}}{{.From}} changed <b>{{.Title}}</b>.{{else if eq .Kind "cancel"}}{{.From}} cancelled <b>{{.Title}}</b>.{{else if eq .Kind "reply"}}{{.From}} {{.Answer}} <b>{{.Title}}</b>.{{else}}Reminder: <b>{{.Title}}</b>{{end}}</p>
-<table style="border-collapse:collapse">
-<tr><td style="color:#6d655b;padding:2px 12px 2px 0">When</td><td>{{.When}}</td></tr>
-{{if .Location}}<tr><td style="color:#6d655b;padding:2px 12px 2px 0">Where</td><td>{{.Location}}</td></tr>{{end}}
-</table>
-{{if .Description}}<p style="white-space:pre-wrap;border-left:3px solid #e4dfd7;padding-left:10px">{{.Description}}</p>{{end}}
-{{if .Accept}}<p>
-<a href="{{.Accept}}" style="display:inline-block;background:#0070ad;color:#fff;padding:9px 14px;border-radius:7px;text-decoration:none">Accept</a>
-<a href="{{.Tentative}}" style="display:inline-block;border:1px solid #0070ad;color:#0070ad;padding:8px 14px;border-radius:7px;text-decoration:none">Maybe</a>
-<a href="{{.Decline}}" style="display:inline-block;border:1px solid #6d655b;color:#1f1b16;padding:8px 14px;border-radius:7px;text-decoration:none">Decline</a>
-</p>{{end}}
-{{if .Link}}<p><a href="{{.Link}}">Open it in Hearth</a></p>{{end}}
-<p style="color:#6d655b;font-size:13px">Sent by Hearth</p>
-</body></html>
-`))
-
-// EventMessage writes a calendar mail to to.
+// EventMessage writes a calendar mail to to: what happened as the
+// heading, when and where as facts, the description quoted, and Accept
+// as the button with Maybe and Decline beside it (an invitation to
+// someone outside), or Open (a reader of Hearth's own).
 func EventMessage(to string, e Event) (Message, error) {
-	var t, h bytes.Buffer
-	if err := eventText.Execute(&t, e); err != nil {
-		return Message{}, err
+	l := Letter{Facts: []Fact{{Label: "When", Value: e.When}}, Quote: e.Description, Site: e.Site}
+	if e.Location != "" {
+		l.Facts = append(l.Facts, Fact{Label: "Where", Value: e.Location})
 	}
-	if err := eventHTML.Execute(&h, e); err != nil {
-		return Message{}, err
-	}
-	var subject string
 	switch e.Kind {
 	case "request":
-		subject = "Invitation: " + e.Title
+		l.Subject, l.Heading = "Invitation: "+e.Title, e.From+" invites you to "+e.Title
 	case "update":
-		subject = "Changed: " + e.Title
+		l.Subject, l.Heading = "Changed: "+e.Title, e.From+" changed "+e.Title
 	case "cancel":
-		subject = "Cancelled: " + e.Title
+		l.Subject, l.Heading = "Cancelled: "+e.Title, e.From+" cancelled "+e.Title
 	case "reply":
-		subject = e.From + " " + e.Answer + ": " + e.Title
+		l.Subject, l.Heading = e.From+" "+e.Answer+": "+e.Title, e.From+" "+e.Answer+" "+e.Title
 	default:
-		subject = "Reminder: " + e.Title
+		l.Subject, l.Heading = "Reminder: "+e.Title, e.Title
+		l.Lead = "A reminder you set."
 	}
-	return Message{To: to, Subject: subject, Text: t.String(), HTML: h.String(), ReplyTo: e.FromEmail, Calendar: e.Calendar, Method: e.Method}, nil
+	switch {
+	case e.Accept != "":
+		l.Button, l.URL = "Accept", e.Accept
+		l.Links = []Link{{Text: "Maybe", URL: e.Tentative}, {Text: "Decline", URL: e.Decline}}
+		l.Why = "You got this because " + e.From + " invited this address."
+	case e.Link != "":
+		l.Button, l.URL = "Open in Calendar", e.Link
+	}
+	if l.Why == "" {
+		switch e.Kind {
+		case "reminder":
+			l.Why = "You set this reminder in Hearth."
+		case "reply":
+			l.Why = "You got this as the organizer."
+		default:
+			l.Why = "You got this as a guest of the event."
+		}
+	}
+	m, err := l.Message(to)
+	m.ReplyTo, m.Calendar, m.Method = e.FromEmail, e.Calendar, e.Method
+	return m, err
 }

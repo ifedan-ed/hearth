@@ -177,9 +177,7 @@ func (s *Service) GuestCodeStart(ctx context.Context, c Client, address string) 
 		return "", err
 	}
 	link := s.SigninLink(c.App, address, code, state)
-	msg := hmail.Message{To: *row.Email, Subject: code + " is your Hearth sign-in code",
-		Text: "Your sign-in code is " + code + ".\n\nOr open this link where you asked for it:\n" + link +
-			"\n\nIt works once, for ten minutes. If you did not ask for it, ignore this mail.\n"}
+	msg := hmail.SignInCode(*row.Email, code, link, guestCodeTTL, s.origin)
 	if err := s.guestMail.Send(ctx, msg); err != nil {
 		s.log.ErrorContext(ctx, "guest code not sent", "user", row.ID, "err", err)
 		return "", fault.New(502, "mail_failed", "The mail could not be sent")

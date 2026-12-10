@@ -1180,13 +1180,6 @@ type MailReconcile struct {
 	Report []byte
 }
 
-type MailSentHistory struct {
-	AccountID int64
-	Anchor    string
-	Messages  int32
-	DoneAt    *time.Time
-}
-
 type MailSignature struct {
 	AccountID int64
 	Email     string

@@ -211,13 +211,8 @@ func (s *Service) signupMail(ctx context.Context, p store.PutSignupParams, token
 		if have.DisabledAt != nil || have.Email == nil || !strings.EqualFold(*have.Email, p.Email) {
 			return nil, nil
 		}
-		way := "If you forgot your password, choose Forgot password there."
-		if have.Kind == KindGuest {
-			way = "Type this address there and choose Email me a code."
-		}
-		return &hmail.Message{To: p.Email, Subject: "You already have a Hearth account",
-			Text: "Someone asked to create a Hearth account with this address, which already has one.\n\nSign in at " + s.origin + ". " + way +
-				"\nIf it was not you, ignore this mail.\n"}, nil
+		msg := hmail.SignupExists(p.Email, have.Kind == KindGuest, s.origin)
+		return &msg, nil
 	}
 	if !db.NotFound(err) {
 		return nil, err
@@ -229,9 +224,8 @@ func (s *Service) signupMail(ctx context.Context, p store.PutSignupParams, token
 	if err != nil || n == 0 {
 		return nil, err
 	}
-	return &hmail.Message{To: p.Email, Subject: "Confirm your Hearth account",
-		Text: "Confirm this address to create the Hearth account " + p.Username + ":\n" + s.origin + SignupPath + "#" + token +
-			"\n\nThe link works once, for 24 hours. If you did not ask for it, ignore this mail: no account is made.\n"}, nil
+	msg := hmail.SignupConfirm(p.Email, p.Username, s.origin+SignupPath+"#"+token, SignupLifetime, s.origin)
+	return &msg, nil
 }
 
 // ConfirmSignup is the link's page sending the link's token with the
@@ -387,8 +381,7 @@ func (s *Service) ApproveSignup(ctx context.Context, actor audit.Actor, id int64
 	}
 	s.tellNewMember(ctx, uid)
 	if s.mailer != nil && s.mailer.Enabled() {
-		msg := hmail.Message{To: row.Email, Subject: "Your Hearth account is ready",
-			Text: "Your Hearth account " + row.Username + " was approved.\n\nSign in at " + s.origin + " with the password you chose.\n"}
+		msg := hmail.SignupApproved(row.Email, row.Username, s.origin)
 		if err := s.mailer.Send(ctx, msg); err != nil {
 			slog.ErrorContext(ctx, "approval mail not sent", "user", uid, "err", err)
 		}

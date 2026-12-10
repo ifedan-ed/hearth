@@ -174,11 +174,31 @@ type codeChannel interface {
 
 // emailCodes sends codes by mail, at once (the signer is waiting for it;
 // the scheduler's retry would come too late to help).
-type emailCodes struct{ m Mailer }
+type emailCodes struct {
+	m Mailer
+	// site is Hearth's address, for the mail's footer.
+	site string
+}
 
+// send mails the code, naming the document without its extension
+// ("Code to sign Service agreement").
 func (e emailCodes) send(ctx context.Context, dest, name, code string) error {
-	return e.m.Send(ctx, hmail.Message{To: dest, Subject: "Your code to sign " + name,
-		Text: fmt.Sprintf("Your code: %s\n\nIt works for %d minutes. If you did not ask for it, ignore this mail.\n\n-- \nHearth\n", code, int(codeLife.Minutes()))})
+	return e.m.Send(ctx, hmail.SigningCode(dest, code, bareName(name), codeLife, e.site))
+}
+
+// bareName is a document's name without a document extension
+// ("Service agreement.pdf": "Service agreement"). Only known ones go: a
+// name such as "Terms v2.1" keeps its dot.
+func bareName(name string) string {
+	i := strings.LastIndexByte(name, '.')
+	if i <= 0 {
+		return name
+	}
+	switch strings.ToLower(name[i:]) {
+	case ".pdf", ".docx", ".doc", ".odt", ".rtf", ".txt":
+		return name[:i]
+	}
+	return name
 }
 
 // codeKey is the key codes are hashed under: derived from the master key,
@@ -223,7 +243,7 @@ func (s *Service) SendCode(ctx context.Context, ls *LinkSigner, c Client) error 
 		SentAt: now, ExpiresAt: now.Add(codeLife)}); err != nil {
 		return err
 	}
-	if err := (emailCodes{s.d.Mailer}).send(ctx, sg.Email, r.Name, code); err != nil {
+	if err := (emailCodes{s.d.Mailer, s.d.Origin}).send(ctx, sg.Email, r.Name, code); err != nil {
 		s.d.Log.WarnContext(ctx, "signing: a code was not sent", "err", err)
 		return fault.New(503, "code_not_sent", "The code could not be sent. Try again in a moment.")
 	}

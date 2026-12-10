@@ -34,8 +34,8 @@
 .mail-rcpt-chips { flex: 1; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; }
 .mail-rcpt-chips input { flex: 1; min-width: 120px; border: 0; outline: none; background: transparent; min-height: 32px; color: var(--text); font: inherit; }
 .mail-chip-addr { display: inline-flex; align-items: center; gap: 2px; height: 28px; padding: 0 4px 0 10px; border-radius: var(--radius-pill); background: var(--surface-2); font-size: var(--font-size-300); max-width: 100%; }
-.mail-chip-addr button:not(.mail-person-name) { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
-.mail-chip-addr button:not(.mail-person-name):hover { background: var(--border); color: var(--text); }
+.mail-chip-addr button { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+.mail-chip-addr button:hover { background: var(--border); color: var(--text); }
 .mail-rcpt-menu { position: absolute; left: 30px; right: 0; top: calc(100% - 2px); z-index: 5; list-style: none; margin: 0; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-16); max-height: 260px; overflow: auto; }
 .mail-rcpt-menu li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius-sm); cursor: pointer; font-size: var(--font-size-300); }
 .mail-rcpt-menu li[aria-selected='true'], .mail-rcpt-menu li:hover { background: var(--surface-2); }

@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-	"fmt"
 	"strings"
 	"time"
 
@@ -66,17 +65,6 @@ var errResetGone = fault.New(404, "reset_gone", "This link can no longer be used
 func resetHash(token string) []byte {
 	h := sha256.Sum256([]byte(strings.TrimSpace(token)))
 	return h[:]
-}
-
-// lifetimeText says a link's lifetime in a mail, from the value itself.
-func lifetimeText(d time.Duration) string {
-	if d >= 48*time.Hour {
-		return fmt.Sprintf("%d days", int(d/(24*time.Hour)))
-	}
-	if d >= 2*time.Hour {
-		return fmt.Sprintf("%d hours", int(d/time.Hour))
-	}
-	return fmt.Sprintf("%d minutes", int(d/time.Minute))
 }
 
 // resetAccount says whether row may reset its password by mail.
@@ -186,20 +174,8 @@ func (s *Service) mailReset(ctx context.Context, row store.User, life time.Durat
 // reset, or to set a first password), and for the first link of an
 // account an admin added.
 func resetMail(row store.User, origin, link string, life time.Duration, by string) hmail.Message {
-	works := "The link works once, for " + lifetimeText(life) + "."
-	switch {
-	case by != "":
-		return hmail.Message{To: *row.Email, Subject: by + " added you to Hearth",
-			Text: by + " made you a Hearth account: " + row.Username + ".\n\nSet your password here:\n" + link + "\n\n" + works +
-				" After that, choose Forgot password at " + origin + " for a new one.\n"}
-	case row.PasswordHash == password.None:
-		return hmail.Message{To: *row.Email, Subject: "Set your Hearth password",
-			Text: "Set a password for the Hearth account " + row.Username + " here:\n" + link + "\n\n" + works +
-				" If you did not ask for it, ignore this mail.\n"}
-	}
-	return hmail.Message{To: *row.Email, Subject: "Reset your Hearth password",
-		Text: "Someone asked to reset the password of the Hearth account " + row.Username + ".\n\nChoose a new password here:\n" + link + "\n\n" + works +
-			" If you did not ask for it, ignore this mail: your password stays as it is.\n"}
+	return hmail.Password(*row.Email, hmail.PasswordMail{Username: row.Username, Link: link, Life: life,
+		First: row.PasswordHash == password.None, By: by}, origin)
 }
 
 // ResetOpened is what a usable link's page shows: whose password it

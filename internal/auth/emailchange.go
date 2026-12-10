@@ -95,9 +95,7 @@ func (s *Service) BeginEmailChange(ctx context.Context, sess *session.Session, n
 			return err
 		}
 	}
-	msg := hmail.Message{To: next, Subject: code + " is your Hearth code",
-		Text: "Your code is " + code + ".\n\nIt makes this the address of the Hearth account " + row.Username +
-			". It works once, for ten minutes. If you did not ask for it, do nothing: the address is not used without the code.\n"}
+	msg := hmail.AddressCode(next, code, row.Username, mailCodeTTL, s.origin)
 	if err := s.guestMail.Send(ctx, msg); err != nil {
 		s.log.ErrorContext(ctx, "address code not sent", "user", row.ID, "err", err)
 		return fault.New(502, "mail_failed", "The mail could not be sent")
@@ -168,9 +166,7 @@ func (s *Service) ConfirmEmailChange(ctx context.Context, c Client, sess *sessio
 	// The address it replaces is told: if it was not its owner, they
 	// learn of it where the changer cannot delete the mail.
 	if row.Email != nil && !hmail.Placeholder(*row.Email) {
-		msg := hmail.Message{To: *row.Email, Subject: "The address of your Hearth account was changed",
-			Text: "The address of the Hearth account " + row.Username + " is now " + maskAddress(next) +
-				". Mail from Hearth no longer comes here.\n\nIf you did not change it, sign in, change your password and set your address again, or ask your administrator.\n"}
+		msg := hmail.AddressChanged(*row.Email, row.Username, maskAddress(next), s.origin)
 		if err := s.guestMail.Send(ctx, msg); err != nil {
 			s.log.ErrorContext(ctx, "address change notice not sent", "user", row.ID, "err", err)
 		}

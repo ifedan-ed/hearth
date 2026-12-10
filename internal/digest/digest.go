@@ -74,9 +74,8 @@ type Deps struct {
 	Pool   *pgxpool.Pool
 	Mailer Mailer
 	Jobs   *jobs.Runner
-	// Instance is the instance's name and primary colour (#rrggbb), from
-	// Theming.
-	Instance func(ctx context.Context) (name, color string)
+	// Instance is the instance's name, from Theming.
+	Instance func(ctx context.Context) string
 	// Origin is Hearth's public address (https://hearth.example.org).
 	Origin string
 	Checks Checks

@@ -1,33 +1,35 @@
 package digest
 
 import (
-	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"hearth/internal/mail/mailtest"
 )
 
-func sample(color string, items ...Item) *Report {
+func sample(items ...Item) *Report {
 	until := time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC)
 	ch := int64(-3)
 	f := Figures{People: People{Accounts: 1234, AccountsChange: &ch, SignIns: 5, PeopleSignedIn: 1},
 		System: System{Instances: []Instance{{Release: "dev", Started: until.Add(-30 * time.Minute)}}, DatabaseBytes: 5 << 20}}
-	return &Report{Instance: "Home <Cloud>", Color: color, Origin: "https://hearth.example.org", Since: until.AddDate(0, 0, -7), Until: until,
+	return &Report{Instance: "Home <Cloud>", Origin: "https://hearth.example.org", Since: until.AddDate(0, 0, -7), Until: until,
 		Zone: time.UTC, Attention: items, Sections: sections(f, []string{"The certificate of x was not checked: timeout"}, until), Figures: f}
 }
 
-// The mail renders as mail clients need it: both parts, every section with
-// its link, values escaped, the instance's colour where it reads well,
-// nothing loaded from elsewhere, and a layout that fits a phone.
+// The mail is Hearth's one mail design (its golden parts and rules in
+// mailtest): every section with its link, values escaped, and the
+// subject saying how many things need attention.
 func TestRender(t *testing.T) {
-	m, err := Render(sample("#0070ad", Item{Title: "Job <x> failed", Detail: `said "<script>alert(1)</script>"`, Link: "/admin/jobs"}))
+	m, err := Render(sample(Item{Title: "Job <x> failed", Detail: `said "<script>alert(1)</script>"`, Link: "/admin/jobs"}))
 	if err != nil {
 		t.Fatal(err)
 	}
+	mailtest.Golden(t, "digest", m)
 	if m.Subject != "Home <Cloud> weekly summary: 1 thing needs your attention" {
 		t.Fatalf("subject %q", m.Subject)
 	}
-	for _, w := range []string{"Home <Cloud> weekly summary", "23 to 30 November 2026", "- Job <x> failed", "https://hearth.example.org/admin/jobs",
+	for _, w := range []string{"Weekly summary", "23 to 30 November 2026", "- Job <x> failed", "https://hearth.example.org/admin/jobs",
 		"Accounts: 1,234 (−3 on the week)", "Sign-ins: 5 by 1 person", "Version: dev, up 30 minutes", "Database: 5.0 MB",
 		"Slowest requests: Too few requests to tell", "Not checked: The certificate of x was not checked: timeout",
 		"Open Spaces: https://hearth.example.org/spaces", "Change or switch off: https://hearth.example.org/admin/digest"} {
@@ -39,38 +41,24 @@ func TestRender(t *testing.T) {
 	if strings.Contains(h, "<script>") || !strings.Contains(h, "&lt;script&gt;") || !strings.Contains(h, "Home &lt;Cloud&gt;") {
 		t.Fatal("values not escaped in HTML")
 	}
-	for _, w := range []string{`name="viewport"`, "max-width:600px", "background:#0070ad;color:#ffffff", `href="https://hearth.example.org/admin/users" style="color:#0070ad"`,
-		"Needs your attention", "border-left:4px solid #c2410c", ">People</h2>", ">System</h2>", ">Copilot</h2>", ">Calendar</h2>", ">Notes</h2>",
+	for _, w := range []string{"Needs your attention", ">People</h2>", ">System</h2>", ">Copilot</h2>", ">Calendar</h2>", ">Notes</h2>",
 		">Files</h2>", ">Sharing and Spaces</h2>"} {
 		if !strings.Contains(h, w) {
 			t.Errorf("HTML lacks %q", w)
 		}
 	}
-	// Nothing fetched from elsewhere: no images, stylesheets or scripts.
-	if regexp.MustCompile(`(?i)<img|<link|<script|url\(|src=`).MatchString(h) {
-		t.Fatal("the HTML loads something")
-	}
 
 	// No items: the calm line, and the subject says so.
-	m, _ = Render(sample("#0070ad"))
-	if !strings.HasSuffix(m.Subject, ": nothing needs your attention") || !strings.Contains(m.HTML, "Nothing needs your attention.") ||
-		strings.Contains(m.HTML, "#c2410c") {
+	m, _ = Render(sample())
+	if !strings.HasSuffix(m.Subject, ": nothing needs your attention") || !strings.Contains(m.HTML, "Nothing needs your attention.") {
 		t.Fatalf("no items: %q", m.Subject)
 	}
 	// Several, and a preview.
-	r := sample("#0070ad", Item{Title: "a"}, Item{Title: "b"})
+	r := sample(Item{Title: "a"}, Item{Title: "b"})
 	r.Preview = true
 	m, _ = Render(r)
-	if m.Subject != "Preview: Home <Cloud> weekly summary: 2 things need your attention" || !strings.Contains(m.HTML, "A preview, sent on request") {
+	if m.Subject != "Preview: Home <Cloud> weekly summary: 2 things need your attention" || !strings.Contains(m.HTML, "A preview: the seven days up to now.") {
 		t.Fatalf("preview: %q", m.Subject)
-	}
-
-	// A pale primary colour: dark text on the header, and links in a
-	// colour that reads on white.
-	m, _ = Render(sample("#f5d90a"))
-	if !strings.Contains(m.HTML, "background:#f5d90a;color:#1f1b16") || strings.Contains(m.HTML, "style=\"color:#f5d90a\"") ||
-		!strings.Contains(m.HTML, "style=\"color:#0b5c8a\"") {
-		t.Fatal("pale colour not handled")
 	}
 }
 

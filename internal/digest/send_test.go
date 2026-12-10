@@ -59,7 +59,7 @@ func TestSendToDovecot(t *testing.T) {
 	mailer := hmail.New(hmail.Config{Host: host, Port: port, TLS: hmail.TLSNone, From: "noreply@hearth.test", FromName: "Hearth"})
 	to := "admin-" + strconv.FormatInt(time.Now().UnixNano(), 36) + "@hearth.test"
 	s := New(Deps{Pool: pool, Mailer: mailer, Origin: "https://hearth.example.org", Log: quiet, Now: func() time.Time { return until },
-		Instance: func(context.Context) (string, string) { return "Hearth", "#0070ad" },
+		Instance: func(context.Context) string { return "Hearth" },
 		Checks:   Checks{StorageDir: "/data", Statfs: func(string) (uint64, uint64, error) { return 2 << 40, 1 << 40, nil }}})
 	if err := s.Preview(ctx, to); err != nil {
 		t.Fatal(err)
@@ -114,7 +114,14 @@ func TestSendToDovecot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ct, _, _ := mime.ParseMediaType(p.Header.Get("Content-Type"))
+		ct, cp, _ := mime.ParseMediaType(p.Header.Get("Content-Type"))
+		if ct == "multipart/related" {
+			// The HTML comes first, with the mark beside it.
+			if p, err = multipart.NewReader(p, cp["boundary"]).NextPart(); err != nil {
+				t.Fatal(err)
+			}
+			ct, _, _ = mime.ParseMediaType(p.Header.Get("Content-Type"))
+		}
 		body, _ := io.ReadAll(p) // NextPart decodes quoted-printable
 		parts[ct] = string(body)
 	}

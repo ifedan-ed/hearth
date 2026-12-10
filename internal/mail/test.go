@@ -57,9 +57,7 @@ func (m *Mailer) Test(ctx context.Context, to, instance string) (Answer, error) 
 	if m == nil {
 		return Answer{}, ErrOff
 	}
-	body, rcpt, err := m.prepare(Message{To: to, Subject: "Test mail from " + instance,
-		Text: fmt.Sprintf("A test message from %s, sent from Administration, Mail server through %s, port %d, as %s.\n",
-			instance, m.cfg.Host, m.cfg.Port, m.cfg.From)})
+	body, rcpt, err := m.prepare(TestMail(to, instance, m.cfg.Host, m.cfg.Port, m.cfg.From))
 	if err != nil {
 		return Answer{}, err
 	}

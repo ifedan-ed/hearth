@@ -76,36 +76,3 @@ UNION
 SELECT lower(m.username)::text FROM mail_accounts m WHERE m.user_id = @user_id
 UNION
 SELECT p.address::text FROM mail_provisioned p WHERE p.user_id = @user_id AND p.delete_at IS NULL;
-
--- People found in mail sent before Hearth watched the mailbox
--- (senthistory.go): each with the name that mail gave them and when the
--- latest message to them was sent. Someone kept already is not counted
--- again: only a later date moves them up, and a missing name is filled.
--- Running it twice with the same rows changes nothing.
--- name: AddOtherContactsFromHistory :exec
-INSERT INTO mail_other_contacts (user_id, email, name, last_used)
-SELECT @user_id::bigint, e.email, left(coalesce((@names::text[])[e.i], ''), 200), (@sent::timestamptz[])[e.i]
-FROM unnest(@emails::text[]) WITH ORDINALITY AS e(email, i)
-ON CONFLICT (user_id, email) DO UPDATE
-SET last_used = greatest(mail_other_contacts.last_used, EXCLUDED.last_used),
-    name = CASE WHEN mail_other_contacts.name = '' THEN EXCLUDED.name ELSE mail_other_contacts.name END
-WHERE mail_other_contacts.last_used < EXCLUDED.last_used
-   OR (mail_other_contacts.name = '' AND EXCLUDED.name <> '');
-
--- Where the reading of a mailbox's Sent folder stands (no row: not begun).
--- name: SentHistory :one
-SELECT anchor, messages, done_at FROM mail_sent_history WHERE account_id = $1;
-
--- One more page read: the place to go on from, and the count.
--- name: SetSentHistory :exec
-INSERT INTO mail_sent_history (account_id, anchor, messages) VALUES (@account_id, @anchor, @messages)
-ON CONFLICT (account_id) DO UPDATE SET anchor = EXCLUDED.anchor, messages = EXCLUDED.messages;
-
--- name: FinishSentHistory :exec
-INSERT INTO mail_sent_history (account_id, messages, done_at) VALUES (@account_id, @messages, now())
-ON CONFLICT (account_id) DO UPDATE SET anchor = '', messages = EXCLUDED.messages, done_at = now();
-
--- A person switched Other contacts off: what was read is deleted, so the
--- reading starts over if they switch it on again.
--- name: ForgetSentHistory :exec
-DELETE FROM mail_sent_history h USING mail_accounts m WHERE m.id = h.account_id AND m.user_id = $1;

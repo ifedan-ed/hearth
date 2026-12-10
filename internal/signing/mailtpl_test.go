@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/net/html"
+	"hearth/internal/mail/mailtest"
 )
 
 // sample is a request's facts as the tests mail them.
@@ -13,52 +13,38 @@ var sample = about{Document: "Lease <b>2027</b>", Sender: "Ada Obi", SenderEmail
 	Result: "/Signing/Lease (signed).pdf", Certificate: "/Signing/Lease (signing certificate).pdf"}
 
 func look() mailView {
-	return mailView{Instance: "Hearth", Host: "hearth.example.org", Head: "#0070ad", OnHead: "#ffffff", Link: "#0070ad"}
+	return mailView{Instance: "Hearth", Site: "https://hearth.example.org"}
 }
 
-// TestMailsRender: every signing mail renders both parts, says what it
-// must, keeps the facts escaped, stays well under Gmail's clipping size
-// and parses as HTML with one button where it has one.
+// TestMailsRender: every signing mail matches its golden parts and keeps
+// the mail design's rules (mailtest), keeps the facts escaped, and its
+// admin preview is the same page with links that lead nowhere.
 func TestMailsRender(t *testing.T) {
 	for _, d := range mailDefaults {
 		v := look().compose(d.kind, nil, sample, "https://hearth.example.org/sign/abc")
+		if d.kind == MailCompleted || d.kind == MailOwnerCompleted {
+			v.Note = attachedNote(true)
+		}
 		msg, err := v.render("sam@example.org")
 		if err != nil {
 			t.Fatalf("%s: %v", d.kind, err)
 		}
-		if msg.Subject == "" || strings.ContainsAny(msg.Subject, "\r\n") {
-			t.Errorf("%s: subject %q", d.kind, msg.Subject)
-		}
+		mailtest.Golden(t, "signing-"+string(d.kind), msg)
 		if strings.Contains(msg.HTML, "<b>2027</b>") || !strings.Contains(msg.HTML, "Lease &lt;b&gt;2027&lt;/b&gt;") {
 			t.Errorf("%s: the document's name is not escaped", d.kind)
-		}
-		if len(msg.HTML) > 100_000 {
-			t.Errorf("%s: %d bytes of HTML; Gmail clips mails over 102 KB", d.kind, len(msg.HTML))
-		}
-		if _, err := html.Parse(strings.NewReader(msg.HTML)); err != nil {
-			t.Errorf("%s: %v", d.kind, err)
 		}
 		if !strings.Contains(msg.Text, "Lease <b>2027</b>") || !strings.Contains(msg.Text, "-- \n") {
 			t.Errorf("%s: text part:\n%s", d.kind, msg.Text)
 		}
-		// The admin preview's page: the same mail, its links leading
-		// nowhere; nothing else differs but the one style rule.
-		v.Inert = true
-		inert, err := v.render("sam@example.org")
+		page, err := v.letter().Page(true)
 		if err != nil {
-			t.Fatalf("%s: %v", d.kind, err)
+			t.Fatal(err)
 		}
-		v.Inert = false
-		back := strings.Replace(inert.HTML, "a { text-decoration: underline; cursor: default; }\n", "", 1)
-		if strings.Contains(inert.HTML, "href=") || back != strings.ReplaceAll(msg.HTML, `href="https://hearth.example.org/sign/abc" `, "") || inert.Text != msg.Text {
-			t.Errorf("%s: the preview's page is not the mail without its links:\n%s", d.kind, inert.HTML)
+		if strings.Contains(page, "href=") || !strings.Contains(page, "data:image/png;base64,") {
+			t.Errorf("%s: the preview's page has links, or no mark", d.kind)
 		}
-		if (v.URL != "") != (strings.Count(msg.HTML, `href="`) == 2) {
-			t.Errorf("%s: the mail's links: %d", d.kind, strings.Count(msg.HTML, `href="`))
-		}
-		buttons := strings.Count(msg.HTML, `display:inline-block;padding:13px 28px`)
-		if (v.URL != "") != (buttons == 1) || (v.URL != "" && !strings.Contains(msg.Text, v.URL)) {
-			t.Errorf("%s: %d buttons for %q", d.kind, buttons, v.URL)
+		if (v.URL != "") != strings.Contains(msg.HTML, `href="https://hearth.example.org/sign/abc"`) {
+			t.Errorf("%s: the button for %q", d.kind, v.URL)
 		}
 	}
 }
@@ -79,7 +65,7 @@ func TestMailInvite(t *testing.T) {
 			t.Errorf("text lacks %q:\n%s", want, msg.Text)
 		}
 	}
-	if !strings.Contains(msg.HTML, "prefers-color-scheme: dark") || !strings.Contains(msg.HTML, `bgcolor="#0070ad"`) {
+	if !strings.Contains(msg.HTML, "prefers-color-scheme: dark") || !strings.Contains(msg.HTML, `bgcolor="#0070ad"`) || !strings.Contains(msg.HTML, "Message from Ada Obi") {
 		t.Error("no dark palette, or no button cell Outlook draws")
 	}
 	rem, _ := look().compose(MailReminder, nil, sample, "x").render("s")

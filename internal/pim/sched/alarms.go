@@ -276,7 +276,7 @@ func (s *Service) remind(ctx context.Context, owner pim.User, coll pim.Collectio
 		if !s.mailOn() || owner.Email == "" {
 			return
 		}
-		m, err := mail.EventMessage(owner.Email, mail.Event{Kind: "reminder", Title: title, When: when, Location: text(c, ical.PropLocation),
+		m, err := mail.EventMessage(owner.Email, mail.Event{Kind: "reminder", Site: s.origin, Title: title, When: when, Location: text(c, ical.PropLocation),
 			Description: text(c, ical.PropDescription), Link: s.origin + link})
 		if err == nil {
 			s.queueMail(ctx, queuedMail{Message: m})
