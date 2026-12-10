@@ -29,6 +29,10 @@ const channel = kv.Prefix + "events"
 const (
 	// Notification: a new notification; Data is the notification.
 	Notification = "notification"
+	// Notifications: the person's notifications changed somewhere (read,
+	// dismissed or cleared in another tab or app); data is
+	// notifications.Change, and the bell applies it to its list.
+	Notifications = "notifications"
 	// SessionEnded: this tab's session was ended (signed out elsewhere,
 	// revoked, the account disabled); the tab goes back to sign-in.
 	SessionEnded = "session_ended"

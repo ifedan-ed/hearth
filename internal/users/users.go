@@ -857,6 +857,16 @@ func (s *Service) FinishDeletions(ctx context.Context) (int, error) {
 // with it through the foreign keys). A remover that fails leaves the
 // account in place, to be deleted again.
 func (s *Service) purge(ctx context.Context, actor audit.Actor, id int64) error {
+	// The app passwords go first, and with them the sync devices and the
+	// mail programs signed in with them (EndSyncDevices tells the mail
+	// server), so nothing signs in while the removers run. They would go
+	// with the account row anyway.
+	if err := store.New(s.pool).DeleteAllAppPasswords(ctx, id); err != nil {
+		return err
+	}
+	if err := s.sessions.EndSyncDevices(ctx, id); err != nil {
+		return err
+	}
 	if err := s.sessions.EndSessions(ctx, id, ""); err != nil {
 		return err
 	}

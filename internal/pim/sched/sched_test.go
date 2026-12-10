@@ -361,9 +361,11 @@ func TestAnswerLink(t *testing.T) {
 	e.jobs.run(t, "pim.imip")
 	sent := e.mail.take()
 	link := ""
-	for _, line := range strings.Split(sent[0].Text, "\n") {
-		if strings.HasPrefix(line, "Accept: ") {
-			link = strings.TrimPrefix(line, "Accept: ")
+	// The button's words, then its address on the next line.
+	lines := strings.Split(sent[0].Text, "\n")
+	for i, line := range lines[:len(lines)-1] {
+		if line == "Accept:" {
+			link = lines[i+1]
 		}
 	}
 	u, _ := url.Parse(link)

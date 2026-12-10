@@ -23,6 +23,7 @@ import (
 
 	"hearth/internal/audit"
 	"hearth/internal/config"
+	"hearth/internal/testenv"
 	"hearth/internal/users"
 )
 
@@ -32,8 +33,9 @@ import (
 // server does not hold and asks this Hearth about (POST
 // /internal/mail/auth). A Files and DAV app password and the account's
 // own password are refused on every one of them, a revoked Mail password
-// stops working within the mail server's five-minute memory of a yes, and
-// 1,000 IMAP sign-ins are timed.
+// and a disabled person's are refused at once though the mail server
+// still remembered Hearth's yes (Hearth tells it, POST
+// /api/hearth/end-sign-ins), and 1,000 IMAP sign-ins are timed.
 //
 // Like TestMailChannelEndToEnd it runs whenever the mail server is a
 // Hearth Mail build (MAIL_TEST_HEARTH_MAIL; the default image,
@@ -42,14 +44,14 @@ import (
 // MAIL_TEST_HEARTH_KEY. Against another JMAP server or none it is skipped
 // and says so; with a Hearth Mail build that cannot ask Hearth it fails
 // at the first sign-in, never passes.
-//
-// It takes about five minutes: the revoked password is tried until the
-// mail server's remembered yes runs out, which is the point of the check.
 func TestMailAppPasswordEndToEnd(t *testing.T) {
 	if os.Getenv("MAIL_TEST_HEARTH_MAIL") == "" {
 		t.Skip("MAIL_TEST_HEARTH_MAIL not set: sign-in with Hearth app passwords needs a Hearth Mail build (scripts/test.sh with the default image, scripts/mail-image)")
 	}
 	base, mailboxes := mailTestEnv(t)
+	// The provisioning key: Hearth tells the mail server with it that a
+	// person's sign-ins ended
+	tok := testenv.Mail(t, "MAIL_TEST_ADMIN_TOKEN")[0]
 	hearthURL, keyFile := os.Getenv("MAIL_TEST_HEARTH_URL"), os.Getenv("MAIL_TEST_HEARTH_KEY")
 	imapAddr, smtpAddr := os.Getenv("MAIL_TEST_IMAP"), os.Getenv("MAIL_TEST_SMTP")
 	if hearthURL == "" || keyFile == "" || imapAddr == "" || smtpAddr == "" {
@@ -66,6 +68,7 @@ func TestMailAppPasswordEndToEnd(t *testing.T) {
 	}
 	e := newEnv(t, func(c *config.Config) {
 		c.MailChannel = config.MailChannel{Listen: at.Host, Key: strings.TrimSpace(string(rawKey))}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: base, ProvisionToken: tok}
 	})
 
 	// This Hearth's channel answers the mail server (the package's
@@ -145,7 +148,6 @@ func TestMailAppPasswordEndToEnd(t *testing.T) {
 
 	// A Mail password signs in on each protocol, and Hearth said yes to
 	// that protocol's question for this mailbox.
-	imapAt := time.Now()
 	if line, _ := imapSignin(t, imapAddr, box.login, imapSecret); !strings.Contains(line, " OK") {
 		t.Fatalf("IMAP with a Mail app password: %q; Hearth was asked %v", line, questions())
 	}
@@ -247,31 +249,55 @@ func TestMailAppPasswordEndToEnd(t *testing.T) {
 		t.Errorf("Hearth answered %d IMAP sign-in questions, want %d (one per password; the rest remembered)", imapAsked, 1+len(many))
 	}
 
-	// Revoked: the mail server may still remember its yes, at most five
-	// minutes from when Hearth gave it (imapAt); then the password is
-	// refused, after Hearth said no.
+	// Revoked: refused at once, though the mail server remembers Hearth's
+	// yes for this password (the sign-in just before is answered from that
+	// memory, without a question to Hearth). Hearth tells it the sign-ins
+	// ended (mailprov.EndSignins), and its next question gets Hearth's no.
+	// Until 2026-12-10 the yes outlived the revoke by up to five minutes.
+	remembered := func(what string, signin func() bool) {
+		t.Helper()
+		before := len(questions())
+		if !signin() {
+			t.Fatalf("%s did not sign in before the change; Hearth was asked %v", what, questions()[before:])
+		}
+		if qs := questions()[before:]; len(qs) != 0 {
+			t.Fatalf("%s was asked about again (%v), want it answered from the mail server's memory", what, qs)
+		}
+	}
+	remembered("the IMAP password", func() bool { return !imapRefused(box.login, imapSecret) })
 	must(t, c.do("DELETE", fmt.Sprintf("/api/v1/me/app-passwords/%d", imapID), nil), 204)
-	revokedAt := time.Now()
-	const cacheTime = 5 * time.Minute
-	deadline := imapAt.Add(cacheTime + 30*time.Second)
-	for {
-		line, _ := imapSignin(t, imapAddr, box.login, imapSecret)
-		if strings.Contains(line, "AUTHENTICATIONFAILED") {
-			if q := lastAsked("imap"); q.status != 401 {
-				t.Fatalf("the revoked password was refused, but Hearth's last IMAP answer was %+v", q)
-			}
-			t.Logf("revoked app password: refused %v after revoking, %v after Hearth's yes (the mail server's memory is %v)",
-				time.Since(revokedAt).Round(time.Second), time.Since(imapAt).Round(time.Second), cacheTime)
-			break
+	if !imapRefused(box.login, imapSecret) {
+		t.Fatalf("the revoked app password still signs in over IMAP; Hearth was asked %v", questions())
+	}
+	if q := lastAsked("imap"); q.status != 401 {
+		t.Fatalf("the revoked password was refused, but Hearth's last IMAP answer was %+v", q)
+	}
+
+	// Ada disabled: her other Mail passwords, remembered on SMTP and
+	// ActiveSync a moment before, are refused at once there too. (The
+	// revoke made every program of the mailbox ask Hearth again: each
+	// signs in once, and the next sign-in is from the mail server's memory.)
+	if err := smtpSignin(t, smtpAddr, box.login, smtpSecret); err != nil {
+		t.Fatalf("SMTP with Ada's other Mail password after the revoke: %v", err)
+	}
+	if got := activeSync(box.login, easSecret); got != 200 {
+		t.Fatalf("ActiveSync with Ada's other Mail password after the revoke: %d", got)
+	}
+	remembered("the SMTP password", func() bool { return smtpSignin(t, smtpAddr, box.login, smtpSecret) == nil })
+	remembered("the ActiveSync password", func() bool { return activeSync(box.login, easSecret) == 200 })
+	if err := e.app.Users.SetDisabled(context.Background(), audit.Actor{Name: "test"}, ada.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if !smtpRefused(box.login, smtpSecret) {
+		t.Fatalf("a disabled person's Mail password still signs in over SMTP; Hearth was asked %v", questions())
+	}
+	if got := activeSync(box.login, easSecret); got != 401 {
+		t.Fatalf("a disabled person's Mail password over ActiveSync: %d, want 401; Hearth was asked %v", got, questions())
+	}
+	for _, p := range []string{"smtp", "activesync"} {
+		if q := lastAsked(p); q.status != 401 {
+			t.Fatalf("Hearth's last %s answer: %+v, want its 401 for a disabled person", p, q)
 		}
-		if !strings.Contains(line, " OK") {
-			t.Fatalf("the revoked password: %q, want OK (remembered) or NO [AUTHENTICATIONFAILED]", line)
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the revoked app password still signs in %v after Hearth's yes (%v after revoking): longer than the %v the mail server may remember it",
-				time.Since(imapAt).Round(time.Second), time.Since(revokedAt).Round(time.Second), cacheTime)
-		}
-		time.Sleep(5 * time.Second)
 	}
 }
 

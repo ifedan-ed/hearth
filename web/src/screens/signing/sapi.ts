@@ -10,6 +10,8 @@ export type InboxItem = Schemas['SigningInboxItem']
 export type Verification = Schemas['SignatureVerification']
 export type SignerView = Schemas['SignerView']
 export type Box = Schemas['PageBox']
+export type Draft = Schemas['SignDraft']
+export type DraftBody = Schemas['DraftBody']
 export type FieldKind = 'signature' | 'initials' | 'date' | 'name' | 'text'
 
 export const sapi = {
@@ -27,6 +29,13 @@ export const sapi = {
   sent: () => api<Schemas['RequestsOutputBody']>('GET', '/signing/requests').then((r) => r.requests ?? []),
   inbox: () => api<Schemas['InboxOutputBody']>('GET', '/signing/inbox').then((r) => r.items ?? []),
   create: (body: Schemas['NewSignRequest']) => api<Request>('POST', '/signing/requests', body),
+  // Drafts: requests being prepared (draftsave.ts); sent through create
+  // with draftId.
+  drafts: () => api<Schemas['DraftsOutputBody']>('GET', '/signing/drafts').then((r) => r.drafts ?? []),
+  draft: (id: number) => api<Draft>('GET', `/signing/drafts/${id}`),
+  saveDraft: (body: Schemas['NewSignDraft']) => api<Draft>('POST', '/signing/drafts', body),
+  updateDraft: (id: number, body: DraftBody) => api<Draft>('PUT', `/signing/drafts/${id}`, body),
+  removeDraft: (id: number) => api('DELETE', `/signing/drafts/${id}`),
   request: (id: number) => api<Request>('GET', `/signing/requests/${id}`),
   remind: (id: number) => api<Request>('POST', `/signing/requests/${id}/remind`),
   addSigner: (id: number, body: Schemas['LateSigner']) => api<Request>('POST', `/signing/requests/${id}/signers`, body),

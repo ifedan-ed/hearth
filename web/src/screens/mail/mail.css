@@ -148,6 +148,32 @@
 .mail-card.unread .mail-card-name { color: var(--accent); }
 .mail-card-addr { font-size: var(--font-size-300); }
 .mail-card-to, .mail-card-preview { font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Who a message went to, by header (to, cc, bcc, reply to): every name is
+   a button (Person.tsx), so the line wraps rather than cutting names off. */
+.mail-card-to { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.mail-card-field { margin-right: 8px; }
+/* A person's name where it opens their card: the text it stands in. */
+/* (Its type and colour are the text's by the shared button rule, styles.css.) */
+.mail-person-name { padding: 0; border: 0; border-radius: var(--radius-sm); background: none; text-align: left; cursor: pointer; }
+.mail-person-name:hover { text-decoration: underline; }
+.mail-chip-addr .mail-person-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The card: the shared dialog (a sheet on a phone, ui/sheet.css); on a
+   computer a small card at the name (--x, --y: Person.tsx), nothing
+   dimmed behind it. */
+.mail-person-addr { display: block; color: var(--muted); font-size: var(--font-size-300); overflow-wrap: anywhere; user-select: text; }
+.mail-person h2 { min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.mail-person-actions { display: flex; flex-direction: column; margin: 8px -8px 0; }
+.mail-person-actions button { display: flex; align-items: center; gap: 12px; min-height: var(--click); padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); text-align: left; cursor: pointer; }
+.mail-person-actions button:hover:enabled, .mail-person-actions button:focus-visible { background: var(--surface-2); }
+.mail-person-actions button:disabled { color: var(--muted); cursor: default; }
+.mail-person-actions svg { flex: none; color: var(--muted); }
+@media (min-width: 721px) and (min-height: 501px), (min-width: 721px) and (pointer: fine), (min-width: 721px) and (pointer: none) {
+  .dialog.mail-person { left: var(--x, 8px); top: var(--y, 8px); width: 320px; margin: 0; box-shadow: var(--shadow-16); }
+  .dialog.mail-person::backdrop { background: none; }
+  .mail-person .dialog-head { padding: 12px 8px 0 16px; }
+  .mail-person .dialog-head h2 { font-size: var(--font-size-400); line-height: var(--line-height-400); }
+  .mail-person .dialog-body { padding: 0 16px 8px; }
+}
 .mail-card-date { font-size: var(--font-size-200); white-space: nowrap; padding-top: 4px; }
 .mail-card-actions { display: flex; align-items: center; gap: 0; margin: -6px -8px 0 0; }
 .mail-chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface); color: var(--muted); cursor: pointer; font-size: var(--font-size-200); }

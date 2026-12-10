@@ -1,6 +1,9 @@
 // Package reader is Hearth's reading view for EPUB books and PDFs: where
 // one is in each (the Library), personal highlights and notes, the books'
 // chapters as safe HTML, and read aloud through LiteLLM's speech models.
+// Audiobooks are in the Library too (audiobook.go): an .m4b file or a
+// folder of audio files, with its tracks and chapters, played by the
+// browser from the files themselves.
 //
 // Nothing here changes the files: progress, highlights and notes are one
 // person's own, kept in Postgres (migration 00027) and never shown to
@@ -53,7 +56,7 @@ const MaxSpeech = 2000
 
 // Refusals.
 var (
-	ErrNotReadable = fault.Invalid("not_readable", "Only EPUB books and PDFs open in the reader")
+	ErrNotReadable = fault.Invalid("not_readable", "Only EPUB books, PDFs and audiobooks open in the reader")
 	errNoChapter   = fault.New(404, "not_found", "No such chapter")
 	errNoResource  = fault.New(404, "not_found", "Not in this book")
 	errBadBook     = fault.Invalid("bad_book", "This EPUB cannot be read: it is damaged or not an EPUB")
@@ -111,23 +114,52 @@ func KindOf(name, mime string) string {
 	return ""
 }
 
-// file finds a file by id as the person sees it. Anything they cannot see
-// is "not found", the same as a file that does not exist.
-func (s *Service) file(ctx context.Context, u files.User, id int64) (files.Node, string, error) {
+// node finds a file or folder by id as the person sees it. Anything they
+// cannot see or read is "not found", the same as one that does not exist.
+func (s *Service) node(ctx context.Context, u files.User, id int64) (files.Node, error) {
 	nodes, err := s.files.ByIDs(ctx, u, []int64{id})
+	if err != nil {
+		return files.Node{}, err
+	}
+	if len(nodes) == 0 || !nodes[0].Perm.Has(files.PermRead) {
+		return files.Node{}, files.ErrNotFound
+	}
+	return nodes[0], nil
+}
+
+// kindOfFile is how the reader opens a file: KindOf's kinds, or an
+// audiobook for an .m4b.
+func kindOfFile(n files.Node) string {
+	if k := KindOf(n.Name, n.Mime); k != "" {
+		return k
+	}
+	if isAudiobookFile(n.Name) {
+		return KindAudiobook
+	}
+	return ""
+}
+
+// file finds what the reader has of id for the person: a file it opens,
+// or a folder the person added to their Library as an audiobook. Any
+// other folder is "not found": only Open adds one.
+func (s *Service) file(ctx context.Context, u files.User, id int64) (files.Node, string, error) {
+	n, err := s.node(ctx, u, id)
 	if err != nil {
 		return files.Node{}, "", err
 	}
-	if len(nodes) == 0 || nodes[0].IsDir {
-		return files.Node{}, "", files.ErrNotFound
+	if n.IsDir {
+		row, err := s.q.GetReaderProgress(ctx, store.GetReaderProgressParams{UserID: u.ID, FileID: n.ID})
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && row.Kind != KindAudiobook) {
+			return files.Node{}, "", files.ErrNotFound
+		}
+		if err != nil {
+			return files.Node{}, "", err
+		}
+		return n, KindAudiobook, nil
 	}
-	n := nodes[0]
-	kind := KindOf(n.Name, n.Mime)
+	kind := kindOfFile(n)
 	if kind == "" {
 		return files.Node{}, "", ErrNotReadable
-	}
-	if !n.Perm.Has(files.PermRead) {
-		return files.Node{}, "", files.ErrNotFound
 	}
 	return n, kind, nil
 }
@@ -181,27 +213,41 @@ type Opened struct {
 	// EPUB only: the chapters in reading order and the table of contents.
 	Chapters []Chapter  `json:"chapters,omitempty"`
 	TOC      []TOCEntry `json:"toc,omitempty"`
+	// An audiobook only: its tracks and chapters (audiobook.go).
+	Audio *Audiobook `json:"audio,omitempty"`
 }
 
 // Progress is where a person is in a file.
 type Progress struct {
 	// Position is the reader's own: {"chapter": n, "at": 0..1} for an
 	// EPUB, {"page": n, "at": 0..1} for a PDF, with the PDF's zoom as
-	// chosen ("zoom": a factor 0.5..4, "width" or "page").
+	// chosen ("zoom": a factor 0.5..4, "width" or "page"); for an
+	// audiobook {"t": seconds from its start}, with the speed it plays
+	// at ("speed": 0.5..3).
 	Position json.RawMessage `json:"position"`
 	Percent  float64         `json:"percent"`
 	OpenedAt time.Time       `json:"openedAt"`
+	// UpdatedAt is when the place was last saved, from any device.
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // Open opens a file in the reader for a person: it goes to the top of
-// their Library.
+// their Library. Opening a folder adds it as an audiobook, when it has
+// audio files directly inside it (audiobook.go).
 func (s *Service) Open(ctx context.Context, u files.User, id int64) (Opened, error) {
-	n, kind, err := s.file(ctx, u, id)
+	n, err := s.node(ctx, u, id)
 	if err != nil {
 		return Opened{}, err
 	}
+	kind := KindAudiobook
+	if !n.IsDir {
+		if kind = kindOfFile(n); kind == "" {
+			return Opened{}, ErrNotReadable
+		}
+	}
 	out := Opened{File: n, Kind: kind, Title: strings.TrimSuffix(n.Name, path.Ext(n.Name))}
-	if kind == KindEPUB {
+	switch kind {
+	case KindEPUB:
 		b, err := s.book(ctx, u, n)
 		if err != nil {
 			return Opened{}, err
@@ -210,6 +256,12 @@ func (s *Service) Open(ctx context.Context, u files.User, id int64) (Opened, err
 			out.Title = b.Title
 		}
 		out.Author, out.Language, out.Chapters, out.TOC = b.Author, b.Language, b.Chapters, b.TOC
+	case KindAudiobook:
+		m, err := s.audiobook(ctx, u, n)
+		if err != nil {
+			return Opened{}, err
+		}
+		out.Title, out.Author, out.Audio = m.Title, m.Author, &m.Audiobook
 	}
 	row, err := s.q.TouchReaderProgress(ctx, store.TouchReaderProgressParams{UserID: u.ID, FileID: n.ID, Kind: kind, Title: out.Title, Author: out.Author})
 	if err != nil {
@@ -226,7 +278,7 @@ func (s *Service) Open(ctx context.Context, u files.User, id int64) (Opened, err
 }
 
 func progressOf(r store.ReaderProgress) Progress {
-	return Progress{Position: json.RawMessage(r.Position), Percent: float64(r.Percent), OpenedAt: r.OpenedAt}
+	return Progress{Position: json.RawMessage(r.Position), Percent: float64(r.Percent), OpenedAt: r.OpenedAt, UpdatedAt: r.UpdatedAt}
 }
 
 // Chapter is one chapter of an EPUB as safe HTML. resourceURL makes a
@@ -276,7 +328,7 @@ func (s *Service) Resource(ctx context.Context, u files.User, id int64, name str
 
 // SaveProgress records where a person is.
 type SaveProgress struct {
-	Position json.RawMessage `json:"position" doc:"The reader's own place: {chapter, at} or {page, at, zoom}"`
+	Position json.RawMessage `json:"position" doc:"The reader's own place: {chapter, at}, {page, at, zoom} or, in an audiobook, {t, speed}"`
 	Percent  float64         `json:"percent" minimum:"0" maximum:"100"`
 	// Title: a PDF's own title, which only the browser reads (pdf.js).
 	Title string `json:"title,omitempty" maxLength:"500"`
@@ -309,6 +361,9 @@ func (s *Service) Save(ctx context.Context, u files.User, id int64, p SaveProgre
 // validPosition checks a position's shape, so the reader never gets back
 // something it cannot use.
 func validPosition(kind string, raw json.RawMessage) error {
+	if kind == KindAudiobook {
+		return validAudioPosition(raw)
+	}
 	var p struct {
 		Chapter *int     `json:"chapter"`
 		Page    *int     `json:"page"`
@@ -356,6 +411,8 @@ type LibraryItem struct {
 	Marks  int64     `json:"marks"`
 	// Shelves are the ids of the person's shelves it is on.
 	Shelves []int64 `json:"shelves"`
+	// Audio is an audiobook's length, narrator and cover.
+	Audio *AudioSummary `json:"audio,omitempty"`
 }
 
 // Library lists what a person opened in the reader, latest first, leaving
@@ -366,10 +423,18 @@ func (s *Service) Library(ctx context.Context, u files.User) ([]LibraryItem, err
 		return nil, err
 	}
 	ids := make([]int64, len(rows))
+	var audioIDs []int64
 	for i, r := range rows {
 		ids[i] = r.FileID
+		if r.Kind == KindAudiobook {
+			audioIDs = append(audioIDs, r.FileID)
+		}
 	}
 	nodes, err := s.files.ByIDs(ctx, u, ids)
+	if err != nil {
+		return nil, err
+	}
+	audio, err := s.audioSummaries(ctx, audioIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -410,7 +475,7 @@ func (s *Service) Library(ctx context.Context, u files.User) ([]LibraryItem, err
 			sh = []int64{}
 		}
 		out = append(out, LibraryItem{File: n, Kind: r.Kind, Title: r.Title, Author: r.Author, Percent: float64(r.Percent), OpenedAt: r.OpenedAt,
-			ReadAt: readAt, Marks: marks[r.FileID], Shelves: sh})
+			ReadAt: readAt, Marks: marks[r.FileID], Shelves: sh, Audio: audio[r.FileID]})
 	}
 	return out, nil
 }
@@ -503,6 +568,9 @@ func validAnchor(kind string, raw json.RawMessage) error {
 		return errBadAnchor
 	}
 	switch kind {
+	case KindAudiobook:
+		// An audiobook has bookmarks, not highlights.
+		return errBadAnchor
 	case KindEPUB:
 		var a struct {
 			Chapter *int `json:"chapter"`

@@ -1,0 +1,12 @@
+Subject: Your Hearth address was changed
+
+Your address was changed
+
+The account sam now uses s•••@firm.org. Mail from Hearth no longer comes here.
+
+Check your security:
+https://cloud.example.org/settings/security
+
+-- 
+If you did not change it, sign in, change your password and set your address again, or ask your admin.
+Hearth, cloud.example.org

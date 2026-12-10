@@ -274,7 +274,7 @@ func (m module) writeSVG() *tool.Tool {
 		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Write an SVG",
 		Kind:  tool.Action,
-		Description: "Write an SVG drawing into the person's files: a new .svg file, or new content for an existing one (its old content stays a version; " +
+		Description: "Write an SVG drawing into the person's files: a new .svg file (in their Copilot folder, or the path's folder if they named it), or new content for an existing one (its old content stays a version; " +
 			"new: true saves beside it instead). Static drawing only: scripts, links, outside references and embedded HTML are removed.",
 		Params: `{"type":"object","properties":{"path":{"type":"string","description":"The .svg file"},"content":{"type":"string","description":"The whole SVG document"},` +
 			`"new":{"type":"boolean","description":"Save beside an existing file instead of as its new version"}},"required":["path","content"]}`,
@@ -294,6 +294,9 @@ func (m module) writeSVG() *tool.Tool {
 				saved = "a new version of " + w.node.Name + " (its old content stays a version)"
 			}
 			fields := []tool.ActionField{{Label: "File", Value: w.to}, {Label: "Saved as", Value: saved}}
+			if !w.version {
+				fields = filestool.WithNewFolder(c, fields)
+			}
 			if w.report.Changed() {
 				fields = append(fields, tool.ActionField{Label: "Removed", Value: strings.Join(w.report.Removed, ", ")})
 			}
@@ -307,22 +310,10 @@ func (m module) writeSVG() *tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			opt := filesvc.WriteOptions{IfNoneMatch: "*"}
 			if w.version {
-				opt = filesvc.WriteOptions{IfMatch: w.node.ETag}
+				return m.write(ctx, c, w.to, w.clean, filesvc.WriteOptions{IfMatch: w.node.ETag})
 			}
-			out, _, err := m.Files.Write(ctx, c.Person.Files, w.to, strings.NewReader(string(w.clean)), int64(len(w.clean)), opt)
-			if errors.Is(err, filesvc.ErrPrecondition) || errors.Is(err, filesvc.ErrExists) {
-				return tool.Result{}, tool.Refuse(path.Base(w.to) + " changed while waiting; propose the drawing anew")
-			}
-			if err != nil {
-				return tool.Result{}, err
-			}
-			line, err := cite(ctx, c, out)
-			if err != nil {
-				return tool.Result{}, err
-			}
-			return tool.Result{Text: "Done: saved " + line, Note: "saved " + out.Name, Link: filestool.Link(out.Path)}, nil
+			return m.writeNew(ctx, c, w.to, w.clean)
 		},
 	}
 }
@@ -373,20 +364,31 @@ func (m module) svgWritten(ctx context.Context, c *tool.Call) (svgWrite, error) 
 			return svgWrite{}, tool.Refuse(path.Base(p) + " changed after this drawing was proposed; propose it anew")
 		}
 		c.Args["etag"] = ""
-		dir, err := m.folder(ctx, c.Person.Files, path.Dir(p))
+		name := path.Base(p)
+		var dir filesvc.Node
+		if exists {
+			// new: true beside an existing file: in that file's folder,
+			// under the next free name. The place follows the file being
+			// worked on, as an edited picture's copy does.
+			name = strings.TrimSuffix(name, path.Ext(name))
+			dir, err = m.folder(ctx, c.Person.Files, path.Dir(p))
+		} else {
+			// A new drawing where the model says: the rule decides the
+			// folder (placed), and the path kept for the confirmed run
+			// is the one the card shows.
+			dir, err = m.placed(ctx, c, path.Dir(p))
+		}
 		if err != nil {
 			return svgWrite{}, err
-		}
-		name := path.Base(p)
-		if exists {
-			// new: true beside an existing file: the next free name.
-			name = strings.TrimSuffix(name, path.Ext(name))
 		}
 		free, err := m.freeName(ctx, c, dir, name, ".svg")
 		if err != nil {
 			return svgWrite{}, err
 		}
 		w.to = path.Join(dir.Path, free)
+		if !exists {
+			p = w.to
+		}
 	}
 	c.Args["path"] = p
 	return w, nil

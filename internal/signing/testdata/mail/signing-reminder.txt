@@ -1,0 +1,19 @@
+Subject: Reminder: Lease <b>2027</b> is waiting for your signature
+
+Ada Obi is still waiting for your signature
+
+Message from Ada Obi wrote:
+Hello,
+please sign by Friday.
+
+Document: Lease <b>2027</b>
+From: Ada Obi (ada@example.org)
+Sign by: 12 December 2026 (3 days left)
+Identity check: A code is sent to this address before the document opens
+
+Review and sign:
+https://hearth.example.org/sign/abc
+
+-- 
+Sent for Ada Obi. This link is yours alone: please do not forward this mail.
+Hearth, hearth.example.org

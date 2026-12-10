@@ -1,0 +1,14 @@
+Subject: Ada Obi added you to Hearth
+
+Welcome to Hearth
+
+Ada Obi made you an account: sam. Set your password to start.
+
+Set your password:
+https://cloud.example.org/reset#t
+
+The link works once, for 7 days. After that, choose Forgot password when you sign in.
+
+-- 
+You got this because Ada Obi added you to Hearth.
+Hearth, cloud.example.org

@@ -1,0 +1,15 @@
+Subject: Completed: Lease <b>2027</b>
+
+Everyone has signed Lease <b>2027</b>
+
+Document: Lease <b>2027</b>
+From: Ada Obi (ada@example.org)
+
+Open the signed document:
+https://hearth.example.org/sign/abc
+
+The signed document and its signing certificate are attached.
+
+-- 
+Sent for Ada Obi.
+Hearth, hearth.example.org

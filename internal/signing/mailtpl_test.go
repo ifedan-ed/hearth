@@ -65,7 +65,7 @@ func TestMailInvite(t *testing.T) {
 			t.Errorf("text lacks %q:\n%s", want, msg.Text)
 		}
 	}
-	if !strings.Contains(msg.HTML, "prefers-color-scheme: dark") || !strings.Contains(msg.HTML, `bgcolor="#0070ad"`) || !strings.Contains(msg.HTML, "Message from Ada Obi") {
+	if !strings.Contains(msg.HTML, "prefers-color-scheme: dark") || !strings.Contains(msg.HTML, `bgcolor="#0070ad"`) || !strings.Contains(msg.Text, "Ada Obi wrote:\nHello,") {
 		t.Error("no dark palette, or no button cell Outlook draws")
 	}
 	rem, _ := look().compose(MailReminder, nil, sample, "x").render("s")

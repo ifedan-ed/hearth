@@ -1,0 +1,17 @@
+Subject: Completed: Lease <b>2027</b>
+
+Everyone has signed Lease <b>2027</b>
+
+The signed document and its signing certificate are in your files.
+
+Signed document: /Signing/Lease (signed).pdf
+Signing certificate: /Signing/Lease (signing certificate).pdf
+
+View the request:
+https://hearth.example.org/sign/abc
+
+The signed document and its signing certificate are attached.
+
+-- 
+Sent for Ada Obi.
+Hearth, hearth.example.org

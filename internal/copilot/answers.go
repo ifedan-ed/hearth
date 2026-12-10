@@ -125,7 +125,12 @@ func (s *Service) SaveAnswer(ctx context.Context, p Person, chatID, runID int64,
 		return files.Node{}, err
 	}
 	md := documents.Compose(tool.Answer{Text: text, Sources: cites.cited(text)}, s.docs.Origin)
-	n, err := documents.Write(ctx, s.docs, p.Files, in.Format, in.Folder, in.Name, documents.Title(text, in.Name), md)
+	// With no folder chosen: the Copilot folder, as everything it makes.
+	folder, err := s.saveFolder(ctx, p, in.Folder)
+	if err != nil {
+		return files.Node{}, err
+	}
+	n, err := documents.Write(ctx, s.docs, p.Files, in.Format, folder, in.Name, documents.Title(text, in.Name), md)
 	if f, ok := fault.As(err); ok && f.Code == "bad_arguments" {
 		// The tools' refusals read to a person as they are.
 		return n, fault.Invalid("cannot_save", f.Message)

@@ -1,4 +1,5 @@
-// The reader's screen: /reader/<file id> reads that EPUB or PDF (the
+// The reader's screen: /reader/<file id> reads that EPUB or PDF, or plays
+// that audiobook (audio/Audiobook.tsx, a screen of its own) (the
 // Library, Library.tsx, is a view inside Files): a bar (back, the title and
 // how far through, then Contents, Find, Highlights, Text and display, Read
 // aloud and More), the book or PDF, a side panel (a sheet from the bottom
@@ -35,6 +36,9 @@ import './reader.css'
 import '../../ui/shared.css'
 
 const Epub = lazy(() => import('./Epub'))
+// An audiobook's screen and player: fetched when one is opened, never
+// before (audio/player.ts).
+const Audiobook = lazy(() => import('./audio/Audiobook'))
 const Pdf = lazy(() => import('./Pdf'))
 const Find = lazy(() => import('./Find'))
 // The contents as a tree one can fold and filter (ui/outline), fetched
@@ -215,6 +219,9 @@ function Reading({ id }: { id: number }) {
 
   if (error) return <AppFrame className="reader"><div className="reader-content reader-message"><ErrorText error={error} /><Button onClick={() => navigate('/files/library')}>Library</Button></div></AppFrame>
   if (!opened || !settings) return <AppFrame className="reader"><div className="reader-content"><Loading /></div></AppFrame>
+  if (opened.kind === 'audiobook') {
+    return <Suspense fallback={<AppFrame className="reader"><div className="reader-content"><Loading /></div></AppFrame>}><Audiobook opened={opened} back={back} /></Suspense>
+  }
 
   const epub = opened.kind === 'epub'
   // The colours the column is read in: Auto is light or dark as Hearth is.

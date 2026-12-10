@@ -233,6 +233,54 @@ func (q *Queries) EnsureReaderSettings(ctx context.Context) error {
 	return err
 }
 
+const getReaderAudiobook = `-- name: GetReaderAudiobook :one
+
+SELECT file_id, etag, duration, narrator, has_cover, meta, read_at FROM reader_audiobooks WHERE file_id = $1
+`
+
+// Audiobooks (internal/reader audiobook.go).
+func (q *Queries) GetReaderAudiobook(ctx context.Context, fileID int64) (ReaderAudiobook, error) {
+	row := q.db.QueryRow(ctx, getReaderAudiobook, fileID)
+	var i ReaderAudiobook
+	err := row.Scan(
+		&i.FileID,
+		&i.Etag,
+		&i.Duration,
+		&i.Narrator,
+		&i.HasCover,
+		&i.Meta,
+		&i.ReadAt,
+	)
+	return i, err
+}
+
+const getReaderProgress = `-- name: GetReaderProgress :one
+SELECT user_id, file_id, kind, title, position, percent, opened_at, updated_at, author FROM reader_progress WHERE user_id = $1 AND file_id = $2
+`
+
+type GetReaderProgressParams struct {
+	UserID int64
+	FileID int64
+}
+
+// Where a person is in one file (another device asks before it plays on).
+func (q *Queries) GetReaderProgress(ctx context.Context, arg GetReaderProgressParams) (ReaderProgress, error) {
+	row := q.db.QueryRow(ctx, getReaderProgress, arg.UserID, arg.FileID)
+	var i ReaderProgress
+	err := row.Scan(
+		&i.UserID,
+		&i.FileID,
+		&i.Kind,
+		&i.Title,
+		&i.Position,
+		&i.Percent,
+		&i.OpenedAt,
+		&i.UpdatedAt,
+		&i.Author,
+	)
+	return i, err
+}
+
 const getReaderSettings = `-- name: GetReaderSettings :one
 
 SELECT id, model, voice, updated_at FROM reader_settings WHERE id
@@ -509,6 +557,33 @@ func (q *Queries) ListReaderShelves(ctx context.Context, userID int64) ([]ListRe
 	return items, nil
 }
 
+const putReaderAudiobook = `-- name: PutReaderAudiobook :exec
+INSERT INTO reader_audiobooks (file_id, etag, duration, narrator, has_cover, meta) VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (file_id) DO UPDATE SET etag = excluded.etag, duration = excluded.duration, narrator = excluded.narrator,
+    has_cover = excluded.has_cover, meta = excluded.meta, read_at = now()
+`
+
+type PutReaderAudiobookParams struct {
+	FileID   int64
+	Etag     string
+	Duration float64
+	Narrator string
+	HasCover bool
+	Meta     []byte
+}
+
+func (q *Queries) PutReaderAudiobook(ctx context.Context, arg PutReaderAudiobookParams) error {
+	_, err := q.db.Exec(ctx, putReaderAudiobook,
+		arg.FileID,
+		arg.Etag,
+		arg.Duration,
+		arg.Narrator,
+		arg.HasCover,
+		arg.Meta,
+	)
+	return err
+}
+
 const putUserReader = `-- name: PutUserReader :exec
 INSERT INTO user_reader (user_id, model, voice, speed, theme, font_size, width, font, line_height, margins, flow, translate_to)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
@@ -549,6 +624,45 @@ func (q *Queries) PutUserReader(ctx context.Context, arg PutUserReaderParams) er
 		arg.TranslateTo,
 	)
 	return err
+}
+
+const readerAudiobookSummaries = `-- name: ReaderAudiobookSummaries :many
+SELECT file_id, etag, duration, narrator, has_cover FROM reader_audiobooks WHERE file_id = ANY($1::bigint[])
+`
+
+type ReaderAudiobookSummariesRow struct {
+	FileID   int64
+	Etag     string
+	Duration float64
+	Narrator string
+	HasCover bool
+}
+
+// The Library's audiobooks in one statement, without their chapters.
+func (q *Queries) ReaderAudiobookSummaries(ctx context.Context, ids []int64) ([]ReaderAudiobookSummariesRow, error) {
+	rows, err := q.db.Query(ctx, readerAudiobookSummaries, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReaderAudiobookSummariesRow{}
+	for rows.Next() {
+		var i ReaderAudiobookSummariesRow
+		if err := rows.Scan(
+			&i.FileID,
+			&i.Etag,
+			&i.Duration,
+			&i.Narrator,
+			&i.HasCover,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const readerShelfFiles = `-- name: ReaderShelfFiles :many

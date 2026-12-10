@@ -45,6 +45,7 @@ import (
 	"hearth/internal/copilot/tools"
 	"hearth/internal/copilot/tools/books"
 	"hearth/internal/copilot/tools/documents"
+	filestool "hearth/internal/copilot/tools/files"
 	"hearth/internal/db/store"
 	"hearth/internal/deck"
 	"hearth/internal/docpdf"
@@ -52,6 +53,7 @@ import (
 	"hearth/internal/extract"
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/forms"
 	"hearth/internal/imageops"
 	"hearth/internal/index"
 	"hearth/internal/jobs"
@@ -70,6 +72,7 @@ import (
 	"hearth/internal/shares"
 	"hearth/internal/signing"
 	"hearth/internal/spaces"
+	"hearth/internal/tables"
 	"hearth/internal/users"
 	"hearth/internal/webread"
 )
@@ -79,7 +82,7 @@ import (
 // here.
 type Person = tool.Person
 
-// Deps is what the Copilot works with. Mail, Spaces and Deck may be nil (their
+// Deps is what the Copilot works with. Mail, Spaces, Deck, Tables and Forms may be nil (their
 // tools are then not offered).
 type Deps struct {
 	Pool    *pgxpool.Pool
@@ -89,6 +92,8 @@ type Deps struct {
 	Mail    *mailapp.Service
 	Spaces  *spaces.Service
 	Deck    *deck.Service
+	Tables  *tables.Service
+	Forms   *forms.Service
 	Extract *extract.Extractor
 	// KV carries stops to the instance running an answer (stop.go); nil
 	// keeps them to this instance (tests).
@@ -199,6 +204,9 @@ type Service struct {
 	// later counts the work a turn left running after it ended (the
 	// title checks, retitle.go); tests wait on it.
 	later sync.WaitGroup
+	// folders are the people whose Copilot folder is known to be there
+	// (folder.go), by id.
+	folders sync.Map
 }
 
 // New builds the Copilot. Without a model proxy (LLM nil) it is off and
@@ -211,7 +219,7 @@ func New(d Deps) *Service {
 		Index: d.Index, Shares: d.Shares, Users: d.Users, LLM: d.LLM, Web: d.Web,
 		Literature: d.Literature, Preprints: d.Preprints, References: d.References,
 		Sched: d.Sched, Notes: d.Notes, PDF: d.PDF, Signing: d.Signing, Documents: d.Documents, Origin: d.Origin, Pictures: d.Pictures, Images: d.Images,
-		Reader: d.Reader, PDFPages: d.PDFPages, PageFigures: d.PageFigures, Memory: memoryStore{q: store.New(d.Pool)}, Log: d.Log})...)
+		Reader: d.Reader, PDFPages: d.PDFPages, PageFigures: d.PageFigures, Tables: d.Tables, Forms: d.Forms, Memory: memoryStore{q: store.New(d.Pool)}, Log: d.Log})...)
 	if err != nil {
 		panic("copilot: " + err.Error())
 	}
@@ -222,6 +230,11 @@ func New(d Deps) *Service {
 		reader: d.Reader, pdfPages: d.PDFPages, pageFigures: d.PageFigures, mail: d.Mail, users: d.Users}
 	if s.inst == nil {
 		s.inst = func(context.Context) string { return "Hearth" }
+	}
+	if d.Files != nil {
+		// The Copilot folder stays where it is, whichever door asks
+		// (folder.go).
+		d.Files.AddKeeper(filestool.Keeper(d.Files))
 	}
 	return s
 }

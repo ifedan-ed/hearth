@@ -370,6 +370,9 @@ type SignerInput struct {
 	Initials  string `json:"initials,omitempty" maxLength:"10"`
 	// Values are the text fields' contents, by field id.
 	Values map[string]string `json:"values,omitempty"`
+	// HideDetails leaves the name and date off the signature fields'
+	// boxes, so only the picture shows (SelfSign.HideDetails).
+	HideDetails bool `json:"hideDetails,omitempty"`
 }
 
 // initialsOf makes initials from a name ("Jane Q. Example" -> "JQE").
@@ -437,7 +440,7 @@ func (s *Service) SignAsSigner(ctx context.Context, ls *LinkSigner, in SignerInp
 		var v string
 		switch f.Kind {
 		case "signature":
-			sigs = append(sigs, signature{field: fieldName(f), reason: reason, mark: in.Signature})
+			sigs = append(sigs, signature{field: fieldName(f), reason: reason, mark: in.Signature, hideDetails: in.HideDetails})
 			pages = append(pages, strconv.Itoa(int(f.Page)))
 			continue
 		case "initials":

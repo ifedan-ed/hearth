@@ -20,9 +20,17 @@ RETURNING *;
 SELECT * FROM index_texts WHERE hash = $1;
 
 -- name: AddIndexText :exec
-INSERT INTO index_texts (hash, state, reason, ocr_wanted, chars, cut, read_ms)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+-- reader: the page reader's version for a PDF's text read now
+-- (pdfpage.Version); 0 for any other text, stored as 1 like the texts
+-- from before the column.
+INSERT INTO index_texts (hash, state, reason, ocr_wanted, chars, cut, read_ms, reader)
+VALUES ($1, $2, $3, $4, $5, $6, $7, greatest(sqlc.arg(reader)::int, 1))
 ON CONFLICT (hash) DO NOTHING;
+
+-- name: SetIndexTextReader :exec
+-- A text read again by a newer reader that kept what it had (the new
+-- reading found nothing to store): not read again for that reader.
+UPDATE index_texts SET reader = sqlc.arg(reader)::int WHERE hash = sqlc.arg(hash)::bytea AND reader < sqlc.arg(reader)::int;
 
 -- name: AddIndexParts :exec
 -- A text's parts in one statement. Each part's words (tsv: the heading

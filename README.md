@@ -211,7 +211,14 @@ How it fits together ([architecture](docs/architecture.md)):
   own apps (see Passwords).
 - Teams that people make and run themselves; guest accounts that see only
   the teams they are let into.
-- Notifications under the bell, delivered live to every open tab.
+- Notifications under the bell, delivered live to every open tab and to
+  the phone apps. One read, dismissed or cleared anywhere (a tab, a
+  phone) is told to the person's other tabs and apps over the event
+  stream (`notifications`), so every bell and its count follow at once,
+  and to their phones by a silent push with the unread count left, on
+  which the apps also take off the lock screen what it still shows of
+  those notifications. `DELETE /api/v1/notifications?through=<id>`
+  clears all up to the newest one the asker had listed.
 - Search across people, teams and settings.
 - Light and dark mode, and a layout for phone screens: fields that do not
   zoom the page on iPhone, 44 px touch targets, 16 px side margins,
@@ -813,8 +820,14 @@ mailbox.
   cancellations follow; mail failing DMARC is never acted on.
 - Recipients come from the directory, Hearth Contacts and Other contacts
   (the people you write to, kept from your Sent mail, managed in Contacts,
-  Other contacts); a sender's signature can fill in a contact card after
+  Other contacts); a mailbox's existing Sent mail is read once when it is
+  connected (recipients and dates only), so people written to before are
+  suggested too; a sender's signature can fill in a contact card after
   you check it.
+- A name in a message (From, To, Cc, Bcc, Reply-To) opens the person's
+  card: the full address, Copy address, New message, Add to contacts or
+  Open contact, and Search mail. A recipient chip in the composer shows
+  the address with Copy address.
 - Out of office, rules and blocked senders (Sieve) where the server offers
   them; one-click unsubscribe; print.
 - Search by words and by meaning, fused into one ranking; similar
@@ -1142,7 +1155,8 @@ microphone is not shown.
 
 ## Reader
 
-A reading view for EPUB books and PDFs, at /reader/<file id>.
+A reading view for EPUB books and PDFs, and a player for audiobooks, at
+/reader/<file id>.
 
 - The bar: back, the title with the chapter or page and the percentage,
   then Contents, Find, Highlights, Text and display, Read aloud and More
@@ -1238,6 +1252,37 @@ A reading view for EPUB books and PDFs, at /reader/<file id>.
   Deepgram Aura 2, Orpheus, Sesame and Gemini speech models the voice is
   picked from a list, with Play sample; for any other model it is typed,
   and Save tries it once and refuses a voice the model does not take.
+
+- Audiobooks: an .m4b file opens as one from Files; a folder of audio
+  files (MP3, M4A, M4B, Ogg, Opus, FLAC) becomes one with Add to Library
+  on the folder. The files directly inside the folder are its parts, in
+  the order of their track tags when every file has a track number and
+  no two clash, otherwise in the natural order of their names.
+- The book's screen: cover, title, author, narrator and length; play and
+  pause, back 15 s and forward 30 s, a line to seek along, speed from
+  0.5× to 3× with the pitch kept, volume, a sleep timer (minutes, or the
+  end of the chapter), the chapters with the one playing marked (an
+  .m4b's own, or one per file), and bookmarks at a time with a note.
+- Audio is streamed from the files as they are, in ranges, so seeking
+  fetches only what it needs; nothing is transcoded. A format the
+  browser cannot play (Ogg, Opus: not in Safari before 18.4) is said so;
+  copy-protected books are refused.
+- The place is kept per person and book, saved while listening and on
+  pause, and picked up on another device; a device that plays again
+  goes to where another got to. The speed is kept with the place.
+- Keyboard media keys, headphones and a phone browser's lock screen show
+  the book, its author, cover and chapter, with play, pause, the two
+  skips, previous and next chapter and seeking (the Media Session).
+- A small player stays at the foot of the window while one moves around
+  the Reader and the rest of Hearth; a page load ends playing, the place
+  kept. Read aloud and an audiobook never talk at once: starting
+  one stops the other.
+- Tags, lengths and chapters are read by Hearth itself in small bounded
+  pieces (internal/audiometa), never by a program started on the file,
+  and kept until the files change.
+- For apps: the Library, a book's tracks and chapters, its audio with
+  ranges, its cover and its place are in the API (the manual's "The
+  HTTP API", Audiobooks).
 
 Read aloud needs LITELLM_URL and LITELLM_KEY_FILE; without them its
 button is not shown. Look up's definitions and words need the
@@ -1516,7 +1561,9 @@ of it; each result says what it is and opens in its own app.
   reading gets more time as it goes, an hour at most, and a file that
   runs out of time is listed in Administration with the reason); Office
   files over 40 MB are not read; of a larger plain-text file the first
-  8 MB.
+  8 MB. A PDF page's text is the text the page shows: text drawn
+  outside the page's visible area, or cut away where a page shows only
+  its slice of a larger sheet, is not read as that page's.
 - Scans and pictures are read by text recognition in the background
   (English; PaddleOCR's PP-OCRv6 models, columns in reading order), a
   page at a time, at the lowest processor priority and never while the
@@ -1987,12 +2034,21 @@ Verify).
   click gives it to a signer from a menu. Fields can be placed by hand,
   moved (never over another), resized or removed. Send waits until every
   signer has a signature field and says who still needs one.
+- A request in progress is kept as a draft as it is made: listed in Sent
+  as Draft with the document's name and date, reopened as it was left,
+  sent later or deleted. A draft sends nothing and gives nobody access.
 - Dynamic XFA forms are not signed: signing would blank their pages for
   most viewers.
 - Sign a PDF yourself: click where the signature goes and sign, either as
   a picture only or as a certificate signature (PAdES) with your picture
   in it. The signed file replaces the original, which stays as a version,
   or is saved beside it.
+- Show name and date on the signature: on by default, a certificate
+  signature's box shows "Digitally signed by" with the name and the date
+  beside the picture; off, the picture alone. The certificate, signing
+  time and timestamp stay in the signature either way, so a PDF reader's
+  signature panel still shows them. Offered when signing yourself and
+  when signing a request; the last choice is remembered.
 - A click inside one of the document's own empty signature fields signs
   in that field, with a certificate or as a picture: an update appended
   to the file, so a form that allows only filling and signing can be
@@ -2764,6 +2820,11 @@ other desktop and phone sync apps keep using WebDAV as above.
 
 - Discovery: `GET /api/v1/sync/hello` gives the instance's id, the
   contract versions and features spoken, and the limits.
+- Many small files in one request, each way (feature `batch`): a first
+  sync of a folder of thousands of small files sends and reads them in
+  batches of up to 256 files or 8 MB. Each file is still written, checked
+  and answered on its own; clients built before the feature go on with
+  one request a file.
 - Connecting a device: the client asks for a grant and opens the browser
   at Hearth's Connect a device page; you sign in as always (with your
   second factor or passkey), see the device's name and where its request
@@ -2882,9 +2943,10 @@ server address alone, with your username and an app password:
   server. On a domain with that switch on, a mailbox the person does
   not own is not offered: an admin assigns it to them. Downloading again with another choice replaces the installed
   profile. Revoking the profile's app password ends all its mail: Hearth
-  refuses it for the mailboxes they own (the mail server remembers a yes for
-  at most five minutes) and the other mailboxes' passwords are revoked
-  within seconds. Other mailboxes (Gmail and the like) are never put in
+  refuses it for the mailboxes they own, and tells the mail server to
+  stop reusing its earlier yes at once, and the other mailboxes'
+  passwords are revoked within seconds. The same happens when the
+  person is disabled, deleted or has their password reset. Other mailboxes (Gmail and the like) are never put in
   the profile. Mail in phone profiles is on by default; an admin can
   switch it off (Administration, Mailboxes).
 - When the person's mailboxes sign in with the profile's Hearth app

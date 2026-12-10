@@ -104,6 +104,11 @@ contacts. Hearth adds them by itself, from the mail in your Sent
 folder, whichever app you sent it from. Mail suggests them as
 recipients after your organisation and your contacts.
 
+When a mailbox is connected, Hearth also goes through the mail already
+in its Sent folder, once, so the people you wrote to before are
+suggested too. It reads who each message went to and its date, never
+the message.
+
 - Select Add to contacts on one to make it a contact.
 - Select Delete to remove one. If you write to them again, they come
   back.

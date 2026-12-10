@@ -1,0 +1,12 @@
+Subject: You already have a Hearth account
+
+You already have an account
+
+Sign in with it. If you forgot your password, choose Forgot password.
+
+Sign in:
+https://cloud.example.org
+
+-- 
+Someone asked to create an account with this address. If it was not you, ignore this mail.
+Hearth, cloud.example.org

@@ -200,8 +200,9 @@ var letterText = texttemplate.Must(texttemplate.New("t").Funcs(funcs).Parse(`{{.
 {{end}}{{end}}{{if .URL}}
 {{.Button}}:
 {{.URL}}
+{{end}}{{if .Links}}{{if not .URL}}
 {{end}}{{range .Links}}{{.Text}}: {{.URL}}
-{{end}}{{range .Sections}}
+{{end}}{{end}}{{range .Sections}}
 {{.Title}}
 {{if not .Facts}}{{.Empty}}
 {{end}}{{range .Facts}}- {{if .Label}}{{.Label}}: {{end}}{{.Value}}{{if .Detail}} ({{.Detail}}){{end}}{{if .URL}} {{.URL}}{{end}}

@@ -1,0 +1,62 @@
+Subject: Home <Cloud> weekly summary: 1 thing needs your attention
+
+Weekly summary
+
+23 to 30 November 2026
+Change or switch off: https://hearth.example.org/admin/digest
+
+Needs your attention
+- Job <x> failed (said "<script>alert(1)</script>") https://hearth.example.org/admin/jobs
+
+People
+- Accounts: 1,234 (−3 on the week)
+- Sign-ins: 5 by 1 person
+- Failed sign-ins: 0
+- Accounts locked out: 0
+- New app passwords: 0
+- New passkeys: 0
+- New phones: 0
+Open in Administration: https://hearth.example.org/admin/users
+
+Files
+- Storage used: 0 B
+- Files added: 0
+- Public links created: 0
+- Links expiring in the next 7 days: 0
+Open in Administration: https://hearth.example.org/admin/users
+
+Sharing and Spaces
+- Shared with people, groups and teams: 0
+- Shared by mail: 0
+- Shared with other servers: 0
+- Spaces made: 0
+- Pages published: 0
+- Pages edited: 0
+Open Spaces: https://hearth.example.org/spaces
+
+Calendar
+- Events added: 0
+- Events changed: 0
+Open Calendar: https://hearth.example.org/calendar
+
+Notes
+- Pages made: 0
+- Pages edited: 0
+Open Notes: https://hearth.example.org/notes
+
+Copilot
+- Questions asked: 0
+- Chats started: 0
+- Actions confirmed: 0
+Open in Administration: https://hearth.example.org/admin/copilot
+
+System
+- Version: dev, up 30 minutes
+- Database: 5.0 MB
+- Slowest requests: Too few requests to tell
+- Not checked: The certificate of x was not checked: timeout
+Open in Administration: https://hearth.example.org/admin/jobs
+
+-- 
+Sent every week to the admins of Home <Cloud>.
+Hearth, hearth.example.org

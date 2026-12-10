@@ -1,0 +1,17 @@
+Subject: Invitation: Budget review
+
+Ada Obi invites you to Budget review
+
+We go through the 2027 numbers.
+
+When: Tuesday 15 December 2026, 10:00 to 11:00 (Europe/Berlin)
+Where: Room 4
+
+Accept:
+https://cloud.example.org/p/answer/x?answer=accept
+Maybe: https://cloud.example.org/p/answer/x?answer=tentative
+Decline: https://cloud.example.org/p/answer/x?answer=decline
+
+-- 
+You got this because Ada Obi invited this address.
+Hearth, cloud.example.org

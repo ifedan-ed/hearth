@@ -12,6 +12,9 @@ import { PickFiles } from '../files/pick'
 import { capi, type ChatFolder, type ChatInfo } from './capi'
 import './project.css'
 
+// NameDialog asks for one name (a chat's title, a folder's name). It
+// opens with the field focused and its text selected, so typing replaces
+// the name and an arrow key keeps it to change.
 export function NameDialog({ title, label, value, action, onClose, onSave }: { title: string; label: string; value: string; action: string; onClose: () => void; onSave: (v: string) => Promise<void> }) {
   const [v, setV] = useState(value)
   const save = useAction(async (e: FormEvent) => {
@@ -21,7 +24,7 @@ export function NameDialog({ title, label, value, action, onClose, onSave }: { t
   return (
     <Dialog open title={title} onClose={onClose}>
       <form className="stack" onSubmit={(e) => void save.run(e)}>
-        <Field label={label} value={v} onChange={(e) => setV(e.target.value)} maxLength={200} required autoFocus />
+        <Field label={label} value={v} onChange={(e) => setV(e.target.value)} maxLength={200} required autoFocus onFocus={(e) => e.currentTarget.select()} />
         <ErrorText error={save.error} />
         <div className="actions">
           <Button type="button" onClick={onClose}>Cancel</Button>

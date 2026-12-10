@@ -1,0 +1,12 @@
+Subject: Hearth backup failed
+
+A backup failed
+
+The backup failed: restic: repository is locked
+
+Open Backups:
+https://cloud.example.org/admin/backups
+
+-- 
+You got this as an admin of Hearth.
+Hearth, cloud.example.org

@@ -361,13 +361,15 @@ func (s *Service) CreateAppPasswordFor(ctx context.Context, userID int64, name, 
 	return out, secret, nil
 }
 
-// RevokeAppPassword deletes one of a person's app passwords.
+// RevokeAppPassword deletes one of a person's app passwords. Their mail
+// programs sign in again at once (tellMailSigninsEnd), so the revoked one
+// is refused by the mail server from the next sign-in on.
 func (s *Service) RevokeAppPassword(ctx context.Context, userID, id int64) error {
 	row, err := s.user(ctx, userID)
 	if err != nil {
 		return err
 	}
-	return s.inTx(ctx, func(q *store.Queries) error {
+	err = s.inTx(ctx, func(q *store.Queries) error {
 		name, err := q.DeleteAppPassword(ctx, store.DeleteAppPasswordParams{ID: id, UserID: userID})
 		if db.NotFound(err) {
 			return fault.NotFound
@@ -379,6 +381,11 @@ func (s *Service) RevokeAppPassword(ctx context.Context, userID, id int64) error
 		// one name, and only the id tells which one went.
 		return audit.Record(ctx, q, actorOf(row), audit.AppPasswordGone, target(row), map[string]any{"name": name, "id": id})
 	})
+	if err != nil {
+		return err
+	}
+	s.tellMailSigninsEnd(ctx, userID)
+	return nil
 }
 
 // ------------------------------------------------------------ sessions --

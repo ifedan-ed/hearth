@@ -1,13 +1,15 @@
 # Reader and Library
 
-The Reader is a quiet view for reading EPUB books and PDFs. It keeps your
-place on every device. In the Reader you can:
+The Reader is a quiet view for reading EPUB books and PDFs, and for
+listening to audiobooks. It keeps your place on every device. In the
+Reader you can:
 
 - highlight text and take notes;
 - look up words and translate phrases;
-- have the text read aloud.
+- have the text read aloud;
+- listen to audiobooks, by chapter, at your own speed.
 
-The Library lists everything you have read.
+The Library lists everything you have read or listened to.
 
 ![A book open in the Reader.](../images/reader-book.png)
 
@@ -156,16 +158,91 @@ and click Play sample to hear it.
 > Note: If the Read aloud button is missing, read aloud is not set up on
 > your server.
 
+## Listening to audiobooks
+
+An audiobook is an .m4b file, or a folder of audio files that you add as
+one book.
+
+- An .m4b file opens as an audiobook when you select it in
+  [Files](files.md).
+- For a folder of MP3, M4A, M4B, Ogg, Opus or FLAC files, open the
+  folder's menu in Files and click Add to Library. The audio files
+  directly inside the folder become the book's parts; folders inside it
+  are left out.
+
+The book shows its cover, title, author and narrator, when its files
+name them, and its length. A picture in the folder named cover, folder
+or front is the folder's cover.
+
+> Note: A folder's files play in the order of their track numbers when
+> every file has one and no two are the same. Otherwise they play in
+> the order of their names, with Part 2 before Part 10.
+
+### Playing
+
+- Play and Pause; Back 15 seconds and Forward 30 seconds.
+- Drag the line under the cover to go anywhere in the book. Hearth
+  fetches only the part you go to.
+- Speed goes from 0.5× to 3×. The voice keeps its pitch.
+- Volume, and Mute beside it.
+
+On a computer, Space plays and pauses and the left and right arrow keys
+skip back and forward. The keyboard's media keys, headphones and a
+phone's lock screen show the book with its cover and chapter, and can
+play, pause, skip and change chapter.
+
+> Note: A browser plays the formats it knows. Safari before 18.4 does
+> not play two of them (Ogg, Opus), and says so when you press Play.
+> Copy-protected books from a store cannot be played.
+
+### Moving between chapters
+
+Chapters lists the book's chapters with the one playing marked; select
+one to go there. An .m4b has its own chapters. In a folder, each file is
+a chapter, and a file with chapters of its own keeps them. Previous
+chapter and Next chapter are beside the play button.
+
+### Setting a sleep timer
+
+Under Sleep timer, choose a number of minutes, or End of chapter. The
+book pauses when the time is up, or when the chapter ends. While the
+timer runs, the time left is shown beside it.
+
+### Picking up where you stopped
+
+Your place is saved as you listen, when you pause and when you close the
+tab. Open the book on another device and it starts where you stopped,
+at the speed you chose. If you listened further on another device, the
+book goes there when you press Play.
+
+### Bookmarking a moment
+
+1. Click Bookmark.
+2. Type a note if you want one.
+3. Click Save.
+
+Bookmarks lists your bookmarks with their times; select one to go there.
+
+### Listening while you do something else
+
+When you leave the book's screen, it keeps playing, and a small player
+stays at the bottom of the window in every app, with Play or Pause, the
+two skips on a computer, and Close the audiobook. Click the title to
+return to the book.
+
+> Note: Reloading the page or closing the tab stops the book, and so
+> does starting Read aloud in a book or PDF. Your place is kept.
+
 ## Using the Library
 
 In Files, click Library in the navigation. Continue reading is at the
 top, then everything you opened, latest first, with its cover, title,
 author, how far you are and how many highlights you made. A PDF's cover
-is its first page.
+is its first page. An audiobook shows its narrator and its length.
 
 ![The Library with Continue reading and shelves.](../images/reader-library.png)
 
-All, Books and PDFs narrow the list.
+All, Books, PDFs and Audiobooks narrow the list.
 
 ### Putting books on shelves
 
@@ -181,4 +258,4 @@ Shelves, above the list, renames and removes shelves.
 ### Removing a file from the Library
 
 Click Remove from Library to take a file off the list. The file itself
-stays in Files.
+stays in Files, and so does an audiobook's folder.

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -574,6 +575,69 @@ func fileCache(saved, ranged bool) string {
 	return "private, no-cache"
 }
 
+// bytesAsked is how a file's bytes were asked for.
+type bytesAsked struct {
+	// rng is the request's Range header.
+	rng string
+	// download: to be saved, not shown.
+	download bool
+	// page: an HTML file as a sandboxed page (Files' page view).
+	page bool
+	// mime, when set, is the type to answer with instead of the file's
+	// own (an audiobook's .m4b is audio/mp4 whatever the storage says).
+	mime string
+}
+
+// fileBytes answers with a file's bytes: the whole file, or the one
+// range asked for (a resumed download, a player seeking). Files'
+// content route and the reader's audiobook stream both end here, so
+// both read through internal/files as the person, record the read, and
+// answer ranges alike.
+func (s *Server) fileBytes(ctx context.Context, u files.User, p string, size int64, in bytesAsked) (*huma.StreamResponse, error) {
+	start, length, partial, err := parseRange(in.rng, size)
+	if err != nil {
+		return nil, err
+	}
+	r, n, err := s.files.Read(ctx, u, p, start, length)
+	if err != nil {
+		return nil, err
+	}
+	action := readaudit.Opened
+	if in.download {
+		action = readaudit.Downloaded
+	}
+	s.reads.File(ctx, u.ID, n.ID, n.Name, action)
+	return &huma.StreamResponse{Body: func(hctx huma.Context) {
+		defer r.Close()
+		kind := "inline"
+		if in.download {
+			kind = "attachment"
+		}
+		hctx.SetHeader("Content-Type", cmp.Or(in.mime, n.Mime))
+		hctx.SetHeader("Content-Disposition", contentDisposition(kind, n.Name))
+		hctx.SetHeader("Content-Length", strconv.FormatInt(length, 10))
+		hctx.SetHeader("Accept-Ranges", "bytes")
+		hctx.SetHeader("ETag", `"`+n.ETag+`"`)
+		hctx.SetHeader("Last-Modified", n.MTime.UTC().Format(http.TimeFormat))
+		// The file is someone's: never in a shared cache; and never
+		// run as a page of this site.
+		hctx.SetHeader("Cache-Control", fileCache(in.download, in.rng != ""))
+		hctx.SetHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
+		if in.page && !in.download && htmlpage.Is(n.Name) {
+			for k, v := range htmlpage.Headers {
+				hctx.SetHeader(k, v)
+			}
+		}
+		if partial {
+			hctx.SetHeader("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, start+length-1, n.Size))
+			hctx.SetStatus(http.StatusPartialContent)
+		} else {
+			hctx.SetStatus(http.StatusOK)
+		}
+		_, _ = io.Copy(hctx.BodyWriter(), r)
+	}}, nil
+}
+
 var errRange = fault.New(http.StatusRequestedRangeNotSatisfiable, "range", "Range not satisfiable")
 
 func (s *Server) registerFiles() {
@@ -729,44 +793,7 @@ func (s *Server) registerFiles() {
 					return serveMarked(c, dispositionOf(in.Download), markedName(n.Name, n.Mime, c.Type)), nil
 				}
 			}
-			start, length, partial, err := parseRange(in.Range, n.Size)
-			if err != nil {
-				return nil, err
-			}
-			r, n, err := s.files.Read(ctx, u, in.Path, start, length)
-			if err != nil {
-				return nil, err
-			}
-			s.reads.File(ctx, u.ID, n.ID, n.Name, action)
-			return &huma.StreamResponse{Body: func(hctx huma.Context) {
-				defer r.Close()
-				kind := "inline"
-				if in.Download {
-					kind = "attachment"
-				}
-				hctx.SetHeader("Content-Type", n.Mime)
-				hctx.SetHeader("Content-Disposition", contentDisposition(kind, n.Name))
-				hctx.SetHeader("Content-Length", strconv.FormatInt(length, 10))
-				hctx.SetHeader("Accept-Ranges", "bytes")
-				hctx.SetHeader("ETag", `"`+n.ETag+`"`)
-				hctx.SetHeader("Last-Modified", n.MTime.UTC().Format(http.TimeFormat))
-				// The file is someone's: never in a shared cache; and never
-				// run as a page of this site.
-				hctx.SetHeader("Cache-Control", fileCache(in.Download, in.Range != ""))
-				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
-				if in.Page && !in.Download && htmlpage.Is(n.Name) {
-					for k, v := range htmlpage.Headers {
-						hctx.SetHeader(k, v)
-					}
-				}
-				if partial {
-					hctx.SetHeader("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, start+length-1, n.Size))
-					hctx.SetStatus(http.StatusPartialContent)
-				} else {
-					hctx.SetStatus(http.StatusOK)
-				}
-				_, _ = io.Copy(hctx.BodyWriter(), r)
-			}}, nil
+			return s.fileBytes(ctx, u, in.Path, n.Size, bytesAsked{rng: in.Range, download: in.Download, page: in.Page})
 		})
 
 	register(s, reg(huma.Operation{OperationID: "files-upload", Method: http.MethodPut, Path: "/files/content",

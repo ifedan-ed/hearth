@@ -181,7 +181,7 @@ func (v mailView) letter() hmail.Letter {
 	l := hmail.Letter{Subject: v.Subject, Heading: v.Heading, Lead: v.Lead, Quote: v.Message, Button: v.Button, URL: v.URL,
 		Note: v.Note, Why: v.Footer, Site: v.Site}
 	if v.Message != "" {
-		l.QuoteFrom = "Message from " + v.From
+		l.QuoteFrom = v.From
 	}
 	for _, f := range v.Facts {
 		l.Facts = append(l.Facts, hmail.Fact{Label: f.Label, Value: f.Value})

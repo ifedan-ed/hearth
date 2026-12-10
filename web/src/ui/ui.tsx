@@ -115,8 +115,24 @@ function sheetStyles() {
   if (!getComputedStyle(document.documentElement).getPropertyValue('--sheet-in')) void import('./sheet.css')
 }
 
+// showAt shows the dialog whose header just mounted. It is the header's
+// ref, so it runs in the commit, after the header and before anything in
+// the dialog's body mounts (React attaches refs and gives autoFocus its
+// focus in one pass over the tree, in order). So a control in the body
+// marked autoFocus mounts in a dialog that is already shown, and takes
+// the focus. Shown from an effect instead, the dialog was still closed
+// when React focused that control, which does nothing on a hidden
+// control, and showModal() then gave the focus to the first button,
+// Close: typing into a dialog that opens on a field went nowhere
+// (2026-12-10, the Copilot's Rename). copilot-chat.spec holds this.
+function showAt(head: HTMLElement | null) {
+  const d = head?.parentElement as HTMLDialogElement | null
+  if (d && !d.open) d.showModal()
+}
+
 // Dialog is a native modal <dialog>: focus trapping, Escape and the
-// backdrop come with the browser.
+// backdrop come with the browser. It is shown as its header mounts
+// (showAt) and closed by the effect below.
 // wide: 620 px; 'full': as wide as the screen allows, styled by the screen
 // that asks for it (its own stylesheet's .dialog-full).
 // On a phone every dialog is a sheet from the bottom (ui/sheet.css,
@@ -154,7 +170,6 @@ export function Dialog({ open, title, onClose, children, wide, page, action, gua
     const d = ref.current
     if (!d) return
     if (open) sheetStyles()
-    if (open && !d.open) d.showModal()
     if (!open && d.open) d.close()
   }, [open])
   return (
@@ -169,7 +184,7 @@ export function Dialog({ open, title, onClose, children, wide, page, action, gua
       onCancel={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); tryClose() } }} aria-labelledby={titleId}>
       {open && (
         <>
-          <header className={`dialog-head${page === 'back' ? ' dialog-head-back' : ''}`}>
+          <header ref={showAt} className={`dialog-head${page === 'back' ? ' dialog-head-back' : ''}`}>
             {page === 'back' && <span className="dialog-back"><IconButton icon="back" label="Back" onClick={() => tryClose()} /></span>}
             <h2 id={titleId}>{title}</h2>
             {page && action && <span className="dialog-action">{action}</span>}
@@ -309,8 +324,8 @@ export function Asker() {
     <Dialog open={q !== null} title={q?.action ?? ''} onClose={() => answer(false)}>
       <p>{q?.text}</p>
       <div className="actions">
-        <Button onClick={() => answer(false)}>Cancel</Button>
-        <Button kind={q?.danger ? 'danger' : 'primary'} onClick={() => answer(true)} autoFocus>{q?.action}</Button>
+        <Button onClick={() => answer(false)} autoFocus={q?.danger}>Cancel</Button>
+        <Button kind={q?.danger ? 'danger' : 'primary'} onClick={() => answer(true)} autoFocus={!q?.danger}>{q?.action}</Button>
       </div>
     </Dialog>
   )

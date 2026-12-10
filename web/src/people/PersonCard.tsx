@@ -6,6 +6,7 @@
 //   <PersonCard person={p} />                  the card itself
 //   <PersonHover person={p}>Ada</PersonHover>  the card on hover or focus
 //   await lookupPerson('ada@example.org')      a contact by email, if known
+//   forgetPerson('ada@example.org')            after saving them as one
 //
 // Presence, chat and call have their places on the card but wait for
 // chat (Matrix) and calls (LiveKit), phase 9: they show as not yet there.
@@ -125,6 +126,12 @@ export function lookupPerson(email: string): Promise<Person | null> {
     }, () => null))
   }
   return cache.get(key)!
+}
+
+// forgetPerson drops what lookupPerson remembers of an address (it was
+// just saved as a contact), so the next lookup asks again.
+export function forgetPerson(email: string) {
+  cache.delete(email.trim().toLowerCase())
 }
 
 // personOf makes a Person of a contact summary.

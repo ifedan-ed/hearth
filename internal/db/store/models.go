@@ -965,6 +965,7 @@ type IndexText struct {
 	OcrModels   []string
 	OcrAgain    bool
 	OcrRereadAt *time.Time
+	Reader      int32
 }
 
 type Invite struct {
@@ -1178,6 +1179,13 @@ type MailReconcile struct {
 	ID     bool
 	At     time.Time
 	Report []byte
+}
+
+type MailSentHistory struct {
+	AccountID int64
+	Anchor    string
+	Messages  int32
+	DoneAt    *time.Time
 }
 
 type MailSignature struct {
@@ -1697,6 +1705,16 @@ type PushDevice struct {
 	Kind            string
 }
 
+type ReaderAudiobook struct {
+	FileID   int64
+	Etag     string
+	Duration float64
+	Narrator string
+	HasCover bool
+	Meta     []byte
+	ReadAt   time.Time
+}
+
 type ReaderBookmark struct {
 	ID        int64
 	UserID    int64
@@ -1995,6 +2013,16 @@ type SignDisclosure struct {
 	Sha256    string
 	Text      string
 	CreatedAt time.Time
+}
+
+type SignDraft struct {
+	ID        int64
+	OwnerID   int64
+	FileID    int64
+	Name      string
+	Body      []byte
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 type SignEvent struct {

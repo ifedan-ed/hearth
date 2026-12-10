@@ -4180,7 +4180,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Save a page of one of your chats at the top of your files */
+        /** Save a page of one of your chats in your Copilot folder */
         post: operations["copilot-page-save"];
         delete?: never;
         options?: never;
@@ -4214,7 +4214,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Save a picture of one of your chats at the top of your files */
+        /** Save a picture of one of your chats in your Copilot folder */
         post: operations["copilot-picture-save"];
         delete?: never;
         options?: never;
@@ -8369,7 +8369,8 @@ export interface paths {
         get: operations["notifications"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Dismiss every notification */
+        delete: operations["notifications-clear"];
         options?: never;
         head?: never;
         patch?: never;
@@ -10194,7 +10195,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Books and PDFs you opened in the reader, latest first */
+        /** Books, PDFs and audiobooks you opened in the reader, latest first */
         get: operations["reader-library"];
         put?: never;
         post?: never;
@@ -10445,6 +10446,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reader/{id}/audio/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One track of an audiobook, as the audio file it is (Range supported) */
+        get: operations["reader-audio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/reader/{id}/bookmarks": {
         parameters: {
             query?: never;
@@ -10488,6 +10506,23 @@ export interface paths {
         };
         /** One chapter of an EPUB as safe HTML */
         get: operations["reader-chapter"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reader/{id}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An audiobook's cover picture */
+        get: operations["reader-cover"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10558,7 +10593,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Open a file in the reader: where you were, your highlights, and an EPUB's contents */
+        /** Open a file in the reader: where you were, your highlights, an EPUB's contents, an audiobook's tracks and chapters (a folder of audio files is added as one) */
         post: operations["reader-open"];
         delete?: never;
         options?: never;
@@ -10573,7 +10608,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Where you are in a file, as last saved from any device */
+        get: operations["reader-progress-get"];
         /** Save where you are in a file */
         put: operations["reader-progress"];
         post?: never;
@@ -11683,6 +11719,43 @@ export interface paths {
         put: operations["signing-certificate-own"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/signing/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your unsent signing requests */
+        get: operations["signing-drafts"];
+        put?: never;
+        /** Save a signing request as a draft */
+        post: operations["signing-draft-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/signing/drafts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A draft, as it was left */
+        get: operations["signing-draft"];
+        /** Save a draft's changes */
+        put: operations["signing-draft-update"];
+        post?: never;
+        /** Delete a draft */
+        delete: operations["signing-draft-delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -13203,6 +13276,40 @@ export interface paths {
         put?: never;
         /** How far this device has durably applied each mount (advice) */
         post: operations["sync-ack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/batch/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read many small files whole in one answer, each of the version its etag names */
+        post: operations["sync-batch-content"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/batch/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create or replace many small files in one request, each as its own write */
+        post: operations["sync-batch-upload"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16439,6 +16546,57 @@ export interface components {
         AttendeeSearchOutputBody: {
             people: components["schemas"]["Suggestion"][];
         };
+        AudioChapter: {
+            /**
+             * Format: double
+             * @description Seconds from the start of the book
+             */
+            start: number;
+            title: string;
+            /**
+             * Format: int64
+             * @description The track it starts in
+             */
+            track: number;
+        };
+        AudioSummary: {
+            cover: boolean;
+            /** Format: double */
+            duration: number;
+            narrator?: string;
+            version: string;
+        };
+        AudioTrack: {
+            /** Format: double */
+            duration: number;
+            /**
+             * Format: int64
+             * @description The file's id
+             */
+            file: number;
+            /** @description The type it is streamed as */
+            mime: string;
+            name: string;
+            /** Format: int64 */
+            size: number;
+            /**
+             * Format: double
+             * @description Where it starts in the book, in seconds
+             */
+            start: number;
+        };
+        Audiobook: {
+            chapters: components["schemas"]["AudioChapter"][];
+            cover: boolean;
+            /**
+             * Format: double
+             * @description The whole book, in seconds
+             */
+            duration: number;
+            narrator?: string;
+            tracks: components["schemas"]["AudioTrack"][];
+            version: string;
+        };
         AuditOutputBody: {
             entries: components["schemas"]["Entry"][];
         };
@@ -17377,7 +17535,7 @@ export interface components {
             models: string[];
         };
         CopilotPresentationSaveInputBody: {
-            /** @description Where to save it (the top folder when left out) */
+            /** @description Where to save it (your Copilot folder when left out) */
             folder?: string;
             /** @description The file's name (the title when left out) */
             name?: string;
@@ -18104,6 +18262,40 @@ export interface components {
              */
             tookMs: number;
             warnings: components["schemas"]["Diagnostic"][];
+        };
+        DraftBody: {
+            /** Format: int64 */
+            expiresDays: number;
+            fields: components["schemas"]["DraftField"][];
+            message: string;
+            ordered: boolean;
+            /** Format: int64 */
+            remindDays: number;
+            signers: components["schemas"]["DraftSigner"][];
+        };
+        DraftField: {
+            auto?: boolean;
+            box: components["schemas"]["PageBox"];
+            field?: string;
+            /** @enum {string} */
+            kind: "signature" | "initials" | "date" | "name" | "text";
+            label?: string;
+            role?: string;
+            rules?: components["schemas"]["FieldRules"];
+            /** Format: int64 */
+            signer: number;
+        };
+        DraftSigner: {
+            email: string;
+            hearth: boolean;
+            name: string;
+            placeholder: boolean;
+            username: string;
+            /** @enum {string} */
+            verify: "link" | "email_code" | "account";
+        };
+        DraftsOutputBody: {
+            drafts: components["schemas"]["SignDraft"][];
         };
         Due: {
             /** Format: int64 */
@@ -19659,6 +19851,10 @@ export interface components {
             from: string;
             to: string;
         };
+        Item1: {
+            etag: string;
+            id: string;
+        };
         ItemCreateInputBody: {
             data: {
                 [key: string]: unknown;
@@ -19882,6 +20078,7 @@ export interface components {
             title: string;
         };
         LibraryItem: {
+            audio?: components["schemas"]["AudioSummary"];
             author?: string;
             file: components["schemas"]["FileNode"];
             kind: string;
@@ -20746,6 +20943,11 @@ export interface components {
             /** @enum {string} */
             verify?: "link" | "email_code" | "account";
         };
+        NewSignDraft: {
+            draft: components["schemas"]["DraftBody"];
+            /** Format: int64 */
+            fileId: number;
+        };
         NewSignField: {
             box: components["schemas"]["PageBox"];
             field?: string;
@@ -20757,6 +20959,8 @@ export interface components {
             signer: number;
         };
         NewSignRequest: {
+            /** Format: int64 */
+            draftId?: number;
             /** Format: int64 */
             expiresDays?: number;
             fields: components["schemas"]["NewSignField"][];
@@ -21149,6 +21353,7 @@ export interface components {
             phone?: boolean;
         };
         Opened: {
+            audio?: components["schemas"]["Audiobook"];
             author?: string;
             bookmarks: components["schemas"]["Bookmark"][];
             chapters?: components["schemas"]["Chapter"][];
@@ -22207,6 +22412,8 @@ export interface components {
             /** Format: double */
             percent: number;
             position: unknown;
+            /** Format: date-time */
+            updatedAt: string;
         };
         ProjectFile: {
             /** Format: int64 */
@@ -23412,7 +23619,7 @@ export interface components {
         SaveProgress: {
             /** Format: double */
             percent: number;
-            /** @description The reader's own place: {chapter, at} or {page, at, zoom} */
+            /** @description The reader's own place: {chapter, at}, {page, at, zoom} or, in an audiobook, {t, speed} */
             position: unknown;
             title?: string;
         };
@@ -23506,6 +23713,7 @@ export interface components {
             field?: string;
             /** Format: int64 */
             fileId: number;
+            hideDetails?: boolean;
             /** Format: int64 */
             markId?: number;
             reason?: string;
@@ -23682,6 +23890,18 @@ export interface components {
         "Sign-link-verifyRequest": {
             code: string;
         };
+        SignDraft: {
+            /** Format: date-time */
+            createdAt: string;
+            draft?: components["schemas"]["DraftBody"];
+            /** Format: int64 */
+            fileId: number;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         SignEvent: {
             actor: string;
             /** Format: date-time */
@@ -23849,6 +24069,7 @@ export interface components {
             usable: boolean;
         };
         SignerInput: {
+            hideDetails?: boolean;
             initials?: string;
             signature: string;
             /** @enum {string} */
@@ -24245,6 +24466,23 @@ export interface components {
                 [key: string]: string;
             };
         };
+        SyncBatchReadInputBody: {
+            files: components["schemas"]["Item1"][];
+        };
+        SyncBatchResult: {
+            code?: string;
+            details?: unknown;
+            entry?: components["schemas"]["SyncEntry"];
+            errors?: components["schemas"]["FieldError"][];
+            message?: string;
+            /** Format: int64 */
+            retryAfter?: number;
+            /** Format: int64 */
+            status: number;
+        };
+        SyncBatchUploadOutputBody: {
+            results: components["schemas"]["SyncBatchResult"][];
+        };
         SyncBlockChunk: {
             hash: string;
             /** Format: int64 */
@@ -24417,6 +24655,10 @@ export interface components {
             time: number;
         };
         SyncLimits: {
+            /** Format: int64 */
+            batchBytesMax: number;
+            /** Format: int64 */
+            batchFilesMax: number;
             blocksChunker: string;
             /** Format: int64 */
             blocksChunksMax: number;
@@ -45651,6 +45893,36 @@ export interface operations {
             };
         };
     };
+    "notifications-clear": {
+        parameters: {
+            query?: {
+                /** @description The newest notification listed when Clear all was chosen: it and every older one go. 0 or absent: every one. */
+                through?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "office-assistant": {
         parameters: {
             query?: never;
@@ -50005,6 +50277,42 @@ export interface operations {
             };
         };
     };
+    "reader-audio": {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string;
+            };
+            path: {
+                /** @description The audiobook's id: its .m4b file's, or its folder's */
+                id: number;
+                /** @description The track's place in the book's tracks, from 0 */
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The audio */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": unknown;
+                };
+            };
+            /** @description The range asked for */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": unknown;
+                };
+            };
+        };
+    };
     "reader-bookmark-add": {
         parameters: {
             query?: never;
@@ -50093,6 +50401,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReaderChapterOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "reader-cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file's id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": unknown;
                 };
             };
             /** @description Error */
@@ -50294,6 +50634,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Opened"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "reader-progress-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file's id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Progress"];
                 };
             };
             /** @description Error */
@@ -53089,6 +53461,163 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SigningCertificates"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signing-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signing-draft-create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSignDraft"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignDraft"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signing-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignDraft"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signing-draft-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignDraft"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signing-draft-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -56817,6 +57346,71 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "sync-batch-content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncBatchReadInputBody"];
+            };
+        };
+        responses: {
+            /** @description The files, framed: a line of JSON and the bytes of each, then the end line */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.hearth.batch": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "sync-batch-upload": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The epochs of the storages this change was planned on, as last applied (feature epoch-writes) */
+                "X-Hearth-Epoch"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncBatchUploadOutputBody"];
+                };
             };
             /** @description Error */
             default: {

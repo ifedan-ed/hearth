@@ -83,7 +83,19 @@ type signature struct {
 	reason string
 	// mark is the picture shown in the signature (PNG); nil: the name.
 	mark []byte
+	// hideDetails leaves the signer's name, the date and their labels
+	// ("Digitally signed by", "Date: ") off the visible signature: the
+	// picture alone fills the box (with no picture the box is left
+	// blank). The certificate, the signing time and the timestamp stay in
+	// the signature itself, where a validator's signature panel shows
+	// them; only the drawn words go.
+	hideDetails bool
 }
+
+// noDetails is the engine's appearance with every line of text off (the
+// engine shows name, date and labels by default; reason, location and the
+// certificate's subject are off already).
+var noDetails = map[string]any{"name": false, "date": false, "labels": false, "reason": false, "location": false, "distinguished_name": false}
 
 // certSign makes certificate signatures on doc, each an incremental
 // update so earlier ones stay valid, then (with a timestamp authority)
@@ -123,6 +135,9 @@ func (s *Service) certSign(ctx context.Context, doc []byte, id identity, fill ma
 			name := fmt.Sprintf("mark%d.png", i)
 			in[name] = sg.mark
 			args["graphic"] = map[string]any{"image": name}
+		}
+		if sg.hideDetails {
+			args["appearance"] = noDetails
 		}
 		if tsa := s.d.Engine.TSA(); tsa != "" {
 			args["tsa"] = tsa

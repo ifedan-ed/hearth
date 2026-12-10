@@ -53,7 +53,7 @@ func ShareMessage(to string, s Share) (Message, error) {
 		note = append(note, "The link works until "+s.Expires.Format("2 January 2006")+".")
 	}
 	l := Letter{Subject: s.Sharer + " shared " + item + " with you", Heading: s.Sharer + " shared a " + s.Kind() + " with you",
-		Lead: item, Quote: strings.TrimSpace(s.Note), QuoteFrom: s.Sharer, Button: "Open", URL: s.Link, Note: strings.Join(note, " "),
+		Lead: item, Quote: strings.TrimSpace(s.Note), QuoteFrom: s.Sharer, Button: "Open the " + s.Kind(), URL: s.Link, Note: strings.Join(note, " "),
 		Why: "You got this because " + s.Sharer + " shared it with this address.", Site: s.Site}
 	m, err := l.Message(to)
 	m.ReplyTo = s.SharerEmail

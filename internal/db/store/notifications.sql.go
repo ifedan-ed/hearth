@@ -51,7 +51,7 @@ func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotification
 	return i, err
 }
 
-const deleteNotification = `-- name: DeleteNotification :exec
+const deleteNotification = `-- name: DeleteNotification :execrows
 DELETE FROM notifications WHERE id = $1 AND user_id = $2
 `
 
@@ -60,9 +60,32 @@ type DeleteNotificationParams struct {
 	UserID int64
 }
 
-func (q *Queries) DeleteNotification(ctx context.Context, arg DeleteNotificationParams) error {
-	_, err := q.db.Exec(ctx, deleteNotification, arg.ID, arg.UserID)
-	return err
+func (q *Queries) DeleteNotification(ctx context.Context, arg DeleteNotificationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteNotification, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteNotificationsThrough = `-- name: DeleteNotificationsThrough :execrows
+DELETE FROM notifications WHERE user_id = $1 AND ($2::bigint = 0 OR id <= $2::bigint)
+`
+
+type DeleteNotificationsThroughParams struct {
+	UserID  int64
+	Through int64
+}
+
+// Clear all: every notification of a person up to the newest one the
+// asker had listed (through; 0: every one), so one that arrived since is
+// not deleted unseen.
+func (q *Queries) DeleteNotificationsThrough(ctx context.Context, arg DeleteNotificationsThroughParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteNotificationsThrough, arg.UserID, arg.Through)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getNotificationPrefs = `-- name: GetNotificationPrefs :one
