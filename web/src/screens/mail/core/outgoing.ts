@@ -12,7 +12,7 @@ import type { Identity, Invocation } from './types'
 import { toEmailCreate, type Draft } from './compose'
 import { account, client, connectedAccounts, splitRef } from './state'
 import type { EmailAddress } from './types'
-import { ensureRoleMailbox, forgetDraft, roleMailbox, setKeyword, setOrThrow } from './store'
+import { ensureRoleMailbox, forgetEmail, roleMailbox, setKeyword, setOrThrow } from './store'
 
 /**
  * Every identity of every connected mailbox, for the From menu. A group
@@ -105,7 +105,7 @@ export async function saveDraft(draft: Draft): Promise<{ id: string, acct: strin
 export async function discardDraft(draft: Draft) {
   if (draft.savedId && draft.savedAccount) {
     await setOrThrow(draft.savedAccount, { destroy: [draft.savedId] })
-    forgetDraft(draft.savedAccount, draft.savedId)
+    forgetEmail(draft.savedAccount, draft.savedId)
   }
 }
 
@@ -154,7 +154,7 @@ async function afterSending(draft: Draft, answering: Answering | null) {
   if (draft.savedId && draft.savedAccount && draft.savedAccount !== draft.account) {
     await setOrThrow(draft.savedAccount, { destroy: [draft.savedId] }).catch(() => undefined)
   }
-  if (draft.savedId && draft.savedAccount) forgetDraft(draft.savedAccount, draft.savedId)
+  if (draft.savedId && draft.savedAccount) forgetEmail(draft.savedAccount, draft.savedId)
   if (answering && account(splitRef(answering.ref).acct)?.connected) {
     void setKeyword([answering.ref], answering.kind === 'forward' ? '$forwarded' : '$answered', true)
   }

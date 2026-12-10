@@ -482,21 +482,31 @@ Certificates (in Signing) holds the certificate your signatures use:
    arrows move a signer earlier or later.
 5. Add a Message, the number of days after which the request closes, and
    how often reminders go out.
-6. Under Fields, choose who a field is For and which Field (Signature,
-   Initials, Date, Name or Text), then click on the page to place it.
-   Drag a placed field to move it; select it to give it to another signer
-   or Remove it. A Text field also takes a Name, which the signer sees,
-   and a Content: Any text, Number, Date, Email or Pattern, with its
-   limits. The signer cannot sign until the answer fits, and the rules
-   go into the PDF with the field.
-7. Click Send. It is available once every signer has a signature field.
+6. Under Fields, pick a person and a field (Signature, Initials, Date,
+   Name or Text), then click on the page to place it. Each person has a
+   colour, and the field shows their name in it. Click a field to give
+   it to another signer or Remove it; drag it to move it (it stops
+   short of another field). A Text field also takes a Name, which the
+   signer sees, and a Content: Any text, Number, Date, Email or
+   Pattern, with its limits. The signer cannot sign until the answer
+   fits, and the rules go into the PDF with the field.
+7. Click Send. It is available once every signer has a signature
+   field; until then the screen says who still needs one. Each signer
+   shows how many fields they have.
 
 ![Request signatures: the signers on the left, the fields on the pages.](../images/pdf-request.png)
 
 Hearth places fields for you where the document has places to sign,
-date, initial or print a name. When the document names as many parties
-("Tenant", "Landlord") or signature blocks as there are signers, each
-field is given to a signer; otherwise you assign them.
+date, initial or print a name, and at the document's own empty
+signature fields. Each says whose it is, or Unassigned (grey and
+dashed). When the document names as many parties ("Tenant",
+"Landlord") or signature blocks as there are signers, each is given to
+a signer. A table of signatures, such as a journal's list of authors,
+gives its first row to the first signer, the second to the second, and
+so on; the rows left over stay unassigned. Click an unassigned field
+and pick a signer to use it. Unassigned fields are not sent. A
+signature in one of the document's own fields goes into that field's
+place, not over it.
 
 Each signer gets a private link by email. Before they see the document,
 they pass their identity check, then read the disclosure your

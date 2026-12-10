@@ -455,6 +455,9 @@ func (s *Service) AddRows(ctx context.Context, open Open, data []map[string]any)
 		check := &checker{q: q, cols: have, optional: a.Unrequired}
 		vals := make([]map[string]any, len(data))
 		for i, d := range data {
+			if a.Values != nil {
+				d = a.Values(have)
+			}
 			if vals[i], err = check.check(ctx, d, nil); err != nil {
 				return atRow(err, i, len(data))
 			}
@@ -594,6 +597,9 @@ func (s *Service) ChangeRows(ctx context.Context, open Open, changes []RowChange
 			}
 			old := map[string]any{}
 			_ = json.Unmarshal(r.Data, &old)
+			if a.Values != nil {
+				c.Data = a.Values(have)
+			}
 			vals, err := check.check(ctx, c.Data, old)
 			if err != nil {
 				return atRow(err, i, len(changes))

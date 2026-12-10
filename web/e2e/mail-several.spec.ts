@@ -11,7 +11,7 @@
 // Screenshots mailsev-*.
 import { expect, test, type Page } from '@playwright/test'
 import { adminPassword, api, gotoSettings, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
-import { needMail } from './mail'
+import { needHearthMail, needMail } from './mail'
 
 const jmap = process.env.MAIL_TEST_JMAP_URL ?? ''
 
@@ -41,6 +41,7 @@ async function mailboxesTab(page: Page, domain: string) {
 
 test('an admin assigns mailboxes to a person; they are in their Mail with no password asked', async ({ page, baseURL }, info) => {
   needMail(!jmap || !process.env.MAIL_TEST_ADMIN_TOKEN, 'the throwaway mail server with its API key')
+  needHearthMail('an assigned mailbox is connected with a Hearth app password the mail server checks over the channel')
   test.setTimeout(180_000)
   const admin = await api(baseURL!, 'admin', adminPassword())
   const tag = unique(info, 'sev').toLowerCase()

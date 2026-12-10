@@ -11,7 +11,7 @@
 // the member's next press. Desktop and phone. Screenshots mailgroup-*.
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { adminPassword, api, isPhone, makeUser, nav, password, shot, signIn, signedIn, unique } from './helpers'
-import { jmap, jmapBase, openMail, row, type Box } from './mail'
+import { jmap, jmapBase, needHearthMail, openMail, row, type Box } from './mail'
 
 const needs = () => test.skip(!jmapBase() || !process.env.MAIL_TEST_ADMIN_TOKEN, 'needs the throwaway mail server with its API key')
 const SECRET = 'a-long-password-3'
@@ -239,6 +239,7 @@ test('a member uses a group mailbox beside their own', async ({ page, baseURL },
 
 test('a group mailbox follows membership while Mail is open', async ({ page, baseURL }, info) => {
   needs()
+  needHearthMail('the membership is changed on the server with x:Account/set (urn:hearth-mail:jmap), and only Hearth Mail ends push when groups change')
   test.setTimeout(180_000)
   const b = await bed(baseURL!, info)
   try {

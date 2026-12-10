@@ -97,6 +97,10 @@ test('talk stickers: add a pack, send and receive in both kinds of chat, remove'
   const pack = picker.getByRole('region', { name: 'Hearth shapes' })
   await expect(pack.getByRole('button')).toHaveCount(3, { timeout: 90_000 })
   await expect(pack.locator('.talk-sets-state')).toHaveCount(0, { timeout: 30_000 })
+  // The pointer, left where Add was, may rest on a tile that has come in
+  // under it; a mouse on an animated tile plays it, so move it away.
+  await ada.page.mouse.move(0, 0)
+  await expect(pack.locator('img:not([src$="/thumb"])')).toHaveCount(0)
   await loaded(ada.page, '.talk-media')
   // Each is a plain WebP image, the picker's a small still.
   const stills = await pack.locator('img').evaluateAll((imgs) => Promise.all((imgs as HTMLImageElement[]).map(async (i) => {
@@ -147,8 +151,9 @@ test('talk stickers: add a pack, send and receive in both kinds of chat, remove'
 
   // An animated sticker moves only while it is on screen: scrolled away
   // it is its small still, back in sight the animation again.
-  for (let i = 1; i <= 30; i++) await say(ada.page, info, `Line ${i}`)
-  await expect(ben.page.locator('.talk-msg').filter({ hasText: 'Line 30' })).toBeVisible()
+  // (Each line ends in a stop: "Line 3" and its time read as "Line 307:57".)
+  for (let i = 1; i <= 30; i++) await say(ada.page, info, `Line ${i}.`)
+  await expect(ben.page.locator('.talk-msg').filter({ hasText: 'Line 30.' })).toBeVisible()
   const animated = ben.page.locator('.talk-room .talk-msg img.talk-sticker').first()
   await expect(animated).not.toBeInViewport()
   await expect(animated).toHaveAttribute('src', /\/thumb$/)

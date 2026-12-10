@@ -56,11 +56,16 @@ func (s *Service) streamText(ctx context.Context, ld Loaded, prio int, reread bo
 	} else {
 		reread = false
 	}
-	w := &partWriter{s: s, hash: sum, reread: reread}
+	w := &partWriter{s: s, hash: sum, reread: reread, max: bookChars}
 	defer w.rollback(ctx)
 	pages, readErr := s.Reader.ReadStream(ctx, ld.Name, ld.Doc.Mime, ld.Seek, s.between(prio), func(n int, text string) error {
 		return w.page(ctx, n, text)
 	})
+	if errors.Is(readErr, errBookFull) {
+		// The bound, not a failure: what was read is kept, up to its
+		// last whole page.
+		pages, readErr = w.last, nil
+	}
 	if readErr != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -79,6 +84,14 @@ func (s *Service) streamText(ctx context.Context, ld Loaded, prio int, reread bo
 // characters). A part never runs from one chunk into the next.
 const chunkChars = 4 << 20
 
+// bookChars is BookChars, the most text kept of one paged document (a
+// variable for the tests, which could not read 256 MB each run).
+var bookChars = BookChars
+
+// errBookFull ends a reading at the bound: the page handed over would
+// take the text past bookChars.
+var errBookFull = errors.New("index: the document's text is past the bound kept")
+
 // partWriter stores a paged document's text as its pages are read: in
 // chunks of whole pages, each cut into parts and written in one
 // transaction, which commits with the text's row once every page is
@@ -96,6 +109,8 @@ type partWriter struct {
 	// whether a chunk was written (a one-page text has no page line).
 	parts, chars, pages int
 	flushed             bool
+	// max is the most text taken (bookChars); last, the last page taken.
+	max, last int
 }
 
 // begin opens the transaction: the text's row first (its parts refer to
@@ -120,9 +135,17 @@ func (w *partWriter) begin(ctx context.Context) error {
 	return q.AddIndexText(ctx, store.AddIndexTextParams{Hash: w.hash, State: "ready"})
 }
 
-// page adds one page's text; a full chunk is written.
+// page adds one page's text; a full chunk is written. The page that
+// would take the text past the bound (max) is refused with errBookFull,
+// which ends the reading there.
 func (w *partWriter) page(ctx context.Context, n int, text string) error {
+	if w.max > 0 && w.chars+w.chunk.Len()+len(text) > w.max {
+		return errBookFull
+	}
 	w.pages++
+	w.last = n
+	// A page stored earns the job its time (jobs.go, pace).
+	paceOf(ctx).read(1, len(text))
 	w.chunk.WriteString("--- Page " + strconv.Itoa(n) + " ---\n")
 	w.chunk.WriteString(text)
 	w.chunk.WriteString("\n\n")
@@ -263,6 +286,8 @@ func (s *Service) between(prio int) func(context.Context) error {
 				return ctx.Err()
 			case <-time.After(busyWaitStep):
 				waited += busyWaitStep
+				// Not the document's own time (jobs.go, pace).
+				paceOf(ctx).waited(busyWaitStep)
 			}
 		}
 		return nil

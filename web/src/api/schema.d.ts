@@ -2237,6 +2237,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/talk/sticker-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every sticker pack brought in from Telegram, with its size and how many people have it */
+        get: operations["talk-admin-sticker-sets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/talk/sticker-sets/{set}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a pack from the server: its pictures, and its place in every picker */
+        delete: operations["talk-admin-sticker-set-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/talk/stickers/{sticker}": {
         parameters: {
             query?: never;
@@ -15190,6 +15224,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/sticker-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The person's sticker packs, in their order, each with its stickers */
+        get: operations["talk-sticker-sets"];
+        put?: never;
+        /** Add a pack from Telegram to the person's picker, by its link or name; the server brings it in first when it does not have it (state fetching) */
+        post: operations["talk-sticker-set-add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/sticker-sets/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put the person's packs in an order */
+        put: operations["talk-sticker-set-order"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/sticker-sets/stickers/{sticker}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A pack's sticker as a chat shows it: a WebP, animated when the sticker moves */
+        get: operations["talk-set-sticker"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/sticker-sets/stickers/{sticker}/thumb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A pack's sticker as the picker shows it: a small still WebP */
+        get: operations["talk-set-sticker-thumb"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/sticker-sets/{set}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take a pack out of the person's picker (it stays on the server) */
+        delete: operations["talk-sticker-set-remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/stickers/{sticker}": {
         parameters: {
             query?: never;
@@ -17952,8 +18072,12 @@ export interface components {
             field: string;
             /** Format: int64 */
             page: number;
+            /** Format: int64 */
+            row?: number;
             signed: boolean;
             signer?: string;
+            /** Format: int64 */
+            table?: number;
         };
         DetectedSuggestion: {
             /** Format: int64 */
@@ -17967,6 +18091,10 @@ export interface components {
             /** Format: int64 */
             page: number;
             role?: string;
+            /** Format: int64 */
+            row?: number;
+            /** Format: int64 */
+            table?: number;
         };
         DevicesOutputBody: {
             devices: components["schemas"]["SyncDeviceInfo"][];
@@ -20740,6 +20868,7 @@ export interface components {
         };
         NewSignField: {
             box: components["schemas"]["PageBox"];
+            field?: string;
             /** @enum {string} */
             kind: "signature" | "initials" | "date" | "name" | "text";
             label?: string;
@@ -24890,6 +25019,42 @@ export interface components {
         TalkAddInputBody: {
             joiners: components["schemas"]["TalkJoiner"][];
         };
+        TalkAdminStickerSet: {
+            addedBy?: string;
+            /**
+             * Format: int64
+             * @description What the pack's pictures weigh on the server
+             */
+            bytes: number;
+            /** Format: date-time */
+            created: string;
+            error?: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * Format: int32
+             * @description How many people have the pack in their picker
+             */
+            people: number;
+            /** @enum {string} */
+            state: "fetching" | "ready" | "failed";
+            /**
+             * Format: int32
+             * @description Stickers kept
+             */
+            stickers: number;
+            title: string;
+            /** Format: int32 */
+            total: number;
+        };
+        TalkAdminStickerSetsOutputBody: {
+            /** @description A bot token is set and the picture engine runs */
+            canImport: boolean;
+            sets: components["schemas"]["TalkAdminStickerSet"][];
+            /** @description Video stickers can be converted (ffmpeg is set) */
+            videos: boolean;
+        };
         TalkAnswerInputBody: {
             wraps: components["schemas"]["TalkGenWrap"][];
         };
@@ -25224,52 +25389,6 @@ export interface components {
             switches: components["schemas"]["TalkSwitches"];
             tag: string;
         };
-        TalkAdminStickerSet: {
-            addedBy?: string;
-            /** Format: int64 */
-            bytes: number;
-            /** Format: date-time */
-            created: string;
-            error?: string;
-            /** Format: int64 */
-            id: number;
-            name: string;
-            /** Format: int32 */
-            people: number;
-            /** @enum {string} */
-            state: "fetching" | "ready" | "failed";
-            /** Format: int32 */
-            stickers: number;
-            title: string;
-            /** Format: int32 */
-            total: number;
-        };
-        TalkSetSticker: {
-            animated?: boolean;
-            emoji: string;
-            /** Format: int32 */
-            h: number;
-            /** Format: int64 */
-            id: number;
-            /** Format: int32 */
-            w: number;
-        };
-        TalkStickerSet: {
-            error?: string;
-            /** Format: int64 */
-            id: number;
-            name: string;
-            /** @enum {string} */
-            state: "fetching" | "ready" | "failed";
-            stickers: components["schemas"]["TalkSetSticker"][];
-            title: string;
-            /** Format: int32 */
-            total: number;
-        };
-        TalkStickerSets: {
-            canImport: boolean;
-            sets: components["schemas"]["TalkStickerSet"][];
-        };
         TalkMedia: {
             /** @description The server has a GIPHY key, so the admins may turn GIFs on */
             canGifs: boolean;
@@ -25501,6 +25620,7 @@ export interface components {
             peerRead?: number;
             /** Format: int64 */
             picture?: number;
+            pinned?: boolean;
             /** Format: int64 */
             readSeq: number;
             role: string;
@@ -25580,6 +25700,21 @@ export interface components {
             /** Format: int64 */
             seq: number;
         };
+        TalkSetSticker: {
+            /** @description The picture is an animated WebP */
+            animated?: boolean;
+            /** @description The emoji the sticker is filed under; what the picker searches */
+            emoji: string;
+            /** Format: int32 */
+            h: number;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int32
+             * @description The picture's size in pixels (at most 320; 256 when animated)
+             */
+            w: number;
+        };
         TalkSigner: {
             fingerprint: string;
             key: string;
@@ -25597,6 +25732,38 @@ export interface components {
             name: string;
             /** Format: int32 */
             width: number;
+        };
+        TalkStickerSet: {
+            error?: string;
+            /** Format: int64 */
+            id: number;
+            /** @description Telegram's name of the pack (the end of t.me/addstickers/<name>) */
+            name: string;
+            /**
+             * @description fetching: the server is still bringing the pack in (ask again in a moment); failed: error says why, and adding the pack again tries again
+             * @enum {string}
+             */
+            state: "fetching" | "ready" | "failed";
+            stickers: components["schemas"]["TalkSetSticker"][];
+            title: string;
+            /**
+             * Format: int32
+             * @description How many stickers Telegram says the pack has (0 until it answered)
+             */
+            total: number;
+        };
+        TalkStickerSetAddBody: {
+            /** @description The pack's link (https://t.me/addstickers/<name>) or Telegram's name of it */
+            link: string;
+        };
+        TalkStickerSetOrderBody: {
+            /** @description The person's packs in the order wanted; any left out follow in the order they had */
+            sets: number[];
+        };
+        TalkStickerSets: {
+            /** @description The server can bring in packs it does not have yet (a bot token is set and the picture engine runs); without it only packs the server already has can be added */
+            canImport: boolean;
+            sets: components["schemas"]["TalkStickerSet"][];
         };
         TalkSwitches: {
             lastSeen: boolean;
@@ -31508,6 +31675,64 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TalkIDOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-admin-sticker-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkAdminStickerSetsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-admin-sticker-set-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                set: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -61554,6 +61779,190 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TalkMe"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-sticker-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkStickerSets"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-sticker-set-add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkStickerSetAddBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkIDOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-sticker-set-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkStickerSetOrderBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-set-sticker": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sticker: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sticker */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-set-sticker-thumb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sticker: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sticker */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-sticker-set-remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                set: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

@@ -7,8 +7,8 @@ import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { ErrorText, IconButton, Loading, ask, useAction } from '../../ui/ui'
 
-type Packs = { canImport: boolean; videos: boolean; sets: Schemas['TalkAdminStickerSet'][] }
-type Pack = Packs['sets'][number]
+type Packs = Schemas['TalkAdminStickerSetsOutputBody']
+type Pack = Schemas['TalkAdminStickerSet']
 
 const weight = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
 

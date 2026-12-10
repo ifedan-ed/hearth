@@ -63,8 +63,8 @@ token only lets the server read public sticker packs.
    bot any name.
 2. Put the token BotFather answers with in the deployment's `.env`:
 
-```yaml
-TELEGRAM_BOT_TOKEN: "<token>"
+```sh
+TELEGRAM_BOT_TOKEN=<token>
 ```
 
 3. Deploy the settings.
