@@ -201,10 +201,7 @@ func (s *Server) mailConsoleGateAccess(ctx huma.Context, next func(huma.Context)
 		s.writeErr(ctx, fault.Unauthorized)
 		return
 	}
-	// Read fresh, as every admin's operation is (access.go, resolve): the
-	// gate decides on admin rights, and an account kept in memory may be
-	// a lost notification behind the database (internal/users, cache.go).
-	row, err := s.users.FreshRow(ctx.Context(), uid)
+	row, err := s.users.Row(ctx.Context(), uid)
 	if err != nil {
 		s.writeErr(ctx, err)
 		return

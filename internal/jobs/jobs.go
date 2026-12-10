@@ -82,10 +82,6 @@ func (p permanent) Unwrap() error { return p.err }
 // Permanent marks an error that retrying cannot fix.
 func Permanent(err error) error { return permanent{err} }
 
-// IsPermanent says whether err is one Permanent marked: the runner fails
-// such a job at once, whatever attempts it has left.
-func IsPermanent(err error) bool { return errors.As(err, new(permanent)) }
-
 // yield is a laned job giving its place back (Yield).
 type yield struct{ priority int }
 

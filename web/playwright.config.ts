@@ -73,6 +73,10 @@ const oldEngineSpecs = process.env.E2E_OLD_ENGINE ? /[\\/](old-engine|pdf|reader
 // environment for the workers, which load this file without arguments.
 if (process.argv.some((a) => a.endsWith('kerberos-real'))) process.env.E2E_KERBEROS_REAL = '1'
 const kerberosReal = process.env.E2E_KERBEROS_REAL === '1'
+// The same for the PDF workspace's measurements on long files
+// (pdf-measure.spec.ts: --project pdf-measure, --project pdf-measure-phone).
+if (process.argv.some((a) => /(^|=)pdf-measure(-phone)?$/.test(a))) process.env.E2E_PDF_MEASURE = '1'
+const pdfMeasure = process.env.E2E_PDF_MEASURE === '1'
 
 export default defineConfig({
   testDir: 'e2e',
@@ -105,7 +109,7 @@ export default defineConfig({
     // one press that gives a device the person's files) on an iPhone
     // (WebKit, as iOS Safari): viewing must be flawless on phones
     // (AGENTS.md, Phones).
-    { name: 'iphone', testMatch: /(pdf-ticks|-scroll|phone-profile(-handoff)?|-mail|forms(-extras)?|files-return|files-path|search|docs-site|photos(-bench)?|pdf-detect|talk-delete|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic|-drop|-pages|-memory|-queue|-workbook|-maildrafts|-retitle)?|typst(-live)?|signing(-legal|-phone|-scripts|-mails|-add|-placeholders|-field)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-app|office-repair|office-versions|archives|details-pane|backups|personal-backups|mail-mailboxes|reader(-aloud|-more|-library|-chrome|-lookup|-zoom|-jump|-search|-ab)?|app-inset|appointments|app-releases|pdf-book|pdf-tools|pdf-ocr|sync-devices|signin(-designs|-self|-code)?|home(-zone)?|sharing|guests|organisations|sso(-saml)?|kerberos|mail-org|mail-admin|e2ee-links|mail-compose(-shots)?|mail-mailto|mail-reply-quote|pdf-edit|pdf-ios-edit|keyboard-pan|pdf-forms|tables(-live)?|spaces-wiki|spaces-comments|talk(-markdown|-threads|-plus|-look|-steady|-standard|-bots|-meetings|-pins|-mute|-admin-rooms|-hide)?|link-upload|folder-upload|admin-system|admin-quotas|references(-folders)?|notes-ink|tasks|textfile|deploy-pages|notes-paste|notes-tables|files-views|notes-default|pdf-contents|pdf-links)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
+    { name: 'iphone', testMatch: /(pdf-ticks|-scroll|phone-profile(-handoff)?|-mail|forms(-extras)?|files-return|files-path|search|docs-site|photos(-bench)?|pdf-detect|talk-delete|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic|-drop|-pages|-memory|-queue|-workbook|-maildrafts|-retitle)?|typst(-live)?|signing(-legal|-phone|-scripts|-mails|-add|-placeholders|-field)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-app|office-repair|office-versions|archives|details-pane|backups|personal-backups|mail-mailboxes|reader(-aloud|-more|-library|-chrome|-lookup|-zoom|-jump|-search|-ab)?|app-inset|appointments|app-releases|pdf-book|pdf-tools|pdf-ocr|sync-devices|signin(-designs|-self|-code)?|home(-zone)?|sharing|guests|organisations|sso(-saml)?|kerberos|mail-org|mail-admin|e2ee-links|mail-compose(-shots)?|mail-mailto|mail-reply-quote|pdf-edit|pdf-ios-edit|keyboard-pan|pdf-forms|tables(-live)?|spaces-wiki|spaces-comments|talk(-markdown|-threads|-plus|-look|-steady|-standard|-bots|-meetings|-pins|-mute|-admin-rooms|-hide)?|link-upload|folder-upload|admin-system|admin-quotas|references(-folders)?|notes-ink|tasks|textfile|deploy-pages|notes-paste|notes-tables|files-views|notes-default|pdf-contents|pdf-links|pdf-views)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
     // Editing PDF text in place, also in WebKit (Safari's engine) at both
     // widths: text input, selection and input methods differ there. The
     // sign-in designs on a desktop Safari too: every design, every state.
@@ -137,6 +141,13 @@ export default defineConfig({
     // arguments, so the choice is passed on in the environment.
     ...(kerberosReal ? [
       { name: 'kerberos-real', testMatch: /kerberos-real\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+    ] : []),
+    // The PDF workspace measured on long files, when asked for by name
+    // (pdf-measure.spec.ts; minutes long, so in no whole run): at desktop
+    // size and at a phone's, where the spec slows the main thread.
+    ...(pdfMeasure ? [
+      { name: 'pdf-measure', testMatch: /pdf-measure\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+      { name: 'pdf-measure-phone', testMatch: /pdf-measure\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
     ] : []),
     { name: 'phone-webkit', testMatch: /pdf-textedit\.spec\.ts/, use: { ...devices['iPhone 15'], viewport: { width: 390, height: 844 } } },
     { name: 'iphone-15', testMatch: /(mobile|walkthrough)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
