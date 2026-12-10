@@ -32,9 +32,7 @@ import (
 // (sentSeenKey), and only while it is new (sentWindow), so changing a
 // flag on old sent mail counts nobody again. An answer from someone kept
 // (mail from them arriving in the Inbox) moves them up the suggestions
-// (TouchOtherContacts) without counting as written to. Mail sent before
-// the watcher saw the mailbox is read once, the same three headers only
-// (senthistory.go).
+// (TouchOtherContacts) without counting as written to.
 //
 // Nothing is kept for mail to oneself (every address of the person's
 // Hearth knows), for people already known (a contact or a member: they
@@ -103,21 +101,43 @@ func (s *Service) RecordSent(ctx context.Context, userID int64, recipients []Rec
 	if len(recipients) == 0 {
 		return nil
 	}
-	emails := make([]string, len(recipients))
-	names := map[string]string{}
-	for i, r := range recipients {
-		emails[i] = pim.FoldAddress(r.Email)
-		if _, dup := names[emails[i]]; !dup {
-			names[emails[i]] = strings.TrimSpace(r.Name)
-		}
-	}
-	add, drop, err := s.unknownAmong(ctx, userID, emails, maxSentRecipients)
-	if err != nil || len(add)+len(drop) == 0 {
+	q := store.New(s.pool)
+	own, err := q.OwnMailAddresses(ctx, userID)
+	if err != nil {
 		return err
 	}
-	addNames := make([]string, len(add))
-	for i, e := range add {
-		addNames[i] = names[e]
+	skip := map[string]bool{}
+	for _, a := range own {
+		skip[pim.FoldAddress(a)] = true
+	}
+	var asked []string
+	names := map[string]string{}
+	for _, r := range recipients {
+		e := pim.FoldAddress(r.Email)
+		if pim.AddressShaped(e) && !skip[e] && len(asked) < maxSentRecipients {
+			skip[e] = true
+			asked = append(asked, e)
+			names[e] = strings.TrimSpace(r.Name)
+		}
+	}
+	if len(asked) == 0 {
+		return nil
+	}
+	u, err := s.userByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	known, err := s.knownElsewhere(ctx, u, asked)
+	if err != nil {
+		return err
+	}
+	var add, addNames, drop []string
+	for _, e := range asked {
+		if known[e] {
+			drop = append(drop, e)
+		} else {
+			add, addNames = append(add, e), append(addNames, names[e])
+		}
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := store.New(tx)
@@ -139,49 +159,6 @@ func (s *Service) RecordSent(ctx context.Context, userID int64, recipients []Rec
 		}
 		return q.AddOtherContacts(ctx, store.AddOtherContactsParams{UserID: userID, Emails: add, Names: addNames})
 	})
-}
-
-// unknownAmong is the one rule for who may be kept as an Other contact,
-// for mail sent now (RecordSent) and mail sent in the past
-// (RecordSentHistory): of these addresses (folded), each once, without
-// the person's own and what is not shaped as an address, the ones they do
-// not know yet (unknown) and the ones in their contacts or the directory
-// (known, never kept). limit bounds how many are looked at (0: all).
-func (s *Service) unknownAmong(ctx context.Context, userID int64, emails []string, limit int) (unknown, known []string, err error) {
-	own, err := store.New(s.pool).OwnMailAddresses(ctx, userID)
-	if err != nil {
-		return nil, nil, err
-	}
-	skip := map[string]bool{}
-	for _, a := range own {
-		skip[pim.FoldAddress(a)] = true
-	}
-	var asked []string
-	for _, e := range emails {
-		if pim.AddressShaped(e) && !skip[e] && (limit == 0 || len(asked) < limit) {
-			skip[e] = true
-			asked = append(asked, e)
-		}
-	}
-	if len(asked) == 0 {
-		return nil, nil, nil
-	}
-	u, err := s.userByID(ctx, userID)
-	if err != nil {
-		return nil, nil, err
-	}
-	elsewhere, err := s.knownElsewhere(ctx, u, asked)
-	if err != nil {
-		return nil, nil, err
-	}
-	for _, e := range asked {
-		if elsewhere[e] {
-			known = append(known, e)
-		} else {
-			unknown = append(unknown, e)
-		}
-	}
-	return unknown, known, nil
 }
 
 // userByID is the person a job or the watcher acts for, as this package
@@ -250,11 +227,9 @@ func (s *Service) OtherContacts(ctx context.Context, u User) (bool, []OtherConta
 }
 
 // SetOtherContacts switches the person's Other contacts on or off; off
-// deletes them (see the note at the top for why not hidden), and with
-// them the mark that their mailboxes' sent mail was read, so switching on
-// reads it again (senthistory.go).
+// deletes them (see the note at the top for why not hidden).
 func (s *Service) SetOtherContacts(ctx context.Context, u User, on bool) error {
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := store.New(tx)
 		// The upsert locks the person's row: sent mail being recorded
 		// finishes first, any recorded later sees the switch off.
@@ -264,24 +239,8 @@ func (s *Service) SetOtherContacts(ctx context.Context, u User, on bool) error {
 		if on {
 			return nil
 		}
-		if err := q.ForgetSentHistory(ctx, u.ID); err != nil {
-			return err
-		}
 		return q.ClearOtherContacts(ctx, u.ID)
 	})
-	if err != nil || !on {
-		return err
-	}
-	accounts, err := s.Accounts(ctx, u)
-	if err != nil {
-		return err
-	}
-	for _, a := range accounts {
-		if !a.NeedsSignIn {
-			s.queueSentHistory(ctx, a.ID)
-		}
-	}
-	return nil
 }
 
 // DeleteOtherContact takes one address out of the person's Other

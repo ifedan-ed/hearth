@@ -813,14 +813,8 @@ mailbox.
   cancellations follow; mail failing DMARC is never acted on.
 - Recipients come from the directory, Hearth Contacts and Other contacts
   (the people you write to, kept from your Sent mail, managed in Contacts,
-  Other contacts); a mailbox's existing Sent mail is read once when it is
-  connected (recipients and dates only), so people written to before are
-  suggested too; a sender's signature can fill in a contact card after
+  Other contacts); a sender's signature can fill in a contact card after
   you check it.
-- A name in a message (From, To, Cc, Bcc, Reply-To) opens the person's
-  card: the full address, Copy address, New message, Add to contacts or
-  Open contact, and Search mail. A recipient chip in the composer shows
-  the address with Copy address.
 - Out of office, rules and blocked senders (Sieve) where the server offers
   them; one-click unsubscribe; print.
 - Search by words and by meaning, fused into one ranking; similar
@@ -1999,6 +1993,12 @@ Verify).
   a picture only or as a certificate signature (PAdES) with your picture
   in it. The signed file replaces the original, which stays as a version,
   or is saved beside it.
+- Show name and date on the signature: on by default, a certificate
+  signature's box shows "Digitally signed by" with the name and the date
+  beside the picture; off, the picture alone. The certificate, signing
+  time and timestamp stay in the signature either way, so a PDF reader's
+  signature panel still shows them. Offered when signing yourself and
+  when signing a request; the last choice is remembered.
 - A click inside one of the document's own empty signature fields signs
   in that field, with a certificate or as a picture: an update appended
   to the file, so a form that allows only filling and signing can be

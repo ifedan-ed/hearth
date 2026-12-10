@@ -233,10 +233,6 @@ func (s *Service) follow(ctx context.Context, id int64, instance string) {
 	// could start from a state that already holds mail that arrived in
 	// those milliseconds, and that mail would never be announced.
 	if a, err := s.accountByID(ctx, id); err == nil && !a.NeedsSignIn {
-		// A mailbox followed for the first time (after a deploy, newly
-		// connected, signed in again) has its sent mail read once for
-		// Other contacts (senthistory.go); a mailbox that had it: nothing.
-		s.queueSentHistory(ctx, id)
 		if err := s.check(ctx, a, st); err != nil && ctx.Err() == nil {
 			s.log.DebugContext(ctx, "mail: first check failed", "account", id, "err", err)
 			retry = checkRetry

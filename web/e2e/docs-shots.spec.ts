@@ -387,12 +387,6 @@ test('mail', async ({ page, baseURL }) => {
     await page.goto('/mail')
     await page.getByRole('option').filter({ hasText: 'Venue for June' }).first().click({ timeout: 30_000 })
   })
-  await shot(page, 'mail-person-card', async () => {
-    await page.getByRole('option').filter({ hasText: 'Printing quote' }).first().click()
-    await page.getByRole('region', { name: 'Conversation' }).getByRole('button', { name: 'Jordan Lee', exact: true }).click()
-    await page.getByRole('dialog', { name: 'Jordan Lee' }).getByRole('button', { name: 'Add to contacts' }).waitFor()
-  })
-  await page.keyboard.press('Escape')
   await shot(page, 'mail-composer', async () => {
     await page.getByRole('button', { name: /^New message|^Compose/ }).first().click()
     await page.getByLabel('Subject').fill('Project plan')
