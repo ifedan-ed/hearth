@@ -3,6 +3,7 @@ package copilot
 import (
 	"context"
 	"errors"
+	"path"
 	"strconv"
 	"strings"
 
@@ -82,8 +83,8 @@ func (s *Service) Page(ctx context.Context, viewer int64, key string) (html, nam
 // pageName is a page's file name: its title as a name, .html.
 func pageName(title string) string { return pictures.TitleName(title, "Page") + ".html" }
 
-// SavePage writes a page of the person's own chats at the top of their
-// files under a name no file there has (the page's Save to Files; the
+// SavePage writes a page of the person's own chats in their Copilot
+// folder (saveFolder) under a name no file there has (the page's Save to Files; the
 // press is the person's yes, as for a picture). A chat shared by link
 // shows its pages to others, never saves them into their files.
 func (s *Service) SavePage(ctx context.Context, p Person, key string) (files.Node, error) {
@@ -94,10 +95,14 @@ func (s *Service) SavePage(ctx context.Context, p Person, key string) (files.Nod
 	if err != nil {
 		return files.Node{}, err
 	}
-	free, err := s.files.FreeName(ctx, p.Files, "/", pageName(r.Title))
+	dir, err := s.saveFolder(ctx, p, "")
 	if err != nil {
 		return files.Node{}, err
 	}
-	n, _, err := s.files.Write(ctx, p.Files, "/"+free, strings.NewReader(r.Html), int64(len(r.Html)), files.WriteOptions{IfNoneMatch: "*"})
+	free, err := s.files.FreeName(ctx, p.Files, dir, pageName(r.Title))
+	if err != nil {
+		return files.Node{}, err
+	}
+	n, _, err := s.files.Write(ctx, p.Files, path.Join(dir, free), strings.NewReader(r.Html), int64(len(r.Html)), files.WriteOptions{IfNoneMatch: "*"})
 	return n, err
 }

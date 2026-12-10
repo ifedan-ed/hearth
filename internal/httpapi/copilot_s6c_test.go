@@ -464,6 +464,8 @@ func TestCopilotNothingWithoutConfirmS6c(t *testing.T) {
 	tr := al.ask(0, "a rich answer please")
 	chat := tr.chat()
 	al.ask(chat, call("load_tools", map[string]any{"groups": []string{"spaces_actions", "deck_actions", "documents"}}))
+	// Opened as a person opens the Copilot: their Copilot folder is there.
+	must(t, al.do("GET", "/api/v1/copilot/chats", nil), 200)
 	before := snapshot()
 	calls := []string{
 		call("write_space_page", map[string]any{"space": space, "title": "New", "markdown": "text", "publish": true}),

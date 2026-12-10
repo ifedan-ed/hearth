@@ -118,7 +118,7 @@ test('copilot: figures, pictures, an SVG card and the image model', async ({ pag
     await viewer.getByRole('button', { name: 'Full size' }).click()
     await expect(viewer.getByRole('button', { name: 'Fit' })).toBeVisible()
     await viewer.getByRole('button', { name: 'Save to Files' }).click()
-    await expect(page.getByText(/^Saved as \/a lighthouse/)).toBeVisible()
+    await expect(page.getByText(/^Saved as \/Copilot\/a lighthouse/)).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(viewer).toHaveCount(0)
 

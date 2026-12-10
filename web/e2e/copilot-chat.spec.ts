@@ -309,6 +309,37 @@ test('copilot chat: the history, the keys, the panel', async ({ page, baseURL },
   expect(policy).toEqual([])
 })
 
+// A dialog that opens on a field has the focus there, not on Close
+// (2026-12-10: the Rename dialog opened with the focus on Close, so the
+// new title typed went nowhere). Rename opens on Title with the title
+// selected: typing replaces it. New folder opens on its empty Name. Run
+// at both widths and on the iPhone, where the dialog is a sheet.
+test('copilot chat: Rename and New folder open on their field', async ({ page, baseURL }, info) => {
+  await start(page, baseURL!, info, 'cf')
+  await openCopilot(page)
+  await ask(page, info, 'Hello there')
+  await expect(page).toHaveURL(/\/copilot\/c\/\d+$/)
+  await (await nav(page, 'Chats')).getByRole('button', { name: 'Actions for Hello there' }).click()
+  await page.getByRole('menuitem', { name: 'Rename' }).click()
+  const rename = page.getByRole('dialog', { name: 'Rename chat' })
+  const title = rename.getByLabel('Title')
+  await expect(title).toBeFocused()
+  expect(await title.evaluate((el: HTMLInputElement) => el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0))).toBe('Hello there')
+  await shot(page, info, 'c13-rename-focus')
+  // Typed with the keys alone, never clicking into the field.
+  await page.keyboard.type('Greeting')
+  await expect(title).toHaveValue('Greeting')
+  await page.keyboard.press('Enter')
+  await expect(rename).toHaveCount(0)
+  const chats = await nav(page, 'Chats')
+  await expect(chats.getByRole('link', { name: 'Greeting' })).toBeVisible()
+  await chats.getByRole('button', { name: 'New folder' }).click()
+  const named = page.getByRole('dialog', { name: 'New folder' })
+  await expect(named.getByLabel('Name')).toBeFocused()
+  await page.keyboard.type('Planning')
+  await expect(named.getByLabel('Name')).toHaveValue('Planning')
+})
+
 // device opens a second device (a browser of its own, the same kind as
 // the project's) signed in as name, on the chat at path; blind: its live
 // event stream is refused, so it learns of nothing done elsewhere (a

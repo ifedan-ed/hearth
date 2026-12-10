@@ -201,7 +201,7 @@ func (m module) saveFigure() *tool.Tool {
 		Kind:  tool.Action,
 		Description: "Save a figure drawn in this chat (draw_figure's picture number) into the person's files: as SVG (the default) or PNG, " +
 			"for light pages (the default) or dark.",
-		Params: `{"type":"object","properties":{"picture":{"type":"integer"},"folder":{"type":"string","description":"/ when left out"},"name":{"type":"string"},` +
+		Params: `{"type":"object","properties":{"picture":{"type":"integer"},"folder":{"type":"string","description":"Only one the person named; else their Copilot folder"},"name":{"type":"string"},` +
 			`"format":{"type":"string","enum":["svg","png"]},"theme":{"type":"string","enum":["light","dark"]}},"required":["picture"]}`,
 		Access: tool.Access{Area: "files", Check: "files.Service as the person: create in the folder; never over another file; the figure is this chat's own"},
 		Cites:  []string{"file"}, Needs: m.filesOn,
@@ -259,10 +259,11 @@ func (m module) savedFigure(ctx context.Context, c *tool.Call) (p tool.Picture, 
 	if png && !m.Engine.Enabled() {
 		return p, "", false, false, tool.Refuse("PNG copies need the picture engine, which this server does not have; save it as SVG")
 	}
-	dir, err := m.folder(ctx, c.Person.Files, c.Args.Str("folder"))
+	dir, err := m.placed(ctx, c, c.Args.Str("folder"))
 	if err != nil {
 		return p, "", false, false, err
 	}
+	c.Args["folder"] = dir.Path
 	name := c.Args.Str("name")
 	if name == "" {
 		name = TitleName(p.Title, "Figure")

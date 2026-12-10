@@ -239,7 +239,7 @@ func (m module) saveImage() *tool.Tool {
 		Kind:  tool.Action,
 		Description: "Save a picture made in this chat (generate_image, edit_image) into the person's files: a new file in a folder, " +
 			"or, for a picture changed from one of their files, version: true saves it as that file's new version.",
-		Params: `{"type":"object","properties":{"picture":{"type":"integer"},"folder":{"type":"string","description":"/ when left out"},"name":{"type":"string"},` +
+		Params: `{"type":"object","properties":{"picture":{"type":"integer"},"folder":{"type":"string","description":"Only one the person named; else their Copilot folder"},"name":{"type":"string"},` +
 			`"version":{"type":"boolean"}},"required":["picture"]}`,
 		Access: tool.Access{Area: "files", Check: "files.Service as the person: create in the folder, or update on the file it was changed from over the version it was made from (If-Match); the picture is this chat's own"},
 		Cites:  []string{"file"}, Needs: m.imagesOn, Setting: Setting,
@@ -299,7 +299,7 @@ func (m module) write(ctx context.Context, c *tool.Call, to string, data []byte,
 	if err != nil {
 		return tool.Result{}, err
 	}
-	return tool.Result{Text: "Done: saved " + line, Note: "saved " + out.Name, Link: filestool.Link(out.Path)}, nil
+	return tool.Result{Text: filestool.Told(c, "Done: saved "+line, out.Path), Note: "saved " + out.Name, Link: filestool.Link(out.Path)}, nil
 }
 
 // savedImage checks a save_image call as the person: the chat's picture,
@@ -348,10 +348,11 @@ func (m module) savedImage(ctx context.Context, c *tool.Call) (saved, error) {
 		s.to, s.version, s.node = n.Path, true, n
 		return s, nil
 	}
-	dir, err := m.folder(ctx, c.Person.Files, c.Args.Str("folder"))
+	dir, err := m.placed(ctx, c, c.Args.Str("folder"))
 	if err != nil {
 		return saved{}, err
 	}
+	c.Args["folder"] = dir.Path
 	name := c.Args.Str("name")
 	if name == "" {
 		name = TitleName(p.Title, "Picture")

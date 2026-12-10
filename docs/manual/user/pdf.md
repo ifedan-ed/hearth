@@ -508,6 +508,14 @@ and pick a signer to use it. Unassigned fields are not sent. A
 signature in one of the document's own fields goes into that field's
 place, not over it.
 
+From your first change, the request is saved as a draft as you work;
+the bar says Draft saved. Leave whenever you like: Signing > Sent lists
+it at the top as Draft, with the document's name and the date it was
+last changed. Click it to carry on exactly where you left off, then
+Send. A draft sends nothing and nobody else can see it. To throw one
+away, click the bin beside it in Sent, or Delete draft on the request
+screen.
+
 Each signer gets a private link by email. Before they see the document,
 they pass their identity check, then read the disclosure your
 organisation sets and choose Agree, Decline, or Ask for paper instead.

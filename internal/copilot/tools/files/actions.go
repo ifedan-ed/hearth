@@ -70,14 +70,7 @@ func (m module) node(ctx context.Context, u filesvc.User, p string) (filesvc.Nod
 
 // folderFor is a destination folder the person may add to.
 func (m module) folderFor(ctx context.Context, u filesvc.User, p string) (filesvc.Node, error) {
-	d, err := m.Files.Stat(ctx, u, p)
-	if err != nil || !d.IsDir {
-		return d, tool.Refuse("there is no folder " + p)
-	}
-	if !d.Perm.Has(filesvc.PermCreate) {
-		return d, tool.Refuse("you may not add files to " + p)
-	}
-	return d, m.readable(ctx, u, p)
+	return NewIn(ctx, m.Files, u, p)
 }
 
 // many are the paths a batch names, cleaned, each once, and written back.
@@ -289,15 +282,17 @@ func (m module) renamed(ctx context.Context, c *tool.Call) (filesvc.Node, string
 
 func (m module) move(copying bool) *tool.Tool {
 	name, title, verb, check := "move_files", "Move", "Move", "delete on each item and create in the folder"
+	into := ""
 	if copying {
 		name, title, verb, check = "copy_files", "Copy", "Copy", "read on each item and create in the folder"
+		into = " The copies go in the person's Copilot folder unless they named the folder."
 	}
 	return &tool.Tool{
 		Name:        name,
 		Areas:       tool.Areas{tool.AreaFiles: tool.Whole},
 		Title:       title,
 		Kind:        tool.Action,
-		Description: verb + " files and folders of the person's into a folder (to). Never over an item of the same name.",
+		Description: verb + " files and folders of the person's into a folder (to). Never over an item of the same name." + into,
 		Params:      `{"type":"object","properties":{"paths":{"type":"array","items":{"type":"string"}},"to":{"type":"string","description":"The folder"}},"required":["paths","to"]}`,
 		Access:      tool.Access{Area: "files", Check: "files.Service as the person: " + check + "; never over another item; end-to-end folders refused"},
 		Cites:       []string{"file", "folder"},
@@ -339,7 +334,7 @@ func (m module) move(copying bool) *tool.Tool {
 				}
 				lines = append(lines, line)
 			}
-			return tool.Result{Text: "Done:\n" + strings.Join(lines, "\n"), Note: tool.Count(len(items), "item"), Link: Link(dest.Path)}, nil
+			return tool.Result{Text: Told(c, "Done:\n"+strings.Join(lines, "\n"), dest.Path), Note: tool.Count(len(items), "item"), Link: Link(dest.Path)}, nil
 		},
 	}
 }
@@ -350,7 +345,17 @@ func (m module) moving(ctx context.Context, c *tool.Call, copying bool) ([]files
 	if err != nil {
 		return nil, filesvc.Node{}, err
 	}
-	dest, err := m.folderFor(ctx, c.Person.Files, cleanPath(c.Args.Str("to")))
+	to := cleanPath(c.Args.Str("to"))
+	if copying {
+		// A copy is a new file where the model says, so the rule
+		// decides the folder (deliver.go): the one given when the
+		// person named it, else the Copilot folder. A move makes
+		// nothing new and goes where the card says.
+		if to, err = Settle(ctx, m.Files, c, to); err != nil {
+			return nil, filesvc.Node{}, err
+		}
+	}
+	dest, err := m.folderFor(ctx, c.Person.Files, to)
 	if err != nil {
 		return nil, dest, err
 	}
