@@ -2911,9 +2911,10 @@ server address alone, with your username and an app password:
   server. On a domain with that switch on, a mailbox the person does
   not own is not offered: an admin assigns it to them. Downloading again with another choice replaces the installed
   profile. Revoking the profile's app password ends all its mail: Hearth
-  refuses it for the mailboxes they own (the mail server remembers a yes for
-  at most five minutes) and the other mailboxes' passwords are revoked
-  within seconds. Other mailboxes (Gmail and the like) are never put in
+  refuses it for the mailboxes they own, and tells the mail server to
+  stop reusing its earlier yes at once, and the other mailboxes'
+  passwords are revoked within seconds. The same happens when the
+  person is disabled, deleted or has their password reset. Other mailboxes (Gmail and the like) are never put in
   the profile. Mail in phone profiles is on by default; an admin can
   switch it off (Administration, Mailboxes).
 - When the person's mailboxes sign in with the profile's Hearth app

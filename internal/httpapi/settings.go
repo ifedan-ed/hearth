@@ -365,12 +365,12 @@ func (s *Server) registerSettings() {
 	register(s, huma.Operation{OperationID: "app-password-revoke", Method: http.MethodDelete, Path: "/me/app-passwords/{id}", Tags: tags,
 		Summary: "Revoke an app password"}, Browser,
 		func(ctx context.Context, in *idPath) (*empty, error) {
+			// The mail server checks the person's mail programs again at
+			// once, and a phone profile's mailbox passwords stop now
+			// (mailprov.EndSignins, through auth.OnMailSigninsEnd).
 			if err := s.auth.RevokeAppPassword(ctx, principal(ctx).User.ID, in.ID); err != nil {
 				return nil, err
 			}
-			// A phone profile's mailbox passwords stop now, not at the
-			// next sweep, as when the app revokes it.
-			s.mailprov.Kick(ctx)
 			return &empty{}, nil
 		})
 

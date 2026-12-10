@@ -713,6 +713,9 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Users.OnProfile(a.MailProv.PeopleChanged)
 	a.Users.OnJoinedGroups(a.MailProv.PeopleChanged)
 	a.Auth.OnEmailChanged(a.MailProv.PeopleChanged)
+	// An app password revoked, or the person disabled, deleted or signed
+	// out everywhere: Hearth Mail checks their mail programs again at once.
+	a.Auth.OnMailSigninsEnd(a.MailProv.EndSignins)
 	if a.PDF, err = pdfengine.New(pdfengine.Config{Path: cfg.PDF.Engine, FontsDir: cfg.PDF.FontsDir,
 		ServerFontsDir: cfg.PDF.ServerFontsDir, Workers: cfg.PDF.Workers, Timeout: cfg.PDF.Timeout, MemoryMB: cfg.PDF.MemoryMB, Limiter: cfg.PDF.Limiter, TSA: cfg.PDF.TSA}); err != nil {
 		return a, err

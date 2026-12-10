@@ -378,11 +378,35 @@ func (s *Service) RemoveSyncDevice(ctx context.Context, userID, id int64) error 
 }
 
 // EndSyncDevices removes every device of a person: "sign out everywhere",
-// a disabled account, an administrator's password reset. A password change
-// alone does not (3.3, as for app passwords).
+// a disabled account, an administrator's password reset, a deletion. A
+// password change alone does not (3.3, as for app passwords). The
+// person's mail programs are devices too: they are told to sign in again
+// at once (tellMailSigninsEnd), so a disabled or deleted person's app
+// password stops opening their mailbox now, not when the mail server's
+// memory of Hearth's last yes runs out.
 func (s *Service) EndSyncDevices(ctx context.Context, userID int64) error {
-	_, err := store.New(s.pool).DeleteSyncDevicesOfUser(ctx, userID)
-	return err
+	if _, err := store.New(s.pool).DeleteSyncDevicesOfUser(ctx, userID); err != nil {
+		return err
+	}
+	s.tellMailSigninsEnd(ctx, userID)
+	return nil
+}
+
+// OnMailSigninsEnd adds a listener of people whose mail programs must sign
+// in again at once (internal/mailprov tells Hearth Mail, which otherwise
+// reuses Hearth's yes for an app password for up to five minutes): one of
+// their app passwords revoked, or EndSyncDevices. It runs after the change
+// is saved and must not fail. Called at start-up only.
+func (s *Service) OnMailSigninsEnd(f func(ctx context.Context, userID int64)) {
+	s.mailEnded = append(s.mailEnded, f)
+}
+
+// tellMailSigninsEnd calls the listeners for one person.
+func (s *Service) tellMailSigninsEnd(ctx context.Context, userID int64) {
+	ctx = context.WithoutCancel(ctx)
+	for _, f := range s.mailEnded {
+		f(ctx, userID)
+	}
 }
 
 // SyncDeviceInfo is one device as the person's list shows it (3.6).
