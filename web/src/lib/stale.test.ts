@@ -156,7 +156,7 @@ function preloadError(payload: unknown) {
 
 test('only missing code loads the page again, not what the code did once it came', () => {
   // The load asks the server first (whenBack): counted here.
-  const asked = vi.fn<(to: URL) => Promise<Response>>(() => new Promise<Response>(() => {}))
+  const asked = vi.fn<(to: string) => Promise<Response>>(() => new Promise<Response>(() => {}))
   vi.stubGlobal('fetch', asked)
   watchCode()
   // The build folds import(x).then(use) into the loader's call, so an
@@ -173,7 +173,9 @@ test('only missing code loads the page again, not what the code did once it came
   box.blur()
   preloadError(new TypeError('Importing a module script failed.'))
   expect(asked).toHaveBeenCalledTimes(1)
-  expect(String(asked.mock.calls[0][0])).toContain('_fresh=1')
+  // The page's own address, without the mark of the load to come.
+  expect(asked.mock.calls[0][0]).toBe(location.href)
+  expect(location.href).not.toContain('_fresh')
 })
 
 test('the load waits until the server answers, and for a field in use', async () => {
@@ -187,7 +189,7 @@ test('the load waits until the server answers, and for a field in use', async ()
     () => Promise.resolve(new Response('<!doctype html>')),
     () => Promise.resolve(new Response('<!doctype html>')),
   ]
-  const asked = vi.fn<(to: URL) => Promise<Response>>(() => answers.shift()!())
+  const asked = vi.fn<(to: string) => Promise<Response>>(() => answers.shift()!())
   vi.stubGlobal('fetch', asked)
   whenBack(go)
   await vi.advanceTimersByTimeAsync(0)

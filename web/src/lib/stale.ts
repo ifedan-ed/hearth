@@ -101,9 +101,10 @@ export function reloadOnce(now = Date.now(), load: () => void = whenBack): boole
 // (go is the tests' to give.)
 let wait = 500
 export function whenBack(go = (to: URL) => location.replace(to)) {
-  const to = marked(true)
   const again = () => setTimeout(whenBack, (wait = Math.min(wait * 2, 15_000)), go)
-  fetch(to, { cache: 'no-store' }).then((r) => (r.status < 500 && !typing() ? go(to) : again()), again)
+  // (Asked without the mark: the answer with it clears the cache, which
+  // is the load's to do, once.)
+  fetch(location.href, { cache: 'no-store' }).then((r) => (r.status < 500 && !typing() ? go(marked(true)) : again()), again)
 }
 
 // MISSING are the engines' words for a module that could not be fetched
