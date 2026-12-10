@@ -530,11 +530,14 @@ export default function Workspace({ path }: ScreenProps) {
   // The new version is drawn from the file, so what pdf.js still holds
   // (held) would be gone with the old one: a highlight made and not yet
   // saved was lost to the next comment, turned page or edited paragraph.
-  // It is written into the file first (writeMarks), as Save would. An
-  // Undo instead takes the typed form values along (carry: 'values'):
-  // saving them would make a version after the one the undo goes back
-  // from, and there are no marks then (Undo takes those back first).
-  const apply = (fn: (etag: string, agreed: Agreed) => Promise<PDFDoc>, refuse?: (e: ApiError) => boolean, agreed: Agreed = {}, carry: 'save' | 'values' = 'save'): Promise<boolean> => {
+  // Its marks are written into the file first (writeMarks), as Save
+  // would. Form values typed are not saved for anyone (Prepare form's
+  // Preview tries a form without writing into it): they are taken along
+  // to the new version, still to be saved, when that version's fields
+  // are the same objects: a change added to the file (it comes with its
+  // way back), or one that goes back to bytes the file began with (same:
+  // an Undo, whose answer carries no way back).
+  const apply = (fn: (etag: string, agreed: Agreed) => Promise<PDFDoc>, refuse?: (e: ApiError) => boolean, agreed: Agreed = {}, same = false): Promise<boolean> => {
     // run is one try; a yes to the server's question tries again in the
     // same turn of the queue (a new turn would wait for this one).
     const run = async (agreed: Agreed): Promise<boolean> => {
@@ -543,14 +546,16 @@ export default function Workspace({ path }: ScreenProps) {
       // change's own version is drawn in its place, or this one (drawMarks)
       // when the change is not made after all.
       let marks: PDFDoc | null = null
+      let typed: [string, object][] = []
       if (dirtyNow.current) {
         const h = held()
-        if (carry === 'values' && !h.marks) carried.current = h.values
-        else if ((h.marks || h.values.length) && !(marks = await writeMarks(true, false, false))) return false
+        typed = h.values
+        if (h.marks && !(marks = await writeMarks(true, false, false, typed))) return false
       }
       const drawMarks = () => {
         if (!marks) return
         const m = marks
+        carried.current = typed
         keepView()
         setInfo((cur) => (cur ? { ...cur, ...m } : cur))
       }
@@ -559,6 +564,7 @@ export default function Workspace({ path }: ScreenProps) {
         const d = await fn(latest.current, agreed)
         latest.current = d.etag
         const n = ++changes.current
+        carried.current = d.undo || same ? typed : []
         keepView()
         setInfo((cur) => (cur ? { ...cur, ...d } : cur))
         // The full description, unless another change came first.
@@ -599,7 +605,7 @@ export default function Workspace({ path }: ScreenProps) {
       const d = await pdfApi.edit(id, etag, ops, agreed)
       made = { d, agreed }
       return d
-    }, o.refuse, o.agreed, o.redo ? 'values' : 'save')
+    }, o.refuse, o.agreed)
     const m = made as { d: PDFDoc; agreed: Agreed } | null
     if (ok && m) {
       const { d, agreed } = m
@@ -633,7 +639,7 @@ export default function Workspace({ path }: ScreenProps) {
     if (dirtyNow.current && held().marks) { await writeMarks(true, false); return }
     editMode.clear()
     let back = ''
-    if (await apply(async (etag) => { const d = await pdfApi.undo(id, etag, s.undo); back = d.etag; return d }, undefined, {}, 'values')) {
+    if (await apply(async (etag) => { const d = await pdfApi.undo(id, etag, s.undo); back = d.etag; return d }, undefined, {}, true)) {
       // The file is now byte for byte the version the step before made,
       // under a new version tag: that step's undo applies to it (a second
       // Undo was refused before, as the tags differed).
@@ -706,13 +712,17 @@ export default function Workspace({ path }: ScreenProps) {
   // quiet: no toast (Fill & Sign says Saved once, after its own change).
   // draw: the saved version is drawn (not when a change follows at once
   // and draws its own: apply). It answers the version saved, or null.
-  const writeMarks = async (quiet: boolean, asks: boolean, draw = true): Promise<PDFDoc | null> => {
+  // without: the typed form values, left out of this save (a change's
+  // own save of the marks: apply takes the values along instead).
+  const writeMarks = async (quiet: boolean, asks: boolean, draw = true, without: [string, object][] = []): Promise<PDFDoc | null> => {
     const doc = docNow.current
     if (!doc || !latest.current || docEtag.current !== latest.current) return null
+    const store = doc.annotationStorage as unknown as { remove: (key: string) => void; setValue: (key: string, value: object) => void }
+    for (const [key] of without) store.remove(key)
     // The form's rules first: a wrong value is not saved (the first is
     // shown and taken to), empty required fields are asked about.
     const rules = rulesNow.current
-    if (rules.size) {
+    if (rules.size && !without.length) {
       const root = box.current
       const r = await review(doc, rules, root)
       if (r.wrong.length) {
@@ -752,6 +762,8 @@ export default function Workspace({ path }: ScreenProps) {
       if (!quiet) toast('Saved')
       return d
     } catch (e) {
+      // Not saved: the values left out are pdf.js's again.
+      for (const [key, value] of without) store.setValue(key, value)
       setError(e)
       return null
     } finally {

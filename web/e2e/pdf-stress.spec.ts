@@ -14,6 +14,8 @@
 // The server's changes on such files (pages, marks, fields, signed and
 // protected files, damaged ones, 300 MB) are held in Go:
 // internal/httpapi/pdf_stress_test.go.
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { isPhone, shot, watchPolicy } from './helpers'
 import { makePdf, type PageSpec } from './pdfgen'
@@ -239,4 +241,43 @@ test('Undo takes back a page turned in Pages', async ({ page, baseURL }, info) =
   await tool(page, 'Undo')
   await expect.poll(async () => (await s.raw('/pages.pdf')).equals(pdf), { timeout: 30_000, message: 'Undo gives back the file as it was' }).toBe(true)
   await shot(page, info, 'pdf-stress-6-page-undone')
+})
+
+// Form values typed and not saved yet are not written into the file by
+// another change (a form being tried is not filled in by a comment), and
+// not lost to it either: the version drawn next shows them, Save still
+// to press. Undo of that change keeps them too.
+test('typed form values stay, unsaved, across a comment and its undo', async ({ page, baseURL }, info) => {
+  const s = await person(page, info, baseURL!, 'typed')
+  const id = await s.upload('/fw9.pdf', readFileSync(fileURLToPath(new URL('fixtures/fw9.pdf', import.meta.url))))
+  await open(page, id)
+  const field = () => page.locator('.page[data-page-number="1"] .textWidgetAnnotation input').first()
+  const saved = async () => ((await s.json('GET', `/pdf/${id}/fields`)) as unknown as { fields: { value: unknown }[] }).fields.some((f) => f.value === 'Jane Example' || (Array.isArray(f.value) && f.value.includes('Jane Example')))
+  await expect(async () => {
+    await field().scrollIntoViewIfNeeded({ timeout: 2_000 })
+    await field().fill('Jane Example', { timeout: 2_000 })
+    await field().press('Tab', { timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
+  const save = page.getByRole('button', { name: 'Save', exact: true })
+  await expect(save).toBeEnabled()
+  // A comment: a new version, drawn anew.
+  await tool(page, 'Comment')
+  await clickAt(page, 1, 0.9, 0.05)
+  await page.getByRole('textbox', { name: 'Text', exact: true }).fill('While filling in')
+  await page.getByRole('button', { name: 'Comment', exact: true }).last().click()
+  await expect(page.locator('.page[data-page-number="1"] .annotationLayer .textAnnotation').first()).toBeAttached({ timeout: 30_000 })
+  await tool(page, 'Select and fill in')
+  await expect(field()).toHaveValue('Jane Example', { timeout: 30_000 })
+  await expect(save).toBeEnabled()
+  expect(await saved(), 'the value is not in the file yet').toBe(false)
+  // The comment taken back: the value is still there, still unsaved.
+  await tool(page, 'Undo')
+  await expect(page.locator('.page[data-page-number="1"] .annotationLayer .textAnnotation')).toHaveCount(0, { timeout: 30_000 })
+  await expect(field()).toHaveValue('Jane Example', { timeout: 30_000 })
+  expect(await saved()).toBe(false)
+  // Saved when asked.
+  await expect(save).toBeEnabled()
+  await save.click()
+  await expect.poll(saved, { timeout: 30_000 }).toBe(true)
+  await shot(page, info, 'pdf-stress-7-typed')
 })
