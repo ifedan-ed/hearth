@@ -2,7 +2,7 @@
 // minute; none offline. A newer build: the next move to another screen
 // loads it, once, when nothing on the page would be lost.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { cleanAddress, forTests, holdPage, isMissingCode, reloadOnce, seenBuild, takeNavigation, watchCode } from './stale'
+import { cleanAddress, forTests, holdPage, isMissingCode, reloadOnce, seenBuild, takeNavigation, watchCode, whenBack } from './stale'
 
 // The page's data element names the build the page is (internal/web).
 function setOwnBuild(build: string) {
@@ -21,6 +21,7 @@ beforeEach(() => {
   reload = vi.fn<() => void>()
 })
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   document.body.replaceChildren()
   history.replaceState(null, '', '/')
@@ -145,4 +146,73 @@ test('only a path of this site is loaded as a page', () => {
   expect(load).not.toHaveBeenCalled()
   expect(takeNavigation('/files/a b?details=3#x', load)).toBe(true)
   expect(load).toHaveBeenCalledWith('/files/a b?details=3#x')
+})
+
+// preloadError is Vite's announcement of a failed import, with what
+// failed as its payload.
+function preloadError(payload: unknown) {
+  window.dispatchEvent(Object.assign(new Event('vite:preloadError', { cancelable: true }), { payload }))
+}
+
+test('only missing code loads the page again, not what the code did once it came', () => {
+  // The load asks the server first (whenBack): counted here.
+  const asked = vi.fn<(to: string) => Promise<Response>>(() => new Promise<Response>(() => {}))
+  vi.stubGlobal('fetch', asked)
+  watchCode()
+  // The build folds import(x).then(use) into the loader's call, so an
+  // error of the use is announced too: a closed PDF asked for its outline.
+  preloadError(new TypeError("Cannot read properties of null (reading 'sendWithPromise')"))
+  preloadError(undefined)
+  expect(asked).not.toHaveBeenCalled()
+  expect(sessionStorage.getItem('hearth-reloaded')).toBeNull()
+  // A field in use: not then either.
+  const box = document.body.appendChild(document.createElement('input'))
+  box.focus()
+  preloadError(new TypeError('Importing a module script failed.'))
+  expect(asked).not.toHaveBeenCalled()
+  box.blur()
+  preloadError(new TypeError('Importing a module script failed.'))
+  expect(asked).toHaveBeenCalledTimes(1)
+  // The page's own address, without the mark of the load to come.
+  expect(asked.mock.calls[0][0]).toBe(location.href)
+  expect(location.href).not.toContain('_fresh')
+})
+
+test('the load waits until the server answers, and for a field in use', async () => {
+  vi.useFakeTimers()
+  history.replaceState(null, '', '/files?sort=name')
+  const go = vi.fn<(to: URL) => void>()
+  // Cannot be reached, then a proxy's 503, then the server itself.
+  const answers: (() => Promise<Response>)[] = [
+    () => Promise.reject(new TypeError('Load failed')),
+    () => Promise.resolve(new Response('Back in a minute', { status: 503 })),
+    () => Promise.resolve(new Response('<!doctype html>')),
+    () => Promise.resolve(new Response('<!doctype html>')),
+  ]
+  const asked = vi.fn<(to: string) => Promise<Response>>(() => answers.shift()!())
+  vi.stubGlobal('fetch', asked)
+  whenBack(go)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(asked).toHaveBeenCalledTimes(1)
+  expect(go).not.toHaveBeenCalled()
+  // Asked again after a second, then two.
+  await vi.advanceTimersByTimeAsync(999)
+  expect(asked).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(asked).toHaveBeenCalledTimes(2)
+  // It answers now, but a field is in use: the page stays under it.
+  const box = document.body.appendChild(document.createElement('textarea'))
+  box.focus()
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(asked).toHaveBeenCalledTimes(3)
+  expect(go).not.toHaveBeenCalled()
+  box.blur()
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(asked).toHaveBeenCalledTimes(4)
+  expect(go).toHaveBeenCalledTimes(1)
+  const to = go.mock.calls[0][0]
+  expect(to.pathname + to.search).toBe('/files?sort=name&_fresh=1')
+  // And no more asking once the page is on its way.
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(asked).toHaveBeenCalledTimes(4)
 })

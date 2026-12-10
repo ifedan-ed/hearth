@@ -211,7 +211,7 @@
    edge; an unassigned one is grey, dashed, and says so. */
 .sign-hint { margin: 0; color: var(--text); }
 .sign-who { display: flex; flex-wrap: wrap; gap: 6px; }
-.sign-who-chip { display: inline-flex; align-items: center; gap: 6px; min-height: var(--click); padding: 4px 10px; border: 1px solid var(--border-dark); border-radius: 999px; background: var(--surface); color: var(--text); cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sign-who-chip { display: inline-flex; align-items: center; gap: 6px; min-height: var(--click); padding: 4px 10px; border: 1px solid var(--border-dark); border-radius: var(--radius-pill); background: var(--surface); color: var(--text); cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sign-who-chip[aria-checked='true'] { border: 2px solid var(--signer); background: color-mix(in srgb, var(--signer) 14%, var(--surface)); font-weight: 600; }
 .sign-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; background: var(--signer, var(--muted)); }
 .sign-kinds button[aria-checked='true'] { background: var(--surface); font-weight: 600; box-shadow: var(--shadow-2); }
@@ -224,7 +224,7 @@
    its resize handle, and its × too on a computer (also under the
    pointer): forty fields each with both covered the form. */
 .sign-compose .sign-box { container-type: size; }
-.sign-box-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 3px; min-width: 0; line-height: 1.1; font-size: clamp(7px, 62cqh, var(--font-size-200)); }
+.sign-box-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; min-width: 0; line-height: 1.1; font-size: clamp(7px, 62cqh, var(--font-size-200)); /* raw: the field's own height, as pdf.css's placed text */ }
 @container (max-width: 96px) { .sign-box-kind { display: none; } }
 .sign-box[class*='signer-'] { border-style: solid; }
 .sign-compose .sign-box { border-width: 1.5px; }
@@ -278,7 +278,7 @@
 /* A field's words: the whole label where its box has room; in a narrow
    box the signer's initials and the kind's icon, never a word cut
    mid-letter (the whole label is the box's name and tooltip). */
-.sign-box-short { display: none; align-items: center; gap: 2px; line-height: 1; font-size: clamp(7px, 62cqh, var(--font-size-200)); }
+.sign-box-short { display: none; align-items: center; gap: 2px; line-height: 1; font-size: clamp(7px, 62cqh, var(--font-size-200)); /* raw: the field's own height */ }
 .sign-box-short svg { width: min(12px, 70cqh); height: min(12px, 70cqh); flex: none; }
 @container (max-width: 130px) {
   .sign-box-full { display: none; }
