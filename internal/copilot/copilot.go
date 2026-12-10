@@ -53,6 +53,7 @@ import (
 	"hearth/internal/extract"
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/forms"
 	"hearth/internal/imageops"
 	"hearth/internal/index"
 	"hearth/internal/jobs"
@@ -71,6 +72,7 @@ import (
 	"hearth/internal/shares"
 	"hearth/internal/signing"
 	"hearth/internal/spaces"
+	"hearth/internal/tables"
 	"hearth/internal/users"
 	"hearth/internal/webread"
 )
@@ -80,7 +82,7 @@ import (
 // here.
 type Person = tool.Person
 
-// Deps is what the Copilot works with. Mail, Spaces and Deck may be nil (their
+// Deps is what the Copilot works with. Mail, Spaces, Deck, Tables and Forms may be nil (their
 // tools are then not offered).
 type Deps struct {
 	Pool    *pgxpool.Pool
@@ -90,6 +92,8 @@ type Deps struct {
 	Mail    *mailapp.Service
 	Spaces  *spaces.Service
 	Deck    *deck.Service
+	Tables  *tables.Service
+	Forms   *forms.Service
 	Extract *extract.Extractor
 	// KV carries stops to the instance running an answer (stop.go); nil
 	// keeps them to this instance (tests).
@@ -215,7 +219,7 @@ func New(d Deps) *Service {
 		Index: d.Index, Shares: d.Shares, Users: d.Users, LLM: d.LLM, Web: d.Web,
 		Literature: d.Literature, Preprints: d.Preprints, References: d.References,
 		Sched: d.Sched, Notes: d.Notes, PDF: d.PDF, Signing: d.Signing, Documents: d.Documents, Origin: d.Origin, Pictures: d.Pictures, Images: d.Images,
-		Reader: d.Reader, PDFPages: d.PDFPages, PageFigures: d.PageFigures, Memory: memoryStore{q: store.New(d.Pool)}, Log: d.Log})...)
+		Reader: d.Reader, PDFPages: d.PDFPages, PageFigures: d.PageFigures, Tables: d.Tables, Forms: d.Forms, Memory: memoryStore{q: store.New(d.Pool)}, Log: d.Log})...)
 	if err != nil {
 		panic("copilot: " + err.Error())
 	}

@@ -16,7 +16,6 @@ import (
 	"hearth/internal/copilot/tool"
 	filestool "hearth/internal/copilot/tools/files"
 	hfigures "hearth/internal/figures"
-	filesvc "hearth/internal/files"
 	"hearth/internal/imageops"
 	"hearth/internal/svgsafe"
 )
@@ -220,9 +219,9 @@ func (m module) saveFigure() *tool.Tool {
 			if dark {
 				theme = "for dark pages"
 			}
-			return tool.Proposal{Summary: "Save figure " + path.Base(to), Fields: []tool.ActionField{
+			return tool.Proposal{Summary: "Save figure " + path.Base(to), Fields: filestool.WithNewFolder(c, []tool.ActionField{
 				{Label: "Figure", Value: fmt.Sprintf("%d: %s", p.ID, p.Title)}, {Label: "Saved as", Value: "a new file: " + to},
-				{Label: "Format", Value: format + ", " + theme}}}, nil
+				{Label: "Format", Value: format + ", " + theme}})}, nil
 		},
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {
 			p, to, png, dark, err := m.savedFigure(ctx, c)
@@ -238,7 +237,7 @@ func (m module) saveFigure() *tool.Tool {
 					return tool.Result{}, err
 				}
 			}
-			return m.write(ctx, c, to, data, filesvc.WriteOptions{IfNoneMatch: "*"})
+			return m.writeNew(ctx, c, to, data)
 		},
 	}
 }

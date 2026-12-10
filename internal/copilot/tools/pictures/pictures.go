@@ -152,12 +152,13 @@ func (m module) folder(ctx context.Context, u filesvc.User, p string) (filesvc.N
 // model gave, "" for none) when the person named it in this chat, else
 // their Copilot folder. The caller writes the folder back into the
 // call's arguments, so the card shows it and the confirmed run uses it.
+// A missing folder the person named is made on the yes (filestool.Into).
 func (m module) placed(ctx context.Context, c *tool.Call, asked string) (filesvc.Node, error) {
 	dir, err := filestool.Settle(ctx, m.Files, c, asked)
 	if err != nil {
 		return filesvc.Node{}, err
 	}
-	return filestool.NewIn(ctx, m.Files, c.Person.Files, dir)
+	return filestool.Into(ctx, m.Files, c, dir)
 }
 
 // freeName is the name a new file gets in a folder: the name asked for

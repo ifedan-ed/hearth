@@ -82,8 +82,8 @@ func (q *Queries) AddIndexParts(ctx context.Context, arg AddIndexPartsParams) er
 }
 
 const addIndexText = `-- name: AddIndexText :exec
-INSERT INTO index_texts (hash, state, reason, ocr_wanted, chars, cut, read_ms)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO index_texts (hash, state, reason, ocr_wanted, chars, cut, read_ms, reader)
+VALUES ($1, $2, $3, $4, $5, $6, $7, greatest($8::int, 1))
 ON CONFLICT (hash) DO NOTHING
 `
 
@@ -95,8 +95,12 @@ type AddIndexTextParams struct {
 	Chars     int32
 	Cut       bool
 	ReadMs    int32
+	Reader    int32
 }
 
+// reader: the page reader's version for a PDF's text read now
+// (pdfpage.Version); 0 for any other text, stored as 1 like the texts
+// from before the column.
 func (q *Queries) AddIndexText(ctx context.Context, arg AddIndexTextParams) error {
 	_, err := q.db.Exec(ctx, addIndexText,
 		arg.Hash,
@@ -106,6 +110,7 @@ func (q *Queries) AddIndexText(ctx context.Context, arg AddIndexTextParams) erro
 		arg.Chars,
 		arg.Cut,
 		arg.ReadMs,
+		arg.Reader,
 	)
 	return err
 }
@@ -1388,7 +1393,7 @@ func (q *Queries) IndexStorages(ctx context.Context) ([]string, error) {
 }
 
 const indexText = `-- name: IndexText :one
-SELECT hash, state, reason, ocr_wanted, ocr, chars, cut, read_ms, read_at, ocr_pages, ocr_done, ocr_models, ocr_again, ocr_reread_at FROM index_texts WHERE hash = $1
+SELECT hash, state, reason, ocr_wanted, ocr, chars, cut, read_ms, read_at, ocr_pages, ocr_done, ocr_models, ocr_again, ocr_reread_at, reader FROM index_texts WHERE hash = $1
 `
 
 func (q *Queries) IndexText(ctx context.Context, hash []byte) (IndexText, error) {
@@ -1409,6 +1414,7 @@ func (q *Queries) IndexText(ctx context.Context, hash []byte) (IndexText, error)
 		&i.OcrModels,
 		&i.OcrAgain,
 		&i.OcrRereadAt,
+		&i.Reader,
 	)
 	return i, err
 }
@@ -1718,6 +1724,22 @@ func (q *Queries) SetIndexSettings(ctx context.Context, arg SetIndexSettingsPara
 		&i.Signals,
 	)
 	return i, err
+}
+
+const setIndexTextReader = `-- name: SetIndexTextReader :exec
+UPDATE index_texts SET reader = $1::int WHERE hash = $2::bytea AND reader < $1::int
+`
+
+type SetIndexTextReaderParams struct {
+	Reader int32
+	Hash   []byte
+}
+
+// A text read again by a newer reader that kept what it had (the new
+// reading found nothing to store): not read again for that reader.
+func (q *Queries) SetIndexTextReader(ctx context.Context, arg SetIndexTextReaderParams) error {
+	_, err := q.db.Exec(ctx, setIndexTextReader, arg.Reader, arg.Hash)
+	return err
 }
 
 const startIndexFeed = `-- name: StartIndexFeed :exec

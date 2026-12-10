@@ -469,7 +469,7 @@ func pathsIn(s string) []string {
 var groupOf = map[string]string{
 	"send_mail": "mail_actions", "reply_mail": "mail_actions", "forward_mail": "mail_actions", "organise_mail": "mail_actions",
 	"edit_file": "file_actions", "rename_file": "file_actions", "move_files": "file_actions", "copy_files": "file_actions",
-	"tag_files": "file_actions", "share_file": "file_actions", "delete_files": "file_actions",
+	"tag_files": "file_actions", "share_file": "file_actions", "delete_files": "file_actions", "create_folder": "file_actions",
 	"web_search": "web", "web_read": "web",
 	"pubmed_search": "literature", "pubmed_read": "literature", "arxiv_search": "literature", "preprint_search": "literature",
 	"paper_lookup": "literature", "save_references": "literature",
@@ -483,7 +483,9 @@ var groupOf = map[string]string{
 	"view_picture": "pictures", "edit_picture": "pictures", "write_svg": "pictures", "generate_image": "pictures", "edit_image": "pictures",
 	"find_in_book": "books", "read_pages": "books", "book_contents": "books",
 	"make_workbook": "documents",
-	"save_image": "pictures", "draw_figure": "figures", "save_figure": "figures", "chart_data": "figures", "make_page": "pages", "edit_page": "pages", "make_presentation": "presentations", "revise_presentation": "presentations",
+	"save_image":    "pictures", "draw_figure": "figures", "save_figure": "figures", "chart_data": "figures", "make_page": "pages", "edit_page": "pages", "make_presentation": "presentations", "revise_presentation": "presentations",
+	"read_table": "forms_tables", "make_table": "forms_tables", "add_rows": "forms_tables", "change_rows": "forms_tables",
+	"read_form": "forms_tables", "make_form": "forms_tables", "add_questions": "forms_tables",
 }
 
 // DraftedReply is the reply the stand-in drafts to new mail.

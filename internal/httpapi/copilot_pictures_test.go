@@ -305,7 +305,8 @@ func TestCopilotWriteSVG(t *testing.T) {
 	refused(t, al, chat,
 		call("write_svg", map[string]any{"path": "/x.svg", "content": "<html><body>no</body></html>"}),
 		call("write_svg", map[string]any{"path": "/x.png", "content": llmtest.SVG}),
-		call("write_svg", map[string]any{"path": "/Nope/x.svg", "content": llmtest.SVG}))
+		// Under a file, which no folder can be made in.
+		call("write_svg", map[string]any{"path": "/Copilot/drawing.svg/x.svg", "content": llmtest.SVG}))
 }
 
 // TestCopilotFigures: a figure is drawn as two sanitised SVGs kept with

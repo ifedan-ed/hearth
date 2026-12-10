@@ -71,7 +71,7 @@ type Delivered struct {
 // a number added when taken) in folder, as the person. folder is used
 // only when the person named it in this chat (namedHere); "" or a folder
 // they did not name means DeliverFolder, made when missing. A named
-// folder must exist and take new files.
+// folder that is missing is made when the person named it (deliverable).
 func Deliver(ctx context.Context, fs *filesvc.Service, c *tool.Call, folder, name string, data []byte) (Delivered, error) {
 	if fs == nil || c.Off(tool.AreaFiles) {
 		return Delivered{}, ErrNotDelivered
@@ -79,6 +79,25 @@ func Deliver(ctx context.Context, fs *filesvc.Service, c *tool.Call, folder, nam
 	u := c.Person.Files
 	dir, passed, err := place(ctx, fs, c, folder)
 	if err != nil {
+		return Delivered{}, err
+	}
+	// A named folder that is missing is made when the person named every
+	// missing folder on the way (newfolder.go); one that cannot take the
+	// file goes to the Copilot folder, and the result says why.
+	var makes []string
+	why := ""
+	if dir != DeliverFolder {
+		if makes, why, err = deliverable(ctx, fs, c, dir); err != nil {
+			return Delivered{}, err
+		}
+		if why != "" {
+			if err := Ensure(ctx, fs, u); err != nil {
+				return Delivered{}, err
+			}
+			dir, passed, makes = DeliverFolder, dir, nil
+		}
+	}
+	if err := mkdirs(ctx, fs, u, makes); err != nil {
 		return Delivered{}, err
 	}
 	if _, err := NewIn(ctx, fs, u, dir); err != nil {
@@ -92,11 +111,36 @@ func Deliver(ctx context.Context, fs *filesvc.Service, c *tool.Call, folder, nam
 	if err != nil {
 		return Delivered{}, err
 	}
-	where := "Saved as " + n.Path + "."
-	if passed != "" {
+	where := madeLine(makes) + "Saved as " + n.Path + "."
+	switch {
+	case why != "":
+		where = "Saved in " + strings.TrimPrefix(n.Path, "/") + " (" + Link(n.Path) + "); name a folder to save elsewhere. " +
+			"Not in " + passed + ": " + why + ". Tell them where it went, with its link."
+	case passed != "":
 		where = moved(n.Path, passed)
 	}
 	return Delivered{Node: n, Where: where}, nil
+}
+
+// deliverable is, for a folder the person named, the folders to make for
+// it (missing ones they named too), or why it cannot take the file ("":
+// it can). A failure of the server is an error.
+func deliverable(ctx context.Context, fs *filesvc.Service, c *tool.Call, dir string) ([]string, string, error) {
+	u := c.Person.Files
+	base, missing, err := missingFolders(ctx, fs, u, dir)
+	if err == nil {
+		err = takesNew(ctx, fs, u, base)
+	}
+	if msg, refused := tool.Refusal(err); refused {
+		return nil, strings.TrimPrefix(msg, "Could not: "), nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	if !saidAll(c.Origin, missing) {
+		return nil, "there is no such folder, and a new one is made only when the person names it", nil
+	}
+	return missing, "", nil
 }
 
 // place is the rule itself: the folder a new file goes in, and passed,

@@ -109,9 +109,12 @@ the pictures on the pages it reads.
 The Copilot can prepare actions for you: a mail draft or a reply, an
 event or an invitation answer, a task, a contact, a note page, a new or
 changed text file of any kind (Markdown, plain text, HTML, CSS, code in
-any language, CSV, JSON, SVG, LaTeX), renaming, moving, sharing or
-deleting files, filling in a PDF form, sending a PDF for signing,
-writing a space page or list item, changing a Deck card, and more.
+any language, CSV, JSON, SVG, LaTeX), a new folder, renaming, moving,
+sharing or deleting files, filling in a PDF form, sending a PDF for signing,
+writing a space page or list item, changing a Deck card, making a
+table or adding and changing its rows, making a form or adding
+questions to it, and more. It can also read your tables, and your
+forms with a summary of their responses.
 
 Each one appears as a card that shows exactly what will happen, with
 every recipient and the whole message for mail. Click Confirm to do it,
@@ -142,6 +145,10 @@ mail are refused; share them with a link instead.
 
 > Note: If someone else changed the same thing in the meantime, the
 > action is refused rather than written over their change.
+
+To save into a new folder, name it ("put the cards in a new folder,
+Intern Year/Flashcards"). The card shows the new folder, and Confirm
+makes it with the file. A folder you did not name is not made.
 
 ## Making documents, slides and pictures
 

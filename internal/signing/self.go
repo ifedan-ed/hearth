@@ -46,6 +46,11 @@ type SelfSign struct {
 	// issued you) or own (your own, kept with your Office settings).
 	Certificate string `json:"certificate" enum:"none,hearth,own"`
 	Reason      string `json:"reason,omitempty" maxLength:"200"`
+	// HideDetails leaves the name and date ("Digitally signed by …,
+	// Date: …") off a certificate signature's box, so only the picture
+	// shows; the certificate and signing time stay in the signature.
+	// Off (the default): they are shown, as before.
+	HideDetails bool `json:"hideDetails,omitempty"`
 	// Copy saves "<name> (signed).pdf" beside the file instead of
 	// replacing it.
 	Copy bool `json:"copy,omitempty"`
@@ -111,7 +116,7 @@ func (s *Service) Sign(ctx context.Context, u User, in SelfSign) (SignedFile, er
 		if err != nil {
 			return SignedFile{}, err
 		}
-		sig := signature{field: in.Field, reason: strings.TrimSpace(in.Reason), mark: mark}
+		sig := signature{field: in.Field, reason: strings.TrimSpace(in.Reason), mark: mark, hideDetails: in.HideDetails}
 		if in.Field == "" {
 			box := in.Box
 			sig.box = &box

@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"hearth/internal/db/store"
+	"hearth/internal/pdfpage"
 )
 
 // PDFs of any size, read where they live (decisions.md, 2026-11-28,
@@ -37,10 +38,11 @@ var errChangedWhileRead = errors.New("index: the file changed while it was read"
 // streamText is textOf for a document read in place: its hash from one
 // pass over the bytes (kept nowhere), then, unless a copy of it was read
 // already, its text from the reader, every page, stored as it is read
-// (partWriter). reread reads it again even so: a text stored before
-// paged documents were kept whole (cut at MaxChars), whose parts are
-// replaced in the same transaction, so a search finds the old text or
-// the new, never neither.
+// (partWriter). reread reads it again even so when the text stored is
+// one this Hearth would read otherwise (staleText: cut at MaxChars, or
+// read by an older reader of pages); its parts are replaced in the same
+// transaction, so a search finds the old text or the new, never
+// neither.
 func (s *Service) streamText(ctx context.Context, ld Loaded, prio int, reread bool) ([]byte, error) {
 	start := time.Now()
 	sum, err := hashOf(ctx, ld)
@@ -48,8 +50,8 @@ func (s *Service) streamText(ctx context.Context, ld Loaded, prio int, reread bo
 		return nil, err
 	}
 	if t, err := s.q.IndexText(ctx, sum); err == nil {
-		if !reread || !t.Cut || t.State != "ready" {
-			return sum, nil // a copy: read once already (or read whole since)
+		if !reread || !staleText(t) {
+			return sum, nil // a copy: read once already (or read again since)
 		}
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
@@ -200,7 +202,13 @@ func (w *partWriter) finish(ctx context.Context, pages int, readErr error, start
 	if readErr != nil || words == 0 || pages > 0 && words < scanChars*pages {
 		w.rollback(ctx)
 		if w.reread {
-			// Read whole before and not now: the old text stays.
+			// Read before and not now: the old text stays. When the
+			// reading did not fail (this reader finds no text worth the
+			// name in the file), it is this reader's word on the file,
+			// and the text is not read again for its version.
+			if readErr == nil {
+				return w.s.q.SetIndexTextReader(ctx, store.SetIndexTextReaderParams{Hash: w.hash, Reader: pdfpage.Version})
+			}
 			return readErr
 		}
 		// A scan waits for recognition, an empty text is "none", a
@@ -210,8 +218,8 @@ func (w *partWriter) finish(ctx context.Context, pages int, readErr error, start
 	if err := w.flush(ctx); err != nil {
 		return err
 	}
-	if _, err := w.tx.Exec(ctx, `UPDATE index_texts SET state = 'ready', reason = '', chars = $2, cut = false, read_ms = $3, read_at = now()
-		WHERE hash = $1`, w.hash, int32(min(chars, math.MaxInt32)), int32(time.Since(start).Milliseconds())); err != nil {
+	if _, err := w.tx.Exec(ctx, `UPDATE index_texts SET state = 'ready', reason = '', chars = $2, cut = false, read_ms = $3, read_at = now(), reader = $4
+		WHERE hash = $1`, w.hash, int32(min(chars, math.MaxInt32)), int32(time.Since(start).Milliseconds()), pdfpage.Version); err != nil {
 		return err
 	}
 	err := w.tx.Commit(ctx)
@@ -319,6 +327,9 @@ func (s *Service) storeText(ctx context.Context, ld Loaded, sum []byte, x Extrac
 		default:
 			t.State, t.Chars, t.Cut = "ready", int32(len(text)), cut || capped
 			t.ReadMs = int32(time.Since(start).Milliseconds())
+			if x.Pages > 0 {
+				t.Reader = pdfpage.Version // a PDF read whole in memory
+			}
 			return s.storeParts(ctx, t, text)
 		}
 	}

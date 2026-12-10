@@ -8,8 +8,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"hearth/internal/db/store"
 	"hearth/internal/jobs"
+	"hearth/internal/pdfpage"
 )
 
 // The index's background work (AGENTS.md, "Background work"): one lane,
@@ -349,12 +352,82 @@ func (s *Service) backfill(ctx context.Context, raw json.RawMessage) error {
 	if err != nil || !set.Enabled {
 		return err
 	}
+	// First, so that the documents the sources queue below find their
+	// texts' reader settled and are not read again for nothing.
+	if err := s.queueOldReads(ctx); err != nil {
+		return err
+	}
 	for _, src := range s.sources {
 		if err := src.Backfill(ctx, j.FromStart); err != nil {
 			return err
 		}
 	}
 	return s.queueCutBooks(ctx)
+}
+
+// queueOldReads sees to the PDFs whose text an older reader of pages
+// stored (index_texts.reader under pdfpage.Version), at each start; after
+// the first there are none left but those still waiting to be read.
+//
+// The change from reader 1 to 2 (a page's text is the text it shows,
+// 2026-12-10) only matters to files whose pages draw more than they
+// show, and the shape that does harm (pages showing slices of one form
+// or one content stream) leaves a plain mark in the text stored: the
+// same parts over and over, every page holding its whole chapter. So:
+//
+//  1. A text of which more than half the parts are distinct is not of
+//     that kind: its reader is raised without reading the file. (On the
+//     live index, 2026-12-10: of 4,589 PDF texts, 3 had a quarter of
+//     their parts distinct or fewer; every other had over four fifths.
+//     An ordinary book repeats a few parts: blank pages, a form printed
+//     twice.) One pass over the PDFs' parts, 41 s there, once.
+//  2. The others' documents are queued in the backlog (Later: read while
+//     the server is not busy). indexDoc reads each again though its file
+//     is unchanged (staleText) and stores it as this reader's; the old
+//     text stays searchable until then, and when the reading fails.
+//
+// Only files are read in place and so read again; a PDF another source
+// holds whole (a mail attachment) keeps its text until it changes.
+func (s *Service) queueOldReads(ctx context.Context) error {
+	refs, settled, err := s.oldReads(ctx)
+	if err != nil {
+		return err
+	}
+	if settled > 0 || len(refs) > 0 {
+		s.Log.InfoContext(ctx, "index: PDFs read by an older reader of pages", "reader", pdfpage.Version,
+			"texts unchanged by it", settled, "documents to read again", len(refs))
+	}
+	return s.Queue(ctx, refs, Later)
+}
+
+// oldReads does queueOldReads' first step and gives the documents of its
+// second, with how many texts the first settled.
+func (s *Service) oldReads(ctx context.Context) ([]Ref, int64, error) {
+	const old = `t.reader < $1 AND t.state = 'ready' AND NOT t.ocr AND (d.mime = 'application/pdf' OR lower(d.title) LIKE '%.pdf')`
+	settled, err := s.Pool.Exec(ctx, `
+		WITH old AS (
+			SELECT DISTINCT t.hash FROM index_texts t JOIN index_docs d ON d.hash = t.hash WHERE `+old+`
+		), multiplied AS (
+			SELECT p.hash FROM index_parts p JOIN old ON old.hash = p.hash
+			GROUP BY p.hash HAVING count(DISTINCT md5(p.body)) * 2 <= count(*)
+		)
+		UPDATE index_texts t SET reader = $1 FROM old
+		WHERE t.hash = old.hash AND NOT EXISTS (SELECT 1 FROM multiplied m WHERE m.hash = t.hash)`, pdfpage.Version)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT d.kind, d.ref FROM index_docs d JOIN index_texts t ON t.hash = d.hash
+		WHERE `+old+` AND d.state IN ('ready', 'failed')
+		ORDER BY d.id`, pdfpage.Version)
+	if err != nil {
+		return nil, 0, err
+	}
+	refs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Ref, error) {
+		var r Ref
+		return r, row.Scan(&r.Kind, &r.Ref)
+	})
+	return refs, settled.RowsAffected(), err
 }
 
 // queueCutBooks queues, at the normal priority, the PDFs whose text was

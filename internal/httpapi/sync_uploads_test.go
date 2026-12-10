@@ -30,7 +30,7 @@ func (c *syncClient) putChunk(id string, n int, body []byte) resp {
 func TestSyncUploadRoutes(t *testing.T) {
 	_, _, d, root := syncHome(t)
 	hello := must(t, (&syncClient{e: d.e, noVersion: true}).do("GET", "/api/v1/sync/hello", nil), 200)
-	if got := hello.body["features"]; len(got.([]any)) != 10 || got.([]any)[2] != "uploads" || got.([]any)[3] != "hashes" {
+	if got := hello.body["features"]; len(got.([]any)) != 11 || got.([]any)[2] != "uploads" || got.([]any)[3] != "hashes" {
 		t.Fatalf("features %v", got)
 	}
 	body := bytes.Repeat([]byte("0123456789abcdef"), (2*syncChunk+100)/16+1)[:2*syncChunk+100]

@@ -1536,7 +1536,9 @@ of it; each result says what it is and opens in its own app.
   reading gets more time as it goes, an hour at most, and a file that
   runs out of time is listed in Administration with the reason); Office
   files over 40 MB are not read; of a larger plain-text file the first
-  8 MB.
+  8 MB. A PDF page's text is the text the page shows: text drawn
+  outside the page's visible area, or cut away where a page shows only
+  its slice of a larger sheet, is not read as that page's.
 - Scans and pictures are read by text recognition in the background
   (English; PaddleOCR's PP-OCRv6 models, columns in reading order), a
   page at a time, at the lowest processor priority and never while the
@@ -2016,6 +2018,12 @@ Verify).
   a picture only or as a certificate signature (PAdES) with your picture
   in it. The signed file replaces the original, which stays as a version,
   or is saved beside it.
+- Show name and date on the signature: on by default, a certificate
+  signature's box shows "Digitally signed by" with the name and the date
+  beside the picture; off, the picture alone. The certificate, signing
+  time and timestamp stay in the signature either way, so a PDF reader's
+  signature panel still shows them. Offered when signing yourself and
+  when signing a request; the last choice is remembered.
 - A click inside one of the document's own empty signature fields signs
   in that field, with a certificate or as a picture: an update appended
   to the file, so a form that allows only filling and signing can be
@@ -2787,6 +2795,11 @@ other desktop and phone sync apps keep using WebDAV as above.
 
 - Discovery: `GET /api/v1/sync/hello` gives the instance's id, the
   contract versions and features spoken, and the limits.
+- Many small files in one request, each way (feature `batch`): a first
+  sync of a folder of thousands of small files sends and reads them in
+  batches of up to 256 files or 8 MB. Each file is still written, checked
+  and answered on its own; clients built before the feature go on with
+  one request a file.
 - Connecting a device: the client asks for a grant and opens the browser
   at Hearth's Connect a device page; you sign in as always (with your
   second factor or passkey), see the device's name and where its request

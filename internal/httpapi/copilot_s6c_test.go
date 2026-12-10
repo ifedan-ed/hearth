@@ -410,14 +410,17 @@ func TestCopilotDocuments(t *testing.T) {
 		t.Fatalf("the presentation's text: %q", got)
 	}
 
-	// Bob saves only into his own files: Alice's folder is not there.
+	// Bob saves only into his own files: Alice's folder is not there, so
+	// the folder he named is a new one of his own, on his card.
 	btr := bo.ask(0, "a rich answer please")
 	bchat := btr.chat()
 	bo.ask(bchat, call("load_tools", map[string]any{"groups": []string{"documents"}}))
 	b := count()
-	if tr := bo.ask(bchat, call("save_answer", map[string]any{"format": "md", "folder": "/Reports"})); len(tr.of("action")) != 0 {
-		t.Fatalf("bob proposed into a folder he has not: %s", tr.raw)
+	bcard := proposal(t, bo.ask(bchat, call("save_answer", map[string]any{"format": "md", "folder": "/Reports"})))
+	if field(bcard, "New folder") != "/Reports" {
+		t.Fatalf("bob's card: %+v", bcard.Fields)
 	}
+	bo.decide(bchat, bcard, false)
 	if r := bo.do("POST", fmt.Sprintf("/api/v1/copilot/chats/%d/runs/%d/save", chat, run), copilot.SaveAs{Format: "md"}); r.status != 404 {
 		t.Fatalf("bob saving alice's answer: %d", r.status)
 	}
