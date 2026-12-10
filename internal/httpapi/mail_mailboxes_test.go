@@ -17,7 +17,7 @@ import (
 func TestMailMailboxes(t *testing.T) {
 	base, users := mailTestEnv(t)
 	e := newEnv(t, func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20}
 	})
 	ctx := context.Background()
 	ivy := e.user("ivy", false, "user")

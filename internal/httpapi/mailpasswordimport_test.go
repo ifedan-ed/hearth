@@ -120,7 +120,7 @@ func TestMailPasswordImport(t *testing.T) {
 	defer fake.Close()
 	e, srv := channelEnv(t, func(c *config.Config) {
 		c.LogLevel = "debug" // every line the import could write
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: fake.URL, ProvisionToken: standIn.token}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, ProvisionURL: fake.URL, ProvisionToken: standIn.token}
 	})
 	ctx := context.Background()
 	e.user("boss", true, "")

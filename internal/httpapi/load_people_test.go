@@ -238,7 +238,7 @@ func TestManyPeople(t *testing.T) {
 		c.Qdrant = config.Qdrant{URL: qurl, Key: qkey}
 		c.Jobs = config.Jobs{PauseMemory: 100, PauseCPU: 100, TimeZone: time.UTC}
 		c.Talk = config.Talk{Enabled: true, SealedCopyDefault: true}
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20}
 		c.Signin.PerNetwork = 1 << 30
 		c.Signin.HashesAtOnce = runtime.GOMAXPROCS(0)
 	})

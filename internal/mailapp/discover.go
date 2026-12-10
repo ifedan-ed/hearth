@@ -24,8 +24,6 @@ type Probe struct {
 	Server string `json:"server"`
 	// LoginHint is the address typed, to fill in the sign-in.
 	LoginHint string `json:"loginHint"`
-	// OAuth: the server's own sign-in page can be used.
-	OAuth bool `json:"oauth"`
 	// Provider: google or microsoft, whose OAuth Hearth can use for IMAP
 	// when it has a client for them.
 	Provider string `json:"provider,omitempty"`
@@ -82,10 +80,6 @@ func (s *Service) ProbeAddress(ctx context.Context, input string) (Probe, error)
 	}
 	if s.isJMAP(ctx, p.Server) {
 		p.Kind = KindJMAP
-		if meta, err := s.metadata(ctx, p.Server); err == nil {
-			_, err := s.clientChoice(ctx, meta)
-			p.OAuth = err == nil
-		}
 		return p, nil
 	}
 	p.Server = ""

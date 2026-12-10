@@ -56,7 +56,7 @@ func TestMailPasswordImportEndToEnd(t *testing.T) {
 	e := newEnv(t, func(c *config.Config) {
 		c.LogLevel = "debug"
 		c.MailChannel = config.MailChannel{Listen: at.Host, Key: strings.TrimSpace(string(rawKey))}
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: jmap, ProvisionToken: tok}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, ProvisionURL: jmap, ProvisionToken: tok}
 	})
 	ctx := context.Background()
 	remote := mailprov.NewClient(jmap, tok, nil)

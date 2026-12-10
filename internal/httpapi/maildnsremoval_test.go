@@ -124,7 +124,7 @@ func waitDNS(t *testing.T, what string, ok func() bool) {
 func TestMailAdminDNSRemoval(t *testing.T) {
 	url, tok, ns := standIn(t)
 	e := newEnv(t, func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: url, ProvisionToken: tok}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, ProvisionURL: url, ProvisionToken: tok}
 	})
 	ctx := context.Background()
 	e.user("boss", true, "")

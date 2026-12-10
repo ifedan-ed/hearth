@@ -104,7 +104,7 @@ export const fetchBoot = () => api<MailBoot>('GET', '/mail/boot')
 export const fetchAccounts = async () => (await api<{ accounts: AccountInfo[] }>('GET', '/mail/accounts')).accounts
 export const fetchSession = (id: string) => api<Session>('GET', `/mail/accounts/${id}/session`)
 
-export interface Probe { kind: '' | 'jmap' | 'imap', server: string, loginHint: string, oauth: boolean, provider?: string, imap?: IMAPSettings }
+export interface Probe { kind: '' | 'jmap' | 'imap', server: string, loginHint: string, provider?: string, imap?: IMAPSettings }
 
 export const probeServer = (address: string) => api<Probe>('GET', `/mail/probe?address=${encodeURIComponent(address)}`)
 
@@ -123,11 +123,11 @@ export const setHidden = (id: string | number, hidden: boolean) => api('PATCH', 
 export const orderAccounts = (ids: number[]) => api('PUT', '/mail/accounts/order', { ids })
 export const setAccountColour = async (id: string, colour: string) => (await api<{ account: AccountInfo }>('PATCH', `/mail/accounts/${id}`, { colour })).account
 
-/** Where the mail server's own sign-in starts (a navigation, not a fetch). */
-export function connectUrl(options: { address?: string, provider?: string, fresh?: boolean }): string {
+/** Where Google's or Microsoft's sign-in for their mail starts (a navigation, not a fetch). */
+export function connectUrl(options: { address?: string, provider: string, fresh?: boolean }): string {
   const q = new URLSearchParams()
   if (options.address) q.set('address', options.address)
-  if (options.provider) q.set('provider', options.provider)
+  q.set('provider', options.provider)
   if (options.fresh) q.set('fresh', 'true')
   return `/api/v1/mail/oauth/start?${q}`
 }

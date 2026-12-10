@@ -132,7 +132,6 @@ if [ -n "${MAIL_TEST_JMAP_URL:-}" ]; then
   # Group mailboxes shown in Mail (web/e2e/mail-groups.spec.ts); a person
   # who is in no group sees no difference.
   export MAIL_GROUP_MAILBOXES=${MAIL_GROUP_MAILBOXES:-true}
-  [ -n "${MAIL_TEST_OAUTH_CLIENT:-}" ] && export MAIL_OAUTH_CLIENTS="$MAIL_TEST_JMAP_URL=$MAIL_TEST_OAUTH_CLIENT"
   # New members' mailboxes (internal/mailprov) are made on the throwaway
   # server with its admin's API key (scripts/mailtest/setup.py).
   if [ -n "${MAIL_TEST_ADMIN_TOKEN:-}" ]; then

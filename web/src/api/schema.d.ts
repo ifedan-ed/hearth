@@ -6787,25 +6787,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Where a mail server sends the browser back after signing in */
+        /** Where Google or Microsoft sends the browser back after signing in */
         get: operations["mail-oauth-callback"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/mail/oauth/client.json": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Hearth's OAuth client ID metadata document, read by mail servers */
-        get: operations["mail-oauth-client"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6821,7 +6804,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Start signing in to a mailbox with its server's own page */
+        /** Start signing in to a Gmail or Microsoft mailbox with the provider's own page */
         get: operations["mail-oauth-start"];
         put?: never;
         post?: never;
@@ -22158,7 +22141,6 @@ export interface components {
             imap?: components["schemas"]["IMAPSettings"];
             kind: string;
             loginHint: string;
-            oauth: boolean;
             provider?: string;
             server: string;
         };
@@ -41753,43 +41735,12 @@ export interface operations {
             };
         };
     };
-    "mail-oauth-client": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     "mail-oauth-start": {
         parameters: {
             query?: {
                 address?: string;
-                provider?: "google" | "microsoft" | "";
-                /** @description Ask the server for its sign-in form even when the browser is signed in there */
+                provider?: "google" | "microsoft";
+                /** @description Ask the provider for its sign-in form even when the browser is signed in there */
                 fresh?: boolean;
             };
             header?: never;

@@ -599,7 +599,7 @@ func TestCopilotModelFailure(t *testing.T) {
 func TestCopilotMail(t *testing.T) {
 	base, users := mailTestEnv(t)
 	e := newCopilotEnv(t, func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20}
 	})
 	run := fmt.Sprintf("r%d", time.Now().UnixNano()%1e9)
 	connect := func(c *client, u mailUser) int {

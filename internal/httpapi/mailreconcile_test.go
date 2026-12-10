@@ -164,7 +164,7 @@ func reconcileEnv(t *testing.T) (e *env, admin *client, remote *mailprov.Client,
 	proxy.self = front.URL
 	t.Cleanup(front.Close)
 	e = newEnv(t, func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: front.URL, ProvisionToken: tok}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, ProvisionURL: front.URL, ProvisionToken: tok}
 	})
 	e.user("boss", true, "")
 	admin = e.client()

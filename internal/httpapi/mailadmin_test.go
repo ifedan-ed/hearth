@@ -52,7 +52,7 @@ func TestMailAdmin(t *testing.T) {
 	mailEnv := testenv.Mail(t, "MAIL_TEST_JMAP_URL", "MAIL_TEST_ADMIN_TOKEN")
 	url, tok := mailEnv[0], mailEnv[1]
 	e := newEnv(t, func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: url, ProvisionToken: tok}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, ProvisionURL: url, ProvisionToken: tok}
 	})
 	ctx := context.Background()
 	e.user("boss", true, "")
@@ -341,7 +341,7 @@ func TestMailAdminDNS(t *testing.T) {
 	mailEnv := testenv.Mail(t, "MAIL_TEST_JMAP_URL", "MAIL_TEST_ADMIN_TOKEN")
 	url, tok := mailEnv[0], mailEnv[1]
 	e := newEnv(t, func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: url, ProvisionToken: tok}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, ProvisionURL: url, ProvisionToken: tok}
 	})
 	ctx := context.Background()
 	e.user("boss", true, "")
@@ -461,7 +461,7 @@ func TestMailAdminDNSFailed(t *testing.T) {
 	mailEnv := testenv.Mail(t, "MAIL_TEST_JMAP_URL", "MAIL_TEST_ADMIN_TOKEN")
 	url, tok := mailEnv[0], mailEnv[1]
 	e := newEnv(t, func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: url, ProvisionToken: tok}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, ProvisionURL: url, ProvisionToken: tok}
 	})
 	ctx := context.Background()
 	e.user("boss", true, "")
@@ -544,7 +544,7 @@ func TestMailAdminRemovedMailboxSignsOut(t *testing.T) {
 	mailEnv := testenv.Mail(t, "MAIL_TEST_JMAP_URL", "MAIL_TEST_ADMIN_TOKEN")
 	url, tok := mailEnv[0], mailEnv[1]
 	e := newEnv(t, func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: url, ProvisionToken: tok}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, ProvisionURL: url, ProvisionToken: tok}
 	})
 	e.user("boss", true, "")
 	admin := e.client()

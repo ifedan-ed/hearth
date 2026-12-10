@@ -116,7 +116,7 @@ func mailboxEnv(t *testing.T) (*env, string, func(server, user, auth string, nat
 	}))
 	t.Cleanup(mail.Close)
 	e := newEnv(t, func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{},
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20,
 			ProvisionURL: mail.URL, ProvisionToken: "token"}
 	})
 	e.user("boss", true, "")

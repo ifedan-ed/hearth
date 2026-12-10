@@ -468,13 +468,6 @@ Default: `10`. Allowed: 1 to 1000.
 Attachments larger than this many megabytes are sent as share links
 instead of being attached.
 
-### MAIL_OAUTH_CLIENTS
-
-Default: empty.
-
-OAuth clients registered for Hearth on mail servers that accept only
-registered clients, as `issuer=client-id` pairs, comma-separated.
-
 ### MAIL_GOOGLE_CLIENT_ID
 
 Default: empty (Gmail with app passwords).

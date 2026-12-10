@@ -60,10 +60,8 @@ config:
   MAIL_SMTP_USERNAME: noreply@example.com
   MAIL_FROM: noreply@example.com
   MAIL_FROM_NAME: Hearth
-  # People's mailboxes on Hearth Mail (JMAP over https, IMAP 993), the
-  # OAuth client Hearth Mail's admin registered, and new members'
-  # mailboxes through its management API.
-  MAIL_OAUTH_CLIENTS: https://mail.example.com=hearth-example
+  # People's mailboxes on Hearth Mail (JMAP over https, IMAP 993), and new
+  # members' mailboxes through its management API.
   MAIL_LINK_THRESHOLD_MB: "10"
   MAIL_PROVISION_URL: https://mail.example.com
   # Google and Microsoft mailboxes through their own OAuth apps.

@@ -132,7 +132,7 @@ func (c *client) send(acct int, jacct, from, to, subject, body string) string {
 func TestMailAPI(t *testing.T) {
 	base, users := mailTestEnv(t)
 	e := newEnv(t, func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20}
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -399,7 +399,7 @@ func TestMailIMAPAccount(t *testing.T) {
 	listeners := testenv.Mail(t, "MAIL_TEST_IMAP", "MAIL_TEST_SMTP")
 	imapAddr, smtpAddr := listeners[0], listeners[1]
 	e := newEnv(t, func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20}
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

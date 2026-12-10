@@ -642,10 +642,10 @@ mailbox.
 - Mailboxes on JMAP servers (Hearth Mail, Stalwart, Fastmail) and on IMAP and
   SMTP servers (Gmail, Outlook, iCloud, Dovecot and others) appear in the
   same screens.
-- Each mailbox signs in on its own: with the mail server's own sign-in page
-  (OAuth), or a password, app password or API token. Gmail and Microsoft
-  accounts can use their own sign-in pages when the server has an OAuth
-  client for them. Signing in to Hearth does not open mail by itself.
+- Each mailbox signs in on its own, with a password, app password or API
+  token (a Hearth Mail mailbox with a Hearth app password). Gmail and
+  Microsoft accounts can use their own sign-in pages when the server has an
+  OAuth client for them. Signing in to Hearth does not open mail by itself.
 - Passwords and tokens are sealed with the master key and never reach the
   browser: the web app's requests go through Hearth, which adds the
   sign-in.
@@ -3649,7 +3649,6 @@ every mistake named.
 | MAIL_SMTP_USERNAME, MAIL_SMTP_PASSWORD_FILE | empty | Login; the password read from a file |
 | MAIL_FROM | | The sender, e.g. maintainer@example.org |
 | MAIL_FROM_NAME | Hearth | The sender's name |
-| MAIL_OAUTH_CLIENTS | empty | OAuth clients registered for Hearth on mail servers that accept only those, as issuer=client-id pairs, comma-separated |
 | MAIL_LINK_THRESHOLD_MB | 10 | Files larger than this go out as share links |
 | MAIL_GOOGLE_CLIENT_ID, MAIL_GOOGLE_CLIENT_SECRET_FILE | empty | Gmail over IMAP with Google's sign-in; empty: app passwords |
 | MAIL_MICROSOFT_CLIENT_ID, MAIL_MICROSOFT_CLIENT_SECRET_FILE | empty | The same for Outlook and Microsoft 365 |

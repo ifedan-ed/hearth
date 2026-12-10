@@ -29,8 +29,7 @@ boot=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 run -e STALWART_RECOVERY_ADMIN="admin:$boot"
 admin=$(python3 -I scripts/mailtest/setup.py bootstrap http://127.0.0.1:$port "$boot")
 run -e STALWART_HTTP_BASIC_AUTH=all
-MAIL_TEST_FIXED_PASSWORDS=1 python3 -I scripts/mailtest/setup.py populate http://127.0.0.1:$port "$admin" \
-  http://localhost:18930/api/v1/mail/oauth/callback >/dev/null
+MAIL_TEST_FIXED_PASSWORDS=1 python3 -I scripts/mailtest/setup.py populate http://127.0.0.1:$port "$admin" >/dev/null
 docker stop $name >/dev/null
 cat > "$dir/Dockerfile" <<DOCKER
 FROM $base

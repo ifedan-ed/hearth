@@ -34,7 +34,7 @@ func TestMailInvitationsEndToEnd(t *testing.T) {
 	base, users := mailTestEnv(t)
 	hearthMail := os.Getenv("MAIL_TEST_HEARTH_MAIL") != ""
 	e := newEnv(t, func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20}
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

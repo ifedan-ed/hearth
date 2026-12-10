@@ -34,7 +34,7 @@ func newOneSearchEnv(t *testing.T) *oneSearchEnv {
 	t.Helper()
 	base, users := mailTestEnv(t)
 	e, llm, _ := indexEnv(t, func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20}
 	})
 	if _, err := e.app.Copilot.SetAdmin(context.Background(), copilot.CopilotAdmin{Enabled: true, Model: "standin"}); err != nil {
 		t.Fatal(err)

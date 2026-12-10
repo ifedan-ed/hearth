@@ -418,7 +418,7 @@ func newGroupBed(t *testing.T, tweak ...func(*config.Config)) *groupBed {
 		t.Skip("needs the throwaway mail server (scripts/mail-server.sh) with its API key")
 	}
 	e := newEnv(t, append([]func(*config.Config){func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: url, ProvisionToken: tok}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, ProvisionURL: url, ProvisionToken: tok}
 	}}, tweak...)...)
 	e.user("boss", true, "")
 	admin := e.client()

@@ -228,8 +228,8 @@ if $keep; then
   echo "export TEST_DATABASE_URL='$TEST_DATABASE_URL' TEST_VALKEY_URL='$TEST_VALKEY_URL'"
   echo "export TEST_QDRANT_URL='$TEST_QDRANT_URL' TEST_QDRANT_KEY='$TEST_QDRANT_KEY'"
   echo "export TEST_VAULTWARDEN_URL='$TEST_VAULTWARDEN_URL' TEST_VAULTWARDEN_ADMIN_TOKEN='$TEST_VAULTWARDEN_ADMIN_TOKEN' TEST_VAULTWARDEN_PUBLIC_URL='$TEST_VAULTWARDEN_PUBLIC_URL'"
-  # Every mail setting mail-server.sh gave (Dovecot's, Qdrant's and the
-  # OAuth redirects included): a hand-picked list here dropped the
+  # Every mail setting mail-server.sh gave (Dovecot's and Qdrant's
+  # included): a hand-picked list here dropped the
   # Dovecot ones, and their browser tests skipped without a word.
   for v in "${!MAIL_TEST_@}"; do printf 'export %s=%q\n' "$v" "${!v}"; done
   echo "# remove with: docker rm -f $pg $kv $s3 $vw $qd $mailc; rm -rf $maild $chkey"
