@@ -296,7 +296,7 @@ func (m module) find() *tool.Tool {
 			`"limit":{"type":"integer","minimum":1,"maximum":30,"description":"Passages found by their words (default 12)"}},"required":["query"]}`,
 		Access: access, Cites: []string{"file"}, Parallel: true, Needs: m.on,
 		// The pages the index holds are searched in memory; those it does
-		// not are read from the file for at most scanTime (all of a book
+		// not are read from the file for at most ScanTime (all of a book
 		// of at most smallBook pages).
 		Timeout: 45 * time.Second, MaxResult: 24000,
 		Label: func(a tool.Args) string { return "Searching the book for " + a.Str("query") },
@@ -371,14 +371,17 @@ func (m module) runFind(ctx context.Context, c *tool.Call) (tool.Result, error) 
 // Reading a PDF's pages that the content index does not hold, from the
 // file through PDFium (about 12 ms a page on the live server): every one
 // of a book of at most smallBook pages; of a longer one, only what
-// scanTime allows, and the result says which pages that was, so the
+// ScanTime allows, and the result says which pages that was, so the
 // model tells the person rather than search again (run 1579: seven
 // searches of twenty seconds each on a textbook the index holds 1,258
 // of 4,534 pages of).
-const (
-	smallBook = 50
-	scanTime  = 3 * time.Second
-)
+const smallBook = 50
+
+// ScanTime is how long a search reads a long book's unindexed pages from
+// the file. A variable for the tests of a book read only in part, which
+// lower it: how many pages a fast machine reads in three seconds is no
+// fixed number (4,500 small pages took 2.6 s on a 32-core machine).
+var ScanTime = 3 * time.Second
 
 // findPDF searches a PDF for the words: the pages the content index holds
 // (their text from the index, searched in memory, kept per version) and
@@ -412,7 +415,7 @@ func (m module) findPDF(ctx context.Context, c *tool.Call, b book, q string, lim
 	from := indexed.Last() + 1
 	if m.PDF != nil && from <= total {
 		var texts []string
-		stop := time.Now().Add(scanTime)
+		stop := time.Now().Add(ScanTime)
 		_, err := m.PDF.PDFEachPage(ctx, src, from, total, func(_ int, text string) bool {
 			texts = append(texts, text)
 			return total <= smallBook || time.Now().Before(stop)

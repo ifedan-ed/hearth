@@ -1522,7 +1522,9 @@ of it; each result says what it is and opens in its own app.
   reading gets more time as it goes, an hour at most, and a file that
   runs out of time is listed in Administration with the reason); Office
   files over 40 MB are not read; of a larger plain-text file the first
-  8 MB.
+  8 MB. A PDF page's text is the text the page shows: text drawn
+  outside the page's visible area, or cut away where a page shows only
+  its slice of a larger sheet, is not read as that page's.
 - Scans and pictures are read by text recognition in the background
   (English; PaddleOCR's PP-OCRv6 models, columns in reading order), a
   page at a time, at the lowest processor priority and never while the

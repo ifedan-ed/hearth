@@ -965,6 +965,7 @@ type IndexText struct {
 	OcrModels   []string
 	OcrAgain    bool
 	OcrRereadAt *time.Time
+	Reader      int32
 }
 
 type Invite struct {

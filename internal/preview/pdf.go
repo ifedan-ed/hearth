@@ -110,40 +110,16 @@ func (g *Generator) PDFLaidText(ctx context.Context, data []byte, maxPages int) 
 // pdfTexts is the text of a PDF in memory, each page read by read, up to
 // maxPages.
 func (g *Generator) pdfTexts(ctx context.Context, data []byte, maxPages int, read pageReader) ([]string, error) {
-	if err := g.startPDF(); err != nil {
-		return nil, fmt.Errorf("preview: pdfium: %w", err)
-	}
-	select {
-	case g.pdfSlots <- struct{}{}:
-		defer func() { <-g.pdfSlots }()
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	inst, err := g.pdfPool.GetInstanceWithContext(ctx)
+	var out []string
+	_, err := g.eachPage(ctx, BytesSource(data), 1, maxPages, read, func(_ int, text string) bool {
+		out = append(out, text)
+		return true
+	})
 	if err != nil {
-		return nil, fmt.Errorf("preview: pdfium: %w", err)
+		return nil, err
 	}
-	defer inst.Close()
-	doc, err := inst.OpenDocument(&requests.OpenDocument{File: &data})
-	if err != nil {
-		return nil, ErrUnsupported
-	}
-	defer inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: doc.Document})
-	n, err := inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc.Document})
-	if err != nil {
-		return nil, fmt.Errorf("preview: pdf pages: %w", err)
-	}
-	pages := min(n.PageCount, maxPages)
-	out := make([]string, 0, pages)
-	for i := range pages {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		t, err := read(inst, doc.Document, i)
-		if err != nil {
-			return nil, fmt.Errorf("preview: pdf text: %w", err)
-		}
-		out = append(out, t)
+	if out == nil {
+		out = []string{}
 	}
 	return out, nil
 }

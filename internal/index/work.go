@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"hearth/internal/db/store"
+	"hearth/internal/pdfpage"
 	"hearth/internal/vectors"
 )
 
@@ -159,15 +160,27 @@ func (s *Service) indexDoc(ctx context.Context, kind, ref string, prio int) erro
 	return s.vectorsOf(ctx, row.ID, row.VecModel, hash, state, d, moved, had && !bytes.Equal(old.Hash, hash), prio)
 }
 
-// cutBook says whether a document read in place (a PDF) holds a text
-// stored cut at MaxChars, from before paged documents were kept whole:
-// it is read again (streamText), once.
+// cutBook says whether a document read in place (a PDF) holds a text to
+// read again though the file is unchanged (staleText): it is read again
+// (streamText), once.
 func (s *Service) cutBook(ctx context.Context, ld Loaded, hash []byte) bool {
 	if !s.streamed(ld) {
 		return false
 	}
 	t, err := s.q.IndexText(ctx, hash)
-	return err == nil && t.Cut && t.State == "ready"
+	return err == nil && staleText(t)
+}
+
+// staleText says whether a PDF's stored text is one an earlier Hearth
+// read otherwise than this one would:
+//   - cut at MaxChars, from before paged documents were kept whole;
+//   - read by an older reader of pages (index_texts.reader under
+//     pdfpage.Version). The backfill raises the number of every such
+//     text the change of reader cannot have touched without reading it
+//     (jobs.go, queueOldReads), so what is left is the texts to read
+//     again. A scan's recognised text is not the page reader's.
+func staleText(t store.IndexText) bool {
+	return t.State == "ready" && (t.Cut || t.Reader < pdfpage.Version && !t.Ocr)
 }
 
 // textOf is the hash of the document's bytes, its text stored under it
