@@ -653,6 +653,7 @@ export default function Workspace({ path }: ScreenProps) {
     setDrawn({ page: drag.page, box: b })
   }
   const onClick = (e: React.MouseEvent) => {
+    console.log('[te] workspace click', Math.round(performance.now()), 'layerOn', textLayerOn(), 'doc', !!doc, 'engine', !!engine)
     if (surface && mode === 'edit' && !textLayerOn() && !firstPress.current) {
       if (onFormField(e.target)) return
       const at = pageAt(surface.viewer, e)
