@@ -37,6 +37,7 @@
 .call-timer { order: -1; font-variant-numeric: tabular-nums; font-size: var(--font-size-300); opacity: .8; }
 .call-room-line .call-timer { order: 0; }
 
+/* Under the host's panel, which they sent it from. */
 .call-said {
   position: absolute; z-index: 3; top: calc(64px + var(--safe-top)); left: 50%; transform: translateX(-50%);
   width: min(480px, calc(100% - 32px)); display: flex; flex-direction: column; gap: 8px;
@@ -48,7 +49,7 @@
 .call-said-text { flex: 1; min-width: 0; padding-top: 4px; overflow-wrap: anywhere; font-size: var(--font-size-300); }
 
 .call-panel {
-  position: absolute; z-index: 2; right: max(16px, var(--safe-right)); top: calc(56px + var(--safe-top));
+  position: absolute; z-index: 4; right: max(16px, var(--safe-right)); top: calc(56px + var(--safe-top));
   bottom: calc(96px + var(--safe-bottom)); width: 340px; display: flex; flex-direction: column; overflow: hidden;
   background: var(--surface); color: var(--text); border: 1px solid var(--border-dark); border-radius: var(--radius-lg); box-shadow: var(--shadow-28);
 }
