@@ -42,6 +42,16 @@ export const FRESH = '_fresh'
 // part of the same load, not a failure to show.
 let reloading = false
 
+// leaving: the person is leaving the page (a link to elsewhere, a typed
+// address, a reload). The browser stops the code still being fetched,
+// and each stopped fetch reads as missing code; a load of the page then
+// took the person's own navigation from them (the browser tests,
+// 2026-12-09: a page.goto "interrupted by another navigation to
+// ...?_fresh=1" in WebKit and Chromium, a reload aborted in Firefox).
+// Set as the page is about to go (beforeunload); a press or a key after
+// it means the page stayed (its own question kept it), and clears it.
+let leaving = false
+
 // marked is the page's address with the mark (on) or without it.
 function marked(on: boolean): URL {
   const u = new URL(location.href)
@@ -64,7 +74,8 @@ export function cleanAddress() {
 // load from the first).
 // (now and load are the tests' to give.)
 export function reloadOnce(now = Date.now(), load: () => void = whenBack): boolean {
-  if (reloading) return true
+  // Leaving: the failure is the leave's, and the page is going anyway.
+  if (reloading || leaving) return true
   try {
     if (!navigator.onLine || now - Number(sessionStorage.getItem(KEY)) < AGAIN) return false
     sessionStorage.setItem(KEY, String(now))
@@ -127,6 +138,10 @@ export function isMissingCode(e: unknown): boolean {
 // of the page that took its "Saved" (pdf-detect.spec, 2026-12-10).
 export function watchCode() {
   window.addEventListener('vite:preloadError', (e) => { if (isMissingCode((e as Event & { payload?: unknown }).payload) && !typing()) reloadOnce() })
+  // One handler for the three (the first page's size): about to go, or
+  // a press or a key after it.
+  const leave = (e: Event) => { leaving = e.type === 'beforeunload' }
+  for (const k of ['beforeunload', 'pointerdown', 'keydown']) addEventListener(k, leave, true)
 }
 
 // --- A newer build ---------------------------------------------------
@@ -186,6 +201,7 @@ export function takeNavigation(to: string, load = (to: string) => location.assig
 export function forTests() {
   reloading = false
   wait = 500
+  leaving = false
   newer = false
   holds.clear()
 }

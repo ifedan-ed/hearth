@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -436,7 +437,17 @@ func TestGroupMailboxesAcrossInstances(t *testing.T) {
 // told of the group mailbox no more (the session is read again with the
 // stream, not judged by the copy from before); added again, its changes,
 // including one made while the stream was being opened again, reach her.
+//
+// Needs a Hearth Mail build (MAIL_TEST_HEARTH_MAIL): ending a person's
+// push streams when their groups change is Hearth Mail's own change
+// (hearth-mail 7d7c39ac, "push ends when a person's groups change");
+// upstream Inbuxa (GitHub's runs) keeps the stream open, so Hearth hears
+// nothing of the removal there and has nothing to read the session again
+// on.
 func TestGroupMailboxesChangedOnServer(t *testing.T) {
+	if os.Getenv("MAIL_TEST_HEARTH_MAIL") == "" {
+		t.Skip("MAIL_TEST_HEARTH_MAIL not set: only Hearth Mail ends a member's push stream when their groups change on the server (scripts/test.sh with the default image, scripts/mail-image)")
+	}
 	b := newGroupBed(t, func(c *config.Config) { c.Mailboxes.GroupMailboxes = true })
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

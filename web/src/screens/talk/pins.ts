@@ -56,6 +56,23 @@ export async function setPin(room: number, seq: number, pin: boolean) {
   await loadPins(room).catch(() => {})
 }
 
+// moved: chats whose pins changed while their bar was not shown; the list
+// they were read from may still say they have none.
+const moved = new Set<number>()
+
+// showPins is a chat's bar opening: its pins are read when the chat has
+// any (pinned, from the list) or they changed since, else it is known to
+// have none without a request, so opening a chat stays one request (the
+// messages). Either way the chat now follows the pins event.
+export function showPins(room: number, pinned: boolean) {
+  if (pinned || moved.has(room) || byRoom.get(room)?.length) {
+    moved.delete(room)
+    void loadPins(room).catch(() => {})
+  } else if (!byRoom.has(room)) set(room, none)
+}
+
 on('talk', (ev: { t: string; room: number }) => {
-  if (ev.t === 'pins' && byRoom.has(ev.room)) void loadPins(ev.room).catch(() => {})
+  if (ev.t !== 'pins') return
+  if (byRoom.has(ev.room)) void loadPins(ev.room).catch(() => {})
+  else moved.add(ev.room)
 })

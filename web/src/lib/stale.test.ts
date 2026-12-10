@@ -44,6 +44,19 @@ test('missing code loads the page again once', () => {
   expect(reload).toHaveBeenCalledTimes(2)
 })
 
+test('code stopped by leaving the page never loads it again over the leave', () => {
+  watchCode()
+  window.dispatchEvent(new Event('beforeunload'))
+  // The fetches the leave stopped: part of the leave, nothing to show.
+  expect(reloadOnce(1_000_000, reload)).toBe(true)
+  expect(reload).not.toHaveBeenCalled()
+  // The page stayed (its own question kept it) and is used again: a
+  // fetch that fails now is missing code once more.
+  window.dispatchEvent(new Event('pointerdown'))
+  expect(reloadOnce(1_000_000, reload)).toBe(true)
+  expect(reload).toHaveBeenCalledTimes(1)
+})
+
 test('offline, the page is not loaded again', () => {
   vi.stubGlobal('navigator', { onLine: false })
   expect(reloadOnce(Date.now(), reload)).toBe(false)

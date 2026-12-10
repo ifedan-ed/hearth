@@ -43,6 +43,10 @@ async function places(page: Page) {
 // picture of the step.
 async function expectCode(page: Page, info: TestInfo, code: string, step: string) {
   await expect(page.getByLabel('Code')).toHaveValue(code)
+  // The caret is put back after the last digit when the document's
+  // selectionchange comes, which is after the press (parts.tsx): waited
+  // for, then everything read at once.
+  await expect.poll(async () => (await places(page)).caretAt, { message: `${step}: the caret after the last digit` }).toBe(code.length)
   const p = await places(page)
   expect(p.scrollLeft, `${step}: the field scrolled`).toBe(0)
   expect(p.fontSize, '16px or iOS zooms').toBeGreaterThanOrEqual(16)

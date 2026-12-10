@@ -63,6 +63,14 @@ type Access struct {
 	// in Tables is one the form does not ask, and a person answering must
 	// never be refused for it).
 	Unrequired bool
+	// Values, when set, makes the values written from the columns as
+	// they are under the write's lock, in place of the data given (each
+	// row's for an add, each change's for a change). A form's answer is
+	// built so (internal/forms): its questions name columns by id, and a
+	// column deleted, made again or given other choices in Tables while
+	// the answer waited for the lock must neither refuse the answer nor
+	// put a value under a key no column has.
+	Values func(have []cols.Column) map[string]any
 }
 
 // row is the level on a row: its own scope's, else the table's.
