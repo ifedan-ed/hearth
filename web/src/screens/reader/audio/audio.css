@@ -1,0 +1,81 @@
+/* Audiobooks: the book's screen (Audiobook.tsx) and the small player
+   that stays at the foot of the window (mini.tsx). Loaded with the
+   player, when an audiobook is first opened. Solid neutral surfaces and
+   the accent only on the play button, the lines' fill and the chapter
+   playing. */
+
+/* The screen: the bar on top (the reader's), then one scrolling area.
+   On a computer the player and the lists stand side by side; on a phone
+   the lists follow the player. */
+.ab-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 24px 16px calc(24px + var(--safe-bottom)); align-content: start; }
+@media (min-width: 900px) {
+  .ab-body { grid-template-columns: minmax(320px, 420px) minmax(0, 560px); gap: 48px; padding: 32px 32px 32px; justify-content: center; }
+  .ab-lists { position: sticky; top: 0; max-height: calc(var(--frame-h) - 56px - 64px); }
+}
+
+.ab-now { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; text-align: center; }
+.ab-cover { display: grid; place-items: center; flex: none; width: min(280px, 62vw); aspect-ratio: 1; border-radius: var(--radius-lg); overflow: hidden; background: var(--surface-3); color: var(--muted); border: 1px solid var(--border); }
+.ab-cover img { width: 100%; height: 100%; object-fit: cover; }
+.ab-now > .ab-cover { margin-bottom: 8px; box-shadow: var(--shadow-8); }
+.ab-title { margin: 0; font-size: var(--font-size-500); line-height: var(--line-height-500); font-weight: 600; overflow-wrap: anywhere; }
+.ab-by { margin: 0; font-size: var(--font-size-300); line-height: var(--line-height-300); }
+.ab-chapter { margin: 8px 0 0; min-height: var(--line-height-300); font-size: var(--font-size-300); line-height: var(--line-height-300); font-weight: 600; overflow-wrap: anywhere; }
+
+/* The line to seek along, and the times under it. */
+.ab-seek { width: 100%; }
+.ab-seek input, .ab-volume input { width: 100%; margin: 0; accent-color: var(--accent); min-height: 28px; cursor: pointer; }
+/* A finger's target: the line drawn as before, the place to press 44 px tall (docs/design.md, Phone). */
+@media (pointer: coarse) { .ab-seek input, .ab-volume input { min-height: 44px; } }
+.ab-times { display: flex; justify-content: space-between; font-size: var(--font-size-200); line-height: var(--line-height-200); color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.ab-controls { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 4px; }
+.ab-controls .icon-btn { width: 48px; height: 48px; border-radius: 50%; }
+.ab-controls .ab-play { width: 64px; height: 64px; background: var(--accent); color: var(--accent-text); }
+.ab-controls .ab-play:hover { background: var(--accent); filter: brightness(1.1); }
+.ab-play[aria-busy='true'] { opacity: .7; }
+
+/* Speed, the sleep timer, volume and Bookmark: a row that wraps. */
+.ab-options { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: 12px 16px; width: 100%; margin-top: 12px; text-align: left; }
+.ab-options .field { flex: 1 1 120px; max-width: 180px; }
+.ab-options select { width: 100%; }
+.ab-sleep-left { flex: none; align-self: center; font-size: var(--font-size-200); font-variant-numeric: tabular-nums; }
+.ab-volume { display: flex; align-items: center; gap: 4px; flex: 1 1 160px; max-width: 220px; }
+.ab-options .btn svg { flex: none; vertical-align: -4px; }
+
+/* Chapters and bookmarks. */
+.ab-lists { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ab-lists .segmented { align-self: flex-start; }
+.ab-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; overflow: auto; min-height: 0; }
+.ab-list li { display: flex; align-items: center; gap: 4px; }
+.ab-list li > button:not(.icon-btn) { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.ab-list li > button:not(.icon-btn):hover { background: var(--surface-2); }
+.ab-list li > button[aria-current='true'] { background: var(--surface-3); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+.ab-list-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ab-list-time { flex: none; color: var(--muted); font-size: var(--font-size-200); font-variant-numeric: tabular-nums; }
+.ab-none { margin: 0; padding: 8px 12px; }
+
+/* The small player: a card at the foot of the window, on the left on a
+   computer (the navigation's foot, where little else stands) and across
+   the foot on a phone, above the home indicator and the app's own bar,
+   and above the keyboard while one is up (--kb, as the selection bar).
+   Under dialogs, sheets and menus, which cover it. */
+.ab-mini { position: fixed; left: max(16px, var(--safe-left)); bottom: calc(16px + var(--safe-bottom) + var(--kb, 0px)); z-index: 22; width: 360px; max-width: calc(100vw - 32px); display: flex; align-items: center; gap: 2px; padding: 8px 8px 10px; background: var(--surface-raised); color: var(--text); border: 1px solid var(--border-dark); border-radius: var(--radius-lg); box-shadow: var(--shadow-16); overflow: hidden; }
+.ab-mini-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
+.ab-mini .ab-cover { border-radius: var(--radius-sm); }
+.ab-mini-text { min-width: 0; display: flex; flex-direction: column; }
+.ab-mini-title, .ab-mini-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ab-mini-title { font-size: var(--font-size-300); line-height: var(--line-height-300); font-weight: 600; }
+.ab-mini-sub { font-size: var(--font-size-200); line-height: var(--line-height-200); color: var(--muted); }
+.ab-mini-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--surface-3); }
+.ab-mini-bar span { display: block; height: 100%; background: var(--accent); }
+/* The page's content ends above the small player while it shows (as it
+   ends above a native app's bar, styles.css): its height and its gap. */
+:root.ab-mini-on .app-content { padding-bottom: calc(88px + var(--safe-bottom)); }
+@media (max-width: 720px) {
+  :root.ab-mini-on .app-content { padding-bottom: calc(80px + var(--safe-bottom)); }
+  .ab-mini { left: max(8px, var(--safe-left)); right: max(8px, var(--safe-right)); bottom: calc(8px + var(--safe-bottom) + var(--kb, 0px)); width: auto; max-width: none; }
+  /* The two skips are on the book's own screen and the lock screen: a
+     phone's small player keeps to the title, play and close. */
+  .ab-mini-skip { display: none; }
+}
+@media print { .ab-mini { display: none; } }

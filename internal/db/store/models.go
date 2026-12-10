@@ -1705,6 +1705,16 @@ type PushDevice struct {
 	Kind            string
 }
 
+type ReaderAudiobook struct {
+	FileID   int64
+	Etag     string
+	Duration float64
+	Narrator string
+	HasCover bool
+	Meta     []byte
+	ReadAt   time.Time
+}
+
 type ReaderBookmark struct {
 	ID        int64
 	UserID    int64

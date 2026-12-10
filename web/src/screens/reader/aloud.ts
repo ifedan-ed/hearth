@@ -16,6 +16,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { speak } from './api'
 import { showSpeaking } from './text'
+import { speaking, whenAnotherSpeaks } from './voice'
 import type { ReadSource, Segment } from './view'
 
 export type AloudState = 'idle' | 'loading' | 'playing' | 'paused'
@@ -230,6 +231,16 @@ export function useAloud(speed: number, scroller: () => HTMLElement | null, play
 
   // Leaving the screen stops reading.
   useEffect(() => () => stop(), [])
+
+  // One voice at a time (voice.ts): an audiobook playing pauses as
+  // reading starts or resumes, and reading pauses when a book plays.
+  const voiced = state === 'playing' || state === 'loading'
+  const voicedNow = useRef(voiced)
+  voicedNow.current = voiced
+  useEffect(() => {
+    if (voiced) speaking('aloud')
+  }, [voiced])
+  useEffect(() => whenAnotherSpeaks('aloud', () => { if (voicedNow.current) controls.current.pause() }), [])
 
   controls.current = { pause, resume, skip, stop }
 

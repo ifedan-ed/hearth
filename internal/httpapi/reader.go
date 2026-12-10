@@ -19,9 +19,11 @@ import (
 
 // The readers (internal/reader): the Library, opening an EPUB or PDF in
 // the reading view, an EPUB's chapters and pictures, progress, highlights
-// and notes, reading settings and read aloud. Every route works on a file
-// the person can read, found by id through internal/files as them; marks
-// and progress are their own.
+// and notes, reading settings and read aloud, and audiobooks (an .m4b
+// file or a folder of audio files: its tracks and chapters, its audio
+// with ranges, its cover). Every route works on a file the person can
+// read, found by id through internal/files as them; marks and progress
+// are their own.
 
 type readerFileInput struct {
 	ID int64 `path:"id" doc:"The file's id"`
@@ -35,6 +37,12 @@ type readerChapterInput struct {
 type readerMarkInput struct {
 	ID int64 `path:"id" doc:"The file's id"`
 	N  int64 `path:"n" doc:"The highlight's id"`
+}
+
+type readerAudioInput struct {
+	ID    int64  `path:"id" doc:"The audiobook's id: its .m4b file's, or its folder's"`
+	N     int    `path:"n" doc:"The track's place in the book's tracks, from 0"`
+	Range string `header:"Range"`
 }
 
 type readerOpenedOutput struct{ Body reader.Opened }
@@ -209,7 +217,7 @@ func (s *Server) registerReader() {
 	tags := []string{"Reader"}
 
 	register(s, huma.Operation{OperationID: "reader-library", Method: http.MethodGet, Path: "/reader/library", Tags: tags,
-		Summary: "Books and PDFs you opened in the reader, latest first"}, Browser,
+		Summary: "Books, PDFs and audiobooks you opened in the reader, latest first"}, Browser,
 		func(ctx context.Context, _ *struct{}) (*readerLibraryOutput, error) {
 			items, err := s.reader.Library(ctx, fuser(principal(ctx)))
 			out := &readerLibraryOutput{}
@@ -218,7 +226,7 @@ func (s *Server) registerReader() {
 		})
 
 	register(s, huma.Operation{OperationID: "reader-open", Method: http.MethodPost, Path: "/reader/{id}/open", Tags: tags,
-		Summary: "Open a file in the reader: where you were, your highlights, and an EPUB's contents"}, Browser,
+		Summary: "Open a file in the reader: where you were, your highlights, an EPUB's contents, an audiobook's tracks and chapters (a folder of audio files is added as one)"}, Browser,
 		func(ctx context.Context, in *readerFileInput) (*readerOpenedOutput, error) {
 			o, err := s.reader.Open(ctx, fuser(principal(ctx)), in.ID)
 			s.opened(ctx, principal(ctx), in.ID, err)
@@ -379,6 +387,51 @@ func (s *Server) registerReader() {
 		func(ctx context.Context, in *readerProgressInput) (*readerProgressOutput, error) {
 			p, err := s.reader.Save(ctx, fuser(principal(ctx)), in.ID, in.Body)
 			return &readerProgressOutput{Body: p}, err
+		})
+
+	register(s, huma.Operation{OperationID: "reader-progress-get", Method: http.MethodGet, Path: "/reader/{id}/progress", Tags: tags,
+		Summary: "Where you are in a file, as last saved from any device"}, Browser,
+		func(ctx context.Context, in *readerFileInput) (*readerProgressOutput, error) {
+			p, err := s.reader.Place(ctx, fuser(principal(ctx)), in.ID)
+			return &readerProgressOutput{Body: p}, err
+		})
+
+	// Audiobooks (internal/reader audiobook.go): a part's bytes go out
+	// as Files' content does (fileBytes: read as the person, ranges), by
+	// the book's id and the part's place in it, so a player's address
+	// outlives a rename.
+	register(s, huma.Operation{OperationID: "reader-audio", Method: http.MethodGet, Path: "/reader/{id}/audio/{n}", Tags: tags,
+		Summary:   "One track of an audiobook, as the audio file it is (Range supported)",
+		Responses: map[string]*huma.Response{"200": {Description: "The audio", Content: map[string]*huma.MediaType{"audio/*": {}}}, "206": {Description: "The range asked for", Content: map[string]*huma.MediaType{"audio/*": {}}}}}, Browser,
+		func(ctx context.Context, in *readerAudioInput) (*huma.StreamResponse, error) {
+			u := fuser(principal(ctx))
+			n, mime, err := s.reader.Track(ctx, u, in.ID, in.N)
+			if err != nil {
+				return nil, err
+			}
+			return s.fileBytes(ctx, u, n.Path, n.Size, bytesAsked{rng: in.Range, mime: mime})
+		})
+
+	register(s, huma.Operation{OperationID: "reader-cover", Method: http.MethodGet, Path: "/reader/{id}/cover", Tags: tags,
+		Summary:   "An audiobook's cover picture",
+		Responses: map[string]*huma.Response{"200": {Description: "The picture", Content: map[string]*huma.MediaType{"image/*": {}}}}}, Browser,
+		func(ctx context.Context, in *readerFileInput) (*huma.StreamResponse, error) {
+			c, err := s.reader.Cover(ctx, fuser(principal(ctx)), in.ID)
+			if err != nil {
+				return nil, err
+			}
+			return &huma.StreamResponse{Body: func(hctx huma.Context) {
+				defer c.Body.Close()
+				hctx.SetHeader("Content-Type", c.Mime)
+				hctx.SetHeader("Content-Length", strconv.FormatInt(c.Length, 10))
+				hctx.SetHeader("ETag", `"`+c.Version+`"`)
+				// Asked for by the book's version (?v=), so it may be kept.
+				hctx.SetHeader("Cache-Control", "private, max-age=86400")
+				hctx.SetHeader("X-Content-Type-Options", "nosniff")
+				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; sandbox")
+				hctx.SetStatus(http.StatusOK)
+				_, _ = io.Copy(hctx.BodyWriter(), io.LimitReader(c.Body, c.Length))
+			}}, nil
 		})
 
 	register(s, huma.Operation{OperationID: "reader-marks", Method: http.MethodGet, Path: "/reader/{id}/marks", Tags: tags,
