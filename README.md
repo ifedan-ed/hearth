@@ -2002,6 +2002,12 @@ Verify).
   a picture only or as a certificate signature (PAdES) with your picture
   in it. The signed file replaces the original, which stays as a version,
   or is saved beside it.
+- Show name and date on the signature: on by default, a certificate
+  signature's box shows "Digitally signed by" with the name and the date
+  beside the picture; off, the picture alone. The certificate, signing
+  time and timestamp stay in the signature either way, so a PDF reader's
+  signature panel still shows them. Offered when signing yourself and
+  when signing a request; the last choice is remembered.
 - A click inside one of the document's own empty signature fields signs
   in that field, with a certificate or as a picture: an update appended
   to the file, so a form that allows only filling and signing can be

@@ -23622,6 +23622,7 @@ export interface components {
             field?: string;
             /** Format: int64 */
             fileId: number;
+            hideDetails?: boolean;
             /** Format: int64 */
             markId?: number;
             reason?: string;
@@ -23977,6 +23978,7 @@ export interface components {
             usable: boolean;
         };
         SignerInput: {
+            hideDetails?: boolean;
             initials?: string;
             signature: string;
             /** @enum {string} */
