@@ -122,9 +122,17 @@ func (m module) propose(ctx context.Context, c *tool.Call) (tool.Proposal, error
 	if format == "pdf" && !m.PDF.Enabled() {
 		return tool.Proposal{}, tool.Refuse("PDFs cannot be made on this server; save it as md")
 	}
-	folder, name, err := Place(ctx, m.Files, c.Person.Files, c.Args.Str("folder"), c.Args.Str("name"), title, format)
+	// A missing folder the person named is made on the yes
+	// (filetools.Into); it has no files yet, so the name is free.
+	dir, err := filetools.Into(ctx, m.Files, c, c.Args.Str("folder"))
 	if err != nil {
 		return tool.Proposal{}, err
+	}
+	folder, name := dir.Path, fileName(c.Args.Str("name"), title, format)
+	if _, made := filetools.NewFolderField(c); !made {
+		if folder, name, err = Place(ctx, m.Files, c.Person.Files, folder, c.Args.Str("name"), title, format); err != nil {
+			return tool.Proposal{}, err
+		}
 	}
 	if format == "xlsx" {
 		// Checked now, so the card never promises a workbook with no table.
@@ -141,12 +149,16 @@ func (m module) propose(ctx context.Context, c *tool.Call) (tool.Proposal, error
 	if r := []rune(text); len(r) > maxShown {
 		text = string(r[:maxShown]) + fmt.Sprintf("\n[... and %d more characters]", len(r)-maxShown)
 	}
-	return tool.Proposal{Summary: "Save " + name + " (" + formatNames[format] + ")", Fields: []tool.ActionField{
-		{Label: "Folder", Value: folder}, {Label: "Name", Value: name}, {Label: "From", Value: what}, {Label: "Text", Value: text}}}, nil
+	return tool.Proposal{Summary: "Save " + name + " (" + formatNames[format] + ")", Fields: filetools.WithNewFolder(c, []tool.ActionField{
+		{Label: "Folder", Value: folder}, {Label: "Name", Value: name}, {Label: "From", Value: what}, {Label: "Text", Value: text}})}, nil
 }
 
 func (m module) run(ctx context.Context, c *tool.Call) (tool.Result, error) {
 	md, title, err := m.content(ctx, c)
+	if err != nil {
+		return tool.Result{}, err
+	}
+	made, err := filetools.MakeFolders(ctx, m.Files, c)
 	if err != nil {
 		return tool.Result{}, err
 	}
@@ -158,7 +170,7 @@ func (m module) run(ctx context.Context, c *tool.Call) (tool.Result, error) {
 	if err != nil {
 		return tool.Result{}, err
 	}
-	return tool.Result{Text: fmt.Sprintf("Done: saved [%d] %s in %s.", num, n.Name, path.Dir(n.Path)), Note: "saved " + n.Name, Link: filetools.Link(n.Path)}, nil
+	return tool.Result{Text: made + fmt.Sprintf("Done: saved [%d] %s in %s.", num, n.Name, path.Dir(n.Path)), Note: "saved " + n.Name, Link: filetools.Link(n.Path)}, nil
 }
 
 // content is the Markdown a file is made from (the call's, or the last
@@ -268,6 +280,17 @@ func Place(ctx context.Context, f *filesvc.Service, u filesvc.User, folder, name
 	} else if cr != nil && cr.Mode == filesvc.CryptE2EE {
 		return "", "", tool.Refuse(folder + " is end-to-end encrypted; the server cannot write there")
 	}
+	free, err := f.FreeName(ctx, u, folder, fileName(name, title, format))
+	if err != nil {
+		return "", "", err
+	}
+	return folder, free, nil
+}
+
+// fileName is the name a saved file asks for: name (or title) without
+// the characters a name may not hold, at most 200 characters, with the
+// format's extension.
+func fileName(name, title, format string) string {
 	base := strings.TrimSpace(badName.Replace(name))
 	if base == "" {
 		base = strings.TrimSpace(badName.Replace(title))
@@ -279,11 +302,7 @@ func Place(ctx context.Context, f *filesvc.Service, u filesvc.User, folder, name
 	if base == "" || base == "." || base == ".." {
 		base = "Copilot answer"
 	}
-	free, err := f.FreeName(ctx, u, folder, base+"."+format)
-	if err != nil {
-		return "", "", err
-	}
-	return folder, free, nil
+	return base + "." + format
 }
 
 // Write makes the file of a format from Markdown and writes it as the

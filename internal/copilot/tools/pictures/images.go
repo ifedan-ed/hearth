@@ -258,6 +258,9 @@ func (m module) saveImage() *tool.Tool {
 			if s.format != "" {
 				fields = append(fields, tool.ActionField{Label: "Format", Value: formatName(s.format) + ", as the file is"})
 			}
+			if !s.version {
+				fields = filestool.WithNewFolder(c, fields)
+			}
 			return tool.Proposal{Summary: "Save picture " + path.Base(s.to), Fields: fields}, nil
 		},
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {
@@ -277,13 +280,24 @@ func (m module) saveImage() *tool.Tool {
 					return tool.Result{}, err
 				}
 			}
-			opt := filesvc.WriteOptions{IfNoneMatch: "*"}
 			if s.version {
-				opt = filesvc.WriteOptions{IfMatch: s.p.FileETag}
+				return m.write(ctx, c, s.to, data, filesvc.WriteOptions{IfMatch: s.p.FileETag})
 			}
-			return m.write(ctx, c, s.to, data, opt)
+			return m.writeNew(ctx, c, s.to, data)
 		},
 	}
+}
+
+// writeNew saves a picture as a new file, in the folder the card showed:
+// made first when it was missing (filestool.Into, in the proposal).
+func (m module) writeNew(ctx context.Context, c *tool.Call, to string, data []byte) (tool.Result, error) {
+	made, err := filestool.MakeFolders(ctx, m.Files, c)
+	if err != nil {
+		return tool.Result{}, err
+	}
+	res, err := m.write(ctx, c, to, data, filesvc.WriteOptions{IfNoneMatch: "*"})
+	res.Text = made + res.Text
+	return res, err
 }
 
 // write saves a picture's bytes as the person and says where.
@@ -348,7 +362,8 @@ func (m module) savedImage(ctx context.Context, c *tool.Call) (saved, error) {
 		s.to, s.version, s.node = n.Path, true, n
 		return s, nil
 	}
-	dir, err := m.folder(ctx, c.Person.Files, c.Args.Str("folder"))
+	// A missing folder the person named is made on the yes.
+	dir, err := filestool.Into(ctx, m.Files, c, c.Args.Str("folder"))
 	if err != nil {
 		return saved{}, err
 	}

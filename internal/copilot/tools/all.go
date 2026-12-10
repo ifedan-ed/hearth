@@ -31,11 +31,13 @@ import (
 	"hearth/internal/copilot/tools/pim"
 	"hearth/internal/copilot/tools/presentations"
 	"hearth/internal/copilot/tools/spaces"
+	formtables "hearth/internal/copilot/tools/tables"
 	"hearth/internal/copilot/tools/web"
 	decksvc "hearth/internal/deck"
 	"hearth/internal/docpdf"
 	"hearth/internal/extract"
 	filesvc "hearth/internal/files"
+	formsvc "hearth/internal/forms"
 	"hearth/internal/imageops"
 	indexsvc "hearth/internal/index"
 	"hearth/internal/llm"
@@ -109,6 +111,10 @@ type Deps struct {
 	// sees pictures beside the pages read_pages reads (pagepics); nil
 	// leaves them out.
 	PageFigures *pagefigures.Service
+	// Tables and Forms serve the Forms and Tables tools (forms_tables);
+	// nil leaves each app's tools out.
+	Tables *tablessvc.Service
+	Forms  *formsvc.Service
 	// Memory keeps the Copilot's memory of each person (update_memory);
 	// nil leaves it out.
 	Memory memory.Store
@@ -157,6 +163,7 @@ func All(d Deps) []tool.Module {
 		with(books.Module, books.Deps{Files: d.Files, Reader: d.Reader, Index: d.Index, PDF: d.PDFPages, Pictures: pics}),
 		with(pages.Module, pages.Deps{Files: d.Files}),
 		with(memory.Module, memory.Deps{Store: d.Memory}),
+		with(formtables.Module, formtables.Deps{Tables: d.Tables, Forms: d.Forms}),
 	}
 }
 
@@ -199,11 +206,13 @@ var Reaches = map[reflect.Type][]string{
 	reflect.TypeFor[*pimsvc.Service]():  {tool.AreaCalendar},
 	reflect.TypeFor[*sched.Service]():   {tool.AreaCalendar},
 	// A person's own tables (not a space's lists) count as their files
-	// (the owner, 2026-12-05): no module holds the tables service yet;
-	// one that is given it answers for Files. The content index holds
+	// (the owner, 2026-12-05): forms_tables answers for Files. The content index holds
 	// their rows and leaves them out with Files off (tools/index,
 	// scopeAreas).
 	reflect.TypeFor[*tablessvc.Service](): {tool.AreaFiles},
+	// A form's answers are rows of its maker's table, and its uploads go
+	// into their files: Files, as the tables.
+	reflect.TypeFor[*formsvc.Service](): {tool.AreaFiles},
 	// The content index holds every area's text.
 	reflect.TypeFor[*indexsvc.Service](): {tool.AreaMail, tool.AreaFiles, tool.AreaCalendar, tool.AreaNotes},
 	// A space's library is files.

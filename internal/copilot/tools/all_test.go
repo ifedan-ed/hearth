@@ -92,7 +92,7 @@ func TestTheTools(t *testing.T) {
 		"index.search",
 		"mail_actions.send_mail", "mail_actions.reply_mail", "mail_actions.forward_mail", "mail_actions.organise_mail",
 		"file_actions.edit_file", "file_actions.rename_file", "file_actions.move_files", "file_actions.copy_files",
-		"file_actions.tag_files", "file_actions.share_file", "file_actions.delete_files",
+		"file_actions.tag_files", "file_actions.share_file", "file_actions.delete_files", "file_actions.create_folder",
 		"web.web_search", "web.web_read",
 		"literature.pubmed_search", "literature.pubmed_read", "literature.arxiv_search", "literature.preprint_search",
 		"literature.paper_lookup", "literature.search_references", "literature.save_references",
@@ -109,6 +109,8 @@ func TestTheTools(t *testing.T) {
 		"books.find_in_book", "books.read_pages", "books.book_contents",
 		"pages.make_page", "pages.edit_page",
 		"memory.update_memory",
+		"forms_tables.read_table", "forms_tables.make_table", "forms_tables.add_rows", "forms_tables.change_rows",
+		"forms_tables.read_form", "forms_tables.make_form", "forms_tables.add_questions",
 		"copilot.load_tools",
 	}
 	if !slices.Equal(got, want) {
@@ -116,10 +118,11 @@ func TestTheTools(t *testing.T) {
 	}
 	if !slices.Equal(actions, []string{"create_file", "summarise_folder", "draft_mail", "create_event", "create_task", "create_card",
 		"send_mail", "reply_mail", "forward_mail", "organise_mail",
-		"edit_file", "rename_file", "move_files", "copy_files", "tag_files", "share_file", "delete_files", "save_references",
+		"edit_file", "rename_file", "move_files", "copy_files", "tag_files", "share_file", "delete_files", "create_folder", "save_references",
 		"change_event", "cancel_event", "invite_people", "answer_invitation", "change_task", "complete_task", "save_contact",
 		"create_note_page", "append_note_page", "fill_pdf_form", "request_signatures",
-		"write_space_page", "edit_space_page", "save_list_item", "change_card", "write_document", "save_answer", "edit_picture", "write_svg", "save_image", "save_figure"}) {
+		"write_space_page", "edit_space_page", "save_list_item", "change_card", "write_document", "save_answer", "edit_picture", "write_svg", "save_image", "save_figure",
+		"make_table", "add_rows", "change_rows", "make_form", "add_questions"}) {
 		t.Fatalf("actions %v", actions)
 	}
 }
@@ -192,7 +195,7 @@ func TestPlainTurnsKeepTheirTools(t *testing.T) {
 	loader := size([]llm.Tool{last})
 	all := reg.Offer(map[string]bool{"mail_actions": true, "file_actions": true, "web": true, "literature": true, "pim_actions": true,
 		"notes_actions": true, "pdf_actions": true,
-		"spaces_actions": true, "deck_actions": true, "documents": true, "pictures": true, "figures": true, "books": true, "pages": true, "memory": true}, map[string]string{"web_search": "x", "image_model": "x"})
+		"spaces_actions": true, "deck_actions": true, "documents": true, "pictures": true, "figures": true, "books": true, "pages": true, "memory": true, "forms_tables": true}, map[string]string{"web_search": "x", "image_model": "x"})
 	t.Logf("plain turn: %d characters of tools (load_tools %d); with every group: %d", size(plain.Tools), loader, size(all.Tools))
 	groups := strings.Count(last.Description, ": ")
 	if loader > 220+110*groups {
@@ -320,7 +323,7 @@ func TestEveryToolSaysHowItStandsToEachArea(t *testing.T) {
 		"mail": "mail,files,calendar", "mail_actions": "mail,files,calendar",
 		"pim": "calendar", "pim_actions": "calendar", "notes_actions": "files,notes",
 		"index": "mail,files,calendar,notes", "books": "mail,files,calendar,notes",
-		"deck": "files", "deck_actions": "files", "literature": "files", "web": "", "memory": "",
+		"deck": "files", "deck_actions": "files", "literature": "files", "web": "", "memory": "", "forms_tables": "files",
 	}
 	if !reflect.DeepEqual(reach, want) {
 		t.Fatalf("what the modules' services reach\n got %v\nwant %v", reach, want)
@@ -406,9 +409,10 @@ func TestASwitchTakesItsToolsAway(t *testing.T) {
 	want := map[string][]string{
 		tool.AreaMail: {"search_mail", "read_mail", "draft_mail", "send_mail", "reply_mail", "forward_mail", "organise_mail"},
 		tool.AreaFiles: {"search_files", "list_folder", "read_file", "create_file", "summarise_folder",
-			"edit_file", "rename_file", "move_files", "copy_files", "tag_files", "share_file", "delete_files",
+			"edit_file", "rename_file", "move_files", "copy_files", "tag_files", "share_file", "delete_files", "create_folder",
 			"read_pdf_form", "fill_pdf_form", "request_signatures", "write_document", "save_answer", "make_workbook",
-			"view_picture", "edit_picture", "write_svg", "save_image", "save_figure", "chart_data"},
+			"view_picture", "edit_picture", "write_svg", "save_image", "save_figure", "chart_data",
+			"read_table", "make_table", "add_rows", "change_rows", "read_form", "make_form", "add_questions"},
 		tool.AreaCalendar: {"list_events", "search_contacts", "list_tasks", "create_event", "create_task",
 			"change_event", "cancel_event", "invite_people", "answer_invitation", "change_task", "complete_task", "save_contact"},
 		tool.AreaNotes: {"create_note_page", "append_note_page"},

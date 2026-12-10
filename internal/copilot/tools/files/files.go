@@ -315,18 +315,12 @@ func (m module) create() *tool.Tool {
 			if _, err := m.Files.Stat(ctx, c.Person.Files, p); err == nil {
 				return tool.Proposal{}, tool.Refuse(p + " exists already; choose another name")
 			}
-			dir, err := m.Files.Stat(ctx, c.Person.Files, path.Dir(p))
-			if err != nil {
-				return tool.Proposal{}, tool.Refuse("the folder " + path.Dir(p) + " does not exist")
-			}
-			if !dir.Perm.Has(filesvc.PermCreate) {
-				return tool.Proposal{}, tool.Refuse("you may not add files to " + path.Dir(p))
-			}
-			if err := m.readable(ctx, c.Person.Files, path.Dir(p)); err != nil {
+			// A missing folder the person named is made with the file.
+			if _, err := Into(ctx, m.Files, c, path.Dir(p)); err != nil {
 				return tool.Proposal{}, err
 			}
 			c.Args["path"] = p
-			fields := []tool.ActionField{{Label: "Folder", Value: path.Dir(p)}, {Label: "Name", Value: path.Base(p)}}
+			fields := WithNewFolder(c, []tool.ActionField{{Label: "Folder", Value: path.Dir(p)}, {Label: "Name", Value: path.Base(p)}})
 			if htmlpage.Is(p) {
 				fields = append(fields, tool.ActionField{Label: "Opens as", Value: "a page in Files, sandboxed: its script runs, with no network and no access to Hearth"})
 			}
@@ -342,6 +336,10 @@ func (m module) create() *tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
+			made, err := MakeFolders(ctx, m.Files, c)
+			if err != nil {
+				return tool.Result{}, err
+			}
 			n, _, err := m.Files.Write(ctx, c.Person.Files, p, strings.NewReader(content), int64(len(content)), filesvc.WriteOptions{IfNoneMatch: "*"})
 			if err != nil {
 				return tool.Result{}, err
@@ -350,7 +348,7 @@ func (m module) create() *tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			return tool.Result{Text: "Done: created " + line, Note: "created " + n.Name, Link: Link(n.Path)}, nil
+			return tool.Result{Text: made + "Done: created " + line, Note: "created " + n.Name, Link: Link(n.Path)}, nil
 		},
 	}
 }

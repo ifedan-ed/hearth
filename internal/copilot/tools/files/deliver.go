@@ -48,39 +48,45 @@ type Delivered struct {
 // a number added when taken) in folder, as the person. folder is used
 // only when the person named it in this chat (namedHere); "" or a folder
 // they did not name means DeliverFolder, made when missing. A named
-// folder must exist and take new files.
+// folder that is missing is made when the person named every missing
+// folder on the way (newfolder.go); one that cannot take the file (a
+// missing folder they did not name, one they may not add to) means
+// DeliverFolder too, and the result says why.
 func Deliver(ctx context.Context, fs *filesvc.Service, c *tool.Call, folder, name string, data []byte) (Delivered, error) {
 	if fs == nil || c.Off(tool.AreaFiles) {
 		return Delivered{}, ErrNotDelivered
 	}
 	u := c.Person.Files
-	dir, passed := DeliverFolder, ""
+	dir, passed, why := DeliverFolder, "", ""
+	var makes []string
 	if strings.TrimSpace(folder) != "" {
 		if want := cleanPath(folder); want != DeliverFolder {
 			named, err := namedHere(ctx, fs, c, want)
 			if err != nil {
 				return Delivered{}, err
 			}
-			if named {
-				dir = want
-			} else {
+			if !named {
+				passed, why = want, "the person did not name that folder in this chat"
+			} else if makes, why, err = deliverable(ctx, fs, c, want); err != nil {
+				return Delivered{}, err
+			} else if why != "" {
 				passed = want
+			} else {
+				dir = want
 			}
 		}
 	}
 	if dir == DeliverFolder {
-		if _, err := fs.Mkdir(ctx, u, dir); err != nil && !errors.Is(err, filesvc.ErrExists) {
-			return Delivered{}, err
-		}
+		makes = []string{DeliverFolder}
+	}
+	if err := mkdirs(ctx, fs, u, makes); err != nil {
+		return Delivered{}, err
 	}
 	d, err := fs.Stat(ctx, u, dir)
 	if err != nil || !d.IsDir {
 		return Delivered{}, tool.Refuse("there is no folder " + dir + " in your files")
 	}
-	if !d.Perm.Has(filesvc.PermCreate) {
-		return Delivered{}, tool.Refuse("you may not add files to " + dir)
-	}
-	if err := (module{Deps{Files: fs}}).readable(ctx, u, dir); err != nil {
+	if err := takesNew(ctx, fs, u, d); err != nil {
 		return Delivered{}, err
 	}
 	free, err := fs.FreeName(ctx, u, dir, name)
@@ -92,11 +98,35 @@ func Deliver(ctx context.Context, fs *filesvc.Service, c *tool.Call, folder, nam
 		return Delivered{}, err
 	}
 	where := "Saved as " + n.Path + "."
+	if dir != DeliverFolder {
+		where = madeLine(makes) + where
+	}
 	if passed != "" {
 		where = "Saved in " + strings.TrimPrefix(n.Path, "/") + " (" + Link(n.Path) + "); name a folder to save elsewhere. " +
-			"Not in " + passed + ": the person did not name that folder in this chat. Tell them where it went, with its link."
+			"Not in " + passed + ": " + why + ". Tell them where it went, with its link."
 	}
 	return Delivered{Node: n, Where: where}, nil
+}
+
+// deliverable is, for a folder the person named, the folders to make for
+// it (missing ones they named too), or why it cannot take the file ("":
+// it can). A failure of the server is an error.
+func deliverable(ctx context.Context, fs *filesvc.Service, c *tool.Call, dir string) ([]string, string, error) {
+	u := c.Person.Files
+	base, missing, err := missingFolders(ctx, fs, u, dir)
+	if err == nil {
+		err = takesNew(ctx, fs, u, base)
+	}
+	if msg, refused := tool.Refusal(err); refused {
+		return nil, strings.TrimPrefix(msg, "Could not: "), nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	if !saidAll(c.Origin, missing) {
+		return nil, "there is no such folder, and a new one is made only when the person names it", nil
+	}
+	return missing, "", nil
 }
 
 // namedHere says whether the person named dir in this chat (named has
