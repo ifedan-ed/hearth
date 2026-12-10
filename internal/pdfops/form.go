@@ -293,9 +293,13 @@ func (s *Service) FillForm(ctx context.Context, u files.User, id int64, etag str
 	if err := fillJob(ctx, j, values); err != nil {
 		return PDFDoc{}, err
 	}
-	undo, err := undoOf(j, "in.pdf", "out.pdf")
+	undo, same, err := undoOf(j, "in.pdf", "out.pdf")
 	if err != nil {
 		return PDFDoc{}, err
+	}
+	// Values that are the form's already: no version.
+	if same {
+		return s.doc(ctx, u, n), nil
 	}
 	out, err := s.writeBack(ctx, u, j, "out.pdf", n)
 	if err != nil {

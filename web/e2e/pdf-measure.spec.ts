@@ -102,6 +102,19 @@ for (const f of files) {
     const out: Record<string, unknown> = { file: f.name, profile: phone ? 'phone' : 'desktop', MB: Math.round(data.length / 1048576), indexed }
     const last = f.spec.pages
 
+    // step runs one measurement; one that fails is written down and the
+    // next still runs (a panel it left open is closed first).
+    const step = async (what: string, fn: () => Promise<void>) => {
+      try {
+        await fn()
+      } catch (e) {
+        out[what] = 'failed: ' + String(e).replace(/\s+/g, ' ').slice(0, 160)
+        const close = page.locator('.pdf-panel').getByRole('button', { name: 'Close panel' })
+        if (await close.isVisible().catch(() => false)) await close.click().catch(() => {})
+        await page.keyboard.press('Escape').catch(() => {})
+      }
+    }
+
     // The server's part of the opening: the workspace's description.
     let infoMs = 0
     page.on('requestfinished', (r) => {
@@ -111,109 +124,118 @@ for (const f of files) {
     await page.goto(`/pdf/${id}`)
     await expect(page.locator(drawn(1))).toBeAttached({ timeout: 120_000 })
     out.first = Date.now() - t
-    out.firstInfo = infoMs
 
     // Smooth: probed until the frames hold, a minute at most.
-    let fr: number[] = []
-    while (Date.now() - t < 60_000) {
-      fr = await probe(page)
-      if (smoothNow(fr)) break
-    }
-    out.smooth = smoothNow(fr) ? Date.now() - t : 'not within 60 s'
-    out.worstFrame = Math.round(Math.max(...fr))
+    await step('smooth', async () => {
+      let fr: number[] = []
+      while (Date.now() - t < 60_000) {
+        fr = await probe(page)
+        if (smoothNow(fr)) break
+      }
+      out.smooth = smoothNow(fr) ? Date.now() - t : 'not within 60 s'
+      out.worstFrame = Math.round(Math.max(...fr))
+    })
     await expect(page.locator('.pdf-pageno').first()).toContainText(`of ${last}`, { timeout: 120_000 })
+    out.firstInfo = infoMs
 
     // The last page.
-    t = Date.now()
-    await typePage(page, phone, last)
-    await expect(page.locator(drawn(last))).toBeAttached({ timeout: 120_000 })
-    out.jump = Date.now() - t
+    await step('jump', async () => {
+      t = Date.now()
+      await typePage(page, phone, last)
+      await expect(page.locator(drawn(last))).toBeAttached({ timeout: 120_000 })
+      out.jump = Date.now() - t
+    })
 
     // A word on the last page only, looked for from the first.
-    await typePage(page, phone, 1)
-    await expect(page.locator(drawn(1))).toBeAttached({ timeout: 60_000 })
-    await tool(page, 'Search')
-    await page.getByLabel('Find in the document').fill(word)
-    t = Date.now()
-    await page.getByRole('button', { name: 'Find', exact: true }).click()
-    await expect(page.locator(`.page[data-page-number="${last}"] .textLayer .highlight`).first()).toBeAttached({ timeout: 600_000 })
-    out.search = Date.now() - t
-    await page.locator('.pdf-panel').getByRole('button', { name: 'Close panel' }).click()
+    await step('search', async () => {
+      await typePage(page, phone, 1)
+      await expect(page.locator(drawn(1))).toBeAttached({ timeout: 60_000 })
+      await tool(page, 'Search')
+      await page.getByLabel('Find in the document').fill(word)
+      t = Date.now()
+      await page.getByRole('button', { name: 'Find', exact: true }).click()
+      await expect(page.locator(`.page[data-page-number="${last}"] .textLayer .highlight`).first()).toBeAttached({ timeout: 600_000 })
+      out.search = Date.now() - t
+      // And until every page has been read (the count is final).
+      await expect(page.locator('.pdf-panel p.muted')).toHaveText('1 of 1', { timeout: 600_000 })
+      await page.locator('.pdf-panel').getByRole('button', { name: 'Close panel' }).click()
+    })
 
     // Pages: the panel, then its first thumbnail drawn (a drawn one has
     // its page's own height, not the placeholder's 155).
-    t = Date.now()
-    await tool(page, 'Pages')
-    await expect(page.locator('.pdf-thumbs li').first()).toBeAttached({ timeout: 120_000 })
-    out.pagesPanel = Date.now() - t
-    await expect.poll(() => page.evaluate(() => {
-      const c = document.querySelector<HTMLCanvasElement>('.pdf-thumbs li canvas')
-      return !!c && c.height !== 155
-    }), { timeout: 120_000, intervals: [20] }).toBe(true)
-    out.pages = Date.now() - t
-    out.withPages = await memory(cdp, page)
-    await page.locator('.pdf-panel').getByRole('button', { name: 'Close panel' }).click()
+    await step('pages', async () => {
+      t = Date.now()
+      await tool(page, 'Pages')
+      await expect(page.locator('.pdf-thumbs li').first()).toBeAttached({ timeout: 120_000 })
+      out.pagesPanel = Date.now() - t
+      await expect.poll(() => page.evaluate(() => {
+        const c = document.querySelector<HTMLCanvasElement>('.pdf-thumbs li canvas')
+        return !!c && c.height !== 155
+      }), { timeout: 120_000, intervals: [20] }).toBe(true)
+      out.pages = Date.now() - t
+      out.withPages = await memory(cdp, page)
+      await page.locator('.pdf-panel').getByRole('button', { name: 'Close panel' }).click()
+    })
 
     // Scrolling through 200 pages (all of a shorter file), a page every
     // 50 ms, then at rest.
-    await typePage(page, phone, 1)
-    const through = Math.min(200, last)
-    await page.evaluate((through) => new Promise<void>((done) => {
-      const sc = document.querySelector('.pdf-scroll') as HTMLElement
-      let i = 1
-      const step = () => {
-        const el = document.querySelector(`.page[data-page-number="${i}"]`) as HTMLElement
-        sc.scrollTop = el.offsetTop
-        if (++i <= through) setTimeout(step, 50)
-        else done()
-      }
-      step()
-    }), through)
-    await page.waitForTimeout(3000)
-    out.memory = await memory(cdp, page)
+    await step('memory', async () => {
+      await typePage(page, phone, 1)
+      const through = Math.min(200, last)
+      await page.evaluate((through) => new Promise<void>((done) => {
+        const sc = document.querySelector('.pdf-scroll') as HTMLElement
+        let i = 1
+        const step = () => {
+          const el = document.querySelector(`.page[data-page-number="${i}"]`) as HTMLElement
+          sc.scrollTop = el.offsetTop
+          if (++i <= through) setTimeout(step, 50)
+          else done()
+        }
+        step()
+      }), through)
+      await page.waitForTimeout(3000)
+      out.memory = await memory(cdp, page)
+    })
 
-    // A highlight on the page, then Save.
-    await typePage(page, phone, f.mark)
-    await expect(page.locator(drawn(f.mark))).toBeAttached({ timeout: 60_000 })
-    const span = page.locator(`.page[data-page-number="${f.mark}"] .textLayer span[role="presentation"]`).nth(3)
-    await expect(span).toBeAttached({ timeout: 60_000 })
-    await tool(page, 'Highlight')
-    await span.scrollIntoViewIfNeeded()
-    const b = (await span.boundingBox())!
-    await page.mouse.move(b.x + 2, b.y + b.height / 2)
-    await page.mouse.down()
-    await page.mouse.move(b.x + b.width * 0.3, b.y + b.height / 2, { steps: 5 })
-    await page.mouse.move(b.x + b.width * 0.6, b.y + b.height / 2, { steps: 5 })
-    await page.mouse.up()
+    // A highlight on the page, then Save; then the same on a home line.
     const save = page.getByRole('button', { name: 'Save', exact: true })
-    await expect(save).toBeEnabled({ timeout: 15_000 })
-    t = Date.now()
-    await save.click()
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 600_000 })
-    out.saved = Date.now() - t
-    await expect(page.locator(`.page[data-page-number="${f.mark}"] .annotationLayer .highlightAnnotation`).first()).toBeAttached({ timeout: 600_000 })
-    await expect(page.locator(drawn(f.mark))).toBeAttached({ timeout: 120_000 })
-    out.saveShown = Date.now() - t
-
-    // The same on a home line: 20 Mbit/s up, 50 down, 20 ms away.
-    await expect(page.getByText('Saved', { exact: true })).toBeHidden({ timeout: 15_000 })
-    const span2 = page.locator(`.page[data-page-number="${f.mark}"] .textLayer span[role="presentation"]`).nth(8)
-    await expect(span2).toBeAttached({ timeout: 60_000 })
-    await span2.scrollIntoViewIfNeeded()
-    const b2 = (await span2.boundingBox())!
-    await page.mouse.move(b2.x + 2, b2.y + b2.height / 2)
-    await page.mouse.down()
-    await page.mouse.move(b2.x + b2.width * 0.3, b2.y + b2.height / 2, { steps: 5 })
-    await page.mouse.move(b2.x + b2.width * 0.6, b2.y + b2.height / 2, { steps: 5 })
-    await page.mouse.up()
-    await expect(save).toBeEnabled({ timeout: 15_000 })
-    await cdp.send('Network.enable')
-    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: (50 * 1e6) / 8, uploadThroughput: (20 * 1e6) / 8 })
-    t = Date.now()
-    await save.click()
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 600_000 })
-    out.savedHomeLine = Date.now() - t
-    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    const highlight = async (nth: number) => {
+      const span = page.locator(`.page[data-page-number="${f.mark}"] .textLayer span[role="presentation"]`).nth(nth)
+      await expect(span).toBeAttached({ timeout: 60_000 })
+      await span.scrollIntoViewIfNeeded()
+      const b = (await span.boundingBox())!
+      await page.mouse.move(b.x + 2, b.y + b.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(b.x + b.width * 0.3, b.y + b.height / 2, { steps: 5 })
+      await page.mouse.move(b.x + b.width * 0.6, b.y + b.height / 2, { steps: 5 })
+      await page.mouse.up()
+      await expect(save).toBeEnabled({ timeout: 15_000 })
+    }
+    await step('saved', async () => {
+      await typePage(page, phone, f.mark)
+      await expect(page.locator(drawn(f.mark))).toBeAttached({ timeout: 60_000 })
+      await tool(page, 'Highlight')
+      await highlight(3)
+      t = Date.now()
+      await save.click()
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 600_000 })
+      out.saved = Date.now() - t
+      await expect(page.locator(`.page[data-page-number="${f.mark}"] .annotationLayer .highlightAnnotation`).first()).toBeAttached({ timeout: 600_000 })
+      await expect(page.locator(drawn(f.mark))).toBeAttached({ timeout: 120_000 })
+      out.saveShown = Date.now() - t
+    })
+    // 20 Mbit/s up, 50 down, 20 ms away.
+    await step('savedHomeLine', async () => {
+      await expect(page.getByText('Saved', { exact: true })).toBeHidden({ timeout: 15_000 })
+      await highlight(8)
+      await cdp.send('Network.enable')
+      await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: (50 * 1e6) / 8, uploadThroughput: (20 * 1e6) / 8 })
+      t = Date.now()
+      await save.click()
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 600_000 })
+      out.savedHomeLine = Date.now() - t
+      await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    })
     console.log('PDFMEASURE ' + JSON.stringify(out))
   })
 }

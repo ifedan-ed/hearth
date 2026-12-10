@@ -183,3 +183,18 @@ func TestTimeoutKillsTheJob(t *testing.T) {
 	}
 }
 
+// TestFaultIsForPeople: a step's failure reaches a person as the
+// engine's sentence alone: no step number, and no pointer to one of the
+// engine's own tools.
+func TestFaultIsForPeople(t *testing.T) {
+	for msg, want := range map[string]string{
+		"step 3 (doc_sanitize): nothing to remove: the listed categories hold nothing (see doc_hidden_info)": "nothing to remove: the listed categories hold nothing",
+		"step 1 (doc_open): the file is not a readable PDF":                                                  "the file is not a readable PDF",
+		"page 9 is out of range (the document has 2 pages)":                                                  "page 9 is out of range (the document has 2 pages)",
+	} {
+		f, ok := fault.As((&StepError{Tool: "x", Message: msg}).Fault())
+		if !ok || f.Status != 422 || f.Message != want {
+			t.Errorf("%q: %+v", msg, f)
+		}
+	}
+}

@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -207,14 +208,19 @@ type StepError struct {
 func (e *StepError) Error() string { return fmt.Sprintf("pdf %s: %s", e.Tool, e.Message) }
 
 // Fault turns a StepError into the API's 422 with the engine's message
-// (minus the "step n (tool): " prefix), so people see why.
+// (minus the "step n (tool): " prefix, and the engine's pointers to its
+// own tools, which mean nothing to a person: "(see doc_hidden_info)"),
+// so people see why.
 func (e *StepError) Fault() error {
 	msg := e.Message
 	if i := strings.Index(msg, "): "); i >= 0 && strings.HasPrefix(msg, "step ") {
 		msg = msg[i+3:]
 	}
-	return fault.New(422, "pdf_failed", msg)
+	return fault.New(422, "pdf_failed", seeTool.ReplaceAllString(msg, ""))
 }
+
+// seeTool is the engine naming one of its tools for whoever drives it.
+var seeTool = regexp.MustCompile(` \(see [a-z][a-z_]*\)`)
 
 // Job is one job's folder (Put, PutBytes, Open, ReadFile and List come
 // from confined.Dir).

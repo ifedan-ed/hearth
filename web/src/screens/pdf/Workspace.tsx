@@ -354,8 +354,13 @@ export default function Workspace({ path }: ScreenProps) {
       // (apply's carry): the new version shows them, still to be saved.
       // Only those of fields this version has: a field the undo took
       // away leaves its number free for whatever is made next.
-      let typed = carried.current
-      carried.current = []
+      // (They wait for the file's latest version: one drawn on the way
+      // to it, when two changes came close together, leaves them.)
+      let typed: [string, object][] = []
+      if (etag === latest.current) {
+        typed = carried.current
+        carried.current = []
+      }
       if (typed.length) {
         const fields = await d.getFieldObjects().catch(() => null) as Record<string, { id: string }[]> | null
         if (gone) return
@@ -546,8 +551,12 @@ export default function Workspace({ path }: ScreenProps) {
       // change's own version is drawn in its place, or this one (drawMarks)
       // when the change is not made after all.
       let marks: PDFDoc | null = null
-      let typed: [string, object][] = []
-      if (dirtyNow.current) {
+      // (While the screen still has the version before the last change,
+      // the values on their way to that change's version stay as they
+      // are: waiting.)
+      const waiting = docEtag.current !== latest.current
+      let typed: [string, object][] = waiting ? carried.current : []
+      if (dirtyNow.current && !waiting) {
         const h = held()
         typed = h.values
         if (h.marks && !(marks = await writeMarks(true, false, false, typed))) return false
@@ -561,10 +570,12 @@ export default function Workspace({ path }: ScreenProps) {
       }
       setBusy(true)
       try {
-        const d = await fn(latest.current, agreed)
+        const sent = latest.current
+        const d = await fn(sent, agreed)
         latest.current = d.etag
         const n = ++changes.current
-        carried.current = d.undo || same ? typed : []
+        // (A change that changed nothing answers with the version sent.)
+        carried.current = d.undo || same || d.etag === sent ? typed : []
         keepView()
         setInfo((cur) => (cur ? { ...cur, ...d } : cur))
         // The full description, unless another change came first.
@@ -600,14 +611,16 @@ export default function Workspace({ path }: ScreenProps) {
   // the bytes before an edit, which would drop it). redo: the step is
   // being done again, so what can be redone stays. refuse is apply's.
   const change = async (ops: PDFOp[], o: { redo?: boolean; agreed?: Agreed; refuse?: (e: ApiError) => boolean } = {}): Promise<boolean> => {
-    let made: { d: PDFDoc; agreed: Agreed } | null = null
+    let made: { d: PDFDoc; agreed: Agreed; sent: string } | null = null
     const ok = await apply(async (etag, agreed) => {
       const d = await pdfApi.edit(id, etag, ops, agreed)
-      made = { d, agreed }
+      made = { d, agreed, sent: etag }
       return d
     }, o.refuse, o.agreed)
-    const m = made as { d: PDFDoc; agreed: Agreed } | null
-    if (ok && m) {
+    const m = made as { d: PDFDoc; agreed: Agreed; sent: string } | null
+    // (A change that changed nothing made no version: no step, and the
+    // steps there are stay.)
+    if (ok && m && m.d.etag !== m.sent) {
       const { d, agreed } = m
       setUndos((u) => (d.undo ? [...u, { undo: d.undo, redo: ops, agreed, after: d.etag }] : []))
       if (!o.redo) setRedos([])

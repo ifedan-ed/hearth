@@ -416,9 +416,15 @@ func (s *Service) Edit(ctx context.Context, u files.User, id int64, etag string,
 			return PDFDoc{}, err
 		}
 	}
-	undo, err := undoOf(j, "in.pdf", "out.pdf")
+	undo, same, err := undoOf(j, "in.pdf", "out.pdf")
 	if err != nil {
 		return PDFDoc{}, err
+	}
+	// A change that changed nothing (Flatten on a PDF with no fields)
+	// makes no version: its answer is the file as it is, and the page
+	// keeps its steps (it used to get a way back that could not be gone).
+	if same {
+		return s.doc(ctx, u, n), nil
 	}
 	out, err := s.writeBack(ctx, u, j, "out.pdf", n)
 	if err != nil {
@@ -431,23 +437,44 @@ func (s *Service) Edit(ctx context.Context, u files.User, id int64, etag string,
 
 // undoOf is the way back from the edit that turned the job's file in
 // into out: in's length and hash when out begins with in byte for byte
-// (an incremental update), else nil.
-func undoOf(j *pdfengine.Job, in, out string) (*PDFUndo, error) {
-	before, err := j.ReadFile(in)
+// (an incremental update), else nil; same when out is in, byte for byte
+// and no longer. The two are read side by side a piece at a time, never
+// whole: an edit to a 300 MB scan held 600 MB here for the comparison.
+func undoOf(j *pdfengine.Job, in, out string) (undo *PDFUndo, same bool, err error) {
+	a, err := j.Open(in)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	f, err := j.Open(out)
+	defer a.Close()
+	b, err := j.Open(out)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	defer f.Close()
-	head := make([]byte, len(before))
-	if _, err := io.ReadFull(f, head); err != nil || !bytes.Equal(head, before) {
-		return nil, nil
+	defer b.Close()
+	sum := sha256.New()
+	var length int64
+	was, now := make([]byte, 256<<10), make([]byte, 256<<10)
+	for {
+		k, err := io.ReadFull(a, was)
+		if k > 0 {
+			if _, err := io.ReadFull(b, now[:k]); err != nil || !bytes.Equal(was[:k], now[:k]) {
+				return nil, false, nil
+			}
+			sum.Write(was[:k])
+			length += int64(k)
+		}
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			break
+		}
+		if err != nil {
+			return nil, false, err
+		}
 	}
-	sum := sha256.Sum256(before)
-	return &PDFUndo{Length: int64(len(before)), Hash: hex.EncodeToString(sum[:])}, nil
+	// Nothing after in's bytes: out is in.
+	if k, _ := b.Read(now[:1]); k == 0 {
+		return nil, true, nil
+	}
+	return &PDFUndo{Length: length, Hash: hex.EncodeToString(sum.Sum(nil))}, false, nil
 }
 
 // ErrNoUndo refuses an undo whose version is no longer the start of the
@@ -471,16 +498,25 @@ func (s *Service) Undo(ctx context.Context, u files.User, id int64, etag string,
 	if err != nil {
 		return PDFDoc{}, err
 	}
-	data, err := io.ReadAll(io.LimitReader(r, back.Length))
-	r.Close()
-	if err != nil {
-		return PDFDoc{}, err
-	}
-	sum := sha256.Sum256(data)
-	if int64(len(data)) != back.Length || hex.EncodeToString(sum[:]) != back.Hash {
-		return PDFDoc{}, ErrNoUndo
-	}
-	out, _, err := s.files.Write(ctx, u, n.Path, bytes.NewReader(data), back.Length, files.WriteOptions{IfMatch: n.ETag})
+	defer r.Close()
+	// The file's first bytes go into the new version through the hash, a
+	// piece at a time (never held whole: they may be 300 MB); when they
+	// were not the version named, the write is called off at their end.
+	sum := sha256.New()
+	var length int64
+	same := readerFunc(func([]byte) (int, error) {
+		if length != back.Length || hex.EncodeToString(sum.Sum(nil)) != back.Hash {
+			return 0, ErrNoUndo
+		}
+		return 0, io.EOF
+	})
+	counted := readerFunc(func(p []byte) (int, error) {
+		k, err := r.Read(p)
+		sum.Write(p[:k])
+		length += int64(k)
+		return k, err
+	})
+	out, _, err := s.files.Write(ctx, u, n.Path, io.MultiReader(io.LimitReader(counted, back.Length), same), back.Length, files.WriteOptions{IfMatch: n.ETag})
 	if err != nil {
 		return PDFDoc{}, err
 	}
