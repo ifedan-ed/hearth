@@ -21,7 +21,7 @@ import {
 import { GoneError } from './errors'
 import { clientFor, groupId, loadGroups, setLoader, syncGroups } from './groupboxes'
 import { withLocalRoles } from './mailboxes'
-import { dropAccountRows, openEmail, openHome, openMailbox, refreshAccount, roleMailbox, showPreloaded, useFirstScreen, viewAccount } from './store'
+import { dropAccountRows, openHome, openMailbox, refreshAccount, roleMailbox, showPreloaded, useFirstScreen, viewAccount } from './store'
 import { showNotice } from './toast'
 import { startIndexStatus } from './indexStatus'
 import { adoptServerSignatures, reloadSignatures } from './signatures'
@@ -35,8 +35,8 @@ let stopLive: (() => void) | null = null
 /**
  * Start from what the page (or GET /mail/boot) brought: accounts, their
  * sessions and the inboxes of the view that was open last, so the list
- * draws without a request. `params` are the address's query: a result
- * to open, a sign-in coming back. A message to write (/mail/compose) is
+ * draws without a request. `params` are the address's query: a sign-in
+ * coming back. A message to open (?open=) or to write (/mail/compose) is
  * the screen's, once mail has started (Mail.tsx).
  */
 export async function boot(initial: nc.MailBoot, params: URLSearchParams): Promise<void> {
@@ -54,7 +54,6 @@ export async function boot(initial: nc.MailBoot, params: URLSearchParams): Promi
   state.composeFont = initial.composeFont
   state.composeSize = initial.composeSize
   state.error = params.get('connectError') ?? ''
-  const openRef = params.get('open')
 
   // The group mailboxes join the list as each session is taken in, so
   // the loop runs over the person's own mailboxes as they came.
@@ -93,7 +92,6 @@ export async function boot(initial: nc.MailBoot, params: URLSearchParams): Promi
   void loadGroups()
   // Each address's own signature on its server comes into Hearth once.
   for (const a of ownAccounts()) void adoptServerSignatures(a)
-  if (openRef && account(openRef.split(':')[0])?.connected) void openEmail(openRef)
 }
 
 function pickView(view: string): View | null {

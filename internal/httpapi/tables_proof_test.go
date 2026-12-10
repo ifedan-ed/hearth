@@ -3,7 +3,9 @@ package httpapi_test
 import (
 	"context"
 	"fmt"
+	"html"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -360,7 +362,7 @@ func TestFormsAnswersWhileTableEdited(t *testing.T) {
 			st, _, out := c.formPost(t, token, map[string][]string{"q.name": {fmt.Sprintf("A%02d", i)}, "q.qty": {fmt.Sprint(i)}, "q.size": {"S"},
 				"q.comment": {fmt.Sprintf("c%02d", i)}}, nil)
 			if st != 303 {
-				fail("answer %d: %d %.300s", i, st, out)
+				fail("answer %d: %d %s", i, st, formError(out))
 			}
 		}()
 	}
@@ -600,4 +602,15 @@ func TestTablesLiveEvents(t *testing.T) {
 	waitFor(t, lines, want)
 	must(t, other.do("DELETE", fmt.Sprintf("%s/columns/%d", tbase, col), nil), 204)
 	waitFor(t, lines, want)
+}
+
+// formError is what a fill page sent back says went wrong: its alert's
+// text (the page starts with the whole form, so the first bytes say
+// nothing), or the page's start when it has none.
+func formError(page string) string {
+	if _, rest, ok := strings.Cut(page, `id="form-error">`); ok {
+		msg, _, _ := strings.Cut(rest, "</div>")
+		return html.UnescapeString(msg)
+	}
+	return fmt.Sprintf("%.300s", page)
 }

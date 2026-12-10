@@ -2,7 +2,7 @@
 // minute; none offline. A newer build: the next move to another screen
 // loads it, once, when nothing on the page would be lost.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { cleanAddress, forTests, holdPage, isMissingCode, reloadOnce, seenBuild, takeNavigation } from './stale'
+import { cleanAddress, forTests, holdPage, isMissingCode, reloadOnce, seenBuild, takeNavigation, watchCode } from './stale'
 
 // The page's data element names the build the page is (internal/web).
 function setOwnBuild(build: string) {
@@ -41,6 +41,19 @@ test('missing code loads the page again once', () => {
   // A later deploy, minutes on: once more.
   expect(reloadOnce(1_090_000, reload)).toBe(true)
   expect(reload).toHaveBeenCalledTimes(2)
+})
+
+test('code stopped by leaving the page never loads it again over the leave', () => {
+  watchCode()
+  window.dispatchEvent(new Event('beforeunload'))
+  // The fetches the leave stopped: part of the leave, nothing to show.
+  expect(reloadOnce(1_000_000, reload)).toBe(true)
+  expect(reload).not.toHaveBeenCalled()
+  // The page stayed (its own question kept it) and is used again: a
+  // fetch that fails now is missing code once more.
+  window.dispatchEvent(new Event('pointerdown'))
+  expect(reloadOnce(1_000_000, reload)).toBe(true)
+  expect(reload).toHaveBeenCalledTimes(1)
 })
 
 test('offline, the page is not loaded again', () => {

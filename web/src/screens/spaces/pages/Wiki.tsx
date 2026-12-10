@@ -104,7 +104,7 @@ export default function Wiki({ ctx, pageId }: { ctx: SpaceCtx; pageId: number })
           </div>
         </div>
       )}
-      {making && <NewWikiPage ctx={ctx} title={making.title} parentId={making.parentId} pages={pages} onClose={() => setMaking(null)} />}
+      {making && <NewWikiPage ctx={ctx} title={making.title} parentId={making.parentId} pages={pages} onClose={() => setMaking(null)} onMade={list.reload} />}
       {trash && <WikiTrash ctx={ctx} onClose={() => setTrash(false)} onRestored={reload} />}
     </SpacePage>
   )
@@ -416,9 +416,11 @@ function WikiEditor({ ctx, page, pages, onSaved }: { ctx: SpaceCtx; page: Page; 
 
 // NewWikiPage makes a wiki page (under a parent, or with a title a
 // [[link]] asked for), from a template if chosen, and opens it in the
-// editor.
-function NewWikiPage({ ctx, title: initial, parentId: parent, pages, onClose }: {
-  ctx: SpaceCtx; title: string; parentId?: number; pages: PageInfo[]; onClose: () => void
+// editor. onMade reads the wiki's list again before the page is opened:
+// the wiki stays mounted from page to page, so the new page would not be
+// in its list, and the first page of an empty wiki would never show.
+function NewWikiPage({ ctx, title: initial, parentId: parent, pages, onClose, onMade }: {
+  ctx: SpaceCtx; title: string; parentId?: number; pages: PageInfo[]; onClose: () => void; onMade: () => Promise<void>
 }) {
   const [title, setTitle] = useState(initial)
   const [parentId, setParentId] = useState(parent ?? 0)
@@ -427,7 +429,7 @@ function NewWikiPage({ ctx, title: initial, parentId: parent, pages, onClose }: 
   const make = useAction(async () => {
     const start = from.startsWith('page:') ? { fromId: Number(from.slice(5)) } : from ? { template: from } : { content: { blocks: [{ id: 'wiki', kind: 'text', span: 3, text: '' }] } }
     const p = await api<Page>('POST', `/spaces/${ctx.space.id}/pages`, { kind: 'wiki', title, parentId, ...start })
-    await ctx.reloadContents()
+    await Promise.all([ctx.reloadContents(), onMade()])
     onClose()
     navigate(wikiHref(ctx.space.slug, p.id, true))
   })

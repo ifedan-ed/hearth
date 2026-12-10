@@ -27,7 +27,8 @@ import { restoreReturn } from '../../lib/signinReturn'
 import { listenForOffer } from './core/notifications'
 import { useMailVersion } from './core/reactive'
 import { account, connectedAccounts, onError, state } from './core/state'
-import { closeThread, openEmail, setAutoAdvance } from './core/store'
+import { openMessage } from './core/open'
+import { closeThread, setAutoAdvance } from './core/store'
 import { showError } from './core/toast'
 import { useShortcuts } from './shortcuts'
 import { Sidebar } from './Sidebar'
@@ -144,8 +145,11 @@ export default function Mail({ boot, path }: { boot: Boot; path: string }) {
   useEffect(() => {
     const ref = new URLSearchParams(search).get('open')
     if (state.booted && ref && account(ref.split(':')[0])?.connected) {
-      void openEmail(ref)
-      history.replaceState(history.state, '', location.pathname)
+      void openMessage(ref)
+      // The query did its work: taken off through the router (in place,
+      // the window left where it is), so useSearch hears of it and the
+      // same link clicked again is a change, acted on again.
+      navigate(location.pathname, true, false, true)
     }
   }, [search, state.booted])
   useUsable(state.booted)

@@ -53,6 +53,10 @@ test('talk: a pinned message shows in the chat\'s bar for everyone, live', async
   await expect(bar(ada.page)).not.toContainText('Bring the tickets')
   await expect(bar(ben.page)).toContainText('Meet at the north gate')
   await shot(ben.page, info, 'tp3-unpinned')
+  // Opened afresh: the list says the chat has pins, and the bar is read.
+  // (A chat with none asks for no pins as it opens: talk.spec's speed.)
+  await ben.page.reload()
+  await expect(bar(ben.page)).toContainText('Meet at the north gate')
   if (!isPhone(info)) await ben.page.mouse.move(2, 2)
 
   // Deleted for everyone: its pin goes too, and the bar with it.

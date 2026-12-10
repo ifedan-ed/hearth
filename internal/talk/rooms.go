@@ -501,6 +501,9 @@ type RoomView struct {
 	ThreadUnread   int64 `json:"threadUnread"`
 	Scheduled      int64 `json:"scheduled"`
 	ScheduledStale int64 `json:"scheduledStale"`
+	// Pinned: the room has pinned messages (pins.go). A chat opened with
+	// none asks for no pins: opening a room stays one request.
+	Pinned bool `json:"pinned,omitempty"`
 }
 
 // RoomKey is one of the person's wraps, with its generation's record.
@@ -562,7 +565,7 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 		v := RoomView{ID: r.ID, Kind: r.Kind, Name: r.Name, Gen: r.Gen, Rotate: r.Rotate, LastSeq: r.LastSeq, LastAt: r.LastAt,
 			Members: r.Members, ReadSeq: r.ReadSeq, Msgs: r.Msgs, Unread: max(0, r.Msgs-r.ReadMsgs), Role: r.Role, Waiting: r.Waiting, Copilot: r.Copilot, Standard: r.Standard,
 			ThreadUnread: max(0, r.ThreadUnread), Scheduled: r.Scheduled, ScheduledStale: r.ScheduledStale,
-			Favourite: r.Favourite, Muted: r.Muted, PeerRead: r.PeerRead}
+			Favourite: r.Favourite, Muted: r.Muted, PeerRead: r.PeerRead, Pinned: r.Pinned}
 		if r.FileID != nil {
 			v.File = *r.FileID
 		}

@@ -446,7 +446,7 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
         </div>
       )}
       {calls && room.call && <Suspense fallback={null}><CallStrip room={room} me={me} /></Suspense>}
-      <Suspense fallback={null}><PinBar room={room.id} onPinned={setPinnedSeqs} /></Suspense>
+      <Suspense fallback={null}><PinBar room={room.id} pinned={!!room.pinned} onPinned={setPinnedSeqs} /></Suspense>
       <Messages room={room} me={me} pinned={room.kind === 'file' ? undefined : pinnedSeqs} msgs={msgs.messages} calls={msgs.calls} reacts={msgs.reacts} more={msgs.more} loading={msgs.loading} onMore={onMore}
         onThread={room.kind === 'file' ? undefined : openThreadAt} onQuote={onQuote} find={finding ?? ''} embedded={embedded}
         onDraft={copilot && room.standard && room.copilot ? onDraft : undefined} />
