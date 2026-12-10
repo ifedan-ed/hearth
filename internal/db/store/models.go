@@ -2529,6 +2529,21 @@ type TalkBotRoom struct {
 	AddedAt time.Time
 }
 
+type TalkBreakout struct {
+	CallID    int64
+	Rooms     int32
+	Open      bool
+	EndsAt    *time.Time
+	Version   int64
+	UpdatedAt time.Time
+}
+
+type TalkBreakoutSeat struct {
+	CallID int64
+	Who    int64
+	Room   int32
+}
+
 type TalkCall struct {
 	ID         int64
 	RoomID     int64

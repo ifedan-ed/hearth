@@ -44,18 +44,38 @@ type LiveKit struct {
 // copied out of a removed member's tab is useless soon after.
 const tokenLife = 5 * time.Minute
 
-// roomName is the LiveKit room of a call.
-func roomName(call int64) string { return "hearth-call-" + strconv.FormatInt(call, 10) }
+// roomName is the LiveKit room of a call (its main room).
+func roomName(call int64) string { return breakoutRoom(call, 0) }
 
-// callOfRoom reads a call's id back from its LiveKit room's name; false
-// for a room that is not one of Hearth's calls.
-func callOfRoom(name string) (int64, bool) {
+// breakoutRoom is the LiveKit room of one of a call's rooms: n 0 is the
+// main room ("hearth-call-<id>"), n 1 and up its breakout rooms
+// ("hearth-call-<id>-r<n>", breakouts.go).
+func breakoutRoom(call int64, n int) string {
+	name := "hearth-call-" + strconv.FormatInt(call, 10)
+	if n > 0 {
+		name += "-r" + strconv.Itoa(n)
+	}
+	return name
+}
+
+// callOfRoom reads a call's id and which of its rooms back from a LiveKit
+// room's name (0: the main room); false for a room that is not one of
+// Hearth's calls.
+func callOfRoom(name string) (int64, int, bool) {
 	rest, ok := strings.CutPrefix(name, "hearth-call-")
 	if !ok {
-		return 0, false
+		return 0, 0, false
+	}
+	n := 0
+	if id, r, cut := strings.Cut(rest, "-r"); cut {
+		var err error
+		if n, err = strconv.Atoi(r); err != nil || n < 1 || strconv.Itoa(n) != r {
+			return 0, 0, false
+		}
+		rest = id
 	}
 	id, err := strconv.ParseInt(rest, 10, 64)
-	return id, err == nil && id > 0
+	return id, n, err == nil && id > 0 && strconv.FormatInt(id, 10) == rest
 }
 
 // videoGrant is LiveKit's claim of what a token allows in a room.
@@ -68,6 +88,9 @@ type videoGrant struct {
 	CanSubscribe         *bool  `json:"canSubscribe,omitempty"`
 	CanPublishData       *bool  `json:"canPublishData,omitempty"`
 	CanUpdateOwnMetadata *bool  `json:"canUpdateOwnMetadata,omitempty"`
+	// Hidden: the others in the room do not see this participant (a
+	// host's broadcast relay, RelayToken).
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 type lkClaims struct {
@@ -92,9 +115,32 @@ func (l *LiveKit) sign(c lkClaims, life time.Duration) (string, error) {
 // own attributes (a raised hand). The identity is the user's id (a
 // meeting's guest's id negated), which is how webhooks name them back.
 func (l *LiveKit) JoinToken(call, user int64, name string) (string, error) {
+	return l.RoomToken(call, 0, user, name)
+}
+
+// RoomToken is JoinToken for one of the call's rooms (n 0: the main room;
+// a breakout room otherwise, breakouts.go).
+func (l *LiveKit) RoomToken(call int64, n int, user int64, name string) (string, error) {
 	yes := true
 	return l.sign(lkClaims{RegisteredClaims: jwt.RegisteredClaims{Subject: strconv.FormatInt(user, 10)}, Name: name,
-		Video: &videoGrant{Room: roomName(call), RoomJoin: true, CanPublish: &yes, CanSubscribe: &yes, CanPublishData: &yes, CanUpdateOwnMetadata: &yes}}, tokenLife)
+		Video: &videoGrant{Room: breakoutRoom(call, n), RoomJoin: true, CanPublish: &yes, CanSubscribe: &yes, CanPublishData: &yes, CanUpdateOwnMetadata: &yes}}, tokenLife)
+}
+
+// relayPrefix starts a broadcast relay's identity (RelayToken): never a
+// number, so the webhooks and the sweep (userOf) never count it as
+// someone in the call.
+const relayPrefix = "relay-"
+
+// RelayToken lets a host's device into one of the call's rooms to send a
+// broadcast there and leave (breakouts.go): hidden from the others, with
+// no sound, picture or subscription, only the data channel. Its identity
+// is the host's with relayPrefix, so it never takes the place of the
+// host's own connection in the room they are in; its name is theirs, said
+// with the broadcast.
+func (l *LiveKit) RelayToken(call int64, n int, user int64, name string) (string, error) {
+	no, yes := false, true
+	return l.sign(lkClaims{RegisteredClaims: jwt.RegisteredClaims{Subject: relayPrefix + strconv.FormatInt(user, 10)}, Name: name,
+		Video: &videoGrant{Room: breakoutRoom(call, n), RoomJoin: true, Hidden: true, CanPublish: &no, CanSubscribe: &no, CanPublishData: &yes}}, tokenLife)
 }
 
 // hook is the part of a LiveKit webhook Talk reads.
@@ -130,7 +176,12 @@ func (l *LiveKit) readHook(auth string, body []byte) (hook, error) {
 // removeParticipant takes someone out of a call's LiveKit room. Not
 // there is no error.
 func (l *LiveKit) removeParticipant(ctx context.Context, call, user int64) error {
-	_, err := l.twirp(ctx, "RemoveParticipant", call, map[string]string{"room": roomName(call), "identity": strconv.FormatInt(user, 10)})
+	return l.removeFrom(ctx, roomName(call), user)
+}
+
+// removeFrom takes someone out of one LiveKit room (a breakout room too).
+func (l *LiveKit) removeFrom(ctx context.Context, room string, user int64) error {
+	_, err := l.twirp(ctx, "RemoveParticipant", room, map[string]string{"room": room, "identity": strconv.FormatInt(user, 10)})
 	return err
 }
 
@@ -138,7 +189,12 @@ func (l *LiveKit) removeParticipant(ctx context.Context, call, user int64) error
 // still in it: a call that is over here is over for every device, even
 // one whose event stream is down. Not there is no error.
 func (l *LiveKit) deleteRoom(ctx context.Context, call int64) error {
-	_, err := l.twirp(ctx, "DeleteRoom", call, map[string]string{"room": roomName(call)})
+	return l.deleteNamed(ctx, roomName(call))
+}
+
+// deleteNamed closes one LiveKit room (a breakout room too).
+func (l *LiveKit) deleteNamed(ctx context.Context, room string) error {
+	_, err := l.twirp(ctx, "DeleteRoom", room, map[string]string{"room": room})
 	return err
 }
 
@@ -147,17 +203,27 @@ func (l *LiveKit) deleteRoom(ctx context.Context, call int64) error {
 // meeting's lobby changed: "hearth.lobby"). A room not there is no
 // error: nobody is in it to tell.
 func (l *LiveKit) sendData(ctx context.Context, call int64, topic string, data []byte) error {
+	return l.sendTo(ctx, roomName(call), topic, data)
+}
+
+// sendTo is sendData to one LiveKit room (a breakout room too).
+func (l *LiveKit) sendTo(ctx context.Context, room, topic string, data []byte) error {
 	// The nonce lets LiveKit drop a repeat of the same request.
 	nonce := make([]byte, 16)
 	_, _ = rand.Read(nonce)
-	_, err := l.twirp(ctx, "SendData", call, map[string]any{"room": roomName(call), "data": data, "kind": "RELIABLE", "topic": topic, "nonce": nonce})
+	_, err := l.twirp(ctx, "SendData", room, map[string]any{"room": room, "data": data, "kind": "RELIABLE", "topic": topic, "nonce": nonce})
 	return err
 }
 
 // participants says who LiveKit has in a call's room now (by user id);
 // none when the room is not there (closed, or never opened).
 func (l *LiveKit) participants(ctx context.Context, call int64) ([]int64, error) {
-	body, err := l.twirp(ctx, "ListParticipants", call, map[string]string{"room": roomName(call)})
+	return l.participantsIn(ctx, roomName(call))
+}
+
+// participantsIn says who LiveKit has in one LiveKit room (by user id).
+func (l *LiveKit) participantsIn(ctx context.Context, room string) ([]int64, error) {
+	body, err := l.twirp(ctx, "ListParticipants", room, map[string]string{"room": room})
 	if err != nil || body == nil {
 		return nil, err
 	}
@@ -179,11 +245,11 @@ func (l *LiveKit) participants(ctx context.Context, call int64) ([]int64, error)
 }
 
 // twirp calls one method of LiveKit's RoomService (its Twirp JSON API)
-// about a call's room, with an admin token for that room alone (and the
-// right to close rooms). A room or participant not there (not_found) is
-// a nil body and no error.
-func (l *LiveKit) twirp(ctx context.Context, method string, call int64, in any) ([]byte, error) {
-	tok, err := l.sign(lkClaims{Video: &videoGrant{Room: roomName(call), RoomAdmin: true, RoomCreate: true}}, time.Minute)
+// about one LiveKit room, with an admin token for that room alone (and
+// the right to close rooms). A room or participant not there (not_found)
+// is a nil body and no error.
+func (l *LiveKit) twirp(ctx context.Context, method, room string, in any) ([]byte, error) {
+	tok, err := l.sign(lkClaims{Video: &videoGrant{Room: room, RoomAdmin: true, RoomCreate: true}}, time.Minute)
 	if err != nil {
 		return nil, err
 	}
