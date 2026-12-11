@@ -1,6 +1,7 @@
 package linkfetch
 
 import (
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -372,6 +373,8 @@ func TestNamesAndTypes(t *testing.T) {
 			_, _ = io.WriteString(w, png)
 		case "html":
 			_, _ = io.WriteString(w, html)
+		case "bompdf":
+			_, _ = io.WriteString(w, "\xef\xbb\xbf"+pdf)
 		default:
 			_, _ = io.WriteString(w, "a,b\n1,2\n")
 		}
@@ -404,8 +407,100 @@ func TestNamesAndTypes(t *testing.T) {
 			t.Errorf("%s: %q %q, want %q %q", c.path, dl.Name, dl.Type, c.name, c.kind)
 		}
 	}
-	for _, p := range []string{"/report.pdf?body=html", "/photo.jpg?body=png", "/x?body=html&cd=" + qe(`attachment; filename="sheet.xlsx"`)} {
-		if _, err := open(f, base+p, 1<<20); err == nil || !strings.Contains(err.Error(), "is not a") {
+	// The bytes decide the kind: a PDF sent as a web page or with no
+	// type, one with a byte-order mark first, a PNG named ".jpg".
+	for _, c := range []struct{ path, name, kind string }{
+		{"/article?body=pdf&ct=text/html", "article.pdf", "application/pdf"},
+		{"/article?body=pdf&ct=application/octet-stream", "article.pdf", "application/pdf"},
+		{"/paper.pdf?body=bompdf", "paper.pdf", "application/pdf"},
+		{"/photo.jpg?body=png", "photo.png", "image/png"},
+	} {
+		dl, err := open(f, base+c.path, 1<<20)
+		if err != nil {
+			t.Errorf("%s: %v", c.path, err)
+			continue
+		}
+		dl.Body.Close()
+		if dl.Name != c.name || dl.Type != c.kind {
+			t.Errorf("%s: %q %q, want %q %q", c.path, dl.Name, dl.Type, c.name, c.kind)
+		}
+	}
+	// A web page where a file was asked for says so plainly.
+	for _, p := range []string{"/report.pdf?body=html", "/x?body=html&cd=" + qe(`attachment; filename="sheet.xlsx"`), "/?body=html"} {
+		if _, err := open(f, base+p, 1<<20); !errors.Is(err, ErrWebPage) || !strings.HasSuffix(err.Error(), "This link opens a web page, not a file") {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	// Bytes of no kind under a name whose kind is known are refused.
+	if _, err := open(f, base+"/report.pdf", 1<<20); err == nil || !strings.Contains(err.Error(), "is not a .pdf file") {
+		t.Errorf("text as .pdf: %v", err)
+	}
+}
+
+// TestPagesAndRedirects: links as journals and DOIs give them. A
+// redirect's last address names the file; a landing page is followed to
+// the file its citation_pdf_url names (with the cookie it set, as
+// publishers check), through a refresh page first; a page that names no
+// file, or names one that is a page again (a bot check), is a web page;
+// a body compressed although nobody asked is unpacked.
+func TestPagesAndRedirects(t *testing.T) {
+	pdf := "%PDF-1.7\n1 0 obj\n<<>>\nendobj\n"
+	page := func(head string) string {
+		return "<!DOCTYPE html><html><head><title>Article</title>" + head + "</head><body>Abstract</body></html>"
+	}
+	port := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/doi/10.1/abc":
+			http.Redirect(w, r, "/redirect", http.StatusFound)
+		case "/redirect":
+			_, _ = io.WriteString(w, page(`<meta http-equiv="refresh" content="0; URL='/article/abc'">`))
+		case "/article/abc":
+			http.SetCookie(w, &http.Cookie{Name: "session", Value: "s1", Path: "/"})
+			_, _ = io.WriteString(w, page(`<meta name="citation_title" content="A"><meta name="citation_pdf_url" content="/article/abc/pdf">`))
+		case "/article/abc/pdf":
+			if c, err := r.Cookie("session"); err != nil || c.Value != "s1" {
+				http.Redirect(w, r, "/article/abc", http.StatusFound)
+				return
+			}
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Disposition", `attachment; filename="smith-2024.pdf"`)
+			_, _ = io.WriteString(w, pdf)
+		case "/short":
+			http.Redirect(w, r, "/files/final-name.pdf?token=x", http.StatusMovedPermanently)
+		case "/files/final-name.pdf":
+			_, _ = io.WriteString(w, pdf)
+		case "/paywall":
+			_, _ = io.WriteString(w, page(`<meta name="description" content="Sign in">`))
+		case "/checked":
+			_, _ = io.WriteString(w, page(`<meta name="citation_pdf_url" content="/check.pdf">`))
+		case "/check.pdf", "/self.pdf":
+			_, _ = io.WriteString(w, page(`<meta name="citation_pdf_url" content="/self.pdf">`))
+		case "/gz.pdf":
+			w.Header().Set("Content-Encoding", "gzip")
+			z := gzip.NewWriter(w)
+			_, _ = io.WriteString(z, pdf)
+			_ = z.Close()
+		}
+	})
+	base := "http://127.0.0.1:" + port
+	f := NewWith(judge, nil, time.Second)
+	for _, c := range []struct{ path, name, url string }{
+		{"/doi/10.1/abc", "smith-2024.pdf", "/article/abc/pdf"},
+		{"/short", "final-name.pdf", "/files/final-name.pdf?token=x"},
+		{"/gz.pdf", "gz.pdf", "/gz.pdf"},
+	} {
+		dl, err := open(f, base+c.path, 1<<20)
+		if err != nil {
+			t.Errorf("%s: %v", c.path, err)
+			continue
+		}
+		got, err := readAll(t, dl)
+		if err != nil || string(got) != pdf || dl.Name != c.name || dl.URL != base+c.url || dl.Type != "application/pdf" {
+			t.Errorf("%s: %q %q %q %v", c.path, dl.Name, dl.URL, got, err)
+		}
+	}
+	for _, p := range []string{"/paywall", "/checked", "/self.pdf"} {
+		if _, err := open(f, base+p, 1<<20); !errors.Is(err, ErrWebPage) {
 			t.Errorf("%s: %v", p, err)
 		}
 	}
