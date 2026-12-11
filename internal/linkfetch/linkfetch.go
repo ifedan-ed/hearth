@@ -19,21 +19,26 @@
 //     to that pinned address, so a second lookup is never made;
 //   - the dialled address is checked once more as the socket connects
 //     (net.Dialer.Control), so nothing but a judged address is reached;
-//   - no proxy, no cookies, no compression (the bytes are the file's).
+//   - no proxy, no compression asked for (the bytes are the file's; a
+//     server that compresses anyway is unpacked), and cookies kept only
+//     for the one fetch.
 //
 // Timeouts bound the connection, the TLS handshake and the wait for the
 // answer's headers; a body that sends nothing for a minute is dropped.
 // The body is cut at the caller's limit (the admins' largest download or
 // the room left in the folder's storage), before it is read when the
-// answer announces its size. The file's name comes from
-// Content-Disposition or the address's last part, and its first bytes
-// must agree with its extension's kind (a ".pdf" that is a web page is
-// refused: a sign-in or error page instead of the file).
+// answer announces its size. The file's kind is read from its first
+// bytes, never taken from the headers; its name comes from
+// Content-Disposition or the last part of the address it came from
+// (after redirects), its extension made the bytes' kind when they
+// disagree. A web page where a file was asked for is followed to the
+// file it names, or refused as a web page (Open).
 package linkfetch
 
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -41,6 +46,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/netip"
 	"net/url"
 	"path"
@@ -51,6 +57,10 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
+	"golang.org/x/net/publicsuffix"
 
 	"hearth/internal/fault"
 	"hearth/internal/netguard"
@@ -66,6 +76,14 @@ const (
 	IdleTimeout = time.Minute
 	// MaxURL is the longest address taken.
 	MaxURL = 4096
+	// MaxPages is how many web pages one fetch passes through to the
+	// file they name (a DOI's refresh page, then the article's page).
+	MaxPages = 2
+	// sniffLen is how many first bytes the kind is read from: a PDF's
+	// "%PDF-" may come anywhere in its first 1024 (as PDF readers allow).
+	sniffLen = 1024
+	// maxPage is the most of a web page read for the file it names.
+	maxPage = 1 << 20
 )
 
 // Refusals, in the person's words: the upload's record keeps the message.
@@ -78,6 +96,10 @@ var (
 	ErrUnreachable = fault.Invalid("link_unreachable", "The link could not be reached")
 	ErrSlow        = fault.Invalid("link_slow", "The link stopped answering")
 	ErrBroken      = fault.Invalid("link_broken", "The download broke off")
+	// ErrWebPage: the address answered with a web page (an article's
+	// page, a sign-in or a bot check) where a file was asked for, and
+	// the page names no file to follow.
+	ErrWebPage = fault.Invalid("link_web_page", "This link opens a web page, not a file")
 )
 
 // errStatus is the refusal of an answer that is not the file.
@@ -87,7 +109,7 @@ func errStatus(code int) error {
 
 // errType is the refusal of bytes that are not what the name says.
 func errType(ext string) error {
-	return fault.Invalid("link_type", "The link's content is not a "+ext+" file")
+	return fault.Invalid("link_type", "The link's file is not a "+ext+" file")
 }
 
 // Resolver looks a host name up (net.DefaultResolver.LookupNetIP's
@@ -326,17 +348,49 @@ type Download struct {
 // Open fetches raw and reads the answer's headers and first bytes. max
 // is the most the body may be; over is the refusal when it is more (the
 // admins' limit or the storage's room: the caller knows which).
+//
+// An answer that is a web page where a file was asked for (a journal's
+// landing page, a DOI's, a sign-in or bot-check page) is followed to the
+// file the page names for itself, at most MaxPages times: its
+// citation_pdf_url (the scholarly metadata most publishers write) or a
+// <meta http-equiv="refresh"> to another address. A page that names
+// none is refused as ErrWebPage. One fetch keeps its cookies across its
+// redirects and pages (some publishers send a session cookie and then
+// the file) and drops them when it ends.
 func (f *Fetcher) Open(ctx context.Context, raw string, max int64, over error) (*Download, error) {
 	u, err := f.Check(raw)
 	if err != nil {
 		return nil, err
 	}
+	jar, err := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
+	if err != nil {
+		return nil, err
+	}
+	for page := 0; ; page++ {
+		dl, next, err := f.get(ctx, u, jar, max, over)
+		if !errors.Is(err, ErrWebPage) {
+			return dl, err
+		}
+		if next == nil || page == MaxPages {
+			return nil, ErrWebPage
+		}
+		if err := f.checkURL(next); err != nil {
+			return nil, err
+		}
+		u = next
+	}
+}
+
+// get is one fetch of u. A web page where a file was asked for comes
+// back as ErrWebPage with the address the page names for its file, nil
+// when it names none.
+func (f *Fetcher) get(ctx context.Context, u *url.URL, jar http.CookieJar, max int64, over error) (*Download, *url.URL, error) {
 	// The idle watch: a body that sends nothing for a while ends the
 	// fetch (its cause says why).
 	ctx, cancel := context.WithCancelCause(ctx)
 	p := &pins{f: f, m: map[string]netip.Addr{}}
 	tr := f.transport(p)
-	client := &http.Client{Transport: tr, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	client := &http.Client{Transport: tr, Jar: jar, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) > MaxRedirects {
 			return ErrRedirects
 		}
@@ -350,42 +404,138 @@ func (f *Fetcher) Open(ctx context.Context, raw string, max int64, over error) (
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		cancel(nil)
-		return nil, ErrAddress
+		return nil, nil, ErrAddress
 	}
 	req.Header.Set("User-Agent", f.agent)
 	req.Header.Set("Accept", "*/*")
 	res, err := client.Do(req)
 	if err != nil {
 		cancel(nil)
-		return nil, refusal(err)
+		return nil, nil, refusal(err)
 	}
-	fail := func(err error) (*Download, error) {
+	fail := func(err error) (*Download, *url.URL, error) {
 		res.Body.Close()
 		cancel(nil)
-		return nil, err
+		return nil, nil, err
 	}
 	if res.StatusCode != http.StatusOK {
 		return fail(errStatus(res.StatusCode))
 	}
-	if res.ContentLength > max {
+	size := res.ContentLength
+	var raw io.Reader = res.Body
+	if strings.EqualFold(strings.TrimSpace(res.Header.Get("Content-Encoding")), "gzip") {
+		// Compressed although no compression was asked for (some servers
+		// do): the file is what it unpacks to, counted and cut unpacked,
+		// and its size is not known before.
+		raw, size = &gunzip{src: res.Body}, -1
+	}
+	if size > max {
 		return fail(over)
 	}
-	b := &body{rc: res.Body, max: max, over: over, ctx: ctx, cancel: cancel, idle: f.idle}
+	b := &body{rc: res.Body, src: raw, max: max, over: over, ctx: ctx, cancel: cancel, idle: f.idle}
 	b.timer = time.AfterFunc(f.idle, func() { cancel(ErrSlow) })
 	b.r = bufio.NewReaderSize(readerFunc(b.read), 4096)
 	// The first bytes, for the kind (fewer when the file is shorter).
-	head, err := b.r.Peek(512)
+	head, err := b.r.Peek(sniffLen)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, bufio.ErrBufferFull) {
 		b.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	kind := sniff(head)
 	name, err := nameFor(res, kind)
+	if errors.Is(err, ErrWebPage) {
+		next := fileLink(io.LimitReader(b, maxPage), res.Request.URL)
+		b.Close()
+		return nil, next, ErrWebPage
+	}
 	if err != nil {
 		b.Close()
-		return nil, err
+		return nil, nil, err
 	}
-	return &Download{URL: res.Request.URL.String(), Name: name, Type: kind, Size: res.ContentLength, Body: b}, nil
+	return &Download{URL: res.Request.URL.String(), Name: name, Type: kind, Size: size, Body: b}, nil, nil
+}
+
+// gunzip unpacks a gzip body, its header read on the first Read (so the
+// idle watch is running by then).
+type gunzip struct {
+	src io.Reader
+	z   *gzip.Reader
+}
+
+func (g *gunzip) Read(p []byte) (int, error) {
+	if g.z == nil {
+		z, err := gzip.NewReader(g.src)
+		if err != nil {
+			return 0, ErrBroken
+		}
+		g.z = z
+	}
+	return g.z.Read(p)
+}
+
+// fileLink is the address a web page names for its file: its
+// citation_pdf_url, else a <meta http-equiv="refresh"> target, resolved
+// against the page's address; nil when it names none, or only itself.
+// Only the page's head is read (both live there).
+func fileLink(page io.Reader, base *url.URL) *url.URL {
+	var cite, refresh string
+	z := html.NewTokenizer(page)
+	for cite == "" {
+		tt := z.Next()
+		if tt == html.ErrorToken {
+			break
+		}
+		if tt != html.StartTagToken && tt != html.SelfClosingTagToken {
+			continue
+		}
+		t := z.Token()
+		if t.DataAtom == atom.Body {
+			break
+		}
+		if t.DataAtom != atom.Meta {
+			continue
+		}
+		var name, equiv, content string
+		for _, a := range t.Attr {
+			switch strings.ToLower(a.Key) {
+			case "name":
+				name = strings.ToLower(a.Val)
+			case "http-equiv":
+				equiv = strings.ToLower(a.Val)
+			case "content":
+				content = strings.TrimSpace(a.Val)
+			}
+		}
+		switch {
+		case name == "citation_pdf_url" && content != "":
+			cite = content
+		case equiv == "refresh" && refresh == "":
+			refresh = refreshTarget(content)
+		}
+	}
+	for _, ref := range []string{cite, refresh} {
+		if ref == "" {
+			continue
+		}
+		if u, err := base.Parse(ref); err == nil && u.String() != base.String() {
+			return u
+		}
+	}
+	return nil
+}
+
+// refreshTarget is the address in a refresh's content ("0; url=/next"),
+// "" when it has none (a page that reloads itself).
+func refreshTarget(content string) string {
+	_, rest, ok := strings.Cut(content, ";")
+	if !ok {
+		return ""
+	}
+	rest = strings.TrimSpace(rest)
+	if len(rest) < 4 || !strings.EqualFold(rest[:4], "url=") {
+		return ""
+	}
+	return strings.Trim(strings.TrimSpace(rest[4:]), `'"`)
 }
 
 // refusal turns a failed request into its refusal: one of ours as it
@@ -413,7 +563,10 @@ func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
 // body is the answer's body: counted, cut at the limit, and watched for
 // silence (each read that brings bytes puts the idle watch back).
 type body struct {
+	// rc is the answer's body (closed at the end), src what is read: rc
+	// itself, or rc unpacked.
 	rc     io.ReadCloser
+	src    io.Reader
 	r      *bufio.Reader
 	n, max int64
 	over   error
@@ -424,7 +577,7 @@ type body struct {
 }
 
 func (b *body) read(p []byte) (int, error) {
-	k, err := b.rc.Read(p)
+	k, err := b.src.Read(p)
 	if k > 0 {
 		b.timer.Reset(b.idle)
 		b.n += int64(k)
@@ -454,8 +607,14 @@ func (b *body) Close() error {
 
 // sniff is the kind the bytes show (http.DetectContentType's, without
 // its parameters).
+// A PDF is also known by "%PDF-" later in its first bytes, when they
+// show no other kind (some carry a byte-order mark or a line of junk
+// first, which PDF readers allow and DetectContentType does not).
 func sniff(head []byte) string {
 	t := http.DetectContentType(head)
+	if (strings.HasPrefix(t, "text/plain") || t == "application/octet-stream") && bytes.Contains(head, []byte("%PDF-")) {
+		return "application/pdf"
+	}
 	if i := strings.IndexByte(t, ';'); i > 0 {
 		t = t[:i]
 	}
@@ -503,10 +662,17 @@ var extensions = map[string]string{
 	"text/xml": ".xml", "application/xml": ".xml",
 }
 
-// nameFor is the file's name: Content-Disposition's, else the address's
-// last part (after redirects), else "download"; cleaned to a name Files
-// takes, given the extension of its kind when it has none, and refused
-// when its extension's kind and its bytes disagree.
+// pages are the extensions a web page is asked for by.
+var pages = map[string]bool{".html": true, ".htm": true, ".xhtml": true, ".shtml": true}
+
+// nameFor is the file's name: Content-Disposition's, else the last part
+// of the address it came from (after redirects), else "download";
+// cleaned to a name Files takes. The bytes' kind decides: a web page is
+// ErrWebPage unless the name asks for one; a name whose extension's
+// kind the bytes show to be another known kind takes that kind's
+// extension ("photo.jpg" that is a PNG is "photo.png"); one whose bytes
+// show nothing of its kind is refused; a name with no extension is given
+// its kind's.
 func nameFor(res *http.Response, kind string) (string, error) {
 	name := ""
 	if cd := res.Header.Get("Content-Disposition"); cd != "" {
@@ -519,24 +685,45 @@ func nameFor(res *http.Response, kind string) (string, error) {
 	}
 	name = clean(name)
 	ext := strings.ToLower(path.Ext(name))
+	if kind == "text/html" {
+		if pages[ext] {
+			return name, nil
+		}
+		return "", ErrWebPage
+	}
 	if want, ok := signatures[ext]; ok {
 		for _, k := range want {
 			if k == kind {
 				return name, nil
 			}
 		}
+		if e, known := extensions[kind]; known && signed(kind) {
+			return strings.TrimSuffix(name, path.Ext(name)) + e, nil
+		}
 		return "", errType(ext)
 	}
 	if ext == "" {
 		if e, ok := extensions[kind]; ok && kind != "text/plain" && kind != "application/octet-stream" {
 			name += e
-		} else if t, _, err := mime.ParseMediaType(res.Header.Get("Content-Type")); err == nil && extensions[t] != "" {
+		} else if t, _, err := mime.ParseMediaType(res.Header.Get("Content-Type")); err == nil && extensions[t] != "" && t != "text/html" {
 			name += extensions[t]
 		} else if e, ok := extensions[kind]; ok {
 			name += e
 		}
 	}
 	return name, nil
+}
+
+// signed: kind is one the first bytes show reliably (one of signatures').
+func signed(kind string) bool {
+	for _, ks := range signatures {
+		for _, k := range ks {
+			if k == kind {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // clean makes a name Files takes: its last part only (no folders), no
