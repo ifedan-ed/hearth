@@ -49,6 +49,8 @@ import { holdPage } from '../../../lib/stale'
 import type { Call, TalkEvent } from '../store'
 import { e2eeWorker } from './e2ee'
 import { remember, resumable } from './resume'
+import { arrange, mainOf } from './stage'
+import { POLL_MS, StallWatch } from './stall'
 
 type Joining = Schemas['TalkJoining']
 type Key = { key: CryptoKey; n: number }
@@ -140,6 +142,8 @@ export type Live = {
   hand: boolean
   // grid: every tile the same size; otherwise the one speaking is large.
   grid: boolean
+  // page: the grid's page shown (gridPage).
+  page: number
   // facing: the camera on a phone, front ("user") or back.
   facing: 'user' | 'environment'
   // unread: a meeting chat's messages not seen yet (its page draws it).
@@ -147,6 +151,9 @@ export type Live = {
   // reconnecting: the connection broke and is being mended (LiveKit's own
   // or this tab joining again).
   reconnecting: boolean
+  // stalled: nothing came in for a few seconds while something was
+  // expected (stall.ts); said as Reconnecting too, before LiveKit knows.
+  stalled: boolean
   // waitingFor: in a direct call, the other one's name while their side
   // is gone and the call waits for them to come back.
   waitingFor?: string
@@ -302,7 +309,7 @@ export async function enterBy(room: number, video: boolean, by: Way, call?: Call
   way = by
   setLayer = by.layer
   live = { phase: 'connecting', room, title: by.title, mini: by.mini, video, encrypted: false, mic: true, camera: video, screen: false, hand: false,
-    grid: false, facing: 'user', unread: 0, reconnecting: false, weak: false, muteAudio: false, part: 0, split: false, since: Date.now(), version: 0 }
+    grid: false, page: 0, facing: 'user', unread: 0, reconnecting: false, stalled: false, weak: false, muteAudio: false, part: 0, split: false, since: Date.now(), version: 0 }
   want.mic = true
   want.camera = video
   if (call) setLayer({ inCall: call.id })
@@ -399,6 +406,54 @@ function roomOptions(): RoomOptions {
 const FINAL = new Set<DisconnectReason | undefined>([DisconnectReason.CLIENT_INITIATED, DisconnectReason.PARTICIPANT_REMOVED,
   DisconnectReason.ROOM_DELETED, DisconnectReason.ROOM_CLOSED, DisconnectReason.DUPLICATE_IDENTITY])
 
+// watchMedia samples what the room receives every POLL_MS while it is
+// this call's (StallWatch, stall.ts) and says stalled while it stands
+// still.
+function watchMedia(room: Room, mine: () => boolean) {
+  const watch = new StallWatch()
+  const t = setInterval(() => {
+    if (!mine()) return clearInterval(t)
+    void received(room).then((bytes) => {
+      if (!mine() || !live) return
+      const stalled = live.phase === 'in' && watch.sample(bytes, Date.now())
+      if (stalled !== live.stalled) set({ stalled })
+    })
+  }, POLL_MS)
+}
+
+// received is the bytes the room took in so far: the others' sound
+// first, then their pictures (a few tracks: any of them moving shows the
+// connection alive), and the transports' own, which carry the server's
+// reports on what this tab sends; so the others' network failing is not
+// taken for this tab's. Undefined while nothing is expected: alone,
+// connecting, or nobody sending and nothing sent.
+async function received(room: Room): Promise<number | undefined> {
+  if (room.state !== ConnectionState.Connected || room.remoteParticipants.size === 0) return undefined
+  const pubs = [...room.remoteParticipants.values()].flatMap((p) => [...p.trackPublications.values()])
+    .filter((p) => p.isSubscribed && !p.isMuted && p.track)
+    .sort((a, b) => Number(b.kind === Track.Kind.Audio) - Number(a.kind === Track.Kind.Audio))
+    .slice(0, 4)
+  const tracks: { getRTCStatsReport(): Promise<RTCStatsReport | undefined> }[] = pubs.map((p) => p.track!)
+  for (const source of [Track.Source.Microphone, Track.Source.Camera]) {
+    const t = room.localParticipant.getTrackPublication(source)?.track
+    if (t) tracks.push(t)
+  }
+  if (tracks.length === 0) return undefined
+  const reports = await Promise.all(tracks.map((t) => t.getRTCStatsReport().catch(() => undefined)))
+  let bytes = 0
+  const transports = new Set<string>()
+  for (const r of reports) {
+    r?.forEach((s: { id: string; type: string; bytesReceived?: number }) => {
+      if (s.type === 'inbound-rtp') bytes += s.bytesReceived ?? 0
+      else if (s.type === 'transport' && !transports.has(s.id)) {
+        transports.add(s.id)
+        bytes += s.bytesReceived ?? 0
+      }
+    })
+  }
+  return bytes
+}
+
 // open connects one LiveKit room for the call (the first time, or again
 // after a lost connection) and puts this tab's microphone, camera and
 // shared screen in it as kept.
@@ -458,6 +513,7 @@ async function open(j: Joining, key: Key | null, kept: Kept) {
     if (p.isLocal) set({ weak: q === ConnectionQuality.Poor || q === ConnectionQuality.Lost })
     else redraw()
   })
+  watchMedia(room, mine)
   room.on(RoomEvent.AudioPlaybackStatusChanged, () => mine() && set({ muteAudio: !room.canPlaybackAudio }))
   room.on(RoomEvent.ParticipantEncryptionStatusChanged, (on: boolean, p?: Participant) => {
     if (mine() && (!p || p === room.localParticipant)) set({ encrypted: on })
@@ -490,6 +546,10 @@ async function open(j: Joining, key: Key | null, kept: Kept) {
   })
   room.on(RoomEvent.Disconnected, (reason?: DisconnectReason) => {
     if (!mine()) return
+    // The person joined from another device: the call goes on there, so
+    // this one only closes. A hang-up from here would end a direct call
+    // for both, on the device just moved to as well.
+    if (reason === DisconnectReason.DUPLICATE_IDENTITY) return void end('', false)
     if (live?.phase === 'in' && !FINAL.has(reason)) void rejoin(room)
     else void end(live?.phase === 'in' ? '' : 'The call ended')
   })
@@ -775,6 +835,37 @@ export async function toggleHand() {
 }
 
 export const toggleGrid = () => set({ grid: !live?.grid })
+export const setPage = (page: number) => set({ page })
+export { mainOf }
+
+// A tile is a person's camera, or the screen they share.
+export type Tile = { key: string; p: Participant; screen: boolean }
+
+// tiles are what the call shows: everyone's camera, oneself last, and
+// each screen shared.
+export function tiles(): Tile[] {
+  if (!lk) return []
+  return [...lk.remoteParticipants.values(), lk.localParticipant].flatMap((p) => {
+    const camera = { key: `${p.identity}/c`, p, screen: false }
+    return p.getTrackPublication(Track.Source.ScreenShare)?.track ? [camera, { key: `${p.identity}/s`, p, screen: true }] : [camera]
+  })
+}
+
+// order: the grid's tiles by key in their last order (stage.ts, arrange),
+// kept with the call rather than the view, so minimising the call and
+// opening it again keeps everyone's place and the page.
+let order: string[] = []
+
+// gridPage is the grid's page of tiles: `size` a page (LiveKit sends no
+// picture for a tile not drawn, so a large meeting costs one page), the
+// one speaking always on the first.
+export function gridPage<T extends Parameters<typeof arrange>[1][number]>(tiles: T[], size: number) {
+  const all = arrange(order, tiles, size)
+  order = all.map((t) => t.key)
+  const pages = Math.ceil(all.length / size)
+  const at = Math.min(live?.page ?? 0, pages - 1)
+  return { shown: all.slice(at * size, (at + 1) * size), at, pages }
+}
 
 // hearSound is the press a browser wants before it plays the others'
 // sound (a call joined again after a reload).
@@ -797,8 +888,9 @@ export const hangUp = () => end('')
 // the other gone, LiveKit dropping us), the server is told at once
 // (leave): the call is over the moment nobody is in it, and the chat
 // shows its line from the answer, not from LiveKit's timeout twenty
-// seconds later, which left Join on screen after the call.
-async function end(note: string) {
+// seconds later, which left Join on screen after the call. Not (tell
+// false) when the call only moved to the person's other device.
+async function end(note: string, tell = true) {
   clearTimeout(noAnswer)
   clearTimeout(alone)
   const room = lk
@@ -813,11 +905,11 @@ async function end(note: string) {
   if (!pageGone) {
     remember(null)
     // A call the server ended (its event) needs no word back.
-    if (c && !c.endedAt) way?.leave(c, false)
+    if (tell && c && !c.endedAt) way?.leave(c, false)
   }
   if (!live) return
   if (note) {
-    set({ phase: 'over', note, reconnecting: false, waitingFor: undefined })
+    set({ phase: 'over', note, reconnecting: false, stalled: false, waitingFor: undefined })
     const was = live
     setTimeout(() => {
       if (live === was) close()
@@ -827,6 +919,7 @@ async function end(note: string) {
 
 function close() {
   live = null
+  order = []
   way = null
   chat?.reset()
   for (const l of listeners) l()

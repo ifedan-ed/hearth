@@ -1,0 +1,54 @@
+<!doctype html><meta charset="utf-8"><title>rig</title>
+<!-- scripts/calls-rig/page.html: the page of one participant (cut.sh, load.sh full). -->
+<script src="/lk.js"></script>
+<script>
+// One participant with Hearth's room options (web/src/screens/talk/call/
+// live.ts roomOptions, without frame encryption) and Hearth's rejoin loop
+// (a new token and room every 2 s for 90 s after LiveKit gives up).
+const L = LivekitClient
+const log = []
+const say = (ev, extra) => log.push({ t: Date.now(), ev, ...extra })
+window.take = () => log.splice(0)
+let room = null
+const FINAL = new Set([L.DisconnectReason.CLIENT_INITIATED, L.DisconnectReason.PARTICIPANT_REMOVED, L.DisconnectReason.ROOM_DELETED, L.DisconnectReason.DUPLICATE_IDENTITY])
+function options() {
+  return { adaptiveStream: true, dynacast: true, stopLocalTrackOnUnpublish: false, disconnectOnPageLeave: false,
+    videoCaptureDefaults: { resolution: L.VideoPresets.h720.resolution },
+    publishDefaults: { simulcast: true, videoSimulcastLayers: [L.VideoPresets.h180, L.VideoPresets.h360], audioPreset: { maxBitrate: 32000, priority: 'high' }, dtx: false, red: true } }
+}
+async function open(url) {
+  const r = new L.Room(options())
+  room = r
+  for (const e of ['Reconnecting', 'SignalReconnecting', 'Reconnected', 'SignalConnected', 'Connected']) r.on(L.RoomEvent[e], () => say(e))
+  r.on(L.RoomEvent.ConnectionQualityChanged, (q, p) => say('quality', { q, who: p.isLocal ? 'me' : 'other' }))
+  r.on(L.RoomEvent.TrackSubscribed, (t) => { say('subscribed', { kind: t.kind }); if (t.kind === 'video') { const v = t.attach(); v.muted = true; v.style.width = '640px'; document.body.append(v) } else document.body.append(t.attach()) })
+  r.on(L.RoomEvent.Disconnected, (reason) => { say('Disconnected', { reason }); if (room === r && !FINAL.has(reason)) rejoin(url) })
+  await r.connect(url, await window.mint())
+  await r.localParticipant.setMicrophoneEnabled(true)
+  await r.localParticipant.setCameraEnabled(true)
+}
+let rejoining = false
+async function rejoin(url) {
+  if (rejoining) return
+  rejoining = true
+  say('rejoin-start')
+  const until = Date.now() + 90000
+  while (Date.now() < until) {
+    try { await open(url); if (room.state === 'connected') { say('rejoin-done'); rejoining = false; return } } catch (e) { say('rejoin-failed', { msg: String(e).slice(0, 120) }) }
+    await new Promise((r) => setTimeout(r, 2000))
+  }
+  say('connection-lost'); rejoining = false
+}
+// Every 100 ms: packets received so far on the other side's sound and
+// picture (their growth is media flowing), and the room's state.
+async function tick() {
+  let a = 0, v = 0, lost = 0, jitter = 0
+  if (room) for (const p of room.remoteParticipants.values()) for (const pub of p.trackPublications.values()) {
+    const rc = pub.track && pub.track.receiver
+    if (!rc) continue
+    try { (await rc.getStats()).forEach((s) => { if (s.type === 'inbound-rtp') { if (s.kind === 'audio') { a += s.packetsReceived; lost += s.packetsLost; jitter = s.jitter } else v += s.packetsReceived } }) } catch {}
+  }
+  log.push({ t: Date.now(), a, v, lost, jitter, st: room ? room.state : 'none' })
+}
+window.start = async (url) => { setInterval(tick, 100); try { await open(url); say('first-connected') } catch (e) { say('connect-failed', { msg: String(e) }) } }
+</script>

@@ -237,6 +237,8 @@ func (s *Service) liveCalls(ctx context.Context, q *store.Queries, uid int64) (m
 //     by itself) before hanging up.
 //   - LiveKit noticing someone gone (closed tab, lost network: the
 //     participant_left webhook): out of the call; over if nobody is left.
+//     Not when LiveKit still has them (stillIn): they joined from another
+//     device, and the call goes on there.
 //   - Declined in a direct chat before anyone answered: over.
 //   - LiveKit closing the room (room_finished): over.
 //   - The sweep each minute (SweepCalls): a call LiveKit has nobody in
@@ -403,6 +405,9 @@ func (s *Service) CallHook(ctx context.Context, auth string, body []byte) error 
 		if h.Event == "participant_joined" {
 			row, err = q.TalkCallJoined(ctx, store.TalkCallJoinedParams{ID: call, UserID: uid})
 		} else {
+			if s.stillIn(ctx, call, uid) {
+				return nil
+			}
 			row, err = q.TalkCallLeft(ctx, store.TalkCallLeftParams{ID: call, UserID: uid, HungUp: false})
 		}
 	case "room_finished":
@@ -433,6 +438,17 @@ func (s *Service) CallHook(ctx context.Context, auth string, body []byte) error 
 		}
 	}
 	return nil
+}
+
+// stillIn says LiveKit has the person in the call's room though it just
+// said they left. That is someone joining from a second device: LiveKit
+// lets one connection per person into a room, so it puts the first
+// device out and reports that as a leave, after which the call would
+// lose the person who is in it (and be over, when nobody else was).
+// LiveKit not answering is taken as gone: a real leave is never lost.
+func (s *Service) stillIn(ctx context.Context, call, uid int64) bool {
+	in, err := s.d.LiveKit.participants(ctx, call)
+	return err == nil && slices.Contains(in, uid)
 }
 
 // leftRoom is called after uid was taken out of a room: out of its call
