@@ -23,9 +23,17 @@ export type PdfOutlineEntry = { title: string; dest: unknown; children?: PdfOutl
 type Raw = { title: string; dest: unknown; items?: Raw[] }
 const entries = (items: Raw[]): PdfOutlineEntry[] => items.map((o) => ({ title: o.title, dest: o.dest, children: o.items?.length ? entries(o.items) : undefined }))
 
-// readOutline is the document's outline as entries; empty when it has none.
+// readOutline is the document's outline as entries; empty when it has
+// none, or when the document cannot say (closed meanwhile: a newer
+// version replaced it; pdf.js then throws at the call itself, before
+// there is a promise to catch from).
 export async function readOutline(doc: PdfDoc): Promise<PdfOutlineEntry[]> {
-  const o = await doc.getOutline().catch(() => null)
+  let o: unknown[] | null = null
+  try {
+    o = await doc.getOutline()
+  } catch {
+    // No outline to show.
+  }
   return o?.length ? entries(o as Raw[]) : []
 }
 

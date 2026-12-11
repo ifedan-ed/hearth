@@ -383,6 +383,13 @@ const smallBook = 50
 // fixed number (4,500 small pages took 2.6 s on a 32-core machine).
 var ScanTime = 3 * time.Second
 
+// scanning says whether the read of a book's unindexed pages goes on
+// after the page just read: to the end of a book of at most smallBook
+// pages, else until stop.
+func scanning(total int, now, stop time.Time) bool {
+	return total <= smallBook || now.Before(stop)
+}
+
 // findPDF searches a PDF for the words: the pages the content index holds
 // (their text from the index, searched in memory, kept per version) and
 // the pages it does not, read from the file (all of a short book, a few
@@ -418,7 +425,7 @@ func (m module) findPDF(ctx context.Context, c *tool.Call, b book, q string, lim
 		stop := time.Now().Add(ScanTime)
 		_, err := m.PDF.PDFEachPage(ctx, src, from, total, func(_ int, text string) bool {
 			texts = append(texts, text)
-			return total <= smallBook || time.Now().Before(stop)
+			return scanning(total, time.Now(), stop)
 		})
 		if err != nil {
 			return tool.Result{}, err

@@ -21,7 +21,8 @@ import (
 // are faster, and the pictures are stored with the result as references
 // only. A later turn names them in words. A model that does not see
 // pictures gets the text alone and nothing is drawn; someone else gets
-// nothing.
+// nothing, and neither does the Copilot once the person keeps it out of
+// their files, though the pages' pictures are kept by then.
 func TestCopilotBookPictures(t *testing.T) {
 	e := newCopilotEnv(t)
 	ctx := context.Background()
@@ -110,5 +111,20 @@ func TestCopilotBookPictures(t *testing.T) {
 	must(t, eve.do("PUT", "/api/v1/me/copilot", map[string]string{"model": "standin-large"}), 200)
 	if _, got := e.toolTurn(eve, 0, "read_pages", read); strings.Contains(got, "Picture 1") {
 		t.Fatalf("eve: %s", got)
+	}
+
+	// Files off: the pages and their kept pictures are not read, in a new
+	// chat or in the one that read them before, and no picture is sent.
+	uses(t, dan, map[string]any{"files": false, "model": "standin-large"})
+	e.refusedFor(dan, "read_pages", read, filesKept, "Picture 1", "river delta")
+	// (That chat's results so far name each picture twice: two reads.)
+	if _, got := e.toolTurn(dan, chat, "read_pages", read); !strings.Contains(got, filesKept) || strings.Count(got, "(Picture 1 on page 6") != 2 {
+		t.Fatalf("files off, the chat that read the book before:\n%s", got)
+	}
+	reqs = e.llm.Requests()
+	for _, m := range reqs[len(reqs)-1].Messages {
+		if len(m.Pictures()) > 0 {
+			t.Fatal("a page's picture was sent with Files off")
+		}
 	}
 }

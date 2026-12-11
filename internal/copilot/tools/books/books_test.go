@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"hearth/internal/booktext"
 	"hearth/internal/preview"
@@ -106,5 +107,22 @@ func TestChaptersInOneSection(t *testing.T) {
 	}
 	if _, ok := under(es, st, 4, 5); ok {
 		t.Fatal("a section without entries")
+	}
+}
+
+// TestScanning: a short book's unindexed pages are read to the end
+// however long that takes; a longer one's until the search's time is up,
+// and then no further.
+func TestScanning(t *testing.T) {
+	stop := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	before, after := stop.Add(-time.Millisecond), stop.Add(time.Millisecond)
+	if !scanning(smallBook, after, stop) || !scanning(1, after, stop) {
+		t.Fatal("a short book's read stopped for the time")
+	}
+	if !scanning(smallBook+1, before, stop) || !scanning(4500, before, stop) {
+		t.Fatal("a long book's read stopped with time left")
+	}
+	if scanning(smallBook+1, stop, stop) || scanning(4500, after, stop) {
+		t.Fatal("a long book's read went on past its time")
 	}
 }
