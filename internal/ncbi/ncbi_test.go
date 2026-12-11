@@ -328,6 +328,42 @@ func (m *memCache) Set(_ context.Context, k string, v []byte, _ time.Duration) {
 	m.keys = append(m.keys, k)
 }
 
+// TestSpellFailureNotKept: ESpell answers its own failure with 200 and an
+// ERROR element (NCBI, 2026-12-10). That is an error, not "no
+// correction", and it is not cached: once the speller is back, the same
+// terms are asked again and corrected.
+func TestSpellFailureNotKept(t *testing.T) {
+	f, c := newFake(t)
+	mc := &memCache{}
+	c.Service.cache = mc
+	var down atomic.Bool
+	down.Store(true)
+	f.hook = func(w http.ResponseWriter, r *http.Request) bool {
+		if !down.Load() || !strings.HasSuffix(r.URL.Path, "/espell.fcgi") {
+			return false
+		}
+		_, _ = w.Write([]byte(`<?xml version="1.0"?>
+<eSpellResult><Database/><Query/><CorrectedQuery/><SpelledQuery/>
+	<ERROR>Couldn&apos;t resolve #PubmedSpellSrv, the address table is empty.</ERROR>
+</eSpellResult>`))
+		return true
+	}
+	if got, err := c.Spell(context.Background(), "rheumatik hart desease childen"); err == nil || got != "" || !strings.Contains(err.Error(), "address table is empty") {
+		t.Fatalf("a failed speller: %q %v", got, err)
+	}
+	down.Store(false)
+	if got, err := c.Spell(context.Background(), "rheumatik hart desease childen"); err != nil || got != "rheumatic heart disease children" {
+		t.Fatalf("the speller back: %q %v", got, err)
+	}
+	if n := len(f.requests()); n != 2 {
+		t.Fatalf("%d requests: the failure was kept", n)
+	}
+	// The good answer is kept.
+	if _, err := c.Spell(context.Background(), "rheumatik hart desease childen"); err != nil || len(f.requests()) != 2 {
+		t.Fatalf("the correction was not kept: %d requests, %v", len(f.requests()), err)
+	}
+}
+
 func TestCacheAndKeyKeptOut(t *testing.T) {
 	f, c := newFake(t)
 	mc := &memCache{}

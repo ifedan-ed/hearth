@@ -10240,6 +10240,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/push/web": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Send notifications to this browser */
+        put: operations["web-push-subscribe"];
+        post?: never;
+        /** Stop notifications to this browser */
+        delete: operations["web-push-unsubscribe"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/push/web/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The key browsers subscribe to notifications with */
+        get: operations["web-push-key"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/reader/library": {
         parameters: {
             query?: never;
@@ -20323,6 +20358,12 @@ export interface components {
             /** Format: date-time */
             readonly updatedAt?: string;
         };
+        KeysStruct: {
+            /** @description The browser's auth secret, base64url */
+            auth: string;
+            /** @description The browser's P-256 public key, base64url */
+            p256dh: string;
+        };
         KeytabKey: {
             /** Format: date-time */
             added?: string;
@@ -27004,6 +27045,18 @@ export interface components {
             kerberosSilent?: boolean;
             mail: boolean;
             signup: boolean;
+        };
+        WebEndpointBody: {
+            endpoint: string;
+        };
+        WebKeyBody: {
+            /** @description The server's VAPID public key (base64url), the applicationServerKey to subscribe with */
+            publicKey: string;
+        };
+        WebSubscriptionBody: {
+            /** @description The push service's address for this browser */
+            endpoint: string;
+            keys: components["schemas"]["KeysStruct"];
         };
         WebTicketInputBody: {
             /** @description Where the web view lands after the exchange, a path of this site (default /) */
@@ -50315,6 +50368,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Report"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "web-push-subscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebSubscriptionBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "web-push-unsubscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebEndpointBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "web-push-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebKeyBody"];
                 };
             };
             /** @description Error */

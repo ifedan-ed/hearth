@@ -16,8 +16,9 @@
 // What is done about it: the failed fetch loads the page again at its
 // address, once, through an answer that tells the browser to forget its
 // cached files for this site (FRESH; internal/web sends Clear-Site-Data
-// with it), so a failure the browser kept is gone too. What still fails
-// is drawn as a message by the shell's Guard, never as an empty page.
+// with it), so a failure the browser kept is gone too. The load waits
+// until the server answers (whenBack). What still fails is drawn as a
+// message by the shell's Guard, never as an empty page.
 //
 // And a page learns that a newer build of the app is deployed, from the
 // build the server names on every API answer (seenBuild), and loads
@@ -72,7 +73,7 @@ export function cleanAddress() {
 // and not without session storage (blocked: nothing could tell a second
 // load from the first).
 // (now and load are the tests' to give.)
-export function reloadOnce(now = Date.now(), load = () => location.replace(marked(true))): boolean {
+export function reloadOnce(now = Date.now(), load: () => void = whenBack): boolean {
   // Leaving: the failure is the leave's, and the page is going anyway.
   if (reloading || leaving) return true
   try {
@@ -84,6 +85,29 @@ export function reloadOnce(now = Date.now(), load = () => location.replace(marke
   reloading = true
   load()
   return true
+}
+
+// whenBack loads the page again once the server answers for its
+// address. Code mostly cannot be fetched because the server cannot be
+// reached (it is restarting, or the network is away), and a load of the
+// page asked for at that moment is lost: Safari stays on the page as it
+// is, with the failed code never asked for again and this module sure a
+// load is under way, so a launcher whose code was fetched ahead in that
+// moment never opened (deploy-pages.spec on the iPhone, 2026-12-10);
+// Chrome leaves the app for its own error page. So the address is asked
+// for first, again after a second and then at up to 15 seconds apart,
+// and the page goes to it when the server answers (anything but a
+// proxy's or its own 5xx). An answer at once is the load of what the
+// person just asked for (a screen opened from the header's search box,
+// which keeps the focus: search-states.spec), so it goes then; once the
+// page has had to wait, never from under a field in use since.
+// (go is the tests' to give; waited is whenBack's own.)
+let wait = 500
+export function whenBack(go = (to: URL) => location.replace(to), waited = false) {
+  const again = () => setTimeout(whenBack, (wait = Math.min(wait * 2, 15_000)), go, true)
+  // (Asked without the mark: the answer with it clears the cache, which
+  // is the load's to do, once.)
+  fetch(location.href, { cache: 'no-store' }).then((r) => (r.status < 500 && !(waited && typing()) ? go(marked(true)) : again()), again)
 }
 
 // MISSING are the engines' words for a module that could not be fetched
@@ -109,8 +133,15 @@ export function isMissingCode(e: unknown): boolean {
 // of its use (the search's, when its box takes the focus), and a load
 // then would take the page from under what is being typed; the screen
 // that needs the code loads the page when it is opened.
+//
+// Only for missing code (the event's payload is the error): the loader
+// also announces whatever the code did with the module in the same
+// expression, since the build folds import(x).then(use) into the
+// loader's own call. A PDF's outline read from a document already
+// closed threw there, and a save in the PDF workspace ended in a load
+// of the page that took its "Saved" (pdf-detect.spec, 2026-12-10).
 export function watchCode() {
-  window.addEventListener('vite:preloadError', () => { if (!typing()) reloadOnce() })
+  window.addEventListener('vite:preloadError', (e) => { if (isMissingCode((e as Event & { payload?: unknown }).payload) && !typing()) reloadOnce() })
   // One handler for the three (the first page's size): about to go, or
   // a press or a key after it.
   const leave = (e: Event) => { leaving = e.type === 'beforeunload' }
@@ -173,6 +204,7 @@ export function takeNavigation(to: string, load = (to: string) => location.assig
 // forTests puts the module back as a page starts with it.
 export function forTests() {
   reloading = false
+  wait = 500
   leaving = false
   newer = false
   holds.clear()

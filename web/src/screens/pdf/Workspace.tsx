@@ -137,7 +137,9 @@ export default function Workspace({ path }: ScreenProps) {
     let live = true
     // (Fetched with the outline's code, not with this screen's: a module
     // this screen imports is named in the first page's preload map.)
-    if (doc) void import('../../ui/outline/pdf').then((m) => m.readOutline(doc)).then((o) => { if (live) setOutline(o) })
+    // Not read from a document replaced while the code came (two saves
+    // in a row: the first one's document is closed by then).
+    if (doc) void import('../../ui/outline/pdf').then((m) => (live ? m.readOutline(doc) : [])).then((o) => { if (live) setOutline(o) }, () => {})
     else setOutline([])
     return () => { live = false }
   }, [doc])

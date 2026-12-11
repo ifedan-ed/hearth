@@ -44,6 +44,41 @@ func (q *Queries) DeletePushDevicesOfSession(ctx context.Context, sessionID stri
 	return err
 }
 
+const deleteWebPushSubscription = `-- name: DeleteWebPushSubscription :execrows
+DELETE FROM web_push_subscriptions WHERE user_id = $1 AND endpoint = $2
+`
+
+type DeleteWebPushSubscriptionParams struct {
+	UserID   int64
+	Endpoint string
+}
+
+func (q *Queries) DeleteWebPushSubscription(ctx context.Context, arg DeleteWebPushSubscriptionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteWebPushSubscription, arg.UserID, arg.Endpoint)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteWebPushSubscriptionByEndpoint = `-- name: DeleteWebPushSubscriptionByEndpoint :exec
+DELETE FROM web_push_subscriptions WHERE endpoint = $1
+`
+
+func (q *Queries) DeleteWebPushSubscriptionByEndpoint(ctx context.Context, endpoint string) error {
+	_, err := q.db.Exec(ctx, deleteWebPushSubscriptionByEndpoint, endpoint)
+	return err
+}
+
+const deleteWebPushSubscriptionsOfSession = `-- name: DeleteWebPushSubscriptionsOfSession :exec
+DELETE FROM web_push_subscriptions WHERE session_id = $1
+`
+
+func (q *Queries) DeleteWebPushSubscriptionsOfSession(ctx context.Context, sessionID string) error {
+	_, err := q.db.Exec(ctx, deleteWebPushSubscriptionsOfSession, sessionID)
+	return err
+}
+
 const listPushDevices = `-- name: ListPushDevices :many
 SELECT id, user_id, session_id, platform, token, apns_environment, created_at, last_used_at, kind FROM push_devices WHERE user_id = $1 AND kind = $2 ORDER BY id
 `
@@ -74,6 +109,39 @@ func (q *Queries) ListPushDevices(ctx context.Context, arg ListPushDevicesParams
 			&i.CreatedAt,
 			&i.LastUsedAt,
 			&i.Kind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWebPushSubscriptions = `-- name: ListWebPushSubscriptions :many
+SELECT id, user_id, session_id, endpoint, p256dh, auth, created_at, last_used_at FROM web_push_subscriptions WHERE user_id = $1 ORDER BY id
+`
+
+func (q *Queries) ListWebPushSubscriptions(ctx context.Context, userID int64) ([]WebPushSubscription, error) {
+	rows, err := q.db.Query(ctx, listWebPushSubscriptions, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WebPushSubscription{}
+	for rows.Next() {
+		var i WebPushSubscription
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.SessionID,
+			&i.Endpoint,
+			&i.P256dh,
+			&i.Auth,
+			&i.CreatedAt,
+			&i.LastUsedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -129,6 +197,15 @@ func (q *Queries) TouchPushDevice(ctx context.Context, id int64) error {
 	return err
 }
 
+const touchWebPushSubscription = `-- name: TouchWebPushSubscription :exec
+UPDATE web_push_subscriptions SET last_used_at = now() WHERE id = $1
+`
+
+func (q *Queries) TouchWebPushSubscription(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, touchWebPushSubscription, id)
+	return err
+}
+
 const upsertPushDevice = `-- name: UpsertPushDevice :one
 INSERT INTO push_devices (user_id, session_id, platform, token, apns_environment, kind)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -172,4 +249,66 @@ func (q *Queries) UpsertPushDevice(ctx context.Context, arg UpsertPushDevicePara
 		&i.Kind,
 	)
 	return i, err
+}
+
+const upsertWebPushSubscription = `-- name: UpsertWebPushSubscription :exec
+INSERT INTO web_push_subscriptions (user_id, session_id, endpoint, p256dh, auth)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, session_id = EXCLUDED.session_id,
+    p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, last_used_at = now()
+`
+
+type UpsertWebPushSubscriptionParams struct {
+	UserID    int64
+	SessionID string
+	Endpoint  string
+	P256dh    string
+	Auth      string
+}
+
+// A browser's subscription, bound to the session that sent it last (the
+// same browser signed in again sends it again under its new session).
+func (q *Queries) UpsertWebPushSubscription(ctx context.Context, arg UpsertWebPushSubscriptionParams) error {
+	_, err := q.db.Exec(ctx, upsertWebPushSubscription,
+		arg.UserID,
+		arg.SessionID,
+		arg.Endpoint,
+		arg.P256dh,
+		arg.Auth,
+	)
+	return err
+}
+
+const webPushSubscriptionByEndpoint = `-- name: WebPushSubscriptionByEndpoint :many
+SELECT id, user_id, session_id, endpoint, p256dh, auth, created_at, last_used_at FROM web_push_subscriptions WHERE endpoint = $1
+`
+
+// Whose a subscription is now (at most one row: endpoint is unique).
+func (q *Queries) WebPushSubscriptionByEndpoint(ctx context.Context, endpoint string) ([]WebPushSubscription, error) {
+	rows, err := q.db.Query(ctx, webPushSubscriptionByEndpoint, endpoint)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WebPushSubscription{}
+	for rows.Next() {
+		var i WebPushSubscription
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.SessionID,
+			&i.Endpoint,
+			&i.P256dh,
+			&i.Auth,
+			&i.CreatedAt,
+			&i.LastUsedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

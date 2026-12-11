@@ -833,6 +833,15 @@ type Push struct {
 	// PUSH_FCM_SERVICE_ACCOUNT_FILE: a Google service account's JSON key
 	// for Firebase Cloud Messaging (Android).
 	FCMServiceAccount string
+	// PUSH_WEB_VAPID_PUBLIC_KEY, PUSH_WEB_VAPID_PRIVATE_KEY (base64url, a
+	// P-256 pair) and PUSH_WEB_VAPID_SUBJECT (a mailto: or https: address
+	// the push services can reach the sender at): browsers' Web Push
+	// (internal/push web.go). All or none.
+	WebPublicKey, WebPrivateKey, WebSubject string
+	// PUSH_WEB_TEST_SERVICE: an http origin the browser tests' stand-in
+	// push service listens on, allowed beside the browsers' own push
+	// services. For tests only.
+	WebTestService string
 }
 
 // Mail is how Hearth sends email (internal/mail): share by mail. All of
@@ -1388,7 +1397,8 @@ func (r *reader) profileSigner() ProfileSigner {
 	return p
 }
 
-// push reads the phone push settings: each platform all or nothing.
+// push reads the push settings: each platform (and browsers) all or
+// nothing.
 func (r *reader) push() Push {
 	var p Push
 	apns := []string{"PUSH_APNS_KEY_FILE", "PUSH_APNS_KEY_ID", "PUSH_APNS_TEAM_ID", "PUSH_APNS_TOPIC"}
@@ -1406,6 +1416,17 @@ func (r *reader) push() Push {
 	}
 	if r.str("PUSH_FCM_SERVICE_ACCOUNT_FILE", "") != "" {
 		p.FCMServiceAccount = r.secretFile("PUSH_FCM_SERVICE_ACCOUNT_FILE")
+	}
+	for _, k := range []string{"PUSH_WEB_VAPID_PUBLIC_KEY", "PUSH_WEB_VAPID_PRIVATE_KEY", "PUSH_WEB_VAPID_SUBJECT"} {
+		if r.str(k, "") != "" {
+			p.WebPublicKey = r.required("PUSH_WEB_VAPID_PUBLIC_KEY")
+			p.WebPrivateKey = r.required("PUSH_WEB_VAPID_PRIVATE_KEY")
+			p.WebSubject = r.required("PUSH_WEB_VAPID_SUBJECT")
+			break
+		}
+	}
+	if p.WebTestService = r.str("PUSH_WEB_TEST_SERVICE", ""); p.WebTestService != "" && p.WebPublicKey == "" {
+		r.fail("PUSH_WEB_TEST_SERVICE needs PUSH_WEB_VAPID_PUBLIC_KEY, PUSH_WEB_VAPID_PRIVATE_KEY and PUSH_WEB_VAPID_SUBJECT")
 	}
 	return p
 }

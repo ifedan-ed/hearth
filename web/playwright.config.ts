@@ -2,6 +2,7 @@
 // hearth built from this checkout (scripts/e2e-server.sh) on throwaway
 // Postgres and Valkey. Screenshots of every screen go to screenshots/.
 import { execFileSync } from 'node:child_process'
+import { generateKeyPairSync } from 'node:crypto'
 import { defineConfig, devices } from '@playwright/test'
 
 const port = Number(process.env.E2E_PORT ?? 18930)
@@ -49,6 +50,15 @@ if (process.env.E2E_PDF_TSA) {
 if (process.env.E2E_CALLS) {
   for (const k of ['E2E_CALLS_PORT', 'E2E_CALLS_TCP_PORT', 'E2E_CALLS_UDP_PORT']) chosen(k, () => String(freePort()))
   chosen('E2E_CALLS_SECRET', () => 'e2e-calls-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2))
+}
+// Browser notifications (web-push.spec.ts): the stand-in push service's
+// port, which the server allows as PUSH_WEB_TEST_SERVICE, and a VAPID key
+// pair made for this run (scripts/e2e-server.sh gives both to the server).
+chosen('E2E_WEBPUSH_PORT', () => String(freePort()))
+if (process.env.TEST_WORKER_INDEX === undefined && !process.env.E2E_WEBPUSH_VAPID) {
+  const jwk = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' })
+  const pub = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x!, 'base64url'), Buffer.from(jwk.y!, 'base64url')]).toString('base64url')
+  process.env.E2E_WEBPUSH_VAPID = `${pub} ${jwk.d}`
 }
 // The throwaway mail server (MAIL_TEST_DOVECOT=1, started by
 // scripts/test.sh --keep) also takes Hearth's own mail: sign-in codes,
@@ -135,7 +145,7 @@ export default defineConfig({
     // And a draft found by a search (mail-draft-search.spec.ts): met in
     // Firefox on 2026-12-10. (The iphone project above has it by its
     // name's end, "search".)
-    { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms|office-addins-close|office-address-change|office-paste|search-states|mail-draft-search)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms|office-addins-close|office-address-change|office-paste|search-states|mail-draft-search|web-push)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
     // Kerberos sign-in in the real browsers (kerberos-real.spec.ts): a
     // real MIT KDC in Docker and Chromium's and Firefox's own Negotiate.
     // Defined only when asked for by name (--project kerberos-real), as on

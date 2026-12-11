@@ -105,7 +105,11 @@ func TestTalkBreakouts(t *testing.T) {
 		open["host"] != true || open["room"].(float64) != 0 || open["endsAt"] == nil {
 		t.Fatalf("opened: %v (%v)", open, counts)
 	}
+	// Told in the background: waited for a moment.
 	for _, r := range []string{main, room(1), room(2)} {
+		for i := 0; i < 50 && !strings.Contains(lk.told(), r+"/hearth.breakouts"); i++ {
+			time.Sleep(20 * time.Millisecond)
+		}
 		if !strings.Contains(lk.told(), r+"/hearth.breakouts") {
 			t.Fatalf("%s not told: %s", r, lk.told())
 		}
