@@ -2,7 +2,7 @@
 // boxes on hover, press and hold on a phone, the keyboard), the row menu, uploads (button, folder, drag and
 // drop), move and copy, rename, delete, and the viewer and details.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
-import { arraySource, SelectBox, SelectionBar, useBarAtFoot, useSelection, type BarAction } from '../../ui/selection'
+import { arraySource, NameLink, SelectBox, SelectionBar, useBarAtFoot, useSelection, type BarAction } from '../../ui/selection'
 import { ApiError } from '../../api/client'
 import { on, onCatchUp } from '../../lib/events'
 import { ago, when } from '../../lib/format'
@@ -427,6 +427,11 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // view and focused (place.ts).
   const closed = (it: Item) => {
     setViewing(null)
+    // Opened from its own address (a link to it, a new tab from a
+    // row's name): the address becomes the folder's, so reloading the
+    // page does not open the file again.
+    const here = pathOf(location.pathname)
+    if (here !== dir && parent(here) === dir) navigate(routeOf(dir), true)
     place.again(it.id)
     void reload()
   }
@@ -795,7 +800,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
               draggable={fine && can(it, P.delete)} onDragStart={(e) => dragStart(e, it)} {...dropTarget(it)}>
               <span className={`ficon sel-slot ${kindOf(it.mime, it.isDir)}`} role="gridcell"><FileIcon item={it} /><SelectBox sel={sel} i={i} label={it.name} /></span>
               <span className="fname" role="gridcell">
-                <button className="link" tabIndex={-1} onClick={(e) => { e.stopPropagation(); open(it) }}>{it.name}</button>
+                <NameLink href={routeOf(it.path)} open={() => open(it)}>{it.name}</NameLink>
                 <ShareMark item={it} />
                 {it.mount && it.owner && <span className="badge">{it.owner}</span>}
                 {it.mount === 'team' && <span className="badge">Team</span>}
@@ -826,7 +831,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
                 draggable={fine && can(it, P.delete)} onDragStart={(e) => dragStart(e, it)} {...dropTarget(it)}>
                 <SelectBox sel={sel} i={i} label={it.name} round />
                 <span className={`thumb ${kindOf(it.mime, it.isDir)}`}><FileIcon item={it} size={36} thumb={256} /></span>
-                <span className="cname-row"><button className="cname link" tabIndex={-1} onClick={(e) => { e.stopPropagation(); open(it) }}>{it.name}</button><ShareMark item={it} /></span>
+                <span className="cname-row"><NameLink className="cname" href={routeOf(it.path)} open={() => open(it)}>{it.name}</NameLink><ShareMark item={it} /></span>
                 <VirusMark item={it} />
               </div>
             ) })}

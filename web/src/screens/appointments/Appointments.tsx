@@ -9,7 +9,7 @@ import { useMemo } from 'react'
 import { api } from '../../api/client'
 import type { ScreenProps } from '../../shell/modules'
 import { useData } from '../../lib/data'
-import { match, navigate } from '../../lib/router'
+import { Link, match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavItem } from '../../ui/layout'
@@ -59,7 +59,7 @@ function Pages() {
           {data.map((p) => (
             <li key={p.id} className="card appt-card" data-surface="card">
               <div className="appt-card-head">
-                <a className="appt-card-title" href={`/appointments/pages/${p.id}`} onClick={(e) => { e.preventDefault(); navigate(`/appointments/pages/${p.id}`) }}>{p.title}</a>
+                <Link className="appt-card-title" href={`/appointments/pages/${p.id}`}>{p.title}</Link>
                 {!p.active ? <Badge>Off</Badge> : !p.calendarId ? <Badge tone="warn">No calendar</Badge> : null}
               </div>
               <p className="muted">{p.rules.durations.map(minutesText).join(', ')} · {hoursText(p.rules)}</p>

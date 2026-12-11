@@ -68,7 +68,7 @@ function watchPage(page: Page) {
 }
 
 async function openFile(page: Page, name: string) {
-  await page.getByRole('button', { name, exact: true }).click()
+  await page.getByRole('link', { name, exact: true }).click()
   const v = page.getByRole('dialog', { name })
   await expect(v.locator('pre')).toBeVisible()
   return v

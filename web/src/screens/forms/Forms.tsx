@@ -11,7 +11,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { ScreenProps } from '../../shell/modules'
 import { useData } from '../../lib/data'
-import { match, navigate } from '../../lib/router'
+import { Link, match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { AppFrame } from '../../ui/layout'
@@ -69,13 +69,13 @@ function Home() {
             const st = stateOf(f)
             return (
               <li key={f.id}>
-                <a className="forms-item" href={formHref(f.id)} onClick={(e) => { e.preventDefault(); navigate(formHref(f.id)) }}>
+                <Link className="forms-item" href={formHref(f.id)}>
                   <span className="forms-icon" aria-hidden><Icon name="forms" /></span>
                   <span className="forms-name">{f.title}</span>
                   <Badge tone={st.tone}>{st.label}</Badge>
                   <span className="forms-meta muted">{count.format(f.answers)} {f.answers === 1 ? 'answer' : 'answers'}</span>
                   <span className="forms-meta forms-when muted">{when.format(new Date(f.modifiedAt))}</span>
-                </a>
+                </Link>
               </li>
             )
           })}

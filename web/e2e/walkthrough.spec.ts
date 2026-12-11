@@ -76,7 +76,7 @@ test('files: sidebar tabs whole, long names inside their row, short breadcrumbs 
   await signIn(page, who, password)
   await signedIn(page)
   await page.goto('/files/all/Projects/Hearth%20roadmap%202027%20planning%20and%20budget')
-  const name = page.getByRole('button', { name: long, exact: true })
+  const name = page.getByRole('link', { name: long, exact: true })
   await expect(name).toBeVisible()
   // The name ends before the row's menu button, inside the window.
   const n = (await name.boundingBox())!

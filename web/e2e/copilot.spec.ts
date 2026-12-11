@@ -300,7 +300,7 @@ test('copilot: the panel beside other apps', async ({ page, baseURL }, info) => 
   await person(page, baseURL!, name)
   await openApp(page, 'Files')
   await page.goto('/files/all/Trip')
-  await expect(page.getByRole('button', { name: 'day1.txt' }).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: 'day1.txt' }).first()).toBeVisible()
   await page.getByRole('button', { name: 'Copilot', exact: true }).click()
   const panel = page.getByRole('complementary', { name: 'Copilot' })
   await expect(panel.getByRole('heading', { name: 'How can I help?' })).toBeVisible()

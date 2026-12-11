@@ -415,11 +415,14 @@ function Notes({ path, me }: { path: string; me: number }) {
                   </span>
                   {/* A grid row holds cells only: the link and the menu
                       button each sit in one (the button stays placed by
-                      the row, the cell around it is static). */}
+                      the row, the cell around it is static). Ctrl or
+                      Cmd-click on the title opens the page in a new tab
+                      (data-name-link: useSelection lets it through);
+                      elsewhere on the row it selects, as in every list. */}
                   <span className="np-cell" role="gridcell">
                     <a href={pageHref(p)} tabIndex={-1} onClick={(e) => { e.preventDefault(); openPage(p) }}
                       aria-current={p.id === pageID ? 'page' : undefined}>
-                      <span className="np-title">{p.title}</span>
+                      <span className="np-title"><span data-name-link="">{p.title}</span></span>
                       <span className="np-snippet">{p.snippet || 'No text'}</span>
                       <span className="np-date">{new Date(p.updated).toLocaleDateString()}</span>
                     </a>

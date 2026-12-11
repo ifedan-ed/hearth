@@ -3,4 +3,4 @@
 // the box and the bar.
 export { arraySource, rangeSource, type ListSource } from './model'
 export { useSelection, touchLast, type SelectionApi, type SelectionOptions } from './useSelection'
-export { SelectBox, SelectMark, SelectionBar, useBarAtFoot, type BarAction } from './parts'
+export { NameLink, SelectBox, SelectMark, SelectionBar, useBarAtFoot, type BarAction } from './parts'

@@ -132,7 +132,7 @@ test('files: the default folder of Notes cannot be deleted or renamed from Files
 
   // rowOf is a folder's row in the list; act opens its menu and picks an
   // item.
-  const rowOf = (folder: string) => page.getByRole('row').filter({ has: page.getByRole('button', { name: folder, exact: true }) })
+  const rowOf = (folder: string) => page.getByRole('row').filter({ has: page.getByRole('link', { name: folder, exact: true }) })
   const act = async (folder: string, item: string) => {
     await page.getByRole('button', { name: `Actions for ${folder}` }).click()
     await page.getByRole('menuitem', { name: item }).click()

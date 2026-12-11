@@ -73,7 +73,7 @@ async function setup(page: Page, baseURL: string, info: Parameters<typeof unique
 }
 
 const open = async (page: Page, name: string) => {
-  await page.getByRole('button', { name, exact: true }).click()
+  await page.getByRole('link', { name, exact: true }).click()
   const v = page.getByRole('dialog', { name })
   await expect(v.locator('.pic-stage')).toHaveAttribute('data-ready', 'true')
   return v
@@ -318,7 +318,7 @@ test('the picture editor', async ({ page, baseURL }, info) => {
     await page.getByRole('dialog', { name: 'Save as copy' }).getByRole('button', { name: 'Save' }).click()
     await expect(page.getByRole('dialog', { name: 'edit (edited).webp' })).toBeVisible({ timeout: 30_000 })
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('button', { name: 'edit (edited).webp', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'edit (edited).webp', exact: true })).toBeVisible()
   } else {
     // A phone saves the crop and the colour as a new version: Save asks,
     // Replace keeps the picture before as a version.
@@ -429,7 +429,7 @@ test('batch actions on a selection', async ({ page, baseURL }, info) => {
   const boot = await (await page.request.get('/api/v1/auth/me')).json()
   test.skip(!boot.pictures, 'no picture engine on this test server')
   for (const n of ['p1.jpg', 'p2.jpg', 'p3.heic']) {
-    await page.getByRole('row').filter({ has: page.getByRole('button', { name: n, exact: true }) }).getByRole('checkbox').dispatchEvent('click')
+    await page.getByRole('row').filter({ has: page.getByRole('link', { name: n, exact: true }) }).getByRole('checkbox').dispatchEvent('click')
   }
   await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Edit pictures' }).click()
   const dlg = page.getByRole('dialog', { name: 'Edit 3 pictures' })
@@ -440,7 +440,7 @@ test('batch actions on a selection', async ({ page, baseURL }, info) => {
   await expect(dlg.getByTestId('batch-count')).toHaveText('3 of 3', { timeout: 60_000 })
   await shot(page, info, 'pictures-21-batch-done')
   await dlg.locator('.actions').getByRole('button', { name: 'Close' }).click()
-  for (const n of ['p1.webp', 'p2.webp', 'p3.webp']) await expect(page.getByRole('button', { name: n, exact: true })).toBeVisible()
+  for (const n of ['p1.webp', 'p2.webp', 'p3.webp']) await expect(page.getByRole('link', { name: n, exact: true })).toBeVisible()
 })
 
 // Resizing a selection: the longest side (a portrait's height, not its
@@ -453,7 +453,7 @@ test('batch resize', async ({ page, baseURL }, info) => {
   const boot = await (await page.request.get('/api/v1/auth/me')).json()
   test.skip(!boot.pictures, 'no picture engine on this test server')
   for (const n of ['wide.jpg', 'tall.jpg']) {
-    await page.getByRole('row').filter({ has: page.getByRole('button', { name: n, exact: true }) }).getByRole('checkbox').dispatchEvent('click')
+    await page.getByRole('row').filter({ has: page.getByRole('link', { name: n, exact: true }) }).getByRole('checkbox').dispatchEvent('click')
   }
   await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Edit pictures' }).click()
   const dlg = page.getByRole('dialog', { name: 'Edit 2 pictures' })
@@ -495,7 +495,7 @@ test('batch frame and picture watermark', async ({ page, baseURL }, info) => {
   await setup(page, baseURL!, info, { 'wide.jpg': await photo(page, 800, 400, 5), 'logo.png': testdata('alpha.png') })
   const boot = await (await page.request.get('/api/v1/auth/me')).json()
   test.skip(!boot.pictures, 'no picture engine on this test server')
-  const select = async (n: string) => page.getByRole('row').filter({ has: page.getByRole('button', { name: n, exact: true }) }).getByRole('checkbox').dispatchEvent('click')
+  const select = async (n: string) => page.getByRole('row').filter({ has: page.getByRole('link', { name: n, exact: true }) }).getByRole('checkbox').dispatchEvent('click')
   await select('wide.jpg')
   await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Edit pictures' }).click()
   let dlg = page.getByRole('dialog', { name: 'Edit 1 picture' })

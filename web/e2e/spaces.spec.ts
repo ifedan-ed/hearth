@@ -187,7 +187,7 @@ test('spaces: menu, home, hub, settings, access, sections, members, contents, se
   const spaces = rp.getByRole('list', { name: 'Spaces' })
   await expect(spaces.getByRole('listitem').filter({ hasText: team.name })).toContainText('Can view')
   await shot(rp, info, 'spaces-11-files-spaces')
-  await spaces.getByRole('button', { name: team.name, exact: true }).click()
+  await spaces.getByRole('link', { name: team.name, exact: true }).click()
   await expect(rp.getByRole('button', { name: 'Actions for Berths.txt' })).toBeVisible()
   const details = await openDetails(rp, 'Berths.txt')
   const who = (await section(details, 'Sharing')).getByRole('list', { name: 'People with access' })

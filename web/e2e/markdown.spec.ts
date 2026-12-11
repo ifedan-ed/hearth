@@ -101,7 +101,7 @@ function watchPage(page: Page) {
 
 async function openFile(page: Page, folder: string, name: string) {
   await page.goto('/files/all/' + folder.split('/').filter(Boolean).map(encodeURIComponent).join('/'))
-  await page.getByRole('button', { name, exact: true }).click()
+  await page.getByRole('link', { name, exact: true }).click()
   const dialog = page.getByRole('dialog', { name })
   await expect(dialog.locator('.md[data-state="done"]')).toBeVisible()
   return dialog
@@ -192,7 +192,7 @@ test('a Markdown file opens formatted, is edited, saved and versioned', async ({
   // engine logs a request a navigation cuts short as a page error ("Fetch
   // API cannot load ... due to access control checks", GitHub run
   // 47572648184), which is the test's doing, not Hearth's.
-  await page.getByRole('button', { name: 'guide.md', exact: true }).click()
+  await page.getByRole('link', { name: 'guide.md', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'guide.md' }).locator('.md[data-state="done"]')).toBeVisible()
   await page.getByRole('button', { name: 'Edit' }).click()
   await page.getByRole('textbox', { name: 'Markdown' }).fill('changed')

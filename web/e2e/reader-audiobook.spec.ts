@@ -74,12 +74,12 @@ test('an .m4b plays, seeks by ranges, skips, changes speed and chapters', async 
   await signIn(page, name, password)
   await signedIn(page)
   await page.goto('/files')
-  await expect(page.getByRole('button', { name: 'lighthouse.m4b', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'lighthouse.m4b', exact: true })).toBeVisible()
   await page.waitForLoadState('networkidle').catch(() => {})
   expect(code, 'no audiobook code before a book is opened').toEqual([])
 
   // Opened from Files: the book's own screen.
-  await page.getByRole('button', { name: 'lighthouse.m4b', exact: true }).click()
+  await page.getByRole('link', { name: 'lighthouse.m4b', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/reader/${id}$`))
   const np = now(page)
   await expect(np.getByRole('heading', { name: 'The Lighthouse' })).toBeVisible()

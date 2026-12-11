@@ -29,6 +29,7 @@
 .np-lead { position: absolute; left: 3px; top: 6px; width: 34px; height: 34px; display: grid; place-items: center; color: var(--muted); z-index: 1; }
 .notes-list > .selbar:not(.foot) { margin: 6px 6px 0; }
 .np-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 4px; }
+.np-title > [data-name-link] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .np-date { font-size: var(--font-size-200); color: var(--muted); }
 .np-snippet { grid-column: 1 / -1; font-size: var(--font-size-300); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notes-pages li.active .np-snippet, .notes-pages li.active .np-date { color: inherit; opacity: .8; }

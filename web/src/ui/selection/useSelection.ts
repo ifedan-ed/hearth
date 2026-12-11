@@ -5,7 +5,9 @@
 //   selected every row shows its box. The box (where the row's icon is)
 //   selects; Ctrl or Cmd-click toggles; Shift-click selects from the
 //   anchor; Ctrl/Cmd+A selects all; Escape clears. A plain click still
-//   opens the row.
+//   opens the row. Ctrl or Cmd-click on the row's name, when that name is
+//   a link to the item's own address (marked data-name-link), is the
+//   browser's own: the item opens in a new tab, as any link does.
 // - On a touch screen, press and hold (500 ms, 10 px of play) starts
 //   selecting, with a short vibration where the browser has one; taps
 //   then add and remove rows; Done, Escape or Back leaves.
@@ -174,6 +176,10 @@ export function useSelection<K>(opts: SelectionOptions<K>) {
     // The box handles its own click.
     if ((e.target as Element).closest('.sel-box')) return
     const s = stateRef.current
+    // Ctrl or Cmd on the name's link: the browser opens the address in a
+    // new tab (nothing prevented); the row's own click must not open it
+    // here as well, and the selection stays as it was.
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.target as Element).closest('[data-name-link]')?.closest('a[href]')) { e.stopPropagation(); return }
     if (e.shiftKey) { stop(); return extendTo(row.i) }
     if (e.ctrlKey || e.metaKey) { stop(); return toggle(row.i) }
     if (live.current.pick || s.explicit || (M.selecting(s) && lastPointer === 'touch')) { stop(); return toggle(row.i) }

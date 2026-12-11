@@ -36,7 +36,7 @@ const repo = (path: string) => fileURLToPath(new URL('../../' + path, import.met
 const CHUNK = /\/assets\/Compress-[\w-]+\.js$/
 const FAILED = 'This page could not be shown'
 
-const row = (page: Page, name: string) => page.locator('.files-main [role="row"]').filter({ has: page.getByRole('button', { name, exact: true }) })
+const row = (page: Page, name: string) => page.locator('.files-main [role="row"]').filter({ has: page.getByRole('link', { name, exact: true }) })
 
 async function compress(page: Page, name: string) {
   await page.getByRole('button', { name: `Actions for ${name}` }).click()

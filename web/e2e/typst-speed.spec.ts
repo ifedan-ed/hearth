@@ -40,7 +40,7 @@ async function openTimed(page: Page, name: string): Promise<number> {
     })
     addEventListener('click', () => { w.__tyStart = performance.now() }, { capture: true, once: true })
   })
-  await page.getByRole('button', { name, exact: true }).click()
+  await page.getByRole('link', { name, exact: true }).click()
   return page.evaluate(async () => {
     const w = window as unknown as { __tyStart: number; __tyDone: Promise<number> }
     return (await w.__tyDone) - w.__tyStart

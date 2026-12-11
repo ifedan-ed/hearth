@@ -67,15 +67,17 @@ export function SharedView({ tab, guest = false }: { tab: SharedTab; guest?: boo
 // when, and the row's buttons.
 // stack: the row's action is a labelled button (Add to My files), which
 // on a phone goes under the text instead of squeezing it (files.css).
-// id marks the row for the tab's place (place.ts).
-function Row({ id, name, isDir, mime, sub, at, onOpen, stack, children }: {
-  id: number; name: string; isDir: boolean; mime: string; sub: string; at: string; onOpen?: () => void; stack?: boolean; children?: React.ReactNode
+// id marks the row for the tab's place (place.ts). href: where the
+// item opens, its name a link there (a new tab opens it too); onOpen
+// runs before a plain click goes there.
+function Row({ id, name, isDir, mime, sub, at, href, onOpen, stack, children }: {
+  id: number; name: string; isDir: boolean; mime: string; sub: string; at: string; href?: string; onOpen?: () => void; stack?: boolean; children?: React.ReactNode
 }) {
   return (
     <li className={stack ? 'shared-row shared-row-stack' : 'shared-row'} data-place={id}>
       <span className={`ficon ${kindOf(mime, isDir)}`}><Icon name={iconOf(mime, isDir)} /></span>
       <span className="shared-text">
-        {onOpen ? <button className="link shared-name" onClick={onOpen}>{name}</button> : <span className="shared-name">{name}</span>}
+        {href ? <Link className="shared-name" href={href} onClick={onOpen}>{name}</Link> : <span className="shared-name">{name}</span>}
         <span className="shared-sub">{sub}</span>
       </span>
       <span className="shared-when" title={when(at)}>{ago(at)}</span>
@@ -92,9 +94,10 @@ function useTabPlace(ids: number[] | null) {
   return usePlace({ list: 'view:' + location.pathname, sig, ready: ids !== null, version: ids })
 }
 
-// openAt opens a share where it is: in one's files, or (not added) at its
-// own place under SHARED, which opens without adding it.
-const openAt = (p: string, s: Incoming) => navigate(s.isDir ? routeOf(p) : `${routeOf(parent(p))}?details=${s.fileId}`)
+// hrefAt is where a share opens: a folder itself, a file's details in
+// its folder; in one's files, or (not added) at its own place under
+// SHARED, which opens without adding it.
+const hrefAt = (p: string, s: { isDir: boolean; fileId: number }) => (s.isDir ? routeOf(p) : `${routeOf(parent(p))}?details=${s.fileId}`)
 
 // WithYou lists what reaches one. Something not in one's files (removed
 // from them, or waiting because one adds shares by hand: Settings, Files)
@@ -123,7 +126,7 @@ function WithYou() {
         {list.map((s) => (
           <Row key={s.shareId} id={s.shareId} name={s.name} isDir={s.isDir} mime={s.mime} at={s.sharedAt}
             sub={`${s.ownerName} · ${roleName[s.role]}`} stack={!s.path}
-            onOpen={s.path || s.open ? () => { tabPlace.leave(s.shareId); openAt(s.path || s.open!, s) } : undefined}>
+            href={s.path || s.open ? hrefAt(s.path || s.open!, s) : undefined} onOpen={() => tabPlace.leave(s.shareId)}>
             {!s.path && <Button icon="plus" busy={place.busy} onClick={() => void place.run(s)}>Add to My files</Button>}
           </Row>
         ))}
@@ -150,11 +153,6 @@ function ByYou({ links }: { links: boolean }) {
   if (error) return <ErrorText error={error} />
   if (!list) return <Loading />
   if (!list.length) return <Empty icon={links ? 'link' : 'people'} text={links ? 'No links' : 'Nothing shared by you'} />
-  const open = (s: Share) => {
-    if (!s.path) return
-    tabPlace.leave(s.id)
-    navigate(s.isDir ? routeOf(s.path) : `${routeOf(parent(s.path))}?details=${s.fileId}`)
-  }
   const subOf = (s: Share) => {
     const parts = [s.type === 'link' ? (s.label || 'Link') : s.type === 'email' ? `Mail to ${s.withName}` : s.withName, roleName[roleOf(s)]]
     if (links) parts.push(s.downloadLimit ? `${s.downloadCount} of ${s.downloadLimit} downloads` : `${s.downloadCount} downloads`)
@@ -166,7 +164,7 @@ function ByYou({ links }: { links: boolean }) {
       <ErrorText error={remove.error} />
       <ul className="shared-list" aria-label={links ? 'Links' : 'Shared by you'}>
         {list.map((s) => (
-          <Row key={s.id} id={s.id} name={s.name} isDir={s.isDir} mime="" at={s.createdAt} sub={subOf(s)} onOpen={s.path ? () => open(s) : undefined}>
+          <Row key={s.id} id={s.id} name={s.name} isDir={s.isDir} mime="" at={s.createdAt} sub={subOf(s)} href={s.path ? hrefAt(s.path, s) : undefined} onOpen={() => tabPlace.leave(s.id)}>
             {s.url && <IconButton icon="copy" label={`Copy link to ${s.name}`} onClick={() => {
               void navigator.clipboard?.writeText(s.url!).then(() => toast('Link copied'), () => {})
             }} />}

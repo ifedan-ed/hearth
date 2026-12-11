@@ -136,7 +136,7 @@ export default defineConfig({
     // (E2E_WEBKIT's desktop-webkit below takes its place, as a project of
     // the same name: both ran each of these specs twice.)
     ...(process.env.E2E_WEBKIT ? [] : [
-      { name: 'desktop-webkit', testMatch: /(files-return|pdf-textedit(-draw)?|pdf-book|signin-designs|signin-self|signin-code|kerberos|office-addins-close|office-address-change|signing-mails|mail-designs|textfile|talk-delete|office-paste)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+      { name: 'desktop-webkit', testMatch: /(files-return|files-links|pdf-textedit(-draw)?|pdf-book|signin-designs|signin-self|signin-code|kerberos|office-addins-close|office-address-change|signing-mails|mail-designs|textfile|talk-delete|office-paste)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
     ]),
     // The PDF Edit mode's clicks in Firefox too (Maintainer edits there):
     // pointer and focus events come in another order than in Chromium.
@@ -144,8 +144,9 @@ export default defineConfig({
     // went blank on 2026-12-06 was Firefox's.
     // And a draft found by a search (mail-draft-search.spec.ts): met in
     // Firefox on 2026-12-10. (The iphone project above has it by its
-    // name's end, "search".)
-    { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms|office-addins-close|office-address-change|office-paste|search-states|mail-draft-search|web-push)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    // name's end, "search".) And names as links (files-links.spec.ts):
+    // Ctrl-click and the middle button are each engine's own.
+    { name: 'desktop-firefox', testMatch: /(files-links|pdf-edit|pdf-textedit|pdf-forms|office-addins-close|office-address-change|office-paste|search-states|mail-draft-search|web-push)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
     // Kerberos sign-in in the real browsers (kerberos-real.spec.ts): a
     // real MIT KDC in Docker and Chromium's and Firefox's own Negotiate.
     // Defined only when asked for by name (--project kerberos-real), as on

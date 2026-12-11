@@ -51,7 +51,7 @@ async function person(baseURL: string, info: TestInfo, base: string) {
 }
 
 // row is a file's row in the Files list.
-const row = (page: Page, name: string) => page.getByRole('row').filter({ has: page.getByRole('button', { name, exact: true }) })
+const row = (page: Page, name: string) => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) })
 
 const port = Number(process.env.E2E_CLAMD_PORT ?? 0)
 const control = Number(process.env.E2E_CLAMD_CONTROL_PORT ?? 0)
@@ -150,7 +150,7 @@ test('a file is everyone\'s at once, its check run or not', async ({ browser, pa
   await page.goto('/files/all/Plans')
   await expect(row(page, 'agenda.txt')).toBeVisible()
   await expect(row(page, 'agenda.txt').locator('.badge-warn')).toHaveCount(0)
-  await row(page, 'agenda.txt').getByRole('button', { name: 'agenda.txt', exact: true }).click()
+  await row(page, 'agenda.txt').getByRole('link', { name: 'agenda.txt', exact: true }).click()
   await expect(page.getByText(body)).toBeVisible()
   await shot(page, info, 'scan-1-other-opens-at-once')
   const visitor = await browser.newPage({ viewport: page.viewportSize()! })

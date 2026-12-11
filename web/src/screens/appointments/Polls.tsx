@@ -3,7 +3,7 @@
 // that turns a time into an event inviting everyone.
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useData } from '../../lib/data'
-import { navigate } from '../../lib/router'
+import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { ask, Badge, Button, Copy, Empty, ErrorText, Field, IconButton, Loading, Page, toast } from '../../ui/ui'
@@ -26,12 +26,12 @@ export function PollList({ zone }: { zone: string }) {
         <ul className="list">
           {data.map((p) => (
             <li key={p.id}>
-              <a className="list-main" href={`/appointments/polls/${p.id}`} onClick={(e) => { e.preventDefault(); navigate(`/appointments/polls/${p.id}`) }}>
+              <Link className="list-main" href={`/appointments/polls/${p.id}`}>
                 <span className="list-text">
                   <span className="list-title">{p.title}</span>
                   <span className="muted">{p.votes === 1 ? '1 answer' : `${p.votes} answers`} · {fmt(p.created, zone, { day: 'numeric', month: 'short' })}</span>
                 </span>
-              </a>
+              </Link>
               {p.closed && <Badge tone="ok">Scheduled</Badge>}
             </li>
           ))}

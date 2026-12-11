@@ -88,7 +88,7 @@ test.beforeEach(async ({ page }) => {
 
 async function openFile(page: Page, folder: string, name: string) {
   await page.goto('/files/all/' + folder.split('/').filter(Boolean).map(encodeURIComponent).join('/'))
-  await page.getByRole('button', { name, exact: true }).click()
+  await page.getByRole('link', { name, exact: true }).click()
   const dialog = page.getByRole('dialog', { name })
   await pagesDrawn(dialog.page(), 1)
   return dialog
@@ -275,7 +275,7 @@ test('packages from Typst Universe, through Hearth', async ({ page, baseURL }, i
   await shot(page, info, 'typst-pkg-01-preview')
   expect((await a.pdf(id)).subarray(0, 5).toString()).toBe('%PDF-')
   await v.getByRole('button', { name: 'Close' }).click()
-  await page.getByRole('button', { name: 'bad.typ', exact: true }).click()
+  await page.getByRole('link', { name: 'bad.typ', exact: true }).click()
   await expect(page.locator('.ty-problems')).toContainText('@preview/greet:9.9.9')
   await shot(page, info, 'typst-pkg-02-missing')
   expect(elsewhere).toEqual([])
@@ -400,7 +400,7 @@ test('a document uses its folder and nothing outside it', async ({ page, baseURL
   await v.getByRole('button', { name: 'Close' }).click()
 
   await page.goto('/files/all/Paper')
-  await page.getByRole('button', { name: 'evil.typ', exact: true }).click()
+  await page.getByRole('link', { name: 'evil.typ', exact: true }).click()
   const e = page.getByRole('dialog', { name: 'evil.typ' })
   await expect(e.locator('.ty-problems')).toBeVisible({ timeout: 60_000 })
   await shot(page, info, 'typst-07-hostile')
@@ -554,7 +554,7 @@ test('Markdown export: before and after', async ({ page, baseURL, browserName },
   await signIn(page, a.name, password)
   await signedIn(page)
   await page.goto('/files/all/Notes')
-  await page.getByRole('button', { name: 'guide.md', exact: true }).click()
+  await page.getByRole('link', { name: 'guide.md', exact: true }).click()
   await expect(page.locator('.md[data-state="done"]')).toBeVisible()
   mkdirSync(info.outputDir, { recursive: true })
   const dir = mkdtempSync(join(info.outputDir, 'md-'))

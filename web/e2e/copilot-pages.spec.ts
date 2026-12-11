@@ -152,7 +152,7 @@ test('copilot: an interactive page, an HTML file and a chart from a table', asyn
   // Files shows an HTML file working, sandboxed, and its source. No
   // folder was named for it, so it is in the Copilot folder.
   await page.goto('/files/all/Copilot')
-  await page.getByRole('button', { name: 'Quiz.html', exact: true }).click()
+  await page.getByRole('link', { name: 'Quiz.html', exact: true }).click()
   const viewer = page.getByRole('dialog', { name: 'Quiz.html' })
   const inFiles = page.frameLocator('.viewer-page')
   await inFiles.getByRole('button', { name: 'Lyon' }).click()
@@ -167,7 +167,7 @@ test('copilot: an interactive page, an HTML file and a chart from a table', asyn
   // A page that tries to read the session and reach the API, from
   // anywhere: inside the frame it finds neither.
   await page.goto('/files/all')
-  await page.getByRole('button', { name: 'Sneaky.html', exact: true }).click()
+  await page.getByRole('link', { name: 'Sneaky.html', exact: true }).click()
   const sneakyFrame = page.frameLocator('.viewer-page')
   await sneakyFrame.getByRole('button', { name: 'Check' }).click()
   await expect(sneakyFrame.locator('#out')).toHaveText('cookie blocked, network blocked')

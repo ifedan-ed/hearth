@@ -18,6 +18,7 @@ import { NavToggle } from '../../ui/layout'
 import { ask, Button, Dialog, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { can, filesApi, P, type Item } from './fapi'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
+import { NameLink } from '../../ui/selection'
 import { NameDialog } from './parts'
 import { crumbs, kindOf, routeOf, size } from './paths'
 import { uploadFile } from './upload'
@@ -188,7 +189,10 @@ function Opened({ dir, folder, items, reload, me }: { dir: string; folder: Item;
                 onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) open(row) }}>
                 <span className={`ficon ${kindOf(row.entry?.mime ?? '', row.item.isDir)}`}><Icon name={row.item.isDir ? 'folder' : 'file'} /></span>
                 <span className="fname">
-                  <button className="link" tabIndex={-1} onClick={(e) => { e.stopPropagation(); open(row) }}>{row.entry?.name ?? 'Unreadable item'}</button>
+                  {/* A folder has an address of its own, so its name is a link (a new
+                      tab opens it); a file is opened here, on the device, and has none. */}
+                  {row.item.isDir && row.entry ? <NameLink href={routeOf(row.item.path)} open={() => open(row)}>{row.entry.name}</NameLink>
+                    : <button className="link" tabIndex={-1} onClick={(e) => { e.stopPropagation(); open(row) }}>{row.entry?.name ?? 'Unreadable item'}</button>}
                   <span className="sub">{row.item.isDir ? ago(row.item.mtime) : `${size(row.entry?.size ?? row.item.size)} · ${ago(row.item.mtime)}`}</span>
                 </span>
                 <span className="fmeta c-size">{row.item.isDir ? '' : size(row.entry?.size ?? row.item.size)}</span>

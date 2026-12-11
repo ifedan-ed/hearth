@@ -444,7 +444,7 @@ test('files: lists, menus, sidebar, viewers', async ({ page, baseURL }, info) =>
   const w = new Walk(page, info)
   await start(page, baseURL!, info)
   await page.goto('/files')
-  await expect(page.getByRole('button', { name: 'Documents', exact: true }).first()).toBeVisible()
+  await expect(page.getByRole('grid', { name: 'Files' }).getByRole('link', { name: 'Documents', exact: true })).toBeVisible()
   await w.step('files')
   await w.part('files nav', async () => { await openNav(page); await w.step('files-nav'); await closeNav(page) })
   await w.part('new menu', async () => {
@@ -465,7 +465,7 @@ test('files: lists, menus, sidebar, viewers', async ({ page, baseURL }, info) =>
   })
   await w.part('documents', async () => {
     await page.goto('/files/all/Documents')
-    await expect(page.getByRole('button', { name: 'notes.txt', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'notes.txt', exact: true })).toBeVisible()
     await w.step('files-documents')
   })
   await w.part('details sidebar', async () => {
@@ -502,7 +502,7 @@ test('files: lists, menus, sidebar, viewers', async ({ page, baseURL }, info) =>
     await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Done' }).click()
   })
   await w.part('text viewer', async () => {
-    await page.getByRole('button', { name: 'notes.txt', exact: true }).click()
+    await page.getByRole('link', { name: 'notes.txt', exact: true }).click()
     await page.waitForTimeout(800)
     await w.step('files-view-text')
     await page.getByRole('button', { name: 'Edit' }).click()
@@ -512,7 +512,7 @@ test('files: lists, menus, sidebar, viewers', async ({ page, baseURL }, info) =>
     await page.keyboard.press('Escape')
   })
   await w.part('markdown', async () => {
-    await page.getByRole('button', { name: 'Readme.md', exact: true }).click()
+    await page.getByRole('link', { name: 'Readme.md', exact: true }).click()
     await fits(w, 'files-markdown', page.locator('.md-doc, .md-stage').first())
     await w.step('files-markdown')
     await page.getByRole('button', { name: 'Edit' }).click()
@@ -522,7 +522,7 @@ test('files: lists, menus, sidebar, viewers', async ({ page, baseURL }, info) =>
     await page.goto('/files/all/Documents')
   })
   await w.part('typst', async () => {
-    await page.getByRole('button', { name: 'Letter.typ', exact: true }).click()
+    await page.getByRole('link', { name: 'Letter.typ', exact: true }).click()
     await fits(w, 'files-typst', page.locator('.ty-page').first())
     await w.step('files-typst')
     await page.getByRole('button', { name: 'Edit' }).click()
@@ -533,7 +533,7 @@ test('files: lists, menus, sidebar, viewers', async ({ page, baseURL }, info) =>
     await page.goto('/files/all/Documents')
   })
   await w.part('pdf viewer', async () => {
-    await page.getByRole('button', { name: 'Report.pdf', exact: true }).click()
+    await page.getByRole('link', { name: 'Report.pdf', exact: true }).click()
     await page.waitForTimeout(1500)
     await fits(w, 'files-pdf', page.locator('canvas').first())
     await w.step('files-view-pdf')
@@ -541,7 +541,7 @@ test('files: lists, menus, sidebar, viewers', async ({ page, baseURL }, info) =>
     await page.goto('/files/all/Documents')
   })
   await w.part('csv viewer', async () => {
-    await page.getByRole('button', { name: 'budget.csv', exact: true }).click()
+    await page.getByRole('link', { name: 'budget.csv', exact: true }).click()
     await page.waitForTimeout(800)
     await w.step('files-view-csv')
     await page.keyboard.press('Escape')
@@ -549,7 +549,7 @@ test('files: lists, menus, sidebar, viewers', async ({ page, baseURL }, info) =>
   })
   await w.part('photos', async () => {
     await page.goto('/files/all/Photos')
-    await page.getByRole('button', { name: 'sunset.png', exact: true }).first().click()
+    await page.getByRole('link', { name: 'sunset.png', exact: true }).first().click()
     await page.waitForTimeout(1000)
     await fits(w, 'files-picture', page.locator('.viewer img').first())
     await w.step('files-view-picture')
@@ -570,7 +570,7 @@ test('files: lists, menus, sidebar, viewers', async ({ page, baseURL }, info) =>
   })
   await w.part('picture editor', async () => {
     await page.goto('/files/all/Photos')
-    await page.getByRole('button', { name: 'sunset.png', exact: true }).first().click()
+    await page.getByRole('link', { name: 'sunset.png', exact: true }).first().click()
     // The editor needs the picture engine (scripts/build-image-engine.sh);
     // without it the viewer has no Edit button.
     const edit = page.getByRole('button', { name: 'Edit', exact: true })

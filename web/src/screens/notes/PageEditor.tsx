@@ -16,7 +16,7 @@ import * as Y from 'yjs'
 import { ApiError } from '../../api/client'
 import { on } from '../../lib/events'
 import { openMailto } from '../../lib/mailtoLinks'
-import { navigate } from '../../lib/router'
+import { Link, navigate } from '../../lib/router'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { NavToggle } from '../../ui/layout'
 import { Icon, type IconName } from '../../ui/icons'
@@ -441,7 +441,7 @@ function Backlinks({ refs }: { refs: PageRef[] }) {
     <section className="note-backlinks" aria-label="Linked from">
       <h2><Icon name="backlink" size={18} /> Linked from</h2>
       <ul>
-        {refs.map((r) => <li key={r.id}><a href={`/notes/p/${r.id}`} onClick={(e) => { e.preventDefault(); navigate(`/notes/p/${r.id}`) }}>{r.title}</a> <span className="muted">{r.notebook} › {r.section}</span></li>)}
+        {refs.map((r) => <li key={r.id}><Link href={`/notes/p/${r.id}`}>{r.title}</Link> <span className="muted">{r.notebook} › {r.section}</span></li>)}
       </ul>
     </section>
   )
