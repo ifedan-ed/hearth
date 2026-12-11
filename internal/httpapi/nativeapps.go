@@ -73,13 +73,19 @@ func (s *Server) NativeApps(next http.Handler) http.Handler {
 			return
 		}
 		w.Header().Set(nativeapp.APIHeader, version)
-		if a, ok := nativeapp.ParseApp(r.Header.Get(nativeapp.AppHeader)); ok && s.cfg.NativeMinBuilds.TooOld(a) &&
+		a, ok := nativeapp.ParseApp(r.Header.Get(nativeapp.AppHeader))
+		if ok && s.cfg.NativeMinBuilds.TooOld(a) &&
 			!(r.Method == http.MethodGet && r.URL.Path == nativeInfoPath) && !updatePath(r.URL.Path) {
 			e := toAPI(r.Context(), s.log, errUpdateRequired(a, s.cfg.NativeMinBuilds.Min(a.Platform))).(*apiError)
 			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(e.Status)
 			_ = json.NewEncoder(w).Encode(e)
 			return
+		}
+		// The app, for answers shaped to what its build can show
+		// (nativeapp.AppOf).
+		if ok {
+			r = r.WithContext(nativeapp.WithApp(r.Context(), a))
 		}
 		next.ServeHTTP(w, r)
 	})

@@ -6,12 +6,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"hearth/internal/nativeapp"
 	"hearth/internal/notes"
 	notesdoc "hearth/internal/notes/doc"
 	"hearth/internal/reader"
@@ -220,6 +222,11 @@ func (s *Server) registerReader() {
 		Summary: "Books, PDFs and audiobooks you opened in the reader, latest first"}, Browser,
 		func(ctx context.Context, _ *struct{}) (*readerLibraryOutput, error) {
 			items, err := s.reader.Library(ctx, fuser(principal(ctx)))
+			// A native app's build that cannot open an audiobook does not
+			// list one (nativeapp.AudiobooksFrom).
+			if a, ok := nativeapp.AppOf(ctx); ok && !a.OpensAudiobooks() {
+				items = slices.DeleteFunc(items, func(it reader.LibraryItem) bool { return it.Kind == reader.KindAudiobook })
+			}
 			out := &readerLibraryOutput{}
 			out.Body.Items = items
 			return out, err

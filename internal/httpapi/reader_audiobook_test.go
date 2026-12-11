@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"image/color"
 	"math"
@@ -121,6 +122,27 @@ func TestAudiobookM4B(t *testing.T) {
 	}
 	if s, _ := lib[0]["audio"].(map[string]any); s == nil || !about(s["duration"], 90) || s["narrator"] != "Noor Reader" || s["cover"] != true || s["version"] != a["version"] {
 		t.Errorf("library summary: %v", lib[0]["audio"])
+	}
+
+	// A native app's build from before its Library opened audiobooks
+	// (nativeapp.AudiobooksFrom) is not given one: Android's opened it on
+	// the PDF screen. A later build, and a browser, are.
+	libraryAs := func(app string) []map[string]any {
+		t.Helper()
+		res, body := d.raw("GET", "/api/v1/reader/library", nil, map[string]string{"X-Hearth-App": app})
+		if res.StatusCode != 200 {
+			t.Fatalf("library as %s: %d %s", app, res.StatusCode, body)
+		}
+		var out struct{ Items []map[string]any }
+		if err := json.Unmarshal(body, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.Items
+	}
+	for app, want := range map[string]int{"android/28": 0, "ios/28": 0, "android/29": 1, "ios/29": 1, "": 1} {
+		if got := libraryAs(app); len(got) != want {
+			t.Errorf("library as %q: %d items, want %d", app, len(got), want)
+		}
 	}
 
 	// Nobody else reaches the book, its audio, its cover or its place.

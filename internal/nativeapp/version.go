@@ -1,6 +1,7 @@
 package nativeapp
 
 import (
+	"context"
 	"strconv"
 	"strings"
 )
@@ -75,3 +76,27 @@ func (m MinBuilds) Min(platform string) int {
 // TooOld reports whether the app's build is below its platform's
 // minimum.
 func (m MinBuilds) TooOld(a App) bool { return a.Build < m.Min(a.Platform) }
+
+// AudiobooksFrom is the first build of the native apps whose Library
+// opens an audiobook (in Hearth's web reader). Earlier builds know only
+// EPUB books and PDFs: Android's opened an audiobook on the PDF screen,
+// the iPhone's said "Update Hearth"; the Library leaves audiobooks out
+// for them (httpapi reader-library).
+const AudiobooksFrom = 29
+
+// OpensAudiobooks reports whether the app's Library opens audiobooks.
+func (a App) OpensAudiobooks() bool { return a.Build >= AudiobooksFrom }
+
+type appKey struct{}
+
+// WithApp is ctx for a request a native app sent (httpapi's NativeApps).
+func WithApp(ctx context.Context, a App) context.Context {
+	return context.WithValue(ctx, appKey{}, a)
+}
+
+// AppOf is the native app that sent the request; ok is false for a
+// browser, the Expo app and any other caller.
+func AppOf(ctx context.Context) (App, bool) {
+	a, ok := ctx.Value(appKey{}).(App)
+	return a, ok
+}
