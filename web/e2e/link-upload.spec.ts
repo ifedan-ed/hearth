@@ -221,7 +221,7 @@ test('Files: New, From a link; a refusal; a slow download in the transfers panel
   await expect(d.locator('.lk-where')).toHaveText('Docs')
   await d.getByLabel('Link').fill(`${base}/report.pdf`)
   await d.getByRole('button', { name: 'Download' }).click()
-  await expect(d.getByRole('status')).toContainText('not a .pdf file')
+  await expect(d.getByRole('status')).toContainText('This link opens a web page, not a file')
   await shot(page, info, 'link-refused')
   await d.locator('.actions').getByRole('button', { name: 'Close' }).click()
 

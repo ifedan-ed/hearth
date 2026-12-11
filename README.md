@@ -281,8 +281,12 @@ How it fits together ([architecture](docs/architecture.md)):
   address and the server downloads the file into the folder in the
   background, whether or not the page stays open; its progress in the
   dialog (Continue in background, or Stop download after a question) and
-  in Files' uploads panel, and a notification when it is done or failed.
-  A deploy or restart runs it again from the start; one that takes
+  in Files' uploads panel with its speed and time left, and a
+  notification when it is done or failed. A dropped or stalled
+  connection, or a server error, is tried again and resumed from the
+  byte reached when the server allows it; a file over 20 MB on a server
+  that takes ranges comes over up to four connections; a deploy or
+  restart goes on from the bytes already downloaded. One that takes
   longer than three hours fails with that reason. Only http and https
   addresses on the open internet (never this server's own networks,
   nor IPv6 forms that tunnel back to them, followed through at most five

@@ -28,7 +28,15 @@ export function stateWords(u: Up): string {
     case 'done': return `Done · ${size(u.received)}`
     case 'failed': return u.error || 'Failed'
   }
-  return u.total > 0 ? `${size(u.received)} of ${size(u.total)}` : size(u.received)
+  const got = u.total > 0 ? `${size(u.received)} of ${size(u.total)}` : size(u.received)
+  return [got, u.speed ? `${size(u.speed)}/s` : '', u.eta ? left(u.eta) : ''].filter(Boolean).join(' · ')
+}
+
+/** Time left in words: "40 s left", "3 min left", "2 h 5 min left". */
+function left(s: number): string {
+  if (s < 60) return `${s} s left`
+  if (s < 3600) return `${Math.round(s / 60)} min left`
+  return `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min left`
 }
 
 /** StopQuestion asks before a download is stopped (u: the one asked

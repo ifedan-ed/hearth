@@ -20533,6 +20533,8 @@ export interface components {
             at: string;
             error?: string;
             /** Format: int64 */
+            eta?: number;
+            /** Format: int64 */
             fileId?: number;
             host: string;
             /** Format: int64 */
@@ -20540,6 +20542,8 @@ export interface components {
             name: string;
             /** Format: int64 */
             received: number;
+            /** Format: int64 */
+            speed?: number;
             /** @enum {string} */
             state: "queued" | "running" | "cancelling" | "cancelled" | "done" | "failed";
             /** Format: int64 */

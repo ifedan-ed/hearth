@@ -10,10 +10,14 @@
 // link through internal/linkfetch (the open internet only, pinned
 // addresses, the size limit and timeouts), and writes the file as the
 // person through files.Service, so the quota, the virus scan, versions,
-// the activity feed and the content index treat it as any upload. Once a
-// second it writes its progress into the row, which is also how a Cancel
-// made in the web process reaches it, and tells the person's tabs
-// (events "files.link"). A notification says when it is done or failed.
+// the activity feed and the content index treat it as any upload. The
+// fetch is linkfetch.Saver's: broken or silent connections and 5xx
+// answers tried again from the byte reached, large files over several
+// connections, into a file of the upload's own (staging.go) whose state
+// is kept, so a deploy's restart goes on from the bytes already on disk.
+// Once a second it writes its progress into the row, which is also how a
+// Cancel made in the web process reaches it, and tells the person's tabs
+// (events "files.link", with the speed and the time left). A notification says when it is done or failed.
 // Starting and the end are in the audit log (the host only: an address
 // may carry a token).
 package linkupload
@@ -97,6 +101,9 @@ type Deps struct {
 	Hub    *events.Hub
 	Notify *notifications.Service
 	Log    *slog.Logger
+	// Staging is the folder of downloads' bytes while they run; empty:
+	// "link-downloads" in the process's temporary folder (SCRATCH_DIR).
+	Staging string
 }
 
 // Service starts, runs and reports uploads from links.
@@ -120,6 +127,11 @@ type LinkUpload struct {
 	FileID int64     `json:"fileId,omitempty"`
 	Error  string    `json:"error,omitempty"`
 	At     time.Time `json:"at"`
+	// Speed (bytes a second, smoothed over a few seconds) and ETA (seconds
+	// left, when the size is known) come with a running upload's
+	// progress events only.
+	Speed int64 `json:"speed,omitempty"`
+	ETA   int64 `json:"eta,omitempty"`
 }
 
 func view(r store.LinkUpload) LinkUpload {
@@ -361,8 +373,9 @@ func (s *Service) Cancel(ctx context.Context, u files.User, id int64) (LinkUploa
 // ------------------------------------------------------------------- job --
 
 // Job is the upload's job kind. A run cut short by a deploy starts again
-// on the next instance, from the first byte (nothing of it was stored:
-// the file is written whole or not at all). Errors of the server's own
+// on the next instance, from the bytes its staging file kept (from the
+// first byte when the server cannot resume); the file is written into
+// the person's files whole or not at all. Errors of the server's own
 // (the database) are tried again twice; the link's refusals end the
 // upload with their reason at once.
 func (s *Service) Job() jobs.Kind {
@@ -374,15 +387,19 @@ func (s *Service) Job() jobs.Kind {
 			}
 			if r, err := store.New(s.d.Pool).LinkUploadByID(ctx, p.ID); err == nil {
 				s.end(ctx, r, "failed", "The download stopped; try again", nil, r.Received, "")
+				s.unstage(r)
 			}
 		}}
 }
 
-// SweepJob deletes finished uploads' rows a week old, daily.
+// SweepJob deletes finished uploads' rows a week old, and staged bytes
+// no download has touched for a day, daily.
 func (s *Service) SweepJob() jobs.Kind {
 	return jobs.Kind{Name: SweepKind, Every: 24 * time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error {
-		_, err := store.New(s.d.Pool).SweepLinkUploads(ctx)
-		return err
+		if _, err := store.New(s.d.Pool).SweepLinkUploads(ctx); err != nil {
+			return err
+		}
+		return sweepStaging(s.stagingDir(), time.Now())
 	}}
 }
 
@@ -423,20 +440,31 @@ func (s *Service) run(ctx context.Context, raw json.RawMessage) error {
 	}
 	u := files.User{ID: owner.ID, Username: owner.Username, Guest: owner.Kind == "guest"}
 	d := &download{s: s, row: r, u: u}
-	d.total.Store(-1)
 	return d.run(ctx)
 }
+
+// keepEvery is how many ticks pass between two keeps of the download's
+// state (each syncs the staged file to disk).
+const keepEvery = 5
 
 // download is one run of an upload's job.
 type download struct {
 	s   *Service
 	row store.LinkUpload
 	u   files.User
-	// received is the bytes read so far, name the file's name once known
-	// (the ticker reads both).
-	received atomic.Int64
-	total    atomic.Int64
-	name     atomic.Pointer[string]
+	// stage holds the bytes, saver fetches them (the ticker reads its
+	// progress); name is the file's final name once chosen.
+	stage *staging
+	saver *linkfetch.Saver
+	name  atomic.Pointer[string]
+}
+
+// received is the bytes on disk so far.
+func (d *download) received() int64 {
+	if d.saver == nil {
+		return 0
+	}
+	return d.saver.Received()
 }
 
 func (d *download) run(ctx context.Context) error {
@@ -467,44 +495,44 @@ func (d *download) run(ctx context.Context) error {
 	if room >= 0 && room < limit {
 		limit, over = room, files.ErrQuota
 	}
+	stage, prior, err := s.stage(d.row)
+	if err != nil {
+		return err
+	}
+	d.stage = stage
+	defer stage.file.Close()
+	d.saver = s.d.Fetch.NewSaver(d.row.Url, stage.file, prior, linkfetch.Options{Max: limit, Over: over})
 	// The ticker: progress into the row and to the tabs once a second,
-	// and a Cancel from the row's state.
+	// the state kept every few, and a Cancel from the row's state.
 	ticking := make(chan struct{})
 	defer close(ticking)
 	go d.tick(ctx, cancel, ticking)
-	dl, err := s.d.Fetch.Open(ctx, d.row.Url, limit, over)
+	got, err := d.saver.Run(ctx)
 	if err != nil {
 		return d.fail(ctx, err)
 	}
-	defer dl.Body.Close()
-	name, err := s.d.Files.FreeName(ctx, d.u, dir, dl.Name)
+	name, err := s.d.Files.FreeName(ctx, d.u, dir, got.Name)
 	if err != nil {
 		return d.fail(ctx, err)
 	}
 	d.name.Store(&name)
-	d.total.Store(dl.Size)
-	// Counted as it comes off the network, read ahead of the write.
-	body := &counting{r: dl.Body, n: &d.received}
-	in := readAhead(body)
-	defer in.stop()
+	// Written from the staged file, which is whole and in order.
+	in := io.NewSectionReader(stage.file, 0, got.Size)
 	var done files.Done
 	opt := files.WriteOptions{IfNoneMatch: "*"}
 	if d.row.FolderID != nil {
 		// By the folder's id: a move of the folder during the download
 		// takes the file with it, never to whatever has its old path.
-		done, err = s.d.Files.WriteTo(ctx, d.u, files.Target{Parent: n.ID, Name: name}, in, dl.Size, opt)
+		done, err = s.d.Files.WriteTo(ctx, d.u, files.Target{Parent: n.ID, Name: name}, in, got.Size, opt)
 	} else {
-		done, err = s.d.Files.WriteEntry(ctx, d.u, path.Join(dir, name), in, dl.Size, opt)
+		done, err = s.d.Files.WriteEntry(ctx, d.u, path.Join(dir, name), in, got.Size, opt)
 	}
 	if err != nil {
-		// The body's own refusal says more than the write's.
-		if berr := body.failed(); berr != nil && !errors.Is(err, files.ErrQuota) {
-			err = berr
-		}
 		return d.fail(ctx, err)
 	}
 	id := done.Node.ID
-	s.end(ctx, d.row, "done", "", &id, d.received.Load(), name)
+	stage.drop()
+	s.end(ctx, d.row, "done", "", &id, got.Size, name)
 	return nil
 }
 
@@ -523,43 +551,78 @@ func folderFault(err error) error {
 // again.
 func (d *download) fail(ctx context.Context, err error) error {
 	if errors.Is(context.Cause(ctx), errCancelled) {
-		d.s.end(ctx, d.row, "cancelled", "", nil, d.received.Load(), d.nameNow())
+		d.ended(ctx, "cancelled", "")
 		return nil
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		// The job's own bound (Timeout): trying again from the first byte
-		// would take as long, so it ends here with its reason rather than
-		// being retried for hours more.
-		d.s.end(ctx, d.row, "failed", ErrTooLong.Message, nil, d.received.Load(), d.nameNow())
+		// The job's own bound (Timeout): trying again would take as long,
+		// so it ends here with its reason rather than being retried for
+		// hours more.
+		d.ended(ctx, "failed", ErrTooLong.Message)
 		return nil
 	}
 	if ctx.Err() != nil {
-		// A deploy's stop: the runner releases the job, and the next
-		// instance runs it again from the start.
+		// A deploy's stop: the bytes so far are kept, and the runner
+		// releases the job; the next instance goes on from them.
+		d.keep()
 		return ctx.Err()
 	}
 	if f, ok := fault.As(err); ok {
-		d.s.end(ctx, d.row, "failed", f.Message, nil, d.received.Load(), d.nameNow())
+		d.ended(ctx, "failed", f.Message)
 		return nil
 	}
+	// The server's own (the database): kept, and tried again by the
+	// runner from these bytes.
+	d.keep()
 	return err
 }
 
+// ended records the end, the staged bytes removed.
+func (d *download) ended(ctx context.Context, state, msg string) {
+	got := d.received()
+	if d.stage != nil {
+		d.stage.drop()
+	}
+	d.s.end(ctx, d.row, state, msg, nil, got, d.nameNow())
+}
+
+// keep records how far the download got (logged when it cannot: the
+// next run then starts from an older state or from zero).
+func (d *download) keep() {
+	if d.stage == nil || d.saver == nil {
+		return
+	}
+	if err := d.stage.keep(d.saver.State); err != nil && d.s.d.Log != nil {
+		d.s.d.Log.Warn("link upload: keeping the download's state", "upload", d.row.ID, "err", err)
+	}
+}
+
+// nameNow is the name to show: the final one once chosen, else the one
+// the link's answer gave, else the row's.
 func (d *download) nameNow() string {
 	if p := d.name.Load(); p != nil {
 		return *p
 	}
+	if d.saver != nil {
+		if n := d.saver.Name(); n != "" {
+			return n
+		}
+	}
 	return d.row.Name
 }
 
-// tick writes the progress once a second until stop, and stops the
-// download when the row says it was cancelled.
+// tick writes the progress once a second until stop, keeps the
+// download's state every keepEvery ticks, and stops the download when
+// the row says it was cancelled. The tabs hear the bytes, the speed
+// (smoothed: each second's bytes weigh 30% against the earlier figure)
+// and the time left.
 func (d *download) tick(ctx context.Context, cancel context.CancelCauseFunc, stop <-chan struct{}) {
 	t := time.NewTicker(tick)
 	defer t.Stop()
 	q := store.New(d.s.d.Pool)
-	last := int64(-1)
-	for {
+	last, prev := int64(-1), d.received()
+	var speed float64
+	for n := 1; ; n++ {
 		select {
 		case <-stop:
 			return
@@ -567,8 +630,17 @@ func (d *download) tick(ctx context.Context, cancel context.CancelCauseFunc, sto
 			return
 		case <-t.C:
 		}
-		got := d.received.Load()
-		state, err := q.LinkUploadProgress(ctx, store.LinkUploadProgressParams{ID: d.row.ID, Received: got, Total: d.total.Load(), Name: d.nameNow()})
+		got, total := d.received(), d.saver.Size()
+		if delta := max(float64(got-prev), 0); n == 1 {
+			speed = delta
+		} else {
+			speed = 0.3*delta + 0.7*speed
+		}
+		prev = got
+		if n%keepEvery == 0 {
+			d.keep()
+		}
+		state, err := q.LinkUploadProgress(ctx, store.LinkUploadProgressParams{ID: d.row.ID, Received: got, Total: total, Name: d.nameNow()})
 		if err != nil {
 			continue // the next tick tries again
 		}
@@ -576,39 +648,18 @@ func (d *download) tick(ctx context.Context, cancel context.CancelCauseFunc, sto
 			cancel(errCancelled)
 			return
 		}
-		if got != last {
+		if got != last || speed >= 1 {
 			last = got
 			r := d.row
-			r.State, r.Received, r.Total, r.Name = state, got, d.total.Load(), d.nameNow()
-			d.s.tell(ctx, r)
+			r.State, r.Received, r.Total, r.Name = state, got, total, d.nameNow()
+			v := view(r)
+			v.Speed = int64(speed)
+			if total > got && speed >= 1 {
+				v.ETA = int64(float64(total-got)/speed + 0.5)
+			}
+			d.s.publish(ctx, r.UserID, v)
 		}
 	}
-}
-
-// counting counts what passes and keeps the body's own error. It is
-// read on the read-ahead's goroutine and asked from the job's, so both
-// are atomic.
-type counting struct {
-	r   io.Reader
-	n   *atomic.Int64
-	err atomic.Pointer[error]
-}
-
-func (c *counting) Read(p []byte) (int, error) {
-	k, err := c.r.Read(p)
-	c.n.Add(int64(k))
-	if err != nil && !errors.Is(err, io.EOF) {
-		c.err.Store(&err)
-	}
-	return k, err
-}
-
-// failed is the body's own error, nil while it has none.
-func (c *counting) failed() error {
-	if p := c.err.Load(); p != nil {
-		return *p
-	}
-	return nil
 }
 
 // end records how an upload ended (if it had not already), tells the
@@ -676,9 +727,12 @@ func (s *Service) end(ctx context.Context, r store.LinkUpload, state, msg string
 
 // tell sends an upload's state to its owner's tabs (best effort: the
 // panel reads the list again when its stream reconnects).
-func (s *Service) tell(ctx context.Context, r store.LinkUpload) {
+func (s *Service) tell(ctx context.Context, r store.LinkUpload) { s.publish(ctx, r.UserID, view(r)) }
+
+// publish sends v to user's tabs.
+func (s *Service) publish(ctx context.Context, user int64, v LinkUpload) {
 	if s.d.Hub != nil {
-		_ = s.d.Hub.Publish(context.WithoutCancel(ctx), []int64{r.UserID}, nil, Event, view(r))
+		_ = s.d.Hub.Publish(context.WithoutCancel(ctx), []int64{user}, nil, Event, v)
 	}
 }
 

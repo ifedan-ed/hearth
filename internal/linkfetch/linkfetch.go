@@ -24,7 +24,9 @@
 //     for the one fetch.
 //
 // Timeouts bound the connection, the TLS handshake and the wait for the
-// answer's headers; a body that sends nothing for a minute is dropped.
+// answer's headers; a body that sends nothing for 30 seconds is dropped.
+// Save (save.go) tries again what may pass and resumes from the byte
+// reached.
 // The body is cut at the caller's limit (the admins' largest download or
 // the room left in the folder's storage), before it is read when the
 // answer announces its size. The file's kind is read from its first
@@ -72,8 +74,9 @@ const (
 	DialTimeout   = 10 * time.Second
 	TLSTimeout    = 10 * time.Second
 	HeaderTimeout = 30 * time.Second
-	// IdleTimeout: a body that sends nothing this long is dropped.
-	IdleTimeout = time.Minute
+	// IdleTimeout: a body that sends nothing this long is dropped (and,
+	// in Save, its connection made again from the byte it reached).
+	IdleTimeout = 30 * time.Second
 	// MaxURL is the longest address taken.
 	MaxURL = 4096
 	// MaxPages is how many web pages one fetch passes through to the
@@ -103,9 +106,26 @@ var (
 	ErrWebPage = fault.Invalid("link_web_page", "This link opens a web page, not a file")
 )
 
-// errStatus is the refusal of an answer that is not the file.
+// errStatus is the refusal of an answer that is not the file. Its
+// statusError says whether the server's trouble may pass (Save tries a
+// 5xx, 408 or 429 again); errors.As still finds the refusal under it.
 func errStatus(code int) error {
-	return fault.Invalid("link_status", "The link answered "+strconv.Itoa(code)+" "+http.StatusText(code))
+	return &statusError{code: code, refusal: fault.Invalid("link_status", "The link answered "+strconv.Itoa(code)+" "+http.StatusText(code))}
+}
+
+// statusError is an answer's status that is not the file's.
+type statusError struct {
+	code    int
+	refusal *fault.Error
+}
+
+func (e *statusError) Error() string { return e.refusal.Error() }
+func (e *statusError) Unwrap() error { return e.refusal }
+
+// passing: the server's own trouble (5xx), a timeout or "too many
+// requests", which a later attempt may not meet.
+func (e *statusError) passing() bool {
+	return e.code >= 500 || e.code == http.StatusRequestTimeout || e.code == http.StatusTooManyRequests
 }
 
 // errType is the refusal of bytes that are not what the name says.
@@ -238,7 +258,10 @@ func (p *pins) of(ctx context.Context, host string) (netip.Addr, error) {
 	}
 	addrs, err := p.f.resolve(ctx, host)
 	if err != nil || len(addrs) == 0 {
-		return netip.Addr{}, ErrUnreachable
+		if ctx.Err() != nil {
+			return netip.Addr{}, ErrUnreachable
+		}
+		return netip.Addr{}, errNoHost
 	}
 	for _, a := range addrs {
 		if !p.f.ok(a) {
@@ -344,6 +367,17 @@ type Download struct {
 	Type string
 	Size int64
 	Body io.ReadCloser
+	// Validator is what tells this file's bytes from another version's
+	// at the same address: a strong ETag, else Last-Modified; "" when the
+	// answer gave neither (or was compressed), and then a broken download
+	// can only start again from its first byte.
+	Validator string
+	// Ranges: the server said it takes byte ranges (Accept-Ranges: bytes),
+	// so the file may be fetched in parts over several connections.
+	Ranges bool
+	// sess is the fetch's own connection rules (pinned addresses,
+	// cookies), which Save's parts go on with.
+	sess *session
 }
 
 // Open fetches raw and reads the answer's headers and first bytes. max
@@ -363,12 +397,12 @@ func (f *Fetcher) Open(ctx context.Context, raw string, max int64, over error) (
 	if err != nil {
 		return nil, err
 	}
-	jar, err := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
+	sess, err := f.session()
 	if err != nil {
 		return nil, err
 	}
 	for page := 0; ; page++ {
-		dl, next, err := f.get(ctx, u, jar, max, over)
+		dl, next, err := sess.get(ctx, u, max, over)
 		if !errors.Is(err, ErrWebPage) {
 			return dl, err
 		}
@@ -382,16 +416,23 @@ func (f *Fetcher) Open(ctx context.Context, raw string, max int64, over error) (
 	}
 }
 
-// get is one fetch of u. A web page where a file was asked for comes
-// back as ErrWebPage with the address the page names for its file, nil
-// when it names none.
-func (f *Fetcher) get(ctx context.Context, u *url.URL, jar http.CookieJar, max int64, over error) (*Download, *url.URL, error) {
-	// The idle watch: a body that sends nothing for a while ends the
-	// fetch (its cause says why).
-	ctx, cancel := context.WithCancelCause(ctx)
+// session is one fetch's rules for its connections: each host resolved
+// once and pinned (pins), every redirect judged before it is followed,
+// cookies kept for the fetch alone. A fetch's pages and, in Save, all its
+// parts and attempts go through one session, so a name that answers
+// differently later (rebinding) never moves a part to another address.
+type session struct {
+	f      *Fetcher
+	client *http.Client
+}
+
+func (f *Fetcher) session() (*session, error) {
+	jar, err := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
+	if err != nil {
+		return nil, err
+	}
 	p := &pins{f: f, m: map[string]netip.Addr{}}
-	tr := f.transport(p)
-	client := &http.Client{Transport: tr, Jar: jar, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	client := &http.Client{Transport: f.transport(p), Jar: jar, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) > MaxRedirects {
 			return ErrRedirects
 		}
@@ -402,17 +443,39 @@ func (f *Fetcher) get(ctx context.Context, u *url.URL, jar http.CookieJar, max i
 		_, err := p.of(req.Context(), req.URL.Hostname())
 		return err
 	}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	return &session{f: f, client: client}, nil
+}
+
+// do sends a GET for u with the extra headers, its context cancelled
+// with a cause by the caller's idle watch.
+func (s *session) do(ctx context.Context, u string, header http.Header) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		cancel(nil)
-		return nil, nil, ErrAddress
+		return nil, ErrAddress
 	}
-	req.Header.Set("User-Agent", f.agent)
+	for k, v := range header {
+		req.Header[k] = v
+	}
+	req.Header.Set("User-Agent", s.f.agent)
 	req.Header.Set("Accept", "*/*")
-	res, err := client.Do(req)
+	res, err := s.client.Do(req)
+	if err != nil {
+		return nil, refusal(err)
+	}
+	return res, nil
+}
+
+// get is one fetch of u. A web page where a file was asked for comes
+// back as ErrWebPage with the address the page names for its file, nil
+// when it names none.
+func (s *session) get(ctx context.Context, u *url.URL, max int64, over error) (*Download, *url.URL, error) {
+	// The idle watch: a body that sends nothing for a while ends the
+	// fetch (its cause says why).
+	ctx, cancel := context.WithCancelCause(ctx)
+	res, err := s.do(ctx, u.String(), nil)
 	if err != nil {
 		cancel(nil)
-		return nil, nil, refusal(err)
+		return nil, nil, err
 	}
 	fail := func(err error) (*Download, *url.URL, error) {
 		res.Body.Close()
@@ -424,18 +487,18 @@ func (f *Fetcher) get(ctx context.Context, u *url.URL, jar http.CookieJar, max i
 	}
 	size := res.ContentLength
 	var raw io.Reader = res.Body
+	validator, ranges := validatorOf(res.Header), acceptsRanges(res.Header)
 	if strings.EqualFold(strings.TrimSpace(res.Header.Get("Content-Encoding")), "gzip") {
 		// Compressed although no compression was asked for (some servers
 		// do): the file is what it unpacks to, counted and cut unpacked,
-		// and its size is not known before.
-		raw, size = &gunzip{src: res.Body}, -1
+		// and its size is not known before. Ranges would count the
+		// packed bytes, so such a file is never resumed or split.
+		raw, size, validator, ranges = &gunzip{src: res.Body}, -1, "", false
 	}
 	if size > max {
 		return fail(over)
 	}
-	b := &body{rc: res.Body, src: raw, max: max, over: over, ctx: ctx, cancel: cancel, idle: f.idle}
-	b.timer = time.AfterFunc(f.idle, func() { cancel(ErrSlow) })
-	b.r = bufio.NewReaderSize(readerFunc(b.read), 4096)
+	b := watch(ctx, cancel, res.Body, raw, max, over, s.f.idle)
 	// The first bytes, for the kind (fewer when the file is shorter):
 	// DetectContentType's 512 waited for, and up to sniffLen of what came
 	// with them (never waited for: a body may pause after its start).
@@ -458,7 +521,32 @@ func (f *Fetcher) get(ctx context.Context, u *url.URL, jar http.CookieJar, max i
 		b.Close()
 		return nil, nil, err
 	}
-	return &Download{URL: res.Request.URL.String(), Name: name, Type: kind, Size: size, Body: b}, nil, nil
+	return &Download{URL: res.Request.URL.String(), Name: name, Type: kind, Size: size, Body: b,
+		Validator: validator, Ranges: ranges && size > 0, sess: s}, nil, nil
+}
+
+// validatorOf is the answer's validator for If-Range: a strong ETag
+// (a weak one, W/"...", may not be used there), else Last-Modified.
+func validatorOf(h http.Header) string {
+	if e := strings.TrimSpace(h.Get("ETag")); strings.HasPrefix(e, `"`) {
+		return e
+	}
+	if lm := strings.TrimSpace(h.Get("Last-Modified")); lm != "" {
+		if _, err := http.ParseTime(lm); err == nil {
+			return lm
+		}
+	}
+	return ""
+}
+
+// acceptsRanges: the answer says it takes byte ranges.
+func acceptsRanges(h http.Header) bool {
+	for _, v := range strings.Split(h.Get("Accept-Ranges"), ",") {
+		if strings.EqualFold(strings.TrimSpace(v), "bytes") {
+			return true
+		}
+	}
+	return false
 }
 
 // gunzip unpacks a gzip body, its header read on the first Read (so the
@@ -548,6 +636,9 @@ func refreshTarget(content string) string {
 // is (a private address, too many redirects), the idle watch's, or that
 // the link could not be reached.
 func refusal(err error) error {
+	if errors.Is(err, errNoHost) {
+		return errNoHost
+	}
 	var f *fault.Error
 	if errors.As(err, &f) {
 		return f
@@ -580,6 +671,16 @@ type body struct {
 	cancel context.CancelCauseFunc
 	idle   time.Duration
 	timer  *time.Timer
+}
+
+// watch is res's body (rc; src what is read of it) counted, cut at max
+// with over, and dropped with ErrSlow when it sends nothing for idle:
+// the timer cancels ctx with that cause, which ends a read that waits.
+func watch(ctx context.Context, cancel context.CancelCauseFunc, rc io.ReadCloser, src io.Reader, max int64, over error, idle time.Duration) *body {
+	b := &body{rc: rc, src: src, max: max, over: over, ctx: ctx, cancel: cancel, idle: idle}
+	b.timer = time.AfterFunc(idle, func() { cancel(ErrSlow) })
+	b.r = bufio.NewReaderSize(readerFunc(b.read), 4096)
+	return b
 }
 
 func (b *body) read(p []byte) (int, error) {

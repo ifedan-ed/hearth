@@ -464,7 +464,9 @@ func TestLinkUploadsWaitForTheLane(t *testing.T) {
 	}
 	// One ends; the fifth takes its place.
 	close(gate("/a1.bin"))
-	wait("the first done", func() bool { return e.dbCount(`SELECT count(*) FROM link_uploads WHERE id = $1 AND state = 'done'`, ids[0]) == 1 })
+	wait("the first done", func() bool {
+		return e.dbCount(`SELECT count(*) FROM link_uploads WHERE id = $1 AND state = 'done'`, ids[0]) == 1
+	})
 	wait("the fifth running", func() bool {
 		return e.dbCount(`SELECT count(*) FROM link_uploads WHERE id = $1 AND state = 'running'`, last) == 1
 	})
@@ -554,4 +556,72 @@ func TestFilesListCarriesUnfinishedLinks(t *testing.T) {
 	if withCost != plainCost+1 {
 		t.Fatalf("statements: %d plain, %d with links (want one more)", plainCost, withCost)
 	}
+}
+
+// TestLinkUploadResumesAfterRestart: a deploy's stop keeps what was
+// downloaded; the next run asks the server for the rest only (a Range
+// from the byte reached, with If-Range), and the file is whole. The
+// staged bytes are gone once it is done.
+func TestLinkUploadResumesAfterRestart(t *testing.T) {
+	e := linksEnv(t)
+	data := make([]byte, 8<<20)
+	for i := range data {
+		data[i] = byte(i*7 + i>>9)
+	}
+	var mu sync.Mutex
+	var ranges []string
+	var throttle atomic.Int64
+	throttle.Store(int64(20 * time.Millisecond))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		ranges = append(ranges, r.Header.Get("Range"))
+		mu.Unlock()
+		w.Header().Set("ETag", `"v1"`)
+		http.ServeContent(slowWriter{w, time.Duration(throttle.Load())}, r, "data.bin", time.Time{}, strings.NewReader(string(data)))
+	}))
+	t.Cleanup(srv.Close)
+	ada := e.user("ada", false, "user")
+	c := e.client()
+	must(t, c.signin("ada", pw), 200)
+	fu := files.User{ID: ada.ID, Username: "ada"}
+	id := int64(must(t, c.do("POST", "/api/v1/files/links", map[string]any{"url": srv.URL + "/data.bin", "folder": "/"}), 201).body["id"].(float64))
+	stop, cancel := context.WithCancel(context.Background())
+	ran := make(chan error, 1)
+	go func() { ran <- e.app.Links.Run(stop, id) }()
+	deadline := time.Now().Add(15 * time.Second)
+	for e.dbCount(`SELECT count(*) FROM link_uploads WHERE id = $1 AND received > 0`, id) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the download never reported progress")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	cancel()
+	if err := <-ran; !errors.Is(err, context.Canceled) {
+		t.Fatalf("a stopped run must hand its job back: %v", err)
+	}
+	throttle.Store(0)
+	if err := e.app.Links.Run(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	if b := e.readFile(fu, "/data.bin"); string(b) != string(data) {
+		t.Fatalf("the file differs: %d bytes", len(b))
+	}
+	mu.Lock()
+	last := ranges[len(ranges)-1]
+	mu.Unlock()
+	if !strings.HasPrefix(last, "bytes=") || strings.HasPrefix(last, "bytes=0-") {
+		t.Fatalf("the second run did not resume: %q", ranges)
+	}
+}
+
+// slowWriter pauses after each write (a throttled server).
+type slowWriter struct {
+	http.ResponseWriter
+	pause time.Duration
+}
+
+func (s slowWriter) Write(p []byte) (int, error) {
+	n, err := s.ResponseWriter.Write(p)
+	time.Sleep(s.pause)
+	return n, err
 }
