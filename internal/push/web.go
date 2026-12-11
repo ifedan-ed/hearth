@@ -28,7 +28,8 @@ import (
 
 // WebMessage is what the service worker receives (sw.js reads it).
 type WebMessage struct {
-	// Kind: "bell" (a notification of the bell), "mail" or "call".
+	// Kind: "bell" (a notification of the bell), "mail", "call" or
+	// "talk" (a chat's new messages, chat.go).
 	Kind  string `json:"kind"`
 	Title string `json:"title"`
 	Body  string `json:"body,omitempty"`
@@ -45,6 +46,9 @@ type WebMessage struct {
 	Mailbox string `json:"mailbox,omitempty"`
 	// Call: ring, answered or end (call.go's states).
 	State string `json:"state,omitempty"`
+	// Talk: the chat a new message is in. The worker leaves it to a
+	// Hearth tab in front that shows that chat.
+	Room int64 `json:"room,omitempty"`
 }
 
 // MailItem is one arrived message as a mail notification needs it (the

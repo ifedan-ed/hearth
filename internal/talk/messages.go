@@ -1,11 +1,13 @@
 package talk
 
 import (
+	"cmp"
 	"context"
 	"time"
 
 	"hearth/internal/db"
 	"hearth/internal/db/store"
+	"hearth/internal/push"
 )
 
 // Messages: sending (idempotent by client id, one order per room), pages
@@ -247,10 +249,47 @@ func (s *Service) delivered(ctx context.Context, signer *Signer, h Head, body []
 		}
 	}
 	s.publish(ctx, row.Members, ev)
+	if h.Kind == KindMessage && h.Ref == 0 && s.d.Phones != nil {
+		// A written message outside a thread (a thread's replies are told
+		// by threads.go): its notification, after the request.
+		go s.tellMessage(context.WithoutCancel(ctx), h.Room, h.Sender)
+	}
 	if h.Kind == KindDelete && h.Ref > 0 {
 		// After the deletion itself, so a device has it before the pins.
 		s.unpinDeleted(ctx, h.Room, h.Ref, row.Members)
 	}
+}
+
+// tellMessage has a chat's new message notified to its members' browsers
+// (push.Service.ChatMessages: one notification per chat, a burst folded
+// into it): everyone in it but the sender and those who muted it, with
+// the chat's name, or for a direct chat the sender's, never the words.
+func (s *Service) tellMessage(ctx context.Context, room, sender int64) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	q := store.New(s.d.Pool)
+	who, err := q.TalkMessageNotified(ctx, store.TalkMessageNotifiedParams{RoomID: room, UserID: sender})
+	if err != nil || len(who) == 0 {
+		if err != nil {
+			s.d.Log.WarnContext(ctx, "talk: a new message not notified", "room", room, "err", err)
+		}
+		return
+	}
+	r, err := q.TalkRoomName(ctx, room)
+	if err != nil {
+		s.d.Log.WarnContext(ctx, "talk: a new message not notified", "room", room, "err", err)
+		return
+	}
+	m := push.ChatMessage{Room: room}
+	if r.Kind != "direct" {
+		m.Name = r.Name
+	}
+	if sender > 0 {
+		if people, err := q.TalkPeople(ctx, []int64{sender}); err == nil && len(people) == 1 {
+			m.From = cmp.Or(people[0].DisplayName, people[0].Username)
+		}
+	}
+	s.d.Phones.ChatMessages(who, m)
 }
 
 // resent tells apart why a send stored nothing: the same message stored

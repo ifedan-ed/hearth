@@ -96,9 +96,12 @@ type Notifier interface {
 }
 
 // Phones is what Talk asks of Hearth's push: a call's state to people's
-// Talk apps (push.Service.Call). It never waits, and carries no key.
+// Talk apps and browsers (push.Service.Call), and a chat's new message to
+// their browsers (push.Service.ChatMessages). It never waits, and carries
+// no key and no message's words.
 type Phones interface {
 	Call(users []int64, c push.Call)
+	ChatMessages(users []int64, m push.ChatMessage)
 }
 
 // TwoFactor is what Talk asks of Hearth's sign-in.

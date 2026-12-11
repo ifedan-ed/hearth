@@ -13,8 +13,25 @@ import (
 
 // rang records what Talk asked push to ring (talk.Phones).
 type rang struct {
-	mu  sync.Mutex
-	got []string
+	mu    sync.Mutex
+	got   []string
+	chats []string
+}
+
+// ChatMessages records a chat's new message for browsers (who, sorted,
+// and the message), apart from the calls.
+func (r *rang) ChatMessages(users []int64, m push.ChatMessage) {
+	users = slices.Sorted(slices.Values(users))
+	raw, _ := json.Marshal(m)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.chats = append(r.chats, fmt.Sprintf("%v %s", users, raw))
+}
+
+func (r *rang) chatsTold() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.chats...)
 }
 
 // Call records one push with its people sorted: they are a set (Talk

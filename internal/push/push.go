@@ -94,11 +94,16 @@ type Service struct {
 	badgeMu    sync.Mutex
 	badgeDue   map[int64]bool
 	badgeDelay time.Duration
+	// chatDue: chats with a new-message notification waiting to fold in
+	// more messages, per person (chat.go); chatDelay is chat.go's.
+	chatMu    sync.Mutex
+	chatDue   map[chatKey]*chatBurst
+	chatDelay time.Duration
 }
 
 // job is one queued push: a notification, a call when call is set, the
 // person's unread count alone when badge is, or messages for browsers
-// alone when web is (new mail).
+// alone when web is (new mail, a chat's new messages).
 type job struct {
 	userID  int64
 	n       notifications.Notification
@@ -135,7 +140,8 @@ func New(d Deps) *Service {
 		d.Log.Info("push: browser notifications on (Web Push)")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{d: d, queue: make(chan job, queueSize), stop: cancel, badgeDue: map[int64]bool{}, badgeDelay: badgeDelay}
+	s := &Service{d: d, queue: make(chan job, queueSize), stop: cancel, badgeDue: map[int64]bool{}, badgeDelay: badgeDelay,
+		chatDue: map[chatKey]*chatBurst{}, chatDelay: chatDelay}
 	for range workers {
 		s.wg.Add(1)
 		go s.work(ctx)

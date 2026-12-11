@@ -991,6 +991,37 @@ func (q *Queries) TalkMessageByClient(ctx context.Context, arg TalkMessageByClie
 	return i, err
 }
 
+const talkMessageNotified = `-- name: TalkMessageNotified :many
+SELECT user_id FROM talk_members WHERE room_id = $1 AND user_id <> $2 AND NOT muted
+`
+
+type TalkMessageNotifiedParams struct {
+	RoomID int64
+	UserID int64
+}
+
+// Who a new message in a room is notified to: its members but the
+// sender, and not those who muted it (internal/talk messages.go).
+func (q *Queries) TalkMessageNotified(ctx context.Context, arg TalkMessageNotifiedParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, talkMessageNotified, arg.RoomID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var user_id int64
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const talkMessagesAfter = `-- name: TalkMessagesAfter :many
 SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at,
        (CASE WHEN t.root_seq IS NULL THEN 0 ELSE (

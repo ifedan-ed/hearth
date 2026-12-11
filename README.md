@@ -221,15 +221,18 @@ How it fits together ([architecture](docs/architecture.md)):
   clears all up to the newest one the asker had listed.
 - Notifications in the browser, by Web Push: the bell's notifications
   (shares, calendar reminders, signing, Talk's thread replies and the
-  rest), new mail and Talk's calls reach a browser that turned them on
+  rest), new mail, Talk's messages and Talk's calls reach a browser that turned them on
   (Settings, Profile, or Mail's own switch and bar), even with no Hearth
   tab open. Hearth's service worker shows them as the browser's own timed
   notification, kept in the system's notification centre after, and a press
   opens the place in an open Hearth tab or a new one. Nothing shows twice:
-  with a Hearth tab in front, the bell, the ringing call or the mailbox
-  on screen shows the news instead, and a notification read or dismissed
+  with a Hearth tab in front, the bell, the ringing call, the chat or the
+  mailbox on screen shows the news instead, and a notification read or dismissed
   elsewhere leaves the notification centre. A call answered elsewhere
-  stops ringing; one nobody answered becomes a missed call. The
+  stops ringing; one nobody answered becomes a missed call. A chat's new
+  messages are one notification per chat, brought up to date ("3 new
+  messages"), naming the chat and who wrote but never the words, and
+  none from a chat the person muted. The
   subscription is bound to the browser's sign-in, so signing out stops
   them. `GET /api/v1/push/web/key`, `PUT` and `DELETE /api/v1/push/web`.
 - Search across people, teams and settings.
@@ -1032,8 +1035,8 @@ not been reviewed by an outside party yet.
   the host's messages are end-to-end encrypted. The Hearth Talk apps
   show the board.
 - Mute: a person mutes a chat for themselves on every device (the web
-  and the Hearth Talk apps); its thread replies bring no notification,
-  calls still ring.
+  and the Hearth Talk apps); its messages and thread replies bring no
+  notification, calls still ring.
 - Hide chat: a direct chat or Note to self leaves the person's list on
   every device until the next message or call in it.
 - Pinned messages: any member pins a written message for everyone in the

@@ -21,7 +21,7 @@ self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))
 
 // A message is JSON {kind, title, body, tag, url, account, mailbox,
-// state} (push.WebMessage). A newer one with the same tag replaces an
+// state, room} (push.WebMessage). A newer one with the same tag replaces an
 // older one still shown.
 self.addEventListener('push', (e) => {
   let m = null
@@ -78,12 +78,16 @@ function own(c) {
 }
 
 // shownInFront: with a Hearth tab in front, the bell and a ringing call
-// show there; new mail shows there only when the tab's list is that
-// mailbox, which only the mail screen knows (it answers; anything else,
-// or no answer in a moment, is a no).
+// show there; a chat's new message only when the tab shows that chat;
+// new mail only when the tab's list is that mailbox, which only the mail
+// screen knows (it answers; anything else, or no answer in a moment, is a
+// no).
 async function shownInFront(m) {
   const tab = await front()
   if (!tab) return false
+  // A chat's new message: only that chat on screen shows it (its address
+  // names the chat).
+  if (m.kind === 'talk') return new URL(tab.url).pathname === '/talk/r/' + m.room
   if (m.kind !== 'mail') return true
   if (!new URL(tab.url).pathname.startsWith('/mail')) return false
   return ask(tab, { type: 'hearth-mail-in-view', account: m.account, mailbox: m.mailbox }, 500)

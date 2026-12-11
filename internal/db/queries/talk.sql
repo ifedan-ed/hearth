@@ -499,3 +499,8 @@ UPDATE talk_members SET muted = $3 WHERE room_id = $1 AND user_id = $2;
 -- A room among the person's favourites (listed first), or not.
 -- name: TalkSetFavourite :execrows
 UPDATE talk_members SET favourite = $3 WHERE room_id = $1 AND user_id = $2;
+
+-- Who a new message in a room is notified to: its members but the
+-- sender, and not those who muted it (internal/talk messages.go).
+-- name: TalkMessageNotified :many
+SELECT user_id FROM talk_members WHERE room_id = $1 AND user_id <> $2 AND NOT muted;

@@ -21,7 +21,7 @@ test.afterEach(async ({ baseURL }, info) => releaseMail(baseURL!, info.testId))
 test.use({ channel: async ({ browserName }, use) => use(browserName === 'chromium' ? 'chromium' : undefined) })
 
 type Got = { path: string, headers: IncomingHttpHeaders, body: Buffer }
-type Sent = { kind: string, title: string, body?: string, tag: string, url: string, account?: number, mailbox?: string }
+type Sent = { kind: string, title: string, body?: string, tag: string, url: string, account?: number, mailbox?: string, room?: number }
 
 // The stand-in push service: it keeps each request and answers 201.
 const got: Got[] = []
@@ -227,6 +227,19 @@ test('browser notifications: subscribe, new mail by Web Push, shown by the servi
     await elsewhere.call('POST', '/notifications/read', { id })
     await elsewhere.dispose()
     await expect.poll(() => shown(page)).toEqual([])
+
+    // A chat's new messages: one notification per chat (its tag), left to
+    // a tab in front only when that tab shows that chat.
+    if (inFront) {
+      await page.goto('/talk/r/424242')
+      const chat = (room: number, body: string): Sent => ({ kind: 'talk', title: 'Standup', body, tag: `hearth-talk:${room}`, url: `/talk/r/${room}`, room } as Sent)
+      await pushIn(w, chat(424242, 'New message from Bob'))
+      await page.waitForTimeout(500)
+      expect(await shown(page)).toEqual([])
+      await pushIn(w, chat(424243, 'New message from Bob'))
+      await pushIn(w, chat(424243, '2 new messages'))
+      await expect.poll(() => shown(page)).toEqual([expect.objectContaining({ tag: 'hearth-talk:424243', body: '2 new messages' })])
+    }
   }
 
   expect(await page.evaluate(() => (window as unknown as { __pageNotes: string[] }).__pageNotes)).toEqual([])

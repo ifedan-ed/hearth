@@ -217,3 +217,50 @@ func TestMailAndCallMessages(t *testing.T) {
 		t.Fatalf("end: %+v %+v", end, o)
 	}
 }
+
+// A chat's new messages: one notification per chat and person, a burst
+// folded into it ("3 new messages"); a group named, a direct chat after
+// who wrote; never the words (Talk gives none).
+func TestChatMessagesFold(t *testing.T) {
+	ctx := context.Background()
+	e := newWebEnv(t)
+	e.svc.chatDelay = 300 * time.Millisecond
+	b := newBrowser(t)
+	s := e.browserSession(t, e.userID)
+	if err := e.svc.RegisterWeb(ctx, e.userID, s.ID, e.svcPush.URL+"/sub/chat", b.p256dh, b.secret); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		e.svc.ChatMessages([]int64{e.userID}, ChatMessage{Room: 9, Name: "Standup", From: "Bob"})
+	}
+	e.svc.ChatMessages([]int64{e.userID}, ChatMessage{Room: 10, From: "Cy"})
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if got, _ := e.svcPush.sent(); len(got) >= 2 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	time.Sleep(500 * time.Millisecond)
+	_, bodies := e.svcPush.sent()
+	if len(bodies) != 2 {
+		t.Fatalf("%d sends, want one per chat", len(bodies))
+	}
+	got := map[string]WebMessage{}
+	for _, body := range bodies {
+		var m WebMessage
+		if err := json.Unmarshal(decrypt(t, body, b.key, b.auth), &m); err != nil {
+			t.Fatal(err)
+		}
+		got[m.Tag] = m
+	}
+	if m := got["hearth-talk:9"]; m.Kind != "talk" || m.Title != "Standup" || m.Body != "3 new messages" || m.URL != "/talk/r/9" || m.Room != 9 {
+		t.Fatalf("the group's: %+v", m)
+	}
+	if m := got["hearth-talk:10"]; m.Title != "Cy" || m.Body != "New message" {
+		t.Fatalf("the direct chat's: %+v", m)
+	}
+	if one := chatMessage(ChatMessage{Room: 9, Name: "Standup", From: "Bob"}, 1); one.Body != "New message from Bob" {
+		t.Fatalf("one in a group: %+v", one)
+	}
+}
