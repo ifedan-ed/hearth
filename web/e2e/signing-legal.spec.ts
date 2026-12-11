@@ -38,7 +38,7 @@ async function codeFor(addr: string): Promise<string> {
       const ids = (/\* SEARCH ([\d ]+)/.exec(list)?.[1] ?? '').trim().split(' ').filter(Boolean)
       if (ids.length) {
         const msg = execFileSync('curl', ['-s', `imap://${imap}/INBOX;MAILINDEX=${ids[ids.length - 1]}`, '-u', `${addr}:pass`], { encoding: 'utf8' })
-        const m = /Your code: (\d{6})/.exec(msg)
+        const m = /Your code is (\d{6})/.exec(msg)
         if (m) return m[1]
       }
     } catch { /* not delivered yet */ }
