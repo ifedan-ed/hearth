@@ -1003,6 +1003,20 @@ not been reviewed by an outside party yet.
   With Hearth Talk installed on a phone, the meeting's link opens in the
   app and is joined there the same way (the association files name Talk
   for /meet/ alone).
+- Breakout rooms in a group's or a meeting's call: the host (whoever
+  started it, the chat's owners, a meeting's organiser and invited
+  people) splits the call into rooms by hand or at random, places people
+  who come late, visits any room, sends a message to every room, sets a
+  timer and brings everyone back; the timer's end brings everyone back
+  by itself. Each person can only enter their own room. The Hearth Talk
+  apps follow the split.
+- A whiteboard in any call: pen, shapes, text and eraser, drawn live by
+  everyone in the same room of the call, beside the videos or full view.
+  Undo takes back your own strokes; the host can clear it. Save keeps it
+  as a whiteboard document in the chat's folder and posts it in the chat
+  (a meeting's call downloads it). In an Encrypted chat the drawing and
+  the host's messages are end-to-end encrypted. The Hearth Talk apps
+  show the board.
 - Mute: a person mutes a chat for themselves on every device (the web
   and the Hearth Talk apps); its thread replies bring no notification,
   calls still ring.
