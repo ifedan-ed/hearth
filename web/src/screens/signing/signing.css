@@ -277,6 +277,11 @@
      home indicator and above the keyboard while a signer's name is typed
      (docs/design.md, Phone; it sat under both). */
   .sign-compose > .sign-bar { top: var(--bar); bottom: calc(var(--kb, 0px) + var(--safe-bottom)); }
+  /* Taller than the room the keyboard leaves (a short phone): it scrolls
+     within itself, Send at its end, rather than running under the
+     keyboard. */
+  .sign-compose > .sign-bar { max-height: calc(100 * var(--dvh) - var(--bar) - var(--kb, 0px) - var(--safe-bottom)); overflow-y: auto; overscroll-behavior: contain; }
+  .sign-compose > .sign-bar > * { flex: none; }
   .sign-compose > .sign-panel { top: auto; max-height: none; }
   .sign-bar { padding: 8px; gap: 6px; }
   .sign-bar .sign-hint { font-size: var(--font-size-200); }
