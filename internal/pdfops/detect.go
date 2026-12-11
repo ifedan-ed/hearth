@@ -310,6 +310,8 @@ func readSignatures(rep *pdfengine.Report, i int, fields []pdfdetect.DetectedFie
 			Rect   *[4]float64 `json:"rect"`
 			Signed bool        `json:"signed"`
 			Signer *string     `json:"signer"`
+			// SubFilter ETSI.RFC3161: a document timestamp.
+			SubFilter *string `json:"sub_filter"`
 		} `json:"signatures"`
 	}
 	if err := rep.First(i, &sl); err != nil {
@@ -322,6 +324,15 @@ func readSignatures(rep *pdfengine.Report, i int, fields []pdfdetect.DetectedFie
 	seen := map[string]bool{}
 	out := []pdfdetect.DetectedSignature{}
 	for _, s := range sl.Signatures {
+		// A document timestamp (the archive timestamp a finished signing
+		// request is sealed with, PAdES B-LTA) is nobody's signature and no
+		// place to sign: its invisible field is left out (it was listed as
+		// one more signed field). The signatures panel still shows it
+		// (signing.Verify).
+		if s.SubFilter != nil && *s.SubFilter == "ETSI.RFC3161" {
+			seen[s.Field] = true
+			continue
+		}
 		sg := pdfdetect.DetectedSignature{Field: s.Field, Signed: s.Signed, Digital: s.Signed}
 		if s.Signer != nil {
 			sg.Signer = *s.Signer

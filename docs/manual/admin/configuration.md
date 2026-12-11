@@ -1256,6 +1256,34 @@ Default: empty (no Android push).
 
 A Google service account's JSON key for Firebase Cloud Messaging.
 
+### PUSH_WEB_VAPID_PUBLIC_KEY
+
+Default: empty (no browser notifications).
+
+Browsers' Web Push: the public half of a P-256 key pair, base64url. Set
+the three `PUSH_WEB_VAPID_*` settings together or not at all.
+
+### PUSH_WEB_VAPID_PRIVATE_KEY
+
+Required with `PUSH_WEB_VAPID_PUBLIC_KEY`.
+
+The private half of that pair, base64url.
+
+### PUSH_WEB_VAPID_SUBJECT
+
+Required with `PUSH_WEB_VAPID_PUBLIC_KEY`.
+
+A `mailto:` or `https:` address the browsers' push services can reach
+the sender at.
+
+### PUSH_WEB_TEST_SERVICE
+
+Default: empty. For tests only.
+
+An http origin the browser tests' stand-in push service listens on,
+allowed beside the browsers' own push services. Needs the three
+`PUSH_WEB_VAPID_*` settings.
+
 ### NATIVE_MIN_BUILD_IOS
 
 Default: `0`. Allowed: 0 to 2147483647.

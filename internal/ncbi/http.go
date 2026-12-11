@@ -37,6 +37,10 @@ type call struct {
 	limiter Limiter
 	// cacheFor: 0 is not cached.
 	cacheFor time.Duration
+	// keep, when set, says whether an answer may be cached: a service
+	// that answers its own failure with 200 (ESpell) is not kept as if it
+	// were the answer.
+	keep func(body []byte) bool
 }
 
 // eutils is a call to an E-utility (esearch, esummary, efetch) with the
@@ -84,7 +88,7 @@ func (c *Client) get(ctx context.Context, k call) ([]byte, error) {
 		}
 		body, wait, err := c.once(ctx, k)
 		if err == nil {
-			if k.cacheFor > 0 && c.cache != nil {
+			if k.cacheFor > 0 && c.cache != nil && (k.keep == nil || k.keep(body)) {
 				c.cache.Set(ctx, key, body, k.cacheFor)
 			}
 			return body, nil

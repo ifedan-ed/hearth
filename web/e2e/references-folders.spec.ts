@@ -227,6 +227,13 @@ test('PubMed: the abstract in a popover and under the result', async ({ page, ba
 })
 
 test('PubMed: a misspelt search offers Did you mean, which searches again', async ({ page, baseURL }, info) => {
+  // The suggestion is NCBI's own speller's (ESpell), asked live. When it
+  // is down (it answers its failure with an ERROR element, as on
+  // 2026-12-10: "Couldn't resolve #PubmedSpellSrv") there is nothing to
+  // offer; that case is internal/ncbi's TestSpellFailureNotKept.
+  const espell = await fetch('https://eutils.ncbi.nlm.nih.gov/entrez/eutils/espell.fcgi?db=pubmed&term=rheumatik+hart+desease+childen').then((r) => r.text(), (e) => `<ERROR>${e}</ERROR>`)
+  const down = /<ERROR>([^<]*)<\/ERROR>/.exec(espell)
+  test.skip(!!down, `NCBI's ESpell is down: ${down?.[1]}`)
   const { user, a } = await person(baseURL!, info, 'refspell')
   await a.dispose()
   const policy = watchPolicy(page)

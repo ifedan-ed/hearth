@@ -273,7 +273,18 @@
 @media (max-width: 1023px) {
   .sign-compose { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
   .sign-compose > .sign-panel, .sign-compose > .sign-bar, .sign-compose > .sign-pages { grid-column: 1; grid-row: auto; }
-  .sign-compose > .sign-bar { top: var(--bar); bottom: 0; }
+  /* Held at the screen's foot while the pages scroll under it: above the
+     home indicator and above the keyboard while a signer's name is typed
+     (docs/design.md, Phone; it sat under both). */
+  .sign-compose > .sign-bar { top: var(--bar); bottom: calc(var(--kb, 0px) + var(--safe-bottom)); }
+  /* Taller than the room the keyboard leaves: it scrolls within itself,
+     Send at its end, rather than running under the keyboard. The room
+     is the screen less the app's bar, the page's heading above the form
+     (the bar cannot rise past the form's top: 120px, two lines of the
+     heading) and the keyboard; without a keyboard that is more than the
+     bar ever needs. */
+  .sign-compose > .sign-bar { max-height: calc(100 * var(--dvh) - var(--bar) - 120px - var(--kb, 0px) - var(--safe-bottom)); overflow-y: auto; overscroll-behavior: contain; }
+  .sign-compose > .sign-bar > * { flex: none; }
   .sign-compose > .sign-panel { top: auto; max-height: none; }
   .sign-bar { padding: 8px; gap: 6px; }
   .sign-bar .sign-hint { font-size: var(--font-size-200); }

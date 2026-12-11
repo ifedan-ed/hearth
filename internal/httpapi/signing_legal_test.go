@@ -204,6 +204,19 @@ func TestSigningEmailCodeConsentRecord(t *testing.T) {
 	if strings.Join(levels, ",") != "B-LTA,document timestamp" {
 		t.Errorf("levels %v", levels)
 	}
+	// The document's analysis (the workspace's bar, Fill & Sign) lists
+	// the one person's signature: the archive timestamp is no signature
+	// field (it was listed as a second signed one).
+	needs := must(t, oc.do("GET", fmt.Sprintf("/api/v1/pdf/%d/needs", signedNode.ID), nil), 200)
+	signed := []string{}
+	for _, sg := range needs.body["signatures"].([]any) {
+		if m := sg.(map[string]any); m["signed"] == true {
+			signed = append(signed, fmt.Sprint(m["field"]))
+		}
+	}
+	if len(signed) != 1 {
+		t.Errorf("signed fields in the analysis %v: %s", signed, needs.raw)
+	}
 
 	// The record: sealed, valid in pyHanko, its attached trail checked by
 	// Verify and matching the document.
