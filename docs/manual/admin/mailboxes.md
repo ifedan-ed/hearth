@@ -609,16 +609,6 @@ The redirect address for both is
 3. Make a client secret, then set `MAIL_MICROSOFT_CLIENT_ID` and
    `MAIL_MICROSOFT_CLIENT_SECRET_FILE`.
 
-### Registering clients on other mail servers
-
-Some mail servers accept OAuth sign-in only from clients they know. Name
-the clients registered for Hearth on them in `MAIL_OAUTH_CLIENTS`, as
-`issuer=client-id` pairs separated by commas:
-
-```
-MAIL_OAUTH_CLIENTS=https://mail.example.org=hearth-example-org
-```
-
 ## Other mail settings
 
 - `MAIL_LINK_THRESHOLD_MB` (default 10): attachments larger than this are

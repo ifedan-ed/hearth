@@ -470,10 +470,11 @@ instead of being attached.
 
 ### MAIL_OAUTH_CLIENTS
 
-Default: empty.
+Default: empty (removed).
 
-OAuth clients registered for Hearth on mail servers that accept only
-registered clients, as `issuer=client-id` pairs, comma-separated.
+Hearth signs in to mail servers with a password, app password or
+token, and to Gmail and Microsoft with their own sign-in. If it is still
+set, Hearth does not start until it is removed.
 
 ### MAIL_GOOGLE_CLIENT_ID
 

@@ -496,17 +496,6 @@ func (q *Queries) MailConnectionOf(ctx context.Context, arg MailConnectionOfPara
 	return i, err
 }
 
-const mailOAuthClient = `-- name: MailOAuthClient :one
-SELECT client_id FROM mail_oauth_clients WHERE issuer = $1
-`
-
-func (q *Queries) MailOAuthClient(ctx context.Context, issuer string) (string, error) {
-	row := q.db.QueryRow(ctx, mailOAuthClient, issuer)
-	var client_id string
-	err := row.Scan(&client_id)
-	return client_id, err
-}
-
 const mailPrefs = `-- name: MailPrefs :one
 SELECT user_id, view, semantic, updated_at, compose_font, compose_size, other_contacts, invitations FROM mail_prefs WHERE user_id = $1
 `
@@ -732,21 +721,6 @@ type PutMailBlobParams struct {
 
 func (q *Queries) PutMailBlob(ctx context.Context, arg PutMailBlobParams) error {
 	_, err := q.db.Exec(ctx, putMailBlob, arg.Key, arg.Data, arg.ExpiresAt)
-	return err
-}
-
-const saveMailOAuthClient = `-- name: SaveMailOAuthClient :exec
-INSERT INTO mail_oauth_clients (issuer, client_id) VALUES ($1, $2)
-ON CONFLICT (issuer) DO UPDATE SET client_id = EXCLUDED.client_id
-`
-
-type SaveMailOAuthClientParams struct {
-	Issuer   string
-	ClientID string
-}
-
-func (q *Queries) SaveMailOAuthClient(ctx context.Context, arg SaveMailOAuthClientParams) error {
-	_, err := q.db.Exec(ctx, saveMailOAuthClient, arg.Issuer, arg.ClientID)
 	return err
 }
 

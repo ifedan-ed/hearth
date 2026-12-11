@@ -24,7 +24,7 @@ test('add a mailbox, read, reply with undo, new mail live', async ({ page, baseU
   await shot(page, info, 'mail-connect')
   await page.getByLabel('Email address or server').fill(jmapBase())
   await page.getByRole('button', { name: 'Continue' }).click()
-  await expect(page.getByRole('link', { name: /Sign in with/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Sign in with/ })).toHaveCount(0)
   await page.getByLabel('User name').fill(one.login)
   await page.getByLabel('Password or app password').fill(one.password)
   await shot(page, info, 'mail-add-account')
@@ -387,52 +387,6 @@ test('settings: mailboxes, notifications, out of office, rules and blocking', as
   await expect(page.getByLabel('Email address or server')).toBeVisible()
   await shot(page, info, 'mail-settings-add')
   expect(policy).toEqual([])
-})
-
-test('sign in to a mailbox with the mail server\'s own page', async ({ page, baseURL, browserName }, info) => {
-  // Playwright's WebKit driver, not Hearth: the way back from the mail
-  // server's page to Hearth is a cross-origin navigation into pages that
-  // send Cross-Origin-Opener-Policy, which WebKit runs in a new process,
-  // and the driver's bookkeeping of that swap fails with a bare
-  // "Assertion error" (playwright-core 1.65.1, its provisional-page
-  // asserts), whatever the test waits on. The mailbox is added by then:
-  // the traces show the callback's 302 to /mail?account=N (2026-12-05,
-  // desktop-webkit and iphone-webkit, Hearth Mail and Inbuxa alike).
-  // webkit-coop-redirect.spec reproduces the driver fault with no Hearth
-  // and turns red when a Playwright upgrade mends it.
-  test.skip(browserName === 'webkit', 'Playwright\'s WebKit driver fails the cross-origin process swap back to Hearth')
-  const [, , three] = boxes()
-  needMail(!process.env.MAIL_TEST_OAUTH_CLIENT, 'no OAuth client on the test server')
-  // The mail server accepts only the redirect it registered, so it must be
-  // this server's callback (scripts/mail-server.sh with the same E2E_PORT);
-  // otherwise its page answers only "Temporary server failure".
-  const callback = `${baseURL}/api/v1/mail/oauth/callback`
-  expect((process.env.MAIL_TEST_REDIRECTS ?? '').split(/\s+/), `start the mail server with E2E_PORT=${new URL(baseURL!).port}`).toContain(callback)
-  const who = unique(info, 'oak')
-  await makeUser(baseURL!, who, { displayName: 'Oak OAuth' })
-  following(who)
-  await signIn(page, who, password)
-  await signedIn(page)
-  await page.goto('/mail')
-  await page.getByLabel('Email address or server').fill(jmapBase())
-  await page.getByRole('button', { name: 'Continue' }).click()
-  await page.getByRole('link', { name: /Sign in with/ }).click()
-  // The mail server's own sign-in page (Hearth Mail's).
-  await page.waitForURL((u) => u.toString().startsWith(jmapBase()))
-  await shot(page, info, 'mail-oauth-server-page')
-  await page.locator('input[type=email], input[name=username], input[autocomplete=username], input[type=text]').first().fill(three.login)
-  await page.locator('input[type=password]').first().fill(three.password)
-  await page.locator('button[type=submit]').first().click()
-  // Some servers ask to confirm the app's access; Hearth Mail goes straight
-  // back to Hearth. Whichever comes is waited for, then answered.
-  const allow = page.getByRole('button', { name: /allow|authori[sz]e|accept|grant/i })
-  const folders = page.getByRole('navigation', { name: 'Folders', exact: true, includeHidden: true })
-  await expect(folders.or(allow).first()).toBeAttached({ timeout: 15_000 })
-  if (await allow.count()) await allow.first().click()
-  await page.waitForURL(/\/mail/, { timeout: 15_000 })
-  await expect(folders.getByText(three.login)).toBeAttached({ timeout: 15_000 })
-  await expect(page.getByRole('region', { name: 'Messages' })).toBeVisible()
-  await shot(page, info, 'mail-oauth-done')
 })
 
 test('dark: the inbox, a designed newsletter and a plain message', async ({ page, baseURL }, info) => {

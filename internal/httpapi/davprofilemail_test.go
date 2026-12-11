@@ -94,7 +94,7 @@ func newProfileMail(t *testing.T, channel bool) *profileMail {
 	}
 	key := strings.TrimSpace(string(rawKey))
 	e := newEnv(t, withSigner(profileSigner(t, jmapURL)), func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: jmapURL, ProvisionToken: tok}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, ProvisionURL: jmapURL, ProvisionToken: tok}
 		if channel {
 			c.MailChannel = config.MailChannel{Listen: at.Host, Key: key}
 		}

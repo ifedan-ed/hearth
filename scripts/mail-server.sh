@@ -86,19 +86,10 @@
 #                                    started (scripts/test.sh runs it first,
 #                                    before any of its own services)
 #
-#   MAIL_TEST_JMAP_URL     http://127.0.0.1:<port> (JMAP, OAuth pages)
+#   MAIL_TEST_JMAP_URL     http://127.0.0.1:<port> (JMAP)
 #   MAIL_TEST_SMTP         127.0.0.1:<port> (submission, plain: test only)
 #   MAIL_TEST_IMAP         127.0.0.1:<port>
 #   MAIL_TEST_USERS        "test1@example.org:pass1 test2@...:pass2 ..."
-#   MAIL_TEST_OAUTH_CLIENT the registered client id
-#   MAIL_TEST_REDIRECTS    its redirect URIs (space-separated): as given, or
-#                          the callback of the browser tests' server on
-#                          E2E_PORT (default 18930, as web/playwright.config.ts)
-#
-# The redirect URI must name the port the browser tests' Hearth runs on,
-# so start this with the same E2E_PORT as Playwright: a server on another
-# port is refused by the sign-in page ("Temporary server failure"), and the
-# mail spec's own-page sign-in test checks this first.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 image=${MAIL_TEST_IMAGE:-$(tr -d '[:space:]' < "$here/mail-image")}
@@ -271,14 +262,12 @@ admin=$(python3 -I "$(dirname "$0")/mailtest/setup.py" bootstrap "http://$bind:$
 # JMAP takes passwords as well as tokens only with this switch (the live
 # server has it too: HEARTH_MAIL_HTTP_BASIC_AUTH=all).
 run "${basic[@]}"
-redirects=${MAIL_TEST_REDIRECTS:-http://localhost:${E2E_PORT:-18930}/api/v1/mail/oauth/callback}
-out=$(python3 -I "$(dirname "$0")/mailtest/setup.py" populate "http://$bind:$port" "$admin" "$redirects" "$gateway") || fail "setup failed"
+out=$(python3 -I "$(dirname "$0")/mailtest/setup.py" populate "http://$bind:$port" "$admin" "$gateway") || fail "setup failed"
 # A Hearth Mail build (its image's title; ci/image.Dockerfile there) has
 # every part the tests use, or this run is not the proof it is taken for.
 hearthmail=
 if [ "$(title "$image")" = "Hearth Mail" ]; then
   hearthmail=$image
-  case "$out" in *"MAIL_TEST_OAUTH_CLIENT= "*) fail "Hearth Mail registered no OAuth client" ;; esac
   case "$out" in *"MAIL_TEST_ADMIN_TOKEN=''"*) fail "Hearth Mail gave no API key" ;; esac
   case "$out" in *plain-listeners*) ;; *) fail "Hearth Mail made no plain IMAP and submission listeners" ;; esac
   case "$out" in *allowed-hearth*) ;; *) fail "Hearth Mail did not take Hearth's address ($gateway) as allowed" ;; esac
@@ -329,7 +318,7 @@ echo "mail-server.sh: $image on PostgreSQL ready after $(( ($(date +%s%N) - star
 [ ${#channel[@]} -gt 0 ] && echo "export MAIL_TEST_HEARTH_URL=$MAIL_TEST_HEARTH_URL MAIL_TEST_HEARTH_KEY=$(realpath "$MAIL_TEST_HEARTH_KEY")"
 [ ${#dav[@]} -gt 0 ] && echo "export MAIL_TEST_HEARTH_DAV_URL=$MAIL_TEST_HEARTH_DAV_URL"
 [ -n "$hearthmail" ] && echo "export MAIL_TEST_HEARTH_MAIL=$hearthmail"
-echo "export MAIL_TEST_JMAP_URL=http://$bind:$port MAIL_TEST_MX=$bind:$mx MAIL_TEST_REDIRECTS='$redirects'"
+echo "export MAIL_TEST_JMAP_URL=http://$bind:$port MAIL_TEST_MX=$bind:$mx"
 # IMAP and submission only where the plain listeners were made.
 case "$out" in *plain-listeners*) echo "export MAIL_TEST_SMTP=$bind:$smtp MAIL_TEST_IMAP=$bind:$imap" ;; esac
 echo "$out"

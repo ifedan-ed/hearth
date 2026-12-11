@@ -3,7 +3,7 @@
 
   setup.py bootstrap <url> <recovery-password> [<postgres-host> <postgres-password>]
                                                   prints "user:secret" of the admin
-  setup.py populate  <url> <user:secret> <redirect URIs> [<Hearth's address>]
+  setup.py populate  <url> <user:secret> [<Hearth's address>]
                                                   prints export lines; the address
                                                   becomes an allowed one (x:AllowedIp)
 
@@ -78,7 +78,7 @@ def bootstrap(url, password, pg_host=None, pg_password=None):
     print(f"{a['username']}:{a['secret']}")
 
 
-def populate(url, admin, redirects, hearth_address=None):
+def populate(url, admin, hearth_address=None):
     user, secret = admin.split(":", 1)
     # The configured server can take a moment to accept its new admin.
     for _ in range(40):
@@ -118,15 +118,6 @@ def populate(url, admin, redirects, hearth_address=None):
     except SystemExit as e:
         print(f"# no plain IMAP and submission listeners: {e}", file=sys.stderr)
         plain = False
-    client = "hearth-test"
-    uris = {u: True for u in redirects.split()}
-    try:
-        j.call("x:OAuthClient/set", {"create": {"c": {"clientId": client, "description": "Hearth tests",
-                                                      "redirectUris": uris}}})
-    except SystemExit as e:
-        # A server without registered clients still serves every other test.
-        print(f"# no OAuth client: {e}", file=sys.stderr)
-        client = ""
     # An API key of the admin, for Hearth's mailbox provisioning
     # (internal/mailprov: the management API with a Bearer key).
     token = ""
@@ -148,7 +139,7 @@ def populate(url, admin, redirects, hearth_address=None):
             allowed = True
         except SystemExit as e:
             print(f"# Hearth's address not allowed: {e}", file=sys.stderr)
-    print(f"export MAIL_TEST_USERS='{' '.join(users)}' MAIL_TEST_OAUTH_CLIENT={client} MAIL_TEST_ADMIN_TOKEN='{token}'")
+    print(f"export MAIL_TEST_USERS='{' '.join(users)}' MAIL_TEST_ADMIN_TOKEN='{token}'")
     if plain:
         print("# plain-listeners")
     if allowed:
@@ -161,6 +152,6 @@ if __name__ == "__main__":
             raise SystemExit("usage: setup.py bootstrap <url> <recovery-password> [<postgres-host> <postgres-password>]")
         bootstrap(*sys.argv[2:])
     else:
-        if len(sys.argv) not in (5, 6):
-            raise SystemExit("usage: setup.py populate <url> <admin> <redirects> [<hearth-address>]")
+        if len(sys.argv) not in (4, 5):
+            raise SystemExit("usage: setup.py populate <url> <admin> [<hearth-address>]")
         populate(*sys.argv[2:])

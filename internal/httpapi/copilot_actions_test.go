@@ -347,7 +347,7 @@ func TestCopilotMailActions(t *testing.T) {
 	base, users := mailTestEnv(t)
 	e := newCopilotEnv(t, func(c *config.Config) {
 		// 1 MB: small enough for the test to go over it with one file.
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 1 << 20, OAuthClients: map[string]string{}}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 1 << 20}
 	})
 	run := fmt.Sprintf("r%d", time.Now().UnixNano()%1e9)
 	connect := func(c *client, u mailUser) int {

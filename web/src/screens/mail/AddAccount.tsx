@@ -1,9 +1,10 @@
 // Adding a mailbox. Each mailbox signs in on its own (Hearth's own
 // sign-in never opens mail by itself): type an address, and Hearth finds
-// out how that server signs in (GET /mail/probe). Then the server's own
-// sign-in page (OAuth), a password, app password or token for a JMAP
-// server, Google's or Microsoft's sign-in for their mail, or IMAP and
-// SMTP with a password, the servers filled in where they were found.
+// out how that server signs in (GET /mail/probe). Then a password, app
+// password or token for a JMAP server (a Hearth Mail mailbox takes a
+// Hearth app password), Google's or Microsoft's sign-in for their mail, or
+// IMAP and SMTP with a password, the servers filled in where they were
+// found.
 import { useState, type FormEvent } from 'react'
 import { Icon } from '../../ui/icons'
 import { Button, ErrorText, Field } from '../../ui/ui'
@@ -59,7 +60,7 @@ export function AddAccount({ onDone }: { onDone?: () => void }) {
   return <IMAPForm initial={step.imap} provider={step.provider} back={back} done={done} />
 }
 
-/** A JMAP server: its own sign-in page, or a password or token. */
+/** A JMAP server: a password, app password or token. */
 function JmapSignIn({ probe, back, done }: { probe: nc.Probe, back: React.ReactNode, done: (a: nc.AccountInfo) => Promise<void> }) {
   const [username, setUsername] = useState(probe.loginHint)
   const [secret, setSecret] = useState('')
@@ -67,9 +68,6 @@ function JmapSignIn({ probe, back, done }: { probe: nc.Probe, back: React.ReactN
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const host = probe.server.replace(/^https?:\/\//, '')
-  // A second mailbox on a server the browser is signed in to needs its
-  // sign-in form, not the session it already has.
-  const fresh = state.accounts.some((a) => a.server.replace(/^https?:\/\//, '') === host)
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     setBusy(true)
@@ -85,18 +83,12 @@ function JmapSignIn({ probe, back, done }: { probe: nc.Probe, back: React.ReactN
   return (
     <div className="stack mail-add">
       <div className="mail-add-server"><Icon name="mail" size={18} /><span>{host}</span></div>
-      {probe.oauth && (
-        <>
-          <a className="btn btn-primary wide" href={nc.connectUrl({ address: probe.loginHint || probe.server, fresh })}>Sign in with {host}</a>
-          <div className="or">or</div>
-        </>
-      )}
       <form className="stack" onSubmit={submit}>
         {!token && <Field label="User name" value={username} autoComplete="username" required onChange={(e) => setUsername(e.target.value)} />}
         <Field label={token ? 'API token' : 'Password or app password'} type="password" autoComplete="current-password" required value={secret} onChange={(e) => setSecret(e.target.value)} />
         <label className="mail-check"><input type="checkbox" checked={token} onChange={(e) => setToken(e.target.checked)} /> API token</label>
         <ErrorText error={error} />
-        <div className="actions">{back}<Button kind={probe.oauth ? 'secondary' : 'primary'} type="submit" busy={busy}>Add mailbox</Button></div>
+        <div className="actions">{back}<Button kind="primary" type="submit" busy={busy}>Add mailbox</Button></div>
       </form>
     </div>
   )

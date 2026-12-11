@@ -131,7 +131,7 @@ function Main() {
                 <span className="mail-set-name">{a.username}</span>
                 <span className="muted">{a.needsSignIn ? 'Signed out' : a.error === POLICY_OFF ? 'Switched off by your organisation' : a.error ? 'Not reachable' : a.native || a.owned ? 'Hearth' : a.kind === 'imap' ? `IMAP · ${a.server}` : a.server.replace(/^https?:\/\//, '')}</span>
               </span>
-              {a.needsSignIn && !a.owned && (a.auth === 'oauth'
+              {a.needsSignIn && !a.owned && (a.auth === 'oauth' && a.provider
                 ? <a className="btn" href={nc.connectUrl({ address: a.username, provider: a.provider })}>Sign in</a>
                 : <Link className="btn" href="/mail/settings/add">Sign in</Link>)}
               {a.connected && canVacation(a.id) && <Link className="btn btn-ghost" href={`/mail/settings/${a.id}/vacation`}>Out of office</Link>}

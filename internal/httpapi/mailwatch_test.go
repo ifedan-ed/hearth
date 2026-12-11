@@ -201,7 +201,7 @@ func (f *pushJMAP) refusalsLeft() int {
 func TestMailWatcherRetriesARefusedCheck(t *testing.T) {
 	f := newPushJMAP(t)
 	e := newEnv(t, func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20}
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

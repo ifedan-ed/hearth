@@ -19,7 +19,7 @@ import (
 func TestCopilotDraftReplies(t *testing.T) {
 	base, users := mailTestEnv(t)
 	e := newCopilotEnv(t, func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20}
 	})
 	// The watcher tells of new mail and the drafts are jobs: both run here.
 	ctx, cancel := context.WithCancel(context.Background())

@@ -138,8 +138,8 @@ type mailDownloadInput struct {
 
 type mailOAuthStartInput struct {
 	Address  string `query:"address" maxLength:"300"`
-	Provider string `query:"provider" enum:"google,microsoft,"`
-	Fresh    bool   `query:"fresh" doc:"Ask the server for its sign-in form even when the browser is signed in there"`
+	Provider string `query:"provider" enum:"google,microsoft"`
+	Fresh    bool   `query:"fresh" doc:"Ask the provider for its sign-in form even when the browser is signed in there"`
 }
 
 type mailOAuthCallbackInput struct {
@@ -148,8 +148,6 @@ type mailOAuthCallbackInput struct {
 	Error       string `query:"error" maxLength:"256"`
 	Description string `query:"error_description" maxLength:"1000"`
 }
-
-type clientMetadataOutput struct{ Body map[string]any }
 
 type mailViewInput struct {
 	Body struct {
@@ -564,10 +562,10 @@ func (s *Server) registerMail() {
 			}}, nil
 		})
 
-	// Signing in with the mail server's own page: a navigation, not a
-	// fetch, so the answers are redirects.
+	// Signing in to a Gmail or Microsoft mailbox with the provider's own
+	// page: a navigation, not a fetch, so the answers are redirects.
 	register(s, reg(huma.Operation{OperationID: "mail-oauth-start", Method: http.MethodGet, Path: "/mail/oauth/start",
-		Summary: "Start signing in to a mailbox with its server's own page", DefaultStatus: 302}), Member,
+		Summary: "Start signing in to a Gmail or Microsoft mailbox with the provider's own page", DefaultStatus: 302}), Member,
 		func(ctx context.Context, in *mailOAuthStartInput) (*redirectOutput, error) {
 			to, err := s.mail.StartOAuth(ctx, muser(principal(ctx)), in.Address, in.Provider, in.Fresh)
 			if err != nil {
@@ -577,7 +575,7 @@ func (s *Server) registerMail() {
 		})
 
 	register(s, reg(huma.Operation{OperationID: "mail-oauth-callback", Method: http.MethodGet, Path: "/mail/oauth/callback",
-		Summary: "Where a mail server sends the browser back after signing in", DefaultStatus: 302}), Member,
+		Summary: "Where Google or Microsoft sends the browser back after signing in", DefaultStatus: 302}), Member,
 		func(ctx context.Context, in *mailOAuthCallbackInput) (*redirectOutput, error) {
 			if in.Error != "" {
 				msg := in.Description
@@ -591,12 +589,6 @@ func (s *Server) registerMail() {
 				return &redirectOutput{Status: 302, Location: "/mail?connectError=" + url.QueryEscape(errMessage(err))}, nil
 			}
 			return &redirectOutput{Status: 302, Location: "/mail?account=" + a.Ref()}, nil
-		})
-
-	register(s, reg(huma.Operation{OperationID: "mail-oauth-client", Method: http.MethodGet, Path: "/mail/oauth/client.json",
-		Summary: "Hearth's OAuth client ID metadata document, read by mail servers"}), Public,
-		func(ctx context.Context, _ *empty) (*clientMetadataOutput, error) {
-			return &clientMetadataOutput{Body: s.mail.ClientMetadata()}, nil
 		})
 
 	register(s, reg(huma.Operation{OperationID: "mail-view", Method: http.MethodPut, Path: "/mail/prefs/view",

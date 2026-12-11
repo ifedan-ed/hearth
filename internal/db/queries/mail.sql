@@ -110,13 +110,6 @@ ON CONFLICT (user_id) DO UPDATE SET invitations = EXCLUDED.invitations, updated_
 SELECT a.id, a.user_id FROM mail_accounts a LEFT JOIN mail_prefs p ON p.user_id = a.user_id
 WHERE coalesce(p.semantic, true) AND NOT a.needs_signin ORDER BY a.id;
 
--- name: MailOAuthClient :one
-SELECT client_id FROM mail_oauth_clients WHERE issuer = $1;
-
--- name: SaveMailOAuthClient :exec
-INSERT INTO mail_oauth_clients (issuer, client_id) VALUES ($1, $2)
-ON CONFLICT (issuer) DO UPDATE SET client_id = EXCLUDED.client_id;
-
 -- name: PutMailBlob :exec
 INSERT INTO mail_blobs (key, data, expires_at) VALUES ($1, $2, $3)
 ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, expires_at = EXCLUDED.expires_at;

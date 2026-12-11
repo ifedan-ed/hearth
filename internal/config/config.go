@@ -444,13 +444,6 @@ type Spaces struct {
 // Mailboxes are the mail app's settings (internal/mailapp): people's own
 // mailboxes, which each sign in on their own.
 type Mailboxes struct {
-	// MAIL_OAUTH_CLIENTS: OAuth clients registered for Hearth on mail
-	// servers that accept only registered clients (Hearth Mail), as
-	// "issuer=client-id" pairs, comma-separated, e.g.
-	// "https://mail.example=hearth-maintainer-com". Servers not listed use
-	// the client ID metadata document or dynamic registration when they
-	// offer them, else a password or token.
-	OAuthClients map[string]string
 	// MAIL_LINK_THRESHOLD_MB: files larger than this go out as share links
 	// instead of attachments (default 10; 1 to 1000).
 	LinkThreshold int64
@@ -1225,20 +1218,16 @@ func (r *reader) mail() Mail {
 // mailboxes reads the mail app's settings.
 func (r *reader) mailboxes() Mailboxes {
 	m := Mailboxes{
-		OAuthClients:   map[string]string{},
 		LinkThreshold:  int64(r.int("MAIL_LINK_THRESHOLD_MB", 10, 1, 1000)) << 20,
 		AllowPrivate:   r.bool("MAIL_ALLOW_PRIVATE_SERVERS", false),
 		PrivateServers: r.list("MAIL_PRIVATE_SERVERS"),
 		GroupMailboxes: r.bool("MAIL_GROUP_MAILBOXES", false),
 	}
-	for _, pair := range r.list("MAIL_OAUTH_CLIENTS") {
-		issuer, id, ok := strings.Cut(pair, "=")
-		u, err := url.Parse(strings.TrimSpace(issuer))
-		if !ok || err != nil || u.Host == "" || strings.TrimSpace(id) == "" {
-			r.fail("MAIL_OAUTH_CLIENTS: %q is not issuer=client-id", pair)
-			continue
-		}
-		m.OAuthClients[strings.TrimRight(strings.TrimSpace(issuer), "/")] = strings.TrimSpace(id)
+	// MAIL_OAUTH_CLIENTS named OAuth clients registered for Hearth on JMAP
+	// servers, whose own sign-in pages Hearth no longer uses (2026-12-10):
+	// set, it stops the start rather than be ignored
+	if r.str("MAIL_OAUTH_CLIENTS", "") != "" {
+		r.fail("MAIL_OAUTH_CLIENTS was removed: Hearth signs in to JMAP mail servers with a password, app password or token only. Remove it.")
 	}
 	pair := func(idKey, secretKey string) (string, string) {
 		id := r.str(idKey, "")

@@ -68,7 +68,7 @@ func TestMailAppPasswordEndToEnd(t *testing.T) {
 	}
 	e := newEnv(t, func(c *config.Config) {
 		c.MailChannel = config.MailChannel{Listen: at.Host, Key: strings.TrimSpace(string(rawKey))}
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: base, ProvisionToken: tok}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, ProvisionURL: base, ProvisionToken: tok}
 	})
 
 	// This Hearth's channel answers the mail server (the package's

@@ -62,7 +62,7 @@ func TestMailSigninsEndAtOnce(t *testing.T) {
 	server := httptest.NewServer(standIn)
 	t.Cleanup(server.Close)
 	e := newEnv(t, func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{},
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20,
 			ProvisionURL: server.URL, ProvisionToken: "provisioning-key"}
 	})
 	ctx, actor := context.Background(), audit.Actor{Name: "test"}

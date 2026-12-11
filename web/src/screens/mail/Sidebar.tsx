@@ -104,7 +104,7 @@ function MailboxRow({ a, active, go }: { a: MailAccount, active: boolean, go: (f
       {!a.connected && (
         <div className="mail-problem">
           <span title={a.error}><Icon name="alert" size={15} />{a.needsSignIn ? 'Signed out' : a.error === POLICY_OFF ? 'Switched off' : 'Not reachable'}</span>
-          {a.needsSignIn && !a.owned && (a.auth === 'oauth'
+          {a.needsSignIn && !a.owned && (a.auth === 'oauth' && a.provider
             ? <a className="btn" href={connectUrl({ address: a.username, provider: a.provider })}>Sign in</a>
             : <Link className="btn" href="/mail/settings">Sign in</Link>)}
         </div>
