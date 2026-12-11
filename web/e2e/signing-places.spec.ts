@@ -296,11 +296,15 @@ test('an author form: rows given in order, a place assigned by a click, one plac
   await expect(page.getByTestId('fields-of-1')).toHaveText('4 fields')
   await shot(page, info, 'spl05-placed-by-hand')
   const b0 = (await mine.boundingBox())!
+  const scrolls = () => page.evaluate(() => JSON.stringify({ y: scrollY, els: [...document.querySelectorAll('*')].filter((e) => e.scrollTop > 0).map((e) => `${e.className}:${e.scrollTop}`), act: document.activeElement?.className }))
+  const s0 = await scrolls()
+  await page.evaluate(() => { const w = window as unknown as { dl: string[] }; w.dl = []; for (const k of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'scroll', 'focus']) addEventListener(k, (e) => w.dl.push(`${k} ${(e as PointerEvent).clientY ?? ''} ${(e.target as HTMLElement)?.className ?? ''} ${scrollY}`), true) })
   await page.mouse.move(b0.x + b0.width / 2, b0.y + b0.height / 2)
   await page.mouse.down()
   await page.mouse.move(b0.x + b0.width / 2 + 30, b0.y + b0.height / 2 - 20, { steps: 6 })
   await page.mouse.up()
   const b1 = (await mine.boundingBox())!
+  console.log(`DIAGDRAG ${info.project.name} b0 ${JSON.stringify(b0)} b1 ${JSON.stringify(b1)} s0 ${s0} s1 ${await scrolls()} ev ${await page.evaluate(() => (window as unknown as { dl: string[] }).dl.join(' | '))}`)
   expect(Math.abs(b1.x - (b0.x + 30))).toBeLessThan(3)
   expect(Math.abs(b1.y - (b0.y - 20))).toBeLessThan(3)
   // Dragged onto the corresponding author's signature, it stays clear of it.
@@ -318,8 +322,9 @@ test('an author form: rows given in order, a place assigned by a click, one plac
   await expect(moved.last()).toHaveClass(/signer-1/)
   await expect(page.getByTestId('fields-of-2')).toHaveText('4 fields')
   await shot(page, info, 'spl06-moved-reassigned')
+  console.log(`DIAGRM before ${await all.count()} menus ${await page.getByRole('menu').count()} moved ${await moved.count()}`)
   await choose(page, moved.last(), 'Remove', false)
-  await expect(all).toHaveCount(count)
+  try { await expect(all).toHaveCount(count, { timeout: 5000 }) } catch (e) { console.log(`DIAGRM after ${await all.count()} menus ${await page.getByRole('menu').count()} moved ${await moved.count()} labels ${JSON.stringify(await all.evaluateAll((xs) => xs.map((x) => x.getAttribute('aria-label') ?? x.textContent)))}`); throw e }
   await noOverlaps(page)
   await expect(page.getByText(/unassigned boxes are left out/)).toBeVisible()
   await shot(page, info, 'spl07-ready')

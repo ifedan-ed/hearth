@@ -405,12 +405,19 @@ function FieldProps({ field, phone, size, change, rename, resize, duplicate, rem
   // undo, a change made elsewhere).
   const listed = choicesOf(field).join('\n')
   useEffect(() => { setRequired(!!field.required) }, [field.required])
-  useEffect(() => { setChoices(listed) }, [listed])
+  // Not over choices being typed: a new drop-down's own two choices came
+  // with the version that made it, after the box had shown none, and
+  // replaced what was typed meanwhile, which was then never sent
+  // (pdf-forms.spec in Safari's engine, 2026-12-11). Typed choices are
+  // the person's until they leave the box.
+  const typed = useRef(false)
+  useEffect(() => { if (!typed.current) setChoices(listed) }, [listed])
   const commitName = async () => {
     const next = name.replace(/\./g, ' ').replace(/\s+/g, ' ').trim()
     if (!next || next === field.name || !(await rename(next))) setName(field.name)
   }
   const commitChoices = async () => {
+    typed.current = false
     const list = choices.split('\n').map((c) => c.trim()).filter(Boolean)
     if (!list.length || list.join('\n') === choicesOf(field).join('\n')) return
     await change([{ op: 'field_props', field: field.name, options: list }])
@@ -430,7 +437,7 @@ function FieldProps({ field, phone, size, change, rename, resize, duplicate, rem
       {k === 'combo' && (
         <div className="field">
           <label htmlFor={id}>Choices</label>
-          <textarea id={id} rows={4} value={choices} onChange={(e) => setChoices(e.target.value)} onBlur={() => void commitChoices()} />
+          <textarea id={id} rows={4} value={choices} onChange={(e) => { typed.current = true; setChoices(e.target.value) }} onBlur={() => void commitChoices()} />
         </div>
       )}
       {(k === 'text' || k === 'date' || k === 'datesigned' || k === 'combo') && (
