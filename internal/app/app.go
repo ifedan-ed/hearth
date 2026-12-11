@@ -5,6 +5,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -110,6 +111,7 @@ import (
 	"hearth/internal/spaces"
 	"hearth/internal/spaces/site"
 	"hearth/internal/stats"
+	"hearth/internal/stickers"
 	"hearth/internal/storage"
 	"hearth/internal/storage/local"
 	"hearth/internal/storage/s3"
@@ -118,6 +120,7 @@ import (
 	"hearth/internal/talk/fileaccess"
 	"hearth/internal/talkbots"
 	"hearth/internal/teams"
+	"hearth/internal/telegram"
 	"hearth/internal/theming"
 	"hearth/internal/translate"
 	"hearth/internal/typst"
@@ -844,8 +847,12 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// Title checks a turn left running finish before the database closes.
 	a.cleanup = append(a.cleanup, a.Copilot.Wait)
 	// New mail is told to the Copilot, which drafts replies for those who
-	// asked it to (copilot/drafts.go; the job kind is in registerJobs).
-	a.Mail.OnArrival(a.Copilot.MailArrived)
+	// asked it to (copilot/drafts.go; the job kind is in registerJobs),
+	// and to the person's browsers (push web.go).
+	a.Mail.OnArrival(func(ctx context.Context, userID, account int64, mails []mailapp.NewMail) {
+		a.Copilot.MailArrived(ctx, userID, account, mails)
+		a.Push.Mail(userID, account, mailItems(mails))
+	})
 	if a.Office, err = office.New(office.Deps{Pool: a.Pool, KV: a.KV, Files: a.Files, Shares: a.Shares, Theming: a.themes,
 		MasterKey: cfg.MasterKey, Origin: cfg.Origin(), LiteLLMURL: cfg.LiteLLM.URL, LiteLLMKey: cfg.LiteLLM.Key, Assistant: a.Copilot,
 		EngineKey: cfg.Office.EngineKey, SharedDir: cfg.Office.SharedDir, Proofing: cfg.Office.LanguageToolURL != "", JWTSecret: cfg.Office.JWTSecret, Log: a.Log}); err != nil {
@@ -915,7 +922,19 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		return nil
 	})
 	if cfg.Talk.Enabled {
+		// Sticker packs from Telegram (internal/talk stickersets.go): the
+		// converter over the picture engine, with ffmpeg in the jail for
+		// video stickers. An ffmpeg that cannot be jailed costs only the
+		// video stickers, so it is said and not fatal.
+		conv, err := stickers.New(stickers.Config{Images: a.Images, FFmpeg: cfg.Media.FFmpegPath, Jail: cfg.Images.Limiter})
+		if err != nil {
+			a.Log.Warn("talk: video stickers are off", "err", err)
+			if conv, err = stickers.New(stickers.Config{Images: a.Images}); err != nil {
+				return a, err
+			}
+		}
 		a.Talk = talk.New(talk.Deps{Pool: a.Pool, KV: a.KV, Box: box, Hub: a.Hub, SealedCopyDefault: cfg.Talk.SealedCopyDefault,
+			Telegram: telegram.New(cfg.Talk.TelegramAPI, cfg.Talk.TelegramToken), Stickers: conv,
 			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Origin: cfg.Origin(), Log: a.Log})
 		// Meetings follow their events (talkmeetings.go), and booking
 		// pages make one per booking.
@@ -1305,6 +1324,13 @@ func (a *App) registerTalkJobs() {
 	// to a thread's people a little after a burst of replies
 	// (internal/talk scheduled.go, threads.go).
 	a.Jobs.Register(jobs.Kind{Name: talk.ReleaseKind, Timeout: time.Minute, Handler: a.Talk.ReleaseJob})
+	// Sticker packs brought in from Telegram (internal/talk
+	// stickersets.go): one pack at a time across instances, in the jobs
+	// process; a person waits for it, so it is never held back as a
+	// backlog is.
+	a.Jobs.AddLane(jobs.Lane{Name: talk.StickerImportLane, Width: 1})
+	a.Jobs.Register(jobs.Kind{Name: talk.StickerImportKind, Lane: talk.StickerImportLane, Timeout: talk.StickerImportTimeout,
+		MaxAttempts: talk.StickerImportAttempts, Handler: a.Talk.StickerImportJob, OnFail: a.Talk.StickerImportFailed})
 	// The Copilot's answers in Standard rooms (internal/talk standard.go),
 	// and guests by link nobody has seen for a month (guests.go).
 	// Talk's bots (internal/talkbots): a message to an outgoing bot, its
@@ -1582,6 +1608,20 @@ func (p *previews) Generate(ctx context.Context, mime string, src files.PreviewS
 	return p.g.Generate(ctx, mime, src, maxW, maxH)
 }
 
+// mailItems is new mail as a browser notification needs it: the sender's
+// name (or address), subject, preview and mailbox.
+func mailItems(mails []mailapp.NewMail) []push.MailItem {
+	out := make([]push.MailItem, 0, len(mails))
+	for _, m := range mails {
+		it := push.MailItem{ID: m.ID, Subject: m.Subject, Preview: m.Preview, Mailbox: m.Mailbox}
+		if m.From != nil {
+			it.From = cmp.Or(m.From.Name, m.From.Email)
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
 // openPush makes the phone push service with each platform that is set
 // up (config.Push); a platform left out is off, as the service logs.
 func openPush(c config.Push, pool *pgxpool.Pool, sessions *session.Store, themes *theming.Service, log *slog.Logger) (*push.Service, error) {
@@ -1600,6 +1640,14 @@ func openPush(c config.Push, pool *pgxpool.Pool, sessions *session.Store, themes
 			return nil, err
 		}
 		d.FCM = f
+	}
+	if c.WebPublicKey != "" {
+		w, err := push.NewWeb(push.WebConfig{PublicKey: c.WebPublicKey, PrivateKey: c.WebPrivateKey, Subject: c.WebSubject,
+			TestService: c.WebTestService})
+		if err != nil {
+			return nil, err
+		}
+		d.Web = w
 	}
 	return push.New(d), nil
 }

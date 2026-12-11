@@ -204,12 +204,13 @@ test('a form from a blank page: every kind placed, named, moved, aligned, undone
   // initials and date-signed places given to the signer.
   await panel.getByRole('button', { name: 'Send for signature' }).click()
   await expect(page).toHaveURL(new RegExp(`/pdf/signing/new\\?file=${id}`))
-  // Three places from the form (a phone draws the pages as they come into
-  // view, so their boxes are counted there by the page's own line).
-  await expect(page.getByText(/\b3 placed\./)).toBeVisible({ timeout: 30_000 })
+  // Three places from the form, counted on the signer's row (a phone
+  // draws the pages as they come into view, so their boxes are counted
+  // there by the row, not on the pages).
+  await expect(page.getByTestId('fields-of-1')).toHaveText('3 fields', { timeout: 30_000 })
   if (!touch(info)) {
     for (const k of ['Signature', 'Initials', 'Date']) {
-      await expect(page.getByRole('button', { name: new RegExp(`^Remove ${k} for`) }).first()).toBeAttached({ timeout: 30_000 })
+      await expect(page.getByRole('button', { name: `Signer 1 · ${k}`, exact: true }).first()).toBeAttached({ timeout: 30_000 })
     }
   }
   await snap('07-send')

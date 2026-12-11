@@ -163,6 +163,14 @@ if [ -x imageops/bin/hearth-image ]; then
   export TEST_IMAGE_ENGINE="$PWD/imageops/bin/hearth-image"
 fi
 
+# The image's static ffmpeg, which scripts/build-image-engine.sh puts
+# beside the picture engine: the sticker converter runs ffmpeg in the
+# jail, where a test machine's own (not static) ffmpeg cannot start. The
+# video-sticker tests skip without it.
+if [ -x imageops/bin/ffmpeg ]; then
+  export TEST_STICKER_FFMPEG="$PWD/imageops/bin/ffmpeg"
+fi
+
 # restic, when scripts/fetch-restic.sh has fetched it (the backup tests
 # skip otherwise; scripts/test-backup.sh fetches it and adds SFTP and
 # WebDAV targets).

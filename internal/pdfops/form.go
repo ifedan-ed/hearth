@@ -295,17 +295,7 @@ func (s *Service) FillForm(ctx context.Context, u files.User, id int64, etag str
 	if err := fillJob(ctx, j, values); err != nil {
 		return PDFDoc{}, err
 	}
-	undo, err := undoOf(j, "in.pdf", "out.pdf")
-	if err != nil {
-		return PDFDoc{}, err
-	}
-	out, err := s.writeBack(ctx, u, j, "out.pdf", n)
-	if err != nil {
-		return PDFDoc{}, err
-	}
-	d := s.doc(ctx, u, out)
-	d.Undo = undo
-	return d, nil
+	return s.keepStep(ctx, u, j, n)
 }
 
 // fillJob fills the job's in.pdf into out.pdf (FillForm's work, and the

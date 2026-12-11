@@ -2,6 +2,7 @@
 // hearth built from this checkout (scripts/e2e-server.sh) on throwaway
 // Postgres and Valkey. Screenshots of every screen go to screenshots/.
 import { execFileSync } from 'node:child_process'
+import { generateKeyPairSync } from 'node:crypto'
 import { defineConfig, devices } from '@playwright/test'
 
 const port = Number(process.env.E2E_PORT ?? 18930)
@@ -50,6 +51,15 @@ if (process.env.E2E_CALLS) {
   for (const k of ['E2E_CALLS_PORT', 'E2E_CALLS_TCP_PORT', 'E2E_CALLS_UDP_PORT']) chosen(k, () => String(freePort()))
   chosen('E2E_CALLS_SECRET', () => 'e2e-calls-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2))
 }
+// Browser notifications (web-push.spec.ts): the stand-in push service's
+// port, which the server allows as PUSH_WEB_TEST_SERVICE, and a VAPID key
+// pair made for this run (scripts/e2e-server.sh gives both to the server).
+chosen('E2E_WEBPUSH_PORT', () => String(freePort()))
+if (process.env.TEST_WORKER_INDEX === undefined && !process.env.E2E_WEBPUSH_VAPID) {
+  const jwk = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' })
+  const pub = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x!, 'base64url'), Buffer.from(jwk.y!, 'base64url')]).toString('base64url')
+  process.env.E2E_WEBPUSH_VAPID = `${pub} ${jwk.d}`
+}
 // The throwaway mail server (MAIL_TEST_DOVECOT=1, started by
 // scripts/test.sh --keep) also takes Hearth's own mail: sign-in codes,
 // reset links, invitations (e2e/mailbox.ts reads them back). E2E_SMTP
@@ -73,6 +83,10 @@ const oldEngineSpecs = process.env.E2E_OLD_ENGINE ? /[\\/](old-engine|pdf|reader
 // environment for the workers, which load this file without arguments.
 if (process.argv.some((a) => a.endsWith('kerberos-real'))) process.env.E2E_KERBEROS_REAL = '1'
 const kerberosReal = process.env.E2E_KERBEROS_REAL === '1'
+// The same for the PDF workspace's measurements on long files
+// (pdf-measure.spec.ts: --project pdf-measure, --project pdf-measure-phone).
+if (process.argv.some((a) => /(^|=)pdf-measure(-phone)?$/.test(a))) process.env.E2E_PDF_MEASURE = '1'
+const pdfMeasure = process.env.E2E_PDF_MEASURE === '1'
 
 export default defineConfig({
   testDir: 'e2e',
@@ -105,7 +119,7 @@ export default defineConfig({
     // one press that gives a device the person's files) on an iPhone
     // (WebKit, as iOS Safari): viewing must be flawless on phones
     // (AGENTS.md, Phones).
-    { name: 'iphone', testMatch: /(pdf-ticks|-scroll|phone-profile(-handoff)?|-mail|forms(-extras)?|files-return|files-path|search|docs-site|photos(-bench)?|pdf-detect|talk-delete|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic|-drop|-pages|-memory|-queue|-workbook|-maildrafts|-retitle)?|typst(-live)?|signing(-legal|-phone|-scripts|-mails|-add|-placeholders|-field|-places|-drafts|-namedate)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-app|office-repair|office-versions|archives|details-pane|backups|personal-backups|mail-mailboxes|mail-person-card|reader(-aloud|-more|-library|-chrome|-lookup|-zoom|-jump|-search|-ab)?|app-inset|appointments|app-releases|pdf-book|pdf-tools|pdf-ocr|sync-devices|signin(-designs|-self|-code)?|home(-zone)?|sharing|guests|organisations|sso(-saml)?|kerberos|mail-org|mail-admin|e2ee-links|mail-compose(-shots)?|mail-mailto|mail-reply-quote|pdf-edit|pdf-ios-edit|keyboard-pan|pdf-forms|tables(-live)?|spaces-wiki|spaces-comments|talk(-markdown|-threads|-plus|-look|-steady|-standard|-bots|-meetings|-pins|-mute|-admin-rooms|-hide)?|link-upload|folder-upload|admin-system|admin-quotas|references(-folders)?|notes-ink|tasks|textfile|deploy-pages|notes-paste|notes-tables|files-views|notes-default|pdf-contents|pdf-links)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
+    { name: 'iphone', testMatch: /(pdf-ticks|-scroll|phone-profile(-handoff)?|-mail|forms(-extras)?|files-return|files-path|search|docs-site|photos(-bench)?|pdf-detect|talk-delete|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic|-drop|-pages|-memory|-queue|-workbook|-maildrafts|-retitle)?|typst(-live)?|signing(-legal|-phone|-scripts|-mails|-add|-placeholders|-field|-places|-drafts|-namedate)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-app|office-repair|office-versions|archives|details-pane|backups|personal-backups|mail-mailboxes|mail-person-card|reader(-aloud|-more|-library|-chrome|-lookup|-zoom|-jump|-search|-ab|-audiobook)?|app-inset|appointments|app-releases|pdf-book|pdf-tools|pdf-ocr|sync-devices|signin(-designs|-self|-code)?|home(-zone)?|sharing|guests|organisations|sso(-saml)?|kerberos|mail-org|mail-admin|e2ee-links|mail-compose(-shots)?|mail-mailto|mail-reply-quote|pdf-edit|pdf-ios-edit|keyboard-pan|pdf-forms|tables(-live)?|spaces-wiki|spaces-comments|talk(-markdown|-threads|-plus|-look|-steady|-standard|-bots|-meetings|-pins|-mute|-admin-rooms|-hide|-stickers)?|link-upload|folder-upload|admin-system|admin-quotas|references(-folders)?|notes-ink|tasks|textfile|deploy-pages|notes-paste|notes-tables|files-views|notes-default|pdf-contents|pdf-links|pdf-views)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
     // Editing PDF text in place, also in WebKit (Safari's engine) at both
     // widths: text input, selection and input methods differ there. The
     // sign-in designs on a desktop Safari too: every design, every state.
@@ -131,7 +145,7 @@ export default defineConfig({
     // And a draft found by a search (mail-draft-search.spec.ts): met in
     // Firefox on 2026-12-10. (The iphone project above has it by its
     // name's end, "search".)
-    { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms|office-addins-close|office-address-change|office-paste|search-states|mail-draft-search)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms|office-addins-close|office-address-change|office-paste|search-states|mail-draft-search|web-push)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
     // Kerberos sign-in in the real browsers (kerberos-real.spec.ts): a
     // real MIT KDC in Docker and Chromium's and Firefox's own Negotiate.
     // Defined only when asked for by name (--project kerberos-real), as on
@@ -140,6 +154,13 @@ export default defineConfig({
     // arguments, so the choice is passed on in the environment.
     ...(kerberosReal ? [
       { name: 'kerberos-real', testMatch: /kerberos-real\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+    ] : []),
+    // The PDF workspace measured on long files, when asked for by name
+    // (pdf-measure.spec.ts; minutes long, so in no whole run): at desktop
+    // size and at a phone's, where the spec slows the main thread.
+    ...(pdfMeasure ? [
+      { name: 'pdf-measure', testMatch: /pdf-measure\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+      { name: 'pdf-measure-phone', testMatch: /pdf-measure\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
     ] : []),
     { name: 'phone-webkit', testMatch: /pdf-textedit\.spec\.ts/, use: { ...devices['iPhone 15'], viewport: { width: 390, height: 844 } } },
     { name: 'iphone-15', testMatch: /(mobile|walkthrough)\.spec\.ts/, use: { ...devices['iPhone 15'] } },

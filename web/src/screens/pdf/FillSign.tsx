@@ -49,7 +49,7 @@ type Props = {
   restricted: Restricted
   // dirty: pdf.js holds form values not saved yet.
   dirty: boolean
-  save: () => Promise<void>
+  save: () => Promise<unknown>
   edit: (ops: PDFOp[]) => Promise<boolean>
   setShapes: (s: Shape[]) => void
   onDone: () => void

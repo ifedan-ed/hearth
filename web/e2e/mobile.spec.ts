@@ -17,7 +17,8 @@
 // screenshots/mobile/<project>/).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { expect, request, test, type Locator, type Page, type TestInfo } from '@playwright/test'
-import { api, fillSignIn, makeUser, nav, password, placeShare, section, sendChat, signedIn, signIn, unique } from './helpers'
+import { audiobooks } from './audiobooks'
+import { api, fillSignIn, makeUser, nav, password, placeShare, section, sendChat, signedIn, signIn, unique, uploadFile } from './helpers'
 import { boxes, connect, deliver, message } from './mail'
 import { audit, auditDir, barFaults, simulateInsets, type Finding } from './phone-audit'
 import { signButton } from './signing-helpers'
@@ -644,6 +645,23 @@ test('PDF workspace, the reader, Office', async ({ page, baseURL }, info) => {
     await page.waitForTimeout(1500)
     await fits(w, 'reader-epub', page.locator('.reader-scroll').first())
     await w.step('reader-epub')
+  })
+  // An audiobook's screen, its Bookmark sheet, and the small player over
+  // the Library (not on live: the book is made in the run).
+  if (!live) await w.part('reader audiobook', async () => {
+    const id = await uploadFile(baseURL!, s.who, '/Documents/The Lighthouse.m4b', audiobooks().m4b)
+    await page.goto(`/reader/${id}`)
+    await expect(page.getByRole('heading', { name: 'The Lighthouse' })).toBeVisible({ timeout: 20_000 })
+    await w.step('reader-audiobook')
+    await page.getByRole('button', { name: 'Bookmark' }).click()
+    await expect(page.getByRole('dialog', { name: 'Bookmark' })).toBeVisible()
+    await w.step('reader-audiobook-bookmark')
+    await page.getByRole('dialog', { name: 'Bookmark' }).getByRole('button', { name: 'Cancel' }).click()
+    await page.locator('.reader-bar').getByRole('button', { name: 'More' }).click()
+    await page.getByRole('menuitem', { name: 'Library' }).click()
+    await expect(page.getByRole('region', { name: 'Audiobook' })).toBeVisible()
+    await w.step('reader-audiobook-mini')
+    await page.getByRole('button', { name: 'Close the audiobook' }).click()
   })
   await w.part('library', async () => {
     await page.goto('/files/library')

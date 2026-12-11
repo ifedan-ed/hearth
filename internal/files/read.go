@@ -24,7 +24,8 @@ import (
 // S3 object returns one version of it. (S3's client opens lazily, at the
 // first read: the first bytes are therefore read while holding.)
 //
-// The other read doors (Read, ReadVersion, Zip, previews) do not take the
+// The other read doors (Read, ReadVersion, Zip, previews; ReadHeld does)
+// do not take the
 // hold: they always get a whole file (every write publishes in one step)
 // but make no promise that the row they describe it by is of the same
 // instant.
@@ -94,6 +95,23 @@ func (s *Service) openPlace(ctx context.Context, key string, b storage.Backend, 
 		return nil
 	})
 	return out, e, err
+}
+
+// ReadHeld is Read with the openHeld promise: the node it returns is, to
+// its last byte, the file opened. A download says the node's size as its
+// length, which the unheld Read could get wrong while the file was being
+// replaced (a PDF undo: the length of the version before, the bytes of
+// the one after, and the client waited for bytes that never came).
+func (s *Service) ReadHeld(ctx context.Context, u User, p string, offset, length int64) (io.ReadCloser, Node, error) {
+	l, err := s.resolve(ctx, u, p)
+	if err != nil {
+		return nil, Node{}, err
+	}
+	r, e, err := s.openHeld(ctx, l, 0, "", offset, length)
+	if err != nil {
+		return nil, Node{}, err
+	}
+	return r, node(l.m, e), nil
 }
 
 // ReadEntry opens the file with this id from offset (length -1: to the

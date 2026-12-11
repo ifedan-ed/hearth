@@ -2237,6 +2237,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/talk/sticker-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every sticker pack brought in from Telegram, with its size and how many people have it */
+        get: operations["talk-admin-sticker-sets"];
+        put?: never;
+        /** Add a pack from Telegram for everyone, by its link or name: brought in when the server does not have it, then in every person's picker */
+        post: operations["talk-admin-sticker-set-add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/talk/sticker-sets/{set}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a pack from the server: its pictures, and its place in every picker */
+        delete: operations["talk-admin-sticker-set-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/talk/sticker-sets/{set}/everyone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put a pack in every person's picker, or take it out of the pickers of those who did not add it */
+        put: operations["talk-admin-sticker-set-everyone"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/talk/stickers/{sticker}": {
         parameters: {
             query?: never;
@@ -10171,6 +10223,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/push/web": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Send notifications to this browser */
+        put: operations["web-push-subscribe"];
+        post?: never;
+        /** Stop notifications to this browser */
+        delete: operations["web-push-unsubscribe"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/push/web/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The key browsers subscribe to notifications with */
+        get: operations["web-push-key"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/reader/library": {
         parameters: {
             query?: never;
@@ -10178,7 +10265,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Books and PDFs you opened in the reader, latest first */
+        /** Books, PDFs and audiobooks you opened in the reader, latest first */
         get: operations["reader-library"];
         put?: never;
         post?: never;
@@ -10429,6 +10516,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reader/{id}/audio/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One track of an audiobook, as the audio file it is (Range supported) */
+        get: operations["reader-audio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/reader/{id}/bookmarks": {
         parameters: {
             query?: never;
@@ -10472,6 +10576,23 @@ export interface paths {
         };
         /** One chapter of an EPUB as safe HTML */
         get: operations["reader-chapter"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reader/{id}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An audiobook's cover picture */
+        get: operations["reader-cover"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10542,7 +10663,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Open a file in the reader: where you were, your highlights, and an EPUB's contents */
+        /** Open a file in the reader: where you were, your highlights, an EPUB's contents, an audiobook's tracks and chapters (a folder of audio files is added as one) */
         post: operations["reader-open"];
         delete?: never;
         options?: never;
@@ -10557,7 +10678,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Where you are in a file, as last saved from any device */
+        get: operations["reader-progress-get"];
         /** Save where you are in a file */
         put: operations["reader-progress"];
         post?: never;
@@ -14302,6 +14424,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/meet/{token}/calls/{call}/breakouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The meeting call's breakout rooms */
+        get: operations["talk-meeting-breakouts"];
+        put?: never;
+        /** Split the meeting's call into breakout rooms (a host) */
+        post: operations["talk-meeting-breakouts-open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/calls/{call}/breakouts/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring everyone in the meeting back to the main room (a host) */
+        post: operations["talk-meeting-breakouts-close"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/calls/{call}/breakouts/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A token into one of the meeting call's rooms */
+        post: operations["talk-meeting-breakouts-join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/calls/{call}/breakouts/relay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A host's tickets into every room of the meeting's call, to broadcast */
+        post: operations["talk-meeting-breakouts-relay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/calls/{call}/breakouts/seats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Place people in the meeting's rooms (a host) */
+        put: operations["talk-meeting-breakouts-seats"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/calls/{call}/breakouts/timer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set or clear the meeting's rooms' timer (a host) */
+        put: operations["talk-meeting-breakouts-timer"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/meet/{token}/calls/{call}/leave": {
         parameters: {
             query?: never;
@@ -14639,6 +14864,109 @@ export interface paths {
         put?: never;
         /** Start a call in a chat (or join the one going on there), from the notice with its key */
         post: operations["talk-call-start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/calls/{call}/breakouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The call's breakout rooms: open or not, who is where, the timer */
+        get: operations["talk-breakouts"];
+        put?: never;
+        /** Split the call into breakout rooms (the host): by hand or at random, with a timer */
+        post: operations["talk-breakouts-open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/calls/{call}/breakouts/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring everyone back to the main room (the host) */
+        post: operations["talk-breakouts-close"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/calls/{call}/breakouts/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A token into one of the call's rooms: one's own, or any for a host */
+        post: operations["talk-breakouts-join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/calls/{call}/breakouts/relay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A host's hidden, data-only tickets into every room, to broadcast */
+        post: operations["talk-breakouts-relay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/calls/{call}/breakouts/seats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Place people in rooms while they are open (the host): late joiners, moves */
+        put: operations["talk-breakouts-seats"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/calls/{call}/breakouts/timer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set or clear the rooms' timer (the host) */
+        put: operations["talk-breakouts-timer"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -15240,6 +15568,92 @@ export interface paths {
         put: operations["talk-settings"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/sticker-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The person's sticker packs, in their order, each with its stickers */
+        get: operations["talk-sticker-sets"];
+        put?: never;
+        /** Add a pack from Telegram to the person's picker, by its link or name; the server brings it in first when it does not have it (state fetching) */
+        post: operations["talk-sticker-set-add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/sticker-sets/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put the person's packs in an order */
+        put: operations["talk-sticker-set-order"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/sticker-sets/stickers/{sticker}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A pack's sticker as a chat shows it: a WebP, animated when the sticker moves */
+        get: operations["talk-set-sticker"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/sticker-sets/stickers/{sticker}/thumb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A pack's sticker as the picker shows it: a small still WebP */
+        get: operations["talk-set-sticker-thumb"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/sticker-sets/{set}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take a pack out of the person's picker (it stays on the server) */
+        delete: operations["talk-sticker-set-remove"];
         options?: never;
         head?: never;
         patch?: never;
@@ -16494,6 +16908,57 @@ export interface components {
         AttendeeSearchOutputBody: {
             people: components["schemas"]["Suggestion"][];
         };
+        AudioChapter: {
+            /**
+             * Format: double
+             * @description Seconds from the start of the book
+             */
+            start: number;
+            title: string;
+            /**
+             * Format: int64
+             * @description The track it starts in
+             */
+            track: number;
+        };
+        AudioSummary: {
+            cover: boolean;
+            /** Format: double */
+            duration: number;
+            narrator?: string;
+            version: string;
+        };
+        AudioTrack: {
+            /** Format: double */
+            duration: number;
+            /**
+             * Format: int64
+             * @description The file's id
+             */
+            file: number;
+            /** @description The type it is streamed as */
+            mime: string;
+            name: string;
+            /** Format: int64 */
+            size: number;
+            /**
+             * Format: double
+             * @description Where it starts in the book, in seconds
+             */
+            start: number;
+        };
+        Audiobook: {
+            chapters: components["schemas"]["AudioChapter"][];
+            cover: boolean;
+            /**
+             * Format: double
+             * @description The whole book, in seconds
+             */
+            duration: number;
+            narrator?: string;
+            tracks: components["schemas"]["AudioTrack"][];
+            version: string;
+        };
         AuditOutputBody: {
             entries: components["schemas"]["Entry"][];
         };
@@ -16722,6 +17187,23 @@ export interface components {
             unread: number;
             user?: components["schemas"]["User"];
             ways?: components["schemas"]["WaysBoot"];
+        };
+        BreakoutsJoinBody: {
+            /**
+             * Format: int64
+             * @description The room: 0 the main room, 1 and up a breakout room
+             */
+            room: number;
+        };
+        BreakoutsSeatsBody: {
+            seats: components["schemas"]["TalkBreakoutSeat"][];
+        };
+        BreakoutsTimerBody: {
+            /**
+             * Format: int64
+             * @description Everyone comes back this many minutes from now; 0: no timer
+             */
+            minutes: number;
         };
         Brief: {
             /** Format: int64 */
@@ -19859,6 +20341,12 @@ export interface components {
             /** Format: date-time */
             readonly updatedAt?: string;
         };
+        KeysStruct: {
+            /** @description The browser's auth secret, base64url */
+            auth: string;
+            /** @description The browser's P-256 public key, base64url */
+            p256dh: string;
+        };
         KeytabKey: {
             /** Format: date-time */
             added?: string;
@@ -19975,6 +20463,7 @@ export interface components {
             title: string;
         };
         LibraryItem: {
+            audio?: components["schemas"]["AudioSummary"];
             author?: string;
             file: components["schemas"]["FileNode"];
             kind: string;
@@ -21249,6 +21738,7 @@ export interface components {
             phone?: boolean;
         };
         Opened: {
+            audio?: components["schemas"]["Audiobook"];
             author?: string;
             bookmarks: components["schemas"]["Bookmark"][];
             chapters?: components["schemas"]["Chapter"][];
@@ -21639,6 +22129,8 @@ export interface components {
             hash: string;
             /** Format: int64 */
             length: number;
+            /** Format: int64 */
+            version?: number;
         };
         PRFInputs: {
             eval?: components["schemas"]["PRFValues"];
@@ -22306,6 +22798,8 @@ export interface components {
             /** Format: double */
             percent: number;
             position: unknown;
+            /** Format: date-time */
+            updatedAt: string;
         };
         ProjectFile: {
             /** Format: int64 */
@@ -23511,7 +24005,7 @@ export interface components {
         SaveProgress: {
             /** Format: double */
             percent: number;
-            /** @description The reader's own place: {chapter, at} or {page, at, zoom} */
+            /** @description The reader's own place: {chapter, at}, {page, at, zoom} or, in an audiobook, {t, speed} */
             position: unknown;
             title?: string;
         };
@@ -25033,6 +25527,44 @@ export interface components {
         TalkAddInputBody: {
             joiners: components["schemas"]["TalkJoiner"][];
         };
+        TalkAdminStickerSet: {
+            addedBy?: string;
+            /**
+             * Format: int64
+             * @description What the pack's pictures weigh on the server
+             */
+            bytes: number;
+            /** Format: date-time */
+            created: string;
+            error?: string;
+            /** @description The pack is in every person's picker (each can hide it) */
+            everyone: boolean;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * Format: int32
+             * @description How many people added the pack to their picker themselves
+             */
+            people: number;
+            /** @enum {string} */
+            state: "fetching" | "ready" | "failed";
+            /**
+             * Format: int32
+             * @description Stickers kept
+             */
+            stickers: number;
+            title: string;
+            /** Format: int32 */
+            total: number;
+        };
+        TalkAdminStickerSetsOutputBody: {
+            /** @description A bot token is set and the picture engine runs */
+            canImport: boolean;
+            sets: components["schemas"]["TalkAdminStickerSet"][];
+            /** @description Video stickers can be converted (ffmpeg is set) */
+            videos: boolean;
+        };
         TalkAnswerInputBody: {
             wraps: components["schemas"]["TalkGenWrap"][];
         };
@@ -25142,6 +25674,53 @@ export interface components {
             bot: components["schemas"]["TalkBotsBot"];
             hook?: string;
             secret?: string;
+        };
+        TalkBreakoutPerson: {
+            name: string;
+            /** Format: int64 */
+            room: number;
+            /** Format: int64 */
+            who: number;
+        };
+        TalkBreakoutPlan: {
+            /** Format: int64 */
+            minutes?: number;
+            random?: boolean;
+            /** Format: int64 */
+            rooms: number;
+            seats?: components["schemas"]["TalkBreakoutSeat"][];
+        };
+        TalkBreakoutRelay: {
+            tickets: components["schemas"]["TalkBreakoutTicket"][];
+            url: string;
+        };
+        TalkBreakoutSeat: {
+            /** Format: int64 */
+            room: number;
+            /** Format: int64 */
+            who: number;
+        };
+        TalkBreakoutTicket: {
+            /** Format: int64 */
+            room: number;
+            token: string;
+        };
+        TalkBreakouts: {
+            /** Format: date-time */
+            endsAt?: string;
+            host: boolean;
+            hosts: number[];
+            /** Format: int64 */
+            me: number;
+            open: boolean;
+            people: components["schemas"]["TalkBreakoutPerson"][];
+            /** Format: int64 */
+            room: number;
+            /** Format: int64 */
+            rooms: number;
+            seats: components["schemas"]["TalkBreakoutSeat"][];
+            /** Format: int64 */
+            version: number;
         };
         TalkCall: {
             /** Format: date-time */
@@ -25293,6 +25872,12 @@ export interface components {
             guest: components["schemas"]["TalkGuest"];
             room: components["schemas"]["TalkGuestRoom"];
             token: string;
+        };
+        TalkHiddenStickerSet: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            title: string;
         };
         TalkIDOutputBody: {
             /** Format: int64 */
@@ -25678,6 +26263,21 @@ export interface components {
             /** Format: int64 */
             seq: number;
         };
+        TalkSetSticker: {
+            /** @description The picture is an animated WebP */
+            animated?: boolean;
+            /** @description The emoji the sticker is filed under; what the picker searches */
+            emoji: string;
+            /** Format: int32 */
+            h: number;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int32
+             * @description The picture's size in pixels (at most 320; 256 when animated)
+             */
+            w: number;
+        };
         TalkSigner: {
             fingerprint: string;
             key: string;
@@ -25695,6 +26295,46 @@ export interface components {
             name: string;
             /** Format: int32 */
             width: number;
+        };
+        TalkStickerSet: {
+            error?: string;
+            /** @description An admin added the pack for everyone; taking it out of the picker hides it, and hidden lists it to show again */
+            everyone?: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @description Telegram's name of the pack (the end of t.me/addstickers/<name>) */
+            name: string;
+            /**
+             * @description fetching: the server is still bringing the pack in (ask again in a moment); failed: error says why, and adding the pack again tries again
+             * @enum {string}
+             */
+            state: "fetching" | "ready" | "failed";
+            stickers: components["schemas"]["TalkSetSticker"][];
+            title: string;
+            /**
+             * Format: int32
+             * @description How many stickers Telegram says the pack has (0 until it answered)
+             */
+            total: number;
+        };
+        TalkStickerSetAddBody: {
+            /** @description The pack's link (https://t.me/addstickers/<name>) or Telegram's name of it */
+            link: string;
+        };
+        TalkStickerSetEveryoneBody: {
+            /** @description In every person's picker (each can hide it), or only in the pickers of those who added it */
+            everyone: boolean;
+        };
+        TalkStickerSetOrderBody: {
+            /** @description The person's packs in the order wanted; any left out follow in the order they had */
+            sets: number[];
+        };
+        TalkStickerSets: {
+            /** @description The server can bring in packs it does not have yet (a bot token is set and the picture engine runs); without it only packs the server already has can be added */
+            canImport: boolean;
+            /** @description Packs for everyone the person took out of their picker; POST /talk/sticker-sets with the name shows one again */
+            hidden: components["schemas"]["TalkHiddenStickerSet"][];
+            sets: components["schemas"]["TalkStickerSet"][];
         };
         TalkSwitches: {
             lastSeen: boolean;
@@ -26387,6 +27027,18 @@ export interface components {
             kerberosSilent?: boolean;
             mail: boolean;
             signup: boolean;
+        };
+        WebEndpointBody: {
+            endpoint: string;
+        };
+        WebKeyBody: {
+            /** @description The server's VAPID public key (base64url), the applicationServerKey to subscribe with */
+            publicKey: string;
+        };
+        WebSubscriptionBody: {
+            /** @description The push service's address for this browser */
+            endpoint: string;
+            keys: components["schemas"]["KeysStruct"];
         };
         WebTicketInputBody: {
             /** @description Where the web view lands after the exchange, a path of this site (default /) */
@@ -31606,6 +32258,130 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TalkIDOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-admin-sticker-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkAdminStickerSetsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-admin-sticker-set-add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkStickerSetAddBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkIDOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-admin-sticker-set-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                set: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-admin-sticker-set-everyone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                set: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkStickerSetEveryoneBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -45694,6 +46470,36 @@ export interface operations {
             };
         };
     };
+    "notifications-clear": {
+        parameters: {
+            query?: {
+                /** @description The newest notification listed when Clear all was chosen: it and every older one go. 0 or absent: every one. */
+                through?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "notifications-read": {
         parameters: {
             query?: never;
@@ -45732,36 +46538,6 @@ export interface operations {
             path: {
                 id: number;
             };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "notifications-clear": {
-        parameters: {
-            query?: {
-                /** @description The newest notification listed when Clear all was chosen: it and every older one go. 0 or absent: every one. */
-                through?: number;
-            };
-            header?: never;
-            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -46952,6 +47728,8 @@ export interface operations {
             query?: {
                 /** @description The version the page was loaded at */
                 etag?: string;
+                /** @description The body is what follows the file's present bytes, this many (an incremental update) */
+                append?: number;
             };
             header?: never;
             path: {
@@ -49554,6 +50332,97 @@ export interface operations {
             };
         };
     };
+    "web-push-subscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebSubscriptionBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "web-push-unsubscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebEndpointBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "web-push-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebKeyBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "reader-library": {
         parameters: {
             query?: never;
@@ -50138,6 +51007,42 @@ export interface operations {
             };
         };
     };
+    "reader-audio": {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string;
+            };
+            path: {
+                /** @description The audiobook's id: its .m4b file's, or its folder's */
+                id: number;
+                /** @description The track's place in the book's tracks, from 0 */
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The audio */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": unknown;
+                };
+            };
+            /** @description The range asked for */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": unknown;
+                };
+            };
+        };
+    };
     "reader-bookmark-add": {
         parameters: {
             query?: never;
@@ -50226,6 +51131,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReaderChapterOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "reader-cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file's id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": unknown;
                 };
             };
             /** @description Error */
@@ -50427,6 +51364,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Opened"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "reader-progress-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file's id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Progress"];
                 };
             };
             /** @description Error */
@@ -59825,6 +60794,243 @@ export interface operations {
             };
         };
     };
+    "talk-meeting-breakouts": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-breakouts-open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkBreakoutPlan"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-breakouts-close": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-breakouts-join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BreakoutsJoinBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkJoining"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-breakouts-relay": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakoutRelay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-breakouts-seats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BreakoutsSeatsBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-breakouts-timer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BreakoutsTimerBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "talk-meeting-leave": {
         parameters: {
             query?: never;
@@ -60565,6 +61771,234 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TalkJoining"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-breakouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-breakouts-open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkBreakoutPlan"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-breakouts-close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-breakouts-join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BreakoutsJoinBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkJoining"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-breakouts-relay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakoutRelay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-breakouts-seats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BreakoutsSeatsBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-breakouts-timer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BreakoutsTimerBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkBreakouts"];
                 };
             };
             /** @description Error */
@@ -61873,6 +63307,190 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TalkMe"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-sticker-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkStickerSets"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-sticker-set-add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkStickerSetAddBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkIDOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-sticker-set-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkStickerSetOrderBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-set-sticker": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sticker: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sticker */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-set-sticker-thumb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sticker: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sticker */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-sticker-set-remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                set: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

@@ -1,10 +1,11 @@
-// The Library (/files/library): the books and PDFs one has opened in the
-// reader, with "Continue reading" on top (the latest few one has read on
-// in), then all of them latest first, each with its cover, title and
-// author and how far one is. All, Books and PDFs narrow it, and so do
-// one's shelves (one's own groups: a file may be on several). A file
-// arrives here by being opened in the reader; taking one out keeps its
-// highlights for next time. /files/library/highlights is the highlights
+// The Library (/files/library): the books, PDFs and audiobooks one has
+// opened in the reader, with "Continue reading" on top (the latest few
+// one has read or listened on in), then all of them latest first, each
+// with its cover, title and author and how far one is. All, Books, PDFs
+// and Audiobooks narrow it, and so do one's shelves (one's own groups: a
+// file may be on several). A file arrives here by being opened in the
+// reader (an audiobook's folder by Add to Library, in Files); taking one
+// out keeps its highlights and bookmarks for next time. /files/library/highlights is the highlights
 // hub (Highlights.tsx), a view of its own.
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useData } from '../../lib/data'
@@ -24,7 +25,16 @@ import '../../ui/shared.css'
 
 const Highlights = lazy(() => import('./Highlights'))
 
-type Filter = 'all' | 'epub' | 'pdf'
+type Filter = 'all' | 'epub' | 'pdf' | 'audiobook'
+
+// KINDS are the kinds' names in a row's line.
+const KINDS: Record<string, string> = { epub: 'Book', pdf: 'PDF', audiobook: 'Audiobook' }
+
+// length writes an audiobook's length ("3 h 12 min").
+function length(seconds: number): string {
+  const m = Math.max(1, Math.round(seconds / 60))
+  return m >= 60 ? (m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`) : `${m} min`
+}
 
 // CONTINUE is how many files "Continue reading" shows.
 const CONTINUE = 4
@@ -59,7 +69,7 @@ function Library() {
     : []
   const kinds = (
     <div className="segmented" role="tablist" aria-label="Show">
-      {([['all', 'All'], ['epub', 'Books'], ['pdf', 'PDFs']] as [Filter, string][]).map(([id, label]) => (
+      {([['all', 'All'], ['epub', 'Books'], ['pdf', 'PDFs'], ['audiobook', 'Audiobooks']] as [Filter, string][]).map(([id, label]) => (
         <button key={id} role="tab" aria-selected={filter === id} onClick={() => setFilter(id)}>{label}</button>
       ))}
     </div>
@@ -93,8 +103,10 @@ function Library() {
         </div>
       )}
       {data && items.length === 0 && !q.trim() && (
-        <Empty icon="book" text={shelf ? 'Nothing on this shelf' : filter === 'pdf' ? 'No PDFs read yet' : filter === 'epub' ? 'No books read yet' : 'Nothing read yet'}>
-          {!shelf && <p className="muted">Open an EPUB book or a PDF from <Link href="/files">Files</Link> to read it here.</p>}
+        <Empty icon="book" text={shelf ? 'Nothing on this shelf' : filter === 'pdf' ? 'No PDFs read yet' : filter === 'epub' ? 'No books read yet' : filter === 'audiobook' ? 'No audiobooks yet' : 'Nothing read yet'}>
+          {!shelf && (filter === 'audiobook'
+            ? <p className="muted">Open an .m4b file from <Link href="/files">Files</Link>, or choose Add to Library on a folder of audio files.</p>
+            : <p className="muted">Open an EPUB book or a PDF from <Link href="/files">Files</Link> to read it here.</p>)}
         </Empty>
       )}
       {going.length > 0 && (
@@ -120,20 +132,20 @@ function Library() {
           <ul className="library">
             {items.map((it) => (
               <li key={it.file.id} className="library-item">
-                <button className="library-open" onClick={() => navigate(`/reader/${it.file.id}`)} aria-label={`Read ${it.title}`}>
+                <button className="library-open" onClick={() => navigate(`/reader/${it.file.id}`)} aria-label={`${it.kind === 'audiobook' ? 'Listen to' : 'Read'} ${it.title}`}>
                   <Cover it={it} />
                   <span className="library-text">
                     <span className="library-title">{it.title}</span>
-                    {it.author && <span className="library-author">{it.author}</span>}
+                    {it.author && <span className="library-author">{it.author}{it.audio?.narrator ? ` · read by ${it.audio.narrator}` : ''}</span>}
                     <span className="library-sub muted">
-                      {it.kind === 'epub' ? 'Book' : 'PDF'} · {Math.round(it.percent)}% · {ago(it.openedAt)}
+                      {KINDS[it.kind] ?? 'File'}{it.audio ? ` · ${length(it.audio.duration)}` : ''} · {Math.round(it.percent)}% · {ago(it.openedAt)}
                       {it.marks > 0 && ` · ${it.marks} ${it.marks === 1 ? 'highlight' : 'highlights'}`}
                     </span>
                     <span className="library-bar" aria-hidden><span style={{ width: `${it.percent}%` }} /></span>
                   </span>
                 </button>
                 <IconButton icon="list" label="Shelves of this file" onClick={() => setShelving(it)} />
-                <IconButton icon="folder" label="Show in Files" onClick={() => navigate(routeOf(parent(it.file.path)))} />
+                <IconButton icon="folder" label="Show in Files" onClick={() => navigate(routeOf(it.file.isDir ? it.file.path : parent(it.file.path)))} />
                 <IconButton icon="x" label="Remove from Library" disabled={forget.busy} onClick={() => void forget.run(it)} />
               </li>
             ))}
@@ -149,14 +161,19 @@ function Library() {
 }
 
 // Cover is a file's cover: a book's own (its preview, internal/preview
-// epub.go) or a PDF's first page, else a book icon.
+// epub.go), a PDF's first page or an audiobook's cover (square, as
+// audiobooks' are), else an icon.
 function Cover({ it }: { it: LibraryItem }) {
   const [failed, setFailed] = useState(false)
+  const audio = it.kind === 'audiobook'
+  const src = audio
+    ? (it.audio?.cover ? `/api/v1/reader/${it.file.id}/cover?v=${encodeURIComponent(it.audio.version)}` : '')
+    : urls.preview(it.file.path, 256) + '&v=' + it.file.etag
   return (
-    <span className="library-cover">
-      {failed
-        ? <Icon name="book" size={40} />
-        : <img src={urls.preview(it.file.path, 256) + '&v=' + it.file.etag} alt="" loading="lazy" onError={() => setFailed(true)} />}
+    <span className={`library-cover${audio ? ' library-cover-audio' : ''}`}>
+      {failed || !src
+        ? <Icon name={audio ? 'music' : 'book'} size={40} />
+        : <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} />}
     </span>
   )
 }

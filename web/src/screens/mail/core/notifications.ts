@@ -1,8 +1,9 @@
 /**
- * Desktop notifications for new mail, as the mail screen controls them:
- * the switch, the permission and the "Turn on" bar. Showing them is the
- * shell's (shell/mailNotify.ts), because Hearth's event stream brings new
- * mail to every screen, not only this one.
+ * This browser's notifications, as the mail screen controls them: the
+ * switch, the permission and the "Turn on" bar (shell/mailNotify.ts keeps
+ * them; the service worker shows what Hearth sends, public/sw.js). While
+ * the mail screen is open it answers the worker's question whether new
+ * mail is in the mailbox on screen, which then shows it in the list alone.
  */
 import * as shell from '../../../shell/mailNotify'
 import { observable } from './reactive'
@@ -16,10 +17,23 @@ export const notifications = observable({
   offer: false,
 })
 
-/** Raise the bar when mail comes in and the browser was never asked. */
+/** Raise the bar when mail comes in and the browser was never asked; answer the worker while open. */
 export function listenForOffer(): () => void {
   shell.onNotificationOffer(() => { notifications.offer = true })
-  return () => shell.onNotificationOffer(null)
+  const sw = shell.supported ? navigator.serviceWorker : null
+  sw?.addEventListener('message', answerInView)
+  return () => {
+    shell.onNotificationOffer(null)
+    sw?.removeEventListener('message', answerInView)
+  }
+}
+
+// answerInView says whether the mailbox new mail arrived in is the one on
+// screen (the worker asks only a tab in front).
+function answerInView(e: MessageEvent<{ type?: string; account?: number; mailbox?: string }>) {
+  if (e.data?.type !== 'hearth-mail-in-view') return
+  const v = shell.mailInView()
+  e.ports[0]?.postMessage(!!v && v.account === String(e.data.account) && v.mailbox === e.data.mailbox)
 }
 
 /** Whether notifications will actually be shown. */

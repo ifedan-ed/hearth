@@ -425,36 +425,23 @@ test('dark: the inbox, a designed newsletter and a plain message', async ({ page
   expect(policy).toEqual([])
 })
 
-test('new mail on another screen: a desktop notification; shortcuts, similar, print, block', async ({ page, context, baseURL }, info) => {
+test('new mail on another screen: the unread count; shortcuts, similar, print, block', async ({ page, baseURL }, info) => {
   const [one, two] = boxes()
   const policy = watchPolicy(page)
   const who = unique(info, 'nia')
   await makeUser(baseURL!, who, { displayName: 'Nia Notify' })
   await connect(baseURL!, who, password, [one])
-  await context.grantPermissions(['notifications'])
-  // Notifications are recorded rather than shown.
-  await page.addInitScript(() => {
-    const seen: string[] = []
-    ;(window as unknown as { __notes: string[] }).__notes = seen
-    class Fake { onclick: (() => void) | null = null; constructor(title: string, o?: { body?: string; requireInteraction?: boolean }) { seen.push(`${title}|${o?.body ?? ''}|stays ${o?.requireInteraction === true}`) } close() { seen.push('closed') } static permission = 'granted'; static requestPermission = async () => 'granted' }
-    ;(window as unknown as { Notification: unknown }).Notification = Fake
-  })
   const mark = unique(info, 'n')
   // A message already waiting: the unread count in the tab title shows
-  // once the server follows the mailbox, so the test knows the watcher
-  // is there before the mail it must announce arrives (no fixed pause).
+  // once the server follows the mailbox. (Desktop notifications come by
+  // Web Push to the service worker: web-push.spec.ts.)
   await deliver(one, message({ from: two.login, fromName: 'Test Two', to: one.login, subject: `Waiting ${mark}`, text: 'Already here.' }))
   await signIn(page, who, password)
   await signedIn(page)
-  // On Files, not Mail: Hearth's event stream brings the news anyway.
+  // On Files, not Mail: Hearth's event stream brings the count anyway.
   await page.goto('/files')
   await expect(page).toHaveTitle(/^\(\d+\+?\) /, { timeout: 15_000 })
   await deliver(one, message({ from: two.login, fromName: 'Test Two', to: one.login, subject: `Ping ${mark}`, text: 'Are you there?' }))
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __notes: string[] }).__notes.join('\n')), { timeout: 15_000 }).toContain(`Ping ${mark}`)
-  // It asks to stay until pressed or dismissed (a browser's own few
-  // seconds were too short to read it), and Hearth does not close it.
-  expect(await page.evaluate(() => (window as unknown as { __notes: string[] }).__notes.join('\n'))).toContain('|stays true')
-  expect(await page.evaluate(() => (window as unknown as { __notes: string[] }).__notes.includes('closed'))).toBe(false)
   // The unread count is on Mail's tile in the launcher.
   await page.getByRole('button', { name: 'Apps', exact: true }).click()
   await expect(page.getByRole('link', { name: /^Mail, \d+ unread$/ })).toBeVisible()

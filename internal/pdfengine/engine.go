@@ -197,6 +197,10 @@ func (r *Report) First(i int, v any) error {
 	return json.Unmarshal(r.Steps[i].Result[0], v)
 }
 
+// ErrOutOfMemory refuses a change the engine had no memory for (a very
+// large file, PDF_MEMORY_MB).
+var ErrOutOfMemory = fault.New(413, "too_large", "This PDF is too large for the PDF tools to change on this server")
+
 // StepError is a job whose step failed: the engine's message, which says
 // what was wrong with the document or the request in plain words.
 type StepError struct {
@@ -212,6 +216,11 @@ func (e *StepError) Fault() error {
 	msg := e.Message
 	if i := strings.Index(msg, "): "); i >= 0 && strings.HasPrefix(msg, "step ") {
 		msg = msg[i+3:]
+	}
+	// The engine reached its memory limit (PDF_MEMORY_MB): said in
+	// Hearth's words, not as the engine's "<job path>: out of memory".
+	if strings.HasSuffix(msg, "out of memory") {
+		return ErrOutOfMemory
 	}
 	return fault.New(422, "pdf_failed", msg)
 }

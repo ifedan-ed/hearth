@@ -470,7 +470,9 @@ instead of being attached.
 
 ### MAIL_OAUTH_CLIENTS
 
-Removed. Hearth signs in to mail servers with a password, app password or
+Default: empty (removed).
+
+Hearth signs in to mail servers with a password, app password or
 token, and to Gmail and Microsoft with their own sign-in. If it is still
 set, Hearth does not start until it is removed.
 
@@ -1080,6 +1082,23 @@ Default: empty (no GIFs).
 A GIPHY API key for GIFs and stickers in Talk. Without it the switch in
 Administration stays off. The browser searches GIPHY directly, as GIPHY
 requires, so the key is given to signed-in browsers.
+
+### TELEGRAM_BOT_TOKEN
+
+Default: empty (no sticker packs from Telegram).
+
+A Telegram bot's token, from @BotFather in Telegram. With it people can
+add sticker packs from Telegram in Talk: the server reads a pack through
+Telegram's Bot API and keeps its own converted copy. Without it no
+import is offered. Only the server uses the token; it is never given to
+a browser or an app. See [Sticker packs from Telegram](calls.md#sticker-packs-from-telegram).
+
+### TELEGRAM_API_URL
+
+Default: `https://api.telegram.org`
+
+The Bot API server Hearth asks. Change it only when you run a Bot API
+server of your own.
 
 ## Passwords
 

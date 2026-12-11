@@ -367,22 +367,47 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
   // A press kept while a block was being saved: once the save's new
   // version is here (or the save was refused and the block is open
   // again), it acts as a press would now.
-  const afterSave = useRef<{ page: number; p: [number, number] } | null>(null)
+  //
+  // A press in the moment the new version's pages replace the old ones
+  // (pdf.js takes the pages away as it is given the new document, and
+  // puts them back a little later) has no page under it: it is kept by
+  // its place on the screen (client), which the view keeps, and read
+  // against the pages once they are back (a tick). It used to be
+  // dropped (pdf-edit.spec "a click right after a save", phone, now and
+  // then on GitHub: the tap's target was the scroller itself).
+  type Kept = { page: number; p: [number, number] } | { client: [number, number] }
+  const afterSave = useRef<Kept | null>(null)
   const saving = !!edit?.saving
   useEffect(() => {
-    const at = afterSave.current
+    const kept = afterSave.current
     const e = editRef.current
-    if (!at || (e?.saving && !saved(e))) return
+    if (!kept || (e?.saving && !saved(e))) return
+    let at: { page: number; p: [number, number] } | null
+    if ('client' in kept) {
+      const [x, y] = kept.client
+      at = pointOf({ clientX: x, clientY: y, target: document.elementsFromPoint(x, y).find((el) => el.closest('.page')) ?? null })
+      if (!at) {
+        // Not back yet: the next tick looks again. Once the saved block
+        // has closed (its page is drawn again) the press was off every
+        // page, and is nothing.
+        if (!e?.saving) { afterSave.current = null; letGo() }
+        return
+      }
+    } else at = kept
     afterSave.current = null
-    void blocksOf(at.page).then((bs) => {
+    const to = at
+    void blocksOf(to.page).then((bs) => {
       // A block opened meanwhile (the save was refused and its block is
       // still open, or the keyboard opened one): that is the newer act.
       if (editRef.current && !editRef.current.saving) return
-      const b = blockAt(at.page, at.p, bs)
-      if (b) void begin(at.page, b, [offsetAt(b.lines, at.p), offsetAt(b.lines, at.p)])
-      else onMiss(at, true)
+      const b = blockAt(to.page, to.p, bs)
+      if (b) void begin(to.page, b, [offsetAt(b.lines, to.p), offsetAt(b.lines, to.p)])
+      else {
+        if (!editRef.current) letGo()
+        onMiss(to, true)
+      }
     })
-  }, [saving, url])
+  }, [saving, url, tick])
 
   // The page's blocks came: outline the one under the pointer.
   useEffect(() => {
@@ -631,7 +656,17 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
       if (ev.button !== 0 || (ev.target as HTMLElement | null)?.closest('.pdf-shape, .pdf-te-bar, .pdf-te-note, .pdf-te-handle') || onFormField(ev.target)) return
       const at = pointOf(ev)
       const e = editRef.current
-      if (!at) return
+      if (!at) {
+        // No page under it while a saved block's page is drawn again from
+        // the new version: kept by its place (afterSave, above), with the
+        // field's focus given now for a phone's keyboard, as for a tap
+        // on text.
+        if (e?.saving) {
+          if (phone) grab(ev.clientX, ev.clientY)
+          afterSave.current = { client: [ev.clientX, ev.clientY] }
+        }
+        return
+      }
       // A press on the pages is the editor's (no text selection of the
       // page's own, no focus leaving the field), decided before waiting
       // for anything.

@@ -320,14 +320,31 @@ func wipeDomain(t *testing.T, c *mailprov.Client, id string) {
 	if len(accts.IDs) > 0 {
 		_ = c.Call(ctx, "x:Account/set", map[string]any{"destroy": accts.IDs}, nil)
 	}
-	_ = c.Call(ctx, "x:DkimSignature/query", map[string]any{"filter": map[string]any{"domainId": id}}, &keys)
-	if len(keys.IDs) > 0 {
-		_ = c.Call(ctx, "x:DkimSignature/set", map[string]any{"destroy": keys.IDs}, nil)
-	}
-	_ = c.Call(ctx, "x:Domain/set", map[string]any{"destroy": []string{id}}, nil)
-	var left struct{ List []any }
-	if err := c.Call(ctx, "x:Domain/get", map[string]any{"ids": []string{id}, "properties": []string{"name"}}, &left); err == nil && len(left.List) > 0 {
-		t.Errorf("the test domain %s is still on the mail server", id)
+	// The keys and the domain, a few times over. Upstream's server
+	// refuses to remove a domain that a DKIM key still names, and makes
+	// the keys in queued tasks: one made after this listed them leaves
+	// the domain behind. TestMailAdminDNS's domain was left so on GitHub
+	// (upstream's server) on 2026-12-10, in one run of four; the refusal
+	// was not printed then, and is now. Hearth Mail takes a domain's keys
+	// with it and drops its queued tasks (its #313 and #327), so there
+	// the first try does it.
+	for try := 1; ; try++ {
+		keys.IDs = nil
+		_ = c.Call(ctx, "x:DkimSignature/query", map[string]any{"filter": map[string]any{"domainId": id}}, &keys)
+		if len(keys.IDs) > 0 {
+			_ = c.Call(ctx, "x:DkimSignature/set", map[string]any{"destroy": keys.IDs}, nil)
+		}
+		refused := c.Call(ctx, "x:Domain/set", map[string]any{"destroy": []string{id}}, nil)
+		var left struct{ List []any }
+		if err := c.Call(ctx, "x:Domain/get", map[string]any{"ids": []string{id}, "properties": []string{"name"}}, &left); err != nil || len(left.List) == 0 {
+			return
+		}
+		if try == 6 {
+			t.Errorf("the test domain %s is still on the mail server; its removal: %v", id, refused)
+			return
+		}
+		t.Logf("the test domain %s was not removed at try %d (%d keys removed first): %v", id, try, len(keys.IDs), refused)
+		time.Sleep(500 * time.Millisecond)
 	}
 }
 

@@ -106,6 +106,14 @@ export function makeSurface(container: HTMLDivElement): Surface {
     l10n: l10n as never, annotationEditorMode: pdfjs.AnnotationEditorType.NONE,
     // Room for wide pages on a phone without huge canvases.
     maxCanvasPixels: 2 ** 24,
+    // The highlight colours, by name (pdf.js's own viewer passes these).
+    // Without them every highlight threw as it was made or read back
+    // (getNonHCMColorName on no colours), and after a Save made in
+    // Highlight the next drawing tool never came on: pdf.js turns the
+    // file's highlights back into editors as a mode starts, the throw
+    // left the switch unfinished, and every later switch waited on it.
+    annotationEditorHighlightColors: 'yellow=#FFFF98,green=#53FFBC,blue=#80EBFF,pink=#FFCBE6,red=#FF4F5F,' +
+      'yellow_HCM=#FFFFCC,green_HCM=#53FFBC,blue_HCM=#80EBFF,pink_HCM=#F6B8FF,red_HCM=#C50043',
   })
   links.setViewer(viewer)
   // A link inside the PDF (pdf.js's link layer calls these), a named

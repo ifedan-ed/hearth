@@ -12,7 +12,7 @@ import { followInApp } from './lib/mailtoLinks'
 import { Link, navigate, usePath } from './lib/router'
 import { registry } from './modules'
 import { setMailRoute, setScheduleRoute } from './people/routes'
-import { setUnreadTitle, startMailNotifications } from './shell/mailNotify'
+import { closeNotifications, setUnreadTitle, startMailNotifications } from './shell/mailNotify'
 import { Guard } from './shell/Guard'
 import { Header } from './shell/Header'
 import { RegistryContext } from './shell/registry'
@@ -69,7 +69,11 @@ export function Shell({ boot, setBoot }: ShellProps) {
       on('notification', () => setUnread((n) => n + 1)),
       // Read, dismissed or cleared in another tab or on a phone: the
       // count left, as Hearth has it.
-      on('notifications', (c) => setUnread(c.unread)),
+      // What it read or removed leaves the system's notification centre too.
+      on('notifications', (c) => {
+        setUnread(c.unread)
+        closeNotifications(c)
+      }),
       // A Talk call ringing rings on every screen: the call's small chunk
       // (screens/talk/call) loads with the first ring and hears every
       // call event after that itself.

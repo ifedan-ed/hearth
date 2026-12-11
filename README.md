@@ -219,6 +219,19 @@ How it fits together ([architecture](docs/architecture.md)):
   which the apps also take off the lock screen what it still shows of
   those notifications. `DELETE /api/v1/notifications?through=<id>`
   clears all up to the newest one the asker had listed.
+- Notifications in the browser, by Web Push: the bell's notifications
+  (shares, calendar reminders, signing, Talk's thread replies and the
+  rest), new mail and Talk's calls reach a browser that turned them on
+  (Settings, Profile, or Mail's own switch and bar), even with no Hearth
+  tab open. Hearth's service worker shows them as the browser's own timed
+  notification, kept in the system's notification centre after, and a press
+  opens the place in an open Hearth tab or a new one. Nothing shows twice:
+  with a Hearth tab in front, the bell, the ringing call or the mailbox
+  on screen shows the news instead, and a notification read or dismissed
+  elsewhere leaves the notification centre. A call answered elsewhere
+  stops ringing; one nobody answered becomes a missed call. The
+  subscription is bound to the browser's sign-in, so signing out stops
+  them. `GET /api/v1/push/web/key`, `PUT` and `DELETE /api/v1/push/web`.
 - Search across people, teams and settings.
 - Light and dark mode, and a layout for phone screens: fields that do not
   zoom the page on iPhone, 44 px touch targets, 16 px side margins,
@@ -785,7 +798,8 @@ mailbox.
 - Conversations; stars, archive, junk, move; keyboard shortcuts.
 - New mail arrives by itself, through Hearth's one live stream: the server
   follows every mailbox (JMAP push, IMAP IDLE), so the unread count in the
-  launcher and desktop notifications work on every screen.
+  launcher works on every screen, and desktop notifications reach the
+  browser by Web Push even with no Hearth tab open.
 - Drafts save themselves; Send can be undone for five seconds; replies come
   from the address the mail was sent to, new mail from the selected
   mailbox (with All mailboxes, the native one).
@@ -1003,6 +1017,20 @@ not been reviewed by an outside party yet.
   With Hearth Talk installed on a phone, the meeting's link opens in the
   app and is joined there the same way (the association files name Talk
   for /meet/ alone).
+- Breakout rooms in a group's or a meeting's call: the host (whoever
+  started it, the chat's owners, a meeting's organiser and invited
+  people) splits the call into rooms by hand or at random, places people
+  who come late, visits any room, sends a message to every room, sets a
+  timer and brings everyone back; the timer's end brings everyone back
+  by itself. Each person can only enter their own room. The Hearth Talk
+  apps follow the split.
+- A whiteboard in any call: pen, shapes, text and eraser, drawn live by
+  everyone in the same room of the call, beside the videos or full view.
+  Undo takes back your own strokes; the host can clear it. Save keeps it
+  as a whiteboard document in the chat's folder and posts it in the chat
+  (a meeting's call downloads it). In an Encrypted chat the drawing and
+  the host's messages are end-to-end encrypted. The Hearth Talk apps
+  show the board.
 - Mute: a person mutes a chat for themselves on every device (the web
   and the Hearth Talk apps); its thread replies bring no notification,
   calls still ring.
@@ -1070,6 +1098,16 @@ not been reviewed by an outside party yet.
 - GIFs and stickers from GIPHY (an admin switch, with GIPHY_API_KEY), and
   sticker packs an admin uploads; a pack's sticker is sealed on the device
   and sent like a picture.
+- Sticker packs from Telegram: paste a pack's link in the Stickers tab
+  and the server brings it in once for everybody (with a bot token,
+  TELEGRAM_BOT_TOKEN), converting every sticker, animated and video
+  ones too, to a WebP picture any browser or phone shows as an image.
+  Each person adds packs to their own picker, orders and removes them;
+  recent stickers first, search by emoji or its name; a sticker is sent
+  with one tap and drawn without a bubble; animated ones play only
+  while on screen. Admins see every pack with its size, can add a pack
+  for everyone (in every picker, each person can hide it) and can
+  remove it (docs/talk-stickers.md).
 - xkcd: "/xkcd" with a number or words (title, alt text, transcript), or
   the picker's xkcd tab, posts the comic as a card with its picture, alt
   text and a link; the index is refreshed daily from xkcd.com.
@@ -1093,8 +1131,8 @@ not been reviewed by an outside party yet.
   screen from a computer, raising a hand, choosing the microphone, camera
   and speaker, a speaker view and a grid, and a small call in the corner
   while reading other chats or apps. A call rings on every Hearth screen
-  of the others (with the browser's notification when the tab is in the
-  background, and a notification under the bell); a call going on shows
+  of the others (with a browser notification by Web Push when no Hearth
+  tab is in front, and a notification under the bell); a call going on shows
   in the chat with who is in it and Join, and each call leaves a line
   (answered and how long, or missed). Media is encrypted end to end with
   LiveKit's frame encryption under a key sealed into the chat like a
@@ -1155,7 +1193,8 @@ microphone is not shown.
 
 ## Reader
 
-A reading view for EPUB books and PDFs, at /reader/<file id>.
+A reading view for EPUB books and PDFs, and a player for audiobooks, at
+/reader/<file id>.
 
 - The bar: back, the title with the chapter or page and the percentage,
   then Contents, Find, Highlights, Text and display, Read aloud and More
@@ -1251,6 +1290,37 @@ A reading view for EPUB books and PDFs, at /reader/<file id>.
   Deepgram Aura 2, Orpheus, Sesame and Gemini speech models the voice is
   picked from a list, with Play sample; for any other model it is typed,
   and Save tries it once and refuses a voice the model does not take.
+
+- Audiobooks: an .m4b file opens as one from Files; a folder of audio
+  files (MP3, M4A, M4B, Ogg, Opus, FLAC) becomes one with Add to Library
+  on the folder. The files directly inside the folder are its parts, in
+  the order of their track tags when every file has a track number and
+  no two clash, otherwise in the natural order of their names.
+- The book's screen: cover, title, author, narrator and length; play and
+  pause, back 15 s and forward 30 s, a line to seek along, speed from
+  0.5× to 3× with the pitch kept, volume, a sleep timer (minutes, or the
+  end of the chapter), the chapters with the one playing marked (an
+  .m4b's own, or one per file), and bookmarks at a time with a note.
+- Audio is streamed from the files as they are, in ranges, so seeking
+  fetches only what it needs; nothing is transcoded. A format the
+  browser cannot play (Ogg, Opus: not in Safari before 18.4) is said so;
+  copy-protected books are refused.
+- The place is kept per person and book, saved while listening and on
+  pause, and picked up on another device; a device that plays again
+  goes to where another got to. The speed is kept with the place.
+- Keyboard media keys, headphones and a phone browser's lock screen show
+  the book, its author, cover and chapter, with play, pause, the two
+  skips, previous and next chapter and seeking (the Media Session).
+- A small player stays at the foot of the window while one moves around
+  the Reader and the rest of Hearth; a page load ends playing, the place
+  kept. Read aloud and an audiobook never talk at once: starting
+  one stops the other.
+- Tags, lengths and chapters are read by Hearth itself in small bounded
+  pieces (internal/audiometa), never by a program started on the file,
+  and kept until the files change.
+- For apps: the Library, a book's tracks and chapters, its audio with
+  ranges, its cover and its place are in the API (the manual's "The
+  HTTP API", Audiobooks).
 
 Read aloud needs LITELLM_URL and LITELLM_KEY_FILE; without them its
 button is not shown. Look up's definitions and words need the
@@ -3633,6 +3703,8 @@ every mistake named.
 | PUSH_APNS_KEY_FILE, PUSH_APNS_KEY_ID, PUSH_APNS_TEAM_ID, PUSH_APNS_TOPIC | empty (iPhone push off) | Apple's push service: the team's .p8 key (a file), its key ID, the team ID and the app's bundle ID; set all or none |
 | PUSH_APNS_VOIP_TOPIC | empty (calls ring only an open iPhone app) | Hearth Talk's VoIP topic (its bundle ID and `.voip`), for calls that ring a closed iPhone; needs the other PUSH_APNS_* settings |
 | PUSH_FCM_SERVICE_ACCOUNT_FILE | empty (Android push off) | A Google service account's JSON key for Firebase Cloud Messaging |
+| PUSH_WEB_VAPID_PUBLIC_KEY, PUSH_WEB_VAPID_PRIVATE_KEY, PUSH_WEB_VAPID_SUBJECT | empty (browser notifications off) | Web Push for browsers: a P-256 key pair (base64url, the 65-byte public point and the 32-byte private key, made together) and a `mailto:` or `https://` address the push services can reach the sender at; set all or none |
+| PUSH_WEB_TEST_SERVICE | empty | Tests only: an http origin (the browser tests' stand-in push service) allowed beside the browsers' own push services; needs the PUSH_WEB_VAPID_* settings |
 | NATIVE_MIN_BUILD_IOS, NATIVE_MIN_BUILD_MACOS, NATIVE_MIN_BUILD_ANDROID | 0 (any) | The oldest build of each native app the API still serves (the iPad app counts as iOS); an older one is answered 426 `app_update_required` |
 | APP_RELEASES_DIR | (none: no builds served) | The folder of Hearth's own native app builds (index.json, the updater's signed manifests, the builds), read only; an absolute path |
 | SIGNIN_FAILURES_PER_IP | 300 | Wrong tries one network (an IPv4 address or an IPv6 /64) may make over all accounts in the window: a flood ceiling; each account's own waits are fixed |
@@ -3750,6 +3822,8 @@ every mistake named.
 | CALLS_LIVEKIT_KEY | none; required with CALLS_LIVEKIT_URL | the name of the API key LiveKit runs with (deploy/livekit/livekit.yaml signs its webhooks with hearth-calls) |
 | CALLS_LIVEKIT_SECRET | none; required with CALLS_LIVEKIT_URL | that key's secret, at least 32 characters: it signs room tokens and LiveKit's webhooks (POST /api/v1/talk/calls/hook) |
 | GIPHY_API_KEY | none | GIPHY's key for GIFs and stickers in Talk (developers.giphy.com); without it the admin switch stays off. The browser searches and loads GIPHY directly, as GIPHY requires, so the key is given to signed-in browsers and the page allows GIPHY's hosts. A beta key allows 100 calls an hour; a production key needs GIPHY's approval |
+| TELEGRAM_BOT_TOKEN | none | A Telegram bot's token (from @BotFather), so people can add sticker packs from Telegram in Talk: the server reads the pack through Telegram's Bot API and keeps its own converted copy (docs/talk-stickers.md). Without it no import is offered. Used by the server only |
+| TELEGRAM_API_URL | https://api.telegram.org | The Bot API server; another address only for a Bot API server of your own |
 | VAULTWARDEN_URL | empty (Passwords off) | Passwords' Vaultwarden as Hearth reaches it (http://hearth-vaultwarden); set with the two below or not at all |
 | VAULTWARDEN_ADMIN_TOKEN_FILE | | Its admin token in plain (Vaultwarden keeps only the hash), at least 32 characters |
 | VAULTWARDEN_EMAIL_DOMAIN | | Vault sign-in names are <username>@<this>; no mail is sent to them |

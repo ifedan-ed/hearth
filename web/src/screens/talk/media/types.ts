@@ -10,6 +10,13 @@ export type Gif = { kind: 'gif' | 'sticker'; id: string; title: string; webp: st
 // the room's attachment and the key that opens it.
 export type Pic = { id: number; key: string; mime: string; w: number; h: number; name: string }
 
+// StickerRef names a sticker of a pack brought in from Telegram
+// (docs/talk-format.md, "A sticker from a pack"): the server's own
+// picture of it, by id, with the pack it is from. The message's pic then
+// carries only the layout (id 0, an empty key, the size, the emoji as its
+// name): nothing is sealed into the chat for it.
+export type StickerRef = { id: number; set: number; animated?: boolean }
+
 // Xkcd is a comic card's words (its picture is the message's pic).
 export type Xkcd = { num: number; title: string; alt: string }
 
@@ -34,8 +41,10 @@ export type Voice = { id: number; key: string; mime: string; dur: number; wave: 
 export type Card = { kind: CardKind; title: string; sub?: string; url: string; file?: number; mime?: string; path?: string; by?: number }
 export type CardKind = 'file' | 'document' | 'sketch' | 'note' | 'task' | 'event' | 'deck' | 'talk' | 'link'
 
-// Rich is a message's media: one of them.
-export type Rich = { gif?: Gif; pic?: Pic; xkcd?: Xkcd; sticker?: boolean; file?: FileRef; voice?: Voice; card?: Card }
+// Rich is a message's media: one of them. sticker: true marks a pic as a
+// sticker sealed into the chat (an uploaded pack's); a StickerRef names a
+// pack's sticker kept by the server.
+export type Rich = { gif?: Gif; pic?: Pic; xkcd?: Xkcd; sticker?: boolean | StickerRef; file?: FileRef; voice?: Voice; card?: Card }
 
 // mediaKind is the chat details' section a message with this media is
 // listed in (talk_media), or none.

@@ -91,6 +91,12 @@ func TestCopilotFilesOffKeepsFileToolsOut(t *testing.T) {
 	if _, got := e.toolTurn(dan, 0, "read_pages", map[string]any{"path": "/Books/Harbour.pdf", "from": 7, "to": 7}); !strings.Contains(got, "zebrafish") {
 		t.Fatalf("files on, read_pages:\n%s", got)
 	}
+	// And searched: the book tools now hold its indexed pages in memory
+	// (books' pageCache), which Files off must keep from the next search
+	// as it keeps the file.
+	if _, got := e.toolTurn(dan, 0, "find_in_book", map[string]any{"path": "/Books/Harbour.pdf", "query": "zebrafish"}); !strings.Contains(got, "zebrafish swims") {
+		t.Fatalf("files on, find_in_book:\n%s", got)
+	}
 
 	uses(t, dan, map[string]any{"files": false})
 	book := []string{"zebrafish", "This is page", "Chapter 1"}
@@ -130,7 +136,10 @@ func TestCopilotFilesOffKeepsFileToolsOut(t *testing.T) {
 	// to the Copilot, attached to the question, by the book tools.
 	att := must(t, dan.do("POST", "/api/v1/copilot/attachments", map[string]any{"file": upID}), 201).body
 	// (The stand-in reads no arguments once the book's description
-	// follows the question: the tool reads from the book's first page.)
+	// follows the question: the tool reads from the book's first page.
+	// The pages are read from the file, so the book's line has its page
+	// count: until 2026-12-09 an indexed book's came from the index,
+	// which does not know it.)
 	tr = dan.stream("/api/v1/copilot/send", map[string]any{"chat": 0, "text": "/tool read_pages {}", "attachments": []float64{att["id"].(float64)}})
 	if got := e.toolResults(tr.chat()); !strings.Contains(got, "Tides.pdf (PDF, 260 pages, /Copilot uploads/Tides.pdf)") || !strings.Contains(got, "This is page 1 of the long book.") {
 		t.Fatalf("an uploaded book, Files off:\n%s\n%s", got, tr.raw)
