@@ -468,6 +468,12 @@ Default: `10`. Allowed: 1 to 1000.
 Attachments larger than this many megabytes are sent as share links
 instead of being attached.
 
+### MAIL_OAUTH_CLIENTS
+
+Removed. Hearth signs in to mail servers with a password, app password or
+token, and to Gmail and Microsoft with their own sign-in. If it is still
+set, Hearth does not start until it is removed.
+
 ### MAIL_GOOGLE_CLIENT_ID
 
 Default: empty (Gmail with app passwords).
