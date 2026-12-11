@@ -2759,6 +2759,11 @@ type TalkSticker struct {
 	CreatedAt time.Time
 }
 
+type TalkStickerHidden struct {
+	UserID int64
+	SetID  int64
+}
+
 type TalkStickerInstall struct {
 	UserID int64
 	SetID  int64
@@ -2773,14 +2778,15 @@ type TalkStickerPack struct {
 }
 
 type TalkStickerSet struct {
-	ID        int64
-	Name      string
-	Title     string
-	State     string
-	Error     string
-	Total     int32
-	AddedBy   *int64
-	CreatedAt time.Time
+	ID          int64
+	Name        string
+	Title       string
+	State       string
+	Error       string
+	Total       int32
+	AddedBy     *int64
+	CreatedAt   time.Time
+	ForEveryone bool
 }
 
 type TalkThread struct {

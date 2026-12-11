@@ -4,7 +4,8 @@
 // sticker as a reference to the server's picture of it; nothing is sealed
 // or uploaded. The last button of the row opens the packs themselves:
 // add one by its Telegram link or name (when the server can bring packs
-// in), put them in order, take one out.
+// in), put them in order, take one out. A pack an admin added for
+// everyone is hidden rather than taken out, and listed to show again.
 //
 // Its own chunk, fetched when the Stickers tab is first shown. The picker
 // shows each sticker's small still (a few KB), fetched as it comes into
@@ -157,10 +158,21 @@ export default function PackStickers({ q, busy, onPick }: { q: string; busy: boo
               {p.state === 'failed' && sets.canImport && <IconButton icon="refresh" label={`Try ${title(p)} again`} disabled={add.busy} onClick={() => void add.run(p.name)} />}
               <IconButton icon="arrowUp" label={`Move ${title(p)} up`} disabled={i === 0 || change.busy} onClick={() => void move(i, -1)} />
               <IconButton icon="arrowDown" label={`Move ${title(p)} down`} disabled={i === packs.length - 1 || change.busy} onClick={() => void move(i, 1)} />
-              <IconButton icon="trash" label={`Remove ${title(p)}`} disabled={change.busy} onClick={() => void change.run(() => api('DELETE', `/talk/sticker-sets/${p.id}`))} />
+              <IconButton icon={p.everyone ? 'eyeOff' : 'trash'} label={`${p.everyone ? 'Hide' : 'Remove'} ${title(p)}`} disabled={change.busy} onClick={() => void change.run(() => api('DELETE', `/talk/sticker-sets/${p.id}`))} />
             </li>
           ))}
         </ul>
+        {sets.hidden.length > 0 && (
+          <ul className="talk-sets-list" aria-label="Hidden">
+            {sets.hidden.map((p) => (
+              <li key={p.id}>
+                <span className="talk-sets-none" />
+                <span className="talk-file-text"><span className="talk-file-name">{p.title || p.name}</span></span>
+                <IconButton icon="eye" label={`Show ${p.title || p.name}`} disabled={add.busy} onClick={() => void add.run(p.name)} />
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     )
   }
@@ -170,7 +182,7 @@ export default function PackStickers({ q, busy, onPick }: { q: string; busy: boo
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ block: 'start' })
   return (
     <>
-      {(packs.length > 0 || sets.canImport) && (
+      {(packs.length > 0 || sets.canImport || sets.hidden.length > 0) && (
         <div className="talk-sets-bar" role="toolbar" aria-label="Packs">
           {recent.length > 0 && <button type="button" aria-label="Recent" title="Recent" onClick={() => jump('talk-set-recent')}><Icon name="clock" /></button>}
           {packs.map((p) => p.stickers[0] && (

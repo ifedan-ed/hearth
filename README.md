@@ -1077,8 +1077,9 @@ not been reviewed by an outside party yet.
   Each person adds packs to their own picker, orders and removes them;
   recent stickers first, search by emoji or its name; a sticker is sent
   with one tap and drawn without a bubble; animated ones play only
-  while on screen. Admins see every pack with its size and can remove
-  it (docs/talk-stickers.md).
+  while on screen. Admins see every pack with its size, can add a pack
+  for everyone (in every picker, each person can hide it) and can
+  remove it (docs/talk-stickers.md).
 - xkcd: "/xkcd" with a number or words (title, alt text, transcript), or
   the picker's xkcd tab, posts the comic as a card with its picture, alt
   text and a link; the index is refreshed daily from xkcd.com.

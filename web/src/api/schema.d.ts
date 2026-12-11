@@ -2247,7 +2247,8 @@ export interface paths {
         /** Every sticker pack brought in from Telegram, with its size and how many people have it */
         get: operations["talk-admin-sticker-sets"];
         put?: never;
-        post?: never;
+        /** Add a pack from Telegram for everyone, by its link or name: brought in when the server does not have it, then in every person's picker */
+        post: operations["talk-admin-sticker-set-add"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2266,6 +2267,23 @@ export interface paths {
         post?: never;
         /** Remove a pack from the server: its pictures, and its place in every picker */
         delete: operations["talk-admin-sticker-set-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/talk/sticker-sets/{set}/everyone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put a pack in every person's picker, or take it out of the pickers of those who did not add it */
+        put: operations["talk-admin-sticker-set-everyone"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -25273,12 +25291,14 @@ export interface components {
             /** Format: date-time */
             created: string;
             error?: string;
+            /** @description The pack is in every person's picker (each can hide it) */
+            everyone: boolean;
             /** Format: int64 */
             id: number;
             name: string;
             /**
              * Format: int32
-             * @description How many people have the pack in their picker
+             * @description How many people added the pack to their picker themselves
              */
             people: number;
             /** @enum {string} */
@@ -25559,6 +25579,12 @@ export interface components {
             guest: components["schemas"]["TalkGuest"];
             room: components["schemas"]["TalkGuestRoom"];
             token: string;
+        };
+        TalkHiddenStickerSet: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            title: string;
         };
         TalkIDOutputBody: {
             /** Format: int64 */
@@ -25979,6 +26005,8 @@ export interface components {
         };
         TalkStickerSet: {
             error?: string;
+            /** @description An admin added the pack for everyone; taking it out of the picker hides it, and hidden lists it to show again */
+            everyone?: boolean;
             /** Format: int64 */
             id: number;
             /** @description Telegram's name of the pack (the end of t.me/addstickers/<name>) */
@@ -26000,6 +26028,10 @@ export interface components {
             /** @description The pack's link (https://t.me/addstickers/<name>) or Telegram's name of it */
             link: string;
         };
+        TalkStickerSetEveryoneBody: {
+            /** @description In every person's picker (each can hide it), or only in the pickers of those who added it */
+            everyone: boolean;
+        };
         TalkStickerSetOrderBody: {
             /** @description The person's packs in the order wanted; any left out follow in the order they had */
             sets: number[];
@@ -26007,6 +26039,8 @@ export interface components {
         TalkStickerSets: {
             /** @description The server can bring in packs it does not have yet (a bot token is set and the picture engine runs); without it only packs the server already has can be added */
             canImport: boolean;
+            /** @description Packs for everyone the person took out of their picker; POST /talk/sticker-sets with the name shows one again */
+            hidden: components["schemas"]["TalkHiddenStickerSet"][];
             sets: components["schemas"]["TalkStickerSet"][];
         };
         TalkSwitches: {
@@ -31960,6 +31994,39 @@ export interface operations {
             };
         };
     };
+    "talk-admin-sticker-set-add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkStickerSetAddBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkIDOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "talk-admin-sticker-set-delete": {
         parameters: {
             query?: never;
@@ -31970,6 +32037,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-admin-sticker-set-everyone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                set: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkStickerSetEveryoneBody"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {
@@ -46096,6 +46196,36 @@ export interface operations {
             };
         };
     };
+    "notifications-clear": {
+        parameters: {
+            query?: {
+                /** @description The newest notification listed when Clear all was chosen: it and every older one go. 0 or absent: every one. */
+                through?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "notifications-read": {
         parameters: {
             query?: never;
@@ -46134,36 +46264,6 @@ export interface operations {
             path: {
                 id: number;
             };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "notifications-clear": {
-        parameters: {
-            query?: {
-                /** @description The newest notification listed when Clear all was chosen: it and every older one go. 0 or absent: every one. */
-                through?: number;
-            };
-            header?: never;
-            path?: never;
             cookie?: never;
         };
         requestBody?: never;

@@ -13,7 +13,8 @@ import (
 // decisions.md, "Talk: sticker packs from Telegram"). A person's own
 // packs (list, add by link or name, take out, order), the stickers'
 // pictures for any signed-in person, and the admins' list of every pack
-// on the server with its size and its removal. The web and the apps use
+// on the server with its size, adding one for everyone (and turning that
+// off), and its removal. The web and the apps use
 // the same routes (docs/talk-stickers.md).
 
 type talkStickerSetsOutput struct{ Body talk.StickerSets }
@@ -31,6 +32,13 @@ type talkStickerSetPath struct {
 type talkStickerSetOrder struct {
 	Body struct {
 		Sets []int64 `json:"sets" maxItems:"1000" doc:"The person's packs in the order wanted; any left out follow in the order they had"`
+	}
+}
+
+type talkStickerSetEveryone struct {
+	Set  int64 `path:"set"`
+	Body struct {
+		Everyone bool `json:"everyone" doc:"In every person's picker (each can hide it), or only in the pickers of those who added it"`
 	}
 }
 
@@ -129,6 +137,27 @@ func (s *Server) registerTalkStickerSets() {
 			out := &talkAdminStickerSetsOutput{}
 			out.Body.CanImport, out.Body.Videos, out.Body.Sets = s.talk.CanImportStickers(), s.talk.StickerVideos(), sets
 			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-admin-sticker-set-add", Method: http.MethodPost, Path: "/admin/talk/sticker-sets", Tags: tags,
+		Summary: "Add a pack from Telegram for everyone, by its link or name: brought in when the server does not have it, then in every person's picker"}, AdminFresh,
+		func(ctx context.Context, in *talkStickerSetAdd) (*talkIDOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			id, err := s.talk.AddStickerSetForEveryone(ctx, principal(ctx).User.ID, in.Body.Link)
+			out := &talkIDOutput{}
+			out.Body.ID = id
+			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-admin-sticker-set-everyone", Method: http.MethodPut, Path: "/admin/talk/sticker-sets/{set}/everyone", Tags: tags,
+		Summary: "Put a pack in every person's picker, or take it out of the pickers of those who did not add it", DefaultStatus: 204}, AdminFresh,
+		func(ctx context.Context, in *talkStickerSetEveryone) (*empty, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			return nil, s.talk.SetStickerSetForEveryone(ctx, in.Set, in.Body.Everyone)
 		})
 
 	register(s, huma.Operation{OperationID: "talk-admin-sticker-set-delete", Method: http.MethodDelete, Path: "/admin/talk/sticker-sets/{set}", Tags: tags,

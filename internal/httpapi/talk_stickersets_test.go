@@ -458,3 +458,145 @@ func TestTalkStickerInBothChats(t *testing.T) {
 		t.Fatalf("the Encrypted chat holds %d messages", kept)
 	}
 }
+
+// TestTalkStickerSetsForEveryone: an admin adds a pack for everyone by
+// its link. It is brought in once, and once ready it is in every
+// person's picker, after their own packs, without any of them adding it,
+// and in the picker of a person added later. Only admins may add one. A
+// person hides it from their own picker (it is then listed as hidden)
+// and shows it again by adding it; hiding is theirs alone. Putting packs
+// in order keeps a pack for everyone in its place. The admins see the
+// flag and turn it off: the pack leaves the pickers of those who did not
+// add it themselves. Removed by an admin, it is gone from every picker.
+func TestTalkStickerSetsForEveryone(t *testing.T) {
+	e, tg := stickerEnv(t, stickerToken)
+	e.user("root", true, "user")
+	admin := e.client()
+	must(t, admin.signin("root", pw), 200)
+	must(t, admin.do("POST", "/api/v1/auth/confirm", map[string]any{"password": pw}), 200)
+	a, b := newTalker(t, e, "alice"), newTalker(t, e, "bob")
+	tg.Add("HearthAll", "For all", "", tgtest.File{Emoji: "⭐", Kind: "still", Data: tgtest.Still()}, tgtest.File{Emoji: "🌙", Kind: "still", Data: tgtest.Still()})
+	tg.Add("HearthMine", "Mine", "", tgtest.File{Emoji: "🍀", Kind: "still", Data: tgtest.Still()})
+	everyoneOf := func(id int64) bool {
+		for _, s := range must(t, admin.do("GET", "/api/v1/admin/talk/sticker-sets", nil), 200).body["sets"].([]any) {
+			if m := s.(map[string]any); int64(m["id"].(float64)) == id {
+				return m["everyone"] == true
+			}
+		}
+		t.Fatalf("pack %d is not in the admins' list", id)
+		return false
+	}
+	hiddenOf := func(c *client) []any {
+		return must(t, c.do("GET", "/api/v1/talk/sticker-sets", nil), 200).body["hidden"].([]any)
+	}
+
+	// Only an admin adds a pack for everyone; a bad link is refused.
+	must(t, a.do("POST", "/api/v1/admin/talk/sticker-sets", map[string]any{"link": "HearthAll"}), 403)
+	if r := admin.do("POST", "/api/v1/admin/talk/sticker-sets", map[string]any{"link": "https://example.org/x"}); r.status != 422 {
+		t.Fatalf("a bad link for everyone: %d %s", r.status, r.raw)
+	}
+	// Alice has a pack of her own first.
+	mine := addSet(t, a.client, "HearthMine")
+	settled(t, a.client, mine)
+	all := int64(must(t, admin.do("POST", "/api/v1/admin/talk/sticker-sets", map[string]any{"link": "https://t.me/addstickers/HearthAll"}), 200).body["id"].(float64))
+	for i := 0; ; i++ {
+		var state string
+		_ = e.app.Pool.QueryRow(t.Context(), `SELECT state FROM talk_sticker_sets WHERE id = $1`, all).Scan(&state)
+		if state == talk.SetReady {
+			break
+		}
+		if i > 2400 || state == talk.SetFailed {
+			t.Fatalf("the pack for everyone did not come in: %q", state)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !everyoneOf(all) {
+		t.Fatal("the admins' list does not mark the pack for everyone")
+	}
+	// In every picker, after the person's own, with its stickers; the
+	// admin's own too. Nobody added it: no row per person.
+	if by, order := stickerSets(t, a.client); len(order) != 2 || order[0] != mine || order[1] != all || by[all]["everyone"] != true || emojiOf(by[all]) != "⭐ 🌙" {
+		t.Fatalf("Alice's picker: %v %v", order, by)
+	}
+	if by, order := stickerSets(t, b.client); len(order) != 1 || by[all] == nil || by[all]["everyone"] != true {
+		t.Fatalf("Bob's picker: %v", order)
+	}
+	if _, order := stickerSets(t, admin); len(order) != 1 || order[0] != all {
+		t.Fatalf("the admin's picker: %v", order)
+	}
+	var rows int
+	_ = e.app.Pool.QueryRow(t.Context(), `SELECT count(*) FROM talk_sticker_installs WHERE set_id = $1`, all).Scan(&rows)
+	if rows != 0 {
+		t.Fatalf("%d install rows for a pack for everyone", rows)
+	}
+	// A person added later has it too.
+	c := newTalker(t, e, "carol")
+	if by, _ := stickerSets(t, c.client); by[all] == nil {
+		t.Fatal("a person added later does not have the pack for everyone")
+	}
+
+	// Bob hides it: gone from his picker, listed as hidden; Alice's is as
+	// it was. Hiding it twice says it is not in his picker.
+	must(t, b.do("DELETE", fmt.Sprintf("/api/v1/talk/sticker-sets/%d", all), nil), 204)
+	must(t, b.do("DELETE", fmt.Sprintf("/api/v1/talk/sticker-sets/%d", all), nil), 404)
+	if by, _ := stickerSets(t, b.client); by[all] != nil {
+		t.Fatal("a hidden pack is still in Bob's picker")
+	}
+	if h := hiddenOf(b.client); len(h) != 1 || int64(h[0].(map[string]any)["id"].(float64)) != all || h[0].(map[string]any)["name"] != "hearthall" {
+		t.Fatalf("Bob's hidden packs: %v", h)
+	}
+	if by, _ := stickerSets(t, a.client); by[all] == nil || len(hiddenOf(a.client)) != 0 {
+		t.Fatal("Bob hiding the pack changed Alice's picker")
+	}
+	// Shown again by adding it, with no fetch from Telegram.
+	calls := tg.Calls("getStickerSet")
+	if got := addSet(t, b.client, "hearthall"); got != all {
+		t.Fatalf("showing the pack again gave %d, want %d", got, all)
+	}
+	if by, _ := stickerSets(t, b.client); by[all] == nil || len(hiddenOf(b.client)) != 0 || tg.Calls("getStickerSet") != calls {
+		t.Fatal("the pack was not shown again")
+	}
+
+	// Carol puts it before her own pack: the order is kept.
+	cm := addSet(t, c.client, "HearthMine")
+	must(t, c.do("PUT", "/api/v1/talk/sticker-sets/order", map[string]any{"sets": []int64{all, cm}}), 204)
+	if _, order := stickerSets(t, c.client); len(order) != 2 || order[0] != all || order[1] != cm {
+		t.Fatalf("Carol's order: %v", order)
+	}
+
+	// Turned off: the pack leaves the pickers of those who did not add
+	// it (Alice), stays with those who did (Bob added it again, Carol
+	// ordered it), and nobody lists it as hidden.
+	must(t, a.do("PUT", fmt.Sprintf("/api/v1/admin/talk/sticker-sets/%d/everyone", all), map[string]any{"everyone": false}), 403)
+	must(t, admin.do("PUT", fmt.Sprintf("/api/v1/admin/talk/sticker-sets/%d/everyone", all), map[string]any{"everyone": false}), 204)
+	must(t, admin.do("PUT", "/api/v1/admin/talk/sticker-sets/999999/everyone", map[string]any{"everyone": true}), 404)
+	if everyoneOf(all) {
+		t.Fatal("the pack is still marked for everyone")
+	}
+	if by, _ := stickerSets(t, a.client); by[all] != nil {
+		t.Fatal("turned off, the pack is still in Alice's picker")
+	}
+	for _, p := range []*client{b.client, c.client} {
+		if by, _ := stickerSets(t, p); by[all] == nil || by[all]["everyone"] == true {
+			t.Fatalf("a person who added the pack lost it: %v", by)
+		}
+	}
+	// On again, and Alice hides it: then removed by an admin, it is gone
+	// from every picker and from every hidden list.
+	must(t, admin.do("PUT", fmt.Sprintf("/api/v1/admin/talk/sticker-sets/%d/everyone", all), map[string]any{"everyone": true}), 204)
+	must(t, a.do("DELETE", fmt.Sprintf("/api/v1/talk/sticker-sets/%d", all), nil), 204)
+	if len(hiddenOf(a.client)) != 1 {
+		t.Fatal("Alice's hidden list")
+	}
+	must(t, admin.do("DELETE", fmt.Sprintf("/api/v1/admin/talk/sticker-sets/%d", all), nil), 204)
+	for _, p := range []*client{a.client, b.client, c.client, admin} {
+		if by, _ := stickerSets(t, p); by[all] != nil || len(hiddenOf(p)) != 0 {
+			t.Fatalf("the removed pack is still somewhere: %v", by)
+		}
+	}
+	// A pack a person removes that is not for everyone is not hidden.
+	must(t, a.do("DELETE", fmt.Sprintf("/api/v1/talk/sticker-sets/%d", mine), nil), 204)
+	if len(hiddenOf(a.client)) != 0 {
+		t.Fatal("a pack of one's own was listed as hidden")
+	}
+}

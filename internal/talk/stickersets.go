@@ -38,6 +38,13 @@ import (
 //
 // The packs belong to their artists. Hearth ships none: adding one is
 // the choice of whoever runs the server.
+//
+// An admin can also add a pack for everyone: one flag on the pack puts
+// it in every person's picker, now and for people added later, with no
+// row per person. A person who does not want it hides it from their own
+// picker (talk_sticker_hidden) and can show it again; an admin turning
+// the flag off takes it out of the pickers of those who did not add it
+// themselves.
 
 // The import's job and its lane: one pack at a time across the whole
 // server, so an afternoon of imports never crowds the picture engine.
@@ -79,21 +86,32 @@ type SetSticker struct {
 
 // StickerSet is a pack in a person's picker.
 type StickerSet struct {
-	ID    int64  `json:"id"`
-	Name  string `json:"name" doc:"Telegram's name of the pack (the end of t.me/addstickers/<name>)"`
-	Title string `json:"title"`
-	State string `json:"state" enum:"fetching,ready,failed" doc:"fetching: the server is still bringing the pack in (ask again in a moment); failed: error says why, and adding the pack again tries again"`
-	Error string `json:"error,omitempty"`
-	Total int32  `json:"total" doc:"How many stickers Telegram says the pack has (0 until it answered)"`
+	ID       int64  `json:"id"`
+	Name     string `json:"name" doc:"Telegram's name of the pack (the end of t.me/addstickers/<name>)"`
+	Title    string `json:"title"`
+	State    string `json:"state" enum:"fetching,ready,failed" doc:"fetching: the server is still bringing the pack in (ask again in a moment); failed: error says why, and adding the pack again tries again"`
+	Error    string `json:"error,omitempty"`
+	Total    int32  `json:"total" doc:"How many stickers Telegram says the pack has (0 until it answered)"`
+	Everyone bool   `json:"everyone,omitempty" doc:"An admin added the pack for everyone; taking it out of the picker hides it, and hidden lists it to show again"`
 	// Stickers are those kept so far, in the pack's order: all of them
 	// once the state is ready.
 	Stickers []SetSticker `json:"stickers"`
 }
 
-// StickerSets is a person's picker: their packs in their order.
+// HiddenStickerSet is a pack for everyone a person took out of their
+// picker; adding it again (by its name) shows it again.
+type HiddenStickerSet struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Title string `json:"title"`
+}
+
+// StickerSets is a person's picker: their packs in their order, then the
+// packs for everyone they have not hidden.
 type StickerSets struct {
-	CanImport bool         `json:"canImport" doc:"The server can bring in packs it does not have yet (a bot token is set and the picture engine runs); without it only packs the server already has can be added"`
-	Sets      []StickerSet `json:"sets"`
+	CanImport bool               `json:"canImport" doc:"The server can bring in packs it does not have yet (a bot token is set and the picture engine runs); without it only packs the server already has can be added"`
+	Sets      []StickerSet       `json:"sets"`
+	Hidden    []HiddenStickerSet `json:"hidden" doc:"Packs for everyone the person took out of their picker; POST /talk/sticker-sets with the name shows one again"`
 }
 
 // AdminStickerSet is a pack as the admins see it.
@@ -106,7 +124,8 @@ type AdminStickerSet struct {
 	Total    int32     `json:"total"`
 	Stickers int32     `json:"stickers" doc:"Stickers kept"`
 	Bytes    int64     `json:"bytes" doc:"What the pack's pictures weigh on the server"`
-	People   int32     `json:"people" doc:"How many people have the pack in their picker"`
+	People   int32     `json:"people" doc:"How many people added the pack to their picker themselves"`
+	Everyone bool      `json:"everyone" doc:"The pack is in every person's picker (each can hide it)"`
 	AddedBy  string    `json:"addedBy,omitempty"`
 	Created  time.Time `json:"created"`
 }
@@ -119,24 +138,34 @@ func (s *Service) CanImportStickers() bool { return s.d.Telegram != nil && s.d.S
 // is set); without it a pack's video stickers are left out.
 func (s *Service) StickerVideos() bool { return s.d.Stickers.Videos() }
 
-// StickerSets gives a person's packs with their stickers, in two
-// statements however many packs there are.
+// StickerSets gives a person's packs with their stickers, and the packs
+// for everyone they hid, in three statements however many packs there
+// are.
 func (s *Service) StickerSets(ctx context.Context, user int64) (StickerSets, error) {
 	q := store.New(s.d.Pool)
-	out := StickerSets{CanImport: s.CanImportStickers(), Sets: []StickerSet{}}
-	sets, err := q.TalkStickerInstalled(ctx, user)
+	out := StickerSets{CanImport: s.CanImportStickers(), Sets: []StickerSet{}, Hidden: []HiddenStickerSet{}}
+	hidden, err := q.TalkStickerHiddenSets(ctx, user)
+	if err != nil {
+		return out, err
+	}
+	for _, r := range hidden {
+		out.Hidden = append(out.Hidden, HiddenStickerSet{ID: r.ID, Name: r.Name, Title: r.Title})
+	}
+	sets, err := q.TalkStickerPicker(ctx, user)
 	if err != nil {
 		return out, err
 	}
 	at := make(map[int64]int, len(sets))
+	ids := make([]int64, 0, len(sets))
 	for i, r := range sets {
-		out.Sets = append(out.Sets, StickerSet{ID: r.ID, Name: r.Name, Title: r.Title, State: r.State, Error: r.Error, Total: r.Total, Stickers: []SetSticker{}})
+		out.Sets = append(out.Sets, StickerSet{ID: r.ID, Name: r.Name, Title: r.Title, State: r.State, Error: r.Error, Total: r.Total, Everyone: r.ForEveryone, Stickers: []SetSticker{}})
 		at[r.ID] = i
+		ids = append(ids, r.ID)
 	}
 	if len(sets) == 0 {
 		return out, nil
 	}
-	items, err := q.TalkStickerInstalledItems(ctx, user)
+	items, err := q.TalkSetStickerItems(ctx, ids)
 	if err != nil {
 		return out, err
 	}
@@ -151,13 +180,15 @@ func (s *Service) StickerSets(ctx context.Context, user int64) (StickerSets, err
 // AddStickerSet adds the pack a person names (a link or Telegram's
 // name) to their picker, and starts bringing it in when the server does
 // not have it. Gives the pack's id. A pack that failed before is tried
-// again. A guest's account starts no import.
+// again. A guest's account starts no import. A pack for everyone the
+// person had hidden is shown again.
 func (s *Service) AddStickerSet(ctx context.Context, user int64, guest bool, pasted string) (int64, error) {
 	name := telegram.SetName(pasted)
 	if name == "" {
 		return 0, ErrBadSetLink
 	}
 	q := store.New(s.d.Pool)
+	var id int64
 	if !s.CanImportStickers() || guest {
 		// Only a pack the server has, as it is.
 		row, err := q.TalkStickerSetByName(ctx, name)
@@ -169,13 +200,66 @@ func (s *Service) AddStickerSet(ctx context.Context, user int64, guest bool, pas
 		case err != nil:
 			return 0, err
 		}
-		return row.ID, q.TalkStickerInstall(ctx, store.TalkStickerInstallParams{UserID: user, SetID: row.ID})
+		id = row.ID
+	} else {
+		var err error
+		if id, err = s.ensureStickerSet(ctx, name, user); err != nil {
+			return 0, err
+		}
 	}
-	row, err := q.TalkStickerSetEnsure(ctx, store.TalkStickerSetEnsureParams{Name: name, AddedBy: &user})
-	if err != nil {
+	if err := q.TalkStickerUnhide(ctx, store.TalkStickerUnhideParams{UserID: user, SetID: id}); err != nil {
 		return 0, err
 	}
-	if err := q.TalkStickerInstall(ctx, store.TalkStickerInstallParams{UserID: user, SetID: row.ID}); err != nil {
+	return id, q.TalkStickerInstall(ctx, store.TalkStickerInstallParams{UserID: user, SetID: id})
+}
+
+// AddStickerSetForEveryone is an admin's "Add for everyone": the pack is
+// brought in as AddStickerSet would, and put in every person's picker
+// (it shows there once it is ready). The admin's own picker is left as
+// it is, as everyone else's: the pack is in it through the flag.
+func (s *Service) AddStickerSetForEveryone(ctx context.Context, admin int64, pasted string) (int64, error) {
+	name := telegram.SetName(pasted)
+	if name == "" {
+		return 0, ErrBadSetLink
+	}
+	q := store.New(s.d.Pool)
+	var id int64
+	if s.CanImportStickers() {
+		var err error
+		if id, err = s.ensureStickerSet(ctx, name, admin); err != nil {
+			return 0, err
+		}
+	} else {
+		row, err := q.TalkStickerSetByName(ctx, name)
+		if db.NotFound(err) {
+			return 0, ErrImportOff
+		}
+		if err != nil {
+			return 0, err
+		}
+		id = row.ID
+	}
+	_, err := q.TalkStickerSetEveryone(ctx, store.TalkStickerSetEveryoneParams{ID: id, ForEveryone: true})
+	return id, err
+}
+
+// SetStickerSetForEveryone turns an admin's "for everyone" on or off for
+// a pack the server has.
+func (s *Service) SetStickerSetForEveryone(ctx context.Context, set int64, on bool) error {
+	n, err := store.New(s.d.Pool).TalkStickerSetEveryone(ctx, store.TalkStickerSetEveryoneParams{ID: set, ForEveryone: on})
+	if err == nil && n == 0 {
+		return ErrNoSet
+	}
+	return err
+}
+
+// ensureStickerSet makes the server's row for a pack by Telegram's name
+// when it has none, and starts bringing it in: when the row is new, or
+// the pack failed before (tried again). Gives the pack's id.
+func (s *Service) ensureStickerSet(ctx context.Context, name string, by int64) (int64, error) {
+	q := store.New(s.d.Pool)
+	row, err := q.TalkStickerSetEnsure(ctx, store.TalkStickerSetEnsureParams{Name: name, AddedBy: &by})
+	if err != nil {
 		return 0, err
 	}
 	start := row.Made
@@ -197,19 +281,30 @@ func (s *Service) AddStickerSet(ctx context.Context, user int64, guest bool, pas
 }
 
 // RemoveStickerSet takes a pack out of a person's picker. The pack
-// stays on the server for everyone else.
+// stays on the server for everyone else. A pack for everyone is hidden
+// from this person's picker as well, until they add it again.
 func (s *Service) RemoveStickerSet(ctx context.Context, user, set int64) error {
-	n, err := store.New(s.d.Pool).TalkStickerUninstall(ctx, store.TalkStickerUninstallParams{UserID: user, SetID: set})
-	if err == nil && n == 0 {
+	q := store.New(s.d.Pool)
+	n, err := q.TalkStickerUninstall(ctx, store.TalkStickerUninstallParams{UserID: user, SetID: set})
+	if err != nil {
+		return err
+	}
+	h, err := q.TalkStickerHide(ctx, store.TalkStickerHideParams{UserID: user, ID: set})
+	if err == nil && n+h == 0 {
 		return ErrNoSet
 	}
 	return err
 }
 
 // OrderStickerSets puts a person's packs in the order given; packs not
-// named follow in the order they had.
+// named follow in the order they had. A pack for everyone named becomes
+// one of the person's own, so its place is kept.
 func (s *Service) OrderStickerSets(ctx context.Context, user int64, sets []int64) error {
-	return store.New(s.d.Pool).TalkStickerOrder(ctx, store.TalkStickerOrderParams{UserID: user, Sets: sets})
+	q := store.New(s.d.Pool)
+	if err := q.TalkStickerAdopt(ctx, store.TalkStickerAdoptParams{UserID: user, Sets: sets}); err != nil {
+		return err
+	}
+	return q.TalkStickerOrder(ctx, store.TalkStickerOrderParams{UserID: user, Sets: sets})
 }
 
 // SetStickerPicture gives a sticker's WebP: the picture a chat shows, or
@@ -234,7 +329,7 @@ func (s *Service) AdminStickerSets(ctx context.Context) ([]AdminStickerSet, erro
 	out := make([]AdminStickerSet, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, AdminStickerSet{ID: r.ID, Name: r.Name, Title: r.Title, State: r.State, Error: r.Error, Total: r.Total,
-			Stickers: r.Kept, Bytes: r.Bytes, People: r.People, AddedBy: r.AddedBy, Created: r.CreatedAt})
+			Stickers: r.Kept, Bytes: r.Bytes, People: r.People, Everyone: r.ForEveryone, AddedBy: r.AddedBy, Created: r.CreatedAt})
 	}
 	return out, err
 }

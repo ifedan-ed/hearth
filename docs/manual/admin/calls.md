@@ -85,6 +85,12 @@ it. Remove takes a pack off the server and out of everyone's picker. A
 sticker from it that someone has not loaded yet then shows as Sticker
 not available.
 
+To give everyone a pack, paste its link or name into Pack link there and
+select Add for everyone. Once it is brought in it is in every person's
+picker, including people added later; each person can hide it from
+their own. The pack's switch turns this off again: the pack then stays
+only with the people who added it themselves.
+
 > Note: Video stickers are converted by ffmpeg (`FFMPEG_PATH`, set in
 > the image). It runs confined to one folder, which only a statically
 > linked ffmpeg can do. Without one, a pack's video stickers are left

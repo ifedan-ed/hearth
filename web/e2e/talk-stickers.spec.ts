@@ -13,8 +13,10 @@
 // animated sticker moving only while on screen; recents; a second
 // person adding the server's copy at once and taking it out of their own
 // picker alone; the order; the admins' list with sizes and their removal
-// for everyone; and the time to open a pack of 120 on a phone profile.
-// Screenshots sk1-sk9.
+// for everyone; a pack an admin adds for everyone, in a second person's
+// picker without adding it, hidden and shown again, turned off and
+// removed; and the time to open a pack of 120 on a phone profile.
+// Screenshots sk1-sk13.
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { adminPassword, api, isPhone, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 import { openTalk, pair, person, say } from './talkpair'
@@ -276,6 +278,74 @@ test('talk stickers: the order of packs, and a pack that is not there', async ({
   const again = await openPicker(ada.page)
   await expect.poll(() => titles(again)).toEqual(['Hearth tiny', 'Hearth shapes'])
   await ada.ctx.close()
+})
+
+// A pack for everyone: an admin adds it by its link in Administration,
+// and a second person, who never added it, finds it in their picker;
+// they hide it and show it again; the admin turns "for everyone" off and
+// removes the pack. The pack is removed in any case at the end: while it
+// is for everyone it is in every test person's picker.
+test('talk stickers: a pack an admin adds for everyone', async ({ browser, baseURL }, info) => {
+  test.setTimeout(300_000)
+  const login = unique(info, 'se')
+  await makeUser(baseURL!, login, { displayName: `Ben ${login}` })
+  const name = `HearthTiny_x${unique(info, 'e')}`
+  const ctx = await browser.newContext({ ...info.project.use })
+  const admin = await ctx.newPage()
+  watchPolicy(admin)
+  try {
+    await signIn(admin, 'admin', adminPassword())
+    await signedIn(admin)
+    await admin.goto('/admin/talk')
+    await admin.getByLabel('Pack link').fill(`https://t.me/addstickers/${name}`)
+    await shot(admin, info, 'sk10-admin-add-everyone')
+    await admin.getByRole('button', { name: 'Add for everyone' }).click()
+    const row = admin.getByRole('region', { name: 'Hearth tiny' }).filter({ hasText: 'added by admin' })
+    await expect(row).toContainText(/2 stickers · \d+(\.\d)? (KB|MB) · For everyone/, { timeout: 120_000 })
+    const on = row.getByRole('switch', { name: 'Hearth tiny for everyone' })
+    await expect(on).toHaveAttribute('aria-checked', 'true')
+    await row.scrollIntoViewIfNeeded()
+    await shot(admin, info, 'sk11-admin-for-everyone')
+
+    // Ben never added it: it is in his picker.
+    const ben = await person(browser, info, login)
+    await openTalk(ben.page)
+    await ben.page.getByRole('button', { name: 'New', exact: true }).first().click()
+    await ben.page.getByRole('menuitem', { name: 'Note to self' }).click()
+    const picker = await openPicker(ben.page)
+    await expect(picker.getByRole('region', { name: 'Hearth tiny' }).getByRole('button')).toHaveCount(2)
+    await loaded(ben.page, '.talk-media')
+    await shot(ben.page, info, 'sk12-picker-everyone')
+    // Hidden from his picker, then shown again.
+    await picker.getByRole('button', { name: 'Packs', exact: true }).click()
+    await picker.getByRole('button', { name: 'Hide Hearth tiny' }).click()
+    const hidden = picker.getByRole('list', { name: 'Hidden' })
+    await expect(hidden.getByRole('listitem')).toHaveText(['Hearth tiny'])
+    await expect(picker.getByRole('list', { name: 'Packs' }).getByRole('listitem')).toHaveCount(0)
+    await shot(ben.page, info, 'sk13-hidden')
+    await picker.getByRole('button', { name: 'Back to stickers' }).click()
+    await expect(picker.getByRole('region', { name: 'Hearth tiny' })).toHaveCount(0)
+    await picker.getByRole('button', { name: 'Packs', exact: true }).click()
+    await picker.getByRole('list', { name: 'Hidden' }).getByRole('button', { name: 'Show Hearth tiny' }).click()
+    await expect(picker.getByRole('region', { name: 'Hearth tiny' }).getByRole('button')).toHaveCount(2)
+    await ben.ctx.close()
+
+    // The admin turns it off (Ben, who showed it again, keeps his), then
+    // removes it.
+    await admin.reload()
+    await on.click()
+    await expect(on).toHaveAttribute('aria-checked', 'false')
+    await expect(row).toContainText('1 person')
+    await row.getByRole('button', { name: 'Remove Hearth tiny' }).click()
+    await admin.getByRole('dialog').getByRole('button', { name: 'Remove' }).click()
+    await expect(row).toHaveCount(0)
+  } finally {
+    const root = await api(baseURL!, 'admin', adminPassword())
+    const { sets } = (await root.call('GET', '/admin/talk/sticker-sets')) as { sets: { id: number; name: string }[] }
+    for (const p of sets.filter((p) => p.name === name.toLowerCase())) await root.call('DELETE', `/admin/talk/sticker-sets/${p.id}`)
+    await root.dispose()
+    await ctx.close()
+  }
 })
 
 // Speed (docs/performance.md, "Talk: sticker packs"): a pack of 120

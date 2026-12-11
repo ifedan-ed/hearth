@@ -23,6 +23,49 @@ func (q *Queries) TalkSetStickerData(ctx context.Context, id int64) ([]byte, err
 	return data, err
 }
 
+const talkSetStickerItems = `-- name: TalkSetStickerItems :many
+SELECT k.id, k.set_id, k.emoji, k.width, k.height, k.animated
+FROM talk_set_stickers k
+WHERE k.set_id = ANY($1::bigint[]) ORDER BY k.set_id, k.pos
+`
+
+type TalkSetStickerItemsRow struct {
+	ID       int64
+	SetID    int64
+	Emoji    string
+	Width    int32
+	Height   int32
+	Animated bool
+}
+
+// The stickers of the sets given (a picker's), without their bytes.
+func (q *Queries) TalkSetStickerItems(ctx context.Context, sets []int64) ([]TalkSetStickerItemsRow, error) {
+	rows, err := q.db.Query(ctx, talkSetStickerItems, sets)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkSetStickerItemsRow{}
+	for rows.Next() {
+		var i TalkSetStickerItemsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SetID,
+			&i.Emoji,
+			&i.Width,
+			&i.Height,
+			&i.Animated,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const talkSetStickerPlaces = `-- name: TalkSetStickerPlaces :many
 SELECT pos FROM talk_set_stickers WHERE set_id = $1
 `
@@ -90,6 +133,81 @@ func (q *Queries) TalkSetStickerThumb(ctx context.Context, id int64) ([]byte, er
 	return thumb, err
 }
 
+const talkStickerAdopt = `-- name: TalkStickerAdopt :exec
+INSERT INTO talk_sticker_installs (user_id, set_id, pos)
+SELECT $1, s.id, 0 FROM talk_sticker_sets s
+WHERE s.id = ANY($2::bigint[]) AND s.for_everyone
+ON CONFLICT (user_id, set_id) DO NOTHING
+`
+
+type TalkStickerAdoptParams struct {
+	UserID int64
+	Sets   []int64
+}
+
+// A person putting packs in order takes the packs for everyone among
+// them into their own (an order needs a row to keep it). One statement.
+func (q *Queries) TalkStickerAdopt(ctx context.Context, arg TalkStickerAdoptParams) error {
+	_, err := q.db.Exec(ctx, talkStickerAdopt, arg.UserID, arg.Sets)
+	return err
+}
+
+const talkStickerHiddenSets = `-- name: TalkStickerHiddenSets :many
+SELECT s.id, s.name, s.title
+FROM talk_sticker_hidden h JOIN talk_sticker_sets s ON s.id = h.set_id
+WHERE h.user_id = $1 AND s.for_everyone AND s.state = 'ready'
+  AND NOT EXISTS (SELECT 1 FROM talk_sticker_installs i WHERE i.user_id = $1 AND i.set_id = s.id)
+ORDER BY s.id
+`
+
+type TalkStickerHiddenSetsRow struct {
+	ID    int64
+	Name  string
+	Title string
+}
+
+// The packs for everyone a person hid, which they can show again.
+func (q *Queries) TalkStickerHiddenSets(ctx context.Context, userID int64) ([]TalkStickerHiddenSetsRow, error) {
+	rows, err := q.db.Query(ctx, talkStickerHiddenSets, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkStickerHiddenSetsRow{}
+	for rows.Next() {
+		var i TalkStickerHiddenSetsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Title); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const talkStickerHide = `-- name: TalkStickerHide :execrows
+INSERT INTO talk_sticker_hidden (user_id, set_id)
+SELECT $1, s.id FROM talk_sticker_sets s WHERE s.id = $2 AND s.for_everyone
+ON CONFLICT (user_id, set_id) DO NOTHING
+`
+
+type TalkStickerHideParams struct {
+	UserID int64
+	ID     int64
+}
+
+// A person hides a pack for everyone from their own picker; a pack that
+// is not for everyone is left alone (0 rows).
+func (q *Queries) TalkStickerHide(ctx context.Context, arg TalkStickerHideParams) (int64, error) {
+	result, err := q.db.Exec(ctx, talkStickerHide, arg.UserID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const talkStickerInstall = `-- name: TalkStickerInstall :exec
 INSERT INTO talk_sticker_installs (user_id, set_id, pos)
 VALUES ($1, $2, (SELECT coalesce(max(pos), 0) + 1 FROM talk_sticker_installs WHERE user_id = $1))
@@ -106,96 +224,6 @@ type TalkStickerInstallParams struct {
 func (q *Queries) TalkStickerInstall(ctx context.Context, arg TalkStickerInstallParams) error {
 	_, err := q.db.Exec(ctx, talkStickerInstall, arg.UserID, arg.SetID)
 	return err
-}
-
-const talkStickerInstalled = `-- name: TalkStickerInstalled :many
-SELECT s.id, s.name, s.title, s.state, s.error, s.total,
-       (SELECT count(*) FROM talk_set_stickers k WHERE k.set_id = s.id)::integer AS kept
-FROM talk_sticker_installs i JOIN talk_sticker_sets s ON s.id = i.set_id
-WHERE i.user_id = $1 ORDER BY i.pos, s.id
-`
-
-type TalkStickerInstalledRow struct {
-	ID    int64
-	Name  string
-	Title string
-	State string
-	Error string
-	Total int32
-	Kept  int32
-}
-
-// A person's sets in their order, each with how many of its stickers
-// are kept so far (the picker's "12 of 120" while one is fetched).
-func (q *Queries) TalkStickerInstalled(ctx context.Context, userID int64) ([]TalkStickerInstalledRow, error) {
-	rows, err := q.db.Query(ctx, talkStickerInstalled, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []TalkStickerInstalledRow{}
-	for rows.Next() {
-		var i TalkStickerInstalledRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.Title,
-			&i.State,
-			&i.Error,
-			&i.Total,
-			&i.Kept,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const talkStickerInstalledItems = `-- name: TalkStickerInstalledItems :many
-SELECT k.id, k.set_id, k.emoji, k.width, k.height, k.animated
-FROM talk_sticker_installs i JOIN talk_set_stickers k ON k.set_id = i.set_id
-WHERE i.user_id = $1 ORDER BY k.set_id, k.pos
-`
-
-type TalkStickerInstalledItemsRow struct {
-	ID       int64
-	SetID    int64
-	Emoji    string
-	Width    int32
-	Height   int32
-	Animated bool
-}
-
-// The stickers of a person's sets, without their bytes.
-func (q *Queries) TalkStickerInstalledItems(ctx context.Context, userID int64) ([]TalkStickerInstalledItemsRow, error) {
-	rows, err := q.db.Query(ctx, talkStickerInstalledItems, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []TalkStickerInstalledItemsRow{}
-	for rows.Next() {
-		var i TalkStickerInstalledItemsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.SetID,
-			&i.Emoji,
-			&i.Width,
-			&i.Height,
-			&i.Animated,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const talkStickerOrder = `-- name: TalkStickerOrder :exec
@@ -215,6 +243,61 @@ type TalkStickerOrderParams struct {
 func (q *Queries) TalkStickerOrder(ctx context.Context, arg TalkStickerOrderParams) error {
 	_, err := q.db.Exec(ctx, talkStickerOrder, arg.Sets, arg.UserID)
 	return err
+}
+
+const talkStickerPicker = `-- name: TalkStickerPicker :many
+SELECT s.id, s.name, s.title, s.state, s.error, s.total, s.for_everyone,
+       (SELECT count(*) FROM talk_set_stickers k WHERE k.set_id = s.id)::integer AS kept
+FROM talk_sticker_sets s
+LEFT JOIN talk_sticker_installs i ON i.set_id = s.id AND i.user_id = $1
+WHERE i.user_id IS NOT NULL
+   OR (s.for_everyone AND s.state = 'ready'
+       AND NOT EXISTS (SELECT 1 FROM talk_sticker_hidden h WHERE h.user_id = $1 AND h.set_id = s.id))
+ORDER BY i.pos NULLS LAST, s.id
+`
+
+type TalkStickerPickerRow struct {
+	ID          int64
+	Name        string
+	Title       string
+	State       string
+	Error       string
+	Total       int32
+	ForEveryone bool
+	Kept        int32
+}
+
+// A person's picker: the sets they added, in their order, then the sets
+// an admin added for everyone that are ready and that the person has not
+// hidden, oldest first. Each with how many of its stickers are kept so
+// far (the picker's "12 of 120" while one is fetched).
+func (q *Queries) TalkStickerPicker(ctx context.Context, userID int64) ([]TalkStickerPickerRow, error) {
+	rows, err := q.db.Query(ctx, talkStickerPicker, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkStickerPickerRow{}
+	for rows.Next() {
+		var i TalkStickerPickerRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Title,
+			&i.State,
+			&i.Error,
+			&i.Total,
+			&i.ForEveryone,
+			&i.Kept,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const talkStickerSetByID = `-- name: TalkStickerSetByID :one
@@ -323,6 +406,25 @@ func (q *Queries) TalkStickerSetEnsure(ctx context.Context, arg TalkStickerSetEn
 	return i, err
 }
 
+const talkStickerSetEveryone = `-- name: TalkStickerSetEveryone :execrows
+UPDATE talk_sticker_sets SET for_everyone = $2 WHERE id = $1
+`
+
+type TalkStickerSetEveryoneParams struct {
+	ID          int64
+	ForEveryone bool
+}
+
+// An admin puts a pack in every picker, or takes it out of the pickers
+// of those who did not add it themselves.
+func (q *Queries) TalkStickerSetEveryone(ctx context.Context, arg TalkStickerSetEveryoneParams) (int64, error) {
+	result, err := q.db.Exec(ctx, talkStickerSetEveryone, arg.ID, arg.ForEveryone)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const talkStickerSetRetry = `-- name: TalkStickerSetRetry :execrows
 UPDATE talk_sticker_sets SET state = 'fetching', error = '' WHERE id = $1 AND state = 'failed'
 `
@@ -337,7 +439,7 @@ func (q *Queries) TalkStickerSetRetry(ctx context.Context, id int64) (int64, err
 }
 
 const talkStickerSetsAdmin = `-- name: TalkStickerSetsAdmin :many
-SELECT s.id, s.name, s.title, s.state, s.error, s.total, s.created_at, coalesce(u.username, '') AS added_by,
+SELECT s.id, s.name, s.title, s.state, s.error, s.total, s.for_everyone, s.created_at, coalesce(u.username, '') AS added_by,
        (SELECT count(*) FROM talk_set_stickers k WHERE k.set_id = s.id)::integer AS kept,
        (SELECT coalesce(sum(length(k.data) + length(k.thumb)), 0) FROM talk_set_stickers k WHERE k.set_id = s.id)::bigint AS bytes,
        (SELECT count(*) FROM talk_sticker_installs i WHERE i.set_id = s.id)::integer AS people
@@ -346,17 +448,18 @@ ORDER BY lower(s.title), s.id
 `
 
 type TalkStickerSetsAdminRow struct {
-	ID        int64
-	Name      string
-	Title     string
-	State     string
-	Error     string
-	Total     int32
-	CreatedAt time.Time
-	AddedBy   string
-	Kept      int32
-	Bytes     int64
-	People    int32
+	ID          int64
+	Name        string
+	Title       string
+	State       string
+	Error       string
+	Total       int32
+	ForEveryone bool
+	CreatedAt   time.Time
+	AddedBy     string
+	Kept        int32
+	Bytes       int64
+	People      int32
 }
 
 // Every set on the server for the admins: its size and how many people
@@ -377,6 +480,7 @@ func (q *Queries) TalkStickerSetsAdmin(ctx context.Context) ([]TalkStickerSetsAd
 			&i.State,
 			&i.Error,
 			&i.Total,
+			&i.ForEveryone,
 			&i.CreatedAt,
 			&i.AddedBy,
 			&i.Kept,
@@ -391,6 +495,20 @@ func (q *Queries) TalkStickerSetsAdmin(ctx context.Context) ([]TalkStickerSetsAd
 		return nil, err
 	}
 	return items, nil
+}
+
+const talkStickerUnhide = `-- name: TalkStickerUnhide :exec
+DELETE FROM talk_sticker_hidden WHERE user_id = $1 AND set_id = $2
+`
+
+type TalkStickerUnhideParams struct {
+	UserID int64
+	SetID  int64
+}
+
+func (q *Queries) TalkStickerUnhide(ctx context.Context, arg TalkStickerUnhideParams) error {
+	_, err := q.db.Exec(ctx, talkStickerUnhide, arg.UserID, arg.SetID)
+	return err
 }
 
 const talkStickerUninstall = `-- name: TalkStickerUninstall :execrows

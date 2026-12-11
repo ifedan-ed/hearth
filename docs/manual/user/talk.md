@@ -126,6 +126,10 @@ Select Packs in the Stickers tab. The arrows move a pack up or down, and
 Remove takes it out of your picker. Removing a pack does not change the
 stickers you already sent.
 
+A pack your administrator added for everyone is in your picker without
+you adding it. Hide takes it out of your picker; it is then listed under
+the others, and Show puts it back.
+
 ## Formatting a message
 
 A message can be formatted with Markdown. What you type is what is
