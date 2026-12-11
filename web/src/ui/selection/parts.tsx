@@ -1,7 +1,7 @@
 // The visible parts of selection: the box on each row and the bar with
 // the actions. Every list uses these two, so selecting looks and sounds
 // the same in Files, Photos, Mail, Notes and Sites.
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useMedia } from '../../lib/media'
 import { type IconName } from '../icons'
 import { RowMenu } from '../rowmenu'
@@ -85,5 +85,26 @@ export function SelectionBar<K>({ sel, actions, label, noun }: { sel: SelectionA
         </div>
       )}
     </>
+  )
+}
+
+/**
+ * NameLink is a row's name as a real link to the item's own address, so
+ * the browser's ways of opening a link elsewhere work on it: Ctrl or
+ * Cmd-click (the list lets those through: useSelection), a middle click
+ * and the link menu where the list has no menu of its own. It does not
+ * drag: a drag from the name moves the row, as before. A plain click opens the item in the page (open), as the row does; the
+ * row's own click is not run as well. The row, not the name, is the stop
+ * in the tab order.
+ */
+export function NameLink({ href, open, className, children }: { href: string; open: () => void; className?: string; children: ReactNode }) {
+  return (
+    <a href={href} className={className} tabIndex={-1} draggable={false} data-name-link=""
+      onClick={(e) => {
+        e.stopPropagation()
+        if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+        e.preventDefault()
+        open()
+      }}>{children}</a>
   )
 }

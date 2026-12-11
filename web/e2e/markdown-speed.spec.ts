@@ -43,7 +43,7 @@ test('speed: a 1 MB file is drawn without freezing the page', async ({ page, bas
     return true
   })
   const t0 = Date.now()
-  await page.getByRole('button', { name: 'big.md', exact: true }).click()
+  await page.getByRole('link', { name: 'big.md', exact: true }).click()
   const v = page.getByRole('dialog', { name: 'big.md' })
   await expect(v.getByRole('heading', { level: 1, name: 'Big file' })).toBeVisible()
   const first = Date.now() - t0

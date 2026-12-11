@@ -32,7 +32,7 @@ async function editor(browser: Browser, info: TestInfo, baseURL: string, user: s
   await signIn(page, user, password)
   await signedIn(page)
   await page.goto('/files/all/' + encodeURIComponent(folder))
-  await page.getByRole('button', { name: file, exact: true }).click()
+  await page.getByRole('link', { name: file, exact: true }).click()
   const v = page.getByRole('dialog', { name: file })
   await v.getByRole('button', { name: 'Edit' }).click()
   const cm = v.getByRole('textbox', { name: 'Typst source' })

@@ -3,7 +3,7 @@
 // other modules add: Signing), around the recent PDFs or a guest's view.
 // ?tool=merge, convert or new opens that tool's dialog.
 import { useEffect, useState } from 'react'
-import { navigate, useSearch } from '../../lib/router'
+import { Link, navigate, useSearch } from '../../lib/router'
 import { HostedNav } from '../../shell/HostedNav'
 import type { ScreenProps } from '../../shell/modules'
 import { useRegistry } from '../../shell/registry'
@@ -55,10 +55,10 @@ function Recent({ tool }: { tool: Tool }) {
         {recent === null ? <Loading /> : recent.length === 0 ? <Empty icon="pdf" text="No PDFs yet" /> : (
           <ul className="pdf-recent">
             {recent.map((f) => (
-              <li key={f.id}><a href={`/pdf/${f.id}`} onClick={(e) => { e.preventDefault(); open(f.id) }}>
+              <li key={f.id}><Link href={`/pdf/${f.id}`}>
                 <Icon name="pdf" size={24} /><span className="pdf-recent-name">{f.name}</span>
                 <span className="muted">{folderOf(f.path)}</span><span className="muted">{size(f.size)}</span>
-              </a></li>
+              </Link></li>
             ))}
           </ul>
         )}

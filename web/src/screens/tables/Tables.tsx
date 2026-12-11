@@ -7,7 +7,7 @@
 import { lazy, Suspense, useState } from 'react'
 import type { ScreenProps } from '../../shell/modules'
 import { useData } from '../../lib/data'
-import { match, navigate, useSearch } from '../../lib/router'
+import { Link, match, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { AppFrame } from '../../ui/layout'
@@ -51,12 +51,12 @@ function Home() {
         <ul className="tables-list" aria-label="Tables">
           {data.map((t) => (
             <li key={t.id}>
-              <a className="tables-item" href={tableHref(t.id)} onClick={(e) => { e.preventDefault(); navigate(tableHref(t.id)) }}>
+              <Link className="tables-item" href={tableHref(t.id)}>
                 <span className="tables-icon" aria-hidden><Icon name="table" /></span>
                 <span className="tables-name">{t.title}</span>
                 <span className="tables-meta muted">{t.level === 'full' ? '' : 'Shared · '}{new Intl.NumberFormat().format(t.rows)} rows</span>
                 <span className="tables-meta muted">{when.format(new Date(t.modifiedAt))}</span>
-              </a>
+              </Link>
             </li>
           ))}
         </ul>

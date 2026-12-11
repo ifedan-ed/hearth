@@ -68,7 +68,7 @@ async function usable(page: Page) {
   })
 }
 
-const row = (page: Page, name: string) => page.getByRole('row').filter({ has: page.getByRole('button', { name, exact: true }) })
+const row = (page: Page, name: string) => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) })
 
 test('upload and view', async ({ page, baseURL }, info) => {
   const name = unique(info, 'fu')
@@ -86,7 +86,7 @@ test('upload and view', async ({ page, baseURL }, info) => {
   await shot(page, info, '61-files-list')
 
   // The viewers, one after another with "Next".
-  await page.getByRole('button', { name: 'clip.webm', exact: true }).click()
+  await page.getByRole('link', { name: 'clip.webm', exact: true }).click()
   const viewer = page.getByRole('dialog', { name: 'clip.webm' })
   await expect(viewer.locator('video')).toBeVisible()
   await expect.poll(() => viewer.locator('video').evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThan(0)
@@ -110,12 +110,12 @@ test('upload and view', async ({ page, baseURL }, info) => {
     await plain.getByRole('button', { name: 'Close' }).click()
   }
   await expect(row(page, 'notes.txt')).toBeVisible()
-  await page.getByRole('button', { name: 'notes.txt', exact: true }).click()
+  await page.getByRole('link', { name: 'notes.txt', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'notes.txt' }).locator('pre')).toContainText('Shopping list')
   await shot(page, info, '64-viewer-text')
   await page.keyboard.press('ArrowRight') // text ignores arrows
   await page.getByRole('dialog', { name: 'notes.txt' }).getByRole('button', { name: 'Close' }).click()
-  await page.getByRole('button', { name: 'photo.png', exact: true }).click()
+  await page.getByRole('link', { name: 'photo.png', exact: true }).click()
   const img = page.getByRole('dialog', { name: 'photo.png' }).getByRole('img', { name: 'photo.png' })
   await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(640)
   await shot(page, info, '65-viewer-image')
@@ -192,7 +192,7 @@ test('folders and resumable uploads', async ({ page, baseURL }, info) => {
   writeFileSync(join(dir, 'Trip', 'Day 1', 'notes.txt'), 'sunny')
   await page.getByLabel('Choose a folder').setInputFiles(join(dir, 'Trip'))
   await expect(row(page, 'Trip')).toBeVisible()
-  await page.getByRole('button', { name: 'Trip', exact: true }).click()
+  await page.getByRole('link', { name: 'Trip', exact: true }).click()
   await expect(row(page, 'Day 1')).toBeVisible()
   await expect(row(page, 'plan.txt')).toBeVisible()
 

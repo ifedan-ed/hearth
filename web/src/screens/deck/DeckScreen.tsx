@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ScreenProps } from '../../shell/modules'
 import { ApiError } from '../../api/client'
 import { on } from '../../lib/events'
-import { match, navigate } from '../../lib/router'
+import { Link, match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavToggle } from '../../ui/layout'
@@ -196,10 +196,10 @@ function BoardGrid({ boards, empty, onNew, onMenu }: { boards: Board[]; empty: s
     <ul className="deck-grid">
       {boards.map((b) => (
         <li key={b.id} className="deck-tile" style={{ ['--board' as string]: '#' + b.color }} onContextMenu={(e) => onMenu(e, b)}>
-          <a href={`/deck/board/${b.id}`} onClick={(e) => { e.preventDefault(); navigate(`/deck/board/${b.id}`) }}>
+          <Link href={`/deck/board/${b.id}`}>
             <span className="deck-tile-title">{b.title}</span>
             <span className="deck-tile-sub">{b.perm.owner ? (b.shared ? 'Shared' : 'Yours') : `Shared by ${b.owner.name}`}</span>
-          </a>
+          </Link>
           <IconButton icon="more" label={`Actions for ${b.title}`} onClick={(e) => onMenu(e, b)} />
         </li>
       ))}

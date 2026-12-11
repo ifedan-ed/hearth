@@ -122,7 +122,7 @@ test('sharing a folder', async ({ page, browser, baseURL }, info) => {
   await expect(withYou).toContainText('Sharon Sharer · Can edit')
   await expect(withYou.getByRole('button', { name: 'Add to My files' })).toHaveCount(0)
   await shot(fp, info, 'shared-with-you')
-  await withYou.getByRole('button', { name: 'Holiday' }).click()
+  await withYou.getByRole('link', { name: 'Holiday' }).click()
   await expect(fp).toHaveURL(/\/files\/all\/Holiday/)
   await fp.goto('/files')
   await expect(fp.locator('.frow', { hasText: 'Holiday' }).first()).toBeVisible()

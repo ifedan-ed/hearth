@@ -9,7 +9,7 @@
 // In the parts' chunk (parts.ts), loaded with the tab.
 import { lazy, Suspense, useState } from 'react'
 import { useData } from '../../lib/data'
-import { navigate } from '../../lib/router'
+import { Link } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { Button, Empty, ErrorText, Loading, toast, useAction } from '../../ui/ui'
 import { api, type Schemas } from '../../api/client'
@@ -34,7 +34,7 @@ export default function Answers({ form, onSaved }: FormProps) {
       <div className="forms-answers-bar">
         <span className="forms-answers-count">{count.format(data?.answers ?? form.answers)} {(data?.answers ?? form.answers) === 1 ? 'answer' : 'answers'}</span>
         <span className="grow" />
-        <a className="btn btn-secondary" href={table} onClick={(e) => { e.preventDefault(); navigate(table) }}><Icon name="tables" size={18} /><span>Open in Tables</span></a>
+        <Link className="btn btn-secondary" href={table}><Icon name="tables" size={18} /><span>Open in Tables</span></Link>
         <a className="btn btn-ghost" href={file('csv')} download><Icon name="download" size={18} /><span>CSV</span></a>
         <a className="btn btn-ghost" href={file('xlsx')} download><Icon name="download" size={18} /><span>Excel</span></a>
         {form.level !== 'read' && <Button kind="ghost" icon="importIn" busy={openImport.busy} onClick={() => void openImport.run()}>Import answers</Button>}

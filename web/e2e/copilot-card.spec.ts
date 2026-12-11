@@ -137,7 +137,7 @@ test('copilot: Show on a saved answer\'s toast shows the folder from a covering 
   await expect(page.getByText('Saved as /Copilot/A rich answer.md')).toBeVisible()
   await page.getByRole('button', { name: 'Show', exact: true }).click()
   await expect(panel).toBeHidden()
-  await expect(page.getByRole('button', { name: 'A rich answer.md' }).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: 'A rich answer.md' }).first()).toBeVisible()
   await shot(page, info, 'c5-toast-show')
   await page.getByRole('button', { name: 'Copilot', exact: true }).click()
   await expect(panel.getByRole('heading', { name: 'A rich answer', exact: true })).toBeVisible()

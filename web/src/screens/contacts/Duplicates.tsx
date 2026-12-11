@@ -3,7 +3,7 @@
 // keeps every distinct field of all of them on that card.
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../api/client'
-import { navigate } from '../../lib/router'
+import { Link, navigate } from '../../lib/router'
 import { EditorBar } from '../../ui/editorbar'
 import { Badge, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { Dot, type Collection } from '../pim/collections'
@@ -65,7 +65,7 @@ export function Duplicates({ books, onChanged }: { books: Collection[]; onChange
                           <span className="crow-sub">{[c.email, c.phone, c.org].filter(Boolean).join(' · ')}</span>
                         </span>
                         {b && <span className="dupe-book"><Dot color={b.color} />{b.name}</span>}
-                        <a href={contactPath(c)} onClick={(e) => { e.preventDefault(); navigate(contactPath(c)) }} className="dupe-open" aria-label={`Open ${c.fn} ${j + 1}`}>Open</a>
+                        <Link href={contactPath(c)} className="dupe-open" aria-label={`Open ${c.fn} ${j + 1}`}>Open</Link>
                       </label>
                     )
                   })}

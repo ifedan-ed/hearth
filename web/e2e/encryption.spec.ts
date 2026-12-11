@@ -137,7 +137,7 @@ test('an end-to-end folder shared between two people', async ({ page, browser, b
   await fp.goto('/files/shared')
   const withYou = fp.getByRole('list', { name: 'Shared with you' }).getByRole('listitem').filter({ hasText: 'Vault' })
   await expect(withYou.getByRole('button', { name: 'Add to My files' })).toHaveCount(0)
-  await withYou.getByRole('button', { name: 'Vault' }).click()
+  await withYou.getByRole('link', { name: 'Vault' }).click()
   await expect(fp).toHaveURL(/\/files\/all\/Vault/)
   await fp.getByLabel('Encryption passphrase').fill(passphrase)
   await fp.getByRole('button', { name: 'Unlock' }).click()

@@ -162,7 +162,7 @@ test('links clicked in a mail and in Files open the composer from the default ma
   expect((await api.put(`/api/v1/files/content?path=${encodeURIComponent('/contact.md')}`, { data: md, headers: { 'X-CSRF-Token': csrf } })).status()).toBe(200)
   await api.dispose()
   await page.goto('/files/all/')
-  await page.getByRole('button', { name: 'contact.md', exact: true }).click()
+  await page.getByRole('link', { name: 'contact.md', exact: true }).click()
   const viewer = page.getByRole('dialog', { name: 'contact.md' })
   await viewer.getByRole('link', { name: 'Mail the team' }).click()
   const fromFiles = page.getByRole('dialog', { name: 'New message' })

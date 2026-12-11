@@ -12,7 +12,7 @@ async function rowAction(page: Page, name: string, action: string) {
   await page.getByRole('menuitem', { name: action }).click()
 }
 
-const row = (page: Page, name: string) => page.locator('.files-main [role="row"]').filter({ has: page.getByRole('button', { name, exact: true }) })
+const row = (page: Page, name: string) => page.locator('.files-main [role="row"]').filter({ has: page.getByRole('link', { name, exact: true }) })
 
 test('compress with a password, look inside, extract with the password', async ({ page, baseURL }, info) => {
   const who = unique(info, 'arc')

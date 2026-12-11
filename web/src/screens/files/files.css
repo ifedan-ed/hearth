@@ -231,7 +231,7 @@
 .shared-text { display: flex; flex-direction: column; min-width: 0; }
 .shared-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 0; background: none; padding: 0; font: inherit; color: inherit; }
 button.shared-name { cursor: pointer; }
-button.shared-name:hover { text-decoration: underline; }
+button.shared-name:hover, a.shared-name:hover { text-decoration: underline; }
 .shared-sub { color: var(--muted); font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shared-when { color: var(--muted); font-size: var(--font-size-300); white-space: nowrap; }
 .shared-actions { display: flex; gap: 2px; }

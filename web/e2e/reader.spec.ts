@@ -65,7 +65,7 @@ test('an EPUB: opened from Files, contents, highlights, a note, settings, progre
   await signIn(page, name, password)
   await signedIn(page)
   await page.goto('/files')
-  await page.getByRole('button', { name: 'book.epub', exact: true }).click()
+  await page.getByRole('link', { name: 'book.epub', exact: true }).click()
   await expect(page).toHaveURL(/\/reader\/\d+$/)
   const article = page.getByRole('article', { name: 'Chapter' })
   await expect(page.locator('.reader-name')).toHaveText("Children's Literature")

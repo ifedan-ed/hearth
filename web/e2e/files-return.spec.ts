@@ -27,7 +27,7 @@ const COUNT = 90
 
 // rowOf is an item's row (list) or card (grid) in the folder on screen.
 const rowOf = (page: Page, name: string) =>
-  page.locator('.files-main [data-sel-index]').filter({ has: page.getByRole('button', { name, exact: true }) })
+  page.locator('.files-main [data-sel-index]').filter({ has: page.getByRole('link', { name, exact: true }) })
 
 // bringIn scrolls the page down until el shows, then puts it in the
 // middle of the screen (clear of the header and a phone's bars).
@@ -77,7 +77,7 @@ test('coming back to a list keeps its place; its top rows stay', async ({ page, 
     const before = await placeOf(page, book)
     expect(before.y).toBeGreaterThan(1000)
     await shot(page, info, 'return-01-left')
-    await page.getByRole('button', { name: BOOK, exact: true }).click()
+    await page.getByRole('link', { name: BOOK, exact: true }).click()
     await expect(page).toHaveURL(/\/reader\/\d+$/)
     await expect(page.locator('.reader-name')).toBeVisible()
     await page.goBack()
@@ -89,7 +89,7 @@ test('coming back to a list keeps its place; its top rows stay', async ({ page, 
   await test.step("the reader's back arrow", async () => {
     const book = rowOf(page, BOOK)
     const before = await placeOf(page, book)
-    await page.getByRole('button', { name: BOOK, exact: true }).click()
+    await page.getByRole('link', { name: BOOK, exact: true }).click()
     await expect(page).toHaveURL(/\/reader\/\d+$/)
     await page.getByRole('button', { name: 'Back', exact: true }).click()
     await expect(page).toHaveURL(/\/files\/all\/Long$/)
@@ -100,7 +100,7 @@ test('coming back to a list keeps its place; its top rows stay', async ({ page, 
     const text = rowOf(page, 'file 0058.json')
     await bringIn(page, text)
     const before = await placeOf(page, text)
-    await page.getByRole('button', { name: 'file 0058.json', exact: true }).click()
+    await page.getByRole('link', { name: 'file 0058.json', exact: true }).click()
     const viewer = page.getByRole('dialog', { name: 'file 0058.json' })
     await expect(viewer).toBeVisible()
     await viewer.getByRole('button', { name: 'Close' }).click()
@@ -112,7 +112,7 @@ test('coming back to a list keeps its place; its top rows stay', async ({ page, 
     const book = rowOf(page, BOOK)
     await bringIn(page, book)
     const before = await placeOf(page, book)
-    await page.getByRole('button', { name: BOOK, exact: true }).click()
+    await page.getByRole('link', { name: BOOK, exact: true }).click()
     await expect(page).toHaveURL(/\/reader\/\d+$/)
     // Two rows above it, made while away.
     for (const n of ['file 0000 a.json', 'file 0000 b.json']) await a.raw('PUT', `/files/content?path=${encodeURIComponent('/Long/' + n)}`, Buffer.from('{}\n'), 'application/json')
@@ -140,7 +140,7 @@ test('coming back to a list keeps its place; its top rows stay', async ({ page, 
     await bringIn(page, book)
     const before = await placeOf(page, book)
     await shot(page, info, 'return-03-grid-left')
-    await page.getByRole('button', { name: BOOK, exact: true }).click()
+    await page.getByRole('link', { name: BOOK, exact: true }).click()
     await expect(page).toHaveURL(/\/reader\/\d+$/)
     await page.goBack()
     await backAt(page, book, before)
@@ -172,11 +172,11 @@ test('coming back to a list keeps its place; its top rows stay', async ({ page, 
     await expect(links.locator('li')).toHaveCount(texts.length)
     const last = links.locator('li').last()
     const label = (await last.locator('.shared-name').textContent())!
-    const item = links.locator('li').filter({ has: page.getByRole('button', { name: label, exact: true }) })
+    const item = links.locator('li').filter({ has: page.getByRole('link', { name: label, exact: true }) })
     await bringIn(page, item)
     const before = await placeOf(page, item)
     expect(before.y).toBeGreaterThan(300)
-    await item.getByRole('button', { name: label, exact: true }).click()
+    await item.getByRole('link', { name: label, exact: true }).click()
     await expect(page).toHaveURL(/\/files\/all\/Long/)
     await expect(page.locator('.files-main [data-sel-index]').first()).toBeVisible()
     await page.goBack()
@@ -187,7 +187,7 @@ test('coming back to a list keeps its place; its top rows stay', async ({ page, 
       await page.goBack()
     }
     await expect(page).toHaveURL(/\/files\/shared\/links$/)
-    await backAt(page, item, before, item.getByRole('button', { name: label, exact: true }))
+    await backAt(page, item, before, item.getByRole('link', { name: label, exact: true }))
   })
 
   await test.step('the top row, the column row and the selection bar stay while the list scrolls', async () => {

@@ -7,7 +7,7 @@
 // the new version, and the document is drawn again where one was.
 import { inApp } from '../../lib/inApp'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
-import { navigate } from '../../lib/router'
+import { Link, navigate } from '../../lib/router'
 import { on, onCatchUp } from '../../lib/events'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon, type IconName } from '../../ui/icons'
@@ -1064,8 +1064,8 @@ export default function Workspace({ path }: ScreenProps) {
             {!inApp && <span className="pdf-name" title={info?.name}>{info?.name ?? ''}</span>}
             {!narrow && badges}
             <span className="pdf-spacer" />
-            {!narrow && info && <a className="btn btn-ghost pdf-link" aria-label="Read" title="Read" href={`/reader/${id}`} onClick={(e) => { e.preventDefault(); navigate(`/reader/${id}`) }}><Icon name="read" size={20} /><span>Read</span></a>}
-            {!narrow && info && <a className="btn btn-ghost pdf-link" aria-label="Sign" title="Sign" href={`/pdf/signing/sign?file=${id}`} onClick={(e) => { e.preventDefault(); navigate(`/pdf/signing/sign?file=${id}`) }}><Icon name="signature" size={20} /><span>Sign</span></a>}
+            {!narrow && info && <Link className="btn btn-ghost pdf-link" aria-label="Read" title="Read" href={`/reader/${id}`}><Icon name="read" size={20} /><span>Read</span></Link>}
+            {!narrow && info && <Link className="btn btn-ghost pdf-link" aria-label="Sign" title="Sign" href={`/pdf/signing/sign?file=${id}`}><Icon name="signature" size={20} /><span>Sign</span></Link>}
             {!narrow && saveButton}
             {!narrow && info && <IconButton icon="download" label="Download" onClick={() => download(urls.content(info.path, true))} />}
           </div>

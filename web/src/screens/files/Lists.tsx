@@ -3,7 +3,7 @@
 // rows select as in the folder browser (ui/selection).
 import { NavToggle } from '../../ui/layout'
 import { useEffect, useMemo, useState } from 'react'
-import { arraySource, SelectBox, SelectionBar, useBarAtFoot, useSelection, type BarAction } from '../../ui/selection'
+import { arraySource, NameLink, SelectBox, SelectionBar, useBarAtFoot, useSelection, type BarAction } from '../../ui/selection'
 import { useData } from '../../lib/data'
 import { on } from '../../lib/events'
 import { ago, when } from '../../lib/format'
@@ -83,7 +83,7 @@ export function FlatRows({ title, items, empty, reload, head }: {
               <div key={it.id} role="row" {...sel.rowProps(i)} data-place={it.id} className="frow flat-row" onClick={() => openRow(it)}>
                 <span className={`ficon sel-slot ${kindOf(it.mime, it.isDir)}`} role="gridcell"><FileIcon item={it} /><SelectBox sel={sel} i={i} label={it.name} /></span>
                 <span className="fname" role="gridcell" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 0 }}>
-                  <Link href={routeOf(it.path)} tabIndex={-1} onClick={() => place.leave(it.id)}>{it.name}</Link>
+                  <NameLink href={routeOf(it.path)} open={() => openRow(it)}>{it.name}</NameLink>
                   <span className="flat-path">{folderName(it.path)}</span>
                 </span>
                 <span className="fmeta c-size" role="gridcell">{it.isDir ? '' : size(it.size)}</span>

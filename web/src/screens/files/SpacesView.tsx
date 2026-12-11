@@ -9,7 +9,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { api, type Boot, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
-import { navigate } from '../../lib/router'
+import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
@@ -43,7 +43,7 @@ export function SpacesView({ canCreate, setBoot }: { canCreate: boolean; setBoot
           <li key={l.id} className="shared-row">
             <span className="ficon folder"><Icon name={space.kind === 'team' ? 'users' : 'spaces'} /></span>
             <span className="shared-text">
-              <button className="link shared-name" onClick={() => navigate(routeOf(l.path))}>{name}</button>
+              <Link className="shared-name" href={routeOf(l.path)}>{name}</Link>
               <span className="shared-sub">{[name !== space.title ? space.title : '', roleName[space.level]].filter(Boolean).join(' · ')}</span>
             </span>
             <span className="shared-actions">
