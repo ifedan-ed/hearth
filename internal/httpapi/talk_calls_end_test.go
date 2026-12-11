@@ -146,6 +146,24 @@ func TestTalkCallEndings(t *testing.T) {
 		s.over(t, lk, true, false)
 	})
 
+	t.Run("joining from a second device is not leaving", func(t *testing.T) {
+		// Alice waits alone in a group's call and joins from her phone
+		// too: LiveKit puts her first device out and says she left, while
+		// it still has her (the phone). The call goes on with her in it.
+		s := startCall(t, e, "group", "second")
+		s.joined(t, e, s.a.p.User)
+		lk.inRoom(s.call, s.a.p.User)
+		hookAs(t, e.client(), lkSecret, "participant_left", s.call, s.a.p.User)
+		got := must(t, s.a.do("GET", fmt.Sprintf("/api/v1/talk/rooms/%d/calls?seqs=%d", s.room, s.seq), nil), 200).body["calls"].([]any)[0].(map[string]any)
+		if got["endedAt"] != nil || fmt.Sprint(got["people"]) != fmt.Sprintf("[%d]", s.a.p.User) {
+			t.Fatalf("the call after its only person changed device: %v", got)
+		}
+		// Gone from LiveKit as well, the same word is a leave: over.
+		lk.inRoom(s.call)
+		hookAs(t, e.client(), lkSecret, "participant_left", s.call, s.a.p.User)
+		s.over(t, lk, false, false)
+	})
+
 	t.Run("a group call ends with the last one out", func(t *testing.T) {
 		s := startCall(t, e, "group", "e")
 		lines, stop := openStream(t, s.b.client)

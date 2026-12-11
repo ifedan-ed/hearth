@@ -53,3 +53,9 @@ typst/bin/
 
 # The real-publish mail test's domain (web/e2e/mail-dns-real.spec.ts): set by hand, never committed.
 /web/e2e/mail-dns-real.domain
+# The calls rig's own files (scripts/calls-rig): LiveKit's command line
+# tool and client, fetched; the settings and results of a run.
+/scripts/calls-rig/lk
+/scripts/calls-rig/lk.js
+/scripts/calls-rig/lk.yaml
+/scripts/calls-rig/out*/

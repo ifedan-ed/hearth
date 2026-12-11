@@ -320,7 +320,9 @@ During a call you can:
 - Share screen from a computer, and Stop sharing;
 - Raise hand and Lower hand;
 - choose the microphone, camera and speaker under Devices;
-- switch between Speaker view and Grid view;
+- switch between Speaker view and Grid view (a large call's grid shows
+  a page at a time: Next page and Previous page, with whoever speaks
+  always on the first page);
 - Minimise the call, to keep it in a corner while you read other chats
   or use other apps, and Open the call to bring it back;
 - Leave.
@@ -353,8 +355,8 @@ others carry on under a new key.
 
 ### When the connection drops
 
-If your connection breaks during a call, the call shows Reconnecting and
-comes back by itself when the network does, also when you move from
+If your connection breaks during a call, the call shows Reconnecting
+within a few seconds and comes back by itself when the network does, also when you move from
 Wi-Fi to mobile data. Your microphone, camera and shared screen stay as
 they were. If it cannot come back within a minute and a half, the call
 says Connection lost.

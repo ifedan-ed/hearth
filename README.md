@@ -1129,10 +1129,12 @@ not been reviewed by an outside party yet.
 - Voice and video calls from any chat or conversation, one person or a
   group: mute, camera off, switching between a phone's cameras, sharing a
   screen from a computer, raising a hand, choosing the microphone, camera
-  and speaker, a speaker view and a grid, and a small call in the corner
-  while reading other chats or apps. A call rings on every Hearth screen
-  of the others (with a browser notification by Web Push when no Hearth
-  tab is in front, and a notification under the bell); a call going on shows
+  and speaker, a speaker view and a grid (in pages of nine on a computer
+  and four on a phone, whoever speaks always on the first), and a small
+  call in the corner while reading other chats or apps. A call rings on
+  every Hearth screen of the others (with a browser notification by Web
+  Push when no Hearth tab is in front, and a notification under the
+  bell); a call going on shows
   in the chat with who is in it and Join, and each call leaves a line
   (answered and how long, or missed). Media is encrypted end to end with
   LiveKit's frame encryption under a key sealed into the chat like a
@@ -1146,8 +1148,9 @@ not been reviewed by an outside party yet.
   gain control and sent as music (stereo, 64 kbit/s, after speech), never
   played back to the sharer, marked with a speaker on the shared screen,
   and stopped with the share. Firefox and Safari share the picture only.
-- Calls that stay up: a broken connection is mended while the call
-  shows Reconnecting (LiveKit's own repair, then the page joining the
+- Calls that stay up: the call shows Reconnecting when nothing has come
+  in for a few seconds, and a broken connection is mended meanwhile
+  (LiveKit's own repair, then the page joining the
   same call again for up to 90 s, microphone, camera and a shared screen
   as they were); a reload comes back into the call by itself; when a
   device goes (a headset pulled out) the default one takes over; speech
