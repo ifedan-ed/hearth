@@ -5,7 +5,7 @@
 // element, placed by each page's position and current scale. (Not inside
 // the pages' elements: pdf.js removes those when a new version opens, and
 // React's nodes must never be taken out from under it.)
-import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
+import { useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs'
 import { dragged, type Corner } from './pictures'
 import { scaleOf, type Box } from './viewer'
@@ -88,6 +88,14 @@ function takeFocus(el: HTMLElement | null) {
 
 /** Shapes over the pages; tick changes when the layout does. */
 export function Overlay({ viewer, shapes }: { viewer: PDFViewer | null; shapes: Shape[]; tick: number }) {
+  // Where each shape's page was last drawn: while a new version of the
+  // file draws its page again (its element is gone for a moment) the
+  // shape stays there, rather than being taken off and put back as new.
+  // Taken off, whatever it held was drawn anew: a field's properties
+  // lost a limit being typed into them in that moment, and the focus
+  // (pdf-forms.spec "field rules", Firefox and Safari's engine,
+  // 2026-12-11).
+  const lastAt = useRef(new Map<number, { x: number; y: number; k: number }>()).current
   if (!viewer) return null
   return (
     // data-own-layout: the phone rules (styles.css) leave these boxes the
@@ -96,11 +104,14 @@ export function Overlay({ viewer, shapes }: { viewer: PDFViewer | null; shapes: 
       {shapes.map((s) => {
         const view = viewer.getPageView(s.page - 1)
         const div = view?.div as HTMLElement | undefined
-        if (!div?.isConnected) return null
-        const k = scaleOf(viewer, s.page)
-        // The page's border sits outside its drawing area.
-        const x = div.offsetLeft + div.clientLeft
-        const y = div.offsetTop + div.clientTop
+        let at = lastAt.get(s.page)
+        if (div?.isConnected) {
+          // The page's border sits outside its drawing area.
+          at = { x: div.offsetLeft + div.clientLeft, y: div.offsetTop + div.clientTop, k: scaleOf(viewer, s.page) }
+          lastAt.set(s.page, at)
+        }
+        if (!at) return null
+        const { x, y, k } = at
         const style = { left: x + s.box[0] * k, top: y + s.box[1] * k, width: (s.box[2] - s.box[0]) * k, height: (s.box[3] - s.box[1]) * k }
         if (s.onMove) {
           return (

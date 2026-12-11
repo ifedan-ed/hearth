@@ -46,18 +46,12 @@ export function FieldRules({ field, change, open, setOpen, drafts }: Props) {
     const kept = drafts.get(field.name)
     return kept ? over(kept.draft, kept.base, shown.current) : shown.current
   })
-  // Every draft is kept with the panel too, so a redraw starts from it:
-  // at once, as it is typed. (Kept inside React's state update it was
-  // lost when the redraw came first: that update never runs for a
-  // section already taken down, and a minimum typed just as the kind's
-  // version came was dropped, WebKit, pdf-forms.spec 2026-12-11.)
-  const now = useRef(draft)
-  const setDraft = (next: RuleDraft | ((d: RuleDraft) => RuleDraft)) => {
-    const v = typeof next === 'function' ? next(now.current) : next
-    now.current = v
+  // Every draft is kept with the panel too, so a redraw starts from it.
+  const setDraft = (next: RuleDraft | ((d: RuleDraft) => RuleDraft)) => setDraftOnly((d) => {
+    const v = typeof next === 'function' ? next(d) : next
     drafts.set(field.name, { draft: v, base: shown.current })
-    setDraftOnly(v)
-  }
+    return v
+  })
   const [bad, setBad] = useState('')
   const listed = JSON.stringify(rules)
   // A new version of the file takes over only the values it changed: a
