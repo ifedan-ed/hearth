@@ -267,6 +267,8 @@ test('field rules: set in Prepare form, kept in the file, enforced while filling
   type Ruled = { name: string; rules?: Record<string, unknown>; value?: unknown }
   const fields = async () => (await s.json('GET', `/pdf/${id}/fields`)).fields as Ruled[]
   const rulesOf = async (name: string) => (await fields()).find((f) => f.name === name)?.rules ?? {}
+  const frLog: string[] = []
+  page.on('console', (m) => { if (m.text().startsWith('[fr]')) frLog.push(`${Date.now() % 100000} ${m.text()}`) })
   await open(page, id)
   await tool(page, 'Prepare form')
   const panel = page.locator('aside.pdf-panel')
@@ -302,7 +304,7 @@ test('field rules: set in Prepare form, kept in the file, enforced while filling
   await props.getByLabel('Max characters').press('Enter')
   await expect.poll(async () => (await rulesOf('Note')).maxChars, { timeout: 30_000 }).toBe(30)
   expect((await rulesOf('Note')).maxWords).toBe(3)
-  await expect(panel.getByRole('button', { name: /^Age.*Number, 18 to 99.*required/ })).toBeVisible()
+  try { await expect(panel.getByRole('button', { name: /^Age.*Number, 18 to 99.*required/ })).toBeVisible() } catch (e) { console.log('DIAGFR\n' + frLog.join('\n')); throw e }
   await page.screenshot({ path: `${shots}/${info.project.name}-21-rules-list.png` })
 
   // Filling: pdf.js's widgets, with the rules kept.

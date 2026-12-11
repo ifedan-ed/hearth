@@ -39,6 +39,8 @@ const numberOf = (s: string) => (s.trim() === '' || Number.isNaN(Number(s)) ? un
 const countOf = (s: string) => Math.max(0, Math.floor(Number(s) || 0))
 
 export function FieldRules({ field, change, open, setOpen, drafts }: Props) {
+  const dbgId = useRef(Math.random().toString(36).slice(2, 6)).current
+  useEffect(() => { console.log('[fr] mount', dbgId, field.name, JSON.stringify(field.rules)); return () => console.log('[fr] unmount', dbgId) }, [])
   const rules: Rules = field.rules ?? { kind: 'text', required: !!field.required }
   // What is typed, before it is left; the file's own when it changes.
   const shown = useRef(texts(rules))
@@ -46,12 +48,19 @@ export function FieldRules({ field, change, open, setOpen, drafts }: Props) {
     const kept = drafts.get(field.name)
     return kept ? over(kept.draft, kept.base, shown.current) : shown.current
   })
-  // Every draft is kept with the panel too, so a redraw starts from it.
-  const setDraft = (next: RuleDraft | ((d: RuleDraft) => RuleDraft)) => setDraftOnly((d) => {
-    const v = typeof next === 'function' ? next(d) : next
+  // Every draft is kept with the panel too, so a redraw starts from it:
+  // at once, as it is typed. (Kept inside React's state update it was
+  // lost when the redraw came first: that update never runs for a
+  // section already taken down, and a minimum typed just as the kind's
+  // version came was dropped, WebKit, pdf-forms.spec 2026-12-11.)
+  const now = useRef(draft)
+  const setDraft = (next: RuleDraft | ((d: RuleDraft) => RuleDraft)) => {
+    const v = typeof next === 'function' ? next(now.current) : next
+    console.log('[fr] setDraft', dbgId, JSON.stringify(v))
+    now.current = v
     drafts.set(field.name, { draft: v, base: shown.current })
-    return v
-  })
+    setDraftOnly(v)
+  }
   const [bad, setBad] = useState('')
   const listed = JSON.stringify(rules)
   // A new version of the file takes over only the values it changed: a
@@ -59,6 +68,7 @@ export function FieldRules({ field, change, open, setOpen, drafts }: Props) {
   // other limit) is kept, not wiped by the version that change made.
   useEffect(() => {
     const next = texts(rules), was = shown.current
+    console.log('[fr] listed', dbgId, listed)
     shown.current = next
     setDraft((d) => over(d, was, next))
     setBad('')
@@ -89,7 +99,7 @@ export function FieldRules({ field, change, open, setOpen, drafts }: Props) {
       default: return { ...base, maxChars: countOf(draft.maxChars), maxWords: countOf(draft.maxWords) }
     }
   }
-  const leave = () => void send(clean(typed()))
+  const leave = () => { console.log('[fr] leave', dbgId, JSON.stringify(draft), shownKind); void send(clean(typed())) }
   const enter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); leave() } }
   const set = (k: keyof typeof draft) => (e: React.ChangeEvent<HTMLInputElement>) => setDraft((d) => ({ ...d, [k]: e.target.value }))
   // A new kind keeps the limits that still apply.
