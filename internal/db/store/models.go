@@ -3124,6 +3124,17 @@ type UserUploadFolder struct {
 	UpdatedAt time.Time
 }
 
+type WebPushSubscription struct {
+	ID         int64
+	UserID     int64
+	SessionID  string
+	Endpoint   string
+	P256dh     string
+	Auth       string
+	CreatedAt  time.Time
+	LastUsedAt time.Time
+}
+
 type XkcdComic struct {
 	Num        int32
 	Title      string

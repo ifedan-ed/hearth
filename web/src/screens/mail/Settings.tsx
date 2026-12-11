@@ -177,7 +177,7 @@ function Main() {
       <section className="mail-settings-section" aria-labelledby="mail-set-notes">
         <h2 id="mail-set-notes">Notifications</h2>
         <div className="mail-set-row">
-          <span className="mail-set-text"><span className="mail-set-name">Desktop notifications for new mail</span>
+          <span className="mail-set-text"><span className="mail-set-name">Desktop notifications</span>
             {notifications.permission === 'denied' && <span className="muted">Blocked in this browser</span>}</span>
           {notifications.enabled && notifications.permission === 'default' && <Button onClick={() => void askPermission()}>Allow</Button>}
           <button type="button" role="switch" className="switch" aria-checked={notifications.enabled && notifications.permission === 'granted'} aria-label="Desktop notifications"

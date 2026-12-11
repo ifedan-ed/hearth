@@ -76,4 +76,77 @@ func (s *Server) registerPush() {
 			r, err := s.push.Test(ctx, principal(ctx).User.ID)
 			return &pushReport{Body: r}, err
 		})
+
+	s.registerWebPush()
+}
+
+// webSubscription is a browser's PushSubscription as its toJSON() gives it.
+type webSubscription struct {
+	Body struct {
+		Endpoint string `json:"endpoint" minLength:"1" maxLength:"2048" doc:"The push service's address for this browser"`
+		Keys     struct {
+			P256dh string `json:"p256dh" minLength:"1" maxLength:"200" doc:"The browser's P-256 public key, base64url"`
+			Auth   string `json:"auth" minLength:"1" maxLength:"100" doc:"The browser's auth secret, base64url"`
+		} `json:"keys"`
+	}
+}
+
+type webEndpoint struct {
+	Body struct {
+		Endpoint string `json:"endpoint" minLength:"1" maxLength:"2048"`
+	}
+}
+
+type webKey struct {
+	Body struct {
+		PublicKey string `json:"publicKey" doc:"The server's VAPID public key (base64url), the applicationServerKey to subscribe with"`
+	}
+}
+
+// errNotBrowser: a browser subscription is bound to a browser's own
+// session (the phone apps register through /push/devices, and their web
+// views must not add a second notification of everything).
+var errNotBrowser = fault.New(403, "browser_only", "Only a browser subscribes to browser notifications")
+
+// registerWebPush is browsers' Web Push subscriptions (internal/push
+// web.go): the key to subscribe with, and keeping or forgetting this
+// browser's subscription, bound to its session.
+func (s *Server) registerWebPush() {
+	tags := []string{"Push"}
+	browserSession := func(ctx context.Context) (*Principal, error) {
+		p := principal(ctx)
+		if p.Session == nil || p.Session.App {
+			return nil, errNotBrowser
+		}
+		return p, nil
+	}
+	register(s, huma.Operation{OperationID: "web-push-key", Method: http.MethodGet, Path: "/push/web/key", Tags: tags,
+		Summary: "The key browsers subscribe to notifications with"}, Browser,
+		func(ctx context.Context, _ *empty) (*webKey, error) {
+			k, err := s.push.WebKey()
+			if err != nil {
+				return nil, err
+			}
+			out := &webKey{}
+			out.Body.PublicKey = k
+			return out, nil
+		})
+	register(s, huma.Operation{OperationID: "web-push-subscribe", Method: http.MethodPut, Path: "/push/web", Tags: tags,
+		Summary: "Send notifications to this browser", DefaultStatus: 204}, Browser,
+		func(ctx context.Context, in *webSubscription) (*empty, error) {
+			p, err := browserSession(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return nil, s.push.RegisterWeb(ctx, p.User.ID, p.Session.ID, in.Body.Endpoint, in.Body.Keys.P256dh, in.Body.Keys.Auth)
+		})
+	register(s, huma.Operation{OperationID: "web-push-unsubscribe", Method: http.MethodDelete, Path: "/push/web", Tags: tags,
+		Summary: "Stop notifications to this browser", DefaultStatus: 204}, Browser,
+		func(ctx context.Context, in *webEndpoint) (*empty, error) {
+			p, err := browserSession(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return nil, s.push.UnregisterWeb(ctx, p.User.ID, in.Body.Endpoint)
+		})
 }

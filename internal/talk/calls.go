@@ -475,9 +475,9 @@ func (s *Service) ring(ctx context.Context, p Person, c Call) {
 	if s.d.Notify == nil {
 		return
 	}
-	what := "Call from "
+	what := push.CallFrom
 	if c.Video {
-		what = "Video call from "
+		what = push.VideoCallFrom
 	}
 	for _, m := range others {
 		announce, err := s.d.Notify.Notify(ctx, nil, m, "talk", what+name, "/talk/r/"+itoa(c.Room))

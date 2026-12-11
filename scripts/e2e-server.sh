@@ -242,6 +242,14 @@ if [ -n "${E2E_CLAMD_PORT:-}" ]; then
   clamd_pid=$!
   export CLAMAV_ADDRESS=127.0.0.1:$E2E_CLAMD_PORT CLAMAV_RETRY_SECONDS=3
 fi
+# Browser notifications (web/e2e/web-push.spec.ts): the run's VAPID key
+# pair and the stand-in push service's origin, both chosen by
+# web/playwright.config.ts.
+if [ -n "${E2E_WEBPUSH_PORT:-}" ]; then
+  read -r vapid_pub vapid_priv <<<"${E2E_WEBPUSH_VAPID:?web/playwright.config.ts makes it with E2E_WEBPUSH_PORT}"
+  export PUSH_WEB_VAPID_PUBLIC_KEY=$vapid_pub PUSH_WEB_VAPID_PRIVATE_KEY=$vapid_priv PUSH_WEB_VAPID_SUBJECT=https://hearth.test \
+    PUSH_WEB_TEST_SERVICE=http://127.0.0.1:$E2E_WEBPUSH_PORT
+fi
 # The server's backup (web/e2e/backups.spec.ts), when
 # scripts/fetch-restic.sh has fetched restic: its cache and staging in
 # the server's folder, and E2E_BACKUP_ROOT (web/playwright.config.ts) as

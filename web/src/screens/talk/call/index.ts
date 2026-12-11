@@ -127,22 +127,6 @@ export async function onEvent(ev: TalkEvent) {
   mount()
   setState({ ringing: [...state.ringing, { room: ev.room, call: c, name, video: c.video }] })
   timers.set(c.id, setTimeout(() => stopRinging(c.id), RING_FOR))
-  notifyHidden(name, c.video, ev.room)
-}
-
-// notifyHidden shows the browser's own notification when the tab is not
-// in front and notifications are allowed already; nothing is asked here.
-function notifyHidden(name: string, video: boolean, room: number) {
-  if (document.visibilityState === 'visible' || typeof Notification === 'undefined' || Notification.permission !== 'granted') return
-  try {
-    const n = new Notification(name, { body: video ? 'Video call' : 'Call', tag: `hearth-call-${room}` })
-    n.onclick = () => {
-      window.focus()
-      n.close()
-    }
-  } catch {
-    // Some browsers allow notifications only from a service worker.
-  }
 }
 
 // mount puts the call layer on the page once.

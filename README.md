@@ -219,6 +219,19 @@ How it fits together ([architecture](docs/architecture.md)):
   which the apps also take off the lock screen what it still shows of
   those notifications. `DELETE /api/v1/notifications?through=<id>`
   clears all up to the newest one the asker had listed.
+- Notifications in the browser, by Web Push: the bell's notifications
+  (shares, calendar reminders, signing, Talk's thread replies and the
+  rest), new mail and Talk's calls reach a browser that turned them on
+  (Settings, Profile, or Mail's own switch and bar), even with no Hearth
+  tab open. Hearth's service worker shows them as the browser's own timed
+  notification, kept in the system's notification centre after, and a press
+  opens the place in an open Hearth tab or a new one. Nothing shows twice:
+  with a Hearth tab in front, the bell, the ringing call or the mailbox
+  on screen shows the news instead, and a notification read or dismissed
+  elsewhere leaves the notification centre. A call answered elsewhere
+  stops ringing; one nobody answered becomes a missed call. The
+  subscription is bound to the browser's sign-in, so signing out stops
+  them. `GET /api/v1/push/web/key`, `PUT` and `DELETE /api/v1/push/web`.
 - Search across people, teams and settings.
 - Light and dark mode, and a layout for phone screens: fields that do not
   zoom the page on iPhone, 44 px touch targets, 16 px side margins,
@@ -785,7 +798,8 @@ mailbox.
 - Conversations; stars, archive, junk, move; keyboard shortcuts.
 - New mail arrives by itself, through Hearth's one live stream: the server
   follows every mailbox (JMAP push, IMAP IDLE), so the unread count in the
-  launcher and desktop notifications work on every screen.
+  launcher works on every screen, and desktop notifications reach the
+  browser by Web Push even with no Hearth tab open.
 - Drafts save themselves; Send can be undone for five seconds; replies come
   from the address the mail was sent to, new mail from the selected
   mailbox (with All mailboxes, the native one).
@@ -1117,8 +1131,8 @@ not been reviewed by an outside party yet.
   screen from a computer, raising a hand, choosing the microphone, camera
   and speaker, a speaker view and a grid, and a small call in the corner
   while reading other chats or apps. A call rings on every Hearth screen
-  of the others (with the browser's notification when the tab is in the
-  background, and a notification under the bell); a call going on shows
+  of the others (with a browser notification by Web Push when no Hearth
+  tab is in front, and a notification under the bell); a call going on shows
   in the chat with who is in it and Join, and each call leaves a line
   (answered and how long, or missed). Media is encrypted end to end with
   LiveKit's frame encryption under a key sealed into the chat like a
@@ -3689,6 +3703,8 @@ every mistake named.
 | PUSH_APNS_KEY_FILE, PUSH_APNS_KEY_ID, PUSH_APNS_TEAM_ID, PUSH_APNS_TOPIC | empty (iPhone push off) | Apple's push service: the team's .p8 key (a file), its key ID, the team ID and the app's bundle ID; set all or none |
 | PUSH_APNS_VOIP_TOPIC | empty (calls ring only an open iPhone app) | Hearth Talk's VoIP topic (its bundle ID and `.voip`), for calls that ring a closed iPhone; needs the other PUSH_APNS_* settings |
 | PUSH_FCM_SERVICE_ACCOUNT_FILE | empty (Android push off) | A Google service account's JSON key for Firebase Cloud Messaging |
+| PUSH_WEB_VAPID_PUBLIC_KEY, PUSH_WEB_VAPID_PRIVATE_KEY, PUSH_WEB_VAPID_SUBJECT | empty (browser notifications off) | Web Push for browsers: a P-256 key pair (base64url, the 65-byte public point and the 32-byte private key, made together) and a `mailto:` or `https://` address the push services can reach the sender at; set all or none |
+| PUSH_WEB_TEST_SERVICE | empty | Tests only: an http origin (the browser tests' stand-in push service) allowed beside the browsers' own push services; needs the PUSH_WEB_VAPID_* settings |
 | NATIVE_MIN_BUILD_IOS, NATIVE_MIN_BUILD_MACOS, NATIVE_MIN_BUILD_ANDROID | 0 (any) | The oldest build of each native app the API still serves (the iPad app counts as iOS); an older one is answered 426 `app_update_required` |
 | APP_RELEASES_DIR | (none: no builds served) | The folder of Hearth's own native app builds (index.json, the updater's signed manifests, the builds), read only; an absolute path |
 | SIGNIN_FAILURES_PER_IP | 300 | Wrong tries one network (an IPv4 address or an IPv6 /64) may make over all accounts in the window: a flood ceiling; each account's own waits are fixed |

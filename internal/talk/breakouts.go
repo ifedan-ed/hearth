@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"time"
 
 	"hearth/internal/db"
@@ -502,12 +503,22 @@ func (s *Service) RelayTickets(ctx context.Context, side CallSide) (BreakoutRela
 
 // tellBreakouts says "the plan changed" in every room of the call: its
 // version, on BreakoutTopic. A room that is not there has nobody to tell.
-func (s *Service) tellBreakouts(ctx context.Context, b store.TalkBreakout) {
+//
+// The rooms are told at once and in the background: the answer to the
+// host's change never waits for LiveKit, and a room nobody has entered yet
+// is not there in LiveKit, which answers that only after its own few
+// seconds (twirp "unavailable": no node holds the room), nothing to tell.
+func (s *Service) tellBreakouts(_ context.Context, b store.TalkBreakout) {
 	msg, _ := json.Marshal(map[string]int64{"v": b.Version})
 	for n := 0; n <= int(b.Rooms); n++ {
-		if err := s.d.LiveKit.sendTo(ctx, breakoutRoom(b.CallID, n), BreakoutTopic, msg); err != nil {
-			s.d.Log.Warn("talk: breakout change not told", "call", b.CallID, "room", n, "err", err)
-		}
+		go func(room string) {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			err := s.d.LiveKit.sendTo(ctx, room, BreakoutTopic, msg)
+			if err != nil && !strings.Contains(err.Error(), `"unavailable"`) {
+				s.d.Log.Warn("talk: breakout change not told", "room", room, "err", err)
+			}
+		}(breakoutRoom(b.CallID, n))
 	}
 }
 

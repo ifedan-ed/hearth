@@ -6,6 +6,7 @@ import { useData } from '../../lib/data'
 import { ago, device } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import * as webauthn from '../../lib/webauthn'
+import * as browser from '../../shell/mailNotify'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { ask, Badge, Button, Copy, Dialog, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
@@ -67,8 +68,39 @@ export function Profile({ boot, setBoot }: ScreenProps) {
           <div className="actions"><Button kind="primary" type="submit" busy={confirm.busy}>Confirm</Button></div>
         </form>
       )}
+      <BrowserNotifications />
       <MentionMail />
     </div>
+  )
+}
+
+// BrowserNotifications is this browser's switch for Hearth's notifications
+// (the bell, new mail, calls), sent by Web Push and shown by the service
+// worker (shell/webPush.ts). The browser asks first; once it refuses, only
+// its own site settings can allow them again.
+function BrowserNotifications() {
+  const [permission, setPermission] = useState(browser.permission())
+  const [on, setOn] = useState(browser.enabled() && permission === 'granted')
+  const turn = useAction(async (want: boolean) => {
+    browser.setEnabled(want)
+    if (want) {
+      browser.markAsked()
+      const answer = await (await import('../../shell/webPush')).subscribe()
+      setPermission(answer)
+      want = answer === 'granted'
+    }
+    setOn(want)
+  })
+  return (
+    <>
+      <div className="setting">
+        <span className="setting-label"><strong>Notifications in this browser</strong>
+          {permission === 'denied' && <span className="muted"> Blocked in this browser</span>}</span>
+        <Switch label="Notifications in this browser" checked={on} disabled={!browser.supported || permission === 'denied' || turn.busy}
+          onChange={(want) => void turn.run(want)} />
+      </div>
+      <ErrorText error={turn.error} />
+    </>
   )
 }
 

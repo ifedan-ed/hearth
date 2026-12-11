@@ -29,3 +29,30 @@ SELECT * FROM push_devices WHERE user_id = $1 AND kind = $2 ORDER BY id;
 
 -- name: TouchPushDevice :exec
 UPDATE push_devices SET last_used_at = now() WHERE id = $1;
+
+-- name: UpsertWebPushSubscription :exec
+-- A browser's subscription, bound to the session that sent it last (the
+-- same browser signed in again sends it again under its new session).
+INSERT INTO web_push_subscriptions (user_id, session_id, endpoint, p256dh, auth)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, session_id = EXCLUDED.session_id,
+    p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, last_used_at = now();
+
+-- name: WebPushSubscriptionByEndpoint :many
+-- Whose a subscription is now (at most one row: endpoint is unique).
+SELECT * FROM web_push_subscriptions WHERE endpoint = $1;
+
+-- name: DeleteWebPushSubscription :execrows
+DELETE FROM web_push_subscriptions WHERE user_id = $1 AND endpoint = $2;
+
+-- name: DeleteWebPushSubscriptionByEndpoint :exec
+DELETE FROM web_push_subscriptions WHERE endpoint = $1;
+
+-- name: DeleteWebPushSubscriptionsOfSession :exec
+DELETE FROM web_push_subscriptions WHERE session_id = $1;
+
+-- name: ListWebPushSubscriptions :many
+SELECT * FROM web_push_subscriptions WHERE user_id = $1 ORDER BY id;
+
+-- name: TouchWebPushSubscription :exec
+UPDATE web_push_subscriptions SET last_used_at = now() WHERE id = $1;

@@ -676,11 +676,10 @@ func (s *Server) registerAuth() {
 				if err := s.auth.SignOut(ctx, sess); err != nil {
 					return nil, err
 				}
-				if sess.App {
-					// The phone stops getting this account's pushes at once.
-					if err := s.push.ForgetSession(ctx, sess.ID); err != nil {
-						return nil, err
-					}
+				// The phone or browser stops getting this account's
+				// notifications at once.
+				if err := s.push.ForgetSession(ctx, sess.ID); err != nil {
+					return nil, err
 				}
 			}
 			return out, nil
