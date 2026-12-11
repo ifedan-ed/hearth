@@ -353,6 +353,7 @@ test('typing: the engine lays out each keystroke (a paragraph, and on a 300-page
   await expect(page.locator('.page[data-page-number="1"] canvas').first()).toBeVisible({ timeout: 30_000 })
   // Page 150, its second paragraph.
   await page.getByLabel('Page', { exact: true }).fill('150')
+  await page.getByLabel('Page', { exact: true }).press('Enter')
   await settle(page, 150)
   await startText(page)
   const target = (await s.paragraphs(id, 150)).find((p) => p.text.includes('We compared'))!

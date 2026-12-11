@@ -263,6 +263,74 @@ func TestRetitleFailureIsHarmless(t *testing.T) {
 	}
 }
 
+// Both title instructions say which language the title is in, and say it
+// so that nothing but the person's own sentences decides (2026-12-10: a
+// chat asked in English got a French title). The scripted model cannot
+// judge a language, so the cases pin what it is sent: for a question in
+// English that names a French work, quotes French words or is about
+// French, the first title's call and the check's call both carry the
+// rule whole, and the person's message as they wrote it, nothing added
+// that could pass for their words.
+func TestTitlePromptsSayWhichLanguage(t *testing.T) {
+	for _, must := range []string{
+		"the language the person writes their own sentences in",
+		"Names, titles of works, quoted words and words of another language inside their messages do not change that language",
+		"neither does the subject, the language of an answer or the language of these instructions",
+		"a message written in English gets an English title",
+	} {
+		if !strings.Contains(titleLanguage, must) {
+			t.Errorf("the language rule lost %q", must)
+		}
+	}
+	// The old wording, which a name or a quotation could satisfy.
+	for _, vague := range []string{"in the message's language", "in the language the person writes in,"} {
+		if strings.Contains(titleSystem, vague) || strings.Contains(retitleSystem, vague) {
+			t.Errorf("a title instruction still says %q", vague)
+		}
+	}
+	for _, c := range []struct{ why, first, later string }{
+		{"a French work named", "Summarise Les Misérables by Victor Hugo for me", "And who is Jean Valjean in Les Misérables?"},
+		{"French words quoted", "What does \"je ne sais quoi\" mean?", "How would I use \"déjà vu\" in a sentence?"},
+		{"French is the subject", "Teach me to order coffee in French", "Now how do I ask for the bill in Paris?"},
+		{"a French name and place", "Write a note to Mme Dupont at the Lycée Henri-IV about Friday", "Add that Père Lachaise is closed on Monday"},
+	} {
+		e := newTitledEnv(t)
+		// A check that answers in French is what the fault looked like;
+		// the test is of what the model was told, not of this answer.
+		e.check = func(string) llmtest.Reply { return llmtest.Reply{Text: "Les Misérables résumé"} }
+		chat := e.ask(t, 0, c.first)
+		e.later(time.Hour)
+		e.ask(t, chat, "and one more thing about that")
+		e.ask(t, chat, c.later)
+		first, checks := e.calls(titleSystem), e.calls(retitleSystem)
+		if len(first) != 1 || len(checks) != 1 {
+			t.Fatalf("%s: %d first titles, %d checks", c.why, len(first), len(checks))
+		}
+		for _, r := range append(first, checks...) {
+			if len(r.Messages) != 2 || r.Messages[0].Role != "system" || r.Messages[1].Role != "user" {
+				t.Fatalf("%s: a title call is not one instruction and one message: %+v", c.why, r.Messages)
+			}
+			if sys := r.Messages[0].Text(); !strings.Contains(sys, titleLanguage) {
+				t.Errorf("%s: the instruction does not carry the language rule: %s", c.why, sys)
+			}
+		}
+		if got := first[0].Messages[1].Text(); got != c.first {
+			t.Errorf("%s: the first title read %q, not the person's message", c.why, got)
+		}
+		digest := checks[0].Messages[1].Text()
+		for _, said := range []string{"- " + c.first + "\n", "- " + c.later + "\n"} {
+			if !strings.Contains(digest, said) {
+				t.Errorf("%s: the check's digest lacks %q:\n%s", c.why, said, digest)
+			}
+		}
+		// The answer's opening is marked as the answer, so its language
+		// is not taken for the person's.
+		if !strings.Contains(digest, "The person's latest messages:\n") || !strings.Contains(digest, "\nThe latest answer begins:\n") {
+			t.Errorf("%s: the digest does not mark whose words are whose:\n%s", c.why, digest)
+		}
+	}
+}
+
 // The stand-in answers both title prompts by how they begin.
 func TestTitlePromptsMatchTheStandIn(t *testing.T) {
 	if !strings.HasPrefix(titleSystem, llmtest.TitleSystem) || !strings.HasPrefix(retitleSystem, llmtest.RetitleSystem) {

@@ -106,6 +106,7 @@ secrets:
     OFFICE_JWT_SECRET: {secret: hearth-office, key: jwt-secret}
     CALLS_LIVEKIT_SECRET: {secret: hearth-calls, key: api-secret}
     GIPHY_API_KEY: {}
+    TELEGRAM_BOT_TOKEN: {}
     ERROR_REPORTS_SERVER_DSN: {}
     ERROR_REPORTS_WEB_DSN: {roles: [web]}
   files:

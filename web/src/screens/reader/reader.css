@@ -251,6 +251,9 @@ mark.rmark.has-note.s-underline { text-decoration-style: solid; }
 .library-cover { width: 52px; height: 68px; flex: none; display: grid; place-items: center; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-3); color: var(--muted); border: 1px solid var(--border); }
 .library-cover img { background: var(--paper); }
 .library-cover img { width: 100%; height: 100%; object-fit: cover; }
+/* An audiobook's cover is square: it keeps its shape in the row and on a
+   Continue reading card. */
+.library-cover-audio { height: 52px; }
 .library-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .library-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .library-sub { font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -336,6 +339,7 @@ mark.rmark.has-note.s-underline { text-decoration-style: solid; }
 .library-cards button { width: 100%; display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .library-cards button:hover { background: var(--surface-2); }
 .library-cards .library-cover { width: 100%; height: auto; aspect-ratio: 3 / 4; max-height: 220px; }
+.library-cards .library-cover-audio { aspect-ratio: 1; }
 .library-card-title { font-weight: 600; font-size: var(--font-size-300); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .library-card-sub { font-size: var(--font-size-200); }
 .library-author { font-size: var(--font-size-300); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

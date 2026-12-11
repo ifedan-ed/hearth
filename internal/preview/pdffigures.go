@@ -14,10 +14,10 @@ import (
 	"github.com/klippa-app/go-pdfium/enums"
 	"github.com/klippa-app/go-pdfium/references"
 	"github.com/klippa-app/go-pdfium/requests"
-	"github.com/klippa-app/go-pdfium/responses"
 	"github.com/klippa-app/go-pdfium/structs"
 
 	"hearth/internal/pdflayout"
+	"hearth/internal/pdfpage"
 )
 
 // The pictures embedded in a PDF's pages, for the Copilot to look at
@@ -60,28 +60,29 @@ const (
 // pages it has. A page with none has no entry.
 func (g *Generator) PDFPageFigures(ctx context.Context, src Source, pages []int) (out map[int][]PageFigure, count int, err error) {
 	out = map[int][]PageFigure{}
-	err = g.withPDF(ctx, src, func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
-		n, err := inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc.Document})
-		if err != nil {
-			return fmt.Errorf("preview: pdf pages: %w", err)
-		}
-		count = n.PageCount
-		for _, p := range pages {
+	at := 0
+	err = g.readPDF(ctx, src, func(r *pdfpage.Reader, inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, n int) (bool, error) {
+		count = n
+		for ; at < len(pages); at++ {
+			p := pages[at]
 			if p < 1 || p > count {
 				continue
 			}
-			if err := ctx.Err(); err != nil {
-				return err
+			if r.Spent() {
+				return true, nil
 			}
-			figs, err := pageFigures(inst, doc.Document, p-1, func() ([]pdflayout.Char, error) { return pageChars(inst, doc.Document, p-1) })
+			if err := ctx.Err(); err != nil {
+				return false, err
+			}
+			figs, err := pageFigures(inst, doc, p-1, func() ([]pdflayout.Char, error) { return r.Chars(p - 1) })
 			if err != nil {
-				return fmt.Errorf("preview: pictures of page %d: %w", p, err)
+				return false, fmt.Errorf("preview: pictures of page %d: %w", p, err)
 			}
 			if len(figs) > 0 {
 				out[p] = figs
 			}
 		}
-		return nil
+		return false, nil
 	})
 	return out, count, err
 }
@@ -93,33 +94,33 @@ func (g *Generator) PDFPageFigures(ctx context.Context, src Source, pages []int)
 // without pictures has no entry in figs.
 func (g *Generator) PDFPageTextFigures(ctx context.Context, src Source, from, to int, figures func(page int) bool) (texts []string, figs map[int][]PageFigure, pages int, err error) {
 	figs = map[int][]PageFigure{}
-	err = g.withPDF(ctx, src, func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
-		n, err := inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc.Document})
-		if err != nil {
-			return fmt.Errorf("preview: pdf pages: %w", err)
-		}
-		pages = n.PageCount
-		for p := max(from, 1); p <= min(to, pages); p++ {
-			if err := ctx.Err(); err != nil {
-				return err
+	p := max(from, 1)
+	err = g.readPDF(ctx, src, func(r *pdfpage.Reader, inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, n int) (bool, error) {
+		pages = n
+		for ; p <= min(to, pages); p++ {
+			if r.Spent() {
+				return true, nil
 			}
-			chars, err := pageChars(inst, doc.Document, p-1)
+			if err := ctx.Err(); err != nil {
+				return false, err
+			}
+			chars, err := r.Chars(p - 1)
 			if err != nil {
-				return fmt.Errorf("preview: pdf text: %w", err)
+				return false, fmt.Errorf("preview: pdf text: %w", err)
 			}
 			texts = append(texts, pdflayout.Text(chars))
 			if figures == nil || !figures(p) {
 				continue
 			}
-			f, err := pageFigures(inst, doc.Document, p-1, func() ([]pdflayout.Char, error) { return chars, nil })
+			f, err := pageFigures(inst, doc, p-1, func() ([]pdflayout.Char, error) { return chars, nil })
 			if err != nil {
-				return fmt.Errorf("preview: pictures of page %d: %w", p, err)
+				return false, fmt.Errorf("preview: pictures of page %d: %w", p, err)
 			}
 			if len(f) > 0 {
 				figs[p] = f
 			}
 		}
-		return nil
+		return false, nil
 	})
 	return texts, figs, pages, err
 }

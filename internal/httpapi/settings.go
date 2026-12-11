@@ -146,6 +146,12 @@ type markReadInput struct {
 	}
 }
 
+// clearNotificationsInput is Clear all: Through is the newest
+// notification the asker's list held, so one that arrived since stays.
+type clearNotificationsInput struct {
+	Through int64 `query:"through" minimum:"0" doc:"The newest notification listed when Clear all was chosen: it and every older one go. 0 or absent: every one."`
+}
+
 func (s *Server) security(ctx context.Context, p *Principal) (*securityOutput, error) {
 	var out securityOutput
 	var err error
@@ -359,12 +365,12 @@ func (s *Server) registerSettings() {
 	register(s, huma.Operation{OperationID: "app-password-revoke", Method: http.MethodDelete, Path: "/me/app-passwords/{id}", Tags: tags,
 		Summary: "Revoke an app password"}, Browser,
 		func(ctx context.Context, in *idPath) (*empty, error) {
+			// The mail server checks the person's mail programs again at
+			// once, and a phone profile's mailbox passwords stop now
+			// (mailprov.EndSignins, through auth.OnMailSigninsEnd).
 			if err := s.auth.RevokeAppPassword(ctx, principal(ctx).User.ID, in.ID); err != nil {
 				return nil, err
 			}
-			// A phone profile's mailbox passwords stop now, not at the
-			// next sweep, as when the app revokes it.
-			s.mailprov.Kick(ctx)
 			return &empty{}, nil
 		})
 
@@ -394,5 +400,11 @@ func (s *Server) registerSettings() {
 		Summary: "Dismiss a notification"}, Browser,
 		func(ctx context.Context, in *idPath) (*empty, error) {
 			return &empty{}, s.notes.Delete(ctx, principal(ctx).User.ID, in.ID)
+		})
+
+	register(s, huma.Operation{OperationID: "notifications-clear", Method: http.MethodDelete, Path: "/notifications", Tags: ntags,
+		Summary: "Dismiss every notification"}, Browser,
+		func(ctx context.Context, in *clearNotificationsInput) (*empty, error) {
+			return &empty{}, s.notes.Clear(ctx, principal(ctx).User.ID, in.Through)
 		})
 }

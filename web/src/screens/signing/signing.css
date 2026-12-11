@@ -8,6 +8,10 @@
   border-radius: var(--radius-sm); color: var(--text); text-align: left; font: inherit; cursor: pointer; text-decoration: none;
 }
 .sign-row:hover { background: var(--surface-2); }
+/* A draft's row: the row opens it, the bin beside it deletes it. */
+.sign-draft { display: flex; align-items: center; gap: 4px; }
+.sign-draft > .sign-row { flex: 1; min-width: 0; }
+.sign-list + .sign-list { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 .sign-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .sign-row-main > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row.between { justify-content: space-between; }
@@ -224,7 +228,10 @@
    its resize handle, and its × too on a computer (also under the
    pointer): forty fields each with both covered the form. */
 .sign-compose .sign-box { container-type: size; }
-.sign-box-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; min-width: 0; line-height: 1.1; font-size: clamp(7px, 62cqh, var(--font-size-200)); /* raw: the field's own height, as pdf.css's placed text */ }
+/* The words shrink with the box down to 7px (0.7 of the smallest type
+   token); their side padding, 0.25em, is the 3px it was at full size and
+   shrinks with them. */
+.sign-box-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 0.25em; min-width: 0; line-height: 1.1; font-size: clamp(calc(var(--font-size-100) * 0.7), 62cqh, var(--font-size-200)); }
 @container (max-width: 96px) { .sign-box-kind { display: none; } }
 .sign-box[class*='signer-'] { border-style: solid; }
 .sign-compose .sign-box { border-width: 1.5px; }
@@ -278,7 +285,7 @@
 /* A field's words: the whole label where its box has room; in a narrow
    box the signer's initials and the kind's icon, never a word cut
    mid-letter (the whole label is the box's name and tooltip). */
-.sign-box-short { display: none; align-items: center; gap: 2px; line-height: 1; font-size: clamp(7px, 62cqh, var(--font-size-200)); /* raw: the field's own height */ }
+.sign-box-short { display: none; align-items: center; gap: 2px; line-height: 1; font-size: clamp(calc(var(--font-size-100) * 0.7), 62cqh, var(--font-size-200)); }
 .sign-box-short svg { width: min(12px, 70cqh); height: min(12px, 70cqh); flex: none; }
 @container (max-width: 130px) {
   .sign-box-full { display: none; }

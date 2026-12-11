@@ -6,6 +6,7 @@
 // sit above it. Run at phone (Chromium) and iPhone (WebKit) widths with
 // the app's user agent and the variable set as the app sets it.
 import { expect, test } from '@playwright/test'
+import { audiobooks } from './audiobooks'
 import { api, makeUser, nav, password, signIn, unique, uploadFile } from './helpers'
 import { APP_UA, asApp, underBar } from './app-mode'
 import { bookPages, makePdf } from './pdfgen'
@@ -23,6 +24,8 @@ test('every long place ends above the app\'s bar', async ({ page, baseURL }, inf
   const pdf = await uploadFile(baseURL!, name, '/book.pdf', Buffer.from(makePdf(bookPages(8))))
   await me.call('POST', `/reader/${pdf}/open`)
   for (let i = 0; i < 30; i++) await me.call('POST', `/reader/${pdf}/marks`, { anchor: { page: 1 + (i % 8), rects: [[0.1, 0.1 + (i % 10) * 0.05, 0.6, 0.12 + (i % 10) * 0.05]] }, quote: `Quote ${i}`, color: 'yellow' })
+  // An audiobook: its screen is a long page on a phone.
+  const audio = await uploadFile(baseURL!, name, '/The Lighthouse.m4b', audiobooks().m4b)
   await me.dispose()
   await asApp(page)
   // Signed in once the sign-in's answer has come and the page has left
@@ -35,7 +38,7 @@ test('every long place ends above the app\'s bar', async ({ page, baseURL }, inf
   expect((await answered).ok(), 'the sign-in').toBe(true)
   await expect(page.getByLabel('Password', { exact: true })).toBeHidden({ timeout: 20_000 })
   const found: Record<string, string[]> = {}
-  for (const path of ['/files/all', '/files/library', '/files/library/highlights', '/files/recent', '/tasks', '/contacts', '/calendar', '/notes', '/settings', '/talk', '/mail', '/photos', '/copilot', '/spaces', '/deck', '/forms', `/reader/${pdf}`]) {
+  for (const path of ['/files/all', '/files/library', '/files/library/highlights', '/files/recent', '/tasks', '/contacts', '/calendar', '/notes', '/settings', '/talk', '/mail', '/photos', '/copilot', '/spaces', '/deck', '/forms', `/reader/${pdf}`, `/reader/${audio}`]) {
     await page.goto(path)
     await page.waitForTimeout(1500)
     found[path] = await underBar(page)

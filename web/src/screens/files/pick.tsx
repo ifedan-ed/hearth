@@ -2,12 +2,15 @@
 // tools, the picture editor's watermark): a folder's items, folders
 // first, the path above as buttons back up, and the two dialogs built on
 // them. Folders open on click; files tick on and off, or are taken at
-// once when only one is wanted.
+// once when only one is wanted. The search field above finds files by name
+// in every folder (PickSearch); clearing it brings the folder back.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { arraySource, SelectBox, useSelection } from '../../ui/selection'
 import { Icon } from '../../ui/icons'
 import { Button, Dialog, ErrorText, Loading } from '../../ui/ui'
 import { filesApi, type Item } from './fapi'
+import { parent } from './paths'
+import { PickSearchField, useNameSearch } from './PickSearch'
 import './pick.css'
 
 /** The items of the folder at path (null while loading). */
@@ -59,7 +62,10 @@ export function PickFiles({ title, action, accept, multiple, start = '/', onClos
 }) {
   const [path, setPath] = useState(start)
   const { items, error } = useFolder(path)
-  const shown = useMemo(() => items?.filter((it) => it.isDir || accept(it)) ?? null, [items])
+  const [q, setQ] = useState('')
+  const found = useNameSearch(q, accept)
+  // While searching, the list is the files found; otherwise the folder's.
+  const shown = useMemo(() => found.searching ? found.hits : items?.filter((it) => it.isDir || accept(it)) ?? null, [items, found.searching, found.hits])
   const files = useMemo(() => shown?.filter((it) => !it.isDir) ?? [], [shown])
   // Files chosen in other folders are remembered by id.
   const seen = useRef(new Map<number, Item>())
@@ -69,23 +75,35 @@ export function PickFiles({ title, action, accept, multiple, start = '/', onClos
   // The choice outlives a folder change, so nothing is pruned or reset.
   const sel = useSelection({ source, version: 0, pick: !!multiple })
   const chosen = [...sel.keys].map((id) => seen.current.get(id)).filter((it): it is Item => !!it)
+  // A found file's name, with the folder it is in below it.
+  const name = (it: Item) => found.searching
+    ? <span className="pick-name pick-hit"><span>{it.name}</span><span className="pick-where">{parent(it.path)}</span></span>
+    : <span className="pick-name">{it.name}</span>
+  // Enter in the field takes the first file found (ticks it when several
+  // may be chosen).
+  const first = () => {
+    if (!found.searching || !files.length) return
+    if (multiple) sel.toggle(0)
+    else onPick([files[0]])
+  }
   return (
     <Dialog open wide title={title} onClose={onClose}>
-      <Crumbs path={path} go={setPath} className="pick-crumbs" />
-      <ErrorText error={error} />
-      <ul className="pick" role="listbox" aria-label="Files" {...(multiple ? sel.listProps : {})} aria-multiselectable={!!multiple}>
-        {shown === null ? <li><Loading /></li> : shown.length === 0 ? <li className="muted pick-empty">Nothing to pick here</li> : shown.map((it) => {
+      <PickSearchField q={q} setQ={setQ} onEnter={first} />
+      {!found.searching && <Crumbs path={path} go={setPath} className="pick-crumbs" />}
+      <ErrorText error={found.searching ? found.error : error} />
+      <ul className={`pick${found.searching ? ' pick-found' : ''}`} role="listbox" aria-label={found.searching ? 'Found' : 'Files'} {...(multiple ? sel.listProps : {})} aria-multiselectable={!!multiple}>
+        {shown === null ? <li><Loading /></li> : shown.length === 0 ? <li className="muted pick-empty">{found.searching ? 'No matches' : 'Nothing to pick here'}</li> : shown.map((it) => {
           if (it.isDir) return <li key={it.path}><button type="button" className="pick-row" onClick={() => setPath(it.path)}><Icon name="folder" size={20} /><span className="pick-name">{it.name}</span><Icon name="chevron" size={16} /></button></li>
           const i = index.get(it.id) ?? 0
           const on = sel.keys.has(it.id)
           if (!multiple) {
             return <li key={it.path}><button type="button" className="pick-row" role="option" aria-selected={false} onClick={() => onPick([it])}>
-              <Icon name="file" size={20} /><span className="pick-name">{it.name}</span>{detail?.(it)}</button></li>
+              <Icon name="file" size={20} />{name(it)}{detail?.(it)}</button></li>
           }
           return (
             <li key={it.path} role="option" aria-label={it.name} {...sel.rowProps(i)} className={`pick-row${on ? ' chosen' : ''}`}>
               <span className="sel-slot pick-slot"><Icon name="file" size={20} /><SelectBox sel={sel} i={i} label={it.name} /></span>
-              <span className="pick-name">{it.name}</span>{detail?.(it)}
+              {name(it)}{detail?.(it)}
               {on && <span className="pick-order">{[...sel.keys].indexOf(it.id) + 1}</span>}
             </li>
           )

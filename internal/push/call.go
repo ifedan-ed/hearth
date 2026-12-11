@@ -92,20 +92,22 @@ func (f *FCM) SendCall(ctx context.Context, device string, c Call) error {
 // calls it while answering a request).
 func (s *Service) Call(users []int64, c Call) {
 	for _, u := range users {
-		select {
-		case s.queue <- job{userID: u, call: &c}:
-		default:
-			s.d.Log.Warn("push queue full; call push dropped", "user", u, "room", c.Room)
-		}
+		s.enqueue(job{userID: u, call: &c}, "call")
 	}
 }
 
-// SendCall delivers a call push to every live VoIP token of a person now.
+// SendCall delivers a call push to every live VoIP token of a person now,
+// and the call's state to their browsers (web.go, callMessage).
 func (s *Service) SendCall(ctx context.Context, userID int64, c Call) (Report, error) {
-	return s.send(ctx, userID, KindVoIP, func(d device) error {
+	r, err := s.send(ctx, userID, KindVoIP, func(d device) error {
 		if d.ios {
 			return s.d.APNs.SendCall(ctx, d.env, d.token, c)
 		}
 		return s.d.FCM.SendCall(ctx, d.token, c)
 	})
+	m, o := callMessage(c)
+	if _, werr := s.SendWeb(ctx, userID, []WebMessage{m}, o); err == nil {
+		err = werr
+	}
+	return r, err
 }

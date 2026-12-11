@@ -6,8 +6,11 @@ import (
 	"strings"
 
 	"github.com/klippa-app/go-pdfium"
+	"github.com/klippa-app/go-pdfium/references"
 	"github.com/klippa-app/go-pdfium/requests"
 	"github.com/klippa-app/go-pdfium/responses"
+
+	"hearth/internal/pdfpage"
 )
 
 // Reading a long PDF a part at a time, for the Copilot's book tools
@@ -127,27 +130,51 @@ func (g *Generator) PDFEachPage(ctx context.Context, src Source, from, to int, f
 
 // eachPage is PDFEachPage with each page read by read.
 func (g *Generator) eachPage(ctx context.Context, src Source, from, to int, read pageReader, fn func(page int, text string) bool) (pages int, err error) {
-	err = g.withPDF(ctx, src, func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
-		n, err := inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc.Document})
-		if err != nil {
-			return fmt.Errorf("preview: pdf pages: %w", err)
-		}
-		pages = n.PageCount
-		for i := max(from, 1); i <= min(to, pages); i++ {
+	next := max(from, 1)
+	err = g.readPDF(ctx, src, func(r *pdfpage.Reader, _ pdfium.Pdfium, _ references.FPDF_DOCUMENT, n int) (bool, error) {
+		pages = n
+		for ; next <= min(to, pages); next++ {
+			if r.Spent() {
+				return true, nil
+			}
 			if err := ctx.Err(); err != nil {
-				return err
+				return false, err
 			}
-			t, err := read(inst, doc.Document, i-1)
+			t, err := read(r, next-1)
 			if err != nil {
-				return fmt.Errorf("preview: pdf text: %w", err)
+				return false, fmt.Errorf("preview: pdf text: %w", err)
 			}
-			if !fn(i, t) {
-				return nil
+			if !fn(next, t) {
+				return false, nil
 			}
 		}
-		return nil
+		return false, nil
 	})
 	return pages, err
+}
+
+// readPDF opens a PDF and calls fn with a reader of its pages
+// (internal/pdfpage), the instance, the document and its page count. fn
+// says whether there is more to do: it stops early when the reader's
+// handles are spent (pdfpage.Reader.Spent: pages that draw far more
+// than they show cost the instance memory it only gives back when it is
+// handed in), and the file is opened again on a fresh instance for fn to
+// carry on where it keeps its place. The slot is free between openings.
+func (g *Generator) readPDF(ctx context.Context, src Source, fn func(r *pdfpage.Reader, inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, pages int) (more bool, err error)) error {
+	for {
+		more := false
+		err := g.withPDF(ctx, src, func(inst pdfium.Pdfium, doc *responses.OpenDocument) error {
+			n, err := inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc.Document})
+			if err != nil {
+				return fmt.Errorf("preview: pdf pages: %w", err)
+			}
+			more, err = fn(pdfpage.On(inst, doc.Document), inst, doc.Document, n.PageCount)
+			return err
+		})
+		if err != nil || !more {
+			return err
+		}
+	}
 }
 
 // PDFPageAlone is page n (1-based) of a PDF as a PDF of its own, and how

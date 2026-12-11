@@ -91,6 +91,9 @@ type Service struct {
 	// emailChanged hear of a person whose own address change was
 	// confirmed (OnEmailChanged; emailchange.go).
 	emailChanged []func(ctx context.Context, users []int64)
+	// mailEnded hear of a person whose mail programs must sign in again
+	// at once (OnMailSigninsEnd; syncdevices.go).
+	mailEnded []func(ctx context.Context, userID int64)
 	// dummyHash is verified against when no account matches, so a wrong
 	// username takes as long as a wrong password and the timing does not
 	// tell which accounts exist.

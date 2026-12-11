@@ -68,16 +68,17 @@ export function cleanAddress() {
 }
 
 // reloadOnce loads the page again for missing code and says whether it
-// did (or is already doing so). Not when the device is offline (the load
-// would only show the browser's own error page), not twice within AGAIN,
-// and not without session storage (blocked: nothing could tell a second
-// load from the first).
+// did (or is already doing so). Not twice within AGAIN, and not without
+// session storage (blocked: nothing could tell a second load from the
+// first). Offline too: the load waits for the network (whenBack), where
+// it once refused, as its load would only have shown the browser's own
+// error page.
 // (now and load are the tests' to give.)
 export function reloadOnce(now = Date.now(), load: () => void = whenBack): boolean {
   // Leaving: the failure is the leave's, and the page is going anyway.
   if (reloading || leaving) return true
   try {
-    if (!navigator.onLine || now - Number(sessionStorage.getItem(KEY)) < AGAIN) return false
+    if (now - Number(sessionStorage.getItem(KEY)) < AGAIN) return false
     sessionStorage.setItem(KEY, String(now))
   } catch {
     return false
@@ -96,18 +97,22 @@ export function reloadOnce(now = Date.now(), load: () => void = whenBack): boole
 // moment never opened (deploy-pages.spec on the iPhone, 2026-12-10);
 // Chrome leaves the app for its own error page. So the address is asked
 // for first, again after a second and then at up to 15 seconds apart,
-// and the page goes to it when the server answers (anything but a
-// proxy's or its own 5xx). An answer at once is the load of what the
+// and the page goes to it when the server answers (with the page itself,
+// never a proxy's error). An answer at once is the load of what the
 // person just asked for (a screen opened from the header's search box,
 // which keeps the focus: search-states.spec), so it goes then; once the
 // page has had to wait, never from under a field in use since.
-// (go is the tests' to give; waited is whenBack's own.)
+// (wait above its first 500 ms: the page has waited.)
 let wait = 500
-export function whenBack(go = (to: URL) => location.replace(to), waited = false) {
-  const again = () => setTimeout(whenBack, (wait = Math.min(wait * 2, 15_000)), go, true)
+export function whenBack() {
   // (Asked without the mark: the answer with it clears the cache, which
-  // is the load's to do, once.)
-  fetch(location.href, { cache: 'no-store' }).then((r) => (r.status < 500 && !(waited && typing()) ? go(marked(true)) : again()), again)
+  // is the load's to do, once. Never answered from the browser's cache:
+  // internal/web sends the page as no-store. Not yet: thrown, and asked
+  // again.)
+  fetch(location.href).then((r) => {
+    if (!r.ok || (wait > 500 && typing())) throw 0
+    location.replace(marked(true))
+  }).catch(() => setTimeout(whenBack, (wait = Math.min(wait * 2, 15e3))))
 }
 
 // MISSING are the engines' words for a module that could not be fetched
@@ -115,14 +120,15 @@ export function whenBack(go = (to: URL) => location.replace(to), waited = false)
 // dynamically imported module"; Firefox: "error loading dynamically
 // imported module") and Vite's for a chunk's stylesheet ("Unable to
 // preload CSS").
-const MISSING = /module script failed|dynamically imported module|preload CSS/
+// (Each by its shortest part that is theirs alone: the first page's
+// size.)
+const MISSING = /script failed|imported module|preload CSS/
 
 // isMissingCode tells a failed fetch of the app's code from any other
-// error (which a load of the page would not mend).
-export function isMissingCode(e: unknown): boolean {
-  const m = (e as { message?: unknown } | null)?.message
-  return typeof m === 'string' && MISSING.test(m)
-}
+// error (which a load of the page would not mend). A message that is no
+// string is read as test reads any value ("undefined", "[object
+// Object]"), matching none.
+export const isMissingCode = (e: unknown) => MISSING.test((e as Error | null)?.message as string)
 
 // watchCode hears of every chunk that could not be fetched, wherever it
 // was asked for (a menu's action importing its dialog has no Guard around

@@ -5,14 +5,16 @@
 // - GIFs and stickers from GIPHY, searched and loaded by this browser from
 //   GIPHY itself, as GIPHY's rules require, with the key the server hands
 //   out while the admins have GIFs on; "Powered by GIPHY" below them.
-// - Sticker packs an admin uploaded: the sticker is sealed on this device
-//   and sent into the chat as a sealed picture.
+// - Sticker packs: the person's own, brought in from Telegram
+//   (Stickers.tsx, its own chunk: sent by reference to the server's
+//   picture), and those an admin uploaded (sealed on this device and sent
+//   into the chat as a sealed picture).
 // - xkcd by number or words, from Hearth's own index; the comic's picture
 //   comes through Hearth (from xkcd) and is sealed like a sticker.
 //
 // A popover over the composer on a computer, a sheet on a phone, as the
 // emoji picker (the same look: ui/emoji/picker.css's surface).
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { api, csrfToken, type Schemas } from '../../../api/client'
 import { useBackCloses } from '../../../lib/viewport'
 import { ErrorText, Loading } from '../../../ui/ui'
@@ -22,9 +24,24 @@ import type { Gif } from './types'
 import '../../../ui/emoji/picker.css'
 import './media.css'
 
+// The packs brought in from Telegram, with their recents and their
+// management: a chunk of its own, fetched when the Stickers tab shows.
+const PackStickers = lazy(() => import('./Stickers'))
+
 type Media = Schemas['TalkMedia']
 type Comic = Schemas['TalkComic']
 export type Tab = 'gifs' | 'stickers' | 'xkcd'
+
+// The button opens the tab used last (GIFs or Stickers), kept in this
+// browser: someone who sends stickers lands on them.
+const LAST = 'hearth-talk-media-tab'
+const lastTab = (): Tab => {
+  try {
+    return localStorage.getItem(LAST) === 'stickers' ? 'stickers' : 'gifs'
+  } catch {
+    return 'gifs'
+  }
+}
 
 // The offer is asked for once per page: the admins' switch, the key and
 // the packs change rarely, and a reload asks again.
@@ -77,7 +94,15 @@ export default function MediaPicker({ room, anchor, tab: first, query, onClose }
 }) {
   const [m, setM] = useState<Media | null>(null)
   const [error, setError] = useState<unknown>(null)
-  const [tab, setTab] = useState<Tab>(first)
+  const [tab, setTab] = useState<Tab>(() => (first === 'gifs' ? lastTab() : first))
+  const choose = (t: Tab) => {
+    setTab(t)
+    try {
+      if (t !== 'xkcd') localStorage.setItem(LAST, t)
+    } catch {
+      // Storage refused: the button opens GIFs.
+    }
+  }
   const [q, setQ] = useState(query ?? '')
   const [busy, setBusy] = useState(false)
   const sheet = useMemo(phone, [])
@@ -117,11 +142,11 @@ export default function MediaPicker({ room, anchor, tab: first, query, onClose }
       <div className="menu-scrim emoji-scrim" onClick={onClose} />
       <div ref={ref} className={`emoji-picker talk-media${sheet ? ' sheet' : ''}`} role="dialog" aria-label="GIFs and stickers" data-surface="menu" style={style} aria-busy={busy}>
         <div className="tabs talk-media-tabs" role="tablist" aria-label="Kind">
-          {tabs.map(([t, label]) => <button key={t} role="tab" aria-selected={shownTab === t} onClick={() => setTab(t)}>{label}</button>)}
+          {tabs.map(([t, label]) => <button key={t} role="tab" aria-selected={shownTab === t} onClick={() => choose(t)}>{label}</button>)}
         </div>
         <div className="search-field emoji-search">
           <input type="search" aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} autoFocus={!sheet}
-            placeholder={shownTab === 'xkcd' ? 'Number or words' : shownTab === 'gifs' || m?.gifs ? 'Search GIPHY' : 'Search stickers'} />
+            placeholder={shownTab === 'xkcd' ? 'Number or words' : shownTab === 'gifs' ? 'Search GIPHY' : 'Search stickers'} />
         </div>
         <ErrorText error={error} />
         <div className="emoji-scroll">
@@ -131,6 +156,7 @@ export default function MediaPicker({ room, anchor, tab: first, query, onClose }
             return { pic: await sealPicture(room, await res.blob(), c.title), xkcd: { num: c.num, title: c.title, alt: c.alt } }
           })} /> : (
             <>
+              {shownTab === 'stickers' && <Suspense fallback={null}><PackStickers q={q} busy={busy} onPick={(rich) => void send(async () => rich)} /></Suspense>}
               {shownTab === 'stickers' && m.packs.map((p) => {
                 const hits = p.stickers.filter((s) => !q.trim() || s.name.toLowerCase().includes(q.trim().toLowerCase()) || p.name.toLowerCase().includes(q.trim().toLowerCase()))
                 return hits.length ? (

@@ -230,9 +230,10 @@ type Service struct {
 	// folderRule is a person's encryption policy for the folders they
 	// make at the top of their files (folderpolicy.go; O4); nil: none.
 	folderRule func(ctx context.Context, userID int64) (string, error)
-	// keeper names the folders of a person's own that stay where they
-	// are (kept.go; Notes' default folder); nil: none.
-	keeper Keeper
+	// keepers name the folders of a person's own that stay where they
+	// are (kept.go; Notes' default folder, the Copilot's folder); set at
+	// start-up, read-only after.
+	keepers []Keeper
 
 	// Hooks of other modules' storages, by key kind (hooks.go); set at
 	// start-up, read-only after.
@@ -394,7 +395,7 @@ var extraTypes = map[string]string{
 	// Videos: the image has no system type table, and Go's own lacks these.
 	".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".3gp": "video/3gpp", ".webm": "video/webm",
 	".avi": "video/x-msvideo", ".mts": "video/mp2t", ".m2ts": "video/mp2t",
-	".mkv": "video/x-matroska", ".m4a": "audio/mp4", ".flac": "audio/flac", ".opus": "audio/ogg",
+	".mkv": "video/x-matroska", ".m4a": "audio/mp4", ".m4b": "audio/mp4", ".flac": "audio/flac", ".opus": "audio/ogg",
 	".epub": "application/epub+zip", ".odt": "application/vnd.oasis.opendocument.text",
 	".ods": "application/vnd.oasis.opendocument.spreadsheet", ".odp": "application/vnd.oasis.opendocument.presentation",
 	".docx":       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",

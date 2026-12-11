@@ -72,7 +72,7 @@ func (m module) write() *tool.Tool {
 		Title: "Write an Office document",
 		Kind:  tool.Action,
 		Description: "Write a Word document (docx), Excel workbook (xlsx: one sheet per Markdown table) or PowerPoint presentation (pptx: a slide per " +
-			"# or ## heading) into the person's files, from markdown, or from your last answer when markdown is left out (its sources listed).",
+			"# or ## heading) into the person's Copilot folder, or folder if they named one, from markdown, or from your last answer when markdown is left out (its sources listed).",
 		Params: `{"type":"object","properties":{"format":{"type":"string","enum":["docx","xlsx","pptx"]},"name":{"type":"string"},` +
 			`"folder":{"type":"string"},"markdown":{"type":"string"}},"required":["format"]}`,
 		Access: access, Cites: []string{"file"}, Needs: m.on, MarkdownFields: []string{"Text"},
@@ -95,7 +95,7 @@ func (m module) saveAnswer() *tool.Tool {
 		Title: "Save an answer",
 		Kind:  tool.Action,
 		Description: "Save your last answer, as written, with the sources it cites listed at the end, as a Markdown file (md) or a PDF (pdf) " +
-			"in the person's files. name and folder are optional.",
+			"in the person's Copilot folder, or folder if they named one. name is optional.",
 		Params: `{"type":"object","properties":{"format":{"type":"string","enum":["md","pdf"]},"name":{"type":"string"},"folder":{"type":"string"}},"required":["format"]}`,
 		Access: access, Cites: []string{"file"}, Needs: m.on, MarkdownFields: []string{"Text"},
 		Timeout: time.Minute, MaxResult: 2000,
@@ -122,9 +122,24 @@ func (m module) propose(ctx context.Context, c *tool.Call) (tool.Proposal, error
 	if format == "pdf" && !m.PDF.Enabled() {
 		return tool.Proposal{}, tool.Refuse("PDFs cannot be made on this server; save it as md")
 	}
-	folder, name, err := Place(ctx, m.Files, c.Person.Files, c.Args.Str("folder"), c.Args.Str("name"), title, format)
+	// The folder is the rule's to say (tools/files deliver.go): the one
+	// given when the person named it in this chat, else the Copilot
+	// folder. The card shows it. A missing folder the person named is
+	// made on the yes (filetools.Into); it has no files yet, so the name
+	// is free.
+	settled, err := filetools.Settle(ctx, m.Files, c, c.Args.Str("folder"))
 	if err != nil {
 		return tool.Proposal{}, err
+	}
+	dir, err := filetools.Into(ctx, m.Files, c, settled)
+	if err != nil {
+		return tool.Proposal{}, err
+	}
+	folder, name := dir.Path, fileName(c.Args.Str("name"), title, format)
+	if _, made := filetools.NewFolderField(c); !made {
+		if folder, name, err = Place(ctx, m.Files, c.Person.Files, folder, c.Args.Str("name"), title, format); err != nil {
+			return tool.Proposal{}, err
+		}
 	}
 	if format == "xlsx" {
 		// Checked now, so the card never promises a workbook with no table.
@@ -141,12 +156,16 @@ func (m module) propose(ctx context.Context, c *tool.Call) (tool.Proposal, error
 	if r := []rune(text); len(r) > maxShown {
 		text = string(r[:maxShown]) + fmt.Sprintf("\n[... and %d more characters]", len(r)-maxShown)
 	}
-	return tool.Proposal{Summary: "Save " + name + " (" + formatNames[format] + ")", Fields: []tool.ActionField{
-		{Label: "Folder", Value: folder}, {Label: "Name", Value: name}, {Label: "From", Value: what}, {Label: "Text", Value: text}}}, nil
+	return tool.Proposal{Summary: "Save " + name + " (" + formatNames[format] + ")", Fields: filetools.WithNewFolder(c, []tool.ActionField{
+		{Label: "Folder", Value: folder}, {Label: "Name", Value: name}, {Label: "From", Value: what}, {Label: "Text", Value: text}})}, nil
 }
 
 func (m module) run(ctx context.Context, c *tool.Call) (tool.Result, error) {
 	md, title, err := m.content(ctx, c)
+	if err != nil {
+		return tool.Result{}, err
+	}
+	made, err := filetools.MakeFolders(ctx, m.Files, c)
 	if err != nil {
 		return tool.Result{}, err
 	}
@@ -158,7 +177,7 @@ func (m module) run(ctx context.Context, c *tool.Call) (tool.Result, error) {
 	if err != nil {
 		return tool.Result{}, err
 	}
-	return tool.Result{Text: fmt.Sprintf("Done: saved [%d] %s in %s.", num, n.Name, path.Dir(n.Path)), Note: "saved " + n.Name, Link: filetools.Link(n.Path)}, nil
+	return tool.Result{Text: made + filetools.Told(c, fmt.Sprintf("Done: saved [%d] %s in %s.", num, n.Name, path.Dir(n.Path)), n.Path), Note: "saved " + n.Name, Link: filetools.Link(n.Path)}, nil
 }
 
 // content is the Markdown a file is made from (the call's, or the last
@@ -246,28 +265,33 @@ func Title(md, name string) string {
 // badName are characters a file name here may not hold.
 var badName = strings.NewReplacer("/", "-", `\`, "-", "\x00", "", ":", " -")
 
-// Place checks the folder (default: the top of the person's files) and
-// picks a name there no file has yet: name (or title) and the format's
-// extension, numbered when taken. It refuses a folder that does not
-// exist, one they may not add to and an end-to-end folder.
+// Place checks the folder and picks a name there no file has yet: name
+// (or title) and the format's extension, numbered when taken. It refuses
+// a folder that does not exist, one they may not add to and an end-to-end
+// folder (tools/files NewIn). folder is the caller's choice as it stands: the
+// tools settle theirs by the named-folder rule first (propose), and the
+// person's own Save as (internal/copilot answers.go) gives the folder
+// they picked, "" being the top of their files.
 func Place(ctx context.Context, f *filesvc.Service, u filesvc.User, folder, name, title, format string) (string, string, error) {
 	folder = strings.TrimSpace(folder)
 	if !strings.HasPrefix(folder, "/") {
 		folder = "/" + folder
 	}
 	folder = path.Clean(folder)
-	dir, err := f.Stat(ctx, u, folder)
-	if err != nil || !dir.IsDir {
-		return "", "", tool.Refuse("the folder " + folder + " does not exist")
-	}
-	if !dir.Perm.Has(filesvc.PermCreate) {
-		return "", "", tool.Refuse("you may not add files to " + folder)
-	}
-	if cr, err := f.CryptOf(ctx, u, folder); err != nil {
+	if _, err := filetools.NewIn(ctx, f, u, folder); err != nil {
 		return "", "", err
-	} else if cr != nil && cr.Mode == filesvc.CryptE2EE {
-		return "", "", tool.Refuse(folder + " is end-to-end encrypted; the server cannot write there")
 	}
+	free, err := f.FreeName(ctx, u, folder, fileName(name, title, format))
+	if err != nil {
+		return "", "", err
+	}
+	return folder, free, nil
+}
+
+// fileName is the name a saved file asks for: name (or title) without
+// the characters a name may not hold, at most 200 characters, with the
+// format's extension.
+func fileName(name, title, format string) string {
 	base := strings.TrimSpace(badName.Replace(name))
 	if base == "" {
 		base = strings.TrimSpace(badName.Replace(title))
@@ -279,11 +303,7 @@ func Place(ctx context.Context, f *filesvc.Service, u filesvc.User, folder, name
 	if base == "" || base == "." || base == ".." {
 		base = "Copilot answer"
 	}
-	free, err := f.FreeName(ctx, u, folder, base+"."+format)
-	if err != nil {
-		return "", "", err
-	}
-	return folder, free, nil
+	return base + "." + format
 }
 
 // Write makes the file of a format from Markdown and writes it as the

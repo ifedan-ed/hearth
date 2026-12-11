@@ -137,6 +137,7 @@ export default function Meeting({ token }: { token: string }) {
     let given: Joining | null = first
     await live.enterBy(0, video, {
       title: view.title, direct: false, mini: false, noAnswer: 0, layer: () => {}, chat: true, resume: `meet:${token}`,
+      breakouts: { base: (c: Call) => `${base}/calls/${c.id}/breakouts`, headers },
       // The first join is the knock that got in; a later one (back after
       // a lost connection) asks again.
       join: async () => {

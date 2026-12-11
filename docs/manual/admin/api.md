@@ -200,6 +200,60 @@ and others. Each event is named for what changed and carries JSON; read
 the changed thing through its own operation. A `ping` event comes every
 25 seconds, so a client can tell a dead connection.
 
+## Audiobooks
+
+The operations an app needs to list, play and resume audiobooks are
+under the tag Reader. `{id}` is the audiobook's id: the id of its .m4b
+file, or of its folder. They take a browser's or an app's session.
+
+| Operation | What it gives |
+| --- | --- |
+| `GET /reader/library` | The Library. An audiobook has `kind` `audiobook`, `title`, `author`, `percent`, and `audio` with `duration` (seconds), `narrator`, `cover` (true or false) and `version` |
+| `POST /reader/{id}/open` | The book: `title`, `author`, `progress`, `bookmarks`, and `audio` with `duration`, `narrator`, `cover`, `version`, `tracks` and `chapters`. Opening a folder of audio files adds it to the Library |
+| `GET /reader/{id}/audio/{n}` | Track `n` (from 0) as the audio file it is, with `Range` |
+| `GET /reader/{id}/cover` | The cover picture (JPEG, PNG or WebP) |
+| `GET /reader/{id}/progress` | The place as last saved from any device, with `updatedAt` |
+| `PUT /reader/{id}/progress` | Save the place |
+| `POST /reader/{id}/bookmarks` | Keep a time, with a note as `label` |
+| `DELETE /reader/{id}/bookmarks/{n}` | Remove a bookmark |
+| `DELETE /reader/{id}` | Take the book out of the Library |
+
+Times are seconds from the start of the book, whatever files it is made
+of. Each of `tracks` has `start` and `duration` (so the track a moment
+falls in is the last one whose `start` is not after it), `mime`, `size`
+and `name`; each of `chapters` has `title`, `start` and the `track` it
+starts in. `version` changes when the book's files change: use it as the
+cache key of the cover and the tracks.
+
+A track answers one range per request (`206` with `Content-Range`, `416`
+past the end) and sends `Accept-Ranges: bytes`, so a player seeks
+without fetching the file first:
+
+```sh
+curl -H 'Authorization: Bearer <token>' -H 'Range: bytes=1048576-2097151' \
+  https://hearth.example.org/api/v1/reader/<id>/audio/0 -o part.bin
+```
+
+The place is one per person and book:
+
+```sh
+curl -X PUT -H 'Authorization: Bearer <token>' -H 'Content-Type: application/json' \
+  -d '{"position": {"t": 1234.5, "speed": 1.25}, "percent": 41.2}' \
+  https://hearth.example.org/api/v1/reader/<id>/progress
+```
+
+`t` is the moment and `speed` (0.5 to 3, optional) the speed it plays at.
+The last save wins. So that a device left paused does not put the book
+back, save only while playing, on pause and after a seek, and read the
+place before playing on from a pause: when its `updatedAt` is later than
+that of your own last save, go to its `t`. A bookmark's `position` is
+`{"t": seconds}`.
+
+Refusals when opening: 422 `no_audio` (a folder with no audio files
+directly inside it), `bad_audiobook` (not an audio file that can be
+read), `protected` (copy-protected by a store), `too_many_tracks` (more
+than 1000 audio files in one folder).
+
 ## Webhooks and bots
 
 A Talk webhook lets a service post into a Standard chat:

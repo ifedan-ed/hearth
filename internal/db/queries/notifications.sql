@@ -13,8 +13,14 @@ UPDATE notifications SET read_at = now() WHERE id = $1 AND user_id = $2 AND read
 -- name: MarkAllNotificationsRead :execrows
 UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL;
 
--- name: DeleteNotification :exec
+-- name: DeleteNotification :execrows
 DELETE FROM notifications WHERE id = $1 AND user_id = $2;
+
+-- Clear all: every notification of a person up to the newest one the
+-- asker had listed (through; 0: every one), so one that arrived since is
+-- not deleted unseen.
+-- name: DeleteNotificationsThrough :execrows
+DELETE FROM notifications WHERE user_id = $1 AND (sqlc.arg(through)::bigint = 0 OR id <= sqlc.arg(through)::bigint);
 
 -- What a person is told by mail (notification_prefs; no row: the
 -- defaults).

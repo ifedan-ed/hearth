@@ -27,7 +27,7 @@ import (
 // syncFeatures are the named features this server offers (section 2).
 // A feature is listed only once everything it names is built and live:
 // a client never calls an operation of a feature that is not listed.
-var syncFeatures = []string{"feed", "wait", "uploads", "hashes", "copy", "exec", "blocks", "grant-browser", "epoch-writes", "policy-events"}
+var syncFeatures = []string{"feed", "wait", "uploads", "hashes", "copy", "exec", "blocks", "grant-browser", "epoch-writes", "policy-events", "batch"}
 
 // syncLimits are the limits a client reads from hello and keeps none of
 // its own (section 2). Sizes in bytes, times in seconds.
@@ -50,6 +50,10 @@ type syncLimits struct {
 	BlocksMinFile    int64  `json:"blocksMinFile"`
 	BlocksChunksMax  int    `json:"blocksChunksMax"`
 	BlocksSourcesMax int    `json:"blocksSourcesMax"`
+	// Batches of small files (section 22): the most files in one batch,
+	// and the most bytes of file content in one, either way.
+	BatchFilesMax int   `json:"batchFilesMax"`
+	BatchBytesMax int64 `json:"batchBytesMax"`
 }
 
 // The fixed limits of version 1 (bodyMax is also the proxy's body limit:
@@ -259,7 +263,8 @@ func (s *Server) registerSync() {
 			out.Body.Limits = syncLimits{PageMax: changes.PageMax, WaitMax: changes.WaitMax, BodyMax: syncBodyMax, ChunkMin: syncChunkMin,
 				ChunkMax: syncBodyMax, ChunksMax: syncChunksMax, UploadTTL: syncUploadTTL, NameBytesMax: syncNameMax,
 				HashesMax: syncHashesMax, GoneDays: s.cfg.Files.SyncGoneDays, TokenRotateDays: auth.SyncTokenRotateDays,
-				BlocksChunker: blocks.Name, BlocksMinFile: blocks.MinFile, BlocksChunksMax: blocks.ChunksMax, BlocksSourcesMax: blocks.SourcesMax}
+				BlocksChunker: blocks.Name, BlocksMinFile: blocks.MinFile, BlocksChunksMax: blocks.ChunksMax, BlocksSourcesMax: blocks.SourcesMax,
+				BatchFilesMax: syncBatchFilesMax, BatchBytesMax: syncBatchBytesMax}
 			out.Body.Time = time.Now().UnixMicro()
 			return out, nil
 		})
@@ -416,6 +421,7 @@ func (s *Server) registerSync() {
 	s.registerSyncWrites(op)
 	s.registerSyncUploads(op)
 	s.registerSyncBlocks(op)
+	s.registerSyncBatches(op)
 
 	ack := op("ack", http.MethodPost, "/ack", "How far this device has durably applied each mount (advice)")
 	ack.DefaultStatus = http.StatusNoContent

@@ -35,8 +35,11 @@ const withAgreed = (ops: PDFOp[], a?: Agreed) => (a?.substitute ? ops.map((o) =>
 export const pdfApi = {
   open: (id: number) => api<PDFInfo>('GET', `/pdf/${id}`),
   recent: () => api<{ files: FileNode[] }>('GET', '/pdf/recent'),
-  save: (id: number, etag: string, data: Uint8Array) =>
-    api<PDFDoc>('PUT', `/pdf/${id}/content?etag=${encodeURIComponent(etag)}`, undefined, { raw: data as BodyInit, type: 'application/pdf' }),
+  // save stores the file pdf.js wrote; with appendAt, data is only what
+  // pdf.js added after the file's appendAt bytes (appended.ts).
+  save: (id: number, etag: string, data: Uint8Array, appendAt = 0) =>
+    api<PDFDoc>('PUT', `/pdf/${id}/content?etag=${encodeURIComponent(etag)}${appendAt ? `&append=${appendAt}` : ''}`, undefined,
+      { raw: data as BodyInit, type: appendAt ? 'application/octet-stream' : 'application/pdf' }),
   edit: (id: number, etag: string, ops: PDFOp[], agreed?: Agreed) =>
     api<PDFDoc>('POST', `/pdf/${id}/edit`, { etag, ops: withAgreed(ops, agreed), breakSignatures: agreed?.breakSignatures }),
   undo: (id: number, etag: string, undo: PDFUndo) => api<PDFDoc>('POST', `/pdf/${id}/undo`, { etag, undo }),

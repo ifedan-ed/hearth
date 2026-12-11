@@ -218,6 +218,10 @@ func (s *Service) RegisterJobs() {
 	s.jobs.Register(jobs.Kind{Name: jobRemind, Handler: handle(s.remindDue), MaxAttempts: 12})
 	// Forget: an arrival's record is the calendar it changed.
 	s.jobs.Register(jobs.Kind{Name: jobItip, Handler: handle(s.itipArrived), MaxAttempts: 5, Timeout: time.Minute, Forget: true})
+	// One mailbox's Sent folder read at a time (senthistory.go). Forget:
+	// its record is mail_sent_history.
+	s.jobs.AddLane(jobs.Lane{Name: sentHistoryLane, Width: 1})
+	s.jobs.Register(jobs.Kind{Name: jobSentHistory, Handler: handle(s.sentHistory), Lane: sentHistoryLane, MaxAttempts: 8, Timeout: 2 * time.Minute, Forget: true})
 	s.jobs.Register(jobs.Kind{Name: jobSend, Handler: handle(s.sendDue), MaxAttempts: 8,
 		OnFail: func(ctx context.Context, raw json.RawMessage, err error) {
 			var p jobPayload

@@ -410,14 +410,17 @@ func TestCopilotDocuments(t *testing.T) {
 		t.Fatalf("the presentation's text: %q", got)
 	}
 
-	// Bob saves only into his own files: Alice's folder is not there.
+	// Bob saves only into his own files: Alice's folder is not there, so
+	// the folder he named is a new one of his own, on his card.
 	btr := bo.ask(0, "a rich answer please")
 	bchat := btr.chat()
 	bo.ask(bchat, call("load_tools", map[string]any{"groups": []string{"documents"}}))
 	b := count()
-	if tr := bo.ask(bchat, call("save_answer", map[string]any{"format": "md", "folder": "/Reports"})); len(tr.of("action")) != 0 {
-		t.Fatalf("bob proposed into a folder he has not: %s", tr.raw)
+	bcard := proposal(t, bo.ask(bchat, call("save_answer", map[string]any{"format": "md", "folder": "/Reports"})))
+	if field(bcard, "New folder") != "/Reports" {
+		t.Fatalf("bob's card: %+v", bcard.Fields)
 	}
+	bo.decide(bchat, bcard, false)
 	if r := bo.do("POST", fmt.Sprintf("/api/v1/copilot/chats/%d/runs/%d/save", chat, run), copilot.SaveAs{Format: "md"}); r.status != 404 {
 		t.Fatalf("bob saving alice's answer: %d", r.status)
 	}
@@ -464,6 +467,8 @@ func TestCopilotNothingWithoutConfirmS6c(t *testing.T) {
 	tr := al.ask(0, "a rich answer please")
 	chat := tr.chat()
 	al.ask(chat, call("load_tools", map[string]any{"groups": []string{"spaces_actions", "deck_actions", "documents"}}))
+	// Opened as a person opens the Copilot: their Copilot folder is there.
+	must(t, al.do("GET", "/api/v1/copilot/chats", nil), 200)
 	before := snapshot()
 	calls := []string{
 		call("write_space_page", map[string]any{"space": space, "title": "New", "markdown": "text", "publish": true}),

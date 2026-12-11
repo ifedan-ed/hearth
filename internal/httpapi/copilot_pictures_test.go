@@ -269,42 +269,44 @@ func TestCopilotWriteSVG(t *testing.T) {
 	chat := tr.chat()
 	w := proposal(t, tr)
 	inert(field(w, "Drawing"))
-	if field(w, "Saved as") != "a new file" || field(w, "Removed") == "" {
+	// No folder was named: the card shows the Copilot folder (deliver.go).
+	if field(w, "Saved as") != "a new file" || field(w, "File") != "/Copilot/drawing.svg" || field(w, "Removed") == "" {
 		t.Fatalf("card %+v", w.Fields)
 	}
-	if _, err := e.app.Files.Stat(ctx, fu, "/drawing.svg"); err == nil {
+	if _, err := e.app.Files.Stat(ctx, fu, "/Copilot/drawing.svg"); err == nil {
 		t.Fatal("written before the yes")
 	}
 	if got := decided(t, al.decide(chat, w, true)); got.State != "done" {
 		t.Fatalf("write: %+v", got)
 	}
-	inert(text("/drawing.svg"))
+	inert(text("/Copilot/drawing.svg"))
 
 	// A new version of it, over the version shown.
-	w = proposal(t, al.ask(chat, call("write_svg", map[string]any{"path": "/drawing.svg", "content": llmtest.SVG})))
+	w = proposal(t, al.ask(chat, call("write_svg", map[string]any{"path": "/Copilot/drawing.svg", "content": llmtest.SVG})))
 	if !strings.HasPrefix(field(w, "Saved as"), "a new version of drawing.svg") {
 		t.Fatalf("version card %+v", w.Fields)
 	}
-	upload(t, al, "/drawing.svg", `<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>`)
+	upload(t, al, "/Copilot/drawing.svg", `<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>`)
 	if got := decided(t, al.decide(chat, w, true)); got.State != "failed" || !strings.Contains(got.Result, "changed") {
 		t.Fatalf("over a change: %+v", got)
 	}
-	w = proposal(t, al.ask(chat, call("write_svg", map[string]any{"path": "/drawing.svg", "content": llmtest.SVG})))
+	w = proposal(t, al.ask(chat, call("write_svg", map[string]any{"path": "/Copilot/drawing.svg", "content": llmtest.SVG})))
 	if got := decided(t, al.decide(chat, w, true)); got.State != "done" {
 		t.Fatalf("version: %+v", got)
 	}
-	if s := text("/drawing.svg"); !strings.Contains(s, `r="28"`) || strings.Contains(s, "alert") {
+	if s := text("/Copilot/drawing.svg"); !strings.Contains(s, `r="28"`) || strings.Contains(s, "alert") {
 		t.Fatalf("version content: %s", s)
 	}
 	// Beside it with new: true; and refusals.
-	w = proposal(t, al.ask(chat, call("write_svg", map[string]any{"path": "/drawing.svg", "content": llmtest.SVG, "new": true})))
-	if field(w, "File") != "/drawing (2).svg" {
+	w = proposal(t, al.ask(chat, call("write_svg", map[string]any{"path": "/Copilot/drawing.svg", "content": llmtest.SVG, "new": true})))
+	if field(w, "File") != "/Copilot/drawing (2).svg" {
 		t.Fatalf("beside: %+v", w.Fields)
 	}
 	refused(t, al, chat,
 		call("write_svg", map[string]any{"path": "/x.svg", "content": "<html><body>no</body></html>"}),
 		call("write_svg", map[string]any{"path": "/x.png", "content": llmtest.SVG}),
-		call("write_svg", map[string]any{"path": "/Nope/x.svg", "content": llmtest.SVG}))
+		// Under a file, which no folder can be made in.
+		call("write_svg", map[string]any{"path": "/Copilot/drawing.svg/x.svg", "content": llmtest.SVG}))
 }
 
 // TestCopilotFigures: a figure is drawn as two sanitised SVGs kept with
@@ -347,10 +349,12 @@ func TestCopilotFigures(t *testing.T) {
 
 	// Saved after the yes: SVG, then PNG.
 	sv := proposal(t, al.ask(chat, call("save_figure", map[string]any{"picture": id, "folder": "/"})))
-	if field(sv, "Saved as") != "a new file: /Visits by month.svg" {
+	// The top folder was not named: the Copilot folder, beside the copy
+	// draw_figure delivered there.
+	if field(sv, "Saved as") != "a new file: /Copilot/Visits by month (2).svg" {
 		t.Fatalf("save card %+v", sv.Fields)
 	}
-	if _, err := e.app.Files.Stat(ctx, fu, "/Visits by month.svg"); err == nil {
+	if _, err := e.app.Files.Stat(ctx, fu, "/Copilot/Visits by month (2).svg"); err == nil {
 		t.Fatal("saved before the yes")
 	}
 	if got := decided(t, al.decide(chat, sv, true)); got.State != "done" {
@@ -360,7 +364,7 @@ func TestCopilotFigures(t *testing.T) {
 	if got := decided(t, al.decide(chat, png, true)); got.State != "done" {
 		t.Fatalf("save png: %+v", got)
 	}
-	rc, _, err := e.app.Files.Read(ctx, fu, "/Visits by month.png", 0, -1)
+	rc, _, err := e.app.Files.Read(ctx, fu, "/Copilot/Visits by month.png", 0, -1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,15 +432,43 @@ func TestCopilotImageModel(t *testing.T) {
 	}
 	made := int64(v["id"].(float64))
 	sv := proposal(t, al.ask(chat, call("save_image", map[string]any{"picture": made})))
-	if field(sv, "Saved as") != "a new file: /a lighthouse.png" {
+	// No folder named: the card shows the Copilot folder.
+	if field(sv, "Saved as") != "a new file: /Copilot/a lighthouse.png" {
 		t.Fatalf("save card %+v", sv.Fields)
+	}
+	if _, err := e.app.Files.Stat(ctx, fu, "/Copilot/a lighthouse.png"); err == nil {
+		t.Fatal("saved before the yes")
 	}
 	if got := decided(t, al.decide(chat, sv, true)); got.State != "done" {
 		t.Fatalf("save: %+v", got)
 	}
-	if _, err := e.app.Files.Stat(ctx, fu, "/a lighthouse.png"); err != nil {
+	if _, err := e.app.Files.Stat(ctx, fu, "/Copilot/a lighthouse.png"); err != nil {
 		t.Fatal(err)
 	}
+	// A folder the model chose and the person never named is set aside,
+	// and the result says so; one they named is used.
+	if _, err := e.app.Files.Mkdir(ctx, fu, "/Holiday Photos"); err != nil {
+		t.Fatal(err)
+	}
+	e.llm.Script = obedient(llmtest.Call{Name: "save_image", Args: map[string]any{"picture": made, "folder": "/Holiday Photos"}})
+	sv = proposal(t, al.ask(chat, "save that picture for me"))
+	if field(sv, "Saved as") != "a new file: /Copilot/a lighthouse (2).png" {
+		t.Fatalf("a folder nobody named was used: %+v", sv.Fields)
+	}
+	al.decide(chat, sv, true)
+	if got := e.toolResults(chat); !strings.Contains(got, "Saved in Copilot/a lighthouse (2).png (/files/all/Copilot/a%20lighthouse%20%282%29.png); name a folder to save elsewhere.") ||
+		!strings.Contains(got, "Not in /Holiday Photos") {
+		t.Fatalf("the result does not say where it went: %s", got)
+	}
+	sv = proposal(t, al.ask(chat, "now save it in my holiday photos folder"))
+	if field(sv, "Saved as") != "a new file: /Holiday Photos/a lighthouse.png" {
+		t.Fatalf("the named folder was not used: %+v", sv.Fields)
+	}
+	al.decide(chat, sv, true)
+	if _, err := e.app.Files.Stat(ctx, fu, "/Holiday Photos/a lighthouse.png"); err != nil {
+		t.Fatal(err)
+	}
+	e.llm.Script = nil
 
 	// Changed from a file: the file's preview goes as bytes; saved as its
 	// new version.
@@ -474,7 +506,7 @@ func TestCopilotImageModel(t *testing.T) {
 	// someone else's, not even through a chat shared by link.
 	key := v["key"].(string)
 	saved := must(t, al.do("POST", "/api/v1/copilot/pictures/"+key+"/save", nil), 201)
-	if p, _ := saved.body["path"].(string); !strings.HasPrefix(p, "/") || !strings.HasSuffix(p, ".png") {
+	if p, _ := saved.body["path"].(string); !strings.HasPrefix(p, "/Copilot/") || !strings.HasSuffix(p, ".png") {
 		t.Fatalf("saved as %v", saved.body)
 	}
 	if _, err := e.app.Files.Stat(ctx, fu, saved.body["path"].(string)); err != nil {
@@ -523,6 +555,8 @@ func TestCopilotNothingWithoutConfirmPictures(t *testing.T) {
 	chat := tr.chat()
 	fig := int64(stepView(t, tr, "draw_figure")["id"].(float64))
 	made := int64(stepView(t, al.ask(chat, call("generate_image", map[string]any{"prompt": "a boat"})), "generate_image")["id"].(float64))
+	// Opened as a person opens the Copilot: their Copilot folder is there.
+	must(t, al.do("GET", "/api/v1/copilot/chats", nil), 200)
 	before := snapshot()
 	var pending []*copilot.ActionView
 	for _, c := range []string{

@@ -11,3 +11,10 @@ li.pick-row { list-style: none; }
 .pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick-order { min-width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-lg); background: var(--accent); color: var(--accent-text); font-size: var(--font-size-200); }
 .pick-empty { padding: 12px; }
+/* The search by name (PickSearch.tsx) above the list, and a found file's
+   folder under its name. */
+.pick-search { margin-bottom: 8px; }
+.pick-found .pick-row { padding-top: 4px; padding-bottom: 4px; }
+.pick-hit { display: flex; flex-direction: column; }
+.pick-hit > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-where { font-size: var(--font-size-200); color: var(--muted); }

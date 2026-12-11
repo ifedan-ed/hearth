@@ -10,12 +10,18 @@ import (
 	"hearth/internal/db/store"
 )
 
-// Badge pushes: when a person's unread count drops (Mark all read on the
-// web bell, or one notification read), their phones' app icons are told
-// the new count by a silent push that shows and sounds nothing, so the
-// icon does not keep saying "3" after everything was read elsewhere.
-// Reads come in runs (a person going down the list), so a person's badge
-// is sent once per badgeDelay at most, with the count as it is then.
+// Badge pushes: when a person's notifications are read or removed
+// somewhere (Mark all read on the web bell, one dismissed on another
+// phone), their phones are told by a silent push that shows and sounds
+// nothing: the new unread count for the app icon, so it does not keep
+// saying "3" after everything was read elsewhere, and a wake for the app
+// (content-available on an iPhone, the data message itself on Android),
+// which then reads its list again and withdraws what the phone still
+// shows of notifications read or gone. An app that is not woken (the
+// system decides; never one the person swiped away on an iPhone) does
+// the same when it is next opened. Changes come in runs (a person going
+// down the list), so a person's badge is sent once per badgeDelay at
+// most, with the count as it is then.
 
 // badgeDelay is how long a badge push waits for more reads to fold in.
 // Short enough that the icon follows within seconds, long enough that a
@@ -60,12 +66,15 @@ func (s *Service) SendBadge(ctx context.Context, userID int64) (Report, error) {
 	})
 }
 
-// SendBadge sets one iPhone's app icon badge: an aps dictionary with the
-// badge alone, which iOS applies without showing or sounding anything.
-// Apple's push type for a badge is alert (background is only for
-// content-available pushes, and may carry no badge); priority 5, as
-// Apple asks of a push with no alert or sound, and one collapse id, so
-// a phone that was off gets only the latest count.
+// SendBadge sets one iPhone's app icon badge and wakes the app: an aps
+// dictionary with the badge, which iOS applies without showing or
+// sounding anything, and content-available, for which iOS gives an app
+// with the remote-notification background mode a moment to follow the
+// change (a build without that mode takes the badge alone, as before).
+// Apple's push type for a badge is alert (background is for pushes that
+// carry no badge); priority 5, as Apple asks of a push with no alert or
+// sound, and one collapse id, so a phone that was off gets only the
+// latest count.
 func (a *APNs) SendBadge(ctx context.Context, env, device string, n int64) error {
 	host, ok := a.hosts[env]
 	if !ok {
@@ -73,10 +82,11 @@ func (a *APNs) SendBadge(ctx context.Context, env, device string, n int64) error
 	}
 	var p struct {
 		APS struct {
-			Badge int64 `json:"badge"`
+			Badge            int64 `json:"badge"`
+			ContentAvailable int   `json:"content-available"`
 		} `json:"aps"`
 	}
-	p.APS.Badge = n
+	p.APS.Badge, p.APS.ContentAvailable = n, 1
 	body, err := json.Marshal(p)
 	if err != nil {
 		return err

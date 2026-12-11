@@ -1,7 +1,8 @@
 // Package push sends Hearth's notifications to the phone app, and Talk's
 // calls to the Hearth Talk app (call.go): straight to Apple's push service
 // (APNs) for iPhones and through Firebase Cloud Messaging (FCM) for
-// Android, never through a third party's relay.
+// Android, never through a third party's relay. Browsers get the same
+// notifications, new mail and calls by Web Push (web.go, webpush.go).
 //
 // A phone registers its push token once it is signed in; the token is
 // bound to that app session, so signing out (or the session ending any
@@ -77,7 +78,9 @@ type Deps struct {
 	Theming  *theming.Service
 	APNs     *APNs
 	FCM      *FCM
-	Log      *slog.Logger
+	// Web is browsers' Web Push (PUSH_WEB_VAPID_*); nil: browsers get none.
+	Web *Web
+	Log *slog.Logger
 }
 
 // Service keeps the devices and sends to them.
@@ -93,13 +96,16 @@ type Service struct {
 	badgeDelay time.Duration
 }
 
-// job is one queued push: a notification, a call when call is set, or
-// the person's unread count alone when badge is.
+// job is one queued push: a notification, a call when call is set, the
+// person's unread count alone when badge is, or messages for browsers
+// alone when web is (new mail).
 type job struct {
-	userID int64
-	n      notifications.Notification
-	call   *Call
-	badge  bool
+	userID  int64
+	n       notifications.Notification
+	call    *Call
+	badge   bool
+	web     []WebMessage
+	webOpts webSend
 }
 
 // Queue size and workers: enough for bursts (a calendar invitation to a
@@ -122,6 +128,11 @@ func New(d Deps) *Service {
 		d.Log.Info("push: Android notifications off (PUSH_FCM_SERVICE_ACCOUNT_FILE not set)")
 	} else {
 		d.Log.Info("push: Android notifications on (FCM)", "project", d.FCM.project)
+	}
+	if d.Web == nil {
+		d.Log.Info("push: browser notifications off (PUSH_WEB_VAPID_PUBLIC_KEY, PUSH_WEB_VAPID_PRIVATE_KEY, PUSH_WEB_VAPID_SUBJECT not set)")
+	} else {
+		d.Log.Info("push: browser notifications on (Web Push)")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{d: d, queue: make(chan job, queueSize), stop: cancel, badgeDue: map[int64]bool{}, badgeDelay: badgeDelay}
@@ -156,10 +167,15 @@ func (s *Service) work(ctx context.Context) {
 			_, err = s.SendCall(c, j.userID, *j.call)
 		case j.badge:
 			_, err = s.SendBadge(c, j.userID)
+		case j.web != nil:
+			_, err = s.SendWeb(c, j.userID, j.web, j.webOpts)
 		default:
 			var m Message
 			if m, err = s.message(c, j.userID, j.n); err == nil {
 				_, err = s.Send(c, j.userID, m)
+				if _, werr := s.SendWeb(c, j.userID, []WebMessage{bellMessage(m.Title, j.n)}, webSend{ttl: ttlNews, urgency: "normal"}); err == nil {
+					err = werr
+				}
 			}
 		}
 		cancel()
@@ -169,13 +185,19 @@ func (s *Service) work(ctx context.Context) {
 	}
 }
 
-// Push queues a stored notification for the person's phones; it never
-// waits (notifications.Pusher).
+// Push queues a stored notification for the person's phones and
+// browsers; it never waits (notifications.Pusher).
 func (s *Service) Push(userID int64, n notifications.Notification) {
+	s.enqueue(job{userID: userID, n: n}, n.Kind)
+}
+
+// enqueue queues a job without waiting: a full queue drops it (what it
+// tells is stored, or shows in the open app, either way).
+func (s *Service) enqueue(j job, what string) {
 	select {
-	case s.queue <- job{userID: userID, n: n}:
+	case s.queue <- j:
 	default:
-		s.d.Log.Warn("push queue full; push dropped", "user", userID, "kind", n.Kind)
+		s.d.Log.Warn("push queue full; push dropped", "user", j.userID, "kind", what)
 	}
 }
 
@@ -355,7 +377,12 @@ func (s *Service) Unregister(ctx context.Context, userID int64, token string) er
 	return err
 }
 
-// ForgetSession forgets the phones of a session that just signed out.
+// ForgetSession forgets the phones and browsers of a session that just
+// signed out.
 func (s *Service) ForgetSession(ctx context.Context, sessionID string) error {
-	return store.New(s.d.Pool).DeletePushDevicesOfSession(ctx, sessionID)
+	q := store.New(s.d.Pool)
+	if err := q.DeletePushDevicesOfSession(ctx, sessionID); err != nil {
+		return err
+	}
+	return q.DeleteWebPushSubscriptionsOfSession(ctx, sessionID)
 }

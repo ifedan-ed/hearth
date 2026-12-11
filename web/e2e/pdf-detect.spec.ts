@@ -20,7 +20,7 @@
 // signature blocks). The author form is made in the test.
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { expect, request, test, type Page, type TestInfo } from '@playwright/test'
+import { expect, request, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { isPhone, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
 
 const fx = (n: string) => readFileSync(fileURLToPath(new URL(`fixtures/${n}`, import.meta.url)))
@@ -249,6 +249,60 @@ function flagsOf(pdf: Buffer): number {
   expect(m, 'the file has an /Encrypt dictionary with /P').not.toBeNull()
   return Number(m![1])
 }
+
+// On a touch screen there is no hover to read a switched-off tool's
+// reason by: a tap on it says the reason, in the server's words, as
+// Hearth says other refusals (a note at the top that goes by itself),
+// and does nothing else. Every tool the file refuses, wherever the
+// phone keeps it: in the row, under Annotate, under More, in Fill &
+// Sign. Real taps (touch events, as a finger's), not clicks.
+test('a tap on a tool the PDF refuses says why', async ({ page, baseURL }, info) => {
+  test.skip(!info.project.use.hasTouch, 'touch screens')
+  const p = await person(page, info, baseURL!, 'lockedtap')
+  const form = await lockedForm(p, 'Application', 'fill-sign', 'high')
+  const told = (await p.json('GET', `/pdf/${form.id}`)).restricted as Record<string, string>
+  await openWithBar(page, form.id, /^This document has 2 fields to fill and 1 place to sign$/)
+  const bar = page.getByRole('toolbar', { name: 'PDF tools' })
+  // said: the reason shows, whole, in view.
+  const said = async (reason: string) => {
+    const note = page.locator('.toast', { hasText: reason }).last()
+    await expect(note, reason).toBeVisible()
+    await expect(note).toBeInViewport({ ratio: 1 })
+    // Gone by itself before the next tap, so each tap's own note is seen.
+    await expect(note).toBeHidden({ timeout: 10_000 })
+  }
+  const tapOff = async (b: Locator, reason: string) => {
+    await expect(b).toHaveAttribute('aria-disabled', 'true')
+    // (force: Playwright waits for an aria-disabled button to be enabled;
+    // the tap itself is a finger's.)
+    await b.tap({ force: true })
+    await said(reason)
+  }
+  // In the row.
+  await tapOff(bar.getByRole('button', { name: 'Edit text and pictures', exact: true }), told.edit)
+  await expect(page.locator('.pdf-panel-body')).toHaveCount(0)
+  // Under Annotate: each drawing tool.
+  for (const name of ['Highlight', 'Draw', 'Text box', 'Stamp', 'Comment']) {
+    if (!(await page.getByRole('group', { name: 'Annotate' }).isVisible())) await bar.getByRole('button', { name: 'Annotate', exact: true }).tap()
+    await tapOff(page.getByRole('group', { name: 'Annotate' }).getByRole('button', { name, exact: true }), told.annotate)
+  }
+  await shot(page, info, 'pdf-locked-tap-annotate')
+  if (await page.getByRole('group', { name: 'Annotate' }).isVisible()) await bar.getByRole('button', { name: 'Annotate', exact: true }).tap()
+  // Under More: Prepare form and Redact.
+  for (const [name, reason] of [['Prepare form', told.form], ['Redact', told.content]] as const) {
+    if (!(await page.getByRole('group', { name: 'More' }).isVisible())) await bar.getByRole('button', { name: 'More', exact: true }).tap()
+    await tapOff(page.getByRole('group', { name: 'More' }).getByRole('button', { name, exact: true }), reason)
+  }
+  if (await page.getByRole('group', { name: 'More' }).isVisible()) await bar.getByRole('button', { name: 'More', exact: true }).tap()
+  await expect(page.locator('.pdf-panel-body')).toHaveCount(0)
+  // In Fill & Sign: the marks and Add.
+  await page.getByRole('button', { name: 'Fill & Sign' }).tap()
+  const g = guide(page)
+  await expect(g).toContainText('1 of 3 · Signature')
+  await tapOff(g.getByRole('button', { name: 'Add a tick' }), told.place)
+  await tapOff(g.getByRole('button', { name: 'Add', exact: true }), told.place)
+  await expect(page.locator('.pdf-shape.placed')).toHaveCount(0)
+})
 
 // A form its author locked against changes still allows filling in its
 // fields and signing its signature field (the PDF's permission flags,

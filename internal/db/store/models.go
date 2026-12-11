@@ -965,6 +965,7 @@ type IndexText struct {
 	OcrModels   []string
 	OcrAgain    bool
 	OcrRereadAt *time.Time
+	Reader      int32
 }
 
 type Invite struct {
@@ -1178,6 +1179,13 @@ type MailReconcile struct {
 	ID     bool
 	At     time.Time
 	Report []byte
+}
+
+type MailSentHistory struct {
+	AccountID int64
+	Anchor    string
+	Messages  int32
+	DoneAt    *time.Time
 }
 
 type MailSignature struct {
@@ -1697,6 +1705,16 @@ type PushDevice struct {
 	Kind            string
 }
 
+type ReaderAudiobook struct {
+	FileID   int64
+	Etag     string
+	Duration float64
+	Narrator string
+	HasCover bool
+	Meta     []byte
+	ReadAt   time.Time
+}
+
 type ReaderBookmark struct {
 	ID        int64
 	UserID    int64
@@ -1995,6 +2013,16 @@ type SignDisclosure struct {
 	Sha256    string
 	Text      string
 	CreatedAt time.Time
+}
+
+type SignDraft struct {
+	ID        int64
+	OwnerID   int64
+	FileID    int64
+	Name      string
+	Body      []byte
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 type SignEvent struct {
@@ -2529,6 +2557,21 @@ type TalkBotRoom struct {
 	AddedAt time.Time
 }
 
+type TalkBreakout struct {
+	CallID    int64
+	Rooms     int32
+	Open      bool
+	EndsAt    *time.Time
+	Version   int64
+	UpdatedAt time.Time
+}
+
+type TalkBreakoutSeat struct {
+	CallID int64
+	Who    int64
+	Room   int32
+}
+
 type TalkCall struct {
 	ID         int64
 	RoomID     int64
@@ -2702,6 +2745,18 @@ type TalkScheduled struct {
 	UpdatedAt time.Time
 }
 
+type TalkSetSticker struct {
+	ID       int64
+	SetID    int64
+	Pos      int32
+	Emoji    string
+	Width    int32
+	Height   int32
+	Animated bool
+	Data     []byte
+	Thumb    []byte
+}
+
 type TalkSetting struct {
 	One       bool
 	Gifs      bool
@@ -2719,11 +2774,34 @@ type TalkSticker struct {
 	CreatedAt time.Time
 }
 
+type TalkStickerHidden struct {
+	UserID int64
+	SetID  int64
+}
+
+type TalkStickerInstall struct {
+	UserID int64
+	SetID  int64
+	Pos    int32
+}
+
 type TalkStickerPack struct {
 	ID        int64
 	Name      string
 	CreatedBy *int64
 	CreatedAt time.Time
+}
+
+type TalkStickerSet struct {
+	ID          int64
+	Name        string
+	Title       string
+	State       string
+	Error       string
+	Total       int32
+	AddedBy     *int64
+	CreatedAt   time.Time
+	ForEveryone bool
 }
 
 type TalkThread struct {
@@ -3044,6 +3122,17 @@ type UserUploadFolder struct {
 	UserID    int64
 	FolderID  *int64
 	UpdatedAt time.Time
+}
+
+type WebPushSubscription struct {
+	ID         int64
+	UserID     int64
+	SessionID  string
+	Endpoint   string
+	P256dh     string
+	Auth       string
+	CreatedAt  time.Time
+	LastUsedAt time.Time
 }
 
 type XkcdComic struct {

@@ -110,6 +110,8 @@ var notSealed = map[string]string{
 	"talk_room_pictures.data":           isContent,
 	"talk_scheduled.body":               isEndToEnd,
 	"talk_scheduled.client_id":          isPublic,
+	"talk_set_stickers.data":            isContent, // a sticker of a pack from Telegram, converted to WebP
+	"talk_set_stickers.thumb":           isContent, // its small still
 	"talk_stickers.data":                isContent,
 	"talk_unlock_wraps.wrap":            isEndToEnd,
 	"theming_images.data":               isContent,

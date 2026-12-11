@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"hearth/internal/copilot"
+	"hearth/internal/copilot/tools/books"
 	"hearth/internal/testpdf"
 )
 
@@ -209,6 +210,10 @@ func TestCopilotBookNotIndexed(t *testing.T) {
 	dan, _ := e.person("dan")
 	upload(t, dan, "/Short.pdf", string(testpdf.Book(40, 10, map[int]string{33: "A quiet axolotl sleeps here."})))
 	upload(t, dan, "/Long.pdf", string(testpdf.Book(4500, 100, map[int]string{4400: "A quiet axolotl sleeps here."})))
+	// A part of the long book, whatever the machine's speed.
+	was := books.ScanTime
+	books.ScanTime = 300 * time.Millisecond
+	t.Cleanup(func() { books.ScanTime = was })
 	warmPDF(t, dan, "/Short.pdf")
 	tr, got := e.toolTurn(dan, 0, "find_in_book", map[string]any{"path": "/Short.pdf", "query": "axolotl"})
 	if !strings.Contains(got, "Searched: every page: pages 1 to 40 (read from the file now).") ||
@@ -339,5 +344,69 @@ func TestCopilotBookWhole(t *testing.T) {
 	}
 	if _, got = find(chat, "okapi"); !strings.Contains(got, "Searched: all 4 500 pages.") || !strings.Contains(got, "] page 4500: ") {
 		t.Fatalf("whole again:\n%s", got)
+	}
+}
+
+// TestCopilotBookSliced: a book whose pages each draw their whole
+// chapter and show a slice of it through a clip (testpdf.Sliced, the
+// shape of two textbooks whose pages read as their whole chapters).
+// find_in_book gives a sentence's one page, not the twenty of its
+// chapter, through the index and, for a book the index has not read,
+// from the file;
+// read_pages gives a page's own lines and no other page's.
+func TestCopilotBookSliced(t *testing.T) {
+	e, _ := booksEnv(t)
+	ctx := context.Background()
+	dan, _ := e.person("dan")
+	words := map[int]string{37: "The zebrafish swims past the old lighthouse."}
+	upload(t, dan, "/Sliced.pdf", string(testpdf.Sliced(45, 20, 40, words)))
+	warmPDF(t, dan, "/Sliced.pdf")
+	settle(t, e.env)
+	// By its words (pages near in meaning, listed after, are other pages).
+	onePage := func(how, got string) {
+		t.Helper()
+		words, _, _ := strings.Cut(got, "By meaning")
+		if !strings.Contains(words, `Words: 1 page holds all of "zebrafish", best first:`) || !strings.Contains(words, "] page 37: ") ||
+			strings.Count(words, "] page ") != 1 {
+			t.Fatalf("find_in_book (%s):\n%s", how, got)
+		}
+	}
+	_, got := e.toolTurn(dan, 0, "find_in_book", map[string]any{"path": "/Sliced.pdf", "query": "zebrafish"})
+	if !strings.Contains(got, "Searched: all 45 pages.") {
+		t.Fatalf("find_in_book through the index:\n%s", got)
+	}
+	onePage("through the index", got)
+	// In a chat of its own: the lines are counted, and the search's
+	// passage above holds some.
+	_, got = e.toolTurn(dan, 0, "read_pages", map[string]any{"path": "/Sliced.pdf", "from": 37, "to": 38})
+	for _, p := range []int{37, 38} {
+		if !strings.Contains(got, fmt.Sprintf("Sliced page %d line 1:", p)) || !strings.Contains(got, fmt.Sprintf("Sliced page %d line 39:", p)) ||
+			!strings.Contains(got, fmt.Sprintf("Note for page %d.", p)) || !strings.Contains(got, fmt.Sprintf("Folio %d", p)) {
+			t.Fatalf("read_pages, page %d:\n%.3000s", p, got)
+		}
+	}
+	if !strings.Contains(got, "zebrafish swims") || strings.Contains(got, "Sliced page 36 ") || strings.Contains(got, "Sliced page 39 ") ||
+		strings.Count(got, "Sliced page 37 line ") != 38 || strings.Count(got, "Sliced page 38 line ") != 39 {
+		t.Fatalf("read_pages gives more than the two pages' own lines (%d and %d of them):\n%.3000s",
+			strings.Count(got, "Sliced page 37 line "), strings.Count(got, "Sliced page 38 line "), got)
+	}
+	// From the file, the index off.
+	set, err := e.app.Content.Settings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set.Enabled = false
+	if _, err := e.app.Content.SetSettings(ctx, set); err != nil {
+		t.Fatal(err)
+	}
+	// A book the index has not read (a text once indexed stays in use
+	// with indexing off), with its sentence on another page.
+	upload(t, dan, "/Sliced unread.pdf", string(testpdf.Sliced(45, 20, 40, map[int]string{12: "The zebrafish swims past the old lighthouse."})))
+	warmPDF(t, dan, "/Sliced unread.pdf")
+	_, got = e.toolTurn(dan, 0, "find_in_book", map[string]any{"path": "/Sliced unread.pdf", "query": "zebrafish"})
+	hits, _, _ := strings.Cut(got, "By meaning")
+	if !strings.Contains(got, "(read from the file now)") || !strings.Contains(hits, `Words: 1 page holds all of "zebrafish", best first:`) ||
+		!strings.Contains(hits, "] page 12: ") || strings.Count(hits, "] page ") != 1 {
+		t.Fatalf("find_in_book from the file:\n%s", got)
 	}
 }

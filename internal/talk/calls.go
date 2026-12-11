@@ -289,6 +289,7 @@ func (s *Service) ended(ctx context.Context, c Call) {
 	if err := s.d.LiveKit.deleteRoom(ctx, c.ID); err != nil {
 		s.d.Log.Warn("talk: call's room not closed", "call", c.ID, "err", err)
 	}
+	s.closeBreakoutRooms(ctx, c.ID)
 }
 
 // SweepCalls checks the calls going on for more than a minute against
@@ -300,6 +301,10 @@ func (s *Service) SweepCalls(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 	q := store.New(s.d.Pool)
+	// Breakout rooms whose timer ran out: everyone back.
+	if err := s.sweepBreakoutTimers(ctx, q); err != nil {
+		return 0, err
+	}
 	rows, err := q.TalkCallsToCheck(ctx)
 	if err != nil {
 		return 0, err
@@ -318,7 +323,9 @@ func (s *Service) SweepCalls(ctx context.Context) (int, error) {
 		if slices.ContainsFunc(unanswered, func(u store.TalkCall) bool { return u.ID == r.ID }) {
 			continue
 		}
-		in, err := s.d.LiveKit.participants(ctx, r.ID)
+		// Every room of the call: a split call's people are in its
+		// breakout rooms (breakouts.go).
+		in, err := s.peopleNow(ctx, q, r.ID)
 		if err != nil {
 			return n, err
 		}
@@ -374,11 +381,15 @@ func (s *Service) CallHook(ctx context.Context, auth string, body []byte) error 
 	if h.Room == nil {
 		return nil
 	}
-	call, ok := callOfRoom(h.Room.Name)
+	call, n, ok := callOfRoom(h.Room.Name)
 	if !ok {
 		return nil
 	}
 	q := store.New(s.d.Pool)
+	// A call with breakout rooms counts its people over all of them.
+	if handled, err := s.breakoutHook(ctx, q, call, n, h); handled {
+		return err
+	}
 	var row store.TalkCall
 	switch h.Event {
 	case "participant_joined", "participant_left":
@@ -437,6 +448,7 @@ func (s *Service) leftRoom(ctx context.Context, room, uid int64) {
 	if err := s.d.LiveKit.removeParticipant(ctx, row.ID, uid); err != nil {
 		s.d.Log.Warn("talk: not taken out of the call", "call", row.ID, "err", err)
 	}
+	s.removeFromBreakouts(ctx, row.ID, uid)
 	s.tellCall(ctx, callOf(row), false, true)
 }
 
@@ -463,9 +475,9 @@ func (s *Service) ring(ctx context.Context, p Person, c Call) {
 	if s.d.Notify == nil {
 		return
 	}
-	what := "Call from "
+	what := push.CallFrom
 	if c.Video {
-		what = "Video call from "
+		what = push.VideoCallFrom
 	}
 	for _, m := range others {
 		announce, err := s.d.Notify.Notify(ctx, nil, m, "talk", what+name, "/talk/r/"+itoa(c.Room))

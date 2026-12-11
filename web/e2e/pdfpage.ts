@@ -46,10 +46,10 @@ export async function goToPage(page: Page, n: number) {
       return d > -40 && (d < 120 || v.scrollTop + v.clientHeight >= v.scrollHeight - 2)
     }, n)
     if (near) return true
-    // The field shows the page in view and acts only on a change: from
-    // that page, by way of a neighbour.
-    if ((await field.inputValue()) === String(n)) await field.fill(String(n === 1 ? 2 : n - 1))
+    // The number and Enter, which go to the page's top even when it is
+    // the page in view already.
     await field.fill(String(n))
+    await field.press('Enter')
     return false
   }, { timeout: 30_000, intervals: [300] }).toBe(true)
 }

@@ -1,5 +1,5 @@
 // Missing code (lib/stale.ts): one load of the page, then none for a
-// minute; none offline. A newer build: the next move to another screen
+// minute; offline, once the network is back. A newer build: the next move to another screen
 // loads it, once, when nothing on the page would be lost.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { cleanAddress, forTests, holdPage, isMissingCode, reloadOnce, seenBuild, takeNavigation, watchCode, whenBack } from './stale'
@@ -57,10 +57,10 @@ test('code stopped by leaving the page never loads it again over the leave', () 
   expect(reload).toHaveBeenCalledTimes(1)
 })
 
-test('offline, the page is not loaded again', () => {
+test('offline, the load is asked for and waits for the network (whenBack)', () => {
   vi.stubGlobal('navigator', { onLine: false })
-  expect(reloadOnce(Date.now(), reload)).toBe(false)
-  expect(reload).not.toHaveBeenCalled()
+  expect(reloadOnce(Date.now(), reload)).toBe(true)
+  expect(reload).toHaveBeenCalledTimes(1)
 })
 
 test('each engine\'s words for code that could not be fetched are known', () => {
@@ -72,6 +72,7 @@ test('each engine\'s words for code that could not be fetched are known', () => 
   ]) expect(isMissingCode(new TypeError(m)), m).toBe(true)
   expect(isMissingCode(new TypeError("undefined is not an object (evaluating 'a.b')"))).toBe(false)
   expect(isMissingCode(null)).toBe(false)
+  expect(isMissingCode({ message: { text: 'imported module' } })).toBe(false)
 })
 
 test('the mark of a fresh load leaves the address, the rest stays', () => {
@@ -185,7 +186,8 @@ test('an answer at once loads the page, even with a field in use', async () => {
   // The header's search box keeps the focus as its screen is opened.
   const box = document.body.appendChild(document.createElement('input'))
   box.focus()
-  whenBack(go)
+  vi.stubGlobal('location', { href: location.href, replace: go })
+  whenBack()
   await vi.waitFor(() => expect(go).toHaveBeenCalledTimes(1))
   expect(go.mock.calls[0][0].search).toBe('?q=boat&_fresh=1')
   box.remove()
@@ -204,7 +206,8 @@ test('the load waits until the server answers, and then for a field in use', asy
   ]
   const asked = vi.fn<(to: string) => Promise<Response>>(() => answers.shift()!())
   vi.stubGlobal('fetch', asked)
-  whenBack(go)
+  vi.stubGlobal('location', { href: location.href, replace: go })
+  whenBack()
   await vi.advanceTimersByTimeAsync(0)
   expect(asked).toHaveBeenCalledTimes(1)
   expect(go).not.toHaveBeenCalled()

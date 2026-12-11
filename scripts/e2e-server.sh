@@ -27,7 +27,7 @@ for old in "$root"/server.*; do
   rm -rf "$old"
 done
 work=$(mktemp -d "$root/server.XXXXXX")
-trap 'rm -rf "$work"; for p in ${relay_pid:-} ${registry_pid:-} ${standin_pid:-} ${clamd_pid:-} ${tsa_pid:-} ${translate_pid:-} ${livekit_pid:-} ${immich_pid:-}; do kill "$p" 2>/dev/null; done; true' EXIT
+trap 'rm -rf "$work"; for p in ${relay_pid:-} ${registry_pid:-} ${standin_pid:-} ${clamd_pid:-} ${tsa_pid:-} ${translate_pid:-} ${livekit_pid:-} ${immich_pid:-} ${telegram_pid:-}; do kill "$p" 2>/dev/null; done; true' EXIT
 go build -o "$work/hearth" ./cmd/hearth
 # The jail, beside the binary as in the image (cmd/hearth-jail): it
 # confines Typst and sets every engine's limits before it starts.
@@ -41,8 +41,11 @@ go run ./scripts/resetdb "$TEST_DATABASE_URL" "$TEST_VALKEY_URL"
 # compressing as live) is where browsers come in.
 export PUBLIC_URL="${E2E_PUBLIC_URL:-http://localhost:$port}" LISTEN="127.0.0.1:$port" DATABASE_URL="$TEST_DATABASE_URL" VALKEY_URL="$TEST_VALKEY_URL"
 export MASTER_KEY_FILE="$work/master.key" STORAGE=local STORAGE_DIR="$work/files" SYNC_LINEAGE_DIR="$work/lineage" LOG_LEVEL=warn
-# Video poster frames, when the machine has ffmpeg.
+# Video poster frames, when the machine has ffmpeg; the image's static
+# ffmpeg when scripts/build-image-engine.sh has put it beside the picture
+# engine, since Talk's video stickers need one the jail can run.
 command -v ffmpeg >/dev/null && export FFMPEG_PATH=$(command -v ffmpeg)
+[ -x imageops/bin/ffmpeg ] && export FFMPEG_PATH="$PWD/imageops/bin/ffmpeg"
 # A server folder admins may mount (the external storage tests).
 ext=${E2E_EXTERNAL:-$work/external}
 mkdir -p "$ext/media" && printf 'la la' > "$ext/media/song.txt"
@@ -239,6 +242,14 @@ if [ -n "${E2E_CLAMD_PORT:-}" ]; then
   clamd_pid=$!
   export CLAMAV_ADDRESS=127.0.0.1:$E2E_CLAMD_PORT CLAMAV_RETRY_SECONDS=3
 fi
+# Browser notifications (web/e2e/web-push.spec.ts): the run's VAPID key
+# pair and the stand-in push service's origin, both chosen by
+# web/playwright.config.ts.
+if [ -n "${E2E_WEBPUSH_PORT:-}" ]; then
+  read -r vapid_pub vapid_priv <<<"${E2E_WEBPUSH_VAPID:?web/playwright.config.ts makes it with E2E_WEBPUSH_PORT}"
+  export PUSH_WEB_VAPID_PUBLIC_KEY=$vapid_pub PUSH_WEB_VAPID_PRIVATE_KEY=$vapid_priv PUSH_WEB_VAPID_SUBJECT=https://hearth.test \
+    PUSH_WEB_TEST_SERVICE=http://127.0.0.1:$E2E_WEBPUSH_PORT
+fi
 # The server's backup (web/e2e/backups.spec.ts), when
 # scripts/fetch-restic.sh has fetched restic: its cache and staging in
 # the server's folder, and E2E_BACKUP_ROOT (web/playwright.config.ts) as
@@ -255,6 +266,15 @@ go build -o "$work/standin-translate" ./scripts/standin-translate
 translate_pid=$!
 until [ -s "$work/translate.addr" ]; do sleep 0.1; done
 export LIBRETRANSLATE_URL=$(cat "$work/translate.addr")
+# The stand-in Bot API (scripts/standin-telegram: made-up sticker sets,
+# on the port the kernel gives it) with its bot token, so Talk's sticker
+# packs are brought in from it (web/e2e/talk-stickers.spec.ts); nothing
+# reaches Telegram.
+go build -o "$work/standin-telegram" ./scripts/standin-telegram
+"$work/standin-telegram" 127.0.0.1:0 e2e-telegram-token "$work/telegram.addr" &
+telegram_pid=$!
+until [ -s "$work/telegram.addr" ]; do sleep 0.1; done
+export TELEGRAM_BOT_TOKEN=e2e-telegram-token TELEGRAM_API_URL="http://$(cat "$work/telegram.addr")"
 "$work/hearth" migrate >/dev/null
 # The stand-in Immich (scripts/standin-immich: a made-up library, on the
 # port the kernel gives it), the admins' default Immich address, so the

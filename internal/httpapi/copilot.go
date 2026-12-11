@@ -136,7 +136,7 @@ type copilotPresentationSlideInput struct {
 type copilotPresentationSaveInput struct {
 	Key  string `path:"key" minLength:"10" maxLength:"64" pattern:"^[A-Za-z0-9_-]+$"`
 	Body struct {
-		Folder string `json:"folder,omitempty" maxLength:"4096" doc:"Where to save it (the top folder when left out)"`
+		Folder string `json:"folder,omitempty" maxLength:"4096" doc:"Where to save it (your Copilot folder when left out)"`
 		Name   string `json:"name,omitempty" maxLength:"200" doc:"The file's name (the title when left out)"`
 	}
 }
@@ -496,6 +496,11 @@ func (s *Server) registerCopilot() {
 	register(s, op("me-copilot-set", http.MethodPut, "/me/copilot", "Change your Copilot settings (the fields sent)"), Member,
 		func(ctx context.Context, in *copilotPersonalInput) (*copilotPersonalOutput, error) {
 			out, err := s.copilot.SetPersonal(ctx, principal(ctx).User.ID, in.Body)
+			if err == nil {
+				// Files switched on for the Copilot: its folder is
+				// made now (OpenFolder looks at the switch itself).
+				s.copilot.OpenFolder(ctx, cuser(principal(ctx)))
+			}
 			return &copilotPersonalOutput{Body: out}, err
 		})
 	register(s, huma.Operation{OperationID: "copilot-speech", Method: http.MethodPost, Path: "/copilot/speech", Tags: tags,
@@ -727,6 +732,11 @@ func (s *Server) registerCopilot() {
 			if in.Pinned != "" {
 				lq.Pinned = new(in.Pinned == "true")
 			}
+			if in.Before == "" && in.Q == "" {
+				// The Copilot opening: everyone has its folder in
+				// their files from then on (copilot.OpenFolder).
+				s.copilot.OpenFolder(ctx, cuser(principal(ctx)))
+			}
 			list, err := s.copilot.Chats(ctx, principal(ctx).User.ID, lq)
 			return &copilotChatsOutput{Body: list}, err
 		})
@@ -765,7 +775,7 @@ func (s *Server) registerCopilot() {
 			out.Body.ID, out.Body.Path, out.Body.Name = n.ID, n.Path, n.Name
 			return out, err
 		})
-	sp := op("copilot-picture-save", http.MethodPost, "/copilot/pictures/{key}/save", "Save a picture of one of your chats at the top of your files")
+	sp := op("copilot-picture-save", http.MethodPost, "/copilot/pictures/{key}/save", "Save a picture of one of your chats in your Copilot folder")
 	sp.DefaultStatus = 201
 	register(s, sp, Member,
 		func(ctx context.Context, in *copilotPicturePath) (*copilotSavedOutput, error) {
@@ -800,7 +810,7 @@ func (s *Server) registerCopilot() {
 				_, _ = io.WriteString(hctx.BodyWriter(), html)
 			}}, nil
 		})
-	spg := op("copilot-page-save", http.MethodPost, "/copilot/pages/{key}/save", "Save a page of one of your chats at the top of your files")
+	spg := op("copilot-page-save", http.MethodPost, "/copilot/pages/{key}/save", "Save a page of one of your chats in your Copilot folder")
 	spg.DefaultStatus = 201
 	register(s, spg, Member,
 		func(ctx context.Context, in *copilotPicturePath) (*copilotSavedOutput, error) {
