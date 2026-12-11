@@ -118,12 +118,20 @@ test('a form from a blank page: every kind placed, named, moved, aligned, undone
   await press(page, info, p.x, p.y)
   await expect.poll(async () => (await fields(id)).find((x) => x.type === 'radio')?.widgets?.length, { timeout: 30_000 }).toBe(2)
 
-  // A drop-down given its choices.
+  // A drop-down given its choices, typed before the version that made it
+  // has come (its list of fields held back, as on a slow line): the
+  // drop-down's own two choices that version brings do not replace what
+  // was typed (they did, in Safari's engine, and nothing was sent).
+  const slow = '**/api/v1/pdf/*/fields'
+  await page.route(slow, async (r) => { await new Promise((ok) => setTimeout(ok, 2500)); await r.continue() })
   await kindButton('Drop-down').click()
   p = await at(page, 300, 280)
   await press(page, info, p.x, p.y)
   await expect.poll(async () => (await fields(id)).some((x) => x.type === 'combo'), { timeout: 30_000 }).toBe(true)
   await props.getByLabel('Choices').fill('Red\nGreen\nBlue')
+  await page.waitForTimeout(3000)
+  await page.unroute(slow)
+  await expect(props.getByLabel('Choices')).toHaveValue('Red\nGreen\nBlue')
   await props.getByLabel('Name').focus()
   await expect.poll(async () => (await fields(id)).find((x) => x.type === 'combo')?.options?.length, { timeout: 30_000 }).toBe(3)
 
