@@ -277,8 +277,15 @@ function Compose({ file, draft }: { file: number; draft?: Draft }) {
             <div className="sign-bar-state" role="status">
               {missing.length > 0 && <span className="sign-missing">{names(missing.map(label))} {missing.length === 1 ? 'still needs' : 'still need'} a signature field.</span>}
               {unassigned > 0 && <span className="sign-left-out">{unassigned === 1 ? '1 unassigned box is left out.' : `${unassigned} unassigned boxes are left out.`}</span>}
-              {saver.state === 'saved' && <span className="muted">Draft saved</span>}
-              {saver.state === 'failed' && <span className="sign-missing">Draft not saved</span>}
+              {/* The draft's line keeps its room while it says nothing (a
+                  save under way): the bar is in the page's flow on a
+                  phone, and its line coming and going with each save
+                  moved the pages under a finger about to press a field,
+                  which then placed a new one (signing-places.spec in
+                  Safari's engine, 2026-12-11). */}
+              {saver.state === 'failed'
+                ? <span className="sign-missing">Draft not saved</span>
+                : <span className="muted sign-draft-line" data-quiet={saver.state === 'saved' ? undefined : ''}>Draft saved</span>}
             </div>
             {saver.id !== null && <Button busy={discard.busy} onClick={() => void discard.run()}>Delete draft</Button>}
             <Button kind="primary" busy={send.busy} disabled={missing.length > 0 || incomplete || nobody} onClick={() => void send.run()}>Send</Button>
