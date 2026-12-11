@@ -79,8 +79,9 @@ const (
 	// MaxPages is how many web pages one fetch passes through to the
 	// file they name (a DOI's refresh page, then the article's page).
 	MaxPages = 2
-	// sniffLen is how many first bytes the kind is read from: a PDF's
-	// "%PDF-" may come anywhere in its first 1024 (as PDF readers allow).
+	// sniffLen is the most of the first bytes the kind is read from: a
+	// PDF's "%PDF-" may come anywhere in its first 1024 (as PDF readers
+	// allow).
 	sniffLen = 1024
 	// maxPage is the most of a web page read for the file it names.
 	maxPage = 1 << 20
@@ -435,11 +436,16 @@ func (f *Fetcher) get(ctx context.Context, u *url.URL, jar http.CookieJar, max i
 	b := &body{rc: res.Body, src: raw, max: max, over: over, ctx: ctx, cancel: cancel, idle: f.idle}
 	b.timer = time.AfterFunc(f.idle, func() { cancel(ErrSlow) })
 	b.r = bufio.NewReaderSize(readerFunc(b.read), 4096)
-	// The first bytes, for the kind (fewer when the file is shorter).
-	head, err := b.r.Peek(sniffLen)
+	// The first bytes, for the kind (fewer when the file is shorter):
+	// DetectContentType's 512 waited for, and up to sniffLen of what came
+	// with them (never waited for: a body may pause after its start).
+	head, err := b.r.Peek(512)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, bufio.ErrBufferFull) {
 		b.Close()
 		return nil, nil, err
+	}
+	if n := min(b.r.Buffered(), sniffLen); n > len(head) {
+		head, _ = b.r.Peek(n)
 	}
 	kind := sniff(head)
 	name, err := nameFor(res, kind)

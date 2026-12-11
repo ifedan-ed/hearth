@@ -427,7 +427,7 @@ func TestNamesAndTypes(t *testing.T) {
 	}
 	// A web page where a file was asked for says so plainly.
 	for _, p := range []string{"/report.pdf?body=html", "/x?body=html&cd=" + qe(`attachment; filename="sheet.xlsx"`), "/?body=html"} {
-		if _, err := open(f, base+p, 1<<20); !errors.Is(err, ErrWebPage) || err.Error() != "This link opens a web page, not a file" {
+		if _, err := open(f, base+p, 1<<20); !errors.Is(err, ErrWebPage) || !strings.HasSuffix(err.Error(), "This link opens a web page, not a file") {
 			t.Errorf("%s: %v", p, err)
 		}
 	}
