@@ -29,21 +29,22 @@ export default function LiveView({ full, tools, aside }: { full: boolean; tools?
   if (!l) return null
   const room = live.lkRoom()
   const title = l.title
-  const people: Participant[] = room ? [...room.remoteParticipants.values(), room.localParticipant] : []
+  const tiles = live.tiles()
   const waiting = l.phase === 'in' && room && room.remoteParticipants.size === 0 && !l.split
+  const off = l.phase !== 'in'
   // What the call says above the tiles: the connection being mended
   // first, then someone gone who may come back, then the ring.
-  const status = l.phase === 'connecting' ? 'Connecting' : l.phase === 'over' ? l.note || 'Call ended' : l.reconnecting ? 'Reconnecting'
+  const status = l.phase === 'connecting' ? 'Connecting' : l.phase === 'over' ? l.note || 'Call ended' : l.reconnecting || l.stalled ? 'Reconnecting'
     : l.waitingFor ? `Waiting for ${l.waitingFor} to come back` : waiting ? 'Calling' : ''
   if (!full) {
     return (
       <div className="call-mini" data-surface="card" role="region" aria-label={`Call: ${title}`}>
-        <Stage people={people} grid={false} mini />
+        <Stage tiles={tiles} grid={false} mini />
         <div className="call-mini-bar">
           <span className="call-mini-title">{status || title}</span>
-          <Ctl icon={l.mic ? 'micOn' : 'micOff'} label={l.mic ? 'Mute' : 'Unmute'} on={!l.mic} onClick={() => void live.toggleMic()} />
+          <Ctl icon={l.mic ? 'micOn' : 'micOff'} label={l.mic ? 'Mute' : 'Unmute'} on={!l.mic} onClick={live.toggleMic} />
           <Ctl icon="expand" label="Open the call" onClick={() => live.setFull(true)} />
-          <Ctl icon="hangUp" label="Leave" danger onClick={() => void live.hangUp()} />
+          <Ctl icon="hangUp" label="Leave" danger onClick={live.hangUp} />
         </div>
       </div>
     )
@@ -54,62 +55,69 @@ export default function LiveView({ full, tools, aside }: { full: boolean; tools?
         <span className="call-title">{title}</span>
         {l.encrypted && <span className="call-lock" title="Encrypted end to end" aria-label="Encrypted end to end"><Icon name="lock" size={16} /></span>}
         <span className="call-top-gap" />
-        {people.length > 2 && <Ctl icon={l.grid ? 'speakerView' : 'gridView'} label={l.grid ? 'Speaker view' : 'Grid view'} onClick={live.toggleGrid} />}
+        {room && room.remoteParticipants.size > 1 && <Ctl icon={l.grid ? 'speakerView' : 'gridView'} label={l.grid ? 'Speaker view' : 'Grid view'} onClick={live.toggleGrid} />}
         {l.mini && <Ctl icon="shrink" label="Minimise the call" onClick={() => live.setFull(false)} />}
       </header>
-      {status && <div className="call-status" role="status">{status}</div>}
-      {!status && l.weak && <div className="call-status call-weak" role="status">Your connection is weak</div>}
+      {(status || l.weak) && <div className={status ? 'call-status' : 'call-status call-weak'} role="status">{status || 'Your connection is weak'}</div>}
       {l.muteAudio && <button type="button" className="btn btn-primary call-sound" onClick={() => void live.hearSound()}>Turn on sound</button>}
-      <Stage people={people} grid={l.grid} />
+      <Stage tiles={tiles} grid={l.grid} />
       <footer className="call-controls" role="toolbar" aria-label="Call controls">
-        <Ctl big icon={l.mic ? 'micOn' : 'micOff'} label={l.mic ? 'Mute' : 'Unmute'} on={!l.mic} onClick={() => void live.toggleMic()} disabled={l.phase !== 'in'} />
-        <Ctl big icon={l.camera ? 'video' : 'videoOff'} label={l.camera ? 'Turn camera off' : 'Turn camera on'} on={!l.camera} onClick={() => void live.toggleCamera()} disabled={l.phase !== 'in'} />
-        {handheld() && l.camera && <Ctl big icon="cameraFlip" label="Switch camera" onClick={() => void live.flipCamera()} />}
-        {screenShare() && <Ctl big icon="screenShare" label={l.screen ? 'Stop sharing' : 'Share screen'} active={l.screen} onClick={() => void live.toggleScreen()} disabled={l.phase !== 'in'} />}
-        <Ctl big icon="hand" label={l.hand ? 'Lower hand' : 'Raise hand'} active={l.hand} onClick={() => void live.toggleHand()} disabled={l.phase !== 'in'} />
+        <Ctl big icon={l.mic ? 'micOn' : 'micOff'} label={l.mic ? 'Mute' : 'Unmute'} on={!l.mic} onClick={live.toggleMic} disabled={off} />
+        <Ctl big icon={l.camera ? 'video' : 'videoOff'} label={l.camera ? 'Turn camera off' : 'Turn camera on'} on={!l.camera} onClick={live.toggleCamera} disabled={off} />
+        {handheld() && l.camera && <Ctl big icon="cameraFlip" label="Switch camera" onClick={live.flipCamera} />}
+        {screenShare() && <Ctl big icon="screenShare" label={l.screen ? 'Stop sharing' : 'Share screen'} active={l.screen} onClick={live.toggleScreen} disabled={off} />}
+        <Ctl big icon="hand" label={l.hand ? 'Lower hand' : 'Raise hand'} active={l.hand} onClick={live.toggleHand} disabled={off} />
         {tools}
         {l.phase === 'in' && <Suspense fallback={null}><Extras /></Suspense>}
         <Ctl big icon="devices" label="Devices" onClick={() => setDevicesOpen(true)} />
-        <Ctl big icon="hangUp" label="Leave" danger onClick={() => void live.hangUp()} />
+        <Ctl big icon="hangUp" label="Leave" danger onClick={live.hangUp} />
       </footer>
       {aside}
-      {people.filter((p) => !p.isLocal).map((p) => <Sounds key={p.identity} p={p} />)}
+      {room && [...room.remoteParticipants.values()].map((p) => <Sounds key={p.identity} p={p} />)}
       {devicesOpen && <Suspense fallback={null}><Devices onClose={() => setDevicesOpen(false)} /></Suspense>}
     </div>
   )
 }
 
-// Ctl is one round control.
+// Ctl is one round control. Its action may be async (live.ts's): the
+// press does not wait on it.
 export function Ctl({ icon, label, onClick, on, active, danger, big, disabled }: {
-  icon: IconName; label: string; onClick: () => void; on?: boolean; active?: boolean; danger?: boolean; big?: boolean; disabled?: boolean
+  icon: IconName; label: string; onClick: () => unknown; on?: boolean; active?: boolean; danger?: boolean; big?: boolean; disabled?: boolean
 }) {
   return (
     <button type="button" className={`call-ctl${big ? ' big' : ''}${on ? ' off' : ''}${active ? ' active' : ''}${danger ? ' danger' : ''}`}
-      aria-label={label} title={label} aria-pressed={on || active ? true : undefined} onClick={onClick} disabled={disabled}>
+      aria-label={label} title={label} aria-pressed={on || active || undefined} onClick={onClick} disabled={disabled}>
       <Icon name={icon} size={big ? 24 : 20} />
     </button>
   )
 }
 
-// A tile is a person's camera, or the screen they share.
-type Tile = { key: string; p: Participant; screen: boolean }
+// A tile: a camera or a shared screen (live.ts).
+type Tile = live.Tile
 
 // Stage lays out the tiles: a grid, or the speaker (whoever shares a
 // screen, else the latest to speak, else the first other person) large
-// and the rest in a strip.
-function Stage({ people, grid, mini }: { people: Participant[]; grid: boolean; mini?: boolean }) {
-  const tiles: Tile[] = []
-  for (const p of people) {
-    tiles.push({ key: `${p.identity}/c`, p, screen: false })
-    if (p.getTrackPublication(Track.Source.ScreenShare)?.track) tiles.push({ key: `${p.identity}/s`, p, screen: true })
-  }
-  const others = tiles.filter((t) => !t.p.isLocal)
-  const main = tiles.find((t) => t.screen) ?? others.find((t) => t.p.isSpeaking) ?? others[0] ?? tiles[0]
+// and the rest in a strip. A grid larger than a page goes in pages, the
+// one speaking always on the first (live.gridPage).
+function Stage({ tiles, grid, mini }: { tiles: Tile[]; grid: boolean; mini?: boolean }) {
+  const main = live.mainOf(tiles)
   if (!main) return <div className="call-stage" />
   if (mini) return <div className="call-stage mini"><TileView t={main} /></div>
   if (grid || tiles.length <= 1) {
-    const cols = Math.ceil(Math.sqrt(tiles.length))
-    return <div className="call-stage grid" style={{ ['--cols' as string]: cols }}>{tiles.map((t) => <TileView key={t.key} t={t} />)}</div>
+    const { shown, at, pages } = live.gridPage(tiles, handheld() ? 4 : 9)
+    const cols = Math.ceil(Math.sqrt(shown.length))
+    return (
+      <>
+        <div className="call-stage grid" style={{ ['--cols' as string]: cols }}>{shown.map((t) => <TileView key={t.key} t={t} />)}</div>
+        {pages > 1 && (
+          <nav className="call-pages" aria-label="Pages">
+            <Ctl icon="chevronLeft" label="Previous page" onClick={() => live.setPage(at - 1)} disabled={at === 0} />
+            <span>{at + 1} / {pages}</span>
+            <Ctl icon="chevron" label="Next page" onClick={() => live.setPage(at + 1)} disabled={at === pages - 1} />
+          </nav>
+        )}
+      </>
+    )
   }
   return (
     <div className="call-stage speaker">
@@ -153,7 +161,7 @@ function Video({ track, mirror, contain }: { track: LkVideo; mirror: boolean; co
 // element names its track's source (data-call-audio).
 function Sounds({ p }: { p: Participant }) {
   const tracks = [Track.Source.Microphone, Track.Source.ScreenShareAudio]
-    .map((s) => p.getTrackPublication(s)?.track as RemoteTrack | undefined).filter((x): x is RemoteTrack => !!x)
+    .flatMap((s) => p.getTrackPublication(s)?.track ?? []) as RemoteTrack[]
   return <>{tracks.map((t) => <Audio key={t.sid} track={t} />)}</>
 }
 

@@ -30,10 +30,10 @@ test.afterAll(async () => {
 // token signs a LiveKit token with the test server's key pair: an
 // outsider let into the call's LiveKit room, as a server that leaked its
 // room would let them in. They never get the call's key.
-function token(room: string, identity: string) {
+function token(room: string, identity: string, canPublish = false) {
   const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
   const now = Math.floor(Date.now() / 1000)
-  const body = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ iss: 'e2e-calls', sub: identity, nbf: now - 10, exp: now + 600, video: { room, roomJoin: true, canSubscribe: true, canPublish: false } })}`
+  const body = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ iss: 'e2e-calls', sub: identity, nbf: now - 10, exp: now + 600, video: { room, roomJoin: true, canSubscribe: true, canPublish } })}`
   return `${body}.${createHmac('sha256', process.env.E2E_CALLS_SECRET!).update(body).digest('base64url')}`
 }
 
@@ -363,4 +363,234 @@ test('calls: every way a call ends shows it ended on both sides', async ({ baseU
   await shot(ada.page, info, 'ce3-after-reload')
   await ada.ctx.close()
   await ben.ctx.close()
+})
+
+// A call answered on two of the person's devices goes on on one of them.
+// LiveKit lets one connection per person into a room and puts the device
+// that was in first out; that device once hung up as it left, which in a
+// direct chat ended the call for both, on the device that stayed as well.
+// The web offers no Call or Join in a chat whose call the person is in
+// already (on any device), so the way two devices join here is the ring,
+// answered on both before either is reported in. Which one LiveKit keeps
+// is whichever connected last; the test asks only that one stays.
+test('calls: answering on a second device moves the call there', async ({ baseURL }, info) => {
+  test.setTimeout(180_000)
+  const a = unique(info, 'cm')
+  const b = unique(info, 'cn')
+  const adaName = `Ada ${a}`
+  const benName = `Ben ${b}`
+  await makeUser(baseURL!, a, { displayName: adaName })
+  await makeUser(baseURL!, b, { displayName: benName })
+  const use = { ...info.project.use, permissions: ['camera', 'microphone'] }
+  const ada = await person(chrome, baseURL!, a, use)
+  await openTalk(ada.page)
+  await startWith(ada.page, b, benName)
+  const benIn = async () => {
+    const ben = await person(chrome, baseURL!, b, use)
+    await openTalk(ben.page)
+    await ben.page.getByRole('listitem').filter({ hasText: adaName }).click()
+    await expect(ben.page.getByRole('heading', { name: adaName, level: 1 })).toBeVisible()
+    return ben
+  }
+  const bens = [await benIn(), await benIn()]
+  await ada.page.getByRole('button', { name: 'Call', exact: true }).click()
+  const rings = bens.map((b) => b.page.getByRole('alertdialog', { name: `Call from ${adaName}` }))
+  for (const r of rings) await expect(r).toBeVisible({ timeout: 20_000 })
+  // Both answered, one right after the other: the second ring is still up,
+  // as it stops only once LiveKit reports the first device in.
+  for (const r of rings) await r.getByRole('button', { name: 'Answer' }).click({ timeout: 5_000 })
+  const adaCall = ada.page.getByRole('dialog', { name: `Call: ${benName}` })
+  await expect(adaCall.getByLabel('Encrypted end to end')).toBeVisible({ timeout: 20_000 })
+
+  // One of Ben's devices is put out and closes its call; the other stays
+  // in it. The call is not over: Ada is still in it with Ben, well past
+  // the time a hang-up would take to end it.
+  const benCall = (p: Page) => p.locator('[aria-label^="Call: "]')
+  await expect.poll(async () => (await Promise.all(bens.map((b) => benCall(b.page).count()))).join(','), { timeout: 20_000 })
+    .toMatch(/^(1,0|0,1)$/)
+  const kept = (await benCall(bens[0].page).count()) ? bens[0] : bens[1]
+  await expect(kept.page.getByRole('dialog', { name: `Call: ${adaName}` }).getByLabel('Encrypted end to end')).toBeVisible({ timeout: 20_000 })
+  await ada.page.waitForTimeout(6_000)
+  await expect(adaCall.getByRole('button', { name: 'Leave' })).toBeVisible()
+  await expect(adaCall.getByRole('status')).toHaveCount(0)
+  await expect(adaCall.locator(`.call-tile[data-identity]`)).toHaveCount(2)
+  await expect(kept.page.getByRole('dialog', { name: `Call: ${adaName}` }).getByRole('button', { name: 'Leave' })).toBeVisible()
+  await expect(ada.page.locator('.talk-call-strip')).toHaveCount(1)
+  for (const b of bens) await expect(benCall(b.page)).toHaveCount(b === kept ? 1 : 0)
+
+  // Hanging up on the device that stayed ends it for both, as ever.
+  await benCall(kept.page).getByRole('button', { name: 'Leave' }).click()
+  await expect(ada.page.locator('.talk-call-line').last()).toHaveText(/^Call, \d+ s/, { timeout: 8_000 })
+  await expect(ada.page.locator('.talk-call-strip')).toHaveCount(0)
+  for (const p of [ada, ...bens]) await p.ctx.close()
+})
+
+// A call that receives nothing says so within three seconds, and stops
+// saying it the moment media comes again. LiveKit says Reconnecting only
+// when its own signalling notices, about 13 s into a cut. The cut here
+// is the page's view of it: the browser's statistics (what the page
+// reads to see media arrive) stand still on Ben's page, as they do when
+// his network is cut; the timing itself is stall.test.ts's.
+test('calls: a call that receives nothing says Reconnecting until media comes again', async ({ baseURL }, info) => {
+  test.setTimeout(120_000)
+  const a = unique(info, 'cr')
+  const b = unique(info, 'cs')
+  const adaName = `Ada ${a}`
+  const benName = `Ben ${b}`
+  await makeUser(baseURL!, a, { displayName: adaName })
+  await makeUser(baseURL!, b, { displayName: benName })
+  const use = { ...info.project.use, permissions: ['camera', 'microphone'] }
+  const ada = await person(chrome, baseURL!, a, use)
+  await openTalk(ada.page)
+  await startWith(ada.page, b, benName)
+  const ben = await person(chrome, baseURL!, b, use)
+  await openTalk(ben.page)
+  await ada.page.getByRole('button', { name: 'Call', exact: true }).click()
+  await ben.page.getByRole('alertdialog', { name: `Call from ${adaName}` }).getByRole('button', { name: 'Answer' }).click({ timeout: 20_000 })
+  const benCall = ben.page.getByRole('dialog', { name: `Call: ${adaName}` })
+  await expect(benCall.getByLabel('Encrypted end to end')).toBeVisible({ timeout: 20_000 })
+  await expect(ada.page.getByRole('dialog', { name: `Call: ${benName}` }).getByLabel('Encrypted end to end')).toBeVisible({ timeout: 20_000 })
+  // An ordinary call says nothing.
+  await ben.page.waitForTimeout(4_000)
+  await expect(benCall.getByRole('status')).toHaveCount(0)
+
+  await ben.page.evaluate(() => {
+    const w = window as unknown as { cut?: boolean }
+    for (const C of [RTCRtpReceiver, RTCRtpSender]) {
+      const real = C.prototype.getStats
+      const last = new WeakMap<object, RTCStatsReport>()
+      C.prototype.getStats = async function (this: RTCRtpReceiver | RTCRtpSender) {
+        const kept = last.get(this)
+        if (w.cut && kept) return kept
+        const r = await real.call(this)
+        last.set(this, r)
+        return r
+      }
+    }
+    w.cut = true
+  })
+  const cutAt = Date.now()
+  await expect(benCall.getByRole('status')).toHaveText('Reconnecting', { timeout: 6_000 })
+  const said = Date.now() - cutAt
+  console.log(`Reconnecting said ${said} ms into the cut`)
+  expect(said).toBeGreaterThanOrEqual(2_000)
+  await shot(ben.page, info, 'cr0-reconnecting')
+  await ben.page.evaluate(() => {
+    ;(window as unknown as { cut?: boolean }).cut = false
+  })
+  await expect(benCall.getByRole('status')).toHaveCount(0, { timeout: 2_000 })
+  await benCall.getByRole('button', { name: 'Leave' }).click()
+  await ada.ctx.close()
+  await ben.ctx.close()
+})
+
+// people joins `n` people to a call's LiveKit room with LiveKit's own
+// client, from one page: a large meeting's crowd, whose tiles show.
+// speak(i) has person i send a steady tone, which LiveKit hears as
+// speaking.
+async function people(room: string, n: number) {
+  const req = createRequire(import.meta.url)
+  const umd = readFileSync(req.resolve('livekit-client').replace(/livekit-client\.esm\.mjs$/, 'livekit-client.umd.js'))
+  const ctx = await chrome.newContext({ permissions: ['microphone'] })
+  const page = await ctx.newPage()
+  await page.route('http://localhost:9/**', (r) => {
+    const u = new URL(r.request().url())
+    if (u.pathname === '/lk.js') return r.fulfill({ body: umd, contentType: 'text/javascript' })
+    return r.fulfill({ body: '<!doctype html><title>crowd</title><script src="/lk.js"></script>', contentType: 'text/html' })
+  })
+  await page.goto('http://localhost:9/')
+  const toks = Array.from({ length: n }, (_, i) => token(room, `crowd-${i}`, true))
+  await page.evaluate(async ({ url, toks }) => {
+    const LK = (window as unknown as { LivekitClient: typeof import('livekit-client') }).LivekitClient
+    const rooms = []
+    for (const tok of toks) {
+      // No frame encryption: what they send is a tone nobody needs to
+      // decode, and an encrypting client here sent nothing at all.
+      const r = new LK.Room()
+      await r.connect(url, tok, { autoSubscribe: false })
+      rooms.push(r)
+    }
+    ;(window as unknown as { crowd: unknown[] }).crowd = rooms
+  }, { url: `ws://127.0.0.1:${process.env.E2E_CALLS_PORT}`, toks })
+  return {
+    ctx,
+    // A steady tone, not the fake microphone's beep: LiveKit counts
+    // someone as speaking from a level held over its window, which a
+    // short beep a second does not reach.
+    speak: (i: number) => page.evaluate(async (i) => {
+      const LK = (window as unknown as { LivekitClient: typeof import('livekit-client') }).LivekitClient
+      const rooms = (window as unknown as { crowd: import('livekit-client').Room[] }).crowd
+      const audio = new AudioContext()
+      const tone = audio.createOscillator()
+      const out = audio.createMediaStreamDestination()
+      tone.connect(out)
+      tone.start()
+      await audio.resume()
+      await rooms[i].localParticipant.publishTrack(out.stream.getAudioTracks()[0], { source: LK.Track.Source.Microphone })
+    }, i),
+  }
+}
+
+// A large meeting's grid goes in pages: a page full (nine tiles on a
+// computer, four on a phone), arrows to the next, and whoever speaks is
+// brought onto the first page.
+test('calls: a large call goes in grid pages, the one speaking on the first', async ({ baseURL }, info) => {
+  test.setTimeout(180_000)
+  const size = isPhone(info) ? 4 : 9
+  const a = unique(info, 'cg')
+  const b = unique(info, 'ch')
+  const adaName = `Ada ${a}`
+  const benName = `Ben ${b}`
+  await makeUser(baseURL!, a, { displayName: adaName })
+  await makeUser(baseURL!, b, { displayName: benName })
+  const use = { ...info.project.use, permissions: ['camera', 'microphone'] }
+  const ada = await person(chrome, baseURL!, a, use)
+  await openTalk(ada.page)
+  await startWith(ada.page, b, benName)
+  const ben = await person(chrome, baseURL!, b, use)
+  await openTalk(ben.page)
+  await ada.page.getByRole('button', { name: 'Call', exact: true }).click()
+  await ben.page.getByRole('alertdialog', { name: `Call from ${adaName}` }).getByRole('button', { name: 'Answer' }).click({ timeout: 20_000 })
+  const adaCall = ada.page.getByRole('dialog', { name: `Call: ${benName}` })
+  await expect(adaCall.getByLabel('Encrypted end to end')).toBeVisible({ timeout: 20_000 })
+  const callId = await ada.page.evaluate(async () => {
+    const r = await fetch('/api/v1/talk/rooms', { credentials: 'same-origin' })
+    const l = await r.json() as { rooms: Array<{ call?: { id: number } }> }
+    return l.rooms.find((x) => x.call)?.call?.id ?? 0
+  })
+  expect(callId).toBeGreaterThan(0)
+  // Both muted: only the one made to speak below speaks.
+  await adaCall.getByRole('button', { name: 'Mute' }).click()
+  await ben.page.getByRole('dialog', { name: `Call: ${adaName}` }).getByRole('button', { name: 'Mute' }).click()
+
+  // Ada, Ben and `size - 1` more: one more than a page.
+  const crowd = await people(`hearth-call-${callId}`, size - 1)
+  const tiles = adaCall.locator('.call-tile[data-identity]')
+  await adaCall.getByRole('button', { name: 'Grid view' }).click()
+  await expect(adaCall.getByText(`1 / 2`)).toBeVisible({ timeout: 20_000 })
+  await expect(tiles).toHaveCount(size)
+  await adaCall.getByRole('button', { name: 'Next page' }).click()
+  await expect(adaCall.getByText(`2 / 2`)).toBeVisible()
+  await expect(tiles).toHaveCount(1)
+  // Whoever LiveKit listed last is on the second page.
+  const id = (await tiles.first().getAttribute('data-identity'))!
+  const away = adaCall.locator(`.call-tile[data-identity="${id}"]`)
+  await adaCall.getByRole('button', { name: 'Previous page' }).click()
+  await expect(adaCall.getByText(`1 / 2`)).toBeVisible()
+  await expect(away).toHaveCount(0)
+  await shot(ada.page, info, 'cg0-grid-page')
+
+  // They speak: on the first page now, in the place of someone who has
+  // not spoken, who goes to the second.
+  if (id.startsWith('crowd-')) await crowd.speak(Number(id.slice(6)))
+  else await ben.page.getByRole('dialog', { name: `Call: ${adaName}` }).getByRole('button', { name: 'Unmute' }).click()
+  await expect(away).toHaveCount(1, { timeout: 15_000 })
+  await expect(tiles).toHaveCount(size)
+  await shot(ada.page, info, 'cg1-speaker-first-page')
+  await adaCall.getByRole('button', { name: 'Next page' }).click()
+  await expect(tiles).toHaveCount(1)
+  await expect(away).toHaveCount(0)
+
+  await adaCall.getByRole('button', { name: 'Leave' }).click()
+  for (const c of [crowd.ctx, ada.ctx, ben.ctx]) await c.close()
 })
