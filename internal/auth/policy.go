@@ -313,8 +313,7 @@ func (s *Service) SendMailCode(ctx context.Context, sess *session.Session) error
 	if err := s.kv.Do(ctx, s.kv.B().Pexpire().Key(mailCodeKey(row.ID)).Milliseconds(mailCodeTTL.Milliseconds()).Build()).Error(); err != nil {
 		return err
 	}
-	msg := hmail.Message{To: *row.Email, Subject: code + " is your Hearth code",
-		Text: "Your code is " + code + ".\n\nIt works once, for ten minutes. If you did not ask for it, someone has your password: change it.\n"}
+	msg := hmail.SecondStepCode(*row.Email, code, mailCodeTTL, s.origin)
 	if err := s.guestMail.Send(ctx, msg); err != nil {
 		s.log.ErrorContext(ctx, "second-step code not sent", "user", row.ID, "err", err)
 		return fault.New(502, "mail_failed", "The mail could not be sent")

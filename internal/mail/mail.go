@@ -1,11 +1,13 @@
-// Package mail sends Hearth's few emails (a share sent by mail, for now)
-// through an SMTP server the deployment names: Cloudflare Email Service on
+// Package mail writes and sends the mails Hearth writes itself (codes,
+// links, invitations, notices: every one in the one design of letter.go,
+// their words in this package's other files and in signing's and the
+// weekly summary's own) through an SMTP server the deployment names: Cloudflare Email Service on
 // example.org, or any relay. Every part is explicit (MAIL_*): host, port,
 // the kind of TLS, the sender. With none of it set, mail is off and the
 // features that need it say so; there is no guessed relay or port.
 //
-// Messages are plain words in a text part and a simple HTML part, with no
-// tracking pixels or rewritten links.
+// Messages are a text part and an HTML part with the same words, with no
+// tracking pixels, remote images or rewritten links.
 package mail
 
 import (
@@ -83,6 +85,10 @@ type Attachment struct {
 	// Type is its media type (application/pdf).
 	Type string
 	Data []byte
+	// ContentID, when set, makes the file part of the HTML (a letter's
+	// mark, shown by cid:): it travels inline beside the HTML part, not
+	// as a file to open.
+	ContentID string `json:"contentId,omitempty"`
 }
 
 // Mailer sends messages. A nil *Mailer is mail switched off: Send answers
@@ -154,7 +160,8 @@ func (m *Mailer) build(msg Message, to *mail.Address) ([]byte, error) {
 }
 
 // Compose writes a message: headers and a multipart/alternative body
-// (text, HTML, and the calendar part for iMIP), wrapped in
+// (text, HTML with the files it shows inline in a multipart/related, and
+// the calendar part for iMIP), wrapped in
 // multipart/mixed when files travel with it (invite.ics for iMIP, and any
 // attachments). The mail app uses it too, for answers to invitations sent
 // from a person's own mailbox.
@@ -164,7 +171,17 @@ func Compose(from mail.Address, to *mail.Address, msg Message) ([]byte, error) {
 	_, _ = rand.Read(id)
 	boundary := "hearth-" + hex.EncodeToString(id[:8])
 
-	files := msg.Attachments
+	var files, inline []Attachment
+	for _, f := range msg.Attachments {
+		if f.ContentID != "" {
+			if err := clean(f.ContentID); err != nil || strings.ContainsAny(f.ContentID, "<>") || msg.HTML == "" {
+				return nil, errors.New("mail: an inline file needs a plain Content-ID and an HTML part")
+			}
+			inline = append(inline, f)
+		} else {
+			files = append(files, f)
+		}
+	}
 	if len(msg.Calendar) > 0 {
 		if err := clean(msg.Method); err != nil || msg.Method == "" {
 			return nil, errors.New("mail: a calendar message needs its method")
@@ -172,7 +189,7 @@ func Compose(from mail.Address, to *mail.Address, msg Message) ([]byte, error) {
 		// Clients that do not read the calendar part still get the file.
 		files = append([]Attachment{{Name: "invite.ics", Type: "application/ics", Data: msg.Calendar}}, files...)
 	}
-	for _, f := range files {
+	for _, f := range append(files[:len(files):len(files)], inline...) {
 		if err := clean(f.Name); err != nil || strings.ContainsAny(f.Name, `"\`) || f.Name == "" {
 			return nil, errors.New("mail: an attachment needs a plain file name")
 		}
@@ -205,8 +222,8 @@ func Compose(from mail.Address, to *mail.Address, msg Message) ([]byte, error) {
 	}
 	h("Content-Type", `multipart/alternative; boundary="`+boundary+`"`)
 	b.WriteString("\r\n")
-	part := func(ctype, body string) error {
-		fmt.Fprintf(&b, "--%s\r\nContent-Type: %s; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n", boundary, ctype)
+	part := func(bound, ctype, body string) error {
+		fmt.Fprintf(&b, "--%s\r\nContent-Type: %s; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n", bound, ctype)
 		w := quotedprintable.NewWriter(&b)
 		if _, err := w.Write([]byte(strings.ReplaceAll(body, "\n", "\r\n"))); err != nil {
 			return err
@@ -217,11 +234,27 @@ func Compose(from mail.Address, to *mail.Address, msg Message) ([]byte, error) {
 		b.WriteString("\r\n")
 		return nil
 	}
-	if err := part("text/plain", msg.Text); err != nil {
+	if err := part(boundary, "text/plain", msg.Text); err != nil {
 		return nil, err
 	}
-	if msg.HTML != "" {
-		if err := part("text/html", msg.HTML); err != nil {
+	switch {
+	case len(inline) > 0:
+		// The HTML and the files it shows by cid: travel together
+		// (RFC 2387), so no client lists the mark as an attachment.
+		related := "hearth-related-" + hex.EncodeToString(id[4:12])
+		fmt.Fprintf(&b, "--%s\r\nContent-Type: multipart/related; type=\"text/html\"; boundary=\"%s\"\r\n\r\n", boundary, related)
+		if err := part(related, "text/html", msg.HTML); err != nil {
+			return nil, err
+		}
+		for _, f := range inline {
+			fmt.Fprintf(&b, "--%s\r\nContent-Type: %s\r\nContent-ID: <%s>\r\nContent-Disposition: %s\r\nContent-Transfer-Encoding: base64\r\n\r\n",
+				related, mime.FormatMediaType(f.Type, map[string]string{"name": f.Name}), f.ContentID,
+				mime.FormatMediaType("inline", map[string]string{"filename": f.Name}))
+			writeBase64(&b, f.Data)
+		}
+		fmt.Fprintf(&b, "--%s--\r\n", related)
+	case msg.HTML != "":
+		if err := part(boundary, "text/html", msg.HTML); err != nil {
 			return nil, err
 		}
 	}

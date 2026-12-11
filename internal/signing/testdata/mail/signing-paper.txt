@@ -1,0 +1,15 @@
+Subject: Sam Okafor asks to sign Lease <b>2027</b> on paper
+
+Sam Okafor asks to sign Lease <b>2027</b> on paper
+
+They ask to sign on paper instead of electronically. The request stays open.
+
+Document: Lease <b>2027</b>
+Signer: Sam Okafor
+
+View the request:
+https://hearth.example.org/sign/abc
+
+-- 
+Sent for Ada Obi.
+Hearth, hearth.example.org

@@ -136,8 +136,7 @@ func (s *Service) mailOne(ctx context.Context, userID int64, subject, link, stop
 		return
 	}
 	if err == nil {
-		err = s.mail.Send(ctx, hmail.Message{To: to, Subject: subject, Text: subject + ".\n\nOpen it here:\n" + s.origin + link +
-			"\n\n" + stop + "\n"})
+		err = s.mail.Send(ctx, hmail.Notice(to, subject, s.origin+link, stop, s.origin))
 	}
 	if err != nil {
 		s.log.WarnContext(ctx, "notifications: not mailed", "user", userID, "err", err)

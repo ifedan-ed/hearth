@@ -1,10 +1,7 @@
 package mail
 
 import (
-	"bytes"
-	htmltemplate "html/template"
 	"strings"
-	texttemplate "text/template"
 	"time"
 )
 
@@ -28,8 +25,11 @@ type Share struct {
 	// Guest: the mail goes to a guest, who signs in with a code mailed to
 	// this address; the link opens the sign-in, then what is shared.
 	Guest bool
+	// Site is Hearth's address, for the footer.
+	Site string
 }
 
+// Kind is "folder" or "file".
 func (s Share) Kind() string {
 	if s.Folder {
 		return "folder"
@@ -37,51 +37,25 @@ func (s Share) Kind() string {
 	return "file"
 }
 
-// ExpiresText is the expiry date in words, or "".
-func (s Share) ExpiresText() string {
-	if s.Expires == nil {
-		return ""
-	}
-	return s.Expires.Format("2 January 2006")
-}
-
-var shareText = texttemplate.Must(texttemplate.New("t").Parse(`{{.Sharer}} shared the {{.Kind}} "{{.Item}}" with you.
-{{if .Note}}
-{{.Note}}
-{{end}}
-Open it: {{.Link}}
-{{if .Guest}}
-Sign in with a code sent to this address. No password is needed.
-{{end}}{{if .Password}}
-It needs a password, which {{.Sharer}} will give you.
-{{end}}{{if .ExpiresText}}
-The link works until {{.ExpiresText}}.
-{{end}}
---
-Sent by Hearth
-`))
-
-var shareHTML = htmltemplate.Must(htmltemplate.New("h").Parse(`<!doctype html>
-<html><body style="font-family:system-ui,sans-serif;color:#1f1b16;line-height:1.5">
-<p>{{.Sharer}} shared the {{.Kind}} <b>{{.Item}}</b> with you.</p>
-{{if .Note}}<p style="white-space:pre-wrap;border-left:3px solid #e4dfd7;padding-left:10px">{{.Note}}</p>{{end}}
-<p><a href="{{.Link}}" style="display:inline-block;background:#0070ad;color:#fff;padding:10px 16px;border-radius:7px;text-decoration:none">Open {{.Item}}</a></p>
-{{if .Guest}}<p>Sign in with a code sent to this address. No password is needed.</p>{{end}}
-{{if .Password}}<p>It needs a password, which {{.Sharer}} will give you.</p>{{end}}
-{{if .ExpiresText}}<p>The link works until {{.ExpiresText}}.</p>{{end}}
-<p style="color:#6d655b;font-size:13px">Sent by Hearth</p>
-</body></html>
-`))
-
-// ShareMessage writes the invitation to to.
+// ShareMessage writes the invitation to to: who shared what, their note,
+// one button to open it, and in one muted line how it opens (a code, a
+// password) and until when.
 func ShareMessage(to string, s Share) (Message, error) {
-	var t, h bytes.Buffer
-	if err := shareText.Execute(&t, s); err != nil {
-		return Message{}, err
+	item := strings.TrimSpace(s.Item)
+	var note []string
+	if s.Guest {
+		note = append(note, "You sign in with a code sent to this address; no password is needed.")
 	}
-	if err := shareHTML.Execute(&h, s); err != nil {
-		return Message{}, err
+	if s.Password {
+		note = append(note, "It needs a password, which "+s.Sharer+" will give you.")
 	}
-	subject := s.Sharer + " shared " + strings.TrimSpace(s.Item) + " with you"
-	return Message{To: to, Subject: subject, Text: t.String(), HTML: h.String(), ReplyTo: s.SharerEmail}, nil
+	if s.Expires != nil {
+		note = append(note, "The link works until "+s.Expires.Format("2 January 2006")+".")
+	}
+	l := Letter{Subject: s.Sharer + " shared " + item + " with you", Heading: s.Sharer + " shared a " + s.Kind() + " with you",
+		Lead: item, Quote: strings.TrimSpace(s.Note), QuoteFrom: s.Sharer, Button: "Open the " + s.Kind(), URL: s.Link, Note: strings.Join(note, " "),
+		Why: "You got this because " + s.Sharer + " shared it with this address.", Site: s.Site}
+	m, err := l.Message(to)
+	m.ReplyTo = s.SharerEmail
+	return m, err
 }

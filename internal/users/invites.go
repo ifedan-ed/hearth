@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -242,15 +241,7 @@ func (s *Service) CreateInvite(ctx context.Context, in Inviter, n NewInvite) (In
 // address (who invited, the link, how long it works), never anything
 // about the address itself.
 func (s *Service) mailInvite(ctx context.Context, inviter string, row store.Invite, token string) error {
-	days := "1 day"
-	if row.Days != 1 {
-		days = strconv.Itoa(int(row.Days)) + " days"
-	}
-	link := s.origin + InvitePath + "#" + token
-	msg := hmail.Message{To: row.Email, Subject: inviter + " invited you to Hearth",
-		Text: inviter + " invited you to Hearth.\n\nCreate your account here:\n" + link +
-			"\n\nThe link works once, for " + days + " (until " + row.ExpiresAt.UTC().Format("2 January 2006, 15:04 UTC") + ").\n" +
-			"If you did not expect this, ignore this mail.\n"}
+	msg := hmail.Invite(row.Email, inviter, s.origin+InvitePath+"#"+token, row.ExpiresAt, s.origin)
 	if err := s.mailer.Send(ctx, msg); err != nil {
 		return errMailFailed
 	}

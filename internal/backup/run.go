@@ -353,22 +353,11 @@ func (s *Service) mailAdmins(ctx context.Context, text string) {
 		s.d.Log.ErrorContext(ctx, "backup: admins not mailed of a failure", "err", err)
 		return
 	}
-	msg := failureMail(s.d.Origin, text)
 	for _, addr := range to {
-		m := msg
-		m.To = addr
+		m := hmail.BackupFailed(addr, text, s.d.Origin)
 		if err := s.d.Mailer.Send(ctx, m); err != nil {
 			s.d.Log.ErrorContext(ctx, "backup: admin not mailed of a failure", "to", addr, "err", err)
 		}
-	}
-}
-
-// failureMail is the email of one failure: what failed, and where the
-// backups page is.
-func failureMail(origin, text string) hmail.Message {
-	return hmail.Message{
-		Subject: "Hearth backup FAILED",
-		Text:    text + "\n\nBackups: " + origin + "/admin/backups\n",
 	}
 }
 

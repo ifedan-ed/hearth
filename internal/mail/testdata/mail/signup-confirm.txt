@@ -1,0 +1,12 @@
+Subject: Confirm your Hearth account
+
+Confirm your address
+
+To create the account sam. The link works once, for 24 hours.
+
+Confirm and create:
+https://cloud.example.org/signup#t
+
+-- 
+Someone asked for a Hearth account with this address. If it was not you, ignore this mail: no account is made.
+Hearth, cloud.example.org

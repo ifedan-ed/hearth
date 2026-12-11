@@ -1,0 +1,20 @@
+Subject: Ada Obi sent you Lease <b>2027</b> to sign
+
+Ada Obi sent you a document to review and sign
+
+Ada Obi wrote:
+Hello,
+please sign by Friday.
+
+Document: Lease <b>2027</b>
+From: Ada Obi (ada@example.org)
+Sign by: 12 December 2026
+Reminders: Every 2 days until signed
+Identity check: A code is sent to this address before the document opens
+
+Review and sign:
+https://hearth.example.org/sign/abc
+
+-- 
+Sent for Ada Obi. This link is yours alone: please do not forward this mail.
+Hearth, hearth.example.org

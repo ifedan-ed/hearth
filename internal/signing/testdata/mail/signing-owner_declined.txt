@@ -1,0 +1,16 @@
+Subject: Sam Okafor declined to sign Lease <b>2027</b>
+
+Sam Okafor declined to sign Lease <b>2027</b>
+
+The request is closed.
+
+Document: Lease <b>2027</b>
+Declined by: Sam Okafor
+Reason: Wrong dates
+
+View the request:
+https://hearth.example.org/sign/abc
+
+-- 
+Sent for Ada Obi.
+Hearth, hearth.example.org

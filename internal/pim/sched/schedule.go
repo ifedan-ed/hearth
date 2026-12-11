@@ -825,7 +825,7 @@ func (s *Service) mailInvitation(ctx context.Context, from pim.User, to, method 
 	if err != nil {
 		return
 	}
-	e := mail.Event{Kind: "request", From: nameOf(from), FromEmail: from.Email, Title: titleOf(msg), Calendar: data, Method: method}
+	e := mail.Event{Kind: "request", Site: s.origin, From: nameOf(from), FromEmail: from.Email, Title: titleOf(msg), Calendar: data, Method: method}
 	fillWhen(&e, msg, nil)
 	if method == MethodCancel {
 		e.Kind = "cancel"
@@ -847,7 +847,7 @@ func (s *Service) mailReply(ctx context.Context, from pim.User, org string, msg 
 	if err != nil {
 		return
 	}
-	e := mail.Event{Kind: "reply", From: nameOf(from), FromEmail: from.Email, Title: titleOf(msg), Answer: answerWords(answer), Calendar: data, Method: MethodReply}
+	e := mail.Event{Kind: "reply", Site: s.origin, From: nameOf(from), FromEmail: from.Email, Title: titleOf(msg), Answer: answerWords(answer), Calendar: data, Method: MethodReply}
 	fillWhen(&e, msg, from.Zone)
 	s.queueEventMail(ctx, from, org, e)
 }

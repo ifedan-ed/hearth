@@ -75,9 +75,9 @@ type Deps struct {
 	// Build names the running build in production statements
 	// (observe.Release).
 	Build string
-	// Instance is the instance's name and primary colour (#rrggbb), from
-	// Theming, for the mails' header and button (nil: Hearth's).
-	Instance func(ctx context.Context) (name, color string)
+	// Instance is the instance's name, from Theming, for the mails'
+	// {instance} and "Sign in to" (nil: Hearth).
+	Instance func(ctx context.Context) string
 }
 
 // Service is document signing.

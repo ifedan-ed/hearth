@@ -875,11 +875,11 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	if a.Signing, err = signing.New(signing.Deps{Pool: a.Pool, Files: a.Files, Engine: a.PDF, Typst: te, Office: a.Office, Mailer: signMail,
 		Notes: a.notes, Jobs: a.Jobs, MasterKey: cfg.MasterKey, Origin: cfg.Origin(), Log: a.Log,
 		SystemRoots: "/etc/ssl/certs/ca-certificates.crt", Tries: thr, Build: observe.Release(),
-		Instance: func(ctx context.Context) (string, string) {
+		Instance: func(ctx context.Context) string {
 			if inst, err := a.themes.Instance(ctx); err == nil {
-				return inst.Name, inst.Primary
+				return inst.Name
 			}
-			return "Hearth", mail.DefaultColor
+			return "Hearth"
 		}}); err != nil {
 		return a, err
 	}
@@ -952,11 +952,11 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// The weekly summary for admins, through the same mail as invitations,
 	// with its checks on what this deploy has set up.
 	a.Digest = digest.New(digest.Deps{Pool: a.Pool, Mailer: mailer, Jobs: a.Jobs, Origin: cfg.Origin(), Checks: a.digestChecks(), Log: a.Log,
-		Instance: func(ctx context.Context) (string, string) {
+		Instance: func(ctx context.Context) string {
 			if inst, err := a.themes.Instance(ctx); err == nil {
-				return inst.Name, inst.Primary
+				return inst.Name
 			}
-			return "Hearth", "#0070ad"
+			return "Hearth"
 		}})
 	a.Digest.Register()
 	// Administration, System: the weekly summary's engines with Talk's

@@ -33,9 +33,10 @@ func TestPagesForScreenshots(t *testing.T) {
 	e.jobs.run(t, "pim.imip")
 	sent := e.mail.take()
 	link := ""
-	for _, l := range strings.Split(sent[0].Text, "\n") {
-		if strings.HasPrefix(l, "Accept: ") {
-			link = strings.TrimPrefix(strings.TrimPrefix(l, "Accept: "), "https://hearth.test")
+	lines := strings.Split(sent[0].Text, "\n")
+	for i, l := range lines[:len(lines)-1] {
+		if l == "Accept:" {
+			link = strings.TrimPrefix(lines[i+1], "https://hearth.test")
 		}
 	}
 	tok, _ := e.p.Publish(e.ctx, ada, cal.ID, true)

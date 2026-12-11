@@ -1,0 +1,13 @@
+Subject: Your Hearth code: 086268
+
+Your sign-in code
+
+Enter it where you asked for it. It works once, for 10 minutes.
+
+086268
+
+Or sign in with this link: https://cloud.example.org/signin/link#a=sam%40example.org&c=086268&s=x
+
+-- 
+Someone asked to sign in to Hearth with this address. If it was not you, ignore this mail.
+Hearth, cloud.example.org

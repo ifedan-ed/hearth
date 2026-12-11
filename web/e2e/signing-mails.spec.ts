@@ -117,10 +117,10 @@ test('Mail wording: a subject and heading changed, previewed as sent, saved, set
 })
 
 // The preview is to be read, not used (the owner: "shouldnt allow me to
-// click it"): its button and address look as in the mail, but a press, a
+// click it"): its button looks as in the mail, but a press, a
 // tap or Enter on them goes nowhere and opens nothing, they take no
 // focus and show no hand.
-test('Mail wording: the preview\'s button and address lead nowhere', async ({ page, context }, info) => {
+test('Mail wording: the preview\'s button leads nowhere', async ({ page, context }, info) => {
   const refused = watchPolicy(page)
   await signIn(page, 'admin', adminPassword())
   await signedIn(page)
@@ -128,20 +128,16 @@ test('Mail wording: the preview\'s button and address lead nowhere', async ({ pa
   await page.getByRole('combobox', { name: /^Mail\b/ }).selectOption('invite')
   const frame = page.frameLocator('iframe[title="Mail preview"]')
   const button = frame.getByText('Review and sign', { exact: true })
-  const address = frame.getByText(/\/sign\/sample$/)
   await expect(button).toBeVisible({ timeout: 30_000 })
-  await expect(address).toBeVisible()
   // Nothing in the mail is a link, to a pointer or to a screen reader,
   // and the frame is no stop for Tab; the text is still there to read.
   await expect(frame.locator('a[href], button, input, [tabindex]')).toHaveCount(0)
   await expect(frame.getByRole('link')).toHaveCount(0)
   await expect(frame.getByRole('heading', { name: /Alex Morgan/ })).toBeVisible()
   await expect(page.locator('iframe[title="Mail preview"]')).toHaveAttribute('tabindex', '-1')
-  // They look as the mail's do: the button on the theme's colour, the
-  // address underlined; neither shows a hand.
-  for (const el of [button, address]) expect(await el.evaluate((a) => getComputedStyle(a).cursor)).toBe('default')
+  // It looks as the mail's does: on Hearth's blue, with no hand.
+  expect(await button.evaluate((a) => getComputedStyle(a).cursor)).toBe('default')
   expect(await button.evaluate((a) => [getComputedStyle(a.parentElement!).backgroundColor, getComputedStyle(a).textDecorationLine])).toEqual([expect.not.stringMatching(/^rgba\(0, 0, 0, 0\)$/), 'none'])
-  expect(await address.evaluate((a) => getComputedStyle(a).textDecorationLine)).toBe('underline')
 
   // What must not change: this page's address, the frame's, the windows.
   const opened: string[] = []
@@ -149,7 +145,7 @@ test('Mail wording: the preview\'s button and address lead nowhere', async ({ pa
   const where = () => [page.url(), ...page.frames().map((f) => f.url())]
   const before = where()
   expect(before.some((u) => u.includes('/admin/signing/mail-preview'))).toBe(true)
-  for (const el of [button, address]) {
+  for (const el of [button]) {
     await el.click()
     if (info.project.use.hasTouch) await el.tap()
     // Enter on it, as far as focus will go: it takes none.

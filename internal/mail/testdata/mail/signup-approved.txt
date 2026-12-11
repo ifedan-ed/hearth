@@ -1,0 +1,12 @@
+Subject: Your Hearth account is ready
+
+Your account is ready
+
+An admin approved sam. Sign in with the password you chose.
+
+Sign in:
+https://cloud.example.org
+
+-- 
+You asked for a Hearth account with this address.
+Hearth, cloud.example.org

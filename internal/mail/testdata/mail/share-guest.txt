@@ -1,0 +1,14 @@
+Subject: Ada Obi shared Photos with you
+
+Ada Obi shared a folder with you
+
+Photos
+
+Open the folder:
+https://cloud.example.org/files/shared?guest=sam%40example.org
+
+You sign in with a code sent to this address; no password is needed.
+
+-- 
+You got this because Ada Obi shared it with this address.
+Hearth, cloud.example.org

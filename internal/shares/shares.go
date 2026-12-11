@@ -557,7 +557,7 @@ func (s *Service) sendMail(ctx context.Context, actor files.User, item files.Nod
 		sharer = u.Username
 	}
 	invite := hmail.Share{Sharer: sharer, Item: item.Name, Folder: item.IsDir, Link: s.LinkURL(*row.Token),
-		Expires: row.ExpiresAt, Password: hasPassword, Note: row.Note}
+		Expires: row.ExpiresAt, Password: hasPassword, Note: row.Note, Site: s.origin}
 	if u.Email != nil {
 		invite.SharerEmail = *u.Email
 	}
@@ -579,7 +579,7 @@ func (s *Service) mailGuest(ctx context.Context, actor files.User, item files.No
 		return err
 	}
 	invite := hmail.Share{Sharer: displayOr(u.DisplayName, u.Username), Item: item.Name, Folder: item.IsDir,
-		Link: s.origin + "/files/shared?guest=" + url.QueryEscape(*g.Email), Expires: row.ExpiresAt, Note: row.Note, Guest: true}
+		Link: s.origin + "/files/shared?guest=" + url.QueryEscape(*g.Email), Expires: row.ExpiresAt, Note: row.Note, Guest: true, Site: s.origin}
 	if u.Email != nil {
 		invite.SharerEmail = *u.Email
 	}

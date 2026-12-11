@@ -1,32 +1,25 @@
 package signing
 
-// The signing mails' one template (docs/plans/pdf-forms-rules.md, part 2):
-// every mail to a signer or a request's sender is a heading, the facts
-// (document, sender, due date, the identity check), the sender's own
-// message quoted, one button, the address written out, a short safety
-// note and a footer; as HTML built for mail clients (tables, inline
-// styles, 600 px at most, nothing loaded from elsewhere, the instance's
-// colour in its header and button, a dark palette for the clients that
-// honour prefers-color-scheme, a button Outlook's Word engine draws) and
+// The signing mails (docs/plans/pdf-forms-rules.md, part 2): every mail
+// to a signer or a request's sender is a heading, the facts (document,
+// sender, due date, the identity check), the sender's own message quoted
+// and one button, in Hearth's one mail design (mail.Letter), as HTML and
 // as plain text with the same words.
 //
 // The subject and the heading of each mail are the admins' to change
 // (Administration, Signing, Mail wording) with placeholders from a fixed
-// list. Their text and the values put in are both plain text: html/template
-// escapes the whole, so neither a document's name nor an admin's wording
-// can add markup or a link.
+// list. Their text and the values put in are both plain text: the
+// letter's templates escape the whole, so neither a document's name nor
+// an admin's wording can add markup or a link.
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	htmltemplate "html/template"
 	"math"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
-	texttemplate "text/template"
 
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
@@ -166,11 +159,9 @@ type fact struct{ Label, Value string }
 
 // mailView is everything a signing mail says.
 type mailView struct {
-	// Instance is the instance's name, Host its address; Head and OnHead
-	// the header's and button's colour and the text on them, Link the
-	// links' colour.
-	Instance, Host, Head, OnHead, Link string
-	Subject, Heading                   string
+	// Instance is the instance's name, Site Hearth's address.
+	Instance, Site   string
+	Subject, Heading string
 	// Lead is one more sentence under the heading ("" none).
 	Lead string
 	// Message is the sender's own note, From its writer.
@@ -183,96 +174,29 @@ type mailView struct {
 	// Safety: the link is the signer's own; say so.
 	Safety bool
 	Footer string
-	// Inert is set only for the admin preview's page (PreviewMailPage):
-	// the button and the address are drawn as in the mail but lead
-	// nowhere (no href, so no press, no focus, no pointer). A mail that
-	// is sent never has it.
-	Inert bool
+}
+
+// letter is v in Hearth's mail design.
+func (v mailView) letter() hmail.Letter {
+	l := hmail.Letter{Subject: v.Subject, Heading: v.Heading, Lead: v.Lead, Quote: v.Message, Button: v.Button, URL: v.URL,
+		Note: v.Note, Why: v.Footer, Site: v.Site}
+	if v.Message != "" {
+		l.QuoteFrom = v.From
+	}
+	for _, f := range v.Facts {
+		l.Facts = append(l.Facts, hmail.Fact{Label: f.Label, Value: f.Value})
+	}
+	if v.Safety {
+		l.Why += " This link is yours alone: please do not forward this mail."
+	}
+	return l
 }
 
 // render writes v as a mail to to.
-func (v mailView) render(to string) (hmail.Message, error) {
-	var t, h bytes.Buffer
-	if err := mailText.Execute(&t, v); err != nil {
-		return hmail.Message{}, err
-	}
-	if err := mailHTML.Execute(&h, v); err != nil {
-		return hmail.Message{}, err
-	}
-	return hmail.Message{To: to, Subject: oneLine(v.Subject), Text: t.String(), HTML: h.String()}, nil
-}
+func (v mailView) render(to string) (hmail.Message, error) { return v.letter().Message(to) }
 
 // oneLine keeps a header on one line.
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
-
-var mailText = texttemplate.Must(texttemplate.New("t").Parse(`{{.Heading}}
-{{if .Lead}}
-{{.Lead}}
-{{end}}{{if .Message}}
-Message from {{.From}}:
-{{.Message}}
-{{end}}
-{{range .Facts}}{{.Label}}: {{.Value}}
-{{end}}{{if .URL}}
-{{.Button}}:
-{{.URL}}
-{{end}}{{if .Note}}
-{{.Note}}
-{{end}}{{if .Safety}}
-This link is yours alone: please do not forward this mail.
-{{end}}
-{{"-- "}}
-{{.Footer}}
-`))
-
-var mailHTML = htmltemplate.Must(htmltemplate.New("h").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
-<title>{{.Subject}}</title>
-<style>
-:root { color-scheme: light dark; supported-color-schemes: light dark; }
-@media (prefers-color-scheme: dark) {
-  .hx-page { background: #1b1a19 !important; }
-  .hx-card { background: #292827 !important; border-color: #3b3a39 !important; }
-  .hx-text, .hx-text td, .hx-text p, .hx-text div, .hx-text h1 { color: #f3f2f1 !important; }
-  .hx-text .hx-muted, .hx-text td.hx-muted, .hx-text div.hx-muted, .hx-text p.hx-muted { color: #c8c6c4 !important; }
-  .hx-quote { background: #323130 !important; }
-  .hx-rule { border-color: #3b3a39 !important; }
-  .hx-link { color: #6cb8f6 !important; }
-}
-@media (max-width: 480px) { .hx-pad { padding-left: 16px !important; padding-right: 16px !important; } }
-{{if .Inert}}a { text-decoration: underline; cursor: default; }
-{{end}}</style></head>
-<body class="hx-page" style="margin:0;padding:0;background:#f3f2f1;-webkit-text-size-adjust:100%">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0">{{.Heading}}.</div>
-<table role="presentation" class="hx-page" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f3f2f1" style="background:#f3f2f1">
-<tr><td align="center" style="padding:24px 8px">
-<table role="presentation" class="hx-card hx-text" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="max-width:600px;background:#ffffff;border:1px solid #e1dfdd;border-radius:8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#242424;font-size:16px;line-height:1.5">
-<tr><td class="hx-pad" bgcolor="{{.Head}}" style="background:{{.Head}};color:{{.OnHead}};padding:14px 24px;border-radius:8px 8px 0 0;font-size:15px;font-weight:600">{{.Instance}}</td></tr>
-<tr><td class="hx-pad" style="padding:28px 24px 4px">
-<h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;font-weight:600;color:#242424">{{.Heading}}</h1>
-{{if .Lead}}<p style="margin:0 0 16px;color:#242424">{{.Lead}}</p>{{end}}
-{{if .Message}}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px"><tr>
-<td width="4" bgcolor="{{.Head}}" style="background:{{.Head}};width:4px;font-size:0;line-height:0">&nbsp;</td>
-<td class="hx-quote" bgcolor="#f3f2f1" style="background:#f3f2f1;padding:12px 16px">
-<div class="hx-muted" style="font-size:13px;color:#616161;margin:0 0 4px">Message from {{.From}}</div>
-<div style="white-space:pre-wrap;color:#242424">{{.Message}}</div></td></tr></table>{{end}}
-{{if .Facts}}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;font-size:15px">
-{{range .Facts}}<tr><td class="hx-muted hx-rule" valign="top" style="padding:8px 12px 8px 0;border-top:1px solid #edebe9;color:#616161;white-space:nowrap;width:1%">{{.Label}}</td>
-<td class="hx-rule" valign="top" style="padding:8px 0;border-top:1px solid #edebe9;color:#242424;word-break:break-word">{{.Value}}</td></tr>
-{{end}}</table>{{end}}
-{{if .URL}}<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px"><tr>
-<td bgcolor="{{.Head}}" style="background:{{.Head}};border-radius:6px"><a {{if not .Inert}}href="{{.URL}}" {{end}}style="display:inline-block;padding:13px 28px;font-size:16px;font-weight:600;color:{{.OnHead}};text-decoration:none;border-radius:6px">{{.Button}}</a></td>
-</tr></table>
-<p class="hx-muted" style="margin:0 0 20px;font-size:13px;color:#616161">Or open this address: <a class="hx-link" {{if not .Inert}}href="{{.URL}}" {{end}}style="color:{{.Link}};word-break:break-all">{{.URL}}</a></p>{{end}}
-{{if .Note}}<p class="hx-muted" style="margin:0 0 20px;font-size:14px;color:#616161">{{.Note}}</p>{{end}}
-</td></tr>
-{{if .Safety}}<tr><td class="hx-pad hx-muted hx-rule" style="padding:14px 24px;border-top:1px solid #edebe9;font-size:13px;color:#616161">This link is yours alone: please do not forward this mail. If you did not expect it, you can ignore it.</td></tr>{{end}}
-<tr><td class="hx-pad hx-muted hx-rule" style="padding:14px 24px 18px;border-top:1px solid #edebe9;font-size:12px;color:#616161">{{.Footer}}</td></tr>
-</table>
-</td></tr></table>
-</body></html>
-`))
 
 // about is what a mail states about its request, apart from where it
 // came from: mailFor reads it from the request, PreviewMail makes it up.
@@ -300,7 +224,7 @@ func (v mailView) compose(k MailKind, admin map[MailKind]Wording, a about, link 
 	if a.SenderEmail != "" {
 		from += " (" + a.SenderEmail + ")"
 	}
-	v.Footer = "Sent by " + v.Instance + " (" + v.Host + ") for " + a.Sender + "."
+	v.Footer = "Sent for " + a.Sender + "."
 	switch k {
 	case MailInvite, MailReminder:
 		v.Message, v.From = strings.TrimSpace(a.Message), a.Sender
@@ -368,15 +292,13 @@ func (s *Service) mailFor(ctx context.Context, k MailKind, r store.GetSignReques
 	return s.look(ctx).compose(k, wordingOf(set.MailWording), a, link), nil
 }
 
-// look is the instance's name, address and colours for a mail.
+// look is the instance's name and Hearth's address for a mail.
 func (s *Service) look(ctx context.Context) mailView {
-	name, color := "Hearth", hmail.DefaultColor
+	name := "Hearth"
 	if s.d.Instance != nil {
-		name, color = s.d.Instance(ctx)
+		name = s.d.Instance(ctx)
 	}
-	head, on := hmail.Readable(color)
-	_, host, _ := strings.Cut(s.d.Origin, "://")
-	return mailView{Instance: name, Host: strings.TrimRight(host, "/"), Head: head, OnHead: on, Link: hmail.LinkColor(hmail.Solid(color))}
+	return mailView{Instance: name, Site: s.d.Origin}
 }
 
 // plural is n with its noun, "1 day" or "3 days".
@@ -405,34 +327,32 @@ func cleanWording(in map[MailKind]Wording) ([]byte, error) {
 
 // PreviewMail is mail k with wording w (Hearth's own where empty) and
 // sample values: what Administration, Signing shows before saving. The
-// HTML part, or the text part when text is true, exactly as mailed.
+// HTML part as a page (the mark inside it, since a page has no cid:
+// parts), or the text part when text is true, exactly as mailed.
 func (s *Service) PreviewMail(ctx context.Context, k MailKind, w Wording, text bool) (subject, body string, err error) {
 	sample, err := s.sampleMail(ctx, k, w)
 	if err != nil {
 		return "", "", err
 	}
-	msg, err := sample.render("sam@example.org")
-	if err != nil {
-		return "", "", err
-	}
+	l := sample.letter()
 	if text {
-		return msg.Subject, msg.Text, nil
+		t, _, err := l.Render()
+		return oneLine(l.Subject), t, err
 	}
-	return msg.Subject, msg.HTML, nil
+	h, err := l.Page(false)
+	return oneLine(l.Subject), h, err
 }
 
 // PreviewMailPage is the same sample mail's HTML for the admin preview's
-// frame: it looks as the mail does, but its button and address lead
-// nowhere (mailView.Inert), since the sample link is no real request and
-// a preview is to be read, not pressed.
+// frame: it looks as the mail does, but its button and links lead
+// nowhere (Letter.Page, inert), since the sample link is no real request
+// and a preview is to be read, not pressed.
 func (s *Service) PreviewMailPage(ctx context.Context, k MailKind, w Wording) (string, error) {
 	sample, err := s.sampleMail(ctx, k, w)
 	if err != nil {
 		return "", err
 	}
-	sample.Inert = true
-	msg, err := sample.render("sam@example.org")
-	return msg.HTML, err
+	return sample.letter().Page(true)
 }
 
 // sampleMail is mail k with wording w and the previews' sample values.

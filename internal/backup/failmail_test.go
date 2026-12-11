@@ -47,7 +47,7 @@ func TestFailureMailsEveryAdmin(t *testing.T) {
 		t.Fatalf("sent: %+v", m.sent)
 	}
 	got := m.sent[0]
-	if got.Subject != "Hearth backup FAILED" ||
+	if got.Subject != "Hearth backup failed" ||
 		!strings.Contains(got.Text, "The backup failed: restic: repository is locked") ||
 		!strings.Contains(got.Text, "https://hearth.example.org/admin/backups") {
 		t.Fatalf("mail: %+v", got)
