@@ -395,7 +395,7 @@ function Popover(p: FieldPropsProps) {
 // required, a text field's rules (FieldRules), a drop-down's choices,
 // the text size; Duplicate and Delete.
 // The name and the choices are sent when they are left (or on Enter).
-function FieldProps({ field, phone, size, change, rename, resize, duplicate, remove, rulesOpen, setRulesOpen, ruleDrafts }: FieldPropsProps) {
+export function FieldProps({ field, phone, size, change, rename, resize, duplicate, remove, rulesOpen, setRulesOpen, ruleDrafts }: FieldPropsProps) {
   const k = kindFromField(field)
   const [name, setName] = useState(field.name)
   const [choices, setChoices] = useState(choicesOf(field).join('\n'))
