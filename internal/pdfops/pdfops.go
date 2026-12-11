@@ -102,6 +102,7 @@ var (
 	ErrNotPDF   = fault.Invalid("not_pdf", "That is not a PDF")
 	ErrReadOnly = fault.New(403, "read_only", "You can only read this file")
 	ErrNoChange = fault.Invalid("no_change", "Nothing to do")
+	ErrTooLarge = fault.New(413, "too_large", "The file is too large for the PDF tools (512 MB at most)")
 )
 
 // isPDF says whether a node is a PDF, by name or type.
@@ -129,7 +130,7 @@ func (s *Service) node(ctx context.Context, u files.User, id int64, anyKind bool
 		return files.Node{}, ErrNotPDF
 	}
 	if n.Size > MaxInput {
-		return files.Node{}, fault.New(413, "too_large", "The file is too large for the PDF tools (512 MB at most)")
+		return files.Node{}, ErrTooLarge
 	}
 	return n, nil
 }
@@ -182,7 +183,10 @@ func run(ctx context.Context, j *pdfengine.Job, steps ...pdfengine.Step) (*pdfen
 		if se.Tool == "form_set_image" && strings.Contains(se.Message, " is already signed") {
 			return rep, pdfdetect.ErrSigned
 		}
-		return rep, se.Fault()
+		// A file that asks for a password, in Hearth's words for every tool
+		// (some answered the engine's "the document is protected by a
+		// password", others "This PDF is protected by a password").
+		return rep, passwordFault(se.Fault())
 	}
 	return rep, err
 }

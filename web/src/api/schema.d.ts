@@ -21864,6 +21864,8 @@ export interface components {
             hash: string;
             /** Format: int64 */
             length: number;
+            /** Format: int64 */
+            version?: number;
         };
         PRFInputs: {
             eval?: components["schemas"]["PRFValues"];
@@ -47352,6 +47354,8 @@ export interface operations {
             query?: {
                 /** @description The version the page was loaded at */
                 etag?: string;
+                /** @description The body is what follows the file's present bytes, this many (an incremental update) */
+                append?: number;
             };
             header?: never;
             path: {
