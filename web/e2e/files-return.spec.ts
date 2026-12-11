@@ -127,7 +127,7 @@ test('coming back to a list keeps its place; its top rows stay', async ({ page, 
     const files = await nav(page, 'Files')
     await files.getByRole('link', { name: 'All files' }).click()
     await expect(page).toHaveURL(/\/files$/)
-    await page.getByRole('button', { name: 'Long', exact: true }).click()
+    await page.getByRole('link', { name: 'Long', exact: true }).click()
     await expect(page).toHaveURL(/\/files\/all\/Long$/)
     await expect(rowOf(page, 'file 0000 a.json')).toBeVisible()
     expect(await page.evaluate(() => scrollY)).toBe(0)
