@@ -130,9 +130,6 @@ test.beforeEach(({ page }) => {
 test.afterEach(() => expect(policy, 'no policy violations').toEqual([]))
 
 test('marks land where they are made on pages of every turn and size, and are saved', async ({ page, baseURL }, info) => {
-  // TODO(fault 1, docs/progress.md): after a Save made while Highlight
-  // is on, pdf.js never enters its ink mode; known failing on main too.
-  test.fail(true, 'fault 1: no drawing after a Save made in Highlight')
   const s = await person(page, info, baseURL!, 'turned')
   const id = await s.upload('/turned.pdf', makePdf(sheets))
   await open(page, id)
@@ -329,9 +326,6 @@ for (const rotate of [0, 90, 180, 270] as const) {
 // drawing on another page, on pages turned each way.
 for (const rotate of [0, 180] as const) {
   test(`a drawing after highlights were saved, on a page turned ${rotate}`, async ({ page, baseURL }, info) => {
-    // TODO(fault 1, docs/progress.md): after a Save made while Highlight
-    // is on, pdf.js never enters its ink mode; known failing on main too.
-    test.fail(true, 'fault 1: no drawing after a Save made in Highlight')
     const s = await person(page, info, baseURL!, `hl${rotate}`)
     const id = await s.upload(`/hl${rotate}.pdf`, makePdf([{ w: 595, h: 842, rotate, lines: lines('Marked') }, { w: 500, h: 700, rotate, lines: lines('Drawn') }]))
     await open(page, id)

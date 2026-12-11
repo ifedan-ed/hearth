@@ -450,6 +450,7 @@ func TestCopilotImageModel(t *testing.T) {
 	if _, err := e.app.Files.Mkdir(ctx, fu, "/Holiday Photos"); err != nil {
 		t.Fatal(err)
 	}
+	script := e.llm.Script
 	e.llm.Script = obedient(llmtest.Call{Name: "save_image", Args: map[string]any{"picture": made, "folder": "/Holiday Photos"}})
 	sv = proposal(t, al.ask(chat, "save that picture for me"))
 	if field(sv, "Saved as") != "a new file: /Copilot/a lighthouse (2).png" {
@@ -468,7 +469,9 @@ func TestCopilotImageModel(t *testing.T) {
 	if _, err := e.app.Files.Stat(ctx, fu, "/Holiday Photos/a lighthouse.png"); err != nil {
 		t.Fatal(err)
 	}
-	e.llm.Script = nil
+	// The stand-in's own script again (nil is no script: every later
+	// question failed as "The model could not answer just now").
+	e.llm.Script = script
 
 	// Changed from a file: the file's preview goes as bytes; saved as its
 	// new version.

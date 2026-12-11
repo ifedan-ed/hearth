@@ -502,9 +502,6 @@ export default function Workspace({ path }: ScreenProps) {
       setPanel((p) => (p === 'edit' ? null : p))
     }
     setModeState(m)
-    // Words left selected (a highlight's) are let go: with a selection on
-    // the page a drawing made after a Save drew nothing.
-    if (m !== mode && m !== 'highlight') getSelection()?.removeAllRanges()
     if (m === 'edit' && !engine) void loadEngine().then(setEngine)
     setDrawn(null)
     if (!surface) return true
@@ -512,26 +509,25 @@ export default function Workspace({ path }: ScreenProps) {
     if ((surface.viewer.annotationEditorMode as unknown as number) !== editor) enterEditing(surface, editor, m)
     return true
   }
-  // enterEditing sets pdf.js's editing mode, and sets it again while it
-  // has not come: from no mode, pdf.js first draws again the pages in
-  // view that hold marks it can edit, and waits for each; a page scrolled
-  // away meanwhile is never drawn, and the mode never came (a drawing
-  // tool chosen with a highlighted page in view, then a drawing on the
-  // next page, drew nothing). Set again, it waits for the pages in view
-  // now.
+  // enterEditing sets pdf.js's editing mode, and asks again while it has
+  // not come. From no mode, pdf.js first draws again the pages in view
+  // that hold marks it can edit (a saved highlight) and waits for each;
+  // a page scrolled away meanwhile is never drawn, and the mode never
+  // came (Draw chosen at the last page, then a drawing on the page above
+  // it, drew nothing). Asked again, it waits for the pages in view now.
   const enterEditing = (sf: Surface, editor: number, m: Mode) => {
     let tries = 0
+    let timer = 0
+    const stop = () => { clearTimeout(timer); sf.bus.off('annotationeditormodechanged', came) }
     const came = (e: { mode: number }) => { if (e.mode === editor) stop() }
     const again = () => {
-      if (modeNow.current !== m || ++tries > 10) { stop(); return }
-      sf.viewer.annotationEditorMode = { mode: EditorType.NONE }
+      if (modeNow.current !== m || ++tries > 20) { stop(); return }
       sf.viewer.annotationEditorMode = { mode: editor }
       timer = window.setTimeout(again, 250)
     }
-    let timer = window.setTimeout(again, 250)
-    const stop = () => { clearTimeout(timer); sf.bus.off('annotationeditormodechanged', came) }
     sf.bus.on('annotationeditormodechanged', came)
     sf.viewer.annotationEditorMode = { mode: editor }
+    timer = window.setTimeout(again, 250)
   }
 
   // apply runs a server change, then draws the new version where the
@@ -745,10 +741,8 @@ export default function Workspace({ path }: ScreenProps) {
     }
     setSaving(true)
     try {
-      // pdf.js's drawing mode is left first, as a tool change does: its
-      // editors are finished and written, and the next version starts
-      // from no mode (a drawing tool chosen after a Save made in
-      // Highlight drew nothing).
+      // pdf.js's drawing mode is left first, as a tool change does: a
+      // drawing under way is finished and written with the rest.
       await leaveEditing()
       const data = await doc.saveDocument()
       keepView()
