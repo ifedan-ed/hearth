@@ -481,7 +481,8 @@ set, Hearth does not start until it is removed.
 Default: empty (Gmail with app passwords).
 
 An OAuth client of your Google Cloud project, so people can add Gmail by
-signing in with Google.
+signing in with Google ([Mailboxes](mailboxes.md#registering-a-google-client)
+has the steps).
 
 ### MAIL_GOOGLE_CLIENT_SECRET_FILE
 
@@ -491,10 +492,11 @@ A file holding that client's secret.
 
 ### MAIL_MICROSOFT_CLIENT_ID
 
-Default: empty (Outlook with app passwords).
+Default: empty (Outlook with app passwords, where Microsoft still takes them).
 
 An app registration in Microsoft Entra ID, so people can add Outlook and
-Microsoft 365 mailboxes by signing in with Microsoft.
+Microsoft 365 mailboxes by signing in with Microsoft
+([Mailboxes](mailboxes.md#registering-a-microsoft-client) has the steps).
 
 ### MAIL_MICROSOFT_CLIENT_SECRET_FILE
 
