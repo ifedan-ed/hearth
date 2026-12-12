@@ -150,6 +150,23 @@ func (q *Queries) DeleteMailAccount(ctx context.Context, arg DeleteMailAccountPa
 	return result.RowsAffected(), nil
 }
 
+const deleteMailSaveRule = `-- name: DeleteMailSaveRule :execrows
+DELETE FROM mail_save_rules WHERE id = $1 AND user_id = $2
+`
+
+type DeleteMailSaveRuleParams struct {
+	ID     int64
+	UserID int64
+}
+
+func (q *Queries) DeleteMailSaveRule(ctx context.Context, arg DeleteMailSaveRuleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteMailSaveRule, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteNativeMailAccount = `-- name: DeleteNativeMailAccount :one
 DELETE FROM mail_accounts WHERE user_id = $1 AND native RETURNING id
 `
@@ -516,6 +533,94 @@ func (q *Queries) MailPrefs(ctx context.Context, userID int64) (MailPref, error)
 	return i, err
 }
 
+const mailSaveRule = `-- name: MailSaveRule :one
+SELECT id, user_id, account_id, sender, folder_id, created_at FROM mail_save_rules WHERE id = $1
+`
+
+func (q *Queries) MailSaveRule(ctx context.Context, id int64) (MailSaveRule, error) {
+	row := q.db.QueryRow(ctx, mailSaveRule, id)
+	var i MailSaveRule
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.AccountID,
+		&i.Sender,
+		&i.FolderID,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const mailSaveRules = `-- name: MailSaveRules :many
+SELECT id, user_id, account_id, sender, folder_id, created_at FROM mail_save_rules WHERE user_id = $1 ORDER BY sender, account_id
+`
+
+// A person's attachment-saving rules, for Mail settings.
+func (q *Queries) MailSaveRules(ctx context.Context, userID int64) ([]MailSaveRule, error) {
+	rows, err := q.db.Query(ctx, mailSaveRules, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailSaveRule{}
+	for rows.Next() {
+		var i MailSaveRule
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.AccountID,
+			&i.Sender,
+			&i.FolderID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const mailSaveRulesFor = `-- name: MailSaveRulesFor :many
+SELECT id, user_id, account_id, sender, folder_id, created_at FROM mail_save_rules WHERE account_id = $1 AND sender = ANY($2::text[])
+`
+
+type MailSaveRulesForParams struct {
+	AccountID int64
+	Senders   []string
+}
+
+// The rules of one mailbox for the senders of newly arrived mail (the
+// watcher; the unique index on account_id, sender).
+func (q *Queries) MailSaveRulesFor(ctx context.Context, arg MailSaveRulesForParams) ([]MailSaveRule, error) {
+	rows, err := q.db.Query(ctx, mailSaveRulesFor, arg.AccountID, arg.Senders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailSaveRule{}
+	for rows.Next() {
+		var i MailSaveRule
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.AccountID,
+			&i.Sender,
+			&i.FolderID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const mailSignaturePicture = `-- name: MailSignaturePicture :one
 SELECT mime, data FROM mail_signature_pictures WHERE id = $1 AND user_id = $2
 `
@@ -722,6 +827,39 @@ type PutMailBlobParams struct {
 func (q *Queries) PutMailBlob(ctx context.Context, arg PutMailBlobParams) error {
 	_, err := q.db.Exec(ctx, putMailBlob, arg.Key, arg.Data, arg.ExpiresAt)
 	return err
+}
+
+const putMailSaveRule = `-- name: PutMailSaveRule :one
+INSERT INTO mail_save_rules (user_id, account_id, sender, folder_id) VALUES ($1, $2, $3, $4)
+ON CONFLICT (account_id, sender) DO UPDATE SET folder_id = EXCLUDED.folder_id
+RETURNING id, user_id, account_id, sender, folder_id, created_at
+`
+
+type PutMailSaveRuleParams struct {
+	UserID    int64
+	AccountID int64
+	Sender    string
+	FolderID  int64
+}
+
+// One rule per mailbox and sender: saving again moves it to the new folder.
+func (q *Queries) PutMailSaveRule(ctx context.Context, arg PutMailSaveRuleParams) (MailSaveRule, error) {
+	row := q.db.QueryRow(ctx, putMailSaveRule,
+		arg.UserID,
+		arg.AccountID,
+		arg.Sender,
+		arg.FolderID,
+	)
+	var i MailSaveRule
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.AccountID,
+		&i.Sender,
+		&i.FolderID,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const saveMailSignature = `-- name: SaveMailSignature :execrows

@@ -1,14 +1,21 @@
 // Small pieces the mail screens share: a mailbox's colour dot and mark, a
 // sender's avatar, the toasts with Undo, a menu that closes on an
-// outside click, the time picker for snooze and send later, and the
-// shortcuts list.
+// outside click, the time picker for snooze and send later, the
+// shortcuts list, and the composer's file chips, share prompt and links
+// line (here rather than in the composer's own chunk, which is held to
+// its size).
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useDismiss } from '../../lib/dismiss'
 import { Button, Dialog } from '../../ui/ui'
 import { Icon } from '../../ui/icons'
 import { hueOf, initials } from './core/address'
+import { linkAccess, linkShare, type LinkedFile } from './core/api'
+import type { ComposeAttachment, Draft } from './core/compose'
+import { fileSize } from './core/format'
+import { linkedIds } from './core/linked'
+import { errorText, state } from './core/state'
 import { colourVar } from './core/colours'
-import { dismiss, toasts } from './core/toast'
+import { dismiss, showError, toasts } from './core/toast'
 import type { EmailAddress } from './core/types'
 import { localInput, presets, whenText, type WhenKind } from './core/when'
 import { SHORTCUTS } from './shortcuts'
@@ -134,4 +141,124 @@ const ShortcutsDialog = lazy(() => import('../../ui/keys'))
 export function Shortcuts({ open, onClose }: { open: boolean, onClose: () => void }) {
   if (!open) return null
   return <Suspense fallback={null}><ShortcutsDialog open onClose={onClose} list={SHORTCUTS} /></Suspense>
+}
+
+// The share prompt before Send: a message that links to Hearth files
+// (internal links, /files/id/<id>, pasted into the text) and goes to
+// people on this Hearth who cannot open them offers to share the files
+// with them first, as Gmail does for Drive links. The shares are ordinary
+// ones (internal/mailapp linkshare.go), shown in each file's sharing
+// panel and withdrawn there. Share links (/s/...) open for anyone and
+// need nothing.
+
+/** The server takes this many of each in one question (linkshare.go). */
+const MAX_FILES = 20
+const MAX_RECIPIENTS = 100
+
+/**
+ * The linked files some recipients on Hearth cannot open; none when the
+ * text links to no Hearth file (no request then). A failed question
+ * never stops a send: the message goes as written.
+ */
+export async function unopened(draft: Draft): Promise<LinkedFile[]> {
+  const ids = linkedIds(draft.html, location.origin).slice(0, MAX_FILES)
+  const recipients = [...draft.to, ...draft.cc, ...draft.bcc].map((a) => a.email).slice(0, MAX_RECIPIENTS)
+  if (!ids.length || !recipients.length) return []
+  try {
+    return await linkAccess(ids, recipients)
+  } catch {
+    return []
+  }
+}
+
+/** Share and send, send as it is, or go back to the message. */
+export function LinkSharePrompt({ files, onCancel, onSend }: { files: LinkedFile[], onCancel: () => void, onSend: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const share = async () => {
+    setBusy(true)
+    try {
+      for (const f of files) await linkShare(f.id, f.people.map((p) => p.email), 'view')
+      onSend()
+    } catch (e) {
+      showError(errorText(e))
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog open title="Share before sending?" onClose={onCancel}>
+      <ul className="mail-share-list">
+        {files.map((f) => (
+          <li key={f.id}><span className="mail-share-name">{f.name}</span>
+            <span className="muted">{f.people.map((p) => p.name || p.email).join(', ')} can’t open it</span></li>
+        ))}
+      </ul>
+      <div className="actions">
+        <Button kind="ghost" onClick={onCancel} disabled={busy}>Cancel</Button>
+        <Button onClick={onSend} disabled={busy}>Send without sharing</Button>
+        <Button kind="primary" busy={busy} onClick={() => void share()}>Share and send</Button>
+      </div>
+    </Dialog>
+  )
+}
+
+/**
+ * The composer's gate before Send and Send later: gate(go) asks about
+ * the linked files of the draft draftOf gives (flush first puts the
+ * editor's text into it) and runs go at once when there is nothing to ask, or after the
+ * prompt's answer; prompt is the dialog to render. One question at a
+ * time: a second Send while it is out does nothing.
+ */
+export function useShareGate(flush: () => void, draftOf: () => Draft): [ReactNode, (go: () => Promise<void>) => Promise<void>] {
+  const [asked, setAsked] = useState<{ files: LinkedFile[], go: () => Promise<void> } | null>(null)
+  const asking = useRef(false)
+  const gate = async (go: () => Promise<void>) => {
+    if (asking.current) return
+    asking.current = true
+    let files: LinkedFile[] = []
+    try {
+      flush()
+      files = await unopened(draftOf())
+    } finally {
+      asking.current = false
+    }
+    if (files.length) setAsked({ files, go })
+    else await go()
+  }
+  const prompt = asked && <LinkSharePrompt files={asked.files} onCancel={() => setAsked(null)} onSend={() => { setAsked(null); void asked.go() }} />
+  return [prompt, gate]
+}
+
+/**
+ * One file of a message in the composer: attached or a link, uploading,
+ * too big, failed. What its buttons do is the composer's (attachments.ts).
+ */
+export function AttachmentChip({ a, onSwitch, onRetry, onRemove }: { a: ComposeAttachment, onSwitch: () => void, onRetry: () => void, onRemove: () => void }) {
+  return (
+    <li className={`mail-attach ${a.state}`}>
+      <Icon name={a.mode === 'link' ? 'link' : 'paperclip'} size={16} />
+      <span className="mail-attach-name" title={a.name}>{a.name}</span>
+      <span className="muted">{a.state === 'uploading' ? (a.progress !== undefined ? `${Math.round(a.progress * 100)}%` : '…') : fileSize(a.size)}</span>
+      {a.state === 'tooBig' && <button type="button" className="mail-link" onClick={onSwitch}>Too big · send as link</button>}
+      {a.state === 'error' && <button type="button" className="mail-link" title={a.error} onClick={onRetry}>Failed · retry</button>}
+      {a.state === 'ready' && <button type="button" className="mail-link" onClick={onSwitch}>{a.mode === 'link' ? 'Attach instead' : 'Send as link'}</button>}
+      <button type="button" className="icon-btn" aria-label={`Remove ${a.name}`} onClick={onRemove}><Icon name="x" size={15} /></button>
+    </li>
+  )
+}
+
+/**
+ * The line under the composer's files when some go as share links, with
+ * what mail carries: the lower of the deployment's threshold and what the
+ * sending server takes (cap). Nothing when none do.
+ */
+export function LinksNote({ list, cap }: { list: ComposeAttachment[], cap: number }) {
+  const count = list.filter((a) => a.mode === 'link' || a.state === 'tooBig').length
+  if (!count) return null
+  const carries = Math.min(state.linkThresholdBytes, cap)
+  return (
+    <p className="mail-links-note" role="status">
+      <Icon name="link" size={16} />
+      <span>{count === 1 ? 'Sent as a Hearth link' : `${count} files sent as Hearth links`}{Number.isFinite(carries) ? `: mail carries up to ${fileSize(carries)}` : ''}</span>
+    </p>
+  )
 }

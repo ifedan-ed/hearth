@@ -488,20 +488,35 @@ func TestCopilotMailActions(t *testing.T) {
 	noDraft("a reply with files")
 
 	// The limit is the send's, on all three: files over what mail carries
-	// here are refused (they go as a link), and nothing is proposed.
-	for _, call := range []string{
-		fmt.Sprintf(`/tool send_mail {"to":[%q],"subject":"Big %s","body":"x","attachments":["/big.bin"]}`, users[2].login, run),
-		fmt.Sprintf(`/tool reply_mail {"account":%d,"id":%q,"body":"x","attachments":["/cv.txt","/big.bin"]}`, a1, vac),
-		fmt.Sprintf(`/tool forward_mail {"account":%d,"id":%q,"to":[%q],"attachments":["/big.bin"]}`, a1, vac, users[1].login),
-		// A file that is not there, and a folder.
-		fmt.Sprintf(`/tool reply_mail {"account":%d,"id":%q,"body":"x","attachments":["/nowhere.txt"]}`, a1, vac),
+	// here go as share links, said on the card (never a refusal); what
+	// fits stays attached. A file that is not there is still refused.
+	for _, c := range []struct{ call, attach string }{
+		{fmt.Sprintf(`/tool send_mail {"to":[%q],"subject":"Big %s","body":"x","attachments":["/big.bin"]}`, users[2].login, run), ""},
+		{fmt.Sprintf(`/tool reply_mail {"account":%d,"id":%q,"body":"x","attachments":["/cv.txt","/big.bin"]}`, a1, vac), "cv.txt"},
+		{fmt.Sprintf(`/tool forward_mail {"account":%d,"id":%q,"to":[%q],"attachments":["/big.bin"]}`, a1, vac, users[1].login), ""},
 	} {
-		if tr := ada.ask(chat, call); len(tr.of("action")) != 0 {
-			t.Fatalf("proposed %s: %s", call, tr.raw)
+		big := proposal(t, ada.ask(chat, c.call))
+		if !strings.HasPrefix(field(big, "Links"), "big.bin") || field(big, "Attachments") != c.attach {
+			t.Fatalf("%s: %+v", c.call, big.Fields)
 		}
+		ada.decide(chat, big, false)
 	}
-	if got := e.toolResults(chat); strings.Count(got, "share them with a link instead") != 3 || !strings.Contains(got, "no file /nowhere.txt in your files") {
-		t.Fatalf("the refusals: %s", got)
+	if tr := ada.ask(chat, fmt.Sprintf(`/tool reply_mail {"account":%d,"id":%q,"body":"x","attachments":["/nowhere.txt"]}`, a1, vac)); len(tr.of("action")) != 0 {
+		t.Fatalf("proposed a missing file: %s", tr.raw)
+	}
+	if got := e.toolResults(chat); !strings.Contains(got, "no file /nowhere.txt in your files") {
+		t.Fatalf("the refusal: %s", got)
+	}
+	// Sent: the big file arrives as a read-only share link in the text,
+	// not as an attachment.
+	big := proposal(t, ada.ask(chat, fmt.Sprintf(`/tool send_mail {"to":[%q],"subject":"Big %s","body":"The data.","attachments":["/big.bin"]}`, users[2].login, run)))
+	if got := decided(t, ada.decide(chat, big, true)); got.State != "done" {
+		t.Fatalf("send with a link: %+v", got)
+	}
+	eventually(t, "the mail with a link to arrive", 20*time.Second, func() bool { return len(inbox(sam, s1, js, "Big "+run)) == 1 })
+	got = received(sam, s1, js, inbox(sam, s1, js, "Big "+run)[0])
+	if len(attached(got)) != 0 || !strings.Contains(fmt.Sprint(got["preview"]), "big.bin (1.0 MB): ") || !strings.Contains(fmt.Sprint(got["preview"]), "/s/") {
+		t.Fatalf("the mail with a link: %v", got)
 	}
 
 	// Forward: to Bob, with the original under Ada's words.

@@ -835,8 +835,15 @@ mailbox.
   below the quoted message, and swapped when you change From.
 - Send later, snooze and "remind me if no reply" run on Hearth's scheduler,
   to the second, with every browser closed.
-- Attach files from Files without downloading them first, send large files
-  as share links, and save attachments into Files.
+- Attach files from Files without downloading them first, and save
+  attachments into Files, one or all of a message's at once.
+- Files larger than mail carries (the lower of MAIL_LINK_THRESHOLD_MB and
+  the mailbox server's own limits) go as share links by themselves, said
+  under the attachments; the Copilot sends them the same way.
+- Save a sender's attachments into a folder as their mail arrives, from
+  Save all; the messages stay as they are for phones and other mail apps.
+- Links to your Hearth files in a message: Send offers to share the file
+  with recipients on Hearth who cannot open it.
 - Meeting invitations show as a card with the people and clashes with your
   calendar; Accept, Maybe and Decline put the event in Hearth Calendar and
   answer the organiser from your mailbox. Add to calendar for bookings and
@@ -1672,7 +1679,8 @@ may use it: set up, switched on in Administration, and not for guests.
   an event, a task, a new text file of any kind (Markdown, HTML, CSS,
   code in any language, CSV, JSON, SVG, LaTeX), a folder's files read for
   a summary; sending, replying to and forwarding mail (each with
-  attachments from Files; a reply stays in its conversation), moving, archiving, trashing, marking and flagging mail;
+  attachments from Files, those too big for mail as share links; a reply
+  stays in its conversation), moving, archiving, trashing, marking and flagging mail;
   editing a text file (the changes shown line by line, the old text kept
   as a version), renaming, moving, copying, tagging, sharing (with people,
   groups, by mail or as a link with expiry and password) and deleting

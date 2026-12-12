@@ -483,7 +483,7 @@ func (s *Service) check(ctx context.Context, a MailAccount, st *watchState) erro
 		calls = append(calls,
 			jmap.Call("Email/changes", map[string]any{"sinceState": st.emailState, "maxChanges": 500}, "c"),
 			jmap.Call("Email/get", map[string]any{"#ids": jmap.Ref{ResultOf: "c", Name: "Email/changes", Path: "/created"},
-				"properties": []string{"id", "threadId", "mailboxIds", "keywords", "from", "to", "cc", "bcc", "receivedAt", "subject", "preview"}}, "n"),
+				"properties": []string{"id", "threadId", "mailboxIds", "keywords", "from", "to", "cc", "bcc", "receivedAt", "subject", "preview", "hasAttachment"}}, "n"),
 			// Mail moved into Sent since (Hearth's composer writes a draft
 			// and moves it there when sent): its recipients, for Other
 			// contacts (arrivals.go). Addresses only, never a body.
@@ -570,6 +570,9 @@ func (s *Service) check(ctx context.Context, a MailAccount, st *watchState) erro
 	}
 	st.primed = true
 	s.noteArrivals(ctx, a, roles, created, updated, st.own)
+	if len(created) > 0 {
+		s.queueSaves(ctx, a, created, roles, st.own)
+	}
 	if fresh := notifiable(created, roles, st.own); len(fresh) > 0 {
 		if s.arrived != nil {
 			s.arrived(ctx, a.userID, a.ID, fresh)

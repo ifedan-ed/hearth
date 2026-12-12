@@ -1181,6 +1181,15 @@ type MailReconcile struct {
 	Report []byte
 }
 
+type MailSaveRule struct {
+	ID        int64
+	UserID    int64
+	AccountID int64
+	Sender    string
+	FolderID  int64
+	CreatedAt time.Time
+}
+
 type MailSentHistory struct {
 	AccountID int64
 	Anchor    string
