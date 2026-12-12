@@ -428,12 +428,12 @@ func (s *Service) groupRows(ctx context.Context, g Grant, groups []DuplicateGrou
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := s.Rows(ctx, g, ids)
+	rows, err := convertRows(s.q.RefRowsByIDs(ctx, store.RefRowsByIDsParams{Ids: ids, LibraryID: g.Library}))
 	if err != nil {
 		return err
 	}
 	byID := make(map[int64]Row, len(rows))
-	for _, r := range rows {
+	for _, r := range rowsOf(rows) {
 		byID[r.ID] = r
 	}
 	for i := range groups {

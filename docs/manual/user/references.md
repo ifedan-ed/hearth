@@ -37,9 +37,6 @@ Hearth remembers which ones you left open.
 - Delete collection removes the collection and those inside it. Their
   references stay in the library.
 
-The Copilot can use your collections as well: see Copilot, "Your
-References and its collections".
-
 ## Adding references
 
 Click Add reference. The dialog has three tabs:

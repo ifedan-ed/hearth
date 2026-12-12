@@ -536,3 +536,38 @@ func TestContentRange(t *testing.T) {
 		}
 	}
 }
+
+// A free connection taking half of a running part shortens that part to
+// where the new one starts, so no byte is fetched twice and the bytes
+// counted are the file's. The plan's parts fill their slice exactly, so
+// the first split always grows it: the part shortened must be the one in
+// the grown slice.
+func TestClaimSplitShortensTheRunningPart(t *testing.T) {
+	opt := testOptions()
+	opt.defaults()
+	st := State{URL: "http://files.test/f.bin", Size: 8 << 20, Validator: `"v1"`, Ranges: true}
+	s := &Saver{opt: opt}
+	st.Parts = s.plan(st)
+	s.st = st
+	s.claimed = make([]bool, len(st.Parts))
+	for i := range s.claimed {
+		s.claimed[i] = true
+	}
+	s.st.Parts[0].Done = s.st.Parts[0].End - s.st.Parts[0].Start // done
+	i, ok := s.claim()
+	if !ok {
+		t.Fatal("no part to take")
+	}
+	got := s.State()
+	taken := got.Parts[i]
+	var total int64
+	for k, p := range got.Parts {
+		total += p.End - p.Start
+		if k != i && p.Start < taken.End && taken.Start < p.End {
+			t.Fatalf("part %d %+v overlaps the part taken %+v (parts %+v)", k, p, taken, got.Parts)
+		}
+	}
+	if total != st.Size {
+		t.Fatalf("the parts cover %d bytes of a %d-byte file: %+v", total, st.Size, got.Parts)
+	}
+}

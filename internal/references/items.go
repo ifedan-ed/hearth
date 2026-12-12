@@ -166,18 +166,6 @@ func rowsOf(rows []store.RefListRow) []Row {
 	return out
 }
 
-// Rows are the list's rows of some records of the library, in no set
-// order; records of another library or in the trash are left out (one
-// statement, by id), so a caller learns which of the ids it was given
-// the library really holds.
-func (s *Service) Rows(ctx context.Context, g Grant, ids []int64) ([]Row, error) {
-	rows, err := convertRows(s.q.RefRowsByIDs(ctx, store.RefRowsByIDsParams{Ids: ids, LibraryID: g.Library}))
-	if err != nil {
-		return nil, err
-	}
-	return rowsOf(rows), nil
-}
-
 // scope is the collections a list or a duplicate search is limited to:
 // those given that are in the library, with those under them when deep.
 // nil when none were given (the whole library); empty when none of them

@@ -26,7 +26,7 @@ var Personal = map[string]bool{
 	"find_in_book": true, "read_pages": true, "book_contents": true,
 	"search_mail": true, "read_mail": true, "list_events": true, "list_tasks": true, "search_contacts": true,
 	"search_deck": true, "read_board": true, "read_card": true, "search_sites": true, "read_site_page": true,
-	"read_pdf_form": true, "view_picture": true, "search_references": true, "list_reference_collections": true,
+	"read_pdf_form": true, "view_picture": true, "search_references": true,
 }
 
 // Web and Literature are the tools that look things up outside: the web

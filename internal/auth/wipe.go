@@ -47,11 +47,15 @@ func (s *Service) WipeDevices(ctx context.Context, actor audit.Actor, userID int
 	if err := s.sessions.MarkWiped(ctx, apps); err != nil {
 		return Wiped{}, err
 	}
-	if err := s.EndSyncDevices(ctx, userID); err != nil {
-		return Wiped{}, err
-	}
+	// The app passwords go before the sync devices: EndSyncDevices tells
+	// the mail server to make every mail program sign in again, and a
+	// password still here then would be answered yes once more and
+	// remembered there for minutes.
 	q := store.New(s.pool)
 	if err := q.DeleteAllAppPasswords(ctx, userID); err != nil {
+		return Wiped{}, err
+	}
+	if err := s.EndSyncDevices(ctx, userID); err != nil {
 		return Wiped{}, err
 	}
 	if err := s.EndSessions(ctx, userID, ""); err != nil {
