@@ -95,3 +95,6 @@
 .talk-linkcard-title { font-weight: 600; font-size: 0.9em; }
 .talk-linkcard-text { font-size: 0.9em; opacity: 0.85; }
 .talk-linkcard .talk-pic { margin-top: 4px; border-radius: 6px; object-fit: cover; }
+
+/* A voice message not yet played in this browser: the accent's dot. */
+.talk-voice-unplayed { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }

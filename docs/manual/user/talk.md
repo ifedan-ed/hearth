@@ -310,6 +310,13 @@ again. Cancel stops it.
 A voice message shows its waveform. Playback speed switches between 1x,
 1.5x and 2x.
 
+Voice messages sent one after another play in a row: when one ends,
+the next voice message below it plays by itself after a short tone,
+whoever sent it, and the chat scrolls to keep it in view. The row stops
+at the first message that is not a voice message. Pause, or play
+another message, to stop it. A voice message you have not played yet
+shows a small dot. This works the same in the Hearth Talk app.
+
 ### In the Hearth Talk app
 
 On a phone or tablet, the app's microphone works like Telegram's:
