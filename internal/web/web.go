@@ -132,7 +132,7 @@ func (h *Handler) MarkBuild(prefix string, next http.Handler) http.Handler {
 func (h *Handler) Hint(hints func(*http.Request) []string) { h.hints = hints }
 
 // ErrNotBuilt means dist has no index.html: the web app was not built
-// before the binary (see README, "Building").
+// before the binary (see docs/development.md, "Building").
 var ErrNotBuilt = errors.New("web app not built: run npm run build in web/")
 
 // New serves files, filling each page with boot(request).

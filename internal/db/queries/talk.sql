@@ -159,6 +159,11 @@ SELECT seq, created_at FROM talk_messages WHERE room_id = $1 AND sender_id = $2 
 -- system: the server writes it (a bot, the Copilot, a guest), only in a
 -- Standard room (internal/talk checks), so the sender is no member; words
 -- is a Standard room's message for the search (NULL otherwise).
+-- Gives too what a written message's notification needs (messages.go,
+-- tellMessage), so the send stays one statement: who is told (the members
+-- but the sender and those who muted the chat), the room's kind and name,
+-- and for a written message in the chat itself the sender's name (their
+-- display name, else their user name; empty for a bot or a guest).
 -- name: TalkSend :one
 WITH r AS (
     UPDATE talk_rooms tr SET last_seq = tr.last_seq + 1, msgs = tr.msgs + (@kind::smallint = 1 AND @ref::bigint = 0)::int,
@@ -169,7 +174,7 @@ WITH r AS (
           SELECT 1 FROM talk_messages rt WHERE rt.room_id = @room_id AND rt.seq = @ref::bigint AND rt.kind = 1 AND rt.ref = 0))
       AND (@kind::smallint NOT IN (2, 3) OR EXISTS (
           SELECT 1 FROM talk_messages own WHERE own.room_id = @room_id AND own.seq = @ref::bigint AND own.sender_id = @sender_id))
-    RETURNING tr.last_seq, tr.msgs
+    RETURNING tr.last_seq, tr.msgs, tr.kind, tr.name
 ), ins AS (
     INSERT INTO talk_messages (room_id, seq, sender_id, client_id, kind, ref, gen, body, num, words)
     SELECT @room_id, r.last_seq, @sender_id, @client_id, @kind::smallint, @ref::bigint, @gen, @body, r.msgs, sqlc.narg(words)::text FROM r
@@ -193,14 +198,20 @@ WITH r AS (
       AND EXISTS (SELECT 1 FROM users u WHERE u.id = rt.sender_id)
     ON CONFLICT DO NOTHING
 )
-SELECT ins.seq, ins.created_at, (SELECT array_agg(tm.user_id)::bigint[] FROM talk_members tm WHERE tm.room_id = @room_id) AS members,
+SELECT ins.seq, ins.created_at, m.members, m.notified, r.kind AS room_kind, r.name AS room_name,
+       (CASE WHEN @kind::smallint = 1 AND @ref::bigint = 0 THEN coalesce((
+           SELECT coalesce(nullif(u.display_name, ''), u.username) FROM users u WHERE u.id = @sender_id AND u.disabled_at IS NULL), '')
+        ELSE '' END)::text AS sender_name,
        coalesce((SELECT th.replies FROM th), 0)::bigint AS replies,
        (SELECT array_agg(f.u)::bigint[] FROM (
            SELECT x.user_id AS u FROM talk_thread_members x WHERE x.room_id = @room_id AND x.root_seq = @ref::bigint AND EXISTS (SELECT 1 FROM th)
            UNION SELECT @sender_id::bigint WHERE EXISTS (SELECT 1 FROM th)
            UNION SELECT rt.sender_id FROM talk_messages rt WHERE rt.room_id = @room_id AND rt.seq = @ref::bigint AND EXISTS (SELECT 1 FROM th)
        ) f) AS following
-FROM ins;
+FROM ins, r, LATERAL (
+    SELECT array_agg(tm.user_id)::bigint[] AS members,
+           array_agg(tm.user_id) FILTER (WHERE tm.user_id <> @sender_id AND NOT tm.muted)::bigint[] AS notified
+    FROM talk_members tm WHERE tm.room_id = @room_id) m;
 
 -- A page of the chat's messages before a sequence number, newest first
 -- (scrolling back): one index range on the primary key. Replies in
@@ -499,8 +510,3 @@ UPDATE talk_members SET muted = $3 WHERE room_id = $1 AND user_id = $2;
 -- A room among the person's favourites (listed first), or not.
 -- name: TalkSetFavourite :execrows
 UPDATE talk_members SET favourite = $3 WHERE room_id = $1 AND user_id = $2;
-
--- Who a new message in a room is notified to: its members but the
--- sender, and not those who muted it (internal/talk messages.go).
--- name: TalkMessageNotified :many
-SELECT user_id FROM talk_members WHERE room_id = $1 AND user_id <> $2 AND NOT muted;

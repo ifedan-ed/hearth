@@ -5,6 +5,7 @@ import { reciprocalRankFusion, strongHits } from './merge'
 import { orderMailboxes, mailboxLabel } from './mailboxes'
 import { bucketOf } from './groups'
 import { attachCap, attachedBytes, chooseMode, limitBroken } from './attachments'
+import { linkedIds } from './linked'
 import type { Mailbox } from './types'
 
 describe('addresses', () => {
@@ -137,5 +138,14 @@ describe('folders on servers without the Snoozed and Scheduled roles', () => {
   })
   it('a real role is never overridden', () => {
     expect(withLocalRoles([box('a', 'Snoozed'), box('b', 'Later', 'snoozed')]).map((m) => m.role)).toEqual([null, 'snoozed'])
+  })
+})
+
+describe('links to Hearth files', () => {
+  it('finds internal links on this Hearth once each, nothing else', () => {
+    const html = '<p><a href="https://cloud.example.org/files/id/42">plan</a> https://cloud.example.org/files/id/42 and https://cloud.example.org/files/id/7</p>' +
+      '<p>https://other.example.org/files/id/9 https://cloud.example.org/s/abc https://cloud.example.org/files/id/x https://cloudXexample.org/files/id/5</p>'
+    expect(linkedIds(html, 'https://cloud.example.org')).toEqual([42, 7])
+    expect(linkedIds('<p>no links</p>', 'https://cloud.example.org')).toEqual([])
   })
 })

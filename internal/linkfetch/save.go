@@ -463,10 +463,14 @@ func (s *Saver) claim() (int, bool) {
 	if big < 0 || left < 2*s.opt.MinPiece {
 		return 0, false
 	}
-	p := &s.st.Parts[big]
+	p := s.st.Parts[big]
 	mid := p.at() + max(left/2, chunk)
+	// The running part is shortened by index after the append: append
+	// may move the slice (the plan's parts fill it exactly), and a
+	// pointer taken before would shorten the old copy, leaving the two
+	// parts overlapping (the second half fetched twice, counted twice).
 	s.st.Parts = append(s.st.Parts, Part{Start: mid, End: p.End})
-	p.End = mid
+	s.st.Parts[big].End = mid
 	s.claimed = append(s.claimed, true)
 	return len(s.st.Parts) - 1, true
 }

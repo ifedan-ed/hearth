@@ -131,6 +131,10 @@ func (s *Service) Password(ctx context.Context, c Client, login, pw string) (Res
 	// by the same ladder, so the answers tell nothing about which exist.
 	var try *tries.Try
 	hash := s.dummyHash
+	// A name that is no account's may be a sign-up's still waiting (its
+	// address unconfirmed, or an admin's approval): its password is
+	// judged in the dummy's place, and only a right one is told so.
+	var waiting store.Signup
 	if found && row.PasswordHash != password.None {
 		// An account without a password (made through the identity
 		// provider) is judged against the dummy too: the same time, and
@@ -138,6 +142,14 @@ func (s *Service) Password(ctx context.Context, c Client, login, pw string) (Res
 		hash = row.PasswordHash
 		try, err = s.accountTry(ctx, c, tries.Password, row)
 	} else {
+		if !found {
+			if waiting, err = s.signupFor(ctx, q, login); err != nil {
+				return Result{}, err
+			}
+			if waiting.ID != 0 {
+				hash = waiting.PasswordHash
+			}
+		}
 		try, err = s.begin(ctx, c, tries.Password, tries.Unknown(login), "", login)
 	}
 	if err != nil {
@@ -149,6 +161,10 @@ func (s *Service) Password(ctx context.Context, c Client, login, pw string) (Res
 		// A stored hash nobody can read is the import's fault, not the
 		// person's: logged, and answered as a wrong password.
 		s.log.ErrorContext(ctx, "unreadable password hash", "user", row.ID, "err", err)
+	}
+	if !found && ok && waiting.ID != 0 {
+		try.Right(ctx)
+		return Result{}, signupRefusal(waiting)
 	}
 	if !found || !ok {
 		t := audit.Target{Type: "user", Name: clip(login)}

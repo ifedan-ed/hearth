@@ -27,7 +27,73 @@ import { manualRoot, pageAnchors, readManual, sections, standalone } from './man
 
 const out = resolve(process.argv[2] ?? join(manualRoot, '../../.work/docs-site'))
 const assets = join(dirname(fileURLToPath(import.meta.url)), 'docs-site')
-const manual = readManual()
+// The technical reference: a part of the site only (not in Help), made
+// of the public technical pages kept beside the project's notes in docs/
+// (Maintainer, 2026-12-13): the sync API, Talk's formats and the sign-up
+// hooks. Those files are written for the people who build Hearth, so on
+// the way to the site they get the public copy's replacements, as every
+// page does (scripts/export/public-replace.txt: the owner's name and
+// hosts become neutral ones), and lose the sections that are working
+// notes (`omit`: "##" headings by their start). scripts/docs-publish.sh then refuses
+// the whole site if the public word scan finds anything left.
+const docsRoot = join(manualRoot, '..')
+const repoRoot = join(docsRoot, '..')
+const reference = {
+  id: 'reference',
+  title: 'Technical reference',
+  intro: 'The formats and interfaces Hearth keeps to, for people who write a client, check its encryption or connect billing: the sync API the desktop and phone apps use, the byte-level formats of Talk, and the hooks of self sign-up.',
+  pages: [
+    { slug: 'sync-api', file: 'sync-api.md', title: 'Sync API', omit: ['18.', '19.', '20.'] },
+    { slug: 'talk-format', file: 'talk-format.md', title: 'Talk formats' },
+    { slug: 'signup-hooks', file: 'signup-hooks.md', title: 'Sign-up hooks' },
+  ],
+}
+
+// publicRules reads the public copy's replacement rules: a Python
+// regular expression, "==>", the replacement with \1 for groups.
+function publicRules() {
+  const file = join(repoRoot, 'scripts/export/public-replace.txt')
+  return readFileSync(file, 'utf8').split('\n').filter((l) => l.includes('==>') && !l.startsWith('#')).map((l) => {
+    const [re, to] = l.split('==>')
+    return [new RegExp(re, 'g'), to.replace(/\\(\d)/g, '$$$1')]
+  })
+}
+
+// omitSections drops each "##" section whose heading starts with one of
+// the prefixes, up to the next "##" heading (fences respected), and the
+// contents list's line for it.
+function omitSections(md, prefixes) {
+  if (!prefixes?.length) return md
+  const out = []
+  let fence = false
+  let skip = false
+  for (const line of md.split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence
+    if (!fence && /^## /.test(line)) skip = prefixes.some((p) => line.slice(3).startsWith(p))
+    // The page's own contents list names the sections too ("18. What the
+    // server must change"): those lines go with them.
+    const listed = !fence && prefixes.some((p) => line.startsWith(`${p} `))
+    if (!skip && !listed) out.push(line)
+  }
+  return out.join('\n')
+}
+
+const rules = publicRules()
+const clean = (md) => rules.reduce((s, [re, to]) => s.replace(re, to), md)
+
+function referencePart() {
+  const pages = reference.pages.map((p) => {
+    const md = clean(omitSections(readFileSync(join(docsRoot, p.file), 'utf8'), p.omit))
+    return { part: reference.id, slug: p.slug, file: join(docsRoot, p.file), md, title: p.title }
+  })
+  const index = { part: reference.id, slug: 'index', md: `# ${reference.title}\n\n${reference.intro}\n` }
+  return { id: reference.id, title: reference.title, index, pages }
+}
+
+// The manual gets the same replacements as the public copy of the
+// repository gives it, so the site and that copy say the same.
+const cleanPage = (p) => (p.md === null ? p : { ...p, md: clean(p.md) })
+const manual = [...readManual().map((part) => ({ ...part, index: cleanPage(part.index), pages: part.pages.map(cleanPage) })), referencePart()]
 const imagesDir = join(manualRoot, 'images')
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -174,10 +240,10 @@ for (const part of manual) {
 // are listed once, in the contents column, never again in the body.
 // The guides' openings are written for their own folder; a link in one
 // is moved down into that folder.
-const landing = '<h1>Hearth documentation</h1><p class="lead">How to use Hearth, and how to install and run it.</p>' +
+const landing = '<h1>Hearth documentation</h1><p class="lead">How to use Hearth, how to install and run it, and the formats it keeps to.</p>' +
   manual.filter((part) => part.index.md !== null).map((part) => `<section class="guide"><h2><a href="${hrefOf(part.id, 'index')}">${esc(part.title)}</a></h2>${
     render(intro(part.index.md)).replace(/(href|src)="(?!\/|[a-z]+:|#|\.\.\/)/g, `$1="${part.id}/`).replace(/(href|src)="\.\.\//g, '$1="')}</section>`).join('')
-writeFileSync(join(out, 'index.html'), page({ title: 'Home', body: landing, depth: 0, description: 'The Hearth user guide and administration guide.' }))
+writeFileSync(join(out, 'index.html'), page({ title: 'Home', body: landing, depth: 0, description: 'The Hearth user guide, administration guide and technical reference.' }))
 // The not-found page is served at any depth: its addresses start at the root.
 writeFileSync(join(out, '404.html'), page({ title: 'Not found', body: '<h1>Not found</h1><p>This page is not in the documentation. <a href="index.html">See the contents</a>.</p>', depth: 0, description: '', trail: [{ title: 'Not found' }] }).replace(/(href|src)="(?!\/|https?:|#)/g, '$1="/').replace('data-root=""', 'data-root="/"'))
 // Pages of their own, outside the two guides, at /<name>/ (the apps'
@@ -185,7 +251,7 @@ writeFileSync(join(out, '404.html'), page({ title: 'Not found', body: '<h1>Not f
 for (const name of standalone) {
   const file = join(manualRoot, `${name}.md`)
   if (!existsSync(file)) continue
-  const md = readFileSync(file, 'utf8')
+  const md = clean(readFileSync(file, 'utf8'))
   const title = /^#\s+(.+)$/m.exec(md)?.[1] ?? name
   mkdirSync(join(out, name), { recursive: true })
   writeFileSync(join(out, name, 'index.html'), page({ title, body: render(md), depth: 1, description: (sections(md)[0]?.text ?? '').slice(0, 160), trail: [{ title }] }))

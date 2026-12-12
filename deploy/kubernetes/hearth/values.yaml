@@ -7,7 +7,7 @@
 # README.md lists every companion with its settings, secrets and port, and
 # examples/full.yaml sets them all.
 #
-# Every Hearth setting is an environment variable (README, "Settings"):
+# Every Hearth setting is an environment variable (docs/manual/admin/configuration.md):
 # plain ones go in `config` (both roles) or `web.config` / `jobs.config`
 # (one role), secret ones in `secrets.env` (a variable from a Secret) or
 # `secrets.files` (a *_FILE setting pointed at a file from a Secret). The
@@ -44,7 +44,7 @@ config:
   # update's extra pods included: (web.autoscaling.maxReplicas + 1 +
   # jobs.replicas + 1) x (this + 5 held by the jobs' and the mail
   # index's listeners) + 5 for dumps and admins. Six web and one jobs:
-  # 9 x 15 + 5 = 140, so max_connections 150 (README, "Database").
+  # 9 x 15 + 5 = 140, so max_connections 150 (docs/operations.md, "Database").
   DATABASE_MAX_CONNS: "10"
   # The engines in the image, as the Compose install sets them: video
   # poster frames, the PDF engine (with the models that find places to

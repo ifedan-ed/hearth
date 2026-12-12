@@ -65,7 +65,7 @@
 //	                        what a stop waits for after SHUTDOWN_SECONDS,
 //	                        per role (internal/stopping), as JSON
 //
-// Settings come from the environment (internal/config, README.md).
+// Settings come from the environment (internal/config; docs/manual/admin/configuration.md).
 package main
 
 import (

@@ -109,6 +109,14 @@ export type SearchProvider = {
 // apps: the ids of the person's apps (Boot.apps).
 export type SearchContext = { user: User; apps: string[]; registry: Registry }
 
+// A provider's remote from a module loaded on the first search: the
+// function `name` there, asked with the term, the page and the context
+// (most use the first two). One line per provider, so the modules on the
+// first page stay small.
+type Remote = (term: string, ask: PageAsk, ctx: SearchContext) => Promise<SearchPage>
+export const lazyRemote = <K extends string, M extends Record<K, Remote>>(load: () => Promise<M>, name: K): NonNullable<SearchProvider['remote']> =>
+  async (term, ctx, ask) => (await load())[name](term, ask, ctx)
+
 // The Files app's extension points.
 // - newFile: entries in Files' New menu, given the folder and Files' own
 //   actions (so an entry can make a file, then reload the list).

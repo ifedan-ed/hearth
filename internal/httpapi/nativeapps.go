@@ -179,6 +179,9 @@ type nativeInfoOutput struct {
 	Body struct {
 		API      int                 `json:"api" doc:"The API version the apps are built against (also the X-Hearth-API header)"`
 		MinBuild nativeapp.MinBuilds `json:"minBuild" doc:"The oldest build served per platform; 0: any. The iPad app is the ios build."`
+		// Signup: the sign-in page offers Create account, so an app's
+		// sign-in links to it (/?signup opens it).
+		Signup bool `json:"signup" doc:"Accounts can be created from the sign-in page (open /?signup in a browser)"`
 	}
 }
 
@@ -213,6 +216,7 @@ func (s *Server) registerNativeApps() {
 		func(ctx context.Context, _ *empty) (*nativeInfoOutput, error) {
 			out := &nativeInfoOutput{}
 			out.Body.API, out.Body.MinBuild = nativeapp.APIVersion, s.cfg.NativeMinBuilds
+			out.Body.Signup = s.waysBoot(ctx).Signup
 			return out, nil
 		})
 

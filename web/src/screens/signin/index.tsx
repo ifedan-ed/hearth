@@ -48,7 +48,10 @@ export function SignIn({ setBoot, design = theming().signinDesign, sso = current
   const [link] = useState(readSigninLink)
   const [notice] = useState(readSSONotice)
   const invited = new URLSearchParams(location.search).get('guest') ?? link?.address ?? ''
-  const [view, setView] = useState<'signin' | 'guest' | 'forgot' | 'signup'>(invited !== '' ? 'guest' : 'signin')
+  // /?signup opens Create account where it is on: the native apps'
+  // sign-in links there.
+  const [view, setView] = useState<'signin' | 'guest' | 'forgot' | 'signup'>(
+    invited !== '' ? 'guest' : ways.signup && new URLSearchParams(location.search).has('signup') ? 'signup' : 'signin')
   const [step, setStep] = useState<'id' | 'pw'>('id')
   const flow = useSignIn(setBoot, { offer: view === 'signin', login: invited })
   const guest = useGuestCode(setBoot, flow.login)

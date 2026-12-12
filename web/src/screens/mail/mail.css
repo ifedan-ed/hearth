@@ -378,3 +378,7 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 24px; 
   border: 1px solid var(--border-dark); border-radius: var(--radius); background: var(--surface-raised); box-shadow: var(--shadow-16); }
 .mail-colour-swatch { width: 44px; height: 44px; border-radius: 50%; border: 2px solid transparent; display: grid; place-items: center; color: var(--mail-c-ink); cursor: pointer; }
 .mail-colour-swatch[aria-checked='true'] { border-color: var(--text); }
+/* Save all under a message's files; the dialog's "Always save from" line
+   wraps a long address rather than widening the sheet. */
+.mail-save-all { margin-top: 8px; }
+.mail-save-always { display: flex; margin-top: 12px; overflow-wrap: anywhere; }

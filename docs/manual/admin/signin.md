@@ -61,8 +61,10 @@ same whether the account exists or not.
 ### Emailed sign-in codes
 
 A member can sign in with a six-digit code sent to their account's email
-address instead of their password (Get a code on the password page). An
-authenticator app or a passkey is still asked after the code. Guests
+address instead of their password (Get a code on the password page). The
+mail also has a link, Or sign in with this link, which does the same in
+the browser where the sign-in began. An authenticator app or a passkey
+is still asked after the code. Guests
 always sign in this way, from Guest sign in.
 
 To switch members' codes off or on:
@@ -111,14 +113,48 @@ their own from the sign-in page:
    Allowed email domains, separated by commas, and select Save domains.
    Empty allows any address.
 
+4. Optionally tick Default groups: every account made from the sign-in
+   page joins them. The choice is saved at once. (The list shows when
+   you have groups.)
+
 | Setting | What happens |
 | --- | --- |
 | Off | The sign-in page has no Create account. This is the default. |
 | Open | The account works as soon as the person opens the link sent to their address. |
 | Needs approval | After that link, the account waits until an administrator approves it. See [Approving new accounts](users.md#approving-new-accounts). |
 
-A new account is a member with no admin rights and no groups, and has
-the [default quota](users.md#setting-the-default-quota).
+People give a name, a username, their email address and a password. A
+browser that supports passkeys also offers Use a passkey instead: the
+passkey is then made on the page the emailed link opens, on whichever
+device opens it, and the account has no password.
+
+A new account is a member with no admin rights, in the default groups,
+and has the [default quota](users.md#setting-the-default-quota).
+
+Until the account exists, someone who signs in with the password (or
+passkey) they chose is told why not: their address is still to be
+confirmed, or the account is waiting for an administrator's approval. A
+wrong password reads as any wrong password, so the sign-in page tells
+nobody whether someone asked for an account.
+
+The emails a signed-out visitor can cause are limited as for Forgotten
+passwords above. There is no other limit and no robot check.
+
+The phone and desktop apps show Create account on their sign-in screen
+while creating accounts is not Off; it opens this page in the browser.
+
+### Charging for accounts
+
+Hearth has no billing of its own. A server that charges for accounts
+can add a sign-up hook to its build: it can refuse a sign-up with its
+own message, put a plan on the account, and hear of each new account
+(to make a customer at a payment provider, for example). Without one,
+every account is allowed and has no plan.
+
+An account's plan is shown in its details under Administration > Users
+when it has one, and can be set through the administration API
+(`PATCH /api/v1/admin/users/{id}` with `plan`). How to write a hook is
+in the developer notes, docs/signup-hooks.md.
 
 ### How long sessions last
 
@@ -599,5 +635,4 @@ audit log as made by "directory (SCIM)".
 
 ## Features not available yet
 
-- Emailed sign-in links, account recovery by mail, and mail about
-  sign-ins from new devices for Hearth's own accounts.
+- Mail about sign-ins from new devices for Hearth's own accounts.

@@ -29,7 +29,7 @@ import { showError, showSuccess } from './core/toast'
 import type { Email, EmailAddress, EmailBodyPart } from './core/types'
 import { unsubscribe, unsubscribeWay } from './core/unsubscribe'
 import { whenText } from './core/when'
-import { checkHints, saveToFiles, type HintPlace } from './core/api'
+import { checkHints, putSaveRule, saveAll, saveToFiles, type HintPlace } from './core/api'
 import { Frame } from './Frame'
 import { Invitation } from './Invitation'
 import type { Layout } from './Mail'
@@ -326,6 +326,7 @@ function Card({ email, expanded, onToggle }: { email: Email, expanded: boolean, 
               })}
               <Frame email={email} />
               {files.length > 0 && <div className="mail-files">{files.map((p) => <Attachment key={p.blobId ?? p.partId ?? ''} part={p} acct={email.acct} />)}</div>}
+              {files.filter((p) => p.blobId).length > 1 && <SaveAll email={email} sender={fromMe ? undefined : sender?.email} />}
             </>
           )}
         </div>
@@ -402,6 +403,40 @@ function fileIcon(type: string): IconName {
   if (/presentation|powerpoint/.test(type)) return 'slides'
   if (/text|document|word/.test(type)) return 'doc'
   return 'file'
+}
+
+/**
+ * Save all of a message's attachments into one folder of Files, copied on
+ * the server. From someone else, in one's own mailbox (rules are run by
+ * the watcher of one's own, never a group mailbox's), the folder dialog
+ * also offers to save that sender's attachments there from now on.
+ */
+function SaveAll({ email, sender }: { email: Email, sender?: string }) {
+  const [picking, setPicking] = useState(false)
+  const [always, setAlways] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const rule = sender && !isGroup(email.acct) ? sender : undefined
+  const save = async (folder: string) => {
+    setBusy(true)
+    try {
+      const paths = await saveAll(connOf(email.acct), email.id, folder, sharedOf(email.acct))
+      if (rule && always) await putSaveRule(Number(connOf(email.acct)), rule, folder)
+      const where = folder === '/' ? 'Files' : folder
+      showSuccess(always && rule ? `Saved ${paths.length} files to ${where}; ${rule}'s will be saved there too` : `Saved ${paths.length} files to ${where}`)
+    } catch (e) {
+      handleError(e, email.acct)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="mail-save-all">
+      <Button icon="folderPlus" busy={busy} onClick={() => { setAlways(false); setPicking(true) }}>Save all to Files</Button>
+      {picking && <FolderPicker title="Save all to Files" action="Save here" onClose={() => setPicking(false)}
+        onPick={(f) => { setPicking(false); void save(f) }}
+        extra={rule && <label className="mail-check mail-save-always"><input type="checkbox" checked={always} onChange={(e) => setAlways(e.target.checked)} /> Always save from {rule} here</label>} />}
+    </div>
+  )
 }
 
 /** A received attachment: open it, download it, or save it into Files. */

@@ -228,6 +228,17 @@ Pinned messages show in a bar under the chat's name: select the bar to
 go to the message, and again for the next pin ("Pinned 1 of 2"). Select
 Unpin on a pinned message to take it away. A message deleted for
 everyone loses its pin. Pins work the same in the Hearth Talk app.
+
+## Getting notified of new messages
+
+With Notifications in this browser on in your
+[settings](settings.md#profile), a new message in a chat shows as a
+browser notification, also when no Hearth tab is open. Several messages
+in a row in one chat become one notification that counts them. Select
+the notification to open the chat. Nothing shows while that chat is
+open in front of you, for your own messages, for replies in threads or
+reactions, or for a muted chat.
+
 ## Muting a chat
 
 Turn on Mute in a chat's Chat details. A muted
@@ -426,6 +437,57 @@ their video may pause.
 
 If you unplug the headset you are using, the call switches to your
 device's default microphone.
+
+### Drawing on a whiteboard in a call
+
+Select Whiteboard during a call to open a board that everyone in the
+call, or in the same breakout room, draws on together. It has a pen,
+shapes, text and an eraser, and shows what the others draw as they draw
+it.
+
+- Choose Beside the videos or Full view for where the board sits.
+- Undo takes back your own strokes only.
+- Clear the whiteboard deletes everything on it. In a group's call or a
+  meeting only the host can clear it; in a call of two, either person
+  can.
+- Save to the chat keeps the board as a whiteboard file in the chat's
+  folder in Files, shared with the chat's members, and posts it in the
+  chat. Saving again saves over the same file. In a meeting's call,
+  which has no chat, Download saves the board to your device.
+- Select Hide the whiteboard to go back to the videos.
+
+In an Encrypted chat the drawing is encrypted end to end, as the call
+is.
+
+### Splitting a call into breakout rooms
+
+In a group's call or a meeting's call, the host can split the people
+into smaller rooms and bring them back later. The host is whoever
+started the call, the chat's owners, or a meeting's organiser and the
+people invited to it.
+
+1. Select Breakout rooms during the call.
+2. Type the number of Rooms.
+3. Under Assign, choose At random or By hand.
+4. Optionally type a Timer (minutes).
+5. Select Open rooms.
+
+Everyone moves to their room and sees its name, such as Room 2, with
+the time left. While the rooms are open, the host's panel lists each
+room with the people in it:
+
+- Choose another room beside a person's name to move them, also someone
+  who joined late and is still in the Main room.
+- Select Join beside a room to visit it, and Return to go back to the
+  Main room.
+- Type a Message to every room and select Send: it shows in every room.
+- Type new minutes under Timer (minutes) and select Set to change the
+  time left.
+- Select Bring everyone back to close the rooms.
+
+When the timer ends, everyone comes back to the Main room by itself.
+People other than the host stay in their own room. The Hearth Talk apps
+follow the rooms in the same way.
 
 ## Joining a meeting
 

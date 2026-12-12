@@ -1,0 +1,149 @@
+# Quick start
+
+This page gets one Hearth running on one Linux server with Docker
+Compose, from the published image. [Installing and updating](install.md)
+has every detail, and the [configuration reference](configuration.md)
+every setting.
+
+## Checking the requirements
+
+- A Linux server with 2 processor cores and 6 GB of memory (4 GB for
+  Hearth, 2 GB for Postgres), and disk for your files plus about 20%.
+- Docker Engine 24 or later with the Compose plugin.
+- A domain name pointing at the server, for example `hearth.example.org`,
+  and ports 80 and 443 open.
+- Mail for invitations and sign-in codes: any SMTP server (it can wait).
+
+Hearth Office, the virus scan, search by meaning, calls and Passwords are
+optional services beside it, and each needs more memory
+([Checking the requirements](install.md#checking-the-requirements)).
+
+Hearth is published as a ready image, `ghcr.io/ifedan-ed/hearth`, one tag
+per release. The image holds everything, the PDF engine included, so
+nothing needs building.
+
+## Preparing the folder
+
+Make the folders and the master key:
+
+```sh
+mkdir -p /srv/hearth/{postgres,secrets,data/files,data/sync-lineage}
+cd /srv/hearth
+openssl rand -hex 32 > secrets/master.key
+chmod 600 secrets/master.key
+sudo chown -R 65532:65532 data/files data/sync-lineage secrets/master.key
+sudo chmod 700 data/sync-lineage
+```
+
+> Warning: Keep a copy of `secrets/master.key` away from the server.
+> Without it, the secrets Hearth sealed (two-factor secrets, storage
+> passwords, encryption keys) cannot be read again.
+
+## Writing the compose file
+
+Download the example files from the hearth-server repository into the
+folder:
+
+```sh
+base=https://raw.githubusercontent.com/ifedan-ed/hearth-server/main/deploy
+curl -fsSL -o docker-compose.yml $base/compose/docker-compose.yml
+curl -fsSL -o .env $base/compose/.env.example
+curl -fsSL -o postgres/postgresql.conf $base/postgres/postgresql.conf
+```
+
+In `.env`, set `POSTGRES_PASSWORD` (`openssl rand -hex 24`),
+`VALKEY_PASSWORD` (`openssl rand -hex 32`) and `HEARTH_TAG`, the release
+to run. In `docker-compose.yml`, replace `hearth.example.org` with your
+address. The file runs Hearth with a read-only image, no Linux
+capabilities, its own Postgres and Valkey, backups through restic, and
+optional outgoing mail (the `MAIL_SMTP_*` lines).
+
+> Note: A wrong setting stops Hearth at start with every mistake listed
+> at once.
+
+## Starting Hearth
+
+Start it and check that it answers:
+
+```sh
+docker compose up -d
+curl -fsS http://127.0.0.1:8080/readyz
+```
+
+Migrations run before Hearth serves. `/readyz` answers once Postgres,
+Valkey, the file store and the event stream work.
+
+## Making the first administrator
+
+Put the password in a file, then:
+
+```sh
+docker compose exec -T hearth /hearth user create \
+  --username admin --email admin@example.org --admin < admin-password.txt
+rm admin-password.txt
+```
+
+The password is read from standard input, so it is never in the process
+list or your shell history.
+
+## Adding HTTPS
+
+Hearth speaks plain HTTP on 127.0.0.1:8080, so put a reverse proxy in
+front. With Caddy, which gets the certificate by itself:
+
+```
+hearth.example.org {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+Open `https://hearth.example.org`, sign in, and go to Administration to
+invite people and set sign-in and security policies. Traefik and nginx
+examples, and what any proxy must do, are in
+[Configuring the reverse proxy](install.md#configuring-the-reverse-proxy).
+
+## Setting up backups
+
+Go to Administration > Backups, choose where the backup goes, the
+schedule and how long backups are kept, and download the restore kit.
+To run a backup now and see its state:
+
+```sh
+docker compose exec -T hearth /hearth backup run
+docker compose exec -T hearth /hearth backup status
+```
+
+> Warning: Never back up or restore `data/sync-lineage`. After restoring
+> a database by hand, run `docker compose exec -T hearth /hearth sync
+> new-epoch` before anyone uses Hearth.
+
+See [Backups and restore](backups.md).
+
+## Upgrading
+
+Set `HEARTH_TAG` in `.env` to the new release, then:
+
+```sh
+cd /srv/hearth
+docker compose pull hearth
+docker compose exec -T hearth-postgres pg_dump -U hearth -Fc hearth > hearth-$(date +%F).dump
+docker compose up -d hearth
+curl -fsS http://127.0.0.1:8080/readyz
+```
+
+Read the release notes first for new or required settings. Hearth never
+migrates a database back down: to go back, run the previous image on the
+dump taken before. See [Upgrades and migrations](upgrades.md).
+
+## Next steps
+
+- [Office](office.md): Hearth Office for Word, Excel and PowerPoint files.
+- [Talk and calls](calls.md): `TALK: "true"`, and LiveKit for calls.
+- [Mailboxes and mail](mailboxes.md): Hearth Mail or any IMAP and JMAP
+  server.
+- Browser notifications: the three `PUSH_WEB_VAPID_*` settings
+  ([configuration](configuration.md#push_web_vapid_public_key)).
+- More people: a second container with `HEARTH_ROLE: jobs` for
+  background work
+  ([Running background work apart](install.md#running-background-work-apart)).

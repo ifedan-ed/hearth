@@ -3,7 +3,8 @@
 // "Self-service sign-in"): whether members may sign in with a code
 // mailed to their address, and whether anyone may create an account
 // from the sign-in page, at once or after an admin's approval, from any
-// address or only from the organisation's domains.
+// address or only from the organisation's domains, and which groups such
+// an account joins.
 //
 // The settings are one row (signin_settings), absent until an admin
 // saves; the defaults are here and nowhere else. Every process keeps its
@@ -49,12 +50,16 @@ type Ways struct {
 	// SignupDomains: only addresses in these domains may create an
 	// account (lower case, no @); empty: any address.
 	SignupDomains []string `json:"signupDomains" maxItems:"50"`
+	// SignupGroupIDs: the groups an account made from the sign-in page
+	// joins; empty: none. A group deleted since is skipped
+	// (internal/users signup.go).
+	SignupGroupIDs []int64 `json:"signupGroupIds" maxItems:"100" required:"false"`
 }
 
 // Defaults are the settings of a server whose admins never saved any:
 // emailed codes on, creating accounts off.
 func Defaults() Ways {
-	return Ways{EmailCodes: true, Signup: SignupOff, SignupDomains: []string{}}
+	return Ways{EmailCodes: true, Signup: SignupOff, SignupDomains: []string{}, SignupGroupIDs: []int64{}}
 }
 
 // SignupOn says whether accounts can be created from the sign-in page.
@@ -105,7 +110,8 @@ func (s *Service) Get(ctx context.Context) (Ways, error) {
 }
 
 func fromRow(r store.SigninSetting) Ways {
-	return Ways{EmailCodes: r.EmailCodes, Signup: r.Signup, SignupDomains: append([]string{}, r.SignupDomains...)}
+	return Ways{EmailCodes: r.EmailCodes, Signup: r.Signup, SignupDomains: append([]string{}, r.SignupDomains...),
+		SignupGroupIDs: append([]int64{}, r.SignupGroupIds...)}
 }
 
 // domainRule is a host name with at least one dot, as mail domains are.
@@ -133,6 +139,12 @@ func clean(in Ways) (Ways, error) {
 	if len(in.SignupDomains) > 50 {
 		return in, fault.Invalid("signup_domains", "Use at most 50 domains")
 	}
+	groups := append([]int64{}, in.SignupGroupIDs...)
+	slices.Sort(groups)
+	in.SignupGroupIDs = slices.Compact(groups)
+	if len(in.SignupGroupIDs) > 100 {
+		return in, fault.Invalid("signup_groups", "Use at most 100 groups")
+	}
 	return in, nil
 }
 
@@ -144,13 +156,23 @@ func (s *Service) Save(ctx context.Context, actor audit.Actor, in Ways) (Ways, e
 	}
 	var out Ways
 	err = db.InTx(ctx, s.pool, func(q *store.Queries) error {
-		row, err := q.SaveSigninSettings(ctx, store.SaveSigninSettingsParams{EmailCodes: in.EmailCodes, Signup: in.Signup, SignupDomains: in.SignupDomains})
+		// Every group named must exist now; one deleted later is
+		// skipped when an account is made.
+		found, err := q.ExistingGroups(ctx, in.SignupGroupIDs)
+		if err != nil {
+			return err
+		}
+		if len(found) != len(in.SignupGroupIDs) {
+			return fault.Invalid("group_unknown", "Unknown group")
+		}
+		row, err := q.SaveSigninSettings(ctx, store.SaveSigninSettingsParams{EmailCodes: in.EmailCodes, Signup: in.Signup,
+			SignupDomains: in.SignupDomains, SignupGroupIds: in.SignupGroupIDs})
 		if err != nil {
 			return err
 		}
 		out = fromRow(row)
 		return audit.Record(ctx, q, actor, audit.SigninSettingsChanged, audit.Target{Type: "signin_settings", Name: "Sign-in"},
-			map[string]any{"emailCodes": out.EmailCodes, "signup": out.Signup, "signupDomains": out.SignupDomains})
+			map[string]any{"emailCodes": out.EmailCodes, "signup": out.Signup, "signupDomains": out.SignupDomains, "signupGroupIds": out.SignupGroupIDs})
 	})
 	if err != nil {
 		return Ways{}, err

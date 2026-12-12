@@ -122,7 +122,7 @@ chunks a "60 MB file, 10 MB chunk size"
 # advertises, so on a fast line a chunk is far over 100 MB. Then with the
 # client's chunk size and its limit both set to 50 MB (its settings file's
 # chunkSize and maxChunkSize; here their variables): every chunk under
-# it, which is what a proxy with a 100 MB request cap needs (README,
+# it, which is what a proxy with a 100 MB request cap needs (docs/protocols.md,
 # "WebDAV"). The limit alone does nothing: the client raises it to its
 # chunk size, and sent three chunks of 100 MiB.
 big() { # big <local dir> <folder on the server> <what> <most bytes or ""> [docker run options]

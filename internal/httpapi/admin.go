@@ -65,6 +65,9 @@ type userPatchInput struct {
 		Quota    *int64  `json:"quota,omitempty" minimum:"-2"`
 		IsAdmin  *bool   `json:"isAdmin,omitempty"`
 		GroupIDs []int64 `json:"groupIds,omitempty" maxItems:"100" nullable:"true"`
+		// Plan: what a sign-up hook (internal/signup) or billing tooling
+		// keeps on the account; "" clears it.
+		Plan *string `json:"plan,omitempty" maxLength:"64"`
 	}
 }
 
@@ -159,7 +162,7 @@ func (s *Server) registerAdmin() {
 		})
 
 	register(s, huma.Operation{OperationID: "admin-user-update", Method: http.MethodPatch, Path: "/admin/users/{id}", Tags: tags,
-		Summary: "Disable or enable, make or unmake admin, set groups"}, AdminFresh,
+		Summary: "Disable or enable, make or unmake admin, set groups or the plan"}, AdminFresh,
 		func(ctx context.Context, in *userPatchInput) (*userOutput, error) {
 			a := actor(principal(ctx))
 			if in.Body.Disabled != nil {
@@ -179,6 +182,11 @@ func (s *Server) registerAdmin() {
 			}
 			if in.Body.GroupIDs != nil {
 				if err := s.users.SetGroups(ctx, a, in.ID, in.Body.GroupIDs); err != nil {
+					return nil, err
+				}
+			}
+			if in.Body.Plan != nil {
+				if err := s.users.SetPlan(ctx, a, in.ID, *in.Body.Plan); err != nil {
 					return nil, err
 				}
 			}

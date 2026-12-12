@@ -72,7 +72,7 @@ var (
 	// account: the account holds a role (the administrators') the key's
 	// own account does not, and the server lets nobody change an account
 	// that may do more than they may. The remedy is the key's role, not
-	// the mailbox's (README, "Hearth Mail's management key").
+	// the mailbox's (docs/manual/admin/configuration.md, MAIL_PROVISION_TOKEN_FILE).
 	errKeyRole = fault.Conflict("mail_key_role", "The mail server refused Hearth's key for this mailbox. Give the key's account the administrators' role on the mail server")
 )
 

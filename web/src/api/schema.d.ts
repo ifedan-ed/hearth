@@ -2445,7 +2445,7 @@ export interface paths {
         delete: operations["admin-user-delete"];
         options?: never;
         head?: never;
-        /** Disable or enable, make or unmake admin, set groups */
+        /** Disable or enable, make or unmake admin, set groups or the plan */
         patch: operations["admin-user-update"];
         trace?: never;
     };
@@ -3418,9 +3418,49 @@ export interface paths {
         put?: never;
         /**
          * Confirm the address of an account asked for
-         * @description With the token the asking browser kept, or the password chosen (401 password_required asks for it). Signs in, or answers waiting where an admin approves each account.
+         * @description With the token the asking browser kept, or the password chosen (401 password_required asks for it). A sign-up that chose a passkey answers 401 passkey_required: its passkey is made with signup-passkey-begin and -finish. Signs in, or answers waiting where an admin approves each account.
          */
         post: operations["signup-confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/signup/passkey/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start making the passkey of a sign-up that chose one
+         * @description With the mailed link's token; every link that cannot be used answers the same 404.
+         */
+        post: operations["signup-passkey-begin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/signup/passkey/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The sign-up's new passkey: confirms the address
+         * @description Makes the account with the passkey and signs in, or answers waiting where an admin approves each account.
+         */
+        post: operations["signup-passkey-finish"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6593,6 +6633,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mail/accounts/{id}/save-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save every attachment of a message into a folder of Files (copied on the server) */
+        post: operations["mail-save-all"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mail/accounts/{id}/save-to-files": {
         parameters: {
             query?: never;
@@ -6832,6 +6889,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mail/link-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Of the Hearth files a message links to, which some recipients on Hearth cannot open */
+        post: operations["mail-link-access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mail/link-share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Share a linked file with the recipients on Hearth who cannot open it */
+        post: operations["mail-link-share"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mail/oauth/callback": {
         parameters: {
             query?: never;
@@ -6948,6 +7039,41 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mail/save-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rules that save a sender's attachments into a folder as they arrive */
+        get: operations["mail-save-rules"];
+        /** Save attachments from a sender into a folder from now on (one rule per mailbox and sender) */
+        put: operations["mail-save-rule-put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mail/save-rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a rule that saves attachments */
+        delete: operations["mail-save-rule-delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -20546,6 +20672,10 @@ export interface components {
             libraries: components["schemas"]["LinkPart"][];
             lists: components["schemas"]["LinkPart"][];
         };
+        LinkPerson: {
+            email: string;
+            name: string;
+        };
         LinkSection: {
             color?: string;
             name: string;
@@ -20580,6 +20710,13 @@ export interface components {
             /** Format: int64 */
             total: number;
             url: string;
+        };
+        LinkedFile: {
+            /** Format: int64 */
+            id: number;
+            isDir: boolean;
+            name: string;
+            people: components["schemas"]["LinkPerson"][];
         };
         LinksOutputBody: {
             uploads: components["schemas"]["LinkUpload"][];
@@ -20817,8 +20954,26 @@ export interface components {
             /** Format: int64 */
             recipientsPerMessage?: number;
         };
+        MailLinkAccessInputBody: {
+            ids: number[];
+            recipients: string[];
+        };
+        MailLinkAccessOutputBody: {
+            files: components["schemas"]["LinkedFile"][];
+        };
         MailLinkInputBody: {
             path: string;
+        };
+        MailLinkShareInputBody: {
+            /** Format: int64 */
+            id: number;
+            recipients: string[];
+            /** @enum {string} */
+            role: "view" | "edit";
+        };
+        MailLinkShareOutputBody: {
+            /** Format: int64 */
+            shared: number;
         };
         MailMembersInputBody: {
             members: string[];
@@ -20846,6 +21001,9 @@ export interface components {
         };
         MailPathOutputBody: {
             path: string;
+        };
+        MailPathsOutputBody: {
+            paths: string[];
         };
         MailPerson: {
             email: string;
@@ -20896,11 +21054,28 @@ export interface components {
         MailResultOutputBody: {
             result: string;
         };
+        MailSaveAllInputBody: {
+            emailId: string;
+            folder: string;
+            shared?: string;
+        };
         MailSaveInputBody: {
             blobId: string;
             folder: string;
             name: string;
             shared?: string;
+        };
+        MailSaveRuleInputBody: {
+            /** Format: int64 */
+            account: number;
+            folder: string;
+            sender: string;
+        };
+        MailSaveRuleOutputBody: {
+            rule: components["schemas"]["SaveRule"];
+        };
+        MailSaveRulesOutputBody: {
+            rules: components["schemas"]["SaveRule"][];
         };
         MailSearchOutputBody: {
             next?: string;
@@ -21247,6 +21422,8 @@ export interface components {
             api: number;
             /** @description The oldest build served per platform; 0: any. The iPad app is the ios build. */
             minBuild: components["schemas"]["MinBuilds"];
+            /** @description Accounts can be created from the sign-in page (open /?signup in a browser) */
+            signup: boolean;
         };
         NewAppPasswordOutputBody: {
             appPassword: components["schemas"]["AppPassword"];
@@ -21850,6 +22027,7 @@ export interface components {
             noPassword?: boolean;
             /** @description A new address that was mailed a code: it becomes the account's with POST /me/email/confirm */
             pendingEmail?: string;
+            plan?: string;
             /** Format: int64 */
             quota: number;
             twoFactor: boolean;
@@ -24050,6 +24228,14 @@ export interface components {
             position: unknown;
             title?: string;
         };
+        SaveRule: {
+            /** Format: int64 */
+            account: number;
+            folder: string;
+            /** Format: int64 */
+            id: number;
+            sender: string;
+        };
         SavedPresentation: {
             /** Format: int64 */
             id: number;
@@ -24611,12 +24797,20 @@ export interface components {
         SignupInputBody: {
             displayName?: string;
             email: string;
-            password: string;
+            /** @description A passkey instead of a password: made when the mailed link is opened */
+            passkey?: boolean;
+            password?: string;
             username: string;
         };
         SignupOutputBody: {
             /** @description Kept by the browser that asked: with it the mailed link confirms without the password */
             browser: string;
+        };
+        SignupPasskeyFinishInputBody: {
+            credential: {
+                [key: string]: unknown;
+            };
+            token: string;
         };
         SlideState: {
             failed?: boolean;
@@ -26896,6 +27090,7 @@ export interface components {
             /** Format: date-time */
             lastLoginAt?: string;
             noPassword?: boolean;
+            plan?: string;
             /** Format: int64 */
             quota: number;
             twoFactor: boolean;
@@ -26923,6 +27118,7 @@ export interface components {
             disabled?: boolean;
             groupIds?: number[] | null;
             isAdmin?: boolean;
+            plan?: string;
             /** Format: int64 */
             quota?: number;
         };
@@ -27030,6 +27226,8 @@ export interface components {
             email: string;
             /** Format: int64 */
             id: number;
+            passkey: boolean;
+            plan?: string;
             username: string;
         };
         WaitingSignupsOutputBody: {
@@ -27063,6 +27261,7 @@ export interface components {
             /** @enum {string} */
             signup: "off" | "open" | "approval";
             signupDomains: string[];
+            signupGroupIds?: number[];
         };
         WaysBoot: {
             codes: boolean;
@@ -34841,6 +35040,73 @@ export interface operations {
             };
         };
     };
+    "signup-passkey-begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signup-passkey-finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignupPasskeyFinishInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignupConfirmOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "sso-app-exchange": {
         parameters: {
             query?: never;
@@ -41573,8 +41839,8 @@ export interface operations {
                 q?: string;
                 /** @description Only one kind of thing */
                 kind?: "file" | "note" | "mail" | "event" | "task" | "contact" | "page" | "row" | "";
-                /** @description Every kind but this one (the header leaves mail to its own Mail results) */
-                without?: "file" | "note" | "mail" | "event" | "task" | "contact" | "page" | "row" | "";
+                /** @description Every kind but these, comma-separated (the header's In contents leaves mail, events and contacts to their own groups) */
+                without?: ("file" | "note" | "mail" | "event" | "task" | "contact" | "page" | "row")[];
                 /** @description Only inside this folder of yours */
                 folder?: string;
                 limit?: number;
@@ -42184,6 +42450,41 @@ export interface operations {
             };
         };
     };
+    "mail-save-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailSaveAllInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailPathsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "mail-save-to-files": {
         parameters: {
             query?: never;
@@ -42673,6 +42974,72 @@ export interface operations {
             };
         };
     };
+    "mail-link-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailLinkAccessInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailLinkAccessOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "mail-link-share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailLinkShareInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailLinkShareOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "mail-oauth-callback": {
         parameters: {
             query?: {
@@ -42942,6 +43309,97 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Probe"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "mail-save-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailSaveRulesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "mail-save-rule-put": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailSaveRuleInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailSaveRuleOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "mail-save-rule-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

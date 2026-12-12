@@ -174,6 +174,8 @@ function Main() {
         <InvitationsSetting />
       </section>
 
+      <SaveRulesSetting />
+
       <section className="mail-settings-section" aria-labelledby="mail-set-notes">
         <h2 id="mail-set-notes">Notifications</h2>
         <div className="mail-set-row">
@@ -222,6 +224,45 @@ function Main() {
         </section>
       )}
     </>
+  )
+}
+
+/**
+ * The senders whose attachments are saved into a folder as they arrive
+ * (made from a message's Save all), each removable. Shown only when there
+ * are some: a rule is made where the attachments are, not here.
+ */
+function SaveRulesSetting() {
+  const [rules, setRules] = useState<nc.SaveRule[] | null>(null)
+  const [busy, setBusy] = useState(0)
+  useEffect(() => { nc.saveRules().then(setRules, () => setRules(null)) }, [])
+  if (!rules?.length) return null
+  const remove = async (r: nc.SaveRule) => {
+    setBusy(r.id)
+    try {
+      await nc.deleteSaveRule(r.id)
+      setRules((list) => list?.filter((x) => x.id !== r.id) ?? null)
+      showSuccess(`${r.sender}: attachments no longer saved`)
+    } catch (e) {
+      showError(errorText(e))
+    } finally {
+      setBusy(0)
+    }
+  }
+  const box = (id: number) => state.accounts.find((a) => a.id === String(id))?.username
+  return (
+    <section className="mail-settings-section" aria-labelledby="mail-set-saves">
+      <h2 id="mail-set-saves">Saving attachments</h2>
+      <ul className="mail-set-list">
+        {rules.map((r) => (
+          <li key={r.id} className="mail-set-row">
+            <span className="mail-set-text"><span className="mail-set-name">{r.sender}</span>
+              <span className="muted">{r.folder ? `To ${r.folder === '/' ? 'Files' : r.folder}` : 'Folder gone'}{box(r.account) && ownMailboxes().length > 1 ? ` · ${box(r.account)}` : ''}</span></span>
+            <IconButton icon="trash" label={`Stop saving from ${r.sender}`} disabled={busy === r.id} onClick={() => void remove(r)} />
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 

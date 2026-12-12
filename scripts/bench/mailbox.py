@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fill a throwaway mailbox for the mail speed comparison (README.md).
+"""Fill a throwaway mailbox for the mail speed comparison (docs/features.md, "Mail").
 
   mailbox.py <jmap base URL> <user:password> [count]
 

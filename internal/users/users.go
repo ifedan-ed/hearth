@@ -28,6 +28,7 @@ import (
 	"hearth/internal/quota"
 	"hearth/internal/searchpage"
 	"hearth/internal/signinways"
+	"hearth/internal/signup"
 )
 
 // Kinds of account.
@@ -74,6 +75,9 @@ type User struct {
 	// DeletedAt: deleted under a retention policy and waiting, disabled,
 	// for the kept days to pass (Delete); enabling it undoes the deletion.
 	DeletedAt *time.Time `json:"deletedAt,omitempty"`
+	// Plan: what the server's sign-up hook (internal/signup) put on the
+	// account, or SetPlan since; Hearth gives it no meaning.
+	Plan string `json:"plan,omitempty"`
 }
 
 // Group is a group's name and id, and whether the person it is listed
@@ -97,7 +101,7 @@ func (u User) Name() string {
 func FromRow(r store.User, twoFactor bool) User {
 	u := User{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, Kind: r.Kind, IsAdmin: r.IsAdmin,
 		Disabled: r.DisabledAt != nil, TwoFactor: twoFactor || r.TotpEnabledAt != nil, LastLoginAt: r.LastLoginAt,
-		CreatedAt: r.CreatedAt, Groups: []Group{}, Quota: quota.APIOwn(r.QuotaBytes), NoPassword: r.PasswordHash == password.None, DeletedAt: r.DeletedAt}
+		CreatedAt: r.CreatedAt, Groups: []Group{}, Quota: quota.APIOwn(r.QuotaBytes), NoPassword: r.PasswordHash == password.None, DeletedAt: r.DeletedAt, Plan: r.Plan}
 	if r.Email != nil {
 		u.Email = *r.Email
 	}
@@ -140,6 +144,8 @@ type Service struct {
 	// SetSigninSettings); later sends a sign-up's mail after its answer.
 	ways  func(ctx context.Context) (signinways.Ways, error)
 	later hmail.Later
+	// hook is the server's sign-up hook (SetSignupHook; nil: Nop).
+	hook signup.Hook
 	// newMember hear of a member who arrived by themselves (OnNewMember).
 	newMember []func(ctx context.Context, userID int64)
 	// profile hear of people whose name or address was written
@@ -247,6 +253,11 @@ type NewUser struct {
 	Kind        string
 	IsAdmin     bool
 	GroupIDs    []int64
+	// Plan and WebauthnHandle are set for an account made from a sign-up
+	// (signup.go): the hook's plan, and the handle its passkey was made
+	// with. Empty: no plan, a new handle.
+	Plan           string
+	WebauthnHandle []byte
 }
 
 // Create makes an account. actor is the admin, or zero for the command line.
@@ -287,9 +298,12 @@ func (s *Service) Create(ctx context.Context, actor audit.Actor, n NewUser) (Use
 // caller's transaction: Create's own, or an invitation's acceptance,
 // which claims the invitation in the same one (invites.go).
 func createIn(ctx context.Context, q *store.Queries, actor audit.Actor, n NewUser, email *string, hash string) (int64, error) {
-	handle := make([]byte, 32)
-	if _, err := rand.Read(handle); err != nil {
-		return 0, err
+	handle := n.WebauthnHandle
+	if handle == nil {
+		handle = make([]byte, 32)
+		if _, err := rand.Read(handle); err != nil {
+			return 0, err
+		}
 	}
 	var createdBy *int64
 	if actor.ID != 0 {
@@ -297,7 +311,7 @@ func createIn(ctx context.Context, q *store.Queries, actor audit.Actor, n NewUse
 	}
 	row, err := q.CreateUser(ctx, store.CreateUserParams{
 		Username: strings.TrimSpace(n.Username), Email: email, DisplayName: strings.TrimSpace(n.DisplayName),
-		PasswordHash: hash, Kind: n.Kind, IsAdmin: n.IsAdmin, WebauthnHandle: handle, CreatedBy: createdBy,
+		PasswordHash: hash, Kind: n.Kind, IsAdmin: n.IsAdmin, WebauthnHandle: handle, CreatedBy: createdBy, Plan: n.Plan,
 	})
 	if err != nil {
 		return 0, conflictOrInvalid(err)

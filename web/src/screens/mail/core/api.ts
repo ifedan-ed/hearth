@@ -175,6 +175,27 @@ export async function saveToFiles(account: string, blobId: string, name: string,
   return (await api<{ path: string }>('POST', `/mail/accounts/${account}/save-to-files`, { blobId, name, folder, shared })).path
 }
 
+/** Every attachment of a message copied into a folder of Files on the server; their paths come back in the message's order. */
+export async function saveAll(account: string, emailId: string, folder: string, shared?: string): Promise<string[]> {
+  return (await api<{ paths: string[] }>('POST', `/mail/accounts/${account}/save-all`, { emailId, folder, shared })).paths
+}
+
+/** A rule that saves a sender's attachments into a folder as their mail arrives; `folder` is empty when it can no longer be reached. */
+export interface SaveRule { id: number, account: number, sender: string, folder: string }
+
+export const saveRules = async () => (await api<{ rules: SaveRule[] }>('GET', '/mail/save-rules')).rules
+export const putSaveRule = async (account: number, sender: string, folder: string) =>
+  (await api<{ rule: SaveRule }>('PUT', '/mail/save-rules', { account, sender, folder })).rule
+export const deleteSaveRule = (id: number) => api<void>('DELETE', `/mail/save-rules/${id}`)
+
+/** A Hearth file a message links to that some recipients on Hearth cannot open. */
+export interface LinkedFile { id: number, name: string, isDir: boolean, people: { email: string, name: string }[] }
+
+export const linkAccess = async (ids: number[], recipients: string[]) =>
+  (await api<{ files: LinkedFile[] }>('POST', '/mail/link-access', { ids, recipients })).files
+export const linkShare = async (id: number, recipients: string[], role: 'view' | 'edit') =>
+  (await api<{ shared: number }>('POST', '/mail/link-share', { id, recipients, role })).shared
+
 export interface AccountIndexStatus {
   account: number
   state: 'idle' | 'backfilling' | 'syncing' | 'error'

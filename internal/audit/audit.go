@@ -145,6 +145,9 @@ const (
 	IdentityEnabled        = "identity.enabled_by_provider"
 	SSOLogout              = "signin.sso_logout"
 	UserQuotaChanged       = "admin.user_quota_changed"
+	// UserPlanChanged: an account's plan set (internal/users SetPlan; by
+	// an admin, or by the sign-up hook with no actor; details: the plan).
+	UserPlanChanged = "admin.user_plan_changed"
 	// KerberosChanged: Kerberos sign-in's settings saved (internal/
 	// kerbsignin; details: the fields and the keytab's principals, never
 	// its keys).

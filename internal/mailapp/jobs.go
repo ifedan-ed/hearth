@@ -21,7 +21,9 @@ import (
 //     Inbox unread and on top;
 //   - remind: if nobody but the sender wrote in the conversation by then,
 //     the sent message comes back to the Inbox marked $remind;
-//   - send: a message waiting in Scheduled is submitted at its time.
+//   - send: a message waiting in Scheduled is submitted at its time;
+//   - saverule: a new message's attachments are saved into the folder a
+//     rule names for its sender (saverules.go), due at once.
 //
 // "On top": JMAP emails are immutable and lists are by receivedAt, so the
 // newest message is imported again from its own blob with receivedAt now,
@@ -46,7 +48,14 @@ const (
 	kwSnoozed = "$snoozed"
 )
 
-var jobKinds = []string{jobSnooze, jobRemind, jobSend, jobItip}
+// jobKinds are every kind of an account's work, cancelled with it
+// (forgetJobs); timedKinds the ones the person set a time for and sees
+// waiting (Timed). An arrival's work (itip, saverule) is due at once and
+// is not the person's to list or bring forward.
+var (
+	jobKinds   = []string{jobSnooze, jobRemind, jobSend, jobItip, jobSaveRule}
+	timedKinds = []string{jobSnooze, jobRemind, jobSend}
+)
 
 func jobPrefix(account int64) string { return fmt.Sprintf("acct:%d:", account) }
 
@@ -63,6 +72,8 @@ type jobPayload struct {
 	IdentityID string     `json:"identityId,omitempty"`
 	RemindAt   *time.Time `json:"remindAt,omitempty"`
 	Subject    string     `json:"subject,omitempty"`
+	// Rule is a save rule's id (mail_save_rules).
+	Rule int64 `json:"rule,omitempty"`
 }
 
 // Timed is one waiting piece of timed work, for the web app ("Snoozed
@@ -79,7 +90,7 @@ func (s *Service) Timed(ctx context.Context, u User, account int64) ([]Timed, er
 	if _, err := s.Account(ctx, u, account); err != nil {
 		return nil, err
 	}
-	list, err := s.jobs.WaitingByPrefix(ctx, jobPrefix(account), jobKinds...)
+	list, err := s.jobs.WaitingByPrefix(ctx, jobPrefix(account), timedKinds...)
 	if err != nil {
 		return nil, err
 	}
@@ -222,6 +233,9 @@ func (s *Service) RegisterJobs() {
 	// its record is mail_sent_history.
 	s.jobs.AddLane(jobs.Lane{Name: sentHistoryLane, Width: 1})
 	s.jobs.Register(jobs.Kind{Name: jobSentHistory, Handler: handle(s.sentHistory), Lane: sentHistoryLane, MaxAttempts: 8, Timeout: 2 * time.Minute, Forget: true})
+	// A rule's copies: a few retries for a mail server or store that is
+	// briefly away; saveParts skips what an earlier try saved.
+	s.jobs.Register(jobs.Kind{Name: jobSaveRule, Handler: handle(s.saveDue), MaxAttempts: 5, Timeout: 15 * time.Minute})
 	s.jobs.Register(jobs.Kind{Name: jobSend, Handler: handle(s.sendDue), MaxAttempts: 8,
 		OnFail: func(ctx context.Context, raw json.RawMessage, err error) {
 			var p jobPayload

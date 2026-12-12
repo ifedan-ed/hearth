@@ -24,8 +24,8 @@ async function files(page: Page, info: TestInfo, baseURL: string, base: string) 
   await s.json('POST', '/files/folder', { path: '/Contracts/2026' })
   const lease = await s.upload('/Contracts/2026/Lease agreement.pdf', pdf)
   await s.upload('/Contracts/lease notes.txt', Buffer.from('notes'))
-  await s.upload('/Other.pdf', pdf)
-  return { lease }
+  const other = await s.upload('/Other.pdf', pdf)
+  return { lease, other }
 }
 
 // field is the search field; on a phone its text must be 16px or more
@@ -39,7 +39,7 @@ async function field(page: Page) {
 }
 
 test('signing: search finds a PDF in any folder; Enter or a tap signs it', async ({ page, baseURL }, info) => {
-  const { lease } = await files(page, info, baseURL!, 'picksign')
+  const { lease, other } = await files(page, info, baseURL!, 'picksign')
   await page.goto('/pdf/signing/sign')
   await expect(page.getByText('Choose the PDF to sign.')).toBeVisible()
   const f = await field(page)
@@ -69,6 +69,16 @@ test('signing: search finds a PDF in any folder; Enter or a tap signs it', async
   await expect(row).toBeVisible()
   await f.press('Enter')
   await expect(page).toHaveURL(new RegExp(`file=${lease}`))
+
+  // Enter straight after typing, before the pause has passed, takes
+  // what the words now in the field find, never the last answer's file.
+  await page.goto('/pdf/signing/sign')
+  const g = await field(page)
+  await g.fill('lease')
+  await expect(row).toBeVisible()
+  await g.fill('other')
+  await g.press('Enter')
+  await expect(page).toHaveURL(new RegExp(`file=${other}(&|$)`))
 
   // A tap (a click on desktop) takes one too.
   await page.goto('/pdf/signing/sign')
@@ -100,13 +110,21 @@ test('choose from Files: search ticks PDFs from any folder; clearing returns to 
   await expect(lease).toHaveClass(/chosen/)
   await look(page, info, 'merge-2-found')
 
-  // Another word; a tap ticks it.
+  // Another word and Enter at once, before the pause has passed: the
+  // new word's file is ticked, never the last answer's again.
   await f.fill('other')
+  await f.press('Enter')
   const other = found.getByRole('option', { name: 'Other.pdf' })
-  await expect(other).toBeVisible()
+  await expect(other).toHaveClass(/chosen/)
   await expect(other).toContainText('/')
-  if (info.project.name === 'desktop') await other.click()
-  else await other.tap()
+  await f.fill('lease')
+  await expect(lease).toHaveClass(/chosen/)
+  // A tap unticks and ticks one.
+  await f.fill('other')
+  const tap = async () => { if (info.project.name === 'desktop') await other.click(); else await other.tap() }
+  await tap()
+  await expect(other).not.toHaveClass(/chosen/)
+  await tap()
   await expect(other).toHaveClass(/chosen/)
 
   // Cleared: the folder view is back, the choice kept.

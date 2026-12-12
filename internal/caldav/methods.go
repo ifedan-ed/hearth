@@ -237,7 +237,7 @@ func (h *Handler) put(req *request) error {
 // or cancellation, as for a .ics import (pim.OriginImport); reminders
 // still follow, from now on only. It changes nothing the account could
 // not do with SCHEDULE-AGENT=CLIENT in the text itself, without
-// rewriting the text. README, "CalDAV and CardDAV".
+// rewriting the text. docs/protocols.md, "Calendars and contacts in apps (CalDAV, CardDAV)".
 const ImportHeader = "X-Hearth-Import"
 
 // origin is the pim origin of a write: an import when the request says

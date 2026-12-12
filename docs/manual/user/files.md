@@ -162,9 +162,25 @@ background, even if you close the page. The dialog shows its progress:
 - Stop download asks first, then cancels the download. Nothing of it is
   kept.
 
-The progress is also in the uploads panel in Files, with its own Stop
-download, even when you open Files later or on another device, and a
-notification tells you when it is done or if it failed.
+The progress is also in the uploads panel in Files, with its speed, the
+time left and its own Stop download, even when you open Files later or
+on another device, and a notification tells you when it is done or if
+it failed.
+
+A dropped or stalled connection is tried again by itself, and the
+download goes on from where it stopped when the other server allows it.
+A large file may come over several connections at once. A restart of
+Hearth does not lose what was already downloaded.
+
+When the link opens a web page instead of a file, Hearth follows the
+page to the file it names, as an article's page names its PDF. A page
+that asks you to sign in, or runs a check that you are a person, is
+refused with "This link opens a web page, not a file": download the
+file in your browser and upload it instead.
+
+The file's name comes from the other server, or else from the link. If
+the file's contents show another kind than its name says, such as a
+picture named .jpg that is a PNG, the extension is corrected.
 
 > Note: Only ordinary web addresses (http and https) on the internet
 > work. Your administrator sets the largest size allowed. You can have

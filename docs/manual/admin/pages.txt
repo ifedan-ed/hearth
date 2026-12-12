@@ -1,6 +1,7 @@
 # The administration guide's pages, in reading order: one file name (without
 # .md) per line. Help, the docs site and the docs check take the order
 # from here; a page not listed is in none of them.
+quick-start
 install
 configuration
 users

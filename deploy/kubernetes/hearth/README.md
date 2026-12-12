@@ -40,8 +40,8 @@ file Hearth reads; start from it.
 
 ## Settings
 
-Every Hearth setting is an environment variable (the main README,
-"Settings"):
+Every Hearth setting is an environment variable (the configuration reference,
+docs/manual/admin/configuration.md):
 
 - `config`: plain settings for both roles, in a ConfigMap.
 - `web.config`, `jobs.config`: plain settings for one role (for example

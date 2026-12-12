@@ -70,7 +70,7 @@ function Users({ me }: { me: User }) {
                   <Avatar name={w.displayName || w.username} />
                   <span className="list-text">
                     <span className="list-title">{w.displayName || w.username}</span>
-                    <span className="muted">{w.username} · {w.email}</span>
+                    <span className="muted">{w.username} · {w.email}{w.passkey ? ' · Passkey' : ''}{w.plan ? ` · ${w.plan}` : ''}</span>
                   </span>
                 </span>
                 <span className="actions">
@@ -230,20 +230,6 @@ function AddByEmail({ open, groups, onClose, onAdded }: { open: boolean; groups:
   )
 }
 
-export function GroupPicker({ groups, value, onChange }: { groups: { id: number; name: string }[]; value: number[]; onChange: (v: number[]) => void }) {
-  return (
-    <fieldset className="choice">
-      <legend>Groups</legend>
-      {groups.map((g) => (
-        <label key={g.id}>
-          <input type="checkbox" checked={value.includes(g.id)} onChange={(e) => onChange(e.target.checked ? [...value, g.id] : value.filter((x) => x !== g.id))} />
-          {g.name}
-        </label>
-      ))}
-    </fieldset>
-  )
-}
-
 function UserDialog({ user, me, groups, onClose, onChanged }: { user: User | null; me: User; groups: Schemas['GroupInfo'][]; onClose: () => void; onChanged: (u: User | null) => void }) {
   const [reset, setReset] = useState<string | null>(null)
   const act = useAction(async (fn: () => Promise<void>) => fn())
@@ -287,6 +273,12 @@ function UserDialog({ user, me, groups, onClose, onChanged }: { user: User | nul
           <GroupPicker groups={groups} value={user.groups.map((g) => g.id)} onChange={(ids) => patch({ groupIds: ids })} />
         )}
         <QuotaSetting user={user} onSave={(quota) => patch({ quota })} />
+        {user.plan && (
+          <div className="setting">
+            <span>Plan</span>
+            <span className="field-value">{user.plan}</span>
+          </div>
+        )}
         <div className="setting setting-block">
           <div className="setting-row">
             <span>Password</span>
@@ -1212,5 +1204,26 @@ function PolicyDialog({ open, groups, models, taken, onClose, onSaved }: { open:
         </div>
       </form>
     </Dialog>
+  )
+}
+
+// GroupPicker ticks groups: for a new account, an invitation, someone's
+// groups, and the groups accounts made from the sign-in page join
+// (SignInProvider.tsx, which loads this chunk for it rather than a chunk
+// of its own: each new chunk's name lands in the first page). Real form
+// checkboxes, not row selection (AGENTS.md, "Lists: selecting rows").
+export function GroupPicker({ groups, value, onChange, legend = 'Groups' }: {
+  groups: { id: number; name: string }[]; value: number[]; onChange: (v: number[]) => void; legend?: string
+}) {
+  return (
+    <fieldset className="choice">
+      <legend>{legend}</legend>
+      {groups.map((g) => (
+        <label key={g.id}>
+          <input type="checkbox" checked={value.includes(g.id)} onChange={(e) => onChange(e.target.checked ? [...value, g.id] : value.filter((x) => x !== g.id))} />
+          {g.name}
+        </label>
+      ))}
+    </fieldset>
   )
 }

@@ -45,6 +45,17 @@ Your old address gets a message saying the address was changed. Guests
 cannot change their address, and on a server that sends no mail only an
 administrator can set one.
 
+Notifications in this browser shows Hearth's notifications on this
+computer or phone, also when no Hearth tab is open: the bell's
+notifications, new mail, calls and Talk messages. Your browser asks for
+permission the first time. The switch is for this browser only; turn it
+on in each browser you use. If the browser was told to block Hearth,
+it reads Blocked in this browser, and only the browser's own site
+settings can allow it again.
+
+> Note: Browser notifications work only when your administrator has set
+> them up on the server.
+
 Email me mentions sends you a mail when someone mentions you in a
 comment, besides the bell and your phones. It is on until you switch it
 off, and needs an email address.

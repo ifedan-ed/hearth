@@ -69,10 +69,10 @@ reminded, and when a request is completed, declined, cancelled or
 expires. It mails the person who sent the request when everyone has
 signed, when someone declines, and when someone asks to sign on paper.
 
-Every mail has the server's name and colour from Theming in its header
-and button, the document and who sent it, the sender's message, the date
-to sign by, a button, and the same text as plain text for mail programs
-that show no HTML.
+Every mail has Hearth's mark, a heading, the document and who sent it,
+the sender's message, the date to sign by, one button, and the same text
+as plain text for mail programs that show no HTML. All of Hearth's mails
+share one design in Hearth's own blue, whatever the server's theme.
 
 1. Open Administration > Signing, and go to Mail wording.
 2. Choose the Mail to change.

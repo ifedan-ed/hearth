@@ -1,7 +1,8 @@
 // Package literature is the Copilot's Literature module, offered on
 // demand: PubMed (search, and a paper's abstract or open full text),
 // arXiv, preprint servers through Europe PMC, a paper by its DOI, PMID,
-// PMCID or arXiv number, searching the person's own References libraries,
+// PMCID or arXiv number, searching the person's own References libraries
+// (all of them, or one collection), their collections (collections.go),
 // and saving papers to their References (an action, confirmed).
 //
 // PubMed, PMC and Crossref are reached only through internal/ncbi, the
@@ -50,7 +51,8 @@ type module struct{ Deps }
 func Module(d Deps) tool.Module {
 	m := module{d}
 	return tool.Module{Name: "literature",
-		Tools: []*tool.Tool{m.pubmedSearch(), m.pubmedRead(), m.arxivSearch(), m.preprintSearch(), m.lookup(), m.searchLibrary(), m.save()},
+		Tools: []*tool.Tool{m.pubmedSearch(), m.pubmedRead(), m.arxivSearch(), m.preprintSearch(), m.lookup(), m.searchLibrary(), m.save(),
+			m.listCollections(), m.membership(true), m.membership(false), m.createCollection()},
 		OnDemand: &tool.OnDemand{Summary: "PubMed, arXiv and preprint search, papers by DOI or PMID, the person's References, saving papers to them",
 			Hints: []string{"pubmed", "paper", "papers", "study", "studies", "trial", "trials", "literature", "arxiv", "preprint", "preprints",
 				"doi", "pmid", "journal", "evidence", "meta-analysis", "citation", "citations", "references"}}}
@@ -442,34 +444,45 @@ func actor(p tool.Person) references.Actor {
 }
 
 // searchLibrary finds records in the person's own References libraries
-// (theirs and their teams'), through references.Service as the person:
-// what they have collected, cited like any paper, so an answer written in
-// the Office editor can point at the sources the author already keeps.
+// (theirs and their teams'), or in one collection (with those under it
+// when asked), through references.Service as the person: what they have
+// collected, cited like any paper, so an answer written in the Office
+// editor can point at the sources the author already keeps.
 func (m module) searchLibrary() *tool.Tool {
 	return &tool.Tool{
-		Name:        "search_references",
-		Areas:       tool.Areas{tool.AreaFiles: tool.Never},
-		Title:       "Search References",
-		Description: "Search the person's own References libraries (their papers and books) by words: title, authors, journal, year, DOI or PMID.",
-		Params:      `{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":20}},"required":["query"]}`,
-		Access:      tool.Access{Area: "references", Check: "references.Service as the person: the libraries they may read"},
-		Cites:       []string{"paper"}, Parallel: true, Needs: func() bool { return m.References != nil },
+		Name:  "search_references",
+		Areas: tool.Areas{tool.AreaFiles: tool.Never},
+		Title: "Search References",
+		Description: "Search the person's own References libraries (their papers and books) by words: title, authors, journal, year, DOI or PMID. " +
+			"collection: only that one (name or path), subcollections too when asked.",
+		Params: `{"type":"object","properties":{"query":{"type":"string"},"collection":{"type":"string"},"subcollections":{"type":"boolean"},` +
+			`"library":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":20}}}`,
+		Access: refsAccess("the libraries they may read"),
+		Cites:  []string{"paper"}, Parallel: true, Needs: func() bool { return m.References != nil },
 		Timeout: 15 * time.Second, MaxResult: 8000,
-		Label: func(a tool.Args) string { return "Searching References for " + a.Str("query") },
+		Label: func(a tool.Args) string {
+			if in := a.Str("collection"); in != "" && a.Str("query") == "" {
+				return "Listing " + in
+			} else if in != "" {
+				return "Searching " + in + " for " + a.Str("query")
+			}
+			return "Searching References for " + a.Str("query")
+		},
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {
 			q := c.Args.Str("query")
-			if q == "" {
-				return tool.Result{}, tool.Refuse("query is empty")
-			}
-			found, err := m.References.Search(ctx, actor(c.Person), q, limitOf(c.Args, 10))
+			where, found, err := m.searchIn(ctx, c, q)
 			if err != nil {
 				return tool.Result{}, err
 			}
 			if len(found) == 0 {
-				return tool.Result{Text: "Nothing in References matches " + strconv.Quote(q) + ".", Note: "nothing found"}, nil
+				text := "Nothing in " + where + "."
+				if q != "" {
+					text = "Nothing in " + where + " matches " + strconv.Quote(q) + "."
+				}
+				return tool.Result{Text: text, Note: "nothing found"}, nil
 			}
 			lines := make([]string, 0, len(found)+1)
-			lines = append(lines, tool.Count(len(found), "record")+" in References:")
+			lines = append(lines, tool.Count(len(found), "record")+" in "+where+":")
 			for _, f := range found {
 				line, err := citeRecord(ctx, c, f)
 				if err != nil {
@@ -482,9 +495,41 @@ func (m module) searchLibrary() *tool.Tool {
 	}
 }
 
+// searchIn is where a search looked ("References", or a collection's
+// path) and what it found: across every library the person reads, best
+// first, or (with "collection") in that collection, newest first.
+func (m module) searchIn(ctx context.Context, c *tool.Call, q string) (string, []references.Found, error) {
+	limit := limitOf(c.Args, 10)
+	if c.Args.Str("collection") == "" {
+		if q == "" {
+			return "", nil, tool.Refuse("query is empty")
+		}
+		found, err := m.References.Search(ctx, actor(c.Person), q, limit)
+		return "References", found, err
+	}
+	p, g, err := m.collection(ctx, c, references.NeedRead)
+	if err != nil {
+		return "", nil, err
+	}
+	where := p.Path()
+	if c.Args.Bool("subcollections") {
+		where += " and its subcollections"
+	}
+	rows, err := m.References.List(ctx, g, references.ListQuery{Collections: []int64{p.coll.ID}, Deep: c.Args.Bool("subcollections"), Words: q})
+	if err != nil {
+		return "", nil, err
+	}
+	found := make([]references.Found, 0, min(len(rows), limit))
+	for _, r := range rows[:min(len(rows), limit)] {
+		found = append(found, references.Found{ID: r.ID, Library: g.Library, Key: r.Key, URI: m.References.URI(g.UID, r.Key), Title: r.Title,
+			Authors: r.Authors, Year: r.Year, Container: r.Container, DOI: r.DOI, PMID: r.PMID})
+	}
+	return where, found, nil
+}
+
 // citeRecord numbers a References record (by its URI, the name citations
 // in documents use) and writes its line, with the identifiers a later
-// citation or PubMed read needs.
+// citation, PubMed read or collection change needs.
 func citeRecord(ctx context.Context, c *tool.Call, f references.Found) (string, error) {
 	year := ""
 	if f.Year > 0 {
@@ -495,7 +540,7 @@ func citeRecord(ctx context.Context, c *tool.Call, f references.Found) (string, 
 	if err != nil {
 		return "", err
 	}
-	ids := []string{}
+	ids := []string{"record " + strconv.FormatInt(f.ID, 10)}
 	if f.PMID != "" {
 		ids = append(ids, "PMID "+f.PMID)
 	}
@@ -503,10 +548,7 @@ func citeRecord(ctx context.Context, c *tool.Call, f references.Found) (string, 
 		ids = append(ids, "DOI "+f.DOI)
 	}
 	line := fmt.Sprintf("[%d] %s. %s. %s %s", n, strings.TrimSuffix(f.Title, "."), f.Authors, f.Container, year)
-	if len(ids) > 0 {
-		line += " (" + strings.Join(ids, ", ") + ")"
-	}
-	return strings.TrimSpace(line), nil
+	return strings.TrimSpace(line) + " (" + strings.Join(ids, ", ") + ")", nil
 }
 
 func (m module) save() *tool.Tool {
@@ -516,39 +558,41 @@ func (m module) save() *tool.Tool {
 		Title: "Save to References",
 		Kind:  tool.Action,
 		Description: "Save papers to the person's References by their DOIs, PMIDs, PMCIDs or arXiv numbers (from a search). " +
-			"library: a team's library by name; their own when left out. Papers already there are not added twice.",
-		Params: `{"type":"object","properties":{"ids":{"type":"array","items":{"type":"string"},"maxItems":100},"library":{"type":"string"}},"required":["ids"]}`,
-		Access: tool.Access{Area: "references", Check: "references.Service as the person: edit right in the library chosen"},
+			"library: a team's library by name; their own when left out. collection: name or path, optional. Papers already there are not added twice.",
+		Params: `{"type":"object","properties":{"ids":{"type":"array","items":{"type":"string"},"maxItems":100},"library":{"type":"string"},` +
+			`"collection":{"type":"string"}},"required":["ids"]}`,
+		Access: refsAccess("edit right in the library chosen"),
 		Needs:  func() bool { return m.References != nil && m.pubmed() },
 		// arXiv papers are looked up one by one at its pace.
 		Timeout: 2 * time.Minute, MaxResult: 3000,
 		Label: func(a tool.Args) string { return "Saving " + tool.Count(len(a.Strs("ids")), "paper") },
 		Propose: func(ctx context.Context, c *tool.Call) (tool.Proposal, error) {
-			lib, known, arxiv, err := m.saving(ctx, c)
+			to, known, arxiv, err := m.saving(ctx, c)
 			if err != nil {
 				return tool.Proposal{}, err
 			}
-			var lines []string
-			for _, id := range append(known, arxiv...) {
-				lines = append(lines, id)
+			lines := append(slices.Clone(known), arxiv...)
+			fields := []tool.ActionField{{Label: "Library", Value: to.shelf.lib.Name}}
+			if to.coll.ID != 0 {
+				fields = append(fields, tool.ActionField{Label: "Collection", Value: to.Path()})
 			}
-			return tool.Proposal{Summary: "Save " + tool.Count(len(lines), "paper") + " to " + lib.Name, Fields: []tool.ActionField{
-				{Label: "Library", Value: lib.Name}, {Label: tool.Count(len(lines), "paper"), Value: strings.Join(lines, "\n")}}}, nil
+			return tool.Proposal{Summary: "Save " + tool.Count(len(lines), "paper") + " to " + to.name(),
+				Fields: append(fields, tool.ActionField{Label: tool.Count(len(lines), "paper"), Value: strings.Join(lines, "\n")})}, nil
 		},
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {
-			lib, known, arxiv, err := m.saving(ctx, c)
+			to, known, arxiv, err := m.saving(ctx, c)
 			if err != nil {
 				return tool.Result{}, err
 			}
 			a := actor(c.Person)
-			g, err := m.References.Authorize(ctx, a, references.Target{Kind: references.OnLibrary, ID: lib.ID}, references.NeedEdit)
+			g, err := m.References.Authorize(ctx, a, references.Target{Kind: references.OnLibrary, ID: to.shelf.lib.ID}, references.NeedEdit)
 			if err != nil {
 				return tool.Result{}, err
 			}
 			added, dup := 0, 0
 			var problems []string
 			if len(known) > 0 {
-				res, err := m.References.ImportIDs(ctx, a, g, strings.Join(known, "\n"), 0)
+				res, err := m.References.ImportIDs(ctx, a, g, strings.Join(known, "\n"), to.coll.ID)
 				if err != nil {
 					return tool.Result{}, refuse(err)
 				}
@@ -560,7 +604,7 @@ func (m module) save() *tool.Tool {
 					problems = append(problems, "arXiv "+id+": "+err.Error())
 					continue
 				}
-				if _, err := m.References.Create(ctx, a, g, references.NewRecord{CSL: p.CSL()}); err != nil {
+				if _, err := m.References.Create(ctx, a, g, references.NewRecord{CSL: p.CSL(), Collection: to.coll.ID}); err != nil {
 					msg, ok := tool.Refusal(err)
 					if !ok {
 						return tool.Result{}, err
@@ -570,35 +614,30 @@ func (m module) save() *tool.Tool {
 				}
 				added++
 			}
-			text := fmt.Sprintf("Done: %d added to %s, %d already there.", added, lib.Name, dup)
+			text := fmt.Sprintf("Done: %d added to %s, %d already there.", added, to.name(), dup)
+			if to.coll.ID != 0 && dup > 0 {
+				text = fmt.Sprintf("Done: %d added to %s, %d already in the library (now in %s too).", added, to.name(), dup, to.coll.Name)
+			}
 			if len(problems) > 0 {
 				text += "\nNot added: " + strings.Join(problems, "; ")
 			}
-			return tool.Result{Text: text, Note: fmt.Sprintf("%d added", added), Link: "/references"}, nil
+			link := "/references"
+			if to.coll.ID != 0 {
+				link = to.link()
+			}
+			return tool.Result{Text: text, Note: fmt.Sprintf("%d added", added), Link: link}, nil
 		},
 	}
 }
 
-// saving are the library a save goes to (one where the person may add)
-// and its identifiers: those PubMed and Crossref know (DOI, PMID, PMCID)
-// and arXiv numbers, each once.
-func (m module) saving(ctx context.Context, c *tool.Call) (references.Library, []string, []string, error) {
-	libs, err := m.References.Libraries(ctx, actor(c.Person))
+// saving are where a save goes (a library where the person may add, or
+// a collection of one, named by "collection") and its identifiers: those
+// PubMed and Crossref know (DOI, PMID, PMCID) and arXiv numbers, each
+// once.
+func (m module) saving(ctx context.Context, c *tool.Call) (place, []string, []string, error) {
+	to, err := m.saveTo(ctx, c)
 	if err != nil {
-		return references.Library{}, nil, nil, err
-	}
-	var lib references.Library
-	if want := c.Args.Str("library"); want != "" {
-		i := slices.IndexFunc(libs, func(l references.Library) bool { return strings.EqualFold(l.Name, want) })
-		if i < 0 {
-			return lib, nil, nil, tool.Refuse("no library called " + strconv.Quote(want))
-		}
-		lib = libs[i]
-	} else if len(libs) > 0 {
-		lib = libs[0]
-	}
-	if lib.ID == 0 || lib.Can == "read" {
-		return lib, nil, nil, tool.Refuse("you may not add papers to " + lib.Name)
+		return to, nil, nil, err
 	}
 	var known, arxiv []string
 	for _, id := range c.Args.Strs("ids") {
@@ -609,17 +648,44 @@ func (m module) saving(ctx context.Context, c *tool.Call) (references.Library, [
 			continue
 		}
 		if _, ok := oneID(id); !ok {
-			return lib, nil, nil, tool.Refuse(strconv.Quote(id) + " is not a DOI, PMID, PMCID or arXiv number")
+			return to, nil, nil, tool.Refuse(strconv.Quote(id) + " is not a DOI, PMID, PMCID or arXiv number")
 		}
 		if !slices.Contains(known, id) {
 			known = append(known, id)
 		}
 	}
 	if len(known)+len(arxiv) == 0 {
-		return lib, nil, nil, tool.Refuse("ids names no paper")
+		return to, nil, nil, tool.Refuse("ids names no paper")
 	}
 	if len(known)+len(arxiv) > 100 {
-		return lib, nil, nil, tool.Refuse("at most 100 papers at once")
+		return to, nil, nil, tool.Refuse("at most 100 papers at once")
 	}
-	return lib, known, arxiv, nil
+	return to, known, arxiv, nil
+}
+
+// saveTo is the collection a save names (edit right there), or else the
+// library: the one named, or the person's own.
+func (m module) saveTo(ctx context.Context, c *tool.Call) (place, error) {
+	if c.Args.Str("collection") != "" {
+		p, _, err := m.collection(ctx, c, references.NeedEdit)
+		return p, err
+	}
+	libs, err := m.References.Libraries(ctx, actor(c.Person))
+	if err != nil {
+		return place{}, err
+	}
+	var lib references.Library
+	if want := c.Args.Str("library"); want != "" {
+		i := slices.IndexFunc(libs, func(l references.Library) bool { return strings.EqualFold(l.Name, want) })
+		if i < 0 {
+			return place{}, tool.Refuse("no library called " + strconv.Quote(want))
+		}
+		lib = libs[i]
+	} else if len(libs) > 0 {
+		lib = libs[0]
+	}
+	if lib.ID == 0 || lib.Can == "read" {
+		return place{}, tool.Refuse("you may not add papers to " + lib.Name)
+	}
+	return place{shelf: &shelf{lib: lib}}, nil
 }

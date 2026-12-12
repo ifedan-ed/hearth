@@ -21,6 +21,9 @@ import (
 type endSigninsStandIn struct {
 	mu    sync.Mutex
 	ended []string
+	// onEnd, when set, runs as each mailbox is named, before the answer
+	// (what a mail program reconnecting at once would find in Hearth).
+	onEnd func()
 }
 
 func (s *endSigninsStandIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -36,7 +39,11 @@ func (s *endSigninsStandIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	s.ended = append(s.ended, in.Account)
+	hook := s.onEnd
 	s.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -109,4 +116,47 @@ func TestMailSigninsEndAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	want("deleted")
+}
+
+// TestMailSigninsEndAfterTheRevoke: Hearth Mail is told only once the
+// app passwords are gone. Told before, it drops its sessions and its
+// remembered yeses, the mail programs sign in again at once, Hearth still
+// says yes to the password, and the mail server remembers that yes for
+// five minutes more: the wipe would not stop the mailbox's programs.
+func TestMailSigninsEndAfterTheRevoke(t *testing.T) {
+	standIn := &endSigninsStandIn{}
+	server := httptest.NewServer(standIn)
+	t.Cleanup(server.Close)
+	e := newEnv(t, func(c *config.Config) {
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20,
+			ProvisionURL: server.URL, ProvisionToken: "provisioning-key"}
+	})
+	ctx, actor := context.Background(), audit.Actor{Name: "test"}
+	ada := e.user("ada", false, "user")
+	e.setNative(ada.ID, "ada@mail.example.org")
+	c := e.client()
+	must(t, c.signin("ada", pw), 200)
+	newAppPassword(t, c, "Phone", "")
+	newAppPassword(t, c, "Laptop", "")
+	var left []int
+	standIn.mu.Lock()
+	standIn.onEnd = func() {
+		var n int
+		if err := e.app.Pool.QueryRow(ctx, `SELECT count(*) FROM app_passwords WHERE user_id = $1`, ada.ID).Scan(&n); err != nil {
+			t.Error(err)
+		}
+		left = append(left, n)
+	}
+	standIn.mu.Unlock()
+	if _, err := e.app.Auth.WipeDevices(ctx, actor, ada.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(left) == 0 {
+		t.Fatal("Hearth Mail was not told of the wipe")
+	}
+	for _, n := range left {
+		if n != 0 {
+			t.Fatalf("Hearth Mail was told while %d app passwords still opened the mailbox (told %d times: %v)", n, len(left), left)
+		}
+	}
 }

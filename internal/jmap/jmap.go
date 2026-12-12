@@ -344,27 +344,29 @@ type BodyValue struct {
 // Email is the part of an Email object Hearth's server side reads (the
 // web app reads whatever it asks for).
 type Email struct {
-	ID          string               `json:"id"`
-	BlobID      string               `json:"blobId,omitempty"`
-	ThreadID    string               `json:"threadId"`
-	MailboxIDs  map[string]bool      `json:"mailboxIds"`
-	Keywords    map[string]bool      `json:"keywords"`
-	From        []Address            `json:"from"`
-	To          []Address            `json:"to"`
-	Cc          []Address            `json:"cc"`
-	Bcc         []Address            `json:"bcc"`
-	ReplyTo     []Address            `json:"replyTo"`
-	Subject     string               `json:"subject"`
-	ReceivedAt  string               `json:"receivedAt"`
-	SentAt      string               `json:"sentAt,omitempty"`
-	Preview     string               `json:"preview"`
-	MessageID   []string             `json:"messageId"`
-	InReplyTo   []string             `json:"inReplyTo"`
-	References  []string             `json:"references"`
-	TextBody    []BodyPart           `json:"textBody"`
-	HTMLBody    []BodyPart           `json:"htmlBody"`
-	Attachments []BodyPart           `json:"attachments"`
-	BodyValues  map[string]BodyValue `json:"bodyValues"`
+	ID         string          `json:"id"`
+	BlobID     string          `json:"blobId,omitempty"`
+	ThreadID   string          `json:"threadId"`
+	MailboxIDs map[string]bool `json:"mailboxIds"`
+	Keywords   map[string]bool `json:"keywords"`
+	From       []Address       `json:"from"`
+	To         []Address       `json:"to"`
+	Cc         []Address       `json:"cc"`
+	Bcc        []Address       `json:"bcc"`
+	ReplyTo    []Address       `json:"replyTo"`
+	Subject    string          `json:"subject"`
+	// HasAttachment is the server's own judgement (RFC 8621 4.1.4).
+	HasAttachment bool                 `json:"hasAttachment,omitempty"`
+	ReceivedAt    string               `json:"receivedAt"`
+	SentAt        string               `json:"sentAt,omitempty"`
+	Preview       string               `json:"preview"`
+	MessageID     []string             `json:"messageId"`
+	InReplyTo     []string             `json:"inReplyTo"`
+	References    []string             `json:"references"`
+	TextBody      []BodyPart           `json:"textBody"`
+	HTMLBody      []BodyPart           `json:"htmlBody"`
+	Attachments   []BodyPart           `json:"attachments"`
+	BodyValues    map[string]BodyValue `json:"bodyValues"`
 }
 
 // Text is the email's text: its text parts joined, and whether that is

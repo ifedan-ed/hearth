@@ -382,6 +382,7 @@ func New(mux Mux, d Deps) *Server {
 	s.registerTasks()
 	s.registerMail()
 	s.registerMailSignatures()
+	s.registerMailFiles()
 	s.registerTheming()
 	s.registerHome()
 	s.registerPush()

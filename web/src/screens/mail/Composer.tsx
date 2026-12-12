@@ -19,7 +19,6 @@ import { Icon } from '../../ui/icons'
 import { captureDrop } from '../files/dropcapture'
 import { Button, IconButton } from '../../ui/ui'
 import { addHearthFiles, addLocalFiles, addPicture, attachCap, attachLimits, bringPictures, linkTooBig, retry, switchMode } from './core/attachments'
-import type { ComposeAttachment } from './core/compose'
 import { composer, sendLater, sendWithUndo } from './core/composer'
 import { fileSize } from './core/format'
 import { allIdentities, discardDraft, identityFor, saveDraft } from './core/outgoing'
@@ -31,7 +30,7 @@ import { whenText } from './core/when'
 import { Editor, type EditorHandle } from './editor/Editor'
 import { FilePicker } from './FilePicker'
 import type { Layout } from './Mail'
-import { AccountDot, WhenDialog } from './parts'
+import { AccountDot, AttachmentChip, LinksNote, useShareGate, WhenDialog } from './parts'
 import { Recipients } from './Recipients'
 import '../../ui/shared.css'
 
@@ -160,10 +159,12 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
       setSending(false)
     }
   }
+  // Before a send: linked Hearth files offered for sharing (parts.tsx).
+  const [shares, offerShares] = useShareGate(flush, () => composer.draft)
   const send = async () => {
     // The draft is on the server before the Undo pause starts, so closing
     // the tab meanwhile leaves it in Drafts rather than losing it.
-    if (canSend && await prepare()) sendWithUndo(composer.draft, composer.answering)
+    if (canSend) await offerShares(async () => { if (await prepare()) sendWithUndo(composer.draft, composer.answering) })
   }
   const picked = async (at: Date) => {
     const kind = picking
@@ -172,7 +173,7 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
       composer.draft.remindAt = at.getTime()
       return
     }
-    if (canSend && await prepare()) await sendLater(composer.draft, composer.answering, at)
+    if (canSend) await offerShares(async () => { if (await prepare()) await sendLater(composer.draft, composer.answering, at) })
   }
   // Open in a window of its own: saved first, then opened there by its
   // reference; this one closes, the mail beside it stays.
@@ -255,9 +256,10 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
           tools={(ed) => <DictateButton target={{ current: ed.view.dom as HTMLElement }} makeTarget={() => new EditorTarget(ed)} />} />
         {chips.length > 0 && (
           <ul className="mail-chips">
-            {chips.map((a) => <AttachmentChip key={a.key} a={a} acct={draft.account} list={draft.attachments} onRemove={() => remove(a.key)} />)}
+            {chips.map((a) => <AttachmentChip key={a.key} a={a} onSwitch={() => switchMode(a, draft.account, draft.attachments)} onRetry={() => retry(a, draft.account)} onRemove={() => remove(a.key)} />)}
           </ul>
         )}
+        <LinksNote list={chips} cap={cap} />
         <footer className="mail-compose-foot">
           <div className="mail-send-group">
             <Button kind="primary" icon="send" disabled={!canSend} busy={sending} onClick={() => void send()} title="Send (Ctrl+Enter)">Send</Button>
@@ -282,6 +284,7 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
         </footer>
       </section>
       {picking && <WhenDialog kind={picking} open onClose={() => setPicking(null)} onPick={(at) => void picked(at)} />}
+      {shares}
       {immich && <Suspense fallback={null}><ImmichPicker action="Attach" onClose={() => setImmich(false)} onPick={(list) => {
         setImmich(false)
         addLocalFiles(composer.draft.attachments, list, composer.draft.account)
@@ -300,19 +303,4 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
   function uploadingNow() {
     return composer.draft.attachments.some((a) => a.state === 'uploading')
   }
-}
-
-/** One file of the message: attached or a link, uploading, too big, failed. */
-function AttachmentChip({ a, acct, list, onRemove }: { a: ComposeAttachment, acct: string, list: ComposeAttachment[], onRemove: () => void }) {
-  return (
-    <li className={`mail-attach ${a.state}`}>
-      <Icon name={a.mode === 'link' ? 'link' : 'paperclip'} size={16} />
-      <span className="mail-attach-name" title={a.name}>{a.name}</span>
-      <span className="muted">{a.state === 'uploading' ? (a.progress !== undefined ? `${Math.round(a.progress * 100)}%` : '…') : fileSize(a.size)}</span>
-      {a.state === 'tooBig' && <button type="button" className="mail-link" onClick={() => switchMode(a, acct, list)}>Too big · send as link</button>}
-      {a.state === 'error' && <button type="button" className="mail-link" title={a.error} onClick={() => retry(a, acct)}>Failed · retry</button>}
-      {a.state === 'ready' && <button type="button" className="mail-link" onClick={() => switchMode(a, acct, list)}>{a.mode === 'link' ? 'Attach instead' : 'Send as link'}</button>}
-      <button type="button" className="icon-btn" aria-label={`Remove ${a.name}`} onClick={onRemove}><Icon name="x" size={15} /></button>
-    </li>
-  )
 }

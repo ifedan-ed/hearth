@@ -240,3 +240,24 @@ ORDER BY (strpos(' ' || lower(u.display_name), ' ' || @query::text) > 0
           OR strpos(lower(coalesce(m.username, u.email)), @query::text) = 1) DESC,
          lower(u.display_name), u.id
 LIMIT @lim;
+
+-- name: MailSaveRules :many
+-- A person's attachment-saving rules, for Mail settings.
+SELECT * FROM mail_save_rules WHERE user_id = $1 ORDER BY sender, account_id;
+
+-- name: MailSaveRulesFor :many
+-- The rules of one mailbox for the senders of newly arrived mail (the
+-- watcher; the unique index on account_id, sender).
+SELECT * FROM mail_save_rules WHERE account_id = $1 AND sender = ANY(@senders::text[]);
+
+-- name: MailSaveRule :one
+SELECT * FROM mail_save_rules WHERE id = $1;
+
+-- name: PutMailSaveRule :one
+-- One rule per mailbox and sender: saving again moves it to the new folder.
+INSERT INTO mail_save_rules (user_id, account_id, sender, folder_id) VALUES ($1, $2, $3, $4)
+ON CONFLICT (account_id, sender) DO UPDATE SET folder_id = EXCLUDED.folder_id
+RETURNING *;
+
+-- name: DeleteMailSaveRule :execrows
+DELETE FROM mail_save_rules WHERE id = $1 AND user_id = $2;

@@ -4,7 +4,7 @@
 // Every setting is read here and nowhere else, with its default and its
 // allowed range written next to it; the packages that need one are handed
 // it. A wrong value stops the server at start with every mistake named at
-// once, never a quiet fallback. README.md lists the settings.
+// once, never a quiet fallback. docs/manual/admin/configuration.md lists the settings.
 package config
 
 import (
@@ -332,7 +332,7 @@ type Jobs struct {
 }
 
 // Backup is the server's own backup and people's personal backups
-// (internal/backup; README, "Backups"). What is backed up where and when
+// (internal/backup; docs/operations.md, "Backups"). What is backed up where and when
 // is set in Administration, Backups; these say what this deploy offers.
 type Backup struct {
 	// BACKUP_RESTIC: the restic program (the image has /usr/local/bin/
