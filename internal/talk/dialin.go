@@ -67,7 +67,7 @@ const pinDigits = 9
 var ErrDialInOff = fault.New(404, "talk_dialin_off", "Dial-in is not on for this server")
 
 // DialNumber is a number to dial in on, with what it is shown as
-// (CALLS_DIALIN_NUMBERS).
+// (Administration > Talk, dialin_settings.go).
 type DialNumber struct {
 	Label  string `json:"label"`
 	Number string `json:"number"`
@@ -78,9 +78,6 @@ type DialIn struct {
 	Numbers []DialNumber `json:"numbers"`
 	Pin     string       `json:"pin"`
 }
-
-// DialInOn says whether this server takes calls into meetings.
-func (s *Service) DialInOn() bool { return s.d.LiveKit != nil && len(s.d.DialIn) > 0 }
 
 // meetingPin gives a meeting's PIN, drawing one the first time: a new
 // meeting, or one made before dial-in. "" for a meeting that ended.
@@ -114,20 +111,21 @@ func newPin() string {
 // dialInOf is the meeting's dial-in for its page and invitations; nil
 // without dial-in or once it ended.
 func (s *Service) dialInOf(ctx context.Context, q *store.Queries, meeting int64) (*DialIn, error) {
-	if !s.DialInOn() {
-		return nil, nil
+	set, err := s.dialIn(ctx)
+	if err != nil || !set.On() {
+		return nil, err
 	}
 	pin, err := s.meetingPin(ctx, q, meeting)
 	if err != nil || pin == "" {
 		return nil, err
 	}
-	return &DialIn{Numbers: s.d.DialIn, Pin: pin}, nil
+	return &DialIn{Numbers: set.Numbers, Pin: pin}, nil
 }
 
 // MeetingDialIn is the line that tells invitations how to join a meeting
 // by phone ("" without dial-in, or for a token that is no open meeting).
 func (s *Service) MeetingDialIn(ctx context.Context, token string) string {
-	if !s.DialInOn() {
+	if set, err := s.dialIn(ctx); err != nil || !set.On() {
 		return ""
 	}
 	q := store.New(s.d.Pool)
@@ -204,8 +202,10 @@ type DialInRequest struct {
 
 // readDialIn checks a request of the dial-in agent (signed with LiveKit's
 // key pair, as webhooks are) and reads it.
-func (s *Service) readDialIn(auth string, body []byte) (DialInRequest, error) {
-	if !s.DialInOn() {
+func (s *Service) readDialIn(ctx context.Context, auth string, body []byte) (DialInRequest, error) {
+	if set, err := s.dialIn(ctx); err != nil {
+		return DialInRequest{}, err
+	} else if !set.On() {
 		return DialInRequest{}, ErrDialInOff
 	}
 	if !s.d.LiveKit.signed(auth, body) {
@@ -224,7 +224,7 @@ func (s *Service) readDialIn(auth string, body []byte) (DialInRequest, error) {
 // them that meeting's guest, named by their number's last digits, who
 // knocks in its lobby, or comes straight in when the door is open.
 func (s *Service) DialInPin(ctx context.Context, auth string, body []byte) (DialInReply, error) {
-	r, err := s.readDialIn(auth, body)
+	r, err := s.readDialIn(ctx, auth, body)
 	if err != nil {
 		return DialInReply{}, err
 	}
@@ -267,7 +267,7 @@ func (s *Service) DialInPin(ctx context.Context, auth string, body []byte) (Dial
 // seconds: still waiting, let in (with the call to join), turned away, or
 // the meeting gone.
 func (s *Service) DialInWait(ctx context.Context, auth string, body []byte) (DialInReply, error) {
-	r, err := s.readDialIn(auth, body)
+	r, err := s.readDialIn(ctx, auth, body)
 	if err != nil {
 		return DialInReply{}, err
 	}
@@ -323,11 +323,29 @@ func PhoneName(lk string) string {
 // waiting room under a hash of their number. Run by the job
 // DialInSyncKind each minute, so a LiveKit whose Redis was emptied
 // is set up again and a changed number or address is taken. Without
-// dial-in it does nothing: a LiveKit then may have no SIP service at all.
+// dial-in it does nothing: a LiveKit then may have no SIP service at all
+// (turning dial-in off takes Hearth's trunk away once, DropDialIn).
 func (s *Service) EnsureDialIn(ctx context.Context) error {
-	if !s.DialInOn() {
+	set, err := s.dialIn(ctx)
+	if err != nil || !set.On() {
+		return err
+	}
+	return s.syncSIP(ctx, &sipTrunk{Name: dialInName, Numbers: dialNumbers(set.Numbers), AllowedAddresses: slices.Clone(set.TrunkAddresses)})
+}
+
+// DropDialIn takes Hearth's trunk and dispatch rule out of LiveKit, when
+// an admin turns dial-in off: calls to the numbers then reach no one.
+func (s *Service) DropDialIn(ctx context.Context) error {
+	if s.d.LiveKit == nil {
 		return nil
 	}
+	return s.syncSIP(ctx, nil)
+}
+
+// syncSIP makes Hearth's SIP settings in LiveKit the trunk wanted and its
+// dispatch rule, or none of either (want nil). Others' trunks and rules
+// (another name) are left alone.
+func (s *Service) syncSIP(ctx context.Context, want *sipTrunk) error {
 	lk := s.d.LiveKit
 	var trunks struct {
 		Items []sipTrunk `json:"items"`
@@ -341,13 +359,12 @@ func (s *Service) EnsureDialIn(ctx context.Context) error {
 	if err := lk.sip(ctx, "ListSIPDispatchRule", map[string]any{}, &rules); err != nil {
 		return err
 	}
-	want := sipTrunk{Name: dialInName, Numbers: dialNumbers(s.d.DialIn), AllowedAddresses: slices.Clone(s.d.DialTrunk)}
 	trunk := ""
 	for _, t := range trunks.Items {
 		if t.Name != dialInName {
 			continue
 		}
-		if trunk == "" && t.same(want) {
+		if trunk == "" && want != nil && t.same(*want) {
 			trunk = t.ID
 			continue
 		}
@@ -355,7 +372,7 @@ func (s *Service) EnsureDialIn(ctx context.Context) error {
 			return err
 		}
 	}
-	if trunk == "" {
+	if trunk == "" && want != nil {
 		var made sipTrunk
 		if err := lk.sip(ctx, "CreateSIPInboundTrunk", map[string]any{"trunk": want}, &made); err != nil {
 			return err
@@ -367,7 +384,7 @@ func (s *Service) EnsureDialIn(ctx context.Context) error {
 		if r.Name != dialInName {
 			continue
 		}
-		if rule == "" && r.fits(trunk) {
+		if rule == "" && want != nil && r.fits(trunk) {
 			rule = r.ID
 			continue
 		}
@@ -375,7 +392,7 @@ func (s *Service) EnsureDialIn(ctx context.Context) error {
 			return err
 		}
 	}
-	if rule != "" {
+	if rule != "" || want == nil {
 		return nil
 	}
 	return lk.sip(ctx, "CreateSIPDispatchRule", map[string]any{"dispatch_rule": map[string]any{

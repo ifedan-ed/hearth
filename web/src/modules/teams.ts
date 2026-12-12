@@ -1,6 +1,7 @@
 // Teams: one's teams and their members, the Teams section of Home's
-// Overview, and teams and people in the header's search.
-import { lazyScreen, type HearthModule } from '../shell/modules'
+// Overview, and the header search's People: teams and people of the
+// directory, then the person's contacts (when they have Contacts).
+import { type HearthModule, lazyRemote, lazyScreen } from '../shell/modules'
 import { inOverview } from '../home/views'
 
 export const teams: HearthModule = {
@@ -8,7 +9,7 @@ export const teams: HearthModule = {
   screen: lazyScreen(() => import('../screens/Teams')),
   sections: [{ id: 'teams', title: 'Teams', icon: 'users', views: { overview: inOverview(70, 'Teams') } }],
   search: [{
-    id: 'directory', name: 'Teams and people', order: 30,
-    remote: async (term, { user }, ask) => (await import('../screens/search/remotes')).directory(term, user, ask),
+    id: 'people', name: 'People', order: 28,
+    remote: lazyRemote(() => import('../screens/search/contents'), 'people'),
   }],
 }

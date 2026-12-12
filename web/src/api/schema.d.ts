@@ -2169,6 +2169,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/talk/dialin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Phone dial-in: whether calls are set up, the numbers and the provider's addresses */
+        get: operations["talk-admin-dialin"];
+        /** Set phone dial-in: the numbers and the provider's addresses, both or neither (none turns it off) */
+        put: operations["talk-admin-set-dialin"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/talk/gifs": {
         parameters: {
             query?: never;
@@ -6633,6 +6651,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mail/accounts/{id}/save-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save every attachment of a message into a folder of Files (copied on the server) */
+        post: operations["mail-save-all"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mail/accounts/{id}/save-to-files": {
         parameters: {
             query?: never;
@@ -6872,6 +6907,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mail/link-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Of the Hearth files a message links to, which some recipients on Hearth cannot open */
+        post: operations["mail-link-access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mail/link-share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Share a linked file with the recipients on Hearth who cannot open it */
+        post: operations["mail-link-share"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mail/oauth/callback": {
         parameters: {
             query?: never;
@@ -6988,6 +7057,41 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mail/save-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rules that save a sender's attachments into a folder as they arrive */
+        get: operations["mail-save-rules"];
+        /** Save attachments from a sender into a folder from now on (one rule per mailbox and sender) */
+        put: operations["mail-save-rule-put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mail/save-rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a rule that saves attachments */
+        delete: operations["mail-save-rule-delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -20620,6 +20724,10 @@ export interface components {
             libraries: components["schemas"]["LinkPart"][];
             lists: components["schemas"]["LinkPart"][];
         };
+        LinkPerson: {
+            email: string;
+            name: string;
+        };
         LinkSection: {
             color?: string;
             name: string;
@@ -20654,6 +20762,13 @@ export interface components {
             /** Format: int64 */
             total: number;
             url: string;
+        };
+        LinkedFile: {
+            /** Format: int64 */
+            id: number;
+            isDir: boolean;
+            name: string;
+            people: components["schemas"]["LinkPerson"][];
         };
         LinksOutputBody: {
             uploads: components["schemas"]["LinkUpload"][];
@@ -20891,8 +21006,26 @@ export interface components {
             /** Format: int64 */
             recipientsPerMessage?: number;
         };
+        MailLinkAccessInputBody: {
+            ids: number[];
+            recipients: string[];
+        };
+        MailLinkAccessOutputBody: {
+            files: components["schemas"]["LinkedFile"][];
+        };
         MailLinkInputBody: {
             path: string;
+        };
+        MailLinkShareInputBody: {
+            /** Format: int64 */
+            id: number;
+            recipients: string[];
+            /** @enum {string} */
+            role: "view" | "edit";
+        };
+        MailLinkShareOutputBody: {
+            /** Format: int64 */
+            shared: number;
         };
         MailMembersInputBody: {
             members: string[];
@@ -20920,6 +21053,9 @@ export interface components {
         };
         MailPathOutputBody: {
             path: string;
+        };
+        MailPathsOutputBody: {
+            paths: string[];
         };
         MailPerson: {
             email: string;
@@ -20970,11 +21106,28 @@ export interface components {
         MailResultOutputBody: {
             result: string;
         };
+        MailSaveAllInputBody: {
+            emailId: string;
+            folder: string;
+            shared?: string;
+        };
         MailSaveInputBody: {
             blobId: string;
             folder: string;
             name: string;
             shared?: string;
+        };
+        MailSaveRuleInputBody: {
+            /** Format: int64 */
+            account: number;
+            folder: string;
+            sender: string;
+        };
+        MailSaveRuleOutputBody: {
+            rule: components["schemas"]["SaveRule"];
+        };
+        MailSaveRulesOutputBody: {
+            rules: components["schemas"]["SaveRule"][];
         };
         MailSearchOutputBody: {
             next?: string;
@@ -24127,6 +24280,14 @@ export interface components {
             position: unknown;
             title?: string;
         };
+        SaveRule: {
+            /** Format: int64 */
+            account: number;
+            folder: string;
+            /** Format: int64 */
+            id: number;
+            sender: string;
+        };
         SavedPresentation: {
             /** Format: int64 */
             id: number;
@@ -25937,9 +26098,22 @@ export interface components {
             numbers: components["schemas"]["TalkDialNumber"][];
             pin: string;
         };
+        TalkDialInAdmin: {
+            calls: boolean;
+            /** @description The numbers callers dial, in the order meetings show them */
+            numbers: components["schemas"]["TalkDialNumber"][];
+            /** @description The telephone provider's signalling addresses (IPs or CIDR ranges): the only ones calls are taken from */
+            trunkAddresses: string[];
+        };
         TalkDialInReply: {
             join?: components["schemas"]["TalkJoining"];
             state: string;
+        };
+        TalkDialInSettings: {
+            /** @description The numbers callers dial, in the order meetings show them */
+            numbers: components["schemas"]["TalkDialNumber"][];
+            /** @description The telephone provider's signalling addresses (IPs or CIDR ranges): the only ones calls are taken from */
+            trunkAddresses: string[];
         };
         TalkDialNumber: {
             label: string;
@@ -32274,6 +32448,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TalkBotsSecret"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-admin-dialin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkDialInAdmin"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-admin-set-dialin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkDialInSettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkDialInSettings"];
                 };
             };
             /** @description Error */
@@ -41743,8 +41979,8 @@ export interface operations {
                 q?: string;
                 /** @description Only one kind of thing */
                 kind?: "file" | "note" | "mail" | "event" | "task" | "contact" | "page" | "row" | "";
-                /** @description Every kind but this one (the header leaves mail to its own Mail results) */
-                without?: "file" | "note" | "mail" | "event" | "task" | "contact" | "page" | "row" | "";
+                /** @description Every kind but these, comma-separated (the header's In contents leaves mail, events and contacts to their own groups) */
+                without?: ("file" | "note" | "mail" | "event" | "task" | "contact" | "page" | "row")[];
                 /** @description Only inside this folder of yours */
                 folder?: string;
                 limit?: number;
@@ -42354,6 +42590,41 @@ export interface operations {
             };
         };
     };
+    "mail-save-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailSaveAllInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailPathsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "mail-save-to-files": {
         parameters: {
             query?: never;
@@ -42843,6 +43114,72 @@ export interface operations {
             };
         };
     };
+    "mail-link-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailLinkAccessInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailLinkAccessOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "mail-link-share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailLinkShareInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailLinkShareOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "mail-oauth-callback": {
         parameters: {
             query?: {
@@ -43112,6 +43449,97 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Probe"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "mail-save-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailSaveRulesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "mail-save-rule-put": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailSaveRuleInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailSaveRuleOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "mail-save-rule-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -60584,7 +61012,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": string;
+                "application/webhook+json": string;
             };
         };
         responses: {
@@ -60619,7 +61047,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": string;
+                "application/webhook+json": string;
             };
         };
         responses: {

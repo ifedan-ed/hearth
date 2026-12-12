@@ -331,10 +331,24 @@ cannot join them.
 You need a SIP trunk from a telephone provider with at least one phone
 number, sent to your server.
 
+### Running the dial-in services
+
+Dial-in needs two more containers beside LiveKit: LiveKit's SIP service,
+which takes the calls, and Hearth's dial-in agent, which asks callers for
+the PIN (compose profile `dialin`):
+
+```sh
+docker compose --profile dialin up -d hearth-sip hearth-dialin
+```
+
+They can run before any number is set: until then LiveKit has no trunk,
+so the SIP service turns every call away, and the agent does nothing.
+
 ### Turning on dial-in
 
-Dial-in stays off, with no PINs or phone numbers shown anywhere, until
-both dial-in settings are set. These steps use a Twilio number and an
+Dial-in stays off, with no PINs or phone numbers shown anywhere, until a
+number is entered in Administration > Talk > Phone dial-in. Saved, it
+works at once, with no restart. These steps use a Twilio number and an
 Elastic SIP trunk.
 
 1. Buy a number. In the Twilio Console, open Phone Numbers > Buy a
@@ -346,68 +360,44 @@ Elastic SIP trunk.
    priority 10, weight 10.
 4. Put the number on the trunk. In the trunk's Numbers, add the number
    you bought.
-5. Set the two settings on the Hearth containers, with the number and
-   Twilio's signalling ranges (Twilio's page "IP addresses for Elastic SIP
-   Trunking" lists them; these were current in December 2026):
+5. In Hearth, open Administration > Talk > Phone dial-in:
+   - Label and Number: what the number is shown as (for example United
+     States) and the number in international form (+15550100000). Add a
+     row for each number.
+   - Provider addresses: Twilio's signalling ranges, one per line. Its
+     page "IP addresses for Elastic SIP Trunking" lists them; these were
+     current in December 2026:
 
-   ```yaml
-   CALLS_DIALIN_NUMBERS: "United States=+15550100000"
-   CALLS_DIALIN_TRUNK_ADDRESSES: "54.172.60.0/30,54.244.51.0/30,54.171.127.192/30,35.156.191.128/30,54.65.63.192/30,54.169.127.128/30,54.252.254.64/30,177.71.206.192/30"
-   ```
+     ```text
+     54.172.60.0/30
+     54.244.51.0/30
+     54.171.127.192/30
+     35.156.191.128/30
+     54.65.63.192/30
+     54.169.127.128/30
+     54.252.254.64/30
+     177.71.206.192/30
+     ```
 
-6. Open the firewall to Twilio: 5060 UDP and TCP from the signalling
-   ranges above, and UDP 51001-51200 from Twilio's media range
+   Select Save.
+6. If your server has a firewall, open 5060 UDP and TCP to the
+   signalling ranges above, and UDP 51001-51200 to Twilio's media range
    168.86.128.0/18.
-7. Restart Hearth and start the SIP service and the dial-in agent:
-
-   ```sh
-   docker compose up -d hearth hearth-jobs
-   docker compose --profile dialin up -d hearth-sip hearth-dialin
-   ```
-
-8. Make a test call. Open a meeting's page: it now shows Join by phone
+7. Make a test call. Open a meeting's page: it now shows Join by phone
    with the number and a PIN. Call the number from a phone, enter the
    PIN and #, and let "Phone ···1234" in from the meeting's lobby. Talk
    both ways, then hang up. If something fails, see
    [Checking dial-in](#checking-dial-in).
 
-To turn dial-in off again, empty both settings, restart Hearth and stop
-`hearth-sip` and `hearth-dialin`.
+To turn dial-in off again, remove the numbers and addresses and select
+Save: Hearth takes its trunk out of LiveKit and meetings stop showing
+PINs.
 
-### Buying a number
-
-1. Open an account with a provider that sends calls to a SIP address,
-   for example Telnyx (SIP connection, IP authentication) or Twilio
-   (Elastic SIP Trunking, origination).
-2. Buy a number. Numbers in some countries, Nigeria among them, need
-   company documents before calls reach you.
-3. Point the number's inbound calls at `sip:<your server's public
-   address>:5060` (UDP or TCP).
-4. Note the provider's signalling addresses from its documentation.
-
-### Configuring dial-in
-
-On the Hearth containers, set both of these, or neither:
-
-```yaml
-CALLS_DIALIN_NUMBERS: "United States=+15550100000,Nigeria=+2342012345678"
-CALLS_DIALIN_TRUNK_ADDRESSES: "192.0.2.0/24,198.51.100.7"
-```
-
-| Setting | Meaning |
-| --- | --- |
-| `CALLS_DIALIN_NUMBERS` | each number as `Label=+number` in international form, separated by commas, shown in this order |
-| `CALLS_DIALIN_TRUNK_ADDRESSES` | the provider's signalling addresses or ranges; calls from anywhere else are refused |
-
-Hearth writes the trunk and the call routing into LiveKit itself within
-a minute, and again whenever they are missing.
-
-Then start LiveKit's SIP service and Hearth's dial-in agent (compose
-profile `dialin`):
-
-```sh
-docker compose up -d hearth-sip hearth-dialin
-```
+Other providers work the same way: one that sends calls to a SIP
+address with IP authentication (Telnyx, for example), the number pointed
+at `sip:<your server's public address>:5060`, and the provider's
+signalling addresses in Provider addresses. Numbers in some countries,
+Nigeria among them, need company documents before calls reach you.
 
 ### Opening the firewall for dial-in
 
@@ -422,7 +412,7 @@ Open these to the provider's addresses only:
 
 - Each meeting's page shows Join by phone with the numbers and a
   nine-digit PIN; an event with a meeting has the same in its
-  description.
+  description, and so do booking pages' mails and invitations.
 - Each phone number has 10 PIN tries an hour. A caller with a withheld
   number counts as one caller.
 - The caller's full number is never shown or stored; only its last four
@@ -433,8 +423,8 @@ Open these to the provider's addresses only:
 Call the number from a phone, enter the PIN of a meeting you have open,
 and let yourself in from the meeting's page.
 
-- No answer at all: the provider's address is not in
-  `CALLS_DIALIN_TRUNK_ADDRESSES`, or port 5060 is closed.
+- No answer at all: the provider's address is not in Provider
+  addresses, port 5060 is closed, or `hearth-sip` is not running.
 - Answered but silent, or the PIN is not heard: the audio ports are
   closed.
 - `docker compose logs hearth-dialin` shows each call.

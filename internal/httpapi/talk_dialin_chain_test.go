@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"hearth/internal/audit"
 	"hearth/internal/config"
 	"hearth/internal/talk"
 )
@@ -74,8 +75,7 @@ func TestTalkDialInChain(t *testing.T) {
 	dir := t.TempDir()
 	e := newEnv(t, func(c *config.Config) {
 		c.Talk = config.Talk{Enabled: true, SealedCopyDefault: true,
-			Calls: config.Calls{URL: fmt.Sprintf("ws://127.0.0.1:%d", lkPort), APIURL: fmt.Sprintf("http://127.0.0.1:%d", lkPort), Key: lkKey, Secret: lkSecret,
-				DialIn: config.DialIn{Numbers: []config.DialNumber{usNumber}, TrunkAddresses: []string{"127.0.0.1/32"}}}}
+			Calls: config.Calls{URL: fmt.Sprintf("ws://127.0.0.1:%d", lkPort), APIURL: fmt.Sprintf("http://127.0.0.1:%d", lkPort), Key: lkKey, Secret: lkSecret}}
 	})
 	lkConf := fmt.Sprintf(`port: %d
 bind_addresses: [127.0.0.1]
@@ -121,6 +121,11 @@ logging:
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
+	// Dial-in set as an admin sets it (its first write to LiveKit may come
+	// before LiveKit is up; the loop below waits for it).
+	if _, err := e.app.Talk.SetDialIn(ctx, audit.Actor{}, talk.DialInSettings{Numbers: []talk.DialNumber{usNumber}, TrunkAddresses: []string{"127.0.0.1"}}); err != nil {
+		t.Fatal(err)
+	}
 	// LiveKit up (its SIP service reachable through Redis): Hearth's
 	// trunk and rule in it.
 	for err := e.app.Talk.EnsureDialIn(ctx); err != nil; err = e.app.Talk.EnsureDialIn(ctx) {

@@ -41,3 +41,13 @@ WHERE d.wait_room = @wait_room AND d.identity = @identity;
 -- Whether a meeting is still open.
 -- name: TalkMeetingOpen :one
 SELECT EXISTS (SELECT 1 FROM talk_meetings WHERE id = $1 AND ended_at IS NULL)::boolean;
+
+-- The deployment's dial-in (Administration > Talk). The row may be
+-- missing (a database emptied for tests): off then.
+-- name: TalkDialInSettings :one
+SELECT coalesce((SELECT s.numbers FROM talk_dialin_settings s), '[]'::jsonb)::jsonb AS numbers,
+       coalesce((SELECT s.trunk_addresses FROM talk_dialin_settings s), '{}'::text[])::text[] AS trunk_addresses;
+
+-- name: TalkSetDialIn :exec
+INSERT INTO talk_dialin_settings (numbers, trunk_addresses) VALUES (@numbers::jsonb, @trunk_addresses::text[])
+ON CONFLICT (one) DO UPDATE SET numbers = EXCLUDED.numbers, trunk_addresses = EXCLUDED.trunk_addresses, updated_at = now();

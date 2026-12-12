@@ -1,7 +1,7 @@
 // Files: the file browser, its settings and admin sections (external
 // storage, virus scan), file search, and the Files extension points it
 // fills itself: the New menu, the viewer and the details pane's sections.
-import { lazyNamed, lazyScreen, type HearthModule } from '../shell/modules'
+import { type HearthModule, lazyNamed, lazyRemote, lazyScreen } from '../shell/modules'
 import { inFiles, inOverview, inToday } from '../home/views'
 import { isArchive, isMarkdown, pathOf, TEXT_MAX } from '../screens/files/paths'
 import { canPickFolders } from '../screens/files/dropcapture'
@@ -55,7 +55,7 @@ export const files: HearthModule = {
   ],
   search: [{
     id: 'files', name: 'Files', order: 20, launcher: true,
-    remote: async (term, _ctx, ask) => (await import('../screens/search/remotes')).files(term, ask),
+    remote: lazyRemote(() => import('../screens/search/remotes'), 'files'),
   }, {
     // The content index (internal/index): words inside files and notes,
     // with the matched passage; a PDF opens at the passage's page. The
@@ -63,7 +63,7 @@ export const files: HearthModule = {
     // and half a word typed does not list whatever is nearest in meaning
     // (the Copilot's search uses both).
     id: 'contents', name: 'In contents', order: 25, few: 6,
-    remote: async (term, _ctx, ask) => (await import('../screens/search/contents')).contents(term, ask),
+    remote: lazyRemote(() => import('../screens/search/contents'), 'contents'),
   }],
   fileActions: {
     newFile: [

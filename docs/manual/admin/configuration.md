@@ -481,7 +481,8 @@ set, Hearth does not start until it is removed.
 Default: empty (Gmail with app passwords).
 
 An OAuth client of your Google Cloud project, so people can add Gmail by
-signing in with Google.
+signing in with Google ([Mailboxes](mailboxes.md#registering-a-google-client)
+has the steps).
 
 ### MAIL_GOOGLE_CLIENT_SECRET_FILE
 
@@ -491,10 +492,11 @@ A file holding that client's secret.
 
 ### MAIL_MICROSOFT_CLIENT_ID
 
-Default: empty (Outlook with app passwords).
+Default: empty (Outlook with app passwords, where Microsoft still takes them).
 
 An app registration in Microsoft Entra ID, so people can add Outlook and
-Microsoft 365 mailboxes by signing in with Microsoft.
+Microsoft 365 mailboxes by signing in with Microsoft
+([Mailboxes](mailboxes.md#registering-a-microsoft-client) has the steps).
 
 ### MAIL_MICROSOFT_CLIENT_SECRET_FILE
 
@@ -1077,23 +1079,6 @@ Required with `CALLS_LIVEKIT_URL`.
 
 That key's secret, at least 32 characters. It signs room tokens and
 LiveKit's webhooks to Hearth.
-
-### CALLS_DIALIN_NUMBERS
-
-Default: empty (no phone dial-in).
-
-The phone numbers people call to join a meeting, as `Label=+number` in
-international form, separated by commas, for example
-`United States=+15550100000`. Meetings show them with their PIN in this
-order. Needs calls and `CALLS_DIALIN_TRUNK_ADDRESSES`; see
-[Turning on dial-in](calls.md#turning-on-dial-in).
-
-### CALLS_DIALIN_TRUNK_ADDRESSES
-
-Required with `CALLS_DIALIN_NUMBERS`.
-
-The telephone provider's signalling addresses or ranges, separated by
-commas. LiveKit's SIP service takes calls from these only.
 
 ### GIPHY_API_KEY
 

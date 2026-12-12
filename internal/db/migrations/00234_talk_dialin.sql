@@ -7,7 +7,18 @@
 -- named by the last digits of their number, and is moved into the call
 -- once someone lets them in.
 --
--- Expand only: two new tables.
+-- Expand only: three new tables.
+
+-- The deployment's dial-in, set in Administration > Talk: the numbers
+-- callers dial ([{"label","number"}], E.164) and the telephone
+-- provider's signalling addresses (IPs or CIDRs), the only ones LiveKit's
+-- SIP service takes calls from. No numbers: dial-in off. One row.
+CREATE TABLE talk_dialin_settings (
+    one             boolean PRIMARY KEY DEFAULT true CHECK (one),
+    numbers         jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(numbers) = 'array'),
+    trunk_addresses text[] NOT NULL DEFAULT '{}',
+    updated_at      timestamptz NOT NULL DEFAULT now()
+);
 
 -- A meeting's PIN, while the meeting is open: deleted with the meeting
 -- and when it ends (TalkEndMeetingPin), so an ended meeting's PIN finds
@@ -32,5 +43,6 @@ CREATE INDEX talk_dialins_guest ON talk_dialins (guest_id);
 CREATE INDEX talk_dialins_wait ON talk_dialins (wait_room, identity);
 
 -- +goose Down
+DROP TABLE talk_dialin_settings;
 DROP TABLE talk_dialins;
 DROP TABLE talk_meeting_pins;

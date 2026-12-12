@@ -184,9 +184,12 @@ test('mail is in the one index, listed once in the header and opened in Mail', a
 })
 
 // One index (docs/plans/one-index.md, step b): an event, a task and a
-// contact are found by their words beside files, each with its app's
-// icon and where it is, and each opens in its own app.
-test('events, tasks and contacts are found in contents and open in their apps', async ({ page, baseURL }, info) => {
+// contact are found by their words, each with its app's icon and where it
+// is, and each opens in its own app. Tasks are In contents; events have
+// their own Events group (under their day and calendar) and contacts are
+// in People after the directory (under their address book), so none is
+// listed twice.
+test('events, tasks and contacts are found by their words and open in their apps', async ({ page, baseURL }, info) => {
   const ada = unique(info, 'ada'), ben = unique(info, 'ben')
   await makeUser(baseURL!, ada)
   await makeUser(baseURL!, ben)
@@ -207,31 +210,33 @@ test('events, tasks and contacts are found in contents and open in their apps', 
   await signIn(page, ada, password)
   await signedIn(page)
   const results = page.getByRole('listbox', { name: 'Search results' })
-  const group = results.getByRole('group', { name: 'In contents' })
-  // found opens the search with a word and gives the hit named so, with
-  // the word marked, its place under it and an icon drawn.
-  const found = async (word: string, title: string, where: string) => {
+  // found opens the search with a word and gives the hit named so in its
+  // group, with the word marked, its place under it and an icon drawn;
+  // it is in no other group.
+  const found = async (word: string, title: string, groupName: string, where: string) => {
     await page.goto('/')
     await searchFor(page, info, word)
-    const hit = group.getByRole('option', { name: new RegExp(title) })
+    const hit = results.getByRole('group', { name: groupName }).getByRole('option', { name: new RegExp(title) })
     await expect(hit.locator('mark', { hasText: word })).toBeVisible()
-    await expect(hit.getByText('/' + where, { exact: true })).toBeVisible()
+    await expect(hit.getByText(where, { exact: true })).toBeVisible()
     await expect(hit.locator('svg.icon path')).toHaveCount(1)
+    await expect(results.getByRole('option', { name: new RegExp(title) })).toHaveCount(1)
     return hit
   }
-  let hit = await found('quartzline', 'Kestrel budget review', cal.name)
+  const day = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date('2026-12-03T12:00:00Z'))
+  let hit = await found('quartzline', 'Kestrel budget review', 'Events', `${day} · ${cal.name}`)
   await shot(page, info, 'search-10-event')
   await hit.click()
   await expect(page).toHaveURL(/\/calendar\/day\/2026-12-03/)
   await expect(page.getByText('Kestrel budget review').first()).toBeVisible()
 
-  hit = await found('micaschist', 'Order feldsparite samples', cal.name)
+  hit = await found('micaschist', 'Order feldsparite samples', 'In contents', '/' + cal.name)
   await shot(page, info, 'search-11-task')
   await hit.click()
   await expect(page).toHaveURL(new RegExp(`/tasks/t/${cal.id}/`))
   await expect(page.getByText('Order feldsparite samples').first()).toBeVisible()
 
-  hit = await found('tourmaline', 'Ottoline Varga', book.name)
+  hit = await found('tourmaline', 'Ottoline Varga', 'People', book.name)
   await shot(page, info, 'search-12-contact')
   await hit.click()
   await expect(page).toHaveURL(new RegExp(`/contacts/c/${book.id}/`))

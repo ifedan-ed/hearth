@@ -568,31 +568,75 @@ before is switched off without deleting anything on its server.
 
 ## Allowing Gmail and Microsoft sign-in pages
 
-People can always connect Gmail or Microsoft mailboxes with an app
-password. To let them use Google's or Microsoft's own sign-in page
-instead, register an OAuth client with each and give Hearth its details.
+People can connect a Gmail mailbox with an app password without any of
+this: in their Google account, with 2-Step Verification on, they make an
+app password (Security, App passwords) and type it in Hearth instead of
+their usual password. To let them use Google's or Microsoft's own
+sign-in page instead, register an OAuth client with each and give
+Hearth its details. Outlook.com and most Microsoft 365 mailboxes no
+longer take app passwords for IMAP, so Microsoft mailboxes need the
+Microsoft client.
 
-The redirect address for both is
-`https://hearth.example.org/api/v1/mail/oauth/callback`.
+The redirect address for both is your Hearth's address followed by
+`/api/v1/mail/oauth/callback`, for example
+`https://hearth.example.org/api/v1/mail/oauth/callback`. It must match
+exactly, with https and without a slash at the end.
 
 ### Registering a Google client
 
-1. In the Google Cloud console, create an OAuth client of type Web
-   application, with the redirect address above.
-2. On the consent screen, add the scope `https://mail.google.com/`, plus
-   `openid` and `email`.
-3. Set `MAIL_GOOGLE_CLIENT_ID` to the client ID and
-   `MAIL_GOOGLE_CLIENT_SECRET_FILE` to a file holding its secret.
+1. In the Google Cloud console (console.cloud.google.com), create a
+   project, or choose one.
+2. Open Google Auth Platform. Under Branding, give the app a name,
+   a support address and a developer contact address, and add your
+   Hearth's domain under Authorised domains.
+3. Under Audience, choose External for Gmail accounts (Internal only
+   lets in accounts of your own Google Workspace).
+4. Under Data Access, add the scopes `https://mail.google.com/`,
+   `openid` and `.../auth/userinfo.email`.
+5. Under Clients, create a client of type Web application. Add the
+   redirect address above under Authorised redirect URIs. No JavaScript
+   origins are needed.
+6. Copy the Client ID and the Client secret.
+7. Set `MAIL_GOOGLE_CLIENT_ID` to the client ID and
+   `MAIL_GOOGLE_CLIENT_SECRET_FILE` to a file holding the secret, then
+   restart Hearth.
+
+> Note: `https://mail.google.com/` is one of Google's restricted
+> scopes. While the app's publishing status is Testing, only the test
+> users you list under Audience can sign in, and Google ends their
+> sign-in after 7 days, so they must sign in again in Mail. Published
+> without Google's verification, up to 100 people can sign in after a
+> warning that the app is not verified. More than that needs Google's
+> verification and security assessment.
 
 ### Registering a Microsoft client
 
-1. In the Microsoft Entra admin centre, register an application with a
-   Web redirect URI set to the address above.
-2. Under API permissions, add the delegated permissions
-   `IMAP.AccessAsUser.All`, `SMTP.Send`, `offline_access`, `openid` and
-   `email`.
-3. Make a client secret, then set `MAIL_MICROSOFT_CLIENT_ID` and
-   `MAIL_MICROSOFT_CLIENT_SECRET_FILE`.
+1. In the Microsoft Entra admin centre (entra.microsoft.com), open App
+   registrations and select New registration.
+2. Give it a name. Under Supported account types, choose Accounts in
+   any organisational directory and personal Microsoft accounts:
+   Hearth signs in through Microsoft's common address, for Outlook.com
+   and Microsoft 365 mailboxes alike.
+3. Under Redirect URI, choose the platform Web and type the redirect
+   address above. Select Register.
+4. Copy the Application (client) ID from the Overview page.
+5. Under Certificates and secrets, add a client secret and copy its
+   Value (not its Secret ID) at once: it is shown only then. A secret
+   ends after at most 24 months; make a new one before then.
+6. Under API permissions, add the delegated permissions
+   `IMAP.AccessAsUser.All` and `SMTP.Send` (Office 365 Exchange Online,
+   under APIs my organisation uses) and `offline_access`, `openid` and
+   `email` (Microsoft Graph). If Office 365 Exchange Online is not
+   listed, skip it: Hearth asks for those two by name when someone signs
+   in.
+7. Set `MAIL_MICROSOFT_CLIENT_ID` to the client ID and
+   `MAIL_MICROSOFT_CLIENT_SECRET_FILE` to a file holding the secret,
+   then restart Hearth.
+
+> Note: A Microsoft 365 organisation may need its administrator to
+> consent to the app the first time, and to allow authenticated SMTP
+> for the mailbox (Exchange admin centre, the mailbox, Manage email apps)
+> before Hearth can send from it.
 
 ## Other mail settings
 

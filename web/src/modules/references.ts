@@ -4,7 +4,7 @@
 // Office. The header's search finds records in every library the person
 // has. Everything it draws, and the search's own code, loads when first
 // used; the first page carries only this registration and its icon.
-import { lazyNamed, lazyScreen, type HearthModule } from '../shell/modules'
+import { type HearthModule, lazyNamed, lazyRemote, lazyScreen } from '../shell/modules'
 
 export const references: HearthModule = {
   id: 'references', name: 'References', icon: 'references', route: '/references', order: 62, kind: 'app', group: 'work',
@@ -14,7 +14,7 @@ export const references: HearthModule = {
   ],
   search: [{
     id: 'references', name: 'References', order: 34,
-    remote: async (term, _ctx, ask) => (await import('../screens/references/headerSearch')).searchRecords(term, ask),
+    remote: lazyRemote(() => import('../screens/references/headerSearch'), 'searchRecords'),
   }],
   describe: (path) => {
     const m = /\/r\/(\d+)/.exec(path)

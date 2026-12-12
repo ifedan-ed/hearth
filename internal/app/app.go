@@ -943,7 +943,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		}
 		a.Talk = talk.New(talk.Deps{Pool: a.Pool, KV: a.KV, Box: box, Hub: a.Hub, SealedCopyDefault: cfg.Talk.SealedCopyDefault,
 			Telegram: telegram.New(cfg.Talk.TelegramAPI, cfg.Talk.TelegramToken), Stickers: conv,
-			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), DialIn: dialNumbersOf(cfg.Talk.Calls.DialIn), DialTrunk: cfg.Talk.Calls.DialIn.TrunkAddresses, Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Origin: cfg.Origin(), Log: a.Log})
+			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Origin: cfg.Origin(), Log: a.Log})
 		// Meetings follow their events (talkmeetings.go), and booking
 		// pages make one per booking.
 		a.PIM.AddHook(talkMeetings{t: a.Talk, pim: a.PIM, log: a.Log})
@@ -1378,9 +1378,9 @@ func (a *App) registerTalkJobs() {
 	}})
 	// LiveKit's SIP trunk and dispatch rule for phone dial-in kept as the
 	// settings say, each minute (dialin.go): set up again after LiveKit's
-	// Redis lost them. Registered only with dial-in on, so a server
-	// without it runs nothing of dial-in, not even an empty job a minute.
-	if a.Talk.DialInOn() {
+	// Redis lost them; without dial-in (Administration > Talk) it reads
+	// the settings and asks LiveKit nothing. Only with calls set up.
+	if a.Talk.CallsOn() {
 		a.Jobs.Register(jobs.Kind{Name: talk.DialInSyncKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
 			return a.Talk.EnsureDialIn(ctx)
 		}})
@@ -1667,16 +1667,6 @@ func openPush(c config.Push, pool *pgxpool.Pool, sessions *session.Store, themes
 		d.Web = w
 	}
 	return push.New(d), nil
-}
-
-// dialNumbersOf is the numbers to dial into meetings on, as Talk shows
-// them; nil without dial-in.
-func dialNumbersOf(d config.DialIn) []talk.DialNumber {
-	var out []talk.DialNumber
-	for _, n := range d.Numbers {
-		out = append(out, talk.DialNumber{Label: n.Label, Number: n.Number})
-	}
-	return out
 }
 
 // livekitOf is Talk's LiveKit from the settings; nil without calls.

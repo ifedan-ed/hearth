@@ -34,6 +34,25 @@ func (q *Queries) TalkDialInAdd(ctx context.Context, arg TalkDialInAddParams) er
 	return err
 }
 
+const talkDialInSettings = `-- name: TalkDialInSettings :one
+SELECT coalesce((SELECT s.numbers FROM talk_dialin_settings s), '[]'::jsonb)::jsonb AS numbers,
+       coalesce((SELECT s.trunk_addresses FROM talk_dialin_settings s), '{}'::text[])::text[] AS trunk_addresses
+`
+
+type TalkDialInSettingsRow struct {
+	Numbers        []byte
+	TrunkAddresses []string
+}
+
+// The deployment's dial-in (Administration > Talk). The row may be
+// missing (a database emptied for tests): off then.
+func (q *Queries) TalkDialInSettings(ctx context.Context) (TalkDialInSettingsRow, error) {
+	row := q.db.QueryRow(ctx, talkDialInSettings)
+	var i TalkDialInSettingsRow
+	err := row.Scan(&i.Numbers, &i.TrunkAddresses)
+	return i, err
+}
+
 const talkDialInWaiting = `-- name: TalkDialInWaiting :one
 SELECT d.room_id, d.guest_id, g.name, m.token FROM talk_dialins d
 JOIN talk_guests g ON g.id = d.guest_id
@@ -135,4 +154,19 @@ func (q *Queries) TalkMeetingPin(ctx context.Context, arg TalkMeetingPinParams) 
 	var pin string
 	err := row.Scan(&pin)
 	return pin, err
+}
+
+const talkSetDialIn = `-- name: TalkSetDialIn :exec
+INSERT INTO talk_dialin_settings (numbers, trunk_addresses) VALUES ($1::jsonb, $2::text[])
+ON CONFLICT (one) DO UPDATE SET numbers = EXCLUDED.numbers, trunk_addresses = EXCLUDED.trunk_addresses, updated_at = now()
+`
+
+type TalkSetDialInParams struct {
+	Numbers        []byte
+	TrunkAddresses []string
+}
+
+func (q *Queries) TalkSetDialIn(ctx context.Context, arg TalkSetDialInParams) error {
+	_, err := q.db.Exec(ctx, talkSetDialIn, arg.Numbers, arg.TrunkAddresses)
+	return err
 }

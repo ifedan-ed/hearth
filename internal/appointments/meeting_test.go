@@ -16,6 +16,8 @@ import (
 type fakeMeetings struct {
 	made  []fakeMeeting
 	ended []string
+	// dial is Talk's dial-in line for every meeting ("" without dial-in).
+	dial string
 }
 
 type fakeMeeting struct {
@@ -36,6 +38,8 @@ func (f *fakeMeetings) EndMeetingOf(_ context.Context, _ int64, token string) er
 }
 
 func (f *fakeMeetings) MeetingLink(token string) string { return "https://hearth.test/meet/" + token }
+
+func (f *fakeMeetings) MeetingDialIn(context.Context, string) string { return f.dial }
 
 // A page with Talk meetings on: each booking gets its own, made for its
 // times; the link is in the owner's event (with the token the calendar's
@@ -68,7 +72,8 @@ func TestBookingTalkMeeting(t *testing.T) {
 	mail := e.mail.take()[0]
 	cal := strings.ReplaceAll(string(mail.Calendar), "\r\n ", "")
 	if !strings.Contains(mail.Text, "Join: "+link) || !strings.Contains(mail.HTML, `href="`+link+`"`) ||
-		!strings.Contains(cal, "Join the Talk meeting: "+link) || strings.Contains(cal, "X-HEARTH-TALK-MEETING") {
+		!strings.Contains(cal, "Join the Talk meeting: "+link) || strings.Contains(cal, "X-HEARTH-TALK-MEETING") ||
+		strings.Contains(mail.Text, "phone") || strings.Contains(cal, "phone") || strings.Contains(data, "phone") {
 		t.Fatalf("mail:\n%s\n%s", mail.Text, cal)
 	}
 	w := httptest.NewRecorder()
@@ -92,5 +97,34 @@ func TestBookingTalkMeeting(t *testing.T) {
 	}
 	if len(m.made) != 1 {
 		t.Fatalf("a page without meetings made one: %+v", m.made)
+	}
+}
+
+// With Talk's dial-in on, a booking's meeting carries how to join by
+// phone: in the owner's event under the link, in the booker's mail as a
+// fact and in its invitation's description.
+func TestBookingTalkMeetingDialIn(t *testing.T) {
+	e := newEnv(t)
+	line := "Join by phone: +15550100000 (United States), PIN 123 456 789 then #"
+	m := &fakeMeetings{dial: line}
+	e.s.SetMeetings(m)
+	ada := e.user("ada", "Africa/Lagos")
+	p := e.page(ada, func(in *PageInput) { in.Rules.Link, in.Rules.TalkMeeting = "", true })
+	b, _, err := e.book(p, "2026-11-30 09:00", "Sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := m.MeetingLink(strings.Repeat("m", 21) + "b")
+	unfold := func(s string) string {
+		return strings.NewReplacer("\r\n ", "", "\\n", "\n", "\\,", ",").Replace(s)
+	}
+	if data := unfold(e.eventData(ada, b)); !strings.Contains(data, "Join the Talk meeting: "+link+"\n"+line) {
+		t.Fatalf("event lacks the dial-in line:\n%s", data)
+	}
+	e.jobs.run(t, kindMail)
+	mail := e.mail.take()[0]
+	if !strings.Contains(mail.Text, "By phone: +15550100000 (United States), PIN 123 456 789 then #") ||
+		!strings.Contains(unfold(string(mail.Calendar)), "Join the Talk meeting: "+link+"\n"+line) {
+		t.Fatalf("mail:\n%s\n%s", mail.Text, mail.Calendar)
 	}
 }

@@ -1,5 +1,5 @@
 // Mail: every mailbox's mail, and mail in the header's search.
-import { lazyScreen, type HearthModule } from '../shell/modules'
+import { type HearthModule, lazyRemote, lazyScreen } from '../shell/modules'
 import { inFiles, inToday } from '../home/views'
 
 export const mail: HearthModule = {
@@ -12,6 +12,6 @@ export const mail: HearthModule = {
     // Asks every mailbox's server, so it is the slowest provider; the
     // others show first.
     few: 6,
-    remote: async (term, _ctx, ask) => (await import('../screens/search/remotes')).mail(term, ask),
+    remote: lazyRemote(() => import('../screens/search/remotes'), 'mail'),
   }],
 }

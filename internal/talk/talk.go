@@ -65,12 +65,6 @@ type Deps struct {
 	Xkcd XkcdSite
 	// LiveKit carries calls (calls.go); nil: no calls on this server.
 	LiveKit *LiveKit
-	// DialIn: the numbers callers dial into meetings on (dialin.go;
-	// CALLS_DIALIN_NUMBERS), and DialTrunk the telephone provider's
-	// addresses, the only ones LiveKit's SIP service takes calls from
-	// (CALLS_DIALIN_TRUNK_ADDRESSES). Empty: no dial-in.
-	DialIn    []DialNumber
-	DialTrunk []string
 	// Notify puts a ringing call under the people's bell (and on their
 	// phones); internal/notifications.
 	Notify Notifier
@@ -119,6 +113,8 @@ type TwoFactor interface {
 type Service struct {
 	d        Deps
 	presence *Presence
+	// dial is the deployment's dial-in as last read (dialin_settings.go).
+	dial dialCache
 	// watch hears of members' written messages in Standard rooms (Talk's
 	// outgoing bots, internal/talkbots); nil: nobody listens.
 	watch Watcher

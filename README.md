@@ -835,8 +835,15 @@ mailbox.
   below the quoted message, and swapped when you change From.
 - Send later, snooze and "remind me if no reply" run on Hearth's scheduler,
   to the second, with every browser closed.
-- Attach files from Files without downloading them first, send large files
-  as share links, and save attachments into Files.
+- Attach files from Files without downloading them first, and save
+  attachments into Files, one or all of a message's at once.
+- Files larger than mail carries (the lower of MAIL_LINK_THRESHOLD_MB and
+  the mailbox server's own limits) go as share links by themselves, said
+  under the attachments; the Copilot sends them the same way.
+- Save a sender's attachments into a folder as their mail arrives, from
+  Save all; the messages stay as they are for phones and other mail apps.
+- Links to your Hearth files in a message: Send offers to share the file
+  with recipients on Hearth who cannot open it.
 - Meeting invitations show as a card with the people and clashes with your
   calendar; Accept, Maybe and Decline put the event in Hearth Calendar and
   answer the organiser from your mailbox. Add to calendar for bookings and
@@ -971,9 +978,9 @@ not been reviewed by an outside party yet.
   (a meeting's call downloads it). In an Encrypted chat the drawing and
   the host's messages are end-to-end encrypted. The Hearth Talk apps
   show the board.
-- Phone dial-in to meetings (when a telephone number is set up,
-  CALLS_DIALIN_NUMBERS): each meeting has a nine-digit PIN, shown on its
-  page and in its event. A caller enters it, waits in the lobby as
+- Phone dial-in to meetings (once an admin enters a telephone number in
+  Administration > Talk): each meeting has a nine-digit PIN, shown on its
+  page, in its event and in booking mails. A caller enters it, waits in the lobby as
   "Phone ···1234" until let in, then talks in the call. Ten PIN tries
   an hour per phone number; the full number is never shown or kept.
 - Mute: a person mutes a chat for themselves on every device (the web
@@ -1516,10 +1523,12 @@ of it; each result says what it is and opens in its own app.
 
 - The header's search lists matches "In contents" beside names, with the
   matched words marked in the passage; a PDF opens at the passage's page.
+  Events have their own group (under their day and calendar), and People
+  lists the directory's teams and people, then one's contacts.
   The header matches the words typed; the Copilot searches by words and
   meaning.
 - The search page (/search) shows one group of results at a time (Files,
-  Mail, In contents, Notes, Deck, References, Teams and people, Spaces,
+  Mail, Events, In contents, People, Notes, Deck, References, Spaces,
   Passwords, Settings) with Load more, reached from each group's Show
   all in the header's search box. The term and the group are in the
   address, so back, forward and reloading keep them. Every group pages
@@ -1677,7 +1686,8 @@ may use it: set up, switched on in Administration, and not for guests.
   an event, a task, a new text file of any kind (Markdown, HTML, CSS,
   code in any language, CSV, JSON, SVG, LaTeX), a folder's files read for
   a summary; sending, replying to and forwarding mail (each with
-  attachments from Files; a reply stays in its conversation), moving, archiving, trashing, marking and flagging mail;
+  attachments from Files, those too big for mail as share links; a reply
+  stays in its conversation), moving, archiving, trashing, marking and flagging mail;
   editing a text file (the changes shown line by line, the old text kept
   as a version), renaming, moving, copying, tagging, sharing (with people,
   groups, by mail or as a link with expiry and password) and deleting

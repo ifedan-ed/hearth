@@ -116,14 +116,12 @@ func (m module) header(ctx context.Context, c *tool.Call, from mailapp.Sender, t
 // files.
 const attachParam = `"attachments":{"type":"array","items":{"type":"string"},"description":"Paths in their files, sent as attachments"}`
 
-// attachments checks files from Files to attach: each one the person's
-// to read, a file, outside folders encrypted end to end, and together
-// (with carried, the bytes a forward already carries) no larger than the
-// deployment sends as attachments (larger ones go as a share link).
-// Paths are cleaned and written back.
-func (m module) attachments(ctx context.Context, c *tool.Call, carried int64) ([]filesvc.Node, error) {
+// attachments checks files from Files to send: each one the person's to
+// read, a file, outside folders encrypted end to end. Paths are cleaned
+// and written back. Which go attached and which as share links is
+// plan's to say: never a refusal for size.
+func (m module) attachments(ctx context.Context, c *tool.Call) ([]filesvc.Node, error) {
 	var out []filesvc.Node
-	total := carried
 	var clean []string
 	for _, p := range c.Args.Strs("attachments") {
 		if !strings.HasPrefix(p, "/") {
@@ -144,13 +142,8 @@ func (m module) attachments(ctx context.Context, c *tool.Call, carried int64) ([
 		if cr != nil && cr.Mode == filesvc.CryptE2EE {
 			return nil, tool.Refuse(p + " is in a folder encrypted end to end; only its members' devices can read it")
 		}
-		total += n.Size
 		out = append(out, n)
 		clean = append(clean, p)
-	}
-	if lim := m.Mail.LinkThreshold(); len(out) > 0 && lim > 0 && total > lim {
-		return nil, tool.Refuse(fmt.Sprintf("the attachments are %d MB together, more than the %d MB mail carries here; share them with a link instead",
-			total>>20, lim>>20))
 	}
 	if len(clean) > 0 {
 		c.Args["attachments"] = anyList(clean)
@@ -158,6 +151,65 @@ func (m module) attachments(ctx context.Context, c *tool.Call, carried int64) ([
 		delete(c.Args, "attachments")
 	}
 	return out, nil
+}
+
+// outgoing is a message's files from Files as it goes: those attached and
+// those sent as read-only share links.
+type outgoing struct {
+	attach, link []filesvc.Node
+}
+
+// plan splits the files by mailapp's one rule (LinkPlan: above the lower
+// of the deployment's threshold and the limits the sending server
+// states, the web composer's rule too), after carried, the bytes the
+// message carries already (a forward's own attachments).
+func (m module) plan(ctx context.Context, c *tool.Call, acct, carried int64, files []filesvc.Node) (outgoing, error) {
+	var out outgoing
+	if len(files) == 0 {
+		return out, nil
+	}
+	sizes := make([]int64, len(files))
+	for i, f := range files {
+		sizes[i] = f.Size
+	}
+	asLink, err := m.Mail.PlanLinks(ctx, c.Person.Mail, acct, carried, sizes)
+	if err != nil {
+		return out, err
+	}
+	for i, f := range files {
+		if asLink[i] {
+			out.link = append(out.link, f)
+		} else {
+			out.attach = append(out.attach, f)
+		}
+	}
+	return out, nil
+}
+
+// planned checks the call's files again and plans them: at Run, as the
+// files or the server's limits may have changed since the card.
+func (m module) planned(ctx context.Context, c *tool.Call, acct, carried int64) (outgoing, error) {
+	files, err := m.attachments(ctx, c)
+	if err != nil {
+		return outgoing{}, err
+	}
+	return m.plan(ctx, c, acct, carried, files)
+}
+
+// links makes a read-only share link to each file planned as a link, for
+// the message's text (mailapp.LinksText). The files were found through
+// the call's person (attachments), who cannot reach what the person
+// keeps the Copilot out of.
+func (m module) links(ctx context.Context, c *tool.Call, files []filesvc.Node) (string, error) {
+	var out []mailapp.FileLink
+	for _, f := range files {
+		l, err := m.Mail.ShareLink(ctx, c.Person.Mail, f.Path)
+		if err != nil {
+			return "", err
+		}
+		out = append(out, l)
+	}
+	return mailapp.LinksText(out), nil
 }
 
 func anyList(s []string) []any {
@@ -194,7 +246,11 @@ func (m module) send() *tool.Tool {
 			if strings.TrimSpace(c.Args.Raw("body")) == "" {
 				return tool.Proposal{}, tool.Refuse("the message is empty")
 			}
-			files, err := m.attachments(ctx, c, 0)
+			files, err := m.attachments(ctx, c)
+			if err != nil {
+				return tool.Proposal{}, err
+			}
+			og, err := m.plan(ctx, c, acct.ID, 0, files)
 			if err != nil {
 				return tool.Proposal{}, err
 			}
@@ -207,17 +263,25 @@ func (m module) send() *tool.Tool {
 				return tool.Proposal{}, err
 			}
 			fields = append(fields, tool.ActionField{Label: "Message", Value: shown(c.Args.Raw("body"))})
-			fields = attachedField(fields, nil, files)
+			fields = attachedField(fields, nil, og)
 			return tool.Proposal{Summary: "Send " + strconv.Quote(c.Args.Str("subject")) + " to " + addrs(to), Fields: fields}, nil
 		},
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {
 			acct := c.Args.Num("account")
 			to, cc, bcc, _ := recipients(c, true)
 			out := mailapp.Outgoing{To: to, Cc: cc, Bcc: bcc, Subject: c.Args.Str("subject"), Text: c.Args.Raw("body")}
-			var err error
-			if out.Attach, err = m.attachAll(ctx, c, acct); err != nil {
+			og, err := m.planned(ctx, c, acct, 0)
+			if err != nil {
 				return tool.Result{}, err
 			}
+			if out.Attach, err = m.attachAll(ctx, c, acct, og.attach); err != nil {
+				return tool.Result{}, err
+			}
+			block, err := m.links(ctx, c, og.link)
+			if err != nil {
+				return tool.Result{}, err
+			}
+			out.Text += block
 			id, err := m.Mail.SendMail(ctx, c.Person.Mail, acct, out)
 			if err != nil {
 				return tool.Result{}, err
@@ -243,12 +307,12 @@ func (m module) attach(ctx context.Context, c *tool.Call, acct int64, p string) 
 	return m.Mail.AttachRead(ctx, c.Person.Mail, acct, "", n, rc)
 }
 
-// attachAll makes every file the call attaches (the paths Propose
-// checked and wrote back) a blob of the sending account, in their order.
-func (m module) attachAll(ctx context.Context, c *tool.Call, acct int64) ([]jmap.BodyPart, error) {
+// attachAll makes every file planned as an attachment a blob of the
+// sending account, in their order.
+func (m module) attachAll(ctx context.Context, c *tool.Call, acct int64, files []filesvc.Node) ([]jmap.BodyPart, error) {
 	var out []jmap.BodyPart
-	for _, p := range c.Args.Strs("attachments") {
-		at, err := m.attach(ctx, c, acct, p)
+	for _, f := range files {
+		at, err := m.attach(ctx, c, acct, f.Path)
 		if err != nil {
 			return nil, err
 		}
@@ -259,20 +323,28 @@ func (m module) attachAll(ctx context.Context, c *tool.Call, acct int64) ([]jmap
 
 // attachedField adds the card's Attachments line, the same on every
 // sending card: by name, what the message already carries (a forward's
-// own attachments), then the files from Files. No line when there are
-// none.
-func attachedField(fields []tool.ActionField, carried []jmap.BodyPart, files []filesvc.Node) []tool.ActionField {
+// own attachments), then the files from Files attached; and a Links line
+// for the files that go as share links. No line for what there is none
+// of.
+func attachedField(fields []tool.ActionField, carried []jmap.BodyPart, og outgoing) []tool.ActionField {
 	var n []string
 	for _, a := range carried {
 		n = append(n, a.Name)
 	}
-	for _, f := range files {
+	for _, f := range og.attach {
 		n = append(n, f.Name)
 	}
-	if len(n) == 0 {
-		return fields
+	if len(n) > 0 {
+		fields = append(fields, tool.ActionField{Label: "Attachments", Value: strings.Join(n, ", ")})
 	}
-	return append(fields, tool.ActionField{Label: "Attachments", Value: strings.Join(n, ", ")})
+	if len(og.link) > 0 {
+		var l []string
+		for _, f := range og.link {
+			l = append(l, f.Name)
+		}
+		fields = append(fields, tool.ActionField{Label: "Links", Value: strings.Join(l, ", ") + " (too big for mail: sent as share links)"})
+	}
+	return fields
 }
 
 // size is what the attachments a message already carries weigh together.
@@ -357,7 +429,11 @@ func (m module) reply() *tool.Tool {
 			if err != nil {
 				return tool.Proposal{}, err
 			}
-			files, err := m.attachments(ctx, c, 0)
+			files, err := m.attachments(ctx, c)
+			if err != nil {
+				return tool.Proposal{}, err
+			}
+			og, err := m.plan(ctx, c, o.Account, 0, files)
 			if err != nil {
 				return tool.Proposal{}, err
 			}
@@ -369,7 +445,7 @@ func (m module) reply() *tool.Tool {
 			fields = append(fields,
 				tool.ActionField{Label: "Message", Value: shown(c.Args.Raw("body"))},
 				tool.ActionField{Label: "Below it", Value: fmt.Sprintf("the message from %s of %s, quoted", addrs(o.From), date(o.ReceivedAt, c.Person.Location()))})
-			fields = attachedField(fields, nil, files)
+			fields = attachedField(fields, nil, og)
 			return tool.Proposal{Summary: "Reply to " + addrs(to) + ": " + strconv.Quote(subject), Fields: fields}, nil
 		},
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {
@@ -377,13 +453,21 @@ func (m module) reply() *tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			attach, err := m.attachAll(ctx, c, o.Account)
+			og, err := m.planned(ctx, c, o.Account, 0)
+			if err != nil {
+				return tool.Result{}, err
+			}
+			attach, err := m.attachAll(ctx, c, o.Account, og.attach)
+			if err != nil {
+				return tool.Result{}, err
+			}
+			block, err := m.links(ctx, c, og.link)
 			if err != nil {
 				return tool.Result{}, err
 			}
 			refs := append(slices.Clone(o.References), o.MessageID...)
 			id, err := m.Mail.SendMail(ctx, c.Person.Mail, o.Account, mailapp.Outgoing{To: to, Cc: cc, Subject: prefixed("Re:", o.Subject),
-				Text:   strings.TrimRight(c.Args.Raw("body"), "\n") + "\n\n" + quoted(o, c.Person.Location()),
+				Text:   strings.TrimRight(c.Args.Raw("body"), "\n") + block + "\n\n" + quoted(o, c.Person.Location()),
 				Attach: attach, InReplyTo: o.MessageID, References: refs})
 			if err != nil {
 				return tool.Result{}, err
@@ -468,7 +552,11 @@ func (m module) forward() *tool.Tool {
 			if err != nil {
 				return tool.Proposal{}, err
 			}
-			files, err := m.attachments(ctx, c, size(o.Attachments))
+			files, err := m.attachments(ctx, c)
+			if err != nil {
+				return tool.Proposal{}, err
+			}
+			og, err := m.plan(ctx, c, o.Account, size(o.Attachments), files)
 			if err != nil {
 				return tool.Proposal{}, err
 			}
@@ -481,7 +569,7 @@ func (m module) forward() *tool.Tool {
 				fields = append(fields, tool.ActionField{Label: "Message", Value: shown(body)})
 			}
 			fields = append(fields, tool.ActionField{Label: "Forwarded", Value: fmt.Sprintf("%q from %s of %s", o.Subject, addrs(o.From), date(o.ReceivedAt, c.Person.Location()))})
-			fields = attachedField(fields, o.Attachments, files)
+			fields = attachedField(fields, o.Attachments, og)
 			return tool.Proposal{Summary: "Forward " + strconv.Quote(o.Subject) + " to " + addrs(to), Fields: fields}, nil
 		},
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {
@@ -490,13 +578,21 @@ func (m module) forward() *tool.Tool {
 				return tool.Result{}, err
 			}
 			to, cc, _, _ := recipients(c, true)
+			og, err := m.planned(ctx, c, o.Account, size(o.Attachments))
+			if err != nil {
+				return tool.Result{}, err
+			}
+			block, err := m.links(ctx, c, og.link)
+			if err != nil {
+				return tool.Result{}, err
+			}
 			text := forwarded(o, c.Person.Location())
-			if body := strings.TrimRight(c.Args.Raw("body"), "\n"); strings.TrimSpace(body) != "" {
-				text = body + "\n\n" + text
+			if body := strings.TrimRight(c.Args.Raw("body"), "\n") + block; strings.TrimSpace(body) != "" {
+				text = strings.TrimLeft(body, "\n") + "\n\n" + text
 			}
 			// The original's attachments first (the blobs they are), then the
 			// files added from Files.
-			added, err := m.attachAll(ctx, c, o.Account)
+			added, err := m.attachAll(ctx, c, o.Account, og.attach)
 			if err != nil {
 				return tool.Result{}, err
 			}

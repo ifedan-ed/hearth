@@ -10,3 +10,7 @@
 /* A pack from Telegram: its title over its facts (AdminSets.tsx). */
 .talk-admin-set { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .talk-admin-set .muted { font-size: var(--font-size-200); overflow-wrap: anywhere; }
+/* Phone dial-in: one number's label and number side by side, the remove
+   button level with the boxes (AdminDialIn.tsx). */
+.talk-admin-dial { align-items: flex-end; }
+.talk-admin-dial .field { flex: 1; min-width: 0; }

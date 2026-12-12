@@ -3,7 +3,7 @@
 // dashboard's Upcoming cards (bundled data) and the header's search
 // (boards and cards); in the launcher's Organise group after Tasks. The
 // board screen's code loads only when Deck opens.
-import { lazyScreen, type HearthModule } from '../shell/modules'
+import { type HearthModule, lazyRemote, lazyScreen } from '../shell/modules'
 import { inFiles, inToday } from '../home/views'
 
 export const deck: HearthModule = {
@@ -12,7 +12,7 @@ export const deck: HearthModule = {
   sections: [{ id: 'deck', title: 'Cards', icon: 'deck', views: { files: inFiles('side', 30, 'Cards'), today: inToday('mid', 20, 'Cards') } }],
   search: [{
     id: 'deck', name: 'Deck', order: 32,
-    remote: async (term, _ctx, ask) => (await import('../screens/search/remotes')).deck(term, ask),
+    remote: lazyRemote(() => import('../screens/search/remotes'), 'deck'),
   }],
   // The ids let the Copilot read "this board" or "this card" (read_board,
   // read_card).

@@ -2,7 +2,7 @@
 // registration gives the app and its settings; Talk's code, its worker and
 // the crypto core load only when Talk opens.
 import { currentBoot } from '../lib/boot'
-import { lazyNamed, lazyScreen, type HearthModule } from '../shell/modules'
+import { type HearthModule, lazyNamed, lazyRemote, lazyScreen } from '../shell/modules'
 
 // Talk is on for this person (its app is in their list).
 const on = () => !!currentBoot()?.apps.some((a) => a.id === 'talk')
@@ -20,7 +20,7 @@ export const talk: HearthModule = {
   // Messages in Standard chats, searched on the server.
   search: [{
     id: 'talk', name: 'Talk', order: 15,
-    remote: async (term, _ctx, ask) => (await import('../screens/search/remotes')).talk(term, ask),
+    remote: lazyRemote(() => import('../screens/search/remotes'), 'talk'),
   }],
   // GIPHY's switch and the sticker packs.
   admin: [{ id: 'talk', title: 'Talk', icon: 'chat', order: 47, component: lazyScreen(() => import('../screens/talk/Admin')) }],

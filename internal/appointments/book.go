@@ -249,7 +249,7 @@ func (s *Service) Book(ctx context.Context, slug string, in BookInput) (Booking,
 		return Booking{}, "", err
 	}
 	row = s.withMeeting(ctx, o, row)
-	if _, _, err := s.pim.PutObject(ctx, o.owner, coll, row.EventUri, s.ownerCopy(o, row, 0).encode(s.now()),
+	if _, _, err := s.pim.PutObject(ctx, o.owner, coll, row.EventUri, s.ownerCopy(ctx, o, row, 0).encode(s.now()),
 		pim.Put{IfNoneMatch: true, Origin: sched.OriginDelivered}); err != nil {
 		// The time is given back: a booking with no event would be a
 		// booking the owner never sees; its meeting goes with it.
@@ -292,6 +292,15 @@ func (s *Service) withMeeting(ctx context.Context, o offer, b store.ApptBooking)
 	return b
 }
 
+// meetingDial is how to join a booking's meeting by phone (Talk's dial-in
+// line: numbers and PIN), "" for no meeting or no dial-in.
+func (s *Service) meetingDial(ctx context.Context, b store.ApptBooking) string {
+	if b.Meeting == nil || s.meetings == nil {
+		return ""
+	}
+	return s.meetings.MeetingDialIn(ctx, *b.Meeting)
+}
+
 // meetingLink is a booking's meeting's link, "" for none.
 func (s *Service) meetingLink(b store.ApptBooking) string {
 	if b.Meeting == nil || s.meetings == nil {
@@ -310,7 +319,7 @@ func (s *Service) joinLink(o offer, b store.ApptBooking) string {
 }
 
 // ownerCopy is the event in the owner's calendar.
-func (s *Service) ownerCopy(o offer, b store.ApptBooking, seq int) eventParts {
+func (s *Service) ownerCopy(ctx context.Context, o offer, b store.ApptBooking, seq int) eventParts {
 	var desc []string
 	var answers []Answer
 	_ = json.Unmarshal(b.Answers, &answers)
@@ -325,7 +334,11 @@ func (s *Service) ownerCopy(o offer, b store.ApptBooking, seq int) eventParts {
 		// The booking's meeting: named by its token (the calendar's hook
 		// follows it) and its link where invitations show it.
 		meeting = *b.Meeting
-		desc = append(desc, pim.MeetingLine(l))
+		line := pim.MeetingLine(l)
+		if d := s.meetingDial(ctx, b); d != "" {
+			line += "\n" + d
+		}
+		desc = append(desc, line)
 		if where == "" {
 			where = l
 		}
@@ -434,14 +447,14 @@ func (s *Service) moveEvent(ctx context.Context, o offer, b store.ApptBooking) i
 	coll, obj, cal, err := s.eventOf(ctx, o.owner, b)
 	if err != nil {
 		if coll.ID != 0 {
-			_, _, err = s.pim.PutObject(ctx, o.owner, coll, b.EventUri, s.ownerCopy(o, b, 1).encode(s.now()), pim.Put{Origin: sched.OriginDelivered})
+			_, _, err = s.pim.PutObject(ctx, o.owner, coll, b.EventUri, s.ownerCopy(ctx, o, b, 1).encode(s.now()), pim.Put{Origin: sched.OriginDelivered})
 		}
 		if err != nil {
 			s.log.WarnContext(ctx, "moved booking's event not written", "booking", b.ID, "err", err)
 		}
 		return 1
 	}
-	parts := s.ownerCopy(o, b, 0)
+	parts := s.ownerCopy(ctx, o, b, 0)
 	fresh := parts.calendar(s.now())
 	seq := 1
 	for _, c := range cal.Children {

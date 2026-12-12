@@ -107,17 +107,36 @@ func (s *sipStandIn) state() string {
 	return string(raw)
 }
 
-var usNumber = config.DialNumber{Label: "United States", Number: "+15550100000"}
+var usNumber = talk.DialNumber{Label: "United States", Number: "+15550100000"}
 
+// dialInBody is the admins' dial-in as Administration > Talk sends it.
+var dialInBody = map[string]any{
+	"numbers":        []map[string]string{{"label": "United States", "number": "+1 555 010 0000"}, {"label": "Nigeria", "number": "+2342012345678"}},
+	"trunkAddresses": []string{"192.0.2.10"},
+}
+
+// dialInAdmin is a signed-in admin who has just confirmed their password
+// (the dial-in settings are AdminFresh).
+func dialInAdmin(t *testing.T, e *env) *client {
+	t.Helper()
+	e.user("root", true, "user")
+	admin := e.client()
+	must(t, admin.signin("root", pw), 200)
+	must(t, admin.do("POST", "/api/v1/auth/confirm", map[string]any{"password": pw}), 200)
+	return admin
+}
+
+// dialInEnv is a server with calls on a LiveKit stand-in that keeps SIP
+// settings, and dial-in set by an admin (two numbers, one address).
 func dialInEnv(t *testing.T) (*env, *sipStandIn) {
 	lk := &sipStandIn{}
 	srv := httptest.NewServer(http.HandlerFunc(lk.serve))
 	t.Cleanup(srv.Close)
 	e := newEnv(t, func(c *config.Config) {
 		c.Talk = config.Talk{Enabled: true, SealedCopyDefault: true,
-			Calls: config.Calls{URL: "wss://calls.example.test", APIURL: srv.URL, Key: lkKey, Secret: lkSecret,
-				DialIn: config.DialIn{Numbers: []config.DialNumber{usNumber, {Label: "Nigeria", Number: "+2342012345678"}}, TrunkAddresses: []string{"192.0.2.10/32"}}}}
+			Calls: config.Calls{URL: "wss://calls.example.test", APIURL: srv.URL, Key: lkKey, Secret: lkSecret}}
 	})
+	must(t, dialInAdmin(t, e).do("PUT", "/api/v1/admin/talk/dialin", dialInBody), 200)
 	return e, lk
 }
 
@@ -316,15 +335,16 @@ func TestTalkDialInTries(t *testing.T) {
 }
 
 // TestTalkDialInOff: with calls set up but no dial-in numbers (the
-// deployment until a telephone number is bought), nothing of dial-in
+// deployment until an admin enters a telephone number), nothing of dial-in
 // shows or runs: no PIN on a meeting's page or in its event, no PIN even
 // drawn, LiveKit never asked for SIP settings (the SIP service may not
 // run at all), and the agent's routes answer as if absent.
 func TestTalkDialInOff(t *testing.T) {
 	e, _ := callsEnv(t)
 	a := newTalker(t, e, "alice")
-	if e.app.Talk.DialInOn() {
-		t.Fatal("dial-in on without numbers")
+	if d := must(t, dialInAdmin(t, e).do("GET", "/api/v1/admin/talk/dialin", nil), 200).body; d["calls"] != true ||
+		len(d["numbers"].([]any)) != 0 || len(d["trunkAddresses"].([]any)) != 0 {
+		t.Fatalf("dial-in before an admin sets it: %v", d)
 	}
 	m, err := e.app.Talk.CreateMeeting(t.Context(), a.p.User, "Standup", time.Now(), nil)
 	if err != nil {
@@ -361,5 +381,81 @@ func TestTalkDialInOff(t *testing.T) {
 	}
 	if code, _ := agentAsk(t, e, "wait", lkSecret, map[string]string{"room": "hearth-dial_1_a", "identity": "sip_ab"}); code != 404 {
 		t.Fatalf("dial-in off, wait: %d", code)
+	}
+}
+
+// TestTalkDialInAdmin: Administration > Talk sets dial-in without a
+// restart. Only admins, with a fresh password; numbers and addresses
+// both or neither, checked and tidied. Set, a meeting made before shows
+// the numbers and its PIN at once, and LiveKit has the trunk; emptied,
+// the page shows nothing again, LiveKit's trunk and rule are taken away
+// and the agent's routes are gone. Each change is in the audit log.
+func TestTalkDialInAdmin(t *testing.T) {
+	lk := &sipStandIn{}
+	srv := httptest.NewServer(http.HandlerFunc(lk.serve))
+	t.Cleanup(srv.Close)
+	e := newEnv(t, func(c *config.Config) {
+		c.Talk = config.Talk{Enabled: true, SealedCopyDefault: true,
+			Calls: config.Calls{URL: "wss://calls.example.test", APIURL: srv.URL, Key: lkKey, Secret: lkSecret}}
+	})
+	admin := dialInAdmin(t, e)
+	a := newTalker(t, e, "alice")
+	m, err := e.app.Talk.CreateMeeting(t.Context(), a.p.User, "Standup", time.Now(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meet := "/api/v1/talk/meet/" + m.Token
+	if v := must(t, e.client().do("GET", meet, nil), 200).body; v["dialIn"] != nil {
+		t.Fatalf("dial-in before it is set: %v", v["dialIn"])
+	}
+
+	must(t, a.do("PUT", "/api/v1/admin/talk/dialin", dialInBody), 403)
+	for name, body := range map[string]map[string]any{
+		"not E.164":      {"numbers": []map[string]string{{"label": "US", "number": "5550100000"}}, "trunkAddresses": []string{"192.0.2.10"}},
+		"no label":       {"numbers": []map[string]string{{"label": " ", "number": "+15550100000"}}, "trunkAddresses": []string{"192.0.2.10"}},
+		"twice":          {"numbers": []map[string]string{{"label": "A", "number": "+15550100000"}, {"label": "B", "number": "+1 555 010 0000"}}, "trunkAddresses": []string{"192.0.2.10"}},
+		"no addresses":   {"numbers": []map[string]string{{"label": "US", "number": "+15550100000"}}, "trunkAddresses": []string{}},
+		"no numbers":     {"numbers": []map[string]string{}, "trunkAddresses": []string{"192.0.2.10"}},
+		"not an address": {"numbers": []map[string]string{{"label": "US", "number": "+15550100000"}}, "trunkAddresses": []string{"twilio.example"}},
+		"whole internet": {"numbers": []map[string]string{{"label": "US", "number": "+15550100000"}}, "trunkAddresses": []string{"0.0.0.0/0"}},
+	} {
+		if r := admin.do("PUT", "/api/v1/admin/talk/dialin", body); r.status != 422 {
+			t.Errorf("%s: %d %v", name, r.status, r.body)
+		}
+	}
+
+	// Set: tidied as stored, the meeting's page shows it now, LiveKit has
+	// Hearth's trunk for the numbers from the address.
+	set := must(t, admin.do("PUT", "/api/v1/admin/talk/dialin", map[string]any{
+		"numbers":        []map[string]string{{"label": " United States ", "number": "+1 555 010 0000"}},
+		"trunkAddresses": []string{"54.172.60.0/30", "54.172.60.1/30", " 192.0.2.10 "},
+	}), 200).body
+	if got, _ := json.Marshal(set); string(got) != `{"numbers":[{"label":"United States","number":"+15550100000"}],"trunkAddresses":["54.172.60.0/30","192.0.2.10/32"]}` {
+		t.Fatalf("stored: %s", got)
+	}
+	if d := must(t, admin.do("GET", "/api/v1/admin/talk/dialin", nil), 200).body; len(d["numbers"].([]any)) != 1 || d["calls"] != true {
+		t.Fatalf("read back: %v", d)
+	}
+	dial, _ := must(t, e.client().do("GET", meet, nil), 200).body["dialIn"].(map[string]any)
+	if dial == nil || !regexp.MustCompile(`^[0-9]{9}$`).MatchString(dial["pin"].(string)) {
+		t.Fatalf("the page after dial-in was set: %v", dial)
+	}
+	if st := lk.state(); !strings.Contains(st, `"numbers":["+15550100000"]`) || !strings.Contains(st, `"allowed_addresses":["54.172.60.0/30","192.0.2.10/32"]`) || !strings.Contains(st, `"rules":[{`) {
+		t.Fatalf("LiveKit after dial-in was set: %s", st)
+	}
+
+	// Emptied: off everywhere again.
+	must(t, admin.do("PUT", "/api/v1/admin/talk/dialin", map[string]any{"numbers": []any{}, "trunkAddresses": []any{}}), 200)
+	if v := must(t, e.client().do("GET", meet, nil), 200).body; v["dialIn"] != nil {
+		t.Fatalf("dial-in after it was emptied: %v", v["dialIn"])
+	}
+	if st := lk.state(); st != `{"rules":null,"trunks":null}` {
+		t.Fatalf("LiveKit after dial-in was emptied: %s", st)
+	}
+	if code, _ := agentAsk(t, e, "pin", lkSecret, map[string]string{"room": "hearth-dial_1_a", "identity": "sip_ab", "pin": dial["pin"].(string)}); code != 404 {
+		t.Fatalf("the agent after dial-in was emptied: %d", code)
+	}
+	if n := auditCount(e, "talk.dialin_set"); n != 2 {
+		t.Fatalf("audit entries: %d", n)
 	}
 }

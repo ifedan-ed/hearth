@@ -94,10 +94,6 @@ YAML
   until curl -fsS "http://127.0.0.1:$E2E_CALLS_PORT/" >/dev/null 2>&1; do sleep 0.1; done
   export CALLS_LIVEKIT_URL=ws://127.0.0.1:$E2E_CALLS_PORT CALLS_LIVEKIT_API_URL=http://127.0.0.1:$E2E_CALLS_PORT
   export CALLS_LIVEKIT_KEY=e2e-calls CALLS_LIVEKIT_SECRET=$E2E_CALLS_SECRET
-  # Phone dial-in shown on meetings' pages (talk-meetings.spec). This
-  # LiveKit has no SIP service, so the minute job that writes the trunk
-  # into it fails quietly; the dial-in proof is scripts/test-dialin.sh.
-  export CALLS_DIALIN_NUMBERS="United States=+15550100000,Nigeria=+2342012345678" CALLS_DIALIN_TRUNK_ADDRESSES=192.0.2.10
 fi
 # The real LiteLLM, when a key file for it is given: Dictate's tests
 # (e2e/dictate.spec.ts, a few seconds of speech) and search by meaning.

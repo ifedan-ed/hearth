@@ -163,7 +163,35 @@ func (s *Server) registerTalkCalls(need func() error) {
 			r, err := s.talk.DialInWait(ctx, in.Auth, in.RawBody)
 			return &talkDialInOutput{Body: r}, err
 		})
+
+	// The deployment's dial-in, set by an admin (Administration > Talk):
+	// the numbers and the telephone provider's addresses. Saved, dial-in
+	// starts (or stops) without a deploy.
+	register(s, huma.Operation{OperationID: "talk-admin-dialin", Method: http.MethodGet, Path: "/admin/talk/dialin", Tags: tags,
+		Summary: "Phone dial-in: whether calls are set up, the numbers and the provider's addresses"}, Admin,
+		func(ctx context.Context, _ *struct{}) (*talkDialInAdminOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			d, err := s.talk.DialInFor(ctx)
+			return &talkDialInAdminOutput{Body: d}, err
+		})
+	register(s, huma.Operation{OperationID: "talk-admin-set-dialin", Method: http.MethodPut, Path: "/admin/talk/dialin", Tags: tags,
+		Summary: "Set phone dial-in: the numbers and the provider's addresses, both or neither (none turns it off)"}, AdminFresh,
+		func(ctx context.Context, in *talkDialInSetInput) (*talkDialInSetOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			d, err := s.talk.SetDialIn(ctx, actor(principal(ctx)), in.Body)
+			return &talkDialInSetOutput{Body: d}, err
+		})
 }
+
+type talkDialInAdminOutput struct{ Body talk.DialInAdmin }
+
+type talkDialInSetInput struct{ Body talk.DialInSettings }
+
+type talkDialInSetOutput struct{ Body talk.DialInSettings }
 
 // talkDialInInput is the agent's request: its bytes as signed, sent as
 // LiveKit's webhooks are (application/webhook+json).

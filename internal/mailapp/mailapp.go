@@ -171,9 +171,6 @@ func (s *Service) Index() *mailsrc.Source { return s.index }
 // IMAPAvailable says whether IMAP accounts can be added.
 func (s *Service) IMAPAvailable() bool { return s.imap != nil }
 
-// LinkThreshold is the size above which files go out as share links.
-func (s *Service) LinkThreshold() int64 { return s.cfg.LinkThreshold }
-
 // User is who a request acts as: the mail app needs the id (accounts are
 // per person), the name and addresses (invitations, signatures) and the
 // Files user.

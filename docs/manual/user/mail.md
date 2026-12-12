@@ -180,6 +180,19 @@ Each attachment has Download and Save to Files. Save to Files puts a
 copy in a folder you choose in your Files, without downloading it to
 your device first.
 
+A message with several attachments also has Save all to Files under
+them. Choose a folder and select Save here: every attachment is copied
+there. Saving the same message into the same folder again does not
+make second copies.
+
+To save a sender's attachments as their mail arrives, tick Always save
+from (their address) here before you select Save here. From then on
+each message from that sender with attachments is saved into that
+folder by itself, in your own mailbox. The message itself is not
+changed: your phone and other mail apps still show the attachments.
+To stop, open Mail settings and remove the sender under Saving
+attachments.
+
 ### Keyboard shortcuts
 
 Press ? in Mail for the full list.
@@ -262,12 +275,25 @@ settings > Writing.
 - Attach from Files (the folder) adds files from your Hearth files
   without downloading them first.
 
-Files larger than the limit your administrator set are marked "Too big ·
-send as link". Hearth then sends a share link to the file instead of the
-file itself. You can also choose Send as link for a smaller file. A link
-sent this way works like any other share link ([Sharing](sharing.md)).
+Files larger than mail carries go as a Hearth share link instead of the
+file itself, by themselves: the line under the attachments says so and
+how much mail carries. The limit is the lower of the size your
+administrator set and what your mailbox's server takes, for one file
+and for all the files of a message together. You can choose Attach
+instead for a file that still fits, or Send as link for a smaller file.
+A link sent this way works like any other share link
+([Sharing](sharing.md)).
 
 > Note: The limit is 10 MB unless your administrator changed it.
+
+### Links to your files
+
+When a message links to one of your files in Hearth (its internal link,
+from the file's Sharing panel) and goes to someone on Hearth who cannot
+open that file, Send first asks Share before sending?. Share and send
+shares the file with them so they can view it, then sends; Send without
+sharing sends the message as it is. The share shows in the file's
+Sharing panel, where you can remove it.
 
 ## Sending a message later
 
@@ -370,6 +396,10 @@ Select Mail settings at the foot of Mail's navigation.
   Out of office and Rules where the server offers them, and removing a
   mailbox.
 - Writing: signatures, and the default font and size.
+- Invitations: which invitations go into your calendar by themselves.
+- Saving attachments: the senders whose attachments are saved into a
+  folder as they arrive ("Saving attachments" above), each with its
+  folder and a button to stop. Shown once you have one.
 - Notifications: Desktop notifications for new mail, also when no
   Hearth tab is open. Your browser asks for permission the first time.
   This is the same switch as Notifications in this browser in your
