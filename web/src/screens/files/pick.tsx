@@ -79,12 +79,18 @@ export function PickFiles({ title, action, accept, multiple, start = '/', onClos
   const name = (it: Item) => found.searching
     ? <span className="pick-name pick-hit"><span>{it.name}</span><span className="pick-where">{parent(it.path)}</span></span>
     : <span className="pick-name">{it.name}</span>
-  // Enter in the field takes the first file found (ticks it when several
-  // may be chosen).
+  // Enter in the field takes the first file the words in it find (ticks
+  // it when several may be chosen), even before the pause has passed:
+  // never a file from the answer to earlier words.
   const first = () => {
-    if (!found.searching || !files.length) return
-    if (multiple) sel.toggle(0)
-    else onPick([files[0]])
+    if (!found.searching) return
+    found.now().then((hits) => {
+      const f = hits[0]
+      if (!f) return
+      if (!multiple) return onPick([f])
+      seen.current.set(f.id, f)
+      sel.setMany([f.id], !sel.keys.has(f.id))
+    }, () => {})
   }
   return (
     <Dialog open wide title={title} onClose={onClose}>
