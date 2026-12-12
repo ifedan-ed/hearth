@@ -2586,6 +2586,13 @@ type TalkCall struct {
 	Joined     []int64
 }
 
+type TalkDialin struct {
+	RoomID   int64
+	Identity string
+	GuestID  int64
+	WaitRoom string
+}
+
 type TalkGeneration struct {
 	RoomID      int64
 	Gen         int32
@@ -2642,6 +2649,11 @@ type TalkMeeting struct {
 	CreatedAt time.Time
 	OpenDoor  bool
 	Invitees  []int64
+}
+
+type TalkMeetingPin struct {
+	MeetingID int64
+	Pin       string
 }
 
 type TalkMeetingWait struct {

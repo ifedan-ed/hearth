@@ -763,7 +763,35 @@ type Calls struct {
 	// webhooks. Required with the URL; the secret at least 32 characters.
 	Key    string
 	Secret string
+	// DialIn: phone numbers callers dial into meetings with (zero: no
+	// dial-in).
+	DialIn DialIn
 }
+
+// DialIn is phone dial-in to Talk's meetings (docs/plans/talk-livekit.md,
+// "Phone dial-in"): the numbers a SIP trunk from a telephone provider
+// sends to Hearth's LiveKit SIP service, and the provider's addresses,
+// the only ones whose calls that service takes.
+type DialIn struct {
+	// CALLS_DIALIN_NUMBERS: "Label=+E164" entries separated by commas
+	// (United States=+15550100000,Nigeria=+2342012345678), shown with
+	// each meeting's PIN in that order. Empty: no dial-in.
+	Numbers []DialNumber
+	// CALLS_DIALIN_TRUNK_ADDRESSES: the provider's signalling addresses
+	// (IPs or CIDRs, commas). Required with the numbers: without it
+	// anyone on the internet could call the SIP port and guess PINs for
+	// nothing.
+	TrunkAddresses []string
+}
+
+// DialNumber is one number to dial, with what it is shown as.
+type DialNumber struct {
+	Label  string `json:"label"`
+	Number string `json:"number"`
+}
+
+// On says whether dial-in is set up.
+func (d DialIn) On() bool { return len(d.Numbers) > 0 }
 
 // Enabled says whether Passwords is set up.
 func (p Passwords) Enabled() bool { return p.URL != "" }
@@ -1309,6 +1337,9 @@ func (r *reader) calls() Calls {
 		}
 	}
 	if set == 0 {
+		if r.str("CALLS_DIALIN_NUMBERS", "") != "" || r.str("CALLS_DIALIN_TRUNK_ADDRESSES", "") != "" {
+			r.fail("CALLS_DIALIN_NUMBERS: dial-in needs calls (CALLS_LIVEKIT_URL and the rest)")
+		}
 		return Calls{}
 	}
 	c := Calls{URL: strings.TrimRight(r.required("CALLS_LIVEKIT_URL"), "/"), APIURL: strings.TrimRight(r.required("CALLS_LIVEKIT_API_URL"), "/"),
@@ -1322,7 +1353,41 @@ func (r *reader) calls() Calls {
 	if len(c.Secret) < 32 {
 		r.fail("CALLS_LIVEKIT_SECRET: at least 32 characters")
 	}
+	c.DialIn = r.dialIn()
 	return c
+}
+
+// e164 is a phone number in international form: a plus and 8 to 15
+// digits.
+var e164 = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
+
+// dialIn reads phone dial-in: the numbers and the trunk's addresses
+// together or neither (with calls on; calls() reads it).
+func (r *reader) dialIn() DialIn {
+	entries, addrs := r.list("CALLS_DIALIN_NUMBERS"), r.prefixes("CALLS_DIALIN_TRUNK_ADDRESSES")
+	if len(entries) == 0 {
+		if len(addrs) > 0 {
+			r.fail("CALLS_DIALIN_TRUNK_ADDRESSES: set CALLS_DIALIN_NUMBERS too")
+		}
+		return DialIn{}
+	}
+	var d DialIn
+	for _, e := range entries {
+		label, number, ok := strings.Cut(e, "=")
+		label, number = strings.TrimSpace(label), strings.TrimSpace(number)
+		if !ok || label == "" || !e164.MatchString(number) {
+			r.fail("CALLS_DIALIN_NUMBERS: %q is not Label=+E164 (United States=+15550100000)", e)
+			continue
+		}
+		d.Numbers = append(d.Numbers, DialNumber{Label: label, Number: number})
+	}
+	if len(addrs) == 0 {
+		r.fail("CALLS_DIALIN_TRUNK_ADDRESSES: the telephone provider's signalling addresses, required with CALLS_DIALIN_NUMBERS")
+	}
+	for _, a := range addrs {
+		d.TrunkAddresses = append(d.TrunkAddresses, a.String())
+	}
+	return d
 }
 
 func (r *reader) passwords() Passwords {

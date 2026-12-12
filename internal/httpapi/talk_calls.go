@@ -141,4 +141,35 @@ func (s *Server) registerTalkCalls(need func() error) {
 			}
 			return nil, s.talk.CallHook(ctx, in.Auth, in.RawBody)
 		})
+
+	// Phone dial-in (internal/talk dialin.go): Hearth's dial-in agent
+	// sends the PIN a caller keyed in, then knocks for them while they
+	// wait. No session; signed with LiveKit's key pair as its webhooks are.
+	register(s, huma.Operation{OperationID: "talk-dialin-pin", Method: http.MethodPost, Path: "/talk/dialin/pin", Tags: tags,
+		Summary: "The dial-in agent: the PIN a phone caller keyed in"}, Public,
+		func(ctx context.Context, in *talkDialInInput) (*talkDialInOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			r, err := s.talk.DialInPin(ctx, in.Auth, in.RawBody)
+			return &talkDialInOutput{Body: r}, err
+		})
+	register(s, huma.Operation{OperationID: "talk-dialin-wait", Method: http.MethodPost, Path: "/talk/dialin/wait", Tags: tags,
+		Summary: "The dial-in agent: knock for a phone caller waiting to be let in"}, Public,
+		func(ctx context.Context, in *talkDialInInput) (*talkDialInOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			r, err := s.talk.DialInWait(ctx, in.Auth, in.RawBody)
+			return &talkDialInOutput{Body: r}, err
+		})
 }
+
+// talkDialInInput is the agent's request: its bytes as signed, sent as
+// LiveKit's webhooks are (application/webhook+json).
+type talkDialInInput struct {
+	Auth    string `header:"Authorization"`
+	RawBody []byte `contentType:"application/webhook+json"`
+}
+
+type talkDialInOutput struct{ Body talk.DialInReply }

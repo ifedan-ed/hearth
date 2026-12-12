@@ -991,6 +991,37 @@ func (q *Queries) TalkMessageByClient(ctx context.Context, arg TalkMessageByClie
 	return i, err
 }
 
+const talkMessageNotified = `-- name: TalkMessageNotified :many
+SELECT user_id FROM talk_members WHERE room_id = $1 AND user_id <> $2 AND NOT muted
+`
+
+type TalkMessageNotifiedParams struct {
+	RoomID int64
+	UserID int64
+}
+
+// Who a new message in a room is notified to: its members but the
+// sender, and not those who muted it (internal/talk messages.go).
+func (q *Queries) TalkMessageNotified(ctx context.Context, arg TalkMessageNotifiedParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, talkMessageNotified, arg.RoomID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var user_id int64
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const talkMessagesAfter = `-- name: TalkMessagesAfter :many
 SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at,
        (CASE WHEN t.root_seq IS NULL THEN 0 ELSE (
@@ -1950,59 +1981,53 @@ func (q *Queries) TalkRoomsMembers(ctx context.Context, arg TalkRoomsMembersPara
 
 const talkSend = `-- name: TalkSend :one
 WITH r AS (
-    UPDATE talk_rooms tr SET last_seq = tr.last_seq + 1, msgs = tr.msgs + ($1::smallint = 1 AND $2::bigint = 0)::int,
-        last_at = CASE WHEN $1::smallint = 1 AND $2::bigint = 0 THEN now() ELSE tr.last_at END
-    WHERE tr.id = $4 AND tr.gen = $5 AND NOT tr.rotate AND tr.standard = $6::boolean
-      AND ($7::boolean OR EXISTS (SELECT 1 FROM talk_members em WHERE em.room_id = $4 AND em.user_id = $3))
-      AND ($1::smallint <> 1 OR $2::bigint = 0 OR EXISTS (
-          SELECT 1 FROM talk_messages rt WHERE rt.room_id = $4 AND rt.seq = $2::bigint AND rt.kind = 1 AND rt.ref = 0))
-      AND ($1::smallint NOT IN (2, 3) OR EXISTS (
-          SELECT 1 FROM talk_messages own WHERE own.room_id = $4 AND own.seq = $2::bigint AND own.sender_id = $3))
-    RETURNING tr.last_seq, tr.msgs, tr.kind, tr.name
+    UPDATE talk_rooms tr SET last_seq = tr.last_seq + 1, msgs = tr.msgs + ($4::smallint = 1 AND $2::bigint = 0)::int,
+        last_at = CASE WHEN $4::smallint = 1 AND $2::bigint = 0 THEN now() ELSE tr.last_at END
+    WHERE tr.id = $1 AND tr.gen = $5 AND NOT tr.rotate AND tr.standard = $6::boolean
+      AND ($7::boolean OR EXISTS (SELECT 1 FROM talk_members em WHERE em.room_id = $1 AND em.user_id = $3))
+      AND ($4::smallint <> 1 OR $2::bigint = 0 OR EXISTS (
+          SELECT 1 FROM talk_messages rt WHERE rt.room_id = $1 AND rt.seq = $2::bigint AND rt.kind = 1 AND rt.ref = 0))
+      AND ($4::smallint NOT IN (2, 3) OR EXISTS (
+          SELECT 1 FROM talk_messages own WHERE own.room_id = $1 AND own.seq = $2::bigint AND own.sender_id = $3))
+    RETURNING tr.last_seq, tr.msgs
 ), ins AS (
     INSERT INTO talk_messages (room_id, seq, sender_id, client_id, kind, ref, gen, body, num, words)
-    SELECT $4, r.last_seq, $3, $8, $1::smallint, $2::bigint, $5, $9, r.msgs, $10::text FROM r
+    SELECT $1, r.last_seq, $3, $8, $4::smallint, $2::bigint, $5, $9, r.msgs, $10::text FROM r
     RETURNING talk_messages.seq, talk_messages.created_at, talk_messages.num
 ), rd AS (
     UPDATE talk_members rm SET read_seq = (SELECT ins.seq FROM ins), read_msgs = (SELECT ins.num FROM ins)
-    WHERE rm.room_id = $4 AND rm.user_id = $3 AND EXISTS (SELECT 1 FROM ins)
+    WHERE rm.room_id = $1 AND rm.user_id = $3 AND EXISTS (SELECT 1 FROM ins)
 ), th AS (
     INSERT INTO talk_threads AS t (room_id, root_seq, replies, last_seq, last_at)
-    SELECT $4, $2::bigint, 1, ins.seq, ins.created_at FROM ins WHERE $1::smallint = 1 AND $2::bigint > 0
+    SELECT $1, $2::bigint, 1, ins.seq, ins.created_at FROM ins WHERE $4::smallint = 1 AND $2::bigint > 0
     ON CONFLICT (room_id, root_seq) DO UPDATE SET replies = t.replies + 1, last_seq = EXCLUDED.last_seq, last_at = EXCLUDED.last_at
     RETURNING t.replies
 ), tw AS (
     INSERT INTO talk_thread_members AS w (room_id, root_seq, user_id, read_replies, notified_replies)
-    SELECT $4, $2::bigint, $3, th.replies, th.replies FROM th
+    SELECT $1, $2::bigint, $3, th.replies, th.replies FROM th
     ON CONFLICT (room_id, root_seq, user_id) DO UPDATE SET read_replies = EXCLUDED.read_replies, notified_replies = EXCLUDED.notified_replies
 ), ta AS (
     INSERT INTO talk_thread_members (room_id, root_seq, user_id)
-    SELECT $4, $2::bigint, rt.sender_id FROM th, talk_messages rt
-    WHERE rt.room_id = $4 AND rt.seq = $2::bigint AND rt.sender_id <> $3
+    SELECT $1, $2::bigint, rt.sender_id FROM th, talk_messages rt
+    WHERE rt.room_id = $1 AND rt.seq = $2::bigint AND rt.sender_id <> $3
       AND EXISTS (SELECT 1 FROM users u WHERE u.id = rt.sender_id)
     ON CONFLICT DO NOTHING
 )
-SELECT ins.seq, ins.created_at, m.members, m.notified, r.kind AS room_kind, r.name AS room_name,
-       (CASE WHEN $1::smallint = 1 AND $2::bigint = 0 THEN coalesce((
-           SELECT coalesce(nullif(u.display_name, ''), u.username) FROM users u WHERE u.id = $3 AND u.disabled_at IS NULL), '')
-        ELSE '' END)::text AS sender_name,
+SELECT ins.seq, ins.created_at, (SELECT array_agg(tm.user_id)::bigint[] FROM talk_members tm WHERE tm.room_id = $1) AS members,
        coalesce((SELECT th.replies FROM th), 0)::bigint AS replies,
        (SELECT array_agg(f.u)::bigint[] FROM (
-           SELECT x.user_id AS u FROM talk_thread_members x WHERE x.room_id = $4 AND x.root_seq = $2::bigint AND EXISTS (SELECT 1 FROM th)
+           SELECT x.user_id AS u FROM talk_thread_members x WHERE x.room_id = $1 AND x.root_seq = $2::bigint AND EXISTS (SELECT 1 FROM th)
            UNION SELECT $3::bigint WHERE EXISTS (SELECT 1 FROM th)
-           UNION SELECT rt.sender_id FROM talk_messages rt WHERE rt.room_id = $4 AND rt.seq = $2::bigint AND EXISTS (SELECT 1 FROM th)
+           UNION SELECT rt.sender_id FROM talk_messages rt WHERE rt.room_id = $1 AND rt.seq = $2::bigint AND EXISTS (SELECT 1 FROM th)
        ) f) AS following
-FROM ins, r, LATERAL (
-    SELECT array_agg(tm.user_id)::bigint[] AS members,
-           array_agg(tm.user_id) FILTER (WHERE tm.user_id <> $3 AND NOT tm.muted)::bigint[] AS notified
-    FROM talk_members tm WHERE tm.room_id = $4) m
+FROM ins
 `
 
 type TalkSendParams struct {
-	Kind     int16
+	RoomID   int64
 	Ref      int64
 	SenderID int64
-	RoomID   int64
+	Kind     int16
 	Gen      int32
 	Standard bool
 	System   bool
@@ -2012,15 +2037,11 @@ type TalkSendParams struct {
 }
 
 type TalkSendRow struct {
-	Seq        int64
-	CreatedAt  time.Time
-	Members    []int64
-	Notified   []int64
-	RoomKind   string
-	RoomName   string
-	SenderName string
-	Replies    int64
-	Following  []int64
+	Seq       int64
+	CreatedAt time.Time
+	Members   []int64
+	Replies   int64
+	Following []int64
 }
 
 // Sending: the next sequence number and the message in one statement,
@@ -2044,17 +2065,12 @@ type TalkSendRow struct {
 // system: the server writes it (a bot, the Copilot, a guest), only in a
 // Standard room (internal/talk checks), so the sender is no member; words
 // is a Standard room's message for the search (NULL otherwise).
-// Gives too what a written message's notification needs (messages.go,
-// tellMessage), so the send stays one statement: who is told (the members
-// but the sender and those who muted the chat), the room's kind and name,
-// and for a written message in the chat itself the sender's name (their
-// display name, else their user name; empty for a bot or a guest).
 func (q *Queries) TalkSend(ctx context.Context, arg TalkSendParams) (TalkSendRow, error) {
 	row := q.db.QueryRow(ctx, talkSend,
-		arg.Kind,
+		arg.RoomID,
 		arg.Ref,
 		arg.SenderID,
-		arg.RoomID,
+		arg.Kind,
 		arg.Gen,
 		arg.Standard,
 		arg.System,
@@ -2067,10 +2083,6 @@ func (q *Queries) TalkSend(ctx context.Context, arg TalkSendParams) (TalkSendRow
 		&i.Seq,
 		&i.CreatedAt,
 		&i.Members,
-		&i.Notified,
-		&i.RoomKind,
-		&i.RoomName,
-		&i.SenderName,
 		&i.Replies,
 		&i.Following,
 	)

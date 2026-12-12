@@ -963,6 +963,11 @@ not been reviewed by an outside party yet.
   (a meeting's call downloads it). In an Encrypted chat the drawing and
   the host's messages are end-to-end encrypted. The Hearth Talk apps
   show the board.
+- Phone dial-in to meetings (when a telephone number is set up,
+  CALLS_DIALIN_NUMBERS): each meeting has a nine-digit PIN, shown on its
+  page and in its event. A caller enters it, waits in the lobby as
+  "Phone ···1234" until let in, then talks in the call. Ten PIN tries
+  an hour per phone number; the full number is never shown or kept.
 - Mute: a person mutes a chat for themselves on every device (the web
   and the Hearth Talk apps); its messages and thread replies bring no
   notification, calls still ring.
@@ -4914,12 +4919,6 @@ helm install hearth deploy/kubernetes/hearth -f my-values.yaml
 - The project's own notes (the roadmap, the plans, decisions, design,
   architecture, performance and progress, in docs/) are kept in the main
   repository only
-
-## Licence
-
-Hearth is under the MIT License (LICENSE). The parts that keep their own
-licences (onenote/ MPL-2.0, pdf/ MIT OR Apache-2.0, test files, fonts,
-citation styles and models from other projects) are listed in NOTICE.
 
 ## Credits
 

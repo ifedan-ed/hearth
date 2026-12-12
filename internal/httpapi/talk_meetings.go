@@ -231,10 +231,10 @@ func (s *Server) eventMeeting(ctx context.Context, owner int64, e *pim.Event, ol
 		if err != nil {
 			return "", err
 		}
-		*e = pim.WithMeetingLink(*e, m.Token, m.Link)
+		*e = pim.WithMeetingLink(*e, m.Token, m.Link, s.talk.MeetingDialIn(ctx, m.Token))
 		return m.Token, nil
 	case e.TalkMeeting == "" && old != "" && s.talk != nil:
-		*e = pim.WithoutMeetingLink(*e, s.talk.MeetingLink(old))
+		*e = pim.WithoutMeetingLink(*e, s.talk.MeetingLink(old), s.talk.MeetingDialIn(ctx, old))
 	default:
 		e.TalkMeeting = old
 	}

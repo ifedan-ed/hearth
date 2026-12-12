@@ -22,7 +22,7 @@ export function PdfPicker({ onPick, title }: { onPick: (it: Item) => void; title
   return (
     <div className="stack sign-picker">
       <p>{title}</p>
-      <PickSearchField q={q} setQ={setQ} onEnter={() => { found.now().then((hits) => { if (hits[0]) onPick(hits[0]) }, () => {}) }} />
+      <PickSearchField q={q} setQ={setQ} onEnter={() => found.hits?.[0] && onPick(found.hits[0])} />
       {found.searching ? (
         <>
           <ErrorText error={found.error} />

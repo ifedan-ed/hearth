@@ -6,7 +6,8 @@
 // is Talk's (call/live.ts by a meeting's Way, LiveView.tsx), loaded only
 // on Join, so the page before it stays small; it has the meeting's chat
 // (call/chat.ts). The link works from when the meeting is made until it
-// ends, early arrivals included. The organiser and the Hearth people the
+// ends, early arrivals included; with dial-in on the server, it shows the
+// numbers and the PIN to join by phone too. The organiser and the Hearth people the
 // event invites come straight in and may let others in; anyone else waits
 // in the lobby, the page asking every few seconds (each ask is a knock,
 // and the one that is let in joins), unless the organiser turned on "Let
@@ -191,6 +192,7 @@ export default function Meeting({ token }: { token: string }) {
         ) : (
           <JoinAs view={view} join={join} />
         )}
+        {view.dialIn && !view.ended && <DialIn dial={view.dialIn} />}
         {view.admits && !view.ended && !inCall && <Lobby base={base} view={view} onChange={setView} />}
         {view.organising && !view.ended && <Organiser base={base} view={view} onChange={setView} />}
       </div>
@@ -264,6 +266,30 @@ function JoinAs({ view, join }: { view: View; join: (video: boolean) => Promise<
       <Button kind="primary" icon="video" onClick={() => void join(true)}>Join with video</Button>
       <Button icon="phone" onClick={() => void join(false)}>Join with audio only</Button>
     </div>
+  )
+}
+
+// DialIn is how to join by phone (internal/talk dialin.go): each number
+// to call, and the PIN to key in then #. A caller waits in the lobby like
+// a guest, named by their number's last digits.
+function DialIn({ dial }: { dial: Schemas['TalkDialIn'] }) {
+  const pin = dial.pin.replace(/(\d{3})(?=\d)/g, '$1 ')
+  return (
+    <section className="meet-dial" aria-label="Join by phone">
+      <h2>Join by phone</h2>
+      <dl>
+        {dial.numbers.map((n) => (
+          <div key={n.number}>
+            <dt>{n.label}</dt>
+            <dd><a href={`tel:${n.number},,,${dial.pin}%23`}>{n.number}</a></dd>
+          </div>
+        ))}
+        <div>
+          <dt>PIN</dt>
+          <dd className="meet-dial-pin">{pin} #</dd>
+        </div>
+      </dl>
+    </section>
   )
 }
 

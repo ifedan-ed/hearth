@@ -9,7 +9,9 @@
 // call's screen, they write to each other in the meeting's chat (the
 // unread count, the panel), and with "Let people in directly" on a late
 // guest comes straight in and finds what was said so far. The meeting is
-// in neither person's Talk list. Screenshots m0-m9.
+// in neither person's Talk list. With dial-in on (the e2e server's
+// numbers), the page shows the numbers and the PIN (m3b). Screenshots
+// m0-m9.
 import { expect, test, type Page } from '@playwright/test'
 import { api, isPhone, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 
@@ -87,6 +89,19 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
   await expect(page.getByText('Joining as Ada Organiser')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Organiser' }).getByLabel('Link works until')).not.toHaveValue('')
   await shot(page, info, 'm3-organiser-page')
+
+  if (calls) {
+    // Phone dial-in (the e2e server sets two numbers): each number, which
+    // dials and keys the PIN, and the nine-digit PIN in threes.
+    const dial = guest.getByRole('region', { name: 'Join by phone' })
+    await dial.scrollIntoViewIfNeeded()
+    const pin = (await dial.locator('.meet-dial-pin').innerText()).replace(/[^0-9]/g, '')
+    expect(pin).toMatch(/^[0-9]{9}$/)
+    await expect(dial.getByText(/^\d{3} \d{3} \d{3} #$/)).toBeVisible()
+    await expect(dial.getByRole('link', { name: '+15550100000' })).toHaveAttribute('href', `tel:+15550100000,,,${pin}%23`)
+    await expect(dial.getByRole('link', { name: '+2342012345678' })).toBeVisible()
+    await shot(guest, info, 'm3b-dial-in')
+  }
 
   if (calls) {
     // The guest waits in the lobby; the organiser sees them there and

@@ -36,6 +36,14 @@
   width: min(420px, calc(100% - 32px)); padding: 4px 16px 16px; color: var(--text);
   background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-28);
 }
+/* Join by phone: each number and the PIN, a name and its value a row. */
+.meet-dial { width: 100%; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); text-align: left; }
+.meet-dial h2 { margin: 0 0 8px; font-size: var(--font-size-400); }
+.meet-dial dl { display: flex; flex-direction: column; gap: 4px; margin: 0; }
+.meet-dial dl > div { display: flex; justify-content: space-between; gap: 12px; }
+.meet-dial dt { color: var(--muted); }
+.meet-dial dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: right; }
+.meet-dial-pin { font-weight: 600; letter-spacing: .04em; } /* raw: a PIN read digit by digit */
 /* The organiser's "Let people in directly": its words, the switch at the end. */
 .meet-door { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 /* The meeting's Chat among the call's controls, with its count. */

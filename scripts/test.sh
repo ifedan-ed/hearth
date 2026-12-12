@@ -33,6 +33,9 @@
 #                                   API's mount tests run against them:
 #                                   `x86run go-test WORKTREE --external
 #                                   ./internal/storage/... ./internal/httpapi`.
+#   scripts/test.sh --dialin        the phone dial-in proof
+#                                   (scripts/test-dialin.sh) instead:
+#                                   `the test runner go-test WORKTREE --dialin`.
 #   scripts/test.sh --detect [options]
 #                                   the whole detection corpus
 #                                   (scripts/test-pdf-detect.sh), the same
@@ -52,6 +55,11 @@ pass=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 # runner, which starts this script only, can run it: `the test runner go-test
 # WORKTREE --clients`. It starts its own services, none of those below.
 [ "${1:-}" = --clients ] && { shift; exec scripts/test-clients.sh "$@"; }
+# --dialin: the phone dial-in proof instead (scripts/test-dialin.sh: the
+# dial-in agent's module and the chain of LiveKit, its SIP service, the
+# agent and a phone, in containers), so a test machine's runner can run
+# it: `the test runner go-test WORKTREE --dialin`.
+[ "${1:-}" = --dialin ] && { shift; exec scripts/test-dialin.sh "$@"; }
 # --expand-contract --base-rev REV | --base-dir DIR: the previous release
 # on this tree's schema (scripts/test-expand-contract.sh) instead of the
 # suite, with Postgres and Valkey only: `the test runner go-test WORKTREE

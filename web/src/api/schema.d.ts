@@ -14235,6 +14235,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/dialin/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The dial-in agent: the PIN a phone caller keyed in */
+        post: operations["talk-dialin-pin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/dialin/wait": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The dial-in agent: knock for a phone caller waiting to be let in */
+        post: operations["talk-dialin-wait"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/files/{file}/room": {
         parameters: {
             query?: never;
@@ -25848,6 +25882,18 @@ export interface components {
             guests: components["schemas"]["TalkGuest"][];
             members: components["schemas"]["TalkMember"][];
         };
+        TalkDialIn: {
+            numbers: components["schemas"]["TalkDialNumber"][];
+            pin: string;
+        };
+        TalkDialInReply: {
+            join?: components["schemas"]["TalkJoining"];
+            state: string;
+        };
+        TalkDialNumber: {
+            label: string;
+            number: string;
+        };
         TalkDraftInputBody: {
             /** @description What the reply should say, if the person said */
             hint?: string;
@@ -26010,6 +26056,7 @@ export interface components {
             admits: boolean;
             call?: components["schemas"]["TalkCall"];
             calls: boolean;
+            dialIn?: components["schemas"]["TalkDialIn"];
             door: boolean;
             ended: boolean;
             /** Format: date-time */
@@ -60391,6 +60438,76 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-dialin-pin": {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkDialInReply"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-dialin-wait": {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkDialInReply"];
+                };
             };
             /** @description Error */
             default: {
