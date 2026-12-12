@@ -212,6 +212,30 @@ address with your data in it; check the address before you confirm.
 
 You can switch web search off for yourself in Settings > Copilot.
 
+## Your References and its collections
+
+The Copilot searches your References libraries, your own and your
+teams', and can save papers to them by DOI, PMID or arXiv number. It
+knows your collections too:
+
+- "Which collections do I have?" lists each library's collections, with
+  those inside them and how many references each holds.
+- "Save this DOI to my Echo collection" saves the paper into that
+  collection. A paper already in the library is put in the collection
+  instead of being added twice.
+- "Search only Echo for valve" searches one collection. Ask for its
+  subcollections as well to search the collections inside it too.
+- It can put references you found into a collection, take them out of
+  one (they stay in the library), and make a new collection, inside
+  another if you name it.
+
+Name a collection as you see it, in any case, or by its path when the
+name is not enough ("Heart/Echo", or "Cardiology/Echo" for a team's).
+When a name fits more than one collection, the Copilot asks you which
+one. It makes a new collection only when you ask for one. Saving,
+moving and making a collection each wait for your Confirm. In a team's
+library you only read, the Copilot can search but not change anything.
+
 ## Editing questions and choosing models
 
 Each question has Copy question and Edit. Each answer has Copy answer,

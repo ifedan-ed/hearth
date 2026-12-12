@@ -20,7 +20,7 @@ var pastTense = map[string]string{
 	"add": "added", "answer": "answered", "cancel": "cancelled", "chart": "charted", "update": "updated", "change": "changed", "complete": "completed",
 	"copy": "copied", "delete": "deleted", "draw": "drew", "edit": "edited", "fill": "filled", "forward": "forwarded",
 	"invite": "invited", "list": "listed", "load": "loaded", "look": "looked", "make": "made", "move": "moved",
-	"read": "read", "redraw": "redrew", "rename": "renamed", "reply": "replied", "save": "saved", "search": "searched",
+	"read": "read", "redraw": "redrew", "remove": "removed", "rename": "renamed", "reply": "replied", "save": "saved", "search": "searched",
 	"send": "sent", "share": "shared", "sort": "sorted", "tag": "tagged", "write": "wrote",
 }
 

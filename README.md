@@ -1812,7 +1812,10 @@ may use it: set up, switched on in Administration, and not for guests.
   one), open full texts from PMC, arXiv, preprint servers (medRxiv,
   bioRxiv and others through Europe PMC), a paper by DOI, PMID, PMCID or
   arXiv number, each cited with its link; papers can be saved to your
-  References after a Confirm.
+  References after a Confirm, into a collection if you name one. It
+  lists, searches within and makes References collections and puts
+  references in or out of them, asking which one when a name fits
+  several.
 - Pictures: with a model that sees pictures, the Copilot looks at a
   picture in your files when you ask about it. It edits pictures (crop,
   resize, rotate, flip, adjust light and colour, redact boxes, convert to
