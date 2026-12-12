@@ -1,7 +1,7 @@
 // A message's media, drawn: a GIF or sticker from GIPHY, a picture sealed
 // into the chat (a sticker from an uploaded pack, a comic), a sticker of a
-// pack brought in from Telegram (the server's picture, by reference) and
-// an xkcd card. Its own
+// pack brought in from Telegram (the server's picture, by reference), an
+// xkcd card and a link's preview card (made by the sender's device). Its own
 // chunk, loaded by the first message that carries any, so a chat of words
 // fetches none of it. Every box is sized from the message before its
 // picture comes, so nothing in the chat moves when it arrives.
@@ -12,7 +12,7 @@ import { call } from '../crypt'
 import { useOpenCard } from '../openctx'
 import { box } from './box'
 import { inSight } from './insight'
-import type { Card, FileRef, Gif, Pic, Rich as RichT, StickerRef } from './types'
+import type { Card, FileRef, Gif, LinkPreview, Pic, Rich as RichT, StickerRef } from './types'
 import './media.css'
 
 // The picker's sticker tiles watch for coming into sight the same way;
@@ -164,7 +164,23 @@ export function CardView({ c }: { c: Card }) {
   )
 }
 
+// LinkCardView is a link's preview under the words: the site, the title,
+// the description and the page's picture, as the sender's device read
+// them (sealed with the message in an Encrypted chat). Nothing is fetched
+// from the page; the picture is the room's sealed attachment.
+function LinkCardView({ room, v }: { room: number; v: LinkPreview }) {
+  return (
+    <a className="talk-linkcard" href={v.url} target="_blank" rel="noopener noreferrer">
+      {v.site && <span className="talk-linkcard-site">{v.site}</span>}
+      {v.title && <span className="talk-linkcard-title">{v.title}</span>}
+      {v.text && <span className="talk-linkcard-text">{v.text}</span>}
+      {v.pic && v.pic.id > 0 && <SealedPicture room={room} p={{ ...v.pic, w: v.pic.w ?? 400, h: v.pic.h ?? 220 }} alt="" max={[360, 200]} />}
+    </a>
+  )
+}
+
 export default memo(function Rich({ room, rich }: { room: number; rich: RichT }) {
+  if (rich.preview) return <LinkCardView room={room} v={rich.preview} />
   if (rich.gif) return <GifView g={rich.gif} />
   if (rich.voice) return <Suspense fallback={<span className="talk-voice loading" />}><VoicePlayer room={room} v={rich.voice} /></Suspense>
   if (rich.file) return <FileView room={room} f={rich.file} />

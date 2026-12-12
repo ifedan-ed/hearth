@@ -88,3 +88,10 @@
 .talk-details-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .talk-details-list li { display: flex; flex-direction: column; gap: 2px; }
 .talk-details-when { font-size: var(--font-size-200); color: var(--muted); }
+
+/* A link's preview card under the words (made by the sender's device). */
+.talk-linkcard { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding: 6px 10px; border-left: 3px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 8%, transparent); color: inherit; text-decoration: none; max-width: 380px; }
+.talk-linkcard-site { color: var(--accent); font-weight: 600; font-size: 0.9em; }
+.talk-linkcard-title { font-weight: 600; font-size: 0.9em; }
+.talk-linkcard-text { font-size: 0.9em; opacity: 0.85; }
+.talk-linkcard .talk-pic { margin-top: 4px; border-radius: 6px; object-fit: cover; }

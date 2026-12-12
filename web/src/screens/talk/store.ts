@@ -89,6 +89,8 @@ export type Msg = {
   title?: string
   // reply: the message this one quotes (its number, writer and words).
   reply?: { seq: number; from: string; text: string }
+  // fwd: forwarded, from whoever wrote it first (docs/talk-format.md).
+  fwd?: string
 }
 
 // Thread is what a root shows of its thread.
@@ -204,7 +206,9 @@ function toMsg(w: { seq: number; sender: number; at: string; kind: number; threa
   }
   if (p?.failed === true && m.bot) m.refused = true
   if (w.sender === 0 && p?.poll) m.poll = pollOf(p.poll)
-  if (p && (p.gif || p.pic || p.file || p.voice || p.card)) m.rich = richOf(p)
+  if (p && (p.gif || p.pic || p.file || p.voice || p.card || validPreview(p.preview))) m.rich = richOf(p)
+  // Forwarded: whose message it was where it came from.
+  if (typeof p?.fwd?.from === 'string') m.fwd = p.fwd.from
   if (w.kind === KIND_NOTICE && p?.notice) {
     m.notice = p.notice
     m.on = p.on === true
@@ -214,7 +218,11 @@ function toMsg(w: { seq: number; sender: number; at: string; kind: number; threa
 }
 
 // richOf is what of a payload is media.
-export const richOf = (p: Rich): Rich => ({ gif: p.gif, pic: p.pic, xkcd: p.xkcd, sticker: p.sticker, file: p.file, voice: p.voice, card: p.card })
+export const richOf = (p: Rich): Rich => ({ gif: p.gif, pic: p.pic, xkcd: p.xkcd, sticker: p.sticker, file: p.file, voice: p.voice, card: p.card,
+  ...(validPreview(p.preview) ? { preview: p.preview } : {}) })
+
+// A link preview is drawn only when it names an https link.
+const validPreview = (v: Rich['preview']): boolean => !!v && typeof v.url === 'string' && v.url.startsWith('https://')
 
 // Opened messages as a room takes them: the written ones to list, the
 // reactions to fold, and the range of sequence numbers they cover.
@@ -718,10 +726,10 @@ export const ready = () => startPromise ?? Promise.resolve()
 
 // send seals text into a room and sends it; it shows at once (the same
 // frame as Enter) and stays in the outbox until the server takes it.
-export async function send(id: number, text: string, extra: { bot?: string; for?: number; title?: string; reply?: Msg['reply'] } & Rich = {}, given?: string, thread = 0) {
+export async function send(id: number, text: string, extra: { bot?: string; for?: number; title?: string; reply?: Msg['reply']; fwd?: { from: string } } & Rich = {}, given?: string, thread = 0) {
   await startPromise
   const room = state.rooms.find((r) => r.id === id)
-  const rich: Rich | undefined = extra.gif || extra.pic || extra.file || extra.voice || extra.card ? richOf(extra) : undefined
+  const rich: Rich | undefined = extra.gif || extra.pic || extra.file || extra.voice || extra.card || extra.preview ? richOf(extra) : undefined
   if (!room || (!text.trim() && !rich)) return
   const at = new Date().toISOString()
   // given: the client id of a message already shown (the Copilot's
@@ -729,7 +737,8 @@ export async function send(id: number, text: string, extra: { bot?: string; for?
   const client = given ?? newClient()
   const rs = roomState(id)
   const shown: Msg = { seq: 0, sender: state.me, at, kind: 1, client, text, ok: true, pending: true, ...(extra.bot ? { bot: extra.bot } : {}), ...(rich ? { rich } : {}),
-    ...(extra.title ? { title: extra.title } : {}), ...(extra.reply ? { reply: extra.reply } : {}), ...(thread ? { ref: thread } : {}) }
+    ...(extra.title ? { title: extra.title } : {}), ...(extra.reply ? { reply: extra.reply } : {}), ...(thread ? { ref: thread } : {}),
+    ...(extra.fwd ? { fwd: extra.fwd.from } : {}) }
   if (thread) setThread(id, thread, { messages: [...threadState(id, thread).messages.filter((m) => m.client !== client), shown] })
   else setRoom(id, { messages: rs.messages.some((m) => m.client === client) ? rs.messages.map((m) => (m.client === client ? shown : m)) : [...rs.messages, shown] })
   // Shown at once above; sealed and posted after the room's sends before

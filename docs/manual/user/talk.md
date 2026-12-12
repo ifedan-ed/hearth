@@ -89,6 +89,12 @@ sent when you are back online.
   tab finds a comic by number or words. Typing `/xkcd` and a number or
   words in the message does the same.
 
+In the Hearth Talk app, the sticker button in the message field opens
+the same picker as a sheet: Stickers (a row of your packs, Recently
+used, then each pack, and a search by emoji or a word such as heart),
+GIFs and xkcd. Typing `/xkcd` and words, then Send, opens its comics.
+Animated stickers and GIFs move while they are on the screen.
+
 Everyone in a chat sees when you are typing, and whether you are Online,
 Away, or when you were last seen. You can turn each of these off in
 Settings > Talk.
@@ -173,6 +179,24 @@ sending.
 
 Text copied with its formatting from a web page or a document is pasted
 with Markdown's marks in place of the formatting.
+
+In the Hearth Talk app, select words in the message field: the menu
+that opens has Format, with Bold, Italic, Strikethrough, Monospace, Link
+and Quote. Choosing one again takes its marks off.
+
+### Link previews
+
+When a message you send in the Hearth Talk app has a link, the app
+fetches the page from your phone and shows its preview over the field:
+the site, the title, a few words and a small picture. The preview is
+sent inside the message, encrypted with it in an Encrypted chat, so the
+people you send it to fetch nothing from the page and the server never
+learns which page it was. Select the preview's close to send the message
+without it. To turn previews off, turn off Link previews in the app's
+Settings.
+
+Only `https` pages are previewed, and never an address inside your own
+network.
 
 The chat list, a reply's quote, the pinned bar and search show a
 message's words without the marks.
@@ -286,6 +310,23 @@ again. Cancel stops it.
 A voice message shows its waveform. Playback speed switches between 1x,
 1.5x and 2x.
 
+### In the Hearth Talk app
+
+On a phone or tablet, the app's microphone works like Telegram's:
+
+- Hold the microphone to record, and let go to send.
+- Slide left while holding to throw the recording away.
+- Slide up to lock the recording: it goes on without your finger. The
+  locked recording shows its time and waveform, with Discard, Pause and
+  Send.
+
+Where your phone recognises speech on the device itself, a voice message
+has Transcribe (the small button beside its length, and in its actions).
+The words appear under the message. They are worked out on your phone
+alone and kept only there: nothing is sent to anyone, and others do not
+see them. To have every voice message transcribed as it shows, turn on
+Transcribe voice notes in the app's Settings (off at first).
+
 ## Sending a message later
 
 1. Write the message.
@@ -312,6 +353,11 @@ Select Call for a voice call, or Video call, in the chat's header.
 The others' Hearth rings on whatever screen they have open, with a
 browser notification when the tab is in the background and a
 notification under the bell. They select Answer or Decline.
+
+In the Hearth Talk app you hear a ringing tone while the other side's
+phone rings, and the call says Calling. The tone stops when they answer
+or decline, when you end the call, or after 45 seconds; a call in a
+direct chat that nobody answers in that time ends with No answer.
 
 During a call you can:
 
