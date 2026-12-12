@@ -2125,11 +2125,12 @@ type SignatureMark struct {
 }
 
 type SigninSetting struct {
-	ID            bool
-	EmailCodes    bool
-	Signup        string
-	SignupDomains []string
-	UpdatedAt     time.Time
+	ID             bool
+	EmailCodes     bool
+	Signup         string
+	SignupDomains  []string
+	UpdatedAt      time.Time
+	SignupGroupIds []int64
 }
 
 type SigningCa struct {
@@ -2168,16 +2169,19 @@ type SigningSetting struct {
 }
 
 type Signup struct {
-	ID           int64
-	TokenHash    []byte
-	BrowserHash  []byte
-	Username     string
-	Email        string
-	DisplayName  string
-	PasswordHash string
-	CreatedAt    time.Time
-	ExpiresAt    time.Time
-	ConfirmedAt  *time.Time
+	ID             int64
+	TokenHash      []byte
+	BrowserHash    []byte
+	Username       string
+	Email          string
+	DisplayName    string
+	PasswordHash   string
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+	ConfirmedAt    *time.Time
+	WebauthnHandle []byte
+	Passkey        []byte
+	Plan           string
 }
 
 type Space struct {
@@ -3050,6 +3054,7 @@ type User struct {
 	EmailCodeAt       *time.Time
 	DisabledBy        *string
 	DeletedAt         *time.Time
+	Plan              string
 }
 
 type UserCopilot struct {

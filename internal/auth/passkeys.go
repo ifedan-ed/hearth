@@ -257,6 +257,15 @@ func (s *Service) FinishPasskeySignin(ctx context.Context, c Client, id string, 
 		return found, err
 	}
 	_, cred, err := s.webauthn.ValidatePasskeyLogin(handler, data, parsed)
+	if err != nil && found == nil {
+		// Perhaps the passkey of a sign-up waiting for an admin
+		// (internal/users signup.go): checked against it in full before
+		// the answer says so.
+		if waiting, ok := s.waitingPasskey(ctx, q, data, parsed); ok {
+			try.Right(ctx)
+			return Result{}, signupRefusal(waiting)
+		}
+	}
 	if err != nil || found == nil || cred.Authenticator.CloneWarning {
 		return fail()
 	}
@@ -267,6 +276,30 @@ func (s *Service) FinishPasskeySignin(ctx context.Context, c Client, id string, 
 		return Result{}, err
 	}
 	return s.signIn(ctx, c, found.row, session.SigninPasskey, nil)
+}
+
+// waitingPasskey says whether a passkey sign-in's answer is a valid one
+// of a sign-up waiting for an admin: its handle names one, and the
+// answer verifies against the passkey kept with it.
+func (s *Service) waitingPasskey(ctx context.Context, q *store.Queries, data webauthn.SessionData, parsed *protocol.ParsedCredentialAssertionData) (store.Signup, bool) {
+	if len(parsed.Response.UserHandle) == 0 {
+		return store.Signup{}, false
+	}
+	row, err := q.WaitingSignupByHandle(ctx, parsed.Response.UserHandle)
+	if err != nil {
+		return store.Signup{}, false
+	}
+	u := signupUser(row)
+	var c webauthn.Credential
+	if json.Unmarshal(row.Passkey, &c) != nil {
+		return store.Signup{}, false
+	}
+	u.creds = []webauthn.Credential{c}
+	handler := func(rawID, userHandle []byte) (webauthn.User, error) { return u, nil }
+	if _, _, err := s.webauthn.ValidatePasskeyLogin(handler, data, parsed); err != nil {
+		return store.Signup{}, false
+	}
+	return row, true
 }
 
 // ListPasskeys lists a person's passkeys.

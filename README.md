@@ -133,9 +133,17 @@ How it fits together:
   signs in. The page answers the same for every name.
 - Creating an account from the sign-in page, when the admins allow it
   (Administration, Sign-in: Off by default, Open, or Needs approval, for
-  any address or only the domains named): name, username, email and
-  password, then a link mailed to the address; with Needs approval the
-  admins are notified and approve or decline in Administration, Users.
+  any address or only the domains named, joining the default groups
+  chosen): name, username, email and a password or a passkey, then a
+  link mailed to the address (a passkey is made where the link is
+  opened); with Needs approval the admins are notified under the bell,
+  on their phones and by mail, and approve or decline in
+  Administration, Users. Someone still waiting is told so when they sign
+  in with their password or passkey.
+- A sign-up hook for servers that charge for accounts: a Go interface
+  (internal/signup, BeforeCreate and AfterApprove) and a plan on each
+  account, registered from a file in the server's own build; none by
+  default (docs/signup-hooks.md).
 - Admin: create, disable, enable and delete users (deleting removes their
   files, versions, previews, trash, shares and sessions too), reset
   passwords and two-factor, make admins, groups, the audit log.

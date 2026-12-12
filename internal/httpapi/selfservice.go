@@ -92,7 +92,8 @@ type signupInput struct {
 		Username    string `json:"username" minLength:"1" maxLength:"64"`
 		Email       string `json:"email" maxLength:"254"`
 		DisplayName string `json:"displayName,omitempty" maxLength:"128"`
-		Password    string `json:"password" maxLength:"1024"`
+		Password    string `json:"password,omitempty" maxLength:"1024"`
+		Passkey     bool   `json:"passkey,omitempty" doc:"A passkey instead of a password: made when the mailed link is opened"`
 	}
 }
 
@@ -107,6 +108,14 @@ type signupConfirmInput struct {
 		Token    string `json:"token" maxLength:"64"`
 		Browser  string `json:"browser,omitempty" maxLength:"64"`
 		Password string `json:"password,omitempty" maxLength:"1024"`
+	}
+}
+
+// signupPasskeyFinishInput is the passkey made at a sign-up's link.
+type signupPasskeyFinishInput struct {
+	Body struct {
+		Token      string         `json:"token" maxLength:"64"`
+		Credential map[string]any `json:"credential"`
 	}
 }
 
@@ -178,8 +187,8 @@ func (s *Server) registerSelfService() {
 				return nil, err
 			}
 			b := in.Body
-			browser, err := s.users.StartSignup(ctx, users.NewSignup{Username: b.Username, Email: b.Email, DisplayName: b.DisplayName, Password: b.Password},
-				s.auth.MailAllowed)
+			browser, err := s.users.StartSignup(ctx, users.NewSignup{Username: b.Username, Email: b.Email, DisplayName: b.DisplayName, Password: b.Password,
+				Passkey: b.Passkey}, s.auth.MailAllowed)
 			if err != nil {
 				return nil, err
 			}
@@ -190,36 +199,42 @@ func (s *Server) registerSelfService() {
 
 	register(s, huma.Operation{OperationID: "signup-confirm", Method: http.MethodPost, Path: "/auth/signup/confirm", Tags: tags,
 		Summary: "Confirm the address of an account asked for", Description: "With the token the asking browser kept, or the password chosen (401 password_required asks for it). " +
+			"A sign-up that chose a passkey answers 401 passkey_required: its passkey is made with signup-passkey-begin and -finish. " +
 			"Signs in, or answers waiting where an admin approves each account."}, Public,
 		func(ctx context.Context, in *signupConfirmInput) (*signupConfirmOutput, error) {
-			var u users.User
-			var waiting bool
-			c := clientOf(ctx)
-			err := s.auth.SignupLink(ctx, c, in.Body.Token, func() (users.SignupStep, error) {
-				var step users.SignupStep
-				var err error
-				u, waiting, step, err = s.users.ConfirmSignup(ctx, users.ConfirmSignup{Token: in.Body.Token, Browser: in.Body.Browser, Password: in.Body.Password})
-				return step, err
+			return s.confirmSignup(ctx, in.Body.Token, users.ConfirmSignup{Token: in.Body.Token, Browser: in.Body.Browser, Password: in.Body.Password}, nil)
+		})
+
+	register(s, huma.Operation{OperationID: "signup-passkey-begin", Method: http.MethodPost, Path: "/auth/signup/passkey/begin", Tags: tags,
+		Summary: "Start making the passkey of a sign-up that chose one", Description: "With the mailed link's token; every link that cannot be used answers the same 404."}, Public,
+		func(ctx context.Context, in *tokenInput) (*optionsOutput, error) {
+			var opts any
+			err := s.auth.SignupLink(ctx, clientOf(ctx), in.Body.Token, func() (users.SignupStep, error) {
+				row, step, err := s.users.PasskeySignup(ctx, in.Body.Token)
+				if err != nil || step != users.SignupDone {
+					return step, err
+				}
+				opts, err = s.auth.BeginSignupPasskey(ctx, in.Body.Token, row)
+				return users.SignupDone, err
 			})
 			if err != nil {
 				return nil, err
 			}
-			out := &signupConfirmOutput{}
-			if waiting {
-				out.Body.Waiting = true
-				return out, nil
-			}
-			res, err := s.auth.SignInInvited(ctx, c, u.ID)
-			countSignin("signup", err)
-			if err != nil {
-				return nil, err
-			}
-			signed, err := s.signedIn(ctx, res)
-			if err != nil {
-				return nil, err
-			}
-			out.SetCookie, out.Body.Boot = signed.SetCookie, &signed.Body
-			return out, nil
+			return &optionsOutput{Body: opts}, nil
+		})
+
+	register(s, huma.Operation{OperationID: "signup-passkey-finish", Method: http.MethodPost, Path: "/auth/signup/passkey/finish", Tags: tags,
+		Summary: "The sign-up's new passkey: confirms the address", Description: "Makes the account with the passkey and signs in, or answers waiting where an admin approves each account."}, Public,
+		func(ctx context.Context, in *signupPasskeyFinishInput) (*signupConfirmOutput, error) {
+			token := in.Body.Token
+			return s.confirmSignup(ctx, token, users.ConfirmSignup{Token: token}, func() ([]byte, users.SignupStep, error) {
+				row, step, err := s.users.PasskeySignup(ctx, token)
+				if err != nil || step != users.SignupDone {
+					return nil, step, err
+				}
+				cred, err := s.auth.FinishSignupPasskey(ctx, token, row, raw(in.Body.Credential))
+				return cred, users.SignupDone, err
+			})
 		})
 
 	admin := []string{"Administration"}
@@ -285,4 +300,46 @@ func (s *Server) registerSelfService() {
 		func(ctx context.Context, in *idPath) (*empty, error) {
 			return &empty{}, s.users.DeclineSignup(ctx, actor(principal(ctx)), in.ID)
 		})
+}
+
+// confirmSignup judges a sign-up's link (counted by SignupLink) and,
+// when it is right, signs in the account it made or answers waiting.
+// passkey, for a sign-up that chose one, makes its passkey first.
+func (s *Server) confirmSignup(ctx context.Context, token string, in users.ConfirmSignup,
+	passkey func() ([]byte, users.SignupStep, error)) (*signupConfirmOutput, error) {
+	var u users.User
+	var waiting bool
+	c := clientOf(ctx)
+	err := s.auth.SignupLink(ctx, c, token, func() (users.SignupStep, error) {
+		if passkey != nil {
+			cred, step, err := passkey()
+			if err != nil || step != users.SignupDone {
+				return step, err
+			}
+			in.Passkey = cred
+		}
+		var step users.SignupStep
+		var err error
+		u, waiting, step, err = s.users.ConfirmSignup(ctx, in)
+		return step, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := &signupConfirmOutput{}
+	if waiting {
+		out.Body.Waiting = true
+		return out, nil
+	}
+	res, err := s.auth.SignInSignedUp(ctx, c, u.ID, in.Passkey != nil)
+	countSignin("signup", err)
+	if err != nil {
+		return nil, err
+	}
+	signed, err := s.signedIn(ctx, res)
+	if err != nil {
+		return nil, err
+	}
+	out.SetCookie, out.Body.Boot = signed.SetCookie, &signed.Body
+	return out, nil
 }

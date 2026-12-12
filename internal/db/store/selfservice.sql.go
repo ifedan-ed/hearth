@@ -23,7 +23,7 @@ func (q *Queries) ClaimPasswordReset(ctx context.Context, tokenHash []byte) (int
 }
 
 const claimSignup = `-- name: ClaimSignup :one
-DELETE FROM signups WHERE token_hash = $1 AND confirmed_at IS NULL AND expires_at > now() RETURNING id, token_hash, browser_hash, username, email, display_name, password_hash, created_at, expires_at, confirmed_at
+DELETE FROM signups WHERE token_hash = $1 AND confirmed_at IS NULL AND expires_at > now() RETURNING id, token_hash, browser_hash, username, email, display_name, password_hash, created_at, expires_at, confirmed_at, webauthn_handle, passkey, plan
 `
 
 // The link used where accounts are open: the row goes, the account is
@@ -42,25 +42,30 @@ func (q *Queries) ClaimSignup(ctx context.Context, tokenHash []byte) (Signup, er
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.ConfirmedAt,
+		&i.WebauthnHandle,
+		&i.Passkey,
+		&i.Plan,
 	)
 	return i, err
 }
 
 const confirmSignup = `-- name: ConfirmSignup :one
-UPDATE signups SET confirmed_at = now(), expires_at = $2
+UPDATE signups SET confirmed_at = now(), expires_at = $2, passkey = $3
 WHERE token_hash = $1 AND confirmed_at IS NULL AND expires_at > now()
-RETURNING id, token_hash, browser_hash, username, email, display_name, password_hash, created_at, expires_at, confirmed_at
+RETURNING id, token_hash, browser_hash, username, email, display_name, password_hash, created_at, expires_at, confirmed_at, webauthn_handle, passkey, plan
 `
 
 type ConfirmSignupParams struct {
 	TokenHash []byte
 	ExpiresAt time.Time
+	Passkey   []byte
 }
 
 // The link used where an admin approves each account: the row stays,
-// confirmed, until then.
+// confirmed, until then, with the passkey made at the link when the
+// sign-up chose one (NULL for a password).
 func (q *Queries) ConfirmSignup(ctx context.Context, arg ConfirmSignupParams) (Signup, error) {
-	row := q.db.QueryRow(ctx, confirmSignup, arg.TokenHash, arg.ExpiresAt)
+	row := q.db.QueryRow(ctx, confirmSignup, arg.TokenHash, arg.ExpiresAt, arg.Passkey)
 	var i Signup
 	err := row.Scan(
 		&i.ID,
@@ -73,6 +78,9 @@ func (q *Queries) ConfirmSignup(ctx context.Context, arg ConfirmSignupParams) (S
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.ConfirmedAt,
+		&i.WebauthnHandle,
+		&i.Passkey,
+		&i.Plan,
 	)
 	return i, err
 }
@@ -121,7 +129,7 @@ func (q *Queries) DropPasswordResets(ctx context.Context, userID int64) error {
 }
 
 const passwordResetAccount = `-- name: PasswordResetAccount :one
-SELECT u.id, u.username, u.email, u.display_name, u.password_hash, u.kind, u.is_admin, u.disabled_at, u.webauthn_handle, u.totp_secret_enc, u.totp_pending_enc, u.totp_enabled_at, u.totp_last_step, u.password_changed_at, u.last_login_at, u.created_by, u.created_at, u.updated_at, u.quota_bytes, u.timezone, u.email_code_at, u.disabled_by, u.deleted_at FROM password_resets r JOIN users u ON u.id = r.user_id
+SELECT u.id, u.username, u.email, u.display_name, u.password_hash, u.kind, u.is_admin, u.disabled_at, u.webauthn_handle, u.totp_secret_enc, u.totp_pending_enc, u.totp_enabled_at, u.totp_last_step, u.password_changed_at, u.last_login_at, u.created_by, u.created_at, u.updated_at, u.quota_bytes, u.timezone, u.email_code_at, u.disabled_by, u.deleted_at, u.plan FROM password_resets r JOIN users u ON u.id = r.user_id
 WHERE r.token_hash = $1 AND r.expires_at > now() AND u.disabled_at IS NULL AND u.kind = 'user'
 `
 
@@ -153,27 +161,31 @@ func (q *Queries) PasswordResetAccount(ctx context.Context, tokenHash []byte) (U
 		&i.EmailCodeAt,
 		&i.DisabledBy,
 		&i.DeletedAt,
+		&i.Plan,
 	)
 	return i, err
 }
 
 const putSignup = `-- name: PutSignup :execrows
-INSERT INTO signups (token_hash, browser_hash, username, email, display_name, password_hash, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO signups (token_hash, browser_hash, username, email, display_name, password_hash, expires_at, webauthn_handle, plan)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 ON CONFLICT (email) DO UPDATE SET token_hash = excluded.token_hash, browser_hash = excluded.browser_hash,
     username = excluded.username, display_name = excluded.display_name, password_hash = excluded.password_hash,
-    created_at = now(), expires_at = excluded.expires_at
+    created_at = now(), expires_at = excluded.expires_at, webauthn_handle = excluded.webauthn_handle,
+    plan = excluded.plan, passkey = NULL
 WHERE signups.confirmed_at IS NULL
 `
 
 type PutSignupParams struct {
-	TokenHash    []byte
-	BrowserHash  []byte
-	Username     string
-	Email        string
-	DisplayName  string
-	PasswordHash string
-	ExpiresAt    time.Time
+	TokenHash      []byte
+	BrowserHash    []byte
+	Username       string
+	Email          string
+	DisplayName    string
+	PasswordHash   string
+	ExpiresAt      time.Time
+	WebauthnHandle []byte
+	Plan           string
 }
 
 // A sign-up waiting for its address: asking again for the same address
@@ -187,6 +199,8 @@ func (q *Queries) PutSignup(ctx context.Context, arg PutSignupParams) (int64, er
 		arg.DisplayName,
 		arg.PasswordHash,
 		arg.ExpiresAt,
+		arg.WebauthnHandle,
+		arg.Plan,
 	)
 	if err != nil {
 		return 0, err
@@ -195,21 +209,27 @@ func (q *Queries) PutSignup(ctx context.Context, arg PutSignupParams) (int64, er
 }
 
 const saveSigninSettings = `-- name: SaveSigninSettings :one
-INSERT INTO signin_settings (id, email_codes, signup, signup_domains, updated_at)
-VALUES (true, $1, $2, $3, now())
+INSERT INTO signin_settings (id, email_codes, signup, signup_domains, signup_group_ids, updated_at)
+VALUES (true, $1, $2, $3, $4, now())
 ON CONFLICT (id) DO UPDATE SET email_codes = excluded.email_codes, signup = excluded.signup,
-    signup_domains = excluded.signup_domains, updated_at = now()
-RETURNING id, email_codes, signup, signup_domains, updated_at
+    signup_domains = excluded.signup_domains, signup_group_ids = excluded.signup_group_ids, updated_at = now()
+RETURNING id, email_codes, signup, signup_domains, updated_at, signup_group_ids
 `
 
 type SaveSigninSettingsParams struct {
-	EmailCodes    bool
-	Signup        string
-	SignupDomains []string
+	EmailCodes     bool
+	Signup         string
+	SignupDomains  []string
+	SignupGroupIds []int64
 }
 
 func (q *Queries) SaveSigninSettings(ctx context.Context, arg SaveSigninSettingsParams) (SigninSetting, error) {
-	row := q.db.QueryRow(ctx, saveSigninSettings, arg.EmailCodes, arg.Signup, arg.SignupDomains)
+	row := q.db.QueryRow(ctx, saveSigninSettings,
+		arg.EmailCodes,
+		arg.Signup,
+		arg.SignupDomains,
+		arg.SignupGroupIds,
+	)
 	var i SigninSetting
 	err := row.Scan(
 		&i.ID,
@@ -217,13 +237,14 @@ func (q *Queries) SaveSigninSettings(ctx context.Context, arg SaveSigninSettings
 		&i.Signup,
 		&i.SignupDomains,
 		&i.UpdatedAt,
+		&i.SignupGroupIds,
 	)
 	return i, err
 }
 
 const signinSettings = `-- name: SigninSettings :many
 
-SELECT id, email_codes, signup, signup_domains, updated_at FROM signin_settings
+SELECT id, email_codes, signup, signup_domains, updated_at, signup_group_ids FROM signin_settings
 `
 
 // Self-service sign-in: the settings, reset links and accounts people
@@ -244,6 +265,7 @@ func (q *Queries) SigninSettings(ctx context.Context) ([]SigninSetting, error) {
 			&i.Signup,
 			&i.SignupDomains,
 			&i.UpdatedAt,
+			&i.SignupGroupIds,
 		); err != nil {
 			return nil, err
 		}
@@ -256,7 +278,7 @@ func (q *Queries) SigninSettings(ctx context.Context) ([]SigninSetting, error) {
 }
 
 const signupByToken = `-- name: SignupByToken :one
-SELECT id, token_hash, browser_hash, username, email, display_name, password_hash, created_at, expires_at, confirmed_at FROM signups WHERE token_hash = $1 AND confirmed_at IS NULL AND expires_at > now()
+SELECT id, token_hash, browser_hash, username, email, display_name, password_hash, created_at, expires_at, confirmed_at, webauthn_handle, passkey, plan FROM signups WHERE token_hash = $1 AND confirmed_at IS NULL AND expires_at > now()
 `
 
 func (q *Queries) SignupByToken(ctx context.Context, tokenHash []byte) (Signup, error) {
@@ -273,12 +295,59 @@ func (q *Queries) SignupByToken(ctx context.Context, tokenHash []byte) (Signup, 
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.ConfirmedAt,
+		&i.WebauthnHandle,
+		&i.Passkey,
+		&i.Plan,
 	)
 	return i, err
 }
 
+const signupsByLogin = `-- name: SignupsByLogin :many
+SELECT id, token_hash, browser_hash, username, email, display_name, password_hash, created_at, expires_at, confirmed_at, webauthn_handle, passkey, plan FROM signups
+WHERE (lower(username) = lower($1) OR email = lower($1)) AND expires_at > now()
+ORDER BY confirmed_at IS NULL, created_at DESC
+LIMIT 5
+`
+
+// The sign-ups a sign-in's name may be (internal/auth signin.go): one
+// not yet confirmed, or one waiting for an admin, by username or
+// address. Asked only when the name is no account's.
+func (q *Queries) SignupsByLogin(ctx context.Context, login string) ([]Signup, error) {
+	rows, err := q.db.Query(ctx, signupsByLogin, login)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Signup{}
+	for rows.Next() {
+		var i Signup
+		if err := rows.Scan(
+			&i.ID,
+			&i.TokenHash,
+			&i.BrowserHash,
+			&i.Username,
+			&i.Email,
+			&i.DisplayName,
+			&i.PasswordHash,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.ConfirmedAt,
+			&i.WebauthnHandle,
+			&i.Passkey,
+			&i.Plan,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const takeWaitingSignup = `-- name: TakeWaitingSignup :one
-DELETE FROM signups WHERE id = $1 AND confirmed_at IS NOT NULL RETURNING id, token_hash, browser_hash, username, email, display_name, password_hash, created_at, expires_at, confirmed_at
+DELETE FROM signups WHERE id = $1 AND confirmed_at IS NOT NULL RETURNING id, token_hash, browser_hash, username, email, display_name, password_hash, created_at, expires_at, confirmed_at, webauthn_handle, passkey, plan
 `
 
 // An admin's answer: approved or declined, the row goes.
@@ -296,12 +365,42 @@ func (q *Queries) TakeWaitingSignup(ctx context.Context, id int64) (Signup, erro
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.ConfirmedAt,
+		&i.WebauthnHandle,
+		&i.Passkey,
+		&i.Plan,
+	)
+	return i, err
+}
+
+const waitingSignupByHandle = `-- name: WaitingSignupByHandle :one
+SELECT id, token_hash, browser_hash, username, email, display_name, password_hash, created_at, expires_at, confirmed_at, webauthn_handle, passkey, plan FROM signups
+WHERE webauthn_handle = $1 AND passkey IS NOT NULL AND confirmed_at IS NOT NULL AND expires_at > now()
+`
+
+// A sign-up waiting for an admin whose passkey a sign-in answered with.
+func (q *Queries) WaitingSignupByHandle(ctx context.Context, webauthnHandle []byte) (Signup, error) {
+	row := q.db.QueryRow(ctx, waitingSignupByHandle, webauthnHandle)
+	var i Signup
+	err := row.Scan(
+		&i.ID,
+		&i.TokenHash,
+		&i.BrowserHash,
+		&i.Username,
+		&i.Email,
+		&i.DisplayName,
+		&i.PasswordHash,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.ConfirmedAt,
+		&i.WebauthnHandle,
+		&i.Passkey,
+		&i.Plan,
 	)
 	return i, err
 }
 
 const waitingSignups = `-- name: WaitingSignups :many
-SELECT id, token_hash, browser_hash, username, email, display_name, password_hash, created_at, expires_at, confirmed_at FROM signups WHERE confirmed_at IS NOT NULL AND expires_at > now() ORDER BY confirmed_at
+SELECT id, token_hash, browser_hash, username, email, display_name, password_hash, created_at, expires_at, confirmed_at, webauthn_handle, passkey, plan FROM signups WHERE confirmed_at IS NOT NULL AND expires_at > now() ORDER BY confirmed_at
 `
 
 func (q *Queries) WaitingSignups(ctx context.Context) ([]Signup, error) {
@@ -324,6 +423,9 @@ func (q *Queries) WaitingSignups(ctx context.Context) ([]Signup, error) {
 			&i.CreatedAt,
 			&i.ExpiresAt,
 			&i.ConfirmedAt,
+			&i.WebauthnHandle,
+			&i.Passkey,
+			&i.Plan,
 		); err != nil {
 			return nil, err
 		}
