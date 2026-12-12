@@ -39,14 +39,14 @@ func viewer(p *Principal) index.Viewer {
 }
 
 type indexSearchInput struct {
-	Q       string `query:"q" minLength:"1" maxLength:"500"`
-	Kind    string `query:"kind" enum:"file,note,mail,event,task,contact,page,row," doc:"Only one kind of thing"`
-	Without string `query:"without" enum:"file,note,mail,event,task,contact,page,row," doc:"Every kind but this one (the header leaves mail to its own Mail results)"`
-	Folder  string `query:"folder" maxLength:"4000" doc:"Only inside this folder of yours"`
-	Limit   int    `query:"limit" minimum:"1" maximum:"50" default:"10"`
-	Match   string `query:"match" enum:"both,words,meaning," doc:"Which finders: both (default), words only, meaning only"`
-	Paged   bool   `query:"paged" doc:"Paged through (the search's group view): every page ranks the same, deeper lists"`
-	Cursor  string `query:"cursor" maxLength:"200" doc:"The next page of a paged search: the answer's next, as it was"`
+	Q       string   `query:"q" minLength:"1" maxLength:"500"`
+	Kind    string   `query:"kind" enum:"file,note,mail,event,task,contact,page,row," doc:"Only one kind of thing"`
+	Without []string `query:"without" maxItems:"8" enum:"file,note,mail,event,task,contact,page,row" doc:"Every kind but these, comma-separated (the header's In contents leaves mail, events and contacts to their own groups)"`
+	Folder  string   `query:"folder" maxLength:"4000" doc:"Only inside this folder of yours"`
+	Limit   int      `query:"limit" minimum:"1" maximum:"50" default:"10"`
+	Match   string   `query:"match" enum:"both,words,meaning," doc:"Which finders: both (default), words only, meaning only"`
+	Paged   bool     `query:"paged" doc:"Paged through (the search's group view): every page ranks the same, deeper lists"`
+	Cursor  string   `query:"cursor" maxLength:"200" doc:"The next page of a paged search: the answer's next, as it was"`
 }
 
 // indexSearchPage is a page of hits; next asks for the page after it.
@@ -92,8 +92,8 @@ func (s *Server) registerIndex() {
 			q := index.Query{Text: in.Q, Folder: in.Folder, Limit: in.Limit, Match: in.Match, Offset: at, Paged: in.Paged || in.Cursor != ""}
 			if in.Kind != "" {
 				q.Kinds = []string{in.Kind}
-			} else if in.Without != "" {
-				q.Kinds = slices.DeleteFunc(s.content.Kinds(), func(k string) bool { return k == in.Without })
+			} else if len(in.Without) > 0 {
+				q.Kinds = slices.DeleteFunc(s.content.Kinds(), func(k string) bool { return slices.Contains(in.Without, k) })
 			}
 			start := time.Now()
 			res, err := s.content.Search(ctx, viewer(principal(ctx)), q)

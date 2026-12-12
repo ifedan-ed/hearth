@@ -1518,10 +1518,12 @@ of it; each result says what it is and opens in its own app.
 
 - The header's search lists matches "In contents" beside names, with the
   matched words marked in the passage; a PDF opens at the passage's page.
+  Events have their own group (under their day and calendar), and People
+  lists the directory's teams and people, then one's contacts.
   The header matches the words typed; the Copilot searches by words and
   meaning.
 - The search page (/search) shows one group of results at a time (Files,
-  Mail, In contents, Notes, Deck, References, Teams and people, Spaces,
+  Mail, Events, In contents, People, Notes, Deck, References, Spaces,
   Passwords, Settings) with Load more, reached from each group's Show
   all in the header's search box. The term and the group are in the
   address, so back, forward and reloading keep them. Every group pages

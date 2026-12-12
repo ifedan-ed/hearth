@@ -41839,8 +41839,8 @@ export interface operations {
                 q?: string;
                 /** @description Only one kind of thing */
                 kind?: "file" | "note" | "mail" | "event" | "task" | "contact" | "page" | "row" | "";
-                /** @description Every kind but this one (the header leaves mail to its own Mail results) */
-                without?: "file" | "note" | "mail" | "event" | "task" | "contact" | "page" | "row" | "";
+                /** @description Every kind but these, comma-separated (the header's In contents leaves mail, events and contacts to their own groups) */
+                without?: ("file" | "note" | "mail" | "event" | "task" | "contact" | "page" | "row")[];
                 /** @description Only inside this folder of yours */
                 folder?: string;
                 limit?: number;

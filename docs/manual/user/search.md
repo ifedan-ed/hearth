@@ -10,7 +10,7 @@ finds only what you are allowed to see at that moment.
 1. Click Search in the header, or press `/` from anywhere. On a phone,
    tap the magnifying glass.
 2. Start typing. Results appear as you type, grouped by what they are:
-   Mail, Files, In contents, Notes, Teams and people, Deck, References,
+   Mail, Files, Events, In contents, People, Notes, Deck, References,
    Spaces, Passwords and Settings.
 3. Use the arrow keys and Enter, or click a result, to open it in its
    app.
@@ -47,7 +47,11 @@ import.
 
 Calendar events, tasks and contacts are found by their words too: an
 event by its title, place, description or attendees, a contact by name,
-organisation, address, phone number or note.
+organisation, address, phone number or note. Events have their own
+group, each under its day and calendar, and open on that day in
+Calendar. People lists teams and people of your organisation first,
+then your contacts, each under its address book. Tasks are under In
+contents.
 
 ## What is searched
 
