@@ -4915,6 +4915,12 @@ helm install hearth deploy/kubernetes/hearth -f my-values.yaml
   architecture, performance and progress, in docs/) are kept in the main
   repository only
 
+## Licence
+
+Hearth is under the MIT License (LICENSE). The parts that keep their own
+licences (onenote/ MPL-2.0, pdf/ MIT OR Apache-2.0, test files, fonts,
+citation styles and models from other projects) are listed in NOTICE.
+
 ## Credits
 
 - The reader's Look up shows definitions and examples from
