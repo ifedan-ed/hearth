@@ -222,8 +222,8 @@ server stores it (a one-way hash, never the password itself), and keeps
 it as one of the member's Mail app passwords, named Mail. It opens that
 mailbox only, and goes with the mailbox when you move it to another
 person. Their mail programs go on signing in with the password they
-have, also after the domain is switched to Hearth checking mail
-passwords. The same happens when you assign a mailbox to a person. The member sees it
+have, while Hearth Mail checks every sign-in with Hearth. The same
+happens when you assign a mailbox to a person. The member sees it
 in Settings, App passwords, and can revoke it like any other; a revoked
 one is not brought back.
 
@@ -245,8 +245,9 @@ whose password was not kept is asked about again each time.
 | Refused | The mail server would not answer for the mailbox (it no longer carries this member's mark) |
 
 Members listed here make a Mail app password in Settings, App passwords,
-and put it into their mail programs. Switch a domain to Hearth checking
-only when no member of it is listed and nothing waits.
+and put it into their mail programs: Hearth Mail takes only Hearth app
+passwords, so the old password of a mailbox listed here no longer
+works.
 
 ### Giving a person several mailboxes
 
@@ -286,16 +287,12 @@ and the password it had on the mail server goes with it.
 To leave a mailbox without a Hearth account, choose None and select
 Unassign. It stays on the mail server with its mail.
 
-> Warning: On a domain where the mail server takes Hearth app passwords
-> only, nobody can sign in to a mailbox that has no Hearth account,
-> until you assign it again.
+> Warning: Nobody can sign in to a mailbox that has no Hearth account,
+> until you assign it again: Hearth Mail takes only Hearth app
+> passwords.
 
 When you make a mailbox (New mailbox), Hearth account assigns it in the
 same step.
-
-Assigning and moving work the same whether or not the mail server takes
-Hearth app passwords only for the domain: that switch never has to be
-turned off for them.
 
 To bring several mailboxes together under one person from the server,
 for example mailboxes that each had an account of their own, run:
@@ -345,11 +342,9 @@ on the web) adds each person's Hearth Mail mailboxes to the iPhone's Mail
 app as Exchange accounts, besides contacts and calendars. Every mailbox
 the person has in Mail that lives on Hearth Mail and signs in with a
 password is offered and ticked, the mailboxes they own first; a profile
-carries at most 20. On a domain where Hearth Mail has Hearth App
-Passwords Only on, every mailbox the person owns is offered and signs in
-with the profile's own Hearth password, and a mailbox they do not own is
-not offered (assign it to them instead); elsewhere each mailbox gets an
-app password of its own on the mail server. Revoking the profile's
+carries at most 20. Every mailbox the person owns is offered and signs
+in with the profile's own Hearth password, and a mailbox they do not own
+is not offered (assign it to them instead). Revoking the profile's
 Hearth app password ends all of them.
 
 This is on by default. To switch it off, turn off Mail in phone profiles
@@ -403,8 +398,8 @@ With Hearth Mail connected, Administration > Mailboxes has the tabs
 Domains, Mailboxes, Groups and Lists beside Members. Everything there
 is read from and written to the mail server as you work: Hearth keeps no
 copy of it. The mail server's other settings (spam filtering, TLS, the
-queue, relays) stay in its own console, which opens from Server console
-at the foot of Domains.
+queue, relays) are not in Hearth; see [The mail server's other
+settings](#the-mail-servers-other-settings).
 
 > Note: Hearth looks after the mailboxes it relies on. A member's
 > mailbox, and one kept after a member was deleted, are marked with the
@@ -551,21 +546,11 @@ people send:
 
 The new limits apply at once. A field left Unavailable is not changed.
 
-### Opening the mail server's own console
+### The mail server's other settings
 
-1. Open the Domains tab.
-2. Select Server console at its foot. If you last confirmed your password
-   a while ago, Hearth asks for it first.
-
-The console opens signed in as the mail server's administrator: there is
-no second sign-in. It is open only to Hearth's admins, and closes when
-you sign out of Hearth.
-
-The button shows when the console is set up to open through Hearth: the
-three `MAIL_CONSOLE_*` settings in
-[Configuration](configuration.md#mail_console_url), the mail server's own
-settings, and the console's site in the reverse proxy. The README's
-"Hearth Mail's admin console" lists the steps.
+Hearth Mail has no admin console. Its other settings (spam filtering,
+TLS, the queue, relays) are changed through its management API with the
+administrator API key, as Hearth Mail's own documentation describes.
 
 ## Limiting the mailboxes people add
 

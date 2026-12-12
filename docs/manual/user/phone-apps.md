@@ -16,6 +16,7 @@ You can use Hearth on a phone or tablet in three ways:
 | --- | --- |
 | Hearth for iPhone and iPad (iOS 26 or later) | Available from your administrator, not in the App Store yet |
 | Hearth for Android (Android 10 or later) | Available from your administrator, not on Google Play yet |
+| Hearth Talk for iPhone and iPad, and for Android | Chats and calls in an app of their own; available from your administrator |
 | Hearth for Mac | Not released yet |
 | Hearth for Windows and Linux | Not released yet |
 | Phone sync apps | Work with Hearth for files |
@@ -254,8 +255,14 @@ Sign-in pages, Mail and administration stay in the browser.
 
 ## Notifications
 
-> Note: Push notifications in the Hearth app are not released yet. Until
-> then, your notifications are under the bell in the web app.
+Once you are signed in, the Hearth app asks whether it may show
+notifications. Allow it to get Hearth's notifications, the ones under
+the bell, on the phone also when the app is closed. The app's bell
+shows the same list as the web's: what you read or clear on one device
+is read or cleared on the others.
+
+Hearth Talk rings for calls the same way, also when the app is closed,
+with the phone's own call screen.
 
 ## Securing a lost phone
 

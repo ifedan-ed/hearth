@@ -370,10 +370,12 @@ Select Mail settings at the foot of Mail's navigation.
   Out of office and Rules where the server offers them, and removing a
   mailbox.
 - Writing: signatures, and the default font and size.
-- Notifications: Desktop notifications for new mail. Your browser asks
-  for permission the first time. A notification stays until you press
-  or dismiss it where the browser lets a page say so (Chrome, Edge,
-  Firefox on Windows); elsewhere for the browser's own few seconds.
+- Notifications: Desktop notifications for new mail, also when no
+  Hearth tab is open. Your browser asks for permission the first time.
+  This is the same switch as Notifications in this browser in your
+  [settings](settings.md#profile): it turns on Hearth's notifications in
+  this browser for mail, calls, Talk messages and the bell together.
+  New mail in the folder you are looking at shows only in the list.
 - Email links: Use Hearth makes your browser open email links from
   other websites and programs in Hearth ("Email links" above).
 - Search by meaning: on or off for your mail, with each mailbox's

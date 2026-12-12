@@ -565,9 +565,12 @@ The address of the mail server's own administration console, such as
 `https://mail-admin.example.org`: https, a host of its own (never
 Hearth's), no path. With it and the two settings below, Administration,
 Mailboxes, Domains has a Server console button that opens the console
-with your Hearth sign-in and no second one; see
-[Mailboxes](mailboxes.md#opening-the-mail-servers-own-console). All
-three or none.
+with your Hearth sign-in and no second one. All three or none.
+
+> Warning: Hearth Mail has no such console and no longer takes a
+> console sign-in through Hearth. Leave the three `MAIL_CONSOLE_*`
+> settings unset; see
+> [Mailboxes](mailboxes.md#the-mail-servers-other-settings).
 
 ### MAIL_CONSOLE_ACCOUNT
 
@@ -1262,6 +1265,25 @@ Default: empty (no browser notifications).
 
 Browsers' Web Push: the public half of a P-256 key pair, base64url. Set
 the three `PUSH_WEB_VAPID_*` settings together or not at all.
+
+To make the pair with OpenSSL, make the key once and keep `vapid.pem`
+with your other secrets:
+
+```sh
+openssl ecparam -name prime256v1 -genkey -noout -out vapid.pem
+```
+
+The public key, for `PUSH_WEB_VAPID_PUBLIC_KEY`:
+
+```sh
+openssl ec -in vapid.pem -pubout -outform DER | tail -c 65 | base64 | tr '/+' '_-' | tr -d '=\n'
+```
+
+The private key, for `PUSH_WEB_VAPID_PRIVATE_KEY`:
+
+```sh
+openssl ec -in vapid.pem -outform DER | head -c 39 | tail -c 32 | base64 | tr '/+' '_-' | tr -d '=\n'
+```
 
 ### PUSH_WEB_VAPID_PRIVATE_KEY
 
