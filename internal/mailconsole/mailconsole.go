@@ -1,7 +1,7 @@
 // Package mailconsole lets Hearth's admins into Hearth Mail's admin
 // console with their Hearth sign-in, and signs the console in to the mail
 // server without a second password (docs/decisions.md, "One sign-in for
-// the mail console"; README, "Hearth Mail's admin console").
+// the mail console"; docs/features.md, "Hearth Mail's admin console").
 //
 // Hearth is never an identity provider (internal/oidc is a client only),
 // so this is two narrow pieces, each for this one console:
@@ -47,7 +47,7 @@ import (
 )
 
 // Paths on the console's host that the proxy sends elsewhere (the snippet
-// in README, "Hearth Mail's admin console"): EnterPath to Hearth's enter
+// in docs/features.md, "Hearth Mail's admin console"): EnterPath to Hearth's enter
 // endpoint, AuthorizePath to the mail server's authorization endpoint
 // (/login). CallbackPath is where the console takes its code, and
 // ClientID the client the mail server registers for the console's

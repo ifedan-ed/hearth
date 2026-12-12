@@ -201,7 +201,7 @@ func (e *Engine) FontOrder() []string {
 // Enabled reports whether export is available.
 func (e *Engine) Enabled() bool { return e != nil }
 
-// Limits are the engine's limits, for the README's and the screens'
+// Limits are the engine's limits, for docs/features.md's and the screens'
 // figures.
 func (e *Engine) Limits() Config { return e.cfg }
 

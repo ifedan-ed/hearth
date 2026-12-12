@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The mail benchmark's servers (README.md, "Mail"): a throwaway Hearth
+# The mail benchmark's servers (docs/features.md, "Mail"): a throwaway Hearth
 # Mail (scripts/mail-server.sh's default) with test mailboxes, test1's
 # Inbox filled with 302 messages (mailbox.py), and a throwaway reference
 # server (reference-server.sh) with two mail apps, Tidings (from

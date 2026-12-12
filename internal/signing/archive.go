@@ -10,7 +10,7 @@ package signing
 // goes over it, with the validation data for the old one: a chain of
 // timestamps that can be renewed for as long as the document is kept.
 //
-// When: a fixed rule, written here and in the README, not a setting. The
+// When: a fixed rule, written here and in docs/features.md ("Signing"), not a setting. The
 // newest archive timestamp is renewed a year before the earlier of its
 // authority's certificate ending and the end of its key size or hash
 // algorithm's sound life (ETSI TS 119 312's horizons, below). A daily job

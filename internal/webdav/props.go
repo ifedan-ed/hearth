@@ -737,7 +737,7 @@ func (h *Handler) proppatch(req *request, tokens []string) error {
 }
 
 // lastModified is the property a client sets a file's or a folder's time
-// with: the sync apps', Unix seconds (README, "WebDAV": file and folder
+// with: the sync apps', Unix seconds (docs/protocols.md, "WebDAV": file and folder
 // times). getlastmodified stays protected.
 var lastModified = pname{nsDAV, "lastmodified"}
 

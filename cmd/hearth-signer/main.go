@@ -7,7 +7,7 @@
 //	hearth-signer              serve (settings below)
 //	hearth-signer healthcheck  exit 0 when the local server answers
 //
-// Settings (README, "Signing the contacts and calendars profile"):
+// Settings (docs/protocols.md, "Signing the contacts and calendars profile"):
 //
 //	SIGNER_LISTEN       where to serve (default :8090)
 //	SIGNER_DOMAIN       Hearth's host name (required)

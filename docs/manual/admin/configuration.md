@@ -188,7 +188,11 @@ bucket). See [Storage](storage.md).
 
 Required with `STORAGE=local`.
 
-The folder for files.
+The folder for files. Hearth keeps a small file named `.hearth-store` at
+its top (and at the top of an S3 store). It does not start when the
+database lists files but the store is empty and has no such file, so a
+disk that is not mounted is never taken for a store whose files were
+all deleted. While the file is missing, nothing is recorded as deleted.
 
 ### S3_ENDPOINT
 
@@ -517,14 +521,19 @@ Default: empty (no mailboxes made).
 
 The origin of your Hearth Mail server, such as
 `https://mail.example.org`. With it, Hearth can make mailboxes for new
-members (Administration, Mailboxes).
+members (Administration, Mailboxes): members' mailboxes are made there
+and kept in step, and Administration, Mailboxes runs the server's
+domains, mailboxes, groups and lists. Set it together with
+`MAIL_PROVISION_TOKEN_FILE`, or neither.
 
 ### MAIL_PROVISION_TOKEN_FILE
 
 Required with `MAIL_PROVISION_URL`.
 
 A file holding an API key of an account on that mail server that may
-make, change and delete accounts.
+make, change and delete accounts. Give it the mail server's
+administrators' role: Hearth's admins are the mail admins, and a lesser
+key cannot manage mailboxes whose account is an administrator there.
 
 ### INTERNAL_LISTEN
 
@@ -634,7 +643,11 @@ Default: empty (Latin, Greek and Cyrillic only).
 The fonts the engine draws text with beyond Western European scripts:
 signatures, form values, added text, watermarks, headers and footers,
 redaction labels and new PDFs from text. The image ships them in
-`/usr/local/share/typst/fonts`. A missing file is reported at start.
+`/usr/local/share/typst/fonts`, beside Typst's fonts:
+`Inter-Regular.ttf`, `IBMPlexSansArabic-Regular.ttf`,
+`NotoSansArabic-Regular.ttf`, `NotoSansHebrew-Regular.ttf`,
+`NotoSansDevanagari-Regular.ttf`, `NotoSansCJKsc-Regular.otf` and
+`NotoEmoji.ttf`. A missing file is reported at start.
 
 ### PDF_SERVER_FONTS_DIR
 
@@ -644,7 +657,9 @@ Complete fonts the engine may embed when an edit needs a letter that the
 PDF's own copy of the same font lacks. A font is matched by its exact
 name, never by a similar family. Only the folder's top level is read.
 Without it, such letters need the person's agreement to a similar font.
-Only use fonts whose licence allows this.
+Only use fonts whose licence allows this. The example compose file
+points it at Hearth Office's core fonts, `/data/office/corefonts`. A
+folder that is set but holds no fonts is reported at start.
 
 ### PDF_WORKERS
 
@@ -829,6 +844,8 @@ Default: empty (no Export PDF).
 The Typst compiler, `/usr/local/bin/typst` in the image. Every compile
 runs inside the jail program `hearth-jail`, which must sit beside
 Hearth's binary (the image has it); Hearth does not start without it.
+Without the compiler, `.typ` files still open and preview in the
+browser, with no Export PDF.
 
 ### TYPST_FONTS
 
@@ -1071,7 +1088,9 @@ someone out of a call.
 
 Required with `CALLS_LIVEKIT_URL`.
 
-The name of the API key LiveKit runs with.
+The name of the API key LiveKit runs with. The example LiveKit settings
+(`deploy/livekit/livekit.yaml`) sign their webhooks with the key named
+`hearth-calls`.
 
 ### CALLS_LIVEKIT_SECRET
 
@@ -1086,7 +1105,9 @@ Default: empty (no GIFs).
 
 A GIPHY API key for GIFs and stickers in Talk. Without it the switch in
 Administration stays off. The browser searches GIPHY directly, as GIPHY
-requires, so the key is given to signed-in browsers.
+requires, so the key is given to signed-in browsers and the page allows
+GIPHY's hosts. A beta key from developers.giphy.com allows 100 calls an
+hour; a production key needs GIPHY's approval.
 
 ### TELEGRAM_BOT_TOKEN
 
@@ -1313,7 +1334,8 @@ allowed beside the browsers' own push services. Needs the three
 Default: `0`. Allowed: 0 to 2147483647.
 
 The oldest build of the iPhone and iPad app the API still serves. An
-older one is told to update. 0 allows any.
+older one is told to update (HTTP 426, `app_update_required`). 0 allows
+any.
 
 ### NATIVE_MIN_BUILD_MACOS
 
@@ -1447,7 +1469,8 @@ internal network.
 
 Default: `false`.
 
-Let Upload from link fetch from private addresses.
+Let Upload from link fetch from private and loopback addresses. For
+tests on one machine only.
 
 ### EXTERNAL_OWN_ALLOW_PRIVATE
 
@@ -1460,25 +1483,29 @@ private addresses. Without it only an admin's mounts reach your network.
 
 Default: `false`.
 
-Let the web clipper fetch pictures from private addresses.
+Let the web clipper fetch pictures from private and loopback addresses.
+For tests on one machine only.
 
 ### COPILOT_WEB_ALLOW_PRIVATE
 
 Default: `false`.
 
-Let the Copilot read web pages on private addresses.
+Let the Copilot read web pages on private and loopback addresses. For
+tests on one machine only.
 
 ### MAIL_ALLOW_PRIVATE_SERVERS
 
 Default: `false`.
 
-Let mailboxes live on private addresses.
+Let mailboxes live on private and loopback addresses. For tests on one
+machine only.
 
 ### FEDERATION_ALLOW_INSECURE
 
 Default: `false`.
 
-Let sharing with other servers use http and private addresses.
+Let sharing with other servers use http and private addresses. For
+tests on one machine only.
 
 ## Deployment variables
 

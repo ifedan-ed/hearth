@@ -28,7 +28,7 @@ import (
 // in Font at Size, Margins from the page's edges, with page numbers
 // counting from Start on the first page marked: in a box, <<1>> is the
 // page's number, <<n>> the document's pages, and the dates and Bates
-// numbers PdfCraft knows (docs: README, "PDF").
+// numbers PdfCraft knows (docs: docs/features.md, "PDF").
 type PDFStamp struct {
 	Text    string    `json:"text,omitempty" maxLength:"2000"`
 	Opacity float64   `json:"opacity,omitempty" minimum:"0" maximum:"1"`

@@ -11,7 +11,7 @@
 //
 // A heavy run, not part of every suite run: it skips unless
 // E2E_PHOTOS_COUNT is set, and runs before each Photos merge
-// (README, "Tests"). Headless frame times swing with the machine's load;
+// (docs/development.md, "Tests"). Headless frame times swing with the machine's load;
 // the frame floor catches drawing too much (a long task per frame), not
 // jitter, as the Files list's test does.
 import { expect, test } from '@playwright/test'

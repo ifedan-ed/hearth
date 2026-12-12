@@ -24,7 +24,7 @@ const backupUsage = "usage: hearth backup run | test | status | kit\n" +
 	"       hearth backup audit-anchors --kit FILE [--run ID]\n" +
 	"       hearth backup restore-server --kit FILE [--run ID] [--vaultwarden-dir DIR] [--skip PART,...]"
 
-// backupCommand is the server's backup (internal/backup; README, "Backups"):
+// backupCommand is the server's backup (internal/backup; docs/operations.md, "Backups"):
 //
 //	run             back up now, in this process (the page queues it instead)
 //	test            the restore test now

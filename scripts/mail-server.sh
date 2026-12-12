@@ -114,7 +114,7 @@ if [ -n "$must" ]; then
     exit 1; }
 fi
 [ "${1:-}" = --check ] && { echo "mail-server.sh: $image${must:+ (Hearth Mail)}" >&2; exit 0; }
-# How long the start takes, said at the end (README, "Mail": the number to
+# How long the start takes, said at the end (docs/features.md, "Mail": the number to
 # compare when the setup changes).
 started=$(date +%s%N)
 # MAIL_TEST_INTERNET: the one name the server may reach, if any.

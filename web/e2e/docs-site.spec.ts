@@ -38,11 +38,11 @@ async function noSideways(page: Page) {
 test('the front page introduces the guides; the column lists the pages once', async ({ page }) => {
   await page.goto(url('index.html'))
   const nav = page.locator('#toc')
-  await expect(nav.locator('.cap')).toHaveText(['User guide', 'Administration guide'])
+  await expect(nav.locator('.cap')).toHaveText(['User guide', 'Administration guide', 'Technical reference'])
   // The body links only to the guides themselves, never page by page.
   const bodyLinks = await page.locator('main a').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).getAttribute('href')))
-  expect(bodyLinks).toEqual(['user/index.html', 'admin/index.html'])
-  await expect(page.locator('main .guide')).toHaveCount(2)
+  expect(bodyLinks).toEqual(['user/index.html', 'admin/index.html', 'reference/index.html'])
+  await expect(page.locator('main .guide')).toHaveCount(3)
   await expect(page.locator('main .guide').first()).toContainText('This guide explains how to use Hearth')
   await expect(page.locator('.crumbs')).toHaveCount(0)
   if (phone(page)) {
@@ -61,6 +61,25 @@ test('the front page introduces the guides; the column lists the pages once', as
     expect(main!.x).toBeGreaterThanOrEqual(side!.width)
   }
   await shot(page, 'front')
+})
+
+// The technical reference (Maintainer, 2026-12-13): the public technical
+// pages from docs/, with the public copy's replacements and without the
+// sync API's working sections (18 to 20).
+test('the technical reference has the sync API, Talk formats and sign-up hooks', async ({ page }) => {
+  await page.goto(url('reference/sync-api.html'))
+  await expect(page.locator('h1')).toContainText('The sync API')
+  await expect(page.locator('.crumbs li')).toHaveText(['Home', 'Technical reference', 'Sync API'])
+  await expect(page.locator('#toc .cap').nth(2).locator('xpath=following-sibling::ul[1]/li/a')).toHaveText(['Sync API', 'Talk formats', 'Sign-up hooks'])
+  await expect(page.locator('h2', { hasText: 'Open points' })).toHaveCount(0)
+  await expect(page.locator('h2', { hasText: 'Block transfer' })).toHaveCount(1)
+  expect(await page.locator('article').innerText()).not.toMatch(/\bDaniel\b/)
+  if (phone(page)) await noSideways(page)
+  await shot(page, 'reference')
+  for (const p of ['talk-format', 'signup-hooks']) {
+    await page.goto(url(`reference/${p}.html`))
+    await expect(page.locator('article h1')).toHaveCount(1)
+  }
 })
 
 test("a guide's page is its introduction; its pages are in the column only", async ({ page }) => {
@@ -148,7 +167,7 @@ test('every page: links and pictures resolve, no sideways scroll on phones', asy
     }
   }
   expect(broken).toEqual([])
-  for (const p of ['user/index.html', 'user/pdf.html', 'admin/install.html', 'privacy/index.html']) {
+  for (const p of ['user/index.html', 'user/pdf.html', 'admin/install.html', 'admin/quick-start.html', 'reference/sync-api.html', 'reference/talk-format.html', 'privacy/index.html']) {
     await page.goto(url(p))
     await noSideways(page)
   }

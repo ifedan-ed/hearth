@@ -27,3 +27,54 @@ github.com/wader/static-ffmpeg, GPL), Typst (Apache-2.0) and restic
 (BSD-2-Clause). Services run beside Hearth (LanguageTool, LibreTranslate,
 Vaultwarden, Hearth Office) are separate programs under their own
 licences and are not part of this repository's code.
+
+Credits
+
+- The reader's Look up shows definitions and examples from
+  [Open English WordNet](https://en-word.net/) (the Open English WordNet
+  team, from Princeton WordNet;
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and words
+  in other languages from [Wiktionary](https://en.wiktionary.org/)
+  (Wiktionary contributors, extracted by [kaikki.org](https://kaikki.org/)'s
+  Wiktextract; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)),
+  grouped by sense with long notes shortened. Phrases are translated by
+  [LibreTranslate](https://github.com/LibreTranslate/LibreTranslate)
+  (AGPL-3.0), run unchanged as its own server, with Argos Translate and
+  OPUS-MT models. Settings, About lists them in the app.
+
+- Presentations are measured and drawn in Carlito and Caladea (SIL OFL
+  1.1, internal/slides/fonts/files holds their licences), and written on
+  python-pptx's default template (MIT, internal/slides/pptx/NOTICE).
+- The PDF engine is Hearth's own fork of
+  [PdfCraft](https://github.com/storytold/pdfcraft) (MIT or Apache-2.0),
+  kept as its own repository (projects/hearth-pdfcraft) and pinned by
+  pdf/ENGINE_REV; signature
+  text is subset with typst's [subsetter](https://github.com/typst/subsetter)
+  (MIT or Apache-2.0).
+- Text recognition reads with PaddleOCR's PP-OCRv6 small and tiny models
+  (PaddlePaddle Authors, Apache-2.0) through
+  [oar-ocr](https://github.com/greatv/oar-ocr) (Apache-2.0) on
+  [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT); the
+  image carries their licences (ocr/LICENSE-MODELS, ocr/NOTICE).
+- OneNote's files are read by [onenote.rs](https://github.com/msiemens/onenote.rs)
+  by Markus Siemens (MPL-2.0), unchanged, inside onenote/ (onenote/NOTICE).
+- Passphrases use the EFF's long word list (Electronic Frontier Foundation,
+  [CC BY 3.0 US](https://creativecommons.org/licenses/by/3.0/us/)).
+- Passwords' server is [Vaultwarden](https://github.com/dani-garcia/vaultwarden)
+  (AGPL-3.0), run unchanged; Hearth's Bitwarden client is its own, written
+  from Bitwarden's published documentation. The vault's own address serves
+  Bitwarden's three WebAuthn connector pages from the web vault build in
+  Vaultwarden's image (Bitwarden, GPL-3.0), unchanged.
+- PDFs are drawn in the browser by [pdf.js](https://mozilla.github.io/pdf.js/)
+  (Apache-2.0) and thumbnails by [PDFium](https://pdfium.googlesource.com/pdfium/)
+  (BSD-3-Clause, Apache-2.0).
+- Markdown is read by [marked](https://marked.js.org/)'s lexer (MIT); Hearth
+  draws it itself.
+- Typst documents are compiled by [Typst](https://github.com/typst/typst)
+  0.14.2 (Apache-2.0), on the server as its release binary and in the
+  browser through [typst.ts](https://github.com/Myriad-Dreamin/typst.ts)
+  0.7.0 (Apache-2.0); the source editor is
+  [CodeMirror](https://codemirror.net/) 6 (MIT). The bundled fonts are
+  Libertinus Serif (SIL OFL 1.1), Inter 4.1 (SIL OFL 1.1), New Computer
+  Modern Math (GUST Font License) and DejaVu Sans Mono (Bitstream Vera
+  licence, public domain changes); typst/fonts holds their licences.

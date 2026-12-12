@@ -589,8 +589,8 @@ export function TimeZone() {
 
 // The works Hearth shows from others, with their licences: what the
 // licences ask to be credited where the work is used (the reader's Look
-// up names its sources too). The software's own credits are in the
-// README.
+// up names its sources too). The software's own credits are in
+// NOTICE.
 const CREDITS: { name: string; href: string; by: string; licence: string; licenceHref: string; note?: string }[] = [
   {
     name: 'Open English WordNet', href: 'https://en-word.net/', by: 'the Open English WordNet team, from Princeton WordNet',

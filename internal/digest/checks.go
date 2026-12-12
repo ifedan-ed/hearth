@@ -25,7 +25,7 @@ import (
 // the System section instead of raising a problem it has not seen. A
 // healthy Hearth gets no attention items at all.
 
-// Thresholds. Fixed, and named in the README, rather than settings: they
+// Thresholds. Fixed, and named in docs/features.md ("Weekly summary for admins"), rather than settings: they
 // decide what counts as a problem, which should not drift per server.
 const (
 	// NearQuota is the share of a quota at which a storage is listed.
