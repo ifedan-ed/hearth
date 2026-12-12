@@ -3,7 +3,7 @@
 // the open page. On a phone one of the three shows at a time (the
 // navigation slides in; the page list gives way to the open page).
 //
-// Routes: /notes (the last section), /notes/s/<section>, /notes/p/<page>
+// Routes: /notes (the last section, else one's default folder), /notes/s/<section>, /notes/p/<page>
 // (?s=<section> when opened from a section it is filed in), /notes/new
 // (a page in the default folder, made when missing),
 // /notes/file/<file id> (Files opens a page here), /notes/clip (the web
@@ -99,14 +99,26 @@ function Notes({ path, me }: { path: string; me: number }) {
       void napi.byFile(file).then((id) => navigate(`/notes/p/${id}`, true), () => { toast('That file is not a page of a notebook'); navigate('/notes', true) })
       return
     }
-    const first = allSections.find((s) => s.id === lastSection())?.id ?? allSections[0]?.id
     if (path === '/notes/new') {
       if (making.current) return
       making.current = true
       void newPage(0, true).finally(() => { making.current = false })
       return
     }
-    if (path === '/notes' && first) navigate(`/notes/s/${first}`, true)
+    if (path !== '/notes' || !allSections.length) return
+    // The section last open, else one's own default folder, never the
+    // first in the list (a notebook shared with one may sort there).
+    // The default folder is made when missing, as for a new page.
+    const open = allSections.find((s) => s.id === lastSection())?.id ?? allSections.find((s) => s.default)?.id
+    if (open) {
+      navigate(`/notes/s/${open}`, true)
+      return
+    }
+    if (making.current) return
+    making.current = true
+    void napi.defaultFolder()
+      .then((d) => { void loadBooks(); navigate(`/notes/s/${d.sectionId}`, true) }, () => toast('Could not open your notebook'))
+      .finally(() => { making.current = false })
   }, [books, path, allSections])
 
   // /notes/shared/<share>: a notebook shared with one, opened from the

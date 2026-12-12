@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path"
+	"sort"
 	"strings"
 
 	"hearth/internal/db/store"
@@ -160,6 +161,9 @@ func (s *Service) Notebooks(ctx context.Context, u files.User) ([]Notebook, erro
 	sortOrdered(out, func(x Notebook) orderedItem {
 		return orderedItem{key: x.Order, position: old[x.ID].Position, name: x.Name}
 	})
+	// One's own notebooks before those shared with one, each group in
+	// its own order.
+	sort.SliceStable(out, func(a, b int) bool { return !out[a].Shared && out[b].Shared })
 	if out == nil {
 		out = []Notebook{}
 	}

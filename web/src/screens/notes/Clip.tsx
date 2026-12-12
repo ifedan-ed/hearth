@@ -46,7 +46,12 @@ export function ClipScreen() {
     napi.notebooks().then((b) => {
       setBooks(b)
       const all = b.filter((x) => x.canEdit).flatMap((x) => x.sections)
-      setSection(all.find((s) => s.id === lastSection())?.id ?? all[0]?.id ?? 0)
+      // The section last used, else one's own default folder (made when
+      // missing, as for a new page): never someone else's notebook that
+      // happens to come first.
+      const pick = all.find((s) => s.id === lastSection())?.id ?? all.find((s) => s.default)?.id
+      if (pick) setSection(pick)
+      else napi.defaultFolder().then((d) => napi.notebooks().then((list) => { setBooks(list); setSection(d.sectionId) }), setError)
     }, setError)
   }, [])
   useUsable(books !== null)

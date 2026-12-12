@@ -38,9 +38,15 @@ test('notes: the default folder is made for new pages and cannot be deleted or r
   await o.dispose()
   await placeShare(baseURL!, name, sh.id)
 
+  // Its section, opened by address: /notes alone would open (and make)
+  // the person's own default folder.
+  const pre = await api(baseURL!, name, password)
+  const sharedSec = ((await pre.call('GET', '/notes/notebooks')).notebooks as { sections: { id: number }[] }[])[0].sections[0].id
+  await pre.dispose()
+
   await signIn(page, name, password)
   await signedIn(page)
-  await page.goto('/notes')
+  await page.goto(`/notes/s/${sharedSec}`)
   let n = await nav(page, 'Notebooks')
   // The shared one is the only notebook: its menu is the shared one's
   // (Leave), not the default's.
@@ -109,6 +115,68 @@ test('notes: the default folder is made for new pages and cannot be deleted or r
   const first = ((await a.call('GET', `/notes/sections/${own.sections[0].id}/pages`)).pages as { id: string }[])[0]
   await a.call('PATCH', `/notes/pages/${first.id}`, { sectionId: ideas.id })
   expect(await pages(own.sections[0].id)).toBe(1)
+  await a.dispose()
+  expect(policy).toEqual([])
+})
+
+// Opening Notes with no section remembered lands in one's own default
+// folder, made when missing, never in a notebook shared with one that
+// sorts first (Aardvark before Notes); one's own notebooks are listed
+// before shared ones; New page goes there; the clipper picks it too. A
+// shared notebook picked takes New page as before. Screenshots nd7-nd8.
+test('notes: opening Notes lands in the own default folder, not a shared notebook', async ({ page, baseURL }, info) => {
+  test.setTimeout(90_000)
+  const policy = watchPolicy(page)
+  const name = unique(info, 'nof')
+  const owner = unique(info, 'noo')
+  const me = await makeUser(baseURL!, name, { displayName: 'Nia Own' })
+  await makeUser(baseURL!, owner, { displayName: 'Abe Sharer' })
+  // Someone else's notebook, editable by the person, whose name sorts
+  // before Notes.
+  const o = await api(baseURL!, owner, password)
+  await o.call('POST', '/notes/notebooks', { name: 'Aardvark' })
+  const sh = await o.call('POST', '/shares', { path: '/Notebooks/Aardvark', type: 'user', withId: me.id, permissions: 31 })
+  await o.dispose()
+  await placeShare(baseURL!, name, sh.id)
+
+  await signIn(page, name, password)
+  await signedIn(page)
+  await page.goto('/notes')
+  await expect(page).toHaveURL(/\/notes\/s\/\d+$/)
+  const a = await api(baseURL!, name, password)
+  type Book = { id: number; name: string; shared: boolean; default?: boolean; sections: { id: number; default?: boolean }[] }
+  const books = async () => (await a.call('GET', '/notes/notebooks')).notebooks as Book[]
+  let list = await books()
+  expect(list.map((b) => [b.name, b.shared])).toEqual([['Notes', false], ['Aardvark', true]])
+  const own = list[0].sections.find((s) => s.default)!.id
+  const theirs = list[1].sections[0].id
+  await expect(page).toHaveURL(new RegExp(`/notes/s/${own}$`))
+  // In the sidebar too: one's own first, the shared one after.
+  const n = await nav(page, 'Notebooks')
+  await expect(n.locator('.note-book-row')).toHaveText([/^Notes/, /^Aardvark/])
+  await shot(page, info, 'nd7-own-first')
+
+  const pages = async (sec: number) => ((await a.call('GET', `/notes/sections/${sec}/pages`)).pages as unknown[]).length
+  await n.getByRole('button', { name: 'New page' }).click()
+  await expect(page.getByLabel('Page title')).toHaveValue('Untitled page')
+  await expect.poll(() => pages(own)).toBe(1)
+  expect(await pages(theirs)).toBe(0)
+
+  // The shared notebook picked: New page goes there, as before.
+  await page.goto(`/notes/s/${theirs}`)
+  await nav(page, 'Notebooks').then((x) => x.getByRole('button', { name: 'New page' }).click())
+  await expect(page).toHaveURL(/\/notes\/p\//)
+  await expect.poll(() => pages(theirs)).toBe(1)
+  expect(await pages(own)).toBe(1)
+
+  // The clipper with nothing remembered: one's own default folder.
+  await page.evaluate(() => localStorage.removeItem('hearth.notes.section'))
+  const clip = encodeURIComponent(JSON.stringify({ u: 'https://example.org/a', t: 'A page', h: '<p>Hello there</p>', s: false }))
+  await page.goto('/notes/clip#' + clip)
+  await expect(page.getByLabel('Section')).toHaveValue(String(own))
+  await shot(page, info, 'nd8-clip-own')
+  list = await books()
+  expect(list.filter((b) => !b.shared)).toHaveLength(1)
   await a.dispose()
   expect(policy).toEqual([])
 })
