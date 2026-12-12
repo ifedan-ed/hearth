@@ -28,7 +28,7 @@ export const filesApi = {
   tagged: (id: number) => api<Schemas['ItemsOutputBody']>('GET', `/tags/${id}/files`),
   recent: () => api<Schemas['ItemsOutputBody']>('GET', '/files/recent'),
   favourites: () => api<Schemas['ItemsOutputBody']>('GET', '/files/favourites'),
-  search: (q: string, limit = 20) => api<Schemas['SearchFilesOutputBody']>('GET', `/files/search?q=${enc(q)}&limit=${limit}`),
+  search: (q: string, limit = 20, signal?: AbortSignal) => api<Schemas['SearchFilesOutputBody']>('GET', `/files/search?q=${enc(q)}&limit=${limit}`, undefined, { signal }),
   trash: () => api<Schemas['TrashOutputBody']>('GET', '/trash'),
   restore: (id: number) => api<Item>('POST', `/trash/${id}/restore`),
   purge: (id: number) => api('DELETE', `/trash/${id}`),
