@@ -281,6 +281,9 @@ func (s *Service) Create(ctx context.Context, actor files.User, r Request) (Shar
 	if err != nil {
 		return Share{}, err
 	}
+	if err := s.viewOnly(ctx, r.Type, item.ID, perm); err != nil {
+		return Share{}, err
+	}
 	if err := s.policedNew(ctx, actor.ID, &r); err != nil {
 		return Share{}, err
 	}
@@ -623,6 +626,9 @@ func (s *Service) Update(ctx context.Context, actor files.User, id int64, r Requ
 	perm := files.Perm(row.Permissions)
 	if r.Permissions != nil {
 		if perm, err = capPerm(row.ShareType, *r.Permissions, item); err != nil {
+			return Share{}, err
+		}
+		if err := s.viewOnly(ctx, row.ShareType, row.FileID, perm); err != nil {
 			return Share{}, err
 		}
 	}

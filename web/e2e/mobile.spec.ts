@@ -222,6 +222,8 @@ async function seed(baseURL: string, info: TestInfo) {
   // A live account is seeded again after a failed test (a new worker): names made once per seeding.
   const nb = await a.call('POST', '/notes/notebooks', { name: live ? `Field notes ${Date.now().toString(36)}` : 'Field notes' })
   const page = await a.call('POST', `/notes/sections/${nb.sections[0].id}/pages`, { title: 'Minutes of the site visit' })
+  // The notebook's link: its page reads as notes (public/Notebook.tsx).
+  const nbLink = await a.call('POST', '/shares', { path: nb.path, type: 'link', permissions: 1 })
   // A signing request to someone outside Hearth: the link's page (not on
   // live, where it would mail the signer).
   const req = live ? {} : await a.call('POST', '/signing/requests', {
@@ -232,7 +234,7 @@ async function seed(baseURL: string, info: TestInfo) {
   await a.dispose()
   await ctx.dispose()
   const signLink = ((req as { signers?: { link?: string }[] }).signers?.[0]?.link ?? '') as string
-  return { who, ids, linkToken: link.token as string, space: space.slug as string, notePage: page.id as number, signLink, team: team.id as number }
+  return { who, ids, linkToken: link.token as string, notebookToken: nbLink.token as string, space: space.slug as string, notePage: page.id as number, signLink, team: team.id as number }
 }
 
 async function start(page: Page, baseURL: string, info: TestInfo) {
@@ -276,6 +278,11 @@ test('signed out: sign-in, public links, the signing link', async ({ page, baseU
     await page.getByText('sunset.png').first().click()
     await page.waitForTimeout(800)
     await w.step('public-picture')
+    // A notebook's link: the list, then a page.
+    await page.goto(`/s/${s.notebookToken}`)
+    await page.getByRole('button', { name: 'Minutes of the site visit' }).click()
+    await expect(page.getByRole('article', { name: 'Minutes of the site visit' })).toBeVisible()
+    await w.step('public-notebook-page')
   })
   await w.part('public missing', async () => {
     await page.goto('/s/doesnotexist1234')

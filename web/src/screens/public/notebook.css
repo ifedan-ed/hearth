@@ -1,0 +1,30 @@
+/* A notebook's public link (Notebook.tsx): the sections and pages in a
+   column, the open page beside them; on a phone one at a time. */
+.pub-main-wide { max-width: 1200px; }
+.pub-nb-title { display: flex; align-items: center; gap: 8px; margin: 0; }
+.pub-nb-title .icon { color: var(--accent); flex: none; }
+.pub-nb-body { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.pub-nb-nav { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 16px; max-height: calc(100 * var(--dvh) - 120px); /* raw: the bar and the frame's margins above */ overflow: auto; }
+.pub-nb-section ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.pub-nb-section-name { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: var(--font-size-300); font-weight: 600; color: var(--muted); }
+.pub-nb-tab { width: 4px; height: 16px; border-radius: var(--radius-sm); flex: none; }
+.pub-nb-none { margin: 0; padding: 4px 12px; font-size: var(--font-size-300); }
+.pub-nb-page-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 4px 12px 4px calc(12px + var(--level, 0) * 16px); border: 0; border-radius: var(--radius); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.pub-nb-page-row .icon { color: var(--muted); flex: none; }
+.pub-nb-page-row span { min-width: 0; overflow-wrap: anywhere; }
+.pub-nb-page-row:hover { background: var(--surface-2); }
+.pub-nb-page-row[aria-current='page'] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.pub-nb-page-row[aria-current='page'] .icon { color: var(--accent); }
+.pub-nb-page { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 24px 32px 40px; }
+.pub-nb-page-head { display: flex; align-items: center; gap: 4px; margin-bottom: 12px; }
+.pub-nb-page-head .icon-btn { margin-left: -12px; }
+.pub-nb-page-head h2 { margin: 0; font-size: var(--font-size-600); overflow-wrap: anywhere; }
+.pub-nb-text img { max-width: 100%; height: auto; }
+@media (max-width: 720px) {
+  .pub-nb-body { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .pub-nb-nav { position: static; max-height: none; overflow: visible; }
+  .pub-nb-page-row { min-height: 44px; }
+  .pub-nb-page { border: 0; border-radius: 0; padding: 0; background: none; }
+  .pub-nb.has-page > .pub-head { display: none; }
+  .pub-nb-page-head h2 { font-size: var(--font-size-500); }
+}

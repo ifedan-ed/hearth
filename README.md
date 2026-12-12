@@ -2239,6 +2239,12 @@ Notebooks, sections and pages, as OneNote has them, in the Notes app.
   the pages changed last; Notes' own New page starts one.
 - Sharing a notebook is sharing its folder: the notebook appears in the
   other person's Notes, read only or editable as shared.
+- A public link to a notebook or a section is view only. Its page shows
+  the sections and pages with the open page beside them (on a phone the
+  list, then the page). Someone signed in who has the notebook shared
+  with them opens the link in their own Notes, with their own rights.
+- The chevron beside a notebook folds its sections away; this browser
+  remembers it for each person, and the notebook you are in stays open.
 - The web clipper: Settings, Notes has a "Clip to Hearth" bookmark to
   drag to the bookmarks bar. On any page it clips the selection, or the
   page's main text when nothing is selected, with its pictures, into the

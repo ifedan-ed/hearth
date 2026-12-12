@@ -14,8 +14,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"hearth/internal/auth/session"
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/notes"
 	"hearth/internal/shares"
 )
 
@@ -59,6 +61,9 @@ type PublicShare struct {
 	// (empty: none); Edit those the link may change there.
 	Office     []string `json:"office"`
 	OfficeEdit bool     `json:"officeEdit"`
+	// Notebook: the shared folder is a notebook or a section of one; the
+	// page shows its notes read-only (public-notebook) instead of files.
+	Notebook string `json:"notebook,omitempty" enum:"notebook,section" doc:"A notebook or a section: shown as notes, view only"`
 }
 
 // PublicBoot is a link page's first-screen data (in Boot.Public).
@@ -72,6 +77,10 @@ type PublicBoot struct {
 	// Meeting: the page is a Talk meeting's (/meet/<token>), Token its
 	// token; the page asks for the rest (talk-meeting).
 	Meeting bool `json:"meeting,omitempty"`
+	// Notes: for a signed-in visitor of a notebook's link who has the
+	// notebook shared with them directly, where it opens in their Notes
+	// (with that share's rights); the page goes there at once.
+	Notes string `json:"notes,omitempty"`
 }
 
 func (s *Server) publicItem(n files.Node) PublicItem {
@@ -85,7 +94,7 @@ func (s *Server) publicShare(ctx context.Context, l *shares.Link) (PublicShare, 
 	out := PublicShare{Token: *sh.Token, Name: l.Root.Name, IsDir: l.Root.IsDir, Size: l.Root.Size, Mime: l.Root.Mime, MTime: l.Root.MTime,
 		Owner: l.Owner, Note: sh.Note, Label: sh.Label, ExpiresAt: sh.ExpiresAt, HideDownload: sh.HideDownload,
 		CanUpload: l.Root.IsDir && l.Perm().Has(files.PermCreate), DropOnly: l.DropOnly(), Preview: s.files.HasPreview(l.Root),
-		Items: []PublicItem{}, Office: []string{}}
+		Items: []PublicItem{}, Office: []string{}, Notebook: l.Notes}
 	if s.office != nil && !l.DropOnly() {
 		c := s.office.Capabilities(ctx, sh.OwnerID)
 		out.Office, out.OfficeEdit = c.Extensions, l.Perm().Has(files.PermUpdate)
@@ -130,6 +139,31 @@ func (s *Server) publicBoot(r *http.Request, token string) *PublicBoot {
 	return pb
 }
 
+// notesReach is where a signed-in visitor finds a notebook's link in
+// their own Notes: the notebook is shared with them directly (or with a
+// group or team of theirs), so the link opens it there, with that
+// share's rights, rather than on the read-only page (/notes/shared/<id>,
+// ?section=<id> for a section's link). "" for everyone else, the owner
+// included (who may want to see what visitors see).
+func (s *Server) notesReach(ctx context.Context, sess *session.Session, token string) string {
+	if sess.State != session.Full || s.notebook == nil {
+		return ""
+	}
+	reach, ok, err := s.shares.ReachInNotes(ctx, sess.UserID, token)
+	if err != nil {
+		s.log.WarnContext(ctx, "link: notes reach not read", "err", err)
+		return ""
+	}
+	if !ok {
+		return ""
+	}
+	to := fmt.Sprintf("/notes/shared/%d", reach.ShareID)
+	if reach.Section != 0 {
+		to += fmt.Sprintf("?section=%d", reach.Section)
+	}
+	return to
+}
+
 // linkAuth is the token in the path and the password cookie that goes with
 // it. Embedded in every public input, it reads both itself (Huma fills
 // path parameters only of the input's own fields, which each input
@@ -157,6 +191,8 @@ func (s *Server) link(ctx context.Context, a linkAuth) (*shares.Link, error) {
 }
 
 type publicShareOutput struct{ Body PublicShare }
+
+type publicNotebookOutput struct{ Body notes.LinkOutline }
 
 type publicInfoInput struct {
 	tokenParam
@@ -302,6 +338,20 @@ func (s *Server) registerPublic() {
 				out.Body.Items = append(out.Body.Items, s.publicItem(n))
 			}
 			return out, nil
+		})
+
+	register(s, huma.Operation{OperationID: "public-notebook", Method: http.MethodGet, Path: "/public/{token}/notebook", Tags: tags,
+		Summary: "A shared notebook's or section's sections and pages, in Notes' order"}, Public,
+		func(ctx context.Context, in *publicInfoInput) (*publicNotebookOutput, error) {
+			l, err := s.link(ctx, in.linkAuth)
+			if err != nil {
+				return nil, err
+			}
+			if l.Notes == "" || s.notebook == nil {
+				return nil, fault.New(404, "not_a_notebook", "This link is not to a notebook")
+			}
+			o, err := s.notebook.LinkOutline(ctx, l.User, l.Share.FileID, l.Notes, l.Root.Name)
+			return &publicNotebookOutput{Body: o}, err
 		})
 
 	register(s, huma.Operation{OperationID: "public-content", Method: http.MethodGet, Path: "/public/{token}/content", Tags: tags,

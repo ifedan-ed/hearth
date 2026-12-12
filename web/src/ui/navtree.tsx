@@ -14,17 +14,19 @@ import './navtree.css'
 
 type Props = ComponentProps<typeof NavItem> & {
   depth: number
-  // fold: present when the row has rows inside it.
-  fold?: { open: boolean; toggle: () => void }
+  // fold: present when the row has rows inside it. label names the row
+  // for the chevron when its name is not plain text; controls is the id
+  // of what it opens and closes.
+  fold?: { open: boolean; toggle: () => void; label?: string; controls?: string }
   rowProps?: HTMLAttributes<HTMLDivElement>
 }
 
 export function NavTreeRow({ depth, fold, rowProps, ...item }: Props) {
-  const name = typeof item.name === 'string' ? item.name : ''
+  const name = fold?.label ?? (typeof item.name === 'string' ? item.name : '')
   return (
     <div {...rowProps} className={`nav-tree nav-depth-${Math.min(depth, 6)}${rowProps?.className ? ' ' + rowProps.className : ''}`}>
       {fold && (
-        <button type="button" className="nav-fold" aria-expanded={fold.open} aria-label={`${fold.open ? 'Close' : 'Open'} ${name}`.trim()} onClick={fold.toggle}>
+        <button type="button" className="nav-fold" aria-expanded={fold.open} aria-controls={fold.controls} aria-label={`${fold.open ? 'Close' : 'Open'} ${name}`.trim()} onClick={fold.toggle}>
           <Icon name={fold.open ? 'chevronDown' : 'chevron'} size={16} />
         </button>
       )}

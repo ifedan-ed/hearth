@@ -16,13 +16,14 @@ import { match, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavSettings, NavToggle } from '../../ui/layout'
 import { Icon } from '../../ui/icons'
+import { NavTreeRow } from '../../ui/navtree'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { arraySource, SelectionBar, SelectMark, useBarAtFoot, useSelection, type BarAction } from '../../ui/selection'
 import { ask, Button, Dialog, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { Details } from '../files/Details'
 import { filesApi, type Item } from '../files/fapi'
 import { NameDialog } from '../files/parts'
-import { fullWidth, lastSection, napi, rememberFullWidth, rememberSection, type Notebook, type Page, type PageInfo, type Section } from './napi'
+import { foldedBooks, fullWidth, lastSection, napi, rememberFolded, rememberFullWidth, rememberSection, type Notebook, type Page, type PageInfo, type Section } from './napi'
 import { PageEditor } from './PageEditor'
 import './notes.css'
 import '../../ui/shared.css'
@@ -76,6 +77,19 @@ function Notes({ path, me }: { path: string; me: number }) {
   const allSections = useMemo(() => (books ?? []).flatMap((b) => b.sections.map((s) => ({ ...s, notebook: b }))), [books])
   const current = allSections.find((s) => s.id === section)
   const canEditHere = current?.notebook.canEdit ?? false
+
+  // Notebooks folded away in the navigation (remembered per person on
+  // this browser). Opening a section of a folded notebook unfolds it, and
+  // while the open notebook is folded its open section stays in view.
+  const [folded, setFoldedState] = useState<number[]>(() => foldedBooks(me))
+  const setFolded = (ids: number[]) => { setFoldedState(ids); rememberFolded(me, ids) }
+  const openBook = current?.notebook.id ?? 0
+  useEffect(() => {
+    if (openBook && folded.includes(openBook)) setFolded(folded.filter((x) => x !== openBook))
+    // Only when another notebook opens, not on every fold.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openBook])
+  const toggleFold = (id: number) => setFolded(folded.includes(id) ? folded.filter((x) => x !== id) : [...folded, id])
 
   const loadBooks = useCallback(async () => {
     try {
@@ -131,9 +145,13 @@ function Notes({ path, me }: { path: string; me: number }) {
     const share = Number(match('/notes/shared/:id', path)?.id)
     if (!share || !books || askedShare.current === share) return
     askedShare.current = share
+    // ?section=<id>: a section's link opened by someone the notebook is
+    // shared with (the link's page sends them here) opens at that section.
+    const wanted = Number(new URLSearchParams(search).get('section')) || 0
     const openIn = (list: Notebook[], file: number) => {
-      const first = list.find((b) => b.id === file)?.sections[0]
-      navigate(first ? `/notes/s/${first.id}` : '/notes', true)
+      const secs = list.find((b) => b.id === file)?.sections ?? []
+      const to = secs.find((x) => x.id === wanted) ?? secs[0]
+      navigate(to ? `/notes/s/${to.id}` : '/notes', true)
     }
     void (async () => {
       const { shares } = await api<{ shares: Schemas['Incoming'][] }>('GET', '/shares/with-me')
@@ -380,18 +398,26 @@ function Notes({ path, me }: { path: string; me: number }) {
       }>
         <NavCaption title="Notebooks" action={<IconButton icon="plus" label="New notebook" onClick={() => setDialog({ kind: 'notebook' })} />} />
         {books === null && <Loading />}
-        {books?.map((nb) => (
-          <div key={nb.id} className="note-book" style={{ ['--book' as string]: nb.color || 'var(--accent)' }}>
-            <NavItem className="note-book-row" name={<>{nb.name}{nb.shared && <span className="muted"> · {nb.owner}</span>}</>} icon="notebook"
-              onContextMenu={(e) => bookMenu(e, nb)} onClick={() => nb.sections[0] && navigate(`/notes/s/${nb.sections[0].id}`)}
-              actions={<IconButton icon="more" label={`Actions for ${nb.name}`} onClick={(e) => bookMenu(e, nb)} />} />
-            {nb.sections.map((s) => (
-              <NavItem key={s.id} className="note-section-row" name={s.name} lead={<span className="note-tab" style={{ background: s.color || nb.color || 'var(--accent)' }} />}
-                href={`/notes/s/${s.id}`} active={s.id === section} onContextMenu={(e) => sectionMenu(e, s, nb)}
-                actions={<IconButton icon="more" label={`Actions for ${s.name}`} onClick={(e) => sectionMenu(e, s, nb)} />} />
-            ))}
-          </div>
-        ))}
+        {books?.map((nb) => {
+          const open = !folded.includes(nb.id)
+          // Folded: its sections go, but for the one open now.
+          const shown = open ? nb.sections : nb.sections.filter((s) => s.id === section)
+          return (
+            <div key={nb.id} className="note-book" style={{ ['--book' as string]: nb.color || 'var(--accent)' }}>
+              <NavTreeRow depth={0} className="note-book-row" name={<>{nb.name}{nb.shared && <span className="muted"> · {nb.owner}</span>}</>} icon="notebook"
+                fold={nb.sections.length ? { open, toggle: () => toggleFold(nb.id), label: nb.name, controls: `note-book-${nb.id}` } : undefined}
+                onContextMenu={(e) => bookMenu(e, nb)} onClick={() => nb.sections[0] && navigate(`/notes/s/${nb.sections[0].id}`)}
+                actions={<IconButton icon="more" label={`Actions for ${nb.name}`} onClick={(e) => bookMenu(e, nb)} />} />
+              <div id={`note-book-${nb.id}`} role="group" aria-label={nb.name}>
+                {shown.map((s) => (
+                  <NavItem key={s.id} className="note-section-row" name={s.name} lead={<span className="note-tab" style={{ background: s.color || nb.color || 'var(--accent)' }} />}
+                    href={`/notes/s/${s.id}`} active={s.id === section} onContextMenu={(e) => sectionMenu(e, s, nb)}
+                    actions={<IconButton icon="more" label={`Actions for ${s.name}`} onClick={(e) => sectionMenu(e, s, nb)} />} />
+                ))}
+              </div>
+            </div>
+          )
+        })}
       </AppNavigation>
     }>
       <div className="notes-panes">

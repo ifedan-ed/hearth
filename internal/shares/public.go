@@ -15,6 +15,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/notes"
 	"hearth/internal/orgpolicy"
 )
 
@@ -43,6 +44,10 @@ type Link struct {
 	// Policy is its maker's sharing policy now: whether what the link
 	// shows is watermarked (orgpolicy.Sharing.WatermarkLinks, O5).
 	Policy orgpolicy.Sharing
+	// Notes says the shared folder is a notebook or a section of one
+	// ("notebook", "section"; "" for anything else): the link's page
+	// shows it as notes, view only (notebooklinks.go).
+	Notes string
 }
 
 // Perm is what the link allows.
@@ -184,17 +189,32 @@ func (s *Service) open(ctx context.Context, sh store.Share) (*Link, error) {
 	if !ok {
 		return nil, ErrLinkGone
 	}
+	// What the shared folder is to Notes, read once: its stored name
+	// (the maker may see it under another), and whether it is a notebook
+	// or a section.
+	entry, err := store.New(s.pool).GetEntryByID(ctx, sh.FileID)
+	if err != nil {
+		return nil, ErrLinkGone
+	}
+	kind := notes.FolderKind(entry.StorageKey, entry.Path, entry.IsDir)
+	// A link to a notebook or a section views only (notebooklinks.go),
+	// whatever its row says (a folder moved into /Notebooks with its
+	// link); one that could only upload shows nothing.
+	if isLink(sh.ShareType) && kind != "" && perm != files.PermRead {
+		if !perm.Has(files.PermRead) {
+			return nil, ErrLinkGone
+		}
+		perm = files.PermRead
+	}
 	sh.Permissions = int32(perm)
 	u, root, err := s.files.ScopedUser(ctx, maker, sh.FileID, perm)
 	if err != nil {
 		return nil, ErrLinkGone
 	}
+	root.Name = entry.Name
 	name := owner.DisplayName
 	if name == "" {
 		name = owner.Username
-	}
-	if e, err := store.New(s.pool).GetEntryByID(ctx, sh.FileID); err == nil {
-		root.Name = e.Name
 	}
 	// The maker's policy was read for linkWorks a moment ago: this is
 	// the cache's memory, no statement.
@@ -202,7 +222,7 @@ func (s *Service) open(ctx context.Context, sh store.Share) (*Link, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Link{Share: sh, User: u, Root: root, Owner: name, Policy: pol}, nil
+	return &Link{Share: sh, User: u, Root: root, Owner: name, Policy: pol, Notes: kind}, nil
 }
 
 // Unlock checks a link's password and returns the cookie value that

@@ -113,3 +113,23 @@ export function rememberFullWidth(on: boolean) {
     /* private mode */
   }
 }
+
+// The notebooks folded away in the navigation, by id: remembered per
+// person on this browser (two people sharing a computer fold their own).
+const foldKey = (me: number) => `hearth.notes.folded.${me}`
+export function foldedBooks(me: number): number[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(foldKey(me)) ?? '[]')
+    return Array.isArray(v) ? v.filter((x): x is number => typeof x === 'number') : []
+  } catch {
+    return []
+  }
+}
+export function rememberFolded(me: number, ids: number[]) {
+  try {
+    if (ids.length) localStorage.setItem(foldKey(me), JSON.stringify(ids))
+    else localStorage.removeItem(foldKey(me))
+  } catch {
+    /* private mode */
+  }
+}

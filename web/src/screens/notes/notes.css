@@ -11,9 +11,13 @@
 .notes-panes { display: flex; flex: 1; min-width: 0; min-height: 0; height: 100%; }
 
 .note-book { margin-bottom: 6px; }
-.note-book-row .nav-item { font-weight: 600; }
-.note-book-row .icon { color: var(--book); }
-.note-section-row .nav-item { padding-left: 28px; }
+/* The notebook's row is a tree row (ui/navtree): its chevron folds the
+   sections away; the sections sit under the notebook's icon. The row's
+   class is on the link itself (NavItem). */
+.nav-item.note-book-row { font-weight: 600; }
+.nav-item.note-book-row .icon { color: var(--book); }
+.nav-item.note-section-row { padding-left: 40px; }
+@media (pointer: coarse) { .nav-item.note-section-row { padding-left: 52px; } }
 .note-tab { width: 10px; height: 10px; border-radius: var(--radius-xs); flex: none; margin: 0 4px; }
 
 .notes-list { width: 300px; flex: none; border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; background: var(--surface); }

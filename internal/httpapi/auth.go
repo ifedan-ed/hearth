@@ -315,10 +315,12 @@ func (s *Server) bootFor(r *http.Request) Boot {
 	if token, ok := strings.CutPrefix(r.URL.Path, "/s/"); ok && s.shares != nil {
 		// A link's page: the link's data, and a signed-in visitor's CSRF
 		// token so their changing requests (an upload) pass.
-		b := Boot{Apps: []App{}, Public: s.publicBoot(r, strings.Trim(token, "/"))}
+		token = strings.Trim(token, "/")
+		b := Boot{Apps: []App{}, Public: s.publicBoot(r, token)}
 		if c, err := r.Cookie(s.cookieName); err == nil {
 			if sess, err := s.auth.Sessions().GetBrowser(r.Context(), c.Value); err == nil && sess != nil {
 				b.CSRF = sess.CSRF
+				b.Public.Notes = s.notesReach(r.Context(), sess, token)
 			}
 		}
 		return b

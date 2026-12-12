@@ -20,6 +20,9 @@ import (
 type sharesOutput struct {
 	Body struct {
 		Shares []shares.Share `json:"shares"`
+		// LinksViewOnly: links to this item give viewing only (a notebook
+		// or a section; shares/notebooklinks.go). Only with ?path=.
+		LinksViewOnly bool `json:"linksViewOnly,omitempty" doc:"Links to this item are view only (a notebook or a section)"`
 	}
 }
 
@@ -140,9 +143,14 @@ func (s *Server) registerShares() {
 	register(s, huma.Operation{OperationID: "shares-of", Method: http.MethodGet, Path: "/shares", Tags: tags,
 		Summary: "The shares of a file or folder"}, Browser,
 		func(ctx context.Context, in *sharesForInput) (*sharesOutput, error) {
-			list, err := s.shares.ForPath(ctx, fuser(principal(ctx)), in.Path)
+			u := fuser(principal(ctx))
+			list, err := s.shares.ForPath(ctx, u, in.Path)
+			if err != nil {
+				return nil, err
+			}
 			out := &sharesOutput{}
 			out.Body.Shares = list
+			out.Body.LinksViewOnly, err = s.shares.LinksViewOnly(ctx, u, in.Path)
 			return out, err
 		})
 

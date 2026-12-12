@@ -26,6 +26,11 @@ A notebook's menu also has Rename, Colour, Share, Show in Files and
 Delete. A
 section's menu has New page, Rename, Colour and Delete.
 
+The arrow beside a notebook folds its sections away, and opens them
+again. This browser remembers which notebooks you folded. The notebook
+you are in stays open: opening one of its sections unfolds it, and if
+you fold it, the section you are in stays in the list.
+
 Your default folder is the section Notes in the notebook Notes. A new
 page made with no section of your own open (New page with nothing open,
 or with a notebook shared with you read-only) goes there, and Hearth
@@ -135,6 +140,21 @@ as you chose. See [Sharing](sharing.md).
 
 When someone shares a notebook with you, the notification opens it in
 Notes. The first time, click Add to my notes to keep it there.
+
+### Links to a notebook
+
+A link to a notebook, or to one of its sections, lets people read it.
+They cannot edit or upload through it, so the link offers only Can
+view. Anyone with the link sees the sections and their pages, with the
+page they picked beside the list. On a phone they see the list first,
+and the page opens over it with a way back. Each page has its own
+address, so you can send a link to one page.
+
+If the notebook is also shared with someone directly and they are
+signed in, the link opens it in their own Notes. They can edit it there
+if their share lets them. Anyone else who is signed in sees the same
+read-only page as everyone else. To let someone add a notebook to their
+Notes, share it with them; a link alone does not.
 
 ## Clipping from the web
 

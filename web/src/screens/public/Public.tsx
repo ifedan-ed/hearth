@@ -12,6 +12,7 @@ import { Button, ErrorText, Loading } from '../../ui/ui'
 import { Brand } from '../Brand'
 import { Btn, Notice, Secret, SignedOutPage } from '../signin'
 import { resolveIn } from '../files/markdown/refs'
+import { base, contentURL } from './links'
 import './public.css'
 
 // Glyphs the shared icon set lacks, drawn here (stroked, 24px grid).
@@ -39,6 +40,9 @@ const LinkEditor = lazy(() => import('../office/LinkEditor'))
 // visitor's browser compiles it (bounded there: screens/files/typst/
 // preview.ts); the server only serves the files, as for any link.
 const TypstReadOnly = lazy(() => import('../files/typst/ReadOnly').then((m) => ({ default: m.TypstReadOnly })))
+// A notebook's or a section's link shows its notes read-only: its own
+// chunk, loaded only for such a link.
+const Notebook = lazy(() => import('./Notebook'))
 // The Markdown renderer, only when a Markdown file is shown.
 const MarkdownDocument = lazy(() => import('../../ui/markdown').then((m) => ({ default: m.MarkdownDocument })))
 
@@ -55,7 +59,16 @@ type PublicItem = Schemas['PublicItem']
 
 export default function Public({ boot }: { boot: PublicBoot }) {
   if (boot.meeting) return <Suspense fallback={null}><Meeting token={boot.token} /></Suspense>
+  // A notebook shared with this signed-in visitor directly opens in their
+  // own Notes, with that share's rights (the server says where).
+  if (boot.notes) return <GoTo href={boot.notes} />
   return <Share boot={boot} />
+}
+
+// GoTo leaves the link's page for an address of the app.
+function GoTo({ href }: { href: string }) {
+  useEffect(() => location.replace(href), [href])
+  return null
 }
 
 // Share is a shared file's or folder's link.
@@ -77,17 +90,16 @@ function Share({ boot }: { boot: PublicBoot }) {
         <span className="pub-owner muted">{share.owner}</span>
       </header>
       <main className="pub-frame">
-        <div className="pub-main">
-          {share.dropOnly ? <Drop share={share} /> : share.isDir ? <Folder share={share} /> : <File share={share} />}
+        <div className={`pub-main${share.notebook ? ' pub-main-wide' : ''}`}>
+          {share.dropOnly ? <Drop share={share} />
+            : share.notebook ? <Suspense fallback={<Loading />}><Notebook share={share} /></Suspense>
+            : share.isDir ? <Folder share={share} /> : <File share={share} />}
         </div>
       </main>
     </div>
   )
 }
 
-const base = (token: string) => `/api/v1/public/${encodeURIComponent(token)}`
-const contentURL = (token: string, path: string, download = false) =>
-  `${base(token)}/content?path=${encodeURIComponent(path)}${download ? '&download=true' : ''}`
 
 function Gone({ code }: { code: string }) {
   return (

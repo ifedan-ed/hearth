@@ -10069,6 +10069,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/{token}/notebook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A shared notebook's or section's sections and pages, in Notes' order */
+        get: operations["public-notebook"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/{token}/office/open": {
         parameters: {
             query?: never;
@@ -20511,6 +20528,15 @@ export interface components {
             salt?: string;
             token: string;
         };
+        LinkOutline: {
+            sections: components["schemas"]["LinkSection"][];
+        };
+        LinkPage: {
+            /** Format: int64 */
+            level: number;
+            path: string;
+            title: string;
+        };
         LinkPart: {
             /** Format: int64 */
             id: number;
@@ -20519,6 +20545,11 @@ export interface components {
         LinkParts: {
             libraries: components["schemas"]["LinkPart"][];
             lists: components["schemas"]["LinkPart"][];
+        };
+        LinkSection: {
+            color?: string;
+            name: string;
+            pages: components["schemas"]["LinkPage"][];
         };
         LinkSettings: {
             /** Format: int64 */
@@ -22928,6 +22959,7 @@ export interface components {
             error?: string;
             meeting?: boolean;
             needsPassword?: boolean;
+            notes?: string;
             share?: components["schemas"]["PublicShare"];
             token: string;
         };
@@ -23031,6 +23063,11 @@ export interface components {
             mtime: string;
             name: string;
             note?: string;
+            /**
+             * @description A notebook or a section: shown as notes, view only
+             * @enum {string}
+             */
+            notebook?: "notebook" | "section";
             office: string[];
             officeEdit: boolean;
             owner: string;
@@ -24243,6 +24280,8 @@ export interface components {
             withName: string;
         };
         SharesOutputBody: {
+            /** @description Links to this item are view only (a notebook or a section) */
+            linksViewOnly?: boolean;
             shares: components["schemas"]["Share"][];
         };
         Sharing: {
@@ -50008,6 +50047,35 @@ export interface operations {
             };
         };
     };
+    "public-notebook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkOutline"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "public-office-open": {
         parameters: {
             query?: never;
@@ -60836,8 +60904,14 @@ export interface operations {
     "talk-meeting-breakouts-open": {
         parameters: {
             query?: never;
-            header?: never;
-            path?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+                call: number;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -60904,8 +60978,14 @@ export interface operations {
     "talk-meeting-breakouts-join": {
         parameters: {
             query?: never;
-            header?: never;
-            path?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+                call: number;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -60972,8 +61052,14 @@ export interface operations {
     "talk-meeting-breakouts-seats": {
         parameters: {
             query?: never;
-            header?: never;
-            path?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+                call: number;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -61005,8 +61091,14 @@ export interface operations {
     "talk-meeting-breakouts-timer": {
         parameters: {
             query?: never;
-            header?: never;
-            path?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+                call: number;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -61824,7 +61916,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                room: number;
+                call: number;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -61889,7 +61984,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                room: number;
+                call: number;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -61954,7 +62052,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                room: number;
+                call: number;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -61987,7 +62088,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                room: number;
+                call: number;
+            };
             cookie?: never;
         };
         requestBody: {

@@ -93,7 +93,9 @@ menu in your files. The owner's copy is not touched.
 
 Each link has its own settings:
 
-- Access: Can view, Can edit, or for folders Upload only.
+- Access: Can view, Can edit, or for folders Upload only. A link to a
+  notebook or to one of its sections is always Can view (see
+  [Notes](notes.md#links-to-a-notebook)).
 - Expires: an end date. Click No expiry to remove it.
 - Password: click Add, type the password and click Set. Change replaces
   it and Remove takes it off.

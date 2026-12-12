@@ -87,6 +87,9 @@ export function Sharing({ node }: { node: Item }) {
 function SharingList({ node, e2ee }: { node: Item; e2ee: boolean }) {
   const [shares, setShares] = useState<Share[] | null>(null)
   const [access, setAccess] = useState<Access[] | null>(null)
+  // A notebook or a section: its links give viewing only (the server's
+  // rule, shares/notebooklinks.go), so they offer no other access.
+  const [viewOnlyLinks, setViewOnlyLinks] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const canShare = has(node.permissions, P.share)
   // The organisation's sharing policy (O5): what is offered here; the
@@ -103,6 +106,7 @@ function SharingList({ node, e2ee }: { node: Item; e2ee: boolean }) {
         api<Schemas['AccessOutputBody']>('GET', `/shares/access?${q}`),
       ])
       setShares(r.shares)
+      setViewOnlyLinks(!!r.linksViewOnly)
       setAccess(a.access)
     } catch (e) {
       setError(e)
@@ -209,7 +213,7 @@ function SharingList({ node, e2ee }: { node: Item; e2ee: boolean }) {
               {/* The organisation's policy asks a password of every link
                   (O5; the server refuses one without). */}
               {policy?.linkPassword && <NewLinkWithPassword onCreate={(password) => create({ type: 'link', permissions: P.read, password })} />}
-              {links.map((s) => <LinkCard key={s.id} share={s} node={node} onUpdate={update} onRemove={remove} />)}
+              {links.map((s) => <LinkCard key={s.id} share={s} node={node} viewOnly={viewOnlyLinks} onUpdate={update} onRemove={remove} />)}
             </section>
           )}
         </>
@@ -348,7 +352,7 @@ const day = (iso?: string) => (iso ? new Date(iso).toISOString().slice(0, 10) : 
 // LinkCard is one public link: its address with Copy, its access, expiry
 // and password in view, and its rarer options (hiding the download, a
 // download limit, a label, sending it by mail) under More.
-function LinkCard({ share: s, node, onUpdate, onRemove }: CardProps) {
+function LinkCard({ share: s, node, viewOnly, onUpdate, onRemove }: CardProps & { viewOnly: boolean }) {
   const [pw, setPw] = useState('')
   const [editingPw, setEditingPw] = useState(false)
   const access = linkAccessOf(s.permissions)
@@ -385,7 +389,7 @@ function LinkCard({ share: s, node, onUpdate, onRemove }: CardProps) {
       </div>
       {s.url && <Copy value={s.url} label="Link address" />}
       <div className="share-link-options">
-        {row('Access', (
+        {row('Access', viewOnly ? <span className="share-fixed">{roleName.view}</span> : (
           <select aria-label="Link access" value={access} onChange={(e) => void onUpdate(s, { permissions: linkPerms(e.target.value as LinkAccess, node.isDir) })}>
             <option value="view">{roleName.view}</option>
             {has(node.permissions, P.update) && <option value="edit">{roleName.edit}</option>}

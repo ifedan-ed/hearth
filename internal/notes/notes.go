@@ -166,6 +166,13 @@ func kindOf(key, p string, isDir bool) string {
 
 const resourceDir = "_resources"
 
+// FolderKind is kindOf for other packages: what a folder entry is, by its
+// storage and its path there ("notebook", "section" or ""). Sharing asks
+// it to hold links to a notebook or a section to viewing (a visitor's
+// page cannot edit notes, and an upload through it would be a loose
+// file that Notes does not show).
+func FolderKind(storageKey, p string, isDir bool) string { return kindOf(storageKey, p, isDir) }
+
 // IsNotebook says whether a node, as its owner sees it, is a notebook: a
 // folder of their own straight under /Notebooks (kindOf's rule). Shares
 // use it to open a shared notebook in Notes from the bell.
