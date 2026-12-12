@@ -2,19 +2,20 @@
 // "Self-service sign-in"): the name and then the password on two pages,
 // a code mailed to a member (Get a code) with the name carried over,
 // Guest sign in, Forgot password and its link's page, Create account in
-// both of its modes, and an admin adding people by address. The mail is
+// both of its modes (with a password or a passkey; the waiting person
+// told so at sign-in), and an admin adding people by address. The mail is
 // read back from the throwaway mail server (MAIL_TEST_DOVECOT=1); the
 // tests that need it skip without. Runs at desktop and phone size and in
 // WebKit (desktop and iPhone). Screenshots self-*.
 import { expect, test, type Page } from '@playwright/test'
-import { adminPassword, api, isPhone, makeUser, nav, openUserMenu, password, shot, signIn, signedIn, unique } from './helpers'
+import { adminPassword, api, isPhone, makeUser, nav, openUserMenu, password, shot, signIn, signedIn, signOut, unique } from './helpers'
 import { linkIn, mailOn, newest } from './mailbox'
 import { smallTargets } from './signin-designs'
 
 // settings saves the admins' sign-in settings through their API.
-async function settings(baseURL: string, body: { emailCodes?: boolean; signup?: 'off' | 'open' | 'approval'; signupDomains?: string[] }) {
+async function settings(baseURL: string, body: { emailCodes?: boolean; signup?: 'off' | 'open' | 'approval'; signupDomains?: string[]; signupGroupIds?: number[] }) {
   const admin = await api(baseURL, 'admin', adminPassword())
-  await admin.call('PUT', '/admin/signin-settings', { emailCodes: true, signup: 'off', signupDomains: [], ...body })
+  await admin.call('PUT', '/admin/signin-settings', { emailCodes: true, signup: 'off', signupDomains: [], signupGroupIds: [], ...body })
   await admin.dispose()
 }
 
@@ -81,7 +82,7 @@ test('Get a code: a member signs in with a mailed code, the name carried over', 
   await expect(page.getByLabel('Code')).toBeFocused()
   await sound(page, isPhone(info))
   await shot(page, info, 'self-04-code')
-  const code = (await mailed(addr, /is your Hearth sign-in code/)).match(/^Subject: (\d{6})/m)![1]
+  const code = (await mailed(addr, /^Your Hearth code: \d{6}/)).match(/^Subject: Your Hearth code: (\d{6})/m)![1]
   // The way back is the password's page, with the name still there.
   await page.getByRole('button', { name: `${name}, change` }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Enter password' })).toBeVisible()
@@ -112,7 +113,7 @@ test('Guest sign in: its own page, and a member\'s address there is no dead end'
   await page.getByRole('button', { name: 'Send code' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Enter the code' })).toBeVisible()
   await shot(page, info, 'self-06-guest-code')
-  const code = (await mailed(addr, /is your Hearth sign-in code/)).match(/^Subject: (\d{6})/m)![1]
+  const code = (await mailed(addr, /^Your Hearth code: \d{6}/)).match(/^Subject: Your Hearth code: (\d{6})/m)![1]
   await page.getByLabel('Code').fill(code)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await signedIn(page)
@@ -227,9 +228,15 @@ test('Create account, needs approval: the account waits for an admin', async ({ 
   await page.goto(linkIn(await mailed(addr, /Confirm your Hearth account/), '/invite/confirm'))
   await expect(page.getByRole('heading', { level: 1, name: 'Waiting for approval' })).toBeVisible()
   await shot(page, info, 'self-14-waiting')
-  // Not an account yet.
-  await signIn(page, name, password)
+  // Not an account yet: the right password is told it waits, a wrong one
+  // reads as any wrong one.
+  await signIn(page, name, 'not the password')
   await expect(page.getByRole('alert')).toHaveText('Wrong username or password')
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page.getByRole('alert')).toHaveText("Your account is waiting for an administrator's approval")
+  await sound(page, isPhone(info))
+  await shot(page, info, 'self-14b-waiting-signin')
 
   // The admin: told under the bell, and the list in Users.
   const ctx = await browser.newContext({ ...info.project.use, baseURL })
@@ -317,8 +324,62 @@ test('Administration, Sign-in: who may get in by themselves', async ({ page, bas
   await form.getByRole('button', { name: 'Save domains' }).click()
   await expect(form.getByLabel('Allowed email domains')).toHaveValue('example.org, hearth.test')
   const admin = await api(baseURL!, 'admin', adminPassword())
-  expect(await admin.call('GET', '/admin/signin-settings')).toEqual({ emailCodes: true, signup: 'approval', signupDomains: ['example.org', 'hearth.test'] })
+  expect(await admin.call('GET', '/admin/signin-settings')).toEqual({ emailCodes: true, signup: 'approval', signupDomains: ['example.org', 'hearth.test'], signupGroupIds: [] })
+  // Default groups: ticked, saved as they change.
+  const group = await admin.call('POST', '/admin/groups', { name: unique(info, 'Joiners') }) as { id: number; name: string }
+  await page.reload()
+  const groups = form.getByRole('group', { name: 'Default groups' })
+  await groups.getByLabel(group.name).check()
+  await expect(groups.getByLabel(group.name)).toBeChecked()
+  await sound(page, isPhone(info))
+  await shot(page, info, 'self-19b-admin-default-groups')
+  await expect.poll(async () => ((await admin.call('GET', '/admin/signin-settings')) as { signupGroupIds: number[] }).signupGroupIds).toEqual([group.id])
+  await admin.call('DELETE', `/admin/groups/${group.id}`)
   await admin.dispose()
+})
+
+test('Create account with a passkey: made at the mailed link, then the passkey signs in', async ({ page, browser, baseURL, browserName }, info) => {
+  test.skip(!mailOn, 'needs the throwaway mail server (MAIL_TEST_DOVECOT=1)')
+  // The virtual authenticator is Chromium's (a CDP session); WebKit has none.
+  test.skip(browserName !== 'chromium', 'the virtual authenticator is Chromium only')
+  test.setTimeout(120_000)
+  const name = unique(info, 'pkn')
+  const addr = `${name}@hearth.test`
+  await settings(baseURL!, { signup: 'open' })
+  // The apps' Create account opens the page there (/?signup).
+  await page.goto('/?signup')
+  await expect(page.getByRole('heading', { level: 1, name: 'Create account' })).toBeVisible()
+  await page.getByLabel('Name', { exact: true }).fill('Pia Passkey')
+  await page.getByLabel('Username').fill(name)
+  await page.getByLabel('Email').fill(addr)
+  await page.getByRole('button', { name: 'Use a passkey instead' }).click()
+  await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0)
+  await sound(page, isPhone(info))
+  await shot(page, info, 'self-11b-create-passkey')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Check your mail' })).toBeVisible()
+  const link = linkIn(await mailed(addr, /Confirm your Hearth account/), '/invite/confirm')
+
+  // Opened in another browser (the mail app's): the passkey is made there.
+  const ctx = await browser.newContext({ ...info.project.use, baseURL })
+  const other = await ctx.newPage()
+  const cdp = await ctx.newCDPSession(other)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  })
+  await other.goto(link)
+  await expect(other.getByRole('button', { name: 'Create passkey' })).toBeVisible()
+  await sound(other, isPhone(info))
+  await shot(other, info, 'self-13b-confirm-passkey')
+  await other.getByRole('button', { name: 'Create passkey' }).click()
+  await signedIn(other)
+  await expect(other.getByText(', Pia')).toBeVisible()
+  // Signed out, the passkey alone signs in again.
+  await signOut(other)
+  await other.getByRole('button', { name: 'Sign in with a passkey' }).click()
+  await signedIn(other)
+  await ctx.close()
 })
 
 // The rest of what the manual promises here (admin/signin.md, "Forgotten

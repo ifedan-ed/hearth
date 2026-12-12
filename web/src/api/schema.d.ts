@@ -2445,7 +2445,7 @@ export interface paths {
         delete: operations["admin-user-delete"];
         options?: never;
         head?: never;
-        /** Disable or enable, make or unmake admin, set groups */
+        /** Disable or enable, make or unmake admin, set groups or the plan */
         patch: operations["admin-user-update"];
         trace?: never;
     };
@@ -3418,9 +3418,49 @@ export interface paths {
         put?: never;
         /**
          * Confirm the address of an account asked for
-         * @description With the token the asking browser kept, or the password chosen (401 password_required asks for it). Signs in, or answers waiting where an admin approves each account.
+         * @description With the token the asking browser kept, or the password chosen (401 password_required asks for it). A sign-up that chose a passkey answers 401 passkey_required: its passkey is made with signup-passkey-begin and -finish. Signs in, or answers waiting where an admin approves each account.
          */
         post: operations["signup-confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/signup/passkey/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start making the passkey of a sign-up that chose one
+         * @description With the mailed link's token; every link that cannot be used answers the same 404.
+         */
+        post: operations["signup-passkey-begin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/signup/passkey/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The sign-up's new passkey: confirms the address
+         * @description Makes the account with the passkey and signs in, or answers waiting where an admin approves each account.
+         */
+        post: operations["signup-passkey-finish"];
         delete?: never;
         options?: never;
         head?: never;
@@ -21281,6 +21321,8 @@ export interface components {
             api: number;
             /** @description The oldest build served per platform; 0: any. The iPad app is the ios build. */
             minBuild: components["schemas"]["MinBuilds"];
+            /** @description Accounts can be created from the sign-in page (open /?signup in a browser) */
+            signup: boolean;
         };
         NewAppPasswordOutputBody: {
             appPassword: components["schemas"]["AppPassword"];
@@ -21884,6 +21926,7 @@ export interface components {
             noPassword?: boolean;
             /** @description A new address that was mailed a code: it becomes the account's with POST /me/email/confirm */
             pendingEmail?: string;
+            plan?: string;
             /** Format: int64 */
             quota: number;
             twoFactor: boolean;
@@ -24645,12 +24688,20 @@ export interface components {
         SignupInputBody: {
             displayName?: string;
             email: string;
-            password: string;
+            /** @description A passkey instead of a password: made when the mailed link is opened */
+            passkey?: boolean;
+            password?: string;
             username: string;
         };
         SignupOutputBody: {
             /** @description Kept by the browser that asked: with it the mailed link confirms without the password */
             browser: string;
+        };
+        SignupPasskeyFinishInputBody: {
+            credential: {
+                [key: string]: unknown;
+            };
+            token: string;
         };
         SlideState: {
             failed?: boolean;
@@ -26943,6 +26994,7 @@ export interface components {
             /** Format: date-time */
             lastLoginAt?: string;
             noPassword?: boolean;
+            plan?: string;
             /** Format: int64 */
             quota: number;
             twoFactor: boolean;
@@ -26970,6 +27022,7 @@ export interface components {
             disabled?: boolean;
             groupIds?: number[] | null;
             isAdmin?: boolean;
+            plan?: string;
             /** Format: int64 */
             quota?: number;
         };
@@ -27077,6 +27130,8 @@ export interface components {
             email: string;
             /** Format: int64 */
             id: number;
+            passkey: boolean;
+            plan?: string;
             username: string;
         };
         WaitingSignupsOutputBody: {
@@ -27110,6 +27165,7 @@ export interface components {
             /** @enum {string} */
             signup: "off" | "open" | "approval";
             signupDomains: string[];
+            signupGroupIds?: number[];
         };
         WaysBoot: {
             codes: boolean;
@@ -34864,6 +34920,73 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SignupConfirmInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignupConfirmOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signup-passkey-begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signup-passkey-finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignupPasskeyFinishInputBody"];
             };
         };
         responses: {

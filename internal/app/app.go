@@ -13,6 +13,7 @@ import (
 	"hearth/internal/moderation"
 	"hearth/internal/orgpolicy"
 	"hearth/internal/signinways"
+	"hearth/internal/signup"
 	"hearth/internal/sso"
 	"hearth/internal/sysinfo"
 	"io/fs"
@@ -327,6 +328,10 @@ type App struct {
 	guestIdle time.Duration
 }
 
+// Notifications is the bell's service: what an admin is told, and how
+// (the tests give it a mailer as the server's start does, SetMail).
+func (a *App) Notifications() *notifications.Service { return a.notes }
+
 // Close releases what Open connected, in reverse order.
 func (a *App) Close() {
 	for i := len(a.cleanup) - 1; i >= 0; i-- {
@@ -417,6 +422,9 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.SigninWays = signinways.New(a.Pool)
 	a.Auth.SetSigninSettings(a.SigninWays.Get)
 	a.Users.SetSigninSettings(a.SigninWays.Get)
+	// The server's sign-up hook (internal/signup): a build's own file in
+	// package main may register one (billing); none is signup.Nop.
+	a.Users.SetSignupHook(signup.Registered())
 	// Kerberos sign-in: its sessions are made by auth's SignInKerberos.
 	a.Kerberos = kerbsignin.New(kerbsignin.Deps{Pool: a.Pool, KV: a.KV, Box: box, Auth: a.Auth, Users: a.Users, Ways: a.SigninWays.Get, Log: a.Log})
 	a.teams = teams.New(a.Pool, a.notes)

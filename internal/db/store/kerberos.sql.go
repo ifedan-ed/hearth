@@ -218,7 +218,7 @@ func (q *Queries) SaveKerberosSettings(ctx context.Context, arg SaveKerberosSett
 }
 
 const usersByWholeEmail = `-- name: UsersByWholeEmail :many
-SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at FROM users
+SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at, plan FROM users
 WHERE kind = 'user' AND email IS NOT NULL AND lower(email) = lower($1::text)
 ORDER BY id
 LIMIT 2
@@ -261,6 +261,7 @@ func (q *Queries) UsersByWholeEmail(ctx context.Context, email string) ([]User, 
 			&i.EmailCodeAt,
 			&i.DisabledBy,
 			&i.DeletedAt,
+			&i.Plan,
 		); err != nil {
 			return nil, err
 		}

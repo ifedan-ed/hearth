@@ -95,11 +95,19 @@ Forgot password on the sign-in page to get a new one.
 When [Creating accounts](signin.md#letting-people-create-accounts) is
 set to Needs approval, people who confirmed their email address wait in
 Administration > Users under Waiting for approval. Every administrator
-gets a notification when someone is waiting.
+gets a notification under the bell, on their phones, and by email to the
+address on their account.
 
-- Select Approve to make the account. The person gets an email and signs
-  in with the password they chose.
+Each request shows the name, username and address, "Passkey" when the
+person chose one instead of a password, and the plan when a sign-up hook
+set one.
+
+- Select Approve to make the account, in the default groups. The person
+  gets an email and signs in with the password or passkey they chose.
 - Select Decline to remove the request. No email is sent.
+
+Until you answer, the person is told their account is waiting when they
+sign in.
 
 A request that nobody answers is removed after 30 days.
 

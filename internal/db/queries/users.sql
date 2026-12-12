@@ -1,6 +1,6 @@
 -- name: CreateUser :one
-INSERT INTO users (username, email, display_name, password_hash, kind, is_admin, webauthn_handle, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO users (username, email, display_name, password_hash, kind, is_admin, webauthn_handle, created_by, plan)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING *;
 
 -- name: GetUser :one
@@ -161,3 +161,7 @@ ORDER BY id;
 -- when that person (a guest) is switched off.
 -- name: SharersWithUser :many
 SELECT DISTINCT owner_id FROM shares WHERE with_user_id = $1;
+
+-- An account's plan (internal/signup; users.plan).
+-- name: SetUserPlan :exec
+UPDATE users SET plan = $2 WHERE id = $1;

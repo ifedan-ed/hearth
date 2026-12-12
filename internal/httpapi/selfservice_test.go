@@ -443,7 +443,10 @@ func TestSignup(t *testing.T) {
 	if _, err := e.app.Users.ByUsername(ctx, "ada"); err == nil {
 		t.Fatal("an account before the address was confirmed")
 	}
-	must(t, e.client().signin("ada", pw), 401)
+	// No account yet: signing in says the address is to be confirmed.
+	if r := must(t, e.client().signin("ada", pw), 403); r.code() != "account_unconfirmed" {
+		t.Fatal(r.raw)
+	}
 	token := mail.tokenIn(t, "/invite/confirm#")
 
 	// Another browser: the password is asked, a wrong one refused.
@@ -530,7 +533,9 @@ func TestSignupNeedsApproval(t *testing.T) {
 	}
 	// The link is used; there is no account and no sign-in.
 	must(t, c.do("POST", "/api/v1/auth/signup/confirm", map[string]string{"token": token, "password": pw}), 404)
-	must(t, e.client().signin("ada", pw), 401)
+	if r := must(t, e.client().signin("ada", pw), 403); r.code() != "account_waiting" {
+		t.Fatal(r.raw)
+	}
 	if n := e.dbCount("SELECT count(*) FROM notifications WHERE user_id = $1 AND subject = 'ada asks for an account'", boss.ID); n != 1 {
 		t.Fatalf("the admin's bell: %d", n)
 	}

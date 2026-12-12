@@ -13,6 +13,7 @@ import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { ask, Badge, Button, Copy, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { GroupPicker } from './Admin'
 import '../settings/settings.css'
 import '../../ui/shared.css'
 import './signinprovider.css'
@@ -67,14 +68,21 @@ export function SignInProvider() {
 // Accounts: who may get in without an admin (internal/signinways).
 // Members' emailed sign-in codes (on unless switched off), and creating
 // an account from the sign-in page: off, open, or after an admin's
-// approval, from any address or only the domains named. The switch and
-// the choice save as they change, as Provisioning's switch below does;
-// the domains have their own button.
+// approval, from any address or only the domains named, joining the
+// groups ticked. The switch, the choice and the groups save as they
+// change, as Provisioning's switch below does; the domains have their
+// own button.
 function Accounts() {
   const { data, reload } = useData(() => api<Schemas['Ways']>('GET', '/admin/signin-settings'))
+  const groups = useData(() => api<Schemas['GroupsOutputBody']>('GET', '/admin/groups'))
   const [domains, setDomains] = useState('')
+  // The ticks show at once; the save follows (and the reload confirms).
+  const [picked, setPicked] = useState<number[]>([])
   useEffect(() => {
-    if (data) setDomains((data.signupDomains ?? []).join(', '))
+    if (data) {
+      setDomains((data.signupDomains ?? []).join(', '))
+      setPicked(data.signupGroupIds ?? [])
+    }
   }, [data])
   const save = useAction(async (change: Partial<Schemas['Ways']>) => {
     await api('PUT', '/admin/signin-settings', { ...data, ...change })
@@ -102,6 +110,10 @@ function Accounts() {
           <Field label="Allowed email domains" className="grow" placeholder="Any" autoCapitalize="none" spellCheck={false} value={domains} onChange={(e) => setDomains(e.target.value)} />
           <Button type="submit" busy={save.busy}>Save domains</Button>
         </form>
+      )}
+      {data.signup !== 'off' && (groups.data?.groups ?? []).length > 0 && (
+        <GroupPicker legend="Default groups" groups={groups.data!.groups} value={picked}
+          onChange={(signupGroupIds) => { setPicked(signupGroupIds); void save.run({ signupGroupIds }) }} />
       )}
       <ErrorText error={save.error} />
     </section>

@@ -2,9 +2,10 @@
 // (docs/decisions.md, 2026-12-06, "Self-service sign-in"), each in the
 // instance's sign-in design:
 // - Create account, where the admins allow it: name, username, email and
-//   password, then a link mailed to the address;
+//   a password or a passkey, then a link mailed to the address;
 // - that link's page (/invite/confirm#<token>): signed in at once in the
-//   browser that asked, the password asked in any other, "Waiting for
+//   browser that asked, the password asked in any other; for a passkey,
+//   the passkey made there, in whichever browser opened it; "Waiting for
 //   approval" where an admin lets each account in;
 // - a reset link's page (/invite/reset#<token>): the new password, then signed
 //   in (a second step that is not mail is still asked).
@@ -13,15 +14,18 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, type Boot, type Schemas } from '../../api/client'
 import { useUsable } from '../../lib/usable'
+import * as webauthn from '../../lib/webauthn'
 import { dropSignup, heldSignup, keepSignup, readToken } from './flow'
 import { Btn, Notice, Secret, Sent, Text, type Frame } from './parts'
 
 const usernamePattern = '[A-Za-z0-9][A-Za-z0-9._@\\-]*'
 
 // SignupForm is Create account. email: the name typed on the sign-in
-// page, when it is an address.
+// page, when it is an address. A passkey instead of the password is
+// offered where the browser has passkeys: it is made at the mailed link.
 export function SignupForm({ Frame, email, onBack }: { Frame: Frame; email: string; onBack: () => void }) {
   const [f, setF] = useState({ displayName: '', username: '', email: email.includes('@') ? email : '', password: '' })
+  const [passkey, setPasskey] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [sent, setSent] = useState(false)
@@ -31,7 +35,7 @@ export function SignupForm({ Frame, email, onBack }: { Frame: Frame; email: stri
     setBusy(true)
     setError(null)
     try {
-      const r = await api<{ browser: string }>('POST', '/auth/signup', f)
+      const r = await api<{ browser: string }>('POST', '/auth/signup', passkey ? { ...f, password: '', passkey: true } : f)
       keepSignup(r.browser)
       setSent(true)
     } catch (err) {
@@ -49,11 +53,14 @@ export function SignupForm({ Frame, email, onBack }: { Frame: Frame; email: stri
           autoCapitalize="none" spellCheck={false} value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} />
         <Text label="Email" name="email" type="email" autoComplete="email" required maxLength={254} autoCapitalize="none" spellCheck={false}
           value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
-        <Secret label="Password" name="new-password" autoComplete="new-password" required minLength={8} maxLength={1024}
-          value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+        {!passkey && <Secret label="Password" name="new-password" autoComplete="new-password" required minLength={8} maxLength={1024}
+          value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />}
         <Notice error={error} />
         <div className="sx-actions"><Btn kind="primary" type="submit" busy={busy}>Create account</Btn></div>
-        <Btn kind="quiet" disabled={busy} onClick={onBack}>Back</Btn>
+        <div className="sx-links">
+          {webauthn.supported() && <Btn kind="quiet" disabled={busy} onClick={() => setPasskey(!passkey)}>{passkey ? 'Use a password instead' : 'Use a passkey instead'}</Btn>}
+          <Btn kind="quiet" disabled={busy} onClick={onBack}>Back</Btn>
+        </div>
       </form>
     </Frame>
   )
@@ -64,27 +71,48 @@ type Confirmed = { waiting: boolean; boot?: Boot }
 // ConfirmForm is the page of the link that confirms an account's address.
 export function ConfirmForm({ Frame, setBoot }: { Frame: Frame; setBoot: (b: Boot) => void }) {
   const [token] = useState(readToken)
-  // What the page shows: working, the password asked, waiting for an
-  // admin, or a link that cannot be used.
-  const [state, setState] = useState<'busy' | 'password' | 'waiting' | 'gone'>('busy')
+  // What the page shows: working, the password asked, the passkey to
+  // make, waiting for an admin, or a link that cannot be used.
+  const [state, setState] = useState<'busy' | 'password' | 'passkey' | 'waiting' | 'gone'>('busy')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const started = useRef(false)
   useUsable(state !== 'busy')
 
+  const done = (r: Confirmed) => {
+    dropSignup()
+    if (r.waiting || !r.boot) setState('waiting')
+    else setBoot(r.boot)
+  }
   const confirm = async (body: { browser?: string; password?: string }) => {
     setBusy(true)
     setError(null)
     try {
-      const r = await api<Confirmed>('POST', '/auth/signup/confirm', { token, ...body })
-      dropSignup()
-      if (r.waiting || !r.boot) setState('waiting')
-      else setBoot(r.boot)
+      done(await api<Confirmed>('POST', '/auth/signup/confirm', { token, ...body }))
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'password_required') setState('password')
+      if (err instanceof ApiError && err.code === 'passkey_required') setState('passkey')
+      else if (err instanceof ApiError && err.code === 'password_required') setState('password')
       else if (err instanceof ApiError && err.code === 'signup_gone') { setError(err); setState('gone') }
       else { setError(err); setPassword(''); setState((s) => (s === 'busy' ? 'password' : s)) }
+    } finally {
+      setBusy(false)
+    }
+  }
+  // The passkey of a sign-up that chose one, made here: the press starts
+  // the prompt (browsers ask for one).
+  const makePasskey = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const opts = await api<Record<string, unknown>>('POST', '/auth/signup/passkey/begin', { token })
+      const credential = await webauthn.create(opts)
+      done(await api<Confirmed>('POST', '/auth/signup/passkey/finish', { token, credential }))
+    } catch (err) {
+      // The browser's own refusal (cancelled, timed out, no passkey
+      // support there) is a DOMException: said plainly, with the way on.
+      if (err instanceof ApiError && err.code === 'signup_gone') setState('gone')
+      setError(err instanceof DOMException ? new ApiError(400, 'passkey_cancelled', 'No passkey was created. Select Create passkey to try again.') : err)
     } finally {
       setBusy(false)
     }
@@ -104,6 +132,16 @@ export function ConfirmForm({ Frame, setBoot }: { Frame: Frame; setBoot: (b: Boo
   if (state === 'waiting') return <Frame title="Waiting for approval"><div className="sx-form" /></Frame>
   if (state === 'gone') return <Gone Frame={Frame} title="Create account" error={error} />
   if (state === 'busy') return <Frame title="Create account"><div className="sx-form" aria-busy="true" /></Frame>
+  if (state === 'passkey') {
+    return (
+      <Frame title="Create account">
+        <div className="sx-form">
+          <Notice error={error} />
+          <div className="sx-actions"><Btn kind="primary" busy={busy} onClick={() => void makePasskey()} autoFocus>Create passkey</Btn></div>
+        </div>
+      </Frame>
+    )
+  }
   return (
     <Frame title="Create account">
       <form className="sx-form" onSubmit={(e) => { e.preventDefault(); void confirm({ password }) }}>

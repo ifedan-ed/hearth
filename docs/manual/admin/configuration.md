@@ -1078,6 +1078,23 @@ Required with `CALLS_LIVEKIT_URL`.
 That key's secret, at least 32 characters. It signs room tokens and
 LiveKit's webhooks to Hearth.
 
+### CALLS_DIALIN_NUMBERS
+
+Default: empty (no phone dial-in).
+
+The phone numbers people call to join a meeting, as `Label=+number` in
+international form, separated by commas, for example
+`United States=+15550100000`. Meetings show them with their PIN in this
+order. Needs calls and `CALLS_DIALIN_TRUNK_ADDRESSES`; see
+[Turning on dial-in](calls.md#turning-on-dial-in).
+
+### CALLS_DIALIN_TRUNK_ADDRESSES
+
+Required with `CALLS_DIALIN_NUMBERS`.
+
+The telephone provider's signalling addresses or ranges, separated by
+commas. LiveKit's SIP service takes calls from these only.
+
 ### GIPHY_API_KEY
 
 Default: empty (no GIFs).

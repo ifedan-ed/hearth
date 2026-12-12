@@ -6,10 +6,10 @@
 SELECT * FROM signin_settings;
 
 -- name: SaveSigninSettings :one
-INSERT INTO signin_settings (id, email_codes, signup, signup_domains, updated_at)
-VALUES (true, $1, $2, $3, now())
+INSERT INTO signin_settings (id, email_codes, signup, signup_domains, signup_group_ids, updated_at)
+VALUES (true, $1, $2, $3, $4, now())
 ON CONFLICT (id) DO UPDATE SET email_codes = excluded.email_codes, signup = excluded.signup,
-    signup_domains = excluded.signup_domains, updated_at = now()
+    signup_domains = excluded.signup_domains, signup_group_ids = excluded.signup_group_ids, updated_at = now()
 RETURNING *;
 
 -- name: CreatePasswordReset :exec
@@ -34,11 +34,12 @@ DELETE FROM password_resets WHERE token_hash = $1 AND expires_at > now() RETURNI
 -- A sign-up waiting for its address: asking again for the same address
 -- replaces it, unless it is confirmed already and waits for an admin.
 -- name: PutSignup :execrows
-INSERT INTO signups (token_hash, browser_hash, username, email, display_name, password_hash, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO signups (token_hash, browser_hash, username, email, display_name, password_hash, expires_at, webauthn_handle, plan)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 ON CONFLICT (email) DO UPDATE SET token_hash = excluded.token_hash, browser_hash = excluded.browser_hash,
     username = excluded.username, display_name = excluded.display_name, password_hash = excluded.password_hash,
-    created_at = now(), expires_at = excluded.expires_at
+    created_at = now(), expires_at = excluded.expires_at, webauthn_handle = excluded.webauthn_handle,
+    plan = excluded.plan, passkey = NULL
 WHERE signups.confirmed_at IS NULL;
 
 -- name: DropExpiredSignups :exec
@@ -53,9 +54,10 @@ SELECT * FROM signups WHERE token_hash = $1 AND confirmed_at IS NULL AND expires
 DELETE FROM signups WHERE token_hash = $1 AND confirmed_at IS NULL AND expires_at > now() RETURNING *;
 
 -- The link used where an admin approves each account: the row stays,
--- confirmed, until then.
+-- confirmed, until then, with the passkey made at the link when the
+-- sign-up chose one (NULL for a password).
 -- name: ConfirmSignup :one
-UPDATE signups SET confirmed_at = now(), expires_at = $2
+UPDATE signups SET confirmed_at = now(), expires_at = $2, passkey = $3
 WHERE token_hash = $1 AND confirmed_at IS NULL AND expires_at > now()
 RETURNING *;
 
@@ -65,3 +67,17 @@ SELECT * FROM signups WHERE confirmed_at IS NOT NULL AND expires_at > now() ORDE
 -- An admin's answer: approved or declined, the row goes.
 -- name: TakeWaitingSignup :one
 DELETE FROM signups WHERE id = $1 AND confirmed_at IS NOT NULL RETURNING *;
+
+-- The sign-ups a sign-in's name may be (internal/auth signin.go): one
+-- not yet confirmed, or one waiting for an admin, by username or
+-- address. Asked only when the name is no account's.
+-- name: SignupsByLogin :many
+SELECT * FROM signups
+WHERE (lower(username) = lower(sqlc.arg(login)) OR email = lower(sqlc.arg(login))) AND expires_at > now()
+ORDER BY confirmed_at IS NULL, created_at DESC
+LIMIT 5;
+
+-- A sign-up waiting for an admin whose passkey a sign-in answered with.
+-- name: WaitingSignupByHandle :one
+SELECT * FROM signups
+WHERE webauthn_handle = $1 AND passkey IS NOT NULL AND confirmed_at IS NOT NULL AND expires_at > now();
