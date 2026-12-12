@@ -61,8 +61,10 @@ same whether the account exists or not.
 ### Emailed sign-in codes
 
 A member can sign in with a six-digit code sent to their account's email
-address instead of their password (Get a code on the password page). An
-authenticator app or a passkey is still asked after the code. Guests
+address instead of their password (Get a code on the password page). The
+mail also has a link, Or sign in with this link, which does the same in
+the browser where the sign-in began. An authenticator app or a passkey
+is still asked after the code. Guests
 always sign in this way, from Guest sign in.
 
 To switch members' codes off or on:
@@ -599,5 +601,4 @@ audit log as made by "directory (SCIM)".
 
 ## Features not available yet
 
-- Emailed sign-in links, account recovery by mail, and mail about
-  sign-ins from new devices for Hearth's own accounts.
+- Mail about sign-ins from new devices for Hearth's own accounts.

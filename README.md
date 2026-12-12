@@ -20,28 +20,28 @@ still runs on its own and speaks open standards.
 
 Status: phases 0 (foundations), 1 (files), 2 (calendar, contacts,
 tasks), 3 (mail), 4 (Spaces), 4a (file encryption), 5 (the Copilot) and 6
-(PDF, signing, readers) are built and run at cloud.example, with
+(PDF, signing, readers) are built and in daily use, with
 Office, Notes and Markdown files from phase 7, Passwords and Deck from
-phase 8 and the first step of Photos (phase 8b); see the [roadmap](docs/roadmap.md).
+phase 8 and the first step of Photos (phase 8b).
 
 Mail, with an invitation answered into Hearth Calendar:
 
-![The mail screen: folders, the conversation list and an invitation card with Accept, Maybe and Decline](docs/screenshots/mail.png)
+![The mail screen: folders, the conversation list and an open message](docs/manual/images/mail-inbox.png)
 
-| Home | Files | Calendar | Mail on a phone |
+| Home | Files | Calendar | Notes |
 | --- | --- | --- | --- |
-| ![Home, Files first: Upload, recent files with who did what, the agenda, tasks and storage](docs/screenshots/dashboard.png) | ![The file list](docs/screenshots/files.png) | ![The calendar week](docs/screenshots/calendar.png) | ![The inbox at phone width](docs/screenshots/mail-phone.png) |
+| ![Home, Files first: recent files, the agenda and tasks](docs/manual/images/home-files-first.png) | ![A folder in Files](docs/manual/images/files-folder.png) | ![The calendar week](docs/manual/images/calendar-week.png) | ![A notebook in Notes](docs/manual/images/notes.png) |
 
 Every app has one frame: a quiet header with the launcher, search and the
 account, a navigation on the left, the content, a sidebar for details
-([design](docs/design.md)). It follows Microsoft's Fluent 2 design
+(docs/design.md). It follows Microsoft's Fluent 2 design
 system: its colours, type, spacing, corners, shadows and motion as tokens,
-light, dark and high contrast ([design system](docs/design-system.md);
+light, dark and high contrast (docs/design-system.md;
 admins see every component under Administration, Design system). Admins
 theme it with their organisation's colour, from which the accents are
 made, and the desktop and phone sync apps take the same colours.
 
-How it fits together ([architecture](docs/architecture.md)):
+How it fits together:
 
 <img src="docs/figures/architecture.svg" alt="Browsers and the apps reach Caddy, which passes them to one Go program, hearth, and to Hearth Office and Vaultwarden. Hearth keeps data in Postgres and Valkey and files on disk, and uses ClamAV, its own Qdrant, LiteLLM and people's mail servers" width="400">
 
@@ -116,9 +116,8 @@ How it fits together ([architecture](docs/architecture.md)):
   opens. A ticket counts as the password (the account's second step
   still applies) unless the admins count it as both factors. Off by
   default ([admin manual](docs/manual/admin/signin.md#signing-in-with-kerberos)).
-- Planned, not built: sign-in through a provider interface, and magic
-  links and new-device mail on Hearth's own sign-in
-  ([the plan](docs/identity.md)). LDAP is not supported.
+- Planned, not built: sign-in through a provider interface, and
+  new-device mail on Hearth's own sign-in. LDAP is not supported.
 - Help in the account menu: the user guide and, for admins, the
   administration guide (docs/manual), with search across the pages a
   person may read; each page loads when opened, nothing on the first
@@ -202,8 +201,7 @@ How it fits together ([architecture](docs/architecture.md)):
   passwords and ends, no guests or other servers, reads audited and kept
   six years, no web search) and says what it set; each stays editable. The phone app is not signed out by these:
   it locks instead. App passwords and sync devices keep working. Hearth
-  provides the controls; no software is HIPAA certified
-  ([the plan](docs/plans/organisations.md), section 4).
+  provides the controls; no software is HIPAA certified.
 - A weekly summary mail for admins: what needs their attention, then the
   week's figures (see Weekly summary for admins).
 - Passwords: a Bitwarden-compatible password manager, encrypted in the
@@ -464,7 +462,7 @@ How it fits together ([architecture](docs/architecture.md)):
 - Immich: connect your own Immich to pick its photos in Talk, Mail, Notes
   and Spaces, and send pictures from Files to it. See "Immich" below.
 - A change feed of every file change per storage, for Hearth's own sync
-  engine ([the plan](docs/sync.md), [the protocol](docs/sync-api.md)). The
+  engine. The
   engine and its HTTP API are not built yet; until then the desktop and
   phone sync apps sync over WebDAV.
 - The Copilot: an assistant beside every app and on a screen of its own,
@@ -483,7 +481,7 @@ A space is a place that belongs to an audience: a team (every team has
 one, made with it), groups, named people, or everyone. Its files, pages,
 tables and forms are inside, and its member list says who is in. Spaces
 live at /spaces/<address>; the launcher lists Spaces for people in one.
-How it is built: [docs/spaces.md](docs/spaces.md).
+How to use it: [Spaces](docs/manual/user/spaces.md).
 
 - Sections: Files (its libraries), Pages, Tables, Forms and Members, each
   shown when it holds something, and to managers always; a team's space
@@ -566,7 +564,7 @@ How it is built: [docs/spaces.md](docs/spaces.md).
 Tables are a person's own, shared with people, groups, teams or everyone
 (Can view, Can edit, Can manage), or a space's lists. Members have the app;
 a guest has it once a table is shared with them. How it is built:
-internal/tables and [docs/plans/phase-8a.md](docs/plans/phase-8a.md).
+internal/tables.
 
 - Home lists the tables one reaches, newest change first; New makes one,
   blank or from a template (tasks, issues, contacts, events, links).
@@ -613,8 +611,7 @@ internal/tables and [docs/plans/phase-8a.md](docs/plans/phase-8a.md).
 Forms are made by members and answered on the form's own page, signed
 in or not. Each form owns a table of its maker's: every question is a
 column, every answer a row, so the answers are filtered, sorted and
-exported in Tables. How it is built: internal/forms and
-[docs/plans/phase-8a.md](docs/plans/phase-8a.md), section 4.
+exported in Tables. How it is built: internal/forms.
 
 - Home lists one's forms (and those whose tables are shared with one to
   edit), with their state and answers; New makes one.
@@ -872,7 +869,6 @@ mail server. Phones
 get calendars and contacts from Hearth through Hearth Mail's ActiveSync.
 Recipients and the directory come from Hearth Contacts on every client,
 and mail joins Hearth's shared search
-([the plan](docs/mail-integration.md)).
 
 Built on Hearth's side: mail programs sign in with a Hearth app password
 made for Mail (Settings, App passwords). Hearth Mail asks Hearth whether
@@ -916,7 +912,7 @@ not been reviewed by an outside party yet.
 - Messages are sealed in the browser by Hearth's crypto core (Rust, as
   WebAssembly, in a worker) and opened there; the server stores and orders
   sealed bytes only.
-- Two kinds of chat ([plan](docs/plans/talk-standard.md)): Encrypted, as
+- Two kinds of chat: Encrypted, as
   above, and Standard, which the server can read. Direct chats start
   Encrypted, groups and conversations Standard; the kind is chosen when
   the chat is made and never changes. Two people can have one direct
@@ -1587,7 +1583,7 @@ after Files (or the panel's "Open full screen" button), opens its screen
 with the chat history and shared chats. It is listed for the people who
 may use it: set up, switched on in Administration, and not for guests.
 
-![The Copilot beside Files: "this folder" read after a Confirm, the answer citing both files](docs/screenshots/copilot-panel.png)
+![The Copilot beside Files: "this folder" read after a Confirm, the answer citing both files](docs/manual/images/copilot-panel.png)
 
 - Replies waiting in Drafts: with "Draft replies to new mail" on, each
   new message that needs an answer gets a short reply in Drafts,
@@ -1874,8 +1870,6 @@ OpenDocument formats and the older Office formats) open in Hearth
 Office, Hearth's fork of Euro-Office, full screen under Hearth's header, with a slim bar for the way
 back, the versions and sharing.
 
-![Two people editing one document in Hearth Office](docs/screenshots/office-coediting.png)
-
 - The engine reaches Hearth through its WOPI host (internal/office).
   Every request it makes is checked in one place: a short-lived access token for
   one person and one file (signed, and revocable: it lapses an hour after
@@ -1925,7 +1919,7 @@ back, the versions and sharing.
 - New: Files' New menu makes a document,
   spreadsheet or presentation (blank in the admins' format, OOXML or ODF,
   or from a shared template), then open it.
-![Administration, Office](docs/screenshots/office-admin.png)
+![Administration, Office](docs/manual/images/admin-office.png)
 
 - Administration, Office: Office on or off, Hearth Office's addresses,
   Hearth's address
@@ -3418,8 +3412,6 @@ The apps:
   Reset returns to the instance's order, which admins set in
   Administration, Theming.
 
-![The launcher: a find field, New, recent apps, the apps and recent files](docs/screenshots/app-menu.png)
-
 Theming:
 
 - Administration, Theming: the name, slogan, primary colour, the sign-in
@@ -3457,13 +3449,9 @@ Theming:
 - The desktop and phone sync apps read the name, colours and logo from the
   capabilities and colour themselves to match.
 
-| Sign-in: Split | Sign-in: Card | Sign-in: Photo |
-| --- | --- | --- |
-| ![The split sign-in page: the form beside a collage of Hearth's screens](docs/screenshots/sign-in.png) | ![The card sign-in page: a white card on a quiet page](docs/screenshots/sign-in-card.png) | ![The photo sign-in page: a card over a landscape](docs/screenshots/sign-in-photo.png) |
+![The sign-in page](docs/manual/images/signin.png)
 
-| Theming (admins) | Appearance (everyone) |
-| --- | --- |
-| ![The Theming settings: name, slogan, colours, background, links and images](docs/screenshots/theming.png) | ![The Appearance settings: theme, dyslexia font, Home layout, the apps' order and colour](docs/screenshots/appearance.png) |
+![The Appearance settings](docs/manual/images/settings-appearance.png)
 
 ## Home
 
@@ -3616,7 +3604,7 @@ New menu entries among them), and, for a part that lives inside another
 app, the section it adds to that app's navigation. On the server a module is a package under internal and one file of
 API routes. A new module is one new registration, added to
 web/src/modules/index.ts, and touches no other module. The steps are in
-[docs/design.md](docs/design.md#how-to-add-a-module).
+docs/design.md ("How to add a module").
 
 ## Settings
 
@@ -4921,20 +4909,11 @@ helm install hearth deploy/kubernetes/hearth -f my-values.yaml
   and the [administration guide](docs/manual/admin/index.md), with the
   [configuration reference](docs/manual/admin/configuration.md); the same
   pages are in Hearth under Help
-- [Roadmap](docs/roadmap.md): phases, what each delivers, when it is done
-- [Left to do](docs/todo.md): everything still open, by area
-- [Files](docs/files.md), [Spaces](docs/spaces.md),
-  [Encryption](docs/encryption.md), [Signing to legal
-  requirements](docs/signing-legal.md): how those parts work
-- Plans: [Copilot v2](docs/copilot-v2.md), [the sync engine](docs/sync.md)
-  and [its protocol](docs/sync-api.md), [Photos](docs/photos.md), [Notes
-  v2](docs/notes-v2.md)
-- [Performance](docs/performance.md): measured speed and the budgets
-- [Architecture](docs/architecture.md): how it is built
-- [Design](docs/design.md): the look, theming, and how to add a module
-- [Decisions](docs/decisions.md): choices made and why
-- [Progress](docs/progress.md): what was done last, what is next
-- [Working rules](AGENTS.md): how code is written, tested and deployed here
+- [Installing and updating](docs/manual/admin/install.md): the first
+  install with Docker Compose, the reverse proxy, updates and Kubernetes
+- The project's own notes (the roadmap, the plans, decisions, design,
+  architecture, performance and progress, in docs/) are kept in the main
+  repository only
 
 ## Credits
 

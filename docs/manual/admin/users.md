@@ -150,7 +150,8 @@ up). Select a person to open their dialog.
 ### Disabling and enabling an account
 
 Turn on Disabled to stop someone signing in by any means. Their sessions
-and sync devices end at once, but nothing of theirs is deleted. Turn
+and sync devices end at once, and with Hearth Mail their mail programs
+are refused at once too, but nothing of theirs is deleted. Turn
 Disabled off again to let them back in.
 
 > Note: You cannot disable yourself or the last admin. An account linked
@@ -268,7 +269,8 @@ versions, previews, trash, shares and sessions.
 - An account under a [legal hold](retention.md#placing-a-legal-hold-on-people)
   cannot be deleted until the hold is released.
 - If Mailboxes are on, the person's Hearth Mail mailbox is locked at once
-  and deleted after the number of days set there.
+  and deleted after the number of days set there. Their mail programs
+  are refused at once.
 - Their place in spaces, on Deck boards and cards and in Talk meetings
   goes with them. A Talk group they alone owned passes to the member who
   has been in it longest; a chat nobody else is in is deleted with its
