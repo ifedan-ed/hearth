@@ -176,6 +176,9 @@ test('Create account: off until the admins allow it; the mailed link makes the a
 
   await settings(baseURL!, { signup: 'open', signupDomains: ['hearth.test'] })
   await page.goto('/')
+  // The sign-in page once sign-ups are on: Create account under the form.
+  await expect(page.getByRole('button', { name: 'Create account' })).toBeVisible()
+  await shot(page, info, 'self-10b-signin-create')
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Create account' })).toBeVisible()
   await page.getByLabel('Name', { exact: true }).fill('Nia New')
@@ -225,6 +228,7 @@ test('Create account, needs approval: the account waits for an admin', async ({ 
   await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Check your mail' })).toBeVisible()
+  await shot(page, info, 'self-13c-approval-sent')
   await page.goto(linkIn(await mailed(addr, /Confirm your Hearth account/), '/invite/confirm'))
   await expect(page.getByRole('heading', { level: 1, name: 'Waiting for approval' })).toBeVisible()
   await shot(page, info, 'self-14-waiting')
