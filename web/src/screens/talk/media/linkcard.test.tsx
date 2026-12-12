@@ -1,6 +1,6 @@
 // A link's preview card from the message's own fields (Rich.tsx): drawn
 // from what the sender's device read, nothing fetched from the page; a
-// preview of anything but an https link is not drawn (store.ts richOf).
+// preview of anything but an https link is not drawn.
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { richOf } from '../store'
@@ -16,8 +16,9 @@ describe('a link preview card', () => {
     expect(html).toContain('>Kinder Scout<')
     expect(html).toContain('>The highest point<')
   })
-  it('leaves out a preview of anything but https', () => {
-    expect(richOf({ preview: { url: 'javascript:alert(1)', title: 'x' } }).preview).toBeUndefined()
-    expect(richOf({ preview: { url: 'http://example.org', title: 'x' } }).preview).toBeUndefined()
+  it('draws nothing for a preview of anything but https', () => {
+    for (const url of ['javascript:alert(1)', 'http://example.org']) {
+      expect(renderToStaticMarkup(<Rich room={1} rich={richOf({ preview: { url, title: 'x' } })} />)).toBe('')
+    }
   })
 })

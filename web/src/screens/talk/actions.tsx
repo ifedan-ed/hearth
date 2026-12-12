@@ -29,7 +29,7 @@ async function copyText(text: string) {
 export default function Actions({ m, me, room, pinned, setActive, onMore, onQuote, onThread, onDraft, writer }: {
   m: Msg; me: number; room: number; pinned?: boolean; setActive: (seq: number) => void; onMore: (seq: number, at: DOMRect) => void
   onQuote?: () => void; onThread?: (root: number) => void; onDraft?: (seq: number) => void
-  // writer: the name the message was written under (Forward marks it).
+  // writer: the row's name for the message's writer (Forward marks it).
   writer: string
 }) {
   const human = m.bot !== 'copilot'

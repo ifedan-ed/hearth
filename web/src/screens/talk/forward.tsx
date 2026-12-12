@@ -10,6 +10,7 @@ import { api } from '../../api/client'
 import { Dialog, toast } from '../../ui/ui'
 import { send, useTalk, type Msg } from './store'
 import { roomName } from './Talk'
+import './forward.css'
 
 // forwardable: nothing of it is sealed into this room alone.
 export const forwardable = (m: Msg) =>
@@ -38,7 +39,8 @@ function Forward({ m, writer, mineMsg, close }: { m: Msg; room: number; writer: 
   const [busy, setBusy] = useState(false)
   const go = async (to: number) => {
     setBusy(true)
-    const from = m.fwd || writer || (mineMsg ? await myName() : '')
+    // writer is the row's name: "you" on one's own message, asked for.
+    const from = m.fwd || (mineMsg ? await myName() : writer)
     const rich = m.rich ? { ...m.rich, ...(m.rich.preview ? { preview: { ...m.rich.preview, pic: undefined } } : {}) } : {}
     await send(to, m.text, { ...rich, ...(from ? { fwd: { from } } : {}) })
     toast('Forwarded')

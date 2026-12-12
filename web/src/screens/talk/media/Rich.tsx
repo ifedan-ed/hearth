@@ -167,8 +167,11 @@ export function CardView({ c }: { c: Card }) {
 // LinkCardView is a link's preview under the words: the site, the title,
 // the description and the page's picture, as the sender's device read
 // them (sealed with the message in an Encrypted chat). Nothing is fetched
-// from the page; the picture is the room's sealed attachment.
+// from the page; the picture is the room's sealed attachment. Only a
+// preview of an https link is drawn (a message names whatever its writer
+// put there).
 function LinkCardView({ room, v }: { room: number; v: LinkPreview }) {
+  if (typeof v.url !== 'string' || !v.url.startsWith('https://')) return null
   return (
     <a className="talk-linkcard" href={v.url} target="_blank" rel="noopener noreferrer">
       {v.site && <span className="talk-linkcard-site">{v.site}</span>}

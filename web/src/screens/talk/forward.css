@@ -1,0 +1,4 @@
+/* Forward's list of chats. */
+.talk-forward-list { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow-y: auto; }
+.talk-forward-row { display: block; width: 100%; text-align: left; padding: 10px 12px; border: 0; background: none; color: inherit; font: inherit; border-radius: 8px; cursor: pointer; }
+.talk-forward-row:hover { background: var(--fill, rgba(0,0,0,.05)); }

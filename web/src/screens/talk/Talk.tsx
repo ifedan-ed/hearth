@@ -748,8 +748,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
           </div>
           {canReact && (hot || active) && (
             <Suspense fallback={null}>
-              <Actions m={m} me={me} room={room} pinned={pinned} setActive={setActive} onMore={onMore} onQuote={onQuote && quoteIt} onThread={onThread} onDraft={onDraft}
-                writer={name === 'you' ? '' : name} />
+              <Actions m={m} me={me} room={room} pinned={pinned} setActive={setActive} onMore={onMore} onQuote={onQuote && quoteIt} onThread={onThread} onDraft={onDraft} writer={name} />
             </Suspense>
           )}
         </div>

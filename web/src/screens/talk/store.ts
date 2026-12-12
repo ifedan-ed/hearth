@@ -206,7 +206,7 @@ function toMsg(w: { seq: number; sender: number; at: string; kind: number; threa
   }
   if (p?.failed === true && m.bot) m.refused = true
   if (w.sender === 0 && p?.poll) m.poll = pollOf(p.poll)
-  if (p && (p.gif || p.pic || p.file || p.voice || p.card || validPreview(p.preview))) m.rich = richOf(p)
+  if (p && (p.gif || p.pic || p.file || p.voice || p.card || p.preview)) m.rich = richOf(p)
   // Forwarded: whose message it was where it came from.
   if (typeof p?.fwd?.from === 'string') m.fwd = p.fwd.from
   if (w.kind === KIND_NOTICE && p?.notice) {
@@ -218,11 +218,7 @@ function toMsg(w: { seq: number; sender: number; at: string; kind: number; threa
 }
 
 // richOf is what of a payload is media.
-export const richOf = (p: Rich): Rich => ({ gif: p.gif, pic: p.pic, xkcd: p.xkcd, sticker: p.sticker, file: p.file, voice: p.voice, card: p.card,
-  ...(validPreview(p.preview) ? { preview: p.preview } : {}) })
-
-// A link preview is drawn only when it names an https link.
-const validPreview = (v: Rich['preview']): boolean => !!v && typeof v.url === 'string' && v.url.startsWith('https://')
+export const richOf = (p: Rich): Rich => ({ gif: p.gif, pic: p.pic, xkcd: p.xkcd, sticker: p.sticker, file: p.file, voice: p.voice, card: p.card, preview: p.preview })
 
 // Opened messages as a room takes them: the written ones to list, the
 // reactions to fold, and the range of sequence numbers they cover.
@@ -738,7 +734,7 @@ export async function send(id: number, text: string, extra: { bot?: string; for?
   const rs = roomState(id)
   const shown: Msg = { seq: 0, sender: state.me, at, kind: 1, client, text, ok: true, pending: true, ...(extra.bot ? { bot: extra.bot } : {}), ...(rich ? { rich } : {}),
     ...(extra.title ? { title: extra.title } : {}), ...(extra.reply ? { reply: extra.reply } : {}), ...(thread ? { ref: thread } : {}),
-    ...(extra.fwd ? { fwd: extra.fwd.from } : {}) }
+    fwd: extra.fwd?.from }
   if (thread) setThread(id, thread, { messages: [...threadState(id, thread).messages.filter((m) => m.client !== client), shown] })
   else setRoom(id, { messages: rs.messages.some((m) => m.client === client) ? rs.messages.map((m) => (m.client === client ? shown : m)) : [...rs.messages, shown] })
   // Shown at once above; sealed and posted after the room's sends before
