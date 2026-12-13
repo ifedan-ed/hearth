@@ -178,7 +178,9 @@ To bring it back early, open it from Snoozed and select Unsnooze.
 
 Each attachment has Download and Save to Files. Save to Files puts a
 copy in a folder you choose in your Files, without downloading it to
-your device first.
+your device first. To save into a new folder, click New folder in the
+chooser, type its name and press Enter (see
+[Choosing a folder](files.md#choosing-a-folder)).
 
 A message with several attachments also has Save all to Files under
 them. Choose a folder and select Save here: every attachment is copied

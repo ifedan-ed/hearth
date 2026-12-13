@@ -193,6 +193,21 @@ Drag items within Files to move them: drop them on a folder, or on a part
 of the path at the top. You can also choose Move or Copy from a row's
 menu, or from the bar when several items are selected.
 
+### Choosing a folder
+
+Move and Copy, Save to Files and Save all to Files in Mail, the place
+an upload or a link download goes, and the PDF tools' Save in all show
+the same folder chooser. Click a folder to open it, or a part of the
+path at the top to go back up, then click the dialog's button (Move,
+Save here, Choose) to use the folder you have open.
+
+To put the items in a folder that does not exist yet, click New folder.
+Type a name and press Enter (or click Create): the folder is made in
+the one you have open and opened, so the dialog's button now points at
+it. Press Escape, or click the cross, to stop without making one. If the
+name is taken, or you may not add folders there, the reason shows under
+the name. New folder is not offered in folders you may not add to.
+
 ## Selecting several items
 
 On a computer, point at a row and click the circle that appears, or

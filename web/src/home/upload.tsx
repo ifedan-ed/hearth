@@ -13,7 +13,7 @@ import { saveUploadFolder } from '../screens/files/UploadFolder'
 import { uploadFolder } from './parts'
 
 const LinkDialog = lazy(() => import('../screens/files/LinkDialog').then((m) => ({ default: m.LinkDialog })))
-const PickFolder = lazy(() => import('../screens/files/pick').then((m) => ({ default: m.PickFolder })))
+const PickFolder = lazy(() => import('../screens/files/PickFolder').then((m) => ({ default: m.PickFolder })))
 
 export function UploadMenu({ at, close, once, setOnce, pickFiles, pickFolder }: {
   at: { x: number; y: number }; close: () => void; once: string | null; setOnce: (f: string | null) => void

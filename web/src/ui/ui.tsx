@@ -9,6 +9,7 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   kind?: 'primary' | 'secondary' | 'danger' | 'ghost'
   icon?: IconName
   busy?: boolean
+  ref?: Ref<HTMLButtonElement>
 }
 
 export function Button({ kind = 'secondary', icon, busy, children, className, disabled, ...rest }: ButtonProps) {

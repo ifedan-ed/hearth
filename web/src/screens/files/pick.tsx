@@ -1,21 +1,22 @@
 // Choosing from Files inside another tool (mail's attachments, the PDF
 // tools, the picture editor's watermark): a folder's items, folders
-// first, the path above as buttons back up, and the two dialogs built on
-// them. Folders open on click; files tick on and off, or are taken at
-// once when only one is wanted. The search field above finds files by name
+// first, the path above as buttons back up, and the file picker built on
+// them (the folder picker is PickFolder.tsx). Folders open on click; files
+// tick on and off, or are taken at once when only one is wanted. The search field above finds files by name
 // in every folder (PickSearch); clearing it brings the folder back.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { arraySource, SelectBox, useSelection } from '../../ui/selection'
 import { Icon } from '../../ui/icons'
 import { Button, Dialog, ErrorText, Loading } from '../../ui/ui'
-import { filesApi, type Item } from './fapi'
+import { can, filesApi, P, type Item } from './fapi'
 import { parent } from './paths'
 import { PickSearchField, useNameSearch } from './PickSearch'
 import './pick.css'
 
-/** The items of the folder at path (null while loading). */
+/** The items of the folder at path (null while loading), and whether one may add to it. */
 export function useFolder(path: string) {
   const [items, setItems] = useState<Item[] | null>(null)
+  const [writable, setWritable] = useState(false)
   const [error, setError] = useState<unknown>(null)
   useEffect(() => {
     let gone = false
@@ -25,11 +26,12 @@ export function useFolder(path: string) {
       const list = [...(r.children ?? [])]
       list.sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name))
       setItems(list)
+      setWritable(can(r.folder, P.create))
       setError(null)
     }, (e) => !gone && setError(e))
     return () => { gone = true }
   }, [path])
-  return { items, error }
+  return { items, writable, error }
 }
 
 /** The path as buttons: Files, then each folder down to this one. */
@@ -121,28 +123,6 @@ export function PickFiles({ title, action, accept, multiple, start = '/', onClos
           {buttons ? buttons(chosen) : <Button kind="primary" disabled={chosen.length === 0} onClick={() => onPick(chosen)}>{action}{chosen.length > 1 ? ` ${chosen.length}` : ''}</Button>}
         </div>
       )}
-    </Dialog>
-  )
-}
-
-/** Pick a folder. */
-export function PickFolder({ title, action, start = '/', onClose, onPick }: { title: string; action: string; start?: string; onClose: () => void; onPick: (folder: string) => void }) {
-  const [path, setPath] = useState(start)
-  const { items, error } = useFolder(path)
-  const folders = items?.filter((it) => it.isDir) ?? null
-  return (
-    <Dialog open title={title} onClose={onClose}>
-      <Crumbs path={path} go={setPath} className="pick-crumbs" />
-      <ErrorText error={error} />
-      <ul className="pick" aria-label="Folders">
-        {folders === null ? <li><Loading /></li> : folders.length === 0 ? <li className="muted pick-empty">No folders inside</li> : folders.map((it) => (
-          <li key={it.path}><button type="button" className="pick-row" onClick={() => setPath(it.path)}><Icon name="folder" size={20} /><span className="pick-name">{it.name}</span><Icon name="chevron" size={16} /></button></li>
-        ))}
-      </ul>
-      <div className="actions">
-        <Button kind="ghost" onClick={onClose}>Cancel</Button>
-        <Button kind="primary" onClick={() => onPick(path)}>{action}</Button>
-      </div>
     </Dialog>
   )
 }

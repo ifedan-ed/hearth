@@ -255,19 +255,6 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 24px; 
 .field textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
 .field textarea:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent); }
 
-.mail-pick-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; margin-bottom: 8px; font-size: var(--font-size-300); }
-.mail-pick-crumbs span { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); }
-.mail-pick-crumbs button { border: 0; background: transparent; color: var(--accent); cursor: pointer; padding: 4px 6px; border-radius: var(--radius-sm); font: inherit; }
-.mail-pick-crumbs button:hover { background: var(--surface-2); }
-.mail-pick { list-style: none; margin: 0 0 16px; padding: 4px; height: min(380px, 50dvh); overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.mail-pick-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); cursor: pointer; text-align: left; }
-.mail-pick-row:hover { background: var(--surface-2); }
-.mail-pick-row > svg:first-child { color: var(--muted); flex: none; }
-.mail-pick-row.chosen { background: var(--accent-soft); }
-.mail-pick-row.chosen > svg:first-child { color: var(--accent); }
-.mail-pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mail-pick-empty { padding: 16px 10px; }
-
 .mail-menu-anchor { position: relative; }
 .mail-menu { position: fixed; z-index: 40; min-width: 200px; max-height: calc(60 * var(--dvh)); overflow: auto; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-16); }
 .mail-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); cursor: pointer; text-align: left; font-size: var(--font-size-300); white-space: nowrap; }

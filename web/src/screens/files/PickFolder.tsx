@@ -1,0 +1,39 @@
+// Choosing a folder of Files inside another tool, in a file of its own
+// so that the file pickers (pick.tsx's PickFiles, which References and
+// Mail's attach load) do not carry New folder with them.
+import { useState, type ReactNode } from 'react'
+import { Icon } from '../../ui/icons'
+import { Button, Dialog, ErrorText, Loading } from '../../ui/ui'
+import { NewFolder } from './NewFolder'
+import { Crumbs, useFolder } from './pick'
+import './pick.css'
+
+/**
+ * Pick a folder: Mail's Save to Files and Save all, uploads' destination,
+ * link uploads, the PDF tools. New folder (NewFolder.tsx) makes one in the
+ * folder shown, where one may add, and opens it, so it is the one picked.
+ * `extra` is shown above the buttons (Save all's "Always save from this
+ * sender here").
+ */
+export function PickFolder({ title, action, start = '/', onClose, onPick, extra }: { title: string; action: string; start?: string; onClose: () => void; onPick: (folder: string) => void; extra?: ReactNode }) {
+  const [path, setPath] = useState(start)
+  const { items, writable, error } = useFolder(path)
+  const folders = items?.filter((it) => it.isDir) ?? null
+  return (
+    <Dialog open title={title} onClose={onClose}>
+      <Crumbs path={path} go={setPath} className="pick-crumbs" />
+      <ErrorText error={error} />
+      <ul className="pick" aria-label="Folders">
+        {folders === null ? <li><Loading /></li> : folders.length === 0 ? <li className="muted pick-empty">No folders inside</li> : folders.map((it) => (
+          <li key={it.path}><button type="button" className="pick-row" onClick={() => setPath(it.path)}><Icon name="folder" size={20} /><span className="pick-name">{it.name}</span><Icon name="chevron" size={16} /></button></li>
+        ))}
+      </ul>
+      {extra}
+      <div className="actions">
+        {writable && <NewFolder dir={path} taken={folders && folders.map((f) => f.name)} onMade={setPath} />}
+        <Button kind="ghost" onClick={onClose}>Cancel</Button>
+        <Button kind="primary" onClick={() => onPick(path)}>{action}</Button>
+      </div>
+    </Dialog>
+  )
+}

@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Icon } from '../../ui/icons'
 import { Button, Dialog, ErrorText, Field, Loading } from '../../ui/ui'
-import { filesApi, urls, type Item } from './fapi'
-import { crumbs, iconOf, join, kindOf, splitExt, uniqueName, validName, type Kind } from './paths'
+import { can, filesApi, P, urls, type Item } from './fapi'
+import { NewFolder } from './NewFolder'
+import { crumbs, iconOf, join, kindOf, splitExt, validName, type Kind } from './paths'
 import '../../ui/shared.css'
 
 const pageKinds = new Set<Kind>(['pdf', 'doc', 'sheet', 'slides'])
@@ -41,9 +42,9 @@ export function ShareMark({ item }: { item: Item }) {
   return <span className={`share-mark${pub ? ' public' : ''}`} role="img" aria-label={label} title={label}><Icon name={pub ? 'globe' : 'people'} size={16} /></span>
 }
 
-// FolderPicker chooses a folder to move or copy into. New folder makes
-// one in the folder shown (the same name rules and refusals as Files'
-// own New folder) and goes into it, so it is the one chosen.
+// FolderPicker chooses a folder to move or copy into. New folder
+// (NewFolder.tsx, as in the other folder pickers) makes one in the folder
+// shown, where one may add, and goes into it, so it is the one chosen.
 export function FolderPicker({ open, title, action, start, onPick, onClose }: {
   open: boolean; title: string; action: string; start: string; onPick: (dir: string) => Promise<void>; onClose: () => void
 }) {
@@ -51,7 +52,7 @@ export function FolderPicker({ open, title, action, start, onPick, onClose }: {
   const [list, setList] = useState<Item[] | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
-  const [naming, setNaming] = useState(false)
+  const [writable, setWritable] = useState(false)
   useEffect(() => {
     if (open) setDir(start)
   }, [open, start])
@@ -63,7 +64,7 @@ export function FolderPicker({ open, title, action, start, onPick, onClose }: {
     // first answer to come back last, the picker would show the old
     // folder's contents under the new folder's name.
     let current = true
-    filesApi.list(dir).then((r) => { if (current) setList(r.children.filter((c) => c.isDir)) }, (e) => { if (current) setError(e) })
+    filesApi.list(dir).then((r) => { if (current) { setList(r.children.filter((c) => c.isDir)); setWritable(can(r.folder, P.create)) } }, (e) => { if (current) setError(e) })
     return () => { current = false }
   }, [open, dir])
   const pick = async () => {
@@ -79,7 +80,6 @@ export function FolderPicker({ open, title, action, start, onPick, onClose }: {
     }
   }
   return (
-    <>
     <Dialog open={open} title={title} onClose={onClose}>
       <div className="stack">
         <nav className="picker-crumbs" aria-label="Folder">
@@ -96,18 +96,11 @@ export function FolderPicker({ open, title, action, start, onPick, onClose }: {
         </div>
         <ErrorText error={error} />
         <div className="actions">
-          <Button icon="folderPlus" onClick={() => setNaming(true)} disabled={list === null}>New folder</Button>
+          {writable && <NewFolder dir={dir} taken={list && list.map((f) => f.name)} onMade={(p) => { setError(null); setDir(p) }} />}
           <Button kind="primary" onClick={pick} busy={busy}>{action}</Button>
         </div>
       </div>
     </Dialog>
-    <NameDialog open={naming} title="New folder" action="Create" initial={uniqueName('New folder', (list ?? []).map((f) => f.name))}
-        onSave={async (name) => {
-          const made = await filesApi.mkdir(join(dir, name))
-          setError(null)
-          setDir(made.path)
-        }} onClose={() => setNaming(false)} />
-    </>
   )
 }
 

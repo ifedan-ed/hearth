@@ -10,7 +10,8 @@ import { Icon } from '../../ui/icons'
 import { Button, Dialog, ErrorText, Field, IconButton } from '../../ui/ui'
 import type { Item } from '../files/fapi'
 import { convertible, folderOf, pdfApi } from './api'
-import { PickFiles, PickFolder } from '../files/pick'
+import { PickFiles } from '../files/pick'
+import { PickFolder } from '../files/PickFolder'
 import { isPdfItem, isPicture } from './Pick'
 
 /** The New menu's "New PDF". */

@@ -12,50 +12,9 @@
 // and a desktop. Screenshots mailfiles-*.
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { api, isPhone, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
-import { connectDovecot, openMail, putFile, row } from './mail'
+import { connectDovecot, jmapVia, mailFiles, openMail, putFile, row } from './mail'
 
 type Api = Awaited<ReturnType<typeof api>>
-
-/** JMAP calls through Hearth's proxy for one of the person's mailboxes, by call id. */
-async function jmapVia(a: Api, acct: number, calls: unknown[][]): Promise<Record<string, any>> {
-  const r = await a.call('POST', `/mail/accounts/${acct}/jmap`, {
-    using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail', 'urn:ietf:params:jmap:submission'], methodCalls: calls,
-  }) as { methodResponses: [string, any, string][] }
-  const out: Record<string, any> = {}
-  for (const [name, args, id] of r.methodResponses) {
-    if (name === 'error') throw new Error(`${id}: ${JSON.stringify(args)}`)
-    out[id] ??= args
-  }
-  return out
-}
-
-/** Mail a message with files from the sender's Files attached, as a mail program would send it. */
-async function mailFiles(baseURL: string, login: string, acct: number, from: string, to: string, subject: string, paths: string[]) {
-  const a = await api(baseURL, login, password)
-  try {
-    const session = await a.call('GET', `/mail/accounts/${acct}/session`) as { primaryAccounts: Record<string, string> }
-    const accountId = session.primaryAccounts['urn:ietf:params:jmap:mail']
-    const parts = []
-    for (const path of paths) {
-      const b = await a.call('POST', `/mail/accounts/${acct}/attach-file`, { path }) as { blobId: string, type: string, name: string }
-      parts.push({ blobId: b.blobId, type: b.type, name: b.name, disposition: 'attachment' })
-    }
-    const got = await jmapVia(a, acct, [['Mailbox/get', { accountId }, 'm'], ['Identity/get', { accountId }, 'i']])
-    const role = (r: string) => got.m.list.find((m: any) => m.role === r).id as string
-    const r = await jmapVia(a, acct, [
-      ['Email/set', { accountId, create: { d: {
-        mailboxIds: { [role('drafts')]: true }, keywords: { $draft: true, $seen: true },
-        from: [{ email: from }], to: [{ email: to }], subject,
-        bodyValues: { t: { value: 'The papers.' } }, textBody: [{ partId: 't', type: 'text/plain' }], attachments: parts,
-      } } }, 'e'],
-      ['EmailSubmission/set', { accountId, create: { s: { identityId: got.i.list[0].id, emailId: '#d' } },
-        onSuccessUpdateEmail: { '#s': { [`mailboxIds/${role('drafts')}`]: null, [`mailboxIds/${role('sent')}`]: true, 'keywords/$draft': null } } }, 's'],
-    ])
-    expect(r.s.created?.s, JSON.stringify(r)).toBeTruthy()
-  } finally {
-    await a.dispose()
-  }
-}
 
 /** Whether a path is in the person's Files. */
 async function exists(a: Api, path: string) {

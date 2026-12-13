@@ -10,7 +10,7 @@ import './link.css'
 
 export type UploadFolder = Schemas['UploadFolder']
 
-const PickFolder = lazy(() => import('./pick').then((m) => ({ default: m.PickFolder })))
+const PickFolder = lazy(() => import('./PickFolder').then((m) => ({ default: m.PickFolder })))
 
 /** Read the person's upload folder. */
 export const loadUploadFolder = () => api<UploadFolder>('GET', '/me/upload-folder')

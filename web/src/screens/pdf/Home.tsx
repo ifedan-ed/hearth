@@ -12,7 +12,7 @@ import { AppFrame, AppNavigation, NavItem } from '../../ui/layout'
 import { Button, Empty, ErrorText, Loading, Page } from '../../ui/ui'
 import { folderOf, pdfApi, size, type FileNode } from './api'
 import { ConvertDialog, MergeDialog, NewPdf } from './Dialogs'
-import { PickFolder } from '../files/pick'
+import { PickFolder } from '../files/PickFolder'
 
 type Tool = 'new' | 'merge' | 'convert' | ''
 

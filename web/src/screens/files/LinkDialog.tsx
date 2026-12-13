@@ -15,7 +15,7 @@ import { folderWords } from './paths'
 import type { NewFileDialogProps } from '../../shell/modules'
 import './link.css'
 
-const PickFolder = lazy(() => import('./pick').then((m) => ({ default: m.PickFolder })))
+const PickFolder = lazy(() => import('./PickFolder').then((m) => ({ default: m.PickFolder })))
 
 export function LinkDialog({ folder: start, onClose }: { folder: string; onClose: () => void }) {
   const [url, setUrl] = useState('')
