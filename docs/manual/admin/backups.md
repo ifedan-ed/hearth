@@ -4,9 +4,17 @@ Hearth can back itself up. It uses restic, so every backup is encrypted,
 deduplicated and compressed, and a plain restic can open the repository
 without Hearth. You set it up in Administration > Backups.
 
-If you already back up the server another way, you can leave Hearth's
-backup off and follow [Backing up by hand](#backing-up-by-hand) instead,
-or run both: two independent copies are better than one.
+Hearth's own backup does nothing until you set a target under Where.
+With no target there is no nightly backup and no weekly test, and
+nothing is reported as failed.
+
+It is separate from a backup of the whole server, such as a nightly
+restic or snapshot of the disk that your host or your own tools make.
+That one keeps running whatever this page says, and turning Hearth's
+backup off does not touch it. If you already back up the server that
+way, you can leave Hearth's backup off and follow
+[Backing up by hand](#backing-up-by-hand) instead, or run both: two
+independent copies are better than one.
 
 This page covers:
 
