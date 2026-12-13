@@ -2590,8 +2590,9 @@ own alternative to Zotero.
   each work shows its authors, year and title with Insert. One box
   searches the collection you are in or every library, and PubMed; a
   PubMed paper can be saved to the library or collection you are in,
-  and its abstract read. A citation of several works takes a page,
-  prefix or suffix for each; Edit citation; Bibliography; Refresh; Style
+  and its abstract read. + gathers several works into one citation
+  (numbered as one mark, [2–4] in a numeric style), each with a page,
+  prefix or suffix; Edit in the citation list adds or removes works; Edit citation; Bibliography; Refresh; Style
   for the whole document (Vancouver, AMA, APA and 30 more, among them
   NEJM, The Lancet, BMJ, JAMA, Nature, JACC, the ESC's and Elsevier's);
   Citation list, which lists the document's citation marks and finds

@@ -3,7 +3,8 @@
 // (scripts/office-engines.sh, the image with the References add-in): the
 // References tab; citing from the library and from PubMed in one search;
 // browsing the libraries (a team's, collections, Unfiled), citing from a
-// collection, a PubMed paper saved with Save and its abstract;
+// collection, a PubMed paper saved with Save and its abstract; several
+// works in one citation and a citation edited (works added and removed);
 // the bibliography, a paragraph of its own; a style change for the whole
 // document; editing a citation; the saved .docx in Zotero's own field format (instructions in
 // runs of at most 255 characters, as Word writes them; ZOTERO_PREF
@@ -310,6 +311,68 @@ test('the Cite tab browses: libraries, a team library, collections, Unfiled; cit
   await p.getByLabel('Search your library and PubMed').fill('')
   await expect(places.getByRole('button', { name: /In this document\s*2/ })).toBeVisible({ timeout: 30_000 })
   await shot(page, info, 'references-office-bibliography-from-collection')
+})
+
+test('several works in one citation, numbered as a range; a citation edited: a work added, one taken out; the bibliography follows', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'rom')
+  await makeUser(baseURL!, who)
+  const api = await session(baseURL!, who)
+  const lib = ((await api.json('GET', '/references/libraries')).libraries as { id: number; team?: number }[]).find((l) => !l.team)!.id
+  for (const [family, year] of [['Alpha', 2011], ['Bravo', 2012], ['Charlie', 2013], ['Delta', 2014], ['Echo', 2015]] as const)
+    await api.json('POST', `/references/libraries/${lib}/items`, { csl: { type: 'article-journal', title: `Study by ${family}`, author: [{ family, given: 'A' }], issued: { 'date-parts': [[year]] }, 'container-title': 'J Test' } })
+  const doc = await api.json('POST', '/office/new', { folder: '/', kind: 'document', name: 'Cluster' })
+  await signIn(page, who, password)
+  await signedIn(page)
+  const ed = await openDoc(page, doc.id)
+  await page.keyboard.type('One study ')
+  await tabButton(ed, 'Insert citation')
+  const p = await panel(page)
+  const rowOf = (name: string) => p.locator('#listing .result', { hasText: 'Study by ' + name })
+  await expect(rowOf('Alpha')).toBeVisible({ timeout: 30_000 })
+  await rowOf('Alpha').getByRole('button', { name: /^Insert/ }).click()
+  await expect(p.getByText('Citation inserted')).toBeVisible({ timeout: 30_000 })
+  await expect(p.getByText('Citation inserted')).toBeHidden({ timeout: 10_000 })
+  await page.keyboard.type(' and three more ')
+  // + on three works gathers them; a row's own Insert hides meanwhile.
+  for (const n of ['Bravo', 'Charlie', 'Delta']) await rowOf(n).getByRole('button', { name: /^Add to the citation/ }).click()
+  await expect(p.locator('#cluster-title')).toHaveText('One citation: 3 works')
+  await expect(rowOf('Echo').getByRole('button', { name: /^Insert/ })).toBeHidden()
+  await expect(rowOf('Bravo').getByRole('button', { name: /^Add to the citation/ })).toHaveText('✓')
+  await shot(page, info, 'references-office-cluster-pending')
+  await p.getByRole('button', { name: 'Insert 3 together' }).click()
+  await expect(p.getByText('Citation inserted')).toBeVisible({ timeout: 30_000 })
+  await tabButton(ed, 'Bibliography')
+  await save(page, ed)
+  let f: Field[] = []
+  expect(await until(async () => {
+    f = fields(part(await api.bytes('/Cluster.docx'), 'word/document.xml'))
+    return f.length === 3 && /2/.test(f[1].result)
+  })).toBe(true)
+  expect(f[0].result).toBe('(1)')
+  expect(f[1].result).toMatch(/^\(2[–-]4\)$/)
+  expect(JSON.parse(f[1].instr.slice(f[1].instr.indexOf('{'))).citationItems).toHaveLength(3)
+  expect(f[2].result).toMatch(/Alpha A[\s\S]*Bravo A[\s\S]*Charlie A[\s\S]*Delta A/)
+  await shot(page, info, 'references-office-cluster-inserted')
+  // Edit the first citation from the list: Echo added, Alpha taken out.
+  await tabButton(ed, 'Citation list')
+  await p.getByRole('button', { name: /^Edit citation \(1\)/ }).click()
+  await expect(p.locator('#cluster-title')).toHaveText('Edit citation: 1 work', { timeout: 30_000 })
+  await expect(rowOf('Echo')).toBeVisible({ timeout: 30_000 })
+  await rowOf('Echo').getByRole('button', { name: /^Add to the citation/ }).click()
+  await p.locator('.picked', { hasText: 'Study by Alpha' }).getByRole('button', { name: 'Remove from the citation' }).click()
+  await expect(p.locator('#cluster-title')).toHaveText('Edit citation: 1 work')
+  await shot(page, info, 'references-office-cluster-editing')
+  await p.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(p.getByText('Citation saved')).toBeVisible({ timeout: 30_000 })
+  await save(page, ed)
+  expect(await until(async () => {
+    f = fields(part(await api.bytes('/Cluster.docx'), 'word/document.xml'))
+    return f.length === 3 && f[2].result.includes('Echo A') && !f[2].result.includes('Alpha A')
+  })).toBe(true)
+  expect(f[0].result).toBe('(1)')
+  expect(f[1].result).toMatch(/^\(2[–-]4\)$/)
+  expect(f[2].result).toMatch(/^1\.?\s*Echo A/)
+  await shot(page, info, 'references-office-cluster-edited')
 })
 
 test('a .docx made with Word and Zotero: read, refreshed, edited, its untouched fields kept', async ({ page, baseURL }, info) => {
