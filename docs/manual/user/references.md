@@ -173,7 +173,11 @@ BibLaTeX, CSL JSON, EndNote XML or Zotero RDF.
 
 In a Word document in Office, the Citations tab inserts citations from
 your libraries and PubMed, and adds the bibliography; see
-[Office](office.md). In a Typst document, use Cite.
+[Office](office.md). Insert citation shows your libraries, your teams'
+and their collections: pick a collection to see its references, or
+search it, every library or PubMed. Save keeps a PubMed paper in the
+collection you are in (or in My library), and Abstract shows its
+summary. In a Typst document, use Cite.
 
 ## Using References with Zotero
 

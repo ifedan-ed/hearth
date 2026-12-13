@@ -68,7 +68,11 @@ uses every day, with two temporary accounts, at desktop size (Chromium)
 and on an iPhone (WebKit): Office open, edit, save, reopen; a PDF drawn
 on, saved, reopened; Notes text and ink; Talk messages both ways and a
 call; Photos upload and view; a share from one to the other, versions
-and the trash. It has its own config (web/golive.config.ts), so the
+and the trash. web/golive/references.spec.ts (desktop) walks the citing
+workflow: a RIS import, a collection, duplicates, the Copilot saving a
+paper into the collection, and in Office the Citations tab (browsing,
+PubMed with its abstract and Save to, one and several citations, an
+edit, APA and Vancouver). It has its own config (web/golive.config.ts), so the
 everyday suite never runs it, and it runs on the test machine, never on the
 server:
 

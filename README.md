@@ -2585,9 +2585,14 @@ own alternative to Zotero.
   BibLaTeX, CSL JSON, EndNote XML or Zotero RDF.
 - The trash keeps deleted references until it is emptied.
 - In Hearth Office's document editor, a Citations tab: Insert citation
-  searches your libraries and PubMed in one box (papers found in PubMed
-  are added to your library as you cite them), with a page, prefix or
-  suffix for each source; Edit citation; Bibliography; Refresh; Style
+  opens on your libraries (your own and your teams'), each with its
+  collections and Unfiled, and the works the document already cites;
+  each work shows its authors, year and title with Insert. One box
+  searches the collection you are in or every library, and PubMed; a
+  PubMed paper can be saved to the library or collection you are in,
+  and its abstract read. + gathers several works into one citation
+  (numbered as one mark, [2–4] in a numeric style), each with a page,
+  prefix or suffix; Edit in the citation list adds or removes works; Edit citation; Bibliography; Refresh; Style
   for the whole document (Vancouver, AMA, APA and 30 more, among them
   NEJM, The Lancet, BMJ, JAMA, Nature, JACC, the ESC's and Elsevier's);
   Citation list, which lists the document's citation marks and finds
