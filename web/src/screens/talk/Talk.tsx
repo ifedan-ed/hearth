@@ -719,7 +719,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
           {swipe.ready && <span className="talk-swipe-mark" aria-hidden><Icon name="reply" size={18} /></span>}
           {showAvatar && last && <span className="talk-msg-av" aria-hidden><Avatar name={name || '?'} size={28} /></span>}
           <div className={`talk-bubble${grid ? ' talk-bubble-grid' : ''}`} onClick={(e) => canReact && !(e.target as Element).closest('a,button') && matchMedia('(pointer: coarse)').matches && setActive(active ? 0 : m.seq)}>
-            {m.fwd && <span className="talk-fwd">Forwarded from <strong>{m.fwd}</strong></span>}
+            {m.fwd && <span className="talk-fwd">Forwarded from {m.fwd}</span>}
             {m.title && <strong className="talk-msg-title">{m.title}</strong>}
             {m.reply && (
               <button type="button" className="talk-quote" onClick={() => document.querySelector(`.talk-messages [data-seq="${m.reply!.seq}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}>
@@ -734,7 +734,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
             {!m.ok ? <span className="talk-unreadable">This message could not be opened</span>
               : m.poll ? <Poll m={m} reacts={reacts} me={me} room={room} />
               : m.refused ? <span className="talk-unreadable">{m.text}</span> : m.text && <MessageText text={m.text} />}
-            {m.ok && m.rich?.preview && <RichSlot room={room} rich={m.rich} />}
+            {m.rich?.preview && <RichSlot room={room} rich={m.rich} />}
             {m.thread && m.thread.replies > 0 && onThread && (
               <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} {...warmOn(loadThread)} onClick={() => onThread(m.seq)}>
                 <Icon name="comment" size={16} />{m.thread.replies === 1 ? '1 reply' : `${m.thread.replies} replies`}
