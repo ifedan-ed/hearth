@@ -26,11 +26,9 @@ async function copyText(text: string) {
 // message. setActive(0) closes the row (a touch screen's) before an
 // action runs. onQuote, onThread, onDraft: offered where the chat gives
 // them; pinned: undefined where nothing is pinned (no Pin).
-export default function Actions({ m, me, room, pinned, setActive, onMore, onQuote, onThread, onDraft, writer }: {
+export default function Actions({ m, me, room, pinned, setActive, onMore, onQuote, onThread, onDraft }: {
   m: Msg; me: number; room: number; pinned?: boolean; setActive: (seq: number) => void; onMore: (seq: number, at: DOMRect) => void
   onQuote?: () => void; onThread?: (root: number) => void; onDraft?: (seq: number) => void
-  // writer: the row's name for the message's writer (Forward marks it).
-  writer: string
 }) {
   const human = m.bot !== 'copilot'
   const done = () => setActive(0)
@@ -47,7 +45,7 @@ export default function Actions({ m, me, room, pinned, setActive, onMore, onQuot
         onClick={() => (done(), void import('./pins').then((p) => p.setPin(room, m.seq, !pinned)))} />}
       {/* One's own message, the Copilot's answer one's device sent included. */}
       {human && <IconButton icon="forward" label="Forward" className="icon-btn talk-react-btn"
-        onClick={() => (done(), void import('./forward').then((f) => (f.forwardable(m) ? f.openForward(m, room, writer, m.sender === me) : toast('This message cannot be forwarded'))))} />}
+        onClick={() => (done(), void import('./forward').then((f) => (f.forwardable(m) ? f.openForward(m, room, m.sender === me) : toast('This message cannot be forwarded'))))} />}
       {m.sender === me && <IconButton icon="trash" label="Delete" className="icon-btn talk-react-btn" onClick={() => (done(), void import('./deleting').then((d) => d.deleteMessage(room, m)))} />}
     </span>
   )

@@ -672,6 +672,8 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
   // so the keyboard reaches it.
   const [hot, setHot] = useState(false)
   // Swiping a message to the right on a touch screen replies quoting it.
+  // card: a link's preview, drawn under the words (the apps' order).
+  const card = m.rich?.preview
   const quoteIt = () => onQuote?.({ seq: m.seq, from: mine ? 'You' : m.botName || name || from || 'Message', text: plainText(m.text || (m.rich ? 'Attachment' : '')).slice(0, 140) })
   const swipe = useSwipeReply(canReact && !!onQuote && m.bot !== 'copilot' ? quoteIt : undefined)
   // byServer: written by the server in a Standard room (the Copilot, a
@@ -730,11 +732,11 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
               <span className={`talk-grid n${Math.min(grid.length + 1, 4)}`}>
                 {[m, ...grid].map((g) => <RichSlot key={rowKey(g)} room={room} rich={g.rich!} />)}
               </span>
-            ) : m.rich && !m.rich.preview && <RichSlot room={room} rich={m.rich} />}
+            ) : m.rich && !card && <RichSlot room={room} rich={m.rich} />}
             {!m.ok ? <span className="talk-unreadable">This message could not be opened</span>
               : m.poll ? <Poll m={m} reacts={reacts} me={me} room={room} />
               : m.refused ? <span className="talk-unreadable">{m.text}</span> : m.text && <MessageText text={m.text} />}
-            {m.rich?.preview && <RichSlot room={room} rich={m.rich} />}
+            {card && <RichSlot room={room} rich={m.rich!} />}
             {m.thread && m.thread.replies > 0 && onThread && (
               <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} {...warmOn(loadThread)} onClick={() => onThread(m.seq)}>
                 <Icon name="comment" size={16} />{m.thread.replies === 1 ? '1 reply' : `${m.thread.replies} replies`}
@@ -748,7 +750,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
           </div>
           {canReact && (hot || active) && (
             <Suspense fallback={null}>
-              <Actions m={m} me={me} room={room} pinned={pinned} setActive={setActive} onMore={onMore} onQuote={onQuote && quoteIt} onThread={onThread} onDraft={onDraft} writer={name} />
+              <Actions m={m} me={me} room={room} pinned={pinned} setActive={setActive} onMore={onMore} onQuote={onQuote && quoteIt} onThread={onThread} onDraft={onDraft} />
             </Suspense>
           )}
         </div>

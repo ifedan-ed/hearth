@@ -6,9 +6,9 @@
 // when Forward is first chosen.
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { api } from '../../api/client'
+import { api, type Schemas } from '../../api/client'
 import { Dialog, toast } from '../../ui/ui'
-import { send, useTalk, type Msg } from './store'
+import { send, useTalk, type Msg, type Room } from './store'
 import { roomName } from './Talk'
 import './forward.css'
 
@@ -22,8 +22,21 @@ let mine: Promise<string> | null = null
 const myName = () => (mine ??= api<{ user: { displayName?: string; username: string } }>('GET', '/auth/me')
   .then((b) => b.user.displayName || b.user.username).catch(() => ((mine = null), '')))
 
+// writerOf is whose the message was, as its mark names them: the first
+// writer of a message forwarded again, one's own name, a server message's
+// own name, the other person of a direct chat, a group member's name.
+async function writerOf(m: Msg, room: number, r: Room | undefined, mineMsg: boolean): Promise<string> {
+  if (m.fwd) return m.fwd
+  if (mineMsg) return myName()
+  if (m.sender <= 0) return m.botName || m.from || ''
+  if (r?.kind === 'direct') return roomName(r)
+  const d = await api<Schemas['TalkDetails']>('GET', `/talk/rooms/${room}`).catch(() => null)
+  const p = d?.members.find((x) => x.user === m.sender)
+  return p ? p.displayName || p.username : ''
+}
+
 // openForward shows the chats to send the message to.
-export function openForward(m: Msg, room: number, writer: string, mineMsg: boolean) {
+export function openForward(m: Msg, room: number, mineMsg: boolean) {
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
@@ -31,16 +44,15 @@ export function openForward(m: Msg, room: number, writer: string, mineMsg: boole
     root.unmount()
     host.remove()
   }
-  root.render(<Forward m={m} room={room} writer={writer} mineMsg={mineMsg} close={close} />)
+  root.render(<Forward m={m} room={room} mineMsg={mineMsg} close={close} />)
 }
 
-function Forward({ m, writer, mineMsg, close }: { m: Msg; room: number; writer: string; mineMsg: boolean; close: () => void }) {
+function Forward({ m, room, mineMsg, close }: { m: Msg; room: number; mineMsg: boolean; close: () => void }) {
   const { rooms } = useTalk()
   const [busy, setBusy] = useState(false)
   const go = async (to: number) => {
     setBusy(true)
-    // writer is the row's name: "you" on one's own message, asked for.
-    const from = m.fwd || (mineMsg ? await myName() : writer)
+    const from = await writerOf(m, room, rooms.find((r) => r.id === room), mineMsg)
     const rich = m.rich ? { ...m.rich, ...(m.rich.preview ? { preview: { ...m.rich.preview, pic: undefined } } : {}) } : {}
     await send(to, m.text, { ...rich, ...(from ? { fwd: { from } } : {}) })
     toast('Forwarded')
