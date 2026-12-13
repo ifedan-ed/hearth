@@ -176,7 +176,7 @@ function Results({ q, parts: ids, done }: { q: string; parts: string[]; done: ()
             <a className="list-main" href={to} onClick={(e) => { e.preventDefault(); done(); navigate(to) }}>
               <span className="list-text">
                 <span className="list-title">{h.heading || h.page}</span>
-                <span className="muted">{h.heading ? h.page : ''}{ids.length > 1 && h.part === 'admin' ? (h.heading ? ' · ' : '') + 'Administration guide' : ''}</span>
+                <span className="muted">{h.heading ? h.page : ''}{ids.length > 1 && h.part === 'admin' ? (h.heading ? ' · ' : '') + 'Administration manual' : ''}</span>
                 <span className="help-snippet">{snippet(h.text, words)}</span>
               </span>
             </a>

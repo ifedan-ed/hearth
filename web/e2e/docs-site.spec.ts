@@ -1,8 +1,8 @@
 // The public documentation site (scripts/docs-site.mjs, docs.hearthsuite.cloud):
 // built from docs/manual into test-results and opened from the folder, as
-// any web server would serve it. Checks the manual layout (Maintainer,
-// 2026-12-06): the contents column against the left edge for the whole
-// height with the search at its top and the guides as its headings, the
+// any web server would serve it. Checks the manual layout: the contents
+// column against the left edge for the whole height with the search at
+// its top and the three manuals as its headings, the
 // open page's sections under it, the breadcrumb, the front page an
 // introduction rather than a second list of pages; on phones the menu
 // button's drawer, 16 px search field, 44 px rows, no sideways scroll;
@@ -20,7 +20,9 @@ const url = (p: string) => pathToFileURL(join(site, p)).href
 
 test.beforeAll(({}, info) => {
   site = join(web, 'test-results', `docs-site-${info.project.name}`)
-  execFileSync(process.execPath, ['scripts/docs-site.mjs', site], { cwd: web, stdio: 'pipe' })
+  // A small OpenAPI document stands in for the one ops-ansible takes from
+  // the running release: the operations page and its download.
+  execFileSync(process.execPath, ['scripts/docs-site.mjs', site, '--openapi', 'e2e/fixtures/openapi-small.json', '--version', 'test'], { cwd: web, stdio: 'pipe' })
 })
 
 const phone = (page: Page) => (page.viewportSize()?.width ?? 1440) <= 860
@@ -38,12 +40,12 @@ async function noSideways(page: Page) {
 test('the front page introduces the guides; the column lists the pages once', async ({ page }) => {
   await page.goto(url('index.html'))
   const nav = page.locator('#toc')
-  await expect(nav.locator('.cap')).toHaveText(['User guide', 'Administration guide', 'Technical reference'])
+  await expect(nav.locator('.cap')).toHaveText(['User manual', 'Administration manual', 'Technical reference'])
   // The body links only to the guides themselves, never page by page.
   const bodyLinks = await page.locator('main a').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).getAttribute('href')))
   expect(bodyLinks).toEqual(['user/index.html', 'admin/index.html', 'reference/index.html'])
   await expect(page.locator('main .guide')).toHaveCount(3)
-  await expect(page.locator('main .guide').first()).toContainText('This guide explains how to use Hearth')
+  await expect(page.locator('main .guide').first()).toContainText('This manual explains how to use Hearth')
   await expect(page.locator('.crumbs')).toHaveCount(0)
   if (phone(page)) {
     await expect(nav).toBeHidden()
@@ -63,27 +65,52 @@ test('the front page introduces the guides; the column lists the pages once', as
   await shot(page, 'front')
 })
 
-// The technical reference (Maintainer, 2026-12-13): the public technical
-// pages from docs/, with the public copy's replacements and without the
-// sync API's working sections (18 to 20).
-test('the technical reference has the sync API, Talk formats and sign-up hooks', async ({ page }) => {
+// The technical reference: its own pages and those made from the
+// project's technical files, with the public copy's replacements, without
+// the sync API's working sections, and the "may change" note on the
+// interfaces not settled before 1.0.
+test('the technical reference: its pages, notes, drawing and tables', async ({ page }) => {
+  await page.goto(url('reference/index.html'))
+  await expect(page.locator('article h1')).toHaveText('Technical reference')
+  await expect(page.locator('#toc .cap').nth(2).locator('xpath=following-sibling::ul[1]/li/a')).toHaveText(['Architecture', 'Building from source', 'Running the tests', 'Adding a module', 'HTTP API', 'API operations', 'WebDAV, CalDAV and CardDAV', 'Sync API', 'Talk formats', 'Sign-up hooks'])
+  await expect(page.locator('.version')).toHaveCount(1)
   await page.goto(url('reference/sync-api.html'))
   await expect(page.locator('h1')).toContainText('The sync API')
   await expect(page.locator('.crumbs li')).toHaveText(['Home', 'Technical reference', 'Sync API'])
-  await expect(page.locator('#toc .cap').nth(2).locator('xpath=following-sibling::ul[1]/li/a')).toHaveText(['Sync API', 'Talk formats', 'Sign-up hooks'])
+  await expect(page.locator('article .callout.note').first()).toContainText('may change before 1.0')
   await expect(page.locator('h2', { hasText: 'Open points' })).toHaveCount(0)
   await expect(page.locator('h2', { hasText: 'Block transfer' })).toHaveCount(1)
-  expect(await page.locator('article').innerText()).not.toMatch(/\bDaniel\b/)
+  const text = await page.locator('article').innerText()
+  expect(text).not.toMatch(/\bDaniel\b|decisions\.md|docs\/sync\.md|changelog/)
   if (phone(page)) await noSideways(page)
   await shot(page, 'reference')
-  for (const p of ['talk-format', 'signup-hooks']) {
-    await page.goto(url(`reference/${p}.html`))
-    await expect(page.locator('article h1')).toHaveCount(1)
+  await page.goto(url('reference/talk-format.html'))
+  await expect(page.locator('article .callout.note').first()).toContainText('may change before 1.0')
+  expect(await page.locator('article').innerText()).not.toMatch(/docs\/plans|step T\d/)
+  await page.goto(url('reference/architecture.html'))
+  await expect(page.locator('article picture img')).toBeVisible()
+  if (phone(page)) await noSideways(page)
+  await shot(page, 'architecture')
+  await page.goto(url('reference/api-operations.html'))
+  await expect(page.locator('article h2')).toHaveText(['Files', 'Settings', 'Sync'])
+  await expect(page.locator('article')).toContainText('GET /api/v1/files/list')
+  await expect(page.locator('article a[href="../openapi.json"]')).toHaveCount(1)
+  await page.goto(url('reference/modules.html'))
+  await expect(page.locator('article pre code').first()).toContainText("id: 'help'")
+  // A wide table scrolls in its own box on a phone; its columns keep a
+  // readable width and names in code stay whole.
+  for (const p of ['admin/virus-scan', 'admin/signin', 'reference/talk-format', 'reference/sync-api']) {
+    await page.goto(url(`${p}.html`))
+    const table = page.locator('article .table-wrap').first()
+    await table.scrollIntoViewIfNeeded()
+    expect((await table.locator('td').first().boundingBox())!.width).toBeGreaterThanOrEqual(80)
+    if (phone(page)) await noSideways(page)
+    await shot(page, `table-${p.replace('/', '-')}`)
   }
 })
 
 test("a guide's page is its introduction; its pages are in the column only", async ({ page }) => {
-  for (const [part, title, words] of [['user', 'User guide', 'This guide explains how to use Hearth'], ['admin', 'Administration guide', 'This guide is for the people who install and run Hearth']] as const) {
+  for (const [part, title, words] of [['user', 'User manual', 'This manual explains how to use Hearth'], ['admin', 'Administration manual', 'This manual is for the people who install and run Hearth']] as const) {
     await page.goto(url(`${part}/index.html`))
     await expect(page.locator('article h1')).toHaveText(title)
     await expect(page.locator('article')).toContainText(words)
@@ -98,7 +125,7 @@ test("a guide's page is its introduction; its pages are in the column only", asy
 
 test('a deep page: breadcrumb, its sections in the column, previous and next', async ({ page }) => {
   await page.goto(url('admin/configuration.html'))
-  await expect(page.locator('.crumbs li')).toHaveText(['Home', 'Administration guide', 'Configuration reference'])
+  await expect(page.locator('.crumbs li')).toHaveText(['Home', 'Administration manual', 'Configuration reference'])
   const open = page.locator('#toc li.open')
   await expect(open.locator('> a')).toHaveAttribute('aria-current', 'page')
   // Every "##" section of the page, and none of its "###" settings.
@@ -167,7 +194,7 @@ test('every page: links and pictures resolve, no sideways scroll on phones', asy
     }
   }
   expect(broken).toEqual([])
-  for (const p of ['user/index.html', 'user/pdf.html', 'admin/install.html', 'admin/quick-start.html', 'reference/sync-api.html', 'reference/talk-format.html', 'privacy/index.html']) {
+  for (const p of ['user/index.html', 'user/pdf.html', 'admin/install.html', 'admin/quick-start.html', 'admin/configuration.html', 'reference/sync-api.html', 'reference/talk-format.html', 'reference/http-api.html', 'privacy/index.html']) {
     await page.goto(url(p))
     await noSideways(page)
   }

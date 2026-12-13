@@ -1,0 +1,161 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "description": "Hearth's HTTP API, version 1. Every operation lists the ways it may be signed (security) and carries x-access, the rule that decides who may call it. Errors are application/problem+json (ApiError: status, code, message, errors). The guide is docs/api.md.",
+  "title": "Hearth",
+  "version": "1"
+ },
+ "servers": [
+  {
+   "url": "/api/v1"
+  }
+ ],
+ "paths": {
+  "/files/list": {
+   "get": {
+    "description": "The answer's ETag validates the folder and its children (not the quota, which changes with any write); send it back as If-None-Match to be answered 304 with no body while it holds.",
+    "operationId": "files-list",
+    "parameters": [
+     {
+      "description": "Path in one's tree, e.g. /Docs/a.pdf",
+      "explode": false,
+      "in": "query",
+      "name": "path",
+      "schema": {
+       "description": "Path in one's tree, e.g. /Docs/a.pdf",
+       "maxLength": 4096,
+       "type": "string"
+      }
+     },
+     {
+      "description": "The ETag of an earlier listing: 304 when it still holds",
+      "in": "header",
+      "name": "If-None-Match",
+      "schema": {
+       "description": "The ETag of an earlier listing: 304 when it still holds",
+       "maxLength": 200,
+       "type": "string"
+      }
+     },
+     {
+      "description": "Also answer one's unfinished downloads from links (links)",
+      "in": "header",
+      "name": "X-Hearth-Links",
+      "schema": {
+       "description": "Also answer one's unfinished downloads from links (links)",
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "default": {
+      "description": "Error"
+     }
+    },
+    "security": [
+     {
+      "session": []
+     },
+     {
+      "appSession": []
+     },
+     {
+      "appPassword": []
+     }
+    ],
+    "summary": "A folder and what is in it",
+    "tags": [
+     "Files"
+    ],
+    "x-access": "device"
+   }
+  },
+  "/me/app-passwords": {
+   "post": {
+    "operationId": "app-password-create",
+    "responses": {
+     "default": {
+      "description": "Error"
+     }
+    },
+    "security": [
+     {
+      "session": []
+     },
+     {
+      "appSession": []
+     }
+    ],
+    "summary": "Make an app password for a device (shown once)",
+    "tags": [
+     "Settings"
+    ],
+    "x-access": "fresh"
+   }
+  },
+  "/sync/hello": {
+   "get": {
+    "operationId": "sync-hello",
+    "responses": {
+     "default": {
+      "description": "Error"
+     }
+    },
+    "security": [],
+    "summary": "Discovery: the instance, the versions and features spoken, the limits",
+    "tags": [
+     "Sync"
+    ],
+    "x-access": "sync-hello"
+   }
+  }
+ },
+ "components": {
+  "securitySchemes": {
+   "appPassword": {
+    "description": "An app password (Settings > App passwords, POST /me/app-passwords) with the username, as HTTP Basic. Only a password of the scope Files and DAV (dav) opens the API, and only the operations that list this scheme: never security settings or administration.",
+    "scheme": "basic",
+    "type": "http"
+   },
+   "appSession": {
+    "description": "A native app's session: the sign-in steps sent with X-Hearth-Client: app answer with a token instead of a cookie, sent back as Authorization: Bearer <token>. No CSRF token. It lasts until signed out or unused for APP_SESSION_IDLE_DAYS.",
+    "scheme": "bearer",
+    "type": "http"
+   },
+   "engineKey": {
+    "description": "The office engine's key (OFFICE_ENGINE_KEY), for the engine's server only.",
+    "scheme": "bearer",
+    "type": "http"
+   },
+   "mailConsoleGate": {
+    "description": "The mail console's gate cookie (__Host-hearth-console on https), asked by the reverse proxy's forward_auth only.",
+    "in": "cookie",
+    "name": "hearth-console",
+    "type": "apiKey"
+   },
+   "scimToken": {
+    "description": "A directory's SCIM token (Administration > Sign-in > Provisioning).",
+    "scheme": "bearer",
+    "type": "http"
+   },
+   "session": {
+    "description": "A browser's session cookie, set by the sign-in steps (POST /auth/signin and the second factor). Every request other than GET, HEAD and OPTIONS also sends X-CSRF-Token with the csrf value from the sign-in answer or GET /auth/me; a request whose Origin is another site is refused.",
+    "in": "cookie",
+    "name": "hearth",
+    "type": "apiKey"
+   },
+   "syncToken": {
+    "bearerFormat": "hsd_<43 base64url characters>",
+    "description": "A sync device's token (docs/sync-api.md), as Authorization: Bearer. It opens the sync API and the few operations that list it.",
+    "scheme": "bearer",
+    "type": "http"
+   },
+   "wopiToken": {
+    "description": "The WOPI access token Hearth gave an office engine for one person and one file, with the engine's proof headers (X-WOPI-Proof).",
+    "in": "query",
+    "name": "access_token",
+    "type": "apiKey"
+   }
+  }
+ }
+}

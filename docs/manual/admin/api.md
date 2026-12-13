@@ -113,8 +113,8 @@ curl -X POST -H 'Authorization: Bearer <token>' -H 'Content-Type: application/js
 
 ### Other tokens
 
-- Sync tokens belong to the sync apps; their protocol is described in
-  `docs/sync-api.md` in the source.
+- Sync tokens belong to the sync apps; their protocol is the Sync API
+  page of the Technical reference.
 - The SCIM token is made in Administration > Sign-in
   ([Provisioning accounts with SCIM](signin.md#provisioning-accounts-with-scim)).
   SCIM's operations are in the document under the tag SCIM; their

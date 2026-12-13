@@ -1,6 +1,7 @@
 // The manual as a static web site (the public docs, docs.hearthsuite.cloud):
 //
-//   node scripts/docs-site.mjs [out-folder]     (default ../.work/docs-site)
+//   node scripts/docs-site.mjs [out-folder] [--openapi FILE] [--version TEXT]
+//                                               (default ../.work/docs-site)
 //
 // One HTML page per Markdown page, in the same order and with the same
 // titles and anchors as Help in the app (scripts/manual.mjs reads both);
@@ -11,10 +12,11 @@
 //
 // The layout is a software manual's (Maintainer, 2026-12-06, after the
 // Nextcloud administration manual): a full-height contents column against
-// the left edge with the search at its top, the two guides as its
-// headings, the open page's own sections unfolded under it; the page wide
-// beside it, a breadcrumb at its top and the previous and next pages at
-// its foot. The front page introduces the two guides instead of listing
+// the left edge with the search at its top, the three manuals (user,
+// administration, technical reference) as its headings, the open page's
+// own sections unfolded under it; the page wide beside it, a breadcrumb
+// at its top and the previous and next pages at its foot. The front page
+// introduces the manuals instead of listing
 // their pages a second time. On phones the column folds behind a menu
 // button and the search stays in the top bar. Hearth's look: its tokens,
 // type and mark, light and dark by the visitor's setting. The stylesheet
@@ -22,32 +24,36 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Marked } from 'marked'
-import { manualRoot, pageAnchors, readManual, sections, standalone } from './manual.mjs'
+import { Marked, Renderer } from 'marked'
+import { apiOperationsSlug, manualRoot, pageAnchors, readManual, reference, referencePage, sections, standalone } from './manual.mjs'
 
-const out = resolve(process.argv[2] ?? join(manualRoot, '../../.work/docs-site'))
+// node scripts/docs-site.mjs OUT [--openapi FILE] [--version TEXT]:
+// --openapi adds the page of every API operation, drawn from that
+// OpenAPI document, and the document itself as openapi.json to download;
+// --version is the release the site describes, shown under its name.
+const args = process.argv.slice(2)
+const flag = (name) => {
+  const i = args.indexOf(name)
+  if (i < 0) return null
+  const v = args[i + 1]
+  if (!v) throw new Error(`${name} needs a value`)
+  args.splice(i, 2)
+  return v
+}
+const openapiFile = flag('--openapi')
+const version = flag('--version') ?? 'local build'
+const out = resolve(args[0] ?? join(manualRoot, '../../.work/docs-site'))
 const assets = join(dirname(fileURLToPath(import.meta.url)), 'docs-site')
-// The technical reference: a part of the site only (not in Help), made
-// of the public technical pages kept beside the project's notes in docs/
-// (Maintainer, 2026-12-13): the sync API, Talk's formats and the sign-up
-// hooks. Those files are written for the people who build Hearth, so on
-// the way to the site they get the public copy's replacements, as every
-// page does (scripts/export/public-replace.txt: the owner's name and
-// hosts become neutral ones), and lose the sections that are working
-// notes (`omit`: "##" headings by their start). scripts/docs-publish.sh then refuses
-// the whole site if the public word scan finds anything left.
+// The technical reference (manual.mjs, `reference`): its introduction
+// and pages from docs/manual/reference and the project's technical files
+// in docs/. Those files are written for the people who build Hearth, so
+// on the way to the site they get the public copy's replacements, as
+// every page does (scripts/export/public-replace.txt: the owner's name
+// and hosts become neutral ones), and lose the parentheses that only
+// cite the project's own working notes (uncite). scripts/docs-publish.sh
+// then refuses the whole site if the public word scan finds anything left.
 const docsRoot = join(manualRoot, '..')
 const repoRoot = join(docsRoot, '..')
-const reference = {
-  id: 'reference',
-  title: 'Technical reference',
-  intro: 'The formats and interfaces Hearth keeps to, for people who write a client, check its encryption or connect billing: the sync API the desktop and phone apps use, the byte-level formats of Talk, and the hooks of self sign-up.',
-  pages: [
-    { slug: 'sync-api', file: 'sync-api.md', title: 'Sync API', omit: ['18.', '19.', '20.'] },
-    { slug: 'talk-format', file: 'talk-format.md', title: 'Talk formats' },
-    { slug: 'signup-hooks', file: 'signup-hooks.md', title: 'Sign-up hooks' },
-  ],
-}
 
 // publicRules reads the public copy's replacement rules: a Python
 // regular expression, "==>", the replacement with \1 for groups.
@@ -59,35 +65,81 @@ function publicRules() {
   })
 }
 
-// omitSections drops each "##" section whose heading starts with one of
-// the prefixes, up to the next "##" heading (fences respected), and the
-// contents list's line for it.
-function omitSections(md, prefixes) {
-  if (!prefixes?.length) return md
-  const out = []
-  let fence = false
-  let skip = false
-  for (const line of md.split('\n')) {
-    if (/^\s*(```|~~~)/.test(line)) fence = !fence
-    if (!fence && /^## /.test(line)) skip = prefixes.some((p) => line.slice(3).startsWith(p))
-    // The page's own contents list names the sections too ("18. What the
-    // server must change"): those lines go with them.
-    const listed = !fence && prefixes.some((p) => line.startsWith(`${p} `))
-    if (!skip && !listed) out.push(line)
-  }
-  return out.join('\n')
-}
-
 const rules = publicRules()
 const clean = (md) => rules.reduce((s, [re, to]) => s.replace(re, to), md)
 
+// uncite drops a parenthesis that does nothing but cite the project's
+// working notes ("(docs/sync.md 3.17, R19)", "(decisions.md, "Talk")"):
+// every comma- or semicolon-separated piece of it is such a citation.
+// A parenthesis that also says something is left for its page to word.
+const citation = /^(?:see |and |from |as in )?(?:(?:docs\/[\w./-]+|[\w-]+\.md|hearth-sync(?: docs\/[\w./-]+)?)(?: (?:section )?[\d.]+[a-z]?)?(?:,? "[^"]*")?|R\d+|[A-Z]?\d+(?:\.\d+)*|section \d+(?:\.\d+)*|"[^"]*"|I\d+|step \d+)$/
+function uncite(md) {
+  // Fenced code is kept as it is: the text between fences is worked on.
+  return md.split(/(^\s*(?:```|~~~)[^\n]*\n[\s\S]*?^\s*(?:```|~~~)\s*$)/m).map((chunk, i) => i % 2 ? chunk
+    : chunk
+      // The working notes' changelog is not on the site: its letters go.
+      .replace(/\(changelog(?: entry)? \([a-z]{1,2}\)\)/g, '').replace(/\(changelog(?: entry)? \([a-z]{1,2}\)[:;,] ?/g, '(')
+      .replace(/[,;] changelog(?: entry)? \([a-z]{1,2}\)/g, '').replace(/ before changelog \([a-z]{1,2}\)/g, ' before version 1 was settled')
+      .replace(/ ?\(([^()`]{3,200}?)\)/g, (all, inner) => {
+      const pieces = inner.replace(/\s+/g, ' ').split(/[,;] | and /).map((x) => x.trim()).filter(Boolean)
+      const cites = pieces.every((x) => citation.test(x))
+      const names = pieces.some((x) => /docs\/|\.md\b|hearth-sync/.test(x))
+      // A pointer to a section the site leaves out (the sync API's
+      // working sections 0.3 and 18 to 20) goes too.
+      const gone = pieces.every((x) => /^(?:0\.3|1[89](?:\.\d+)?|20(?:\.\d+)?)$/.test(x))
+      return (cites && names) || gone ? '' : all
+    })).join('')
+}
+
 function referencePart() {
+  const fromDocs = (p) => p.parts.some((x) => x.file && !x.file.startsWith('manual/'))
   const pages = reference.pages.map((p) => {
-    const md = clean(omitSections(readFileSync(join(docsRoot, p.file), 'utf8'), p.omit))
-    return { part: reference.id, slug: p.slug, file: join(docsRoot, p.file), md, title: p.title }
+    const md = clean(fromDocs(p) ? uncite(referencePage(p, docsRoot)) : referencePage(p, docsRoot))
+    return { part: reference.id, slug: p.slug, md, title: p.title }
   })
-  const index = { part: reference.id, slug: 'index', md: `# ${reference.title}\n\n${reference.intro}\n` }
+  if (openapiFile) {
+    const at = pages.findIndex((p) => p.slug === 'http-api') + 1
+    pages.splice(at, 0, { part: reference.id, slug: apiOperationsSlug, md: clean(operationsPage(JSON.parse(readFileSync(openapiFile, 'utf8')))), title: 'API operations' })
+  }
+  const index = { part: reference.id, slug: 'index', md: clean(readFileSync(join(docsRoot, reference.index), 'utf8')) }
   return { id: reference.id, title: reference.title, index, pages }
+}
+
+// operationsPage writes the OpenAPI document as one page: an "##"
+// section per tag (the areas of Hearth), a "###" per operation with its
+// method and path, what it does, who may call it (x-access) and how it
+// may be signed (security), and its parameters. Request and answer
+// bodies are in the JSON document, linked at the top.
+function operationsPage(doc) {
+  const base = doc.servers?.[0]?.url ?? ''
+  const byTag = new Map()
+  for (const [path, item] of Object.entries(doc.paths ?? {})) {
+    for (const [method, op] of Object.entries(item)) {
+      if (!op || typeof op !== 'object' || !op.operationId) continue
+      const tag = op.tags?.[0] ?? 'Other'
+      if (!byTag.has(tag)) byTag.set(tag, [])
+      byTag.get(tag).push({ path, method: method.toUpperCase(), op })
+    }
+  }
+  const cell = (s) => String(s ?? '').replace(/\s+/g, ' ').replace(/\|/g, '\\|')
+  const lines = ['# API operations', '',
+    `Every operation of the HTTP API, version ${doc.info?.version ?? ''}, grouped by area. Paths are relative to \`${base}\`. Request and response bodies are defined in the OpenAPI document: [openapi.json](../openapi.json).`, '',
+    'Each operation lists who may call it (Access, the document\'s `x-access`) and the ways a request may be signed (Signed by, the document\'s `security`). [HTTP API](http-api.md) explains both.', '']
+  for (const tag of [...byTag.keys()].sort((a, b) => a.localeCompare(b))) {
+    lines.push(`## ${tag}`, '')
+    for (const { path, method, op } of byTag.get(tag).sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method))) {
+      lines.push(`### ${cell(op.summary || op.operationId)}`, '', `\`${method} ${base}${path}\``, '')
+      if (op.description && op.description !== op.summary) lines.push(op.description.trim(), '')
+      const signed = (op.security ?? []).flatMap((r) => Object.keys(r))
+      lines.push(`Access: \`${op['x-access'] ?? 'unknown'}\`. Signed by: ${signed.length ? signed.map((x) => `\`${x}\``).join(', ') : 'no credentials'}.`, '')
+      if (op.parameters?.length) {
+        lines.push('| Parameter | In | Required | Description |', '| --- | --- | --- | --- |')
+        for (const prm of op.parameters) lines.push(`| \`${cell(prm.name)}\` | ${cell(prm.in)} | ${prm.required ? 'yes' : 'no'} | ${cell(prm.description)} |`)
+        lines.push('')
+      }
+    }
+  }
+  return lines.join('\n')
 }
 
 // The manual gets the same replacements as the public copy of the
@@ -121,10 +173,19 @@ function render(md) {
       },
       image({ href, text }) {
         if (!existsSync(join(imagesDir, basename(href)))) return ''
-        return `<img src="${esc(href)}" alt="${esc(text)}" loading="lazy">`
+        const img = `<img src="${esc(href)}" alt="${esc(text)}" loading="lazy">`
+        // A drawing with a dark twin beside it (name-dark.svg) follows the
+        // visitor's light or dark setting.
+        const dark = href.replace(/\.svg$/, '-dark.svg')
+        if (dark === href || !existsSync(join(imagesDir, basename(dark)))) return img
+        return `<picture><source media="(prefers-color-scheme: dark)" srcset="${esc(dark)}">${img}</picture>`
       },
       html({ text }) {
         return esc(text)
+      },
+      // Every table in a box of its own that scrolls sideways on phones.
+      table(token) {
+        return `<div class="table-wrap">${Renderer.prototype.table.call(this, token)}</div>\n`
       },
       // Notes and warnings, as software manuals commonly set them: a quote
       // that starts "Note:" or "Warning:" becomes a labelled box.
@@ -209,6 +270,7 @@ function page({ title, body, current = '', depth, description, md = null, trail 
 <div class="side-head">
 <button class="toc-btn" type="button" aria-controls="toc" aria-expanded="false" aria-label="Contents"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg></button>
 <a class="brand" href="${up}index.html">${mark}<span>Hearth <span class="muted">documentation</span></span></a>
+<p class="version">Version: ${esc(version)}</p>
 <input type="search" id="q" placeholder="Search" aria-label="Search the documentation" autocomplete="off" data-root="${up}">
 </div>
 <nav id="toc" aria-label="Contents">${nav(current, up, md)}</nav>
@@ -231,7 +293,10 @@ for (const part of manual) {
     const first = sections(p.md)[0]?.text ?? ''
     const trail = p.slug === 'index' ? [{ title: part.title }] : [{ title: part.title, href: '../' + hrefOf(part.id, 'index') }, { title: p.title }]
     writeFileSync(join(out, hrefOf(part.id, p.slug)), page({ title: p.title, body: render(p.md), current: `${part.id}/${p.slug}`, depth: 1, description: first.slice(0, 160), md: p.md, trail }))
-    if (p.slug !== 'index') for (const s of sections(p.md)) index.push({ h: hrefOf(part.id, p.slug) + (s.anchor ? '#' + s.anchor : ''), p: p.title, g: part.title, s: s.heading, t: s.text })
+    // The operations page is searched by each operation's name, method
+    // and path only: its full text would triple the index phones fetch.
+    const brief = p.slug === apiOperationsSlug
+    if (p.slug !== 'index') for (const s of sections(p.md)) index.push({ h: hrefOf(part.id, p.slug) + (s.anchor ? '#' + s.anchor : ''), p: p.title, g: part.title, s: s.heading, t: brief ? s.text.split(' Access:')[0].slice(0, 120) : s.text })
   }
 }
 
@@ -240,10 +305,10 @@ for (const part of manual) {
 // are listed once, in the contents column, never again in the body.
 // The guides' openings are written for their own folder; a link in one
 // is moved down into that folder.
-const landing = '<h1>Hearth documentation</h1><p class="lead">How to use Hearth, how to install and run it, and the formats it keeps to.</p>' +
+const landing = `<h1>Hearth documentation</h1><p class="lead">How to use Hearth, how to install and run it, and how to build on it.</p><p class="release">Version: ${esc(version)}</p>` +
   manual.filter((part) => part.index.md !== null).map((part) => `<section class="guide"><h2><a href="${hrefOf(part.id, 'index')}">${esc(part.title)}</a></h2>${
     render(intro(part.index.md)).replace(/(href|src)="(?!\/|[a-z]+:|#|\.\.\/)/g, `$1="${part.id}/`).replace(/(href|src)="\.\.\//g, '$1="')}</section>`).join('')
-writeFileSync(join(out, 'index.html'), page({ title: 'Home', body: landing, depth: 0, description: 'The Hearth user guide, administration guide and technical reference.' }))
+writeFileSync(join(out, 'index.html'), page({ title: 'Home', body: landing, depth: 0, description: 'The Hearth user manual, administration manual and technical reference.' }))
 // The not-found page is served at any depth: its addresses start at the root.
 writeFileSync(join(out, '404.html'), page({ title: 'Not found', body: '<h1>Not found</h1><p>This page is not in the documentation. <a href="index.html">See the contents</a>.</p>', depth: 0, description: '', trail: [{ title: 'Not found' }] }).replace(/(href|src)="(?!\/|https?:|#)/g, '$1="/').replace('data-root=""', 'data-root="/"'))
 // Pages of their own, outside the two guides, at /<name>/ (the apps'
@@ -257,6 +322,8 @@ for (const name of standalone) {
   writeFileSync(join(out, name, 'index.html'), page({ title, body: render(md), depth: 1, description: (sections(md)[0]?.text ?? '').slice(0, 160), trail: [{ title }] }))
 }
 if (existsSync(imagesDir)) cpSync(imagesDir, join(out, 'images'), { recursive: true })
+// The OpenAPI document itself, to download beside its page.
+if (openapiFile) cpSync(openapiFile, join(out, 'openapi.json'))
 writeFileSync(join(out, 'search-index.js'), `window.HEARTH_DOCS=${JSON.stringify(index)}`)
 writeFileSync(join(out, 'favicon.svg'), mark.replace('class="mark" ', 'xmlns="http://www.w3.org/2000/svg" ').replace(' aria-hidden="true"', ''))
 for (const f of ['style.css', 'site.js']) cpSync(join(assets, f), join(out, f))

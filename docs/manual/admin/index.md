@@ -1,6 +1,6 @@
-# Administration guide
+# Administration manual
 
-This guide is for the people who install and run Hearth. It covers
+This manual is for the people who install and run Hearth. It covers
 setting up the server and its services, managing accounts and sign-in,
 choosing the organisation's policies, and keeping the data safe.
 

@@ -54,10 +54,19 @@ Then put a reverse proxy with HTTPS in front of port 8080. The
 
 ## Documentation
 
-- The manual, also in Hearth under Help and at
-  https://docs.hearthsuite.cloud: the [user guide](docs/manual/user/index.md),
-  the [administration guide](docs/manual/admin/index.md) and the
-  [configuration reference](docs/manual/admin/configuration.md)
+The documentation is at https://docs.hearthsuite.cloud, in three manuals:
+
+- [User manual](https://docs.hearthsuite.cloud/user/index.html): using
+  Hearth (also in Hearth under Help; source in docs/manual/user)
+- [Administration manual](https://docs.hearthsuite.cloud/admin/index.html):
+  installing and running it, with the configuration reference (also
+  under Help for admins; source in docs/manual/admin)
+- [Technical reference](https://docs.hearthsuite.cloud/reference/index.html):
+  the architecture, building from source, the tests, adding a module,
+  the HTTP API and its operations, WebDAV, CalDAV and CardDAV, the sync
+  API, the Talk formats and the sign-up hooks (source in
+  docs/manual/reference and the files below)
+
 - How each part works: [docs/features.md](docs/features.md)
 - Sync and DAV for apps: [docs/protocols.md](docs/protocols.md), with
   the [sync API](docs/sync-api.md) and the [Talk format](docs/talk-format.md)

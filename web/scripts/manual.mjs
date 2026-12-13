@@ -15,8 +15,8 @@ export const manualRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../.
 // only; its pages are still plain documentation (the public copy has
 // both).
 export const parts = [
-  { id: 'user', title: 'User guide' },
-  { id: 'admin', title: 'Administration guide' },
+  { id: 'user', title: 'User manual' },
+  { id: 'admin', title: 'Administration manual' },
 ]
 
 // standalone pages sit beside the two guides (docs/manual/<name>.md) and
@@ -155,4 +155,107 @@ export function localLinks(md) {
     for (const m of text.matchAll(/(?<!!)\[[^\]]*\]\(([^)\s]+)\)/g)) if (!/^[a-z]+:/i.test(m[1])) out.push(m[1])
   }
   return out
+}
+
+// ------------------------------------------------ technical reference --
+// The technical reference: the site's third manual (not in Help), for
+// people who write a client, extend Hearth or build it from source. Its
+// introduction and its own pages are in docs/manual/reference; the rest
+// are taken from the project's technical files in docs/, so a change to
+// those files is published with the next deploy. Each page is made of
+// parts, read in order:
+//
+//   { file }               a whole file (paths from docs/)
+//   { file, omit }         without the "##" or "###" sections whose
+//                          heading starts with one of the prefixes
+//   { file, sections }     only the "##" sections named, whole; `retitle`
+//                          gives the first one a heading of its own
+//   { code, lang }         a source file of the repository as a code block
+//
+// `changing` marks an interface that may still change before 1.0: the
+// page opens with a note saying so. scripts/docs-check.mjs reads this
+// list too (links in the reference's own pages, and which pages count
+// as an API's documentation).
+export const reference = {
+  id: 'reference',
+  title: 'Technical reference',
+  index: 'manual/reference/index.md',
+  pages: [
+    { slug: 'architecture', title: 'Architecture', parts: [{ file: 'manual/reference/architecture.md' }] },
+    { slug: 'building', title: 'Building from source', parts: [{ file: 'manual/reference/building.md' }, { file: 'development.md', sections: ['Layout', 'Building'] }] },
+    { slug: 'testing', title: 'Running the tests', parts: [{ file: 'manual/reference/testing.md' }] },
+    { slug: 'modules', title: 'Adding a module', parts: [{ file: 'manual/reference/modules.md' }, { code: 'web/src/modules/help.ts', lang: 'ts' }, { file: 'design.md', sections: ['How to add a module'], retitle: 'Steps' }] },
+    { slug: 'http-api', title: 'HTTP API', parts: [{ file: 'manual/reference/http-api.md' }] },
+    { slug: 'dav', title: 'WebDAV, CalDAV and CardDAV', parts: [{ file: 'protocols.md' }] },
+    { slug: 'sync-api', title: 'Sync API', changing: true, parts: [{ file: 'sync-api.md', omit: ['0.3', '11.3', '11.4', '18.', '19.', '20.'] }] },
+    { slug: 'talk-format', title: 'Talk formats', changing: true, parts: [{ file: 'talk-format.md' }] },
+    { slug: 'signup-hooks', title: 'Sign-up hooks', parts: [{ file: 'signup-hooks.md' }] },
+  ],
+}
+
+// The generated page of every API operation (scripts/docs-site.mjs
+// --openapi), placed after the HTTP API page.
+export const apiOperationsSlug = 'api-operations'
+
+// The files of the reference, from docs/: what a change to an API must
+// touch (scripts/docs-check.mjs --against).
+export function referenceFiles() {
+  return [reference.index, ...reference.pages.flatMap((p) => p.parts.filter((x) => x.file).map((x) => x.file))]
+}
+
+// omitSections drops each "##" or "###" section whose heading starts
+// with one of the prefixes, up to the next heading of the same or a
+// higher level (fences respected), and the page's own contents line for
+// a "##" one ("18. What the server must change").
+export function omitSections(md, prefixes) {
+  if (!prefixes?.length) return md
+  const out = []
+  let skip = 0
+  for (const { line, code } of lines(md)) {
+    const h = !code && /^(#{2,3}) (.*)$/.exec(line)
+    if (h) {
+      const level = h[1].length
+      if (skip && level <= skip) skip = 0
+      if (!skip && prefixes.some((p) => h[2].startsWith(p))) skip = level
+    }
+    const listed = !code && prefixes.some((p) => line.startsWith(`${p} `))
+    if (!skip && !listed) out.push(line)
+  }
+  return out.join('\n')
+}
+
+// pickSections keeps only the "##" sections named (each up to the next
+// "##"), in the file's order.
+export function pickSections(md, names, retitle) {
+  const out = []
+  let keep = false
+  let first = true
+  for (const { line, code } of lines(md)) {
+    const h = !code && /^## (.*)$/.exec(line)
+    if (h) {
+      keep = names.includes(h[1].trim())
+      if (keep && retitle && first) {
+        out.push(`## ${retitle}`)
+        first = false
+        continue
+      }
+    }
+    if (keep) out.push(line)
+  }
+  return out.join('\n')
+}
+
+// referencePage makes one page of the reference from its parts, with the
+// "may change" note under its title when the interface is not settled.
+export function referencePage(page, docsRoot = join(manualRoot, '..')) {
+  const repoRoot = join(docsRoot, '..')
+  const md = page.parts.map((part) => {
+    if (part.code) return '```' + (part.lang ?? '') + '\n' + readFileSync(join(repoRoot, part.code), 'utf8').trimEnd() + '\n```'
+    let text = readFileSync(join(docsRoot, part.file), 'utf8')
+    if (part.omit) text = omitSections(text, part.omit)
+    if (part.sections) text = pickSections(text, part.sections, part.retitle)
+    return text.trim()
+  }).join('\n\n')
+  if (!page.changing) return md
+  return md.replace(/^(# .*\n)/, '$1\n> Note: This interface may change before 1.0.\n')
 }

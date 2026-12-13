@@ -1,9 +1,22 @@
 # The manual
 
-The user guide (`user/`) and the administration guide (`admin/`), written
-for the people who use and run Hearth. The same Markdown is shown in
-Hearth under Help (`/help`, packed by `web/scripts/help-docs.mjs`) and
-built as a static site (`npm run docs:site` in `web/`).
+The user manual (`user/`) and the administration manual (`admin/`),
+written for the people who use and run Hearth. The same Markdown is
+shown in Hearth under Help (`/help`, packed by
+`web/scripts/help-docs.mjs`) and built as a static site (`npm run
+docs:site` in `web/`).
+
+The site has a third manual, the technical reference, which is not in
+Help: its introduction and own pages are in `reference/`, and its other
+pages are made from the technical files in docs/ (the sync API, the Talk
+formats, the sign-up hooks, protocols.md, parts of development.md and
+design.md). The list of its pages and what each is made of is
+`reference` in `web/scripts/manual.mjs`. Those files are published, so
+they are written for an outside reader: no references to plans,
+decisions, step numbers or other working notes. ops-ansible's docs part
+also gives the site the OpenAPI document of the running release
+(`hearth openapi`), drawn as the API operations page and offered as
+openapi.json, and the release's name as the version.
 
 ## Layout
 
@@ -51,4 +64,12 @@ The manual's way of writing (Maintainer, 2026-12-01), with no bold:
 in the code is missing from the configuration reference or the other way
 round, when a default differs, when a link or an anchor does not resolve,
 when a picture is missing or unused, when a page is not in its part's pages.txt, or
-on bold text and the words the style rules out.
+on bold text and the words the style rules out. The technical
+reference's own pages are held to the same rules.
+
+`node web/scripts/docs-check.mjs --against origin/main` (the merge gate)
+fails when the branch adds or removes an API operation (as
+web/src/api/schema.d.ts lists them) without changing the administration
+manual or the technical reference, a sync API operation without
+changing docs/sync-api.md, or a setting or its default without changing
+admin/configuration.md.

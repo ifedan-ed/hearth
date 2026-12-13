@@ -154,7 +154,7 @@ every account is allowed and has no plan.
 An account's plan is shown in its details under Administration > Users
 when it has one, and can be set through the administration API
 (`PATCH /api/v1/admin/users/{id}` with `plan`). How to write a hook is
-in the developer notes, docs/signup-hooks.md.
+described on the Sign-up hooks page of the Technical reference.
 
 ### How long sessions last
 

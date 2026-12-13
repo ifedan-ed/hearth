@@ -14,16 +14,43 @@
 //    listed in its part's pages.txt, and every listed page exists.
 // 5. The voice: no bold, and none of the words the manual's style rules
 //    out (docs/manual/README.md).
+// 6. The technical reference's own pages (docs/manual/reference, the
+//    site's third manual) by the same rules: links, pictures, voice.
 //
 // It prints every problem found and exits 1 when there is any.
+//
+// node scripts/docs-check.mjs --against REF checks something else: what
+// changed since the commit REF (the merge gate runs it with origin/main).
+// An HTTP API operation added, removed or moved (its method and path, as
+// web/src/api/schema.d.ts lists them) needs a change to the
+// administration manual or the technical reference in the same range;
+// one under /sync/ needs a change to docs/sync-api.md itself. A setting
+// added, removed or given another default (internal/config) needs a
+// change to admin/configuration.md. The documentation is then kept up
+// to date by the change that makes it stale, not afterwards.
+import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, normalize, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { images, localLinks, manualRoot, pageAnchors, readManual, standalone } from './manual.mjs'
+import { apiOperationsSlug, images, localLinks, manualRoot, pageAnchors, readManual, reference, referenceFiles, standalone } from './manual.mjs'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const problems = []
 const fail = (where, what) => problems.push(`${where}: ${what}`)
+
+// goSources is the non-test Go files of one package joined, from the
+// working tree, or as they were at the commit `at` (git show).
+function goSources(dir, at) {
+  const names = at
+    ? git('ls-tree', '--name-only', `${at}:${dir}`).split('\n')
+    : readdirSync(join(repo, dir))
+  return names.filter((f) => f.endsWith('.go') && !f.endsWith('_test.go')).sort()
+    .map((f) => (at ? git('show', `${at}:${dir}/${f}`) : readFileSync(join(repo, dir, f), 'utf8'))).join('\n')
+}
+
+function git(...args) {
+  return execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 64 << 20 })
+}
 
 // ------------------------------------------------------ the settings --
 // configKeys reads the settings the loader asks for, by the shapes the
@@ -85,9 +112,7 @@ function checkSettings() {
   const where = 'admin/configuration.md'
   // Every file of the package, not config.go alone: a setting may be read
   // in a file of its own (mailconsole.go).
-  const configDir = join(repo, 'internal/config')
-  const code = configKeys(readdirSync(configDir).filter((f) => f.endsWith('.go') && !f.endsWith('_test.go')).sort()
-    .map((f) => readFileSync(join(configDir, f), 'utf8')).join('\n'))
+  const code = configKeys(goSources('internal/config'))
   const ref = referenceEntries(readFileSync(join(manualRoot, 'admin/configuration.md'), 'utf8'))
   for (const [k, defs] of code) {
     const e = ref.get(k)
@@ -156,8 +181,88 @@ function checkPages() {
     }
     checkVoice(where, p.md)
   }
+  checkReference(anchors, shown)
+  // A drawing's dark twin (name-dark.svg) is shown with it.
+  for (const f of [...shown]) if (f.endsWith('.svg')) shown.add(f.replace(/\.svg$/, '-dark.svg'))
   const dir = join(manualRoot, 'images')
   if (existsSync(dir)) for (const f of readdirSync(dir)) if (!shown.has(join(dir, f))) fail(`images/${f}`, 'is not shown by any page')
+}
+
+// checkReference holds the technical reference's own pages (its
+// introduction and the pages in docs/manual/reference) to the manual's
+// rules. Their links may also name the reference's other pages by slug
+// (sync-api.md: those are made from files in docs/ on the site), the
+// generated operations page and the OpenAPI document beside it.
+function checkReference(anchors, shown) {
+  const own = referenceFiles().filter((f) => f.startsWith('manual/reference/')).map((f) => join(manualRoot, '..', f))
+  const dir = join(manualRoot, 'reference')
+  for (const f of readdirSync(dir).filter((f) => f.endsWith('.md'))) {
+    if (!own.includes(join(dir, f))) fail(`reference/${f}`, 'is not a part of any page in manual.mjs `reference`')
+  }
+  const slugs = new Set([...reference.pages.map((p) => `${p.slug}.md`), `${apiOperationsSlug}.md`, 'index.md'])
+  for (const file of own) {
+    const where = relative(manualRoot, file)
+    if (!existsSync(file)) {
+      fail(where, 'is named in manual.mjs `reference` but does not exist')
+      continue
+    }
+    const md = readFileSync(file, 'utf8')
+    for (const href of localLinks(md)) {
+      const [path, hash] = href.split('#')
+      if (path === '../openapi.json' || slugs.has(path)) continue
+      const target = normalize(join(dirname(file), path))
+      if (!path.endsWith('.md') || !anchors.has(target)) fail(where, `links to ${href}, which is not a page of the manual or the reference`)
+      else if (hash && !anchors.get(target).has(hash)) fail(where, `links to ${href}: no heading has the anchor #${hash}`)
+    }
+    for (const src of images(md)) {
+      const f = normalize(join(dirname(file), src))
+      if (!existsSync(f)) fail(where, `shows ${src}, which does not exist`)
+      shown.add(f)
+    }
+    checkVoice(where, md)
+  }
+}
+
+// --------------------------------------------- changes since a commit --
+// apiRoutes lists the API's operations as "METHOD /path", from the web
+// app's generated types (web/src/api/schema.d.ts, `npm run gen:api`):
+// they are made from the OpenAPI document and committed with every
+// change to the API, so the file holds every operation the server
+// registers, however its Go code builds them.
+const schemaFile = 'web/src/api/schema.d.ts'
+function apiRoutes(text) {
+  const out = new Set()
+  const start = text.indexOf('export interface paths {')
+  if (start < 0) return out
+  let path = null
+  for (const line of text.slice(start).split('\n').slice(1)) {
+    if (/^}/.test(line)) break
+    const p = /^ {4}"([^"]+)": \{/.exec(line)
+    if (p) path = p[1]
+    const m = /^ {8}(get|put|post|delete|patch|head|options): operations\[/.exec(line)
+    if (m && path) out.add(`${m[1].toUpperCase()} ${path}`)
+  }
+  return out
+}
+
+function checkAgainst(ref) {
+  const changed = new Set(git('diff', '--name-only', `${ref}...HEAD`).split('\n').filter(Boolean))
+  for (const f of git('status', '--porcelain').split('\n').filter(Boolean)) changed.add(f.slice(3))
+  const docs = [...changed].filter((f) => f.startsWith('docs/manual/admin/') || f.startsWith('docs/manual/reference/') || referenceFiles().includes(f.replace(/^docs\//, '')))
+  const base = git('merge-base', ref, 'HEAD').trim()
+  const before = apiRoutes(git('show', `${base}:${schemaFile}`))
+  const now = apiRoutes(readFileSync(join(repo, schemaFile), 'utf8'))
+  if (!now.size) fail(schemaFile, 'lists no operations (is it the generated file?)')
+  const moved = [...now].filter((r) => !before.has(r)).map((r) => `added ${r}`).concat([...before].filter((r) => !now.has(r)).map((r) => `removed ${r}`))
+  if (moved.length && !docs.length) fail('API', `${moved.join(', ')}; but neither the administration manual (docs/manual/admin) nor the technical reference changed`)
+  const sync = moved.filter((m) => / \/sync\//.test(m))
+  if (sync.length && !changed.has('docs/sync-api.md')) fail('docs/sync-api.md', `${sync.join(', ')}; the sync API's page did not change`)
+  const keysBefore = configKeys(goSources('internal/config', base))
+  const keysNow = configKeys(goSources('internal/config'))
+  const same = (a, b) => a.size === b.size && [...a].every((x) => b.has(x))
+  const settings = [...keysNow.keys()].filter((k) => !keysBefore.has(k) || !same(keysBefore.get(k), keysNow.get(k)))
+    .concat([...keysBefore.keys()].filter((k) => !keysNow.has(k)))
+  if (settings.length && !changed.has('docs/manual/admin/configuration.md')) fail('admin/configuration.md', `settings changed (${settings.join(', ')}) but the configuration reference did not`)
 }
 
 // The words the style rules out, as whole words, outside code.
@@ -174,10 +279,17 @@ function checkVoice(where, md) {
   })
 }
 
-checkSettings()
-checkPages()
+const against = process.argv.indexOf('--against')
+if (against > 0) {
+  const ref = process.argv[against + 1]
+  if (!ref) throw new Error('--against needs a commit')
+  checkAgainst(ref)
+} else {
+  checkSettings()
+  checkPages()
+}
 if (problems.length) {
   console.error(`docs check: ${problems.length} problem${problems.length === 1 ? '' : 's'}\n` + problems.map((p) => '  ' + p).join('\n'))
   process.exit(1)
 }
-console.log('docs check: the manual and the settings agree')
+console.log(against > 0 ? 'docs check: every API and setting change has its page changed' : 'docs check: the manual and the settings agree')

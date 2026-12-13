@@ -26,12 +26,12 @@ test('Help: from the account menu, the user guide, links, search; no admin guide
   const card = await openUserMenu(page)
   await card.getByRole('link', { name: 'Help' }).click()
   await expect(page).toHaveURL(/\/help$/)
-  await expect(page.getByRole('heading', { level: 1, name: 'User guide' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'User manual' })).toBeVisible()
   const phone = isPhone(info)
   await openNav(page, phone)
   const nav = page.getByRole('navigation', { name: 'Help' })
-  await expect(nav.getByRole('group', { name: 'User guide' })).toBeVisible()
-  await expect(nav.getByRole('group', { name: 'Administration guide' })).toHaveCount(0)
+  await expect(nav.getByRole('group', { name: 'User manual' })).toBeVisible()
+  await expect(nav.getByRole('group', { name: 'Administration manual' })).toHaveCount(0)
   // The guide's first page is its introduction: the pages are listed in
   // the navigation only, never a second time in the page.
   await expect(nav.getByRole('link', { name: 'Introduction' })).toBeVisible()
@@ -53,13 +53,13 @@ test('Help: from the account menu, the user guide, links, search; no admin guide
 
   // The admin guide is not there for someone who is not an admin.
   await page.goto('/help/admin/install')
-  await expect(page.getByRole('heading', { level: 1, name: 'User guide' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'User manual' })).toBeVisible()
 
   // Search finds a section and opens it.
   await page.getByRole('searchbox', { name: 'Search help' }).fill('backup codes')
   const results = page.getByRole('list', { name: 'Results' })
   await expect(results.getByRole('link').first()).toBeVisible()
-  await expect(results).not.toContainText('Administration guide')
+  await expect(results).not.toContainText('Administration manual')
   await results.getByRole('link').first().click()
   await expect(page).toHaveURL(/\/help\/user\/[a-z-]+(#.+)?$/)
   await expect(page.getByRole('heading', { level: 1 })).not.toHaveText('Search help')
@@ -73,8 +73,8 @@ test('Help: admins see the administration guide too', async ({ page }, info) => 
   await expect(page.getByRole('heading', { level: 1, name: 'Configuration reference' })).toBeVisible()
   await expect(page.locator('#user-content-trash_days')).toBeInViewport()
   await openNav(page, isPhone(info))
-  await expect(page.getByRole('navigation', { name: 'Help' }).getByRole('group', { name: 'Administration guide' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Help' }).getByRole('group', { name: 'Administration manual' })).toBeVisible()
   if (isPhone(info)) await page.keyboard.press('Escape')
   await page.getByRole('searchbox', { name: 'Search help' }).fill('TRUSTED_PROXIES')
-  await expect(page.getByRole('list', { name: 'Results' })).toContainText('Administration guide')
+  await expect(page.getByRole('list', { name: 'Results' })).toContainText('Administration manual')
 })
