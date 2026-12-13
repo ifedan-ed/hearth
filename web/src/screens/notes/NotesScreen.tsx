@@ -22,6 +22,7 @@ import { arraySource, SelectionBar, SelectMark, useBarAtFoot, useSelection, type
 import { ask, Button, Dialog, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { Details } from '../files/Details'
 import { filesApi, type Item } from '../files/fapi'
+import { routeOf } from '../files/paths'
 import { NameDialog } from '../files/parts'
 import { foldedBooks, fullWidth, lastSection, napi, rememberFolded, rememberFullWidth, rememberSection, type Notebook, type Page, type PageInfo, type Section } from './napi'
 import { PageEditor } from './PageEditor'
@@ -274,7 +275,9 @@ function Notes({ path, me }: { path: string; me: number }) {
       { label: 'Rename', icon: 'pencil', run: () => setDialog({ kind: 'rename-notebook', nb }), hidden: nb.shared || nb.default },
       { label: 'Colour', icon: 'palette', run: () => setDialog({ kind: 'color', id: nb.id, what: 'notebook', color: nb.color }), hidden: !nb.canEdit },
       { label: 'Share', icon: 'share', run: () => void share(nb.path, 'sharing'), hidden: nb.shared },
-      { label: 'Show in Files', icon: 'folder', run: () => navigate('/files' + nb.path) },
+      // Files' folder routes are /files/all/<path> (routeOf); a shared
+      // notebook's path is where its share is placed in one's files.
+      { label: 'Show in Files', icon: 'folder', run: () => navigate(routeOf(nb.path)) },
       // The default folder's notebook has no Delete, nor its separator.
       ...(nb.default ? [] : ['sep', { label: nb.shared ? 'Leave' : 'Delete', icon: 'trash', danger: true, run: () => void deleteBook(nb) }] satisfies MenuAction[]),
     ] })
@@ -296,6 +299,8 @@ function Notes({ path, me }: { path: string; me: number }) {
       { label: 'New page', icon: 'plus', run: () => void newPage(id), hidden: !nb.canEdit },
       { label: 'Rename', icon: 'pencil', run: () => setDialog({ kind: 'rename-section', id, name }), hidden: !nb.canEdit || isDefault },
       { label: 'Colour', icon: 'palette', run: () => setDialog({ kind: 'color', id, what: 'section', color }), hidden: !nb.canEdit },
+      // A section is its notebook's folder of that name.
+      { label: 'Show in Files', icon: 'folder', run: () => navigate(routeOf(nb.path + '/' + name)) },
       // The separator goes with Delete (not the default folder's).
       ...(nb.canEdit && !isDefault ? ['sep' as const] : []),
       { label: 'Delete', icon: 'trash', danger: true, hidden: !nb.canEdit || isDefault, run: async () => {
@@ -332,6 +337,16 @@ function Notes({ path, me }: { path: string; me: number }) {
         void loadPages(section)
       } },
       { label: 'Versions', icon: 'history', hidden: !p, run: () => p && void share(p.path, 'versions') },
+      // The page's file in its folder, selected (Files' /files/id/<id>
+      // finds it in one's tree, a share placed there included). A page
+      // in the list is read first for its file.
+      { label: 'Show in Files', icon: 'folder', run: async () => {
+        try {
+          navigate(`/files/id/${(p ?? (await napi.page(info.id))).fileId}`)
+        } catch (err) {
+          toast(err instanceof ApiError ? err.message : 'Could not open it')
+        }
+      } },
       { label: 'Copy link', icon: 'link', run: () => { void navigator.clipboard?.writeText(`${location.origin}/notes/p/${info.id}`); toast('Link copied') } },
       // Only for the open page, and only where the pane has room beyond
       // the sheet (notes.css): elsewhere it would change nothing.
