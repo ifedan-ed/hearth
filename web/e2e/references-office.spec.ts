@@ -2,6 +2,8 @@
 // the editor has a References tab of its own), against the real engine
 // (scripts/office-engines.sh, the image with the References add-in): the
 // References tab; citing from the library and from PubMed in one search;
+// browsing the libraries (a team's, collections, Unfiled), citing from a
+// collection, a PubMed paper saved with Save and its abstract;
 // the bibliography, a paragraph of its own; a style change for the whole
 // document; editing a citation; the saved .docx in Zotero's own field format (instructions in
 // runs of at most 255 characters, as Word writes them; ZOTERO_PREF
@@ -132,7 +134,7 @@ async function cite(page: Page, ed: Frame, words: string, title: RegExp, opts: {
   // fast machine the bibliography then went in ahead of "(2)").
   await expect(p.getByText('Citation inserted')).toBeHidden({ timeout: 10_000 })
   const t0 = Date.now()
-  await p.getByRole('button', { name: 'Insert' }).click()
+  await p.getByRole('button', { name: 'Insert', exact: true }).click()
   await expect(p.getByText('Citation inserted')).toBeVisible({ timeout: 30_000 })
   return Date.now() - t0
 }
@@ -220,6 +222,94 @@ test('cite from the library and PubMed, a bibliography, a style, saved as Zotero
   await p.getByRole('tab', { name: 'Citations' }).click()
   await expect(p.locator('.doc-item')).toHaveCount(3)
   await shot(page, info, 'references-office-apa')
+})
+
+test('the Cite tab browses: libraries, a team library, collections, Unfiled; cite from a collection; PubMed saved with Save, its abstract', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'rob')
+  await makeUser(baseURL!, who)
+  const api = await session(baseURL!, who)
+  const team = (await api.json('POST', '/teams', { name: unique(info, 'Echo lab ') })).team as { id: number; name: string }
+  const libs = (await api.json('GET', '/references/libraries')).libraries as { id: number; team?: number }[]
+  const lib = libs.find((l) => !l.team)!.id
+  const echo = (await api.json('POST', `/references/libraries/${lib}/collections`, { name: 'Handheld echo' })).id as number
+  const kids = (await api.json('POST', `/references/libraries/${lib}/collections`, { name: 'Children', parent: echo })).id as number
+  // One record in Handheld echo, one in Children under it, one unfiled.
+  await api.json('POST', `/references/libraries/${lib}/items`, { collection: echo, csl: { type: 'article-journal', title: 'Handheld echocardiography for screening of rheumatic heart disease',
+    author: [{ family: 'Beaton', given: 'Andrea' }], issued: { 'date-parts': [[2016]] }, 'container-title': 'Heart' } })
+  await api.json('POST', `/references/libraries/${lib}/items`, { collection: kids, csl: { type: 'article-journal', title: 'Screening schoolchildren with portable ultrasound',
+    author: [{ family: 'Okello', given: 'Emmy' }], issued: { 'date-parts': [[2021]] } } })
+  await api.json('POST', `/references/libraries/${lib}/items`, { csl: { type: 'book', title: 'A loose book in no collection', author: [{ family: 'Nobody', given: 'N' }], issued: { 'date-parts': [[2010]] } } })
+  const doc = await api.json('POST', '/office/new', { folder: '/', kind: 'document', name: 'Browse' })
+  await signIn(page, who, password)
+  await signedIn(page)
+  const ed = await openDoc(page, doc.id)
+  await page.keyboard.type('Handheld echo finds early disease ')
+  await tabButton(ed, 'Insert citation')
+  const p = await panel(page)
+  // With no words: the libraries, the team's marked Shared, the tree.
+  const places = p.getByRole('navigation', { name: 'Libraries and collections' })
+  await expect(places.getByRole('button', { name: /My library\s*3/ })).toBeVisible({ timeout: 30_000 })
+  await expect(places.getByRole('button', { name: new RegExp(team.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '.*Shared') })).toBeVisible()
+  await expect(places.getByRole('button', { name: 'Unfiled' })).toBeVisible()
+  await expect(p.locator('#listing .result')).toHaveCount(3)
+  await expect(p.locator('#listing .result').first().locator('.sub')).toHaveText(/·/)
+  // The collection lists its records and those of Children under it.
+  await places.getByRole('button', { name: /^Handheld echo/ }).click()
+  await expect(p.locator('#listing h2')).toHaveText('Handheld echo')
+  await expect(p.locator('#listing .result')).toHaveCount(2)
+  await places.getByRole('button', { name: 'Open Handheld echo' }).click()
+  await expect(places.getByRole('button', { name: /Children\s*1/ })).toBeVisible()
+  await shot(page, info, 'references-office-browse')
+  await places.getByRole('button', { name: 'Unfiled' }).click()
+  await expect(p.locator('#listing .result')).toHaveCount(1)
+  await expect(p.locator('#listing .result')).toContainText('A loose book')
+  // Cite from the collection: Insert on the row.
+  await places.getByRole('button', { name: /^Handheld echo/ }).click()
+  const row = p.locator('#listing .result', { hasText: 'Handheld echocardiography for screening' })
+  await row.getByRole('button', { name: /^Insert/ }).click()
+  await expect(p.getByText('Citation inserted')).toBeVisible({ timeout: 30_000 })
+  // Words search the collection (In Handheld echo), or every library.
+  await p.getByLabel('Search your library and PubMed').fill('portable ultrasound')
+  await expect(p.getByRole('button', { name: 'In Handheld echo' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(p.locator('.group', { hasText: 'In Handheld echo' }).locator('.result')).toHaveCount(1, { timeout: 30_000 })
+  await p.getByLabel('Search your library and PubMed').fill('loose book')
+  await expect(p.locator('.group', { hasText: 'In Handheld echo' }).getByText('Nothing here matches')).toBeVisible({ timeout: 30_000 })
+  await p.getByRole('button', { name: 'Everywhere' }).click()
+  await expect(p.locator('.group', { hasText: 'Your libraries' }).locator('.result')).toHaveCount(1, { timeout: 30_000 })
+  // PubMed: the abstract opens; Save puts the paper in the collection.
+  await p.getByLabel('Search your library and PubMed').fill('GenBank[ti] AND 2013[dp] AND Nucleic Acids Res[ta]')
+  await p.getByRole('button', { name: 'In Handheld echo' }).click()
+  const paper = p.locator('.group', { hasText: 'PubMed' }).locator('.result', { hasText: /GenBank/ }).first()
+  await expect(paper).toBeVisible({ timeout: 45_000 })
+  await paper.getByRole('button', { name: /^Show the abstract/ }).click()
+  await expect(paper.locator('.abstract')).toContainText(/GenBank/, { timeout: 30_000 })
+  await paper.getByRole('button', { name: /^Save to your library/ }).click()
+  await expect(paper.getByRole('button', { name: /^Save to your library/ })).toHaveText('Saved', { timeout: 45_000 })
+  await expect(p.getByText('Saved to Handheld echo')).toBeVisible()
+  await shot(page, info, 'references-office-pubmed-saved')
+  const inColl = (await api.json('GET', `/references/libraries/${lib}/items?collections=${echo}`)).items as { title: string }[]
+  expect(inColl.map((r) => r.title).join('|')).toMatch(/GenBank/)
+  expect((await api.json('GET', '/references/search?q=GenBank&limit=5')).items.length).toBe(1)
+  // The saved paper cited from the same row, then the bibliography.
+  await paper.getByRole('button', { name: /^Insert/ }).click()
+  await expect(p.getByText('Citation inserted')).toBeVisible({ timeout: 30_000 })
+  await tabButton(ed, 'Bibliography')
+  await save(page, ed)
+  let saved = Buffer.alloc(0)
+  expect(await until(async () => {
+    saved = await api.bytes('/Browse.docx')
+    return fields(part(saved, 'word/document.xml')).length === 3
+  })).toBe(true)
+  const fs = fields(part(saved, 'word/document.xml'))
+  expect(fs[0].result).toBe('(1)')
+  expect(fs[1].result).toBe('(2)')
+  expect(fs[2].result).toContain('Beaton A')
+  expect(fs[2].result).toMatch(/GenBank/)
+  // The panel now opens on the document's own works.
+  await tabButton(ed, 'Insert citation')
+  await p.getByLabel('Search your library and PubMed').fill('')
+  await expect(places.getByRole('button', { name: /In this document\s*2/ })).toBeVisible({ timeout: 30_000 })
+  await shot(page, info, 'references-office-bibliography-from-collection')
 })
 
 test('a .docx made with Word and Zotero: read, refreshed, edited, its untouched fields kept', async ({ page, baseURL }, info) => {
