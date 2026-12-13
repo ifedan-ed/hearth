@@ -6,7 +6,7 @@
 // Search index screen and a person's folders kept out of search; a
 // picture of text found by its words once the background recognition
 // has read it.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { adminPassword, api, isPhone, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
 import { boxes, connect, deliver, message } from './mail'
 
@@ -381,4 +381,42 @@ test('a picture of text is found once recognised in the background', async ({ pa
   await admin.call('PUT', '/admin/index', st.settings)
   await c.dispose()
   await admin.dispose()
+})
+
+// A result's lines stack, the name, then the folder, then the matched
+// words, in the header's results and on the Search page: Safari's engine
+// once shrank the folder line to nothing and drew the words over it (a
+// wrapped snippet in a column of lines that hide their overflow; the
+// mobile audit's search results). Run it on WebKit with E2E_WEBKIT=1.
+test("a result's lines never overlap", async ({ page, baseURL }, info) => {
+  const ada = unique(info, 'ada')
+  await makeUser(baseURL!, ada)
+  const a = await api(baseURL!, ada, password)
+  await put(a, '/Projects/Board/Minutes.md', '# Board minutes\n\nThe quillcode for the archive room was changed on Tuesday, after the committee agreed that the old one had been shared too widely among the volunteers who help with the spring inventory and the yearly audit of the shelves.')
+  await indexed(a, 'quillcode')
+  await signIn(page, ada, password)
+  await signedIn(page)
+
+  // Each line starts at or below the end of the one above it, and none is
+  // squeezed to nothing.
+  async function stacked(lines: Locator[]) {
+    let bottom = -Infinity
+    for (const l of lines) {
+      const b = (await l.boundingBox())!
+      expect(b.height).toBeGreaterThan(8)
+      expect(b.y).toBeGreaterThanOrEqual(bottom - 1)
+      bottom = b.y + b.height
+    }
+  }
+
+  await searchFor(page, info, 'quillcode')
+  const hit = page.getByRole('listbox', { name: 'Search results' }).getByRole('option', { name: /Minutes\.md/ })
+  await expect(hit.locator('mark', { hasText: 'quillcode' })).toBeVisible()
+  await stacked([hit.locator('.result-title'), hit.locator('.result-text > .muted'), hit.locator('.result-snippet')])
+
+  await page.goto('/search?q=quillcode')
+  const row = page.locator('.search-list li', { hasText: 'Minutes.md' })
+  await expect(row.locator('mark', { hasText: 'quillcode' })).toBeVisible()
+  await stacked([row.locator('.list-title'), row.locator('.list-meta'), row.locator('.search-snippet')])
+  await shot(page, info, 'search-lines-stacked')
 })
