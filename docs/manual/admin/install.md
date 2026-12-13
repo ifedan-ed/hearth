@@ -14,7 +14,7 @@ This page covers:
 - the requirements;
 - building the image and preparing the folder;
 - the compose file and starting Hearth;
-- configuring a reverse proxy (Caddy, Traefik or nginx);
+- configuring a reverse proxy (any will do; examples for Caddy, Traefik and nginx);
 - updating Hearth;
 - installing on Kubernetes.
 
@@ -349,6 +349,11 @@ files being saved and ranged requests come with `Cache-Control:
 no-transform`, which `encode` respects, so they keep their length and
 their ranges.
 
+Large uploads work, with one limit that has no setting: over HTTP/2,
+Caddy lets each upload stream send 1 MiB per round trip. Near the server
+that is full speed; from far away it is the ceiling (about 7 MB/s at
+150 ms from the server). nginx has no such ceiling (see below).
+
 ### Configuring Traefik
 
 With Traefik in Docker, label the `hearth` service and put it on
@@ -381,9 +386,29 @@ entryPoints:
         idleTimeout: 3600s
 ```
 
+Traefik's compress middleware does not read `Cache-Control:
+no-transform`, so it compresses files being saved and ranged answers
+too, and a saved file then loses its length and cannot resume. Give
+`/api/v1/files/content` and `/api/v1/public/<token>/content` a router of
+their own without `hearth-compress`. Over HTTP/2, Traefik has the same
+1 MiB-per-round-trip upload limit as Caddy, with no setting.
+
 ### Configuring nginx
 
 ```nginx
+# The live event stream and Talk use WebSockets on some paths.
+map $http_upgrade $connection_upgrade {
+    ""      "";
+    default upgrade;
+}
+# A file being saved (download=true) or fetched in ranges must not be
+# compressed on the way: compressed, it loses its size and cannot resume.
+map "$arg_download:$http_range" $hearth_as_it_is {
+    default 0;
+    "~*^(1|t|true):" 1;
+    "~^[^:]*:." 1;
+}
+
 server {
     listen 443 ssl;
     http2 on;
@@ -392,21 +417,37 @@ server {
     ssl_certificate     /etc/letsencrypt/live/hearth.example.org/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/hearth.example.org/privkey.pem;
 
+    # Uploads: no size limit, sent on to Hearth as they arrive, and a
+    # large HTTP/2 window (see below).
     client_max_body_size 0;
     proxy_request_buffering off;
+    http2_body_preread_size 16m;
+    client_body_buffer_size 16m;
+    client_body_timeout 3600s;
+
+    # Answers passed on as they come (the event stream, downloads).
     proxy_buffering off;
     proxy_read_timeout 3600s;
     proxy_send_timeout 3600s;
 
     gzip on;
-    gzip_types text/css application/javascript application/json image/svg+xml;
+    gzip_types text/css text/plain application/javascript application/json image/svg+xml;
 
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+
+    location ~ ^/api/v1/(files/content|public/[^/]+/content)$ {
+        if ($hearth_as_it_is) {
+            gzip off;
+        }
+        proxy_pass http://127.0.0.1:8080;
+    }
     location / {
         proxy_pass http://127.0.0.1:8080;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Forwarded-Proto https;
     }
 }
 
@@ -416,6 +457,25 @@ server {
     return 301 https://$host$request_uri;
 }
 ```
+
+nginx needs a certificate from elsewhere (certbot, for example), and each
+of the settings above; its defaults limit a request to 1 MB and cut an
+answer that takes over a minute.
+
+What matters for large uploads over HTTP/2:
+
+- With `proxy_request_buffering off`, as above, raise
+  `http2_body_preread_size` and `client_body_buffer_size`. They set how
+  much of an upload a browser may send before it must wait for leave to
+  send more; at nginx's defaults that is 64 KB, and uploads crawl. One
+  upload stream can hold up to `client_body_buffer_size` in memory, and
+  the web app sends 12 at once: 192 MB per uploading browser at 16m, at
+  worst.
+- Or leave `proxy_request_buffering` on (nginx's default) and drop those
+  two lines: uploads are as fast, but each chunk is written to a
+  temporary file on the proxy before Hearth sees it.
+- Use `$host` in the `Host` header, not `$http_host`: HTTP/3 requests
+  carry no Host header, and Hearth answers 400 to an empty one.
 
 > Warning: Set `X-Forwarded-For` to `$remote_addr`, not
 > `$proxy_add_x_forwarded_for`: the second keeps whatever the client
