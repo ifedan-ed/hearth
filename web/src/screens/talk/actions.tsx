@@ -44,6 +44,8 @@ export default function Actions({ m, me, room, pinned, setActive, onMore, onQuot
       {pinned !== undefined && m.seq > 0 && m.kind === 1 && <IconButton icon={pinned ? 'unpin' : 'pinned'} label={pinned ? 'Unpin' : 'Pin'} className="icon-btn talk-react-btn"
         onClick={() => (done(), void import('./pins').then((p) => p.setPin(room, m.seq, !pinned)))} />}
       {/* One's own message, the Copilot's answer one's device sent included. */}
+      {human && <IconButton icon="forward" label="Forward" className="icon-btn talk-react-btn"
+        onClick={() => (done(), void import('./forward').then((f) => (f.forwardable(m) ? f.openForward(m, room, m.sender === me) : toast('This message cannot be forwarded'))))} />}
       {m.sender === me && <IconButton icon="trash" label="Delete" className="icon-btn talk-react-btn" onClick={() => (done(), void import('./deleting').then((d) => d.deleteMessage(room, m)))} />}
     </span>
   )

@@ -9,6 +9,7 @@
 // made for the chat to work on), and shown as cards. Its own chunk,
 // fetched from the + menu.
 import { api, csrfToken, type Schemas } from '../../api/client'
+import { toast } from '../../ui/ui'
 import { call } from './crypt'
 import type { Card, FileRef, Pic } from './media/types'
 import { me, roomOf, send } from './store'
@@ -49,6 +50,13 @@ function videoSize(f: Blob): Promise<{ w: number; h: number }> {
     v.onerror = () => done(0, 0)
     v.src = url
   })
+}
+
+// sendDeviceFiles sends files dropped or pasted into a chat, one after
+// another, as Upload from device does; one that fails says so and the
+// rest still go.
+export async function sendDeviceFiles(room: number, files: File[], thread = 0) {
+  for (const f of files) await sendDeviceFile(room, f, thread).catch((e: Error) => toast(e.message || 'Not sent'))
 }
 
 // sendDeviceFile sends one file from the device: sealed into the chat,

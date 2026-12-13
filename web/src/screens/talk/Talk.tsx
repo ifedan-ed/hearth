@@ -314,9 +314,7 @@ export const pictureUrl = (room: number, stamp: number, link?: string) =>
 // one after another, as Upload from device does.
 function sendFiles(room: number, files: File[], thread = 0) {
   if (!files.length) return
-  void import('./attach').then(async (a) => {
-    for (const f of files) await a.sendDeviceFile(room, f, thread).catch((e: Error) => toast(e.message || 'Not sent'))
-  })
+  void import('./attach').then((a) => a.sendDeviceFiles(room, files, thread))
 }
 
 // shortTime is a list's time: the hour today, the day this week, the date.
@@ -672,6 +670,8 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
   // so the keyboard reaches it.
   const [hot, setHot] = useState(false)
   // Swiping a message to the right on a touch screen replies quoting it.
+  // card: a link's preview, drawn under the words (the apps' order).
+  const card = m.rich?.preview
   const quoteIt = () => onQuote?.({ seq: m.seq, from: mine ? 'You' : m.botName || name || from || 'Message', text: plainText(m.text || (m.rich ? 'Attachment' : '')).slice(0, 140) })
   const swipe = useSwipeReply(canReact && !!onQuote && m.bot !== 'copilot' ? quoteIt : undefined)
   // byServer: written by the server in a Standard room (the Copilot, a
@@ -719,6 +719,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
           {swipe.ready && <span className="talk-swipe-mark" aria-hidden><Icon name="reply" size={18} /></span>}
           {showAvatar && last && <span className="talk-msg-av" aria-hidden><Avatar name={name || '?'} size={28} /></span>}
           <div className={`talk-bubble${grid ? ' talk-bubble-grid' : ''}`} onClick={(e) => canReact && !(e.target as Element).closest('a,button') && matchMedia('(pointer: coarse)').matches && setActive(active ? 0 : m.seq)}>
+            {m.fwd && <RichSlot room={room} rich={{ fwdBy: m.fwd }} />}
             {m.title && <strong className="talk-msg-title">{m.title}</strong>}
             {m.reply && (
               <button type="button" className="talk-quote" onClick={() => document.querySelector(`.talk-messages [data-seq="${m.reply!.seq}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}>
@@ -729,10 +730,11 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
               <span className={`talk-grid n${Math.min(grid.length + 1, 4)}`}>
                 {[m, ...grid].map((g) => <RichSlot key={rowKey(g)} room={room} rich={g.rich!} />)}
               </span>
-            ) : m.rich && <RichSlot room={room} rich={m.rich} />}
+            ) : m.rich && !card && <RichSlot room={room} rich={m.rich} />}
             {!m.ok ? <span className="talk-unreadable">This message could not be opened</span>
               : m.poll ? <Poll m={m} reacts={reacts} me={me} room={room} />
               : m.refused ? <span className="talk-unreadable">{m.text}</span> : m.text && <MessageText text={m.text} />}
+            {card && <RichSlot room={room} rich={m.rich!} />}
             {m.thread && m.thread.replies > 0 && onThread && (
               <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} {...warmOn(loadThread)} onClick={() => onThread(m.seq)}>
                 <Icon name="comment" size={16} />{m.thread.replies === 1 ? '1 reply' : `${m.thread.replies} replies`}

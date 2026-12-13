@@ -44,7 +44,16 @@ export type CardKind = 'file' | 'document' | 'sketch' | 'note' | 'task' | 'event
 // Rich is a message's media: one of them. sticker: true marks a pic as a
 // sticker sealed into the chat (an uploaded pack's); a StickerRef names a
 // pack's sticker kept by the server.
-export type Rich = { gif?: Gif; pic?: Pic; xkcd?: Xkcd; sticker?: boolean | StickerRef; file?: FileRef; voice?: Voice; card?: Card }
+export type Rich = { gif?: Gif; pic?: Pic; xkcd?: Xkcd; sticker?: boolean | StickerRef; file?: FileRef; voice?: Voice; card?: Card; preview?: LinkPreview; fwdBy?: string }
+
+// fwdBy (the media chunk draws it, not a payload field of Rich): a forwarded
+// message's "Forwarded from" line, from the message's own fwd.
+
+// LinkPreview is a link's preview as the sender's device made it (the
+// apps fetch the page themselves; docs/talk-format.md, "A link's
+// preview"): drawn as a card under the words; pic, the page's picture,
+// is sealed into the room like any file. Nothing is fetched from the page.
+export type LinkPreview = { url: string; title?: string; text?: string; site?: string; pic?: FileRef }
 
 // mediaKind is the chat details' section a message with this media is
 // listed in (talk_media), or none.
