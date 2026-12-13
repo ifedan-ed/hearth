@@ -301,19 +301,38 @@ test('calls: every way a call ends shows it ended on both sides', async ({ baseU
   }
   const leave = (page: Page) => page.locator('[aria-label^="Call: "]').getByRole('button', { name: 'Leave' }).click()
   const length = /^Call, \d+ s/
+  // said records what a call's status line says until its call goes
+  // (Maintainer, 2026-12-13: hung up on, he was told the other could come
+  // back): a hang-up must read Call ended, never a wait for the other.
+  const said = (page: Page) => page.evaluate(() => new Promise<string[]>((done) => {
+    const seen: string[] = []
+    const t = setInterval(() => {
+      const s = document.querySelector('[aria-label^="Call: "] [role="status"]')?.textContent ?? ''
+      if (s && seen[seen.length - 1] !== s) seen.push(s)
+      if (!document.querySelector('[aria-label^="Call: "]')) done(seen)
+    }, 25)
+    setTimeout(() => {
+      clearInterval(t)
+      done(seen)
+    }, 10_000)
+  }))
 
-  // The caller hangs up.
+  // The caller hangs up: Ben is told the call ended.
   let ben = await benIn()
   await answered(ben)
+  let heard = said(ben.page)
   await leave(ada.page)
   await over(ada.page, length, 5_000)
+  expect(await heard).toEqual(['Call ended'])
   await over(ben.page, length, 5_000)
   await shot(ben.page, info, 'ce1-caller-hung-up')
 
-  // The one called hangs up.
+  // The one called hangs up: Ada is told.
   await answered(ben)
+  heard = said(ada.page)
   await leave(ben.page)
   await over(ben.page, length, 5_000)
+  expect(await heard).toEqual(['Call ended'])
   await over(ada.page, length, 5_000)
 
   // Declined: over for both, the caller told so. The ring over the chat
@@ -338,7 +357,7 @@ test('calls: every way a call ends shows it ended on both sides', async ({ baseU
   // the caller's side waits for them a while (GONE_FOR, 15 s) and ends it.
   await answered(ben)
   await ben.page.close({ runBeforeUnload: true })
-  await expect(ada.page.locator('[aria-label^="Call: "]').getByRole('status')).toHaveText(`Waiting for ${benName} to come back`, { timeout: 8_000 })
+  await expect(ada.page.locator('[aria-label^="Call: "]').getByRole('status')).toHaveText(`Waiting for ${benName} to reconnect`, { timeout: 8_000 })
   await over(ada.page, length, 25_000)
   await ben.ctx.close()
 
@@ -593,4 +612,65 @@ test('calls: a large call goes in grid pages, the one speaking on the first', as
 
   await adaCall.getByRole('button', { name: 'Leave' }).click()
   for (const c of [crowd.ctx, ada.ctx, ben.ctx]) await c.close()
+})
+
+// A group's call ends for everyone at the host's word (Maintainer,
+// 2026-12-13): the one who started it has End for everyone, the others
+// do not; someone leaving is just gone (no wait for them to come back);
+// End for everyone closes the call on every page, which says Call ended,
+// and the chat's line shows it over. Screenshot cg0.
+test('calls: a group call, the host ends it for everyone', async ({ baseURL }, info) => {
+  test.setTimeout(240_000)
+  const tag = unique(info, 'cg')
+  const names = ['Ada', 'Ben', 'Cleo']
+  const logins = names.map((n) => `${n.toLowerCase()}${tag}`)
+  await Promise.all(logins.map((l, i) => makeUser(baseURL!, l, { displayName: `${names[i]} ${tag}` })))
+  const use = { ...info.project.use, permissions: ['camera', 'microphone'] }
+  const people = await Promise.all(logins.map(async (l) => {
+    const p = await person(chrome, baseURL!, l, use)
+    await openTalk(p.page)
+    return p
+  }))
+  const [ada, ben, cleo] = people.map((p) => p.page)
+  const group = `Standup ${tag}`
+  await ada.getByRole('button', { name: 'New', exact: true }).first().click()
+  await ada.getByRole('menuitem', { name: 'New chat' }).click()
+  const dlg = ada.getByRole('dialog', { name: 'New chat' })
+  for (const l of logins.slice(1)) {
+    await dlg.getByLabel('Find people').fill(l)
+    await dlg.getByRole('option').first().getByRole('button').click()
+  }
+  await dlg.getByLabel('Group name').fill(group)
+  await dlg.getByRole('tab', { name: 'Encrypted' }).click()
+  await dlg.getByRole('button', { name: 'Start' }).click()
+  await expect(ada.getByRole('heading', { name: group, level: 1 })).toBeVisible()
+  await ada.getByRole('button', { name: 'Call', exact: true }).click()
+  for (const p of [ben, cleo]) {
+    const ring = p.getByRole('alertdialog', { name: `Call from ${group}` })
+    await expect(ring).toBeVisible({ timeout: 30_000 })
+    await ring.getByRole('button', { name: 'Answer' }).click()
+  }
+  const call = (p: Page) => p.getByRole('dialog', { name: `Call: ${group}` })
+  const tiles = (p: Page) => p.locator('.call-tile[data-identity]:not([data-screen])')
+  await expect(tiles(ada)).toHaveCount(3, { timeout: 30_000 })
+  // Only the host may end it for everyone.
+  await expect(call(ada).getByRole('button', { name: 'End for everyone' })).toBeVisible({ timeout: 15_000 })
+  await expect(call(ben).getByRole('button', { name: 'End for everyone' })).toHaveCount(0)
+  await shot(ada, info, 'cg0-group-host')
+
+  // Ben leaves: the call goes on for the two, who are told nothing about
+  // him coming back.
+  await call(ben).getByRole('button', { name: 'Leave' }).click()
+  await expect(call(ben)).toHaveCount(0, { timeout: 10_000 })
+  await expect(tiles(cleo)).toHaveCount(2, { timeout: 15_000 })
+  await cleo.waitForTimeout(3000)
+  await expect(call(cleo).getByRole('status')).toHaveCount(0)
+
+  // Ada ends it for everyone: Cleo's call says it ended and closes.
+  await call(ada).getByRole('button', { name: 'End for everyone' }).click()
+  await expect(call(cleo).getByRole('status')).toHaveText('Call ended', { timeout: 10_000 })
+  await expect(call(cleo)).toHaveCount(0, { timeout: 10_000 })
+  await expect(call(ada)).toHaveCount(0, { timeout: 10_000 })
+  for (const p of [ada, cleo]) await expect(p.locator('.talk-call-strip')).toHaveCount(0, { timeout: 10_000 })
+  for (const p of people) await p.ctx.close()
 })

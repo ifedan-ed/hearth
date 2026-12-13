@@ -86,6 +86,8 @@ webhook:
 room:
   empty_timeout: 10
   departure_timeout: 5
+  # The deploy's codecs (deploy/livekit/livekit.yaml): no audio/red.
+  enabled_codecs: [{mime: audio/opus}, {mime: audio/PCMU}, {mime: audio/PCMA}, {mime: video/VP8}, {mime: video/H264}, {mime: video/VP9}, {mime: video/AV1}, {mime: video/H265}, {mime: video/rtx}]
 logging:
   level: warn
 YAML

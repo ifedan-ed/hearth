@@ -180,6 +180,36 @@ func TestTalkCallEndings(t *testing.T) {
 		s.over(t, lk, true, true)
 	})
 
+	t.Run("End for everyone: a host of a group's call, either one of a direct call", func(t *testing.T) {
+		s := startCall(t, e, "group", "m")
+		lines, stop := openStream(t, s.c.client)
+		defer stop()
+		s.joined(t, e, s.a.p.User, s.b.p.User, s.c.p.User)
+		end := fmt.Sprintf("/api/v1/talk/rooms/%d/calls/%d/end", s.room, s.call)
+		// Bob neither started the call nor owns the chat: refused, and the
+		// call goes on.
+		must(t, s.b.do("POST", end, nil), 403)
+		if c := must(t, s.a.do("GET", fmt.Sprintf("/api/v1/talk/rooms/%d/calls?seqs=%d", s.room, s.seq), nil), 200).body["calls"].([]any)[0].(map[string]any); c["endedAt"] != nil {
+			t.Fatalf("a refused end ended it: %v", c)
+		}
+		// Alice started it: over for the three at once, LiveKit's room
+		// (every device in it) closed, Carl's tabs told.
+		if c := must(t, s.a.do("POST", end, nil), 200).body; c["endedAt"] == nil || len(c["people"].([]any)) != 0 {
+			t.Fatalf("ended for everyone: %v", c)
+		}
+		waitFor(t, lines, `"endedAt"`)
+		s.over(t, lk, true, true)
+		// Over already: ending it again finds no call going on.
+		must(t, s.a.do("POST", end, nil), 404)
+
+		d := startCall(t, e, "direct", "n")
+		d.joined(t, e, d.a.p.User, d.b.p.User)
+		if c := must(t, d.b.do("POST", fmt.Sprintf("/api/v1/talk/rooms/%d/calls/%d/end", d.room, d.call), nil), 200).body; c["endedAt"] == nil {
+			t.Fatalf("the one called ended a direct call: %v", c)
+		}
+		d.over(t, lk, true, true)
+	})
+
 	t.Run("the sweep ends calls LiveKit has nobody in", func(t *testing.T) {
 		// A caller whose page went before it connected: no room at all.
 		never := startCall(t, e, "direct", "f")

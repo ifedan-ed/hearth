@@ -249,6 +249,16 @@ webhook:
 room:
   empty_timeout: 30
   departure_timeout: 20
+  enabled_codecs:
+    - mime: audio/opus
+    - mime: audio/PCMU
+    - mime: audio/PCMA
+    - mime: video/VP8
+    - mime: video/H264
+    - mime: video/VP9
+    - mime: video/AV1
+    - mime: video/H265
+    - mime: video/rtx
 redis:
   address: 127.0.0.1:7899
 ```
@@ -258,6 +268,10 @@ redis:
 - `udp_port` carries the media of every call on one UDP port.
 - `ips.includes` lists the server's public addresses; without it LiveKit
   also offers each of the host's other addresses.
+- `enabled_codecs` is LiveKit's list without `audio/red`. Calls in chats
+  are encrypted end to end, and LiveKit cannot strip redundant audio from
+  encrypted audio: with it on, a browser in a call with the Hearth
+  apps heard nothing from them.
 - A meeting of 50 cameras takes about 1.2 GB and 2.3 cores.
 - The webhook goes to Hearth's own port on the host. Hearth checks each
   webhook's signature with the secret.

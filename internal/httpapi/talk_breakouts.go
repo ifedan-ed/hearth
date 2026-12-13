@@ -15,7 +15,7 @@ import (
 // tickets for a broadcast. The same operations twice: under a chat's call
 // (TalkRoom: its members and guests) and under a meeting's (by its link,
 // signed in or as its guest), each finding the asker's place in the call
-// first (talk.CallSide).
+// first (talk.CallSide). End for everyone, a host's too, is here as well.
 
 type breakoutsOutput struct{ Body talk.Breakouts }
 
@@ -264,5 +264,30 @@ func (s *Server) registerTalkBreakouts(need func() error) {
 			}
 			r, err := s.talk.RelayTickets(ctx, side)
 			return &breakoutsRelayOutput{Body: r}, err
+		})
+
+	// End for everyone (talk.EndCall): a host ends the call for all at
+	// once, under a chat's call and under a meeting's. Beside the
+	// breakout routes because it is a host's word on the call as they
+	// are, found the same way (talk.CallSide).
+	register(s, huma.Operation{OperationID: "talk-call-end", Method: http.MethodPost, Path: "/talk/rooms/{room}/calls/{call}/end", Tags: tags,
+		Summary: "End the call for everyone in it (a host; either person in a direct chat)"}, TalkRoom,
+		func(ctx context.Context, in *chatBreakoutsInput) (*talkCallOutput, error) {
+			side, err := chat(ctx, in.Room, in.Call)
+			if err != nil {
+				return nil, err
+			}
+			c, err := s.talk.EndCall(ctx, side)
+			return &talkCallOutput{Body: c}, err
+		})
+	register(s, huma.Operation{OperationID: "talk-meeting-call-end", Method: http.MethodPost, Path: "/talk/meet/{token}/calls/{call}/end", Tags: tags,
+		Summary: "End the meeting's call for everyone in it (a host)"}, Public,
+		func(ctx context.Context, in *meetBreakoutsInput) (*talkCallOutput, error) {
+			side, err := meet(ctx, in.Token, in.Guest, in.Call)
+			if err != nil {
+				return nil, err
+			}
+			c, err := s.talk.EndCall(ctx, side)
+			return &talkCallOutput{Body: c}, err
 		})
 }

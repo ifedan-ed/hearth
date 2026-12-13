@@ -33,9 +33,10 @@ export default function LiveView({ full, tools, aside }: { full: boolean; tools?
   const waiting = l.phase === 'in' && room && room.remoteParticipants.size === 0 && !l.split
   const off = l.phase !== 'in'
   // What the call says above the tiles: the connection being mended
-  // first, then someone gone who may come back, then the ring.
+  // first, then the other of a direct call cut off (not hung up: that
+  // ends the call, "Call ended"), then the ring.
   const status = l.phase === 'connecting' ? 'Connecting' : l.phase === 'over' ? l.note || 'Call ended' : l.reconnecting || l.stalled ? 'Reconnecting'
-    : l.waitingFor ? `Waiting for ${l.waitingFor} to come back` : waiting ? 'Calling' : ''
+    : l.waitingFor ? `Waiting for ${l.waitingFor} to reconnect` : waiting ? 'Calling' : ''
   if (!full) {
     return (
       <div className="call-mini" data-surface="card" role="region" aria-label={`Call: ${title}`}>

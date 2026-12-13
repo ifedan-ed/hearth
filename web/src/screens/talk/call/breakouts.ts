@@ -74,7 +74,11 @@ function way() {
   return w && c ? { base: w.base(c), headers: w.headers() } : null
 }
 
-function ask<T>(method: string, path: string, body?: unknown): Promise<T> {
+// ask asks the call's breakout rooms (path under them); askCall asks
+// the call itself (End for everyone).
+const ask = <T>(method: string, path: string, body?: unknown) => askCall<T>(method, '/breakouts' + path, body)
+
+function askCall<T>(method: string, path: string, body?: unknown): Promise<T> {
   const w = way()
   if (!w) return Promise.reject(new Error('Not in a call'))
   return api<T>(method, w.base + path, body, { headers: w.headers })
@@ -170,6 +174,14 @@ export const place = async (seats: Seat[]) => apply(await ask<Breakouts>('PUT', 
 export const setTimer = async (minutes: number) => apply(await ask<Breakouts>('PUT', '/timer', { minutes }))
 
 export const close = async () => apply(await ask<Breakouts>('POST', '/close'))
+
+// endForAll is the host ending the call for everyone (every room): the
+// others hear it as the call over and say Call ended; here it ends at
+// once. Over already (another host was first) ends it here too.
+export async function endForAll() {
+  await askCall('POST', '/end').catch(() => {})
+  await live.hangUp()
+}
 
 // visit takes a host into room n (0: back to the main room).
 export const visit = (n: number) => go(n)

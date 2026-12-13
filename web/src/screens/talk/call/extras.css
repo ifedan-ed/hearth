@@ -86,3 +86,16 @@
   .call-full:has(> .call-board.full) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "note" "board" "ctl"; }
   .call-panel { inset: 0; width: auto; border-radius: 0; border: 0; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
 }
+
+/* A host's End for everyone, last in the call's top bar: a word in Leave's
+   colour, not a second round hang-up beside Leave, so the two are never
+   mistaken. */
+.btn.call-end-all {
+  order: 9; flex: none; white-space: nowrap; min-height: 36px; padding: 0 14px;
+  background: var(--danger-fill); color: var(--on-colour); border-color: transparent;
+}
+.btn.call-end-all:hover { background: color-mix(in srgb, var(--danger-fill) 85%, black); border-color: transparent; }
+/* On a phone the bar is narrow: less padding, the title gives way. */
+@media (max-width: 600px) {
+  .btn.call-end-all { padding: 0 10px; }
+}

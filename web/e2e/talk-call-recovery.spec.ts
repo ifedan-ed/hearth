@@ -174,7 +174,7 @@ test('calls: a call stays up through network trouble, a reload and a lost device
   // and the page comes back into the same call by itself.
   await recovered('reload', async () => {
     await ben.page.reload()
-    await expect(adaCall.getByRole('status')).toHaveText(`Waiting for ${benName} to come back`, { timeout: 10_000 })
+    await expect(adaCall.getByRole('status')).toHaveText(`Waiting for ${benName} to reconnect`, { timeout: 10_000 })
     await shot(ada.page, info, 'r1-waiting-for-reload')
     await expect(benCall()).toBeVisible({ timeout: 15_000 })
   })

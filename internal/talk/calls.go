@@ -231,6 +231,8 @@ func (s *Service) liveCalls(ctx context.Context, q *store.Queries, uid int64) (m
 //   - Hang up (LeaveCall, the client's Hang up): out of the call at once;
 //     in a direct chat that ends it for both, as a phone call; elsewhere
 //     it ends with the last one out.
+//   - End for everyone (EndCall): a host of a group's or a meeting's
+//     call ends it for all at once.
 //   - The page going away (a reload, a closed tab: LeaveCall with hungUp
 //     false): out of the call, but a direct call goes on for the other,
 //     whose device waits a little for them to come back (a reload rejoins
@@ -278,6 +280,29 @@ func (s *Service) LeaveCall(ctx context.Context, p Person, room, call int64, hun
 	} else {
 		s.tellCall(ctx, c, false, false)
 	}
+	return c, nil
+}
+
+// EndCall ends a call for everyone in it at once (End for everyone): a
+// host of a group's or a meeting's call (side.host: the starter or the
+// chat's owners, the meeting's organiser and invitees), or either person
+// in a direct call, where hanging up does the same. The others' devices
+// hear it as the call over (its event, and LiveKit's room closing), and
+// say "Call ended": nobody waits for anyone to come back. Ending a call
+// already over gives it as it is.
+func (s *Service) EndCall(ctx context.Context, side CallSide) (Call, error) {
+	if !side.host && !side.direct {
+		return Call{}, ErrNotHost
+	}
+	row, err := store.New(s.d.Pool).TalkCallEnded(ctx, side.call.ID)
+	if db.NotFound(err) {
+		return callOf(side.call), nil
+	}
+	if err != nil {
+		return Call{}, err
+	}
+	c := callOf(row)
+	s.ended(ctx, c)
 	return c, nil
 }
 

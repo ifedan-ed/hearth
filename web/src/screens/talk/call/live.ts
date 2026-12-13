@@ -59,7 +59,8 @@ type Key = { key: CryptoKey; n: number }
 // link (screens/meet). join starts or joins it (the call named: that one,
 // when coming back to it) and gives LiveKit's token with the media key
 // (null: no frame encryption); leave tells the server the person hung up,
-// or (page) that the page is going away, which is not a hang-up.
+// or (page) that the page is going away, which is not a hang-up; a hang-up
+// gives the request, so the call can wait for it (end).
 export type Way = {
   title: string
   // direct: a chat of two, where the other one gone ends the call and
@@ -69,7 +70,7 @@ export type Way = {
   // reads on); a meeting's page is the call.
   mini: boolean
   join(call?: Call): Promise<{ j: Joining; key: Key | null }>
-  leave(c: Call, page: boolean): void
+  leave(c: Call, page: boolean): Promise<unknown> | void
   // resume names the call in the tab's memory for a reload ("chat:<room>",
   // "meet:<token>").
   resume: string
@@ -80,9 +81,9 @@ export type Way = {
   noAnswer: number
   // chat: the call has its own chat (a meeting's; chat.ts).
   chat?: boolean
-  // breakouts: where the call's breakout rooms are asked (breakouts.ts),
-  // and the headers the asking takes; absent where a call cannot be
-  // split (a direct chat's).
+  // breakouts: the call's own path, under which a host's words are asked
+  // (breakouts.ts: its breakout rooms, End for everyone), and the headers
+  // the asking takes; absent where a call has no host (a direct chat's).
   breakouts?: { base(c: Call): string; headers(): Record<string, string> }
 }
 
@@ -271,7 +272,7 @@ export async function resumeChat(ctl: Ctl, ready: () => Promise<void>) {
 function chatWay(talk: Talk, o: { room: number; video: boolean; call?: Call }, title: string, direct: boolean, ctl: Ctl): Way {
   return {
     title, direct, mini: true, layer: ctl.layer, noAnswer: ctl.ringFor, resume: `chat:${o.room}`,
-    breakouts: direct ? undefined : { base: (c) => `/talk/rooms/${o.room}/calls/${c.id}/breakouts`, headers: () => ({}) },
+    breakouts: direct ? undefined : { base: (c) => `/talk/rooms/${o.room}/calls/${c.id}`, headers: () => ({}) },
     async join(again?: Call) {
       if (!isE2EESupported()) throw new Error('This browser cannot join encrypted calls')
       const call = again ?? o.call
@@ -294,7 +295,7 @@ function chatWay(talk: Talk, o: { room: number; video: boolean; call?: Call }, t
         void fetch(`/api/v1${path}?page=true`, { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'X-CSRF-Token': csrfToken() } }).catch(() => {})
         return
       }
-      void api<Call>('POST', path).then(talk.applyCall, () => {})
+      return api<Call>('POST', path).then(talk.applyCall, () => {})
     },
   }
 }
@@ -423,10 +424,13 @@ function watchMedia(room: Room, mine: () => boolean) {
 
 // received is the bytes the room took in so far: the others' sound
 // first, then their pictures (a few tracks: any of them moving shows the
-// connection alive), and the transports' own, which carry the server's
-// reports on what this tab sends; so the others' network failing is not
-// taken for this tab's. Undefined while nothing is expected: alone,
-// connecting, or nobody sending and nothing sent.
+// connection alive), and the transports' own and the server's reports
+// on what this tab sends (remote-inbound-rtp), so the others' network
+// failing is not taken for this tab's. Undefined while nothing is
+// expected (alone, connecting, nobody sending and nothing sent) and while
+// the browser gives no counter at all: Firefox has no transport figures,
+// and with the others' tracks not yet arrived a count of nothing stood
+// still and said Reconnecting (Maintainer's call of 2026-12-13).
 async function received(room: Room): Promise<number | undefined> {
   if (room.state !== ConnectionState.Connected || room.remoteParticipants.size === 0) return undefined
   const pubs = [...room.remoteParticipants.values()].flatMap((p) => [...p.trackPublications.values()])
@@ -440,14 +444,18 @@ async function received(room: Room): Promise<number | undefined> {
   }
   if (tracks.length === 0) return undefined
   const reports = await Promise.all(tracks.map((t) => t.getRTCStatsReport().catch(() => undefined)))
-  let bytes = 0
+  let bytes: number | undefined
+  const add = (n?: number) => {
+    if (n !== undefined) bytes = (bytes ?? 0) + n
+  }
   const transports = new Set<string>()
   for (const r of reports) {
-    r?.forEach((s: { id: string; type: string; bytesReceived?: number }) => {
-      if (s.type === 'inbound-rtp') bytes += s.bytesReceived ?? 0
+    r?.forEach((s: { id: string; type: string; bytesReceived?: number; packetsReceived?: number; roundTripTimeMeasurements?: number }) => {
+      if (s.type === 'inbound-rtp') add(s.bytesReceived)
+      else if (s.type === 'remote-inbound-rtp') add(s.roundTripTimeMeasurements ?? s.packetsReceived)
       else if (s.type === 'transport' && !transports.has(s.id)) {
         transports.add(s.id)
-        bytes += s.bytesReceived ?? 0
+        add(s.bytesReceived)
       }
     })
   }
@@ -551,7 +559,9 @@ async function open(j: Joining, key: Key | null, kept: Kept) {
     // for both, on the device just moved to as well.
     if (reason === DisconnectReason.DUPLICATE_IDENTITY) return void end('', false)
     if (live?.phase === 'in' && !FINAL.has(reason)) void rejoin(room)
-    else void end(live?.phase === 'in' ? '' : 'The call ended')
+    // Anything else is the call closed (ended for everyone, the other
+    // hung up): said, never left to look like a lost connection.
+    else void end('Call ended')
   })
   room.on(RoomEvent.DataReceived, (payload: Uint8Array, p?: RemoteParticipant, _k?: unknown, topic?: string, _e?: unknown, from?: string) => {
     if (mine() && topic) data.get(topic)?.forEach((fn) => fn(payload, p?.identity ?? from ?? ''))
@@ -701,7 +711,7 @@ export async function onEvent(ev: TalkEvent) {
   const c = ev.call
   if (!live || !c || live.call?.id !== c.id || !lk) return
   set({ call: c })
-  if (c.endedAt) return void end('')
+  if (c.endedAt) return void end('Call ended')
   if (ev.declined && ev.declined !== me() && lk.remoteParticipants.size === 0 && way?.direct) return void end('Declined')
   if (c.keySeq > keySeq) {
     keySeq = c.keySeq
@@ -890,6 +900,11 @@ export const hangUp = () => end('')
 // shows its line from the answer, not from LiveKit's timeout twenty
 // seconds later, which left Join on screen after the call. Not (tell
 // false) when the call only moved to the person's other device.
+// The server hears it before LiveKit does (up to LEAVE_WAIT): in a direct
+// call the other side then gets the call over (Call ended) first, not
+// LiveKit's word that this side went, which had it wait for this one to
+// come back (Maintainer, 2026-12-13).
+const LEAVE_WAIT = 2_000
 async function end(note: string, tell = true) {
   clearTimeout(noAnswer)
   clearTimeout(alone)
@@ -899,14 +914,14 @@ async function end(note: string, tell = true) {
   removeEventListener('pagehide', leaveOnHide)
   const c = live?.call
   setLayer({ inCall: 0 })
-  if (room && room.state !== ConnectionState.Disconnected) await room.disconnect().catch(() => {})
-  for (const t of own.values()) t.stop()
-  own.clear()
   if (!pageGone) {
     remember(null)
     // A call the server ended (its event) needs no word back.
-    if (tell && c && !c.endedAt) way?.leave(c, false)
+    if (tell && c && !c.endedAt) await Promise.race([way?.leave(c, false), new Promise((r) => setTimeout(r, LEAVE_WAIT))])
   }
+  if (room && room.state !== ConnectionState.Disconnected) await room.disconnect().catch(() => {})
+  for (const t of own.values()) t.stop()
+  own.clear()
   if (!live) return
   if (note) {
     set({ phase: 'over', note, reconnecting: false, stalled: false, waitingFor: undefined })

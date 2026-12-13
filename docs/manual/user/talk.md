@@ -391,6 +391,18 @@ During a call you can:
   or use other apps, and Open the call to bring it back;
 - Leave.
 
+### Ending a call
+
+In a call of two, Leave ends the call for both of you, and the other
+person sees Call ended.
+
+In a group call, Leave takes you out and the call goes on for the
+others; it ends when the last person leaves. Whoever started the call,
+and the group's owners, also have End for everyone at the top of the
+call: it ends the call for all at once, and everyone sees Call ended.
+In a meeting, the organiser and the people invited from Hearth have End
+for everyone.
+
 ### Sharing your screen with its sound
 
 In Chrome and Edge you can share the sound of what you show, such as a
@@ -427,7 +439,7 @@ says Connection lost.
 
 If you reload the page during a call, it joins the same call again. If
 the browser then asks, select Turn on sound to hear the others. In a
-call of two, the other person sees Waiting for you to come back for up
+call of two, the other person sees Waiting for you to reconnect for up
 to 15 seconds before their call ends.
 
 Your connection is weak shows when your network is too slow for a good

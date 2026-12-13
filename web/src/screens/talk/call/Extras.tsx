@@ -74,6 +74,8 @@ export default function Extras() {
       {splittable && host && <Ctl big icon="people" label="Breakout rooms" active={panel} onClick={() => setPanel(!panel)} />}
       {parts.top && l && (live.lkRoom()?.remoteParticipants.size ?? 0) > 0 && createPortal(<Clock at={l.since} />, parts.top)}
       {parts.top && p && (p.open || part !== 0) && createPortal(<RoomLine part={part} endsAt={p.open ? p.endsAt : undefined} />, parts.top)}
+      {parts.top && splittable && p?.host && createPortal(
+        <button type="button" className="btn call-end-all" onClick={() => void bo.endForAll()}>End for everyone</button>, parts.top)}
       {parts.full && plan.said.length > 0 && createPortal(<Said said={plan.said} />, parts.full)}
       {parts.full && view !== 'off' && createPortal(
         <div className={`call-board ${view}`} data-surface="card">
