@@ -364,9 +364,22 @@ impl crate::Document {
     /// [`Self::export_office`], and the pages whose text it had to leave out
     /// ([`OfficeExport::truncated_pages`]).
     pub fn export_office_checked(&self, format: OfficeFormat) -> OfficeExport {
+        self.export_office_titled(format, None)
+    }
+
+    /// [`Self::export_office_checked`], titled `untitled` when the PDF names no title of its own
+    /// (`/Title`): the name a caller knows the document by. Without it the file's own name is
+    /// used, which for a copy staged under a working name ("in.pdf") titled every export "in".
+    pub fn export_office_titled(&self, format: OfficeFormat, untitled: Option<&str>) -> OfficeExport {
         // Markdown leaves pictures out.
         let (pages, mut truncated_pages) = self.export_pages_checked(!matches!(format, OfficeFormat::Markdown), MAX_EXPORT_IMAGE_BYTES);
-        let title = self.info.title.clone().unwrap_or_else(|| self.name.trim_end_matches(".pdf").to_string());
+        let title = self
+            .info
+            .title
+            .clone()
+            .filter(|t| !t.trim().is_empty())
+            .or_else(|| untitled.map(str::to_owned))
+            .unwrap_or_else(|| self.name.trim_end_matches(".pdf").to_string());
         // Word and HTML name the document's language (`/Lang`), so spelling is checked in it.
         let language = self.initial_view().language;
         let bytes = match format {

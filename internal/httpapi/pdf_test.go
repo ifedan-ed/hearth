@@ -1,10 +1,12 @@
 package httpapi_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -305,7 +307,13 @@ func TestPDFWorkspaceTools(t *testing.T) {
 	img := must(t, c.do("GET", "/api/v1/files/stat?path="+q("/Docs/scan.png"), nil), 200)
 	r = must(t, c.do("POST", "/api/v1/pdf/new", map[string]any{"folder": "/Docs", "name": "Scan", "from": "images", "images": []int64{pnum(img.body["id"])}}), 200)
 	scan := pnum(r.body["id"])
-	must(t, c.do("POST", "/api/v1/pdf/new", map[string]any{"folder": "/Docs", "name": "Blank", "from": "blank", "pages": 3}), 200)
+	blank := pnum(must(t, c.do("POST", "/api/v1/pdf/new", map[string]any{"folder": "/Docs", "name": "Blank", "from": "blank", "pages": 3}), 200).body["id"])
+	// A PDF that names no title is exported titled by the file's name, not
+	// by the engine's working copy "in.pdf".
+	r = must(t, c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/export", blank), map[string]any{"format": "docx"}), 200)
+	if core := zipPart(t, download(t, c, r.body["path"].(string)), "docProps/core.xml"); !strings.Contains(core, "<dc:title>Blank</dc:title>") {
+		t.Fatalf("export title: %s", core)
+	}
 	rec := must(t, c.do("GET", "/api/v1/pdf/recent", nil), 200)
 	if strings.Contains(string(rec.raw), "scan.png") || !strings.Contains(string(rec.raw), "Blank.pdf") {
 		t.Fatalf("recent: %s", rec.raw)
@@ -396,4 +404,23 @@ func TestPDFPermissions(t *testing.T) {
 	if r := ml.do("POST", fmt.Sprintf("/api/v1/pdf/%d/edit", mine), map[string]any{"etag": mi.body["etag"], "ops": []map[string]any{{"op": "insert", "at": 1, "file": id}}}); r.status != 404 {
 		t.Fatalf("mal inserted dan's pages: %d %s", r.status, r.raw)
 	}
+}
+
+// zipPart is one part of a zip (a Word or PowerPoint file) as text.
+func zipPart(t *testing.T, b []byte, name string) string {
+	t.Helper()
+	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := zr.Open(name)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	defer f.Close()
+	part, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(part)
 }

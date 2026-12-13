@@ -136,7 +136,7 @@ fn word_does_not_invent_borders_for_aligned_invoice_fields() {
 
 #[test]
 fn word_table_cell_widths_follow_the_columns_they_span() {
-    let cell = |text: &str, span| Cell { text: text.into(), size: 11.0, bold: false, italic: false, color: [0.0; 3], span };
+    let cell = |text: &str, span| Cell { text: text.into(), size: 11.0, bold: false, italic: false, color: [0.0; 3], span, font: String::new() };
     let table = Table {
         rect: [0.0, 0.0, 300.0, 100.0],
         cols: vec![0.0, 50.0, 150.0],
@@ -1350,7 +1350,8 @@ named in the schedule, <em>Blue Finch Studio</em>, who agree as follows to rent 
     let md = markdown(std::slice::from_ref(&p));
     assert_eq!(md.trim().split("\n\n").count(), 2, "{md}");
     assert!(md.contains("of 4 Quay Street, and the tenant named in the schedule, "), "{md}");
-    // On a slide the last of the paragraphs set largest is the title; the sentence is one paragraph.
+    // On a slide, with nothing set larger than the body there is no title (the bold name stays
+    // in its sentence); the sentence is one paragraph.
     let s = part(&pptx(std::slice::from_ref(&p), "Lease"), "ppt/slides/slide1.xml");
     let slide: Vec<String> =
         s.split("<a:p>").skip(1).map(|p| p.split("<a:t>").skip(1).filter_map(|t| t.split_once("</a:t>").map(|(t, _)| t)).collect()).collect();
@@ -1791,4 +1792,18 @@ fn a_run_keeps_its_font_family_in_word() {
     }
     let xml = part(&docx(&[p], "Letter"), "word/document.xml");
     assert!(xml.contains("w:ascii=\"Georgia\""), "{xml}");
+}
+
+/// A table's cells keep their font's family in Word and RTF, as paragraphs do: the column was
+/// measured in that face, and the body style's wider sans broke words inside their cells.
+#[test]
+fn a_table_cell_keeps_its_font_family() {
+    let mut p = table_page();
+    for b in &mut p.blocks {
+        b.font = "SYOWPY+LibertinusSerif-Regular-Identity-H".into();
+    }
+    let xml = part(&docx(&[p.clone()], "Invoice"), "word/document.xml");
+    let table = xml.split("<w:tbl>").nth(1).and_then(|t| t.split("</w:tbl>").next()).expect("a table");
+    assert!(table.contains("w:ascii=\"Libertinus Serif\""), "{table}");
+    assert!(rtf(&[p]).contains("Libertinus Serif;"), "the RTF font table names it too");
 }

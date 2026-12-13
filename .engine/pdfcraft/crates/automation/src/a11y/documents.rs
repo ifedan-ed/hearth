@@ -13,7 +13,10 @@ impl Automation {
             (_, "rich") => format,
             (_, _) => return Err(ToolError::InvalidArgs("html_mode is only available for HTML exports (rich or simple)".into())),
         };
-        let export = self.doc_to_copy(a)?.export_office_checked(format);
+        // title: what to call the document when the PDF names no title of its own (a caller that
+        // opened a copy under a working name knows the real one).
+        let untitled = a.opt_str("title")?;
+        let export = self.doc_to_copy(a)?.export_office_titled(format, untitled);
         write_atomic(&path, &export.bytes)?;
         // Text left out to keep a hostile page bounded is said, not silent (#3120).
         let truncated: Vec<usize> = export.truncated_pages.iter().map(|p| p.saturating_add(1)).collect();
