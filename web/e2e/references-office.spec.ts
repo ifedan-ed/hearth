@@ -128,7 +128,10 @@ async function cite(page: Page, ed: Frame, words: string, title: RegExp, opts: {
   const result = group.locator('.result', { hasText: title }).first()
   await expect(result).toBeVisible({ timeout: 30_000 })
   await result.getByRole('button', { name: /^Add to the citation/ }).click()
-  if (opts.page) await p.locator('.picked').last().getByLabel('Page').fill(opts.page)
+  if (opts.page) {
+    await p.locator('.picked').last().getByText('Page, prefix, suffix').click()
+    await p.locator('.picked').last().getByLabel('Page').fill(opts.page)
+  }
   // The panel keeps "Citation inserted" up for three seconds: one left from
   // the citation before is gone first, or the wait below would take it for
   // this one's and the test would go on before this citation is in (on a
@@ -416,6 +419,7 @@ test('a .docx made with Word and Zotero: read, refreshed, edited, its untouched 
   await p.getByRole('tab', { name: 'Citations' }).click()
   await p.locator('.doc-list li').first().getByRole('button', { name: /^Edit citation/ }).click()
   await expect(p.locator('#cluster-title')).toHaveText(/^Edit citation: \d+ works?$/, { timeout: 30_000 })
+  await p.locator('.picked').first().getByText('Page, prefix, suffix').click()
   await p.locator('.picked').first().getByLabel('Page').fill('12')
   await p.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(p.getByText('Citation saved')).toBeVisible({ timeout: 30_000 })
