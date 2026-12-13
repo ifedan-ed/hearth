@@ -1,0 +1,4 @@
+# The dial-in agent's image needs only its module (deploy/dialin/Dockerfile).
+*
+!dialin/
+dialin/**/*_test.go

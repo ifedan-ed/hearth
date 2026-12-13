@@ -173,7 +173,12 @@ Calls need a LiveKit server.
 
 ### Installing the LiveKit container
 
-LiveKit handles media directly over UDP, so run it on the host's network:
+LiveKit handles media directly over UDP, so run it on the host's network.
+The example compose file in the hearth-server repository
+(`deploy/compose/docker-compose.yml`) has these services in the compose
+profile `calls`, with a `livekit.yaml` beside it. They start only when
+the profile is named: `COMPOSE_PROFILES=calls` in `.env`, or
+`docker compose --profile calls up -d`.
 
 ```yaml
   hearth-livekit:
@@ -187,6 +192,9 @@ LiveKit handles media directly over UDP, so run it on the host's network:
     volumes:
       - ./livekit/livekit.yaml:/etc/livekit.yaml:ro
       - ./data/livekit-turn:/etc/livekit-turn:ro
+    depends_on:
+      hearth-livekit-valkey:
+        condition: service_healthy
     mem_limit: 8g
     cpus: 4
 
@@ -194,14 +202,22 @@ LiveKit handles media directly over UDP, so run it on the host's network:
     image: valkey/valkey:9.1.2-alpine
     restart: unless-stopped
     network_mode: host
-    command: ["sh", "-c", "exec docker-entrypoint.sh valkey-server --bind 127.0.0.1 --port 7899 --requirepass \"$$CALLS_REDIS_PASSWORD\" --appendonly no --save ''"]
+    command: ["sh", "-c", "exec docker-entrypoint.sh valkey-server --bind 127.0.0.1 --port 7899 --requirepass \"$$CALLS_REDIS_PASSWORD\" --appendonly no --save '' --maxmemory 64mb --maxmemory-policy noeviction"]
     environment:
       CALLS_REDIS_PASSWORD: ${CALLS_REDIS_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$CALLS_REDIS_PASSWORD\" valkey-cli -p 7899 ping | grep -qx PONG"]
+      interval: 10s
+      retries: 10
+    mem_limit: 128m
 ```
 
-LiveKit keeps its rooms in a Redis of its own (a Valkey on
-127.0.0.1:7899). Phone dial-in needs it; set `CALLS_REDIS_PASSWORD` in
-`.env` (`openssl rand -hex 24`). Nothing in it needs a backup.
+LiveKit keeps its rooms in a Redis of its own, `hearth-livekit-valkey`,
+a Valkey on 127.0.0.1:7899, apart from Hearth's Valkey. LiveKit's SIP
+service for phone dial-in reaches LiveKit through it. Set
+`CALLS_REDIS_PASSWORD` in `.env` (`openssl rand -hex 24`). It keeps
+nothing on disk and needs no backup: after a restart, Hearth writes its
+dial-in settings into LiveKit again within a minute.
 
 Use the version `deploy/livekit/Dockerfile` names for your Hearth
 version. A `livekit.yaml` to start from:
@@ -333,40 +349,116 @@ number, sent to your server.
 
 ### Running the dial-in services
 
-Dial-in needs two more containers beside LiveKit: LiveKit's SIP service,
-which takes the calls, and Hearth's dial-in agent, which asks callers for
-the PIN (compose profile `dialin`):
+Dial-in needs two more containers beside LiveKit and its Valkey:
+
+- `hearth-sip`, LiveKit's SIP service, which takes the calls from the
+  provider;
+- `hearth-dialin`, Hearth's dial-in agent, which asks callers for the
+  meeting's PIN and brings them into the call.
+
+Both run on the host's network. The example compose file has them in
+the compose profile `dialin`, so that they start only when named:
+
+```yaml
+  hearth-sip:
+    image: livekit/sip:v1.27.0
+    restart: unless-stopped
+    network_mode: host
+    profiles: [dialin]
+    environment:
+      SIP_CONFIG_BODY: |
+        api_key: hearth-calls
+        api_secret: ${CALLS_LIVEKIT_SECRET}
+        ws_url: ws://127.0.0.1:7895
+        redis:
+          address: 127.0.0.1:7899
+          password: ${CALLS_REDIS_PASSWORD}
+        sip_port: 5060
+        rtp_port: 51001-51200
+        use_external_ip: false
+        nat_1_to_1_ip: 203.0.113.10
+        logging:
+          level: info
+    depends_on:
+      hearth-livekit-valkey:
+        condition: service_healthy
+    mem_limit: 512m
+
+  hearth-dialin:
+    image: hearth-dialin:local
+    build:
+      context: https://github.com/ifedan-ed/hearth-server.git#main
+      dockerfile: deploy/dialin/Dockerfile
+    restart: unless-stopped
+    network_mode: host
+    profiles: [dialin]
+    environment:
+      DIALIN_LISTEN: 127.0.0.1:7898
+      LIVEKIT_URL: ws://127.0.0.1:7895
+      LIVEKIT_API_URL: http://127.0.0.1:7895
+      LIVEKIT_KEY: hearth-calls
+      LIVEKIT_SECRET: ${CALLS_LIVEKIT_SECRET}
+      HEARTH_URL: http://127.0.0.1:8080
+    mem_limit: 256m
+```
+
+- `nat_1_to_1_ip` is the server's public address, the same as LiveKit's
+  `node_ip`.
+- `rtp_port` is the range for the calls' audio. It must not overlap
+  LiveKit's TURN relay range.
+- `HEARTH_URL` is Hearth's own port on the host, as in LiveKit's
+  webhook. The agent signs its requests with the LiveKit secret.
+- The agent is built from the Hearth source (`deploy/dialin/Dockerfile`,
+  the `dialin` folder only). When you upgrade Hearth, rebuild it with
+  `docker compose build --pull hearth-dialin`.
+
+Start them with LiveKit's profile and theirs: set
+`COMPOSE_PROFILES=calls,dialin` in `.env` and run `docker compose up -d`,
+or:
 
 ```sh
-docker compose --profile dialin up -d hearth-sip hearth-dialin
+docker compose --profile calls --profile dialin up -d
 ```
 
 They can run before any number is set: until then LiveKit has no trunk,
 so the SIP service turns every call away, and the agent does nothing.
+Without the profile they never start, and Talk and calls work as
+before.
+
+Idle, `hearth-sip` uses about 20 MB of memory and `hearth-dialin` about
+9 MB, with almost no processor time. Each phone caller adds a few percent
+of one processor core, mostly for converting the phone's audio to the
+call's (an estimate).
 
 ### Turning on dial-in
 
 Dial-in stays off, with no PINs or phone numbers shown anywhere, until a
-number is entered in Administration > Talk > Phone dial-in. Saved, it
-works at once, with no restart. These steps use a Twilio number and an
-Elastic SIP trunk.
+number is entered in Administration > Talk > Phone dial-in. The numbers
+and the provider's addresses are set there, not in the environment.
+Saved, they work at once, with no restart: Hearth writes a trunk and a
+dispatch rule into LiveKit, which accept calls to those numbers from
+those addresses only.
+
+These steps use a Twilio number and an Elastic SIP trunk.
 
 1. Buy a number. In the Twilio Console, open Phone Numbers > Buy a
    number, pick a number with Voice, and buy it.
 2. Create the trunk. Open Elastic SIP Trunking > Trunks > Create new SIP
-   Trunk and name it, for example Hearth.
+   Trunk and name it, for example Hearth. Leave Secure Trunking off:
+   the SIP service takes plain SIP on port 5060.
 3. Point the trunk at your server. In the trunk's Origination, add an
    Origination URI of `sip:<your server's public IP address>:5060`,
-   priority 10, weight 10.
+   priority 10, weight 10. The trunk's Termination is for calls out and
+   is not used.
 4. Put the number on the trunk. In the trunk's Numbers, add the number
    you bought.
 5. In Hearth, open Administration > Talk > Phone dial-in:
    - Label and Number: what the number is shown as (for example United
-     States) and the number in international form (+15550100000). Add a
-     row for each number.
-   - Provider addresses: Twilio's signalling ranges, one per line. Its
-     page "IP addresses for Elastic SIP Trunking" lists them; these were
-     current in December 2026:
+     States) and the number in international form (+15550100000).
+     Select Number to add a row for each further number.
+   - Provider addresses: Twilio's signalling addresses, one per line.
+     Twilio's page "IP addresses for Elastic SIP Trunking" lists them;
+     these were current in December 2026:
 
      ```text
      54.172.60.0/30
@@ -380,9 +472,8 @@ Elastic SIP trunk.
      ```
 
    Select Save.
-6. If your server has a firewall, open 5060 UDP and TCP to the
-   signalling ranges above, and UDP 51001-51200 to Twilio's media range
-   168.86.128.0/18.
+6. If your server has a firewall, open the dial-in ports
+   ([Opening the firewall for dial-in](#opening-the-firewall-for-dial-in)).
 7. Make a test call. Open a meeting's page: it now shows Join by phone
    with the number and a PIN. Call the number from a phone, enter the
    PIN and #, and let "Phone ···1234" in from the meeting's lobby. Talk
@@ -391,7 +482,8 @@ Elastic SIP trunk.
 
 To turn dial-in off again, remove the numbers and addresses and select
 Save: Hearth takes its trunk out of LiveKit and meetings stop showing
-PINs.
+PINs. The two containers can keep running; `docker compose stop
+hearth-sip hearth-dialin` stops them.
 
 Other providers work the same way: one that sends calls to a SIP
 address with IP authentication (Telnyx, for example), the number pointed
@@ -401,12 +493,19 @@ Nigeria among them, need company documents before calls reach you.
 
 ### Opening the firewall for dial-in
 
-Open these to the provider's addresses only:
+If the server has a firewall, open these for dial-in only, beside
+LiveKit's ports in [Opening the firewall](#opening-the-firewall):
 
 | Port | Protocol | For |
 | --- | --- | --- |
 | 5060 | UDP and TCP | the provider's call signalling |
 | 51001-51200 | UDP | the calls' audio |
+
+You can limit them to the provider's addresses: port 5060 to its
+signalling addresses (the Provider addresses list), and the audio range
+to its media addresses. Twilio's media comes from 168.86.128.0/18.
+Without a firewall rule, LiveKit still accepts calls only from the
+Provider addresses.
 
 ### What people see
 

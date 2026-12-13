@@ -48,6 +48,7 @@ folder:
 base=https://raw.githubusercontent.com/ifedan-ed/hearth-server/main/deploy
 curl -fsSL -o docker-compose.yml $base/compose/docker-compose.yml
 curl -fsSL -o .env $base/compose/.env.example
+curl -fsSL -o livekit.yaml $base/compose/livekit.yaml
 curl -fsSL -o postgres/postgresql.conf $base/postgres/postgresql.conf
 ```
 
@@ -56,7 +57,9 @@ In `.env`, set `POSTGRES_PASSWORD` (`openssl rand -hex 24`),
 to run. In `docker-compose.yml`, replace `hearth.example.org` with your
 address. The file runs Hearth with a read-only image, no Linux
 capabilities, its own Postgres and Valkey, backups through restic, and
-optional outgoing mail (the `MAIL_SMTP_*` lines).
+optional outgoing mail (the `MAIL_SMTP_*` lines). Calls and phone
+dial-in are in the same file, off until their compose profiles are
+named ([Talk and calls](calls.md)).
 
 > Note: A wrong setting stops Hearth at start with every mistake listed
 > at once.
@@ -139,7 +142,8 @@ dump taken before. See [Upgrades and migrations](upgrades.md).
 ## Next steps
 
 - [Office](office.md): Hearth Office for Word, Excel and PowerPoint files.
-- [Talk and calls](calls.md): `TALK: "true"`, and LiveKit for calls.
+- [Talk and calls](calls.md): `TALK: "true"`, LiveKit for calls (compose
+  profile `calls`), and phone dial-in to meetings (profile `dialin`).
 - [Mailboxes and mail](mailboxes.md): Hearth Mail or any IMAP and JMAP
   server.
 - Browser notifications: the three `PUSH_WEB_VAPID_*` settings

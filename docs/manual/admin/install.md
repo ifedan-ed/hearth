@@ -40,6 +40,7 @@ Each optional service adds to that:
 | LanguageTool | spelling and grammar in Office | 1.5 GB |
 | Vaultwarden | Passwords | 256 MB |
 | LiveKit | calls in Talk | 1 GB |
+| LiveKit SIP and the dial-in agent | phone dial-in to meetings | 30 MB idle |
 
 > Note: Hearth is tested with Postgres 18 and Valkey 9. Postgres needs
 > the `pg_trgm` extension available (it is part of the standard images).

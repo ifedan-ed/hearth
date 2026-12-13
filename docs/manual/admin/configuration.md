@@ -1052,7 +1052,9 @@ Crossref's faster pool.
 
 ## Talk and calls
 
-See [Talk and calls](calls.md).
+See [Talk and calls](calls.md). Phone dial-in has no settings here: its
+numbers and the provider's addresses are set in Administration > Talk >
+Phone dial-in ([Turning on dial-in](calls.md#turning-on-dial-in)).
 
 ### TALK
 
@@ -1088,9 +1090,9 @@ someone out of a call.
 
 Required with `CALLS_LIVEKIT_URL`.
 
-The name of the API key LiveKit runs with. The example LiveKit settings
-(`deploy/livekit/livekit.yaml`) sign their webhooks with the key named
-`hearth-calls`.
+The name of the API key LiveKit runs with (the name in `LIVEKIT_KEYS`).
+The example settings in [Installing the LiveKit container](calls.md#installing-the-livekit-container)
+name it `hearth-calls`.
 
 ### CALLS_LIVEKIT_SECRET
 
