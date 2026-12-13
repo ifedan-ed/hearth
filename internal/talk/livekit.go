@@ -81,6 +81,7 @@ func callOfRoom(name string) (int64, int, bool) {
 // videoGrant is LiveKit's claim of what a token allows in a room.
 type videoGrant struct {
 	Room                 string `json:"room,omitempty"`
+	RoomList             bool   `json:"roomList,omitempty"`
 	RoomJoin             bool   `json:"roomJoin,omitempty"`
 	RoomAdmin            bool   `json:"roomAdmin,omitempty"`
 	RoomCreate           bool   `json:"roomCreate,omitempty"`
@@ -93,10 +94,17 @@ type videoGrant struct {
 	Hidden bool `json:"hidden,omitempty"`
 }
 
+// sipGrant is LiveKit's claim of what a token may do with its SIP
+// service: admin manages trunks and dispatch rules (dialin.go).
+type sipGrant struct {
+	Admin bool `json:"admin,omitempty"`
+}
+
 type lkClaims struct {
 	jwt.RegisteredClaims
 	Name  string      `json:"name,omitempty"`
 	Video *videoGrant `json:"video,omitempty"`
+	SIP   *sipGrant   `json:"sip,omitempty"`
 	// Sha256 is a webhook's: the base64 SHA-256 of its body.
 	Sha256 string `json:"sha256,omitempty"`
 }
@@ -152,18 +160,9 @@ type hook struct {
 	} `json:"participant"`
 }
 
-// readHook checks a webhook's signature (a token of LiveKit's key whose
-// sha256 claim is the body's) and reads it.
+// readHook checks a webhook's signature (signed) and reads it.
 func (l *LiveKit) readHook(auth string, body []byte) (hook, error) {
-	var c lkClaims
-	_, err := jwt.ParseWithClaims(strings.TrimPrefix(auth, "Bearer "), &c, func(*jwt.Token) (any, error) { return []byte(l.Secret), nil },
-		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(l.Key), jwt.WithLeeway(30*time.Second))
-	if err != nil {
-		return hook{}, ErrBadHook
-	}
-	sum := sha256.Sum256(body)
-	want := base64.StdEncoding.EncodeToString(sum[:])
-	if subtle.ConstantTimeCompare([]byte(c.Sha256), []byte(want)) != 1 {
+	if !l.signed(auth, body) {
 		return hook{}, ErrBadHook
 	}
 	var h hook
@@ -171,6 +170,21 @@ func (l *LiveKit) readHook(auth string, body []byte) (hook, error) {
 		return hook{}, ErrBadHook
 	}
 	return h, nil
+}
+
+// signed says whether a request was signed with the key pair as LiveKit
+// signs its webhooks: a token of the key whose sha256 claim is the body's.
+// The dial-in agent signs its requests the same way (dialin.go).
+func (l *LiveKit) signed(auth string, body []byte) bool {
+	var c lkClaims
+	_, err := jwt.ParseWithClaims(strings.TrimPrefix(auth, "Bearer "), &c, func(*jwt.Token) (any, error) { return []byte(l.Secret), nil },
+		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(l.Key), jwt.WithLeeway(30*time.Second), jwt.WithExpirationRequired())
+	if err != nil {
+		return false
+	}
+	sum := sha256.Sum256(body)
+	want := base64.StdEncoding.EncodeToString(sum[:])
+	return subtle.ConstantTimeCompare([]byte(c.Sha256), []byte(want)) == 1
 }
 
 // removeParticipant takes someone out of a call's LiveKit room. Not
@@ -249,12 +263,18 @@ func (l *LiveKit) participantsIn(ctx context.Context, room string) ([]int64, err
 // the right to close rooms). A room or participant not there (not_found)
 // is a nil body and no error.
 func (l *LiveKit) twirp(ctx context.Context, method, room string, in any) ([]byte, error) {
-	tok, err := l.sign(lkClaims{Video: &videoGrant{Room: room, RoomAdmin: true, RoomCreate: true}}, time.Minute)
+	return l.call(ctx, "livekit.RoomService/"+method, lkClaims{Video: &videoGrant{Room: room, RoomAdmin: true, RoomCreate: true}}, in)
+}
+
+// call makes one Twirp JSON request to LiveKit with a token of the
+// claims given, good for a minute.
+func (l *LiveKit) call(ctx context.Context, method string, claims lkClaims, in any) ([]byte, error) {
+	tok, err := l.sign(claims, time.Minute)
 	if err != nil {
 		return nil, err
 	}
 	body, _ := json.Marshal(in)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(l.APIURL, "/")+"/twirp/livekit.RoomService/"+method, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(l.APIURL, "/")+"/twirp/"+method, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}

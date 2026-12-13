@@ -60,8 +60,11 @@ func whenText(start, end time.Time, zone *time.Location) string {
 
 // bookerMail is what a booker's mail says (letter).
 type bookerMail struct {
-	Title, Owner, When       string
-	Location, Link           string
+	Title, Owner, When string
+	Location, Link     string
+	// Phone: how to join the booking's meeting by phone (Talk's dial-in
+	// line), "" for none.
+	Phone                    string
 	Manage, Move             string
 	Booked, Moved, Cancelled bool
 	// ByOwner: the owner cancelled. None of the kinds set: a reminder.
@@ -79,6 +82,9 @@ func (m bookerMail) letter(site string) mail.Letter {
 	}
 	if m.Link != "" {
 		l.Facts = append(l.Facts, mail.Fact{Label: "Join", Value: m.Link, URL: m.Link})
+	}
+	if m.Phone != "" {
+		l.Facts = append(l.Facts, mail.Fact{Label: "By phone", Value: strings.TrimPrefix(m.Phone, "Join by phone: ")})
 	}
 	with := m.Title + " with " + m.Owner
 	switch {
@@ -115,6 +121,9 @@ func (s *Service) mailBooker(ctx context.Context, o offer, b store.ApptBooking, 
 	m := bookerMail{Title: b.Title, Owner: ownerName(o.owner), When: whenText(b.StartsAt, b.EndsAt, pim.LoadZone(b.Zone)),
 		Location: o.rules.Location, Link: s.joinLink(o, b), Booked: kind == mailBooked, Moved: kind == mailMoved,
 		Cancelled: kind == mailCancelled || kind == mailCancelledByOwner, ByOwner: kind == mailCancelledByOwner}
+	if !m.Cancelled {
+		m.Phone = s.meetingDial(ctx, b)
+	}
 	if m.Cancelled {
 		// The booking's meeting ended with it: no link to join.
 		m.Link = o.rules.Link
@@ -133,11 +142,14 @@ func (s *Service) mailBooker(ctx context.Context, o offer, b store.ApptBooking, 
 		msg.ReplyTo = o.owner.Email
 	}
 	if kind != mailReminder {
-		parts := s.ownerCopy(o, b, seq)
+		parts := s.ownerCopy(ctx, o, b, seq)
 		parts.Summary = b.Title + " with " + m.Owner
 		var lines []string
 		if l := s.meetingLink(b); l != "" && !m.Cancelled {
 			lines = append(lines, pim.MeetingLine(l))
+			if m.Phone != "" {
+				lines[len(lines)-1] += "\n" + m.Phone
+			}
 		}
 		if m.Manage != "" {
 			lines = append(lines, "Change or cancel: "+m.Manage)

@@ -251,6 +251,11 @@ const (
 	TalkBotPostFail = "talk.bot_post_failed"
 )
 
+// TalkDialInSet: an admin set Talk's phone dial-in (Administration >
+// Talk): details the numbers and the provider's addresses, emptied when
+// it was turned off.
+const TalkDialInSet = "talk.dialin_set"
+
 // Hearth Mail's admin console through Hearth (internal/mailconsole): an
 // admin let through the console's gate (the browser's gate cookie made;
 // details: none), and an admin signed in to the console as the mail

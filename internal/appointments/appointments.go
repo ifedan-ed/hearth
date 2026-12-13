@@ -90,6 +90,9 @@ type Meetings interface {
 	CreateMeeting(ctx context.Context, owner int64, title string, start time.Time, end *time.Time) (talk.Meeting, error)
 	EndMeetingOf(ctx context.Context, owner int64, token string) error
 	MeetingLink(token string) string
+	// MeetingDialIn is the line telling how to join by phone ("" with
+	// no dial-in).
+	MeetingDialIn(ctx context.Context, token string) string
 }
 
 // Service is the Appointments app.

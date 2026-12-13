@@ -47,8 +47,9 @@ func MeetingOf(data string) (token string, cancelled bool) {
 
 // WithMeetingLink is the event naming its new meeting: the token, and the
 // link where invitations show it (the location and address when they are
-// empty, and a line of the description).
-func WithMeetingLink(e Event, token, link string) Event {
+// empty, and a line of the description), and after the link's line the
+// meeting's other ways in (dial, its dial-in line; "" for none).
+func WithMeetingLink(e Event, token, link, dial string) Event {
 	e.TalkMeeting = token
 	if e.URL == "" {
 		e.URL = link
@@ -57,10 +58,14 @@ func WithMeetingLink(e Event, token, link string) Event {
 		e.Location = link
 	}
 	if !strings.Contains(e.Description, link) {
+		line := MeetingLine(link)
+		if dial != "" {
+			line += "\n" + dial
+		}
 		if d := strings.TrimRight(e.Description, "\n "); d != "" {
-			e.Description = d + "\n\n" + MeetingLine(link)
+			e.Description = d + "\n\n" + line
 		} else {
-			e.Description = MeetingLine(link)
+			e.Description = line
 		}
 	}
 	return e
@@ -68,9 +73,9 @@ func WithMeetingLink(e Event, token, link string) Event {
 
 // WithoutMeetingLink takes a meeting's link out of the event again (the
 // switch turned off): the token, the description's line, and the
-// location and address where they are the link itself. What the person
-// wrote around them stays.
-func WithoutMeetingLink(e Event, link string) Event {
+// location and address where they are the link itself, and the dial-in
+// line (dial, "" for none). What the person wrote around them stays.
+func WithoutMeetingLink(e Event, link, dial string) Event {
 	e.TalkMeeting = ""
 	if e.URL == link {
 		e.URL = ""
@@ -78,9 +83,11 @@ func WithoutMeetingLink(e Event, link string) Event {
 	if strings.TrimSpace(e.Location) == link {
 		e.Location = ""
 	}
-	if line := MeetingLine(link); strings.Contains(e.Description, line) {
-		d := strings.Replace(e.Description, line, "", 1)
-		e.Description = strings.TrimSpace(strings.ReplaceAll(d, "\n\n\n", "\n\n"))
+	for _, line := range []string{MeetingLine(link), dial} {
+		if line != "" && strings.Contains(e.Description, line) {
+			d := strings.Replace(e.Description, line, "", 1)
+			e.Description = strings.TrimSpace(strings.ReplaceAll(d, "\n\n\n", "\n\n"))
+		}
 	}
 	return e
 }

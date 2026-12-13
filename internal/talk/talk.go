@@ -113,6 +113,8 @@ type TwoFactor interface {
 type Service struct {
 	d        Deps
 	presence *Presence
+	// dial is the deployment's dial-in as last read (dialin_settings.go).
+	dial dialCache
 	// watch hears of members' written messages in Standard rooms (Talk's
 	// outgoing bots, internal/talkbots); nil: nobody listens.
 	watch Watcher

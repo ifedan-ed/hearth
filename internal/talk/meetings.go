@@ -128,6 +128,9 @@ type MeetingView struct {
 	// event's Hearth people); Waiting is then who waits.
 	Admits  bool     `json:"admits"`
 	Waiting []Waiter `json:"waiting,omitempty"`
+	// DialIn: the numbers and PIN to join by phone (dialin.go), while
+	// the meeting is open on a server with dial-in.
+	DialIn *DialIn `json:"dialIn,omitempty"`
 }
 
 // MeetingLink is a meeting's link.
@@ -223,6 +226,10 @@ func (s *Service) endMeeting(ctx context.Context, id int64) error {
 			return nil // ended already
 		}
 		if err != nil {
+			return err
+		}
+		// Its PIN finds nothing from now on, and may be drawn again.
+		if err := q.TalkEndMeetingPin(ctx, id); err != nil {
 			return err
 		}
 		if c, err := q.TalkLiveCall(ctx, *room); err == nil {
@@ -332,6 +339,9 @@ func (s *Service) MeetingFor(ctx context.Context, token string, v Visitor) (Meet
 		if out.Lobby, err = lobbyOf(ctx, q, m, v); err != nil {
 			return MeetingView{}, err
 		}
+	}
+	if out.DialIn, err = s.dialInOf(ctx, q, m.ID); err != nil {
+		return MeetingView{}, err
 	}
 	if invited(m, v) {
 		out.Admits = true

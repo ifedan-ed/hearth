@@ -465,6 +465,20 @@ meeting's page and at the top of the call:
 - Admit lets one person in, Admit all lets everyone waiting in.
 - Deny turns someone away. They cannot ask again from that page.
 
+### Joining by phone
+
+If your organisation has set up dial-in, a meeting's page shows Join by
+phone with one or more numbers and a PIN.
+
+1. Call one of the numbers.
+2. When asked, enter the PIN, then press #.
+3. Wait until someone in the meeting lets you in.
+
+On a phone you can tap the number: it dials and enters the PIN for you.
+An event with a meeting has the numbers and the PIN in its description
+too. People who join by phone are shown as Phone and the last four
+digits of their number.
+
 ### Chat in a meeting
 
 Select Chat in the call's controls to write to everyone in the call. A

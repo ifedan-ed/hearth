@@ -511,7 +511,7 @@ func (s *Service) serveICS(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	parts := s.ownerCopy(o, b, 0)
+	parts := s.ownerCopy(r.Context(), o, b, 0)
 	parts.Summary = b.Title + " with " + ownerName(o.owner)
 	parts.Description, parts.Alarm = "", 0
 	if o.rules.Zone == "" {
