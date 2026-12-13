@@ -208,11 +208,10 @@ async function callFor(a: Who, b: Who, seconds: number) {
   const callB = b.page.getByRole('dialog', { name: /^Call: Callq Ada/ })
   await expect(callA.getByLabel('Encrypted end to end')).toBeVisible({ timeout: 30_000 })
   await expect(callB.getByLabel('Encrypted end to end')).toBeVisible({ timeout: 30_000 })
-  // Both cameras on (a voice call starts without).
-  for (const c of [callA, callB]) {
-    const on = c.getByRole('button', { name: 'Turn camera on' })
-    if (await on.count()) await on.click()
-  }
+  // A video call starts with both cameras on (never pressed here: a press
+  // while the camera was still starting turned it off, and the other side
+  // then had no picture to measure).
+  for (const c of [callA, callB]) await expect(c.getByRole('button', { name: 'Turn camera off' })).toBeVisible({ timeout: 30_000 })
   await sample(a.page)
   await sample(b.page)
   // The first seconds are the connection settling (the picture's layers
