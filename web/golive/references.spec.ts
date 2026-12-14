@@ -10,7 +10,14 @@
 //    PubMed search with an abstract opened and a paper saved into the
 //    collection; one citation from the collection, then three works in
 //    one citation; a citation edited (a work added, one taken out); the
-//    bibliography; APA, then Vancouver again; the saved .docx checked.
+//    bibliography; APA, then Vancouver again; the saved .docx checked
+//    (the bibliography one field over a paragraph per work, with the
+//    style's hanging indent).
+//
+// 4. A .docx written by Zotero in Word (its bibliography five paragraphs,
+//    web/e2e/fixtures/references/zotero-word.docx): Refresh, APA,
+//    Vancouver again, saved and reopened, the bibliography one whole field
+//    over a paragraph per work every time.
 //
 // Every step leaves a screenshot golive-refs-*.png to be looked at.
 import { readFileSync } from 'node:fs'
@@ -18,7 +25,7 @@ import { fileURLToPath } from 'node:url'
 import { inflateRawSync } from 'node:zlib'
 import { expect, request, test, type Frame, type Page, type TestInfo } from '@playwright/test'
 import { api, nav, sendChat, shot as save, signIn, signedIn } from '../e2e/helpers'
-import { dismiss, editor, loaded, until } from '../e2e/office-helpers'
+import { dismiss, editor, loaded, until, zipPart } from '../e2e/office-helpers'
 
 const A = process.env.GOLIVE_A!
 const PW = process.env.GOLIVE_PASSWORD!
@@ -38,7 +45,12 @@ async function session() {
     return r.status() === 204 ? null : r.json()
   }
   const bytes = async (path: string) => (await ctx.get('/api/v1/files/content?path=' + encodeURIComponent(path))).body()
-  return { ctx, call, bytes }
+  const put = async (path: string, data: Buffer) => {
+    const r = await ctx.put('/api/v1/files/content?path=' + encodeURIComponent(path), { data, headers: { 'X-CSRF-Token': csrf } })
+    expect(r.status(), `PUT ${path}: ${await r.text()}`).toBeLessThan(300)
+    return r.json() as Promise<{ id: number }>
+  }
+  return { ctx, call, bytes, put }
 }
 
 // docxText is the text of a .docx's body, and its fields' results in order.
@@ -64,6 +76,23 @@ function docx(b: Buffer): { text: string; fields: string[] } {
     }
     at += 4
   }
+}
+
+// bibParagraphs is the saved bibliography as Word and Zotero write it: the
+// paragraphs from the one holding its field's begin to the one holding its
+// end, each with its text and its w:ind; null when the bibliography is not
+// a whole field (its begin, separator or end missing).
+function bibParagraphs(b: Buffer): { text: string; ind: string }[] | null {
+  const paras = zipPart(b, 'word/document.xml').split('</w:p>')
+  const at = paras.findIndex((p) => p.includes('ZOTERO_BIBL'))
+  if (at < 0 || !/fldCharType="begin"[\s\S]*ZOTERO_BIBL[\s\S]*fldCharType="separate"/.test(paras[at])) return null
+  const out: { text: string; ind: string }[] = []
+  for (let i = at; i < paras.length; i++) {
+    const p = i === at ? paras[i].slice(paras[i].indexOf('fldCharType="separate"')) : paras[i]
+    out.push({ text: [...p.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((m) => m[1]).join(''), ind: /<w:ind [^>]*\/>/.exec(paras[i])?.[0] ?? '' })
+    if (p.includes('fldCharType="end"')) return out
+  }
+  return null
 }
 
 async function panel(page: Page): Promise<Frame> {
@@ -202,6 +231,13 @@ test('Office: browse, PubMed with its abstract and Save to, one and several cita
   expect(await until(async () => { got = docx(await s.bytes('/' + name)); return got.fields.length === 3 }, 60_000)).toBe(true)
   expect(got.fields[0]).toBe('(1)')
   expect(got.fields[1]).toMatch(/^\(2[–-]4\)$/)
+  // The bibliography is one field over a paragraph per work, each with
+  // Vancouver's hanging indent (a field of three paragraphs or more lost
+  // its begin in engines before 2026-12-14).
+  const bib = bibParagraphs(await s.bytes('/' + name))
+  expect(bib, 'the bibliography is a whole field').not.toBeNull()
+  expect(bib!.map((p) => p.text.replace(/^(\d+)\..*$/, '$1'))).toEqual(['1', '2', '3', '4'])
+  for (const p of bib!) expect(p.ind).toMatch(/w:hanging="\d+"/)
 
   // Edit the first: Echo in, Alpha out; the numbers and the list follow.
   await tabButton(ed, 'Citation list')
@@ -223,6 +259,10 @@ test('Office: browse, PubMed with its abstract and Save to, one and several cita
   await saveDoc(page, ed)
   expect(await until(async () => { got = docx(await s.bytes('/' + name)); return got.fields.length === 3 && new RegExp(`Echo${run}.*2015`).test(got.fields[0]) }, 60_000)).toBe(true)
   await shot(page, info, '3-apa')
+  const apa = bibParagraphs(await s.bytes('/' + name))
+  expect(apa, 'the APA bibliography is a whole field').not.toBeNull()
+  expect(apa!.length).toBe(4)
+  for (const p of apa!) expect(p.ind).toMatch(/w:hanging="720"/)
   await p.getByLabel('Find a style').fill('Vancouver')
   await p.getByRole('radio', { name: /Vancouver/ }).first().check()
   await expect(p.getByText('Style applied')).toBeVisible({ timeout: 60_000 })
@@ -230,9 +270,67 @@ test('Office: browse, PubMed with its abstract and Save to, one and several cita
   await saveDoc(page, ed)
   expect(await until(async () => { got = docx(await s.bytes('/' + name)); return got.fields.length === 3 && got.fields[0] === '(1)' }, 60_000)).toBe(true)
   await shot(page, info, '3-vancouver')
+  expect(bibParagraphs(await s.bytes('/' + name))?.length, 'Vancouver again: a whole field, a paragraph per work').toBe(4)
   console.log('fields:', JSON.stringify(got.fields).slice(0, 600))
 
   // Leave nothing of the run: the document goes; the account is deleted after.
   await s.ctx.dispose()
   void api; void readFileSync
+})
+
+test('Office: a .docx from Word and Zotero, refreshed, APA and Vancouver, saved and reopened', async ({ page }, info) => {
+  test.setTimeout(900_000)
+  page.on('pageerror', (e) => console.log(`pageerror: ${e.message}`))
+  const s = await session()
+  const name = `From Word ${run}.docx`
+  const node = await s.put('/' + name, readFileSync(fileURLToPath(new URL('../e2e/fixtures/references/zotero-word.docx', import.meta.url))))
+  await signIn(page, A, PW)
+  await signedIn(page)
+  const open = async () => {
+    await page.goto('/office/' + node.id)
+    await loaded(page)
+    const ed = await editor(page)
+    await dismiss(page)
+    return ed
+  }
+  // whole waits for the saved file to hold the bibliography as one field
+  // of five paragraphs passing check, and returns them.
+  const whole = async (check: (b: { text: string; ind: string }[]) => boolean) => {
+    let bib: { text: string; ind: string }[] | null = null
+    const ok = await until(async () => { bib = bibParagraphs(await s.bytes('/' + name)); return bib !== null && bib.length === 5 && check(bib) }, 60_000)
+    console.log('bibliography:', JSON.stringify(bib).slice(0, 400))
+    expect(ok, 'the bibliography is one field over five paragraphs').toBe(true)
+    return bib!
+  }
+  let ed = await open()
+  await tabButton(ed, 'Citation list')
+  const p = await panel(page)
+  await expect(p.locator('.doc-item')).toHaveCount(4, { timeout: 30_000 })
+  await p.getByRole('button', { name: 'Refresh' }).click()
+  await expect(p.getByText(/Citations (updated|are up to date)/)).toBeVisible({ timeout: 60_000 })
+  await saveDoc(page, ed)
+  await whole((b) => b.every((x) => /w:hanging="\d+"/.test(x.ind)))
+  await shot(page, info, '4-word-refreshed')
+  await tabButton(ed, 'Style')
+  await expect(p.getByLabel('Find a style')).toBeVisible({ timeout: 30_000 })
+  await p.getByLabel('Find a style').fill('APA')
+  await p.getByRole('radio', { name: /APA Style 7th/ }).check()
+  await expect(p.getByText('Style applied')).toBeVisible({ timeout: 60_000 })
+  await saveDoc(page, ed)
+  await whole((b) => /Adeyemi, T\./.test(b[0].text) && b.every((x) => /w:hanging="720"/.test(x.ind)))
+  await shot(page, info, '4-word-apa')
+  await p.getByLabel('Find a style').fill('Vancouver')
+  await p.getByRole('radio', { name: /Vancouver/ }).first().check()
+  await expect(p.getByText('Style applied')).toBeVisible({ timeout: 60_000 })
+  await saveDoc(page, ed)
+  await whole((b) => /^1\./.test(b[0].text))
+  await shot(page, info, '4-word-vancouver')
+  // Reopened: the editor reads the bibliography back as a field.
+  await page.goto('/files/all')
+  ed = await open()
+  await expect.poll(() => ed.evaluate(() => ((window as unknown as { editor: { pluginMethod_GetAllAddinFields: () => { Value: string }[] } }).editor
+    .pluginMethod_GetAllAddinFields()).filter((f) => f.Value.startsWith('ZOTERO_BIBL')).length), { timeout: 30_000 }).toBe(1)
+  await page.waitForTimeout(1500)
+  await shot(page, info, '4-word-reopened')
+  await s.ctx.dispose()
 })
