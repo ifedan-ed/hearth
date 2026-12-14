@@ -184,11 +184,13 @@ func (s *Service) runThumb(ctx context.Context, j stageJob) error {
 	if a, err := store.New(s.pool).PhotoAsset(ctx, j.File); err == nil && a.Role == "live" {
 		return skipped{"a Live Photo's video"}
 	}
-	// Someone looking at the photo may have had it made already.
-	if !s.hasTier(ctx, j.File, tierGrid) {
-		if _, err := s.makeTier(ctx, j.File, tierGrid); err != nil {
-			return err
-		}
+	// Someone looking at the photo may have had it made already: then
+	// the stage is done all the same (left waiting, 45 photos on live
+	// showed as not yet read from 2026-12-07 until 2026-12-14).
+	if s.hasTier(ctx, j.File, tierGrid) {
+		s.finishStage(ctx, j.File, "thumb", "done", "preview/1", "")
+	} else if _, err := s.makeTier(ctx, j.File, tierGrid); err != nil {
+		return err
 	}
 	// The viewer's picture is made ahead, as backlog: at night or when
 	// the server has room (the viewer makes one at once when opened).
@@ -198,6 +200,7 @@ func (s *Service) runThumb(ctx context.Context, j stageJob) error {
 // runPreview makes the viewer's picture.
 func (s *Service) runPreview(ctx context.Context, j stageJob) error {
 	if s.hasTier(ctx, j.File, tierPreview) {
+		s.finishStage(ctx, j.File, "preview", "done", "preview/1", "")
 		return nil
 	}
 	_, err := s.makeTier(ctx, j.File, tierPreview)

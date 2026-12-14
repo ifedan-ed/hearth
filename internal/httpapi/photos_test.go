@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"hearth/internal/config"
+	"hearth/internal/jobs"
 	"hearth/internal/photos/meta/metatest"
 )
 
@@ -345,4 +346,49 @@ func (e *env) idOf(name string) int64 {
 		e.t.Fatal(err)
 	}
 	return id
+}
+
+// TestPhotoStagesDoneWhenPicturesExist: a stage whose picture was made
+// already (by someone looking at the photo while its job waited) is
+// marked done when its job runs, never left waiting with no job (45
+// photos on live, 2026-12-07 to 2026-12-14).
+func TestPhotoStagesDoneWhenPicturesExist(t *testing.T) {
+	e := photosEnv(t)
+	e.user("alice", false, "user")
+	al := e.client()
+	must(t, al.signin("alice", pw), 200)
+	must(t, al.putBytes("/Photos/a.jpg", metatest.Photo{W: 400, H: 300, Seed: 1, Taken: june}.JPEG()), 200)
+	waitIndexed(t, e, al, 1)
+	ctx := context.Background()
+	stages := func() (done, other int) {
+		_ = e.app.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state = 'done'), count(*) FILTER (WHERE state <> 'done')
+			FROM photo_stages WHERE stage IN ('thumb', 'preview')`).Scan(&done, &other)
+		return
+	}
+	// Both pictures made, as a viewer and the backlog do.
+	deadline := time.Now().Add(20 * time.Second)
+	for d, _ := stages(); d != 2; d, _ = stages() {
+		if time.Now().After(deadline) {
+			t.Fatalf("pictures not made: %d stages done", d)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	// The stages are queued again while the pictures stand.
+	var id int64
+	if err := e.app.Pool.QueryRow(ctx, `SELECT file_id FROM photo_assets`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.app.Pool.Exec(ctx, `UPDATE photo_stages SET state = 'waiting' WHERE stage IN ('thumb', 'preview')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.app.Jobs.EnqueueMany(ctx, "photos.thumb", 50, []jobs.Batch{{Key: fmt.Sprint(id), Payload: map[string]any{"file": id, "priority": 50}}}); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(20 * time.Second)
+	for d, o := stages(); d != 2 || o != 0; d, o = stages() {
+		if time.Now().After(deadline) {
+			t.Fatalf("stages left waiting with their pictures made: %d done, %d not", d, o)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
