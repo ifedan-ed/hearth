@@ -153,6 +153,13 @@ test('iPhone: Citations from the phone editor\'s menu, the panel over the docume
     const b = (await loc.boundingBox())!
     await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2)
   }
+  // The document editor opens in its reader; its pencil starts editing
+  // (Citations, like Document Settings, is an editing tool).
+  const pencil = ed.locator('.fab')
+  if (await pencil.isVisible()) {
+    await pencil.tap()
+    await expect(pencil).toBeHidden()
+  }
   await tapOn(ed.locator('#btn-settings').first())
   await tapOn(ed.locator('.list li', { hasText: /^\s*Citations\s*$/ }).first())
   await expect(ed.locator('.actions-modal.modal-in')).toBeVisible({ timeout: 10_000 })

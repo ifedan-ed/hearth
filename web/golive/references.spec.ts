@@ -217,16 +217,17 @@ test('Office: browse, PubMed with its abstract and Save to, one and several cita
   // Title, Creator, Year finds a work by its first author and year; the
   // journal's name (J Test) only in All Fields.
   await box.fill(`Alpha${run} 2011`)
-  await expect(p.locator('.group', { hasText: 'In your library' }).locator('.result', { hasText: 'by Alpha' })).toBeVisible({ timeout: 30_000 })
+  // (the first test made works of the same names: any of them)
+  await expect(p.locator('.group', { hasText: 'In your library' }).locator('.result', { hasText: 'by Alpha' }).first()).toBeVisible({ timeout: 30_000 })
   await box.fill(`"J Test" Bravo${run}`)
   await expect(p.locator('.group', { hasText: 'In your library' }).getByText('No matches')).toBeVisible({ timeout: 30_000 })
   await p.getByRole('button', { name: 'Search options' }).click()
   await p.getByRole('menuitemradio', { name: 'All Fields' }).click()
-  await expect(p.locator('.group', { hasText: 'In your library' }).locator('.result', { hasText: 'by Bravo' })).toBeVisible({ timeout: 30_000 })
+  await expect(p.locator('.group', { hasText: 'In your library' }).locator('.result', { hasText: 'by Bravo' }).first()).toBeVisible({ timeout: 30_000 })
   await shot(page, info, '3-search-all-fields')
   // A work's details: every author, the journal, the abstract; Esc
   // closes the card and leaves the panel open.
-  await p.locator('.group', { hasText: 'In your library' }).locator('.result', { hasText: 'by Bravo' }).getByRole('button', { name: /by Bravo/ }).click()
+  await p.locator('.group', { hasText: 'In your library' }).locator('.result', { hasText: 'by Bravo' }).first().locator('.title').click()
   const card = p.getByRole('dialog')
   await expect(card.locator('#details-authors')).toContainText(`Bravo${run}`, { timeout: 30_000 })
   await expect(card.locator('#details-where')).toContainText('J Test')
