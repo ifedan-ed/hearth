@@ -150,6 +150,8 @@ test('iPhone: Citations from the phone editor\'s menu, the panel over the docume
   // are drawn: WebKit's hit test names an icon's <use> as covering it.
   const tapOn = async (loc: ReturnType<Frame['locator']>) => {
     await expect(loc).toBeVisible({ timeout: 30_000 })
+    // A sheet that is still sliding in drops a tap.
+    await page.waitForTimeout(700)
     const b = (await loc.boundingBox())!
     await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2)
   }
@@ -175,5 +177,11 @@ test('iPhone: Citations from the phone editor\'s menu, the panel over the docume
   await tapOn(ed.locator('.plugin-window-popup .plugin-window-close'))
   await expect(ed.locator('.plugin-window-popup')).toHaveCount(0, { timeout: 10_000 })
   await shot(page, info, 'iphone-6-closed')
+  // The menu lists the add-ins' own tabs only (Citations, AI Tools), never
+  // a second Review or Home for buttons that live on the editor's tabs.
+  await tapOn(ed.locator('#btn-settings').first())
+  await expect(ed.locator('.list li', { hasText: /^\s*Citations\s*$/ })).toHaveCount(1)
+  await expect(ed.locator('.list li', { hasText: /^\s*(Review|Home)\s*$/ })).toHaveCount(0)
+  await shot(page, info, 'iphone-7-menu-again')
   await s.ctx.dispose()
 })
