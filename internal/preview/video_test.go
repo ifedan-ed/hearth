@@ -124,3 +124,33 @@ func TestVideoLargeIndexAtEnd(t *testing.T) {
 		t.Logf("%s, %d MB: a frame in %s", v.name, info.Size()>>20, time.Since(began).Round(time.Millisecond))
 	}
 }
+
+// TestVideoReservedColourMatrix: a video whose colour matrix is marked
+// "reserved" (some phones write it) still gives a poster frame. ffmpeg
+// 7.1 refused such a video ("Invalid color space"); the image's ffmpeg
+// reads it as unspecified. Run with the image's own static ffmpeg
+// (TEST_STICKER_FFMPEG, scripts/build-image-engine.sh), since a test
+// machine's may be another version.
+func TestVideoReservedColourMatrix(t *testing.T) {
+	ff := os.Getenv("TEST_STICKER_FFMPEG")
+	if ff == "" {
+		t.Skip("TEST_STICKER_FFMPEG not set (scripts/build-image-engine.sh puts the image's static ffmpeg in imageops/bin)")
+	}
+	if _, err := os.Stat(ff); err != nil {
+		t.Skipf("the image's ffmpeg is not built here: %v", err)
+	}
+	p := filepath.Join(t.TempDir(), "reserved.mp4")
+	if out, err := exec.Command(ff, "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=10:duration=2",
+		"-pix_fmt", "yuv420p", "-c:v", "libx264", "-bsf:v", "h264_metadata=matrix_coefficients=3", p).CombinedOutput(); err != nil {
+		t.Fatalf("making the video: %v %s", err, out)
+	}
+	info, _ := os.Stat(p)
+	g := New(Config{FFmpegPath: ff})
+	data, ctype, err := g.Generate(context.Background(), "video/mp4", FileSource{Path: p, Len: info.Size()}, 256, 256)
+	if err != nil || ctype != "image/jpeg" {
+		t.Fatalf("%s %v", ctype, err)
+	}
+	if b := decode(t, data).Bounds(); b.Dx() != 256 || b.Dy() != 144 {
+		t.Fatalf("size %v", b)
+	}
+}

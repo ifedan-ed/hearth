@@ -252,8 +252,10 @@ RUN install -d -o 65532 -g 65532 /scratch /scratch/web /scratch/jobs
 
 # ffmpeg, built static (no C library at run time), for video poster frames
 # (internal/preview) and Talk's video stickers (internal/stickers); FFMPEG_PATH.
-# 7.1.1, pinned by digest, as another app.
-FROM mwader/static-ffmpeg:7.1.1@sha256:11a44711684c0b9f754c047dcd64235b8b52deab251bd0e0a86f22faa160749c AS ffmpeg
+# 9.0.2, pinned by digest. 7.1.1 refused every video whose colour matrix
+# is marked "reserved" ("Invalid color space", 16 phone videos on live
+# with no poster frame, 2026-12-14); 9.0 reads it as unspecified.
+FROM mwader/static-ffmpeg:9.0.2@sha256:7d9bdaaf887f7e6ce6151f67325c344074b5ff1fb75316011c3376503e449a7b AS ffmpeg
 # The same program for the tests (scripts/build-image-engine.sh takes this
 # stage alone and puts it beside hearth-image): Talk's video stickers are
 # converted by ffmpeg inside the jail, which runs a static program only
