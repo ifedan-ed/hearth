@@ -2,6 +2,7 @@ package files
 
 import (
 	"context"
+	"slices"
 
 	"hearth/internal/fault"
 )
@@ -29,9 +30,22 @@ var ErrKeptFolder = fault.New(403, "kept_folder", "This folder is kept where it 
 type Keeper func(ctx context.Context, u User, inner string) (string, error)
 
 // AddKeeper wires in a module that keeps folders (internal/notes,
-// internal/copilot). Called at start-up only. A folder is kept when any
-// keeper keeps it; the first to say so gives the refusal its words.
-func (s *Service) AddKeeper(k Keeper) { s.keepers = append(s.keepers, k) }
+// internal/copilot). top is the folder at the top of a person's files
+// that the keeper keeps, or that holds what it keeps ("Copilot",
+// "Notebooks"): its name is reserved (Reserved). Called at start-up
+// only. A folder is kept when any keeper keeps it; the first to say so
+// gives the refusal its words.
+func (s *Service) AddKeeper(top string, k Keeper) {
+	s.keepers = append(s.keepers, k)
+	s.reserved = append(s.reserved, top)
+}
+
+// Reserved is the names of the folders at the top of a person's files
+// that modules keep (AddKeeper), in the order they were wired in. Other
+// parts refuse to make an ordinary folder of one of these names for
+// someone: a folder made by a setting for every new account, say,
+// would be kept the moment it existed (internal/starterfolders).
+func (s *Service) Reserved() []string { return slices.Clone(s.reserved) }
 
 // checkKept refuses a change that takes the entry at l away from its
 // place when a keeper keeps it. Only the person's own files are asked

@@ -65,7 +65,7 @@ func (s *Service) mkdirOpt(ctx context.Context, u User, p string, parentID int64
 		// the folder the request named.
 		return Done{}, s.mountTaken(ctx, l.m)
 	}
-	if l.inner == "" || !validName(storage.Name(l.user)) {
+	if l.inner == "" || !ValidName(storage.Name(l.user)) {
 		return Done{}, ErrExists
 	}
 	if !l.m.perm.Has(PermCreate) {

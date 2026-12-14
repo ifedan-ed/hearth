@@ -419,6 +419,7 @@ func (s *Service) arrived(ctx context.Context, id int64) (User, error) {
 	if len(u.Groups) > 0 {
 		s.tellJoinedGroups(ctx, []int64{id})
 	}
+	s.tellMade(ctx, id)
 	s.tellNewMember(ctx, id)
 	a := signup.Account{ID: u.ID, Username: u.Username, Email: u.Email, DisplayName: u.DisplayName, Plan: u.Plan}
 	if err := s.signupHook().AfterApprove(context.WithoutCancel(ctx), a); err != nil {

@@ -35,6 +35,7 @@ package copilot
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -234,7 +235,7 @@ func New(d Deps) *Service {
 	if d.Files != nil {
 		// The Copilot folder stays where it is, whichever door asks
 		// (folder.go).
-		d.Files.AddKeeper(filestool.Keeper(d.Files))
+		d.Files.AddKeeper(strings.TrimPrefix(filestool.DeliverFolder, "/"), filestool.Keeper(d.Files))
 	}
 	return s
 }

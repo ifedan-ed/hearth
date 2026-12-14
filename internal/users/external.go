@@ -157,6 +157,7 @@ func (s *Service) external(ctx context.Context, x External, inv *store.Invite) (
 		return User{}, err
 	}
 	s.tellJoinedGroups(ctx, []int64{id})
+	s.tellMade(ctx, id)
 	// A new member: their Hearth Mail mailbox follows (internal/mailprov).
 	s.tellNewMember(ctx, id)
 	return s.Get(ctx, id)

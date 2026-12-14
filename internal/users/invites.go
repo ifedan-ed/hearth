@@ -457,6 +457,7 @@ func (s *Service) AcceptInvite(ctx context.Context, a Accept) (User, bool, error
 	if err != nil {
 		return User{}, found, err
 	}
+	s.tellMade(ctx, id)
 	s.tellNewMember(ctx, id)
 	u, err := s.Get(ctx, id)
 	return u, true, err

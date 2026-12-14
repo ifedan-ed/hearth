@@ -48,7 +48,7 @@ export const files: HearthModule = {
   ],
   admin: [
     { id: 'storage', title: 'External storage', icon: 'monitor', order: 40, component: lazyNamed(storage, 'AdminStorage') },
-    { id: 'links', title: 'Uploads from links', icon: 'link', order: 44, component: lazyNamed(() => import('../screens/admin/Links'), 'LinkUploads') },
+    { id: 'files', title: 'Files', icon: 'files', order: 44, component: lazyNamed(() => import('../screens/admin/Files'), 'FilesAdmin') },
     { id: 'scan', title: 'Virus scan', icon: 'shield', order: 45, component: lazyNamed(() => import('../screens/admin/Scanner'), 'Scanner') },
     { id: 'archives', title: 'Archives', icon: 'archive', order: 46, component: lazyNamed(() => import('../screens/admin/Archives'), 'Archives') },
     { id: 'index', title: 'Search index', icon: 'search', order: 47, component: lazyNamed(() => import('../screens/search/Admin'), 'SearchIndex') },

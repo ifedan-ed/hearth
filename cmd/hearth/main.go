@@ -60,6 +60,9 @@
 //	                        the audit log or the audit of reads, to stdout
 //	hearth audit verify [--file F]
 //	                        check the audit log's hash chain (or an export)
+//	hearth new-account-folders set NAME... | set --none | show
+//	                        the folders every new account starts with
+//	                        (cmd/hearth/newfolders.go, internal/starterfolders)
 //	hearth healthcheck      exit 0 if the server on LISTEN answers /healthz
 //	hearth stop-budget --json
 //	                        what a stop waits for after SHUTDOWN_SECONDS,
@@ -102,6 +105,7 @@ var commands = []struct {
 	{"notes", notesCommand},
 	{"dict", dictCommand},
 	{"immich", immichLinkCommand},
+	{"new-account-folders", newFoldersCommand},
 	{"backup", backupCommand},
 	{"healthcheck", noArgs(healthcheck)},
 	{"stop-budget", stopBudget},

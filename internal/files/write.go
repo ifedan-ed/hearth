@@ -394,7 +394,7 @@ func (w *writing) early(ctx context.Context) (*store.FsEntry, error) {
 	if l.user == "/" {
 		name = storage.Name(l.inner)
 	}
-	if l.inner == "" || !validName(name) {
+	if l.inner == "" || !ValidName(name) {
 		return nil, ErrInvalid
 	}
 	if err := s.checkE2EEName(ctx, l); err != nil {

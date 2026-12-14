@@ -57,7 +57,7 @@ type mount struct {
 
 // PendingRoot is the top of the places of shares not added to one's files
 // ("/:shared/<share id>/<name>"). Nobody can make a name ":shared"
-// (validName), so nothing of one's own is ever under it.
+// (ValidName), so nothing of one's own is ever under it.
 const PendingRoot = ":shared"
 
 // PendingPoint is where share id's item (named name) is reached before it

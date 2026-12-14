@@ -110,7 +110,7 @@ func (s *Service) MoveEntry(ctx context.Context, u User, from, to string, opt Mo
 	if err != nil {
 		return Done{}, err
 	}
-	if !validName(storage.Name(dst.user)) || dst.user == "/" {
+	if !ValidName(storage.Name(dst.user)) || dst.user == "/" {
 		return Done{}, ErrInvalid
 	}
 	if src.user == dst.user {

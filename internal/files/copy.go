@@ -64,7 +64,7 @@ func (s *Service) CopyEntry(ctx context.Context, u User, from, to string, opt Co
 	if err != nil {
 		return Done{}, err
 	}
-	if !validName(storage.Name(dst.user)) || dst.user == "/" {
+	if !ValidName(storage.Name(dst.user)) || dst.user == "/" {
 		return Done{}, ErrInvalid
 	}
 	if src.user == dst.user {

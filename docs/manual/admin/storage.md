@@ -131,13 +131,13 @@ version someone has named is never thinned.
 
 People can ask the server to download a file from a link (New > From a
 link… in Files), and can extract archives. Two sections in
-Administration limit how much one of these may bring in. A person's
+Administration (Files, and Archives) limit how much one of these may bring in. A person's
 quota applies under both.
 
 To change the largest download from a link:
 
-1. Open Administration > Uploads from links.
-2. Type the Largest download in GB (5 GB by default).
+1. Open Administration > Files.
+2. Under Uploads from links, type the Largest download in GB (5 GB by default).
 3. Click Save.
 
 To change the limits on extracting an archive, open Administration >

@@ -148,6 +148,8 @@ type Service struct {
 	hook signup.Hook
 	// newMember hear of a member who arrived by themselves (OnNewMember).
 	newMember []func(ctx context.Context, userID int64)
+	// made hear of every account just made, whatever the path (OnMade).
+	made []func(ctx context.Context, userID int64)
 	// profile hear of people whose name or address was written
 	// (OnProfile).
 	profile []func(ctx context.Context, users []int64)
@@ -184,6 +186,23 @@ func (s *Service) tellNewMember(ctx context.Context, userID int64) {
 	ctx = context.WithoutCancel(ctx)
 	for _, f := range s.newMember {
 		f(ctx, userID)
+	}
+}
+
+// OnMade adds a listener of every account just made, by any path: an
+// admin (by hand, by email, the command line), an invitation accepted, a
+// sign-up, a first sign-in through the organisation's provider or
+// Kerberos, the directory (SCIM). The folders for new accounts are made
+// then (internal/starterfolders). It runs after the account is saved and
+// must not fail. Called at start-up only.
+func (s *Service) OnMade(f func(ctx context.Context, userID int64)) {
+	s.made = append(s.made, f)
+}
+
+// tellMade calls the listeners for an account just made.
+func (s *Service) tellMade(ctx context.Context, userID int64) {
+	for _, f := range s.made {
+		f(context.WithoutCancel(ctx), userID)
 	}
 }
 
@@ -290,6 +309,7 @@ func (s *Service) Create(ctx context.Context, actor audit.Actor, n NewUser) (Use
 	// An account an admin made has its name and address written too
 	// (its Hearth Mail mailbox is made by the reconcile that follows).
 	s.tellProfile(ctx, id)
+	s.tellMade(ctx, id)
 	return s.Get(ctx, id)
 }
 

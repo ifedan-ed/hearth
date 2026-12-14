@@ -15,6 +15,7 @@ import (
 	"hearth/internal/signinways"
 	"hearth/internal/signup"
 	"hearth/internal/sso"
+	"hearth/internal/starterfolders"
 	"hearth/internal/sysinfo"
 	"io/fs"
 	"log/slog"
@@ -209,6 +210,9 @@ type App struct {
 	Archives *archives.Service
 	// Links are uploads from a link and the person's upload folder.
 	Links *linkupload.Service
+	// StarterFolders makes the folders every new account starts with
+	// (internal/starterfolders).
+	StarterFolders *starterfolders.Service
 	// Notes is OneNote's part (internal/notes).
 	Notes *notes.Service
 	// Deck is boards of cards (internal/deck).
@@ -631,6 +635,10 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Jobs.AddLane(jobs.Lane{Name: linkupload.Lane, Width: linkupload.LaneWidth})
 	a.Jobs.Register(a.Links.Job())
 	a.Jobs.Register(a.Links.SweepJob())
+	// The folders for new accounts: made once, as each account is made,
+	// by whichever path made it (users.OnMade).
+	a.StarterFolders = starterfolders.New(a.Pool, a.Files, a.Log)
+	a.Users.OnMade(a.StarterFolders.Make)
 	// Public links of spaces published to the web (internal/publink):
 	// under the sharing policy, wrong passwords counted as files' links'.
 	pubLinks := publink.New(a.Pool, a.hasher, publink.NewLimiter(a.KV, "link"))
@@ -1105,7 +1113,7 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		a.cleanup = append(a.cleanup, we.Flush)
 	}
 	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, SigninWays: a.SigninWays, Kerberos: a.Kerberos, MailProv: a.MailProv, MailAdmin: a.MailAdmin, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Immich: a.Immich, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
-		Spaces: a.Spaces, Moderation: a.Moderation, Tables: a.Tables, Forms: a.Forms, Archives: a.Archives, Links: a.Links, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
+		Spaces: a.Spaces, Moderation: a.Moderation, Tables: a.Tables, Forms: a.Forms, Archives: a.Archives, Links: a.Links, StarterFolders: a.StarterFolders, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
 		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, TalkBots: a.TalkBots, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, Compare: a.Compare, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
 		MailConsole: mailconsole.New(a.Config, a.KV),
 		Feed:        a.Feed, Draining: a.draining.Load})

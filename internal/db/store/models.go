@@ -2382,6 +2382,17 @@ type SsoSetting struct {
 	SamlIdpInitiated bool
 }
 
+type StarterFolderSetting struct {
+	ID        bool
+	Names     []string
+	UpdatedAt time.Time
+}
+
+type StarterFoldersMade struct {
+	UserID int64
+	MadeAt time.Time
+}
+
 type StatsDaily struct {
 	Day          pgtype.Date
 	Accounts     int32

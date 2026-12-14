@@ -123,5 +123,6 @@ func (s *Service) addByEmail(ctx context.Context, actor audit.Actor, email strin
 		s.tellJoinedGroups(ctx, []int64{id})
 	}
 	s.tellProfile(ctx, id)
+	s.tellMade(ctx, id)
 	return Added{Email: email, Status: AddedOK, ID: id, Username: username}, nil
 }

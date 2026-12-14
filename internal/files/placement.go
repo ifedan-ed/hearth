@@ -61,7 +61,7 @@ func numberedName(name string, i int) string {
 func mountName(name string) string {
 	name = norm.NFC.String(name)
 	name = strings.NewReplacer("/", "-", `\`, "-").Replace(name)
-	if !validName(name) {
+	if !ValidName(name) {
 		return "Mounted folder"
 	}
 	return name

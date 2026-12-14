@@ -101,7 +101,7 @@ func New(d Deps) *Service {
 	s := &Service{pool: d.Pool, files: d.Files, hub: d.Hub, kv: d.KV, log: d.Log, web: clipClient(d.ClipAllowPrivate), cache: newFileCache(cacheBudget)}
 	if d.Files != nil {
 		d.Files.SetHooks("home", nil, observer{s}, nil)
-		d.Files.AddKeeper(s.keeps)
+		d.Files.AddKeeper(Root, s.keeps)
 	}
 	return s
 }

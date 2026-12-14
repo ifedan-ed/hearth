@@ -277,6 +277,10 @@ telegram_pid=$!
 until [ -s "$work/telegram.addr" ]; do sleep 0.1; done
 export TELEGRAM_BOT_TOKEN=e2e-telegram-token TELEGRAM_API_URL="http://$(cat "$work/telegram.addr")"
 "$work/hearth" migrate >/dev/null
+# The test accounts start with empty files, as the specs expect: no
+# folders for new accounts (internal/starterfolders; its own spec,
+# admin-new-account-folders.spec.ts, sets a list and empties it again).
+"$work/hearth" new-account-folders set --none >/dev/null
 # The stand-in Immich (scripts/standin-immich: a made-up library, on the
 # port the kernel gives it), the admins' default Immich address, so the
 # Immich tests (files-timeline.spec.ts) connect with its key.

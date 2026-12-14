@@ -234,6 +234,8 @@ type Service struct {
 	// are (kept.go; Notes' default folder, the Copilot's folder); set at
 	// start-up, read-only after.
 	keepers []Keeper
+	// reserved is the top folders' names the keepers keep (Reserved).
+	reserved []string
 
 	// Hooks of other modules' storages, by key kind (hooks.go); set at
 	// start-up, read-only after.
@@ -340,9 +342,9 @@ func CleanUserPath(p string) (string, error) {
 	return "/" + c, nil
 }
 
-// validName refuses names no client can hold (the names the
+// ValidName refuses names no client can hold (the names the
 // desktop sync app refuses, plus what CleanPath already refuses).
-func validName(name string) bool {
+func ValidName(name string) bool {
 	if name == "" || name == "." || name == ".." || len(name) > 250 || strings.ContainsAny(name, "/\\") {
 		return false
 	}

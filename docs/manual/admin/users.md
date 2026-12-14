@@ -137,6 +137,46 @@ docker compose exec -T hearth /hearth user create --username <username> \
 
 Add `--admin` for an administrator or `--guest` for a guest.
 
+## Choosing the folders new accounts start with
+
+Every new member's files start with a few empty folders at the top:
+Documents, Photos, Music and Videos, unless you change the list. They
+are made once, when the account is made, whichever way that happens: by
+hand, by email, from the command line, an invitation accepted, a
+sign-up, or a first sign-in through your organisation's provider or the
+directory. They are ordinary folders: the person can rename or delete
+them, and a deleted one never comes back. Accounts that already exist
+get nothing when you change the list, and guests never get them.
+
+To change the list:
+
+1. Open Administration > Files.
+2. Under Folders for new accounts, change a name, select Add folder for
+   another (up to 20), or select Remove (the bin) beside one.
+3. Select Save.
+
+Remove every folder and save for none. A name can be used once, in any
+mix of capitals, and Copilot and Notebooks are refused: the Copilot and
+Notes keep folders of those names.
+
+Photos is the folder the Photos app and phone backups use, so a new
+account's photos go there; the Copilot's uploads, Mail attachments,
+Forms and References make their own folders the first time they need
+them. Listing one of those names is allowed: the app then uses the
+folder already there.
+
+Where a [security policy](security-policies.md#encrypting-new-folders) requires new folders
+to be end-to-end encrypted, no folders are made, since the server cannot
+make them for the person.
+
+From the command line:
+
+```sh
+docker compose exec hearth /hearth new-account-folders set Documents Photos
+docker compose exec hearth /hearth new-account-folders set --none
+docker compose exec hearth /hearth new-account-folders show
+```
+
 ## Adding guests
 
 A guest account is made when someone shares with an outside address, or

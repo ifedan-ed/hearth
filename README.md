@@ -315,8 +315,13 @@ How it fits together:
   is refused in plain words. The kind comes from the bytes (a PDF sent
   as a web page is still a PDF; a wrong extension is corrected); the
   name from the answer or the address; at most 5 GB (Administration,
-  Uploads from links) and the folder's free space; three at a time per
+  Files) and the folder's free space; three at a time per
   person and four at once across the server (more wait, shown as Waiting); scanned and indexed as any upload, and in the audit log.
+- Folders for new accounts: every new member starts with Documents,
+  Photos, Music and Videos at the top of their files (Administration,
+  Files: any list of names, or none). Made once when the account is made,
+  by any path (an admin, an invitation, a sign-up, the organisation's
+  sign-in); ordinary folders that can be renamed or deleted for good.
 - Selecting in every list (Files, its trash and other views, the
   pickers, the Timeline view, Mail, Notes' pages, Spaces' libraries and lists,
   References), as in
