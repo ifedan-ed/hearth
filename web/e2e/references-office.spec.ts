@@ -3,7 +3,8 @@
 // (scripts/office-engines.sh, the image with the References add-in): the
 // References tab; citing from the library and from PubMed in one search;
 // browsing the libraries (a team's, collections, Unfiled), citing from a
-// collection, a PubMed paper saved with Save and its abstract; several
+// collection, a PubMed paper saved with Save and its abstract in the
+// details card; several
 // works in one citation and a citation edited (works added and removed);
 // the bibliography, a paragraph of its own; a style change for the whole
 // document; editing a citation; the saved .docx in Zotero's own field format (instructions in
@@ -123,8 +124,8 @@ async function save(page: Page, ed: Frame) {
 async function cite(page: Page, ed: Frame, words: string, title: RegExp, opts: { fromPubMed?: boolean; page?: string } = {}) {
   await tabButton(ed, 'Insert citation')
   const p = await panel(page)
-  await p.getByLabel('Search your library and PubMed').fill(words)
-  const group = p.locator('.group', { hasText: opts.fromPubMed ? 'PubMed' : 'Your libraries' })
+  await p.locator('#search').fill(words)
+  const group = p.locator('.group', { hasText: opts.fromPubMed ? 'PubMed' : 'In your library' })
   const result = group.locator('.result', { hasText: title }).first()
   await expect(result).toBeVisible({ timeout: 30_000 })
   await result.getByRole('button', { name: /^Add to the citation/ }).click()
@@ -272,21 +273,31 @@ test('the Cite tab browses: libraries, a team library, collections, Unfiled; cit
   const row = p.locator('#listing .result', { hasText: 'Handheld echocardiography for screening' })
   await row.getByRole('button', { name: /^Insert/ }).click()
   await expect(p.getByText('Citation inserted')).toBeVisible({ timeout: 30_000 })
-  // Words search the collection (In Handheld echo), or every library.
-  await p.getByLabel('Search your library and PubMed').fill('portable ultrasound')
-  await expect(p.getByRole('button', { name: 'In Handheld echo' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(p.locator('.group', { hasText: 'In Handheld echo' }).locator('.result')).toHaveCount(1, { timeout: 30_000 })
-  await p.getByLabel('Search your library and PubMed').fill('loose book')
-  await expect(p.locator('.group', { hasText: 'In Handheld echo' }).getByText('Nothing here matches')).toBeVisible({ timeout: 30_000 })
-  await p.getByRole('button', { name: 'Everywhere' }).click()
-  await expect(p.locator('.group', { hasText: 'Your libraries' }).locator('.result')).toHaveCount(1, { timeout: 30_000 })
-  // PubMed: the abstract opens; Save puts the paper in the collection.
-  await p.getByLabel('Search your library and PubMed').fill('GenBank[ti] AND 2013[dp] AND Nucleic Acids Res[ta]')
-  await p.getByRole('button', { name: 'In Handheld echo' }).click()
+  // Words search the collection (the box says so), or every library
+  // (the search menu's All libraries).
+  const box = p.locator('#search')
+  await expect(box).toHaveAttribute('placeholder', /^Search Handheld echo/)
+  await box.fill('portable ultrasound')
+  await p.getByRole('button', { name: 'Search options' }).click()
+  await p.getByRole('menuitemradio', { name: 'All Fields' }).click()
+  await expect(p.locator('.group', { hasText: 'In your library' }).locator('.result')).toHaveCount(1, { timeout: 30_000 })
+  await box.fill('loose book')
+  await expect(p.locator('.group', { hasText: 'In your library' }).getByText('No matches')).toBeVisible({ timeout: 30_000 })
+  await p.getByRole('button', { name: 'Search options' }).click()
+  await p.getByRole('menuitemradio', { name: 'All libraries' }).click()
+  await expect(box).toHaveAttribute('placeholder', 'Search all libraries')
+  await expect(p.locator('.group', { hasText: 'In your library' }).locator('.result')).toHaveCount(1, { timeout: 30_000 })
+  // PubMed: the abstract in the details card; Save puts the paper in the
+  // collection.
+  await box.fill('')
+  await places.getByRole('button', { name: /^Handheld echo/ }).click()
+  await box.fill('GenBank[ti] AND 2013[dp] AND Nucleic Acids Res[ta]')
   const paper = p.locator('.group', { hasText: 'PubMed' }).locator('.result', { hasText: /GenBank/ }).first()
   await expect(paper).toBeVisible({ timeout: 45_000 })
-  await paper.getByRole('button', { name: /^Show the abstract/ }).click()
-  await expect(paper.locator('.abstract')).toContainText(/GenBank/, { timeout: 30_000 })
+  await paper.locator('.title').click()
+  await expect(p.locator('#details-abstract')).toContainText(/GenBank/, { timeout: 30_000 })
+  await page.keyboard.press('Escape')
+  await expect(p.getByRole('dialog')).toBeHidden()
   await paper.getByRole('button', { name: /^Save to your library/ }).click()
   await expect(paper.getByRole('button', { name: /^Save to your library/ })).toHaveText('Saved', { timeout: 45_000 })
   await expect(p.getByText('Saved to Handheld echo')).toBeVisible()
@@ -311,7 +322,7 @@ test('the Cite tab browses: libraries, a team library, collections, Unfiled; cit
   expect(fs[2].result).toMatch(/GenBank/)
   // The panel now opens on the document's own works.
   await tabButton(ed, 'Insert citation')
-  await p.getByLabel('Search your library and PubMed').fill('')
+  await p.locator('#search').fill('')
   await expect(places.getByRole('button', { name: /In this document\s*2/ })).toBeVisible({ timeout: 30_000 })
   await shot(page, info, 'references-office-bibliography-from-collection')
 })

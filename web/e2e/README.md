@@ -73,7 +73,11 @@ workflow: a RIS import, a collection, duplicates, the Copilot saving a
 paper into the collection, and in Office the Citations tab (browsing,
 PubMed with its abstract and Save to, one and several citations, an
 edit, APA and Vancouver, the saved bibliography one field over a
-paragraph per work with the style's hanging indent). It has its own config (web/golive.config.ts), so the
+paragraph per work with the style's hanging indent; the search box's
+options menu and a work's details card). web/golive/references-touch.spec.ts
+walks the same panel by touch: on an iPad's screen (desktop project) and
+on an iPhone from the phone editor's menu, with text fields at 16px and
+buttons 40px tall. It has its own config (web/golive.config.ts), so the
 everyday suite never runs it, and it runs on the test machine, never on the
 server:
 

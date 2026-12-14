@@ -3,6 +3,7 @@ package references
 import (
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -65,7 +66,12 @@ func derive(it csl.Item, tags, notes []string) derived {
 		people = append(people, n.String())
 	}
 	d.WA = it.Title + " " + it.TitleShort
+	// The year is with the people (B), so a search of titles, creators and
+	// years (Zotero's quick search; ListQuery.Fields) is one weight filter.
 	d.WB = strings.Join(people, " ") + " " + it.DOI + " " + it.PMID + " " + it.PMCID + " " + strings.Join(d.ISBN, " ")
+	if d.Year != nil {
+		d.WB += " " + strconv.Itoa(int(*d.Year))
+	}
 	d.WC = strings.Join([]string{it.ContainerTitle, it.ContainerTitleShort, it.Publisher, it.PublisherPlace, it.Abstract, strings.Join(tags, " ")}, " ")
 	d.WD = strings.Join(notes, " ")
 	return d

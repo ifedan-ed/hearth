@@ -87,6 +87,10 @@ type ListQuery struct {
 	// Words searches the records (title, authors, journal, abstract,
 	// tags, notes, identifiers), PubMed-style words or "quoted phrases".
 	Words string
+	// Quick looks for the words in titles, creators and years only
+	// (Zotero's "Title, Creator, Year"), not journals, abstracts, tags or
+	// notes.
+	Quick bool
 }
 
 // URI is the item URI written into documents for a record of library uid
@@ -111,22 +115,22 @@ func (s *Service) List(ctx context.Context, g Grant, lq ListQuery) ([]Row, error
 		if words == "" {
 			rows, err = s.q.RefList(ctx, store.RefListParams{LibraryID: g.Library, Trash: true})
 		} else {
-			rows, err = convertRows(s.q.RefListSearch(ctx, store.RefListSearchParams{LibraryID: g.Library, Trash: true, Query: words}))
+			rows, err = convertRows(s.q.RefListSearch(ctx, store.RefListSearchParams{LibraryID: g.Library, Trash: true, Query: words, Quick: lq.Quick}))
 		}
 	case len(lq.Collections) > 0 && len(colls) == 0:
 		rows = nil // collections of another library, or gone: nothing
 	case colls != nil && words == "":
 		rows, err = convertRows(s.q.RefListIn(ctx, store.RefListInParams{LibraryID: g.Library, Collections: colls}))
 	case colls != nil:
-		rows, err = convertRows(s.q.RefListSearchIn(ctx, store.RefListSearchInParams{LibraryID: g.Library, Collections: colls, Query: words}))
+		rows, err = convertRows(s.q.RefListSearchIn(ctx, store.RefListSearchInParams{LibraryID: g.Library, Collections: colls, Query: words, Quick: lq.Quick}))
 	case lq.Unfiled && words == "":
 		rows, err = convertRows(s.q.RefListUnfiled(ctx, g.Library))
 	case lq.Unfiled:
-		rows, err = convertRows(s.q.RefListSearchUnfiled(ctx, store.RefListSearchUnfiledParams{LibraryID: g.Library, Query: words}))
+		rows, err = convertRows(s.q.RefListSearchUnfiled(ctx, store.RefListSearchUnfiledParams{LibraryID: g.Library, Query: words, Quick: lq.Quick}))
 	case words == "":
 		rows, err = s.q.RefList(ctx, store.RefListParams{LibraryID: g.Library})
 	default:
-		rows, err = convertRows(s.q.RefListSearch(ctx, store.RefListSearchParams{LibraryID: g.Library, Query: words}))
+		rows, err = convertRows(s.q.RefListSearch(ctx, store.RefListSearchParams{LibraryID: g.Library, Query: words, Quick: lq.Quick}))
 	}
 	if err != nil {
 		return nil, err

@@ -52879,6 +52879,8 @@ export interface operations {
                 trash?: boolean;
                 /** @description Words, "phrases", a DOI or a PMID */
                 q?: string;
+                /** @description Look for the words in titles, creators and years only */
+                quick?: boolean;
             };
             header?: never;
             path: {
@@ -53320,6 +53322,8 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                /** @description Look for the words in titles, creators and years only */
+                quick?: boolean;
                 limit?: number;
                 /** @description The next page: the answer's next, as it was */
                 cursor?: string;

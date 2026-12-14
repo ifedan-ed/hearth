@@ -3,6 +3,7 @@ package references
 import (
 	"context"
 	"strconv"
+	"strings"
 
 	"hearth/internal/csl"
 	"hearth/internal/db/store"
@@ -15,7 +16,8 @@ import (
 // or the same folded title (12 characters or more) with the same year and
 // first author, unless the two carry different DOIs or different PMIDs
 // (two papers with one title: a reply, a corrected version). Imports skip
-// on these only.
+// on these only, and on an identifier only when the titles agree too
+// (sameTitle): a wrong DOI or PMID in a file never files another paper.
 //
 // Possible: the same long title (30 or more) and first author with years
 // one apart (online first and print), or the same long title and year
@@ -122,15 +124,19 @@ func (s *Service) dupIndexOf(ctx context.Context, lib int64) (*dupIndex, error) 
 
 func (x *dupIndex) add(id int64, k dupKeys) {
 	x.keys[id] = k
-	if k.DOI != "" {
-		x.byDOI[k.DOI] = id
+	// The first record with an identifier keeps it: a later one with the
+	// same DOI and another title (added because sameTitle refused it) must
+	// not take the DOI from the paper it really names.
+	first := func(m map[string]int64, key string) {
+		if _, ok := m[key]; key != "" && !ok {
+			m[key] = id
+		}
 	}
-	if k.PMID != "" {
-		x.byPMID[k.PMID] = id
-	}
+	first(x.byDOI, k.DOI)
+	first(x.byPMID, k.PMID)
 	if k.Book {
 		for _, n := range k.ISBN {
-			x.byISBN[n] = id
+			first(x.byISBN, n)
 		}
 	}
 	if t := k.titleSig(); t != "" {
@@ -139,29 +145,90 @@ func (x *dupIndex) add(id int64, k dupKeys) {
 }
 
 // find is the id of a record k certainly duplicates and why ("doi",
-// "pmid", "isbn", "title"), or 0.
-func (x *dupIndex) find(k dupKeys) (int64, string) {
-	if id := x.byDOI[k.DOI]; k.DOI != "" && id != 0 {
-		return id, "doi"
+// "pmid", "isbn", "title"), or 0. An identifier counts only when the two
+// titles agree (sameTitle): a reference file with a wrong DOI or PMID
+// would otherwise have its record dropped and a different paper filed in
+// its place. clash is then the record whose identifier it carries (0:
+// none), so the caller can say why it was added as a record of its own.
+func (x *dupIndex) find(k dupKeys) (id int64, why string, clash int64) {
+	byID := func(m map[string]int64, key string) int64 {
+		if key == "" {
+			return 0
+		}
+		got := m[key]
+		if got != 0 && !sameTitle(k.Title, x.keys[got].Title) {
+			if clash == 0 {
+				clash = got
+			}
+			return 0
+		}
+		return got
 	}
-	if id := x.byPMID[k.PMID]; k.PMID != "" && id != 0 {
-		return id, "pmid"
+	if id := byID(x.byDOI, k.DOI); id != 0 {
+		return id, "doi", 0
+	}
+	if id := byID(x.byPMID, k.PMID); id != 0 {
+		return id, "pmid", 0
 	}
 	if k.Book {
 		for _, n := range k.ISBN {
-			if id := x.byISBN[n]; id != 0 {
-				return id, "isbn"
+			if id := byID(x.byISBN, n); id != 0 {
+				return id, "isbn", 0
 			}
 		}
 	}
 	if sig := k.titleSig(); sig != "" {
 		for _, id := range x.byTitle[sig] {
 			if !differ(k, x.keys[id]) {
-				return id, "title"
+				return id, "title", 0
 			}
 		}
 	}
-	return 0, ""
+	return 0, "", clash
+}
+
+// sameTitle says two folded titles can be one paper's: either is unknown
+// or too short to judge, one starts with the other (a subtitle left
+// out), or most of their letter pairs are shared (a spelling, a word
+// order, "The" left out). Fragile X and handheld echocardiography share
+// almost none; a translated title ("[Evaluation of ...]" against the
+// French) shares few too, and is then added as a copy, which Duplicates
+// shows: a copy is easy to merge, a wrong paper filed silently is not.
+func sameTitle(a, b string) bool {
+	if len(a) < minTitleKey || len(b) < minTitleKey || strings.HasPrefix(a, b) || strings.HasPrefix(b, a) {
+		return true
+	}
+	return dice(a, b) >= minTitleDice
+}
+
+// minTitleDice is the share of letter pairs two titles of one paper
+// have at least (Dice's coefficient on folded titles).
+const minTitleDice = 0.5
+
+// dice is Dice's coefficient of the two strings' letter pairs: twice the
+// pairs they share over the pairs they have.
+func dice(a, b string) float64 {
+	pairs := func(s string) map[string]int {
+		m := map[string]int{}
+		r := []rune(s)
+		for i := 0; i+1 < len(r); i++ {
+			m[string(r[i:i+2])]++
+		}
+		return m
+	}
+	pa, pb := pairs(a), pairs(b)
+	shared, total := 0, 0
+	for p, n := range pa {
+		shared += min(n, pb[p])
+		total += n
+	}
+	for _, n := range pb {
+		total += n
+	}
+	if total == 0 {
+		return 0
+	}
+	return 2 * float64(shared) / float64(total)
 }
 
 // DuplicateGroup is a set of records of one library that are the same
@@ -264,9 +331,13 @@ func (s *Service) Duplicates(ctx context.Context, g Grant, dq DuplicateQuery) ([
 	}
 	n := len(rows)
 	firstDOI, firstPMID, firstISBN := make(map[string]int32, n), make(map[string]int32, n), map[string]int32{}
+	// An identifier joins two records only when their titles agree, as
+	// in imports (sameTitle): a wrong DOI on one is no reason to merge.
 	link := func(first map[string]int32, why, key string, i int32) {
 		if j, ok := first[key]; ok {
-			joined(j, i, why)
+			if sameTitle(keys[j].Title, keys[i].Title) {
+				joined(j, i, why)
+			}
 			return
 		}
 		first[key] = i

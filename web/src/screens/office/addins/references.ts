@@ -1,11 +1,13 @@
 // References' requests (the Citations tab, hearth-references): the
 // person's libraries and their collections, a page of a library's records
-// (all, unfiled, a collection's, or those matching words), search across
-// every library and PubMed with PubMed's abstracts, save papers into a
-// library or collection, resolve records, and format
+// (all, unfiled, a collection's, or those matching words in every field or
+// in titles, creators and years only), search across every library and
+// PubMed with PubMed's abstracts, a record's details, save papers into a
+// library or collection, file a record in a collection, resolve records,
+// and format
 // citations with citeproc, which is loaded only when a citation is first
 // formatted.
-import { rapi, type Row } from '../../references/rapi'
+import { nameText, rapi, yearOf, type Row } from '../../references/rapi'
 import { str, unknownOp, type Handler } from './handler'
 
 /** personalLibrary is the person's own library, where papers found in
@@ -50,17 +52,35 @@ async function page(args: Record<string, unknown>) {
   const collection = Number(args.collection) || 0
   const unfiled = args.unfiled === true
   const q = str(args.q).trim()
+  const quick = args.quick === true
   const offset = Math.max(0, Number(args.offset) || 0)
   const limit = Math.min(maxPage, Math.max(1, Number(args.limit) || 50))
-  const key = JSON.stringify([lib, collection, unfiled, q])
+  const key = JSON.stringify([lib, collection, unfiled, q, quick])
   if (offset === 0 || lastList?.key !== key) {
-    const rows = await rapi.items(lib, collection ? { collections: [collection], deep: true, q } : { unfiled, q })
+    const rows = await rapi.items(lib, collection ? { collections: [collection], deep: true, q, quick } : { unfiled, q, quick })
     lastList = { key, rows }
   }
   const rows = lastList.rows
   return {
     total: rows.length,
     items: rows.slice(offset, offset + limit).map((r) => ({ id: r.id, title: r.title, authors: r.authors, year: r.year ?? 0, container: r.container ?? '', doi: r.doi ?? '', pmid: r.pmid ?? '' })),
+  }
+}
+
+/** details is what the panel's details card shows of a record: the
+ * whole title, every author, the journal and its volume, the
+ * identifiers, the abstract, and where it is filed. */
+async function details(id: number) {
+  const r = await rapi.item(id)
+  const c = r.csl
+  const names = c.author?.length ? c.author : c.editor ?? []
+  return {
+    id: r.id, library: r.library, collections: r.collections,
+    title: c.title ?? '',
+    authors: names.map(nameText).filter(Boolean),
+    journal: c['container-title'] ?? '', volume: c.volume ?? '', issue: c.issue ?? '', pages: c.page ?? '',
+    year: yearOf(c),
+    doi: c.DOI ?? '', pmid: c.PMID ?? '', abstract: c.abstract ?? '',
   }
 }
 
@@ -74,7 +94,17 @@ export const handle: Handler = async (op, args) => {
     case 'items':
       return page(args)
     case 'search':
-      return rapi.search(str(args.q), 20)
+      return rapi.search(str(args.q), 20, args.quick === true)
+    case 'record':
+      return details(Number(args.id))
+    case 'file': {
+      // A record of the library filed in one of its collections (Save to
+      // collection on the details card); the API checks the right to edit.
+      const lib = Number(args.library), coll = Number(args.collection), id = Number(args.id)
+      if (!(lib > 0 && coll > 0 && id > 0)) throw new Error('No collection was named.')
+      await rapi.batch(lib, { ids: [id], addTo: coll })
+      return { ok: true }
+    }
     case 'pubmed':
       return rapi.pubmed({ q: str(args.q), limit: 15 })
     case 'addPubMed': {

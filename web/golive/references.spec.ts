@@ -6,9 +6,10 @@
 // 1. References: a RIS file imported, a collection made, a paper filed in
 //    it, a duplicate found.
 // 2. The Copilot saves a PubMed paper into the collection, on Confirm.
-// 3. Office, the Citations tab: the libraries and collections browsed; a
-//    PubMed search with an abstract opened and a paper saved into the
-//    collection; one citation from the collection, then three works in
+// 3. Office, the Citations tab: the libraries and collections browsed;
+//    the search box's label and options menu (where, which fields); a
+//    work's details card; a PubMed search with its abstract in the card
+//    and a paper saved into the collection; one citation from the collection, then three works in
 //    one citation; a citation edited (a work added, one taken out); the
 //    bibliography; APA, then Vancouver again; the saved .docx checked
 //    (the bibliography one field over a paragraph per work, with the
@@ -201,19 +202,58 @@ test('Office: browse, PubMed with its abstract and Save to, one and several cita
   await expect(rowOf('Alpha')).toBeVisible({ timeout: 30_000 })
   await shot(page, info, '3-collection')
 
-  // PubMed: an abstract, Save into the collection.
-  await p.getByLabel('Search your library and PubMed').fill('GenBank[ti] AND 2013[dp] AND Nucleic Acids Res[ta]')
+  // The search box says what it searches; its menu searches every
+  // library, in every field, and PubMed or not.
+  const box = p.locator('#search')
+  await expect(box).toHaveAttribute('placeholder', `Search ${collName}`)
+  await box.fill(`by Bravo`)
+  await expect(p.locator('.group', { hasText: 'In your library' }).locator('.result', { hasText: 'by Bravo' })).toBeVisible({ timeout: 30_000 })
+  await p.getByRole('button', { name: 'Search options' }).click()
+  await shot(page, info, '3-search-menu')
+  await p.getByRole('menuitemradio', { name: 'All libraries' }).click()
+  await expect(box).toHaveAttribute('placeholder', 'Search all libraries')
+  await p.getByRole('button', { name: 'Search options' }).click()
+  await p.getByRole('menuitemradio', { name: 'Title, Creator, Year' }).click()
+  // Title, Creator, Year finds a work by its first author and year; the
+  // journal's name (J Test) only in All Fields.
+  await box.fill(`Alpha${run} 2011`)
+  await expect(p.locator('.group', { hasText: 'In your library' }).locator('.result', { hasText: 'by Alpha' })).toBeVisible({ timeout: 30_000 })
+  await box.fill(`"J Test" Bravo${run}`)
+  await expect(p.locator('.group', { hasText: 'In your library' }).getByText('No matches')).toBeVisible({ timeout: 30_000 })
+  await p.getByRole('button', { name: 'Search options' }).click()
+  await p.getByRole('menuitemradio', { name: 'All Fields' }).click()
+  await expect(p.locator('.group', { hasText: 'In your library' }).locator('.result', { hasText: 'by Bravo' })).toBeVisible({ timeout: 30_000 })
+  await shot(page, info, '3-search-all-fields')
+  // A work's details: every author, the journal, the abstract; Esc
+  // closes the card and leaves the panel open.
+  await p.locator('.group', { hasText: 'In your library' }).locator('.result', { hasText: 'by Bravo' }).getByRole('button', { name: /by Bravo/ }).click()
+  const card = p.getByRole('dialog')
+  await expect(card.locator('#details-authors')).toContainText(`Bravo${run}`, { timeout: 30_000 })
+  await expect(card.locator('#details-where')).toContainText('J Test')
+  await shot(page, info, '3-details-record')
+  await page.keyboard.press('Escape')
+  await expect(card).toBeHidden()
+  await expect(box).toBeVisible()
+
+  // PubMed: the details card with the abstract, Save into the collection.
+  await box.fill('')
+  await places.getByRole('button', { name: new RegExp('^' + collName) }).click()
+  await box.fill('GenBank[ti] AND 2013[dp] AND Nucleic Acids Res[ta]')
   const paper = p.locator('.group', { hasText: 'PubMed' }).locator('.result', { hasText: /GenBank/ }).first()
   await expect(paper).toBeVisible({ timeout: 60_000 })
-  await paper.getByRole('button', { name: /^Show the abstract/ }).click()
-  await expect(paper.locator('.abstract')).toContainText(/GenBank/, { timeout: 30_000 })
+  await paper.locator('.title').click()
+  await expect(card.locator('#details-abstract')).toContainText(/GenBank/, { timeout: 30_000 })
+  await expect(card.getByRole('link', { name: /^PMID / })).toHaveAttribute('href', /pubmed\.ncbi\.nlm\.nih\.gov/)
   await shot(page, info, '3-abstract')
+  // A press outside the card closes it.
+  await p.locator('#details-scrim').click({ position: { x: 5, y: 5 } })
+  await expect(card).toBeHidden()
   await expect(p.getByLabel('Save PubMed papers to')).toHaveValue(/\d+/)
   await paper.getByRole('button', { name: /^Save to your library/ }).click()
   await expect(p.getByText(`Saved to ${collName}`)).toBeVisible({ timeout: 60_000 })
   await shot(page, info, '3-pubmed-saved')
   expect(((await s.call('GET', `/references/libraries/${lib}/items?collections=${coll}`)).items as { title: string }[]).some((r) => /GenBank/.test(r.title))).toBe(true)
-  await p.getByLabel('Search your library and PubMed').fill('')
+  await box.fill('')
 
   // One citation, then three works in one.
   await rowOf('Alpha').getByRole('button', { name: /^Insert/ }).click()

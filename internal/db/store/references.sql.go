@@ -1084,12 +1084,15 @@ SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pm
 FROM ref_items i
 WHERE (i.search @@ websearch_to_tsquery('english', $1::text)
        OR i.doi = lower($1::text) OR i.pmid = $1::text)
-  AND i.library_id = $2 AND (i.deleted_at IS NOT NULL) = $3::boolean
+  AND (NOT $2::boolean OR ts_filter(i.search, '{a,b}') @@ websearch_to_tsquery('english', $1::text)
+       OR i.doi = lower($1::text) OR i.pmid = $1::text)
+  AND i.library_id = $3 AND (i.deleted_at IS NOT NULL) = $4::boolean
 ORDER BY i.created_at DESC, i.id DESC
 `
 
 type RefListSearchParams struct {
 	Query     string
+	Quick     bool
 	LibraryID int64
 	Trash     bool
 }
@@ -1110,9 +1113,17 @@ type RefListSearchRow struct {
 	HasNote   bool
 }
 
-// The records matching words, a DOI or a PMID.
+// The records matching words, a DOI or a PMID. quick: the words only in
+// titles (weight A) and people and years (B), Zotero's "Title, Creator,
+// Year"; the index answers the whole vector first, the filter then reads
+// only those rows. The statements after this one take quick the same way.
 func (q *Queries) RefListSearch(ctx context.Context, arg RefListSearchParams) ([]RefListSearchRow, error) {
-	rows, err := q.db.Query(ctx, refListSearch, arg.Query, arg.LibraryID, arg.Trash)
+	rows, err := q.db.Query(ctx, refListSearch,
+		arg.Query,
+		arg.Quick,
+		arg.LibraryID,
+		arg.Trash,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1153,13 +1164,16 @@ FROM ref_items i
 WHERE i.id IN (SELECT ic.item_id FROM ref_item_collections ic WHERE ic.collection_id = ANY($1::bigint[]))
   AND (i.search @@ websearch_to_tsquery('english', $2::text)
        OR i.doi = lower($2::text) OR i.pmid = $2::text)
-  AND i.library_id = $3 AND i.deleted_at IS NULL
+  AND (NOT $3::boolean OR ts_filter(i.search, '{a,b}') @@ websearch_to_tsquery('english', $2::text)
+       OR i.doi = lower($2::text) OR i.pmid = $2::text)
+  AND i.library_id = $4 AND i.deleted_at IS NULL
 ORDER BY i.created_at DESC, i.id DESC
 `
 
 type RefListSearchInParams struct {
 	Collections []int64
 	Query       string
+	Quick       bool
 	LibraryID   int64
 }
 
@@ -1181,7 +1195,12 @@ type RefListSearchInRow struct {
 
 // The records of any of the collections matching words, a DOI or a PMID.
 func (q *Queries) RefListSearchIn(ctx context.Context, arg RefListSearchInParams) ([]RefListSearchInRow, error) {
-	rows, err := q.db.Query(ctx, refListSearchIn, arg.Collections, arg.Query, arg.LibraryID)
+	rows, err := q.db.Query(ctx, refListSearchIn,
+		arg.Collections,
+		arg.Query,
+		arg.Quick,
+		arg.LibraryID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1221,13 +1240,16 @@ SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pm
 FROM ref_items i
 WHERE (i.search @@ websearch_to_tsquery('english', $1::text)
        OR i.doi = lower($1::text) OR i.pmid = $1::text)
-  AND i.library_id = $2 AND i.deleted_at IS NULL
+  AND (NOT $2::boolean OR ts_filter(i.search, '{a,b}') @@ websearch_to_tsquery('english', $1::text)
+       OR i.doi = lower($1::text) OR i.pmid = $1::text)
+  AND i.library_id = $3 AND i.deleted_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM ref_item_collections ic WHERE ic.item_id = i.id)
 ORDER BY i.created_at DESC, i.id DESC
 `
 
 type RefListSearchUnfiledParams struct {
 	Query     string
+	Quick     bool
 	LibraryID int64
 }
 
@@ -1249,7 +1271,7 @@ type RefListSearchUnfiledRow struct {
 
 // The records in no collection matching words, a DOI or a PMID.
 func (q *Queries) RefListSearchUnfiled(ctx context.Context, arg RefListSearchUnfiledParams) ([]RefListSearchUnfiledRow, error) {
-	rows, err := q.db.Query(ctx, refListSearchUnfiled, arg.Query, arg.LibraryID)
+	rows, err := q.db.Query(ctx, refListSearchUnfiled, arg.Query, arg.Quick, arg.LibraryID)
 	if err != nil {
 		return nil, err
 	}
@@ -1717,13 +1739,16 @@ FROM ref_items i JOIN ref_libraries l ON l.id = i.library_id
 WHERE i.library_id = ANY($2::bigint[]) AND i.deleted_at IS NULL
   AND (i.search @@ websearch_to_tsquery('english', $1::text)
        OR i.doi = lower($1::text) OR i.pmid = $1::text)
+  AND (NOT $3::boolean OR ts_filter(i.search, '{a,b}') @@ websearch_to_tsquery('english', $1::text)
+       OR i.doi = lower($1::text) OR i.pmid = $1::text)
 ORDER BY rank DESC, i.year DESC NULLS LAST, i.id DESC
-LIMIT $4::int OFFSET $3::int
+LIMIT $5::int OFFSET $4::int
 `
 
 type RefSearchParams struct {
 	Query     string
 	Libraries []int64
+	Quick     bool
 	Off       int32
 	Max       int32
 }
@@ -1750,6 +1775,7 @@ func (q *Queries) RefSearch(ctx context.Context, arg RefSearchParams) ([]RefSear
 	rows, err := q.db.Query(ctx, refSearch,
 		arg.Query,
 		arg.Libraries,
+		arg.Quick,
 		arg.Off,
 		arg.Max,
 	)

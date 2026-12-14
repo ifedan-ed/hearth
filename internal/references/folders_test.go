@@ -33,6 +33,22 @@ func TestISBNs(t *testing.T) {
 	}
 }
 
+func TestSameTitle(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"Screening for Rheumatic Heart Disease", "Screening for rheumatic heart disease: evaluation of a focused cardiac ultrasound approach", true},
+		{"The performance of tests of publication bias", "Performance of tests of publication bias", true},
+		{"Handheld echocardiographic screening for rheumatic heart disease by non-experts", "Fragile X full mutation expansions are inhibited by one or more AGG interruptions", false},
+		{"Short", "Something else entirely", true},
+	} {
+		if got := sameTitle(foldKey(c.a), foldKey(c.b)); got != c.want {
+			t.Errorf("sameTitle(%q, %q) = %v (dice %.2f)", c.a, c.b, got, dice(foldKey(c.a), foldKey(c.b)))
+		}
+	}
+}
+
 func TestTitleMarkup(t *testing.T) {
 	a := derive(csl.Item{Title: "<i>Staphylococcus aureus</i> bacteraemia in children"}, nil, nil)
 	b := derive(csl.Item{Title: "Staphylococcus aureus bacteraemia in children."}, nil, nil)
@@ -54,20 +70,36 @@ func TestDuplicateRules(t *testing.T) {
 	x.add(1, k(long, 2021, "okello", "10.1/a", ""))
 	x.add(2, dupKeys{ISBN: []string{"9780198526636"}, Book: true})
 	x.add(3, dupKeys{ISBN: []string{"9781444334203"}, Book: false}) // a chapter
-	if id, why := x.find(k(long, 2021, "okello", "", "")); id != 1 || why != "title" {
+	if id, why, _ := x.find(k(long, 2021, "okello", "", "")); id != 1 || why != "title" {
 		t.Fatalf("title: %d %s", id, why)
 	}
-	if id, _ := x.find(k(long, 2021, "okello", "10.1/b", "")); id != 0 {
+	if id, _, _ := x.find(k(long, 2021, "okello", "10.1/b", "")); id != 0 {
 		t.Fatal("a title matched across different DOIs")
 	}
-	if id, why := x.find(dupKeys{ISBN: []string{"9780198526636"}, Book: true}); id != 2 || why != "isbn" {
+	if id, why, _ := x.find(dupKeys{ISBN: []string{"9780198526636"}, Book: true}); id != 2 || why != "isbn" {
 		t.Fatalf("isbn: %d %s", id, why)
 	}
-	if id, _ := x.find(dupKeys{ISBN: []string{"9781444334203"}, Book: true}); id != 0 {
+	if id, _, _ := x.find(dupKeys{ISBN: []string{"9781444334203"}, Book: true}); id != 0 {
 		t.Fatal("a book matched a chapter's ISBN")
 	}
-	if id, _ := x.find(dupKeys{ISBN: []string{"9780198526636"}}); id != 0 {
+	if id, _, _ := x.find(dupKeys{ISBN: []string{"9780198526636"}}); id != 0 {
 		t.Fatal("a chapter matched its book")
+	}
+	// An identifier names a paper only with a title that agrees: a file's
+	// wrong DOI never files the library's other paper in its place.
+	if id, why, _ := x.find(k("Echocardiographic screening for rheumatic heart disease in school children.", 2021, "okello", "10.1/a", "")); id != 1 || why != "doi" {
+		t.Fatalf("doi with the same title: %d %s", id, why)
+	}
+	if id, why, _ := x.find(k("Echocardiographic screening for rheumatic heart disease", 2021, "okello", "10.1/a", "")); id != 1 || why != "doi" {
+		t.Fatalf("doi with the subtitle left out: %d %s", id, why)
+	}
+	fx := k("Fragile X full mutation expansions are inhibited by one or more AGG interruptions in premutation carriers", 2015, "nolin", "10.1/a", "")
+	if id, _, clash := x.find(fx); id != 0 || clash != 1 {
+		t.Fatalf("a wrong DOI matched another paper: id %d clash %d", id, clash)
+	}
+	x.add(-1, fx)
+	if id, why, _ := x.find(k(long, 2021, "okello", "10.1/a", "")); id != 1 || why != "doi" {
+		t.Fatalf("the paper added with a wrong DOI took it from the right one: %d %s", id, why)
 	}
 	// Possible: a year apart, or no authors on one side; never short.
 	if !possibly(k(long, 2021, "okello", "", ""), k(long, 2022, "okello", "", "")) {
@@ -357,6 +389,17 @@ func TestImportIntoCollection(t *testing.T) {
 	if rows, _ := f.s.List(ctx, g, ListQuery{Collections: []int64{f.ch1}}); !slices.Equal(ids(rows), []int64{have.ID, res.IDs[0]}) {
 		t.Fatalf("in Chapter 1: %v", ids(rows))
 	}
+	// A record whose DOI is another paper's (a wrong DOI in the file) is
+	// added as its own record, named in the problems; the library's paper
+	// is not filed in its place.
+	wrong := "TY  - JOUR\nTI  - Handheld echocardiographic screening for rheumatic heart disease by non-experts\nDO  - 10.1/rhd\nER  - \n"
+	w, err := f.s.ImportFile(ctx, f.dan, g, "wrong.ris", []byte(wrong), ImportOptions{Collection: f.notes})
+	if err != nil || w.Added != 1 || w.Duplicates != 0 || len(w.Problems) != 1 || !strings.Contains(w.Problems[0], "another paper's") {
+		t.Fatalf("a wrong DOI: %+v %v", w, err)
+	}
+	if rows, _ := f.s.List(ctx, g, ListQuery{Collections: []int64{f.notes}}); slices.Contains(ids(rows), have.ID) {
+		t.Fatal("the paper the wrong DOI names was filed in the collection")
+	}
 	// As copies: everything goes in, to merge later.
 	cp, err := f.s.ImportFile(ctx, f.dan, g, "refs.ris", []byte(ris), ImportOptions{Collection: f.grant, Copies: true})
 	if err != nil || cp.Added != 3 || cp.Duplicates != 0 {
@@ -428,5 +471,43 @@ func TestPubMedSpellingOnlyWhenFew(t *testing.T) {
 	// A later page never asks.
 	if _, err := w.s.PubMed(ctx, w.dan, ncbi.Query{Terms: "rheumatik hart", Offset: 20}); err != nil || spelled() != 1 {
 		t.Fatalf("a later page asked for a spelling: %v", err)
+	}
+}
+
+// TestQuickSearch: Title, Creator, Year finds words in titles, people
+// and years, not in journals or abstracts; every field finds both.
+func TestQuickSearch(t *testing.T) {
+	f := newFolderWorld(t)
+	ctx := context.Background()
+	g := f.personal
+	byTitle := f.add(t, csl.Item{Type: "article-journal", Title: "Handheld echocardiography in schools", Issued: &csl.Date{DateParts: [][]any{{2024}}},
+		Author: []csl.Name{{Family: "Okello", Given: "Emmy"}}}, f.grant)
+	byJournal := f.add(t, csl.Item{Type: "article-journal", Title: "Screening by nurses", ContainerTitle: "Echocardiography",
+		Abstract: "Handheld devices", Issued: &csl.Date{DateParts: [][]any{{2015}}}, Author: []csl.Name{{Family: "Nolin", Given: "Sarah"}}}, f.grant)
+	for _, c := range []struct {
+		words string
+		quick bool
+		want  []int64
+	}{
+		{"echocardiography", true, []int64{byTitle.ID}},
+		{"echocardiography", false, []int64{byTitle.ID, byJournal.ID}},
+		{"nolin 2015", true, []int64{byJournal.ID}},
+		{"okello 2015", true, nil},
+	} {
+		rows, err := f.s.List(ctx, g, ListQuery{Collections: []int64{f.grant}, Words: c.words, Quick: c.quick})
+		if err != nil || !slices.Equal(ids(rows), c.want) {
+			t.Errorf("%q quick %v: %v %v, want %v", c.words, c.quick, ids(rows), err, c.want)
+		}
+		found, _, _, err := f.s.SearchPage(ctx, f.dan, c.words, c.quick, 10, 0)
+		var got []int64
+		for _, x := range found {
+			got = append(got, x.ID)
+		}
+		slices.Sort(got)
+		want := slices.Clone(c.want)
+		slices.Sort(want)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("search %q quick %v: %v %v, want %v", c.words, c.quick, got, err, want)
+		}
 	}
 }

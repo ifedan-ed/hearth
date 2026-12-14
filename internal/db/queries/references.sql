@@ -168,12 +168,17 @@ WHERE i.library_id = sqlc.arg(library_id) AND i.deleted_at IS NULL
 ORDER BY i.created_at DESC, i.id DESC;
 
 -- name: RefListSearch :many
--- The records matching words, a DOI or a PMID.
+-- The records matching words, a DOI or a PMID. quick: the words only in
+-- titles (weight A) and people and years (B), Zotero's "Title, Creator,
+-- Year"; the index answers the whole vector first, the filter then reads
+-- only those rows. The statements after this one take quick the same way.
 SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pmid, i.tags, i.created_at,
        EXISTS (SELECT 1 FROM ref_files f WHERE f.item_id = i.id)::boolean AS has_file,
        EXISTS (SELECT 1 FROM ref_notes n WHERE n.item_id = i.id)::boolean AS has_note
 FROM ref_items i
 WHERE (i.search @@ websearch_to_tsquery('english', sqlc.arg(query)::text)
+       OR i.doi = lower(sqlc.arg(query)::text) OR i.pmid = sqlc.arg(query)::text)
+  AND (NOT sqlc.arg(quick)::boolean OR ts_filter(i.search, '{a,b}') @@ websearch_to_tsquery('english', sqlc.arg(query)::text)
        OR i.doi = lower(sqlc.arg(query)::text) OR i.pmid = sqlc.arg(query)::text)
   AND i.library_id = sqlc.arg(library_id) AND (i.deleted_at IS NOT NULL) = sqlc.arg(trash)::boolean
 ORDER BY i.created_at DESC, i.id DESC;
@@ -187,6 +192,8 @@ FROM ref_items i
 WHERE i.id IN (SELECT ic.item_id FROM ref_item_collections ic WHERE ic.collection_id = ANY(sqlc.arg(collections)::bigint[]))
   AND (i.search @@ websearch_to_tsquery('english', sqlc.arg(query)::text)
        OR i.doi = lower(sqlc.arg(query)::text) OR i.pmid = sqlc.arg(query)::text)
+  AND (NOT sqlc.arg(quick)::boolean OR ts_filter(i.search, '{a,b}') @@ websearch_to_tsquery('english', sqlc.arg(query)::text)
+       OR i.doi = lower(sqlc.arg(query)::text) OR i.pmid = sqlc.arg(query)::text)
   AND i.library_id = sqlc.arg(library_id) AND i.deleted_at IS NULL
 ORDER BY i.created_at DESC, i.id DESC;
 
@@ -197,6 +204,8 @@ SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pm
        EXISTS (SELECT 1 FROM ref_notes n WHERE n.item_id = i.id)::boolean AS has_note
 FROM ref_items i
 WHERE (i.search @@ websearch_to_tsquery('english', sqlc.arg(query)::text)
+       OR i.doi = lower(sqlc.arg(query)::text) OR i.pmid = sqlc.arg(query)::text)
+  AND (NOT sqlc.arg(quick)::boolean OR ts_filter(i.search, '{a,b}') @@ websearch_to_tsquery('english', sqlc.arg(query)::text)
        OR i.doi = lower(sqlc.arg(query)::text) OR i.pmid = sqlc.arg(query)::text)
   AND i.library_id = sqlc.arg(library_id) AND i.deleted_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM ref_item_collections ic WHERE ic.item_id = i.id)
@@ -219,6 +228,8 @@ SELECT i.id, i.library_id, l.uid, i.key, i.csl, i.title, i.authors, i.year, i.co
 FROM ref_items i JOIN ref_libraries l ON l.id = i.library_id
 WHERE i.library_id = ANY(sqlc.arg(libraries)::bigint[]) AND i.deleted_at IS NULL
   AND (i.search @@ websearch_to_tsquery('english', sqlc.arg(query)::text)
+       OR i.doi = lower(sqlc.arg(query)::text) OR i.pmid = sqlc.arg(query)::text)
+  AND (NOT sqlc.arg(quick)::boolean OR ts_filter(i.search, '{a,b}') @@ websearch_to_tsquery('english', sqlc.arg(query)::text)
        OR i.doi = lower(sqlc.arg(query)::text) OR i.pmid = sqlc.arg(query)::text)
 ORDER BY rank DESC, i.year DESC NULLS LAST, i.id DESC
 LIMIT sqlc.arg(max)::int OFFSET sqlc.arg(off)::int;

@@ -51,14 +51,15 @@ func (s *Service) readable(ctx context.Context, a Actor) ([]int64, error) {
 // best first (the header's search and the editor's): the first page of
 // SearchPage.
 func (s *Service) Search(ctx context.Context, a Actor, words string, limit int) ([]Found, error) {
-	out, _, _, err := s.SearchPage(ctx, a, words, limit, 0)
+	out, _, _, err := s.SearchPage(ctx, a, words, false, limit, 0)
 	return out, err
 }
 
 // SearchPage is one page of a search from place at in its order (the
 // libraries the person reads narrow the statement itself), where the next
-// page starts and whether there is one.
-func (s *Service) SearchPage(ctx context.Context, a Actor, words string, limit, at int) ([]Found, int, bool, error) {
+// page starts and whether there is one. quick looks for the words in
+// titles, creators and years only (ListQuery.Quick).
+func (s *Service) SearchPage(ctx context.Context, a Actor, words string, quick bool, limit, at int) ([]Found, int, bool, error) {
 	words = strings.TrimSpace(words)
 	if words == "" {
 		return []Found{}, 0, false, nil
@@ -68,7 +69,7 @@ func (s *Service) SearchPage(ctx context.Context, a Actor, words string, limit, 
 		return nil, 0, false, err
 	}
 	rows, next, more, err := searchpage.Page(at, limit, func(off, n int) ([]store.RefSearchRow, error) {
-		return s.q.RefSearch(ctx, store.RefSearchParams{Libraries: libs, Query: words, Off: int32(off), Max: int32(n)})
+		return s.q.RefSearch(ctx, store.RefSearchParams{Libraries: libs, Query: words, Quick: quick, Off: int32(off), Max: int32(n)})
 	}, nil)
 	if err != nil {
 		return nil, 0, false, err

@@ -85,6 +85,11 @@ matched (the same DOI, PMID, ISBN, or title, year and author) and a link
 to the reference in your library. References that could not be read are
 listed under not added.
 
+A DOI, PMID or ISBN counts as a match only when the titles agree too. A
+reference whose DOI or PMID is another paper's in your library (a wrong
+identifier in the file) is added as a reference of its own and named in
+the list, so the other paper is never put in its place.
+
 ## Searching PubMed
 
 1. Click Search PubMed.
@@ -174,10 +179,24 @@ BibLaTeX, CSL JSON, EndNote XML or Zotero RDF.
 In a Word document in Office, the Citations tab inserts citations from
 your libraries and PubMed, and adds the bibliography; see
 [Office](office.md). Insert citation shows your libraries, your teams'
-and their collections: pick a collection to see its references, or
-search it, every library or PubMed. Save keeps a PubMed paper in the
-collection you are in (or in My library), and Abstract shows its
-summary. In a Typst document, use Cite.
+and their collections: pick a collection to see its references.
+
+- The search box says what it searches: the collection you picked
+  ("Search Handheld echo SR") or all libraries. The button beside it
+  chooses where to search, which fields (Title, Creator, Year, or All
+  Fields) and whether PubMed is searched too. Results from your
+  libraries come first, then PubMed's.
+- Click a reference's title, or ⓘ, to see its details: the whole title,
+  every author, the journal, the DOI and PMID as links, and the
+  abstract. From there you can insert it, add it to a citation of
+  several works, or save it to a collection. Press Esc or click outside
+  to close it.
+- Save keeps a PubMed paper in the place chosen under PubMed (at first,
+  the collection you are in, or My library).
+- On a phone, open Citations from the editor's menu (the settings
+  button).
+
+In a Typst document, use Cite.
 
 ## Using References with Zotero
 

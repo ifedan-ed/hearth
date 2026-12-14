@@ -67,6 +67,7 @@ type refListIn struct {
 	Unfiled     bool   `query:"unfiled" doc:"Only the records in no collection"`
 	Trash       bool   `query:"trash" doc:"The library's trash instead"`
 	Q           string `query:"q" maxLength:"500" doc:"Words, \"phrases\", a DOI or a PMID"`
+	Quick       bool   `query:"quick" doc:"Look for the words in titles, creators and years only"`
 }
 type refListOut struct {
 	Body struct {
@@ -208,6 +209,7 @@ type refLinkIn struct {
 type refLinkOut struct{ Body references.LinkedFile }
 type refSearchIn struct {
 	Q      string `query:"q" maxLength:"500"`
+	Quick  bool   `query:"quick" doc:"Look for the words in titles, creators and years only"`
 	Limit  int    `query:"limit" minimum:"1" maximum:"100" default:"20"`
 	Cursor string `query:"cursor" maxLength:"200" doc:"The next page: the answer's next, as it was"`
 }
@@ -267,7 +269,7 @@ func (s *Server) registerReferences() {
 			if err != nil {
 				return nil, err
 			}
-			list, next, more, err := s.refs.SearchPage(ctx, actor(ctx), in.Q, in.Limit, at)
+			list, next, more, err := s.refs.SearchPage(ctx, actor(ctx), in.Q, in.Quick, in.Limit, at)
 			out := &refSearchOut{}
 			out.Body.Items, out.Body.Next = list, searchpage.Next(next, more)
 			return out, err
@@ -327,7 +329,7 @@ func (s *Server) registerReferences() {
 		})
 	register(s, reg("references-items", http.MethodGet, "/references/libraries/{library}/items", "A library's records as its list shows them (or a collection's, the trash's, or those matching words)"), RefRead,
 		func(ctx context.Context, in *refListIn) (*refListOut, error) {
-			lq := references.ListQuery{Collections: parseIDs(in.Collections), Deep: in.Deep, Unfiled: in.Unfiled, Trash: in.Trash, Words: in.Q}
+			lq := references.ListQuery{Collections: parseIDs(in.Collections), Deep: in.Deep, Unfiled: in.Unfiled, Trash: in.Trash, Words: in.Q, Quick: in.Quick}
 			if in.Collection > 0 {
 				lq.Collections = append(lq.Collections, in.Collection)
 			}

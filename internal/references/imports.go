@@ -141,9 +141,13 @@ func (s *Service) ImportFile(ctx context.Context, a Actor, g Grant, name string,
 		}
 		k := keysOf(e.Item)
 		if !opt.Copies {
-			if id, why := idx.find(k); id != 0 {
+			id, why, clash := idx.find(k)
+			if id != 0 {
 				placed = append(placed, placement{e: e, row: -1, id: id, why: why})
 				continue
+			}
+			if clash != 0 {
+				out.problem(fmt.Sprintf("record %d (%s): its DOI or PMID is another paper's in the library; added as a record of its own", i+1, quotedTitle(e.Item.Title)))
 			}
 			idx.add(-int64(len(rows))-1, k) // a later copy in the same file is a duplicate too
 		}
@@ -239,6 +243,15 @@ func (s *Service) ImportFile(ctx context.Context, a Actor, g Grant, name string,
 		}
 	}
 	return out, nil
+}
+
+// quotedTitle is a title as a problem line names it: quoted, at most 80
+// characters.
+func quotedTitle(t string) string {
+	if r := []rune(strings.TrimSpace(t)); len(r) > 80 {
+		t = string(r[:79]) + "…"
+	}
+	return "\u201c" + strings.TrimSpace(t) + "\u201d"
 }
 
 // placement is where a record of an import ends up: a new row (row, its
@@ -439,7 +452,7 @@ func (s *Service) addRecords(ctx context.Context, a Actor, g Grant, recs []NewRe
 			continue
 		}
 		k := keysOf(r.CSL)
-		if id, why := idx.find(k); id != 0 {
+		if id, why, _ := idx.find(k); id != 0 {
 			dups = append(dups, placement{e: bibfmt.Entry{Item: r.CSL}, row: -1, id: id, why: why})
 			continue
 		}
@@ -505,7 +518,7 @@ func (s *Service) AddFromPubMed(ctx context.Context, a Actor, g Grant, pmids []s
 	for _, r := range got {
 		nr := fromPubMed(r)
 		k := keysOf(nr.CSL)
-		if id, _ := idx.find(k); id != 0 {
+		if id, _, _ := idx.find(k); id != 0 {
 			// Negative: the same paper twice in this request.
 			if id > 0 {
 				out = append(out, AddedPaper{PMID: r.PMID, ID: id, Exists: true})

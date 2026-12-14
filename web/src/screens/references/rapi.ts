@@ -35,13 +35,16 @@ export type PubMedQuery = { q: string; from?: number; to?: number; types?: strin
 export const rapi = {
   libraries: async () => (await api<{ libraries: Library[] }>('GET', '/references/libraries')).libraries,
   view: (lib: number) => api<LibraryView>('GET', L(lib)),
-  items: async (lib: number, opt: ListScope & { q?: string } = {}) => {
+  /** items is a library's rows; quick looks for q in titles, creators and
+   * years only (Zotero's "Title, Creator, Year"). */
+  items: async (lib: number, opt: ListScope & { q?: string; quick?: boolean } = {}) => {
     const p = new URLSearchParams()
     if (opt.collections?.length) p.set('collections', opt.collections.join(','))
     if (opt.deep) p.set('deep', 'true')
     if (opt.unfiled) p.set('unfiled', 'true')
     if (opt.trash) p.set('trash', 'true')
     if (opt.q) p.set('q', opt.q)
+    if (opt.q && opt.quick) p.set('quick', 'true')
     const qs = p.toString()
     return (await api<{ items: Row[] }>('GET', `${L(lib)}/items${qs ? '?' + qs : ''}`)).items
   },
@@ -88,7 +91,8 @@ export const rapi = {
   resolve: async (ids: number[]) => (await api<{ records: Record<string, Citable> }>('POST', '/references/resolve', { ids })).records,
   /** resolveURIs reads records by the item URIs citations carry. */
   resolveURIs: async (uris: string[]) => (await api<{ records: Record<string, Citable> }>('POST', '/references/resolve', { uris })).records,
-  search: async (q: string, limit = 20) => (await api<{ items: Found[] }>('GET', `/references/search?q=${encodeURIComponent(q)}&limit=${limit}`)).items,
+  search: async (q: string, limit = 20, quick = false) =>
+    (await api<{ items: Found[] }>('GET', `/references/search?q=${encodeURIComponent(q)}&limit=${limit}${quick ? '&quick=true' : ''}`)).items,
   /** abstracts reads a page of PubMed results' abstracts, by PMID. */
   abstracts: async (pmids: string[]) => (await api<{ abstracts: Record<string, string> }>('GET', `/references/pubmed/abstracts?pmids=${pmids.join(',')}`)).abstracts,
   pubmed: (q: PubMedQuery) => {
