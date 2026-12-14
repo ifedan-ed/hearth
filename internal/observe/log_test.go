@@ -2,6 +2,7 @@ package observe
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -136,5 +137,32 @@ func TestReadFromCounted(t *testing.T) {
 	HTTP(log, mux).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/f", nil))
 	if got := lines(t, &buf); got[0]["bytes"] != float64(5000) {
 		t.Fatalf("bytes: %v", got[0])
+	}
+}
+
+// A middleware between HTTP and the mux that copies the request (as
+// NativeApps does to carry the app) still leaves the mux's pattern as the
+// route, through Pattern; without Pattern it is "unmatched".
+func TestRouteThroughCopyingMiddleware(t *testing.T) {
+	type key struct{}
+	copying := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), key{}, "app")))
+		})
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /api/v1/files/content", func(w http.ResponseWriter, r *http.Request) {})
+	for _, c := range []struct {
+		h    http.Handler
+		want string
+	}{
+		{copying(Pattern(mux)), "/api/v1/files/content"},
+		{copying(mux), "unmatched"},
+	} {
+		var buf bytes.Buffer
+		HTTP(newLogger(&buf, "info", nil), c.h).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("PUT", "/api/v1/files/content?path=x", nil))
+		if got := lines(t, &buf); len(got) != 1 || got[0]["route"] != c.want {
+			t.Fatalf("want route %q: %s", c.want, buf.String())
+		}
 	}
 }

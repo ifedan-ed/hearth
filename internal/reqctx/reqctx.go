@@ -14,8 +14,13 @@ import (
 // account it acts as (0: nobody signed it). The user is atomic because a
 // handler may record it from a goroutine of its own.
 type Info struct {
-	ID   string
-	user atomic.Int64
+	ID string
+	// Pattern is the mux's pattern that answered, recorded by the mux's
+	// own wrapper (observe.Pattern). A middleware that copies the request
+	// (WithContext) before the mux leaves the first copy without one, and
+	// the pattern is the route label of the request's line and metrics.
+	Pattern string
+	user    atomic.Int64
 }
 
 // User is the account recorded for the request, or 0.

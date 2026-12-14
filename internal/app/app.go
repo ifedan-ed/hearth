@@ -1218,7 +1218,7 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		w.WriteHeader(http.StatusNotFound)
 		fmt.Fprint(w, `{"status":404,"code":"not_found","message":"Not found"}`)
 	})
-	return api.SecurityHeaders(api.Client(observe.HTTP(a.Log, api.NativeApps(page.MarkBuild(httpapi.Prefix+"/", mux))))), nil
+	return api.SecurityHeaders(api.Client(observe.HTTP(a.Log, api.NativeApps(page.MarkBuild(httpapi.Prefix+"/", observe.Pattern(mux)))))), nil
 }
 
 // KeepAssets marks this build's web files as in use once a day and

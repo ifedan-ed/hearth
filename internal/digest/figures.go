@@ -33,13 +33,19 @@ type People struct {
 	AccountsChange *int64
 	Guests         int64
 	SignIns        int64
-	PeopleSignedIn int64
+	// PeopleSignedIn: the accounts behind SignIns that still exist;
+	// DeletedSignedIn those deleted since (a test's temporary accounts).
+	PeopleSignedIn  int64
+	DeletedSignedIn int64
 	// FailedSignIns: wrong passwords and wrong second-factor codes.
 	FailedSignIns int64
-	// LockedOut: accounts whose sign-in was held back by a wait (internal/auth/tries).
-	LockedOut    int64
-	AppPasswords int64
-	Passkeys     int64
+	// LockedOut: accounts whose sign-in was held back by a wait
+	// (internal/auth/tries); NamesLockedOut the names held back that are
+	// no account (guesses, a client's old login).
+	LockedOut      int64
+	NamesLockedOut int64
+	AppPasswords   int64
+	Passkeys       int64
 	// Devices: phones registered for the app's notifications.
 	Devices int64
 }
@@ -136,8 +142,9 @@ func (s *Service) figures(ctx context.Context, since, until time.Time) (Figures,
 	f.People.Accounts, f.People.Guests = acc.Enabled, acc.Guests
 	au, e := q.DigestAudit(ctx, store.DigestAuditParams{Since: since, Until: until})
 	w(e)
-	f.People.SignIns, f.People.PeopleSignedIn, f.People.FailedSignIns = au.Signins, au.PeopleSignedIn, au.Failed
-	f.People.LockedOut, f.People.AppPasswords, f.People.Passkeys = au.LockedOut, au.AppPasswords, au.Passkeys
+	f.People.SignIns, f.People.PeopleSignedIn, f.People.DeletedSignedIn = au.Signins, au.PeopleSignedIn, au.DeletedSignedIn
+	f.People.FailedSignIns, f.People.LockedOut, f.People.NamesLockedOut = au.Failed, au.LockedOut, au.NamesLockedOut
+	f.People.AppPasswords, f.People.Passkeys = au.AppPasswords, au.Passkeys
 	f.People.Devices, e = q.DigestDevices(ctx, store.DigestDevicesParams{Since: since, Until: until})
 	w(e)
 

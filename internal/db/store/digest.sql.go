@@ -70,13 +70,20 @@ func (q *Queries) DigestAdminsWithoutEmail(ctx context.Context) (int64, error) {
 }
 
 const digestAudit = `-- name: DigestAudit :one
-SELECT count(*) FILTER (WHERE action = 'signin.ok') AS signins,
-       count(DISTINCT actor_id) FILTER (WHERE action = 'signin.ok') AS people_signed_in,
-       count(*) FILTER (WHERE action IN ('signin.failed', 'signin.second_factor_failed')) AS failed,
-       count(DISTINCT lower(target_name)) FILTER (WHERE action = 'signin.throttled' AND target_name <> '') AS locked_out,
-       count(*) FILTER (WHERE action = 'security.app_password_created') AS app_passwords,
-       count(*) FILTER (WHERE action = 'security.passkey_added') AS passkeys
-FROM audit_log WHERE at >= $1 AND at < $2
+SELECT count(*) FILTER (WHERE a.action = 'signin.ok') AS signins,
+       count(DISTINCT a.actor_id) FILTER (WHERE a.action = 'signin.ok'
+           AND EXISTS (SELECT 1 FROM users u WHERE u.id = a.actor_id)) AS people_signed_in,
+       count(DISTINCT a.actor_id) FILTER (WHERE a.action = 'signin.ok'
+           AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = a.actor_id)) AS deleted_signed_in,
+       count(*) FILTER (WHERE a.action IN ('signin.failed', 'signin.second_factor_failed')) AS failed,
+       (SELECT count(DISTINCT u.id) FROM audit_log t JOIN users u
+            ON lower(u.username) = lower(t.target_name) OR lower(u.email) = lower(t.target_name)
+          WHERE t.action = 'signin.throttled' AND t.at >= $1 AND t.at < $2) AS locked_out,
+       count(DISTINCT lower(a.target_name)) FILTER (WHERE a.action = 'signin.throttled' AND a.target_name <> ''
+           AND NOT EXISTS (SELECT 1 FROM users u WHERE lower(u.username) = lower(a.target_name) OR lower(u.email) = lower(a.target_name))) AS names_locked_out,
+       count(*) FILTER (WHERE a.action = 'security.app_password_created') AS app_passwords,
+       count(*) FILTER (WHERE a.action = 'security.passkey_added') AS passkeys
+FROM audit_log a WHERE a.at >= $1 AND a.at < $2
 `
 
 type DigestAuditParams struct {
@@ -85,22 +92,34 @@ type DigestAuditParams struct {
 }
 
 type DigestAuditRow struct {
-	Signins        int64
-	PeopleSignedIn int64
-	Failed         int64
-	LockedOut      int64
-	AppPasswords   int64
-	Passkeys       int64
+	Signins         int64
+	PeopleSignedIn  int64
+	DeletedSignedIn int64
+	Failed          int64
+	LockedOut       int64
+	NamesLockedOut  int64
+	AppPasswords    int64
+	Passkeys        int64
 }
 
+// The week's sign-ins and the accounts behind them. People are accounts
+// that still exist; accounts deleted since (a test's temporary ones, an
+// account removed) are counted apart, so "by 75 people" on a server of
+// ten is never said again (2026-12-14: 68 of 75 were deleted). A sign-in
+// held back names what was typed: the accounts it matches (by user name
+// or address, one account however it was typed) are locked out, and the
+// names that match none (an attacker's
+// guesses, a client's old login) are counted apart.
 func (q *Queries) DigestAudit(ctx context.Context, arg DigestAuditParams) (DigestAuditRow, error) {
 	row := q.db.QueryRow(ctx, digestAudit, arg.Since, arg.Until)
 	var i DigestAuditRow
 	err := row.Scan(
 		&i.Signins,
 		&i.PeopleSignedIn,
+		&i.DeletedSignedIn,
 		&i.Failed,
 		&i.LockedOut,
+		&i.NamesLockedOut,
 		&i.AppPasswords,
 		&i.Passkeys,
 	)

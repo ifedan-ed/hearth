@@ -66,9 +66,9 @@ func sections(f Figures, notes []string, until time.Time) []Section {
 	out := []Section{
 		{Title: "People", Link: "/admin/users", LinkText: adminText, Rows: []Row{
 			{"Accounts", Num(p.Accounts) + guests(p.Guests), changeNum(p.AccountsChange)},
-			{"Sign-ins", Num(p.SignIns) + by(p.PeopleSignedIn), ""},
+			{"Sign-ins", Num(p.SignIns) + signedInBy(p.PeopleSignedIn, p.DeletedSignedIn), ""},
 			{"Failed sign-ins", Num(p.FailedSignIns), ""},
-			{"Accounts locked out", Num(p.LockedOut), ""},
+			{"Accounts locked out", Num(p.LockedOut) + otherNames(p.NamesLockedOut), ""},
 			{"New app passwords", Num(p.AppPasswords), ""},
 			{"New passkeys", Num(p.Passkeys), ""},
 			{"New phones", Num(p.Devices), ""},
@@ -140,6 +140,28 @@ func by(people int64) string {
 		return ""
 	}
 	return " by " + count(people, "person", "people")
+}
+
+// signedInBy names who signed in: people (accounts that still exist) and
+// accounts deleted since, apart, so temporary accounts never read as
+// people.
+func signedInBy(people, deleted int64) string {
+	if deleted == 0 {
+		return by(people)
+	}
+	gone := count(deleted, "account", "accounts") + " since deleted"
+	if people == 0 {
+		return " by " + gone
+	}
+	return by(people) + " and " + gone
+}
+
+// otherNames is the names held back that are no account, when any were.
+func otherNames(n int64) string {
+	if n == 0 {
+		return ""
+	}
+	return " (and " + count(n, "name that is no account", "names that are no account") + ")"
 }
 
 func guests(n int64) string {

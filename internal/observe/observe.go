@@ -83,9 +83,13 @@ var (
 
 // HTTP counts, times and logs every request the mux answers. The route
 // label is the mux's pattern ("/api/v1/teams/{id}"), never the raw path,
-// so ids do not each make a new series and no file's name is logged. Wrap
-// the mux itself: it writes the matched pattern into the request it was
-// given.
+// so ids do not each make a new series and no file's name is logged. The
+// mux writes the matched pattern into the request it was given; when a
+// middleware between this and the mux copies the request (WithContext),
+// that is another request, so wrap the mux in Pattern too, which hands
+// the pattern back through the request's Info. Without it every request
+// such a middleware copied was "unmatched" (2026-12-14: all the native
+// apps' API requests, which NativeApps copies to carry the app).
 //
 // Each request gets an id, sent back as X-Request-Id and put on every line
 // logged with its context (an error's "request failed" among them), so a
@@ -105,6 +109,9 @@ func HTTP(log *slog.Logger, mux http.Handler) http.Handler {
 		r = r.WithContext(reqctx.With(r.Context(), &sw.info))
 		mux.ServeHTTP(sw, r)
 		route := r.Pattern
+		if route == "" {
+			route = sw.info.Pattern
+		}
 		if _, p, ok := strings.Cut(route, " "); ok {
 			route = p
 		}
@@ -152,6 +159,18 @@ func HTTP(log *slog.Logger, mux http.Handler) http.Handler {
 			rec.AddAttrs(slog.Int64("user", u))
 		}
 		_ = h.Handle(context.Background(), rec)
+	})
+}
+
+// Pattern wraps the mux, under every middleware HTTP wraps, so the
+// pattern it matched reaches HTTP's route label even when a middleware
+// passed the mux a copy of the request (see HTTP).
+func Pattern(mux http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mux.ServeHTTP(w, r)
+		if i := reqctx.From(r.Context()); i != nil {
+			i.Pattern = r.Pattern
+		}
 	})
 }
 

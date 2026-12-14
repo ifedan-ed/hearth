@@ -174,6 +174,9 @@ func TestFigures(t *testing.T) {
 		{in, "signin.ok", ada, "ada"}, {in, "signin.ok", ada, "ada"}, {in, "signin.ok", bob, "bob"}, {out, "signin.ok", bob, "bob"},
 		{in, "signin.failed", nil, "ada"}, {in, "signin.second_factor_failed", nil, "bob"}, {out, "signin.failed", nil, "x"},
 		{in, "signin.throttled", nil, "Ada"}, {in, "signin.throttled", nil, "ada"}, {in, "signin.throttled", nil, "bob"}, {in, "signin.throttled", nil, ""},
+		// An account deleted since (a test's temporary one) is not a person;
+		// ada typed as her address is still ada; a guess is no account.
+		{in, "signin.ok", int64(1 << 40), "temp"}, {in, "signin.throttled", nil, "ADA@example.org"}, {in, "signin.throttled", nil, "guess@example.org"},
 		{in, "security.app_password_created", ada, "ada"}, {out, "security.app_password_created", ada, "ada"},
 		{in, "security.passkey_added", bob, "bob"},
 	} {
@@ -256,7 +259,8 @@ func TestFigures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := People{Accounts: 3, Guests: 1, SignIns: 3, PeopleSignedIn: 2, FailedSignIns: 2, LockedOut: 2, AppPasswords: 1, Passkeys: 1, Devices: 1}
+	want := People{Accounts: 3, Guests: 1, SignIns: 4, PeopleSignedIn: 2, DeletedSignedIn: 1, FailedSignIns: 2, LockedOut: 2, NamesLockedOut: 1,
+		AppPasswords: 1, Passkeys: 1, Devices: 1}
 	if f.People != want {
 		t.Errorf("people %+v, want %+v", f.People, want)
 	}
@@ -288,7 +292,8 @@ func TestFigures(t *testing.T) {
 	if strings.Contains(m.Text+m.HTML, "secret words") {
 		t.Fatal("the summary carries Copilot content")
 	}
-	for _, w := range []string{"Accounts: 3 (1 guest)", "Sign-ins: 3 by 2 people", "Storage used: 3.6 KB", "Links expiring in the next 7 days: 2",
+	for _, w := range []string{"Accounts: 3 (1 guest)", "Sign-ins: 4 by 2 people and 1 account since deleted",
+		"Accounts locked out: 2 (and 1 name that is no account)", "Storage used: 3.6 KB", "Links expiring in the next 7 days: 2",
 		"Questions asked: 2 by 1 person", "GET /slow: 95% within 2.5 s, mean 300 ms (100 requests)", "up 2 days"} {
 		if !strings.Contains(m.Text, w) {
 			t.Errorf("text lacks %q:\n%s", w, m.Text)
