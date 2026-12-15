@@ -50,6 +50,16 @@ async function person(browser: Browser, info: TestInfo, login: string) {
 // password of e2e/helpers is not these accounts').
 const client = (login: string) => api(process.env.E2E_BASE_URL!, login, PW)
 
+// named gives the two accounts the names the Talk and Files steps find
+// them by (Golive Ada and Golive Ben), whatever they were made with.
+async function named() {
+  for (const [login, name] of [[A, 'Golive Ada'], [B, 'Golive Ben']]) {
+    const c = await client(login)
+    await c.call('PATCH', '/me/profile', { displayName: name })
+    await c.dispose()
+  }
+}
+
 // upload puts a file in a person's files and returns its id.
 async function upload(login: string, path: string, data: Buffer): Promise<number> {
   const base = process.env.E2E_BASE_URL!
@@ -289,6 +299,7 @@ async function send(page: Page, info: TestInfo, text: string) {
 }
 
 test('Talk: encrypted messages both ways, a call started and ended', async ({ browser }, info) => {
+  await named()
   const a = await person(browser, info, A)
   const b = await person(browser, info, B)
   const nameA = /Golive Ada/, nameB = /Golive Ben/
@@ -373,8 +384,14 @@ test('Photos: uploaded and viewed', async ({ browser }, info) => {
   await page.locator('input[type=file]').first().setInputFiles(['sunset.png', 'photo.png', 'bg-light.jpg'].map((f) => ({
     name: `golive-${tag(info).replace(' ', '-')}-${f}`, mimeType: f.endsWith('.png') ? 'image/png' : 'image/jpeg', buffer: readFileSync(dir + f),
   })))
-  await expect(page.getByText(/uploaded/)).toBeVisible({ timeout: 60_000 })
-  await expect.poll(async () => { await page.reload(); return page.locator('.ph-tile').count() }, { timeout: 90_000, intervals: [3000] }).toBeGreaterThanOrEqual(before + 3)
+  // Photos is Files' Timeline: the three uploads are done in its Transfers panel.
+  await expect(page.getByRole('region', { name: 'Transfers' }).locator('li.done')).toHaveCount(3, { timeout: 60_000 })
+  await expect.poll(async () => {
+    // Opened again from /photos (a reload of Files keeps its own view, not the Timeline); its tiles drawn first.
+    await page.goto('/photos')
+    await page.locator('.ph-tile').first().waitFor({ timeout: 15_000 }).catch(() => {})
+    return page.locator('.ph-tile').count()
+  }, { timeout: 90_000, intervals: [3000] }).toBeGreaterThanOrEqual(before + 3)
   await expect.poll(async () => page.locator('.ph-tile img.in').count(), { timeout: 60_000 }).toBeGreaterThanOrEqual(3)
   await shot(page, info, 'photos-1-timeline')
   await page.locator('.ph-tile .ph-open').first().click()
@@ -386,6 +403,7 @@ test('Photos: uploaded and viewed', async ({ browser }, info) => {
 })
 
 test('Files: a share from A to B, versions and the trash', async ({ browser }, info) => {
+  await named()
   const folder = `Golive share ${tag(info)}`
   const c = await client(A)
   await c.call('POST', '/files/folder', { path: `/${folder}` })
