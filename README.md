@@ -4818,6 +4818,9 @@ The documentation is at https://docs.hearthsuite.cloud, in three manuals:
 
 ## Licence
 
-MIT (LICENSE). The parts that keep their own licences (onenote/ MPL-2.0,
-pdf/ MIT OR Apache-2.0, test files, fonts, citation styles and models
-from other projects) and the credits are in NOTICE.
+GNU Affero General Public License, version 3 or later (LICENSE). Run a
+changed copy as a service and the people using it are entitled to its
+source. The parts that keep their own licences (onenote/ MPL-2.0, the PDF
+engine MIT OR Apache-2.0, test files, fonts, citation styles and models
+from other projects) and the credits are in NOTICE. Copies taken before
+15 December 2026 were published under MIT and stay under it.

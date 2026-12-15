@@ -1,13 +1,24 @@
 Hearth
-Copyright (c) 2026 Hearth contributors. MIT License (LICENSE).
+Copyright (c) 2026 Hearth contributors.
+
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU Affero General Public License as published by
+the Free Software Foundation, either version 3 of the License, or (at
+your option) any later version (LICENSE). It is distributed in the hope
+that it will be useful, but WITHOUT ANY WARRANTY; without even the
+implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+Releases before 15 December 2026 were published under the MIT License
+and stay under it for those copies.
 
 Parts of this repository keep their own licences:
 
 - onenote/: MPL-2.0 (onenote/NOTICE), built over msiemens' onenote.rs
   (MPL-2.0), fetched by cargo at the revision Cargo.toml pins.
-- pdf/: MIT OR Apache-2.0, as the PDF engine it builds in (PdfCraft,
-  Copyright (c) 2026 ArtCraft Team and the PdfCraft contributors). The
-  ArtCraft name and logos are not covered by any licence here.
+- The PDF engine pdf/ builds in (Hearth's fork of PdfCraft, Copyright
+  (c) 2026 ArtCraft Team and the PdfCraft contributors) is MIT OR
+  Apache-2.0 and a separate repository; pdf/'s own programs are
+  Hearth's, under the licence above. The ArtCraft name and logos are not
+  covered by any licence here.
 - Test files from other projects, each under its source's licence and
   named beside it: internal/notes/importer/testdata/onenote/NOTICE
   (Joplin's files are AGPL-3.0-or-later, onenote.rs' MPL-2.0,
