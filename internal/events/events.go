@@ -12,6 +12,8 @@ package events
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"sync"
@@ -76,7 +78,14 @@ type Hub struct {
 	subs map[int64]map[*Sub]struct{}
 	// closed: the instance is shutting down; no new streams, open ones end.
 	closed bool
+	// resync: the mark this instance publishes after its subscription was
+	// lost, until it hears it back (empty when none is due; see Run).
+	resync string
 }
+
+// resyncType marks the message an instance sends itself to learn that its
+// subscription is back (Run); it reaches no tab.
+const resyncType = "_resync"
 
 // Sub is one tab's stream.
 type Sub struct {
@@ -109,6 +118,14 @@ func (h *Hub) Publish(ctx context.Context, users []int64, sessions []string, typ
 
 // Run subscribes and delivers until ctx ends, reconnecting after a lost
 // connection.
+//
+// Events published while the subscription is down are gone, and a stream
+// that stayed open hears no hello, so its tab or app would never read
+// again what it shows. So once the subscription is back, every stream open
+// on this instance is ended, as Shutdown ends them (but new ones are
+// taken): each client reconnects, gets its hello and reads again. "Back"
+// is known by hearing this instance's own mark on the channel (resyncUntilHeard);
+// ending the streams earlier would let them reconnect into the same gap.
 func (h *Hub) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		err := h.kv.Receive(ctx, h.kv.B().Subscribe().Channel(channel).Build(), func(m valkey.PubSubMessage) {
@@ -118,12 +135,51 @@ func (h *Hub) Run(ctx context.Context) {
 			return
 		}
 		h.log.Warn("event stream subscription lost; retrying", "err", err)
+		go h.resyncUntilHeard(ctx, h.newResync())
 		select {
 		case <-ctx.Done():
 		case <-time.After(time.Second):
 		}
 	}
 }
+
+// newResync makes the mark for this loss; an older one still being sent
+// gives up for it.
+func (h *Hub) newResync() string {
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	mark := hex.EncodeToString(b)
+	h.mu.Lock()
+	h.resync = mark
+	h.mu.Unlock()
+	return mark
+}
+
+// resyncUntilHeard publishes mark on the channel every resyncEvery until
+// deliver has heard it (the subscription is back and has ended the open
+// streams), a newer loss replaced it, or ctx ends.
+func (h *Hub) resyncUntilHeard(ctx context.Context, mark string) {
+	t := time.NewTicker(resyncEvery)
+	defer t.Stop()
+	for {
+		h.mu.Lock()
+		due := h.resync == mark
+		h.mu.Unlock()
+		if !due {
+			return
+		}
+		_ = h.Publish(ctx, nil, nil, resyncType, mark)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// resyncEvery is how often the mark is sent while the subscription is not
+// back yet.
+var resyncEvery = 200 * time.Millisecond
 
 // Subscribers counts the instances subscribed to the stream (readiness
 // check, tests).
@@ -144,6 +200,21 @@ func (h *Hub) deliver(raw string) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if env.Type == resyncType {
+		var mark string
+		if json.Unmarshal(env.Data, &mark) == nil && mark != "" && mark == h.resync {
+			// The subscription is back: every stream open here may have
+			// missed events while it was down, so each is ended and its
+			// client reconnects and reads again.
+			h.resync = ""
+			for _, set := range h.subs {
+				for s := range set {
+					h.removeLocked(s)
+				}
+			}
+		}
+		return
+	}
 	for _, uid := range env.Users {
 		for s := range h.subs[uid] {
 			if len(env.Sessions) > 0 && !contains(env.Sessions, s.sessionID) {
