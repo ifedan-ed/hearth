@@ -91,3 +91,59 @@ func TestSlowTabIsDropped(t *testing.T) {
 	}
 	h.Unsubscribe(s) // closing twice is safe
 }
+
+// A lost subscription: once it is back, the streams that were open end
+// (their clients reconnect, get their hello and read again what they
+// show), and new streams hear events as before.
+func TestStreamsEndOnceTheSubscriptionIsBack(t *testing.T) {
+	c := testenv.Valkey(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// A connection of its own: killing pubsub clients must not touch the
+	// test's other users of the shared client.
+	own, err := kv.Open(ctx, os.Getenv("TEST_VALKEY_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer own.Close()
+	h := NewHub(own, slog.Default())
+	go h.Run(ctx)
+	subscribed := func() {
+		deadline := time.Now().Add(5 * time.Second)
+		for n, _ := h.Subscribers(ctx); n < 1; n, _ = h.Subscribers(ctx) {
+			if time.Now().After(deadline) {
+				t.Fatal("never subscribed")
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	subscribed()
+	tab := h.Subscribe(1, "s1")
+	// The subscription's connection drops (Valkey restarted, a network blip).
+	if err := c.Do(ctx, c.B().Arbitrary("CLIENT", "KILL").Args("TYPE", "pubsub").Build()).Error(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case _, open := <-tab.C:
+		if open {
+			t.Fatal("an event came instead of the end")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the stream open across the loss never ended")
+	}
+	// A stream opened after hears events again.
+	subscribed()
+	again := h.Subscribe(1, "s1")
+	defer h.Unsubscribe(again)
+	if err := h.Publish(ctx, []int64{1}, nil, Notification, map[string]int{"id": 6}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case ev := <-again.C:
+		if ev.Type != Notification {
+			t.Fatalf("got %+v", ev)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no event after the subscription came back")
+	}
+}

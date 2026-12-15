@@ -107,20 +107,71 @@ func (h *Hub) Publish(ctx context.Context, users []int64, sessions []string, typ
 	return h.kv.Do(ctx, h.kv.B().Publish().Channel(channel).Message(string(msg)).Build()).Error()
 }
 
-// Run subscribes and delivers until ctx ends, reconnecting after a lost
-// connection.
+// Run subscribes and delivers until ctx ends, subscribing again after a
+// lost connection.
+//
+// Events published while the subscription is down are gone, and a stream
+// that stayed open hears no hello, so its tab or app would never read
+// again what it shows. So once a subscription that follows a lost one is
+// confirmed by Valkey, every stream open on this instance is ended, as
+// Shutdown ends them (but new ones are taken): each client reconnects,
+// gets its hello and reads again. Ending them before the confirmation
+// would let them reconnect into the same gap.
+//
+// The subscription has a connection of its own (subscribe), not Receive:
+// the client's Receive subscribes again by itself after a broken
+// connection, so a loss there was never seen here.
 func (h *Hub) Run(ctx context.Context) {
+	again := false
 	for ctx.Err() == nil {
-		err := h.kv.Receive(ctx, h.kv.B().Subscribe().Channel(channel).Build(), func(m valkey.PubSubMessage) {
-			h.deliver(m.Message)
-		})
+		err := h.subscribe(ctx, again)
 		if ctx.Err() != nil {
 			return
 		}
 		h.log.Warn("event stream subscription lost; retrying", "err", err)
+		again = true
 		select {
 		case <-ctx.Done():
 		case <-time.After(time.Second):
+		}
+	}
+}
+
+// subscribe holds one subscription on a connection of its own until the
+// connection breaks (its error) or ctx ends. With again set (an earlier
+// subscription was lost), Valkey's confirmation ends the open streams.
+func (h *Hub) subscribe(ctx context.Context, again bool) error {
+	d, _ := h.kv.Dedicate()
+	// Closed, never handed back: a connection left subscribed is no use
+	// to anyone else.
+	defer d.Close()
+	lost := d.SetPubSubHooks(valkey.PubSubHooks{
+		OnMessage: func(m valkey.PubSubMessage) { h.deliver(m.Message) },
+		OnSubscription: func(s valkey.PubSubSubscription) {
+			if again && s.Kind == "subscribe" && s.Channel == channel {
+				h.endStreams()
+			}
+		},
+	})
+	if err := d.Do(ctx, d.B().Subscribe().Channel(channel).Build()).Error(); err != nil {
+		return err
+	}
+	select {
+	case err := <-lost:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// endStreams ends every stream open on this instance; their clients
+// reconnect (to this instance or another) and read again.
+func (h *Hub) endStreams() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, set := range h.subs {
+		for s := range set {
+			h.removeLocked(s)
 		}
 	}
 }
@@ -194,13 +245,9 @@ func (h *Hub) Subscribe(userID int64, sessionID string) *Sub {
 // that stays. Events published meanwhile reach them there.
 func (h *Hub) Shutdown() {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	h.closed = true
-	for _, set := range h.subs {
-		for s := range set {
-			h.removeLocked(s)
-		}
-	}
+	h.mu.Unlock()
+	h.endStreams()
 }
 
 // Unsubscribe closes a tab's stream.
