@@ -425,8 +425,14 @@ type Literature struct {
 	// limit from 3 to 10 requests a second. Empty: no key.
 	APIKey string
 	// CROSSREF_MAILTO: the contact address for Crossref's polite pool
-	// (faster, more reliable DOI lookups). Empty: the public pool.
+	// (faster, more reliable DOI lookups), also sent to the other
+	// services in the User-Agent. Empty: the public pool.
 	CrossrefMailto string
+	// OPENALEX_API_KEY_FILE: a file holding an OpenAlex API key, with
+	// which References looks a DOI up by title for records that have
+	// none. Empty: no title lookups (OpenAlex's keyless allowance is a
+	// few requests a day per address).
+	OpenAlexKey string
 }
 
 // Notes are Notes' settings (internal/notes).
@@ -1049,6 +1055,9 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 		CrossrefMailto: r.str("CROSSREF_MAILTO", "")}
 	if r.str("NCBI_API_KEY_FILE", "") != "" {
 		c.Literature.APIKey = r.secretFile("NCBI_API_KEY_FILE")
+	}
+	if r.str("OPENALEX_API_KEY_FILE", "") != "" {
+		c.Literature.OpenAlexKey = r.secretFile("OPENALEX_API_KEY_FILE")
 	}
 	for _, e := range []struct{ key, v string }{{"NCBI_EMAIL", c.Literature.Email}, {"CROSSREF_MAILTO", c.Literature.CrossrefMailto}} {
 		if e.v != "" && !strings.Contains(e.v, "@") {

@@ -20,13 +20,15 @@ var (
 const refInsertItem = `-- name: RefInsertItem :batchone
 
 INSERT INTO ref_items (library_id, key, csl, extra, tags, type, title, authors, year, container,
-    doi, pmid, pmcid, isbn, title_key, first_author, search, created_by)
+    doi, pmid, pmcid, isbn, title_key, first_author, search, created_by,
+    check_state, check_source, check_fill, check_after, checked_at)
 VALUES ($1, $2, $3, $4, $5, $6,
     $7, $8, $9, $10, $11, $12,
     $13, $14::text[], $15, $16,
     setweight(to_tsvector('english', $17::text), 'A') || setweight(to_tsvector('english', $18::text), 'B') ||
     setweight(to_tsvector('english', $19::text), 'C') || setweight(to_tsvector('english', $20::text), 'D'),
-    $21)
+    $21, $22, $23, $24::boolean, $25,
+    CASE WHEN $22::text = 'pending' THEN NULL ELSE now() END)
 RETURNING id, created_at, updated_at
 `
 
@@ -58,6 +60,10 @@ type RefInsertItemParams struct {
 	WC          string
 	WD          string
 	CreatedBy   *int64
+	CheckState  string
+	CheckSource string
+	CheckFill   bool
+	CheckAfter  *time.Time
 }
 
 type RefInsertItemRow struct {
@@ -69,6 +75,8 @@ type RefInsertItemRow struct {
 // Records -------------------------------------------------------------
 // Sent in batches: an import of 10,000 records is one round trip per
 // batch, not per record.
+// The check columns say how the record was checked at its source as it
+// came in (references/check.go); checked_at is set when it was.
 func (q *Queries) RefInsertItem(ctx context.Context, arg []RefInsertItemParams) *RefInsertItemBatchResults {
 	batch := &pgx.Batch{}
 	for _, a := range arg {
@@ -94,6 +102,10 @@ func (q *Queries) RefInsertItem(ctx context.Context, arg []RefInsertItemParams) 
 			a.WC,
 			a.WD,
 			a.CreatedBy,
+			a.CheckState,
+			a.CheckSource,
+			a.CheckFill,
+			a.CheckAfter,
 		}
 		batch.Queue(refInsertItem, vals...)
 	}

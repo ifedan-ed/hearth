@@ -1,0 +1,123 @@
+{
+ "meta": {
+  "count": 15
+ },
+ "results": [
+  {
+   "id": "https://openalex.org/W3111255098",
+   "doi": "https://doi.org/10.1056/nejmoa2034577",
+   "title": "Safety and Efficacy of the BNT162b2 mRNA Covid-19 Vaccine",
+   "publication_year": 2020,
+   "type": "article",
+   "authorships": [
+    {
+     "author_position": "first",
+     "author": {
+      "display_name": "Fernando P. Polack"
+     },
+     "raw_author_name": "Fernando P. Polack"
+    },
+    {
+     "author_position": "middle",
+     "author": {
+      "display_name": "Stephen James Thomas"
+     },
+     "raw_author_name": "Stephen J. Thomas"
+    },
+    {
+     "author_position": "middle",
+     "author": {
+      "display_name": "Nicholas R.E. Kitchin"
+     },
+     "raw_author_name": "Nicholas Kitchin"
+    }
+   ]
+  },
+  {
+   "id": "https://openalex.org/W3129580280",
+   "doi": "https://doi.org/10.1056/nejmc2036242",
+   "title": "Safety and Efficacy of the BNT162b2 mRNA Covid-19 Vaccine",
+   "publication_year": 2021,
+   "type": "letter",
+   "authorships": [
+    {
+     "author_position": "first",
+     "author": {
+      "display_name": "Danuta M. Skowronski"
+     },
+     "raw_author_name": "Danuta M Skowronski"
+    },
+    {
+     "author_position": "last",
+     "author": {
+      "display_name": "Gaston De Serres"
+     },
+     "raw_author_name": "Gaston De Serres"
+    }
+   ]
+  },
+  {
+   "id": "https://openalex.org/W3200157219",
+   "doi": "https://doi.org/10.1056/nejmoa2110345",
+   "title": "Safety and Efficacy of the BNT162b2 mRNA Covid-19 Vaccine through 6 Months",
+   "publication_year": 2021,
+   "type": "article",
+   "authorships": [
+    {
+     "author_position": "first",
+     "author": {
+      "display_name": "Stephen James Thomas"
+     },
+     "raw_author_name": "Stephen J. Thomas"
+    },
+    {
+     "author_position": "middle",
+     "author": {
+      "display_name": "Edson D. Moreira Jr."
+     },
+     "raw_author_name": "Edson D. Moreira Jr."
+    },
+    {
+     "author_position": "middle",
+     "author": {
+      "display_name": "Nicholas R.E. Kitchin"
+     },
+     "raw_author_name": "Nicholas Kitchin"
+    }
+   ]
+  },
+  {
+   "id": "https://openalex.org/W7241390315",
+   "doi": null,
+   "title": "Safety and Efficacy of the BNT162b2 mRNA Covid-19 Vaccine",
+   "publication_year": 2020,
+   "type": "article",
+   "authorships": [
+    {
+     "author_position": "first",
+     "author": {
+      "display_name": "Ismail Balik"
+     },
+     "raw_author_name": "Bal\u0131k, \u0130smail"
+    }
+   ]
+  },
+  {
+   "id": "https://openalex.org/W4242530205",
+   "doi": "https://doi.org/10.3410/f.739182803.793581035",
+   "title": "Faculty Opinions recommendation of Safety and Efficacy of the BNT162b2 mRNA Covid-19 Vaccine.",
+   "publication_year": 2020,
+   "type": "peer-review",
+   "authorships": [
+    {
+     "author_position": "first",
+     "author": {
+      "display_name": "Gavin C. K. W. Koh"
+     },
+     "raw_author_name": "Gavin Koh"
+    }
+   ]
+  }
+ ],
+ "group_by": []
+}

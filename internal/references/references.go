@@ -3,8 +3,9 @@
 // team, collections for projects, records stored as CSL-JSON with their
 // identifiers, tags and Markdown notes, PDFs linked from Files, search
 // over all of it, imports and exports in the usual formats, and PubMed
-// through internal/ncbi. Citations in Office documents, Notes and Spaces
-// are made from it.
+// through internal/ncbi. Every record is checked at its source as it is
+// added (check.go). Citations in Office documents, Notes and Spaces are
+// made from it.
 //
 // Access: a person's own library is theirs alone; a team's library is
 // shared with the team, with the team's roles (Authorize, access.go).
@@ -56,9 +57,12 @@ type Service struct {
 	pool  *pgxpool.Pool
 	q     *store.Queries
 	files *files.Service
-	// lit reaches PubMed, PMC and Crossref; nil when Hearth was started
-	// without it (no PubMed search, no lookups by identifier).
+	// lit reaches PubMed, PMC, the DOI registries, Open Library and
+	// OpenAlex; nil when Hearth was started without it (no PubMed search,
+	// no lookups by identifier, no checks).
 	lit *ncbi.Service
+	// arxiv looks arXiv numbers up; nil, like lit, turns checks off.
+	arxiv Arxiv
 	// box seals people's own NCBI keys.
 	box *secretbox.Box
 	// origin is Hearth's address, for the item URIs written into
@@ -67,9 +71,9 @@ type Service struct {
 	now    func() time.Time
 }
 
-// New makes the Service. lit may be nil (see Service.lit).
-func New(pool *pgxpool.Pool, fs *files.Service, lit *ncbi.Service, box *secretbox.Box, origin string) *Service {
-	return &Service{pool: pool, q: store.New(pool), files: fs, lit: lit, box: box, origin: origin, now: time.Now}
+// New makes the Service. lit and arxiv may be nil (see Service.lit).
+func New(pool *pgxpool.Pool, fs *files.Service, lit *ncbi.Service, arxiv Arxiv, box *secretbox.Box, origin string) *Service {
+	return &Service{pool: pool, q: store.New(pool), files: fs, lit: lit, arxiv: arxiv, box: box, origin: origin, now: time.Now}
 }
 
 // ErrNoLiterature: PubMed and DOI lookups are not set up on this server.

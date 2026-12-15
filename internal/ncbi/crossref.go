@@ -35,10 +35,14 @@ func (c *Client) DOI(ctx context.Context, doi string) (csl.Item, error) {
 }
 
 // CrossrefCSL reads Crossref's CSL answer, keeping CSL's own variables.
-func CrossrefCSL(body []byte) (csl.Item, error) {
+func CrossrefCSL(body []byte) (csl.Item, error) { return registryCSL("Crossref", body) }
+
+// registryCSL reads a DOI registry's CSL answer (Crossref's or
+// DataCite's), keeping CSL's own variables.
+func registryCSL(service string, body []byte) (csl.Item, error) {
 	var all map[string]json.RawMessage
 	if err := json.Unmarshal(body, &all); err != nil {
-		return csl.Item{}, &Error{Service: "Crossref", Message: "the answer could not be read"}
+		return csl.Item{}, &Error{Service: service, Message: "the answer could not be read"}
 	}
 	for k := range all {
 		if !csl.IsVariable(k) {
@@ -61,7 +65,7 @@ func CrossrefCSL(body []byte) (csl.Item, error) {
 	b, _ := json.Marshal(all)
 	var it csl.Item
 	if err := json.Unmarshal(b, &it); err != nil {
-		return csl.Item{}, &Error{Service: "Crossref", Message: "the answer could not be read"}
+		return csl.Item{}, &Error{Service: service, Message: "the answer could not be read"}
 	}
 	it.DOI = NormalizeDOI(it.DOI)
 	it.ID = "doi:" + it.DOI
@@ -73,8 +77,19 @@ func CrossrefCSL(body []byte) (csl.Item, error) {
 }
 
 // cleanName drops what Crossref adds to a name that CSL does not have
-// (sequence, affiliation are already gone by type; ORCID stays out).
+// (sequence, affiliation are already gone by type; ORCID stays out), and
+// splits a person DataCite sends as one literal "Family, Given" into its
+// parts, so the first author's family name is known (an organisation
+// with a comma in its name has more words before or after it, and stays
+// whole).
 func cleanName(n csl.Name) csl.Name {
 	n.Family, n.Given = strings.TrimSpace(n.Family), strings.TrimSpace(n.Given)
+	if n.Family == "" && n.Given == "" && strings.Count(n.Literal, ",") == 1 {
+		fam, giv, _ := strings.Cut(n.Literal, ",")
+		fam, giv = strings.TrimSpace(fam), strings.TrimSpace(giv)
+		if fam != "" && giv != "" && len(strings.Fields(fam)) <= 3 && len(strings.Fields(giv)) <= 3 {
+			return csl.Name{Family: fam, Given: giv}
+		}
+	}
 	return n
 }

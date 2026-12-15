@@ -1,9 +1,12 @@
 // Package ncbi is Hearth's one client for the literature services it
 // reads: NCBI's E-utilities for PubMed (esearch, esummary, efetch) and
 // PMC's open full text (efetch on db=pmc, JATS), PMC's ID converter
-// (PMID, PMCID and DOI into one another), and Crossref for looking a DOI
-// up. References (internal/references) and the Copilot's literature tools
-// both use it; neither talks to these services any other way.
+// (PMID, PMCID and DOI into one another), Crossref and DataCite for
+// looking a DOI up (datacite.go), Open Library for an ISBN
+// (openlibrary.go) and OpenAlex for finding a paper's DOI by its title
+// (openalex.go). References (internal/references) and the Copilot's
+// literature tools both use it; neither talks to these services any
+// other way.
 //
 // What NCBI asks of a client, done here once:
 //   - tool and email on every request, and an API key when there is one
@@ -25,7 +28,14 @@
 //     answer), with a few retries, then a clear error.
 //
 // Crossref's polite pool wants a mailto address (CROSSREF_MAILTO) and
-// asks for at most 10 requests a second; it has its own limiter.
+// asks for at most 10 requests a second; it has its own limiter. The
+// address also goes in the User-Agent of every request, which is what
+// Open Library asks of a client. DataCite (3,000 requests in five
+// minutes), OpenAlex (10 a second) and Open Library (one a second) have
+// their own limiters too. OpenAlex is asked only with the deployment's
+// key (OPENALEX_API_KEY_FILE): without one its free allowance is a
+// handful of requests a day shared by everyone at the server's address,
+// so title lookups are off rather than failing at random.
 //
 // Answers are cached (Config.Cache): searches for ten minutes, records and
 // full texts for a week, ID conversions for a month; PubMed records change
@@ -55,9 +65,12 @@ import (
 
 // The services' public addresses.
 const (
-	EutilsURL   = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
-	IDConvURL   = "https://pmc.ncbi.nlm.nih.gov/tools/idconv/api/v1/articles/"
-	CrossrefURL = "https://api.crossref.org"
+	EutilsURL      = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
+	IDConvURL      = "https://pmc.ncbi.nlm.nih.gov/tools/idconv/api/v1/articles/"
+	CrossrefURL    = "https://api.crossref.org"
+	DataCiteURL    = "https://api.datacite.org"
+	OpenAlexURL    = "https://api.openalex.org"
+	OpenLibraryURL = "https://openlibrary.org"
 )
 
 // Errors callers can act on. Every other failure is an *Error naming the
@@ -75,11 +88,14 @@ var (
 	ErrPersonalKey = errors.New("NCBI refused your API key; replace or remove it in Settings, References")
 	// ErrKeyRefused: CheckKey's answer for a key NCBI does not accept.
 	ErrKeyRefused = errors.New("NCBI does not accept this API key")
+	// ErrNoTitleLookups: OpenAlex has no key on this server
+	// (OPENALEX_API_KEY_FILE), so papers are not looked up by title.
+	ErrNoTitleLookups = errors.New("title lookups are not set up on this server")
 )
 
 // Error is a failure the service reported (or a malformed answer).
 type Error struct {
-	Service string // "PubMed", "PMC", "ID converter", "Crossref"
+	Service string // "PubMed", "PMC", "ID converter", "Crossref", "DataCite", "OpenAlex", "Open Library"
 	Status  int    // HTTP status, 0 when the answer could not be read
 	Message string
 }
@@ -119,12 +135,19 @@ type Config struct {
 	// CrossrefMailto puts DOI lookups in Crossref's polite pool
 	// (CROSSREF_MAILTO). Empty: the public pool, which is slower.
 	CrossrefMailto string
+	// OpenAlexKey lets papers be looked up by title at OpenAlex
+	// (OPENALEX_API_KEY_FILE). Empty: no title lookups
+	// (ErrNoTitleLookups).
+	OpenAlexKey string
 
-	// NCBILimiter and CrossrefLimiter pace requests; nil: a limiter in
-	// this process at the service's rate (fine for one instance; Hearth
-	// passes Valkey-shared ones).
-	NCBILimiter     Limiter
-	CrossrefLimiter Limiter
+	// The limiters pace requests to each service; nil: a limiter in this
+	// process at the service's rate (fine for one instance; Hearth passes
+	// Valkey-shared ones).
+	NCBILimiter        Limiter
+	CrossrefLimiter    Limiter
+	DataCiteLimiter    Limiter
+	OpenAlexLimiter    Limiter
+	OpenLibraryLimiter Limiter
 	// Cache keeps answers; nil: nothing is cached.
 	Cache Cache
 	// Keys finds a person's own NCBI key; nil: people have none.
@@ -134,7 +157,7 @@ type Config struct {
 	PersonalLimiter func(key string) Limiter
 
 	// The services' addresses; empty: the public ones above. Tests only.
-	EutilsURL, IDConvURL, CrossrefURL string
+	EutilsURL, IDConvURL, CrossrefURL, DataCiteURL, OpenAlexURL, OpenLibraryURL string
 	// AllowPrivate lets tests reach a local server.
 	AllowPrivate bool
 	// HTTP replaces the client entirely (tests); nil: Hearth's own, with
@@ -164,7 +187,10 @@ type Service struct {
 	http    *http.Client
 	deploy  Limiter // the deployment's key, or no key
 	crLimit Limiter
-	cache   Cache
+	// dcLimit, oaLimit and olLimit pace DataCite, OpenAlex and Open
+	// Library.
+	dcLimit, oaLimit, olLimit Limiter
+	cache                     Cache
 
 	mu     sync.Mutex
 	perKey map[string]Limiter // personal keys' limiters in this process
@@ -188,8 +214,15 @@ func NCBIRate(withKey bool) int {
 	return 3
 }
 
-// CrossrefRate is the polite pool's limit, requests a second.
-const CrossrefRate = 10
+// The other services' limits, requests a second: Crossref's polite pool,
+// DataCite's 3,000 in five minutes, OpenAlex's, and the one a second Open
+// Library asks of a program.
+const (
+	CrossrefRate    = 10
+	DataCiteRate    = 10
+	OpenAlexRate    = 10
+	OpenLibraryRate = 1
+)
 
 // New makes the Service.
 func New(cfg Config) (*Service, error) {
@@ -205,7 +238,17 @@ func New(cfg Config) (*Service, error) {
 	if cfg.CrossrefURL == "" {
 		cfg.CrossrefURL = CrossrefURL
 	}
-	s := &Service{cfg: cfg, http: cfg.HTTP, deploy: cfg.NCBILimiter, crLimit: cfg.CrossrefLimiter, cache: cfg.Cache, perKey: map[string]Limiter{}}
+	if cfg.DataCiteURL == "" {
+		cfg.DataCiteURL = DataCiteURL
+	}
+	if cfg.OpenAlexURL == "" {
+		cfg.OpenAlexURL = OpenAlexURL
+	}
+	if cfg.OpenLibraryURL == "" {
+		cfg.OpenLibraryURL = OpenLibraryURL
+	}
+	s := &Service{cfg: cfg, http: cfg.HTTP, deploy: cfg.NCBILimiter, crLimit: cfg.CrossrefLimiter, cache: cfg.Cache, perKey: map[string]Limiter{},
+		dcLimit: cfg.DataCiteLimiter, oaLimit: cfg.OpenAlexLimiter, olLimit: cfg.OpenLibraryLimiter}
 	if s.http == nil {
 		t := &http.Transport{
 			DialContext:         netguard.InternetDialer(10*time.Second, cfg.AllowPrivate).DialContext,
@@ -217,8 +260,13 @@ func New(cfg Config) (*Service, error) {
 	if s.deploy == nil {
 		s.deploy = rate.NewLimiter(rate.Limit(NCBIRate(cfg.APIKey != "")), 1)
 	}
-	if s.crLimit == nil {
-		s.crLimit = rate.NewLimiter(rate.Limit(CrossrefRate), 1)
+	for _, l := range []struct {
+		to   *Limiter
+		rate int
+	}{{&s.crLimit, CrossrefRate}, {&s.dcLimit, DataCiteRate}, {&s.oaLimit, OpenAlexRate}, {&s.olLimit, OpenLibraryRate}} {
+		if *l.to == nil {
+			*l.to = rate.NewLimiter(rate.Limit(l.rate), 1)
+		}
 	}
 	return s, nil
 }
@@ -266,6 +314,10 @@ func (s *Service) CheckKey(ctx context.Context, key string) error {
 	}
 	return err
 }
+
+// TitleLookups says whether papers can be looked up by title here
+// (OpenAlex has a key).
+func (s *Service) TitleLookups() bool { return s.cfg.OpenAlexKey != "" }
 
 // HasKey says whether this person's requests carry a key (10 a second,
 // not 3), and whether it is their own.

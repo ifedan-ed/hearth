@@ -62,6 +62,10 @@ type world struct {
 	personal, teamLib         Grant
 	calls                     []string
 	box                       *secretbox.Box
+	// hook may answer a request to the stand-in services itself (true
+	// when it did): the checks' tests add DataCite, OpenAlex and a source
+	// that is down.
+	hook func(rw http.ResponseWriter, r *http.Request) bool
 }
 
 func newWorld(t *testing.T) *world {
@@ -87,6 +91,9 @@ func newWorld(t *testing.T) *world {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		w.calls = append(w.calls, r.URL.Path+"?"+r.URL.RawQuery)
+		if w.hook != nil && w.hook(rw, r) {
+			return
+		}
 		q := r.URL.Query()
 		if strings.HasPrefix(q.Get("api_key"), "bad") {
 			_, _ = rw.Write([]byte(`{"error":"API key invalid","api-key":"x","type":"invalid"}`))
@@ -127,7 +134,7 @@ func newWorld(t *testing.T) *world {
 	}))
 	t.Cleanup(srv.Close)
 	lit, err := ncbi.New(ncbi.Config{Tool: "hearth-test", APIKey: "deployment-key", EutilsURL: srv.URL + "/eutils", IDConvURL: srv.URL + "/idconv/",
-		CrossrefURL: srv.URL, AllowPrivate: true,
+		CrossrefURL: srv.URL, DataCiteURL: srv.URL, OpenAlexURL: srv.URL, OpenLibraryURL: srv.URL, OpenAlexKey: "oa-test", AllowPrivate: true,
 		Keys: ncbi.KeyFunc(func(ctx context.Context, id int64) (string, error) { return w.s.PersonalKey(ctx, id) })})
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +146,9 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	w.box = box
-	w.s = New(pool, nil, lit, box, "https://hearth.example")
+	// Checks at the sources are off here (no arXiv): check_test.go turns
+	// them on.
+	w.s = New(pool, nil, lit, nil, box, "https://hearth.example")
 	if _, err := w.s.Libraries(ctx, w.dan); err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +345,7 @@ func TestIdentifiersAndPubMed(t *testing.T) {
 
 func TestNoLiterature(t *testing.T) {
 	w := newWorld(t)
-	s := New(w.pool, nil, nil, w.box, "x")
+	s := New(w.pool, nil, nil, nil, w.box, "x")
 	if _, err := s.ImportIDs(context.Background(), w.dan, w.personal, "31194879", 0); !errors.Is(err, ErrNoLiterature) {
 		t.Fatalf("%v", err)
 	}

@@ -108,9 +108,10 @@ function ImportResult({ lib, result, into, onDone }: { lib: number; result: Impo
         </details>
       )}
       {result.files > 0 && <p>{result.files === 1 ? '1 file saved to References in Files' : `${result.files} files saved to References in Files`}</p>}
+      {result.unchecked > 0 && <p>{result.unchecked === 1 ? '1 to be checked at its source later' : `${result.unchecked.toLocaleString()} to be checked at their sources later`}</p>}
       {result.problems.length > 0 && (
         <details>
-          <summary>{result.problems.length === 1 ? '1 not added' : `${result.problems.length} not added`}</summary>
+          <summary>{result.problems.length === 1 ? '1 problem' : `${result.problems.length} problems`}</summary>
           <ul>{result.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>
         </details>
       )}

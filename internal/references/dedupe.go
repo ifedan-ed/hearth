@@ -2,8 +2,10 @@ package references
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"hearth/internal/csl"
 	"hearth/internal/db/store"
@@ -18,6 +20,12 @@ import (
 // (two papers with one title: a reply, a corrected version). Imports skip
 // on these only, and on an identifier only when the titles agree too
 // (sameTitle): a wrong DOI or PMID in a file never files another paper.
+// Where one of the two has no identifier (a thesis, a report, a chapter
+// from a reference file), a title written a little differently counts
+// too: close (closeTitle), with the same year and a first author's
+// family name spelt alike (sameSurname) (alike; Maintainer, 2026-12-15). An
+// identifier its source says names another paper (check.go, mismatch)
+// is no key at all.
 //
 // Possible: the same long title (30 or more) and first author with years
 // one apart (online first and print), or the same long title and year
@@ -54,13 +62,148 @@ func keysOf(it csl.Item) dupKeys {
 	return k
 }
 
-// keysOfRow is a stored record's keys (RefDuplicateKeys).
+// keysOfRow is a stored record's keys (RefDuplicateKeys); a record whose
+// identifier names another paper has none.
 func keysOfRow(r store.RefDuplicateKeysRow) dupKeys {
 	k := dupKeys{DOI: deref(r.Doi), PMID: deref(r.Pmid), ISBN: r.Isbn, Book: isBook(r.Type), Title: r.TitleKey, Author: r.FirstAuthor}
+	if r.CheckState == checkMismatch {
+		k.DOI, k.PMID, k.ISBN = "", "", nil
+	}
 	if r.Year != nil {
 		k.Year = int(*r.Year)
 	}
 	return k
+}
+
+// noIDs says the record has no identifier that names it (an ISBN names
+// a book only).
+func (k dupKeys) noIDs() bool { return k.DOI == "" && k.PMID == "" && !(k.Book && len(k.ISBN) > 0) }
+
+// fuzzy says the record can be matched by alike: a title long enough to
+// judge, a year and a first author.
+func (k dupKeys) fuzzy() bool { return len(k.Title) >= minTitleKey && k.Year > 0 && k.Author != "" }
+
+// alike says two records are one paper though their titles are not
+// written alike to the letter: one of them has no identifier, neither
+// identifier differs, the titles are close, the years the same and the
+// first authors' family names alike.
+func alike(a, b dupKeys) bool {
+	return nearly(&a, &b) && (a.Title == b.Title || dice(a.Title, b.Title) >= minCloseDice)
+}
+
+// nearly is alike without the titles' letter pairs, the costly part,
+// which the caller compares after (Duplicates keeps each record's pairs).
+func nearly(a, b *dupKeys) bool {
+	return (a.noIDs() || b.noIDs()) && a.fuzzy() && b.fuzzy() && a.Year == b.Year && !differ(*a, *b) &&
+		closeLength(a.Title, b.Title) && sameSurname(a.Author, b.Author)
+}
+
+// block is a bucket of records alike may match: the year and one end of
+// the first author's family name. A record is in two, by the name's first
+// letter and by its last: two names one slip apart, or one ending the
+// other, share at least one of them (two slips, one at each end, are
+// missed), so only records in the same buckets are compared (a library of 10,000 had 280 records a year to
+// compare each with, and Duplicates took seven times as long).
+type block struct {
+	year int
+	end  byte // 'a' or 'z': which end of the name
+	r    rune
+}
+
+// blocks are the two buckets of a record that fuzzy allows.
+func (k dupKeys) blocks() [2]block {
+	first, _ := utf8.DecodeRuneInString(k.Author)
+	last, _ := utf8.DecodeLastRuneInString(k.Author)
+	return [2]block{{k.Year, 'a', first}, {k.Year, 'z', last}}
+}
+
+// The bounds of a close title: the shorter at least minCloseLength of
+// the longer, and minCloseDice of their letter pairs shared. A typing
+// slip, a dropped "the" or a hyphen pass; "... through 6 months" against
+// the paper it follows does not.
+const (
+	minCloseLength = 0.85
+	minCloseDice   = 0.9
+)
+
+// closeTitle says two folded titles are one title written a little
+// differently.
+func closeTitle(a, b string) bool {
+	if a == b {
+		return a != ""
+	}
+	return closeLength(a, b) && dice(a, b) >= minCloseDice
+}
+
+// closeLength says the shorter title is at least minCloseLength of the
+// longer: the cheap half of closeTitle, asked first.
+func closeLength(a, b string) bool {
+	la, lb := float64(len(a)), float64(len(b))
+	return min(la, lb) >= minCloseLength*max(la, lb)
+}
+
+// sameSurname says two folded family names are one person's: the same,
+// one ending the other ("vanderberg" and "berg"), or a slip apart (one
+// letter in names of four or more, two in names of nine or more).
+// Names under four letters must be the same.
+func sameSurname(a, b string) bool {
+	if a == b {
+		return true
+	}
+	short := min(len(a), len(b))
+	if short < 4 {
+		return false
+	}
+	if strings.HasSuffix(a, b) || strings.HasSuffix(b, a) {
+		return true
+	}
+	most := 1
+	if short >= 9 {
+		most = 2
+	}
+	return editsWithin(a, b, most)
+}
+
+// editsWithin says a and b are at most n single-letter edits apart
+// (Levenshtein distance), stopping early once a row is past n.
+func editsWithin(a, b string, n int) bool {
+	if d := utf8.RuneCountInString(a) - utf8.RuneCountInString(b); d > n || -d > n {
+		return false
+	}
+	// Names are short: the runes and the two rows live on the stack.
+	var abuf, bbuf [32]rune
+	var pbuf, cbuf [33]int
+	ra, rb := abuf[:0], bbuf[:0]
+	for _, r := range a {
+		ra = append(ra, r)
+	}
+	for _, r := range b {
+		rb = append(rb, r)
+	}
+	prev, cur := pbuf[:0], cbuf[:0]
+	for range len(rb) + 1 {
+		prev, cur = append(prev, 0), append(cur, 0)
+	}
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		cur[0] = i
+		best := cur[0]
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+			best = min(best, cur[j])
+		}
+		if best > n {
+			return false
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(rb)] <= n
 }
 
 // isBook: the CSL types an ISBN names the whole of.
@@ -101,12 +244,14 @@ func possibly(a, b dupKeys) bool {
 type dupIndex struct {
 	byDOI, byPMID, byISBN map[string]int64
 	byTitle               map[string][]int64
-	keys                  map[int64]dupKeys
+	// byBlock: the records alike can match, by their buckets.
+	byBlock map[block][]int64
+	keys    map[int64]dupKeys
 }
 
 func newDupIndex() *dupIndex {
 	return &dupIndex{byDOI: map[string]int64{}, byPMID: map[string]int64{}, byISBN: map[string]int64{},
-		byTitle: map[string][]int64{}, keys: map[int64]dupKeys{}}
+		byTitle: map[string][]int64{}, byBlock: map[block][]int64{}, keys: map[int64]dupKeys{}}
 }
 
 // dupIndexOf reads every record of the library into the index.
@@ -141,6 +286,11 @@ func (x *dupIndex) add(id int64, k dupKeys) {
 	}
 	if t := k.titleSig(); t != "" {
 		x.byTitle[t] = append(x.byTitle[t], id)
+	}
+	if k.fuzzy() {
+		for _, b := range k.blocks() {
+			x.byBlock[b] = append(x.byBlock[b], id)
+		}
 	}
 }
 
@@ -184,6 +334,15 @@ func (x *dupIndex) find(k dupKeys) (id int64, why string, clash int64) {
 			}
 		}
 	}
+	if k.fuzzy() {
+		for _, b := range k.blocks() {
+			for _, id := range x.byBlock[b] {
+				if alike(k, x.keys[id]) {
+					return id, "title", 0
+				}
+			}
+		}
+	}
 	return 0, "", clash
 }
 
@@ -207,28 +366,44 @@ const minTitleDice = 0.5
 
 // dice is Dice's coefficient of the two strings' letter pairs: twice the
 // pairs they share over the pairs they have.
-func dice(a, b string) float64 {
-	pairs := func(s string) map[string]int {
-		m := map[string]int{}
-		r := []rune(s)
-		for i := 0; i+1 < len(r); i++ {
-			m[string(r[i:i+2])]++
+func dice(a, b string) float64 { return diceOf(pairsOf(a), pairsOf(b)) }
+
+// pairsOf is a string's letter pairs, each as one number, sorted: the
+// form dice compares in one pass with no map or string per pair (a pass
+// over a library compares thousands of titles).
+func pairsOf(s string) []uint64 {
+	out := make([]uint64, 0, len(s))
+	prev, first := rune(0), true
+	for _, r := range s {
+		if !first {
+			out = append(out, uint64(uint32(prev))<<32|uint64(uint32(r)))
 		}
-		return m
+		prev, first = r, false
 	}
-	pa, pb := pairs(a), pairs(b)
-	shared, total := 0, 0
-	for p, n := range pa {
-		shared += min(n, pb[p])
-		total += n
-	}
-	for _, n := range pb {
-		total += n
-	}
-	if total == 0 {
+	slices.Sort(out)
+	return out
+}
+
+// diceOf is Dice's coefficient of two sorted lists of pairs (pairsOf),
+// a pair counted as often as both have it.
+func diceOf(pa, pb []uint64) float64 {
+	if len(pa)+len(pb) == 0 {
 		return 0
 	}
-	return 2 * float64(shared) / float64(total)
+	shared := 0
+	for i, j := 0, 0; i < len(pa) && j < len(pb); {
+		switch {
+		case pa[i] == pb[j]:
+			shared++
+			i++
+			j++
+		case pa[i] < pb[j]:
+			i++
+		default:
+			j++
+		}
+	}
+	return 2 * float64(shared) / float64(len(pa)+len(pb))
 }
 
 // DuplicateGroup is a set of records of one library that are the same
@@ -378,6 +553,46 @@ func (s *Service) Duplicates(ctx context.Context, g Grant, dq DuplicateQuery) ([
 			}
 		}
 		moreTitle[t] = append(moreTitle[t], at)
+	}
+	// Titles written a little differently (alike), where one record has
+	// no identifier: each record against the earlier ones in its buckets
+	// (block), a record with identifiers only against those without (two
+	// with identifiers are judged by them).
+	all, bare := map[block][]int32{}, map[block][]int32{}
+	// Each record's title pairs, made when first compared.
+	sigs := make([][]uint64, len(rows))
+	pairsAt := func(i int32) []uint64 {
+		if sigs[i] == nil {
+			sigs[i] = pairsOf(keys[i].Title)
+		}
+		return sigs[i]
+	}
+	for i := range rows {
+		k, at := &keys[i], int32(i)
+		if !k.fuzzy() {
+			continue
+		}
+		in := bare
+		if k.noIDs() {
+			in = all
+		}
+	near:
+		for _, b := range k.blocks() {
+			for _, j := range in[b] {
+				kj := &keys[j]
+				if sure.root(j) != sure.root(at) && nearly(kj, k) && (kj.Title == k.Title || diceOf(pairsAt(j), pairsAt(at)) >= minCloseDice) &&
+					!distinct(j, at) {
+					joined(j, at, "title")
+					break near
+				}
+			}
+		}
+		for _, b := range k.blocks() {
+			all[b] = append(all[b], at)
+			if k.noIDs() {
+				bare[b] = append(bare[b], at)
+			}
+		}
 	}
 
 	// Possible groups: certain groups (or lone records) joined by a

@@ -23681,6 +23681,13 @@ export interface components {
             /** @description Replaces the tags when given (an empty list removes them all) */
             tags?: string[];
         };
+        RefCheck: {
+            /** Format: date-time */
+            checked?: string;
+            source?: string;
+            /** @enum {string} */
+            state: "pending" | "verified" | "mismatch" | "not_found" | "unreachable" | "no_id" | "found";
+        };
         RefCitable: {
             csl: components["schemas"]["CSLItem"];
             /** Format: int64 */
@@ -23757,6 +23764,8 @@ export interface components {
             /** Format: int64 */
             linked: number;
             problems: string[];
+            /** Format: int64 */
+            unchecked: number;
         };
         RefLibrariesOutBody: {
             libraries: components["schemas"]["RefLibrary"][];
@@ -23897,6 +23906,7 @@ export interface components {
             translation?: string;
         };
         RefRecord: {
+            check: components["schemas"]["RefCheck"];
             collections: number[];
             /** Format: date-time */
             created: string;

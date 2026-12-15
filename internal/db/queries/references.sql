@@ -97,14 +97,18 @@ SELECT DISTINCT ic.item_id FROM ref_item_collections ic WHERE ic.collection_id =
 -- name: RefInsertItem :batchone
 -- Sent in batches: an import of 10,000 records is one round trip per
 -- batch, not per record.
+-- The check columns say how the record was checked at its source as it
+-- came in (references/check.go); checked_at is set when it was.
 INSERT INTO ref_items (library_id, key, csl, extra, tags, type, title, authors, year, container,
-    doi, pmid, pmcid, isbn, title_key, first_author, search, created_by)
+    doi, pmid, pmcid, isbn, title_key, first_author, search, created_by,
+    check_state, check_source, check_fill, check_after, checked_at)
 VALUES (sqlc.arg(library_id), sqlc.arg(key), sqlc.arg(csl), sqlc.arg(extra), sqlc.arg(tags), sqlc.arg(type),
     sqlc.arg(title), sqlc.arg(authors), sqlc.narg(year), sqlc.arg(container), sqlc.narg(doi), sqlc.narg(pmid),
     sqlc.narg(pmcid), sqlc.arg(isbn)::text[], sqlc.arg(title_key), sqlc.arg(first_author),
     setweight(to_tsvector('english', sqlc.arg(w_a)::text), 'A') || setweight(to_tsvector('english', sqlc.arg(w_b)::text), 'B') ||
     setweight(to_tsvector('english', sqlc.arg(w_c)::text), 'C') || setweight(to_tsvector('english', sqlc.arg(w_d)::text), 'D'),
-    sqlc.narg(created_by))
+    sqlc.narg(created_by), sqlc.arg(check_state), sqlc.arg(check_source), sqlc.arg(check_fill)::boolean, sqlc.narg(check_after),
+    CASE WHEN sqlc.arg(check_state)::text = 'pending' THEN NULL ELSE now() END)
 RETURNING id, created_at, updated_at;
 
 -- name: RefUpdateItem :exec
@@ -118,7 +122,8 @@ UPDATE ref_items SET csl = sqlc.arg(csl), extra = sqlc.arg(extra), tags = sqlc.a
 WHERE id = sqlc.arg(id);
 
 -- name: RefItem :one
-SELECT id, library_id, key, csl, extra, tags, created_at, updated_at, deleted_at FROM ref_items WHERE id = $1;
+SELECT id, library_id, key, csl, extra, tags, created_at, updated_at, deleted_at, check_state, check_source, checked_at
+FROM ref_items WHERE id = $1;
 
 -- name: RefItemsByIDs :many
 SELECT id, library_id, key, csl, extra, tags, created_at, updated_at, deleted_at FROM ref_items
@@ -236,7 +241,7 @@ LIMIT sqlc.arg(max)::int OFFSET sqlc.arg(off)::int;
 
 -- name: RefDuplicateKeys :many
 -- Every record's duplicate keys, for finding duplicate groups in a library.
-SELECT id, type, doi, pmid, isbn, title_key, year, first_author FROM ref_items
+SELECT id, type, doi, pmid, isbn, title_key, year, first_author, check_state FROM ref_items
 WHERE library_id = $1 AND deleted_at IS NULL ORDER BY id;
 
 -- name: RefDistinctPairs :many
@@ -401,3 +406,37 @@ ON CONFLICT (user_id) DO UPDATE SET ncbi_key = excluded.ncbi_key, updated_at = n
 SELECT i.id, i.library_id, l.uid, i.key, i.csl FROM ref_items i JOIN ref_libraries l ON l.id = i.library_id
 WHERE i.library_id = ANY(sqlc.arg(libraries)::bigint[])
   AND (i.id = ANY(sqlc.arg(ids)::bigint[]) OR (l.uid || '/' || i.key) = ANY(sqlc.arg(refs)::text[]));
+
+-- Checks at the sources (references/check.go).
+
+-- name: RefCheckDue :many
+-- The records the background pass checks next: never checked, or their
+-- source could not be asked and its wait is over. Records waiting for
+-- their source's data (an import's) come before the library's old ones.
+SELECT id, csl, extra, updated_at, check_fill, check_tries FROM ref_items
+WHERE check_state IN ('pending', 'unreachable') AND deleted_at IS NULL AND (check_after IS NULL OR check_after <= now())
+ORDER BY check_fill DESC, id
+LIMIT sqlc.arg(max_rows);
+
+-- name: RefItemForCheck :one
+-- A record read again to store its check, held until the transaction
+-- ends so an edit made meanwhile is not overwritten.
+SELECT id, csl, extra, tags, updated_at, deleted_at, check_fill FROM ref_items WHERE id = $1 FOR UPDATE;
+
+-- name: RefSetCheck :exec
+UPDATE ref_items SET check_state = sqlc.arg(check_state), check_source = sqlc.arg(check_source),
+    check_fill = sqlc.arg(check_fill), check_tries = sqlc.arg(check_tries), check_after = sqlc.narg(check_after),
+    checked_at = CASE WHEN sqlc.arg(check_state)::text = 'pending' THEN NULL ELSE now() END
+WHERE id = sqlc.arg(id);
+
+-- name: RefCheckEdited :exec
+-- A person edited the record: the source's record no longer replaces
+-- it, and with reset (the identifier it is checked by changed) it is
+-- checked again.
+UPDATE ref_items SET check_fill = false,
+    check_state = CASE WHEN sqlc.arg(reset)::boolean THEN 'pending' ELSE check_state END,
+    check_source = CASE WHEN sqlc.arg(reset)::boolean THEN '' ELSE check_source END,
+    check_tries = CASE WHEN sqlc.arg(reset)::boolean THEN 0 ELSE check_tries END,
+    check_after = CASE WHEN sqlc.arg(reset)::boolean THEN NULL ELSE check_after END,
+    checked_at = CASE WHEN sqlc.arg(reset)::boolean THEN NULL ELSE checked_at END
+WHERE id = sqlc.arg(id);

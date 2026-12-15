@@ -52,6 +52,8 @@ type Record struct {
 	Created     time.Time         `json:"created"`
 	Updated     time.Time         `json:"updated"`
 	Trashed     bool              `json:"trashed,omitempty"`
+	// Check is how the record was checked at its source (check.go).
+	Check Check `json:"check"`
 }
 
 // NewRecord is a record to add.
@@ -229,6 +231,7 @@ func (s *Service) Get(ctx context.Context, a Actor, g Grant, id int64) (Record, 
 	if err != nil {
 		return Record{}, err
 	}
+	r.Check = Check{State: row.CheckState, Source: row.CheckSource, Checked: row.CheckedAt}
 	if r.Collections, err = s.q.RefCollectionsOfItem(ctx, id); err != nil {
 		return Record{}, err
 	}
@@ -259,7 +262,10 @@ func (s *Service) record(uid string, id, lib int64, key string, cslJSON, extraJS
 	return r, nil
 }
 
-// Create adds a record.
+// Create adds a record. One with an identifier is checked at its source
+// first (check.go): when the source agrees, its record is stored, and a
+// paper the library holds already is not added again: that record is
+// put into the collection and returned instead.
 func (s *Service) Create(ctx context.Context, a Actor, g Grant, in NewRecord) (Record, error) {
 	if err := checkItem(&in.CSL); err != nil {
 		return Record{}, err
@@ -267,9 +273,37 @@ func (s *Service) Create(ctx context.Context, a Actor, g Grant, in NewRecord) (R
 	if err := s.checkCollection(ctx, g, in.Collection); err != nil {
 		return Record{}, err
 	}
+	row := newRow{rec: in}
+	chk, err := s.checker(ctx, a.ID, addBudget)
+	if err != nil {
+		return Record{}, err
+	}
+	// Only a record that names an identifier is looked up as it is
+	// added; one without is looked for by title in the background.
+	var c checked
+	if id := identOf(in.CSL, in.Extra); chk != nil && id.kind != "" {
+		c = chk.many(ctx, []csl.Item{in.CSL}, []map[string]string{in.Extra})[0]
+	}
+	if _, err := s.settle(&row, c); err != nil {
+		return Record{}, err
+	}
+	if c.state == checkVerified {
+		idx, err := s.dupIndexOf(ctx, g.Library)
+		if err != nil {
+			return Record{}, err
+		}
+		if id, _, _ := idx.find(keysOf(row.rec.CSL)); id != 0 {
+			if in.Collection > 0 {
+				if err := s.q.RefAddToCollection(ctx, store.RefAddToCollectionParams{CollectionID: in.Collection, Ids: []int64{id}, LibraryID: g.Library}); err != nil {
+					return Record{}, err
+				}
+			}
+			return s.Get(ctx, a, g, id)
+		}
+	}
 	var id int64
-	err := s.tx(ctx, func(q *store.Queries) error {
-		ids, err := s.insertMany(ctx, q, g.Library, a.ID, []newRow{{rec: in}})
+	err = s.tx(ctx, func(q *store.Queries) error {
+		ids, err := s.insertMany(ctx, q, g.Library, a.ID, []newRow{row})
 		if err == nil {
 			id = ids[0]
 		}
@@ -282,10 +316,12 @@ func (s *Service) Create(ctx context.Context, a Actor, g Grant, in NewRecord) (R
 }
 
 // newRow is a record about to be added, with the notes that go with it
-// (their words go into the record's search at once).
+// (their words go into the record's search at once) and how it was
+// checked at its source (zero: not checked, pending).
 type newRow struct {
 	rec   NewRecord
 	notes []string
+	check mark
 }
 
 // insertBatch is how many records go to Postgres in one round trip.
@@ -325,9 +361,14 @@ func (s *Service) insertMany(ctx context.Context, q *store.Queries, lib, by int6
 			return nil, err
 		}
 		d := derive(r.rec.CSL, tags, r.notes)
+		state := r.check.state
+		if state == "" {
+			state = checkPending
+		}
 		params[i] = store.RefInsertItemParams{LibraryID: lib, Key: key, Csl: body, Extra: extra, Tags: tags, Type: d.Type,
 			Title: d.Title, Authors: d.Authors, Year: d.Year, Container: d.Container, Doi: d.DOI, Pmid: d.PMID, Pmcid: d.PMCID,
-			Isbn: nonNil(d.ISBN), TitleKey: d.TitleKey, FirstAuthor: d.FirstAuthor, WA: d.WA, WB: d.WB, WC: d.WC, WD: d.WD}
+			Isbn: nonNil(d.ISBN), TitleKey: d.TitleKey, FirstAuthor: d.FirstAuthor, WA: d.WA, WB: d.WB, WC: d.WC, WD: d.WD,
+			CheckState: state, CheckSource: r.check.source, CheckFill: r.check.fill, CheckAfter: r.check.after}
 		if by > 0 {
 			params[i].CreatedBy = &by
 		}
@@ -383,17 +424,34 @@ func (s *Service) Update(ctx context.Context, a Actor, g Grant, id int64, ch Cha
 			return err
 		}
 		tags := row.Tags
-		if ch.CSL != nil {
+		var extra map[string]string
+		if len(row.Extra) > 2 {
+			if err := json.Unmarshal(row.Extra, &extra); err != nil {
+				return err
+			}
+		}
+		// A person's edit stands: the background pass no longer replaces
+		// the record with its source's, and checks it again when the
+		// identifier it is checked by changed.
+		edited, reset := ch.CSL != nil, false
+		if edited {
 			if err := checkItem(ch.CSL); err != nil {
 				return err
 			}
+			reset = identOf(it, extra) != identOf(*ch.CSL, extra)
 			it = *ch.CSL
 		}
 		it.ID = row.Key
 		if ch.SetTags {
 			tags = cleanTags(ch.Tags)
 		}
-		return s.rewrite(ctx, q, id, it, row.Extra, tags)
+		if err := s.rewrite(ctx, q, id, it, row.Extra, tags); err != nil {
+			return err
+		}
+		if edited {
+			return q.RefCheckEdited(ctx, store.RefCheckEditedParams{ID: id, Reset: reset})
+		}
+		return nil
 	})
 	if err != nil {
 		return Record{}, err

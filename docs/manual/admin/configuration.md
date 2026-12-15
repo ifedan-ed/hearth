@@ -1059,7 +1059,26 @@ second instead of 3, for everyone who has not set a key of their own.
 Default: empty.
 
 A contact address sent to Crossref with DOI lookups, which puts them in
-Crossref's faster pool.
+Crossref's faster pool. It is also sent to DataCite, Open Library and
+OpenAlex in the requests' User-Agent, as Open Library asks of programs.
+Use a role address, not a person's.
+
+### OPENALEX_API_KEY_FILE
+
+Default: empty.
+
+A file holding an OpenAlex API key (free, from openalex.org). With it,
+References looks up the DOI of a reference that comes without one by
+its title. Without it no title lookups are made: OpenAlex allows only a
+few requests a day without a key.
+
+References are checked at their sources as they are added (DOIs at
+Crossref and DataCite, PMIDs at PubMed, arXiv numbers at arXiv, ISBNs at
+Open Library), with the settings above. A background job checks the
+references stored before this and those whose source could not be
+reached, asking again after 5 minutes, then waiting twice as long each
+time, up to a day. Each service is paced at its published limit across
+all of Hearth's instances.
 
 ## Talk and calls
 

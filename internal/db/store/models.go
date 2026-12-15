@@ -1824,6 +1824,12 @@ type RefItem struct {
 	UpdatedAt   time.Time
 	DeletedAt   *time.Time
 	Isbn        []string
+	CheckState  string
+	CheckSource string
+	CheckFill   bool
+	CheckTries  int32
+	CheckAfter  *time.Time
+	CheckedAt   *time.Time
 }
 
 type RefItemAlias struct {

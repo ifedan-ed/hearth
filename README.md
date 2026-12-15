@@ -2558,8 +2558,9 @@ own alternative to Zotero.
   collection. Tags; Markdown notes on every reference.
 - Search the library, the collection you are in, or collections you
   choose.
-- Add papers by pasting PMIDs, PMCIDs and DOIs in bulk (looked up at
-  PubMed and Crossref), by importing a file (RIS, BibTeX, BibLaTeX, CSL
+- Add papers by pasting PMIDs, PMCIDs, DOIs, arXiv numbers and ISBNs in
+  bulk (looked up at PubMed, Crossref or DataCite, arXiv and Open
+  Library), by importing a file (RIS, BibTeX, BibLaTeX, CSL
   JSON, Zotero RDF, EndNote XML, Refer/EndNote .enw, PubMed XML,
   MEDLINE .nbib, Web of Science, Zotero or Scopus CSV, or a .zip of a
   Zotero export with its files), or by hand.
@@ -2582,6 +2583,15 @@ own alternative to Zotero.
   unseen: the result lists each paper already in the library and the
   reference it matched, and puts it into the collection you imported
   into; or the copies are imported to merge later.
+- Every reference added is checked at its identifier's source (a DOI at
+  Crossref or DataCite, a PMID at PubMed, arXiv, a book's ISBN at Open
+  Library): the source's details are kept when its title agrees, and a
+  DOI or PMID that belongs to another paper is flagged, never used to
+  match. References without an identifier match by title, year and
+  first author despite small spelling differences, and can get their DOI
+  from OpenAlex by title (with an OpenAlex key). A source that is down
+  is asked again later in the background; the existing library is
+  checked once the same way, without changing or merging anything.
 - PDFs are linked from Files, not copied, and open in the PDF workspace;
   in a team's library a file shows only to the people Files lets see it.
 - Search over titles, authors, journals, abstracts, tags, notes, DOIs

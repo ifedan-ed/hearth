@@ -68,6 +68,7 @@ function Info({ rec, collections, canEdit, onEdit }: { rec: RecordFull; collecti
   add('PMID', it.PMID, it.PMID ? 'https://pubmed.ncbi.nlm.nih.gov/' + it.PMID + '/' : undefined)
   add('PMCID', it.PMCID, it.PMCID ? 'https://pmc.ncbi.nlm.nih.gov/articles/' + it.PMCID + '/' : undefined)
   add('Web address', it.URL, it.URL)
+  add('Checked', checked[rec.check.state] && checked[rec.check.state] + rec.check.source)
   const names = it.author?.length ? it.author : it.editor ?? []
   const inColls = collections.filter((c) => rec.collections.includes(c.id))
   return (
@@ -98,6 +99,12 @@ function Info({ rec, collections, canEdit, onEdit }: { rec: RecordFull; collecti
       <div className="ref-uri"><span className="muted">Item address</span><Copy value={rec.uri} label="Copy item address" /></div>
     </div>
   )
+}
+
+/** checked is how a record was checked at its source, before the
+ * source's name; nothing for one not checked yet or with no identifier. */
+const checked: Record<string, string> = {
+  verified: 'At ', found: 'DOI found by title at ', mismatch: "Identifier doesn't match title: ", not_found: 'Not found at ', unreachable: 'Not reached yet: ',
 }
 
 function Notes({ rec, canEdit, onChanged }: { rec: RecordFull; canEdit: boolean; onChanged: () => void }) {

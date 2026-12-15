@@ -35,12 +35,12 @@ test('items come a page at a time; later pages of one scope are not read again',
   const p3 = (await handle('items', { library: 5, offset: 100, limit: 50 }, io)) as { items: { id: number }[] }
   expect(p3.items).toHaveLength(20)
   expect(rapi.items).toHaveBeenCalledTimes(1)
-  expect(rapi.items).toHaveBeenCalledWith(5, { unfiled: false, q: '' })
+  expect(rapi.items).toHaveBeenCalledWith(5, { unfiled: false, q: '', quick: false })
 })
 
 test('a collection takes in those under it; words search there', async () => {
   await handle('items', { library: 5, collection: 11, q: ' okello ' }, io)
-  expect(rapi.items).toHaveBeenCalledWith(5, { collections: [11], deep: true, q: 'okello' })
+  expect(rapi.items).toHaveBeenCalledWith(5, { collections: [11], deep: true, q: 'okello', quick: false })
   await handle('items', { library: 5, unfiled: true }, io)
   expect(rapi.items).toHaveBeenLastCalledWith(5, { unfiled: true, q: '' })
 })

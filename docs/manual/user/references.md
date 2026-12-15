@@ -44,8 +44,9 @@ References and its collections".
 
 Click Add reference. The dialog has three tabs:
 
-- Identifiers: paste PMIDs, PMCIDs and DOIs, one per line or separated
-  by spaces. Hearth looks them up at PubMed and Crossref.
+- Identifiers: paste PMIDs, PMCIDs, DOIs, arXiv numbers and ISBNs, one
+  per line or separated by spaces. Hearth looks each up at its source:
+  PubMed, Crossref or DataCite, arXiv, Open Library.
 - Import a file: choose or drop a file exported from another reference
   manager or database.
 - By hand: fill in the fields yourself.
@@ -90,6 +91,39 @@ reference whose DOI or PMID is another paper's in your library (a wrong
 identifier in the file) is added as a reference of its own and named in
 the list, so the other paper is never put in its place.
 
+### Checked at the source
+
+Every reference you add with an identifier is checked where that
+identifier is registered: a DOI at Crossref or DataCite (theses, data
+sets and many reports are at DataCite), a PMID at PubMed, an arXiv
+number at arXiv, a book's ISBN at Open Library. This happens for
+imported files, pasted identifiers, papers added from PubMed or by the
+Copilot, and references added by hand.
+
+- When the source's title agrees with the reference's, the source's
+  details are kept, and fields the source does not have, such as an
+  abstract from your file, stay. The identifier is then the paper's: if
+  the paper is already in the library it is not added again but put into
+  the collection.
+- When the titles disagree, the identifier belongs to another paper. The
+  reference is added as it came, as a reference of its own, and the
+  import's problems say "identifier doesn't match title" with the paper
+  the identifier names.
+- A reference without an identifier (a thesis, a report, a book chapter)
+  matches one already in the library by its title, year and first
+  author, even with a small difference in spelling. Where the server is
+  set up for it, Hearth also looks the title up at OpenAlex and adds the
+  DOI when exactly one paper there has that title, year and first author.
+- When a source cannot be reached, the reference is added as it came and
+  checked again later. The import says how many are still to be checked.
+
+The reference's Info shows how it was checked, under Checked. References
+that were in your library before these checks are checked once in the
+background. Their details are not changed; a DOI found for one and an
+identifier that does not match its title show in Info, and copies found
+this way appear in Duplicates for you to merge. Nothing is merged or
+deleted for you.
+
 ## Searching PubMed
 
 1. Click Search PubMed.
@@ -132,7 +166,12 @@ Duplicates lists the references that are the same paper:
 - the same DOI or PMID;
 - the same ISBN, for books;
 - the same title, year and first author. Two references with different
-  DOIs or PMIDs are never grouped by title.
+  DOIs or PMIDs are never grouped by title. Where one of them has no
+  identifier, a title or author's name spelt a little differently still
+  counts.
+
+A DOI or PMID that its source says belongs to another paper is not used
+to group references.
 
 Below them, Similar: check lists references that may be the same paper:
 the same title and first author a year apart (a paper published online

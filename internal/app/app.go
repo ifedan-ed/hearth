@@ -685,8 +685,12 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// the setting's default is "hearth") leaves the lookups off.
 	if lit := cfg.Literature; lit.Tool != "" {
 		if a.Literature, err = ncbi.New(ncbi.Config{Tool: lit.Tool, Email: lit.Email, APIKey: lit.APIKey, CrossrefMailto: lit.CrossrefMailto,
-			NCBILimiter:     kv.NewPacer(a.KV, "ncbi", ncbi.NCBIRate(lit.APIKey != "")),
-			CrossrefLimiter: kv.NewPacer(a.KV, "crossref", ncbi.CrossrefRate),
+			OpenAlexKey:        lit.OpenAlexKey,
+			NCBILimiter:        kv.NewPacer(a.KV, "ncbi", ncbi.NCBIRate(lit.APIKey != "")),
+			CrossrefLimiter:    kv.NewPacer(a.KV, "crossref", ncbi.CrossrefRate),
+			DataCiteLimiter:    kv.NewPacer(a.KV, "datacite", ncbi.DataCiteRate),
+			OpenAlexLimiter:    kv.NewPacer(a.KV, "openalex", ncbi.OpenAlexRate),
+			OpenLibraryLimiter: kv.NewPacer(a.KV, "openlibrary", ncbi.OpenLibraryRate),
 			PersonalLimiter: func(key string) ncbi.Limiter {
 				return kv.NewPacer(a.KV, "ncbi:"+kv.Fingerprint(key), ncbi.NCBIRate(true))
 			},
@@ -695,7 +699,20 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 			return a, err
 		}
 	}
-	a.References = references.New(a.Pool, a.Files, a.Literature, box, cfg.Origin())
+	// arXiv and the preprint servers, paced across instances (arXiv asks
+	// for one request every three seconds) and cached with the
+	// literature's answers: References checks arXiv numbers there, the
+	// Copilot searches them.
+	pre := preprints.New(preprints.Config{ArxivLimiter: kv.NewPacerEvery(a.KV, "arxiv", 3*time.Second),
+		EuropePMCLimiter: kv.NewPacer(a.KV, "europepmc", 5), Cache: kv.NewCache(a.KV, "literature")})
+	// Records are checked at their sources as they are added, and the
+	// ones still to check in the background (references.check).
+	var arxiv references.Arxiv
+	if a.Literature != nil {
+		arxiv = pre
+	}
+	a.References = references.New(a.Pool, a.Files, a.Literature, arxiv, box, cfg.Origin())
+	a.References.RegisterJobs(a.Jobs)
 	a.Mail = mailapp.New(mailapp.Deps{Pool: a.Pool, KV: a.KV, Box: box, Hub: a.Hub, Notes: a.notes, Jobs: a.Jobs, PIM: a.PIM,
 		Files: a.Files, Shares: a.Shares, Log: a.Log, Config: cfg.Mailboxes, Origin: cfg.Origin()})
 	a.cleanup = append(a.cleanup, a.Mail.Close)
@@ -838,11 +855,6 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	web := webread.New(func(ctx context.Context, data []byte) (string, error) {
 		return cx.Text(ctx, "page.pdf", "application/pdf", data)
 	}, cfg.LiteLLM.WebAllowPrivate)
-	// arXiv and the preprint servers, paced across instances (arXiv asks
-	// for one request every three seconds) and cached with the
-	// literature's answers.
-	pre := preprints.New(preprints.Config{ArxivLimiter: kv.NewPacerEvery(a.KV, "arxiv", 3*time.Second),
-		EuropePMCLimiter: kv.NewPacer(a.KV, "europepmc", 5), Cache: kv.NewCache(a.KV, "literature")})
 	a.Copilot = copilot.New(copilot.Deps{Pool: a.Pool, LLM: models, Files: a.Files, PIM: a.PIM, Web: web,
 		Literature: a.Literature, Preprints: pre, References: a.References,
 		Mail: a.Mail, Spaces: a.Spaces, Deck: a.Deck, Tables: a.Tables, Forms: a.Forms, Extract: cx.WithLayout(gen), KV: a.KV, Index: a.Content, Shares: a.Shares, Users: a.Users, Log: a.Log,

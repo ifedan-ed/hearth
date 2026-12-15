@@ -1,0 +1,39 @@
+{
+  "type": "thesis",
+  "id": "https://doi.org/10.83197/11742",
+  "categories": [
+    "Feature selection",
+    "Hypertrophic cardiomyopathy",
+    "ECG Classification",
+    "Electrocardiography",
+    "Machine learning"
+  ],
+  "language": "en",
+  "author": [
+    {
+      "literal": "Rahman, Quazi"
+    }
+  ],
+  "contributor": [
+    {
+      "literal": "Queen's University"
+    },
+    {
+      "literal": "Queen's University"
+    }
+  ],
+  "issued": {
+    "date-parts": [
+      [
+        2016,
+        6,
+        2
+      ]
+    ]
+  },
+  "abstract": "Thesis (Ph.D, Computing) -- Queen's University, 2016-06-01 15:56:26.134",
+  "DOI": "10.83197/11742",
+  "publisher": "Queen's University",
+  "title": "Computational Methods for Identifying Hypertrophic Cardiomyopathy using 12-lead ECG",
+  "URL": "https://queensu.scholaris.ca/handle/1974/14506"
+}

@@ -30,6 +30,77 @@ func (q *Queries) RefAddToCollection(ctx context.Context, arg RefAddToCollection
 	return err
 }
 
+const refCheckDue = `-- name: RefCheckDue :many
+
+SELECT id, csl, extra, updated_at, check_fill, check_tries FROM ref_items
+WHERE check_state IN ('pending', 'unreachable') AND deleted_at IS NULL AND (check_after IS NULL OR check_after <= now())
+ORDER BY check_fill DESC, id
+LIMIT $1
+`
+
+type RefCheckDueRow struct {
+	ID         int64
+	Csl        []byte
+	Extra      []byte
+	UpdatedAt  time.Time
+	CheckFill  bool
+	CheckTries int32
+}
+
+// Checks at the sources (references/check.go).
+// The records the background pass checks next: never checked, or their
+// source could not be asked and its wait is over. Records waiting for
+// their source's data (an import's) come before the library's old ones.
+func (q *Queries) RefCheckDue(ctx context.Context, maxRows int32) ([]RefCheckDueRow, error) {
+	rows, err := q.db.Query(ctx, refCheckDue, maxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RefCheckDueRow{}
+	for rows.Next() {
+		var i RefCheckDueRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Csl,
+			&i.Extra,
+			&i.UpdatedAt,
+			&i.CheckFill,
+			&i.CheckTries,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const refCheckEdited = `-- name: RefCheckEdited :exec
+UPDATE ref_items SET check_fill = false,
+    check_state = CASE WHEN $1::boolean THEN 'pending' ELSE check_state END,
+    check_source = CASE WHEN $1::boolean THEN '' ELSE check_source END,
+    check_tries = CASE WHEN $1::boolean THEN 0 ELSE check_tries END,
+    check_after = CASE WHEN $1::boolean THEN NULL ELSE check_after END,
+    checked_at = CASE WHEN $1::boolean THEN NULL ELSE checked_at END
+WHERE id = $2
+`
+
+type RefCheckEditedParams struct {
+	Reset bool
+	ID    int64
+}
+
+// A person edited the record: the source's record no longer replaces
+// it, and with reset (the identifier it is checked by changed) it is
+// checked again.
+func (q *Queries) RefCheckEdited(ctx context.Context, arg RefCheckEditedParams) error {
+	_, err := q.db.Exec(ctx, refCheckEdited, arg.Reset, arg.ID)
+	return err
+}
+
 const refCollectionAncestors = `-- name: RefCollectionAncestors :many
 WITH RECURSIVE up(id, parent_id) AS (
     SELECT c.id, c.parent_id FROM ref_collections c WHERE c.id = $1
@@ -300,7 +371,7 @@ func (q *Queries) RefDistinctPairs(ctx context.Context, libraryID int64) ([]RefD
 }
 
 const refDuplicateKeys = `-- name: RefDuplicateKeys :many
-SELECT id, type, doi, pmid, isbn, title_key, year, first_author FROM ref_items
+SELECT id, type, doi, pmid, isbn, title_key, year, first_author, check_state FROM ref_items
 WHERE library_id = $1 AND deleted_at IS NULL ORDER BY id
 `
 
@@ -313,6 +384,7 @@ type RefDuplicateKeysRow struct {
 	TitleKey    string
 	Year        *int32
 	FirstAuthor string
+	CheckState  string
 }
 
 // Every record's duplicate keys, for finding duplicate groups in a library.
@@ -334,6 +406,7 @@ func (q *Queries) RefDuplicateKeys(ctx context.Context, libraryID int64) ([]RefD
 			&i.TitleKey,
 			&i.Year,
 			&i.FirstAuthor,
+			&i.CheckState,
 		); err != nil {
 			return nil, err
 		}
@@ -420,19 +493,23 @@ func (q *Queries) RefFilesOfItem(ctx context.Context, itemID int64) ([]RefFilesO
 }
 
 const refItem = `-- name: RefItem :one
-SELECT id, library_id, key, csl, extra, tags, created_at, updated_at, deleted_at FROM ref_items WHERE id = $1
+SELECT id, library_id, key, csl, extra, tags, created_at, updated_at, deleted_at, check_state, check_source, checked_at
+FROM ref_items WHERE id = $1
 `
 
 type RefItemRow struct {
-	ID        int64
-	LibraryID int64
-	Key       string
-	Csl       []byte
-	Extra     []byte
-	Tags      []string
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	DeletedAt *time.Time
+	ID          int64
+	LibraryID   int64
+	Key         string
+	Csl         []byte
+	Extra       []byte
+	Tags        []string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	DeletedAt   *time.Time
+	CheckState  string
+	CheckSource string
+	CheckedAt   *time.Time
 }
 
 func (q *Queries) RefItem(ctx context.Context, id int64) (RefItemRow, error) {
@@ -448,6 +525,40 @@ func (q *Queries) RefItem(ctx context.Context, id int64) (RefItemRow, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.CheckState,
+		&i.CheckSource,
+		&i.CheckedAt,
+	)
+	return i, err
+}
+
+const refItemForCheck = `-- name: RefItemForCheck :one
+SELECT id, csl, extra, tags, updated_at, deleted_at, check_fill FROM ref_items WHERE id = $1 FOR UPDATE
+`
+
+type RefItemForCheckRow struct {
+	ID        int64
+	Csl       []byte
+	Extra     []byte
+	Tags      []string
+	UpdatedAt time.Time
+	DeletedAt *time.Time
+	CheckFill bool
+}
+
+// A record read again to store its check, held until the transaction
+// ends so an edit made meanwhile is not overwritten.
+func (q *Queries) RefItemForCheck(ctx context.Context, id int64) (RefItemForCheckRow, error) {
+	row := q.db.QueryRow(ctx, refItemForCheck, id)
+	var i RefItemForCheckRow
+	err := row.Scan(
+		&i.ID,
+		&i.Csl,
+		&i.Extra,
+		&i.Tags,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.CheckFill,
 	)
 	return i, err
 }
@@ -1808,6 +1919,34 @@ func (q *Queries) RefSearch(ctx context.Context, arg RefSearchParams) ([]RefSear
 		return nil, err
 	}
 	return items, nil
+}
+
+const refSetCheck = `-- name: RefSetCheck :exec
+UPDATE ref_items SET check_state = $1, check_source = $2,
+    check_fill = $3, check_tries = $4, check_after = $5,
+    checked_at = CASE WHEN $1::text = 'pending' THEN NULL ELSE now() END
+WHERE id = $6
+`
+
+type RefSetCheckParams struct {
+	CheckState  string
+	CheckSource string
+	CheckFill   bool
+	CheckTries  int32
+	CheckAfter  *time.Time
+	ID          int64
+}
+
+func (q *Queries) RefSetCheck(ctx context.Context, arg RefSetCheckParams) error {
+	_, err := q.db.Exec(ctx, refSetCheck,
+		arg.CheckState,
+		arg.CheckSource,
+		arg.CheckFill,
+		arg.CheckTries,
+		arg.CheckAfter,
+		arg.ID,
+	)
+	return err
 }
 
 const refSetTags = `-- name: RefSetTags :exec

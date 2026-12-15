@@ -78,7 +78,7 @@ func newBenchLib(b *testing.B, n int) *benchLib {
 	if err := pool.QueryRow(ctx, `INSERT INTO users (username, password_hash, kind, webauthn_handle) VALUES ('bench', 'x', 'user', decode(md5(random()::text) || md5(random()::text), 'hex')) RETURNING id`).Scan(&uid); err != nil {
 		b.Fatal(err)
 	}
-	s := New(pool, nil, nil, nil, "https://hearth.example")
+	s := New(pool, nil, nil, nil, nil, "https://hearth.example")
 	a := Actor{ID: uid, Username: "bench"}
 	libs, err := s.Libraries(ctx, a)
 	if err != nil {

@@ -113,7 +113,8 @@ func newWorld(t *testing.T) *world {
 		_, _ = rw.Write(b)
 	}))
 	t.Cleanup(srv.Close)
-	lit, err := ncbi.New(ncbi.Config{Tool: "hearth-test", EutilsURL: srv.URL + "/eutils", IDConvURL: srv.URL + "/idconv/", CrossrefURL: srv.URL, AllowPrivate: true})
+	lit, err := ncbi.New(ncbi.Config{Tool: "hearth-test", EutilsURL: srv.URL + "/eutils", IDConvURL: srv.URL + "/idconv/", CrossrefURL: srv.URL,
+		DataCiteURL: srv.URL, OpenAlexURL: srv.URL, OpenLibraryURL: srv.URL, AllowPrivate: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +124,7 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.refs = references.New(pool, nil, lit, box, "https://hearth.example")
+	w.refs = references.New(pool, nil, lit, nil, box, "https://hearth.example")
 	pp := preprints.New(preprints.Config{ArxivURL: srv.URL + "/arxiv", EuropePMCURL: srv.URL + "/epmc", AllowPrivate: true})
 	w.mod = Module(Deps{NCBI: lit, Preprints: pp, References: w.refs})
 	if _, err := tool.NewRegistry(w.mod); err != nil {
