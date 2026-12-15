@@ -85,7 +85,7 @@ func TestResolveDOIAsksTheRegistryThatHoldsIt(t *testing.T) {
 	f, c := newRegistries(t, "")
 	ctx := context.Background()
 	it, from, err := c.ResolveDOI(ctx, "https://doi.org/10.1056/NEJMoa2034577")
-	if err != nil || from != "Crossref" || it.DOI != "10.1056/nejmoa2034577" || len(f.asked) != 1 {
+	if err != nil || from != "Crossref" || it.DOI != "10.1056/nejmoa2034577" || it.Type != "article-journal" || len(f.asked) != 1 {
 		t.Fatalf("crossref %v %s %+v %v", err, from, it, f.asked)
 	}
 	it, from, err = c.ResolveDOI(ctx, "10.83197/11742")

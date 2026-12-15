@@ -122,7 +122,7 @@ func TestImportChecksEachRecordAtItsSource(t *testing.T) {
 		return r
 	}
 	trial := get(res.IDs[0])
-	if trial.Check.State != checkVerified || trial.Check.Source != "Crossref" || trial.Check.Checked == nil || trial.CSL.Title != trialTitle ||
+	if trial.Check.State != checkVerified || trial.Check.Source != "Crossref" || trial.CSL.Type != "article-journal" || trial.Check.Checked == nil || trial.CSL.Title != trialTitle ||
 		len(trial.CSL.Author) == 0 || trial.CSL.Author[0].Family != "Polack" || trial.CSL.Abstract != "Phase 3" {
 		t.Fatalf("the trial %+v", trial)
 	}

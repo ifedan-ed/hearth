@@ -67,6 +67,9 @@ func registryCSL(service string, body []byte) (csl.Item, error) {
 	if err := json.Unmarshal(b, &it); err != nil {
 		return csl.Item{}, &Error{Service: service, Message: "the answer could not be read"}
 	}
+	if t, ok := crossrefTypes[it.Type]; ok {
+		it.Type = t
+	}
 	it.DOI = NormalizeDOI(it.DOI)
 	it.ID = "doi:" + it.DOI
 	it.Title = strings.TrimSpace(it.Title)
@@ -74,6 +77,18 @@ func registryCSL(service string, body []byte) (csl.Item, error) {
 		it.Author[i] = cleanName(it.Author[i])
 	}
 	return it, nil
+}
+
+// crossrefTypes are the CSL types of Crossref's own type names, which
+// its CSL answer gives as they are ("journal-article"): taken as they
+// came, every article was stored as a "document".
+var crossrefTypes = map[string]string{
+	"journal-article": "article-journal", "book-chapter": "chapter", "book-section": "chapter", "book-part": "chapter",
+	"proceedings-article": "paper-conference", "posted-content": "article", "dissertation": "thesis",
+	"monograph": "book", "edited-book": "book", "reference-book": "book", "book-set": "book", "book-series": "book",
+	"peer-review": "review", "reference-entry": "entry", "component": "document", "journal": "periodical",
+	"journal-issue": "periodical", "report-component": "report", "report-series": "report", "standard": "standard",
+	"database": "dataset", "other": "document",
 }
 
 // cleanName drops what Crossref adds to a name that CSL does not have

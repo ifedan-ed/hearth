@@ -369,6 +369,11 @@ func withOfficial(in, off csl.Item) (csl.Item, error) {
 	if err != nil {
 		return csl.Item{}, err
 	}
+	// A type that is no CSL type (a source's own name) is not taken: the
+	// incoming record's stands.
+	if !csl.IsType(off.Type) {
+		delete(theirs, "type")
+	}
 	for k, v := range theirs {
 		if k != "id" && !empty(v) {
 			merged[k] = v
