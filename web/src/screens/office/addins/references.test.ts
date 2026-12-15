@@ -42,7 +42,7 @@ test('a collection takes in those under it; words search there', async () => {
   await handle('items', { library: 5, collection: 11, q: ' okello ' }, io)
   expect(rapi.items).toHaveBeenCalledWith(5, { collections: [11], deep: true, q: 'okello', quick: false })
   await handle('items', { library: 5, unfiled: true }, io)
-  expect(rapi.items).toHaveBeenLastCalledWith(5, { unfiled: true, q: '' })
+  expect(rapi.items).toHaveBeenLastCalledWith(5, { unfiled: true, q: '', quick: false })
 })
 
 test('a page never exceeds 100 rows, and a library must be named', async () => {

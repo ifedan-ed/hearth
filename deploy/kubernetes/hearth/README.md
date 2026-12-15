@@ -196,7 +196,7 @@ All outside the chart, referenced by address. The default egress ports
 | Vaultwarden | `VAULTWARDEN_URL`, `VAULTWARDEN_EMAIL_DOMAIN`, `VAULTWARDEN_PUBLIC_URL` | `VAULTWARDEN_ADMIN_TOKEN_FILE` | 80 | SQLite, one replica with its volume |
 | LiveKit | `TALK`, `TALK_SEALED_COPY_DEFAULT`, `CALLS_LIVEKIT_URL`, `CALLS_LIVEKIT_API_URL`, `CALLS_LIVEKIT_KEY` | `CALLS_LIVEKIT_SECRET` (env) | 443 | Outside the chart and best outside the cluster: media over UDP and TURN needs host networking or a load balancer per node. Hearth reaches its API over https |
 | Immich | each person's own server, set in Hearth | | 2283 or 443 | |
-| PubMed, PMC, Crossref | `NCBI_EMAIL`, `CROSSREF_MAILTO` | `NCBI_API_KEY_FILE` | 443 | References and the Copilot |
+| PubMed, PMC, Crossref, OpenAlex | `NCBI_EMAIL`, `CROSSREF_MAILTO` | `NCBI_API_KEY_FILE`, `OPENALEX_API_KEY_FILE` | 443 | References and the Copilot |
 | Push to the apps | `PUSH_APNS_KEY_ID`, `PUSH_APNS_TEAM_ID`, `PUSH_APNS_TOPIC`, `PUSH_APNS_VOIP_TOPIC` | `PUSH_APNS_KEY_FILE`, `PUSH_FCM_SERVICE_ACCOUNT_FILE` | 443 | Straight to Apple and Google |
 | Error tracker (Sentry protocol) | `ERROR_REPORTS_ENVIRONMENT` | `ERROR_REPORTS_SERVER_DSN`, `ERROR_REPORTS_WEB_DSN` (env) | 443 | |
 | The PDF timestamp authority | `PDF_TSA_URL` | | 80 | |

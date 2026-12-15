@@ -5,7 +5,7 @@
 # server is the one that holds the test runners' settings; on a test
 # machine, in a job's container or on a CI runner the file is absent and
 # the script runs.
-if [ -e /usr/local/lib/the test runner/settings.x86 ]; then
+if [ -e "/usr/local/lib/the test runner/settings.x86" ]; then
   echo "$(basename "$0"): not on the live server; run it on a test machine (x86run go-test / playwright / web-check / engines <worktree>; AGENTS.md)" >&2
   exit 3
 fi
