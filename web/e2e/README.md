@@ -77,7 +77,12 @@ paragraph per work with the style's hanging indent; the search box's
 options menu and a work's details card). web/golive/references-touch.spec.ts
 walks the same panel by touch: on an iPad's screen (desktop project) and
 on an iPhone from the phone editor's menu, with text fields at 16px and
-buttons 40px tall. It has its own config (web/golive.config.ts), so the
+buttons 40px tall. web/golive/office-phone.spec.ts is a survey of
+the phone editor against the desktop editor (Word, Excel and PowerPoint
+on an iPhone in WebKit, Word on a Pixel in Chromium, the desktop
+editor's tabs at desktop and iPad size): it prints PHONE| lines and
+leaves golive-phone-*.png pictures, and a failing probe is printed, not
+failed. It has its own config (web/golive.config.ts), so the
 everyday suite never runs it, and it runs on the test machine, never on the
 server:
 
