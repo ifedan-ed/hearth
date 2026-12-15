@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -556,6 +557,8 @@ func (s *Service) storeCheck(ctx context.Context, due store.RefCheckDueRow, c ch
 					if err := s.rewrite(ctx, q, due.ID, r.rec.CSL, extra, cur.Tags); err != nil {
 						return err
 					}
+					slog.InfoContext(ctx, "references: record filled from its source", "item", due.ID, "source", c.source,
+						"type_was", it.Type, "type", r.rec.CSL.Type)
 				}
 			}
 		case checkFound:

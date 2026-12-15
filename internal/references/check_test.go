@@ -2,6 +2,7 @@ package references
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"slices"
@@ -338,5 +339,53 @@ func TestFoundByAndAlike(t *testing.T) {
 	}
 	if retryAfter(1) != retryFirst || retryAfter(2) != 2*retryFirst || retryAfter(40) != retryMost {
 		t.Fatal("retry waits")
+	}
+}
+
+// TestCrossrefDocumentsRetyped: migration 00239 marks the records stored
+// as "document" from a Crossref lookup (before Crossref's type names
+// were mapped), as Crossref gave them, to be checked again; the pass
+// then stores Crossref's record with its type mapped. Records a person
+// edited or typed keep theirs.
+func TestCrossrefDocumentsRetyped(t *testing.T) {
+	w := newCheckWorld(t)
+	ctx := context.Background()
+	g := w.personal
+	stored := func(it csl.Item) int64 {
+		t.Helper()
+		w.s.arxiv = nil // stored as before: not checked
+		r, err := w.s.Create(ctx, w.dan, g, NewRecord{CSL: it})
+		w.s.arxiv = fakeArxiv{}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.pool.Exec(ctx, `UPDATE ref_items SET check_state = 'verified', check_source = 'Crossref', check_fill = false,
+			updated_at = created_at WHERE id = $1`, r.ID); err != nil {
+			t.Fatal(err)
+		}
+		return r.ID
+	}
+	fromCrossref := csl.Item{Type: "document", Title: trialTitle, DOI: trialDOI, Extra: map[string]json.RawMessage{"source": json.RawMessage(`"Crossref"`)}}
+	looked := stored(fromCrossref)
+	edited := stored(fromCrossref)
+	if _, err := w.pool.Exec(ctx, `UPDATE ref_items SET updated_at = created_at + interval '1 minute' WHERE id = $1`, edited); err != nil {
+		t.Fatal(err)
+	}
+	typed := stored(csl.Item{Type: "document", Title: "A leaflet for parents", DOI: trialDOI})
+	up, err := os.ReadFile("../db/migrations/00239_references_crossref_types.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql := strings.Split(strings.Split(string(up), "-- +goose Up")[1], "-- +goose Down")[0]
+	if _, err := w.pool.Exec(ctx, sql); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := w.s.CheckDue(ctx, 100, time.Minute); err != nil || n != 1 {
+		t.Fatalf("pass %d %v", n, err)
+	}
+	for id, want := range map[int64]string{looked: "article-journal", edited: "document", typed: "document"} {
+		if r, _ := w.s.Get(ctx, w.dan, g, id); r.CSL.Type != want || r.Check.State != checkVerified {
+			t.Errorf("record %d: %s %+v, want %s", id, r.CSL.Type, r.Check, want)
+		}
 	}
 }
