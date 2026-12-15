@@ -15,6 +15,7 @@ import { useData } from '../../lib/data'
 import { ago, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import { ask, Button, ErrorText, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { countRows, recognitionOff, recognitionOn } from './counts'
 import '../settings/settings.css'
 import './index.css'
 
@@ -148,18 +149,10 @@ function Rate({ label, value, onChange, max, unit }: { label: string; value: str
 }
 
 function Counts({ data }: { data: Status }) {
-  const rows: [string, number][] = [
-    ['Indexed', data.ready], ['Waiting', data.waiting], ['Not indexed', data.skipped], ['Failed', data.failed],
-    ['Queued', data.queued], ['Parts', data.parts],
-  ]
-  if (data.settings.embedModel) rows.push(['With meaning', data.withVectors], ['Parts to embed', data.partsToEmbed])
-  else if (data.meaningPossible) rows.push(['Parts to embed', data.parts])
-  if (data.ocrPossible) rows.push(['To recognise', data.toRecognise], ['Recognised', data.recognised])
-  if (data.ocrPossible && data.toReread > 0) rows.push(['Pages to read again', data.toReread])
   return (
     <>
       <dl className="ix-counts" aria-label="Counts">
-        {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{nf.format(v)}</dd></div>)}
+        {countRows(data).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{nf.format(v)}</dd></div>)}
       </dl>
       {data.settings.ocr && data.ocrHeld && <p className="muted small" role="status">Text recognition paused: {data.ocrHeld}</p>}
     </>
@@ -177,7 +170,7 @@ function Problems({ data }: { data: Status }) {
       <ul className="ix-list">
         {list.map((p) => (
           <li key={p.kind + p.path + p.at}>
-            <span className="ix-row"><strong>{p.path}</strong><span className="badge">{states[p.state] ?? p.state}</span></span>
+            <span className="ix-row"><strong>{p.path}</strong><span className="badge">{p.state === 'waiting' && !recognitionOn(data) ? recognitionOff : states[p.state] ?? p.state}</span></span>
             <span className="muted small">{p.reason} · <time dateTime={p.at} title={when(p.at)}>{ago(p.at)}</time></span>
           </li>
         ))}

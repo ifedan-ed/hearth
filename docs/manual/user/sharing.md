@@ -107,7 +107,9 @@ Each link has its own settings:
   - Send link by mail: mails the address to someone.
 
 A visitor with a password-protected link types the password once per
-browser. Wrong guesses are slowed down, as on the sign-in page.
+browser. Wrong guesses are slowed down, as on the sign-in page, for the
+network they come from only: someone guessing elsewhere never keeps the
+link closed to the people you sent it to.
 
 ### Deleting a link
 

@@ -138,3 +138,28 @@ func TestJailProgramRequired(t *testing.T) {
 		t.Fatalf("missing jail program: %v", err)
 	}
 }
+
+// TestInputIsTheOpenFile: a file given with Dir.Input is the jailed
+// program's stdin as the descriptor itself, so it seeks in it (ffmpeg's
+// fd: protocol does), while the same file by its path stays refused.
+func TestInputIsTheOpenFile(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "video.mp4")
+	if err := os.WriteFile(p, []byte("start:the rest"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	r := runner(t, Config{Path: buildStatic(t, "./testdata/seekin"), Jail: &Jail{Program: jailtest.Program(t)}})
+	d := dir(t, r)
+	d.Input(f)
+	res, err := r.Run(context.Background(), d, []string{p}, []byte("ignored"), 1<<10)
+	if err != nil || res.Exit != nil {
+		t.Fatalf("%v %v %s", err, res.Exit, res.Stderr)
+	}
+	if out := string(res.Stdout); out != "read \"the rest\" <nil>\npath refused\n" {
+		t.Fatalf("got %q", out)
+	}
+}

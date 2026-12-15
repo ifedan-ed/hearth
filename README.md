@@ -3703,7 +3703,7 @@ every mistake named.
 | BACKUP_TEST_DATABASE_URL | empty | An empty database for the weekly restore test; empty: it makes and drops one beside DATABASE_URL's (needs CREATEDB) |
 | ERROR_REPORTS_SERVER_DSN, ERROR_REPORTS_WEB_DSN | empty (off) | GlitchTip project keys |
 | ERROR_REPORTS_ENVIRONMENT | production | |
-| FFMPEG_PATH | empty (off) | ffmpeg for video thumbnails; the image ships /usr/local/bin/ffmpeg |
+| FFMPEG_PATH | empty (off) | ffmpeg for video thumbnails and video stickers, always run in the jail (a static build; the image ships /usr/local/bin/ffmpeg) |
 | CLAMAV_ADDRESS | empty (off) | clamd's host:port for the virus scan on upload |
 | TRASH_DAYS | 30 | Deleted items are kept this long |
 | MAX_VERSIONS | 50 | Versions kept per file, after thinning |

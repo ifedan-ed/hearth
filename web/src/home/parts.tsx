@@ -158,21 +158,37 @@ const kindGlyph: Record<Kind, string> = {
   sheet: mdiFileExcelOutline, slides: mdiFilePowerpointOutline, doc: mdiFileDocumentOutline, note: mdiLanguageMarkdownOutline, archive: mdiZipBoxOutline, file: mdiFileOutline,
 }
 
+// useShown says whether a preview at src may still be drawn: false once it
+// failed to load (a picture that does not decode, a preview the server
+// could not make), so the kind's icon stands in its place as in Files,
+// never the browser's broken-picture mark. Keyed by src, so a row reused
+// for another file tries that file's preview afresh.
+function useShown(src: string): [boolean, () => void] {
+  const [failed, setFailed] = useState<string | null>(null)
+  return [failed !== src, () => setFailed(src)]
+}
+
 // FileMark is a file's small picture in a list: its thumbnail when it is
-// a picture, otherwise its kind's icon in that kind's colour.
+// a picture, otherwise (or when the thumbnail fails) its kind's icon in
+// that kind's colour.
 export function FileMark({ it, size = 36 }: { it: { mime?: string; isDir: boolean; name: string; mount?: string; preview?: boolean; path?: string; etag?: string }; size?: number }) {
   const k = kindOf(it)
-  if (it.preview && k === 'image') return <span className="hm-mark" style={{ width: size, height: size }}><img src={previewSrc(it as FileItem, 64)} alt="" loading="lazy" /></span>
+  const src = it.preview && k === 'image' ? previewSrc(it as FileItem, 64) : ''
+  const [shown, failed] = useShown(src)
+  if (src && shown) return <span className="hm-mark" style={{ width: size, height: size }}><img src={src} alt="" loading="lazy" onError={failed} /></span>
   return <span className={`hm-mark hm-k-${k}`} style={{ width: size, height: size }}><Glyph d={kindGlyph[k]} size={Math.round(size * 0.58)} /></span>
 }
 
 // FileCover is a file's large picture: its preview (a document's first
-// page from the top), or its kind's icon.
+// page from the top), or its kind's icon (also when the preview fails).
 export function FileCover({ it }: { it: FileItem }) {
   const k = kindOf(it)
+  const src = it.preview ? previewSrc(it, 512) : ''
+  const [shown, failed] = useShown(src)
+  const pic = src !== '' && shown
   return (
-    <span className={`hm-cover hm-k-${k}${it.preview && k !== 'image' ? ' page' : ''}`}>
-      {it.preview ? <img src={previewSrc(it, 512)} alt="" loading="lazy" /> : <Glyph d={kindGlyph[k]} size={44} />}
+    <span className={`hm-cover hm-k-${k}${pic && k !== 'image' ? ' page' : ''}`}>
+      {pic ? <img src={src} alt="" loading="lazy" onError={failed} /> : <Glyph d={kindGlyph[k]} size={44} />}
     </span>
   )
 }

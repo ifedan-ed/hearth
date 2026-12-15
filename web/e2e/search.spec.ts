@@ -7,7 +7,7 @@
 // picture of text found by its words once the background recognition
 // has read it.
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { adminPassword, api, isPhone, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
+import { adminPassword, api, isPhone, makeUser, password, shot, shotThemes, signIn, signedIn, unique } from './helpers'
 import { boxes, connect, deliver, message } from './mail'
 
 // put uploads a text file as one person (the folders above it made).
@@ -302,13 +302,27 @@ test('a space page and a list row are found in contents and open in their space'
   await b.dispose()
 })
 
-test('the admin view of the search index', async ({ page }, info) => {
+test('the admin view of the search index', async ({ page, baseURL }, info) => {
   await signIn(page, 'admin', adminPassword())
   await signedIn(page)
   await page.goto('/admin/index')
   await expect(page.getByRole('heading', { name: 'Search index', level: 1 })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Search contents by words' })).toBeVisible()
-  await expect(page.getByLabel('Counts').getByText('Indexed', { exact: true })).toBeVisible()
+  const counts = page.getByLabel('Counts')
+  await expect(counts.getByText('Indexed', { exact: true })).toBeVisible()
+  // With text recognition off, what waits for it is not a backlog: the
+  // tile says recognition is off, and no "Waiting" or "To recognise"
+  // (review 2026-12-15, B4).
+  const admin = await api(baseURL!, 'admin', adminPassword())
+  const st = (await admin.call('GET', '/admin/index')) as { ocrPossible: boolean; settings: { ocr: boolean } }
+  await admin.dispose()
+  if (!(st.ocrPossible && st.settings.ocr)) {
+    await expect(counts.getByText('Text recognition off', { exact: true })).toBeVisible()
+    await expect(counts.getByText('Waiting', { exact: true })).toHaveCount(0)
+    await expect(counts.getByText('To recognise', { exact: true })).toHaveCount(0)
+  } else {
+    await expect(counts.getByText('Waiting', { exact: true })).toBeVisible()
+  }
   // Personal ranking is the admins' to switch off; on unless they do.
   await expect(page.getByRole('switch', { name: 'Personal ranking' })).toHaveAttribute('aria-checked', 'true')
   // A model brings its meaning cutoff: the stand-in's is not calibrated,
@@ -323,7 +337,7 @@ test('the admin view of the search index', async ({ page }, info) => {
     await meaning.selectOption('')
     await expect(cutoff).toBeHidden()
   }
-  await shot(page, info, 'search-04-admin')
+  await shotThemes(page, info, 'search-04-admin')
 })
 
 // textPicture draws words in the page's canvas, as a photographed notice

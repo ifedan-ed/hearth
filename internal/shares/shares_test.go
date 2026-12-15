@@ -282,14 +282,19 @@ func TestLinksPasswordsLimitsAndDrops(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Guessing: the link's own count (two free, then a wait) holds back
-	// every address, so many addresses gain nothing.
+	// Guessing: the link's count per network (two free, then a wait)
+	// holds back the guesser, even with the right password; the people
+	// the link was sent to, elsewhere, are not locked out by it.
 	g, _ := e.sh.Create(e.ctx, dan, shares.Request{Path: "/Pub/a.txt", Type: shares.TypeLink, Password: str("pw")})
+	guesser := netip.MustParseAddr("198.51.100.4")
 	for i := 0; i < 3; i++ {
-		_, _ = e.sh.Unlock(e.ctx, netip.AddrFrom4([4]byte{198, 51, 100, byte(i)}), g.Token, "guess")
+		_, _ = e.sh.Unlock(e.ctx, guesser, g.Token, "guess")
 	}
-	if _, err := e.sh.Unlock(e.ctx, netip.MustParseAddr("192.0.2.9"), g.Token, "pw"); err == nil || !strings.Contains(err.Error(), "too_many_tries") {
-		t.Fatalf("not throttled: %v", err)
+	if _, err := e.sh.Unlock(e.ctx, guesser, g.Token, "pw"); err == nil || !strings.Contains(err.Error(), "too_many_tries") {
+		t.Fatalf("the guesser is not throttled: %v", err)
+	}
+	if _, err := e.sh.Unlock(e.ctx, netip.MustParseAddr("192.0.2.9"), g.Token, "pw"); err != nil {
+		t.Fatalf("a visitor elsewhere is locked out by a stranger's guesses: %v", err)
 	}
 	link, err := e.sh.OpenLink(e.ctx, l.Token, cookie)
 	if err != nil {

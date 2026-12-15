@@ -516,7 +516,13 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		}
 	}
 	// One preview generator: thumbnails, and PDF text for the Copilot.
-	gen := preview.New(preview.Config{FFmpegPath: cfg.Media.FFmpegPath, Images: a.Images})
+	// ffmpeg runs only in the jail: a server that cannot jail it does not
+	// start with FFMPEG_PATH set, rather than run it bare.
+	ff, err := preview.NewFFmpeg(cfg.Media.FFmpegPath, cfg.Media.Jail, "")
+	if err != nil {
+		return a, fmt.Errorf("FFMPEG_PATH: %w", err)
+	}
+	gen := preview.New(preview.Config{FFmpeg: ff, Images: a.Images})
 	// One adapter, so Files' thumbnails and Photos' tiers share its slots.
 	pv := &previews{g: gen, slots: make(chan struct{}, 4)}
 	a.Files.SetPreviewer(pv)
@@ -942,7 +948,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		// converter over the picture engine, with ffmpeg in the jail for
 		// video stickers. An ffmpeg that cannot be jailed costs only the
 		// video stickers, so it is said and not fatal.
-		conv, err := stickers.New(stickers.Config{Images: a.Images, FFmpeg: cfg.Media.FFmpegPath, Jail: cfg.Images.Limiter})
+		conv, err := stickers.New(stickers.Config{Images: a.Images, FFmpeg: cfg.Media.FFmpegPath, Jail: cfg.Media.Jail})
 		if err != nil {
 			a.Log.Warn("talk: video stickers are off", "err", err)
 			if conv, err = stickers.New(stickers.Config{Images: a.Images}); err != nil {

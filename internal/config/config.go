@@ -284,9 +284,13 @@ type ErrorReports struct {
 
 // Media is what previews may use (internal/preview).
 type Media struct {
-	// FFMPEG_PATH: the ffmpeg binary for video poster frames (the image
-	// ships /usr/local/bin/ffmpeg). Empty: no video thumbnails.
+	// FFMPEG_PATH: the ffmpeg binary for video poster frames and video
+	// stickers (the image ships /usr/local/bin/ffmpeg, a static build).
+	// Empty: no video thumbnails. It only ever runs in the jail.
 	FFmpegPath string
+	// Jail is the jail program ffmpeg runs in (cmd/hearth-jail beside
+	// Hearth's binary): not a setting.
+	Jail string
 }
 
 // Scan is the virus scan on upload (internal/scan).
@@ -1022,13 +1026,13 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	// The jail program, hearth-jail beside Hearth's own binary, starts
 	// every engine: it confines Typst, and sets each engine's limits
 	// before the engine's first instruction (internal/confined).
-	if c.Typst.Engine != "" || c.PDF.Engine != "" || c.Images.Engine != "" || c.OCR.Helper != "" {
+	if c.Typst.Engine != "" || c.PDF.Engine != "" || c.Images.Engine != "" || c.OCR.Helper != "" || c.Media.FFmpegPath != "" {
 		self, err := os.Executable()
 		if err != nil {
-			r.fail("TYPST_ENGINE, PDF_ENGINE, IMAGE_ENGINE, OCR_HELPER: the jail program is found beside Hearth's binary, whose path is unknown: %v", err)
+			r.fail("TYPST_ENGINE, PDF_ENGINE, IMAGE_ENGINE, OCR_HELPER, FFMPEG_PATH: the jail program is found beside Hearth's binary, whose path is unknown: %v", err)
 		}
 		jail := filepath.Join(filepath.Dir(self), "hearth-jail")
-		c.Typst.Jail, c.PDF.Limiter, c.Images.Limiter, c.OCR.Limiter = jail, jail, jail, jail
+		c.Typst.Jail, c.PDF.Limiter, c.Images.Limiter, c.OCR.Limiter, c.Media.Jail = jail, jail, jail, jail, jail
 	}
 	if t := c.PDF.TSA; t != "" && !strings.HasPrefix(t, "http://") && !strings.HasPrefix(t, "https://") {
 		r.fail("PDF_TSA_URL: an http or https address")

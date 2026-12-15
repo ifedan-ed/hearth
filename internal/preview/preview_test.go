@@ -320,11 +320,8 @@ func TestAudioCover(t *testing.T) {
 }
 
 func TestVideo(t *testing.T) {
-	ff, err := exec.LookPath("ffmpeg")
-	if err != nil {
-		t.Skip("ffmpeg not installed; the image ships one (Dockerfile)")
-	}
-	g := New(Config{FFmpegPath: ff})
+	ff, jailed := testFFmpeg(t)
+	g := New(Config{FFmpeg: jailed})
 	dir := t.TempDir()
 	long, short := filepath.Join(dir, "long.mp4"), filepath.Join(dir, "short.mp4")
 	for _, v := range []struct{ path, dur string }{{long, "2"}, {short, "0.4"}} {

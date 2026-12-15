@@ -38,10 +38,19 @@
 // With Valkey away a try is refused as unavailable, never let through
 // uncounted.
 //
+// A public link's password (BeginLink) climbs the stranger's ladder per
+// link and network: a link's visitors are nobody's account and have no
+// known device, so the network is what tells them apart, and two wrong
+// tries from a stranger elsewhere never lock the link for the people it
+// was sent to (review 2026-12-15, S3). Against guessing spread over many
+// networks, all of a link's wrong tries together close it to strangers
+// for a day at LinkCeiling.
+//
 // Keys (Hearth's Valkey, kv.Prefix first): tries:<kind>:<subject>[:<device>]
 // the count, living a day from the last try; tries-wait:<same> the time the
 // next try is allowed, in Unix milliseconds, living until then; tries-net:
-// <network> a network's wrong tries in its window.
+// <network> a network's wrong tries in its window; tries-link:<link> a
+// link's wrong tries from every network, living a day from the first.
 package tries
 
 import (
@@ -242,7 +251,41 @@ type Try struct {
 	count   string // "" for a network-only try
 	waitKey string
 	net     string // "" for a known device's try
-	n       int64
+	// wide is a link's count over every network (BeginLink), "" else.
+	wide string
+	n    int64
+}
+
+// LinkCeiling is how many wrong passwords one link takes in a day from
+// all networks together before it is closed to every stranger until the
+// day is out. Each network is held to the stranger's ladder (five a day)
+// before that, so reaching it takes some twenty networks at once: a
+// guessing farm, never a passer-by.
+const LinkCeiling = 100
+
+// BeginLink is Begin for a public link's password (link: the link's own
+// key, its token with a prefix per kind of link). The ladder counts per
+// link and the visitor's network (Network); the link's count over every
+// network is checked against LinkCeiling first.
+func (c *Counter) BeginLink(ctx context.Context, link string, ip netip.Addr) (*Try, error) {
+	wide := kv.Prefix + "tries-link:" + link
+	n, err := c.kv.Do(ctx, c.kv.B().Get().Key(wide).Build()).AsInt64()
+	if err != nil && !valkey.IsValkeyNil(err) {
+		return nil, ErrUnavailable
+	}
+	if n >= LinkCeiling {
+		ms, err := c.kv.Do(ctx, c.kv.B().Pttl().Key(wide).Build()).AsInt64()
+		if err != nil {
+			return nil, ErrUnavailable
+		}
+		return nil, TooMany(max(time.Duration(ms)*time.Millisecond, time.Second))
+	}
+	t, err := c.Begin(ctx, LinkPassword, link+"@"+Network(ip), "", ip)
+	if err != nil {
+		return nil, err
+	}
+	t.wide = wide
+	return t, nil
 }
 
 // Begin is called before a secret is judged. kind is one of the kinds
@@ -315,6 +358,12 @@ func (t *Try) Wrong(ctx context.Context, said error) error {
 				return ErrUnavailable
 			}
 		}
+	}
+	if t.wide != "" {
+		// A day from the link's first wrong try (NX), as the network's
+		// window.
+		t.c.kv.DoMulti(ctx, t.c.kv.B().Incr().Key(t.wide).Build(),
+			t.c.kv.B().Pexpire().Key(t.wide).Milliseconds(Closed.Milliseconds()).Nx().Build())
 	}
 	if t.count == "" {
 		return said

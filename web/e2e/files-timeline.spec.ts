@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { api, chooseView, gotoSettings, isPhone, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
+import { api, chooseView, gotoSettings, isPhone, makeUser, password, shot, shotThemes, signIn, signedIn, unique } from './helpers'
 import { connectDovecot, openMail } from './mail'
 import { client } from './selection-setup'
 import { person, plus } from './talkpair'
@@ -95,12 +95,25 @@ test('Files timeline: the view, the scrubber, a video, Edit with Replace or a co
     await expect(views.getByRole('button', { name: 'Timeline', exact: true })).toHaveAttribute('aria-pressed', 'false')
     await shot(page, info, 'ftl-1b-views')
   }
-  // Photos' old address opens the timeline of all of Files, for that
-  // visit only: Files from the menu afterwards is the list again.
+  // The Photos entry opens the timeline of all of Files, for that visit
+  // only. The address keeps the view, so a reload (or a tab the browser
+  // dropped) is still the Timeline (review 2026-12-15, U1); choosing
+  // List takes it out, and Files from the menu afterwards is the list.
   await page.goto('/photos')
-  await expect(page).toHaveURL(/\/files$/)
+  await expect(page).toHaveURL(/\/files\?view=timeline$/)
   await waitTiles(page, Math.min(shown + 1, 8))
   await expect.poll(async () => page.locator('.ph-tile').count()).toBe(shown + 1)
+  await page.reload()
+  await waitTiles(page, Math.min(shown + 1, 8))
+  await expect.poll(async () => page.locator('.ph-tile').count()).toBe(shown + 1)
+  await shotThemes(page, info, 'ftl-1c-photos-reloaded')
+  await page.goto('/files')
+  await expect(page.getByRole('grid', { name: 'Files' })).toBeVisible()
+  await expect(page.locator('.ph-tile')).toHaveCount(0)
+  await page.goto('/photos')
+  await waitTiles(page, Math.min(shown + 1, 8))
+  await chooseView(page, 'List')
+  await expect(page).toHaveURL(/\/files$/)
   await page.reload()
   await expect(page.getByRole('grid', { name: 'Files' })).toBeVisible()
   await expect(page.locator('.ph-tile')).toHaveCount(0)

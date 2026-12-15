@@ -397,7 +397,7 @@ func (s *Service) Unlock(ctx context.Context, ip netip.Addr, token string, proof
 	}
 	var try *tries.Try
 	if r.Salt != nil && s.tries != nil {
-		if try, err = s.tries.Begin(ctx, tries.LinkPassword, "e2e:"+token, "", ip); err != nil {
+		if try, err = s.tries.BeginLink(ctx, "e2e:"+token, ip); err != nil {
 			return Opened{}, err
 		}
 	}

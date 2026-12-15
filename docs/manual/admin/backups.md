@@ -181,8 +181,11 @@ backup or another tool.
 
 ## Checking that backups work
 
-The top of the page shows Last backup and Last restore test, each with
-its state, and the next planned times. Back up now and Test restore now
+The top of the page shows Nightly backups (On, Off, No target, or Off
+on this server), Last backup and Last restore test, each with its state,
+and the next planned times. While nightly backups are not on, a past
+backup's Done is grey rather than green: it is history, not a sign that
+the server is backed up. Back up now and Test restore now
 start one at once. History lists every run, test and restore.
 
 The weekly restore test takes the newest backup and restores it into

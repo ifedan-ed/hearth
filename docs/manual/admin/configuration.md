@@ -830,7 +830,18 @@ The largest picture file read, in megabytes.
 
 Default: empty (no video thumbnails).
 
-ffmpeg, for video poster frames: `/usr/local/bin/ffmpeg` in the image.
+ffmpeg, for video poster frames and Talk's video stickers:
+`/usr/local/bin/ffmpeg` in the image. It always runs inside the jail
+program `hearth-jail`, which must sit beside Hearth's binary (the image
+has it): no network, no file but the video it is given, at most 1 GB of
+memory and 30 seconds a run. Hearth does not start with this set and the
+jail missing, and never runs ffmpeg outside it. The jail lets ffmpeg
+read no shared library, so it must be a static build, as the image's is.
+
+A video on the server's own disk is handed to ffmpeg as it is. One on
+other storage (S3, an external folder) or in a folder encrypted at rest
+is copied into memory first, up to 512 MB; a larger one there gets no
+poster frame.
 
 ## Typst
 

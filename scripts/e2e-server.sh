@@ -41,11 +41,12 @@ go run ./scripts/resetdb "$TEST_DATABASE_URL" "$TEST_VALKEY_URL"
 # compressing as live) is where browsers come in.
 export PUBLIC_URL="${E2E_PUBLIC_URL:-http://localhost:$port}" LISTEN="127.0.0.1:$port" DATABASE_URL="$TEST_DATABASE_URL" VALKEY_URL="$TEST_VALKEY_URL"
 export MASTER_KEY_FILE="$work/master.key" STORAGE=local STORAGE_DIR="$work/files" SYNC_LINEAGE_DIR="$work/lineage" LOG_LEVEL=warn
-# Video poster frames, when the machine has ffmpeg; the image's static
-# ffmpeg when scripts/build-image-engine.sh has put it beside the picture
-# engine, since Talk's video stickers need one the jail can run.
-command -v ffmpeg >/dev/null && export FFMPEG_PATH=$(command -v ffmpeg)
-[ -x imageops/bin/ffmpeg ] && export FFMPEG_PATH="$PWD/imageops/bin/ffmpeg"
+# Video poster frames and Talk's video stickers: the image's static
+# ffmpeg, when scripts/build-image-engine.sh has put it beside the picture
+# engine. ffmpeg runs only in the jail, which lets it read no shared
+# library, so a machine's own ffmpeg will not do; without the image's,
+# videos get no poster frame.
+if [ -x imageops/bin/ffmpeg ]; then export FFMPEG_PATH="$PWD/imageops/bin/ffmpeg"; fi
 # A server folder admins may mount (the external storage tests).
 ext=${E2E_EXTERNAL:-$work/external}
 mkdir -p "$ext/media" && printf 'la la' > "$ext/media/song.txt"
