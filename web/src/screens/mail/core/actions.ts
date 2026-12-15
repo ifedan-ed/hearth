@@ -6,6 +6,7 @@
 import { observable } from './reactive'
 import * as nc from './api'
 import { showAction } from './toast'
+import type { Email } from './types'
 import { emails, handleError, isGroup, refOf, splitRef, state, threadRefOf } from './state'
 import { currentRole, destroyThreads, ensureRoleMailbox, moveThreads, openThread, refreshAccount, setKeyword, threadEmails, viewMailboxFor } from './store'
 import { whenText } from './when'
@@ -31,8 +32,33 @@ export function isThreadUnread(threadRef: string): boolean {
   return threadEmails(threadRef).some((e) => !e.keywords.$seen)
 }
 
+/**
+ * The star rule for a conversation, one for the list row, its hover
+ * button, the reader toolbar, the selection menu and the "s" key: it is
+ * starred when any of its messages carries $flagged, whichever one.
+ */
+export function threadFlagged(members: Email[]): boolean {
+  return members.some((e) => e.keywords.$flagged)
+}
+
+/**
+ * The messages whose $flagged changes when a conversation is starred
+ * (`on`) or unstarred. Starring flags the newest message, as most mail
+ * apps do (the newest that is not a draft, unless only drafts are left),
+ * and nothing when it is starred already; unstarring takes the flag off
+ * every flagged message, so no star is left behind on an older one.
+ */
+export function flagTargets(members: Email[], on: boolean): Email[] {
+  if (!on) return members.filter((e) => e.keywords.$flagged)
+  if (threadFlagged(members)) return []
+  const written = members.filter((e) => !e.keywords.$draft)
+  const pool = written.length ? written : members
+  const newest = pool.reduce<Email | undefined>((a, e) => (!a || Date.parse(e.receivedAt) >= Date.parse(a.receivedAt) ? e : a), undefined)
+  return newest ? [newest] : []
+}
+
 export function isThreadFlagged(threadRef: string): boolean {
-  return threadEmails(threadRef).some((e) => e.keywords.$flagged)
+  return threadFlagged(threadEmails(threadRef))
 }
 
 // byAccount splits conversations by their account: a move is one call per
@@ -106,12 +132,9 @@ export function toggleFlag(threadRef: string) {
   setFlag([threadRef], !isThreadFlagged(threadRef))
 }
 
-/** Star conversations (the newest message of each) or take every star off them. */
+/** Star conversations or take every star off them (flagTargets says which messages). */
 export function setFlag(threadRefs: string[], on: boolean) {
-  const members = threadRefs.map((t) => threadEmails(t))
-  const refs = on
-    ? members.filter((m) => !m.some((e) => e.keywords.$flagged)).map((m) => m.at(-1)).filter((e): e is NonNullable<typeof e> => !!e).map(refOf)
-    : members.flat().filter((e) => e.keywords.$flagged).map(refOf)
+  const refs = threadRefs.flatMap((t) => flagTargets(threadEmails(t), on)).map(refOf)
   if (refs.length) void setKeyword(refs, '$flagged', on)
 }
 
