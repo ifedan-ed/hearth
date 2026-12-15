@@ -180,8 +180,11 @@ test('iPhone: Citations from the phone editor\'s menu, the panel over the docume
   // The menu lists the add-ins' own tabs only (Citations, AI Tools), never
   // a second Review or Home for buttons that live on the editor's tabs.
   await tapOn(ed.locator('#btn-settings').first())
-  await expect(ed.locator('.list li', { hasText: /^\s*Citations\s*$/ })).toHaveCount(1)
-  await expect(ed.locator('.list li', { hasText: /^\s*(Review|Home)\s*$/ })).toHaveCount(0)
+  // (the phone editor keeps the menu it opened first in the page beside
+  // the new one: one menu's list is counted)
+  const menu = ed.locator('.modal-in .list').last()
+  await expect(menu.locator('li', { hasText: /^\s*Citations\s*$/ })).toHaveCount(1)
+  await expect(menu.locator('li', { hasText: /^\s*(Review|Home)\s*$/ })).toHaveCount(0)
   await shot(page, info, 'iphone-7-menu-again')
   await s.ctx.dispose()
 })
