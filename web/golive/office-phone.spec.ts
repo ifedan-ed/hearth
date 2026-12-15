@@ -348,7 +348,17 @@ async function addinTabs(page: Page, info: TestInfo, ed: Frame, where: string, t
       const it = itemExact(ed, t)
       if (!(await it.count())) return 'absent from the menu'
       await tap(page, it)
-      await expect(ed.locator('.actions-modal.modal-in')).toBeVisible({ timeout: 10_000 })
+      // An entry for a single button presses it at once: no sheet, the
+      // add-in's window (if it has one) opens.
+      const sheet = await ed.locator('.actions-modal.modal-in').waitFor({ timeout: 6_000 }).then(() => true, () => false)
+      if (!sheet) {
+        await page.waitForTimeout(4000)
+        const win = await ed.locator('.plugin-window-popup').count()
+        await shot(page, info, `${where}-addin-${t.replace(/\W+/g, '')}`)
+        if (win) await tap(page, ed.locator('.plugin-window-popup .plugin-window-close')).catch(() => {})
+        await closeAll(page, ed)
+        return { direct: true, window: win ? 'opened' : 'none' }
+      }
       const list = await ed.locator('.actions-modal.modal-in .actions-button').allTextContents()
       await shot(page, info, `${where}-addin-${t.replace(/\W+/g, '')}`)
       const p = press[t]
@@ -398,7 +408,11 @@ async function downloadAs(page: Page, info: TestInfo, ed: Frame, where: string, 
 
 // --- Word on a phone ---
 
-async function wordPhone(browser: Browser, use: Parameters<Browser['newContext']>[0], info: TestInfo, where: string, full: boolean) {
+// wordPhone walks Word on a phone: 'menus' the Add and Edit menus and
+// inserting; 'rest' comments, find, review, settings, print, download,
+// the add-ins; 'brief' the bar and menus' first level only (two tests,
+// so neither runs past its time on a slow test machine).
+async function wordPhone(browser: Browser, use: Parameters<Browser['newContext']>[0], info: TestInfo, where: string, mode: 'menus' | 'rest' | 'brief') {
   const s = await session(A)
   const doc = (await s.call('POST', '/office/new', { folder: '/', kind: 'document', name: `Phone W ${where} ${run}` })) as { id: number; path?: string; name?: string }
   log(where, 'doc', doc)
@@ -441,13 +455,31 @@ async function wordPhone(browser: Browser, use: Parameters<Browser['newContext']
   })
 
   // The Add and Edit menus.
-  await probe(where, 'add-menu', () => menuWalk(page, info, ed, where, 'plus', 'add', full ? ['Image', 'Link', 'Break', 'Footnote', 'Table of Contents', 'Page Number', 'Comment'] : []))
-  await probe(where, 'edit-menu', async () => {
+  if (mode !== 'rest') await probe(where, 'add-menu', () => menuWalk(page, info, ed, where, 'plus', 'add', mode === 'menus' ? ['Image', 'Link', 'Break', 'Footnote', 'Table of Contents', 'Page Number', 'Comment'] : []))
+  if (mode !== 'rest') await probe(where, 'edit-menu', async () => {
     await tapDoc(page, 0.2)
-    await menuWalk(page, info, ed, where, 'edit-settings', 'edit', full ? ['Fonts', 'Text', 'Paragraph', 'Styles'] : [])
+    await menuWalk(page, info, ed, where, 'edit-settings', 'edit', mode === 'menus' ? ['Fonts', 'Text', 'Paragraph', 'Styles'] : [])
   })
 
-  if (full) {
+  const viaOther = async (name: string, steps: (string | RegExp)[], after?: () => Promise<unknown>) => probe(where, `insert-${name}`, async () => {
+    await closeAll(page, ed)
+    await tapDoc(page, 0.15)
+    await tap(page, barButton(ed, 'plus'))
+    await tap(page, tabIcon(ed, 'icon-add-other'), 300).catch(() => {})
+    if (!(await itemExact(ed, steps[0] as string).count())) return 'absent: ' + JSON.stringify(await texts(ed))
+    const h0 = await canvasSum(ed)
+    for (const st of steps) {
+      const loc = typeof st === 'string' ? itemExact(ed, st) : top(ed).locator('.list-button, .button, a', { hasText: st }).first()
+      await tap(page, loc)
+      await page.waitForTimeout(800)
+    }
+    const extra = after ? await after() : undefined
+    await page.waitForTimeout(1500)
+    await shot(page, info, `${where}-insert-${name}`)
+    await closeAll(page, ed)
+    return { drawn: h0 !== (await canvasSum(ed)), extra }
+  })
+  if (mode === 'menus') {
     // Inserting: a table, a page break, a footnote, a link, a comment.
     await probe(where, 'insert-table', async () => {
       await tapDoc(page, 0.2)
@@ -467,24 +499,6 @@ async function wordPhone(browser: Browser, use: Parameters<Browser['newContext']
       await shot(page, info, `${where}-table`)
       return { asked, drawn: h0 !== (await canvasSum(ed)) }
     })
-    const viaOther = async (name: string, steps: (string | RegExp)[], after?: () => Promise<unknown>) => probe(where, `insert-${name}`, async () => {
-      await closeAll(page, ed)
-      await tapDoc(page, 0.15)
-      await tap(page, barButton(ed, 'plus'))
-      await tap(page, tabIcon(ed, 'icon-add-other'), 300).catch(() => {})
-      if (!(await itemExact(ed, steps[0] as string).count())) return 'absent: ' + JSON.stringify(await texts(ed))
-      const h0 = await canvasSum(ed)
-      for (const st of steps) {
-        const loc = typeof st === 'string' ? itemExact(ed, st) : top(ed).locator('.list-button, .button, a', { hasText: st }).first()
-        await tap(page, loc)
-        await page.waitForTimeout(800)
-      }
-      const extra = after ? await after() : undefined
-      await page.waitForTimeout(1500)
-      await shot(page, info, `${where}-insert-${name}`)
-      await closeAll(page, ed)
-      return { drawn: h0 !== (await canvasSum(ed)), extra }
-    })
     await viaOther('page-break', ['Break', 'Page Break'])
     await viaOther('footnote', ['Footnote', /^Insert Footnote$/])
     await viaOther('link', ['Link'], async () => {
@@ -495,6 +509,8 @@ async function wordPhone(browser: Browser, use: Parameters<Browser['newContext']
       await tap(page, top(ed).locator('a', { hasText: /^(Insert|Done)$/ }).last())
       return { linkFieldFont: fs, fonts }
     })
+  }
+  if (mode === 'rest') {
     await viaOther('comment', ['Comment'], async () => {
       await page.waitForTimeout(800)
       const t = await texts(ed)
@@ -573,7 +589,7 @@ async function wordPhone(browser: Browser, use: Parameters<Browser['newContext']
     })
 
     // The settings menu and its entries.
-    await probe(where, 'settings-walk', () => settingsWalk(page, info, ed, where, ['Document Settings', 'Application Settings', 'Download', 'Document Info', 'Navigation', 'Protection', 'Version History', 'Spell Checking', 'Help']))
+    await probe(where, 'settings-walk', () => settingsWalk(page, info, ed, where, ['Document Settings', 'Application Settings', 'Download', 'Document Info', 'Navigation', 'Protection', 'Help']))
     await probe(where, 'print', async () => {
       const pop = page.context().waitForEvent('page', { timeout: 20_000 }).catch(() => null)
       const dl = page.waitForEvent('download', { timeout: 20_000 }).catch(() => null)
@@ -587,7 +603,7 @@ async function wordPhone(browser: Browser, use: Parameters<Browser['newContext']
     await downloadAs(page, info, ed, where, 'DOCX')
 
     // The add-ins' tabs.
-    await addinTabs(page, info, ed, where, ['Citations', 'AI Tools', 'Review', 'Home', 'Plugins'], { 'AI Tools': 'Chat', Citations: 'Insert citation' })
+    await addinTabs(page, info, ed, where, ['Citations', 'AI Tools', 'Spelling and grammar', 'Thesaurus', 'Speech input', 'Help'], { 'AI Tools': 'Chat', Citations: 'Insert citation' })
 
   }
   return { ctx, page, ed, doc, s }
@@ -605,8 +621,12 @@ async function otherPhone(browser: Browser, use: Parameters<Browser['newContext'
   log(where, 'bar-editing', await bar(ed))
   await shot(page, info, `${where}-open`)
   await probe(where, 'type', async () => {
-    await tapDoc(page, kind === 'spreadsheet' ? 0.08 : 0.3)
-    if (kind === 'presentation') await page.touchscreen.tap(195, 300) // a double tap into the title box
+    // A cell or a title box takes typing after a double tap.
+    const box = (await page.locator('.office-frame').boundingBox())!
+    const at = kind === 'spreadsheet' ? { x: box.x + 60, y: box.y + 165 } : { x: box.x + box.width / 2, y: box.y + box.height * 0.3 }
+    await page.touchscreen.tap(at.x, at.y)
+    await page.waitForTimeout(150)
+    await page.touchscreen.tap(at.x, at.y)
     await page.waitForTimeout(600)
     await page.keyboard.type(kind === 'spreadsheet' ? '42' : 'Phone slide title', { delay: 30 })
     if (kind === 'spreadsheet') await page.keyboard.press('Enter')
@@ -621,7 +641,7 @@ async function otherPhone(browser: Browser, use: Parameters<Browser['newContext'
   })
   await probe(where, 'add-menu', () => menuWalk(page, info, ed, where, 'plus', 'add', kind === 'spreadsheet' ? ['Image', 'Link', 'Comment', 'Sort and Filter'] : ['Image', 'Link', 'Table', 'Comment']))
   await probe(where, 'edit-menu', () => menuWalk(page, info, ed, where, 'edit-settings', 'edit', []))
-  await probe(where, 'settings-walk', () => settingsWalk(page, info, ed, where, ['Spreadsheet Settings', 'Presentation Settings', 'Application Settings', 'Download', 'Version History', 'Collaboration']))
+  await probe(where, 'settings-walk', () => settingsWalk(page, info, ed, where, ['Spreadsheet Settings', 'Presentation Settings', 'Application Settings', 'Download', 'Collaboration']))
   await probe(where, 'find-replace', async () => {
     await settingsTo(page, ed, kind === 'spreadsheet' ? 'Find and Replace' : 'Find and Replace')
     const f = ed.locator('.searchbar input').first()
@@ -640,7 +660,7 @@ async function otherPhone(browser: Browser, use: Parameters<Browser['newContext'
     return t
   })
   await downloadAs(page, info, ed, where, 'PDF')
-  await addinTabs(page, info, ed, where, ['AI Tools', 'Citations', 'Review', 'Home'], { 'AI Tools': 'Chat' })
+  await addinTabs(page, info, ed, where, ['AI Tools', 'Spelling and grammar', 'Thesaurus', 'Speech input', 'Help'], { 'AI Tools': 'Chat' })
   await ctx.close()
   await s.ctx.dispose()
 }
@@ -685,15 +705,22 @@ async function desktopTabs(page: Page, info: TestInfo, where: string) {
   })
 }
 
-test.describe.configure({ mode: 'serial' })
 
-test('iPhone: Word in the phone editor', async ({ browser }, info) => {
+test('iPhone: Word in the phone editor, menus and inserting', async ({ browser }, info) => {
   test.skip(info.project.name !== 'iphone', 'the phone editor in WebKit')
   test.setTimeout(1_500_000)
-  const w = await wordPhone(browser, info.project.use, info, 'ipW', true)
+  const w = await wordPhone(browser, info.project.use, info, 'ipW', 'menus')
+  await w.ctx.close()
+  await w.s.ctx.dispose()
+})
+
+test('iPhone: Word in the phone editor, review, settings and add-ins', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'iphone', 'the phone editor in WebKit')
+  test.setTimeout(1_500_000)
+  const w = await wordPhone(browser, info.project.use, info, 'ipR', 'rest')
   // A second editor opens the same document at desktop size: does the
   // phone show two?
-  await probe('ipW', 'presence-desktop', async () => {
+  await probe('ipR', 'presence-desktop', async () => {
     // The same account at a desktop's size: a second editor in the
     // document, as a second person is.
     const b = await person(browser, { viewport: { width: 1280, height: 800 } }, A, 'ipW-2')
@@ -705,16 +732,24 @@ test('iPhone: Word in the phone editor', async ({ browser }, info) => {
     const users = itemExact(w.ed, 'Users')
     let u: string[] = []
     if (await users.count()) { await tap(w.page, users); u = await texts(w.ed) }
-    await shot(w.page, info, 'ipW-presence')
+    await shot(w.page, info, 'ipR-presence')
     await closeAll(w.page, w.ed)
     await b.ctx.close()
     return { bOpened: okOpen, menu: t, users: u }
   })
+  // Last: on a phone Version History turns the editor into its history
+  // mode (its own bar), so nothing after it would find the menu.
+  await probe('ipR', 'version-history', async () => {
+    await settingsTo(w.page, w.ed, 'Version History')
+    await w.page.waitForTimeout(4000)
+    await shot(w.page, info, 'ipR-version-history')
+    return { modal: await texts(w.ed), bar: await bar(w.ed) }
+  })
   // Hearth's own Share and version history, from the host page.
-  await probe('ipW', 'host-page', async () => {
+  await probe('ipR', 'host-page', async () => {
     await w.page.getByRole('button', { name: /back to files/i }).first().click()
     await w.page.waitForTimeout(3000)
-    await shot(w.page, info, 'ipW-back-in-files')
+    await shot(w.page, info, 'ipR-back-in-files')
     return w.page.url()
   })
   await w.ctx.close()
@@ -773,7 +808,7 @@ test('Pixel (Chromium mobile): Word in the phone editor', async ({ browser }, in
   test.setTimeout(900_000)
   const { defaultBrowserType: _, ...pixel } = devices['Pixel 7']
   void _
-  const w = await wordPhone(browser, pixel, info, 'pxW', false)
+  const w = await wordPhone(browser, pixel, info, 'pxW', 'brief')
   await probe('pxW', 'settings-walk', () => settingsWalk(w.page, info, w.ed, 'pxW', ['Download']))
   await addinTabs(w.page, info, w.ed, 'pxW', ['AI Tools', 'Citations'], { 'AI Tools': 'Chat' })
   await w.ctx.close()
