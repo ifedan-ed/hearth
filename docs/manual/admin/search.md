@@ -62,7 +62,10 @@ Go to Administration > Search index.
 - Personal ranking: among results that match equally well, what each
   person works with comes first. Only that person's own searches read
   their ranking. Turning it off deletes it for everyone.
-- Counts: what is indexed, with meaning, queued and failed.
+- Counts: what is indexed, with meaning, queued and failed. With text
+  recognition off (or not available on this server), the scans and
+  pictures that wait for it are counted under Text recognition off, not
+  as Waiting: nothing reads them until recognition is turned on.
 - Not indexed: the documents that could not be read, with the reason,
   and Read again for one.
 - Read every file again: reads every file again. Unchanged files keep

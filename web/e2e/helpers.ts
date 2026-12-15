@@ -47,6 +47,17 @@ export async function shot(page: Page, info: TestInfo, name: string) {
   }
 }
 
+// shotThemes is shot in the light theme and then the dark (name-light,
+// name-dark), back to light after: a screen whose looks changed is
+// looked at in both (AGENTS.md, Tests).
+export async function shotThemes(page: Page, info: TestInfo, name: string) {
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme })
+    await shot(page, info, `${name}-${scheme}`)
+  }
+  await page.emulateMedia({ colorScheme: 'light' })
+}
+
 // webkitClip: Playwright's WebKit on Linux refuses a picture taller or
 // wider than 32,767 device pixels ("Cannot take screenshot larger than
 // 32767 pixels on any dimension", its wkPage.validateScreenshotDimension;

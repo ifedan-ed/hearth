@@ -5,7 +5,7 @@
 // downloaded. Needs restic (scripts/fetch-restic.sh); skipped
 // without it, as the page then says backups are off.
 import { expect, request, test } from '@playwright/test'
-import { adminPassword, isPhone, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
+import { adminPassword, isPhone, makeUser, password, shot, shotThemes, signIn, signedIn, unique } from './helpers'
 
 // A public key only: nothing in the test can open the key copy, and need
 // not (the Go tests restore the key with its identity).
@@ -54,7 +54,10 @@ test('admin sets up backups, backs up, tests and restores a folder', async ({ pa
   await plan.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Saved').first()).toBeVisible()
   await expect(page.getByText(/^Backup .* · Test /)).toBeVisible()
-  await shot(page, info, 'backups-1-settings')
+  const state = page.getByRole('region', { name: 'State' })
+  const nightlyRow = state.locator('.setting').filter({ hasText: 'Nightly backups' })
+  await expect(nightlyRow.locator('.badge')).toHaveText('On')
+  await shotThemes(page, info, 'backups-1-settings')
 
   // Back up now; the history shows it done.
   const history = page.getByRole('region', { name: 'History' })
@@ -137,4 +140,17 @@ test('admin sets up backups, backs up, tests and restores a folder', async ({ pa
     await page.getByRole('button', { name: 'Restore kit' }).click()
     expect((await download).suggestedFilename()).toBe('hearth-restore-kit.json')
   }
+
+  // Nightly backups switched off: the page says so, and the last backup's
+  // "Done" is history, not the healthy green (review 2026-12-15, B3).
+  await nightly.click()
+  await expect(nightly).toHaveAttribute('aria-checked', 'false')
+  await plan.getByRole('button', { name: 'Save' }).click()
+  await expect(nightlyRow.locator('.badge')).toHaveText('Off')
+  await expect(nightlyRow.locator('.badge')).toHaveClass(/badge-warn/)
+  const last = state.locator('.setting').filter({ hasText: 'Last backup' }).locator('.badge')
+  await expect(last).toHaveText('Done')
+  await expect(last).not.toHaveClass(/badge-ok/)
+  await expect(page.getByText(/^Backup .* · Test /)).toHaveCount(0)
+  await shotThemes(page, info, 'backups-6-off')
 })

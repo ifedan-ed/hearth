@@ -5,7 +5,8 @@
 // rendered by PDFium compiled to WebAssembly and run inside the Go process
 // (no cgo, no external program); a video's poster frame comes from an
 // ffmpeg binary, the one outside program, because decoding video is not a
-// job to rewrite; an audio file's thumbnail is its embedded cover.
+// job to rewrite, and it runs only in the jail (video.go, FFmpeg); an
+// audio file's thumbnail is its embedded cover.
 //
 // Text, markdown and code have no thumbnail (ErrUnsupported): the viewer
 // shows the text itself.
@@ -46,9 +47,9 @@ type Source interface {
 
 // Config sets what the Generator may use.
 type Config struct {
-	// FFmpegPath is the ffmpeg binary for video poster frames (FFMPEG_PATH);
-	// empty switches video previews off.
-	FFmpegPath string
+	// FFmpeg makes video poster frames, in the jail (NewFFmpeg from
+	// FFMPEG_PATH); nil switches video previews off.
+	FFmpeg *FFmpeg
 	// Images is the picture engine; nil switches picture thumbnails off
 	// (pictures are never decoded inside the server).
 	Images *imageops.Engine
@@ -148,7 +149,7 @@ func kindOf(mime string) kind {
 }
 
 // Supported reports whether a file of this type can have a thumbnail with
-// this configuration (video needs FFmpegPath). Audio is "supported" though
+// this configuration (video needs FFmpeg). Audio is "supported" though
 // a file without a cover still answers ErrUnsupported.
 func (g *Generator) Supported(mime string) bool {
 	switch kindOf(mime) {
@@ -157,7 +158,7 @@ func (g *Generator) Supported(mime string) bool {
 	case kindImage:
 		return g.cfg.Images != nil
 	case kindVideo:
-		return g.cfg.FFmpegPath != ""
+		return g.cfg.FFmpeg != nil
 	}
 	return false
 }
@@ -175,7 +176,7 @@ func (g *Generator) Generate(ctx context.Context, mime string, src Source, maxW,
 	case kindImage:
 		return g.fromImage(ctx, src, maxW, maxH)
 	case kindVideo:
-		if g.cfg.FFmpegPath == "" {
+		if g.cfg.FFmpeg == nil {
 			return nil, "", ErrUnsupported
 		}
 		return g.fromVideo(ctx, src, maxW, maxH)

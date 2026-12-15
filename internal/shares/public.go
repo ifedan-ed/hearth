@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"hearth/internal/auth/tries"
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
@@ -226,8 +225,9 @@ func (s *Service) open(ctx context.Context, sh store.Share) (*Link, error) {
 }
 
 // Unlock checks a link's password and returns the cookie value that
-// remembers it. Wrong passwords are counted per link and against the
-// visitor's network, by sign-in's ladder (internal/auth/tries).
+// remembers it. Wrong passwords are counted per link and visitor's
+// network, by sign-in's ladder (internal/auth/tries, BeginLink), so a
+// stranger's wrong tries never lock out the people the link was sent to.
 func (s *Service) Unlock(ctx context.Context, ip netip.Addr, token, password string) (string, error) {
 	sh, err := s.lookup(ctx, token)
 	if err != nil || (sh.ShareType != TypeLink && sh.ShareType != TypeEmail) {
@@ -236,7 +236,7 @@ func (s *Service) Unlock(ctx context.Context, ip netip.Addr, token, password str
 	if sh.PasswordHash == nil {
 		return s.cookieValue(sh), nil
 	}
-	try, err := s.tries.Begin(ctx, tries.LinkPassword, token, "", ip)
+	try, err := s.tries.BeginLink(ctx, token, ip)
 	if err != nil {
 		return "", err
 	}

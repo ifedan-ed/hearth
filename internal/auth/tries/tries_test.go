@@ -375,3 +375,61 @@ func TestUnknownIsOneNameAnyCase(t *testing.T) {
 		t.Fatal("unknown names not normalised and hashed")
 	}
 }
+
+// TestLinkPerNetwork: a link's password is counted per link and network.
+// A stranger's wrong tries hold back that stranger's network only, never
+// the visitors elsewhere the link was sent to (review 2026-12-15); a right
+// answer clears only its own network's count. All networks' wrong tries
+// together close the link to everyone at LinkCeiling, against guessing
+// spread over many networks.
+func TestLinkPerNetwork(t *testing.T) {
+	c, ck := newCounter(t, 1_000_000)
+	ctx := context.Background()
+	link := "pl:tok" + strings.ReplaceAll(t.Name(), "/", "")
+	stranger, visitor := netip.MustParseAddr("198.51.100.20"), netip.MustParseAddr("192.0.2.30")
+	wrongLink := func(ip netip.Addr) error {
+		tr, err := c.BeginLink(ctx, link, ip)
+		if err != nil {
+			return err
+		}
+		return tr.Wrong(ctx, errSaid)
+	}
+	for i := 1; i <= 2; i++ {
+		if err := wrongLink(stranger); !errors.Is(err, errSaid) {
+			t.Fatalf("try %d: %v", i, err)
+		}
+	}
+	if d := waitOf(t, wrongLink(stranger)); d != time.Minute {
+		t.Fatalf("third: %v", d)
+	}
+	if _, err := c.BeginLink(ctx, link, stranger); waitOf(t, err) > time.Minute {
+		t.Fatal("the stranger's wait grew while refused")
+	}
+	// The visitor elsewhere opens it at once, and a right answer there
+	// leaves the stranger's wait as it is.
+	tr, err := c.BeginLink(ctx, link, visitor)
+	if err != nil {
+		t.Fatalf("a visitor locked out by a stranger: %v", err)
+	}
+	tr.Right(ctx)
+	if _, err := c.BeginLink(ctx, link, stranger); err == nil {
+		t.Fatal("a visitor's right answer lifted the stranger's wait")
+	}
+	// Another link is not touched at all.
+	if _, err := c.BeginLink(ctx, link+"x", stranger); err != nil {
+		t.Fatalf("another link held back: %v", err)
+	}
+	// Many networks together: at the ceiling every stranger waits,
+	// whatever network they come from, for about the day.
+	ck.pass(time.Hour)
+	for i := 3; i < LinkCeiling; i++ {
+		ip := netip.AddrFrom4([4]byte{10, byte(i >> 8), byte(i), 1})
+		if err := wrongLink(ip); !errors.Is(err, errSaid) {
+			t.Fatalf("network %d: %v", i, err)
+		}
+	}
+	d := waitOf(t, func() error { _, err := c.BeginLink(ctx, link, netip.MustParseAddr("203.0.113.200")); return err }())
+	if d <= Closed-time.Hour || d > Closed {
+		t.Fatalf("ceiling wait %v", d)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 
@@ -130,6 +131,22 @@ type backendSource struct {
 }
 
 func (s *backendSource) Size() int64 { return s.size }
+
+// OpenFile hands over the file itself when its backend keeps it on local
+// disk (a whole read of a local file is the open file), so ffmpeg in its
+// jail reads it through the descriptor (preview.VideoFile); nil, nil for
+// any other backend, whose bytes the previewer copies instead.
+func (s *backendSource) OpenFile(ctx context.Context) (*os.File, error) {
+	rc, err := s.b.Read(ctx, s.path, 0, -1)
+	if err != nil {
+		return nil, err
+	}
+	if f, ok := rc.(*os.File); ok {
+		return f, nil
+	}
+	rc.Close()
+	return nil, nil
+}
 
 func (s *backendSource) Open(ctx context.Context) (io.ReadSeekCloser, error) {
 	return &backendSeeker{ctx: ctx, b: s.b, path: s.path, size: s.size}, nil

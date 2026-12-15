@@ -301,9 +301,10 @@ func (s *Service) OpenCookie(ctx context.Context, token, cookie string, kinds ..
 var ErrWrongPassword = fault.New(403, "wrong_password", "Wrong password")
 
 // Unlock checks a link's password and returns the cookie value that
-// remembers it. Wrong passwords are counted per link and against the
-// visitor's network, by sign-in's ladder (internal/auth/tries), so a
-// password cannot be guessed at speed.
+// remembers it. Wrong passwords are counted per link and visitor's
+// network, by sign-in's ladder (internal/auth/tries, BeginLink), so a
+// password cannot be guessed at speed and a stranger's wrong tries never
+// lock out the people the link was sent to.
 func (s *Service) Unlock(ctx context.Context, ip netip.Addr, token, password string, kinds ...string) (string, error) {
 	r, err := s.live(ctx, token, kinds...)
 	if err != nil {
@@ -315,7 +316,7 @@ func (s *Service) Unlock(ctx context.Context, ip netip.Addr, token, password str
 	if r.PasswordHash == nil {
 		return s.cookie(r), nil
 	}
-	try, err := s.tries.Begin(ctx, tries.LinkPassword, "pl:"+r.Token, "", ip)
+	try, err := s.tries.BeginLink(ctx, "pl:"+r.Token, ip)
 	if err != nil {
 		return "", err
 	}

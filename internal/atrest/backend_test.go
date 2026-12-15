@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -214,4 +215,47 @@ func BenchmarkList5000(b *testing.B) {
 			w.List(ctx, "d")
 		}
 	})
+}
+
+// TestWholeReadOfPlainLocalFileIsTheFile: a whole read of a file not
+// sealed, from local disk, is the open file itself at its start (what
+// ffmpeg in its jail is handed, preview.VideoFile); a sealed one is never
+// handed over as stored, only its plaintext.
+func TestWholeReadOfPlainLocalFileIsTheFile(t *testing.T) {
+	ctx := context.Background()
+	b := Wrap(newLocal(t), newMemKeys(), prefixPolicy{dir: "secret"})
+	plain := []byte("a plain video's bytes, long enough to pass the magic")
+	for _, d := range []string{"secret", "open"} {
+		if err := b.MakeDir(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.Write(ctx, d+"/v.mp4", bytes.NewReader(plain), int64(len(plain))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := b.Read(ctx, "open/v.mp4", 0, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, ok := r.(*os.File)
+	if !ok {
+		t.Fatalf("a plain local file came back as %T", r)
+	}
+	got, _ := io.ReadAll(f)
+	f.Close()
+	if !bytes.Equal(got, plain) {
+		t.Fatalf("read %q", got)
+	}
+	r, err = b.Read(ctx, "secret/v.mp4", 0, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := r.(*os.File); ok {
+		t.Fatal("a sealed file was handed over as stored")
+	}
+	got, _ = io.ReadAll(r)
+	r.Close()
+	if !bytes.Equal(got, plain) {
+		t.Fatalf("sealed read %q", got)
+	}
 }

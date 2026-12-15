@@ -107,19 +107,18 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // person's way of seeing folders, kept for every folder; Timeline is
   // chosen for a folder of pictures and kept for that folder only, so
   // Files opened from the menu (or any other folder) shows the list or
-  // grid as before. ?view=timeline (Photos' old addresses, a link) opens
-  // that one visit in Timeline and keeps nothing. Timeline only where the
-  // server offers it (not to guests, nor with the photo index off).
+  // grid as before. ?view=timeline (the Photos entry, Photos' old
+  // addresses, a link) opens that one visit in Timeline and keeps nothing.
+  // The address keeps it while the visit lasts, so a reload (or a tab
+  // the browser dropped and brought back) is the Timeline again; choosing
+  // another view takes it out. Timeline only where the server offers it
+  // (not to guests, nor with the photo index off).
   const views = useMemo(() => VIEWS.filter((v) => v.id !== 'timeline' || currentBoot()?.timeline), [])
   const [base, setBase] = useState<'list' | 'grid'>(() => (stored<string>('hearth-files-view', 'list') === 'grid' ? 'grid' : 'list'))
   const [timelines, setTimelines] = useState(loadMarks)
   const [visit, setVisit] = useState<string | null>(() => {
     const asked = new URLSearchParams(location.search).get('view')
-    if (asked !== 'timeline' || !views.some((v) => v.id === 'timeline')) return null
-    const rest = new URLSearchParams(location.search)
-    rest.delete('view')
-    history.replaceState(history.state, '', location.pathname + (rest.size ? '?' + rest : ''))
-    return path
+    return asked === 'timeline' && views.some((v) => v.id === 'timeline') ? path : null
   })
   const timelineOn = views.some((v) => v.id === 'timeline')
   // The open folder's id once its listing is in (Timeline is kept by id:
@@ -385,6 +384,13 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     store('hearth-files-asc', s.asc ? '1' : '0')
   }
   const setViewMode = (v: View) => {
+    if (visit !== null) {
+      // The visit's ?view=timeline goes with it: a reload is then the
+      // view chosen now.
+      const rest = new URLSearchParams(location.search)
+      rest.delete('view')
+      history.replaceState(history.state, '', location.pathname + (rest.size ? '?' + rest : ''))
+    }
     setVisit(null)
     const next = choose(timelines, dir, openID, v === 'timeline')
     setTimelines(next)

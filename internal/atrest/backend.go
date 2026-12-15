@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"sync"
 	"time"
@@ -243,10 +244,28 @@ func (b *Backend) Read(ctx context.Context, p string, offset, length int64) (io.
 }
 
 // readWhole reads a file from its start, deciding from its first bytes.
+//
+// A file not sealed that the store gave as an open local file comes back
+// as that file, rewound: a caller that needs the descriptor itself (ffmpeg
+// in its jail, preview.VideoFile) gets it, and copies of it can use the
+// kernel's file-to-file paths.
 func (b *Backend) readWhole(ctx context.Context, p string) (io.ReadCloser, error) {
 	raw, err := b.base.Read(ctx, p, 0, -1)
 	if err != nil {
 		return nil, err
+	}
+	if f, ok := raw.(*os.File); ok {
+		// The magic alone tells a sealed file (sealstream.IsSealed).
+		var head [4]byte
+		n, _ := io.ReadFull(f, head[:])
+		sealed := sealstream.IsSealed(head[:n])
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			f.Close()
+			return nil, storage.Wrap("read", p, err)
+		}
+		if !sealed {
+			return f, nil
+		}
 	}
 	return b.opened(ctx, p, raw)
 }

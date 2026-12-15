@@ -123,7 +123,18 @@ type Dir struct {
 	// read and list are this job's own additions to Jail.Read (AllowRead,
 	// AllowList).
 	read, list []string
+	// input, when set, is the program's stdin in place of Run's bytes
+	// (Input).
+	input *os.File
 }
+
+// Input makes an open file the job's stdin instead of the bytes given to
+// Run. The program gets the descriptor itself, so it can seek in it and
+// read only the parts it needs (ffmpeg's fd: protocol), while the jail
+// still refuses it every path outside its folder: a descriptor opened
+// before the confinement is not a path the kernel checks again. The
+// caller keeps the file and closes it; it is read from its current offset.
+func (d *Dir) Input(f *os.File) { d.input = f }
 
 // AllowRead lets this job's jailed program read these files or folders
 // (absolute paths), besides Jail.Read. Without a jail it changes nothing.
@@ -266,7 +277,8 @@ type Result struct {
 	Exit   error
 }
 
-// Run runs the program with args in d, feeding it stdin. It returns
+// Run runs the program with args in d, feeding it stdin (or the file
+// given to d.Input, when there is one). It returns
 // ErrBusy, ErrTimeout or the context's error when the job did not run to
 // its end; otherwise the Result, whatever the exit status.
 func (r *Runner) Run(ctx context.Context, d *Dir, args []string, stdin []byte, maxStdout int) (*Result, error) {
@@ -311,9 +323,17 @@ func (r *Runner) Run(ctx context.Context, d *Dir, args []string, stdin []byte, m
 	// Its own process group, so a timeout ends any threads' children too.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
+	// An open file as stdin is handed over as the descriptor (os/exec
+	// passes an *os.File as it is); otherwise the bytes go through a pipe.
+	var in io.WriteCloser
+	if d.input != nil {
+		cmd.Stdin = d.input
+	} else {
+		p, err := cmd.StdinPipe()
+		if err != nil {
+			return nil, err
+		}
+		in = p
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &limitWriter{w: &stdout, n: maxStdout}
@@ -321,9 +341,12 @@ func (r *Runner) Run(ctx context.Context, d *Dir, args []string, stdin []byte, m
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("confined: start: %w", err)
 	}
-	_, werr := in.Write(stdin)
-	_ = in.Close()
-	err = cmd.Wait()
+	var werr error
+	if in != nil {
+		_, werr = in.Write(stdin)
+		_ = in.Close()
+	}
+	err := cmd.Wait()
 	switch ctx.Err() {
 	case context.DeadlineExceeded:
 		return nil, ErrTimeout

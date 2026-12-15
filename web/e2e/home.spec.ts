@@ -7,8 +7,9 @@
 // Runs on Chromium at desktop and phone width and on WebKit (Safari at
 // desktop width, an iPhone): playwright.config.ts.
 import { expect, test, type Page } from '@playwright/test'
-import { adminPassword, api, makeUser, password, placeShare, shot, signIn, unique } from './helpers'
+import { adminPassword, api, makeUser, password, placeShare, shot, shotThemes, signIn, unique } from './helpers'
 import { putFile } from './mail'
+import { client } from './selection-setup'
 
 type Layout = 'files' | 'overview' | 'today'
 
@@ -87,6 +88,33 @@ test('Recent leaves note pages to Notes', async ({ page, baseURL }, info) => {
   await expect(page.getByText('Plan.txt').first()).toBeVisible()
   await expect(page.getByText(/Quince jelly|Pruning roses|_notebook/)).toHaveCount(0)
   await shot(page, info, 'files-recent-no-notes')
+})
+
+// A picture whose thumbnail cannot be made (a .png that does not decode)
+// shows its kind's icon in Recent, as in Files, never the browser's
+// broken-picture mark (review 2026-12-15, U2); a good picture beside it
+// keeps its thumbnail.
+test('Recent: a picture whose thumbnail fails shows its kind\'s icon', async ({ page, baseURL }, info) => {
+  const name = unique(info, 'hb')
+  await makeUser(baseURL!, name, { displayName: 'Bea Broken' })
+  const c = await client(baseURL!, name)
+  // The PNG signature, then nothing a decoder can read.
+  await c.put(`/api/v1/files/content?path=${encodeURIComponent('/Broken.png')}`, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('not a picture at all')]))
+  await c.call('PUT', '/me/theming', { ...(await c.call('GET', '/me/theming')), homeLayout: 'files' })
+  const recent = await c.call('GET', '/files/recent')
+  await c.dispose()
+  test.skip(!(recent.items as { preview?: boolean }[]).some((i) => i.preview), 'no picture engine here: pictures get no thumbnail to fail (the test runner engines <worktree> image)')
+  const failed: string[] = []
+  page.on('response', (r) => { if (r.url().includes('/files/preview') && r.status() >= 400) failed.push(r.url()) })
+  await open(page, name)
+  const row = region(page, 'Recent').getByRole('link', { name: /Broken\.png/ })
+  await expect(row).toBeVisible()
+  await expect.poll(() => failed.length, { timeout: 15_000 }).toBeGreaterThan(0)
+  const mark = row.locator('.hm-mark')
+  await expect(mark.locator('img')).toHaveCount(0)
+  await expect(mark.locator('svg')).toHaveCount(1)
+  await expect(mark).toHaveClass(/hm-k-image/)
+  await shotThemes(page, info, 'home-broken-picture')
 })
 
 test('Files first: recent files with who did what, the day, storage; no request for its data', async ({ page, baseURL }, info) => {

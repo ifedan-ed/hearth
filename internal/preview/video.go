@@ -3,42 +3,118 @@ package preview
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"image/png"
-	"net"
-	"net/http"
-	"os/exec"
+	"io"
+	"os"
 	"time"
+
+	"hearth/internal/confined"
 )
 
 // videoFormats are the only containers ffmpeg may open here. Without this
 // list a file named .mp4 that is really an HLS playlist would make ffmpeg
-// fetch whatever URLs (or local files) the playlist names.
+// fetch whatever URLs (or local files) the playlist names; the jail
+// refuses those anyway, and this keeps ffmpeg from trying.
 const videoFormats = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts,ogg"
 
-// fromVideo takes a poster frame with ffmpeg. The file is not copied to
-// disk first: it is served to ffmpeg on a one-off loopback address with
-// range requests (serveLoopback), so ffmpeg reads only the parts it needs
-// (the index, one frame) even of a large video on remote storage.
+// The limits of one ffmpeg run. Not settings: they hold for every
+// server alike, and a poster frame needs far less of each.
+const (
+	// ffmpegMemoryMB is the memory one run may take (RLIMIT_DATA): a 4K
+	// HEVC frame decoded on two threads needs about 300 MB.
+	ffmpegMemoryMB = 1024
+	// ffmpegTimeout ends a run; the Generator's own limit (Config.Timeout)
+	// usually ends it first.
+	ffmpegTimeout = 30 * time.Second
+	// ffmpegWorkers is how many run at once (the app's preview slots are
+	// as many).
+	ffmpegWorkers = 4
+	// maxPNG bounds the frame ffmpeg writes (4096 x 4096 at most, the
+	// largest size Generate makes).
+	maxPNG = 96 << 20
+	// maxVideoCopy is the largest video copied into memory when its store
+	// cannot hand over a plain local file (VideoFile): S3, SMB and other
+	// remote stores, and files sealed at rest. Larger ones there get no
+	// poster frame (the loopback server that read them in ranges could
+	// not be reached from the jail, which has no network).
+	maxVideoCopy = 512 << 20
+)
+
+// FFmpeg is ffmpeg run in the jail (internal/confined): every run in a
+// folder of its own, with no network, no file outside that folder, no
+// process of its own and no part of Hearth's environment, under a memory
+// cap and a time limit. Videos are files anyone can upload, and ffmpeg's
+// many decoders are the widest door into the server a hostile file could
+// try (docs/decisions.md, "ffmpeg in the jail"). There is no unjailed way
+// to run it.
+type FFmpeg struct{ r *confined.Runner }
+
+// NewFFmpeg readies ffmpeg at path under the jail program jail
+// (cmd/hearth-jail), making job folders in workDir ("" the system's temp
+// folder). An empty path is no ffmpeg (nil, nil: video previews off); a
+// missing jail is an error, never ffmpeg run without it. ffmpeg must be a
+// static build: the jail lets it read no shared library.
+func NewFFmpeg(path, jail, workDir string) (*FFmpeg, error) {
+	if path == "" {
+		return nil, nil
+	}
+	r, err := confined.New(confined.Config{Path: path, Workers: ffmpegWorkers, Timeout: ffmpegTimeout,
+		MemoryMB: ffmpegMemoryMB, FileMB: 1, WorkDir: workDir, Prefix: "hearth-video-",
+		Jail: &confined.Jail{Program: jail}})
+	if err != nil {
+		return nil, fmt.Errorf("preview: ffmpeg: %w", err)
+	}
+	return &FFmpeg{r: r}, nil
+}
+
+// VideoFile is a Source that can hand over the file itself, open, when it
+// is on local disk (files' backendSource, FileSource): ffmpeg then reads
+// it through the descriptor, seeking to the parts it needs, and nothing is
+// copied. It returns nil, nil when the file is elsewhere.
+type VideoFile interface {
+	OpenFile(ctx context.Context) (*os.File, error)
+}
+
+// OpenFile opens the file (FileSource is always local).
+func (f FileSource) OpenFile(context.Context) (*os.File, error) { return os.Open(f.Path) }
+
+// fromVideo takes a poster frame with ffmpeg in the jail. The video is
+// given to ffmpeg as its stdin, an open file it may seek in (the fd:
+// protocol): the file itself when it is on local disk, otherwise a copy
+// in memory (videoInput).
 func (g *Generator) fromVideo(ctx context.Context, src Source, maxW, maxH int) ([]byte, string, error) {
-	url, stop, err := serveLoopback(ctx, src)
+	ff := g.cfg.FFmpeg
+	d, err := ff.r.NewDir()
 	if err != nil {
 		return nil, "", err
 	}
-	defer stop()
+	defer d.Close()
+	in, err := videoInput(ctx, src)
+	if err != nil {
+		return nil, "", err
+	}
+	defer in.Close()
+	d.Input(in)
 
 	// One second in avoids black opening frames; a shorter video gives no
 	// frame there, so the first frame is the fallback.
 	var lastErr error
 	for _, at := range []string{"1", "0"} {
-		out, err := g.ffmpegFrame(ctx, url, at, maxW, maxH)
+		// ffmpeg shares the descriptor's offset: each run reads from the
+		// start, as a freshly opened file would.
+		if _, err := in.Seek(0, io.SeekStart); err != nil {
+			return nil, "", err
+		}
+		out, err := ff.frame(ctx, d, at, maxW, maxH)
 		if err != nil {
 			lastErr = err
 			if ctx.Err() != nil {
 				return nil, "", ctx.Err()
+			}
+			if errors.Is(err, confined.ErrTimeout) || errors.Is(err, confined.ErrBusy) {
+				break
 			}
 			continue
 		}
@@ -57,62 +133,67 @@ func (g *Generator) fromVideo(ctx context.Context, src Source, maxW, maxH int) (
 	return nil, "", fmt.Errorf("preview: video: %w", lastErr)
 }
 
-// ffmpegFrame asks ffmpeg for one frame at `at` seconds, scaled to fit the
-// box (never enlarged), as PNG on stdout.
-func (g *Generator) ffmpegFrame(ctx context.Context, url, at string, maxW, maxH int) ([]byte, error) {
-	scaleFilter := fmt.Sprintf("scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease", maxW, maxH)
-	cmd := exec.CommandContext(ctx, g.cfg.FFmpegPath, "-hide_banner", "-loglevel", "error", "-nostdin",
-		"-protocol_whitelist", "http,tcp", "-format_whitelist", videoFormats,
-		"-ss", at, "-i", url, "-frames:v", "1", "-vf", scaleFilter, "-f", "image2pipe", "-c:v", "png", "pipe:1")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		msg := stderr.String()
+// videoInput is the video as an open file: the store's own when it is
+// a plain file on local disk, else a copy in memory (memfd, never on
+// disk: the bytes may be a file sealed at rest, opened for this), at most
+// maxVideoCopy bytes.
+func videoInput(ctx context.Context, src Source) (*os.File, error) {
+	if vf, ok := src.(VideoFile); ok {
+		f, err := vf.OpenFile(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if f != nil {
+			return f, nil
+		}
+	}
+	if src.Size() > maxVideoCopy {
+		return nil, fmt.Errorf("preview: a video of %d MB not on local disk is over the %d MB copied for a poster frame", src.Size()>>20, maxVideoCopy>>20)
+	}
+	r, err := src.Open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	f, err := memFile("hearth-video")
+	if err != nil {
+		return nil, err
+	}
+	n, err := io.Copy(f, io.LimitReader(r, maxVideoCopy+1))
+	if err == nil && n > maxVideoCopy {
+		err = fmt.Errorf("over %d MB", maxVideoCopy>>20)
+	}
+	if err != nil {
+		f.Close()
+		return nil, fmt.Errorf("preview: copying the video: %w", err)
+	}
+	return f, nil
+}
+
+// frame asks ffmpeg for one frame at `at` seconds, scaled to fit the box
+// (never enlarged), as PNG on stdout. Only the first video stream is
+// decoded (no audio, subtitles or data: fewer decoders touched), on two
+// threads, so the memory cap holds for any size of video.
+//
+// The colour: a frame is converted to 8-bit RGB by swscale, which reads
+// the stream's colour matrix. ffmpeg 9 reads a matrix marked "reserved"
+// (some phones write it) as unspecified; 7.1 refused it ("Invalid color
+// space", 2026-12-14).
+func (f *FFmpeg) frame(ctx context.Context, d *confined.Dir, at string, maxW, maxH int) ([]byte, error) {
+	scale := fmt.Sprintf("scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease", maxW, maxH)
+	res, err := f.r.Run(ctx, d, []string{"-hide_banner", "-loglevel", "error", "-nostdin",
+		"-protocol_whitelist", "fd", "-format_whitelist", videoFormats, "-threads", "2",
+		"-ss", at, "-i", "fd:", "-map", "0:v:0", "-an", "-sn", "-dn", "-frames:v", "1", "-vf", scale,
+		"-f", "image2pipe", "-c:v", "png", "pipe:1"}, nil, maxPNG)
+	if err != nil {
+		return nil, err
+	}
+	if res.Exit != nil {
+		msg := res.Stderr
 		if len(msg) > 300 {
 			msg = msg[:300]
 		}
-		return nil, fmt.Errorf("%w: %s", err, msg)
+		return nil, fmt.Errorf("%w: %s", res.Exit, msg)
 	}
-	return stdout.Bytes(), nil
-}
-
-// serveLoopback serves src at a one-off address on 127.0.0.1 (a random
-// path, so nothing else on the machine guesses it) until stop is called.
-//
-// Every request reads through its own reader. ffmpeg opens a second
-// connection when it seeks (to an MP4's index at the end, a WebM's cues)
-// and closes the first only once the second has answered; with one shared
-// reader the first response held it while blocked on a full socket, the
-// second waited for it, and a video larger than the socket's buffers hung
-// until the time limit (2026-12-07: 458 videos' thumbnails, every WebM).
-func serveLoopback(ctx context.Context, src Source) (url string, stop func(), err error) {
-	// Opened once up front, so a file that cannot be read fails here, in
-	// words, rather than as ffmpeg's "server returned 500".
-	first, err := src.Open(ctx)
-	if err != nil {
-		return "", nil, err
-	}
-	first.Close()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", nil, err
-	}
-	token := make([]byte, 16)
-	_, _ = rand.Read(token)
-	path := "/" + hex.EncodeToString(token)
-	srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.URL.Path != path {
-			http.NotFound(w, req)
-			return
-		}
-		r, err := src.Open(ctx)
-		if err != nil {
-			http.Error(w, "not readable", http.StatusInternalServerError)
-			return
-		}
-		defer r.Close()
-		http.ServeContent(w, req, "", time.Time{}, r)
-	})}
-	go func() { _ = srv.Serve(ln) }()
-	return "http://" + ln.Addr().String() + path, func() { srv.Close() }, nil
+	return res.Stdout, nil
 }

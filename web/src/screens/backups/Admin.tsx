@@ -12,6 +12,7 @@ import { Icon } from '../../ui/icons'
 import { KindFields, splitValues, type Kind } from '../../ui/kindfields'
 import { Badge, Button, Dialog, ErrorText, Field, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { size } from '../files/paths'
+import { scheduleState } from './state'
 import '../settings/settings.css'
 import './backups.css'
 
@@ -56,10 +57,14 @@ function lastOf(rows: Row[], kind: string) {
   return rows.find((r) => r.kind === kind && r.state !== 'running')
 }
 
-function StateBadge({ row }: { row?: Row }) {
+// StateBadge is a run's outcome. While backups are off (stale), a past
+// "Done" is not drawn in the healthy green: it is history, not a sign
+// that the server is backed up.
+function StateBadge({ row, stale }: { row?: Row; stale?: boolean }) {
   if (!row) return <Badge>Never</Badge>
   if (row.state === 'running') return <Badge tone="accent">Running</Badge>
-  return row.state === 'done' ? <Badge tone="ok">Done</Badge> : <Badge tone="warn">Failed</Badge>
+  if (row.state !== 'done') return <Badge tone="warn">Failed</Badge>
+  return stale ? <Badge>Done</Badge> : <Badge tone="ok">Done</Badge>
 }
 
 function Summary({ data, reload, asked }: { data: Overview; reload: () => Promise<unknown>; asked: () => void }) {
@@ -83,15 +88,20 @@ function Summary({ data, reload, asked }: { data: Overview; reload: () => Promis
     URL.revokeObjectURL(url)
   })
   const ready = data.enabled && data.settings.kind !== ''
+  const nightly = scheduleState(data)
   return (
     <section className="stack" aria-label="State">
       <div className="setting">
+        <span className="setting-label"><strong>Nightly backups</strong></span>
+        <Badge tone={nightly.on ? 'ok' : 'warn'}>{nightly.label}</Badge>
+      </div>
+      <div className="setting">
         <span className="setting-label"><strong>Last backup</strong>{backup && <span>{ago(backup.started)}</span>}</span>
-        <StateBadge row={runningNow?.kind === 'backup' ? runningNow : backup} />
+        <StateBadge row={runningNow?.kind === 'backup' ? runningNow : backup} stale={!nightly.on} />
       </div>
       <div className="setting">
         <span className="setting-label"><strong>Last restore test</strong>{test && <span>{ago(test.started)}</span>}</span>
-        <StateBadge row={runningNow?.kind === 'test' ? runningNow : test} />
+        <StateBadge row={runningNow?.kind === 'test' ? runningNow : test} stale={!nightly.on} />
       </div>
       {(data.nextRun || data.nextTest) && (
         <div className="setting">
