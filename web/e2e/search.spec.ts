@@ -312,17 +312,23 @@ test('the admin view of the search index', async ({ page, baseURL }, info) => {
   await expect(counts.getByText('Indexed', { exact: true })).toBeVisible()
   // With text recognition off, what waits for it is not a backlog: the
   // tile says recognition is off, and no "Waiting" or "To recognise"
-  // (review 2026-12-15, B4).
+  // (review 2026-12-15, B4). Switched off here for the check, then put
+  // back as it was.
   const admin = await api(baseURL!, 'admin', adminPassword())
-  const st = (await admin.call('GET', '/admin/index')) as { ocrPossible: boolean; settings: { ocr: boolean } }
-  await admin.dispose()
-  if (!(st.ocrPossible && st.settings.ocr)) {
+  const was = ((await admin.call('GET', '/admin/index')) as { settings: Record<string, unknown> }).settings
+  await admin.call('PUT', '/admin/index', { ...was, ocr: false })
+  try {
+    await page.reload()
     await expect(counts.getByText('Text recognition off', { exact: true })).toBeVisible()
     await expect(counts.getByText('Waiting', { exact: true })).toHaveCount(0)
     await expect(counts.getByText('To recognise', { exact: true })).toHaveCount(0)
-  } else {
-    await expect(counts.getByText('Waiting', { exact: true })).toBeVisible()
+    await shotThemes(page, info, 'search-04-admin-ocr-off')
+  } finally {
+    await admin.call('PUT', '/admin/index', was)
+    await admin.dispose()
   }
+  await page.reload()
+  await expect(counts.getByText('Indexed', { exact: true })).toBeVisible()
   // Personal ranking is the admins' to switch off; on unless they do.
   await expect(page.getByRole('switch', { name: 'Personal ranking' })).toHaveAttribute('aria-checked', 'true')
   // A model brings its meaning cutoff: the stand-in's is not calibrated,
