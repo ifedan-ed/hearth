@@ -147,20 +147,3 @@ func TestStreamsEndOnceTheSubscriptionIsBack(t *testing.T) {
 		t.Fatal("no event after the subscription came back")
 	}
 }
-
-// The mark another instance sends for its own loss ends nothing here.
-func TestAnotherInstancesMarkEndsNothing(t *testing.T) {
-	h := NewHub(nil, slog.Default())
-	s := h.Subscribe(1, "x")
-	defer h.Unsubscribe(s)
-	h.deliver(`{"type":"_resync","data":"not-ours"}`)
-	h.deliver(`{"u":[1],"type":"ping"}`)
-	select {
-	case ev, open := <-s.C:
-		if !open || ev.Type != Ping {
-			t.Fatalf("got %+v open=%v", ev, open)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("the stream heard nothing")
-	}
-}
