@@ -2,7 +2,7 @@
 // call, with frame encryption keyed from the call's notice in the chat.
 //
 // The key: the caller's device makes it and seals it into a notice in the
-// room (call/index.ts sendCallNotice, the worker's callSeal); every member's
+// room (store.sendCallNotice, the worker's callSeal); every member's
 // device opens it like any message, and the worker hands this page only
 // a CryptoKey that cannot be exported (callKey), which CallKeys gives to
 // LiveKit's frame encryption worker (e2ee.ts). LiveKit relays frames it
@@ -96,9 +96,7 @@ export type LayerPatch = { live?: boolean; full?: boolean; inCall?: number }
 export type Ctl = { layer: (p: LayerPatch) => void; ringFor: number; talk: Talk }
 
 // Talk is the part of Talk's store a chat's call uses.
-export type Talk = Pick<typeof import('../store'), 'roomOf' | 'callKey' | 'applyCall'> & {
-  sendCallNotice: (id: number, ref: number, payload: { notice: 'call' | 'callkey'; video?: boolean; n?: number }) => Promise<{ seq: number; client: string }>
-}
+export type Talk = Pick<typeof import('../store'), 'roomOf' | 'callKey' | 'sendCallNotice' | 'applyCall'>
 
 // chatTalk: the store's part handed with the last chat's call (a new key
 // in it, onEvent and rekey).

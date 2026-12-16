@@ -148,14 +148,14 @@ let opened: number | null = null
 // sealedCopy: the person keeps Hearth's sealed copy of their unlock key,
 // so their device may make an open conversation's sealed copy too (the
 // server could open those keys already; docs/plans/talk.md, section 4a).
-export let sealedCopy = false
+let sealedCopy = false
 export const keepsSealedCopy = () => sealedCopy
 
 function emit() {
   for (const l of listeners) l()
 }
 
-export function setState(p: Partial<State>) {
+function setState(p: Partial<State>) {
   state = { ...state, ...p, version: state.version + 1 }
   emit()
 }
@@ -406,7 +406,7 @@ async function fetchCalls(id: number, seqs: number[]) {
 // ------------------------------------------------------------- opening --
 
 let boot: { user: number } | null = null
-export let startPromise: Promise<void> | null = null
+let startPromise: Promise<void> | null = null
 
 // open starts Talk in this tab: the device's keys (kept, or opened from
 // the server's sealed copy, or made for a first visit), then the list.
@@ -1188,19 +1188,27 @@ export async function startChat(kind: 'direct' | 'group', members: number[], nam
   return r.id
 }
 
+// sendCallNotice seals and sends a call's notice with a new media key
+// made in the worker (call: a call's first, ref 0; callkey: the next,
+// ref the first's seq), making the room's next key generation first when
+// it must (a new chat, someone left): the key goes only to who is in the
+// room now. Gives the notice's seq and client id, which the worker keeps
+// the key under.
+export async function sendCallNotice(id: number, ref: number, payload: { notice: 'call' | 'callkey'; video?: boolean; n?: number }) {
+  await startPromise
+  const room = state.rooms.find((r) => r.id === id)
+  if (!room) throw new Error('That chat is not there')
+  const gen = sealGen(room)
+  const generation = gen !== 0 && gen !== room.gen ? await makeGeneration(id, gen) : undefined
+  const sealed = await call('callSeal', { room: id, gen, ref, payload })
+  const sent = await api<Schemas['TalkSent']>('POST', `/talk/rooms/${id}/messages`, { body: sealed.body, ...(generation ? { generation } : {}) })
+  if (generation) {
+    setState({ rooms: state.rooms.map((r) => (r.id === id ? { ...r, gen, rotate: false } : r)) })
+    if (joinable(room) && sealedCopy) void call('putCopies', { room: id, gens: [gen], csrf: csrf() }).catch(() => {})
+  }
+  return { seq: sent.seq, client: sealed.client }
+}
+
 // callKey is a call notice's media key, as a CryptoKey nobody can export.
 export const callKey = (room: number, seq: number, client?: string) => call('callKey', { room, seq, client })
 
-// sendNotice sends a line about the room (kind 5, docs/talk-format.md)
-// in the room's current generation; nothing when the next message must
-// make a new one first.
-export async function sendNotice(id: number, payload: Record<string, unknown>) {
-  // After the room's messages written before it (inOrder).
-  await inOrder(id, async () => {
-    const room = state.rooms.find((r) => r.id === id)
-    if (!room || !canWrite(room)) return
-    const sealed = await call('seal', { room: id, gen: room.standard ? 0 : room.gen, kind: KIND_NOTICE, ref: 0, payload: { v: 1, ...payload } })
-    await call('outboxPut', { client: sealed.client, room: id, body: sealed.body, at: Date.now() })
-    await deliver(id, sealed.client, sealed.body)
-  })
-}

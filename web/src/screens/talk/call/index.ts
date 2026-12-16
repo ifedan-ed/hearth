@@ -8,11 +8,10 @@
 //
 // Loaded by Talk's call buttons and by the shell when a call rings
 // (Shell.tsx); its own listener hears every call event after that.
-import { api, type Schemas } from '../../../api/client'
+import { api } from '../../../api/client'
 import { currentBoot } from '../../../lib/boot'
 import { on } from '../../../lib/events'
 import * as talk from '../store'
-import { call as crypt, csrf } from '../crypt'
 import type { Call, TalkEvent } from '../store'
 
 // RING_FOR: how long a call rings before it counts as unanswered here.
@@ -64,32 +63,10 @@ function ready(): Promise<void> {
   return talk.open(me())
 }
 
-// sendCallNotice seals and sends a call's notice with a new media key
-// made in the worker (call: a call's first, ref 0; callkey: the next,
-// ref the first's seq), making the room's next key generation first when
-// it must (a new chat, someone left): the key goes only to who is in the
-// room now. Gives the notice's seq and client id, which the worker keeps
-// the key under. Here, not in the store: only calls send it, and the
-// chat's first use stays smaller.
-async function sendCallNotice(id: number, ref: number, payload: { notice: 'call' | 'callkey'; video?: boolean; n?: number }) {
-  await talk.startPromise
-  const room = talk.state.rooms.find((r) => r.id === id)
-  if (!room) throw new Error('That chat is not there')
-  const gen = talk.sealGen(room)
-  const generation = gen !== 0 && gen !== room.gen ? await talk.makeGeneration(id, gen) : undefined
-  const sealed = await crypt('callSeal', { room: id, gen, ref, payload })
-  const sent = await api<Schemas['TalkSent']>('POST', `/talk/rooms/${id}/messages`, { body: sealed.body, ...(generation ? { generation } : {}) })
-  if (generation) {
-    talk.setState({ rooms: talk.state.rooms.map((r) => (r.id === id ? { ...r, gen, rotate: false } : r)) })
-    if (talk.joinable(room) && talk.sealedCopy) void crypt('putCopies', { room: id, gens: [gen], csrf: csrf() }).catch(() => {})
-  }
-  return { seq: sent.seq, client: sealed.client }
-}
-
 // ctl is what a chat's call is handed (live.ts Ctl): the layer, the
 // ring's length and the store's functions it uses, named one by one so
 // the bundler keeps no more of the store than before.
-const ctl = { layer: setState, ringFor: RING_FOR, talk: { roomOf: talk.roomOf, callKey: talk.callKey, sendCallNotice, applyCall: talk.applyCall } }
+const ctl = { layer: setState, ringFor: RING_FOR, talk: { roomOf: talk.roomOf, callKey: talk.callKey, sendCallNotice: talk.sendCallNotice, applyCall: talk.applyCall } }
 
 // live is the call's chunk, fetched on the first start or answer.
 let livePromise: Promise<typeof import('./live')> | null = null
