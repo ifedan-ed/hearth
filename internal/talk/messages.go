@@ -441,7 +441,8 @@ func (s *Service) Messages(ctx context.Context, user, room, before, after int64,
 // MarkRead moves the person's read point in a room (never back, never past
 // the last message) and tells their other devices and the room's members,
 // with the count of written messages read (event.N) so a device knows the
-// unread count without counting reactions.
+// unread count without counting reactions; the chat's notifications on
+// their Talk phones are taken away (push.Service.ChatRead).
 func (s *Service) MarkRead(ctx context.Context, p Person, room, seq int64) (int64, error) {
 	q := store.New(s.d.Pool)
 	got, err := q.TalkMarkRead(ctx, store.TalkMarkReadParams{RoomID: room, UserID: p.ID, Seq: seq})
@@ -453,6 +454,10 @@ func (s *Service) MarkRead(ctx context.Context, p Person, room, seq int64) (int6
 		return got.ReadSeq, err
 	}
 	s.publish(ctx, members, event{T: "read", Room: room, User: p.ID, Seq: got.ReadSeq, N: got.ReadMsgs})
+	// Read here, so the chat's notifications on the person's phones go.
+	if s.d.Phones != nil {
+		s.d.Phones.ChatRead(p.ID, room)
+	}
 	return got.ReadSeq, nil
 }
 

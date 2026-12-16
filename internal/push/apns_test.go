@@ -60,9 +60,13 @@ func (f *fakeApple) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// Notifications go to the app's topic as alerts; calls to the Talk
 	// app's VoIP topic as voip pushes.
+	// Talk's new messages to Talk's own topic as alerts, their reading as
+	// background pushes.
 	alert := r.Header.Get("apns-topic") == "com.example.app" && r.Header.Get("apns-push-type") == "alert"
 	voip := r.Header.Get("apns-topic") == "com.example.talk.voip" && r.Header.Get("apns-push-type") == "voip"
-	if !alert && !voip {
+	talk := r.Header.Get("apns-topic") == "com.example.talk" &&
+		(r.Header.Get("apns-push-type") == "alert" || r.Header.Get("apns-push-type") == "background")
+	if !alert && !voip && !talk {
 		f.t.Errorf("headers: %v", r.Header)
 	}
 	var body map[string]any

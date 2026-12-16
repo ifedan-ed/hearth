@@ -99,15 +99,21 @@ type Service struct {
 	chatMu    sync.Mutex
 	chatDue   map[chatKey]*chatBurst
 	chatDelay time.Duration
+	// chatShown: chats whose new messages were pushed to a person's Talk
+	// phones and not read since (chat.go, ChatRead); kept in memory: after
+	// a restart the app clears what it shows when the chat is opened.
+	chatShown map[chatKey]bool
 }
 
-// job is one queued push: a notification, a call when call is set, the
+// job is one queued push: a notification, a call when call is set, a
+// chat's new messages or their reading for Talk's phones when chat is, the
 // person's unread count alone when badge is, or messages for browsers
 // alone when web is (new mail, a chat's new messages).
 type job struct {
 	userID  int64
 	n       notifications.Notification
 	call    *Call
+	chat    *ChatPush
 	badge   bool
 	web     []WebMessage
 	webOpts webSend
@@ -141,7 +147,7 @@ func New(d Deps) *Service {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{d: d, queue: make(chan job, queueSize), stop: cancel, badgeDue: map[int64]bool{}, badgeDelay: badgeDelay,
-		chatDue: map[chatKey]*chatBurst{}, chatDelay: chatDelay}
+		chatDue: map[chatKey]*chatBurst{}, chatDelay: chatDelay, chatShown: map[chatKey]bool{}}
 	for range workers {
 		s.wg.Add(1)
 		go s.work(ctx)
@@ -171,6 +177,8 @@ func (s *Service) work(ctx context.Context) {
 		switch {
 		case j.call != nil:
 			_, err = s.SendCall(c, j.userID, *j.call)
+		case j.chat != nil:
+			_, err = s.SendChat(c, j.userID, *j.chat)
 		case j.badge:
 			_, err = s.SendBadge(c, j.userID)
 		case j.web != nil:
@@ -233,7 +241,7 @@ func (s *Service) Test(ctx context.Context, userID int64) (Report, error) {
 
 // Send delivers m to every live alert device of a person now.
 func (s *Service) Send(ctx context.Context, userID int64, m Message) (Report, error) {
-	return s.send(ctx, userID, KindAlert, func(d device) error {
+	return s.send(ctx, userID, KindAlert, "", func(d device) error {
 		if d.ios {
 			return s.d.APNs.Send(ctx, d.env, d.token, m)
 		}
@@ -248,10 +256,12 @@ type device struct {
 	token string
 }
 
-// send runs deliver for every live device of a person of one kind (alert
-// or voip), on the platforms set up for that kind. Devices whose session
-// ended, or whose token the push service calls dead, are deleted.
-func (s *Service) send(ctx context.Context, userID int64, kind string, deliver func(device) error) (Report, error) {
+// send runs deliver for every live device of a person of one kind (alert,
+// voip or chat), on the platforms set up for that kind; platform, when
+// not empty, keeps to that platform's devices alone (Talk's Android token
+// is a voip one and carries its messages too: chat.go). Devices whose
+// session ended, or whose token the push service calls dead, are deleted.
+func (s *Service) send(ctx context.Context, userID int64, kind, platform string, deliver func(device) error) (Report, error) {
 	q := store.New(s.d.Pool)
 	devs, err := q.ListPushDevices(ctx, store.ListPushDevicesParams{UserID: userID, Kind: kind})
 	if err != nil {
@@ -259,6 +269,9 @@ func (s *Service) send(ctx context.Context, userID int64, kind string, deliver f
 	}
 	var r Report
 	for _, d := range devs {
+		if platform != "" && d.Platform != platform {
+			continue
+		}
 		alive, err := s.d.Sessions.Alive(ctx, d.SessionID)
 		if err != nil {
 			return r, err
@@ -300,11 +313,12 @@ func (s *Service) send(ctx context.Context, userID int64, kind string, deliver f
 	return r, nil
 }
 
-// on reports whether a platform sends pushes of a kind: Apple's calls need
-// the VoIP topic besides the key.
+// on reports whether a platform sends pushes of a kind: Apple's calls and
+// Talk's messages need the VoIP topic besides the key (Talk's own topic
+// is named from it: chat.go).
 func (s *Service) on(ios bool, kind string) bool {
 	if ios {
-		return s.d.APNs != nil && (kind != KindVoIP || s.d.APNs.voipTopic != "")
+		return s.d.APNs != nil && (kind == KindAlert || s.d.APNs.voipTopic != "")
 	}
 	return s.d.FCM != nil
 }
@@ -319,11 +333,12 @@ var (
 
 var errDevice = fault.New(400, "bad_device", "Unknown platform, environment, kind or token")
 
-// Register keeps a phone's push token of a kind (alert or voip) for a
-// person's app session. An iPhone must say which APNs environment its
-// build uses; Android must not.
+// Register keeps a phone's push token of a kind (alert, voip or chat) for
+// a person's app session. An iPhone must say which APNs environment its
+// build uses; Android must not. A chat token is an iPhone's alone: Talk's
+// Android token is its voip one, which carries its messages too.
 func (s *Service) Register(ctx context.Context, userID int64, sessionID, platform, token, env, kind string) error {
-	if kind != KindAlert && kind != KindVoIP {
+	if (kind != KindAlert && kind != KindVoIP && kind != KindChat) || (kind == KindChat && platform != PlatformIOS) {
 		return errDevice
 	}
 	var envp *string

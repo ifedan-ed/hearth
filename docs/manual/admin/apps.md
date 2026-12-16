@@ -245,7 +245,8 @@ PUSH_APNS_VOIP_TOPIC: org.example.hearth.talk.voip
 ```
 
 A call push carries the chat, the call and the caller's name, never a
-key: the app opens the call's key from the chat itself.
+key: the app opens the call's key from the chat itself. The same setting
+lets Hearth Talk show new messages (who wrote, never the words).
 
 ### Configuring push for Android (Firebase Cloud Messaging)
 

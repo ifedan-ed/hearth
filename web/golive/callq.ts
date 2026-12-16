@@ -1,0 +1,120 @@
+// The call sampler of the go-live call checks (calls.spec.ts between two
+// browsers, talk-matrix.spec.ts with the phone apps): every second the
+// page's status line and the stats of the others' tracks and of the
+// connection, kept in the page (window.callq), and their summary over a
+// stretch of time.
+import type { Page } from '@playwright/test'
+
+// sample starts the page's own sampler: every second, the status line
+// and the stats of the others' tracks and of the connection (the call's
+// LiveKit room is globalThis.hearthCall, live.ts).
+export async function sample(page: Page) {
+  // Once per page: a page that already samples (window.callq) is left as it is.
+  await page.evaluate(() => {
+    if ((window as unknown as { callq?: unknown }).callq) return
+    type Row = Record<string, unknown>
+    const w = window as unknown as { callq: Row[]; hearthCall?: any }
+    w.callq = []
+    setInterval(async () => {
+      const row: Row = { t: Date.now(), status: document.querySelector('.call-status')?.textContent ?? '', vis: document.visibilityState, inCall: !!document.querySelector('.call-full') }
+      // The other's picture as the page draws it: the main tile's size.
+      const v = document.querySelector<HTMLVideoElement>('.call-main video, .call-stage.grid .call-tile:not([data-identity="' + (w.hearthCall?.localParticipant.identity ?? '') + '"]) video')
+      row.box = v ? `${v.clientWidth}x${v.clientHeight}` : ''
+      const room = w.hearthCall
+      if (room) {
+        row.state = room.state
+        for (const p of room.remoteParticipants.values()) {
+          for (const pub of p.trackPublications.values()) {
+            const kind = pub.kind as string
+            row[`${kind}Subscribed`] = pub.isSubscribed
+            const t = pub.track
+            // Each of the others' tracks as LiveKit has it: subscribed,
+            // enabled, muted, a track object, its stream state.
+            row.pubs = `${row.pubs ?? ''}${pub.source}:${pub.isSubscribed ? 'S' : '-'}${pub.isEnabled ? 'E' : '-'}${pub.isMuted ? 'M' : '-'}${t ? 'T' : '-'}:${pub.streamState ?? ''} `
+            if (!t || pub.source === 'screen_share') continue
+            const rep: RTCStatsReport | undefined = await t.getRTCStatsReport().catch(() => undefined)
+            rep?.forEach((s: any) => {
+              if (s.type === 'inbound-rtp') {
+                row[`${kind}Bytes`] = ((row[`${kind}Bytes`] as number) ?? 0) + (s.bytesReceived ?? 0)
+                row[`${kind}Lost`] = ((row[`${kind}Lost`] as number) ?? 0) + (s.packetsLost ?? 0)
+                if (kind === 'video') {
+                  row.width = s.frameWidth ?? 0
+                  row.height = s.frameHeight ?? 0
+                  row.fps = s.framesPerSecond ?? 0
+                  row.frames = s.framesDecoded ?? 0
+                } else {
+                  row.energy = s.totalAudioEnergy ?? 0
+                  row.concealed = s.concealedSamples ?? 0
+                  row.samples = s.totalSamplesReceived ?? 0
+                }
+              }
+            })
+            if (rep && !row.path) {
+              const all = [...(rep as any).values()]
+              const pair = all.find((s: any) => s.type === 'candidate-pair' && (s.selected || (s.nominated && s.state === 'succeeded')))
+              const local = pair && all.find((s: any) => s.id === pair.localCandidateId)
+              if (local) row.path = `${local.candidateType}/${local.protocol}${local.relayProtocol ? '/' + local.relayProtocol : ''}`
+            }
+          }
+        }
+      }
+      // What this page's camera sends, layer by layer.
+      const cam = room?.localParticipant.getTrackPublication('camera')?.track
+      const out: RTCStatsReport | undefined = cam ? await cam.getRTCStatsReport().catch(() => undefined) : undefined
+      out?.forEach((s: any) => {
+        if (s.type === 'outbound-rtp') row.sent = `${row.sent ?? ''}${s.rid ?? '-'}:${s.active === false ? 'off' : 'on'}:${s.frameWidth ?? 0}:${s.bytesSent ?? 0}:${s.qualityLimitationReason ?? ''} `
+      })
+      w.callq.push(row)
+    }, 1000)
+  })
+}
+
+export type Sum = {
+  who: string; seconds: number; reconnectingTimes: number; reconnectingSeconds: number
+  audioKbps: number; videoKbps: number; audioOk: boolean; videoOk: boolean
+  width: number; height: number; fps: number; audioLost: number; videoLost: number; concealedPct: number; paths: string[]
+  detail: { pubs?: string; sent?: string; vis?: string; box?: string }
+}
+
+// summary reads the page's samples from `from` on (until `to`, and only
+// those taken in a call when `inCall`): Reconnecting counted
+// as it appears (one each time it turns on), the media over the whole
+// stretch.
+export async function summary(page: Page, who: string, from: number, to = Infinity, inCall = false): Promise<Sum> {
+  const rows = ((await page.evaluate(() => (window as unknown as { callq?: Record<string, any>[] }).callq)) ?? [])
+    .filter((r) => r.t >= from && r.t < to && (!inCall || r.inCall))
+  if (rows.length === 0) rows.push({ t: from })
+  let times = 0, secs = 0, was = false
+  for (const r of rows) {
+    const on = /Reconnecting/.test(r.status)
+    if (on && !was) times++
+    if (on) secs++
+    was = on
+  }
+  const first = rows.find((r) => r.audioBytes !== undefined) ?? rows[0]
+  const last = rows[rows.length - 1]
+  const dur = Math.max(1, (last.t - first.t) / 1000)
+  const kbps = (k: string) => Math.round((((last[k] ?? 0) - (first[k] ?? 0)) * 8) / dur / 1000)
+  const mid = (k: string) => {
+    const v = rows.map((r) => r[k] ?? 0).sort((a: number, b: number) => a - b)
+    return v[Math.floor(v.length / 2)] ?? 0
+  }
+  // Sound arrived and played all along: its bytes and energy grew in
+  // each ten-second stretch.
+  const steady = (k: string) => {
+    for (let i = 10; i < rows.length; i += 10) if ((rows[i][k] ?? 0) <= (rows[i - 10][k] ?? 0)) return false
+    return rows.length > 10
+  }
+  const samples = (last.samples ?? 0) - (first.samples ?? 0)
+  return {
+    who, seconds: Math.round(dur), reconnectingTimes: times, reconnectingSeconds: secs,
+    audioKbps: kbps('audioBytes'), videoKbps: kbps('videoBytes'),
+    audioOk: steady('audioBytes') && steady('energy'), videoOk: steady('frames'),
+    width: mid('width'), height: mid('height'), fps: mid('fps'),
+    audioLost: (last.audioLost ?? 0) - (first.audioLost ?? 0), videoLost: (last.videoLost ?? 0) - (first.videoLost ?? 0),
+    concealedPct: samples > 0 ? Math.round((((last.concealed ?? 0) - (first.concealed ?? 0)) / samples) * 1000) / 10 : 0,
+    paths: [...new Set(rows.map((r) => r.path).filter(Boolean))] as string[],
+    detail: { pubs: last.pubs, sent: last.sent, vis: last.vis, box: last.box },
+  }
+}
+
