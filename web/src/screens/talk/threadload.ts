@@ -3,7 +3,7 @@
 // it loads with the panel's lazy chunk rather than with Talk's first
 // screen; the state it fills is store.ts's.
 import { api, type Schemas } from '../../api/client'
-import { applyDeletes, applyEdits, fold, mergeThread, openPage, readThread, ready, roomState, setRoom, setThread, viewThread } from './store'
+import { applyDeletes, fold, mergeThread, openPage, readThread, ready, roomState, setRoom, setThread, viewThread } from './store'
 
 // openThread loads a thread (its root, replies and their reactions) and
 // marks it read; viewing it, replies that come are read too.
@@ -17,8 +17,7 @@ export async function openThread(id: number, root: number) {
       const page = await api<Schemas['TalkThreadPage']>('GET', `/talk/rooms/${id}/threads/${root}?after=${after}&limit=500`)
       const b = await openPage(page)
       if (b.reactions.length) setRoom(id, { reacts: fold(id, b.reactions, roomState(id).reacts) })
-      applyDeletes(id, b.deletes)
-      applyEdits(id, b.edits)
+      applyDeletes(id, b.deletes, b.edits)
       const top = b.msgs.find((m) => m.seq === root)
       if (top) setThread(id, root, { root: { ...top, thread: { replies: page.replies, lastAt: top.thread?.lastAt ?? top.at, unread: 0 } } })
       mergeThread(id, root, b.replies)

@@ -310,58 +310,37 @@ export function fold(id: number, reactions: Batch['reactions'], into: Map<number
 // server refuses any other, and the device checks it again here).
 const removed = new Map<number, Map<number, number>>()
 
-// The newest edit of each message, per room: its words, who wrote them
-// and the edit's number (an older edit read later changes nothing).
-const edits = new Map<number, Map<number, { seq: number; sender: number; text: string }>>()
+// edits: each room's newest edit of a message, by the message named:
+// [the edit's number, its writer, the words] (an older edit read later
+// changes nothing; only the writer's own message takes it).
+const edits = new Map<number, Map<number, [number, number, string]>>()
 
 // kept is msgs without the ones deleted and with their writers' edits;
-// the same array when nothing changes. The apps' edits never showed here
-// (the web read no kind 2), so a word changed on a phone stayed the old
-// one in the browser.
+// the same array when nothing changes. (The apps' edits never showed
+// here: the web read no kind 2, so words changed on a phone stayed the
+// old ones in the browser.)
 function kept(id: number, msgs: Msg[]): Msg[] {
-  const r = removed.get(id)
-  const e = edits.get(id)
-  const gone = (m: Msg) => !!m.seq && r?.get(m.seq) === m.sender
-  const edit = (m: Msg) => {
+  const r = removed.get(id), e = edits.get(id)
+  let changed = false
+  const out = msgs.flatMap((m) => {
+    if (m.seq && r?.get(m.seq) === m.sender) return (changed = true, [])
     const x = m.seq ? e?.get(m.seq) : undefined
-    return x && x.sender === m.sender && (m.text !== x.text || !m.edited) ? x : undefined
-  }
-  if (!msgs.some((m) => gone(m) || edit(m))) return msgs
-  return msgs.filter((m) => !gone(m)).map((m) => {
-    const x = edit(m)
-    return x ? { ...m, text: x.text, edited: true } : m
+    return x && x[1] === m.sender && x[2] !== m.text ? (changed = true, [{ ...m, text: x[2], edited: true }]) : [m]
   })
+  return changed ? out : msgs
 }
 
-// applyEdits keeps a room's edits and puts their words in the messages
-// shown, in the room and its loaded threads.
-export function applyEdits(id: number, es: Batch['edits']) {
-  if (!es.length) return
-  let e = edits.get(id)
-  if (!e) edits.set(id, (e = new Map()))
-  for (const x of es) {
-    const was = e.get(x.ref)
-    if (!was || was.seq < x.seq) e.set(x.ref, { seq: x.seq, sender: x.sender, text: x.text })
-  }
-  const rs = roomStates.get(id)
-  if (rs) {
-    const ms = kept(id, rs.messages)
-    if (ms !== rs.messages) setRoom(id, { messages: ms })
-  }
-  for (const [k, t] of threadStates) {
-    if (Number(k.split('/')[0]) !== id) continue
-    const ms = kept(id, t.messages)
-    if (ms !== t.messages) setThread(id, Number(k.split('/')[1]), { messages: ms })
-  }
-}
-
-// applyDeletes keeps a room's deletions and takes the messages they name
-// out of the room and its loaded threads.
-export function applyDeletes(id: number, ds: Batch['deletes']) {
-  if (!ds.length) return
+// applyDeletes keeps a room's deletions and edits, takes the messages
+// deleted out of the room and its loaded threads and gives the edited
+// ones their new words.
+export function applyDeletes(id: number, ds: Batch['deletes'], es: Batch['edits'] = []) {
+  if (!ds.length && !es.length) return
   let r = removed.get(id)
   if (!r) removed.set(id, (r = new Map()))
   for (const d of ds) r.set(d.ref, d.sender)
+  let e = edits.get(id)
+  if (!e) edits.set(id, (e = new Map()))
+  for (const x of es) if ((e.get(x.ref)?.[0] ?? 0) < x.seq) e.set(x.ref, [x.seq, x.sender, x.text])
   const rs = roomStates.get(id)
   if (rs) {
     const ms = kept(id, rs.messages)
@@ -388,8 +367,7 @@ export function undelete(id: number, m: Msg) {
 // take puts a batch into a room: written messages in order (merge), the
 // reactions folded, the deletions applied, the loaded range widened.
 function take1(id: number, b: Batch) {
-  applyDeletes(id, b.deletes)
-  applyEdits(id, b.edits)
+  applyDeletes(id, b.deletes, b.edits)
   const rs = roomState(id)
   const p: Partial<RoomState> = {}
   if (b.reactions.length) p.reacts = fold(id, b.reactions, rs.reacts)
@@ -620,8 +598,7 @@ export async function openRoom(id: number) {
     // talk.spec on GitHub: the room reloads when the list brings keys).
     const newer = now.messages.filter((m) => !m.pending && m.seq > b.max)
     given.delete(id)
-    applyDeletes(id, b.deletes)
-    applyEdits(id, b.edits)
+    applyDeletes(id, b.deletes, b.edits)
     setRoom(id, { messages: kept(id, [...b.msgs, ...newer, ...pending]), reacts: fold(id, b.reactions, new Map()), minSeq: b.min, maxSeq: Math.max(b.max, now.maxSeq),
       more: page.more, loading: false, error: undefined })
     void callsOf(id, b.msgs)
@@ -650,8 +627,7 @@ export async function older(id: number) {
     const page = await api<Schemas['TalkPage']>('GET', `/talk/rooms/${id}/messages?before=${rs.minSeq}&limit=50`)
     const b = await openPage(page)
     const now = roomState(id)
-    applyDeletes(id, b.deletes)
-    applyEdits(id, b.edits)
+    applyDeletes(id, b.deletes, b.edits)
     setRoom(id, { messages: kept(id, [...b.msgs.reverse(), ...now.messages]), reacts: fold(id, b.reactions, now.reacts),
       minSeq: b.min || now.minSeq, more: page.more, loading: false })
     void callsOf(id, b.msgs)
