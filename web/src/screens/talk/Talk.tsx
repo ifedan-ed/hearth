@@ -743,7 +743,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
             )}
             <span className="talk-msg-meta">
               {m.failed ? <><span className="talk-failed" title={m.failed}>Not sent</span>{!bot && <button className="talk-retry" onClick={onRetry}>Retry</button>}</>
-                : m.pending ? (bot && !m.text ? 'Writing' : 'Sending') : <>{time}{mine && !bot && <span className={`talk-tick${read ? ' read' : ''}`} aria-label={read ? 'Read' : 'Sent'}><Icon name={read ? 'checkAll' : 'check'} size={14} /></span>}</>}
+                : m.pending ? (bot && !m.text ? 'Writing' : 'Sending') : <>{m.edited && <span className="talk-msg-edited">edited</span>}{time}{mine && !bot && <span className={`talk-tick${read ? ' read' : ''}`} role="img" aria-label={read ? 'Read' : 'Sent'}><Icon name={read ? 'checkAll' : 'check'} size={14} /></span>}</>}
             </span>
           </div>
           {canReact && (hot || active) && (

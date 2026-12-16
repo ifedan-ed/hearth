@@ -74,6 +74,9 @@ class Actor {
     const until = Date.now() + 1_500_000
     for (;;) {
       await this.page.goto('/talk')
+      // The list loaded first: a group from an earlier run of this plan is
+      // used, never made twice.
+      await expect(this.page.getByRole('list', { name: 'Chats' }).or(this.page.getByText('No chats yet'))).toBeVisible({ timeout: 30_000 })
       const row = this.page.getByRole('list', { name: 'Chats' }).getByRole('listitem').filter({ hasText: c.name! })
       if (await row.count()) return
       await this.page.getByRole('button', { name: 'New', exact: true }).first().click()
@@ -101,6 +104,26 @@ class Actor {
       if (Date.now() > until) throw new Error(`no group ${c.name} in 25 minutes`)
       await sleep(15_000)
     }
+  }
+
+  // appReady waits (up to ten hours) for the app's chat with this page
+  // and its "callq ready <tag>" there.
+  async appReady(app: string, tag: string) {
+    await this.page.goto('/talk')
+    const row = this.page.getByRole('list', { name: 'Chats' }).getByRole('listitem').filter({ hasText: title(app) })
+    await expect(row.first()).toBeVisible({ timeout: 36_000_000 })
+    await this.openChat(app)
+    await expect(this.message(`callq ready ${tag}`)).toBeVisible({ timeout: 36_000_000 })
+    this.log({ event: 'ready said', app, t: Date.now() })
+  }
+
+  // sayStart tells the app the plan's start.
+  async sayStart(app: string, tag: string, t0: number) {
+    await this.openChat(app)
+    const box = this.page.getByRole('textbox', { name: 'Message' })
+    await box.fill(`callq start ${tag} ${t0}`)
+    await box.press('Enter')
+    await expect(this.message(`callq start ${tag} ${t0}`)).toBeVisible({ timeout: 30_000 })
   }
 
   async run(s: Scenario, mine: Step[], start: number) {
@@ -228,7 +251,9 @@ class Actor {
         }
         case 'waitRead': {
           await this.openChat(st.chat!)
-          await expect(this.message(st.text!).getByLabel('Read', { exact: true })).toBeVisible({ timeout: 90_000 })
+          // One's own bubble (a reply quoting it holds the same words).
+          const own = this.messages().locator('.talk-msg.mine').filter({ hasText: st.text! }).first()
+          await expect(own.getByLabel('Read', { exact: true })).toBeVisible({ timeout: 90_000 })
           ev('read')
           break
         }
@@ -276,7 +301,18 @@ class Actor {
     }
     await this.page.context().setOffline(false)
     const sum = await summary(this.page, this.who, start, end, true)
-    this.log({ scenario: s.id, events, joinMs, endedSeenAt, ...sum })
+    // How the call's screen went, second by second: in or out of a call
+    // and its status line, each change with its time from the start.
+    const rows = ((await this.page.evaluate(() => (window as unknown as { callq?: Record<string, any>[] }).callq)) ?? [])
+      .filter((r) => r.t >= start && r.t < end)
+    const screen: string[] = []
+    let was = ''
+    for (const r of rows) {
+      const now = r.inCall ? `call ${r.status || r.state || ''}`.trim() : 'no call'
+      if (now !== was) screen.push(`+${((r.t - start) / 1000).toFixed(0)}s ${now}`)
+      was = now
+    }
+    this.log({ scenario: s.id, events, joinMs, endedSeenAt, screen, ...sum })
   }
 }
 
@@ -286,7 +322,7 @@ test.afterAll(async () => {
 })
 
 test('Talk with the phone apps, on the plan\'s clock', async () => {
-  test.setTimeout((plan!.t0 * 1000 - Date.now()) + plan!.end * 1000 + 1_800_000)
+  test.setTimeout(plan!.t0 === 0 ? 12 * 3_600_000 : (plan!.t0 * 1000 - Date.now()) + plan!.end * 1000 + 1_800_000)
   browser = await chromium.launch({ args: chromeArgs })
   const logins: Record<string, string | undefined> = { web: process.env.GOLIVE_B, web2: process.env.GOLIVE_D }
   const actors: Actor[] = []
@@ -309,6 +345,17 @@ test('Talk with the phone apps, on the plan\'s clock', async () => {
   for (const a of actors) {
     for (const c of plan!.chats) if (c.by === a.who && c.name) await a.makeGroup(c)
   }
+  if (plan!.t0 === 0) {
+    // Every app said ready in its chat with "web" (each gets its machine
+    // when it does); then the start, two and a half minutes on, to each.
+    const tag = (plan as Plan & { tag: string }).tag
+    const apps = ['android', 'iphone'].filter((a) => plan!.names[a])
+    for (const app of apps) await actors[0].appReady(app, tag)
+    plan!.t0 = Math.round(Date.now() / 1000) + 150
+    for (const app of apps) await actors[0].sayStart(app, tag, plan!.t0)
+    actors[0].log({ event: 'start said', t0: plan!.t0, t: Date.now() })
+  }
+  test.setTimeout((plan!.t0 * 1000 - Date.now()) + plan!.end * 1000 + 1_800_000)
   const t0 = plan!.t0 * 1000
   for (const a of actors) a.log({ event: 'ready', t: Date.now(), waitS: Math.round((t0 - Date.now()) / 1000) })
   await Promise.all(actors.map(async (a) => {

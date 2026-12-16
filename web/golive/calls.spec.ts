@@ -193,3 +193,151 @@ test('through TURN alone', async () => {
   await a.ctx.close()
   await b.ctx.close()
 })
+
+// Three in an Encrypted group's video call (GOLIVE_D the third): the
+// first starts it, the others answer its ring; everyone hears and sees
+// the other two; the first shares their screen for a while and both
+// others get it; then the first ends the call for everyone and both say
+// Call ended. Runs only with GOLIVE_D.
+test('three in a group, a shared screen, ended for everyone', async () => {
+  test.skip(!process.env.GOLIVE_D, 'needs a third account (GOLIVE_D)')
+  test.setTimeout((SHORT + 300) * 1000)
+  const chromeShare = await chromium.launch({ args: [...chromeArgs, '--auto-select-desktop-capture-source=Entire screen'] })
+  const a = await person(chromeShare, A, 'chromium-a')
+  const b = await person(chrome, B, 'chromium-b')
+  const c = await person(chrome, process.env.GOLIVE_D!, 'chromium-d')
+  const group = `Callq web three ${Date.now().toString(36)}`
+  // The group, Encrypted, made by a.
+  await a.page.goto('/talk')
+  await a.page.getByRole('button', { name: 'New', exact: true }).first().click()
+  await a.page.getByRole('menuitem', { name: 'New chat' }).click()
+  const dlg = a.page.getByRole('dialog', { name: 'New chat' })
+  for (const [login, name] of [[B, nameB], [process.env.GOLIVE_D!, /Callq Dee/]] as const) {
+    await dlg.getByLabel('Find people').fill(login)
+    await dlg.getByRole('option').filter({ hasText: name }).getByRole('button').click()
+  }
+  await dlg.getByLabel('Group name').fill(group)
+  await dlg.getByRole('tab', { name: 'Encrypted' }).click()
+  await dlg.getByRole('button', { name: 'Start' }).click()
+  await expect(a.page.getByRole('heading', { name: group, level: 1 })).toBeVisible({ timeout: 30_000 })
+  for (const x of [b, c]) await x.page.goto('/talk')
+  const started = Date.now()
+  await a.page.getByRole('button', { name: 'Video call', exact: true }).first().click()
+  await a.page.waitForTimeout(4000)
+  await a.page.screenshot({ path: 'screenshots/desktop/golive-group-started.png' })
+  for (const x of [b, c]) {
+    const ring = x.page.getByRole('alertdialog', { name: /^(Video call|Call) from / })
+    await expect(ring).toBeVisible({ timeout: 30_000 })
+    await ring.getByRole('button', { name: 'Answer' }).click()
+  }
+  const calls = [a, b, c].map((x) => x.page.locator('.call-full'))
+  for (const call of calls) await expect(call.getByLabel('Encrypted end to end')).toBeVisible({ timeout: 30_000 })
+  const joinedMs = Date.now() - started
+  for (const x of [a, b, c]) await sample(x.page)
+  await a.page.waitForTimeout(5000)
+  const from = Date.now()
+  await a.page.waitForTimeout(SHORT * 500)
+  // a shares the screen: both others subscribe to it.
+  await calls[0].getByRole('button', { name: 'Share screen' }).click()
+  await expect(calls[0].getByRole('button', { name: 'Stop sharing' })).toBeVisible({ timeout: 15_000 })
+  const screenSeen = async (x: Who) => x.page.evaluate(() => {
+    const room = (window as unknown as { hearthCall?: any }).hearthCall
+    for (const p of room?.remoteParticipants.values() ?? []) {
+      for (const pub of p.trackPublications.values()) if (pub.source === 'screen_share' && pub.isSubscribed) return true
+    }
+    return false
+  })
+  await expect.poll(() => screenSeen(b), { timeout: 20_000 }).toBe(true)
+  await expect.poll(() => screenSeen(c), { timeout: 20_000 }).toBe(true)
+  await a.page.waitForTimeout(SHORT * 500)
+  await calls[0].getByRole('button', { name: 'Stop sharing' }).click()
+  const sums = await Promise.all([a, b, c].map((x) => summary(x.page, x.label, from)))
+  // a ends it for everyone: both others say Call ended.
+  const ending = [b, c].map((x) => x.page.evaluate(() => new Promise<string[]>((done) => {
+    const seen: string[] = []
+    const t = setInterval(() => {
+      const s = document.querySelector('.call-status')?.textContent ?? ''
+      if (s && seen[seen.length - 1] !== s) seen.push(s)
+      if (!document.querySelector('.call-full')) {
+        clearInterval(t)
+        done(seen)
+      }
+    }, 50)
+    setTimeout(() => done(seen), 30_000)
+  })))
+  const endAt = Date.now()
+  await calls[0].getByRole('button', { name: 'End for everyone' }).click()
+  const said = await Promise.all(ending)
+  console.log(`callq group-three ${JSON.stringify({ joinedMs, endMs: Date.now() - endAt, said, sums })}`)
+  for (const s of sums) {
+    expect.soft(s.reconnectingTimes, `${s.who}: Reconnecting shown`).toBe(0)
+    expect.soft(s.audioOk, `${s.who}: the others' sound all along`).toBe(true)
+    expect.soft(s.videoOk, `${s.who}: the others' pictures all along`).toBe(true)
+  }
+  for (const s of said) expect.soft(s, 'the call ended for everyone').toContain('Call ended')
+  for (const x of [a, b, c]) await x.ctx.close()
+  await chromeShare.close()
+})
+
+// Messages both ways in the Encrypted direct chat between two pages: a
+// text, a reply with its quote, a GIF, a voice note, and the read ticks;
+// each arrival timed.
+test('messages both ways', async () => {
+  test.setTimeout(300_000)
+  const a = await person(chrome, A, 'chromium-a')
+  const b = await person(chrome, B, 'chromium-b')
+  await openChat(a.page, B, nameB)
+  await openChat(b.page, A, nameA)
+  const log = (p: Page) => p.getByRole('log', { name: 'Messages' })
+  const msg = (p: Page, text: string) => log(p).locator('.talk-msg').filter({ hasText: text }).last()
+  const arrival: Record<string, number> = {}
+  const send = async (p: Page, text: string) => {
+    const box = p.getByRole('textbox', { name: 'Message' })
+    await box.fill(text)
+    await box.press('Enter')
+  }
+  const tag = Date.now().toString(36)
+  let t = Date.now()
+  await send(a.page, `w1 hello ${tag}`)
+  await expect(msg(b.page, `w1 hello ${tag}`)).toBeVisible({ timeout: 30_000 })
+  arrival.text = Date.now() - t
+  // b replies to it: the quote shows on a's side.
+  await msg(b.page, `w1 hello ${tag}`).hover()
+  await msg(b.page, `w1 hello ${tag}`).getByRole('button', { name: 'Reply', exact: true }).click()
+  t = Date.now()
+  await send(b.page, `w2 reply ${tag}`)
+  await expect(msg(a.page, `w2 reply ${tag}`).locator('.talk-quote-text')).toContainText('w1 hello', { timeout: 30_000 })
+  arrival.reply = Date.now() - t
+  // a's first message is read on a's side once b saw it.
+  // (a's own bubble: b's reply quotes the same words.)
+  await expect(log(a.page).locator('.talk-msg.mine').filter({ hasText: `w1 hello ${tag}` }).first().getByLabel('Read', { exact: true }))
+    .toBeVisible({ timeout: 30_000 })
+  // A GIF from a, where this Hearth has GIPHY's key (its picker has a GIFs
+  // tab); without it the step is reported as not run.
+  const picker = a.page.getByRole('dialog', { name: 'GIFs and stickers' })
+  await a.page.getByRole('button', { name: 'GIFs and stickers' }).click()
+  await expect(picker).toBeVisible()
+  if (await picker.getByRole('tab', { name: 'GIFs' }).count()) {
+    const pics = await log(b.page).locator('.talk-msg img').count()
+    const gif = picker.getByRole('list', { name: 'GIFs' }).getByRole('listitem').first()
+    await expect(gif).toBeVisible({ timeout: 30_000 })
+    t = Date.now()
+    await gif.click()
+    await expect.poll(() => log(b.page).locator('.talk-msg img').count(), { timeout: 30_000 }).toBeGreaterThan(pics)
+    arrival.gif = Date.now() - t
+  } else {
+    console.log('callq web-messages: no GIFs tab (no GIPHY key on this Hearth): GIF not sent')
+    await a.page.keyboard.press('Escape')
+  }
+  // A voice note from b.
+  const voices = await log(a.page).locator('.talk-voice').count()
+  await b.page.getByRole('button', { name: 'Record voice message' }).click()
+  await b.page.waitForTimeout(3000)
+  t = Date.now()
+  await b.page.getByRole('button', { name: 'Send voice message' }).click()
+  await expect.poll(() => log(a.page).locator('.talk-voice').count(), { timeout: 30_000 }).toBeGreaterThan(voices)
+  arrival.voice = Date.now() - t
+  console.log(`callq web-messages ${JSON.stringify(arrival)}`)
+  await a.ctx.close()
+  await b.ctx.close()
+})
