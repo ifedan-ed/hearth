@@ -319,7 +319,7 @@ export const hooks: { edited?: (id: number, msgs: Msg[]) => Msg[] } = {}
 // when nothing changes.
 function kept(id: number, msgs: Msg[]): Msg[] {
   const r = removed.get(id)
-  const out = !r?.size || !msgs.some((m) => m.seq && r.get(m.seq) === m.sender) ? msgs : msgs.filter((m) => !m.seq || r.get(m.seq) !== m.sender)
+  const out = r?.size ? msgs.filter((m) => !m.seq || r.get(m.seq) !== m.sender) : msgs
   return hooks.edited ? hooks.edited(id, out) : out
 }
 
