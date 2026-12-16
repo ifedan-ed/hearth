@@ -166,6 +166,14 @@ Select several conversations: hold Ctrl or Shift on a computer, or press
 and hold on a phone. The bar that appears marks them read or unread,
 stars, archives, deletes or moves them to Junk.
 
+### Starring a conversation
+
+A conversation is starred when any message in it is starred. Point at
+its row and select the star, or press s. Star marks the newest message
+of the conversation that is not a draft. Unstar removes the star from
+every message in it. Starred conversations are listed in the Starred
+folder.
+
 ### Snoozing a conversation
 
 Select Snooze and pick a time, such as Tomorrow or Next week, or a date

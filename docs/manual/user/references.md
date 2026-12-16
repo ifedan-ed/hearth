@@ -232,8 +232,19 @@ and their collections: pick a collection to see its references.
   to close it.
 - Save keeps a PubMed paper in the place chosen under PubMed (at first,
   the collection you are in, or My library).
+- To cite several works in one place, select + on each, then Insert
+  together. They become one citation mark, numbered as the style says
+  ([2–4] in a numeric style). Each work can have a page, a prefix or a
+  suffix.
+- Citation list shows the document's citations. Edit beside one opens
+  it to add or take out works. Unlink turns the citations into plain
+  text.
+- Bibliography adds the list of cited works in a paragraph of its own,
+  one paragraph per work. Refresh brings the citations and the
+  bibliography up to date after you change references or move text.
+- Style sets the citation style for the whole document.
 - On a phone, open Citations from the editor's menu (the settings
-  button).
+  button). The panel opens over the document.
 
 In a Typst document, use Cite.
 

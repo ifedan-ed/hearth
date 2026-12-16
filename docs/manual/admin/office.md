@@ -150,7 +150,7 @@ Go to Administration > Office.
   watermark.
 - Prepare the editor in the background: on by default. While Files lists
   office documents, the browser fetches the editor when the page is
-  idle, so the first open is as fast as a later one. It is never done on
+  idle, so the first open finds it in the browser's cache. It is never done on
   a phone, on mobile data or with data saver on.
 - Templates: upload documents people can start from in Files' New menu.
 - Fonts: upload extra fonts.

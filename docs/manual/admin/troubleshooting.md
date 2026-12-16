@@ -58,8 +58,11 @@ docker compose config
   match Valkey's `requirepass`.
 - `storage`: the file store cannot be read: a missing mount, wrong
   owner (it must be 65532), or the S3 endpoint or keys.
-- `events`: the live event stream is not running. It usually follows a
-  Valkey problem; restart Hearth once Valkey answers.
+- `events`: no Hearth process is subscribed to the live events in
+  Valkey. It follows a Valkey problem. Hearth subscribes again every
+  second until Valkey answers, then ends the open event streams, so
+  browsers and apps reconnect and read again what they show. Restart
+  Hearth only if the state stays after Valkey is back.
 - `draining`: Hearth is shutting down. It answers this during a restart.
 
 ## Everyone has the same address in the audit log

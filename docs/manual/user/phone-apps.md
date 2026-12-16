@@ -64,14 +64,15 @@ your sessions.
 
 ## Finding your way around the app
 
-- On a phone, the bar at the bottom has Home, Files, Library and Talk.
-  Settings opens from the account button.
+- On a phone, the bar at the bottom has Home, Files, Notes and Library,
+  each when your account has that app. Settings opens from the account
+  button.
 - On an iPad or an Android tablet, a sidebar holds the same places.
 - Home has quick actions (upload photos, upload files, scan, new folder)
   and your recent files.
-- Library and Talk are Hearth's web pages shown inside the app. Office
-  documents, PDFs and books open full screen in Hearth's own editor and
-  reader.
+- Office documents, PDFs and books open full screen.
+- Talk is not in the Hearth app. A Talk link opens Hearth Talk, the app
+  for chats and calls; without it, the app offers Get Hearth Talk.
 
 ## Working with files
 
@@ -86,7 +87,14 @@ offline, download or save to the phone, rename, move and delete.
 - Keep offline keeps a copy on the phone and updates it when the file
   changes on Hearth.
 - Changes you make without a connection are shown at once and sent when
-  the phone is online again.
+  the phone is online again. If a folder you made offline has the name of
+  a folder made on Hearth meanwhile, the two become one folder. If a
+  file has taken the name, your folder is named with a number, such as
+  "Reports (2)", and what you put in it goes with it.
+- While the app is open, the folder on screen and the lists in Notes
+  show changes made on the web or another device without a refresh.
+  After the app was closed, in the background or offline, it reads them
+  again when it comes back.
 - Uploads and downloads carry on when you close the app.
 - Search finds names on the phone as you type, then adds Hearth's own
   results.
@@ -189,8 +197,9 @@ needed.
 
 Your contacts and calendars then show in Google Contacts, your phone's
 calendar app and any other contacts or calendar app. Changes you make on
-the phone are sent at once. Changes made on Hearth arrive within the
-hour, or straight away with Sync now.
+the phone are sent at once. Changes made on Hearth arrive while the
+Hearth app is open, within the hour otherwise, or straight away with
+Sync now.
 
 > Note: Android has no place of its own for tasks. If you install
 > OpenTasks, your Hearth task lists sync into it as well; without it,

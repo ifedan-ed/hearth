@@ -108,8 +108,9 @@ Each link has its own settings:
 
 A visitor with a password-protected link types the password once per
 browser. Wrong guesses are slowed down, as on the sign-in page, for the
-network they come from only: someone guessing elsewhere never keeps the
-link closed to the people you sent it to.
+network they come from only, so someone guessing elsewhere does not make
+the people you sent the link to wait. After 100 wrong guesses in all, a
+link takes no password from anyone for a day.
 
 ### Deleting a link
 

@@ -200,6 +200,13 @@ and others. Each event is named for what changed and carries JSON; read
 the changed thing through its own operation. A `ping` event comes every
 25 seconds, so a client can tell a dead connection.
 
+The first event of a stream is `hello`. Events are not kept: one sent
+while a client has no stream open is not sent again. Hearth ends the
+open streams when it restarts, and when its own connection to Valkey
+was lost and is back, because events may have been missed meanwhile. A
+client that opens the stream again after any end should read again what
+it shows.
+
 ## Audiobooks
 
 The operations an app needs to list, play and resume audiobooks are

@@ -143,6 +143,13 @@ screen under a slim bar with the way back. A document opens for reading
 first; tap the pencil to edit. Spreadsheets and presentations open ready
 to edit. Formatting is under the A with a pencil in the editor's top bar.
 
+The editor's menu (the settings button) lists the tools that are tabs on
+a computer: Citations in a document, AI Tools in all three editors when
+your administrator has turned the assistant on, and Spelling and
+grammar, Thesaurus and Speech input. Tap one to see its buttons; its
+panel opens over the document. A document's tracked changes can be
+turned on, accepted and rejected on a phone as well.
+
 Reading and small changes work well on a phone. Larger edits are easier
 on a computer.
 
