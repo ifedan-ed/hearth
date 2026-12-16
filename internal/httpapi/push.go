@@ -19,10 +19,11 @@ type pushDevice struct {
 		// Environment is required for an iPhone (which APNs service its
 		// build's tokens belong to) and must be left out for Android.
 		Environment string `json:"environment,omitempty" enum:"production,development" doc:"iOS only: production (App Store, TestFlight, ad hoc builds) or development"`
-		// Kind: alert (notifications, the default) or voip (Hearth Talk's
+		// Kind: alert (notifications, the default), voip (Hearth Talk's
 		// calls: the PushKit token on an iPhone, the Talk app's FCM token
-		// on Android).
-		Kind string `json:"kind,omitempty" enum:"alert,voip" default:"alert" doc:"alert: notifications; voip: calls ringing Hearth Talk (the PushKit token on iOS)"`
+		// on Android, which carries its new messages too) or chat (Hearth
+		// Talk's notifications of new messages on an iPhone).
+		Kind string `json:"kind,omitempty" enum:"alert,voip,chat" default:"alert" doc:"alert: notifications; voip: calls ringing Hearth Talk (the PushKit token on iOS; on Android Talk's one FCM token, which also carries its new messages); chat: Hearth Talk's notifications of new messages on iOS (its APNs alert token)"`
 	}
 }
 

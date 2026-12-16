@@ -23386,11 +23386,11 @@ export interface components {
              */
             environment?: "production" | "development";
             /**
-             * @description alert: notifications; voip: calls ringing Hearth Talk (the PushKit token on iOS)
+             * @description alert: notifications; voip: calls ringing Hearth Talk (the PushKit token on iOS; on Android Talk's one FCM token, which also carries its new messages); chat: Hearth Talk's notifications of new messages on iOS (its APNs alert token)
              * @default alert
              * @enum {string}
              */
-            kind: "alert" | "voip";
+            kind: "alert" | "voip" | "chat";
             /** @enum {string} */
             platform: "ios" | "android";
             /** @description The APNs device token (hex) or the FCM registration token */

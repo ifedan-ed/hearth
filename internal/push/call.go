@@ -9,10 +9,12 @@ import (
 
 // Kinds of push token (push_devices.kind): alert tokens get notifications,
 // voip tokens get calls (Hearth Talk's PushKit token on an iPhone, its FCM
-// token on Android).
+// token on Android, which gets Talk's new messages too), chat tokens get
+// Talk's new messages on an iPhone (Hearth Talk's APNs alert token).
 const (
 	KindAlert = "alert"
 	KindVoIP  = "voip"
+	KindChat  = "chat"
 )
 
 // Call states a call push says.
@@ -99,7 +101,7 @@ func (s *Service) Call(users []int64, c Call) {
 // SendCall delivers a call push to every live VoIP token of a person now,
 // and the call's state to their browsers (web.go, callMessage).
 func (s *Service) SendCall(ctx context.Context, userID int64, c Call) (Report, error) {
-	r, err := s.send(ctx, userID, KindVoIP, func(d device) error {
+	r, err := s.send(ctx, userID, KindVoIP, "", func(d device) error {
 		if d.ios {
 			return s.d.APNs.SendCall(ctx, d.env, d.token, c)
 		}

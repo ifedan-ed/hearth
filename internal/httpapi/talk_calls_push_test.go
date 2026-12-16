@@ -16,6 +16,8 @@ type rang struct {
 	mu    sync.Mutex
 	got   []string
 	chats []string
+	// reads: "user room" for each chat read (ChatRead).
+	reads []string
 }
 
 // ChatMessages records a chat's new message for browsers (who, sorted,
@@ -26,6 +28,13 @@ func (r *rang) ChatMessages(users []int64, m push.ChatMessage) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.chats = append(r.chats, fmt.Sprintf("%v %s", users, raw))
+}
+
+// ChatRead records a chat read by a person.
+func (r *rang) ChatRead(userID, room int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.reads = append(r.reads, fmt.Sprintf("%d %d", userID, room))
 }
 
 func (r *rang) chatsTold() []string {

@@ -102,6 +102,8 @@ type Notifier interface {
 type Phones interface {
 	Call(users []int64, c push.Call)
 	ChatMessages(users []int64, m push.ChatMessage)
+	// ChatRead: a person read a chat; what their Talk phones show of it goes.
+	ChatRead(userID, room int64)
 }
 
 // TwoFactor is what Talk asks of Hearth's sign-in.

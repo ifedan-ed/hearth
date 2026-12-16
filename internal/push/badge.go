@@ -58,7 +58,7 @@ func (s *Service) SendBadge(ctx context.Context, userID int64) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	return s.send(ctx, userID, KindAlert, func(d device) error {
+	return s.send(ctx, userID, KindAlert, "", func(d device) error {
 		if d.ios {
 			return s.d.APNs.SendBadge(ctx, d.env, d.token, n)
 		}
