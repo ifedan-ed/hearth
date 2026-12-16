@@ -1180,14 +1180,6 @@ export const canWrite = (r: RoomView) => r.standard || (r.gen >= 1 && !r.rotate)
 // joinable: people can join the room by themselves (open, or a link).
 export const joinable = (r: RoomView) => r.open.org || !!r.open.team || !!r.link
 
-// startChat opens (or finds) a direct room or makes a group.
-// standard: the room's kind as chosen (undefined: the kind's default).
-export async function startChat(kind: 'direct' | 'group', members: number[], name = '', standard?: boolean) {
-  const r = await api<{ id: number }>('POST', '/talk/rooms', { kind, members, name, ...(standard === undefined ? {} : { standard }) })
-  await refresh()
-  return r.id
-}
-
 // sendCallNotice seals and sends a call's notice with a new media key
 // made in the worker (call: a call's first, ref 0; callkey: the next,
 // ref the first's seq), making the room's next key generation first when

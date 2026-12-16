@@ -12,10 +12,19 @@ import { AppSidebar } from '../../ui/layout'
 import { RowMenu } from '../../ui/rowmenu'
 import { ask, Avatar, Button, Copy, Dialog, Empty, ErrorText, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { addMembers, join, leave, noteToSelf, setAbout, setAccess, setPicture, startConversation } from './members'
-import { canWrite, deliver, inOrder, refresh, startChat, state, type Room } from './store'
+import { canWrite, deliver, inOrder, refresh, state, type Room } from './store'
 import { call } from './crypt'
 import { RoomAvatar, roomName, type MakingWhat } from './Talk'
 import '../../ui/shared.css'
+
+// startChat opens (or finds) a direct room or makes a group (here, with
+// the dialogs that do it: the chat's first use stays small).
+// standard: the room's kind as chosen (undefined: the kind's default).
+async function startChat(kind: 'direct' | 'group', members: number[], name = '', standard?: boolean) {
+  const r = await api<{ id: number }>('POST', '/talk/rooms', { kind, members, name, ...(standard === undefined ? {} : { standard }) })
+  await refresh()
+  return r.id
+}
 
 // sendNotice sends a line about the room (kind 5, docs/talk-format.md)
 // in the room's current generation; nothing when the next message must
