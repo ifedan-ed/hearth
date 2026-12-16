@@ -315,8 +315,8 @@ const removed = new Map<number, Map<number, number>>()
 // before, so words changed on a phone stayed the old ones here.)
 export const hooks: { edited?: (id: number, msgs: Msg[]) => Msg[] } = {}
 
-// kept is msgs without the ones deleted, with their edits; the same array
-// when nothing changes.
+// kept is msgs without the ones deleted, with their edits (the same array
+// when the room has neither).
 function kept(id: number, msgs: Msg[]): Msg[] {
   const r = removed.get(id)
   const out = r?.size ? msgs.filter((m) => !m.seq || r.get(m.seq) !== m.sender) : msgs
