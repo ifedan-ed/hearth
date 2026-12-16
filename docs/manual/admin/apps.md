@@ -70,7 +70,10 @@ Hearth reads it again when it changes.
 
 When something fails in an app, the person can send a problem report
 from the app. It holds what they wrote and what the app adds: the kind
-of error and its code, never a file's name or content.
+of error and its code, never a file's name or content. Nothing is sent
+on its own: the app notes failures on the device until the person
+chooses Report a problem in its Settings. Without a connection, the app
+offers the device's share sheet instead.
 
 Administration > Problem reports lists the reports, newest first, with
 who sent each, when, and the app's platform, version, build and device.
