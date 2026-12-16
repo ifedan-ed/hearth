@@ -1303,10 +1303,12 @@ The app's bundle ID.
 
 ### PUSH_APNS_VOIP_TOPIC
 
-Default: empty (calls do not ring a closed iPhone).
+Default: empty (calls do not ring a closed iPhone, and Hearth Talk on an
+iPhone gets no notifications of new messages).
 
-Hearth Talk's VoIP topic: its bundle ID followed by `.voip`. Needs the
-other `PUSH_APNS_*` settings.
+Hearth Talk's VoIP topic: its bundle ID followed by `.voip`. Talk's
+notifications of new messages go to the bundle ID itself. Needs the other
+`PUSH_APNS_*` settings.
 
 ### PUSH_FCM_SERVICE_ACCOUNT_FILE
 

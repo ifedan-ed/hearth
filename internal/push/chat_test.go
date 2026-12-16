@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -89,7 +90,13 @@ func TestChatsReachTalkPhones(t *testing.T) {
 	kvc := testenv.Valkey(t)
 	sessions := session.NewStore(kvc, time.Hour, 24*time.Hour, 180*24*time.Hour)
 	a, apple := newFakeApple(t)
-	f, google := fakeGoogle(t, func(string) (int, string) { return 200, `{"name":"projects/proj/messages/1"}` })
+	// Android's sends counted as they come (the fake's list is not for
+	// reading while the queue's workers send).
+	var android atomic.Int32
+	f, _ := fakeGoogle(t, func(string) (int, string) {
+		android.Add(1)
+		return 200, `{"name":"projects/proj/messages/1"}`
+	})
 	svc := New(Deps{Pool: pool, Sessions: sessions, Theming: theming.New(pool), APNs: a, FCM: f, Log: slog.Default()})
 	t.Cleanup(svc.Close)
 	svc.chatDelay = 200 * time.Millisecond
@@ -118,41 +125,42 @@ func TestChatsReachTalkPhones(t *testing.T) {
 	if err := svc.Register(ctx, uid, droid.ID, PlatformAndroid, strings.Repeat("u", 40), "", KindChat); err == nil {
 		t.Fatal("an Android chat token was kept")
 	}
-	seen := func(n int) ([]string, int) {
+	// seen waits for n pushes in all, then a moment for any extra: the
+	// iPhones' paths, what Apple got, and Android's count.
+	seen := func(n int) ([]string, []map[string]any, int) {
 		t.Helper()
 		deadline := time.Now().Add(10 * time.Second)
-		for {
+		count := func() int {
 			apple.mu.Lock()
-			p := append([]string(nil), apple.paths...)
-			apple.mu.Unlock()
-			if len(p)+len(*google) >= n || time.Now().After(deadline) {
-				time.Sleep(300 * time.Millisecond)
-				apple.mu.Lock()
-				p = append([]string(nil), apple.paths...)
-				apple.mu.Unlock()
-				return p, len(*google)
-			}
+			defer apple.mu.Unlock()
+			return len(apple.paths) + int(android.Load())
+		}
+		for count() < n && time.Now().Before(deadline) {
 			time.Sleep(20 * time.Millisecond)
 		}
+		time.Sleep(300 * time.Millisecond)
+		apple.mu.Lock()
+		defer apple.mu.Unlock()
+		return append([]string(nil), apple.paths...), append([]map[string]any(nil), apple.got...), int(android.Load())
 	}
 	for range 3 {
 		svc.ChatMessages([]int64{uid}, ChatMessage{Room: 9, Name: "Standup", From: "Bob"})
 	}
-	p, g := seen(2)
+	p, got, g := seen(2)
 	if len(p) != 1 || p[0] != hex("c") || g != 1 {
 		t.Fatalf("new messages pushed to %v and %d Android", p, g)
 	}
-	if body := apple.got[0]["aps"].(map[string]any)["alert"].(map[string]any)["body"]; body != "3 new messages" {
+	if body := got[0]["aps"].(map[string]any)["alert"].(map[string]any)["body"]; body != "3 new messages" {
 		t.Fatalf("folded: %v", body)
 	}
 	svc.ChatRead(uid, 9)
 	svc.ChatRead(uid, 9)
 	svc.ChatRead(uid, 10)
-	p, g = seen(4)
+	p, got, g = seen(4)
 	if len(p) != 2 || p[1] != hex("c") || g != 2 {
 		t.Fatalf("reads pushed to %v and %d Android", p, g)
 	}
-	if apple.got[1]["read"] != true {
-		t.Fatalf("read push: %v", apple.got[1])
+	if got[1]["read"] != true {
+		t.Fatalf("read push: %v", got[1])
 	}
 }

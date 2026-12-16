@@ -234,15 +234,21 @@ PUSH_APNS_TEAM_ID: TEAM123456
 PUSH_APNS_TOPIC: org.example.hearth
 ```
 
-To make Talk's calls ring a closed iPhone, also set Hearth Talk's VoIP
-topic (its bundle ID followed by `.voip`):
+To make Talk's calls ring a closed iPhone, and to tell Hearth Talk on an
+iPhone of new messages, also set Hearth Talk's VoIP topic (its bundle ID
+followed by `.voip`; Talk's notifications of messages go to the bundle ID
+itself):
 
 ```yaml
 PUSH_APNS_VOIP_TOPIC: org.example.hearth.talk.voip
 ```
 
 A call push carries the chat, the call and the caller's name, never a
-key: the app opens the call's key from the chat itself.
+key: the app opens the call's key from the chat itself. A message's
+notification names the chat and who wrote, never the words (Talk's chats
+are encrypted end to end); one notification per chat, taken away once the
+chat is read on any device. A chat someone muted sends them nothing, and
+the person who wrote gets none on any of their devices.
 
 ### Configuring push for Android (Firebase Cloud Messaging)
 
@@ -253,8 +259,8 @@ PUSH_FCM_SERVICE_ACCOUNT_FILE: /run/hearth/fcm-service-account.json
 ```
 
 The file is a Google service account's JSON key for the Firebase project
-the Android apps belong to. Calls reach Hearth Talk on Android as
-high-priority data messages through the same key.
+the Android apps belong to. Calls and new messages reach Hearth Talk on
+Android as data messages through the same key; the app shows them.
 
 > Note: Push works only for app builds made for the same Apple team and
 > Firebase project as these keys. To check it, a signed-in app can ask

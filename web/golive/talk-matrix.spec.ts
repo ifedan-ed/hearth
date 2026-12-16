@@ -237,6 +237,14 @@ class Actor {
     }
     for (const st of mine) {
       await sleep(start + st.at * 1000 - Date.now())
+      // A step whose time is long gone (an earlier step held up, or this
+      // page started late) is not done: the plan's clock is what the other
+      // clients follow.
+      if (Date.now() > start + st.at * 1000 + 30_000 || Date.now() > end) {
+        ev('late', { step: st.do })
+        this.failures.push(`${s.id}: ${this.who} ${st.do}: late`)
+        continue
+      }
       // Counts kept from the scenario's first look at the chat, so a
       // picture or voice note that came early is not missed.
       if (st.chat && (st.do === 'waitPicture' || st.do === 'waitVoice')) await this.openChat(st.chat).catch(() => {})
@@ -285,6 +293,9 @@ test('Talk with the phone apps, on the plan\'s clock', async () => {
   for (const who of ['web', 'web2']) {
     if (!plan!.names[who]) continue
     const ctx = await browser.newContext({ baseURL: process.env.E2E_BASE_URL, viewport: { width: 1280, height: 800 }, permissions: ['camera', 'microphone'] })
+    // Every action and wait has a limit: a control that never shows (the
+    // other client absent) fails its step instead of holding up the rest.
+    ctx.setDefaultTimeout(20_000)
     const page = await ctx.newPage()
     page.on('pageerror', (e) => console.log(`[${who}] pageerror: ${e.message}`))
     await signIn(page, logins[who]!, PW)

@@ -5,6 +5,7 @@
 -- `voip`, which carries both its calls and its messages as data messages.
 -- Wider than before: what the previous release writes still fits.
 ALTER TABLE push_devices DROP CONSTRAINT push_devices_kind_check;
+-- previous-release-safe: a widened CHECK: every kind the previous release writes ('alert', 'voip') still fits
 ALTER TABLE push_devices ADD CONSTRAINT push_devices_kind_check CHECK (kind IN ('alert', 'voip', 'chat'));
 
 -- +goose Down
