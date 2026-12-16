@@ -15,7 +15,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import { Icon } from '../../ui/icons'
 import { arraySource, SelectionBar, SelectMark, useBarAtFoot, useSelection, type BarAction } from '../../ui/selection'
 import { Button, IconButton } from '../../ui/ui'
-import { archive, isThreadFlagged, isThreadUnread, markJunk, setFlag, setRead, toggleFlag, toggleRead, trash } from './core/actions'
+import { archive, isThreadFlagged, isThreadUnread, threadFlagged, markJunk, setFlag, setRead, toggleRead, trash } from './core/actions'
 import { displayName } from './core/address'
 import { shortDate } from './core/format'
 import { bucketOf } from './core/groups'
@@ -254,7 +254,9 @@ function rowInfo(ref: string): RowInfo {
   return {
     count: members.length,
     unread: members.some((m) => !m.keywords.$seen),
-    flagged: members.some((m) => m.keywords.$flagged),
+    // The whole conversation, drafts too: the reader's rule, so the row and
+    // its hover button never disagree with the open conversation.
+    flagged: threadFlagged(all),
     attachment: members.some((m) => m.hasAttachment),
     noReply: members.some((m) => m.keywords.$remind),
     senders: [...new Set(members.map((m) => displayName(m.from?.[0])).filter(Boolean))].slice(0, 3).join(', '),
@@ -301,7 +303,7 @@ const Row = memo(function Row({ email: e, info, top, showFolder, showAccount, ou
         </span>
         <span className="mail-row-actions" onClick={(ev) => ev.stopPropagation()}>
           <IconButton icon={unread ? 'mailOpen' : 'mail'} tabIndex={-1} label={unread ? 'Mark as read' : 'Mark as unread'} onClick={() => toggleRead(thread)} />
-          <IconButton icon="star" tabIndex={-1} label="Star" onClick={() => toggleFlag(thread)} />
+          <IconButton icon="star" filled={flagged} className={`icon-btn${flagged ? ' starred' : ''}`} tabIndex={-1} label={flagged ? 'Unstar' : 'Star'} onClick={() => setFlag([thread], !flagged)} />
           {canArchive && <IconButton icon="archive" tabIndex={-1} label="Archive" onClick={() => void archive(thread)} />}
           <IconButton icon="trash" tabIndex={-1} label="Delete" onClick={() => trash(thread)} />
         </span>

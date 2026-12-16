@@ -21,10 +21,12 @@ export function Button({ kind = 'secondary', icon, busy, children, className, di
   )
 }
 
-export function IconButton({ icon, label, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; ref?: Ref<HTMLButtonElement> }) {
+// filled draws the icon's filled form, for a button showing a state that is
+// on (a starred conversation's star).
+export function IconButton({ icon, label, filled, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; filled?: boolean; ref?: Ref<HTMLButtonElement> }) {
   return (
     <button className="icon-btn" aria-label={label} title={label} {...rest}>
-      <Icon name={icon} />
+      <Icon name={icon} filled={filled} />
     </button>
   )
 }

@@ -105,6 +105,7 @@
 .mail-row-actions { display: none; gap: 0; margin-right: -6px; }
 .mail-row-actions .icon-btn { width: 30px; height: 30px; }
 .mail-row-actions .icon-btn svg { width: 17px; height: 17px; }
+.mail-row-actions .icon-btn.starred { color: var(--favourite); }
 @media (hover: hover) {
   .mail-row:hover .mail-row-actions { display: inline-flex; }
   .mail-row:hover .mail-row-meta { display: none; }
