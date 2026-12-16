@@ -231,7 +231,7 @@ export const richOf = (p: Rich): Rich => ({ gif: p.gif, pic: p.pic, xkcd: p.xkcd
 // edits: new words for a message, with its sender and the edit's number.
 type Batch = {
   msgs: Msg[]; replies: Msg[]; reactions: Array<{ seq: number; sender: number; ref: number; emoji: string; on: boolean }>
-  deletes: Array<{ sender: number; ref: number }>; edits: Array<{ seq: number; sender: number; ref: number; text: string }>
+  deletes: Array<{ sender: number; ref: number }>; edits: Array<{ seq: number; sender: number; ref: number; text?: string }>
   min: number; max: number
 }
 
@@ -250,10 +250,9 @@ function batch(ws: WireLike[], os: Array<Opened | undefined>): Batch {
       const emoji = o?.ok ? o.payload?.emoji : undefined
       if (emoji && o!.ref > 0) out.reactions.push({ seq: w.seq, sender: w.sender, ref: o!.ref, emoji, on: o!.payload?.on !== false })
     } else if (w.kind === KIND_EDIT) {
-      // New words count from the opened (signed) header and only for the
-      // writer's own message (kept() checks the sender).
-      const text = o?.ok ? o.payload?.text : undefined
-      if (typeof text === 'string' && o!.ref > 0) out.edits.push({ seq: w.seq, sender: w.sender, ref: o!.ref, text })
+      // New words count from the opened (signed) header, and only for the
+      // writer's own message (./edits checks).
+      if (o?.ok && o.ref > 0) out.edits.push({ seq: w.seq, sender: w.sender, ref: o.ref, text: o.payload?.text })
     } else if (w.kind === KIND_DELETE) {
       // The message it names is read from the opened (signed, in an
       // Encrypted room) header; one that did not open removes nothing.
@@ -310,37 +309,34 @@ export function fold(id: number, reactions: Batch['reactions'], into: Map<number
 // server refuses any other, and the device checks it again here).
 const removed = new Map<number, Map<number, number>>()
 
-// edits: each room's newest edit of a message, by the message named:
-// [the edit's number, its writer, the words] (an older edit read later
-// changes nothing; only the writer's own message takes it).
-const edits = new Map<number, Map<number, [number, number, string]>>()
+// hooks.edited gives messages their writers' edits (kind 2: the apps'
+// Edit). Set by ./edits, which is loaded with the first edit read: edits
+// are rare and the chat's first use stays small. (The web read no edits
+// before, so words changed on a phone stayed the old ones here.)
+export const hooks: { edited?: (id: number, msgs: Msg[]) => Msg[] } = {}
 
-// kept is msgs without the ones deleted and with their writers' edits;
-// the same array when nothing changes. (The apps' edits never showed
-// here: the web read no kind 2, so words changed on a phone stayed the
-// old ones in the browser.)
+// kept is msgs without the ones deleted, with their edits; the same array
+// when nothing changes.
 function kept(id: number, msgs: Msg[]): Msg[] {
-  const r = removed.get(id), e = edits.get(id)
-  let changed = false
-  const out = msgs.flatMap((m) => {
-    if (m.seq && r?.get(m.seq) === m.sender) return (changed = true, [])
-    const x = m.seq ? e?.get(m.seq) : undefined
-    return x && x[1] === m.sender && x[2] !== m.text ? (changed = true, [{ ...m, text: x[2], edited: true }]) : [m]
-  })
-  return changed ? out : msgs
+  const r = removed.get(id)
+  const out = !r?.size || !msgs.some((m) => m.seq && r.get(m.seq) === m.sender) ? msgs : msgs.filter((m) => !m.seq || r.get(m.seq) !== m.sender)
+  return hooks.edited ? hooks.edited(id, out) : out
 }
 
-// applyDeletes keeps a room's deletions and edits, takes the messages
-// deleted out of the room and its loaded threads and gives the edited
-// ones their new words.
+// applyDeletes keeps a room's deletions and takes the messages they name
+// out of the room and its loaded threads; edits go to ./edits.
 export function applyDeletes(id: number, ds: Batch['deletes'], es: Batch['edits'] = []) {
-  if (!ds.length && !es.length) return
+  if (es.length) void import('./edits').then((m) => m.applyEdits(id, es))
+  if (!ds.length) return
   let r = removed.get(id)
   if (!r) removed.set(id, (r = new Map()))
   for (const d of ds) r.set(d.ref, d.sender)
-  let e = edits.get(id)
-  if (!e) edits.set(id, (e = new Map()))
-  for (const x of es) if ((e.get(x.ref)?.[0] ?? 0) < x.seq) e.set(x.ref, [x.seq, x.sender, x.text])
+  rekeep(id, r)
+}
+
+// rekeep applies kept to a room and its loaded threads (r: the room's
+// deletions, to close a thread whose own message went).
+export function rekeep(id: number, r = removed.get(id)) {
   const rs = roomStates.get(id)
   if (rs) {
     const ms = kept(id, rs.messages)
@@ -352,7 +348,7 @@ export function applyDeletes(id: number, ds: Batch['deletes'], es: Batch['edits'
     const ms = kept(id, t.messages)
     if (ms !== t.messages) setThread(id, root, { messages: ms })
     // The thread's own message deleted: the open panel says so.
-    if (t.root && r.get(t.root.seq) === t.root.sender) setThread(id, root, { root: undefined, error: 'This message was deleted' })
+    if (t.root && r?.get(t.root.seq) === t.root.sender) setThread(id, root, { root: undefined, error: 'This message was deleted' })
   }
 }
 
