@@ -103,6 +103,21 @@ class Actor {
     }
   }
 
+  // startSaid waits (up to ten hours) for the iPhone's "callq start
+  // <seconds>" in its chat, and gives the seconds.
+  async startSaid(): Promise<number> {
+    // The chat is the iPhone's to make, once it is signed in.
+    await this.page.goto('/talk')
+    const row = this.page.getByRole('list', { name: 'Chats' }).getByRole('listitem').filter({ hasText: title('iphone') })
+    await expect(row.first()).toBeVisible({ timeout: 36_000_000 })
+    await this.openChat('iphone')
+    const said = this.messages().locator('.talk-msg').filter({ hasText: /callq start \d+/ }).last()
+    await expect(said).toBeVisible({ timeout: 36_000_000 })
+    const t0 = Number(/callq start (\d+)/.exec((await said.textContent()) ?? '')![1])
+    this.log({ event: 'start said', t0, t: Date.now() })
+    return t0
+  }
+
   async run(s: Scenario, mine: Step[], start: number) {
     const end = start + s.len * 1000
     const events: Record<string, unknown>[] = []
@@ -286,7 +301,7 @@ test.afterAll(async () => {
 })
 
 test('Talk with the phone apps, on the plan\'s clock', async () => {
-  test.setTimeout((plan!.t0 * 1000 - Date.now()) + plan!.end * 1000 + 1_800_000)
+  test.setTimeout(plan!.t0 === 0 ? 12 * 3_600_000 : (plan!.t0 * 1000 - Date.now()) + plan!.end * 1000 + 1_800_000)
   browser = await chromium.launch({ args: chromeArgs })
   const logins: Record<string, string | undefined> = { web: process.env.GOLIVE_B, web2: process.env.GOLIVE_D }
   const actors: Actor[] = []
@@ -309,6 +324,10 @@ test('Talk with the phone apps, on the plan\'s clock', async () => {
   for (const a of actors) {
     for (const c of plan!.chats) if (c.by === a.who && c.name) await a.makeGroup(c)
   }
+  // A plan with T0 0 starts when the iPhone is ready (a macOS runner comes
+  // when it comes): it says "callq start <seconds>" in its chat with "web".
+  if (plan!.t0 === 0) plan!.t0 = await actors[0].startSaid()
+  test.setTimeout((plan!.t0 * 1000 - Date.now()) + plan!.end * 1000 + 1_800_000)
   const t0 = plan!.t0 * 1000
   for (const a of actors) a.log({ event: 'ready', t: Date.now(), waitS: Math.round((t0 - Date.now()) / 1000) })
   await Promise.all(actors.map(async (a) => {
