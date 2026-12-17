@@ -9,7 +9,7 @@
 // last reply. Screenshots td1-td6.
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { isPhone, makeUser, shot, unique } from './helpers'
-import { hold, openTalk, person, say } from './talkpair'
+import { hold, openTalk, person, say, tap } from './talkpair'
 
 // start opens a direct chat of the kind chosen with the person named.
 async function start(page: Page, login: string, name: string, kind: 'Encrypted' | 'Standard') {
@@ -71,7 +71,7 @@ for (const kind of ['Encrypted', 'Standard'] as const) {
     // the message again (its actions, above it, cover the one before).
     if (!isPhone(info)) await ada.page.mouse.move(2, 2)
     else {
-      await message(ada.page, 'Ben was here').locator('.talk-bubble').tap()
+      await tap(ada.page, message(ada.page, 'Ben was here').locator('.talk-bubble'))
       await expect(others).toBeHidden()
     }
 
