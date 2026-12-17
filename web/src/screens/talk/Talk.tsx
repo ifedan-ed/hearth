@@ -19,7 +19,7 @@ import { useScrollWindow } from '../../ui/scrollwindow'
 import { asksCopilot, closeRoom, older, open, openRoom, react, send, typing, useRoomMessages, useTalk, wire, type Call, type Msg, type Reaction, type Room } from './store'
 import { useReadingPlace } from './anchor'
 import { box as picBox } from './media/box'
-import { useHold, useSwipeReply } from './gestures'
+import { touched, useHold, useSwipeReply } from './gestures'
 import { usePicture } from './making'
 import { OpenCard } from './openctx'
 import type { Opening } from './opening'
@@ -651,15 +651,6 @@ export function useNames(room: Room): Map<number, string> {
 // avatar, in a group); grid: pictures sent right after this one, drawn
 // with it; read: the other person of a direct chat has read it; onQuote:
 // a reply quoting it is offered.
-// tapped: a click made by a finger (a touch screen's tap shows or puts
-// away a message's actions; a mouse has hover). The click's own pointer
-// type where the browser gives it, else the screen's main pointer: a
-// laptop's touch screen reports a fine main pointer but its taps are touch.
-const tapped = (e: { nativeEvent: Event }) => {
-  const type = (e.nativeEvent as PointerEvent).pointerType
-  return type ? type === 'touch' : matchMedia('(pointer: coarse)').matches
-}
-
 export const MessageRow = memo(function MessageRow({ m, mine, first, last = true, day, name, onRetry, reacts, me, room, active, setActive, onMore, call, onThread, onQuote, avatar, read, grid, from, onDraft, pinned }: {
   m: Msg; mine: boolean; first: boolean; last?: boolean; day: string | null; name: string; onRetry: () => void
   reacts?: Reaction[]; me: number; room: number; active: boolean; setActive: (seq: number) => void; onMore: (seq: number, at: DOMRect) => void
@@ -727,7 +718,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
         <div className="talk-msg-line" ref={swipe.ref} {...swipe.handlers} {...hold}>
           {swipe.ready && <span className="talk-swipe-mark" aria-hidden><Icon name="reply" size={18} /></span>}
           {showAvatar && last && <span className="talk-msg-av" aria-hidden><Avatar name={name || '?'} size={28} /></span>}
-          <div className={`talk-bubble${grid ? ' talk-bubble-grid' : ''}`} onClick={(e) => canReact && !(e.target as Element).closest('a,button') && tapped(e) && setActive(active ? 0 : m.seq)}>
+          <div className={`talk-bubble${grid ? ' talk-bubble-grid' : ''}`} onClick={(e) => canReact && !(e.target as Element).closest('a,button') && touched && setActive(active ? 0 : m.seq)}>
             {m.fwd && <RichSlot room={room} rich={{ fwdBy: m.fwd }} />}
             {m.title && <strong className="talk-msg-title">{m.title}</strong>}
             {m.reply && (
