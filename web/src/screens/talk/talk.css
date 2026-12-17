@@ -286,9 +286,12 @@
 .talk-swipe-mark { position: absolute; left: -40px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
   background: var(--surface); color: var(--accent); box-shadow: var(--shadow-4); }
 @media (max-width: 720px) { .talk-msg-line { max-width: 92%; } }
-.talk-msg-actions { position: absolute; bottom: calc(100% - 4px); right: 8px; z-index: 2; display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border-dark); border-radius: var(--radius);
+/* The actions grow towards the chat's middle (others' from the left edge,
+   one's own from the right), so on a phone they stay on the screen: grown
+   the other way, past a narrow bubble, React and Reply were off its edge. */
+.talk-msg-actions { position: absolute; bottom: calc(100% - 4px); left: 8px; z-index: 2; display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border-dark); border-radius: var(--radius);
   background: var(--surface-raised); box-shadow: var(--shadow-4); }
-.talk-msg.mine .talk-msg-actions { right: auto; left: 8px; }
+.talk-msg.mine .talk-msg-actions { left: auto; right: 8px; }
 .talk-msg-actions .icon-btn { color: var(--muted); }
 .talk-msg:focus { outline: none; }
 .talk-msg:focus-visible .talk-bubble { outline: 2px solid var(--focus); outline-offset: 2px; }
