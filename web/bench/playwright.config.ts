@@ -1,5 +1,5 @@
-// The speed benchmarks (scripts/bench/README.md): the same folders opened
-// on the reference server and in Hearth's Files, cold (empty
+// The speed benchmarks (scripts/bench/README.md): Hearth's screens opened
+// on fixed data, cold (empty
 // cache) and warm, at desktop and phone width. Not part of the normal test
 // run: npx playwright test -c bench
 import { defineConfig, devices } from '@playwright/test'

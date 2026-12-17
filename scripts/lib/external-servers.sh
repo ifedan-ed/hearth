@@ -1,21 +1,15 @@
 # shellcheck shell=bash
 # The external storage test servers: SFTP, SMB (Samba), FTP, WebDAV
-# (rclone), the reference server (scripts/lib/reference-server.sh) and S3
-# (Silo, MinIO's maintained fork), each a throwaway container (random
+# (rclone) and S3 (Silo, MinIO's maintained fork), each a throwaway container (random
 # password, tmpfs, 127.0.0.1 only). Sourced, not run, by
 # scripts/test-external.sh (the storage packages alone) and by
 # scripts/test.sh --external (the whole Go suite or the packages given,
 # with the API's end-to-end mount tests among them).
 #
 #   ext_up      starts them and exports TEST_SFTP_*, TEST_SMB_*, TEST_FTP_*,
-#               TEST_WEBDAV_*, TEST_REFERENCE_* and, unless TEST_S3_ENDPOINT
-#               is already set (test.sh's own S3), TEST_S3_*
+#               TEST_WEBDAV_* and, unless TEST_S3_ENDPOINT is already set
+#               (test.sh's own S3), TEST_S3_*
 #   ext_down    removes exactly the containers ext_up started
-#
-# NO_REFERENCE_SERVER=1 leaves out the reference server (slow to install).
-
-# shellcheck source=reference-server.sh
-. "$(dirname "${BASH_SOURCE[0]}")/reference-server.sh"
 
 EXT_NAMES=()
 
@@ -53,13 +47,8 @@ ext_up() {
   # S3, when the caller has none of its own.
   $s3 && ext_run hearth-ext-s3-$id -p 127.0.0.1::9000 -e MINIO_ROOT_USER=tester -e MINIO_ROOT_PASSWORD="$pass" --tmpfs /data \
     pgsty/silo:RELEASE.2026-11-12T00-00-00Z server /data
-  # The reference server: SQLite, installed at start.
-  if [ -z "${NO_REFERENCE_SERVER:-}" ]; then
-    ref_admin tester "$pass" "127.0.0.1 localhost"
-    ext_run hearth-ext-ref-$id -p 127.0.0.1::80 -e SQLITE_DATABASE=ref "${REF_ARGS[@]}" "$REF_IMAGE"
-  fi
 
-  local sftp_port smb_port ftp_port dav_port s3_port ref_port
+  local sftp_port smb_port ftp_port dav_port s3_port
   sftp_port=$(ext_port hearth-ext-sftp-$id 22)
   ext_wait 60 SFTP bash -c "exec 3<>/dev/tcp/127.0.0.1/$sftp_port && head -c 4 <&3 | grep -q SSH-" || return 1
   export TEST_SFTP_ADDR=127.0.0.1:$sftp_port TEST_SFTP_USER=tester TEST_SFTP_PASSWORD="$pass" TEST_SFTP_ROOT=upload
@@ -89,11 +78,5 @@ ext_up() {
     s3_port=$(ext_port hearth-ext-s3-$id 9000)
     ext_wait 60 S3 curl -fsS "http://127.0.0.1:$s3_port/minio/health/ready" || return 1
     export TEST_S3_ENDPOINT=127.0.0.1:$s3_port TEST_S3_ACCESS_KEY=tester TEST_S3_SECRET_KEY="$pass" TEST_S3_BUCKET=hearth-test
-  fi
-
-  if [ -z "${NO_REFERENCE_SERVER:-}" ]; then
-    ref_port=$(ext_port hearth-ext-ref-$id 80)
-    ref_wait "http://127.0.0.1:$ref_port" 300 1 || { echo "the reference server did not come up" >&2; return 1; }
-    export TEST_REFERENCE_URL=http://127.0.0.1:$ref_port TEST_REFERENCE_USER=tester TEST_REFERENCE_PASSWORD="$pass"
   fi
 }

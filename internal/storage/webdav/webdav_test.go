@@ -65,24 +65,6 @@ func TestContract(t *testing.T) {
 	})
 }
 
-// TestReferenceServer runs the contract against a real compatible
-// server's files: TEST_REFERENCE_URL (the reference server that
-// scripts/test-external.sh starts).
-func TestReferenceServer(t *testing.T) {
-	u := os.Getenv("TEST_REFERENCE_URL")
-	if u == "" {
-		t.Skip("TEST_REFERENCE_URL not set: run scripts/test-external.sh (it starts the reference server)")
-	}
-	user, pass := os.Getenv("TEST_REFERENCE_USER"), os.Getenv("TEST_REFERENCE_PASSWORD")
-	base, err := NewFileServer(u, user, pass, "", false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	storagetest.Run(t, func(t *testing.T) storage.Backend {
-		return fresh(t, base, func(dir string) (*Backend, error) { return NewFileServer(u, user, pass, dir, false, nil) })
-	})
-}
-
 // TestRangeIgnored: a server that answers a range with the whole file
 // still gives the asked-for bytes.
 func TestRangeIgnored(t *testing.T) {

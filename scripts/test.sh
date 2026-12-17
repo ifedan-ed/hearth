@@ -28,8 +28,8 @@
 #   scripts/test.sh --external [go test args]
 #                                   also start the external storage test
 #                                   servers (scripts/lib/external-servers.sh:
-#                                   SFTP, SMB, FTP, WebDAV, the reference
-#                                   server), so the storage backends' and the
+#                                   SFTP, SMB, FTP, WebDAV), so the
+#                                   storage backends' and the
 #                                   API's mount tests run against them:
 #                                   `x86run go-test WORKTREE --external
 #                                   ./internal/storage/... ./internal/httpapi`.

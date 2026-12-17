@@ -1,8 +1,7 @@
-// The reference server's contacts and Hearth's Contacts on the same 1000 cards
+// Hearth's Contacts on 1000 cards
 // (scripts/bench/contacts.py): time to a usable list, cold and warm, and
 // how long a search takes to narrow the list to one person.
-// Env as compare.spec.ts (REF_URL, REF_USER, REF_PASS, HEARTH_URL,
-// HEARTH_USER, HEARTH_PASS, BENCH_OUT).
+// Env as compare.spec.ts (HEARTH_URL, HEARTH_USER, HEARTH_PASS, BENCH_OUT).
 import { appendFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { measure, type Result } from './measure'
@@ -29,25 +28,6 @@ async function searchMs(page: Page, box: string, row: string, q: string): Promis
 }
 
 const query = 'Dijkstra 642'
-
-test('Reference contacts', async ({ page }, info) => {
-  const base = process.env.REF_URL!
-  await page.goto(base + '/login')
-  await page.locator('#user').fill(process.env.REF_USER!)
-  await page.locator('#password').fill(process.env.REF_PASS!)
-  await page.locator('button[type=submit]').click()
-  await page.waitForURL(/apps\//, { timeout: 60_000 })
-  const url = base + '/apps/contacts'
-  const ready = { selector: '.contacts-list__item-wrapper', min: 10 }
-  await measure(page, url, ready)
-  const ctx = await page.context().browser()!.newContext({ ...info.project.use, storageState: await page.context().storageState() })
-  const p = await ctx.newPage()
-  record('reference', info.project.name, 'cold', { ...(await measure(p, url, ready)) })
-  record('reference', info.project.name, 'warm', { ...(await measure(p, url, ready)) })
-  record('reference', info.project.name, 'search', { searchMs: await searchMs(p, 'input[placeholder^="Search contacts"]:visible', '.contacts-list__item-wrapper', query) })
-  await ctx.close()
-  expect(true).toBe(true)
-})
 
 test('Hearth Contacts', async ({ page }, info) => {
   const base = process.env.HEARTH_URL!

@@ -50,10 +50,6 @@ func serverMounts(t *testing.T) map[string]map[string]any {
 		out["ftp"] = map[string]any{"params": map[string]string{"host": h, "port": p, "username": os.Getenv("TEST_FTP_USER")},
 			"secret": map[string]string{"password": os.Getenv("TEST_FTP_PASSWORD")}}
 	}
-	if os.Getenv("TEST_REFERENCE_URL") != "" {
-		out["nextcloud"] = map[string]any{"params": map[string]string{"url": os.Getenv("TEST_REFERENCE_URL"), "username": os.Getenv("TEST_REFERENCE_USER")},
-			"secret": map[string]string{"app_password": os.Getenv("TEST_REFERENCE_PASSWORD")}}
-	}
 	if ep := os.Getenv("TEST_S3_ENDPOINT"); ep != "" {
 		bucket := "hearth-mounts"
 		// A fresh S3 server has no bucket: an admin points a mount at one

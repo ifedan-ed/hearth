@@ -152,10 +152,6 @@ func TestOpenRealServers(t *testing.T) {
 		cases["webdav"] = Config{Kind: "webdav", Params: map[string]string{"url": os.Getenv("TEST_WEBDAV_URL"), "username": os.Getenv("TEST_WEBDAV_USER")},
 			Secret: map[string]string{"password": os.Getenv("TEST_WEBDAV_PASSWORD")}}
 	}
-	if os.Getenv("TEST_REFERENCE_URL") != "" {
-		cases[KindFileServer] = Config{Kind: KindFileServer, Params: map[string]string{"url": os.Getenv("TEST_REFERENCE_URL"), "username": os.Getenv("TEST_REFERENCE_USER")},
-			Secret: map[string]string{"app_password": os.Getenv("TEST_REFERENCE_PASSWORD")}}
-	}
 	if os.Getenv("TEST_S3_ENDPOINT") != "" {
 		cases["s3"] = Config{Kind: "s3", Params: map[string]string{"endpoint": os.Getenv("TEST_S3_ENDPOINT"), "bucket": os.Getenv("TEST_S3_BUCKET"),
 			"access_key": os.Getenv("TEST_S3_ACCESS_KEY"), "use_ssl": "false", "prefix": "registry-test"}, Secret: map[string]string{"secret_key": os.Getenv("TEST_S3_SECRET_KEY")}}

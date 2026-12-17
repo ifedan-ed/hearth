@@ -163,8 +163,7 @@ pgready() {
 }
 
 # MAIL_TEST_BIND: the address to serve on (default 127.0.0.1). The speed
-# benchmark uses the Docker bridge's address, so a reference server in a
-# container and Hearth on the host reach the server at the same URL.
+# benchmark uses the Docker bridge's address (scripts/bench/mail.sh).
 bind=${MAIL_TEST_BIND:-127.0.0.1}
 
 # Fixed free ports, chosen now: the server must know its own public URL

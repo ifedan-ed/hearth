@@ -1,13 +1,10 @@
-// Three mail apps: the reference server's Tidings and Mail, and Hearth's
-// mail on the same mailbox (scripts/bench/README.md, "Mail"). For each:
+// Hearth's mail on a test mailbox (scripts/bench/README.md, "Mail"):
 // time to a usable inbox (the first list row visible), cold (a new browser
-// profile) and warm (median of RUNS page loads, as Tidings' own
-// e2e/perf.spec.ts), the requests and bytes a load takes, and the time
-// from clicking a row until the message's text shows in the reader, for
-// the newest message and one five days old.
+// profile) and warm (median of RUNS page loads), the requests and bytes
+// a load takes, and the time from clicking a row until the message's text
+// shows in the reader, for the newest message and one five days old.
 //
-// Env: REF_URL, REF_USER, REF_PASS (Tidings and the Mail app), HEARTH_URL,
-// HEARTH_USER, HEARTH_PASS (Hearth; skipped when unset), BENCH_OUT (a
+// Env: HEARTH_URL, HEARTH_USER, HEARTH_PASS (skipped when unset), BENCH_OUT (a
 // JSON-lines file the results are appended to), BENCH_RUNS (default 7).
 import { appendFileSync } from 'node:fs'
 import { test, type Browser, type Page } from '@playwright/test'
@@ -27,19 +24,6 @@ type App = {
   readerHas: (t: string) => boolean
 }
 
-const tidings: App = {
-  who: 'tidings', path: '/apps/tidings/', row: '.tg-row',
-  readerHas: (t) => [...document.querySelectorAll<HTMLIFrameElement>('.tg-frame__iframe')].some((f) => (f.contentDocument?.body?.innerText ?? '').includes(t)),
-}
-const refMail: App = {
-  who: 'reference-mail', path: '/apps/mail/', row: '.list-item--multiline',
-  readerHas: (t) => {
-    const box = document.querySelector<HTMLElement>('#message-container')
-    if (!box) return false
-    if (box.innerText.includes(t)) return true
-    return [...box.querySelectorAll('iframe')].some((f) => (f.contentDocument?.body?.innerText ?? '').includes(t))
-  },
-}
 // Hearth: a list row (web/src/screens/mail/MessageList.tsx), and the
 // reading frame (the body is written into an iframe of /mail-frame).
 const HEARTH_ROW = '.mail-row'
@@ -75,8 +59,7 @@ async function load(page: Page, url: string, row: string): Promise<Load> {
   page.on('requestfinished', done)
   await page.goto(url, { waitUntil: 'commit' })
   const usableMs = await page.waitForFunction((sel: string) => {
-    // Some lists keep hidden rows (the reference Mail app's priority sections):
-    // the first visible one counts.
+    // Hidden rows do not count: the first visible one does.
     const el = [...document.querySelectorAll<HTMLElement>(sel)].find((e) => e.offsetParent !== null)
     return el ? performance.now() : false
   }, row, { timeout: 60_000, polling: 16 }).then((h) => h.jsonValue() as Promise<number>)
@@ -89,9 +72,8 @@ async function load(page: Page, url: string, row: string): Promise<Load> {
 // reader.
 async function open(page: Page, app: App, subject: string, text: string): Promise<number> {
   const row = page.locator(`${app.row}:visible`, { hasText: subject }).first()
-  // A list may redraw its rows once more after loading (Tidings swaps the
-  // page's preloaded rows for fresh ones): find the row again until it
-  // holds still, then start the clock.
+  // A list may redraw its rows once more after loading: find the row
+  // again until it holds still, then start the clock.
   for (let i = 0; ; i++) {
     try {
       await row.scrollIntoViewIfNeeded({ timeout: 5_000 })
@@ -153,26 +135,7 @@ async function run(browser: Browser, project: string, base: string, app: App, si
   await ctx.close()
 }
 
-async function refSignIn(p: Page) {
-  const base = process.env.REF_URL!
-  await p.goto(base + '/login')
-  await p.locator('#user').fill(process.env.REF_USER!)
-  await p.locator('#password').fill(process.env.REF_PASS!)
-  await p.locator('button[type=submit]').click()
-  await p.waitForURL(/apps\//, { timeout: 60_000 })
-}
-
 test.describe.configure({ timeout: 15 * 60_000 })
-
-test('Tidings', async ({ browser }, info) => {
-  test.skip(!process.env.REF_URL, 'REF_URL not set')
-  await run(browser, info.project.name, process.env.REF_URL!, tidings, refSignIn, info.project.use)
-})
-
-test('Reference Mail', async ({ browser }, info) => {
-  test.skip(!process.env.REF_URL, 'REF_URL not set')
-  await run(browser, info.project.name, process.env.REF_URL!, refMail, refSignIn, info.project.use)
-})
 
 test('Hearth Mail', async ({ browser }, info) => {
   test.skip(!process.env.HEARTH_URL || !HEARTH_ROW, 'HEARTH_URL not set, or the row selector not filled in')

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Real CalDAV and CardDAV clients against a server, scripted.
+"""Real CalDAV and CardDAV clients against Hearth, scripted.
 
 Run inside the client container (scripts/test-dav-clients.sh builds it:
 python caldav 3.7.0, vdirsyncer 0.21.0, requests). Each check prints PASS or
 FAIL with what it proves; the exit status says whether all passed.
 
-    clients.py BASE_URL LOGINS_JSON [hearth|reference]
+    clients.py BASE_URL LOGINS_JSON
 
-LOGINS_JSON holds {"ada": {"user", "password", "email"}, "bob": ...}; on
-the reference server (scripts/lib/reference-server.sh) only "ada" is needed (the free/busy checks then skip bob).
+LOGINS_JSON holds {"ada": {"user", "password", "email"}, "bob": ...}
+(scripts/dav-clients/setup_hearth.py writes it).
 
 The four parts:
   1. caldav (python): the library many tools use: discovery, calendars,
@@ -36,7 +36,6 @@ from urllib.parse import urljoin, urlparse
 import requests
 
 BASE, LOGINS = sys.argv[1].rstrip("/"), json.load(open(sys.argv[2]))
-SERVER = sys.argv[3] if len(sys.argv) > 3 else "hearth"
 ADA = LOGINS["ada"]
 BOB = LOGINS.get("bob")
 results = []
@@ -517,8 +516,7 @@ def part_scheduling():
         r = b.put(url, data=st["accepted"].replace("Planning meeting", "Bob's meeting now"),
                   headers={"Content-Type": "text/calendar; charset=utf-8", "If-Match": tag})
         ok(r.status_code == 403, f"attendee edit {r.status_code}")
-        if SERVER == "hearth":
-            ok("allowed-attendee-scheduling-object-change" in r.text, "wrong precondition: " + r.text[:300])
+        ok("allowed-attendee-scheduling-object-change" in r.text, "wrong precondition: " + r.text[:300])
 
     def cancel():
         r = a.delete(acal + u + ".ics")
@@ -536,9 +534,7 @@ def part_scheduling():
 def part_web():
     """Changes made through the API Hearth's web app uses (a contact
     edited, a task with a subtask made), then picked up by vdirsyncer and
-    by DAVx5's sync-collection and multiget. Hearth only."""
-    if SERVER != "hearth":
-        return
+    by DAVx5's sync-collection and multiget."""
     api = requests.Session()
     api.auth = (ADA["user"], ADA["password"])
     api.headers["Origin"] = BASE
@@ -618,7 +614,7 @@ for part in (part_caldav, part_vdirsyncer, part_davx5, part_thunderbird, part_sc
     part()
 
 passed = sum(1 for _, good, _ in results if good)
-print(f"\n{SERVER}: {passed} of {len(results)} checks passed")
+print(f"\nhearth: {passed} of {len(results)} checks passed")
 for n, good, why in results:
     if not good:
         print(f"  failed: {n}: {why}")
