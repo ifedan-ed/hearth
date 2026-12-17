@@ -82,7 +82,7 @@ export function useHold(onHold?: () => void) {
       touched = e.pointerType === 'touch'
       held.current = false
       end()
-      if (e.pointerType !== 'touch' || !e.isPrimary) return
+      if (!touched || !e.isPrimary) return
       const timer = window.setTimeout(() => {
         press.current = null
         held.current = true
