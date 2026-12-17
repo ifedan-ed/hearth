@@ -67,7 +67,10 @@ for (const kind of ['Encrypted', 'Standard'] as const) {
     const others = await actions(ada.page, info, 'Ben was here')
     await expect(others.getByRole('button', { name: 'Copy' })).toBeVisible()
     await expect(others.getByRole('button', { name: 'Delete' })).toHaveCount(0)
+    // Put away as a person does: the mouse moved off, or on a phone a tap on
+    // the message again (its actions, above it, cover the one before).
     if (!isPhone(info)) await ada.page.mouse.move(2, 2)
+    else await message(ada.page, 'Ben was here').locator('.talk-bubble').click()
 
     // One's own has; asked once, Cancel keeps it.
     let bar = await actions(ada.page, info, 'Sent by mistake')
