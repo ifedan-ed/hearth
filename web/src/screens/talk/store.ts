@@ -57,6 +57,8 @@ export type Msg = {
   text: string
   // ok: false when it did not open (shown as such, never hidden).
   ok: boolean
+  // edited: its writer changed its words since (an edit, kind 2).
+  edited?: boolean
   // pending: in the outbox, not yet numbered; failed: refused for good.
   pending?: boolean
   failed?: string
@@ -105,10 +107,11 @@ export type Room = RoomView & { preview: string; previewMine: boolean; typing: n
 // Reaction is one emoji on a message and who gave it, in the order given.
 export type Reaction = { emoji: string; users: number[] }
 
-// KIND_MESSAGE is a written message, KIND_DELETE a deletion of one,
-// KIND_REACTION a reaction (docs/talk-format.md); only written messages
-// are listed.
+// KIND_MESSAGE is a written message, KIND_EDIT new words for one (the
+// apps' Edit), KIND_DELETE a deletion of one, KIND_REACTION a reaction
+// (docs/talk-format.md); only written messages are listed.
 const KIND_MESSAGE = 1
+const KIND_EDIT = 2
 export const KIND_DELETE = 3
 const KIND_REACTION = 4
 const KIND_NOTICE = 5
@@ -134,7 +137,7 @@ type State = {
 }
 
 const listeners = new Set<() => void>()
-let state: State = { status: 'idle', me: 0, rooms: [], calls: false, version: 0 }
+export let state: State = { status: 'idle', me: 0, rooms: [], calls: false, version: 0 }
 const roomStates = new Map<number, RoomState>()
 // endedCalls: calls known to be over; a later word of one as going on is
 // an older state (applyCall).
@@ -224,16 +227,18 @@ export const richOf = (p: Rich): Rich => ({ gif: p.gif, pic: p.pic, xkcd: p.xkcd
 // reactions to fold, and the range of sequence numbers they cover.
 // replies: written messages in a thread (the chat's pages have none; a
 // thread's page and the stream do).
-// deletes: the deletions, each with the message it names and its sender.
+// deletes: the deletions, each with the message it names and its sender;
+// edits: new words for a message, with its sender and the edit's number.
 type Batch = {
   msgs: Msg[]; replies: Msg[]; reactions: Array<{ seq: number; sender: number; ref: number; emoji: string; on: boolean }>
-  deletes: Array<{ sender: number; ref: number }>; min: number; max: number
+  deletes: Array<{ sender: number; ref: number }>; edits: Array<{ seq: number; sender: number; ref: number; text?: string }>
+  min: number; max: number
 }
 
 type WireLike = { seq: number; sender: number; at: string; kind: number; ref?: number; thread?: Thread }
 
 function batch(ws: WireLike[], os: Array<Opened | undefined>): Batch {
-  const out: Batch = { msgs: [], replies: [], reactions: [], deletes: [], min: 0, max: 0 }
+  const out: Batch = { msgs: [], replies: [], reactions: [], deletes: [], edits: [], min: 0, max: 0 }
   ws.forEach((w, i) => {
     const o = os[i]
     if (w.seq) {
@@ -244,6 +249,10 @@ function batch(ws: WireLike[], os: Array<Opened | undefined>): Batch {
       // A reaction that did not open, or names no emoji, changes nothing.
       const emoji = o?.ok ? o.payload?.emoji : undefined
       if (emoji && o!.ref > 0) out.reactions.push({ seq: w.seq, sender: w.sender, ref: o!.ref, emoji, on: o!.payload?.on !== false })
+    } else if (w.kind === KIND_EDIT) {
+      // New words count from the opened (signed) header, and only for the
+      // writer's own message (./edits checks).
+      if (o?.ok && o.ref > 0) out.edits.push({ seq: w.seq, sender: w.sender, ref: o.ref, text: o.payload?.text })
     } else if (w.kind === KIND_DELETE) {
       // The message it names is read from the opened (signed, in an
       // Encrypted room) header; one that did not open removes nothing.
@@ -300,20 +309,34 @@ export function fold(id: number, reactions: Batch['reactions'], into: Map<number
 // server refuses any other, and the device checks it again here).
 const removed = new Map<number, Map<number, number>>()
 
-// kept is msgs without the ones deleted; the same array when none is.
+// hooks.edited gives messages their writers' edits (kind 2: the apps'
+// Edit). Set by ./edits, which is loaded with the first edit read: edits
+// are rare and the chat's first use stays small. (The web read no edits
+// before, so words changed on a phone stayed the old ones here.)
+export const hooks: { edited?: (id: number, msgs: Msg[]) => Msg[] } = {}
+
+// kept is msgs without the ones deleted, with their edits (the same array
+// when the room has neither).
 function kept(id: number, msgs: Msg[]): Msg[] {
   const r = removed.get(id)
-  if (!r?.size || !msgs.some((m) => m.seq && r.get(m.seq) === m.sender)) return msgs
-  return msgs.filter((m) => !m.seq || r.get(m.seq) !== m.sender)
+  const out = r?.size ? msgs.filter((m) => !m.seq || r.get(m.seq) !== m.sender) : msgs
+  return hooks.edited ? hooks.edited(id, out) : out
 }
 
 // applyDeletes keeps a room's deletions and takes the messages they name
-// out of the room and its loaded threads.
-export function applyDeletes(id: number, ds: Batch['deletes']) {
+// out of the room and its loaded threads; edits go to ./edits.
+export function applyDeletes(id: number, ds: Batch['deletes'], es: Batch['edits'] = []) {
+  if (es.length) void import('./edits').then((m) => m.applyEdits(id, es))
   if (!ds.length) return
   let r = removed.get(id)
   if (!r) removed.set(id, (r = new Map()))
   for (const d of ds) r.set(d.ref, d.sender)
+  rekeep(id, r)
+}
+
+// rekeep applies kept to a room and its loaded threads (r: the room's
+// deletions, to close a thread whose own message went).
+export function rekeep(id: number, r = removed.get(id)) {
   const rs = roomStates.get(id)
   if (rs) {
     const ms = kept(id, rs.messages)
@@ -325,7 +348,7 @@ export function applyDeletes(id: number, ds: Batch['deletes']) {
     const ms = kept(id, t.messages)
     if (ms !== t.messages) setThread(id, root, { messages: ms })
     // The thread's own message deleted: the open panel says so.
-    if (t.root && r.get(t.root.seq) === t.root.sender) setThread(id, root, { root: undefined, error: 'This message was deleted' })
+    if (t.root && r?.get(t.root.seq) === t.root.sender) setThread(id, root, { root: undefined, error: 'This message was deleted' })
   }
 }
 
@@ -340,7 +363,7 @@ export function undelete(id: number, m: Msg) {
 // take puts a batch into a room: written messages in order (merge), the
 // reactions folded, the deletions applied, the loaded range widened.
 function take1(id: number, b: Batch) {
-  applyDeletes(id, b.deletes)
+  applyDeletes(id, b.deletes, b.edits)
   const rs = roomState(id)
   const p: Partial<RoomState> = {}
   if (b.reactions.length) p.reacts = fold(id, b.reactions, rs.reacts)
@@ -571,7 +594,7 @@ export async function openRoom(id: number) {
     // talk.spec on GitHub: the room reloads when the list brings keys).
     const newer = now.messages.filter((m) => !m.pending && m.seq > b.max)
     given.delete(id)
-    applyDeletes(id, b.deletes)
+    applyDeletes(id, b.deletes, b.edits)
     setRoom(id, { messages: kept(id, [...b.msgs, ...newer, ...pending]), reacts: fold(id, b.reactions, new Map()), minSeq: b.min, maxSeq: Math.max(b.max, now.maxSeq),
       more: page.more, loading: false, error: undefined })
     void callsOf(id, b.msgs)
@@ -600,7 +623,7 @@ export async function older(id: number) {
     const page = await api<Schemas['TalkPage']>('GET', `/talk/rooms/${id}/messages?before=${rs.minSeq}&limit=50`)
     const b = await openPage(page)
     const now = roomState(id)
-    applyDeletes(id, b.deletes)
+    applyDeletes(id, b.deletes, b.edits)
     setRoom(id, { messages: kept(id, [...b.msgs.reverse(), ...now.messages]), reacts: fold(id, b.reactions, now.reacts),
       minSeq: b.min || now.minSeq, more: page.more, loading: false })
     void callsOf(id, b.msgs)
@@ -1157,14 +1180,6 @@ export const canWrite = (r: RoomView) => r.standard || (r.gen >= 1 && !r.rotate)
 // joinable: people can join the room by themselves (open, or a link).
 export const joinable = (r: RoomView) => r.open.org || !!r.open.team || !!r.link
 
-// startChat opens (or finds) a direct room or makes a group.
-// standard: the room's kind as chosen (undefined: the kind's default).
-export async function startChat(kind: 'direct' | 'group', members: number[], name = '', standard?: boolean) {
-  const r = await api<{ id: number }>('POST', '/talk/rooms', { kind, members, name, ...(standard === undefined ? {} : { standard }) })
-  await refresh()
-  return r.id
-}
-
 // sendCallNotice seals and sends a call's notice with a new media key
 // made in the worker (call: a call's first, ref 0; callkey: the next,
 // ref the first's seq), making the room's next key generation first when
@@ -1189,16 +1204,3 @@ export async function sendCallNotice(id: number, ref: number, payload: { notice:
 // callKey is a call notice's media key, as a CryptoKey nobody can export.
 export const callKey = (room: number, seq: number, client?: string) => call('callKey', { room, seq, client })
 
-// sendNotice sends a line about the room (kind 5, docs/talk-format.md)
-// in the room's current generation; nothing when the next message must
-// make a new one first.
-export async function sendNotice(id: number, payload: Record<string, unknown>) {
-  // After the room's messages written before it (inOrder).
-  await inOrder(id, async () => {
-    const room = state.rooms.find((r) => r.id === id)
-    if (!room || !canWrite(room)) return
-    const sealed = await call('seal', { room: id, gen: room.standard ? 0 : room.gen, kind: KIND_NOTICE, ref: 0, payload: { v: 1, ...payload } })
-    await call('outboxPut', { client: sealed.client, room: id, body: sealed.body, at: Date.now() })
-    await deliver(id, sealed.client, sealed.body)
-  })
-}

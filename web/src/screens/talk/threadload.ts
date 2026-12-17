@@ -17,7 +17,7 @@ export async function openThread(id: number, root: number) {
       const page = await api<Schemas['TalkThreadPage']>('GET', `/talk/rooms/${id}/threads/${root}?after=${after}&limit=500`)
       const b = await openPage(page)
       if (b.reactions.length) setRoom(id, { reacts: fold(id, b.reactions, roomState(id).reacts) })
-      applyDeletes(id, b.deletes)
+      applyDeletes(id, b.deletes, b.edits)
       const top = b.msgs.find((m) => m.seq === root)
       if (top) setThread(id, root, { root: { ...top, thread: { replies: page.replies, lastAt: top.thread?.lastAt ?? top.at, unread: 0 } } })
       mergeThread(id, root, b.replies)

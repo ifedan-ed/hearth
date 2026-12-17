@@ -19,7 +19,7 @@ import { useScrollWindow } from '../../ui/scrollwindow'
 import { asksCopilot, closeRoom, older, open, openRoom, react, send, typing, useRoomMessages, useTalk, wire, type Call, type Msg, type Reaction, type Room } from './store'
 import { useReadingPlace } from './anchor'
 import { box as picBox } from './media/box'
-import { useHold, useSwipeReply } from './gestures'
+import { touched, useHold, useSwipeReply } from './gestures'
 import { usePicture } from './making'
 import { OpenCard } from './openctx'
 import type { Opening } from './opening'
@@ -706,6 +706,9 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
   // A poll's votes are counted in it, not in the row of reactions.
   const shownReacts = m.poll ? reacts?.filter((r) => !isVote(r.emoji)) : reacts
   const side = mine && !bot
+  // A tap on the bubble shows its actions or puts them away. On a message
+  // that has none (canReact false) the tap only puts away another's: the
+  // row draws Actions only where canReact.
   return (
     <>
       {day && <div className="talk-day" role="separator"><span>{day}</span></div>}
@@ -718,7 +721,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
         <div className="talk-msg-line" ref={swipe.ref} {...swipe.handlers} {...hold}>
           {swipe.ready && <span className="talk-swipe-mark" aria-hidden><Icon name="reply" size={18} /></span>}
           {showAvatar && last && <span className="talk-msg-av" aria-hidden><Avatar name={name || '?'} size={28} /></span>}
-          <div className={`talk-bubble${grid ? ' talk-bubble-grid' : ''}`} onClick={(e) => canReact && !(e.target as Element).closest('a,button') && matchMedia('(pointer: coarse)').matches && setActive(active ? 0 : m.seq)}>
+          <div className={`talk-bubble${grid ? ' talk-bubble-grid' : ''}`} onClick={(e) => !(e.target as Element).closest('a,button') && touched && setActive(active ? 0 : m.seq)}>
             {m.fwd && <RichSlot room={room} rich={{ fwdBy: m.fwd }} />}
             {m.title && <strong className="talk-msg-title">{m.title}</strong>}
             {m.reply && (
@@ -737,13 +740,13 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
             {card && <RichSlot room={room} rich={m.rich!} />}
             {m.thread && m.thread.replies > 0 && onThread && (
               <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} {...warmOn(loadThread)} onClick={() => onThread(m.seq)}>
-                <Icon name="comment" size={16} />{m.thread.replies === 1 ? '1 reply' : `${m.thread.replies} replies`}
+                <Icon name="comment" size={16} />{m.thread.replies} {m.thread.replies === 1 ? 'reply' : 'replies'}
                 {m.thread.unread > 0 && <span className="talk-unread" aria-label={`${m.thread.unread} unread`}>{m.thread.unread}</span>}
               </button>
             )}
             <span className="talk-msg-meta">
               {m.failed ? <><span className="talk-failed" title={m.failed}>Not sent</span>{!bot && <button className="talk-retry" onClick={onRetry}>Retry</button>}</>
-                : m.pending ? (bot && !m.text ? 'Writing' : 'Sending') : <>{time}{mine && !bot && <span className={`talk-tick${read ? ' read' : ''}`} role="img" aria-label={read ? 'Read' : 'Sent'}><Icon name={read ? 'checkAll' : 'check'} size={14} /></span>}</>}
+                : m.pending ? (bot && !m.text ? 'Writing' : 'Sending') : <>{m.edited && <span>edited</span>}{time}{mine && !bot && <span className={`talk-tick${read ? ' read' : ''}`} role="img" aria-label={read ? 'Read' : 'Sent'}><Icon name={read ? 'checkAll' : 'check'} size={14} /></span>}</>}
             </span>
           </div>
           {canReact && (hot || active) && (

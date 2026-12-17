@@ -75,6 +75,18 @@ const chromium = (page: Page) => page.context().browser()?.browserType().name() 
 // hold presses and holds a finger on an element: real touches through
 // Chromium's protocol, and on WebKit (no way to make touches) the pointer
 // events and the click a hold makes there.
+// tap: a finger's tap on el. Chromium taps for real; WebKit's tap here
+// makes no touch pointer events, so they are dispatched as hold does.
+export async function tap(page: Page, el: Locator) {
+  if (chromium(page)) return el.tap()
+  await el.evaluate((t) => {
+    const o = { bubbles: true, cancelable: true, pointerType: 'touch', isPrimary: true }
+    t.dispatchEvent(new PointerEvent('pointerdown', o))
+    t.dispatchEvent(new PointerEvent('pointerup', o))
+    t.dispatchEvent(new MouseEvent('click', o))
+  })
+}
+
 export async function hold(page: Page, el: Locator) {
   await el.scrollIntoViewIfNeeded()
   const b = (await el.boundingBox())!

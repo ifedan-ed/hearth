@@ -309,16 +309,26 @@ test('messages both ways', async () => {
   await expect(msg(a.page, `w2 reply ${tag}`).locator('.talk-quote-text')).toContainText('w1 hello', { timeout: 30_000 })
   arrival.reply = Date.now() - t
   // a's first message is read on a's side once b saw it.
-  await expect(msg(a.page, `w1 hello ${tag}`).getByLabel('Read', { exact: true })).toBeVisible({ timeout: 30_000 })
-  // A GIF from a.
-  const pics = await log(b.page).locator('.talk-msg img').count()
+  // (a's own bubble: b's reply quotes the same words.)
+  await expect(log(a.page).locator('.talk-msg.mine').filter({ hasText: `w1 hello ${tag}` }).first().getByLabel('Read', { exact: true }))
+    .toBeVisible({ timeout: 30_000 })
+  // A GIF from a, where this Hearth has GIPHY's key (its picker has a GIFs
+  // tab); without it the step is reported as not run.
+  const picker = a.page.getByRole('dialog', { name: 'GIFs and stickers' })
   await a.page.getByRole('button', { name: 'GIFs and stickers' }).click()
-  const gif = a.page.getByRole('dialog', { name: 'GIFs and stickers' }).getByRole('list', { name: 'GIFs' }).getByRole('listitem').first()
-  await expect(gif).toBeVisible({ timeout: 30_000 })
-  t = Date.now()
-  await gif.click()
-  await expect.poll(() => log(b.page).locator('.talk-msg img').count(), { timeout: 30_000 }).toBeGreaterThan(pics)
-  arrival.gif = Date.now() - t
+  await expect(picker).toBeVisible()
+  if (await picker.getByRole('tab', { name: 'GIFs' }).count()) {
+    const pics = await log(b.page).locator('.talk-msg img').count()
+    const gif = picker.getByRole('list', { name: 'GIFs' }).getByRole('listitem').first()
+    await expect(gif).toBeVisible({ timeout: 30_000 })
+    t = Date.now()
+    await gif.click()
+    await expect.poll(() => log(b.page).locator('.talk-msg img').count(), { timeout: 30_000 }).toBeGreaterThan(pics)
+    arrival.gif = Date.now() - t
+  } else {
+    console.log('callq web-messages: no GIFs tab (no GIPHY key on this Hearth): GIF not sent')
+    await a.page.keyboard.press('Escape')
+  }
   // A voice note from b.
   const voices = await log(a.page).locator('.talk-voice').count()
   await b.page.getByRole('button', { name: 'Record voice message' }).click()
