@@ -322,6 +322,7 @@ test.afterAll(async () => {
 })
 
 test('Talk with the phone apps, on the plan\'s clock', async () => {
+  const began = Date.now()
   test.setTimeout(plan!.t0 === 0 ? 12 * 3_600_000 : (plan!.t0 * 1000 - Date.now()) + plan!.end * 1000 + 1_800_000)
   browser = await chromium.launch({ args: chromeArgs })
   const logins: Record<string, string | undefined> = { web: process.env.GOLIVE_B, web2: process.env.GOLIVE_D }
@@ -355,7 +356,9 @@ test('Talk with the phone apps, on the plan\'s clock', async () => {
     for (const app of apps) await actors[0].sayStart(app, tag, plan!.t0)
     actors[0].log({ event: 'start said', t0: plan!.t0, t: Date.now() })
   }
-  test.setTimeout((plan!.t0 * 1000 - Date.now()) + plan!.end * 1000 + 1_800_000)
+  // A test's timeout counts from its start: the hours spent waiting for the
+  // apps are added, or a long wait ended the run as it began.
+  test.setTimeout((Date.now() - began) + (plan!.t0 * 1000 - Date.now()) + plan!.end * 1000 + 1_800_000)
   const t0 = plan!.t0 * 1000
   for (const a of actors) a.log({ event: 'ready', t: Date.now(), waitS: Math.round((t0 - Date.now()) / 1000) })
   await Promise.all(actors.map(async (a) => {
