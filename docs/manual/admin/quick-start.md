@@ -136,8 +136,8 @@ curl -fsS http://127.0.0.1:8080/readyz
 ```
 
 Read the release notes first for new or required settings. Hearth never
-migrates a database back down: to go back, run the previous image on the
-dump taken before. See [Upgrades and migrations](upgrades.md).
+migrates a database back down: to go back, rebuild from the previous
+commit and run it on the dump taken before. See [Upgrades and migrations](upgrades.md).
 
 ## Next steps
 

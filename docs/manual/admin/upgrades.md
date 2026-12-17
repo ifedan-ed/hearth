@@ -5,7 +5,7 @@ containers. The database is migrated when the new version starts.
 
 This page covers:
 
-- versions and keeping the previous image;
+- versions, and going back by rebuilding a commit;
 - database migrations;
 - upgrading and going back;
 - migrating Notes' file format.
@@ -17,11 +17,10 @@ Each Hearth build carries the commit it was built from, given as the
 running container reports, so you can see at a glance that the web and
 jobs containers match.
 
-Build from a known commit, and keep the previous image tagged until the
-new one has run for a day:
+Build from a known commit. No previous image is kept: to go back,
+rebuild from the commit you were on.
 
 ```sh
-docker tag hearth:local hearth:previous
 docker build --build-context pdfcraft-git=../hearth-pdfcraft/.git \
   --build-arg REVISION=$(git rev-parse --short HEAD) -t hearth:local .
 ```
@@ -117,14 +116,15 @@ upstream's `server` line):
 
 The jobs container (`hearth-jobs`) is replaced afterwards, the plain
 way: it gives back what it was running, and the new one takes it up.
-Going back to the previous release is the same five steps with the
-previous image.
+Going back to the previous release is the same five steps with an
+image rebuilt from that release's commit.
 
 When a step fails the script stops where requests are still answered:
 
 - The bridge does not become ready (exit 1): it is removed, and nothing
   else was touched. The first container never stopped answering and
-  needs no restart; give the previous image its tag back.
+  needs no restart; rebuild `hearth:local` from the commit it runs before
+  it next restarts.
 - The first container does not come back (exit 2): the bridge, on the
   new release, keeps answering and is left running. Go back by running
   the script with the previous release and `ROLLOVER_BRIDGE_SERVES=1`:
@@ -171,7 +171,7 @@ needs no script.
 
 Hearth does not migrate a database down. Because migrations keep the
 previous version working, you can usually go back by starting the
-previous image (`hearth:previous`) on the database as it is, without
+previous version, rebuilt from its commit, on the database as it is, without
 restoring anything. Restore the dump only when the version you are
 leaving said it breaks the previous one, or when the upgrade itself
 damaged data. To go back with the dump:
@@ -183,7 +183,7 @@ damaged data. To go back with the dump:
    docker compose exec -T hearth-postgres pg_restore -U hearth -d hearth --clean --if-exists < hearth-<date>.dump
    ```
 
-3. Start the previous image (`hearth:previous`).
+3. Rebuild the image from the previous version's commit and start it.
 4. Start a new sync epoch, so the sync apps compare their folders with
    the restored database:
 

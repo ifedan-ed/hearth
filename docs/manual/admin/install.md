@@ -518,7 +518,7 @@ and [Talk and calls](calls.md).
 
 5. Check `/readyz` again.
 
-When something is wrong, go back to the previous image tag and restore
+When something is wrong, rebuild from the previous commit and restore
 the dump. [Upgrades and migrations](upgrades.md) has the
 details.
 
