@@ -706,6 +706,9 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
   // A poll's votes are counted in it, not in the row of reactions.
   const shownReacts = m.poll ? reacts?.filter((r) => !isVote(r.emoji)) : reacts
   const side = mine && !bot
+  // A tap on the bubble shows its actions or puts them away. On a message
+  // that has none (canReact false) the tap only puts away another's: the
+  // row draws Actions only where canReact.
   return (
     <>
       {day && <div className="talk-day" role="separator"><span>{day}</span></div>}
@@ -718,7 +721,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
         <div className="talk-msg-line" ref={swipe.ref} {...swipe.handlers} {...hold}>
           {swipe.ready && <span className="talk-swipe-mark" aria-hidden><Icon name="reply" size={18} /></span>}
           {showAvatar && last && <span className="talk-msg-av" aria-hidden><Avatar name={name || '?'} size={28} /></span>}
-          <div className={`talk-bubble${grid ? ' talk-bubble-grid' : ''}`} onClick={(e) => canReact && !(e.target as Element).closest('a,button') && touched && setActive(active ? 0 : m.seq)}>
+          <div className={`talk-bubble${grid ? ' talk-bubble-grid' : ''}`} onClick={(e) => !(e.target as Element).closest('a,button') && touched && setActive(active ? 0 : m.seq)}>
             {m.fwd && <RichSlot room={room} rich={{ fwdBy: m.fwd }} />}
             {m.title && <strong className="talk-msg-title">{m.title}</strong>}
             {m.reply && (
