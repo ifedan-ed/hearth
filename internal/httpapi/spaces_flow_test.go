@@ -189,6 +189,7 @@ func TestSpaceEmbedsFollowTheSetting(t *testing.T) {
 
 func TestSpaceLibraryRules(t *testing.T) {
 	w := newSpaceWorld(t)
+	w.e.app.Files.SetPreviewer(&fakePreviewer{})
 	b := w.base
 	ctx := context.Background()
 	fs := w.e.app.Files
@@ -291,6 +292,8 @@ func TestSpaceLibraryRules(t *testing.T) {
 		t.Fatalf("reader sees a pending file: %v", items)
 	}
 	must(t, w.visitor.do("GET", pb+"/content?path=/p.txt", nil), 404)
+	thumb := pb + "/preview?path=/p.txt&w=100&h=100"
+	must(t, w.visitor.do("GET", thumb, nil), 404)
 	d = must(t, w.member.do("GET", pb+"/doc?path=/p.txt", nil), 200)
 	if d.body["approval"] != "pending" {
 		t.Fatalf("not pending: %s", d.raw)
@@ -315,10 +318,18 @@ func TestSpaceLibraryRules(t *testing.T) {
 	if got := read(w.member, "/p.txt"); got != "two" {
 		t.Fatalf("editor: %q", got)
 	}
+	for c, want := range map[*client]string{w.visitor: "PNG:one", w.member: "PNG:two"} {
+		if got := must(t, c.do("GET", thumb, nil), 200); string(got.raw) != want {
+			t.Fatalf("thumbnail: got %q, want %q", got.raw, want)
+		}
+	}
 	aps = list(must(t, w.owner.do("GET", "/api/v1/space-approvals", nil), 200), "approvals")
 	must(t, w.owner.do("POST", "/api/v1/space-approvals/"+itoa(num(t, obj(aps[0]), "id"))+"/decide", map[string]any{"approve": true}), 204)
 	if got := read(w.visitor, "/p.txt"); got != "two" {
 		t.Fatalf("reader after the second approval: %q", got)
+	}
+	if got := must(t, w.visitor.do("GET", thumb, nil), 200); string(got.raw) != "PNG:two" {
+		t.Fatalf("thumbnail after approval: %q", got.raw)
 	}
 	// An owner's own upload needs no approval.
 	must(t, w.owner.do("PUT", pb+"/content?path=/o.txt", []byte("mine")), 200)

@@ -3,6 +3,7 @@
 // password history, and what can be done with it (edit, favourite, move,
 // share into an organisation, trash, restore, delete for good).
 import { useRef, useState } from 'react'
+import { DocumentView, isPDF } from '../files/DocumentView'
 import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
@@ -201,16 +202,21 @@ function MoveOrg({ vault: v, item: it, close }: { vault: Vault; item: Item; clos
 }
 
 function Attachments({ vault: v, item: it }: { vault: Vault; item: Item }) {
+  const [pdf, setPdf] = useState<{ name: string; data: Uint8Array } | null>(null)
   const act = useAction(async (f: () => Promise<unknown>) => f())
   const input = useRef<HTMLInputElement>(null)
   if (!it.attachments.length && (!it.edit || it.deletedDate)) return null
   return (
     <section className="pw-section">
       <h3>Attachments</h3>
+      {pdf && <DocumentView {...pdf} onClose={() => setPdf(null)} />}
       {it.attachments.map((a) => (
         <div key={a.id} className="pw-row">
           <div className="pw-row-main">
-            <div className="pw-row-value">{a.fileName}</div>
+            {isPDF(a.fileName, '') ? <button type="button" className="link" onClick={() => void act.run(async () => {
+              const blob = await v.download(it, a.id)
+              setPdf({ name: a.fileName, data: new Uint8Array(await blob.arrayBuffer()) })
+            })}>{a.fileName}</button> : <div className="pw-row-value">{a.fileName}</div>}
             <div className="pw-row-label">{a.sizeName}</div>
           </div>
           <div className="pw-row-actions">

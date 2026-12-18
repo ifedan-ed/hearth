@@ -11,6 +11,7 @@ import { api, ApiError } from '../../api/client'
 import { useFileDrop } from '../../lib/filedrop'
 import { DropOverlay } from '../../ui/dropzone'
 import { captureDrop } from '../files/dropcapture'
+import { DocumentView, isOffice, isPDF } from '../files/DocumentView'
 import { fromDrop, fromInput, type Picked, type Source } from '../files/uploads'
 import { useData } from '../../lib/data'
 import { navigate } from '../../lib/router'
@@ -39,7 +40,19 @@ export default function LibraryScreen({ ctx, libraryId, path, file }: { ctx: Spa
   const folder = useData(() => api<Folder>('GET', `/spaces/${space.id}/libraries/${libraryId}?path=${encodeURIComponent(path)}${viewId ? `&view=${viewId}` : ''}`), [libraryId, path, viewId])
   const [open, setOpen] = useState<string | undefined>(file)
   const [dialog, setDialog] = useState<'' | 'folder' | 'column' | 'view' | 'newview' | 'settings' | 'perms'>('')
-  useEffect(() => setOpen(file), [file, path])
+  const [details, setDetails] = useState(false)
+  useEffect(() => { setOpen(file); setDetails(false) }, [file, path, libraryId])
+  const [linked, setLinked] = useState<Doc | null>(null)
+  const missing = open && open === file && folder.data && !folder.data.items.some((d) => d.name === open)
+    ? joinPath(path, open) : ''
+  useEffect(() => {
+    setLinked(null)
+    if (!missing) return
+    let active = true
+    api<Doc>('GET', `/spaces/${space.id}/libraries/${libraryId}/doc?path=${encodeURIComponent(missing)}`)
+      .then((d) => { if (active && !d.isDir) setLinked(d) }, () => { if (active) toast('Document unavailable') })
+    return () => { active = false }
+  }, [missing, libraryId, space.id, folder.data])
   useUsable(folder.data !== null || !!folder.error)
   // Files and folders dropped anywhere on the library go into the folder
   // shown, through the Uploader (which binds its send here).
@@ -54,7 +67,8 @@ export default function LibraryScreen({ ctx, libraryId, path, file }: { ctx: Spa
   const names: Names = { people: f.people, lookups: f.lookups }
   const edit = can(lib.level, 'edit')
   const full = can(lib.level, 'full')
-  const openDoc = f.items.find((d) => d.name === open && !d.isDir)
+  const openDoc = f.items.find((d) => d.name === open && !d.isDir) ?? (linked?.path === missing ? linked : null)
+  const pdf = openDoc && isPDF(openDoc.name, openDoc.mime)
   const reload = () => void folder.reload()
   const go = (p: string) => navigate(libraryHref(space.slug, libraryId, p))
 
@@ -69,7 +83,7 @@ export default function LibraryScreen({ ctx, libraryId, path, file }: { ctx: Spa
       <div className="lib-drop" {...zone.area}>
       {zone.over !== null && <DropOverlay text={`Upload to ${f.path === '/' ? lib.title : lib.title + ' › ' + f.path.split('/').filter(Boolean).join(' › ')}`} />}
       <DocTable docs={f.items} columns={f.columns} view={view} names={names} openName={open} space={space.id} lib={libraryId} edit={edit} onChanged={reload}
-        onOpen={(d) => d.isDir ? go(d.path) : setOpen(d.name)} head={(enter) => <>
+        onOpen={(d) => { setDetails(false); if (d.isDir) go(d.path); else setOpen(d.name) }} head={(enter) => <>
       <div className="lib-tools" role="toolbar" aria-label="Library actions">
         {edit && <Uploader space={space.id} lib={libraryId} folder={f.path} onDone={reload} bind={(fn) => { sendDropped.current = fn }} />}
         {edit && <Button icon="folderPlus" onClick={() => setDialog('folder')}>New folder</Button>}
@@ -87,7 +101,10 @@ export default function LibraryScreen({ ctx, libraryId, path, file }: { ctx: Spa
       {lib.hold && <p className="lib-note"><Icon name="hold" size={16} />On hold</p>}
       </>} />
       </div>
-      {openDoc && (
+      {openDoc && !details && (pdf || isOffice(openDoc.name)) ? (
+        <DocumentView name={openDoc.name} url={docURL(space.id, lib.id, openDoc.path) + (pdf ? '' : '&asPdf=1')}
+          download={docURL(space.id, lib.id, openDoc.path, true)} onClose={() => setOpen(undefined)} onDetails={() => setDetails(true)} />
+      ) : openDoc && (
         <DocSidebar key={openDoc.id} ctx={ctx} lib={lib} doc={openDoc} columns={f.columns} names={names} folder={f.path}
           onClose={() => setOpen(undefined)} onChanged={reload} onGone={() => { setOpen(undefined); reload() }} />
       )}

@@ -353,12 +353,33 @@ func (s *Service) docs(ctx context.Context, q *store.Queries, o opened, nodes []
 		return nil, err
 	}
 	byID := make(map[int64]store.DocMetaRow, len(meta))
+	var controlled []int64
 	for _, m := range meta {
 		byID[m.FileID] = m
+		if o.lv < acl.Edit && o.lib.ContentApproval && m.Approval != nil {
+			controlled = append(controlled, m.FileID)
+		}
+	}
+	selected, err := s.approvedFiles(ctx, controlled)
+	if err != nil {
+		return nil, err
 	}
 	out := make([]Doc, 0, len(nodes))
 	for _, n := range nodes {
 		d := Doc{ID: n.ID, Name: n.Name, Path: n.Path, IsDir: n.IsDir, Size: n.Size, MTime: n.MTime, Mime: n.Mime, Data: map[string]any{}}
+		if o.lv < acl.Edit && o.lib.ContentApproval && !n.IsDir {
+			m, ok := byID[n.ID]
+			if !ok || m.LibraryID != o.lib.ID {
+				continue
+			}
+			if m.Approval != nil {
+				v, found := selected[n.ID]
+				if !found || v.etag != n.ETag {
+					continue
+				}
+				d.Size, d.MTime = v.size, v.mtime
+			}
+		}
 		if m, ok := byID[n.ID]; ok {
 			if hiddenFrom(o, m.Approval, m.ApprovedAt, m.CheckedOutBy) {
 				continue
@@ -611,34 +632,104 @@ func (s *Service) download(ctx context.Context, q *store.Queries, o opened, path
 	if err != nil {
 		return nil, files.Node{}, err
 	}
-	if m, err := q.DocMetaOne(ctx, n.ID); err == nil {
-		if hiddenFrom(o, m.Approval, m.ApprovedAt, nil) {
+	vid, err := s.readVersion(ctx, q, o, n)
+	if err != nil {
+		return nil, files.Node{}, err
+	}
+	if vid != 0 {
+		vn, v, r, err := s.files.ReadVersion(ctx, o.fu, path, vid)
+		if err != nil {
+			return nil, files.Node{}, err
+		}
+		if vn.ID != n.ID {
+			r.Close()
 			return nil, files.Node{}, fault.NotFound
 		}
-		if o.lv < acl.Edit && o.lib.ContentApproval && m.Approval != nil && *m.Approval != "approved" && m.ApprovedAt != nil {
-			// The content approved is the version kept when the file
-			// was first replaced after its approval.
-			vs, err := s.files.Versions(ctx, o.fu, path)
-			if err != nil {
-				return nil, files.Node{}, err
-			}
-			best := int64(0)
-			for _, v := range vs {
-				if v.ID > m.ApprovedAt.UnixMicro() && (best == 0 || v.ID < best) {
-					best = v.ID
-				}
-			}
-			if best != 0 {
-				vn, v, r, err := s.files.ReadVersion(ctx, o.fu, path, best)
-				if err != nil {
-					return nil, files.Node{}, err
-				}
-				vn.Size, vn.MTime = v.Size, v.MTime
-				return r, vn, nil
-			}
-		}
+		vn.Size, vn.MTime, vn.ETag = v.Size, v.MTime, "version-"+strconv.FormatInt(vid, 10)
+		return r, vn, nil
 	}
-	return s.files.Read(ctx, o.fu, path, 0, -1)
+	if o.lv < acl.Edit && o.lib.ContentApproval {
+		r, err := s.files.ReadSelected(ctx, o.fu, n)
+		return r, n, err
+	}
+	r, got, err := s.files.Read(ctx, o.fu, path, 0, -1)
+	if err == nil && (got.ID != n.ID || got.ETag != n.ETag) {
+		r.Close()
+		return nil, files.Node{}, fault.NotFound
+	}
+	return r, got, err
+}
+
+// readVersion selects the same representation for downloads, Office and
+// thumbnails. Zero means the current file. Never infer approval from the
+// oldest surviving draft: version history can have gaps.
+func (s *Service) readVersion(ctx context.Context, q *store.Queries, o opened, n files.Node) (int64, error) {
+	if o.lv >= acl.Edit || !o.lib.ContentApproval {
+		return 0, nil
+	}
+	m, err := q.DocMetaOne(ctx, n.ID)
+	if db.NotFound(err) {
+		return 0, fault.NotFound
+	}
+	if err != nil {
+		return 0, err
+	}
+	if m.LibraryID != o.lib.ID || hiddenFrom(o, m.Approval, m.ApprovedAt, nil) {
+		return 0, fault.NotFound
+	}
+	if m.Approval == nil {
+		// Existing documents pre-dating approval on this library.
+		return 0, nil
+	}
+	selected, err := s.approvedFiles(ctx, []int64{n.ID})
+	if err != nil {
+		return 0, err
+	}
+	v, ok := selected[n.ID]
+	if !ok || v.etag != n.ETag {
+		return 0, fault.NotFound
+	}
+	return v.version, nil
+}
+
+// approvedFile describes the selected bytes. etag guards against a change
+// of the live entry between the listing or stat and this lookup.
+type approvedFile struct {
+	etag          string
+	version, size int64
+	mtime         time.Time
+}
+
+// approvedFiles resolves a whole listing in one query. Do not publish a
+// draft's size or date alongside a link that serves the approved version.
+func (s *Service) approvedFiles(ctx context.Context, ids []int64) (map[int64]approvedFile, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT e.id, e.etag, coalesce(v.version_id, 0),
+			coalesce(v.size, e.size), coalesce(v.mtime, e.mtime)
+		FROM space_approved_files a JOIN fs_entries e ON e.id = a.file_id
+		LEFT JOIN LATERAL (
+			SELECT version_id, size, mtime FROM file_versions
+			WHERE file_id = a.file_id AND content_hash = a.content_hash
+			ORDER BY version_id DESC LIMIT 1
+		) v ON a.etag <> e.etag AND a.content_hash IS DISTINCT FROM e.content_hash
+		WHERE a.file_id = ANY($1::bigint[]) AND
+			(a.etag = e.etag OR a.content_hash = e.content_hash OR v.version_id IS NOT NULL)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int64]approvedFile, len(ids))
+	for rows.Next() {
+		var id int64
+		var v approvedFile
+		if err := rows.Scan(&id, &v.etag, &v.version, &v.size, &v.mtime); err != nil {
+			return nil, err
+		}
+		out[id] = v
+	}
+	return out, rows.Err()
 }
 
 // Seen is a library's file as the actor sees it (its rights in Perm) and
@@ -664,10 +755,27 @@ func (s *Service) Preview(ctx context.Context, actor Actor, spaceID, id int64, p
 	if err != nil {
 		return nil, "", "", err
 	}
-	if _, err := s.doc(ctx, q, o, path); err != nil {
+	return s.preview(ctx, q, o, path, w, h)
+}
+
+// preview applies the same version choice to library and published blocks.
+func (s *Service) preview(ctx context.Context, q *store.Queries, o opened, path string, w, h int) ([]byte, string, string, error) {
+	n, err := s.files.Stat(ctx, o.fu, path)
+	if err != nil {
 		return nil, "", "", err
 	}
-	return s.files.Preview(ctx, o.fu, path, w, h)
+	vid, err := s.readVersion(ctx, q, o, n)
+	if err != nil {
+		return nil, "", "", err
+	}
+	if o.lv < acl.Edit && o.lib.ContentApproval {
+		return s.files.VersionPreview(ctx, o.fu, n, vid, w, h)
+	}
+	data, mime, tag, err := s.files.Preview(ctx, o.fu, path, w, h)
+	if err == nil && tag != n.ETag {
+		return nil, "", "", files.ErrNoPreview
+	}
+	return data, mime, tag, err
 }
 
 // Versions lists a file's kept versions (editors).

@@ -39,6 +39,15 @@ export E2E_PDF_SAMPLES=${E2E_SAMPLES:?} E2E_READER_SAMPLES=${E2E_SAMPLES:?}
 # three minutes for it to answer; built here first, its build is cached
 # and that one is quick even on a runner whose Go cache was cold.
 go build -o /dev/null ./cmd/hearth ./cmd/hearth-jail
+# A focused library run exercises the real document converter. Keep the
+# full suite's other shards independent of Office's startup and memory.
+if [ "${SPECS:-}" = spaces-library.spec.ts ]; then
+  export E2E_OFFICE_DIR="$PWD/.work/office"
+  office_script="$PWD/scripts/office-engines.sh"
+  trap 'bash "$office_script" down' EXIT
+  office_env=$(bash "$office_script" up)
+  eval "$office_env"
+fi
 cd web
 # --pass-with-no-tests: a narrowed run (gh-test.sh --specs) leaves some
 # projects or shards with nothing to run, which is not a failure.

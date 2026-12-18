@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"hearth/internal/db/store"
+	"hearth/internal/files/section"
 	"hearth/internal/storage"
 )
 
@@ -109,6 +110,37 @@ func (s *Service) List(ctx context.Context, u User, p string) (Node, []Node, err
 		return Node{}, nil, err
 	}
 	return dn, out, nil
+}
+
+// ReadSelected opens a library entry only if it still matches the
+// representation checked by Spaces. Open under the path hold: a replacement
+// publishes its bytes before committing its entry, so comparing two
+// unlocked stats alone is insufficient. Release before streaming.
+func (s *Service) ReadSelected(ctx context.Context, u User, n Node) (io.ReadCloser, error) {
+	l, err := s.resolve(ctx, u, n.Path)
+	if err != nil {
+		return nil, err
+	}
+	if !l.m.perm.Has(PermRead) {
+		return nil, ErrForbidden
+	}
+	var r io.ReadCloser
+	err = s.hold(ctx, section.Set{Shared: []section.Place{place(l.m.key, l.inner)}}, func(h *held) error {
+		e, err := h.q.GetEntryByID(ctx, n.ID)
+		if err != nil {
+			return err
+		}
+		if e.IsDir || e.StorageKey != l.m.key || e.Path != l.inner || e.Etag != n.ETag {
+			return ErrNotFound
+		}
+		r, err = l.m.backend.Read(ctx, l.inner, 0, -1)
+		return mapStorageErr(err)
+	})
+	if err != nil && r != nil {
+		r.Close()
+		return nil, err
+	}
+	return r, err
 }
 
 // Read opens a file from offset (length -1: to the end).

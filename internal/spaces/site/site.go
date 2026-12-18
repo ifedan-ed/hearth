@@ -176,6 +176,7 @@ type card struct {
 type row struct {
 	Href, Title, Date, Size, Icon string
 	Folder, File, Home            bool
+	Download                      string
 }
 
 // view is what the template draws; each page uses its part.

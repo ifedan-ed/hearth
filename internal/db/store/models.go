@@ -2257,6 +2257,12 @@ type SpaceApprovalResponse struct {
 	At         time.Time
 }
 
+type SpaceApprovedFile struct {
+	FileID      int64
+	Etag        string
+	ContentHash []byte
+}
+
 type SpaceColumn struct {
 	ID        int64
 	LibraryID int64

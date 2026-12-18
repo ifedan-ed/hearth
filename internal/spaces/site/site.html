@@ -60,7 +60,7 @@
 {{else}}<section class="blk-section" aria-label="{{.Label}}">{{if .Title}}<h3 class="blk-title">{{.Title}}</h3>{{end}}
 {{if eq .Kind "links"}}<ul class="blk-links">{{range .Links}}<li><a href="{{.Href}}" rel="noopener noreferrer">{{icon "link" 18}}{{.Title}}</a></li>{{end}}</ul>
 {{else if eq .Kind "news"}}{{template "cards" .Cards}}
-{{else}}<ul class="blk-rows">{{range .Rows}}<li><a href="{{.Href}}"{{if .File}} download{{end}}>{{icon .Icon 18}}<span class="blk-row-name">{{.Title}}</span></a>{{if .Date}}<span class="muted">{{.Date}}</span>{{end}}</li>{{end}}</ul>
+{{else}}<ul class="blk-rows">{{range .Rows}}<li><a href="{{.Href}}"{{if .File}} download{{end}}>{{icon .Icon 18}}<span class="blk-row-name">{{.Title}}</span></a>{{if .Download}}<a href="{{.Download}}" download aria-label="Download {{.Title}}">Download</a>{{end}}{{if .Date}}<span class="muted">{{.Date}}</span>{{end}}</li>{{end}}</ul>
 {{if .More}}<a class="blk-more" href="{{.More}}">See all</a>{{end}}{{end}}</section>{{end}}{{end}}
 
 {{/* News cards (news.tsx). */}}
@@ -101,12 +101,12 @@
 </div>
 {{template "foot" .}}{{end}}
 
-{{/* A library's folder (LibraryScreen.tsx): a file's name downloads it. */}}
+{{/* A library's folder: PDFs have separate open and download links. */}}
 {{define "folder"}}{{template "frame" .}}
 <div class="space-page wide">{{template "title" .}}
 {{if .Crumbs}}<nav class="lib-crumbs" aria-label="Folder">{{range $i, $c := .Crumbs}}{{if $i}}{{icon "chevron" 16}}{{end}}<a href="{{$c.Href}}"{{if $c.Current}} aria-current="page"{{end}}>{{$c.Title}}</a>{{end}}</nav>{{end}}
 {{if .Rows}}<div class="lib-table-wrap"><table class="lib-table" aria-label="Files"><thead><tr><th class="c-name">Name</th><th class="c-more">Modified</th><th class="c-more num">Size</th></tr></thead>
-<tbody>{{range .Rows}}<tr><td class="c-name"><span class="lib-cell"><span class="lib-icon{{if .Folder}} folder{{end}}">{{icon .Icon 20}}</span><a class="lib-name" href="{{.Href}}"{{if .File}} download{{end}}><span class="lib-name-text">{{.Title}}</span></a></span></td><td class="c-more">{{.Date}}</td><td class="c-more num">{{.Size}}</td></tr>
+<tbody>{{range .Rows}}<tr><td class="c-name"><span class="lib-cell"><span class="lib-icon{{if .Folder}} folder{{end}}">{{icon .Icon 20}}</span><a class="lib-name" href="{{.Href}}"{{if .File}} download{{end}}><span class="lib-name-text">{{.Title}}</span></a>{{if .Download}}<a href="{{.Download}}" download aria-label="Download {{.Title}}">Download</a>{{end}}</span></td><td class="c-more">{{.Date}}</td><td class="c-more num">{{.Size}}</td></tr>
 {{end}}</tbody></table></div>{{else}}<div class="empty">{{icon "folder" 48}}<p>This folder is empty</p></div>{{end}}
 </div>
 {{template "foot" .}}{{end}}
