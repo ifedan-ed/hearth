@@ -74,6 +74,10 @@ func (s *Service) runEmbed(ctx context.Context, _ json.RawMessage) error {
 		if err := s.ensureCollection(ctx, emb, vec); err != nil {
 			return err
 		}
+		set, err := s.q.IndexSettings(ctx)
+		if err != nil || set.EmbedModel != emb.Model() {
+			return err
+		}
 		rows, err := s.q.IndexDocsToEmbed(ctx, store.IndexDocsToEmbedParams{Model: emb.Model(), Lim: embedPage})
 		if err != nil || len(rows) == 0 {
 			return err
@@ -81,9 +85,31 @@ func (s *Service) runEmbed(ctx context.Context, _ json.RawMessage) error {
 		var (
 			texts  []string
 			points []vectors.Point
-			ids    []int64
-			hashes [][]byte
 		)
+		// Bound both the model input and the vector write, even for
+		// a batch of whole books. Publish only after the final write.
+		flush := func() error {
+			if len(texts) == 0 {
+				return nil
+			}
+			vecs, err := emb.Embed(ctx, texts)
+			if err != nil {
+				return err
+			}
+			for i := range points {
+				points[i].Vector = vecs[i]
+			}
+			err = vec.Upsert(ctx, points)
+			texts, points = texts[:0], points[:0]
+			return err
+		}
+		ids := make([]int64, len(rows))
+		for i, r := range rows {
+			ids[i] = r.ID
+		}
+		if err := vec.Delete(ctx, vectors.Filter{Must: []any{vectors.MatchAny("doc", ids)}}); err != nil {
+			return err
+		}
 		for _, r := range rows {
 			d := Doc{Kind: r.Kind, Ref: r.Ref, Scope: r.Scope, Dirs: r.Dirs, Title: r.Title, People: r.People, Date: r.DocDate}
 			// A twin embedded meanwhile (an earlier page) gives its
@@ -93,51 +119,40 @@ func (s *Service) runEmbed(ctx context.Context, _ json.RawMessage) error {
 				return err
 			}
 			if twin != nil {
-				if err := vec.Upsert(ctx, twin); err != nil {
-					return err
-				}
-				if err := s.q.SetIndexDocVectors(ctx, store.SetIndexDocVectorsParams{ID: r.ID, VecModel: emb.Model(), Hash: r.Hash}); err != nil {
+				if err := writeTwin(ctx, vec, twin); err != nil {
 					return err
 				}
 				continue
 			}
-			parts, err := s.q.IndexPartsOf(ctx, r.Hash)
-			if err != nil {
-				return err
-			}
-			for _, p := range parts {
-				// Words only past the first EmbedPages pages (parts.go).
-				if pageOf(p.Heading) > EmbedPages {
-					continue
+			for after := int32(-1); ; {
+				parts, err := s.q.IndexPartsBatch(ctx, store.IndexPartsBatchParams{Hash: r.Hash, N: after})
+				if err != nil {
+					return err
 				}
-				texts = append(texts, EmbedText(r.Title, p.Heading, p.Body))
-				points = append(points, vectors.Point{ID: pointID(r.ID, int(p.N)), Payload: payload(r.ID, int(p.N), d)})
+				for _, p := range parts {
+					after = p.N
+					if pageOf(p.Heading) > int(set.EmbedPages) {
+						continue
+					}
+					texts = append(texts, EmbedText(r.Title, p.Heading, p.Body))
+					points = append(points, vectors.Point{ID: pointID(r.ID, int(p.N)), Payload: payload(r.ID, int(p.N), d)})
+					if len(points) == 256 {
+						if err := flush(); err != nil {
+							return err
+						}
+					}
+				}
+				if len(parts) < 256 {
+					break
+				}
 			}
-			ids = append(ids, r.ID)
-			hashes = append(hashes, r.Hash)
 		}
-		if len(texts) > 0 {
-			vecs, err := emb.Embed(ctx, texts)
-			if err != nil {
+		if err := flush(); err != nil {
+			return err
+		}
+		for _, r := range rows {
+			if err := s.q.SetIndexDocVectors(ctx, store.SetIndexDocVectorsParams{ID: r.ID, VecModel: emb.Model(), Hash: r.Hash, Pages: set.EmbedPages}); err != nil {
 				return err
-			}
-			for i := range points {
-				points[i].Vector = vecs[i]
-			}
-			// Old points of these documents (a changed text with more
-			// parts) go first.
-			if err := vec.Delete(ctx, vectors.Filter{Must: []any{vectors.MatchAny("doc", ids)}}); err != nil {
-				return err
-			}
-			for start := 0; start < len(points); start += 256 {
-				if err := vec.Upsert(ctx, points[start:min(start+256, len(points))]); err != nil {
-					return err
-				}
-			}
-			for i, id := range ids {
-				if err := s.q.SetIndexDocVectors(ctx, store.SetIndexDocVectorsParams{ID: id, VecModel: emb.Model(), Hash: hashes[i]}); err != nil {
-					return err
-				}
 			}
 		}
 	}

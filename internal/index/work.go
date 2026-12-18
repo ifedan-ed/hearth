@@ -329,6 +329,10 @@ func (s *Service) vectorsOf(ctx context.Context, docID int64, vecModel string, h
 	if err := vec.Delete(ctx, vectors.Filter{Must: []any{vectors.Match("doc", docID)}}); err != nil {
 		return err
 	}
+	set, err := s.settings(ctx)
+	if err != nil {
+		return err
+	}
 	points, err := s.twinPoints(ctx, vec, docID, hash, emb.Model(), d)
 	if err != nil {
 		return err
@@ -338,10 +342,19 @@ func (s *Service) vectorsOf(ctx context.Context, docID int64, vecModel string, h
 		// the embedding job (embed.go).
 		return s.queueEmbed(ctx, prio)
 	}
-	if err := vec.Upsert(ctx, points); err != nil {
+	if err := writeTwin(ctx, vec, points); err != nil {
 		return err
 	}
-	return s.q.SetIndexDocVectors(ctx, store.SetIndexDocVectorsParams{ID: docID, VecModel: emb.Model(), Hash: hash})
+	return s.q.SetIndexDocVectors(ctx, store.SetIndexDocVectorsParams{ID: docID, VecModel: emb.Model(), Hash: hash, Pages: set.EmbedPages})
+}
+
+func writeTwin(ctx context.Context, vec *vectors.Client, points []vectors.Point) error {
+	for start := 0; start < len(points); start += 256 {
+		if err := vec.Upsert(ctx, points[start:min(start+256, len(points))]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // twinPoints are a document's points made from a twin's vectors (another
@@ -356,7 +369,9 @@ func (s *Service) twinPoints(ctx context.Context, vec *vectors.Client, docID int
 		return nil, err
 	}
 	hits, err := vec.Scroll(ctx, vectors.Filter{Must: []any{vectors.Match("doc", twin)}}, MaxChars/partTarget+64, true)
-	if err != nil || len(hits) == 0 {
+	// A full scroll may be only a prefix. Re-embed rather than
+	// publishing a truncated copy as a complete book.
+	if err != nil || len(hits) == 0 || len(hits) == MaxChars/partTarget+64 {
 		return nil, err
 	}
 	out := make([]vectors.Point, 0, len(hits))

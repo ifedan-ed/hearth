@@ -3,7 +3,7 @@
 // reading the pages or chapter asked for, and its table of contents.
 //
 // The content index reads a PDF's every page for words but only its
-// first 200 for meaning, and read_file gives the model at most the first
+// configured prefix for meaning, and read_file gives the model at most the first
 // 200 pages; a person asking "in my history of Rome, what does it say about
 // …" or "summarise chapter 12 of …" wants that book, all of it. These
 // tools go to the one file named (or attached, or open beside the
@@ -395,7 +395,7 @@ func scanning(total int, now, stop time.Time) bool {
 // the pages it does not, read from the file (all of a short book, a few
 // seconds' worth of a long one); best pages first, with the pages
 // searched and not searched said plainly. Then meaning, on the first
-// index.EmbedPages pages.
+// pages selected by the administrator.
 func (m module) findPDF(ctx context.Context, c *tool.Call, b book, q string, limit int) (tool.Result, error) {
 	v := indexsvc.Viewer{ID: c.Person.ID, Files: c.Person.Files}
 	total := 0
@@ -452,15 +452,18 @@ func (m module) findPDF(ctx context.Context, c *tool.Call, b book, q string, lim
 	if err != nil {
 		return tool.Result{}, err
 	}
-	// Meaning, on the pages that have vectors (a PDF's first
-	// indexsvc.EmbedPages pages).
+	// Meaning, on the pages that have vectors.
 	if m.Index != nil {
 		near, err := m.Index.Nearest(ctx, v, "file", b.id(), q, meaningShown)
 		if err != nil && !errors.Is(err, indexsvc.ErrEmptyQuery) {
 			return tool.Result{}, err
 		}
 		if near.State == "on" && len(near.Passages) > 0 {
-			fmt.Fprintf(&out, "By meaning (pages 1 to %d only):\n", indexsvc.EmbedPages)
+			if total > near.PageLimit {
+				fmt.Fprintf(&out, "By meaning (pages 1 to %d only):\n", near.PageLimit)
+			} else {
+				out.WriteString("By meaning:\n")
+			}
 			for _, p := range near.Passages {
 				line, err := m.place(ctx, c, b, nil, p.Page, reader.Found{Page: p.Page, Text: p.Text})
 				if err != nil {

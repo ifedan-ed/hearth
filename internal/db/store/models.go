@@ -948,6 +948,7 @@ type IndexSetting struct {
 	OcrRateDay    int32
 	OcrRateNight  int32
 	Signals       bool
+	EmbedPages    int32
 }
 
 type IndexText struct {

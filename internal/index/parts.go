@@ -35,8 +35,7 @@ const (
 	// (a PDF is kept whole, every page, read and stored a chunk at a
 	// time: stream.go, partWriter; Maintainer, 2026-12-09, after a 4,534-page
 	// textbook was cut at page 1,258). Every word kept is found by the
-	// word index; only a paged document's first EmbedPages pages are
-	// embedded for meaning. The rest is cut and the document marked so.
+	// word index; Settings.EmbedPages limits only search by meaning.
 	MaxChars = 8_000_000
 	// BookChars bounds the text kept of one paged document, far past any
 	// book: extract.BookPages pages of 13,000 characters each, where a
@@ -49,11 +48,6 @@ const (
 	// under the bound; the pages after it are not indexed, as pages past
 	// BookPages are not (a search inside the book says so).
 	BookChars = 256 << 20
-	// EmbedPages is how many pages of a paged document (a PDF) are
-	// embedded for search by meaning: what a long book costs in vectors
-	// stays as it was when only its first 200 pages were read. The parts
-	// after it are found by their words only.
-	EmbedPages = 200
 )
 
 // Part is one piece of a document's text.

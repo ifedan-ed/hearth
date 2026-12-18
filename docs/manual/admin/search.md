@@ -53,6 +53,11 @@ Go to Administration > Search index.
   judge the cost. Off, contents are still found by their words. Turning
   it off deletes the vectors, so choosing a model again embeds every
   part again.
+- Pages per PDF for search by meaning: the first 200 pages by default.
+  Choose 1 to 20,000. With a model selected, changing this rebuilds
+  affected documents in the background. More pages use more model calls
+  and storage. This applies to both the header and Copilot. Word search
+  still covers all indexed pages, even with meaning off.
 - Least similarity: below this, a part is not a match by meaning, so a
   question about something nobody holds finds nothing. Hearth fills it
   in for models it has calibrated. Word matches are never cut off.

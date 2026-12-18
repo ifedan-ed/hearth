@@ -9,11 +9,23 @@ WITH made AS (INSERT INTO index_settings DEFAULT VALUES ON CONFLICT (id) DO NOTH
 SELECT * FROM made UNION ALL SELECT * FROM index_settings WHERE id LIMIT 1;
 
 -- name: SetIndexSettings :one
+-- Invalidate only texts with parts crossing the changed boundary. A
+-- worker finishing an earlier batch checks the setting before publishing.
+WITH previous AS (SELECT embed_pages FROM index_settings WHERE id FOR UPDATE),
+reset AS (
+    UPDATE index_docs d SET vec_model = ''
+    WHERE d.vec_model <> ''
+      AND d.hash IN (SELECT hash FROM index_parts CROSS JOIN previous p
+                     WHERE p.embed_pages <> sqlc.arg(embed_pages)::int
+                       AND substring(heading FROM '^Page ([0-9]{1,5})$')::int
+                       BETWEEN least(p.embed_pages, sqlc.arg(embed_pages)::int) + 1
+                           AND greatest(p.embed_pages, sqlc.arg(embed_pages)::int))
+)
 UPDATE index_settings
 SET enabled = sqlc.arg(enabled), embed_model = sqlc.arg(embed_model), embed_min_score = sqlc.arg(embed_min_score), rate_day = sqlc.arg(rate_day),
     rate_night = sqlc.arg(rate_night), ocr = sqlc.arg(ocr), ocr_rate_day = sqlc.arg(ocr_rate_day), ocr_rate_night = sqlc.arg(ocr_rate_night),
-    signals = sqlc.arg(signals), updated_at = now()
-WHERE id
+    signals = sqlc.arg(signals), embed_pages = sqlc.arg(embed_pages), updated_at = now()
+WHERE id AND EXISTS (SELECT 1 FROM previous)
 RETURNING *;
 
 -- name: IndexText :one
@@ -44,6 +56,9 @@ ON CONFLICT (hash, n) DO NOTHING;
 -- name: IndexPartsOf :many
 SELECT n, heading, body FROM index_parts WHERE hash = $1 ORDER BY n;
 
+-- name: IndexPartsBatch :many
+SELECT n, heading, body FROM index_parts WHERE hash = $1 AND n > $2 ORDER BY n LIMIT 256;
+
 -- name: IndexDoc :one
 SELECT id, kind, ref, scope, dirs, title, path, mime, people, doc_date, size, etag, hash, state, reason, vec_model, indexed_at FROM index_docs WHERE kind = $1 AND ref = $2;
 
@@ -68,7 +83,8 @@ UPDATE index_docs SET state = $3, reason = $4 WHERE kind = $1 AND ref = $2;
 -- name: SetIndexDocVectors :exec
 -- Its vectors are in a model's collection, for the text they were made
 -- from ('' clears): a text changed meanwhile keeps its row waiting.
-UPDATE index_docs SET vec_model = sqlc.arg(vec_model) WHERE id = sqlc.arg(id) AND hash IS NOT DISTINCT FROM sqlc.narg(hash);
+UPDATE index_docs SET vec_model = sqlc.arg(vec_model) WHERE index_docs.id = sqlc.arg(id) AND hash IS NOT DISTINCT FROM sqlc.narg(hash)
+AND (sqlc.arg(pages)::int = 0 OR EXISTS (SELECT 1 FROM index_settings s WHERE s.id AND s.embed_pages = sqlc.arg(pages)::int AND s.embed_model = sqlc.arg(vec_model) FOR SHARE));
 
 -- name: IndexTwin :one
 -- Another document with the same bytes whose vectors are already in this

@@ -58,13 +58,14 @@ func (s *Service) shownDoc(ctx context.Context, v Viewer, kind, ref string) (sto
 // it; "unavailable": the model or the vector store did not answer;
 // or the document's state, as Inside's, when its text is not ready).
 type Nearby struct {
-	State    string    `json:"state"`
-	Passages []Passage `json:"passages"`
+	PageLimit int       `json:"pageLimit"`
+	State     string    `json:"state"`
+	Passages  []Passage `json:"passages"`
 }
 
 // Nearest finds the parts of one document closest in meaning to text, as
 // the person: at most limit (1 to 50). Only the parts that have vectors
-// are searched (a paged document's first EmbedPages pages, parts.go);
+// are searched (a paged document's first Settings.EmbedPages pages);
 // the rest of a book is found by its words (Within). The search reads
 // every point of the document exactly (its scope's tenant, its doc id),
 // so its few hundred points are compared whole rather than walked.
@@ -109,7 +110,7 @@ func (s *Service) Nearest(ctx context.Context, v Viewer, kind, ref, text string,
 			}
 		}
 	}
-	out := Nearby{State: "on", Passages: []Passage{}}
+	out := Nearby{State: "on", PageLimit: int(set.EmbedPages), Passages: []Passage{}}
 	if len(ns) == 0 {
 		return out, nil
 	}

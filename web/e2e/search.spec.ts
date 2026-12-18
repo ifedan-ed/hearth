@@ -334,6 +334,16 @@ test('the admin view of the search index', async ({ page, baseURL }, info) => {
   // A model brings its meaning cutoff: the stand-in's is not calibrated,
   // so 0 until one is typed; Off hides it. Not saved (that would embed).
   const cutoff = page.getByRole('spinbutton', { name: 'Least similarity for search by meaning' })
+  const pages = page.getByRole('spinbutton', { name: 'Pages per PDF for search by meaning' })
+  await expect(pages).toHaveValue('200')
+  await pages.fill('1304')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(pages).toHaveValue('1304')
+  await pages.fill('200')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   const meaning = page.getByRole('combobox', { name: 'Search contents by meaning' })
   if (await meaning.isEnabled()) {
     await meaning.selectOption('standin-embed')

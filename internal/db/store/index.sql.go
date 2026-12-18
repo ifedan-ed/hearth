@@ -948,6 +948,41 @@ func (q *Queries) IndexOCRPages(ctx context.Context, hash []byte) ([]IndexOCRPag
 	return items, nil
 }
 
+const indexPartsBatch = `-- name: IndexPartsBatch :many
+SELECT n, heading, body FROM index_parts WHERE hash = $1 AND n > $2 ORDER BY n LIMIT 256
+`
+
+type IndexPartsBatchParams struct {
+	Hash []byte
+	N    int32
+}
+
+type IndexPartsBatchRow struct {
+	N       int32
+	Heading string
+	Body    string
+}
+
+func (q *Queries) IndexPartsBatch(ctx context.Context, arg IndexPartsBatchParams) ([]IndexPartsBatchRow, error) {
+	rows, err := q.db.Query(ctx, indexPartsBatch, arg.Hash, arg.N)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IndexPartsBatchRow{}
+	for rows.Next() {
+		var i IndexPartsBatchRow
+		if err := rows.Scan(&i.N, &i.Heading, &i.Body); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const indexPartsOf = `-- name: IndexPartsOf :many
 SELECT n, heading, body FROM index_parts WHERE hash = $1 ORDER BY n
 `
@@ -1161,8 +1196,8 @@ func (q *Queries) IndexScopeCounts(ctx context.Context, scopes []string) ([]Inde
 
 const indexSettings = `-- name: IndexSettings :one
 
-WITH made AS (INSERT INTO index_settings DEFAULT VALUES ON CONFLICT (id) DO NOTHING RETURNING id, enabled, embed_model, rate_day, rate_night, space, updated_at, embed_min_score, ocr, ocr_rate_day, ocr_rate_night, signals)
-SELECT id, enabled, embed_model, rate_day, rate_night, space, updated_at, embed_min_score, ocr, ocr_rate_day, ocr_rate_night, signals FROM made UNION ALL SELECT id, enabled, embed_model, rate_day, rate_night, space, updated_at, embed_min_score, ocr, ocr_rate_day, ocr_rate_night, signals FROM index_settings WHERE id LIMIT 1
+WITH made AS (INSERT INTO index_settings DEFAULT VALUES ON CONFLICT (id) DO NOTHING RETURNING id, enabled, embed_model, rate_day, rate_night, space, updated_at, embed_min_score, ocr, ocr_rate_day, ocr_rate_night, signals, embed_pages)
+SELECT id, enabled, embed_model, rate_day, rate_night, space, updated_at, embed_min_score, ocr, ocr_rate_day, ocr_rate_night, signals, embed_pages FROM made UNION ALL SELECT id, enabled, embed_model, rate_day, rate_night, space, updated_at, embed_min_score, ocr, ocr_rate_day, ocr_rate_night, signals, embed_pages FROM index_settings WHERE id LIMIT 1
 `
 
 type IndexSettingsRow struct {
@@ -1178,6 +1213,7 @@ type IndexSettingsRow struct {
 	OcrRateDay    int32
 	OcrRateNight  int32
 	Signals       bool
+	EmbedPages    int32
 }
 
 // The content index (internal/index). The search itself is written in
@@ -1201,6 +1237,7 @@ func (q *Queries) IndexSettings(ctx context.Context) (IndexSettingsRow, error) {
 		&i.OcrRateDay,
 		&i.OcrRateNight,
 		&i.Signals,
+		&i.EmbedPages,
 	)
 	return i, err
 }
@@ -1605,19 +1642,26 @@ func (q *Queries) SetIndexDocState(ctx context.Context, arg SetIndexDocStatePara
 }
 
 const setIndexDocVectors = `-- name: SetIndexDocVectors :exec
-UPDATE index_docs SET vec_model = $1 WHERE id = $2 AND hash IS NOT DISTINCT FROM $3
+UPDATE index_docs SET vec_model = $1 WHERE index_docs.id = $2 AND hash IS NOT DISTINCT FROM $3
+AND ($4::int = 0 OR EXISTS (SELECT 1 FROM index_settings s WHERE s.id AND s.embed_pages = $4::int AND s.embed_model = $1 FOR SHARE))
 `
 
 type SetIndexDocVectorsParams struct {
 	VecModel string
 	ID       int64
 	Hash     []byte
+	Pages    int32
 }
 
 // Its vectors are in a model's collection, for the text they were made
 // from (” clears): a text changed meanwhile keeps its row waiting.
 func (q *Queries) SetIndexDocVectors(ctx context.Context, arg SetIndexDocVectorsParams) error {
-	_, err := q.db.Exec(ctx, setIndexDocVectors, arg.VecModel, arg.ID, arg.Hash)
+	_, err := q.db.Exec(ctx, setIndexDocVectors,
+		arg.VecModel,
+		arg.ID,
+		arg.Hash,
+		arg.Pages,
+	)
 	return err
 }
 
@@ -1676,12 +1720,22 @@ func (q *Queries) SetIndexFeed(ctx context.Context, arg SetIndexFeedParams) erro
 }
 
 const setIndexSettings = `-- name: SetIndexSettings :one
+WITH previous AS (SELECT embed_pages FROM index_settings WHERE id FOR UPDATE),
+reset AS (
+    UPDATE index_docs d SET vec_model = ''
+    WHERE d.vec_model <> ''
+      AND d.hash IN (SELECT hash FROM index_parts CROSS JOIN previous p
+                     WHERE p.embed_pages <> $10::int
+                       AND substring(heading FROM '^Page ([0-9]{1,5})$')::int
+                       BETWEEN least(p.embed_pages, $10::int) + 1
+                           AND greatest(p.embed_pages, $10::int))
+)
 UPDATE index_settings
 SET enabled = $1, embed_model = $2, embed_min_score = $3, rate_day = $4,
     rate_night = $5, ocr = $6, ocr_rate_day = $7, ocr_rate_night = $8,
-    signals = $9, updated_at = now()
-WHERE id
-RETURNING id, enabled, embed_model, rate_day, rate_night, space, updated_at, embed_min_score, ocr, ocr_rate_day, ocr_rate_night, signals
+    signals = $9, embed_pages = $10, updated_at = now()
+WHERE id AND EXISTS (SELECT 1 FROM previous)
+RETURNING id, enabled, embed_model, rate_day, rate_night, space, updated_at, embed_min_score, ocr, ocr_rate_day, ocr_rate_night, signals, embed_pages
 `
 
 type SetIndexSettingsParams struct {
@@ -1694,8 +1748,11 @@ type SetIndexSettingsParams struct {
 	OcrRateDay    int32
 	OcrRateNight  int32
 	Signals       bool
+	EmbedPages    int32
 }
 
+// Invalidate only texts with parts crossing the changed boundary. A
+// worker finishing an earlier batch checks the setting before publishing.
 func (q *Queries) SetIndexSettings(ctx context.Context, arg SetIndexSettingsParams) (IndexSetting, error) {
 	row := q.db.QueryRow(ctx, setIndexSettings,
 		arg.Enabled,
@@ -1707,6 +1764,7 @@ func (q *Queries) SetIndexSettings(ctx context.Context, arg SetIndexSettingsPara
 		arg.OcrRateDay,
 		arg.OcrRateNight,
 		arg.Signals,
+		arg.EmbedPages,
 	)
 	var i IndexSetting
 	err := row.Scan(
@@ -1722,6 +1780,7 @@ func (q *Queries) SetIndexSettings(ctx context.Context, arg SetIndexSettingsPara
 		&i.OcrRateDay,
 		&i.OcrRateNight,
 		&i.Signals,
+		&i.EmbedPages,
 	)
 	return i, err
 }

@@ -20238,6 +20238,8 @@ export interface components {
         };
         IndexSettings: {
             embedModel: string;
+            /** Format: int64 */
+            embedPages?: number;
             enabled: boolean;
             /** Format: double */
             minScore: number;

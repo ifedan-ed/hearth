@@ -133,6 +133,8 @@ type Settings struct {
 	Enabled bool `json:"enabled"`
 	// EmbedModel is the LiteLLM embedding model; "" is off.
 	EmbedModel string `json:"embedModel" maxLength:"200"`
+	// EmbedPages limits meaning only. Older clients omit it.
+	EmbedPages int `json:"embedPages,omitempty" minimum:"1" maximum:"20000"`
 	// MinScore is the model's meaning cutoff: the least cosine
 	// similarity a part must have to the query to be found by meaning (0
 	// keeps every part). Set with the model; Status's Calibrated gives
@@ -199,7 +201,7 @@ func (s *Service) behind(ctx context.Context) bool {
 // Settings reads the admin's settings.
 func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	row, err := s.settings(ctx)
-	return Settings{Enabled: row.Enabled, EmbedModel: row.EmbedModel, MinScore: roundScore(row.EmbedMinScore),
+	return Settings{Enabled: row.Enabled, EmbedModel: row.EmbedModel, EmbedPages: int(row.EmbedPages), MinScore: roundScore(row.EmbedMinScore),
 		RateDay: int(row.RateDay), RateNight: int(row.RateNight), OCR: row.Ocr, OCRRateDay: int(row.OcrRateDay), OCRRateNight: int(row.OcrRateNight), Signals: row.Signals}, err
 }
 
@@ -237,7 +239,10 @@ func (s *Service) SetSettings(ctx context.Context, in Settings) (Settings, error
 	if in.EmbedModel == "" {
 		in.MinScore = 0 // nothing to cut
 	}
-	row, err := s.q.SetIndexSettings(ctx, store.SetIndexSettingsParams{Enabled: in.Enabled, EmbedModel: in.EmbedModel,
+	if in.EmbedPages == 0 {
+		in.EmbedPages = int(old.EmbedPages)
+	}
+	row, err := s.q.SetIndexSettings(ctx, store.SetIndexSettingsParams{Enabled: in.Enabled, EmbedModel: in.EmbedModel, EmbedPages: int32(in.EmbedPages),
 		EmbedMinScore: float32(in.MinScore), RateDay: int32(in.RateDay), RateNight: int32(in.RateNight),
 		Ocr: in.OCR, OcrRateDay: int32(in.OCRRateDay), OcrRateNight: int32(in.OCRRateNight), Signals: in.Signals})
 	if err != nil {
@@ -253,10 +258,10 @@ func (s *Service) SetSettings(ctx context.Context, in Settings) (Settings, error
 				s.Log.WarnContext(ctx, "index: old model's collection not dropped", "model", old.EmbedModel, "err", err)
 			}
 		}
-		if row.EmbedModel != "" {
-			if err := s.queueEmbed(ctx, Later); err != nil {
-				return Settings{}, err
-			}
+	}
+	if row.EmbedModel != "" && (old.EmbedModel != row.EmbedModel || old.EmbedPages != row.EmbedPages) {
+		if err := s.queueEmbed(ctx, Later); err != nil {
+			return Settings{}, err
 		}
 	}
 	if old.Signals && !row.Signals {

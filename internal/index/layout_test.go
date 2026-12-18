@@ -22,6 +22,62 @@ import (
 // (docs/copilot-v2.md, "Meaning: one collection, a graph per scope" and
 // "The meaning cutoff").
 
+func TestMeaningPageLimit(t *testing.T) {
+	s := layoutService(t)
+	ctx := context.Background()
+	set, err := s.Settings(ctx)
+	if err != nil || set.EmbedPages != 200 {
+		t.Fatalf("default: %+v, %v", set, err)
+	}
+	set.EmbedModel = "standin-embed"
+	hash := sha256.Sum256([]byte("book"))
+	if err := s.q.AddIndexText(ctx, addText(hash[:])); err != nil {
+		t.Fatal(err)
+	}
+	var heads, bodies []string
+	for page := 1; page <= 1304; page++ {
+		heads = append(heads, "Page "+strconv.Itoa(page))
+		bodies = append(bodies, "garden committee meeting")
+	}
+	if err := s.q.AddIndexParts(ctx, store.AddIndexPartsParams{Hash: hash[:], Headings: heads, Bodies: bodies}); err != nil {
+		t.Fatal(err)
+	}
+	row, err := s.q.PutIndexDoc(ctx, putDoc(1, hash[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, limit := range []int{200, 1304, 1} {
+		set.EmbedPages = limit
+		if _, err := s.SetSettings(ctx, set); err != nil {
+			t.Fatal(err)
+		}
+		if limit == 1304 {
+			stale := setVec(row.ID, hash[:])
+			stale.Pages = 200
+			if err := s.q.SetIndexDocVectors(ctx, stale); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.runEmbed(ctx, nil); err != nil {
+			t.Fatal(err)
+		}
+		_, vec, err := s.meaning(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if limit == 200 {
+			t.Cleanup(func() { _ = vec.Drop(context.Background()) })
+		}
+		hits, err := vec.Scroll(ctx, vectors.Filter{Must: []any{vectors.Match("doc", row.ID)}}, 1400, false)
+		if err != nil || len(hits) != limit {
+			t.Fatalf("limit %d: %d points, %v", limit, len(hits), err)
+		}
+	}
+	if parts, err := s.q.IndexPartsOf(ctx, hash[:]); err != nil || len(parts) != 1304 {
+		t.Fatalf("word index: %d parts, %v", len(parts), err)
+	}
+}
+
 // TestSearchesPerScope: the filter becomes one search per scope, never
 // one naming two scopes, with the narrowing on each.
 func TestSearchesPerScope(t *testing.T) {

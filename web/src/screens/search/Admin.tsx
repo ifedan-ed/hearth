@@ -48,6 +48,8 @@ function Form({ data, reload }: { data: Status; reload: () => Promise<void> }) {
   const s = data.settings
   const [enabled, setEnabled] = useState(s.enabled)
   const [model, setModel] = useState(s.embedModel)
+  const [pages, setPages] = useState(String(s.embedPages ?? 200))
+  useEffect(() => setPages(String(s.embedPages ?? 200)), [s.embedPages])
   const [cut, setCut] = useState(String(s.minScore))
   const [day, setDay] = useState(String(s.rateDay))
   const [night, setNight] = useState(String(s.rateNight))
@@ -68,9 +70,10 @@ function Form({ data, reload }: { data: Status; reload: () => Promise<void> }) {
   }
   const save = useAction(async (e: FormEvent) => {
     e.preventDefault()
-    if (model && model !== s.embedModel && !(await ask(`Embed ${nf.format(data.partsToEmbed || data.parts)} parts with ${model}?`, 'Embed', false))) return
+    if (model && model !== s.embedModel && !(await ask(`Embed up to ${nf.format(data.parts)} parts with ${model}?`, 'Embed', false))) return
+    if (model && model === s.embedModel && Number(pages) !== s.embedPages && !(await ask(`Rebuild search by meaning for affected documents with ${model}?`, 'Rebuild', false))) return
     await api('PUT', '/admin/index', {
-      enabled, embedModel: model, minScore: model ? Number(cut) : 0, rateDay: Number(day), rateNight: Number(night),
+      enabled, embedModel: model, embedPages: Number(pages), minScore: model ? Number(cut) : 0, rateDay: Number(day), rateNight: Number(night),
       ocr, ocrRateDay: Number(ocrDay), ocrRateNight: Number(ocrNight), signals,
     })
     await reload()
@@ -82,7 +85,7 @@ function Form({ data, reload }: { data: Status; reload: () => Promise<void> }) {
     await reload()
     toast('Reading again')
   })
-  const changed = enabled !== s.enabled || model !== s.embedModel || (!!model && Number(cut) !== s.minScore) || Number(day) !== s.rateDay || Number(night) !== s.rateNight ||
+  const changed = enabled !== s.enabled || model !== s.embedModel || Number(pages) !== (s.embedPages ?? 200) || (!!model && Number(cut) !== s.minScore) || Number(day) !== s.rateDay || Number(night) !== s.rateNight ||
     ocr !== s.ocr || Number(ocrDay) !== s.ocrRateDay || Number(ocrNight) !== s.ocrRateNight || signals !== s.signals
   const models = data.models.includes(s.embedModel) || !s.embedModel ? data.models : [s.embedModel, ...data.models]
   return (
@@ -102,6 +105,13 @@ function Form({ data, reload }: { data: Status; reload: () => Promise<void> }) {
         </select>
       </label>
       {data.meaningError && <p className="error-text">{data.meaningError}</p>}
+      <label className="setting">
+        <span className="setting-label"><strong>Pages per PDF for search by meaning</strong></span>
+        <span className="ix-num">
+          <input type="number" inputMode="numeric" min={1} max={20000} required value={pages} onChange={(e) => setPages(e.target.value)} />
+        </span>
+      </label>
+      <p className="muted">Choose how many pages to search by meaning, starting at page 1 (maximum 20,000). This applies to Search and Copilot when a model is on. More pages may cost more. Word search covers all indexed pages.</p>
       {model && (
         <label className="setting">
           <span className="setting-label"><strong>Least similarity</strong></span>
