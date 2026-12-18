@@ -29,7 +29,8 @@ export function DocumentView({ name, download, onClose, onDetails, ...source }: 
         {(download || local) && <a className="btn" href={download || local} download={name}>Download</a>}
       </div>
       <div className="document-pages">
-        <Suspense fallback={<Loading />}><PdfView key={source.url} {...source} /></Suspense>
+        <Suspense fallback={<Loading />}><PdfView key={source.url} {...source}
+          failure={isOffice(name) ? 'Office preview unavailable. You can download the original document.' : undefined} /></Suspense>
       </div>
     </Dialog>
   )

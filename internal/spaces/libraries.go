@@ -627,6 +627,10 @@ func (s *Service) download(ctx context.Context, q *store.Queries, o opened, path
 		vn.Size, vn.MTime, vn.ETag = v.Size, v.MTime, "version-"+strconv.FormatInt(vid, 10)
 		return r, vn, nil
 	}
+	if o.lv < acl.Edit && o.lib.ContentApproval {
+		r, err := s.files.ReadSelected(ctx, o.fu, n)
+		return r, n, err
+	}
 	r, got, err := s.files.Read(ctx, o.fu, path, 0, -1)
 	if err == nil && (got.ID != n.ID || got.ETag != n.ETag) {
 		r.Close()
@@ -695,6 +699,11 @@ func (s *Service) Preview(ctx context.Context, actor Actor, spaceID, id int64, p
 	if err != nil {
 		return nil, "", "", err
 	}
+	return s.preview(ctx, q, o, path, w, h)
+}
+
+// preview applies the same version choice to library and published blocks.
+func (s *Service) preview(ctx context.Context, q *store.Queries, o opened, path string, w, h int) ([]byte, string, string, error) {
 	n, err := s.files.Stat(ctx, o.fu, path)
 	if err != nil {
 		return nil, "", "", err
@@ -703,7 +712,7 @@ func (s *Service) Preview(ctx context.Context, actor Actor, spaceID, id int64, p
 	if err != nil {
 		return nil, "", "", err
 	}
-	if vid != 0 {
+	if o.lv < acl.Edit && o.lib.ContentApproval {
 		return s.files.VersionPreview(ctx, o.fu, n, vid, w, h)
 	}
 	data, mime, tag, err := s.files.Preview(ctx, o.fu, path, w, h)

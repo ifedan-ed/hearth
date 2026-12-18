@@ -4,7 +4,7 @@
 // that the person cannot open in Files (a team member's private file) is
 // named as not shared with them.
 import { useEffect, useState } from 'react'
-import { useLinkedFile } from '../files/LinkedFile'
+import { useLinkedFile } from '../files/useLinkedFile'
 import { iconOf } from '../files/paths'
 import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'

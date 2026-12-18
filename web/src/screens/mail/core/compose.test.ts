@@ -92,7 +92,7 @@ describe('replies', () => {
     expect(d.html).toContain('Forwarded message')
   })
   it('keeps inline documents with content IDs when forwarding', () => {
-    const message = { ...original, attachments: [{ blobId: 'paper', name: 'report.pdf', type: 'application/pdf', size: 12, disposition: 'inline', cid: 'doc' }] }
+    const message = { ...original, attachments: [{ partId: '2', blobId: 'paper', name: 'report.pdf', type: 'application/pdf', size: 12, disposition: 'inline', cid: 'doc' }] }
     const d = replyDraft('forward', message, 'Body', me, ['me@x.org'])
     expect(d.attachments.map((a) => a.blobId)).toEqual(['paper'])
   })

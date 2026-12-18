@@ -53,9 +53,31 @@ func PreviewSize(n int) int {
 	return previewSizes[len(previewSizes)-1]
 }
 
-// VersionPreview renders the exact retained content selected by Spaces,
+// VersionPreview renders the exact content selected by Spaces,
 // never populating the current file's thumbnail cache with historical data.
 func (s *Service) VersionPreview(ctx context.Context, u User, n Node, vid int64, w, h int) ([]byte, string, string, error) {
+	if vid == 0 {
+		// Generate from a pinned snapshot, not the mutable storage path.
+		// Bound memory even for formats a previewer reads multiple times.
+		const limit = 16 << 20
+		if !s.HasPreview(n) || n.Size > limit || s.EndToEnd(ctx, u, n.Path) {
+			return nil, "", "", ErrNoPreview
+		}
+		r, err := s.ReadSelected(ctx, u, n)
+		if err != nil {
+			return nil, "", "", err
+		}
+		defer r.Close()
+		b, err := io.ReadAll(io.LimitReader(r, limit+1))
+		if err != nil || int64(len(b)) != n.Size {
+			return nil, "", "", ErrNoPreview
+		}
+		data, mime, err := s.previewer.Generate(ctx, n.Mime, snapshotSource(b), PreviewSize(w), PreviewSize(h))
+		if err != nil {
+			return nil, "", "", ErrNoPreview
+		}
+		return data, mime, n.ETag, nil
+	}
 	got, v, r, err := s.ReadVersion(ctx, u, n.Path, vid)
 	if err != nil {
 		return nil, "", "", err
@@ -71,6 +93,16 @@ func (s *Service) VersionPreview(ctx context.Context, u User, n Node, vid int64,
 		return nil, "", "", ErrNoPreview
 	}
 	return data, mime, "version-" + strconv.FormatInt(vid, 10), nil
+}
+
+// snapshotSource can be reopened without resolving a live name again.
+type snapshotSource []byte
+type snapshotReader struct{ *bytes.Reader }
+
+func (snapshotReader) Close() error  { return nil }
+func (b snapshotSource) Size() int64 { return int64(len(b)) }
+func (b snapshotSource) Open(context.Context) (io.ReadSeekCloser, error) {
+	return snapshotReader{bytes.NewReader(b)}, nil
 }
 
 // Preview gives a thumbnail of a file at most w by h (rounded up to the

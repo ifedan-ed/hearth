@@ -21,7 +21,7 @@ type Drawing = { done: boolean; cancel: () => void }
 // url: a PDF this origin serves; data: one already in memory (an
 // end-to-end file opened on the device, screens/elink), given to pdf.js
 // as a copy, since its worker takes the bytes it is handed.
-export default function PdfView({ url, data }: { url?: string; data?: Uint8Array }) {
+export default function PdfView({ url, data, failure }: { url?: string; data?: Uint8Array; failure?: string }) {
   const box = useRef<HTMLDivElement>(null)
   const [pages, setPages] = useState(0)
   const [failed, setFailed] = useState(false)
@@ -84,7 +84,7 @@ export default function PdfView({ url, data }: { url?: string; data?: Uint8Array
     }
   }, [pages])
 
-  if (failed) return <p>Cannot show this PDF</p>
+  if (failed) return <p role="status">{failure ?? 'Cannot show this PDF'}</p>
   if (!pages) return <Loading />
   return (
     <div ref={box} className="viewer-pdf" aria-label="PDF">

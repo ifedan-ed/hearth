@@ -16,7 +16,7 @@
 // they come back to the bottom or press "Jump to latest", shown while
 // new words arrive below; a question sent is gone to once.
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useLinkedFile } from '../files/LinkedFile'
+import { useLinkedFile } from '../files/useLinkedFile'
 import { Link } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { Markdown } from '../../ui/markdown'

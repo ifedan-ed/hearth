@@ -150,8 +150,8 @@ func cards(p *spaces.Publication, news []spaces.PubNews) []card {
 	return out
 }
 
-// docRows are a folder's items as rows: a folder opens its page, a file
-// downloads.
+// Published pages are script-free. PDFs open in the browser's reader;
+// the original download stays available independently.
 func docRows(p *spaces.Publication, f spaces.Folder) []row {
 	out := []row{}
 	for _, d := range f.Items {
@@ -160,6 +160,9 @@ func docRows(p *spaces.Publication, f spaces.Folder) []row {
 			x.Href, x.Icon = folderHref(p, f.Library.ID, d.Path), "folder"
 		} else {
 			x.Href, x.Size = fileHref(p, f.Library.ID, d.Path), fileSize(d.Size)
+			if d.Mime == "application/pdf" {
+				x.Download, x.Href, x.File = x.Href, x.Href+"?view=1", false
+			}
 		}
 		out = append(out, x)
 	}
@@ -211,13 +214,17 @@ func (s *Site) serveFiles(w http.ResponseWriter, r *http.Request) {
 	}
 	defer body.Close()
 	h := w.Header()
-	// Always a download, in a sandbox, never sniffed: a visitor's file is
-	// never a page of this server's origin.
+	// Only the explicitly requested PDF representation may open inline.
+	// The same publication and included-folder check precedes both actions.
+	disposition := "attachment"
+	if r.URL.Query().Get("view") == "1" && n.Mime == "application/pdf" {
+		disposition = "inline"
+	}
 	h.Set("Content-Type", "application/octet-stream")
 	if n.Mime != "" && !strings.Contains(n.Mime, "html") && !strings.Contains(n.Mime, "svg") && !strings.Contains(n.Mime, "xml") {
 		h.Set("Content-Type", n.Mime)
 	}
-	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": n.Name}))
+	h.Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": n.Name}))
 	h.Set("Content-Length", strconv.FormatInt(n.Size, 10))
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	h.Set("X-Content-Type-Options", "nosniff")
