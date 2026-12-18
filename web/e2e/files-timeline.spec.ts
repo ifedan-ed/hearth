@@ -5,7 +5,7 @@
 // confirmation (a passkey or the password); then a person's own Immich, connected in
 // Settings with its key to the stand-in Immich (scripts/standin-immich, a
 // made-up library), its photos picked in Notes and Talk, and Send to
-// Immich and Open in Immich on a picture in Files. At desktop and phone
+// Immich on a picture in Files and Photos. At desktop and phone
 // width and on an iPhone (WebKit), with screenshots of each screen.
 // Every picture is made up (scripts/photogen samples, the stand-in's
 // drawings).
@@ -152,7 +152,8 @@ test('Files timeline: the view, the scrubber, a video, Edit with Replace or a co
     return
   }
   const fileName = (await viewer.locator('.ph-viewer-title small').textContent())!
-  await viewer.getByRole('button', { name: 'Edit' }).click()
+  await viewer.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
   const ed = page.getByRole('dialog', { name: `Edit ${fileName}` })
   await expect(ed.locator('canvas.ed-canvas')).toBeVisible()
   await ed.getByRole('button', { name: 'Turn right' }).click()
@@ -417,23 +418,27 @@ test('Immich: connect in Settings, pick in Notes and Talk, send from Files', asy
   await shot(ada.page, info, 'fim-8-talk-sent')
   await ada.ctx.close()
 
-  // Files: Send to Immich on a picture, then Open in Immich finds it.
+  // Send the same picture from Files and Photos: only one asset.
   await page.goto('/files/all/Other')
   await chooseView(page, 'List')
   const row = page.getByRole('row', { name: /elsewhere\.jpg/ })
   await row.getByRole('button', { name: 'Actions for elsewhere.jpg' }).click()
   await expect(page.getByRole('menuitem', { name: 'Send to Immich' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Open in Immich' })).toHaveCount(0)
   await shot(page, info, 'fim-9-send-menu')
   await page.getByRole('menuitem', { name: 'Send to Immich' }).click()
   // One stand-in Immich serves the whole run: when another project's run
   // of this test sent the same picture first, Immich already has it.
   await expect(page.getByText(/(Sent to|Already in) Immich/)).toBeVisible()
-  await row.getByRole('button', { name: 'Actions for elsewhere.jpg' }).click()
-  const popup = page.waitForEvent('popup')
-  await page.getByRole('menuitem', { name: 'Open in Immich' }).click()
-  const opened = await popup
-  await expect.poll(() => opened.url()).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/photos\/[0-9a-f-]{36}$/)
-  await opened.close()
+  await chooseView(page, 'Timeline')
+  await page.locator('.ph-open').first().click()
+  const photo = page.getByRole('dialog', { name: 'Photo', exact: true })
+  await expect(photo.locator('.ph-viewer-title small')).toHaveText('elsewhere.jpg')
+  await photo.getByRole('button', { name: 'More', exact: true }).click()
+  await expect(page.getByRole('menuitem', { name: 'Open in Immich' })).toHaveCount(0)
+  await page.getByRole('menuitem', { name: 'Send to Immich' }).click()
+  await expect(page.getByText('Already in Immich', { exact: true })).toBeVisible()
+  await photo.getByRole('button', { name: 'Back', exact: true }).click()
 
   // Disconnect: the pickers no longer offer Immich.
   await gotoSettings(page, 'Immich')

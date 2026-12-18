@@ -1,7 +1,7 @@
 // Immich: a person's own Immich, connected in Settings with their own API
 // key (internal/immichlive). No screen of its own: its photos are offered
 // in the attach and insert pickers (Talk, Mail, Notes, Spaces), and Files
-// offers Send to Immich and Open in Immich on a picture. Nothing is
+// offers Send to Immich on a picture. Nothing is
 // mirrored or indexed.
 import { lazyNamed, type HearthModule } from '../shell/modules'
 

@@ -612,9 +612,8 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     // Not in end-to-end folders: the server cannot read them.
     { label: 'Add to Library', icon: 'book', hidden: !it.isDir || !!it.crypt, run: () => navigate('/reader/' + it.id) },
     // A person's own Immich (Settings, Immich): a picture or video sent
-    // there as a new asset, or opened where Immich already has it.
+    // there as a new asset.
     { label: 'Send to Immich', icon: 'upload', hidden: !immich || it.isDir || !isMedia(it.mime), run: () => void sendToImmich(it) },
-    { label: 'Open in Immich', icon: 'openInNew', hidden: !immich || it.isDir || !isMedia(it.mime), run: () => void openInImmich(it) },
     // A file's own chat, when a module gives the file one (Talk).
     { label: 'Chat', icon: 'chat', hidden: !paneSections(registry, it).some((d) => d.id === 'chat'), run: () => { setDetailsAt('chat'); setDetails(it) } },
     'sep',
@@ -633,21 +632,9 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   const sendToImmich = async (it: Item) => {
     try {
       const r = await immichApi.send(it.id)
-      toast(r.already ? 'Already in Immich' : 'Sent to Immich', { label: 'Open', run: () => void window.open(r.url, '_blank', 'noopener') })
+      toast(r.already ? 'Already in Immich' : 'Sent to Immich')
     } catch (e) {
       toast(e instanceof ApiError ? e.message : 'Not sent')
-    }
-  }
-  const openInImmich = async (it: Item) => {
-    // Opened at once (a window opened after the answer is blocked as a
-    // pop-up), then sent where Immich has the picture.
-    const w = window.open('', '_blank')
-    try {
-      const r = await immichApi.find(it.id)
-      if (w) w.location.href = r.url
-    } catch (e) {
-      w?.close()
-      toast(e instanceof ApiError ? e.message : 'Not in Immich', { label: 'Send', run: () => void sendToImmich(it) })
     }
   }
 

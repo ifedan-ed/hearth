@@ -68,7 +68,7 @@ Select a photo to open it.
 
 ## Editing a picture
 
-1. Open the picture and select Edit.
+1. Open the picture and select Edit in the toolbar or under More.
 2. Crop, turn and straighten it under Crop, and change light and colour
    under Adjust or Filters. For an exact size, enter Width and Height
    in pixels under Crop (for example 600 × 800) and select Apply size.
@@ -158,8 +158,7 @@ them, the buttons do not appear and Settings, Immich says what is missing.
 ### Sending a picture to Immich
 
 In Files, open a picture's or video's actions and select Send to
-Immich. If Immich already has it, nothing is uploaded again. Open in
-Immich opens it in Immich, in a new tab. Both are also under More in the
-timeline's viewer.
+Immich. In Photos, open the picture and select More, Send to Immich.
+If Immich already has it, it keeps just one copy.
 
 > Note: Phone backup stays with Immich's own app.

@@ -7,8 +7,7 @@
 // panel says when (with the zone it was taken in), where the file is,
 // and what took it. Edit opens Files' picture editor over it (crop,
 // turn, straighten, light and colour), which saves by Replace or as a
-// copy; with Immich connected, the picture can be sent there or opened
-// there.
+// copy; with Immich connected, the picture can be sent there.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { ApiError } from '../../../api/client'
 import { Icon } from '../../../ui/icons'
@@ -37,7 +36,7 @@ const Editor = lazy(() => import('../../files/image/Editor'))
 
 // Pictures the editor saves in their own format or as a copy (not
 // videos, not RAW).
-const editable = (mime: string) => /^image\/(jpeg|png|webp|avif|heic|heif|tiff)$/.test(mime)
+const editable = (mime: string) => /^image\/(jpeg|png|webp|avif|heic|heif|tiff|bmp|x-ms-bmp)$/i.test(mime)
 
 const showable = (mime: string) => /^image\/(jpeg|png|gif|webp|avif|bmp)$/.test(mime) || (mime === 'image/heic' && /Safari/.test(navigator.userAgent) && !/Chrome|Android/.test(navigator.userAgent))
 
@@ -187,21 +186,23 @@ export function Viewer({ lib, index, onIndex, onClose, onChanged }: Props) {
   const edit = async () => {
     if (!details) return
     try {
-      setEditing(await filesApi.stat(details.path))
+      const file = await filesApi.byId(details.id)
+      if (file.crypt) {
+        toast('Cannot edit this photo. Reopen it and try again.')
+        return
+      }
+      setEditing(file)
     } catch (e) {
       toast(e instanceof ApiError ? e.message : 'Cannot open the editor')
     }
   }
-  const toImmich = async (open: boolean) => {
+  const toImmich = async () => {
     if (!details) return
-    const w = open ? window.open('', '_blank') : null
     try {
-      const r = open ? await immichApi.find(details.id) : await immichApi.send(details.id)
-      if (w) w.location.href = r.url
-      else toast(r.already ? 'Already in Immich' : 'Sent to Immich', { label: 'Open', run: () => void window.open(r.url, '_blank', 'noopener') })
+      const r = await immichApi.send(details.id)
+      toast(r.already ? 'Already in Immich' : 'Sent to Immich')
     } catch (e) {
-      w?.close()
-      toast(e instanceof ApiError ? e.message : 'That did not work')
+      toast(e instanceof ApiError ? e.message : 'Not sent to Immich')
     }
   }
   const immich = !!currentBoot()?.immich
@@ -209,6 +210,7 @@ export function Viewer({ lib, index, onIndex, onClose, onChanged }: Props) {
   const fav = item ? (item.flags & F.favourite) !== 0 : false
   const video = item ? (item.flags & F.video) !== 0 : false
   const d = details
+  const canEdit = !!d && !video && editable(d.mime) && !!currentBoot()?.pictures
   // On a phone the bar holds the date and five buttons; Download goes to More.
   const phone = usePhone()
   const transform = `translate(${pan.x + drag.x}px, ${pan.y + drag.y}px) scale(${zoom})`
@@ -222,7 +224,7 @@ export function Viewer({ lib, index, onIndex, onClose, onChanged }: Props) {
         <div className="ph-viewer-actions">
           <IconButton icon={fav ? 'starFilled' : 'star'} label={fav ? 'Remove from favourites' : 'Add to favourites'}
             onClick={() => act(fav ? 'unfavourite' : 'favourite', fav ? 'Removed from favourites' : 'Added to favourites')} />
-          {d?.editable && !video && editable(d.mime) && currentBoot()?.pictures && <IconButton icon="tune" label="Edit" onClick={() => void edit()} />}
+          {canEdit && <IconButton icon="editImage" label="Edit" onClick={() => void edit()} />}
           <IconButton icon="info" label="Details" aria-pressed={info} onClick={toggleInfo} />
           {d && !phone && <IconButton icon="download" label="Download" onClick={() => download(urls.content(d.path, true))} />}
           {d?.editable && <IconButton icon="trash" label="Delete" onClick={() => act('delete', 'Moved to the trash')} />}
@@ -284,9 +286,9 @@ export function Viewer({ lib, index, onIndex, onClose, onChanged }: Props) {
         (item.flags & F.hidden)
           ? { label: 'Unhide', icon: 'eye', run: () => void mark('unhide', 'No longer hidden', 'hide') }
           : { label: 'Hide', icon: 'hidden', run: () => void mark('hide', 'Hidden', 'unhide') },
+        { label: 'Edit', icon: 'editImage', hidden: !canEdit, run: () => void edit() },
         { label: 'Download', icon: 'download', hidden: !phone || !d, run: () => d && download(urls.content(d.path, true)) },
-        { label: 'Send to Immich', icon: 'upload', hidden: !immich, run: () => void toImmich(false) },
-        { label: 'Open in Immich', icon: 'openInNew', hidden: !immich, run: () => void toImmich(true) },
+        { label: 'Send to Immich', icon: 'upload', hidden: !immich, run: () => void toImmich() },
       ]} />}
       {editing && (
         <Suspense fallback={null}>
