@@ -384,7 +384,7 @@ func (s *Server) registerOffice() {
 			if s.office == nil {
 				return nil, office.ErrOff
 			}
-			r, err := s.office.ConvertSource(ctx, in.Key, clientOf(ctx).IP)
+			r, err := s.office.ConvertSource(ctx, in.Key, clientOf(ctx).IP, s.librarySource)
 			if err != nil {
 				return nil, err
 			}

@@ -3,12 +3,38 @@
 // content approval hiding a member's file from a reader until the owner
 // approves it, and a hold refusing deletion.
 import { expect, test, type Page } from '@playwright/test'
+import { makePdf } from './pdfgen'
 import { api, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 async function open(page: Page, url: string) {
   await page.goto(url)
   await expect(page.getByRole('grid', { name: 'Files' }).or(page.getByText('No files'))).toBeVisible()
 }
+
+test('a library PDF opens in place and keeps Details and Download separate', async ({ page, baseURL }, info) => {
+  const owner = unique(info, 'view')
+  await makeUser(baseURL!, owner)
+  const o = await api(baseURL!, owner, password)
+  const team = await o.call('POST', '/teams', { name: unique(info, 'Read ') })
+  const space = await o.call('GET', `/space-of-team/${team.team.id}`)
+  const lib = (await o.call('GET', `/spaces/${space.id}/contents`)).libraries[0].id
+  await o.dispose()
+  await signIn(page, owner, password)
+  await signedIn(page)
+  await open(page, `/spaces/${space.slug}/libraries/${lib}`)
+  const name = 'R&D + 50%.PDF'
+  const buffer = makePdf(['First', 'Second'].map((line) => ({ w: 360, h: 420, lines: [line] })))
+  await page.getByLabel('Files to upload').setInputFiles({ name, mimeType: 'application/pdf', buffer })
+  await page.getByRole('grid', { name: 'Files' }).getByRole('button', { name }).click()
+  const dialog = page.getByRole('dialog', { name })
+  const second = dialog.locator('canvas[data-page="2"]')
+  await second.scrollIntoViewIfNeeded()
+  await expect(second).not.toHaveAttribute('width', '612')
+  await expect(dialog.getByRole('link', { name: 'Download' })).toHaveAttribute('href', /download=1/)
+  await dialog.getByRole('button', { name: 'Details' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Check out', exact: true })).toBeVisible()
+})
 
 test('a space library: columns, views, check-out, versions, approval, holds', async ({ page, browser, baseURL }, info) => {
   test.setTimeout(120_000)

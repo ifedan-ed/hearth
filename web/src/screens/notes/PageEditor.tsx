@@ -17,6 +17,7 @@ import { ApiError } from '../../api/client'
 import { on } from '../../lib/events'
 import { openMailto } from '../../lib/mailtoLinks'
 import { Link, navigate } from '../../lib/router'
+import { useLinkedFile } from '../files/LinkedFile'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { NavToggle } from '../../ui/layout'
 import { Icon, type IconName } from '../../ui/icons'
@@ -128,6 +129,7 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
     setStatusState(s)
   }, [])
   const [linkOpen, setLinkOpen] = useState(false)
+  const linked = useLinkedFile()
   const [sketchNew, setSketchNew] = useState(false)
   const [immich, setImmich] = useState(false)
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -153,7 +155,14 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
       handleClick: (_view, _pos, e) => {
         const a = (e.target as HTMLElement).closest('a')
         const href = a?.getAttribute('href') ?? ''
-        if (!a || a.classList.contains('note-attachment')) return false
+        if (!a) return false
+        if (a.classList.contains('note-attachment')) {
+          const path = new URL(a.href).searchParams.get('path')
+          if (!path) return false
+          e.preventDefault()
+          void linked.open(path)
+          return true
+        }
         if (href.startsWith('note:')) {
           e.preventDefault()
           navigate('/notes/p/' + href.slice(5))
@@ -305,6 +314,7 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
         </div>
       </div>
       {immich && <Suspense fallback={null}><ImmichPicker action="Insert" onClose={() => setImmich(false)} onPick={(files) => { setImmich(false); addPictures(files) }} /></Suspense>}
+      {linked.viewer}
       {linkOpen && editor && <LinkDialog editor={editor} self={page.id} onClose={() => setLinkOpen(false)} />}
       {sketchNew && editor && (
         <SketchEditor create={async (png) => {

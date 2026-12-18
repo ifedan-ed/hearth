@@ -4,8 +4,8 @@
 // that the person cannot open in Files (a team member's private file) is
 // named as not shared with them.
 import { useEffect, useState } from 'react'
-import { currentBoot } from '../../lib/boot'
-import { navigate } from '../../lib/router'
+import { useLinkedFile } from '../files/LinkedFile'
+import { iconOf } from '../files/paths'
 import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
 import { Markdown } from '../../ui/markdown'
@@ -150,11 +150,7 @@ function Notes({ rec, canEdit, onChanged }: { rec: RecordFull; canEdit: boolean;
 function Files({ rec, canEdit, onChanged }: { rec: RecordFull; lib: number; canEdit: boolean; onChanged: () => void }) {
   const [picking, setPicking] = useState(false)
   const [error, setError] = useState<unknown>(null)
-  const pdfOn = !!currentBoot()?.pdf
-  const openFile = (fileId: number, path: string, mime: string) => {
-    if (pdfOn && (mime === 'application/pdf' || /\.pdf$/i.test(path))) navigate('/pdf/' + fileId)
-    else navigate('/files' + path.replace(/\/[^/]*$/, '') + '?open=' + encodeURIComponent(path.split('/').pop() ?? ''))
-  }
+  const linked = useLinkedFile()
   const unlink = async (id: number) => {
     await rapi.unlinkFile(id)
     toast('File unlinked; it stays in Files')
@@ -162,14 +158,15 @@ function Files({ rec, canEdit, onChanged }: { rec: RecordFull; lib: number; canE
   }
   return (
     <div className="ref-files">
+      {linked.viewer}
       <ErrorText error={error} />
       {rec.files.length === 0 && <p className="muted">No files</p>}
       <ul className="ref-file-list">
         {rec.files.map((f) => (
           <li key={f.id}>
             {f.visible ? (
-              <button type="button" className="ref-file" onClick={() => openFile(f.fileId, f.path ?? '', f.mime ?? '')}>
-                <Icon name="pdf" size={20} /><span>{f.name}</span>
+              <button type="button" className="ref-file" onClick={() => void linked.open(f.fileId)}>
+                <Icon name={iconOf(f.mime ?? '')} size={20} /><span>{f.name}</span>
               </button>
             ) : (
               <span className="ref-file dim"><Icon name="lock" size={20} /><span>A file not shared with you</span></span>

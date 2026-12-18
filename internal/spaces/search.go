@@ -2,6 +2,7 @@ package spaces
 
 import (
 	"context"
+	"net/url"
 	"strings"
 
 	"hearth/internal/acl"
@@ -115,11 +116,11 @@ func (s *Service) Search(ctx context.Context, actor Actor, spaceID int64, text s
 			if i := strings.LastIndexByte(r.Path, '/'); i >= 0 {
 				dir = r.Path[:i]
 			}
-			link := base + "/libraries/" + itoa(lib.ID) + "?path=/" + dir
+			link := base + "/libraries/" + itoa(lib.ID) + "?path=" + url.QueryEscape("/"+dir)
 			if !r.IsDir {
-				link += "&file=" + r.Name
+				link += "&file=" + url.QueryEscape(r.Name)
 			} else {
-				link = base + "/libraries/" + itoa(lib.ID) + "?path=/" + r.Path
+				link = base + "/libraries/" + itoa(lib.ID) + "?path=" + url.QueryEscape("/"+r.Path)
 			}
 			out = append(out, SpaceHit{Kind: "file", Title: r.Name, Where: lib.Title, Link: link})
 		}

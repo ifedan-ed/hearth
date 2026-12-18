@@ -16,6 +16,7 @@
 // they come back to the bottom or press "Jump to latest", shown while
 // new words arrive below; a question sent is gone to once.
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useLinkedFile } from '../files/LinkedFile'
 import { Link } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { Markdown } from '../../ui/markdown'
@@ -305,15 +306,17 @@ function Question({ turn, actions }: { turn: Turn; actions?: TurnActions }) {
  * picture viewer (a link for the keyboard; the viewer has the picture's own
  * address), documents by name. */
 function Attached({ files }: { files: ChatAttachment[] }) {
+  const linked = useLinkedFile()
   return (
     <ul className="cp-attached" aria-label="Attachments">
+      {linked.viewer}
       {files.map((f) => (
         <li key={f.id} className={`cp-file cp-file-${f.kind}`} title={f.name}>
           {f.kind === 'picture'
             ? <a href="" onClick={(e) => { e.preventDefault(); import('./views/Lightbox').then((m) => m.showAttached(f)) }}>
                 <img src={capi.preview(f.id, 256)} alt={f.name} loading="lazy" decoding="async" width={88} height={88} />
               </a>
-            : <><Icon name="file" size={18} /><span className="cp-file-name">{f.name}</span></>}
+            : <><Icon name="file" size={18} /><button type="button" className="cp-file-name" onClick={() => void linked.open(f.file)}>{f.name}</button></>}
         </li>
       ))}
     </ul>

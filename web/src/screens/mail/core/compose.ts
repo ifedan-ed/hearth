@@ -200,7 +200,7 @@ export function replyDraft(kind: ReplyKind, original: Email, quote: string, iden
     ]
     draft.html = answerHtml(`<p>${header.map(escapeHtml).join('<br>')}</p>${quote}`, signature)
     draft.attachments = (original.attachments ?? [])
-      .filter((p) => p.blobId && p.disposition !== 'inline')
+      .filter((p) => p.blobId && !(p.disposition === 'inline' && /^image\//i.test(p.type)))
       .map((p, i) => ({ key: `fwd-${i}`, name: p.name ?? 'attachment', type: p.type, size: p.size, blobId: p.blobId!, acct: original.acct, mode: 'attach', state: 'ready' }))
   } else {
     draft.subject = `Re: ${subject}`

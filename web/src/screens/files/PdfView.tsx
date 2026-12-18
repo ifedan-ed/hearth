@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import { drawScale } from '../../lib/pdfpixels'
 import { dataOptions, keptWorker, pdfjs } from '../../lib/pdfjs'
 import { Loading } from '../../ui/ui'
+import './document.css'
 
 // NEAR is how far beyond the screen a page is drawn; FAR how far away a
 // drawn page is let go (the band between keeps a page that just left from

@@ -1,0 +1,5 @@
+.document-actions { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 8px; }
+.document-pages { height: calc(100 * var(--dvh) - 190px); background: var(--surface-2); }
+.viewer-pdf { width: 100%; height: 100%; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px; }
+.viewer-pdf canvas { background: var(--paper); box-shadow: var(--shadow-8); max-width: 100%; height: auto !important; flex: none; }
+.public-pdf { width: 100%; height: calc(60 * var(--dvh)); max-height: 100%; }
