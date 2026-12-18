@@ -222,7 +222,12 @@ function SectionPicker({ room, onClose, onPick }: { room: Room; onClose: () => v
   // The document is shared with the chat's members, as Share from Files
   // does, so the link opens for them.
   const choose = async (c: Card) => {
-    await shareWithMembers(room.id, doc!.path)
+    try {
+      await shareWithMembers(room.id, doc!)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not share the document')
+      return
+    }
     await onPick(c)
   }
   if (!doc) {

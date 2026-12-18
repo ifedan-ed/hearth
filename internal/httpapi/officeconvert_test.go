@@ -43,6 +43,8 @@ type convertEngine struct {
 	// fetched is the source each job read from Hearth (its status when
 	// the read was refused).
 	fetched map[string]string
+	// Run after dispatch, before the engine asks Hearth for the bytes.
+	beforeFetch func() resp
 	// errCode, when set, is the engine error every conversion ends in.
 	errCode int
 }
@@ -97,8 +99,14 @@ func (ce *convertEngine) convert(t *testing.T, w http.ResponseWriter, r *http.Re
 	ce.mu.Lock()
 	ce.polls[key]++
 	n := ce.polls[key]
+	before := ce.beforeFetch
 	ce.mu.Unlock()
 	if n == 1 {
+		if before != nil {
+			if change := before(); change.status != 200 {
+				t.Errorf("change before conversion: %d %s", change.status, change.raw)
+			}
+		}
 		res, err := http.Get(body["url"].(string))
 		got := ""
 		if err == nil {
@@ -207,6 +215,35 @@ func TestSpaceOfficeReader(t *testing.T) {
 	}
 	if items := list(must(t, w.owner.do("GET", base+"?path=/", nil), 200), "items"); len(items) != 1 {
 		t.Fatalf("view created a file: %v", items)
+	}
+	// A dispatched conversion must neither switch to a new approval nor
+	// retain access after the reader loses their library grant.
+	for _, change := range []func() resp{
+		func() resp {
+			return w.owner.do("POST", base+"/approve", map[string]any{"path": "/policy.docx", "on": true})
+		},
+		func() resp {
+			return w.owner.do("PUT", w.base+"/permissions", map[string]any{
+				"object": map[string]any{"kind": "library", "id": lib.body["id"]},
+				"grants": []any{map[string]any{"kind": "user", "id": w.ownerID, "level": "full"}},
+			})
+		},
+	} {
+		ce.mu.Lock()
+		ce.beforeFetch = change
+		ce.mu.Unlock()
+		must(t, w.visitor.do("GET", view, nil), 502)
+		ce.mu.Lock()
+		if len(ce.fetched) != 1 {
+			t.Errorf("expected a refused fetch, got %d fetches", len(ce.fetched))
+		}
+		for key, got := range ce.fetched {
+			if got != "404" {
+				t.Errorf("stale conversion fetched %q, want 404", got)
+			}
+			delete(ce.fetched, key)
+		}
+		ce.mu.Unlock()
 	}
 }
 

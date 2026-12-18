@@ -113,8 +113,8 @@ In a library you can:
 
 - click a PDF to read it in Hearth. With Office conversion available,
   Word documents, spreadsheets and presentations also open for reading.
-  Viewing creates no extra file. Choose **Details** for properties,
-  approval and versions, or **Download** to save the original;
+  Viewing creates no extra file. Choose Details for properties,
+  approval and versions, or Download to save the original;
 - upload files (drag them onto the list, or use the upload button) and
   make folders with New folder;
 - add columns with Add column, and fill them in a file's Properties;

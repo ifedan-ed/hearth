@@ -79,6 +79,32 @@ test('talk: the + menu, files and documents in the chat, the details\' media', a
   for (const p of [ada, ben]) await p.ctx.close()
 })
 
+test('talk: a refused share sends no card and an existing grant can be reused', async ({ browser, baseURL }, info) => {
+  const { a, ada, ben } = await pair(browser, baseURL!, info, 'tgrant')
+  try {
+    await uploadFile(baseURL!, a, '/Review.txt', Buffer.from('review'))
+    const share = async () => {
+      await plus(ada.page, 'Share from Files')
+      const pick = ada.page.getByRole('dialog', { name: 'Share from Files' })
+      await pick.getByRole('option', { name: /Review\.txt/ }).click()
+      await pick.getByRole('button', { name: 'Share' }).click()
+    }
+    await ada.page.route('**/api/v1/shares', route => route.fulfill({
+      status: 403, json: { code: 'no_share_permission', message: 'You may not share this' },
+    }), { times: 1 })
+    await share()
+    await expect(ada.page.getByText(/Message not sent\. Could not share with everyone/)).toBeVisible()
+    await expect(ada.page.locator('.talk-card').filter({ hasText: 'Review.txt' })).toHaveCount(0)
+    const cards = ben.page.locator('.talk-card').filter({ hasText: 'Review.txt' })
+    await share()
+    await expect(cards).toHaveCount(1)
+    await share()
+    await expect(cards).toHaveCount(2)
+  } finally {
+    await Promise.all([ada.ctx.close(), ben.ctx.close()])
+  }
+})
+
 test('talk: retry a file without typing a caption', async ({ browser, baseURL }, info) => {
   const { ada, ben } = await pair(browser, baseURL!, info, 'rf')
   try {

@@ -286,7 +286,9 @@ Select Add (the plus) in the composer:
   a larger file is put in your Talk folder in Files and shared with the
   chat.
 - Share from Files: shares one of your files with the chat's members,
-  shown as a card.
+  shown as a card. If sharing fails for anyone, Talk does not send the
+  card. People already granted access keep it. Check the file's sharing
+  settings in Files before retrying.
 - New document, New spreadsheet, New presentation, New text document or
   New whiteboard: asks for a name, then makes the file in Files under
   Talk, in a folder named after the chat, shares it with everyone in the
