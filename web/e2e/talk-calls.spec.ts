@@ -126,6 +126,7 @@ test('calls: a video call, encrypted end to end, both ways', async ({ baseURL },
   await expect.poll(async () => (await framesOf(ben.page, String(ada0.id))).frames, { timeout: 20_000 }).toBeGreaterThan(5)
   await expect.poll(async () => (await framesOf(ada.page, String(ben0.id))).frames, { timeout: 20_000 }).toBeGreaterThan(5)
   expect((await framesOf(ben.page, String(ada0.id))).width).toBeGreaterThan(0)
+  await expect(benCall.locator(`.call-tile[data-identity="${ada0.id}"] video`)).toHaveCSS('object-fit', 'contain')
   await expect.poll(() => soundLevel(ben.page), { timeout: 15_000 }).toBeGreaterThan(0.01)
   await expect.poll(() => soundLevel(ada.page), { timeout: 15_000 }).toBeGreaterThan(0.01)
   await shot(ada.page, info, 'c1-call')
@@ -415,19 +416,34 @@ test('calls: answering on a second device moves the call there', async ({ baseUR
   await ada.page.getByRole('button', { name: 'Call', exact: true }).click()
   const rings = bens.map((b) => b.page.getByRole('alertdialog', { name: `Call from ${adaName}` }))
   for (const r of rings) await expect(r).toBeVisible({ timeout: 20_000 })
-  // Both answered, one right after the other: the second ring is still up,
-  // as it stops only once LiveKit reports the first device in.
+  // Both answer while still ringing. Hold each join until we can prove
+  // the first device connected before the second takes over.
+  const joins = bens.map(({ page }) => page.waitForRequest(/\/calls\/\d+\/join$/))
+  const gates = bens.map(() => {
+    let release!: () => void
+    const ready = new Promise<void>((resolve) => { release = resolve })
+    return { ready, release }
+  })
+  for (const [i, b] of bens.entries()) {
+    await b.page.route(/\/calls\/\d+\/join$/, async (route) => {
+      await gates[i].ready
+      await route.continue()
+    }, { times: 1 })
+  }
   for (const r of rings) await r.getByRole('button', { name: 'Answer' }).click({ timeout: 5_000 })
+  await Promise.all(joins)
+  gates[0].release()
   const adaCall = ada.page.getByRole('dialog', { name: `Call: ${benName}` })
   await expect(adaCall.getByLabel('Encrypted end to end')).toBeVisible({ timeout: 20_000 })
+  await expect(adaCall.locator('.call-tile[data-identity]')).toHaveCount(2, { timeout: 20_000 })
+  gates[1].release()
 
   // One of Ben's devices is put out and closes its call; the other stays
   // in it. The call is not over: Ada is still in it with Ben, well past
   // the time a hang-up would take to end it.
   const benCall = (p: Page) => p.locator('[aria-label^="Call: "]')
-  await expect.poll(async () => (await Promise.all(bens.map((b) => benCall(b.page).count()))).join(','), { timeout: 20_000 })
-    .toMatch(/^(1,0|0,1)$/)
-  const kept = (await benCall(bens[0].page).count()) ? bens[0] : bens[1]
+  await expect(benCall(bens[0].page)).toHaveCount(0, { timeout: 20_000 })
+  const kept = bens[1]
   await expect(kept.page.getByRole('dialog', { name: `Call: ${adaName}` }).getByLabel('Encrypted end to end')).toBeVisible({ timeout: 20_000 })
   await ada.page.waitForTimeout(6_000)
   await expect(adaCall.getByRole('button', { name: 'Leave' })).toBeVisible()

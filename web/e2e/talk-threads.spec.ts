@@ -47,7 +47,7 @@ async function action(page: Page, info: TestInfo, text: string, name: string) {
   const msg = page.locator('.talk-messages .talk-msg').filter({ hasText: text })
   if (isPhone(info)) await msg.locator('.talk-bubble').click({ position: { x: 12, y: 10 } })
   else await msg.locator('.talk-bubble').hover()
-  await msg.getByRole('button', { name }).click()
+  await msg.getByRole('button', { name, exact: true }).click()
 }
 
 async function pair(browser: Browser, baseURL: string, info: TestInfo, tag: string) {
@@ -64,6 +64,47 @@ async function pair(browser: Browser, baseURL: string, info: TestInfo, tag: stri
   await startWith(ada.page, b, benName)
   return { ada, ben, adaName, benName }
 }
+
+test('talk: retry keeps the quote and a refused outbox reply in its thread', async ({ browser, baseURL }, info) => {
+  test.setTimeout(150_000)
+  const { ada, ben, adaName } = await pair(browser, baseURL!, info, 'rt')
+  try {
+    await send(ada.page, 'What time?', info)
+    await ben.page.getByRole('listitem').filter({ hasText: adaName }).click()
+    await action(ben.page, info, 'What time?', 'Reply')
+    const messages = /\/talk\/rooms\/\d+\/messages$/
+    let attempts = 0
+    await ben.page.route(messages, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      attempts++
+      if (attempts === 3) return route.abort()
+      if (attempts === 1 || attempts === 4) return route.fulfill({ status: 403, json: { message: 'Refused' } })
+      await route.continue()
+    })
+    await send(ben.page, 'At noon', info)
+    const mine = ben.page.locator('.talk-msg.mine').filter({ hasText: 'At noon' })
+    await mine.getByRole('button', { name: 'Retry' }).click()
+    await expect(ada.page.locator('.talk-msg').filter({ hasText: 'At noon' }).locator('.talk-quote')).toContainText('What time?')
+    await expect(mine).toHaveCount(1)
+    await expect(mine).not.toHaveClass(/pending/)
+
+    await action(ben.page, info, 'At noon', 'Reply in thread')
+    const panel = ben.page.getByRole('complementary', { name: 'Thread' })
+    const lost = ben.page.waitForEvent('requestfailed', r => r.method() === 'POST' && messages.test(r.url()))
+    await send(panel, 'Bring lunch', info)
+    await lost
+    await ben.page.evaluate(() => window.dispatchEvent(new Event('online')))
+    const reply = panel.locator('.talk-msg.mine').filter({ hasText: 'Bring lunch' })
+    await reply.getByRole('button', { name: 'Retry' }).click()
+    await expect(reply).not.toHaveClass(/pending/)
+    await expect(reply).toHaveCount(1)
+    await action(ada.page, info, 'At noon', 'Reply in thread')
+    await expect(ada.page.getByRole('complementary', { name: 'Thread' }).locator('.talk-msg').filter({ hasText: 'Bring lunch' })).toHaveCount(1)
+    expect(attempts).toBe(5)
+  } finally {
+    await Promise.all([ada.ctx.close(), ben.ctx.close()])
+  }
+})
 
 test('talk: threads, the Threads view and Create a thread', async ({ browser, baseURL }, info) => {
   test.setTimeout(180_000)

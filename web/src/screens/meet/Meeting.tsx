@@ -63,6 +63,8 @@ export default function Meeting({ token }: { token: string }) {
   // knocking: waiting in the lobby (the round started by Join); refused:
   // turned away.
   const [knocking, setKnocking] = useState(false)
+  const [joining, setJoining] = useState<boolean | null>(null)
+  const [joinError, setJoinError] = useState<unknown>(null)
   const [refused, setRefused] = useState(false)
   const knock = useRef(0)
   const base = `/talk/meet/${encodeURIComponent(token)}`
@@ -101,9 +103,8 @@ export default function Meeting({ token }: { token: string }) {
   // waiting), then joins it by the meeting's Way: the server starts it or
   // hands the one going on, with no frame encryption (meetings.go). Cancel
   // ends the round (knock moves on).
-  const join = async (video: boolean) => {
+  const enter = async (video: boolean, round: number) => {
     if (!view) return
-    const round = ++knock.current
     setRefused(false)
     let first: Joining | null = null
     while (!first) {
@@ -119,13 +120,14 @@ export default function Meeting({ token }: { token: string }) {
         }
         setKnocking(false)
         if (e instanceof ApiError && e.code === 'talk_meeting_turned_away') setRefused(true)
-        else setError(e)
+        else setJoinError(e)
         return
       }
     }
     if (knock.current !== round) return
     setKnocking(false)
     const live = await import('../talk/call/live')
+    if (knock.current !== round) return
     if (!watching) {
       watching = true
       live.subscribe(() => {
@@ -150,6 +152,20 @@ export default function Meeting({ token }: { token: string }) {
         method: 'POST', credentials: 'same-origin', keepalive: page, headers: { 'X-CSRF-Token': csrfToken(), ...headers() },
       }).then(() => load(), () => {}),
     })
+  }
+
+  const join = async (video: boolean) => {
+    if (joining !== null) return
+    const round = ++knock.current
+    setJoinError(null)
+    setJoining(video)
+    try {
+      await enter(video, round)
+    } catch (e) {
+      if (knock.current === round) setJoinError(e)
+    } finally {
+      if (knock.current === round) setJoining(null)
+    }
   }
 
   // A reload during the call comes back into it (call/resume.ts):
@@ -185,10 +201,10 @@ export default function Meeting({ token }: { token: string }) {
         ) : knocking ? (
           <div className="meet-form">
             <p className="meet-waiting" role="status"><span className="meet-spinner" aria-hidden="true" />Waiting for someone to let you in</p>
-            <Button onClick={() => (knock.current++, setKnocking(false))}>Cancel</Button>
+            <Button onClick={() => { knock.current++; setKnocking(false); setJoining(null) }}>Cancel</Button>
           </div>
         ) : (
-          <JoinAs view={view} join={join} />
+          <JoinAs view={view} join={join} joining={joining} error={joinError} />
         )}
         {view.dialIn && !view.ended && <DialIn dial={view.dialIn} />}
         {view.admits && !view.ended && !inCall && <Lobby base={base} view={view} onChange={setView} />}
@@ -255,14 +271,16 @@ function GuestName({ base, onJoined }: { base: string; onJoined: (s: Schemas['Ta
 }
 
 // JoinAs is who joins, who is in the call already, and the two ways in.
-function JoinAs({ view, join }: { view: View; join: (video: boolean) => Promise<void> }) {
+function JoinAs({ view, join, joining, error }: { view: View; join: (video: boolean) => Promise<void>; joining: boolean | null; error: unknown }) {
   const n = view.call?.people.length ?? 0
   return (
     <div className="meet-form">
       <p className="meet-muted">Joining as {view.me}</p>
       {n > 0 && <p className="meet-in" role="status">{n === 1 ? '1 person is in the call' : `${n} people are in the call`}</p>}
-      <Button kind="primary" icon="video" onClick={() => void join(true)}>Join with video</Button>
-      <Button icon="phone" onClick={() => void join(false)}>Join with audio only</Button>
+      {(view.lobby === 'ask' || view.lobby === 'waiting') && <p className="meet-muted">You’ll wait in the lobby until someone lets you in.</p>}
+      <ErrorText error={error} />
+      <Button kind="primary" icon="video" disabled={joining !== null} busy={joining === true} onClick={() => void join(true)}>Join with video</Button>
+      <Button icon="phone" disabled={joining !== null} busy={joining === false} onClick={() => void join(false)}>Join with audio only</Button>
     </div>
   )
 }

@@ -79,6 +79,25 @@ test('talk: the + menu, files and documents in the chat, the details\' media', a
   for (const p of [ada, ben]) await p.ctx.close()
 })
 
+test('talk: retry a file without typing a caption', async ({ browser, baseURL }, info) => {
+  const { ada, ben } = await pair(browser, baseURL!, info, 'rf')
+  try {
+    let refused = false
+    await ada.page.route(/\/talk\/rooms\/\d+\/messages$/, async route => {
+      if (refused || route.request().method() !== 'POST') return route.continue()
+      refused = true
+      await route.fulfill({ status: 403, json: { message: 'Refused' } })
+    })
+    await dropFiles(ada.page, '.talk-room', [{ name: 'notes.txt', text: 'Notes for today' }])
+    await ada.page.getByRole('button', { name: 'Retry', exact: true }).click()
+    await expect(ben.page.getByRole('button', { name: 'Save notes.txt' })).toBeVisible()
+    await expect(ada.page.locator('.talk-msg.mine .talk-failed')).toHaveCount(0)
+    await expect(ada.page.getByRole('button', { name: 'Save notes.txt' })).toHaveCount(1)
+  } finally {
+    await Promise.all([ada.ctx.close(), ben.ctx.close()])
+  }
+})
+
 test('talk: files dropped on the chat or pasted are sent; a folder is not', async ({ browser, baseURL }, info) => {
   test.setTimeout(150_000)
   const { ada, ben } = await pair(browser, baseURL!, info, 'dp')

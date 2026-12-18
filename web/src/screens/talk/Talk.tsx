@@ -16,7 +16,7 @@ import { captureDrop } from '../files/dropcapture'
 import { AppFrame } from '../../ui/layout'
 import { Avatar, Badge, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { useScrollWindow } from '../../ui/scrollwindow'
-import { asksCopilot, closeRoom, older, open, openRoom, react, send, typing, useRoomMessages, useTalk, wire, type Call, type Msg, type Reaction, type Room } from './store'
+import { asksCopilot, closeRoom, older, open, openRoom, react, retry, send, typing, useRoomMessages, useTalk, wire, type Call, type Msg, type Reaction, type Room } from './store'
 import { useReadingPlace } from './anchor'
 import { box as picBox } from './media/box'
 import { touched, useHold, useSwipeReply } from './gestures'
@@ -54,13 +54,18 @@ const PinBar = lazy(() => import('./pinbar'))
 const FoundMessages = lazy(() => import('./found'))
 const EmojiHost = lazy(loadPicker)
 
+// Keep the component's inferred props when several share a lazy chunk.
+function named<M, P>(load: () => Promise<M>, pick: (m: M) => React.ComponentType<P>) {
+  return lazy(async () => ({ default: pick(await load()) }))
+}
+
 // The chat's details and New chat are their own chunk (panels.tsx),
 // warmed when their buttons are pointed at or focused.
 const loadPanels = () => import('./panels')
-const Details = lazy(() => loadPanels().then((m) => ({ default: m.Details })))
-const JoinLink = lazy(() => loadPanels().then((m) => ({ default: m.JoinLink })))
+const Details = named(loadPanels, (m) => m.Details)
+const JoinLink = named(loadPanels, (m) => m.JoinLink)
 // New's menu and what it opens: one loader for them all.
-const Making = lazy(() => loadPanels().then((m) => ({ default: m.Making })))
+const Making = named(loadPanels, (m) => m.Making)
 
 // Calls (call/): the call's code, and LiveKit's client inside it, load
 // when a call button is pressed (warmed when one is pointed at), never
@@ -68,8 +73,9 @@ const Making = lazy(() => loadPanels().then((m) => ({ default: m.Making })))
 const loadCall = () => import('./call')
 // A call's line in the chat and the strip of a call going on: a chunk of
 // their own, fetched by the first chat that has a call.
-const CallStrip = lazy(() => import('./call/lines').then((m) => ({ default: m.CallStrip })))
-const CallLine = lazy(() => import('./call/lines').then((m) => ({ default: m.CallLine })))
+const loadLines = () => import('./call/lines')
+const CallStrip = named(loadLines, (m) => m.CallStrip)
+const CallLine = named(loadLines, (m) => m.CallLine)
 
 // GIFs, stickers and xkcd: the picker and the drawing of media in
 // messages are chunks of their own (media/), fetched on first use.
@@ -107,18 +113,18 @@ function RichSlot({ room, rich }: { room: number; rich: Msg['rich'] & object }) 
 // messages; each a chunk of its own, fetched when first opened (or its
 // button pointed at).
 const loadThread = () => import('./thread')
-const ThreadPanel = lazy(() => loadThread().then((m) => ({ default: m.ThreadPanel })))
-const ThreadsView = lazy(() => loadThread().then((m) => ({ default: m.ThreadsView })))
+const ThreadPanel = named(loadThread, (m) => m.ThreadPanel)
+const ThreadsView = named(loadThread, (m) => m.ThreadsView)
 const loadLater = () => import('./later-ui')
-const SendLater = lazy(() => loadLater().then((m) => ({ default: m.SendLater })))
-const ScheduledPanel = lazy(() => loadLater().then((m) => ({ default: m.ScheduledPanel })))
+const SendLater = named(loadLater, (m) => m.SendLater)
+const ScheduledPanel = named(loadLater, (m) => m.ScheduledPanel)
 // Recording a voice message (voice.tsx): fetched when the microphone is
 // first pointed at or pressed.
 const loadVoice = () => import('./voice')
-const Recorder = lazy(() => loadVoice().then((m) => ({ default: m.Recorder })))
+const Recorder = named(loadVoice, (m) => m.Recorder)
 // The composer's + menu (plus.tsx): what can be put into the chat.
 const loadPlus = () => import('./plus')
-const PlusMenu = lazy(() => loadPlus().then((m) => ({ default: m.PlusMenu })))
+const PlusMenu = named(loadPlus, (m) => m.PlusMenu)
 // A message's actions (actions.tsx): fetched when a message is first
 // pointed at, focused or tapped.
 const loadActions = () => import('./actions')
@@ -127,7 +133,7 @@ const Actions = lazy(loadActions)
 // and the reading of pasted formatting, which it puts on a field that
 // takes the focus.
 const loadFormat = () => import('./md/format')
-const FormatBar = lazy(() => loadFormat().then((m) => ({ default: m.FormatBar })))
+const FormatBar = named(loadFormat, (m) => m.FormatBar)
 // Where the device keeps whether the bar is shown ("1", or nothing).
 const FORMAT = 'hearth.talk.format'
 // The smart picker ("/" in an empty composer, or the + menu).
@@ -579,7 +585,7 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
         {!loading && !msgs.length && !find && !embedded && <div className="talk-start"><RoomAvatar r={room} size={64} /><strong>{roomName(room)}</strong></div>}
         {!hold && rows.map(({ m, first, last, day, grid }) => (
           <MessageRow key={rowKey(m)} m={m} mine={m.sender === me} first={first} last={last} day={day} grid={grid}
-            name={m.sender <= 0 ? m.botName || m.from || '' : m.bot || m.notice ? askedBy(m) : room.kind !== 'direct' ? names.get(m.sender) ?? '' : ''} onRetry={() => void send(room.id, m.text)}
+            name={m.sender <= 0 ? m.botName || m.from || '' : m.bot || m.notice ? askedBy(m) : room.kind !== 'direct' ? names.get(m.sender) ?? '' : ''}
             reacts={m.seq ? reacts.get(m.seq) : undefined} me={me} room={room.id} active={active === m.seq} setActive={setActive} onMore={onMore}
             call={m.notice === 'call' ? calls.get(m.seq) : undefined} onThread={onThread} onQuote={onQuote} avatar={avatars}
             read={m.sender === me && !!m.seq && peerRead >= m.seq} from={room.kind === 'direct' && m.sender !== me ? roomName(room) : undefined}
@@ -643,16 +649,15 @@ export function useNames(room: Room): Map<number, string> {
 
 // MessageRow is one message, its reactions under it and, on hover, focus
 // or (touch) a tap, the button that adds one. Memoised: a reaction on
-// another message, typing or a new message leave it as it is (onRetry
-// aside, its props are values or stable functions).
+// another message, typing or a new message leave it as it is.
 // onThread: replying in a thread from this message is offered (the
 // chat's own messages, never inside a thread).
 // last: the run's last message, which carries the sender's avatar (with
 // avatar, in a group); grid: pictures sent right after this one, drawn
 // with it; read: the other person of a direct chat has read it; onQuote:
 // a reply quoting it is offered.
-export const MessageRow = memo(function MessageRow({ m, mine, first, last = true, day, name, onRetry, reacts, me, room, active, setActive, onMore, call, onThread, onQuote, avatar, read, grid, from, onDraft, pinned }: {
-  m: Msg; mine: boolean; first: boolean; last?: boolean; day: string | null; name: string; onRetry: () => void
+export const MessageRow = memo(function MessageRow({ m, mine, first, last = true, day, name, reacts, me, room, active, setActive, onMore, call, onThread, onQuote, avatar, read, grid, from, onDraft, pinned }: {
+  m: Msg; mine: boolean; first: boolean; last?: boolean; day: string | null; name: string
   reacts?: Reaction[]; me: number; room: number; active: boolean; setActive: (seq: number) => void; onMore: (seq: number, at: DOMRect) => void
   call?: Call; onThread?: (root: number) => void; onQuote?: (q: Quote) => void; avatar?: boolean; read?: boolean; grid?: Msg[]
   // from: the writer's name where the row shows none (a direct chat's), for a quote.
@@ -745,7 +750,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
               </button>
             )}
             <span className="talk-msg-meta">
-              {m.failed ? <><span className="talk-failed" title={m.failed}>Not sent</span>{!bot && <button className="talk-retry" onClick={onRetry}>Retry</button>}</>
+              {m.failed ? <><span className="talk-failed" title={m.failed}>Not sent</span>{!bot && <button className="talk-retry" onClick={() => retry(room, m.client, m.ref)}>Retry</button>}</>
                 : m.pending ? (bot && !m.text ? 'Writing' : 'Sending') : <>{m.edited && <span>edited</span>}{time}{mine && !bot && <span className={`talk-tick${read ? ' read' : ''}`} role="img" aria-label={read ? 'Read' : 'Sent'}><Icon name={read ? 'checkAll' : 'check'} size={14} /></span>}</>}
             </span>
           </div>

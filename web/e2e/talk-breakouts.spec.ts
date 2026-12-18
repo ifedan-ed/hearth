@@ -175,6 +175,14 @@ test('breakout rooms: split, move, broadcast, visit, late joiner, timer, return;
   await ada.getByRole('button', { name: 'Clear the whiteboard' }).click()
   for (const p of [ada, dan]) await expect.poll(() => boardOf(p), { timeout: 20_000 }).toEqual([])
   await call(ada).getByRole('button', { name: 'Hide the whiteboard' }).click()
+  // A local dismissal must survive reopening the call, even though the
+  // rest of the room still has the board open.
+  await call(ada).getByRole('button', { name: 'Minimise the call' }).click()
+  await ada.getByRole('button', { name: 'Open the call', exact: true }).click()
+  await expect(call(ada).getByRole('button', { name: 'Whiteboard', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await expect(ada.locator('.call-board')).toHaveCount(0)
+  await expect(ada.locator('.call-stage')).toBeVisible()
+  await expect(dan.locator('.call-board')).toBeVisible()
   await call(ada).getByRole('button', { name: 'Breakout rooms' }).click()
 
   // At random into two rooms with a one-minute timer: everyone but the

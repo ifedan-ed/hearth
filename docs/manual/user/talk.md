@@ -80,7 +80,8 @@ People who join a conversation read its history from before they joined.
 Type in the message field and press Enter, or select Send.
 
 Each message shows "Sending" until it has left your device. If one says
-"Not sent", select Retry. Messages written while you are offline are
+"Not sent", select Retry. The message keeps its quote or attachment.
+Replies stay in their thread. Messages written while you are offline are
 sent when you are back online.
 
 - Emoji opens the emoji picker, with the emoji you used recently first.
@@ -466,7 +467,8 @@ it.
   folder in Files, shared with the chat's members, and posts it in the
   chat. Saving again saves over the same file. In a meeting's call,
   which has no chat, Download saves the board to your device.
-- Select Hide the whiteboard to go back to the videos.
+- Select Hide the whiteboard to go back to the videos. This hides it
+  only for you. Minimising and reopening the call keeps your choice.
 
 In an Encrypted chat the drawing is encrypted end to end, as the call
 is.
@@ -511,7 +513,9 @@ invitation, the email, the event in Calendar or the booking's page.
 1. Open the meeting's link.
 2. If you are not signed in to Hearth, type Your name and select
    Continue. The others see you under that name.
-3. Select Join with video, or Join with audio only.
+3. If you need someone to let you in, the page tells you before you
+   join. Select Join with video, or Join with audio only. If the request
+   fails, the page shows the error and you can try again.
 
 People signed in to Hearth join under their own name. You can join
 before the meeting starts. During the meeting you have the same controls

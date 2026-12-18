@@ -90,14 +90,14 @@ function OpenThread({ room, me, root, copilot, onClose }: { room: Room; me: numb
         <div ref={box} className="talk-thread-scroll" role="log" aria-label="Thread">
           {t.error ? <ErrorText error={new Error(t.error)} /> : !t.root ? <Loading /> : (
             <>
-              <MessageRow m={t.root} mine={t.root.sender === me} first day={null} name={nameOf(t.root)} onRetry={() => {}}
+              <MessageRow m={t.root} mine={t.root.sender === me} first day={null} name={nameOf(t.root)}
                 reacts={reacts.get(t.root.seq)} me={me} room={room.id} active={active === t.root.seq} setActive={setActive} onMore={onMore} />
               <div className="talk-thread-count" role="separator">
                 <span>{t.messages.length === 1 ? '1 reply' : `${t.messages.filter((m) => !m.pending).length} replies`}</span>
               </div>
               {rows.map(({ m, first }) => (
                 <MessageRow key={rowKey(m)} m={m} mine={m.sender === me} first={first} day={null} name={nameOf(m)}
-                  onRetry={() => void send(room.id, m.text, {}, undefined, root)} reacts={m.seq ? reacts.get(m.seq) : undefined} me={me} room={room.id}
+                  reacts={m.seq ? reacts.get(m.seq) : undefined} me={me} room={room.id}
                   active={active === m.seq} setActive={setActive} onMore={onMore} />
               ))}
             </>

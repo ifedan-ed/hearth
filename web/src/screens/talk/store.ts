@@ -754,12 +754,11 @@ export async function send(id: number, text: string, extra: { bot?: string; for?
   // given: the client id of a message already shown (the Copilot's
   // answer being written), which this send takes over.
   const client = given ?? newClient()
-  const rs = roomState(id)
-  const shown: Msg = { seq: 0, sender: state.me, at, kind: 1, client, text, ok: true, pending: true, ...(extra.bot ? { bot: extra.bot } : {}), ...(rich ? { rich } : {}),
-    ...(extra.title ? { title: extra.title } : {}), ...(extra.reply ? { reply: extra.reply } : {}), ...(thread ? { ref: thread } : {}),
-    fwd: extra.fwd?.from }
-  if (thread) setThread(id, thread, { messages: [...threadState(id, thread).messages.filter((m) => m.client !== client), shown] })
-  else setRoom(id, { messages: rs.messages.some((m) => m.client === client) ? rs.messages.map((m) => (m.client === client ? shown : m)) : [...rs.messages, shown] })
+  const list = messageList(id, thread)
+  const shown: Msg = { seq: 0, sender: state.me, at, kind: 1, client, text, ok: true, pending: true,
+    bot: extra.bot, rich, title: extra.title, reply: extra.reply, ref: thread || undefined, fwd: extra.fwd?.from }
+  replaceList(id, thread, given && list.some((m) => m.client === client)
+    ? list.map((m) => m.client === client ? shown : m) : [...list, shown])
   // Shown at once above; sealed and posted after the room's sends before
   // it (inOrder), so the server numbers them in the order they were
   // written.
@@ -882,8 +881,7 @@ export async function deliver(id: number, client: string, body: string, generati
   try {
     const sent = await api<Schemas['TalkSent']>('POST', `/talk/rooms/${id}/messages`, { body, ...(generation ? { generation } : {}), ...(media ? { media } : {}) })
     await call('outboxDelete', { client })
-    const list = thread ? threadState(id, thread).messages : roomState(id).messages
-    const pending = list.find((m) => m.pending && m.client === client)
+    const pending = messageList(id, thread).find((m) => m.pending && m.client === client)
     if (pending && thread) mergeThread(id, thread, [{ ...pending, pending: false, seq: sent.seq, at: sent.at }])
     else if (pending) merge(id, [{ ...pending, pending: false, seq: sent.seq, at: sent.at }])
     const room = state.rooms.find((r) => r.id === id)
@@ -905,12 +903,9 @@ export async function deliver(id: number, client: string, body: string, generati
         again()
         return
       }
-      const old = (thread ? threadState(id, thread) : roomState(id)).messages.find((m) => m.client === client)
-      if (thread) setThread(id, thread, { messages: threadState(id, thread).messages.filter((m) => m.client !== client) })
-      else setRoom(id, { messages: roomState(id).messages.filter((m) => m.client !== client) })
       // Sent again after this one's turn (inOrder): awaited here, it would
       // wait for itself.
-      if (old && (old.text || old.rich)) void send(id, old.text, { ...(old.bot ? { bot: old.bot } : {}), ...(old.title ? { title: old.title } : {}), ...old.rich }, undefined, thread)
+      retry(id, client, thread)
       return
     }
     if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
@@ -921,11 +916,29 @@ export async function deliver(id: number, client: string, body: string, generati
   }
 }
 
+function messageList(id: number, thread: number) {
+  return (thread ? threadState(id, thread) : roomState(id)).messages
+}
+
+function replaceList(id: number, thread: number, messages: Msg[]) {
+  if (thread) setThread(id, thread, { messages })
+  else setRoom(id, { messages })
+}
+
+// A new seal needs a fresh client id. Replace only the pending row;
+// a second tap or a late acknowledgement must not send another copy.
+export function retry(id: number, client: string, thread = 0) {
+  const list = messageList(id, thread)
+  const old = list.find((m) => m.pending && m.client === client)
+  if (!old || (!old.text && !old.rich)) return
+  replaceList(id, thread, list.filter((m) => m !== old))
+  const { text, rich, bot, title, reply, fwd } = old
+  void send(id, text, { ...rich, bot, title, reply, fwd: fwd ? { from: fwd } : undefined }, undefined, thread)
+}
+
 function fail(id: number, client: string, e: unknown, thread = 0) {
   const why = e instanceof ApiError || e instanceof TalkCryptError ? e.message : 'Not sent'
-  const mark = (ms: Msg[]) => ms.map((m) => (m.client === client ? { ...m, failed: why } : m))
-  if (thread) setThread(id, thread, { messages: mark(threadState(id, thread).messages) })
-  else setRoom(id, { messages: mark(roomState(id).messages) })
+  replaceList(id, thread, messageList(id, thread).map((m) => (m.client === client ? { ...m, failed: why } : m)))
 }
 
 // flushOutbox sends what waited (after a reload or a lost connection).
@@ -935,20 +948,22 @@ async function flushOutbox() {
   flushing = true
   try {
     const items = (await call('outboxAll', undefined)).sort((a, b) => a.at - b.at)
-    for (const it of items) {
-      const rs = roomState(it.room)
-      if (!rs.messages.some((m) => m.client === it.client)) {
-        const [o] = await call('open', { messages: [{ room: it.room, seq: 0, sender: state.me, gen: 0, body: it.body }] })
-        // A reaction waiting to go was already shown where it belongs, a
-        // deletion is shown by the stream once taken; a reply in a thread
-        // shows in its thread when that is opened.
-        if (o?.kind === KIND_REACTION || o?.kind === KIND_DELETE || o?.kind === KIND_NOTICE || (o?.ref ?? 0) > 0) {
-          await deliver(it.room, it.client, it.body).catch(() => {})
-          continue
+    for (const { room, client, body, at, media } of items) {
+      let root = 0
+      if (!roomState(room).messages.some((m) => m.client === client)) {
+        const [o] = await call('open', { messages: [{ room, seq: 0, sender: state.me, gen: 0, body }] })
+        // Only a written message belongs in the list. Use the thread
+        // root for both acknowledgement and refusal after reconnect.
+        if (o?.kind === KIND_MESSAGE) {
+          root = o.ref
+          const list = messageList(room, root)
+          if (!list.some((m) => m.client === client)) {
+            const messages = [...list, { ...toMsg({ seq: 0, sender: state.me, at: new Date(at).toISOString(), kind: 1 }, o), client, pending: true }]
+            replaceList(room, root, messages)
+          }
         }
-        setRoom(it.room, { messages: [...rs.messages, { ...toMsg({ seq: 0, sender: state.me, at: new Date(it.at).toISOString(), kind: 1 }, o), client: it.client, pending: true }] })
       }
-      await deliver(it.room, it.client, it.body, undefined, 0, it.media).catch((e) => fail(it.room, it.client, e))
+      await deliver(room, client, body, undefined, root, media).catch((e) => fail(room, client, e, root))
     }
   } finally {
     flushing = false

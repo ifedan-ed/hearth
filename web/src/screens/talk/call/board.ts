@@ -24,6 +24,7 @@
 // Packets stay under LiveKit's reliable limit (LIMIT): a long list goes
 // in parts, and a stroke too long for one packet is thinned until it fits.
 import type { Room } from 'livekit-client'
+import { handheld } from '../../../lib/viewport'
 import * as live from './live'
 
 export const TOPIC = 'hearth.board'
@@ -39,12 +40,14 @@ type State = {
   // shown: someone in the room opened the board (it stays until the call
   // ends or the tab moves room).
   shown: boolean
+  // Local choice survives minimising the call, never a room change.
+  view: 'off' | 'side' | 'full'
   // drawn: the board has anything on it.
   drawn: boolean
   version: number
 }
 
-let state: State = { els: new Map(), shown: false, drawn: false, version: 0 }
+let state: State = { els: new Map(), shown: false, view: 'off', drawn: false, version: 0 }
 const listeners = new Set<(remote: El[]) => void>()
 // boards: each room's board this tab held, by the room's number.
 const boards = new Map<number, Map<string, El>>()
@@ -71,7 +74,10 @@ export function subscribe(l: (remote: El[]) => void) {
 }
 
 function changed(remote: El[], p: Partial<State> = {}) {
-  state = { ...state, ...p, drawn: [...state.els.values()].some((e) => !e.isDeleted), version: state.version + 1 }
+  // Only the first opening reveals the board. Later strokes must not
+  // take the camera away from someone who hid it.
+  const view = p.shown === false ? 'off' : p.shown && !state.shown ? defaultView() : state.view
+  state = { ...state, view, ...p, drawn: [...(p.els ?? state.els).values()].some((e) => !e.isDeleted), version: state.version + 1 }
   for (const l of listeners) l(remote)
 }
 
@@ -202,8 +208,15 @@ export async function draw(els: readonly El[]) {
   for (const p of packets('e', took)) await sendRaw(p)
 }
 
+const defaultView = () => handheld() ? 'full' : 'side'
+
+// Changing the layout never changes another participant's view.
+export function setView(view: State['view']) {
+  changed([], { view })
+}
+
 // show opens the board for everyone in the room.
 export function show() {
-  if (!state.shown) changed([], { shown: true })
+  changed([], { shown: true, view: defaultView() })
   void send({ t: 'o' })
 }

@@ -87,7 +87,7 @@ export function Ctl({ icon, label, onClick, on, active, danger, big, disabled }:
 }) {
   return (
     <button type="button" className={`call-ctl${big ? ' big' : ''}${on ? ' off' : ''}${active ? ' active' : ''}${danger ? ' danger' : ''}`}
-      aria-label={label} title={label} aria-pressed={on || active || undefined} onClick={onClick} disabled={disabled}>
+      aria-label={label} title={label} aria-pressed={active ?? on} onClick={onClick} disabled={disabled}>
       <Icon name={icon} size={big ? 24 : 20} />
     </button>
   )
@@ -138,7 +138,7 @@ function TileView({ t, small }: { t: Tile; small?: boolean }) {
   const poor = !t.screen && (t.p.connectionQuality === ConnectionQuality.Poor || t.p.connectionQuality === ConnectionQuality.Lost)
   return (
     <div className={`call-tile${t.p.isSpeaking && !t.screen ? ' speaking' : ''}${small ? ' small' : ''}`} data-identity={t.p.identity} data-screen={t.screen || undefined}>
-      {video ? <Video track={video} mirror={t.p.isLocal && !t.screen} contain={t.screen} /> : <span className="call-tile-avatar"><Avatar name={name} size={small ? 40 : 72} /></span>}
+      {video ? <Video track={video} mirror={t.p.isLocal && !t.screen} contain={t.screen || !small} /> : <span className="call-tile-avatar"><Avatar name={name} size={small ? 40 : 72} /></span>}
       <span className="call-tile-name">
         {t.p.attributes.hand === '1' && <span className="call-hand" aria-label="Hand raised"><Icon name="hand" size={16} /></span>}
         {muted && !t.screen && <Icon name="micOff" size={16} label="Muted" />}

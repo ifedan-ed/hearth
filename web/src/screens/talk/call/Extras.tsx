@@ -10,7 +10,6 @@
 // extras.css), so LiveView carries nothing of it.
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { handheld } from '../../../lib/viewport'
 import { Icon } from '../../../ui/icons'
 import { IconButton } from '../../../ui/ui'
 import * as board from './board'
@@ -28,16 +27,12 @@ const Board = lazy(() => {
   return import('./Board')
 })
 
-// View is how the board shows here: not at all, beside the videos, or
-// over them.
-type View = 'off' | 'side' | 'full'
-
 export default function Extras() {
   const l = useSyncExternalStore(live.subscribe, live.getLive)
   const b = useSyncExternalStore(board.subscribe, board.getBoard)
   const plan = useSyncExternalStore(bo.subscribe, bo.getBreakouts)
   const splittable = !!live.breakoutWay()
-  const [view, setView] = useState<View>('off')
+  const view = b.view
   const [panel, setPanel] = useState(false)
   const at = useRef<HTMLSpanElement>(null)
   const [parts, setParts] = useState<{ top: Element | null; full: Element | null }>({ top: null, full: null })
@@ -50,22 +45,14 @@ export default function Extras() {
     board.follow()
     if (splittable) bo.follow()
   }, [l?.call?.id, splittable])
-  // Someone opened the board in this room: it shows here too, beside the
-  // videos (over them on a phone); a move to another room starts closed.
-  const shown = b.shown
-  useEffect(() => {
-    if (shown) setView((v) => (v === 'off' ? (handheld() ? 'full' : 'side') : v))
-    else setView('off')
-  }, [shown])
   const p = plan.plan
   // The host clears the board and splits the call; a direct call has no
   // host, so either person may clear its board.
   const host = splittable ? !!p?.host : true
   const part = l?.part ?? 0
   const openBoard = () => {
-    if (view !== 'off') return setView('off')
+    if (view !== 'off') return board.setView('off')
     board.show()
-    setView(handheld() ? 'full' : 'side')
   }
   return (
     <>
@@ -80,7 +67,7 @@ export default function Extras() {
       {parts.full && view !== 'off' && createPortal(
         <div className={`call-board ${view}`} data-surface="card">
           <Suspense fallback={null}>
-            <Board board={board} full={view === 'full'} host={host} onView={(v) => setView(v)} />
+            <Board board={board} full={view === 'full'} host={host} onView={board.setView} />
           </Suspense>
         </div>, parts.full)}
       {parts.full && panel && host && createPortal(<Panel onClose={() => setPanel(false)} />, parts.full)}

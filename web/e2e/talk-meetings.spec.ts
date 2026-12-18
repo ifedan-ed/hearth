@@ -89,10 +89,21 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
   await shot(page, info, 'm3-organiser-page')
 
   if (calls) {
+    await expect(guest.getByText(/wait in the lobby/)).toBeVisible()
+    await expect(page.getByText(/wait in the lobby/)).toHaveCount(0)
+    // A failed join must explain what happened and allow a fresh attempt.
+    await guest.route(`**/talk/meet/${ev.talkMeeting}/call`, route =>
+      route.fulfill({ status: 503, json: { message: 'Meeting temporarily unavailable' } }), { times: 1 })
+    await guest.getByRole('button', { name: 'Join with audio only' }).click()
+    await expect(guest.getByRole('alert')).toHaveText('Meeting temporarily unavailable')
     // The guest waits in the lobby; the organiser sees them there and
     // lets them in, and the guest's page joins by itself.
     await guest.getByRole('button', { name: 'Join with video' }).click()
     await expect(guest.getByRole('status').filter({ hasText: 'Waiting for someone to let you in' })).toBeVisible()
+    await guest.getByRole('button', { name: 'Cancel' }).click()
+    await expect(guest.getByRole('alert')).toHaveCount(0)
+    await guest.getByRole('button', { name: 'Join with video' }).click()
+    await expect(guest.getByText('Waiting for someone to let you in')).toBeVisible()
     await shot(guest, info, 'm4-guest-waiting')
     const lobby = page.getByRole('region', { name: 'Waiting to join' })
     await expect(lobby.getByText('Gail Guest')).toBeVisible({ timeout: 15_000 })
