@@ -57,7 +57,7 @@ export type Edit = {
   flipV: boolean
   straighten: number
   crop: Rect
-  aspect: Aspect
+  aspect: Aspect | number // A custom pixel size locks the frame to width / height.
   adjust: Adjust
   filter: string | null
   redactions: Rect[]
@@ -116,7 +116,8 @@ export function outputSize(e: Edit, w: number, h: number): [number, number] {
 }
 
 // aspectRatio is the width over height a crop must keep (null: free).
-export function aspectRatio(a: Aspect, frameW: number, frameH: number): number | null {
+export function aspectRatio(a: Edit['aspect'], frameW: number, frameH: number): number | null {
+  if (typeof a === 'number') return a
   if (a === 'free') return null
   if (a === 'original') return frameW / frameH
   const [x, y] = a.split(':').map(Number)

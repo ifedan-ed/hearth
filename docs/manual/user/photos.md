@@ -70,7 +70,10 @@ Select a photo to open it.
 
 1. Open the picture and select Edit.
 2. Crop, turn and straighten it under Crop, and change light and colour
-   under Adjust or Filters.
+   under Adjust or Filters. For an exact size, enter Width and Height
+   in pixels under Crop (for example 600 × 800) and select Apply size.
+   Move the frame or drag a corner to choose what fits. The saved picture
+   keeps the size you entered. Choosing another ratio clears that size.
 3. Select Save, then choose:
    - Replace: the picture is changed, and the one before is kept as a
      version of the file. Undo, in the message that follows, puts it

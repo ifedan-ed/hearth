@@ -331,6 +331,29 @@ test('the picture editor', async ({ page, baseURL }, info) => {
   }
 })
 
+test('the picture editor saves an exact portrait crop', async ({ page, baseURL }, info) => {
+  await page.goto('/')
+  await setup(page, baseURL!, info, { 'portrait.jpg': await photo(page, 1600, 1200, 3) })
+  test.skip(!(await (await page.request.get('/api/v1/auth/me')).json()).pictures, 'no picture engine')
+  const v = await open(page, 'portrait.jpg')
+  await v.getByRole('button', { name: 'Edit' }).click()
+  const ed = page.getByRole('dialog', { name: 'Edit portrait.jpg' })
+  await ed.getByLabel('Width (px)').fill('600')
+  await ed.getByLabel('Height (px)').fill('800')
+  await ed.getByRole('button', { name: 'Apply size' }).click()
+  await expect.poll(async () => {
+    const box = (await ed.getByTestId('crop-frame').boundingBox())!
+    return box.width / box.height
+  }).toBeCloseTo(0.75, 2)
+  await ed.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Save', exact: true }).getByRole('button', { name: 'Replace' }).click()
+  await expect(ed).toHaveCount(0, { timeout: 30_000 })
+  expect(await page.evaluate(async () => {
+    const pic = await createImageBitmap(await (await fetch('/api/v1/files/content?path=/portrait.jpg', { cache: 'no-store' })).blob())
+    return [pic.width, pic.height]
+  })).toEqual([600, 800])
+})
+
 // The server's render matches the live preview: the same edit saved as a
 // PNG copy, scaled to the preview's size, differs on average by a few
 // levels at most.

@@ -42,13 +42,15 @@ function useSlide(set: Set) {
 export function CropPanel({ edit, set, src }: { edit: Edit; set: Set; src: ImageBitmap | null }) {
   const slide = useSlide(set)
   const [fw, fh] = src ? frameSize(edit, src.width, src.height) : [1, 1]
+  const { output } = edit
+  const unlocked = output.height ? { ...output, width: null, height: null } : output
   const pick = (a: Aspect) => {
     const r = aspectRatio(a, fw, fh)
-    set({ aspect: a, crop: r ? fitAspect(FULL, r, fw, fh) : edit.crop })
+    set({ aspect: a, crop: r ? fitAspect(FULL, r, fw, fh) : edit.crop, output: unlocked })
   }
   const turn = (d: number) => {
     // A turn swaps the sides: the crop starts again on the turned picture.
-    set({ turns: (edit.turns + d + 4) % 4, crop: FULL, aspect: edit.aspect === 'original' ? 'original' : 'free' })
+    set({ turns: (edit.turns + d + 4) % 4, crop: FULL, aspect: edit.aspect === 'original' ? 'original' : 'free', output: unlocked })
   }
   return (
     <div className="ed-group">
@@ -64,7 +66,20 @@ export function CropPanel({ edit, set, src }: { edit: Edit; set: Set; src: Image
           <button key={a} type="button" role="radio" aria-checked={edit.aspect === a} className={edit.aspect === a ? 'on' : ''} onClick={() => pick(a)}>{ASPECT_NAMES[a]}</button>
         ))}
       </div>
-      <Button kind="ghost" onClick={() => set({ turns: 0, flipH: false, flipV: false, straighten: 0, crop: FULL, aspect: 'free' })}>Reset</Button>
+      <form className="ed-row ed-size" key={`${edit.aspect}:${output.width}:${output.height}`} onSubmit={(e) => {
+        e.preventDefault()
+        const data = new FormData(e.currentTarget)
+        const width = Number(data.get('width'))
+        const height = Number(data.get('height'))
+        const aspect = width / height
+        set({ aspect, crop: fitAspect(edit.crop, aspect, fw, fh), output: { ...output, width, height } })
+      }}>
+        <label>Width (px)<input className="ed-input" name="width" type="number" inputMode="numeric" min={1} max={30000} required defaultValue={output.width ?? ''} /></label>
+        <span>×</span>
+        <label>Height (px)<input className="ed-input" name="height" type="number" inputMode="numeric" min={1} max={30000} required defaultValue={output.height ?? ''} /></label>
+        <Button type="submit" disabled={!src}>Apply size</Button>
+      </form>
+      <Button kind="ghost" onClick={() => set({ turns: 0, flipH: false, flipV: false, straighten: 0, crop: FULL, aspect: 'free', output: unlocked })}>Reset</Button>
     </div>
   )
 }
