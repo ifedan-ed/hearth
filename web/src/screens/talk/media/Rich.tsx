@@ -6,7 +6,7 @@
 // fetches none of it. Every box is sized from the message before its
 // picture comes, so nothing in the chat moves when it arrives.
 import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react'
-import { DocumentView, isPDF } from '../../files/DocumentView'
+import { isPDF } from '../../../modules/pdf'
 import { navigate } from '../../../lib/router'
 import { Icon, type IconName } from '../../../ui/icons'
 import { call } from '../crypt'
@@ -23,6 +23,7 @@ export { inSight }
 
 // The voice player: a chunk of its own.
 const VoicePlayer = lazy(() => import('./Voice'))
+const DocumentView = lazy(() => import('../../files/DocumentView'))
 
 // GIPHY's media hosts: a GIF is drawn only from there, so a member cannot
 // make the others' browsers load an address of their choosing (the page's
@@ -139,7 +140,7 @@ export function FileView({ room, f }: { room: number; f: FileRef }) {
   if (video && src) return <video className="talk-video" src={src} controls playsInline {...box(f.w || 320, f.h || 180, 320, 240)} />
   return (
     <>
-    {data && <DocumentView data={data} name={f.name} onClose={() => setData(null)} />}
+    {data && <Suspense fallback={null}><DocumentView data={data} name={f.name} onClose={() => setData(null)} /></Suspense>}
     <button type="button" className="talk-file" onClick={() => void get()} disabled={busy} aria-label={`${video ? 'Play' : pdf ? 'Open' : 'Save'} ${f.name}`}>
       <Icon name={video ? 'play' : fileIcon(f.mime, f.name)} size={28} />
       <span className="talk-file-text"><span className="talk-file-name">{f.name}</span><span className="talk-file-sub">{failed ? 'Not available' : size(f.size)}</span></span>

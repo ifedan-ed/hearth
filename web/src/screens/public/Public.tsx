@@ -7,6 +7,7 @@ import { api, type Schemas } from '../../api/client'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { iconOf, isMarkdown, kindOf, parent } from '../files/paths'
+import { isPDF } from '../../modules/pdf'
 import { sendChunks } from '../files/upload'
 import { Button, ErrorText, Loading } from '../../ui/ui'
 import { Brand } from '../Brand'
@@ -14,7 +15,6 @@ import { Btn, Notice, Secret, SignedOutPage } from '../signin'
 import { resolveIn } from '../files/markdown/refs'
 import { base, contentURL } from './links'
 import './public.css'
-import { isPDF } from '../files/DocumentView'
 
 const PdfView = lazy(() => import('../files/PdfView'))
 

@@ -17,7 +17,7 @@ import '../../ui/shared.css'
 
 type Tab = 'info' | 'notes' | 'files'
 
-export function RecordPanel({ id, lib, collections, canEdit, onClose, onChanged }: {
+export default function RecordPanel({ id, lib, collections, canEdit, onClose, onChanged }: {
   id: number; lib: number; collections: Collection[]; canEdit: boolean; onClose: () => void; onChanged: () => void
 }) {
   const [rec, setRec] = useState<RecordFull | null>(null)

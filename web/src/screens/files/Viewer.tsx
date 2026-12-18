@@ -11,6 +11,7 @@ import { Button, IconButton, Loading } from '../../ui/ui'
 import { useBackCloses } from '../../lib/viewport'
 import { download, urls, type Item } from './fapi'
 import { kindOf, size, TEXT_MAX } from './paths'
+import { isPDF } from '../../modules/pdf'
 
 const PdfView = lazy(() => import('./PdfView'))
 const PlainTextFile = lazy(() => import('./plaintext/PlainText').then((m) => ({ default: m.PlainTextFile })))
@@ -36,7 +37,7 @@ function isPage(it: Item): boolean {
 
 export function viewable(it: Item): boolean {
   const k = kindOf(it.mime, it.isDir)
-  return k === 'image' || k === 'video' || k === 'audio' || k === 'pdf' || isPage(it) || isPlainText(it) || ((k === 'text' || k === 'code' || it.mime === 'text/csv') && it.size <= TEXT_MAX)
+  return k === 'image' || k === 'video' || k === 'audio' || (!it.isDir && isPDF(it.name, it.mime)) || isPage(it) || isPlainText(it) || ((k === 'text' || k === 'code' || it.mime === 'text/csv') && it.size <= TEXT_MAX)
 }
 
 type ViewerProps = { item: Item; items: Item[]; onOpen: (it: Item) => void; onClose: () => void; onDetails: (it: Item) => void }
@@ -49,7 +50,7 @@ export function Viewer(p: ViewerProps) {
 }
 
 function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
-  const kind = kindOf(item.mime)
+  const kind = isPDF(item.name, item.mime) ? 'pdf' : kindOf(item.mime)
   // Next and previous move through the viewable files around this one.
   const ring = items.filter((i) => !i.isDir && viewable(i))
   const at = ring.findIndex((i) => i.id === item.id)

@@ -2,11 +2,10 @@
 // decrypted on this device. Only the explicit download saves a copy.
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Dialog, Loading } from '../../ui/ui'
-import './document.css'
 
 const PdfView = lazy(() => import('./PdfView'))
 
-export const isPDF = (name: string, mime: string) => /^application\/pdf(?:;|$)/i.test(mime) || /\.pdf$/i.test(name)
+export { isPDF } from '../../modules/pdf'
 export const isOffice = (name: string) => /\.(docx?|odt|rtf|xlsx?|ods|csv|pptx?|odp|odg|vsdx)$/i.test(name)
 
 type Source = { url: string; data?: never } | { data: Uint8Array; url?: never }
@@ -35,3 +34,5 @@ export function DocumentView({ name, download, onClose, onDetails, ...source }: 
     </Dialog>
   )
 }
+
+export default DocumentView

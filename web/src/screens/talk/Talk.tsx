@@ -539,7 +539,7 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
     const words = find.trim().toLowerCase()
     let prev: Msg | undefined
     for (const m of msgs) {
-      if (words && !(plainText(m.text).toLowerCase().includes(words) || m.rich?.file?.name.toLowerCase().includes(words) || m.rich?.card?.title.toLowerCase().includes(words))) continue
+      if (words && ![plainText(m.text), m.rich?.file?.name, m.rich?.card?.title].some((text) => text?.toLowerCase().includes(words))) continue
       const d = new Date(m.at)
       const day = !prev || new Date(prev.at).toDateString() !== d.toDateString() ? dayLabel(d) : null
       const first = !!day || !prev || prev.sender !== m.sender || !!prev.notice || d.getTime() - new Date(prev.at).getTime() > GROUP_GAP
@@ -677,6 +677,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
   // Swiping a message to the right on a touch screen replies quoting it.
   // card: a link's preview, drawn under the words (the apps' order).
   const card = m.rich?.preview
+  const media = m.rich && <RichSlot room={room} rich={m.rich} />
   const quoteIt = () => onQuote?.({ seq: m.seq, from: mine ? 'You' : m.botName || name || from || 'Message', text: plainText(m.text || (m.rich ? 'Attachment' : '')).slice(0, 140) })
   const swipe = useSwipeReply(canReact && !!onQuote && m.bot !== 'copilot' ? quoteIt : undefined)
   // byServer: written by the server in a Standard room (the Copilot, a
@@ -738,11 +739,11 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
               <span className={`talk-grid n${Math.min(grid.length + 1, 4)}`}>
                 {[m, ...grid].map((g) => <RichSlot key={rowKey(g)} room={room} rich={g.rich!} />)}
               </span>
-            ) : m.rich && !card && <RichSlot room={room} rich={m.rich} />}
+            ) : !card && media}
             {!m.ok ? <span className="talk-unreadable">This message could not be opened</span>
               : m.poll ? <Poll m={m} reacts={reacts} me={me} room={room} />
               : m.refused ? <span className="talk-unreadable">{m.text}</span> : m.text && <MessageText text={m.text} />}
-            {card && <RichSlot room={room} rich={m.rich!} />}
+            {card && media}
             {m.thread && m.thread.replies > 0 && onThread && (
               <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} {...warmOn(loadThread)} onClick={() => onThread(m.seq)}>
                 <Icon name="comment" size={16} />{m.thread.replies} {m.thread.replies === 1 ? 'reply' : 'replies'}

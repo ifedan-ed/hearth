@@ -185,6 +185,10 @@ func TestSpaceOfficeReader(t *testing.T) {
 	}
 	must(t, w.stranger.do("GET", view, nil), 404)
 	for c, want := range map[*client]string{w.visitor: "first draft", w.member: "fourth draft"} {
+		doc := must(t, c.do("GET", base+"/doc?path=/policy.docx", nil), 200)
+		if got := num(t, doc.body, "size"); got != int64(len(want)) {
+			t.Errorf("metadata size %d, want %d", got, len(want))
+		}
 		r := must(t, c.do("GET", view, nil), 200)
 		if string(r.raw) != string(ce.pdf) || r.header.Get("Content-Type") != "application/pdf" {
 			t.Fatalf("rendition: %s %s", r.header, r.raw)

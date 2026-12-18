@@ -36,6 +36,28 @@ test('a library PDF opens in place and keeps Details and Download separate', asy
   await expect(page.getByRole('button', { name: 'Check out', exact: true })).toBeVisible()
 })
 
+test('a library DOCX renders through Office without saving a PDF', async ({ page, baseURL }, info) => {
+  test.skip(!process.env.E2E_OFFICE_URL, 'needs the office engine (scripts/office-engines.sh up)')
+  test.setTimeout(120_000)
+  const owner = unique(info, 'docview')
+  await makeUser(baseURL!, owner)
+  const o = await api(baseURL!, owner, password)
+  const team = await o.call('POST', '/teams', { name: unique(info, 'Office ') })
+  const space = await o.call('GET', `/space-of-team/${team.team.id}`)
+  const lib = await o.call('POST', `/spaces/${space.id}/libraries`, { title: 'Review', showInFiles: false })
+  await signIn(page, owner, password)
+  await signedIn(page)
+  await open(page, `/spaces/${space.slug}/libraries/${lib.id}`)
+  await page.getByLabel('Files to upload').setInputFiles('../internal/officerepair/testdata/originals/word-sample.docx')
+  await page.getByRole('grid', { name: 'Files' }).getByRole('button', { name: 'word-sample.docx' }).click()
+  const reader = page.getByRole('dialog', { name: 'word-sample.docx' })
+  await expect(reader.locator('canvas[data-page="1"]')).toBeVisible({ timeout: 60_000 })
+  const folder = await o.call('GET', `/spaces/${space.id}/libraries/${lib.id}?path=/`)
+  expect(folder.items).toHaveLength(1)
+  expect(folder.items[0].name).toBe('word-sample.docx')
+  await o.dispose()
+})
+
 test('a space library: columns, views, check-out, versions, approval, holds', async ({ page, browser, baseURL }, info) => {
   test.setTimeout(120_000)
   const owner = unique(info, 'lo')

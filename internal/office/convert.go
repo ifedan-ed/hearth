@@ -120,6 +120,22 @@ func (s *Service) LibraryPDF(ctx context.Context, u files.User, n files.Node, sp
 	return s.convertPDF(ctx, n, convertSource{UserID: u.ID, Guest: u.Guest, Library: src})
 }
 
+// A library grant does not override the administrator's Office groups.
+// Check at dispatch and again when the engine actually fetches the file.
+func (s *Service) allowLibraryPDF(ctx context.Context, set OfficeSettings, userID int64) error {
+	if err := set.ready(); err != nil {
+		return err
+	}
+	ok, err := s.mayUse(ctx, set, userID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNotAllowed
+	}
+	return nil
+}
+
 func (s *Service) convertPDF(ctx context.Context, n files.Node, src convertSource) (io.ReadCloser, error) {
 	if !ConvertExts[strings.ToLower(path.Ext(n.Name))] {
 		return nil, fault.Invalid("not_office", "Only documents, spreadsheets and presentations convert to PDF")
@@ -130,6 +146,11 @@ func (s *Service) convertPDF(ctx context.Context, n files.Node, src convertSourc
 	set, err := s.current(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if src.Library != nil {
+		if err := s.allowLibraryPDF(ctx, set, src.UserID); err != nil {
+			return nil, err
+		}
 	}
 	select {
 	case s.convertSlots <- struct{}{}:
@@ -381,6 +402,9 @@ func (s *Service) ConvertSource(ctx context.Context, key string, ip netip.Addr,
 	}
 	u := files.User{ID: src.UserID, Username: src.Username, Guest: src.Guest}
 	if src.Library != nil {
+		if err := s.allowLibraryPDF(ctx, set, u.ID); err != nil {
+			return Reply{}, err
+		}
 		r, n, err := library(ctx, u, *src.Library)
 		if err != nil {
 			return Reply{}, err
