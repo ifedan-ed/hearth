@@ -56833,6 +56833,7 @@ export interface operations {
             query: {
                 path: string;
                 download?: boolean;
+                asPdf?: boolean;
             };
             header?: never;
             path: {

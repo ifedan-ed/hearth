@@ -19,6 +19,7 @@ import (
 	"hearth/internal/acl"
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/office"
 	"hearth/internal/spaces"
 	"hearth/internal/tables/cols"
 	"hearth/internal/users"
@@ -234,6 +235,17 @@ type docContentInput struct {
 	Lib      int64  `path:"lib"`
 	Path     string `query:"path" maxLength:"4096" required:"true"`
 	Download bool   `query:"download"`
+	AsPDF    bool   `query:"asPdf"`
+}
+
+// The engine's request runs without the browser session. Reopen through
+// Spaces with the original reader's rights, including approval selection.
+func (s *Server) librarySource(ctx context.Context, u files.User, src office.LibrarySource) (io.ReadCloser, files.Node, error) {
+	a := spaces.Actor{ID: u.ID, Guest: u.Guest}
+	if _, sealed, err := s.spaces.Seen(ctx, a, src.Space, src.Library, src.Path); err != nil || sealed {
+		return nil, files.Node{}, fault.NotFound
+	}
+	return s.spaces.Download(ctx, a, src.Space, src.Library, src.Path)
 }
 
 type docPreviewInput struct {
@@ -661,14 +673,29 @@ func (s *Server) registerSpaces() {
 			if err != nil {
 				return nil, err
 			}
+			variant := "file"
+			if in.AsPDF {
+				r.Close()
+				if _, sealed, err := s.spaces.Seen(ctx, who(ctx), in.ID, in.Lib, in.Path); err != nil || sealed {
+					return nil, fault.NotFound
+				}
+				r, err = s.office.LibraryPDF(ctx, fuser(principal(ctx)), n, in.ID, in.Lib)
+				if err != nil {
+					return nil, err
+				}
+				n.Name, n.Mime, n.Size = n.Name+".pdf", "application/pdf", -1
+				variant = "library-pdf"
+			}
 			// Under a policy that marks views, a file the person only
 			// reads is handed out marked (watermark.go).
 			if m := markOfViewer(principal(ctx), n, time.Now()); m != nil {
-				sealed := func() bool {
-					_, sealed, err := s.spaces.Seen(ctx, who(ctx), in.ID, in.Lib, in.Path)
-					return err != nil || sealed
+				seen, encrypted, err := s.spaces.Seen(ctx, who(ctx), in.ID, in.Lib, in.Path)
+				if err != nil || seen.ID != n.ID || (in.AsPDF && encrypted) {
+					r.Close()
+					return nil, fault.NotFound
 				}
-				c, ok, err := s.marked(ctx, n, m, "file", n.Mime, sealed, func() (io.ReadCloser, error) { return r, nil })
+				sealed := func() bool { return encrypted }
+				c, ok, err := s.marked(ctx, n, m, variant, n.Mime, sealed, func() (io.ReadCloser, error) { return r, nil })
 				if err != nil || ok {
 					r.Close()
 				}
@@ -687,8 +714,10 @@ func (s *Server) registerSpaces() {
 				}
 				hctx.SetHeader("Content-Type", n.Mime)
 				hctx.SetHeader("Content-Disposition", contentDisposition(kind, n.Name))
-				hctx.SetHeader("Content-Length", strconv.FormatInt(n.Size, 10))
-				hctx.SetHeader("Cache-Control", "private, no-cache")
+				if n.Size >= 0 {
+					hctx.SetHeader("Content-Length", strconv.FormatInt(n.Size, 10))
+				}
+				hctx.SetHeader("Cache-Control", "private, no-store")
 				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
 				hctx.SetStatus(http.StatusOK)
 				_, _ = io.Copy(hctx.BodyWriter(), r)

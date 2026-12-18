@@ -3,6 +3,7 @@ package spaces
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -194,7 +195,7 @@ func (s *Service) linkOf(ctx context.Context, q *store.Queries, slug, target str
 			if i := strings.LastIndexByte(dir, '/'); i >= 0 {
 				dir = dir[:i]
 			}
-			return base + "/libraries/" + strconv.FormatInt(container, 10) + "?path=" + dir + "&file=" + e.Name
+			return base + "/libraries/" + strconv.FormatInt(container, 10) + "?path=" + url.QueryEscape(dir) + "&file=" + url.QueryEscape(e.Name)
 		}
 		return base + "/libraries/" + strconv.FormatInt(container, 10)
 	}

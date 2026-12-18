@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, request, test, type TestInfo } from '@playwright/test'
 import { makeUser, password, shot, unique, watchPolicy } from './helpers'
+import { makePdf } from './pdfgen'
 
 // owner signs in through the API and returns a small client for setting up.
 async function owner(baseURL: string, info: TestInfo) {
@@ -28,6 +29,20 @@ async function owner(baseURL: string, info: TestInfo) {
 }
 
 const sunset = readFileSync(new URL('./fixtures/sunset.png', import.meta.url))
+
+test('a PDF link with Download hidden still shows later pages', async ({ page, baseURL }, info) => {
+  const o = await owner(baseURL!, info)
+  await o.put('/minutes.pdf', makePdf(['First', 'Second'].map((text) => ({ w: 360, h: 420, lines: [text] }))))
+  const link = await o.share({ path: '/minutes.pdf', hideDownload: true })
+  await o.dispose()
+  const csp = watchPolicy(page)
+  await page.goto(`/s/${link.token}`)
+  const second = page.locator('canvas[data-page="2"]')
+  await second.scrollIntoViewIfNeeded()
+  await expect(second).toHaveCSS('aspect-ratio', /360\s*\/\s*420/)
+  await expect(page.getByRole('link', { name: 'Download' })).toHaveCount(0)
+  expect(csp).toEqual([])
+})
 
 test('a picture behind a password', async ({ page, baseURL }, info) => {
   const o = await owner(baseURL!, info)

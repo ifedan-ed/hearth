@@ -12,7 +12,7 @@
 // under it (Show items from subcollections, remembered). A search covers
 // what is shown, the whole library, or collections chosen (the scope
 // beside the search box, shown while searching).
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useMedia } from '../../lib/media'
 import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
@@ -24,8 +24,9 @@ import { ask, Button, Empty, ErrorText, IconButton, Loading, toast } from '../..
 import { DRAG_RECORDS } from './CollectionTree'
 import { CollectionPicker, ScopeDialog } from './dialogs'
 import { placePath, type Place, type SearchScope } from './ReferencesScreen'
-import { RecordPanel } from './RecordPanel'
 import { rapi, type Collection, type Library, type ListScope, type Row } from './rapi'
+
+const RecordPanel = lazy(() => import('./RecordPanel'))
 
 const ROW = 56
 
@@ -240,8 +241,8 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
         {rows !== null && <div className="ref-foot muted">{shown.length === 1 ? '1 reference' : `${shown.length.toLocaleString()} references`}</div>}
       </div>
       {place.record > 0 && (
-        <RecordPanel key={place.record} id={place.record} lib={library.id} collections={collections} canEdit={canEdit && !trash}
-          onClose={close} onChanged={onChanged} />
+        <Suspense fallback={null}><RecordPanel key={place.record} id={place.record} lib={library.id} collections={collections} canEdit={canEdit && !trash}
+          onClose={close} onChanged={onChanged} /></Suspense>
       )}
       {moving && <CollectionPicker title="Add to collection" collections={collections} onClose={() => setMoving(false)} onPick={async (c) => {
         await rapi.batch(library.id, { ids, addTo: c })

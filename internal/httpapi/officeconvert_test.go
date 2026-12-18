@@ -164,6 +164,52 @@ func fileID(t *testing.T, c *client, p string) int64 {
 	return pnum(must(t, c.do("GET", "/api/v1/files/stat?path="+q(p), nil), 200).body["id"])
 }
 
+// A conversion must read the same approved bytes as Download even after
+// several drafts and thinning, without creating an item in the library.
+func TestSpaceOfficeReader(t *testing.T) {
+	w := newSpaceWorld(t, func(c *config.Config) { c.Office.JWTSecret = convertSecret })
+	ce := newConvertEngine(t)
+	ce.pdf = []byte("%PDF-stand-in")
+	w.e.useEngine(t, true, ce.srv.URL, w.e.base, nil)
+	lib := must(t, w.owner.do("POST", w.base+"/libraries", map[string]any{
+		"title": "Review", "contentApproval": true, "showInFiles": false,
+	}), 201)
+	base := w.base + "/libraries/" + itoa(num(t, lib.body, "id"))
+	file := base + "/content?path=/policy.docx"
+	view := file + "&asPdf=1"
+	must(t, w.member.do("PUT", file, []byte("first draft")), 200)
+	must(t, w.visitor.do("GET", view, nil), 404)
+	must(t, w.owner.do("POST", base+"/approve", map[string]any{"path": "/policy.docx", "on": true}), 200)
+	for _, draft := range []string{"second draft", "third draft", "fourth draft"} {
+		must(t, w.member.do("PUT", file, []byte(draft)), 200)
+	}
+	must(t, w.stranger.do("GET", view, nil), 404)
+	for c, want := range map[*client]string{w.visitor: "first draft", w.member: "fourth draft"} {
+		doc := must(t, c.do("GET", base+"/doc?path=/policy.docx", nil), 200)
+		if got := num(t, doc.body, "size"); got != int64(len(want)) {
+			t.Errorf("metadata size %d, want %d", got, len(want))
+		}
+		r := must(t, c.do("GET", view, nil), 200)
+		if string(r.raw) != string(ce.pdf) || r.header.Get("Content-Type") != "application/pdf" {
+			t.Fatalf("rendition: %s %s", r.header, r.raw)
+		}
+		ce.mu.Lock()
+		if len(ce.fetched) != 1 {
+			t.Errorf("expected one conversion, got %d", len(ce.fetched))
+		}
+		for key, got := range ce.fetched {
+			if got != want {
+				t.Errorf("engine read %q, want %q", got, want)
+			}
+			delete(ce.fetched, key)
+		}
+		ce.mu.Unlock()
+	}
+	if items := list(must(t, w.owner.do("GET", base+"?path=/", nil), 200), "items"); len(items) != 1 {
+		t.Fatalf("view created a file: %v", items)
+	}
+}
+
 func TestConvertToPDFThroughHearthOffice(t *testing.T) {
 	e, ce := convertEnv(t, convertSecret)
 	e.user("dan", false, "user")

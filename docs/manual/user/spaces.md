@@ -111,6 +111,10 @@ can only view see them read only.
 
 In a library you can:
 
+- click a PDF to read it in Hearth. With Office conversion available,
+  Word documents, spreadsheets and presentations also open for reading.
+  Viewing creates no extra file. Choose Details for properties,
+  approval and versions, or Download to save the original;
 - upload files (drag them onto the list, or use the upload button) and
   make folders with New folder;
 - add columns with Add column, and fill them in a file's Properties;
@@ -244,7 +248,9 @@ menu, header and pages, and without anything a reader cannot use.
 - A table shows the rows of its default view, at most the first 500.
   Columns that hold people, email addresses, phone numbers, lookups and
   calculated values are left out.
-- Files lists the folder you included. Clicking a file downloads it.
+- Files lists the folder you included. A PDF opens in the browser's
+  reader where supported, with a separate Download link. Other files
+  download when clicked.
 
 On a phone, the side menu opens from the button beside the space's name,
 and search from the magnifier. The pages follow the reader's light or

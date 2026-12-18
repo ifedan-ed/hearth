@@ -95,6 +95,8 @@ func publicHref(p *spaces.Publication, raw string) (string, bool) {
 			at := path.Clean("/" + strings.Trim(u.Query().Get("path"), "/"))
 			if f.Path != "/" && at != f.Path && !strings.HasPrefix(at, f.Path+"/") {
 				at = f.Path
+			} else if name := u.Query().Get("file"); name != "" && name != "." && name != ".." && !strings.ContainsAny(name, `/\`) {
+				return fileHref(p, id, path.Join(at, name)) + "?view=1", true
 			}
 			return folderHref(p, id, at), true
 		}

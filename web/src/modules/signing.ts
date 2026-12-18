@@ -8,7 +8,7 @@
 // archive, retention, remote signing service).
 import { lazyNamed, lazyScreen, type HearthModule } from '../shell/modules'
 
-const isPDF = (name: string) => name.toLowerCase().endsWith('.pdf')
+import { isPDF } from './pdf'
 const screens = () => import('../screens/signing/Signing')
 
 export const signing: HearthModule = {
