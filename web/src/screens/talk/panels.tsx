@@ -14,7 +14,7 @@ import { ask, Avatar, Button, Copy, Dialog, Empty, ErrorText, IconButton, Loadin
 import { addMembers, join, leave, noteToSelf, setAbout, setAccess, setPicture, startConversation } from './members'
 import { canWrite, deliver, inOrder, refresh, state, type Room } from './store'
 import { call } from './crypt'
-import { RoomAvatar, roomName, type MakingWhat } from './Talk'
+import { RoomAvatar, roomName, UnavailableChat, type MakingWhat } from './Talk'
 import '../../ui/shared.css'
 
 // startChat opens (or finds) a direct room or makes a group (here, with
@@ -437,7 +437,7 @@ export function JoinLink({ token }: { token: string }) {
     navigate(`/talk/r/${room}`, true)
   })
   if (r === undefined) return <Loading />
-  if (r === null) return <Empty icon="chat" text="This link does not work" />
+  if (r === null) return <UnavailableChat text="This link does not work" />
   return (
     <div className="talk-join" data-surface="card">
       <span className="only-phone talk-join-back"><Button icon="back" onClick={() => navigate('/talk')}>Chats</Button></span>

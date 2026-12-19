@@ -121,7 +121,7 @@ func (s *Service) plugNmeetVisit(token string, visitor func(context.Context) (Vi
 	}
 }
 
-// JoinPlugNmeet issues a one-use URL for a verified visitor. No direct or
+// JoinPlugNmeet issues a short-lived URL for a verified visitor. No direct or
 // group call, Talk meeting or guest token for another room can use it.
 func (s *Service) JoinPlugNmeet(ctx context.Context, token string, visitor func(context.Context) (Visitor, error)) (string, error) {
 	if s.d.PlugNmeet == nil {

@@ -49,7 +49,7 @@ const keyOf = (token: string) => `hearth.meetGuest.${token}`
 
 // Reserve a blank tab during the click. A visitor can be in the lobby
 // longer than the browser allows a popup after a gesture. Detach the
-// opener immediately and keep the one-use address out of Hearth's page,
+// opener immediately and keep the short-lived address out of Hearth's page,
 // storage, history and errors. The invitation must never be a referrer.
 function meetingTab(cancel: () => void) {
   const tab = window.open('', '_blank')
@@ -235,7 +235,7 @@ export default function Meeting({ token }: { token: string }) {
   }, [finish])
 
   // Each attempt is a lobby knock. An admitted visitor takes the
-  // provider's one-use address or joins Talk by the meeting's Way.
+  // provider's short-lived address or joins Talk by the meeting's Way.
   // Cancel ends the round, including any pending provider request.
   const enter = async (video: boolean, round: Set<number>, restore?: Resume) => {
     if (!view?.me || !view.calls || view.ended) return

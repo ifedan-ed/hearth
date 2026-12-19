@@ -26,7 +26,7 @@
 // A signature field signed already (with a certificate, or by hand: a
 // picture in it, the field then read-only) is no step, and a press on it
 // says "This box is already signed" (the server refuses it the same way).
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { currentBoot } from '../../lib/boot'
 import { Icon } from '../../ui/icons'
 import { RowMenu } from '../../ui/rowmenu'
@@ -86,6 +86,18 @@ export default function FillSign({ needs, surface, canEdit, restricted, dirty, s
   const boxOf = (s: Step): Box => boxes[s.key] ?? (s.box as Box)
   const text = summary(needs.counts)
   const bottom = useKeyboardGap()
+
+  // The notice loads independently of the first page. If a form field
+  // is already in use, keep it under the pointer as the notice arrives
+  // so a second press in the same place can clear a tick.
+  const notice = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const bar = notice.current
+    const pages = surface.viewer.container
+    if (bar && (dirty || pages.querySelector('.annotationLayer :is(:focus, :active)'))) {
+      pages.scrollTop += bar.offsetHeight + parseFloat(getComputedStyle(bar).marginBottom)
+    }
+  }, [])
 
   // The places over the pages: each place (the current one movable), and
   // what was put in each.
@@ -206,7 +218,7 @@ export default function FillSign({ needs, surface, canEdit, restricted, dirty, s
   if (closed || !text) return null
   if (!active) {
     return (
-      <div className="pdf-needs" role="status">
+      <div ref={notice} className="pdf-needs" role="status">
         <Icon name="signature" size={20} />
         <span>{noFill || text}</span>
         {canEdit && !noFill && <Button kind="primary" onClick={() => { setActive(true); setAt(0) }}>Fill & Sign</Button>}

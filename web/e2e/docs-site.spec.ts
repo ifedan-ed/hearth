@@ -8,9 +8,9 @@
 // button's drawer, 16 px search field, 44 px rows, no sideways scroll;
 // the search; and every link and picture of every page. Screenshots go to
 // screenshots/<project>/docs-site-*.png.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -18,11 +18,46 @@ const web = resolve(import.meta.dirname, '..')
 let site = ''
 const url = (p: string) => pathToFileURL(join(site, p)).href
 
+// The build mirror contains the full manual. The six engineering notes and
+// publication rules used for the technical reference stay in the source
+// checkout. Exercise that same generator in a private test directory with
+// small reference inputs there, as we do for the OpenAPI download. Never
+// change the publication script or let a partial checkout pass unnoticed.
+function siteBuilder() {
+  const sources = ['development', 'design', 'protocols', 'sync-api', 'talk-format', 'signup-hooks']
+  if (existsSync(join(web, '../scripts/export')) ||
+      sources.some((name) => existsSync(join(web, '../docs', name + '.md')))) {
+    return 'scripts/docs-site.mjs'
+  }
+  const tmp = mkdtempSync(join(web, 'test-results', 'site-source-'))
+  const docs = join(tmp, 'docs')
+  const scripts = join(tmp, 'web/scripts')
+  mkdirSync(docs)
+  mkdirSync(scripts, { recursive: true })
+  mkdirSync(join(tmp, 'scripts/export'), { recursive: true })
+  symlinkSync(join(web, '../docs/manual'), join(docs, 'manual'), 'dir')
+  for (const asset of ['docs-site.mjs', 'manual.mjs', 'docs-site', '../src/modules/help.ts']) {
+    cpSync(join(web, 'scripts', asset), join(scripts, asset), { recursive: true })
+  }
+  writeFileSync(join(tmp, 'scripts/export/public-replace.txt'), 'example-author==>maintainer\n')
+  const table = '\n\n| Property name | What the client receives |\n| --- | --- |\n| Long property name | A value in the response. |\n'
+  const notes = [
+    '# Development\n\n## Layout\n\nSource folders.\n\n## Building\n\nBuild steps.',
+    '# Design\n\n## How to add a module\n\nRegister it.',
+    '# WebDAV, CalDAV and CardDAV',
+    '# The sync API\n\nBy example-author.\n\n## Block transfer' + table + '\n## 18. Open points\n\nUnsettled.',
+    '# Talk formats' + table,
+    '# Sign-up hooks',
+  ]
+  sources.forEach((name, i) => writeFileSync(join(docs, name + '.md'), notes[i]))
+  return join(scripts, 'docs-site.mjs')
+}
+
 test.beforeAll(({}, info) => {
   site = join(web, 'test-results', `docs-site-${info.project.name}`)
   // A small OpenAPI document stands in for the one ops-ansible takes from
   // the running release: the operations page and its download.
-  execFileSync(process.execPath, ['scripts/docs-site.mjs', site, '--openapi', 'e2e/fixtures/openapi-small.json', '--version', 'test'], { cwd: web, stdio: 'pipe' })
+  execFileSync(process.execPath, [siteBuilder(), site, '--openapi', 'e2e/fixtures/openapi-small.json', '--version', 'test'], { cwd: web, stdio: 'pipe' })
 })
 
 const phone = (page: Page) => (page.viewportSize()?.width ?? 1440) <= 860
@@ -81,6 +116,7 @@ test('the technical reference: its pages, notes, drawing and tables', async ({ p
   await expect(page.locator('h2', { hasText: 'Open points' })).toHaveCount(0)
   await expect(page.locator('h2', { hasText: 'Block transfer' })).toHaveCount(1)
   const text = await page.locator('article').innerText()
+  expect(text).not.toContain('example-author')
   expect(text).not.toMatch(/\bDaniel\b|decisions\.md|docs\/sync\.md|changelog/)
   if (phone(page)) await noSideways(page)
   await shot(page, 'reference')
@@ -165,6 +201,8 @@ test('search finds a section and leads to it; Escape brings the page back', asyn
   const q = page.locator('#q')
   await expect(q).toBeVisible()
   expect(parseFloat(await q.evaluate((el) => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16)
+  if (phone(page)) expect((await q.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  await textContrast(q, '::placeholder')
   await q.fill('passkey')
   await expect(page.locator('main h1')).toHaveText('Search')
   const first = page.locator('.results a').first()
@@ -177,6 +215,99 @@ test('search finds a section and leads to it; Escape brings the page back', asyn
   const href = await first.getAttribute('href')
   await first.click()
   await expect(page).toHaveURL(new RegExp(href!.replace(/^(\.\.\/)+/, '').replace(/[.#]/g, '\\$&') + '$'))
+})
+
+// Labels sit on the callout's grey, highlighted words on their own gold.
+async function textContrast(text: Locator, pseudo = '') {
+  const ratio = await text.evaluate((el, part) => {
+    const luminance = (rgb: string) => {
+      const [r, g, b] = rgb.match(/[\d.]+/g)!.map((n) => {
+        const x = Number(n) / 255
+        return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const a = luminance(getComputedStyle(el, part).color)
+    const b = luminance(getComputedStyle(el.closest('.callout') ?? el).backgroundColor)
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  }, pseudo)
+  expect(ratio, 'small text contrast').toBeGreaterThanOrEqual(4.5)
+}
+
+test('dark mode keeps callout labels and highlighted search text readable', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto(url('user/getting-started.html'))
+  await textContrast(page.locator('#q'), '::placeholder')
+  await textContrast(page.locator('.callout.note .callout-label').first())
+  await textContrast(page.locator('.callout.warning .callout-label').first())
+  await page.locator('#q').fill('passkey')
+  await textContrast(page.locator('.results mark').first())
+  await shot(page, 'search-dark')
+})
+
+// file: loads cannot be delayed with page.route. Serve the built files
+// through Playwright so the search script can arrive after more typing.
+async function holdSearch(page: Page, failFirst = false) {
+  let release!: () => void
+  const gate = new Promise<void>((ready) => { release = ready })
+  let requests = 0
+  await page.route('https://docs.test/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/search-index.js') {
+      requests++
+      if (failFirst && requests === 1) return route.abort()
+      await gate
+    }
+    const file = join(site, path)
+    if (!existsSync(file)) return route.fulfill({ status: 404 })
+    await route.fulfill({ path: file })
+  })
+  await page.goto('https://docs.test/user/files.html')
+  expect(requests).toBe(0)
+  return { release, requests: () => requests }
+}
+
+test('one delayed index for several keystrokes, Escape still keeps the article', async ({ page }) => {
+  const { release, requests } = await holdSearch(page)
+  const q = page.locator('#q')
+  const script = page.locator('script[src$="search-index.js"]')
+  try {
+    await q.fill('pa')
+    await expect.poll(requests).toBe(1)
+    await q.fill('passkey')
+    await expect(script).toHaveCount(1)
+    await script.evaluate((s) => s.addEventListener('load', () => s.setAttribute('data-loaded', 'yes')))
+    await q.press('Escape')
+    await expect(page.locator('main h1')).toHaveText('Files')
+  } finally {
+    release()
+  }
+  await expect(script).toHaveAttribute('data-loaded', 'yes')
+  await expect(page.locator('main h1')).toHaveText('Files')
+  await expect(q).toHaveValue('')
+  await q.fill('passkey')
+  await expect(page.locator('.results a').first()).toBeVisible()
+  expect(requests()).toBe(1)
+})
+
+test('a failed index can be retried and uses the latest query', async ({ page }) => {
+  const { release, requests } = await holdSearch(page, true)
+  const q = page.locator('#q')
+  try {
+    await q.fill('missing-word')
+    await expect(page.getByRole('alert')).toContainText('Could not load')
+    await expect(q).toHaveValue('missing-word')
+    const retry = page.getByRole('button', { name: 'Try again' })
+    expect((await retry.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await retry.click()
+    await expect.poll(requests).toBe(2)
+    await q.fill('using passkeys')
+  } finally {
+    release()
+  }
+  await expect(page.locator('.results a[href$="getting-started.html#using-passkeys"]')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(requests()).toBe(2)
 })
 
 test('every page: links and pictures resolve, no sideways scroll on phones', async ({ page }) => {

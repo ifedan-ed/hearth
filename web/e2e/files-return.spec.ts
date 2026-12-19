@@ -32,7 +32,18 @@ const rowOf = (page: Page, name: string) =>
 // bringIn scrolls the page down until el shows, then puts it in the
 // middle of the screen (clear of the header and a phone's bars).
 async function bringIn(page: Page, el: Locator) {
-  for (let i = 0; i < 80 && !(await el.isVisible()); i++) await page.evaluate(() => scrollBy(0, 400))
+  // The folder updates its rendered rows in the scroll handler's next
+  // animation frame. A tight loop can go from the first to the last
+  // window without ever drawing the row in between, especially in WebKit.
+  if (!(await el.isVisible())) {
+    await page.waitForFunction(() => document.documentElement.scrollHeight > innerHeight)
+    for (let i = 0; i < 80 && !(await el.isVisible()); i++) {
+      await page.evaluate(() => new Promise<void>((ready) => {
+        scrollBy(0, Math.min(400, innerHeight / 2))
+        requestAnimationFrame(() => requestAnimationFrame(() => ready()))
+      }))
+    }
+  }
   await expect(el).toBeVisible()
   const top = (await el.boundingBox())!.y
   await page.evaluate((t) => scrollBy(0, t - innerHeight / 2), top)
@@ -252,16 +263,21 @@ test('coming back to a list keeps its place; its top rows stay', async ({ page, 
     await rowOf(page, 'file 0002.json').getByRole('button', { name: 'Actions for file 0002.json' }).click()
     await page.getByRole('menuitem', { name: 'Move' }).click()
     const picker = page.getByRole('dialog', { name: 'Move to' })
-    await picker.getByRole('button', { name: 'New folder' }).click()
-    const naming = page.getByRole('dialog', { name: 'New folder' })
-    await naming.getByLabel('Name').fill('Moved here')
+    const move = picker.getByRole('button', { name: 'Move here' })
+    // The file is already here. Creating a folder changes the destination.
+    await expect(move).toBeDisabled()
+    await picker.getByRole('button', { name: 'New folder', exact: true }).click()
+    const naming = picker.getByRole('textbox', { name: 'New folder name', exact: true })
+    await expect(naming).toBeEditable()
+    await naming.fill('Moved here')
     await shot(page, info, 'return-08-picker-new-folder')
-    await naming.getByRole('button', { name: 'Create' }).click()
+    await picker.getByRole('button', { name: 'Create', exact: true }).click()
     await expect(naming).toBeHidden()
     // Inside the new folder, which is the one chosen.
     await expect(picker.getByRole('navigation', { name: 'Folder' })).toContainText('Moved here')
     await expect(picker.getByText('No folders')).toBeVisible()
-    await picker.getByRole('button', { name: 'Move here' }).click()
+    await expect(move).toBeEnabled()
+    await move.click()
     await expect(picker).toBeHidden()
     await expect(rowOf(page, 'file 0002.json')).toHaveCount(0)
     await page.goto('/files/all/Long/Moved%20here')

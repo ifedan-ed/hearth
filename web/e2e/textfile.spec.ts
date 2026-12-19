@@ -124,6 +124,7 @@ test('a text file is edited, saved as a version and opened again', async ({ page
     const seen = await page.evaluate((k) => innerHeight - k, kb)
     await expect.poll(async () => (await box.boundingBox())!.y + (await box.boundingBox())!.height).toBeLessThanOrEqual(seen + 1)
     const save = (await v.getByRole('button', { name: 'Save' }).boundingBox())!
+    expect(save.height).toBeGreaterThanOrEqual(44)
     expect(save.y + save.height).toBeLessThanOrEqual(seen)
     await shot(page, info, 'txt-03-edit-keyboard')
     await page.evaluate(() => document.documentElement.style.removeProperty('--kb'))

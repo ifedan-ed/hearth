@@ -602,13 +602,17 @@ func (s *Service) servePoll(w http.ResponseWriter, r *http.Request) {
 		d.Error, status = errorText(err), statusOf(err)
 		d.Name, d.Email = in.Name, in.Email
 	}
-	if r.URL.Query().Get("done") == "1" {
-		d.Done = "Saved"
-	}
 	answers := map[string]string{}
-	if vote, ok := s.myVote(ctx, row.ID, mine); ok && r.Method == http.MethodGet {
-		d.Name, d.Email = vote.Name, vote.Email
-		answers = voteAnswers(vote)
+	if r.Method == http.MethodGet {
+		if vote, ok := s.myVote(ctx, row.ID, mine); ok {
+			d.Name, d.Email = vote.Name, vote.Email
+			answers = voteAnswers(vote)
+			// A repeat submission keeps the previous redirect's query.
+			// Only confirm a saved answer on the participant's return.
+			if r.URL.Query().Get("done") == "1" {
+				d.Done = "Saved"
+			}
+		}
 	}
 	d.Closed = map[bool]string{true: "closed"}[p.Closed]
 	for _, o := range p.Options {

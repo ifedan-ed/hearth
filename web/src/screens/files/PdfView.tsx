@@ -4,10 +4,10 @@
 // and let go again when they are far away, so a long PDF scrolled through
 // to the end holds a few pages' pixels, not every page's. A page that
 // leaves before it is drawn is called off.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { drawScale } from '../../lib/pdfpixels'
 import { dataOptions, keptWorker, pdfjs } from '../../lib/pdfjs'
-import { Loading } from '../../ui/ui'
+import { IconButton, Loading } from '../../ui/ui'
 import './document.css'
 
 // NEAR is how far beyond the screen a page is drawn; FAR how far away a
@@ -120,8 +120,68 @@ export default function PdfView({ url, data, failure, zoom }: { url?: string; da
   if (doc === null) return <p role="status">{failure ?? 'Cannot show this PDF'}</p>
   if (!doc) return <Loading />
   return (
-    <div ref={box} className="viewer-pdf" aria-label="PDF">
-      {Array.from({ length: doc.numPages }, (_, i) => <canvas key={i} data-page={i + 1} width={612} height={792} aria-label={`Page ${i + 1}`} />)}
+    <>
+      <div ref={box} className="viewer-pdf" role="region" aria-label="PDF" tabIndex={0}>
+        {Array.from({ length: doc.numPages }, (_, i) => <canvas key={i} data-page={i + 1} width={612} height={792} aria-label={`Page ${i + 1}`} />)}
+      </div>
+      {zoom && doc.numPages > 1 && <PageControls box={box} count={doc.numPages} />}
+    </>
+  )
+}
+
+// Keep scrolling out of the parent component. A page change should
+// update only the controls, even in a book with thousands of canvases.
+function PageControls({ box, count }: { box: RefObject<HTMLDivElement | null>; count: number }) {
+  const [page, setPage] = useState(1)
+  const [draft, setDraft] = useState<string>()
+  useEffect(() => {
+    const root = box.current
+    if (!root) return
+    let frame = 0
+    const read = () => {
+      frame = 0
+      // Page heights can differ. The canvas at the reading line is
+      // found by its position, without fetching or rendering its peers.
+      const line = root.scrollTop + Math.min(96, root.clientHeight / 3)
+      let low = 0
+      let high = count
+      while (low + 1 < high) {
+        const mid = Math.floor((low + high) / 2)
+        if ((root.children[mid] as HTMLElement).offsetTop <= line) low = mid
+        else high = mid
+      }
+      const atEnd = root.scrollTop > 0 && root.scrollTop + root.clientHeight >= root.scrollHeight - 1
+      setPage(atEnd ? count : low + 1)
+    }
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(read) }
+    root.addEventListener('scroll', schedule, { passive: true })
+    return () => {
+      cancelAnimationFrame(frame)
+      root.removeEventListener('scroll', schedule)
+    }
+  }, [box, count])
+
+  const go = (n: number) => {
+    setDraft(undefined)
+    const root = box.current
+    if (!root || !Number.isInteger(n) || n < 1 || n > count) return
+    const target = root.children[n - 1] as HTMLElement
+    root.scrollLeft = 0
+    root.scrollTop = target.offsetTop - (root.children[0] as HTMLElement).offsetTop
+    setPage(n)
+  }
+  return (
+    <div role="group" aria-label="Page navigation" className="document-navigation">
+      <IconButton type="button" icon="chevronUp" label="Previous page" disabled={page === 1} onClick={() => go(page - 1)} />
+      <input type="text" inputMode="numeric" aria-label="Page number" value={draft ?? String(page)}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => { if (draft !== undefined) go(Number(draft)) }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() }
+        }} />
+      <span>of {count}</span>
+      <IconButton type="button" icon="chevronDown" label="Next page" disabled={page === count} onClick={() => go(page + 1)} />
     </div>
   )
 }

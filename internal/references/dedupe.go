@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"hearth/internal/csl"
@@ -22,10 +23,10 @@ import (
 // (sameTitle): a wrong DOI or PMID in a file never files another paper.
 // Where one of the two has no identifier (a thesis, a report, a chapter
 // from a reference file), a title written a little differently counts
-// too: close (closeTitle), with the same year and a first author's
-// family name spelt alike (sameSurname) (alike; Maintainer, 2026-12-15). An
-// identifier its source says names another paper (check.go, mismatch)
-// is no key at all.
+// too: close (closeTitle), with matching numbers, the same year and a
+// first author's family name spelt alike (sameSurname) (alike; Maintainer,
+// 2026-12-15). An identifier its source says names another paper
+// (check.go, mismatch) is no key at all.
 //
 // Possible: the same long title (30 or more) and first author with years
 // one apart (online first and print), or the same long title and year
@@ -95,7 +96,7 @@ func alike(a, b dupKeys) bool {
 // which the caller compares after (Duplicates keeps each record's pairs).
 func nearly(a, b *dupKeys) bool {
 	return (a.noIDs() || b.noIDs()) && a.fuzzy() && b.fuzzy() && a.Year == b.Year && !differ(*a, *b) &&
-		closeLength(a.Title, b.Title) && sameSurname(a.Author, b.Author)
+		closeLength(a.Title, b.Title) && sameSurname(a.Author, b.Author) && sameNumbers(a.Title, b.Title)
 }
 
 // block is a bucket of records alike may match: the year and one end of
@@ -132,7 +133,44 @@ func closeTitle(a, b string) bool {
 	if a == b {
 		return a != ""
 	}
-	return closeLength(a, b) && dice(a, b) >= minCloseDice
+	return closeLength(a, b) && sameNumbers(a, b) && dice(a, b) >= minCloseDice
+}
+
+// A change from part 1 to part 2 or from 6 to 12 months can leave almost
+// all letter pairs intact. Without a shared identifier, keep these papers
+// separate. Compare each run of digits in order, without allocating a list
+// for every pair of candidate titles.
+func sameNumbers(a, b string) bool {
+	if a == b {
+		return true
+	}
+	next := func(s string) (number, rest string) {
+		start := -1
+		for i, r := range s {
+			if unicode.IsDigit(r) {
+				if start < 0 {
+					start = i
+				}
+			} else if start >= 0 {
+				return s[start:i], s[i:]
+			}
+		}
+		if start >= 0 {
+			return s[start:], ""
+		}
+		return "", ""
+	}
+	for {
+		x, restA := next(a)
+		y, restB := next(b)
+		if x != y {
+			return false
+		}
+		if x == "" {
+			return true
+		}
+		a, b = restA, restB
+	}
 }
 
 // closeLength says the shorter title is at least minCloseLength of the

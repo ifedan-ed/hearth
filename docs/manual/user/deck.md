@@ -116,7 +116,8 @@ permissions. Select Show in Files to find it in its folder.
 
 If you have access through the board alone, you can read PDFs and
 UTF-8 text files (.txt, up to 2 MB) on the card. For a PDF, use Page
-zoom to enlarge the page or choose Fit width.
+zoom to enlarge the page or choose Fit width. For a longer document,
+enter the Page number and press Enter.
 
 Select Save to Files to keep a separate copy in your own Files.
 Download saves the file to your device.

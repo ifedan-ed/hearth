@@ -267,17 +267,27 @@ func (q *Queries) ApptCancelBooking(ctx context.Context, id int64) (ApptBooking,
 
 const apptClosePoll = `-- name: ApptClosePoll :one
 UPDATE appt_polls SET chosen_option = $2, event_uid = $3, closed_at = now(), updated_at = now()
-WHERE id = $1 AND closed_at IS NULL RETURNING id, owner_id, token, title, description, location, zone, calendar_id, chosen_option, event_uid, closed_at, created_at, updated_at
+WHERE id = $1 AND owner_id = $4 AND closed_at IS NULL AND updated_at = $5 RETURNING id, owner_id, token, title, description, location, zone, calendar_id, chosen_option, event_uid, closed_at, created_at, updated_at
 `
 
 type ApptClosePollParams struct {
 	ID           int64
 	ChosenOption *int64
 	EventUid     string
+	OwnerID      int64
+	UpdatedAt    time.Time
 }
 
+// Schedule uses the poll and answers it read to prepare the calendar
+// invitation. Claim that same revision inside the event's transaction.
 func (q *Queries) ApptClosePoll(ctx context.Context, arg ApptClosePollParams) (ApptPoll, error) {
-	row := q.db.QueryRow(ctx, apptClosePoll, arg.ID, arg.ChosenOption, arg.EventUid)
+	row := q.db.QueryRow(ctx, apptClosePoll,
+		arg.ID,
+		arg.ChosenOption,
+		arg.EventUid,
+		arg.OwnerID,
+		arg.UpdatedAt,
+	)
 	var i ApptPoll
 	err := row.Scan(
 		&i.ID,
@@ -452,24 +462,32 @@ func (q *Queries) ApptCreatePoll(ctx context.Context, arg ApptCreatePollParams) 
 }
 
 const apptCreateVote = `-- name: ApptCreateVote :one
-INSERT INTO appt_poll_votes (poll_id, name, email, answers, token_hash) VALUES ($1, $2, $3, $4, $5) RETURNING id, poll_id, name, email, answers, token_hash, created_at, updated_at
+WITH accepting AS (
+    UPDATE appt_polls SET updated_at = clock_timestamp()
+    WHERE id = $5::bigint AND closed_at IS NULL RETURNING id
+)
+INSERT INTO appt_poll_votes (poll_id, name, email, answers, token_hash)
+SELECT id, $1::text, $2::text, $3::jsonb, $4::bytea
+FROM accepting RETURNING id, poll_id, name, email, answers, token_hash, created_at, updated_at
 `
 
 type ApptCreateVoteParams struct {
-	PollID    int64
 	Name      string
 	Email     string
 	Answers   []byte
 	TokenHash []byte
+	PollID    int64
 }
 
+// A vote changes the poll revision in the same statement. A concurrent
+// Schedule either sees the change or closes first and refuses the vote.
 func (q *Queries) ApptCreateVote(ctx context.Context, arg ApptCreateVoteParams) (ApptPollVote, error) {
 	row := q.db.QueryRow(ctx, apptCreateVote,
-		arg.PollID,
 		arg.Name,
 		arg.Email,
 		arg.Answers,
 		arg.TokenHash,
+		arg.PollID,
 	)
 	var i ApptPollVote
 	err := row.Scan(
@@ -534,17 +552,21 @@ func (q *Queries) ApptDeletePollOption(ctx context.Context, arg ApptDeletePollOp
 }
 
 const apptDeleteVote = `-- name: ApptDeleteVote :execrows
-DELETE FROM appt_poll_votes v USING appt_polls p WHERE v.id = $1 AND v.poll_id = p.id AND p.id = $3::bigint AND p.owner_id = $2
+WITH owned AS (
+    UPDATE appt_polls SET updated_at = clock_timestamp()
+    WHERE id = $2::bigint AND owner_id = $3 RETURNING id
+)
+DELETE FROM appt_poll_votes AS v WHERE v.id = $1 AND v.poll_id IN (SELECT owned.id FROM owned)
 `
 
 type ApptDeleteVoteParams struct {
 	ID      int64
-	OwnerID int64
 	PollID  int64
+	OwnerID int64
 }
 
 func (q *Queries) ApptDeleteVote(ctx context.Context, arg ApptDeleteVoteParams) (int64, error) {
-	result, err := q.db.Exec(ctx, apptDeleteVote, arg.ID, arg.OwnerID, arg.PollID)
+	result, err := q.db.Exec(ctx, apptDeleteVote, arg.ID, arg.PollID, arg.OwnerID)
 	if err != nil {
 		return 0, err
 	}
@@ -1073,8 +1095,8 @@ func (q *Queries) ApptUpdatePage(ctx context.Context, arg ApptUpdatePageParams) 
 }
 
 const apptUpdatePoll = `-- name: ApptUpdatePoll :one
-UPDATE appt_polls SET title = $3, description = $4, location = $5, zone = $6, calendar_id = $7, updated_at = now()
-WHERE id = $1 AND owner_id = $2 RETURNING id, owner_id, token, title, description, location, zone, calendar_id, chosen_option, event_uid, closed_at, created_at, updated_at
+UPDATE appt_polls SET title = $3, description = $4, location = $5, zone = $6, calendar_id = $7, updated_at = clock_timestamp()
+WHERE id = $1 AND owner_id = $2 AND closed_at IS NULL RETURNING id, owner_id, token, title, description, location, zone, calendar_id, chosen_option, event_uid, closed_at, created_at, updated_at
 `
 
 type ApptUpdatePollParams struct {
@@ -1117,22 +1139,29 @@ func (q *Queries) ApptUpdatePoll(ctx context.Context, arg ApptUpdatePollParams) 
 }
 
 const apptUpdateVote = `-- name: ApptUpdateVote :one
-UPDATE appt_poll_votes SET name = $2, email = $3, answers = $4, updated_at = now() WHERE id = $1 RETURNING id, poll_id, name, email, answers, token_hash, created_at, updated_at
+WITH accepting AS (
+    UPDATE appt_polls SET updated_at = clock_timestamp()
+    WHERE id = $5::bigint AND closed_at IS NULL RETURNING id
+)
+UPDATE appt_poll_votes AS v SET name = $1, email = $2, answers = $3, updated_at = now()
+WHERE v.id = $4 AND v.poll_id IN (SELECT accepting.id FROM accepting) RETURNING v.id, v.poll_id, v.name, v.email, v.answers, v.token_hash, v.created_at, v.updated_at
 `
 
 type ApptUpdateVoteParams struct {
-	ID      int64
 	Name    string
 	Email   string
 	Answers []byte
+	ID      int64
+	PollID  int64
 }
 
 func (q *Queries) ApptUpdateVote(ctx context.Context, arg ApptUpdateVoteParams) (ApptPollVote, error) {
 	row := q.db.QueryRow(ctx, apptUpdateVote,
-		arg.ID,
 		arg.Name,
 		arg.Email,
 		arg.Answers,
+		arg.ID,
+		arg.PollID,
 	)
 	var i ApptPollVote
 	err := row.Scan(

@@ -24,7 +24,7 @@ export const aapi = {
   createPoll: (p: PollInput) => api<Poll>('POST', '/appointments/polls', p),
   updatePoll: (id: number, p: PollInput) => api<Poll>('PUT', `/appointments/polls/${id}`, p),
   deletePoll: (id: number) => api('DELETE', `/appointments/polls/${id}`),
-  schedule: (id: number, optionId: number) => api<Poll>('POST', `/appointments/polls/${id}/schedule`, { optionId }),
+  schedule: (id: number, optionId: number, revision?: string) => api<Poll>('POST', `/appointments/polls/${id}/schedule`, { optionId, revision }),
   removeVote: (id: number, vote: number) => api('DELETE', `/appointments/polls/${id}/votes/${vote}`),
   // The calendars to write to and check: the person's own and shared ones.
   calendars: async () => ((await api<Schemas['CollectionsOutputBody']>('GET', '/pim/collections?kind=calendar')).collections ?? [])

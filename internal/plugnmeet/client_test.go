@@ -48,6 +48,45 @@ func TestPlugNmeetPrivateCA(t *testing.T) {
 	}
 }
 
+func TestPlugNmeetAdmissionByPreset(t *testing.T) {
+	// Only the Meeting preset uses Hearth's own lobby. Explicitly send
+	// false there, keeping the provider lobby for the other presets.
+	wait := map[Preset]bool{Meeting: false, Classroom: true, Webinar: true, Private: true}
+	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var data object
+		if r.Method != http.MethodPost || r.URL.Path != "/auth/room/create" || json.NewDecoder(r.Body).Decode(&data) != nil {
+			t.Error("expected a room creation request")
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		id, _ := data["room_id"].(string)
+		metadata, _ := data["metadata"].(object)
+		features, _ := metadata["room_features"].(object)
+		lobby, _ := features["waiting_room_features"].(object)
+		if want, ok := wait[Preset(id)]; !ok || lobby["is_active"] != want {
+			t.Errorf("%s: waiting_room_features.is_active = %v, want %v", id, lobby["is_active"], want)
+		}
+		for _, name := range []string{"external_broadcasting_features", "ingress_features", "sip_dial_in_features", "insights_features"} {
+			feature, _ := features[name].(object)
+			if feature["is_allow"] != false {
+				t.Errorf("%s: %s must be explicitly disabled", id, name)
+			}
+		}
+		io.WriteString(w, `{"status":true}`)
+	}))
+	defer s.Close()
+	c, err := New(s.URL, "key", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.http.Transport = s.Client().Transport
+	for preset := range wait {
+		if err := c.Create(t.Context(), string(preset), "Example", preset, 10, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestRoomLifecycle(t *testing.T) {
 	var mu sync.Mutex
 	active, creates, ends := false, 0, 0

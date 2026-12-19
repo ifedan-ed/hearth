@@ -32,7 +32,11 @@
 .meet-lobby li { display: flex; align-items: center; gap: 8px; }
 .meet-lobby-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .meet-lobby-float {
-  position: fixed; z-index: 66; top: calc(64px + var(--safe-top)); left: 50%; transform: translateX(-50%);
+  position: fixed; z-index: 66; top: calc(64px + var(--safe-top) + var(--vv-top)); left: 50%; transform: translateX(-50%);
+  /* Leave the top bar and two rows of call controls clear, even with a
+     long queue. Only the floating list needs its own scroll. */
+  max-height: min(50%, calc(100% - 208px - var(--safe-top) - var(--safe-bottom) - var(--vv-top) - var(--kb)));
+  overflow-y: auto; overscroll-behavior: contain;
   width: min(420px, calc(100% - 32px)); padding: 4px 16px 16px; color: var(--text);
   background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-28);
 }

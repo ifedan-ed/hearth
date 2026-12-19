@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"hearth/internal/db/store"
 	"hearth/internal/extract"
@@ -51,6 +52,11 @@ const (
 	reasonTooBig  = "larger than 40 MB"
 	reasonNothing = "no text"
 )
+
+// The six-hour sweep may collect an unreferenced text between storing
+// (or finding) it and the first document claiming it. Only those two
+// publication steps signal this race to indexNow.
+var errTextCollected = errors.New("index: text collected before its document was stored")
 
 // indexDoc is the job's work for one document.
 func (s *Service) indexDoc(ctx context.Context, kind, ref string, prio int) error {
@@ -129,6 +135,9 @@ func (s *Service) indexDoc(ctx context.Context, kind, ref string, prio int) erro
 			return err
 		}
 		t, err := s.q.IndexText(ctx, hash)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("%w: %w", errTextCollected, err)
+		}
 		if err != nil {
 			return err
 		}
@@ -149,6 +158,10 @@ func (s *Service) indexDoc(ctx context.Context, kind, ref string, prio int) erro
 		Path: d.Path, Mime: d.Mime, People: nonNilS(d.People), DocDate: d.Date, Size: d.Size, Etag: d.Etag, Hash: hash,
 		State: state, Reason: reason, TitleWords: titleWords(d.Title)})
 	if err != nil {
+		var pe *pgconn.PgError
+		if errors.As(err, &pe) && pe.Code == "23503" && pe.ConstraintName == "index_docs_hash_fkey" {
+			return fmt.Errorf("%w: %w", errTextCollected, err)
+		}
 		return err
 	}
 	if !had && ld.First != nil {

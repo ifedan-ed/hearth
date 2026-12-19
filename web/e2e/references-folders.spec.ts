@@ -129,11 +129,19 @@ test('collections as folders: the tree, subcollections, Unfiled, a search in cho
 test('duplicates: in a collection, merged with the best fields, Not duplicates, an import into a collection', async ({ page, baseURL }, info) => {
   const { user, a, lib } = await person(baseURL!, info, 'refdup')
   const review = await collection(a, lib, 'Review')
-  // PubMed's record and Crossref's of one paper, in Review.
-  await record(a, lib, { title: 'Secondary antibiotic prophylaxis for latent rheumatic heart disease', author: [{ family: 'Beaton', given: 'A' }, { family: 'Okello', given: 'E' }],
-    'container-title': 'N Engl J Med', issued: { 'date-parts': [[2022, 1]] }, PMID: '34767324', DOI: '10.1056/NEJMoa2102074', page: '230-240' }, review)
-  await record(a, lib, { title: 'Secondary Antibiotic Prophylaxis for Latent Rheumatic Heart Disease', author: [{ family: 'Beaton', given: 'Andrea' }, { family: 'Okello', given: 'Emmy' }, { family: 'Sable', given: 'Craig' }],
-    'container-title': 'New England Journal of Medicine', issued: { 'date-parts': [[2022, 1, 20]] }, DOI: '10.1056/nejmoa2102074', abstract: 'Latent rheumatic heart disease is common.' }, review)
+  // Two copies in Review, edited by hand to add the same DOI. Supplying
+  // the DOI on creation would reuse the first verified Crossref record
+  // and lose the distinct PubMed fields we need to exercise merging.
+  async function editedCopy(csl: Record<string, unknown>) {
+    const id = await record(a, lib, { title: csl.title }, review)
+    await a.call('PATCH', `/references/items/${id}`, { csl: { type: 'article-journal', ...csl } })
+    return id
+  }
+  const pubmed = await editedCopy({ title: 'Secondary antibiotic prophylaxis for latent rheumatic heart disease', author: [{ family: 'Beaton', given: 'A' }, { family: 'Okello', given: 'E' }],
+    'container-title': 'N Engl J Med', issued: { 'date-parts': [[2022, 1]] }, PMID: '34767324', DOI: '10.1056/NEJMoa2102074', page: '230-240' })
+  const crossref = await editedCopy({ title: 'Secondary Antibiotic Prophylaxis for Latent Rheumatic Heart Disease', author: [{ family: 'Beaton', given: 'Andrea' }, { family: 'Okello', given: 'Emmy' }, { family: 'Sable', given: 'Craig' }],
+    'container-title': 'New England Journal of Medicine', issued: { 'date-parts': [[2022, 1, 20]] }, DOI: '10.1056/nejmoa2102074', abstract: 'Latent rheumatic heart disease is common.' })
+  expect(crossref).not.toBe(pubmed)
   // Two different papers that share a title, year and author.
   for (let i = 0; i < 2; i++) await record(a, lib, { title: 'Annual report of the national rheumatic heart disease register', author: [{ family: 'Mensah', given: 'K' }], issued: { 'date-parts': [[2021]] } })
   await a.dispose()
@@ -167,6 +175,7 @@ test('duplicates: in a collection, merged with the best fields, Not duplicates, 
   await expect(rows(page)).toHaveCount(1)
   await rows(page).first().getByRole('button').first().click()
   const side = page.getByRole('complementary', { name: 'Reference' })
+  await expect(side.getByRole('link', { name: /^10\.1056\/nejmoa2102074$/i })).toBeVisible()
   await expect(side.getByRole('link', { name: '34767324' })).toBeVisible()
   await expect(side.getByText('Latent rheumatic heart disease is common.')).toBeVisible()
 

@@ -9,9 +9,10 @@
 // call's screen, they write to each other in the meeting's chat (the
 // unread count, the panel), and with "Let people in directly" on a late
 // guest comes straight in and finds what was said so far. The meeting is
-// in neither person's Talk list. Screenshots m0-m9.
+// in neither person's Talk list. Screenshots m0-m11.
 import { expect, test, type Page } from '@playwright/test'
 import { api, isPhone, makeUser, password, shot, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { keyboard } from './steady'
 
 test.use({ timezoneId: 'Europe/Berlin', locale: 'en-GB' })
 
@@ -244,10 +245,54 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
     const adaChat = page.getByRole('complementary', { name: 'Meeting chat' })
     await expect(adaChat.getByText('Hello from Gail')).toBeVisible()
     await adaChat.getByLabel('Message').fill('Welcome, Gail')
+    if (phone) {
+      // The keyboard takes 280 px. Safari can also pan the page to
+      // reveal the field. Both ends of the panel must stay reachable.
+      for (const pan of [0, 140]) {
+        await keyboard(page, 280, pan)
+        const bounds = await adaChat.evaluate((el) => {
+          const vv = window.visualViewport!
+          const top = el.querySelector('header')!.getBoundingClientRect().top
+          const bottom = el.querySelector('form')!.getBoundingClientRect().bottom
+          return { header: top - vv.offsetTop, form: vv.offsetTop + vv.height - bottom }
+        })
+        expect(bounds.header, 'Close above the keyboard').toBeGreaterThanOrEqual(-1)
+        expect(bounds.form, 'Message and Send above the keyboard').toBeGreaterThanOrEqual(-1)
+      }
+    }
     await adaChat.getByRole('button', { name: 'Send' }).click()
+    if (phone) await keyboard(page, 0)
     await expect(gailChat.getByText('Welcome, Gail')).toBeVisible({ timeout: 10_000 })
     await shot(guest, info, 'm7-guest-chat')
     await adaChat.getByRole('button', { name: 'Close the chat' }).click()
+
+    // Lengthen just the waiting list in the organiser's real call.
+    // Two dozen extra browsers would need to knock every few seconds.
+    const meeting = `**/talk/meet/${ev.talkMeeting}`
+    const waiting = Array.from({ length: 24 }, (_, i) => ({
+      who: -(i + 1), name: `Visitor ${i + 1}`, since: new Date().toISOString(),
+    }))
+    await page.route(meeting, async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...await response.json(), waiting } })
+    })
+    const refresh = () => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    await page.bringToFront()
+    await refresh()
+    const queue = page.locator('.meet-lobby-float')
+    const all = queue.getByRole('button', { name: 'Admit all' })
+    await expect(all).toBeVisible({ timeout: 15_000 })
+    await all.scrollIntoViewIfNeeded()
+    await expect(all).toBeInViewport({ ratio: 0.99 })
+    expect(await queue.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+    const panel = (await queue.boundingBox())!
+    const controls = adaCall.getByRole('toolbar', { name: 'Call controls' })
+    expect(panel.y + panel.height).toBeLessThanOrEqual((await controls.boundingBox())!.y)
+    await controls.getByRole('button', { name: 'Leave' }).click({ trial: true })
+    await shot(page, info, 'm11-crowded-lobby')
+    await page.unroute(meeting)
+    await refresh()
+    await expect(queue).toHaveCount(0, { timeout: 15_000 })
 
     // "Let people in directly": a late guest comes straight in and finds
     // what was said so far in the chat. The organiser leaves the call for

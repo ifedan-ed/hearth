@@ -77,11 +77,20 @@ test('copilot: a presentation made slide by slide, viewed and saved', async ({ p
 
   // Nothing in Files until Save; then Open in Office.
   const me = await api(baseURL!, name, password)
-  const before = JSON.stringify(await me.call('GET', '/files/list?path=/'))
-  expect(before).not.toContain('.pptx')
-  await page.locator('.cp-deck').getByRole('button', { name: 'Save to Files' }).click()
-  await expect(page.locator('.cp-deck').getByRole('link', { name: 'Open in Office' })).toBeVisible()
-  expect(JSON.stringify(await me.call('GET', '/files/list?path=/'))).toContain('Stand-in- slowly photosynthesis.pptx')
+  const files = async (path: string) => (await me.call('GET', '/files/list?path=' + encodeURIComponent(path))).children as
+    { id: number; path: string; isDir: boolean; size: number }[]
+  const before = await files('/')
+  if (before.some((f) => f.path === '/Copilot')) before.push(...await files('/Copilot'))
+  expect(before.filter((f) => /\.pptx$/i.test(f.path))).toHaveLength(0)
+  await card.getByRole('button', { name: 'Save to Files' }).click()
+  const office = card.getByRole('link', { name: 'Open in Office' })
+  await expect(office).toBeVisible()
+  const path = '/Copilot/Stand-in- slowly photosynthesis.pptx'
+  await expect(card.getByText(path, { exact: true })).toBeVisible()
+  const saved = (await files('/Copilot')).filter((f) => f.path === path && !f.isDir)
+  expect(saved).toHaveLength(1)
+  expect(saved[0].size).toBeGreaterThan(0)
+  await expect(office).toHaveAttribute('href', `/office/${saved[0].id}`)
   await me.dispose()
   await shot(page, info, 'dk3-saved')
   expect(policy, "no policy violations").toEqual([])

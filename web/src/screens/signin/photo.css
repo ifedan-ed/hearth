@@ -85,7 +85,9 @@ body:has(.sx-photo) { background: #10151b; }
 }
 @media (max-width: 640px) and (max-height: 620px) {
   .sx-photo-art { height: 110px; }
-  .sx-photo-card { margin-top: 72px; padding-top: 18px; }
+  /* When the keyboard opens, the photo gives up space to the form
+     and credit. At 500px the fixed 72px strip made WebKit scroll. */
+  .sx-photo-card { margin-top: max(10dvh, var(--safe-top)); padding-top: 18px; }
   .sx-photo h1 { margin: 14px 0 14px; font-size: 1.5rem; }
   .sx-photo .sx-slogan { display: none; }
 }

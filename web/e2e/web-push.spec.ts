@@ -232,6 +232,7 @@ test('browser notifications: subscribe, new mail by Web Push, shown by the servi
     // a tab in front only when that tab shows that chat.
     if (inFront) {
       await page.goto('/talk/r/424242')
+      await expect(page.getByText('This chat is not there')).toBeVisible()
       const chat = (room: number, body: string): Sent => ({ kind: 'talk', title: 'Standup', body, tag: `hearth-talk:${room}`, url: `/talk/r/${room}`, room } as Sent)
       await pushIn(w, chat(424242, 'New message from Bob'))
       await page.waitForTimeout(500)
@@ -239,6 +240,11 @@ test('browser notifications: subscribe, new mail by Web Push, shown by the servi
       await pushIn(w, chat(424243, 'New message from Bob'))
       await pushIn(w, chat(424243, '2 new messages'))
       await expect.poll(() => shown(page)).toEqual([expect.objectContaining({ tag: 'hearth-talk:424243', body: '2 new messages' })])
+      // A stale chat notification must still let a phone return to the
+      // chat list and the account menu where notifications are managed.
+      await page.getByRole('button', { name: 'Back to chats' }).click()
+      await expect(page).toHaveURL(/\/talk$/)
+      await expect(page.getByRole('region', { name: 'Chats' })).toBeVisible()
     }
   }
 

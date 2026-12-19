@@ -2703,7 +2703,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Close a poll on one time: an event in your calendar, everyone who gave an address invited */
+        /** Schedule a poll time and invite people who answered yes or maybe and gave an email address */
         post: operations["appt-poll-schedule"];
         delete?: never;
         options?: never;
@@ -14868,7 +14868,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Join an authorised plugNmeet meeting with a one-use link */
+        /** Join an authorised plugNmeet meeting with a short-lived link */
         post: operations["talk-meeting-plugnmeet"];
         delete?: never;
         options?: never;
@@ -17010,6 +17010,8 @@ export interface components {
             location: string;
             options: components["schemas"]["ApptPollOption"][];
             people: components["schemas"]["ApptPollVote"][];
+            /** @description Present with the answers of an open poll. Return this value when scheduling to confirm those answers. */
+            revision?: string;
             title: string;
             token: string;
             url: string;
@@ -17088,6 +17090,8 @@ export interface components {
              * @description The proposed time chosen
              */
             optionId: number;
+            /** @description The poll revision reviewed by the organiser. If it changed, returns 409 so the organiser can review the new answers. */
+            revision?: string;
         };
         ApptSpan: {
             from: string;
@@ -18915,6 +18919,9 @@ export interface components {
             path: string;
         };
         DocMoveInputBody: {
+            expectedEtag?: string;
+            /** Format: int64 */
+            expectedFileId?: number;
             from: string;
             to: string;
         };
@@ -57013,6 +57020,10 @@ export interface operations {
         parameters: {
             query: {
                 path: string;
+                /** @description The selected document, when opened from a listing */
+                expectedFileId?: number;
+                /** @description The document revision selected for review */
+                expectedEtag?: string;
             };
             header?: never;
             path: {

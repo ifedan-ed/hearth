@@ -323,7 +323,7 @@ export default function Workspace({ path }: ScreenProps) {
       removeEventListener('resize', resized)
       for (const m of moves) removeEventListener(m, theirs, { capture: true })
       room.disconnect()
-      s.destroy()
+      s.setDocument(null)
     }
   }, [])
 
@@ -361,8 +361,14 @@ export default function Workspace({ path }: ScreenProps) {
   // The document, opened again whenever its version changes.
   const locked = !!info?.locked
   useEffect(() => {
-    if (!src || !surface || locked) return
+    if (!src || !surface) return
+    if (locked) {
+      surface.setDocument(null)
+      setDoc(null)
+      return
+    }
     let gone = false
+    let displayed = false
     const task = openPdf(urls.content(src.path) + '&v=' + encodeURIComponent(src.etag))
     task.promise.then((d) => {
       if (gone) return
@@ -386,8 +392,8 @@ export default function Workspace({ path }: ScreenProps) {
       if ((surface.viewer.annotationEditorMode as unknown as number) !== EditorType.NONE && surface.viewer.pdfDocument) {
         surface.viewer.annotationEditorMode = { mode: EditorType.NONE }
       }
-      surface.viewer.setDocument(d)
-      ;(surface.viewer.linkService as { setDocument: (d: Doc) => void }).setDocument(d)
+      surface.setDocument(d)
+      displayed = true
       setDoc(d)
       setPages(d.numPages)
       // A new version has new editors, with nothing of their own to undo.
@@ -399,7 +405,8 @@ export default function Workspace({ path }: ScreenProps) {
     })
     return () => {
       gone = true
-      void task.destroy()
+      // Only a load that never reached the viewer is still ours to stop.
+      if (!displayed) void task.destroy()
     }
   }, [src, locked, surface])
 

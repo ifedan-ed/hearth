@@ -223,7 +223,7 @@ type docQuery struct {
 	Path string `query:"path" maxLength:"4096" required:"true"`
 }
 
-type docReadQuery struct {
+type docSelectionQuery struct {
 	ID             int64  `path:"id"`
 	Lib            int64  `path:"lib"`
 	Path           string `query:"path" maxLength:"4096" required:"true"`
@@ -273,8 +273,10 @@ type docMoveInput struct {
 	ID   int64 `path:"id"`
 	Lib  int64 `path:"lib"`
 	Body struct {
-		From string `json:"from" maxLength:"4096"`
-		To   string `json:"to" maxLength:"4096"`
+		From           string `json:"from" maxLength:"4096"`
+		To             string `json:"to" maxLength:"4096"`
+		ExpectedFileID int64  `json:"expectedFileId,omitempty" minimum:"1"`
+		ExpectedETag   string `json:"expectedEtag,omitempty" maxLength:"512"`
 	}
 }
 
@@ -680,7 +682,7 @@ func (s *Server) registerSpaces() {
 			return out(s.spaces.Folder(ctx, who(ctx), in.ID, in.Lib, in.Path, in.View, in.Limit))
 		})
 	register(s, op("space-doc", http.MethodGet, "/spaces/{id}/libraries/{lib}/doc", "One file or folder with its columns and state"), Browser,
-		func(ctx context.Context, in *docReadQuery) (*body[spaces.Doc], error) {
+		func(ctx context.Context, in *docSelectionQuery) (*body[spaces.Doc], error) {
 			d, err := s.spaces.Doc(ctx, who(ctx), in.ID, in.Lib, in.Path)
 			if err == nil && ((in.ExpectedFileID != 0 && d.ID != in.ExpectedFileID) ||
 				(in.ExpectedETag != "" && d.ReviewETag != in.ExpectedETag)) {
@@ -782,11 +784,11 @@ func (s *Server) registerSpaces() {
 		})
 	register(s, op("space-doc-move", http.MethodPost, "/spaces/{id}/libraries/{lib}/move", "Rename or move within the library (editors)"), Browser,
 		func(ctx context.Context, in *docMoveInput) (*body[spaces.Doc], error) {
-			return out(s.spaces.Move(ctx, who(ctx), in.ID, in.Lib, in.Body.From, in.Body.To))
+			return out(s.spaces.Move(ctx, who(ctx), in.ID, in.Lib, in.Body.From, in.Body.To, in.Body.ExpectedFileID, in.Body.ExpectedETag))
 		})
 	register(s, op("space-doc-delete", http.MethodDelete, "/spaces/{id}/libraries/{lib}/content", "Delete to the library's trash (editors)"), Browser,
-		func(ctx context.Context, in *docQuery) (*empty, error) {
-			return &empty{}, s.spaces.DeleteDoc(ctx, who(ctx), in.ID, in.Lib, in.Path)
+		func(ctx context.Context, in *docSelectionQuery) (*empty, error) {
+			return &empty{}, s.spaces.DeleteDoc(ctx, who(ctx), in.ID, in.Lib, in.Path, in.ExpectedFileID, in.ExpectedETag)
 		})
 	register(s, op("space-doc-values", http.MethodPut, "/spaces/{id}/libraries/{lib}/values", "Set a file's column values (editors)"), Browser,
 		func(ctx context.Context, in *docValuesInput) (*body[spaces.Doc], error) {

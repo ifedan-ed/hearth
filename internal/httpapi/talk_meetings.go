@@ -149,7 +149,7 @@ func (s *Server) registerTalkMeetings(need func() error) {
 		})
 
 	register(s, huma.Operation{OperationID: "talk-meeting-plugnmeet", Method: http.MethodPost, Path: "/talk/meet/{token}/plugnmeet", Tags: tags,
-		Summary: "Join an authorised plugNmeet meeting with a one-use link"}, Public,
+		Summary: "Join an authorised plugNmeet meeting with a short-lived link"}, Public,
 		func(ctx context.Context, in *meetInput) (*meetPlugNmeetOutput, error) {
 			if err := need(); err != nil {
 				return nil, err

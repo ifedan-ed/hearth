@@ -262,7 +262,7 @@ func (s *Service) openLibrary(ctx context.Context, q *store.Queries, actor Actor
 
 // Doc is a file or folder of a library with its columns and state.
 type Doc struct {
-	// ReviewETag binds an editor's sign-off or approval to the selected revision.
+	// ReviewETag binds an editor's actions to the selected revision.
 	ReviewETag string    `json:"reviewEtag,omitempty"`
 	ID         int64     `json:"id"`
 	Name       string    `json:"name"`
@@ -609,26 +609,29 @@ func (s *Service) Mkdir(ctx context.Context, actor Actor, spaceID, id int64, pat
 }
 
 // Move renames or moves within a library (editors).
-func (s *Service) Move(ctx context.Context, actor Actor, spaceID, id int64, from, to string) (Doc, error) {
+func (s *Service) Move(ctx context.Context, actor Actor, spaceID, id int64, from, to string, expectedID int64, expectedETag string) (Doc, error) {
 	q := store.New(s.pool)
 	o, err := s.openLibrary(ctx, q, actor, spaceID, id, acl.Edit)
 	if err != nil {
 		return Doc{}, err
 	}
-	if _, _, err := s.files.Move(ctx, o.fu, from, to, false, nil); err != nil {
-		return Doc{}, err
+	cond := files.Cond{ID: expectedID, IfMatch: expectedETag}
+	if _, err := s.files.MoveEntry(ctx, o.fu, from, to, files.MoveOptions{Cond: cond}); err != nil {
+		return Doc{}, files.SelectionError(err)
 	}
 	return s.doc(ctx, q, o, to)
 }
 
 // DeleteDoc moves a file or folder of a library to its trash (editors),
 // unless retention, a hold or someone's check-out keeps it.
-func (s *Service) DeleteDoc(ctx context.Context, actor Actor, spaceID, id int64, path string) error {
+func (s *Service) DeleteDoc(ctx context.Context, actor Actor, spaceID, id int64, path string, expectedID int64, expectedETag string) error {
 	o, err := s.openLibrary(ctx, store.New(s.pool), actor, spaceID, id, acl.Edit)
 	if err != nil {
 		return err
 	}
-	return s.files.Delete(ctx, o.fu, path, nil)
+	cond := files.Cond{ID: expectedID, IfMatch: expectedETag}
+	_, err = s.files.DeleteEntry(ctx, o.fu, path, files.DeleteOptions{Cond: cond})
+	return files.SelectionError(err)
 }
 
 // Download opens a file to read. A reader of a library under content

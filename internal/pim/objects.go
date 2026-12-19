@@ -151,6 +151,10 @@ func (c Collection) zone() *time.Location {
 // PutObject stores a resource at an address, creating or replacing it.
 // It returns the stored object and whether it was new.
 func (s *Service) PutObject(ctx context.Context, u User, coll Collection, uri string, data []byte, p Put) (Object, bool, error) {
+	return s.putObject(ctx, u, coll, uri, data, p, nil)
+}
+
+func (s *Service) putObject(ctx context.Context, u User, coll Collection, uri string, data []byte, p Put, claim func(*store.Queries, string) error) (Object, bool, error) {
 	if coll.Access < AccessWrite || (coll.Kind == KindSubscription && p.Origin != "subscription") {
 		return Object{}, false, ErrForbidden
 	}
@@ -202,6 +206,11 @@ func (s *Service) PutObject(ctx context.Context, u User, coll Collection, uri st
 		tok, err := q.BumpSyncToken(ctx, coll.ID)
 		if err != nil {
 			return err
+		}
+		if claim != nil {
+			if err := claim(q, ix.uid); err != nil {
+				return err
+			}
 		}
 		if exists {
 			row, err = q.UpdateObject(ctx, store.UpdateObjectParams{ID: old.ID, Uid: ix.uid, Etag: etag, Component: ix.component,

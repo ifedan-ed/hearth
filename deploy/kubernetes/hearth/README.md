@@ -194,6 +194,7 @@ All outside the chart, referenced by address. The default egress ports
 | LibreTranslate | `LIBRETRANSLATE_URL` | | 5000 | Stateless |
 | Profile signer (cmd/hearth-signer) | `SIGNER_URL` (web.config) | `SIGNER_SECRET_FILE` (roles: [web]) | 8090 | Holds the signing certificate; web alone talks to it |
 | Vaultwarden | `VAULTWARDEN_URL`, `VAULTWARDEN_EMAIL_DOMAIN`, `VAULTWARDEN_PUBLIC_URL` | `VAULTWARDEN_ADMIN_TOKEN_FILE` | 80 | SQLite, one replica with its volume |
+| plugNmeet | `TALK`, `PLUGNMEET_URL` | `PLUGNMEET_API_KEY_FILE`, `PLUGNMEET_API_SECRET_FILE`, optional `PLUGNMEET_CA_FILE` | 443 | Use a separate HTTPS origin for scheduled meetings. Omit the CA file for public trust. The web and jobs pods both need the connection |
 | LiveKit | `TALK`, `TALK_SEALED_COPY_DEFAULT`, `CALLS_LIVEKIT_URL`, `CALLS_LIVEKIT_API_URL`, `CALLS_LIVEKIT_KEY` | `CALLS_LIVEKIT_SECRET` (env) | 443 | Outside the chart and best outside the cluster: media over UDP and TURN needs host networking or a load balancer per node. Hearth reaches its API over https |
 | Immich | each person's own server, set in Hearth | | 2283 or 443 | |
 | PubMed, PMC, Crossref, OpenAlex | `NCBI_EMAIL`, `CROSSREF_MAILTO` | `NCBI_API_KEY_FILE`, `OPENALEX_API_KEY_FILE` | 443 | References and the Copilot |

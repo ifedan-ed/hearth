@@ -138,6 +138,10 @@ if (typeof window !== 'undefined') {
     const wasStale = staleTop
     staleTop = false
     const at = (history.state?.overlay as number | undefined) ?? 0
+    // Step past a closed sidebar before a close can navigate. A dirty
+    // editor's Save must replace the editor's own address below that
+    // sidebar, or Back would take the person straight back to editing.
+    if (at && !open.some((e) => e.id === at)) return history.back()
     // Close every overlay above the entry landed on, newest first.
     let closed = 0
     const kept: Entry[] = []
@@ -158,9 +162,8 @@ if (typeof window !== 'undefined') {
       history.pushState({ ...history.state, overlay: e.id }, '')
     }
     if (kept.length) return
-    // Landed on an entry an overlay left behind, or back left one and
-    // closed nothing: step on, so back never seems to do nothing.
-    if ((at > 0 && !open.some((e) => e.id === at)) || (wasStale && closed === 0)) history.back()
+    // Stepping off a stale top entry closed nothing, so go on.
+    if (wasStale && closed === 0) history.back()
   })
 }
 

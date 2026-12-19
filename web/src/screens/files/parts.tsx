@@ -45,10 +45,11 @@ export function ShareMark({ item }: { item: Item }) {
 // FolderPicker chooses a folder to move or copy into. New folder
 // (NewFolder.tsx, as in the other folder pickers) makes one in the folder
 // shown, where one may add, and goes into it, so it is the one chosen.
-export function FolderPicker({ open, title, action, start, onPick, onClose }: {
-  open: boolean; title: string; action: string; start: string; onPick: (dir: string) => Promise<void>; onClose: () => void
+export function FolderPicker({ open, copy, start, onPick, onClose }: {
+  open: boolean; copy: boolean; start: string; onPick: (dir: string) => Promise<void>; onClose: () => void
 }) {
   const [dir, setDir] = useState(start)
+  const [naming, setNaming] = useState(false)
   const [list, setList] = useState<Item[] | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
@@ -59,6 +60,7 @@ export function FolderPicker({ open, title, action, start, onPick, onClose }: {
   useEffect(() => {
     if (!open) return
     setList(null)
+    setError(null)
     // Only the latest folder's answer counts. On reopening, this runs once
     // for the folder left open last time and again for start; were the
     // first answer to come back last, the picker would show the old
@@ -80,7 +82,7 @@ export function FolderPicker({ open, title, action, start, onPick, onClose }: {
     }
   }
   return (
-    <Dialog open={open} title={title} onClose={onClose}>
+    <Dialog open={open} title={copy ? 'Copy to' : 'Move to'} onClose={onClose}>
       <div className="stack">
         <nav className="picker-crumbs" aria-label="Folder">
           {crumbs(dir).map((c, i, all) => (
@@ -96,8 +98,10 @@ export function FolderPicker({ open, title, action, start, onPick, onClose }: {
         </div>
         <ErrorText error={error} />
         <div className="actions">
-          {writable && <NewFolder dir={dir} taken={list && list.map((f) => f.name)} onMade={(p) => { setError(null); setDir(p) }} />}
-          <Button kind="primary" onClick={pick} busy={busy}>{action}</Button>
+          {writable && list && <NewFolder key={dir} dir={dir} taken={list.map((f) => f.name)} onMade={setDir} onNaming={setNaming} />}
+          <Button kind="primary" onClick={pick} busy={busy} disabled={naming || !list || !writable || (!copy && dir === start)}>
+            {copy ? 'Copy here' : 'Move here'}
+          </Button>
         </div>
       </div>
     </Dialog>

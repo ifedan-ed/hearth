@@ -17,6 +17,7 @@ import './pick.css'
  */
 export function PickFolder({ title, action, start = '/', onClose, onPick, extra }: { title: string; action: string; start?: string; onClose: () => void; onPick: (folder: string) => void; extra?: ReactNode }) {
   const [path, setPath] = useState(start)
+  const [naming, setNaming] = useState(false)
   const { items, writable, error } = useFolder(path)
   const folders = items?.filter((it) => it.isDir) ?? null
   return (
@@ -30,9 +31,9 @@ export function PickFolder({ title, action, start = '/', onClose, onPick, extra 
       </ul>
       {extra}
       <div className="actions">
-        {writable && <NewFolder dir={path} taken={folders && folders.map((f) => f.name)} onMade={setPath} />}
+        {writable && folders && <NewFolder key={path} dir={path} taken={folders.map((f) => f.name)} onMade={setPath} onNaming={setNaming} />}
         <Button kind="ghost" onClick={onClose}>Cancel</Button>
-        <Button kind="primary" onClick={() => onPick(path)}>{action}</Button>
+        <Button kind="primary" disabled={naming} onClick={() => onPick(path)}>{action}</Button>
       </div>
     </Dialog>
   )

@@ -80,6 +80,8 @@ config:
   CALLS_LIVEKIT_URL: wss://calls.example.com
   CALLS_LIVEKIT_API_URL: https://calls.example.com
   CALLS_LIVEKIT_KEY: hearth-calls
+  # Optional provider for scheduled meetings, independent of LiveKit.
+  PLUGNMEET_URL: https://meet.example.com
   # Push to the phone apps.
   PUSH_APNS_KEY_ID: ABCDE12345
   PUSH_APNS_TEAM_ID: FGHIJ67890
@@ -113,6 +115,10 @@ secrets:
     QDRANT_API_KEY_FILE: {key: qdrant-key}
     LITELLM_KEY_FILE: {key: litellm-key}
     MAIL_SMTP_PASSWORD_FILE: {key: smtp-password}
+    PLUGNMEET_API_KEY_FILE: {secret: hearth-meetings, key: plugnmeet-api-key}
+    PLUGNMEET_API_SECRET_FILE: {secret: hearth-meetings, key: plugnmeet-api-secret}
+    # Only for a meeting service using a private certificate authority.
+    PLUGNMEET_CA_FILE: {secret: hearth-meetings, key: plugnmeet-ca.pem}
     MAIL_PROVISION_TOKEN_FILE: {key: mail-provision-key}
     MAIL_GOOGLE_CLIENT_SECRET_FILE: {key: google-client-secret}
     MAIL_MICROSOFT_CLIENT_SECRET_FILE: {key: microsoft-client-secret}

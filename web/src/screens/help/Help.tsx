@@ -12,9 +12,9 @@
 //   /help                  the user guide's contents page
 //   /help/<part>           a part's contents page
 //   /help/<part>/<page>    a page; #anchor scrolls to a heading
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { parts, loadPage, loadSearch, type HelpPage, type HelpSection } from 'virtual:hearth-help'
-import { navigate } from '../../lib/router'
+import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
@@ -52,7 +52,8 @@ export function docLink(from: string, href: string): string | null {
 // toAnchor scrolls to the heading the address's #anchor names (the
 // renderer gives headings the ids "user-content-<anchor>").
 function toAnchor() {
-  const id = decodeURIComponent(location.hash.slice(1))
+  let id
+  try { id = decodeURIComponent(location.hash.slice(1)) } catch { return }
   if (id) document.getElementById('user-content-' + id)?.scrollIntoView({ block: 'start' })
 }
 
@@ -63,9 +64,17 @@ export default function Help({ boot, path }: ScreenProps) {
   const [page, setPage] = useState<HelpPage | null | undefined>(undefined)
   const [q, setQ] = useState('')
   const key = `${here.part}/${here.slug}`
+  const searching = !!q.trim()
+
+  // Picking even the current page leaves the results. A modified click
+  // opens a separate tab or window and keeps this one's search.
+  const picked = (e: MouseEvent) => {
+    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) setQ('')
+  }
 
   useEffect(() => {
     let live = true
+    setQ('')
     setPage(undefined)
     loadPage(here.part, here.slug).then((p) => {
       if (live) setPage(p)
@@ -75,11 +84,12 @@ export default function Help({ boot, path }: ScreenProps) {
     }
   }, [here.part, here.slug])
   useEffect(() => {
-    if (page) {
+    // A hit on the current page remounts the article without fetching it.
+    if (page && !searching) {
       document.title = `${page.title} - Help - Hearth Suite`
       toAnchor()
     }
-  }, [page])
+  }, [page, searching])
   useUsable(page !== undefined)
 
   // Links: another page of the manual opens here, in Help; the same
@@ -103,8 +113,8 @@ export default function Help({ boot, path }: ScreenProps) {
           <NavCaption title={p.title} />
           {/* A guide's index.md is its introduction; its pages are the
               items below (docs/manual/<part>/pages.txt). */}
-          <NavItem name="Introduction" icon="info" href={hrefOf({ part: p.id, slug: 'index' })} active={key === `${p.id}/index`} />
-          {p.pages.map((pg) => <NavItem key={pg.slug} name={pg.title} icon="file" href={hrefOf({ part: p.id, slug: pg.slug })} active={key === `${p.id}/${pg.slug}`} />)}
+          <NavItem name="Introduction" icon="info" href={hrefOf({ part: p.id, slug: 'index' })} onClick={picked} active={key === `${p.id}/index`} />
+          {p.pages.map((pg) => <NavItem key={pg.slug} name={pg.title} icon="file" href={hrefOf({ part: p.id, slug: pg.slug })} onClick={picked} active={key === `${p.id}/${pg.slug}`} />)}
         </div>
       ))}
     </AppNavigation>
@@ -115,7 +125,7 @@ export default function Help({ boot, path }: ScreenProps) {
       <div className="app-page help-page">
         <div className="page-head">
           <NavToggle />
-          <h1>{q.trim() ? 'Search help' : page?.title ?? 'Help'}</h1>
+          <h1>{searching ? 'Search help' : page?.title ?? 'Help'}</h1>
         </div>
         {/* Above the page, not in the navigation: on a phone the
             navigation covers the page, and the results with it. */}
@@ -123,7 +133,7 @@ export default function Help({ boot, path }: ScreenProps) {
           <Icon name="search" size={18} />
           <input type="search" placeholder="Search help" aria-label="Search help" value={q} onChange={(e) => setQ(e.target.value)} maxLength={200} />
         </label>
-        {q.trim() ? <Results q={q} parts={readable.map((p) => p.id)} done={() => setQ('')} />
+        {searching ? <Results q={q} parts={readable.map((p) => p.id)} picked={picked} />
           : page === undefined ? <Loading />
           : page === null ? <Empty icon="info" text="This page is not in the manual" />
           : <article className="help-doc" key={key}><Markdown text={body} {...options} /></article>}
@@ -136,7 +146,7 @@ type Hit = HelpSection & { part: string; score: number }
 
 // Results searches the parts a person may read: every word must be in a
 // section; a word in its heading or its page's title counts for more.
-function Results({ q, parts: ids, done }: { q: string; parts: string[]; done: () => void }) {
+function Results({ q, parts: ids, picked }: { q: string; parts: string[]; picked: (e: MouseEvent) => void }) {
   const [index, setIndex] = useState<(HelpSection & { part: string })[] | null>(null)
   useEffect(() => {
     let live = true
@@ -173,13 +183,13 @@ function Results({ q, parts: ids, done }: { q: string; parts: string[]; done: ()
         const to = hrefOf({ part: h.part, slug: h.slug }) + (h.anchor ? '#' + h.anchor : '')
         return (
           <li key={to + i}>
-            <a className="list-main" href={to} onClick={(e) => { e.preventDefault(); done(); navigate(to) }}>
+            <Link className="list-main" href={to} onClick={picked}>
               <span className="list-text">
                 <span className="list-title">{h.heading || h.page}</span>
                 <span className="muted">{h.heading ? h.page : ''}{ids.length > 1 && h.part === 'admin' ? (h.heading ? ' · ' : '') + 'Administration manual' : ''}</span>
                 <span className="help-snippet">{snippet(h.text, words)}</span>
               </span>
-            </a>
+            </Link>
           </li>
         )
       })}

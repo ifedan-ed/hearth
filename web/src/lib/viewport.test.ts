@@ -176,6 +176,36 @@ describe('useBackCloses', () => {
     root.unmount()
   })
 
+  it('steps past a closed sidebar to replace the editor with the saved page', async () => {
+    pointer(true)
+    const { navigate } = await import('./router')
+    history.replaceState(null, '', '/spaces/team/pages')
+    history.pushState(null, '', '/spaces/team/pages/1?edit=1')
+    function Editor({ sidebar }: { sidebar: boolean }) {
+      useBackCloses(sidebar, () => {})
+      useBackCloses(true, () => navigate('/spaces/team/pages/1', true))
+      return null
+    }
+    const root = createRoot(host)
+    await act(async () => root.render(createElement(Editor, { sidebar: true })))
+    await act(async () => root.render(createElement(Editor, { sidebar: false })))
+    try {
+      await act(async () => {
+        history.back()
+        await new Promise((r) => addEventListener('popstate', r, { once: true }))
+        await new Promise((r) => addEventListener('popstate', r, { once: true }))
+      })
+      expect(location.pathname + location.search).toBe('/spaces/team/pages/1')
+      await act(async () => {
+        history.back()
+        await new Promise((r) => addEventListener('popstate', r, { once: true }))
+      })
+      expect(location.pathname + location.search).toBe('/spaces/team/pages')
+    } finally {
+      await act(async () => root.unmount())
+    }
+  })
+
   it('with a mouse, history is left alone', async () => {
     pointer(false)
     const root = createRoot(host)

@@ -1160,7 +1160,9 @@ server of your own.
 
 ## Optional plugNmeet connection
 
-Leave the settings empty to keep the connector off. With Talk enabled,
+See [Connecting a plugNmeet server](calls.md#connecting-a-plugnmeet-server)
+for installation and checks. Leave the settings empty to keep the
+connector off. With Talk enabled,
 set the URL and both credential files to offer plugNmeet in Calendar
 and Appointments. Set up the provider's
 [signed notifications](api.md#plugnmeet-notifications) to report when

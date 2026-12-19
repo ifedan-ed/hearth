@@ -190,7 +190,8 @@ test('Signing inside PDF, the Library inside Files', async ({ page, baseURL }, i
   await f.getByRole('link', { name: 'Library' }).click()
   await expect(page).toHaveURL(/\/files\/library$/)
   await expect(page.getByRole('heading', { name: 'Library', level: 1 })).toBeVisible()
-  await expect(page.getByRole('tab', { name: 'Books' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Books', exact: true })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Audiobooks', exact: true })).toBeVisible()
   await view(page, info, 'apps-files-library')
   // Files' own foot (trash, space used) is still there beside it.
   await expect((await nav(page, 'Files')).getByRole('link', { name: 'Trash' })).toBeVisible()

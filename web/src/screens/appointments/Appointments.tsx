@@ -5,7 +5,7 @@
 // Routes: /appointments (booking pages), /appointments/pages/new,
 // /appointments/pages/<id>, /appointments/bookings, /appointments/polls,
 // /appointments/polls/new, /appointments/polls/<id>.
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { api } from '../../api/client'
 import type { ScreenProps } from '../../shell/modules'
 import { useData } from '../../lib/data'
@@ -13,19 +13,22 @@ import { Link, match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavItem } from '../../ui/layout'
-import { ask, Badge, Button, Copy, Empty, ErrorText, Loading, Page, toast } from '../../ui/ui'
+import { ask, Badge, Button, Copy, Empty, ErrorText, Loading, Page, toast, useAction } from '../../ui/ui'
 import { aapi, hoursText, minutesText, type Booking } from './aapi'
 import { PageEditor } from './PageEditor'
 import { PollDetail, PollEditor, PollList } from './Polls'
 import './appointments.css'
 
-export default function Appointments({ path }: ScreenProps) {
+export default function Appointments({ path, boot }: ScreenProps) {
   const pageRoute = match('/appointments/pages/:id', path)
   const pollRoute = match('/appointments/polls/:id', path)
   const view = path.startsWith('/appointments/bookings') ? 'bookings' : path.startsWith('/appointments/polls') ? 'polls' : 'pages'
   // The person's zone (Settings, Time zone), else the browser's.
-  const { data: tz } = useData(() => api<{ timeZone: string }>('GET', '/me/timezone'))
+  const { data: tz, error: zoneError } = useData(() => api<{ timeZone: string }>('GET', '/me/timezone'))
   const zone = tz?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone
+  // A new form captures the initial zone once. Load its calendars at
+  // once, but wait for the account preference before setting that default.
+  const initialZone = tz || zoneError ? zone : null
   const nav = (
     <AppNavigation label="Appointments">
       <NavItem name="Booking pages" icon="calendar" href="/appointments" active={view === 'pages'} />
@@ -34,8 +37,9 @@ export default function Appointments({ path }: ScreenProps) {
     </AppNavigation>
   )
   let body
-  if (pageRoute) body = <PageEditor id={pageRoute.id === 'new' ? 0 : Number(pageRoute.id)} zone={zone} />
-  else if (pollRoute) body = pollRoute.id === 'new' ? <PollEditor zone={zone} /> : <PollDetail id={Number(pollRoute.id)} zone={zone} />
+  if (pageRoute) body = <PageEditor id={pageRoute.id === 'new' ? 0 : Number(pageRoute.id)} zone={pageRoute.id === 'new' ? initialZone : zone} />
+  else if (pollRoute) body = pollRoute.id === 'new' ? <PollEditor zone={initialZone} />
+    : <PollDetail key={pollRoute.id} id={Number(pollRoute.id)} zone={zone} me={boot.user?.email ?? ''} />
   else if (view === 'bookings') body = <Bookings zone={zone} />
   else if (view === 'polls') body = <PollList zone={zone} />
   else body = <Pages />
@@ -46,12 +50,14 @@ export default function Appointments({ path }: ScreenProps) {
 function Pages() {
   const { data, error, reload } = useData(async () => (await aapi.pages()).pages ?? [])
   useUsable(data !== null || !!error)
-  const remove = async (id: number, title: string) => {
+  const [target, setTarget] = useState(0)
+  const remove = useAction(async (id: number, title: string) => {
     if (!(await ask(`Delete “${title}”?`, 'Delete'))) return
+    setTarget(id)
     await aapi.deletePage(id)
     toast('Deleted')
-    void reload()
-  }
+    await reload()
+  })
   return (
     <Page title="Booking pages" action={<Button kind="primary" icon="plus" onClick={() => navigate('/appointments/pages/new')}>New page</Button>}>
       {error ? <ErrorText error={error} /> : !data ? <Loading /> : data.length === 0 ? <Empty icon="calendar" text="No booking pages" /> : (
@@ -64,10 +70,11 @@ function Pages() {
               </div>
               <p className="muted">{p.rules.durations.map(minutesText).join(', ')} · {hoursText(p.rules)}</p>
               <Copy value={p.url} label="Link" />
+              {target === p.id && <ErrorText error={remove.error} />}
               <div className="actions">
                 <a className="btn btn-ghost" href={p.url} target="_blank" rel="noopener"><Icon name="openInNew" size={18} /><span>Open</span></a>
                 <Button kind="ghost" icon="pencil" onClick={() => navigate(`/appointments/pages/${p.id}`)}>Edit</Button>
-                <Button kind="ghost" icon="trash" onClick={() => void remove(p.id, p.title)}>Delete</Button>
+                <Button kind="ghost" icon="trash" disabled={remove.busy} onClick={() => void remove.run(p.id, p.title)}>Delete</Button>
               </div>
             </li>
           ))}
@@ -91,12 +98,14 @@ function Bookings({ zone }: { zone: string }) {
     return out
   }, [data, zone])
   const clock = (iso: string) => new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', timeZone: zone }).format(new Date(iso))
-  const cancel = async (b: Booking) => {
+  const [target, setTarget] = useState(0)
+  const cancel = useAction(async (b: Booking) => {
     if (!(await ask(`Cancel ${b.name}'s booking?`, 'Cancel booking'))) return
+    setTarget(b.id)
     await aapi.cancelBooking(b.id)
     toast('Cancelled')
-    void reload()
-  }
+    await reload()
+  })
   return (
     <Page title="Bookings">
       {error ? <ErrorText error={error} /> : !data ? <Loading /> : days.length === 0 ? <Empty icon="people" text="No bookings" /> : days.map((d) => (
@@ -108,8 +117,9 @@ function Bookings({ zone }: { zone: string }) {
                 <div className="appt-card-head">
                   <span className="appt-time">{clock(b.start)} – {clock(b.end)}</span>
                   <span className="grow" />
-                  <Button kind="ghost" onClick={() => void cancel(b)}>Cancel</Button>
+                  <Button kind="ghost" disabled={cancel.busy} onClick={() => void cancel.run(b)}>Cancel</Button>
                 </div>
+                {target === b.id && <ErrorText error={cancel.error} />}
                 <p><b>{b.name}</b> · <a href={`mailto:${b.email}`}>{b.email}</a></p>
                 <p className="muted">{b.title}</p>
                 {b.answers.filter((a) => a.answer).map((a, i) => (

@@ -53,7 +53,7 @@ const day = (offset: number, hour: number, min = 0) => {
   return `${d.toISOString().slice(0, 10)}T${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}:00`
 }
 
-type Seed = { ids: Record<string, number>; space: string; table: number; board: number; notePage: number }
+type Seed = { ids: Record<string, number>; space: string; library: number; table: number; board: number; notePage: number }
 let seeded: Promise<Seed> | null = null
 
 /** The demo people and their sample data, once per run. */
@@ -115,7 +115,7 @@ async function seed(baseURL: string): Promise<Seed> {
   const space = await a.call('GET', `/space-of-team/${team.id}`)
   const lib = (await a.call('GET', `/spaces/${space.id}/contents`)).libraries[0].id as number
   for (const f of ['Brand guide.pdf', 'Campaign brief.md', 'Logo.png']) {
-    await a.call('PUT', `/spaces/${space.id}/libraries/${lib}/content?path=${encodeURIComponent('/' + f)}`, f.endsWith('.png') ? fx('photo.png') : f.endsWith('.pdf') ? fx('doc.pdf') : '# Campaign brief\n')
+    await a.call('PUT', `/spaces/${space.id}/libraries/${lib}/content?path=${encodeURIComponent('/' + f)}`, f.endsWith('.png') ? fx('photo.png') : f.endsWith('.pdf') ? fx('brochure.pdf') : '# Campaign brief\n')
   }
 
   const nb = await a.call('POST', '/notes/notebooks', { name: 'Project' })
@@ -135,7 +135,7 @@ async function seed(baseURL: string): Promise<Seed> {
   for (const [st, title, description] of cards) await a.call('POST', `/deck/stacks/${stacks[st]}/cards`, { title, ...(description ? { description } : {}) })
 
   await a.dispose()
-  return { ids, space: space.slug as string, table: table.id as number, board: board.id as number, notePage: notePage.id as number }
+  return { ids, space: space.slug as string, library: lib, table: table.id as number, board: board.id as number, notePage: notePage.id as number }
 }
 
 async function asAlex(page: Page, baseURL: string) {
@@ -199,6 +199,13 @@ test('spaces, notes, tables, deck', async ({ page, baseURL }) => {
     await page.goto(`/spaces/${s.space}`)
     await expect(page.getByRole('heading', { name: 'Marketing' }).first()).toBeVisible()
   })
+  await shot(page, 'spaces-document', async () => {
+    await page.goto(`/spaces/${s.space}/libraries/${s.library}`)
+    await page.getByRole('grid', { name: 'Files' }).getByRole('button', { name: 'Brand guide.pdf' }).click()
+    const reader = page.getByRole('dialog', { name: 'Brand guide.pdf' })
+    await expect(reader.getByRole('button', { name: 'Details' })).toBeVisible()
+    await expect(reader.locator('canvas[data-page="1"]')).toBeVisible()
+  })
   // The space published to the web, as a reader with no account sees it
   // (the server's own pages: the same browser shows them signed in too).
   await shot(page, 'spaces-published', async () => {
@@ -239,9 +246,17 @@ test('calendar, contacts, tasks, appointments', async ({ page, baseURL }) => {
     await page.getByLabel('Location').fill('Room 2').catch(() => {})
   })
   await page.keyboard.press('Escape')
-  await shot(page, 'calendar-appointments', async () => {
+  await shot(page, 'calendar-appointment-type', async () => {
     await page.goto('/appointments')
-    await page.waitForTimeout(800)
+    await page.getByRole('button', { name: 'New page' }).click()
+    await page.getByLabel('Name', { exact: true }).fill('Phone consultation')
+    await page.getByLabel('Appointment type').selectOption('phone')
+    await page.getByLabel('Name', { exact: true }).blur()
+  })
+  await shot(page, 'calendar-appointments', async () => {
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('link', { name: 'Phone consultation' })).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeHidden()
   })
   await shot(page, 'contacts', async () => {
     await page.goto('/contacts')

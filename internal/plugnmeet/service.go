@@ -75,7 +75,7 @@ type Visit struct {
 type Authorize func(context.Context) (Visit, error)
 
 // admission contains just the checked facts a join must hold throughout.
-// A changed identity or role invalidates an in-flight one-use token.
+// If the identity or role changes, discard the in-flight provider token.
 type admission struct {
 	occurrence Occurrence
 	user, name string
@@ -142,7 +142,7 @@ func (s *Service) admit(ctx context.Context, authorize Authorize) (admission, st
 // Join opens one session on demand. A signed callback can close only
 // the sid read from getActiveRoomInfo. Neither a room_created callback
 // nor a supplied id can create a binding. Only room preparation is
-// shared, never the invitation check or a participant's one-use URL.
+// shared, never the invitation check or a participant's private URL.
 func (s *Service) Join(ctx context.Context, authorize Authorize) (url string, err error) {
 	// Shorter than the reservation's two-minute lease, including all
 	// provider calls, retries and authorisation checks.

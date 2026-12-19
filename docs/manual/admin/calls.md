@@ -13,6 +13,7 @@ This page covers:
 - bots and webhooks;
 - installing LiveKit for calls, with TURN and the firewall;
 - checking that calls work;
+- [connecting a plugNmeet server](#connecting-a-plugnmeet-server) for scheduled meetings,
 - phone dial-in to meetings.
 
 > Warning: Talk's encryption has not been reviewed by an outside party
@@ -349,6 +350,136 @@ on your office network and a phone on mobile data.
 - If it fails only on strict networks, TURN is not reachable.
 
 > Note: Restarting LiveKit ends the calls under way. It keeps no state.
+
+## Connecting a plugNmeet server
+
+You can offer plugNmeet for individual calendar events and bookings.
+[Turn on Talk](#turning-talk-on) first. Talk calls and meetings keep
+their own media service. People joining a plugNmeet room use the
+meeting server's web client. They share their display names and media
+with that server.
+
+### Preparing the meeting server
+
+1. Install the [plugNmeet server and web client](https://www.plugnmeet.org/docs/installation)
+   or use an existing installation. Give the web client and its API a
+   dedicated HTTPS origin, such as `https://meet.example.org`. Use a
+   different hostname from Hearth.
+2. Check the [media and TURN ports](https://www.plugnmeet.org/docs/firewall)
+   from outside your network. Both IPv4 and IPv6 records, if present,
+   must point at a working listener. The meeting browser needs secure
+   connections to the media and messaging services too.
+3. Read the API key and secret from the meeting server's client settings.
+   Use the plugNmeet values. The LiveKit key and secret belong to the
+   media server only. Keep the two plugNmeet values in separate files
+   on the Hearth server.
+4. Under `client.webhook_conf` on the meeting server, turn on signed
+   notifications and set the URL for your Hearth installation. Keep
+   per-meeting callbacks off. Restart the provider after changing its
+   configuration.
+
+For a Hearth server at `https://hearth.example.org`, the provider's
+settings include the following entries.
+
+```yaml
+client:
+  webhook_conf:
+    enable: true
+    url: https://hearth.example.org/api/v1/meetings/plugnmeet/hook
+    enable_for_per_meeting: false
+analytics_settings:
+  enabled: false
+```
+
+Check that the sender verifies the destination's certificate and
+hostname. If it does not, send notifications through a local proxy
+that verifies both and forwards only the
+[signed callback](api.md#plugnmeet-notifications) to Hearth. Keep
+tokens and request bodies out of access logs.
+
+### Connecting with Docker Compose
+
+With the [single-server installation](install.md#writing-the-compose-file),
+put the key in `secrets/plugnmeet-api-key` and the secret in
+`secrets/plugnmeet-api-secret`. Each file contains just its value. Make
+them readable only by the container user.
+
+```sh
+sudo chown 65532:65532 secrets/plugnmeet-api-key secrets/plugnmeet-api-secret
+sudo chmod 400 secrets/plugnmeet-api-key secrets/plugnmeet-api-secret
+```
+
+Add the three entries under the existing environment section and the
+two mounts under the existing volumes section. Keep your other settings
+and mounts. If you run background jobs separately, give the jobs
+container the same entries and mounts.
+
+```yaml
+services:
+  hearth:
+    environment:
+      PLUGNMEET_URL: https://meet.example.org
+      PLUGNMEET_API_KEY_FILE: /run/hearth/plugnmeet-api-key
+      PLUGNMEET_API_SECRET_FILE: /run/hearth/plugnmeet-api-secret
+    volumes:
+      - ./secrets/plugnmeet-api-key:/run/hearth/plugnmeet-api-key:ro
+      - ./secrets/plugnmeet-api-secret:/run/hearth/plugnmeet-api-secret:ro
+```
+
+Check the configuration without printing the values and apply it.
+
+```sh
+docker compose config --quiet
+docker compose up -d
+```
+
+### Connecting on Kubernetes
+
+Create a Secret called `hearth-meetings` in the Hearth namespace
+with the two keys shown below. Add these entries to your
+[chart values](install.md#installing-on-kubernetes) for all roles.
+Apply the updated values and wait for the web and jobs pods to be ready.
+
+```yaml
+config:
+  PLUGNMEET_URL: https://meet.example.org
+secrets:
+  files:
+    PLUGNMEET_API_KEY_FILE: {secret: hearth-meetings, key: plugnmeet-api-key}
+    PLUGNMEET_API_SECRET_FILE: {secret: hearth-meetings, key: plugnmeet-api-secret}
+```
+
+With a private certificate authority, also mount the CA certificates
+and set [PLUGNMEET_CA_FILE](configuration.md#plugnmeet_ca_file).
+Browsers need to trust the meeting server too.
+
+### Checking a meeting
+
+1. In Calendar, create an event that does not repeat. Turn on Add
+   plugNmeet meeting and save.
+2. Open the saved event and select Join. Keep the Hearth page open.
+   The meeting opens in a new tab after you select Join there.
+3. Open the Hearth invitation in a private browser window. Enter a
+   name and join. With the lobby on, select Admit on the organiser's
+   Hearth page.
+4. Check sound and video both ways. Test once from another network.
+5. On the Hearth page, select End meeting and confirm. Check that the
+   invitation no longer admits anyone.
+6. In Appointments, create a booking page with plugNmeet as its
+   Appointment type. Make a test booking, change its time, then cancel
+   it. Check the event and the invitation after each change.
+
+Share the Hearth invitation. A private address in the meeting tab
+expires and can give another person your place in the meeting.
+If the new tab is blocked, allow pop-ups for Hearth and select Join
+again. If the meeting service is unavailable, check the URL, certificate,
+credentials and both services' logs before retrying.
+
+Finish or cancel outstanding meetings before removing the connection
+or changing the API key or host. The server keeps the original
+connection with each meeting. Removing the
+[connection settings](configuration.md#optional-plugnmeet-connection)
+turns off new plugNmeet meetings.
 
 ## Phone dial-in to meetings
 

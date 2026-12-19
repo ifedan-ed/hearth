@@ -7,8 +7,8 @@ your agenda, tasks, unread mail and more.
 Home only shows things and takes you to them. You make new files,
 events and tasks in their own apps.
 
-To come back to Home from anywhere, click your organisation's name in
-the header.
+On a computer, select your organisation's name in the header to return
+to Home. On a phone, select Apps > Dashboard.
 
 Home shows dates and times in your time zone (Settings, Time zone), as
 Calendar does. With no time zone set, it uses your device's.

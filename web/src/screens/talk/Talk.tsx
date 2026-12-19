@@ -14,7 +14,7 @@ import { DropOverlay } from '../../ui/dropzone'
 import { Icon } from '../../ui/icons'
 import { captureDrop } from '../files/dropcapture'
 import { AppFrame } from '../../ui/layout'
-import { Avatar, Badge, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
+import { Avatar, Badge, Button, Empty, IconButton, Loading, toast } from '../../ui/ui'
 import { useScrollWindow } from '../../ui/scrollwindow'
 import { asksCopilot, closeRoom, older, open, openRoom, react, retry, send, typing, useRoomMessages, useTalk, wire, type Call, type Msg, type Reaction, type Room } from './store'
 import { useReadingPlace } from './anchor'
@@ -178,27 +178,36 @@ export default function Talk({ boot, path }: ScreenProps) {
   useUsable(ready)
   const room = roomId ? st.rooms.find((r) => r.id === roomId) : undefined
   const guest = user.kind === 'guest'
+  // Keep the address for retry, but show the list's error and Try again
+  // even when a phone opened straight into a chat, a link or Threads.
+  const failed = st.status === 'error'
   return (
-    <AppFrame className={`talk${roomId || link || threads ? ' has-room' : ''}`}>
+    <AppFrame className={`talk${!failed && (roomId || link || threads) ? ' has-room' : ''}`}>
       <div className="talk-body">
         <section className="talk-list-col" aria-label="Chats">
-          <RoomList rooms={st.rooms} status={st.status} error={st.error} selected={roomId} threads={threads}
+          <RoomList rooms={st.rooms} status={st.status} selected={roomId} threads={threads}
             onNew={(e) => {
               const r = e.currentTarget.getBoundingClientRect()
               setMenu({ x: r.left, y: r.bottom + 4 })
             }} />
         </section>
         <section className="talk-room-col" aria-label={room ? roomName(room) : 'Chat'}>
-          {threads ? <Suspense fallback={<Loading />}><ThreadsView rooms={st.rooms} ready={ready} /></Suspense>
+          {failed ? null : threads ? <Suspense fallback={<Loading />}><ThreadsView rooms={st.rooms} ready={ready} /></Suspense>
             : link ? <Suspense fallback={<Loading />}>{ready ? <JoinLink token={link} /> : <Loading />}</Suspense>
             : roomId && room ? <RoomPane key={roomId} room={room} me={user.id} copilot={boot.copilot && !guest} calls={st.calls} /> : roomId && ready ? (
-              <Empty icon="chat" text="This chat is not there" />
+              <UnavailableChat text="This chat is not there" />
             ) : roomId ? <Loading /> : <div className="talk-none"><span className="talk-none-mark"><Icon name="chat" size={40} /></span></div>}
         </section>
       </div>
       {(menu || making) && <Suspense fallback={null}><Making menu={menu} making={making} guest={guest} closeMenu={() => setMenu(null)} onMake={setMaking} /></Suspense>}
     </AppFrame>
   )
+}
+
+// On phones a room link hides the list and the top bar. Even a stale
+// link needs a way back when there is no room header to provide one.
+export function UnavailableChat({ text }: { text: string }) {
+  return <Empty icon="chat" text={text}><Button icon="back" onClick={() => navigate('/talk', true)}>Back to chats</Button></Empty>
 }
 
 const ROW = 68
@@ -209,8 +218,8 @@ function unread(n: number, muted = false) {
 }
 
 // RoomList is the person's chats, most recent first, filtered as typed.
-function RoomList({ rooms, status, error, selected, threads, onNew }: {
-  rooms: Room[]; status: string; error?: string; selected: number | null; threads: boolean; onNew: (e: MouseEvent<HTMLButtonElement>) => void
+function RoomList({ rooms, status, selected, threads, onNew }: {
+  rooms: Room[]; status: string; selected: number | null; threads: boolean; onNew: (e: MouseEvent<HTMLButtonElement>) => void
 }) {
   // Replies unread in the threads the person is in, over every room.
   const threadUnread = useMemo(() => rooms.reduce((n, r) => n + r.threadUnread, 0), [rooms])
@@ -240,7 +249,7 @@ function RoomList({ rooms, status, error, selected, threads, onNew }: {
         <span className="talk-row-name">Threads</span>
         {unread(threadUnread)}
       </Link>
-      {status === 'error' && <div className="talk-list-error"><ErrorText error={new Error(error)} /><Button onClick={() => location.reload()}>Try again</Button></div>}
+      {status === 'error' && <div className="talk-list-error"><span role="alert">Could not open Talk</span><Button onClick={() => location.reload()}>Try again</Button></div>}
       {query && <Suspense fallback={null}><FoundMessages q={query} /></Suspense>}
       {(status === 'opening' || status === 'idle') && !rooms.length ? <ListSkeleton /> : shown.length === 0 && status === 'ready' ? (
         <div className="talk-list-empty"><Empty icon="chat" text={q ? 'No chat matches' : 'No chats yet'}>{!q && <Button kind="primary" icon="plus" aria-haspopup="menu" onClick={onNew}>New</Button>}</Empty></div>

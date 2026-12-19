@@ -61,6 +61,58 @@ func TestTitleMarkup(t *testing.T) {
 	}
 }
 
+// Numbers in an otherwise close title can distinguish different papers.
+// The same rule protects imports, duplicate review and DOI lookup by title.
+func TestNumberedTitles(t *testing.T) {
+	const stem = "Long-term outcomes following intervention in children "
+	key := func(title string) dupKeys {
+		return dupKeys{Title: foldKey(title), Author: "okello", Year: 2020}
+	}
+	for _, tc := range []struct {
+		a, b  string
+		match bool
+	}{
+		{"part 1", "part 2", false},
+		{"part 1", "part 10", false},
+		{"part 1", "part", false},
+		{"part ١", "part ٢", false},
+		{"age 1 with 23 cases", "age 12 with 3 cases", false},
+		{"at 6 and 12 months", "at 6 and 18 months", false},
+		{"at 6 and 12 months", "at 6 and 12 monts", true},
+	} {
+		a, b := key(stem+tc.a), key(stem+tc.b)
+		if alike(a, b) != tc.match || alike(b, a) != tc.match {
+			t.Errorf("title comparison %q and %q, want %v", tc.a, tc.b, tc.match)
+		}
+		works := []ncbi.Work{{DOI: "10.1000/followup", Title: stem + tc.b, Year: 2020, Authors: []string{"E. Okello"}}}
+		if doi := foundBy(a, works); (doi != "") != tc.match {
+			t.Errorf("title lookup %q and %q returned %q", tc.a, tc.b, doi)
+		}
+	}
+}
+
+func TestImportNumberedStudies(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	const first = "Study number 500 of something in children 6735"
+	const second = "Study number 570 of something in children 673"
+	entry := func(title string) string {
+		return "TY  - JOUR\nAU  - Okello, E\nTI  - " + title + "\nPY  - 2020\nER  - \n\n"
+	}
+	ris := []byte(entry(first) + entry(second) + entry(first+"."))
+	imp, err := w.s.ImportFile(ctx, w.dan, w.personal, "studies.ris", ris, ImportOptions{})
+	if err != nil || imp.Added != 2 || len(imp.IDs) != 2 || imp.Duplicates != 1 || len(imp.Existing) != 1 || imp.Existing[0].ID != imp.IDs[0] {
+		t.Fatalf("import of two studies and one repeat: %+v %v", imp, err)
+	}
+	if groups, err := w.s.Duplicates(ctx, w.personal, DuplicateQuery{}); err != nil || len(groups) != 0 {
+		t.Fatalf("distinct studies grouped together: %+v %v", groups, err)
+	}
+	repeat, err := w.s.ImportFile(ctx, w.dan, w.personal, "again.ris", []byte(entry(second)), ImportOptions{})
+	if err != nil || repeat.Added != 0 || len(repeat.Existing) != 1 || repeat.Existing[0].ID != imp.IDs[1] {
+		t.Fatalf("repeat of second study matched the wrong record: %+v %v", repeat, err)
+	}
+}
+
 func TestDuplicateRules(t *testing.T) {
 	k := func(title string, year int, author, doi, pmid string) dupKeys {
 		return dupKeys{Title: foldKey(title), Year: year, Author: author, DOI: doi, PMID: pmid}

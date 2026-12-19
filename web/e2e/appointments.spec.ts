@@ -85,6 +85,30 @@ test('phone appointments collect a callable number without creating a meeting', 
   await (await nav(page, 'Appointments')).getByRole('link', { name: 'Bookings' }).click()
   await expect(page.getByRole('link', { name: '+1 202 555 0142' })).toHaveAttribute('href', 'tel:+12025550142')
   await shot(page, info, 'appt-phone-call')
+  // A failed owner action must leave the card and a way to try again.
+  // The retry goes to the real booking service.
+  async function retry(path: string, button: string, action: string, message: string) {
+    await page.route('**/api/v1/appointments/' + path,
+      (route) => route.fulfill({ status: 503, json: { message } }), { times: 1 })
+    const trigger = page.getByRole('button', { name: button, exact: true })
+    const confirm = page.getByRole('dialog', { name: action }).getByRole('button', { name: action, exact: true })
+    await trigger.click()
+    await confirm.click()
+    await expect(page.getByRole('alert')).toHaveText(message)
+    await expect(trigger).toBeEnabled()
+    await trigger.press('Enter')
+    await confirm.click()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  }
+  const [booked] = (await a.call('GET', '/appointments/bookings')).bookings
+  await retry(`bookings/${booked.id}/cancel`, 'Cancel', 'Cancel booking', 'Could not cancel this booking')
+  await expect(page.getByText('No bookings', { exact: true })).toBeVisible()
+  await b.page.reload()
+  await expect(b.page.getByRole('status')).toHaveText('Cancelled')
+  await (await nav(page, 'Appointments')).getByRole('link', { name: 'Booking pages' }).click()
+  await retry(`pages/${pg.id}`, 'Delete', 'Delete', 'Could not delete this page')
+  await expect(page.getByText('No booking pages', { exact: true })).toBeVisible()
+  await a.dispose()
   await b.page.context().close()
 })
 
@@ -346,8 +370,15 @@ test('date polls: propose, answer by name, schedule', async ({ page, browser, ba
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Team dinner' })).toBeVisible()
   const poll = (await a.call('GET', '/appointments/polls')).polls[0]
-  const full = await a.call('GET', `/appointments/polls/${poll.id}`)
-  expect(full.options).toHaveLength(3)
+  const saved = await a.call('GET', `/appointments/polls/${poll.id}`)
+  expect(saved.options).toHaveLength(3)
+  // Another client can give the second choice a different length.
+  // The owner's next edit must preserve that exact time and its answers.
+  const full = await a.call('PUT', `/appointments/polls/${poll.id}`, {
+    title: saved.title, description: saved.description, location: saved.location, calendarId: saved.calendarId, zone: saved.zone,
+    options: saved.options.map(({ start, end }: { start: string; end: string }, i: number) =>
+      ({ start, end: i === 1 ? new Date(Date.parse(start) + 30 * 60_000).toISOString() : end })),
+  })
 
   // Two people answer without an account; one comes back and changes.
   const b = await booker(browser, info, baseURL!, 'Europe/London')
@@ -364,15 +395,29 @@ test('date polls: propose, answer by name, schedule', async ({ page, browser, ba
   await expect(opts.nth(0)).toContainText('1 yes · 0 maybe')
   await expect(bp.getByLabel('Name')).toHaveValue('Pat')
   await opts.nth(2).getByText('Yes', { exact: true }).click()
+  // Submitting an edit from ?done=1 must not claim success on an error.
+  await bp.getByLabel('Email').fill('pat@example.org')
   await bp.getByRole('button', { name: 'Save answers' }).click()
+  await expect(bp.getByRole('alert')).toHaveText('Give a real email address')
+  await expect(bp.getByRole('status')).toHaveCount(0)
+  await expect(opts.nth(2)).toContainText('0 yes')
+  await expect(opts.nth(2).getByRole('radio', { name: 'Yes' })).toBeChecked()
+  await bp.getByLabel('Email').fill('')
+  await bp.getByRole('button', { name: 'Save answers' }).click()
+  await expect(bp.getByRole('status')).toHaveText('Saved')
   await expect(opts.nth(2)).toContainText('1 yes')
   const c = await booker(browser, info, baseURL!, 'Africa/Lagos')
-  await c.page.goto(full.url)
+  await c.page.goto(full.url + '?done=1')
+  await expect(c.page.getByRole('status')).toHaveCount(0)
   await c.page.getByLabel('Name').fill('Quinn')
-  await c.page.getByLabel('Email').fill(`${unique(info, 'quinn')}@hearth.test`)
+  const email = `${unique(info, 'quinn')}@hearth.test`
+  await c.page.getByLabel('Email').fill(email)
   await c.page.locator('.opt').nth(0).getByText('Yes', { exact: true }).click()
   await c.page.getByRole('button', { name: 'Send answers' }).click()
   await expect(c.page.getByRole('status')).toHaveText('Saved')
+  await bp.reload()
+  await expect(bp.getByLabel('Name')).toHaveValue('Pat')
+  expect(await bp.content()).not.toContain(email)
 
   // The owner sees the answers and schedules the best time.
   await page.reload()
@@ -380,12 +425,80 @@ test('date polls: propose, answer by name, schedule', async ({ page, browser, ba
   await expect(first).toContainText('2 yes · 0 maybe')
   await expect(first).toHaveClass(/best/)
   await shot(page, info, 'appt-13-poll-answers')
+  // Earlier answers do not opt anyone into a newly added time.
+  await page.getByRole('button', { name: 'Edit poll' }).click()
+  await page.getByRole('button', { name: 'Add time' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  const options = page.locator('.appt-option')
+  await expect(options).toHaveCount(4)
+  await expect(options.nth(1)).toContainText('0 yes · 1 maybe')
+  await expect(options.last().locator('.appt-mark')).toHaveText(['Pat: No answer', 'Quinn: No answer'])
+  await expect(options.last().locator('.appt-mark.no')).toHaveCount(0)
+  const confirm = page.getByRole('dialog', { name: 'Schedule' })
+  await options.last().getByRole('button', { name: 'Schedule' }).click()
+  await expect(confirm).toContainText('without sending invitations')
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  await expect(confirm).toBeHidden()
+
+  // Pat changes an answer and supplies an address while the owner's
+  // confirmation is open. The first request must reach Hearth with
+  // the old revision, and cannot send the unreviewed invitation.
+  const schedule = `/api/v1/appointments/polls/${poll.id}/schedule`
   await first.getByRole('button', { name: 'Schedule' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Schedule' }).click()
+  await expect(confirm).toContainText('invite 1 person')
+  const pat = `${unique(info, 'pat')}@hearth.test`
+  await bp.getByLabel('Email').fill(pat)
+  await opts.first().getByText('Maybe', { exact: true }).click()
+  await bp.getByRole('button', { name: 'Save answers' }).click()
+  await expect(opts.first()).toContainText('1 yes · 1 maybe')
+  await expect(confirm).toContainText('invite 1 person')
+
+  // Hold only the request, so there is time to check the busy controls.
+  // The real server decides whether this request can be accepted.
+  let release!: () => void
+  const gate = new Promise<void>((ready) => { release = ready })
+  await page.route((url) => url.pathname === schedule, async (route) => {
+    await gate
+    await route.continue()
+  }, { times: 1 })
+  const pending = page.waitForRequest((req) => new URL(req.url()).pathname === schedule)
+  const result = () => page.waitForResponse((res) => new URL(res.url()).pathname === schedule)
+  const stale = result()
+  try {
+    await confirm.getByRole('button', { name: 'Schedule' }).press('Enter')
+    await pending
+    await expect(options.locator('button:enabled')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Edit poll' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Delete poll' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Remove Pat' })).toBeDisabled()
+  } finally {
+    release()
+  }
+  const refused = await stale
+  expect(refused.status()).toBe(409)
+  expect((await refused.json()).code).toBe('poll_changed')
+  const reviewed = refused.request().postDataJSON().revision
+  expect(reviewed).toBeTruthy()
+  await expect(page.getByRole('alert')).toContainText('This poll changed')
+  await expect(first).toContainText('1 yes · 1 maybe')
+  // Pat submitted the earlier three-time form. Never infer a No for the
+  // fourth time, which neither guest has seen yet.
+  await expect(options.last().locator('.appt-mark')).toHaveText(['Pat: No answer', 'Quinn: No answer'])
+  await shotThemes(page, info, 'appt-poll-changed')
+  await first.getByRole('button', { name: 'Schedule' }).click()
+  await expect(confirm).toContainText('invite 2 people')
+  const retry = result()
+  await confirm.getByRole('button', { name: 'Schedule' }).click()
+  const accepted = await retry
+  expect(accepted.status()).toBe(200)
+  expect(accepted.request().postDataJSON().revision).toBeTruthy()
+  expect(accepted.request().postDataJSON().revision).not.toBe(reviewed)
   await expect(first.getByText('Scheduled')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
   await shot(page, info, 'appt-14-poll-scheduled')
   await bp.reload()
   await expect(bp.getByText(/^Chosen: /)).toBeVisible()
+  expect(await bp.content()).not.toContain(email)
   await expect(bp.getByRole('button', { name: /answers/ })).toHaveCount(0)
   await shot(bp, info, 'appt-15-poll-public-closed')
   await b.ctx.close()

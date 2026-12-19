@@ -11,6 +11,7 @@
   var root = q.dataset.root
   var page = main.innerHTML
   var idx = null
+  var loading = false
 
   // The drawer (phones): the menu button opens and closes it; a link
   // followed or Escape closes it; the page under it does not scroll.
@@ -45,12 +46,28 @@
   function esc(s) { return s.replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] }) }
 
   // The index (search-index.js, every section's words) is fetched on the
-  // first search only, so a page costs nothing for it.
-  function load(cb) {
-    if (idx) return cb()
+  // first search only. Keystrokes share the request. When it finishes,
+  // read the field again: the reader may have changed it or pressed Escape.
+  function load() {
+    if (loading) return
+    loading = true
+    main.innerHTML = '<h1>Search</h1><p role="status">Loading…</p>'
     var s = document.createElement('script')
     s.src = root + 'search-index.js'
-    s.onload = function () { idx = window.HEARTH_DOCS; cb() }
+    function failed() {
+      loading = false
+      s.remove()
+      if (!q.value.trim()) return
+      main.innerHTML = '<h1>Search</h1><p role="alert">Could not load the search index.</p><button id="search-retry">Try again</button>'
+      document.getElementById('search-retry').addEventListener('click', function () { q.focus(); run() })
+    }
+    s.onerror = failed
+    s.onload = function () {
+      if (!Array.isArray(window.HEARTH_DOCS)) return failed()
+      loading = false
+      idx = window.HEARTH_DOCS
+      if (q.value.trim()) run()
+    }
     document.head.appendChild(s)
   }
 
@@ -74,23 +91,22 @@
     var v = q.value.trim().toLowerCase()
     if (!v) { main.innerHTML = page; return }
     drawer(false)
-    load(function () {
-      var w = v.split(/\s+/), hits = []
-      idx.forEach(function (e) {
-        var head = (e.s + ' ' + e.p).toLowerCase(), t = e.t.toLowerCase(), sc = 0
-        for (var i = 0; i < w.length; i++) {
-          var a = head.indexOf(w[i]) >= 0
-          if (!a && t.indexOf(w[i]) < 0) return
-          sc += a ? 5 : 1
-        }
-        hits.push([sc, e])
-      })
-      hits.sort(function (a, b) { return b[0] - a[0] })
-      main.innerHTML = '<h1>Search</h1>' + (hits.length ? '<ul class="results">' + hits.slice(0, 50).map(function (h) {
-        var e = h[1]
-        return '<li><a href="' + root + esc(e.h) + '">' + esc(e.s || e.p) + '</a><small>' + esc((e.s ? e.p + ' · ' : '') + e.g) + '</small><p>' + snip(e.t, w) + '</p></li>'
-      }).join('') + '</ul>' : '<p>No results</p>')
+    if (!idx) return load()
+    var w = v.split(/\s+/), hits = []
+    idx.forEach(function (e) {
+      var head = (e.s + ' ' + e.p).toLowerCase(), t = e.t.toLowerCase(), sc = 0
+      for (var i = 0; i < w.length; i++) {
+        var a = head.indexOf(w[i]) >= 0
+        if (!a && t.indexOf(w[i]) < 0) return
+        sc += a ? 5 : 1
+      }
+      hits.push([sc, e])
     })
+    hits.sort(function (a, b) { return b[0] - a[0] })
+    main.innerHTML = '<h1>Search</h1>' + (hits.length ? '<ul class="results">' + hits.slice(0, 50).map(function (h) {
+      var e = h[1]
+      return '<li><a href="' + root + esc(e.h) + '">' + esc(e.s || e.p) + '</a><small>' + esc((e.s ? e.p + ' · ' : '') + e.g) + '</small><p>' + snip(e.t, w) + '</p></li>'
+    }).join('') + '</ul>' : '<p>No results</p>')
   }
   q.addEventListener('input', run)
   q.addEventListener('keydown', function (e) { if (e.key === 'Escape') { q.value = ''; run() } })

@@ -1,4 +1,4 @@
-// Package plugnmeet creates temporary sessions and issues one-use links
+// Package plugnmeet creates temporary sessions and issues short-lived links
 // for the full plugNmeet web client. Hearth keeps the permanent invitation.
 package plugnmeet
 
@@ -150,8 +150,12 @@ func (c *Client) Create(ctx context.Context, id, title string, preset Preset, li
 		"allow_webcams": true, "mute_on_start": moderated, "allow_screen_share": true,
 		"admin_only_webcams": webinar, "allow_view_other_webcams": true,
 		"allow_view_other_users_list": !webinar, "allow_virtual_bg": true,
+		// Also disable analytics on the server. Protocol v1.6.3 can
+		// replace false with its default when merging scalar fields.
 		"allow_raise_hand": true, "enable_analytics": moderated,
-		"waiting_room_features": object{"is_active": true},
+		// Hearth already checks the Meeting lobby before issuing each link.
+		// A provider lobby would require a second admission for every guest.
+		"waiting_room_features": object{"is_active": preset != Meeting},
 		"recording_features": object{
 			"is_allow": recorder, "is_allow_cloud": recorder, "is_allow_local": false,
 			"enable_auto_cloud_recording": false,
@@ -170,6 +174,12 @@ func (c *Client) Create(ctx context.Context, id, title string, preset Preset, li
 			"is_enabled": private, "enabled_self_insert_encryption_key": private,
 			"included_chat_messages": private, "included_whiteboard": private,
 		},
+		// The provider enables these integrations by default. No Hearth
+		// preset grants access to external streams, dial-in or meeting AI.
+		"external_broadcasting_features": object{"is_allow": false},
+		"ingress_features":               object{"is_allow": false},
+		"sip_dial_in_features":           object{"is_allow": false},
+		"insights_features":              object{"is_allow": false},
 	}
 	_, err := c.post(ctx, "create", object{
 		"room_id": id, "max_participants": limit,

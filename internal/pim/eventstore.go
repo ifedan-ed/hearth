@@ -16,6 +16,7 @@ import (
 
 	"github.com/emersion/go-ical"
 
+	"hearth/internal/db/store"
 	"hearth/internal/fault"
 )
 
@@ -119,6 +120,13 @@ var eventURISafe = regexp.MustCompile(`[^A-Za-z0-9._@-]`)
 // unless the event brings one (an event added from a booking's markup in
 // mail keeps the booking's identifier, so the mail screen finds it again).
 func (s *Service) CreateEvent(ctx context.Context, u User, coll Collection, e Event) (Event, error) {
+	return s.CreateEventWith(ctx, u, coll, e, nil)
+}
+
+// CreateEventWith runs claim with the event's UID in the same transaction
+// as its insertion. A failed claim (e.g. another request scheduled a poll)
+// stores no event and sends no invitations. Use only q inside claim.
+func (s *Service) CreateEventWith(ctx context.Context, u User, coll Collection, e Event, claim func(q *store.Queries, uid string) error) (Event, error) {
 	if !coll.Has(CompEvent) {
 		return Event{}, ErrWrongKind
 	}
@@ -142,7 +150,7 @@ func (s *Service) CreateEvent(ctx context.Context, u User, coll Collection, e Ev
 	if err != nil {
 		return Event{}, err
 	}
-	o, _, err := s.PutObject(ctx, u, coll, uri+".ics", data, Put{IfNoneMatch: true, Origin: "web"})
+	o, _, err := s.putObject(ctx, u, coll, uri+".ics", data, Put{IfNoneMatch: true, Origin: "web"}, claim)
 	if err != nil {
 		return Event{}, err
 	}

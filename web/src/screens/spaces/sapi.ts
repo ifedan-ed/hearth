@@ -50,11 +50,11 @@ export const listHref = (slug: string, id: number) => `/spaces/${slug}/lists/${i
 // The API's address of a space.
 export const spaceAPI = (id: number) => `/spaces/${id}`
 
-// A selected document carries its identity through every read. Image
+// A selected document carries its identity through reads and edits. Image
 // blocks and news have only a path and intentionally follow that path.
 export const reviewETag = (doc: Doc) =>
   'reviewEtag' in doc && typeof doc.reviewEtag === 'string' ? doc.reviewEtag : undefined
-function docQuery(doc: Doc | string) {
+export function docQuery(doc: Doc | string) {
   if (typeof doc === 'string') return `path=${encodeURIComponent(doc)}`
   const tag = reviewETag(doc)
   return `path=${encodeURIComponent(doc.path)}&expectedFileId=${doc.id}` + (tag ? `&expectedEtag=${encodeURIComponent(tag)}` : '')

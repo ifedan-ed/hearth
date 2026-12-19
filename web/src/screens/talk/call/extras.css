@@ -91,7 +91,7 @@
    colour, not a second round hang-up beside Leave, so the two are never
    mistaken. */
 .btn.call-end-all {
-  order: 9; flex: none; white-space: nowrap; min-height: 36px; padding: 0 14px; /* raw: a word button a little wider than the bar's icons, as drawn */
+  order: 9; flex: none; white-space: nowrap; min-height: max(36px, var(--click)); padding: 0 14px; /* raw: a word button a little wider than the bar's icons, as drawn */
   background: var(--danger-fill); color: var(--on-colour); border-color: transparent;
 }
 .btn.call-end-all:hover { background: color-mix(in srgb, var(--danger-fill) 85%, black); border-color: transparent; } /* raw: Leave's red a shade darker, the same in both themes as the fill */

@@ -239,6 +239,8 @@ test('a library of 10,000 references', async ({ page, baseURL }, info) => {
   const imp = await r.post(`/api/v1/references/libraries/${lib}/import?name=big.ris`, { data: Buffer.from(ris), headers: { 'X-CSRF-Token': csrf, Origin: baseURL!, 'Content-Type': 'application/octet-stream' } })
   expect(imp.status(), await imp.text()).toBe(200)
   info.annotations.push({ type: 'import 10000 ms', description: String(Date.now() - t0) })
+  const { added, duplicates, problems } = await imp.json()
+  expect({ added, duplicates, problems }).toEqual({ added: 10000, duplicates: 0, problems: [] })
   await r.dispose()
   await a.dispose()
 

@@ -5,9 +5,10 @@
 // the reminder). Saved whole; the server checks it whole.
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useData } from '../../lib/data'
-import { navigate } from '../../lib/router'
+import { holdPage } from '../../lib/stale'
 import { useUsable } from '../../lib/usable'
 import { DictateButton } from '../../ui/dictate/Dictate'
+import { useLeaveGuard } from '../../ui/leave'
 import { Button, ErrorText, Field, IconButton, Loading, Page, Switch, toast } from '../../ui/ui'
 import { allZones } from '../calendar/tz'
 import { aapi, dayName, minutesText, newRules, weekOrder, type Collection, type PageInput, type Rules, type Span } from './aapi'
@@ -18,45 +19,53 @@ const notices = [0, 30, 60, 120, 240, 720, 1440, 2880, 10080]
 const steps = [5, 10, 15, 20, 30, 45, 60, 90, 120]
 const reminders = [0, 15, 30, 60, 120, 1440, 2880]
 
-export function PageEditor({ id, zone }: { id: number; zone: string }) {
-  const [choice, setChoice] = useState<string>()
+export function PageEditor({ id, zone }: { id: number; zone: string | null }) {
   const { data, error } = useData(async () => {
     const [result, calendars] = await Promise.all([aapi.pages(), aapi.calendars()])
     return {
-      page: result.pages?.find((p) => p.id === id) ?? null, calendars,
+      id, page: result.pages?.find((p) => p.id === id) ?? null, calendars,
       talkOn: 'talkMeetings' in result && result.talkMeetings === true,
       plugOn: 'plugNmeet' in result && result.plugNmeet === true,
     }
   }, [id])
-  const [form, setForm] = useState<PageInput | null>(null)
+  useUsable((!!zone && data?.id === id) || !!error)
+  if (error) return <Page title="Booking page"><ErrorText error={error} /></Page>
+  if (!data || data.id !== id || !zone) return <Page title="Booking page"><Loading /></Page>
+  if (id && !data.page) return <Page title="Booking page"><ErrorText error={new Error('Not found')} /></Page>
+  return <BookingForm key={id} {...data} zone={zone} />
+}
+
+// Keep the initial form independent of subsequent edits, including a
+// change of meeting type that has not changed any of the text fields.
+function BookingForm({ id, page, zone, calendars, talkOn, plugOn }: {
+  id: number; page: PageInput | null; zone: string; calendars: Collection[]; talkOn: boolean; plugOn: boolean
+}) {
+  const [opened] = useState<PageInput>(() => {
+    if (page) return { slug: page.slug, title: page.title, active: page.active, calendarId: page.calendarId, rules: page.rules }
+    const own = calendars.filter((c) => c.owned)
+    const target = own.find((c) => c.uri === 'personal') ?? own[0]
+    return { slug: '', title: '', active: true, calendarId: target?.id ?? 0, rules: newRules(zone, own.map((c) => c.id)) }
+  })
+  const [form, setForm] = useState(opened)
   const [saveError, setSaveError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const desc = useRef<HTMLTextAreaElement>(null)
-  useUsable(form !== null || !!error)
-  useEffect(() => {
-    if (!data || form) return
-    if (data.page) {
-      setForm({ slug: data.page.slug, title: data.page.title, active: data.page.active, calendarId: data.page.calendarId, rules: data.page.rules })
-      return
-    }
-    const own = data.calendars.filter((c) => c.owned)
-    const target = own.find((c) => c.uri === 'personal') ?? own[0]
-    setForm({ slug: '', title: '', active: true, calendarId: target?.id ?? 0, rules: newRules(zone, own.map((c) => c.id)) })
-  }, [data, form, zone])
-  if (error) return <Page title="Booking page"><ErrorText error={error} /></Page>
-  if (!data || !form) return <Page title="Booking page"><Loading /></Page>
-  if (id && !data.page) return <Page title="Booking page"><ErrorText error={new Error('Not found')} /></Page>
-  const { talkOn, plugOn } = data
   const rules = form.rules
-  const plug = 'plugNmeet' in rules && rules.plugNmeet === true
-  const mode = choice ?? (rules.callback ? 'phone' : plug ? 'plugnmeet' : rules.talkMeeting ? 'talk' : rules.link ? 'link' : 'place')
+  const initial = opened.rules
+  const plug = 'plugNmeet' in initial && initial.plugNmeet === true
+  const initialMode = initial.callback ? 'phone' : plug ? 'plugnmeet' : initial.talkMeeting ? 'talk' : initial.link ? 'link' : 'place'
+  const [mode, setChoice] = useState<string>(initialMode)
+  const dirty = mode !== initialMode || (form !== opened && JSON.stringify(form) !== JSON.stringify(opened))
+  const leave = useLeaveGuard(dirty, '/appointments', 'Discard your changes to this booking page?')
+  useEffect(() => (dirty ? holdPage(() => true, true) : undefined), [dirty])
   const unavailable = form.active && ((mode === 'talk' && !talkOn) || (mode === 'plugnmeet' && !plugOn))
   const set = (p: Partial<PageInput>) => setForm({ ...form, ...p })
   const setRules = (p: Partial<Rules>) => setForm({ ...form, rules: { ...rules, ...p } })
-  const writable = data.calendars.filter((c) => c.writable && c.owned)
-  const save = async (e: FormEvent) => {
+  const writable = calendars.filter((c) => c.writable && c.owned)
+  const save = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (unavailable) return
+    if (busy || unavailable) return
+    const editor = e.currentTarget
     setBusy(true)
     setSaveError(null)
     try {
@@ -65,8 +74,9 @@ export function PageEditor({ id, zone }: { id: number; zone: string }) {
         location: mode === 'phone' ? '' : rules.location, link: mode === 'link' ? rules.link : '' } }
       if (id) await aapi.updatePage(id, input)
       else await aapi.createPage(input)
+      if (!editor.isConnected) return
       toast('Saved')
-      navigate('/appointments')
+      leave.go('/appointments')
     } catch (err) {
       setSaveError(err)
     } finally {
@@ -84,8 +94,8 @@ export function PageEditor({ id, zone }: { id: number; zone: string }) {
   }
   return (
     <Page title={id ? form.title || 'Booking page' : 'New booking page'}>
-      <form className="stack appt-form" onSubmit={save}>
-        <section className="card stack" aria-label="Page" data-surface="card">
+      <form className="stack appt-form" onSubmit={save} aria-busy={busy}>
+        <fieldset disabled={busy} className="card stack" aria-label="Page" data-surface="card">
           <div className="field-pair">
             <Field label="Name" value={form.title} onChange={(e) => set({ title: e.target.value })} required maxLength={200} autoFocus={!id} />
             <Field label="Address" value={form.slug ?? ''} onChange={(e) => set({ slug: e.target.value.toLowerCase() })} maxLength={63}
@@ -101,17 +111,16 @@ export function PageEditor({ id, zone }: { id: number; zone: string }) {
             </div>
           </div>
           <div className="field">
-            <label>Appointment type
-              <select value={mode} onChange={(e) => setChoice(e.target.value)}>
-                <option value="place">In person or no meeting link</option>
-                <option value="phone">Phone call — I’ll call the customer</option>
-                {talkOn && <option value="talk">Hearth Talk</option>}
-                {!talkOn && mode === 'talk' && <option disabled value="talk">Hearth Talk (unavailable)</option>}
-                {plugOn && <option value="plugnmeet">plugNmeet</option>}
-                {!plugOn && mode === 'plugnmeet' && <option disabled value="plugnmeet">Meeting service unavailable</option>}
-                <option value="link">Custom video link</option>
-              </select>
-            </label>
+            <label htmlFor="appt-type">Appointment type</label>
+            <select id="appt-type" value={mode} onChange={(e) => setChoice(e.target.value)}>
+              <option value="place">In person or no meeting link</option>
+              <option value="phone">Phone call — I’ll call the customer</option>
+              {talkOn && <option value="talk">Hearth Talk</option>}
+              {!talkOn && mode === 'talk' && <option disabled value="talk">Hearth Talk (unavailable)</option>}
+              {plugOn && <option value="plugnmeet">plugNmeet</option>}
+              {!plugOn && mode === 'plugnmeet' && <option disabled value="plugnmeet">Meeting service unavailable</option>}
+              <option value="link">Custom video link</option>
+            </select>
             {unavailable && <p className="muted" role="status">Choose another appointment type or turn off bookings to save this page.</p>}
           </div>
           <div className="field-pair">
@@ -126,9 +135,9 @@ export function PageEditor({ id, zone }: { id: number; zone: string }) {
               onChange={(e) => setRules({ description: e.target.value })} />
             <div className="actions"><DictateButton target={desc} small /></div>
           </div>
-        </section>
+        </fieldset>
 
-        <section className="card stack" aria-label="Calendars" data-surface="card">
+        <fieldset disabled={busy} className="card stack" aria-label="Calendars" data-surface="card">
           <h2 className="section-title">Calendars</h2>
           <div className="field">
             <label htmlFor="appt-cal">Bookings go to</label>
@@ -139,7 +148,7 @@ export function PageEditor({ id, zone }: { id: number; zone: string }) {
           </div>
           <fieldset className="appt-fieldset">
             <legend className="appt-label">Busy from</legend>
-            {data.calendars.map((c) => (
+            {calendars.map((c) => (
               <label key={c.id} className="check-row"><input type="checkbox" checked={rules.busyCalendars.includes(c.id)} onChange={() => toggleBusy(c)} /> {c.name}</label>
             ))}
           </fieldset>
@@ -149,9 +158,9 @@ export function PageEditor({ id, zone }: { id: number; zone: string }) {
               {[...new Set([rules.zone, ...allZones()])].map((z) => <option key={z} value={z}>{z.replaceAll('_', ' ')}</option>)}
             </select>
           </div>
-        </section>
+        </fieldset>
 
-        <section className="card stack" aria-label="Weekly hours" data-surface="card">
+        <fieldset disabled={busy} className="card stack appt-hours-card" aria-label="Weekly hours" data-surface="card">
           <h2 className="section-title">Weekly hours</h2>
           {weekOrder.map((d) => (
             <DayHours key={d} label={dayName(d)} spans={rules.weekly[d] ?? []} onChange={(spans) => {
@@ -159,9 +168,9 @@ export function PageEditor({ id, zone }: { id: number; zone: string }) {
               setRules({ weekly })
             }} />
           ))}
-        </section>
+        </fieldset>
 
-        <section className="card stack" aria-label="Date overrides" data-surface="card">
+        <fieldset disabled={busy} className="card stack appt-hours-card" aria-label="Date overrides" data-surface="card">
           <div className="appt-card-head">
             <h2 className="section-title">Dates</h2>
             <span className="grow" />
@@ -174,9 +183,9 @@ export function PageEditor({ id, zone }: { id: number; zone: string }) {
               <IconButton type="button" icon="trash" label="Remove date" onClick={() => setRules({ overrides: rules.overrides.filter((_, j) => j !== i) })} />
             </div>
           ))}
-        </section>
+        </fieldset>
 
-        <section className="card stack" aria-label="Limits" data-surface="card">
+        <fieldset disabled={busy} className="card stack" aria-label="Limits" data-surface="card">
           <h2 className="section-title">Limits</h2>
           <div className="appt-limits">
             <Choice label="Buffer before" value={rules.bufferBefore} options={buffers} onChange={(v) => setRules({ bufferBefore: v })} />
@@ -189,9 +198,9 @@ export function PageEditor({ id, zone }: { id: number; zone: string }) {
             <Field label="Days ahead" type="number" inputMode="numeric" min={1} max={365} value={rules.horizon} required
               onChange={(e) => setRules({ horizon: Math.max(1, Math.min(365, Number(e.target.value) || 1)) })} />
           </div>
-        </section>
+        </fieldset>
 
-        <section className="card stack" aria-label="Questions" data-surface="card">
+        <fieldset disabled={busy} className="card stack" aria-label="Questions" data-surface="card">
           <div className="appt-card-head">
             <h2 className="section-title">Questions</h2>
             <span className="grow" />
@@ -206,11 +215,11 @@ export function PageEditor({ id, zone }: { id: number; zone: string }) {
               <IconButton type="button" icon="trash" label="Remove question" onClick={() => setRules({ questions: rules.questions.filter((_, j) => j !== i) })} />
             </div>
           ))}
-        </section>
+        </fieldset>
 
         {saveError ? <ErrorText error={saveError} /> : null}
         <div className="actions appt-save">
-          <Button type="button" onClick={() => navigate('/appointments')}>Cancel</Button>
+          <Button type="button" disabled={busy} onClick={() => void leave.cancel()}>Cancel</Button>
           <Button kind="primary" type="submit" busy={busy} disabled={unavailable}>Save</Button>
         </div>
       </form>
@@ -235,10 +244,10 @@ function Choice({ label, value, options, onChange }: { label: string; value: num
 // DayHours is one day's stretches: on or off, and each stretch's times.
 function DayHours({ label, spans, onChange }: { label: string; spans: Span[]; onChange: (s: Span[]) => void }) {
   const on = spans.length > 0
+  const from = spans[spans.length - 1]?.to
   const add = () => {
-    const last = spans[spans.length - 1]
-    const from = last ? last.to : '09:00'
-    onChange([...spans, { from, to: from < '23:00' ? `${String(Math.min(24, Number(from.slice(0, 2)) + 1)).padStart(2, '0')}:${from.slice(3)}` : '24:00' }])
+    if (!from || from === '24:00') return
+    onChange([...spans, { from, to: from < '23:00' ? `${String(Number(from.slice(0, 2)) + 1).padStart(2, '0')}:${from.slice(3)}` : '24:00' }])
   }
   return (
     <div className="appt-day-hours" role="group" aria-label={label}>
@@ -248,15 +257,15 @@ function DayHours({ label, spans, onChange }: { label: string; spans: Span[]; on
       <div className="appt-spans">
         {spans.map((s, i) => (
           <div key={i} className="appt-span">
-            <input type="time" aria-label={`${label} from`} value={s.from} step={300} required
+            <input type="time" aria-label={`${label} from`} value={s.from} required
               onChange={(e) => onChange(spans.map((x, j) => (j === i ? { ...x, from: e.target.value } : x)))} />
             <span aria-hidden>–</span>
-            <input type="time" aria-label={`${label} to`} value={s.to === '24:00' ? '23:59' : s.to} step={300} required
+            <input type="time" aria-label={`${label} to`} value={s.to === '24:00' ? '23:59' : s.to} required
               onChange={(e) => onChange(spans.map((x, j) => (j === i ? { ...x, to: e.target.value === '23:59' ? '24:00' : e.target.value } : x)))} />
             <IconButton type="button" icon="x" label={`Remove ${s.from}–${s.to}`} onClick={() => onChange(spans.filter((_, j) => j !== i))} />
           </div>
         ))}
-        {on && spans.length < 6 && <IconButton type="button" icon="plus" label={`Add hours to ${label}`} onClick={add} />}
+        {on && spans.length < 6 && <IconButton type="button" icon="plus" label={`Add hours to ${label}`} disabled={!from || from === '24:00'} onClick={add} />}
       </div>
     </div>
   )

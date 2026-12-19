@@ -240,8 +240,8 @@ body { overflow-wrap: break-word; }
 .space-overview li .row { gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 /* src/screens/spaces/pages/pages.css */
 .pg-state { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: -4px 0 16px; font-size: var(--font-size-300); }
-.pg-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; align-items: start; }
-.pg-blk { min-width: 0; }
+.pg-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; align-items: start; container: pg-grid / inline-size; }
+.pg-blk { min-width: 0; overflow-wrap: anywhere; }
 .pg-blk.span-1 { grid-column: span 1; }
 .pg-blk.span-2 { grid-column: span 2; }
 .pg-blk.span-3 { grid-column: 1 / -1; }

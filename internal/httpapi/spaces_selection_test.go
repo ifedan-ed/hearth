@@ -61,6 +61,58 @@ func TestSpaceLibrarySelection(t *testing.T) {
 	must(t, w.visitor.do("GET", base+"/content?path=/paper.txt", nil), 200)
 }
 
+// A name in a confirmation prompt may have changed hands by the time the
+// editor confirms. The condition belongs on the held file, including for
+// moves within the same folder and replacement without a change of ID.
+func TestSpaceLibrarySelectedChange(t *testing.T) {
+	w := newSpaceWorld(t)
+	lib := num(t, obj(list(must(t, w.owner.do("GET", w.base+"/contents", nil), 200), "libraries")[0]), "id")
+	base := w.base + "/libraries/" + itoa(lib)
+	content := base + "/content?path=/paper.txt"
+	upload := func(body string) (int64, string) {
+		t.Helper()
+		d := must(t, w.member.do("PUT", content, []byte(body)), 200)
+		tag, _ := d.body["reviewEtag"].(string)
+		if tag == "" {
+			t.Fatal("missing revision")
+		}
+		return num(t, d.body, "id"), tag
+	}
+	move := func(id int64, tag string, status int) {
+		t.Helper()
+		must(t, w.member.do("POST", base+"/move", map[string]any{
+			"from": "/paper.txt", "to": "/filed.txt", "expectedFileId": id, "expectedEtag": tag,
+		}), status)
+	}
+	remove := func(id int64, tag string, status int) {
+		t.Helper()
+		must(t, w.member.do("DELETE", content+"&expectedFileId="+itoa(id)+"&expectedEtag="+url.QueryEscape(tag), nil), status)
+	}
+	id, old := upload("first")
+	same, current := upload("edited")
+	if id != same || current == old {
+		t.Fatal("expected an edit in place")
+	}
+	move(id, old, 409)
+	remove(id, old, 409)
+	move(id, current, 200)
+	next, now := upload("second")
+	if next == id {
+		t.Fatal("expected a replacement")
+	}
+	// Isolate identity from revision by passing the new file's own tag.
+	remove(id, now, 409)
+	move(id, now, 409)
+	if r := must(t, w.member.do("GET", content, nil), 200); string(r.raw) != "second" {
+		t.Fatal("replacement changed")
+	}
+	remove(next, now, 204)
+	must(t, w.member.do("GET", content, nil), 404)
+	if r := must(t, w.member.do("GET", base+"/content?path=/filed.txt", nil), 200); string(r.raw) != "edited" {
+		t.Fatal("moved file changed")
+	}
+}
+
 func TestSpaceLibraryReviewSelection(t *testing.T) {
 	w := newSpaceWorld(t)
 	previewer := &fakePreviewer{}

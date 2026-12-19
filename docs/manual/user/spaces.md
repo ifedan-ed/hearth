@@ -136,6 +136,10 @@ first approval. Only editors and managers can see this library in Files.
 2. Select the file name.
 3. For a PDF or an Office document, use Page zoom to choose 125%, 150%,
    200% or 300%. Choose Fit width to see the whole width of the page.
+   For a longer document, select Previous page or Next page, or type
+   a Page number and press Enter.
+
+![A PDF open in a document library.](../images/spaces-document.png)
 
 PDFs and UTF-8 text files (.txt, up to 2 MB) open for reading. If
 Office conversion is available, you can also read Word documents,
@@ -148,10 +152,14 @@ large to show.
 
 Select Details to see the file's properties. Under Approvals you can
 see decisions and sign-offs. Editors can also select Versions to see
-earlier copies. For files without a reader, the details open directly.
+earlier copies. Select Open in Details to read the document again.
+For files without a reader, the details open directly.
 
 If Hearth says the document changed, open it again from the library
 and review the new version before approving it or requesting sign-off.
+If another editor replaces a file or saves a new version while you
+are moving or deleting it, refresh the list and check the file before
+trying again.
 
 ## Writing pages and news
 
@@ -164,6 +172,9 @@ and review the new version before approving it or requesting sign-off.
 5. Click Publish to make it visible to readers. When the space needs
    approval, the button is Submit for approval, and the page waits for a
    manager.
+
+If you select Discard changes, you can still select Cancel to keep
+editing. Save your draft before leaving for another app.
 
 Version history lists every saved version; open one and click Restore
 this version to bring it back. Make home page turns a page into the

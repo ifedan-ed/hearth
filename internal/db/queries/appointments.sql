@@ -118,12 +118,14 @@ INSERT INTO appt_polls (owner_id, token, title, description, location, zone, cal
 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *;
 
 -- name: ApptUpdatePoll :one
-UPDATE appt_polls SET title = $3, description = $4, location = $5, zone = $6, calendar_id = $7, updated_at = now()
-WHERE id = $1 AND owner_id = $2 RETURNING *;
+UPDATE appt_polls SET title = $3, description = $4, location = $5, zone = $6, calendar_id = $7, updated_at = clock_timestamp()
+WHERE id = $1 AND owner_id = $2 AND closed_at IS NULL RETURNING *;
 
+-- Schedule uses the poll and answers it read to prepare the calendar
+-- invitation. Claim that same revision inside the event's transaction.
 -- name: ApptClosePoll :one
 UPDATE appt_polls SET chosen_option = $2, event_uid = $3, closed_at = now(), updated_at = now()
-WHERE id = $1 AND closed_at IS NULL RETURNING *;
+WHERE id = $1 AND owner_id = $4 AND closed_at IS NULL AND updated_at = $5 RETURNING *;
 
 -- name: ApptDeletePoll :execrows
 DELETE FROM appt_polls WHERE id = $1 AND owner_id = $2;
@@ -143,11 +145,28 @@ SELECT * FROM appt_poll_votes WHERE poll_id = $1 ORDER BY id;
 -- name: ApptPollVoteByToken :one
 SELECT * FROM appt_poll_votes WHERE token_hash = $1 AND poll_id = $2;
 
+-- A vote changes the poll revision in the same statement. A concurrent
+-- Schedule either sees the change or closes first and refuses the vote.
 -- name: ApptCreateVote :one
-INSERT INTO appt_poll_votes (poll_id, name, email, answers, token_hash) VALUES ($1, $2, $3, $4, $5) RETURNING *;
+WITH accepting AS (
+    UPDATE appt_polls SET updated_at = clock_timestamp()
+    WHERE id = sqlc.arg(poll_id)::bigint AND closed_at IS NULL RETURNING id
+)
+INSERT INTO appt_poll_votes (poll_id, name, email, answers, token_hash)
+SELECT id, sqlc.arg(name)::text, sqlc.arg(email)::text, sqlc.arg(answers)::jsonb, sqlc.arg(token_hash)::bytea
+FROM accepting RETURNING *;
 
 -- name: ApptUpdateVote :one
-UPDATE appt_poll_votes SET name = $2, email = $3, answers = $4, updated_at = now() WHERE id = $1 RETURNING *;
+WITH accepting AS (
+    UPDATE appt_polls SET updated_at = clock_timestamp()
+    WHERE id = sqlc.arg(poll_id)::bigint AND closed_at IS NULL RETURNING id
+)
+UPDATE appt_poll_votes AS v SET name = sqlc.arg(name), email = sqlc.arg(email), answers = sqlc.arg(answers), updated_at = now()
+WHERE v.id = sqlc.arg(id) AND v.poll_id IN (SELECT accepting.id FROM accepting) RETURNING v.*;
 
 -- name: ApptDeleteVote :execrows
-DELETE FROM appt_poll_votes v USING appt_polls p WHERE v.id = $1 AND v.poll_id = p.id AND p.id = sqlc.arg(poll_id)::bigint AND p.owner_id = $2;
+WITH owned AS (
+    UPDATE appt_polls SET updated_at = clock_timestamp()
+    WHERE id = sqlc.arg(poll_id)::bigint AND owner_id = sqlc.arg(owner_id) RETURNING id
+)
+DELETE FROM appt_poll_votes AS v WHERE v.id = sqlc.arg(id) AND v.poll_id IN (SELECT owned.id FROM owned);

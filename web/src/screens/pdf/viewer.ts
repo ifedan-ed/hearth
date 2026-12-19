@@ -51,7 +51,7 @@ export type Surface = {
   find: PDFFindController
   // jumps: the places links inside the PDF (and Contents) moved from.
   jumps: Jumps
-  destroy: () => void
+  setDocument: (doc: Doc | null) => void
 }
 
 // Spot is where the view was: the page, and the scroll at a zoom.
@@ -134,7 +134,16 @@ export function makeSurface(container: HTMLDivElement): Surface {
   // Form fields' values read in their own direction: pdf.js's inputs are
   // left to right, so an Arabic value ending in digits read "2026لاغوس".
   bus.on('annotationlayerrendered', (e: { source?: { div?: HTMLElement } }) => autoDirection(e.source?.div))
-  return { viewer, bus, find, jumps, destroy: () => viewer.cleanup() }
+  // The viewer owns its current document until it detaches the pages.
+  // cleanup() alone leaves the render queue able to ask a destroyed
+  // worker transport for the form fields while the next version loads.
+  const setDocument = (doc: Doc | null) => {
+    const previous = viewer.pdfDocument
+    viewer.setDocument(doc)
+    links.setDocument(doc)
+    void previous?.loadingTask.destroy()
+  }
+  return { viewer, bus, find, jumps, setDocument }
 }
 
 // lockForm switches the form's inputs off (shown, never typed into or

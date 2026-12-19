@@ -179,7 +179,7 @@ saying who did not get it.
 Rooms and other resources set up in your organisation answer by
 themselves: they accept when they are free and decline a clash.
 
-## Adding a Talk meeting to an event
+## Adding a video meeting to an event
 
 You can give an event its own video meeting. The event editor shows
 the services available to you.
@@ -217,7 +217,7 @@ waiting for your answer ([Mail](mail.md#invitations-in-your-calendar)).
 Appointments, in the launcher, holds booking pages and date polls. The
 people who book or vote do not need an account.
 
-![Appointments with a booking page and its bookings.](../images/calendar-appointments.png)
+![Booking pages with a link for phone consultations.](../images/calendar-appointments.png)
 
 ### Creating a booking page
 
@@ -232,7 +232,7 @@ or Microsoft Bookings.
    visit. For a Phone call, the person booking gives a phone number;
    select it under Bookings to call them. For an online meeting choose
    Hearth Talk or plugNmeet if available. Choose Custom video link to
-   use your own URL.
+   use an existing invitation.
 4. Under Calendars, choose which calendars count as busy (Busy from) and
    where new bookings go (Bookings go to).
 5. Set your Weekly hours, and under Dates any days with other hours.
@@ -242,12 +242,26 @@ or Microsoft Bookings.
 8. Turn on Taking bookings and select Save.
 9. Copy the Link and share it.
 
+![Choosing Phone call as the appointment type.](../images/calendar-appointment-type.png)
+
+Cancel in a booking page or poll asks whether to discard unsaved
+changes. Select Cancel in that question to keep editing. Choose Save
+before leaving for another app.
+
 The page shows times in the visitor's own time zone. Visitors get a
 confirmation email with the event attached and links to change the time
 or cancel, and a reminder before the meeting.
 
 New bookings save the location and video link when they are made. You
 can then change the page for future guests without changing those bookings.
+
+Custom video link uses the same address for every booking on that page.
+You can paste a guest link from Zoom, Google Meet, Microsoft Teams
+or another service. Create and manage that meeting with the service.
+Hearth does not sign in to that account or cancel the external meeting.
+
+> Warning: Anyone who books can use that link. Never enter a private
+> host link. Use a waiting room if you see different people in turn.
 
 With Hearth Talk or plugNmeet, each booking gets its own meeting.
 The Hearth link appears in your calendar event and in the confirmation
@@ -271,17 +285,44 @@ one.
 
 ### Creating a date poll
 
-1. Under Polls, select New poll.
-2. Give it a Name, a Location and a Description.
-3. Add the times to choose from with Add time.
-4. Select Save, then copy the Link and send it.
+1. In Appointments > Polls, select New poll.
+2. Enter a Name. Location and Description are optional.
+3. Choose the Calendar, Length and Time zone.
+4. Under Times, set the Date and Start for the first choice.
+5. Select Add time for each additional choice.
+6. Select Save.
+7. Copy the Link and send it to the people you want to ask.
 
-People answer yes, maybe or no with their name, and can change their
-answers later. Open the poll to see everyone's answers under People.
+### Answering a date poll
 
-When you have chosen a time, select Schedule next to it and choose a
-calendar. Hearth makes the event and invites everyone who gave an email
-address.
+1. Open the link and enter your Name.
+2. Enter your Email if you want a calendar invitation.
+3. Choose Yes, Maybe or No for each time.
+4. Select Send answers.
+
+To change your answers, open the link in the same browser and select
+Save answers after making the changes. The poll shows the names of
+people who chose Yes or Maybe. Other visitors cannot see your email
+address on the poll.
+
+### Scheduling a time from a poll
+
+Open your poll in Appointments > Polls. Each time shows the answers
+beside it. If you use Edit poll to add a time, earlier participants
+show No answer for that time until they answer it. People lists the
+participants and any email addresses they gave.
+
+1. Select Schedule beside the time you want.
+2. Check the time and the number of people to invite.
+3. Select Schedule to confirm.
+
+If the poll changes before you confirm, Hearth shows the latest times
+and answers. Review them before selecting Schedule again.
+
+Scheduling closes the poll and adds an event to the calendar you chose.
+Only people who gave an email address and chose Yes or Maybe for that
+time get an invitation. Each address is invited once, excluding your
+own. Invitees can see the other guests in the calendar invitation.
 
 ## Using your calendars in other apps
 

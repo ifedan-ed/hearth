@@ -632,9 +632,42 @@ test('talk: conversations without people, Note to self, open ones and links', as
   await expect(side.getByRole('button', { name: 'Make a link' })).toBeVisible()
   await ben.page.goto(url)
   await expect(ben.page.getByText('This link does not work')).toBeVisible()
+  await ben.page.getByRole('button', { name: 'Back to chats' }).click()
+  await expect(ben.page).toHaveURL(/\/talk$/)
+  await expect(ben.page.getByRole('region', { name: 'Chats' })).toBeVisible()
 
   expect(policy, 'no policy violations').toEqual([])
   for (const p of [ben, ada2, cara]) await p.ctx.close()
+})
+
+test('talk: retry a failed chat list and return to the requested chat', async ({ page, baseURL }, info) => {
+  const user = unique(info, 'tretry')
+  await makeUser(baseURL!, user)
+  await signIn(page, user, password)
+  await signedIn(page)
+  await openTalk(page)
+  await newFrom(page, 'Note to self')
+  const heading = page.getByRole('heading', { name: 'Note to self', level: 1 })
+  await expect(heading).toBeVisible()
+  await sendText(page, 'Keep my place', info)
+  const note = page.locator('.talk-msg.mine:not(.pending)').filter({ hasText: 'Keep my place' })
+  await expect(note).toBeVisible()
+  const address = page.url()
+
+  // On a phone the room normally fills the screen. A failed list request
+  // must leave the retry control and the account menu reachable.
+  const rooms = /\/api\/v1\/talk\/rooms\?keysAfter=\d+$/
+  await page.route(rooms, (route) => route.fulfill({ status: 503, json: { message: 'Unavailable' } }))
+  await page.reload()
+  const chats = page.getByRole('region', { name: 'Chats' })
+  await expect(chats.getByRole('alert')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible()
+  await expect(page).toHaveURL(address)
+  await page.unroute(rooms)
+  await chats.getByRole('button', { name: 'Try again' }).click()
+  await expect(heading).toBeVisible()
+  await expect(note).toBeVisible()
+  await expect(page).toHaveURL(address)
 })
 
 test('talk: speed of opening and of a room', async ({ browser, baseURL }, info) => {

@@ -5,13 +5,14 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { makePdf } from './pdfgen'
-import { api, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { api, makeUser, password, shot, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 // A canvas exists before PDF.js paints it. These fixtures contain dark
 // text on white paper. Inspect a small copy in the test browser so an
 // empty canvas or a loading screen cannot count as a readable document.
-async function expectPrintedPage(canvas: Locator) {
-  await canvas.scrollIntoViewIfNeeded()
+async function expectPrintedPage(canvas: Locator, move = true) {
+  if (move) await canvas.scrollIntoViewIfNeeded()
+  await expect(canvas).toBeInViewport()
   await expect(canvas).toBeVisible()
   await expect.poll(() => canvas.evaluate((el) => {
     if (!(el instanceof HTMLCanvasElement) || el.width === 0 || el.height === 0) return false
@@ -67,8 +68,14 @@ test('a library PDF opens in place and keeps Details and Download separate', asy
   await page.getByRole('grid', { name: 'Files' }).getByRole('button', { name }).click()
   const dialog = page.getByRole('dialog', { name })
   const second = dialog.locator('canvas[data-page="2"]')
-  await expectPrintedPage(second)
-  await shot(page, info, 'spaces-library-pdf-page-two')
+  const number = dialog.getByRole('textbox', { name: 'Page number' })
+  await expect(number).toHaveValue('1')
+  await expectPrintedPage(dialog.locator('canvas[data-page="1"]'))
+  await dialog.getByRole('button', { name: 'Next page' }).click()
+  await expect(number).toHaveValue('2')
+  await expectPrintedPage(second, false)
+  await expect.poll(() => second.evaluate((el) => el.getBoundingClientRect().top - el.parentElement!.getBoundingClientRect().top)).toBeGreaterThan(-2)
+  await shotThemes(page, info, 'spaces-library-pdf-page-two')
   const zoom = dialog.getByRole('combobox', { name: 'Page zoom' })
   const width = () => second.evaluate((el) => el.getBoundingClientRect().width)
   const before = await width()
@@ -81,6 +88,11 @@ test('a library PDF opens in place and keeps Details and Download separate', asy
   await zoom.selectOption({ label: 'Fit width' })
   await expect.poll(width).toBeCloseTo(before, 0)
   await expectPrintedPage(second)
+  await number.fill('1')
+  await number.press('Enter')
+  await expect(number).toHaveValue('1')
+  await expect(dialog.getByRole('button', { name: 'Previous page' })).toBeDisabled()
+  await expect.poll(() => second.evaluate((el) => el.parentElement!.scrollTop)).toBe(0)
   await expect(dialog.getByRole('link', { name: 'Download' })).toHaveAttribute('href', /download=1/)
   await dialog.getByRole('button', { name: 'Details' }).click()
   await expect(dialog).toBeHidden()

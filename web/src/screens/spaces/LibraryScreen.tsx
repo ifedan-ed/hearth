@@ -24,7 +24,7 @@ import { iconOf, kindOf, size } from '../files/paths'
 import { ColumnDialog, formatValue, groupItems, ValueView, ValuesForm, ViewDialog, type Names } from '../tables/columns'
 import { AlertButton } from './alerts'
 import { SpacePermissionsDialog } from './perms'
-import { can, docURL, libraryBuiltIns, libraryHref, previewURL, reviewETag, uploadDoc, type Approval, type Column, type Doc, type Folder, type Library, type SpaceView } from './sapi'
+import { can, docQuery, docURL, libraryBuiltIns, libraryHref, previewURL, reviewETag, uploadDoc, type Approval, type Column, type Doc, type Folder, type Library, type SpaceView } from './sapi'
 import { SpacePage, type SpaceCtx } from './SpacesScreen'
 import './library.css'
 import '../../ui/shared.css'
@@ -119,6 +119,7 @@ function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: Librar
     d.id === open.doc.id && d.path === open.doc.path && !d.isDir && reviewETag(d) === reviewETag(open.doc)))
   const pdf = openDoc && isPDF(openDoc.name, openDoc.mime)
   const text = openDoc && !pdf && /\.txt$/i.test(openDoc.name)
+  const readable = openDoc && (pdf || text || isOffice(openDoc.name))
   const reload = () => void folder.reload()
   const go = (p: string) => navigate(libraryHref(space.slug, libraryId, p))
   const choose = (doc: Doc) => {
@@ -156,12 +157,13 @@ function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: Librar
       {lib.hold && <p className="lib-note"><Icon name="hold" size={16} />On hold</p>}
       </>} />
       </div>
-      {openDoc && !open?.details && (pdf || text || isOffice(openDoc.name)) ? (
+      {openDoc && readable && !open?.details ? (
         <DocumentView name={openDoc.name} url={docURL(space.id, lib.id, openDoc) + (pdf || text ? '' : '&asPdf=1')}
           textBytes={text ? openDoc.size : undefined}
           download={docURL(space.id, lib.id, openDoc, true)} onClose={() => setOpen(undefined)} onDetails={() => setOpen({ doc: openDoc, folder: f, details: true })} />
       ) : openDoc && (
         <DocSidebar key={openDoc.id} ctx={ctx} lib={lib} doc={openDoc} columns={f.columns} names={names} folder={f.path}
+          onOpen={readable ? () => choose(openDoc) : undefined}
           onClose={() => setOpen(undefined)} onChanged={reload} onGone={() => { setOpen(undefined); reload() }} />
       )}
       <NewFolder open={dialog === 'folder'} onClose={() => setDialog('')} space={space.id} lib={libraryId} folder={f.path} onDone={reload} />
@@ -244,7 +246,7 @@ function DocTable({ docs, columns, view, names, openName, onOpen, head, space, l
     { label: 'Delete', icon: 'trash', danger: true, hidden: !edit, run: async () => {
       if (!(await ask(`Delete ${chosen.length === 1 ? chosen[0].name : `${chosen.length} items`}?`, 'Delete'))) return
       let failed = 0
-      for (const d of chosen) await api('DELETE', `/spaces/${space}/libraries/${lib}/content?path=${encodeURIComponent(d.path)}`).catch(() => failed++)
+      for (const d of chosen) await api('DELETE', `/spaces/${space}/libraries/${lib}/content?${docQuery(d)}`).catch(() => failed++)
       toast(failed ? `${failed} could not be deleted` : 'Deleted')
       sel.clear()
       onChanged()
@@ -413,9 +415,9 @@ function LibrarySettings({ ctx, lib, onClose, onSaved }: { ctx: SpaceCtx; lib: L
 
 // DocSidebar is a file's details: properties and actions, versions and
 // approvals.
-function DocSidebar({ ctx, lib, doc, columns, names, folder, onClose, onChanged, onGone }: {
+function DocSidebar({ ctx, lib, doc, columns, names, folder, onOpen, onClose, onChanged, onGone }: {
   ctx: SpaceCtx; lib: Library; doc: Doc; columns: Column[]; names: Names; folder: string
-  onClose: () => void; onChanged: () => void; onGone: () => void
+  onOpen?: () => void; onClose: () => void; onChanged: () => void; onGone: () => void
 }) {
   const [tab, setTab] = useState('details')
   const space = ctx.space.id
@@ -435,7 +437,7 @@ function DocSidebar({ ctx, lib, doc, columns, names, folder, onClose, onChanged,
   })
   const del = () => act.run(async () => {
     if (!(await ask(`Delete ${doc.name}?`, 'Delete'))) return
-    await api('DELETE', `${base}/content?path=${encodeURIComponent(doc.path)}`)
+    await api('DELETE', `${base}/content?${docQuery(doc)}`)
     onGone()
   })
   const tabs: { id: string; label: string; icon: IconName }[] = [{ id: 'details', label: 'Details', icon: 'info' }]
@@ -456,6 +458,7 @@ function DocSidebar({ ctx, lib, doc, columns, names, folder, onClose, onChanged,
           {doc.checkinComment && !doc.checkedOutBy && <p className="lib-note">Check-in comment: {doc.checkinComment}</p>}
           {doc.approvalComment && <p className="lib-note">Approval comment: {doc.approvalComment}</p>}
           <div className="lib-actions">
+            {onOpen && <Button icon="eye" onClick={onOpen}>Open</Button>}
             <a className="btn btn-secondary" href={docURL(space, lib.id, doc, true)} download><Icon name="download" size={18} /><span>Download</span></a>
             {edit && !doc.checkedOutBy && <Button icon="checkOut" onClick={() => act.run(() => post('checkout'), 'Checked out')}>Check out</Button>}
             {edit && doc.checkedOutBy && (mine || full) ? <Button icon="checkIn" onClick={() => setDialog('checkin')}>Check in</Button> : null}
@@ -491,7 +494,7 @@ function DocSidebar({ ctx, lib, doc, columns, names, folder, onClose, onChanged,
       {tab === 'approvals' && <Approvals space={space} doc={doc} onAsk={() => setDialog('signoff')} edit={edit} />}
       <CheckIn open={dialog === 'checkin'} onClose={() => setDialog('')} onCheckIn={(comment) => act.run(() => post('checkin', { comment }), 'Checked in')} />
       <MoveDialog open={dialog === 'move'} onClose={() => setDialog('')} doc={doc} folder={folder}
-        onMove={(to) => act.run(async () => { await api('POST', `${base}/move`, { from: doc.path, to }); onGone() }, 'Moved')} />
+        onMove={(to) => act.run(async () => { await api('POST', `${base}/move`, { from: doc.path, to, expectedFileId: doc.id, expectedEtag: reviewETag(doc) }); onGone() }, 'Moved')} />
       {dialog === 'signoff' && <SignOffDialog space={space} lib={lib.id} doc={doc} onClose={() => setDialog('')} onDone={() => { setTab('approvals'); onChanged() }} />}
     </AppSidebar>
   )

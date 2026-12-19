@@ -574,13 +574,17 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   }
 
   const transfer = async (kind: 'move' | 'copy', list: Item[], to: string) => {
-    const taken = to === dir ? (items ?? []).map((i) => i.name) : (await filesApi.list(to)).children.map((c) => c.name)
+    // Only copies need an available name. A move keeps its name and the
+    // server refuses a collision, without listing the destination again.
+    const taken = kind === 'copy' ? (to === dir ? items ?? [] : (await filesApi.list(to)).children).map((i) => i.name) : null
     for (const it of list) {
-      if (kind === 'move' && parent(it.path) === to) continue
-      // Copying into the same folder gives a "(2)" name instead of a clash.
-      const name = kind === 'copy' ? uniqueName(it.name, taken) : it.name
-      taken.push(name)
-      await (kind === 'move' ? filesApi.move(it.path, join(to, name)) : filesApi.copy(it.path, join(to, name)))
+      if (taken) {
+        const name = uniqueName(it.name, taken)
+        taken.push(name)
+        await filesApi.copy(it.path, join(to, name))
+      } else if (parent(it.path) !== to) {
+        await filesApi.move(it.path, join(to, it.name))
+      }
     }
     toast(`${list.length === 1 ? list[0].name : `${list.length} items`} ${kind === 'move' ? 'moved' : 'copied'}`)
     sel.clear()
@@ -893,7 +897,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
           }
         }} onClose={() => setDialog(null)} />
       <FolderPicker open={dialog?.kind === 'move' || dialog?.kind === 'copy'} start={dir}
-        title={dialog?.kind === 'copy' ? 'Copy to' : 'Move to'} action={dialog?.kind === 'copy' ? 'Copy here' : 'Move here'}
+        copy={dialog?.kind === 'copy'}
         onPick={(to) => transfer(dialog?.kind === 'copy' ? 'copy' : 'move', dialog && 'items' in dialog ? dialog.items : [], to)} onClose={() => setDialog(null)} />
     </div>
   )

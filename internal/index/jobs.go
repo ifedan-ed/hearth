@@ -292,8 +292,14 @@ func (s *Service) indexNow(ctx context.Context, kind, ref string, prio int) erro
 	if src == nil {
 		return jobs.Permanent(errors.New("index: no source for kind " + kind))
 	}
-	for range 3 {
+	for attempt := range 3 {
 		if err := s.indexDoc(ctx, kind, ref, prio); err != nil {
+			// A sweep won the race to an unclaimed text. Reload once in
+			// this job, checking the source again in case it changed or
+			// went away. A second failure goes to the queue as usual.
+			if attempt == 0 && errors.Is(err, errTextCollected) && ctx.Err() == nil {
+				continue
+			}
 			return err
 		}
 		ld, err := src.Load(ctx, kind, ref)

@@ -19,7 +19,7 @@
   display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; border: 0; cursor: pointer;
   color: var(--on-colour); flex: none;
 }
-.call-answer { background: var(--ok); }
+.call-answer { background: var(--ok); color: var(--ok-soft); }
 .call-decline { background: var(--danger-fill); }
 .call-round:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 

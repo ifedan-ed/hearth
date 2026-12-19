@@ -65,7 +65,9 @@ animations run. Click Source to see its text, and Page to go back.
 
 In a folder encrypted end to end, select a PDF to read it on this
 device. Page zoom enlarges the page to 125%, 150%, 200% or 300%.
-Choose Fit width to see the whole width again. Download saves a
+Choose Fit width to see the whole width again. For a document with
+more than one page, use Previous page or Next page. To go to a page
+directly, type its number in Page number and press Enter. Download saves a
 decrypted copy to your device.
 
 ## Opening a file from another app
