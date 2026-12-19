@@ -20,7 +20,7 @@ import { asksCopilot, closeRoom, older, open, openRoom, react, retry, send, typi
 import { useReadingPlace } from './anchor'
 import { box as picBox } from './media/box'
 import { touched, useHold, useSwipeReply } from './gestures'
-import { usePicture } from './making'
+import { usePicture } from './pictureJobs'
 import { OpenCard } from './openctx'
 import type { Opening } from './opening'
 import type { Card } from './media/types'
