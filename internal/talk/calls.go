@@ -239,7 +239,7 @@ func (s *Service) liveCalls(ctx context.Context, q *store.Queries, uid int64) (m
 //     by itself) before hanging up.
 //   - LiveKit noticing someone gone (closed tab, lost network: the
 //     participant_left webhook): out of the call; over if nobody is left.
-//     Not when LiveKit still has them (stillIn): they joined from another
+//     Not when LiveKit still has them: they joined from another
 //     device, and the call goes on there.
 //   - Declined in a direct chat before anyone answered: over.
 //   - LiveKit closing the room (room_finished): over.
@@ -410,8 +410,16 @@ func (s *Service) CallHook(ctx context.Context, auth string, body []byte) error 
 		return nil
 	}
 	q := store.New(s.d.Pool)
-	// A call with breakout rooms counts its people over all of them.
-	if handled, err := s.breakoutHook(ctx, q, call, n, h); handled {
+	// Use a single read for both the breakout count and the call revision.
+	// Never keep a database transaction open while asking LiveKit.
+	snap, err := q.TalkCallSnapshot(ctx, call)
+	if db.NotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if handled, err := s.breakoutHook(ctx, q, call, n, h, snap); handled {
 		return err
 	}
 	var row store.TalkCall
@@ -427,18 +435,25 @@ func (s *Service) CallHook(ctx context.Context, auth string, body []byte) error 
 		if h.Event == "participant_joined" {
 			row, err = q.TalkCallJoined(ctx, store.TalkCallJoinedParams{ID: call, UserID: uid})
 		} else {
-			if s.stillIn(ctx, call, uid) {
-				return nil
+			in, listErr := s.d.LiveKit.participants(ctx, call)
+			if listErr != nil || slices.Contains(in, uid) {
+				return listErr
 			}
-			row, err = q.TalkCallLeft(ctx, store.TalkCallLeftParams{ID: call, UserID: uid, HungUp: false})
+			row, err = q.TalkCallLeft(ctx, store.TalkCallLeftParams{ID: call, UserID: uid, Known: snap.Revision})
 		}
 	case "room_finished":
-		row, err = q.TalkCallEnded(ctx, call)
+		// A delayed finish can cross a new connection to the same room.
+		// An unavailable server cannot confirm an empty room.
+		in, listErr := s.d.LiveKit.participants(ctx, call)
+		if listErr != nil || len(in) > 0 {
+			return listErr
+		}
+		row, err = q.TalkCallRoomFinished(ctx, store.TalkCallRoomFinishedParams{ID: call, Known: snap.Revision})
 	default:
 		return nil
 	}
 	if db.NotFound(err) {
-		// Over already, or not a call of this database: nothing to say.
+		// The call ended or a newer participant update won the race.
 		return nil
 	}
 	if err != nil {
@@ -460,17 +475,6 @@ func (s *Service) CallHook(ctx context.Context, auth string, body []byte) error 
 		}
 	}
 	return nil
-}
-
-// stillIn says LiveKit has the person in the call's room though it just
-// said they left. That is someone joining from a second device: LiveKit
-// lets one connection per person into a room, so it puts the first
-// device out and reports that as a leave, after which the call would
-// lose the person who is in it (and be over, when nobody else was).
-// LiveKit not answering is taken as gone: a real leave is never lost.
-func (s *Service) stillIn(ctx context.Context, call, uid int64) bool {
-	in, err := s.d.LiveKit.participants(ctx, call)
-	return err == nil && slices.Contains(in, uid)
 }
 
 // leftRoom is called after uid was taken out of a room: out of its call

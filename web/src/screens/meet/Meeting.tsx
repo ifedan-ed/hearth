@@ -27,6 +27,7 @@ type View = Schemas['TalkMeetingView'] & { provider?: string }
 type Joining = Schemas['TalkJoining']
 type Call = Schemas['TalkCall']
 type Waiter = Schemas['TalkWaiter']
+type Round = { attempt: string; tickets: Set<number> }
 
 const LiveView = lazy(() => import('../talk/call/LiveView'))
 // The meeting's chat panel: its own chunk, loaded on the first open.
@@ -133,7 +134,8 @@ export default function Meeting({ token }: { token: string }) {
   const watching = useRef<(() => void) | null>(null)
   // Each press of Join has its own set of tickets. A cancelled request
   // can still return the same call as a later press.
-  const knock = useRef<Set<number> | null>(null)
+  const knock = useRef<Round | null>(null)
+  const pending = useRef(new Set<Round>())
   const handed = useRef(0)
   const leaving = useRef(new Map<number, Promise<void>>())
   const base = `/talk/meet/${encodeURIComponent(token)}`
@@ -196,20 +198,21 @@ export default function Meeting({ token }: { token: string }) {
     return () => { active = false; off() }
   }, [inCall, admits, load])
 
-  const leave = useCallback((id: number, page: boolean) => fetch(`/api/v1${base}/calls/${id}/leave`, {
-    method: 'POST', credentials: 'same-origin', keepalive: page, headers: { 'X-CSRF-Token': csrfToken(), ...headers() },
+  const leave = useCallback((id: number, page: boolean, attempt: string, cancel: boolean) => fetch(`/api/v1${base}/calls/${id}/leave`, {
+    method: 'POST', credentials: 'same-origin', keepalive: page,
+    headers: { 'X-CSRF-Token': csrfToken(), 'X-Talk-Attempt': attempt, 'X-Talk-Cancel': String(cancel), ...headers() },
   }).then(() => page ? undefined : load(true), () => {}), [base, headers, load])
 
   // A ticket can start an empty call on the server. Give it back even
   // on pagehide or a failed import. If another Join is waiting, let it
   // decide which ticket it needs before leaving any of them.
-  const release = useCallback((id: number) => {
+  const release = useCallback((id: number, attempt: string) => {
     if (handed.current === id || leaving.current.has(id)) return
     if (knock.current) {
-      knock.current.add(id)
+      knock.current.tickets.add(id)
       return
     }
-    leaving.current.set(id, leave(id, true).finally(() => { leaving.current.delete(id) }))
+    leaving.current.set(id, leave(id, true, attempt, true).finally(() => { leaving.current.delete(id) }))
   }, [leave])
   const finish = useCallback(() => {
     const round = knock.current
@@ -217,7 +220,7 @@ export default function Meeting({ token }: { token: string }) {
     knock.current = null
     pendingTab.current?.close()
     pendingTab.current = null
-    round.forEach(release)
+    round.tickets.forEach((id) => release(id, round.attempt))
     setKnocking(false)
     setJoining(null)
   }, [release])
@@ -237,7 +240,7 @@ export default function Meeting({ token }: { token: string }) {
   // Each attempt is a lobby knock. An admitted visitor takes the
   // provider's short-lived address or joins Talk by the meeting's Way.
   // Cancel ends the round, including any pending provider request.
-  const enter = async (video: boolean, round: Set<number>, restore?: Resume) => {
+  const enter = async (video: boolean, round: Round, restore?: Resume) => {
     if (!view?.me || !view.calls || view.ended) return
     setRefused(false)
     let tab: ReturnType<typeof meetingTab> = null
@@ -255,6 +258,7 @@ export default function Meeting({ token }: { token: string }) {
     // finish before asking the server for another ticket.
     if (leaving.current.size) await Promise.all(leaving.current.values())
     if (knock.current !== round) return
+    const ticket = () => api<Joining>('POST', `${base}/call`, { video }, { headers: { 'X-Talk-Attempt': round.attempt, ...headers() } })
     let first: Joining | null = null
     while (!first) {
       try {
@@ -267,7 +271,7 @@ export default function Meeting({ token }: { token: string }) {
           setLaunched(true)
           return
         }
-        first = await api<Joining>('POST', `${base}/call`, { video }, { headers: headers() })
+        first = await ticket()
       } catch (e) {
         if (knock.current !== round) return
         if (e instanceof ApiError && e.code === 'talk_meeting_lobby') {
@@ -283,8 +287,9 @@ export default function Meeting({ token }: { token: string }) {
         return
       }
     }
-    if (knock.current !== round) return release(first.call.id)
-    round.add(first.call.id)
+    const id = first.call.id
+    if (knock.current !== round) return release(id, round.attempt)
+    round.tickets.add(id)
     setKnocking(false)
     const live = await import('../talk/call/live')
     if (knock.current !== round) return
@@ -307,22 +312,26 @@ export default function Meeting({ token }: { token: string }) {
       // a lost connection) asks again.
       join: async () => {
         if (given && knock.current !== round) throw new Error('Meeting join cancelled')
-        const j = given ?? await api<Joining>('POST', `${base}/call`, { video }, { headers: headers() })
+        const j = given ?? await ticket()
         if (given) {
           handed.current = j.call.id
-          round.delete(j.call.id)
+          round.tickets.delete(j.call.id)
           finish()
         }
         given = null
         return { j, key: null }
       },
-      leave: (c, page) => leave(c.id, page),
+      leave: (c, page) => leave(c.id, page, round.attempt, c.id !== id || live.getLive()?.phase !== 'in'),
     })
   }
 
   const join = async (video: boolean, restore?: Resume) => {
     if (knock.current || inCall) return
-    const round = new Set<number>()
+    // Overlapping retries in this tab can claim the very same ticket.
+    // Separate tabs share the guest's name and identity, never this id.
+    const attempt = view?.provider ? '' : pending.current.values().next().value?.attempt ?? crypto.randomUUID()
+    const round = { attempt, tickets: new Set<number>() }
+    pending.current.add(round)
     knock.current = round
     setJoinError(null)
     setJoining(video)
@@ -332,6 +341,7 @@ export default function Meeting({ token }: { token: string }) {
       if (knock.current === round) setJoinError(view?.provider ? providerError() : e)
     } finally {
       if (knock.current === round) finish()
+      pending.current.delete(round)
     }
   }
 

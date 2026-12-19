@@ -1,8 +1,5 @@
-// The launcher's rules, apart from its drawing (shell/Launcher.tsx), so
-// they can be tested on their own: which apps count as recent, what the
-// find field matches, and how the arrow keys move through what is shown.
-import type { IconName } from '../ui/icons'
-import type { HearthModule, SearchResult } from './modules'
+// The header remembers each app as it opens. The launcher's find field
+// and keyboard controls live in launcherNavigation.ts with the lazy menu.
 
 // How many recent apps the launcher shows, and how many are remembered
 // (more than shown: the open app and hidden ones are left out).
@@ -41,46 +38,4 @@ export function writeRecent(userId: number, ids: string[]) {
   } catch {
     // Storage refused (a private window): the list lasts for the page.
   }
-}
-
-// One thing the find field found: somewhere to go.
-export type Found = { key: string; href: string; title: string; sub: string; icon: IconName }
-
-/**
- * find is what the find field shows for a term: the apps whose names
- * hold it (those that start with it first), then files (the recent ones
- * that match and what the files search answered, each once). Apps come
- * first so that two letters and Enter open an app.
- */
-export function find(term: string, apps: HearthModule[], files: SearchResult[]): Found[] {
-  const t = term.trim().toLowerCase()
-  if (!t) return []
-  const has = (s: string) => s.toLowerCase().includes(t)
-  const starts = (s: string) => s.toLowerCase().startsWith(t)
-  const named = apps.filter((a) => a.route && has(a.name))
-  const out: Found[] = [...named.filter((a) => starts(a.name)), ...named.filter((a) => !starts(a.name))]
-    .map((a) => ({ key: `app-${a.id}`, href: a.route!, title: a.name, sub: 'App', icon: a.icon }))
-  const seen = new Set<string>()
-  for (const f of files) {
-    if (!has(f.title) || seen.has(f.href)) continue
-    seen.add(f.href)
-    // Where it is; a file at the top of one's files says what it is.
-    out.push({ key: `file-${f.href}`, href: f.href, title: f.title, sub: f.sub && f.sub !== '/' ? f.sub : 'File', icon: f.icon })
-  }
-  return out
-}
-
-/**
- * step moves the selection for an arrow key over `count` items laid out
- * `cols` to a row (1 for a list): left and right by one, up and down by
- * a row, never past either end. From nothing selected (-1) any arrow
- * takes the first item.
- */
-export function step(sel: number, key: string, count: number, cols: number): number {
-  if (count === 0) return -1
-  if (sel < 0) return 0
-  const by = key === 'ArrowDown' ? cols : key === 'ArrowUp' ? -cols : key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : 0
-  const to = sel + by
-  // A row that does not exist below a short last row: stay.
-  return to < 0 || to >= count ? sel : to
 }

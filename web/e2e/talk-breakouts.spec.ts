@@ -29,6 +29,49 @@ const lkRoom = (page: Page) => page.evaluate(() => (globalThis as { hearthCall?:
 // boardOf is what a page's board holds (board.ts's handle).
 const boardOf = (page: Page) => page.evaluate(() => (globalThis as { hearthBoard?: () => string[] }).hearthBoard?.() ?? [])
 
+// Keep the host's real broadcast on screen. Simulate the two LiveKit
+// notices that can accompany it without disturbing the live connection.
+// The sound button must still work in both board views.
+async function checkBoardNotices(page: Page) {
+  const { RoomEvent, ConnectionQuality } = await import('livekit-client')
+  const call = page.locator('.call-full')
+  const sound = call.getByRole('button', { name: 'Turn on sound' })
+  const view = call.locator('.call-board-bar').getByRole('button', { name: /^(Full view|Beside the videos)$/ })
+  const quality = RoomEvent.ConnectionQualityChanged
+  await page.evaluate(({ audio, quality, poor }) => {
+    const room = Reflect.get(window, 'hearthCall')
+    const original = Object.getOwnPropertyDescriptor(room, 'canPlaybackAudio')
+    Object.defineProperty(room, 'canPlaybackAudio', { value: false, configurable: true })
+    try { room.emit(audio, false) } finally {
+      if (original) Object.defineProperty(room, 'canPlaybackAudio', original)
+      else Reflect.deleteProperty(room, 'canPlaybackAudio')
+    }
+    room.emit(quality, poor, room.localParticipant)
+  }, { audio: RoomEvent.AudioPlaybackStatusChanged, quality, poor: ConnectionQuality.Poor })
+  await expect(call.getByText('Your connection is weak')).toBeVisible()
+  await expect(call.getByRole('log', { name: 'Messages to every room' })).toContainText('Five minutes left')
+  for (let i = 0; i < 2; i++) {
+    await expect(sound).toBeInViewport({ ratio: 1 })
+    const rows = await call.evaluate((root) => ['top', 'status', 'sound', 'said', 'board', 'controls'].map((name) => {
+      const { top, bottom } = root.querySelector(`:scope > .call-${name}`)!.getBoundingClientRect()
+      return { name, top, bottom }
+    }))
+    for (const [n, row] of rows.entries()) {
+      expect(row.bottom, row.name).toBeGreaterThan(row.top)
+      if (n) expect(row.top, `${rows[n - 1].name} above ${row.name}`).toBeGreaterThanOrEqual(rows[n - 1].bottom)
+    }
+    const before = await view.getAttribute('aria-label')
+    await view.click()
+    await expect(view).toHaveAccessibleName(before === 'Full view' ? 'Beside the videos' : 'Full view')
+  }
+  await sound.click()
+  await expect(sound).toBeHidden()
+  await page.evaluate((quality) => {
+    const room = Reflect.get(window, 'hearthCall')
+    room.emit(quality, room.localParticipant.connectionQuality, room.localParticipant)
+  }, quality)
+}
+
 // tilesOf is who a page's call shows, by identity.
 const tilesOf = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.call-tile:not([data-screen])')].map((t) => t.dataset.identity).sort())
 
@@ -153,6 +196,7 @@ test('breakout rooms: split, move, broadcast, visit, late joiner, timer, return;
   const undo = ben.locator('.call-board [data-testid="button-undo"]')
   for (let i = 0; i < 2 && (await boardOf(ben)).includes('rectangle') && await undo.isEnabled(); i++) await undo.click()
   for (const p of [ben, cleo]) await expect.poll(() => boardOf(p), { timeout: 20_000 }).toEqual(['freedraw'])
+  await checkBoardNotices(ben)
 
   // Bring everyone back: all in the main room again.
   await panel.getByRole('button', { name: 'Bring everyone back' }).click()

@@ -175,6 +175,7 @@ test('booking pages: set up, book from another zone, move, cancel', async ({ pag
   // The owner: the booking, and its event in Calendar with Sam invited.
   await (await nav(page, 'Appointments')).getByRole('link', { name: 'Bookings' }).click()
   await expect(page.getByText('Sam Booker')).toBeVisible()
+  await expect(page.getByText('Times shown in Africa/Lagos')).toBeVisible()
   await expect(page.getByText('The new garden plan')).toBeVisible()
   await shot(page, info, 'appt-07-bookings')
   const booked = (await a.call('GET', '/appointments/bookings')).bookings[0]
@@ -423,6 +424,7 @@ test('date polls: propose, answer by name, schedule', async ({ page, browser, ba
   await page.reload()
   const first = page.locator('.appt-option').first()
   await expect(first).toContainText('2 yes · 0 maybe')
+  await expect(page.getByText('Times shown in Africa/Lagos')).toBeVisible()
   await expect(first).toHaveClass(/best/)
   await shot(page, info, 'appt-13-poll-answers')
   // Earlier answers do not opt anyone into a newly added time.
@@ -436,6 +438,7 @@ test('date polls: propose, answer by name, schedule', async ({ page, browser, ba
   await expect(options.last().locator('.appt-mark.no')).toHaveCount(0)
   const confirm = page.getByRole('dialog', { name: 'Schedule' })
   await options.last().getByRole('button', { name: 'Schedule' }).click()
+  await expect(confirm).toContainText('(Africa/Lagos)')
   await expect(confirm).toContainText('without sending invitations')
   await confirm.getByRole('button', { name: 'Cancel' }).click()
   await expect(confirm).toBeHidden()

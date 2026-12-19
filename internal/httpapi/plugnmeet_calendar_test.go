@@ -21,8 +21,8 @@ import (
 
 // Calendar and booking operations exercise their real hooks. No provider
 // call or host credential belongs on either reservation's save path.
-func TestPlugNmeetCalendarAndBooking(t *testing.T) {
-	ctx := t.Context()
+func meetingCalendarEnv(t *testing.T) *env {
+	t.Helper()
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		t.Error("provider contacted without an authorised join")
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -30,10 +30,16 @@ func TestPlugNmeetCalendarAndBooking(t *testing.T) {
 	t.Cleanup(provider.Close)
 	cfg := config.PlugNmeet{URL: provider.URL, Key: "meeting-account", Secret: strings.Repeat("x", 32), RootCAs: x509.NewCertPool()}
 	cfg.RootCAs.AddCert(provider.Certificate())
-	e := newEnv(t, func(c *config.Config) {
+	return newEnv(t, func(c *config.Config) {
 		c.Talk = config.Talk{Enabled: true, SealedCopyDefault: true, Calls: config.Calls{URL: "wss://calls.example.test", APIURL: provider.URL, Key: lkKey, Secret: lkSecret}}
 		c.PlugNmeet = cfg
 	})
+}
+
+func TestPlugNmeetCalendarAndBooking(t *testing.T) {
+	ctx := t.Context()
+	e := meetingCalendarEnv(t)
+	cfg := e.cfg.PlugNmeet
 	q := store.New(e.app.Pool)
 	acct := e.user("calendarowner", false, "user")
 	owner, err := e.app.PIM.UserByID(ctx, acct.ID)

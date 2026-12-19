@@ -13,10 +13,9 @@
 // A file that is not UTF-8, or larger than TEXT_EDIT_MAX, is shown
 // read-only with a note saying why; a read-only share has no Edit.
 // This file loads only when a text file opens (the viewer, ../Viewer.tsx,
-// hands it plain text files; isPlainText there says which).
+// hands it plain text files; isPlainText in ../viewerKinds says which).
 import { useState } from 'react'
 import type { OpenWithProps } from '../../../shell/modules'
-import { useBackCloses } from '../../../lib/viewport'
 import { Button, IconButton, Loading } from '../../../ui/ui'
 import { can, P } from '../fapi'
 import { TextFileAlert, useTextFile } from '../textfile'
@@ -35,12 +34,6 @@ export function PlainTextFile({ item, items, onOpen, onClose, onDetails, maxByte
   // share: it simply has no Edit, as a Markdown file).
   const note = f.unreadable ? 'Not UTF-8 text: shown read-only.' : big ? `Over ${TEXT_EDIT_MAX / 1024 / 1024} MB: shown read-only.` : null
   const editable = can(item, P.update) && !f.unreadable && !big && !item.crypt
-  // A phone's back gesture closes, asking first when there are changes.
-  useBackCloses(true, () => {
-    if (!f.dirty) return onClose()
-    void f.leave(onClose)
-    return false
-  })
   const toggleWrap = () => {
     setWrap(!wrap)
     rememberWrap(!wrap)
@@ -49,7 +42,7 @@ export function PlainTextFile({ item, items, onOpen, onClose, onDetails, maxByte
   return (
     <div className={`viewer md-viewer text-viewer${editing ? ' editing' : ''}`} role="dialog" aria-modal="true" aria-label={item.name}>
       <div className="viewer-bar">
-        <IconButton icon="x" label="Close" onClick={() => void f.leave(onClose)} />
+        <IconButton icon="x" label="Close" autoFocus onClick={() => void f.leave(onClose)} />
         <span className="vname">{item.name}</span>
         {editing ? (
           <>
@@ -63,7 +56,7 @@ export function PlainTextFile({ item, items, onOpen, onClose, onDetails, maxByte
         {/* The details sidebar sits under the viewer: close it to show
             them. Not while editing, which it would end (and on a phone the
             bar keeps room for the name). */}
-        {!editing && <IconButton icon="info" label="Details" onClick={() => { onClose(); onDetails(item) }} />}
+        {!editing && <IconButton icon="info" label="Details" onClick={() => onDetails(item)} />}
         <IconButton icon="download" label="Download" disabled={!f.download} onClick={f.download} />
       </div>
       <div className="viewer-stage text-stage">

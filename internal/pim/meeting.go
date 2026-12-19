@@ -10,6 +10,7 @@ package pim
 // and by a hook on calendar changes (internal/app talkmeetings.go).
 
 import (
+	"context"
 	"strings"
 
 	"github.com/emersion/go-ical"
@@ -25,6 +26,44 @@ const MeetingNew = "new"
 // MeetingPlugNmeetNew asks for a plugNmeet meeting on the configured
 // account. As with MeetingNew only the opaque token goes in the event.
 const MeetingPlugNmeetNew = "new-plugnmeet"
+
+// MeetingEdit describes the stored event that would own a meeting.
+// Recurring includes calendars whose dates are listed without an RRULE.
+type MeetingEdit struct {
+	Token, ETag string
+	Recurring   bool
+	Detached    bool
+}
+
+// MeetingForEdit checks the version and calendar rights before a room is
+// allocated. The returned ETag pins the subsequent edit to this decision.
+func (s *Service) MeetingForEdit(ctx context.Context, u User, coll Collection, uri, etag string) (MeetingEdit, error) {
+	if coll.Access < AccessWrite || coll.Kind == KindSubscription {
+		return MeetingEdit{}, ErrForbidden
+	}
+	stored, obj, err := s.load(ctx, u, coll, uri, etag)
+	if err != nil {
+		return MeetingEdit{}, err
+	}
+	master := obj.master
+	if master == nil {
+		// An invitation containing only overrides has no series master
+		// for the meeting lifecycle hook to follow. Read the same
+		// component as GetEvent to preserve its existing properties.
+		master = obj.overrides[0]
+	}
+	if !coll.Owned {
+		switch strings.ToUpper(text(master, ical.PropClass)) {
+		case "PRIVATE", "CONFIDENTIAL":
+			return MeetingEdit{}, ErrForbidden
+		}
+	}
+	return MeetingEdit{
+		Token: text(master, PropTalkMeeting), ETag: stored.ETag, Detached: obj.master == nil,
+		Recurring: len(obj.overrides) > 0 || master.Props.Get(ical.PropRecurrenceRule) != nil ||
+			master.Props.Get(ical.PropRecurrenceDates) != nil,
+	}, nil
+}
 
 // PlugNmeetLine identifies the selected meeting service without exposing a provider URL.
 func PlugNmeetLine(link string) string { return "Join via plugNmeet " + link }

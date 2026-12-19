@@ -17,6 +17,7 @@ import type { Badge, NewFileContext, NewFileEntry, SelectionAction } from '../..
 import { useRegistry } from '../../shell/registry'
 import { ask, Button, Empty, ErrorText, IconButton, Switch, toast } from '../../ui/ui'
 import { Details, paneSections } from './Details'
+import { viewable } from './viewerKinds'
 import { can, download, filesApi, P, urls, type Item, type Quota } from './fapi'
 import { seedLinks, wantLinks } from './links'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
@@ -135,6 +136,13 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; item: Item } | null>(null)
   const [viewing, setViewing] = useState<Item | null>(null)
   const registry = useRegistry()
+  // Shared and Details offer Open only for a readable file. The registry
+  // also accepts unknown formats for a download-only screen.
+  const reader = useCallback((it: Item) => {
+    if (it.isDir || it.crypt || it.virus || !can(it, P.read)) return
+    const opener = registry.openWith(it)
+    if (opener?.id !== 'viewer' || viewable(it)) return opener
+  }, [registry])
   // Marks other modules put on rows (PDF's "Sign"), asked for once per
   // listing, after it is shown, so the list never waits for them.
   const [badges, setBadges] = useState<Map<number, Badge[]>>(new Map())
@@ -179,6 +187,17 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // Compress or Extract, with the items it was started on.
   const [archiving, setArchiving] = useState<{ kind: 'compress' | 'extract'; items: Item[] } | null>(null)
   const [details, setDetails] = useState<Item | null>(null)
+  // Match the exact mount as well as the file, so a refresh that removed
+  // a grant or replaced a file never hands the opener an old selection.
+  const listedDetails = useMemo(() => details && !details.isDir
+    ? items?.find((it) => it.id === details.id && it.path === details.path) : undefined, [details, items])
+  const openButton = useRef<HTMLButtonElement>(null)
+  const backToDetails = useRef(false)
+  useEffect(() => {
+    if (viewing || !backToDetails.current) return
+    backToDetails.current = false
+    openButton.current?.focus({ preventScroll: true })
+  }, [viewing])
   // The details' section to open at: Sharing from a row's share button.
   const [detailsAt, setDetailsAt] = useState<string | undefined>(undefined)
   const [dialog, setDialog] = useState<null | { kind: 'mkdir' } | { kind: 'rename'; item: Item } | { kind: 'move' | 'copy'; items: Item[] }>(null)
@@ -256,13 +275,25 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       // ?new=<entry> another New menu entry's dialog.
       const query = new URLSearchParams(location.search)
       const want = query.get('new')
-      // ?details=<id> (an internal link, /files/id/<id>, lands here): the
-      // details of that item in this folder, or of the folder itself.
-      const detailsOf = Number(query.get('details'))
+      // Shared names the file and its mount. A second grant on the
+      // same file can have different rights. Use this one listing.
+      // Unknown formats still lead to the file's details.
+      // An explicit ?details=<id> always asks for the pane.
+      const requested = Number(query.get('open'))
+      const detailsOf = Number(query.get('details')) || requested
       if (detailsOf) {
         history.replaceState(null, '', location.pathname)
-        const it = r.folder.id === detailsOf ? r.folder : r.children.find((c) => c.id === detailsOf)
-        if (it) setDetails(it)
+        openAfter.current = null
+        const opening = requested && !query.has('details')
+        const name = query.get('name')
+        const it = r.folder.id === detailsOf && !opening ? r.folder
+          : r.children.find((c) => c.id === detailsOf && (!name || c.name === name))
+        const opener = it && opening ? reader(it) : undefined
+        if (it && opener) {
+          opener.prepare?.(it, 'open')
+          setViewing(it)
+        } else if (it) setDetails(it)
+        else if (requested || name) toast('This file is unavailable or no longer shared with you')
       }
       // ?select=<id> (Show in Files: a Copilot source, a link copied
       // from the address bar, /files/id/<id>): that row scrolled to,
@@ -296,7 +327,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       setError(e)
       if (listedDir.current !== d) setItems([])
     }
-  }, [setQuota])
+  }, [reader, setQuota])
 
   useEffect(() => {
     setDir(path)
@@ -431,14 +462,19 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // again (the file may have been saved, renamed or copied meanwhile)
   // and the page put back as the person left it, the row it was on in
   // view and focused (place.ts).
-  const closed = (it: Item) => {
+  const closed = (it: Item, showDetails = false) => {
     setViewing(null)
+    if (showDetails) {
+      backToDetails.current = true
+      if (details?.id !== it.id || details.path !== it.path) setDetailsAt(undefined)
+      setDetails(it)
+    }
     // Opened from its own address (a link to it, a new tab from a
     // row's name): the address becomes the folder's, so reloading the
     // page does not open the file again.
     const here = pathOf(location.pathname)
     if (here !== dir && parent(here) === dir) navigate(routeOf(dir), true)
-    place.again(it.id)
+    if (!backToDetails.current) place.again(it.id)
     void reload()
   }
   // A mouse or pen button going down on a file: its opener may start
@@ -754,7 +790,12 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
 
   return (
     <div
-      ref={main} className={`files-main${barInPlace ? ' bar-top' : ''}`} tabIndex={-1} onKeyDown={sel.onKeyDown}
+      ref={main} className={`files-main${barInPlace ? ' bar-top' : ''}`} tabIndex={-1}
+      onKeyDown={(e) => {
+        // Details is a portal beside the list. Its arrows and shortcuts
+        // must never move, rename or delete a row behind the pane.
+        if (e.currentTarget.contains(e.target as Node)) sel.onKeyDown(e)
+      }}
       onDragOver={(e) => { if (writable && carriesFiles(e)) { e.preventDefault(); setDropOn(null); filesOver(e) } }}
       onDrop={(e) => writable && void onDrop(e)}
       onClick={(e) => { if (e.target === e.currentTarget) sel.clear() }}
@@ -864,8 +905,10 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
         ? <CompressDialog items={archiving.items} onDone={() => {}} onClose={() => { setArchiving(null); sel.clear() }} />
         : <ExtractDialog items={archiving.items} onDone={() => {}} onClose={() => { setArchiving(null); sel.clear() }} />}</Suspense>}
       {selAction && <Suspense fallback={null}><selAction.action.dialog items={selAction.items} onDone={() => void reload()} onClose={() => setSelAction(null)} /></Suspense>}
-      {viewing && Opener && <Suspense fallback={null}><Opener item={viewing} items={sorted} onOpen={setViewing} onClose={() => closed(viewing)} onDetails={(it) => setDetails(it)} replace={pathOf(location.pathname) === viewing.path} /></Suspense>}
-      {details && <Details key={details.id + (detailsAt ?? '')} item={details} section={detailsAt} onClose={() => { setDetails(null); setDetailsAt(undefined) }} onChanged={() => void reload()} />}
+      {viewing && Opener && <Suspense fallback={null}><Opener item={viewing} items={sorted} onOpen={setViewing} onClose={() => closed(viewing)} onDetails={(it) => closed(it, true)} replace={pathOf(location.pathname) === viewing.path} /></Suspense>}
+      {details && <Details key={details.id + (detailsAt ?? '')} item={listedDetails ?? details} section={detailsAt}
+        opener={listedDetails && reader(listedDetails) ? { button: openButton, run: () => { backToDetails.current = true; open(listedDetails) } } : undefined}
+        onClose={() => { if (!viewing) { setDetails(null); setDetailsAt(undefined) } }} onChanged={() => void reload()} />}
       <NameDialog open={dialog?.kind === 'mkdir'} title="New folder" action="Create" initial={uniqueName('New folder', (items ?? []).map((i) => i.name))}
         onSave={async (name) => {
           // End to end at birth (the organisation's encryption policy):

@@ -16,7 +16,11 @@ docker run -d --name "$mp" -p 127.0.0.1::1025 -p 127.0.0.1::8025 \
   axllent/mailpit:v1.21@sha256:81370195cd4a0eab9604d17c2617a7525b0486f9365555253b6c5376c6350f1a >/dev/null
 port() { docker port "$mp" "$1/tcp" | head -1 | sed 's/.*://'; }
 smtpport=$(port 1025) apiport=$(port 8025)
-until curl -fsS "http://127.0.0.1:$apiport/api/v1/info" >/dev/null 2>&1; do sleep 0.3; done
+for attempt in {1..100}; do
+  if curl -fsS --max-time 1 "http://127.0.0.1:$apiport/api/v1/info" >/dev/null 2>&1; then break; fi
+  if (( attempt == 100 )); then echo "Mailpit failed to start" >&2; exit 1; fi
+  sleep 0.3
+done
 export TEST_MAILPIT_SMTP="localhost:$smtpport" TEST_MAILPIT_API="http://127.0.0.1:$apiport"
 args=("$@")
 [ ${#args[@]} -eq 0 ] && args=(-run 'Mailpit')

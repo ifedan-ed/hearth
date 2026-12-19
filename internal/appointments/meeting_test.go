@@ -362,7 +362,7 @@ func TestBookingTalkMeetingCancelFallback(t *testing.T) {
 			case "missing event":
 				// Remove it without firing any hooks.
 				wantHook = ""
-				if err := e.s.q.DeleteObject(e.ctx, obj.ID); err != nil {
+				if n, err := e.s.q.DeleteObject(e.ctx, store.DeleteObjectParams{ID: obj.ID, CollectionID: coll.ID, Uri: obj.URI, PreviousTag: obj.ETag}); err != nil || n != 1 {
 					t.Fatal(err)
 				}
 			case "missing token", "wrong token":

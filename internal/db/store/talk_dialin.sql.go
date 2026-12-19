@@ -34,6 +34,32 @@ func (q *Queries) TalkDialInAdd(ctx context.Context, arg TalkDialInAddParams) er
 	return err
 }
 
+const talkDialInCleared = `-- name: TalkDialInCleared :exec
+DELETE FROM talk_dialin_settings WHERE one AND numbers = '[]'::jsonb AND trunk_addresses = '{}'::text[]
+`
+
+func (q *Queries) TalkDialInCleared(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, talkDialInCleared)
+	return err
+}
+
+const talkDialInForSync = `-- name: TalkDialInForSync :one
+SELECT numbers, trunk_addresses FROM talk_dialin_settings WHERE one FOR UPDATE
+`
+
+type TalkDialInForSyncRow struct {
+	Numbers        []byte
+	TrunkAddresses []string
+}
+
+// Serialize the minute job with admin changes across all processes.
+func (q *Queries) TalkDialInForSync(ctx context.Context) (TalkDialInForSyncRow, error) {
+	row := q.db.QueryRow(ctx, talkDialInForSync)
+	var i TalkDialInForSyncRow
+	err := row.Scan(&i.Numbers, &i.TrunkAddresses)
+	return i, err
+}
+
 const talkDialInSettings = `-- name: TalkDialInSettings :one
 SELECT coalesce((SELECT s.numbers FROM talk_dialin_settings s), '[]'::jsonb)::jsonb AS numbers,
        coalesce((SELECT s.trunk_addresses FROM talk_dialin_settings s), '{}'::text[])::text[] AS trunk_addresses
@@ -44,8 +70,8 @@ type TalkDialInSettingsRow struct {
 	TrunkAddresses []string
 }
 
-// The deployment's dial-in (Administration > Talk). The row may be
-// missing (a database emptied for tests): off then.
+// The deployment's dial-in (Administration > Talk). Missing or empty
+// means off. An empty row stays until LiveKit has removed the trunk.
 func (q *Queries) TalkDialInSettings(ctx context.Context) (TalkDialInSettingsRow, error) {
 	row := q.db.QueryRow(ctx, talkDialInSettings)
 	var i TalkDialInSettingsRow
@@ -84,6 +110,16 @@ func (q *Queries) TalkDialInWaiting(ctx context.Context, arg TalkDialInWaitingPa
 		&i.Token,
 	)
 	return i, err
+}
+
+const talkDisableDialIn = `-- name: TalkDisableDialIn :exec
+UPDATE talk_dialin_settings SET numbers = '[]', trunk_addresses = '{}', updated_at = now() WHERE one
+`
+
+// Turning off a deployment never configured for SIP needs no cleanup.
+func (q *Queries) TalkDisableDialIn(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, talkDisableDialIn)
+	return err
 }
 
 const talkEndMeetingPin = `-- name: TalkEndMeetingPin :exec

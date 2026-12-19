@@ -12,12 +12,13 @@ import { useUsable } from '../../lib/usable'
 import { Button, Dialog, IconButton, Loading, toast } from '../../ui/ui'
 import { AppFrame, NavToggle } from '../../ui/layout'
 import { Agenda } from './Agenda'
-import { capi, DECK_CALENDAR, deckDue, isCalendar, type Collection, type Ev, type Occ, type Scope } from './capi'
+import { capi, DECK_CALENDAR, deckDue, isCalendar, isInvitation, type Collection, type Ev, type Occ, type Scope } from './capi'
+import { movedOccurrence, type Move } from './layout'
 import { MonthView } from './MonthView'
 import { Sidebar } from './Sidebar'
 import { TimeGrid } from './TimeGrid'
 import {
-  addDays, addMonths, browserZone, dayStart, format, formatDay, instantOf, parseDay, parseWall, startOfMonth, startOfWeek, today, validZone,
+  addDays, addMonths, browserZone, dayStart, format, formatDay, instantOf, parseWall, startOfMonth, startOfWeek, today, validZone,
   wallAt, wallString, weekStartFor, zoneOrDisplay,
 } from './tz'
 import './calendar.css'
@@ -41,10 +42,6 @@ export const AGENDA_DAYS = 31
 export type Editing =
   | { kind: 'open'; occ: Occ }
   | { kind: 'new'; start: number; end: number; allDay: boolean; day?: string; endDay?: string; attendees?: string[] }
-
-// A move asked of the views: whole days and/or minutes, of the start
-// (moving) or the end only (resizing).
-export type Move = { days: number; minutes: number; resize: boolean }
 
 // Context the views share (passed down as one object).
 export type Ctx = {
@@ -144,7 +141,9 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
       if (!ac.signal.aborted && !(e instanceof DOMException)) setError(e)
     }
   }, [from, to, hasDeck])
-  useEffect(() => { void loadEvents() }, [loadEvents])
+  // A drag can finish saving after navigation. Refresh the current range.
+  const [revision, setRevision] = useState(0)
+  useEffect(() => { void loadEvents() }, [loadEvents, revision])
   useUsable(events !== null && collections !== null)
 
   // ?event=<calendar>/<uri>/<recurrence id> (a cited event, from the
@@ -221,21 +220,7 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
     if (!m.days && !m.minutes) return
     const scope: Scope | null = o.recurring ? await askScope('Move') : 'all'
     if (!scope) return
-    const before = events
-    const shift = (t: number, days: number, minutes: number) => {
-      const w = wallAt(t, tz)
-      const d = parseDay(addDays(`${String(w.y).padStart(4, '0')}-${String(w.m).padStart(2, '0')}-${String(w.d).padStart(2, '0')}`, days))
-      return instantOf({ ...w, ...d, h: 0, mi: 0, s: 0 }, tz) + (w.h * 60 + w.mi + minutes) * 60_000
-    }
-    const ns = m.resize ? Date.parse(o.start) : shift(Date.parse(o.start), m.days, m.minutes)
-    let ne = shift(Date.parse(o.end), m.days, m.minutes)
-    if (ne <= ns) ne = ns + 15 * 60_000
-    const moved: Occ = { ...o, start: new Date(ns).toISOString(), end: new Date(ne).toISOString() }
-    if (o.allDay && o.day && o.endDay) {
-      moved.day = m.resize ? o.day : addDays(o.day, m.days)
-      moved.endDay = addDays(o.endDay, m.days)
-      if (moved.endDay <= moved.day) moved.endDay = addDays(moved.day, 1)
-    }
+    const moved = movedOccurrence(o, m, tz)
     setEvents((xs) => xs?.map((x) => (x === o ? moved : x)) ?? null)
     try {
       const ev = await capi.event(o.calendarId, o.uri, o.recurrenceId)
@@ -246,21 +231,24 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
       } else {
         const sz = zoneOrDisplay(ev.timeZone, tz)
         const ez = zoneOrDisplay(ev.endTimeZone || ev.timeZone, tz)
-        next.start = wallString(wallAt(ns, sz))
-        next.end = wallString(wallAt(ne, ez))
+        next.start = wallString(wallAt(Date.parse(moved.start), sz))
+        next.end = wallString(wallAt(Date.parse(moved.end), ez))
       }
-      await capi.update(o.calendarId, o.uri, next, scope, o.recurrenceId, ev.etag)
-      void loadEvents()
+      // Check the version the person actually dragged, even if the
+      // details request returned a more recent, concurrently edited one.
+      await capi.update(o.calendarId, o.uri, next, scope, o.recurrenceId, o.etag || ev.etag)
+      setRevision((n) => n + 1)
     } catch (e) {
-      setEvents(before)
+      setEvents((xs) => xs?.map((x) => (x === moved ? o : x)) ?? null)
+      if (e instanceof ApiError && e.status === 412) setRevision((n) => n + 1)
       toast(e instanceof ApiError ? e.message : 'Could not move the event')
     }
-  }, [events, tz, loadEvents])
+  }, [tz])
 
   const ctx = useMemo(() => ({
     tz, today: todayDay, weekStart,
     colorOf: (o: Occ) => o.color || byId.get(o.calendarId)?.color || '#0082c9',
-    writable: (o: Occ) => !!byId.get(o.calendarId)?.writable && !o.private,
+    writable: (o: Occ) => !!byId.get(o.calendarId)?.writable && !o.private && !isInvitation(o),
     open: (o: Occ) => (o.calendarId === DECK_CALENDAR ? navigate('/deck/board/' + o.uri.split('-').slice(1).join('/card/')) : setEditing({ kind: 'open', occ: o })),
     create: (e: Extract<Editing, { kind: 'new' }>) => setEditing(e),
     move: (o: Occ, m: Move) => void move(o, m),
@@ -349,7 +337,7 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
       </div>
       {editing && (
         <Suspense fallback={null}>
-          <Editor editing={editing} tz={tz} me={boot.user?.email ?? ''} collections={collections ?? []} askScope={askScope}
+          <Editor editing={editing} tz={tz} collections={collections ?? []} askScope={askScope}
             close={(changed) => { setEditing(null); if (changed) void loadEvents() }} />
         </Suspense>
       )}

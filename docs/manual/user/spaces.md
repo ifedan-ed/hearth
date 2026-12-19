@@ -152,11 +152,17 @@ large to show.
 
 Select Details to see the file's properties. Under Approvals you can
 see decisions and sign-offs. Editors can also select Versions to see
-earlier copies. Select Open in Details to read the document again.
-For files without a reader, the details open directly.
+earlier copies.
+
+Select Open in Details to read the document again, even if a filter
+hides its row in the library. Close the reader or use Back on a phone
+to return to the library. For files without a reader, the details open
+directly and you can select Download there.
 
 If Hearth says the document changed, open it again from the library
 and review the new version before approving it or requesting sign-off.
+If the document is unavailable, refresh the library and check the file
+name. A replacement with the same name is a different file.
 If another editor replaces a file or saves a new version while you
 are moving or deleting it, refresh the list and check the file before
 trying again.

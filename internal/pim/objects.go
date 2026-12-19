@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
@@ -155,86 +156,158 @@ func (s *Service) PutObject(ctx context.Context, u User, coll Collection, uri st
 }
 
 func (s *Service) putObject(ctx context.Context, u User, coll Collection, uri string, data []byte, p Put, claim func(*store.Queries, string) error) (Object, bool, error) {
-	if coll.Access < AccessWrite || (coll.Kind == KindSubscription && p.Origin != "subscription") {
-		return Object{}, false, ErrForbidden
-	}
-	if uri == "" || len(uri) > 255 || strings.Contains(uri, "/") {
-		return Object{}, false, fault.Invalid("uri", "Not a usable address")
-	}
-	old, err := s.q.GetObject(ctx, store.GetObjectParams{CollectionID: coll.ID, Uri: uri})
-	exists := err == nil
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if err := writable(coll, uri, p); err != nil {
 		return Object{}, false, err
 	}
-	if p.IfNoneMatch && exists {
+	var old *Object
+	o, err := s.Object(ctx, u, coll, uri)
+	if err == nil {
+		old = &o
+	} else if !errors.Is(err, ErrNotFound) {
+		return Object{}, false, err
+	}
+	if (p.IfNoneMatch && old != nil) || !matchesETag(old, p.IfMatch) {
 		return Object{}, false, ErrPrecondition
 	}
-	if p.IfMatch != "" && (!exists || (p.IfMatch != "*" && strings.Trim(p.IfMatch, `"`) != old.Etag)) {
-		return Object{}, false, ErrPrecondition
+	w, err := s.prepareWrite(ctx, u, coll, uri, old, data, p)
+	if err != nil {
+		return Object{}, false, err
 	}
-	var oldObj *Object
-	if exists {
-		o := objectOf(old)
-		oldObj = &o
+	if old != nil && old.ETag == w.etag {
+		return *old, false, nil
 	}
+	if err := s.tx(ctx, func(q *store.Queries) error {
+		return w.apply(ctx, q, claim)
+	}); err != nil {
+		return Object{}, false, err
+	}
+	s.changed(ctx, w.change)
+	return *w.change.New, old == nil, nil
+}
+
+func writable(coll Collection, uri string, p Put) error {
+	if coll.Access < AccessWrite || (coll.Kind == KindSubscription && p.Origin != "subscription") {
+		return ErrForbidden
+	}
+	if uri == "" || len(uri) > 255 || strings.Contains(uri, "/") {
+		return fault.Invalid("uri", "Not a usable address")
+	}
+	return nil
+}
+
+func matchesETag(old *Object, match string) bool {
+	return match == "" || old != nil && (match == "*" || match == old.ETag || match == `"`+old.ETag+`"`)
+}
+
+// Validate and index before taking a collection lock. The UPDATE then
+// checks the exact version the guards saw, even when the caller supplied
+// no ETag. A concurrent MOVE must never turn this into a write elsewhere.
+type objectWrite struct {
+	change    Change
+	uri, etag string
+	data      []byte
+	ix        index
+}
+
+func (s *Service) prepareWrite(ctx context.Context, u User, coll Collection, uri string, old *Object, data []byte, p Put) (*objectWrite, error) {
 	if coll.Kind != KindAddressBook {
-		if exists && p.Origin == "dav" {
+		if old != nil && p.Origin == "dav" {
 			data = keepHearthProps(old.Data, data)
 		}
 		data = completeTimezones(data)
 		for _, g := range s.guards {
-			data, err = g.BeforeStore(ctx, u, coll, oldObj, data, p.Origin)
+			var err error
+			data, err = g.BeforeStore(ctx, u, coll, old, data, p.Origin)
 			if err != nil {
-				return Object{}, false, err
+				return nil, err
 			}
 		}
 	}
 	ix, err := s.check(coll, data)
 	if err != nil {
-		return Object{}, false, err
+		return nil, err
 	}
-	if exists && ix.uid != old.Uid {
-		// RFC 4791 5.3.2.1: a resource keeps its UID.
-		return Object{}, false, &Invalid{Reason: "the UID of an existing item cannot change"}
+	if old != nil && ix.uid != old.UID {
+		return nil, &Invalid{Reason: "the UID of an existing item cannot change"}
 	}
-	etag := etagOf(data)
-	if exists && etag == old.Etag {
-		return objectOf(old), false, nil
+	return &objectWrite{
+		change: Change{Actor: u, Collection: coll, Old: old, Origin: p.Origin, NoScheduleReply: p.NoScheduleReply, MailProgram: p.MailProgram},
+		uri:    uri, etag: etagOf(data), data: data, ix: ix,
+	}, nil
+}
+
+func (w *objectWrite) apply(ctx context.Context, q *store.Queries, claim func(*store.Queries, string) error) error {
+	id, ix := w.change.Collection.ID, w.ix
+	tok, err := q.BumpSyncToken(ctx, id)
+	if err != nil {
+		return err
+	}
+	if claim != nil {
+		if err := claim(q, ix.uid); err != nil {
+			return err
+		}
 	}
 	var row store.PimObject
-	err = s.tx(ctx, func(q *store.Queries) error {
-		tok, err := q.BumpSyncToken(ctx, coll.ID)
-		if err != nil {
-			return err
-		}
-		if claim != nil {
-			if err := claim(q, ix.uid); err != nil {
-				return err
-			}
-		}
-		if exists {
-			row, err = q.UpdateObject(ctx, store.UpdateObjectParams{ID: old.ID, Uid: ix.uid, Etag: etag, Component: ix.component,
-				Data: string(data), Size: int32(len(data)), FirstStart: ix.first, LastEnd: ix.last, Title: ix.title, SearchText: ix.search})
-		} else {
-			row, err = q.InsertObject(ctx, store.InsertObjectParams{CollectionID: coll.ID, Uri: uri, Uid: ix.uid, Etag: etag,
-				Component: ix.component, Data: string(data), Size: int32(len(data)), FirstStart: ix.first, LastEnd: ix.last,
-				Title: ix.title, SearchText: ix.search})
-		}
-		if isUnique(err) {
-			return ErrUIDConflict
-		}
-		if err != nil {
-			return err
-		}
-		coll.SyncToken = tok
-		return q.AddChange(ctx, store.AddChangeParams{CollectionID: coll.ID, Token: tok, Uri: uri, Deleted: false})
-	})
-	if err != nil {
-		return Object{}, false, err
+	if old := w.change.Old; old != nil {
+		row, err = q.UpdateObject(ctx, store.UpdateObjectParams{ID: old.ID, CollectionID: id, Uri: w.uri, PreviousTag: old.ETag,
+			Uid: ix.uid, Etag: w.etag, Component: ix.component, Data: string(w.data), Size: int32(len(w.data)),
+			FirstStart: ix.first, LastEnd: ix.last, Title: ix.title, SearchText: ix.search})
+	} else {
+		row, err = q.InsertObject(ctx, store.InsertObjectParams{CollectionID: id, Uri: w.uri, Uid: ix.uid, Etag: w.etag,
+			Component: ix.component, Data: string(w.data), Size: int32(len(w.data)), FirstStart: ix.first, LastEnd: ix.last,
+			Title: ix.title, SearchText: ix.search})
 	}
-	obj := objectOf(row)
-	s.changed(ctx, Change{Actor: u, Collection: coll, Old: oldObj, New: &obj, Origin: p.Origin, NoScheduleReply: p.NoScheduleReply, MailProgram: p.MailProgram})
-	return obj, !exists, nil
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrPrecondition
+	}
+	if isUnique(err) {
+		var pe *pgconn.PgError
+		if errors.As(err, &pe) && pe.ConstraintName == "pim_objects_collection_id_uri_key" {
+			return ErrPrecondition
+		}
+		return ErrUIDConflict
+	}
+	if err != nil {
+		return err
+	}
+	saved := objectOf(row)
+	w.change.New = &saved
+	w.change.Collection.SyncToken = tok
+	return q.AddChange(ctx, store.AddChangeParams{CollectionID: id, Token: tok, Uri: w.uri})
+}
+
+// putSplit commits both parts and both sync records before running either
+// hook. A stale edit or a duplicate UID leaves the original series intact.
+func (s *Service) putSplit(ctx context.Context, u User, coll Collection, old Object, before []byte, nextURI string, after []byte) (Object, error) {
+	p := Put{Origin: "web"}
+	if err := writable(coll, old.URI, p); err != nil {
+		return Object{}, err
+	}
+	if err := writable(coll, nextURI, p); err != nil {
+		return Object{}, err
+	}
+	if old.CollectionID != coll.ID || old.URI == nextURI {
+		return Object{}, ErrPrecondition
+	}
+	first, err := s.prepareWrite(ctx, u, coll, old.URI, &old, before, p)
+	if err != nil {
+		return Object{}, err
+	}
+	next, err := s.prepareWrite(ctx, u, coll, nextURI, nil, after, p)
+	if err != nil {
+		return Object{}, err
+	}
+	if err := s.tx(ctx, func(q *store.Queries) error {
+		if err := first.apply(ctx, q, nil); err != nil {
+			return err
+		}
+		return next.apply(ctx, q, nil)
+	}); err != nil {
+		return Object{}, err
+	}
+	s.changed(ctx, first.change)
+	s.changed(ctx, next.change)
+	return *next.change.New, nil
 }
 
 // DeleteObject removes a resource.
@@ -249,7 +322,8 @@ func (s *Service) DeleteObject(ctx context.Context, u User, coll Collection, uri
 	if err != nil {
 		return err
 	}
-	if p.IfMatch != "" && p.IfMatch != "*" && strings.Trim(p.IfMatch, `"`) != old.Etag {
+	o := objectOf(old)
+	if !matchesETag(&o, p.IfMatch) {
 		return ErrPrecondition
 	}
 	err = s.tx(ctx, func(q *store.Queries) error {
@@ -257,8 +331,12 @@ func (s *Service) DeleteObject(ctx context.Context, u User, coll Collection, uri
 		if err != nil {
 			return err
 		}
-		if err := q.DeleteObject(ctx, old.ID); err != nil {
+		removed, err := q.DeleteObject(ctx, store.DeleteObjectParams{ID: old.ID, CollectionID: coll.ID, Uri: uri, PreviousTag: old.Etag})
+		if err != nil {
 			return err
+		}
+		if removed != 1 {
+			return ErrPrecondition
 		}
 		coll.SyncToken = tok
 		return q.AddChange(ctx, store.AddChangeParams{CollectionID: coll.ID, Token: tok, Uri: uri, Deleted: true})
@@ -266,62 +344,117 @@ func (s *Service) DeleteObject(ctx context.Context, u User, coll Collection, uri
 	if err != nil {
 		return err
 	}
-	o := objectOf(old)
 	s.changed(ctx, Change{Actor: u, Collection: coll, Old: &o, Origin: p.Origin, NoScheduleReply: p.NoScheduleReply, MailProgram: p.MailProgram})
 	return nil
 }
 
-// MoveObject moves a resource to another collection of the same kind
-// (dragging an event to another calendar; a DAV MOVE).
+// Move controls a conditional rename. DAV can replace a destination. Web
+// moves require an unused destination so an unrelated item is never lost.
+type Move struct {
+	IfMatch   string
+	Overwrite bool
+}
+
+// MoveObject moves a resource without overwriting an existing one.
 func (s *Service) MoveObject(ctx context.Context, u User, from Collection, uri string, to Collection, toURI string) (Object, error) {
-	if from.Access < AccessWrite || to.Access < AccessWrite || to.Kind == KindSubscription || from.Kind == KindSubscription {
-		return Object{}, ErrForbidden
-	}
-	if (from.Kind == KindAddressBook) != (to.Kind == KindAddressBook) {
-		return Object{}, ErrWrongKind
-	}
-	old, err := s.Object(ctx, u, from, uri)
-	if err != nil {
-		return Object{}, err
-	}
+	o, _, err := s.MoveObjectWith(ctx, u, from, uri, to, toURI, Move{})
+	return o, err
+}
+
+// MoveObjectWith returns the moved resource and whether it replaced a
+// destination. Both collections and both change records commit together.
+func (s *Service) MoveObjectWith(ctx context.Context, u User, from Collection, uri string, to Collection, toURI string, p Move) (Object, bool, error) {
 	if toURI == "" {
 		toURI = uri
 	}
+	if err := writable(from, uri, Put{}); err != nil {
+		return Object{}, false, err
+	}
+	if err := writable(to, toURI, Put{}); err != nil {
+		return Object{}, false, err
+	}
+	if from.ID == to.ID && uri == toURI {
+		return Object{}, false, ErrForbidden
+	}
+	if (from.Kind == KindAddressBook) != (to.Kind == KindAddressBook) {
+		return Object{}, false, ErrWrongKind
+	}
+	old, err := s.Object(ctx, u, from, uri)
+	if errors.Is(err, ErrNotFound) && p.IfMatch != "" {
+		return Object{}, false, ErrPrecondition
+	}
+	if err != nil {
+		return Object{}, false, err
+	}
+	if !matchesETag(&old, p.IfMatch) {
+		return Object{}, false, ErrPrecondition
+	}
 	if !to.Has(old.Component) {
-		return Object{}, ErrWrongKind
+		return Object{}, false, ErrWrongKind
 	}
 	var moved store.PimObject
+	var replaced *Object
 	err = s.tx(ctx, func(q *store.Queries) error {
-		t1, err := q.BumpSyncToken(ctx, from.ID)
+		// Opposite-direction moves lock the collections in the same
+		// order. A rename within one collection still needs two tokens.
+		a, b := &from, &to
+		if a.ID > b.ID {
+			a, b = b, a
+		}
+		var err error
+		a.SyncToken, err = q.BumpSyncToken(ctx, a.ID)
 		if err != nil {
 			return err
 		}
-		t2, err := q.BumpSyncToken(ctx, to.ID)
+		b.SyncToken, err = q.BumpSyncToken(ctx, b.ID)
 		if err != nil {
 			return err
 		}
-		if err := q.MoveObject(ctx, store.MoveObjectParams{ID: old.ID, ToCollection: to.ID, Uri: toURI}); err != nil {
-			if isUnique(err) {
-				return ErrExists
+		if p.Overwrite {
+			target, err := q.DeleteMoveTarget(ctx, store.DeleteMoveTargetParams{CollectionID: to.ID, Uri: toURI})
+			if err == nil {
+				o := objectOf(target)
+				replaced = &o
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
 			}
+		}
+		moved, err = q.MoveObject(ctx, store.MoveObjectParams{ID: old.ID, FromCollection: from.ID, FromUri: uri,
+			PreviousTag: old.ETag, ToCollection: to.ID, Uri: toURI})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrPrecondition
+		}
+		if isUnique(err) {
+			if p.Overwrite {
+				return ErrUIDConflict
+			}
+			return ErrExists
+		}
+		if err != nil {
 			return err
 		}
-		if err := q.AddChange(ctx, store.AddChangeParams{CollectionID: from.ID, Token: t1, Uri: uri, Deleted: true}); err != nil {
+		if err := q.AddChange(ctx, store.AddChangeParams{CollectionID: from.ID, Token: from.SyncToken, Uri: uri, Deleted: true}); err != nil {
 			return err
 		}
-		if err := q.AddChange(ctx, store.AddChangeParams{CollectionID: to.ID, Token: t2, Uri: toURI, Deleted: false}); err != nil {
-			return err
-		}
-		moved, err = q.GetObjectByID(ctx, old.ID)
-		return err
+		return q.AddChange(ctx, store.AddChangeParams{CollectionID: to.ID, Token: to.SyncToken, Uri: toURI})
 	})
 	if err != nil {
-		return Object{}, err
+		return Object{}, false, err
 	}
 	n := objectOf(moved)
+	// Two copies of the same UID can share a meeting link. Treat that
+	// replacement as one update so it cannot cancel its own invitation.
+	arrival := Change{Actor: u, Collection: to, New: &n, Origin: "move"}
+	if replaced != nil {
+		if replaced.UID == n.UID {
+			arrival.Old = replaced
+		} else {
+			s.changed(ctx, Change{Actor: u, Collection: to, Old: replaced, Origin: "dav"})
+		}
+	}
 	s.changed(ctx, Change{Actor: u, Collection: from, Old: &old, Origin: "move"})
-	s.changed(ctx, Change{Actor: u, Collection: to, New: &n, Origin: "move"})
-	return n, nil
+	s.changed(ctx, arrival)
+	return n, replaced != nil, nil
 }
 
 // SyncChange is one entry of a sync report.

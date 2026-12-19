@@ -79,7 +79,12 @@ func (s *Service) Changed(ctx context.Context, c pim.Change) {
 		// A later edit may have committed while this hook waited.
 		stored, err := q.GetObject(ctx, store.GetObjectParams{CollectionID: c.Collection.ID, Uri: obj.URI})
 		if c.New == nil {
-			if !errors.Is(err, errNoRows) {
+			// A committed DAV overwrite can already have an unrelated
+			// event at this URI. Only the original UID is this booking.
+			if err == nil && stored.Uid == obj.UID {
+				return nil
+			}
+			if err != nil && !errors.Is(err, errNoRows) {
 				return err
 			}
 		} else {

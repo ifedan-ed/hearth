@@ -56,6 +56,11 @@ func (m *meetingWrite) QueryRow(ctx context.Context, sql string, args ...any) pg
 
 func measureMeetingWrite(t *testing.T, r *probeRead, name string, want int64, call func(*store.Queries) error) {
 	t.Helper()
+	measureWrite(t, r, name, want, meetingTables, call)
+}
+
+func measureWrite(t *testing.T, r *probeRead, name string, want int64, indexed []string, call func(*store.Queries) error) {
+	t.Helper()
 	ctx := t.Context()
 	tx, err := r.Pool.Begin(ctx)
 	if err != nil {
@@ -78,7 +83,7 @@ func measureMeetingWrite(t *testing.T, r *probeRead, name string, want int64, ca
 		t.Fatalf("%s missing generated SQL", name)
 	}
 	_, r.sql, _ = strings.Cut(r.sql, "\n")
-	r.measure(t, name, meetingTables...)
+	r.measure(t, name, indexed...)
 }
 
 func TestProbePlugNmeet(t *testing.T) {

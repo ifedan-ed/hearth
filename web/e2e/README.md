@@ -93,6 +93,19 @@ scripts/golive-dell.sh https://hearth.example.org <file with GOLIVE_A=, GOLIVE_B
 
 Screenshots go to web/screenshots/{desktop,iphone}/golive-*.png.
 
+For an installation with plugNmeet, add `GOLIVE_MEETING_ORIGIN` to
+the accounts file, for example `https://meet.example.org`. Run with
+`GOLIVE_CPUS=4` and append `meetings.spec.ts` to the command. The check
+opens a real public booking page and uses a separate calendar event
+without attendees to exercise admission and shutdown. Chromium checks
+incoming audio and video in both directions. WebKit joins as a listener.
+This test disables tracing and screenshots to keep private links out of
+artifacts. Remove the disposable accounts after the run.
+
+For a live Spaces check, add `GOLIVE_SPACES=1` to the accounts file and
+append `spaces.spec.ts` to the command. Use two disposable accounts
+with permission to work in a space and a running Office converter.
+
 ## Other settings
 
 - E2E_PORT: this run's port; every other test service's port is a free

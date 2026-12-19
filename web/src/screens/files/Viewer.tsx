@@ -12,31 +12,10 @@ import { useBackCloses } from '../../lib/viewport'
 import { download, urls, type Item } from './fapi'
 import { kindOf, size, TEXT_MAX } from './paths'
 import { isPDF } from '../../modules/pdf'
+import { isPage, isPlainText, PLAIN_TEXT_MAX, viewable } from './viewerKinds'
 
 const PdfView = lazy(() => import('./PdfView'))
 const PlainTextFile = lazy(() => import('./plaintext/PlainText').then((m) => ({ default: m.PlainTextFile })))
-
-// Plain text can be shown at a larger size than Markdown and Typst.
-const PLAIN_TEXT_MAX = 10 * 1024 * 1024
-
-// isPlainText: a file the viewer shows as text and lets people edit:
-// text and source code by type, and CSV, which it has always shown as
-// text. Web pages open working (Source shows their text), and a file
-// encrypted end to end is only shown.
-function isPlainText(it: Item): boolean {
-  const k = kindOf(it.mime, it.isDir)
-  return (k === 'text' || k === 'code' || it.mime === 'text/csv') && !/\.(html?|xhtml)$/i.test(it.name) && !it.crypt && it.size <= PLAIN_TEXT_MAX
-}
-
-/** isPage: an HTML file Files shows working (never one encrypted end to end). */
-function isPage(it: Item): boolean {
-  return !it.isDir && !it.crypt && /\.(html?|xhtml)$/i.test(it.name)
-}
-
-export function viewable(it: Item): boolean {
-  const k = kindOf(it.mime, it.isDir)
-  return k === 'image' || k === 'video' || k === 'audio' || (!it.isDir && isPDF(it.name, it.mime)) || isPage(it) || isPlainText(it) || ((k === 'text' || k === 'code' || it.mime === 'text/csv') && it.size <= TEXT_MAX)
-}
 
 type ViewerProps = { item: Item; items: Item[]; onOpen: (it: Item) => void; onClose: () => void; onDetails: (it: Item) => void }
 
@@ -82,12 +61,11 @@ function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
   return (
     <div className="viewer" role="dialog" aria-modal="true" aria-label={item.name}>
       <div className="viewer-bar">
-        <IconButton icon="x" label="Close" onClick={onClose} />
+        <IconButton icon="x" label="Close" autoFocus onClick={onClose} />
         <span className="vname">{item.name}</span>
         {kind === 'image' && <IconButton icon={zoom ? 'zoomOut' : 'zoomIn'} label={zoom ? 'Fit' : 'Actual size'} onClick={() => setZoom(!zoom)} />}
         {page && <IconButton icon={source ? 'eye' : 'code'} label={source ? 'Page' : 'Source'} onClick={() => setSource(!source)} />}
-        {/* The details sidebar sits under the viewer: close it to show them. */}
-        <IconButton icon="info" label="Details" onClick={() => { onClose(); onDetails(item) }} />
+        <IconButton icon="info" label="Details" onClick={() => onDetails(item)} />
         <IconButton icon="download" label="Download" onClick={() => download(urls.content(item.path, true))} />
       </div>
       <div className="viewer-stage">

@@ -2,11 +2,12 @@
 // numbered stand-in so each connection can report which one it received.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Room as Chat } from '../store'
-import { enterBy, getLive, hangUp, moveTo, onEvent, relay, type Talk, type Way } from './live'
+import { enterBy, getLive, hangUp, hearSound, moveTo, onEvent, relay, type Talk, type Way } from './live'
 
 const calls = vi.hoisted(() => ({
   rooms: [] as Array<{ token: string; notices: number[] }>,
   api: vi.fn(), send: vi.fn(), connecting: vi.fn(),
+  play: vi.fn(), playbackChanged: () => {}, create: vi.fn(), publish: vi.fn(),
 }))
 vi.mock('../../../api/client', () => ({ api: calls.api, ApiError: class extends Error {} }))
 vi.mock('../../../lib/boot', () => ({ currentBoot: () => ({ user: { id: 1 } }) }))
@@ -17,15 +18,22 @@ vi.mock('livekit-client', () => ({
     onSetEncryptionKey(k: { seq: number }) { this.notices.push(k.seq) }
   },
   ConnectionState: { Connected: 'connected', Disconnected: 'disconnected' },
-  RoomEvent: {}, DisconnectReason: {}, Track: { Source: {} }, VideoPresets: { h720: {} },
+  RoomEvent: { AudioPlaybackStatusChanged: 'sound' }, DisconnectReason: {}, Track: { Source: {} }, VideoPresets: { h720: {} },
   Room: class {
     state = 'disconnected'
     remoteParticipants = new Map()
-    localParticipant = { trackPublications: new Map(), publishData: calls.send }
+    localParticipant = {
+      trackPublications: new Map(), publishData: calls.send, getTrackPublication: () => undefined,
+      createTracks: calls.create, publishTrack: calls.publish,
+    }
     constructor(private options: { encryption: { keyProvider: { notices: number[] } } }) {}
-    on() { return this }
+    on(event: string, handler: () => void) {
+      if (event === 'sound') calls.playbackChanged = handler
+      return this
+    }
     async setE2EEEnabled() {}
-    async startAudio() {}
+    canPlaybackAudio = true
+    startAudio = calls.play
     async connect(_url: string, token: string) {
       if (token === 'relay') await calls.connecting()
       this.state = 'connected'
@@ -49,14 +57,14 @@ function held<T>() {
   return { promise, resolve, reject }
 }
 
-function chat() {
+function chat(device?: 'mic' | 'camera') {
   const first = vi.fn(async () => notice(call.keySeq))
   const roomOf = vi.fn<Talk['roomOf']>()
   const callKey = vi.fn<Talk['callKey']>(async (_, seq) => notice(seq))
   const sendCallNotice = vi.fn<Talk['sendCallNotice']>().mockResolvedValue({ seq: 5, client: 'here' })
   const by: Way = {
     title: 'Team', direct: false, mini: true, noAnswer: 0, resume: 'chat:2',
-    restore: { way: 'chat:2', call: 7, room: 2, video: false, mic: false, camera: false, at: Date.now() },
+    restore: { way: 'chat:2', call: 7, room: 2, video: false, mic: device === 'mic', camera: device === 'camera', at: Date.now() },
     layer: vi.fn(), join: async () => ({ j, key: first }), leave: vi.fn(),
     talk: { roomOf, callKey, sendCallNotice, hasCallEnded: vi.fn(), applyCall: vi.fn() },
   }
@@ -69,12 +77,94 @@ beforeEach(() => {
   calls.api.mockReset()
   calls.send.mockReset()
   calls.connecting.mockReset()
+  calls.play.mockReset().mockResolvedValue(undefined)
+  calls.create.mockReset()
+  calls.publish.mockReset()
 })
 afterEach(async () => {
   await hangUp()
   vi.clearAllTimers()
   vi.useRealTimers()
 })
+
+it('joins while playback waits for a gesture and keeps the result of the fresh press', async () => {
+  const first = held<void>()
+  calls.play.mockReturnValueOnce(first.promise)
+  const joining = chat().start()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(getLive()).toMatchObject({ phase: 'in', muteAudio: false })
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(getLive()).toMatchObject({ phase: 'in', muteAudio: true })
+  await hearSound()
+  expect(calls.play).toHaveBeenCalledTimes(2)
+  expect(getLive()?.muteAudio).toBe(false)
+  first.reject(new Error('old gesture expired'))
+  await vi.advanceTimersByTimeAsync(1100)
+  await joining
+  expect(getLive()?.muteAudio).toBe(false)
+  expect(calls.create).not.toHaveBeenCalled()
+})
+
+it('offers a retry immediately on rejection and accepts late playback without a second press', async () => {
+  const retry = held<void>()
+  calls.play.mockRejectedValueOnce(new Error('blocked')).mockReturnValueOnce(retry.promise)
+  await chat().start()
+  expect(getLive()).toMatchObject({ phase: 'in', muteAudio: true })
+  const trying = hearSound()
+  await vi.advanceTimersByTimeAsync(1100)
+  expect(getLive()?.muteAudio).toBe(true)
+  retry.resolve()
+  await trying
+  expect(getLive()?.muteAudio).toBe(false)
+})
+
+it('retires pending playback on a room change, a playback event and Leave', async () => {
+  const first = held<void>(), second = held<void>(), third = held<void>()
+  calls.play.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise).mockReturnValueOnce(third.promise)
+  await chat().start()
+  const oldEvent = calls.playbackChanged
+  await moveTo(side, 1)
+  oldEvent()
+  await vi.advanceTimersByTimeAsync(1100)
+  expect(getLive()).toMatchObject({ part: 1, muteAudio: true })
+  first.resolve()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(getLive()?.muteAudio).toBe(true)
+  calls.playbackChanged()
+  second.reject(new Error('stale playback result'))
+  await vi.advanceTimersByTimeAsync(1)
+  expect(getLive()?.muteAudio).toBe(false)
+  const trying = hearSound()
+  await hangUp()
+  await chat().start()
+  await vi.advanceTimersByTimeAsync(1100)
+  third.reject(new Error('previous call'))
+  await trying
+  expect(getLive()).toMatchObject({ phase: 'in', muteAudio: false })
+})
+
+for (const device of ['mic', 'camera'] as const) {
+  it('still waits for ' + device + ' permission and drops a grant after Leave while playback is pending', async () => {
+    const sound = held<void>()
+    const track = { stop: vi.fn() }
+    const prompt = held<typeof track[]>()
+    calls.play.mockReturnValueOnce(sound.promise)
+    calls.create.mockReturnValueOnce(prompt.promise)
+    const joining = chat(device).start()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(calls.create).toHaveBeenCalledExactlyOnceWith(device === 'mic'
+      ? { audio: true, video: false } : { audio: false, video: { facingMode: 'user' } })
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(getLive()).toMatchObject({ phase: 'connecting', [device]: true, muteAudio: true })
+    await hangUp()
+    prompt.resolve([track])
+    sound.resolve()
+    await joining
+    expect(track.stop).toHaveBeenCalledTimes(1)
+    expect(calls.publish).not.toHaveBeenCalled()
+    expect(getLive()).toBeNull()
+  })
+}
 
 it('uses a notice heard by the chat before the ticket arrived', async () => {
   const a = chat()

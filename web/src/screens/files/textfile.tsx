@@ -9,6 +9,7 @@ import { encodeText } from './markdown/refs'
 import { join, parent, TEXT_MAX, uniqueName } from './paths'
 import { TextReadAlert, downloadText, textUnavailable, useTextKeys, useTextRead } from './textRead'
 import { holdPage } from '../../lib/stale'
+import { useBackCloses } from '../../lib/viewport'
 
 const moved = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.code === 'moved_meanwhile')
 
@@ -113,6 +114,13 @@ export function useTextFile({ item, items, onOpen, mime, onClose, maxBytes = TEX
 
   const close = useCallback(() => void leave(onClose), [leave, onClose])
   useTextKeys(close, editing, dirty && !saving ? save : undefined)
+  // Keep the viewer's history entry while the person decides whether
+  // to discard changes, so Back still works after Cancel.
+  useBackCloses(true, () => {
+    if (!dirty) return onClose()
+    close()
+    return false
+  })
   // Leaving the page with unsaved changes asks the browser's question.
   useEffect(() => (dirty ? holdPage(() => true, true) : undefined), [dirty])
 

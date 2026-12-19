@@ -1,7 +1,7 @@
-// The launcher's rules (shell/launcher.ts): recent apps, what the find
-// field matches and in what order, and the arrow keys.
+// The launcher's recent apps, search order and arrow keys.
 import { describe, expect, it } from 'vitest'
-import { find, recentApps, remember, step, RECENT_SHOWN } from './launcher'
+import { recentApps, remember, RECENT_SHOWN } from './launcher'
+import { find, step } from './launcherNavigation'
 import type { HearthModule, SearchResult } from './modules'
 
 const app = (id: string, name: string): HearthModule => ({ id, name, icon: 'file', order: 0, kind: 'app', route: `/${id}` })

@@ -189,10 +189,10 @@ test('coming back to a list keeps its place; its top rows stay', async ({ page, 
     expect(before.y).toBeGreaterThan(300)
     await item.getByRole('link', { name: label, exact: true }).click()
     await expect(page).toHaveURL(/\/files\/all\/Long/)
+    await expect(page.getByRole('dialog', { name: label, exact: true }).locator('pre')).toBeVisible()
     await expect(page.locator('.files-main [data-sel-index]').first()).toBeVisible()
     await page.goBack()
-    // On a phone the item's details open over the folder, and Back closes
-    // them first.
+    // On a phone Back closes the reader over the folder first.
     if (isPhone(info)) {
       await expect(page.getByRole('dialog')).toHaveCount(0)
       await page.goBack()

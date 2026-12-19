@@ -43,7 +43,139 @@ test('new forms load calendars in parallel and use the account time zone even wh
   await page.route('**/api/v1/me/timezone', (route) => route.fulfill({ status: 503, json: { message: 'Unavailable' } }), { times: 1 })
   await page.goto('/appointments/pages/new')
   await expect(zone).toHaveValue(browserZone)
+  await expect(page.getByText(`Your account time zone is unavailable. Using the browser time zone (${browserZone}).`)).toBeVisible()
+  // Even a connection which never answers must release the form. Jump
+  // the browser clock past the timeout without delaying the test runner.
+  await page.clock.install()
+  await page.route('**/api/v1/me/timezone', () => { /* stalled until the client aborts */ }, { times: 1 })
+  const pending = page.waitForRequest('**/api/v1/me/timezone')
+  await page.goto('/appointments/polls/new')
+  await pending
+  await page.clock.fastForward(5500)
+  await expect(zone).toHaveValue(browserZone)
+  await expect(page.getByText(`Your account time zone is unavailable. Using the browser time zone (${browserZone}).`)).toBeVisible()
+  await expect(page.getByLabel('Name', { exact: true })).toBeEditable()
   expect(issues).toEqual([])
+})
+
+test.describe('Appointment time zones', () => {
+  test.use({ locale: 'en-GB', timezoneId: 'UTC' })
+
+  test('owner and public poll labels distinguish clock changes and meetings across midnight', async ({ page, baseURL }, info) => {
+    const issues = watchPolicy(page)
+    const who = unique(info, 'atimes')
+    await makeUser(baseURL!, who, { email: `${who}@hearth.test` })
+    const owner = await api(baseURL!, who, password)
+    await owner.call('PUT', '/me/timezone', { timeZone: 'Europe/Berlin' })
+    const calendarId = (await owner.call('GET', '/pim/collections?kind=calendar')).collections[0].id
+    const options = [
+      { start: '2027-03-28T00:30:00Z', end: '2027-03-28T01:30:00Z' },
+      { start: '2027-10-31T00:05:00Z', end: '2027-10-31T00:15:00Z' },
+      { start: '2027-10-31T00:30:00Z', end: '2027-10-31T01:30:00Z' },
+      { start: '2027-10-31T01:05:00Z', end: '2027-10-31T01:15:00Z' },
+      { start: '2027-12-31T22:30:00Z', end: '2027-12-31T23:15:00Z' },
+    ]
+    // Three different clocks: the browser's, the owner's and the poll's.
+    const poll = await owner.call('POST', '/appointments/polls', {
+      title: 'Clock review', description: '', location: '', calendarId, zone: 'America/New_York', options,
+    })
+    await owner.dispose()
+    await signIn(page, who, password)
+    await signedIn(page)
+    const checkClocks = async (rows: Locator) => {
+      await expect(rows).toHaveCount(options.length)
+      await expect(rows.nth(0)).toContainText('01:30 UTC+01:00 – 03:30 UTC+02:00')
+      await expect(rows.nth(1)).toContainText('02:05 UTC+02:00 – 02:15 UTC+02:00')
+      await expect(rows.nth(2)).toContainText('02:30 UTC+02:00 – 02:30 UTC+01:00')
+      await expect(rows.nth(3)).toContainText('02:05 UTC+01:00 – 02:15 UTC+01:00')
+      expect(await rows.evaluateAll((items) => items.every((el) => el.scrollWidth <= el.clientWidth + 1))).toBe(true)
+    }
+    const overnight = /31 Dec 2027, 23:30 – .*1 Jan 2028, 00:15/
+    // An owner can only cancel future bookings. Use fixed booking times
+    // for the display check, independent of the test server's clock.
+    await page.route('**/api/v1/appointments/bookings', (route) => route.fulfill({ json: {
+      bookings: options.map((o, i) => ({
+        ...o, calendarId, id: i + 1, title: 'Consultation', name: 'Guest', email: 'guest@hearth.test',
+        pageId: 1, eventUri: `time-${i}.ics`, status: 'booked', zone: 'America/New_York', answers: [],
+      })),
+    } }))
+    const path = `polls/${poll.id}`
+    for (const [view, selector] of [[path, '.appt-option'], ['bookings', '.appt-booking']]) {
+      let release!: () => void
+      const gate = new Promise<void>((ready) => { release = ready })
+      await page.route('**/api/v1/me/timezone', async (route) => { await gate; await route.continue() }, { times: 1 })
+      const pending = page.waitForRequest('**/api/v1/me/timezone')
+      const data = page.waitForResponse('**/api/v1/appointments/' + view)
+      const rows = page.locator(selector)
+      try {
+        await page.goto('/appointments/' + view)
+        await pending
+        await (await data).finished()
+        await expect(rows).toHaveCount(0)
+      } finally { release() }
+      await expect(page.getByText('Times shown in Europe/Berlin')).toBeVisible()
+      await checkClocks(rows)
+      const scheduling = view === path
+      await expect(rows.last()).toContainText(scheduling ? overnight : /23:30 – .*1 Jan 2028, 00:15/)
+      await rows.last().getByRole('button', { name: scheduling ? 'Schedule' : 'Cancel' }).click()
+      const confirm = page.getByRole('dialog', { name: scheduling ? 'Schedule' : 'Cancel booking' })
+      await expect(confirm).toContainText(overnight)
+      await expect(confirm).toContainText('(Europe/Berlin)')
+      await confirm.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await expect(confirm).toBeHidden()
+    }
+
+    await page.route('**/api/v1/me/timezone', (route) => route.fulfill({ status: 503, json: {} }), { times: 1 })
+    await page.goto('/appointments/' + path)
+    await expect(page.getByText('Your account time zone is unavailable. Using the browser time zone (UTC).')).toBeVisible()
+    await page.locator('.appt-option').last().getByRole('button', { name: 'Schedule' }).click()
+    const choice = page.getByRole('dialog', { name: 'Schedule' })
+    await expect(choice).toContainText('22:30 – 23:15 (UTC)')
+    await choice.getByRole('button', { name: 'Cancel' }).click()
+
+    const publicURL = new URL(poll.url)
+    publicURL.searchParams.set('tz', 'Europe/Berlin')
+    await page.goto(publicURL.href)
+    const publicOptions = page.locator('.opt')
+    await checkClocks(publicOptions)
+    await expect(publicOptions.last()).toContainText('Friday 31 December 2027, 23:30 – Saturday 1 January 2028, 00:15')
+    expect(issues).toEqual([])
+  })
+
+  test('new polls reject skipped hours and booking dates follow the chosen zone', async ({ page, baseURL }, info) => {
+    const issues = watchPolicy(page)
+    const who = unique(info, 'adates')
+    await makeUser(baseURL!, who, { email: `${who}@hearth.test` })
+    const owner = await api(baseURL!, who, password)
+    await owner.call('PUT', '/me/timezone', { timeZone: 'Europe/Berlin' })
+    await owner.dispose()
+    await signIn(page, who, password)
+    await signedIn(page)
+    await page.clock.setFixedTime(new Date('2026-12-31T22:30:00Z'))
+    await page.goto('/appointments/polls/new')
+    const date = page.getByLabel('Date', { exact: true })
+    const start = page.getByLabel('Start', { exact: true })
+    await expect(date).toHaveValue('2027-01-02')
+    await expect(start).toHaveValue('00:00')
+    await page.getByLabel('Name', { exact: true }).fill('Change day')
+    await date.fill('2027-03-28')
+    await start.fill('02:30')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByRole('alert')).toContainText('02:30 on 2027-03-28 doesn’t exist in Europe/Berlin')
+    await expect(start).toHaveValue('02:30')
+    await start.fill('01:30')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.locator('.appt-option')).toContainText('01:30 UTC+01:00 – 03:30 UTC+02:00')
+
+    await page.goto('/appointments/pages/new')
+    await page.getByRole('combobox', { name: 'Time zone' }).selectOption('Asia/Tokyo')
+    const add = page.getByRole('button', { name: 'Add date' })
+    await add.click()
+    await expect(date).toHaveValue('2027-01-02')
+    await add.click()
+    await expect(date.nth(1)).toHaveValue('2027-01-03')
+    expect(issues).toEqual([])
+  })
 })
 
 async function keepEditing(page: Page, phone: boolean) {

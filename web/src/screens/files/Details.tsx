@@ -11,10 +11,9 @@
 // open at once, and a closed section costs nothing, because its code and
 // its data load when it is first opened. Which ones are open is
 // remembered on this device.
-import { Suspense, useEffect, useId, useRef, useState } from 'react'
+import { Suspense, useEffect, useId, useRef, useState, type Ref } from 'react'
 import { currentBoot } from '../../lib/boot'
 import { when } from '../../lib/format'
-import { useBackCloses } from '../../lib/viewport'
 import { type DetailSection, type Registry } from '../../shell/modules'
 import { useRegistry } from '../../shell/registry'
 import { Icon } from '../../ui/icons'
@@ -67,16 +66,19 @@ export function paneSections(registry: Registry, item: Item): DetailSection[] {
   return registry.detailSections(item).filter((s) => !(own && CONVERSATION.has(s.id)))
 }
 
+type OpenAction = { button: Ref<HTMLButtonElement>; run: () => void }
+
 // Details is the pane. section, when given, is opened and scrolled to
 // (a row's Share button opens the pane at Sharing; Notes at Versions).
-export function Details({ item, section, onClose, onChanged }: { item: Item; section?: string; onClose: () => void; onChanged: () => void }) {
+export function Details({ item, section, opener, onClose, onChanged }: {
+  item: Item; section?: string; opener?: OpenAction; onClose: () => void; onChanged: () => void
+}) {
   const sections = paneSections(useRegistry(), item)
   const [open, setOpen] = useState<string[]>(() => {
     const ids = rememberedOpen()
     return section && !ids.includes(section) ? [...ids, section] : ids
   })
-  // On a phone the pane is a full-screen sheet: back closes it.
-  useBackCloses(true, onClose)
+  // AppSidebar already handles Escape and a phone's back gesture.
   const toggle = (id: string) => {
     const next = open.includes(id) ? open.filter((x) => x !== id) : [...open, id]
     setOpen(next)
@@ -87,7 +89,7 @@ export function Details({ item, section, onClose, onChanged }: { item: Item; sec
       figure={<span className={`ficon ${kindOf(item.mime, item.isDir)}`}><FileIcon item={item} size={24} /></span>}
       title={item.name || 'Files'}>
       <div className="details-pane">
-        <Summary item={item} onChanged={onChanged} />
+        <Summary item={item} opener={opener} onChanged={onChanged} />
         <div className="dp-sections">
           {sections.map((s) => (
             <Section key={s.id} def={s} item={item} open={open.includes(s.id)} focus={s.id === section} onToggle={() => toggle(s.id)} onChanged={onChanged} />
@@ -100,12 +102,13 @@ export function Details({ item, section, onClose, onChanged }: { item: Item; sec
 
 // Summary is the top of the pane: the preview (pictures, PDFs, videos
 // and documents the server draws one for) and the facts.
-function Summary({ item, onChanged }: { item: Item; onChanged: () => void }) {
+function Summary({ item, opener, onChanged }: { item: Item; opener?: OpenAction; onChanged: () => void }) {
   const me = currentBoot()?.user
   const owner = item.owner || me?.displayName || me?.username
   return (
     <div className="dp-summary">
       {item.preview && !item.isDir && <Preview item={item} />}
+      {opener && <div className="row"><Button icon="eye" ref={opener.button} onClick={opener.run}>Open</Button></div>}
       <dl className="dp-facts">
         {!item.isDir && <><dt>Size</dt><dd>{size(item.size)}</dd></>}
         <dt>Modified</dt><dd><time dateTime={item.mtime}>{when(item.mtime)}</time></dd>

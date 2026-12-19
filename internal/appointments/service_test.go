@@ -801,6 +801,52 @@ func TestPublicPages(t *testing.T) {
 	}
 }
 
+func TestBookingDAVReplacement(t *testing.T) {
+	e := newEnv(t)
+	ada := e.user("ada", "Africa/Lagos")
+	page := e.page(ada, nil)
+	b, tok, err := e.book(page, "2026-11-30 09:00", "Sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := e.calendar(ada)
+	other, err := e.p.CreateCollection(e.ctx, ada, pim.NewCollection{Kind: pim.KindCalendar, Name: "Other", Components: []string{pim.CompEvent}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := e.p.Object(e.ctx, ada, c, b.EventURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyObj, _, err := e.p.PutObject(e.ctx, ada, other, "duplicate.ics", []byte(source.Data), pim.Put{Origin: pim.OriginImport, IfNoneMatch: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(status string) {
+		t.Helper()
+		got, _, err := e.s.BookingByToken(e.ctx, tok)
+		if err != nil || got.Status != status || got.CalendarID != c.ID || got.EventURI != b.EventURI {
+			t.Fatalf("want %s at original address, got %s: %v", status, got.Status, err)
+		}
+	}
+	if _, replaced, err := e.p.MoveObjectWith(e.ctx, ada, other, copyObj.URI, c, b.EventURI, pim.Move{Overwrite: true}); err != nil || !replaced {
+		t.Fatalf("same UID replacement: %v %v", replaced, err)
+	}
+	check("booked")
+	unrelated, err := e.p.CreateEvent(e.ctx, ada, other, pim.Event{Title: "Other", Start: "2026-11-30T14:00:00", End: "2026-11-30T15:00:00", TimeZone: "Africa/Lagos"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.p.MoveObjectWith(e.ctx, ada, other, unrelated.URI, c, b.EventURI, pim.Move{Overwrite: true, IfMatch: "stale"}); !errors.Is(err, pim.ErrPrecondition) {
+		t.Fatalf("stale replacement: %v", err)
+	}
+	check("booked")
+	if _, replaced, err := e.p.MoveObjectWith(e.ctx, ada, other, unrelated.URI, c, b.EventURI, pim.Move{Overwrite: true, IfMatch: unrelated.ETag}); err != nil || !replaced {
+		t.Fatalf("unrelated replacement: %v %v", replaced, err)
+	}
+	check("cancelled")
+}
+
 // A downloaded event shares its UID with the booking. Neither importing,
 // editing nor deleting that copy is an instruction to the organiser.
 func TestBookingFollowsOnlyOriginalEvent(t *testing.T) {

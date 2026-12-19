@@ -1,7 +1,7 @@
 // A Deck attachment follows a Files id. The board grant can also serve
 // the document when the viewer has no separate Files grant.
 import { expect, test, type Page } from '@playwright/test'
-import { api, makeUser, password, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { api, isPhone, makeUser, password, signIn, signedIn, unique, watchPolicy } from './helpers'
 import { makePdf } from './pdfgen'
 
 async function setup(base: string, user: string) {
@@ -51,6 +51,42 @@ test('Deck opens and shows the selected file after a move and a replacement at i
   await expect(viewer).toBeHidden()
   await side.getByRole('button', { name: 'Show Plan.txt in Files' }).click()
   await expect.poll(() => new URL(page.url()).searchParams.get('select')).toBe(String(file.id))
+  expect(policy).toEqual([])
+})
+
+test('Escape closes a linked file above a Deck card and keeps unsaved edits on Cancel', async ({ page, baseURL }, info) => {
+  const owner = unique(info, 'dkesc')
+  const { o, board, attachments } = await setup(baseURL!, owner)
+  const file = await o.call('PUT', '/files/content?path=/Notes.txt', Buffer.from('Order tulips'))
+  await o.call('POST', attachments, { path: '/Notes.txt', expectedFileId: file.id })
+  await o.dispose()
+  const policy = watchPolicy(page)
+  const side = await openAttachments(page, owner, board)
+  const link = side.getByRole('link', { name: 'Notes.txt' })
+  const reader = page.getByRole('dialog', { name: 'Notes.txt', exact: true })
+  await link.click()
+  await expect(reader.locator('pre')).toHaveText('Order tulips')
+  await page.keyboard.press('Escape')
+  await expect(reader).toHaveCount(0)
+  await expect(link).toBeVisible()
+  await link.click()
+  await reader.getByRole('button', { name: 'Edit', exact: true }).click()
+  const text = reader.getByRole('textbox', { name: 'Text' })
+  await text.fill('Order crocuses')
+  await reader.getByRole('button', { name: 'Close', exact: true }).focus()
+  await page.keyboard.press('Escape')
+  const ask = page.getByRole('dialog', { name: 'Discard changes' })
+  await expect(ask).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(ask).toHaveCount(0)
+  await expect(text).toHaveValue('Order crocuses')
+  if (isPhone(info)) await page.goBack()
+  else await page.keyboard.press('Escape')
+  await ask.getByRole('button', { name: 'Discard changes' }).click()
+  await expect(reader).toHaveCount(0)
+  await expect(link).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(side).toHaveCount(0)
   expect(policy).toEqual([])
 })
 

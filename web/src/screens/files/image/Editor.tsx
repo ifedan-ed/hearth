@@ -15,6 +15,7 @@
 // light and colour, and saving; the rest is on a computer.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMedia } from '../../../lib/media'
+import { useBackCloses } from '../../../lib/viewport'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../../ui/ui'
 import { filesApi, urls, type Item } from '../fapi'
 import { splitExt } from '../paths'
@@ -74,6 +75,11 @@ export default function Editor({ item, writable, onClose, onSaved }: { item: Ite
     if (changed(hist) && !(await ask('Your changes have not been saved.', 'Discard changes'))) return
     onClose()
   }
+  useBackCloses(true, () => {
+    if (!changed(hist)) return onClose()
+    void close()
+    return false
+  })
   useEffect(() => {
     const k = (ev: KeyboardEvent) => {
       const typing = ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement

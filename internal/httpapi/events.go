@@ -74,7 +74,8 @@ type eventMoveInput struct {
 	ID   int64  `path:"id"`
 	URI  string `path:"uri" maxLength:"255"`
 	Body struct {
-		To int64 `json:"to" doc:"The calendar to move it to"`
+		To   int64  `json:"to" doc:"The calendar to move it to"`
+		ETag string `json:"etag,omitempty" maxLength:"100" doc:"The version of the event last seen"`
 	}
 }
 
@@ -215,7 +216,7 @@ func (s *Server) registerEvents() {
 			if err != nil {
 				return nil, err
 			}
-			old, err := s.storedMeeting(ctx, u, c, in.URI, in.Body.Event)
+			old, err := s.storedMeeting(ctx, u, c, in)
 			if err != nil {
 				return nil, err
 			}
@@ -251,7 +252,7 @@ func (s *Server) registerEvents() {
 			if err != nil {
 				return nil, err
 			}
-			o, err := s.pim.MoveObject(ctx, u, from, in.URI, to, "")
+			o, _, err := s.pim.MoveObjectWith(ctx, u, from, in.URI, to, "", pim.Move{IfMatch: in.Body.ETag})
 			if err != nil {
 				return nil, err
 			}

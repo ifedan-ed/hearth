@@ -7,6 +7,7 @@
 // and their styles are chunks of their own.
 import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { currentBoot } from '../../../lib/boot'
+import { useBackCloses } from '../../../lib/viewport'
 import { IconButton } from '../../../ui/ui'
 import type { OpenWithProps } from '../../../shell/modules'
 import { can, download, P, urls, type Item } from '../fapi'
@@ -29,6 +30,7 @@ export function PictureViewer({ item, items, onOpen, onClose, onDetails }: OpenW
   const [zoomed, setZoomed] = useState(false)
   const stage = useRef<StageHandle>(null)
   const pictures = !!currentBoot()?.pictures
+  useBackCloses(true, onClose)
   useEffect(() => { setTurn(0); setMode('view') }, [item.id])
   useEffect(() => {
     if (mode !== 'view') return
@@ -56,14 +58,14 @@ export function PictureViewer({ item, items, onOpen, onClose, onDetails }: OpenW
   return (
     <div className="viewer pic-viewer" role="dialog" aria-modal="true" aria-label={item.name}>
       <div className="viewer-bar">
-        <IconButton icon="x" label="Close" onClick={onClose} />
+        <IconButton icon="x" label="Close" autoFocus onClick={onClose} />
         <span className="vname">{item.name}</span>
         {ring.length > 1 && <span className="pic-count">{at + 1} / {ring.length}</span>}
         <IconButton icon={zoomed ? 'zoomOut' : 'zoomIn'} label={zoomed ? 'Fit' : 'Zoom in'} onClick={() => (zoomed ? stage.current?.fit() : stage.current?.zoom(2.5))} />
         <IconButton icon="rotate" label="Turn" onClick={() => setTurn((t) => (t + 1) % 4)} />
         {editable && <IconButton icon="editImage" label="Edit" onClick={() => setMode('edit')} />}
         {pictures && isSvg(item) && <IconButton icon="code" label="Code" onClick={() => setMode('code')} />}
-        <IconButton icon="info" label="Details" onClick={() => { onClose(); onDetails(item) }} />
+        <IconButton icon="info" label="Details" onClick={() => onDetails(item)} />
         <IconButton icon="download" label="Download" onClick={() => download(urls.content(item.path, true))} />
       </div>
       <Stage ref={stage} key={item.id} item={item} pictures={pictures} turn={turn} onZoomed={setZoomed}

@@ -56,6 +56,15 @@ Hearth's viewer, Markdown files open formatted, and Word, Excel and
 PowerPoint files open in Office when your organisation has it. A file
 Hearth cannot show is offered as a download.
 
+In Shared, select the file name under With you, By you or Links.
+If there is no viewer for that file, its details open instead. You
+can [open a share](sharing.md#using-what-others-share-with-you) before
+adding it to My files.
+
+If Hearth says the file is unavailable or no longer shared with you,
+return to Shared and look for the current name. If the file is missing,
+ask the owner to check your access.
+
 A web page (an .html file) opens working: its buttons, forms and
 animations run. Click Source to see its text, and Page to go back.
 
@@ -95,6 +104,10 @@ editors (see [Editing Markdown files](office.md#editing-markdown-files)).
 Click Wrap lines to turn wrapping of long lines on or off. Hearth
 remembers the choice on that browser.
 
+If the file changed while it was opening, select Reload to read the
+latest version. If the file moved or was replaced, close the viewer
+and find the original again.
+
 Each save keeps the text before it as a version, which you can restore
 from the file's details. The file keeps its line endings and encoding.
 
@@ -108,10 +121,14 @@ overwritten. Choose one of these:
 - Replace: your text replaces theirs; theirs is kept as a version.
 - Discard mine: their text replaces yours in the editor.
 
+If the file moved or was replaced while you were editing, only Keep
+both is available. It saves your draft as a separate file in the
+folder you opened, if you can add files there.
+
 > Note: Files shared with you read-only have no Edit. A file locked by
-> a program on a computer cannot be saved until the lock is released;
-> Hearth says so when you click Save. A file that is not UTF-8 text,
-> or that is larger than 5 MB, is shown read-only with a note.
+> a program on a computer cannot be saved until the lock is released.
+> The plain text viewer opens files up to 10 MB. You can edit UTF-8
+> text up to 5 MB.
 
 ## Creating folders and files
 
@@ -310,10 +327,16 @@ Contents section. Select the items you want, then click Extract.
 
 ## Viewing a file's details
 
-Choose Details from a row's menu, or Folder details for the open folder,
-to see a file's preview and facts. Below them are sections that open
-and close when you click their names. Sharing is open the first time;
-after that the pane opens the sections you left open.
+Choose Details from a row's menu, or Folder details for the open
+folder. In a viewer, select Details to switch to the pane.
+
+Select Open at the top of the pane to read a supported file. If it
+opens over the folder, Close returns to Details. You can also press
+Esc or use Back on a phone. Select Close details to leave the pane.
+
+Below the preview and facts are sections that open and close when you
+select their names. Sharing is open the first time. After that the
+pane opens the sections you left open.
 
 - Sharing: who can reach the item and why, and its links. See
   [Sharing](sharing.md).

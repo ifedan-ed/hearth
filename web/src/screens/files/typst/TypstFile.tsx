@@ -21,6 +21,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { inApp } from '../../../lib/inApp'
 import { useMedia } from '../../../lib/media'
+import { useBackCloses } from '../../../lib/viewport'
 import type { OpenWithProps } from '../../../shell/modules'
 import { IconButton, Loading } from '../../../ui/ui'
 import { ExportPDF } from '../ExportPDF'
@@ -52,6 +53,7 @@ const WIDE = '(min-width: 900px)'
 export function TypstFile({ item, onClose, onDetails, edit }: OpenWithProps & { edit?: boolean }) {
   const { file, editing, setEditing, error, reload } = useTextRead(item)
   useTextKeys(onClose, editing)
+  useBackCloses(!inApp, onClose)
   const [tab, setTab] = useState<'write' | 'preview'>('write')
   const wide = useMedia(WIDE)
   const editable = can(item, P.update) && !file?.unreadable && !item.crypt
@@ -144,7 +146,7 @@ export function TypstFile({ item, onClose, onDetails, edit }: OpenWithProps & { 
   return (
     <div className="viewer md-viewer ty-viewer" role="dialog" aria-modal="true" aria-label={item.name}>
       <div className={inApp ? 'viewer-bar ty-app-bar' : 'viewer-bar'}>
-        {!inApp && <IconButton icon="x" label="Close" onClick={onClose} />}
+        {!inApp && <IconButton icon="x" label="Close" autoFocus onClick={onClose} />}
         {!inApp && <span className="vname">{item.name}</span>}
         {editing ? (
           <>

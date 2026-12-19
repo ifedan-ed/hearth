@@ -136,10 +136,13 @@ UPDATE talk_calls c SET
                   ELSE array_remove(c.people, $2::bigint) END,
     ended_at = CASE WHEN ($1::boolean AND r.kind = 'direct')
                      OR (cardinality(array_remove(c.people, $2::bigint)) = 0 AND
-                         (cardinality(c.people) > 0 OR c.started_by IS NULL OR c.started_by = $2::bigint))
+                         (cardinality(c.people) > 0 OR
+                          (r.kind <> 'meeting' AND (c.started_by = $2::bigint OR c.started_by IS NULL))))
                      THEN now() END
 FROM talk_rooms r
 WHERE c.id = $3 AND c.ended_at IS NULL AND r.id = c.room_id
+    AND ($4::text = '' OR (c.xmin::text = $4::text AND
+        NOT EXISTS (SELECT FROM talk_breakouts b WHERE b.call_id = c.id)))
 RETURNING c.id, c.room_id, c.start_seq, c.key_seq, c.started_by, c.video, c.started_at, c.answered_at, c.ended_at, c.people, c.joined
 `
 
@@ -147,6 +150,7 @@ type TalkCallLeftParams struct {
 	HungUp bool
 	UserID int64
 	ID     int64
+	Known  string
 }
 
 // Someone left the call: out of it, and the call is over once nobody is
@@ -154,8 +158,16 @@ type TalkCallLeftParams struct {
 // gone), which in a direct chat ends the call for both, as a phone call.
 // Read people and ended_at from the target row itself. PostgreSQL
 // rechecks it after waiting for a simultaneous join, leave or end.
+// Before anyone connects to a meeting, only the last accepted ticket
+// can end that call. A media webhook carries the pre-request revision.
+// An explicit hang-up has no remote lookup and passes an empty one.
 func (q *Queries) TalkCallLeft(ctx context.Context, arg TalkCallLeftParams) (TalkCall, error) {
-	row := q.db.QueryRow(ctx, talkCallLeft, arg.HungUp, arg.UserID, arg.ID)
+	row := q.db.QueryRow(ctx, talkCallLeft,
+		arg.HungUp,
+		arg.UserID,
+		arg.ID,
+		arg.Known,
+	)
 	var i TalkCall
 	err := row.Scan(
 		&i.ID,
@@ -235,17 +247,57 @@ func (q *Queries) TalkCallPeople(ctx context.Context, arg TalkCallPeopleParams) 
 	return i, err
 }
 
-const talkCallSnapshot = `-- name: TalkCallSnapshot :one
-SELECT xmin::text AS revision FROM talk_calls WHERE id = $1 AND ended_at IS NULL
+const talkCallRoomFinished = `-- name: TalkCallRoomFinished :one
+UPDATE talk_calls c SET ended_at = now(), people = '{}'
+WHERE c.id = $1 AND c.ended_at IS NULL AND c.xmin::text = $2::text
+    AND NOT EXISTS (SELECT FROM talk_breakouts b WHERE b.call_id = c.id)
+RETURNING c.id, c.room_id, c.start_seq, c.key_seq, c.started_by, c.video, c.started_at, c.answered_at, c.ended_at, c.people, c.joined
 `
+
+type TalkCallRoomFinishedParams struct {
+	ID    int64
+	Known string
+}
+
+// Only the room whose absence we confirmed in LiveKit may be closed.
+// A call split into other rooms while we asked is still in progress.
+func (q *Queries) TalkCallRoomFinished(ctx context.Context, arg TalkCallRoomFinishedParams) (TalkCall, error) {
+	row := q.db.QueryRow(ctx, talkCallRoomFinished, arg.ID, arg.Known)
+	var i TalkCall
+	err := row.Scan(
+		&i.ID,
+		&i.RoomID,
+		&i.StartSeq,
+		&i.KeySeq,
+		&i.StartedBy,
+		&i.Video,
+		&i.StartedAt,
+		&i.AnsweredAt,
+		&i.EndedAt,
+		&i.People,
+		&i.Joined,
+	)
+	return i, err
+}
+
+const talkCallSnapshot = `-- name: TalkCallSnapshot :one
+SELECT c.xmin::text AS revision, coalesce(b.rooms, 0)::int AS rooms
+FROM talk_calls c LEFT JOIN talk_breakouts b ON b.call_id = c.id
+WHERE c.id = $1 AND c.ended_at IS NULL
+`
+
+type TalkCallSnapshotRow struct {
+	Revision string
+	Rooms    int32
+}
 
 // Remember the row version across the LiveKit requests only. A device
 // switch writes a new row even when the same names remain on the call.
-func (q *Queries) TalkCallSnapshot(ctx context.Context, id int64) (string, error) {
+func (q *Queries) TalkCallSnapshot(ctx context.Context, id int64) (TalkCallSnapshotRow, error) {
 	row := q.db.QueryRow(ctx, talkCallSnapshot, id)
-	var revision string
-	err := row.Scan(&revision)
-	return revision, err
+	var i TalkCallSnapshotRow
+	err := row.Scan(&i.Revision, &i.Rooms)
+	return i, err
 }
 
 const talkCallsAt = `-- name: TalkCallsAt :many
@@ -384,6 +436,31 @@ SELECT id, room_id, start_seq, key_seq, started_by, video, started_at, answered_
 
 func (q *Queries) TalkLiveCall(ctx context.Context, roomID int64) (TalkCall, error) {
 	row := q.db.QueryRow(ctx, talkLiveCall, roomID)
+	var i TalkCall
+	err := row.Scan(
+		&i.ID,
+		&i.RoomID,
+		&i.StartSeq,
+		&i.KeySeq,
+		&i.StartedBy,
+		&i.Video,
+		&i.StartedAt,
+		&i.AnsweredAt,
+		&i.EndedAt,
+		&i.People,
+		&i.Joined,
+	)
+	return i, err
+}
+
+const talkLiveCallForUpdate = `-- name: TalkLiveCallForUpdate :one
+SELECT id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined FROM talk_calls WHERE room_id = $1 AND ended_at IS NULL FOR UPDATE
+`
+
+// A meeting with no media yet: serialize ticket issue
+// and cancellation with the first participant joining.
+func (q *Queries) TalkLiveCallForUpdate(ctx context.Context, roomID int64) (TalkCall, error) {
+	row := q.db.QueryRow(ctx, talkLiveCallForUpdate, roomID)
 	var i TalkCall
 	err := row.Scan(
 		&i.ID,

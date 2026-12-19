@@ -10,8 +10,9 @@ import { useUsable } from '../../lib/usable'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { useLeaveGuard } from '../../ui/leave'
 import { Button, ErrorText, Field, IconButton, Loading, Page, Switch, toast } from '../../ui/ui'
-import { allZones } from '../calendar/tz'
+import { addDays, allZones, today } from '../calendar/tz'
 import { aapi, dayName, minutesText, newRules, weekOrder, type Collection, type PageInput, type Rules, type Span } from './aapi'
+import { zoneLabel, type DisplayZone } from './time'
 
 const lengths = [15, 20, 30, 45, 60, 90, 120]
 const buffers = [0, 5, 10, 15, 20, 30, 45, 60]
@@ -19,7 +20,7 @@ const notices = [0, 30, 60, 120, 240, 720, 1440, 2880, 10080]
 const steps = [5, 10, 15, 20, 30, 45, 60, 90, 120]
 const reminders = [0, 15, 30, 60, 120, 1440, 2880]
 
-export function PageEditor({ id, zone }: { id: number; zone: string | null }) {
+export function PageEditor({ id, zone: preference, fallback }: { id: number } & DisplayZone) {
   const { data, error } = useData(async () => {
     const [result, calendars] = await Promise.all([aapi.pages(), aapi.calendars()])
     return {
@@ -28,17 +29,18 @@ export function PageEditor({ id, zone }: { id: number; zone: string | null }) {
       plugOn: 'plugNmeet' in result && result.plugNmeet === true,
     }
   }, [id])
+  const zone = data?.page?.rules.zone || preference
   useUsable((!!zone && data?.id === id) || !!error)
   if (error) return <Page title="Booking page"><ErrorText error={error} /></Page>
   if (!data || data.id !== id || !zone) return <Page title="Booking page"><Loading /></Page>
   if (id && !data.page) return <Page title="Booking page"><ErrorText error={new Error('Not found')} /></Page>
-  return <BookingForm key={id} {...data} zone={zone} />
+  return <BookingForm key={id} {...data} zone={zone} fallback={!id && fallback} />
 }
 
 // Keep the initial form independent of subsequent edits, including a
 // change of meeting type that has not changed any of the text fields.
-function BookingForm({ id, page, zone, calendars, talkOn, plugOn }: {
-  id: number; page: PageInput | null; zone: string; calendars: Collection[]; talkOn: boolean; plugOn: boolean
+function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn }: {
+  id: number; page: PageInput | null; zone: string; fallback?: boolean; calendars: Collection[]; talkOn: boolean; plugOn: boolean
 }) {
   const [opened] = useState<PageInput>(() => {
     if (page) return { slug: page.slug, title: page.title, active: page.active, calendarId: page.calendarId, rules: page.rules }
@@ -157,6 +159,7 @@ function BookingForm({ id, page, zone, calendars, talkOn, plugOn }: {
             <select id="appt-zone" value={rules.zone} onChange={(e) => setRules({ zone: e.target.value })}>
               {[...new Set([rules.zone, ...allZones()])].map((z) => <option key={z} value={z}>{z.replaceAll('_', ' ')}</option>)}
             </select>
+            {fallback && rules.zone === zone && <span className="muted" role="status">{zoneLabel(zone, true)}</span>}
           </div>
         </fieldset>
 
@@ -271,13 +274,12 @@ function DayHours({ label, spans, onChange }: { label: string; spans: Span[]; on
   )
 }
 
-// nextFreeDate is tomorrow, or the day after the last date listed.
+// The first unused date from tomorrow in the booking page's own zone.
 function nextFreeDate(r: Rules): string {
   const taken = new Set(r.overrides.map((o) => o.date))
-  const d = new Date()
+  const day = today(r.zone)
   for (let i = 1; i < 400; i++) {
-    d.setDate(d.getDate() + 1)
-    const s = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const s = addDays(day, i)
     if (!taken.has(s)) return s
   }
   return ''

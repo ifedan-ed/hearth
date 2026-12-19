@@ -6,8 +6,9 @@
 // are the test's, which decrypts what Hearth sent as the browser would
 // (RFC 8291) and hands it to the service worker as the browser does. In
 // Chromium, where Playwright reaches service workers, the worker's push
-// and press are checked; in Firefox, the subscription and what Hearth
-// sends.
+// and press are checked. Firefox and WebKit check the subscription and
+// what Hearth sends. A WebKit run that needs a stand-in for an existing
+// notification grant identifies it in the test report and the log.
 import { createDecipheriv, createECDH, hkdfSync, randomBytes } from 'node:crypto'
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import { expect, test, type Page, type Worker } from '@playwright/test'
@@ -66,17 +67,21 @@ function open(body: Buffer, k: ReturnType<typeof browserKeys>): Sent {
 // standInSubscription makes the page's Push API answer with the test's
 // subscription, and records every notification a page raises itself
 // (there must be none: the worker shows them).
-async function standInSubscription(page: Page, endpoint: string, k: ReturnType<typeof browserKeys>) {
-  await page.addInitScript(({ endpoint, p256dh, auth }) => {
+async function standInSubscription(page: Page, origin: string, endpoint: string, k: ReturnType<typeof browserKeys>) {
+  await page.addInitScript(({ origin, endpoint, p256dh, auth }) => {
+    if (location.origin !== origin || !isSecureContext || window !== top || !('Notification' in window)) return
     const w = window as unknown as { __pageNotes: string[] }
     w.__pageNotes = []
-    const Real = window.Notification
-    window.Notification = class extends Real {
-      constructor(title: string, o?: NotificationOptions) {
-        super(title, o)
-        w.__pageNotes.push(title)
-      }
-    } as typeof Notification
+    // Keep the native constructor as the receiver of static getters
+    // (especially permission). A subclass reads them with a different
+    // receiver. Count attempts even if the native constructor throws.
+    window.Notification = new Proxy(window.Notification, {
+      get: (target, key) => Reflect.get(target, key, target),
+      construct(target, args) {
+        w.__pageNotes.push(args[0])
+        return Reflect.construct(target, args)
+      },
+    })
     if (typeof PushManager === 'undefined') return
     const sub = {
       endpoint, expirationTime: null, options: {},
@@ -89,7 +94,45 @@ async function standInSubscription(page: Page, endpoint: string, k: ReturnType<t
       localStorage.setItem('e2e-sub', '1')
       return sub as unknown as PushSubscription
     }
-  }, { endpoint, p256dh: b64u(k.ecdh.getPublicKey()), auth: b64u(k.auth) })
+  }, { origin, endpoint, p256dh: b64u(k.ecdh.getPublicKey()), auth: b64u(k.auth) })
+}
+
+// In some WebKit builds Playwright accepts the grant, yet the page's
+// Notification.permission still says 'default'. Emulate only the prior
+// permission on this test page. Leave grants and refusals untouched.
+async function standInWebKitGrant(page: Page, origin: string) {
+  const state = await page.evaluate(async () => {
+    if (!navigator.permissions) return 'unavailable'
+    try { return (await navigator.permissions.query({ name: 'notifications' })).state } catch (e) {
+      if (e instanceof TypeError || (e instanceof DOMException && e.name === 'NotSupportedError')) return 'unavailable'
+      throw e
+    }
+  })
+  expect(state, 'WebKit did not refuse notifications').not.toBe('denied')
+  await page.addInitScript((origin) => {
+    if (location.origin !== origin || !isSecureContext || window !== top) return
+    window.Notification = new Proxy(window.Notification, {
+      get(target, key) {
+        const value = Reflect.get(target, key, target)
+        if (key !== 'permission' || value !== 'default') return value
+        Reflect.set(window, '__webKitGrantUsed', true)
+        return 'granted'
+      },
+    })
+  }, origin)
+  // The shell samples permission once on startup. Give it a fresh load
+  // with the pre-authorised state, the same path as the native grant.
+  await page.reload()
+  await signedIn(page)
+  const observed = await page.evaluate(() => ({
+    permission: Notification.permission, simulated: Reflect.get(window, '__webKitGrantUsed') === true,
+  }))
+  if (observed.simulated) {
+    const description = `WebKit notification grant simulated on localhost. Native permission was default (Permissions API ${state}). No browser prompt tested.`
+    test.info().annotations.push({ type: 'simulated-permission', description })
+    console.log(description)
+  }
+  expect(observed.permission, 'WebKit pre-authorised notification state after reload').toBe('granted')
 }
 
 // sentTo waits for Hearth's next message to an endpoint matching what,
@@ -127,27 +170,65 @@ const shown = (page: Page) => page.evaluate(async () =>
   (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => ({ title: n.title, body: n.body, tag: n.tag, stays: n.requireInteraction, icon: n.icon })))
 
 test('browser notifications: subscribe, new mail by Web Push, shown by the service worker, a press opens it', async ({ page, context, baseURL, browserName }, info) => {
+  const origin = new URL(baseURL!).origin
+  expect(origin, 'grant only on the local test server').toBe(`http://localhost:${Number(process.env.E2E_PORT ?? 18930)}`)
   const [one, two] = boxes()
   const policy = watchPolicy(page)
   const who = unique(info, 'wp')
   const u = await makeUser(baseURL!, who, { displayName: 'Wren Push' })
   await connect(baseURL!, who, password, [one])
-  await context.grantPermissions(['notifications'])
+  // WebKit applies permission overrides per page. Give it a document on
+  // the test origin before applying the override, then sign in normally.
+  if (browserName === 'webkit') {
+    await page.goto('/')
+    expect(await page.evaluate(() => ({ origin: location.origin, secure: isSecureContext }))).toEqual({ origin, secure: true })
+  }
+  await context.grantPermissions(['notifications'], { origin })
   const k = browserKeys()
   const path = `/push/${who}`
-  await standInSubscription(page, `http://127.0.0.1:${process.env.E2E_WEBPUSH_PORT}${path}`, k)
+  await standInSubscription(page, origin, `http://127.0.0.1:${process.env.E2E_WEBPUSH_PORT}${path}`, k)
+  let keyStatus: number | null = null
+  let saved: { method: string, status: number } | null = null
+  page.on('response', (r) => {
+    const path = new URL(r.url()).pathname
+    if (path === '/api/v1/push/web/key') keyStatus = r.status()
+    if (path === '/api/v1/push/web') saved = { method: r.request().method(), status: r.status() }
+  })
+  // The browser stores its subscription before Hearth even receives the
+  // PUT. Check each change on both sides before toggling again or sending
+  // mail. The intervening DELETE also rules out reusing the initial PUT.
+  const savedByHearth = (method: 'PUT' | 'DELETE') =>
+    expect.poll(() => saved, { message: `Hearth acknowledged Web Push ${method}` }).toEqual({ method, status: 204 })
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.log(`web-push page ${m.type()}: ${m.text()}`) })
+  page.on('pageerror', (e) => console.log(`web-push page error: ${e.message}`))
   await signIn(page, who, password)
   await signedIn(page)
-  test.skip(!(await page.evaluate(() => 'PushManager' in window && 'serviceWorker' in navigator)), `${browserName} here has no Push API`)
+  const native = await page.evaluate(() => ({
+    origin: location.origin, secure: isSecureContext, push: 'PushManager' in window,
+    worker: 'serviceWorker' in navigator, permission: globalThis.Notification?.permission,
+  }))
+  expect(native).toMatchObject({ origin, secure: true, push: true, worker: true })
+  if (browserName === 'webkit' && native.permission === 'default') await standInWebKitGrant(page, origin)
+  else expect(native.permission, 'notification grant on the signed-in origin').toBe('granted')
 
   // Notifications allowed already and the switch on (its default): the
   // page subscribes by itself once idle (as for everyone who had them on
   // before Web Push), with Hearth's key, visible notifications only.
   // (Read from storage: the subscribing may happen on a page loaded before this one.)
-  const asked = () => page.evaluate(() => JSON.parse(localStorage.getItem('e2e-asked') ?? 'null'))
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.log(`web-push page ${m.type()}: ${m.text()}`) })
-  page.on('pageerror', (e) => console.log(`web-push page error: ${e.message}`))
+  const asked = () => page.evaluate(async (keyStatus) => {
+    const request = localStorage.getItem('e2e-asked')
+    if (request) return JSON.parse(request)
+    // The shell keeps notifications best-effort while idle. If it never
+    // subscribes, show how far it got without registering a worker here.
+    const reg = await navigator.serviceWorker.getRegistration()
+    return {
+      worker: reg?.active?.state ?? reg?.waiting?.state ?? reg?.installing?.state ?? 'missing',
+      pushManager: !!reg?.pushManager,
+      keyStatus,
+    }
+  }, keyStatus)
   await expect.poll(asked, { timeout: 20_000 }).toEqual({ visible: true, keyBytes: 65 })
+  await savedByHearth('PUT')
   // Turned off and on again in Settings.
   await gotoSettings(page, 'Profile')
   const sw = page.getByRole('switch', { name: 'Notifications in this browser' })
@@ -155,9 +236,11 @@ test('browser notifications: subscribe, new mail by Web Push, shown by the servi
   await sw.click()
   await expect(sw).not.toBeChecked()
   await expect.poll(() => page.evaluate(() => localStorage.getItem('e2e-sub'))).toBe(null)
+  await savedByHearth('DELETE')
   await sw.click()
   await expect(sw).toBeChecked()
   await expect.poll(() => page.evaluate(() => localStorage.getItem('e2e-sub'))).toBe('1')
+  await savedByHearth('PUT')
 
   // New mail on another screen: Hearth sends it to the browser's push
   // service, encrypted for it, signed with its VAPID key.
@@ -255,6 +338,7 @@ test('browser notifications: subscribe, new mail by Web Push, shown by the servi
   await page.getByRole('switch', { name: 'Notifications in this browser' }).click()
   await expect(page.getByRole('switch', { name: 'Notifications in this browser' })).not.toBeChecked()
   await expect.poll(() => page.evaluate(() => localStorage.getItem('e2e-sub'))).toBe(null)
+  await savedByHearth('DELETE')
   const before = got.filter((x) => x.path === path).length
   await deliver(one, message({ from: two.login, fromName: 'Test Two', to: one.login, subject: `After ${mark}`, text: 'Off.' }))
   await page.goto('/files')

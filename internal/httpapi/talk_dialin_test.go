@@ -2,23 +2,28 @@ package httpapi_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 
+	"hearth/internal/audit"
 	"hearth/internal/config"
 	"hearth/internal/talk"
+	"hearth/internal/testenv"
 )
 
 // Phone dial-in to meetings (internal/talk dialin.go): the SIP trunk and
@@ -457,5 +462,120 @@ func TestTalkDialInAdmin(t *testing.T) {
 	}
 	if n := auditCount(e, "talk.dialin_set"); n != 2 {
 		t.Fatalf("audit entries: %d", n)
+	}
+}
+
+// Disabled deployments need no SIP service. If one did have a trunk,
+// removing it must survive a provider outage and a worker restart. An
+// admin turning it back on during cleanup must keep the new settings.
+func TestTalkDialInCleanup(t *testing.T) {
+	pool := testenv.Postgres(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	lk := &sipStandIn{}
+	var calls atomic.Int32
+	var down, hold atomic.Bool
+	deleting, release := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if down.Load() {
+			http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/DeleteSIPDispatchRule") && hold.Swap(false) {
+			close(deleting)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		lk.serve(w, r)
+	}))
+	defer srv.Close()
+	resume := sync.OnceFunc(func() { close(release) })
+	defer resume()
+	deps := talk.Deps{Pool: pool, Log: slog.New(slog.DiscardHandler),
+		LiveKit: &talk.LiveKit{APIURL: srv.URL, Key: lkKey, Secret: lkSecret}}
+	web := talk.New(deps)
+	save := func(set talk.DialInSettings) error {
+		_, err := web.SetDialIn(ctx, audit.Actor{}, set)
+		return err
+	}
+	off := talk.DialInSettings{}
+	on := talk.DialInSettings{Numbers: []talk.DialNumber{usNumber}, TrunkAddresses: []string{"192.0.2.10"}}
+	if err := save(off); err != nil || calls.Load() != 0 {
+		t.Fatalf("never enabled: %d SIP calls, %v", calls.Load(), err)
+	}
+	down.Store(true)
+	if err := save(on); err != nil {
+		t.Fatal(err)
+	}
+	if err := talk.New(deps).EnsureDialIn(ctx); err == nil {
+		t.Fatal("enabled dial-in did not request a retry during an outage")
+	}
+	down.Store(false)
+	if err := talk.New(deps).EnsureDialIn(ctx); err != nil || !strings.Contains(lk.state(), usNumber.Number) {
+		t.Fatalf("enabled retry: %s, %v", lk.state(), err)
+	}
+	down.Store(true)
+	if err := save(off); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := web.DialInFor(ctx); err != nil || got.On() {
+		t.Fatalf("still enabled while cleanup was pending: %+v, %v", got, err)
+	}
+	if err := talk.New(deps).EnsureDialIn(ctx); err == nil {
+		t.Fatal("failed removal did not request a retry")
+	}
+	down.Store(false)
+	hold.Store(true)
+	cleaned := make(chan error, 1)
+	go func() { cleaned <- talk.New(deps).EnsureDialIn(ctx) }()
+	select {
+	case <-deleting:
+	case err := <-cleaned:
+		t.Fatalf("cleanup returned before removing the rule: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	next := talk.DialInSettings{Numbers: []talk.DialNumber{{Label: "Next", Number: "+15550100002"}}, TrunkAddresses: []string{"192.0.2.11"}}
+	saved := make(chan error, 1)
+	go func() { saved <- save(next) }()
+	for {
+		var waiting bool
+		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+			WHERE datname = current_database() AND query LIKE '%INSERT INTO talk_dialin_settings%'
+			AND cardinality(pg_blocking_pids(pid)) > 0)`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case err := <-saved:
+			t.Fatalf("re-enable passed the running removal: %v", err)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	resume()
+	if err := <-cleaned; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-saved; err != nil {
+		t.Fatal(err)
+	}
+	if got, err := web.DialInFor(ctx); err != nil || len(got.Numbers) != 1 || got.Numbers[0] != next.Numbers[0] {
+		t.Fatalf("lost re-enable: %+v, %v", got, err)
+	}
+	if st := lk.state(); !strings.Contains(st, next.Numbers[0].Number) || strings.Contains(st, usNumber.Number) || !strings.Contains(st, `"rules":[{`) {
+		t.Fatalf("wrong trunk or rule after re-enable: %s", st)
+	}
+	if err := save(off); err != nil || lk.state() != `{"rules":null,"trunks":null}` {
+		t.Fatalf("final removal: %s, %v", lk.state(), err)
+	}
+	before := calls.Load()
+	if err := talk.New(deps).EnsureDialIn(ctx); err != nil || calls.Load() != before {
+		t.Fatalf("queried SIP after cleanup: %d calls, %v", calls.Load()-before, err)
 	}
 }

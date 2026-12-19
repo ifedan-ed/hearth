@@ -70,7 +70,7 @@ export function MarkdownFile({ item, items, onOpen, onClose, onDetails }: OpenWi
   return (
     <div className="viewer md-viewer" role="dialog" aria-modal="true" aria-label={item.name}>
       <div className="viewer-bar">
-        <IconButton icon="x" label="Close" onClick={() => void f.leave(onClose)} />
+        <IconButton icon="x" label="Close" autoFocus onClick={() => void f.leave(onClose)} />
         <span className="vname">{item.name}</span>
         {editing ? (
           <>
@@ -81,7 +81,7 @@ export function MarkdownFile({ item, items, onOpen, onClose, onDetails }: OpenWi
           editable && file && <IconButton icon="pencil" label="Edit" onClick={startEditing} />
         )}
         <ExportPDF item={item} dirty={f.dirty} />
-        <IconButton icon="info" label="Details" onClick={() => onDetails(item)} />
+        <IconButton icon="info" label="Details" onClick={() => void f.leave(() => onDetails(item))} />
         <IconButton icon="download" label="Download" disabled={!f.download} onClick={f.download} />
       </div>
       <div className={`viewer-stage md-stage${editing ? ' editing' : ''}`}>

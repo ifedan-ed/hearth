@@ -36,6 +36,6 @@ export default function TypstRoute({ path }: ScreenProps) {
   return (
     <TypstFile item={item} items={[item]} edit={edit} onOpen={() => {}}
       onClose={() => navigate(routeOf(parent(item.path)))}
-      onDetails={() => navigate(`/files/id/${item.id}`)} />
+      onDetails={() => navigate(`${routeOf(parent(item.path))}?details=${item.id}&name=${encodeURIComponent(item.name)}`)} />
   )
 }

@@ -124,9 +124,24 @@ Under Repeat, choose how often the event repeats, Every how many days,
 weeks, months or years, and on which days. Under Ends, choose Never, On
 a date or After a number of times.
 
-When you change or delete a repeating event, Hearth asks "This event
-repeats. Which ones?". Choose This event, This and following, or All
-events.
+When you change the time or details of a repeating event, or delete
+it, Hearth asks "This event repeats. Which ones?"
+
+- Choose This event for just the occurrence you opened.
+- Choose This and following to leave earlier dates as they were.
+  When you edit from partway through the series, the selected date
+  and later dates become a separate series.
+- Choose All events for the whole series.
+
+If you change Repeat and choose This event, Hearth asks you to confirm
+with Change series. This applies all your edits to the whole series.
+Select Cancel to go back and keep editing.
+
+> Note: Two series cannot share a meeting link created by Hearth.
+> To keep the same link throughout, choose All events. To split the
+> series, turn off Keep meeting link and save with This and following.
+> Earlier meetings keep the link. If the link is on other occurrences,
+> Hearth may ask you to remove it there first.
 
 ### Adding a reminder
 
@@ -150,7 +165,22 @@ Drag an event to another time or day, or drag its lower edge to change
 its length. On a touch screen, press and hold the event before you drag
 it.
 
-To move an event to another calendar, open it and change Calendar.
+To move an event to another calendar, choose one you can edit.
+
+1. Open the event.
+2. Under Calendar, choose the new calendar.
+3. Select Save.
+4. For a repeating event, select Move series to confirm.
+
+This moves every occurrence, even if you opened a later date. Any other
+changes you make at the same time apply to the whole series.
+
+If the event moved but the other changes could not be saved, the editor
+shows the new calendar. Select Save to try again. Discard leaves the
+event in the new calendar without those other changes.
+
+If Hearth says the event changed elsewhere, copy any edits you want to
+keep. Close and reopen the event to see the latest version.
 
 ## Inviting people to an event
 
@@ -185,16 +215,20 @@ You can give an event its own video meeting. The event editor shows
 the services available to you.
 
 1. In the event editor, select Add Talk meeting or Add plugNmeet meeting.
-   For plugNmeet, choose Does not repeat.
+   For plugNmeet, create a single event with Does not repeat.
 2. Select Save.
+
+When adding a Talk meeting to an existing series, choose All events
+or This and following. For a new meeting on just one date in a series,
+create a separate event.
 
 Everyone invited gets the Hearth link, including people without a
 Hearth account. Open the event again and select Join. See
 [Joining a meeting](talk.md#joining-a-meeting).
 
 Leave Keep meeting link selected when you change the date or time.
-The meeting moves with the event. To end the meeting, clear Keep
-meeting link and save, or cancel the event.
+The meeting moves with the event. To end a single event's meeting,
+clear Keep meeting link and save, or cancel the event.
 
 > Note: A meeting's link works from the moment you save until an hour
 > after the event ends. You can choose another time on the meeting's
@@ -219,6 +253,19 @@ people who book or vote do not need an account.
 
 ![Booking pages with a link for phone consultations.](../images/calendar-appointments.png)
 
+### Checking appointment times
+
+New booking pages and polls start with your account time zone. You can
+choose another in the editor. Bookings and poll results show times in
+your account time zone. If Hearth cannot load it, a message shows the
+browser time zone in use. Visitors can select Time zone on a booking
+page or poll to change how they see the times.
+
+If a meeting crosses midnight, check the date beside the end time.
+When the clocks change during a meeting or a time occurs twice, Hearth
+shows both UTC offsets. For example, 02:30 UTC+02:00 to 02:30 UTC+01:00
+lasts one hour.
+
 ### Creating a booking page
 
 A booking page lets people pick a free time with you, as with Calendly
@@ -235,7 +282,8 @@ or Microsoft Bookings.
    use an existing invitation.
 4. Under Calendars, choose which calendars count as busy (Busy from) and
    where new bookings go (Bookings go to).
-5. Set your Weekly hours, and under Dates any days with other hours.
+5. Choose the Time zone and set your Weekly hours.
+   Under Dates, select Add date for a day with different hours.
 6. Under Limits, set Buffer before, Buffer after, Minimum notice, Most a
    day, Days ahead and Start times every.
 7. Add Questions to ask the person booking, and a Reminder.
@@ -248,9 +296,12 @@ Cancel in a booking page or poll asks whether to discard unsaved
 changes. Select Cancel in that question to keep editing. Choose Save
 before leaving for another app.
 
-The page shows times in the visitor's own time zone. Visitors get a
-confirmation email with the event attached and links to change the time
-or cancel, and a reminder before the meeting.
+When the clocks go forward, the booking page skips start times that do
+not exist in the page's time zone. When they go back, it offers each
+repeated start time once in that zone.
+
+Visitors get a confirmation email with the event attached and links to
+change the time or cancel, and a reminder before the meeting.
 
 New bookings save the location and video link when they are made. You
 can then change the page for future guests without changing those bookings.
@@ -292,6 +343,10 @@ one.
 5. Select Add time for each additional choice.
 6. Select Save.
 7. Copy the Link and send it to the people you want to ask.
+
+Enter each Start in the poll's Time zone. If the clocks skip that time
+on the date you chose, Hearth asks you to choose another time. Length
+is the number of minutes the meeting lasts, even across a clock change.
 
 ### Answering a date poll
 

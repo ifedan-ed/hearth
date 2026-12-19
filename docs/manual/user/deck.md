@@ -112,15 +112,18 @@ file in Files.
 Open the card and select Attachments. Select the file name.
 
 If you already have access in Files, the file opens with your usual
-permissions. Select Show in Files to find it in its folder.
+permissions. Use the folder button beside the attachment to show it
+in Files. If the file opens over the card, press Esc or use Back on
+a phone to return to Attachments. If Hearth asks whether to discard
+your text changes, select Cancel to keep editing.
 
 If you have access through the board alone, you can read PDFs and
-UTF-8 text files (.txt, up to 2 MB) on the card. For a PDF, use Page
-zoom to enlarge the page or choose Fit width. For a longer document,
-enter the Page number and press Enter.
+UTF-8 text files (.txt, up to 2 MB) on the card. Use the save button
+beside the attachment to keep a separate copy in Files. Download saves
+the file to your device, including formats the card cannot show.
 
-Select Save to Files to keep a separate copy in your own Files.
-Download saves the file to your device.
+For a PDF, use Page zoom to enlarge the page or choose Fit width.
+For a longer document, enter the Page number and press Enter.
 
 ## Seeing upcoming cards
 

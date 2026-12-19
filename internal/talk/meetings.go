@@ -89,6 +89,10 @@ type Visitor struct {
 	User  int64
 	Guest int64
 	Name  string
+	// A browser may have several tabs joining as this visitor. Only
+	// its call request and leave use these, never the media identity.
+	Attempt    string `json:"-"`
+	CancelJoin bool   `json:"-"`
 }
 
 // identity is how LiveKit and the call's people name a visitor: a
@@ -456,6 +460,9 @@ func (s *Service) MeetingCall(ctx context.Context, token string, v Visitor, vide
 	}
 	room := *m.RoomID
 	row, err := q.TalkLiveCall(ctx, room)
+	if err == nil && meetingCallPending(row) {
+		row, err = s.pendingMeetingCall(ctx, room, v, 0, nil)
+	}
 	if db.NotFound(err) {
 		row, err = s.startMeetingCall(ctx, q, room, v, video)
 	}
@@ -480,15 +487,11 @@ func (s *Service) startMeetingCall(ctx context.Context, q *store.Queries, room i
 	if err != nil {
 		return store.TalkCall{}, err
 	}
-	var by *int64
+	start := store.TalkStartCallParams{RoomID: room, StartSeq: sent.Seq, Video: video}
 	if v.User != 0 {
-		by = &v.User
+		start.StartedBy = &v.User
 	}
-	row, err := q.TalkStartCall(ctx, store.TalkStartCallParams{RoomID: room, StartSeq: sent.Seq, StartedBy: by, Video: video})
-	if db.NotFound(err) {
-		return q.TalkLiveCall(ctx, room)
-	}
-	return row, err
+	return s.pendingMeetingCall(ctx, room, v, 0, &start)
 }
 
 // MeetingLeave is a visitor hanging up: out of the call at once, and the
@@ -506,10 +509,16 @@ func (s *Service) MeetingLeave(ctx context.Context, token string, v Visitor, cal
 	if err != nil {
 		return Call{}, orNoCall(err)
 	}
-	if row.EndedAt != nil {
+	if row.EndedAt != nil || (v.CancelJoin && !meetingCallPending(row)) {
+		// Another tab may already be connected as this visitor.
 		return callOf(row), nil
 	}
-	left, err := q.TalkCallLeft(ctx, store.TalkCallLeftParams{ID: call, UserID: v.identity(), HungUp: true})
+	var left store.TalkCall
+	if meetingCallPending(row) {
+		left, err = s.pendingMeetingCall(ctx, row.RoomID, v, call, nil)
+	} else {
+		left, err = q.TalkCallLeft(ctx, store.TalkCallLeftParams{ID: call, UserID: v.identity(), HungUp: true})
+	}
 	if db.NotFound(err) {
 		current, err := q.TalkCallByID(ctx, store.TalkCallByIDParams{ID: call, RoomID: *m.RoomID})
 		return callOf(current), orNoCall(err)

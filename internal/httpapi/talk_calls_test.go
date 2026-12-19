@@ -42,6 +42,7 @@ type liveKitStandIn struct {
 	deleted []string
 	sent    []string
 	rooms   map[string][]string
+	listed  func() // if set, pause the next reply after reading the participants
 }
 
 // told gives the data messages Hearth sent so far.
@@ -112,6 +113,12 @@ func callsEnv(t *testing.T) (*env, *liveKitStandIn) {
 			_, _ = io.WriteString(w, "{}")
 		case "/twirp/livekit.RoomService/ListParticipants":
 			ids, ok := lk.rooms[in.Room]
+			if pause := lk.listed; pause != nil {
+				lk.listed = nil
+				lk.mu.Unlock()
+				pause()
+				lk.mu.Lock()
+			}
 			if !ok {
 				w.WriteHeader(404)
 				_, _ = io.WriteString(w, `{"code":"not_found","msg":"requested room does not exist"}`)

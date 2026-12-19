@@ -19203,6 +19203,8 @@ export interface components {
             uid: string;
         };
         EventMoveInputBody: {
+            /** @description The version of the event last seen */
+            etag?: string;
             /**
              * Format: int64
              * @description The calendar to move it to
@@ -61767,6 +61769,8 @@ export interface operations {
             header?: {
                 /** @description The guest's token, from joining */
                 "X-Talk-Guest"?: string;
+                /** @description A fresh identifier for this join, reused on retries and sent on leave */
+                "X-Talk-Attempt"?: string;
             };
             path: {
                 token: string;
@@ -62101,6 +62105,10 @@ export interface operations {
             header?: {
                 /** @description The guest's token, from joining */
                 "X-Talk-Guest"?: string;
+                /** @description The identifier sent when joining */
+                "X-Talk-Attempt"?: string;
+                /** @description Cancel a pending join without hanging up an established connection */
+                "X-Talk-Cancel"?: boolean;
             };
             path: {
                 token: string;

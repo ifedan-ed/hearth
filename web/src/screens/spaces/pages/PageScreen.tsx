@@ -180,7 +180,8 @@ function PageEditor({ ctx, page, onSaved }: { ctx: SpaceCtx; page: Page; onSaved
     setAdding(null)
     if (kind !== 'divider') setSelected(b.id)
   }
-  const current = blocks.find((b) => b.id === selected)
+  const currentIndex = blocks.findIndex((b) => b.id === selected)
+  const current = blocks[currentIndex]
   const busy = saveDraft.busy || publish.busy
   return (
     <SpacePage title={`Editing ${page.title}`} actions={
@@ -216,7 +217,7 @@ function PageEditor({ ctx, page, onSaved }: { ctx: SpaceCtx; page: Page; onSaved
       <div className="pg-add"><Button icon="plus" disabled={busy} onClick={() => setAdding(blocks.length)}>Add a block</Button></div>
       {current && (
         <AppSidebar title={blockName(current.kind)} label="Block settings" onClose={() => setSelected(null)}>
-          <fieldset disabled={busy} className="stack pg-settings" aria-label={blockName(current.kind)}>
+          <fieldset disabled={busy} className="stack pg-settings" aria-label={`Settings for block ${currentIndex + 1}`}>
             <BlockSettings block={current} ctx={ctx} onChange={update} />
           </fieldset>
         </AppSidebar>

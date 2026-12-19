@@ -1426,8 +1426,8 @@ func (a *App) registerTalkJobs() {
 	}})
 	// LiveKit's SIP trunk and dispatch rule for phone dial-in kept as the
 	// settings say, each minute (dialin.go): set up again after LiveKit's
-	// Redis lost them; without dial-in (Administration > Talk) it reads
-	// the settings and asks LiveKit nothing. Only with calls set up.
+	// Redis lost them, or removed until cleanup succeeds. Once off
+	// with cleanup complete it asks LiveKit nothing. Only with calls set up.
 	if a.Talk.CallsOn() {
 		a.Jobs.Register(jobs.Kind{Name: talk.DialInSyncKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
 			return a.Talk.EnsureDialIn(ctx)

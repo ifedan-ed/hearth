@@ -10,21 +10,16 @@ import { useUsable } from '../../lib/usable'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { useLeaveGuard } from '../../ui/leave'
 import { ask, Badge, Button, Copy, Empty, ErrorText, Field, IconButton, Loading, Page, toast, useAction } from '../../ui/ui'
-import { allZones, instantOf, wallAt } from '../calendar/tz'
+import { allZones, dayOf, format, instantOf, wallAt } from '../calendar/tz'
 import { aapi, minutesText, type Collection, type Poll, type PollInput } from './aapi'
+import { timeSpan, zoneLabel, type DisplayZone } from './time'
 
-const fmt = (iso: string, zone: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, { ...o, timeZone: zone }).format(new Date(iso))
-
-// span says a time: "Wed 2 Dec, 10:00 – 11:00".
-function span(start: string, end: string, zone: string): string {
-  return `${fmt(start, zone, { weekday: 'short', day: 'numeric', month: 'short' })}, ${fmt(start, zone, { hour: '2-digit', minute: '2-digit' })} – ${fmt(end, zone, { hour: '2-digit', minute: '2-digit' })}`
-}
-
-export function PollList({ zone }: { zone: string }) {
+export function PollList({ zone, fallback }: DisplayZone) {
   const { data, error } = useData(() => aapi.polls())
   useUsable(data !== null || !!error)
   return (
     <Page title="Polls" action={<Button kind="primary" icon="plus" onClick={() => navigate('/appointments/polls/new')}>New poll</Button>}>
+      {zone && fallback && !!data?.length && <p className="muted">{zoneLabel(zone, true)}</p>}
       {error ? <ErrorText error={error} /> : !data ? <Loading /> : data.length === 0 ? <Empty icon="checklist" text="No polls" /> : (
         <ul className="list">
           {data.map((p) => (
@@ -32,7 +27,7 @@ export function PollList({ zone }: { zone: string }) {
               <Link className="list-main" href={`/appointments/polls/${p.id}`}>
                 <span className="list-text">
                   <span className="list-title">{p.title}</span>
-                  <span className="muted">{p.votes === 1 ? '1 answer' : `${p.votes} answers`} · {fmt(p.created, zone, { day: 'numeric', month: 'short' })}</span>
+                  <span className="muted">{p.votes === 1 ? '1 answer' : `${p.votes} answers`}{zone && ' · ' + format(Date.parse(p.created), zone, { day: 'numeric', month: 'short' })}</span>
                 </span>
               </Link>
               {p.closed && <Badge tone="ok">Scheduled</Badge>}
@@ -45,7 +40,7 @@ export function PollList({ zone }: { zone: string }) {
 }
 
 type Row = { day: string; time: string; source?: number }
-type EditorProps = { zone: string | null; poll?: Poll; onSaved?: (p: Poll) => void }
+type EditorProps = DisplayZone & { poll?: Poll; onSaved?: (p: Poll) => void }
 
 // PollEditor makes a poll, or changes an open one (poll given).
 export function PollEditor(props: EditorProps) {
@@ -56,7 +51,7 @@ export function PollEditor(props: EditorProps) {
   return <PollForm key={props.poll?.id} {...props} zone={props.zone} writable={calendars.filter((c) => c.owned && c.writable)} />
 }
 
-function PollForm({ zone, poll, onSaved, writable }: EditorProps & { zone: string; writable: Collection[] }) {
+function PollForm({ zone, fallback, poll, onSaved, writable }: EditorProps & { zone: string; writable: Collection[] }) {
   const desc = useRef<HTMLTextAreaElement>(null)
   const pz = poll?.zone ?? zone
   const [opened] = useState(() => ({
@@ -94,6 +89,10 @@ function PollForm({ zone, poll, onSaved, writable }: EditorProps & { zone: strin
         const [y, m, d] = r.day.split('-').map(Number)
         const [h, mi] = r.time.split(':').map(Number)
         const start = instantOf({ y, m, d, h, mi, s: 0 }, form.zone)
+        const actual = wallAt(start, form.zone)
+        if (actual.h !== h || actual.mi !== mi || dayOf(actual) !== r.day) {
+          throw new ApiError(422, 'time', `${r.time} on ${r.day} doesn’t exist in ${form.zone} because the clocks change. Choose another time.`)
+        }
         return { start: new Date(start).toISOString(), end: new Date(start + form.minutes * 60000).toISOString() }
       })
       const body: PollInput = { title: form.title, description: form.description, location: form.location, zone: form.zone, calendarId: form.calendarId, options }
@@ -140,6 +139,7 @@ function PollForm({ zone, poll, onSaved, writable }: EditorProps & { zone: strin
               {[...new Set([form.zone, ...allZones()])].map((z) => <option key={z} value={z}>{z.replaceAll('_', ' ')}</option>)}
             </select></label></div>
         </div>
+        {fallback && form.zone === zone && <span className="muted" role="status">{zoneLabel(zone, true)}</span>}
       </fieldset>
       <fieldset disabled={busy} className="card stack appt-hours-card" aria-label="Times" data-surface="card">
         <div className="appt-card-head">
@@ -168,17 +168,17 @@ function PollForm({ zone, poll, onSaved, writable }: EditorProps & { zone: strin
 // rowOf is a time as the editor's date and start fields, in zone; round
 // puts it on the next full hour.
 function rowOf(iso: string, zone: string, round = false): Row {
-  const w = wallAt(Date.parse(iso), zone)
-  const h = round ? Math.min(23, w.h + (w.mi > 0 ? 1 : 0)) : w.h
-  const mi = round ? 0 : w.mi
-  return { day: `${w.y}-${String(w.m).padStart(2, '0')}-${String(w.d).padStart(2, '0')}`, time: `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}` }
+  const at = Date.parse(iso)
+  let w = wallAt(at, zone)
+  if (round && (w.mi || w.s)) w = wallAt(at + (60 - w.mi) * 60000, zone)
+  return { day: dayOf(w), time: `${String(w.h).padStart(2, '0')}:${String(w.mi).padStart(2, '0')}` }
 }
 
 const marks: Record<string, string> = { yes: 'Yes', maybe: 'Maybe', no: 'No', unanswered: 'No answer' }
 
 // PollDetail is a poll's link, its times with everyone's answers, and the
 // owner's choices: schedule a time, change it, delete it.
-export function PollDetail({ id, zone, me }: { id: number; zone: string; me: string }) {
+export function PollDetail({ id, zone, fallback, me }: DisplayZone & { id: number; me: string }) {
   const { data: poll, error, reload, setData } = useData(() => aapi.poll(id), [id])
   const editing = new URLSearchParams(useSearch()).get('edit') === '1'
   const body = useRef<HTMLDivElement>(null)
@@ -193,7 +193,7 @@ export function PollDetail({ id, zone, me }: { id: number; zone: string; me: str
   useEffect(() => {
     if (act.error) body.current?.querySelector('[role="alert"]')?.scrollIntoView({ block: 'center' })
   }, [act.error])
-  useUsable(poll !== null || !!error)
+  useUsable((!!poll && !!zone) || !!error)
   const best = useMemo(() => {
     if (!poll) return 0
     let top = -1, at = 0
@@ -205,7 +205,8 @@ export function PollDetail({ id, zone, me }: { id: number; zone: string; me: str
   }, [poll])
   if (error) return <Page title="Poll"><ErrorText error={error} /></Page>
   if (!poll) return <Page title="Poll"><Loading /></Page>
-  if (editing && !poll.closed) return <Page title={poll.title}><PollEditor zone={zone} poll={poll} onSaved={setData} /></Page>
+  if (editing && !poll.closed) return <Page title={poll.title}><PollEditor zone={poll.zone} poll={poll} onSaved={setData} /></Page>
+  if (!zone) return <Page title={poll.title}><Loading /></Page>
   const schedule = (optionId: number, label: string) => act.run(async () => {
     const addresses = new Set<string>()
     for (const p of poll.people) {
@@ -215,7 +216,7 @@ export function PollDetail({ id, zone, me }: { id: number; zone: string; me: str
     addresses.delete(me.toLowerCase())
     const invited = addresses.size
     const who = invited ? `and invite ${invited === 1 ? '1 person' : `${invited} people`}` : 'without sending invitations'
-    if (!(await ask(`Schedule ${label} ${who}?`, 'Schedule', false))) return
+    if (!(await ask(`Schedule ${label} (${zone}) ${who}?`, 'Schedule', false))) return
     setData(await aapi.schedule(poll.id, optionId, poll.revision))
     toast('Scheduled')
   })
@@ -241,9 +242,10 @@ export function PollDetail({ id, zone, me }: { id: number; zone: string; me: str
         <ErrorText error={act.error} />
         <Copy value={poll.url} label="Link" />
         {poll.location && <p className="muted">{poll.location}</p>}
+        <p className="muted">{zoneLabel(zone, fallback)}</p>
         <ol className="appt-options">
           {poll.options.map((o) => {
-            const label = span(o.start, o.end, zone)
+            const label = timeSpan(o.start, o.end, zone)
             const chosen = poll.chosen === o.id
             return (
               <li key={o.id} className={`card appt-option${chosen ? ' chosen' : ''}${!poll.closed && best === o.id ? ' best' : ''}`} data-surface="card">

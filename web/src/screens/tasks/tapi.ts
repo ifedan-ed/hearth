@@ -98,6 +98,29 @@ function compare(a: Task, b: Task, sort: Sort): number {
 
 export type Node = { task: Task; depth: number; children: number; openChildren: number }
 
+// Completing or deleting a task can touch every level, including children
+// outside the current view and those under a completed parent. Walk once,
+// only on the action, and stop at cycles in imported calendars.
+export function subtasksOf(tasks: Task[], task: Task): Task[] {
+  const kids = new Map<string, Task[]>()
+  for (const t of tasks) {
+    if (t.list !== task.list || !t.parent) continue
+    const siblings = kids.get(t.parent)
+    if (siblings) siblings.push(t)
+    else kids.set(t.parent, [t])
+  }
+  const seen = new Set([task.uid])
+  const queue = [task]
+  for (const parent of queue) {
+    for (const child of kids.get(parent.uid) ?? []) {
+      if (seen.has(child.uid)) continue
+      seen.add(child.uid)
+      queue.push(child)
+    }
+  }
+  return queue.slice(1)
+}
+
 // tree lays tasks out as rows: each parent followed by its subtasks, any
 // depth, siblings sorted. A subtask whose parent is not among them is a
 // top-level row. With hideDone, finished tasks are left out unless they

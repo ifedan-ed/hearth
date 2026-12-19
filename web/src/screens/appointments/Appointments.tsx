@@ -14,21 +14,32 @@ import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavItem } from '../../ui/layout'
 import { ask, Badge, Button, Copy, Empty, ErrorText, Loading, Page, toast, useAction } from '../../ui/ui'
+import { browserZone, validZone } from '../calendar/tz'
 import { aapi, hoursText, minutesText, type Booking } from './aapi'
 import { PageEditor } from './PageEditor'
 import { PollDetail, PollEditor, PollList } from './Polls'
+import { bookingDay, timeSpan, zoneLabel, type DisplayZone } from './time'
 import './appointments.css'
+
+// Start alongside the route's own requests. An unresponsive setting
+// must not block bookings or change the clock under an open confirmation.
+async function accountZone() {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 5000)
+  try {
+    const { timeZone } = await api<{ timeZone: string }>('GET', '/me/timezone', undefined, { signal: controller.signal })
+    if (timeZone === '') return browserZone()
+    if (!timeZone || !validZone(timeZone)) throw new Error('Unsupported time zone')
+    return timeZone
+  } finally { clearTimeout(timeout) }
+}
 
 export default function Appointments({ path, boot }: ScreenProps) {
   const pageRoute = match('/appointments/pages/:id', path)
   const pollRoute = match('/appointments/polls/:id', path)
   const view = path.startsWith('/appointments/bookings') ? 'bookings' : path.startsWith('/appointments/polls') ? 'polls' : 'pages'
-  // The person's zone (Settings, Time zone), else the browser's.
-  const { data: tz, error: zoneError } = useData(() => api<{ timeZone: string }>('GET', '/me/timezone'))
-  const zone = tz?.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone
-  // A new form captures the initial zone once. Load its calendars at
-  // once, but wait for the account preference before setting that default.
-  const initialZone = tz || zoneError ? zone : null
+  const { data, error } = useData(accountZone)
+  const display = { zone: error ? browserZone() : data, fallback: !!error }
   const nav = (
     <AppNavigation label="Appointments">
       <NavItem name="Booking pages" icon="calendar" href="/appointments" active={view === 'pages'} />
@@ -37,11 +48,11 @@ export default function Appointments({ path, boot }: ScreenProps) {
     </AppNavigation>
   )
   let body
-  if (pageRoute) body = <PageEditor id={pageRoute.id === 'new' ? 0 : Number(pageRoute.id)} zone={pageRoute.id === 'new' ? initialZone : zone} />
-  else if (pollRoute) body = pollRoute.id === 'new' ? <PollEditor zone={initialZone} />
-    : <PollDetail key={pollRoute.id} id={Number(pollRoute.id)} zone={zone} me={boot.user?.email ?? ''} />
-  else if (view === 'bookings') body = <Bookings zone={zone} />
-  else if (view === 'polls') body = <PollList zone={zone} />
+  if (pageRoute) body = <PageEditor id={pageRoute.id === 'new' ? 0 : Number(pageRoute.id)} {...display} />
+  else if (pollRoute) body = pollRoute.id === 'new' ? <PollEditor {...display} />
+    : <PollDetail key={pollRoute.id} id={Number(pollRoute.id)} {...display} me={boot.user?.email ?? ''} />
+  else if (view === 'bookings') body = <Bookings {...display} />
+  else if (view === 'polls') body = <PollList {...display} />
   else body = <Pages />
   return <AppFrame navigation={nav} className="appt">{body}</AppFrame>
 }
@@ -68,7 +79,7 @@ function Pages() {
                 <Link className="appt-card-title" href={`/appointments/pages/${p.id}`}>{p.title}</Link>
                 {!p.active ? <Badge>Off</Badge> : !p.calendarId ? <Badge tone="warn">No calendar</Badge> : null}
               </div>
-              <p className="muted">{p.rules.durations.map(minutesText).join(', ')} · {hoursText(p.rules)}</p>
+              <p className="muted">{p.rules.durations.map(minutesText).join(', ')} · {hoursText(p.rules)} ({p.rules.zone})</p>
               <Copy value={p.url} label="Link" />
               {target === p.id && <ErrorText error={remove.error} />}
               <div className="actions">
@@ -85,22 +96,22 @@ function Pages() {
 }
 
 // Bookings lists what is booked from now on, by day, in the person's zone.
-function Bookings({ zone }: { zone: string }) {
+function Bookings({ zone, fallback }: DisplayZone) {
   const { data, error, reload } = useData(() => aapi.bookings())
-  useUsable(data !== null || !!error)
+  useUsable((!!data && (!data.length || !!zone)) || !!error)
   const days = useMemo(() => {
-    const out: { day: string; items: Booking[] }[] = []
+    const out: { day: string; items: { booking: Booking; time: string }[] }[] = []
+    if (!zone) return out
     for (const b of data ?? []) {
-      const day = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', timeZone: zone }).format(new Date(b.start))
+      const day = bookingDay(b.start, zone)
       if (out.length === 0 || out[out.length - 1].day !== day) out.push({ day, items: [] })
-      out[out.length - 1].items.push(b)
+      out[out.length - 1].items.push({ booking: b, time: timeSpan(b.start, b.end, zone, false) })
     }
     return out
   }, [data, zone])
-  const clock = (iso: string) => new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', timeZone: zone }).format(new Date(iso))
   const [target, setTarget] = useState(0)
   const cancel = useAction(async (b: Booking) => {
-    if (!(await ask(`Cancel ${b.name}'s booking?`, 'Cancel booking'))) return
+    if (!zone || !(await ask(`Cancel ${b.name}'s booking for ${timeSpan(b.start, b.end, zone)} (${zone})?`, 'Cancel booking'))) return
     setTarget(b.id)
     await aapi.cancelBooking(b.id)
     toast('Cancelled')
@@ -108,14 +119,15 @@ function Bookings({ zone }: { zone: string }) {
   })
   return (
     <Page title="Bookings">
-      {error ? <ErrorText error={error} /> : !data ? <Loading /> : days.length === 0 ? <Empty icon="people" text="No bookings" /> : days.map((d) => (
+      {zone && !!data?.length && <p className="muted">{zoneLabel(zone, fallback)}</p>}
+      {error ? <ErrorText error={error} /> : !data ? <Loading /> : !data.length ? <Empty icon="people" text="No bookings" /> : !zone ? <Loading /> : days.map((d) => (
         <section key={d.day} className="appt-day" aria-label={d.day}>
           <h2 className="section-title">{d.day}</h2>
           <ul className="appt-cards">
-            {d.items.map((b) => (
+            {d.items.map(({ booking: b, time }) => (
               <li key={b.id} className="card appt-booking" data-surface="card">
                 <div className="appt-card-head">
-                  <span className="appt-time">{clock(b.start)} – {clock(b.end)}</span>
+                  <span className="appt-time">{time}</span>
                   <span className="grow" />
                   <Button kind="ghost" disabled={cancel.busy} onClick={() => void cancel.run(b)}>Cancel</Button>
                 </div>

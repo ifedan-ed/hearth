@@ -6,7 +6,7 @@ import { navigate } from '../../lib/router'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { EditorBar } from '../../ui/editorbar'
 import { Icon } from '../../ui/icons'
-import { Button, IconButton } from '../../ui/ui'
+import { Button, ErrorText, IconButton, useAction } from '../../ui/ui'
 import { Dot, type Collection } from '../pim/collections'
 import { alarmChoices, alarmLabel, dueLabel, isDone, keyOf, momentTrigger, overdue, repeats, sectionsOf, zone, type Alarm, type Task, type TaskEdit } from './tapi'
 import '../../ui/shared.css'
@@ -69,20 +69,23 @@ export function TaskPanel({ task, lists, all, onEdit, onComplete, onDelete, onMo
   const rule = t.rrule ?? ''
   const known = repeats.some((r) => r.rule === rule)
 
+  // Keep the draft available on failure. A successful response must not
+  // clear the next title if it is already being typed.
+  const creating = useAction(onAddSub)
   const addSub = async (e: FormEvent) => {
     e.preventDefault()
     const s = sub.trim()
-    if (!s) return
-    setSub('')
-    await onAddSub(t, s)
+    if (!s || creating.busy) return
+    if (await creating.run(t, s)) setSub((value) => value === sub ? '' : value)
   }
 
   useEscape(onClose)
 
   return (
     <article className="tpanel" aria-label={`Task ${t.summary}`}>
-      <EditorBar lead={<IconButton icon="back" label="Close" onClick={onClose} />}>
-        {list && <span className="tpanel-list"><Dot color={list.color} />{list.name}</span>}
+      <EditorBar lead={<IconButton icon="back" label="Close" autoFocus onClick={onClose} />}>
+        {list && <span className="tpanel-list"><Dot color={list.color} /><span title={list.name}>{list.name}</span></span>}
+        {ro && <span className="muted treadonly">Read only</span>}
       </EditorBar>
       <div className="tpanel-title">
         <button className="tcheck" role="checkbox" aria-checked={done} aria-label={done ? 'Open it again' : 'Complete'} disabled={ro} onClick={() => onComplete(t, !done)}>
@@ -98,7 +101,7 @@ export function TaskPanel({ task, lists, all, onEdit, onComplete, onDelete, onMo
           {!ro && <button className="link-btn" onClick={() => save({ parent: parent.parent ?? '' })}>Move up a level</button>}</p>
       )}
 
-      <section className="tsubs" aria-label="Subtasks">
+      {(!ro || kids.length > 0) && <section className="tsubs" aria-label="Subtasks">
         {kids.map((k) => (
           <div key={keyOf(k)} className={`tsubrow${isDone(k) ? ' done' : ''}`}>
             <button className="tcheck" role="checkbox" aria-checked={isDone(k)} aria-label={isDone(k) ? `Open “${k.summary}” again` : `Complete “${k.summary}”`} disabled={ro}
@@ -109,28 +112,32 @@ export function TaskPanel({ task, lists, all, onEdit, onComplete, onDelete, onMo
         {!ro && (
           <form className="tsubadd" onSubmit={addSub}>
             <Icon name="plus" size={18} />
-            <input placeholder="Add a subtask" aria-label="Add a subtask" value={sub} onChange={(e) => setSub(e.target.value)} maxLength={1000} />
+            <input placeholder="Add a subtask" aria-label="Add a subtask" value={sub} onChange={(e) => { setSub(e.target.value); creating.setError(null) }} maxLength={1000} />
+            {sub.trim() && <Button kind="primary" type="submit" busy={creating.busy}>Add</Button>}
           </form>
         )}
-      </section>
+        <ErrorText error={creating.error} />
+      </section>}
 
       <div className="tfields">
-        <label className="tfield">
+        <div className="tfield" role="group" aria-label="Due">
           <span><Icon name="calendarDay" size={16} />Due</span>
           <span className="tdate">
             <input type="date" value={due.date} disabled={ro} onChange={(e) => save({ due: join(e.target.value, due.time) })} aria-label="Due date" />
-            <input type="time" value={due.time} disabled={ro || !due.date} onChange={(e) => save({ due: join(due.date, e.target.value) })} aria-label="Due time" />
-            {t.due && !ro && <IconButton icon="x" label="No due date" onClick={() => save({ due: '' })} />}
+            <span className="tdate-time">
+              <input type="time" value={due.time} disabled={ro || !due.date} onChange={(e) => save({ due: join(due.date, e.target.value) })} aria-label="Due time" />
+              {t.due && !ro && <IconButton icon="x" label="No due date" onClick={() => save({ due: '' })} />}
+            </span>
           </span>
-        </label>
+        </div>
         {t.due && <p className={`tdue-text${overdue(t) ? ' late' : ''}`}>{overdue(t) ? 'Overdue: ' : 'Due '}{dueLabel(t.due)}</p>}
-        <label className="tfield">
+        <div className="tfield" role="group" aria-label="Start">
           <span><Icon name="clock" size={16} />Start</span>
           <span className="tdate">
             <input type="date" value={start.date} disabled={ro} onChange={(e) => save({ start: join(e.target.value, start.time) })} aria-label="Start date" />
             {t.start && !ro && <IconButton icon="x" label="No start date" onClick={() => save({ start: '' })} />}
           </span>
-        </label>
+        </div>
         <label className="tfield">
           <span><Icon name="repeat" size={16} />Repeat</span>
           <select value={rule} disabled={ro || (!t.due && !t.start)} onChange={(e) => save({ rrule: e.target.value })} aria-label="Repeat">
@@ -187,7 +194,10 @@ export function TaskPanel({ task, lists, all, onEdit, onComplete, onDelete, onMo
         )}
         <label className="tfield">
           <span><Icon name="activity" size={16} />Status</span>
-          <select value={t.status} disabled={ro} onChange={(e) => save({ status: e.target.value as TaskEdit['status'] })} aria-label="Status">
+          <select value={t.status} disabled={ro} aria-label="Status" onChange={(e) => {
+            if (e.target.value === 'COMPLETED' && !done) onComplete(t, true)
+            else save({ status: e.target.value as TaskEdit['status'] })
+          }}>
             <option value="NEEDS-ACTION">Not started</option>
             <option value="IN-PROCESS">In progress</option>
             <option value="COMPLETED">Completed</option>

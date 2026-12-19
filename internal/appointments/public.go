@@ -130,16 +130,57 @@ func visitorOf(r *http.Request, fallback string) visitor {
 	return v
 }
 
-func (v visitor) clock(t time.Time) string {
-	if v.twelve {
-		return strings.Replace(strings.Replace(t.In(v.loc).Format("3:04 PM"), "AM", "am", 1), "PM", "pm", 1)
+// repeatedClock reports whether a second instant has the same local time,
+// including in places whose clocks change by half an hour.
+func repeatedClock(t time.Time) bool {
+	_, here := t.Zone()
+	for _, delta := range []time.Duration{-24 * time.Hour, 24 * time.Hour} {
+		_, other := t.Add(delta).Zone()
+		if here != other {
+			_, at := t.Add(time.Duration(here-other) * time.Second).Zone()
+			if at == other {
+				return true
+			}
+		}
 	}
-	return t.In(v.loc).Format("15:04")
+	return false
+}
+
+func (v visitor) clock(t time.Time, offset bool) string {
+	t = t.In(v.loc)
+	layout := "15:04"
+	if v.twelve {
+		layout = "3:04 pm"
+	}
+	if offset {
+		layout += " UTC-07:00"
+	}
+	return t.Format(layout)
+}
+
+// The booking page names the zone above the grid. A compact numeric
+// offset distinguishes repeated starts without crowding narrow buttons.
+func (v visitor) slot(t time.Time) string {
+	t = t.In(v.loc)
+	label := v.clock(t, false)
+	if repeatedClock(t) {
+		label += t.Format(" -07:00")
+	}
+	return label
 }
 
 // span is a meeting's time in words, in the visitor's zone.
 func (v visitor) span(start, end time.Time) string {
-	return start.In(v.loc).Format("Monday 2 January 2006") + ", " + v.clock(start) + " – " + v.clock(end)
+	start, end = start.In(v.loc), end.In(v.loc)
+	_, first := start.Zone()
+	_, last := end.Zone()
+	offset := first != last || repeatedClock(start) || repeatedClock(end)
+	const date = "Monday 2 January 2006, "
+	endDay := ""
+	if start.Year() != end.Year() || start.YearDay() != end.YearDay() {
+		endDay = end.Format(date)
+	}
+	return start.Format(date) + v.clock(start, offset) + " – " + endDay + v.clock(end, offset)
 }
 
 // when is span with the zone named, for a page about one meeting.
@@ -344,7 +385,7 @@ func (s *Service) serveBook(w http.ResponseWriter, r *http.Request) {
 			d.Days = append(d.Days, dayView{Label: label})
 		}
 		d.Days[len(d.Days)-1].Slots = append(d.Days[len(d.Days)-1].Slots,
-			link{URL: v.with(base+"/"+strconv.FormatInt(t.Unix(), 10), keep(nil)), Label: v.clock(t)})
+			link{URL: v.with(base+"/"+strconv.FormatInt(t.Unix(), 10), keep(nil)), Label: v.slot(lt)})
 	}
 	s.render(w, http.StatusOK, "book", d, v)
 }

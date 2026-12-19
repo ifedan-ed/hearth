@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { matches, birthdayText } from '../contacts/capi'
 import { repeatText } from './QuickAdd'
-import { alarmLabel, dayKey, groupRows, momentTrigger, priorityName, sectionsOf, dueLabel, overdue, priorityLevel, tree, type Task } from './tapi'
+import { alarmLabel, dayKey, groupRows, momentTrigger, priorityName, sectionsOf, dueLabel, overdue, priorityLevel, subtasksOf, tree, type Task } from './tapi'
 
 const t = (uid: string, extra: Partial<Task> = {}): Task => ({ list: 1, uri: uid + '.ics', etag: 'e', uid, summary: uid, status: 'NEEDS-ACTION', priority: 0, percent: 0, categories: [], ...extra })
 
 describe('task tree', () => {
+  it('finds all affected descendants across a completed parent, ignoring other lists and cycles', () => {
+    const parent = t('a', { parent: 'c' })
+    const all = [parent, t('b', { parent: 'a', status: 'COMPLETED' }), t('c', { parent: 'b' }), t('d', { parent: 'a', list: 2 })]
+    expect(subtasksOf(all, parent).map((child) => child.uid)).toEqual(['b', 'c'])
+  })
   it('nests subtasks under their parent, any depth, siblings sorted', () => {
     const rows = tree([t('c', { parent: 'a', order: 2 }), t('a', { order: 1 }), t('b', { parent: 'a', order: 1 }), t('d', { parent: 'b' }), t('z', { order: 5 })], 'manual', false)
     expect(rows.map((r) => `${r.task.uid}${r.depth}`)).toEqual(['a0', 'b1', 'd2', 'c1', 'z0'])

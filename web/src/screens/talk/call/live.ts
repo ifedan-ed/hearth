@@ -609,7 +609,7 @@ async function open(j: Joining, first: (() => Promise<Key>) | null, kept: Kept) 
     else redraw()
   })
   watchMedia(room, mine)
-  room.on(RoomEvent.AudioPlaybackStatusChanged, () => mine() && set({ muteAudio: !room.canPlaybackAudio }))
+  room.on(RoomEvent.AudioPlaybackStatusChanged, () => playbackChanged(room))
   room.on(RoomEvent.ParticipantEncryptionStatusChanged, (on: boolean, p?: Participant) => {
     if (mine() && (!p || p === room.localParticipant)) set({ encrypted: on })
   })
@@ -664,12 +664,10 @@ async function open(j: Joining, first: (() => Promise<Key>) | null, kept: Kept) 
   if (!mine()) return
   await room.connect(j.url, j.token)
   if (!mine()) return room.disconnect().catch(() => {})
-  // A browser may hold sound back until a press; this runs within the
-  // press that started or answered the call, and a call joined without
-  // one (after a reload) offers the press (muteAudio, hearSound).
-  await room.startAudio().catch(() => {})
+  // Playback can wait on another press. Start it now, but let the
+  // microphone and camera open and await their own permission prompts.
+  void hearSound()
   if (!mine()) return
-  set({ muteAudio: !room.canPlaybackAudio })
   const lp = room.localParticipant
   if (want.mic) await applyDevice(room, 'mic')
   if (!mine()) return
@@ -711,7 +709,7 @@ async function rejoin(was: Room) {
   const by = way
   rejoining = by
   lk = null
-  set({ reconnecting: true })
+  set({ reconnecting: true, muteAudio: false })
   const kept = await leaveRoom(was)
   const { screen, sound } = kept
   const until = Date.now() + REJOIN_FOR
@@ -765,6 +763,7 @@ async function rejoin(was: Room) {
 // again would need a press), everything else of the old room goes. It
 // gives what the next connection takes.
 async function leaveRoom(was: Room): Promise<Kept> {
+  clearPlayback()
   const screen = own.get(Track.Source.ScreenShare)
   const sound = own.get(Track.Source.ScreenShareAudio)
   // Detach only this room's devices before awaiting disconnect. Keep
@@ -791,7 +790,7 @@ export async function moveTo(j: Joining, part: number) {
   if (!was || !live || !by || live.phase !== 'in' || rejoining || live.call?.id !== j.call.id || j.call.endedAt) return
   if (j.call.keySeq > live.call.keySeq) receiveCall(j.call)
   lk = null
-  set({ part, reconnecting: true })
+  set({ part, reconnecting: true, muteAudio: false })
   const kept = await leaveRoom(was)
   if (way !== by) return
   try {
@@ -1094,11 +1093,35 @@ export function gridPage<T extends Parameters<typeof arrange>[1][number]>(tiles:
   return { shown: all.slice(at * size, (at + 1) * size), at, pages }
 }
 
-// hearSound is the press a browser wants before it plays the others'
-// sound (a call joined again after a reload).
+// Some browsers leave startAudio pending until a press. Offer the sound
+// button after a second, still accepting a later success. A new press,
+// a playback event or leaving retires the previous attempt.
+let playback: { timer: ReturnType<typeof setTimeout> } | undefined
+function clearPlayback() {
+  clearTimeout(playback?.timer)
+  playback = undefined
+}
+
+function playbackChanged(room: Room, muted = !room.canPlaybackAudio) {
+  if (lk !== room) return
+  clearPlayback()
+  if (live?.muteAudio !== muted) set({ muteAudio: muted })
+}
+
 export async function hearSound() {
-  await lk?.startAudio().catch(() => {})
-  if (lk) set({ muteAudio: !lk.canPlaybackAudio })
+  const room = lk
+  if (!room) return
+  clearPlayback()
+  const attempt = { timer: setTimeout(() => {
+    if (playback === attempt && lk === room) set({ muteAudio: true })
+  }, 1000) }
+  playback = attempt
+  let muted = true
+  try {
+    await room.startAudio()
+    muted = !room.canPlaybackAudio
+  } catch { /* a fresh press can try again */ }
+  if (playback === attempt) playbackChanged(room, muted)
 }
 
 export async function useDevice(kind: MediaDeviceKind, id: string) {
@@ -1142,6 +1165,7 @@ function end(note: string, tell = true): Promise<void> {
 async function finish(by: Way | null, note: string, tell: boolean) {
   clearTimeout(noAnswer)
   clearTimeout(alone)
+  clearPlayback()
   const room = lk
   lk = null
   keys = null
@@ -1159,7 +1183,7 @@ async function finish(by: Way | null, note: string, tell: boolean) {
   if (room && room.state !== ConnectionState.Disconnected) await room.disconnect().catch(() => {})
   if (!live) return
   if (note) {
-    set({ phase: 'over', note, reconnecting: false, stalled: false, waitingFor: undefined })
+    set({ phase: 'over', note, reconnecting: false, stalled: false, waitingFor: undefined, muteAudio: false })
     const was = live
     setTimeout(() => {
       if (live === was) close()

@@ -67,9 +67,21 @@ export GIPHY_API_KEY=e2e-giphy-standin
 # (web/e2e/talk-calls.spec.ts).
 if [ -n "${E2E_CALLS_PORT:-}" ]; then
   [ -x .work/bin/livekit-server ] || scripts/fetch-livekit.sh >/dev/null
+  # LiveKit keeps its SIP trunks and dispatch rules in Redis, including
+  # when the test supplies the caller itself. Use a separate database
+  # on this run's throwaway Valkey. resetdb checked the URL above.
+  calls_redis=$(node -e '
+    const url = new URL(process.env.TEST_VALKEY_URL)
+    const db = Number(url.pathname.slice(1)) === 1 ? 2 : 1
+    process.stdout.write(JSON.stringify({
+      address: url.hostname + ":" + (url.port || 6379), db,
+      username: decodeURIComponent(url.username), password: decodeURIComponent(url.password)
+    }))
+  ')
   cat > "$work/livekit.yaml" <<YAML
 port: $E2E_CALLS_PORT
 bind_addresses: ["127.0.0.1"]
+redis: $calls_redis
 rtc:
   tcp_port: $E2E_CALLS_TCP_PORT
   udp_port: $E2E_CALLS_UDP_PORT
@@ -94,7 +106,10 @@ logging:
 YAML
   .work/bin/livekit-server --config "$work/livekit.yaml" &
   livekit_pid=$!
-  until curl -fsS "http://127.0.0.1:$E2E_CALLS_PORT/" >/dev/null 2>&1; do sleep 0.1; done
+  until curl -fsS "http://127.0.0.1:$E2E_CALLS_PORT/" >/dev/null 2>&1; do
+    kill -0 "$livekit_pid" || { echo "e2e-server: LiveKit stopped during startup" >&2; exit 1; }
+    sleep 0.1
+  done
   export CALLS_LIVEKIT_URL=ws://127.0.0.1:$E2E_CALLS_PORT CALLS_LIVEKIT_API_URL=http://127.0.0.1:$E2E_CALLS_PORT
   export CALLS_LIVEKIT_KEY=e2e-calls CALLS_LIVEKIT_SECRET=$E2E_CALLS_SECRET
 fi

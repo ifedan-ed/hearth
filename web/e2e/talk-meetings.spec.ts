@@ -28,6 +28,84 @@ async function inCall(page: Page, title: string) {
   await expect(call.getByText(/could not|cannot join/i)).toHaveCount(0)
 }
 
+test('Calendar keeps the draft when a meeting needs a different repeat choice', async ({ page, baseURL }, info) => {
+  test.skip(!calls, 'E2E_CALLS=1 runs meetings with a real LiveKit')
+  const user = unique(info, 'series')
+  await makeUser(baseURL!, user)
+  const owner = await api(baseURL!, user, password)
+  await owner.call('PUT', '/me/timezone', { timeZone: 'Europe/Berlin' })
+  const cal = (await owner.call('GET', '/pim/collections?kind=calendar')).collections[0].id
+  const events = `/pim/calendars/${cal}/events`
+  const first = Date.now() + 7 * 86_400_000
+  const day = new Date(first).toISOString().slice(0, 10)
+  const second = new Date(first + 86_400_000).toISOString().slice(0, 10)
+  const original = await owner.call('POST', events, {
+    title: 'Series planning', start: `${day}T10:00:00`, end: `${day}T11:00:00`, timeZone: 'Europe/Berlin', rrule: 'FREQ=DAILY;COUNT=4',
+  })
+  const path = events + '/' + encodeURIComponent(original.uri)
+  const policy = watchPolicy(page)
+  await signIn(page, user, password)
+  await signedIn(page)
+  const editor = page.getByRole('dialog', { name: 'Edit event' })
+  const alert = editor.getByRole('alert')
+  const open = async () => {
+    await page.goto('/calendar/day/' + second)
+    await page.getByRole('button', { name: /^Series planning,/ }).click()
+    await expect(editor.getByLabel('Starts')).toHaveValue(second)
+  }
+  const save = async (choice: string) => {
+    await editor.getByRole('button', { name: 'Save', exact: true }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'Change a repeating event' })
+    const sent = page.waitForResponse((r) => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/api/v1' + path)
+    await dialog.getByRole('button', { name: choice, exact: true }).click()
+    return sent
+  }
+
+  // An individual exception cannot own a room. Keep the request to
+  // create one so the organiser can apply it to the whole series.
+  await open()
+  const add = editor.getByRole('switch', { name: 'Add Talk meeting' })
+  await add.click()
+  const refused = await save('This event')
+  expect(refused.status()).toBe(422)
+  expect((await refused.json()).code).toBe('meeting_occurrence')
+  await expect(alert).toContainText('All events')
+  await expect(alert).toBeInViewport()
+  await expect(add).toHaveAttribute('aria-checked', 'true')
+  expect((await owner.call('GET', path)).etag).toBe(original.etag)
+  expect((await save('All events')).status()).toBe(200)
+  await expect(editor).toBeHidden()
+  const linked = await owner.call('GET', path)
+  expect(linked.talkMeeting).toBeTruthy()
+  expect(linked.start).toBe(original.start)
+
+  // Keep the first half's room and split the later dates without it.
+  await open()
+  await editor.getByLabel('Title').fill('Revised planning')
+  const split = await save('This and following')
+  expect(split.status()).toBe(422)
+  expect((await split.json()).code).toBe('meeting_series_split')
+  await expect(alert).toContainText('turn off “Keep meeting link”')
+  await expect(alert).toBeInViewport()
+  await expect(editor.getByLabel('Title')).toHaveValue('Revised planning')
+  await expect(editor.getByRole('link', { name: 'Join' })).toHaveAttribute('href', '/meet/' + linked.talkMeeting)
+  expect((await owner.call('GET', path)).etag).toBe(linked.etag)
+  await editor.getByRole('switch', { name: 'Keep meeting link' }).click()
+  await expect(alert).toHaveCount(0)
+  const retry = await save('This and following')
+  expect(retry.status()).toBe(200)
+  await expect(editor).toBeHidden()
+  const next = await retry.json()
+  expect(next.uid).not.toBe(original.uid)
+  const tail = await owner.call('GET', events + '/' + encodeURIComponent(next.uri))
+  expect(tail).toMatchObject({ title: 'Revised planning', rrule: 'FREQ=DAILY;COUNT=3' })
+  expect(tail.talkMeeting).toBeUndefined()
+  expect(tail.url).toBeUndefined()
+  expect(await owner.call('GET', path)).toMatchObject({ title: original.title, talkMeeting: linked.talkMeeting })
+  await owner.dispose()
+  expect(policy).toEqual([])
+})
+
 test('a late meeting ticket is left on Cancel or pagehide and kept by a fresh Join', async ({ page, baseURL, browserName }, info) => {
   test.skip(!calls, 'E2E_CALLS=1 runs meetings with a real LiveKit')
   test.setTimeout(90_000)
@@ -45,6 +123,36 @@ test('a late meeting ticket is left on Cancel or pagehide and kept by a fresh Jo
   const current = async () => (await a.call('GET', base)).call?.id
   const policy = watchPolicy(page)
   if (browserName === 'chromium') await page.context().grantPermissions(['microphone'])
+  // A ticket reaching the dialog is separate from connecting, enabling
+  // playback, opening the microphone and publishing. Observe the actual
+  // promises through the call's diagnostic handle, without an extra
+  // browser gesture during Join. Record no arguments, media or credentials.
+  await page.addInitScript(() => {
+    const steps: Record<string, string> = {}
+    const observe = (target: object, key: string) => {
+      const method = Reflect.get(target, key)
+      if (typeof method !== 'function') return
+      Reflect.set(target, key, new Proxy(method, {
+        apply(fn, receiver, args) {
+          steps[key] = 'pending'
+          const result = Reflect.apply(fn, receiver, args) as Promise<unknown>
+          result.then(() => { steps[key] = 'done' }, () => { steps[key] = 'failed' })
+          return result
+        },
+      }))
+    }
+    Object.defineProperty(window, 'hearthCall', {
+      configurable: true,
+      set(room: { localParticipant: object }) {
+        Object.defineProperty(window, 'hearthCall', { configurable: true, writable: true, value: room })
+        observe(room, 'connect')
+        observe(room, 'startAudio')
+        observe(room.localParticipant, 'createTracks')
+        observe(room.localParticipant, 'publishTrack')
+      },
+    })
+    Object.defineProperty(window, '__meetingSteps', { value: steps })
+  })
   await page.goto(`/meet/${ev.talkMeeting}`)
   await page.getByLabel('Your name').fill('Gail Guest')
   await page.getByRole('button', { name: 'Continue' }).click()
@@ -63,7 +171,7 @@ test('a late meeting ticket is left on Cancel or pagehide and kept by a fresh Jo
   // first request behind the test's back.
   type Gate = { accept: (id: number) => void; ready: Promise<void> }
   const gates: Gate[] = []
-  await page.route(`**${base}/call`, async (route) => {
+  const intercept = (target: Page) => target.route(`**${base}/call`, async (route) => {
     const gate = gates.shift()
     if (!gate) return route.continue()
     const response = await route.fetch()
@@ -72,13 +180,14 @@ test('a late meeting ticket is left on Cancel or pagehide and kept by a fresh Jo
     await gate.ready
     await route.fulfill({ response })
   })
-  const hold = async () => {
+  await intercept(page)
+  const hold = async (target = page) => {
     let accept!: (id: number) => void
     const accepted = new Promise<number>((resolve) => { accept = resolve })
     let send!: () => void
     const ready = new Promise<void>((resolve) => { send = resolve })
     gates.push({ accept, ready })
-    await join.click()
+    await target.getByRole('button', { name: 'Join with audio only' }).click()
     const id = await accepted
     expect(await current()).toBe(id)
     return { id, send }
@@ -112,13 +221,50 @@ test('a late meeting ticket is left on Cancel or pagehide and kept by a fresh Jo
   old.send()
   await (await delivered).finished()
   fresh.send()
-  await inCall(page, title)
+  try {
+    await inCall(page, title)
+    await expect(call.getByRole('button', { name: 'Raise hand' })).toBeEnabled()
+  } catch (error) {
+    const progress = await page.evaluate(() => {
+      const room = Reflect.get(window, 'hearthCall')
+      return {
+        steps: Reflect.get(window, '__meetingSteps'), visibility: document.visibilityState,
+        connection: room?.state, playback: room?.canPlaybackAudio, publications: room?.localParticipant.trackPublications.size,
+      }
+    }).catch(() => null)
+    console.log('Delayed meeting join', progress)
+    throw error
+  }
   expect(leaves).toHaveLength(2)
   expect(await current()).toBe(fresh.id)
   await call.getByRole('button', { name: 'Leave' }).click()
   await expect(call).toBeHidden()
   expect(leaves).toHaveLength(3)
   expect(await current()).toBeUndefined()
+
+  // A second tab shares the guest session. Cancelling the first while
+  // both replies are outstanding leaves the second tab's place intact.
+  const other = await page.context().newPage()
+  const otherPolicy = watchPolicy(other)
+  await intercept(other)
+  await other.goto(`/meet/${ev.talkMeeting}`)
+  await expect(other.getByText('Joining as Gail Guest')).toBeVisible()
+  const firstTab = await hold()
+  const secondTab = await hold(other)
+  expect(secondTab.id).toBe(firstTab.id)
+  const cancelTab = async (target: Page, ticket: typeof firstTab) => {
+    await target.getByRole('button', { name: 'Cancel' }).click()
+    const left = target.waitForResponse(`**${base}/calls/${ticket.id}/leave`)
+    ticket.send()
+    expect((await left).ok()).toBe(true)
+    await expect(target.getByRole('dialog', { name: `Call: ${title}` })).toHaveCount(0)
+  }
+  await cancelTab(page, firstTab)
+  expect(await current()).toBe(secondTab.id)
+  await cancelTab(other, secondTab)
+  expect(await current()).toBeUndefined()
+  await other.close()
+  expect(otherPolicy).toEqual([])
   await a.dispose()
   expect(policy).toEqual([])
 })

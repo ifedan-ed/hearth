@@ -201,6 +201,13 @@ test('the picture viewer', async ({ page, baseURL }, info) => {
   await cam.getByRole('button', { name: 'Details' }).click()
   await expect(cam).toHaveCount(0)
   const side = page.getByRole('complementary', { name: 'Details' })
+  const reopen = side.getByRole('button', { name: 'Open', exact: true })
+  await reopen.click()
+  await expect(cam.locator('.pic-stage')).toHaveAttribute('data-ready', 'true')
+  if (isPhone(info)) await page.goBack()
+  else await page.keyboard.press('Escape')
+  await expect(cam).toHaveCount(0)
+  await expect(reopen).toBeFocused()
   await section(side, 'Picture')
   await expect(side.getByText('64 × 48')).toBeVisible()
   await expect(side.getByText('Hearth Test Camera')).toBeVisible()
@@ -234,6 +241,11 @@ test('the picture editor', async ({ page, baseURL }, info) => {
   // Crop: a square, turned right, straightened a little.
   await ed.getByRole('radio', { name: 'Square' }).click()
   await ed.getByRole('button', { name: 'Turn right' }).click()
+  if (phone) {
+    await page.goBack()
+    await page.getByRole('dialog', { name: 'Discard changes' }).getByRole('button', { name: 'Cancel' }).click()
+    await expect(ed).toBeVisible()
+  }
   await ed.getByRole('radio', { name: 'Square' }).click()
   await ed.getByRole('slider', { name: 'Straighten', exact: true }).fill('4')
   await ed.getByRole('button', { name: 'Flip horizontally' }).click()
@@ -585,6 +597,11 @@ test('SVG: safe, with a code view', async ({ page, baseURL }, info) => {
   // Edit the code: the preview follows; Save makes a version.
   const text = code.getByLabel('SVG code')
   await text.fill((await text.inputValue()).replace('#2e7d32', '#1565c0'))
+  if (isPhone(info)) {
+    await page.goBack()
+    await page.getByRole('dialog', { name: 'Discard changes' }).getByRole('button', { name: 'Cancel' }).click()
+    await expect(text).toHaveValue(/#1565c0/)
+  }
   await code.getByRole('button', { name: 'Save' }).click()
   await expect(code).toHaveCount(0)
   const vers = await (await page.request.get('/api/v1/files/versions?path=/logo.svg')).json()
