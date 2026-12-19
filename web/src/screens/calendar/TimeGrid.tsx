@@ -172,9 +172,14 @@ export function TimeGrid({ ctx, first, count, events, phone }: { ctx: Ctx; first
       let a = d.min0, b = d.moved ? d.minutes : d.min0 + 60
       if (b < a) [a, b] = [b, a]
       if (b - a < 15) b = a + 30
-      const base = dayStart(day, ctx.tz)
-      const at = (m: number) => instantOf({ ...parseDay(day), h: Math.floor(m / 60), mi: m % 60, s: 0 }, ctx.tz) || base
-      if (!d.touch || !d.moved) ctx.create({ kind: 'new', start: at(Math.min(a, 1425)), end: at(Math.min(b, 1440)), allDay: false })
+      if (d.touch && d.moved) return
+      a = Math.min(a, 1425)
+      b = Math.min(b, 1440)
+      const at = (m: number) => instantOf({ ...parseDay(day), h: Math.floor(m / 60), mi: m % 60, s: 0 }, ctx.tz)
+      const start = at(a), end = b === 1440 ? starts[d.day0 + 1] : at(b)
+      // The clock jumps over the selected start. When both readings
+      // collapse, retain the length the person selected on the grid.
+      ctx.create({ kind: 'new', start, end: end > start ? end : start + (b - a) * 60_000, allDay: false })
       return
     }
     if (!d.occ) return

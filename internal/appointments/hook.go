@@ -20,7 +20,9 @@ import (
 // Changed is the pim Hook. Only events whose UID Appointments made are
 // looked at, so other changes cost one prefix test.
 func (s *Service) Changed(ctx context.Context, c pim.Change) {
-	if c.Collection.Kind != pim.KindCalendar {
+	// A booking move already updated its own row. A delayed hook could
+	// otherwise overwrite a second reservation waiting to update PIM.
+	if c.Collection.Kind != pim.KindCalendar || c.BookingMove || (c.Origin == "move" && c.New == nil) {
 		return
 	}
 	obj := c.New
@@ -46,7 +48,6 @@ func (s *Service) Changed(ctx context.Context, c pim.Change) {
 	if !matches(r) {
 		return
 	}
-	transfer := c.New == nil && c.Origin == "move"
 	cancelled := c.New == nil || eventCancelled(obj.Data)
 	var start, end time.Time
 	if !cancelled {
@@ -58,19 +59,20 @@ func (s *Service) Changed(ctx context.Context, c pim.Change) {
 		if start.Equal(r.StartsAt) && end.Equal(r.EndsAt) {
 			return
 		}
+		// Editing a title or a guest list does not choose a slot. The
+		// booker may have moved it since this calendar write committed.
+		if c.Old != nil && c.Old.ID == obj.ID {
+			prior, ok := pim.FirstOccurrence([]byte(c.Old.Data), c.Collection.Zone(time.UTC))
+			if ok && start.Equal(prior.Start) && end.Equal(prior.End) {
+				return
+			}
+		}
 	}
 
 	var moved store.ApptBooking
 	err = s.tx(ctx, func(q *store.Queries) error {
 		if err := q.ApptLockOwner(ctx, r.OwnerID); err != nil {
 			return err
-		}
-		if transfer {
-			// PIM commits the move before emitting the two halves. Follow the
-			// stable object ID, even if the destination has a different URI.
-			return q.ApptRelocateBooking(ctx, store.ApptRelocateBookingParams{
-				BookingID: r.ID, ObjectID: obj.ID, CalendarID: r.CalendarID, EventUri: r.EventUri,
-			})
 		}
 		current, err := q.ApptBookingByID(ctx, r.ID)
 		if err != nil || !matches(current) {

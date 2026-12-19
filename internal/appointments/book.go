@@ -309,10 +309,17 @@ func (s *Service) Book(ctx context.Context, slug string, in BookInput) (Booking,
 	// prevent the event and confirmation from being delivered.
 	ctx, finish := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer finish()
-	if _, _, err := s.pim.PutObject(ctx, o.owner, coll, row.EventUri, s.ownerCopy(ctx, o, row, 0).encode(s.now()),
-		pim.Put{IfNoneMatch: true, Origin: sched.OriginDelivered}); err != nil {
+	if _, _, err := s.pim.PutObjectWith(ctx, o.owner, coll, row.EventUri, s.ownerCopy(ctx, o, row, 0).encode(s.now()),
+		pim.Put{IfNoneMatch: true, Origin: sched.OriginDelivered, IssuedMeeting: row.Meeting, BookingMove: true}, func(q *store.Queries, uid string) error {
+			return currentBooking(ctx, q, row, uid)
+		}); err != nil {
 		s.undoUnwrittenBooking(ctx, row)
 		return Booking{}, "", fmt.Errorf("writing the booking's event: %w", err)
+	}
+	// Calendar hooks run after the insert commits. The owner may have
+	// cancelled in that interval, so do not confirm a stale reservation.
+	if err := currentBooking(ctx, s.q, row, row.EventUid); err != nil {
+		return Booking{}, "", err
 	}
 	b := bookingOf(row)
 	s.mailBooker(ctx, o, row, token, mailBooked, 0)
@@ -330,6 +337,14 @@ func (s *Service) undoUnwrittenBooking(ctx context.Context, b store.ApptBooking)
 	var dropped int64
 	err := s.tx(ctx, func(q *store.Queries) error {
 		if err := q.ApptLockOwner(ctx, b.OwnerID); err != nil {
+			return err
+		}
+		// A later move may still be preparing its own event. Absence of
+		// the original event alone cannot release that reservation.
+		if err := currentBooking(ctx, q, b, b.EventUid); err != nil {
+			if errors.Is(err, ErrBookingChanged) {
+				return nil
+			}
 			return err
 		}
 		var err error
@@ -489,6 +504,10 @@ func (s *Service) pageSlugOf(ctx context.Context, b Booking) string {
 	return p.Slug
 }
 
+type conferenceMover interface {
+	RescheduleConferenceIn(ctx context.Context, q *store.Queries, b store.ApptBooking, start, end time.Time) error
+}
+
 // Reschedule moves a booking to another free time on its page, keeping
 // its length. The event moves in the owner's calendar and the booker
 // gets the change.
@@ -497,6 +516,10 @@ func (s *Service) Reschedule(ctx context.Context, token string, start time.Time)
 	if err != nil {
 		return Booking{}, notFound(err)
 	}
+	return s.rescheduleBooking(ctx, token, r, start)
+}
+
+func (s *Service) rescheduleBooking(ctx context.Context, token string, r store.ApptBooking, start time.Time) (Booking, error) {
 	if r.Status != "booked" || r.PageID == nil {
 		return Booking{}, ErrUnavailable
 	}
@@ -529,9 +552,9 @@ func (s *Service) Reschedule(ctx context.Context, token string, start time.Time)
 		if err != nil {
 			return err
 		}
-		if current.Status != "booked" || current.PageID == nil || current.CalendarID == nil ||
+		if current.Status != "booked" || current.PageID == nil || *current.PageID != *r.PageID || current.CalendarID == nil ||
 			!current.StartsAt.Equal(r.StartsAt) || !current.EndsAt.Equal(r.EndsAt) {
-			return ErrUnavailable
+			return ErrBookingChanged
 		}
 		w, err := s.window(ctx, q, o, length, start, start.Add(time.Second), &current)
 		if err != nil {
@@ -544,40 +567,80 @@ func (s *Service) Reschedule(ctx context.Context, token string, start time.Time)
 		if errors.Is(err, errNoRows) {
 			return ErrUnavailable
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		// The same transaction retires the old room even when a later
+		// calendar write is rejected. Keep booking before room in lock order.
+		if current.PlugnmeetConnectionID != nil {
+			if c, ok := s.meetings.(conferenceMover); ok {
+				if err := c.RescheduleConferenceIn(ctx, q, current, moved.StartsAt, moved.EndsAt); err != nil {
+					return ErrMeetingUnavailable
+				}
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return Booking{}, err
 	}
 	ctx, finish := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer finish()
-	seq := s.moveEvent(ctx, o, moved)
+	seq, writeErr := s.moveEvent(ctx, o, moved)
+	if errors.Is(writeErr, ErrBookingChanged) {
+		return Booking{}, ErrBookingChanged
+	}
+	if writeErr != nil {
+		s.log.WarnContext(ctx, "moved booking's event not saved", "booking", moved.ID, "err", writeErr)
+		s.queueMoveRepair(ctx, r, moved)
+	}
+	// A later move or cancellation may have committed while calendar
+	// hooks ran. Only the current time gets a confirmation and reminder.
+	if err := currentBooking(ctx, s.q, moved, moved.EventUid); err != nil {
+		return Booking{}, err
+	}
 	s.mailBooker(ctx, o, moved, token, mailMoved, seq)
 	s.planReminder(ctx, o.rules, moved)
 	s.notify(ctx, o.owner.ID, fmt.Sprintf("%s moved %s to %s", moved.Name, moved.Title, whenText(moved.StartsAt, moved.EndsAt, o.owner.Zone)), linkBookings)
 	return bookingOf(moved), nil
 }
 
+// currentBooking runs inside the PIM transaction after the calendar
+// guards. Lock only the matching reservation until the object commits.
+// The same indexed check after commit precedes outgoing notifications.
+func currentBooking(ctx context.Context, q *store.Queries, b store.ApptBooking, uid string) error {
+	if b.EventUid != uid || b.CalendarID == nil {
+		return ErrBookingChanged
+	}
+	_, err := q.ApptCurrentMove(ctx, store.ApptCurrentMoveParams{
+		ID: b.ID, OwnerID: b.OwnerID, StartsAt: b.StartsAt, EndsAt: b.EndsAt,
+		EventUid: uid, EventUri: b.EventUri, CalendarID: b.CalendarID,
+	})
+	if errors.Is(err, errNoRows) {
+		return ErrBookingChanged
+	}
+	return err
+}
+
 // moveEvent sets the event's new times in the owner's calendar, keeping
 // whatever else the owner changed in it, and returns its new SEQUENCE.
-// An event that is gone is written again.
-func (s *Service) moveEvent(ctx context.Context, o offer, b store.ApptBooking) int {
+// An event that is gone is written again only for a current reservation.
+func (s *Service) moveEvent(ctx context.Context, o offer, b store.ApptBooking) (int, error) {
 	coll, obj, cal, err := s.eventOf(ctx, o.owner, b)
 	if err != nil {
 		if coll.ID != 0 && errors.Is(err, pim.ErrNotFound) {
-			// A cancellation may already have removed the event.
-			if current, readErr := s.q.ApptBookingByID(ctx, b.ID); readErr == nil &&
-				current.Status == "booked" && current.StartsAt.Equal(b.StartsAt) &&
-				current.CalendarID != nil && *current.CalendarID == coll.ID && current.EventUri == b.EventUri {
-				_, _, err = s.pim.PutObject(ctx, o.owner, coll, b.EventUri, s.ownerCopy(ctx, o, b, 1).encode(s.now()), pim.Put{IfNoneMatch: true, Origin: sched.OriginDelivered})
-			}
+			claim := func(q *store.Queries, uid string) error { return currentBooking(ctx, q, b, uid) }
+			_, _, err = s.pim.PutObjectWith(ctx, o.owner, coll, b.EventUri, s.ownerCopy(ctx, o, b, 1).encode(s.now()),
+				pim.Put{IfNoneMatch: true, Origin: sched.OriginDelivered, IssuedMeeting: b.Meeting, BookingMove: true}, claim)
 		}
-		if err != nil {
-			s.log.WarnContext(ctx, "moved booking's event not written", "booking", b.ID, "err", err)
-		}
-		return 1
+		return 1, err
 	}
-	parts := s.ownerCopy(ctx, o, b, 0)
+	return s.updateMovedEvent(ctx, o.owner, b, coll, obj, cal, s.ownerCopy(ctx, o, b, 0))
+}
+
+// updateMovedEvent changes only the dates and sequence on the existing
+// copy. Both the reservation and the event version must still match.
+func (s *Service) updateMovedEvent(ctx context.Context, owner pim.User, b store.ApptBooking, coll pim.Collection, obj pim.Object, cal *ical.Calendar, parts eventParts) (int, error) {
 	fresh := parts.calendar(s.now())
 	seq := 1
 	for _, c := range cal.Children {
@@ -602,7 +665,7 @@ func (s *Service) moveEvent(ctx context.Context, o offer, b store.ApptBooking) i
 	hasZone := false
 	for _, c := range cal.Children {
 		if c.Name == ical.CompTimezone {
-			if p := c.Props.Get(ical.PropTimezoneID); p != nil && p.Value == o.rules.Zone {
+			if p := c.Props.Get(ical.PropTimezoneID); p != nil && p.Value == parts.Zone {
 				hasZone = true
 			}
 		}
@@ -616,12 +679,10 @@ func (s *Service) moveEvent(ctx context.Context, o offer, b store.ApptBooking) i
 	}
 	data, err := pim.EncodeICS(cal)
 	if err == nil {
-		_, _, err = s.pim.PutObject(ctx, o.owner, coll, obj.URI, data, pim.Put{IfMatch: obj.ETag, Origin: sched.OriginDelivered})
+		claim := func(q *store.Queries, uid string) error { return currentBooking(ctx, q, b, uid) }
+		_, _, err = s.pim.PutObjectWith(ctx, owner, coll, obj.URI, data, pim.Put{IfMatch: obj.ETag, Origin: sched.OriginDelivered, BookingMove: true}, claim)
 	}
-	if err != nil {
-		s.log.WarnContext(ctx, "moved booking's event not saved", "booking", b.ID, "err", err)
-	}
-	return seq
+	return seq, err
 }
 
 // eventOf finds a booking's event: its calendar (when it is still

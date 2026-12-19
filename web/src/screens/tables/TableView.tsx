@@ -228,6 +228,7 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
   // ----------------------------------------------------------- menus --
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; actions: MenuAction[] } | null>(null)
   const [dialog, setDialog] = useState<'' | 'column' | 'filter' | 'sort' | 'view' | 'share' | 'settings' | 'import'>('')
+  const closeDialog = useCallback(() => setDialog(''), [])
   const [editing, setEditing] = useState<Column | undefined>()
 
   const setColumns = (keys: string[]) => setDraft((d) => ({ ...d, columns: keys }))
@@ -387,24 +388,24 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
       )}
       {dialog === 'import' && (
         <Suspense fallback={null}>
-          <TableImport open onClose={() => setDialog('')} table={{ id, columns }} onDone={store.reload} />
+          <TableImport open onClose={closeDialog} table={{ id, columns }} onDone={store.reload} />
         </Suspense>
       )}
-      <ColumnDialog open={dialog === 'column'} onClose={() => setDialog('')} at={{ path: `/tables/${id}`, self: id }} column={editing}
+      <ColumnDialog open={dialog === 'column'} onClose={closeDialog} at={{ path: `/tables/${id}`, self: id }} column={editing}
         lists={lookupLists ?? []} onSaved={() => store.reload()} />
       {dialog === 'filter' && (
-        <FilterDialog where={where} columns={columns} onClose={() => setDialog('')} onApply={(w) => setDraft((d) => ({ ...d, where: w }))} />
+        <FilterDialog where={where} columns={columns} onClose={closeDialog} onApply={(w) => setDraft((d) => ({ ...d, where: w }))} />
       )}
       {dialog === 'sort' && (
-        <SortDialog sort={sort} columns={columns} onClose={() => setDialog('')} onApply={(s) => setDraft((d) => ({ ...d, sort: s }))} />
+        <SortDialog sort={sort} columns={columns} onClose={closeDialog} onApply={(s) => setDraft((d) => ({ ...d, sort: s }))} />
       )}
       {dialog === 'view' && (
-        <NewView full={full} onClose={() => setDialog('')} onSave={(title, personal) => { setDialog(''); void saveView.run({ title, personal }) }} />
+        <NewView full={full} onClose={closeDialog} onSave={(title, personal) => { setDialog(''); void saveView.run({ title, personal }) }} />
       )}
       {dialog === 'settings' && (
-        <ShowColumns columns={columns} shown={shownKeys} onClose={() => setDialog('')} onApply={setColumns} />
+        <ShowColumns columns={columns} shown={shownKeys} onClose={closeDialog} onApply={setColumns} />
       )}
-      <PermissionsDialog open={dialog === 'share'} onClose={() => setDialog('')} title={page.table.title}
+      <PermissionsDialog open={dialog === 'share'} onClose={closeDialog} title={page.table.title}
         load={async () => ({ inherits: false, grants: await tapi.grants(id) })}
         save={async (_inherits, grants) => ({ inherits: false, grants: await tapi.setGrants(id, grants) })} />
     </div>

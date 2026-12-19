@@ -199,7 +199,10 @@ func (s *Server) registerEvents() {
 			if err != nil {
 				return nil, err
 			}
-			made, err := s.eventMeeting(ctx, u.ID, &in.Body, "")
+			if err := in.Body.ResolveNewEventTime(); err != nil {
+				return nil, err
+			}
+			made, err := s.eventMeeting(ctx, u, c, &in.Body, "")
 			if err != nil {
 				return nil, err
 			}
@@ -220,7 +223,7 @@ func (s *Server) registerEvents() {
 			if err != nil {
 				return nil, err
 			}
-			made, err := s.eventMeeting(ctx, u.ID, &in.Body.Event, old)
+			made, err := s.eventMeeting(ctx, u, c, &in.Body.Event, old)
 			if err != nil {
 				return nil, err
 			}

@@ -196,7 +196,15 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   useEffect(() => {
     if (viewing || !backToDetails.current) return
     backToDetails.current = false
-    openButton.current?.focus({ preventScroll: true })
+    // Discard changes can close in this same render. Its native dialog
+    // still makes the sidebar inert until the shell's close effect runs.
+    // Leave focus alone if the user has since opened a menu or moved on.
+    const button = openButton.current
+    if (!button) return
+    const frame = requestAnimationFrame(() => {
+      if (openButton.current === button && document.activeElement === document.body) button.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
   }, [viewing])
   // The details' section to open at: Sharing from a row's share button.
   const [detailsAt, setDetailsAt] = useState<string | undefined>(undefined)

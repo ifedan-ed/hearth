@@ -503,6 +503,42 @@ func (q *Queries) ApptCreateVote(ctx context.Context, arg ApptCreateVoteParams) 
 	return i, err
 }
 
+const apptCurrentMove = `-- name: ApptCurrentMove :one
+SELECT b.id FROM appt_bookings b
+WHERE b.id = $1 AND b.owner_id = $2 AND b.status = 'booked'
+  AND b.starts_at = $3 AND b.ends_at = $4 AND b.event_uid = $5
+  AND b.event_uri = $6 AND b.calendar_id = $7
+FOR SHARE OF b
+`
+
+type ApptCurrentMoveParams struct {
+	ID         int64
+	OwnerID    int64
+	StartsAt   time.Time
+	EndsAt     time.Time
+	EventUid   string
+	EventUri   string
+	CalendarID *int64
+}
+
+// The PIM writer already owns the calendar change lock. Take a shared
+// lock only on this reservation and verify the revision being written,
+// never a second owner's lock in reverse order.
+func (q *Queries) ApptCurrentMove(ctx context.Context, arg ApptCurrentMoveParams) (int64, error) {
+	row := q.db.QueryRow(ctx, apptCurrentMove,
+		arg.ID,
+		arg.OwnerID,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.EventUid,
+		arg.EventUri,
+		arg.CalendarID,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const apptDeletePage = `-- name: ApptDeletePage :execrows
 DELETE FROM appt_pages WHERE id = $1 AND owner_id = $2
 `
@@ -997,30 +1033,65 @@ func (q *Queries) ApptPolls(ctx context.Context, ownerID int64) ([]ApptPollsRow,
 	return items, nil
 }
 
-const apptRelocateBooking = `-- name: ApptRelocateBooking :exec
-UPDATE appt_bookings b SET calendar_id = o.collection_id, event_uri = o.uri
-FROM pim_objects o
-WHERE b.id = $1 AND o.id = $2 AND b.event_uid = o.uid AND b.status = 'booked'
-  AND b.calendar_id = $3 AND b.event_uri = $4
+const apptRelocateBooking = `-- name: ApptRelocateBooking :one
+UPDATE appt_bookings b SET calendar_id = $1::bigint, event_uri = $2::text
+WHERE b.event_uid = $3::text AND b.owner_id = $4 AND b.calendar_id = $5::bigint AND b.event_uri = $6::text
+  AND (b.status = 'booked' OR b.cancelled_at >= $7::timestamptz)
+RETURNING b.status, b.starts_at, b.ends_at
 `
 
 type ApptRelocateBookingParams struct {
-	BookingID  int64
-	ObjectID   int64
-	CalendarID *int64
-	EventUri   string
+	NewCalendar    int64
+	NewUri         string
+	Uid            string
+	OwnerID        int64
+	OldCalendar    int64
+	OldUri         string
+	SourceModified time.Time
 }
 
-// A MOVE keeps the object's ID even when both its address and its
-// calendar change. Only the original event's delete hook gets here.
-func (q *Queries) ApptRelocateBooking(ctx context.Context, arg ApptRelocateBookingParams) error {
-	_, err := q.db.Exec(ctx, apptRelocateBooking,
-		arg.BookingID,
-		arg.ObjectID,
-		arg.CalendarID,
-		arg.EventUri,
+type ApptRelocateBookingRow struct {
+	Status   string
+	StartsAt time.Time
+	EndsAt   time.Time
+}
+
+// A MOVE relocates the booking in the same transaction as the event.
+// The old calendar and URI distinguish the original from an imported
+// copy with the same UID. Check the returned slot before committing.
+func (q *Queries) ApptRelocateBooking(ctx context.Context, arg ApptRelocateBookingParams) (ApptRelocateBookingRow, error) {
+	row := q.db.QueryRow(ctx, apptRelocateBooking,
+		arg.NewCalendar,
+		arg.NewUri,
+		arg.Uid,
+		arg.OwnerID,
+		arg.OldCalendar,
+		arg.OldUri,
+		arg.SourceModified,
 	)
-	return err
+	var i ApptRelocateBookingRow
+	err := row.Scan(&i.Status, &i.StartsAt, &i.EndsAt)
+	return i, err
+}
+
+const apptRelocationOwner = `-- name: ApptRelocationOwner :one
+SELECT owner_id FROM appt_bookings
+WHERE event_uid = $1::text AND calendar_id = $2::bigint AND event_uri = $3::text
+`
+
+type ApptRelocationOwnerParams struct {
+	Uid         string
+	OldCalendar int64
+	OldUri      string
+}
+
+// Take the same owner lock as a public reschedule, before the calendar
+// locks. A guest copy has the same UID but a different address.
+func (q *Queries) ApptRelocationOwner(ctx context.Context, arg ApptRelocationOwnerParams) (int64, error) {
+	row := q.db.QueryRow(ctx, apptRelocationOwner, arg.Uid, arg.OldCalendar, arg.OldUri)
+	var owner_id int64
+	err := row.Scan(&owner_id)
+	return owner_id, err
 }
 
 const apptReservePage = `-- name: ApptReservePage :one

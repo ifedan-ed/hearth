@@ -2742,6 +2742,11 @@ type TalkMeeting struct {
 	PlugnmeetRoomID       *string
 }
 
+type TalkMeetingEvent struct {
+	MeetingID int64
+	ObjectID  int64
+}
+
 type TalkMeetingPin struct {
 	MeetingID int64
 	Pin       string

@@ -5,6 +5,7 @@
 // page working in a sandboxed frame (PageFrame, below; its own origin, no
 // network), with its source a press away and a file encrypted end to end
 // as its text only; anything else is offered as a download.
+import { focusViewerClose } from './viewerFocus'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Icon } from '../../ui/icons'
 import { Button, IconButton, Loading } from '../../ui/ui'
@@ -61,7 +62,7 @@ function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
   return (
     <div className="viewer" role="dialog" aria-modal="true" aria-label={item.name}>
       <div className="viewer-bar">
-        <IconButton icon="x" label="Close" autoFocus onClick={onClose} />
+        <IconButton icon="x" label="Close" ref={focusViewerClose} onClick={onClose} />
         <span className="vname">{item.name}</span>
         {kind === 'image' && <IconButton icon={zoom ? 'zoomOut' : 'zoomIn'} label={zoom ? 'Fit' : 'Actual size'} onClick={() => setZoom(!zoom)} />}
         {page && <IconButton icon={source ? 'eye' : 'code'} label={source ? 'Page' : 'Source'} onClick={() => setSource(!source)} />}

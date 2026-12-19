@@ -52,7 +52,18 @@ test('space pages, news and wiki', async ({ page, browser, baseURL }, info) => {
   await page.getByRole('dialog', { name: 'Add a block' }).getByRole('button', { name: 'Divider' }).click()
   await page.getByLabel('Width of block 2').selectOption('1')
   await shot(page, info, 'spaces-pages-03-editor')
+  const savedPath = new URL(page.url()).pathname
   await page.getByRole('button', { name: 'Save as draft' }).click()
+  await expect(page.getByText('Draft, not published')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Sailing plans' })).toBeVisible()
+  await expect(page).toHaveURL(savedPath)
+  // The block picker and settings have both been opened and closed
+  // several times. A single Back must return to the list after Save.
+  await page.goBack()
+  await expect(page).toHaveURL(`${base}/pages`)
+  await expect(page.getByRole('heading', { name: 'Pages', exact: true })).toBeVisible()
+  await page.goForward()
+  await expect(page).toHaveURL(savedPath)
   await expect(page.getByText('Draft, not published')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Sailing plans' })).toBeVisible()
   await page.getByRole('button', { name: 'Publish', exact: true }).click()

@@ -98,6 +98,7 @@ func MeetingOf(data string) (token string, cancelled bool) {
 func WithMeetingLink(e Event, token, link, dial string) Event {
 	external := e.TalkMeeting == MeetingPlugNmeetNew
 	e.TalkMeeting = token
+	e.issuedMeeting = &token
 	if e.URL == "" {
 		e.URL = link
 	}
@@ -127,6 +128,7 @@ func WithMeetingLink(e Event, token, link, dial string) Event {
 // line (dial, "" for none). What the person wrote around them stays.
 func WithoutMeetingLink(e Event, link, dial string) Event {
 	e.TalkMeeting = ""
+	e.issuedMeeting = nil
 	if e.URL == link {
 		e.URL = ""
 	}

@@ -167,6 +167,101 @@ test('Enter never invites an attendee from a previous query or a longer matching
   expect(policy).toEqual([])
 })
 
+test.describe('Auckland clock changes', () => {
+  test.use({ timezoneId: 'Pacific/Auckland' })
+
+  async function openDay(page: Page, baseURL: string, info: TestInfo, day: string) {
+    const user = unique(info, 'nzt')
+    await makeUser(baseURL, user, { email: `${user}@example.org` })
+    const owner = await api(baseURL, user, password)
+    await owner.call('PUT', '/me/timezone', { timeZone: 'Pacific/Auckland' })
+    await owner.dispose()
+    await signIn(page, user, password)
+    await signedIn(page)
+    await page.goto('/calendar/day/' + day)
+    const create = page.getByRole('main').getByRole('button', { name: 'New event' })
+    await expect(create).toBeEnabled()
+    return create
+  }
+
+  test('a repeated hour saves the first instant and a skipped hour advances the grid selection', async ({ page, baseURL }, info) => {
+    const policy = watchPolicy(page)
+    const create = await openDay(page, baseURL!, info, '2027-04-04')
+    await create.click()
+    const ed = page.getByRole('dialog', { name: 'New event' })
+    await ed.getByLabel('Title').fill('Clock review')
+    await ed.getByLabel('Start time').fill('02:30')
+    await ed.getByLabel('End time').fill('03:30')
+    const post = page.waitForResponse((r) => r.request().method() === 'POST' && /\/pim\/calendars\/\d+\/events$/.test(new URL(r.url()).pathname))
+    await ed.getByRole('button', { name: 'Save', exact: true }).click()
+    const saved = await post
+    expect(saved.status()).toBe(201)
+    expect(saved.request().postDataJSON()).toMatchObject({ timeZone: 'Pacific/Auckland', start: '2027-04-04T02:30:00', end: '2027-04-04T03:30:00' })
+    expect(await saved.json()).toMatchObject({ timeZone: 'UTC', start: '2027-04-03T13:30:00', end: '2027-04-03T15:30:00' })
+    await page.getByRole('button', { name: /^Clock review, 0?2:30 – 0?3:30/ }).press('Enter')
+    const reopened = page.getByRole('dialog', { name: 'Edit event' })
+    await expect(reopened.getByLabel('Starts')).toHaveValue('2027-04-03')
+    await expect(reopened.getByLabel('Start time')).toHaveValue('13:30')
+    await expect(reopened.getByLabel('End time')).toHaveValue('15:30')
+    await expect(reopened.getByRole('button', { name: /^UTC/ })).toBeVisible()
+
+    // Click inside the 01:30 half-hour. The suggested end of 02:30 is
+    // skipped in spring, so the editor must show 03:30, a real hour later.
+    await page.goto('/calendar/day/2027-09-26')
+    await expect(create).toBeEnabled()
+    const day = page.locator('.tg-col[data-day="2027-09-26"]')
+    await page.locator('.tg-body').evaluate((el) => { el.scrollTop = 0 })
+    const hour = await day.evaluate((el) => el.clientHeight / 24)
+    await day.click({ position: { x: 24, y: hour * 1.75 } })
+    await expect(ed.getByLabel('Starts')).toHaveValue('2027-09-26')
+    await expect(ed.getByLabel('Start time')).toHaveValue('01:30')
+    await expect(ed.getByLabel('End time')).toHaveValue('03:30')
+    expect(policy).toEqual([])
+  })
+
+  test('a missing grid hour keeps its duration and skipped typed times keep the draft', async ({ page, baseURL }, info) => {
+    const policy = watchPolicy(page)
+    await openDay(page, baseURL!, info, '2027-09-26')
+    const day = page.locator('.tg-col[data-day="2027-09-26"]')
+    await page.locator('.tg-body').evaluate((el) => { el.scrollTop = 0 })
+    const hour = await day.evaluate((el) => el.clientHeight / 24)
+    await day.click({ position: { x: 24, y: hour * 2.75 } })
+    const ed = page.getByRole('dialog', { name: 'New event' })
+    const start = ed.getByLabel('Start time'), end = ed.getByLabel('End time')
+    await expect(start).toHaveValue('03:30')
+    await expect(end).toHaveValue('04:30')
+
+    await ed.getByLabel('Title').fill('Spring planning')
+    const save = ed.getByRole('button', { name: 'Save', exact: true })
+    const alert = ed.getByRole('alert')
+    const writes: Request[] = []
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && /\/pim\/calendars\/\d+\/events$/.test(new URL(r.url()).pathname)) writes.push(r)
+    })
+    // Moving the start also moves the end by the selected wall length.
+    await start.fill('02:30')
+    await save.click()
+    await expect(alert).toContainText('The start time is skipped')
+    await expect(start).toHaveValue('02:30')
+    await expect(ed.getByLabel('Title')).toHaveValue('Spring planning')
+    await start.fill('01:30')
+    await expect(alert).toBeHidden()
+    await expect(end).toHaveValue('02:30')
+    await save.click()
+    await expect(alert).toContainText('The end time is skipped')
+    await expect(end).toHaveValue('02:30')
+    await expect(ed.getByLabel('Title')).toHaveValue('Spring planning')
+    expect(writes).toHaveLength(0)
+    await end.fill('03:30')
+    await expect(alert).toBeHidden()
+    await save.click()
+    await expect(ed).toBeHidden()
+    await expect(page.getByRole('button', { name: /^Spring planning, 0?1:30 – 0?3:30/ })).toBeVisible()
+    expect(writes).toHaveLength(1)
+    expect(policy).toEqual([])
+  })
+})
+
 test('busy times use the displayed wall hours on both daylight-saving transition days', async ({ page, baseURL }, info) => {
   const policy = watchPolicy(page)
   const user = unique(info, 'bty')

@@ -234,6 +234,44 @@ func TestProbePlugNmeet(t *testing.T) {
 		}
 		return err
 	})
+	// Exercise the real Calendar guard as well as a direct schedule. One
+	// indexed event belongs to a reservation among the 100,050 above.
+	// An unrelated ETag must not reach the room or its cleanup queue.
+	var calendar, object int64
+	if err := pool.QueryRow(ctx, `INSERT INTO pim_collections (owner_id, kind, uri, name, components)
+		VALUES ($1, 'calendar', 'meet-scale', 'Meetings', ARRAY['VEVENT']) RETURNING id`, owner).Scan(&calendar); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, pool, `INSERT INTO pim_objects (collection_id, uri, uid, etag, component, data, size, title)
+		SELECT $1, 'slot-' || g || '.ics', 'appt-probe-' || g, md5(g::text), 'VEVENT',
+			'BEGIN:VEVENT', 12, 'Reservation' FROM generate_series(1, 20000) g`, calendar)
+	var tag string
+	if err := pool.QueryRow(ctx, "SELECT id, etag FROM pim_objects WHERE collection_id=$1 AND uid='appt-probe-1'", calendar).Scan(&object, &tag); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, pool, `UPDATE appt_bookings SET event_uid='appt-probe-1', event_uri='slot-1.ics', calendar_id=$1,
+		meeting=$2, starts_at=$3, ends_at=$4 WHERE id=(SELECT id FROM appt_bookings
+		WHERE owner_id=$5 AND status='booked' ORDER BY id LIMIT 1)`, calendar, token, meeting.StartsAt, *meeting.EndsAt, owner)
+	exec(t, pool, "ANALYZE pim_objects, appt_bookings")
+	tables := append(slices.Clone(meetingTables), "pim_objects", "appt_bookings")
+	guard := store.TalkScheduleMeetingParams{Token: token, OwnerID: owner, StartsAt: meeting.StartsAt,
+		EndsAt: meeting.EndsAt, Title: "Calendar title", Invitees: meeting.Invitees, Grace: 3600,
+		ExpectedObjectID: &object, ExpectedCollectionID: calendar, ExpectedEtag: tag, BookingMove: true,
+		NextRoomID: strings.Repeat("e", 32)}
+	measureWrite(t, r, "TalkScheduleMeeting guarded booking", -1, tables, func(q *store.Queries) error {
+		changed, err := q.TalkScheduleMeeting(ctx, guard)
+		if err == nil && (changed.PlugnmeetRoomID == nil || *changed.PlugnmeetRoomID != guard.NextRoomID) {
+			t.Error("updated invitation did not rotate the room")
+		}
+		return err
+	})
+	guard.ExpectedEtag = "replaced"
+	measureWrite(t, r, "TalkScheduleMeeting stale calendar", -1, tables, func(q *store.Queries) error {
+		if _, err := q.TalkScheduleMeeting(ctx, guard); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatalf("stale calendar accepted: %v", err)
+		}
+		return nil
+	})
 	measureMeetingWrite(t, r, "TalkForgetMeetings with retirement", 25, func(q *store.Queries) error {
 		_, err := q.TalkForgetMeetings(ctx, 30)
 		return err

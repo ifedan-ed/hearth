@@ -157,20 +157,23 @@ func New(d Deps) *Service {
 
 // Job kinds.
 const (
-	kindMail     = "appointments.mail"
-	kindReminder = "appointments.reminder"
+	kindMail       = "appointments.mail"
+	kindReminder   = "appointments.reminder"
+	kindRepairMove = "appointments.repair_move"
 )
 
 // Register gives the scheduler this package's kinds.
 func (s *Service) Register() {
 	s.jobs.Register(jobs.Kind{Name: kindMail, Handler: s.sendQueued, MaxAttempts: 8})
 	s.jobs.Register(jobs.Kind{Name: kindReminder, Handler: s.remind, Timeout: time.Minute})
+	s.jobs.Register(jobs.Kind{Name: kindRepairMove, Handler: s.repairMove, Timeout: 30 * time.Second, MaxAttempts: 5})
 }
 
 // Errors the screens show.
 var (
 	ErrNotFound           = fault.New(404, "not_found", "Not found")
 	ErrSlotTaken          = fault.Conflict("slot_taken", "This time is no longer free")
+	ErrBookingChanged     = fault.Conflict("booking_changed", "This booking changed. Open your booking link to see its current details.")
 	ErrUnavailable        = fault.Conflict("unavailable", "This page takes no bookings now")
 	ErrMeetingUnavailable = fault.New(503, "meeting_unavailable", "The video meeting could not be arranged. Try again later.")
 	ErrClosed             = fault.Conflict("poll_closed", "This poll is closed")
@@ -207,14 +210,26 @@ func (s *Service) mailOn() bool { return s.mailer != nil && s.mailer.Enabled() }
 // mail server never holds up a booking, and is retried.
 type queuedMail struct {
 	Message mail.Message `json:"message"`
+	// Cancellations and jobs already in the queue before this field
+	// was added have no slot to check.
+	Booking *mailSlot `json:"booking,omitempty"`
+}
+
+// mailSlot identifies the reservation the letter describes. A calendar
+// edit can change the end alone or move the event to another calendar.
+type mailSlot struct {
+	ID       int64     `json:"id"`
+	Start    time.Time `json:"start"`
+	End      time.Time `json:"end"`
+	Reminder bool      `json:"reminder,omitempty"`
 }
 
 // queueMail sends a message by the scheduler, never to a placeholder.
-func (s *Service) queueMail(ctx context.Context, m mail.Message) {
-	if !s.mailOn() || mail.Placeholder(m.To) {
+func (s *Service) queueMail(ctx context.Context, q queuedMail) {
+	if !s.mailOn() || mail.Placeholder(q.Message.To) {
 		return
 	}
-	if _, err := s.jobs.Enqueue(ctx, kindMail, "", queuedMail{Message: m}, s.now()); err != nil {
+	if _, err := s.jobs.Enqueue(ctx, kindMail, "", q, s.now()); err != nil {
 		s.log.WarnContext(ctx, "appointment mail not queued", "err", err)
 	}
 }
@@ -226,6 +241,25 @@ func (s *Service) sendQueued(ctx context.Context, payload json.RawMessage) error
 	}
 	if !s.mailOn() {
 		return jobs.Permanent(mail.ErrOff)
+	}
+	if slot := q.Booking; slot != nil {
+		// Check on every attempt, including retries after a mail outage.
+		// Release the database connection before contacting the mailer.
+		b, err := s.q.ApptBookingByID(ctx, slot.ID)
+		if errors.Is(err, errNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if b.Status != "booked" || b.CalendarID == nil || b.Email != q.Message.To ||
+			!b.StartsAt.Equal(slot.Start) || !b.EndsAt.Equal(slot.End) {
+			return nil
+		}
+		now := s.now()
+		if !b.EndsAt.After(now) || slot.Reminder && !b.StartsAt.After(now) {
+			return nil
+		}
 	}
 	return s.mailer.Send(ctx, q.Message)
 }

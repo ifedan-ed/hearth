@@ -21,6 +21,15 @@ This page covers:
 
 ## Turning Talk on
 
+In the [quick start](quick-start.md#writing-the-compose-file), remove
+the comment marks from the two Talk settings in `x-hearth-environment`.
+In the [longer example](install.md#writing-the-compose-file), add them to
+`services.hearth.environment`. On Kubernetes put them in `config`.
+
+For meetings on a separate server you can leave the `calls` profile
+off and all four `CALLS_LIVEKIT_*` settings empty. If you already use
+LiveKit, keep the existing call settings.
+
 Talk is off until you set:
 
 ```yaml
@@ -181,17 +190,22 @@ profile `calls`, with a `livekit.yaml` beside it. They start only when
 the profile is named: `COMPOSE_PROFILES=calls` in `.env`, or
 `docker compose --profile calls up -d`.
 
+The downloaded file leaves TURN off. The example below includes
+the certificate mount for [TURN](#configuring-turn-for-strict-networks).
+Leave out that mount if you keep TURN off.
+
 ```yaml
   hearth-livekit:
     image: livekit/livekit-server:v1.13.7
     restart: unless-stopped
     network_mode: host
+    profiles: [calls]
     command: ["--config", "/etc/livekit.yaml"]
     environment:
       LIVEKIT_KEYS: "hearth-calls: ${CALLS_LIVEKIT_SECRET}"
       REDIS_PASSWORD: ${CALLS_REDIS_PASSWORD}
     volumes:
-      - ./livekit/livekit.yaml:/etc/livekit.yaml:ro
+      - ./livekit.yaml:/etc/livekit.yaml:ro
       - ./data/livekit-turn:/etc/livekit-turn:ro
     depends_on:
       hearth-livekit-valkey:
@@ -200,9 +214,10 @@ the profile is named: `COMPOSE_PROFILES=calls` in `.env`, or
     cpus: 4
 
   hearth-livekit-valkey:
-    image: valkey/valkey:9.1.2-alpine
+    image: valkey/valkey:9-alpine
     restart: unless-stopped
     network_mode: host
+    profiles: [calls]
     command: ["sh", "-c", "exec docker-entrypoint.sh valkey-server --bind 127.0.0.1 --port 7899 --requirepass \"$$CALLS_REDIS_PASSWORD\" --appendonly no --save '' --maxmemory 64mb --maxmemory-policy noeviction"]
     environment:
       CALLS_REDIS_PASSWORD: ${CALLS_REDIS_PASSWORD}
@@ -279,7 +294,10 @@ redis:
 
 ### Configuring Hearth for calls
 
-On the Hearth containers, set all four of these, or none:
+On the Hearth containers, set all four of these, or none.
+In the [quick start](quick-start.md#writing-the-compose-file), set
+`CALLS_LIVEKIT_SECRET` in `.env`. Uncomment the other three entries
+in `x-hearth-environment` and replace `calls.example.org` in both URLs.
 
 ```yaml
 CALLS_LIVEKIT_URL: wss://calls.example.org
@@ -317,8 +335,11 @@ LiveKit's TURN server can carry the media over TLS on 443 for them.
 
 1. Give TURN its own name, such as `calls-turn.example.org`.
 2. Put a certificate for it in `data/livekit-turn` (`crt.pem` and
-   `key.pem`).
-3. Either give LiveKit port 443 on a second address, or let your proxy
+   `key.pem`). Add the `/etc/livekit-turn` mount shown
+   [above](#installing-the-livekit-container) to `hearth-livekit`.
+3. Replace the `turn` section in `livekit.yaml` with the example
+   above, using your TURN domain.
+4. Either give LiveKit port 443 on a second address, or let your proxy
    pass TLS for that name through untouched to LiveKit's `tls_port`.
    With Caddy this needs the layer 4 module; with nginx, the `stream`
    module with `ssl_preread`.
@@ -354,6 +375,7 @@ on your office network and a phone on mobile data.
 ## Connecting a plugNmeet server
 
 You can offer plugNmeet for individual calendar events and bookings.
+Check that your installed release includes the plugNmeet connection.
 [Turn on Talk](#turning-talk-on) first. Talk calls and meetings keep
 their own media service. People joining a plugNmeet room use the
 meeting server's web client. They share their display names and media
@@ -399,32 +421,50 @@ tokens and request bodies out of access logs.
 
 ### Connecting with Docker Compose
 
-With the [single-server installation](install.md#writing-the-compose-file),
-put the key in `secrets/plugnmeet-api-key` and the secret in
-`secrets/plugnmeet-api-secret`. Each file contains just its value. Make
-them readable only by the container user.
+In your Compose folder, put the key in `secrets/plugnmeet-api-key`
+and the secret in `secrets/plugnmeet-api-secret`. The secret must be
+at least 32 bytes. Each file contains just its value. Make them
+readable only by the container user.
 
 ```sh
 sudo chown 65532:65532 secrets/plugnmeet-api-key secrets/plugnmeet-api-secret
 sudo chmod 400 secrets/plugnmeet-api-key secrets/plugnmeet-api-secret
 ```
 
-Add the three entries under the existing environment section and the
-two mounts under the existing volumes section. Keep your other settings
-and mounts. If you run background jobs separately, give the jobs
-container the same entries and mounts.
+Add the three settings below to `x-hearth-environment` in the
+[quick start](quick-start.md#writing-the-compose-file) or to
+`services.hearth.environment` in the
+[longer example](install.md#writing-the-compose-file). Keep the
+other settings, including the two [Talk settings](#turning-talk-on).
 
 ```yaml
-services:
-  hearth:
-    environment:
-      PLUGNMEET_URL: https://meet.example.org
-      PLUGNMEET_API_KEY_FILE: /run/hearth/plugnmeet-api-key
-      PLUGNMEET_API_SECRET_FILE: /run/hearth/plugnmeet-api-secret
-    volumes:
-      - ./secrets/plugnmeet-api-key:/run/hearth/plugnmeet-api-key:ro
-      - ./secrets/plugnmeet-api-secret:/run/hearth/plugnmeet-api-secret:ro
+PLUGNMEET_URL: https://meet.example.org
+PLUGNMEET_API_KEY_FILE: /run/hearth/plugnmeet-api-key
+PLUGNMEET_API_SECRET_FILE: /run/hearth/plugnmeet-api-secret
 ```
+
+Append these two mounts to `services.hearth.volumes`. If you run
+background jobs separately, give the jobs container the same settings
+and mounts.
+
+```yaml
+- type: bind
+  source: ./secrets/plugnmeet-api-key
+  target: /run/hearth/plugnmeet-api-key
+  read_only: true
+  bind:
+    create_host_path: false
+- type: bind
+  source: ./secrets/plugnmeet-api-secret
+  target: /run/hearth/plugnmeet-api-secret
+  read_only: true
+  bind:
+    create_host_path: false
+```
+
+For a private certificate authority, add another read-only mount for
+the PEM bundle. Set [PLUGNMEET_CA_FILE](configuration.md#plugnmeet_ca_file)
+to the mounted path inside the container.
 
 Check the configuration without printing the values and apply it.
 
@@ -433,11 +473,17 @@ docker compose config --quiet
 docker compose up -d
 ```
 
+If you replace a file on a running installation without changing
+the Compose settings, run
+`docker compose up -d --no-deps --force-recreate hearth`.
+Include `hearth-jobs` in that command if it runs separately.
+
 ### Connecting on Kubernetes
 
 Create a Secret called `hearth-meetings` in the Hearth namespace
-with the two keys shown below. Add these entries to your
+with the two keys shown below. Add these entries to your existing
 [chart values](install.md#installing-on-kubernetes) for all roles.
+Leave off `roles` so web, jobs and the migration Job see the files.
 Apply the updated values and wait for the web and jobs pods to be ready.
 
 ```yaml
@@ -452,6 +498,7 @@ secrets:
 With a private certificate authority, also mount the CA certificates
 and set [PLUGNMEET_CA_FILE](configuration.md#plugnmeet_ca_file).
 Browsers need to trust the meeting server too.
+After replacing the contents of a Secret, restart both Deployments.
 
 ### Checking a meeting
 
@@ -654,9 +701,10 @@ Provider addresses.
 
 ### What people see
 
-- Each meeting's page shows Join by phone with the numbers and a
-  nine-digit PIN; an event with a meeting has the same in its
-  description, and so do booking pages' mails and invitations.
+- Each Talk meeting's page shows Join by phone with the numbers and a
+  nine-digit PIN. The event description and booking confirmations
+  include the same details.
+  Meetings on other services do not use Hearth's dial-in numbers.
 - Each phone number has 10 PIN tries an hour. A caller with a withheld
   number counts as one caller.
 - The caller's full number is never shown or stored; only its last four

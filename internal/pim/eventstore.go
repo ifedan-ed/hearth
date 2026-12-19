@@ -150,7 +150,7 @@ func (s *Service) CreateEventWith(ctx context.Context, u User, coll Collection, 
 	if err != nil {
 		return Event{}, err
 	}
-	o, _, err := s.putObject(ctx, u, coll, uri+".ics", data, Put{IfNoneMatch: true, Origin: "web"}, claim)
+	o, _, err := s.putObject(ctx, u, coll, uri+".ics", data, Put{IfNoneMatch: true, Origin: "web", IssuedMeeting: e.issuedMeeting}, claim)
 	if err != nil {
 		return Event{}, err
 	}
@@ -192,13 +192,13 @@ func (s *Service) load(ctx context.Context, u User, coll Collection, uri, etag s
 	return o, obj, nil
 }
 
-func (s *Service) store(ctx context.Context, u User, coll Collection, uri, etag string, cal *ical.Calendar) (Object, error) {
+func (s *Service) store(ctx context.Context, u User, coll Collection, uri, etag string, cal *ical.Calendar, issued *string) (Object, error) {
 	normalize(cal)
 	data, err := EncodeICS(cal)
 	if err != nil {
 		return Object{}, &Invalid{Reason: err.Error()}
 	}
-	o, _, err := s.PutObject(ctx, u, coll, uri, data, Put{IfMatch: etag, Origin: "web"})
+	o, _, err := s.PutObject(ctx, u, coll, uri, data, Put{IfMatch: etag, Origin: "web", IssuedMeeting: issued})
 	return o, err
 }
 
@@ -239,7 +239,7 @@ func (s *Service) UpdateEvent(ctx context.Context, u User, coll Collection, uri,
 		if err := obj.editSeries(e, slot, fl, u); err != nil {
 			return Event{}, err
 		}
-		saved, err := s.store(ctx, u, coll, uri, o.ETag, obj.cal)
+		saved, err := s.store(ctx, u, coll, uri, o.ETag, obj.cal, e.issuedMeeting)
 		if err != nil {
 			return Event{}, err
 		}
@@ -255,7 +255,7 @@ func (s *Service) UpdateEvent(ctx context.Context, u User, coll Collection, uri,
 		if _, err := e.apply(c, obj.cal, fl, u, false); err != nil {
 			return Event{}, err
 		}
-		saved, err := s.store(ctx, u, coll, uri, o.ETag, obj.cal)
+		saved, err := s.store(ctx, u, coll, uri, o.ETag, obj.cal, e.issuedMeeting)
 		if err != nil {
 			return Event{}, err
 		}
@@ -288,7 +288,7 @@ func (s *Service) UpdateEvent(ctx context.Context, u User, coll Collection, uri,
 		if err != nil {
 			return Event{}, &Invalid{Reason: err.Error()}
 		}
-		created, err := s.putSplit(ctx, u, coll, o, before, next.uid+".ics", after)
+		created, err := s.putSplit(ctx, u, coll, o, before, next.uid+".ics", after, e.issuedMeeting)
 		if err != nil {
 			return Event{}, err
 		}
@@ -515,7 +515,7 @@ func (s *Service) DeleteEvent(ctx context.Context, u User, coll Collection, uri,
 		if left == 0 {
 			return s.DeleteObject(ctx, u, coll, uri, Put{IfMatch: o.ETag, Origin: "web"})
 		}
-		_, err := s.store(ctx, u, coll, uri, o.ETag, obj.cal)
+		_, err := s.store(ctx, u, coll, uri, o.ETag, obj.cal, nil)
 		return err
 	}
 	switch scope {
@@ -563,7 +563,7 @@ func (s *Service) DeleteEvent(ctx context.Context, u User, coll Collection, uri,
 	default:
 		return fault.Invalid("scope", "Delete all, this, or this and following")
 	}
-	_, err = s.store(ctx, u, coll, uri, o.ETag, obj.cal)
+	_, err = s.store(ctx, u, coll, uri, o.ETag, obj.cal, nil)
 	return err
 }
 
@@ -623,7 +623,7 @@ func (s *Service) Respond(ctx context.Context, u User, coll Collection, uri, eta
 	if !found {
 		return Event{}, ErrNotInvited
 	}
-	saved, err := s.store(ctx, u, coll, uri, o.ETag, obj.cal)
+	saved, err := s.store(ctx, u, coll, uri, o.ETag, obj.cal, nil)
 	if err != nil {
 		return Event{}, err
 	}

@@ -198,6 +198,9 @@ type Change struct {
 	// Origin says who made it: "dav", "web", "import", "subscription",
 	// "scheduling" (a hook's own writes, which it skips), "restore".
 	Origin string
+	// BookingMove marks a committed reservation or address-only move.
+	// Hooks must not replay its slot.
+	BookingMove bool
 	// NoScheduleReply as in Put.
 	NoScheduleReply bool
 	// MailProgram as in Put.

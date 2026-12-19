@@ -47,7 +47,9 @@ Each optional service adds to that:
 
 ## Building the image
 
-Hearth is built from source. The build compiles the web app, the Go
+For the published image, follow the [quick start](quick-start.md).
+The steps below are for installations with access to both source
+repositories. The build compiles the web app, the Go
 server and the helper engines (PDF, pictures, text recognition, Typst)
 from source, so the first build takes a long time; later builds reuse
 Docker's caches.
@@ -97,8 +99,7 @@ layout:
 
    ```sh
    mkdir -p secrets data/files data/sync-lineage
-   openssl rand -hex 32 > secrets/master.key
-   chmod 600 secrets/master.key
+   (umask 077 && set -C && openssl rand -hex 32 > secrets/master.key)
    ```
 
 3. Give the data folders to the user the container runs as (65532):
@@ -229,11 +230,20 @@ networks:
 Pin the Postgres and Valkey images to exact versions (or digests) once
 you have chosen them, so an update is always a decision you make.
 
-Put the passwords in `.env` beside the compose file:
+Create `.env` beside the compose file on the first installation.
+Keep the existing passwords on an upgrade.
 
 ```sh
-POSTGRES_PASSWORD=<openssl rand -hex 24>
-VALKEY_PASSWORD=<openssl rand -hex 32>
+(
+  umask 077
+  set -eC
+  {
+    printf 'POSTGRES_PASSWORD='
+    openssl rand -hex 24
+    printf 'VALKEY_PASSWORD='
+    openssl rand -hex 32
+  } > .env
+)
 ```
 
 Every other setting is described in the
@@ -247,7 +257,8 @@ Every other setting is described in the
 1. Start the services:
 
    ```sh
-   docker compose up -d
+   docker compose config --quiet
+   docker compose up -d --wait
    ```
 
    Hearth applies its database migrations before it starts serving.
@@ -255,7 +266,7 @@ Every other setting is described in the
 2. Check that it is ready:
 
    ```sh
-   curl -fsS http://127.0.0.1:8080/readyz
+   curl -fsS --retry 60 --retry-connrefused --retry-delay 2 http://127.0.0.1:8080/readyz
    ```
 
    `/healthz` answers as soon as the process runs; `/readyz` answers
@@ -285,11 +296,17 @@ ahead, text recognition, imports, backups and timed jobs. Give the
 jobs container its own memory limit and a lower processor weight, so
 heavy work never slows the web pages.
 
+Give the two processes separate temporary folders. Each cleans its
+own `SCRATCH_DIR` at startup. The image provides `web` and `jobs`
+under `/data/scratch`. Keep the same meeting settings, credentials
+and certificate mounts on both services.
+
 ```yaml
   hearth:
     # as above, plus:
     environment:
       HEARTH_ROLE: web
+      SCRATCH_DIR: /data/scratch/web
 
   hearth-jobs:
     image: hearth:local
@@ -298,6 +315,7 @@ heavy work never slows the web pages.
     environment:
       # the same settings as hearth, then:
       HEARTH_ROLE: jobs
+      SCRATCH_DIR: /data/scratch/jobs
     volumes:
       # the same volumes as hearth
     depends_on:
@@ -507,10 +525,11 @@ and [Talk and calls](calls.md).
    docker compose exec -T hearth-postgres pg_dump -U hearth -Fc hearth > hearth-$(date +%F).dump
    ```
 
-4. Recreate the Hearth containers:
+4. Recreate Hearth. If you have a separate jobs service, add
+   `hearth-jobs` after `hearth` in the same command.
 
    ```sh
-   docker compose up -d hearth hearth-jobs
+   docker compose up -d --wait hearth
    ```
 
    Migrations run at start. Several containers can start at once: one

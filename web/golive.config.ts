@@ -44,5 +44,11 @@ export default defineConfig({
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, launchOptions: { args: chromeArgs } } },
     { name: 'iphone', use: { ...devices['iPhone 15'] } },
+    // The opt-in checks also exercise a touch browser with Chromium's media stack.
+    ...(process.env.GOLIVE_MEETING_ORIGIN || process.env.GOLIVE_SPACES === '1' ? [{
+      name: 'phone',
+      testMatch: /\/(meetings|spaces)\.spec\.ts$/,
+      use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 }, launchOptions: { args: chromeArgs } },
+    }] : []),
   ],
 })

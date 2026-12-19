@@ -45,11 +45,18 @@ func whenText(start, end time.Time, zone *time.Location) string {
 		zone = time.UTC
 	}
 	s, e := start.In(zone), end.In(zone)
-	out := s.Format("Monday 2 January 2006, 15:04")
+	_, first := s.Zone()
+	_, last := e.Zone()
+	clock := "15:04"
+	if first != last || repeatedClock(s) || repeatedClock(e) {
+		clock += " UTC-07:00"
+	}
+	const date = "Monday 2 January 2006, "
+	out := s.Format(date + clock)
 	if e.YearDay() == s.YearDay() && e.Year() == s.Year() {
-		out += " to " + e.Format("15:04")
+		out += " to " + e.Format(clock)
 	} else {
-		out += " to " + e.Format("Monday 2 January 2006, 15:04")
+		out += " to " + e.Format(date+clock)
 	}
 	name := zone.String()
 	if name == "Local" {
@@ -178,5 +185,9 @@ func (s *Service) mailBooker(ctx context.Context, o offer, b store.ApptBooking, 
 			msg.Attachments = append(msg.Attachments, mail.Attachment{Name: "booking.ics", Type: "text/calendar", Data: parts.encode(s.now())})
 		}
 	}
-	s.queueMail(ctx, msg)
+	q := queuedMail{Message: msg}
+	if !m.Cancelled {
+		q.Booking = &mailSlot{ID: b.ID, Start: b.StartsAt, End: b.EndsAt, Reminder: kind == mailReminder}
+	}
+	s.queueMail(ctx, q)
 }

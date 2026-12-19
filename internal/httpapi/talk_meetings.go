@@ -263,7 +263,31 @@ var errPlugNmeetSeries = fault.Invalid("plugnmeet_series", "Choose a single even
 // (the hook ends the meeting); a token other than the stored one is never
 // taken from the client. It gives the token it made, so a failed save can
 // end it again.
-func (s *Server) eventMeeting(ctx context.Context, owner int64, e *pim.Event, old string) (string, error) {
+func (s *Server) eventMeeting(ctx context.Context, u pim.User, c pim.Collection, e *pim.Event, old string) (string, error) {
+	owner := u.ID
+	if e.TalkMeeting != "" && (old != "" || e.TalkMeeting == pim.MeetingPlugNmeetNew) {
+		if old == "" && c.OwnerID != owner {
+			return "", fault.Invalid("meeting_calendar", "Choose one of your own calendars to create this meeting")
+		}
+		if s.talk != nil {
+			start, end, err := s.pim.MeetingWindow(u, c, *e)
+			if err != nil {
+				return "", err
+			}
+			if !end.After(start) {
+				external := old == ""
+				if old != "" {
+					external, err = s.talk.MeetingUsesPlugNmeet(ctx, old)
+					if err != nil {
+						return "", err
+					}
+				}
+				if external {
+					return "", fault.Invalid("meeting_duration", "Choose an end after the meeting starts")
+				}
+			}
+		}
+	}
 	switch {
 	case (e.TalkMeeting == pim.MeetingNew || e.TalkMeeting == pim.MeetingPlugNmeetNew) && old != "":
 		e.TalkMeeting = old

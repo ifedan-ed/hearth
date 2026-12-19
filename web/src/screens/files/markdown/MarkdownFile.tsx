@@ -14,6 +14,7 @@
 // Reading, saving and conflicts are the text editors' shared hook
 // (../textfile.tsx). Export PDF sets the file on Hearth's Markdown page
 // through Typst on the server (internal/docpdf), when it is set up.
+import { focusViewerClose } from '../viewerFocus'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMedia } from '../../../lib/media'
 import { navigate } from '../../../lib/router'
@@ -70,7 +71,7 @@ export function MarkdownFile({ item, items, onOpen, onClose, onDetails }: OpenWi
   return (
     <div className="viewer md-viewer" role="dialog" aria-modal="true" aria-label={item.name}>
       <div className="viewer-bar">
-        <IconButton icon="x" label="Close" autoFocus onClick={() => void f.leave(onClose)} />
+        <IconButton icon="x" label="Close" ref={focusViewerClose} onClick={() => void f.leave(onClose)} />
         <span className="vname">{item.name}</span>
         {editing ? (
           <>

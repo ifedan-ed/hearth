@@ -4,11 +4,14 @@ package pim
 // CardDAV require), deleting, and what changed since a sync token.
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"net/url"
 	"strings"
 	"time"
 
+	"github.com/emersion/go-ical"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -81,6 +84,12 @@ func (s *Service) ObjectsAt(ctx context.Context, u User, coll Collection, uris [
 
 // Put is a write's conditions (HTTP If-Match / If-None-Match).
 type Put struct {
+	// IssuedMeeting comes only from a new server-issued meeting or an
+	// authoritative booking. A client-supplied property cannot claim it.
+	IssuedMeeting *string
+	// BookingMove marks a calendar write after a booking or a move.
+	// The reservation time has committed. Only Appointments sets it.
+	BookingMove bool
 	// IfMatch: the etag the client last saw; empty: no condition.
 	IfMatch string
 	// IfNoneMatch: only create (If-None-Match: *).
@@ -108,37 +117,130 @@ type index struct {
 	title, search  string
 }
 
-// check reads a resource for a collection and works out its index.
-func (s *Service) check(coll Collection, data []byte) (index, error) {
+// check reads a resource for a collection and works out its index. DAV
+// reuses the checked calendar to preserve a meeting on a phone edit.
+func (s *Service) check(coll Collection, data []byte) (index, *object, error) {
 	if len(data) > MaxObjectSize {
-		return index{}, ErrTooLarge
+		return index{}, nil, ErrTooLarge
 	}
 	if coll.Kind == KindAddressBook {
 		c, err := readCard(data)
 		if err != nil {
-			return index{}, err
+			return index{}, nil, err
 		}
 		title, search := cardTexts(c)
-		return index{uid: cardUID(c), component: CompCard, title: title, search: search}, nil
+		return index{uid: cardUID(c), component: CompCard, title: title, search: search}, nil, nil
 	}
 	cal, err := ParseICS(data)
 	if err != nil {
-		return index{}, &Invalid{Reason: err.Error()}
+		return index{}, nil, &Invalid{Reason: err.Error()}
 	}
 	if cal.Props.Get("METHOD") != nil {
 		// RFC 4791 4.1: stored resources carry no METHOD.
-		return index{}, &Invalid{Reason: "a stored calendar object has no METHOD"}
+		return index{}, nil, &Invalid{Reason: "a stored calendar object has no METHOD"}
 	}
 	o, err := readObject(cal, coll.zone())
 	if err != nil {
-		return index{}, err
+		return index{}, nil, err
 	}
 	if !coll.Has(o.kind) {
-		return index{}, &Invalid{Reason: "this calendar does not hold " + o.kind}
+		return index{}, nil, &Invalid{Reason: "this calendar does not hold " + o.kind}
 	}
 	first, last := o.bounds()
 	title, search := o.texts()
-	return index{uid: o.uid, component: o.kind, first: first, last: last, title: title, search: search}, nil
+	return index{uid: o.uid, component: o.kind, first: first, last: last, title: title, search: search}, o, nil
+}
+
+// davMeeting runs after the UID check. A DAV client may lose X-properties
+// when rebuilding an event. Restore the saved master's token only if that
+// same invitation is still on the master. An explicit empty property or
+// removing all its links takes the meeting out. MOVE keeps the object as-is.
+func (o *object) davMeeting(old *Object, data []byte) ([]byte, error) {
+	var prior *ical.Component
+	var token string
+	if old == nil && o.master != nil {
+		// A copy carrying both parts of an invitation can later MOVE
+		// over its original. The meeting's object binding, not this
+		// property, decides which copy can reschedule or end the room.
+		if t := text(o.master, PropTalkMeeting); len(t) == 22 && davInvitation(o.master, t) != "" {
+			token = t
+		}
+	}
+	if old != nil && old.Component == CompEvent && strings.Contains(old.Data, PropTalkMeeting) {
+		cal, err := ParseICS([]byte(old.Data))
+		if err != nil {
+			return nil, invalid("could not read the previous meeting")
+		}
+		for _, c := range cal.Children {
+			uid := c.Props.Get(ical.PropUID)
+			if c.Name == CompEvent && c.Props.Get(ical.PropRecurrenceID) == nil && uid != nil && uid.Value == o.uid {
+				prior, token = c, text(c, PropTalkMeeting)
+				break
+			}
+		}
+	}
+	changed := false
+	for _, c := range o.cal.Children {
+		if c.Name != CompEvent {
+			continue
+		}
+		props := c.Props[PropTalkMeeting]
+		switch {
+		case len(props) == 0:
+			if c == o.master && prior != nil && len(token) == 22 {
+				if link := davInvitation(prior, token); link != "" && link == davInvitation(c, token) {
+					setText(c, PropTalkMeeting, token)
+					changed = true
+				}
+			}
+		case len(props) != 1:
+			return nil, invalid("ambiguous meeting on an event")
+		case props[0].Value == "" || old == nil && text(c, PropTalkMeeting) != token:
+			c.Props.Del(PropTalkMeeting)
+			changed = true
+		case text(c, PropTalkMeeting) != token:
+			return nil, invalid("a calendar edit cannot replace the event's meeting")
+		case c == o.master && !bytes.Contains(data, []byte(PropTalkMeeting)):
+			// Canonicalize a folded or lower-case name for MeetingOf.
+			changed = true
+		}
+	}
+	if !changed {
+		return data, nil
+	}
+	out, err := EncodeICS(o.cal)
+	if err != nil {
+		return nil, invalid("could not save the event's meeting")
+	}
+	if len(out) > MaxObjectSize {
+		return nil, ErrTooLarge
+	}
+	return out, nil
+}
+
+// davInvitation recognizes a complete invitation, including its original
+// host. A token in a different site's URL, query or fragment is insufficient.
+func davInvitation(c *ical.Component, token string) string {
+	path := "/meet/" + token
+	match := func(link string) bool {
+		if !strings.HasSuffix(link, path) {
+			return false
+		}
+		u, err := url.Parse(link)
+		return err == nil && (u.Scheme == "https" || u.Scheme == "http") &&
+			u.Hostname() != "" && link == u.Scheme+"://"+u.Host+path
+	}
+	for _, field := range []string{ical.PropURL, ical.PropLocation} {
+		if link := strings.TrimSpace(text(c, field)); match(link) {
+			return link
+		}
+	}
+	for link := range strings.FieldsSeq(text(c, ical.PropDescription)) {
+		if match(link) {
+			return link
+		}
+	}
+	return ""
 }
 
 // zone is the collection's zone for floating times.
@@ -153,6 +255,12 @@ func (c Collection) zone() *time.Location {
 // It returns the stored object and whether it was new.
 func (s *Service) PutObject(ctx context.Context, u User, coll Collection, uri string, data []byte, p Put) (Object, bool, error) {
 	return s.putObject(ctx, u, coll, uri, data, p, nil)
+}
+
+// PutObjectWith runs a reservation guard in the calendar transaction.
+// Only q may be used for storage inside claim.
+func (s *Service) PutObjectWith(ctx context.Context, u User, coll Collection, uri string, data []byte, p Put, claim func(*store.Queries, string) error) (Object, bool, error) {
+	return s.putObject(ctx, u, coll, uri, data, p, claim)
 }
 
 func (s *Service) putObject(ctx context.Context, u User, coll Collection, uri string, data []byte, p Put, claim func(*store.Queries, string) error) (Object, bool, error) {
@@ -203,15 +311,16 @@ func matchesETag(old *Object, match string) bool {
 // checks the exact version the guards saw, even when the caller supplied
 // no ETag. A concurrent MOVE must never turn this into a write elsewhere.
 type objectWrite struct {
-	change    Change
-	uri, etag string
-	data      []byte
-	ix        index
+	issuedMeeting *string
+	change        Change
+	uri, etag     string
+	data          []byte
+	ix            index
 }
 
 func (s *Service) prepareWrite(ctx context.Context, u User, coll Collection, uri string, old *Object, data []byte, p Put) (*objectWrite, error) {
 	if coll.Kind != KindAddressBook {
-		if old != nil && p.Origin == "dav" {
+		if old != nil && old.Component == CompTodo && p.Origin == "dav" {
 			data = keepHearthProps(old.Data, data)
 		}
 		data = completeTimezones(data)
@@ -223,16 +332,26 @@ func (s *Service) prepareWrite(ctx context.Context, u User, coll Collection, uri
 			}
 		}
 	}
-	ix, err := s.check(coll, data)
+	ix, cal, err := s.check(coll, data)
 	if err != nil {
 		return nil, err
 	}
 	if old != nil && ix.uid != old.UID {
 		return nil, &Invalid{Reason: "the UID of an existing item cannot change"}
 	}
+	if p.Origin == "dav" && ix.component == CompEvent {
+		// Only the private meeting property changes. It contributes
+		// neither to the time bounds nor to the indexed text.
+		data, err = cal.davMeeting(old, data)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &objectWrite{
-		change: Change{Actor: u, Collection: coll, Old: old, Origin: p.Origin, NoScheduleReply: p.NoScheduleReply, MailProgram: p.MailProgram},
-		uri:    uri, etag: etagOf(data), data: data, ix: ix,
+		issuedMeeting: p.IssuedMeeting,
+		change: Change{Actor: u, Collection: coll, Old: old, Origin: p.Origin, BookingMove: p.BookingMove,
+			NoScheduleReply: p.NoScheduleReply, MailProgram: p.MailProgram},
+		uri: uri, etag: etagOf(data), data: data, ix: ix,
 	}, nil
 }
 
@@ -270,6 +389,13 @@ func (w *objectWrite) apply(ctx context.Context, q *store.Queries, claim func(*s
 	if err != nil {
 		return err
 	}
+	if w.issuedMeeting != nil {
+		if err := q.TalkBindEvent(ctx, store.TalkBindEventParams{
+			Token: *w.issuedMeeting, ObjectID: row.ID, OwnerID: w.change.Actor.ID,
+		}); err != nil {
+			return err
+		}
+	}
 	saved := objectOf(row)
 	w.change.New = &saved
 	w.change.Collection.SyncToken = tok
@@ -278,7 +404,7 @@ func (w *objectWrite) apply(ctx context.Context, q *store.Queries, claim func(*s
 
 // putSplit commits both parts and both sync records before running either
 // hook. A stale edit or a duplicate UID leaves the original series intact.
-func (s *Service) putSplit(ctx context.Context, u User, coll Collection, old Object, before []byte, nextURI string, after []byte) (Object, error) {
+func (s *Service) putSplit(ctx context.Context, u User, coll Collection, old Object, before []byte, nextURI string, after []byte, issued *string) (Object, error) {
 	p := Put{Origin: "web"}
 	if err := writable(coll, old.URI, p); err != nil {
 		return Object{}, err
@@ -293,6 +419,7 @@ func (s *Service) putSplit(ctx context.Context, u User, coll Collection, old Obj
 	if err != nil {
 		return Object{}, err
 	}
+	p.IssuedMeeting = issued
 	next, err := s.prepareWrite(ctx, u, coll, nextURI, nil, after, p)
 	if err != nil {
 		return Object{}, err
@@ -392,9 +519,33 @@ func (s *Service) MoveObjectWith(ctx context.Context, u User, from Collection, u
 	if !to.Has(old.Component) {
 		return Object{}, false, ErrWrongKind
 	}
+	// Parse appointment clocks before taking locks. A floating event may
+	// change time in a new zone, in which case the arrival is a real edit.
+	booking := old.Component == CompEvent && strings.HasPrefix(old.UID, "appt-")
+	var source, destination Occurrence
+	if booking {
+		source, _ = FirstOccurrence([]byte(old.Data), from.Zone(time.UTC))
+		destination = source
+		if from.TimeZone != to.TimeZone {
+			destination, _ = FirstOccurrence([]byte(old.Data), to.Zone(time.UTC))
+		}
+	}
+	var relocated bool
 	var moved store.PimObject
 	var replaced *Object
 	err = s.tx(ctx, func(q *store.Queries) error {
+		var bookingOwner int64
+		if booking {
+			id, err := q.ApptRelocationOwner(ctx, store.ApptRelocationOwnerParams{Uid: old.UID, OldCalendar: from.ID, OldUri: uri})
+			if err == nil {
+				if err := q.ApptLockOwner(ctx, id); err != nil {
+					return err
+				}
+				bookingOwner = id
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
 		// Opposite-direction moves lock the collections in the same
 		// order. A rename within one collection still needs two tokens.
 		a, b := &from, &to
@@ -433,6 +584,41 @@ func (s *Service) MoveObjectWith(ctx context.Context, u User, from Collection, u
 		if err != nil {
 			return err
 		}
+		if bookingOwner != 0 {
+			// A public move must see the event at exactly one address,
+			// even before the first post-commit hook runs. Recheck the
+			// address and slot under the booking owner's lock.
+			b, err := q.ApptRelocateBooking(ctx, store.ApptRelocateBookingParams{
+				OwnerID: bookingOwner, Uid: old.UID, OldCalendar: from.ID, OldUri: uri, SourceModified: old.Modified,
+				NewCalendar: to.ID, NewUri: toURI,
+			})
+			switch {
+			case errors.Is(err, pgx.ErrNoRows):
+				// An attendee's copy, or an import after cancellation.
+			case err != nil:
+				return err
+			case b.Status != "booked":
+				// A cancellation can be deleting the original event.
+				if source.Component == nil || !strings.EqualFold(text(source.Component, ical.PropStatus), "CANCELLED") {
+					return ErrPrecondition
+				}
+			case !b.StartsAt.Equal(source.Start) || !b.EndsAt.Equal(source.End):
+				// The booking has a new slot whose calendar write is pending.
+				return ErrPrecondition
+			default:
+				relocated = destination.Start.Equal(source.Start) && destination.End.Equal(source.End)
+			}
+		}
+		if replaced != nil && replaced.UID == moved.Uid && moved.Component == CompEvent {
+			previous, _ := MeetingOf(replaced.Data)
+			if now, _ := MeetingOf(moved.Data); previous != "" && previous == now {
+				if err := q.TalkMoveEventBinding(ctx, store.TalkMoveEventBindingParams{
+					Token: now, ObjectID: moved.ID, ReplacedID: replaced.ID,
+				}); err != nil {
+					return err
+				}
+			}
+		}
 		if err := q.AddChange(ctx, store.AddChangeParams{CollectionID: from.ID, Token: from.SyncToken, Uri: uri, Deleted: true}); err != nil {
 			return err
 		}
@@ -444,7 +630,7 @@ func (s *Service) MoveObjectWith(ctx context.Context, u User, from Collection, u
 	n := objectOf(moved)
 	// Two copies of the same UID can share a meeting link. Treat that
 	// replacement as one update so it cannot cancel its own invitation.
-	arrival := Change{Actor: u, Collection: to, New: &n, Origin: "move"}
+	arrival := Change{Actor: u, Collection: to, New: &n, Origin: "move", BookingMove: relocated}
 	if replaced != nil {
 		if replaced.UID == n.UID {
 			arrival.Old = replaced

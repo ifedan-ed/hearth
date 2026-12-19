@@ -121,6 +121,34 @@ func (s *Service) plugNmeetVisit(token string, visitor func(context.Context) (Vi
 	}
 }
 
+// RescheduleConferenceIn moves the original room under the reservation
+// lock. A stale tab must never move a replacement or a closed meeting.
+func (s *Service) RescheduleConferenceIn(ctx context.Context, q *store.Queries, b store.ApptBooking, start, end time.Time) error {
+	if b.Meeting == nil || !end.After(start) || b.PlugnmeetConnectionID == nil ||
+		*b.PlugnmeetConnectionID == "" || *b.PlugnmeetConnectionID != s.PlugNmeetConnectionID() {
+		return ErrPlugNmeetOff
+	}
+	active, err := q.TalkMeetingHostEnabled(ctx, b.OwnerID)
+	if err != nil {
+		return err
+	}
+	if !active {
+		return ErrPlugNmeetOff
+	}
+	n, err := q.TalkRescheduleConference(ctx, store.TalkRescheduleConferenceParams{
+		Token: *b.Meeting, OwnerID: b.OwnerID, PreviousStart: b.StartsAt, PreviousEnd: b.EndsAt,
+		StartsAt: start, EndsAt: end, NextRoomID: plugnmeet.NewRoomID(), Grace: MeetingGrace.Seconds(),
+		PlugnmeetConnectionID: b.PlugnmeetConnectionID,
+	})
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrPlugNmeetOff
+	}
+	return nil
+}
+
 // JoinPlugNmeet issues a short-lived URL for a verified visitor. No direct or
 // group call, Talk meeting or guest token for another room can use it.
 func (s *Service) JoinPlugNmeet(ctx context.Context, token string, visitor func(context.Context) (Visitor, error)) (string, error) {

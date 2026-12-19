@@ -24,8 +24,11 @@ import (
 
 // Event is one event (a series' master, or one occurrence of it).
 type Event struct {
-	CalendarID int64  `json:"calendarId,omitempty"`
-	URI        string `json:"uri,omitempty"`
+	// Set by WithMeetingLink for a newly issued room. Never decoded
+	// from a request, a calendar subscription or an imported invitation.
+	issuedMeeting *string
+	CalendarID    int64  `json:"calendarId,omitempty"`
+	URI           string `json:"uri,omitempty"`
 	// UID: made by Hearth for a new event unless one is given (a
 	// booking's identifier from a mail's markup).
 	UID  string `json:"uid,omitempty" maxLength:"255"`
@@ -521,15 +524,17 @@ func setMoment(c *ical.Component, name string, m moment) {
 	c.Props.Set(p)
 }
 
-// apply writes the model's fields onto a component. It reports whether
-// the times or the rule changed (a new SEQUENCE for invitations).
-func (e Event) apply(c *ical.Component, cal *ical.Calendar, floating *time.Location, organizer User, master bool) (bool, error) {
-	if strings.TrimSpace(e.Title) == "" {
-		e.Title = "Untitled event"
-	}
+// MeetingWindow applies the same floating, end-zone and all-day rules as
+// the stored event. A provider can validate the interval before any write.
+func (s *Service) MeetingWindow(u User, c Collection, e Event) (time.Time, time.Time, error) {
+	start, end, err := e.moments(s.floating(u, c))
+	return start.t, end.t, err
+}
+
+func (e Event) moments(floating *time.Location) (moment, moment, error) {
 	start, err := parseMoment(e.Start, e.AllDay, e.TimeZone, floating)
 	if err != nil {
-		return false, fault.Invalid("start", "Give a start like 2026-12-01T09:00")
+		return moment{}, moment{}, fault.Invalid("start", "Give a start like 2026-12-01T09:00")
 	}
 	endZone := e.TimeZone
 	if e.EndTimeZone != "" {
@@ -537,13 +542,26 @@ func (e Event) apply(c *ical.Component, cal *ical.Calendar, floating *time.Locat
 	}
 	end, err := parseMoment(e.End, e.AllDay, endZone, floating)
 	if err != nil {
-		return false, fault.Invalid("end", "Give an end like 2026-12-01T10:00")
+		return moment{}, moment{}, fault.Invalid("end", "Give an end like 2026-12-01T10:00")
 	}
 	if e.AllDay && !end.t.After(start.t) {
 		end.t = start.t.AddDate(0, 0, 1)
 	}
 	if end.t.Before(start.t) {
-		return false, fault.Invalid("end", "The event ends before it starts")
+		return moment{}, moment{}, fault.Invalid("end", "The event ends before it starts")
+	}
+	return start, end, nil
+}
+
+// apply writes the model's fields onto a component. It reports whether
+// the times or the rule changed (a new SEQUENCE for invitations).
+func (e Event) apply(c *ical.Component, cal *ical.Calendar, floating *time.Location, organizer User, master bool) (bool, error) {
+	if strings.TrimSpace(e.Title) == "" {
+		e.Title = "Untitled event"
+	}
+	start, end, err := e.moments(floating)
+	if err != nil {
+		return false, err
 	}
 	before := c.Props.Get(ical.PropDateTimeStart)
 	beforeEnd := c.Props.Get(ical.PropDateTimeEnd)

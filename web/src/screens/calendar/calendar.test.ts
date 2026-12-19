@@ -20,6 +20,17 @@ describe('zones', () => {
     expect(instantOf(parseWall('2026-10-25T02:30:00'), 'Europe/Berlin')).toBe(Date.UTC(2026, 9, 25, 0, 30))
     expect(wallString(wallAt(Date.UTC(2026, 6, 1, 7, 30), 'Europe/Berlin'))).toBe('2026-07-01T09:30:00')
   })
+  it.each([
+    ['Pacific/Auckland', '02:30', '03:30'],
+    ['Pacific/Chatham', '03:15', '04:15'],
+  ])('uses the first repeated time and moves a skipped time forward in %s', (zone, local, afterGap) => {
+    const first = instantOf(parseWall(`2027-04-04T${local}:00`), zone)
+    expect(first).toBe(Date.UTC(2027, 3, 3, 13, 30))
+    expect(wallAt(first, zone)).toEqual(wallAt(first + 3600_000, zone))
+    const skipped = instantOf(parseWall(`2027-09-26T${local}:00`), zone)
+    expect(skipped).toBe(Date.UTC(2027, 8, 25, 14, 30))
+    expect(wallString(wallAt(skipped, zone))).toBe(`2027-09-26T${afterGap}:00`)
+  })
   it('does day arithmetic without zones', () => {
     expect(addDays('2026-03-28', 2)).toBe('2026-03-30')
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01')

@@ -154,12 +154,15 @@ export default function Editor({ editing, tz, collections, askScope, close }: Pr
   }, [error])
   const invitedHere = isInvitation(occ)
   const readOnly = !!occ && (!cal?.writable || !!occ.private || invitedHere)
+  const owned = (!occ || !!cal?.owned) && !!form && !!byId.get(form.calendarId)?.owned
   // An occurrence can be part of a series even without its own rule.
-  // Keep the user's choice if Repeat changes and let them resolve it.
+  // Keep the user's choice if Repeat or Calendar changes.
   const series = !!(form?.rrule || occ?.recurring || occ?.recurrenceId)
-  const repeatError = series && form?.meeting === newPlugNmeet
+  const plug = form?.meeting === newPlugNmeet
+  const repeatError = series && plug
     ? 'plugNmeet requires a single event. Choose “Does not repeat” or turn off the meeting.'
     : undefined
+  const blocked = !!repeatError || (plug && !owned)
 
   useEffect(() => {
     if (editing.kind === 'open') {
@@ -192,19 +195,38 @@ export default function Editor({ editing, tz, collections, askScope, close }: Pr
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => {
     if (busy) return
-    if (k === 'meeting' && error instanceof ApiError && ['meeting_series_split', 'meeting_occurrence', 'meeting_detached', 'plugnmeet_series'].includes(error.code)) {
-      setError(null)
+    if (error instanceof ApiError) {
+      if (error.code === 'calendar_time_gap' && ['allDay', 'startDay', 'endDay', 'startTime', 'endTime', 'timeZone', 'rrule'].includes(k)) setError(null)
+      if (k === 'meeting' && ['meeting_series_split', 'meeting_occurrence', 'meeting_detached', 'plugnmeet_series'].includes(error.code)) setError(null)
+      if (error.code === 'meeting_duration' && ['meeting', 'calendarId', 'allDay', 'startDay', 'endDay', 'startTime', 'endTime', 'timeZone'].includes(k)) setError(null)
+      if (error.code === 'meeting_calendar' && (k === 'meeting' || k === 'calendarId')) setError(null)
     }
     setForm((f) => (f ? { ...f, [k]: v } : f))
   }
 
   const save = async (e?: FormEvent) => {
     e?.preventDefault()
-    if (!form || !base || repeatError || readOnly || busy) return
+    if (!form || !base || blocked || readOnly || busy) return
     const ev = evOf(form, base)
+    if (!occ && !ev.rrule && !ev.allDay && ev.timeZone) {
+      for (const field of ['start', 'end'] as const) {
+        const wall = ev[field]
+        if (wallString(wallAt(instantOf(parseWall(wall), ev.timeZone), ev.timeZone)) !== wall) {
+          setError(new ApiError(422, 'calendar_time_gap', `The ${field} time is skipped when the clocks change. Choose another time.`))
+          return
+        }
+      }
+    }
     if (!form.allDay && `${form.endDay}T${form.endTime}` < `${form.startDay}T${form.startTime}`) {
       setError(new ApiError(422, 'end', 'The event ends before it starts'))
       return
+    }
+    if (plug) {
+      const zone = zoneOrDisplay(ev.timeZone || byId.get(form.calendarId)?.timeZone || tz, 'UTC')
+      if (instantOf(parseWall(ev.end), zone) <= instantOf(parseWall(ev.start), zone)) {
+        setError(new ApiError(422, 'meeting_duration', 'Choose an end time after the start for this meeting.'))
+        return
+      }
     }
     setBusy(true)
     setError(null)
@@ -316,7 +338,7 @@ export default function Editor({ editing, tz, collections, askScope, close }: Pr
   const title = editing.kind === 'new' ? 'New event' : !readOnly ? 'Edit event' : phone && base ? base.title : 'Event'
   return (
     <Dialog open title={title} onClose={dismiss} wide page={readOnly ? 'back' : 'close'} guard={guard}
-      action={!readOnly && form && <Button kind="primary" type="submit" form={formId} busy={busy} disabled={!!repeatError}>Save</Button>}>
+      action={!readOnly && form && <Button kind="primary" type="submit" form={formId} busy={busy} disabled={blocked}>Save</Button>}>
       {!form || !base ? (error ? <ErrorText error={error} /> : <Loading />) : (
         <>
           {occ?.myPartStat && <Invite partStat={occ.myPartStat} organizer={base.organizer} respond={respond} />}
@@ -340,7 +362,8 @@ export default function Editor({ editing, tz, collections, askScope, close }: Pr
                   </div>
                 </div>
                 <Field label="Location" value={form.location} onChange={(e) => set('location', e.target.value)} maxLength={2000} />
-                <Meeting f={form} set={set} saved={base.talkMeeting ?? ''} series={series} />
+                <Meeting f={form} set={set} saved={base.talkMeeting ?? ''} series={series} owned={owned} />
+                {plug && !owned && <span className="error-text" role="alert">Choose a calendar you own or turn off the plugNmeet meeting.</span>}
                 <div className="field">
                   <div className="field-head">
                     <label htmlFor="ed-desc">Description</label>
@@ -372,7 +395,7 @@ export default function Editor({ editing, tz, collections, askScope, close }: Pr
                 <span className="spacer" />
                 {/* On a phone Close and Save are in the bar on top. */}
                 {!phone && <Button type="button" disabled={busy} onClick={async () => { if (await guard()) dismiss() }}>Cancel</Button>}
-                {!phone && <Button kind="primary" type="submit" busy={busy} disabled={!!repeatError}>Save</Button>}
+                {!phone && <Button kind="primary" type="submit" busy={busy} disabled={blocked}>Save</Button>}
               </div>
             </form>
           )}
@@ -444,10 +467,11 @@ type Set = <K extends keyof Form>(k: K, v: Form[K]) => void
 
 // The two services share one field. An existing token is opaque and can
 // still be kept or removed when creating new meetings is unavailable.
-function Meeting({ f, set, saved, series }: { f: Form; set: Set; saved: string; series: boolean }) {
+function Meeting({ f, set, saved, series, owned }: { f: Form; set: Set; saved: string; series: boolean; owned: boolean }) {
+  const restriction = !owned ? 'your calendars only' : series ? 'single events only' : ''
   const row = (label: string, value: string, disabled = false) => (
     <div className="ed-meeting">
-      <span className="ed-meeting-label">{label}{disabled && <span className="muted"> (single events only)</span>}</span>
+      <span className="ed-meeting-label">{label}{disabled && <span className="muted"> ({restriction})</span>}</span>
       {saved && f.meeting === saved && <JoinMeeting token={saved} />}
       <Switch label={label} checked={f.meeting === value} disabled={disabled} onChange={(on) => set('meeting', on ? value : '')} />
     </div>
@@ -462,7 +486,7 @@ function Meeting({ f, set, saved, series }: { f: Form; set: Set; saved: string; 
   return (
     <>
       {boot && 'talkMeetings' in boot && boot.talkMeetings === true && row('Add Talk meeting', 'new')}
-      {boot && 'plugNmeet' in boot && boot.plugNmeet === true && row('Add plugNmeet meeting', newPlugNmeet, series && f.meeting !== newPlugNmeet)}
+      {boot && 'plugNmeet' in boot && boot.plugNmeet === true && row('Add plugNmeet meeting', newPlugNmeet, !!restriction && f.meeting !== newPlugNmeet)}
     </>
   )
 }

@@ -154,6 +154,13 @@ Events are saved in your time zone. To choose another, click the time
 zone shown beside All day, then pick one under Time zone. "Floating (the same clock time everywhere)" keeps an event at the
 same clock time wherever you are, for things like a daily alarm.
 
+When clocks go back, a local time can occur twice. For a new, one-time
+event in a named time zone, Calendar uses the first occurrence.
+If the start or end falls in the repeated hour, Hearth saves both times
+in UTC. The calendar grid shows your local time. Reopening the event
+in the editor shows UTC. If you type a time that the clocks skip in
+spring, Calendar asks you to choose another time and keeps your draft.
+
 ### Showing yourself as busy or free
 
 Show as sets whether the event makes you Busy or Free for people who
@@ -215,7 +222,8 @@ You can give an event its own video meeting. The event editor shows
 the services available to you.
 
 1. In the event editor, select Add Talk meeting or Add plugNmeet meeting.
-   For plugNmeet, create a single event with Does not repeat.
+   For plugNmeet, choose a calendar you own, set Repeat to Does not
+   repeat and choose an end time after the start.
 2. Select Save.
 
 When adding a Talk meeting to an existing series, choose All events
@@ -229,6 +237,10 @@ Hearth account. Open the event again and select Join. See
 Leave Keep meeting link selected when you change the date or time.
 The meeting moves with the event. To end a single event's meeting,
 clear Keep meeting link and save, or cancel the event.
+
+Copying a meeting to another calendar keeps the invitation. Editing
+or deleting the copy leaves the original meeting unchanged. To change
+the meeting, edit the original event.
 
 > Note: A meeting's link works from the moment you save until an hour
 > after the event ends. You can choose another time on the meeting's
@@ -298,7 +310,10 @@ before leaving for another app.
 
 When the clocks go forward, the booking page skips start times that do
 not exist in the page's time zone. When they go back, it offers each
-repeated start time once in that zone.
+repeated start time once in that zone, at its first occurrence.
+When two clock times could look the same, the email shows the UTC
+offsets. For example, an hour in Berlin can start at 02:30 UTC+02:00
+and end at 02:30 UTC+01:00.
 
 Visitors get a confirmation email with the event attached and links to
 change the time or cancel, and a reminder before the meeting.
@@ -326,7 +341,9 @@ the meeting.
 
 Each booking is an event in your calendar with the visitor as an
 attendee. Moving or deleting it in Calendar moves or cancels the
-booking.
+booking. If the time changes while a visitor has the booking open
+in a second tab, the older tab asks them to check the booking again.
+Use the link in the confirmation email to see the current time.
 
 Coming bookings are listed under Bookings, where Cancel booking cancels
 one.

@@ -188,11 +188,31 @@ test('booking pages: set up, book from another zone, move, cancel', async ({ pag
   await bp.getByRole('link', { name: 'Change time' }).click()
   await expect(bp.getByText(/^Now: /)).toBeVisible()
   await shot(bp, info, 'appt-08-public-move')
+  // Leave a different proposed time open in another tab. The first
+  // confirmation must survive a submission from this older form.
+  const stale = await b.ctx.newPage()
+  const alternate = await bp.locator('a.slot').nth(1).getAttribute('href')
+  await stale.goto(new URL(alternate!, bp.url()).href)
+  const oldMove = stale.getByRole('button', { name: 'Move here' })
+  await expect(oldMove).toBeVisible()
+  await expect(stale.locator('input[name="moveRevision"]')).toHaveValue(/^[A-Za-z0-9_-]{43}$/)
+  await bp.bringToFront()
   await bp.locator('a.slot').nth(2).click()
   await bp.getByRole('button', { name: 'Move here' }).click()
   await expect(bp.getByRole('status')).toHaveText('Moved')
   const moved = (await a.call('GET', '/appointments/bookings')).bookings[0]
   expect(moved.start).not.toBe(booked.start)
+  await stale.bringToFront()
+  const [rejected] = await Promise.all([
+    stale.waitForResponse((response) => response.request().isNavigationRequest() && response.request().method() === 'POST'),
+    oldMove.click(),
+  ])
+  expect(rejected.status()).toBe(409)
+  await expect(stale.getByRole('heading', { name: 'Cannot change booking' })).toBeVisible()
+  await expect(stale.locator('form')).toHaveCount(0)
+  expect((await a.call('GET', '/appointments/bookings')).bookings).toMatchObject([{ id: booked.id, start: moved.start, end: moved.end }])
+  await stale.close()
+  await bp.bringToFront()
   await bp.getByRole('link', { name: 'Cancel' }).click()
   await shotThemes(bp, info, 'appt-09-public-cancel')
   await bp.getByRole('button', { name: 'Cancel booking' }).click()

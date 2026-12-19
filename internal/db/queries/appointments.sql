@@ -60,6 +60,16 @@ ORDER BY starts_at;
 INSERT INTO appt_bookings (page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, token_hash, event_uid, calendar_id, event_uri, meeting, booked_location, booked_link, plugnmeet_connection_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING *;
 
+-- The PIM writer already owns the calendar change lock. Take a shared
+-- lock only on this reservation and verify the revision being written,
+-- never a second owner's lock in reverse order.
+-- name: ApptCurrentMove :one
+SELECT b.id FROM appt_bookings b
+WHERE b.id = @id AND b.owner_id = @owner_id AND b.status = 'booked'
+  AND b.starts_at = @starts_at AND b.ends_at = @ends_at AND b.event_uid = @event_uid
+  AND b.event_uri = @event_uri AND b.calendar_id = sqlc.narg(calendar_id)
+FOR SHARE OF b;
+
 -- name: ApptBookingByToken :one
 SELECT * FROM appt_bookings WHERE token_hash = $1;
 
@@ -68,6 +78,12 @@ SELECT * FROM appt_bookings WHERE event_uid = $1;
 
 -- name: ApptBookingByID :one
 SELECT * FROM appt_bookings WHERE id = $1;
+
+-- Take the same owner lock as a public reschedule, before the calendar
+-- locks. A guest copy has the same UID but a different address.
+-- name: ApptRelocationOwner :one
+SELECT owner_id FROM appt_bookings
+WHERE event_uid = @uid::text AND calendar_id = @old_calendar::bigint AND event_uri = @old_uri::text;
 
 -- name: ApptOwnBooking :one
 SELECT * FROM appt_bookings WHERE id = $1 AND owner_id = $2;
@@ -81,13 +97,14 @@ ORDER BY starts_at LIMIT 500;
 -- name: ApptMoveBooking :one
 UPDATE appt_bookings SET starts_at = $2, ends_at = $3 WHERE id = $1 AND status = 'booked' RETURNING *;
 
--- A MOVE keeps the object's ID even when both its address and its
--- calendar change. Only the original event's delete hook gets here.
--- name: ApptRelocateBooking :exec
-UPDATE appt_bookings b SET calendar_id = o.collection_id, event_uri = o.uri
-FROM pim_objects o
-WHERE b.id = sqlc.arg(booking_id) AND o.id = sqlc.arg(object_id) AND b.event_uid = o.uid AND b.status = 'booked'
-  AND b.calendar_id = sqlc.arg(calendar_id) AND b.event_uri = sqlc.arg(event_uri);
+-- A MOVE relocates the booking in the same transaction as the event.
+-- The old calendar and URI distinguish the original from an imported
+-- copy with the same UID. Check the returned slot before committing.
+-- name: ApptRelocateBooking :one
+UPDATE appt_bookings b SET calendar_id = @new_calendar::bigint, event_uri = @new_uri::text
+WHERE b.event_uid = @uid::text AND b.owner_id = @owner_id AND b.calendar_id = @old_calendar::bigint AND b.event_uri = @old_uri::text
+  AND (b.status = 'booked' OR b.cancelled_at >= @source_modified::timestamptz)
+RETURNING b.status, b.starts_at, b.ends_at;
 
 -- A client may lose the response to a successful calendar commit.
 -- A booking with its event present must survive that error.

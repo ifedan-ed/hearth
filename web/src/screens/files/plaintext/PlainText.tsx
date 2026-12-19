@@ -14,6 +14,7 @@
 // read-only with a note saying why; a read-only share has no Edit.
 // This file loads only when a text file opens (the viewer, ../Viewer.tsx,
 // hands it plain text files; isPlainText in ../viewerKinds says which).
+import { focusViewerClose } from '../viewerFocus'
 import { useState } from 'react'
 import type { OpenWithProps } from '../../../shell/modules'
 import { Button, IconButton, Loading } from '../../../ui/ui'
@@ -42,7 +43,7 @@ export function PlainTextFile({ item, items, onOpen, onClose, onDetails, maxByte
   return (
     <div className={`viewer md-viewer text-viewer${editing ? ' editing' : ''}`} role="dialog" aria-modal="true" aria-label={item.name}>
       <div className="viewer-bar">
-        <IconButton icon="x" label="Close" autoFocus onClick={() => void f.leave(onClose)} />
+        <IconButton icon="x" label="Close" ref={focusViewerClose} onClick={() => void f.leave(onClose)} />
         <span className="vname">{item.name}</span>
         {editing ? (
           <>

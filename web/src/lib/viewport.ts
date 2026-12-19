@@ -135,13 +135,15 @@ if (typeof window !== 'undefined') {
     // Only the browser's own back and forward (a script may dispatch its
     // own popstate after a pushState, as a test does to move the router).
     if (!e.isTrusted) return
-    const wasStale = staleTop
-    staleTop = false
     const at = (history.state?.overlay as number | undefined) ?? 0
     // Step past a closed sidebar before a close can navigate. A dirty
     // editor's Save must replace the editor's own address below that
     // sidebar, or Back would take the person straight back to editing.
+    // Keep staleTop across a run of closed overlays. Only reaching a
+    // live entry tells us whether this Back closed anything.
     if (at && !open.some((e) => e.id === at)) return history.back()
+    const wasStale = staleTop
+    staleTop = false
     // Close every overlay above the entry landed on, newest first.
     let closed = 0
     const kept: Entry[] = []

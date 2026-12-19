@@ -106,6 +106,11 @@ For a live Spaces check, add `GOLIVE_SPACES=1` to the accounts file and
 append `spaces.spec.ts` to the command. Use two disposable accounts
 with permission to work in a space and a running Office converter.
 
+The optional meeting and Spaces checks run in desktop Chromium, a
+Pixel 7 profile in Chromium and an iPhone profile in WebKit. Select a
+single profile with `--project desktop`, `--project phone` or
+`--project iphone`. Neither check saves screenshots or traces.
+
 ## Other settings
 
 - E2E_PORT: this run's port; every other test service's port is a free

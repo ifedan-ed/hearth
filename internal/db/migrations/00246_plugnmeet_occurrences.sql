@@ -7,6 +7,14 @@ CREATE UNIQUE INDEX talk_meetings_plugnmeet_room ON talk_meetings (plugnmeet_roo
     WHERE plugnmeet_room_id IS NOT NULL;
 ALTER TABLE appt_bookings ADD COLUMN plugnmeet_connection_id text;
 
+-- Only the original calendar item controls its meeting. A CalDAV move
+-- preserves the object's id. The link survives item removal long enough
+-- for the delete hook to retire the meeting, so object_id has no FK.
+CREATE TABLE talk_meeting_events (
+    meeting_id bigint PRIMARY KEY REFERENCES talk_meetings(id) ON DELETE CASCADE,
+    object_id bigint NOT NULL
+);
+
 -- Write before asking the provider to create a room. This record must
 -- survive deletion of the invitation, its organiser and the session
 -- receipt. No provider credentials or invitation tokens are stored here.
@@ -60,6 +68,7 @@ CREATE TRIGGER retire_plugnmeet_room AFTER DELETE OR UPDATE OF
     EXECUTE FUNCTION retire_plugnmeet_room();
 
 -- +goose Down
+DROP TABLE talk_meeting_events;
 DROP TRIGGER retire_plugnmeet_room ON talk_meetings;
 DROP FUNCTION retire_plugnmeet_room();
 DROP TABLE plugnmeet_cleanup;

@@ -76,6 +76,7 @@ type view struct {
 	Closed, Moving   string
 	// The form.
 	When, Error, Back string
+	MoveRevision      string
 	Taken             bool
 	Name, Email       string
 	Callback          bool
@@ -211,7 +212,11 @@ func (s *Service) render(w http.ResponseWriter, status int, name string, d view,
 }
 
 func (s *Service) message(w http.ResponseWriter, r *http.Request, status int, heading, msg string) {
-	s.render(w, status, "message", view{Title: heading, Heading: heading, Error: msg}, visitorOf(r, "UTC"))
+	// Messages have no local times. A browser-zone redirect would turn a
+	// rejected POST into a fresh GET and hide the reason it failed.
+	v := visitorOf(r, "UTC")
+	v.fixed = true
+	s.render(w, status, "message", view{Title: heading, Heading: heading, Error: msg}, v)
 }
 
 // errorText is an error as the visitor reads it.
@@ -272,21 +277,37 @@ func durationText(m int) string {
 	return strconv.Itoa(m) + " min"
 }
 
-// moving is the booking a "change time" visit moves, when the address
-// carries a booker's secret for this page.
-func (s *Service) moving(ctx context.Context, r *http.Request, o offer) (*store.ApptBooking, string) {
-	tok := r.URL.Query().Get("r")
-	if tok == "" {
-		tok = r.PostFormValue("r")
+// moveRevision detects a form left open across a change to the original
+// slot. It carries no contact details, connection or booking token and
+// grants no access. The booking link still authenticates every request.
+func moveRevision(b store.ApptBooking) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%d/%d/%d", b.ID, b.StartsAt.UnixMicro(), b.EndsAt.UnixMicro())))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// A stale or wrong-page change link must never turn into a new booking.
+// Older forms have no revision and still check the booking under lock.
+func (s *Service) moving(ctx context.Context, r *http.Request, o offer) (*store.ApptBooking, string, error) {
+	query, form := r.URL.Query(), r.PostForm
+	if !query.Has("r") && !form.Has("r") && !form.Has("moveRevision") {
+		return nil, "", nil
 	}
+	tok := query.Get("r")
 	if tok == "" {
-		return nil, ""
+		tok = form.Get("r")
+	}
+	if tok == "" || len(query["r"]) > 1 || len(form["r"]) > 1 || form.Has("r") && form.Get("r") != tok {
+		return nil, "", ErrBookingChanged
 	}
 	b, err := s.q.ApptBookingByToken(ctx, tokenHash(tok))
-	if err != nil || b.Status != "booked" || b.PageID == nil || *b.PageID != o.page.ID {
-		return nil, ""
+	if err != nil && !errors.Is(err, errNoRows) {
+		return nil, "", err
 	}
-	return &b, tok
+	if err != nil || b.Status != "booked" || b.PageID == nil || *b.PageID != o.page.ID || b.CalendarID == nil ||
+		b.OwnerID != o.owner.ID || form.Has("moveRevision") && (len(form["moveRevision"]) != 1 || form.Get("moveRevision") != moveRevision(b)) {
+		return nil, "", ErrBookingChanged
+	}
+	return &b, tok, nil
 }
 
 // minutesOf is the length asked for, when the page offers it, else the
@@ -311,7 +332,11 @@ func (s *Service) serveBook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := visitorOf(r, o.rules.Zone)
-	mv, tok := s.moving(ctx, r, o)
+	mv, tok, err := s.moving(ctx, r, o)
+	if err != nil {
+		s.message(w, r, statusOf(err), "Cannot change booking", errorText(err))
+		return
+	}
 	if mv != nil {
 		o = o.forBooking(*mv)
 	}
@@ -428,7 +453,11 @@ func (s *Service) serveForm(w http.ResponseWriter, r *http.Request) {
 	if z := pim.LoadZone(r.PostFormValue("tz")); z != nil {
 		v.loc = z
 	}
-	mv, tok := s.moving(ctx, r, o)
+	mv, tok, err := s.moving(ctx, r, o)
+	if err != nil {
+		s.message(w, r, statusOf(err), "Cannot change booking", errorText(err))
+		return
+	}
 	if mv != nil {
 		o = o.forBooking(*mv)
 	}
@@ -446,6 +475,7 @@ func (s *Service) serveForm(w http.ResponseWriter, r *http.Request) {
 		Answers: make([]string, len(o.rules.Questions)), Callback: o.rules.Callback}
 	if mv != nil {
 		d.Moving = "move"
+		d.MoveRevision = moveRevision(*mv)
 	}
 	if r.Method == http.MethodGet {
 		if !o.bookable() || !s.meetingAvailable(o.rules, mv) || !s.stillFree(ctx, o, start, length, mv) {
@@ -462,8 +492,8 @@ func (s *Service) serveForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if mv != nil {
-		if _, err := s.Reschedule(ctx, tok, start); err != nil {
-			d.Error, d.Taken = errorText(err), errors.Is(err, ErrSlotTaken)
+		if _, err := s.rescheduleBooking(ctx, tok, *mv, start); err != nil {
+			d.Error, d.Taken = errorText(err), errors.Is(err, ErrSlotTaken) || errors.Is(err, ErrBookingChanged)
 			s.render(w, statusOf(err), "form", d, v)
 			return
 		}
@@ -477,6 +507,13 @@ func (s *Service) serveForm(w http.ResponseWriter, r *http.Request) {
 	}
 	_, token, err := s.Book(ctx, slug, in)
 	if err != nil {
+		if errors.Is(err, ErrBookingChanged) {
+			// The visitor has no confirmation link. Do not offer to
+			// submit the same reservation again while its status is unclear.
+			s.message(w, r, http.StatusConflict, "Booking not confirmed",
+				"This booking changed while it was being saved. Contact the organiser to check its status.")
+			return
+		}
 		d.Error, d.Taken = errorText(err), errors.Is(err, ErrSlotTaken) || errors.Is(err, ErrUnavailable)
 		d.Name, d.Email, d.Answers = in.Name, in.Email, in.Answers
 		d.Phone = in.Phone

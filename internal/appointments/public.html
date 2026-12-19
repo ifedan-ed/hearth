@@ -30,7 +30,8 @@
 {{if .Error}}<div class="msg" role="alert">{{.Error}}</div>{{end}}
 {{if .Taken}}<p><a class="button primary" href="{{.Back}}">Choose another time</a></p>{{else}}
 <form method="post" class="stack card">
-{{if not .Moving}}<label>Name<input type="text" name="name" required maxlength="200" autocomplete="name" value="{{.Name}}"></label>
+{{if .Moving}}<input type="hidden" name="moveRevision" value="{{.MoveRevision}}">
+{{else}}<label>Name<input type="text" name="name" required maxlength="200" autocomplete="name" value="{{.Name}}"></label>
 <label>Email<input type="email" name="email" required maxlength="320" autocomplete="email" value="{{.Email}}"></label>
 {{if .Callback}}<label>Phone number<input type="tel" name="phone" required maxlength="40" autocomplete="tel" value="{{.Phone}}"></label>{{end}}
 {{range $i, $q := .Questions}}<label><span>{{$q.Label}}{{if not $q.Required}} <span class="muted">(optional)</span>{{end}}</span><textarea name="q{{$i}}" maxlength="5000"{{if $q.Required}} required{{end}}>{{index $.Answers $i}}</textarea></label>

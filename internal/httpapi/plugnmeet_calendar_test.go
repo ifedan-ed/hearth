@@ -61,6 +61,26 @@ func TestPlugNmeetCalendarAndBooking(t *testing.T) {
 	in := map[string]any{"title": "Project planning", "start": day + "T09:00:00", "end": day + "T10:00:00", "timeZone": "UTC", "description": "Draft notes.", "talkMeeting": pim.MeetingPlugNmeetNew, "rrule": "FREQ=WEEKLY"}
 	must(t, c.do("POST", events, in), 422)
 	delete(in, "rrule")
+	in["end"] = in["start"]
+	must(t, c.do("POST", events, in), 422)
+	in["end"] = day + "T10:00:00"
+
+	// Write permission on a shared calendar does not authorise using a
+	// provider account to create a room there. A plain event still works.
+	editor := e.user("calendareditor", false, "user")
+	d := e.client()
+	must(t, d.signin("calendareditor", pw), 200)
+	must(t, c.do("POST", fmt.Sprintf("/api/v1/pim/collections/%d/shares", cal),
+		map[string]any{"type": "user", "withId": editor.ID, "writable": true}), 200)
+	must(t, d.do("POST", events, in), 422)
+	plain := must(t, d.do("POST", events, map[string]any{"title": "Notes", "start": in["start"], "end": in["end"], "timeZone": "UTC"}), 201).body
+	plain["talkMeeting"] = pim.MeetingPlugNmeetNew
+	must(t, d.do("PUT", events+"/"+plain["uri"].(string), map[string]any{"event": plain, "etag": plain["etag"]}), 422)
+	var count int
+	if err := e.app.Pool.QueryRow(ctx, "SELECT count(*) FROM talk_meetings WHERE owner_id IN ($1, $2)", owner.ID, editor.ID).Scan(&count); err != nil || count != 0 {
+		t.Fatal("refused meeting created a reservation", count, err)
+	}
+
 	ev := must(t, c.do("POST", events, in), 201)
 	tok := ev.body["talkMeeting"].(string)
 	link := e.base + "/meet/" + tok
@@ -92,6 +112,8 @@ func TestPlugNmeetCalendarAndBooking(t *testing.T) {
 	ev.body["rrule"] = "FREQ=DAILY;COUNT=3"
 	update(ev.body, 422)
 	delete(ev.body, "rrule")
+	ev.body["end"] = ev.body["start"]
+	update(ev.body, 422)
 	if room(tok) != original {
 		t.Fatal("refused edit rotated a live room")
 	}

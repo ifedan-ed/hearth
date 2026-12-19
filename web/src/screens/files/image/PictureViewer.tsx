@@ -5,6 +5,7 @@
 // Edit opens the editor (its code loads then, not before); an SVG opens
 // in its code view. Everything here is light: the editor, the code view
 // and their styles are chunks of their own.
+import { focusViewerClose } from '../viewerFocus'
 import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { currentBoot } from '../../../lib/boot'
 import { useBackCloses } from '../../../lib/viewport'
@@ -58,7 +59,7 @@ export function PictureViewer({ item, items, onOpen, onClose, onDetails }: OpenW
   return (
     <div className="viewer pic-viewer" role="dialog" aria-modal="true" aria-label={item.name}>
       <div className="viewer-bar">
-        <IconButton icon="x" label="Close" autoFocus onClick={onClose} />
+        <IconButton icon="x" label="Close" ref={focusViewerClose} onClick={onClose} />
         <span className="vname">{item.name}</span>
         {ring.length > 1 && <span className="pic-count">{at + 1} / {ring.length}</span>}
         <IconButton icon={zoomed ? 'zoomOut' : 'zoomIn'} label={zoomed ? 'Fit' : 'Zoom in'} onClick={() => (zoomed ? stage.current?.fit() : stage.current?.zoom(2.5))} />
