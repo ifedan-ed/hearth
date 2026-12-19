@@ -210,10 +210,10 @@
 .fb-suggest { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: var(--font-size-300); }
 .fb-pick { border: 0; cursor: pointer; font: inherit; font-size: var(--font-size-200); }
 .att-who { cursor: default; border-bottom: 1px dotted var(--muted); }
-.fb { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; }
-.fb-scale { position: relative; height: 16px; margin-left: 130px; font-size: var(--font-size-200); color: var(--muted); }
+.fb { --fb-label: 124px; --fb-gap: 8px; display: flex; flex-direction: column; gap: 4px; padding: 8px 0; }
+.fb-scale { position: relative; height: 16px; margin-left: calc(var(--fb-label) + var(--fb-gap)); font-size: var(--font-size-200); color: var(--muted); }
 .fb-scale span { position: absolute; transform: translateX(-50%); }
-.fb-row { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 6px; align-items: center; }
+.fb-row { display: grid; grid-template-columns: var(--fb-label) minmax(0, 1fr); gap: var(--fb-gap); align-items: center; }
 .fb-who { font-size: var(--font-size-200); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fb-track { position: relative; height: 22px; background: var(--surface-2); border-radius: var(--radius-sm); cursor: pointer; overflow: hidden; }
 .fb-busy { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--muted) 55%, transparent); }
@@ -252,8 +252,7 @@
   .ag-ev .badge { display: none; }
   /* Start and end on two lines: one line ran into the title. */
   .ag-when { font-size: var(--font-size-200); white-space: normal; line-height: 1.25; }
-  .fb-row { grid-template-columns: 80px minmax(0, 1fr); }
-  .fb-scale { margin-left: 86px; }
+  .fb { --fb-label: 80px; }
 
   /* The editor as a page (Dialog's page, ui/sheet.css), as Outlook's and
      Google Calendar's on a phone: fields closer together, their labels
