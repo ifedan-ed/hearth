@@ -255,7 +255,7 @@ func (h listHooks) RowWritten(ctx context.Context, q *store.Queries, t store.Tbl
 	}
 	if w.Pending {
 		var err error
-		if after, err = s.askContentApproval(ctx, q, a, "item", w.Row.ID, t.ID, t.ScopeID, titleOf(w.Values, t.Title)); err != nil {
+		if after, err = s.askContentApproval(ctx, q, a, "item", w.Row.ID, t.ID, t.ScopeID, titleOf(w.Values, t.Title), nil); err != nil {
 			return nil, err
 		}
 	}

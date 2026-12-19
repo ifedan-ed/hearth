@@ -162,6 +162,9 @@ cd web && /usr/local/bin/loadwait npx playwright test
 
 Separate runs, because they change the server's settings:
 
+- Spaces document viewing: `scripts/gh-test.sh --specs spaces-library.spec.ts`
+  starts the pinned Office engine for this focused run. The ordinary
+  suite skips the real DOCX case when no engine is configured.
 - Office (office.spec): `E2E_OFFICE_DIR=$PWD/.work/office
   scripts/office-engines.sh up` prints the settings to export (its
   container and ports are this E2E_PORT's own; about 4 GB of memory at

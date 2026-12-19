@@ -23,42 +23,90 @@ func (s *Service) Changed(ctx context.Context, c pim.Change) {
 	if c.Collection.Kind != pim.KindCalendar {
 		return
 	}
-	var uid string
-	switch {
-	case c.New != nil:
-		uid = c.New.UID
-	case c.Old != nil:
-		uid = c.Old.UID
+	obj := c.New
+	if obj == nil {
+		obj = c.Old
 	}
-	if !strings.HasPrefix(uid, "appt-") {
+	if obj == nil || !strings.HasPrefix(obj.UID, "appt-") {
 		return
 	}
-	r, err := s.q.ApptBookingByUID(ctx, uid)
+	r, err := s.q.ApptBookingByUID(ctx, obj.UID)
 	if err != nil {
 		if !errors.Is(err, errNoRows) {
 			s.log.WarnContext(ctx, "booking of a changed event not read", "err", err)
 		}
 		return
 	}
-	if r.Status != "booked" {
+	// The attendee's copy (including an imported .ics) shares the UID.
+	// Only the specific resource the booking points at is authoritative.
+	matches := func(b store.ApptBooking) bool {
+		return b.Status == "booked" && b.CalendarID != nil &&
+			*b.CalendarID == c.Collection.ID && b.EventUri == obj.URI
+	}
+	if !matches(r) {
 		return
 	}
-	if c.New == nil || eventCancelled(c.New.Data) {
-		if _, err := s.q.ApptCancelBooking(ctx, r.ID); err != nil && !errors.Is(err, errNoRows) {
-			s.log.WarnContext(ctx, "booking of a deleted event not cancelled", "booking", r.ID, "err", err)
+	transfer := c.New == nil && c.Origin == "move"
+	cancelled := c.New == nil || eventCancelled(obj.Data)
+	var start, end time.Time
+	if !cancelled {
+		occ, ok := pim.FirstOccurrence([]byte(obj.Data), c.Collection.Zone(time.UTC))
+		if !ok || occ.Start.IsZero() || !occ.End.After(occ.Start) {
+			return
+		}
+		start, end = occ.Start, occ.End
+		if start.Equal(r.StartsAt) && end.Equal(r.EndsAt) {
+			return
+		}
+	}
+
+	var moved store.ApptBooking
+	err = s.tx(ctx, func(q *store.Queries) error {
+		if err := q.ApptLockOwner(ctx, r.OwnerID); err != nil {
+			return err
+		}
+		if transfer {
+			// PIM commits the move before emitting the two halves. Follow the
+			// stable object ID, even if the destination has a different URI.
+			return q.ApptRelocateBooking(ctx, store.ApptRelocateBookingParams{
+				BookingID: r.ID, ObjectID: obj.ID, CalendarID: r.CalendarID, EventUri: r.EventUri,
+			})
+		}
+		current, err := q.ApptBookingByID(ctx, r.ID)
+		if err != nil || !matches(current) {
+			return err
+		}
+		// A later edit may have committed while this hook waited.
+		stored, err := q.GetObject(ctx, store.GetObjectParams{CollectionID: c.Collection.ID, Uri: obj.URI})
+		if c.New == nil {
+			if !errors.Is(err, errNoRows) {
+				return err
+			}
+		} else {
+			if err != nil {
+				return err
+			}
+			if stored.ID != obj.ID || stored.Etag != obj.ETag {
+				return nil
+			}
+		}
+		if cancelled {
+			_, err = q.ApptCancelBooking(ctx, current.ID)
+			return err
+		}
+		if start.Equal(current.StartsAt) && end.Equal(current.EndsAt) {
+			return nil
+		}
+		moved, err = q.ApptMoveBooking(ctx, store.ApptMoveBookingParams{ID: current.ID, StartsAt: start, EndsAt: end})
+		return err
+	})
+	if err != nil {
+		if !errors.Is(err, errNoRows) {
+			s.log.WarnContext(ctx, "booking not updated after calendar change", "booking", r.ID, "err", err)
 		}
 		return
 	}
-	occ, ok := pim.FirstOccurrence([]byte(c.New.Data), c.Collection.Zone(time.UTC))
-	if !ok || occ.Start.IsZero() || !occ.End.After(occ.Start) {
-		return
-	}
-	if occ.Start.Equal(r.StartsAt) && occ.End.Equal(r.EndsAt) {
-		return
-	}
-	moved, err := s.q.ApptMoveBooking(ctx, store.ApptMoveBookingParams{ID: r.ID, StartsAt: occ.Start, EndsAt: occ.End})
-	if err != nil {
-		s.log.WarnContext(ctx, "booking of a moved event not moved", "booking", r.ID, "err", err)
+	if moved.ID == 0 {
 		return
 	}
 	rules := Rules{}

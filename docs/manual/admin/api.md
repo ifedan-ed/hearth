@@ -42,6 +42,7 @@ The document's version is the API's version, `1`.
 | Browser session | `session` (cookie) | The web app |
 | Sync token | `syncToken` (Bearer) | The sync apps (the sync API) |
 | SCIM token | `scimToken` (Bearer) | A directory provisioning accounts |
+| plugNmeet signature | `plugnmeetAuthorization` or `plugnmeetHashToken` | Meeting session notifications |
 | Webhook address | none: the token is in the address | Posting into a Talk chat |
 
 Hearth has no separate personal access tokens and no OAuth
@@ -121,6 +122,22 @@ curl -X POST -H 'Authorization: Bearer <token>' -H 'Content-Type: application/js
   bodies follow RFC 7643 and RFC 7644 (`application/scim+json`).
 - Office engines use the WOPI token and the engine key; nothing else
   calls those operations.
+
+### plugNmeet notifications
+
+With the [plugNmeet connection](configuration.md#optional-plugnmeet-connection)
+set up, use `POST /api/v1/meetings/plugnmeet/hook` for the provider's
+webhook. Keep the original JSON bytes, up to 1 MiB. Both
+`application/json` and `application/webhook+json` are accepted.
+
+Forward the raw signed token in `Authorization` or `Hash-Token`.
+If both are present they must match. Avoid logging either header or the
+body. Hearth checks the signature, issuer, expiry and body digest.
+A browser session alone cannot send these notifications.
+
+A verified notification receives 204. Only `session_ended` for the
+current room and session closes a session. Repeating an event has no
+effect. A media room finishing leaves the invitation unchanged.
 
 ## Errors
 

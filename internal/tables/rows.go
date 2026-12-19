@@ -184,7 +184,7 @@ func rowOut(a Access, t store.TblTable, have []cols.Column, r store.TblRow) Row 
 	lv := a.row(r.ScopeID)
 	raw := r.Data
 	mine := r.CreatedBy != nil && *r.CreatedBy == a.Actor.ID
-	if lv < acl.Edit && !mine && r.Approval != nil && *r.Approval != "approved" && r.ApprovedValues != nil {
+	if showsApprovedValues(lv, mine, r) {
 		raw = r.ApprovedValues
 	}
 	it := Row{ID: r.ID, Data: map[string]any{}, Version: r.Version, CreatedAt: r.CreatedAt, ModifiedAt: r.ModifiedAt, Unique: r.ScopeID != nil}
@@ -312,10 +312,16 @@ func Readable(t store.TblTable, a Access, r store.TblRow) bool {
 	return !hidden
 }
 
-// RowFor is a row one may read, as stored, for Spaces' own uses of a row
-// (a sign-off's title, its permissions).
-func RowFor(ctx context.Context, q *store.Queries, open Open, id int64) (store.TblTable, Access, store.TblRow, error) {
-	return readRow(ctx, q, open, id)
+func showsApprovedValues(lv acl.Level, mine bool, r store.TblRow) bool {
+	return lv < acl.Edit && !mine && r.Approval != nil && *r.Approval != "approved" && r.ApprovedValues != nil
+}
+
+// CurrentReadable says whether rowOut shows this person the values a
+// pending request asks them to review. Reading a previous version alone
+// is sufficient only for the ordinary listing and approval history.
+func CurrentReadable(t store.TblTable, a Access, r store.TblRow) bool {
+	mine := r.CreatedBy != nil && *r.CreatedBy == a.Actor.ID
+	return Readable(t, a, r) && !showsApprovedValues(a.row(r.ScopeID), mine, r)
 }
 
 // ----------------------------------------------------------------- writes --

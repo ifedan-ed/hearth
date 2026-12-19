@@ -118,6 +118,12 @@ func (s *Service) check(ctx context.Context, u pim.User, in *PageInput) error {
 	if err := in.Rules.Check(); err != nil {
 		return err
 	}
+	if in.Active && in.Rules.PlugNmeet && !s.PlugNmeetOn() {
+		return fault.Invalid("rules_plugNmeet", "plugNmeet is unavailable. Choose another appointment type.")
+	}
+	if in.Active && in.Rules.TalkMeeting && !s.TalkMeetingsOn() {
+		return fault.Invalid("rules_talkMeeting", "Talk calls are unavailable. Choose another appointment type.")
+	}
 	if err := s.writableCalendar(ctx, u, in.CalendarID); err != nil {
 		return err
 	}

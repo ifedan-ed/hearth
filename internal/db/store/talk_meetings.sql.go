@@ -11,19 +11,21 @@ import (
 )
 
 const talkCreateMeeting = `-- name: TalkCreateMeeting :one
-INSERT INTO talk_meetings (token, room_id, owner_id, title, starts_at, ends_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees
+INSERT INTO talk_meetings (token, room_id, owner_id, title, starts_at, ends_at, expires_at, plugnmeet_connection_id, plugnmeet_room_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id
 `
 
 type TalkCreateMeetingParams struct {
-	Token     string
-	RoomID    *int64
-	OwnerID   int64
-	Title     string
-	StartsAt  time.Time
-	EndsAt    *time.Time
-	ExpiresAt *time.Time
+	Token                 string
+	RoomID                *int64
+	OwnerID               int64
+	Title                 string
+	StartsAt              time.Time
+	EndsAt                *time.Time
+	ExpiresAt             *time.Time
+	PlugnmeetConnectionID *string
+	PlugnmeetRoomID       *string
 }
 
 func (q *Queries) TalkCreateMeeting(ctx context.Context, arg TalkCreateMeetingParams) (TalkMeeting, error) {
@@ -35,6 +37,8 @@ func (q *Queries) TalkCreateMeeting(ctx context.Context, arg TalkCreateMeetingPa
 		arg.StartsAt,
 		arg.EndsAt,
 		arg.ExpiresAt,
+		arg.PlugnmeetConnectionID,
+		arg.PlugnmeetRoomID,
 	)
 	var i TalkMeeting
 	err := row.Scan(
@@ -51,6 +55,8 @@ func (q *Queries) TalkCreateMeeting(ctx context.Context, arg TalkCreateMeetingPa
 		&i.CreatedAt,
 		&i.OpenDoor,
 		&i.Invitees,
+		&i.PlugnmeetConnectionID,
+		&i.PlugnmeetRoomID,
 	)
 	return i, err
 }
@@ -113,27 +119,29 @@ func (q *Queries) TalkForgetMeetings(ctx context.Context, days int32) (int64, er
 }
 
 const talkMeetingByToken = `-- name: TalkMeetingByToken :one
-SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
+SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
 FROM talk_meetings m LEFT JOIN users u ON u.id = m.owner_id
 WHERE m.token = $1
 `
 
 type TalkMeetingByTokenRow struct {
-	ID            int64
-	Token         string
-	RoomID        *int64
-	OwnerID       int64
-	Title         string
-	StartsAt      time.Time
-	EndsAt        *time.Time
-	UntilAt       *time.Time
-	ExpiresAt     *time.Time
-	EndedAt       *time.Time
-	CreatedAt     time.Time
-	OpenDoor      bool
-	Invitees      []int64
-	OwnerDisplay  string
-	OwnerUsername string
+	ID                    int64
+	Token                 string
+	RoomID                *int64
+	OwnerID               int64
+	Title                 string
+	StartsAt              time.Time
+	EndsAt                *time.Time
+	UntilAt               *time.Time
+	ExpiresAt             *time.Time
+	EndedAt               *time.Time
+	CreatedAt             time.Time
+	OpenDoor              bool
+	Invitees              []int64
+	PlugnmeetConnectionID *string
+	PlugnmeetRoomID       *string
+	OwnerDisplay          string
+	OwnerUsername         string
 }
 
 func (q *Queries) TalkMeetingByToken(ctx context.Context, token string) (TalkMeetingByTokenRow, error) {
@@ -153,6 +161,8 @@ func (q *Queries) TalkMeetingByToken(ctx context.Context, token string) (TalkMee
 		&i.CreatedAt,
 		&i.OpenDoor,
 		&i.Invitees,
+		&i.PlugnmeetConnectionID,
+		&i.PlugnmeetRoomID,
 		&i.OwnerDisplay,
 		&i.OwnerUsername,
 	)
@@ -184,7 +194,7 @@ const talkMeetingDoor = `-- name: TalkMeetingDoor :one
 
 UPDATE talk_meetings SET open_door = $1
 WHERE token = $2 AND owner_id = $3 AND ended_at IS NULL
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id
 `
 
 type TalkMeetingDoorParams struct {
@@ -212,6 +222,8 @@ func (q *Queries) TalkMeetingDoor(ctx context.Context, arg TalkMeetingDoorParams
 		&i.CreatedAt,
 		&i.OpenDoor,
 		&i.Invitees,
+		&i.PlugnmeetConnectionID,
+		&i.PlugnmeetRoomID,
 	)
 	return i, err
 }
@@ -239,6 +251,17 @@ func (q *Queries) TalkMeetingGuest(ctx context.Context, arg TalkMeetingGuestPara
 	var i TalkMeetingGuestRow
 	err := row.Scan(&i.ID, &i.Name)
 	return i, err
+}
+
+const talkMeetingHostEnabled = `-- name: TalkMeetingHostEnabled :one
+SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND kind = 'user' AND disabled_at IS NULL)::boolean
+`
+
+func (q *Queries) TalkMeetingHostEnabled(ctx context.Context, id int64) (bool, error) {
+	row := q.db.QueryRow(ctx, talkMeetingHostEnabled, id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const talkMeetingKnock = `-- name: TalkMeetingKnock :one
@@ -272,16 +295,19 @@ func (q *Queries) TalkMeetingKnock(ctx context.Context, arg TalkMeetingKnockPara
 
 const talkMeetingUntil = `-- name: TalkMeetingUntil :one
 UPDATE talk_meetings SET until_at = $1,
-    expires_at = coalesce($1::timestamptz, ends_at + make_interval(secs => $2::float8))
-WHERE token = $3 AND owner_id = $4 AND ended_at IS NULL
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees
+    plugnmeet_room_id = CASE WHEN plugnmeet_connection_id IS NOT NULL AND until_at IS DISTINCT FROM $1
+        THEN $2::text ELSE plugnmeet_room_id END,
+    expires_at = coalesce($1::timestamptz, ends_at + make_interval(secs => $3::float8))
+WHERE token = $4 AND owner_id = $5 AND ended_at IS NULL
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id
 `
 
 type TalkMeetingUntilParams struct {
-	UntilAt *time.Time
-	Grace   float64
-	Token   string
-	OwnerID int64
+	UntilAt    *time.Time
+	NextRoomID string
+	Grace      float64
+	Token      string
+	OwnerID    int64
 }
 
 // The organiser's own time for the link to stop (NULL: back to the
@@ -289,6 +315,7 @@ type TalkMeetingUntilParams struct {
 func (q *Queries) TalkMeetingUntil(ctx context.Context, arg TalkMeetingUntilParams) (TalkMeeting, error) {
 	row := q.db.QueryRow(ctx, talkMeetingUntil,
 		arg.UntilAt,
+		arg.NextRoomID,
 		arg.Grace,
 		arg.Token,
 		arg.OwnerID,
@@ -308,8 +335,21 @@ func (q *Queries) TalkMeetingUntil(ctx context.Context, arg TalkMeetingUntilPara
 		&i.CreatedAt,
 		&i.OpenDoor,
 		&i.Invitees,
+		&i.PlugnmeetConnectionID,
+		&i.PlugnmeetRoomID,
 	)
 	return i, err
+}
+
+const talkMeetingUsesPlugNmeet = `-- name: TalkMeetingUsesPlugNmeet :one
+SELECT EXISTS(SELECT 1 FROM talk_meetings WHERE token = $1 AND plugnmeet_connection_id IS NOT NULL)::boolean
+`
+
+func (q *Queries) TalkMeetingUsesPlugNmeet(ctx context.Context, token string) (bool, error) {
+	row := q.db.QueryRow(ctx, talkMeetingUsesPlugNmeet, token)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const talkMeetingWaitState = `-- name: TalkMeetingWaitState :one
@@ -392,21 +432,26 @@ func (q *Queries) TalkMeetingsDue(ctx context.Context) ([]int64, error) {
 
 const talkScheduleMeeting = `-- name: TalkScheduleMeeting :one
 UPDATE talk_meetings SET title = $1, starts_at = $2, ends_at = $3, invitees = $4::bigint[],
+    plugnmeet_room_id = CASE WHEN plugnmeet_connection_id IS NOT NULL AND
+        (starts_at IS DISTINCT FROM $2 OR ends_at IS DISTINCT FROM $3
+         OR title IS DISTINCT FROM $1 OR invitees IS DISTINCT FROM $4::bigint[])
+        THEN $5::text ELSE plugnmeet_room_id END,
     until_at = CASE WHEN until_at IS NOT NULL AND until_at > $2 THEN until_at END,
     expires_at = CASE WHEN until_at IS NOT NULL AND until_at > $2 THEN until_at
-        ELSE $3::timestamptz + make_interval(secs => $5::float8) END
-WHERE token = $6 AND owner_id = $7 AND ended_at IS NULL
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees
+        ELSE $3::timestamptz + make_interval(secs => $6::float8) END
+WHERE token = $7 AND owner_id = $8 AND ended_at IS NULL
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id
 `
 
 type TalkScheduleMeetingParams struct {
-	Title    string
-	StartsAt time.Time
-	EndsAt   *time.Time
-	Invitees []int64
-	Grace    float64
-	Token    string
-	OwnerID  int64
+	Title      string
+	StartsAt   time.Time
+	EndsAt     *time.Time
+	Invitees   []int64
+	NextRoomID string
+	Grace      float64
+	Token      string
+	OwnerID    int64
 }
 
 // The event moved (or its title changed): its times, and when the link
@@ -421,6 +466,7 @@ func (q *Queries) TalkScheduleMeeting(ctx context.Context, arg TalkScheduleMeeti
 		arg.StartsAt,
 		arg.EndsAt,
 		arg.Invitees,
+		arg.NextRoomID,
 		arg.Grace,
 		arg.Token,
 		arg.OwnerID,
@@ -440,6 +486,8 @@ func (q *Queries) TalkScheduleMeeting(ctx context.Context, arg TalkScheduleMeeti
 		&i.CreatedAt,
 		&i.OpenDoor,
 		&i.Invitees,
+		&i.PlugnmeetConnectionID,
+		&i.PlugnmeetRoomID,
 	)
 	return i, err
 }

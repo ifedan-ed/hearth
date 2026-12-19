@@ -78,14 +78,16 @@ type view struct {
 	When, Error, Back string
 	Taken             bool
 	Name, Email       string
+	Callback          bool
+	Phone             string
 	Questions         []Question
 	Answers           []string
 	// A booking's page.
-	Done, Location, Link string
-	Cancelled, Confirm   bool
-	CancelURL, Self, ICS string
-	Move, AskCancel      string
-	Again                string
+	Done, Location, Link, LinkHost string
+	Cancelled, Confirm             bool
+	CancelURL, Self, ICS           string
+	Move, AskCancel                string
+	Again                          string
 	// A poll.
 	Chosen  string
 	Options []optionView
@@ -205,10 +207,12 @@ func facts(o offer, minutes int) []string {
 	if minutes > 0 {
 		out = append(out, durationText(minutes))
 	}
-	if o.rules.Location != "" {
+	if o.rules.Callback {
+		out = append(out, "Phone call — the organiser will call you")
+	} else if o.rules.Location != "" {
 		out = append(out, o.rules.Location)
 	}
-	if o.rules.Link != "" || o.rules.TalkMeeting {
+	if o.rules.Link != "" || o.rules.TalkMeeting || o.rules.PlugNmeet {
 		out = append(out, "Video meeting")
 	}
 	return out
@@ -267,6 +271,9 @@ func (s *Service) serveBook(w http.ResponseWriter, r *http.Request) {
 	}
 	v := visitorOf(r, o.rules.Zone)
 	mv, tok := s.moving(ctx, r, o)
+	if mv != nil {
+		o = o.forBooking(*mv)
+	}
 	minutes := minutesOf(r, o, mv)
 	base := "/p/book/" + slug
 	d := view{Title: o.page.Title, Owner: ownerName(o.owner), Heading: o.page.Title, Description: o.rules.Description,
@@ -287,7 +294,7 @@ func (s *Service) serveBook(w http.ResponseWriter, r *http.Request) {
 	if mv != nil {
 		d.Moving = "Now: " + v.span(mv.StartsAt, mv.EndsAt)
 	}
-	if !o.bookable() {
+	if !o.bookable() || !s.meetingAvailable(o.rules, mv) {
 		d.Closed = "Not taking bookings"
 		s.render(w, http.StatusOK, "book", d, v)
 		return
@@ -381,6 +388,9 @@ func (s *Service) serveForm(w http.ResponseWriter, r *http.Request) {
 		v.loc = z
 	}
 	mv, tok := s.moving(ctx, r, o)
+	if mv != nil {
+		o = o.forBooking(*mv)
+	}
 	minutes := minutesOf(r, o, mv)
 	length := time.Duration(minutes) * time.Minute
 	back := url.Values{}
@@ -392,12 +402,12 @@ func (s *Service) serveForm(w http.ResponseWriter, r *http.Request) {
 	}
 	d := view{Title: o.page.Title, Owner: ownerName(o.owner), Heading: o.page.Title, Facts: facts(o, minutes),
 		When: v.when(start, start.Add(length)), Back: v.with("/p/book/"+slug, back), Questions: o.rules.Questions,
-		Answers: make([]string, len(o.rules.Questions))}
+		Answers: make([]string, len(o.rules.Questions)), Callback: o.rules.Callback}
 	if mv != nil {
 		d.Moving = "move"
 	}
 	if r.Method == http.MethodGet {
-		if !o.bookable() || !s.stillFree(ctx, o, start, length, mv) {
+		if !o.bookable() || !s.meetingAvailable(o.rules, mv) || !s.stillFree(ctx, o, start, length, mv) {
 			d.Taken, d.Error = true, "This time is no longer free."
 			s.render(w, http.StatusOK, "form", d, v)
 			return
@@ -420,6 +430,7 @@ func (s *Service) serveForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := BookInput{Start: start, Minutes: minutes, Name: r.PostFormValue("name"), Email: r.PostFormValue("email"), Zone: v.loc.String()}
+	in.Phone = r.PostFormValue("phone")
 	for i := range o.rules.Questions {
 		in.Answers = append(in.Answers, r.PostFormValue("q"+strconv.Itoa(i)))
 	}
@@ -427,6 +438,7 @@ func (s *Service) serveForm(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		d.Error, d.Taken = errorText(err), errors.Is(err, ErrSlotTaken) || errors.Is(err, ErrUnavailable)
 		d.Name, d.Email, d.Answers = in.Name, in.Email, in.Answers
+		d.Phone = in.Phone
 		s.render(w, statusOf(err), "form", d, v)
 		return
 	}
@@ -458,10 +470,12 @@ func (s *Service) bookingPage(ctx context.Context, token string) (store.ApptBook
 			}
 		}
 	}
-	return b, o, nil
+	return b, o.forBooking(b), nil
 }
 
-var doneWords = map[string]string{"booked": "Booked", "moved": "Moved", "cancelled": "Cancelled"}
+// A completion link may be reopened after the booking changes. Only
+// the stored status can mark it cancelled, even on an earlier link.
+var doneWords = map[string]string{"booked": "Booked", "moved": "Moved"}
 
 // serveBooking is a booking's own page for its booker.
 func (s *Service) serveBooking(w http.ResponseWriter, r *http.Request) {
@@ -474,15 +488,25 @@ func (s *Service) serveBooking(w http.ResponseWriter, r *http.Request) {
 	}
 	v := visitorOf(r, b.Zone)
 	self := "/p/booking/" + tok
-	d := view{Title: b.Title, Owner: ownerName(o.owner), Heading: b.Title, Facts: facts(o, int(b.EndsAt.Sub(b.StartsAt)/time.Minute)),
+	d := view{Title: b.Title, Owner: ownerName(o.owner), Heading: b.Title, Facts: []string{durationText(int(b.EndsAt.Sub(b.StartsAt) / time.Minute))},
 		When: v.when(b.StartsAt, b.EndsAt), Location: o.rules.Location, Link: s.joinLink(o, b), Name: b.Name, Email: b.Email,
 		Done: doneWords[r.URL.Query().Get("done")], Cancelled: b.Status != "booked", Self: v.with(self, nil),
 		ICS: self + "/event.ics", CancelURL: v.with(self+"/cancel", nil), AskCancel: v.with(self, url.Values{"cancel": {"1"}}),
 		Confirm: r.URL.Query().Get("cancel") == "1", ZonesURL: "/p/zones?to=" + url.QueryEscape(r.URL.RequestURI())}
+	if d.Cancelled {
+		d.Done = "Cancelled"
+		d.Link = ""
+	} else if o.rules.Callback {
+		d.Facts = append(d.Facts, "Phone call — the organiser will call you")
+	} else if d.Link != "" {
+		if u, err := url.Parse(d.Link); err == nil {
+			d.LinkHost = u.Host
+		}
+	}
 	if d.Cancelled && o.bookable() {
 		d.Again = v.with("/p/book/"+o.page.Slug, nil)
 	}
-	if !d.Cancelled && o.bookable() {
+	if !d.Cancelled && o.bookable() && s.meetingAvailable(o.rules, &b) {
 		d.Move = v.with("/p/book/"+o.page.Slug, url.Values{"r": {tok}})
 	}
 	s.render(w, http.StatusOK, "booking", d, v)
@@ -512,8 +536,11 @@ func (s *Service) serveICS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	parts := s.ownerCopy(r.Context(), o, b, 0)
+	if o.rules.Callback {
+		parts.Location = o.rules.Location
+	}
 	parts.Summary = b.Title + " with " + ownerName(o.owner)
-	parts.Description, parts.Alarm = "", 0
+	parts.Description, parts.Alarm, parts.Meeting = "", 0, ""
 	if o.rules.Zone == "" {
 		parts.Zone = b.Zone
 	}

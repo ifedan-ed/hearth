@@ -204,14 +204,20 @@ func TestRulesCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, bad := range map[string]func(r *Rules){
-		"zone":     func(r *Rules) { r.Zone = "Mars/Base" },
-		"backward": func(r *Rules) { r.Weekly[1] = []Span{{"10:00", "09:00"}} },
-		"overlap":  func(r *Rules) { r.Weekly[1] = []Span{{"09:00", "11:00"}, {"10:00", "12:00"}} },
-		"duration": func(r *Rules) { r.Durations = []int{0} },
-		"twice":    func(r *Rules) { r.Durations = []int{30, 30} },
-		"date":     func(r *Rules) { r.Overrides = []Override{{Date: "tomorrow"}} },
-		"link":     func(r *Rules) { r.Link = "javascript:alert(1)" },
-		"step":     func(r *Rules) { r.Step = 0 },
+		"zone":              func(r *Rules) { r.Zone = "Mars/Base" },
+		"backward":          func(r *Rules) { r.Weekly[1] = []Span{{"10:00", "09:00"}} },
+		"overlap":           func(r *Rules) { r.Weekly[1] = []Span{{"09:00", "11:00"}, {"10:00", "12:00"}} },
+		"duration":          func(r *Rules) { r.Durations = []int{0} },
+		"twice":             func(r *Rules) { r.Durations = []int{30, 30} },
+		"date":              func(r *Rules) { r.Overrides = []Override{{Date: "tomorrow"}} },
+		"link":              func(r *Rules) { r.Link = "javascript:alert(1)" },
+		"empty host":        func(r *Rules) { r.Link = "https:///no-host" },
+		"credentials":       func(r *Rules) { r.Link = "https://person@example.test/meeting" },
+		"two links":         func(r *Rules) { r.Link, r.TalkMeeting = "https://example.test/meeting", true },
+		"two services":      func(r *Rules) { r.TalkMeeting, r.PlugNmeet = true, true },
+		"service and link":  func(r *Rules) { r.PlugNmeet, r.Link = true, "https://example.test/meeting" },
+		"service and phone": func(r *Rules) { r.PlugNmeet, r.Callback = true, true },
+		"step":              func(r *Rules) { r.Step = 0 },
 	} {
 		r := rules("Africa/Lagos", weekdays(Span{"09:00", "17:00"}))
 		bad(&r)

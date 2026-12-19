@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"hearth/internal/db/store"
+	"hearth/internal/extract"
 	"hearth/internal/pdfpage"
 	"hearth/internal/vectors"
 )
@@ -118,7 +119,13 @@ func (s *Service) indexDoc(ctx context.Context, kind, ref string, prio int) erro
 		if had && old.Etag == ld.Doc.Etag && old.Hash != nil && old.State != StateFailed && !s.cutBook(ctx, ld, old.Hash) {
 			// Unchanged content: only the place may have moved.
 			hash = old.Hash
-		} else if hash, err = s.textOf(ctx, ld, prio); err != nil {
+		} else if hash, err = s.textOf(ctx, ld, prio); errors.Is(err, extract.ErrUnsupported) {
+			// A binary upload with a text extension can replace an
+			// indexed file. Remove its old searchable content. Do not
+			// cache an empty extraction against the bytes, since another
+			// file can have the correct extension.
+			return s.Forget(ctx, src.Kinds(), []string{ref})
+		} else if err != nil {
 			return err
 		}
 		t, err := s.q.IndexText(ctx, hash)
@@ -218,6 +225,9 @@ func (s *Service) textOf(ctx context.Context, ld Loaded, prio int) ([]byte, erro
 	x, err := s.Reader.Read(ctx, ld.Name, ld.Doc.Mime, data)
 	if err != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	if errors.Is(err, extract.ErrUnsupported) {
+		return nil, err
 	}
 	return sum, s.storeText(ctx, ld, sum, x, err, cut, start)
 }

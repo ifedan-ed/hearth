@@ -53,11 +53,74 @@ func PreviewSize(n int) int {
 	return previewSizes[len(previewSizes)-1]
 }
 
+// VersionPreview renders the exact content selected by Spaces,
+// never populating the current file's thumbnail cache with historical data.
+func (s *Service) VersionPreview(ctx context.Context, u User, n Node, vid int64, w, h int) ([]byte, string, string, error) {
+	if vid == 0 {
+		// Generate from a pinned snapshot, not the mutable storage path.
+		// Bound memory even for formats a previewer reads multiple times.
+		const limit = 16 << 20
+		if !s.HasPreview(n) || n.Size > limit || s.EndToEnd(ctx, u, n.Path) {
+			return nil, "", "", ErrNoPreview
+		}
+		r, err := s.ReadSelected(ctx, u, n)
+		if err != nil {
+			return nil, "", "", err
+		}
+		defer r.Close()
+		b, err := io.ReadAll(io.LimitReader(r, limit+1))
+		if err != nil || int64(len(b)) != n.Size {
+			return nil, "", "", ErrNoPreview
+		}
+		data, mime, err := s.previewer.Generate(ctx, n.Mime, snapshotSource(b), PreviewSize(w), PreviewSize(h))
+		if err != nil {
+			return nil, "", "", ErrNoPreview
+		}
+		return data, mime, n.ETag, nil
+	}
+	got, v, r, err := s.ReadVersion(ctx, u, n.Path, vid)
+	if err != nil {
+		return nil, "", "", err
+	}
+	r.Close()
+	got.Size = v.Size
+	if got.ID != n.ID || !got.Perm.Has(PermRead) || !s.HasPreview(got) || s.EndToEnd(ctx, u, n.Path) {
+		return nil, "", "", ErrNoPreview
+	}
+	src := &backendSource{b: s.primary, path: versionPath(n.ID, vid), size: v.Size}
+	data, mime, err := s.previewer.Generate(ctx, got.Mime, src, PreviewSize(w), PreviewSize(h))
+	if err != nil {
+		return nil, "", "", ErrNoPreview
+	}
+	return data, mime, "version-" + strconv.FormatInt(vid, 10), nil
+}
+
+// snapshotSource can be reopened without resolving a live name again.
+type snapshotSource []byte
+type snapshotReader struct{ *bytes.Reader }
+
+func (snapshotReader) Close() error  { return nil }
+func (b snapshotSource) Size() int64 { return int64(len(b)) }
+func (b snapshotSource) Open(context.Context) (io.ReadSeekCloser, error) {
+	return snapshotReader{bytes.NewReader(b)}, nil
+}
+
 // Preview gives a thumbnail of a file at most w by h (rounded up to the
 // sizes Hearth makes), from the cache in the primary store or made now and
 // kept there, keyed by the file's id and etag so a changed file gets a new
 // one. Also returns the etag it belongs to, for HTTP caching.
 func (s *Service) Preview(ctx context.Context, u User, p string, w, h int) ([]byte, string, string, error) {
+	return s.preview(ctx, u, p, w, h, nil)
+}
+
+// PreviewSelected keeps a thumbnail tied to the authorised library entry.
+// Cache hits stay cheap. On a miss, each range is opened against the same
+// file and etag, including when a renderer seeks during a replacement.
+func (s *Service) PreviewSelected(ctx context.Context, u User, n Node, w, h int) ([]byte, string, string, error) {
+	return s.preview(ctx, u, n.Path, w, h, &n)
+}
+
+func (s *Service) preview(ctx context.Context, u User, p string, w, h int, selected *Node) ([]byte, string, string, error) {
 	l, err := s.resolve(ctx, u, p)
 	if err != nil {
 		return nil, "", "", err
@@ -69,6 +132,9 @@ func (s *Service) Preview(ctx context.Context, u User, p string, w, h int) ([]by
 	if err != nil {
 		return nil, "", "", err
 	}
+	if selected != nil && (e.ID != selected.ID || e.Etag != selected.ETag) {
+		return nil, "", "", ErrNotFound
+	}
 	n := node(l.m, e)
 	if !s.HasPreview(n) || s.inE2EE(ctx, l.m.key, l.inner) {
 		// End-to-end files are sealed bytes to the server: previews of
@@ -78,6 +144,11 @@ func (s *Service) Preview(ctx context.Context, u User, p string, w, h int) ([]by
 	w, h = PreviewSize(w), PreviewSize(h)
 	dir := "previews/" + strconv.FormatInt(e.ID, 10)
 	name := strings.ReplaceAll(e.Etag, "/", "_") + "-" + strconv.Itoa(w) + "x" + strconv.Itoa(h)
+	// A selected read may only reuse a preview made under the same
+	// identity checks. Keep the etag prefix for normal cache cleanup.
+	if selected != nil {
+		name += "-selected"
+	}
 	for _, ext := range []string{".jpg", ".png"} {
 		if r, err := s.primary.Read(ctx, dir+"/"+name+ext, 0, -1); err == nil {
 			data, err := io.ReadAll(r)
@@ -87,7 +158,12 @@ func (s *Service) Preview(ctx context.Context, u User, p string, w, h int) ([]by
 			}
 		}
 	}
-	src := &backendSource{b: l.m.backend, path: l.inner, size: e.Size}
+	var src PreviewSource = &backendSource{b: l.m.backend, path: l.inner, size: e.Size}
+	if selected != nil {
+		src = selectedPreview{size: e.Size, open: func(ctx context.Context, off int64) (io.ReadCloser, error) {
+			return s.openSelection(ctx, l, *selected, off)
+		}}
+	}
 	data, ctype, err := s.previewer.Generate(ctx, e.Mime, src, w, h)
 	if err != nil {
 		s.log.DebugContext(ctx, "no preview", "file", e.ID, "err", err)
@@ -149,7 +225,42 @@ func (s *backendSource) OpenFile(ctx context.Context) (*os.File, error) {
 }
 
 func (s *backendSource) Open(ctx context.Context) (io.ReadSeekCloser, error) {
-	return &backendSeeker{ctx: ctx, b: s.b, path: s.path, size: s.size}, nil
+	return &backendSeeker{ctx: ctx, open: func(ctx context.Context, off int64) (io.ReadCloser, error) {
+		return s.b.Read(ctx, s.path, off, -1)
+	}, size: s.size}, nil
+}
+
+type selectedPreview struct {
+	size int64
+	open func(context.Context, int64) (io.ReadCloser, error)
+}
+
+func (s selectedPreview) Size() int64 { return s.size }
+
+// OpenFile preserves the local video fast path without reopening a
+// mutable name. openHeld has already buffered the first byte. Transfer
+// the descriptor to the caller at byte zero, or close the remote stream.
+func (s selectedPreview) OpenFile(ctx context.Context) (*os.File, error) {
+	r, err := s.open(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+	h, local := r.(heldFile)
+	if local {
+		if f, ok := h.Closer.(*os.File); ok {
+			if _, err := f.Seek(0, io.SeekStart); err != nil {
+				r.Close()
+				return nil, err
+			}
+			return f, nil
+		}
+	}
+	r.Close()
+	return nil, nil
+}
+
+func (s selectedPreview) Open(ctx context.Context) (io.ReadSeekCloser, error) {
+	return &backendSeeker{ctx: ctx, open: s.open, size: s.size}, nil
 }
 
 // backendSeeker reads a backend file with Seek, opening a range read at the
@@ -157,8 +268,7 @@ func (s *backendSource) Open(ctx context.Context) (io.ReadSeekCloser, error) {
 // downloading the whole file first.
 type backendSeeker struct {
 	ctx  context.Context
-	b    storage.Backend
-	path string
+	open func(context.Context, int64) (io.ReadCloser, error)
 	size int64
 	off  int64
 	cur  io.ReadCloser
@@ -169,7 +279,7 @@ func (r *backendSeeker) Read(p []byte) (int, error) {
 		return 0, io.EOF
 	}
 	if r.cur == nil {
-		rc, err := r.b.Read(r.ctx, r.path, r.off, -1)
+		rc, err := r.open(r.ctx, r.off)
 		if err != nil {
 			return 0, err
 		}

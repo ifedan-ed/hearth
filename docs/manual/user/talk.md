@@ -286,7 +286,9 @@ Select Add (the plus) in the composer:
   a larger file is put in your Talk folder in Files and shared with the
   chat.
 - Share from Files: shares one of your files with the chat's members,
-  shown as a card.
+  shown as a card. If sharing fails for anyone, Talk does not send the
+  card. People already granted access keep it. Check the file's sharing
+  settings in Files before retrying.
 - New document, New spreadsheet, New presentation, New text document or
   New whiteboard: asks for a name, then makes the file in Files under
   Talk, in a folder named after the chat, shares it with everyone in the
@@ -513,13 +515,19 @@ invitation, the email, the event in Calendar or the booking's page.
 1. Open the meeting's link.
 2. If you are not signed in to Hearth, type Your name and select
    Continue. The others see you under that name.
-3. If you need someone to let you in, the page tells you before you
-   join. Select Join with video, or Join with audio only. If the request
-   fails, the page shows the error and you can try again.
+3. For Talk, select Join with video or Join with audio only.
+   For plugNmeet, select Join. The page tells you if you need to wait
+   for someone to let you in.
 
 People signed in to Hearth join under their own name. You can join
-before the meeting starts. During the meeting you have the same controls
-as in any call, and Chat.
+before the meeting starts. Talk meetings have the usual call controls
+and Chat.
+
+A plugNmeet meeting opens in a new tab. Your name is shared with the
+meeting service. Allow the new tab if your browser blocks it. If you
+admit visitors, keep the Hearth page open too. Select Join again to
+return to the meeting. Share the Hearth invitation with others. The
+address in the meeting tab is for your own visit.
 
 ### The lobby
 

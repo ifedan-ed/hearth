@@ -90,11 +90,18 @@ func (s *Service) FreeBusy(ctx context.Context, owner User, from, to time.Time) 
 // read; one gone or no longer readable is skipped: it holds no time of
 // theirs any more), leaving out the event whose UID
 // is except: a booking being moved does not stand in its own way
-// (internal/appointments).
-func (s *Service) FreeBusyIn(ctx context.Context, owner User, ids []int64, from, to time.Time, except string) ([]Busy, error) {
+// (internal/appointments). The caller supplies its queries so every read
+// under the booking owner's lock stays on the transaction's connection.
+// Borrowing another one can deadlock when all other connections are
+// waiting for the same lock.
+func (s *Service) FreeBusyIn(ctx context.Context, q *store.Queries, owner User, ids []int64, from, to time.Time, except string) ([]Busy, error) {
+	// Scope both Collection's access checks and InRange's event reads
+	// to this call. Other users of the shared service keep their pool.
+	reader := *s
+	reader.q = q
 	colls := make([]Collection, 0, len(ids))
 	for _, id := range ids {
-		c, err := s.Collection(ctx, owner, id)
+		c, err := reader.Collection(ctx, owner, id)
 		if errors.Is(err, ErrNotFound) {
 			continue
 		}
@@ -106,7 +113,7 @@ func (s *Service) FreeBusyIn(ctx context.Context, owner User, ids []int64, from,
 		}
 		colls = append(colls, c)
 	}
-	return s.busyIn(ctx, owner, colls, from, to, except)
+	return reader.busyIn(ctx, owner, colls, from, to, except)
 }
 
 // busyIn gathers and merges the busy periods of the collections.

@@ -800,3 +800,179 @@ func TestPublicPages(t *testing.T) {
 		t.Fatalf("changed answer: %+v", got)
 	}
 }
+
+// A downloaded event shares its UID with the booking. Neither importing,
+// editing nor deleting that copy is an instruction to the organiser.
+func TestBookingFollowsOnlyOriginalEvent(t *testing.T) {
+	e := newEnv(t)
+	ada := e.user("ada", "Africa/Lagos")
+	bo := e.user("bo", "Africa/Lagos")
+	page := e.page(ada, nil)
+	b, tok, err := e.book(page, "2026-11-30 09:00", "Sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	e.mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/p/booking/"+tok+"/event.ics", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("download: %d", w.Code)
+	}
+	copyCal := e.calendar(bo)
+	copyObj, _, err := e.p.PutObject(e.ctx, bo, copyCal, b.EventURI, w.Body.Bytes(), pim.Put{Origin: pim.OriginImport, IfNoneMatch: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(calendar int64, uri, status string) {
+		t.Helper()
+		got, _, err := e.s.BookingByToken(e.ctx, tok)
+		if err != nil || got.Status != status || got.CalendarID != calendar || got.EventURI != uri || !got.Start.Equal(b.Start) {
+			t.Fatalf("expected %d / %s %s at %s, got %+v: %v", calendar, uri, status, b.Start, got, err)
+		}
+	}
+	// Check the URI too. An event with the same UID and a different
+	// address in the original calendar must not cancel this booking.
+	wrong := copyObj
+	wrong.URI = "another.ics"
+	e.s.Changed(e.ctx, pim.Change{Actor: ada, Collection: e.calendar(ada), Old: &wrong, Origin: "web"})
+	check(b.CalendarID, b.EventURI, "booked")
+	edited := strings.ReplaceAll(copyObj.Data, "20261130", "20261201")
+	if edited == copyObj.Data {
+		t.Fatal("no date in downloaded calendar")
+	}
+	if _, _, err := e.p.PutObject(e.ctx, bo, copyCal, copyObj.URI, []byte(edited), pim.Put{Origin: pim.OriginImport, IfMatch: copyObj.ETag}); err != nil {
+		t.Fatal(err)
+	}
+	check(b.CalendarID, b.EventURI, "booked")
+	if err := e.p.DeleteObject(e.ctx, bo, copyCal, copyObj.URI, pim.Put{Origin: "web"}); err != nil {
+		t.Fatal(err)
+	}
+	check(b.CalendarID, b.EventURI, "booked")
+	side, err := e.p.CreateCollection(e.ctx, ada, pim.NewCollection{Kind: pim.KindCalendar, Name: "Side", Components: []string{pim.CompEvent}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const dst = "moved.ics"
+	if _, err := e.p.MoveObject(e.ctx, ada, e.calendar(ada), b.EventURI, side, dst); err != nil {
+		t.Fatal(err)
+	}
+	check(side.ID, dst, "booked")
+	if err := e.p.DeleteObject(e.ctx, ada, side, dst, pim.Put{Origin: "web"}); err != nil {
+		t.Fatal(err)
+	}
+	check(side.ID, dst, "cancelled")
+	if _, err := e.s.Reschedule(e.ctx, tok, lagos(t, "2026-12-01 10:00")); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("rescheduling cancelled booking: %v", err)
+	}
+}
+
+// A stale caller may still hold the booked row after another caller
+// cancelled it. Returning the stale status or mailing twice is wrong.
+func TestCancelAfterCancellation(t *testing.T) {
+	e := newEnv(t)
+	ada := e.user("ada", "Africa/Lagos")
+	p := e.page(ada, nil)
+	_, tok, err := e.book(p, "2026-11-30 09:00", "Sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := e.s.q.ApptBookingByToken(e.ctx, tokenHash(tok))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.jobs.take(kindMail)
+	if _, err = e.s.CancelByToken(e.ctx, tok); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.jobs.take(kindMail)) != 1 {
+		t.Fatal("missing cancellation")
+	}
+	if b, err := e.s.cancel(e.ctx, old, true); err != nil || b.Status != "cancelled" {
+		t.Fatalf("stale cancellation: %+v %v", b, err)
+	}
+	if len(e.jobs.take(kindMail)) != 0 {
+		t.Fatal("cancelled twice")
+	}
+	err = e.s.tx(e.ctx, func(q *store.Queries) error {
+		if err := q.ApptLockOwner(e.ctx, old.OwnerID); err != nil {
+			return err
+		}
+		_, err := q.ApptMoveBooking(e.ctx, store.ApptMoveBookingParams{ID: old.ID, StartsAt: old.StartsAt.Add(time.Hour), EndsAt: old.EndsAt.Add(time.Hour)})
+		return err
+	})
+	if !errors.Is(err, errNoRows) {
+		t.Fatalf("move should not update after cancellation: %v", err)
+	}
+}
+
+type rejectAppointment struct {
+	cancel context.CancelFunc
+}
+
+func (g rejectAppointment) BeforeStore(_ context.Context, _ pim.User, _ pim.Collection, _ *pim.Object, data []byte, _ string) ([]byte, error) {
+	if g.cancel != nil {
+		g.cancel()
+		return nil, context.Canceled
+	}
+	return data, nil
+}
+
+func TestBookingCalendarFailureReleasesMeeting(t *testing.T) {
+	e := newEnv(t)
+	ada := e.user("ada", "Africa/Lagos")
+	m := &fakeMeetings{}
+	e.s.SetMeetings(m)
+	p := e.page(ada, func(in *PageInput) { in.Rules.Link, in.Rules.TalkMeeting = "", true })
+	ctx, cancel := context.WithCancel(e.ctx)
+	defer cancel()
+	e.p.AddGuard(rejectAppointment{cancel})
+	_, _, err := e.s.Book(ctx, p.Slug, BookInput{Start: lagos(t, "2026-11-30 09:00"), Minutes: 30, Name: "Sam", Email: "sam@hearth.test", Answers: []string{"Agenda"}})
+	if !errors.Is(err, context.Canceled) || ctx.Err() == nil {
+		t.Fatalf("booking error %v, request %v", err, ctx.Err())
+	}
+	if len(m.made) != 1 || len(m.ended) != 1 {
+		t.Fatalf("created %d and closed %d", len(m.made), len(m.ended))
+	}
+	if bs, err := e.s.Bookings(e.ctx, ada); err != nil || len(bs) != 0 {
+		t.Fatalf("booking survived: %+v %v", bs, err)
+	}
+	if len(e.jobs.take(kindMail)) != 0 || len(e.jobs.take(kindReminder)) != 0 || len(e.notes.got) != 0 {
+		t.Fatal("confirmed a failed booking")
+	}
+}
+
+func TestBookingCleanupPreservesCommittedEvent(t *testing.T) {
+	e := newEnv(t)
+	ada := e.user("ada", "Africa/Lagos")
+	m := &fakeMeetings{}
+	e.s.SetMeetings(m)
+	p := e.page(ada, func(in *PageInput) { in.Rules.Link, in.Rules.TalkMeeting = "", true })
+	b, tok, err := e.book(p, "2026-11-30 09:00", "Sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := e.s.q.ApptBookingByToken(e.ctx, tokenHash(tok))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(e.ctx)
+	cancel()
+	e.s.undoUnwrittenBooking(ctx, row)
+	got, _, err := e.s.BookingByToken(e.ctx, tok)
+	if err != nil || got.ID != b.ID || len(m.ended) != 0 {
+		t.Fatalf("committed booking or meeting lost: %+v %v", got, err)
+	}
+	e.s.SetMeetings(nil)
+	if _, movable, err := e.s.BookingByToken(e.ctx, tok); err != nil || movable {
+		t.Fatalf("move with calls off: %v %v", movable, err)
+	}
+	if _, err := e.s.Reschedule(e.ctx, tok, b.Start.Add(time.Hour)); !errors.Is(err, ErrMeetingUnavailable) {
+		t.Fatalf("rescheduled with calls off: %v", err)
+	}
+	for _, suffix := range []string{"", "?r=" + tok} {
+		w := httptest.NewRecorder()
+		e.mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/p/book/"+p.Slug+"/"+strconv.FormatInt(b.Start.Add(time.Hour).Unix(), 10)+suffix, nil))
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "This time is no longer free.") {
+			t.Fatalf("direct booking form available with calls off: %d %s", w.Code, w.Body.String())
+		}
+	}
+}

@@ -174,7 +174,8 @@ export default function Talk({ boot, path }: ScreenProps) {
   useEffect(() => {
     document.title = 'Talk - Hearth Suite'
   }, [])
-  useUsable(st.status === 'ready')
+  const ready = st.status === 'ready'
+  useUsable(ready)
   const room = roomId ? st.rooms.find((r) => r.id === roomId) : undefined
   const guest = user.kind === 'guest'
   return (
@@ -188,9 +189,9 @@ export default function Talk({ boot, path }: ScreenProps) {
             }} />
         </section>
         <section className="talk-room-col" aria-label={room ? roomName(room) : 'Chat'}>
-          {threads ? <Suspense fallback={<Loading />}><ThreadsView rooms={st.rooms} ready={st.status === 'ready'} /></Suspense>
-            : link ? <Suspense fallback={<Loading />}>{st.status === 'ready' ? <JoinLink token={link} /> : <Loading />}</Suspense>
-            : roomId && room ? <RoomPane key={roomId} room={room} me={user.id} copilot={boot.copilot && !guest} calls={st.calls} /> : roomId && st.status === 'ready' ? (
+          {threads ? <Suspense fallback={<Loading />}><ThreadsView rooms={st.rooms} ready={ready} /></Suspense>
+            : link ? <Suspense fallback={<Loading />}>{ready ? <JoinLink token={link} /> : <Loading />}</Suspense>
+            : roomId && room ? <RoomPane key={roomId} room={room} me={user.id} copilot={boot.copilot && !guest} calls={st.calls} /> : roomId && ready ? (
               <Empty icon="chat" text="This chat is not there" />
             ) : roomId ? <Loading /> : <div className="talk-none"><span className="talk-none-mark"><Icon name="chat" size={40} /></span></div>}
         </section>
@@ -202,6 +203,11 @@ export default function Talk({ boot, path }: ScreenProps) {
 
 const ROW = 68
 
+// Both list counters show 99+ but announce the full unread count.
+function unread(n: number, muted = false) {
+  return n > 0 && <span className={`talk-unread${muted ? ' muted' : ''}`} aria-label={`${n} unread`}>{n > 99 ? '99+' : n}</span>
+}
+
 // RoomList is the person's chats, most recent first, filtered as typed.
 function RoomList({ rooms, status, error, selected, threads, onNew }: {
   rooms: Room[]; status: string; error?: string; selected: number | null; threads: boolean; onNew: (e: MouseEvent<HTMLButtonElement>) => void
@@ -209,10 +215,11 @@ function RoomList({ rooms, status, error, selected, threads, onNew }: {
   // Replies unread in the threads the person is in, over every room.
   const threadUnread = useMemo(() => rooms.reduce((n, r) => n + r.threadUnread, 0), [rooms])
   const [q, setQ] = useState('')
+  const query = q.trim()
   const shown = useMemo(() => {
-    const t = q.trim().toLowerCase()
+    const t = query.toLowerCase()
     return t ? rooms.filter((r) => roomName(r).toLowerCase().includes(t)) : rooms
-  }, [rooms, q])
+  }, [rooms, query])
   const box = useRef<HTMLDivElement>(null)
   const win = useScrollWindow(box, shown.length, ROW)
   return (
@@ -231,10 +238,10 @@ function RoomList({ rooms, status, error, selected, threads, onNew }: {
         {...warmOn(loadThread)}>
         <Icon name="comment" size={20} />
         <span className="talk-row-name">Threads</span>
-        {threadUnread > 0 && <span className="talk-unread" aria-label={`${threadUnread} unread`}>{threadUnread > 99 ? '99+' : threadUnread}</span>}
+        {unread(threadUnread)}
       </Link>
       {status === 'error' && <div className="talk-list-error"><ErrorText error={new Error(error)} /><Button onClick={() => location.reload()}>Try again</Button></div>}
-      {q.trim() && <Suspense fallback={null}><FoundMessages q={q.trim()} /></Suspense>}
+      {query && <Suspense fallback={null}><FoundMessages q={query} /></Suspense>}
       {(status === 'opening' || status === 'idle') && !rooms.length ? <ListSkeleton /> : shown.length === 0 && status === 'ready' ? (
         <div className="talk-list-empty"><Empty icon="chat" text={q ? 'No chat matches' : 'No chats yet'}>{!q && <Button kind="primary" icon="plus" aria-haspopup="menu" onClick={onNew}>New</Button>}</Empty></div>
       ) : (
@@ -287,7 +294,7 @@ const RoomRow = memo(function RoomRow({ r, active, twin }: { r: Room; active: bo
         </span>
         <span className="talk-row-bottom">
           <span className={`talk-row-line${r.typing.length ? ' typing' : ''}`}>{line}</span>
-          {r.unread > 0 && <span className={`talk-unread${r.muted ? ' muted' : ''}`} aria-label={`${r.unread} unread`}>{r.unread > 99 ? '99+' : r.unread}</span>}
+          {unread(r.unread, r.muted)}
         </span>
       </span>
     </Link>
@@ -316,12 +323,9 @@ export function RoomAvatar({ r, size, link }: { r: Pick<Room, 'id' | 'kind' | 'p
 export const pictureUrl = (room: number, stamp: number, link?: string) =>
   `/api/v1/talk/pictures/${room}?v=${stamp}${link ? `&link=${link}` : ''}`
 
-// sendFiles sends files from the device into a chat (dropped or pasted),
-// one after another, as Upload from device does.
-function sendFiles(room: number, files: File[], thread = 0) {
-  if (!files.length) return
-  void import('./attach').then((a) => a.sendDeviceFiles(room, files, thread))
-}
+// Capture the drop or paste synchronously. Its files can wait for the
+// same uploader the Add menu uses.
+const loadAttachments = () => import('./attach')
 
 // shortTime is a list's time: the hour today, the day this week, the date.
 export function shortTime(iso: string): string {
@@ -412,8 +416,7 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
   // from device does (attach.ts, fetched then); a folder cannot.
   const zone = useFileDrop((dt) => {
     const dropped = captureDrop(dt)
-    if (dropped.some((d) => d.entry?.isDirectory)) toast('Folders cannot be attached')
-    sendFiles(room.id, dropped.flatMap((d) => (d.entry?.isDirectory || !d.file ? [] : [d.file])))
+    if (dropped.length) void loadAttachments().then((a) => a.sendDropped(room.id, dropped))
   }, room.kind !== 'file')
   return (
     <OpenCard.Provider value={openCard}>
@@ -473,7 +476,7 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
         onCommand={room.standard ? (t) => fill(composer.current, t) : undefined} /></Suspense>}
       {later && (
         <Suspense fallback={null}>
-          <SendLater anchor={later.anchor} room={room} text={later.text} onClose={() => setLater(null)}
+          <SendLater {...later} room={room} onClose={() => setLater(null)}
             field={composer} onList={() => setScheduled(true)} />
         </Suspense>
       )}
@@ -481,12 +484,12 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
       {thread && <Suspense fallback={null}><ThreadPanel key={thread} room={room} me={me} root={thread} copilot={copilot} onClose={closeThreadPanel} onOpen={openThreadAt} /></Suspense>}
       {media && (
         <Suspense fallback={null}>
-          <MediaPicker room={room.id} anchor={media.anchor} tab={media.tab} query={media.query} onClose={() => setMedia(null)} />
+          <MediaPicker room={room.id} {...media} onClose={() => setMedia(null)} />
         </Suspense>
       )}
       {picking && (
         <Suspense fallback={null}>
-          <EmojiHost anchor={picking.anchor} seq={picking.seq} room={room.id} me={me} reacts={picking.seq ? msgs.reacts.get(picking.seq) : undefined}
+          <EmojiHost {...picking} room={room.id} me={me} reacts={picking.seq ? msgs.reacts.get(picking.seq) : undefined}
             composer={composer} onClose={() => setPicking(null)} />
         </Suspense>
       )}
@@ -539,18 +542,19 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
     const words = find.trim().toLowerCase()
     let prev: Msg | undefined
     for (const m of msgs) {
-      if (words && !(plainText(m.text).toLowerCase().includes(words) || m.rich?.file?.name.toLowerCase().includes(words) || m.rich?.card?.title.toLowerCase().includes(words))) continue
+      if (words && ![plainText(m.text), m.rich?.file?.name, m.rich?.card?.title].some((text) => text?.toLowerCase().includes(words))) continue
       const d = new Date(m.at)
       const day = !prev || new Date(prev.at).toDateString() !== d.toDateString() ? dayLabel(d) : null
       const first = !!day || !prev || prev.sender !== m.sender || !!prev.notice || d.getTime() - new Date(prev.at).getTime() > GROUP_GAP
       const before = out[out.length - 1]
       if (!first && before && picOnly(m) && picOnly(before.m) && !before.m.pending && !m.pending) {
-        before.grid = [...(before.grid ?? []), m]
-        prev = m
-        continue
+        // These rows belong to this pass. Append each picture once.
+        before.grid ??= []
+        before.grid.push(m)
+      } else {
+        if (before && first) before.last = true
+        out.push({ m, first, last: false, day })
       }
-      if (before && first) before.last = true
-      out.push({ m, first, last: false, day })
       prev = m
     }
     if (out.length) out[out.length - 1].last = true
@@ -677,6 +681,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
   // Swiping a message to the right on a touch screen replies quoting it.
   // card: a link's preview, drawn under the words (the apps' order).
   const card = m.rich?.preview
+  const media = m.rich && <RichSlot room={room} rich={m.rich} />
   const quoteIt = () => onQuote?.({ seq: m.seq, from: mine ? 'You' : m.botName || name || from || 'Message', text: plainText(m.text || (m.rich ? 'Attachment' : '')).slice(0, 140) })
   const swipe = useSwipeReply(canReact && !!onQuote && m.bot !== 'copilot' ? quoteIt : undefined)
   // byServer: written by the server in a Standard room (the Copilot, a
@@ -685,12 +690,13 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
   // Holding a message (a right click with a mouse) shows its actions, on
   // anyone's message, as a tap does.
   const hold = useHold(canReact ? () => setActive(m.seq) : undefined)
+  const separator = day && <div className="talk-day" role="separator"><span>{day}</span></div>
   if (m.notice) {
     // A line about the room: who let the Copilot in or sent it out.
     const who = name === 'you' ? 'You' : name
     return (
       <>
-        {day && <div className="talk-day" role="separator"><span>{day}</span></div>}
+        {separator}
         {m.notice === 'copilot' && <div className="talk-notice" role="note" data-anchor><Icon name="sparkles" size={14} />{`${who} turned Copilot ${m.on ? 'on' : 'off'}`}</div>}
         {byServer && m.text && <div className="talk-notice" role="note" data-anchor><Icon name="bot" size={14} />{m.text}</div>}
         {/* The line's chunk loads with the first call in a chat: until
@@ -716,7 +722,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
   // row draws Actions only where canReact.
   return (
     <>
-      {day && <div className="talk-day" role="separator"><span>{day}</span></div>}
+      {separator}
       <div className={`talk-msg${side ? ' mine' : ''}${first || bot ? ' first' : ''}${last ? ' last' : ''}${m.pending ? ' pending' : ''}${active ? ' active' : ''}${bot ? ' bot' : ''}${showAvatar ? ' with-av' : ''}`} data-seq={m.seq || undefined} data-anchor
         tabIndex={canReact ? 0 : undefined} onPointerEnter={(e) => e.pointerType === 'mouse' && setHot(true)} onPointerLeave={() => setHot(false)}
         onFocus={() => setHot(true)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setHot(false)}>
@@ -738,11 +744,11 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
               <span className={`talk-grid n${Math.min(grid.length + 1, 4)}`}>
                 {[m, ...grid].map((g) => <RichSlot key={rowKey(g)} room={room} rich={g.rich!} />)}
               </span>
-            ) : m.rich && !card && <RichSlot room={room} rich={m.rich} />}
+            ) : !card && media}
             {!m.ok ? <span className="talk-unreadable">This message could not be opened</span>
               : m.poll ? <Poll m={m} reacts={reacts} me={me} room={room} />
               : m.refused ? <span className="talk-unreadable">{m.text}</span> : m.text && <MessageText text={m.text} />}
-            {card && <RichSlot room={room} rich={m.rich!} />}
+            {card && media}
             {m.thread && m.thread.replies > 0 && onThread && (
               <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} {...warmOn(loadThread)} onClick={() => onThread(m.seq)}>
                 <Icon name="comment" size={16} />{m.thread.replies} {m.thread.replies === 1 ? 'reply' : 'replies'}
@@ -807,21 +813,22 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
     const el = ref.current
     if (!el || !el.value.trim()) return
     const text = el.value
-    // A command in a Standard chat goes to its route, never into the
-    // chat (bots/commands.ts); refused, its text comes back to fix.
-    if (room.standard && isCommand(text)) {
+    const clear = () => {
       el.value = ''
       setHas(false)
       grow()
+    }
+    // A command in a Standard chat goes to its route, never into the
+    // chat (bots/commands.ts); refused, its text comes back to fix.
+    if (room.standard && isCommand(text)) {
+      clear()
       void import('./bots/run').then((r) => r.runCommand(room.id, text, thread)).then((ok) => !ok && !el.value && fill(el, text))
       return
     }
     // "/xkcd words" (or a number) opens the xkcd picker with them.
     const x = /^\s*\/xkcd\b\s*(.*)$/is.exec(text)
     if (x && onMedia) {
-      el.value = ''
-      setHas(false)
-      grow()
+      clear()
       onMedia({ anchor: el.getBoundingClientRect(), tab: 'xkcd', query: x[1].trim() })
       return
     }
@@ -830,9 +837,7 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
       return
     }
     setNote('')
-    el.value = ''
-    setHas(false)
-    grow()
+    clear()
     void send(room.id, text, quote ? { reply: quote } : {}, undefined, thread)
     onQuoteDone?.()
   }
@@ -865,7 +870,7 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
           const files = Array.from(e.clipboardData.files)
           if (!files.length || room.kind === 'file') return
           e.preventDefault()
-          sendFiles(room.id, files, thread)
+          void loadAttachments().then((a) => a.sendDeviceFiles(room.id, files, thread))
         }}
         onFocus={(e) => {
           // The field in use: its shortcuts and its reading of pasted

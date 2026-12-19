@@ -18,20 +18,19 @@ import { useState } from 'react'
 import type { OpenWithProps } from '../../../shell/modules'
 import { useBackCloses } from '../../../lib/viewport'
 import { Button, IconButton, Loading } from '../../../ui/ui'
-import { can, download, P, urls } from '../fapi'
+import { can, P } from '../fapi'
 import { TextFileAlert, useTextFile } from '../textfile'
 import '../markdown/markdown.css'
 import './plaintext.css'
 
-// TEXT_EDIT_MAX: larger files are shown read-only, because a text area
-// that large is slow to type in.
+// Large text areas are slow to edit, even when the file can be read.
 const TEXT_EDIT_MAX = 5 * 1024 * 1024
 
-export function PlainTextFile({ item, items, onOpen, onClose, onDetails }: OpenWithProps) {
-  const f = useTextFile({ item, items, onOpen, onClose, mime: item.mime || 'text/plain' })
+export function PlainTextFile({ item, items, onOpen, onClose, onDetails, maxBytes }: OpenWithProps & { maxBytes: number }) {
+  const f = useTextFile({ item, items, onOpen, onClose, mime: item.mime || 'text/plain', maxBytes, editBytes: TEXT_EDIT_MAX })
   const { file, editing, draft, setDraft } = f
   const [wrap, setWrap] = useState(wrapped)
-  const big = item.size > TEXT_EDIT_MAX
+  const big = (file?.size ?? item.size) > TEXT_EDIT_MAX
   // Why the file is shown but not edited (nothing for a read-only
   // share: it simply has no Edit, as a Markdown file).
   const note = f.unreadable ? 'Not UTF-8 text: shown read-only.' : big ? `Over ${TEXT_EDIT_MAX / 1024 / 1024} MB: shown read-only.` : null
@@ -65,7 +64,7 @@ export function PlainTextFile({ item, items, onOpen, onClose, onDetails }: OpenW
             them. Not while editing, which it would end (and on a phone the
             bar keeps room for the name). */}
         {!editing && <IconButton icon="info" label="Details" onClick={() => { onClose(); onDetails(item) }} />}
-        <IconButton icon="download" label="Download" onClick={() => download(urls.content(item.path, true))} />
+        <IconButton icon="download" label="Download" disabled={!f.download} onClick={f.download} />
       </div>
       <div className="viewer-stage text-stage">
         <TextFileAlert f={f} />

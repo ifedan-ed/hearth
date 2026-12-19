@@ -1158,6 +1158,53 @@ Default: `https://api.telegram.org`
 The Bot API server Hearth asks. Change it only when you run a Bot API
 server of your own.
 
+## Optional plugNmeet connection
+
+Leave the settings empty to keep the connector off. With Talk enabled,
+set the URL and both credential files to offer plugNmeet in Calendar
+and Appointments. Set up the provider's
+[signed notifications](api.md#plugnmeet-notifications) to report when
+a session ends.
+
+Hearth checks the invitation and lobby before opening the provider.
+The organiser moderates the meeting. Each room allows up to 100 people.
+Talk calls keep their own settings. Changing the provider connection
+can make existing invitations unavailable. Finish or cancel outstanding
+meetings before changing the connection.
+
+### PLUGNMEET_URL
+
+Default: empty.
+
+Use the HTTPS origin of a separate host, such as
+`https://meet.example.org`. Leave out paths, credentials, query strings
+and fragments. Use a different host from Hearth even on another port.
+
+### PLUGNMEET_API_KEY_FILE
+
+Required with `PLUGNMEET_URL`.
+
+The path to a file containing the plugNmeet API key. Keep it on the
+server. Use a dedicated API account for this installation.
+
+### PLUGNMEET_API_SECRET_FILE
+
+Required with `PLUGNMEET_URL`.
+
+The path to a file holding the corresponding API secret, at least
+32 bytes. Keep the same secret on Hearth and plugNmeet. Rotate it
+together on both servers.
+
+### PLUGNMEET_CA_FILE
+
+Default: empty.
+
+Leave this empty to use the system trust store. If the meeting server
+uses a private certificate authority, supply the path to a PEM file
+containing its CA certificates. This file replaces the system trust
+store only for the plugNmeet connection. Keep private keys out of the
+file. Visitors' browsers also need to trust the meeting server.
+
 ## Passwords
 
 See [Passwords](passwords.md).

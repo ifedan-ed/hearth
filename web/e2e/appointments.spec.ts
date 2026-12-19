@@ -7,8 +7,8 @@
 // Screenshots appt-*. With the throwaway mail server (E2E_SMTP and
 // MAIL_TEST_DOVECOT_IMAP) the booker's three mails are read back.
 import { execFileSync } from 'node:child_process'
-import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test'
-import { api, isPhone, makeUser, nav, openApp, password, shot, signIn, signedIn, unique } from './helpers'
+import { expect, test, type Browser, type BrowserContext, type Page, type TestInfo } from '@playwright/test'
+import { api, isPhone, makeUser, nav, openApp, password, shot, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 test.setTimeout(180_000)
 
@@ -56,6 +56,38 @@ async function owner(page: Page, info: TestInfo, baseURL: string) {
   return { who, a }
 }
 
+test('phone appointments collect a callable number without creating a meeting', async ({ page, browser, baseURL }, info) => {
+  const { a } = await owner(page, info, baseURL!)
+  await openApp(page, 'Appointments')
+  await page.getByRole('button', { name: 'New page' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Phone consultation')
+  await page.getByLabel('Appointment type').selectOption('phone')
+  await shot(page, info, 'appt-phone-editor')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('link', { name: 'Phone consultation' })).toBeVisible()
+  const pg = (await a.call('GET', '/appointments/pages')).pages[0]
+  const b = await booker(browser, info, baseURL!, 'Asia/Kolkata')
+  await b.page.goto(pg.url)
+  await b.page.locator('a.slot').first().click()
+  await b.page.getByLabel('Name').fill('Sam Booker')
+  await b.page.getByLabel('Email').fill(`${unique(info, 'sam')}@hearth.test`)
+  await expect(b.page.getByLabel('Phone number')).toHaveAttribute('required', '')
+  const phone = b.page.getByLabel('Phone number')
+  await phone.fill('+1 202 555 0142')
+  await expect(phone).toHaveCSS('font-size', '16px')
+  expect(await phone.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
+  await shotThemes(b.page, info, 'appt-phone-form')
+  await b.page.getByRole('button', { name: 'Book' }).click()
+  await expect(b.page.getByRole('status')).toHaveText('Booked')
+  await expect(b.page.locator('body')).toContainText('will call you')
+  await expect(b.page.getByText('Join', { exact: true })).toHaveCount(0)
+  await shotThemes(b.page, info, 'appt-phone-confirmation')
+  await (await nav(page, 'Appointments')).getByRole('link', { name: 'Bookings' }).click()
+  await expect(page.getByRole('link', { name: '+1 202 555 0142' })).toHaveAttribute('href', 'tel:+12025550142')
+  await shot(page, info, 'appt-phone-call')
+  await b.page.context().close()
+})
+
 test('booking pages: set up, book from another zone, move, cancel', async ({ page, browser, baseURL }, info) => {
   const { a } = await owner(page, info, baseURL!)
   await openApp(page, 'Appointments')
@@ -65,16 +97,16 @@ test('booking pages: set up, book from another zone, move, cancel', async ({ pag
   await page.getByLabel('Name', { exact: true }).fill('Consultation')
   await page.getByRole('button', { name: '1 h', exact: true }).click()
   await page.getByLabel('Location').fill('Room 4, Main building')
-  // A video link to another service instead of a Talk meeting: the
-  // meeting (on by default where Talk is) goes off first, and only then
-  // is there a Video link to type.
-  const meeting = page.getByRole('switch', { name: 'Talk meeting for each booking' })
-  if (await meeting.count()) {
-    await expect(meeting).toHaveAttribute('aria-checked', 'true')
-    await expect(page.getByLabel('Video link')).toHaveCount(0)
-    await meeting.click()
-  }
-  await page.getByLabel('Video link').fill('https://meet.jit.si/hearth-e2e')
+  const meeting = page.getByLabel('Appointment type')
+  await expect(meeting).toHaveValue('place')
+  // A chat-only server must not offer a Talk meeting.
+  const capabilities = await a.call('GET', '/appointments/pages')
+  expect(typeof capabilities.talkMeetings).toBe('boolean')
+  await expect(meeting.locator('option[value="talk"]')).toHaveCount(capabilities.talkMeetings ? 1 : 0)
+  const videoLink = page.getByRole('textbox', { name: 'Video link', exact: true })
+  await expect(videoLink).toHaveCount(0)
+  await meeting.selectOption('link')
+  await videoLink.fill('https://meet.jit.si/hearth-e2e')
   await page.getByRole('button', { name: 'Add question' }).click()
   await page.getByLabel('Question 1').fill('What would you like to discuss?')
   await page.getByLabel('Required').check()
@@ -108,7 +140,13 @@ test('booking pages: set up, book from another zone, move, cancel', async ({ pag
   await bp.getByRole('button', { name: 'Book' }).click()
   await expect(bp.getByRole('status')).toHaveText('Booked')
   await expect(bp.getByText('Sam Booker')).toBeVisible()
-  await shot(bp, info, 'appt-06-public-booked')
+  const external = bp.getByRole('link', { name: 'Join meeting' })
+  await expect(external).toHaveAttribute('href', 'https://meet.jit.si/hearth-e2e')
+  await expect(external).toHaveAttribute('rel', /noreferrer/)
+  await expect(bp.getByText('meet.jit.si', { exact: true })).toBeVisible()
+  expect(await external.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
+  const confirmation = bp.url()
+  await shotThemes(bp, info, 'appt-06-public-booked')
 
   // The owner: the booking, and its event in Calendar with Sam invited.
   await (await nav(page, 'Appointments')).getByRole('link', { name: 'Bookings' }).click()
@@ -131,10 +169,16 @@ test('booking pages: set up, book from another zone, move, cancel', async ({ pag
   const moved = (await a.call('GET', '/appointments/bookings')).bookings[0]
   expect(moved.start).not.toBe(booked.start)
   await bp.getByRole('link', { name: 'Cancel' }).click()
-  await shot(bp, info, 'appt-09-public-cancel')
+  await shotThemes(bp, info, 'appt-09-public-cancel')
   await bp.getByRole('button', { name: 'Cancel booking' }).click()
   await expect(bp.getByRole('status')).toHaveText('Cancelled')
-  await shot(bp, info, 'appt-10-public-cancelled')
+  await expect(bp.getByText('Cancelled', { exact: true })).toHaveCount(1)
+  await expect(external).toHaveCount(0)
+  await shotThemes(bp, info, 'appt-10-public-cancelled')
+  await bp.goto(confirmation)
+  await expect(bp.getByRole('status')).toHaveText('Cancelled')
+  await expect(bp.getByText('Booked', { exact: true })).toHaveCount(0)
+  await expect(external).toHaveCount(0)
   expect((await a.call('GET', '/appointments/bookings')).bookings).toHaveLength(0)
 
   if (mailOn) {
@@ -152,6 +196,141 @@ test('booking pages: set up, book from another zone, move, cancel', async ({ pag
   }
   await b.ctx.close()
   await a.dispose()
+})
+
+test('a Talk booking keeps its live meeting when moved and closes it on cancellation', async ({ page, browser, baseURL, browserName }, info) => {
+  test.skip(!process.env.E2E_CALLS_PORT, 'E2E_CALLS=1 starts the local LiveKit server')
+  // Only the throwaway Hearth and LiveKit from scripts/e2e-server.sh.
+  // Refuse an external test target before creating an account or booking.
+  const hearth = new URL(baseURL!)
+  expect(hearth.origin).toMatch(/^http:\/\/(localhost|127\.0\.0\.1):\d+$/)
+  if (process.env.E2E_SMTP) expect(process.env.E2E_SMTP).toMatch(/^(localhost|127\.0\.0\.1|\[::1\]):\d+$/)
+  const media = `127.0.0.1:${process.env.E2E_CALLS_PORT}`
+  const blocked: string[] = []
+  async function localOnly(ctx: BrowserContext) {
+    await ctx.route((url) => /^https?:$/.test(url.protocol) && url.origin !== hearth.origin && url.origin !== `http://${media}`, (route) => {
+      blocked.push(new URL(route.request().url()).origin)
+      return route.abort()
+    })
+    await ctx.routeWebSocket((url) => url.origin !== `ws://${media}` && url.origin !== `ws://${hearth.host}`, (socket) => {
+      blocked.push(new URL(socket.url()).origin)
+      return socket.close()
+    })
+    if (browserName === 'chromium') await ctx.grantPermissions(['microphone'])
+  }
+  await localOnly(page.context())
+  const policies = [watchPolicy(page)]
+  const { who, a } = await owner(page, info, baseURL!)
+  const title = `Office hours ${who}`
+  const visitor = `Sam ${unique(info, 'guest')}`
+  const email = `${unique(info, 'sam')}@hearth.test`
+  await openApp(page, 'Appointments')
+  await page.getByRole('button', { name: 'New page' }).click()
+  await page.getByLabel('Name', { exact: true }).fill(title)
+  await page.getByLabel('Appointment type').selectOption('talk')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('link', { name: title })).toBeVisible()
+  const pg = (await a.call('GET', '/appointments/pages')).pages[0]
+  expect(pg.rules.talkMeeting).toBe(true)
+  expect(new URL(pg.url).origin).toBe(hearth.origin)
+
+  const b = await booker(browser, info, baseURL!, 'Asia/Kolkata')
+  await localOnly(b.ctx)
+  const bp = b.page
+  policies.push(watchPolicy(bp))
+  await bp.goto(pg.url)
+  await bp.locator('a.slot').first().click()
+  await bp.getByLabel('Name').fill(visitor)
+  await bp.getByLabel('Email').fill(email)
+  await bp.getByRole('button', { name: 'Book' }).click()
+  await expect(bp.getByRole('status')).toHaveText('Booked')
+  const join = bp.locator('dl a[href*="/meet/"]')
+  await expect(join).toBeVisible()
+  const link = (await join.getAttribute('href'))!
+  const token = new URL(link).pathname.split('/').pop()!
+  expect(token).toMatch(/^[\w-]{22}$/)
+  expect(link).toBe(`${hearth.origin}/meet/${token}`)
+  const meet = `/talk/meet/${token}`
+  const view = () => a.call('GET', meet)
+  const bookings = async () => (await a.call('GET', '/appointments/bookings')).bookings
+  const [booked] = await bookings()
+  const event = () => a.call('GET', `/pim/calendars/${booked.calendarId}/events/${encodeURIComponent(booked.eventUri)}`)
+  const invitation = await event()
+  expect(invitation).toMatchObject({ talkMeeting: token, url: link })
+  expect(Date.parse((await view()).startsAt)).toBe(Date.parse(booked.start))
+  await expect(join).toHaveText('Join meeting')
+  await shotThemes(bp, info, 'appt-17-talk-booked')
+
+  // The guest opens the booking's invitation in another tab, with no
+  // account, while the organiser opens the calendar's copy.
+  const guest = await b.ctx.newPage()
+  policies.push(watchPolicy(guest))
+  await guest.goto(link)
+  await guest.getByLabel('Your name').fill(visitor)
+  await guest.getByRole('button', { name: 'Continue' }).click()
+  await guest.getByRole('button', { name: 'Join with audio only' }).click()
+  await expect(guest.getByText('Waiting for someone to let you in')).toBeVisible()
+  await expect(guest.getByRole('region', { name: 'Organiser' })).toHaveCount(0)
+  await page.goto(invitation.url)
+  await expect(page.getByText('Joining as Ada Owner')).toBeVisible()
+  await page.getByRole('button', { name: `Let ${visitor} in` }).click()
+  await page.getByRole('button', { name: 'Join with audio only' }).click()
+  const dialog = (p: Page) => p.getByRole('dialog', { name: `Call: ${title}: ${visitor}` })
+  await expect(dialog(page).getByText(visitor, { exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(dialog(guest).getByText('Ada Owner', { exact: true })).toBeVisible({ timeout: 30_000 })
+  // These identities come from LiveKit's participant webhooks.
+  await expect.poll(async () => (await view()).call?.people.length, { timeout: 20_000 }).toBe(2)
+  const call = (await view()).call
+  expect(call.people.some((id: number) => id < 0)).toBe(true)
+  expect(call.people.some((id: number) => id > 0)).toBe(true)
+  await shot(guest, info, 'appt-18-talk-call')
+
+  // Changing the page's defaults applies only to future reservations.
+  await a.call('PUT', `/appointments/pages/${pg.id}`, {
+    title, active: true, slug: pg.slug, calendarId: pg.calendarId, rules: { ...pg.rules, talkMeeting: false, location: 'Room 4' },
+  })
+  await bp.getByRole('link', { name: 'Change time' }).click()
+  await bp.locator('a.slot').nth(2).click()
+  await bp.getByRole('button', { name: 'Move here' }).click()
+  await expect(bp.getByRole('status')).toHaveText('Moved')
+  await expect(join).toHaveAttribute('href', link)
+  await expect(bp.getByText('Room 4')).toHaveCount(0)
+  const [moved] = await bookings()
+  expect(moved.id).toBe(booked.id)
+  expect(moved.start).not.toBe(booked.start)
+  expect(await event()).toMatchObject({ talkMeeting: token, url: link })
+  const after = await view()
+  expect(Date.parse(after.startsAt)).toBe(Date.parse(moved.start))
+  expect(Date.parse(after.endsAt)).toBe(Date.parse(moved.end))
+  expect(after.call.id).toBe(call.id)
+  expect(after.call.people).toHaveLength(2)
+
+  await bp.getByRole('link', { name: 'Cancel' }).click()
+  await bp.getByRole('button', { name: 'Cancel booking' }).click()
+  await expect(bp.getByRole('status')).toHaveText('Cancelled')
+  await expect(join).toHaveCount(0)
+  expect(await bookings()).toHaveLength(0)
+  await expect(dialog(guest)).toHaveCount(0, { timeout: 20_000 })
+  await expect(dialog(page)).toHaveCount(0, { timeout: 20_000 })
+  expect((await view()).ended).toBe(true)
+  await expect(a.call('POST', `${meet}/call`, { video: false })).rejects.toThrow(/: 410 .*talk_meeting_ended/)
+
+  // An old copy of the invitation is unusable even in a fresh browser.
+  const fresh = await booker(browser, info, baseURL!, 'Europe/Berlin')
+  await localOnly(fresh.ctx)
+  policies.push(watchPolicy(fresh.page))
+  await fresh.page.goto(link)
+  await expect(fresh.page.getByText('This meeting has ended')).toBeVisible()
+  await expect(fresh.page.getByLabel('Your name')).toHaveCount(0)
+  await expect(fresh.page.getByRole('button', { name: /^Join/ })).toHaveCount(0)
+  const denied = await fresh.ctx.request.post(`/api/v1${meet}/guest`, { data: { name: 'Late Guest' } })
+  expect(denied.status()).toBe(410)
+  expect((await denied.json()).code).toBe('talk_meeting_ended')
+  await fresh.ctx.close()
+  await b.ctx.close()
+  await a.dispose()
+  expect(policies.flat()).toEqual([])
+  expect(blocked).toEqual([])
 })
 
 test('date polls: propose, answer by name, schedule', async ({ page, browser, baseURL }, info) => {

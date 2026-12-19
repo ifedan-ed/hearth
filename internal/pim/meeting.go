@@ -22,6 +22,13 @@ const PropTalkMeeting = "X-HEARTH-TALK-MEETING"
 // meeting for the event being saved.
 const MeetingNew = "new"
 
+// MeetingPlugNmeetNew asks for a plugNmeet meeting on the configured
+// account. As with MeetingNew only the opaque token goes in the event.
+const MeetingPlugNmeetNew = "new-plugnmeet"
+
+// PlugNmeetLine identifies the selected meeting service without exposing a provider URL.
+func PlugNmeetLine(link string) string { return "Join via plugNmeet " + link }
+
 // MeetingLine is the description's line with a meeting's link.
 func MeetingLine(link string) string { return "Join the Talk meeting: " + link }
 
@@ -50,6 +57,7 @@ func MeetingOf(data string) (token string, cancelled bool) {
 // empty, and a line of the description), and after the link's line the
 // meeting's other ways in (dial, its dial-in line; "" for none).
 func WithMeetingLink(e Event, token, link, dial string) Event {
+	external := e.TalkMeeting == MeetingPlugNmeetNew
 	e.TalkMeeting = token
 	if e.URL == "" {
 		e.URL = link
@@ -59,6 +67,9 @@ func WithMeetingLink(e Event, token, link, dial string) Event {
 	}
 	if !strings.Contains(e.Description, link) {
 		line := MeetingLine(link)
+		if external {
+			line = PlugNmeetLine(link)
+		}
 		if dial != "" {
 			line += "\n" + dial
 		}
@@ -83,7 +94,7 @@ func WithoutMeetingLink(e Event, link, dial string) Event {
 	if strings.TrimSpace(e.Location) == link {
 		e.Location = ""
 	}
-	for _, line := range []string{MeetingLine(link), dial} {
+	for _, line := range []string{MeetingLine(link), PlugNmeetLine(link), dial} {
 		if line != "" && strings.Contains(e.Description, line) {
 			d := strings.Replace(e.Description, line, "", 1)
 			e.Description = strings.TrimSpace(strings.ReplaceAll(d, "\n\n\n", "\n\n"))

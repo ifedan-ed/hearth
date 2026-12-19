@@ -84,11 +84,27 @@ describe('replies', () => {
     const note = { ...mine, to: [{ name: 'Me', email: 'me@x.org' }], cc: [] }
     expect(replyDraft('reply', note, '', me, ['me@x.org']).to.map((a) => a.email)).toEqual(['me@x.org'])
   })
-  it('forward keeps real attachments, not inline images', () => {
+  it('forward keeps the PDF and excludes the inline logo with a Content-ID', () => {
     const d = replyDraft('forward', original, 'Body', me, ['me@x.org'])
     expect(d.subject).toBe('Fwd: Plans')
     expect(d.to).toEqual([])
     expect(d.attachments.map((a) => a.blobId)).toEqual(['b3'])
     expect(d.html).toContain('Forwarded message')
+  })
+  it.each([null, ''])('forwards an inline picture with Content-ID %j as a file', (cid) => {
+    const picture = { partId: '5', blobId: 'b5', size: 12, name: 'plan.png', type: 'image/png', disposition: 'inline', cid }
+    const message = { ...original, attachments: [...(original.attachments ?? []), picture] }
+    const draft = replyDraft('forward', message, 'Body', me, ['me@x.org'])
+    expect(draft.attachments.map((a) => a.blobId)).toEqual(['b3', 'b5'])
+    expect(draft.attachments[1]).toMatchObject({ acct: original.acct, mode: 'attach', state: 'ready' })
+    expect(toEmailCreate(draft, me, 'drafts').attachments).toEqual([
+      { blobId: 'b3', name: 'a.pdf', type: 'application/pdf', disposition: 'attachment' },
+      { blobId: 'b5', name: 'plan.png', type: 'image/png', disposition: 'attachment' },
+    ])
+  })
+  it('keeps inline documents with content IDs when forwarding', () => {
+    const message = { ...original, attachments: [{ partId: '2', blobId: 'paper', name: 'report.pdf', type: 'application/pdf', size: 12, disposition: 'inline', cid: 'doc' }] }
+    const d = replyDraft('forward', message, 'Body', me, ['me@x.org'])
+    expect(d.attachments.map((a) => a.blobId)).toEqual(['paper'])
   })
 })

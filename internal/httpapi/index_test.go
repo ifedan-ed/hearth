@@ -327,6 +327,35 @@ func TestIndexSpaceLibrary(t *testing.T) {
 	}
 }
 
+// A binary upload under a text name must remove the previous revision
+// from search. It must not strand a retrying job or hide other files.
+func TestIndexBinaryReplacement(t *testing.T) {
+	e, _, _ := indexEnv(t)
+	e.user("olive", false, "user")
+	c := e.client()
+	must(t, c.signin("olive", pw), 200)
+	must(t, c.putBytes("/minutes.txt", []byte("Previous minutephrase contents.")), 200)
+	settle(t, e)
+	if paths := hitPaths(search(t, c, "minutephrase")); len(paths) != 1 {
+		t.Fatalf("first revision was not searchable: %v", paths)
+	}
+	must(t, c.putBytes("/minutes.txt", []byte("shouldnotmatch\x00trailing")), 200)
+	must(t, c.putBytes("/agenda.txt", []byte("Monday agendaphrase")), 200)
+	settle(t, e)
+	for _, word := range []string{"minutephrase", "shouldnotmatch"} {
+		if paths := hitPaths(search(t, c, word)); len(paths) != 0 {
+			t.Fatalf("found %s after replacement: %v", word, paths)
+		}
+	}
+	if paths := hitPaths(search(t, c, "agendaphrase")); len(paths) != 1 || paths[0] != "/agenda.txt" {
+		t.Fatalf("another file stopped being searchable: %v", paths)
+	}
+	var failed int
+	if err := e.app.Pool.QueryRow(t.Context(), `SELECT count(*) FROM jobs WHERE kind='index.doc' AND state='failed'`).Scan(&failed); err != nil || failed != 0 {
+		t.Fatalf("index jobs failed: %d, %v", failed, err)
+	}
+}
+
 // The parts of a document joined are its text (whole-document reading).
 func TestIndexReadWhole(t *testing.T) {
 	e, _, _ := indexEnv(t)

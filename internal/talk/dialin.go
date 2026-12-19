@@ -130,7 +130,7 @@ func (s *Service) MeetingDialIn(ctx context.Context, token string) string {
 	}
 	q := store.New(s.d.Pool)
 	m, err := s.openMeeting(ctx, q, token)
-	if err != nil {
+	if err != nil || m.PlugnmeetConnectionID != nil {
 		return ""
 	}
 	d, err := s.dialInOf(ctx, q, m.ID)

@@ -51,10 +51,12 @@ type Form = {
   free: boolean
   private: boolean
   status: string
-  // meeting: the event's Talk meeting's token, "new" to make one on
-  // saving, "" for none (internal/pim meeting.go).
+  // An existing meeting token, a request to create one on save,
+  // or "" for none (internal/pim/meeting.go).
   meeting: string
 }
+
+const newPlugNmeet = 'new-plugnmeet'
 
 const hhmm = (w: { h: number; mi: number }) => `${String(w.h).padStart(2, '0')}:${String(w.mi).padStart(2, '0')}`
 
@@ -149,6 +151,12 @@ export default function Editor({ editing, tz, me, collections, askScope, close }
   const cal = occ ? byId.get(occ.calendarId) : undefined
   const invitedHere = !!occ?.organizer && !!me && occ.organizer.toLowerCase() !== me.toLowerCase() && !occ.iOrganize && !!occ.myPartStat
   const readOnly = !!occ && (!cal?.writable || !!occ.private || invitedHere)
+  // An occurrence can be part of a series even without its own rule.
+  // Keep the user's choice if Repeat changes and let them resolve it.
+  const series = !!(form?.rrule || occ?.recurring || occ?.recurrenceId)
+  const repeatError = series && form?.meeting === newPlugNmeet
+    ? 'plugNmeet requires a single event. Choose “Does not repeat” or turn off the meeting.'
+    : undefined
 
   useEffect(() => {
     if (editing.kind === 'open') {
@@ -183,7 +191,7 @@ export default function Editor({ editing, tz, me, collections, askScope, close }
 
   const save = async (e?: FormEvent) => {
     e?.preventDefault()
-    if (!form || !base) return
+    if (!form || !base || repeatError) return
     const ev = evOf(form, base)
     if (!form.allDay && `${form.endDay}T${form.endTime}` < `${form.startDay}T${form.startTime}`) {
       setError(new ApiError(422, 'end', 'The event ends before it starts'))
@@ -277,7 +285,7 @@ export default function Editor({ editing, tz, me, collections, askScope, close }
   const title = editing.kind === 'new' ? 'New event' : !readOnly ? 'Edit event' : phone && base ? base.title : 'Event'
   return (
     <Dialog open title={title} onClose={() => close(false)} wide page={readOnly ? 'back' : 'close'} guard={guard}
-      action={!readOnly && form && <Button kind="primary" type="submit" form={formId} busy={busy}>Save</Button>}>
+      action={!readOnly && form && <Button kind="primary" type="submit" form={formId} busy={busy} disabled={!!repeatError}>Save</Button>}>
       {!form || !base ? (error ? <ErrorText error={error} /> : <Loading />) : (
         <>
           {occ?.myPartStat && <Invite partStat={occ.myPartStat} organizer={base.organizer} respond={respond} />}
@@ -285,7 +293,7 @@ export default function Editor({ editing, tz, me, collections, askScope, close }
             <form id={formId} className="stack ed" onSubmit={save}>
               <Field label="Title" value={form.title} onChange={(e) => set('title', e.target.value)} autoFocus={editing.kind === 'new'} maxLength={1000} placeholder="Untitled event" />
               <When f={form} set={set} tz={tz} />
-              <Repeat f={form} set={set} />
+              <Repeat f={form} set={set} error={repeatError} />
               <div className="ed-row">
                 <div className="field">
                   <label htmlFor="ed-cal">Calendar</label>
@@ -300,7 +308,7 @@ export default function Editor({ editing, tz, me, collections, askScope, close }
                 </div>
               </div>
               <Field label="Location" value={form.location} onChange={(e) => set('location', e.target.value)} maxLength={2000} />
-              {talkOn() && <Meeting f={form} set={set} saved={base.talkMeeting ?? ''} />}
+              <Meeting f={form} set={set} saved={base.talkMeeting ?? ''} series={series} />
               <div className="field">
                 <div className="field-head">
                   <label htmlFor="ed-desc">Description</label>
@@ -321,7 +329,7 @@ export default function Editor({ editing, tz, me, collections, askScope, close }
                 <span className="spacer" />
                 {/* On a phone Close and Save are in the bar on top. */}
                 {!phone && <Button type="button" onClick={() => close(false)}>Cancel</Button>}
-                {!phone && <Button kind="primary" type="submit" busy={busy}>Save</Button>}
+                {!phone && <Button kind="primary" type="submit" busy={busy} disabled={!!repeatError}>Save</Button>}
               </div>
             </form>
           )}
@@ -391,20 +399,28 @@ function Details({ ev, f, tz, cal }: { ev: Ev; f: Form; tz: string; cal?: Collec
 
 type Set = <K extends keyof Form>(k: K, v: Form[K]) => void
 
-// talkOn: this server has Talk, so an event can have a Talk meeting.
-const talkOn = () => !!currentBoot()?.apps.some((a) => a.id === 'talk')
-
-// Meeting is the "Add Talk meeting" switch, as Teams' meeting switch: on,
-// saving makes the meeting and puts its link in the event's location,
-// address and description, so invitations carry it; off again, saving
-// takes the link out and ends the meeting. Once saved, Join opens it.
-function Meeting({ f, set, saved }: { f: Form; set: Set; saved: string }) {
-  return (
+// The two services share one field. An existing token is opaque and can
+// still be kept or removed when creating new meetings is unavailable.
+function Meeting({ f, set, saved, series }: { f: Form; set: Set; saved: string; series: boolean }) {
+  const row = (label: string, value: string, disabled = false) => (
     <div className="ed-meeting">
-      <span className="ed-meeting-label">Add Talk meeting</span>
+      <span className="ed-meeting-label">{label}{disabled && <span className="muted"> (single events only)</span>}</span>
       {saved && f.meeting === saved && <JoinMeeting token={saved} />}
-      <Switch label="Add Talk meeting" checked={!!f.meeting} onChange={(on) => set('meeting', on ? saved || 'new' : '')} />
+      <Switch label={label} checked={f.meeting === value} disabled={disabled} onChange={(on) => set('meeting', on ? value : '')} />
     </div>
+  )
+  if (saved) return (
+    <>
+      {row('Keep meeting link', saved)}
+      {!f.meeting && <span className="muted" role="status">Saving removes the meeting link from this event.</span>}
+    </>
+  )
+  const boot = currentBoot()
+  return (
+    <>
+      {boot && 'talkMeetings' in boot && boot.talkMeetings === true && row('Add Talk meeting', 'new')}
+      {boot && 'plugNmeet' in boot && boot.plugNmeet === true && row('Add plugNmeet meeting', newPlugNmeet, series && f.meeting !== newPlugNmeet)}
+    </>
   )
 }
 
@@ -482,7 +498,7 @@ function When({ f, set, tz }: { f: Form; set: Set; tz: string }) {
 }
 
 // Repeat chooses a rule: none, a common one, or a custom form.
-function Repeat({ f, set }: { f: Form; set: Set }) {
+function Repeat({ f, set, error }: { f: Form; set: Set; error?: string }) {
   const list = presets(f.startDay)
   const preset = list.find((p) => p.rule === f.rrule)
   const [custom, setCustom] = useState(!!f.rrule && !preset)
@@ -494,20 +510,22 @@ function Repeat({ f, set }: { f: Form; set: Set }) {
     <div className="stack ed-repeat">
       <div className="field">
         <label htmlFor={id}>Repeat</label>
-        <select id={id} value={custom ? 'custom' : f.rrule || 'none'} onChange={(e) => {
-          const v = e.target.value
-          if (v === 'custom') {
-            setCustom(true)
-            if (!f.rrule) set('rrule', `FREQ=WEEKLY;BYDAY=${DAYS[(new Date(f.startDay + 'T12:00:00Z').getUTCDay() + 6) % 7]}`)
-          } else {
-            setCustom(false)
-            set('rrule', v === 'none' ? '' : v)
-          }
-        }}>
+        <select id={id} aria-invalid={error ? true : undefined} aria-describedby={error ? id + '-error' : undefined}
+          value={custom ? 'custom' : f.rrule || 'none'} onChange={(e) => {
+            const v = e.target.value
+            if (v === 'custom') {
+              setCustom(true)
+              if (!f.rrule) set('rrule', `FREQ=WEEKLY;BYDAY=${DAYS[(new Date(f.startDay + 'T12:00:00Z').getUTCDay() + 6) % 7]}`)
+            } else {
+              setCustom(false)
+              set('rrule', v === 'none' ? '' : v)
+            }
+          }}>
           <option value="none">Does not repeat</option>
           {list.map((p) => <option key={p.rule} value={p.rule}>{p.label}</option>)}
           <option value="custom">{custom ? describeRule(f.rrule) : 'Custom…'}</option>
         </select>
+        {error && <div id={id + '-error'} className="field-error" role="alert">{error}</div>}
       </div>
       {custom && parseRule(f.rrule) && (
         <div className="ed-custom">

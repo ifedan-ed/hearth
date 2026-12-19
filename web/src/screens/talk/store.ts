@@ -142,6 +142,9 @@ const roomStates = new Map<number, RoomState>()
 // endedCalls: calls known to be over; a later word of one as going on is
 // an older state (applyCall).
 const endedCalls = new Set<number>()
+// A decline or hang-up can get here before a successful join response.
+// The call layer checks the same history the chat uses, once per ticket.
+export const hasCallEnded = (id: number) => endedCalls.has(id)
 const typingTimers = new Map<string, ReturnType<typeof setTimeout>>()
 let keysTo = 0
 let opened: number | null = null

@@ -6,8 +6,8 @@
 INSERT INTO talk_rooms (kind, name, created_by, members, standard, rotate) VALUES ('meeting', @name, @created_by, 0, true, false) RETURNING id;
 
 -- name: TalkCreateMeeting :one
-INSERT INTO talk_meetings (token, room_id, owner_id, title, starts_at, ends_at, expires_at)
-VALUES (@token, @room_id, @owner_id, @title, @starts_at, sqlc.narg(ends_at), sqlc.narg(expires_at))
+INSERT INTO talk_meetings (token, room_id, owner_id, title, starts_at, ends_at, expires_at, plugnmeet_connection_id, plugnmeet_room_id)
+VALUES (@token, @room_id, @owner_id, @title, @starts_at, sqlc.narg(ends_at), sqlc.narg(expires_at), sqlc.narg(plugnmeet_connection_id), sqlc.narg(plugnmeet_room_id))
 RETURNING *;
 
 -- name: TalkMeetingByToken :one
@@ -23,6 +23,10 @@ WHERE m.token = $1;
 -- them in without waiting).
 -- name: TalkScheduleMeeting :one
 UPDATE talk_meetings SET title = @title, starts_at = @starts_at, ends_at = sqlc.narg(ends_at), invitees = @invitees::bigint[],
+    plugnmeet_room_id = CASE WHEN plugnmeet_connection_id IS NOT NULL AND
+        (starts_at IS DISTINCT FROM @starts_at OR ends_at IS DISTINCT FROM sqlc.narg(ends_at)
+         OR title IS DISTINCT FROM @title OR invitees IS DISTINCT FROM @invitees::bigint[])
+        THEN @next_room_id::text ELSE plugnmeet_room_id END,
     until_at = CASE WHEN until_at IS NOT NULL AND until_at > @starts_at THEN until_at END,
     expires_at = CASE WHEN until_at IS NOT NULL AND until_at > @starts_at THEN until_at
         ELSE sqlc.narg(ends_at)::timestamptz + make_interval(secs => @grace::float8) END
@@ -33,6 +37,8 @@ RETURNING *;
 -- default, the end and the grace).
 -- name: TalkMeetingUntil :one
 UPDATE talk_meetings SET until_at = sqlc.narg(until_at),
+    plugnmeet_room_id = CASE WHEN plugnmeet_connection_id IS NOT NULL AND until_at IS DISTINCT FROM sqlc.narg(until_at)
+        THEN @next_room_id::text ELSE plugnmeet_room_id END,
     expires_at = coalesce(sqlc.narg(until_at)::timestamptz, ends_at + make_interval(secs => @grace::float8))
 WHERE token = @token AND owner_id = @owner_id AND ended_at IS NULL
 RETURNING *;
@@ -98,3 +104,10 @@ ORDER BY asked_at, who LIMIT 100;
 -- name: TalkMeetingDecide :execrows
 UPDATE talk_meeting_waits SET state = @state
 WHERE room_id = @room_id AND state = 'waiting' AND (cardinality(@who::bigint[]) = 0 OR who = ANY(@who::bigint[]));
+
+
+-- name: TalkMeetingUsesPlugNmeet :one
+SELECT EXISTS(SELECT 1 FROM talk_meetings WHERE token = $1 AND plugnmeet_connection_id IS NOT NULL)::boolean;
+
+-- name: TalkMeetingHostEnabled :one
+SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND kind = 'user' AND disabled_at IS NULL)::boolean;

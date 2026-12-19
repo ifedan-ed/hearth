@@ -17,6 +17,17 @@ SELECT * FROM appt_pages WHERE slug = $1;
 -- name: ApptPageByID :one
 SELECT * FROM appt_pages WHERE id = $1;
 
+-- After waiting for the owner's reservation lock, the page must still
+-- be the revision used to validate the answers, times and provider.
+-- A simultaneous change or withdrawal takes effect on one side of the
+-- reservation, never in the middle.
+-- name: ApptReservePage :one
+SELECT p.id FROM appt_pages p JOIN users u ON u.id = p.owner_id
+WHERE p.id = sqlc.arg(id) AND p.owner_id = sqlc.arg(owner_id)
+    AND p.calendar_id = sqlc.arg(calendar_id) AND p.updated_at = sqlc.arg(updated_at)
+    AND p.active AND u.disabled_at IS NULL AND u.kind = 'user'
+FOR SHARE OF p;
+
 -- name: ApptCreatePage :one
 INSERT INTO appt_pages (owner_id, slug, title, active, calendar_id, rules)
 VALUES ($1, $2, $3, $4, $5, $6) RETURNING *;
@@ -46,8 +57,8 @@ WHERE owner_id = $1 AND status = 'booked' AND id <> sqlc.arg(except_id)::bigint
 ORDER BY starts_at;
 
 -- name: ApptCreateBooking :one
-INSERT INTO appt_bookings (page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, token_hash, event_uid, calendar_id, event_uri)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *;
+INSERT INTO appt_bookings (page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, token_hash, event_uid, calendar_id, event_uri, meeting, booked_location, booked_link, plugnmeet_connection_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING *;
 
 -- name: ApptBookingByToken :one
 SELECT * FROM appt_bookings WHERE token_hash = $1;
@@ -68,7 +79,24 @@ WHERE owner_id = $1 AND status = 'booked' AND ends_at > sqlc.arg(since)::timesta
 ORDER BY starts_at LIMIT 500;
 
 -- name: ApptMoveBooking :one
-UPDATE appt_bookings SET starts_at = $2, ends_at = $3 WHERE id = $1 RETURNING *;
+UPDATE appt_bookings SET starts_at = $2, ends_at = $3 WHERE id = $1 AND status = 'booked' RETURNING *;
+
+-- A MOVE keeps the object's ID even when both its address and its
+-- calendar change. Only the original event's delete hook gets here.
+-- name: ApptRelocateBooking :exec
+UPDATE appt_bookings b SET calendar_id = o.collection_id, event_uri = o.uri
+FROM pim_objects o
+WHERE b.id = sqlc.arg(booking_id) AND o.id = sqlc.arg(object_id) AND b.event_uid = o.uid AND b.status = 'booked'
+  AND b.calendar_id = sqlc.arg(calendar_id) AND b.event_uri = sqlc.arg(event_uri);
+
+-- A client may lose the response to a successful calendar commit.
+-- A booking with its event present must survive that error.
+-- name: ApptDropUnwrittenBooking :execrows
+DELETE FROM appt_bookings b
+WHERE b.id = $1 AND b.owner_id = $2 AND b.status = 'booked' AND NOT EXISTS (
+    SELECT 1 FROM pim_objects o
+    WHERE o.collection_id = b.calendar_id AND o.uri = b.event_uri AND o.uid = b.event_uid
+);
 
 -- name: ApptCancelBooking :one
 UPDATE appt_bookings SET status = 'cancelled', cancelled_at = now() WHERE id = $1 AND status = 'booked' RETURNING *;
@@ -123,7 +151,3 @@ UPDATE appt_poll_votes SET name = $2, email = $3, answers = $4, updated_at = now
 
 -- name: ApptDeleteVote :execrows
 DELETE FROM appt_poll_votes v USING appt_polls p WHERE v.id = $1 AND v.poll_id = p.id AND p.id = sqlc.arg(poll_id)::bigint AND p.owner_id = $2;
-
--- A booking's Talk meeting, once made (after its row is committed).
--- name: ApptSetBookingMeeting :exec
-UPDATE appt_bookings SET meeting = $2 WHERE id = $1;

@@ -11,7 +11,7 @@
 // guest comes straight in and finds what was said so far. The meeting is
 // in neither person's Talk list. Screenshots m0-m9.
 import { expect, test, type Page } from '@playwright/test'
-import { api, isPhone, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { api, isPhone, makeUser, password, shot, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 test.use({ timezoneId: 'Europe/Berlin', locale: 'en-GB' })
 
@@ -26,6 +26,101 @@ async function inCall(page: Page, title: string) {
   await expect(call.getByRole('toolbar', { name: 'Call controls' })).toBeVisible()
   await expect(call.getByText(/could not|cannot join/i)).toHaveCount(0)
 }
+
+test('a late meeting ticket is left on Cancel or pagehide and kept by a fresh Join', async ({ page, baseURL, browserName }, info) => {
+  test.skip(!calls, 'E2E_CALLS=1 runs meetings with a real LiveKit')
+  test.setTimeout(90_000)
+  const ada = unique(info, 'ada')
+  await makeUser(baseURL!, ada)
+  const a = await api(baseURL!, ada, password)
+  const cal = (await a.call('GET', '/pim/collections?kind=calendar')).collections[0].id
+  const day = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10)
+  const title = `Catch up ${ada}`
+  const ev = await a.call('POST', `/pim/calendars/${cal}/events`, {
+    title, start: `${day}T10:00:00`, end: `${day}T11:00:00`, timeZone: 'UTC', talkMeeting: 'new',
+  })
+  const base = `/talk/meet/${ev.talkMeeting}`
+  await a.call('PUT', `${base}/door`, { open: true })
+  const current = async () => (await a.call('GET', base)).call?.id
+  const policy = watchPolicy(page)
+  if (browserName === 'chromium') await page.context().grantPermissions(['microphone'])
+  await page.goto(`/meet/${ev.talkMeeting}`)
+  await page.getByLabel('Your name').fill('Gail Guest')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  const join = page.getByRole('button', { name: 'Join with audio only' })
+  const cancel = page.getByRole('button', { name: 'Cancel' })
+  const call = page.getByRole('dialog', { name: `Call: ${title}` })
+  const leaves: string[] = []
+  page.on('request', (r) => {
+    if (r.url().includes(`${base}/calls/`) && r.url().endsWith('/leave')) leaves.push(r.url())
+  })
+
+  // Hold a real, accepted ticket after Hearth has started its call.
+  // Only the browser has yet to hear that the join succeeded.
+  // Keep the same interceptor for overlapping requests. Removing and
+  // reinstalling it while Chromium has a paused response can resume the
+  // first request behind the test's back.
+  type Gate = { accept: (id: number) => void; ready: Promise<void> }
+  const gates: Gate[] = []
+  await page.route(`**${base}/call`, async (route) => {
+    const gate = gates.shift()
+    if (!gate) return route.continue()
+    const response = await route.fetch()
+    expect(response.ok()).toBe(true)
+    gate.accept((await response.json()).call.id)
+    await gate.ready
+    await route.fulfill({ response })
+  })
+  const hold = async () => {
+    let accept!: (id: number) => void
+    const accepted = new Promise<number>((resolve) => { accept = resolve })
+    let send!: () => void
+    const ready = new Promise<void>((resolve) => { send = resolve })
+    gates.push({ accept, ready })
+    await join.click()
+    const id = await accepted
+    expect(await current()).toBe(id)
+    return { id, send }
+  }
+  for (const reason of ['cancel', 'pagehide']) {
+    const late = await hold()
+    if (reason === 'cancel') {
+      await shotThemes(page, info, 'm10-cancel-join')
+      await cancel.click()
+    } else {
+      // The page can be kept for Back, including the outstanding reply.
+      await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
+    }
+    await expect(join).toBeEnabled()
+    const left = page.waitForResponse(`**${base}/calls/${late.id}/leave`)
+    late.send()
+    expect((await left).ok()).toBe(true)
+    expect(await current()).toBeUndefined()
+    await expect(call).toHaveCount(0)
+    if (reason === 'pagehide') await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+  }
+  expect(leaves).toHaveLength(2)
+
+  // Cancel and try again before the old answer arrives. Both tickets
+  // name the same call. Leaving it would tear down the new one too.
+  const old = await hold()
+  await cancel.click()
+  const fresh = await hold()
+  expect(fresh.id).toBe(old.id)
+  const delivered = page.waitForResponse(`**${base}/call`)
+  old.send()
+  await (await delivered).finished()
+  fresh.send()
+  await inCall(page, title)
+  expect(leaves).toHaveLength(2)
+  expect(await current()).toBe(fresh.id)
+  await call.getByRole('button', { name: 'Leave' }).click()
+  await expect(call).toBeHidden()
+  expect(leaves).toHaveLength(3)
+  expect(await current()).toBeUndefined()
+  await a.dispose()
+  expect(policy).toEqual([])
+})
 
 test('a Talk meeting in an event, joined by a guest and the organiser', async ({ page, browser, baseURL }, info) => {
   test.setTimeout(120_000)
@@ -48,6 +143,24 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
   const ed = page.getByRole('dialog', { name: 'Edit event' })
   await expect(ed).toBeVisible()
   const sw = ed.getByRole('switch', { name: 'Add Talk meeting' })
+  if (!calls) {
+    // Talk can be available for chat while calls are off. Editing the
+    // event must still work without adding a meeting to the invitation.
+    await expect(ed.getByLabel('Title')).toHaveValue(title)
+    await expect(sw).toHaveCount(0)
+    await expect(ed.getByRole('link', { name: 'Join' })).toHaveCount(0)
+    await ed.getByLabel('Location', { exact: true }).fill('Room 4')
+    await ed.getByRole('button', { name: 'Save', exact: true }).first().click()
+    await expect(ed).toBeHidden()
+    const plain = await a.call('GET', `/pim/calendars/${cal}/events/${encodeURIComponent(made.uri)}`)
+    expect(plain.location).toBe('Room 4')
+    expect(plain.talkMeeting ?? '').toBe('')
+    expect(plain.url ?? '').not.toContain('/meet/')
+    expect(plain.description ?? '').not.toContain('/meet/')
+    await a.dispose()
+    expect(policy).toEqual([])
+    return
+  }
   await sw.scrollIntoViewIfNeeded()
   await sw.click()
   await expect(sw).toHaveAttribute('aria-checked', 'true')
@@ -163,8 +276,6 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
     await gailChat.getByRole('button', { name: 'Close the chat' }).click()
     await guest.getByRole('button', { name: 'Leave' }).click()
     await expect(guest.getByRole('dialog', { name: `Call: ${title}` })).toBeHidden()
-  } else {
-    await expect(guest.getByRole('button', { name: 'Join with video' })).toBeVisible()
   }
 
   // Never in a Talk list.

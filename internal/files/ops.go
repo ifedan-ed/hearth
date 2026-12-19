@@ -111,6 +111,37 @@ func (s *Service) List(ctx context.Context, u User, p string) (Node, []Node, err
 	return dn, out, nil
 }
 
+// ReadSelected opens a library entry only if it still matches the
+// representation checked by Spaces. Open under the path hold: a replacement
+// publishes its bytes before committing its entry, so comparing two
+// unlocked stats alone is insufficient. Release before streaming.
+func (s *Service) ReadSelected(ctx context.Context, u User, n Node) (io.ReadCloser, error) {
+	l, err := s.resolve(ctx, u, n.Path)
+	if err != nil {
+		return nil, err
+	}
+	return s.openSelection(ctx, l, n, 0)
+}
+
+// openSelection uses the same path hold and first-byte check as a sync
+// read. A changed selection never reports the replacement's metadata.
+func (s *Service) openSelection(ctx context.Context, l loc, n Node, offset int64) (io.ReadCloser, error) {
+	if n.ID == 0 || n.ETag == "" || n.IsDir {
+		return nil, ErrNotFound
+	}
+	r, _, err := s.openHeld(ctx, l, n.ID, n.ETag, offset, -1)
+	if err != nil {
+		if r != nil {
+			r.Close()
+		}
+		if errors.Is(err, errElsewhere) || errors.Is(err, ErrPrecondition) || errors.Is(err, ErrIsDir) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return r, nil
+}
+
 // Read opens a file from offset (length -1: to the end).
 func (s *Service) Read(ctx context.Context, u User, p string, offset, length int64) (io.ReadCloser, Node, error) {
 	l, err := s.resolve(ctx, u, p)

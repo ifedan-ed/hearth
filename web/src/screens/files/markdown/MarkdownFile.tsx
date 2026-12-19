@@ -22,7 +22,7 @@ import { DictateButton } from '../../../ui/dictate/Dictate'
 import { MarkdownDocument } from '../../../ui/markdown'
 import { Button, IconButton, Loading } from '../../../ui/ui'
 import { ExportPDF } from '../ExportPDF'
-import { can, download, P, urls } from '../fapi'
+import { can, P, urls } from '../fapi'
 import { parent, routeOf } from '../paths'
 import { TextFileAlert, useTextFile } from '../textfile'
 import { resolveIn } from './refs'
@@ -82,7 +82,7 @@ export function MarkdownFile({ item, items, onOpen, onClose, onDetails }: OpenWi
         )}
         <ExportPDF item={item} dirty={f.dirty} />
         <IconButton icon="info" label="Details" onClick={() => onDetails(item)} />
-        <IconButton icon="download" label="Download" onClick={() => download(urls.content(item.path, true))} />
+        <IconButton icon="download" label="Download" disabled={!f.download} onClick={f.download} />
       </div>
       <div className={`viewer-stage md-stage${editing ? ' editing' : ''}`}>
         <TextFileAlert f={f} />

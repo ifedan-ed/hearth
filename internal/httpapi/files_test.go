@@ -348,6 +348,57 @@ func TestSlowChunk(t *testing.T) {
 	}
 }
 
+// A stale version of the same file can be reloaded. A replacement at
+// the same path must never be shown or edited as the selected file.
+func TestFilesSelectedContent(t *testing.T) {
+	e := newEnv(t)
+	e.user("dan", false, "user")
+	c := e.client()
+	must(t, c.signin("dan", pw), 200)
+	must(t, c.put("/Plan.txt", "first"), 200)
+	plain := "/api/v1/files/content?path=/Plan.txt"
+	file := fileID(t, c, "/Plan.txt")
+	selected := plain + "&expectedFileId=" + itoa(file)
+	tag := must(t, c.do("GET", plain, nil), 200).header.Get("ETag")
+	if tag == "" {
+		t.Fatal("missing initial ETag")
+	}
+	version := selected + "&expectedEtag=" + q(strings.Trim(tag, `"`))
+	if res, b := c.raw("GET", version, nil, map[string]string{"Range": "bytes=1-3"}); res.StatusCode != 206 || string(b) != "irs" {
+		t.Fatalf("selected range: %d %q", res.StatusCode, b)
+	}
+	if res, b := c.raw("PUT", selected, strings.NewReader("later"), map[string]string{"If-Match": tag}); res.StatusCode != 200 {
+		t.Fatalf("selected save: %d %s", res.StatusCode, b)
+	}
+	must(t, c.do("GET", version, nil), 412)
+	if res, b := c.raw("PUT", selected, strings.NewReader("stale"), map[string]string{"If-Match": tag}); res.StatusCode != 412 {
+		t.Fatalf("stale save: %d %s", res.StatusCode, b)
+	}
+	if r := must(t, c.do("GET", selected, nil), 200); string(r.raw) != "later" || r.header.Get("ETag") == tag {
+		t.Fatalf("reload: %s", r.raw)
+	}
+	must(t, c.do("POST", "/api/v1/files/move", map[string]string{"from": "/Plan.txt", "to": "/Moved.txt"}), 200)
+	must(t, c.put("/Plan.txt", "other"), 200)
+	replacement := must(t, c.do("GET", plain, nil), 200)
+	now := replacement.header.Get("ETag")
+	if string(replacement.raw) != "other" || now == "" {
+		t.Fatalf("ordinary preview: %s", replacement.raw)
+	}
+	for _, path := range []string{selected, version, selected + "&download=true&expectedEtag=" + q(now)} {
+		must(t, c.do("GET", path, nil), 404)
+	}
+	// Even a freshly obtained version of the replacement cannot make
+	// Replace target it. Both originals must survive unchanged.
+	if res, b := c.raw("PUT", selected, strings.NewReader("draft"), map[string]string{"If-Match": now}); res.StatusCode != 409 || !strings.Contains(string(b), "moved_meanwhile") {
+		t.Fatalf("wrong file save: %d %s", res.StatusCode, b)
+	}
+	for path, want := range map[string]string{"/Plan.txt": "other", "/Moved.txt": "later"} {
+		if got := must(t, c.do("GET", "/api/v1/files/content?path="+q(path), nil), 200); string(got.raw) != want {
+			t.Fatalf("after rejected save at %s: %q", path, got.raw)
+		}
+	}
+}
+
 // TestFileByID: the internal link of a file's details resolves an id to
 // the entry at each person's own place (a share at the recipient's
 // path), and to the same not-found for someone it is not shared with as

@@ -44,7 +44,7 @@ export default function Appointments({ path }: ScreenProps) {
 
 // Pages lists the booking pages with their links.
 function Pages() {
-  const { data, error, reload } = useData(() => aapi.pages())
+  const { data, error, reload } = useData(async () => (await aapi.pages()).pages ?? [])
   useUsable(data !== null || !!error)
   const remove = async (id: number, title: string) => {
     if (!(await ask(`Delete “${title}”?`, 'Delete'))) return
@@ -113,7 +113,9 @@ function Bookings({ zone }: { zone: string }) {
                 <p><b>{b.name}</b> · <a href={`mailto:${b.email}`}>{b.email}</a></p>
                 <p className="muted">{b.title}</p>
                 {b.answers.filter((a) => a.answer).map((a, i) => (
-                  <p key={i} className="appt-answer"><span className="muted">{a.question}</span><br />{a.answer}</p>
+                  <p key={i} className="appt-answer"><span className="muted">{a.question}</span><br />
+                    {a.callback ? <a href={`tel:${a.answer.replace(/[ ()\-\.]/g, '')}`}>{a.answer}</a> : a.answer}
+                  </p>
                 ))}
               </li>
             ))}

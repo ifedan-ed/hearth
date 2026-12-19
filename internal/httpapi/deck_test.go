@@ -553,7 +553,7 @@ func TestDeckAttachments(t *testing.T) {
 	}
 	// Upload from the device: into ann's Files, under Deck/<board>.
 	up := must(t, w.ann.do("PUT", fmt.Sprintf("/api/v1/deck/cards/%d/upload?name=photo.txt", w.card), []byte("pic")), 201).body
-	if up["path"] != "/Deck/Garden/photo.txt" {
+	if up["path"] != "/Deck/Garden/photo.txt" || num(t, up, "fileId") != fileID(t, w.ann, "/Deck/Garden/photo.txt") {
 		t.Fatalf("%v", up)
 	}
 	must(t, w.dan.do("DELETE", "/api/v1/files?path=/plan.txt", nil), 204)
@@ -567,4 +567,69 @@ func TestDeckAttachments(t *testing.T) {
 	if c["attachments"].(float64) != 2 {
 		t.Fatalf("%v", c)
 	}
+}
+
+// The attachment and the Files item have different grants. A board
+// reader can read the attached bytes without learning a Files address.
+func TestDeckAttachmentSelectedFile(t *testing.T) {
+	w := newDeckWorld(t)
+	card := fmt.Sprintf("/api/v1/deck/cards/%d/attachments", w.card)
+	must(t, w.dan.put("/Plan.txt", "original"), 200)
+	file := fileID(t, w.dan, "/Plan.txt")
+	byID := "/api/v1/files/by-id/" + itoa(file)
+	selection := map[string]any{"path": "/Plan.txt", "expectedFileId": file}
+	att := must(t, w.dan.do("POST", card, selection), 201)
+	if num(t, att.body, "fileId") != file || att.body["path"] != "/Plan.txt" {
+		t.Fatalf("attached: %s", att.raw)
+	}
+	content := "/api/v1/deck/attachments/" + itoa(num(t, att.body, "id")) + "/content"
+	must(t, w.dan.do("POST", "/api/v1/files/move", map[string]string{"from": "/Plan.txt", "to": "/Moved.txt"}), 200)
+	must(t, w.dan.put("/Plan.txt", "private replacement"), 200)
+	must(t, w.dan.put("/Moved.txt", "latest plan"), 200)
+	if r := must(t, w.dan.do("POST", card, selection), 409); r.code() != "deck_file_changed" {
+		t.Fatalf("stale selection: %s", r.raw)
+	}
+	attachment := func(c *client) map[string]any {
+		t.Helper()
+		r := must(t, c.do("GET", card, nil), 200)
+		rows := list(r, "attachments")
+		if len(rows) != 1 {
+			t.Fatalf("unexpected attachments: %s", r.raw)
+		}
+		return obj(rows[0])
+	}
+	if a := attachment(w.dan); num(t, a, "fileId") != file || a["path"] != "/Moved.txt" || a["name"] != "Moved.txt" || num(t, a, "size") != int64(len("latest plan")) {
+		t.Fatalf("owner after move: %v", a)
+	}
+	if r := must(t, w.dan.do("GET", byID, nil), 200); r.body["path"] != "/Moved.txt" || num(t, r.body, "id") != file {
+		t.Fatalf("wrong Files item: %s", r.raw)
+	}
+	// A namesake in the reader's Files is unrelated.
+	must(t, w.eve.put("/Plan.txt", "personal notes"), 200)
+	boardOnly := func() {
+		t.Helper()
+		if a := attachment(w.eve); a["gone"] != false || a["fileId"] != nil || a["path"] != nil {
+			t.Fatalf("board grant exposed a Files target: %v", a)
+		}
+		must(t, w.eve.do("GET", byID, nil), 404)
+		if r := must(t, w.eve.do("GET", content, nil), 200); string(r.raw) != "latest plan" {
+			t.Fatalf("unexpected board bytes: %q", r.raw)
+		}
+	}
+	boardOnly()
+	grant := shareTo(t, w.dan, map[string]any{"path": "/Moved.txt", "type": "user", "withId": w.ids["eve"], "permissions": 1})
+	if a := attachment(w.eve); num(t, a, "fileId") != file || a["path"] != "/Moved.txt" {
+		t.Fatalf("direct read grant: %v", a)
+	}
+	if r := must(t, w.eve.do("GET", byID, nil), 200); num(t, r.body, "permissions") != 1 {
+		t.Fatalf("wrong Files rights: %s", r.raw)
+	}
+	must(t, w.dan.do("DELETE", "/api/v1/shares/"+itoa(num(t, grant.body, "id")), nil), 204)
+	boardOnly()
+	must(t, w.dan.do("DELETE", "/api/v1/files?path=/Moved.txt", nil), 204)
+	must(t, w.dan.put("/Moved.txt", "unattached"), 200)
+	if a := attachment(w.dan); a["gone"] != true || a["fileId"] != nil || a["path"] != nil {
+		t.Fatalf("gone attachment: %v", a)
+	}
+	must(t, w.eve.do("GET", content, nil), 410)
 }

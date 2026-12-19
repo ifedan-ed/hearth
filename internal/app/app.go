@@ -95,6 +95,7 @@ import (
 	"hearth/internal/pictures"
 	"hearth/internal/pim"
 	"hearth/internal/pim/sched"
+	"hearth/internal/plugnmeet"
 	"hearth/internal/preprints"
 	"hearth/internal/preview"
 	"hearth/internal/proofing"
@@ -307,6 +308,8 @@ type App struct {
 	// (webhooks, outgoing bots, commands), nil with Talk.
 	Talk     *talk.Service
 	TalkBots *talkbots.Service
+	// PlugNmeet is independent of Talk and absent without its own configuration.
+	PlugNmeet *plugnmeet.Service
 	// Photos is nil when PHOTOS=off.
 	Photos *photos.Service
 	// Immich is people's own Immich, connected in Settings
@@ -955,6 +958,19 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		}
 		return nil
 	})
+	if p := cfg.PlugNmeet; p.URL != "" {
+		c, err := plugnmeet.NewWithRoots(p.URL, p.Key, p.Secret, p.RootCAs)
+		if err != nil {
+			return a, err
+		}
+		a.PlugNmeet = plugnmeet.Connect(c, a.Pool)
+		a.Jobs.Register(jobs.Kind{Name: "plugnmeet.cleanup", Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+			return a.PlugNmeet.Cleanup(ctx)
+		}})
+		a.Jobs.Register(jobs.Kind{Name: "plugnmeet.forget", Every: time.Hour, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+			return store.New(a.Pool).PlugnmeetForget(ctx)
+		}})
+	}
 	if cfg.Talk.Enabled {
 		// Sticker packs from Telegram (internal/talk stickersets.go): the
 		// converter over the picture engine, with ffmpeg in the jail for
@@ -969,11 +985,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		}
 		a.Talk = talk.New(talk.Deps{Pool: a.Pool, KV: a.KV, Box: box, Hub: a.Hub, SealedCopyDefault: cfg.Talk.SealedCopyDefault,
 			Telegram: telegram.New(cfg.Talk.TelegramAPI, cfg.Talk.TelegramToken), Stickers: conv,
-			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Origin: cfg.Origin(), Log: a.Log})
-		// Meetings follow their events (talkmeetings.go), and booking
-		// pages make one per booking.
-		a.PIM.AddHook(talkMeetings{t: a.Talk, pim: a.PIM, log: a.Log})
-		a.Appointments.SetMeetings(a.Talk)
+			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), PlugNmeet: a.PlugNmeet, Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Origin: cfg.Origin(), Log: a.Log})
 		// A file's chat keeps only those who can read the file.
 		fileaccess.New(a.Pool, a.Talk, a.Files, a.Jobs, a.Log).Register()
 		// Bots reach their addresses through the link fetcher's rules:
@@ -983,6 +995,15 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 			Fetch: linkfetch.New(cfg.Files.LinkAllowPrivate), Private: linkfetch.New(true), Log: a.Log})
 		a.registerTalkJobs()
 	}
+	// Existing invitations follow a move or cancellation even while Talk
+	// is switched off. The calendar-only service has no call, messaging
+	// or external provider capabilities. Do not mount it on the API.
+	meetingCalendar := a.Talk
+	if meetingCalendar == nil {
+		meetingCalendar = talk.New(talk.Deps{Pool: a.Pool, Origin: cfg.Origin(), Log: a.Log})
+	}
+	a.PIM.AddHook(talkMeetings{t: meetingCalendar, pim: a.PIM, log: a.Log})
+	a.Appointments.SetMeetings(meetingCalendar)
 	// The weekly summary for admins, through the same mail as invitations,
 	// with its checks on what this deploy has set up.
 	a.Digest = digest.New(digest.Deps{Pool: a.Pool, Mailer: mailer, Jobs: a.Jobs, Origin: cfg.Origin(), Checks: a.digestChecks(), Log: a.Log,
@@ -1134,6 +1155,7 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		Spaces: a.Spaces, Moderation: a.Moderation, Tables: a.Tables, Forms: a.Forms, Archives: a.Archives, Links: a.Links, StarterFolders: a.StarterFolders, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
 		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, TalkBots: a.TalkBots, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, Compare: a.Compare, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
 		MailConsole: mailconsole.New(a.Config, a.KV),
+		PlugNmeet:   a.PlugNmeet,
 		Feed:        a.Feed, Draining: a.draining.Load})
 	page, err := web.New(webFiles, func(r *http.Request) web.Page {
 		b := api.BootFor(r)

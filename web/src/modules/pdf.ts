@@ -14,7 +14,8 @@ import type { Item } from '../screens/files/fapi'
 
 const on = (b: Boot) => !!b.pdf
 const dialogs = () => import('../screens/pdf/Dialogs')
-const isPdf = (it: Item) => !it.isDir && (/\.pdf$/i.test(it.name) || it.mime === 'application/pdf')
+export const isPDF = (name: string, mime?: string) => /\.pdf$/i.test(name) || mime === 'application/pdf'
+const opensPdf = (it: Item) => !it.isDir && !!currentBoot()?.pdf && isPDF(it.name, it.mime)
 const convertible = /\.(docx?|odt|rtf|txt|xlsx?|ods|csv|pptx?|odp|odg|vsdx)$/i
 
 export const pdf: HearthModule = {
@@ -43,11 +44,11 @@ export const pdf: HearthModule = {
       { id: 'pdf-form', label: 'New PDF form', icon: 'formField', order: 46, visible: on, dialog: lazyNamed(dialogs, 'NewPdfForm') },
     ],
     // Before the viewer (order 100): a PDF opens in the workspace.
-    openWith: [{ id: 'pdf', order: 60, accepts: (it) => isPdf(it) && !!currentBoot()?.pdf, component: lazyNamed(() => import('../screens/pdf/Open'), 'OpenInPdf') }],
-    badges: [{ id: 'pdf-needs', order: 10, accepts: (it) => isPdf(it) && !!currentBoot()?.pdf, load: (items) => import('../screens/pdf/needs').then((m) => m.badges(items)) }],
+    openWith: [{ id: 'pdf', order: 60, accepts: opensPdf, component: lazyNamed(() => import('../screens/pdf/Open'), 'OpenInPdf') }],
+    badges: [{ id: 'pdf-needs', order: 10, accepts: opensPdf, load: (items) => import('../screens/pdf/needs').then((m) => m.badges(items)) }],
     details: [{
       id: 'pdf', label: 'PDF', order: 70,
-      accepts: (it) => !!currentBoot()?.pdf && !it.isDir && (isPdf(it) || (!!currentBoot()?.pdf?.convert && convertible.test(it.name))),
+      accepts: (it) => opensPdf(it) || (!it.isDir && !!currentBoot()?.pdf?.convert && convertible.test(it.name)),
       component: lazyNamed(() => import('../screens/pdf/FilesTab'), 'PdfSection'),
     }],
   },

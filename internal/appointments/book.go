@@ -48,6 +48,7 @@ type Booking struct {
 
 // Answer is a question asked and what the booker wrote.
 type Answer struct {
+	Callback bool   `json:"callback,omitempty"`
 	Question string `json:"question"`
 	Answer   string `json:"answer"`
 }
@@ -124,7 +125,7 @@ func (s *Service) window(ctx context.Context, q *store.Queries, o offer, length 
 	if except != nil {
 		exceptID, exceptUID = except.ID, except.EventUid
 	}
-	busy, err := s.pim.FreeBusyIn(ctx, o.owner, o.rules.BusyCalendars, since, until, exceptUID)
+	busy, err := s.pim.FreeBusyIn(ctx, q, o.owner, o.rules.BusyCalendars, since, until, exceptUID)
 	if err != nil {
 		return w, err
 	}
@@ -164,11 +165,28 @@ type BookInput struct {
 	Email   string
 	// Zone is the booker's time zone, for their mail.
 	Zone    string
+	Phone   string
 	Answers []string
 }
 
 // clean checks a booker's input against the page.
 func (in *BookInput) clean(o offer) error {
+	if o.rules.Callback {
+		in.Phone = strings.TrimSpace(in.Phone)
+		digits := 0
+		for i, c := range in.Phone {
+			switch {
+			case c >= '0' && c <= '9':
+				digits++
+			case i == 0 && c == '+', strings.ContainsRune(" ()-.", c):
+			default:
+				return fault.Invalid("phone", "Enter a phone number with area or country code")
+			}
+		}
+		if digits < 5 || digits > 15 || len(in.Phone) > 40 {
+			return fault.Invalid("phone", "Enter a phone number with area or country code")
+		}
+	}
 	in.Name = strings.TrimSpace(in.Name)
 	in.Email = strings.TrimSpace(in.Email)
 	if in.Name == "" || len(in.Name) > 200 {
@@ -201,6 +219,22 @@ func (in *BookInput) clean(o offer) error {
 	return nil
 }
 
+// lock checks the revision again after waiting for another booker.
+// Keep this shared page lock until the reservation commits. Slot browsing
+// uses neither lock.
+func (o offer) lock(ctx context.Context, q *store.Queries) error {
+	if err := q.ApptLockOwner(ctx, o.owner.ID); err != nil {
+		return err
+	}
+	_, err := q.ApptReservePage(ctx, store.ApptReservePageParams{
+		ID: o.page.ID, OwnerID: o.owner.ID, CalendarID: o.page.CalendarID, UpdatedAt: o.page.UpdatedAt,
+	})
+	if errors.Is(err, errNoRows) {
+		return ErrUnavailable
+	}
+	return err
+}
+
 // Book makes a booking on the page at slug, or refuses it when the time
 // is not free (any more). It returns the booking and the secret for the
 // booker's links.
@@ -223,6 +257,9 @@ func (s *Service) Book(ctx context.Context, slug string, in BookInput) (Booking,
 	for i, q := range o.rules.Questions {
 		answers[i] = Answer{Question: q.Label, Answer: in.Answers[i]}
 	}
+	if o.rules.Callback {
+		answers = append(answers, Answer{Question: "Phone number", Answer: in.Phone, Callback: true})
+	}
 	rawAnswers, _ := json.Marshal(answers)
 	uid := "appt-" + randomHex(16)
 	token := s.bookingToken(uid)
@@ -230,7 +267,7 @@ func (s *Service) Book(ctx context.Context, slug string, in BookInput) (Booking,
 	length := time.Duration(in.Minutes) * time.Minute
 	var row store.ApptBooking
 	err = s.tx(ctx, func(q *store.Queries) error {
-		if err := q.ApptLockOwner(ctx, o.owner.ID); err != nil {
+		if err := o.lock(ctx, q); err != nil {
 			return err
 		}
 		w, err := s.window(ctx, q, o, length, in.Start, in.Start.Add(time.Second), nil)
@@ -240,27 +277,41 @@ func (s *Service) Book(ctx context.Context, slug string, in BookInput) (Booking,
 		if !o.rules.Free(w, in.Start) {
 			return ErrSlotTaken
 		}
+		var meeting, connection *string
+		if o.rules.TalkMeeting || o.rules.PlugNmeet {
+			if !s.meetingAvailable(o.rules, nil) {
+				return ErrMeetingUnavailable
+			}
+			end := in.Start.Add(length)
+			create := s.meetings.CreateMeetingIn
+			if o.rules.PlugNmeet {
+				pinned := s.meetings.PlugNmeetConnectionID()
+				connection = &pinned
+				create = s.meetings.CreatePlugNmeetIn
+			}
+			m, err := create(ctx, q, o.owner.ID, o.page.Title+": "+in.Name, in.Start, &end)
+			if err != nil || m.Token == "" {
+				s.log.ErrorContext(ctx, "booking meeting creation failed", "page", o.page.ID, "err", err)
+				return ErrMeetingUnavailable
+			}
+			meeting = &m.Token
+		}
 		row, err = q.ApptCreateBooking(ctx, store.ApptCreateBookingParams{PageID: &o.page.ID, OwnerID: o.owner.ID, Title: o.page.Title,
 			StartsAt: in.Start, EndsAt: in.Start.Add(length), Name: in.Name, Email: in.Email, Zone: in.Zone, Answers: rawAnswers,
-			TokenHash: hash, EventUid: uid, CalendarID: &coll.ID, EventUri: uid + ".ics"})
+			TokenHash: hash, EventUid: uid, CalendarID: &coll.ID, EventUri: uid + ".ics",
+			Meeting: meeting, PlugnmeetConnectionID: connection, BookedLocation: &o.rules.Location, BookedLink: &o.rules.Link})
 		return err
 	})
 	if err != nil {
 		return Booking{}, "", err
 	}
-	row = s.withMeeting(ctx, o, row)
+	// The reservation committed. A visitor closing the tab must not
+	// prevent the event and confirmation from being delivered.
+	ctx, finish := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer finish()
 	if _, _, err := s.pim.PutObject(ctx, o.owner, coll, row.EventUri, s.ownerCopy(ctx, o, row, 0).encode(s.now()),
 		pim.Put{IfNoneMatch: true, Origin: sched.OriginDelivered}); err != nil {
-		// The time is given back: a booking with no event would be a
-		// booking the owner never sees; its meeting goes with it.
-		if _, err2 := s.pool.Exec(ctx, "DELETE FROM appt_bookings WHERE id = $1", row.ID); err2 != nil {
-			s.log.ErrorContext(ctx, "booking without its event not removed", "booking", row.ID, "err", err2)
-		}
-		if row.Meeting != nil {
-			if err2 := s.meetings.EndMeetingOf(ctx, o.owner.ID, *row.Meeting); err2 != nil {
-				s.log.WarnContext(ctx, "meeting of a booking not made left open", "booking", row.ID, "err", err2)
-			}
-		}
+		s.undoUnwrittenBooking(ctx, row)
 		return Booking{}, "", fmt.Errorf("writing the booking's event: %w", err)
 	}
 	b := bookingOf(row)
@@ -270,41 +321,55 @@ func (s *Service) Book(ctx context.Context, slug string, in BookInput) (Booking,
 	return b, token, nil
 }
 
-// withMeeting gives a new booking its own Talk meeting when its page
-// asks for one (Rules.TalkMeeting) and Talk is on: made for the booking's
-// times, its token kept on the row. Moving or cancelling the booking
-// moves or ends it through the event (internal/app talkmeetings.go). A
-// meeting that cannot be made leaves the booking without one, logged:
-// the booking itself has succeeded.
-func (s *Service) withMeeting(ctx context.Context, o offer, b store.ApptBooking) store.ApptBooking {
-	if !o.rules.TalkMeeting || s.meetings == nil {
-		return b
-	}
-	m, err := s.meetings.CreateMeeting(ctx, o.owner.ID, b.Title+": "+b.Name, b.StartsAt, &b.EndsAt)
-	if err == nil {
-		err = s.q.ApptSetBookingMeeting(ctx, store.ApptSetBookingMeetingParams{ID: b.ID, Meeting: &m.Token})
-	}
+// undoUnwrittenBooking releases a failed reservation. Give cleanup a
+// separate deadline in case the calendar write timed out. The predicate
+// also protects a committed event whose acknowledgement was lost.
+func (s *Service) undoUnwrittenBooking(ctx context.Context, b store.ApptBooking) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	var dropped int64
+	err := s.tx(ctx, func(q *store.Queries) error {
+		if err := q.ApptLockOwner(ctx, b.OwnerID); err != nil {
+			return err
+		}
+		var err error
+		dropped, err = q.ApptDropUnwrittenBooking(ctx, store.ApptDropUnwrittenBookingParams{ID: b.ID, OwnerID: b.OwnerID})
+		return err
+	})
 	if err != nil {
-		s.log.WarnContext(ctx, "booking's meeting not made", "booking", b.ID, "err", err)
-		return b
+		s.log.ErrorContext(ctx, "booking without its event not removed", "booking", b.ID, "err", err)
+		return
 	}
-	b.Meeting = &m.Token
-	return b
+	if dropped != 0 && b.Meeting != nil && s.meetings != nil {
+		if err := s.meetings.EndMeetingOf(ctx, b.OwnerID, *b.Meeting); err != nil {
+			s.log.WarnContext(ctx, "meeting of a failed booking left open", "booking", b.ID, "err", err)
+		}
+	}
 }
 
 // meetingDial is how to join a booking's meeting by phone (Talk's dial-in
 // line: numbers and PIN), "" for no meeting or no dial-in.
 func (s *Service) meetingDial(ctx context.Context, b store.ApptBooking) string {
-	if b.Meeting == nil || s.meetings == nil {
+	if b.Meeting == nil || b.PlugnmeetConnectionID != nil || s.meetings == nil {
 		return ""
 	}
 	return s.meetings.MeetingDialIn(ctx, *b.Meeting)
 }
 
+func bookingMeetingLine(b store.ApptBooking, link string) string {
+	if b.PlugnmeetConnectionID != nil {
+		return pim.PlugNmeetLine(link)
+	}
+	return pim.MeetingLine(link)
+}
+
 // meetingLink is a booking's meeting's link, "" for none.
 func (s *Service) meetingLink(b store.ApptBooking) string {
-	if b.Meeting == nil || s.meetings == nil {
+	if b.Meeting == nil {
 		return ""
+	}
+	if s.meetings == nil {
+		return s.origin + "/meet/" + *b.Meeting
 	}
 	return s.meetings.MeetingLink(*b.Meeting)
 }
@@ -318,8 +383,37 @@ func (s *Service) joinLink(o offer, b store.ApptBooking) string {
 	return o.rules.Link
 }
 
+// forBooking keeps the booking's place and contact method on a move,
+// reminder or download, even after the page changes or disappears.
+// Older rows have no snapshot. Never give a Talk booking a second link.
+func (o offer) forBooking(b store.ApptBooking) offer {
+	if b.BookedLocation != nil {
+		o.rules.Location = *b.BookedLocation
+	}
+	if b.BookedLink != nil {
+		o.rules.Link = *b.BookedLink
+	}
+	o.rules.PlugNmeet = b.PlugnmeetConnectionID != nil
+	o.rules.TalkMeeting = b.Meeting != nil && !o.rules.PlugNmeet
+	if b.Meeting != nil {
+		o.rules.Link = ""
+	}
+	var answers []Answer
+	_ = json.Unmarshal(b.Answers, &answers)
+	o.rules.Callback = false
+	for _, a := range answers {
+		if a.Callback {
+			o.rules.Callback, o.rules.TalkMeeting, o.rules.PlugNmeet = true, false, false
+			o.rules.Location, o.rules.Link = "Phone call — the organiser will call you", ""
+			break
+		}
+	}
+	return o
+}
+
 // ownerCopy is the event in the owner's calendar.
 func (s *Service) ownerCopy(ctx context.Context, o offer, b store.ApptBooking, seq int) eventParts {
+	o = o.forBooking(b)
 	var desc []string
 	var answers []Answer
 	_ = json.Unmarshal(b.Answers, &answers)
@@ -329,12 +423,15 @@ func (s *Service) ownerCopy(ctx context.Context, o offer, b store.ApptBooking, s
 		}
 	}
 	where, link := whereText(o.rules), s.joinLink(o, b)
+	if o.rules.Callback {
+		where = "Phone call"
+	}
 	meeting := ""
 	if l := s.meetingLink(b); l != "" {
 		// The booking's meeting: named by its token (the calendar's hook
 		// follows it) and its link where invitations show it.
 		meeting = *b.Meeting
-		line := pim.MeetingLine(l)
+		line := bookingMeetingLine(b, l)
 		if d := s.meetingDial(ctx, b); d != "" {
 			line += "\n" + d
 		}
@@ -371,7 +468,7 @@ func (s *Service) BookingByToken(ctx context.Context, token string) (Booking, bo
 		return Booking{}, false, notFound(err)
 	}
 	movable := false
-	if r.PageID != nil && r.Status == "booked" {
+	if r.PageID != nil && r.Status == "booked" && s.meetingAvailable(Rules{}, &r) {
 		if p, err := s.q.ApptPageByID(ctx, *r.PageID); err == nil && p.Active && p.CalendarID != nil {
 			movable = true
 		}
@@ -414,13 +511,29 @@ func (s *Service) Reschedule(ctx context.Context, token string, start time.Time)
 	if !o.bookable() {
 		return Booking{}, ErrUnavailable
 	}
+	if !s.meetingAvailable(Rules{}, &r) {
+		return Booking{}, ErrMeetingUnavailable
+	}
 	length := r.EndsAt.Sub(r.StartsAt)
 	var moved store.ApptBooking
 	err = s.tx(ctx, func(q *store.Queries) error {
-		if err := q.ApptLockOwner(ctx, o.owner.ID); err != nil {
+		if err := o.lock(ctx, q); err != nil {
 			return err
 		}
-		w, err := s.window(ctx, q, o, length, start, start.Add(time.Second), &r)
+		// Calendar changes and a cancellation can win the lock while the
+		// booker is choosing a time. Never move a stale reservation.
+		current, err := q.ApptBookingByID(ctx, r.ID)
+		if errors.Is(err, errNoRows) {
+			return ErrUnavailable
+		}
+		if err != nil {
+			return err
+		}
+		if current.Status != "booked" || current.PageID == nil || current.CalendarID == nil ||
+			!current.StartsAt.Equal(r.StartsAt) || !current.EndsAt.Equal(r.EndsAt) {
+			return ErrUnavailable
+		}
+		w, err := s.window(ctx, q, o, length, start, start.Add(time.Second), &current)
 		if err != nil {
 			return err
 		}
@@ -428,11 +541,16 @@ func (s *Service) Reschedule(ctx context.Context, token string, start time.Time)
 			return ErrSlotTaken
 		}
 		moved, err = q.ApptMoveBooking(ctx, store.ApptMoveBookingParams{ID: r.ID, StartsAt: start, EndsAt: start.Add(length)})
+		if errors.Is(err, errNoRows) {
+			return ErrUnavailable
+		}
 		return err
 	})
 	if err != nil {
 		return Booking{}, err
 	}
+	ctx, finish := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer finish()
 	seq := s.moveEvent(ctx, o, moved)
 	s.mailBooker(ctx, o, moved, token, mailMoved, seq)
 	s.planReminder(ctx, o.rules, moved)
@@ -446,8 +564,13 @@ func (s *Service) Reschedule(ctx context.Context, token string, start time.Time)
 func (s *Service) moveEvent(ctx context.Context, o offer, b store.ApptBooking) int {
 	coll, obj, cal, err := s.eventOf(ctx, o.owner, b)
 	if err != nil {
-		if coll.ID != 0 {
-			_, _, err = s.pim.PutObject(ctx, o.owner, coll, b.EventUri, s.ownerCopy(ctx, o, b, 1).encode(s.now()), pim.Put{Origin: sched.OriginDelivered})
+		if coll.ID != 0 && errors.Is(err, pim.ErrNotFound) {
+			// A cancellation may already have removed the event.
+			if current, readErr := s.q.ApptBookingByID(ctx, b.ID); readErr == nil &&
+				current.Status == "booked" && current.StartsAt.Equal(b.StartsAt) &&
+				current.CalendarID != nil && *current.CalendarID == coll.ID && current.EventUri == b.EventUri {
+				_, _, err = s.pim.PutObject(ctx, o.owner, coll, b.EventUri, s.ownerCopy(ctx, o, b, 1).encode(s.now()), pim.Put{IfNoneMatch: true, Origin: sched.OriginDelivered})
+			}
 		}
 		if err != nil {
 			s.log.WarnContext(ctx, "moved booking's event not written", "booking", b.ID, "err", err)
@@ -515,6 +638,9 @@ func (s *Service) eventOf(ctx context.Context, owner pim.User, b store.ApptBooki
 	if err != nil {
 		return coll, pim.Object{}, nil, err
 	}
+	if obj.UID != b.EventUid {
+		return pim.Collection{}, pim.Object{}, nil, ErrUnavailable
+	}
 	cal, err := pim.ParseICS([]byte(obj.Data))
 	return coll, obj, cal, err
 }
@@ -541,13 +667,35 @@ func (s *Service) CancelOwn(ctx context.Context, u pim.User, id int64) (Booking,
 // calendar and tells the booker (and the owner, when the booker did it).
 // Cancelling twice changes nothing.
 func (s *Service) cancel(ctx context.Context, r store.ApptBooking, byOwner bool) (Booking, error) {
-	done, err := s.q.ApptCancelBooking(ctx, r.ID)
-	if errors.Is(err, errNoRows) {
-		return bookingOf(r), nil
-	}
+	var done store.ApptBooking
+	var changed bool
+	err := s.tx(ctx, func(q *store.Queries) error {
+		if err := q.ApptLockOwner(ctx, r.OwnerID); err != nil {
+			return err
+		}
+		var err error
+		done, err = q.ApptCancelBooking(ctx, r.ID)
+		if errors.Is(err, errNoRows) {
+			done, err = q.ApptBookingByID(ctx, r.ID)
+			return notFound(err)
+		}
+		changed = err == nil
+		return err
+	})
 	if err != nil {
 		return Booking{}, err
 	}
+	if done.Status == "cancelled" && done.Meeting != nil && s.meetings != nil {
+		// A repeated cancellation can retry a failed close without
+		// deleting an event again or sending a second notification.
+		defer s.endCancelledMeeting(ctx, done)
+	}
+	if !changed {
+		return bookingOf(done), nil
+	}
+	r = done
+	ctx, finish := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer finish()
 	owner, err := s.pim.UserByID(ctx, r.OwnerID)
 	if err != nil {
 		return Booking{}, err
@@ -569,7 +717,7 @@ func (s *Service) cancel(ctx context.Context, r store.ApptBooking, byOwner bool)
 				seq++
 			}
 		}
-		if err := s.pim.DeleteObject(ctx, owner, coll, obj.URI, pim.Put{Origin: sched.OriginDelivered}); err != nil {
+		if err := s.pim.DeleteObject(ctx, owner, coll, obj.URI, pim.Put{IfMatch: obj.ETag, Origin: sched.OriginDelivered}); err != nil {
 			s.log.WarnContext(ctx, "cancelled booking's event not removed", "booking", r.ID, "err", err)
 		}
 	}
@@ -581,6 +729,22 @@ func (s *Service) cancel(ctx context.Context, r store.ApptBooking, byOwner bool)
 	}
 	s.mailBooker(ctx, o, done, "", kind, seq)
 	return bookingOf(done), nil
+}
+
+// Deleting the calendar event normally ends its Talk meeting synchronously.
+// The event or its token may be missing, and a hook failure isn't returned
+// by DeleteObject. Check the booking's own token before asking Talk to
+// close it, with a fresh deadline in case the calendar write timed out.
+func (s *Service) endCancelledMeeting(ctx context.Context, b store.ApptBooking) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	m, err := s.q.TalkMeetingByToken(ctx, *b.Meeting)
+	if errors.Is(err, errNoRows) || (err == nil && m.EndedAt != nil) {
+		return
+	}
+	if err := s.meetings.EndMeetingOf(ctx, b.OwnerID, *b.Meeting); err != nil {
+		s.log.WarnContext(ctx, "meeting of a cancelled booking left open", "booking", b.ID, "err", err)
+	}
 }
 
 // Bookings lists a person's coming bookings, soonest first.

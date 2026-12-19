@@ -35,8 +35,10 @@ type Attachment struct {
 	// Gone: the person who attached it can no longer read the file
 	// (deleted, moved out of reach, unshared).
 	Gone bool `json:"gone"`
-	// Path is where it is in your own Files, when you can open it there.
-	Path string `json:"path,omitempty"`
+	// Only when you can open the same file in your own Files. The id
+	// follows moves. A replacement at Path is not this attachment.
+	FileID int64  `json:"fileId,omitempty"`
+	Path   string `json:"path,omitempty"`
 }
 
 var errFolder = fault.Invalid("folder", "Attach files, not folders")
@@ -48,34 +50,49 @@ func (s *Service) Attachments(ctx context.Context, a Actor, g Grant, cardID int6
 	if err != nil {
 		return nil, err
 	}
+	// Look up a batch per person, including the viewer only once. A
+	// board grant alone gives no path or id in anyone else's Files.
+	ids := make(map[int64][]int64)
+	for _, r := range rows {
+		ids[a.ID] = append(ids[a.ID], r.FileID)
+		if r.AddedBy != a.ID {
+			ids[r.AddedBy] = append(ids[r.AddedBy], r.FileID)
+		}
+	}
+	visible := make(map[int64]map[int64]files.Node, len(ids))
+	for userID, group := range ids {
+		u := a.files()
+		if userID != a.ID {
+			u, err = s.userFiles(ctx, userID)
+			if err != nil {
+				return nil, err
+			}
+		}
+		nodes, err := s.files.ByIDs(ctx, u, group)
+		if err != nil {
+			return nil, err
+		}
+		visible[userID] = make(map[int64]files.Node, len(nodes))
+		for _, n := range nodes {
+			if !n.IsDir && n.Perm.Has(files.PermRead) {
+				visible[userID][n.ID] = n
+			}
+		}
+	}
 	out := make([]Attachment, 0, len(rows))
 	for _, r := range rows {
 		at := Attachment{ID: r.ID, CardID: r.CardID, Name: r.Name, Size: r.Size, Mime: r.Mime, AddedBy: Person{ID: r.AddedBy, Name: r.AddedByName}, CreatedAt: r.CreatedAt}
-		if _, err := s.fileAs(ctx, r.AddedBy, r.FileID); err != nil {
+		if n, ok := visible[r.AddedBy][r.FileID]; ok {
+			at.Name, at.Size, at.Mime = n.Name, n.Size, n.Mime
+			if mine, ok := visible[a.ID][r.FileID]; ok {
+				at.FileID, at.Path = mine.ID, mine.Path
+			}
+		} else {
 			at.Gone = true
-		}
-		if mine, err := s.files.ByIDs(ctx, a.files(), []int64{r.FileID}); err == nil && len(mine) == 1 {
-			at.Path = mine[0].Path
 		}
 		out = append(out, at)
 	}
 	return out, nil
-}
-
-// fileAs finds a file by id as a person sees it (its path in their tree).
-func (s *Service) fileAs(ctx context.Context, userID, fileID int64) (files.Node, error) {
-	u, err := s.userFiles(ctx, userID)
-	if err != nil {
-		return files.Node{}, err
-	}
-	nodes, err := s.files.ByIDs(ctx, u, []int64{fileID})
-	if err != nil {
-		return files.Node{}, err
-	}
-	if len(nodes) != 1 || nodes[0].IsDir {
-		return files.Node{}, ErrGone
-	}
-	return nodes[0], nil
 }
 
 // userFiles is a person as the files system knows them.
@@ -88,10 +105,16 @@ func (s *Service) userFiles(ctx context.Context, id int64) (files.User, error) {
 }
 
 // Attach puts a file of the person's Files on a card.
-func (s *Service) Attach(ctx context.Context, a Actor, g Grant, cardID int64, filePath string) (Attachment, error) {
+func (s *Service) Attach(ctx context.Context, a Actor, g Grant, cardID int64, filePath string, expectedFileID int64) (Attachment, error) {
 	n, err := s.files.Stat(ctx, a.files(), filePath)
 	if err != nil {
 		return Attachment{}, err
+	}
+	if expectedFileID != 0 && n.ID != expectedFileID {
+		return Attachment{}, fault.Conflict("deck_file_changed", "The selected file changed. Choose it again.")
+	}
+	if !n.Perm.Has(files.PermRead) {
+		return Attachment{}, files.ErrForbidden
 	}
 	if n.IsDir {
 		return Attachment{}, errFolder
@@ -115,7 +138,7 @@ func (s *Service) attachNode(ctx context.Context, a Actor, g Grant, cardID int64
 		return Attachment{}, err
 	}
 	s.cardChanged(ctx, a, g, cardID)
-	return Attachment{ID: id, CardID: cardID, Name: n.Name, Size: n.Size, Mime: n.Mime, AddedBy: Person{ID: a.ID, Name: a.Name}, CreatedAt: s.now(), Path: n.Path}, nil
+	return Attachment{ID: id, CardID: cardID, Name: n.Name, Size: n.Size, Mime: n.Mime, AddedBy: Person{ID: a.ID, Name: a.Name}, CreatedAt: s.now(), FileID: n.ID, Path: n.Path}, nil
 }
 
 // cardChanged tells the board a card's counts or details changed.
@@ -175,18 +198,20 @@ func (s *Service) Open(ctx context.Context, g Grant, id int64) (io.ReadCloser, A
 	if err != nil {
 		return nil, Attachment{}, err
 	}
-	n, err := s.fileAs(ctx, r.AddedBy, r.FileID)
+	u, err := s.userFiles(ctx, r.AddedBy)
 	if err != nil {
 		return nil, Attachment{}, ErrGone
 	}
-	u, err := s.userFiles(ctx, r.AddedBy)
+	// Resolve and open by id under the Files read hold. A rename between
+	// listing and opening cannot substitute another file at the old path.
+	rc, opened, err := s.files.ReadEntry(ctx, u, r.FileID, "", 0, -1)
+	if errors.Is(err, files.ErrNotFound) || errors.Is(err, files.ErrForbidden) || errors.Is(err, files.ErrIsDir) {
+		return nil, Attachment{}, ErrGone
+	}
 	if err != nil {
 		return nil, Attachment{}, err
 	}
-	rc, node, err := s.files.Read(ctx, u, n.Path, 0, -1)
-	if err != nil {
-		return nil, Attachment{}, err
-	}
+	node := opened.Node
 	return rc, Attachment{ID: r.ID, CardID: r.CardID, Name: node.Name, Size: node.Size, Mime: node.Mime}, nil
 }
 

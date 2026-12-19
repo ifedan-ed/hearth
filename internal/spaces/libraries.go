@@ -137,6 +137,10 @@ func (s *Service) UpdateLibrary(ctx context.Context, actor Actor, spaceID, id in
 		if err := acl.Need(a.at(l.ScopeID), acl.Full); err != nil {
 			return err
 		}
+		was, err := q.LockLibraryApproval(ctx, store.LockLibraryApprovalParams{ID: id, SpaceID: spaceID})
+		if err != nil {
+			return err
+		}
 		err = q.UpdateLibrary(ctx, store.UpdateLibraryParams{ID: id, SpaceID: spaceID, Title: e.Title, Description: e.Description,
 			RequireCheckout: e.RequireCheckout, ContentApproval: e.ContentApproval, ShowInFiles: e.ShowInFiles, RetentionDays: days, Hold: e.Hold})
 		if db.IsUniqueViolation(err) {
@@ -144,6 +148,16 @@ func (s *Service) UpdateLibrary(ctx context.Context, actor Actor, spaceID, id in
 		}
 		if err != nil {
 			return err
+		}
+		if e.ContentApproval != was {
+			if err := q.CancelLibraryContentApprovals(ctx, id); err != nil {
+				return err
+			}
+		}
+		if e.ContentApproval && !was {
+			if err := q.PinLibraryFiles(ctx, store.PinLibraryFilesParams{LibraryID: id, StorageKey: l.StorageKey}); err != nil {
+				return err
+			}
 		}
 		l, err = q.GetLibrary(ctx, store.GetLibraryParams{ID: id, SpaceID: spaceID})
 		out = libraryOut(l, a.at(l.ScopeID))
@@ -248,13 +262,15 @@ func (s *Service) openLibrary(ctx context.Context, q *store.Queries, actor Actor
 
 // Doc is a file or folder of a library with its columns and state.
 type Doc struct {
-	ID    int64     `json:"id"`
-	Name  string    `json:"name"`
-	Path  string    `json:"path"`
-	IsDir bool      `json:"isDir"`
-	Size  int64     `json:"size"`
-	MTime time.Time `json:"mtime"`
-	Mime  string    `json:"mime"`
+	// ReviewETag binds an editor's sign-off or approval to the selected revision.
+	ReviewETag string    `json:"reviewEtag,omitempty"`
+	ID         int64     `json:"id"`
+	Name       string    `json:"name"`
+	Path       string    `json:"path"`
+	IsDir      bool      `json:"isDir"`
+	Size       int64     `json:"size"`
+	MTime      time.Time `json:"mtime"`
+	Mime       string    `json:"mime"`
 	// Data: the library's column values.
 	Data           map[string]any `json:"data"`
 	CheckedOutBy   int64          `json:"checkedOutBy,omitempty"`
@@ -353,12 +369,34 @@ func (s *Service) docs(ctx context.Context, q *store.Queries, o opened, nodes []
 		return nil, err
 	}
 	byID := make(map[int64]store.DocMetaRow, len(meta))
+	var controlled []int64
 	for _, m := range meta {
 		byID[m.FileID] = m
+		if o.lv < acl.Edit && o.lib.ContentApproval && m.LibraryID == o.lib.ID {
+			controlled = append(controlled, m.FileID)
+		}
+	}
+	selected, err := approvedFiles(ctx, q, controlled)
+	if err != nil {
+		return nil, err
 	}
 	out := make([]Doc, 0, len(nodes))
 	for _, n := range nodes {
 		d := Doc{ID: n.ID, Name: n.Name, Path: n.Path, IsDir: n.IsDir, Size: n.Size, MTime: n.MTime, Mime: n.Mime, Data: map[string]any{}}
+		if o.lv >= acl.Edit && !n.IsDir {
+			d.ReviewETag = n.ETag
+		}
+		if o.lv < acl.Edit && o.lib.ContentApproval && !n.IsDir {
+			m, ok := byID[n.ID]
+			if !ok || m.LibraryID != o.lib.ID {
+				continue
+			}
+			v, found := selected[n.ID]
+			if !found || v.LibraryID != o.lib.ID || v.Etag != n.ETag {
+				continue
+			}
+			d.Size, d.MTime = v.Size, v.Mtime
+		}
 		if m, ok := byID[n.ID]; ok {
 			if hiddenFrom(o, m.Approval, m.ApprovedAt, m.CheckedOutBy) {
 				continue
@@ -595,50 +633,86 @@ func (s *Service) DeleteDoc(ctx context.Context, actor Actor, spaceID, id int64,
 
 // Download opens a file to read. A reader of a library under content
 // approval gets the last approved version of a file changed since.
-func (s *Service) Download(ctx context.Context, actor Actor, spaceID, id int64, path string) (io.ReadCloser, files.Node, error) {
+func (s *Service) Download(ctx context.Context, actor Actor, spaceID, id int64, path string, expectedFileID int64, expectedETag string) (io.ReadCloser, files.Node, error) {
 	q := store.New(s.pool)
 	o, err := s.openLibrary(ctx, q, actor, spaceID, id, acl.Read)
 	if err != nil {
 		return nil, files.Node{}, err
 	}
-	return s.download(ctx, q, o, path)
+	return s.download(ctx, q, o, path, expectedFileID, expectedETag)
 }
 
 // download is Download for a library already opened (o): a member's, or
 // a public link's with a reader's rights (publichome.go).
-func (s *Service) download(ctx context.Context, q *store.Queries, o opened, path string) (io.ReadCloser, files.Node, error) {
-	n, err := s.files.Stat(ctx, o.fu, path)
+func (s *Service) download(ctx context.Context, q *store.Queries, o opened, path string, expectedFileID int64, expectedETag string) (io.ReadCloser, files.Node, error) {
+	n, vid, err := s.selectedDocument(ctx, q, o, path, expectedFileID, expectedETag)
 	if err != nil {
 		return nil, files.Node{}, err
 	}
-	if m, err := q.DocMetaOne(ctx, n.ID); err == nil {
-		if hiddenFrom(o, m.Approval, m.ApprovedAt, nil) {
+	if vid != 0 {
+		vn, v, r, err := s.files.ReadVersion(ctx, o.fu, path, vid)
+		if err != nil {
+			return nil, files.Node{}, err
+		}
+		if vn.ID != n.ID {
+			r.Close()
 			return nil, files.Node{}, fault.NotFound
 		}
-		if o.lv < acl.Edit && o.lib.ContentApproval && m.Approval != nil && *m.Approval != "approved" && m.ApprovedAt != nil {
-			// The content approved is the version kept when the file
-			// was first replaced after its approval.
-			vs, err := s.files.Versions(ctx, o.fu, path)
-			if err != nil {
-				return nil, files.Node{}, err
-			}
-			best := int64(0)
-			for _, v := range vs {
-				if v.ID > m.ApprovedAt.UnixMicro() && (best == 0 || v.ID < best) {
-					best = v.ID
-				}
-			}
-			if best != 0 {
-				vn, v, r, err := s.files.ReadVersion(ctx, o.fu, path, best)
-				if err != nil {
-					return nil, files.Node{}, err
-				}
-				vn.Size, vn.MTime = v.Size, v.MTime
-				return r, vn, nil
-			}
+		vn.Size, vn.MTime, vn.ETag = v.Size, v.MTime, n.ETag
+		return r, vn, nil
+	}
+	r, err := s.files.ReadSelected(ctx, o.fu, n)
+	return r, n, err
+}
+
+// selectedDocument binds a read to both the file and the version the
+// caller saw. Check the authorised version before rendering a thumbnail,
+// opening the download or handing the document to Office.
+func (s *Service) selectedDocument(ctx context.Context, q *store.Queries, o opened, path string, expectedFileID int64, expectedETag string) (files.Node, int64, error) {
+	n, err := s.files.Stat(ctx, o.fu, path)
+	if err != nil {
+		return files.Node{}, 0, err
+	}
+	if expectedFileID != 0 && n.ID != expectedFileID {
+		return files.Node{}, 0, fault.NotFound
+	}
+	var vid int64
+	if o.lv < acl.Edit && o.lib.ContentApproval {
+		// A gap in history never authorises a fallback to the draft.
+		rows, err := q.ApprovedSpaceFiles(ctx, []int64{n.ID})
+		if err != nil {
+			return files.Node{}, 0, err
+		}
+		if len(rows) != 1 || rows[0].LibraryID != o.lib.ID || rows[0].Etag != n.ETag {
+			return files.Node{}, 0, fault.NotFound
+		}
+		v := rows[0]
+		vid = v.VersionID
+		if vid != 0 {
+			n.Size, n.MTime, n.ETag = v.Size, v.Mtime, "version-"+strconv.FormatInt(vid, 10)
 		}
 	}
-	return s.files.Read(ctx, o.fu, path, 0, -1)
+	if expectedETag != "" && n.ETag != expectedETag {
+		return files.Node{}, 0, fault.NotFound
+	}
+	return n, vid, nil
+}
+
+// approvedFiles resolves a whole listing in one query. Do not publish a
+// draft's size or date alongside a link that serves the approved version.
+func approvedFiles(ctx context.Context, q *store.Queries, ids []int64) (map[int64]store.ApprovedSpaceFilesRow, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := q.ApprovedSpaceFiles(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]store.ApprovedSpaceFilesRow, len(rows))
+	for _, v := range rows {
+		out[v.ID] = v
+	}
+	return out, nil
 }
 
 // Seen is a library's file as the actor sees it (its rights in Perm) and
@@ -658,16 +732,25 @@ func (s *Service) Seen(ctx context.Context, actor Actor, spaceID, id int64, path
 }
 
 // Preview is a file's thumbnail, for those who may see the file.
-func (s *Service) Preview(ctx context.Context, actor Actor, spaceID, id int64, path string, w, h int) ([]byte, string, string, error) {
+func (s *Service) Preview(ctx context.Context, actor Actor, spaceID, id int64, path string, w, h int, expectedFileID int64, expectedETag string) ([]byte, string, string, error) {
 	q := store.New(s.pool)
 	o, err := s.openLibrary(ctx, q, actor, spaceID, id, acl.Read)
 	if err != nil {
 		return nil, "", "", err
 	}
-	if _, err := s.doc(ctx, q, o, path); err != nil {
+	return s.preview(ctx, q, o, path, w, h, expectedFileID, expectedETag)
+}
+
+// preview applies the same version choice to library and published blocks.
+func (s *Service) preview(ctx context.Context, q *store.Queries, o opened, path string, w, h int, expectedFileID int64, expectedETag string) ([]byte, string, string, error) {
+	n, vid, err := s.selectedDocument(ctx, q, o, path, expectedFileID, expectedETag)
+	if err != nil {
 		return nil, "", "", err
 	}
-	return s.files.Preview(ctx, o.fu, path, w, h)
+	if o.lv < acl.Edit && o.lib.ContentApproval {
+		return s.files.VersionPreview(ctx, o.fu, n, vid, w, h)
+	}
+	return s.files.PreviewSelected(ctx, o.fu, n, w, h)
 }
 
 // Versions lists a file's kept versions (editors).
@@ -841,26 +924,68 @@ func (s *Service) DiscardCheckOut(ctx context.Context, actor Actor, spaceID, id 
 	return s.doc(ctx, q, o, path)
 }
 
-// Approve decides a pending file (full control): approved, readers see
-// it; rejected, they keep seeing the version approved before, if any.
-func (s *Service) Approve(ctx context.Context, actor Actor, spaceID, id int64, path string, approve bool, comment string) (Doc, error) {
+// Approve decides the reviewed file. A replacement needs its own review.
+// Take the same file lock as the observer before settling the request.
+func (s *Service) Approve(ctx context.Context, actor Actor, spaceID, id int64, path string, approve bool, comment string, expectedID int64, expectedETag string) (Doc, error) {
 	q := store.New(s.pool)
-	o, n, _, err := s.editDoc(ctx, q, actor, spaceID, id, path, acl.Full)
+	o, err := s.openLibrary(ctx, q, actor, spaceID, id, acl.Full)
 	if err != nil {
 		return Doc{}, err
+	}
+	n, err := s.files.Stat(ctx, o.fu, path)
+	if err != nil {
+		return Doc{}, err
+	}
+	changed := fault.Conflict("file_changed", "The document changed. Open it again before deciding.")
+	if n.IsDir || (expectedID != 0 && n.ID != expectedID) || (expectedETag != "" && n.ETag != expectedETag) {
+		return Doc{}, changed
 	}
 	decision := "rejected"
 	if approve {
 		decision = "approved"
 	}
-	if err := q.SetDocApproval(ctx, store.SetDocApprovalParams{FileID: n.ID, Approval: &decision, ApprovalComment: strings.TrimSpace(comment)}); err != nil {
+	comment = strings.TrimSpace(comment)
+	var after func()
+	err = db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		etag, err := q.LockApprovalFile(ctx, store.LockApprovalFileParams{FileID: n.ID, LibraryID: id})
+		if db.NotFound(err) || (err == nil && etag != n.ETag) {
+			return changed
+		}
+		if err != nil {
+			return err
+		}
+		// A grant can change while the reviewer is waiting on the file lock.
+		a, library, err := s.library(ctx, q, actor, spaceID, id)
+		if err != nil {
+			return err
+		}
+		if err := acl.Need(a.at(library.ScopeID), acl.Full); err != nil {
+			return err
+		}
+		if _, err := q.EnsureDocMeta(ctx, store.EnsureDocMetaParams{FileID: n.ID, LibraryID: id}); err != nil {
+			return err
+		}
+		ap, err := q.LockFileContentApproval(ctx, store.LockFileContentApprovalParams{TargetID: n.ID, ContainerID: id})
+		if err == nil {
+			if ap.FileEtag != nil && *ap.FileEtag == etag {
+				after, err = s.settle(ctx, q, ap, decision, actor, comment)
+				return err
+			}
+			// A prior revision or a request made before version tracking.
+			// This direct decision applies only to the file just reviewed.
+			if err := q.SetApprovalStatus(ctx, store.SetApprovalStatusParams{ID: ap.ID, Status: "cancelled"}); err != nil {
+				return err
+			}
+		} else if !db.NotFound(err) {
+			return err
+		}
+		return q.SetDocApproval(ctx, store.SetDocApprovalParams{FileID: n.ID, Approval: &decision, ApprovalComment: comment})
+	})
+	if err != nil {
 		return Doc{}, err
 	}
-	// The workflow asking for it is settled too.
-	if ap, err := q.PendingApprovalFor(ctx, store.PendingApprovalForParams{Target: "file", TargetID: n.ID, Purpose: "content"}); err == nil {
-		if tell := s.settle(ctx, q, ap, decision, actor); tell != nil {
-			tell()
-		}
+	if after != nil {
+		after()
 	}
 	return s.doc(ctx, q, o, path)
 }
@@ -955,8 +1080,9 @@ func (o libraryObserver) Changed(ctx context.Context, u files.User, key, inner, 
 	}
 	s := o.s
 	var id int64
+	var after func()
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
-		row, err := q.LibraryByKey(ctx, key)
+		row, err := q.LibraryForChange(ctx, key)
 		if db.NotFound(err) {
 			return nil // a storage of this kind that is no library (yet)
 		}
@@ -976,6 +1102,17 @@ func (o libraryObserver) Changed(ctx context.Context, u files.User, key, inner, 
 		if e.IsDir {
 			return nil
 		}
+		if action != "moved" {
+			// Ignore an old, delayed observer. It must not pin the next
+			// writer's draft or cancel a newer review request.
+			tag, err := q.LockApprovalFile(ctx, store.LockApprovalFileParams{FileID: e.ID, LibraryID: id})
+			if db.NotFound(err) || (err == nil && tag != e.Etag) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+		}
 		if _, err := q.EnsureDocMeta(ctx, store.EnsureDocMetaParams{FileID: e.ID, LibraryID: id}); err != nil {
 			return err
 		}
@@ -984,7 +1121,16 @@ func (o libraryObserver) Changed(ctx context.Context, u files.User, key, inner, 
 			verb = "added "
 		}
 		s.alert(ctx, q, nil, &id, Actor{ID: u.ID}, verb+name+" in "+row.Title)
-		if !row.ContentApproval || action == "moved" {
+		if action == "moved" {
+			return nil
+		}
+		// Sign-offs also exist in libraries without content approval. A
+		// request for this revision may already have arrived before its
+		// observer, so only withdraw requests for different revisions.
+		if err := q.CancelObsoleteFileApprovals(ctx, store.CancelObsoleteFileApprovalsParams{FileID: e.ID, Etag: e.Etag}); err != nil {
+			return err
+		}
+		if !row.ContentApproval {
 			return nil
 		}
 		a, err := s.open(ctx, q, Actor{ID: u.ID, Guest: u.Guest}, row.SpaceID)
@@ -999,17 +1145,12 @@ func (o libraryObserver) Changed(ctx context.Context, u files.User, key, inner, 
 		if err := q.SetDocApproval(ctx, store.SetDocApprovalParams{FileID: e.ID, Approval: &pending}); err != nil {
 			return err
 		}
-		if err := q.CancelApprovalsFor(ctx, store.CancelApprovalsForParams{Target: "file", TargetID: e.ID}); err != nil {
-			return err
-		}
-		after, err := s.askContentApproval(ctx, q, a, "file", e.ID, id, row.ScopeID, name)
-		if err != nil {
-			return err
-		}
-		// Told once the transaction is in.
-		defer after()
-		return nil
+		after, err = s.askContentApproval(ctx, q, a, "file", e.ID, id, row.ScopeID, name, &e.Etag)
+		return err
 	})
+	if err == nil && after != nil {
+		after()
+	}
 	if err != nil {
 		s.log.ErrorContext(ctx, "spaces: library change not recorded", "library", id, "err", err)
 	}

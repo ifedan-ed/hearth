@@ -13,6 +13,7 @@ import (
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/plugnmeet"
 )
 
 // Meetings (docs/decisions.md, "Talk meetings for events and bookings"):
@@ -116,7 +117,9 @@ type MeetingView struct {
 	// Me: the name the one asking joins under ("" for a visitor who has
 	// not typed one yet).
 	Me string `json:"me"`
-	// Calls: this server has calls. Call: the call going on, if any.
+	// Provider is absent for ordinary Talk meetings.
+	Provider string `json:"provider,omitempty"`
+	// Calls: the selected service is configured. Call: the Talk call in progress, if any.
 	Calls bool  `json:"calls"`
 	Call  *Call `json:"call,omitempty"`
 	// Door: "Let people in directly" is on (nobody waits).
@@ -164,17 +167,39 @@ func cutTitle(t string, n int) string {
 // its room and its row, in one transaction. end nil: a series without an
 // end, which ends only when the organiser says.
 func (s *Service) CreateMeeting(ctx context.Context, owner int64, title string, start time.Time, end *time.Time) (Meeting, error) {
-	token := newLinkToken()
-	title = cutTitle(title, maxMeetingTitle)
+	var m Meeting
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-		room, err := q.TalkCreateMeetingRoom(ctx, store.TalkCreateMeetingRoomParams{Name: cutTitle(title, 200), CreatedBy: &owner})
-		if err != nil {
-			return err
-		}
-		_, err = q.TalkCreateMeeting(ctx, store.TalkCreateMeetingParams{Token: token, RoomID: &room, OwnerID: owner, Title: title,
-			StartsAt: start, EndsAt: end, ExpiresAt: meetingExpiry(end)})
+		var err error
+		m, err = s.CreateMeetingIn(ctx, q, owner, title, start, end)
 		return err
 	})
+	if err != nil {
+		return Meeting{}, err
+	}
+	return m, nil
+}
+
+// CreateMeetingIn writes only to the caller's transaction. Appointments
+// uses it under the owner's lock so the room and reservation commit
+// together. No call server request belongs inside that lock.
+func (s *Service) CreateMeetingIn(ctx context.Context, q *store.Queries, owner int64, title string, start time.Time, end *time.Time) (Meeting, error) {
+	return s.createMeetingIn(ctx, q, owner, title, start, end, "")
+}
+
+func (s *Service) createMeetingIn(ctx context.Context, q *store.Queries, owner int64, title string, start time.Time, end *time.Time, connection string) (Meeting, error) {
+	var provider, externalRoom *string
+	if connection != "" {
+		id := plugnmeet.NewRoomID()
+		provider, externalRoom = &connection, &id
+	}
+	token := newLinkToken()
+	title = cutTitle(title, maxMeetingTitle)
+	room, err := q.TalkCreateMeetingRoom(ctx, store.TalkCreateMeetingRoomParams{Name: cutTitle(title, 200), CreatedBy: &owner})
+	if err != nil {
+		return Meeting{}, err
+	}
+	_, err = q.TalkCreateMeeting(ctx, store.TalkCreateMeetingParams{Token: token, RoomID: &room, OwnerID: owner, Title: title,
+		StartsAt: start, EndsAt: end, ExpiresAt: meetingExpiry(end), PlugnmeetConnectionID: provider, PlugnmeetRoomID: externalRoom})
 	if err != nil {
 		return Meeting{}, err
 	}
@@ -190,7 +215,7 @@ func (s *Service) ScheduleMeeting(ctx context.Context, owner int64, token, title
 		invitees = []int64{}
 	}
 	_, err := store.New(s.d.Pool).TalkScheduleMeeting(ctx, store.TalkScheduleMeetingParams{Title: cutTitle(title, maxMeetingTitle),
-		StartsAt: start, EndsAt: end, Invitees: invitees, Grace: MeetingGrace.Seconds(), Token: token, OwnerID: owner})
+		StartsAt: start, EndsAt: end, Invitees: invitees, Grace: MeetingGrace.Seconds(), Token: token, OwnerID: owner, NextRoomID: plugnmeet.NewRoomID()})
 	if db.NotFound(err) {
 		return nil
 	}
@@ -288,7 +313,7 @@ func (s *Service) SetMeetingUntil(ctx context.Context, owner int64, token string
 	if m.EndedAt != nil {
 		return ErrMeetingEnded
 	}
-	_, err = q.TalkMeetingUntil(ctx, store.TalkMeetingUntilParams{UntilAt: until, Grace: MeetingGrace.Seconds(), Token: token, OwnerID: owner})
+	_, err = q.TalkMeetingUntil(ctx, store.TalkMeetingUntilParams{UntilAt: until, Grace: MeetingGrace.Seconds(), Token: token, OwnerID: owner, NextRoomID: plugnmeet.NewRoomID()})
 	if db.NotFound(err) {
 		return ErrMeetingEnded
 	}
@@ -322,6 +347,10 @@ func (s *Service) MeetingFor(ctx context.Context, token string, v Visitor) (Meet
 	}
 	out := MeetingView{Title: m.Title, Organiser: displayName(m.OwnerDisplay, m.OwnerUsername), StartsAt: m.StartsAt, EndsAt: m.EndsAt,
 		Until: m.ExpiresAt, UntilSet: m.UntilAt != nil, Organising: v.User != 0 && v.User == m.OwnerID, Me: v.Name, Calls: s.CallsOn(), Door: m.OpenDoor}
+	if m.PlugnmeetConnectionID != nil {
+		out.Provider = "plugnmeet"
+		out.Calls = s.plugNmeetReady(m)
+	}
 	if errors.Is(err, ErrMeetingEnded) {
 		out.Ended = true
 		return out, nil
@@ -329,19 +358,21 @@ func (s *Service) MeetingFor(ctx context.Context, token string, v Visitor) (Meet
 	if err != nil {
 		return MeetingView{}, err
 	}
-	if c, err := q.TalkLiveCall(ctx, *m.RoomID); err == nil {
-		call := callOf(c)
-		out.Call = &call
-	} else if !db.NotFound(err) {
-		return MeetingView{}, err
+	if m.PlugnmeetConnectionID == nil {
+		if c, err := q.TalkLiveCall(ctx, *m.RoomID); err == nil {
+			call := callOf(c)
+			out.Call = &call
+		} else if !db.NotFound(err) {
+			return MeetingView{}, err
+		}
+		if out.DialIn, err = s.dialInOf(ctx, q, m.ID); err != nil {
+			return MeetingView{}, err
+		}
 	}
 	if v.identity() != 0 {
 		if out.Lobby, err = lobbyOf(ctx, q, m, v); err != nil {
 			return MeetingView{}, err
 		}
-	}
-	if out.DialIn, err = s.dialInOf(ctx, q, m.ID); err != nil {
-		return MeetingView{}, err
 	}
 	if invited(m, v) {
 		out.Admits = true
@@ -417,6 +448,9 @@ func (s *Service) MeetingCall(ctx context.Context, token string, v Visitor, vide
 	if err != nil {
 		return Joining{}, err
 	}
+	if m.PlugnmeetConnectionID != nil {
+		return Joining{}, ErrCallsOff
+	}
 	if err := s.knock(ctx, q, m, v); err != nil {
 		return Joining{}, err
 	}
@@ -477,7 +511,8 @@ func (s *Service) MeetingLeave(ctx context.Context, token string, v Visitor, cal
 	}
 	left, err := q.TalkCallLeft(ctx, store.TalkCallLeftParams{ID: call, UserID: v.identity(), HungUp: true})
 	if db.NotFound(err) {
-		left, err = q.TalkCallByID(ctx, store.TalkCallByIDParams{ID: call, RoomID: *m.RoomID})
+		current, err := q.TalkCallByID(ctx, store.TalkCallByIDParams{ID: call, RoomID: *m.RoomID})
+		return callOf(current), orNoCall(err)
 	}
 	if err != nil {
 		return Call{}, err

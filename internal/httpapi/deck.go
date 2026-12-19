@@ -182,7 +182,8 @@ type deckCommentEditIn struct {
 type deckAttachIn struct {
 	Card int64 `path:"card"`
 	Body struct {
-		Path string `json:"path" maxLength:"4096" doc:"A file in your Files"`
+		Path           string `json:"path" maxLength:"4096" doc:"A file in your Files"`
+		ExpectedFileID int64  `json:"expectedFileId,omitempty" minimum:"1" doc:"The file selected in the picker"`
 	}
 }
 type deckUploadIn struct {
@@ -519,7 +520,7 @@ func (s *Server) registerDeck() {
 	at.DefaultStatus = 201
 	register(s, at, DeckEdit,
 		func(ctx context.Context, in *deckAttachIn) (*deckAttachmentOut, error) {
-			a, err := s.deck.Attach(ctx, actor(ctx), deckGrant(ctx), in.Card, in.Body.Path)
+			a, err := s.deck.Attach(ctx, actor(ctx), deckGrant(ctx), in.Card, in.Body.Path, in.Body.ExpectedFileID)
 			return &deckAttachmentOut{Body: a}, err
 		})
 	up := reg("deck-upload", http.MethodPut, "/deck/cards/{card}/upload", "Upload a file from the device into your Files (Deck/<board>/) and attach it")

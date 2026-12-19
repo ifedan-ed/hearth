@@ -36,6 +36,8 @@ func stickerEnv(t *testing.T, token string) (*env, *tgtest.Server) {
 	e := newEnv(t, func(c *config.Config) {
 		c.Talk = config.Talk{Enabled: true, SealedCopyDefault: true, TelegramToken: token, TelegramAPI: srv.URL}
 		c.Media.FFmpegPath = os.Getenv("TEST_STICKER_FFMPEG")
+		// Production uses the same hearth-jail for images and FFmpeg.
+		c.Media.Jail = c.Images.Limiter
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

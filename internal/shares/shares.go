@@ -65,6 +65,7 @@ var (
 	ErrNoShare     = fault.New(403, "no_share_permission", "You may not share this")
 	ErrSelf        = fault.Invalid("share_self", "You cannot share with yourself")
 	ErrDuplicate   = fault.Conflict("share_exists", "Already shared with them")
+	ErrFileChanged = fault.Conflict("share_file_changed", "This is no longer the selected item. Choose it again.")
 	ErrRecipient   = fault.Invalid("recipient_unknown", "Unknown recipient")
 	ErrMailOff     = fault.New(503, "mail_off", "Sending mail is not set up on this server")
 	ErrExpiry      = fault.Invalid("expiry_past", "The expiry date must be in the future")
@@ -208,6 +209,9 @@ type Request struct {
 	HideDownload  *bool
 	Label         *string
 	Note          *string
+	// ExpectedFileID binds a grant to the selected item even if another
+	// file takes its place between opening a picker and confirming.
+	ExpectedFileID *int64
 }
 
 // tokenAlphabet makes 15-character tokens with no look-alike characters
@@ -269,6 +273,9 @@ func (s *Service) Create(ctx context.Context, actor files.User, r Request) (Shar
 	}
 	if item.Path == "/" || !item.Perm.Has(files.PermShare) {
 		return Share{}, ErrNoShare
+	}
+	if r.ExpectedFileID != nil && *r.ExpectedFileID != item.ID {
+		return Share{}, ErrFileChanged
 	}
 	if err := s.files.CheckShare(ctx, actor, r.Path, r.Type == TypeUser); err != nil {
 		return Share{}, err
@@ -622,6 +629,9 @@ func (s *Service) Update(ctx context.Context, actor files.User, id int64, r Requ
 	row, item, err := s.manageable(ctx, actor, id)
 	if err != nil {
 		return Share{}, err
+	}
+	if r.ExpectedFileID != nil && *r.ExpectedFileID != row.FileID {
+		return Share{}, ErrFileChanged
 	}
 	perm := files.Perm(row.Permissions)
 	if r.Permissions != nil {

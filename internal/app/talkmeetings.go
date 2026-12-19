@@ -73,7 +73,21 @@ func (m talkMeetings) Changed(ctx context.Context, c pim.Change) {
 		case now != "" && cancelled && now != was:
 			m.report(ctx, m.t.EndMeetingOf(ctx, owner, now))
 		case now != "" && !cancelled:
-			if start, end, ok := meetingTimes(c); ok {
+			if start, end, recurring, ok := meetingTimes(c); ok {
+				if recurring {
+					// A CalDAV client can change a single event to a series
+					// outside the web editor. Never reuse one external room
+					// across occurrences with different guest lists.
+					external, err := m.t.MeetingUsesPlugNmeet(ctx, now)
+					if err != nil {
+						m.report(ctx, err)
+						continue
+					}
+					if external {
+						m.report(ctx, m.t.EndMeetingOf(ctx, owner, now))
+						continue
+					}
+				}
 				m.report(ctx, m.t.ScheduleMeeting(ctx, owner, now, c.New.Title, start, end, m.invitees(ctx, c)))
 			}
 		}
@@ -86,16 +100,16 @@ func (m talkMeetings) Changed(ctx context.Context, c pim.Change) {
 // an index's, widened for floating times, so the first occurrence is read
 // exactly; a series' last end may be late by those hours, which only keeps
 // its link open a little longer.
-func meetingTimes(c pim.Change) (time.Time, *time.Time, bool) {
+func meetingTimes(c pim.Change) (time.Time, *time.Time, bool, bool) {
 	occ, ok := pim.FirstOccurrence([]byte(c.New.Data), c.Collection.Zone(time.UTC))
 	if !ok || occ.Start.IsZero() {
-		return time.Time{}, nil, false
+		return time.Time{}, nil, false, false
 	}
 	if !occ.Recurring {
 		end := occ.End
-		return occ.Start, &end, true
+		return occ.Start, &end, false, true
 	}
-	return occ.Start, c.New.End, true
+	return occ.Start, c.New.End, true, true
 }
 
 // invitees are the accounts here among the event's attendees (by their
@@ -120,6 +134,8 @@ func (m talkMeetings) invitees(ctx context.Context, c pim.Change) []int64 {
 			out = append(out, u.ID)
 		}
 	}
+	// Cosmetic attendee order changes must not rotate a live room.
+	slices.Sort(out)
 	return out
 }
 

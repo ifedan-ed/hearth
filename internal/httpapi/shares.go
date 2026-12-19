@@ -58,6 +58,8 @@ type shareBody struct {
 	HideDownload  *bool       `json:"hideDownload,omitempty"`
 	Label         *string     `json:"label,omitempty" maxLength:"100"`
 	Note          *string     `json:"note,omitempty" maxLength:"2000"`
+
+	ExpectedFileID *int64 `json:"expectedFileId,omitempty" minimum:"1" doc:"Refuse if the item is no longer the one selected"`
 }
 
 type shareCreateInput struct {
@@ -71,7 +73,7 @@ type shareUpdateInput struct {
 
 // request turns the body into the service's Request.
 func (b shareBody) request() (shares.Request, error) {
-	r := shares.Request{Path: b.Path, Type: b.Type, WithID: b.WithID, WithText: b.With, Permissions: b.Permissions,
+	r := shares.Request{Path: b.Path, ExpectedFileID: b.ExpectedFileID, Type: b.Type, WithID: b.WithID, WithText: b.With, Permissions: b.Permissions,
 		Password: b.Password, DownloadLimit: b.DownloadLimit, HideDownload: b.HideDownload, Label: b.Label, Note: b.Note}
 	if b.ExpiresAt != nil {
 		t, err := parseExpiry(*b.ExpiresAt)

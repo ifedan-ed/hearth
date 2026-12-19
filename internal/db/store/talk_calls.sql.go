@@ -132,29 +132,30 @@ func (q *Queries) TalkCallKey(ctx context.Context, arg TalkCallKeyParams) (TalkC
 
 const talkCallLeft = `-- name: TalkCallLeft :one
 UPDATE talk_calls c SET
-    people = CASE WHEN o.over THEN '{}' ELSE o.rest END,
-    ended_at = CASE WHEN o.over THEN now() END
-FROM (
-    SELECT x.id, array_remove(x.people, $1::bigint) AS rest,
-        cardinality(array_remove(x.people, $1::bigint)) = 0 OR ($2::boolean AND r.kind = 'direct') AS over
-    FROM talk_calls x JOIN talk_rooms r ON r.id = x.room_id
-    WHERE x.id = $3 AND x.ended_at IS NULL
-) o
-WHERE c.id = o.id
+    people = CASE WHEN $1::boolean AND r.kind = 'direct' THEN '{}'
+                  ELSE array_remove(c.people, $2::bigint) END,
+    ended_at = CASE WHEN ($1::boolean AND r.kind = 'direct')
+                     OR (cardinality(array_remove(c.people, $2::bigint)) = 0 AND
+                         (cardinality(c.people) > 0 OR c.started_by IS NULL OR c.started_by = $2::bigint))
+                     THEN now() END
+FROM talk_rooms r
+WHERE c.id = $3 AND c.ended_at IS NULL AND r.id = c.room_id
 RETURNING c.id, c.room_id, c.start_seq, c.key_seq, c.started_by, c.video, c.started_at, c.answered_at, c.ended_at, c.people, c.joined
 `
 
 type TalkCallLeftParams struct {
-	UserID int64
 	HungUp bool
+	UserID int64
 	ID     int64
 }
 
 // Someone left the call: out of it, and the call is over once nobody is
 // left in it. hung_up: they pressed Hang up (not LiveKit noticing them
 // gone), which in a direct chat ends the call for both, as a phone call.
+// Read people and ended_at from the target row itself. PostgreSQL
+// rechecks it after waiting for a simultaneous join, leave or end.
 func (q *Queries) TalkCallLeft(ctx context.Context, arg TalkCallLeftParams) (TalkCall, error) {
-	row := q.db.QueryRow(ctx, talkCallLeft, arg.UserID, arg.HungUp, arg.ID)
+	row := q.db.QueryRow(ctx, talkCallLeft, arg.HungUp, arg.UserID, arg.ID)
 	var i TalkCall
 	err := row.Scan(
 		&i.ID,
@@ -200,19 +201,23 @@ func (q *Queries) TalkCallNotice(ctx context.Context, arg TalkCallNoticeParams) 
 }
 
 const talkCallPeople = `-- name: TalkCallPeople :one
-UPDATE talk_calls SET people = $1::bigint[]
-WHERE id = $2 AND ended_at IS NULL
+UPDATE talk_calls SET people = $1::bigint[],
+    ended_at = CASE WHEN cardinality($1::bigint[]) = 0 THEN now() END
+WHERE id = $2 AND ended_at IS NULL AND xmin::text = $3::text
 RETURNING id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined
 `
 
 type TalkCallPeopleParams struct {
 	People []int64
 	ID     int64
+	Known  string
 }
 
-// Who LiveKit says is in the call, when a webhook was lost.
+// Who LiveKit says is in the call, when a webhook was lost. A webhook
+// or hang-up during the network round trip takes precedence, including
+// when the older snapshot would end the call.
 func (q *Queries) TalkCallPeople(ctx context.Context, arg TalkCallPeopleParams) (TalkCall, error) {
-	row := q.db.QueryRow(ctx, talkCallPeople, arg.People, arg.ID)
+	row := q.db.QueryRow(ctx, talkCallPeople, arg.People, arg.ID, arg.Known)
 	var i TalkCall
 	err := row.Scan(
 		&i.ID,
@@ -228,6 +233,19 @@ func (q *Queries) TalkCallPeople(ctx context.Context, arg TalkCallPeopleParams) 
 		&i.Joined,
 	)
 	return i, err
+}
+
+const talkCallSnapshot = `-- name: TalkCallSnapshot :one
+SELECT xmin::text AS revision FROM talk_calls WHERE id = $1 AND ended_at IS NULL
+`
+
+// Remember the row version across the LiveKit requests only. A device
+// switch writes a new row even when the same names remain on the call.
+func (q *Queries) TalkCallSnapshot(ctx context.Context, id int64) (string, error) {
+	row := q.db.QueryRow(ctx, talkCallSnapshot, id)
+	var revision string
+	err := row.Scan(&revision)
+	return revision, err
 }
 
 const talkCallsAt = `-- name: TalkCallsAt :many
@@ -274,32 +292,27 @@ func (q *Queries) TalkCallsAt(ctx context.Context, arg TalkCallsAtParams) ([]Tal
 }
 
 const talkCallsToCheck = `-- name: TalkCallsToCheck :many
-SELECT id, room_id, start_seq, key_seq, started_by, video, started_at, answered_at, ended_at, people, joined FROM talk_calls WHERE ended_at IS NULL AND started_at < now() - interval '1 minute' ORDER BY id LIMIT 500
+SELECT id, people, xmin::text AS revision FROM talk_calls
+WHERE ended_at IS NULL AND started_at < now() - interval '1 minute' ORDER BY id LIMIT 500
 `
 
+type TalkCallsToCheckRow struct {
+	ID       int64
+	People   []int64
+	Revision string
+}
+
 // The calls the sweep asks LiveKit about: going on for a while.
-func (q *Queries) TalkCallsToCheck(ctx context.Context) ([]TalkCall, error) {
+func (q *Queries) TalkCallsToCheck(ctx context.Context) ([]TalkCallsToCheckRow, error) {
 	rows, err := q.db.Query(ctx, talkCallsToCheck)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []TalkCall{}
+	items := []TalkCallsToCheckRow{}
 	for rows.Next() {
-		var i TalkCall
-		if err := rows.Scan(
-			&i.ID,
-			&i.RoomID,
-			&i.StartSeq,
-			&i.KeySeq,
-			&i.StartedBy,
-			&i.Video,
-			&i.StartedAt,
-			&i.AnsweredAt,
-			&i.EndedAt,
-			&i.People,
-			&i.Joined,
-		); err != nil {
+		var i TalkCallsToCheckRow
+		if err := rows.Scan(&i.ID, &i.People, &i.Revision); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

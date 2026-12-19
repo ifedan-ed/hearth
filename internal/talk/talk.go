@@ -28,6 +28,7 @@ import (
 	"hearth/internal/events"
 	"hearth/internal/fault"
 	"hearth/internal/imageops"
+	"hearth/internal/plugnmeet"
 	"hearth/internal/push"
 	"hearth/internal/secretbox"
 	"hearth/internal/stickers"
@@ -65,6 +66,8 @@ type Deps struct {
 	Xkcd XkcdSite
 	// LiveKit carries calls (calls.go); nil: no calls on this server.
 	LiveKit *LiveKit
+	// PlugNmeet only handles meetings whose organiser selected this connection.
+	PlugNmeet *plugnmeet.Service
 	// Notify puts a ringing call under the people's bell (and on their
 	// phones); internal/notifications.
 	Notify Notifier

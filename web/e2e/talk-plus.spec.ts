@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs'
 import { chromium, expect, test } from '@playwright/test'
 import { dropFiles, dropTree, holdDrag, stopDrag } from './drop'
-import { isPhone, shot, uploadFile, isIPhone } from './helpers'
+import { api, isPhone, password, shot, uploadFile, isIPhone } from './helpers'
 import { pair as makePair, plus } from './talkpair'
 
 // pair: Ada and Ben in a chat (talkpair.ts); mic gives both the microphone.
@@ -77,6 +77,65 @@ test('talk: the + menu, files and documents in the chat, the details\' media', a
   await expect(ben.page.getByRole('dialog', { name: 'Report.txt' })).toBeVisible()
   await expect(ben.page).toHaveURL(/\/talk\/r\/\d+$/)
   for (const p of [ada, ben]) await p.ctx.close()
+})
+
+test('talk: a refused share sends no card and an existing grant can be reused', async ({ browser, baseURL }, info) => {
+  const { a, ada, ben } = await pair(browser, baseURL!, info, 'tgrant')
+  try {
+    await uploadFile(baseURL!, a, '/Review.txt', Buffer.from('review'))
+    const share = async () => {
+      await plus(ada.page, 'Share from Files')
+      const pick = ada.page.getByRole('dialog', { name: 'Share from Files' })
+      await pick.getByRole('option', { name: /Review\.txt/ }).click()
+      await pick.getByRole('button', { name: 'Share' }).click()
+    }
+    await ada.page.route('**/api/v1/shares', route => route.fulfill({
+      status: 403, json: { code: 'no_share_permission', message: 'You may not share this' },
+    }), { times: 1 })
+    await share()
+    await expect(ada.page.getByText(/Message not sent\. Could not share with everyone/)).toBeVisible()
+    await expect(ada.page.locator('.talk-card').filter({ hasText: 'Review.txt' })).toHaveCount(0)
+    const cards = ben.page.locator('.talk-card').filter({ hasText: 'Review.txt' })
+    await share()
+    await expect(cards).toHaveCount(1)
+    await share()
+    await expect(cards).toHaveCount(2)
+  } finally {
+    await Promise.all([ada.ctx.close(), ben.ctx.close()])
+  }
+})
+
+test('talk: a different file at the selected path stays private', async ({ browser, baseURL }, info) => {
+  const { a, ada, ben } = await pair(browser, baseURL!, info, 'tselect')
+  const owner = await api(baseURL!, a, password)
+  try {
+    const selected = await owner.call('PUT', '/files/content?path=%2FReview.txt', 'selected')
+    await plus(ada.page, 'Share from Files')
+    const pick = ada.page.getByRole('dialog', { name: 'Share from Files' })
+    await pick.getByRole('option', { name: 'Review.txt' }).click()
+
+    // A second tab renames the selected file and puts another at its path.
+    await owner.call('POST', '/files/move', { from: '/Review.txt', to: '/Original.txt' })
+    const replacement = await owner.call('PUT', '/files/content?path=%2FReview.txt', 'private')
+    expect(replacement.id).not.toBe(selected.id)
+    const refusal = ada.page.waitForResponse(r => r.url().endsWith('/api/v1/shares') && r.request().method() === 'POST')
+    await pick.getByRole('button', { name: 'Share' }).click()
+    const response = await refusal
+    expect(response.request().postDataJSON().expectedFileId).toBe(selected.id)
+    expect(response.status()).toBe(409)
+    await expect(ada.page.getByText(/Message not sent\. A different file is at that location/)).toBeVisible()
+    expect((await owner.call('GET', '/shares/mine')).shares).toEqual([])
+    for (const p of [ada, ben]) await expect(p.page.locator('.talk-card').filter({ hasText: 'Review.txt' })).toHaveCount(0)
+
+    await plus(ada.page, 'Share from Files')
+    await pick.getByRole('option', { name: 'Original.txt' }).click()
+    await pick.getByRole('button', { name: 'Share' }).click()
+    await expect(ben.page.locator('.talk-card').filter({ hasText: 'Original.txt' })).toHaveCount(1)
+    expect((await owner.call('GET', '/shares?path=%2FReview.txt')).shares).toEqual([])
+    expect((await owner.call('GET', '/shares/mine')).shares).toMatchObject([{ fileId: selected.id }])
+  } finally {
+    await Promise.all([owner.dispose(), ada.ctx.close(), ben.ctx.close()])
+  }
 })
 
 test('talk: retry a file without typing a caption', async ({ browser, baseURL }, info) => {

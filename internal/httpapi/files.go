@@ -217,9 +217,10 @@ func (b *streamBody) Resolve(ctx huma.Context) []error {
 }
 
 type putInput struct {
-	Path      string `query:"path" maxLength:"4096"`
-	MTime     int64  `query:"mtime" doc:"The file's time, Unix seconds (0: now)"`
-	Overwrite bool   `query:"overwrite" default:"true"`
+	Path           string `query:"path" maxLength:"4096"`
+	ExpectedFileID int64  `query:"expectedFileId" minimum:"1" doc:"Write only to the selected file at this path"`
+	MTime          int64  `query:"mtime" doc:"The file's time, Unix seconds (0: now)"`
+	Overwrite      bool   `query:"overwrite" default:"true"`
 	// IfMatch makes a save from an editor safe: the file is replaced only
 	// if it is still the version the editor loaded (412 "The file changed
 	// meanwhile" otherwise), so a change made elsewhere is never lost.
@@ -270,8 +271,10 @@ type uploadFinish struct {
 }
 
 type contentInput struct {
-	Path     string `query:"path" maxLength:"4096"`
-	Download bool   `query:"download"`
+	Path           string `query:"path" maxLength:"4096"`
+	ExpectedFileID int64  `query:"expectedFileId" minimum:"1" doc:"Read only the selected file at this path"`
+	ExpectedETag   string `query:"expectedEtag" maxLength:"512" doc:"Read only the selected version of the file"`
+	Download       bool   `query:"download"`
 	// Page asks for an HTML file as a page to show: served with
 	// htmlpage's policy (an origin of its own, its script allowed, no
 	// network) for Files' page frame, instead of the policy that runs
@@ -577,6 +580,8 @@ func fileCache(saved, ranged bool) string {
 
 // bytesAsked is how a file's bytes were asked for.
 type bytesAsked struct {
+	expectedFileID int64
+	expectedETag   string
 	// rng is the request's Range header.
 	rng string
 	// download: to be saved, not shown.
@@ -586,6 +591,18 @@ type bytesAsked struct {
 	// mime, when set, is the type to answer with instead of the file's
 	// own (an audiobook's .m4b is audio/mp4 whatever the storage says).
 	mime string
+}
+
+// Check both the initial lookup and the node returned with the opened
+// bytes. A file can move or change while its content is being requested.
+func (in bytesAsked) checkSelection(n files.Node) error {
+	if in.expectedFileID != 0 && n.ID != in.expectedFileID {
+		return files.ErrNotFound
+	}
+	if in.expectedETag != "" && n.ETag != in.expectedETag {
+		return files.ErrPrecondition
+	}
+	return nil
 }
 
 // fileBytes answers with a file's bytes: the whole file, or the one
@@ -603,7 +620,17 @@ func (s *Server) fileBytes(ctx context.Context, u files.User, p string, size int
 	// shortens it): the range is worked out again from the version opened
 	// (a read said one version's length and sent the other's bytes, and
 	// the client waited for bytes that never came).
-	r, n, err := s.files.ReadHeld(ctx, u, p, start, length)
+	open := func() (io.ReadCloser, files.Node, error) {
+		r, n, err := s.files.ReadHeld(ctx, u, p, start, length)
+		if err == nil {
+			if err = in.checkSelection(n); err != nil {
+				r.Close()
+				return nil, files.Node{}, err
+			}
+		}
+		return r, n, err
+	}
+	r, n, err := open()
 	if err != nil {
 		return nil, err
 	}
@@ -612,7 +639,7 @@ func (s *Server) fileBytes(ctx context.Context, u files.User, p string, size int
 		if start, length, partial, err = parseRange(in.rng, n.Size); err != nil {
 			return nil, err
 		}
-		if r, n, err = s.files.ReadHeld(ctx, u, p, start, length); err != nil {
+		if r, n, err = open(); err != nil {
 			return nil, err
 		}
 		// Changed again meanwhile: only as much as was said is sent.
@@ -743,6 +770,10 @@ func (s *Server) registerFiles() {
 			if err != nil {
 				return nil, err
 			}
+			// A move may have put another file at p since PathOfID.
+			if n.ID != in.ID {
+				return nil, files.ErrNotFound
+			}
 			it, err := s.item(ctx, u, n)
 			return &itemOutput{Body: it}, err
 		})
@@ -793,6 +824,11 @@ func (s *Server) registerFiles() {
 			if err != nil {
 				return nil, err
 			}
+			asked := bytesAsked{rng: in.Range, download: in.Download, page: in.Page,
+				expectedFileID: in.ExpectedFileID, expectedETag: strings.Trim(in.ExpectedETag, `"`)}
+			if err := asked.checkSelection(n); err != nil {
+				return nil, err
+			}
 			if n.IsDir {
 				return nil, files.ErrIsDir
 			}
@@ -806,8 +842,7 @@ func (s *Server) registerFiles() {
 			// change is handed out marked, whole (watermark.go).
 			if m := markOfViewer(principal(ctx), n, time.Now()); m != nil {
 				c, ok, err := s.marked(ctx, n, m, "file", n.Mime, s.sealedIn(ctx, u, in.Path), func() (io.ReadCloser, error) {
-					r, _, err := s.files.Read(ctx, u, in.Path, 0, -1)
-					return r, err
+					return s.files.ReadSelected(ctx, u, n)
 				})
 				if err != nil {
 					return nil, err
@@ -817,7 +852,7 @@ func (s *Server) registerFiles() {
 					return serveMarked(c, dispositionOf(in.Download), markedName(n.Name, n.Mime, c.Type)), nil
 				}
 			}
-			return s.fileBytes(ctx, u, in.Path, n.Size, bytesAsked{rng: in.Range, download: in.Download, page: in.Page})
+			return s.fileBytes(ctx, u, in.Path, n.Size, asked)
 		})
 
 	register(s, reg(huma.Operation{OperationID: "files-upload", Method: http.MethodPut, Path: "/files/content",
@@ -826,6 +861,7 @@ func (s *Server) registerFiles() {
 			u := fuser(principal(ctx))
 			opts := writeOpts(in.MTime, in.Overwrite)
 			opts.IfMatch = in.IfMatch
+			opts.EntryID = in.ExpectedFileID
 			n, _, err := s.files.Write(ctx, u, in.Path, in.body, in.size, opts)
 			if err != nil {
 				// A failed If-Match is the editor's conflict, not "a file

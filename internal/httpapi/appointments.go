@@ -17,7 +17,9 @@ import (
 
 type apptPagesOutput struct {
 	Body struct {
-		Pages []appointments.Page `json:"pages"`
+		Pages        []appointments.Page `json:"pages"`
+		TalkMeetings bool                `json:"talkMeetings"`
+		PlugNmeet    bool                `json:"plugNmeet"`
 	}
 }
 
@@ -73,6 +75,8 @@ func (s *Server) registerAppointments() {
 			list, err := s.appts.Pages(ctx, puser(principal(ctx)))
 			out := &apptPagesOutput{}
 			out.Body.Pages = list
+			out.Body.TalkMeetings = s.appts.TalkMeetingsOn()
+			out.Body.PlugNmeet = s.appts.PlugNmeetOn()
 			return out, err
 		})
 	register(s, huma.Operation{OperationID: "appt-page-create", Method: http.MethodPost, Path: "/appointments/pages", Tags: tags,

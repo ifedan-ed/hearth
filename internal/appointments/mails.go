@@ -112,6 +112,7 @@ func (m bookerMail) letter(site string) mail.Letter {
 // mailBooker writes and queues one mail to a booking's booker. seq is the
 // event's SEQUENCE for the attached invitation or cancellation.
 func (s *Service) mailBooker(ctx context.Context, o offer, b store.ApptBooking, token string, kind mailKind, seq int) {
+	o = o.forBooking(b)
 	if !s.mailOn() || mail.Placeholder(b.Email) {
 		return
 	}
@@ -126,7 +127,7 @@ func (s *Service) mailBooker(ctx context.Context, o offer, b store.ApptBooking, 
 	}
 	if m.Cancelled {
 		// The booking's meeting ended with it: no link to join.
-		m.Link = o.rules.Link
+		m.Link = ""
 	}
 	if !m.Cancelled {
 		m.Manage = s.origin + "/p/booking/" + token
@@ -143,10 +144,15 @@ func (s *Service) mailBooker(ctx context.Context, o offer, b store.ApptBooking, 
 	}
 	if kind != mailReminder {
 		parts := s.ownerCopy(ctx, o, b, seq)
+		// A plain attachment (no organiser) is also a visitor's copy.
+		parts.Meeting = ""
+		if o.rules.Callback {
+			parts.Location = o.rules.Location
+		}
 		parts.Summary = b.Title + " with " + m.Owner
 		var lines []string
 		if l := s.meetingLink(b); l != "" && !m.Cancelled {
-			lines = append(lines, pim.MeetingLine(l))
+			lines = append(lines, bookingMeetingLine(b, l))
 			if m.Phone != "" {
 				lines[len(lines)-1] += "\n" + m.Phone
 			}
@@ -158,6 +164,7 @@ func (s *Service) mailBooker(ctx context.Context, o offer, b store.ApptBooking, 
 		parts.Method = "REQUEST"
 		if m.Cancelled {
 			parts.Method, parts.Cancelled = "CANCEL", true
+			parts.URL, parts.Location = "", m.Location
 		}
 		if parts.OrganizerEmail == "" {
 			// Without an organizer an invitation is not one: plain

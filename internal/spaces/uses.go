@@ -145,7 +145,13 @@ func (s *Service) SetUp(ctx context.Context, actor Actor, spaceID int64, name st
 		}
 		c := Content{Blocks: blocks}
 		if a.space.HomePageID != nil {
-			home, err := q.GetPage(ctx, store.GetPageParams{ID: *a.space.HomePageID, SpaceID: spaceID})
+			// A publish or vote may be changing the home page's version.
+			// Take its lock before reading the draft we will replace.
+			var home store.SpacePage
+			_, err := q.LockApprovalPage(ctx, store.LockApprovalPageParams{ID: *a.space.HomePageID, SpaceID: spaceID})
+			if err == nil {
+				home, err = q.GetPage(ctx, store.GetPageParams{ID: *a.space.HomePageID, SpaceID: spaceID})
+			}
 			if err == nil {
 				r, err := s.saveDraft(ctx, q, a, home, home.Title, 0, c, "Set up for "+name)
 				if err != nil {

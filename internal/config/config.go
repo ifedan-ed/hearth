@@ -107,6 +107,7 @@ type Config struct {
 	Translate      Translate
 	Passwords      Passwords
 	Talk           Talk
+	PlugNmeet      PlugNmeet
 	Jobs           Jobs
 	Photos         Photos
 	Immich         Immich
@@ -1065,6 +1066,7 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 		}
 	}
 	c.Passwords = r.passwords()
+	c.PlugNmeet = r.plugNmeet(c.PublicURL)
 	if c.Talk.Enabled = r.bool("TALK", false); c.Talk.Enabled {
 		c.Talk.SealedCopyDefault = r.bool("TALK_SEALED_COPY_DEFAULT", false)
 		c.Talk.GiphyKey = strings.TrimSpace(r.str("GIPHY_API_KEY", ""))

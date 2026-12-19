@@ -11,13 +11,12 @@ import { Button, IconButton, Loading } from '../../ui/ui'
 import { useBackCloses } from '../../lib/viewport'
 import { download, urls, type Item } from './fapi'
 import { kindOf, size, TEXT_MAX } from './paths'
+import { isPDF } from '../../modules/pdf'
 
 const PdfView = lazy(() => import('./PdfView'))
 const PlainTextFile = lazy(() => import('./plaintext/PlainText').then((m) => ({ default: m.PlainTextFile })))
 
-// Plain text files (isPlainText) are shown up to PLAIN_TEXT_MAX (larger
-// ones are offered as a download); PlainText.tsx edits them up to its
-// own, lower limit.
+// Plain text can be shown at a larger size than Markdown and Typst.
 const PLAIN_TEXT_MAX = 10 * 1024 * 1024
 
 // isPlainText: a file the viewer shows as text and lets people edit:
@@ -36,7 +35,7 @@ function isPage(it: Item): boolean {
 
 export function viewable(it: Item): boolean {
   const k = kindOf(it.mime, it.isDir)
-  return k === 'image' || k === 'video' || k === 'audio' || k === 'pdf' || isPage(it) || isPlainText(it) || ((k === 'text' || k === 'code' || it.mime === 'text/csv') && it.size <= TEXT_MAX)
+  return k === 'image' || k === 'video' || k === 'audio' || (!it.isDir && isPDF(it.name, it.mime)) || isPage(it) || isPlainText(it) || ((k === 'text' || k === 'code' || it.mime === 'text/csv') && it.size <= TEXT_MAX)
 }
 
 type ViewerProps = { item: Item; items: Item[]; onOpen: (it: Item) => void; onClose: () => void; onDetails: (it: Item) => void }
@@ -44,12 +43,12 @@ type ViewerProps = { item: Item; items: Item[]; onOpen: (it: Item) => void; onCl
 // Viewer hands a plain text file to its own screen (two components, so
 // moving from a picture to a text file never changes one's hooks).
 export function Viewer(p: ViewerProps) {
-  if (isPlainText(p.item)) return <Suspense fallback={null}><PlainTextFile key={p.item.id} {...p} /></Suspense>
+  if (isPlainText(p.item)) return <Suspense fallback={null}><PlainTextFile key={p.item.id} {...p} maxBytes={PLAIN_TEXT_MAX} /></Suspense>
   return <MediaViewer {...p} />
 }
 
 function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
-  const kind = kindOf(item.mime)
+  const kind = isPDF(item.name, item.mime) ? 'pdf' : kindOf(item.mime)
   // Next and previous move through the viewable files around this one.
   const ring = items.filter((i) => !i.isDir && viewable(i))
   const at = ring.findIndex((i) => i.id === item.id)

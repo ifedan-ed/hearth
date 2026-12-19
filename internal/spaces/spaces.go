@@ -241,6 +241,10 @@ func (s *Service) Mine(ctx context.Context, actor Actor) ([]Space, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.mineWithScopes(ctx, q, levels)
+}
+
+func (s *Service) mineWithScopes(ctx context.Context, q *store.Queries, levels map[int64]acl.Level) ([]Space, error) {
 	scopes := make([]int64, 0, len(levels))
 	for sc := range levels {
 		scopes = append(scopes, sc)

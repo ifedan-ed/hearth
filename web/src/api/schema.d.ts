@@ -8068,6 +8068,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/meetings/plugnmeet/hook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept a signed plugNmeet session notification */
+        post: operations["plugnmeet-hook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mounts/oauth/callback": {
         parameters: {
             query?: never;
@@ -14842,6 +14859,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/meet/{token}/plugnmeet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join an authorised plugNmeet meeting with a one-use link */
+        post: operations["talk-meeting-plugnmeet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/meet/{token}/until": {
         parameters: {
             query?: never;
@@ -16902,6 +16936,7 @@ export interface components {
         };
         ApptAnswer: {
             answer: string;
+            callback?: boolean;
             question: string;
         };
         ApptBooking: {
@@ -16958,6 +16993,8 @@ export interface components {
         };
         ApptPagesOutputBody: {
             pages: components["schemas"]["ApptPage"][];
+            plugNmeet: boolean;
+            talkMeetings: boolean;
         };
         ApptPoll: {
             /** Format: int64 */
@@ -17023,6 +17060,7 @@ export interface components {
             /** Format: int64 */
             bufferBefore: number;
             busyCalendars: number[];
+            callback?: boolean;
             description: string;
             durations: number[];
             /** Format: int64 */
@@ -17034,6 +17072,7 @@ export interface components {
             /** Format: int64 */
             minNotice: number;
             overrides: components["schemas"]["ApptOverride"][];
+            plugNmeet?: boolean;
             questions: components["schemas"]["ApptQuestion"][];
             /** Format: int64 */
             reminder: number;
@@ -17420,12 +17459,14 @@ export interface components {
             pdf?: components["schemas"]["PDFBoot"];
             pending?: string[];
             pictures?: boolean;
+            plugNmeet?: boolean;
             public?: components["schemas"]["PublicBoot"];
             quota?: components["schemas"]["Quota"];
             setup?: components["schemas"]["SetupInfo"];
             sharing?: components["schemas"]["Sharing"];
             signedIn: boolean;
             sso?: components["schemas"]["SSOBoot"];
+            talkMeetings?: boolean;
             theming?: components["schemas"]["Effective"];
             timeline?: boolean;
             token?: string;
@@ -18431,6 +18472,11 @@ export interface components {
             activity: components["schemas"]["DeckActivity"][];
         };
         DeckAttachInBody: {
+            /**
+             * Format: int64
+             * @description The file selected in the picker
+             */
+            expectedFileId?: number;
             /** @description A file in your Files */
             path: string;
         };
@@ -18440,6 +18486,8 @@ export interface components {
             cardId: number;
             /** Format: date-time */
             createdAt: string;
+            /** Format: int64 */
+            fileId?: number;
             gone: boolean;
             /** Format: int64 */
             id: number;
@@ -18849,11 +18897,20 @@ export interface components {
             mtime: string;
             name: string;
             path: string;
+            reviewEtag?: string;
             /** Format: int64 */
             size: number;
         };
         DocActionInputBody: {
             comment?: string;
+            on?: boolean;
+            path: string;
+        };
+        DocApprovalInputBody: {
+            comment?: string;
+            expectedEtag?: string;
+            /** Format: int64 */
+            expectedFileId?: number;
             on?: boolean;
             path: string;
         };
@@ -21309,6 +21366,9 @@ export interface components {
             admit: boolean;
             /** @description Who to let in or turn away, as the call knows them; absent: everyone waiting */
             who?: number[];
+        };
+        MeetPlugNmeetOutputBody: {
+            url: string;
         };
         MeetUntilInputBody: {
             /**
@@ -24550,6 +24610,11 @@ export interface components {
         ShareBody: {
             /** Format: int32 */
             downloadLimit?: number;
+            /**
+             * Format: int64
+             * @description Refuse if the item is no longer the one selected
+             */
+            expectedFileId?: number;
             /** @description RFC 3339 time or date (YYYY-MM-DD), or "none" */
             expiresAt?: string;
             hideDownload?: boolean;
@@ -24671,6 +24736,9 @@ export interface components {
             containerId: number;
             /** Format: date-time */
             dueAt?: string;
+            expectedEtag?: string;
+            /** Format: int64 */
+            expectedFileId?: number;
             message?: string;
             /** @enum {string} */
             mode: "any" | "all";
@@ -26358,6 +26426,7 @@ export interface components {
             me: string;
             organiser: string;
             organising: boolean;
+            provider?: string;
             /** Format: date-time */
             startsAt: string;
             title: string;
@@ -40278,6 +40347,10 @@ export interface operations {
         parameters: {
             query?: {
                 path?: string;
+                /** @description Read only the selected file at this path */
+                expectedFileId?: number;
+                /** @description Read only the selected version of the file */
+                expectedEtag?: string;
                 download?: boolean;
                 /** @description An HTML file as a sandboxed page (Files' page view) */
                 page?: boolean;
@@ -40314,6 +40387,8 @@ export interface operations {
         parameters: {
             query?: {
                 path?: string;
+                /** @description Write only to the selected file at this path */
+                expectedFileId?: number;
                 /** @description The file's time, Unix seconds (0: now) */
                 mtime?: number;
                 overwrite?: boolean;
@@ -46013,6 +46088,38 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Wiped"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "plugnmeet-hook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": unknown;
+                "application/webhook+json": string;
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -56732,7 +56839,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DocActionInputBody"];
+                "application/json": components["schemas"]["DocApprovalInputBody"];
             };
         };
         responses: {
@@ -56831,8 +56938,13 @@ export interface operations {
     "space-doc-download": {
         parameters: {
             query: {
+                /** @description The selected document, when opened from a listing */
+                expectedFileId?: number;
+                /** @description The document revision selected for review */
+                expectedEtag?: string;
                 path: string;
                 download?: boolean;
+                asPdf?: boolean;
             };
             header?: never;
             path: {
@@ -56969,6 +57081,10 @@ export interface operations {
         parameters: {
             query: {
                 path: string;
+                /** @description The selected document, when opened from a listing */
+                expectedFileId?: number;
+                /** @description The document revision selected for review */
+                expectedEtag?: string;
             };
             header?: never;
             path: {
@@ -57110,6 +57226,10 @@ export interface operations {
     "space-doc-preview": {
         parameters: {
             query: {
+                /** @description The selected document, when opened from a listing */
+                expectedFileId?: number;
+                /** @description The document revision selected for review */
+                expectedEtag?: string;
                 path: string;
                 w?: number;
                 h?: number;
@@ -62120,6 +62240,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TalkMeetingView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-plugnmeet": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetPlugNmeetOutputBody"];
                 };
             };
             /** @description Error */

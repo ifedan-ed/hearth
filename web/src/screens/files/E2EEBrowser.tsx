@@ -17,6 +17,7 @@ import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
 import { ask, Button, Dialog, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { can, filesApi, P, type Item } from './fapi'
+import { DocumentView, isPDF } from './DocumentView'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { NameLink } from '../../ui/selection'
 import { NameDialog } from './parts'
@@ -104,10 +105,16 @@ function Opened({ dir, folder, items, reload, me }: { dir: string; folder: Item;
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
   })
 
+  const [pdf, setPdf] = useState<{ name: string; data: Uint8Array } | null>(null)
   const open = (row: Row) => {
     if (row.item.isDir) return navigate(routeOf(row.item.path))
     if (!row.entry) return
-    if (kindOf(row.entry.mime) === 'image') {
+    if (isPDF(row.entry.name, row.entry.mime)) {
+      void run(`Decrypting ${row.entry.name}`, async () => {
+        const blob = await decrypt(f!, row.name)
+        setPdf({ name: row.entry!.name, data: new Uint8Array(await blob.arrayBuffer()) })
+      })
+    } else if (kindOf(row.entry.mime) === 'image') {
       void run(`Decrypting ${row.entry.name}`, async () => setViewing({ name: row.entry!.name, url: URL.createObjectURL(await decrypt(f!, row.name)) }))
     } else void save(row)
   }
@@ -210,6 +217,7 @@ function Opened({ dir, folder, items, reload, me }: { dir: string; folder: Item;
         isFile={dialog?.kind === 'rename' && !dialog.row.item.isDir}
         onSave={async (name) => { if (dialog?.kind === 'rename') { await rename(root, dialog.row.name, name); await load() } }} onClose={() => setDialog(null)} />
       {linking && <Suspense fallback={null}><LinksDialog root={root} item={linking} onClose={() => setLinking(null)} /></Suspense>}
+      {pdf && <DocumentView {...pdf} onClose={() => setPdf(null)} />}
       <Dialog open={viewing !== null} title={viewing?.name ?? ''} wide onClose={() => { if (viewing) URL.revokeObjectURL(viewing.url); setViewing(null) }}>
         {viewing && <div className="e2ee-viewer"><img src={viewing.url} alt={viewing.name} /></div>}
       </Dialog>

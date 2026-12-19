@@ -9,6 +9,7 @@
 // phone, a keyboard told through --kb (as the phone audit simulates one)
 // leaves the text being typed and Save above it. Desktop, phone and both
 // in WebKit (desktop-webkit, iphone).
+import { readFile } from 'node:fs/promises'
 import { expect, request, test, type Page, type TestInfo } from '@playwright/test'
 import { isPhone, makeUser, password, placeShare, section, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 
@@ -25,6 +26,13 @@ async function person(baseURL: string, info: TestInfo, base: string) {
     put: async (path: string, body: string | Buffer) => {
       const res = await ctx.put(`/api/v1/files/content?path=${q(path)}`, { data: body, headers: h })
       expect(res.status(), await res.text()).toBe(200)
+      return await res.json() as { id: number; etag: string }
+    },
+    replacePath: async (path: string) => {
+      const move = await ctx.post('/api/v1/files/move', { data: { from: path, to: '/moved.txt' }, headers: h })
+      expect(move.status(), await move.text()).toBe(200)
+      const put = await ctx.put(`/api/v1/files/content?path=${q(path)}`, { data: 'Private replacement', headers: h })
+      expect(put.status(), await put.text()).toBe(200)
     },
     mkdir: (path: string) => ctx.post('/api/v1/files/folder', { data: { path }, headers: h }),
     bytes: async (path: string) => (await ctx.get(`/api/v1/files/content?path=${q(path)}`)).body(),
@@ -232,6 +240,83 @@ test('a change made meanwhile is never lost, and a lock is said', async ({ page,
   expect((await a.bytes('/plan.txt')).toString()).toBe('Theirs.\n')
   await a.dispose()
 })
+
+test('opening a changed text file needs an explicit reload and downloads the new version by id', async ({ page, baseURL }, info) => {
+  const a = await person(baseURL!, info, 'txreload')
+  const file = await a.put('/plan.txt', 'First')
+  await signIn(page, a.name, password)
+  await signedIn(page)
+  await page.goto('/files/all')
+  const link = page.getByRole('link', { name: 'plan.txt', exact: true })
+  await expect(link).toBeVisible()
+  let latest = ''
+  await page.route(/\/api\/v1\/files\/content\?/, async (r) => {
+    latest = (await a.put('/plan.txt', 'A later version')).etag
+    await r.continue()
+  }, { times: 1 })
+  await link.click()
+  const viewer = page.getByRole('dialog', { name: 'plan.txt' })
+  await expect(viewer.getByRole('button', { name: 'Reload' })).toBeVisible()
+  await expect(viewer.locator('pre')).toHaveCount(0)
+  await expect(viewer.getByRole('button', { name: 'Download' })).toBeDisabled()
+  await viewer.getByRole('button', { name: 'Reload' }).click()
+  await expect(viewer.locator('pre')).toHaveText('A later version')
+  const [download] = await Promise.all([page.waitForEvent('download'), viewer.getByRole('button', { name: 'Download' }).click()])
+  const query = new URL(download.url()).searchParams
+  expect(query.get('expectedFileId')).toBe(String(file.id))
+  expect(query.get('expectedEtag')).toBe(latest)
+  expect(await readFile((await download.path())!, 'utf8')).toBe('A later version')
+  await a.dispose()
+})
+
+test('a different file at the selected path never opens in the text editor', async ({ page, baseURL }, info) => {
+  const a = await person(baseURL!, info, 'txswap')
+  await a.put('/plan.txt', 'Selected')
+  await signIn(page, a.name, password)
+  await signedIn(page)
+  await page.goto('/files/all')
+  const link = page.getByRole('link', { name: 'plan.txt', exact: true })
+  await expect(link).toBeVisible()
+  await page.route(/\/api\/v1\/files\/content\?/, async (r) => {
+    await a.replacePath('/plan.txt')
+    await r.continue()
+  }, { times: 1 })
+  await link.click()
+  const viewer = page.getByRole('dialog', { name: 'plan.txt' })
+  await expect(viewer.getByText('The file is no longer available here.')).toBeVisible()
+  await expect(viewer.locator('pre')).toHaveCount(0)
+  await expect(viewer.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0)
+  await expect(viewer.getByRole('button', { name: 'Download' })).toBeDisabled()
+  await a.dispose()
+})
+
+for (const choice of ['Replace', 'Discard mine']) {
+  test(`${choice} cannot switch to a different file during a text conflict`, async ({ page, baseURL }, info) => {
+    const a = await person(baseURL!, info, 'txmove')
+    await a.put('/plan.txt', 'Selected')
+    await signIn(page, a.name, password)
+    await signedIn(page)
+    await page.goto('/files/all')
+    const v = await openFile(page, 'plan.txt')
+    await v.getByRole('button', { name: 'Edit' }).click()
+    const draft = v.getByRole('textbox', { name: 'Text' })
+    await draft.fill('My draft')
+    await a.put('/plan.txt', 'Their change')
+    await v.getByRole('button', { name: 'Save' }).click()
+    await expect(v.getByRole('alert')).toContainText('The file changed meanwhile')
+    await a.replacePath('/plan.txt')
+    await v.getByRole('button', { name: choice }).click()
+    await expect(v.getByRole('alert')).toContainText('The file moved or was replaced')
+    await expect(draft).toHaveValue('My draft')
+    await expect(v.getByRole('button', { name: 'Replace' })).toHaveCount(0)
+    await expect(v.getByRole('button', { name: 'Discard mine' })).toHaveCount(0)
+    await v.getByRole('button', { name: 'Keep both' }).click()
+    await expect(page.getByRole('dialog', { name: 'plan (2).txt' }).locator('pre')).toHaveText('My draft')
+    expect((await a.bytes('/moved.txt')).toString()).toBe('Their change')
+    expect((await a.bytes('/plan.txt')).toString()).toBe('Private replacement')
+    await a.dispose()
+  })
+}
 
 test('not UTF-8, too large and read-only shares are shown, not edited', async ({ page, baseURL }, info) => {
   test.setTimeout(120_000)

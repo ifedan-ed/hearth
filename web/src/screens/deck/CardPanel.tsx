@@ -9,6 +9,8 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import { ApiError } from '../../api/client'
 import { ago, when } from '../../lib/format'
 import { navigate } from '../../lib/router'
+import { DocumentView, isPDF } from '../files/DocumentView'
+import { useLinkedFile } from '../files/useLinkedFile'
 import { useBackCloses } from '../../lib/viewport'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { Icon } from '../../ui/icons'
@@ -61,7 +63,7 @@ export function CardPanel({ card, view, me, tick, canEdit, onClose, onChange, on
       subtitle={<>{stack?.title} · Modified {ago(card.updatedAt)} · Created {ago(card.createdAt)}</>}
       actions={<IconButton icon="more" label="Card actions" onClick={onMenu} />}>
       {tab === 'details' && <Details card={card} view={view} canEdit={canEdit} set={set} />}
-      {tab === 'attachments' && <Attachments card={card} tick={tick} canEdit={canEdit} />}
+      {tab === 'attachments' && <Attachments key={card.id} card={card} tick={tick} canEdit={canEdit} />}
       {tab === 'comments' && <Comments card={card} view={view} me={me} tick={tick} />}
       {tab === 'activity' && <History card={card} tick={tick} />}
     </AppSidebar>
@@ -275,17 +277,26 @@ function size(n: number): string {
   return `${(n / 1024 / 1024).toFixed(1)} MB`
 }
 
+const plainText = (a: Attachment) => !isPDF(a.name, a.mime) && /\.txt$/i.test(a.name)
+
 function Attachments({ card, tick, canEdit }: { card: Card; tick: number; canEdit: boolean }) {
   const [list, setList] = useState<Attachment[] | null>(null)
+  const linked = useLinkedFile()
+  const [reading, setReading] = useState<Attachment | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [picker, setPicker] = useState(false)
   const [busy, setBusy] = useState(false)
   const input = useRef<HTMLInputElement>(null)
+  const latest = useRef(0)
   const load = async () => {
+    const request = ++latest.current
     try {
-      setList(await dapi.attachments(card.id))
+      const current = await dapi.attachments(card.id)
+      if (request !== latest.current) return
+      setList(current)
+      setError(null)
     } catch (e) {
-      setError(e)
+      if (request === latest.current) setError(e)
     }
   }
   useEffect(() => { void load() }, [card.id, tick])
@@ -299,6 +310,9 @@ function Attachments({ card, tick, canEdit }: { card: Card; tick: number; canEdi
   }
   return (
     <div className="deck-attachments">
+      {linked.viewer}
+      {reading && <DocumentView name={reading.name} url={dapi.contentURL(reading.id)} textBytes={plainText(reading) ? reading.size : undefined}
+        download={dapi.contentURL(reading.id, true)} onClose={() => setReading(null)} />}
       {canEdit && (
         <div className="row">
           <Button icon="folder" onClick={() => setPicker(true)}>Attach from Files</Button>
@@ -319,18 +333,21 @@ function Attachments({ card, tick, canEdit }: { card: Card; tick: number; canEdi
             <li key={a.id} className={a.gone ? 'gone' : ''}>
               <Icon name={a.mime.startsWith('image/') ? 'image' : 'file'} size={24} />
               <span className="deck-file-text">
-                {a.gone ? <span className="deck-file-name">{a.name}</span> : <a className="deck-file-name" href={dapi.contentURL(a.id)} target="_blank" rel="noopener">{a.name}</a>}
+                {a.gone ? <span className="deck-file-name">{a.name}</span> : <a className="deck-file-name" href={dapi.contentURL(a.id)} target="_blank" rel="noopener" onClick={(e) => {
+                  if (a.fileId) { e.preventDefault(); linked.open(a.fileId) }
+                  else if (isPDF(a.name, a.mime) || plainText(a)) { e.preventDefault(); setReading(a) }
+                }}>{a.name}</a>}
                 <span className="muted">{a.gone ? 'No longer available' : size(a.size)} · {a.addedBy.name} · {ago(a.createdAt)}</span>
               </span>
-              {!a.gone && a.path && <IconButton icon="folder" label={`Show ${a.name} in Files`} onClick={() => navigate('/files' + a.path!.replace(/\/[^/]*$/, '') + '?open=' + encodeURIComponent(a.name))} />}
-              {!a.gone && !a.path && <IconButton icon="save" label={`Save ${a.name} to Files`} onClick={() => void act(async () => { const n = await dapi.saveToFiles(a.id, '/'); toast(`Saved to ${n.path}`) })} />}
+              {!a.gone && !!a.fileId && <IconButton icon="folder" label={`Show ${a.name} in Files`} onClick={() => navigate(`/files/id/${a.fileId}`)} />}
+              {!a.gone && !a.fileId && <IconButton icon="save" label={`Save ${a.name} to Files`} onClick={() => void act(async () => { const n = await dapi.saveToFiles(a.id, '/'); toast(`Saved to ${n.path}`) })} />}
               {!a.gone && <IconButton icon="download" label={`Download ${a.name}`} onClick={() => { location.href = dapi.contentURL(a.id, true) }} />}
               {canEdit && <IconButton icon="x" label={`Remove ${a.name}`} onClick={() => void act(() => dapi.detach(a.id))} />}
             </li>
           ))}
         </ul>
       )}
-      {picker && <FilesPicker open onClose={() => setPicker(false)} onPick={async (paths) => { for (const p of paths) await dapi.attach(card.id, p); await load() }} />}
+      {picker && <FilesPicker open onClose={() => setPicker(false)} onPick={async (files) => { for (const f of files) await dapi.attach(card.id, f.path, f.id); await load() }} />}
     </div>
   )
 }

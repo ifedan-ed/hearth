@@ -87,7 +87,10 @@ type Deps struct {
 // Meetings makes Talk meetings for bookings (internal/talk meetings.go);
 // nil when Talk is off.
 type Meetings interface {
-	CreateMeeting(ctx context.Context, owner int64, title string, start time.Time, end *time.Time) (talk.Meeting, error)
+	CallsOn() bool
+	PlugNmeetConnectionID() string
+	CreatePlugNmeetIn(ctx context.Context, q *store.Queries, owner int64, title string, start time.Time, end *time.Time) (talk.Meeting, error)
+	CreateMeetingIn(ctx context.Context, q *store.Queries, owner int64, title string, start time.Time, end *time.Time) (talk.Meeting, error)
 	EndMeetingOf(ctx context.Context, owner int64, token string) error
 	MeetingLink(token string) string
 	// MeetingDialIn is the line telling how to join by phone ("" with
@@ -117,6 +120,27 @@ type Service struct {
 // per booking. Called once at start, before any request.
 func (s *Service) SetMeetings(m Meetings) { s.meetings = m }
 
+// TalkMeetingsOn is the booking capability. Messaging alone cannot
+// provide a call, even when the owner can open Talk.
+func (s *Service) TalkMeetingsOn() bool { return s.meetings != nil && s.meetings.CallsOn() }
+
+// PlugNmeetOn is independent of Talk's LiveKit calls.
+func (s *Service) PlugNmeetOn() bool {
+	return s.meetings != nil && s.meetings.PlugNmeetConnectionID() != ""
+}
+
+// meetingAvailable checks an existing booking against its original account.
+// Defaults on a changed page are only relevant to new reservations.
+func (s *Service) meetingAvailable(r Rules, booking *store.ApptBooking) bool {
+	if booking != nil {
+		if booking.PlugnmeetConnectionID != nil {
+			return booking.Meeting != nil && s.PlugNmeetOn() && s.meetings.PlugNmeetConnectionID() == *booking.PlugnmeetConnectionID
+		}
+		return booking.Meeting == nil || s.TalkMeetingsOn()
+	}
+	return (!r.PlugNmeet || s.PlugNmeetOn()) && (!r.TalkMeeting || s.TalkMeetingsOn())
+}
+
 // New makes the Service and hooks it into the calendar store. Call
 // Register to give the scheduler its kinds.
 func New(d Deps) *Service {
@@ -145,13 +169,14 @@ func (s *Service) Register() {
 
 // Errors the screens show.
 var (
-	ErrNotFound    = fault.New(404, "not_found", "Not found")
-	ErrSlotTaken   = fault.Conflict("slot_taken", "This time is no longer free")
-	ErrUnavailable = fault.Conflict("unavailable", "This page takes no bookings now")
-	ErrClosed      = fault.Conflict("poll_closed", "This poll is closed")
-	ErrBusy        = fault.New(429, "too_many", "Too many at once; try again in a few minutes")
-	ErrSlugTaken   = fault.Conflict("slug_taken", "This address is taken")
-	ErrBadEmail    = fault.Invalid("email", "Give a real email address")
+	ErrNotFound           = fault.New(404, "not_found", "Not found")
+	ErrSlotTaken          = fault.Conflict("slot_taken", "This time is no longer free")
+	ErrUnavailable        = fault.Conflict("unavailable", "This page takes no bookings now")
+	ErrMeetingUnavailable = fault.New(503, "meeting_unavailable", "The video meeting could not be arranged. Try again later.")
+	ErrClosed             = fault.Conflict("poll_closed", "This poll is closed")
+	ErrBusy               = fault.New(429, "too_many", "Too many at once; try again in a few minutes")
+	ErrSlugTaken          = fault.Conflict("slug_taken", "This address is taken")
+	ErrBadEmail           = fault.Invalid("email", "Give a real email address")
 )
 
 // newToken is a secret for a link: 24 random bytes, and the SHA-256 the

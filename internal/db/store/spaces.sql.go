@@ -276,6 +276,102 @@ func (q *Queries) ApprovalResponses(ctx context.Context, approvalID int64) ([]Ap
 	return items, nil
 }
 
+const approvalResponsesFor = `-- name: ApprovalResponsesFor :many
+SELECT r.approval_id, r.decision, r.comment, r.at, COALESCE(NULLIF(u.display_name, ''), u.username)::text AS name
+FROM space_approval_responses r JOIN users u ON u.id = r.user_id
+WHERE r.approval_id = ANY($1::bigint[])
+ORDER BY r.approval_id, r.at, r.user_id
+`
+
+type ApprovalResponsesForRow struct {
+	ApprovalID int64
+	Decision   string
+	Comment    string
+	At         time.Time
+	Name       string
+}
+
+func (q *Queries) ApprovalResponsesFor(ctx context.Context, ids []int64) ([]ApprovalResponsesForRow, error) {
+	rows, err := q.db.Query(ctx, approvalResponsesFor, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ApprovalResponsesForRow{}
+	for rows.Next() {
+		var i ApprovalResponsesForRow
+		if err := rows.Scan(
+			&i.ApprovalID,
+			&i.Decision,
+			&i.Comment,
+			&i.At,
+			&i.Name,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const approvedSpaceFiles = `-- name: ApprovedSpaceFiles :many
+SELECT e.id, e.etag, m.library_id, coalesce(v.version_id, 0)::bigint AS version_id,
+       coalesce(v.size, e.size)::bigint AS size, coalesce(v.mtime, e.mtime)::timestamptz AS mtime
+FROM space_approved_files a JOIN fs_entries e ON e.id = a.file_id
+JOIN space_doc_meta m ON m.file_id = e.id
+JOIN space_libraries l ON l.id = m.library_id AND l.storage_key = e.storage_key
+LEFT JOIN LATERAL (
+    SELECT h.version_id, h.size, h.mtime FROM file_versions h
+    WHERE a.etag <> e.etag AND a.content_hash IS DISTINCT FROM e.content_hash
+      AND h.file_id = a.file_id AND h.content_hash = a.content_hash
+    ORDER BY h.version_id DESC LIMIT 1
+) v ON true
+WHERE a.file_id = ANY($1::bigint[])
+  AND (m.approval = 'approved' OR m.approved_at IS NOT NULL)
+  AND (a.etag = e.etag OR a.content_hash = e.content_hash OR v.version_id IS NOT NULL)
+`
+
+type ApprovedSpaceFilesRow struct {
+	ID        int64
+	Etag      string
+	LibraryID int64
+	VersionID int64
+	Size      int64
+	Mtime     time.Time
+}
+
+// One query for a whole folder, a search or a single read. Only consult
+// history for files whose live content differs from the approved one.
+func (q *Queries) ApprovedSpaceFiles(ctx context.Context, ids []int64) ([]ApprovedSpaceFilesRow, error) {
+	rows, err := q.db.Query(ctx, approvedSpaceFiles, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ApprovedSpaceFilesRow{}
+	for rows.Next() {
+		var i ApprovedSpaceFilesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Etag,
+			&i.LibraryID,
+			&i.VersionID,
+			&i.Size,
+			&i.Mtime,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const cancelApprovalsFor = `-- name: CancelApprovalsFor :exec
 UPDATE space_approvals SET status = 'cancelled', decided_at = now()
 WHERE target = $1 AND target_id = $2 AND status = 'pending'
@@ -288,6 +384,36 @@ type CancelApprovalsForParams struct {
 
 func (q *Queries) CancelApprovalsFor(ctx context.Context, arg CancelApprovalsForParams) error {
 	_, err := q.db.Exec(ctx, cancelApprovalsFor, arg.Target, arg.TargetID)
+	return err
+}
+
+const cancelLibraryContentApprovals = `-- name: CancelLibraryContentApprovals :exec
+UPDATE space_approvals SET status = 'cancelled', decided_at = now()
+WHERE target = 'file' AND purpose = 'content' AND status = 'pending' AND container_id = $1
+`
+
+// Turning off ends requests for the previous approval cycle. Explicit
+// sign-off requests remain independent of this library setting.
+func (q *Queries) CancelLibraryContentApprovals(ctx context.Context, containerID int64) error {
+	_, err := q.db.Exec(ctx, cancelLibraryContentApprovals, containerID)
+	return err
+}
+
+const cancelObsoleteFileApprovals = `-- name: CancelObsoleteFileApprovals :exec
+UPDATE space_approvals SET status = 'cancelled', decided_at = now()
+WHERE target = 'file' AND target_id = $1::bigint AND status = 'pending'
+    AND (purpose = 'content' OR (purpose = 'signoff' AND file_etag IS DISTINCT FROM $2::text))
+`
+
+type CancelObsoleteFileApprovalsParams struct {
+	FileID int64
+	Etag   string
+}
+
+// A new version supersedes old requests. A sign-off already requested
+// for this very revision may precede the file-change notification.
+func (q *Queries) CancelObsoleteFileApprovals(ctx context.Context, arg CancelObsoleteFileApprovalsParams) error {
+	_, err := q.db.Exec(ctx, cancelObsoleteFileApprovals, arg.FileID, arg.Etag)
 	return err
 }
 
@@ -375,21 +501,45 @@ func (q *Queries) CountHeldPageComments(ctx context.Context, scopes []int64) (in
 
 const countMyPendingApprovals = `-- name: CountMyPendingApprovals :one
 SELECT count(*) FROM space_approvals a
-WHERE a.status = 'pending' AND $1::bigint = ANY(a.approvers)
+JOIN LATERAL (
+    SELECT t.scope_id, t.row_author, t.own_only, t.file_current, t.published
+    FROM space_approval_targets t WHERE t.approval_id = a.id OFFSET 0
+) v ON true
+WHERE a.status = 'pending' AND v.file_current AND a.approvers @> ARRAY[$1::bigint]
+  AND CASE
+    WHEN v.scope_id = ANY($2::bigint[]) THEN true
+    WHEN a.purpose <> 'signoff' THEN false
+    WHEN v.own_only AND v.row_author IS DISTINCT FROM $1::bigint THEN false
+    WHEN v.scope_id = ANY($3::bigint[]) THEN true
+    ELSE v.scope_id = ANY($4::bigint[]) AND (v.published OR v.row_author = $1::bigint)
+END
   AND NOT EXISTS (SELECT 1 FROM space_approval_responses r WHERE r.approval_id = a.id AND r.user_id = $1::bigint)
 `
 
-func (q *Queries) CountMyPendingApprovals(ctx context.Context, userID int64) (int64, error) {
-	row := q.db.QueryRow(ctx, countMyPendingApprovals, userID)
+type CountMyPendingApprovalsParams struct {
+	UserID     int64
+	FullScopes []int64
+	EditScopes []int64
+	ReadScopes []int64
+}
+
+func (q *Queries) CountMyPendingApprovals(ctx context.Context, arg CountMyPendingApprovalsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countMyPendingApprovals,
+		arg.UserID,
+		arg.FullScopes,
+		arg.EditScopes,
+		arg.ReadScopes,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
 const createApproval = `-- name: CreateApproval :one
-
-INSERT INTO space_approvals (space_id, target, purpose, target_id, container_id, title, message, requested_by, approvers, mode, due_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id, space_id, target, purpose, target_id, container_id, title, message, requested_by, approvers, mode, status, due_at, created_at, decided_at
+INSERT INTO space_approvals (space_id, target, purpose, target_id, container_id, title, message, requested_by, approvers, mode, due_at, file_etag, draft_version)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+    (SELECT r.version FROM tbl_rows r WHERE $2::text = 'item' AND r.id = $4 AND r.table_id = $5
+       AND r.approval IS NOT NULL AND r.approval <> 'approved')) RETURNING id, space_id, target, purpose, target_id, container_id, title, message, requested_by, approvers, mode, status, due_at, created_at, decided_at, file_etag, draft_version
 `
 
 type CreateApprovalParams struct {
@@ -404,9 +554,9 @@ type CreateApprovalParams struct {
 	Approvers   []int64
 	Mode        string
 	DueAt       *time.Time
+	FileEtag    *string
 }
 
-// -------------------------------------------------------------- approvals --
 func (q *Queries) CreateApproval(ctx context.Context, arg CreateApprovalParams) (SpaceApproval, error) {
 	row := q.db.QueryRow(ctx, createApproval,
 		arg.SpaceID,
@@ -420,6 +570,7 @@ func (q *Queries) CreateApproval(ctx context.Context, arg CreateApprovalParams) 
 		arg.Approvers,
 		arg.Mode,
 		arg.DueAt,
+		arg.FileEtag,
 	)
 	var i SpaceApproval
 	err := row.Scan(
@@ -438,6 +589,8 @@ func (q *Queries) CreateApproval(ctx context.Context, arg CreateApprovalParams) 
 		&i.DueAt,
 		&i.CreatedAt,
 		&i.DecidedAt,
+		&i.FileEtag,
+		&i.DraftVersion,
 	)
 	return i, err
 }
@@ -1107,7 +1260,7 @@ func (q *Queries) GetAlert(ctx context.Context, id int64) (SpaceAlert, error) {
 }
 
 const getApproval = `-- name: GetApproval :one
-SELECT id, space_id, target, purpose, target_id, container_id, title, message, requested_by, approvers, mode, status, due_at, created_at, decided_at FROM space_approvals WHERE id = $1
+SELECT id, space_id, target, purpose, target_id, container_id, title, message, requested_by, approvers, mode, status, due_at, created_at, decided_at, file_etag, draft_version FROM space_approvals WHERE id = $1
 `
 
 func (q *Queries) GetApproval(ctx context.Context, id int64) (SpaceApproval, error) {
@@ -1129,6 +1282,8 @@ func (q *Queries) GetApproval(ctx context.Context, id int64) (SpaceApproval, err
 		&i.DueAt,
 		&i.CreatedAt,
 		&i.DecidedAt,
+		&i.FileEtag,
+		&i.DraftVersion,
 	)
 	return i, err
 }
@@ -1524,6 +1679,64 @@ func (q *Queries) HubSpaces(ctx context.Context, hubID *int64) ([]Space, error) 
 	return items, nil
 }
 
+const itemSignOffLevels = `-- name: ItemSignOffLevels :many
+
+WITH people AS (
+    SELECT id, kind FROM users WHERE id = ANY($3::bigint[]) AND disabled_at IS NULL
+), principals AS (
+    SELECT id, 'user'::text AS kind, id AS principal FROM people
+    UNION ALL
+    SELECT id, 'everyone', 0 FROM people WHERE kind <> 'guest'
+    UNION ALL
+    SELECT p.id, 'group', m.group_id FROM people p JOIN group_members m ON m.user_id = p.id
+    UNION ALL
+    SELECT p.id, 'team', m.team_id FROM people p JOIN team_members m ON m.user_id = p.id
+    UNION ALL
+    SELECT p.id, 'team_admins', m.team_id FROM people p JOIN team_members m ON m.user_id = p.id
+    WHERE m.role IN ('owner', 'admin')
+)
+SELECT p.id AS user_id, max(g.level)::smallint AS level
+FROM principals p JOIN acl_grants g ON g.kind = p.kind AND g.principal_id = p.principal
+JOIN acl_scopes sc ON sc.id = g.scope_id
+WHERE g.scope_id = $1::bigint AND sc.space_id = $2::bigint
+GROUP BY p.id
+`
+
+type ItemSignOffLevelsParams struct {
+	ScopeID int64
+	SpaceID int64
+	Ids     []int64
+}
+
+type ItemSignOffLevelsRow struct {
+	UserID int64
+	Level  int16
+}
+
+// -------------------------------------------------------------- approvals --
+// A sign-off names at most twenty people. Check active accounts together
+// against the item's effective scope, including implicit grants. A row
+// with a scope of its own never falls back to the list or space.
+func (q *Queries) ItemSignOffLevels(ctx context.Context, arg ItemSignOffLevelsParams) ([]ItemSignOffLevelsRow, error) {
+	rows, err := q.db.Query(ctx, itemSignOffLevels, arg.ScopeID, arg.SpaceID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ItemSignOffLevelsRow{}
+	for rows.Next() {
+		var i ItemSignOffLevelsRow
+		if err := rows.Scan(&i.UserID, &i.Level); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const librariesOfSpaces = `-- name: LibrariesOfSpaces :many
 SELECT id, space_id, title, description, scope_id, require_checkout, content_approval, show_in_files, retention_days, hold, created_at, storage_key, quota_bytes FROM space_libraries WHERE space_id = ANY($1::bigint[]) ORDER BY space_id, id
 `
@@ -1652,6 +1865,51 @@ func (q *Queries) LibraryByKey(ctx context.Context, storageKey string) (LibraryB
 		&i.QuotaBytes,
 		&i.SpaceTitle,
 		&i.SpaceScopeID,
+	)
+	return i, err
+}
+
+const libraryForChange = `-- name: LibraryForChange :one
+SELECT l.id, l.space_id, l.title, l.description, l.scope_id, l.require_checkout, l.content_approval, l.show_in_files, l.retention_days, l.hold, l.created_at, l.storage_key, l.quota_bytes, s.title AS space_title FROM space_libraries l
+JOIN spaces s ON s.id = l.space_id WHERE l.storage_key = $1 FOR SHARE OF l
+`
+
+type LibraryForChangeRow struct {
+	ID              int64
+	SpaceID         int64
+	Title           string
+	Description     string
+	ScopeID         *int64
+	RequireCheckout bool
+	ContentApproval bool
+	ShowInFiles     bool
+	RetentionDays   *int32
+	Hold            bool
+	CreatedAt       time.Time
+	StorageKey      string
+	QuotaBytes      *int64
+	SpaceTitle      string
+}
+
+// File writes keep this mode until their metadata and requests commit.
+func (q *Queries) LibraryForChange(ctx context.Context, storageKey string) (LibraryForChangeRow, error) {
+	row := q.db.QueryRow(ctx, libraryForChange, storageKey)
+	var i LibraryForChangeRow
+	err := row.Scan(
+		&i.ID,
+		&i.SpaceID,
+		&i.Title,
+		&i.Description,
+		&i.ScopeID,
+		&i.RequireCheckout,
+		&i.ContentApproval,
+		&i.ShowInFiles,
+		&i.RetentionDays,
+		&i.Hold,
+		&i.CreatedAt,
+		&i.StorageKey,
+		&i.QuotaBytes,
+		&i.SpaceTitle,
 	)
 	return i, err
 }
@@ -1838,6 +2096,107 @@ func (q *Queries) ListViews(ctx context.Context, libraryID int64) ([]SpaceView, 
 	return items, nil
 }
 
+const lockApprovalFile = `-- name: LockApprovalFile :one
+SELECT e.etag FROM fs_entries e JOIN space_libraries l ON l.storage_key = e.storage_key
+WHERE e.id = $1 AND l.id = $2 AND NOT e.is_dir
+FOR UPDATE OF e
+`
+
+type LockApprovalFileParams struct {
+	FileID    int64
+	LibraryID int64
+}
+
+// Always lock the document, item or page before the request. The
+// observers that replace pending requests write in this order too.
+func (q *Queries) LockApprovalFile(ctx context.Context, arg LockApprovalFileParams) (string, error) {
+	row := q.db.QueryRow(ctx, lockApprovalFile, arg.FileID, arg.LibraryID)
+	var etag string
+	err := row.Scan(&etag)
+	return etag, err
+}
+
+const lockApprovalPage = `-- name: LockApprovalPage :one
+SELECT id FROM space_pages WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL FOR UPDATE
+`
+
+type LockApprovalPageParams struct {
+	ID      int64
+	SpaceID int64
+}
+
+func (q *Queries) LockApprovalPage(ctx context.Context, arg LockApprovalPageParams) (int64, error) {
+	row := q.db.QueryRow(ctx, lockApprovalPage, arg.ID, arg.SpaceID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockApprovalStatus = `-- name: LockApprovalStatus :one
+SELECT status FROM space_approvals WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockApprovalStatus(ctx context.Context, id int64) (string, error) {
+	row := q.db.QueryRow(ctx, lockApprovalStatus, id)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
+const lockFileContentApproval = `-- name: LockFileContentApproval :one
+SELECT id, space_id, target, purpose, target_id, container_id, title, message, requested_by, approvers, mode, status, due_at, created_at, decided_at, file_etag, draft_version FROM space_approvals
+WHERE target = 'file' AND target_id = $1 AND container_id = $2 AND purpose = 'content' AND status = 'pending'
+ORDER BY id DESC LIMIT 1 FOR UPDATE
+`
+
+type LockFileContentApprovalParams struct {
+	TargetID    int64
+	ContainerID int64
+}
+
+func (q *Queries) LockFileContentApproval(ctx context.Context, arg LockFileContentApprovalParams) (SpaceApproval, error) {
+	row := q.db.QueryRow(ctx, lockFileContentApproval, arg.TargetID, arg.ContainerID)
+	var i SpaceApproval
+	err := row.Scan(
+		&i.ID,
+		&i.SpaceID,
+		&i.Target,
+		&i.Purpose,
+		&i.TargetID,
+		&i.ContainerID,
+		&i.Title,
+		&i.Message,
+		&i.RequestedBy,
+		&i.Approvers,
+		&i.Mode,
+		&i.Status,
+		&i.DueAt,
+		&i.CreatedAt,
+		&i.DecidedAt,
+		&i.FileEtag,
+		&i.DraftVersion,
+	)
+	return i, err
+}
+
+const lockLibraryApproval = `-- name: LockLibraryApproval :one
+SELECT content_approval FROM space_libraries WHERE id = $1 AND space_id = $2 FOR NO KEY UPDATE
+`
+
+type LockLibraryApprovalParams struct {
+	ID      int64
+	SpaceID int64
+}
+
+// Serialize changes of approval mode. Two concurrent "turn on" saves
+// must not run a second baseline over fresh drafts.
+func (q *Queries) LockLibraryApproval(ctx context.Context, arg LockLibraryApprovalParams) (bool, error) {
+	row := q.db.QueryRow(ctx, lockLibraryApproval, arg.ID, arg.SpaceID)
+	var content_approval bool
+	err := row.Scan(&content_approval)
+	return content_approval, err
+}
+
 const myAlerts = `-- name: MyAlerts :many
 SELECT a.id, a.user_id, a.list_id, a.library_id, a.frequency, a.pending, a.created_at FROM space_alerts a
 LEFT JOIN tbl_tables l ON l.id = a.list_id LEFT JOIN space_libraries b ON b.id = a.library_id
@@ -1878,40 +2237,86 @@ func (q *Queries) MyAlerts(ctx context.Context, arg MyAlertsParams) ([]SpaceAler
 }
 
 const myApprovals = `-- name: MyApprovals :many
-SELECT a.id, a.space_id, a.target, a.purpose, a.target_id, a.container_id, a.title, a.message, a.requested_by, a.approvers, a.mode, a.status, a.due_at, a.created_at, a.decided_at, s.title AS space_title, s.slug AS space_slug,
+WITH wanted AS (
+    SELECT id FROM space_approvals
+    WHERE status='pending' AND approvers @> ARRAY[$2::bigint]
+    UNION
+    SELECT id FROM space_approvals
+    WHERE status <> 'pending' AND created_at > now() - interval '30 days'
+      AND approvers @> ARRAY[$2::bigint]
+    UNION
+    SELECT id FROM space_approvals
+    WHERE requested_by IS NOT NULL AND requested_by = $2::bigint AND status = 'pending'
+    UNION
+    SELECT id FROM space_approvals
+    WHERE requested_by IS NOT NULL AND requested_by = $2::bigint AND status <> 'pending'
+      AND created_at > now() - interval '30 days'
+)
+SELECT a.id, a.space_id, a.target, a.purpose, a.target_id, a.container_id, a.title, a.message, a.requested_by, a.approvers, a.mode, a.status, a.due_at, a.created_at, a.decided_at, a.file_etag, a.draft_version, s.title AS space_title, s.slug AS space_slug,
+       coalesce(v.file_current AND (a.purpose = 'signoff' OR v.scope_id = ANY($1::bigint[])),false)::boolean AS can_decide,
+       v.file_path::text AS file_path, v.file_name::text AS file_name,
        COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS requester,
-       EXISTS (SELECT 1 FROM space_approval_responses r WHERE r.approval_id = a.id AND r.user_id = $1::bigint)::boolean AS answered
-FROM space_approvals a JOIN spaces s ON s.id = a.space_id LEFT JOIN users u ON u.id = a.requested_by
-WHERE ($1::bigint = ANY(a.approvers) OR a.requested_by = $1::bigint)
-  AND (a.status = 'pending' OR a.created_at > now() - interval '30 days')
+       EXISTS (SELECT 1 FROM space_approval_responses r WHERE r.approval_id = a.id AND r.user_id = $2::bigint)::boolean AS answered
+FROM wanted w JOIN space_approvals a ON a.id = w.id JOIN spaces s ON s.id = a.space_id LEFT JOIN users u ON u.id = a.requested_by
+JOIN LATERAL (
+    SELECT t.scope_id, t.row_author, t.own_only, t.file_current, t.published, t.file_path, t.file_name
+    FROM space_approval_targets t WHERE t.approval_id = a.id OFFSET 0
+) v ON true
+WHERE (a.status <> 'pending' OR a.purpose <> 'signoff' OR v.file_current) AND CASE
+    WHEN v.scope_id = ANY($1::bigint[]) THEN true
+    WHEN a.purpose <> 'signoff' AND a.requested_by IS DISTINCT FROM $2::bigint THEN false
+    WHEN v.own_only AND v.row_author IS DISTINCT FROM $2::bigint THEN false
+    WHEN v.scope_id = ANY($3::bigint[]) THEN true
+    ELSE v.scope_id = ANY($4::bigint[]) AND (v.published OR v.row_author = $2::bigint)
+END
 ORDER BY (a.status = 'pending') DESC, a.id DESC LIMIT 200
 `
 
+type MyApprovalsParams struct {
+	FullScopes []int64
+	UserID     int64
+	EditScopes []int64
+	ReadScopes []int64
+}
+
 type MyApprovalsRow struct {
-	ID          int64
-	SpaceID     int64
-	Target      string
-	Purpose     string
-	TargetID    int64
-	ContainerID int64
-	Title       string
-	Message     string
-	RequestedBy *int64
-	Approvers   []int64
-	Mode        string
-	Status      string
-	DueAt       *time.Time
-	CreatedAt   time.Time
-	DecidedAt   *time.Time
-	SpaceTitle  string
-	SpaceSlug   string
-	Requester   string
-	Answered    bool
+	ID           int64
+	SpaceID      int64
+	Target       string
+	Purpose      string
+	TargetID     int64
+	ContainerID  int64
+	Title        string
+	Message      string
+	RequestedBy  *int64
+	Approvers    []int64
+	Mode         string
+	Status       string
+	DueAt        *time.Time
+	CreatedAt    time.Time
+	DecidedAt    *time.Time
+	FileEtag     *string
+	DraftVersion *int32
+	SpaceTitle   string
+	SpaceSlug    string
+	CanDecide    bool
+	FilePath     string
+	FileName     string
+	Requester    string
+	Answered     bool
 }
 
 // Approvals a person is asked for or asked for themselves, newest first.
-func (q *Queries) MyApprovals(ctx context.Context, userID int64) ([]MyApprovalsRow, error) {
-	rows, err := q.db.Query(ctx, myApprovals, userID)
+// Resolve only the IDs this user may see. The OFFSET 0 on each
+// correlated lookup keeps Postgres from flattening the view and joining
+// every file and item to the whole approval history on each badge read.
+func (q *Queries) MyApprovals(ctx context.Context, arg MyApprovalsParams) ([]MyApprovalsRow, error) {
+	rows, err := q.db.Query(ctx, myApprovals,
+		arg.FullScopes,
+		arg.UserID,
+		arg.EditScopes,
+		arg.ReadScopes,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1935,8 +2340,13 @@ func (q *Queries) MyApprovals(ctx context.Context, userID int64) ([]MyApprovalsR
 			&i.DueAt,
 			&i.CreatedAt,
 			&i.DecidedAt,
+			&i.FileEtag,
+			&i.DraftVersion,
 			&i.SpaceTitle,
 			&i.SpaceSlug,
+			&i.CanDecide,
+			&i.FilePath,
+			&i.FileName,
 			&i.Requester,
 			&i.Answered,
 		); err != nil {
@@ -2174,7 +2584,7 @@ func (q *Queries) PageVersions(ctx context.Context, pageID int64) ([]PageVersion
 }
 
 const pendingApprovalFor = `-- name: PendingApprovalFor :one
-SELECT id, space_id, target, purpose, target_id, container_id, title, message, requested_by, approvers, mode, status, due_at, created_at, decided_at FROM space_approvals WHERE target = $1 AND target_id = $2 AND purpose = $3 AND status = 'pending'
+SELECT id, space_id, target, purpose, target_id, container_id, title, message, requested_by, approvers, mode, status, due_at, created_at, decided_at, file_etag, draft_version FROM space_approvals WHERE target = $1 AND target_id = $2 AND purpose = $3 AND status = 'pending'
 ORDER BY id DESC LIMIT 1
 `
 
@@ -2203,8 +2613,57 @@ func (q *Queries) PendingApprovalFor(ctx context.Context, arg PendingApprovalFor
 		&i.DueAt,
 		&i.CreatedAt,
 		&i.DecidedAt,
+		&i.FileEtag,
+		&i.DraftVersion,
 	)
 	return i, err
+}
+
+const pinLibraryFiles = `-- name: PinLibraryFiles :exec
+WITH existing AS (
+    INSERT INTO space_doc_meta (file_id, library_id, approved_at)
+    SELECT e.id, $2, now() FROM fs_entries e
+    WHERE e.storage_key = $1 AND NOT e.is_dir
+    ORDER BY e.id
+    ON CONFLICT (file_id) DO UPDATE SET library_id = EXCLUDED.library_id, approved_at = now(),
+        approval = NULL, approval_comment = ''
+    RETURNING file_id
+)
+INSERT INTO space_approved_files (file_id, etag, content_hash)
+SELECT e.id, e.etag, e.content_hash
+FROM existing x JOIN fs_entries e ON e.id = x.file_id
+WHERE e.storage_key = $1 AND NOT e.is_dir
+ON CONFLICT (file_id) DO UPDATE SET etag = EXCLUDED.etag, content_hash = EXCLUDED.content_hash
+`
+
+type PinLibraryFilesParams struct {
+	StorageKey string
+	LibraryID  int64
+}
+
+// On the transition to approval, freeze files already visible to readers
+// in the same transaction. An unreviewed upload may later replace them.
+func (q *Queries) PinLibraryFiles(ctx context.Context, arg PinLibraryFilesParams) error {
+	_, err := q.db.Exec(ctx, pinLibraryFiles, arg.StorageKey, arg.LibraryID)
+	return err
+}
+
+const publishItemApprovals = `-- name: PublishItemApprovals :exec
+UPDATE space_approvals SET draft_version = NULL
+WHERE target = 'item' AND target_id = $1 AND container_id = $2 AND draft_version = $3
+`
+
+type PublishItemApprovalsParams struct {
+	TargetID     int64
+	ContainerID  int64
+	DraftVersion *int32
+}
+
+// A sign-off can finish before the content review. Only publication of
+// the same version makes those earlier conversations part of public history.
+func (q *Queries) PublishItemApprovals(ctx context.Context, arg PublishItemApprovalsParams) error {
+	_, err := q.db.Exec(ctx, publishItemApprovals, arg.TargetID, arg.ContainerID, arg.DraftVersion)
+	return err
 }
 
 const publishPage = `-- name: PublishPage :one
@@ -2736,7 +3195,7 @@ func (q *Queries) ScopesOfUser(ctx context.Context, arg ScopesOfUserParams) ([]S
 }
 
 const searchLibraryFiles = `-- name: SearchLibraryFiles :many
-SELECT e.id, e.storage_key, e.path, e.name, e.is_dir, e.mtime FROM fs_entries e
+SELECT e.id, e.storage_key, e.path, e.name, e.is_dir, e.mtime, e.etag FROM fs_entries e
 WHERE e.storage_key = ANY($1::text[]) AND lower(e.name) LIKE '%' || $2::text || '%' AND e.path <> ''
 ORDER BY e.mtime DESC LIMIT 30
 `
@@ -2753,6 +3212,7 @@ type SearchLibraryFilesRow struct {
 	Name       string
 	IsDir      bool
 	Mtime      time.Time
+	Etag       string
 }
 
 func (q *Queries) SearchLibraryFiles(ctx context.Context, arg SearchLibraryFilesParams) ([]SearchLibraryFilesRow, error) {
@@ -2771,6 +3231,7 @@ func (q *Queries) SearchLibraryFiles(ctx context.Context, arg SearchLibraryFiles
 			&i.Name,
 			&i.IsDir,
 			&i.Mtime,
+			&i.Etag,
 		); err != nil {
 			return nil, err
 		}

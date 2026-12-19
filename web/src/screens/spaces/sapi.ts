@@ -50,11 +50,19 @@ export const listHref = (slug: string, id: number) => `/spaces/${slug}/lists/${i
 // The API's address of a space.
 export const spaceAPI = (id: number) => `/spaces/${id}`
 
-// A library file's content and preview addresses, for links and <img>.
-export const docURL = (space: number, lib: number, path: string, download = false) =>
-  `/api/v1/spaces/${space}/libraries/${lib}/content?path=${encodeURIComponent(path)}${download ? '&download=1' : ''}`
-export const previewURL = (space: number, lib: number, path: string, size = 256) =>
-  `/api/v1/spaces/${space}/libraries/${lib}/preview?path=${encodeURIComponent(path)}&w=${size}&h=${size}`
+// A selected document carries its identity through every read. Image
+// blocks and news have only a path and intentionally follow that path.
+export const reviewETag = (doc: Doc) =>
+  'reviewEtag' in doc && typeof doc.reviewEtag === 'string' ? doc.reviewEtag : undefined
+function docQuery(doc: Doc | string) {
+  if (typeof doc === 'string') return `path=${encodeURIComponent(doc)}`
+  const tag = reviewETag(doc)
+  return `path=${encodeURIComponent(doc.path)}&expectedFileId=${doc.id}` + (tag ? `&expectedEtag=${encodeURIComponent(tag)}` : '')
+}
+export const docURL = (space: number, lib: number, doc: Doc | string, download = false) =>
+  `/api/v1/spaces/${space}/libraries/${lib}/content?${docQuery(doc)}${download ? '&download=1' : ''}`
+export const previewURL = (space: number, lib: number, doc: Doc | string, size = 256) =>
+  `/api/v1/spaces/${space}/libraries/${lib}/preview?${docQuery(doc)}&w=${size}&h=${size}`
 
 // uploadDoc sends one file to a library (the body is the file itself).
 export async function uploadDoc(space: number, lib: number, path: string, file: Blob): Promise<Doc> {

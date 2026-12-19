@@ -1,9 +1,9 @@
 # Files
 
 You can keep, open and organise your files in Hearth's web interface.
-Files holds your own files and folders, the libraries of the spaces you
-belong to, what other people share with you, and any outside storage you
-connect. Earlier versions of each file are kept, and deleted items wait
+Files holds your own files and folders, libraries from Spaces, what
+other people share with you, and any outside storage you connect.
+Earlier versions of each file are kept, and deleted items wait
 in the trash before they are gone.
 
 ![Files with a folder open and the details pane beside it.](../images/files-folder.png)
@@ -18,7 +18,8 @@ The navigation on the left has:
 - Favourites: what you starred.
 - Shared: what others share with you, what you share, and your links.
   See [Sharing](sharing.md).
-- Spaces: the libraries of every space you are in.
+- Spaces lists the libraries available to you in Files. If a library
+  is missing, open it in [Spaces](spaces.md#working-with-document-libraries).
 - Tags: your files by tag.
 - Activity: what happened to your files and who did it.
 - Library: your books and PDFs for reading, and Highlights: what you
@@ -61,7 +62,22 @@ animations run. Click Source to see its text, and Page to go back.
 > Note: A web page opened in Files runs apart from Hearth. It cannot see
 > your files or your account, and it cannot reach the internet, so a
 > page that loads pictures or scripts from the web shows without them.
-> A page in a folder encrypted end to end opens as text.
+
+In a folder encrypted end to end, select a PDF to read it on this
+device. Page zoom enlarges the page to 125%, 150%, 200% or 300%.
+Choose Fit width to see the whole width again. Download saves a
+decrypted copy to your device.
+
+## Opening a file from another app
+
+Select the file name in the other app. A link to a file in Files
+opens it with your usual permissions. If you have read access alone,
+you can view it without changing the original.
+
+You can read a [Deck attachment](deck.md#reading-an-attachment) or a
+[library document](spaces.md#reading-a-document) even when it does
+not appear in your Files. Close the reader to return to the card or
+library.
 
 ## Editing text files
 

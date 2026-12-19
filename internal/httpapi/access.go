@@ -115,6 +115,9 @@ const (
 	// levelMailConsoleGate: the mail console's gate cookie, for the
 	// reverse proxy's forward_auth (mailconsole.go).
 	levelMailConsoleGate
+	// levelPlugNmeet: only the provider's signed raw request, never a
+	// browser's session. Its body digest is verified in Notify.
+	levelPlugNmeet
 )
 
 // The access levels operations use.
@@ -348,6 +351,16 @@ func (s *Server) accessMiddleware(ctx huma.Context, next func(huma.Context)) {
 			return
 		}
 		next(huma.WithContext(ctx, withPrincipal(ctx.Context(), p)))
+		return
+	}
+	if a.level == levelPlugNmeet {
+		// Keep the universal sync-token refusal above. A disabled
+		// connector accepts no signature and reads no request body.
+		if s.plugnmeet == nil || (ctx.Header("Authorization") == "" && ctx.Header("Hash-Token") == "") {
+			s.writeErr(ctx, fault.Unauthorized)
+			return
+		}
+		next(ctx)
 		return
 	}
 	sess, bearer, err := s.requestSession(ctx)

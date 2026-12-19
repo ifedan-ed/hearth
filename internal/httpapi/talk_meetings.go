@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"hearth/internal/auth/session"
+	"hearth/internal/fault"
 	"hearth/internal/pim"
 	"hearth/internal/talk"
 )
@@ -32,6 +33,13 @@ type meetInput struct {
 }
 
 type meetViewOutput struct{ Body talk.MeetingView }
+
+type meetPlugNmeetOutput struct {
+	CacheControl string `header:"Cache-Control"`
+	Body         struct {
+		URL string `json:"url"`
+	}
+}
 
 type meetGuestInput struct {
 	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
@@ -140,6 +148,35 @@ func (s *Server) registerTalkMeetings(need func() error) {
 			return &talkJoiningOutput{Body: j}, err
 		})
 
+	register(s, huma.Operation{OperationID: "talk-meeting-plugnmeet", Method: http.MethodPost, Path: "/talk/meet/{token}/plugnmeet", Tags: tags,
+		Summary: "Join an authorised plugNmeet meeting with a one-use link"}, Public,
+		func(ctx context.Context, in *meetInput) (*meetPlugNmeetOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			url, err := s.talk.JoinPlugNmeet(ctx, in.Token, func(ctx context.Context) (talk.Visitor, error) {
+				// A provider can take seconds to answer. Honour a sign-out or
+				// device revocation even during an in-flight join.
+				if sess := cookieSession(ctx); sess != nil && sess.State == session.Full {
+					live, err := s.auth.Sessions().GetByID(ctx, sess.ID)
+					if err != nil {
+						return talk.Visitor{}, err
+					}
+					if live == nil || live.State != session.Full || live.UserID != sess.UserID {
+						return talk.Visitor{}, talk.ErrNoVisitor
+					}
+					return s.meetVisitor(ctx, in.Token, "")
+				}
+				return s.meetVisitor(ctx, in.Token, in.Guest)
+			})
+			if err != nil {
+				return nil, err
+			}
+			out := &meetPlugNmeetOutput{CacheControl: "private, no-store"}
+			out.Body.URL = url
+			return out, nil
+		})
+
 	register(s, huma.Operation{OperationID: "talk-meeting-leave", Method: http.MethodPost, Path: "/talk/meet/{token}/calls/{call}/leave", Tags: tags,
 		Summary: "Hang up in the meeting's call"}, Public,
 		func(ctx context.Context, in *meetLeaveInput) (*talkCallOutput, error) {
@@ -220,12 +257,37 @@ func (s *Server) registerTalkMeetings(need func() error) {
 // taken from the client. It gives the token it made, so a failed save can
 // end it again.
 func (s *Server) eventMeeting(ctx context.Context, owner int64, e *pim.Event, old string) (string, error) {
+	if old != "" && e.TalkMeeting != "" && e.RRule != "" && s.talk != nil {
+		external, err := s.talk.MeetingUsesPlugNmeet(ctx, old)
+		if err != nil {
+			return "", err
+		}
+		if external {
+			return "", fault.Invalid("plugnmeet_series", "Remove the plugNmeet meeting before repeating this event")
+		}
+	}
 	switch {
-	case e.TalkMeeting == pim.MeetingNew && old != "":
+	case (e.TalkMeeting == pim.MeetingNew || e.TalkMeeting == pim.MeetingPlugNmeetNew) && old != "":
 		e.TalkMeeting = old
+	case e.TalkMeeting == pim.MeetingPlugNmeetNew:
+		if s.talk == nil {
+			return "", talk.ErrPlugNmeetOff
+		}
+		if e.RRule != "" {
+			return "", fault.Invalid("plugnmeet_series", "Choose a single event for a plugNmeet meeting")
+		}
+		m, err := s.talk.CreatePlugNmeet(ctx, owner, e.Title)
+		if err != nil {
+			return "", err
+		}
+		*e = pim.WithMeetingLink(*e, m.Token, m.Link, "")
+		return m.Token, nil
 	case e.TalkMeeting == pim.MeetingNew:
 		if s.talk == nil {
 			return "", errTalkOff
+		}
+		if !s.talk.CallsOn() {
+			return "", talk.ErrCallsOff
 		}
 		m, err := s.talk.CreateMeeting(ctx, owner, e.Title, time.Now(), nil)
 		if err != nil {
@@ -233,8 +295,12 @@ func (s *Server) eventMeeting(ctx context.Context, owner int64, e *pim.Event, ol
 		}
 		*e = pim.WithMeetingLink(*e, m.Token, m.Link, s.talk.MeetingDialIn(ctx, m.Token))
 		return m.Token, nil
-	case e.TalkMeeting == "" && old != "" && s.talk != nil:
-		*e = pim.WithoutMeetingLink(*e, s.talk.MeetingLink(old), s.talk.MeetingDialIn(ctx, old))
+	case e.TalkMeeting == "" && old != "":
+		dial := ""
+		if s.talk != nil {
+			dial = s.talk.MeetingDialIn(ctx, old)
+		}
+		*e = pim.WithoutMeetingLink(*e, s.cfg.Origin()+MeetPagePrefix+old, dial)
 	default:
 		e.TalkMeeting = old
 	}
@@ -247,6 +313,8 @@ func (s *Server) unmakeMeeting(ctx context.Context, owner int64, made string, sa
 	if made == "" || saved == nil {
 		return
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
 	if err := s.talk.EndMeetingOf(ctx, owner, made); err != nil {
 		s.log.WarnContext(ctx, "talk: meeting of an event not saved left open", "err", err)
 	}

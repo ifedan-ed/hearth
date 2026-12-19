@@ -269,7 +269,8 @@ func (s *Service) LeaveCall(ctx context.Context, p Person, room, call int64, hun
 	left, err := q.TalkCallLeft(ctx, store.TalkCallLeftParams{ID: call, UserID: p.ID, HungUp: hungUp})
 	if db.NotFound(err) {
 		// Ended meanwhile (the other hung up at the same moment).
-		left, err = q.TalkCallByID(ctx, store.TalkCallByIDParams{ID: call, RoomID: room})
+		current, err := q.TalkCallByID(ctx, store.TalkCallByIDParams{ID: call, RoomID: room})
+		return callOf(current), orNoCall(err)
 	}
 	if err != nil {
 		return Call{}, err
@@ -356,16 +357,12 @@ func (s *Service) SweepCalls(ctx context.Context) (int, error) {
 		if err != nil {
 			return n, err
 		}
-		var row store.TalkCall
-		if len(in) == 0 {
-			row, err = q.TalkCallEnded(ctx, r.ID)
-		} else if !sameSet(in, r.People) {
-			row, err = q.TalkCallPeople(ctx, store.TalkCallPeopleParams{ID: r.ID, People: in})
-		} else {
+		if len(in) != 0 && sameSet(in, r.People) {
 			continue
 		}
+		row, err := q.TalkCallPeople(ctx, store.TalkCallPeopleParams{ID: r.ID, People: in, Known: r.Revision})
 		if db.NotFound(err) {
-			continue // ended meanwhile
+			continue // ended or changed while we checked the rooms
 		}
 		if err != nil {
 			return n, err

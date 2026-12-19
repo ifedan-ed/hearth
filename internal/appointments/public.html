@@ -32,6 +32,7 @@
 <form method="post" class="stack card">
 {{if not .Moving}}<label>Name<input type="text" name="name" required maxlength="200" autocomplete="name" value="{{.Name}}"></label>
 <label>Email<input type="email" name="email" required maxlength="320" autocomplete="email" value="{{.Email}}"></label>
+{{if .Callback}}<label>Phone number<input type="tel" name="phone" required maxlength="40" autocomplete="tel" value="{{.Phone}}"></label>{{end}}
 {{range $i, $q := .Questions}}<label><span>{{$q.Label}}{{if not $q.Required}} <span class="muted">(optional)</span>{{end}}</span><textarea name="q{{$i}}" maxlength="5000"{{if $q.Required}} required{{end}}>{{index $.Answers $i}}</textarea></label>
 {{end}}{{end}}<input type="hidden" name="tz" value="{{.Zone}}">
 <div class="actions"><button type="submit" class="primary">{{if .Moving}}Move here{{else}}Book{{end}}</button><a class="button" href="{{.Back}}">Back</a></div>
@@ -39,10 +40,10 @@
 {{template "foot" .}}{{end}}
 
 {{define "booking"}}{{template "head" .}}
-{{if .Done}}<div class="msg ok" role="status">{{.Done}}</div>{{end}}
+{{if .Done}}<div class="msg{{if not .Cancelled}} ok{{end}}" role="status">{{.Done}}</div>{{end}}
 {{template "facts" .}}
-<div class="card"><dl><dt>When</dt><dd>{{.When}}</dd>{{if .Location}}<dt>Where</dt><dd>{{.Location}}</dd>{{end}}{{if .Link}}<dt>Join</dt><dd><a href="{{.Link}}" rel="noopener noreferrer">{{.Link}}</a></dd>{{end}}<dt>Name</dt><dd>{{.Name}}</dd><dt>Email</dt><dd>{{.Email}}</dd></dl></div>
-{{if .Cancelled}}<div class="msg">Cancelled</div>{{if .Again}}<p><a class="button primary" href="{{.Again}}">Book another time</a></p>{{end}}
+<div class="card"><dl><dt>When</dt><dd>{{.When}}</dd>{{if .Location}}<dt>Where</dt><dd>{{.Location}}</dd>{{end}}{{if .Link}}<dt>Video</dt><dd class="join"><a class="button primary" href="{{.Link}}" rel="noopener noreferrer">Join meeting</a>{{if .LinkHost}}<span class="muted">{{.LinkHost}}</span>{{end}}</dd>{{end}}<dt>Name</dt><dd>{{.Name}}</dd><dt>Email</dt><dd>{{.Email}}</dd></dl></div>
+{{if .Cancelled}}{{if .Again}}<p><a class="button primary" href="{{.Again}}">Book another time</a></p>{{end}}
 {{else if .Confirm}}<form method="post" action="{{.CancelURL}}" class="card actions"><button type="submit" class="danger">Cancel booking</button><a class="button" href="{{.Self}}">Keep it</a></form>
 {{else}}<div class="actions"><a class="button primary" href="{{.ICS}}" download="booking.ics">Add to calendar</a>{{if .Move}}<a class="button" href="{{.Move}}">Change time</a>{{end}}<a class="button danger" href="{{.AskCancel}}">Cancel</a></div>{{end}}
 {{template "foot" .}}{{end}}

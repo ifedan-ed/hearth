@@ -9,7 +9,6 @@ import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { Button, ErrorText, Field, IconButton, Loading, Page, Switch, toast } from '../../ui/ui'
-import { currentBoot } from '../../lib/boot'
 import { allZones } from '../calendar/tz'
 import { aapi, dayName, minutesText, newRules, weekOrder, type Collection, type PageInput, type Rules, type Span } from './aapi'
 
@@ -20,10 +19,14 @@ const steps = [5, 10, 15, 20, 30, 45, 60, 90, 120]
 const reminders = [0, 15, 30, 60, 120, 1440, 2880]
 
 export function PageEditor({ id, zone }: { id: number; zone: string }) {
-  const talkOn = !!currentBoot()?.apps.some((a) => a.id === 'talk')
+  const [choice, setChoice] = useState<string>()
   const { data, error } = useData(async () => {
-    const [pages, calendars] = await Promise.all([aapi.pages(), aapi.calendars()])
-    return { page: pages.find((p) => p.id === id) ?? null, calendars }
+    const [result, calendars] = await Promise.all([aapi.pages(), aapi.calendars()])
+    return {
+      page: result.pages?.find((p) => p.id === id) ?? null, calendars,
+      talkOn: 'talkMeetings' in result && result.talkMeetings === true,
+      plugOn: 'plugNmeet' in result && result.plugNmeet === true,
+    }
   }, [id])
   const [form, setForm] = useState<PageInput | null>(null)
   const [saveError, setSaveError] = useState<unknown>(null)
@@ -43,17 +46,25 @@ export function PageEditor({ id, zone }: { id: number; zone: string }) {
   if (error) return <Page title="Booking page"><ErrorText error={error} /></Page>
   if (!data || !form) return <Page title="Booking page"><Loading /></Page>
   if (id && !data.page) return <Page title="Booking page"><ErrorText error={new Error('Not found')} /></Page>
+  const { talkOn, plugOn } = data
   const rules = form.rules
+  const plug = 'plugNmeet' in rules && rules.plugNmeet === true
+  const mode = choice ?? (rules.callback ? 'phone' : plug ? 'plugnmeet' : rules.talkMeeting ? 'talk' : rules.link ? 'link' : 'place')
+  const unavailable = form.active && ((mode === 'talk' && !talkOn) || (mode === 'plugnmeet' && !plugOn))
   const set = (p: Partial<PageInput>) => setForm({ ...form, ...p })
   const setRules = (p: Partial<Rules>) => setForm({ ...form, rules: { ...rules, ...p } })
   const writable = data.calendars.filter((c) => c.writable && c.owned)
   const save = async (e: FormEvent) => {
     e.preventDefault()
+    if (unavailable) return
     setBusy(true)
     setSaveError(null)
     try {
-      if (id) await aapi.updatePage(id, form)
-      else await aapi.createPage(form)
+      // Keep typed values while switching, but save only the chosen mode.
+      const input = { ...form, rules: { ...rules, callback: mode === 'phone', talkMeeting: mode === 'talk', plugNmeet: mode === 'plugnmeet',
+        location: mode === 'phone' ? '' : rules.location, link: mode === 'link' ? rules.link : '' } }
+      if (id) await aapi.updatePage(id, input)
+      else await aapi.createPage(input)
       toast('Saved')
       navigate('/appointments')
     } catch (err) {
@@ -89,19 +100,24 @@ export function PageEditor({ id, zone }: { id: number; zone: string }) {
               ))}
             </div>
           </div>
-          {/* Each booking its own Talk meeting, its link in the event and
-              the booker's mail (internal/appointments book.go), or a
-              video link to another service: one or the other. With both,
-              the meeting's link went out and the typed one was silently
-              dropped, so the Video link field shows only while the
-              meeting is off, and turning the meeting on clears it. */}
-          {talkOn && (
-            <label className="check-row"><Switch checked={!!rules.talkMeeting} onChange={(v) => setRules(v ? { talkMeeting: true, link: '' } : { talkMeeting: false })} label="Talk meeting for each booking" /> Talk meeting for each booking</label>
-          )}
+          <div className="field">
+            <label>Appointment type
+              <select value={mode} onChange={(e) => setChoice(e.target.value)}>
+                <option value="place">In person or no meeting link</option>
+                <option value="phone">Phone call — I’ll call the customer</option>
+                {talkOn && <option value="talk">Hearth Talk</option>}
+                {!talkOn && mode === 'talk' && <option disabled value="talk">Hearth Talk (unavailable)</option>}
+                {plugOn && <option value="plugnmeet">plugNmeet</option>}
+                {!plugOn && mode === 'plugnmeet' && <option disabled value="plugnmeet">Meeting service unavailable</option>}
+                <option value="link">Custom video link</option>
+              </select>
+            </label>
+            {unavailable && <p className="muted" role="status">Choose another appointment type or turn off bookings to save this page.</p>}
+          </div>
           <div className="field-pair">
-            <Field label="Location" value={rules.location} onChange={(e) => setRules({ location: e.target.value })} maxLength={2000} />
-            {!(talkOn && rules.talkMeeting) && (
-              <Field label="Video link" type="url" value={rules.link} onChange={(e) => setRules({ link: e.target.value })} maxLength={2000} placeholder="https://" />
+            {mode !== 'phone' && <Field label="Location" value={rules.location} onChange={(e) => setRules({ location: e.target.value })} maxLength={2000} />}
+            {mode === 'link' && (
+              <Field label="Video link" type="url" required value={rules.link} onChange={(e) => setRules({ link: e.target.value })} maxLength={2000} placeholder="https://" />
             )}
           </div>
           <div className="field">
@@ -195,7 +211,7 @@ export function PageEditor({ id, zone }: { id: number; zone: string }) {
         {saveError ? <ErrorText error={saveError} /> : null}
         <div className="actions appt-save">
           <Button type="button" onClick={() => navigate('/appointments')}>Cancel</Button>
-          <Button kind="primary" type="submit" busy={busy}>Save</Button>
+          <Button kind="primary" type="submit" busy={busy} disabled={unavailable}>Save</Button>
         </div>
       </form>
     </Page>

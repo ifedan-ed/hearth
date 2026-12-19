@@ -11,9 +11,10 @@ import { api, ApiError } from '../../api/client'
 import { useFileDrop } from '../../lib/filedrop'
 import { DropOverlay } from '../../ui/dropzone'
 import { captureDrop } from '../files/dropcapture'
+import { DocumentView, isOffice, isPDF } from '../files/DocumentView'
 import { fromDrop, fromInput, type Picked, type Source } from '../files/uploads'
 import { useData } from '../../lib/data'
-import { navigate } from '../../lib/router'
+import { navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon, type IconName } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
@@ -23,7 +24,7 @@ import { iconOf, kindOf, size } from '../files/paths'
 import { ColumnDialog, formatValue, groupItems, ValueView, ValuesForm, ViewDialog, type Names } from '../tables/columns'
 import { AlertButton } from './alerts'
 import { SpacePermissionsDialog } from './perms'
-import { can, docURL, libraryBuiltIns, libraryHref, previewURL, uploadDoc, type Approval, type Column, type Doc, type Folder, type Library, type SpaceView } from './sapi'
+import { can, docURL, libraryBuiltIns, libraryHref, previewURL, reviewETag, uploadDoc, type Approval, type Column, type Doc, type Folder, type Library, type SpaceView } from './sapi'
 import { SpacePage, type SpaceCtx } from './SpacesScreen'
 import './library.css'
 import '../../ui/shared.css'
@@ -33,13 +34,74 @@ const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle
 // joinPath puts a name in a folder ("/" + "a.txt" -> "/a.txt").
 const joinPath = (dir: string, name: string) => (dir === '/' ? '' : dir) + '/' + name
 
-export default function LibraryScreen({ ctx, libraryId, path, file }: { ctx: SpaceCtx; libraryId: number; path: string; file?: string }) {
-  const { space } = ctx
+type LibraryRoute = { ctx: SpaceCtx; libraryId: number; path: string; file?: string }
+
+// Keep the chosen view across folders. A folder's rows and open document
+// belong to that folder alone, including while its successor is loading.
+export default function LibraryScreen(props: LibraryRoute) {
   const [viewId, setViewId] = useState(0)
+  return <LibraryFolder key={props.path} {...props} viewId={viewId} setViewId={setViewId} />
+}
+
+// Consume a deep link before the viewer takes a phone's history entry.
+// Refreshing the folder after closing must not reopen the previous file.
+function clearFileLink() {
+  const q = new URLSearchParams(location.search)
+  if (!q.has('file')) return
+  q.delete('file')
+  q.delete('expectedFileId')
+  q.delete('expectedEtag')
+  const search = q.toString()
+  navigate(location.pathname + (search ? '?' + search : '') + location.hash, true, false, true)
+}
+
+function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: LibraryRoute & {
+  viewId: number; setViewId: (id: number) => void
+}) {
+  const { space } = ctx
+  const search = useSearch()
   const folder = useData(() => api<Folder>('GET', `/spaces/${space.id}/libraries/${libraryId}?path=${encodeURIComponent(path)}${viewId ? `&view=${viewId}` : ''}`), [libraryId, path, viewId])
-  const [open, setOpen] = useState<string | undefined>(file)
+  const f = folder.data
+  const [open, setOpen] = useState<{ doc: Doc; folder: Folder; details?: boolean }>()
   const [dialog, setDialog] = useState<'' | 'folder' | 'column' | 'view' | 'newview' | 'settings' | 'perms'>('')
-  useEffect(() => setOpen(file), [file, path])
+  // A link can point outside the current view's filter. Resolve it through
+  // the library grant, then keep the id and review revision through each
+  // listing refresh. Details must refer to the bytes the reviewer saw.
+  useEffect(() => {
+    if (!f || folder.error || (!file && (!open || open.folder === f))) return
+    const name = file || open?.doc.name
+    if (!name) return
+    const wanted = joinPath(f.path, name)
+    const link = file ? new URLSearchParams(search) : undefined
+    const expected = link ? link.get('expectedFileId') : String(open?.doc.id)
+    const tag = link ? link.get('expectedEtag') : open && reviewETag(open.doc)
+    const address = location.href
+    let active = true
+    const show = (doc?: Doc) => {
+      if (!active || location.href !== address) return
+      if (file) clearFileLink()
+      if (!doc || doc.isDir || doc.path !== wanted || (expected !== null && String(doc.id) !== expected)) {
+        setOpen(undefined)
+        toast('Document unavailable')
+        return
+      }
+      if (tag !== null && reviewETag(doc) !== tag) {
+        setOpen(undefined)
+        toast('The document changed. Open it again to review the new version.')
+        return
+      }
+      setOpen({ doc, folder: f, details: !file && open?.details })
+    }
+    const listed = f.items.find((d) => d.name === name)
+    if (listed || name.includes('/') || name === '.' || name === '..') show(listed)
+    else {
+      const q = new URLSearchParams({ path: wanted })
+      if (expected !== null) q.set('expectedFileId', expected)
+      if (tag) q.set('expectedEtag', tag)
+      api<Doc>('GET', `/spaces/${space.id}/libraries/${libraryId}/doc?${q}`).then(show, () => show())
+    }
+    return () => { active = false }
+  }, [file, search, libraryId, space.id, f, folder.error, open])
   useUsable(folder.data !== null || !!folder.error)
   // Files and folders dropped anywhere on the library go into the folder
   // shown, through the Uploader (which binds its send here).
@@ -47,16 +109,23 @@ export default function LibraryScreen({ ctx, libraryId, path, file }: { ctx: Spa
   const zone = useFileDrop((dt) => sendDropped.current?.(fromDrop(captureDrop(dt))), !!folder.data && can(folder.data.library.level, 'edit'))
 
   if (folder.error) return <SpacePage title="Library"><Empty icon="library" text="This library or folder cannot be opened" /></SpacePage>
-  const f = folder.data
   if (!f) return <Loading />
   const lib = f.library
   const view = f.views.find((v) => v.id === f.viewId)
   const names: Names = { people: f.people, lookups: f.lookups }
   const edit = can(lib.level, 'edit')
   const full = can(lib.level, 'full')
-  const openDoc = f.items.find((d) => d.name === open && !d.isDir)
+  const openDoc = !file && open && (open.folder === f ? open.doc : f.items.find((d) =>
+    d.id === open.doc.id && d.path === open.doc.path && !d.isDir && reviewETag(d) === reviewETag(open.doc)))
+  const pdf = openDoc && isPDF(openDoc.name, openDoc.mime)
+  const text = openDoc && !pdf && /\.txt$/i.test(openDoc.name)
   const reload = () => void folder.reload()
   const go = (p: string) => navigate(libraryHref(space.slug, libraryId, p))
+  const choose = (doc: Doc) => {
+    if (doc.isDir) return go(doc.path)
+    clearFileLink()
+    setOpen({ doc, folder: f })
+  }
 
   return (
     <SpacePage wide title={lib.title} actions={
@@ -68,8 +137,8 @@ export default function LibraryScreen({ ctx, libraryId, path, file }: { ctx: Spa
     }>
       <div className="lib-drop" {...zone.area}>
       {zone.over !== null && <DropOverlay text={`Upload to ${f.path === '/' ? lib.title : lib.title + ' › ' + f.path.split('/').filter(Boolean).join(' › ')}`} />}
-      <DocTable docs={f.items} columns={f.columns} view={view} names={names} openName={open} space={space.id} lib={libraryId} edit={edit} onChanged={reload}
-        onOpen={(d) => d.isDir ? go(d.path) : setOpen(d.name)} head={(enter) => <>
+      <DocTable docs={f.items} columns={f.columns} view={view} names={names} openName={openDoc ? openDoc.name : undefined} space={space.id} lib={libraryId} edit={edit} onChanged={reload}
+        onOpen={choose} head={(enter) => <>
       <div className="lib-tools" role="toolbar" aria-label="Library actions">
         {edit && <Uploader space={space.id} lib={libraryId} folder={f.path} onDone={reload} bind={(fn) => { sendDropped.current = fn }} />}
         {edit && <Button icon="folderPlus" onClick={() => setDialog('folder')}>New folder</Button>}
@@ -87,7 +156,11 @@ export default function LibraryScreen({ ctx, libraryId, path, file }: { ctx: Spa
       {lib.hold && <p className="lib-note"><Icon name="hold" size={16} />On hold</p>}
       </>} />
       </div>
-      {openDoc && (
+      {openDoc && !open?.details && (pdf || text || isOffice(openDoc.name)) ? (
+        <DocumentView name={openDoc.name} url={docURL(space.id, lib.id, openDoc) + (pdf || text ? '' : '&asPdf=1')}
+          textBytes={text ? openDoc.size : undefined}
+          download={docURL(space.id, lib.id, openDoc, true)} onClose={() => setOpen(undefined)} onDetails={() => setOpen({ doc: openDoc, folder: f, details: true })} />
+      ) : openDoc && (
         <DocSidebar key={openDoc.id} ctx={ctx} lib={lib} doc={openDoc} columns={f.columns} names={names} folder={f.path}
           onClose={() => setOpen(undefined)} onChanged={reload} onGone={() => { setOpen(undefined); reload() }} />
       )}
@@ -167,7 +240,7 @@ function DocTable({ docs, columns, view, names, openName, onOpen, head, space, l
   const foot = useBarAtFoot()
   const chosen = order.filter((d) => sel.keys.has(d.id))
   const actions: BarAction[] = [
-    { label: 'Download', icon: 'download', hidden: chosen.length !== 1 || chosen[0].isDir, run: () => { location.href = docURL(space, lib, chosen[0].path, true) } },
+    { label: 'Download', icon: 'download', hidden: chosen.length !== 1 || chosen[0].isDir, run: () => { location.href = docURL(space, lib, chosen[0], true) } },
     { label: 'Delete', icon: 'trash', danger: true, hidden: !edit, run: async () => {
       if (!(await ask(`Delete ${chosen.length === 1 ? chosen[0].name : `${chosen.length} items`}?`, 'Delete'))) return
       let failed = 0
@@ -357,6 +430,9 @@ function DocSidebar({ ctx, lib, doc, columns, names, folder, onClose, onChanged,
     onChanged()
   })
   const post = (what: string, body: Record<string, unknown> = {}) => api('POST', `${base}/${what}`, { path: doc.path, ...body })
+  const review = (on: boolean) => post('approve', {
+    on, expectedFileId: doc.id, expectedEtag: reviewETag(doc),
+  })
   const del = () => act.run(async () => {
     if (!(await ask(`Delete ${doc.name}?`, 'Delete'))) return
     await api('DELETE', `${base}/content?path=${encodeURIComponent(doc.path)}`)
@@ -372,7 +448,7 @@ function DocSidebar({ ctx, lib, doc, columns, names, folder, onClose, onChanged,
       tabs={tabs} tab={tab} onTab={setTab}>
       {tab === 'details' && (
         <div className="stack lib-details">
-          {kindOf(doc.mime) === 'image' && <img className="lib-preview" src={previewURL(space, lib.id, doc.path, 512)} alt="" />}
+          {kindOf(doc.mime) === 'image' && <img className="lib-preview" src={previewURL(space, lib.id, doc, 512)} alt="" />}
           {doc.hold && <p className="lib-note"><Icon name="hold" size={16} />On hold</p>}
           {doc.approval === 'pending' && <p className="lib-note"><Icon name="approve" size={16} />Waiting for approval</p>}
           {doc.approval === 'rejected' && <p className="lib-note"><Icon name="approve" size={16} />Rejected</p>}
@@ -380,7 +456,7 @@ function DocSidebar({ ctx, lib, doc, columns, names, folder, onClose, onChanged,
           {doc.checkinComment && !doc.checkedOutBy && <p className="lib-note">Check-in comment: {doc.checkinComment}</p>}
           {doc.approvalComment && <p className="lib-note">Approval comment: {doc.approvalComment}</p>}
           <div className="lib-actions">
-            <a className="btn btn-secondary" href={docURL(space, lib.id, doc.path, true)} download><Icon name="download" size={18} /><span>Download</span></a>
+            <a className="btn btn-secondary" href={docURL(space, lib.id, doc, true)} download><Icon name="download" size={18} /><span>Download</span></a>
             {edit && !doc.checkedOutBy && <Button icon="checkOut" onClick={() => act.run(() => post('checkout'), 'Checked out')}>Check out</Button>}
             {edit && doc.checkedOutBy && (mine || full) ? <Button icon="checkIn" onClick={() => setDialog('checkin')}>Check in</Button> : null}
             {edit && doc.checkedOutBy && (mine || full) ? <Button icon="discard" onClick={() => act.run(async () => {
@@ -388,8 +464,8 @@ function DocSidebar({ ctx, lib, doc, columns, names, folder, onClose, onChanged,
             }, 'Check-out discarded')}>Discard check-out</Button> : null}
             {full && lib.contentApproval && (doc.approval === 'pending' || doc.approval === 'rejected') && (
               <>
-                <Button icon="approve" onClick={() => act.run(() => post('approve', { on: true }), 'Approved')}>Approve</Button>
-                {doc.approval === 'pending' && <Button icon="x" onClick={() => act.run(() => post('approve', { on: false }), 'Rejected')}>Reject</Button>}
+                <Button icon="approve" onClick={() => act.run(() => review(true), 'Approved')}>Approve</Button>
+                {doc.approval === 'pending' && <Button icon="x" onClick={() => act.run(() => review(false), 'Rejected')}>Reject</Button>}
               </>
             )}
             {full && <Button icon="hold" onClick={() => act.run(() => post('hold', { on: !doc.hold }), doc.hold ? 'Hold released' : 'On hold')}>{doc.hold ? 'Release hold' : 'Hold'}</Button>}
@@ -497,7 +573,7 @@ const statusName: Record<string, string> = { pending: 'Waiting', approved: 'Appr
 
 // Approvals lists the file's approvals and sign-offs, and asks for one.
 function Approvals({ space, doc, onAsk, edit }: { space: number; doc: Doc; onAsk: () => void; edit: boolean }) {
-  const { data, error } = useData(() => api<{ approvals: Approval[] }>('GET', `/spaces/${space}/approvals?target=file&object=${doc.id}`), [doc.id, doc.approval])
+  const { data, error } = useData(() => api<{ approvals: Approval[] }>('GET', `/spaces/${space}/approvals?target=file&object=${doc.id}`), [space, doc])
   return (
     <div className="stack">
       {edit && <div><Button icon="send" onClick={onAsk}>Request sign-off</Button></div>}
@@ -539,6 +615,7 @@ function SignOffDialog({ space, lib, doc, onClose, onDone }: { space: number; li
   }, [q])
   const send = useAction(async () => {
     await api('POST', `/spaces/${space}/signoffs`, { target: 'file', path: doc.path, containerId: lib, approvers: picked.map((p) => p.id), mode,
+      expectedFileId: doc.id, expectedEtag: reviewETag(doc),
       dueAt: due ? new Date(due).toISOString() : undefined, message })
     toast('Sign-off requested')
     onDone()

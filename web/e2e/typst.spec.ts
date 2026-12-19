@@ -172,6 +172,11 @@ test('templates, editing, errors, saving and export', async ({ page, baseURL }, 
   await expect(v.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
   expect((await a.versions('/Work/Report.typ')).length).toBeGreaterThanOrEqual(1)
 
+  // A live edit has advanced the version since the original preview.
+  const [source] = await Promise.all([page.waitForEvent('download'), v.getByRole('button', { name: 'Download', exact: true }).click()])
+  expect(new URL(source.url()).searchParams.get('expectedFileId')).toMatch(/^[1-9]\d*$/)
+  expect(readFileSync((await source.path())!, 'utf8')).toContain('A new first line\n// A report')
+
   // Export: saved beside it, then downloaded.
   await v.getByRole('button', { name: 'Export' }).click()
   await page.getByRole('menuitem', { name: 'Save PDF beside it' }).click()

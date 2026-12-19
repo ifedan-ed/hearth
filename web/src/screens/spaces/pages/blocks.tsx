@@ -168,7 +168,7 @@ function LibraryBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
       <ul className="blk-rows">
         {data.items.map((d) => {
           const dir = d.path.slice(0, d.path.lastIndexOf('/')) || '/'
-          const href = d.isDir ? libraryHref(slug, data.library.id, d.path) : `${libraryHref(slug, data.library.id, dir)}${dir === '/' ? '?' : '&'}file=${encodeURIComponent(d.name)}`
+          const href = d.isDir ? libraryHref(slug, data.library.id, d.path) : `${libraryHref(slug, data.library.id, dir)}${dir === '/' ? '?' : '&'}file=${encodeURIComponent(d.name)}&expectedFileId=${d.id}`
           return (
             <li key={d.id}>
               <Link href={href}><Icon name={d.isDir ? 'folder' : 'file'} size={18} /><span className="blk-row-name">{d.name}</span></Link>

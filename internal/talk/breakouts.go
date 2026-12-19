@@ -539,7 +539,11 @@ func (s *Service) peopleNow(ctx context.Context, q *store.Queries, call int64) (
 	if err != nil {
 		return nil, err
 	}
-	var out []int64
+	return s.peopleInRooms(ctx, call, rooms)
+}
+
+func (s *Service) peopleInRooms(ctx context.Context, call int64, rooms int) ([]int64, error) {
+	out := []int64{}
 	for n := 0; n <= rooms; n++ {
 		in, err := s.d.LiveKit.participantsIn(ctx, breakoutRoom(call, n))
 		if err != nil {
@@ -579,8 +583,15 @@ func (s *Service) breakoutHook(ctx context.Context, q *store.Queries, call int64
 	if h.Event == "participant_joined" {
 		row, err = q.TalkCallJoined(ctx, store.TalkCallJoinedParams{ID: call, UserID: uid})
 	} else {
+		known, readErr := q.TalkCallSnapshot(ctx, call)
+		if db.NotFound(readErr) {
+			return true, nil
+		}
+		if readErr != nil {
+			return true, readErr
+		}
 		var in []int64
-		if in, err = s.peopleNow(ctx, q, call); err != nil {
+		if in, err = s.peopleInRooms(ctx, call, rooms); err != nil {
 			return true, err
 		}
 		if slices.Contains(in, uid) || len(in) == 0 {
@@ -588,7 +599,7 @@ func (s *Service) breakoutHook(ctx context.Context, q *store.Queries, call int64
 			// nobody else left: the sweep decides.
 			return true, nil
 		}
-		row, err = q.TalkCallPeople(ctx, store.TalkCallPeopleParams{ID: call, People: in})
+		row, err = q.TalkCallPeople(ctx, store.TalkCallPeopleParams{ID: call, People: in, Known: known})
 	}
 	if db.NotFound(err) {
 		return true, nil

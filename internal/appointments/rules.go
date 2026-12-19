@@ -7,6 +7,7 @@ package appointments
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,6 +33,9 @@ type Rules struct {
 	// in the event and the booker's mail (book.go). Absent in pages made
 	// before it: off.
 	TalkMeeting bool `json:"talkMeeting,omitempty"`
+	PlugNmeet   bool `json:"plugNmeet,omitempty"`
+	// Callback: the owner calls the number supplied by the booker.
+	Callback bool `json:"callback,omitempty"`
 	// Questions asked when booking, after name and email.
 	Questions []Question `json:"questions" maxItems:"10"`
 	// BusyCalendars are the calendars whose events make the owner busy.
@@ -95,6 +99,12 @@ func invalid(field, msg string) error { return fault.Invalid("rules_"+field, msg
 
 // Check refuses rules the slot maths cannot use, naming the field.
 func (r *Rules) Check() error {
+	if r.TalkMeeting && r.PlugNmeet || (r.TalkMeeting || r.PlugNmeet) && r.Link != "" {
+		return invalid("link", "Choose one meeting service or a custom video link")
+	}
+	if r.Callback && (r.TalkMeeting || r.PlugNmeet || r.Link != "" || r.Location != "") {
+		return invalid("callback", "A phone call cannot also have a meeting link or location")
+	}
 	if pim.LoadZone(r.Zone) == nil {
 		return invalid("zone", "Unknown time zone")
 	}
@@ -138,8 +148,12 @@ func (r *Rules) Check() error {
 		r.MinNotice < 0 || r.MinNotice > 86400 || r.MaxPerDay < 0 || r.MaxPerDay > 100 || r.Reminder < 0 || r.Reminder > 10080 {
 		return invalid("limits", "A buffer, notice, limit or reminder is out of range")
 	}
-	if r.Link != "" && !strings.HasPrefix(r.Link, "https://") && !strings.HasPrefix(r.Link, "http://") {
-		return invalid("link", "The meeting link starts with https://")
+	if r.Link != "" {
+		u, err := url.Parse(r.Link)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil ||
+			strings.ContainsAny(r.Link, " \t\n\r") {
+			return invalid("link", "Enter a complete https:// or http:// meeting link")
+		}
 	}
 	if r.Questions == nil {
 		r.Questions = []Question{}

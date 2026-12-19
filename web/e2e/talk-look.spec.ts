@@ -5,6 +5,7 @@
 import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test'
 import { isPhone, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
 import { makePng } from './png'
+import { makePdf } from './pdfgen'
 
 const PNG = makePng()
 
@@ -99,9 +100,16 @@ test('talk: every screen, light and dark', async ({ browser, baseURL }, info) =>
   if (await upload.waitFor({ timeout: 5_000 }).then(() => true, () => false)) {
     const chooser = ada.page.waitForEvent('filechooser')
     await upload.click()
-    await (await chooser).setFiles([{ name: 'draft.png', mimeType: 'image/png', buffer: PNG }, { name: 'Notes.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n') }])
+    const pdf = makePdf(['First', 'Second'].map((text) => ({ w: 360, h: 420, lines: [text] })))
+    await (await chooser).setFiles([{ name: 'draft.png', mimeType: 'image/png', buffer: PNG }, { name: 'Notes.pdf', mimeType: 'application/pdf', buffer: pdf }])
     await expect(ada.page.locator('.talk-msg').filter({ hasText: 'Notes.pdf' })).not.toHaveClass(/pending/)
     await expect(ada.page.locator('.talk-msg.pending')).toHaveCount(0)
+    await cleo.page.getByRole('button', { name: 'Open Notes.pdf' }).click()
+    const reader = cleo.page.getByRole('dialog', { name: 'Notes.pdf' })
+    await expect(reader.locator('canvas[data-page="2"]')).toBeAttached()
+    await expect(reader.getByRole('link', { name: 'Download' })).toHaveAttribute('href', /^blob:/)
+    await cleo.page.keyboard.press('Escape')
+    await expect(reader).toBeHidden()
   } else await ada.page.locator('.menu-scrim').click({ position: { x: 4, y: 4 } })
   await say(ada.page, info, 'Thanks both. Let us decide on Thursday.')
 

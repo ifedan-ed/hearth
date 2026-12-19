@@ -181,20 +181,20 @@ themselves: they accept when they are free and decline a clash.
 
 ## Adding a Talk meeting to an event
 
-A Talk meeting gives an event its own video call, with a link that goes
-out with the invitations.
+You can give an event its own video meeting. The event editor shows
+the services available to you.
 
-1. In the event editor, turn on Add Talk meeting.
+1. In the event editor, select Add Talk meeting or Add plugNmeet meeting.
+   For plugNmeet, choose Does not repeat.
 2. Select Save.
 
-The link is added to the event's Location and Description, so everyone
-invited gets it, with or without a Hearth account. Open the event again
-and select Join to go to the meeting. See
+Everyone invited gets the Hearth link, including people without a
+Hearth account. Open the event again and select Join. See
 [Joining a meeting](talk.md#joining-a-meeting).
 
-The meeting follows the event. When you move the event, the meeting
-moves too. When you cancel or delete the event, or turn off Add Talk
-meeting and save, the meeting ends.
+Leave Keep meeting link selected when you change the date or time.
+The meeting moves with the event. To end the meeting, clear Keep
+meeting link and save, or cancel the event.
 
 > Note: A meeting's link works from the moment you save until an hour
 > after the event ends. You can choose another time on the meeting's
@@ -227,10 +227,12 @@ or Microsoft Bookings.
 1. In Appointments, under Booking pages, select New page.
 2. Give it a Name. The Address is made from the name; change it if you
    like.
-3. Choose the Lengths people may book and a Location. For online
-   meetings, Talk meeting for each booking is on when your organisation
-   has Talk. To use another meeting service instead, turn it off and
-   give the Video link.
+3. Choose the Lengths people may book and the Appointment type.
+   The default adds no meeting link. Give a Location for an in-person
+   visit. For a Phone call, the person booking gives a phone number;
+   select it under Bookings to call them. For an online meeting choose
+   Hearth Talk or plugNmeet if available. Choose Custom video link to
+   use your own URL.
 4. Under Calendars, choose which calendars count as busy (Busy from) and
    where new bookings go (Bookings go to).
 5. Set your Weekly hours, and under Dates any days with other hours.
@@ -244,10 +246,16 @@ The page shows times in the visitor's own time zone. Visitors get a
 confirmation email with the event attached and links to change the time
 or cancel, and a reminder before the meeting.
 
-With Talk meeting for each booking turned on, every booking gets its own
-meeting. Its link is in the event in your calendar, in the confirmation
-email and on the booking's page. When the booking moves, the meeting
-moves with it; when the booking is cancelled, the meeting ends.
+New bookings save the location and video link when they are made. You
+can then change the page for future guests without changing those bookings.
+
+With Hearth Talk or plugNmeet, each booking gets its own meeting.
+The Hearth link appears in your calendar event and in the confirmation
+email. On the booking's page, select Join meeting. The address beside
+the button shows where it will open. If Hearth cannot create the meeting,
+the visitor can try again and the time stays available. When the
+booking moves, the meeting moves with it. Cancelling the booking ends
+the meeting.
 
 ### Managing bookings
 
