@@ -95,7 +95,9 @@ function Pages() {
   )
 }
 
-// Bookings lists what is booked from now on, by day, in the person's zone.
+// Bookings lists what is booked from now on, by day, in the person's zone,
+// each with where it happens: the place, or Join and the meeting's link
+// as the booker was sent it.
 function Bookings({ zone, fallback }: DisplayZone) {
   const { data, error, reload } = useData(() => aapi.bookings())
   useUsable((!!data && (!data.length || !!zone)) || !!error)
@@ -134,6 +136,13 @@ function Bookings({ zone, fallback }: DisplayZone) {
                 {target === b.id && <ErrorText error={cancel.error} />}
                 <p><b>{b.name}</b> · <a href={`mailto:${b.email}`}>{b.email}</a></p>
                 <p className="muted">{b.title}</p>
+                {b.location && <p className="appt-where"><Icon name="place" size={16} /><span>{b.location}</span></p>}
+                {b.joinUrl && (
+                  <div className="appt-join">
+                    <a className="btn btn-secondary" href={b.joinUrl} target="_blank" rel="noopener"><Icon name="video" size={18} /><span>Join</span></a>
+                    <Copy value={b.joinUrl} label="Meeting link" />
+                  </div>
+                )}
                 {b.answers.filter((a) => a.answer).map((a, i) => (
                   <p key={i} className="appt-answer"><span className="muted">{a.question}</span><br />
                     {a.callback ? <a href={`tel:${a.answer.replace(/[ ()\-\.]/g, '')}`}>{a.answer}</a> : a.answer}

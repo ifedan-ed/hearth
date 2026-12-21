@@ -44,6 +44,14 @@ type Booking struct {
 	Status     string `json:"status" enum:"booked,cancelled"`
 	CalendarID int64  `json:"calendarId"`
 	EventURI   string `json:"eventUri"`
+	// JoinURL is where the meeting is held, as the booker was sent it:
+	// the booking's own meeting (Talk, plugNmeet or a connected service,
+	// through Hearth's /meet page) or the page's own video link. Empty
+	// for a place or a phone call. Filled for the owner's list only.
+	JoinURL string `json:"joinUrl,omitempty"`
+	// Location is the place booked, kept with the booking when the page
+	// changes later. Filled for the owner's list only.
+	Location string `json:"location,omitempty"`
 }
 
 // Answer is a question asked and what the booker wrote.
@@ -813,7 +821,15 @@ func (s *Service) Bookings(ctx context.Context, u pim.User) ([]Booking, error) {
 	}
 	out := make([]Booking, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, bookingOf(r))
+		b := bookingOf(r)
+		b.JoinURL = s.meetingLink(r)
+		if b.JoinURL == "" && r.BookedLink != nil {
+			b.JoinURL = *r.BookedLink
+		}
+		if r.BookedLocation != nil {
+			b.Location = *r.BookedLocation
+		}
+		out = append(out, b)
 	}
 	return out, nil
 }

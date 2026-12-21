@@ -3,7 +3,7 @@ package files
 import (
 	"bytes"
 	"errors"
-	"strings"
+	"hearth/internal/etag"
 
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
@@ -120,7 +120,7 @@ func (c Cond) judge(e *store.FsEntry, ifMatchName, ifHashName string) error {
 		return failed(FailedIfNoneMatch, e)
 	}
 	if c.IfMatch != "" {
-		want := strings.Trim(c.IfMatch, `"`)
+		want := etag.Bare(c.IfMatch)
 		if e == nil || (want != "*" && want != e.Etag) {
 			return failed(ifMatchName, e)
 		}

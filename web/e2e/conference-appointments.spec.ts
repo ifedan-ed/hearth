@@ -159,7 +159,9 @@ async function exposed(control: Locator) {
 test('booking editor keeps the focused picker and selected account clear of Save', async ({ page, baseURL }, info) => {
   const { policy, select, services, writes } = await bookingPage(page, baseURL!, info)
   await select.selectOption({ label: 'Zoom' })
-  await page.setViewportSize(info.project.use.hasTouch ? { width: 320, height: 440 } : { width: 1200, height: 340 })
+  const size = info.project.use.hasTouch ? { width: 320, height: 440 } : { width: 1200, height: 340 }
+  await page.setViewportSize(size)
+  await page.waitForFunction((h) => innerHeight === h, size.height)
   const form = page.locator('form.appt-form')
   const tabInto = async (before: Locator, picker: Locator) => {
     await before.focus()
@@ -186,7 +188,11 @@ test('booking editor keeps the focused picker and selected account clear of Save
 test('booking editor shows a rejected save above the controls and allows a retry', async ({ page, baseURL }, info) => {
   const { policy, select, save, services, edit, writes } = await bookingPage(page, baseURL!, info)
   const touch = info.project.use.hasTouch
-  await page.setViewportSize(touch ? { width: 320, height: 440 } : { width: 1200, height: 460 })
+  const size = touch ? { width: 320, height: 440 } : { width: 1200, height: 460 }
+  await page.setViewportSize(size)
+  // WebKit can apply the new size after the next script runs: centring
+  // the picker for the old, taller window left it under Save (2026-12-21).
+  await page.waitForFunction((h) => innerHeight === h, size.height)
   const form = page.locator('form.appt-form')
   const press = async (control: Locator) => {
     await exposed(control)

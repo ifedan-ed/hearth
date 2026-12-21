@@ -16,6 +16,10 @@
 .appt-booking p { margin: 4px 0 0; overflow-wrap: anywhere; }
 .appt-time { font-weight: 600; font-variant-numeric: tabular-nums; }
 .appt-answer { white-space: pre-wrap; }
+.appt-where { display: flex; align-items: center; gap: 6px; }
+.appt-where .icon { flex: none; color: var(--muted); }
+.appt-join { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.appt-join .copy { flex: 1 1 16rem; min-width: 0; max-width: 100%; }
 /* A browser can leave the next Tab stop inside the window but
    behind the header or Save. Include the action row and its padding
    when revealing a field, including above a phone keyboard. */

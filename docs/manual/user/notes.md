@@ -43,6 +43,15 @@ writes for you goes there too, unless you name a notebook.
 Pages are saved as you type. Search pages, above the list, finds pages by
 their words.
 
+### A diary
+
+A diary is a notebook with one page a day. In New notebook, choose Diary
+above the name, then Create. In a diary, Today opens today's page, or
+makes it when there is none yet, titled with the date in full (for
+example, Monday, December 28, 2026). The day is the one in the time zone
+of your account in Settings, or of your browser when none is set. New
+days go to the top of the list. New page still makes an ordinary page.
+
 ## Writing on a page
 
 Type the title at the top, then the page. The toolbar has Undo and Redo;
@@ -206,6 +215,8 @@ _resources folder. This means:
 - versions, trash and sharing work as for any file;
 - a page changed outside Notes shows the change the next time you open
   it.
+- a notebook's colours, order and whether it is a diary are in its
+  _notebook.json file.
 
 > Note: Notes are not end-to-end encrypted, so search and the
 > [Copilot](copilot.md) can read them, with your permissions.

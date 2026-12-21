@@ -21,8 +21,8 @@ Self-hosters: full documentation at https://docs.hearthsuite.cloud
 - Calendar, contacts and tasks, with date polls and appointments people
   book themselves. Offer a phone call, an in-person visit or a meeting
   through Talk or a connected plugNmeet server.
-- Notes: notebooks with tables, checklists, ink and drawings, co-edited
-  live, imported from OneNote and Markdown.
+- Notes: notebooks and diaries with tables, checklists, ink and
+  drawings, co-edited live, imported from OneNote and Markdown.
 - Talk: encrypted or standard chats, threads, voice messages, calls
   with screen sharing, breakout rooms, a whiteboard and meetings.
 - Office: Word, Excel and PowerPoint files edited together in the

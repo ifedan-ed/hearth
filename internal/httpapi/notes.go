@@ -37,6 +37,14 @@ type nNameBody struct {
 	}
 }
 
+// nNotebookBody names a new notebook and says its kind.
+type nNotebookBody struct {
+	Body struct {
+		Name string `json:"name" minLength:"1" maxLength:"120"`
+		Kind string `json:"kind,omitempty" enum:"notebook,diary" doc:"diary: one page a day, titled with its date; notebook (the default): an ordinary notebook"`
+	}
+}
+
 type nNotebookOutput struct{ Body notes.Notebook }
 
 type nFolderStyleInput struct {
@@ -248,8 +256,12 @@ func (s *Server) registerNotes() {
 		})
 	register(s, reg(huma.Operation{OperationID: "notes-notebook-create", Method: http.MethodPost, Path: "/notes/notebooks",
 		Summary: "Make a notebook (with a first section)", DefaultStatus: 201}), Device,
-		func(ctx context.Context, in *nNameBody) (*nNotebookOutput, error) {
-			nb, err := s.notebook.CreateNotebook(ctx, fuser(principal(ctx)), in.Body.Name)
+		func(ctx context.Context, in *nNotebookBody) (*nNotebookOutput, error) {
+			kind := in.Body.Kind
+			if kind == "notebook" {
+				kind = ""
+			}
+			nb, err := s.notebook.CreateNotebookOf(ctx, fuser(principal(ctx)), in.Body.Name, kind)
 			return &nNotebookOutput{Body: nb}, err
 		})
 	register(s, reg(huma.Operation{OperationID: "notes-notebook-update", Method: http.MethodPatch, Path: "/notes/notebooks/{id}",

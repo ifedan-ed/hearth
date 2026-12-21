@@ -23,7 +23,7 @@ const P = '/notes'
 
 export const napi = {
   notebooks: () => api<{ notebooks: Notebook[] }>('GET', `${P}/notebooks`).then((r) => r.notebooks),
-  createNotebook: (name: string) => api<Notebook>('POST', `${P}/notebooks`, { name }),
+  createNotebook: (name: string, kind: 'notebook' | 'diary' = 'notebook') => api<Notebook>('POST', `${P}/notebooks`, { name, kind }),
   // The default folder (Notes in the notebook Notes), made when missing:
   // where a new page made outside a section goes.
   defaultFolder: () => api<Schemas['NoteDefault']>('POST', `${P}/default`),

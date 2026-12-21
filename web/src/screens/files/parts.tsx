@@ -113,8 +113,10 @@ export function FolderPicker({ open, copy, start, onPick, onClose }: {
 // without its extension when renaming a file.
 type NameProps = {
   open: boolean; title: string; action: string; initial: string; isFile?: boolean; onSave: (name: string) => Promise<void>; onClose: () => void
-  // children: more of the form under the name (New folder's switch).
+  // children: more of the form under the name (New folder's switch);
+  // lead: a choice above it (Notes' kind of notebook).
   children?: ReactNode
+  lead?: ReactNode
 }
 
 export function NameDialog({ open, title, ...props }: NameProps) {
@@ -127,7 +129,7 @@ export function NameDialog({ open, title, ...props }: NameProps) {
   )
 }
 
-function NameForm({ action, initial, isFile, onSave, onClose, children }: Omit<NameProps, 'open' | 'title'>) {
+function NameForm({ action, initial, isFile, onSave, onClose, children, lead }: Omit<NameProps, 'open' | 'title'>) {
   const [name, setName] = useState(initial)
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
@@ -146,6 +148,7 @@ function NameForm({ action, initial, isFile, onSave, onClose, children }: Omit<N
   }
   return (
     <form className="stack" onSubmit={submit}>
+      {lead}
       <Field ref={isFile ? selectFileName : selectFolderName} label="Name" required maxLength={250} value={name} onChange={(e) => setName(e.target.value)}
         error={name && !validName(name) ? 'Not a valid name' : undefined} />
       {children}

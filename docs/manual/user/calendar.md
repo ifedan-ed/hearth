@@ -335,6 +335,9 @@ When two clock times could look the same, the email shows the UTC
 offsets. For example, an hour in Berlin can start at 02:30 UTC+02:00
 and end at 02:30 UTC+01:00.
 
+Under Bookings, each appointment shows where it happens: the place, or
+Join and the meeting link the visitor received, with Copy beside it.
+
 Visitors get a confirmation email with the event attached and links to
 change the time or cancel. If you set a reminder, visitors who book
 before the reminder time also receive a reminder email.

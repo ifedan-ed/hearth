@@ -7,7 +7,7 @@
 // keystroke does not redraw the screen). Saving waits for a pause in
 // typing (1.5 s) and runs beside it; co-editing updates go out in
 // batches, one request at a time.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { getSchema, type Editor } from '@tiptap/core'
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react'
 import Collaboration from '@tiptap/extension-collaboration'
@@ -134,6 +134,15 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
   const [immich, setImmich] = useState(false)
   const bodyRef = useRef<HTMLDivElement>(null)
   const pictureInput = useRef<HTMLInputElement>(null)
+  // Where field-sizing is missing (older Safari), the title's height
+  // follows its text here instead.
+  const titleBox = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const el = titleBox.current
+    if (!el || CSS.supports('field-sizing', 'content')) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [title])
 
   const extensions = useMemo(() => extensionsFor(ctx.current, sync ? [Collaboration.configure({ document: sync.doc, field: 'default' })] : []), [sync])
   const editor = useEditor({
@@ -254,7 +263,7 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
       setTitle(page.title)
     }
   }
-  const titleKey = (e: KeyboardEvent<HTMLInputElement>) => {
+  const titleKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault()
       // Focus moves at once (Tiptap's focus waits a frame, and a key typed
@@ -306,7 +315,10 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
       <input ref={pictureInput} type="file" multiple hidden onChange={(e) => { addPictures(e.target.files); e.target.value = '' }} />
       <div className="note-scroll">
         <div className="note-sheet">
-          <input className="note-title" value={title} onChange={(e) => setTitle(e.target.value)} onBlur={() => void rename()} onKeyDown={titleKey}
+          {/* A title wraps rather than being cut off on a phone (a diary's
+              dated titles are long): one line of text, grown to fit by
+              field-sizing, a line break typed or pasted taken out. */}
+          <textarea ref={titleBox} className="note-title" rows={1} value={title} onChange={(e) => setTitle(e.target.value.replace(/[\r\n]+/g, ' '))} onBlur={() => void rename()} onKeyDown={titleKey}
             readOnly={!page.canEdit} aria-label="Page title" placeholder="Page title" maxLength={200} />
           <div className="note-date">{new Date(page.created).toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
           <div ref={bodyRef}><EditorContent editor={editor} /></div>

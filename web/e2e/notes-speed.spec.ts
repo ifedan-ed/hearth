@@ -62,7 +62,7 @@ async function openTimed(page: Page, id: string, title: string, limit = 10_000):
     const a = document.querySelector<HTMLAnchorElement>(`.notes-pages a[href="/notes/p/${id}"]`)
     if (!a) return reject(new Error(`no link to ${title} in the list`))
     const ready = () => {
-      const t = document.querySelector<HTMLInputElement>('input[aria-label="Page title"]')
+      const t = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Page title"]')
       const first = document.querySelector('article.note-page .note-body')?.firstElementChild
       return !!t && t.value === title && !!first && (first.textContent ?? '').length > 0
     }

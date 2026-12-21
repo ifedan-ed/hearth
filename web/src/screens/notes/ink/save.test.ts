@@ -24,6 +24,19 @@ it('reapplies only this change when the saved version moves', async () => {
   expect(merged.strokes.map(s => s.id)).toEqual(['new', 'mine'])
 })
 
+// The live proxy compresses the drawing and marks its tag weak; it is the
+// same version, so the save is made against the strong tag.
+it('saves through a compressing proxy\'s weak tag', async () => {
+  const sent: string[] = []
+  vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
+    if (init.method !== 'PUT') return file([], 'W/"v"')
+    sent.push(new Headers(init.headers).get('If-Match')!)
+    return new Response('{"etag":"saved"}')
+  })
+  expect((await save()).etag).toBe('saved')
+  expect(sent).toEqual(['"v"'])
+})
+
 it('keeps the previous drawing after an interrupted refresh', async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(new Response('', { status: 503 })))
   expect(await readInk('/Sketch.ink.svg', mine)).toBe(mine)
@@ -35,7 +48,6 @@ const failures: [string, () => Response][] = [
   ['unavailable', () => new Response('', { status: 503 })],
   ['unversioned', () => new Response(toSVG(emptyInk()))],
   ['wildcard', () => file([], '"*"')],
-  ['weakly versioned', () => file([], 'W/"v"')],
   ['duplicate stroke', () => file(['a', 'a'], '"v"')],
   ['unidentified stroke', () => file([''], '"v"')],
   ['incomplete', () => new Response('<svg/>', { headers: { ETag: '"v"' } })],

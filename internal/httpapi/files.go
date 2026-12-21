@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hearth/internal/etag"
 	"hearth/internal/readaudit"
 	"io"
 	"net/http"
@@ -814,7 +815,7 @@ func (s *Server) registerFiles() {
 				return nil, err
 			}
 			asked := bytesAsked{rng: in.Range, download: in.Download, page: in.Page,
-				expectedFileID: in.ExpectedFileID, expectedETag: strings.Trim(in.ExpectedETag, `"`)}
+				expectedFileID: in.ExpectedFileID, expectedETag: etag.Bare(in.ExpectedETag)}
 			if err := asked.checkSelection(n); err != nil {
 				return nil, err
 			}

@@ -249,8 +249,10 @@ export function followInk(path: string, refresh: (etag?: string) => void) {
 export async function writeInk(path: string, mine: Ink, added: Set<string>, erased: Set<string>): Promise<{ ink: Ink; etag: string }> {
   for (let attempt = 0; ; attempt++) {
     const res = await fetchInk(path)
-    const etag = res.headers.get('ETag')
-    // Require one concrete file version, never a wildcard or a weak tag.
+    // Require one concrete file version, never a wildcard. A weak tag
+    // (W/"…") is a compressing proxy's mark on that same version, so its
+    // bare form is what the save must still find.
+    const etag = res.headers.get('ETag')?.replace(/^W\//, '')
     if (res.status !== 200 || !etag || !/^"[^"*]+"$/.test(etag)) throw new Error('The saved drawing could not be read')
     const file = decode(await res.text(), true)
     if (!file) throw new Error('The saved drawing could not be read')

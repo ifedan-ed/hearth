@@ -15,8 +15,8 @@ import (
 
 // The notebook's settings file, /Notebooks/<notebook>/_notebook.json
 // (docs/notes-v2.md, B2; docs/notes-syntax/README.md, "The notebook's
-// settings file"): the notebook's colour and place among the notebooks,
-// and each section's colour and place among the sections. Losing it loses
+// settings file"): the notebook's colour, kind and place among the
+// notebooks, and each section's colour and place among the sections. Losing it loses
 // colours and order, nothing else. It replaces note_folders, which is
 // read only for a notebook whose file does not say yet.
 //
@@ -29,8 +29,11 @@ const SettingsFile = "_notebook.json"
 
 // Settings is what Notes reads from a settings file.
 type Settings struct {
-	Color    string                     `json:"color,omitempty"`
-	Order    string                     `json:"order,omitempty"`
+	Color string `json:"color,omitempty"`
+	Order string `json:"order,omitempty"`
+	// Kind is what sort of notebook it is: empty for an ordinary one,
+	// KindDiary for a diary (one page a day, titled with its date).
+	Kind     string                     `json:"kind,omitempty"`
 	Sections map[string]SectionSettings `json:"sections,omitempty"`
 }
 

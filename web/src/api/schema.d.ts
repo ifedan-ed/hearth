@@ -17068,6 +17068,8 @@ export interface components {
             eventUri: string;
             /** Format: int64 */
             id: number;
+            joinUrl?: string;
+            location?: string;
             name: string;
             /** Format: int64 */
             pageId: number;
@@ -21679,6 +21681,14 @@ export interface components {
         NNameBodyBody: {
             name: string;
         };
+        NNotebookBodyBody: {
+            /**
+             * @description diary: one page a day, titled with its date; notebook (the default): an ordinary notebook
+             * @enum {string}
+             */
+            kind?: "notebook" | "diary";
+            name: string;
+        };
         NNotebooksOutputBody: {
             notebooks: components["schemas"]["Notebook"][];
         };
@@ -22063,6 +22073,8 @@ export interface components {
             default?: boolean;
             /** Format: int64 */
             id: number;
+            /** @description diary: a diary, one page a day titled with its date; absent: an ordinary notebook */
+            kind?: string;
             name: string;
             /** @description Its place among the notebooks (a key compared as text) */
             order?: string;
@@ -46877,7 +46889,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NNameBodyBody"];
+                "application/json": components["schemas"]["NNotebookBodyBody"];
             };
         };
         responses: {

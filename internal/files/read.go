@@ -4,8 +4,8 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"hearth/internal/etag"
 	"io"
-	"strings"
 
 	"hearth/internal/db/store"
 	"hearth/internal/files/section"
@@ -45,7 +45,7 @@ func (s *Service) openHeld(ctx context.Context, l loc, id int64, ifMatch string,
 		return nil, store.FsEntry{}, ErrForbidden
 	}
 	return s.openPlace(ctx, l.m.key, l.m.backend, l.inner, id, func(e *store.FsEntry) (int64, int64, error) {
-		if ifMatch != "" && strings.Trim(ifMatch, `"`) != e.Etag {
+		if ifMatch != "" && etag.Bare(ifMatch) != e.Etag {
 			return 0, 0, failed(FailedIfMatch, e)
 		}
 		return offset, length, nil

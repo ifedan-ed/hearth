@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"hearth/internal/etag"
 	"net/url"
 	"strings"
 	"time"
@@ -304,7 +305,9 @@ func writable(coll Collection, uri string, p Put) error {
 }
 
 func matchesETag(old *Object, match string) bool {
-	return match == "" || old != nil && (match == "*" || match == old.ETag || match == `"`+old.ETag+`"`)
+	// A compressing proxy may hand the client a weak copy of the tag
+	// (package etag); it still names this version.
+	return match == "" || old != nil && (match == "*" || etag.Bare(match) == old.ETag)
 }
 
 // BookingAt distinguishes the original resource from local guest copies

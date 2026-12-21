@@ -354,6 +354,35 @@ test('opening a changed text file needs an explicit reload and downloads the new
   await a.dispose()
 })
 
+// The live proxy compresses larger responses and marks their tag weak
+// (W/"…") on the way: the same version, so the file opens, edits and
+// saves as usual (2026-12-21: every compressed text file said "The file
+// changed").
+test('a weak tag from a compressing proxy is the same version', async ({ page, baseURL }, info) => {
+  const a = await person(baseURL!, info, 'txweak')
+  await a.put('/weak.txt', 'Through the proxy')
+  await signIn(page, a.name, password)
+  await signedIn(page)
+  await page.route(/\/api\/v1\/files\/content\?/, async (r) => {
+    if (r.request().method() !== 'GET') return r.continue()
+    const res = await r.fetch()
+    const tag = res.headers()['etag']
+    await r.fulfill({ response: res, headers: { ...res.headers(), etag: tag ? `W/${tag}` : '' } })
+  })
+  await page.goto('/files/all')
+  await page.getByRole('link', { name: 'weak.txt', exact: true }).click()
+  const viewer = page.getByRole('dialog', { name: 'weak.txt' })
+  await expect(viewer.locator('pre')).toHaveText('Through the proxy')
+  await expect(viewer.getByRole('button', { name: 'Reload' })).toHaveCount(0)
+  await viewer.getByRole('button', { name: 'Edit' }).click()
+  await viewer.getByRole('textbox', { name: 'Text' }).fill('Through the proxy and saved')
+  const saved = page.waitForResponse((r) => r.url().includes('/api/v1/files/content') && r.request().method() === 'PUT')
+  await viewer.getByRole('button', { name: 'Save' }).click()
+  expect((await saved).status()).toBe(200)
+  expect((await a.bytes('/weak.txt')).toString()).toBe('Through the proxy and saved')
+  await a.dispose()
+})
+
 test('a different file at the selected path never opens in the text editor', async ({ page, baseURL }, info) => {
   const a = await person(baseURL!, info, 'txswap')
   await a.put('/plan.txt', 'Selected')

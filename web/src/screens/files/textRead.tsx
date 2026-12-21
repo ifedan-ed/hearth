@@ -34,7 +34,10 @@ export function useTextRead(item: Item, maxBytes = TEXT_MAX) {
   const load = useCallback(async (signal: AbortSignal, expected?: string): Promise<Loaded> => {
     const url = selectedURL(item.path, item.id, false, expected)
     const res = await fetch(url, { signal, credentials: 'same-origin', cache: 'no-store', redirect: 'error' })
-    const etag = res.headers.get('ETag')?.replace(/^"|"$/g, '')
+    // A proxy that compresses the response marks the same version weak
+    // (W/"…"): the bytes are Hearth's, only encoded for the trip. Pin the
+    // bare tag either way, or every compressed file reads as changed.
+    const etag = res.headers.get('ETag')?.replace(/^(W\/)?"|"$/g, '')
     if (signal.aborted || res.status !== 200 || !etag || (expected && etag !== expected)) {
       await res.body?.cancel()
       if (res.status === 404) throw textUnavailable()

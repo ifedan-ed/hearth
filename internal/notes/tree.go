@@ -40,7 +40,16 @@ type Notebook struct {
 	Perm     files.Perm    `json:"permissions"`
 	// Default marks the notebook holding the default folder.
 	Default bool `json:"default,omitempty" doc:"Holds the default folder; it cannot be deleted or renamed"`
+	// Kind is from the notebook's settings file: empty for an ordinary
+	// notebook, "diary" for a diary.
+	Kind string `json:"kind,omitempty" doc:"diary: a diary, one page a day titled with its date; absent: an ordinary notebook"`
 }
+
+// KindDiary marks a diary in a notebook's settings file. A diary is an
+// ordinary notebook folder whose pages the screens title by day and list
+// newest first; nothing else about its files differs, so a sync client
+// or another tool sees plain Markdown pages.
+const KindDiary = "diary"
 
 // visibleDir is a folder of the given kind ("notebook" or "section") that
 // u can see, by its id.
@@ -140,6 +149,9 @@ func (s *Service) Notebooks(ctx context.Context, u files.User) ([]Notebook, erro
 		nb := &out[i]
 		st, hasFile := settings[nb.ID]
 		nb.Color, nb.Order = st.Color, st.Order
+		if st.Kind == KindDiary {
+			nb.Kind = KindDiary
+		}
 		if !hasFile {
 			nb.Color = old[nb.ID].Color
 		}
@@ -176,6 +188,15 @@ const FirstSection = "General"
 
 // CreateNotebook makes a notebook in one's /Notebooks, with one section.
 func (s *Service) CreateNotebook(ctx context.Context, u files.User, name string) (Notebook, error) {
+	return s.CreateNotebookOf(ctx, u, name, "")
+}
+
+// CreateNotebookOf makes a notebook of a kind: "" for an ordinary one,
+// KindDiary for a diary, whose kind its settings file then says.
+func (s *Service) CreateNotebookOf(ctx context.Context, u files.User, name, kind string) (Notebook, error) {
+	if kind != "" && kind != KindDiary {
+		return Notebook{}, fault.Invalid("notebook_kind", "Choose a notebook or a diary")
+	}
 	name, err := cleanName(name)
 	if err != nil {
 		return Notebook{}, err
@@ -194,7 +215,15 @@ func (s *Service) CreateNotebook(ctx context.Context, u files.User, name string)
 	if err != nil {
 		return Notebook{}, err
 	}
-	return Notebook{ID: nb.ID, Name: nb.Name, Path: nb.Path, Perm: nb.Perm, CanEdit: true,
+	if kind != "" {
+		if err := s.changeSettings(ctx, u, nb, func(raw map[string]json.RawMessage) error {
+			setKey(raw, "kind", kind)
+			return nil
+		}); err != nil {
+			return Notebook{}, err
+		}
+	}
+	return Notebook{ID: nb.ID, Name: nb.Name, Path: nb.Path, Perm: nb.Perm, CanEdit: true, Kind: kind,
 		Sections: []NoteSection{{ID: sec.ID, Name: sec.Name}}}, nil
 }
 

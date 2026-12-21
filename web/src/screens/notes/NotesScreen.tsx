@@ -26,6 +26,7 @@ import { routeOf } from '../files/paths'
 import { NameDialog } from '../files/parts'
 import { foldedBooks, fullWidth, lastSection, napi, rememberFolded, rememberFullWidth, rememberSection, type Notebook, type Page, type PageInfo, type Section } from './napi'
 import { PageEditor } from './PageEditor'
+import { accountZone, dayTitle, isDiary } from './diary'
 import './notes.css'
 import '../../ui/shared.css'
 
@@ -96,11 +97,13 @@ function Notes({ path, me }: { path: string; me: number }) {
   const [panel, setPanel] = useState<{ item: Item; section: string } | null>(null)
   const [loadNo, setLoadNo] = useState(0)
   const [wide, setWide] = useState(fullWidth)
+  const [bookKind, setBookKind] = useState<'notebook' | 'diary'>('notebook')
 
   const section = routeSection || fromSection || (pageID ? page?.section.id ?? 0 : 0)
   const allSections = useMemo(() => (books ?? []).flatMap((b) => b.sections.map((s) => ({ ...s, notebook: b }))), [books])
   const current = allSections.find((s) => s.id === section)
   const canEditHere = current?.notebook.canEdit ?? false
+  const diary = isDiary(current?.notebook)
 
   // Notebooks folded away in the navigation (remembered per person on
   // this browser). Opening a section of a folded notebook unfolds it, and
@@ -271,6 +274,33 @@ function Notes({ path, me }: { path: string; me: number }) {
     }
   }
 
+  // today opens the diary's page for today in the account's zone, made
+  // (and put first, so the newest day leads the list) when there is none
+  // yet. One at a time: a second press while the first is on its way
+  // must not make a second page for the same day.
+  const opening = useRef(false)
+  const today = async () => {
+    if (opening.current || !section) return
+    opening.current = true
+    try {
+      const title = dayTitle(new Date(), await accountZone())
+      const list = await napi.pages(section)
+      const have = list.find((p) => p.title === title && !p.placed)
+      if (have) {
+        navigate(`/notes/p/${have.id}`)
+        return
+      }
+      const p = await napi.createPage(section, title)
+      await napi.change(p.id, { after: '' })
+      void loadPages(section)
+      navigate(`/notes/p/${p.id}`)
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'Could not open today')
+    } finally {
+      opening.current = false
+    }
+  }
+
   const share = async (p: string, section: string) => {
     try {
       setPanel({ item: await filesApi.stat(p), section })
@@ -434,7 +464,7 @@ function Notes({ path, me }: { path: string; me: number }) {
           const shown = open ? nb.sections : nb.sections.filter((s) => s.id === section)
           return (
             <div key={nb.id} className="note-book" style={{ ['--book' as string]: nb.color || 'var(--accent)' }}>
-              <NavTreeRow depth={0} className="note-book-row" name={<>{nb.name}{nb.shared && <span className="muted"> · {nb.owner}</span>}</>} icon="notebook"
+              <NavTreeRow depth={0} className="note-book-row" name={<>{nb.name}{nb.shared && <span className="muted"> · {nb.owner}</span>}</>} icon={isDiary(nb) ? 'calendar' : 'notebook'}
                 fold={nb.sections.length ? { open, toggle: () => toggleFold(nb.id), label: nb.name, controls: `note-book-${nb.id}` } : undefined}
                 onContextMenu={(e) => bookMenu(e, nb)} onClick={() => nb.sections[0] && navigate(`/notes/s/${nb.sections[0].id}`)}
                 actions={<IconButton icon="more" label={`Actions for ${nb.name}`} onClickCapture={(e) => bookMenu(e, nb)} />} />
@@ -458,6 +488,7 @@ function Notes({ path, me }: { path: string; me: number }) {
             <div className="notes-list-head">
               <NavToggle />
               <h1>{current ? current.name : 'Notes'}</h1>
+              {current && canEditHere && diary && <Button kind="primary" icon="calendar" onClick={() => void today()}>Today</Button>}
               {current && canEditHere && <IconButton icon="plus" label="New page" onClick={() => void newPage()} />}
               {rows.length > 0 && <IconButton icon="select" label="Select" onClick={sel.enter} />}
             </div>
@@ -473,7 +504,8 @@ function Notes({ path, me }: { path: string; me: number }) {
             </Empty>
           ) : !section ? null : pages === null ? <Loading /> : pages.length === 0 ? (
             <Empty icon="doc" text="No pages in this section">
-              {canEditHere && <Button kind="primary" onClick={() => void newPage()}>New page</Button>}
+              {canEditHere && (diary ? <Button kind="primary" icon="calendar" onClick={() => void today()}>Today</Button>
+                : <Button kind="primary" onClick={() => void newPage()}>New page</Button>)}
             </Empty>
           ) : (
             <ul className="notes-pages" role="grid" aria-label="Pages" {...sel.listProps}>
@@ -519,9 +551,16 @@ function Notes({ path, me }: { path: string; me: number }) {
 
       {panel && <Details key={panel.item.id + panel.section} item={panel.item} section={panel.section} onClose={() => setPanel(null)} onChanged={() => void loadBooks()} />}
       {menu && <RowMenu at={menu.at} actions={menu.actions} close={() => setMenu(null)} />}
-      <NameDialog open={dialog?.kind === 'notebook'} title="New notebook" action="Create" initial="" onClose={() => setDialog(null)}
+      <NameDialog open={dialog?.kind === 'notebook'} title="New notebook" action="Create" initial="" onClose={() => { setDialog(null); setBookKind('notebook') }}
+        lead={
+          <div className="segmented" role="tablist" aria-label="Kind">
+            {(['notebook', 'diary'] as const).map((k) => (
+              <button key={k} type="button" role="tab" aria-selected={bookKind === k} onClick={() => setBookKind(k)}>{k === 'notebook' ? 'Notebook' : 'Diary'}</button>
+            ))}
+          </div>
+        }
         onSave={async (name) => {
-          const nb = await napi.createNotebook(name)
+          const nb = await napi.createNotebook(name, bookKind)
           await loadBooks()
           navigate(`/notes/s/${nb.sections[0].id}`)
         }} />

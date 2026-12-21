@@ -154,6 +154,11 @@ func TestBookingTalkMeeting(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "URL:"+link) || strings.Contains(w.Body.String(), "X-HEARTH-TALK-MEETING") {
 		t.Fatalf("visitor calendar: %d %s", w.Code, w.Body.String())
 	}
+	// The owner's list of bookings carries the same link and the place.
+	list, err := e.s.Bookings(e.ctx, ada)
+	if err != nil || len(list) != 1 || list[0].JoinURL != link || list[0].Location != "Room 4" {
+		t.Fatalf("owner's bookings: %+v %v", list, err)
+	}
 	// The cancellation mail offers no link to a meeting that ended.
 	if _, err := e.s.CancelByToken(e.ctx, token); err != nil {
 		t.Fatal(err)
