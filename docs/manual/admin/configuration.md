@@ -1080,6 +1080,12 @@ reached, asking again after 5 minutes, then waiting twice as long each
 time, up to a day. Each service is paced at its published limit across
 all of Hearth's instances.
 
+When caching is enabled, Hearth can reuse the public paper details
+it fetched for the abstracts on a PubMed results page. For up to
+five minutes, the same member can save a result without fetching
+those details again. The server keeps at most 32 pages of 256 KiB
+each in memory. It checks the destination library on each save.
+
 ## Talk and calls
 
 See [Talk and calls](calls.md). Phone dial-in has no settings here: its
@@ -1157,6 +1163,131 @@ Default: `https://api.telegram.org`
 
 The Bot API server Hearth asks. Change it only when you run a Bot API
 server of your own.
+
+## Meeting accounts
+
+Each service is off until you supply its own client ID and secret
+file. Set both on every Hearth process. Use an HTTPS `PUBLIC_URL`.
+For permissions, exact callback addresses and examples, see
+[Setting up meeting accounts](meetings.md).
+
+### CONFERENCE_GOOGLE_CLIENT_ID
+
+Default: empty.
+
+The web application client ID for Google Meet.
+
+### CONFERENCE_GOOGLE_CLIENT_SECRET_FILE
+
+Required with `CONFERENCE_GOOGLE_CLIENT_ID`.
+
+The path to the file containing that Google client's secret.
+
+### CONFERENCE_ZOOM_CLIENT_ID
+
+Default: empty.
+
+The client ID for the user-managed Zoom app.
+
+### CONFERENCE_ZOOM_CLIENT_SECRET_FILE
+
+Required with `CONFERENCE_ZOOM_CLIENT_ID`.
+
+The path to the file containing that Zoom client's secret.
+
+### CONFERENCE_MICROSOFT_CLIENT_ID
+
+Default: empty.
+
+The Microsoft Entra application (client) ID for Teams.
+
+### CONFERENCE_MICROSOFT_CLIENT_SECRET_FILE
+
+Required with `CONFERENCE_MICROSOFT_CLIENT_ID`.
+
+The path to the file containing the client secret's value. The secret
+ID shown beside it in Microsoft Entra cannot be used as the value.
+
+## Optional BigBlueButton connection
+
+To schedule BigBlueButton meetings, enable [Talk](#talk) for the
+invitation page and lobby. You can use BigBlueButton without LiveKit,
+plugNmeet or individual meeting accounts.
+See [Configuring BigBlueButton](meetings.md#configuring-bigbluebutton).
+
+### BIGBLUEBUTTON_URL
+
+Default: empty.
+
+The HTTPS origin of a separate server, for example
+`https://class.example.org`. Leave out `/bigbluebutton/api`, credentials,
+query strings and fragments. Use a host name different from Hearth's,
+even when the port differs.
+
+### BIGBLUEBUTTON_SECRET_FILE
+
+Required with `BIGBLUEBUTTON_URL`.
+
+The path to the file containing the BigBlueButton server's shared API
+secret. Keep it on the servers and rotate it on both together.
+
+### BIGBLUEBUTTON_CA_FILE
+
+Default: empty.
+
+By default Hearth uses the system trust store. For a private authority,
+set the path to one or more PEM CA certificates, without private keys.
+They replace the system trust store for this connection alone. Browsers
+need to trust the server too.
+
+## Optional plugNmeet connection
+
+See [Connecting a plugNmeet server](calls.md#connecting-a-plugnmeet-server)
+for installation and checks. Leave the settings empty to keep the
+connector off. With Talk enabled,
+set the URL and both credential files to offer plugNmeet in Calendar
+and Appointments. Set up the provider's
+[signed notifications](api.md#plugnmeet-notifications) to report when
+a session ends.
+
+Hearth checks the invitation and lobby before opening the provider.
+The organiser moderates the meeting. Each room allows up to 100 people.
+Talk calls keep their own settings. Changing the provider connection
+can make existing invitations unavailable. Finish or cancel outstanding
+meetings before changing the connection.
+
+### PLUGNMEET_URL
+
+Default: empty.
+
+Use the HTTPS origin of a separate host, such as
+`https://meet.example.org`. Leave out paths, credentials, query strings
+and fragments. Use a different host from Hearth even on another port.
+
+### PLUGNMEET_API_KEY_FILE
+
+Required with `PLUGNMEET_URL`.
+
+The path to a file containing the plugNmeet API key. Keep it on the
+server. Use a dedicated API account for this installation.
+
+### PLUGNMEET_API_SECRET_FILE
+
+Required with `PLUGNMEET_URL`.
+
+The path to a file holding the corresponding API secret, at least
+32 bytes. Keep the same secret on Hearth and plugNmeet. Rotate it
+together on both servers.
+
+### PLUGNMEET_CA_FILE
+
+Default: empty.
+
+Leave this empty to use the system trust store. If the meeting server
+uses a private certificate authority, supply the path to a PEM file
+containing its CA certificates. This file replaces the system trust
+store only for the plugNmeet connection. Keep private keys out of the
+file. Visitors' browsers also need to trust the meeting server.
 
 ## Passwords
 

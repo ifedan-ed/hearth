@@ -118,6 +118,12 @@ func (s *Source) Changed(_ context.Context, c pim.Change) {
 	defer s.mu.Unlock()
 	switch {
 	case c.New != nil:
+		// Moving a copy over another copy of the same UID keeps the
+		// source row but removes the previous row at this destination.
+		if c.Old != nil && c.Old.ID != c.New.ID {
+			delete(s.changed, c.Old.ID)
+			s.gone[c.Old.ID] = true
+		}
 		delete(s.gone, c.New.ID)
 		if k := kindOf(c.New.Component); k != "" {
 			s.changed[c.New.ID] = k

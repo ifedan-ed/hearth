@@ -2,7 +2,7 @@
 // the Files app shows them at ("/files/all/Docs/a.pdf").
 
 export function join(dir: string, name: string): string {
-  return (dir === '/' ? '' : dir.replace(/\/+$/, '')) + '/' + name
+  return dir.replace(/\/+$/, '') + '/' + name
 }
 
 export function parent(p: string): string {
@@ -10,8 +10,7 @@ export function parent(p: string): string {
   return i <= 0 ? '/' : p.slice(0, i)
 }
 
-// TEXT_MAX: the largest text file opened in the browser (the viewer and
-// the Markdown view); larger ones are offered as a download.
+// Markdown, Typst and read-only previews use the smaller text limit.
 export const TEXT_MAX = 2 * 1024 * 1024
 
 // isMarkdown: a file Files opens formatted (by name: ".markdown" files
@@ -124,7 +123,7 @@ const codeTypes = new Set(['json', 'xml', 'javascript', 'ecmascript', 'typescrip
   'go', 'csrc', 'c++src', 'chdr', 'java', 'java-source', 'rust', 'php', 'ruby', 'sql', 'css', 'html'])
 function isCode(mime: string): boolean {
   const sub = (mime.split(';')[0].split('/')[1] ?? '').replace(/^x-/, '')
-  return codeTypes.has(sub) || sub.endsWith('+json') || sub.endsWith('+xml')
+  return codeTypes.has(sub) || /\+(json|xml)$/.test(sub)
 }
 
 export function kindOf(mime: string, isDir = false): Kind {
@@ -135,26 +134,23 @@ export function kindOf(mime: string, isDir = false): Kind {
   if (mime === 'application/pdf') return 'pdf'
   // Spreadsheets and slides before the generic document test: their
   // OpenDocument and OOXML types also contain "document"-like words.
-  if (/spreadsheet|ms-excel|sheet|text\/csv|tab-separated/.test(mime)) return 'sheet'
+  if (/sheet|ms-excel|text\/csv|tab-separated/.test(mime)) return 'sheet'
   if (/presentation|powerpoint/.test(mime)) return 'slides'
   if (isCode(mime)) return 'code'
   if (mime.startsWith('text/')) return 'text'
   if (/zip|tar|gzip|x-7z|rar|xz|zstd|bzip|compress/.test(mime)) return 'archive'
-  if (/word|document|opendocument|rtf|epub|msword/.test(mime)) return 'doc'
+  if (/word|document|rtf|epub/.test(mime)) return 'doc'
   return 'file'
 }
 
-// kindIcons is the icon each kind of file shows when it has no thumbnail.
-// Every Kind must have one: the Record type makes a missing entry a
-// compile error.
-const kindIcons: Record<Kind, IconName> = {
-  folder: 'folder', image: 'image', video: 'film', audio: 'music', text: 'doc', code: 'code', pdf: 'pdf',
-  archive: 'archive', doc: 'doc', sheet: 'sheet', slides: 'slides', file: 'file',
-}
-
-// iconOf is the icon for a file's type.
+// Most kinds already name their icon. The return type checks that
+// every kind left after the three exceptions is an icon name.
 export function iconOf(mime: string, isDir = false): IconName {
-  return kindIcons[kindOf(mime, isDir)]
+  const kind = kindOf(mime, isDir)
+  if (kind === 'video') return 'film'
+  if (kind === 'audio') return 'music'
+  if (kind === 'text') return 'doc'
+  return kind
 }
 
 /** A folder's path as words: "Files" for the top, "Documents › Taxes" below it. */

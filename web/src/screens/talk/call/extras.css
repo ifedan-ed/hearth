@@ -7,18 +7,19 @@
   grid-area: board; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; margin: 8px 0 8px 16px;
   background: var(--surface); color: var(--text); border: 1px solid var(--border-dark); border-radius: var(--radius-lg);
 }
-/* With the board, the call is a grid: the board beside the videos (or
-   over their place, full), the top bar and the controls across. */
+/* With the board, the call is a grid. The connection status, sound
+   button and broadcast can all appear together. Each gets its own row
+   that takes no space when absent. */
 .call-full:has(> .call-board) {
-  display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: auto auto minmax(0, 1fr) auto;
-  grid-template-areas: "top top" "note note" "board stage" "ctl ctl";
+  display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: repeat(4, auto) minmax(0, 1fr) auto;
+  grid-template-areas: "top top" "status status" "sound sound" "note note" "board stage" "ctl ctl";
 }
 .call-full:has(> .call-board) > .call-top { grid-area: top; }
-.call-full:has(> .call-board) > .call-status,
-.call-full:has(> .call-board) > .call-sound { grid-area: note; }
+.call-full:has(> .call-board) > .call-status { grid-area: status; }
+.call-full:has(> .call-board) > .call-sound { grid-area: sound; justify-self: center; }
 .call-full:has(> .call-board) > .call-stage { grid-area: stage; overflow-y: auto; }
 .call-full:has(> .call-board) > .call-controls { grid-area: ctl; }
-.call-full:has(> .call-board.full) { grid-template-areas: "top top" "note note" "board board" "ctl ctl"; }
+.call-full:has(> .call-board.full) { grid-template-areas: "top top" "status status" "sound sound" "note note" "board board" "ctl ctl"; }
 .call-full:has(> .call-board.full) > .call-stage { display: none; }
 .call-board.full { margin: 8px 16px; }
 .call-board-bar { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--border); }
@@ -42,10 +43,13 @@
   position: absolute; z-index: 3; top: calc(64px + var(--safe-top)); left: 50%; transform: translateX(-50%);
   width: min(480px, calc(100% - 32px)); display: flex; flex-direction: column; gap: 8px;
 }
-/* With the board open, a broadcast takes its own row above the board
-   and the videos (the call's grid), so it covers neither the board's bar
-   nor the controls. */
-.call-full:has(> .call-board) > .call-said { position: static; transform: none; width: auto; grid-area: note; margin: 0 16px 8px; }
+/* If anything else needs the same space, put the broadcast above the
+   board or the videos. A long list scrolls within its own row. */
+.call-full:has(> .call-board, > .call-sound, > .call-status) > .call-said {
+  position: static; transform: none; width: auto; grid-area: note; margin: 0 16px 8px;
+  max-height: calc(20 * var(--dvh)); overflow-y: auto;
+}
+.call-full:has(> .call-said) > :is(.call-stage, .call-controls) { order: 1; }
 .call-said-item {
   display: flex; align-items: flex-start; gap: 8px; padding: 8px 4px 8px 16px;
   background: var(--surface-raised); color: var(--text); border: 1px solid var(--border-dark); border-radius: var(--radius-lg); box-shadow: var(--shadow-28);
@@ -80,10 +84,10 @@
 @media (max-width: 720px) {
   .call-board, .call-board.full { margin: 8px; }
   .call-full:has(> .call-board.side) {
-    grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) 128px auto;
-    grid-template-areas: "top" "note" "board" "stage" "ctl";
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(4, auto) minmax(0, 1fr) 128px auto;
+    grid-template-areas: "top" "status" "sound" "note" "board" "stage" "ctl";
   }
-  .call-full:has(> .call-board.full) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "note" "board" "ctl"; }
+  .call-full:has(> .call-board.full) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "status" "sound" "note" "board" "ctl"; }
   .call-panel { inset: 0; width: auto; border-radius: 0; border: 0; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
 }
 
@@ -91,7 +95,7 @@
    colour, not a second round hang-up beside Leave, so the two are never
    mistaken. */
 .btn.call-end-all {
-  order: 9; flex: none; white-space: nowrap; min-height: 36px; padding: 0 14px; /* raw: a word button a little wider than the bar's icons, as drawn */
+  order: 9; flex: none; white-space: nowrap; min-height: max(36px, var(--click)); padding: 0 14px; /* raw: a word button a little wider than the bar's icons, as drawn */
   background: var(--danger-fill); color: var(--on-colour); border-color: transparent;
 }
 .btn.call-end-all:hover { background: color-mix(in srgb, var(--danger-fill) 85%, black); border-color: transparent; } /* raw: Leave's red a shade darker, the same in both themes as the fill */

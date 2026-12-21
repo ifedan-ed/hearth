@@ -13,11 +13,16 @@ import { navigate } from '../lib/router'
 import { handheld, useBackCloses } from '../lib/viewport'
 import { ask } from './ui'
 
-export function useLeaveGuard(dirty: boolean, cancelTo: string, question: string) {
+// An editor that is also a viewer can opt into guarding desktop Back
+// and returning through actual history after confirmation. Its own
+// Back button still returns to cancelTo.
+type HistoryGuard = { busy: boolean; back: () => void }
+
+export function useLeaveGuard(dirty: boolean, cancelTo: string, question: string, browser?: HistoryGuard) {
   // Where to go once back has taken the entry away (go's second half).
   const target = useRef<string | null>(null)
   const held = useRef(false)
-  held.current = dirty && handheld()
+  held.current = dirty && (!!browser || handheld())
   const go = (to: string) => {
     if (!held.current) return navigate(to, true)
     target.current = to
@@ -25,13 +30,23 @@ export function useLeaveGuard(dirty: boolean, cancelTo: string, question: string
   }
   useBackCloses(dirty, () => {
     if (target.current !== null) {
-      navigate(target.current, true)
+      const to = target.current
       target.current = null
+      // An editor opening another screen leaves its own page on the
+      // stack. Wait until Back has consumed the guard and the dialogs
+      // above it. Otherwise a phone's Forward lands on a closed dialog.
+      if (browser && to !== cancelTo) queueMicrotask(() => navigate(to))
+      else navigate(to, true, !!browser)
       return true
     }
-    void ask(question, 'Discard').then((yes) => { if (yes) go(cancelTo) })
+    // A desktop dialog has no history entry of its own. Never replace
+    // its question with another while a save or a decision is pending.
+    if (browser && (browser.busy || document.querySelector('dialog[open]'))) return false
+    void ask(question, 'Discard').then((yes) => {
+      if (yes) browser ? browser.back() : go(cancelTo)
+    })
     return false
-  })
+  }, !!browser)
   const cancel = async () => {
     if (!dirty || (await ask(question, 'Discard'))) go(cancelTo)
   }

@@ -1,0 +1,85 @@
+package config
+
+import (
+	"crypto/x509"
+	"net/url"
+	"strings"
+
+	"hearth/internal/bigbluebutton"
+	"hearth/internal/conferenceapi"
+)
+
+// Each provider has a distinct, fixed callback on the configured Hearth
+// origin. Never build a redirect from request headers or a return URL.
+func (r *reader) conferences(public *url.URL) []conferenceapi.OAuthConfig {
+	var out []conferenceapi.OAuthConfig
+	type registration struct{ id, secret string }
+	pair := func(id, secret string) registration { return registration{id, secret} }
+	for _, reg := range []struct {
+		provider conferenceapi.Provider
+		registration
+	}{
+		{conferenceapi.GoogleMeet, pair("CONFERENCE_GOOGLE_CLIENT_ID", "CONFERENCE_GOOGLE_CLIENT_SECRET_FILE")},
+		{conferenceapi.Zoom, pair("CONFERENCE_ZOOM_CLIENT_ID", "CONFERENCE_ZOOM_CLIENT_SECRET_FILE")},
+		{conferenceapi.Teams, pair("CONFERENCE_MICROSOFT_CLIENT_ID", "CONFERENCE_MICROSOFT_CLIENT_SECRET_FILE")},
+	} {
+		if r.str(strings.TrimSuffix(reg.secret, "_FILE"), "") != "" {
+			r.fail("use %s for the client secret", reg.secret)
+		}
+		if r.str(reg.id, "") == "" && r.str(reg.secret, "") == "" {
+			continue
+		}
+		cfg := conferenceapi.OAuthConfig{
+			Provider:     reg.provider,
+			ClientID:     r.required(reg.id),
+			ClientSecret: r.secretFile(reg.secret),
+			RedirectURL:  public.String() + "/api/v1/meeting-connections/" + string(reg.provider) + "/callback",
+		}
+		switch {
+		case public.Scheme != "https" || public.User != nil || public.Fragment != "" || public.ForceQuery:
+			r.fail("PUBLIC_URL must be an HTTPS origin for meeting connections")
+		case cfg.ClientID == "" || cfg.ClientSecret == "":
+			// required and secretFile reported the missing settings.
+		case cfg.Validate() != nil:
+			r.fail("check %s, %s and PUBLIC_URL for meeting connections", reg.id, reg.secret)
+		default:
+			out = append(out, cfg)
+		}
+	}
+	return out
+}
+
+// bigBlueButton is independent of Talk, plugNmeet and personal accounts.
+// Refuse Hearth's own cookie host even on a different port.
+func (r *reader) bigBlueButton(public *url.URL) *bigbluebutton.Client {
+	const key = "BIGBLUEBUTTON_SECRET_FILE"
+	if r.str(strings.TrimSuffix(key, "_FILE"), "") != "" {
+		r.fail("use BIGBLUEBUTTON_SECRET_FILE for the server secret")
+	}
+	ca := r.str("BIGBLUEBUTTON_CA_FILE", "")
+	if ca == "" && r.str("BIGBLUEBUTTON_URL", "") == "" && r.str("BIGBLUEBUTTON_SECRET_FILE", "") == "" {
+		return nil
+	}
+	origin := r.required("BIGBLUEBUTTON_URL")
+	secret := r.secretFile("BIGBLUEBUTTON_SECRET_FILE")
+	var roots *x509.CertPool
+	if ca != "" {
+		bytes, err := r.readFile(ca)
+		roots = meetingRoots(bytes)
+		if err != nil || roots == nil {
+			r.fail("BIGBLUEBUTTON_CA_FILE must contain one or more PEM CA certificates")
+			return nil
+		}
+	}
+	u, err := url.Parse(origin)
+	if err != nil || strings.EqualFold(strings.TrimSuffix(u.Hostname(), "."), strings.TrimSuffix(public.Hostname(), ".")) {
+		r.fail("BIGBLUEBUTTON_URL requires a dedicated HTTPS origin without a path")
+		return nil
+	}
+	client, err := bigbluebutton.NewWithRoots(origin, secret, roots)
+	if err != nil {
+		r.fail("check BIGBLUEBUTTON_URL and BIGBLUEBUTTON_SECRET_FILE")
+		return nil
+	}
+	return client
+}

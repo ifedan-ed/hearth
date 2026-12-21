@@ -1,73 +1,113 @@
-// The Citations tab's browsing: the libraries with their collections in
-// one answer, and a library's records a page at a time, read once per
-// scope.
+// Exercise the real Citations bridge and References client together.
+// Mock only HTTP so an accidental full list or a second call is visible.
 import { beforeEach, expect, test, vi } from 'vitest'
 
-const rows = Array.from({ length: 120 }, (_, i) => ({ id: i + 1, title: 'Paper ' + (i + 1), authors: 'Okello', year: 2020, container: 'J', key: 'k', type: 'article-journal', added: '' }))
-vi.mock('../../references/rapi', () => ({
-  rapi: {
-    libraries: vi.fn(async () => [{ id: 5, name: 'My library', can: 'delete', items: 120 }, { id: 9, name: 'Lab', team: 3, can: 'read', items: 0 }]),
-    view: vi.fn(async (lib: number) => ({ can: 'read', tags: [], collections: lib === 5 ? [{ id: 11, name: 'Malaria', items: 2 }, { id: 12, parent: 11, name: 'Children', items: 1 }] : [] })),
-    items: vi.fn(async () => rows),
-    addPubMed: vi.fn(async (_lib: number, pmids: string[]) => pmids.map((pmid, i) => ({ pmid, id: 200 + i }))),
-    abstracts: vi.fn(async (pmids: string[]) => Object.fromEntries(pmids.map((p) => [p, 'Abstract of ' + p]))),
-    resolve: vi.fn(async (ids: number[]) => Object.fromEntries(ids.map((id) => [String(id), { id, uri: 'u' + id, csl: { id: 'u' + id, type: 'article-journal' } }]))),
-  },
-}))
+const request = vi.hoisted(() => vi.fn())
+vi.mock('../../../api/client', () => ({ api: request }))
 
-import { rapi } from '../../references/rapi'
 import { handle } from './references'
 
 const io = { part: () => {}, signal: new AbortController().signal, file: 1 }
-beforeEach(() => vi.mocked(rapi.items).mockClear())
+const options = { signal: io.signal }
+beforeEach(() => { request.mockReset() })
 
-test('the tree is every readable library with its collections, a team library too', async () => {
-  const t = (await handle('tree', {}, io)) as { id: number; team: number; collections: { id: number; parent: number }[] }[]
-  expect(t.map((l) => [l.id, l.team])).toEqual([[5, 0], [9, 3]])
-  expect(t[0].collections).toEqual([{ id: 11, parent: 0, name: 'Malaria', items: 2 }, { id: 12, parent: 11, name: 'Children', items: 1 }])
-  expect(t[1].collections).toEqual([])
+test('the tree is one request for every readable library and its collections', async () => {
+  request.mockResolvedValueOnce({ libraries: [
+    { id: 5, name: 'My library', can: 'delete', items: 120, collections: [{ id: 11, name: 'Malaria', items: 2 }, { id: 12, parent: 11, name: 'Children', items: 1 }] },
+    { id: 9, name: 'Lab', team: 3, can: 'read', items: 0, collections: [] },
+  ] })
+  expect(await handle('tree', {}, io)).toEqual([
+    { id: 5, name: 'My library', team: 0, can: 'delete', items: 120, collections: [{ id: 11, parent: 0, name: 'Malaria', items: 2 }, { id: 12, parent: 11, name: 'Children', items: 1 }] },
+    { id: 9, name: 'Lab', team: 3, can: 'read', items: 0, collections: [] },
+  ])
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(request).toHaveBeenCalledWith('GET', '/references/tree', undefined, options)
 })
 
-test('items come a page at a time; later pages of one scope are not read again', async () => {
-  const p1 = (await handle('items', { library: 5, offset: 0, limit: 50 }, io)) as { total: number; items: { id: number }[] }
-  expect(p1.total).toBe(120)
-  expect(p1.items.map((r) => r.id)).toEqual(rows.slice(0, 50).map((r) => r.id))
-  const p3 = (await handle('items', { library: 5, offset: 100, limit: 50 }, io)) as { items: { id: number }[] }
-  expect(p3.items).toHaveLength(20)
-  expect(rapi.items).toHaveBeenCalledTimes(1)
-  expect(rapi.items).toHaveBeenCalledWith(5, { unfiled: false, q: '', quick: false })
+test('only the requested page is fetched, with fresh counts and current access on Show more', async () => {
+  const first = { total: 10000, items: Array.from({ length: 50 }, (_, i) => ({ id: 10000 - i })) }
+  const next = { total: 51, items: [{ id: 12, title: 'Edited' }] }
+  request.mockResolvedValueOnce(first).mockResolvedValueOnce(next).mockRejectedValueOnce(new Error('Library not found'))
+  expect(await handle('items', { library: 5 }, io)).toEqual(first)
+  expect(request).toHaveBeenLastCalledWith('GET', '/references/libraries/5/page?offset=0&limit=50', undefined, options)
+  expect(await handle('items', { library: 5, offset: 50 }, io)).toEqual(next)
+  expect(request).toHaveBeenLastCalledWith('GET', '/references/libraries/5/page?offset=50&limit=50', undefined, options)
+  await expect(handle('items', { library: 5, offset: 50 }, io)).rejects.toThrow('Library not found')
+  expect(request).toHaveBeenCalledTimes(3)
 })
 
-test('a collection takes in those under it; words search there', async () => {
-  await handle('items', { library: 5, collection: 11, q: ' okello ' }, io)
-  expect(rapi.items).toHaveBeenCalledWith(5, { collections: [11], deep: true, q: 'okello', quick: false })
-  await handle('items', { library: 5, unfiled: true }, io)
-  expect(rapi.items).toHaveBeenLastCalledWith(5, { unfiled: true, q: '', quick: false })
-})
-
-test('a page never exceeds 100 rows, and a library must be named', async () => {
-  const p = (await handle('items', { library: 5, limit: 1000 }, io)) as { items: unknown[] }
-  expect(p.items).toHaveLength(100)
+test('a collection includes its children and takes precedence over unfiled, preserving phrases and quick search', async () => {
+  request.mockResolvedValue({ items: [], total: 0 })
+  await handle('items', { library: 5, collection: 11, unfiled: true, q: ' "A & B" ', quick: true }, io)
+  expect(request).toHaveBeenLastCalledWith('GET', '/references/libraries/5/page?offset=0&limit=50&collection=11&q=%22A+%26+B%22&quick=true', undefined, options)
+  await handle('items', { library: 5, unfiled: true, offset: -3, limit: 1000 }, io)
+  expect(request).toHaveBeenLastCalledWith('GET', '/references/libraries/5/page?offset=0&limit=100&unfiled=true', undefined, options)
   await expect(handle('items', {}, io)).rejects.toThrow('No library')
+  await expect(handle('items', { library: 5, collection: -4 }, io)).rejects.toThrow('No collection')
+  expect(request).toHaveBeenCalledTimes(2)
 })
 
-test('records picked from a list are resolved by id for citing', async () => {
-  const r = (await handle('resolveIds', { ids: [3, 'x', -1, 4] }, io)) as Record<string, { uri: string }>
-  expect(Object.keys(r)).toEqual(['3', '4'])
-  expect(rapi.resolve).toHaveBeenCalledWith([3, 4])
+const record = { id: 200, uri: 'u200', csl: { id: 'key', type: 'article-journal', title: 'Saved title' } }
+const paper = { pmid: '123', id: 200, exists: true }
+
+test('ranked search and resolution preserve complete citation data', async () => {
+  request.mockResolvedValueOnce({ items: [record] }).mockResolvedValueOnce({ records: { 200: record } })
+  expect(await handle('search', { q: 'ABC', quick: true }, io)).toEqual([record])
+  expect(request).toHaveBeenLastCalledWith('GET', '/references/search?q=ABC&limit=20&quick=true', undefined, options)
+  expect(await handle('resolveIds', { ids: [200, 'x', -1, 4] }, io)).toEqual({ 200: record })
+  expect(request).toHaveBeenLastCalledWith('POST', '/references/resolve', { ids: [200, 4] }, options)
 })
 
-test('a PubMed paper is saved into the collection the panel is in, or the own library', async () => {
-  const a = (await handle('addPubMed', { pmids: ['123'], library: 9, collection: 44 }, io)) as { pmid: string; uri: string }[]
-  expect(rapi.addPubMed).toHaveBeenLastCalledWith(9, ['123'], 44)
-  expect(a).toEqual([{ pmid: '123', id: 200, uri: 'u200', csl: { id: 'u200', type: 'article-journal' } }])
-  await handle('addPubMed', { pmids: ['7'] }, io)
-  expect(rapi.addPubMed).toHaveBeenLastCalledWith(5, ['7'], undefined)
+test('details still open by id with all authors and the abstract', async () => {
+  request.mockResolvedValueOnce({ id: 200, library: 5, collections: [11], csl: { title: 'Paper', author: [{ literal: 'Group' }], abstract: 'Results', DOI: '10.1234/abc' } })
+  expect(await handle('record', { id: 200 }, io)).toMatchObject({ title: 'Paper', authors: ['Group'], abstract: 'Results', doi: '10.1234/abc', collections: [11] })
+  expect(request).toHaveBeenCalledWith('GET', '/references/items/200', undefined, options)
+})
+
+test('a PubMed add returns the saved citation with no extra request, including an existing paper', async () => {
+  request.mockResolvedValueOnce({ papers: [paper], records: { 200: record } })
+  expect(await handle('addPubMed', { pmids: ['123'], library: 9, collection: 44 }, io)).toEqual([{ pmid: '123', ...record }])
+  expect(request).toHaveBeenCalledWith('POST', '/references/libraries/9/pubmed?cite=true', { pmids: ['123'], collection: 44 })
+  expect(request).toHaveBeenCalledTimes(1)
   await expect(handle('addPubMed', { pmids: [] }, io)).rejects.toThrow('No paper')
 })
 
+test('the fallback library is looked up for the current account each time', async () => {
+  for (const id of [5, 15]) {
+    request.mockResolvedValueOnce({ libraries: [{ id }] }).mockResolvedValueOnce({ papers: [] })
+    expect(await handle('addPubMed', { pmids: ['7'] }, io)).toEqual([])
+    expect(request).toHaveBeenLastCalledWith('POST', `/references/libraries/${id}/pubmed?cite=true`, { pmids: ['7'], collection: undefined })
+  }
+  expect(request).toHaveBeenCalledTimes(4)
+})
+
+test('a missing citation retries just the read and a failure reports the successful save', async () => {
+  const add = () => handle('addPubMed', { library: 5, pmids: ['123'] }, io)
+  request.mockResolvedValueOnce({ papers: [paper] }).mockResolvedValueOnce({ records: { 200: record } })
+  expect(await add()).toEqual([{ pmid: '123', ...record }])
+  expect(request).toHaveBeenLastCalledWith('POST', '/references/resolve', { ids: [200] }, options)
+  request.mockResolvedValueOnce({ papers: [paper] }).mockRejectedValueOnce(new Error('offline'))
+  await expect(add()).rejects.toThrow('in your library')
+  request.mockResolvedValueOnce({ papers: [paper] }).mockResolvedValueOnce({ records: {} })
+  await expect(add()).rejects.toThrow('no longer available')
+  expect(request).toHaveBeenCalledTimes(6)
+})
+
 test('abstracts are read by PMID, anything else left out', async () => {
+  request.mockResolvedValueOnce({ abstracts: { 11: 'Abstract of 11', 22: 'Abstract of 22' } })
   expect(await handle('abstracts', { pmids: ['11', 'x; drop', '22'] }, io)).toEqual({ 11: 'Abstract of 11', 22: 'Abstract of 22' })
-  expect(rapi.abstracts).toHaveBeenLastCalledWith(['11', '22'])
+  expect(request).toHaveBeenCalledWith('GET', '/references/pubmed/abstracts?pmids=11,22', undefined, options)
   expect(await handle('abstracts', { pmids: [] }, io)).toEqual({})
+  expect(request).toHaveBeenCalledTimes(1)
+})
+
+test('cancelling an outdated read reaches the fetch in progress', async () => {
+  const cancel = new AbortController()
+  request.mockImplementationOnce((_method, _url, _body, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('Cancelled')), { once: true })
+  }))
+  const pending = handle('pubmed', { q: 'first' }, { ...io, signal: cancel.signal })
+  expect(request).toHaveBeenLastCalledWith('GET', '/references/pubmed?q=first&limit=15', undefined, { signal: cancel.signal })
+  cancel.abort()
+  await expect(pending).rejects.toThrow('Cancelled')
 })

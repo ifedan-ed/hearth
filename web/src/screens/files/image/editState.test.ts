@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { change, effectiveAdjust, fitAspect, frameSize, initialEdit, outputSize, overlaySvg, recipe, redo, start, straightenedSize, undo } from './editState'
+import { change, effectiveAdjust, fitAspect, frameSize, initialEdit, pictureSize, overlaySvg, recipe, redo, start, straightenedSize, undo } from './editState'
 
 describe('editor state', () => {
   it('builds no operations for an untouched picture', () => {
@@ -10,7 +10,7 @@ describe('editor state', () => {
       adjust: { ...initialEdit('png').adjust, exposure: 20 }, redactions: [{ x: 0, y: 0, w: 0.1, h: 0.1 }],
       shapes: [{ kind: 'box' as const, x: 0.2, y: 0.2, w: 0.1, h: 0.1, color: '#ff0000', width: 4 }],
       watermark: { text: 'Hearth', anchor: 'br' as const, size: 0.3, opacity: 0.6, color: '#ffffff' },
-      output: { format: 'png' as const, quality: 85, width: 800, height: null, metadata: 'none' as const } }
+      resize: { kind: 'width' as const, value: 800 }, output: { format: 'png' as const, quality: 85, metadata: 'none' as const } }
     expect(recipe(e, 4000, 3000).ops.map((o) => o.op)).toEqual(['rotate', 'flip', 'straighten', 'adjust', 'redact', 'overlay', 'crop', 'watermark', 'resize'])
   })
   it('matches the server straightening size', () => {
@@ -22,8 +22,8 @@ describe('editor state', () => {
   })
   it('computes the final size', () => {
     const e = { ...initialEdit('jpeg'), crop: { x: 0, y: 0, w: 0.5, h: 0.5 } }
-    expect(outputSize(e, 4000, 3000)).toEqual([2000, 1500])
-    expect(outputSize({ ...e, output: { ...e.output, width: 1000 } }, 4000, 3000)).toEqual([1000, 750])
+    expect(pictureSize(e, 4000, 3000)).toMatchObject({ width: 2000, height: 1500 })
+    expect(pictureSize({ ...e, resize: { kind: 'width', value: 1000 } }, 4000, 3000)).toMatchObject({ width: 1000, height: 750 })
   })
   it('fits a crop to a ratio', () => {
     const r = fitAspect({ x: 0, y: 0, w: 1, h: 1 }, 1, 4000, 3000)

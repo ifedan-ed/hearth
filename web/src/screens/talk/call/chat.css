@@ -20,15 +20,18 @@
   border: 1px solid var(--border-dark); background: var(--surface); color: var(--text); font: inherit; font-size: var(--font-size-300);
   field-sizing: content;
 }
+.call-chat-form textarea::placeholder { color: var(--muted); opacity: 1; }
 .call-chat-form textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
 .call-chat-send {
   display: grid; place-items: center; width: 40px; height: 40px; flex: none; border: 0; border-radius: 50%; cursor: pointer;
-  background: var(--accent); color: var(--on-colour);
+  background: var(--accent); color: var(--accent-text);
 }
 .call-chat-send:disabled { opacity: .5; cursor: default; }
 .call-chat-send:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .call-chat-failed { margin: 0; padding: 0 16px 8px; color: var(--danger); font-size: var(--font-size-200); }
 
 @media (max-width: 720px) {
-  .call-chat { inset: 0; width: auto; border-radius: 0; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+  /* Safari can pan down as the keyboard comes up. Keep both Close and
+     Send inside the visible part of the call (lib/viewport.ts). */
+  .call-chat { inset: var(--vv-top) 0 var(--kb); width: auto; border-radius: 0; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
 }

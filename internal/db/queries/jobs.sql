@@ -10,6 +10,19 @@ DO UPDATE SET payload = EXCLUDED.payload,
     max_attempts = EXCLUDED.max_attempts, priority = greatest(jobs.priority, EXCLUDED.priority)
 RETURNING *;
 
+-- A newer timed message replaces only one still waiting. A worker
+-- already holds a running job's payload and finishes it by id.
+-- name: EnqueueWaitingJob :one
+INSERT INTO jobs (kind, key, payload, run_at, max_attempts) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (kind, key) WHERE state IN ('pending', 'running') AND key IS NOT NULL
+DO UPDATE SET payload = EXCLUDED.payload, run_at = EXCLUDED.run_at, max_attempts = EXCLUDED.max_attempts
+WHERE jobs.state = 'pending'
+RETURNING id;
+
+-- Only after EnqueueWaitingJob locked the running job in this transaction.
+-- name: ClearRunningJobKey :exec
+UPDATE jobs SET key = NULL WHERE kind = $1 AND key = $2 AND state = 'running';
+
 -- Many keyed jobs of one kind in one statement (a rescan's backlog),
 -- each as EnqueueJob would.
 -- name: EnqueueJobs :execrows
@@ -173,18 +186,28 @@ ON CONFLICT (lane) DO UPDATE SET used = CASE WHEN job_lane_rates.minute = EXCLUD
 -- It reads the lowest priority due, from the low end of jobs_lane_due
 -- (one row); "EXISTS (... priority < below)" let the planner read the
 -- table itself whenever the backlog was most of it.
+-- A worker may have died after taking the very last job. Check expired
+-- leases separately through jobs_running, even with no pending rows.
 -- name: LaneBacklogDue :one
-SELECT coalesce((SELECT priority FROM jobs WHERE lane = sqlc.arg(lane)::text AND lane <> '' AND state = 'pending'
-    AND run_at <= now() ORDER BY priority, run_at DESC, id DESC LIMIT 1) < sqlc.arg(below)::int, false)::bool;
+SELECT (coalesce((SELECT priority FROM jobs WHERE lane = sqlc.arg(lane)::text AND lane <> '' AND state = 'pending'
+    AND run_at <= now() ORDER BY priority, run_at DESC, id DESC LIMIT 1) < sqlc.arg(below)::int, false)
+    OR EXISTS (SELECT 1 FROM jobs WHERE lane = sqlc.arg(lane)::text AND lane <> '' AND state = 'running'
+        AND locked_until < now() AND priority < sqlc.arg(below)::int))::bool;
 
 -- What a lane has waiting, due now: at or above a priority, and in all.
 -- name: LaneDue :one
 SELECT count(*) FILTER (WHERE priority >= sqlc.arg(min_priority)::int)::bigint AS urgent, count(*)::bigint AS total
 FROM jobs WHERE lane = sqlc.arg(lane)::text AND lane <> '' AND state = 'pending' AND run_at <= now();
 
--- When a lane's next job falls due, if none is due now.
+-- A lease expiring sends no NOTIFY. Wake for it as well as a waiting
+-- job. While bulk work is held, only urgent work may wake us sooner
+-- than the load or rate recheck.
 -- name: LaneNextDue :one
-SELECT coalesce(min(run_at), now() + interval '1 hour')::timestamptz FROM jobs WHERE lane = $1 AND lane <> '' AND state = 'pending';
+SELECT coalesce(least(
+    (SELECT min(run_at) FROM jobs WHERE lane = sqlc.arg(lane)::text AND lane <> '' AND state = 'pending'
+        AND priority >= sqlc.arg(min_priority)::int),
+    (SELECT min(locked_until) FROM jobs WHERE lane = sqlc.arg(lane)::text AND lane <> '' AND state = 'running'
+        AND priority >= sqlc.arg(min_priority)::int)), now() + interval '1 hour')::timestamptz;
 
 -- Admin, Jobs, and the metrics: each lane's jobs by state. One branch per
 -- state, each through that state's partial index (jobs_lane_due,

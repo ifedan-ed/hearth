@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { placeDay, placeLanes, snap } from './layout'
+import { movedOccurrence, placeDay, placeLanes, snap } from './layout'
 import { addDays, addMonths, hourLabel, daysBetween, instantOf, offsetAt, parseWall, startOfWeek, wallAt, wallString, weekday } from './tz'
 import { describeRule, parseRule, ruleString } from './rrule'
-import { eventColours, palette } from './capi'
+import { eventColours, isInvitation, palette } from './capi'
 
 describe('zones', () => {
   it('reads wall clocks and offsets across summer time', () => {
@@ -20,6 +20,17 @@ describe('zones', () => {
     expect(instantOf(parseWall('2026-10-25T02:30:00'), 'Europe/Berlin')).toBe(Date.UTC(2026, 9, 25, 0, 30))
     expect(wallString(wallAt(Date.UTC(2026, 6, 1, 7, 30), 'Europe/Berlin'))).toBe('2026-07-01T09:30:00')
   })
+  it.each([
+    ['Pacific/Auckland', '02:30', '03:30'],
+    ['Pacific/Chatham', '03:15', '04:15'],
+  ])('uses the first repeated time and moves a skipped time forward in %s', (zone, local, afterGap) => {
+    const first = instantOf(parseWall(`2027-04-04T${local}:00`), zone)
+    expect(first).toBe(Date.UTC(2027, 3, 3, 13, 30))
+    expect(wallAt(first, zone)).toEqual(wallAt(first + 3600_000, zone))
+    const skipped = instantOf(parseWall(`2027-09-26T${local}:00`), zone)
+    expect(skipped).toBe(Date.UTC(2027, 8, 25, 14, 30))
+    expect(wallString(wallAt(skipped, zone))).toBe(`2027-09-26T${afterGap}:00`)
+  })
   it('does day arithmetic without zones', () => {
     expect(addDays('2026-03-28', 2)).toBe('2026-03-30')
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01')
@@ -32,6 +43,33 @@ describe('zones', () => {
 })
 
 describe('layout', () => {
+  it('only treats a meeting as an invitation when someone else organized it and invited me', () => {
+    const meeting = { organizer: 'host@example.org', myPartStat: 'ACCEPTED' }
+    expect(isInvitation(meeting)).toBe(true)
+    expect(isInvitation({ ...meeting, iOrganize: true })).toBe(false)
+    expect(isInvitation({ organizer: meeting.organizer })).toBe(false)
+    expect(isInvitation(null)).toBe(false)
+  })
+
+  it.each([
+    ['2027-03-27T08:00:00Z', '2027-03-28T07:00:00.000Z'],
+    ['2027-10-30T07:00:00Z', '2027-10-31T08:00:00.000Z'],
+  ])('moves the displayed 09:00 slot across the clock change from %s', (start, expected) => {
+    const original = {
+      start, end: new Date(Date.parse(start) + 3600_000).toISOString(),
+      title: 'Review', calendarId: 1, uri: 'review.ics', etag: 'a', busy: true,
+      invited: false, private: false, recurring: false, allDay: false,
+    }
+    const moved = movedOccurrence(original, { days: 1, minutes: 0, resize: false }, 'Europe/Berlin')
+    expect(moved.start).toBe(expected)
+    expect(Date.parse(moved.end) - Date.parse(moved.start)).toBe(3600_000)
+    const longer = movedOccurrence(moved, { days: 0, minutes: 30, resize: true }, 'Europe/Berlin')
+    expect(longer.start).toBe(expected)
+    expect(Date.parse(longer.end) - Date.parse(longer.start)).toBe(5400_000)
+    const earlier = movedOccurrence(moved, { days: 0, minutes: -600, resize: false }, 'Europe/Berlin')
+    expect(wallString(wallAt(Date.parse(earlier.start), 'Europe/Berlin'))).toBe(start.slice(0, 10) + 'T23:00:00')
+  })
+
   it('puts overlapping events side by side and widens where free', () => {
     const p = placeDay([
       { item: 'a', start: 540, end: 600 },

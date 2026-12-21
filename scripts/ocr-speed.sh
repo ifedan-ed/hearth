@@ -28,8 +28,6 @@ export E2E_ADMIN_PASSWORD="e2e-admin-$RANDOM$RANDOM" E2E_COPILOT_STANDIN=1
 # the shared server is doing (only the idle priority keeps it out of
 # the way).
 export JOBS_PAUSE_CPU_PERCENT=100 JOBS_PAUSE_MEMORY_PERCENT=100
-E2E_STANDIN_PORT=$(node -e "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")
-export E2E_STANDIN_PORT
 scripts/e2e-server.sh > "$out/server.log" 2>&1 &
 server=$!
 trap 'kill "$server" 2>/dev/null; wait "$server" 2>/dev/null; true' EXIT

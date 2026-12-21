@@ -5,7 +5,7 @@
 // form edits a copy of the record's CSL item, not a new one.
 import { useState } from 'react'
 import { Button, ErrorText, Field, useAction } from '../../ui/ui'
-import { rapi, TYPES, yearOf, type Collection, type CSL, type CSLName, type RecordFull } from './rapi'
+import { containerLabel, rapi, TYPES, yearOf, type CSL, type CSLName, type RecordFull } from './rapi'
 
 /** namesText writes names one per line, "Family, Given". */
 export function namesText(names: CSLName[] | undefined): string {
@@ -23,7 +23,7 @@ export function parseNames(text: string): CSLName[] {
 
 type Form = {
   type: string; title: string; authors: string; editors: string; container: string; year: string; month: string; day: string
-  volume: string; issue: string; page: string; publisher: string; place: string; doi: string; pmid: string; pmcid: string
+  volume: string; issue: string; page: string; publisher: string; place: string; doi: string; isbn: string; pmid: string; pmcid: string
   url: string; abstract: string; tags: string
 }
 
@@ -33,12 +33,12 @@ function formOf(it: CSL | null, tags: string[]): Form {
     type: it?.type ?? 'article-journal', title: it?.title ?? '', authors: namesText(it?.author), editors: namesText(it?.editor),
     container: it?.['container-title'] ?? '', year: it ? String(yearOf(it) || '') : '', month: d[1] ? String(d[1]) : '', day: d[2] ? String(d[2]) : '',
     volume: it?.volume ?? '', issue: it?.issue ?? '', page: it?.page ?? '', publisher: it?.publisher ?? '', place: it?.['publisher-place'] ?? '',
-    doi: it?.DOI ?? '', pmid: it?.PMID ?? '', pmcid: it?.PMCID ?? '', url: it?.URL ?? '', abstract: it?.abstract ?? '', tags: tags.join(', '),
+    doi: it?.DOI ?? '', isbn: it?.ISBN ?? '', pmid: it?.PMID ?? '', pmcid: it?.PMCID ?? '', url: it?.URL ?? '', abstract: it?.abstract ?? '', tags: tags.join(', '),
   }
 }
 
 /** itemOf applies the form to a copy of the item. */
-function itemOf(base: CSL | null, f: Form): CSL {
+function itemOf(base: CSL | null, f: Form, initial: Form): CSL {
   const it: CSL = { ...(base ?? { type: f.type }), type: f.type }
   const set = (k: keyof CSL, v: string) => {
     const t = v.trim()
@@ -53,56 +53,79 @@ function itemOf(base: CSL | null, f: Form): CSL {
   set('publisher', f.publisher)
   set('publisher-place', f.place)
   set('DOI', f.doi)
+  set('ISBN', f.isbn)
   set('PMID', f.pmid)
   set('PMCID', f.pmcid)
   set('URL', f.url)
   set('abstract', f.abstract)
-  const authors = parseNames(f.authors)
-  const editors = parseNames(f.editors)
-  if (authors.length) it.author = authors
-  else delete it.author
-  if (editors.length) it.editor = editors
-  else delete it.editor
-  const y = Number(f.year)
-  if (y) {
-    const parts: number[] = [y]
-    if (Number(f.month)) {
-      parts.push(Number(f.month))
-      if (Number(f.day)) parts.push(Number(f.day))
-    }
-    it.issued = { 'date-parts': [parts] }
-  } else delete it.issued
+  // Free-text names and a single date can represent only part of CSL.
+  // Leave particles, suffixes and date ranges intact on unrelated edits.
+  if (f.authors !== initial.authors) {
+    const authors = parseNames(f.authors)
+    if (authors.length) it.author = authors
+    else delete it.author
+  }
+  if (f.editors !== initial.editors) {
+    const editors = parseNames(f.editors)
+    if (editors.length) it.editor = editors
+    else delete it.editor
+  }
+  if (f.year !== initial.year || f.month !== initial.month || f.day !== initial.day) {
+    const y = Number(f.year)
+    if (y) {
+      const parts: number[] = [y]
+      if (Number(f.month)) {
+        parts.push(Number(f.month))
+        if (Number(f.day)) parts.push(Number(f.day))
+      }
+      it.issued = { 'date-parts': [parts] }
+    } else delete it.issued
+  }
   return it
 }
 
-export function RecordEditor({ record, lib, collection, onCancel, onSaved }: {
-  record?: RecordFull; lib?: number; collection?: number; collections?: Collection[]; onCancel: () => void; onSaved: (r: RecordFull) => void
-}) {
-  const [f, setF] = useState<Form>(() => formOf(record?.csl ?? null, record?.tags ?? []))
+function dateMessage(f: Form, initial: Form): string {
+  if (f.year === initial.year && f.month === initial.month && f.day === initial.day) return ''
+  const year = f.year.trim()
+  const month = f.month.trim()
+  const day = f.day.trim()
+  if (!year && !month && !day) return ''
+  if (!/^-?\d{1,4}$/.test(year) || !Number(year)) return 'Enter a year to complete the publication date.'
+  if (!month && !day) return ''
+  if (!/^\d{1,2}$/.test(month) || Number(month) < 1 || Number(month) > 12) return 'Enter a month from 1 to 12.'
+  if (!day) return ''
+  const date = new Date(0)
+  date.setUTCFullYear(Number(year), Number(month), 0)
+  const max = date.getUTCDate()
+  return /^\d{1,2}$/.test(day) && Number(day) >= 1 && Number(day) <= max ? '' : `Enter a day from 1 to ${max}.`
+}
+
+/** The add window owns its draft, so a visit to another tab cannot
+ * throw away fields. Existing records keep all their original CSL data. */
+export function useCitation(record?: RecordFull) {
+  const [initial] = useState(() => formOf(record?.csl ?? null, record?.tags ?? []))
+  const [f, setF] = useState(initial)
   const up = (k: keyof Form) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
-  const save = useAction(async () => {
-    const it = itemOf(record?.csl ?? null, f)
-    const tags = f.tags.split(',').map((t) => t.trim()).filter(Boolean)
-    const r = record
-      ? await rapi.update(record.id, { csl: it, tags, setTags: true })
-      : await rapi.create(lib!, it, collection || undefined, tags)
-    onSaved(r)
+  const dirty = (Object.keys(f) as (keyof Form)[]).some((key) => f[key] !== initial[key])
+  const data = () => ({
+    csl: itemOf(record?.csl ?? null, f, initial),
+    tags: f.tags.split(',').map((t) => t.trim()).filter(Boolean),
   })
-  const book = f.type === 'book' || f.type === 'chapter' || f.type === 'report' || f.type === 'thesis'
-  return (
-    <form className="ref-editor" onSubmit={(e) => { e.preventDefault(); void save.run() }}>
-      <label className="field">
-        <span>Type</span>
-        <select value={f.type} onChange={up('type')}>
-          {TYPES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-        </select>
-      </label>
-      <label className="field"><span>Title</span><textarea value={f.title} onChange={up('title')} rows={3} required /></label>
-      <label className="field"><span>Authors, one per line (Family, Given)</span><textarea value={f.authors} onChange={up('authors')} rows={4} /></label>
+  return { f, up, dirty, data, dateError: dateMessage(f, initial), reset: () => setF(initial) }
+}
+
+/** A short first page when adding by hand. The record sidebar keeps
+ * every field in view when editing a saved reference. */
+export function CitationFields({ draft, adding }: { draft: ReturnType<typeof useCitation>; adding?: boolean }) {
+  const { f, up } = draft
+  const book = ['book', 'chapter', 'report', 'thesis'].includes(f.type)
+  const online = f.type === 'webpage' || f.type === 'software'
+  const address = <Field label="Web address" value={f.url} onChange={up('url')} type="url" />
+  const doi = <Field label="DOI" value={f.doi} onChange={up('doi')} />
+  const extra = (
+    <>
       {book && <label className="field"><span>Editors</span><textarea value={f.editors} onChange={up('editors')} rows={2} /></label>}
-      <Field label={f.type === 'chapter' ? 'Book title' : f.type === 'paper-conference' ? 'Proceedings' : book ? 'Series' : 'Journal'} value={f.container} onChange={up('container')} />
       <div className="ref-editor-row">
-        <Field label="Year" value={f.year} onChange={up('year')} inputMode="numeric" />
         <Field label="Month" value={f.month} onChange={up('month')} inputMode="numeric" />
         <Field label="Day" value={f.day} onChange={up('day')} inputMode="numeric" />
       </div>
@@ -115,18 +138,58 @@ export function RecordEditor({ record, lib, collection, onCancel, onSaved }: {
         <Field label="Publisher" value={f.publisher} onChange={up('publisher')} />
         <Field label="Place" value={f.place} onChange={up('place')} />
       </div>}
-      <Field label="DOI" value={f.doi} onChange={up('doi')} />
+      {(book || online) && doi}
       <div className="ref-editor-row">
         <Field label="PMID" value={f.pmid} onChange={up('pmid')} inputMode="numeric" />
         <Field label="PMCID" value={f.pmcid} onChange={up('pmcid')} />
       </div>
-      <Field label="Web address" value={f.url} onChange={up('url')} type="url" />
+      {!online && address}
       <label className="field"><span>Abstract</span><textarea value={f.abstract} onChange={up('abstract')} rows={5} /></label>
       <Field label="Tags, separated by commas" value={f.tags} onChange={up('tags')} />
+    </>
+  )
+  return (
+    <>
+      <div className="ref-editor-type">
+        <label className="field">
+          <span>Type</span>
+          <select value={f.type} onChange={up('type')}>
+            {TYPES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+          </select>
+        </label>
+        <Field label="Year" value={f.year} onChange={up('year')} inputMode="numeric" />
+      </div>
+      {draft.dateError && <p className="field-error" role="alert">{draft.dateError}</p>}
+      <label className="field"><span>Title</span><textarea value={f.title} onChange={up('title')} rows={2} required /></label>
+      <label className="field"><span>Authors <span className="muted"> · Family, Given · one per line</span></span><textarea value={f.authors} onChange={up('authors')} rows={adding ? 2 : 4} /></label>
+      <div className={adding ? 'ref-add-publication' : 'stack'}>
+        <Field label={containerLabel(f.type)} value={f.container} onChange={up('container')} />
+        {book ? <Field label="ISBN" value={f.isbn} onChange={up('isbn')} />
+          : online ? address : doi}
+      </div>
+      {adding ? (
+        <details className="ref-extra">
+          <summary>More details</summary>
+          <div className="stack">{extra}</div>
+        </details>
+      ) : extra}
+    </>
+  )
+}
+
+/** Edit a saved reference in the sidebar. */
+export function RecordEditor({ record, onCancel, onSaved }: {
+  record: RecordFull; onCancel: () => void; onSaved: (r: RecordFull) => void
+}) {
+  const draft = useCitation(record)
+  const save = useAction(async () => onSaved(await rapi.update(record.id, { ...draft.data(), setTags: true })))
+  return (
+    <form className="ref-editor" onSubmit={(e) => { e.preventDefault(); if (!save.busy && !draft.dateError && draft.f.title.trim()) void save.run() }}>
+      <CitationFields draft={draft} />
       <ErrorText error={save.error} />
       <div className="actions">
         <Button kind="ghost" type="button" onClick={onCancel}>Cancel</Button>
-        <Button kind="primary" type="submit" busy={save.busy} disabled={!f.title.trim()}>{record ? 'Save' : 'Add'}</Button>
+        <Button kind="primary" type="submit" busy={save.busy} disabled={!draft.f.title.trim() || !!draft.dateError}>Save</Button>
       </div>
     </form>
   )

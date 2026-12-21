@@ -17,7 +17,7 @@ import { Link, navigate } from '../lib/router'
 import { placeOf } from '../screens/files/paths'
 import { Icon, useMoreIcons } from '../ui/icons'
 import { IconButton } from '../ui/ui'
-import { find, step, type Found } from './launcher'
+import { find, recentApps, step, type Found } from './launcherNavigation'
 import type { HearthModule, MenuGroup, SearchResult } from './modules'
 import { fileHref, useRecentFiles, type RecentFile } from './recentFiles'
 import { useRegistry } from './registry'
@@ -38,8 +38,8 @@ export type LauncherProps = {
   apps: HearthModule[]
   // The same apps by group, for "All apps".
   groups: MenuGroup[]
-  // The apps opened last (shell/launcher.ts, recentApps).
-  recent: HearthModule[]
+  // The last eight app ids remembered by the header.
+  recentIds: string[]
   current?: HearthModule
   // Unread counts by app id.
   badges: Record<string, number>
@@ -52,7 +52,8 @@ export type LauncherProps = {
   dismiss: () => void
 }
 
-export function Launcher({ boot, apps, groups, recent, current, badges, sheet, close, dismiss }: LauncherProps) {
+export function Launcher({ boot, apps, groups, recentIds, current, badges, sheet, close, dismiss }: LauncherProps) {
+  const recent = useMemo(() => recentApps(apps, recentIds, current?.kind === 'app' ? current.id : undefined), [apps, recentIds, current])
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(-1)
   // "All apps": every app under its group's caption, in place of the

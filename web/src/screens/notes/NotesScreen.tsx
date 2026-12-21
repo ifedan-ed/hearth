@@ -14,7 +14,7 @@ import { api, ApiError, type Schemas } from '../../api/client'
 import { on } from '../../lib/events'
 import { match, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
-import { AppFrame, AppNavigation, NavCaption, NavItem, NavSettings, NavToggle } from '../../ui/layout'
+import { AppFrame, AppNavigation, NavCaption, NavItem, NavSettings, NavToggle, useNavigationDrawerOpen } from '../../ui/layout'
 import { Icon } from '../../ui/icons'
 import { NavTreeRow } from '../../ui/navtree'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
@@ -56,6 +56,29 @@ function roomBeyondSheet(): boolean {
 export default function NotesScreen({ path, boot }: ScreenProps) {
   if (path === '/notes/clip') return <Suspense fallback={<Loading />}><ClipScreen /></Suspense>
   return <Notes path={path} me={boot.user?.id ?? 0} />
+}
+
+// Only /notes mounts this child. A late reply can refresh the notebooks
+// after a pick, but only the original visit can open its default section.
+function LandingSection({ sections, defaultFolder, busy }: { sections: Section[]; defaultFolder: () => Promise<number>; busy: boolean }) {
+  const drawer = useNavigationDrawerOpen()
+  const [made, setMade] = useState(0)
+  const section = useMemo(() => {
+    // A shared notebook can sort first. Prefer the last section still
+    // available, then this person's own default folder.
+    const last = lastSection()
+    return sections.find((s) => s.id === last)?.id ?? sections.find((s) => s.default)?.id
+  }, [sections]) ?? made
+  useEffect(() => {
+    if (section) return
+    let active = true
+    void defaultFolder().then((id) => { if (active) setMade(id) }, () => { if (active) toast('Could not open your notebook') })
+    return () => { active = false }
+  }, [section, defaultFolder])
+  useEffect(() => {
+    if (section && !drawer && !busy && location.pathname === '/notes') navigate(`/notes/s/${section}`, true)
+  }, [section, drawer, busy])
+  return null
 }
 
 function Notes({ path, me }: { path: string; me: number }) {
@@ -103,7 +126,17 @@ function Notes({ path, me }: { path: string; me: number }) {
   useEffect(() => { void loadBooks() }, [loadBooks])
   useEffect(() => { document.title = (page?.title ? page.title + ' - ' : '') + 'Notes - Hearth Suite' }, [page?.title])
 
-  // /notes, /notes/new and /notes/file/<id> lead somewhere real. One
+  // New page can be pressed while /notes is still finding the same
+  // folder. Both callers share the POST and the notebook refresh.
+  const pendingFolder = useRef<Promise<number> | null>(null)
+  const defaultFolder = useCallback(() => {
+    pendingFolder.current ??= napi.defaultFolder()
+      .then(({ sectionId }) => { void loadBooks(); return sectionId })
+      .finally(() => { pendingFolder.current = null })
+    return pendingFolder.current
+  }, [loadBooks])
+
+  // /notes/new and /notes/file/<id> lead somewhere real. One
   // page per visit to /notes/new: the notebooks reload while it is made
   // (the default folder may be new), and that must not make another.
   const making = useRef(false)
@@ -118,23 +151,8 @@ function Notes({ path, me }: { path: string; me: number }) {
       if (making.current) return
       making.current = true
       void newPage(0, true).finally(() => { making.current = false })
-      return
     }
-    if (path !== '/notes' || !allSections.length) return
-    // The section last open, else one's own default folder, never the
-    // first in the list (a notebook shared with one may sort there).
-    // The default folder is made when missing, as for a new page.
-    const open = allSections.find((s) => s.id === lastSection())?.id ?? allSections.find((s) => s.default)?.id
-    if (open) {
-      navigate(`/notes/s/${open}`, true)
-      return
-    }
-    if (making.current) return
-    making.current = true
-    void napi.defaultFolder()
-      .then((d) => { void loadBooks(); navigate(`/notes/s/${d.sectionId}`, true) }, () => toast('Could not open your notebook'))
-      .finally(() => { making.current = false })
-  }, [books, path, allSections])
+  }, [books, path])
 
   // /notes/shared/<share>: a notebook shared with one, opened from the
   // bell (shares.SetNotifyLink). In one's files it opens at its first
@@ -243,14 +261,8 @@ function Notes({ path, me }: { path: string; me: number }) {
   // folder"). replace: the address is /notes/new, which the page takes.
   const newPage = async (sec = canEditHere ? section : 0, replace = false) => {
     try {
-      let made = false
-      if (!sec) {
-        const known = allSections.find((s) => s.default)?.id
-        sec = known ?? (await napi.defaultFolder()).sectionId
-        made = !known
-      }
+      if (!sec) sec = allSections.find((s) => s.default)?.id ?? await defaultFolder()
       const p = await napi.createPage(sec, 'Untitled page')
-      if (made) void loadBooks()
       void loadPages(sec)
       navigate(`/notes/p/${p.id}`, replace)
     } catch (e) {
@@ -411,7 +423,10 @@ function Notes({ path, me }: { path: string; me: number }) {
           <NavSettings name="Notes settings" href="/settings/notes" />
         </>
       }>
-        <NavCaption title="Notebooks" action={<IconButton icon="plus" label="New notebook" onClick={() => setDialog({ kind: 'notebook' })} />} />
+        {/* NavCaption and NavItem close the drawer in click capture. Open
+            the dialog or menu in that same phase, so LandingSection
+            never sees a closed drawer before the action takes over. */}
+        <NavCaption title="Notebooks" action={<IconButton icon="plus" label="New notebook" onClickCapture={() => setDialog({ kind: 'notebook' })} />} />
         {books === null && <Loading />}
         {books?.map((nb) => {
           const open = !folded.includes(nb.id)
@@ -422,12 +437,12 @@ function Notes({ path, me }: { path: string; me: number }) {
               <NavTreeRow depth={0} className="note-book-row" name={<>{nb.name}{nb.shared && <span className="muted"> · {nb.owner}</span>}</>} icon="notebook"
                 fold={nb.sections.length ? { open, toggle: () => toggleFold(nb.id), label: nb.name, controls: `note-book-${nb.id}` } : undefined}
                 onContextMenu={(e) => bookMenu(e, nb)} onClick={() => nb.sections[0] && navigate(`/notes/s/${nb.sections[0].id}`)}
-                actions={<IconButton icon="more" label={`Actions for ${nb.name}`} onClick={(e) => bookMenu(e, nb)} />} />
+                actions={<IconButton icon="more" label={`Actions for ${nb.name}`} onClickCapture={(e) => bookMenu(e, nb)} />} />
               <div id={`note-book-${nb.id}`} role="group" aria-label={nb.name}>
                 {shown.map((s) => (
                   <NavItem key={s.id} className="note-section-row" name={s.name} lead={<span className="note-tab" style={{ background: s.color || nb.color || 'var(--accent)' }} />}
                     href={`/notes/s/${s.id}`} active={s.id === section} onContextMenu={(e) => sectionMenu(e, s, nb)}
-                    actions={<IconButton icon="more" label={`Actions for ${s.name}`} onClick={(e) => sectionMenu(e, s, nb)} />} />
+                    actions={<IconButton icon="more" label={`Actions for ${s.name}`} onClickCapture={(e) => sectionMenu(e, s, nb)} />} />
                 ))}
               </div>
             </div>
@@ -435,6 +450,8 @@ function Notes({ path, me }: { path: string; me: number }) {
         })}
       </AppNavigation>
     }>
+      {path === '/notes' && allSections.length > 0 &&
+        <LandingSection sections={allSections} defaultFolder={defaultFolder} busy={!!(menu || dialog || panel)} />}
       <div className="notes-panes">
         <section className={`notes-list${showList ? ' shown' : ''}`} aria-label="Pages">
           {sel.selecting && !foot ? <SelectionBar sel={sel} actions={barActions} label="Selection" /> : (

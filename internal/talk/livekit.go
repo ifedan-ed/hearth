@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -266,6 +267,8 @@ func (l *LiveKit) twirp(ctx context.Context, method, room string, in any) ([]byt
 	return l.call(ctx, "livekit.RoomService/"+method, lkClaims{Video: &videoGrant{Room: room, RoomAdmin: true, RoomCreate: true}}, in)
 }
 
+var errLiveKitUnavailable = errors.New("livekit unavailable")
+
 // call makes one Twirp JSON request to LiveKit with a token of the
 // claims given, good for a minute.
 func (l *LiveKit) call(ctx context.Context, method string, claims lkClaims, in any) ([]byte, error) {
@@ -290,11 +293,21 @@ func (l *LiveKit) call(ctx context.Context, method string, claims lkClaims, in a
 	}
 	defer res.Body.Close()
 	msg, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	switch {
-	case res.StatusCode == http.StatusOK:
+	if res.StatusCode == http.StatusOK {
 		return msg, nil
-	case res.StatusCode == http.StatusNotFound && bytes.Contains(msg, []byte("not_found")):
-		return nil, nil
 	}
-	return nil, fmt.Errorf("livekit: %s: %s: %.200s", method, res.Status, msg)
+	var reply struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(msg, &reply) == nil {
+		switch {
+		case res.StatusCode == http.StatusNotFound && reply.Code == "not_found":
+			return nil, nil
+		case reply.Code == "unavailable":
+			return nil, fmt.Errorf("%w: %s: HTTP %d", errLiveKitUnavailable, method, res.StatusCode)
+		}
+	}
+	// Errors reach job logs. A provider can echo a phone number or a
+	// participant identity in the body or even the status text.
+	return nil, fmt.Errorf("livekit: %s: HTTP %d", method, res.StatusCode)
 }

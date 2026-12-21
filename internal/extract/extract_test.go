@@ -100,6 +100,12 @@ func TestText(t *testing.T) {
 			t.Errorf("%s: %q has text it should not", c.name, got)
 		}
 	}
+	if _, err := x.Text(ctx, "a.txt", "text/plain", []byte("binary\x00tail")); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("binary data with a text name: %v", err)
+	}
+	if got := tidy("First\x00second"); got != "First second" {
+		t.Errorf("embedded zero in decoded document: %q", got)
+	}
 	if _, err := x.Text(ctx, "a.png", "image/png", []byte{1}); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("png: %v", err)
 	}

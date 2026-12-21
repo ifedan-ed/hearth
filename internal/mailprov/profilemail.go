@@ -350,11 +350,23 @@ func (s *Service) DeviceMailboxes(ctx context.Context, u mailapp.User, ap Profil
 		if err != nil {
 			return nil, err
 		}
-		if _, err := q.AddMailDevicePassword(ctx, store.AddMailDevicePasswordParams{AppPasswordID: &ap.ID, Address: m.Address,
-			RemoteAccount: remote, CredentialID: pw.ID}); err != nil {
-			// Not recorded: nothing would ever revoke it, so it goes now.
-			_ = s.d.Client.RevokeAppPassword(ctx, remote, pw.ID)
-			return nil, err
+		record, err := q.AddMailDevicePassword(ctx, store.AddMailDevicePasswordParams{
+			AccountID: id, UserID: u.ID, AppPasswordID: ap.ID, Address: m.Address, RemoteAccount: remote, CredentialID: pw.ID,
+		})
+		if err != nil || record.AppPasswordID == nil {
+			// Finish revocation even if the caller left. A stale connection
+			// left a detached row for the sweep if the server is away.
+			cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer stop()
+			if err != nil {
+				// Nothing was recorded for the sweep.
+				_ = s.d.Client.RevokeAppPassword(cleanup, remote, pw.ID)
+				return nil, err
+			}
+			if err := s.revokeDevicePasswords(cleanup, record); err != nil {
+				s.Kick(cleanup)
+			}
+			return nil, ErrNotOffered
 		}
 		out = append(out, DeviceMailbox{Host: s.host(), Address: m.Address, Password: pw.Secret})
 	}
@@ -373,6 +385,13 @@ func (s *Service) SweepDevicePasswords(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	return s.revokeDevicePasswords(ctx, gone...)
+}
+
+// revokeDevicePasswords forgets a detached row only after the server
+// confirms the credential is gone. The next sweep picks up any left.
+func (s *Service) revokeDevicePasswords(ctx context.Context, gone ...store.MailDevicePassword) error {
+	q := store.New(s.d.Pool)
 	for _, g := range gone {
 		if err := s.d.Client.RevokeAppPassword(ctx, g.RemoteAccount, g.CredentialID); err != nil {
 			return err // tried again on the next round

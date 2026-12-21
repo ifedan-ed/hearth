@@ -24,13 +24,14 @@ nothing needs building.
 
 ## Preparing the folder
 
-Make the folders and the master key:
+Start in a new folder. If Hearth is already installed, follow
+[Upgrading](#upgrading) and keep the existing master key.
 
 ```sh
-mkdir -p /srv/hearth/{postgres,secrets,data/files,data/sync-lineage}
+sudo mkdir /srv/hearth && sudo chown "$(id -u):$(id -g)" /srv/hearth
 cd /srv/hearth
-openssl rand -hex 32 > secrets/master.key
-chmod 600 secrets/master.key
+mkdir -p postgres secrets data/files data/sync-lineage
+(umask 077 && set -C && openssl rand -hex 32 > secrets/master.key)
 sudo chown -R 65532:65532 data/files data/sync-lineage secrets/master.key
 sudo chmod 700 data/sync-lineage
 ```
@@ -41,25 +42,36 @@ sudo chmod 700 data/sync-lineage
 
 ## Writing the compose file
 
-Download the example files from the hearth-server repository into the
-folder:
+Download the example files into the new folder. These commands stop
+if a file already exists.
 
 ```sh
-base=https://raw.githubusercontent.com/ifedan-ed/hearth-server/main/deploy
-curl -fsSL -o docker-compose.yml $base/compose/docker-compose.yml
-curl -fsSL -o .env $base/compose/.env.example
-curl -fsSL -o livekit.yaml $base/compose/livekit.yaml
-curl -fsSL -o postgres/postgresql.conf $base/postgres/postgresql.conf
+(
+  set -eC
+  base=https://raw.githubusercontent.com/ifedan-ed/hearth-server/main/deploy
+  curl -fsSL "$base/compose/docker-compose.yml" > docker-compose.yml
+  (umask 077 && curl -fsSL "$base/compose/.env.example" > .env)
+  curl -fsSL "$base/compose/livekit.yaml" > livekit.yaml
+  curl -fsSL "$base/postgres/postgresql.conf" > postgres/postgresql.conf
+  chmod 755 postgres
+  chmod 644 postgres/postgresql.conf
+)
 ```
 
 In `.env`, set `POSTGRES_PASSWORD` (`openssl rand -hex 24`),
-`VALKEY_PASSWORD` (`openssl rand -hex 32`) and `HEARTH_TAG`, the release
-to run. In `docker-compose.yml`, replace `hearth.example.org` with your
+`VALKEY_PASSWORD` (`openssl rand -hex 32`) and `HEARTH_TAG`, a
+[published image tag](https://github.com/users/ifedan-ed/packages/container/package/hearth).
+In `docker-compose.yml`, replace `hearth.example.org` with your
 address. The file runs Hearth with a read-only image, no Linux
 capabilities, its own Postgres and Valkey, backups through restic, and
 optional outgoing mail (the `MAIL_SMTP_*` lines). Calls and phone
 dial-in are in the same file, off until their compose profiles are
 named ([Talk and calls](calls.md)).
+
+In this file, put Hearth settings under `x-hearth-environment` at
+the top. Leave `environment: *env` in the `hearth` service so it
+inherits those settings. Add file mounts under that service's
+existing `volumes` list.
 
 > Note: A wrong setting stops Hearth at start with every mistake listed
 > at once.
@@ -69,8 +81,9 @@ named ([Talk and calls](calls.md)).
 Start it and check that it answers:
 
 ```sh
-docker compose up -d
-curl -fsS http://127.0.0.1:8080/readyz
+docker compose config --quiet
+docker compose up -d --wait
+curl -fsS --retry 60 --retry-connrefused --retry-delay 2 http://127.0.0.1:8080/readyz
 ```
 
 Migrations run before Hearth serves. `/readyz` answers once Postgres,
@@ -78,12 +91,14 @@ Valkey, the file store and the event stream work.
 
 ## Making the first administrator
 
-Put the password in a file, then:
+Save a strong password in your password manager. Put just that password
+in a new file named `admin-password.txt` with mode `600` in the
+deployment folder. Replace the email address with yours.
 
 ```sh
 docker compose exec -T hearth /hearth user create \
-  --username admin --email admin@example.org --admin < admin-password.txt
-rm admin-password.txt
+  --username admin --email admin@example.org --admin < admin-password.txt &&
+  rm admin-password.txt
 ```
 
 The password is read from standard input, so it is never in the process
@@ -91,15 +106,10 @@ list or your shell history.
 
 ## Adding HTTPS
 
-Hearth speaks plain HTTP on 127.0.0.1:8080, so put a reverse proxy in
-front. With Caddy, which gets the certificate by itself:
-
-```
-hearth.example.org {
-	encode zstd gzip
-	reverse_proxy 127.0.0.1:8080
-}
-```
+Hearth speaks plain HTTP on 127.0.0.1:8080. Follow
+[Configuring Caddy](install.md#configuring-caddy) to get a certificate
+automatically. Use the complete example so private booking, sharing
+and sign-in links stay out of [proxy logs](install.md#keeping-sign-in-addresses-private).
 
 Open `https://hearth.example.org`, sign in, and go to Administration to
 invite people and set sign-in and security policies. Traefik and nginx
@@ -131,8 +141,8 @@ Set `HEARTH_TAG` in `.env` to the new release, then:
 cd /srv/hearth
 docker compose pull hearth
 docker compose exec -T hearth-postgres pg_dump -U hearth -Fc hearth > hearth-$(date +%F).dump
-docker compose up -d hearth
-curl -fsS http://127.0.0.1:8080/readyz
+docker compose up -d --wait hearth
+curl -fsS --retry 60 --retry-connrefused --retry-delay 2 http://127.0.0.1:8080/readyz
 ```
 
 Read the release notes first for new or required settings. Hearth never
@@ -142,8 +152,13 @@ commit and run it on the dump taken before. See [Upgrades and migrations](upgrad
 ## Next steps
 
 - [Office](office.md): Hearth Office for Word, Excel and PowerPoint files.
-- [Talk and calls](calls.md): `TALK: "true"`, LiveKit for calls (compose
-  profile `calls`), and phone dial-in to meetings (profile `dialin`).
+- [Turn on Talk](calls.md#turning-talk-on) and choose the default for
+  sealed key copies. The `calls` profile adds LiveKit and the `dialin`
+  profile adds phone access to Talk meetings.
+- [Connecting plugNmeet](calls.md#connecting-a-plugnmeet-server) for
+  calendar events and appointments.
+- [Setting up meeting accounts](meetings.md) for Google Meet, Zoom,
+  Microsoft Teams and BigBlueButton.
 - [Mailboxes and mail](mailboxes.md): Hearth Mail or any IMAP and JMAP
   server.
 - Browser notifications: the three `PUSH_WEB_VAPID_*` settings

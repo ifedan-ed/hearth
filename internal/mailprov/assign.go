@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"hearth/internal/audit"
 	"hearth/internal/db"
@@ -175,6 +176,12 @@ func (s *Service) assign(ctx context.Context, actor audit.Actor, remoteID string
 	}
 	moved := have && *row.UserID != userID
 	if !have || moved {
+		// Once the directory records the new owner, finish the transfer
+		// even if the administrator closes the tab. A later assignment
+		// to the same person cannot identify the former owner.
+		var finish context.CancelFunc
+		ctx, finish = context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer finish()
 		err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 			details := map[string]any{"address": address, "how": "assigned"}
 			if moved {
@@ -187,7 +194,7 @@ func (s *Service) assign(ctx context.Context, actor audit.Actor, remoteID string
 				}
 				// Hearth's own sign-in for the old owner ends here; the
 				// imported password is the mailbox's and goes with it.
-				if err := q.DeleteMailboxWebPasswords(ctx, store.DeleteMailboxWebPasswordsParams{MailboxID: &row.ID}); err != nil {
+				if err := q.DeleteMailboxOwnPasswords(ctx, &row.ID); err != nil {
 					return err
 				}
 				if _, err := q.MoveMailboxPasswords(ctx, store.MoveMailboxPasswordsParams{MailboxID: &row.ID, UserID: userID, Name: importedName(address)}); err != nil {
@@ -212,10 +219,13 @@ func (s *Service) assign(ctx context.Context, actor audit.Actor, remoteID string
 			return Assignment{}, err
 		}
 		row.UserID = &userID
+		// Invalidate only after the new owner and the password removals
+		// commit. A device can reconnect as soon as the server is told.
+		s.endOwnershipSignins(ctx, address)
 	}
 	ref := refOf(row)
 	if from != nil {
-		if err := s.disconnectMailbox(ctx, *from, ref); err != nil {
+		if err := s.d.Mail.RemoveOwned(ctx, *from, ref.Address); err != nil {
 			return Assignment{}, err
 		}
 	}
@@ -239,6 +249,13 @@ func (s *Service) assign(ctx context.Context, actor audit.Actor, remoteID string
 			return Assignment{}, err
 		}
 		if err := s.d.Mail.RemoveOwned(ctx, u, address); err != nil {
+			return Assignment{}, err
+		}
+	}
+	// Remove the connections first, so a phone still being set up can
+	// no longer attach a password after this cleanup.
+	if !have || moved || len(others) != 0 {
+		if err := s.detachDevicePasswords(ctx, ref.Address, userID); err != nil {
 			return Assignment{}, err
 		}
 	}
@@ -327,17 +344,24 @@ func (s *Service) unassign(ctx context.Context, actor audit.Actor, remoteID stri
 	if se := refused[remoteID]; se != nil && se.Type != "notFound" {
 		return s.refusedByKey(ctx, row.Address, se)
 	}
+	// The directory already accepted the removal. Finish clearing the
+	// profile passwords and the Hearth assignment together.
+	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer stop()
 	owner, err := s.d.Person(ctx, *row.UserID)
 	gone := errors.Is(err, fault.NotFound)
 	if err != nil && !gone {
 		return err
 	}
 	if !gone {
-		if err := s.disconnectMailbox(ctx, owner, refOf(row)); err != nil {
+		if err := s.d.Mail.RemoveOwned(ctx, owner, row.Address); err != nil {
 			return err
 		}
 	}
-	return db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
+	if err := s.detachDevicePasswords(ctx, row.Address, 0); err != nil {
+		return err
+	}
+	err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 		// The row goes, and with it every password bound to the mailbox.
 		if err := q.DeleteProvisioned(ctx, row.ID); err != nil {
 			return err
@@ -345,6 +369,10 @@ func (s *Service) unassign(ctx context.Context, actor audit.Actor, remoteID stri
 		return audit.Record(ctx, q, actor, audit.MailLinked, audit.Target{Type: "user", ID: *row.UserID, Name: owner.Name},
 			map[string]any{"address": row.Address, "how": "unassigned"})
 	})
+	if err == nil {
+		s.endOwnershipSignins(ctx, row.Address)
+	}
+	return err
 }
 
 // AddressesOf are the addresses of the mailboxes assigned to a person,

@@ -184,12 +184,12 @@ func (s *Service) checker(ctx context.Context, personID int64, budget time.Durat
 	return &checker{lit: lit, arxiv: s.arxiv, until: s.now().Add(budget), now: s.now}, nil
 }
 
-// many checks records (extras beside them, nil for none), in order. PMIDs
-// go to PubMed together; every other lookup is one request, paced by its
-// source's limiter. Records not reached before the budget ends come back
-// with state "".
+// many returns checks in input order. PMIDs go to PubMed together.
+// The other sources use their own limiters. Rows not reached before
+// the start budget runs out keep an empty state.
 func (c *checker) many(ctx context.Context, items []csl.Item, extras []map[string]string) []checked {
 	out := make([]checked, len(items))
+	ids := make([]ident, len(items))
 	var pmids []string
 	var byPMID []int
 	for i, it := range items {
@@ -197,7 +197,8 @@ func (c *checker) many(ctx context.Context, items []csl.Item, extras []map[strin
 		if i < len(extras) {
 			ex = extras[i]
 		}
-		out[i].id = identOf(it, ex)
+		ids[i] = identOf(it, ex)
+		out[i].id = ids[i]
 		if out[i].id.kind == "PMID" {
 			pmids = append(pmids, out[i].id.value)
 			byPMID = append(byPMID, i)
@@ -206,15 +207,33 @@ func (c *checker) many(ctx context.Context, items []csl.Item, extras []map[strin
 	if len(pmids) > 0 && c.now().Before(c.until) {
 		c.pubmed(ctx, items, pmids, byPMID, out)
 	}
-	for i, it := range items {
-		if out[i].state != "" || out[i].id.kind == "PMID" {
-			continue
+	runLookups(ctx, ids, func(id ident, rows []int) bool {
+		if !c.now().Before(c.until) {
+			return false
 		}
-		if ctx.Err() != nil || !c.now().Before(c.until) {
-			break
+		lctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+		defer cancel()
+		if id.kind == "" {
+			i := rows[0]
+			out[i] = c.byTitle(lctx, items[i])
+			return true
 		}
-		out[i] = c.one(ctx, it, out[i].id)
-	}
+		off, source, err := official(lctx, c.lit, c.arxiv, id)
+		for _, i := range rows {
+			switch {
+			case errors.Is(err, ncbi.ErrNotFound):
+				if id.kind == "DOI" {
+					source = "Crossref, DataCite"
+				}
+				out[i].state, out[i].source = checkNotFound, source
+			case err != nil:
+				out[i].state, out[i].source = checkUnreachable, source
+			default:
+				out[i] = judge(items[i], off, source, id)
+			}
+		}
+		return true
+	})
 	return out
 }
 
@@ -245,57 +264,6 @@ func (c *checker) pubmed(ctx context.Context, items []csl.Item, pmids []string, 
 		out[i] = judge(items[i], nr.CSL, "PubMed", out[i].id)
 		out[i].extra = nr.Extra
 	}
-}
-
-// one checks a record by its identifier, or by its title when it has
-// none.
-func (c *checker) one(ctx context.Context, it csl.Item, id ident) checked {
-	lctx, cancel := context.WithTimeout(ctx, lookupTimeout)
-	defer cancel()
-	var (
-		off    csl.Item
-		source string
-		err    error
-	)
-	switch id.kind {
-	case "":
-		return c.byTitle(lctx, it)
-	case "DOI":
-		off, source, err = c.lit.ResolveDOI(lctx, id.value)
-	case "arXiv":
-		source = "arXiv"
-		var p preprints.Paper
-		if p, err = c.arxiv.ArxivPaper(lctx, id.value); err == nil {
-			off = p.CSL()
-		} else if errors.Is(err, preprints.ErrNotFound) {
-			err = ncbi.ErrNotFound
-		}
-	case "ISBN":
-		source = "Open Library"
-		off, err = c.lit.ISBN(lctx, id.value)
-	case "PMID":
-		recs, e := c.lit.Records(lctx, []string{id.value})
-		source, err = "PubMed", e
-		if err == nil && len(recs) == 0 {
-			err = ncbi.ErrNotFound
-		}
-		if err == nil {
-			nr := fromPubMed(recs[0])
-			out := judge(it, nr.CSL, source, id)
-			out.extra = nr.Extra
-			return out
-		}
-	}
-	switch {
-	case errors.Is(err, ncbi.ErrNotFound):
-		if id.kind == "DOI" {
-			source = "Crossref, DataCite"
-		}
-		return checked{state: checkNotFound, source: source, id: id}
-	case err != nil:
-		return checked{state: checkUnreachable, source: source, id: id}
-	}
-	return judge(it, off, source, id)
 }
 
 // judge compares a record with its source's: the same paper when their

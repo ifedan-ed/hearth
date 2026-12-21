@@ -8,7 +8,7 @@
 // with thousands of strokes stays as cheap to change as a small one.
 import { memo } from 'react'
 import {
-  cachedOutline, dark, highlightColorNames, highlightColors, highlightWidths, inkColorNames, inkColors, outline, penWidths, readInk, simulated,
+  cachedOutline, dark, followInk, highlightColorNames, highlightColors, highlightWidths, inkColorNames, inkColors, merge, outline, penWidths, readInk, simulated,
   strokeID, toInk, widthNames, writeInk, type Stroke,
 } from './ink'
 
@@ -39,7 +39,7 @@ export function InkPaths({ strokes, hide }: { strokes: Stroke[]; hide?: Readonly
 // and the first page's import of that chunk grows (docs/performance.md,
 // "Ink: the editor's chunk").
 export const inkKit = {
-  InkPaths, outline, simulated, strokeID, toInk, readInk, writeInk,
+  InkPaths, followInk, merge, outline, simulated, strokeID, toInk, readInk, writeInk,
   inkColors, inkColorNames, highlightColors, highlightColorNames, penWidths, highlightWidths, widthNames,
 }
 export type InkKit = typeof inkKit

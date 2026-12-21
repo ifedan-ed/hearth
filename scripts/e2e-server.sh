@@ -10,6 +10,17 @@ cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
 : "${TEST_DATABASE_URL:?}" "${TEST_VALKEY_URL:?}" "${E2E_ADMIN_PASSWORD:?}"
 port=${E2E_PORT:-18930}
+export E2E_PORT="$port"
+
+# Read only a listener's own readiness file. A helper that failed to
+# bind must fail startup immediately, even if another server answers.
+wait_listener() {
+  local name=$1 pid=$2 file=$3
+  until [ -s "$file" ]; do
+    kill -0 "$pid" 2>/dev/null || { echo "e2e-server: $name stopped during startup" >&2; return 1; }
+    sleep 0.1
+  done
+}
 # The server's folder (the binary, the master key, the files people upload
 # in the tests) lives on disk in this checkout, never in /tmp: /tmp is kept
 # in memory on Maintainer's server, and a test server that is killed outright
@@ -67,9 +78,21 @@ export GIPHY_API_KEY=e2e-giphy-standin
 # (web/e2e/talk-calls.spec.ts).
 if [ -n "${E2E_CALLS_PORT:-}" ]; then
   [ -x .work/bin/livekit-server ] || scripts/fetch-livekit.sh >/dev/null
+  # LiveKit keeps its SIP trunks and dispatch rules in Redis, including
+  # when the test supplies the caller itself. Use a separate database
+  # on this run's throwaway Valkey. resetdb checked the URL above.
+  calls_redis=$(node -e '
+    const url = new URL(process.env.TEST_VALKEY_URL)
+    const db = Number(url.pathname.slice(1)) === 1 ? 2 : 1
+    process.stdout.write(JSON.stringify({
+      address: url.hostname + ":" + (url.port || 6379), db,
+      username: decodeURIComponent(url.username), password: decodeURIComponent(url.password)
+    }))
+  ')
   cat > "$work/livekit.yaml" <<YAML
 port: $E2E_CALLS_PORT
 bind_addresses: ["127.0.0.1"]
+redis: $calls_redis
 rtc:
   tcp_port: $E2E_CALLS_TCP_PORT
   udp_port: $E2E_CALLS_UDP_PORT
@@ -94,7 +117,10 @@ logging:
 YAML
   .work/bin/livekit-server --config "$work/livekit.yaml" &
   livekit_pid=$!
-  until curl -fsS "http://127.0.0.1:$E2E_CALLS_PORT/" >/dev/null 2>&1; do sleep 0.1; done
+  until curl -fsS "http://127.0.0.1:$E2E_CALLS_PORT/" >/dev/null 2>&1; do
+    kill -0 "$livekit_pid" || { echo "e2e-server: LiveKit stopped during startup" >&2; exit 1; }
+    sleep 0.1
+  done
   export CALLS_LIVEKIT_URL=ws://127.0.0.1:$E2E_CALLS_PORT CALLS_LIVEKIT_API_URL=http://127.0.0.1:$E2E_CALLS_PORT
   export CALLS_LIVEKIT_KEY=e2e-calls CALLS_LIVEKIT_SECRET=$E2E_CALLS_SECRET
 fi
@@ -106,13 +132,15 @@ if [ -n "${E2E_LITELLM_KEY_FILE:-}" ]; then
 # (e2e/copilot.spec.ts): fixed answers, streamed a word at a time.
 elif [ -n "${E2E_COPILOT_STANDIN:-}" ]; then
   go build -o "$work/standin" ./scripts/standin-llm
-  # The port is the kernel's free pick (web/playwright.config.ts), never
-  # a fixed one that another checkout's server may hold.
-  sport=${E2E_STANDIN_PORT:?web/playwright.config.ts chooses it with E2E_COPILOT_STANDIN=1}
-  "$work/standin" "127.0.0.1:$sport" &
+  "$work/standin" "127.0.0.1:${E2E_STANDIN_PORT:-0}" "$work/standin.port" &
   standin_pid=$!
+  wait_listener standin-llm "$standin_pid" "$work/standin.port"
+  sport=$(<"$work/standin.port")
   printf 'standin-key' > "$work/standin.key"
-  until curl -fsS -H 'Authorization: Bearer standin-key' "http://127.0.0.1:$sport/model/info" >/dev/null 2>&1; do sleep 0.1; done
+  until curl -fsS -H 'Authorization: Bearer standin-key' "http://127.0.0.1:$sport/model/info" >/dev/null 2>&1; do
+    kill -0 "$standin_pid" 2>/dev/null || { echo "e2e-server: standin-llm stopped during startup" >&2; exit 1; }
+    sleep 0.1
+  done
   export LITELLM_URL=http://127.0.0.1:$sport LITELLM_KEY_FILE=$work/standin.key
   E2E_COPILOT_MODEL=${E2E_COPILOT_MODEL:-standin}
 fi
@@ -151,7 +179,10 @@ if [ -n "${MAIL_TEST_JMAP_URL:-}" ]; then
   # was a failure, and after enough of them the server banned the Docker
   # bridge's gateway, where every test connects from (seen 2026-12-05 with
   # hearth-mail:b1547e9227db: every later mail test failed).
-  if [ -n "${MAIL_TEST_HEARTH_URL:-}" ]; then
+  # Upstream Inbuxa ignores the channel settings. Its tests still get
+  # the proposed address, which another service can take while the mail
+  # server starts. Only a Hearth Mail build needs a listener there.
+  if [ -n "${MAIL_TEST_HEARTH_MAIL:-}" ] && [ -n "${MAIL_TEST_HEARTH_URL:-}" ]; then
     export INTERNAL_LISTEN=${MAIL_TEST_HEARTH_URL#http://} MAIL_SERVICE_KEY_FILE=${MAIL_TEST_HEARTH_KEY:?MAIL_TEST_HEARTH_URL without MAIL_TEST_HEARTH_KEY}
   fi
   # Mail's search by meaning is the content index's (its embedding model
@@ -210,9 +241,10 @@ fi
 # Typst packages: Hearth's mirror in the server's folder, fetching from a
 # stand-in registry (scripts/typst-registry) on a port the kernel picks.
 go build -o "$work/typst-registry" ./scripts/typst-registry
-registry_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-"$work/typst-registry" "127.0.0.1:$registry_port" &
+"$work/typst-registry" 127.0.0.1:0 "$work/registry.port" &
 registry_pid=$!
+wait_listener typst-registry "$registry_pid" "$work/registry.port"
+registry_port=$(<"$work/registry.port")
 export TYPST_PACKAGES="$work/typst-packages" TYPST_PACKAGES_URL="http://127.0.0.1:$registry_port"
 if [ -x imageops/bin/hearth-image ]; then
   export IMAGE_ENGINE="$PWD/imageops/bin/hearth-image"
@@ -266,7 +298,7 @@ fi
 go build -o "$work/standin-translate" ./scripts/standin-translate
 "$work/standin-translate" "$work/translate.addr" &
 translate_pid=$!
-until [ -s "$work/translate.addr" ]; do sleep 0.1; done
+wait_listener standin-translate "$translate_pid" "$work/translate.addr"
 export LIBRETRANSLATE_URL=$(cat "$work/translate.addr")
 # The stand-in Bot API (scripts/standin-telegram: made-up sticker sets,
 # on the port the kernel gives it) with its bot token, so Talk's sticker
@@ -275,7 +307,7 @@ export LIBRETRANSLATE_URL=$(cat "$work/translate.addr")
 go build -o "$work/standin-telegram" ./scripts/standin-telegram
 "$work/standin-telegram" 127.0.0.1:0 e2e-telegram-token "$work/telegram.addr" &
 telegram_pid=$!
-until [ -s "$work/telegram.addr" ]; do sleep 0.1; done
+wait_listener standin-telegram "$telegram_pid" "$work/telegram.addr"
 export TELEGRAM_BOT_TOKEN=e2e-telegram-token TELEGRAM_API_URL="http://$(cat "$work/telegram.addr")"
 "$work/hearth" migrate >/dev/null
 # The test accounts start with empty files, as the specs expect: no
@@ -288,7 +320,7 @@ export TELEGRAM_BOT_TOKEN=e2e-telegram-token TELEGRAM_API_URL="http://$(cat "$wo
 go build -o "$work/standin-immich" ./scripts/standin-immich
 "$work/standin-immich" 127.0.0.1:0 "$work/immich.addr" &
 immich_pid=$!
-until [ -s "$work/immich.addr" ]; do sleep 0.1; done
+wait_listener standin-immich "$immich_pid" "$work/immich.addr"
 "$work/hearth" immich default "http://$(cat "$work/immich.addr")" >/dev/null
 for d in wordnet:wordnet.xml wiktionary-en:kaikki-en.jsonl wiktionary-es:kaikki-es.jsonl wiktionary-fr:kaikki-fr.jsonl; do
   "$work/hearth" dict import "${d%%:*}" --version e2e "internal/dict/testdata/${d#*:}" >/dev/null
@@ -329,8 +361,7 @@ fi
 # job, its health listener on a port the kernel picks.
 jobs_pid=
 if [ -n "${E2E_SPLIT:-}" ]; then
-  jport=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-  HEARTH_ROLE=jobs LISTEN=127.0.0.1:$jport "$work/hearth" serve &
+  HEARTH_ROLE=jobs LISTEN=127.0.0.1:0 "$work/hearth" serve &
   jobs_pid=$!
   export HEARTH_ROLE=web
 fi

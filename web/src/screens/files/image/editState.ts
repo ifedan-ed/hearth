@@ -12,6 +12,7 @@
 // picture at that step, so an edit made on the screen's copy applies to
 // the full picture unchanged.
 import type { Op, Recipe } from './api'
+import { pixelCrop, resizePlan, type Resize, type ResizePlan, type Size } from './resize'
 
 export type Aspect = 'free' | 'original' | '1:1' | '4:3' | '3:2' | '16:9' | '3:4' | '2:3' | '9:16'
 export const ASPECTS: Aspect[] = ['free', 'original', '1:1', '4:3', '3:2', '16:9', '3:4', '2:3', '9:16']
@@ -49,7 +50,7 @@ export type Watermark = {
 }
 
 export type Format = 'jpeg' | 'png' | 'webp' | 'avif'
-export type Output = { format: Format; quality: number; width: number | null; height: number | null; metadata: 'all' | 'no_location' | 'none' }
+export type Output = { format: Format; quality: number; metadata: 'all' | 'no_location' | 'none' }
 
 export type Edit = {
   turns: number
@@ -63,6 +64,7 @@ export type Edit = {
   redactions: Rect[]
   shapes: Shape[]
   watermark: Watermark | null
+  resize: Resize | null
   output: Output
 }
 
@@ -71,7 +73,7 @@ export const FULL: Rect = { x: 0, y: 0, w: 1, h: 1 }
 export function initialEdit(format: Format): Edit {
   return {
     turns: 0, flipH: false, flipV: false, straighten: 0, crop: FULL, aspect: 'free', adjust: NO_ADJUST, filter: null,
-    redactions: [], shapes: [], watermark: null, output: { format, quality: 85, width: null, height: null, metadata: 'all' },
+    redactions: [], shapes: [], watermark: null, resize: null, output: { format, quality: 85, metadata: 'all' },
   }
 }
 
@@ -103,16 +105,16 @@ export function frameSize(e: Edit, w: number, h: number): [number, number] {
   return straightenedSize(tw, th, e.straighten)
 }
 
-// outputSize is the final size in pixels for a source of w x h.
-export function outputSize(e: Edit, w: number, h: number): [number, number] {
+// pictureSize uses the full file's dimensions, even though the canvas
+// draws a smaller copy. source is the selection before resizing.
+export type PictureSize = ResizePlan & { source: Size; selection: Rect }
+
+export function pictureSize(e: Edit, w: number, h: number): PictureSize {
   const [fw, fh] = frameSize(e, w, h)
-  const cw = Math.max(1, Math.round(e.crop.w * fw))
-  const ch = Math.max(1, Math.round(e.crop.h * fh))
-  const { width, height } = e.output
-  if (width && height) return [width, height]
-  if (width) return [width, Math.max(1, Math.round(ch * width / cw))]
-  if (height) return [Math.max(1, Math.round(cw * height / ch)), height]
-  return [cw, ch]
+  const crop = pixelCrop(e.crop, fw, fh)
+  const source = { width: crop.w, height: crop.h }
+  const selection = { x: crop.x / fw, y: crop.y / fh, w: crop.w / fw, h: crop.h / fh }
+  return { ...resizePlan(e.resize, source, e.output.format), source, selection }
 }
 
 // aspectRatio is the width over height a crop must keep (null: free).
@@ -187,7 +189,7 @@ export function overlaySvg(shapes: Shape[], w: number, h: number): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${body}</svg>`
 }
 
-const isFull = (r: Rect) => r.x <= 0 && r.y <= 0 && r.w >= 1 && r.h >= 1
+export const isFull = (r: Rect) => r.x <= 0 && r.y <= 0 && r.w >= 1 && r.h >= 1
 const isZero = (a: Adjust) => Object.values(a).every((v) => v === 0)
 
 // recipe turns an Edit into the server's operations for a source of
@@ -210,31 +212,37 @@ export function recipe(e: Edit, w: number, h: number): Recipe {
   if (wm && (wm.text?.trim() || wm.file)) {
     ops.push({ op: 'watermark', watermark: { anchor: wm.anchor, size: wm.size, opacity: wm.opacity, color: wm.color, ...(wm.file ? { file: wm.file.id } : { text: wm.text!.trim() }) } })
   }
-  const { width, height } = e.output
-  if (width || height) ops.push({ op: 'resize', fit: width && height ? 'exact' : 'inside', ...(width ? { width } : {}), ...(height ? { height } : {}) })
+  const size = pictureSize(e, w, h)
+  if (size.error) throw new RangeError(size.error)
+  if (size.op) ops.push(size.op)
   return { ops, output: { format: e.output.format, quality: e.output.quality, metadata: e.output.metadata } }
 }
 
 // History is undo and redo over Edits: a change made while dragging a
 // slider replaces the last step instead of adding one per move.
-export type History = { past: Edit[]; now: Edit; future: Edit[] }
+export type History = { initial: Edit; past: Edit[]; now: Edit; future: Edit[] }
 
-export const start = (e: Edit): History => ({ past: [], now: e, future: [] })
+export const start = (e: Edit): History => ({ initial: e, past: [], now: e, future: [] })
 
 export function change(h: History, patch: Partial<Edit>, merge = false): History {
   const next = { ...h.now, ...patch }
-  if (merge && h.past.length) return { past: h.past, now: next, future: [] }
-  return { past: [...h.past, h.now].slice(-100), now: next, future: [] }
+  if (merge && h.past.length) return { ...h, now: next, future: [] }
+  return { ...h, past: [...h.past, h.now].slice(-100), now: next, future: [] }
 }
 
 export function undo(h: History): History {
   if (!h.past.length) return h
-  return { past: h.past.slice(0, -1), now: h.past[h.past.length - 1], future: [h.now, ...h.future] }
+  return { ...h, past: h.past.slice(0, -1), now: h.past[h.past.length - 1], future: [h.now, ...h.future] }
 }
 
 export function redo(h: History): History {
   if (!h.future.length) return h
-  return { past: [...h.past, h.now], now: h.future[0], future: h.future.slice(1) }
+  return { ...h, past: [...h.past, h.now], now: h.future[0], future: h.future.slice(1) }
 }
 
-export const changed = (h: History) => h.past.length > 0
+// Reset size can put every field back while retaining undo. Compare
+// just the top-level fields, which are replaced on edit. This also
+// works after the initial state drops out of the last 100 undo steps.
+export function changed(h: History): boolean {
+  return (Object.keys(h.initial) as (keyof Edit)[]).some((key) => h.now[key] !== h.initial[key])
+}

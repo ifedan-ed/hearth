@@ -35,9 +35,10 @@ type Row struct {
 
 // Record is one reference in full.
 type Record struct {
-	ID      int64  `json:"id"`
-	Library int64  `json:"library"`
-	Key     string `json:"key"`
+	ID       int64  `json:"id"`
+	Library  int64  `json:"library"`
+	Key      string `json:"key"`
+	Existing bool   `json:"existing,omitempty" enum:"true" doc:"Only when adding a verified record returned one already in this library. The submitted fields were not saved."`
 	// URI names the record in documents' citations (stable for its life).
 	URI string   `json:"uri"`
 	CSL csl.Item `json:"csl"`
@@ -287,22 +288,22 @@ func (s *Service) Create(ctx context.Context, a Actor, g Grant, in NewRecord) (R
 	if _, err := s.settle(&row, c); err != nil {
 		return Record{}, err
 	}
-	if c.state == checkVerified {
-		idx, err := s.dupIndexOf(ctx, g.Library)
-		if err != nil {
-			return Record{}, err
-		}
-		if id, _, _ := idx.find(keysOf(row.rec.CSL)); id != 0 {
-			if in.Collection > 0 {
-				if err := s.q.RefAddToCollection(ctx, store.RefAddToCollectionParams{CollectionID: in.Collection, Ids: []int64{id}, LibraryID: g.Library}); err != nil {
-					return Record{}, err
-				}
-			}
-			return s.Get(ctx, a, g, id)
-		}
-	}
 	var id int64
-	err = s.tx(ctx, func(q *store.Queries) error {
+	var existing bool
+	err = s.addTx(ctx, g.Library, func(q *store.Queries) error {
+		if c.state == checkVerified {
+			idx, err := addIndex(ctx, q, g.Library, 1, row.rec.CSL)
+			if err != nil {
+				return err
+			}
+			if id, _, _ = idx.find(keysOf(row.rec.CSL)); id != 0 {
+				existing = true
+				if in.Collection > 0 {
+					return q.RefAddToCollection(ctx, store.RefAddToCollectionParams{CollectionID: in.Collection, Ids: []int64{id}, LibraryID: g.Library})
+				}
+				return nil
+			}
+		}
 		ids, err := s.insertMany(ctx, q, g.Library, a.ID, []newRow{row})
 		if err == nil {
 			id = ids[0]
@@ -312,7 +313,12 @@ func (s *Service) Create(ctx context.Context, a Actor, g Grant, in NewRecord) (R
 	if err != nil {
 		return Record{}, err
 	}
-	return s.Get(ctx, a, g, id)
+	saved, err := s.Get(ctx, a, g, id)
+	if err != nil {
+		return Record{}, err
+	}
+	saved.Existing = existing
+	return saved, nil
 }
 
 // newRow is a record about to be added, with the notes that go with it
@@ -632,6 +638,20 @@ func cleanExtra(m map[string]string) map[string]string {
 		out[k] = v
 	}
 	return out
+}
+
+// addTx serializes additions to one library, across instances. Resolve
+// sources before this call. Read duplicate keys through q only after the
+// wait. READ COMMITTED gives that statement a fresh snapshot even on
+// servers configured to keep one snapshot for the whole transaction.
+func (s *Service) addTx(ctx context.Context, lib int64, fn func(*store.Queries) error) error {
+	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		if err := q.RefLockAdds(ctx, lib); err != nil {
+			return err
+		}
+		return fn(q)
+	})
 }
 
 // tx runs fn in a transaction.

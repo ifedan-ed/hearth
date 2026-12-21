@@ -33,6 +33,8 @@
 #                                   API's mount tests run against them:
 #                                   `x86run go-test WORKTREE --external
 #                                   ./internal/storage/... ./internal/httpapi`.
+#   scripts/test.sh --scheduling    run calendar mail through a private Mailpit
+#                                   (the test runner go-test WORKTREE ./internal/pim/sched --scheduling).
 #   scripts/test.sh --dialin        the phone dial-in proof
 #                                   (scripts/test-dialin.sh) instead:
 #                                   `the test runner go-test WORKTREE --dialin`.
@@ -60,6 +62,7 @@ pass=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 # agent and a phone, in containers), so a test machine's runner can run
 # it: `the test runner go-test WORKTREE --dialin`.
 [ "${1:-}" = --dialin ] && { shift; exec scripts/test-dialin.sh "$@"; }
+[ "${1:-}" = --scheduling ] && { shift; exec scripts/test-scheduling.sh "$@"; }
 # --expand-contract --base-rev REV | --base-dir DIR: the previous release
 # on this tree's schema (scripts/test-expand-contract.sh) instead of the
 # suite, with Postgres and Valkey only: `the test runner go-test WORKTREE
@@ -102,8 +105,8 @@ docker run -d --name "$kv" -p 127.0.0.1::6379 valkey/valkey:9.1.2-alpine >/dev/n
 port() { docker port "$1" "$2/tcp" | head -1 | sed 's/.*://'; }
 # pg_kv_ready: wait for Postgres and Valkey and name them for the tests.
 pg_kv_ready() {
-  until docker exec "$pg" pg_isready -U postgres -d hearth >/dev/null 2>&1; do sleep 0.3; done
-  until docker exec "$kv" valkey-cli ping 2>/dev/null | grep -q PONG; do sleep 0.2; done
+  python3 -I scripts/lib/test-ready.py "$pg" docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres -d hearth
+  python3 -I scripts/lib/test-ready.py "$kv" docker exec "$kv" sh -c 'test "$(valkey-cli ping)" = PONG'
   export TEST_DATABASE_URL="postgres://postgres:$pass@127.0.0.1:$(port "$pg" 5432)/hearth?sslmode=disable"
   export TEST_VALKEY_URL="redis://127.0.0.1:$(port "$kv" 6379)/0"
 }
@@ -138,9 +141,9 @@ docker run -d --name "$vw" -p "127.0.0.1:$vwport:80" --tmpfs /data -e ADMIN_TOKE
   -e LOGIN_RATELIMIT_MAX_BURST=1000 -e UNAUTHENTICATED_RATELIMIT_MAX_BURST=1000 "$vwimage" >/dev/null
 s3port=$(port "$s3" 9000) qdport=$(port "$qd" 6333)
 pg_kv_ready
-until curl -fsS "http://127.0.0.1:$s3port/minio/health/ready" >/dev/null 2>&1; do sleep 0.3; done
-until curl -fsS "http://127.0.0.1:$vwport/alive" >/dev/null 2>&1; do sleep 0.3; done
-until curl -fsS "http://127.0.0.1:$qdport/readyz" >/dev/null 2>&1; do sleep 0.3; done
+python3 -I scripts/lib/test-ready.py "$s3" curl -fsS --max-time 4 "http://127.0.0.1:$s3port/minio/health/ready"
+python3 -I scripts/lib/test-ready.py "$vw" curl -fsS --max-time 4 "http://127.0.0.1:$vwport/alive"
+python3 -I scripts/lib/test-ready.py "$qd" curl -fsS --max-time 4 "http://127.0.0.1:$qdport/readyz"
 
 export TEST_VAULTWARDEN_URL="http://127.0.0.1:$vwport" TEST_VAULTWARDEN_ADMIN_TOKEN="$pass$pass" TEST_VAULTWARDEN_PUBLIC_URL="http://localhost:$vwport"
 export TEST_QDRANT_URL="http://127.0.0.1:$qdport" TEST_QDRANT_KEY="$pass"
@@ -208,13 +211,22 @@ if [ -z "${NO_MAIL_SERVER:-}" ]; then
   # run whenever the server is a Hearth Mail build, the default); a
   # server without the channel ignores both settings.
   bridge=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
-  chport=$(python3 -I -c 'import socket,sys; s=socket.socket(); s.bind((sys.argv[1], 0)); print(s.getsockname()[1])' "$bridge")
   # Hearth's CalDAV and CardDAV for the server's ActiveSync bridge, on a
   # port of its own beside the channel (a live Hearth serves them on its
   # public listener, never the channel's): internal/httpapi answers 401
   # there for its whole run and TestPhoneExchangeAccountEndToEnd lends it
   # a real Hearth.
-  davport=$(python3 -I -c 'import socket,sys; s=socket.socket(); s.bind((sys.argv[1], 0)); print(s.getsockname()[1])' "$bridge")
+  # Hold the three sockets together so their numbers are distinct. A
+  # connection to the reachability probe can keep its port busy after
+  # the probe exits. Neither Hearth listener should have to reuse it.
+  read -r chport davport probeport < <(python3 -I - "$bridge" <<'PY'
+import socket, sys
+ports = [socket.socket() for _ in range(3)]
+for sock in ports:
+    sock.bind((sys.argv[1], 0))
+print(*(sock.getsockname()[1] for sock in ports))
+PY
+  )
   # Can a container reach this machine at the bridge's address at all? A
   # host firewall that drops what comes in from docker0 (ufw with INPUT
   # DROP, on the test machine 2026-12-07) leaves the mail server unable to reach
@@ -223,9 +235,9 @@ if [ -z "${NO_MAIL_SERVER:-}" ]; then
   # unavailable", which says nothing of the cause. It is said here, once.
   python3 -I -c 'import socket,sys,time; s=socket.socket(); s.bind((sys.argv[1], int(sys.argv[2]))); s.listen(1); s.settimeout(8)
 try: s.accept()
-except OSError: pass' "$bridge" "$chport" &
+except OSError: pass' "$bridge" "$probeport" &
   probe=$!
-  if ! docker run --rm postgres:18.6-alpine sh -c "nc -z -w 4 $bridge $chport" >/dev/null 2>&1; then
+  if ! docker run --rm postgres:18.6-alpine sh -c "nc -z -w 4 $bridge $probeport" >/dev/null 2>&1; then
     echo "test.sh: containers cannot reach this machine at $bridge (a host firewall drops what comes in from the Docker bridge):" >&2
     echo "  Hearth Mail cannot reach Hearth's channel or DAV here, so the channel proofs and Hearth app-password sign-ins fail." >&2
     echo "  Allow it on this machine, for example: ufw allow in on docker0 from 172.17.0.0/16 to $bridge" >&2

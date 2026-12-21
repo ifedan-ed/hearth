@@ -189,6 +189,66 @@ def check_hooks(objs, name):
               f"{name}: the Job reads {kind} {n}, a hook made before it")
 
 
+def check_meetings(objs, name, full, shared, containers):
+    """Only selected providers have mounts. Logging changes only on OAuth callback paths."""
+    providers = {"google": "google_meet", "zoom": "zoom", "microsoft": "teams"}
+    clients = [p for p in providers if full or name == f"meeting-{p}"]
+    expected = {f"CONFERENCE_{p.upper()}_CLIENT_ID" for p in clients}
+    files = {f"CONFERENCE_{p.upper()}_CLIENT_SECRET_FILE": ("hearth-meetings", f"conference-{p}-client-secret")
+             for p in clients}
+    if full or name == "bigbluebutton":
+        expected.add("BIGBLUEBUTTON_URL")
+        files["BIGBLUEBUTTON_SECRET_FILE"] = ("hearth-bigbluebutton", "bigbluebutton-secret")
+    if full:
+        files["BIGBLUEBUTTON_CA_FILE"] = ("hearth-bigbluebutton", "bigbluebutton-ca.pem")
+        expected.add("PLUGNMEET_URL")
+        for suffix, key in (("API_KEY", "api-key"), ("API_SECRET", "api-secret"), ("CA", "ca.pem")):
+            files[f"PLUGNMEET_{suffix}_FILE"] = ("hearth-meetings", "plugnmeet-" + key)
+    prefixes = ("CONFERENCE_", "BIGBLUEBUTTON_", "PLUGNMEET_")
+    check({k for k in shared if k.startswith(prefixes)} == expected and all(shared.get(k) for k in expected),
+          f"{name}: only selected meeting IDs and origins in the ConfigMap")
+    for who, (spec, container) in containers.items():
+        env = env_of(container)
+        if name.startswith("meeting-"):
+            check(env.get("PUBLIC_URL") == "https://hearth.example.org:8443",
+                  f"{name}: {who} keeps the public callback port")
+        settings = expected | set(files) if who == "migration Job" else set(files)
+        check({k for k in env if k.startswith(prefixes)} == settings and
+              (who != "migration Job" or all(env.get(k) == shared.get(k) for k in expected)),
+              f"{name}: {who} has the expected meeting settings")
+        mounts = {(s["secret"]["name"], item["key"], item["path"])
+                  for volume in spec["volumes"] if volume["name"] == "secrets"
+                  for s in volume["projected"]["sources"] for item in s["secret"]["items"]}
+        for setting, (secret, key) in files.items():
+            check(env.get(setting) == f"/run/hearth/secrets/{key}" and (secret, key, key) in mounts,
+                  f"{name}: {who} mounts {setting} from the named Secret")
+    callback = named(objs, "Ingress", "hearth-meeting-callbacks")
+    if not clients or name == "full-external":
+        check(callback is None, f"{name}: no extra callback Ingress")
+        return
+    main = named(objs, "Ingress", "hearth")
+    check(bool(main and callback), f"{name}: dedicated meeting callbacks alongside normal routes")
+    if not main or not callback:
+        return
+    root = main["spec"]["rules"][0]
+    rule = callback["spec"]["rules"][0]
+    if name.startswith("meeting-"):
+        check(root["host"] == rule["host"] == "hearth.example.org" and
+              main["spec"].get("tls") == [{"hosts": ["hearth.example.org"], "secretName": "hearth-tls"}],
+              f"{name}: Ingress rules and TLS use the hostname alone")
+    paths = rule["http"]["paths"]
+    check(rule["host"] == root["host"] and len(paths) == len(clients) and
+          {p["path"] for p in paths} == {f"/api/v1/meeting-connections/{providers[c]}/callback" for c in clients} and
+          all(p["pathType"] == "Exact" and p["backend"] == root["http"]["paths"][0]["backend"] for p in paths),
+          f"{name}: exact callbacks use Hearth's host and service")
+    annotations = callback["metadata"]["annotations"]
+    normal = main["metadata"]["annotations"]
+    for action in ("enable-access-log", "enable-rewrite-log"):
+        key = "nginx.ingress.kubernetes.io/" + action
+        check(annotations.get(key) == "false" and key not in normal, f"{name}: {action} off only for callbacks")
+    check(all(annotations.get(k) == v for k, v in normal.items()), f"{name}: callbacks keep route protections")
+
+
 def check_render(objs, name, config_dir, fig, full):
     """The checks for one render; `full` adds the ones needing every companion."""
     cm = named(objs, "ConfigMap", "hearth-config")
@@ -203,6 +263,7 @@ def check_render(objs, name, config_dir, fig, full):
         d = named(objs, "Deployment", f"hearth-{role}")
         if d:
             containers[role] = (d["spec"]["template"]["spec"], d["spec"]["template"]["spec"]["containers"][0])
+    check_meetings(objs, name, full, shared, containers)
     for who, (spec, c) in containers.items():
         # What the container really gets: its env and the rendered
         # ConfigMaps it reads.

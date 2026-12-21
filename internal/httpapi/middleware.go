@@ -167,6 +167,21 @@ func (s *Server) SecurityHeaders(next http.Handler) http.Handler {
 		h := w.Header()
 		csp, perms := csp, perms
 		referrer := "same-origin"
+		// Moving a booking and joining a room can put the invitation in
+		// the address. Even another request to this installation may pass
+		// through a proxy that records Referer.
+		path := r.URL.Path
+		if strings.HasPrefix(path, "/p/") || strings.HasPrefix(path, "/meet/") ||
+			strings.HasPrefix(path, "/s/") || strings.HasPrefix(path, Prefix+"/talk/meet/") {
+			referrer = "no-referrer"
+			h.Set("Cache-Control", "no-store")
+		}
+		if strings.HasPrefix(r.URL.Path, Prefix+"/meeting-connections/") && strings.HasSuffix(r.URL.Path, "/callback") {
+			// Remove the provider reply before logging, routing or generic
+			// validation can see it, including on an expired browser session.
+			r = takeMeetingReply(r)
+			referrer = "no-referrer"
+		}
 		if strings.HasPrefix(r.URL.Path, ELinkPagePrefix) || strings.HasPrefix(r.URL.Path, Prefix+"/elink/") || r.URL.Path == "/elink-sw.js" {
 			csp, perms, referrer = elinkCSP, elinkPerms, "no-referrer"
 		} else if s.office != nil {

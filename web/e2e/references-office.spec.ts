@@ -21,7 +21,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Frame, type Page } from '@playwright/test'
 import { makeUser, password, shot, signIn, signedIn, unique, placeShare } from './helpers'
-import { dismiss, editor, loaded, session, until } from './office-helpers'
+import { dismiss, editor, loaded, session, until, withParts } from './office-helpers'
 
 test.skip(!process.env.E2E_OFFICE_URL, 'needs the office engines (scripts/office-engines.sh up)')
 test.skip(({ isMobile }) => isMobile, 'the toolbar tab is the desktop editor\'s')
@@ -257,7 +257,7 @@ test('the Cite tab browses: libraries, a team library, collections, Unfiled; cit
   await expect(places.getByRole('button', { name: new RegExp(team.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '.*Shared') })).toBeVisible()
   await expect(places.getByRole('button', { name: 'Unfiled' })).toBeVisible()
   await expect(p.locator('#listing .result')).toHaveCount(3)
-  await expect(p.locator('#listing .result').first().locator('.sub')).toHaveText(/·/)
+  await expect(p.locator('#listing .result').first().locator('.sub:not(.journal)')).toHaveText(/·/)
   // The collection lists its records and those of Children under it.
   await places.getByRole('button', { name: /^Handheld echo/ }).click()
   await expect(p.locator('#listing h2')).toHaveText('Handheld echo')
@@ -298,9 +298,14 @@ test('the Cite tab browses: libraries, a team library, collections, Unfiled; cit
   await expect(p.locator('#details-abstract')).toContainText(/GenBank/, { timeout: 30_000 })
   await page.keyboard.press('Escape')
   await expect(p.getByRole('dialog')).toBeHidden()
-  await paper.getByRole('button', { name: /^Save to your library/ }).click()
-  await expect(paper.getByRole('button', { name: /^Save to your library/ })).toHaveText('Saved', { timeout: 45_000 })
-  await expect(p.getByText('Saved to Handheld echo')).toBeVisible()
+  const savedRecords: string[] = []
+  page.on('request', r => {
+    const u = new URL(r.url())
+    if (r.method() === 'POST' && /\/references\/(?:resolve|libraries\/\d+\/pubmed)$/.test(u.pathname)) savedRecords.push(u.pathname + u.search)
+  })
+  await paper.getByRole('button', { name: /^Save to My library \/ Handheld echo:/ }).click()
+  await expect(paper.getByRole('button', { name: /^Saved to My library \/ Handheld echo:/ })).toHaveText('Saved', { timeout: 45_000 })
+  await expect(p.getByRole('status')).toHaveText('Saved to Handheld echo')
   await shot(page, info, 'references-office-pubmed-saved')
   const inColl = (await api.json('GET', `/references/libraries/${lib}/items?collections=${echo}`)).items as { title: string }[]
   expect(inColl.map((r) => r.title).join('|')).toMatch(/GenBank/)
@@ -308,6 +313,9 @@ test('the Cite tab browses: libraries, a team library, collections, Unfiled; cit
   // The saved paper cited from the same row, then the bibliography.
   await paper.getByRole('button', { name: /^Insert/ }).click()
   await expect(p.getByText('Citation inserted')).toBeVisible({ timeout: 30_000 })
+  // The save returned the citation in the same response. Citing it
+  // should neither add a second copy nor fetch the record again.
+  expect(savedRecords).toEqual([`/api/v1/references/libraries/${lib}/pubmed?cite=true`])
   await tabButton(ed, 'Bibliography')
   await save(page, ed)
   let saved = Buffer.alloc(0)
@@ -351,7 +359,9 @@ test('several works in one citation, numbered as a range; a citation edited: a w
   for (const n of ['Bravo', 'Charlie', 'Delta']) await rowOf(n).getByRole('button', { name: /^Add to the citation/ }).click()
   await expect(p.locator('#cluster-title')).toHaveText('One citation: 3 works')
   await expect(rowOf('Echo').getByRole('button', { name: /^Insert/ })).toBeHidden()
-  await expect(rowOf('Bravo').getByRole('button', { name: /^Add to the citation/ })).toHaveText('✓')
+  const added = rowOf('Bravo').getByRole('button', { name: /^Add to the citation/ })
+  await expect(added).toHaveAttribute('aria-pressed', 'true')
+  await expect(added).toHaveText('Added')
   await shot(page, info, 'references-office-cluster-pending')
   await p.getByRole('button', { name: 'Insert 3 together' }).click()
   await expect(p.getByText('Citation inserted')).toBeVisible({ timeout: 30_000 })
@@ -377,7 +387,7 @@ test('several works in one citation, numbered as a range; a citation edited: a w
   await expect(p.locator('#cluster-title')).toHaveText('Edit citation: 1 work')
   await shot(page, info, 'references-office-cluster-editing')
   await p.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(p.getByText('Citation saved')).toBeVisible({ timeout: 30_000 })
+  await expect(p.getByRole('status')).toHaveText('Citation saved', { timeout: 30_000 })
   await save(page, ed)
   expect(await until(async () => {
     f = fields(part(await api.bytes('/Cluster.docx'), 'word/document.xml'))
@@ -389,12 +399,18 @@ test('several works in one citation, numbered as a range; a citation edited: a w
   await shot(page, info, 'references-office-cluster-edited')
 })
 
-test('a .docx made with Word and Zotero: read, refreshed, edited, its untouched fields kept', async ({ page, baseURL }, info) => {
+test('a Word and Zotero format .docx keeps its chapter, aliases and other fields through an edit', async ({ page, baseURL }, info) => {
   const who = unique(info, 'roz')
   await makeUser(baseURL!, who)
   const api = await session(baseURL!, who)
-  const node = await api.put('/From Word.docx', readFileSync(fixture('zotero-word.docx')))
-  const before = fields(part(readFileSync(fixture('zotero-word.docx')), 'word/document.xml'))
+  // Include a chapter and a second URI. The generated fixture already
+  // has a 255-character run here, so put the extra text in its own run.
+  const source = withParts(readFileSync(fixture('zotero-word.docx')), {
+    'word/document.xml': xml => xml.replace('ITEM0001"]', 'ITEM0001"</w:instrText></w:r><w:r><w:instrText xml:space="preserve">,"urn:study:1"],"label":"chapter","locator":"3"'),
+  })
+  const before = fields(part(source, 'word/document.xml'))
+  expect(before[0].instr).toContain('"locator":"3"')
+  const node = await api.put('/From Word.docx', source)
   await signIn(page, who, password)
   await signedIn(page)
   const ed = await openDoc(page, node.id)
@@ -424,24 +440,26 @@ test('a .docx made with Word and Zotero: read, refreshed, edited, its untouched 
   expect(after[3].instr).toContain('ZOTERO_BIBL')
   expect(part(await api.bytes('/From Word.docx'), 'docProps/custom.xml')).toContain('ZOTERO_PREF_1')
 
-  // Editing a Zotero citation (its works are in no Hearth library): a page
-  // added; the work keeps the whole record the document holds.
+  // Edit an existing chapter in a work held only in the document.
   const first = JSON.parse(after[0].instr.slice(after[0].instr.indexOf('{')))
   await p.getByRole('tab', { name: 'Citations' }).click()
   await p.locator('.doc-list li').first().getByRole('button', { name: /^Edit citation/ }).click()
   await expect(p.locator('#cluster-title')).toHaveText(/^Edit citation: \d+ works?$/, { timeout: 30_000 })
-  await p.locator('.picked').first().getByText('Page, prefix, suffix').click()
-  await p.locator('.picked').first().getByLabel('Page').fill('12')
+  const chapter = p.locator('.picked').first().getByLabel('Chapter')
+  await expect(chapter).toHaveValue('3')
+  await chapter.fill('12')
   await p.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(p.getByText('Citation saved')).toBeVisible({ timeout: 30_000 })
+  await expect(p.getByRole('status')).toHaveText('Citation saved', { timeout: 30_000 })
   await save(page, ed)
-  let edited: { citationItems: { locator?: string; itemData: Record<string, unknown>; uris: string[] }[] } | null = null
+  let edited: { citationItems: { locator?: string; label?: string; itemData: Record<string, unknown>; uris: string[] }[] } | null = null
   expect(await until(async () => {
     const f = fields(part(await api.bytes('/From Word.docx'), 'word/document.xml'))
     edited = f.length === 4 ? JSON.parse(f[0].instr.slice(f[0].instr.indexOf('{'))) : null
     return !!edited && edited.citationItems[0].locator === '12'
   })).toBe(true)
+  expect(edited!.citationItems[0].label).toBe('chapter')
   expect(edited!.citationItems[0].uris).toEqual(first.citationItems[0].uris)
+  expect(edited!.citationItems[0].uris).toHaveLength(2)
   expect(edited!.citationItems[0].itemData.title).toBe(first.citationItems[0].itemData.title)
   expect(edited!.citationItems[0].itemData.author).toEqual(first.citationItems[0].itemData.author)
   expect(edited!.citationItems[0].itemData['container-title']).toEqual(first.citationItems[0].itemData['container-title'])
@@ -490,6 +508,139 @@ test('two people on one document see the same citations; download and upload kee
   await api.put('/Copy.docx', bytes)
   expect(fields(part(await api.bytes('/Copy.docx'), 'word/document.xml'))[0].instr).toContain('ZOTERO_ITEM CSL_CITATION')
   for (const p of pages) await p.context().close()
+})
+
+// Give the local library enough records to need real paging. Hold the
+// first style file after the editor has started inserting the field, so
+// a slow reply exposes a second click even on a fast test machine.
+test('Word loads a page at a time and a delayed Insert writes one field after reopen', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'roword')
+  await makeUser(baseURL!, who)
+  const api = await session(baseURL!, who)
+  const lib = (await api.json('GET', '/references/libraries')).libraries[0].id
+  const lines = Array.from({ length: 10000 }, (_, i) =>
+    `TY  - JOUR\nAU  - Researcher${i % 71}, Ada\nTI  - Study ${i} in cohort ${i * 7919 % 10007}\nJO  - Journal ${i % 53}\nPY  - ${1990 + i % 35}\nER  - \n\n`)
+  const imp = await api.json('POST', `/references/libraries/${lib}/import?name=trials.ris`, Buffer.from(lines.join('')))
+  expect(imp.added).toBe(10000)
+  const doc = await api.json('POST', '/office/new', { folder: '/', kind: 'document', name: 'Trials' })
+  await signIn(page, who, password)
+  await signedIn(page)
+  const ed = await openDoc(page, doc.id)
+  await page.keyboard.type('The trial found an association ')
+  const refs: string[] = []
+  page.on('request', (r) => {
+    const u = new URL(r.url())
+    if (u.pathname.includes('/references/') || u.pathname.startsWith('/csl/')) refs.push(u.pathname + u.search)
+  })
+  const first = page.waitForResponse(r => r.url().includes(`/libraries/${lib}/page?`) && r.ok(), { timeout: 60_000 })
+  const start = Date.now()
+  await tabButton(ed, 'Insert citation')
+  const p = await panel(page)
+  const rows = p.locator('#listing .result')
+  await expect(rows).toHaveCount(50, { timeout: 30_000 })
+  const ready = Date.now() - start
+  const res = await first
+  const data = await res.json()
+  expect(data.total).toBe(10000)
+  expect(data.items).toHaveLength(50)
+  expect(refs.filter(x => x.includes('/references/')).map(x => x.split('?')[0])).toEqual([
+    '/api/v1/references/tree', `/api/v1/references/libraries/${lib}/page`,
+  ])
+  expect(refs.some(x => x.startsWith('/csl/'))).toBe(false)
+  const bytes = (await res.body()).length
+  expect(bytes).toBeLessThan(32 * 1024)
+  console.log(`[references] Word opened 50 of 10000 in ${ready} ms, ${bytes} bytes for the records`)
+  await p.getByRole('button', { name: 'Show more (9950)' }).click()
+  await expect(rows).toHaveCount(100)
+  expect(await rows.evaluateAll(rr => new Set(rr.map(r => r.getAttribute('data-rec'))).size)).toBe(100)
+  const row = rows.nth(52)
+  const title = await row.locator('.title').innerText()
+  const insert = row.getByRole('button', { name: /^Insert:/ })
+  let release!: () => void
+  const paused = new Promise<void>(resolve => { release = resolve })
+  const style = '**/csl/styles/nlm-citation-sequence.csl'
+  const requested = page.waitForRequest(style, { timeout: 45_000 })
+  await page.route(style, async route => { await paused; await route.continue() }, { times: 1 })
+  try {
+    await insert.click()
+    await requested
+    await expect(p.getByRole('status')).toHaveText('Inserting citation…')
+    // The previous fixed 800 ms timer re-enabled Insert before the
+    // document was ready. A retry in that interval queued a second field.
+    await page.waitForTimeout(1000)
+    await expect(p.locator('#view-cite')).toHaveAttribute('aria-busy', 'true')
+    // Inert controls correctly leave the accessibility tree until the
+    // editor acknowledges the write. Try a programmatic retry as well.
+    const pending = row.locator('.insert-now')
+    await expect(pending).toBeDisabled()
+    await pending.evaluate(e => (e as HTMLButtonElement).click())
+    // Also exercise the write guard independently of disabled controls.
+    await rows.nth(53).locator('.insert-now').dispatchEvent('click')
+    // Back during an unfinished citation must keep the original editor
+    // and its worker alive. Cancelling leaves the field free to finish.
+    await page.getByRole('button', { name: 'Back to files' }).click()
+    const keep = page.getByRole('button', { name: 'Keep editing' })
+    await expect(keep).toBeVisible({ timeout: 5000 })
+    await expect(page.getByText('Saving changes…', { exact: true })).toBeVisible()
+    await keep.click()
+    await expect(keep).toBeHidden()
+    await expect(page.locator('.office-stage')).toBeVisible()
+    await expect(p.getByRole('status')).toHaveText('Inserting citation…')
+  } finally { release() }
+  await expect(p.getByText('Citation inserted')).toBeVisible({ timeout: 30_000 })
+  await expect(insert).toBeEnabled()
+  expect(refs.some(x => x.endsWith('/renamed.json'))).toBe(false)
+  await tabButton(ed, 'Bibliography')
+  await expect(p.locator('.doc-item')).toHaveCount(2, { timeout: 30_000 })
+  await save(page, ed)
+  let bytesSaved: Buffer = Buffer.alloc(0)
+  expect(await until(async () => {
+    bytesSaved = await api.bytes('/Trials.docx')
+    const after = fields(part(bytesSaved, 'word/document.xml'))
+    return after.length === 2 && after[0].result === '(1)' && after[1].result.includes(title)
+  })).toBe(true)
+  // Reopen the real saved bytes as another file, excluding reused views.
+  const copy = await api.put('/Read again.docx', bytesSaved)
+  const reopened = await openDoc(page, copy.id)
+  await tabButton(reopened, 'Citation list')
+  const again = await panel(page)
+  await expect(again.locator('.doc-item')).toHaveCount(2)
+  await expect(again.locator('.doc-item').first()).toContainText('(1)')
+  await expect(again.locator('.doc-item').last()).toContainText('Bibliography')
+  await api.ctx.dispose()
+})
+
+test('Word Refresh completes a failed style load without inserting the citation twice', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'roretry')
+  await makeUser(baseURL!, who)
+  const api = await session(baseURL!, who)
+  const lib = (await api.json('GET', '/references/libraries')).libraries[0].id
+  await api.json('POST', `/references/libraries/${lib}/items`, {
+    csl: { type: 'book', title: 'The northern coast', author: [{ family: 'Brown' }], issued: { 'date-parts': [[2017]] } },
+  })
+  const doc = await api.json('POST', '/office/new', { folder: '/', kind: 'document', name: 'Coast' })
+  await signIn(page, who, password)
+  await signedIn(page)
+  const ed = await openDoc(page, doc.id)
+  await page.keyboard.type('Shorelines change ')
+  await tabButton(ed, 'Insert citation')
+  const p = await panel(page)
+  const locale = '**/csl/locales/locales-en-US.xml'
+  await page.route(locale, r => r.fulfill({ status: 503, body: 'Try again' }), { times: 1 })
+  await p.getByRole('button', { name: /^Insert: The northern coast/ }).click()
+  await expect(p.getByRole('alert')).toContainText('Citation saved. Use Citations → Refresh', { timeout: 30_000 })
+  const retry = page.waitForResponse(r => r.url().endsWith('/csl/locales/locales-en-US.xml') && r.ok())
+  await tabButton(ed, 'Refresh')
+  await retry
+  await expect(p.getByRole('alert')).toBeHidden({ timeout: 30_000 })
+  await expect(p.locator('.doc-item')).toHaveCount(1)
+  await expect(p.locator('.doc-item')).toContainText('(1)')
+  await save(page, ed)
+  expect(await until(async () => {
+    const after = fields(part(await api.bytes('/Coast.docx'), 'word/document.xml'))
+    return after.length === 1 && after[0].result === '(1)' && after[0].instr.includes('The northern coast')
+  })).toBe(true)
+  await api.ctx.dispose()
 })
 
 test('refresh a document of 100 citations', async ({ page, baseURL }, info) => {

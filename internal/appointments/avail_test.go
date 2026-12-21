@@ -198,20 +198,49 @@ func TestFreeIsOnTheStep(t *testing.T) {
 	}
 }
 
+func TestBookingMeetingLabels(t *testing.T) {
+	for service, r := range map[string]Rules{
+		"Hearth Talk":     {TalkMeeting: true},
+		"plugNmeet":       {PlugNmeet: true},
+		"Google Meet":     {ConferenceProvider: "google_meet"},
+		"Zoom":            {ConferenceProvider: "zoom"},
+		"Microsoft Teams": {ConferenceProvider: "teams"},
+		"BigBlueButton":   {ConferenceProvider: "bigbluebutton"},
+	} {
+		got := facts(offer{rules: r}, 0)
+		if len(got) != 1 || got[0] != "Video meeting with "+service {
+			t.Errorf("missing booking service %s", service)
+		}
+	}
+	for _, r := range []Rules{{}, {Callback: true}, {Location: "Room 1"}} {
+		for _, line := range facts(offer{rules: r}, 0) {
+			if line != "Room 1" && line != "Phone call — the organiser will call you" {
+				t.Fatal("unrelated video option")
+			}
+		}
+	}
+}
+
 func TestRulesCheck(t *testing.T) {
 	good := rules("Africa/Lagos", weekdays(Span{"09:00", "17:00"}))
 	if err := good.Check(); err != nil {
 		t.Fatal(err)
 	}
 	for name, bad := range map[string]func(r *Rules){
-		"zone":     func(r *Rules) { r.Zone = "Mars/Base" },
-		"backward": func(r *Rules) { r.Weekly[1] = []Span{{"10:00", "09:00"}} },
-		"overlap":  func(r *Rules) { r.Weekly[1] = []Span{{"09:00", "11:00"}, {"10:00", "12:00"}} },
-		"duration": func(r *Rules) { r.Durations = []int{0} },
-		"twice":    func(r *Rules) { r.Durations = []int{30, 30} },
-		"date":     func(r *Rules) { r.Overrides = []Override{{Date: "tomorrow"}} },
-		"link":     func(r *Rules) { r.Link = "javascript:alert(1)" },
-		"step":     func(r *Rules) { r.Step = 0 },
+		"zone":              func(r *Rules) { r.Zone = "Mars/Base" },
+		"backward":          func(r *Rules) { r.Weekly[1] = []Span{{"10:00", "09:00"}} },
+		"overlap":           func(r *Rules) { r.Weekly[1] = []Span{{"09:00", "11:00"}, {"10:00", "12:00"}} },
+		"duration":          func(r *Rules) { r.Durations = []int{0} },
+		"twice":             func(r *Rules) { r.Durations = []int{30, 30} },
+		"date":              func(r *Rules) { r.Overrides = []Override{{Date: "tomorrow"}} },
+		"link":              func(r *Rules) { r.Link = "javascript:alert(1)" },
+		"empty host":        func(r *Rules) { r.Link = "https:///no-host" },
+		"credentials":       func(r *Rules) { r.Link = "https://person@example.test/meeting" },
+		"two links":         func(r *Rules) { r.Link, r.TalkMeeting = "https://example.test/meeting", true },
+		"two services":      func(r *Rules) { r.TalkMeeting, r.PlugNmeet = true, true },
+		"service and link":  func(r *Rules) { r.PlugNmeet, r.Link = true, "https://example.test/meeting" },
+		"service and phone": func(r *Rules) { r.PlugNmeet, r.Callback = true, true },
+		"step":              func(r *Rules) { r.Step = 0 },
 	} {
 		r := rules("Africa/Lagos", weekdays(Span{"09:00", "17:00"}))
 		bad(&r)

@@ -161,9 +161,15 @@ type Save struct {
 	Name string `json:"name,omitempty" maxLength:"250"`
 }
 
-// render runs rec on n's content.
+// render reads the selected version even if another device is writing
+// the same path. The file hold ends at the first byte, before rendering.
 func (s *Service) render(ctx context.Context, u files.User, n files.Node, rec imageops.Recipe, svgWidth int) (*imageops.Result, error) {
-	r, err := s.open(ctx, u, n)
+	r, _, err := s.files.ReadHeld(ctx, u, n.Path, func(current files.Node) (int64, int64, error) {
+		if current.ID != n.ID || current.ETag != n.ETag {
+			return 0, 0, files.ErrPrecondition
+		}
+		return 0, -1, nil
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -174,14 +180,22 @@ func (s *Service) render(ctx context.Context, u files.User, n files.Node, rec im
 
 // Edit applies rec to the picture and saves the result as said.
 func (s *Service) Edit(ctx context.Context, u files.User, id int64, etag string, rec imageops.Recipe, save Save) (files.Node, error) {
-	n, err := s.picture(ctx, u, id)
+	var n files.Node
+	var err error
+	if save.Copy {
+		// A copy needs read access to the source. Older clients may omit
+		// its ETag, but the editor supplies the version the person saw.
+		n, err = s.picture(ctx, u, id)
+		if err == nil && etag != "" && etag != n.ETag {
+			err = files.ErrPrecondition
+		}
+	} else {
+		n, err = s.editable(ctx, u, id, etag)
+	}
 	if err != nil {
 		return n, err
 	}
 	if !save.Copy {
-		if n, err = s.editable(ctx, u, id, etag); err != nil {
-			return n, err
-		}
 		own := imageops.FormatOf(n.Mime)
 		if own == "" {
 			return n, ErrNoWrite
@@ -190,6 +204,8 @@ func (s *Service) Edit(ctx context.Context, u files.User, id int64, etag string,
 			return n, ErrFormat
 		}
 	}
+	// The engine checks the very bytes being edited, in the same job.
+	rec.StillOnly = true
 	res, err := s.render(ctx, u, n, rec, 0)
 	if err != nil {
 		return files.Node{}, err
@@ -235,6 +251,7 @@ func (s *Service) Estimate(ctx context.Context, u files.User, id int64, rec imag
 	if err != nil {
 		return Estimate{}, err
 	}
+	rec.StillOnly = true
 	res, err := s.render(ctx, u, n, rec, 0)
 	if err != nil {
 		return Estimate{}, err

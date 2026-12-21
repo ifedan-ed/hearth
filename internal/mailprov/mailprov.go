@@ -163,6 +163,7 @@ func (s *Service) RegisterJobs(r *jobs.Runner) {
 	r.Register(jobs.Kind{Name: kindDeviceSweep, Every: 5 * time.Minute, Timeout: 2 * time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
 		return s.SweepDevicePasswords(ctx)
 	}})
+	r.Register(jobs.Kind{Name: kindEndSignins, MaxAttempts: 8, Timeout: endSigninsTimeout, Handler: s.retrySignout})
 	s.registerHoldJobs(r)
 	s.registerReconcile(r)
 	s.registerPasswordImport(r)

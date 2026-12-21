@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, request, test, type Page, type TestInfo } from '@playwright/test'
 import { api, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
-import { signButton } from './signing-helpers'
+import { signButton, verifySigned } from './signing-helpers'
 
 test.setTimeout(150_000)
 
@@ -97,6 +97,7 @@ test('a Yoruba signer signs a PDF themselves', async ({ page, baseURL }, info) =
   }
   await page.getByLabel('Reason (optional)').fill('Mo fọwọ́ sí i')
   await page.getByRole('button', { name: 'Sign', exact: true }).click()
+  await verifySigned(page, id)
   await expect(page.getByRole('heading', { name: 'Signatures in Adehun.pdf' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByText('Valid', { exact: true })).toBeVisible()
   await expect(page.getByText(yoruba).first()).toBeVisible()

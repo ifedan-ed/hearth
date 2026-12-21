@@ -57,6 +57,24 @@ helm template hearth "$chart" "${full[@]}" --set web.config.SHUTDOWN_SECONDS=300
 helm template hearth "$chart" "${defaults[@]}" --set secrets.create=true \
   --set-string secrets.values.DATABASE_URL=postgres://x,secrets.values.VALKEY_URL=redis://x > "$work/create.yaml"
 
+# Each client stands alone. No credential value is part of these renders.
+for client in GOOGLE ZOOM MICROSOFT; do
+  lower=${client,,}
+  renders+=("meeting-$lower")
+  helm template hearth "$chart" "${defaults[@]}" \
+    --set-string publicURL=https://hearth.example.org:8443 --set-string ingress.tlsSecret=hearth-tls \
+    --set-string "config.CONFERENCE_${client}_CLIENT_ID=example-client" \
+    --set-string "secrets.files.CONFERENCE_${client}_CLIENT_SECRET_FILE.key=conference-$lower-client-secret" \
+    --set-string "secrets.files.CONFERENCE_${client}_CLIENT_SECRET_FILE.secret=hearth-meetings" \
+    --set-string 'ingress.annotations.nginx\.ingress\.kubernetes\.io/whitelist-source-range=192.0.2.0/24' \
+    > "$work/meeting-$lower.yaml"
+done
+renders+=(bigbluebutton full-external)
+helm template hearth "$chart" "${defaults[@]}" --set config.BIGBLUEBUTTON_URL=https://class.example.org \
+  --set secrets.files.BIGBLUEBUTTON_SECRET_FILE.key=bigbluebutton-secret \
+  --set secrets.files.BIGBLUEBUTTON_SECRET_FILE.secret=hearth-bigbluebutton > "$work/bigbluebutton.yaml"
+helm template hearth "$chart" "${full[@]}" --set ingress.enabled=false > "$work/full-external.yaml"
+
 echo "== kubeconform (Kubernetes $KUBE_VERSION, strict)"
 for f in "${renders[@]}"; do
   "$tools/kubeconform" -strict -summary -cache "$tools/schemas" -kubernetes-version "$KUBE_VERSION" \
@@ -89,6 +107,18 @@ refuse "a setting the chart owns in config" --set config.HEARTH_ROLE=all
 refuse "a setting the chart owns in web.config" --set web.config.MIGRATE_ON_START=true
 refuse "two secret files on one key" --set secrets.files.LITELLM_KEY_FILE.key=master.key
 refuse "a secret file without its key" --set secrets.files.QDRANT_API_KEY_FILE.secret=other
+refuse "a meeting client without its file" --set config.CONFERENCE_ZOOM_CLIENT_ID=example-client
+refuse "a meeting file without its client" --set secrets.files.CONFERENCE_GOOGLE_CLIENT_SECRET_FILE.key=google
+refuse "an inline OAuth client secret" --set config.CONFERENCE_MICROSOFT_CLIENT_SECRET=forbidden
+refuse "a client on only one role" --set web.config.CONFERENCE_ZOOM_CLIENT_ID=example-client
+refuse "a client file on only one role" --set config.CONFERENCE_GOOGLE_CLIENT_ID=example-client \
+  --set secrets.files.CONFERENCE_GOOGLE_CLIENT_SECRET_FILE.key=google \
+  --set 'secrets.files.CONFERENCE_GOOGLE_CLIENT_SECRET_FILE.roles={web}'
+refuse "an HTTP callback" --set publicURL=http://hearth.example.org --set config.CONFERENCE_ZOOM_CLIENT_ID=example-client \
+  --set secrets.files.CONFERENCE_ZOOM_CLIENT_SECRET_FILE.key=zoom
+refuse "BigBlueButton without a file" --set config.BIGBLUEBUTTON_URL=https://class.example.org
+refuse "a BigBlueButton CA alone" --set secrets.files.BIGBLUEBUTTON_CA_FILE.key=ca.pem
+refuse "a BigBlueButton secret in the environment" --set secrets.env.BIGBLUEBUTTON_SECRET.key=forbidden
 refuse "no lineage claim" --set syncLineage.claimName=
 refuse "the mail channel without its key" --set mailChannel.enabled=true --set 'mailChannel.from[0].podSelector.matchLabels.app=mail'
 refuse "the mail channel's key without the channel" --set secrets.files.MAIL_SERVICE_KEY_FILE.key=k --set 'secrets.files.MAIL_SERVICE_KEY_FILE.roles={web}'

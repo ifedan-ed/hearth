@@ -5,12 +5,14 @@
 // publish (a major one), or submit it for approval where the space asks
 // for it. Version history, permissions and "make home page" are here too,
 // and the comments under the page (comments.tsx).
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../../../api/client'
 import { Link, navigate, useSearch } from '../../../lib/router'
+import { holdPage } from '../../../lib/stale'
 import { useUsable } from '../../../lib/usable'
 import { Icon } from '../../../ui/icons'
 import { AppSidebar } from '../../../ui/layout'
+import { useLeaveGuard } from '../../../ui/leave'
 import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../../ui/ui'
 import { SpacePermissionsDialog } from '../perms'
 import { PublishDialog, mayPublish } from '../publish'
@@ -127,31 +129,36 @@ function PageView({ ctx, page, onChanged }: { ctx: SpaceCtx; page: Page; onChang
 // PageEditor edits a page in place; nothing reaches the server until Save
 // as draft or Publish.
 function PageEditor({ ctx, page, onSaved }: { ctx: SpaceCtx; page: Page; onSaved: (p: Page) => void }) {
-  const [title, setTitle] = useState(page.title)
-  const [blocks, setBlocks] = useState<Block[]>(page.content.blocks ?? [])
+  const editor = useRef<HTMLDivElement>(null)
+  const [opened] = useState(page)
+  const original = opened.content.blocks ?? []
+  const [title, setTitle] = useState(opened.title)
+  const [blocks, setBlocks] = useState<Block[]>(original)
   const [selected, setSelected] = useState<string | null>(null)
   const [adding, setAdding] = useState<number | null>(null)
-  const dirty = title !== page.title || JSON.stringify(blocks) !== JSON.stringify(page.content.blocks ?? [])
+  // Only compare the contents of changed blocks while typing.
+  const dirty = title !== opened.title || blocks.length !== original.length ||
+    blocks.some((b, i) => b !== original[i] && JSON.stringify(b) !== JSON.stringify(original[i]))
+  const leave = useLeaveGuard(dirty, here(page, ctx.space.slug), 'Discard your changes to this page?')
+  useEffect(() => (dirty ? holdPage(() => true, true) : undefined), [dirty])
   const submitting = ctx.space.pageApproval && !can(page.level, 'full')
   const base = `/spaces/${ctx.space.id}/pages/${page.id}`
   const save = async () => (dirty ? api<Page>('PUT', base, { title, content: { blocks } }) : page)
   const saveDraft = useAction(async () => {
     const p = await save()
+    if (!editor.current) return
     onSaved(p)
     toast('Draft saved')
-    navigate(here(p, ctx.space.slug), true)
+    leave.go(here(p, ctx.space.slug))
   })
   const publish = useAction(async () => {
     let p = await save()
     if (p.state === 'draft') p = await api<Page>('POST', `${base}/publish`, {})
+    if (!editor.current) return
     onSaved(p)
     toast(p.state === 'pending' ? 'Submitted for approval' : 'Published')
-    navigate(here(p, ctx.space.slug), true)
+    leave.go(here(p, ctx.space.slug))
   })
-  const discard = async () => {
-    if (dirty && !(await ask('Your changes will be lost.', 'Discard changes'))) return
-    navigate(here(page, ctx.space.slug), true)
-  }
   const update = (b: Block) => setBlocks((bs) => bs.map((x) => (x.id === b.id ? b : x)))
   const move = (i: number, by: number) => setBlocks((bs) => {
     const out = [...bs]
@@ -173,32 +180,33 @@ function PageEditor({ ctx, page, onSaved }: { ctx: SpaceCtx; page: Page; onSaved
     setAdding(null)
     if (kind !== 'divider') setSelected(b.id)
   }
-  const current = blocks.find((b) => b.id === selected)
+  const currentIndex = blocks.findIndex((b) => b.id === selected)
+  const current = blocks[currentIndex]
   const busy = saveDraft.busy || publish.busy
   return (
     <SpacePage title={`Editing ${page.title}`} actions={
       <>
-        <Button onClick={() => void discard()}>Discard changes</Button>
+        <Button disabled={busy} onClick={() => void leave.cancel()}>Discard changes</Button>
         <Button busy={busy} onClick={() => void saveDraft.run()}>Save as draft</Button>
         <Button kind="primary" icon="send" busy={busy} onClick={() => void publish.run()}>{submitting ? 'Submit for approval' : 'Publish'}</Button>
       </>
     }>
-      <div className="pg-edit-head">
-        <Field label="Title" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
+      <div ref={editor} className="pg-edit-head">
+        <Field label="Title" disabled={busy} required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
       </div>
       <ErrorText error={saveDraft.error ?? publish.error} />
-      <div className="pg-grid editing">
+      <div className="pg-grid editing" aria-busy={busy}>
         {blocks.map((b, i) => (
           <div key={b.id} className={`pg-blk span-${b.span || 3} kind-${b.kind}${selected === b.id ? ' selected' : ''}`}>
             <div className="pg-blk-bar" role="toolbar" aria-label={`Block ${i + 1}: ${blockName(b.kind)}`}>
               <span className="pg-blk-name">{blockName(b.kind)}</span>
-              <select aria-label={`Width of block ${i + 1}`} value={b.span || 3} onChange={(e) => update({ ...b, span: Number(e.target.value) })}>
+              <select disabled={busy} aria-label={`Width of block ${i + 1}`} value={b.span || 3} onChange={(e) => update({ ...b, span: Number(e.target.value) })}>
                 <option value={1}>One third</option><option value={2}>Two thirds</option><option value={3}>Full width</option>
               </select>
-              <IconButton icon="arrowUp" label={`Move block ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)} />
-              <IconButton icon="arrowDown" label={`Move block ${i + 1} down`} disabled={i === blocks.length - 1} onClick={() => move(i, 1)} />
-              {b.kind !== 'divider' && <IconButton icon="pencil" label={`Edit block ${i + 1}`} onClick={() => setSelected(b.id)} />}
-              <IconButton icon="trash" label={`Remove block ${i + 1}`} onClick={() => remove(b.id)} />
+              <IconButton icon="arrowUp" label={`Move block ${i + 1} up`} disabled={busy || i === 0} onClick={() => move(i, -1)} />
+              <IconButton icon="arrowDown" label={`Move block ${i + 1} down`} disabled={busy || i === blocks.length - 1} onClick={() => move(i, 1)} />
+              {b.kind !== 'divider' && <IconButton icon="pencil" disabled={busy} label={`Edit block ${i + 1}`} onClick={() => setSelected(b.id)} />}
+              <IconButton icon="trash" disabled={busy} label={`Remove block ${i + 1}`} onClick={() => remove(b.id)} />
             </div>
             <div className="pg-blk-body">
               {b.kind === 'text' && !b.text ? <p className="muted">Empty text</p> : <BlockView block={b} ctx={ctx} />}
@@ -206,12 +214,12 @@ function PageEditor({ ctx, page, onSaved }: { ctx: SpaceCtx; page: Page; onSaved
           </div>
         ))}
       </div>
-      <div className="pg-add"><Button icon="plus" onClick={() => setAdding(blocks.length)}>Add a block</Button></div>
+      <div className="pg-add"><Button icon="plus" disabled={busy} onClick={() => setAdding(blocks.length)}>Add a block</Button></div>
       {current && (
         <AppSidebar title={blockName(current.kind)} label="Block settings" onClose={() => setSelected(null)}>
-          <div className="stack pg-settings">
+          <fieldset disabled={busy} className="stack pg-settings" aria-label={`Settings for block ${currentIndex + 1}`}>
             <BlockSettings block={current} ctx={ctx} onChange={update} />
-          </div>
+          </fieldset>
         </AppSidebar>
       )}
       <Dialog open={adding !== null} title="Add a block" onClose={() => setAdding(null)}>

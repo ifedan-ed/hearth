@@ -12,7 +12,9 @@ package immichlive
 import (
 	"context"
 	"io"
+	"net/http"
 	"strconv"
+	"time"
 )
 
 // Picture is one picture's bytes.
@@ -49,6 +51,38 @@ func (s *Service) PictureOf(ctx context.Context, user int64, id, size, version s
 		}
 	}
 	res, err := c.Picture(ctx, id, size)
+	// Immich can list a new upload before its thumbnail exists. The
+	// browser asks for the image once, so give the worker a short window
+	// on that specific miss. Never fetch the original or cache this reply.
+	if size == "thumbnail" && version == "" && IsStatus(err, http.StatusNotFound) {
+		// Include provider time in the retry budget. A slow worker must
+		// not get a fresh request timeout for each attempt.
+		retry, cancel := context.WithTimeout(ctx, 8*time.Second)
+		defer cancel()
+		for _, pause := range [...]time.Duration{500 * time.Millisecond, 2 * time.Second, 5 * time.Second} {
+			select {
+			case <-retry.Done():
+				if ctx.Err() != nil {
+					return Picture{}, ctx.Err()
+				}
+				return Picture{}, ErrNotFound
+			case <-time.After(pause):
+			}
+			// A disconnect or a different account may have arrived while
+			// waiting. Use only this person's current connection.
+			current, e := s.Of(retry, user)
+			if e != nil {
+				return Picture{}, e
+			}
+			if current.URL != c.URL || current.ImmichUser != c.ImmichUser {
+				return Picture{}, ErrNotConnected
+			}
+			res, err = current.Picture(retry, id, size)
+			if !IsStatus(err, http.StatusNotFound) {
+				break
+			}
+		}
+	}
 	if err != nil {
 		return Picture{}, Public(err)
 	}

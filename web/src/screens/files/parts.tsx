@@ -1,11 +1,12 @@
 // Pieces the Files screens share: a file's icon or thumbnail, the folder
 // picker for move and copy, and the small dialogs.
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Icon } from '../../ui/icons'
 import { Button, Dialog, ErrorText, Field, Loading } from '../../ui/ui'
 import { can, filesApi, P, urls, type Item } from './fapi'
 import { NewFolder } from './NewFolder'
-import { crumbs, iconOf, join, kindOf, splitExt, validName, type Kind } from './paths'
+import { crumbs, iconOf, join, kindOf, validName, type Kind } from './paths'
+import { selectFileName, selectFolderName } from './selectName'
 import '../../ui/shared.css'
 
 const pageKinds = new Set<Kind>(['pdf', 'doc', 'sheet', 'slides'])
@@ -45,10 +46,11 @@ export function ShareMark({ item }: { item: Item }) {
 // FolderPicker chooses a folder to move or copy into. New folder
 // (NewFolder.tsx, as in the other folder pickers) makes one in the folder
 // shown, where one may add, and goes into it, so it is the one chosen.
-export function FolderPicker({ open, title, action, start, onPick, onClose }: {
-  open: boolean; title: string; action: string; start: string; onPick: (dir: string) => Promise<void>; onClose: () => void
+export function FolderPicker({ open, copy, start, onPick, onClose }: {
+  open: boolean; copy: boolean; start: string; onPick: (dir: string) => Promise<void>; onClose: () => void
 }) {
   const [dir, setDir] = useState(start)
+  const [naming, setNaming] = useState(false)
   const [list, setList] = useState<Item[] | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
@@ -59,6 +61,7 @@ export function FolderPicker({ open, title, action, start, onPick, onClose }: {
   useEffect(() => {
     if (!open) return
     setList(null)
+    setError(null)
     // Only the latest folder's answer counts. On reopening, this runs once
     // for the folder left open last time and again for start; were the
     // first answer to come back last, the picker would show the old
@@ -80,7 +83,7 @@ export function FolderPicker({ open, title, action, start, onPick, onClose }: {
     }
   }
   return (
-    <Dialog open={open} title={title} onClose={onClose}>
+    <Dialog open={open} title={copy ? 'Copy to' : 'Move to'} onClose={onClose}>
       <div className="stack">
         <nav className="picker-crumbs" aria-label="Folder">
           {crumbs(dir).map((c, i, all) => (
@@ -96,8 +99,10 @@ export function FolderPicker({ open, title, action, start, onPick, onClose }: {
         </div>
         <ErrorText error={error} />
         <div className="actions">
-          {writable && <NewFolder dir={dir} taken={list && list.map((f) => f.name)} onMade={(p) => { setError(null); setDir(p) }} />}
-          <Button kind="primary" onClick={pick} busy={busy}>{action}</Button>
+          {writable && list && <NewFolder key={dir} dir={dir} taken={list.map((f) => f.name)} onMade={setDir} onNaming={setNaming} />}
+          <Button kind="primary" onClick={pick} busy={busy} disabled={naming || !list || !writable || (!copy && dir === start)}>
+            {copy ? 'Copy here' : 'Move here'}
+          </Button>
         </div>
       </div>
     </Dialog>
@@ -106,26 +111,26 @@ export function FolderPicker({ open, title, action, start, onPick, onClose }: {
 
 // NameDialog asks for a name (new folder, rename), selecting the name
 // without its extension when renaming a file.
-export function NameDialog({ open, title, action, initial, isFile, onSave, onClose, children }: {
+type NameProps = {
   open: boolean; title: string; action: string; initial: string; isFile?: boolean; onSave: (name: string) => Promise<void>; onClose: () => void
   // children: more of the form under the name (New folder's switch).
   children?: ReactNode
-}) {
+}
+
+export function NameDialog({ open, title, ...props }: NameProps) {
+  // Dialog mounts its children on opening. Initialise the field with the
+  // actual name before selecting it. A later value change moves the caret.
+  return (
+    <Dialog open={open} title={title} onClose={props.onClose}>
+      <NameForm key={props.initial} {...props} />
+    </Dialog>
+  )
+}
+
+function NameForm({ action, initial, isFile, onSave, onClose, children }: Omit<NameProps, 'open' | 'title'>) {
   const [name, setName] = useState(initial)
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
-  const input = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    if (!open) return
-    setName(initial)
-    setError(null)
-    requestAnimationFrame(() => {
-      const el = input.current
-      if (!el) return
-      el.focus()
-      el.setSelectionRange(0, isFile ? splitExt(initial)[0].length : initial.length)
-    })
-  }, [open, initial, isFile])
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!validName(name)) return setError(null)
@@ -140,15 +145,13 @@ export function NameDialog({ open, title, action, initial, isFile, onSave, onClo
     }
   }
   return (
-    <Dialog open={open} title={title} onClose={onClose}>
-      <form className="stack" onSubmit={submit}>
-        <Field ref={input} label="Name" required maxLength={250} value={name} onChange={(e) => setName(e.target.value)}
-          error={name && !validName(name) ? 'Not a valid name' : undefined} />
-        {children}
-        <ErrorText error={error} />
-        <div className="actions"><Button kind="primary" type="submit" busy={busy}>{action}</Button></div>
-      </form>
-    </Dialog>
+    <form className="stack" onSubmit={submit}>
+      <Field ref={isFile ? selectFileName : selectFolderName} label="Name" required maxLength={250} value={name} onChange={(e) => setName(e.target.value)}
+        error={name && !validName(name) ? 'Not a valid name' : undefined} />
+      {children}
+      <ErrorText error={error} />
+      <div className="actions"><Button kind="primary" type="submit" busy={busy}>{action}</Button></div>
+    </form>
   )
 }
 

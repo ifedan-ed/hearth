@@ -1,7 +1,7 @@
 // Package immichlive connects a person's own Immich to Hearth (Maintainer,
 // 2026-12-04): its photos in the attach and insert pickers (Talk, Mail,
-// Notes, Spaces), "Send to Immich" and "Open in Immich" on a picture in
-// Files. The connection is made in Settings with the person's own API
+// Notes, Spaces) and "Send to Immich" on a picture in Files. The
+// connection is made in Settings with the person's own API
 // key.
 //
 // Nothing is mirrored, copied or indexed on Hearth's side and no job
@@ -31,6 +31,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"hearth/internal/fault"
@@ -86,8 +87,10 @@ var policy = []rule{
 	op("POST", "search/metadata"),
 	// "Send to Immich": a new asset.
 	op("POST", "assets"),
-	// Favourite: {"isFavorite": true|false} and nothing else.
+	// Favourite: {"isFavorite": true|false} and nothing else. Immich 4
+	// replaced the single-asset PUT with PATCH.
 	withBody("PUT", "assets/{id}", favouriteBody),
+	withBody("PATCH", "assets/{id}", favouriteBody),
 	// Delete: {"ids": [...], "force": false}, Immich's trash only.
 	withBody("DELETE", "assets", trashBody),
 }
@@ -216,9 +219,10 @@ func transport(private bool) *http.Transport {
 
 // Client is one person's Immich, through their API key.
 type Client struct {
-	base string
-	key  string
-	hc   *http.Client
+	base    string
+	key     string
+	hc      *http.Client
+	version atomic.Pointer[Version]
 }
 
 // NewClient makes a client for base (normalised by NormalizeURL) and

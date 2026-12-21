@@ -17,7 +17,9 @@ import (
 
 type apptPagesOutput struct {
 	Body struct {
-		Pages []appointments.Page `json:"pages"`
+		Pages        []appointments.Page `json:"pages"`
+		TalkMeetings bool                `json:"talkMeetings"`
+		PlugNmeet    bool                `json:"plugNmeet"`
 	}
 }
 
@@ -56,7 +58,8 @@ type apptPollUpdateInput struct {
 type apptScheduleInput struct {
 	ID   int64 `path:"id"`
 	Body struct {
-		OptionID int64 `json:"optionId" doc:"The proposed time chosen"`
+		OptionID int64  `json:"optionId" doc:"The proposed time chosen"`
+		Revision string `json:"revision,omitempty" maxLength:"32" doc:"The poll revision reviewed by the organiser. If it changed, returns 409 so the organiser can review the new answers."`
 	}
 }
 
@@ -73,6 +76,8 @@ func (s *Server) registerAppointments() {
 			list, err := s.appts.Pages(ctx, puser(principal(ctx)))
 			out := &apptPagesOutput{}
 			out.Body.Pages = list
+			out.Body.TalkMeetings = s.appts.TalkMeetingsOn()
+			out.Body.PlugNmeet = s.appts.PlugNmeetOn()
 			return out, err
 		})
 	register(s, huma.Operation{OperationID: "appt-page-create", Method: http.MethodPost, Path: "/appointments/pages", Tags: tags,
@@ -138,9 +143,9 @@ func (s *Server) registerAppointments() {
 			return &empty{}, s.appts.DeletePoll(ctx, puser(principal(ctx)), in.ID)
 		})
 	register(s, huma.Operation{OperationID: "appt-poll-schedule", Method: http.MethodPost, Path: "/appointments/polls/{id}/schedule", Tags: tags,
-		Summary: "Close a poll on one time: an event in your calendar, everyone who gave an address invited"}, Member,
+		Summary: "Schedule a poll time and invite people who answered yes or maybe and gave an email address"}, Member,
 		func(ctx context.Context, in *apptScheduleInput) (*apptPollOutput, error) {
-			p, err := s.appts.Schedule(ctx, puser(principal(ctx)), in.ID, in.Body.OptionID)
+			p, err := s.appts.ScheduleIfCurrent(ctx, puser(principal(ctx)), in.ID, in.Body.OptionID, in.Body.Revision)
 			return &apptPollOutput{Body: p}, err
 		})
 	register(s, huma.Operation{OperationID: "appt-poll-vote-delete", Method: http.MethodDelete, Path: "/appointments/polls/{id}/votes/{vote}", Tags: tags,

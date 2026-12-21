@@ -463,13 +463,60 @@ func (q *Queries) DeleteCollection(ctx context.Context, id int64) error {
 	return err
 }
 
-const deleteObject = `-- name: DeleteObject :exec
-DELETE FROM pim_objects WHERE id = $1
+const deleteMoveTarget = `-- name: DeleteMoveTarget :one
+DELETE FROM pim_objects WHERE collection_id = $1 AND uri = $2 RETURNING id, collection_id, uri, uid, etag, component, data, size, first_start, last_end, title, search_text, created_at, modified_at
 `
 
-func (q *Queries) DeleteObject(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, deleteObject, id)
-	return err
+type DeleteMoveTargetParams struct {
+	CollectionID int64
+	Uri          string
+}
+
+func (q *Queries) DeleteMoveTarget(ctx context.Context, arg DeleteMoveTargetParams) (PimObject, error) {
+	row := q.db.QueryRow(ctx, deleteMoveTarget, arg.CollectionID, arg.Uri)
+	var i PimObject
+	err := row.Scan(
+		&i.ID,
+		&i.CollectionID,
+		&i.Uri,
+		&i.Uid,
+		&i.Etag,
+		&i.Component,
+		&i.Data,
+		&i.Size,
+		&i.FirstStart,
+		&i.LastEnd,
+		&i.Title,
+		&i.SearchText,
+		&i.CreatedAt,
+		&i.ModifiedAt,
+	)
+	return i, err
+}
+
+const deleteObject = `-- name: DeleteObject :execrows
+DELETE FROM pim_objects
+WHERE id = $1 AND collection_id = $2 AND uri = $3 AND etag = $4
+`
+
+type DeleteObjectParams struct {
+	ID           int64
+	CollectionID int64
+	Uri          string
+	PreviousTag  string
+}
+
+func (q *Queries) DeleteObject(ctx context.Context, arg DeleteObjectParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteObject,
+		arg.ID,
+		arg.CollectionID,
+		arg.Uri,
+		arg.PreviousTag,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deletePimShare = `-- name: DeletePimShare :exec
@@ -981,19 +1028,48 @@ func (q *Queries) LockTaskPrefs(ctx context.Context, userID int64) (TaskPref, er
 	return i, err
 }
 
-const moveObject = `-- name: MoveObject :exec
-UPDATE pim_objects SET collection_id = $1, uri = $2, modified_at = now() WHERE id = $3
+const moveObject = `-- name: MoveObject :one
+UPDATE pim_objects SET collection_id = $1, uri = $2, modified_at = now()
+WHERE id = $3 AND collection_id = $4 AND uri = $5 AND etag = $6
+RETURNING id, collection_id, uri, uid, etag, component, data, size, first_start, last_end, title, search_text, created_at, modified_at
 `
 
 type MoveObjectParams struct {
-	ToCollection int64
-	Uri          string
-	ID           int64
+	ToCollection   int64
+	Uri            string
+	ID             int64
+	FromCollection int64
+	FromUri        string
+	PreviousTag    string
 }
 
-func (q *Queries) MoveObject(ctx context.Context, arg MoveObjectParams) error {
-	_, err := q.db.Exec(ctx, moveObject, arg.ToCollection, arg.Uri, arg.ID)
-	return err
+func (q *Queries) MoveObject(ctx context.Context, arg MoveObjectParams) (PimObject, error) {
+	row := q.db.QueryRow(ctx, moveObject,
+		arg.ToCollection,
+		arg.Uri,
+		arg.ID,
+		arg.FromCollection,
+		arg.FromUri,
+		arg.PreviousTag,
+	)
+	var i PimObject
+	err := row.Scan(
+		&i.ID,
+		&i.CollectionID,
+		&i.Uri,
+		&i.Uid,
+		&i.Etag,
+		&i.Component,
+		&i.Data,
+		&i.Size,
+		&i.FirstStart,
+		&i.LastEnd,
+		&i.Title,
+		&i.SearchText,
+		&i.CreatedAt,
+		&i.ModifiedAt,
+	)
+	return i, err
 }
 
 const objectBriefs = `-- name: ObjectBriefs :many
@@ -1860,21 +1936,24 @@ func (q *Queries) UpdateCollection(ctx context.Context, arg UpdateCollectionPara
 const updateObject = `-- name: UpdateObject :one
 UPDATE pim_objects SET uid = $1, etag = $2, component = $3, data = $4, size = $5,
     first_start = $6, last_end = $7, title = $8, search_text = $9, modified_at = now()
-WHERE id = $10
+WHERE id = $10 AND collection_id = $11 AND uri = $12 AND etag = $13
 RETURNING id, collection_id, uri, uid, etag, component, data, size, first_start, last_end, title, search_text, created_at, modified_at
 `
 
 type UpdateObjectParams struct {
-	Uid        string
-	Etag       string
-	Component  string
-	Data       string
-	Size       int32
-	FirstStart *time.Time
-	LastEnd    *time.Time
-	Title      string
-	SearchText string
-	ID         int64
+	Uid          string
+	Etag         string
+	Component    string
+	Data         string
+	Size         int32
+	FirstStart   *time.Time
+	LastEnd      *time.Time
+	Title        string
+	SearchText   string
+	ID           int64
+	CollectionID int64
+	Uri          string
+	PreviousTag  string
 }
 
 func (q *Queries) UpdateObject(ctx context.Context, arg UpdateObjectParams) (PimObject, error) {
@@ -1889,6 +1968,9 @@ func (q *Queries) UpdateObject(ctx context.Context, arg UpdateObjectParams) (Pim
 		arg.Title,
 		arg.SearchText,
 		arg.ID,
+		arg.CollectionID,
+		arg.Uri,
+		arg.PreviousTag,
 	)
 	var i PimObject
 	err := row.Scan(

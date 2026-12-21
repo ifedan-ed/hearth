@@ -6,6 +6,15 @@
 .office-badge { font-size: var(--font-size-200); padding: 2px 8px; border-radius: var(--radius); background: var(--surface-3); color: var(--muted); white-space: nowrap; }
 .office-spacer { flex: 1; }
 .office-stage { position: relative; flex: 1; min-height: 0; }
+.office-exit-layer { position: fixed; z-index: 2; pointer-events: none; }
+.office-exit-layer .office-exit { pointer-events: auto; }
+.office-exit {
+  position: absolute; z-index: 2; inset: 12px 12px auto; margin: auto;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+  max-width: 440px; padding: 8px 12px; background: var(--surface);
+  color: var(--text); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.office-exit span { flex: 1 1 12em; }
 .office-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--surface); }
 .office-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: var(--surface); z-index: 1; }
 .office-loading p { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; padding: 0 16px; }

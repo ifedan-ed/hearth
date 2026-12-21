@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"time"
+	"unicode"
 
 	"hearth/internal/db"
 	"hearth/internal/db/store"
@@ -174,17 +175,18 @@ func (s *Service) Search(ctx context.Context, u User, q string, limit int32) ([]
 // NameCursor is where a name search goes on from: the order's key of the
 // last row of the page before (an exact name, its time, its id).
 type NameCursor struct {
-	Exact bool      `json:"e"`
-	Mtime time.Time `json:"m"`
-	ID    int64     `json:"i"`
+	Similar bool      `json:"s,omitempty"`
+	Exact   bool      `json:"e"`
+	Mtime   time.Time `json:"m"`
+	ID      int64     `json:"i"`
 }
 
 // SearchPage is one page of a search by name: up to limit entries after
 // the cursor (nil: from the start), and the cursor of the next page (nil
 // when this is the last). The mount table narrows the statement itself
 // (SearchNamesPage: each storage only inside the roots one sees it at),
-// so a page is one statement whatever is shared, and the pages of one
-// search neither repeat nor skip an entry.
+// so the cost is independent of the number of shares. Only an empty
+// first page tries a second lookup for one typing mistake in a word.
 func (s *Service) SearchPage(ctx context.Context, u User, q string, limit int32, after *NameCursor) ([]Node, *NameCursor, error) {
 	q = strings.TrimSpace(q)
 	if q == "" {
@@ -202,9 +204,15 @@ func (s *Service) SearchPage(ctx context.Context, u User, q string, limit int32,
 	if after != nil {
 		arg.After, arg.AfterExact, arg.AfterMtime, arg.AfterID = true, after.Exact, after.Mtime, after.ID
 	}
+	if after != nil && after.Similar {
+		return s.similarNames(ctx, u, arg)
+	}
 	rows, err := store.New(s.pool).SearchNamesPage(ctx, arg)
 	if err != nil {
 		return nil, nil, err
+	}
+	if len(rows) == 0 && after == nil {
+		return s.similarNames(ctx, u, arg)
 	}
 	// One row more than the page says whether there is a next one.
 	var next *NameCursor
@@ -221,6 +229,63 @@ func (s *Service) SearchPage(ctx context.Context, u User, q string, limit int32,
 	// for what is seen); the statement has already left out the rest.
 	out, err := s.visible(ctx, u, entries)
 	return out, next, err
+}
+
+func (s *Service) similarNames(ctx context.Context, u User, arg store.SearchNamesPageParams) ([]Node, *NameCursor, error) {
+	patterns := typoPatterns(arg.Name)
+	if len(patterns) == 0 {
+		return []Node{}, nil, nil
+	}
+	rows, err := store.New(s.pool).SearchSimilarNamesPage(ctx, store.SearchSimilarNamesPageParams{
+		Keys: arg.Keys, Roots: arg.Roots, Name: arg.Name, Patterns: patterns, Lim: arg.Lim,
+		After: arg.After, AfterMtime: arg.AfterMtime, AfterID: arg.AfterID,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	var next *NameCursor
+	if len(rows) == int(arg.Lim) && len(rows) > 1 {
+		rows = rows[:len(rows)-1]
+		last := rows[len(rows)-1]
+		next = &NameCursor{Similar: true, Mtime: last.Mtime, ID: last.ID}
+	}
+	out, err := s.visible(ctx, u, rows)
+	return out, next, err
+}
+
+// A fallback for a single misspelt word. Every LIKE pattern has at
+// least three consecutive letters for fs_entries_name_trgm, even when
+// the changed letter is in the middle. The bounds also limit the work
+// per keystroke. Names with punctuation are always searched literally.
+func typoPatterns(q string) []string {
+	word := []rune(strings.ToLower(q))
+	if len(word) < 6 || len(word) > 24 {
+		return nil
+	}
+	for _, r := range word {
+		if !unicode.IsLetter(r) {
+			return nil
+		}
+	}
+	patterns := make([]string, 0, 4*len(word))
+	add := func(s string) { patterns = append(patterns, "%"+s+"%") }
+	for i, r := range word {
+		left, right := string(word[:i]), string(word[i+1:])
+		// An extra or wrong letter, a missing one, or a transposition.
+		if i == 0 || r != word[i-1] {
+			add(left + right)
+		}
+		if i > 0 && i < len(word)-1 {
+			add(left + "_" + right)
+		}
+		if i+1 < len(word) {
+			add(left + string(r) + "_" + right)
+			if r != word[i+1] {
+				add(left + string(word[i+1]) + string(r) + string(word[i+2:]))
+			}
+		}
+	}
+	return patterns
 }
 
 // likeEscape stops % and _ typed in a search acting as wildcards.

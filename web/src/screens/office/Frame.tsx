@@ -13,9 +13,11 @@
 // would be. If that frame cannot open the document (it says "failed"),
 // the document opens in a frame of its own as without it.
 import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Button, Loading } from '../../ui/ui'
 import type { OfficeSession } from './api'
 import type { Claimed } from './standby'
+import { officeExit, type ExitState } from './closing'
 
 export type FrameEvents = {
   // The editor's own close button.
@@ -41,6 +43,7 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
   const name = 'office-' + useId().replace(/[^a-z0-9]/gi, '')
   const own = useRef<HTMLIFrameElement>(null)
   const stage = useRef<HTMLDivElement>(null)
+  const layer = useRef<HTMLDivElement>(null)
   // kept: the frame kept ready is the editor (until it says it failed).
   const [kept, setKept] = useState(!!standby)
   // The editor's window, whichever frame holds it.
@@ -48,6 +51,8 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
   const [loadedIn, setLoadedIn] = useState<number | null>(null)
   const [slow, setSlow] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [leaving, setLeaving] = useState<ExitState>(null)
+  const closing = useRef<ReturnType<typeof officeExit> | null>(null)
   // The latest handlers, read by the one message listener.
   const handlers = useRef({ onClose, onShare, onVersions, onRename, onLoadFailed })
   handlers.current = { onClose, onShare, onVersions, onRename, onLoadFailed }
@@ -57,6 +62,9 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
     setSlow(false)
     setFailed(false)
     const started = performance.now()
+    setLeaving(null)
+    const exit = officeExit(() => kept && standby ? standby.frame : own.current, session.engineOrigin, setLeaving)
+    closing.current = exit
     const post = (id: string) =>
       editor()?.postMessage(JSON.stringify({ MessageId: id, SendTime: Date.now(), Values: {} }), session.engineOrigin)
     const onMessage = (e: MessageEvent) => {
@@ -76,10 +84,14 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
         case 'App_LoadingStatus':
           if (m.Values?.Status === 'Frame_Ready') post('Host_PostmessageReady')
           if (m.Values?.Status === 'Document_Loaded') {
+            if (session.mode === 'edit' && m.Values.HearthPrepareClose === true) exit.enable()
             const ms = Math.round(performance.now() - started)
             setLoadedIn(ms)
             performance.mark('hearth-office-loaded')
           }
+          break
+        case 'Hearth_CloseReady':
+          exit.reply(m.Values?.Request, m.Values?.Ready)
           break
         case 'Action_Load_Resp':
           // A document the engine could not read (damaged, or not what
@@ -107,6 +119,8 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
     addEventListener('message', onMessage)
     const t = setTimeout(() => setSlow(true), LOAD_LIMIT)
     const stop = () => {
+      closing.current = null
+      exit.stop()
       clearTimeout(t)
       removeEventListener('message', onMessage)
     }
@@ -149,7 +163,9 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
     const place = () => {
       const r = stage.current?.getBoundingClientRect()
       if (!r) return
-      Object.assign(f.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px',
+      const box = { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px' }
+      if (layer.current) Object.assign(layer.current.style, box)
+      Object.assign(f.style, box, { height: r.height + 'px',
         visibility: 'visible', pointerEvents: 'auto', zIndex: '1' })
     }
     place()
@@ -182,8 +198,17 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addins, session, kept, standby])
 
+  const notice = leaving && (
+    <div className="office-exit" role={leaving === 'waiting' ? 'status' : 'alert'}>
+      <span>{leaving === 'waiting' ? 'Saving changes…' : 'The editor could not confirm the save. Check your connection and try again.'}</span>
+      <Button onClick={() => closing.current?.cancel()}>Keep editing</Button>
+    </div>
+  )
   return (
     <div ref={stage} className="office-stage" data-loaded-ms={loadedIn ?? undefined} data-standby={kept ? '' : undefined}>
+      {/* On a phone the whole Office screen sits below the kept frame.
+          Put its notice beside the frame without moving the editor. */}
+      {kept && standby ? createPortal(<div ref={layer} className="office-exit-layer">{notice}</div>, document.body) : notice}
       {loadedIn === null && !failed && (
         <div className="office-loading" aria-live="polite">
           <Loading />

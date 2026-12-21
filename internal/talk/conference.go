@@ -1,0 +1,349 @@
+package talk
+
+import (
+	"context"
+	"time"
+
+	"hearth/internal/bigbluebutton"
+	"hearth/internal/conferenceapi"
+	"hearth/internal/conferenceauth"
+	"hearth/internal/conferences"
+	"hearth/internal/db"
+	"hearth/internal/db/store"
+	"hearth/internal/fault"
+)
+
+const bigBlueButton = "bigbluebutton"
+
+// BigBlueButtonConnectionID identifies the public server selected by the
+// operator. A replacement must never inherit earlier invitations.
+func (s *Service) BigBlueButtonConnectionID() string {
+	if s.d.BigBlueButton == nil {
+		return ""
+	}
+	return s.d.BigBlueButton.ConnectionID()
+}
+
+// ConferenceConnection checks the organiser's exact choice without
+// touching tokens, opening a room or making an external request.
+func (s *Service) ConferenceConnection(ctx context.Context, owner int64, provider, connection string) (string, error) {
+	return s.ConferenceConnectionIn(ctx, store.New(s.d.Pool), owner, provider, connection)
+}
+
+// ConferenceConnectionIn is also used after a booking acquires the owner's
+// lock. Reuse its transaction, even with a pool limited to one connection.
+func (s *Service) ConferenceConnectionIn(ctx context.Context, q *store.Queries, owner int64, provider, connection string) (string, error) {
+	if provider == bigBlueButton {
+		current := s.BigBlueButtonConnectionID()
+		if current == "" || connection != "" && connection != current {
+			return "", conferences.ErrUnavailable
+		}
+		active, err := q.TalkMeetingHostEnabled(ctx, owner)
+		if err != nil {
+			return "", err
+		}
+		if !active {
+			return "", conferences.ErrUnavailable
+		}
+		return current, nil
+	}
+	switch conferenceapi.Provider(provider) {
+	case conferenceapi.GoogleMeet, conferenceapi.Zoom, conferenceapi.Teams:
+	default:
+		return "", conferences.ErrUnavailable
+	}
+	if len(connection) != 43 || s.d.Conferences == nil || s.d.Grants == nil {
+		return "", conferences.ErrUnavailable
+	}
+	row, err := q.ConferenceTarget(ctx, store.ConferenceTargetParams{UserID: owner, Provider: provider})
+	if db.NotFound(err) {
+		return "", conferences.ErrUnavailable
+	}
+	if err != nil {
+		return "", err
+	}
+	if row.ID != connection || row.Status != "ready" || !s.d.Grants.Registered(conferenceapi.Provider(provider), row.Registration) {
+		return "", conferences.ErrUnavailable
+	}
+	return row.ID, nil
+}
+
+// CheckMeetingWindow validates Calendar against the saved provider. A
+// policy-only edit of an active Zoom meeting needs no remote reschedule.
+func (s *Service) CheckMeetingWindow(ctx context.Context, token, provider, title string, start, end time.Time) error {
+	if token != "" {
+		m, err := store.New(s.d.Pool).TalkMeetingByToken(ctx, token)
+		if db.NotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		provider = meetingProvider(m)
+		if provider == "" || m.EndedAt != nil ||
+			m.EndsAt != nil && m.StartsAt.Equal(start) && m.EndsAt.Equal(end) && m.Title == cutTitle(title, maxMeetingTitle) {
+			return nil
+		}
+	}
+	return checkProviderWindow(provider, title, start, end)
+}
+
+func checkProviderWindow(provider, title string, start, end time.Time) error {
+	if !end.After(start) {
+		return fault.Invalid("meeting_duration", "Choose an end after the meeting starts")
+	}
+	switch conferenceapi.Provider(provider) {
+	case conferenceapi.Zoom:
+		if !conferenceapi.ZoomWindow(start, end, time.Now()) {
+			return fault.Invalid("zoom_time", "Choose a future start and a Zoom meeting of at most 24 hours")
+		}
+		fallthrough
+	case conferenceapi.Teams:
+		if !conferenceapi.ValidTitle(cutTitle(title, maxMeetingTitle)) {
+			return fault.Invalid("meeting_title", "Choose a meeting title without line breaks or other control characters")
+		}
+	}
+	return nil
+}
+
+// CreateConference prepares an inert link for Calendar. The calendar hook
+// supplies the actual time only after the event was stored successfully.
+func (s *Service) CreateConference(ctx context.Context, owner int64, title, provider, connection string) (Meeting, error) {
+	var made Meeting
+	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
+		var err error
+		made, err = s.CreateConferenceIn(ctx, q, owner, title, time.Now(), nil, provider, connection)
+		return err
+	})
+	if err != nil {
+		return Meeting{}, err
+	}
+	return made, nil
+}
+
+// CreateConferenceIn saves the meeting and any dispatch request together
+// with a booking. Only the booking page editor may select a default host.
+func (s *Service) CreateConferenceIn(ctx context.Context, q *store.Queries, owner int64, title string, start time.Time, end *time.Time, provider, connection string) (Meeting, error) {
+	if connection == "" {
+		return Meeting{}, conferences.ErrUnavailable
+	}
+	if end != nil {
+		if err := checkProviderWindow(provider, title, start, *end); err != nil {
+			return Meeting{}, err
+		}
+	}
+	pinned, err := s.ConferenceConnectionIn(ctx, q, owner, provider, connection)
+	if err != nil {
+		return Meeting{}, err
+	}
+	var row store.TalkCreateMeetingParams
+	if provider == bigBlueButton {
+		room := bigbluebutton.NewRoomID()
+		row.BigbluebuttonConnectionID, row.BigbluebuttonRoomID = &pinned, &room
+	} else {
+		row.ConferenceProvider, row.ConferenceConnectionID = &provider, &pinned
+	}
+	return s.createMeetingIn(ctx, q, owner, title, start, end, row)
+}
+
+// RescheduleConferenceIn moves the meeting under the booking's owner lock.
+// Talk bookings share the guard on the original slot, owner and live
+// room. The same update checks the connection for external meetings.
+func (s *Service) RescheduleConferenceIn(ctx context.Context, q *store.Queries, b store.ApptBooking, start, end time.Time) error {
+	if b.Meeting == nil || !end.After(start) {
+		return conferences.ErrUnavailable
+	}
+	switch {
+	case b.PlugnmeetConnectionID == nil && b.BigbluebuttonConnectionID == nil &&
+		b.ConferenceProvider == nil && b.ConferenceConnectionID == nil:
+		if !s.CallsOn() {
+			return conferences.ErrUnavailable
+		}
+	case b.PlugnmeetConnectionID != nil:
+		if *b.PlugnmeetConnectionID == "" || *b.PlugnmeetConnectionID != s.PlugNmeetConnectionID() {
+			return ErrPlugNmeetOff
+		}
+		active, err := q.TalkMeetingHostEnabled(ctx, b.OwnerID)
+		if err != nil {
+			return err
+		}
+		if !active {
+			return ErrPlugNmeetOff
+		}
+	case b.BigbluebuttonConnectionID != nil && *b.BigbluebuttonConnectionID != "":
+		if _, err := s.ConferenceConnectionIn(ctx, q, b.OwnerID, bigBlueButton, *b.BigbluebuttonConnectionID); err != nil {
+			return err
+		}
+	case b.ConferenceProvider != nil && b.ConferenceConnectionID != nil:
+		if err := checkProviderWindow(*b.ConferenceProvider, b.Title, start, end); err != nil {
+			return err
+		}
+		if _, err := s.ConferenceConnectionIn(ctx, q, b.OwnerID, *b.ConferenceProvider, *b.ConferenceConnectionID); err != nil {
+			return err
+		}
+	default:
+		return conferences.ErrUnavailable
+	}
+	n, err := q.TalkRescheduleConference(ctx, store.TalkRescheduleConferenceParams{
+		Token: *b.Meeting, OwnerID: b.OwnerID, PreviousStart: b.StartsAt, PreviousEnd: b.EndsAt,
+		StartsAt: start, EndsAt: end, NextRoomID: bigbluebutton.NewRoomID(), Grace: MeetingGrace.Seconds(),
+		PlugnmeetConnectionID: b.PlugnmeetConnectionID, BigbluebuttonConnectionID: b.BigbluebuttonConnectionID,
+		ConferenceProvider: b.ConferenceProvider, ConferenceConnectionID: b.ConferenceConnectionID,
+	})
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return conferences.ErrUnavailable
+	}
+	return nil
+}
+
+// MeetingUsesProvider checks the saved choice independently of the
+// client's description, including when a service has been disabled.
+func (s *Service) MeetingUsesProvider(ctx context.Context, token string) (bool, error) {
+	return store.New(s.d.Pool).TalkMeetingUsesProvider(ctx, token)
+}
+
+func meetingProvider(m store.TalkMeetingByTokenRow) string {
+	switch {
+	case m.PlugnmeetConnectionID != nil:
+		return "plugnmeet"
+	case m.BigbluebuttonConnectionID != nil:
+		return bigBlueButton
+	case m.ConferenceProvider != nil:
+		return *m.ConferenceProvider
+	default:
+		return ""
+	}
+}
+
+func conferenceRef(m store.TalkMeetingByTokenRow) conferences.Ref {
+	if m.ConferenceProvider == nil || m.ConferenceConnectionID == nil || m.ConferenceRevision == nil {
+		return conferences.Ref{}
+	}
+	return conferences.Ref{MeetingID: m.ID, Revision: *m.ConferenceRevision, Binding: conferenceauth.Binding{
+		OwnerID: m.OwnerID, Provider: conferenceapi.Provider(*m.ConferenceProvider), ConnectionID: *m.ConferenceConnectionID,
+	}}
+}
+
+func (s *Service) bigBlueButtonReady(m store.TalkMeetingByTokenRow) bool {
+	return m.BigbluebuttonConnectionID != nil && *m.BigbluebuttonConnectionID != "" &&
+		*m.BigbluebuttonConnectionID == s.BigBlueButtonConnectionID() && m.BigbluebuttonRoomID != nil &&
+		m.EndsAt != nil && m.ExpiresAt != nil && m.EndedAt == nil
+}
+
+func (s *Service) providerStatus(ctx context.Context, m store.TalkMeetingByTokenRow, out *MeetingView) error {
+	switch out.Provider {
+	case "plugnmeet":
+		out.Calls = s.plugNmeetReady(m)
+	case bigBlueButton:
+		out.Calls = s.bigBlueButtonReady(m)
+		if out.Calls {
+			out.ProviderState = string(conferences.Ready)
+		} else {
+			out.ProviderState = string(conferences.Unavailable)
+		}
+	default:
+		state, err := s.d.Conferences.Status(ctx, conferenceRef(m))
+		if err != nil {
+			return err
+		}
+		out.ProviderState, out.Calls = string(state), state == conferences.Ready
+	}
+	return nil
+}
+
+// A join may include several checks around a provider round trip. Only
+// the first knocks. A later check can neither switch visitors nor reopen
+// the lobby for someone who was refused in the meantime.
+func (s *Service) checkProviderVisitor(ctx context.Context, q *store.Queries, m store.TalkMeetingByTokenRow, visitor func(context.Context) (Visitor, error), first *int64) (Visitor, error) {
+	if visitor == nil {
+		return Visitor{}, ErrNoVisitor
+	}
+	v, err := visitor(ctx)
+	if err != nil {
+		return Visitor{}, err
+	}
+	if v.identity() == 0 || v.User != 0 && v.Guest != 0 {
+		return Visitor{}, ErrNoVisitor
+	}
+	if *first == 0 {
+		if err := s.knock(ctx, q, m, v); err != nil {
+			return Visitor{}, err
+		}
+		*first = v.identity()
+		return v, nil
+	}
+	if v.identity() != *first {
+		return Visitor{}, ErrNoVisitor
+	}
+	state, err := lobbyOf(ctx, q, m, v)
+	if err != nil {
+		return Visitor{}, err
+	}
+	switch state {
+	case LobbyNone, LobbyAdmitted:
+		return v, nil
+	case LobbyRefused:
+		return Visitor{}, ErrTurnedAway
+	default:
+		return Visitor{}, ErrLobby
+	}
+}
+
+// JoinConference issues an admitted visitor's guest link. OAuth settings,
+// host controls and provider credentials never cross this boundary.
+func (s *Service) JoinConference(ctx context.Context, token string, visitor func(context.Context) (Visitor, error)) (string, error) {
+	q := store.New(s.d.Pool)
+	m, err := s.openMeeting(ctx, q, token)
+	if err != nil {
+		return "", err
+	}
+	var first int64
+	if m.BigbluebuttonConnectionID != nil && s.d.BigBlueButton != nil {
+		return s.d.BigBlueButton.Join(ctx, func(ctx context.Context) (bigbluebutton.Visit, error) {
+			var out bigbluebutton.Visit
+			current, err := s.openMeeting(ctx, q, token)
+			if err != nil {
+				return out, err
+			}
+			if !s.bigBlueButtonReady(current) || m.BigbluebuttonRoomID == nil || *current.BigbluebuttonRoomID != *m.BigbluebuttonRoomID {
+				return out, conferences.ErrUnavailable
+			}
+			v, err := s.checkProviderVisitor(ctx, q, current, visitor, &first)
+			if err != nil {
+				return out, err
+			}
+			out.Occurrence = bigbluebutton.Occurrence{
+				RoomID: *current.BigbluebuttonRoomID, ConnectionID: *current.BigbluebuttonConnectionID,
+				OwnerID: current.OwnerID, ExpiresAt: *current.ExpiresAt, Title: current.Title, Limit: plugNmeetParticipants,
+			}
+			out.UserID, out.GuestID = v.User, v.Guest
+			if v.Guest != 0 {
+				out.GuestName = v.Name
+			}
+			return out, nil
+		})
+	}
+	ref := conferenceRef(m)
+	if ref.Revision <= 0 || s.d.Conferences == nil {
+		return "", conferences.ErrUnavailable
+	}
+	if _, err := s.checkProviderVisitor(ctx, q, m, visitor, &first); err != nil {
+		return "", err
+	}
+	current, err := s.openMeeting(ctx, q, token)
+	if err != nil {
+		return "", err
+	}
+	if conferenceRef(current) != ref {
+		return "", conferences.ErrUnavailable
+	}
+	if _, err := s.checkProviderVisitor(ctx, q, current, visitor, &first); err != nil {
+		return "", err
+	}
+	// The last read verifies the exact invitation revision, the grant and
+	// the enabled host together. A disconnect during admission takes effect.
+	return s.d.Conferences.GuestURL(ctx, ref)
+}

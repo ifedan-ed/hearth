@@ -19,14 +19,14 @@ export function Personal({ boot, setBoot }: ScreenProps) {
     const st = await immichApi.connect((url ?? data?.defaultUrl ?? '').trim(), key.trim())
     setData(st)
     setKey('')
-    setBoot({ ...boot, immich: true })
+    setBoot({ ...boot, immich: true, immichSend: st.send })
     toast('Connected')
   })
   const disconnect = useAction(async () => {
     if (!(await ask('Disconnect Immich?', 'Disconnect'))) return
     await immichApi.disconnect()
     setData({ ...data!, connected: false, url: '', name: '' })
-    setBoot({ ...boot, immich: false })
+    setBoot({ ...boot, immich: false, immichSend: false })
   })
   if (error) return <ErrorText error={error} />
   if (!data) return <Loading />
@@ -37,6 +37,7 @@ export function Personal({ boot, setBoot }: ScreenProps) {
           <span className="setting-label"><strong>{data.url}</strong>{data.name && <span className="muted">{data.name}</span>}</span>
           <Button onClick={() => void disconnect.run()} busy={disconnect.busy}>Disconnect</Button>
         </div>
+        {!data.send && <p className="muted">To send pictures and videos to Immich, connect a key with asset.upload permission.</p>}
         {(!data.favourite || !data.trash) && <p className="muted">Favourite and Delete need the key's asset.update and asset.delete permissions.</p>}
         <ErrorText error={disconnect.error} />
       </div>

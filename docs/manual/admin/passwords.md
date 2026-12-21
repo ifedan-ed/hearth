@@ -105,10 +105,18 @@ VAULTWARDEN_PUBLIC_URL: https://vault.example.org
 ## Configuring the proxy
 
 Only Bitwarden's apps need Vaultwarden's own address. Refuse its admin
-page from outside, since only Hearth uses it. With Caddy:
+page from outside, since only Hearth uses it. Add these sites to the
+[Hearth Caddyfile](install.md#configuring-caddy), keeping its log
+filter and `hearth-private` snippet.
 
 ```
+http://vault.example.org {
+	import hearth-private
+	redir https://vault.example.org/ 303
+}
+
 vault.example.org {
+	import hearth-private
 	encode zstd gzip
 	@admin path /admin /admin/*
 	respond @admin 404

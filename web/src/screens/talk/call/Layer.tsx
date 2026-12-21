@@ -6,7 +6,7 @@
 import { lazy, StrictMode, Suspense, useEffect, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Icon } from '../../../ui/icons'
-import { decline, getState, joinCall, subscribe, type Ringing } from './index'
+import { decline, getState, startCall, subscribe, type Ringing } from './index'
 import './call.css'
 
 const LiveView = lazy(() => import('./LiveView'))
@@ -98,16 +98,20 @@ function useClearTop(active: boolean): number | undefined {
 // while it rings, where the browser allows sound.
 function Ring({ r }: { r: Ringing }) {
   useEffect(() => tone(), [])
+  const { room, call } = r
+  const name = room.kind === 'direct' ? room.peer?.displayName || room.peer?.username || 'Call' : room.name
+  const kind = call.video ? 'Video call' : 'Call'
+  const icon = call.video ? 'video' : 'phone'
   return (
-    <div className="call-ring" role="alertdialog" aria-label={`${r.video ? 'Video call' : 'Call'} from ${r.name}`} data-surface="card">
-      <span className="call-ring-icon"><Icon name={r.video ? 'video' : 'phone'} size={24} /></span>
+    <div className="call-ring" role="alertdialog" aria-label={`${kind} from ${name}`} data-surface="card">
+      <span className="call-ring-icon"><Icon name={icon} size={24} /></span>
       <span className="call-ring-text">
-        <span className="call-ring-name">{r.name}</span>
-        <span className="call-ring-kind">{r.video ? 'Video call' : 'Call'}</span>
+        <span className="call-ring-name">{name}</span>
+        <span className="call-ring-kind">{kind}</span>
       </span>
-      <button type="button" className="call-round call-decline" aria-label="Decline" onClick={() => decline(r)}><Icon name="hangUp" size={24} /></button>
-      <button type="button" className="call-round call-answer" aria-label="Answer" onClick={() => void joinCall(r.room, r.call, r.video)}>
-        <Icon name={r.video ? 'video' : 'phone'} size={24} />
+      <button type="button" className="call-round call-decline" aria-label="Decline" onClick={() => decline(call)}><Icon name="hangUp" size={24} /></button>
+      <button type="button" className="call-round call-answer" aria-label="Answer" onClick={() => void startCall(room.id, call.video, call)}>
+        <Icon name={icon} size={24} />
       </button>
     </div>
   )

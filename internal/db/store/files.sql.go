@@ -1940,6 +1940,77 @@ func (q *Queries) SearchNamesPage(ctx context.Context, arg SearchNamesPageParams
 	return items, nil
 }
 
+const searchSimilarNamesPage = `-- name: SearchSimilarNamesPage :many
+SELECT e.id, e.storage_key, e.path, e.parent_id, e.name, e.is_dir, e.size, e.mtime, e.etag, e.mime, e.updated_at, e.change_seq, e.placed_seq, e.content_hash, e.exec FROM fs_entries e
+WHERE e.storage_key = ANY($1::text[]) AND e.path <> ''
+  AND lower(e.name) LIKE ANY($2::text[])
+  AND lower(e.name) NOT LIKE '%' || lower($3::text) || '%'
+  AND EXISTS (SELECT 1 FROM (SELECT unnest($1::text[]) AS k, unnest($4::text[]) AS r) m
+              WHERE m.k = e.storage_key AND (m.r = '' OR e.path = m.r OR starts_with(e.path, m.r || '/')))
+  AND (NOT $5::bool OR (e.mtime, e.id) < ($6::timestamptz, $7::bigint))
+ORDER BY e.mtime DESC, e.id DESC
+LIMIT $8
+`
+
+type SearchSimilarNamesPageParams struct {
+	Keys       []string
+	Patterns   []string
+	Name       string
+	Roots      []string
+	After      bool
+	AfterMtime time.Time
+	AfterID    int64
+	Lim        int32
+}
+
+// Only after the first page found no literal matches. Keep the same
+// visible roots and keyset as SearchNamesPage. A page in progress stays
+// on this list if a new literal match appears while it is being read.
+func (q *Queries) SearchSimilarNamesPage(ctx context.Context, arg SearchSimilarNamesPageParams) ([]FsEntry, error) {
+	rows, err := q.db.Query(ctx, searchSimilarNamesPage,
+		arg.Keys,
+		arg.Patterns,
+		arg.Name,
+		arg.Roots,
+		arg.After,
+		arg.AfterMtime,
+		arg.AfterID,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FsEntry{}
+	for rows.Next() {
+		var i FsEntry
+		if err := rows.Scan(
+			&i.ID,
+			&i.StorageKey,
+			&i.Path,
+			&i.ParentID,
+			&i.Name,
+			&i.IsDir,
+			&i.Size,
+			&i.Mtime,
+			&i.Etag,
+			&i.Mime,
+			&i.UpdatedAt,
+			&i.ChangeSeq,
+			&i.PlacedSeq,
+			&i.ContentHash,
+			&i.Exec,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setChangeSeq = `-- name: SetChangeSeq :one
 UPDATE fs_entries SET change_seq = $1 WHERE id = $2 RETURNING id, storage_key, path, parent_id, name, is_dir, size, mtime, etag, mime, updated_at, change_seq, placed_seq, content_hash, exec
 `

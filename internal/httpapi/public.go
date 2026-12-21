@@ -380,8 +380,7 @@ func (s *Server) registerPublic() {
 			// whole and counted as one download (watermark.go).
 			if m := markOfLink(l, time.Now()); m != nil {
 				c, ok, err := s.marked(ctx, n, m, "file", n.Mime, s.sealedIn(ctx, l.User, in.Path), func() (io.ReadCloser, error) {
-					r, _, err := s.files.Read(ctx, l.User, in.Path, 0, -1)
-					return r, err
+					return s.files.ReadSelected(ctx, l.User, n)
 				})
 				if err != nil {
 					return nil, err
@@ -395,14 +394,11 @@ func (s *Server) registerPublic() {
 					return serveMarked(c, dispositionOf(in.Download), markedName(name, n.Mime, c.Type)), nil
 				}
 			}
-			start, length, partial, err := parseRange(in.Range, n.Size)
+			r, n, part, err := s.openFileBytes(ctx, l.User, in.Path, bytesAsked{rng: in.Range, expectedFileID: n.ID})
 			if err != nil {
 				return nil, err
 			}
-			r, n, err := s.files.Read(ctx, l.User, in.Path, start, length)
-			if err != nil {
-				return nil, err
-			}
+			start, length, partial := part.start, part.length, part.partial
 			if in.Download && !partial {
 				if err := s.shares.CountDownload(ctx, l); err != nil {
 					r.Close()
@@ -428,7 +424,9 @@ func (s *Server) registerPublic() {
 				} else {
 					hctx.SetStatus(http.StatusOK)
 				}
-				_, _ = io.Copy(hctx.BodyWriter(), r)
+				if k, _ := io.CopyN(hctx.BodyWriter(), r, length); k < length {
+					panic(http.ErrAbortHandler)
+				}
 			}}, nil
 		})
 

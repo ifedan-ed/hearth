@@ -210,12 +210,20 @@ test('the calendar', async ({ page, baseURL }, info) => {
   await expect(page.getByRole('button', { name: /^Quarterly review,/ })).toBeVisible()
   await shot(page, info, '96-calendar-day')
 
-  // The invitation: answered from the editor.
-  await page.getByRole('button', { name: /^Quarterly review,/ }).click()
+  // An invitation can be answered, but the grid must not offer to
+  // reschedule someone else's meeting on the attendee's copy.
+  const review = page.getByRole('button', { name: /^Quarterly review,/ })
+  await expect(review.locator('.ev-resize')).toHaveCount(0)
+  const invitation = page.waitForResponse((r) => r.request().method() === 'GET' && /\/pim\/calendars\/\d+\/events\//.test(r.url()))
+  await review.click()
+  const version = (await (await invitation).json()).etag
+  expect(version).toBeTruthy()
   const inv = page.getByRole('dialog', { name: phone ? 'Quarterly review' : 'Event' })
   await expect(inv.getByText('Invitation from')).toBeVisible()
   await shot(page, info, '97-invitation')
+  const answer = page.waitForRequest('**/events/*/respond')
   await inv.getByRole('button', { name: 'Accept' }).click()
+  expect((await answer).postDataJSON()).toMatchObject({ partStat: 'ACCEPTED', etag: version })
   await expect(inv).toBeHidden()
 
   // The calendars: make one, share it, publish it, subscribe, import.

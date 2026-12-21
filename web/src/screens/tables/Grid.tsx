@@ -13,7 +13,7 @@ import { flushSync } from 'react-dom'
 import { SelectMark, type SelectionApi } from '../../ui/selection'
 import { Icon } from '../../ui/icons'
 import { Button, IconButton } from '../../ui/ui'
-import { formatValue, ValueInput, type Names } from './columns'
+import { formatValue, toLocal, ValueInput, type Names } from './columns'
 import { blockText, cellText, parseBlock, parseCell } from './parse'
 import type { RowStore } from './rows'
 import { RowMarks } from './marks'
@@ -781,7 +781,7 @@ function CellEditor({ gc, row, text, names, style, done, cancel }: {
       )
     } else {
       const type = gc.kind === 'date' ? 'date' : gc.kind === 'datetime' ? 'datetime-local' : gc.kind === 'number' || gc.kind === 'currency' ? 'text' : 'text'
-      const value = gc.kind === 'date' ? (draft as string) ?? '' : gc.kind === 'datetime' ? localTime(draft) : raw
+      const value = gc.kind === 'date' ? (draft as string) ?? '' : gc.kind === 'datetime' ? toLocal(draft) : raw
       input = (
         <input ref={(el) => { ref.current = el }} type={type} value={value} aria-label={gc.title} inputMode={gc.kind === 'number' || gc.kind === 'currency' ? 'decimal' : undefined}
           onChange={(e) => {
@@ -805,11 +805,4 @@ function CellEditor({ gc, row, text, names, style, done, cancel }: {
       </div>
     </div>
   )
-}
-
-function localTime(v: unknown) {
-  if (typeof v !== 'string' || !v) return ''
-  const d = new Date(v)
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
 }

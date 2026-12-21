@@ -246,7 +246,13 @@ test('files: the default folder of Notes cannot be deleted or renamed from Files
   await page.goto('/files/all/Notebooks')
   await act('Work', 'Rename')
   await rn.getByLabel('Name').fill('Job')
+  // Files changes the row optimistically. Check the real move and the
+  // dialog's success path before looking up the new path independently.
+  const moved = page.waitForResponse('**/api/v1/files/move')
   await rn.getByRole('button', { name: 'Rename' }).click()
+  expect((await moved).ok()).toBe(true)
+  await expect(rn).toBeHidden()
+  await expect(rowOf('Work')).toHaveCount(0)
   await expect(rowOf('Job')).toBeVisible()
   expect(await exists('/Notebooks/Job')).toBe('Job')
   await a.dispose()

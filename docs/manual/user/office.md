@@ -31,6 +31,13 @@ Hearth Office writes the file back to Files each time you click Save in
 the editor, and when the last person editing closes the file. Each save
 is a new version in Files, so you can always go back.
 
+When you use Back to files, Hearth waits for the editor to send your
+last changes, including citations that are still being formatted.
+If you see Saving changes, choose Keep editing to stay in the document.
+If Hearth cannot confirm the save, it keeps the document open. Check
+your connection and try again. On an older Office server, use Save
+before leaving. Always save before closing the browser tab.
+
 > Note: While a document is open in the editor, the sync apps and WebDAV
 > clients see it as locked, so no one overwrites your work from another
 > app.
@@ -82,6 +89,12 @@ values and formulas before and after.
 The PDF is saved next to the original. Every sheet of a workbook is
 printed, each within its print area.
 
+If Hearth says the Office engine could not convert the file, try again
+in a moment. A busy conversion queue can cause this message. If the
+file itself cannot be converted, check that its contents match its
+extension and that it opens in the editor. A password or file size
+limit has a separate message.
+
 You can also convert from the PDF app, under Convert to PDF. See
 [PDF](pdf.md) for what you can do with the result.
 
@@ -112,8 +125,11 @@ picture missing". If nothing was wrong, Hearth says "No damage found".
   cursor. It uses your [Dictate settings](settings.md).
 - Photo Editor, on the Plugins tab: crop, rotate and adjust a picture in
   the document.
-- Citations and Zotero, for references in a document. Add your Zotero
-  key in Settings > Office.
+- In Word, use Citations → Insert citation for your Hearth libraries
+  and PubMed. Choose Insert for one work or Add to group several.
+  See [Citing in documents](references.md#citing-in-documents) for
+  collections, page numbers and bibliographies. The separate Zotero
+  tab uses the Zotero key you add in Settings > Office.
 
 ### Using AI Tools
 
@@ -167,13 +183,17 @@ copying text out are turned off.
 
 ### Editing Markdown files
 
-Files ending in .md or .markdown open formatted: headings, lists, task
-lists, tables, code, quotes, links and pictures.
+Hearth displays headings, lists, task lists, tables, code, quotes,
+links and pictures when you open a .md or .markdown file.
 
-1. Click Edit. The text appears with a live preview beside it. On a
-   phone, switch between Write and Preview.
-2. Click Save, or press Ctrl+S (Cmd+S on a Mac). The old content is kept
-   as a version.
+1. Select Edit to see the Markdown text.
+2. On a wide screen, select Split view to hide or show the live preview.
+   On a narrow screen, switch between Write and Preview.
+3. Select Save, or press Ctrl+S (Cmd+S on a Mac). Hearth keeps the old
+   content as a version.
+4. Select Read to return to the formatted file.
+
+![Editing a Markdown file beside its live preview.](../images/markdown-editor.png)
 
 If someone changed the file while you were editing, nothing is
 overwritten. You choose to keep both (yours is saved beside it), replace

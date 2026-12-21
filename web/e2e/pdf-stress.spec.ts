@@ -16,7 +16,7 @@
 // internal/httpapi/pdf_stress_test.go.
 import { expect, test, type Page } from '@playwright/test'
 import { isPhone, shot, watchPolicy } from './helpers'
-import { makePdf, type PageSpec } from './pdfgen'
+import { makePdf, makeTickForm, type PageSpec } from './pdfgen'
 import { clickAt, inView, open, pageBox, person, tool } from './pdfpage'
 
 test.setTimeout(180_000)
@@ -128,6 +128,56 @@ test.beforeEach(({ page }) => {
   page.on('pageerror', (e) => console.log('pageerror:', e.message))
 })
 test.afterEach(() => expect(policy, 'no policy violations').toEqual([]))
+
+test('Backspace keeps an unsaved stroke while editing a field and adding text in Fill & Sign', async ({ page, baseURL }, info) => {
+  const s = await person(page, info, baseURL!, 'inkfield')
+  const id = await s.upload('/Dates.pdf', makeTickForm())
+  await open(page, id)
+  const fill = page.getByRole('button', { name: 'Fill & Sign', exact: true })
+  await expect(fill).toBeVisible({ timeout: 30_000 })
+  await tool(page, 'Draw')
+  await drag(page, 1, [0.25, 0.18], [0.55, 0.24])
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
+
+  // Enter the field directly. Selection and deletion must stay in the
+  // field even with an unsaved annotation on the page.
+  await tool(page, 'Select and fill in')
+  const lease = page.locator('.annotationLayer input[name="Lease expires"]')
+  if (info.project.use.hasTouch) await lease.tap()
+  else await lease.click()
+  await expect(lease).toBeFocused()
+  await page.keyboard.type('June 2027xy')
+  await page.keyboard.press('Shift+ArrowLeft')
+  await page.keyboard.press('Shift+ArrowLeft')
+  await page.keyboard.press('Backspace')
+  await expect(lease).toHaveValue('June 2027')
+  const tick = page.locator('.annotationLayer input[type="checkbox"][name="05"]')
+  await tick.press('Space')
+  await expect(tick).toBeChecked()
+
+  await fill.click()
+  const guide = page.getByRole('toolbar', { name: 'Fill & Sign' })
+  await guide.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Text', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Text' })
+  const field = dialog.getByRole('textbox', { name: 'Text' })
+  await field.click()
+  await page.keyboard.type('Room 12xy')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Delete')
+  await expect(field).toHaveValue('Room 12')
+  await dialog.getByRole('button', { name: 'Place' }).click()
+  await expect(page.locator('.pdf-overlay .pdf-shape.placed')).toHaveText('Room 12')
+  await guide.getByRole('button', { name: 'Done' }).click()
+  await expect(guide).toBeHidden({ timeout: 60_000 })
+
+  await open(page, id)
+  await expect(lease).toHaveValue('June 2027')
+  await expect(tick).toBeChecked()
+  await expect(page.locator('.annotationLayer .inkAnnotation')).toHaveCount(1)
+  await expect(page.locator('.page[data-page-number="1"] .textLayer')).toContainText('Room 12')
+})
 
 test('marks land where they are made on pages of every turn and size, and are saved', async ({ page, baseURL }, info) => {
   const s = await person(page, info, baseURL!, 'turned')

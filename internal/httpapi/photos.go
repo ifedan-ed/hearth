@@ -99,8 +99,8 @@ type photoAssetOutput struct {
 type photoTierInput struct {
 	ID   int64  `path:"id"`
 	Tier string `path:"tier" enum:"grid,preview"`
-	// K is the picture's version (Window.Keys): with it the answer is
-	// cached for a year; a changed file has another.
+	// K is the version from Window.Keys. Cache the picture for a year
+	// only when that version still matches the returned bytes.
 	K string `query:"k" maxLength:"16"`
 }
 
@@ -310,7 +310,7 @@ func (s *Server) picture(pic photos.Picture, key string, err error) (*huma.Strea
 		return nil, fault.New(404, "no_picture", "No picture")
 	}
 	return &huma.StreamResponse{Body: func(hctx huma.Context) {
-		if key != "" {
+		if pic.MatchesKey(key) {
 			hctx.SetHeader("Cache-Control", "private, max-age=31536000, immutable")
 		} else {
 			hctx.SetHeader("Cache-Control", "private, no-cache")

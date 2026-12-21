@@ -230,6 +230,63 @@ func TestFreeBusy(t *testing.T) {
 	}
 }
 
+// A booking transaction holds the only pool connection. Its own calendar
+// grant must be visible to the access check, all event reads must finish,
+// and the grant must be gone for the next request after rollback.
+func TestFreeBusyInUsesBookingTransaction(t *testing.T) {
+	e := newEnv(t)
+	ada, bob, sam := e.user("ada"), e.user("bob"), e.user("sam")
+	put := func(u pim.User, uid, start, end string) int64 {
+		t.Helper()
+		c := e.cal(u, pim.DefaultCalendar)
+		if _, _, err := e.p.PutObject(e.ctx, u, c, uid+".ics", event(uid, start, end, uid), pim.Put{}); err != nil {
+			t.Fatal(err)
+		}
+		return c.ID
+	}
+	own := put(ada, "moving", "20261201T090000Z", "20261201T100000Z")
+	shared := put(bob, "shared", "20261201T100000Z", "20261201T110000Z")
+	private := put(sam, "private", "20261201T110000Z", "20261201T120000Z")
+	ids := []int64{own, shared, private, -1}
+	from := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	to := from.Add(24 * time.Hour)
+
+	cfg := e.pool.Config()
+	cfg.MaxConns = 1
+	pool, err := pgxpool.NewWithConfig(e.ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	p := pim.New(pim.Deps{Pool: pool, Log: slog.Default()})
+	tx, err := pool.Begin(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(e.ctx) }()
+	q := store.New(tx)
+	if _, err := q.CreatePimShare(e.ctx, store.CreatePimShareParams{CollectionID: shared, ShareType: "user", WithUserID: &ada.ID}); err != nil {
+		t.Fatal(err)
+	}
+	// A second acquisition would wait forever without a deadline.
+	ctx, cancel := context.WithTimeout(e.ctx, 5*time.Second)
+	defer cancel()
+	got, err := p.FreeBusyIn(ctx, q, ada, ids, from, to, "moving")
+	if err != nil || len(got) != 1 || !got[0].Start.Equal(from.Add(10*time.Hour)) || !got[0].End.Equal(from.Add(11*time.Hour)) {
+		t.Fatalf("only the shared event blocks this move: %+v, %v", got, err)
+	}
+	if err := tx.Rollback(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Collection(ctx, ada, shared); !errors.Is(err, pim.ErrNotFound) {
+		t.Fatalf("the shared service retained the grant or the closed transaction: %v", err)
+	}
+	got, err = p.FreeBusyIn(ctx, store.New(pool), ada, ids, from, to, "")
+	if err != nil || len(got) != 1 || !got[0].Start.Equal(from.Add(9*time.Hour)) || !got[0].End.Equal(from.Add(10*time.Hour)) {
+		t.Fatalf("only the owner's event remains visible: %+v, %v", got, err)
+	}
+}
+
 // Contacts: checked, indexed for search by name, mail and phone digits.
 func TestContacts(t *testing.T) {
 	e := newEnv(t)

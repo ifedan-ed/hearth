@@ -521,6 +521,8 @@ type FileEvent struct {
 	Action string `json:"action"`
 	FileID int64  `json:"fileId"`
 	Name   string `json:"name"`
+	// The version written, so an editor can identify its own save.
+	ETag string `json:"etag,omitempty"`
 }
 
 // activity records a change for the feed and tells the open tabs of
@@ -545,8 +547,11 @@ func (s *Service) activity(ctx context.Context, u User, l loc, action string, e 
 	}
 	s.observe(ctx, u, l, action, e)
 	ev := FileEvent{Action: action, Name: name}
-	if fileID != nil {
-		ev.FileID = *fileID
+	if e != nil {
+		ev.FileID = e.ID
+		if action == "changed" && !e.IsDir {
+			ev.ETag = e.Etag
+		}
 	}
 	if s.hub != nil {
 		if err := s.hub.Publish(ctx, who, nil, events.Files, ev); err != nil {

@@ -84,6 +84,39 @@ See [Changing your password](getting-started.md#changing-your-password).
 
 Changes take effect at once.
 
+## Meetings
+
+Members can connect one account per service in Settings > Meetings.
+If no external services are enabled, ask your administrator which
+services your organisation allows.
+
+1. Select Connect for Google Meet, Zoom or Microsoft Teams.
+2. Sign in to the provider in the same tab. For Teams, use your work
+   or school account.
+3. Check what access the provider requests before you agree.
+4. On returning to Hearth, check that the account shows Connected.
+
+Your organisation may require approval. If you see Sign-in needed,
+select Reconnect and use the same account. Select Refresh to check
+the latest status. If the service is Unavailable, ask your administrator
+whether the connection settings changed.
+
+When scheduling is on, choose a connected account for a
+[single event](calendar.md#adding-a-video-meeting-to-an-event) or a
+[booking page](calendar.md#creating-a-booking-page). If you opened
+Meeting accounts from an editor, return to that tab and select Refresh
+services. BigBlueButton uses a shared server and needs no personal
+account.
+
+Select Disconnect and confirm to remove the saved access from Hearth.
+To revoke permission at the provider, remove the app there too.
+Disconnecting leaves existing meetings at the provider. Connecting a
+different account requires disconnecting the first one.
+
+> Warning: Disconnecting can stop existing invitations and booking
+> pages from working. A new connection does not take over the old
+> meetings. Check your upcoming events and booking pages first.
+
 ## Talk
 
 These settings control what others see of you in Talk:

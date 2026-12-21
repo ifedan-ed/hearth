@@ -1,7 +1,7 @@
 // A person's own Immich (internal/httpapi/immich.go): the connection made
 // in Settings, what the picker reads, its Favourite and Delete (to
-// Immich's trash), and Files' Send to Immich and Open in Immich. Every call acts with the person's own key on the server;
-// pictures come through Hearth, cached.
+// Immich's trash), and Send to Immich. Every call acts with the person's
+// own key on the server. Pictures come through Hearth, cached.
 import { api, type Schemas } from '../../api/client'
 
 export type Status = Schemas['ImmichStatus']
@@ -24,7 +24,6 @@ export const immichApi = {
   favourite: (id: string, favourite: boolean) => api('PUT', `/immich/assets/${id}/favourite`, { favourite }),
   trash: (assets: string[]) => api('POST', '/immich/trash', { assets }),
   send: (file: number) => api<{ url: string; already: boolean }>('POST', '/immich/send', { file }),
-  find: (file: number) => api<{ url: string; already: boolean }>('GET', `/immich/find?file=${file}`),
 }
 
 // A thumbnail's address: with its ThumbHash it is kept by the browser for

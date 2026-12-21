@@ -198,7 +198,7 @@ WITH r AS (
       AND EXISTS (SELECT 1 FROM users u WHERE u.id = rt.sender_id)
     ON CONFLICT DO NOTHING
 )
-SELECT ins.seq, ins.created_at, m.members, m.notified, r.kind AS room_kind, r.name AS room_name,
+SELECT ins.seq, ins.created_at, ins.num, m.members, m.notified, r.kind AS room_kind, r.name AS room_name,
        (CASE WHEN @kind::smallint = 1 AND @ref::bigint = 0 THEN coalesce((
            SELECT coalesce(nullif(u.display_name, ''), u.username) FROM users u WHERE u.id = @sender_id AND u.disabled_at IS NULL), '')
         ELSE '' END)::text AS sender_name,
@@ -249,17 +249,17 @@ LEFT JOIN talk_threads t ON t.room_id = m.room_id AND t.root_seq = m.seq
 LEFT JOIN talk_thread_members tm ON tm.room_id = t.room_id AND tm.root_seq = t.root_seq AND tm.user_id = @user_id
 WHERE m.room_id = @room_id AND m.seq > @seq AND NOT (m.kind = 1 AND m.ref > 0) ORDER BY m.seq LIMIT @lim;
 
--- The read point moves forward only and never past the last message; the
--- count of written messages read comes from the message there (one
--- primary key lookup).
+-- Clamp the device's request to the visible end of the room. A writer
+-- may wait for a newer receipt, so take both maxima on the member being
+-- updated. The message at the resulting point carries the written count.
 -- name: TalkMarkRead :one
-WITH t AS (
-    SELECT greatest(m.read_seq, least(@seq::bigint, r.last_seq))::bigint AS s
-    FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id WHERE m.room_id = @room_id AND m.user_id = @user_id
+WITH target AS (
+    SELECT least(@seq::bigint, r.last_seq) AS seq FROM talk_rooms r WHERE r.id = @room_id
 )
-UPDATE talk_members m SET read_seq = t.s,
-    read_msgs = greatest(m.read_msgs, coalesce((SELECT x.num FROM talk_messages x WHERE x.room_id = @room_id AND x.seq = t.s), 0))
-FROM t WHERE m.room_id = @room_id AND m.user_id = @user_id RETURNING m.read_seq, m.read_msgs;
+UPDATE talk_members m SET read_seq = greatest(m.read_seq, target.seq),
+    read_msgs = greatest(m.read_msgs, coalesce((SELECT x.num FROM talk_messages x
+        WHERE x.room_id = m.room_id AND x.seq = greatest(m.read_seq, target.seq)), 0))
+FROM target WHERE m.room_id = @room_id AND m.user_id = @user_id RETURNING m.read_seq, m.read_msgs;
 
 -- The person's rooms, most recent first, each with its last message (a
 -- deleted one left out, so its words do not stay as the room's line), the

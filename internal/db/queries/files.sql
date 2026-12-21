@@ -201,6 +201,20 @@ WHERE e.storage_key = ANY(sqlc.arg(keys)::text[]) AND e.path <> ''
 ORDER BY lower(e.name) = lower(sqlc.arg(name)::text) DESC, e.mtime DESC, e.id DESC
 LIMIT sqlc.arg(lim);
 
+-- Only after the first page found no literal matches. Keep the same
+-- visible roots and keyset as SearchNamesPage. A page in progress stays
+-- on this list if a new literal match appears while it is being read.
+-- name: SearchSimilarNamesPage :many
+SELECT e.* FROM fs_entries e
+WHERE e.storage_key = ANY(sqlc.arg(keys)::text[]) AND e.path <> ''
+  AND lower(e.name) LIKE ANY(sqlc.arg(patterns)::text[])
+  AND lower(e.name) NOT LIKE '%' || lower(sqlc.arg(name)::text) || '%'
+  AND EXISTS (SELECT 1 FROM (SELECT unnest(sqlc.arg(keys)::text[]) AS k, unnest(sqlc.arg(roots)::text[]) AS r) m
+              WHERE m.k = e.storage_key AND (m.r = '' OR e.path = m.r OR starts_with(e.path, m.r || '/')))
+  AND (NOT sqlc.arg(after)::bool OR (e.mtime, e.id) < (sqlc.arg(after_mtime)::timestamptz, sqlc.arg(after_id)::bigint))
+ORDER BY e.mtime DESC, e.id DESC
+LIMIT sqlc.arg(lim);
+
 -- The newest files of these storages: the newest lim of each, through
 -- fs_entries_recent, then the newest lim of those. As one scan of
 -- storage_key = ANY(keys) ordered by mtime, the index could give no

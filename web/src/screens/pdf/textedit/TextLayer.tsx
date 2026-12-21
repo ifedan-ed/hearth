@@ -44,7 +44,6 @@ import {
 } from './model'
 import { onFormField } from '../widgets'
 import './textedit.css'
-import { holdPage } from '../../../lib/stale'
 
 // What the workspace gives the layer.
 export type TextLayerProps = {
@@ -171,11 +170,14 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
 
   // blocksOf reads (once per version) the blocks of a page.
   const blocksOf = useCallback((page: number) => {
-    let p = loading.current.get(page)
+    const cache = loading.current
+    let p = cache.get(page)
     if (!p) {
       p = engine.open(url).then(() => engine.blocks(page))
-      loading.current.set(page, p)
-      p.then((bs) => setBlocks((m) => new Map(m).set(page, bs)), () => loading.current.delete(page))
+      cache.set(page, p)
+      p.then((bs) => {
+        if (cache === loading.current) setBlocks((m) => new Map(m).set(page, bs))
+      }, () => cache.delete(page))
     }
     return p
   }, [engine, url])
@@ -359,10 +361,11 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
   // The version the block being saved was saved from: once the file's
   // version is another, the save is done and the block only waits for its
   // page to be drawn again (saved).
-  const urlNow = useRef(url)
-  urlNow.current = url
+  // Compare with the version this listener handles. While the next one
+  // renders, a press can still come to the old listener. It must keep the
+  // press for the new version, whose worker will open the saved bytes.
   const savedFrom = useRef<string | null>(null)
-  const saved = (e: Editing) => e.saving && savedFrom.current !== null && savedFrom.current !== urlNow.current
+  const saved = (e: Editing) => e.saving && savedFrom.current !== null && savedFrom.current !== url
 
   // A press kept while a block was being saved: once the save's new
   // version is here (or the save was refused and the block is open
@@ -553,7 +556,7 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
     }
     if (e.draft.missing && !e.substitute) { setNotice('missing'); return false }
     if (others(e).length > 0 && !e.overlap && e.size === undefined) { setNotice('overlap'); return false }
-    savedFrom.current = urlNow.current
+    savedFrom.current = url
     setEdit({ ...e, saving: true })
     const ok = await save({ op: 'edit_block', page: e.page, paragraph: e.block.index + 1, before: e.block.text, text: e.text,
       ranges: e.draft.save.length ? e.draft.save : undefined, substitute: e.substitute || undefined, size: e.size,
@@ -568,13 +571,12 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
   }
 
   finisher.current = finish
-  // The workspace hears when a block opens and when it closes, and whether
-  // it has changes to save.
+  // Report the first change in the same commit as the input. If Back
+  // arrives before a later render, it must already see the workspace's
+  // history entry, even while the engine is laying out the paragraph.
   const open = !!edit
   const pending = !!edit && dirtyOf(edit) && !edit.saving
-  useEffect(() => { onEditing(open, pending) }, [open, pending])
-  // Leaving the page with a changed block asks first, as unsaved drawings do.
-  useEffect(() => (pending ? holdPage(() => true, true) : undefined), [pending])
+  useLayoutEffect(() => { onEditing(open, pending) }, [open, pending])
 
   // The blocks a draft runs into.
   const others = (e: Editing) => e.draft ? runsInto(e.draft.ink, e.block.ink, (blocks.get(e.page) ?? []).filter((b) => b.index !== e.block.index)) : []
@@ -593,7 +595,7 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
   }, [etag])
   useEffect(() => {
     const e = editRef.current
-    if (e?.saving && blocks.size === 0) setEdit(null)
+    if (e && saved(e) && blocks.size === 0) setEdit(null)
   }, [tick])
 
   // Pointer: hover outlines; a press in a block starts editing or moves
@@ -674,8 +676,9 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
       // A tap on text (or on a page whose blocks are still being read)
       // gives the field the focus now, inside the tap: iOS opens the
       // keyboard for no focus given later.
-      const known = blocks.get(at.page)
+      const known = e?.saving ? undefined : blocks.get(at.page)
       if (phone && (!known || blockAt(at.page, at.p, known))) grab(ev.clientX, ev.clientY)
+      if (e?.saving && !saved(e)) { afterSave.current = at; return }
       const bs = known ?? (await blocksOf(at.page))
       const b = blockAt(at.page, at.p, bs)
       if (e && !e.saving && at.page === e.page && b?.index === e.block.index) {
@@ -696,7 +699,6 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
       // version is here, on its blocks (the engine opens the new version
       // under a block begun on the old one). It used to be dropped, and
       // only a second click edited (Maintainer, 2026-11-29).
-      if (e?.saving && !saved(e)) { afterSave.current = at; return }
       if (b && e && !e.saving && dirtyOf(e)) {
         afterSave.current = at
         void finish().then((ok) => { if (!ok) afterSave.current = null })

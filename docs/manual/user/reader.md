@@ -21,9 +21,10 @@ The Library lists everything you have read or listened to.
   read it in the Reader instead.
 - In Files, click Library in the navigation, then a book or PDF.
 
-The Reader opens where you stopped last time, on any device: the page and
-how far down it, or in a book the first words that were on screen. Your
-place is saved as you stop scrolling and when you close the tab.
+The Reader opens where you stopped last time, even on another device.
+For a PDF it remembers the page and how far down you read. For a book
+it remembers the first words on screen. The Reader saves your place
+when you stop scrolling, switch away from the tab or close it.
 
 > Note: Only people who can read a file can open it in the Reader.
 
@@ -44,7 +45,8 @@ lists the chapters; Previous chapter and Next chapter are at the end of
 each one.
 
 A PDF shows every page at its own size. Its outline, if it has one, is
-its Contents.
+its Contents. Choose an entry to jump there. Use Back at the bottom of
+the page to return to the place you left.
 
 Contents opens with the top level expanded: the arrow beside an entry
 opens or closes what is under it, and Expand all and Collapse all are

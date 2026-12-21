@@ -8,11 +8,11 @@ let sent = 0
 // report sends one error; the shell's Guard reports what it caught with it.
 export function report(message: string, stack?: string) {
   if (sent++ > 10) return // one broken page must not flood
-  const body = JSON.stringify({ message: message.slice(0, 1000), stack: stack?.slice(0, 8000), path: location.pathname })
+  const body = JSON.stringify({ message: message.slice(0, 1000), stack: stack?.slice(0, 8000), path: location.pathname.split('/', 2).join('/') })
   // keepalive: the report still goes if the page is closing. The CSRF token
   // goes along because a signed-in browser's cookie does.
   fetch('/api/v1/client-errors', {
-    method: 'POST', body, keepalive: true, credentials: 'same-origin',
+    method: 'POST', body, keepalive: true, credentials: 'same-origin', referrerPolicy: 'no-referrer',
     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() },
   }).catch(() => {})
 }

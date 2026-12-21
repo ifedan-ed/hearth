@@ -39,8 +39,11 @@ import (
 	"hearth/internal/auth/tries"
 	"hearth/internal/backup"
 	"hearth/internal/backup/personal"
+	"hearth/internal/bigbluebutton"
 	"hearth/internal/caldav"
 	"hearth/internal/changes"
+	"hearth/internal/conferenceauth"
+	"hearth/internal/conferences"
 	"hearth/internal/config"
 	"hearth/internal/copilot"
 	"hearth/internal/db"
@@ -95,6 +98,7 @@ import (
 	"hearth/internal/pictures"
 	"hearth/internal/pim"
 	"hearth/internal/pim/sched"
+	"hearth/internal/plugnmeet"
 	"hearth/internal/preprints"
 	"hearth/internal/preview"
 	"hearth/internal/proofing"
@@ -307,6 +311,12 @@ type App struct {
 	// (webhooks, outgoing bots, commands), nil with Talk.
 	Talk     *talk.Service
 	TalkBots *talkbots.Service
+	// PlugNmeet is independent of Talk and absent without its own configuration.
+	PlugNmeet *plugnmeet.Service
+	// Conferences handles delegated meeting accounts when configured.
+	Conferences     *conferenceauth.Service
+	ConferenceRooms *conferences.Service
+	BigBlueButton   *bigbluebutton.Service
 	// Photos is nil when PHOTOS=off.
 	Photos *photos.Service
 	// Immich is people's own Immich, connected in Settings
@@ -955,6 +965,44 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		}
 		return nil
 	})
+	if len(cfg.Conferences) != 0 {
+		a.Conferences, err = conferenceauth.New(conferenceauth.Deps{
+			Pool: a.Pool, KV: a.KV, Sessions: sessions, MasterKey: cfg.MasterKey,
+			Registrations: cfg.Conferences,
+		})
+		if err != nil {
+			return a, err
+		}
+		a.ConferenceRooms, err = conferences.New(a.Pool, a.Conferences, cfg.MasterKey)
+		if err != nil {
+			return a, err
+		}
+		// Calendar and booking transactions only queue work. A slow provider
+		// cannot hold a reservation lock or delay an unrelated web request.
+		a.Jobs.Register(jobs.Kind{Name: "conference.dispatch", Every: 5 * time.Second, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+			_, err := a.ConferenceRooms.Work(ctx, 16)
+			return err
+		}})
+	}
+	if cfg.BigBlueButton != nil {
+		a.BigBlueButton = bigbluebutton.Connect(cfg.BigBlueButton, a.Pool)
+		a.Jobs.Register(jobs.Kind{Name: "bigbluebutton.cleanup", Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+			return a.BigBlueButton.Cleanup(ctx)
+		}})
+	}
+	if p := cfg.PlugNmeet; p.URL != "" {
+		c, err := plugnmeet.NewWithRoots(p.URL, p.Key, p.Secret, p.RootCAs)
+		if err != nil {
+			return a, err
+		}
+		a.PlugNmeet = plugnmeet.Connect(c, a.Pool)
+		a.Jobs.Register(jobs.Kind{Name: "plugnmeet.cleanup", Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+			return a.PlugNmeet.Cleanup(ctx)
+		}})
+		a.Jobs.Register(jobs.Kind{Name: "plugnmeet.forget", Every: time.Hour, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+			return store.New(a.Pool).PlugnmeetForget(ctx)
+		}})
+	}
 	if cfg.Talk.Enabled {
 		// Sticker packs from Telegram (internal/talk stickersets.go): the
 		// converter over the picture engine, with ffmpeg in the jail for
@@ -969,11 +1017,9 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		}
 		a.Talk = talk.New(talk.Deps{Pool: a.Pool, KV: a.KV, Box: box, Hub: a.Hub, SealedCopyDefault: cfg.Talk.SealedCopyDefault,
 			Telegram: telegram.New(cfg.Talk.TelegramAPI, cfg.Talk.TelegramToken), Stickers: conv,
-			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Origin: cfg.Origin(), Log: a.Log})
-		// Meetings follow their events (talkmeetings.go), and booking
-		// pages make one per booking.
-		a.PIM.AddHook(talkMeetings{t: a.Talk, pim: a.PIM, log: a.Log})
-		a.Appointments.SetMeetings(a.Talk)
+			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), PlugNmeet: a.PlugNmeet,
+			BigBlueButton: a.BigBlueButton, Grants: a.Conferences, Conferences: a.ConferenceRooms,
+			Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Origin: cfg.Origin(), Log: a.Log})
 		// A file's chat keeps only those who can read the file.
 		fileaccess.New(a.Pool, a.Talk, a.Files, a.Jobs, a.Log).Register()
 		// Bots reach their addresses through the link fetcher's rules:
@@ -983,6 +1029,25 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 			Fetch: linkfetch.New(cfg.Files.LinkAllowPrivate), Private: linkfetch.New(true), Log: a.Log})
 		a.registerTalkJobs()
 	}
+	// Keep cancellations and native Calendar updates working while
+	// Talk is switched off. New times for external booking meetings
+	// require their original provider. The calendar-only service has no
+	// call, messaging or provider capabilities. Do not mount it on the API.
+	meetingCalendar := a.Talk
+	if meetingCalendar == nil {
+		meetingCalendar = talk.New(talk.Deps{Pool: a.Pool, Origin: cfg.Origin(), Log: a.Log})
+	}
+	// Expired links still need to retire their provider rooms after the
+	// administrator turns off Talk. Keep the same recurring job key.
+	a.Jobs.Register(jobs.Kind{Name: talk.MeetingEndKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+		n, err := meetingCalendar.EndDueMeetings(ctx)
+		if n > 0 {
+			a.Log.InfoContext(ctx, "talk: meetings ended at their time", "meetings", n)
+		}
+		return err
+	}})
+	a.PIM.AddHook(talkMeetings{t: meetingCalendar, pim: a.PIM, log: a.Log})
+	a.Appointments.SetMeetings(meetingCalendar)
 	// The weekly summary for admins, through the same mail as invitations,
 	// with its checks on what this deploy has set up.
 	a.Digest = digest.New(digest.Deps{Pool: a.Pool, Mailer: mailer, Jobs: a.Jobs, Origin: cfg.Origin(), Checks: a.digestChecks(), Log: a.Log,
@@ -1134,6 +1199,8 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		Spaces: a.Spaces, Moderation: a.Moderation, Tables: a.Tables, Forms: a.Forms, Archives: a.Archives, Links: a.Links, StarterFolders: a.StarterFolders, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
 		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, TalkBots: a.TalkBots, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, Compare: a.Compare, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
 		MailConsole: mailconsole.New(a.Config, a.KV),
+		PlugNmeet:   a.PlugNmeet,
+		Conferences: a.Conferences,
 		Feed:        a.Feed, Draining: a.draining.Load})
 	page, err := web.New(webFiles, func(r *http.Request) web.Page {
 		b := api.BootFor(r)
@@ -1384,15 +1451,6 @@ func (a *App) registerTalkJobs() {
 		}
 		return err
 	}})
-	// Meetings whose time is up ended, and ended ones forgotten after
-	// their days, each minute (meetings.go). Timed, unlaned: a few rows.
-	a.Jobs.Register(jobs.Kind{Name: talk.MeetingEndKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
-		n, err := a.Talk.EndDueMeetings(ctx)
-		if n > 0 {
-			a.Log.InfoContext(ctx, "talk: meetings ended at their time", "meetings", n)
-		}
-		return err
-	}})
 	// Calls LiveKit has nobody in any more (a webhook lost, a caller's
 	// page gone before it connected) ended each minute (calls.go).
 	a.Jobs.Register(jobs.Kind{Name: talk.CallSweepKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
@@ -1404,8 +1462,8 @@ func (a *App) registerTalkJobs() {
 	}})
 	// LiveKit's SIP trunk and dispatch rule for phone dial-in kept as the
 	// settings say, each minute (dialin.go): set up again after LiveKit's
-	// Redis lost them; without dial-in (Administration > Talk) it reads
-	// the settings and asks LiveKit nothing. Only with calls set up.
+	// Redis lost them, or removed until cleanup succeeds. Once off
+	// with cleanup complete it asks LiveKit nothing. Only with calls set up.
 	if a.Talk.CallsOn() {
 		a.Jobs.Register(jobs.Kind{Name: talk.DialInSyncKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
 			return a.Talk.EnsureDialIn(ctx)

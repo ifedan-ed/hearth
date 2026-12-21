@@ -34,7 +34,7 @@ type Found struct {
 // readable is every library the person can read (no library is made
 // here: a search must not write).
 func (s *Service) readable(ctx context.Context, a Actor) ([]int64, error) {
-	rows, err := s.q.RefLibrariesOf(ctx, a.ID)
+	rows, err := s.q.RefReadableLibraries(ctx, a.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +94,8 @@ type Paper struct {
 	ncbi.Summary
 	// Records: the ids of the person's records of this paper (by PMID),
 	// in any of their libraries; empty when it is in none.
-	Records []int64 `json:"records"`
+	Records   []int64 `json:"records"`
+	Libraries []int64 `json:"libraries,omitempty" doc:"The readable library of each record, in the same order as records."`
 }
 
 // PubMedResults is a page of a PubMed search.
@@ -108,8 +109,8 @@ type PubMedResults struct {
 }
 
 // spellBelow: a first page with fewer papers than this asks ESpell for a
-// better spelling. Only such searches make the extra request; a search
-// that finds plenty never does.
+// better spelling. Skip field-tagged queries. ESpell interprets field
+// names as ordinary words, producing a suggestion that loses the query.
 const spellBelow = 5
 
 // PubMed searches PubMed (one esearch and one esummary request, both
@@ -124,7 +125,7 @@ func (s *Service) PubMed(ctx context.Context, a Actor, q ncbi.Query) (PubMedResu
 		return PubMedResults{}, err
 	}
 	var suggestion string
-	if hits.Total < spellBelow && q.Offset == 0 {
+	if hits.Total < spellBelow && q.Offset == 0 && !strings.ContainsAny(q.Terms, "[]") {
 		// A suggestion is a help, not the answer: a failed spelling
 		// request leaves the results as they are.
 		if suggestion, err = lit.Spell(ctx, q.Terms); err != nil {
@@ -145,12 +146,18 @@ func (s *Service) PubMed(ctx context.Context, a Actor, q ncbi.Query) (PubMedResu
 	if err != nil {
 		return PubMedResults{}, err
 	}
-	byPMID := map[string][]int64{}
+	type saved struct{ records, libraries []int64 }
+	byPMID := map[string]saved{}
 	for _, h := range have {
-		byPMID[deref(h.Pmid)] = append(byPMID[deref(h.Pmid)], h.ID)
+		pmid := deref(h.Pmid)
+		m := byPMID[pmid]
+		m.records = append(m.records, h.ID)
+		m.libraries = append(m.libraries, h.LibraryID)
+		byPMID[pmid] = m
 	}
 	for i, sm := range sums {
-		out.Papers[i] = Paper{Summary: sm, Records: byPMID[sm.PMID]}
+		m := byPMID[sm.PMID]
+		out.Papers[i] = Paper{Summary: sm, Records: m.records, Libraries: m.libraries}
 		if out.Papers[i].Records == nil {
 			out.Papers[i].Records = []int64{}
 		}
@@ -254,7 +261,7 @@ func (s *Service) PubMedAbstracts(ctx context.Context, a Actor, pmids []string) 
 	if err != nil {
 		return nil, err
 	}
-	recs, err := lit.Records(ctx, pmids)
+	recs, err := lit.RecordsForAbstracts(ctx, pmids)
 	if err != nil {
 		return nil, err
 	}

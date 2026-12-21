@@ -9,6 +9,8 @@ describe('router.match', () => {
   it('reads named parts', () => {
     expect(match('/teams/:id', '/teams/42')).toEqual({ id: '42' })
     expect(match('/teams/:id', '/teams/42/')).toEqual({ id: '42' })
+    expect(match('/teams/:id/', '/teams/42')).toEqual({ id: '42' })
+    expect(match('/', '/')).toEqual({})
     expect(match('/teams/:id', '/teams')).toBeNull()
     expect(match('/teams/:id', '/teams/1/members')).toBeNull()
     expect(match('/teams/:id', '/team/1')).toBeNull()

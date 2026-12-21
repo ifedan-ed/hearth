@@ -11,12 +11,20 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, request, test, type Page } from '@playwright/test'
 import { makeUser, password, signIn, signedIn, unique } from './helpers'
-import { tool } from './pdfpage'
+import { multilinePdf, editMultiline } from './pdf-input'
+import { open, person, tool } from './pdfpage'
 
 const fx = (n: string) => readFileSync(fileURLToPath(new URL(`fixtures/${n}`, import.meta.url)))
 test.setTimeout(180_000)
 
 type Field = { name: string; type: string; page: number; rect: [number, number, number, number] }
+
+test('Backspace and Delete edit a multiline PDF field after switching from Draw to Fill & Sign', async ({ page, baseURL }, info) => {
+  const s = await person(page, info, baseURL!, 'multiline')
+  const id = await s.upload('/Multiline.pdf', multilinePdf())
+  await open(page, id)
+  await editMultiline(page)
+})
 
 // measure compares each field's element with its rectangle on page 1, in
 // CSS pixels; answers the largest error and the fields not found.

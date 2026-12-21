@@ -134,7 +134,7 @@ if [ "$mode" = answers ]; then
   pids+=($!)
   export E2E_LITELLM_URL=http://127.0.0.1:$pport E2E_LITELLM_KEY_FILE=$EVAL_LITELLM_KEY_FILE E2E_COPILOT_MODEL=$EVAL_MODEL
 else
-  export E2E_COPILOT_STANDIN=1 E2E_STANDIN_PORT=$(freeport)
+  export E2E_COPILOT_STANDIN=1
 fi
 # The throwaway server indexes its corpus whatever the rest of this shared
 # server is doing: its backlog would otherwise wait while the machine's

@@ -1,7 +1,9 @@
 package files
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -46,5 +48,49 @@ func TestPreviewSourceOpenFile(t *testing.T) {
 	var none *os.File
 	if none, err = (&backendSource{b: otherStore{b}, path: "clip.mp4", size: 11}).OpenFile(ctx); none != nil || err != nil {
 		t.Fatalf("another store: %v %v", none, err)
+	}
+}
+
+// A descriptor given to a video renderer must start at zero even after
+// the held read peeked ahead. A rename must not redirect that descriptor.
+func TestSelectedPreviewOpenFile(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir() + "/clip.mp4"
+	if err := os.WriteFile(path, []byte("original video"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	src := selectedPreview{size: 14, open: func(_ context.Context, offset int64) (io.ReadCloser, error) {
+		if offset != 0 {
+			t.Fatalf("offset: %d", offset)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		br := bufio.NewReader(f)
+		if _, err := br.Peek(1); err != nil {
+			f.Close()
+			return nil, err
+		}
+		return heldFile{Reader: br, Closer: f}, nil
+	}}
+	f, err := src.OpenFile(ctx)
+	if err != nil || f == nil {
+		t.Fatalf("descriptor: %v %v", f, err)
+	}
+	defer f.Close()
+	if err := os.Rename(path, path+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("different file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(f)
+	if err != nil || string(body) != "original video" {
+		t.Fatalf("read: %q %v", body, err)
+	}
+	src.open = func(context.Context, int64) (io.ReadCloser, error) { return nil, ErrNotFound }
+	if f, err := src.OpenFile(ctx); f != nil || !errors.Is(err, ErrNotFound) {
+		t.Fatalf("lost selection: %v %v", f, err)
 	}
 }

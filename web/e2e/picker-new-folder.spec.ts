@@ -53,6 +53,7 @@ test('Mail Save all: New folder refuses a taken name, Escape cancels, Enter make
   await nameField(pick).press('Enter')
   await expect(pick.getByRole('alert')).toHaveText('Something with this name is already there')
   await expect(nameField(pick)).toHaveValue('Invoices')
+  await expect(pick.getByRole('button', { name: 'Save here' })).toBeDisabled()
   if (isPhone(info)) await noSideways(page)
   await shot(page, info, 'picknew-mail-taken')
 
@@ -61,6 +62,7 @@ test('Mail Save all: New folder refuses a taken name, Escape cancels, Enter make
   await expect(nameField(pick)).toHaveCount(0)
   await expect(pick).toBeVisible()
   await expect(pick.getByRole('button', { name: 'New folder', exact: true })).toBeFocused()
+  await expect(pick.getByRole('button', { name: 'Save here' })).toBeEnabled()
 
   // Enter makes it here and opens it: Save here then saves into it.
   await pick.getByRole('button', { name: 'New folder', exact: true }).click()
@@ -91,22 +93,61 @@ test('Files Move: New folder makes the folder, opens it, and the file moves into
   await page.getByRole('button', { name: 'Actions for notes.txt' }).click()
   await page.getByRole('menuitem', { name: 'Move' }).click()
   const pick = page.getByRole('dialog', { name: 'Move to' })
+  const move = pick.getByRole('button', { name: 'Move here' })
+  const add = pick.getByRole('button', { name: 'New folder', exact: true })
+  const create = pick.getByRole('button', { name: 'Create', exact: true })
+  await expect(add).toBeVisible()
+  await expect(move).toBeDisabled()
   await pick.getByRole('listitem').filter({ hasText: 'Projects' }).click()
   await expect(pick.getByText('No folders')).toBeVisible()
+  await expect(move).toBeEnabled()
 
   // A bad name is said at once; Create waits for a good one.
-  await pick.getByRole('button', { name: 'New folder', exact: true }).click()
+  await add.click()
   await nameField(pick).fill('a/b')
   await expect(pick.getByRole('alert')).toHaveText('Not a valid name')
-  await expect(pick.getByRole('button', { name: 'Create' })).toBeDisabled()
-  await nameField(pick).fill('Spring')
+  await expect(create).toBeDisabled()
+  await expect(move).toBeDisabled()
+
+  // A slow Create must neither allow a move to Projects nor select the
+  // old destination when the user has cancelled and begun a new name.
+  await nameField(pick).fill('Earlier')
+  const endpoint = '**/api/v1/files/folder'
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await page.route(endpoint, async (route) => { await held; await route.continue() }, { times: 1 })
+  const sent = page.waitForRequest(endpoint)
+  const reply = page.waitForResponse(endpoint)
+  try {
+    await create.click()
+    await sent
+    await expect(nameField(pick)).not.toBeEditable()
+    await expect(move).toBeDisabled()
+    await pick.getByRole('button', { name: 'Cancel new folder' }).click()
+    await expect(move).toBeEnabled()
+    await add.click()
+    await nameField(pick).fill('Spring')
+  } finally {
+    release()
+  }
+  const earlier = await reply
+  expect(earlier.ok()).toBe(true)
+  await earlier.finished()
+  await expect(nameField(pick)).toHaveValue('Spring')
+  await expect(move).toBeDisabled()
   if (isPhone(info)) await noSideways(page)
   await shot(page, info, 'picknew-move-naming')
-  await pick.getByRole('button', { name: 'Create' }).click()
+  let destinationLists = 0
+  page.on('request', (req) => {
+    const url = new URL(req.url())
+    if (url.pathname === '/api/v1/files/list' && url.searchParams.get('path') === '/Projects/Spring') destinationLists++
+  })
+  await create.click()
   await expect(pick.getByRole('navigation', { name: 'Folder' }).getByRole('button', { name: 'Spring' })).toBeVisible()
   await shot(page, info, 'picknew-move-opened')
-  await pick.getByRole('button', { name: 'Move here' }).click()
+  await move.click()
   await expect(page.getByText('notes.txt moved')).toBeVisible()
+  expect(destinationLists, 'only the picker needs a destination listing').toBe(1)
   const listed = await a.call('GET', `/files/list?path=${encodeURIComponent('/Projects/Spring')}`) as { children: { name: string }[] }
   expect(listed.children.map((c) => c.name)).toEqual(['notes.txt'])
   await a.dispose()

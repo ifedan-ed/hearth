@@ -6,6 +6,7 @@
 // Export draws it as a picture at a chosen width, saved beside it.
 import { useEffect, useState } from 'react'
 import { useMedia } from '../../../lib/media'
+import { useBackCloses } from '../../../lib/viewport'
 import { ask, Button, ErrorText, IconButton, Loading, toast, useAction } from '../../../ui/ui'
 import { filesApi, urls, type Item } from '../fapi'
 import { picturesApi } from './api'
@@ -52,11 +53,16 @@ export default function SvgCode({ item, writable, onClose, onSaved }: { item: It
     const it = await picturesApi.exportSvg(item.id, width, 'png')
     toast(`Saved as ${it.name}`)
   })
+  const dirty = text !== null && text !== orig
   const close = async () => {
-    if (text !== orig && !(await ask('Your changes have not been saved.', 'Discard changes'))) return
+    if (dirty && !(await ask('Your changes have not been saved.', 'Discard changes'))) return
     onClose()
   }
-  const dirty = text !== null && text !== orig
+  useBackCloses(true, () => {
+    if (!dirty) return onClose()
+    void close()
+    return false
+  })
   return (
     <div className="ed svg-code" role="dialog" aria-modal="true" aria-label={`Code of ${item.name}`}>
       <header className="ed-bar">

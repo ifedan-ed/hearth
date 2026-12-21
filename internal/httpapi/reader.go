@@ -416,7 +416,7 @@ func (s *Server) registerReader() {
 			if err != nil {
 				return nil, err
 			}
-			return s.fileBytes(ctx, u, n.Path, n.Size, bytesAsked{rng: in.Range, mime: mime})
+			return s.fileBytes(ctx, u, n.Path, bytesAsked{rng: in.Range, mime: mime, expectedFileID: n.ID})
 		})
 
 	register(s, huma.Operation{OperationID: "reader-cover", Method: http.MethodGet, Path: "/reader/{id}/cover", Tags: tags,

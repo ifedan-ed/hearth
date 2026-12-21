@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, request, test, type Page } from '@playwright/test'
 import { api, makeUser, nav, openApp, password, shot, section, signIn, signedIn, unique, watchPolicy } from './helpers'
-import { signButton } from './signing-helpers'
+import { signButton, verifySigned } from './signing-helpers'
 
 test.setTimeout(120_000)
 const level = process.env.E2E_PDF_TSA_URL ? 'B-LT' : 'B-B'
@@ -216,6 +216,7 @@ test('sign a PDF yourself, verify it, the Files tab', async ({ page, baseURL }, 
   await shot(page, info, 'sg7-sign-yourself')
   const t0 = Date.now()
   await page.getByRole('button', { name: 'Sign', exact: true }).click()
+  await verifySigned(page, id, 'toast')
   await expect(page.getByRole('heading', { name: 'Signatures in Agreement.pdf' })).toBeVisible({ timeout: 60_000 })
   console.log(`signed and verified in ${Date.now() - t0} ms (${level})`)
   await expect(page.getByText('Valid', { exact: true })).toBeVisible()

@@ -10,8 +10,8 @@ package pim
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,8 +24,11 @@ import (
 
 // Event is one event (a series' master, or one occurrence of it).
 type Event struct {
-	CalendarID int64  `json:"calendarId,omitempty"`
-	URI        string `json:"uri,omitempty"`
+	// Set by WithMeetingLink for a newly issued room. Never decoded
+	// from a request, a calendar subscription or an imported invitation.
+	issuedMeeting *string
+	CalendarID    int64  `json:"calendarId,omitempty"`
+	URI           string `json:"uri,omitempty"`
 	// UID: made by Hearth for a new event unless one is given (a
 	// booking's identifier from a mail's markup).
 	UID  string `json:"uid,omitempty" maxLength:"255"`
@@ -61,8 +64,12 @@ type Event struct {
 	// Exceptions are the occurrences removed from a series (EXDATE).
 	Exceptions int `json:"exceptions,omitempty"`
 	// TalkMeeting is the event's Talk meeting's token (meeting.go), ""
-	// for none. Saving "new" through the web's routes makes one.
-	TalkMeeting string `json:"talkMeeting,omitempty" maxLength:"22"`
+	// for none. A new selection holds the provider and connection only
+	// until the web route replaces it with a short invitation token.
+	TalkMeeting string `json:"talkMeeting,omitempty" maxLength:"82"`
+	// Booking is derived from the stored calendar resource. The meeting
+	// stays with this booking and cannot be changed in Calendar.
+	Booking bool `json:"booking,omitempty" readOnly:"true"`
 }
 
 // Alarm is a reminder (VALARM).
@@ -306,6 +313,12 @@ func ReadEvent(o Object, coll Collection, rid string) (Event, error) {
 		}
 		if c := obj.override(at); c != nil {
 			e = eventOf(c, obj.z)
+			// The repeat control edits the series even when opened on a
+			// changed occurrence. Only the master stores the actual rule.
+			if obj.master != nil {
+				e.RRule = firstRule(obj.master)
+				e.Exceptions = len(obj.master.Props[ical.PropExceptionDates])
+			}
 		} else if obj.master != nil {
 			e = eventOf(obj.master, obj.z)
 			if err := obj.shiftTo(&e, at); err != nil {
@@ -318,6 +331,116 @@ func ReadEvent(o Object, coll Collection, rid string) (Event, error) {
 	}
 	e.CalendarID, e.URI, e.ETag, e.UID = coll.ID, o.URI, o.ETag, obj.uid
 	return e, nil
+}
+
+// seriesDetails applies only edits made in the occurrence's form to the
+// series. A room, invitation list or meeting changed for just one date
+// must not silently replace the series' own when editing its title.
+func (e *Event) seriesDetails(shown, master Event) {
+	keep := func(value *string, before, original string) {
+		if *value == before {
+			*value = original
+		}
+	}
+	keep(&e.Title, shown.Title, master.Title)
+	keep(&e.Location, shown.Location, master.Location)
+	keep(&e.Description, shown.Description, master.Description)
+	keep(&e.URL, shown.URL, master.URL)
+	keep(&e.TalkMeeting, shown.TalkMeeting, master.TalkMeeting)
+	keep(&e.Status, shown.Status, master.Status)
+	keep(&e.Class, shown.Class, master.Class)
+	keep(&e.Color, shown.Color, master.Color)
+	if e.Free == shown.Free {
+		e.Free = master.Free
+	}
+	if slices.Equal(e.Categories, shown.Categories) {
+		e.Categories = master.Categories
+	}
+	if slices.Equal(e.Attendees, shown.Attendees) {
+		e.Attendees = master.Attendees
+	}
+	if slices.Equal(e.Alarms, shown.Alarms) {
+		e.Alarms = master.Alarms
+	}
+}
+
+// stopRepeating removes the series-only data when the repeat control
+// changes from a rule to no repetition. A detached override would otherwise
+// still appear as an extra event beside the one remaining master.
+func (o *object) stopRepeating() {
+	o.master.Props.Del(ical.PropExceptionDates)
+	o.master.Props.Del(ical.PropRecurrenceDates)
+	o.cal.Children = slices.DeleteFunc(o.cal.Children, func(c *ical.Component) bool {
+		return c.Name == ical.CompEvent && c.Props.Get(ical.PropRecurrenceID) != nil
+	})
+	o.overrides = nil
+}
+
+// Compare local clock readings on a common scale. Moving a series by a
+// calendar day is still one day when the clocks change in between.
+func wallClock(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), 0, time.UTC)
+}
+
+func moveWall(t time.Time, shift time.Duration, zone *time.Location) time.Time {
+	w := wallClock(t).Add(shift)
+	return time.Date(w.Year(), w.Month(), w.Day(), w.Hour(), w.Minute(), w.Second(), 0, zone)
+}
+
+// moveExceptionKeys keeps a moved occurrence or skipped date matched to
+// its slot after moving the master. An override's own DTSTART is its
+// explicitly chosen time and stays independent of that slot.
+func (o *object) moveExceptionKeys(before When) error {
+	after, err := o.z.at(o.master.Props.Get(ical.PropDateTimeStart))
+	if err != nil {
+		return err
+	}
+	if before == after {
+		return nil
+	}
+	shift := wallClock(after.Time).Sub(wallClock(before.Time))
+	format := fmtDateTime
+	zone := o.master.Props.Get(ical.PropDateTimeStart).Params.Get(ical.PropTimezoneID)
+	if after.AllDay {
+		format = fmtDate
+	} else if !after.Floating && zone == "" {
+		format = fmtUTC
+	}
+	move := func(p *ical.Prop) error {
+		values := strings.Split(p.Value, ",")
+		for i, v := range values {
+			w, err := o.z.parse(strings.TrimSpace(v), p.Params.Get(ical.ParamValue), p.Params.Get(ical.PropTimezoneID))
+			if err != nil {
+				return err
+			}
+			t := moveWall(w.Time.In(before.Time.Location()), shift, after.Time.Location())
+			values[i] = t.Format(format)
+		}
+		p.Value = strings.Join(values, ",")
+		if p.Params == nil {
+			p.Params = ical.Params{}
+		}
+		p.Params.Del(ical.ParamValue)
+		p.Params.Del(ical.PropTimezoneID)
+		if after.AllDay {
+			p.Params.Set(ical.ParamValue, "DATE")
+		} else if zone != "" {
+			p.Params.Set(ical.PropTimezoneID, zone)
+		}
+		return nil
+	}
+	for _, c := range o.overrides {
+		if err := move(c.Props.Get(ical.PropRecurrenceID)); err != nil {
+			return err
+		}
+	}
+	exceptions := o.master.Props[ical.PropExceptionDates]
+	for i := range exceptions {
+		if err := move(&exceptions[i]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // override finds the override of the occurrence at an instant.
@@ -405,15 +528,17 @@ func setMoment(c *ical.Component, name string, m moment) {
 	c.Props.Set(p)
 }
 
-// apply writes the model's fields onto a component. It reports whether
-// the times or the rule changed (a new SEQUENCE for invitations).
-func (e Event) apply(c *ical.Component, cal *ical.Calendar, floating *time.Location, organizer User, master bool) (bool, error) {
-	if strings.TrimSpace(e.Title) == "" {
-		e.Title = "Untitled event"
-	}
+// MeetingWindow applies the same floating, end-zone and all-day rules as
+// the stored event. A provider can validate the interval before any write.
+func (s *Service) MeetingWindow(u User, c Collection, e Event) (time.Time, time.Time, error) {
+	start, end, err := e.moments(s.floating(u, c))
+	return start.t, end.t, err
+}
+
+func (e Event) moments(floating *time.Location) (moment, moment, error) {
 	start, err := parseMoment(e.Start, e.AllDay, e.TimeZone, floating)
 	if err != nil {
-		return false, fault.Invalid("start", "Give a start like 2026-12-01T09:00")
+		return moment{}, moment{}, fault.Invalid("start", "Give a start like 2026-12-01T09:00")
 	}
 	endZone := e.TimeZone
 	if e.EndTimeZone != "" {
@@ -421,13 +546,26 @@ func (e Event) apply(c *ical.Component, cal *ical.Calendar, floating *time.Locat
 	}
 	end, err := parseMoment(e.End, e.AllDay, endZone, floating)
 	if err != nil {
-		return false, fault.Invalid("end", "Give an end like 2026-12-01T10:00")
+		return moment{}, moment{}, fault.Invalid("end", "Give an end like 2026-12-01T10:00")
 	}
 	if e.AllDay && !end.t.After(start.t) {
 		end.t = start.t.AddDate(0, 0, 1)
 	}
 	if end.t.Before(start.t) {
-		return false, fault.Invalid("end", "The event ends before it starts")
+		return moment{}, moment{}, fault.Invalid("end", "The event ends before it starts")
+	}
+	return start, end, nil
+}
+
+// apply writes the model's fields onto a component. It reports whether
+// the times or the rule changed (a new SEQUENCE for invitations).
+func (e Event) apply(c *ical.Component, cal *ical.Calendar, floating *time.Location, organizer User, master bool) (bool, error) {
+	if strings.TrimSpace(e.Title) == "" {
+		e.Title = "Untitled event"
+	}
+	start, end, err := e.moments(floating)
+	if err != nil {
+		return false, err
 	}
 	before := c.Props.Get(ical.PropDateTimeStart)
 	beforeEnd := c.Props.Get(ical.PropDateTimeEnd)
@@ -512,13 +650,17 @@ func (e Event) apply(c *ical.Component, cal *ical.Calendar, floating *time.Locat
 	}
 	changed := before != nil && old != after
 	if changed {
-		seq := 0
-		if p := c.Props.Get(ical.PropSequence); p != nil {
-			seq, _ = strconv.Atoi(strings.TrimSpace(p.Value))
-		}
-		setRaw(c, ical.PropSequence, strconv.Itoa(seq+1))
+		advanceEventSequence(c)
 	}
 	return changed, nil
+}
+
+func advanceEventSequence(c *ical.Component) {
+	seq := 0
+	if p := c.Props.Get(ical.PropSequence); p != nil {
+		seq, _ = strconv.Atoi(strings.TrimSpace(p.Value))
+	}
+	setRaw(c, ical.PropSequence, strconv.Itoa(seq+1))
 }
 
 // checkRule checks a recurrence rule the way the store will read it.
@@ -683,71 +825,215 @@ func normalize(cal *ical.Calendar) {
 // errNoOccurrence: the occurrence named is not in the series.
 var errNoOccurrence = fault.New(404, "not_found", "That occurrence is not in the series")
 
-// splitAt ends a series before an occurrence (UNTIL just before it) and
-// returns the rule the rest of it keeps (COUNT reduced by what stays).
-func (o *object) splitAt(at time.Time) (string, error) {
-	m := o.master
-	rp := m.Props.Get(ical.PropRecurrenceRule)
-	if rp == nil {
-		return "", errors.New("not a series")
-	}
-	s, _, _, _ := o.z.span(m)
-	parts := strings.Split(rp.Value, ";")
-	var keep, rest []string
-	count := -1
-	for _, p := range parts {
-		k := strings.ToUpper(strings.SplitN(p, "=", 2)[0])
-		switch k {
-		case "UNTIL":
-			rest = append(rest, p)
-		case "COUNT":
-			count, _ = strconv.Atoi(strings.SplitN(p, "=", 2)[1])
-		default:
-			keep = append(keep, p)
-			rest = append(rest, p)
-		}
-	}
-	if count > 0 {
-		// How many instances of the rule come before the split. COUNT
-		// counts the rule's own instances, removed ones (EXDATE) too.
-		before := 0
-		if opt, err := rrule.StrToROptionInLocation(rp.Value, s.Time.Location()); err == nil {
-			opt.Dtstart = s.Time
-			if r, err := rrule.NewRRule(*opt); err == nil {
-				before = len(r.Between(s.Time, at, true))
-				if len(r.Between(at, at, true)) > 0 {
-					before-- // the split instance itself is in the rest
-				}
+// ErrMeetingSplit protects a room with a single event lifecycle. With
+// two independently editable events, deleting either could end it for both.
+var ErrMeetingSplit = fault.Invalid("meeting_series_split", "Remove the meeting link before splitting this series, or change all events.")
+
+// sharesMeeting checks managed rooms only. Links a person typed into the
+// event remain ordinary text. A new meeting on the second half is fine.
+func (o *object) sharesMeeting(next *object) bool {
+	rooms := make(map[string]bool)
+	for _, c := range o.cal.Children {
+		if c.Name == ical.CompEvent {
+			if token := text(c, PropTalkMeeting); token != "" {
+				rooms[token] = true
 			}
 		}
-		remaining := count - before
-		if remaining < 1 {
-			remaining = 1
+	}
+	for _, c := range next.cal.Children {
+		if c.Name == ical.CompEvent && rooms[text(c, PropTalkMeeting)] {
+			return true
 		}
-		rest = append(rest, "COUNT="+strconv.Itoa(remaining))
 	}
-	var until string
-	if s.AllDay {
-		until = at.AddDate(0, 0, -1).Format(fmtDate)
-	} else {
-		until = at.Add(-time.Second).UTC().Format(fmtUTC)
+	return false
+}
+
+// splitAt partitions a series by original slot, even if an occurrence was
+// moved across the boundary. Deleting "this and following" keeps only the
+// original. Updating assigns the tail a new UID before either is stored.
+func (o *object) splitAt(at time.Time, keepFollowing bool) (*object, error) {
+	start, end, _, _ := o.z.span(o.master)
+	if !at.After(start.Time) || (o.override(at) == nil && !o.has(at)) {
+		return nil, errNoOccurrence
 	}
-	keep = append(keep, "UNTIL="+until)
-	rp.Value = strings.Join(keep, ";")
-	m.Props.Set(rp)
-	// Overrides and exceptions from the split on belong to the new series.
-	var stay []*ical.Component
+	var next *object
+	if keepFollowing {
+		// Copy the calendar header and master. Reuse unchanged time zone
+		// definitions, and move detached components instead of cloning them.
+		header := *o.cal.Component
+		header.Children = nil
+		cal := &ical.Calendar{Component: copyComponent(&header)}
+		for _, c := range o.cal.Children {
+			if c.Name != ical.CompEvent {
+				cal.Children = append(cal.Children, c)
+			}
+		}
+		m := copyComponent(o.master)
+		cal.Children = append(cal.Children, m)
+		next = &object{cal: cal, master: m, z: newZones(cal, o.z.floating), uid: newUID(), kind: o.kind}
+		setRaw(m, ical.PropUID, next.uid)
+		m.Props.Del(ical.PropSequence)
+		// The new master starts in the rule's original slot. An edit
+		// made from an exception rebases from its displayed time later.
+		st := at.In(start.Time.Location())
+		en := st.Add(end.Time.Sub(start.Time))
+		if start.AllDay {
+			en = st.AddDate(0, 0, int((end.Time.Sub(start.Time)+12*time.Hour)/(24*time.Hour)))
+		}
+		anchor(m.Props.Get(ical.PropDateTimeStart), start, st)
+		anchor(m.Props.Get(ical.PropDateTimeEnd), end, en)
+	}
+	if p := o.master.Props.Get(ical.PropRecurrenceRule); p != nil {
+		rest, err := splitRule(p, start, at)
+		if err != nil {
+			return nil, err
+		}
+		if next != nil {
+			if rest == "" {
+				next.master.Props.Del(ical.PropRecurrenceRule)
+			} else {
+				next.master.Props.Get(ical.PropRecurrenceRule).Value = rest
+			}
+		}
+	}
+	if err := o.keepDates(at, false); err != nil {
+		return nil, err
+	}
+	if next != nil {
+		if err := next.keepDates(at, true); err != nil {
+			return nil, err
+		}
+	}
 	kept := o.cal.Children[:0]
+	o.overrides = nil
 	for _, c := range o.cal.Children {
-		if c.Props.Get(ical.PropRecurrenceID) != nil {
-			if k, ok := o.overrideKey(c); ok && !k.Before(at.UTC()) {
+		if c.Name == ical.CompEvent && c != o.master {
+			k, ok := o.overrideKey(c)
+			if !ok {
+				return nil, fault.Invalid("recurrence_id", "An occurrence has no usable date")
+			}
+			if !k.Before(at) {
+				if next != nil {
+					setRaw(c, ical.PropUID, next.uid)
+					next.cal.Children = append(next.cal.Children, c)
+					next.overrides = append(next.overrides, c)
+				}
 				continue
 			}
-			stay = append(stay, c)
+			o.overrides = append(o.overrides, c)
 		}
 		kept = append(kept, c)
 	}
 	o.cal.Children = kept
-	o.overrides = stay
+	return next, nil
+}
+
+// anchor dates the new master without changing a field's zone, floating
+// time or date representation. A duration in place of DTEND stays valid.
+func anchor(p *ical.Prop, original When, at time.Time) {
+	switch {
+	case p == nil:
+		return
+	case original.AllDay:
+		p.Value = at.In(original.Time.Location()).Format(fmtDate)
+	case strings.HasSuffix(p.Value, "Z"):
+		p.Value = at.UTC().Format(fmtUTC)
+	default:
+		p.Value = at.In(original.Time.Location()).Format(fmtDateTime)
+	}
+}
+
+// keepDates retains each EXDATE and RDATE on just its side. A property
+// may carry several dates, or RDATE periods with a duration or explicit end.
+// Keep its original values and parameters, including client extensions.
+func (o *object) keepDates(at time.Time, following bool) error {
+	for _, name := range []string{ical.PropExceptionDates, ical.PropRecurrenceDates} {
+		props := o.master.Props[name]
+		kept := props[:0]
+		for _, p := range props {
+			all := strings.Split(p.Value, ",")
+			values := all[:0]
+			for _, v := range all {
+				value, kind := v, p.Params.Get(ical.ParamValue)
+				if kind == "PERIOD" {
+					value, _, _ = strings.Cut(v, "/")
+					kind = ""
+				}
+				w, err := o.z.parse(strings.TrimSpace(value), kind, p.Params.Get(ical.PropTimezoneID))
+				if err != nil {
+					return &Invalid{Reason: err.Error()}
+				}
+				if w.Time.Before(at) != following {
+					values = append(values, v)
+				}
+			}
+			if len(values) != 0 {
+				p.Value = strings.Join(values, ",")
+				kept = append(kept, p)
+			}
+		}
+		if len(kept) == 0 {
+			o.master.Props.Del(name)
+		} else {
+			o.master.Props[name] = kept
+		}
+	}
+	return nil
+}
+
+// splitRule ends the original rule just before the split. COUNT counts
+// the rule's slots even when skipped. A single bounded iterator avoids
+// materialising or expanding an unbounded interval to a distant override.
+func splitRule(p *ical.Prop, start When, at time.Time) (string, error) {
+	opt, err := rrule.StrToROptionInLocation(p.Value, start.Time.Location())
+	if err != nil {
+		return "", &Invalid{Reason: err.Error()}
+	}
+	if !opt.Until.IsZero() && opt.Until.Before(at) {
+		// A later explicit RDATE. The original rule already ended.
+		return "", nil
+	}
+	var keep, rest []string
+	for _, part := range strings.Split(p.Value, ";") {
+		key, _, _ := strings.Cut(part, "=")
+		switch strings.ToUpper(key) {
+		case "UNTIL":
+			rest = append(rest, part)
+		case "COUNT":
+			// Reduced below.
+		default:
+			keep = append(keep, part)
+			rest = append(rest, part)
+		}
+	}
+	if opt.Count > 0 {
+		opt.Dtstart = start.Time
+		r, err := rrule.NewRRule(*opt)
+		if err != nil {
+			return "", &Invalid{Reason: err.Error()}
+		}
+		next := r.Iterator()
+		before := 0
+		for {
+			t, ok := next()
+			if !ok {
+				// COUNT was exhausted before this explicit date.
+				return "", nil
+			}
+			if !t.Before(at) {
+				break
+			}
+			before++
+			if before >= maxSteps {
+				return "", errNoOccurrence
+			}
+		}
+		rest = append(rest, "COUNT="+strconv.Itoa(opt.Count-before))
+	}
+	until := at.Add(-time.Second).UTC().Format(fmtUTC)
+	if start.AllDay {
+		until = at.AddDate(0, 0, -1).Format(fmtDate)
+	}
+	p.Value = strings.Join(append(keep, "UNTIL="+until), ";")
 	return strings.Join(rest, ";"), nil
 }

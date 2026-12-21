@@ -23,12 +23,10 @@ import (
 	"time"
 
 	"hearth/internal/llm/llmtest"
+	"hearth/scripts/internal/e2eport"
 )
 
 func main() {
-	if len(os.Args) != 2 {
-		log.Fatal("usage: standin-llm ADDRESS")
-	}
 	s := llmtest.New()
 	s.SetDelay(25 * time.Millisecond)
 	if up := os.Getenv("STANDIN_EMBED_UPSTREAM"); up != "" {
@@ -56,5 +54,5 @@ func main() {
 			}
 		}
 	}
-	log.Fatal(http.ListenAndServe(os.Args[1], s))
+	log.Fatal(e2eport.Serve(os.Args, s))
 }

@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
 import type { Ctx } from './Calendar'
 import { eventColours, type Occ } from './capi'
-import { MIN_MINUTES, placeDay, placeLanes, snap, type Placed, type Timed } from './layout'
+import { MIN_MINUTES, movedOccurrence, placeDay, placeLanes, snap, type Placed, type Timed } from './layout'
 import { addDays, dayOf, daysBetween, dayStart, formatDay, hourLabel, instantOf, parseDay, time, wallAt } from './tz'
 
 type Drag = {
@@ -74,20 +74,10 @@ export function TimeGrid({ ctx, first, count, events, phone }: { ctx: Ctx; first
   const shown = useMemo(() => {
     const d = drag
     if (!d?.occ || !d.moved || (d.mode !== 'move' && d.mode !== 'resize' && d.mode !== 'allday')) return events
-    const shift = d.days * 86_400_000 + d.minutes * 60_000
-    return events.map((o) => {
-      if (o !== d.occ) return o
-      const s = Date.parse(o.start), e = Date.parse(o.end)
-      const ns = d.mode === 'resize' ? s : s + shift
-      const ne = Math.max(e + shift, ns + 15 * 60_000)
-      const x: Occ = { ...o, start: new Date(ns).toISOString(), end: new Date(ne).toISOString() }
-      if (o.allDay && o.day && o.endDay) {
-        x.day = addDays(o.day, d.days)
-        x.endDay = addDays(o.endDay, d.days)
-      }
-      return x
-    })
-  }, [events, drag])
+    return events.map((o) => o === d.occ
+      ? movedOccurrence(o, { days: d.days, minutes: d.minutes, resize: d.mode === 'resize' }, ctx.tz)
+      : o)
+  }, [events, drag, ctx.tz])
 
   // Split into the all-day row and each day's timed events.
   const { lanes, perDay, laneCount } = useMemo(() => {
@@ -159,6 +149,7 @@ export function TimeGrid({ ctx, first, count, events, phone }: { ctx: Ctx; first
     const el = d.mode === 'allday' ? allRow.current : cols.current
     const days = colAt(e.clientX, el) - d.day0
     if (d.mode === 'allday') {
+      if (d.moved && days === d.days) return
       update({ ...d, moved: true, days })
       return
     }
@@ -167,6 +158,7 @@ export function TimeGrid({ ctx, first, count, events, phone }: { ctx: Ctx; first
       return
     }
     const minutes = snap(((e.clientY - d.y0) / hour) * 60)
+    if (d.moved && minutes === d.minutes && (d.mode === 'resize' || days === d.days)) return
     update({ ...d, moved: true, days: d.mode === 'resize' ? 0 : days, minutes })
   }
 
@@ -180,9 +172,14 @@ export function TimeGrid({ ctx, first, count, events, phone }: { ctx: Ctx; first
       let a = d.min0, b = d.moved ? d.minutes : d.min0 + 60
       if (b < a) [a, b] = [b, a]
       if (b - a < 15) b = a + 30
-      const base = dayStart(day, ctx.tz)
-      const at = (m: number) => instantOf({ ...parseDay(day), h: Math.floor(m / 60), mi: m % 60, s: 0 }, ctx.tz) || base
-      if (!d.touch || !d.moved) ctx.create({ kind: 'new', start: at(Math.min(a, 1425)), end: at(Math.min(b, 1440)), allDay: false })
+      if (d.touch && d.moved) return
+      a = Math.min(a, 1425)
+      b = Math.min(b, 1440)
+      const at = (m: number) => instantOf({ ...parseDay(day), h: Math.floor(m / 60), mi: m % 60, s: 0 }, ctx.tz)
+      const start = at(a), end = b === 1440 ? starts[d.day0 + 1] : at(b)
+      // The clock jumps over the selected start. When both readings
+      // collapse, retain the length the person selected on the grid.
+      ctx.create({ kind: 'new', start, end: end > start ? end : start + (b - a) * 60_000, allDay: false })
       return
     }
     if (!d.occ) return

@@ -104,6 +104,11 @@ The tools while drawing:
 - Undo and Redo, also Ctrl+Z and Ctrl+Shift+Z. On a narrow screen Redo
   is in the More menu.
 
+While the page is open, each drawing remembers its own Undo and Redo
+steps. Draw stays on when the page updates. If someone else draws at
+the same time, saving keeps both sets of strokes. Closing the page
+ends your Undo history.
+
 A drawing keeps its size beside the text at any window width. The More
 menu has Make the drawing taller, which adds room, and Remove the
 drawing.

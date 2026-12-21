@@ -119,17 +119,25 @@ export default function FilesTimeline({ dir }: { dir: string }) {
     else download(urls.zip(ds.map((d) => d.path), 'Photos'))
   }
   const sendSelected = async () => {
-    const ds = await details()
-    let sent = 0
-    for (const d of ds) {
-      try {
-        await immichApi.send(d.id)
-        sent++
-      } catch {
-        /* counted below */
+    const wanted = sel.size
+    let sent = 0, already = 0
+    try {
+      const ds = await details()
+      if (ds.length !== wanted || !wanted) return toast('The selection changed. Select the photos again.')
+      for (const d of ds) {
+        try {
+          if ((await immichApi.send(d.id)).already) already++
+          else sent++
+        } catch {
+          /* counted below */
+        }
       }
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'Could not load the selected photos')
+      return
     }
-    toast(sent === ds.length ? `${sent} sent to Immich` : `${sent} of ${ds.length} sent to Immich`)
+    const failed = wanted - sent - already
+    toast([sent && `${sent} sent to Immich`, already && `${already} already in Immich`, failed && `${failed} could not be sent`].filter(Boolean).join(', '))
   }
 
   const allFav = sel.size > 0 && [...sel.keys].every((i) => ((lib?.at(i)?.flags ?? 0) & F.favourite) !== 0)
@@ -143,7 +151,7 @@ export default function FilesTimeline({ dir }: { dir: string }) {
       ? { label: 'Unhide', icon: 'eye', run: () => mark('unhide', 'hide', '{n} no longer hidden') }
       : { label: 'Hide', icon: 'hidden', run: () => mark('hide', 'unhide', '{n} hidden') },
     { label: 'Download', icon: 'download', hidden: sel.size > 200, run: downloadSelected },
-    { label: 'Send to Immich', icon: 'upload', hidden: !currentBoot()?.immich || sel.size > 200, run: sendSelected },
+    { label: 'Send to Immich', icon: 'upload', hidden: !currentBoot()?.immichSend || sel.size > 200, run: sendSelected },
     { label: 'Delete', icon: 'trash', danger: true, run: () => act('delete', '{n} moved to the trash') },
   ]
 

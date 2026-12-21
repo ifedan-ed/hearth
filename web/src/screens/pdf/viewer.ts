@@ -51,7 +51,7 @@ export type Surface = {
   find: PDFFindController
   // jumps: the places links inside the PDF (and Contents) moved from.
   jumps: Jumps
-  destroy: () => void
+  setDocument: (doc: Doc | null) => void
 }
 
 // Spot is where the view was: the page, and the scroll at a zoom.
@@ -94,6 +94,143 @@ export class Jumps {
 // links (ui/markdown's safeHref); pdf.js would also open ftp: and tel:.
 const reWeb = /^(https?:\/\/|mailto:)[^\s]+$/i
 
+// The page, editor and toolbar may all have different rotations. PDF.js
+// uses the individual rotate property to keep the toolbar upright, so
+// ordinary transform translations are in screen axes. Move only the bar.
+function touchTextBars(root: HTMLElement) {
+  const visible = new Set<HTMLElement>()
+  const place = () => {
+    const port = root.parentElement?.getBoundingClientRect()
+    if (!port) return
+    for (const bar of visible) {
+      const editor = bar.parentElement
+      const page = editor?.closest('.annotationEditorLayer')?.getBoundingClientRect()
+      if (!editor || !page) continue
+      const box = editor.getBoundingClientRect()
+      const b = bar.getBoundingClientRect()
+      if (!b.width) continue
+      const gap = parseFloat(getComputedStyle(bar).getPropertyValue('--editor-toolbar-vert-offset'))
+      const left = Math.max(page.left, port.left)
+      const right = Math.min(page.right, port.right)
+      const x = right - left >= b.width ? Math.max(left, Math.min(box.right, right) - b.width)
+        : Math.max(port.left, Math.min(box.right, port.right) - b.width)
+      const below = Math.min(page.bottom, port.bottom) - box.bottom
+      const above = box.top - Math.max(page.top, port.top)
+      const y = below >= b.height + gap || below >= above ? box.bottom + gap : box.top - gap - b.height
+      // Account for the previous adjustment without resetting it and
+      // forcing another layout during a drag.
+      const was = new DOMMatrixReadOnly(bar.style.transform || undefined)
+      bar.style.transform = `translate(${x - b.left + was.e}px, ${y - b.top + was.f}px)`
+    }
+  }
+
+  // A toolbar is reused (display:none while deselected). Observe position
+  // changes only for the selected editors, at most once per drag frame.
+  let frame = 0
+  const moved = new MutationObserver(() => {
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; place() })
+  })
+  const sizes = new ResizeObserver(entries => {
+    for (const { target, contentRect } of entries) {
+      if (!(target instanceof HTMLElement)) continue
+      if (contentRect.width) visible.add(target)
+      else { visible.delete(target); target.style.removeProperty('transform') }
+    }
+    moved.disconnect()
+    for (const bar of visible) {
+      const editor = bar.parentElement
+      if (!editor) continue
+      moved.observe(editor, { attributeFilter: ['style', 'data-editor-rotation'] })
+      const layer = editor.closest('.annotationEditorLayer')
+      if (layer) moved.observe(layer, { attributeFilter: ['style', 'data-main-rotation'] })
+    }
+    place()
+  })
+  return {
+    add: (bar: HTMLElement) => sizes.observe(bar),
+    stop: () => {
+      cancelAnimationFrame(frame)
+      sizes.disconnect()
+      moved.disconnect()
+      for (const bar of visible) bar.style.removeProperty('transform')
+    },
+  }
+}
+
+// On touch Chromium can choose Delete for a nearby point outside the
+// button, then move the click inside. Capture the original press before
+// PDF.js stops propagation. Keyboard activation has no click count.
+function guardPdfDelete(root: HTMLElement) {
+  let missed: Element | null = null
+  const down = (e: PointerEvent) => {
+    missed = null
+    if (e.pointerType !== 'touch' || !e.isPrimary || !(e.target instanceof Element)) return
+    const button = e.target.closest('.freeTextEditor > .editToolbar button.deleteButton')
+    if (!button) return
+    const r = button.getBoundingClientRect()
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) missed = button
+  }
+  const click = (e: MouseEvent) => {
+    const button = missed
+    missed = null
+    if (e.detail && e.target instanceof Node && button?.contains(e.target)) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+  }
+  root.addEventListener('pointerdown', down, true)
+  root.addEventListener('click', click, true)
+  return () => {
+    root.removeEventListener('pointerdown', down, true)
+    root.removeEventListener('click', click, true)
+  }
+}
+
+// PDF.js adds a floating toolbar after an annotation is selected. Its
+// external delete mask can leave an empty button. Use the same icon as
+// the rest of Hearth and name both controls, including for a keyboard
+// user. Only watch the drawing layer while a drawing tool is active.
+export function editorButtons(root: HTMLElement, trash: SVGElement) {
+  const stopGuard = guardPdfDelete(root)
+  const bars = matchMedia('(pointer: coarse)').matches ? touchTextBars(root) : null
+  const selector = 'button.deleteButton, input.basicColorPicker, button.colorPicker, .freeTextEditor > .internal'
+  const decorate = (el: Element) => {
+    // PDF.js normally gets this hint from Fluent. Its :empty rule
+    // paints it without adding text to the saved document.
+    if (el.matches('.freeTextEditor > .internal')) {
+      // Only the text belongs to the page's geometry. The buttons
+      // beside it still need full phone touch targets.
+      el.setAttribute('data-own-layout', '')
+      el.setAttribute('aria-label', 'Text box')
+      el.setAttribute('default-content', 'Type here')
+      return
+    }
+    if (!el.closest('.editToolbar')) return
+    const remove = el.classList.contains('deleteButton')
+    if (remove && bars) {
+      const bar = el.closest<HTMLElement>('.freeTextEditor > .editToolbar')
+      if (bar) bars.add(bar)
+    }
+    const kind = el.closest('.freeTextEditor') ? 'text box'
+      : el.closest('.highlightEditor') ? 'highlight'
+        : el.closest('.inkEditor') ? 'drawing' : 'annotation'
+    const label = remove ? 'Delete ' + kind : 'Change colour'
+    el.setAttribute('aria-label', label)
+    el.setAttribute('title', label)
+    if (remove && !el.querySelector('svg')) el.append(trash.cloneNode(true))
+  }
+  const watch = new MutationObserver((changes) => {
+    for (const change of changes) for (const el of change.addedNodes) {
+      if (!(el instanceof HTMLElement)) continue
+      if (el.matches(selector)) decorate(el)
+      else if (el.childElementCount) el.querySelectorAll(selector).forEach(decorate)
+    }
+  })
+  root.querySelectorAll(selector).forEach(decorate)
+  watch.observe(root, { subtree: true, childList: true })
+  return () => { watch.disconnect(); bars?.stop(); stopGuard() }
+}
+
 // makeSurface builds a viewer in container (absolutely placed, scrolling),
 // whose first child is the pages' element.
 export function makeSurface(container: HTMLDivElement): Surface {
@@ -134,7 +271,16 @@ export function makeSurface(container: HTMLDivElement): Surface {
   // Form fields' values read in their own direction: pdf.js's inputs are
   // left to right, so an Arabic value ending in digits read "2026لاغوس".
   bus.on('annotationlayerrendered', (e: { source?: { div?: HTMLElement } }) => autoDirection(e.source?.div))
-  return { viewer, bus, find, jumps, destroy: () => viewer.cleanup() }
+  // The viewer owns its current document until it detaches the pages.
+  // cleanup() alone leaves the render queue able to ask a destroyed
+  // worker transport for the form fields while the next version loads.
+  const setDocument = (doc: Doc | null) => {
+    const previous = viewer.pdfDocument
+    viewer.setDocument(doc)
+    links.setDocument(doc)
+    void previous?.loadingTask.destroy()
+  }
+  return { viewer, bus, find, jumps, setDocument }
 }
 
 // lockForm switches the form's inputs off (shown, never typed into or

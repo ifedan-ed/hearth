@@ -3,6 +3,8 @@ package spaces
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -35,6 +37,7 @@ const KindSpaces = "spaces"
 type approvalSpec struct {
 	target, purpose      string
 	targetID, container  int64
+	fileETag             *string
 	title, message, mode string
 	approvers            []int64
 	due                  *time.Time
@@ -57,7 +60,7 @@ func (s *Service) newApproval(ctx context.Context, q *store.Queries, a access, s
 	}
 	ap, err := q.CreateApproval(ctx, store.CreateApprovalParams{SpaceID: a.space.ID, Target: sp.target, Purpose: sp.purpose, TargetID: sp.targetID,
 		ContainerID: sp.container, Title: sp.title, Message: strings.TrimSpace(sp.message), RequestedBy: &a.actor.ID,
-		Approvers: cols.Uniq(sp.approvers), Mode: sp.mode, DueAt: sp.due})
+		Approvers: cols.Uniq(sp.approvers), Mode: sp.mode, DueAt: sp.due, FileEtag: sp.fileETag})
 	if err != nil {
 		return madeApproval{}, err
 	}
@@ -91,7 +94,7 @@ func (s *Service) newApproval(ctx context.Context, q *store.Queries, a access, s
 
 // askContentApproval asks the owners of what holds an item or file to
 // approve it. It returns what to call after commit.
-func (s *Service) askContentApproval(ctx context.Context, q *store.Queries, a access, target string, id, container int64, scope *int64, title string) (func(), error) {
+func (s *Service) askContentApproval(ctx context.Context, q *store.Queries, a access, target string, id, container int64, scope *int64, title string, fileETag *string) (func(), error) {
 	sc := a.space.ScopeID
 	if scope != nil {
 		sc = *scope
@@ -101,7 +104,7 @@ func (s *Service) askContentApproval(ctx context.Context, q *store.Queries, a ac
 		return nil, err
 	}
 	ap, err := s.newApproval(ctx, q, a, approvalSpec{target: target, purpose: "content", targetID: id, container: container, title: title,
-		approvers: approvers, mode: "any"})
+		approvers: approvers, mode: "any", fileETag: fileETag})
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +148,14 @@ type Response struct {
 // (pending ones, and the last 30 days').
 func (s *Service) Approvals(ctx context.Context, actor Actor) ([]Approval, error) {
 	q := store.New(s.pool)
-	rows, err := q.MyApprovals(ctx, actor.ID)
+	levels, err := s.myScopes(ctx, q, actor)
+	if err != nil {
+		return nil, err
+	}
+	if len(levels) == 0 {
+		return []Approval{}, nil
+	}
+	rows, err := q.MyApprovals(ctx, approvalScopes(actor.ID, levels))
 	if err != nil {
 		return nil, err
 	}
@@ -155,33 +165,45 @@ func (s *Service) Approvals(ctx context.Context, actor Actor) ([]Approval, error
 			TargetID: r.TargetID, ContainerID: r.ContainerID, Title: r.Title, Message: r.Message, Requester: r.Requester, Mode: r.Mode,
 			Status: r.Status, DueAt: r.DueAt, CreatedAt: r.CreatedAt, DecidedAt: r.DecidedAt}
 		for _, u := range r.Approvers {
-			if u == actor.ID && r.Status == "pending" && !r.Answered {
+			if u == actor.ID && r.CanDecide && r.Status == "pending" && !r.Answered {
 				ap.Mine = true
 			}
 		}
-		if ap.Responses, err = responses(ctx, q, r.ID); err != nil {
-			return nil, err
-		}
-		ap.Link = s.linkOf(ctx, q, r.SpaceSlug, r.Target, r.TargetID, r.ContainerID)
+		ap.Link = linkOf(r.SpaceSlug, r.Target, r.TargetID, r.ContainerID, r.FilePath, r.FileName)
 		out = append(out, ap)
 	}
-	return out, nil
+	return withResponses(ctx, q, out)
 }
 
-func responses(ctx context.Context, q *store.Queries, id int64) ([]Response, error) {
-	rows, err := q.ApprovalResponses(ctx, id)
+// withResponses fills one page of approvals in a single query. Only
+// request replies for the records already visible to this person.
+func withResponses(ctx context.Context, q *store.Queries, out []Approval) ([]Approval, error) {
+	if len(out) == 0 {
+		return out, nil
+	}
+	ids := make([]int64, len(out))
+	pos := make(map[int64]int, len(out))
+	for i := range out {
+		ids[i] = out[i].ID
+		pos[out[i].ID] = i
+		out[i].Responses = []Response{}
+	}
+	rows, err := q.ApprovalResponsesFor(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Response, len(rows))
-	for i, r := range rows {
-		out[i] = Response{Name: r.Name, Decision: r.Decision, Comment: r.Comment, At: r.At}
+	for _, r := range rows {
+		i, ok := pos[r.ApprovalID]
+		if !ok {
+			continue
+		}
+		out[i].Responses = append(out[i].Responses, Response{Name: r.Name, Decision: r.Decision, Comment: r.Comment, At: r.At})
 	}
 	return out, nil
 }
 
 // linkOf is the web app's address of an approval's subject.
-func (s *Service) linkOf(ctx context.Context, q *store.Queries, slug, target string, id, container int64) string {
+func linkOf(slug, target string, id, container int64, path, name string) string {
 	base := "/spaces/" + slug
 	switch target {
 	case "page":
@@ -189,16 +211,143 @@ func (s *Service) linkOf(ctx context.Context, q *store.Queries, slug, target str
 	case "item":
 		return base + "/lists/" + strconv.FormatInt(container, 10) + "?item=" + strconv.FormatInt(id, 10)
 	case "file":
-		if e, err := q.GetEntryByID(ctx, id); err == nil {
-			dir := "/" + strings.TrimPrefix(e.Path, "/")
+		if name != "" {
+			dir := "/" + strings.TrimPrefix(path, "/")
 			if i := strings.LastIndexByte(dir, '/'); i >= 0 {
 				dir = dir[:i]
 			}
-			return base + "/libraries/" + strconv.FormatInt(container, 10) + "?path=" + dir + "&file=" + e.Name
+			return base + "/libraries/" + strconv.FormatInt(container, 10) + "?path=" + url.QueryEscape(dir) + "&file=" + url.QueryEscape(name) + "&expectedFileId=" + strconv.FormatInt(id, 10)
 		}
 		return base + "/libraries/" + strconv.FormatInt(container, 10)
 	}
 	return base
+}
+
+// Lock the reviewed revision before creating or answering a request.
+// Requests made before revision tracking cannot attest to today's file.
+func lockFileRevision(ctx context.Context, q *store.Queries, id, library int64, expected *string) error {
+	tag, err := q.LockApprovalFile(ctx, store.LockApprovalFileParams{FileID: id, LibraryID: library})
+	if db.NotFound(err) {
+		return fault.NotFound
+	}
+	if err != nil {
+		return err
+	}
+	if expected == nil || *expected == "" || *expected != tag {
+		return fault.Conflict("file_changed", "The document changed. Review it in the library.")
+	}
+	return nil
+}
+
+// Take the same locks in the same order as edits. In particular a vote
+// must see every earlier committed vote, even when two arrive together.
+func lockRequest(ctx context.Context, q *store.Queries, ap store.SpaceApproval, withdraw bool) error {
+	if ap.Status != "pending" {
+		return fault.Conflict("approval_settled", "This was settled already")
+	}
+	var err error
+	switch {
+	case ap.Target == "page" && ap.Purpose == "publish":
+		_, err = q.LockApprovalPage(ctx, store.LockApprovalPageParams{ID: ap.TargetID, SpaceID: ap.SpaceID})
+	case !withdraw && ap.Target == "item":
+		_, err = q.GetRowForUpdate(ctx, store.GetRowForUpdateParams{ID: ap.TargetID, TableID: ap.ContainerID})
+	case !withdraw && ap.Target == "file":
+		err = lockFileRevision(ctx, q, ap.TargetID, ap.ContainerID, ap.FileEtag)
+	}
+	if db.NotFound(err) {
+		return fault.NotFound
+	}
+	if err != nil {
+		return err
+	}
+	status, err := q.LockApprovalStatus(ctx, ap.ID)
+	if db.NotFound(err) {
+		return fault.NotFound
+	}
+	if err != nil {
+		return err
+	}
+	if status != "pending" {
+		return fault.Conflict("approval_settled", "This was settled already")
+	}
+	return nil
+}
+
+// Check the target's current permissions. A space membership or an old
+// invitation alone cannot grant access to restricted items or drafts.
+// A signer must see the requested revision. Access to an older approved
+// copy suffices only for browsing history.
+func (s *Service) approvalAccess(ctx context.Context, q *store.Queries, a access, target string, id, container int64, need acl.Level, fileETag *string, review bool) error {
+	switch target {
+	case "item":
+		t, err := q.GetSpaceTable(ctx, store.GetSpaceTableParams{ID: container, SpaceID: &a.space.ID})
+		if db.NotFound(err) {
+			return fault.NotFound
+		}
+		if err != nil {
+			return err
+		}
+		r, err := q.GetRow(ctx, store.GetRowParams{ID: id, TableID: t.ID})
+		if db.NotFound(err) {
+			return fault.NotFound
+		}
+		if err != nil {
+			return err
+		}
+		readable := tables.Readable
+		if review {
+			readable = tables.CurrentReadable
+		}
+		if a.at(r.ScopeID, t.ScopeID) < need || !readable(t, s.tableAccess(a, t), r) {
+			return fault.NotFound
+		}
+	case "file":
+		l, err := q.GetLibrary(ctx, store.GetLibraryParams{ID: container, SpaceID: a.space.ID})
+		if db.NotFound(err) {
+			return fault.NotFound
+		}
+		if err != nil {
+			return err
+		}
+		lv := a.at(l.ScopeID)
+		if lv < need {
+			return fault.NotFound
+		}
+		e, err := q.GetEntryByID(ctx, id)
+		if db.NotFound(err) {
+			return fault.NotFound
+		}
+		if err != nil {
+			return err
+		}
+		if e.StorageKey != l.StorageKey || (fileETag != nil && (e.IsDir || *fileETag != e.Etag)) {
+			return fault.NotFound
+		}
+		if lv < acl.Edit && l.ContentApproval && !e.IsDir {
+			v, err := q.ApprovedSpaceFiles(ctx, []int64{id})
+			if err != nil {
+				return err
+			}
+			if len(v) != 1 || v[0].LibraryID != l.ID || v[0].Etag != e.Etag || (fileETag != nil && v[0].VersionID != 0) {
+				return fault.NotFound
+			}
+		}
+	case "page":
+		p, err := q.GetPage(ctx, store.GetPageParams{ID: id, SpaceID: a.space.ID})
+		if db.NotFound(err) {
+			return fault.NotFound
+		}
+		if err != nil {
+			return err
+		}
+		lv := a.at(p.ScopeID)
+		if lv < need || (lv < acl.Edit && p.PubContent == nil) {
+			return fault.NotFound
+		}
+	default:
+		return fault.NotFound
+	}
+	return nil
 }
 
 // Decide records one approver's answer and, when it settles the approval,
@@ -232,8 +381,19 @@ func (s *Service) Decide(ctx context.Context, actor Actor, id int64, approve boo
 		if !approver {
 			return fault.NotFound
 		}
-		if ap.Status != "pending" {
-			return fault.Conflict("approval_settled", "This was settled already")
+		if err := lockRequest(ctx, q, ap, false); err != nil {
+			return err
+		}
+		a, err := s.open(ctx, q, actor, ap.SpaceID)
+		if err != nil {
+			return err
+		}
+		need := acl.Full
+		if ap.Purpose == "signoff" {
+			need = acl.Read
+		}
+		if err := s.approvalAccess(ctx, q, a, ap.Target, ap.TargetID, ap.ContainerID, need, ap.FileEtag, true); err != nil {
+			return err
 		}
 		if err := q.AddApprovalResponse(ctx, store.AddApprovalResponseParams{ApprovalID: id, UserID: actor.ID, Decision: decision,
 			Comment: strings.TrimSpace(comment)}); err != nil {
@@ -260,7 +420,10 @@ func (s *Service) Decide(ctx context.Context, actor Actor, id int64, approve boo
 		if outcome == "" {
 			return nil
 		}
-		after = s.settle(ctx, q, ap, outcome, actor)
+		after, err = s.settle(ctx, q, ap, outcome, actor, strings.TrimSpace(comment))
+		if err != nil {
+			return err
+		}
 		if outcome == "approved" && ap.Target == "page" && ap.Purpose == "publish" {
 			published = &Change{SpaceID: ap.SpaceID, PageID: ap.TargetID}
 		}
@@ -284,10 +447,9 @@ func (s *Service) Decide(ctx context.Context, actor Actor, id int64, approve boo
 // settle closes an approval with its outcome, applies it to the page,
 // file or item, and tells the requester. Called in a transaction; returns
 // what to send after commit.
-func (s *Service) settle(ctx context.Context, q *store.Queries, ap store.SpaceApproval, outcome string, by Actor) func() {
+func (s *Service) settle(ctx context.Context, q *store.Queries, ap store.SpaceApproval, outcome string, by Actor, comment string) (func(), error) {
 	if err := q.SetApprovalStatus(ctx, store.SetApprovalStatusParams{ID: ap.ID, Status: outcome}); err != nil {
-		s.log.ErrorContext(ctx, "spaces: approval not settled", "approval", ap.ID, "err", err)
-		return nil
+		return nil, err
 	}
 	ok := outcome == "approved"
 	var err error
@@ -302,27 +464,27 @@ func (s *Service) settle(ctx context.Context, q *store.Queries, ap store.SpaceAp
 			}
 		}
 	case ap.Target == "file" && ap.Purpose == "content":
-		err = q.SetDocApproval(ctx, store.SetDocApprovalParams{FileID: ap.TargetID, Approval: &outcome})
+		err = q.SetDocApproval(ctx, store.SetDocApprovalParams{FileID: ap.TargetID, Approval: &outcome, ApprovalComment: comment})
 	case ap.Target == "item" && ap.Purpose == "content":
 		err = q.SetRowApproval(ctx, store.SetRowApprovalParams{ID: ap.TargetID, TableID: ap.ContainerID, Approval: &outcome})
+		if err == nil && ok && ap.DraftVersion != nil {
+			err = q.PublishItemApprovals(ctx, store.PublishItemApprovalsParams{
+				TargetID: ap.TargetID, ContainerID: ap.ContainerID, DraftVersion: ap.DraftVersion,
+			})
+		}
 	}
-	if err != nil && !db.NotFound(err) {
-		s.log.ErrorContext(ctx, "spaces: approval outcome not applied", "approval", ap.ID, "err", err)
+	if err != nil {
+		return nil, err
 	}
 	if ap.RequestedBy == nil || *ap.RequestedBy == by.ID {
-		return nil
+		return nil, nil
 	}
 	verb := map[bool]string{true: " approved ", false: " rejected "}[ok]
 	name := by.Name
 	if name == "" {
 		name = "An approver"
 	}
-	tell, err := s.notes.Notify(ctx, q, *ap.RequestedBy, KindSpaces, name+verb+ap.Title, "/spaces/approvals")
-	if err != nil {
-		s.log.ErrorContext(ctx, "spaces: requester not told", "approval", ap.ID, "err", err)
-		return nil
-	}
-	return tell
+	return s.notes.Notify(ctx, q, *ap.RequestedBy, KindSpaces, name+verb+ap.Title, "/spaces/approvals")
 }
 
 // Cancel withdraws an approval (its requester, or the space's owners).
@@ -344,8 +506,8 @@ func (s *Service) Cancel(ctx context.Context, actor Actor, id int64) error {
 				return err
 			}
 		}
-		if ap.Status != "pending" {
-			return fault.Conflict("approval_settled", "This was settled already")
+		if err := lockRequest(ctx, q, ap, true); err != nil {
+			return err
 		}
 		if ap.Target == "page" && ap.Purpose == "publish" {
 			if err := q.SetPageState(ctx, store.SetPageStateParams{ID: ap.TargetID, SpaceID: ap.SpaceID, State: "draft"}); err != nil {
@@ -359,14 +521,59 @@ func (s *Service) Cancel(ctx context.Context, actor Actor, id int64) error {
 // SignOff is a sign-off someone asks for.
 type SignOff struct {
 	Target string `json:"target" enum:"file,item"`
-	// TargetID: the item's id, or the file's path in the library.
-	TargetID    int64      `json:"targetId,omitempty"`
-	Path        string     `json:"path,omitempty" maxLength:"4096"`
-	ContainerID int64      `json:"containerId" doc:"The list or library"`
-	Approvers   []int64    `json:"approvers" minItems:"1" maxItems:"20"`
-	Mode        string     `json:"mode" enum:"any,all"`
-	DueAt       *time.Time `json:"dueAt,omitempty"`
-	Message     string     `json:"message,omitempty" maxLength:"2000"`
+	// TargetID is the item. Files are selected by path and revision.
+	TargetID       int64      `json:"targetId,omitempty"`
+	Path           string     `json:"path,omitempty" maxLength:"4096"`
+	ExpectedFileID int64      `json:"expectedFileId,omitempty" minimum:"1"`
+	ExpectedETag   string     `json:"expectedEtag,omitempty" maxLength:"512"`
+	ContainerID    int64      `json:"containerId" doc:"The list or library"`
+	Approvers      []int64    `json:"approvers" minItems:"1" maxItems:"20"`
+	Mode           string     `json:"mode" enum:"any,all"`
+	DueAt          *time.Time `json:"dueAt,omitempty"`
+	Message        string     `json:"message,omitempty" maxLength:"2000"`
+}
+
+// Check every signer against the same locked row and the single scope
+// that governs it. Neither a grant on the parent nor a previous approved
+// title lets a reader review an otherwise hidden change.
+func (s *Service) itemSignOff(ctx context.Context, q *store.Queries, a access, so SignOff) (string, error) {
+	l, err := q.GetSpaceTable(ctx, store.GetSpaceTableParams{ID: so.ContainerID, SpaceID: &a.space.ID})
+	if db.NotFound(err) {
+		return "", fault.NotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	it, err := q.GetRowForUpdate(ctx, store.GetRowForUpdateParams{ID: so.TargetID, TableID: l.ID})
+	if db.NotFound(err) || (err == nil && !tables.Readable(l, s.tableAccess(a, l), it)) {
+		return "", fault.NotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := acl.Need(a.at(it.ScopeID, l.ScopeID), acl.Edit); err != nil {
+		return "", err
+	}
+	scope := (target{own: it.ScopeID, parents: []*int64{l.ScopeID}}).effective(a)
+	ids := cols.Uniq(so.Approvers)
+	signers, err := q.ItemSignOffLevels(ctx, store.ItemSignOffLevelsParams{Ids: ids, ScopeID: scope, SpaceID: a.space.ID})
+	if err != nil {
+		return "", err
+	}
+	invalid := fault.Invalid("approver", "Every approver must be able to see it")
+	if len(signers) != len(ids) {
+		return "", invalid
+	}
+	for _, signer := range signers {
+		// The query already resolved the row's effective level.
+		access := tables.Access{Actor: tables.Actor{ID: signer.UserID}, Level: acl.Level(signer.Level)}
+		if !tables.CurrentReadable(l, access, it) {
+			return "", invalid
+		}
+	}
+	vals := map[string]any{}
+	_ = json.Unmarshal(it.Data, &vals)
+	return titleOf(vals, l.Title), nil
 }
 
 // RequestSignOff asks chosen people to sign off a file or item (anyone
@@ -374,49 +581,65 @@ type SignOff struct {
 func (s *Service) RequestSignOff(ctx context.Context, actor Actor, spaceID int64, so SignOff) (int64, error) {
 	var id int64
 	var after func()
+	var title string
+	var fileETag *string
+	if so.Target == "file" {
+		// Storage uses its own connections. Resolve the selection before
+		// the transaction, then lock it and recheck the grant inside.
+		o, err := s.openLibrary(ctx, store.New(s.pool), actor, spaceID, so.ContainerID, acl.Edit)
+		if err != nil {
+			return 0, err
+		}
+		n, err := s.files.Stat(ctx, o.fu, so.Path)
+		if err != nil {
+			return 0, err
+		}
+		if n.IsDir {
+			return 0, fault.Invalid("target", "Choose a file to sign off")
+		}
+		if (so.ExpectedFileID != 0 && n.ID != so.ExpectedFileID) || (so.ExpectedETag != "" && n.ETag != so.ExpectedETag) {
+			return 0, fault.Conflict("file_changed", "The document changed. Review it in the library.")
+		}
+		so.TargetID, title, fileETag = n.ID, n.Name, &n.ETag
+	}
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		if fileETag != nil {
+			if err := lockFileRevision(ctx, q, so.TargetID, so.ContainerID, fileETag); err != nil {
+				return err
+			}
+		}
 		a, err := s.open(ctx, q, actor, spaceID)
 		if err != nil {
 			return err
 		}
-		var title string
-		var scopes []*int64
 		switch so.Target {
 		case "item":
-			l, _, it, err := tables.RowFor(ctx, q, s.openList(actor, spaceID, so.ContainerID), so.TargetID)
+			title, err = s.itemSignOff(ctx, q, a, so)
 			if err != nil {
 				return err
 			}
-			vals := map[string]any{}
-			_ = json.Unmarshal(it.Data, &vals)
-			title, scopes = titleOf(vals, l.Title), []*int64{it.ScopeID, l.ScopeID}
 		case "file":
-			o, err := s.openLibrary(ctx, q, actor, spaceID, so.ContainerID, acl.Edit)
-			if err != nil {
+			if err := s.approvalAccess(ctx, q, a, so.Target, so.TargetID, so.ContainerID, acl.Edit, fileETag, true); err != nil {
 				return err
 			}
-			n, err := s.files.Stat(ctx, o.fu, so.Path)
-			if err != nil {
-				return err
+			for _, u := range cols.Uniq(so.Approvers) {
+				person, err := q.GetUser(ctx, u)
+				if err != nil || person.DisabledAt != nil {
+					return fault.Invalid("approver", "Every approver must be able to see it")
+				}
+				b, err := s.openSpace(ctx, q, Actor{ID: u, Guest: person.Kind == "guest"}, a.space)
+				if err != nil || s.approvalAccess(ctx, q, b, so.Target, so.TargetID, so.ContainerID, acl.Read, fileETag, true) != nil {
+					return fault.Invalid("approver", "Every approver must be able to see it")
+				}
 			}
-			so.TargetID, title, scopes = n.ID, n.Name, []*int64{o.lib.ScopeID}
 		default:
 			return fault.Invalid("target", "Ask for a sign-off on a file or an item")
-		}
-		if err := acl.Need(a.at(scopes...), acl.Edit); err != nil {
-			return err
-		}
-		for _, u := range so.Approvers {
-			b, err := s.open(ctx, q, Actor{ID: u}, spaceID)
-			if err != nil || b.at(scopes...) < acl.Read {
-				return fault.Invalid("approver", "Every approver must be able to see it")
-			}
 		}
 		if so.DueAt != nil && so.DueAt.Before(time.Now()) {
 			return fault.Invalid("due", "The due date has passed")
 		}
 		ap, err := s.newApproval(ctx, q, a, approvalSpec{target: so.Target, purpose: "signoff", targetID: so.TargetID, container: so.ContainerID,
-			title: title, message: so.Message, mode: so.Mode, approvers: so.Approvers, due: so.DueAt})
+			title: title, message: so.Message, mode: so.Mode, approvers: so.Approvers, due: so.DueAt, fileETag: fileETag})
 		id, after = ap.id, ap.announce
 		return err
 	})
@@ -437,9 +660,16 @@ func (s *Service) ApprovalsOf(ctx context.Context, actor Actor, spaceID int64, t
 	if err := acl.Need(a.at(), acl.Read); err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id, purpose, title, message, mode, status, due_at, created_at, decided_at,
+	// Match the inbox. An item request or pending file sign-off may discuss
+	// a draft hidden from a reader of the previous approved version.
+	rows, err := s.pool.Query(ctx, `SELECT id, container_id, purpose, title, message, mode, status, due_at, created_at, decided_at,
 		COALESCE((SELECT COALESCE(NULLIF(u.display_name, ''), u.username) FROM users u WHERE u.id = requested_by), '')
-		FROM space_approvals WHERE space_id = $1 AND target = $2 AND target_id = $3 ORDER BY id DESC LIMIT 50`, spaceID, target, id)
+		FROM space_approvals a WHERE space_id = $1 AND target = $2 AND target_id = $3
+		  AND ((a.target <> 'item' AND (a.target <> 'file' OR a.purpose <> 'signoff' OR a.status <> 'pending'))
+		       OR EXISTS (SELECT 1 FROM space_approval_targets v WHERE v.approval_id = a.id
+		                  AND v.file_current AND (v.published OR v.row_author = $5 OR v.scope_id = ANY($4::bigint[]))
+		                  OFFSET 0))
+		ORDER BY id DESC LIMIT 50`, spaceID, target, id, approvalScopes(actor.ID, a.levels).EditScopes, actor.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -447,7 +677,7 @@ func (s *Service) ApprovalsOf(ctx context.Context, actor Actor, spaceID int64, t
 	out := []Approval{}
 	for rows.Next() {
 		ap := Approval{SpaceID: spaceID, Target: target, TargetID: id}
-		if err := rows.Scan(&ap.ID, &ap.Purpose, &ap.Title, &ap.Message, &ap.Mode, &ap.Status, &ap.DueAt, &ap.CreatedAt, &ap.DecidedAt, &ap.Requester); err != nil {
+		if err := rows.Scan(&ap.ID, &ap.ContainerID, &ap.Purpose, &ap.Title, &ap.Message, &ap.Mode, &ap.Status, &ap.DueAt, &ap.CreatedAt, &ap.DecidedAt, &ap.Requester); err != nil {
 			return nil, err
 		}
 		out = append(out, ap)
@@ -455,17 +685,67 @@ func (s *Service) ApprovalsOf(ctx context.Context, actor Actor, spaceID int64, t
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	for i := range out {
-		if out[i].Responses, err = responses(ctx, q, out[i].ID); err != nil {
+	checked := map[int64]bool{}
+	for _, ap := range out {
+		if checked[ap.ContainerID] {
+			continue
+		}
+		if err := s.approvalAccess(ctx, q, a, target, id, ap.ContainerID, acl.Read, nil, false); err != nil {
 			return nil, err
 		}
+		checked[ap.ContainerID] = true
 	}
-	return out, nil
+	return withResponses(ctx, q, out)
 }
 
-// PendingCount is how many approvals wait for one's answer.
-func (s *Service) PendingCount(ctx context.Context, userID int64) (int64, error) {
-	return store.New(s.pool).CountMyPendingApprovals(ctx, userID)
+// The same cumulative scope sets drive the inbox and the count. The
+// listing already read them for the spaces themselves.
+func approvalScopes(userID int64, levels map[int64]acl.Level) store.MyApprovalsParams {
+	p := store.MyApprovalsParams{UserID: userID}
+	for scope, level := range levels {
+		if level >= acl.Read {
+			p.ReadScopes = append(p.ReadScopes, scope)
+		}
+		if level >= acl.Edit {
+			p.EditScopes = append(p.EditScopes, scope)
+		}
+		if level >= acl.Full {
+			p.FullScopes = append(p.FullScopes, scope)
+		}
+	}
+	return p
+}
+
+// MineWithReviewCount lists visible spaces and the reviews awaiting the
+// viewer. Reuse the same grants for requests and moderated comments.
+func (s *Service) MineWithReviewCount(ctx context.Context, actor Actor) ([]Space, int64, error) {
+	q := store.New(s.pool)
+	levels, err := s.myScopes(ctx, q, actor)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(levels) == 0 {
+		return []Space{}, 0, nil
+	}
+	list, err := s.mineWithScopes(ctx, q, levels)
+	if err != nil {
+		return nil, 0, err
+	}
+	args := approvalScopes(actor.ID, levels)
+	count, err := q.CountMyPendingApprovals(ctx, store.CountMyPendingApprovalsParams{
+		UserID: args.UserID, FullScopes: args.FullScopes, EditScopes: args.EditScopes, ReadScopes: args.ReadScopes,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(args.FullScopes) != 0 {
+		held, err := q.CountHeldPageComments(ctx, args.FullScopes)
+		if err != nil {
+			return nil, 0, err
+		}
+		count += held
+	}
+	return list, count, nil
 }
 
 // ----------------------------------------------------------------- alerts --
@@ -686,7 +966,7 @@ func (s *Service) remind(ctx context.Context, id int64) error {
 	var tells []func()
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		ap, err := q.GetApproval(ctx, id)
-		if db.NotFound(err) || (err == nil && ap.Status != "pending") {
+		if db.NotFound(err) || (err == nil && (ap.Status != "pending" || (ap.Target == "file" && ap.FileEtag == nil))) {
 			return nil
 		}
 		if err != nil {
@@ -704,6 +984,27 @@ func (s *Service) remind(ctx context.Context, id int64) error {
 			if answered[u] {
 				continue
 			}
+			person, err := q.GetUser(ctx, u)
+			if db.NotFound(err) || (err == nil && person.DisabledAt != nil) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			a, err := s.open(ctx, q, Actor{ID: u, Guest: person.Kind == "guest"}, ap.SpaceID)
+			if err == nil {
+				need := acl.Full
+				if ap.Purpose == "signoff" {
+					need = acl.Read
+				}
+				err = s.approvalAccess(ctx, q, a, ap.Target, ap.TargetID, ap.ContainerID, need, ap.FileEtag, true)
+			}
+			if errors.Is(err, fault.NotFound) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
 			tell, err := s.notes.Notify(ctx, q, u, KindSpaces, "Due now: please approve "+ap.Title, "/spaces/approvals")
 			if err != nil {
 				return err
@@ -712,8 +1013,10 @@ func (s *Service) remind(ctx context.Context, id int64) error {
 		}
 		return nil
 	})
-	for _, t := range tells {
-		t()
+	if err == nil {
+		for _, t := range tells {
+			t()
+		}
 	}
 	return err
 }

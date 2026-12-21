@@ -511,19 +511,19 @@ func (h *Handler) move(req *request) error {
 	if err != nil || d.kind != r.kind {
 		return errForbidden
 	}
-	exists := false
-	if _, err := h.pim.Object(req.ctx, req.u, d.coll, d.obj); err == nil {
-		exists = true
-		if req.r.Header.Get("Overwrite") == "F" {
-			return pim.ErrPrecondition
-		}
-		if err := h.pim.DeleteObject(req.ctx, req.u, d.coll, d.obj, pim.Put{Origin: "dav"}); err != nil {
-			return h.writeErr(req, d.coll, d.href, err)
-		}
+	overwrite := strings.TrimSpace(req.r.Header.Get("Overwrite"))
+	if overwrite != "" && overwrite != "T" && overwrite != "F" {
+		return errBadXML
 	}
-	if _, err := h.pim.MoveObject(req.ctx, req.u, r.coll, r.obj, d.coll, d.obj); err != nil {
+	_, exists, err := h.pim.MoveObjectWith(req.ctx, req.u, r.coll, r.obj, d.coll, d.obj, pim.Move{
+		IfMatch: strings.TrimSpace(req.r.Header.Get("If-Match")), Overwrite: overwrite != "F",
+	})
+	if err != nil {
 		if errors.Is(err, pim.ErrNotFound) {
 			return errNotHere
+		}
+		if errors.Is(err, pim.ErrExists) && overwrite == "F" {
+			return pim.ErrPrecondition
 		}
 		return h.writeErr(req, d.coll, d.href, err)
 	}

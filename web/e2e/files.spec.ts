@@ -168,7 +168,7 @@ test('New text file and New Markdown file', async ({ page, baseURL }, info) => {
   await expect(md.getByText('Plan.md', { exact: true })).toBeVisible()
   await md.getByRole('button', { name: 'Create' }).click()
   const viewer = page.getByRole('dialog', { name: 'Plan.md' })
-  await expect(viewer.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible()
+  await expect(viewer.getByRole('heading', { name: 'Plan', level: 1, exact: true })).toBeVisible()
   await shot(page, info, 'files-new-markdown-open')
   await page.keyboard.press('Escape')
 
@@ -260,6 +260,93 @@ test('folders and resumable uploads', async ({ page, baseURL }, info) => {
   await page.unroute('**/api/v1/files/uploads/*/*')
 })
 
+test('Rename selects just the name on each opening and leaves the suffix editable', async ({ page, baseURL }, info) => {
+  const name = unique(info, 'stem')
+  await makeUser(baseURL!, name)
+  const api = await asUser(baseURL!, name)
+  await api.put('/Budget.Q1.txt', 'first')
+  await api.put('/Readme', 'second')
+  await api.mkdir('/Forecast.2028')
+  await api.dispose()
+  await signIn(page, name, password)
+  await signedIn(page)
+  await openFiles(page)
+  const rn = page.getByRole('dialog', { name: 'Rename', exact: true })
+  const box = rn.getByLabel('Name', { exact: true })
+  const start = async (item: string, selected: string) => {
+    await page.getByRole('button', { name: 'Actions for ' + item, exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Rename', exact: true }).click()
+    await expect(box).toBeFocused()
+    await expect(box).toHaveValue(item)
+    await expect.poll(() => box.evaluate((el: HTMLInputElement) => el.value.substring(el.selectionStart!, el.selectionEnd!))).toBe(selected)
+  }
+  await start('Budget.Q1.txt', 'Budget.Q1')
+  await page.keyboard.type('Winter')
+  await expect(box).toHaveValue('Winter.txt')
+  await page.keyboard.press('Escape')
+  await expect(rn).toBeHidden()
+  await start('Readme', 'Readme')
+  await page.keyboard.press('Escape')
+  await expect(rn).toBeHidden()
+  await start('Forecast.2028', 'Forecast.2028')
+  await page.keyboard.press('Escape')
+  await expect(rn).toBeHidden()
+  if (!isPhone(info)) {
+    await row(page, 'Budget.Q1.txt').focus()
+    await page.keyboard.press('F2')
+    await expect(box).toBeFocused()
+    await page.keyboard.type('March')
+    await expect(box).toHaveValue('March.txt')
+    await page.keyboard.press('Escape')
+    await expect(rn).toBeHidden()
+  }
+  await start('Budget.Q1.txt', 'Budget.Q1')
+  await page.keyboard.type('April')
+  await expect(box).toHaveValue('April.txt')
+  await page.keyboard.press('End')
+  await page.keyboard.press('Backspace')
+  await expect(box).toHaveValue('April.tx')
+  await page.keyboard.type('t')
+  // A slow request must not show a new name before the server
+  // received it. A reload at that moment could cancel the rename.
+  let resume!: () => void
+  const paused = new Promise<void>((done) => { resume = done })
+  const move = '**/api/v1/files/move'
+  await page.route(move, async (route) => {
+    await paused
+    await route.continue()
+  }, { times: 1 })
+  const sent = page.waitForRequest(move)
+  try {
+    await rn.getByRole('button', { name: 'Rename' }).click()
+    await sent
+    await expect(rn).toBeVisible()
+    await expect(page.locator('[data-name-link]').filter({ hasText: /^Budget\.Q1\.txt$/ })).toHaveCount(1)
+  } finally {
+    resume()
+  }
+  await expect(row(page, 'April.txt')).toBeVisible()
+  await page.reload()
+  await expect(row(page, 'April.txt')).toBeVisible()
+})
+
+test('Files in the top bar finds a misspelled name when no literal match exists', async ({ page, baseURL }, info) => {
+  const name = unique(info, 'typo')
+  await makeUser(baseURL!, name)
+  const api = await asUser(baseURL!, name)
+  await api.put('/Quarterly notes.txt', 'Ready')
+  await api.dispose()
+  await signIn(page, name, password)
+  await signedIn(page)
+  await openFiles(page)
+  if (isPhone(info)) await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Search' }).fill('quatrerly')
+  const hit = page.getByRole('listbox', { name: 'Search results' }).getByRole('option', { name: /Quarterly notes\.txt/ })
+  await expect(hit).toBeVisible()
+  await hit.click()
+  await expect(page.getByRole('dialog', { name: 'Quarterly notes.txt' })).toBeVisible()
+})
+
 test('manage files', async ({ page, baseURL }, info) => {
   const name = unique(info, 'fm')
   await makeUser(baseURL!, name)
@@ -283,7 +370,9 @@ test('manage files', async ({ page, baseURL }, info) => {
   await shot(page, info, '68-row-menu')
   await page.getByRole('menuitem', { name: 'Rename' }).click()
   const rn = page.getByRole('dialog', { name: 'Rename' })
-  await rn.getByLabel('Name').fill('budget 2027.txt')
+  await expect(rn.getByLabel('Name')).toBeFocused()
+  await page.keyboard.type('budget 2027')
+  await expect(rn.getByLabel('Name')).toHaveValue('budget 2027.txt')
   await shot(page, info, '69-rename')
   await rn.getByRole('button', { name: 'Rename' }).click()
   await expect(row(page, 'budget 2027.txt')).toBeVisible()

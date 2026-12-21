@@ -41,6 +41,10 @@ type call struct {
 	// that answers its own failure with 200 (ESpell) is not kept as if it
 	// were the answer.
 	keep func(body []byte) bool
+	// decode reads the answer when the caller must check it before it
+	// can be shared. An unreadable cached answer is a miss. An unreadable
+	// fresh answer fails the call and is never stored.
+	decode func(body []byte) error
 }
 
 // eutils is a call to an E-utility (esearch, esummary, efetch) with the
@@ -77,7 +81,7 @@ func cacheKey(u string) string {
 func (c *Client) get(ctx context.Context, k call) ([]byte, error) {
 	key := cacheKey(k.url)
 	if k.cacheFor > 0 && c.cache != nil {
-		if b, ok := c.cache.Get(ctx, key); ok {
+		if b, ok := c.cache.Get(ctx, key); ok && (k.decode == nil || k.decode(b) == nil) {
 			return b, nil
 		}
 	}
@@ -88,6 +92,11 @@ func (c *Client) get(ctx context.Context, k call) ([]byte, error) {
 		}
 		body, wait, err := c.once(ctx, k)
 		if err == nil {
+			if k.decode != nil {
+				if err := k.decode(body); err != nil {
+					return nil, err
+				}
+			}
 			if k.cacheFor > 0 && c.cache != nil && (k.keep == nil || k.keep(body)) {
 				c.cache.Set(ctx, key, body, k.cacheFor)
 			}

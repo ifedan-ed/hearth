@@ -185,6 +185,29 @@ func TestIndexCalendarTasksContacts(t *testing.T) {
 		t.Fatalf("scope %q", scope)
 	}
 
+	// Another client kept a copy under the same UID. Overwriting that
+	// destination must remove its previous index row as well.
+	item, err := P.Object(ctx, alice, other, ev.URI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyData := strings.Replace(item.Data, "obsidianline", "azuritecopy", 1)
+	copyItem, _, err := P.PutObject(ctx, alice, cal, ev.URI, []byte(copyData), pim.Put{Origin: pim.OriginImport, IfNoneMatch: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pimSettle(t, e)
+	oneHit(t, search(t, al, "azuritecopy"))
+	_, replaced, err := P.MoveObjectWith(ctx, alice, cal, copyItem.URI, other, ev.URI, pim.Move{Overwrite: true, IfMatch: copyItem.ETag})
+	if err != nil || !replaced {
+		t.Fatalf("moving the copy over its previous revision: %t %v", replaced, err)
+	}
+	pimSettle(t, e)
+	noHit(t, "overwritten event", search(t, al, "obsidianline"))
+	if h = oneHit(t, search(t, al, "azuritecopy")); h["path"] != "/Projects/Kestrel budget review" {
+		t.Fatalf("wrong replacement hit: %v", h)
+	}
+
 	// Deleted: forgotten.
 	if err := P.DeleteContact(ctx, alice, book, con.URI, ""); err != nil {
 		t.Fatal(err)
@@ -205,7 +228,7 @@ func TestIndexCalendarTasksContacts(t *testing.T) {
 	if err := P.DeleteCollection(ctx, alice, other.ID); err != nil {
 		t.Fatal(err)
 	}
-	noHit(t, "an event of a deleted calendar", search(t, al, "obsidianline")) // the check, at once
+	noHit(t, "an event of a deleted calendar", search(t, al, "azuritecopy")) // the check, at once
 	if err := e.app.ContentPIM.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}

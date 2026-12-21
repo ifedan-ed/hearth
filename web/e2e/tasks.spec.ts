@@ -1,7 +1,7 @@
 // Tasks: quick add, subtasks, completing a parent with its subtasks, a
 // repeating task moving on, details, views, lists. Screenshots c0-cx.
 import { expect, test } from '@playwright/test'
-import { isPhone, makeUser, nav, openApp, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { api, isPhone, makeUser, nav, openApp, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 test('tasks: add, nest, complete, repeat, lists', async ({ page, baseURL }, info) => {
   const policy = watchPolicy(page)
@@ -29,7 +29,7 @@ test('tasks: add, nest, complete, repeat, lists', async ({ page, baseURL }, info
   await row('Book flights').getByRole('button', { name: /Actions for/ }).click()
   await page.getByRole('menuitem', { name: 'Make a subtask' }).click()
   await expect(row('Plan the trip').getByText('0 of 1')).toBeVisible()
-  await expect(row('Book flights')).toHaveAttribute('style', /padding-left: 36px/)
+  await expect(row('Book flights')).toHaveCSS('padding-left', '36px')
 
   // Details: due tomorrow, high importance, repeat weekly, a note.
   await row('Water the plants').click()
@@ -282,5 +282,520 @@ test('tasks: the Inbox, the default list, a long quick-add line', async ({ page,
   await add.press('Enter')
   await expect(page.getByRole('listitem').filter({ hasText: 'Call the plumber' }).getByText('Personal')).toBeVisible()
   await shot(page, info, 'i3-default-personal')
+  expect(policy).toEqual([])
+})
+
+test('tasks: a read-only share opens from the keyboard and returns to the same task', async ({ page, baseURL }, info) => {
+  const policy = watchPolicy(page)
+  const owner = unique(info, 'to')
+  const reader = await makeUser(baseURL!, unique(info, 'tr'))
+  await makeUser(baseURL!, owner, { displayName: 'Alex' })
+  const a = await api(baseURL!, owner, password)
+  const list = (await a.call('POST', '/pim/collections', { kind: 'calendar', name: 'Publication', components: ['VTODO'] })).id
+  await a.call('POST', '/tasks', { list, task: { summary: 'Check the proof' } })
+  await a.call('POST', `/pim/collections/${list}/shares`, { type: 'user', withId: reader.id, writable: false })
+  await a.dispose()
+  await signIn(page, reader.username, password)
+  await signedIn(page)
+  await openApp(page, 'Tasks')
+  await (await nav(page, 'Task lists')).getByRole('button', { name: /^Publication/ }).click()
+  const row = page.getByRole('listitem').filter({ hasText: 'Check the proof' })
+  await expect(row.getByRole('checkbox')).toBeDisabled()
+  await expect(row.getByRole('button', { name: /Actions for/ })).toHaveCount(0)
+  await row.dispatchEvent('contextmenu')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  const open = row.getByRole('button', { name: 'Open “Check the proof”' })
+  await open.focus()
+  await page.keyboard.press('Enter')
+  const panel = page.getByRole('article', { name: 'Task Check the proof' })
+  await expect(panel.getByRole('button', { name: 'Close' })).toBeFocused()
+  await expect(panel.getByText('Read only')).toBeVisible()
+  await expect(panel.getByRole('checkbox')).toBeDisabled()
+  await expect(panel.getByLabel('Title')).not.toBeEditable()
+  await expect(panel.getByRole('button', { name: 'Delete' })).toHaveCount(0)
+  await shot(page, info, 'task-read-only')
+  await page.keyboard.press('Escape')
+  await expect(panel).toBeHidden()
+  await expect(open).toBeFocused()
+  expect(policy).toEqual([])
+})
+
+// A synced list can have long unbroken labels and arbitrarily deep tasks.
+// Check the clipped row itself, as it cannot cause a page-wide scrollbar.
+test('tasks: deep rows, long labels and a subtask retry fit the list and details', async ({ page, baseURL }, info) => {
+  const policy = watchPolicy(page)
+  const name = unique(info, 'tl')
+  await makeUser(baseURL!, name)
+  const a = await api(baseURL!, name, password)
+  const listName = 'VeranstaltungsplanungInternationalerFachkongress'
+  const section = 'VeranstaltungsstättenverwaltungUndBesucherkoordination'
+  const tag = 'AusstellungsunterlagenUndBestellbestätigungen'
+  const newList = async (label: string) => (await a.call('POST', '/pim/collections', {
+    kind: 'calendar', name: label, components: ['VTODO'],
+  })).id as number
+  const list = await newList(listName)
+  await newList('OrganisationskomiteeUndVeranstaltungsmanagement')
+  const create = (task: Record<string, unknown>) => a.call('POST', '/tasks', { list, task })
+  let parent = ''
+  for (const summary of ['Plan the conference', 'Book a venue', 'Reserve rooms', 'Main hall', 'Stage', 'Lighting', 'Equipment']) {
+    parent = (await create({ summary, parent, section })).uid
+  }
+  const task = await create({ summary: 'Confirm delivery', parent, section, categories: [tag], due: '2032-03-04T15:15:00Z',
+    priority: 1, status: 'IN-PROCESS', percent: 50, alarms: [{ action: 'DISPLAY', trigger: '-PT15M', relatedEnd: true }] })
+  await create({ summary: 'VeranstaltungstechnikUndBühnenbeleuchtung', parent: task.uid, section })
+  await a.dispose()
+  await signIn(page, name, password)
+  await signedIn(page)
+  await openApp(page, 'Tasks')
+  if (isPhone(info)) await page.setViewportSize({ width: 320, height: 720 })
+  await (await nav(page, 'Task lists')).getByRole('button', { name: /^Veranstaltungsplanung/ }).click()
+  await expect(page.getByRole('heading', { name: section })).toBeVisible()
+  const row = page.getByRole('listitem').filter({ hasText: 'Confirm delivery' })
+  await expect(row).toHaveAttribute('aria-level', '8')
+  const open = row.getByRole('button', { name: 'Open “Confirm delivery”' })
+  await open.scrollIntoViewIfNeeded()
+  const overflow = await page.locator('.tmain').evaluate((main) =>
+    [...main.querySelectorAll('.tgroup-head, .tlist, .trow, .ttext, .tmeta, .ttag')]
+      .filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className))
+  expect(overflow).toEqual([])
+  await shot(page, info, 'task-deep-list')
+  await open.click()
+  const panel = page.getByRole('article', { name: 'Task Confirm delivery' })
+  await expect(panel.getByLabel('Section', { exact: true })).toHaveValue(section)
+  await expect(panel.getByLabel('Due time')).not.toHaveValue('')
+  await expect(panel.getByRole('button', { name: 'No due date' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: `Remove tag ${tag}` })).toBeVisible()
+  await expect(panel.getByRole('button', { name: /^Remove reminder/ })).toBeVisible()
+  await expect(panel.getByRole('slider', { name: 'Progress' })).toHaveValue('50')
+  const input = panel.getByLabel('Add a subtask')
+  await input.fill('Check dispatch time')
+  const submit = panel.getByRole('button', { name: 'Add', exact: true })
+  await expect(submit).toBeVisible()
+  const geometry = await panel.evaluate((root) => {
+    const box = root.getBoundingClientRect()
+    const controls = [...root.querySelectorAll('button, input, select, textarea')]
+    const small = root.querySelectorAll('.tcheck, .tsubadd button, .chip button, .tdate button, .tprogress input')
+    return {
+      sideways: root.scrollWidth - root.clientWidth,
+      outside: controls.filter((e) => {
+        const r = e.getBoundingClientRect()
+        return r.left < box.left + 15 || r.right > box.right - 15
+      }).map((e) => e.getAttribute('aria-label') || e.className),
+      small: [...small].filter((e) => {
+        const r = e.getBoundingClientRect()
+        return r.width < 44 || r.height < 44
+      }).map((e) => e.getAttribute('aria-label') || e.className),
+    }
+  })
+  expect(geometry.sideways).toBeLessThanOrEqual(1)
+  expect(geometry.outside).toEqual([])
+  if (isPhone(info)) expect(geometry.small).toEqual([])
+  await shot(page, info, 'task-details-long')
+
+  // Fail just the first write. The retry reaches the real server.
+  await page.route('**/api/v1/tasks', (route) =>
+    route.fulfill({ status: 503, json: { message: 'Task list temporarily unavailable' } }), { times: 1 })
+  await submit.click()
+  await expect(panel.getByRole('alert')).toHaveText('Task list temporarily unavailable')
+  await expect(input).toHaveValue('Check dispatch time')
+  await shot(page, info, 'task-subtask-retry')
+  await submit.click()
+  await expect(panel.getByRole('button', { name: 'Check dispatch time', exact: true })).toBeVisible()
+  await expect(input).toHaveValue('')
+  await expect(panel.getByRole('alert')).toHaveCount(0)
+  expect(policy).toEqual([])
+})
+
+test('tasks: a late refresh keeps the new list selected for quick add', async ({ page, baseURL }, info) => {
+  const policy = watchPolicy(page)
+  const name = unique(info, 'tnl')
+  await makeUser(baseURL!, name)
+  await signIn(page, name, password)
+  await signedIn(page)
+
+  // The screen reads lists, tasks and settings together. Let the first
+  // read see the old lists, but finish it only after the new list opens.
+  let release!: () => void
+  const held = new Promise<void>((ready) => { release = ready })
+  await page.route('**/api/v1/tasks/settings', async (route) => {
+    await held
+    await route.continue()
+  }, { times: 1 })
+  const lists = page.waitForResponse('**/api/v1/tasks/lists')
+  const settings = page.waitForRequest('**/api/v1/tasks/settings')
+  const heading = page.getByRole('heading', { name: 'Groceries', level: 1 })
+  try {
+    await openApp(page, 'Tasks')
+    expect((await lists).ok()).toBe(true)
+    await (await nav(page, 'Task lists')).getByRole('button', { name: 'New list' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New list' })
+    await dialog.getByLabel('Name').fill('Groceries')
+    await dialog.getByRole('button', { name: 'Create' }).click()
+    await expect(heading).toBeVisible()
+    await expect(page.getByText('No tasks here')).toBeVisible()
+  } finally {
+    release()
+  }
+  const late = await (await settings).response()
+  expect(late?.ok()).toBe(true)
+  await late!.finished()
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await expect(heading).toBeVisible()
+
+  // Falling back to All tasks would put the next task in the Inbox.
+  const add = page.getByRole('textbox', { name: 'Add a task' })
+  const milk = page.getByRole('button', { name: 'Open “Oat milk”' })
+  await add.fill('Oat milk')
+  await add.press('Enter')
+  await expect(milk).toBeEnabled()
+  await page.reload()
+  await expect(heading).toBeVisible()
+  await expect(milk).toBeEnabled()
+  expect(policy).toEqual([])
+})
+
+test('tasks: a quick tap on a saving row opens the real task, unless another was chosen', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'tqt')
+  await makeUser(baseURL!, who)
+  await signIn(page, who, password)
+  await signedIn(page)
+  await openApp(page, 'Tasks')
+  const add = page.getByRole('textbox', { name: 'Add a task' })
+  const pending = page.locator('.trow.pending')
+  const details = (title: string) => page.getByRole('article', { name: 'Task ' + title })
+  const title = (text: string) => page.getByRole('button', { name: `Open “${text}”`, exact: true })
+  const tapWhileSaving = async (text: string, chooseOther: boolean) => {
+    let release!: () => void
+    const held = new Promise<void>(r => { release = r })
+    await page.route('**/api/v1/tasks/quick', async r => { await held; await r.continue() }, { times: 1 })
+    try {
+      const first = page.waitForRequest('**/api/v1/tasks/quick')
+      await add.fill(text)
+      await add.press('Enter')
+      await first
+      await expect(pending).toContainText(text)
+      await expect(title(text)).toBeEnabled()
+      if (chooseOther) await title(text).press('Enter')
+      else await title(text).click()
+      await expect(pending.getByRole('status')).toHaveText('Opening…')
+      await expect(details(text)).toHaveCount(0)
+      await expect(page).not.toHaveURL(/\/tasks\/t\//)
+      if (chooseOther) {
+        await title('First task').click()
+        await expect(details('First task')).toBeVisible()
+      }
+    } finally { release() }
+    await expect(pending).toHaveCount(0)
+    await expect(title(text)).toHaveCount(1)
+  }
+
+  await tapWhileSaving('First task', false)
+  const first = details('First task')
+  await expect(first).toBeVisible()
+  expect(new URL(page.url()).pathname).toMatch(/^\/tasks\/t\/\d+\/(?!new-)/)
+  await first.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(first).toHaveCount(0)
+  await tapWhileSaving('Second task', true)
+  await expect(first).toBeVisible()
+  await expect(details('Second task')).toHaveCount(0)
+})
+
+test('tasks: a live refresh keeps a pending add and merges its saved row once', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'tlq')
+  await makeUser(baseURL!, who)
+  const other = await api(baseURL!, who, password)
+  const list = (await other.call('GET', '/tasks/settings')).defaultList
+  await signIn(page, who, password)
+  await signedIn(page)
+  await openApp(page, 'Tasks')
+  await expect(page.getByText('No tasks here')).toBeVisible()
+
+  // Hold both sides of the POST. A second session changes the list
+  // first while the task is local, then after it has reached the server.
+  type Created = { uri: string; etag: string }
+  let send!: () => void, reply!: () => void, saved!: (task: Created) => void
+  const sending = new Promise<void>(r => { send = r })
+  const replying = new Promise<void>(r => { reply = r })
+  const committed = new Promise<Created>(r => { saved = r })
+  await page.route('**/api/v1/tasks/quick', async route => {
+    await sending
+    const response = await route.fetch()
+    saved(await response.json())
+    await replying
+    await route.fulfill({ response })
+  }, { times: 1 })
+  const title = (text: string) => page.getByRole('button', { name: `Open “${text}”`, exact: true })
+  const pending = page.locator('.trow.pending')
+  try {
+    const add = page.getByRole('textbox', { name: 'Add a task' })
+    await add.fill('Local task')
+    await add.press('Enter')
+    await expect(pending).toContainText('Local task')
+    await title('Local task').focus()
+    await other.call('POST', '/tasks', { list, task: { summary: 'Another task' } })
+    await expect(title('Another task')).toBeVisible()
+    await expect(title('Local task')).toBeFocused()
+    await title('Local task').press('Enter')
+    await expect(pending.getByRole('status')).toHaveText('Opening…')
+    send()
+    const task = await committed
+    // The reply still says "Local task". The live version must win.
+    await other.call('PATCH', `/tasks/${list}/${encodeURIComponent(task.uri)}`, { etag: task.etag, task: { summary: 'Revised task' } })
+    await expect(title('Revised task')).toBeVisible()
+    await expect(page).not.toHaveURL(/\/tasks\/t\//)
+  } finally {
+    send()
+    reply()
+    await other.dispose()
+  }
+  const details = page.getByRole('article', { name: 'Task Revised task' })
+  await expect(details).toBeVisible()
+  await expect(pending).toHaveCount(0)
+  await expect(title('Local task')).toHaveCount(0)
+  await expect(title('Revised task')).toHaveCount(1)
+  await expect(page.locator('.trow')).toHaveCount(2)
+  await details.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(title('Revised task')).toBeFocused()
+})
+
+test('tasks: a live refresh keeps a pending add saved after its snapshot', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'tls')
+  await makeUser(baseURL!, who)
+  const other = await api(baseURL!, who, password)
+  const list = (await other.call('GET', '/tasks/settings')).defaultList
+  await signIn(page, who, password)
+  await signedIn(page)
+  await openApp(page, 'Tasks')
+  await expect(page.getByText('No tasks here')).toBeVisible()
+
+  // This read already saw the other device's change when the local save
+  // completed. Both rows must appear together as soon as the read lands.
+  let captured!: () => void, release!: () => void
+  const snapshot = new Promise<void>(r => { captured = r })
+  const held = new Promise<void>(r => { release = r })
+  await page.route('**/api/v1/tasks', async route => {
+    const response = await route.fetch()
+    captured()
+    await held
+    await route.fulfill({ response })
+  }, { times: 1 })
+  const local = page.getByRole('checkbox', { name: 'Complete “Local task”', exact: true })
+  try {
+    await other.call('POST', '/tasks', { list, task: { summary: 'Remote task' } })
+    await snapshot
+    const add = page.getByRole('textbox', { name: 'Add a task' })
+    await add.fill('Local task')
+    await add.press('Enter')
+    await expect(local).toBeEnabled()
+  } finally {
+    release()
+    await other.dispose()
+  }
+  await expect(page.getByRole('button', { name: 'Open “Remote task”' })).toBeVisible()
+  // A later push from the save itself would mask the missing row on retry.
+  expect(await local.count()).toBe(1)
+})
+
+test('tasks: a delayed quick-add failure keeps later tasks and new typing', async ({ page, baseURL }, info) => {
+  const policy = watchPolicy(page)
+  const name = unique(info, 'tf')
+  await makeUser(baseURL!, name)
+  await signIn(page, name, password)
+  await signedIn(page)
+  await openApp(page, 'Tasks')
+  const add = page.getByRole('textbox', { name: 'Add a task' })
+  const open = (title: string) => page.getByRole('button', { name: `Open “${title}”` })
+  let release!: () => void
+  const held = new Promise<void>((ready) => { release = ready })
+  await page.route('**/api/v1/tasks/quick', async (route) => {
+    await held
+    await route.fulfill({ status: 503, json: { message: 'Task could not be saved' } })
+  }, { times: 1 })
+  try {
+    const first = page.waitForRequest('**/api/v1/tasks/quick')
+    await add.fill('Check the contract')
+    await add.press('Enter')
+    await first
+    await add.fill('Book the venue')
+    await add.press('Enter')
+    await expect(open('Book the venue')).toBeEnabled()
+    await add.fill('Order the equipment')
+  } finally {
+    release()
+  }
+  await expect(page.getByText('Task could not be saved', { exact: true })).toBeVisible()
+  await expect(add).toHaveValue('Order the equipment')
+  await expect(open('Book the venue')).toBeEnabled()
+  await expect(open('Check the contract')).toHaveCount(0)
+  await add.press('Enter')
+  await expect(add).toHaveValue('Check the contract')
+  await expect(open('Order the equipment')).toBeEnabled()
+  await add.press('Enter')
+  await expect(open('Check the contract')).toBeEnabled()
+  await expect(page.locator('.trow.pending')).toHaveCount(0)
+  await page.reload()
+  await expect(page.locator('.trow')).toHaveCount(3)
+  expect(policy).toEqual([])
+})
+
+test('tasks: a failed edit, completion or deletion keeps tasks saved in the meantime', async ({ page, baseURL }, info) => {
+  const policy = watchPolicy(page)
+  const name = unique(info, 'tr')
+  await makeUser(baseURL!, name)
+  const a = await api(baseURL!, name, password)
+  const list = (await a.call('GET', '/tasks/settings')).defaultList
+  const create = (summary: string, parent?: string) => a.call('POST', '/tasks', { list, task: { summary, parent } })
+  const single = await create('Check invoices')
+  const parent = await create('Order equipment')
+  await create('Choose a printer', parent.uid)
+  await a.dispose()
+  await signIn(page, name, password)
+  await signedIn(page)
+  await openApp(page, 'Tasks')
+  const open = (title: string) => page.getByRole('button', { name: `Open “${title}”` })
+  const add = page.getByRole('textbox', { name: 'Add a task' })
+  const panel = page.getByRole('article', { name: /^Task / })
+  for (const [action, title] of [['edit', 'File receipts'], ['complete', 'Check returns'], ['delete', 'Pay suppliers']]) {
+    await test.step(action, async () => {
+      const target = action === 'delete' ? parent : single
+      const path = `/api/v1/tasks/${list}/${encodeURIComponent(target.uri)}` + (action === 'complete' ? '/complete' : '')
+      const message = `Could not ${action} this task`
+      let release!: () => void
+      const held = new Promise<void>((ready) => { release = ready })
+      await page.route((url) => url.pathname === path, async (route) => {
+        await held
+        await route.fulfill({ status: 503, json: { message } })
+      }, { times: 1 })
+      try {
+        const request = page.waitForRequest((r) => new URL(r.url()).pathname === path)
+        if (action === 'complete') {
+          await page.getByRole('checkbox', { name: 'Complete “Check invoices”' }).click()
+        } else {
+          await open(target.summary).click()
+          if (action === 'edit') {
+            await panel.getByLabel('Priority').selectOption('1')
+            await panel.getByRole('button', { name: 'Close' }).click()
+          } else {
+            await panel.getByRole('button', { name: 'Delete' }).click()
+            await page.getByRole('dialog', { name: 'Delete' }).getByRole('button', { name: 'Delete' }).click()
+            await expect(open('Choose a printer')).toHaveCount(0)
+          }
+        }
+        await request
+        if (action === 'edit') await expect(page.locator('.tcheck.p-high')).toHaveCount(1)
+        else await expect(open(target.summary)).toHaveCount(0)
+        await add.fill(title)
+        await add.press('Enter')
+        await expect(open(title)).toBeEnabled()
+      } finally {
+        release()
+      }
+      await expect(page.getByText(message, { exact: true })).toBeVisible()
+      await expect(open(title)).toBeEnabled()
+      await expect(open(target.summary)).toBeEnabled()
+      await expect(open('Choose a printer')).toBeEnabled()
+      await expect(page.locator('.tcheck.p-high')).toHaveCount(0)
+    })
+  }
+  await expect(page.locator('.trow')).toHaveCount(6)
+  await page.reload()
+  await expect(page.locator('.trow')).toHaveCount(6)
+  expect(policy).toEqual([])
+})
+
+test('tasks: queued failures restore the last saved version, and Delete waits for a pending edit', async ({ page, baseURL }, info) => {
+  const policy = watchPolicy(page)
+  const name = unique(info, 'tq')
+  await makeUser(baseURL!, name)
+  const a = await api(baseURL!, name, password)
+  const list = (await a.call('GET', '/tasks/settings')).defaultList
+  const task = await a.call('POST', '/tasks', { list, task: { summary: 'Arrange delivery' } })
+  await signIn(page, name, password)
+  await signedIn(page)
+  await openApp(page, 'Tasks')
+  const open = page.getByRole('button', { name: 'Open “Arrange delivery”' })
+  await open.click()
+  const panel = page.getByRole('article', { name: 'Task Arrange delivery' })
+  const priority = panel.getByLabel('Priority')
+  const status = panel.getByLabel('Status')
+  const path = `/api/v1/tasks/${list}/${encodeURIComponent(task.uri)}`
+  let release!: () => void
+  const held = new Promise<void>((ready) => { release = ready })
+  let calls = 0
+  await page.route((url) => url.pathname === path, async (route) => {
+    if (++calls === 1) {
+      await held
+      return route.continue()
+    }
+    await route.fulfill({ status: 503, json: { message: `Failed save ${calls}` } })
+  }, { times: 3 })
+  try {
+    const first = page.waitForRequest((r) => new URL(r.url()).pathname === path)
+    await priority.selectOption('1')
+    await first
+    await status.selectOption('IN-PROCESS')
+    await priority.selectOption('5')
+    await expect(status).toHaveValue('IN-PROCESS')
+    expect(calls).toBe(1)
+  } finally {
+    release()
+  }
+  await expect(page.getByText('Failed save 3', { exact: true })).toBeVisible()
+  await expect(priority).toHaveValue('1')
+  await expect(status).toHaveValue('NEEDS-ACTION')
+  const saving = new Promise<void>((ready) => { release = ready })
+  await page.route((url) => url.pathname === path, async (route) => {
+    await saving
+    await route.continue()
+  }, { times: 1 })
+  const deleted = page.waitForResponse((r) => new URL(r.url()).pathname === path && r.request().method() === 'DELETE')
+  try {
+    const edit = page.waitForRequest((r) => new URL(r.url()).pathname === path && r.method() === 'PATCH')
+    await priority.selectOption('9')
+    await edit
+    await panel.getByRole('button', { name: 'Delete' }).click()
+    await page.getByRole('dialog', { name: 'Delete' }).getByRole('button', { name: 'Delete' }).click()
+    await expect(open).toHaveCount(0)
+  } finally {
+    release()
+  }
+  expect((await deleted).ok()).toBe(true)
+  await expect(open).toHaveCount(0)
+  expect((await a.call('GET', '/tasks')).tasks ?? []).toHaveLength(0)
+  await a.dispose()
+  expect(policy).toEqual([])
+})
+
+test('tasks: completing a task asks about descendants outside the current view', async ({ page, baseURL }, info) => {
+  const policy = watchPolicy(page)
+  const name = unique(info, 'tc')
+  await makeUser(baseURL!, name)
+  const a = await api(baseURL!, name, password)
+  const list = (await a.call('GET', '/tasks/settings')).defaultList
+  const parent = await a.call('POST', '/tasks', { list, task: { summary: 'Publish', priority: 1 } })
+  const child = await a.call('POST', '/tasks', { list, task: { summary: 'Edit', parent: parent.uid, status: 'COMPLETED' } })
+  await a.call('POST', '/tasks', { list, task: { summary: 'Check captions', parent: child.uid } })
+  await a.dispose()
+  await signIn(page, name, password)
+  await signedIn(page)
+  await openApp(page, 'Tasks')
+  await (await nav(page, 'Task lists')).getByRole('button', { name: /^Important/ }).click()
+  await expect(page.locator('.trow')).toHaveCount(1)
+  const prompt = page.getByRole('dialog', { name: 'Complete subtasks too?' })
+  await page.getByRole('checkbox', { name: 'Complete “Publish”' }).click()
+  await expect(prompt).toContainText('has an open subtask')
+  await prompt.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('button', { name: 'Open “Publish”' }).click()
+  const panel = page.getByRole('article', { name: 'Task Publish' })
+  await panel.getByRole('checkbox', { name: 'Complete', exact: true }).click()
+  await expect(prompt).toContainText('has an open subtask')
+  await prompt.getByRole('button', { name: 'Cancel' }).click()
+  await panel.getByLabel('Status').selectOption({ label: 'Completed' })
+  await expect(prompt).toContainText('has an open subtask')
+  await prompt.getByRole('button', { name: 'Complete all' }).click()
+  await expect(panel.getByLabel('Status')).toHaveValue('COMPLETED')
+  await panel.getByRole('button', { name: 'Close' }).click()
+  await (await nav(page, 'Task lists')).getByRole('button', { name: /^All tasks/ }).click()
+  await expect(page.getByRole('button', { name: 'Show completed (3)' })).toBeVisible()
   expect(policy).toEqual([])
 })

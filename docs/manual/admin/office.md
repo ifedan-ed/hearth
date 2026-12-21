@@ -94,10 +94,17 @@ On the Hearth containers, set:
 
 Give the engine its own address through your proxy, such as
 `office.example.org`, with WebSockets passed through (co-editing uses
-them). With Caddy:
+them). Add these sites to the [Hearth Caddyfile](install.md#configuring-caddy),
+keeping its log filter and `hearth-private` snippet.
 
 ```
+http://office.example.org {
+	import hearth-private
+	redir https://office.example.org/ 303
+}
+
 office.example.org {
+	import hearth-private
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:8085
 }

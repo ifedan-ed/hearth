@@ -6,6 +6,7 @@
 // Files), an invitation's card, "Add to calendar", contact details from
 // the signature, and unsubscribe.
 import { warmComposer } from './composerCode'
+import { DocumentView, isPDF } from '../files/DocumentView'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { navigate } from '../../lib/router'
 import { Icon, type IconName } from '../../ui/icons'
@@ -189,7 +190,7 @@ function Card({ email, expanded, onToggle }: { email: Email, expanded: boolean, 
   const recipients = [...(email.to ?? []), ...(email.cc ?? []), ...(email.bcc ?? [])]
   // Inline pictures show in the body; an invitation's unnamed calendar
   // alternative is the card above, not a file.
-  const files = (email.attachments ?? []).filter((p) => (p.disposition !== 'inline' || !p.cid) && !(/^text\/calendar/i.test(p.type) && !p.name))
+  const files = (email.attachments ?? []).filter((p) => !(p.disposition === 'inline' && p.cid && /^image\//i.test(p.type)) && !(/^text\/calendar/i.test(p.type) && !p.name))
   const flagged = !!email.keywords.$flagged
   const fromMe = !!sender && own.has(sender.email.toLowerCase())
   // In a group mailbox only: there the Sender is the member who wrote for
@@ -441,6 +442,7 @@ function SaveAll({ email, sender }: { email: Email, sender?: string }) {
 
 /** A received attachment: open it, download it, or save it into Files. */
 function Attachment({ part, acct }: { part: EmailBodyPart, acct: string }) {
+  const [reading, setReading] = useState(false)
   const [picking, setPicking] = useState(false)
   const name = part.name || 'attachment'
   if (!part.blobId) return null
@@ -455,7 +457,9 @@ function Attachment({ part, acct }: { part: EmailBodyPart, acct: string }) {
   }
   return (
     <div className="mail-file">
-      <a className="mail-file-open" href={c.downloadUrl(part.blobId, name, part.type, true)} target="_blank" rel="noopener noreferrer">
+      {reading && <DocumentView name={name} url={c.downloadUrl(part.blobId, name, part.type, true)} download={c.downloadUrl(part.blobId, name, part.type)} onClose={() => setReading(false)} />}
+      <a className="mail-file-open" href={c.downloadUrl(part.blobId, name, part.type, true)} target="_blank" rel="noopener noreferrer"
+        onClick={(e) => { if (isPDF(name, part.type)) { e.preventDefault(); setReading(true) } }}>
         <Icon name={fileIcon(part.type)} size={22} />
         <span className="mail-file-text"><span className="mail-file-name">{name}</span><span className="muted">{fileSize(part.size)}</span></span>
       </a>

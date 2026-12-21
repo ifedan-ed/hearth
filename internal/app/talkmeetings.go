@@ -58,26 +58,62 @@ func (m talkMeetings) Changed(ctx context.Context, c pim.Change) {
 	if was == "" && now == "" {
 		return
 	}
-	// The organiser is the calendar's owner, or whoever made the change
-	// in a calendar shared with them; the service changes a meeting only
-	// for its own organiser.
-	owners := []int64{c.Collection.OwnerID}
-	if c.Actor.ID != 0 && c.Actor.ID != c.Collection.OwnerID {
-		owners = append(owners, c.Actor.ID)
-	}
-	for _, owner := range owners {
-		if was != "" && (was != now || cancelled) {
-			m.report(ctx, m.t.EndMeetingOf(ctx, owner, was))
+	// A reusable invitation token identifies the meeting. Only the
+	// original calendar item may change it. Other copies still work as
+	// invitations, including copies delivered to attendees on this server.
+	ownerOf := func(token string, event *pim.Object) int64 {
+		owner, err := m.t.CalendarOwner(ctx, token, event.ID, c.Collection.OwnerID, c.Actor.ID)
+		if err != nil {
+			m.report(ctx, err)
+			return 0
 		}
-		switch {
-		case now != "" && cancelled && now != was:
-			m.report(ctx, m.t.EndMeetingOf(ctx, owner, now))
-		case now != "" && !cancelled:
-			if start, end, ok := meetingTimes(c); ok {
-				m.report(ctx, m.t.ScheduleMeeting(ctx, owner, now, c.New.Title, start, end, m.invitees(ctx, c)))
-			}
+		return owner
+	}
+	version := func(token string, obj *pim.Object) talk.MeetingEvent {
+		e := talk.MeetingEvent{Token: token, UID: obj.UID, ObjectID: obj.ID, CollectionID: c.Collection.ID, BookingMove: c.BookingMove}
+		if c.New != nil && c.New.ID == obj.ID {
+			e.ETag = c.New.ETag
+		}
+		return e
+	}
+	if was != "" && was != now {
+		if owner := ownerOf(was, c.Old); owner != 0 {
+			m.report(ctx, m.t.EndCalendarMeeting(ctx, owner, version(was, c.Old)))
 		}
 	}
+	if now == "" {
+		return
+	}
+	owner := ownerOf(now, c.New)
+	if owner == 0 {
+		return
+	}
+	event := version(now, c.New)
+	if cancelled {
+		m.report(ctx, m.t.EndCalendarMeeting(ctx, owner, event))
+		return
+	}
+	first, end, ok := meetingTimes(c)
+	if !ok {
+		return
+	}
+	if first.Recurring || end == nil || !end.After(first.Start) {
+		// Calendar clients can change a one-off into a series or a
+		// zero-length event. Never reuse a room across those changes.
+		external, err := m.t.MeetingUsesProvider(ctx, now)
+		if err != nil {
+			m.report(ctx, err)
+			return
+		}
+		if external {
+			m.report(ctx, m.t.EndCalendarMeeting(ctx, owner, event))
+			return
+		}
+		// Appointments follows the first occurrence. A native Talk
+		// invitation still lasts through the entire series.
+		event.FirstEnd = &first.End
+	}
+	m.report(ctx, m.t.ScheduleCalendarMeeting(ctx, owner, event, c.New.Title, first.Start, end, m.invitees(ctx, c)))
 }
 
 // meetingTimes is the event's first start and its end: the first
@@ -86,16 +122,15 @@ func (m talkMeetings) Changed(ctx context.Context, c pim.Change) {
 // an index's, widened for floating times, so the first occurrence is read
 // exactly; a series' last end may be late by those hours, which only keeps
 // its link open a little longer.
-func meetingTimes(c pim.Change) (time.Time, *time.Time, bool) {
+func meetingTimes(c pim.Change) (pim.Occurrence, *time.Time, bool) {
 	occ, ok := pim.FirstOccurrence([]byte(c.New.Data), c.Collection.Zone(time.UTC))
 	if !ok || occ.Start.IsZero() {
-		return time.Time{}, nil, false
+		return pim.Occurrence{}, nil, false
 	}
 	if !occ.Recurring {
-		end := occ.End
-		return occ.Start, &end, true
+		return occ, &occ.End, true
 	}
-	return occ.Start, c.New.End, true
+	return occ, c.New.End, true
 }
 
 // invitees are the accounts here among the event's attendees (by their
@@ -120,6 +155,8 @@ func (m talkMeetings) invitees(ctx context.Context, c pim.Change) []int64 {
 			out = append(out, u.ID)
 		}
 	}
+	// Cosmetic attendee order changes must not rotate a live room.
+	slices.Sort(out)
 	return out
 }
 

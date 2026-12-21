@@ -147,7 +147,7 @@ const (
 
 // Register gives the scheduler this package's kinds.
 func (s *Service) Register() {
-	s.jobs.Register(jobs.Kind{Name: kindMail, Handler: s.sendQueued, MaxAttempts: 8, OnFail: s.mailFailed})
+	s.jobs.Register(jobs.Kind{Name: kindMail, Handler: s.sendQueued, MaxAttempts: 8, OnFail: s.mailFailed, ReplaceWaitingOnly: true})
 	s.jobs.Register(jobs.Kind{Name: kindDecline, Handler: s.sendDecline})
 	s.jobs.Register(jobs.Kind{Name: kindAlarm, Handler: s.fire, Timeout: time.Minute})
 	// Due subscriptions are looked for every minute (a new one is fetched
@@ -173,6 +173,7 @@ func (s *Service) UseOwnMail(o OwnMail) { s.own = o }
 // Hearth's mailer.
 type queuedMail struct {
 	Message mail.Message `json:"message"`
+	Booking *bookingRef  `json:"booking,omitempty"`
 	// UserID, From and FromName: the person whose mailbox sends it, its
 	// address and their name (From only when it is theirs to send).
 	UserID   int64  `json:"userId,omitempty"`
@@ -183,7 +184,14 @@ type queuedMail struct {
 }
 
 func (s *Service) queueMail(ctx context.Context, q queuedMail) {
-	if _, err := s.jobs.Enqueue(ctx, kindMail, "", q, s.now()); err != nil {
+	// If a guest is removed, invited back and removed again while
+	// delivery is waiting, only their last cancellation belongs in
+	// the queue. Requests and in-progress deliveries stay independent.
+	key := ""
+	if q.Booking != nil && q.Booking.ID != 0 && q.Message.Method == MethodCancel {
+		key = fmt.Sprintf("booking-%d-cancel-%x", q.Booking.ID, sha256.Sum256([]byte(addr(q.Message.To))))
+	}
+	if _, err := s.jobs.Enqueue(ctx, kindMail, key, q, s.now()); err != nil {
 		s.log.WarnContext(ctx, "calendar mail not queued", "to", q.Message.To, "err", err)
 	}
 }
@@ -192,6 +200,9 @@ func (s *Service) sendQueued(ctx context.Context, payload json.RawMessage) error
 	var q queuedMail
 	if err := json.Unmarshal(payload, &q); err != nil {
 		return jobs.Permanent(err)
+	}
+	if ok, err := s.bookingMailCurrent(ctx, q); err != nil || !ok {
+		return err
 	}
 	if q.From != "" {
 		if s.own == nil {
@@ -260,16 +271,25 @@ func (s *Service) notifyAs(ctx context.Context, userID int64, kind, subject, lin
 	announce()
 }
 
-// Changed is the pim Hook: scheduling first, then reminders. Moves, its
-// own writes, migrated copies and imports (pim.Silent) schedule nothing;
-// reminders are planned for every change, and only ever after now, so a
-// copied past event never rings.
+// Changed schedules before planning the owner's reminders. Appointments
+// delivers the visitor's own mail, but a public move or cancellation may
+// still need to reach guests the organiser added in Calendar.
 func (s *Service) Changed(ctx context.Context, c pim.Change) {
 	if c.Collection.Kind != pim.KindCalendar {
 		return
 	}
-	if c.Origin != originScheduling && c.Origin != "move" && !pim.Silent(c.Origin) {
-		if err := s.schedule(ctx, c); err != nil {
+	// A move is normally an address change. A floating booking that
+	// changed instant in another zone needs a fresh invitation on arrival.
+	move := c.Origin == "move"
+	if (!move || c.New != nil && !c.BookingMove) && !pim.Silent(c.Origin) && (c.Origin != originScheduling || c.BookingMove || c.New == nil) {
+		handled, err := s.scheduleBooking(ctx, c)
+		if errors.Is(err, errOldBookingChange) {
+			return
+		}
+		if !handled && err == nil && !move && c.Origin != originScheduling {
+			err = s.schedule(ctx, c)
+		}
+		if err != nil {
 			s.log.WarnContext(ctx, "scheduling failed", "collection", c.Collection.ID, "err", err)
 		}
 	}

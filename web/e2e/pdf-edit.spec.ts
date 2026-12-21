@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { differs, keep, open, panelOverlaps, person, settle, tool, toolButton, touchBar, editor, pageBox, type Rect } from './pdfpage'
 import { oldEngine } from './old-engine'
+import { makePdf } from './pdfgen'
 
 // In the old-* projects, as an older engine (e2e/old-engine.ts).
 oldEngine(test)
@@ -100,6 +101,34 @@ async function reveal(page: Page, r: Rect | number[]) {
 
 const center = (b: { x: number; y: number; width: number; height: number }): Pt => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
 const shown = (p: Pic): Rect => (p.visible_rect?.length === 4 ? p.visible_rect as Rect : p.rect)
+
+test('a tick dragged to the second printed box stays there after saving', async ({ page, baseURL }, info) => {
+  const s = await person(page, info, baseURL!, 'tickspot')
+  const id = await s.upload('/Choice.pdf', makePdf([{ w: A4, h: 842, lines: ['[  ] By post', '[  ] In person'] }]))
+  await open(page, id)
+  await tool(page, 'Tick or cross')
+  const guide = page.getByRole('toolbar', { name: 'Fill & Sign' })
+  await guide.getByRole('button', { name: 'Add a tick' }).click()
+  const mark = page.getByRole('group', { name: 'Tick', exact: true })
+  await expect(mark).toBeInViewport()
+  // makePdf starts the second line at x=50, baseline 74 points from
+  // the top. Aim between its brackets, leaving the first box empty.
+  const target: Rect = [50, 64, 62, 76]
+  const to = await at(page, target)
+  const from = center((await mark.boundingBox())!)
+  await dragBy(page, info, from, to.x - from.x, to.y - from.y)
+  await expect.poll(async () => {
+    const p = center((await mark.boundingBox())!)
+    return Math.hypot(p.x - to.x, p.y - to.y)
+  }).toBeLessThan(3)
+  await guide.getByRole('button', { name: 'Done' }).click()
+  await expect(guide).toBeHidden({ timeout: 60_000 })
+  await open(page, id)
+  await expect(mark).toHaveCount(0)
+  const pictures = (await s.json('GET', `/pdf/${id}/images?page=1`)).images as Pic[]
+  expect(pictures).toHaveLength(1)
+  pictures[0].rect.forEach((v, i) => expect(Math.abs(v - target[i])).toBeLessThan(3))
+})
 
 test('one Edit mode: text, pictures and new text by a click; every action, undo and redo', async ({ page, baseURL }, info) => {
   const s = await person(page, info, baseURL!, 'editone')
@@ -328,7 +357,9 @@ test('one Edit mode: text, pictures and new text by a click; every action, undo 
   if (touch) {
     const field = panel.getByRole('textbox', { name: 'New text' })
     await expect(field).toBeVisible()
-    await field.fill('Plot 12 is free')
+    await field.fill('Plot 12 is freex')
+    await field.press('Backspace')
+    await expect(field).toHaveValue('Plot 12 is free')
     // The page shows where the text goes.
     await expect(page.locator('.pdf-shape.newtext')).toBeVisible()
     expect(await panelOverlaps(page)).toEqual([])
@@ -339,7 +370,9 @@ test('one Edit mode: text, pictures and new text by a click; every action, undo 
   } else {
     const field = page.getByRole('textbox', { name: 'New text' })
     await expect(field).toBeFocused()
-    await page.keyboard.type('Plot 12 is free')
+    await page.keyboard.type('Plot 12 is freex')
+    await page.keyboard.press('Backspace')
+    await expect(field).toHaveValue('Plot 12 is free')
     await snap('11-new-text')
     await page.keyboard.press('Escape')
   }
@@ -368,6 +401,138 @@ test('one Edit mode: text, pictures and new text by a click; every action, undo 
   await expect(page.locator('.pdf-textlayer')).toHaveCount(0)
   for (const name of ['Highlight', 'Draw', 'Comment', 'Redact', 'More tools', 'Pages']) await expect(await toolButton(page, name)).toBeVisible()
   await snap('13-other-tools')
+})
+
+// A tap places an editable PDF annotation. Tapping the page again after
+// typing finishes that box. Only another tap should create the next one.
+test('PDF navigation text places a box on one tap and finishes it on the next', async ({ page, baseURL }, info) => {
+  const s = await person(page, info, baseURL!, 'navboxtap')
+  const { id } = await s.json('POST', '/pdf/new', { folder: '/', name: 'Letter.pdf', from: 'text', text: 'June' })
+  await open(page, id)
+  await tool(page, 'Text box')
+  const layer = page.locator('.page[data-page-number="1"] .annotationEditorLayer')
+  await expect(layer).toHaveClass(/freetextEditing/)
+  const first: Rect = [125, 210, 165, 230]
+  const next: Rect = [255, 395, 295, 415]
+  await reveal(page, first)
+  const boxes = layer.locator('.freeTextEditor')
+  const typing = boxes.locator('[contenteditable=true]')
+  await press(page, info, await at(page, first))
+  await expect(typing).toBeFocused()
+  await page.keyboard.type('June')
+  await expect(typing).toHaveText('June')
+  await press(page, info, await at(page, next))
+  await expect(typing).toHaveCount(0)
+  await expect(boxes).toHaveCount(1)
+  await expect(boxes.first()).toContainText('June')
+  await press(page, info, await at(page, next))
+  await expect(typing).toBeFocused()
+  await page.keyboard.type('July')
+  await expect(typing).toHaveText('July')
+  await expect(boxes).toHaveCount(2)
+  await expect(boxes.filter({ hasText: 'June' })).toHaveCount(1)
+})
+
+// In-place edits and PDF text boxes can both hold live text before
+// Escape or Done. Browser Back must ask about that text before leaving.
+for (const annotation of [false, true]) {
+  test(`PDF navigation text keeps the active ${annotation ? 'text box' : 'paragraph'} until Discard`, async ({ page, baseURL }, info) => {
+    const s = await person(page, info, baseURL!, 'navdraft')
+    const { id } = await s.json('POST', '/pdf/new', { folder: '/', name: 'Letter.pdf', from: 'text', text: 'The garden opens on Monday morning.' })
+    await page.goto('/pdf')
+    await open(page, id)
+    const prompts: string[] = []
+    page.on('dialog', async (d) => { prompts.push(d.type()); await d.dismiss() })
+    await tool(page, annotation ? 'Text box' : 'Edit text and pictures')
+    const text = page.locator('.freeTextEditor')
+    if (annotation) {
+      await expect(page.locator('.annotationEditorLayer.freetextEditing')).toBeAttached()
+      const box: Rect = [125, 210, 165, 230]
+      await reveal(page, box)
+      await press(page, info, await at(page, box))
+      const field = text.locator('[contenteditable=true]')
+      await expect(field).toBeFocused()
+      // Letter is 612 points wide. The 10pt text box keeps its document
+      // size across phone, desktop and PDF zoom.
+      await expect(field).toHaveAccessibleName('Text box')
+      await expect(field).toHaveAttribute('default-content', 'Type here')
+      const size = await field.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+      expect(Math.abs(size * 612 / (await pageBox(page, 1)).width - 10)).toBeLessThan(0.5)
+      await page.keyboard.type('June 2027x')
+      await page.keyboard.press('Backspace')
+      await expect(text).toContainText('June 2027')
+    } else {
+      await expect(page.locator('.pdf-textlayer')).toBeAttached({ timeout: 30_000 })
+      const line = (await s.paragraphs(id)).find((p) => p.text.startsWith('The garden'))!
+      await reveal(page, line.rect)
+      await press(page, info, await at(page, line.rect))
+      await expect(editor(page)).toHaveValue(/^The garden/, { timeout: 30_000 })
+      // Send Back from the first input, before the next paint.
+      await editor(page).evaluate((field) => {
+        window.addEventListener('input', () => queueMicrotask(() => {
+          field.setAttribute('data-back', history.state?.overlay ? 'armed' : 'late')
+          history.back()
+        }), { once: true })
+      })
+      await editor(page).fill('The garden opens on Friday morning.')
+    }
+    const prompt = page.getByRole('dialog', { name: 'Discard' })
+    if (annotation) await page.goBack({ timeout: 15_000 })
+    else expect(await editor(page).getAttribute('data-back')).toBe('armed')
+    await expect(prompt).toBeVisible()
+    await prompt.getByRole('button', { name: 'Cancel' }).click()
+    await expect(page).toHaveURL(new RegExp(`/pdf/${id}$`))
+    if (annotation) await expect(text).toContainText('June 2027')
+    else await expect(editor(page)).toHaveValue('The garden opens on Friday morning.')
+    await page.goBack({ timeout: 15_000 })
+    await prompt.getByRole('button', { name: 'Discard' }).click()
+    await expect(page).toHaveURL(/\/pdf$/)
+    expect(await s.versions('/Letter.pdf')).toBe(0)
+    expect(prompts).toEqual([])
+  })
+}
+
+// A click on a toolbar link can blur the field before the link runs.
+// A cancelled navigation must not commit, and a refused save must be
+// retriable without retyping the draft.
+test('PDF navigation text keeps new text on Cancel and a failed save before Sign', async ({ page, baseURL }, info) => {
+  const s = await person(page, info, baseURL!, 'navnew')
+  const { id } = await s.json('POST', '/pdf/new', { folder: '/', name: 'Note.pdf', from: 'blank', pages: 1 })
+  await open(page, id)
+  await tool(page, 'Edit text and pictures')
+  await expect(page.locator('.pdf-textlayer')).toBeAttached({ timeout: 30_000 })
+  const box: Rect = [100, 160, 150, 180]
+  await reveal(page, box)
+  await press(page, info, await at(page, box))
+  const field = page.getByRole('textbox', { name: 'New text', exact: true })
+  await expect(field).toBeFocused()
+  await page.keyboard.type('June 2027x')
+  await page.keyboard.press('Backspace')
+  await expect(field).toHaveValue('June 2027')
+  const sign = async () => {
+    if (way(info) === 'mouse') await page.getByRole('link', { name: 'Sign', exact: true }).click()
+    else await tool(page, 'Sign')
+  }
+  const prompt = page.getByRole('dialog', { name: 'Save and continue' })
+  const save = prompt.getByRole('button', { name: 'Save and continue' })
+  await sign()
+  await prompt.getByRole('button', { name: 'Cancel' }).click()
+  await expect(field).toHaveValue('June 2027')
+  expect(await s.versions('/Note.pdf')).toBe(0)
+
+  await page.route(`**/api/v1/pdf/${id}/edit`, (r) =>
+    r.fulfill({ status: 503, json: { message: 'Text could not be saved' } }), { times: 1 })
+  await sign()
+  await save.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Text could not be saved' })).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/pdf/${id}$`))
+  await expect(field).toHaveValue('June 2027')
+  await sign()
+  await save.click()
+  await expect(page).toHaveURL(new RegExp(`/pdf/signing/sign\\?file=${id}$`), { timeout: 30_000 })
+  await expect(page.getByTestId('page-1')).toBeVisible()
+  expect((await s.paragraphs(id)).filter((p) => p.text.includes('June 2027'))).toHaveLength(1)
+  expect(await s.versions('/Note.pdf')).toBe(1)
 })
 
 // A line grown longer stays one row (Maintainer, 2026-11-27: a certificate's
@@ -567,10 +732,15 @@ test('stamps: Approved placed, moved and sized; a picture stamped', async ({ pag
   const stamp = page.getByRole('group', { name: 'Approved', exact: true })
   await expect(stamp).toBeVisible()
   const b0 = (await stamp.boundingBox())!
-  await dragBy(page, info, { x: b0.x + b0.width / 2, y: b0.y + b0.height / 2 }, 30, 40)
+  await dragBy(page, info, center(b0), 30, 40)
+  // WebKit can deliver the whole gesture before the next layout. Take the
+  // handle from the moved stamp and check the rendered size before Place.
+  await expect.poll(async () => {
+    const moved = (await stamp.boundingBox())!
+    return Math.hypot(moved.x - b0.x - 30, moved.y - b0.y - 40)
+  }).toBeLessThan(2)
   await dragBy(page, info, center((await stamp.locator('.pdf-handle.se').boundingBox())!), 40, 0)
-  const b1 = (await stamp.boundingBox())!
-  expect(b1.width).toBeGreaterThan(b0.width + 20)
+  await expect.poll(async () => (await stamp.boundingBox())!.width).toBeGreaterThan(b0.width + 20)
   await snap('31-stamp-placed')
   const was = await etag()
   await page.getByRole('group', { name: 'Stamp' }).getByRole('button', { name: 'Place' }).click()
@@ -689,6 +859,55 @@ test('a click right after a save edits the text clicked', async ({ page, baseURL
   await page.keyboard.insertText(' and Bo')
   await page.keyboard.press('Escape')
   await expect.poll(async () => (await s.paragraphs(made.id)).some((q) => q.text.includes('and Bo')), { timeout: 30_000 }).toBe(true)
+})
+
+// A click on a second paragraph as Undo appears belongs to the saved
+// version. The old page's listener can still be active here. A field
+// could take the click but lose the engine's block on the next key.
+test('a click when Undo appears opens the paragraph in the saved version', async ({ page, baseURL }, info) => {
+  test.skip(way(info) !== 'mouse', 'Undo is in a menu on touch screens')
+  const s = await person(page, info, baseURL!, 'thenblock')
+  const made = await s.json('POST', '/pdf/new', { folder: '/', name: 'Letter', from: 'text', text: 'Dear Ada,\n\nThe garden opens on Monday morning.\n\nPlease bring your own gloves and water.' })
+  await open(page, made.id)
+  const ps = await s.paragraphs(made.id)
+  const first = ps.find((q) => q.text.startsWith('The garden'))!
+  const next = ps.find((q) => q.text.startsWith('Please bring'))!
+  await tool(page, 'Edit text and pictures')
+  await expect(page.locator('.pdf-textlayer')).toBeAttached({ timeout: 30_000 })
+  await reveal(page, first.rect)
+  await press(page, info, await at(page, first.rect))
+  await expect(editor(page)).toHaveValue(/^The garden/, { timeout: 30_000 })
+  await page.keyboard.press('End')
+  await page.keyboard.insertText(' Bring seeds.')
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0)
+  // Press as soon as the toolbar offers Undo. The saved version has
+  // arrived, but the new page's effects may still be waiting to run.
+  await page.evaluate(({ x, y }) => {
+    const seen = new MutationObserver(() => {
+      if (!document.querySelector('button[aria-label="Undo"]')) return
+      seen.disconnect()
+      const under = document.elementFromPoint(x, y)!
+      const at = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, pointerType: 'mouse', isPrimary: true }
+      under.dispatchEvent(new PointerEvent('pointerdown', at))
+      under.dispatchEvent(new PointerEvent('pointerup', at))
+    })
+    seen.observe(document.body, { childList: true, subtree: true })
+  }, await at(page, next.rect))
+  // Paragraph 3 must be drawn from the version that includes edit 1.
+  const versions: (string | null)[] = []
+  page.on('request', (request) => {
+    const u = new URL(request.url())
+    if (u.pathname.endsWith('/' + made.id + '/background') && u.searchParams.get('paragraph') === '3') versions.push(u.searchParams.get('v'))
+  })
+  await page.keyboard.press('Escape')
+  await expect(editor(page)).toHaveValue(/^Please bring/, { timeout: 30_000 })
+  await expect(editor(page)).toBeFocused()
+  await settle(page, 1)
+  expect.soft(versions).toEqual([(await s.json('GET', '/pdf/' + made.id)).etag])
+  await page.keyboard.press('End')
+  await page.keyboard.insertText(' And a spade.')
+  await page.keyboard.press('Escape')
+  await expect.poll(async () => (await s.paragraphs(made.id)).map((q) => q.text).join(' '), { timeout: 15_000 }).toMatch(/Bring seeds\..*And a spade\./)
 })
 
 // A press in the moment the saved version's pages replace the old ones

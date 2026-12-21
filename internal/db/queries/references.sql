@@ -3,6 +3,11 @@
 
 -- Libraries -------------------------------------------------------------
 
+-- Serialize additions to the same library until commit. A library list
+-- upserts its personal library row, so leave that row free for readers.
+-- name: RefLockAdds :exec
+SELECT pg_advisory_xact_lock(hashtextextended('ref-add', sqlc.arg(library_id)::bigint));
+
 -- name: RefPersonalLibrary :one
 INSERT INTO ref_libraries (owner_id, uid) VALUES ($1, $2)
 ON CONFLICT (owner_id) DO UPDATE SET owner_id = excluded.owner_id
@@ -26,6 +31,14 @@ LEFT JOIN teams t ON t.id = l.team_id
 LEFT JOIN team_members m ON m.team_id = l.team_id AND m.user_id = sqlc.arg(user_id)::bigint
 WHERE l.owner_id = sqlc.arg(user_id)::bigint OR m.user_id IS NOT NULL
 ORDER BY l.owner_id IS NULL, t.name;
+
+-- name: RefReadableLibraries :many
+-- A search needs the person's standing, not a count of all their records.
+SELECT l.id, 'owner'::text AS role FROM ref_libraries l WHERE l.owner_id = sqlc.arg(user_id)::bigint
+UNION ALL
+SELECT l.id, m.role::text AS role
+FROM team_members m JOIN ref_libraries l ON l.team_id = m.team_id
+WHERE m.user_id = sqlc.arg(user_id)::bigint;
 
 -- name: RefLibraryAccess :one
 -- The person's standing in a library: "owner" for their own, else their
@@ -51,10 +64,15 @@ SELECT i.library_id FROM ref_files f JOIN ref_items i ON i.id = f.item_id WHERE 
 -- Collections -------------------------------------------------------------
 
 -- name: RefCollections :many
-SELECT c.id, c.parent_id, c.name,
-       (SELECT count(*) FROM ref_item_collections ic JOIN ref_items i ON i.id = ic.item_id
-        WHERE ic.collection_id = c.id AND i.deleted_at IS NULL)::bigint AS items
-FROM ref_collections c WHERE c.library_id = $1 ORDER BY lower(c.name), c.id;
+-- A library screen asks for one library, a document's tree for all the
+-- readable ones. Count direct members only, ignoring trashed records.
+SELECT c.library_id, c.id, c.parent_id, c.name, count(i.id)::bigint AS items
+FROM ref_collections c
+LEFT JOIN ref_item_collections ic ON ic.collection_id = c.id
+LEFT JOIN ref_items i ON i.id = ic.item_id AND i.deleted_at IS NULL
+WHERE c.library_id = ANY(sqlc.arg(libraries)::bigint[])
+GROUP BY c.library_id, c.id
+ORDER BY c.library_id, lower(c.name), c.id;
 
 -- name: RefCreateCollection :one
 INSERT INTO ref_collections (library_id, parent_id, name) VALUES ($1, $2, $3) RETURNING id;
@@ -216,6 +234,137 @@ WHERE (i.search @@ websearch_to_tsquery('english', sqlc.arg(query)::text)
   AND NOT EXISTS (SELECT 1 FROM ref_item_collections ic WHERE ic.item_id = i.id)
 ORDER BY i.created_at DESC, i.id DESC;
 
+-- A picker in a document only draws one page. Match the same six
+-- scopes as RefList, sharing just ids and dates between the count and
+-- the sort. Read titles and authors only for the requested page. The
+-- left join keeps the count even past the last page (id 0). In searches
+-- each arm uses its own index and UNION counts an identifier also found
+-- as a word once. Quick narrows only the full-text arm.
+
+-- name: RefPage :many
+WITH matches AS (
+    SELECT i.id, i.created_at
+    FROM ref_items i
+    WHERE i.library_id = sqlc.arg(library_id)::bigint AND i.deleted_at IS NULL
+)
+SELECT tally.total, coalesce(i.id, 0)::bigint AS id, coalesce(i.title, '')::text AS title,
+       coalesce(i.authors, '')::text AS authors, coalesce(i.year, 0)::int AS year,
+       coalesce(i.container, '')::text AS container, coalesce(i.doi, '')::text AS doi, coalesce(i.pmid, '')::text AS pmid
+FROM (SELECT count(*)::bigint AS total FROM matches) tally
+LEFT JOIN (SELECT m.id FROM matches m ORDER BY m.created_at DESC, m.id DESC
+           LIMIT sqlc.arg(max)::int OFFSET sqlc.arg(off)::int) page ON true
+LEFT JOIN ref_items i ON i.id = page.id
+ORDER BY i.created_at DESC, i.id DESC;
+
+-- name: RefPageIn :many
+WITH matches AS (
+    SELECT i.id, i.created_at
+    FROM ref_items i
+    WHERE i.library_id = sqlc.arg(library_id)::bigint AND i.deleted_at IS NULL
+      AND i.id IN (SELECT ic.item_id FROM ref_item_collections ic WHERE ic.collection_id = ANY(sqlc.arg(collections)::bigint[]))
+)
+SELECT tally.total, coalesce(i.id, 0)::bigint AS id, coalesce(i.title, '')::text AS title,
+       coalesce(i.authors, '')::text AS authors, coalesce(i.year, 0)::int AS year,
+       coalesce(i.container, '')::text AS container, coalesce(i.doi, '')::text AS doi, coalesce(i.pmid, '')::text AS pmid
+FROM (SELECT count(*)::bigint AS total FROM matches) tally
+LEFT JOIN (SELECT m.id FROM matches m ORDER BY m.created_at DESC, m.id DESC
+           LIMIT sqlc.arg(max)::int OFFSET sqlc.arg(off)::int) page ON true
+LEFT JOIN ref_items i ON i.id = page.id
+ORDER BY i.created_at DESC, i.id DESC;
+
+-- name: RefPageUnfiled :many
+WITH matches AS (
+    SELECT i.id, i.created_at
+    FROM ref_items i
+    WHERE i.library_id = sqlc.arg(library_id)::bigint AND i.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM ref_item_collections ic WHERE ic.item_id = i.id)
+)
+SELECT tally.total, coalesce(i.id, 0)::bigint AS id, coalesce(i.title, '')::text AS title,
+       coalesce(i.authors, '')::text AS authors, coalesce(i.year, 0)::int AS year,
+       coalesce(i.container, '')::text AS container, coalesce(i.doi, '')::text AS doi, coalesce(i.pmid, '')::text AS pmid
+FROM (SELECT count(*)::bigint AS total FROM matches) tally
+LEFT JOIN (SELECT m.id FROM matches m ORDER BY m.created_at DESC, m.id DESC
+           LIMIT sqlc.arg(max)::int OFFSET sqlc.arg(off)::int) page ON true
+LEFT JOIN ref_items i ON i.id = page.id
+ORDER BY i.created_at DESC, i.id DESC;
+
+-- Parse the query just once. The index, the quick filter and (in
+-- RefSearch) ranking use exactly the same tsquery. In a kept plan,
+-- parsing again per matching row is costly for a common word.
+-- name: RefPageSearch :many
+WITH words_in AS MATERIALIZED (SELECT websearch_to_tsquery('english', sqlc.arg(query)::text) AS words),
+eligible AS NOT MATERIALIZED (
+    SELECT i.id, i.created_at, i.search, i.doi, i.pmid
+    FROM ref_items i
+    WHERE i.library_id = sqlc.arg(library_id)::bigint AND i.deleted_at IS NULL
+), matches AS (
+    SELECT e.id, e.created_at FROM eligible e
+    WHERE e.search @@ (SELECT words FROM words_in)
+      AND (NOT sqlc.arg(quick)::boolean OR ts_filter(e.search, '{a,b}') @@ (SELECT words FROM words_in))
+    UNION
+    SELECT e.id, e.created_at FROM eligible e WHERE e.doi IS NOT NULL AND e.doi = lower(sqlc.arg(query)::text)
+    UNION
+    SELECT e.id, e.created_at FROM eligible e WHERE e.pmid IS NOT NULL AND e.pmid = sqlc.arg(query)::text
+)
+SELECT tally.total, coalesce(i.id, 0)::bigint AS id, coalesce(i.title, '')::text AS title,
+       coalesce(i.authors, '')::text AS authors, coalesce(i.year, 0)::int AS year,
+       coalesce(i.container, '')::text AS container, coalesce(i.doi, '')::text AS doi, coalesce(i.pmid, '')::text AS pmid
+FROM (SELECT count(*)::bigint AS total FROM matches) tally
+LEFT JOIN (SELECT m.id FROM matches m ORDER BY m.created_at DESC, m.id DESC
+           LIMIT sqlc.arg(max)::int OFFSET sqlc.arg(off)::int) page ON true
+LEFT JOIN ref_items i ON i.id = page.id
+ORDER BY i.created_at DESC, i.id DESC;
+
+-- name: RefPageSearchIn :many
+WITH words_in AS MATERIALIZED (SELECT websearch_to_tsquery('english', sqlc.arg(query)::text) AS words),
+eligible AS NOT MATERIALIZED (
+    SELECT i.id, i.created_at, i.search, i.doi, i.pmid
+    FROM ref_items i
+    WHERE i.library_id = sqlc.arg(library_id)::bigint AND i.deleted_at IS NULL
+      AND i.id IN (SELECT ic.item_id FROM ref_item_collections ic WHERE ic.collection_id = ANY(sqlc.arg(collections)::bigint[]))
+), matches AS (
+    SELECT e.id, e.created_at FROM eligible e
+    WHERE e.search @@ (SELECT words FROM words_in)
+      AND (NOT sqlc.arg(quick)::boolean OR ts_filter(e.search, '{a,b}') @@ (SELECT words FROM words_in))
+    UNION
+    SELECT e.id, e.created_at FROM eligible e WHERE e.doi IS NOT NULL AND e.doi = lower(sqlc.arg(query)::text)
+    UNION
+    SELECT e.id, e.created_at FROM eligible e WHERE e.pmid IS NOT NULL AND e.pmid = sqlc.arg(query)::text
+)
+SELECT tally.total, coalesce(i.id, 0)::bigint AS id, coalesce(i.title, '')::text AS title,
+       coalesce(i.authors, '')::text AS authors, coalesce(i.year, 0)::int AS year,
+       coalesce(i.container, '')::text AS container, coalesce(i.doi, '')::text AS doi, coalesce(i.pmid, '')::text AS pmid
+FROM (SELECT count(*)::bigint AS total FROM matches) tally
+LEFT JOIN (SELECT m.id FROM matches m ORDER BY m.created_at DESC, m.id DESC
+           LIMIT sqlc.arg(max)::int OFFSET sqlc.arg(off)::int) page ON true
+LEFT JOIN ref_items i ON i.id = page.id
+ORDER BY i.created_at DESC, i.id DESC;
+
+-- name: RefPageSearchUnfiled :many
+WITH words_in AS MATERIALIZED (SELECT websearch_to_tsquery('english', sqlc.arg(query)::text) AS words),
+eligible AS NOT MATERIALIZED (
+    SELECT i.id, i.created_at, i.search, i.doi, i.pmid
+    FROM ref_items i
+    WHERE i.library_id = sqlc.arg(library_id)::bigint AND i.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM ref_item_collections ic WHERE ic.item_id = i.id)
+), matches AS (
+    SELECT e.id, e.created_at FROM eligible e
+    WHERE e.search @@ (SELECT words FROM words_in)
+      AND (NOT sqlc.arg(quick)::boolean OR ts_filter(e.search, '{a,b}') @@ (SELECT words FROM words_in))
+    UNION
+    SELECT e.id, e.created_at FROM eligible e WHERE e.doi IS NOT NULL AND e.doi = lower(sqlc.arg(query)::text)
+    UNION
+    SELECT e.id, e.created_at FROM eligible e WHERE e.pmid IS NOT NULL AND e.pmid = sqlc.arg(query)::text
+)
+SELECT tally.total, coalesce(i.id, 0)::bigint AS id, coalesce(i.title, '')::text AS title,
+       coalesce(i.authors, '')::text AS authors, coalesce(i.year, 0)::int AS year,
+       coalesce(i.container, '')::text AS container, coalesce(i.doi, '')::text AS doi, coalesce(i.pmid, '')::text AS pmid
+FROM (SELECT count(*)::bigint AS total FROM matches) tally
+LEFT JOIN (SELECT m.id FROM matches m ORDER BY m.created_at DESC, m.id DESC
+           LIMIT sqlc.arg(max)::int OFFSET sqlc.arg(off)::int) page ON true
+LEFT JOIN ref_items i ON i.id = page.id
+ORDER BY i.created_at DESC, i.id DESC;
+
 -- name: RefRowsByIDs :many
 -- The list's rows of these records of a library (a duplicate group's).
 SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pmid, i.tags, i.created_at,
@@ -224,17 +373,20 @@ SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pm
 FROM ref_items i
 WHERE i.id = ANY(sqlc.arg(ids)::bigint[]) AND i.library_id = sqlc.arg(library_id) AND i.deleted_at IS NULL;
 
+-- Parse the words once, as in RefPageSearch. Rank with the original
+-- query in both modes.
 -- name: RefSearch :many
 -- Records matching words across the person's libraries, best first (the
 -- header's search and its References group, the editor's search), a page
 -- of the order at a time: the id ends it, so no record comes twice.
+WITH words_in AS MATERIALIZED (SELECT websearch_to_tsquery('english', sqlc.arg(query)::text) AS words)
 SELECT i.id, i.library_id, l.uid, i.key, i.csl, i.title, i.authors, i.year, i.container, i.doi, i.pmid,
-       ts_rank(i.search, websearch_to_tsquery('english', sqlc.arg(query)::text))::real AS rank
+       ts_rank(i.search, (SELECT words FROM words_in))::real AS rank
 FROM ref_items i JOIN ref_libraries l ON l.id = i.library_id
 WHERE i.library_id = ANY(sqlc.arg(libraries)::bigint[]) AND i.deleted_at IS NULL
-  AND (i.search @@ websearch_to_tsquery('english', sqlc.arg(query)::text)
+  AND (i.search @@ (SELECT words FROM words_in)
        OR i.doi = lower(sqlc.arg(query)::text) OR i.pmid = sqlc.arg(query)::text)
-  AND (NOT sqlc.arg(quick)::boolean OR ts_filter(i.search, '{a,b}') @@ websearch_to_tsquery('english', sqlc.arg(query)::text)
+  AND (NOT sqlc.arg(quick)::boolean OR ts_filter(i.search, '{a,b}') @@ (SELECT words FROM words_in)
        OR i.doi = lower(sqlc.arg(query)::text) OR i.pmid = sqlc.arg(query)::text)
 ORDER BY rank DESC, i.year DESC NULLS LAST, i.id DESC
 LIMIT sqlc.arg(max)::int OFFSET sqlc.arg(off)::int;
@@ -243,6 +395,31 @@ LIMIT sqlc.arg(max)::int OFFSET sqlc.arg(off)::int;
 -- Every record's duplicate keys, for finding duplicate groups in a library.
 SELECT id, type, doi, pmid, isbn, title_key, year, first_author, check_state FROM ref_items
 WHERE library_id = $1 AND deleted_at IS NULL ORDER BY id;
+
+-- name: RefDuplicateCandidates :many
+-- For one incoming record, take only rows that can match an identifier,
+-- the same title or a close title in the same year. Duplicates are
+-- judged in Go in the same order as RefDuplicateKeys. Only books ask
+-- about ISBNs, and only records with an author can match close titles.
+SELECT r.id, r.type, r.doi, r.pmid, r.isbn, r.title_key, r.year, r.first_author, r.check_state
+FROM ref_items r JOIN (
+    SELECT i.id FROM ref_items i WHERE i.library_id = sqlc.arg(library_id)::bigint
+        AND i.doi IS NOT NULL AND i.doi = sqlc.arg(doi)::text
+    UNION
+    SELECT i.id FROM ref_items i WHERE i.library_id = sqlc.arg(library_id)::bigint
+        AND i.pmid IS NOT NULL AND i.pmid = sqlc.arg(pmid)::text
+    UNION
+    SELECT i.id FROM ref_items i WHERE i.library_id = sqlc.arg(library_id)::bigint
+        AND i.title_key <> '' AND i.title_key = sqlc.arg(title_key)::text
+    UNION
+    SELECT i.id FROM ref_items i WHERE i.library_id = sqlc.arg(library_id)::bigint
+        AND sqlc.arg(fuzzy_year)::int > 0 AND i.year = sqlc.arg(fuzzy_year)::int AND i.first_author <> ''
+    UNION
+    SELECT i.id FROM ref_items i WHERE i.library_id = sqlc.arg(library_id)::bigint
+        AND cardinality(sqlc.arg(isbn)::text[]) > 0 AND i.isbn && sqlc.arg(isbn)::text[]
+) hits ON r.id = hits.id
+WHERE r.deleted_at IS NULL
+ORDER BY r.id;
 
 -- name: RefDistinctPairs :many
 -- The pairs of a library's records said not to be duplicates.
@@ -295,11 +472,14 @@ SELECT i.library_id, i.key, sqlc.arg(keep)::bigint FROM ref_items i WHERE i.id =
 ON CONFLICT (library_id, key) DO UPDATE SET item_id = excluded.item_id;
 
 -- name: RefItemsByAlias :many
--- Records named by merged keys (library name/key), among the libraries
--- given: a citation to a record merged away.
+-- Lookup by library and former key for references merged into another
+-- record. Resolve validates each library/key pair before sending it.
 SELECT a.key AS alias, i.id, i.library_id, l.uid, i.key, i.csl
-FROM ref_item_aliases a JOIN ref_items i ON i.id = a.item_id JOIN ref_libraries l ON l.id = a.library_id
-WHERE a.library_id = ANY(sqlc.arg(libraries)::bigint[]) AND (l.uid || '/' || a.key) = ANY(sqlc.arg(refs)::text[]);
+FROM unnest(sqlc.arg(refs)::text[]) AS r(ref)
+JOIN ref_libraries l ON l.uid = split_part(r.ref, '/', 1)
+JOIN ref_item_aliases a ON a.library_id = l.id AND a.key = split_part(r.ref, '/', 2)
+JOIN ref_items i ON i.id = a.item_id
+WHERE l.id = ANY(sqlc.arg(libraries)::bigint[]);
 
 -- name: RefTrashItems :exec
 UPDATE ref_items SET deleted_at = now() WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND library_id = sqlc.arg(library_id) AND deleted_at IS NULL;
@@ -387,7 +567,7 @@ WHERE f.file_id = $1 AND i.library_id = ANY(sqlc.arg(libraries)::bigint[]) AND i
 -- name: RefItemsByPMIDs :many
 -- The person's records of these PubMed papers (a PubMed search marks
 -- what is in a library already).
-SELECT id, pmid FROM ref_items
+SELECT id, pmid, library_id FROM ref_items
 WHERE library_id = ANY(sqlc.arg(libraries)::bigint[]) AND pmid = ANY(sqlc.arg(pmids)::text[]) AND deleted_at IS NULL;
 
 -- Settings ----------------------------------------------------------------
@@ -400,12 +580,20 @@ INSERT INTO ref_user_settings (user_id, ncbi_key) VALUES ($1, $2)
 ON CONFLICT (user_id) DO UPDATE SET ncbi_key = excluded.ncbi_key, updated_at = now();
 
 -- name: RefItemsForCiting :many
--- Records with their library's name for item URIs: by id, or by library
--- name and key (a URI read from a document), among the libraries given
--- (the person's own and their teams').
-SELECT i.id, i.library_id, l.uid, i.key, i.csl FROM ref_items i JOIN ref_libraries l ON l.id = i.library_id
-WHERE i.library_id = ANY(sqlc.arg(libraries)::bigint[])
-  AND (i.id = ANY(sqlc.arg(ids)::bigint[]) OR (l.uid || '/' || i.key) = ANY(sqlc.arg(refs)::text[]));
+-- A document names records by id or by library uid and item key. Keep
+-- each lookup on its own index, then read the CSL once per record,
+-- even when asked both ways. An empty set of URIs needs no item scan.
+WITH wanted AS (
+    SELECT i.id FROM ref_items i
+    WHERE i.id = ANY(sqlc.arg(ids)::bigint[]) AND i.library_id = ANY(sqlc.arg(libraries)::bigint[])
+    UNION
+    SELECT i.id FROM unnest(sqlc.arg(refs)::text[]) AS r(ref)
+    JOIN ref_libraries l ON l.uid = split_part(r.ref, '/', 1)
+    JOIN ref_items i ON i.library_id = l.id AND i.key = split_part(r.ref, '/', 2)
+    WHERE l.id = ANY(sqlc.arg(libraries)::bigint[])
+)
+SELECT i.id, i.library_id, l.uid, i.key, i.csl
+FROM wanted w JOIN ref_items i ON i.id = w.id JOIN ref_libraries l ON l.id = i.library_id;
 
 -- Checks at the sources (references/check.go).
 

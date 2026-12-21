@@ -700,9 +700,10 @@ span.list-main { cursor: default; }
   /* iOS Safari zooms the page when a field under 16px takes focus, and
      the layout jumps. Every field is 16px or more here, third-party
      editors included; --control-font lets a field ask for more (a title).
-     Fields in someone else's geometry (the list above: a PDF's form
-     fields, Excalidraw's text box) keep their own size. */
-  :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']), select, textarea, [contenteditable]:not([contenteditable='false'])):where(:not(:is(.annotationLayer, .textLayer, .excalidraw, .ed-stage, [data-own-layout]) *)) {
+     The PDF's own form fields, text boxes and other scaled content keep
+     their document size. A PDF text box inherits a 100pt drawing scale
+     here as 1em, ten times the default size of its actual text. */
+  :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']), select, textarea, [contenteditable]:not([contenteditable='false'])):where(:not(:is(.annotationLayer, .textLayer, .excalidraw, .ed-stage, [data-own-layout]) *, .freeTextEditor > [contenteditable])) {
     font-size: max(16px, var(--control-font, 1em)) !important; /* raw: iOS zooms on a field under 16px */
   }
 

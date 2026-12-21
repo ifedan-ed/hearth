@@ -22,6 +22,8 @@ import (
 	"strings"
 	"time"
 
+	"hearth/internal/bigbluebutton"
+	"hearth/internal/conferenceapi"
 	"hearth/internal/nativeapp"
 )
 
@@ -107,6 +109,9 @@ type Config struct {
 	Translate      Translate
 	Passwords      Passwords
 	Talk           Talk
+	PlugNmeet      PlugNmeet
+	Conferences    []conferenceapi.OAuthConfig `json:"-"`
+	BigBlueButton  *bigbluebutton.Client       `json:"-"`
 	Jobs           Jobs
 	Photos         Photos
 	Immich         Immich
@@ -1065,6 +1070,9 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 		}
 	}
 	c.Passwords = r.passwords()
+	c.PlugNmeet = r.plugNmeet(c.PublicURL)
+	c.Conferences = r.conferences(c.PublicURL)
+	c.BigBlueButton = r.bigBlueButton(c.PublicURL)
 	if c.Talk.Enabled = r.bool("TALK", false); c.Talk.Enabled {
 		c.Talk.SealedCopyDefault = r.bool("TALK_SEALED_COPY_DEFAULT", false)
 		c.Talk.GiphyKey = strings.TrimSpace(r.str("GIPHY_API_KEY", ""))
@@ -1156,7 +1164,9 @@ func (r *reader) scratchApart(c *Config) {
 // the other.
 func overlaps(a, b string) bool {
 	a, b = filepath.Clean(a), filepath.Clean(b)
-	inside := func(x, y string) bool { return x == y || strings.HasPrefix(x, y+string(filepath.Separator)) || y == "/" }
+	inside := func(x, y string) bool {
+		return x == y || strings.HasPrefix(x, y+string(filepath.Separator)) || y == "/"
+	}
 	return inside(a, b) || inside(b, a)
 }
 

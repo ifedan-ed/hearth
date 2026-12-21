@@ -10,6 +10,51 @@ import (
 	"hearth/internal/publink"
 )
 
+// A picker remembers a file's id. Its old name may belong to another
+// file by the time the person confirms the share.
+func TestShareSelectedFile(t *testing.T) {
+	e := newEnv(t)
+	e.user("dan", false, "user")
+	eve := e.user("eve", false, "user")
+	d := e.client()
+	must(t, d.signin("dan", pw), 200)
+	must(t, d.put("/Review.txt", "selected"), 200)
+	selected := fileID(t, d, "/Review.txt")
+	must(t, d.do("POST", "/api/v1/files/move", map[string]string{"from": "/Review.txt", "to": "/Original.txt"}), 200)
+	must(t, d.put("/Review.txt", "private"), 200)
+	replacement := fileID(t, d, "/Review.txt")
+	if replacement == selected {
+		t.Fatal("the replacement must have its own id")
+	}
+
+	body := map[string]any{"path": "/Review.txt", "type": "user", "withId": eve.ID, "permissions": 1, "expectedFileId": selected}
+	if r := must(t, d.do("POST", "/api/v1/shares", body), 409); r.code() != "share_file_changed" {
+		t.Fatalf("stale selection: %s", r.raw)
+	}
+	if r := must(t, d.do("GET", "/api/v1/shares/mine", nil), 200); len(r.body["shares"].([]any)) != 0 {
+		t.Fatalf("a stale selection created a share: %s", r.raw)
+	}
+
+	body["path"] = "/Original.txt"
+	sh := must(t, d.do("POST", "/api/v1/shares", body), 201)
+	if num(t, sh.body, "fileId") != selected {
+		t.Fatalf("shared a different file: %s", sh.raw)
+	}
+	url := "/api/v1/shares/" + itoa(num(t, sh.body, "id"))
+	patch := map[string]any{"permissions": 3, "expectedFileId": replacement}
+	if r := must(t, d.do("PATCH", url, patch), 409); r.code() != "share_file_changed" {
+		t.Fatalf("changed another file's share: %s", r.raw)
+	}
+	rows := list(must(t, d.do("GET", "/api/v1/shares?path=/Original.txt", nil), 200), "shares")
+	if len(rows) != 1 || num(t, obj(rows[0]), "permissions") != 1 {
+		t.Fatalf("permissions changed despite refusal: %v", rows)
+	}
+	patch["expectedFileId"] = selected
+	if r := must(t, d.do("PATCH", url, patch), 200); num(t, r.body, "permissions") != 3 {
+		t.Fatalf("selected share did not change: %s", r.raw)
+	}
+}
+
 func TestSharingAPI(t *testing.T) {
 	e := newEnv(t)
 	e.user("dan", false, "user")

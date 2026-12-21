@@ -211,17 +211,17 @@ export function MoveCardDialog({ open, boards, from, onMove, onClose }: {
 // FilesPicker chooses files from Hearth Files (folders open on click,
 // files tick on and off); they are attached where they are. Drawn only
 // while open (it lists a folder as soon as it is).
-export function FilesPicker({ open, onPick, onClose }: { open: boolean; onPick: (paths: string[]) => Promise<void>; onClose: () => void }) {
+export function FilesPicker({ open, onPick, onClose }: { open: boolean; onPick: (files: Item[]) => Promise<void>; onClose: () => void }) {
   const [path, setPath] = useState('/')
-  const [chosen, setChosen] = useState<Map<string, Item>>(new Map())
+  const [chosen, setChosen] = useState<Map<number, Item>>(new Map())
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const { items, error: listError } = useFolder(path)
   useEffect(() => { if (open) { setPath('/'); setChosen(new Map()); setError(null) } }, [open])
   const flip = (it: Item) => {
     const next = new Map(chosen)
-    if (next.has(it.path)) next.delete(it.path)
-    else next.set(it.path, it)
+    if (next.has(it.id)) next.delete(it.id)
+    else next.set(it.id, it)
     setChosen(next)
   }
   return (
@@ -233,8 +233,8 @@ export function FilesPicker({ open, onPick, onClose }: { open: boolean; onPick: 
           <li key={it.path}>
             {it.isDir
               ? <button type="button" className="deck-pick-row" onClick={() => setPath(it.path)}><Icon name="folder" size={20} /><span className="deck-pick-name">{it.name}</span><Icon name="chevron" size={16} /></button>
-              : <button type="button" className={`deck-pick-row${chosen.has(it.path) ? ' chosen' : ''}`} role="option" aria-selected={chosen.has(it.path)} onClick={() => flip(it)}>
-                <Icon name={chosen.has(it.path) ? 'circleCheck' : 'file'} size={20} /><span className="deck-pick-name">{it.name}</span>
+              : <button type="button" className={`deck-pick-row${chosen.has(it.id) ? ' chosen' : ''}`} role="option" aria-selected={chosen.has(it.id)} onClick={() => flip(it)}>
+                <Icon name={chosen.has(it.id) ? 'circleCheck' : 'file'} size={20} /><span className="deck-pick-name">{it.name}</span>
               </button>}
           </li>
         ))}
@@ -244,7 +244,7 @@ export function FilesPicker({ open, onPick, onClose }: { open: boolean; onPick: 
         <Button kind="primary" busy={busy} disabled={chosen.size === 0} onClick={async () => {
           setBusy(true)
           try {
-            await onPick([...chosen.keys()])
+            await onPick([...chosen.values()])
             onClose()
           } catch (e) {
             setError(e instanceof ApiError ? e : new ApiError(0, 'error', 'Not attached'))

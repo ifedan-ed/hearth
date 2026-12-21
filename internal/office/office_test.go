@@ -6,12 +6,40 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"math/big"
 	"net/netip"
 	"strings"
 	"testing"
 	"time"
 )
+
+// ConvertService sends the public /converter codes, including for
+// failures discovered on a later poll. Its internal errors are a
+// different set of numbers. An unknown reply is an engine failure.
+func TestConvertServiceErrorCodes(t *testing.T) {
+	for _, tc := range []struct {
+		reply int
+		want  error
+	}{
+		{-1, ErrConvertEngine},    // unspecified
+		{-2, ErrConvertTimeout},   // timeout or dead letter
+		{-3, ErrConvertFailed},    // conversion failure, including limits on older servers
+		{-4, ErrConvertEngine},    // the engine could not fetch the source
+		{-5, ErrConvertProtected}, // password or rights protection
+		{-6, ErrConvertEngine},    // task queue or result
+		{-7, ErrConvertFailed},    // parameters
+		{-8, ErrConvertEngine},    // request authentication
+		{-9, ErrConvertFailed},    // format detection
+		{-10, ErrConvertTooLarge}, // conversion limits
+		{-93, ErrConvertEngine},   // untranslated internal CONVERT_LIMITS
+		{12345, ErrConvertEngine}, // unknown
+	} {
+		if got := convertError(tc.reply); !errors.Is(got, tc.want) {
+			t.Errorf("ConvertService error %d returned %v, want %v", tc.reply, got, tc.want)
+		}
+	}
+}
 
 func TestDecodeUTF7(t *testing.T) {
 	for in, want := range map[string]string{

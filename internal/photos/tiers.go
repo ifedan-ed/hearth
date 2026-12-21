@@ -28,8 +28,10 @@ import (
 	"io"
 	"strings"
 
+	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/files"
+	"hearth/internal/storage"
 )
 
 // Tier is a size of picture.
@@ -107,16 +109,33 @@ func (s *Service) TierOf(ctx context.Context, id int64, t Tier) (Picture, error)
 			return Picture{Data: data, Type: extType(ext), ETag: e.Etag}, nil
 		}
 	}
-	return s.makeTier(ctx, id, t)
+	return s.makeTier(ctx, e, t, false)
+}
+
+// ensureTier finishes a queued stage, including when a viewer already
+// filled its cache. A concurrent replacement must stay queued.
+func (s *Service) ensureTier(ctx context.Context, id int64, t Tier) error {
+	e, err := store.New(s.pool).GetEntryByID(ctx, id)
+	if db.NotFound(err) {
+		return files.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if s.hasTier(ctx, e, t) {
+		return s.finishTier(ctx, e, t, nil)
+	}
+	_, err = s.makeTier(ctx, e, t, true)
+	if errors.Is(err, files.ErrNotFound) {
+		return errPhotoChanged
+	}
+	return err
 }
 
 // hasTier reports whether a tier of the file's current contents is kept
 // (and, for the grid, its ThumbHash written).
-func (s *Service) hasTier(ctx context.Context, id int64, t Tier) bool {
-	e, err := store.New(s.pool).GetEntryByID(ctx, id)
-	if err != nil {
-		return false
-	}
+func (s *Service) hasTier(ctx context.Context, e store.FsEntry, t Tier) bool {
+	id := e.ID
 	if t == tierGrid {
 		var has bool
 		if err := s.pool.QueryRow(ctx, "SELECT thumbhash IS NOT NULL FROM photo_assets WHERE file_id = $1", id).Scan(&has); err != nil || !has {
@@ -140,13 +159,14 @@ func extType(ext string) string {
 
 // makeTier makes one tier of a file and keeps it (and, for the grid, the
 // ThumbHash), replacing the tiers of earlier contents.
-func (s *Service) makeTier(ctx context.Context, id int64, t Tier) (Picture, error) {
+func (s *Service) makeTier(ctx context.Context, e store.FsEntry, t Tier, background bool) (Picture, error) {
+	id := e.ID
 	q := store.New(s.pool)
 	a, err := q.PhotoAsset(ctx, id)
 	if err != nil {
 		return Picture{}, ErrNotFound
 	}
-	src, e, err := s.files.OpenEntry(ctx, id)
+	src, err := s.files.PreviewEntry(ctx, e)
 	if err != nil {
 		return Picture{}, err
 	}
@@ -178,29 +198,85 @@ func (s *Service) makeTier(ctx context.Context, id int64, t Tier) (Picture, erro
 	if ctype == "image/png" {
 		ext = ".png"
 	}
+	// Snapshot cleanup candidates before publishing. Another process
+	// can already have made the very same tier, or a later version.
+	// Only a renderer that is still current may prune its snapshot.
 	dir := tierDir(id)
+	name := tierName(t, e.Etag, ext)
+	path := dir + "/" + name
 	prim := s.files.Primary()
-	if err := prim.MakeDir(ctx, dir); err == nil {
-		if old, err := prim.List(ctx, dir); err == nil {
-			for _, o := range old {
-				if strings.HasPrefix(o.Name, "photo-"+string(t)+"-") {
-					_ = prim.Remove(ctx, o.Path)
-				}
-			}
-		}
-		if _, err := prim.Write(ctx, dir+"/"+tierName(t, e.Etag, ext), bytes.NewReader(data), int64(len(data))); err != nil {
-			s.log.WarnContext(ctx, "photos: tier not kept", "file", id, "err", err)
-		}
+	var old []storage.Info
+	err = prim.MakeDir(ctx, dir)
+	if err == nil {
+		old, _ = prim.List(ctx, dir)
+		_, err = prim.Write(ctx, path, bytes.NewReader(data), int64(len(data)))
 	}
+	pic := Picture{Data: data, Type: ctype, ETag: e.Etag}
+	if err != nil {
+		// Still show a current render to the viewer. Leave the job
+		// retryable instead of recording a missing tier as done.
+		if background {
+			return Picture{}, err
+		}
+		now, check := q.GetEntryByID(ctx, id)
+		if check != nil || now.Etag != e.Etag {
+			return Picture{}, errPhotoChanged
+		}
+		s.log.WarnContext(ctx, "photos: tier not kept", "file", id, "err", err)
+		return pic, nil
+	}
+	var hash []byte
 	if t == tierGrid {
 		if img, _, err := image.Decode(bytes.NewReader(data)); err == nil {
-			if err := q.SetPhotoThumbhash(ctx, store.SetPhotoThumbhashParams{FileID: id, Thumbhash: Thumbhash(img)}); err != nil {
-				return Picture{}, err
-			}
+			hash = Thumbhash(img)
 		}
 	}
-	s.finishStage(ctx, id, string(t2stage(t)), "done", "preview/1", "")
-	return Picture{Data: data, Type: ctype, ETag: e.Etag}, nil
+	if err := s.finishTier(ctx, e, t, hash); err != nil {
+		if errors.Is(err, errPhotoChanged) {
+			_ = prim.Remove(ctx, path)
+		}
+		return Picture{}, err
+	}
+	for _, o := range old {
+		if o.Name != name && strings.HasPrefix(o.Name, "photo-"+string(t)+"-") {
+			_ = prim.Remove(ctx, o.Path)
+		}
+	}
+	return pic, nil
+}
+
+// The worker retries a changed source. A second enqueue of the same
+// file can have been folded into the job that is already running.
+var errPhotoChanged = errors.New("photos: file changed during indexing")
+
+func (s *Service) finishTier(ctx context.Context, e store.FsEntry, t Tier, hash []byte) error {
+	return s.finishCurrent(ctx, e, t2stage(t), "preview/1", hash)
+}
+
+// Record the placeholder and stage together only for the rendered
+// version. Hold the entry row for this one statement, after all file
+// I/O and decoding. The job and an open viewer can be in different
+// processes. Neither may finish the other's replacement.
+func (s *Service) finishCurrent(ctx context.Context, e store.FsEntry, stage, tool string, hash []byte) error {
+	tag, err := s.pool.Exec(ctx, `
+		WITH current_file AS (
+			SELECT id FROM fs_entries WHERE id = $1 AND etag = $2 FOR SHARE
+		), placeholder AS (
+			UPDATE photo_assets a SET thumbhash = $3
+			FROM current_file f WHERE a.file_id = f.id AND $3::bytea IS NOT NULL
+			    AND a.thumbhash IS DISTINCT FROM $3
+		)
+		INSERT INTO photo_stages (file_id, stage, state, tool, attempts, error)
+		SELECT id, $4, 'done', $5, 1, '' FROM current_file
+		ON CONFLICT (file_id, stage) DO UPDATE SET state = EXCLUDED.state, tool = EXCLUDED.tool,
+		    attempts = photo_stages.attempts + 1, error = '', updated_at = now()`, e.ID, e.Etag, hash, stage, tool)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errPhotoChanged
+	}
+	return nil
 }
 
 func t2stage(t Tier) string {

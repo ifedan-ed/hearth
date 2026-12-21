@@ -76,16 +76,20 @@ type view struct {
 	Closed, Moving   string
 	// The form.
 	When, Error, Back string
+	MoveRevision      string
+	PageRevision      string
 	Taken             bool
 	Name, Email       string
+	Callback          bool
+	Phone             string
 	Questions         []Question
 	Answers           []string
 	// A booking's page.
-	Done, Location, Link string
-	Cancelled, Confirm   bool
-	CancelURL, Self, ICS string
-	Move, AskCancel      string
-	Again                string
+	Done, Location, Link, LinkHost string
+	Cancelled, Confirm             bool
+	CancelURL, Self, ICS           string
+	Move, AskCancel                string
+	Again                          string
 	// A poll.
 	Chosen  string
 	Options []optionView
@@ -128,16 +132,57 @@ func visitorOf(r *http.Request, fallback string) visitor {
 	return v
 }
 
-func (v visitor) clock(t time.Time) string {
-	if v.twelve {
-		return strings.Replace(strings.Replace(t.In(v.loc).Format("3:04 PM"), "AM", "am", 1), "PM", "pm", 1)
+// repeatedClock reports whether a second instant has the same local time,
+// including in places whose clocks change by half an hour.
+func repeatedClock(t time.Time) bool {
+	_, here := t.Zone()
+	for _, delta := range []time.Duration{-24 * time.Hour, 24 * time.Hour} {
+		_, other := t.Add(delta).Zone()
+		if here != other {
+			_, at := t.Add(time.Duration(here-other) * time.Second).Zone()
+			if at == other {
+				return true
+			}
+		}
 	}
-	return t.In(v.loc).Format("15:04")
+	return false
+}
+
+func (v visitor) clock(t time.Time, offset bool) string {
+	t = t.In(v.loc)
+	layout := "15:04"
+	if v.twelve {
+		layout = "3:04 pm"
+	}
+	if offset {
+		layout += " UTC-07:00"
+	}
+	return t.Format(layout)
+}
+
+// The booking page names the zone above the grid. A compact numeric
+// offset distinguishes repeated starts without crowding narrow buttons.
+func (v visitor) slot(t time.Time) string {
+	t = t.In(v.loc)
+	label := v.clock(t, false)
+	if repeatedClock(t) {
+		label += t.Format(" -07:00")
+	}
+	return label
 }
 
 // span is a meeting's time in words, in the visitor's zone.
 func (v visitor) span(start, end time.Time) string {
-	return start.In(v.loc).Format("Monday 2 January 2006") + ", " + v.clock(start) + " – " + v.clock(end)
+	start, end = start.In(v.loc), end.In(v.loc)
+	_, first := start.Zone()
+	_, last := end.Zone()
+	offset := first != last || repeatedClock(start) || repeatedClock(end)
+	const date = "Monday 2 January 2006, "
+	endDay := ""
+	if start.Year() != end.Year() || start.YearDay() != end.YearDay() {
+		endDay = end.Format(date)
+	}
+	return start.Format(date) + v.clock(start, offset) + " – " + endDay + v.clock(end, offset)
 }
 
 // when is span with the zone named, for a page about one meeting.
@@ -168,7 +213,11 @@ func (s *Service) render(w http.ResponseWriter, status int, name string, d view,
 }
 
 func (s *Service) message(w http.ResponseWriter, r *http.Request, status int, heading, msg string) {
-	s.render(w, status, "message", view{Title: heading, Heading: heading, Error: msg}, visitorOf(r, "UTC"))
+	// Messages have no local times. A browser-zone redirect would turn a
+	// rejected POST into a fresh GET and hide the reason it failed.
+	v := visitorOf(r, "UTC")
+	v.fixed = true
+	s.render(w, status, "message", view{Title: heading, Heading: heading, Error: msg}, v)
 }
 
 // errorText is an error as the visitor reads it.
@@ -205,10 +254,25 @@ func facts(o offer, minutes int) []string {
 	if minutes > 0 {
 		out = append(out, durationText(minutes))
 	}
-	if o.rules.Location != "" {
+	if o.rules.Callback {
+		out = append(out, "Phone call — the organiser will call you")
+	} else if o.rules.Location != "" {
 		out = append(out, o.rules.Location)
 	}
-	if o.rules.Link != "" || o.rules.TalkMeeting {
+	switch {
+	case o.rules.PlugNmeet:
+		out = append(out, "Video meeting with plugNmeet")
+	case o.rules.ConferenceProvider == "google_meet":
+		out = append(out, "Video meeting with Google Meet")
+	case o.rules.ConferenceProvider == "zoom":
+		out = append(out, "Video meeting with Zoom")
+	case o.rules.ConferenceProvider == "teams":
+		out = append(out, "Video meeting with Microsoft Teams")
+	case o.rules.ConferenceProvider == bigBlueButton:
+		out = append(out, "Video meeting with BigBlueButton")
+	case o.rules.TalkMeeting:
+		out = append(out, "Video meeting with Hearth Talk")
+	case o.rules.Link != "":
 		out = append(out, "Video meeting")
 	}
 	return out
@@ -227,21 +291,45 @@ func durationText(m int) string {
 	return strconv.Itoa(m) + " min"
 }
 
-// moving is the booking a "change time" visit moves, when the address
-// carries a booker's secret for this page.
-func (s *Service) moving(ctx context.Context, r *http.Request, o offer) (*store.ApptBooking, string) {
-	tok := r.URL.Query().Get("r")
-	if tok == "" {
-		tok = r.PostFormValue("r")
+// pageRevision ties the answers to the page, owner and slot shown.
+// An address can be used again after its first owner gives it up.
+// The reservation transaction checks this same page under lock.
+func pageRevision(p store.ApptPage, start time.Time, minutes int) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%d/%d/%d/%d/%d", p.ID, p.OwnerID, p.UpdatedAt.UnixMicro(), start.Unix(), minutes)))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// moveRevision detects a form left open across a change to the original
+// slot. It carries no contact details, connection or booking token and
+// grants no access. The booking link still authenticates every request.
+func moveRevision(b store.ApptBooking) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%d/%d/%d/%d", b.ID, b.StartsAt.UnixMicro(), b.EndsAt.UnixMicro(), b.CalendarMoveRevision)))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// A stale or wrong-page change link must never turn into a new booking.
+// Older forms have no revision and still check the booking under lock.
+func (s *Service) moving(ctx context.Context, r *http.Request, o offer) (*store.ApptBooking, string, error) {
+	query, form := r.URL.Query(), r.PostForm
+	if !query.Has("r") && !form.Has("r") && !form.Has("moveRevision") {
+		return nil, "", nil
 	}
+	tok := query.Get("r")
 	if tok == "" {
-		return nil, ""
+		tok = form.Get("r")
+	}
+	if tok == "" || len(query["r"]) > 1 || len(form["r"]) > 1 || form.Has("r") && form.Get("r") != tok {
+		return nil, "", ErrBookingChanged
 	}
 	b, err := s.q.ApptBookingByToken(ctx, tokenHash(tok))
-	if err != nil || b.Status != "booked" || b.PageID == nil || *b.PageID != o.page.ID {
-		return nil, ""
+	if err != nil && !errors.Is(err, errNoRows) {
+		return nil, "", err
 	}
-	return &b, tok
+	if err != nil || b.Status != "booked" || b.PageID == nil || *b.PageID != o.page.ID || b.CalendarID == nil ||
+		b.OwnerID != o.owner.ID || form.Has("moveRevision") && (len(form["moveRevision"]) != 1 || form.Get("moveRevision") != moveRevision(b)) {
+		return nil, "", ErrBookingChanged
+	}
+	return &b, tok, nil
 }
 
 // minutesOf is the length asked for, when the page offers it, else the
@@ -266,7 +354,14 @@ func (s *Service) serveBook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := visitorOf(r, o.rules.Zone)
-	mv, tok := s.moving(ctx, r, o)
+	mv, tok, err := s.moving(ctx, r, o)
+	if err != nil {
+		s.message(w, r, statusOf(err), "Cannot change booking", errorText(err))
+		return
+	}
+	if mv != nil {
+		o = o.forBooking(*mv)
+	}
 	minutes := minutesOf(r, o, mv)
 	base := "/p/book/" + slug
 	d := view{Title: o.page.Title, Owner: ownerName(o.owner), Heading: o.page.Title, Description: o.rules.Description,
@@ -287,7 +382,7 @@ func (s *Service) serveBook(w http.ResponseWriter, r *http.Request) {
 	if mv != nil {
 		d.Moving = "Now: " + v.span(mv.StartsAt, mv.EndsAt)
 	}
-	if !o.bookable() {
+	if !o.bookable() || !s.meetingAvailable(ctx, o, mv) {
 		d.Closed = "Not taking bookings"
 		s.render(w, http.StatusOK, "book", d, v)
 		return
@@ -337,7 +432,7 @@ func (s *Service) serveBook(w http.ResponseWriter, r *http.Request) {
 			d.Days = append(d.Days, dayView{Label: label})
 		}
 		d.Days[len(d.Days)-1].Slots = append(d.Days[len(d.Days)-1].Slots,
-			link{URL: v.with(base+"/"+strconv.FormatInt(t.Unix(), 10), keep(nil)), Label: v.clock(t)})
+			link{URL: v.with(base+"/"+strconv.FormatInt(t.Unix(), 10), keep(nil)), Label: v.slot(lt)})
 	}
 	s.render(w, http.StatusOK, "book", d, v)
 }
@@ -380,7 +475,14 @@ func (s *Service) serveForm(w http.ResponseWriter, r *http.Request) {
 	if z := pim.LoadZone(r.PostFormValue("tz")); z != nil {
 		v.loc = z
 	}
-	mv, tok := s.moving(ctx, r, o)
+	mv, tok, err := s.moving(ctx, r, o)
+	if err != nil {
+		s.message(w, r, statusOf(err), "Cannot change booking", errorText(err))
+		return
+	}
+	if mv != nil {
+		o = o.forBooking(*mv)
+	}
 	minutes := minutesOf(r, o, mv)
 	length := time.Duration(minutes) * time.Minute
 	back := url.Values{}
@@ -392,12 +494,20 @@ func (s *Service) serveForm(w http.ResponseWriter, r *http.Request) {
 	}
 	d := view{Title: o.page.Title, Owner: ownerName(o.owner), Heading: o.page.Title, Facts: facts(o, minutes),
 		When: v.when(start, start.Add(length)), Back: v.with("/p/book/"+slug, back), Questions: o.rules.Questions,
-		Answers: make([]string, len(o.rules.Questions))}
+		Answers: make([]string, len(o.rules.Questions)), Callback: o.rules.Callback}
 	if mv != nil {
 		d.Moving = "move"
+		d.MoveRevision = moveRevision(*mv)
+	} else {
+		d.PageRevision = pageRevision(o.page, start, minutes)
+		if r.Method == http.MethodPost && (len(r.PostForm["pageRevision"]) != 1 || r.PostForm.Get("pageRevision") != d.PageRevision) {
+			d.Taken, d.Error = true, "This booking page has changed. Check the details before booking again."
+			s.render(w, http.StatusConflict, "form", d, v)
+			return
+		}
 	}
 	if r.Method == http.MethodGet {
-		if !o.bookable() || !s.stillFree(ctx, o, start, length, mv) {
+		if !o.bookable() || !s.meetingAvailable(ctx, o, mv) || !s.stillFree(ctx, o, start, length, mv) {
 			d.Taken, d.Error = true, "This time is no longer free."
 			s.render(w, http.StatusOK, "form", d, v)
 			return
@@ -411,8 +521,17 @@ func (s *Service) serveForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if mv != nil {
-		if _, err := s.Reschedule(ctx, tok, start); err != nil {
-			d.Error, d.Taken = errorText(err), errors.Is(err, ErrSlotTaken)
+		if _, err := s.rescheduleBooking(ctx, tok, *mv, start); err != nil {
+			// A visitor can be holding the form when the organiser
+			// ends the meeting. Return to the unchanged booking and
+			// its cancellation link instead of offering a futile retry.
+			if errors.Is(err, ErrMeetingUnavailable) {
+				if _, closed, _ := s.bookingInvitation(ctx, s.q, *mv); closed {
+					http.Redirect(w, r, v.with("/p/booking/"+tok, nil), http.StatusSeeOther)
+					return
+				}
+			}
+			d.Error, d.Taken = errorText(err), errors.Is(err, ErrSlotTaken) || errors.Is(err, ErrBookingChanged)
 			s.render(w, statusOf(err), "form", d, v)
 			return
 		}
@@ -420,13 +539,22 @@ func (s *Service) serveForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := BookInput{Start: start, Minutes: minutes, Name: r.PostFormValue("name"), Email: r.PostFormValue("email"), Zone: v.loc.String()}
+	in.Phone = r.PostFormValue("phone")
 	for i := range o.rules.Questions {
 		in.Answers = append(in.Answers, r.PostFormValue("q"+strconv.Itoa(i)))
 	}
-	_, token, err := s.Book(ctx, slug, in)
+	_, token, err := s.bookOffer(ctx, o, in)
 	if err != nil {
+		if errors.Is(err, ErrBookingChanged) {
+			// The visitor has no confirmation link. Do not offer to
+			// submit the same reservation again while its status is unclear.
+			s.message(w, r, http.StatusConflict, "Booking not confirmed",
+				"This booking changed while it was being saved. Contact the organiser to check its status.")
+			return
+		}
 		d.Error, d.Taken = errorText(err), errors.Is(err, ErrSlotTaken) || errors.Is(err, ErrUnavailable)
 		d.Name, d.Email, d.Answers = in.Name, in.Email, in.Answers
+		d.Phone = in.Phone
 		s.render(w, statusOf(err), "form", d, v)
 		return
 	}
@@ -458,10 +586,12 @@ func (s *Service) bookingPage(ctx context.Context, token string) (store.ApptBook
 			}
 		}
 	}
-	return b, o, nil
+	return b, o.forBooking(b), nil
 }
 
-var doneWords = map[string]string{"booked": "Booked", "moved": "Moved", "cancelled": "Cancelled"}
+// A completion link may be reopened after the booking changes. Only
+// the stored status can mark it cancelled, even on an earlier link.
+var doneWords = map[string]string{"booked": "Booked", "moved": "Moved"}
 
 // serveBooking is a booking's own page for its booker.
 func (s *Service) serveBooking(w http.ResponseWriter, r *http.Request) {
@@ -474,16 +604,32 @@ func (s *Service) serveBooking(w http.ResponseWriter, r *http.Request) {
 	}
 	v := visitorOf(r, b.Zone)
 	self := "/p/booking/" + tok
-	d := view{Title: b.Title, Owner: ownerName(o.owner), Heading: b.Title, Facts: facts(o, int(b.EndsAt.Sub(b.StartsAt)/time.Minute)),
+	d := view{Title: b.Title, Owner: ownerName(o.owner), Heading: b.Title, Facts: []string{durationText(int(b.EndsAt.Sub(b.StartsAt) / time.Minute))},
 		When: v.when(b.StartsAt, b.EndsAt), Location: o.rules.Location, Link: s.joinLink(o, b), Name: b.Name, Email: b.Email,
 		Done: doneWords[r.URL.Query().Get("done")], Cancelled: b.Status != "booked", Self: v.with(self, nil),
 		ICS: self + "/event.ics", CancelURL: v.with(self+"/cancel", nil), AskCancel: v.with(self, url.Values{"cancel": {"1"}}),
-		Confirm: r.URL.Query().Get("cancel") == "1", ZonesURL: "/p/zones?to=" + url.QueryEscape(r.URL.RequestURI())}
+		Confirm: r.URL.Query().Get("cancel") == "1", MoveRevision: moveRevision(b), ZonesURL: "/p/zones?to=" + url.QueryEscape(r.URL.RequestURI())}
+	if d.Cancelled {
+		d.Done = "Cancelled"
+		d.Link = ""
+	} else if o.rules.Callback {
+		d.Facts = append(d.Facts, "Phone call — the organiser will call you")
+	} else if d.Link != "" {
+		if u, err := url.Parse(d.Link); err == nil {
+			d.LinkHost = u.Host
+		}
+	}
 	if d.Cancelled && o.bookable() {
 		d.Again = v.with("/p/book/"+o.page.Slug, nil)
 	}
-	if !d.Cancelled && o.bookable() {
-		d.Move = v.with("/p/book/"+o.page.Slug, url.Values{"r": {tok}})
+	if !d.Cancelled {
+		m, closed, err := s.bookingInvitation(ctx, s.q, b)
+		if closed {
+			d.Link, d.LinkHost = "", ""
+			d.Facts = append(d.Facts, "The video invitation is closed. You can still cancel this booking.")
+		} else if err == nil && o.bookable() && s.canMoveInvitation(ctx, s.q, b, m) {
+			d.Move = v.with("/p/book/"+o.page.Slug, url.Values{"r": {tok}})
+		}
 	}
 	s.render(w, http.StatusOK, "booking", d, v)
 }
@@ -491,7 +637,13 @@ func (s *Service) serveBooking(w http.ResponseWriter, r *http.Request) {
 // serveCancel is the booker's cancel button.
 func (s *Service) serveCancel(w http.ResponseWriter, r *http.Request) {
 	tok := r.PathValue("token")
-	if _, err := s.CancelByToken(r.Context(), tok); err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	if err := r.ParseForm(); err != nil || len(r.PostForm["moveRevision"]) != 1 {
+		s.message(w, r, http.StatusConflict, "Not cancelled", errorText(ErrBookingChanged))
+		return
+	}
+	revision := r.PostForm.Get("moveRevision")
+	if _, err := s.cancelByToken(r.Context(), tok, &revision); err != nil {
 		s.message(w, r, statusOf(err), "Not cancelled", errorText(err))
 		return
 	}
@@ -511,9 +663,22 @@ func (s *Service) serveICS(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	_, closed, err := s.bookingInvitation(r.Context(), s.q, b)
+	if err != nil {
+		s.message(w, r, http.StatusServiceUnavailable, "Calendar unavailable", "The invitation could not be checked. Try again.")
+		return
+	}
 	parts := s.ownerCopy(r.Context(), o, b, 0)
+	if o.rules.Callback {
+		parts.Location = o.rules.Location
+	}
 	parts.Summary = b.Title + " with " + ownerName(o.owner)
-	parts.Description, parts.Alarm = "", 0
+	parts.Description, parts.Alarm, parts.Meeting = "", 0, ""
+	if closed {
+		// Calendar also uses the join address as a fallback location.
+		parts.URL, parts.Location = "", o.rules.Location
+		parts.Description = "The video invitation is closed. Contact the organiser."
+	}
 	if o.rules.Zone == "" {
 		parts.Zone = b.Zone
 	}
@@ -575,13 +740,17 @@ func (s *Service) servePoll(w http.ResponseWriter, r *http.Request) {
 		d.Error, status = errorText(err), statusOf(err)
 		d.Name, d.Email = in.Name, in.Email
 	}
-	if r.URL.Query().Get("done") == "1" {
-		d.Done = "Saved"
-	}
 	answers := map[string]string{}
-	if vote, ok := s.myVote(ctx, row.ID, mine); ok && r.Method == http.MethodGet {
-		d.Name, d.Email = vote.Name, vote.Email
-		answers = voteAnswers(vote)
+	if r.Method == http.MethodGet {
+		if vote, ok := s.myVote(ctx, row.ID, mine); ok {
+			d.Name, d.Email = vote.Name, vote.Email
+			answers = voteAnswers(vote)
+			// A repeat submission keeps the previous redirect's query.
+			// Only confirm a saved answer on the participant's return.
+			if r.URL.Query().Get("done") == "1" {
+				d.Done = "Saved"
+			}
+		}
 	}
 	d.Closed = map[bool]string{true: "closed"}[p.Closed]
 	for _, o := range p.Options {

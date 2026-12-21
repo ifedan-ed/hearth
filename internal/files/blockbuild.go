@@ -282,11 +282,11 @@ func (b *blockBody) openRun(src blockSource, i int) error {
 	if err != nil {
 		return err
 	}
-	r, _, err := b.s.openPlace(b.ctx, src.key, backend, src.path, src.id, src.off, length, func(e *store.FsEntry) error {
+	r, _, err := b.s.openPlace(b.ctx, src.key, backend, src.path, src.id, func(e *store.FsEntry) (int64, int64, error) {
 		if !bytes.Equal(e.ContentHash, src.content) {
-			return errSourceGone
+			return 0, 0, errSourceGone
 		}
-		return nil
+		return src.off, length, nil
 	})
 	switch {
 	case errors.Is(err, errElsewhere), errors.Is(err, ErrNotFound), errors.Is(err, ErrIsDir):

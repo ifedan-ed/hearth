@@ -1,7 +1,8 @@
 // A poll's question and options, each a button with its count and its
 // share of the votes (bots/Message.tsx loads it with the first poll).
 import { Icon } from '../../../ui/icons'
-import { react, type Msg, type Reaction } from '../store'
+import { react } from '../Reactions'
+import type { Msg, Reaction } from '../store'
 import { POLL_EMOJI } from './poll'
 import { tally, votesOff } from './tally'
 

@@ -5,7 +5,6 @@
 // one ("name (redacted).pdf"; the original and its versions stay as they
 // were), reads the saved file again and shows what each check found.
 import { useEffect, useState } from 'react'
-import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { Button, ErrorText, IconButton } from '../../ui/ui'
 import { patterns, pdfApi, type Found, type Redacted } from './api'
@@ -16,7 +15,7 @@ import '../../ui/shared.css'
 
 type MatchList = { page: number; rects: Box[] }[]
 
-export default function RedactPanel({ info, setMode, drawn, setShapes, onClose }: PanelProps) {
+export default function RedactPanel({ info, openNext, setMode, drawn, setShapes, onClose }: PanelProps) {
   const [marks, setMarks] = useState<{ page: number; box: Box }[]>([])
   const [words, setWords] = useState<string[]>([])
   const [word, setWord] = useState('')
@@ -58,7 +57,7 @@ export default function RedactPanel({ info, setMode, drawn, setShapes, onClose }
         </ul>
         {done.removed.length > 0 && <p className="muted">Also removed: {done.removed.join(', ')}</p>}
         {done.warnings.map((w, i) => <p key={i} className="pdf-note">{w}</p>)}
-        <Button kind="primary" onClick={() => navigate(`/pdf/${done.file.id}`)}>Open the redacted file</Button>
+        <Button kind="primary" onClick={() => openNext(`/pdf/${done.file.id}`)}>Open the redacted file</Button>
       </div>
     )
   }

@@ -1,5 +1,6 @@
 {{- if .Values.ingress.enabled }}
-{{- $host := get (urlParse .Values.publicURL) "host" }}
+{{- /* PUBLIC_URL keeps the external port. Ingress rules and TLS use only the hostname. */}}
+{{- $host := regexReplaceAll ":[0-9]+$" (get (urlParse .Values.publicURL) "host") "" }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -23,4 +24,39 @@ spec:
               service:
                 name: {{ include "hearth.name" . }}
                 port: {name: http}
+{{- /* Ingress-nginx merges paths on the same host. Preserve access
+controls on the main Ingress and silence only the callback locations.
+The host's existing Ingress owns TLS and any certificate request. */}}
+{{- if eq .Values.ingress.className "nginx" }}
+{{- $callbacks := list }}
+{{- range $provider, $id := dict "google_meet" .Values.config.CONFERENCE_GOOGLE_CLIENT_ID "zoom" .Values.config.CONFERENCE_ZOOM_CLIENT_ID "teams" .Values.config.CONFERENCE_MICROSOFT_CLIENT_ID }}
+{{- if $id }}{{ $callbacks = append $callbacks $provider }}{{ end }}
+{{- end }}
+{{- if $callbacks }}
+{{- $annotations := omit .Values.ingress.annotations "cert-manager.io/cluster-issuer" "cert-manager.io/issuer" "kubernetes.io/tls-acme" }}
+{{- $_ := set $annotations "nginx.ingress.kubernetes.io/enable-access-log" "false" }}
+{{- $_ := set $annotations "nginx.ingress.kubernetes.io/enable-rewrite-log" "false" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "hearth.name" . }}-meeting-callbacks
+  labels: {{- include "hearth.labels" . | nindent 4 }}
+  annotations: {{- toYaml $annotations | nindent 4 }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          {{- range $provider := $callbacks }}
+          - path: /api/v1/meeting-connections/{{ $provider }}/callback
+            pathType: Exact
+            backend:
+              service:
+                name: {{ include "hearth.name" $ }}
+                port: {name: http}
+          {{- end }}
+{{- end }}
+{{- end }}
 {{- end }}

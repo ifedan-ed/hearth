@@ -150,9 +150,10 @@ function showAt(head: HTMLElement | null) {
 // guard: asked before closing by Close, Escape or the back gesture: true
 // closes at once; a promise (a question to the person) closes on yes and
 // keeps the dialog otherwise (an editor with changes asks first).
-export function Dialog({ open, title, onClose, children, wide, page, action, guard }: {
+// desktopBack also routes a computer's browser Back through the guard.
+export function Dialog({ open, title, onClose, children, wide, page, action, guard, desktopBack }: {
   open: boolean; title: string; onClose: () => void; children: ReactNode; wide?: boolean | 'full'
-  page?: 'close' | 'back'; action?: ReactNode; guard?: () => true | Promise<boolean>
+  page?: 'close' | 'back'; action?: ReactNode; guard?: () => true | Promise<boolean>; desktopBack?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -167,8 +168,7 @@ export function Dialog({ open, title, onClose, children, wide, page, action, gua
     void ok.then((yes) => { if (yes) onClose() })
     return false
   }
-  // A phone's back gesture closes it.
-  useBackCloses(open, tryClose)
+  useBackCloses(open, tryClose, desktopBack)
   useEffect(() => {
     const d = ref.current
     if (!d) return

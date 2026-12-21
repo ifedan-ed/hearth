@@ -8,18 +8,18 @@ package main
 
 import (
 	"log"
-	"net"
 	"net/http"
 	"os"
 
 	"hearth/internal/immichlive/standin"
+	"hearth/scripts/internal/e2eport"
 )
 
 func main() {
 	if len(os.Args) != 3 {
 		log.Fatal("usage: standin-immich ADDR ADDR_FILE")
 	}
-	ln, err := net.Listen("tcp", os.Args[1])
+	ln, err := e2eport.Listen(os.Args[1])
 	if err != nil {
 		log.Fatal(err)
 	}

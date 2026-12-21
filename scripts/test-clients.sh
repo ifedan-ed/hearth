@@ -36,8 +36,8 @@ docker run -d --name "$pg" -e POSTGRES_PASSWORD="$pass" -e POSTGRES_DB=hearth -p
 docker run -d --name "$kv" -p 127.0.0.1::6379 valkey/valkey:9.1.2-alpine >/dev/null
 pgport=$(docker port "$pg" 5432/tcp | head -1 | sed 's/.*://')
 kvport=$(docker port "$kv" 6379/tcp | head -1 | sed 's/.*://')
-until docker exec "$pg" pg_isready -U postgres -d hearth >/dev/null 2>&1; do sleep 0.3; done
-until docker exec "$kv" valkey-cli ping 2>/dev/null | grep -q PONG; do sleep 0.2; done
+python3 -I scripts/lib/test-ready.py "$pg" docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres -d hearth
+python3 -I scripts/lib/test-ready.py "$kv" docker exec "$kv" sh -c 'test "$(valkey-cli ping)" = PONG'
 
 go build -o "$work/hearth" ./cmd/hearth
 mkdir -p "$work/web" "$work/files"
@@ -50,7 +50,7 @@ export SIGNIN_FAILURES_PER_IP=10000
 printf '%s\n' "$pass" | "$work/hearth" user create --username dan >/dev/null
 "$work/hearth" serve > "$work/hearth.log" 2>&1 &
 hpid=$!
-until curl -fsS "http://127.0.0.1:$port/readyz" >/dev/null 2>&1; do sleep 0.3; done
+python3 -I scripts/lib/test-ready.py "pid=$hpid" curl -fsS --max-time 4 "http://127.0.0.1:$port/readyz"
 
 # An app password, as the web app makes one (sign in, then create it).
 apppw=$(python3 - "$port" "$pass" <<'PY'

@@ -164,6 +164,11 @@ func (x *Extractor) Read(ctx context.Context, name, mime string, data []byte) (D
 	)
 	switch x.kind(name, mime) {
 	case "text":
+		// A text name can hide binary data. NUL is valid UTF-8 but
+		// cannot be stored in PostgreSQL text or passed on as prose.
+		if bytes.IndexByte(data, 0) >= 0 {
+			return Doc{}, ErrUnsupported
+		}
 		out = plain(data)
 	case "html":
 		out = fromHTML(data)
@@ -258,6 +263,8 @@ func fromHTML(data []byte) string {
 // taken out, so the word is whole again for the word index and the model;
 // it is also the index's own highlight mark (index search.go, markOpen).
 func tidy(s string) string {
+	// Document decoders can return embedded zeroes between words.
+	s = strings.ReplaceAll(s, "\x00", " ")
 	s = strings.ReplaceAll(s, "\x02", "")
 	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
 	var b strings.Builder

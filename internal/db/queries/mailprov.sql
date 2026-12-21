@@ -66,8 +66,17 @@ FROM mail_provisioned;
 UPDATE mail_provisioning SET mail_in_profile = $1, updated_at = now();
 
 -- name: AddMailDevicePassword :one
+-- The server may have taken time to issue this password. Hold the
+-- connection through the insert: removal either waits and finds the
+-- password in its cleanup, or wins and leaves only a sweep record.
 INSERT INTO mail_device_passwords (app_password_id, address, remote_account, credential_id)
-VALUES ($1, $2, $3, $4) RETURNING *;
+VALUES ((SELECT a.id FROM mail_accounts m JOIN app_passwords a ON a.user_id = m.user_id
+         WHERE m.id = @account_id::bigint AND m.user_id = @user_id::bigint AND a.id = @app_password_id::bigint
+           AND m.auth = 'password' AND lower(m.username) = @address::text
+           AND NOT EXISTS (SELECT 1 FROM mail_provisioned p WHERE p.address = @address::text
+               AND (m.native OR m.owned) AND (p.user_id IS DISTINCT FROM m.user_id OR p.delete_at IS NOT NULL))
+         FOR SHARE OF m, a), @address::text, @remote_account::text, @credential_id::text)
+RETURNING *;
 
 -- name: GoneMailDevicePasswords :many
 -- Mailbox passwords whose profile's app password is gone: to revoke.
@@ -231,7 +240,10 @@ SELECT p.user_id, p.address, p.password_format AS format, u.username
 FROM mail_provisioned p JOIN users u ON u.id = p.user_id
 WHERE p.password_import = 'unsupported' AND p.delete_at IS NULL ORDER BY p.address LIMIT 500;
 
--- name: MailDevicePasswordsAt :many
--- The mailbox passwords phone profiles carry for one mailbox (lower
--- case): revoked when the mailbox leaves its person.
-SELECT * FROM mail_device_passwords WHERE lower(address) = sqlc.arg(address)::text ORDER BY id;
+-- name: DetachMailDevicePasswords :many
+-- A new owner's phone can already be set up when cleanup starts.
+-- Leave it connected. The sweep retries any failed revocations.
+UPDATE mail_device_passwords d SET app_password_id = NULL
+WHERE lower(d.address) = @address::text AND NOT EXISTS (
+    SELECT 1 FROM app_passwords a WHERE a.id = d.app_password_id AND a.user_id = @keep_user::bigint)
+RETURNING *;

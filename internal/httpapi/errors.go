@@ -103,6 +103,13 @@ func toAPI(ctx context.Context, log *slog.Logger, err error) error {
 
 // writeErr answers from a middleware, before any handler.
 func (s *Server) writeErr(ctx huma.Context, err error) {
+	if a, ok := ctx.Operation().Metadata["access"].(Access); ok && a.deniedLocation != "" && ctx.Header("Authorization") == "" {
+		ctx.SetHeader("Location", a.deniedLocation)
+		ctx.SetHeader("Cache-Control", "no-store")
+		ctx.SetHeader("Referrer-Policy", "no-referrer")
+		ctx.SetStatus(http.StatusSeeOther)
+		return
+	}
 	e := toAPI(ctx.Context(), s.log, err).(*apiError)
 	for k, v := range e.headers {
 		for _, x := range v {

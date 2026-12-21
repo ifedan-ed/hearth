@@ -167,7 +167,7 @@ func TestLaneBacklogNothingDue(t *testing.T) {
 // What an idle lane's worker asks between claims keeps its prepared plan.
 // The lanes' index holds only rows with a lane; with the lane a parameter,
 // Postgres can use it in a kept plan only when the statement itself says
-// that the lane is not the empty one. Without that the three statements
+// that the lane is not the empty one. Without that these statements
 // were planned again at every call, 1.3 to 2.7 million times each in
 // eight days on live, and the planning was up to two thirds of a call's
 // time.
@@ -186,7 +186,10 @@ func TestLanePollsKeepTheirPlan(t *testing.T) {
 		if _, err := q.LaneDue(ctx, store.LaneDueParams{MinPriority: 1, Lane: "ocr"}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := q.LaneNextDue(ctx, "ocr"); err != nil {
+		if _, err := q.LaneNextDue(ctx, store.LaneNextDueParams{Lane: "ocr", MinPriority: -1 << 30}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := q.LaneBacklogDue(ctx, store.LaneBacklogDueParams{Lane: "ocr", Below: 50}); err != nil {
 			t.Fatal(err)
 		}
 		// A lane with nothing waiting: the claim changes no row.
@@ -194,7 +197,7 @@ func TestLanePollsKeepTheirPlan(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"LaneDue", "LaneNextDue", "ClaimLaneJobs"} {
+	for _, name := range []string{"LaneDue", "LaneNextDue", "LaneBacklogDue", "ClaimLaneJobs"} {
 		var generic, custom int64
 		if err := conn.QueryRow(ctx, `SELECT generic_plans, custom_plans FROM pg_prepared_statements WHERE statement LIKE '-- name: ' || $1 || ' :%'`, name).
 			Scan(&generic, &custom); err != nil {

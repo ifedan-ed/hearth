@@ -40,3 +40,23 @@ test('a shape stays, the same element, while its page is drawn again', () => {
   expect(host.querySelector('input')).toBe(box)
   page.remove()
 })
+
+test('a field keeps its accessible name while its visible label follows the zoom', () => {
+  const page = document.body.appendChild(document.createElement('div'))
+  let width = 300
+  Object.defineProperty(page, 'clientWidth', { get: () => width })
+  const viewer = { getPageView: () => ({ div: page, viewport: { clone: () => ({ width: 600 }) } }) } as unknown as PDFViewer
+  const shapes: Shape[] = [{ key: 'city', page: 1, box: [20, 20, 200, 42], kind: 'field', label: 'City', onClick: () => {} }]
+  const draw = () => act(() => root.render(<Overlay viewer={viewer} shapes={shapes} tick={width} />))
+  draw()
+  const field = host.querySelector('button[aria-label="City"]')!
+  expect(field.textContent).toBe('')
+  width = 600
+  draw()
+  expect(field.textContent).toBe('City')
+  width = 300
+  draw()
+  expect(field.textContent).toBe('')
+  expect(host.querySelector('button[aria-label="City"]')).toBe(field)
+  page.remove()
+})

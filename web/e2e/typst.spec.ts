@@ -172,6 +172,11 @@ test('templates, editing, errors, saving and export', async ({ page, baseURL }, 
   await expect(v.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
   expect((await a.versions('/Work/Report.typ')).length).toBeGreaterThanOrEqual(1)
 
+  // A live edit has advanced the version since the original preview.
+  const [source] = await Promise.all([page.waitForEvent('download'), v.getByRole('button', { name: 'Download', exact: true }).click()])
+  expect(new URL(source.url()).searchParams.get('expectedFileId')).toMatch(/^[1-9]\d*$/)
+  expect(readFileSync((await source.path())!, 'utf8')).toContain('A new first line\n// A report')
+
   // Export: saved beside it, then downloaded.
   await v.getByRole('button', { name: 'Export' }).click()
   await page.getByRole('menuitem', { name: 'Save PDF beside it' }).click()
@@ -621,6 +626,19 @@ test('a document at its own address, straight into the editor', async ({ page, b
   await pagesDrawn(page, 1)
   await v.getByRole('button', { name: 'Close' }).click()
   await expect(page).toHaveURL(/\/files\/all\/Own$/)
+  await page.goto(`/typst/${id}`)
+  await pagesDrawn(page, 1)
+  await v.getByRole('button', { name: 'Details' }).click()
+  const details = page.getByRole('complementary', { name: 'Details' })
+  const open = details.getByRole('button', { name: 'Open', exact: true })
+  await expect(details).toContainText('own.typ')
+  await expect(v).toHaveCount(0)
+  await open.click()
+  await pagesDrawn(page, 1)
+  if (isPhone(info)) await page.goBack()
+  else await page.keyboard.press('Escape')
+  await expect(v).toHaveCount(0)
+  await expect(open).toBeFocused()
   await a.dispose()
 })
 

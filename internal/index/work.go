@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"hearth/internal/db/store"
+	"hearth/internal/extract"
 	"hearth/internal/pdfpage"
 	"hearth/internal/vectors"
 )
@@ -50,6 +52,11 @@ const (
 	reasonTooBig  = "larger than 40 MB"
 	reasonNothing = "no text"
 )
+
+// The six-hour sweep may collect an unreferenced text between storing
+// (or finding) it and the first document claiming it. Only those two
+// publication steps signal this race to indexNow.
+var errTextCollected = errors.New("index: text collected before its document was stored")
 
 // indexDoc is the job's work for one document.
 func (s *Service) indexDoc(ctx context.Context, kind, ref string, prio int) error {
@@ -118,10 +125,19 @@ func (s *Service) indexDoc(ctx context.Context, kind, ref string, prio int) erro
 		if had && old.Etag == ld.Doc.Etag && old.Hash != nil && old.State != StateFailed && !s.cutBook(ctx, ld, old.Hash) {
 			// Unchanged content: only the place may have moved.
 			hash = old.Hash
-		} else if hash, err = s.textOf(ctx, ld, prio); err != nil {
+		} else if hash, err = s.textOf(ctx, ld, prio); errors.Is(err, extract.ErrUnsupported) {
+			// A binary upload with a text extension can replace an
+			// indexed file. Remove its old searchable content. Do not
+			// cache an empty extraction against the bytes, since another
+			// file can have the correct extension.
+			return s.Forget(ctx, src.Kinds(), []string{ref})
+		} else if err != nil {
 			return err
 		}
 		t, err := s.q.IndexText(ctx, hash)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("%w: %w", errTextCollected, err)
+		}
 		if err != nil {
 			return err
 		}
@@ -142,6 +158,10 @@ func (s *Service) indexDoc(ctx context.Context, kind, ref string, prio int) erro
 		Path: d.Path, Mime: d.Mime, People: nonNilS(d.People), DocDate: d.Date, Size: d.Size, Etag: d.Etag, Hash: hash,
 		State: state, Reason: reason, TitleWords: titleWords(d.Title)})
 	if err != nil {
+		var pe *pgconn.PgError
+		if errors.As(err, &pe) && pe.Code == "23503" && pe.ConstraintName == "index_docs_hash_fkey" {
+			return fmt.Errorf("%w: %w", errTextCollected, err)
+		}
 		return err
 	}
 	if !had && ld.First != nil {
@@ -218,6 +238,9 @@ func (s *Service) textOf(ctx context.Context, ld Loaded, prio int) ([]byte, erro
 	x, err := s.Reader.Read(ctx, ld.Name, ld.Doc.Mime, data)
 	if err != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	if errors.Is(err, extract.ErrUnsupported) {
+		return nil, err
 	}
 	return sum, s.storeText(ctx, ld, sum, x, err, cut, start)
 }

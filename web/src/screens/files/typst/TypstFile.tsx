@@ -18,15 +18,17 @@
 // registers it as a lazy opener); the editor (CodeMirror) only when Edit
 // is pressed; the compiler's WebAssembly in the worker, cached by the
 // browser after its first use.
+import { focusViewerClose } from '../viewerFocus'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { inApp } from '../../../lib/inApp'
 import { useMedia } from '../../../lib/media'
+import { useBackCloses } from '../../../lib/viewport'
 import type { OpenWithProps } from '../../../shell/modules'
 import { IconButton, Loading } from '../../../ui/ui'
 import { ExportPDF } from '../ExportPDF'
-import { can, download, filesApi, P, urls } from '../fapi'
+import { can, filesApi, P, urls } from '../fapi'
 import { parent } from '../paths'
-import { TextFileAlert, useTextFile } from '../textfile'
+import { downloadText, TextReadAlert, useTextKeys, useTextRead } from '../textRead'
 import type { FileSource } from './access'
 import type { EditorHandle } from './Editor'
 import { Preview, type Mark } from './Preview'
@@ -49,12 +51,13 @@ const WIDE = '(min-width: 900px)'
 
 // edit: start in the editor once the text has loaded (where the person
 // may change it).
-export function TypstFile({ item, items, onOpen, onClose, onDetails, edit }: OpenWithProps & { edit?: boolean }) {
-  const f = useTextFile({ item, items, onOpen, onClose, mime: 'text/plain' })
-  const { file, editing } = f
+export function TypstFile({ item, onClose, onDetails, edit }: OpenWithProps & { edit?: boolean }) {
+  const { file, editing, setEditing, error, reload } = useTextRead(item)
+  useTextKeys(onClose, editing)
+  useBackCloses(!inApp, onClose)
   const [tab, setTab] = useState<'write' | 'preview'>('write')
   const wide = useMedia(WIDE)
-  const editable = can(item, P.update) && !f.unreadable && !item.crypt
+  const editable = can(item, P.update) && !file?.unreadable && !item.crypt
   // The person's own fonts in the folder and its "fonts" folder (the
   // server uses the same: typst.FontLister); the preview starts once
   // they are known.
@@ -73,7 +76,10 @@ export function TypstFile({ item, items, onOpen, onClose, onDetails, edit }: Ope
   const editor = useRef<EditorHandle | null>(null)
   const [citeOpen, setCiteOpen] = useState(false)
   // The newest text while editing (the preview shows it after View).
-  const latest = useRef('')
+  const latest = useRef<string | null>(null)
+  // Live editing saves by id outside the viewer. Its last saved version
+  // can be newer than the one the viewer opened.
+  const downloadSource = () => { if (file) downloadText(item, latest.current === null ? file.etag : undefined) }
   // The caret's line shown on its page; a click in the pages finds its
   // source (textmap.ts, loaded with the editor).
   const [mark, setMark] = useState<Mark | null>(null)
@@ -103,15 +109,16 @@ export function TypstFile({ item, items, onOpen, onClose, onDetails, edit }: Ope
   }, [file, fonts, previewer])
 
   const startEditing = () => {
+    if (!file || !editable) return
     setTab('write')
-    f.startEditing()
+    setEditing(true)
     // Bibliographies kept from References are brought up to date for
     // the person who edits (Cite.tsx).
     void citing().then((m) => m.refreshBibliographies(item.id, previewer, () => editor.current?.text() ?? file?.text ?? ''))
   }
   const stopEditing = () => {
-    f.setEditing(false)
-    if (latest.current) previewer.update(latest.current)
+    setEditing(false)
+    if (latest.current !== null) previewer.update(latest.current)
   }
   const onText = useMemo(() => (t: string) => {
     latest.current = t
@@ -140,7 +147,7 @@ export function TypstFile({ item, items, onOpen, onClose, onDetails, edit }: Ope
   return (
     <div className="viewer md-viewer ty-viewer" role="dialog" aria-modal="true" aria-label={item.name}>
       <div className={inApp ? 'viewer-bar ty-app-bar' : 'viewer-bar'}>
-        {!inApp && <IconButton icon="x" label="Close" onClick={() => void f.leave(onClose)} />}
+        {!inApp && <IconButton icon="x" label="Close" ref={focusViewerClose} onClick={onClose} />}
         {!inApp && <span className="vname">{item.name}</span>}
         {editing ? (
           <>
@@ -150,9 +157,9 @@ export function TypstFile({ item, items, onOpen, onClose, onDetails, edit }: Ope
         ) : (
           editable && file && <IconButton icon="pencil" label="Edit" onClick={startEditing} />
         )}
-        <ExportPDF item={item} dirty={f.dirty} more />
+        <ExportPDF item={item} dirty={false} more />
         {!inApp && <IconButton icon="info" label="Details" onClick={() => onDetails(item)} />}
-        {!inApp && <IconButton icon="download" label="Download" onClick={() => download(urls.content(item.path, true))} />}
+        {!inApp && <IconButton icon="download" label="Download" disabled={!file} onClick={downloadSource} />}
       </div>
       {citeOpen && (
         <Suspense fallback={null}>
@@ -160,8 +167,8 @@ export function TypstFile({ item, items, onOpen, onClose, onDetails, edit }: Ope
         </Suspense>
       )}
       <div className="viewer-stage md-stage editing">
-        <TextFileAlert f={f} />
-        {!file ? (f.error === null && <Loading />) : (
+        <TextReadAlert error={error} reload={reload} />
+        {!file ? (error === null && <Loading />) : (
           <div className={`ty-layout${editing && wide ? ' wide' : ''}`}>
             {editing && !wide && (
               <div className="segmented ty-tabs" role="tablist" aria-label="Editor">

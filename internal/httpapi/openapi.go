@@ -15,14 +15,16 @@ import (
 
 // The security schemes' names in the document.
 const (
-	schemeSession     = "session"
-	schemeAppSession  = "appSession"
-	schemeAppPassword = "appPassword"
-	schemeSyncToken   = "syncToken"
-	schemeWOPI        = "wopiToken"
-	schemeEngine      = "engineKey"
-	schemeSCIM        = "scimToken"
-	schemeConsoleGate = "mailConsoleGate"
+	schemeSession       = "session"
+	schemeAppSession    = "appSession"
+	schemeAppPassword   = "appPassword"
+	schemeSyncToken     = "syncToken"
+	schemeWOPI          = "wopiToken"
+	schemeEngine        = "engineKey"
+	schemeSCIM          = "scimToken"
+	schemeConsoleGate   = "mailConsoleGate"
+	schemePlugNmeetAuth = "plugnmeetAuthorization"
+	schemePlugNmeetHash = "plugnmeetHashToken"
 )
 
 // securitySchemes describes every way a request proves who sends it.
@@ -51,6 +53,10 @@ func securitySchemes(cookie string) map[string]*huma.SecurityScheme {
 			Description: "The office engine's key (OFFICE_ENGINE_KEY), for the engine's server only."},
 		schemeSCIM: {Type: "http", Scheme: "bearer",
 			Description: "A directory's SCIM token (Administration > Sign-in > Provisioning)."},
+		schemePlugNmeetAuth: {Type: "apiKey", In: "header", Name: "Authorization",
+			Description: "The raw plugNmeet JWT signing the bytes of this webhook request."},
+		schemePlugNmeetHash: {Type: "apiKey", In: "header", Name: "Hash-Token",
+			Description: "The same plugNmeet JWT when the proxy keeps only this header. Both must match if present."},
 		schemeConsoleGate: {Type: "apiKey", In: "cookie", Name: "hearth-console",
 			Description: "The mail console's gate cookie (__Host-hearth-console on https), asked by the reverse proxy's " +
 				"forward_auth only."},
@@ -82,6 +88,8 @@ func securityFor(a Access) []map[string][]string {
 		return either(schemeWOPI)
 	case levelEngine:
 		return either(schemeEngine)
+	case levelPlugNmeet:
+		return either(schemePlugNmeetAuth, schemePlugNmeetHash)
 	case levelMailConsoleGate:
 		return either(schemeConsoleGate)
 	case levelSync:
@@ -93,6 +101,9 @@ func securityFor(a Access) []map[string][]string {
 	// levelUser and levelAdmin: resolve and accessMiddleware.
 	if a.app {
 		return either(schemeAppSession)
+	}
+	if a.cookieOnly {
+		return either(schemeSession)
 	}
 	names := []string{schemeSession, schemeAppSession}
 	if !a.browser {

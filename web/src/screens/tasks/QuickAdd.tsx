@@ -23,11 +23,21 @@ export function QuickAdd({ list, placeholder, listName, onAdd, inputRef }: {
   // listName names a list by its id (for the chip when #list moves the task).
   listName: (id: number) => string
   // onAdd makes the task; the reading is the latest for this text, if any.
-  onAdd: (text: string, read: QuickRead | null) => void
+  onAdd: (text: string, read: QuickRead | null) => Promise<boolean>
   inputRef?: React.RefObject<HTMLTextAreaElement | null>
 }) {
   const [text, setText] = useState('')
-  const [read, setRead] = useState<{ text: string; r: QuickRead } | null>(null)
+  const [read, setRead] = useState<{ list: number; text: string; r: QuickRead } | null>(null)
+  // Enter leaves the line free for another task while the write is in
+  // flight. Recover failed lines in their own list when the line is free,
+  // never over a newer draft. Retrying always takes an explicit Add.
+  const [failed, setFailed] = useState<{ list: number; text: string }[]>([])
+  const retry = !text && failed.find((draft) => draft.list === list)
+  useEffect(() => {
+    if (!retry) return
+    setText(retry.text)
+    setFailed((drafts) => drafts.filter((draft) => draft !== retry))
+  }, [retry])
 
   // Read the line when typing pauses; a newer line cancels the older ask.
   useEffect(() => {
@@ -37,7 +47,7 @@ export function QuickAdd({ list, placeholder, listName, onAdd, inputRef }: {
     }
     const ctl = new AbortController()
     const t = setTimeout(() => {
-      tapi.parse(list, text, ctl.signal).then((r) => setRead({ text, r }), () => {})
+      tapi.parse(list, text, ctl.signal).then((r) => setRead({ list, text, r }), () => {})
     }, pause)
     return () => {
       clearTimeout(t)
@@ -45,19 +55,19 @@ export function QuickAdd({ list, placeholder, listName, onAdd, inputRef }: {
     }
   }, [text, list])
 
-  const current = read && read.text === text ? read.r : null
-  const submit = (e: FormEvent) => {
+  const current = read?.list === list && read.text === text ? read.r : null
+  const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!text.trim()) return
-    onAdd(text, current)
     setText('')
     setRead(null)
+    if (!await onAdd(text, current)) setFailed((drafts) => [...drafts, { list, text }])
   }
 
   // The line with its parts marked; a stale reading's marks are kept
   // only where they still fit the text.
   const marks: ReactNode[] = []
-  const spans = read?.r.spans ?? []
+  const spans = read?.list === list ? read.r.spans ?? [] : []
   let at = 0
   for (const s of spans) {
     if (s.end > text.length || s.start < at) continue

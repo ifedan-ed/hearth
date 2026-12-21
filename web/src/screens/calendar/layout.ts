@@ -1,6 +1,28 @@
 // Where events go on screen: side by side when they overlap in a day's
 // time grid, and in lanes across a week's days (the all-day row and the
 // month view). Pure arithmetic, tested on its own.
+import type { Occ } from './capi'
+import { addDays, instantOf, parseWall, wallAt } from './tz'
+
+// Dragging moves a label on the displayed clock, even across a day
+// with 23 or 25 hours. Preview and drop must agree on both endpoints.
+export type Move = { days: number; minutes: number; resize: boolean }
+export function movedOccurrence(o: Occ, m: Move, tz: string): Occ {
+  const shift = (at: number) => {
+    const w = wallAt(at, tz)
+    const local = new Date(Date.UTC(w.y, w.m - 1, w.d + m.days, w.h, w.mi + m.minutes, w.s))
+    return instantOf(parseWall(local.toISOString()), tz)
+  }
+  const start = m.resize ? Date.parse(o.start) : shift(Date.parse(o.start))
+  const end = shift(Date.parse(o.end))
+  const next = { ...o, start: new Date(start).toISOString(), end: new Date(end <= start ? start + 900_000 : end).toISOString() }
+  if (o.allDay && o.day && o.endDay) {
+    next.day = m.resize ? o.day : addDays(o.day, m.days)
+    next.endDay = addDays(o.endDay, m.days)
+    if (next.endDay <= next.day) next.endDay = addDays(next.day, 1)
+  }
+  return next
+}
 
 // Timed is an event in one day's grid, in minutes from midnight.
 export type Timed<T> = { item: T; start: number; end: number }

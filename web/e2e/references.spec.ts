@@ -18,7 +18,7 @@ const row = (page: Page, title: string | RegExp) => list(page).getByRole('row').
 async function addIDs(page: Page, text: string, added: string) {
   await (await nav(page, 'References')).getByRole('button', { name: 'Add reference' }).click()
   const d = page.getByRole('dialog', { name: 'Add references' })
-  await d.getByLabel('PMIDs, PMCIDs or DOIs').fill(text)
+  await d.getByLabel('DOI, PMID, PMCID, arXiv or ISBN').fill(text)
   await d.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(d.getByText(added)).toBeVisible({ timeout: 20_000 })
   return d
@@ -147,6 +147,77 @@ test('a library from empty: identifiers, a file, search, the record, collections
   expect(policy).toEqual([])
 })
 
+test('PubMed offers Add for the selected destination and shows the pending paper', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'paper')
+  await makeUser(baseURL!, who)
+  const a = await api(baseURL!, who, password)
+  const team = (await a.call('POST', '/teams', { name: 'Group ' + who }) as { team: { id: number } }).team
+  const libs = (await a.call('GET', '/references/libraries') as { libraries: { id: number; team?: number }[] }).libraries
+  const mine = libs.find(l => !l.team)!.id
+  const group = libs.find(l => l.team === team.id)!.id
+  const folder = (await a.call('POST', `/references/libraries/${group}/collections`, { name: 'Reading list' }) as { id: number }).id
+  await a.call('POST', `/references/libraries/${mine}/identifiers`, { text: '23193287' })
+  await a.dispose()
+  await signIn(page, who, password)
+  await signedIn(page)
+  await page.route('**/pubmed/abstracts?*', r => r.fulfill({ status: 503, json: { code: 'unavailable' } }), { times: 1 })
+  await page.goto('/references/pubmed')
+  const search = page.getByRole('search', { name: 'PubMed' })
+  await search.getByLabel('Search PubMed').fill('GenBank[ti] AND Nucleic Acids Res[ta] AND 2013[dp]')
+  const find = search.getByRole('button', { name: 'Search', exact: true })
+  await find.click()
+  const item = page.locator('.ref-pm-item').filter({ hasText: 'PMID 23193287' })
+  const dest = page.getByLabel('Add to library')
+  await dest.selectOption(String(mine))
+  await expect(item.getByText('In library')).toBeVisible()
+  await expect(page.getByText('Did you mean')).toHaveCount(0)
+  await item.getByRole('button', { name: 'Abstract' }).click()
+  await item.getByRole('button', { name: 'Try again' }).click()
+  await expect(item.locator('.ref-pm-abstract')).toContainText('GenBank')
+  await item.getByRole('button', { name: 'Abstract' }).click()
+  await dest.selectOption(String(group))
+  const add = item.getByRole('button', { name: 'Add', exact: true })
+  await expect(add).toBeVisible()
+  await page.route(`**/libraries/${group}/pubmed`, r => r.fulfill({ json: { papers: [] } }), { times: 1 })
+  await add.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Could not add PMID 23193287' })).toBeVisible()
+  await dest.selectOption(String(mine))
+  await expect(page.getByText(/Could not add PMID/)).toHaveCount(0)
+  await dest.selectOption(String(group))
+  let unblock!: () => void
+  const delay = new Promise<void>(resolve => { unblock = resolve })
+  let sent = 0
+  await page.route(`**/libraries/${group}/pubmed`, async route => {
+    sent++
+    await delay
+    await route.continue()
+  })
+  try {
+    await add.click()
+    await expect.poll(() => sent).toBe(1)
+    await expect(item.getByRole('button', { name: /Adding/ })).toHaveAttribute('aria-busy', 'true')
+    await expect(dest).toBeDisabled()
+    await shot(page, info, 'refs-pubmed-busy')
+  } finally {
+    unblock()
+  }
+  await expect(item.getByText('In library')).toBeVisible()
+  const collection = page.getByLabel('Add to collection')
+  if (isPhone(info)) {
+    const first = await dest.boundingBox()
+    const second = await collection.boundingBox()
+    expect(second!.width).toBeGreaterThanOrEqual(180)
+    expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height)
+    expect(second!.height).toBeGreaterThanOrEqual(44)
+  }
+  await collection.selectOption(String(folder))
+  await add.click()
+  await expect(item.getByText('In collection')).toBeVisible()
+  expect(sent).toBe(2)
+  await page.goto(`/references/${group}/c/${folder}`)
+  await expect(page.getByRole('grid', { name: 'References' }).getByRole('row').filter({ hasText: 'GenBank' })).toHaveCount(1)
+})
+
 test('PubMed search, add to the library, duplicates, a team library', async ({ page, baseURL }, info) => {
   const user = unique(info, 'refpm')
   const mate = unique(info, 'refmate')
@@ -160,6 +231,7 @@ test('PubMed search, add to the library, duplicates, a team library', async ({ p
   await openApp(page, 'References')
   await (await nav(page, 'References')).getByRole('link', { name: 'Search PubMed' }).click()
   await page.getByLabel('Search PubMed').fill('GenBank[ti] AND Nucleic Acids Res[ta] AND 2013[dp]')
+  if (isPhone(info)) await page.getByRole('button', { name: 'Filters', exact: true }).click()
   await page.getByLabel('Free full text').check()
   const started = Date.now()
   await page.getByRole('search', { name: 'PubMed' }).getByRole('button', { name: 'Search', exact: true }).click()
@@ -239,6 +311,8 @@ test('a library of 10,000 references', async ({ page, baseURL }, info) => {
   const imp = await r.post(`/api/v1/references/libraries/${lib}/import?name=big.ris`, { data: Buffer.from(ris), headers: { 'X-CSRF-Token': csrf, Origin: baseURL!, 'Content-Type': 'application/octet-stream' } })
   expect(imp.status(), await imp.text()).toBe(200)
   info.annotations.push({ type: 'import 10000 ms', description: String(Date.now() - t0) })
+  const { added, duplicates, problems } = await imp.json()
+  expect({ added, duplicates, problems }).toEqual({ added: 10000, duplicates: 0, problems: [] })
   await r.dispose()
   await a.dispose()
 

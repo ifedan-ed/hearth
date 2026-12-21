@@ -42,12 +42,20 @@ func (s *Service) placeNow(ctx context.Context, key string, e store.FsEntry) err
 	if err != nil {
 		return err
 	}
+	return s.saveHeader(ctx, key, e, info)
+}
+
+func (s *Service) saveHeader(ctx context.Context, key string, e store.FsEntry, info meta.Info) error {
 	p := decide(info, e)
 	q := store.New(s.pool)
-	if err := q.SavePhotoHeader(ctx, store.SavePhotoHeaderParams{FileID: e.ID, Kind: p.kind, Mime: e.Mime, TakenAt: p.takenAt,
+	n, err := q.SavePhotoHeader(ctx, store.SavePhotoHeaderParams{FileID: e.ID, Etag: e.Etag, Kind: p.kind, Mime: e.Mime, TakenAt: p.takenAt,
 		TakenLocal: p.takenLocal, TzOffset: p.offset, DateSource: p.source, Width: int32(info.Width), Height: int32(info.Height),
-		Orientation: int16(max(1, info.Orientation)), DurationMs: int32(info.Duration.Milliseconds())}); err != nil {
+		Orientation: int16(max(1, info.Orientation)), DurationMs: int32(info.Duration.Milliseconds())})
+	if err != nil {
 		return err
+	}
+	if n == 0 {
+		return errPhotoChanged
 	}
 	// A file written again keeps its items: they take the new date.
 	if err := q.SyncPhotoItems(ctx, e.ID); err != nil {
@@ -59,11 +67,7 @@ func (s *Service) placeNow(ctx context.Context, key string, e store.FsEntry) err
 // readHeader reads what a file's headers say. A format the reader does
 // not know gives nothing (the file's time stands), not an error.
 func (s *Service) readHeader(ctx context.Context, e store.FsEntry) (meta.Info, error) {
-	src, _, err := s.files.OpenEntry(ctx, e.ID)
-	if err != nil {
-		return meta.Info{}, err
-	}
-	r, err := src.Open(ctx)
+	r, err := s.files.OpenMetadata(ctx, e)
 	if err != nil {
 		return meta.Info{}, err
 	}

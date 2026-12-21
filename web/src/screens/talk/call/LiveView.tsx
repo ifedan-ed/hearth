@@ -17,6 +17,10 @@ const Devices = lazy(() => import('./Devices'))
 // once the call is on.
 const Extras = lazy(() => import('./Extras'))
 
+// Whiteboard is in every call. Keep its place while connecting and
+// loading Extras so Leave cannot wrap to another row during a press.
+const waitingBoard = <Ctl big icon="sketch" label="Whiteboard" disabled />
+
 // screenShare: this browser can share a screen (computers; phones cannot).
 const screenShare = () => typeof navigator.mediaDevices?.getDisplayMedia === 'function' && !handheld()
 
@@ -69,7 +73,7 @@ export default function LiveView({ full, tools, aside }: { full: boolean; tools?
         {screenShare() && <Ctl big icon="screenShare" label={l.screen ? 'Stop sharing' : 'Share screen'} active={l.screen} onClick={live.toggleScreen} disabled={off} />}
         <Ctl big icon="hand" label={l.hand ? 'Lower hand' : 'Raise hand'} active={l.hand} onClick={live.toggleHand} disabled={off} />
         {tools}
-        {l.phase === 'in' && <Suspense fallback={null}><Extras /></Suspense>}
+        {off ? waitingBoard : <Suspense fallback={waitingBoard}><Extras /></Suspense>}
         <Ctl big icon="devices" label="Devices" onClick={() => setDevicesOpen(true)} />
         <Ctl big icon="hangUp" label="Leave" danger onClick={live.hangUp} />
       </footer>
@@ -83,8 +87,8 @@ export default function LiveView({ full, tools, aside }: { full: boolean; tools?
 // Ctl is one round control. Its action may be async (live.ts's): the
 // press does not wait on it.
 export function Ctl({ icon, label, onClick, on, active, danger, big, disabled }: {
-  icon: IconName; label: string; onClick: () => unknown; on?: boolean; active?: boolean; danger?: boolean; big?: boolean; disabled?: boolean
-}) {
+  icon: IconName; label: string; on?: boolean; active?: boolean; danger?: boolean; big?: boolean
+} & ({ onClick: () => unknown; disabled?: boolean } | { disabled: true; onClick?: never })) {
   return (
     <button type="button" className={`call-ctl${big ? ' big' : ''}${on ? ' off' : ''}${active ? ' active' : ''}${danger ? ' danger' : ''}`}
       aria-label={label} title={label} aria-pressed={active ?? on} onClick={onClick} disabled={disabled}>

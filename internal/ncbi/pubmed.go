@@ -34,12 +34,16 @@ func (c *Client) Records(ctx context.Context, pmids []string) ([]Record, error) 
 	for start := 0; start < len(pmids); start += 200 {
 		chunk := pmids[start:min(start+200, len(pmids))]
 		v := url.Values{"db": {"pubmed"}, "id": {strings.Join(chunk, ",")}, "retmode": {"xml"}}
-		body, err := c.get(ctx, c.eutils("PubMed", "efetch", v, recordFor))
-		if err != nil {
-			return nil, err
+		// Read the XML once, before a broken HTTP 200 response could
+		// keep all retries for this selection failing for a week.
+		var recs []Record
+		k := c.eutils("PubMed", "efetch", v, recordFor)
+		k.decode = func(body []byte) error {
+			var err error
+			recs, err = parsePubMedXML(body, true)
+			return err
 		}
-		recs, err := ParsePubMedXML(body)
-		if err != nil {
+		if _, err := c.get(ctx, k); err != nil {
 			return nil, err
 		}
 		byID := map[string]Record{}
@@ -111,6 +115,8 @@ func (a *pmAbstract) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error 
 }
 
 type pmArticleSet struct {
+	XMLName  xml.Name
+	Errors   []struct{}  `xml:"ERROR"`
 	Articles []pmArticle `xml:"PubmedArticle"`
 	Books    []pmBook    `xml:"PubmedBookArticle"`
 }
@@ -202,11 +208,15 @@ type pmBook struct {
 // articles and book chapters alike. It is exported for the library's
 // import of PubMed XML files saved from PubMed's own site.
 func ParsePubMedXML(body []byte) ([]Record, error) {
+	return parsePubMedXML(body, false)
+}
+
+func parsePubMedXML(body []byte, efetch bool) ([]Record, error) {
 	var set pmArticleSet
 	d := xml.NewDecoder(bytes.NewReader(body))
 	d.Strict = false
 	d.Entity = xml.HTMLEntity
-	if err := d.Decode(&set); err != nil {
+	if err := d.Decode(&set); err != nil || efetch && (set.XMLName.Local != "PubmedArticleSet" || len(set.Errors) > 0) {
 		return nil, &Error{Service: "PubMed", Message: "the records could not be read"}
 	}
 	out := make([]Record, 0, len(set.Articles)+len(set.Books))

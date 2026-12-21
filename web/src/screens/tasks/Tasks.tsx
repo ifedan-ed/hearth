@@ -17,7 +17,7 @@ import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { CollectionDialog, Dot, ShareDialog, type Collection } from '../pim/collections'
 import { TaskPanel } from './TaskPanel'
 import { QuickAdd, repeatText } from './QuickAdd'
-import { dayKey, dayTitle, dueLabel, groupRows, isDone, keyOf, ordersFor, overdue, priorityLevel, sectionsOf, tapi, todayKey, tree, type Node, type QuickRead, type Sort, type Task, type TaskEdit, type TaskSettings } from './tapi'
+import { dayKey, dayTitle, dueLabel, groupRows, isDone, keyOf, ordersFor, overdue, priorityLevel, sectionsOf, subtasksOf, tapi, todayKey, tree, type Node, type QuickRead, type Sort, type Task, type TaskEdit, type TaskSettings } from './tapi'
 import '../pim/pim.css'
 import { AppFrame, AppNavigation, InSidebar, NavCaption, NavItem, NavToggle } from '../../ui/layout'
 import './tasks.css'
@@ -56,6 +56,10 @@ function todayEnd() {
   return new Date(n.getFullYear(), n.getMonth(), n.getDate(), 23, 59, 59)
 }
 
+// The task can be redrawn by a live update while its details are open.
+// Find its current title by the same identity used for the description.
+const taskMetaID = (key: string) => `task-meta-${encodeURIComponent(key)}`
+
 export default function Tasks({ path }: { path: string }) {
   const sel = match('/tasks/t/:list/:uri', path)
   const selKey = sel ? `${sel.list}/${sel.uri}` : ''
@@ -77,6 +81,32 @@ export default function Tasks({ path }: { path: string }) {
   const [drag, setDrag] = useState<string>('')
   const [dropAt, setDropAt] = useState<string>('')
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  // The keyboard can open a task between any two rows. On Close or Back,
+  // continue at its title if it is still in the list.
+  const openedFrom = useRef('')
+  // Quick Add shows the row before the server assigns its real address.
+  // Keep the title under the pointer across that change, and honour a
+  // press while saving only if the person is still in the same view.
+  const creating = useRef(new WeakMap<Task, Promise<Task>>())
+  const rowKeys = useRef(new WeakMap<Task, string>())
+  const [opening, setOpening] = useState<Task | null>(null)
+  useEffect(() => { setOpening(null) }, [view, path])
+  useEffect(() => {
+    if (!opening) return
+    const saved = creating.current.get(opening)
+    if (!saved) return
+    let current = true
+    void saved.then((task) => {
+      if (current) navigate(`/tasks/t/${task.list}/${encodeURIComponent(task.uri)}`)
+    }, () => { /* add keeps the draft and reports the error */ })
+    return () => { current = false }
+  }, [opening])
+  useEffect(() => {
+    if (!selKey && openedFrom.current) {
+      document.getElementById(taskMetaID(openedFrom.current))?.closest('button')?.focus({ preventScroll: true })
+      openedFrom.current = ''
+    }
+  }, [selKey])
 
   // /tasks/new (an address of its own): the quick-add box, ready, as
   // soon as the lists are in and it is drawn.
@@ -100,16 +130,52 @@ export default function Tasks({ path }: { path: string }) {
     document.title = 'Tasks - Hearth Suite'
   }, [])
 
+  // Only keep state for outstanding requests. A failed operation must
+  // never put back an old snapshot of the whole list.
+  const saving = useRef(new Map<string, { saved: Task; shown: Task; tail: Promise<void> }>())
+  const removing = useRef(new Map<string, Task | null>())
+  // A live refresh started before Create can finish after the new list
+  // opens. Its older list of calendars would send the view to All tasks.
+  // The set also records quick adds acknowledged while this read was in
+  // flight. The server may have taken its snapshot before those writes.
+  const latestLoad = useRef<Set<string> | null>(null)
   const load = useCallback(async () => {
+    const added = new Set<string>()
+    latestLoad.current = added
     try {
       const [l, t, st] = await Promise.all([tapi.lists(), tapi.all(), tapi.settings()])
+      if (added !== latestLoad.current) return
       setLists(l)
       setSettings(st)
-      setTasks(t)
-      etags.current.clear()
+      // An unrelated live event can reload the list during a save.
+      // Keep local edits over their original version only. Keep deleted
+      // rows hidden, remembering their latest state if deletion fails.
+      let shown = t
+      if (saving.current.size || removing.current.size) {
+        for (const k of removing.current.keys()) removing.current.set(k, null)
+        shown = []
+        for (const x of t) {
+          const k = keyOf(x)
+          if (removing.current.has(k)) removing.current.set(k, x)
+          else {
+            const save = saving.current.get(k)
+            shown.push(save && save.saved.etag === x.etag ? save.shown : x)
+          }
+        }
+      }
+      // Keep the original pending objects: their promises, keyboard focus
+      // and queued opens belong to those rows. Prefer a server version of
+      // a newly saved task whenever this read already contains it.
+      if (added.size) for (const x of shown) added.delete(keyOf(x))
+      setTasks((xs) => {
+        const keep = xs?.filter((x) => !x.uid || (added.size > 0 && added.has(keyOf(x))))
+        return keep?.length ? [...shown, ...keep] : shown
+      })
       setError(null)
     } catch (e) {
-      setError(e)
+      if (added === latestLoad.current) setError(e)
+    } finally {
+      if (added === latestLoad.current) latestLoad.current = null
     }
   }, [])
   useEffect(() => {
@@ -163,46 +229,63 @@ export default function Tasks({ path }: { path: string }) {
   const listOf = (id: number) => lists.find((l) => l.id === id)
 
   // Local changes, applied before the server answers.
-  const put = (ts: Task[]) => setTasks((xs) => {
-    const m = new Map(ts.map((t) => [keyOf(t), t]))
-    const out = (xs ?? []).map((x) => m.get(keyOf(x)) ?? x)
-    for (const t of ts) if (!out.some((x) => keyOf(x) === keyOf(t))) out.push(t)
-    return out
-  })
+  const put = (ts: Task[]) => {
+    const visible = removing.current.size ? ts.filter((t) => {
+      const k = keyOf(t)
+      if (!removing.current.has(k)) return true
+      removing.current.set(k, t)
+      return false
+    }) : ts
+    if (!visible.length) return
+    setTasks((xs) => {
+      const m = new Map(visible.map((t) => [keyOf(t), t]))
+      const out = (xs ?? []).map((x) => {
+        const k = keyOf(x)
+        const updated = m.get(k)
+        if (updated) m.delete(k)
+        return updated ?? x
+      })
+      for (const t of m.values()) out.push(t)
+      return out
+    })
+  }
+  // Undo only the optimistic rows still on screen. A newer edit or a
+  // refresh that brought in a different version takes precedence.
+  const undo = (rows: Map<Task, Task>) => {
+    for (const [shown, saved] of rows) {
+      const k = keyOf(shown)
+      if (removing.current.get(k) === shown) removing.current.set(k, saved)
+    }
+    setTasks((xs) => xs?.map((x) => rows.get(x) ?? x) ?? null)
+  }
   // Saves of one task go one after another, each with the version the
   // last one returned, so quick edits in a row never trip over their own
   // etag. While more are queued the screen keeps the optimistic values.
-  const tasksRef = useRef(tasks)
-  tasksRef.current = tasks
-  const etags = useRef(new Map<string, string>())
-  const chains = useRef(new Map<string, Promise<void>>())
-  const pending = useRef(new Map<string, number>())
-  const serial = (t: Task, run: (cur: Task) => Promise<Task[]>, rollback: Task[] | null): Promise<Task[] | null> => {
+  const serial = (t: Task, patch: Partial<Task>, run: (cur: Task) => Promise<Task[]>): Promise<Task[] | null> => {
     const k = keyOf(t)
-    pending.current.set(k, (pending.current.get(k) ?? 0) + 1)
-    const p = (chains.current.get(k) ?? Promise.resolve()).then(async () => {
-      const etag = etags.current.get(k) ?? tasksRef.current?.find((x) => keyOf(x) === k)?.etag ?? t.etag
-      const out = await run({ ...t, etag })
-      for (const n of out) etags.current.set(keyOf(n), n.etag)
-      return out
-    })
-    chains.current.set(k, p.then(() => {}, () => {}))
-    const done = () => {
-      const n = (pending.current.get(k) ?? 1) - 1
-      pending.current.set(k, n)
-      return n
-    }
-    return p.then((out) => {
-      put(done() === 0 ? out : out.filter((n) => keyOf(n) !== k))
+    if (removing.current.has(k)) return Promise.resolve(null)
+    const save = saving.current.get(k) ?? { saved: t, shown: t, tail: Promise.resolve() }
+    const shown = { ...save.shown, ...patch }
+    save.shown = shown
+    saving.current.set(k, save)
+    put([shown])
+    const result = save.tail.then(() => run(save.saved)).then((out) => {
+      save.saved = out.find((n) => keyOf(n) === k) ?? save.saved
+      if (save.shown === shown) saving.current.delete(k)
+      put(save.shown === shown ? out : out.filter((n) => keyOf(n) !== k))
       return out
     }, (e) => {
-      done()
-      fail(e, rollback)
+      if (save.shown === shown) {
+        saving.current.delete(k)
+        undo(new Map([[shown, save.saved]]))
+      }
+      fail(e)
       return null
     })
+    save.tail = result.then(() => {})
+    return result
   }
-  const fail = (e: unknown, before: Task[] | null) => {
-    setTasks(before)
+  const fail = (e: unknown) => {
     toast(e instanceof ApiError ? (e.status === 412 ? 'It changed elsewhere; shown as it is now' : e.message) : 'Could not save that')
     if (e instanceof ApiError && e.status === 412) void load()
   }
@@ -210,7 +293,7 @@ export default function Tasks({ path }: { path: string }) {
   // Quick add: the line goes to the server, which reads it as it was
   // highlighted; the row shows at once with what the reading said.
   const add = async (text: string, read: QuickRead | null, section = '') => {
-    if (!target) return
+    if (!target) return false
     const edit: TaskEdit = {}
     if (view.kind === 'today') edit.due = todayKey()
     if (view.kind === 'important') edit.priority = 1
@@ -223,36 +306,48 @@ export default function Tasks({ path }: { path: string }) {
     const temp: Task = { list: into, uri: 'new-' + Date.now(), etag: '', uid: '', summary: read?.title || text, status: 'NEEDS-ACTION',
       priority: read?.priority ?? edit.priority ?? 0, percent: 0, categories: read?.labels ?? [], due: read?.due ?? edit.due, order: edit.order,
       section: read?.section || section || undefined, rrule: read?.rrule }
-    const before = tasks
+    setOpening(null)
     setTasks((xs) => [...(xs ?? []), temp])
     try {
-      const t = await tapi.quick(target.id, text, edit)
-      setTasks((xs) => (xs ?? []).map((x) => (x === temp ? t : x)))
+      const created = tapi.quick(target.id, text, edit)
+      creating.current.set(temp, created)
+      const t = await created
+      latestLoad.current?.add(keyOf(t))
+      if (openedFrom.current === keyOf(temp)) openedFrom.current = keyOf(t)
+      rowKeys.current.set(t, keyOf(temp))
+      setTasks((xs) => {
+        // A refresh can see the new task before the POST replies. It may
+        // even contain a later edit. Remove only this request's placeholder.
+        if (xs?.some((x) => x.list === t.list && x.uri === t.uri)) return xs.filter((x) => x !== temp)
+        return xs?.map((x) => x === temp ? t : x) ?? [t]
+      })
       if (t.section && !listOf(t.list)?.sections?.includes(t.section)) void load()
       if (t.list !== target.id) toast(`Added to ${listOf(t.list)?.name ?? 'the list'}`)
+      return true
     } catch (err) {
-      fail(err, before)
+      setOpening((wanted) => wanted === temp ? null : wanted)
+      // Other additions may have succeeded since this request started.
+      setTasks((xs) => xs?.filter((x) => x !== temp) ?? null)
+      fail(err)
+      return false
     }
   }
 
   const complete = async (t: Task, done: boolean, children: boolean) => {
-    const before = tasks
     const now = new Date().toISOString()
-    put([{ ...t, status: done ? 'COMPLETED' : 'NEEDS-ACTION', completed: done ? now : undefined }])
-    const changed = await serial(t, (cur) => tapi.complete(cur, done, children), before)
+    const changed = await serial(t, { status: done ? 'COMPLETED' : 'NEEDS-ACTION', completed: done ? now : undefined },
+      (cur) => tapi.complete(cur, done, children))
     const n = changed?.[0]
     if (done && n && !isDone(n) && n.rrule && n.due) toast(`Done. Next: ${dueLabel(n.due)}`)
   }
-  const toggle = (node: Node) => {
-    const t = node.task
-    if (!isDone(t) && node.openChildren > 0) setDialog({ kind: 'children', task: t, open: node.openChildren })
-    else void complete(t, !isDone(t), false)
+  const toggle = (t: Task, done: boolean) => {
+    const open = done ? subtasksOf(tasks ?? [], t).filter((child) => !isDone(child)).length : 0
+    if (open) setDialog({ kind: 'children', task: t, open })
+    else void complete(t, done, false)
   }
 
   const edit = async (t: Task, patch: TaskEdit) => {
-    const before = tasks
-    put([{ ...t, ...(patch as Partial<Task>) }])
-    const out = await serial(t, async (cur) => [await tapi.update(cur, patch)], before)
+    const out = await serial(t, patch as Partial<Task>, async (cur) => [await tapi.update(cur, patch)])
     return out?.[0] ?? null
   }
 
@@ -270,20 +365,29 @@ export default function Tasks({ path }: { path: string }) {
     void edit(t, { parent: p?.parent ?? '' })
   }
   const remove = async (t: Task) => {
-    const kids = (tasks ?? []).filter((x) => x.list === t.list && x.parent === t.uid).length
-    if (!(await ask(kids ? `Delete “${t.summary}” and its ${kids} subtasks?` : `Delete “${t.summary}”?`, 'Delete'))) return
-    const before = tasks
-    const gone = new Set([keyOf(t)])
-    if (kids) {
-      const walk = (uid: string) => (tasks ?? []).filter((x) => x.list === t.list && x.parent === uid).forEach((x) => { gone.add(keyOf(x)); walk(x.uid) })
-      walk(t.uid)
-    }
+    const kids = subtasksOf(tasks ?? [], t)
+    const also = kids.length === 1 ? ' and its subtask' : kids.length ? ` and its ${kids.length} subtasks` : ''
+    const rows = [t, ...kids]
+    const writes = rows.map((x) => saving.current.get(keyOf(x)))
+    if (!(await ask(`Delete “${t.summary}”${also}?`, 'Delete'))) return
+    const gone = new Set(rows.map(keyOf))
+    rows.forEach((x, i) => removing.current.set(keyOf(x), writes[i]?.saved ?? x))
     setTasks((xs) => (xs ?? []).filter((x) => !gone.has(keyOf(x))))
     if (selKey === keyOf(t)) navigate('/tasks', true)
     try {
-      await tapi.remove(t, true)
+      // A field just blurred may still be saving. Delete against the
+      // version that save committed, and never redisplay a queued child.
+      if (writes.some(Boolean)) await Promise.all(writes.map((w) => w?.tail))
+      await tapi.remove(writes[0]?.saved ?? t, true)
     } catch (e) {
-      fail(e, before)
+      const restore = [...gone].flatMap((k) => removing.current.get(k) ?? [])
+      setTasks((xs) => {
+        const present = new Set(xs?.map(keyOf))
+        return [...(xs ?? []), ...restore.filter((x) => !present.has(keyOf(x)))]
+      })
+      fail(e)
+    } finally {
+      for (const k of gone) removing.current.delete(k)
     }
   }
   const moveTo = async (t: Task, to: number) => {
@@ -313,8 +417,8 @@ export default function Tasks({ path }: { path: string }) {
     const sibs = rows.map((r) => r.task).filter((x) => x.list === onto.list && (x.parent ?? '') === parent && keyOf(x) !== keyOf(moving))
     sibs.splice(sibs.indexOf(onto), 0, moving)
     const orders = ordersFor(sibs)
-    const before = tasks
-    put(sibs.map((x) => ({ ...x, order: orders.get(keyOf(x)), parent: x === moving ? parent || undefined : x.parent, section: x === moving ? section || undefined : x.section })))
+    const shown = sibs.map((x) => ({ ...x, order: orders.get(keyOf(x)), parent: x === moving ? parent || undefined : x.parent, section: x === moving ? section || undefined : x.section }))
+    put(shown)
     if (sort !== 'manual') setSort('manual')
     try {
       for (const x of sibs) {
@@ -326,7 +430,8 @@ export default function Tasks({ path }: { path: string }) {
         }
       }
     } catch (err) {
-      fail(err, before)
+      undo(new Map(shown.map((x, i) => [x, sibs[i]])))
+      fail(err)
     }
   }
 
@@ -432,20 +537,29 @@ export default function Tasks({ path }: { path: string }) {
     const done = isDone(t)
     const prio = priorityLevel(t.priority)
     const late = overdue(t)
+    const list = listOf(t.list)
+    const editable = !!t.uid && !!list?.writable
+    const meta = taskMetaID(k)
     return (
-      <li key={k} className={`trow${done ? ' done' : ''}${k === selKey ? ' active' : ''}${dropAt === k ? ' drop' : ''}${t.uid === '' ? ' pending' : ''}`}
-        style={{ paddingLeft: 8 + n.depth * 28 }}
-        draggable={!!t.uid && listOf(t.list)?.writable} onDragStart={(e) => { setDrag(k); e.dataTransfer.effectAllowed = 'move' }}
+      <li key={rowKeys.current.get(t) ?? k} className={`trow${done ? ' done' : ''}${k === selKey ? ' active' : ''}${dropAt === k ? ' drop' : ''}${t.uid === '' ? ' pending' : ''}`}
+        aria-level={n.depth + 1} style={{ paddingLeft: `min(${8 + n.depth * 28}px, 20%)` }}
+        draggable={editable} onDragStart={(e) => { setDrag(k); e.dataTransfer.effectAllowed = 'move' }}
         onDragOver={(e) => { if (drag && drag !== k) { e.preventDefault(); setDropAt(k) } }} onDragLeave={() => setDropAt('')} onDrop={(e) => void drop(e, t)}
-        onClick={() => t.uid && navigate(`/tasks/t/${t.list}/${encodeURIComponent(t.uri)}`)} onContextMenu={(e) => rowMenu(e, t)}>
+        onClick={(e) => {
+          if ((e.target as Element).closest('.tcheck')) return
+          openedFrom.current = e.detail === 0 ? k : ''
+          setOpening(t.uid ? null : t)
+          if (t.uid) navigate(`/tasks/t/${t.list}/${encodeURIComponent(t.uri)}`)
+        }} onContextMenu={editable ? (e) => rowMenu(e, t) : undefined}>
         <button className={`tcheck${prio ? ' p-' + prio : ''}`} role="checkbox" aria-checked={done} aria-label={done ? `Open “${t.summary}” again` : `Complete “${t.summary}”`}
-          disabled={!t.uid} onClick={(e) => { e.stopPropagation(); toggle(n) }}>
+          disabled={!editable} onClick={(e) => { e.stopPropagation(); toggle(t, !done) }}>
           <Icon name={done ? 'circleCheck' : 'circle'} size={22} />
         </button>
-        <span className="ttext">
+        <button type="button" className="ttext" aria-current={k === selKey || undefined} aria-label={`Open “${t.summary}”`} aria-describedby={meta}>
           <span className="ttitle">{t.summary}</span>
-          <span className="tmeta">
-            {view.kind !== 'list' && listOf(t.list) && <span className="tlistname"><Dot color={listOf(t.list)!.color} />{listOf(t.list)!.name}{t.section ? ` / ${t.section}` : ''}</span>}
+          <span className="tmeta" id={meta}>
+            {opening === t && <span role="status">Opening…</span>}
+            {view.kind !== 'list' && list && <span className="tlistname"><Dot color={list.color} />{list.name}{t.section ? ` / ${t.section}` : ''}</span>}
             {t.due && <span className={`tdue${late ? ' late' : ''}`}><Icon name="calendarDay" size={14} />{dueLabel(t.due)}</span>}
             {t.rrule && <span title={repeatText(t.rrule)}><Icon name="repeat" size={14} /></span>}
             {(t.alarms?.length ?? 0) > 0 && <span title="Reminder"><Icon name="bell" size={14} /></span>}
@@ -453,9 +567,9 @@ export default function Tasks({ path }: { path: string }) {
             {(t.categories ?? []).map((c) => <span key={c} className="ttag">{c}</span>)}
             {t.description && <span title="Has notes"><Icon name="doc" size={14} /></span>}
           </span>
-        </span>
+        </button>
         {prio && <span className={`tprio ${prio}`} title={`Priority: ${prio}`}><Icon name="flag" size={16} /></span>}
-        <button className="icon-btn tmore" aria-label={`Actions for “${t.summary}”`} onClick={(e) => rowMenu(e, t)}><Icon name="more" size={18} /></button>
+        {editable && <button className="icon-btn tmore" aria-label={`Actions for “${t.summary}”`} onClick={(e) => rowMenu(e, t)}><Icon name="more" size={18} /></button>}
       </li>
     )
   }
@@ -502,7 +616,7 @@ export default function Tasks({ path }: { path: string }) {
         </div>
 
         {target?.writable !== false && target && (
-          <QuickAdd list={target.id} inputRef={inputRef} listName={(id) => listOf(id)?.name ?? ''} onAdd={(text, read) => void add(text, read)}
+          <QuickAdd list={target.id} inputRef={inputRef} listName={(id) => listOf(id)?.name ?? ''} onAdd={add}
             placeholder={view.kind === 'list' ? 'Add a task' : `Add a task to ${target.name}`} />
         )}
         <ErrorText error={error} />
@@ -525,7 +639,7 @@ export default function Tasks({ path }: { path: string }) {
             )}
             {g.section !== undefined && addIn === g.section && g.section !== '' && target && (
               <QuickAdd list={target.id} listName={(id) => listOf(id)?.name ?? ''} placeholder={`Add a task to ${g.title}`}
-                onAdd={(text, read) => void add(text, read, g.section)} />
+                onAdd={(text, read) => add(text, read, g.section)} />
             )}
             {g.rows.length > 0 && (
               <ul className="tlist" aria-label={g.title ? `Tasks: ${g.title}` : 'Tasks'}>
@@ -548,7 +662,7 @@ export default function Tasks({ path }: { path: string }) {
 
       {selected && (
         <InSidebar label="Task">
-          <TaskPanel key={selKey} task={selected} lists={lists} all={tasks ?? []} onEdit={edit} onComplete={(t, d) => void complete(t, d, false)}
+          <TaskPanel key={selKey} task={selected} lists={lists} all={tasks ?? []} onEdit={edit} onComplete={toggle}
             onDelete={(t) => void remove(t)} onMove={(t, to) => void moveTo(t, to)} onAddSub={async (t, s) => {
               const n = await tapi.create(t.list, { summary: s, parent: t.uid })
               put([n])

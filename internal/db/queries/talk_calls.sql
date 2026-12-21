@@ -23,6 +23,11 @@ RETURNING *;
 -- name: TalkLiveCall :one
 SELECT * FROM talk_calls WHERE room_id = $1 AND ended_at IS NULL;
 
+-- A meeting with no media yet: serialize ticket issue
+-- and cancellation with the first participant joining.
+-- name: TalkLiveCallForUpdate :one
+SELECT * FROM talk_calls WHERE room_id = $1 AND ended_at IS NULL FOR UPDATE;
+
 -- name: TalkCallByID :one
 SELECT * FROM talk_calls WHERE id = $1 AND room_id = $2;
 
@@ -56,17 +61,24 @@ RETURNING *;
 -- Someone left the call: out of it, and the call is over once nobody is
 -- left in it. hung_up: they pressed Hang up (not LiveKit noticing them
 -- gone), which in a direct chat ends the call for both, as a phone call.
+-- Read people and ended_at from the target row itself. PostgreSQL
+-- rechecks it after waiting for a simultaneous join, leave or end.
+-- Before anyone connects to a meeting, only the last accepted ticket
+-- can end that call. A media webhook carries the pre-request revision.
+-- An explicit hang-up has no remote lookup and passes an empty one.
 -- name: TalkCallLeft :one
 UPDATE talk_calls c SET
-    people = CASE WHEN o.over THEN '{}' ELSE o.rest END,
-    ended_at = CASE WHEN o.over THEN now() END
-FROM (
-    SELECT x.id, array_remove(x.people, @user_id::bigint) AS rest,
-        cardinality(array_remove(x.people, @user_id::bigint)) = 0 OR (@hung_up::boolean AND r.kind = 'direct') AS over
-    FROM talk_calls x JOIN talk_rooms r ON r.id = x.room_id
-    WHERE x.id = @id AND x.ended_at IS NULL
-) o
-WHERE c.id = o.id
+    people = CASE WHEN @hung_up::boolean AND r.kind = 'direct' THEN '{}'
+                  ELSE array_remove(c.people, @user_id::bigint) END,
+    ended_at = CASE WHEN (@hung_up::boolean AND r.kind = 'direct')
+                     OR (cardinality(array_remove(c.people, @user_id::bigint)) = 0 AND
+                         (cardinality(c.people) > 0 OR
+                          (r.kind <> 'meeting' AND (c.started_by = @user_id::bigint OR c.started_by IS NULL))))
+                     THEN now() END
+FROM talk_rooms r
+WHERE c.id = @id AND c.ended_at IS NULL AND r.id = c.room_id
+    AND (@known::text = '' OR (c.xmin::text = @known::text AND
+        NOT EXISTS (SELECT FROM talk_breakouts b WHERE b.call_id = c.id)))
 RETURNING c.*;
 
 -- The call is over: LiveKit closed its room, the one called in a direct
@@ -78,12 +90,31 @@ RETURNING *;
 
 -- The calls the sweep asks LiveKit about: going on for a while.
 -- name: TalkCallsToCheck :many
-SELECT * FROM talk_calls WHERE ended_at IS NULL AND started_at < now() - interval '1 minute' ORDER BY id LIMIT 500;
+SELECT id, people, xmin::text AS revision FROM talk_calls
+WHERE ended_at IS NULL AND started_at < now() - interval '1 minute' ORDER BY id LIMIT 500;
 
--- Who LiveKit says is in the call, when a webhook was lost.
+-- Remember the row version across the LiveKit requests only. A device
+-- switch writes a new row even when the same names remain on the call.
+-- name: TalkCallSnapshot :one
+SELECT c.xmin::text AS revision, coalesce(b.rooms, 0)::int AS rooms
+FROM talk_calls c LEFT JOIN talk_breakouts b ON b.call_id = c.id
+WHERE c.id = $1 AND c.ended_at IS NULL;
+
+-- Only the room whose absence we confirmed in LiveKit may be closed.
+-- A call split into other rooms while we asked is still in progress.
+-- name: TalkCallRoomFinished :one
+UPDATE talk_calls c SET ended_at = now(), people = '{}'
+WHERE c.id = @id AND c.ended_at IS NULL AND c.xmin::text = @known::text
+    AND NOT EXISTS (SELECT FROM talk_breakouts b WHERE b.call_id = c.id)
+RETURNING c.*;
+
+-- Who LiveKit says is in the call, when a webhook was lost. A webhook
+-- or hang-up during the network round trip takes precedence, including
+-- when the older snapshot would end the call.
 -- name: TalkCallPeople :one
-UPDATE talk_calls SET people = @people::bigint[]
-WHERE id = @id AND ended_at IS NULL
+UPDATE talk_calls SET people = @people::bigint[],
+    ended_at = CASE WHEN cardinality(@people::bigint[]) = 0 THEN now() END
+WHERE id = @id AND ended_at IS NULL AND xmin::text = @known::text
 RETURNING *;
 
 -- Direct calls nobody answered within the ring's time (talk.RingTimeout):

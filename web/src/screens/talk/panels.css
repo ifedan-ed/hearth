@@ -1,0 +1,39 @@
+/* A new room's kind: its label over the segmented choice. */
+.talk-kind-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-size-200); color: var(--muted); }
+.talk-kind-field .segmented { align-self: flex-start; }
+.talk-kind-field .segmented button { display: inline-flex; align-items: center; gap: 6px; }
+
+/* The details sidebar. */
+.talk-details-h { margin: 8px 0 0; font-size: var(--font-size-200); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.talk-members { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.talk-members li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px; }
+.talk-member-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk-member-note { font-size: var(--font-size-200); color: var(--muted); }
+.talk-details .field-row input { flex: 1; min-width: 0; min-height: 38px; padding: 0 12px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+
+/* The people picker. */
+.talk-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.talk-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-soft-text); font-size: var(--font-size-300); }
+.talk-chip button { border: 0; background: none; color: inherit; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; cursor: pointer; }
+.talk-found { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.talk-found button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 10px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.talk-found button:hover, .talk-found button:focus-visible { background: var(--surface-2); }
+.talk-found .muted { color: var(--muted); font-size: var(--font-size-200); }
+
+/* Conversations (panels.tsx): pictures, the description, Browse, a link's
+   page. */
+.talk-details-picture { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.talk-pick-empty { width: 56px; height: 56px; }
+.talk-description { min-height: 72px; padding: 8px 12px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
+.talk-open-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-size-200); color: var(--muted); }
+.talk-open-field select { color: var(--text); font-size: var(--font-size-300); }
+.talk-open-list { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow: auto; display: flex; flex-direction: column; }
+.talk-open-list li { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px; border-bottom: 1px solid var(--border); }
+.talk-open-list li:last-child { border-bottom: 0; }
+.talk-open-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.talk-open-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk-open-sub, .talk-open-desc { font-size: var(--font-size-200); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk-join { margin: 48px auto; padding: 24px; width: min(420px, calc(100% - 32px)); box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius); }
+.talk-join h1 { margin: 8px 0 0; font-size: var(--font-size-500); }
+.talk-join-desc { margin: 4px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.talk-join-back { align-self: flex-start; }

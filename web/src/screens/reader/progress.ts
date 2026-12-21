@@ -48,9 +48,12 @@ export function useProgress(id: number, waitForUser = false): (p: () => Place) =
   const flush = useRef<(keepalive: boolean) => void>(() => {})
   flush.current = (keepalive) => {
     clearTimeout(timer.current)
-    const later = pending.current
+    const p = pending.current?.()
     pending.current = null
-    if (!later) {
+    const key = p ? JSON.stringify(p.position) : ''
+    // A scroll can report the same place again while its save is in
+    // flight. Leaving still has to protect that unconfirmed save.
+    if (!p || key === sent.current) {
       const again = unsure.current
       if (keepalive && again) {
         unsure.current = null
@@ -58,9 +61,6 @@ export function useProgress(id: number, waitForUser = false): (p: () => Place) =
       }
       return
     }
-    const p = later()
-    const key = JSON.stringify(p.position)
-    if (key === sent.current) return
     sent.current = key
     unsure.current = keepalive ? null : p
     void send(id, p, keepalive).then((ok) => { if (ok && unsure.current === p) unsure.current = null })

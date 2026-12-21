@@ -85,7 +85,11 @@ test('a click puts the caret on the clicked letter; typing, selecting, copy and 
 
   // Typing: the draft is drawn by the engine's layout, in the block.
   await page.keyboard.press('ControlOrMeta+ArrowLeft')
-  await page.keyboard.insertText('carefully ')
+  await page.keyboard.insertText('carefully.x')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('Delete')
+  await page.keyboard.insertText(' ')
   await expect(page.locator('.pdf-te-page path').first()).toBeAttached({ timeout: 15_000 })
   expect((await field(page)).value).toContain('by carefully ordering')
 
@@ -288,7 +292,9 @@ test('phone: a tap edits the text in place, the line above the keyboard; Done sa
   await settle(page, 1)
   await page.evaluate(() => { (document.querySelector('.page[data-page-number="1"] canvas') as HTMLCanvasElement & { kept?: boolean }).kept = true })
   await editor(page).evaluate((t: HTMLTextAreaElement) => { const at = t.value.indexOf('long stretches') + 'long'.length; t.setSelectionRange(at, at); document.dispatchEvent(new Event('selectionchange')) })
-  await page.keyboard.insertText(' and costly')
+  await page.keyboard.insertText(' and costlyx')
+  await page.keyboard.press('Backspace')
+  await expect(editor(page)).toBeFocused()
   await expect(page.locator('.pdf-te-page path').first()).toBeAttached({ timeout: 15_000 })
   expect(await editor(page).inputValue()).toContain('idle for long and costly stretches')
   expect(await page.evaluate(() => !!(document.querySelector('.page[data-page-number="1"] canvas') as HTMLCanvasElement & { kept?: boolean }).kept)).toBe(true)

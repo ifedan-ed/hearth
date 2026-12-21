@@ -29,9 +29,8 @@
 // comes. Each change is also kept on the device at once (pending.ts) until
 // its save lands, and put back when the drawing next opens: a page closed
 // inside that half second, before the save's read answered, lost it.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent } from 'react'
 import { currentBoot } from '../../../lib/boot'
-import { on } from '../../../lib/events'
 import { Icon } from '../../../ui/icons'
 import { RowMenu } from '../../../ui/rowmenu'
 import { IconButton, toast } from '../../../ui/ui'
@@ -49,10 +48,47 @@ export type Start = {
   draw?: boolean
 }
 
+// A save or a co-editor can cause the page to replace a drawing's
+// view. Keep the editing session in the page's slot for that file.
+// The live stroke still goes straight to its path. Only changes to the
+// drawing or its tools notify the mounted views.
+class InkSession {
+  resume?: Gesture
+  drawing = false
+  sel: string[] = []
+  history = new History()
+  added = new Set<string>()
+  erased = new Set<string>()
+  sized = false
+  restored = false
+  timer: ReturnType<typeof setTimeout> | null = null
+  chain = Promise.resolve()
+  etag?: string
+  reading = 0
+  stale = false
+
+  constructor(public ink: Ink) {}
+  private views = new Set<() => void>()
+  private changes = 0
+  listen = (show: () => void) => {
+    this.views.add(show)
+    return () => { this.views.delete(show) }
+  }
+  version = () => this.changes
+  bump = () => {
+    this.changes++
+    for (const show of this.views) show()
+  }
+  put = (ink: Ink) => { this.ink = ink; this.bump() }
+}
+
+// A press can arrive while the editor's code or the file is loading.
+export type Drawing = { start?: Start; edit?: InkSession }
+
 // kit: the drawing code of Notes' screen (inkpaths.tsx inkKit), handed
 // over rather than imported, so this chunk imports nothing from the
 // screen's chunk.
-export type EditorProps = { kit: InkKit; path: string; initial: Ink; start?: Start; onStarted: () => void; onShown: (ink: Ink) => void; onRemove: () => void }
+export type EditorProps = { kit: InkKit; path: string; initial: Ink; slot: Drawing; onRemove: () => void }
 
 type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso'
 type Prefs = { tool: Tool; pen: [number, number]; hl: [number, number]; whole: boolean; penOnly: boolean }
@@ -103,23 +139,15 @@ type Gesture =
   | { kind: 'move'; id: number; from: [number, number]; dx: number; dy: number }
   | { kind: 'pan'; id: number; el: Element; y: number; t: number; v: number }
 
-export default function InkEditor({ kit, path, initial, start, onStarted, onShown, onRemove }: EditorProps) {
+export default function InkEditor({ kit, path, initial, slot, onRemove }: EditorProps) {
   const {
-    InkPaths, outline, simulated, strokeID, toInk, readInk, writeInk,
+    InkPaths, followInk, outline, simulated, strokeID, toInk, readInk, writeInk,
     inkColors, inkColorNames, highlightColors, highlightColorNames, penWidths, highlightWidths, widthNames,
   } = kit
-  const [ink, setInkState] = useState(initial)
-  const inkRef = useRef(initial)
-  const shownRef = useRef(onShown)
-  shownRef.current = onShown
-  const put = useCallback((next: Ink) => {
-    inkRef.current = next
-    setInkState(next)
-    shownRef.current(next)
-  }, [])
-  const [drawing, setDrawingState] = useState(false)
-  const drawingRef = useRef(false)
-  const setDrawing = (on: boolean) => { drawingRef.current = on; setDrawingState(on) }
+  const edit = slot.edit ??= new InkSession(initial)
+  useSyncExternalStore(edit.listen, edit.version)
+  const { ink, drawing, sel, history, put, bump, added, erased } = edit
+  const setDrawing = (on: boolean) => { edit.drawing = on; bump() }
   const [prefs, setPrefsState] = useState(() => readPrefs(kit))
   const prefsRef = useRef(prefs)
   const setPrefs = (p: Partial<Prefs>) => {
@@ -129,18 +157,13 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
     writePrefs(next)
   }
   // The lasso's selection, by stroke id.
-  const [sel, setSel] = useState<string[]>([])
-  const selRef = useRef<string[]>([])
-  selRef.current = sel
+  const setSel = (ids: string[]) => { edit.sel = ids; bump() }
   // The colour and width panel (pop) under its button, and the More menu.
   const [pop, setPop] = useState(false)
   const [popLeft, setPopLeft] = useState(0)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const styleBtn = useRef<HTMLButtonElement>(null)
   const popEl = useRef<HTMLDivElement>(null)
-  const history = useRef(new History())
-  const [, setSteps] = useState(0)
-  const bump = () => setSteps((n) => n + 1)
 
   const root = useRef<HTMLDivElement>(null)
   const svg = useRef<SVGSVGElement>(null)
@@ -154,101 +177,101 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
   const rect = useRef<DOMRect | null>(null)
 
   // ----- saving -----
-  const added = useRef(new Set<string>())
-  const erased = useRef(new Set<string>())
-  const sized = useRef(false)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const chain = useRef<Promise<void>>(Promise.resolve())
-  const ownSave = useRef(0)
+  // Replacement views share one queue. An older response must merge
+  // with the latest strokes and leave any pending change in place.
   const kept = useMemo(() => pendingKey(currentBoot()?.user?.id ?? 0, path), [path])
   // keepNow writes what is waiting to the device, synchronously, so a page
   // closed before the save lands still has it (pending.ts).
   const keepNow = useCallback(() => {
-    keep(localStorage, kept, inkRef.current, added.current, erased.current, sized.current)
-  }, [kept])
+    keep(localStorage, kept, edit.ink, added, erased, edit.sized)
+  }, [edit, added, erased, kept])
 
   // flush writes what changed since the last save, merged into the file.
   const flush = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = null
-    chain.current = chain.current.then(async () => {
-      if (!added.current.size && !erased.current.size && !sized.current) return
-      const a = new Set(added.current), e = new Set(erased.current)
-      sized.current = false
-      ownSave.current = Date.now()
-      const merged = await writeInk(path, inkRef.current, a, e)
-      for (const id of a) added.current.delete(id)
-      for (const id of e) erased.current.delete(id)
+    if (edit.timer) clearTimeout(edit.timer)
+    edit.timer = null
+    edit.chain = edit.chain.then(async () => {
+      if (!added.size && !erased.size && !edit.sized) return
+      const a = new Set(added), e = new Set(erased)
+      const sent = edit.ink
+      const { ink: merged, etag } = await writeInk(path, sent, a, e)
+      edit.etag = etag
+      if (sent.w === edit.ink.w && sent.h === edit.ink.h) edit.sized = false
+      for (const id of a) added.delete(id)
+      for (const id of e) erased.delete(id)
       keepNow()
-      // Others' strokes that came with the merge, drawn now; strokes this
-      // tab changed meanwhile stay as this tab has them.
-      const cur = inkRef.current
-      const have = new Set(cur.strokes.map((s) => s.id))
-      const inFile = new Set(merged.strokes.map((s) => s.id))
-      const theirs = merged.strokes.filter((s) => !have.has(s.id) && !erased.current.has(s.id))
-      const gone = cur.strokes.filter((s) => !inFile.has(s.id) && !added.current.has(s.id))
-      if (theirs.length || gone.length || merged.w > cur.w || merged.h > cur.h) {
-        const goneIds = new Set(gone.map((s) => s.id))
-        put({ ...cur, w: Math.max(cur.w, merged.w), h: Math.max(cur.h, merged.h), strokes: [...cur.strokes.filter((s) => !goneIds.has(s.id)), ...theirs] })
-      }
+      // Reapply anything drawn during the write. Keep the existing paths
+      // when the same strokes are still on screen in the same order.
+      const cur = edit.ink
+      const next = kit.merge(merged, cur, added, erased)
+      if (next.w !== cur.w || next.h !== cur.h || next.strokes.length !== cur.strokes.length ||
+          next.strokes.some((s, i) => s.id !== cur.strokes[i].id)) put(next)
     }).catch(() => toast('The ink could not be saved'))
-  }, [path, put, keepNow])
+  }, [edit, added, erased, path, put, keepNow, kit])
   const save = useCallback(() => {
     keepNow()
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(flush, 500)
-  }, [flush, keepNow])
+    if (edit.timer) clearTimeout(edit.timer)
+    edit.timer = setTimeout(flush, 500)
+  }, [edit, flush, keepNow])
   // Changes an earlier page kept but could not save: back on the drawing
   // and saved now, merged into the file as any other change.
   useEffect(() => {
+    if (edit.restored) return
+    edit.restored = true
     const p = take(localStorage, kept)
     if (!p) return
-    const r = replay(inkRef.current, p)
-    for (const id of r.added) added.current.add(id)
-    for (const id of r.erased) erased.current.add(id)
-    if (r.sized) sized.current = true
+    const r = replay(edit.ink, p)
+    for (const id of r.added) added.add(id)
+    for (const id of r.erased) erased.add(id)
+    if (r.sized) edit.sized = true
     put(r.ink)
     flush()
-  }, [kept, put, flush])
+  }, [edit, added, erased, kept, put, flush])
   // Leaving the page or the block: what is waiting is written at once.
   useEffect(() => {
-    const away = () => { if (timer.current) flush() }
+    const away = () => { if (edit.timer) flush() }
     addEventListener('pagehide', away)
     return () => {
       removeEventListener('pagehide', away)
       away()
     }
-  }, [flush])
-  // Another person's save of this drawing: read it and draw it, unless
-  // this tab has changes of its own waiting (their save merges them).
-  useEffect(() => on('files', (d: { name?: string }) => {
-    if (d.name !== path.split('/').pop() || Date.now() - ownSave.current < 2500) return
-    if (added.current.size || erased.current.size || gesture.current) return save()
-    void readInk(path).then((file) => {
-      if (added.current.size || erased.current.size || gesture.current) return
-      put({ ...file, w: Math.max(file.w, inkRef.current.w), h: Math.max(file.h, inkRef.current.h) })
+  }, [edit, flush])
+  // A file event can arrive before the save response. Wait for the
+  // queue and skip only the version we know we wrote. An unknown
+  // version (including a reconnection) always calls for a fresh read.
+  const refresh = useCallback((etag?: string) => {
+    void edit.chain.then(async () => {
+      if (etag && etag === edit.etag) return
+      if (added.size || erased.size || edit.sized) return save()
+      if (gesture.current) { edit.stale = true; return }
+      const before = edit.ink, read = ++edit.reading
+      const file = await readInk(path, before)
+      if (read !== edit.reading || before !== edit.ink || added.size || erased.size) return
+      if (gesture.current) edit.stale = true
+      else put({ ...file, w: Math.max(file.w, before.w), h: Math.max(file.h, before.h) })
     })
-  }), [path, put, save])
+  }, [edit, added, erased, path, put, save, readInk])
+  useEffect(() => followInk(path, refresh), [path, followInk, refresh])
 
   // record keeps an Op: undo, the next save, and the strokes on screen.
   const show = useCallback((op: Op) => {
-    const cur = inkRef.current
+    const cur = edit.ink
     put({ ...cur, strokes: applyOp(cur.strokes, op) })
-  }, [put])
+  }, [edit, put])
   const track = (op: Op) => {
-    for (const s of op.remove) { added.current.delete(s.id); erased.current.add(s.id) }
-    for (const s of op.add) { erased.current.delete(s.id); added.current.add(s.id) }
+    for (const s of op.remove) { added.delete(s.id); erased.add(s.id) }
+    for (const s of op.add) { erased.delete(s.id); added.add(s.id) }
     save()
   }
   const record = (op: Op, shown = false) => {
     if (!op.add.length && !op.remove.length) return
     if (!shown) show(op)
     track(op)
-    history.current.push(op)
+    history.push(op)
     bump()
   }
   const undo = () => {
-    const op = history.current.undo()
+    const op = history.undo()
     if (!op) return
     show(op)
     track(op)
@@ -256,7 +279,7 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
     bump()
   }
   const redo = () => {
-    const op = history.current.redo()
+    const op = history.redo()
     if (!op) return
     show(op)
     track(op)
@@ -270,27 +293,27 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
   // pen can reach the whole width. Its strokes keep their place and size:
   // the units stay CSS pixels and only empty room is added.
   const roomier = () => {
-    const cur = inkRef.current
+    const cur = edit.ink
     const column = root.current?.parentElement?.clientWidth ?? 0
     if (column <= cur.w) return
     put({ ...cur, w: Math.round(column) })
-    sized.current = true
+    edit.sized = true
     save()
   }
   const taller = () => {
-    put({ ...inkRef.current, h: inkRef.current.h + 200 })
-    sized.current = true
+    put({ ...edit.ink, h: edit.ink.h + 200 })
+    edit.sized = true
     save()
   }
   // Out of Draw the drawing takes no focus (a click there is the page
   // editor's, which selects the block), so the keys go back to the text.
   const toggleDrawing = () => {
-    if (!drawingRef.current) roomier()
+    if (!edit.drawing) roomier()
     else {
       setSel([])
       if (root.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur()
     }
-    setDrawing(!drawingRef.current)
+    setDrawing(!edit.drawing)
   }
 
   // ----- pointer -----
@@ -298,15 +321,15 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
   // read once a frame, not at every event.
   const at = (x: number, y: number): [number, number] => {
     rect.current ??= svg.current!.getBoundingClientRect()
-    return toInk(x, y, rect.current, inkRef.current.w)
+    return toInk(x, y, rect.current, edit.ink.w)
   }
   const scale = () => {
     rect.current ??= svg.current!.getBoundingClientRect()
-    return inkRef.current.w / (rect.current.width || 1)
+    return edit.ink.w / (rect.current.width || 1)
   }
   const selected = (): Stroke[] => {
-    const ids = new Set(selRef.current)
-    return inkRef.current.strokes.filter((s) => ids.has(s.id))
+    const ids = new Set(edit.sel)
+    return edit.ink.strokes.filter((s) => ids.has(s.id))
   }
 
   // paint runs once a frame while a gesture is under way: the live
@@ -331,7 +354,7 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
       cursor.current?.setAttribute('cx', String(g.last[0]))
       cursor.current?.setAttribute('cy', String(g.last[1]))
       cursor.current?.setAttribute('r', String(r))
-      const strokes = inkRef.current.strokes
+      const strokes = edit.ink.strokes
       const step = g.whole ? eraseWhole(strokes, pts, r) : erasePart(strokes, pts, r, strokeID)
       if (step.add.length || step.remove.length) {
         show(step)
@@ -401,7 +424,25 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
     if (frame.current) cancelAnimationFrame(frame.current)
     frame.current = 0
   }
-  useEffect(() => () => { if (gesture.current) end() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // A new block view takes over a gesture in the same frame. Release
+  // window listeners with the old view and never retain its scroll node.
+  useLayoutEffect(() => {
+    const g = edit.resume
+    if (g) {
+      edit.resume = undefined
+      begin(g)
+      if (g.kind === 'draw') looks(g.stroke)
+      later()
+    }
+    return () => {
+      const active = gesture.current
+      if (!active) return
+      end()
+      if (active.kind === 'pan') return
+      edit.resume = active
+      requestAnimationFrame(() => { if (edit.resume === active) edit.resume = undefined })
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // finish ends a gesture: the stroke, the erase, the lasso's pick or the
   // move becomes one Op. A cancelled stroke (the browser took the
@@ -418,7 +459,7 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
       record(g.op, true)
     } else if (g.kind === 'lasso') {
       loop.current?.setAttribute('d', '')
-      setSel(lassoPick(inkRef.current.strokes, g.loop))
+      setSel(lassoPick(edit.ink.strokes, g.loop))
     } else if (g.kind === 'move') {
       selG.current?.removeAttribute('transform')
       const op = moveOp(selected(), g.dx, g.dy, strokeID)
@@ -427,6 +468,9 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
     } else if (g.kind === 'pan') {
       glide(g.el, g.v)
     }
+    // A lasso, a scroll or a cancelled stroke can end without a save
+    // to bring in a change that arrived during the gesture.
+    if (edit.stale) { edit.stale = false; refresh() }
   }
 
   // glide carries a finger's scroll on after it lifts, slowing down, as a
@@ -456,15 +500,15 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
       if (g.kind === 'draw' && g.type === 'touch' && (type === 'pen' || type === 'touch')) finish(g, true, true)
       if (type !== 'pen') return
     }
-    if (type === 'pen' && !drawingRef.current) {
+    if (type === 'pen' && !edit.drawing) {
       roomier()
       setDrawing(true)
     }
     const contact = Math.max(e.width || 0, e.height || 0)
-    if (!mayDraw(type, { drawing: drawingRef.current, penOnly: prefsRef.current.penOnly, penDown: false, touches: type === 'touch' ? touches.size : 0, contact })) {
+    if (!mayDraw(type, { drawing: edit.drawing, penOnly: prefsRef.current.penOnly, penDown: false, touches: type === 'touch' ? touches.size : 0, contact })) {
       // Pen only: one finger scrolls the page (natively where the browser
       // tells stylus from finger).
-      if (type === 'touch' && drawingRef.current && prefsRef.current.penOnly && !stylusKnown && touches.size === 1) {
+      if (type === 'touch' && edit.drawing && prefsRef.current.penOnly && !stylusKnown && touches.size === 1) {
         e.preventDefault()
         begin({ kind: 'pan', id: e.pointerId, el: scroller(svg.current!), y: e.clientY, t: e.timeStamp, v: 0 })
       }
@@ -499,7 +543,8 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
 
   // A pen stroke begun before the editor was loaded: carried on here.
   useLayoutEffect(() => {
-    onStarted()
+    const start = slot.start
+    slot.start = undefined
     const pen = start?.pen
     if (start?.draw) {
       roomier()
@@ -570,13 +615,13 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
     } else if (mod && e.key.toLowerCase() === 'y') {
       e.preventDefault()
       redo()
-    } else if ((e.key === 'Delete' || e.key === 'Backspace') && selRef.current.length) {
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && edit.sel.length) {
       e.preventDefault()
       deleteSelection()
     } else if (e.key === 'Escape') {
       if (pop) setPop(false)
-      else if (selRef.current.length) setSel([])
-      else if (drawingRef.current) setDrawing(false)
+      else if (edit.sel.length) setSel([])
+      else if (edit.drawing) setDrawing(false)
     }
   }
 
@@ -591,7 +636,7 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
   const selSet = useMemo(() => new Set(sel), [sel])
   const selStrokes = useMemo(() => ink.strokes.filter((s) => selSet.has(s.id)), [ink, selSet])
   const box = boundsOf(selStrokes)
-  const k = svg.current ? inkRef.current.w / (svg.current.getBoundingClientRect().width || 1) : 1
+  const k = svg.current ? edit.ink.w / (svg.current.getBoundingClientRect().width || 1) : 1
   const { w, h } = ink
   const colours = tool === 'highlighter' ? highlightColors : inkColors
   const names = tool === 'highlighter' ? highlightColorNames : inkColorNames
@@ -630,8 +675,8 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
                   : <span className="ink-dot" style={{ background: colours[style[0]], width: dotSize(widths[style[1]], tool), height: dotSize(widths[style[1]], tool) }} />}
               </button>
             )}
-            <IconButton icon="undo" label="Undo" disabled={!history.current.canUndo} onClick={undo} />
-            <IconButton icon="redo" label="Redo" className="icon-btn ink-redo" disabled={!history.current.canRedo} onClick={redo} />
+            <IconButton icon="undo" label="Undo" disabled={!history.canUndo} onClick={undo} />
+            <IconButton icon="redo" label="Redo" className="icon-btn ink-redo" disabled={!history.canRedo} onClick={redo} />
           </>
         )}
         <span className="grow" />
@@ -664,7 +709,7 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
       </div>
       {menu && (
         <RowMenu at={menu} close={() => setMenu(null)} actions={[
-          { label: 'Redo', icon: 'redo', run: redo, hidden: !drawing || !history.current.canRedo },
+          { label: 'Redo', icon: 'redo', run: redo, hidden: !drawing || !history.canRedo },
           { label: 'Pen only', icon: 'pencil', checked: prefs.penOnly, run: () => setPrefs({ penOnly: !prefsRef.current.penOnly }) },
           'sep',
           { label: 'Make the drawing taller', icon: 'chevronDown', run: taller },

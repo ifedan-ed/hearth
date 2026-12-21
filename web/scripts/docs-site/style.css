@@ -43,6 +43,9 @@
     --mark: #5c4a00;
     --danger: #e37d80;
   }
+  /* The app's lighter blue keeps small labels and links legible on
+     the raised grey of notes and tips. */
+  .callout { --accent: #4da8da; }
 }
 
 * { box-sizing: border-box; }
@@ -68,6 +71,7 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid 
 .toc-btn { display: none; width: 44px; height: 44px; margin-left: -10px; border: 0; border-radius: 4px; background: transparent; color: var(--text); cursor: pointer; }
 .toc-btn svg { width: 24px; height: 24px; }
 #q { width: 100%; font: inherit; font-size: 16px; min-height: 36px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); }
+#q::placeholder { color: var(--muted); opacity: 1; }
 
 #toc { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 8px 32px; font-size: 14px; line-height: 20px; }
 #toc ul { list-style: none; margin: 0; padding: 0; }
@@ -133,12 +137,13 @@ blockquote { margin: 12px 0; padding: 4px 16px; border-left: 3px solid var(--bor
 .pager small { display: block; font-weight: 400; font-size: 14px; color: var(--muted); }
 .pager .next { grid-column: 2; text-align: right; }
 
+#search-retry { min-height: 44px; padding: 4px 16px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); color: var(--text); font: inherit; cursor: pointer; }
 .results { list-style: none; padding: 0; }
 .results li { margin: 0 0 20px; }
 .results a { font-weight: 600; }
 .results small { display: block; color: var(--muted); }
 .results p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
-mark { background: var(--mark); color: inherit; }
+mark { background: var(--mark); color: var(--text); }
 
 /* Phones and narrow windows: the column's head becomes the top bar (the
    menu button, the mark, the search), its contents a drawer below it. */
@@ -149,7 +154,7 @@ mark { background: var(--mark); color: inherit; }
   .side-head { flex-wrap: nowrap; gap: 8px; height: var(--top); padding: 0 16px; border-bottom: 0; }
   .toc-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; }
   .brand .muted { display: none; }
-  #q { flex: 1; min-width: 0; width: auto; margin-left: 4px; }
+  #q { flex: 1; min-width: 0; width: auto; min-height: 44px; margin-left: 4px; }
   #toc { display: none; position: fixed; left: 0; right: 0; top: calc(var(--top) + var(--safe-t)); bottom: 0; background: var(--page-bg); border-top: 1px solid var(--border); padding: 4px max(8px, var(--safe-r)) calc(32px + var(--safe-b)) max(8px, var(--safe-l)); }
   #toc.open { display: block; }
   #toc a { display: flex; align-items: center; min-height: 44px; }

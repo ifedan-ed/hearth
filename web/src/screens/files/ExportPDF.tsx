@@ -11,7 +11,7 @@
 import { useState } from 'react'
 import { ApiError, api, type Schemas } from '../../api/client'
 import { currentBoot } from '../../lib/boot'
-import { IconButton, toast } from '../../ui/ui'
+import { Button, IconButton, toast } from '../../ui/ui'
 import { RowMenu } from '../../ui/rowmenu'
 import type { Item } from './fapi'
 
@@ -20,7 +20,7 @@ type Saved = Schemas['DocumentSavedOutputBody']
 export const pdfURL = (it: Item) => `/api/v1/documents/${it.id}/pdf`
 const exportURL = (it: Item, format: string) => `/api/v1/documents/${it.id}/export/${format}`
 
-export function ExportPDF({ item, dirty, onError, more }: { item: Item; dirty: boolean; onError?: (e: unknown) => void; more?: boolean }) {
+export function ExportPDF({ item, dirty, onError, more, labeled }: { item: Item; dirty: boolean; labeled?: boolean; onError?: (e: unknown) => void; more?: boolean }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
   const [busy, setBusy] = useState(false)
   if (!currentBoot()?.documents || item.crypt) return null
@@ -69,7 +69,9 @@ export function ExportPDF({ item, dirty, onError, more }: { item: Item; dirty: b
   }
   return (
     <>
-      <IconButton icon="exportFile" label="Export" aria-busy={busy} disabled={busy} onClick={open} />
+      {labeled
+        ? <Button kind="ghost" icon="exportFile" busy={busy} onClick={open}>Export</Button>
+        : <IconButton icon="exportFile" label="Export" aria-busy={busy} disabled={busy} onClick={open} />}
       {at && <RowMenu at={at} close={() => setAt(null)} actions={[
         { label: 'Save PDF beside it', icon: 'save', run: () => void save() },
         { label: 'Download PDF', icon: 'download', run: () => void get() },

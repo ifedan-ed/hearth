@@ -43,9 +43,15 @@ func signingEnv(t *testing.T) (*env, *pdftest.PKI, *mailbox) {
 		c.Typst = config.Typst{Engine: ty, Fonts: os.Getenv("TEST_TYPST_FONTS"), Jail: jailtest.Program(t), Workers: 2, Wait: 30 * time.Second, Threads: 2,
 			Timeout: time.Minute, MemoryMB: 1536, MaxInputMB: 16, MaxFiles: 50, MaxOutputMB: 32}
 	})
+	// Like serve, wait for the worker to finish releasing its jobs
+	// before the environment closes the pool underneath it.
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); _ = e.app.Jobs.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		<-stopped
+	})
 	mb := &mailbox{}
 	e.app.Signing.SetMailer(mb)
 	e.app.Signing.SetEvidence(func() [][]byte { return [][]byte{pki.CRL(t)} })

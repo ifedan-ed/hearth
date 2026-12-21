@@ -24,10 +24,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/valkey-io/valkey-go"
 
+	"hearth/internal/bigbluebutton"
+	"hearth/internal/conferenceauth"
+	"hearth/internal/conferences"
 	"hearth/internal/db/store"
 	"hearth/internal/events"
 	"hearth/internal/fault"
 	"hearth/internal/imageops"
+	"hearth/internal/plugnmeet"
 	"hearth/internal/push"
 	"hearth/internal/secretbox"
 	"hearth/internal/stickers"
@@ -65,6 +69,11 @@ type Deps struct {
 	Xkcd XkcdSite
 	// LiveKit carries calls (calls.go); nil: no calls on this server.
 	LiveKit *LiveKit
+	// PlugNmeet only handles meetings whose organiser selected this connection.
+	PlugNmeet     *plugnmeet.Service
+	BigBlueButton *bigbluebutton.Service
+	Grants        *conferenceauth.Service
+	Conferences   *conferences.Service
 	// Notify puts a ringing call under the people's bell (and on their
 	// phones); internal/notifications.
 	Notify Notifier
@@ -203,8 +212,8 @@ type event struct {
 	// "typing").
 	User int64 `json:"user,omitempty"`
 	Seq  int64 `json:"seq,omitempty"`
-	// N: with "read", how many written messages (kind 1) the read point
-	// covers; a room's unread count is its msgs less this.
+	// N counts written messages outside threads through this message or
+	// read point. A duplicate delivery has the same cumulative number.
 	N int64 `json:"n,omitempty"`
 	// Signer: the sender's signing key, with a new message, so a device
 	// meeting them for the first time opens it with no fetch.

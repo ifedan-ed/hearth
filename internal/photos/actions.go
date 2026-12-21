@@ -102,7 +102,7 @@ func (s *Service) AssetOf(ctx context.Context, u files.User, n files.Node) (Phot
 		Height: a.Height, DurationMs: a.DurationMs, CameraMake: a.CameraMake, CameraModel: a.CameraModel, Lens: a.Lens,
 		Archived: it.Archived, Hidden: it.Hidden, Key: tierKey(n.ETag), Editable: n.Perm.Has(files.PermDelete)}
 	_ = json.Unmarshal(a.Exif, &out.Exif)
-	if len(a.Thumbhash) > 0 {
+	if a.Etag == n.ETag && len(a.Thumbhash) > 0 {
 		out.Thumbhash = base64.StdEncoding.EncodeToString(a.Thumbhash)
 	}
 	if len(a.Sha256) > 0 {

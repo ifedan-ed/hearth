@@ -7,8 +7,9 @@
 const RESUME = 'hearth.call'
 const RESUME_FOR = 60_000
 
-// Resume is the call a reload comes back into.
-export type Resume = { way: string; call: number; room: number; video: boolean; at: number }
+// video names the kind of call. The microphone and camera can each
+// have been turned off since the person joined it.
+export type Resume = { way: string; call: number; room: number; video: boolean; mic: boolean; camera: boolean; at: number }
 
 // resumable gives the call this tab was in when its last page went, if
 // that was a moment ago and it was reached by a way starting with prefix
@@ -16,7 +17,7 @@ export type Resume = { way: string; call: number; room: number; video: boolean; 
 export function resumable(prefix: string): Resume | null {
   try {
     const r = JSON.parse(sessionStorage.getItem(RESUME) ?? 'null') as Resume | null
-    if (r && r.way.startsWith(prefix) && Date.now() - r.at < RESUME_FOR) return r
+    if (r && (prefix === 'chat:' ? r.way.startsWith(prefix) : r.way === prefix) && Date.now() - r.at < RESUME_FOR) return r
   } catch {
     // Storage refused, or not ours: nothing to come back to.
   }

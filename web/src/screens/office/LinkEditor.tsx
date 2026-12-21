@@ -38,6 +38,9 @@ function visitorID(): string {
 }
 
 export default function LinkEditor({ token, path, name, editable, onClose }: { token: string; path: string; name: string; editable: boolean; onClose: () => void }) {
+  const close = async () => {
+    if (!window.hearthOfficeClose || await window.hearthOfficeClose()) onClose()
+  }
   const [who, setWho] = useState(() => (editable ? kept(NAME) : 'Guest'))
   const [typed, setTyped] = useState('')
   const [session, setSession] = useState<OfficeSession | null>(null)
@@ -61,7 +64,7 @@ export default function LinkEditor({ token, path, name, editable, onClose }: { t
   return (
     <div className="pub-office" role="dialog" aria-label={name}>
       <div className="office-bar">
-        <IconButton icon="x" label="Close" onClick={onClose} />
+        <IconButton icon="x" label="Close" onClick={close} />
         <span className="office-name">{name}</span>
         {session?.mode === 'view' && <span className="office-badge">{session.secure ? 'Secure view' : 'Read only'}</span>}
         {session?.mode === 'edit' && <PhoneNote />}
@@ -73,7 +76,7 @@ export default function LinkEditor({ token, path, name, editable, onClose }: { t
         </form>
       )}
       <ErrorText error={error} />
-      {session && <OfficeFrame session={session} onClose={onClose} />}
+      {session && <OfficeFrame session={session} onClose={close} />}
     </div>
   )
 }

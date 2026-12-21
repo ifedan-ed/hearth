@@ -94,6 +94,28 @@ async function openCard(page: Page, title: string) {
   return side
 }
 
+test('deck: a long board title stays beside its colour at 320px', async ({ page, baseURL }, info) => {
+  const name = unique(info, 'dkh')
+  await makeUser(baseURL!, name)
+  await signIn(page, name, password)
+  await signedIn(page)
+  await openApp(page, 'Deck')
+  await newBoard(page, 'Garden plan for next year with several long notes')
+  await page.setViewportSize({ width: 320, height: 568 })
+  const head = page.locator('.deck-board .deck-head')
+  await expect(head.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(head.getByRole('button', { name: 'Board actions' })).toBeInViewport()
+  await expect.poll(() => head.evaluate((el) => {
+    const title = el.querySelector('h1')!.getBoundingClientRect()
+    const dot = el.querySelector('.deck-dot')!.getBoundingClientRect()
+    const tools = el.querySelector('.deck-head-tools')!.getBoundingClientRect()
+    const center = dot.y + dot.height / 2
+    return title.left >= 16 && title.width > 0 && title.right <= 304
+      && title.top <= center && title.bottom >= center && title.bottom <= tools.top
+  })).toBe(true)
+  await shot(page, info, 'deck-narrow-board')
+})
+
 test('deck: boards, stacks, cards, details, moves, archive and undo', async ({ page, baseURL, browserName }, info) => {
   test.setTimeout(150_000)
   const policy = watchPolicy(page)

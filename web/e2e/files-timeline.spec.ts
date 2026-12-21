@@ -5,7 +5,7 @@
 // confirmation (a passkey or the password); then a person's own Immich, connected in
 // Settings with its key to the stand-in Immich (scripts/standin-immich, a
 // made-up library), its photos picked in Notes and Talk, and Send to
-// Immich and Open in Immich on a picture in Files. At desktop and phone
+// Immich on a picture in Files and Photos. At desktop and phone
 // width and on an iPhone (WebKit), with screenshots of each screen.
 // Every picture is made up (scripts/photogen samples, the stand-in's
 // drawings).
@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { api, chooseView, gotoSettings, isPhone, makeUser, password, shot, shotThemes, signIn, signedIn, unique } from './helpers'
+import { api, chooseView, gotoSettings, isPhone, makeUser, password, shot, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
 import { connectDovecot, openMail } from './mail'
 import { client } from './selection-setup'
 import { person, plus } from './talkpair'
@@ -28,8 +28,9 @@ test.beforeAll(() => {
 })
 test.afterAll(() => rmSync(samples, { recursive: true, force: true }))
 
-// The stand-in Immich's key (internal/immichlive/standin).
+// The stand-in Immich's keys (internal/immichlive/standin).
 const IMMICH_KEY = 'standin-immich-key'
+const IMMICH_READ_ONLY = 'standin-immich-read-only'
 
 const enc = encodeURIComponent
 
@@ -44,6 +45,15 @@ async function noSideways(page: Page) {
   expect(wide).toBeLessThanOrEqual(0)
 }
 
+function labelledImage(name: string) {
+  // Each browser shares the same stand-in. A JPEG comment gives each
+  // synthetic account distinct bytes without changing the picture.
+  const image = readFileSync(join(samples, 'IMG_0001.JPG'))
+  const label = Buffer.from(name)
+  const comment = Buffer.from([0xff, 0xfe, 0, label.length + 2])
+  return Buffer.concat([image.subarray(0, 2), comment, label, image.subarray(2)])
+}
+
 // withPhotos makes a person with the samples in /Holiday and one more
 // picture elsewhere (/Other), and waits until the index has them.
 async function withPhotos(baseURL: string, info: TestInfo, tag: string) {
@@ -53,7 +63,7 @@ async function withPhotos(baseURL: string, info: TestInfo, tag: string) {
   const files = readdirSync(samples)
   for (const f of ['/Holiday', '/Other']) await c.call('POST', '/files/folder', { path: f })
   for (const f of files) await c.put(`/api/v1/files/content?path=${enc('/Holiday/' + f)}`, readFileSync(join(samples, f)))
-  await c.put(`/api/v1/files/content?path=${enc('/Other/elsewhere.jpg')}`, readFileSync(join(samples, 'IMG_0001.JPG')))
+  await c.put('/api/v1/files/content?path=' + enc('/Other/elsewhere.jpg'), labelledImage(name))
   // A Live Photo's video and a RAW sit under their pictures: one tile each.
   const shown = files.filter((f) => !/LIVE_0001\.MOV$|DSC_0001\.NEF$/.test(f)).length
   await expect.poll(async () => (await c.call('GET', `/photos/timeline?folder=${enc('/Holiday')}`)).count, { timeout: 90_000 }).toBe(shown)
@@ -152,11 +162,13 @@ test('Files timeline: the view, the scrubber, a video, Edit with Replace or a co
     return
   }
   const fileName = (await viewer.locator('.ph-viewer-title small').textContent())!
-  await viewer.getByRole('button', { name: 'Edit' }).click()
+  await viewer.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
   const ed = page.getByRole('dialog', { name: `Edit ${fileName}` })
   await expect(ed.locator('canvas.ed-canvas')).toBeVisible()
+  await ed.getByRole('tab', { name: 'Crop', exact: true }).click()
   await ed.getByRole('button', { name: 'Turn right' }).click()
-  await ed.getByRole('slider', { name: 'Straighten' }).fill('6')
+  await ed.getByRole('slider', { name: 'Straighten', exact: true }).fill('6')
   await shot(page, info, 'ftl-7-editor')
   // Save asks: Replace or Save as copy.
   await ed.getByRole('button', { name: 'Save', exact: true }).click()
@@ -195,6 +207,140 @@ test('Files timeline: the view, the scrubber, a video, Edit with Replace or a co
   await expect(page.getByText('Put back')).toBeVisible()
   await expect.poll(async () => (await who.call('GET', `/files/stat?path=${enc(path)}`)).etag).not.toBe(edited)
   await who.dispose()
+})
+
+test('Photos: a late Edit cannot switch the picture being saved', async ({ page, baseURL }, info) => {
+  test.setTimeout(120_000)
+  const policy = watchPolicy(page)
+  const name = unique(info, 'ftllate')
+  await makeUser(baseURL!, name)
+  const c = await client(baseURL!, name)
+  let release!: () => void
+  const hold = new Promise<void>((r) => { release = r })
+  try {
+    test.skip(!(await c.call('GET', '/auth/me')).pictures, 'the photo editor requires the picture engine')
+    const stat = (n: number) => c.call('GET', `/files/stat?path=/sample${n}.jpg`)
+    for (const n of [1, 2]) {
+      await c.put(`/api/v1/files/content?path=/sample${n}.jpg`, readFileSync(join(samples, `IMG_000${n}.JPG`)))
+    }
+    await expect.poll(async () => (await c.call('GET', '/photos/timeline?folder=/')).count, { timeout: 60_000 }).toBe(2)
+    const files = await Promise.all([stat(1), stat(2)])
+    await signIn(page, name, password)
+    await signedIn(page)
+    await page.goto('/photos')
+    await page.locator('.ph-open').first().click()
+    const photo = page.getByRole('dialog', { name: 'Photo', exact: true })
+    const edit = photo.getByRole('button', { name: 'Edit', exact: true })
+    const title = photo.locator('.ph-viewer-title small')
+    await expect(title).toHaveText(/^sample[12]\.jpg$/)
+    const pos = (await title.textContent()) === files[0].name ? 0 : 1
+    const first = files[pos], second = files[1 - pos]
+    const lookup = `**/api/v1/files/by-id/${first.id}`
+    await page.route(lookup, async (route) => {
+      await hold
+      await route.continue()
+    }, { times: 1 })
+    await Promise.all([page.waitForRequest(lookup), edit.click()])
+    await page.keyboard.press('ArrowRight')
+    await expect(title).toHaveText(second.name)
+    await edit.click()
+    const ed = page.getByRole('dialog', { name: `Edit ${second.name}`, exact: true })
+    await expect(ed.locator('canvas.ed-canvas')).toBeVisible({ timeout: 30_000 })
+    await ed.getByRole('tab', { name: 'Crop', exact: true }).click()
+    await ed.getByRole('button', { name: 'Turn right' }).click()
+    const answered = page.waitForResponse(lookup)
+    release()
+    const response = await answered
+    expect(response.status()).toBe(200)
+    await response.finished()
+    await ed.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Save', exact: true }).getByRole('button', { name: 'Replace' }).click()
+    await expect(ed).toHaveCount(0, { timeout: 30_000 })
+    expect((await stat(1 + pos)).etag).toBe(first.etag)
+    expect((await stat(2 - pos)).etag).not.toBe(second.etag)
+    expect(policy).toEqual([])
+  } finally {
+    release()
+    await c.dispose()
+  }
+})
+
+// A folder's create, update and delete grants are independent. Check the
+// real sharing and editing endpoints and what the owner sees afterwards.
+test('Photos: edit a shared picture without permission to delete it', async ({ page, baseURL }, info) => {
+  test.setTimeout(180_000)
+  const policy = watchPolicy(page)
+  const ownerName = unique(info, 'ftlowner'), editorName = unique(info, 'ftleditor')
+  await makeUser(baseURL!, ownerName)
+  const editor = await makeUser(baseURL!, editorName)
+  const owner = await client(baseURL!, ownerName)
+  const member = await client(baseURL!, editorName)
+  try {
+    test.skip(!(await member.call('GET', '/auth/me')).pictures, 'the shared picture editor requires the picture engine')
+    await signIn(page, editorName, password)
+    await signedIn(page)
+    for (const [folder, permissions] of [['CanReplace', 1 | 2], ['CanCopy', 1 | 4], ['ReadOnly', 1]] as const) {
+      const replace = folder === 'CanReplace'
+      const path = '/' + folder
+      await owner.call('POST', '/files/folder', { path })
+      await owner.put('/api/v1/files/content?path=' + enc(path + '/sample.jpg'), readFileSync(join(samples, 'IMG_0001.JPG')))
+      const stat = (name: string) => owner.call('GET', '/files/stat?path=' + enc(path + '/' + name))
+      const before = await stat('sample.jpg')
+      const share = await owner.call('POST', '/shares', { path, type: 'user', withId: editor.id, permissions })
+      // Some accounts need to accept the folder in Shared first.
+      const placed = await member.call('POST', `/shares/${share.id}/place`)
+      expect(placed.path).toBe(path)
+      await expect.poll(async () => (await member.call('GET', '/photos/timeline?folder=' + enc(path))).count, { timeout: 60_000 }).toBe(1)
+      await page.goto('/files/all' + path)
+      await chooseView(page, 'Timeline')
+      await page.locator('.ph-open').click()
+      const photo = page.getByRole('dialog', { name: 'Photo', exact: true })
+      await expect(photo.locator('.ph-viewer-title small')).toHaveText('sample.jpg')
+      await expect(photo.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0)
+      await expect(photo.getByRole('button', { name: 'Edit', exact: true })).toBeVisible()
+      if (replace) await photo.getByRole('button', { name: 'Edit', exact: true }).click()
+      else {
+        await photo.getByRole('button', { name: 'More', exact: true }).click()
+        await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+      }
+      const ed = page.getByRole('dialog', { name: 'Edit sample.jpg', exact: true })
+      if (folder === 'ReadOnly') {
+        const prompt = page.getByRole('dialog', { name: 'Read only', exact: true })
+        await expect(prompt.getByText('You cannot save changes or copies in this folder.')).toBeVisible()
+        await expect(ed).toHaveCount(0)
+        await expect(page.getByRole('button', { name: /^(Save|Save as copy|Replace)$/ })).toHaveCount(0)
+        await shotThemes(page, info, 'ftl-read-only')
+        await prompt.getByRole('button', { name: 'Back to photo' }).click()
+        await expect(photo.locator('.ph-viewer-title small')).toHaveText('sample.jpg')
+        expect((await stat('sample.jpg')).etag).toBe(before.etag)
+        const { children } = await owner.call('GET', '/files/list?path=' + enc(path))
+        expect(children.map((it: { name: string }) => it.name)).toEqual(['sample.jpg'])
+        continue
+      }
+      await expect(ed.locator('canvas.ed-canvas')).toBeVisible({ timeout: 30_000 })
+      await ed.getByRole('tab', { name: 'Crop', exact: true }).click()
+      await ed.getByRole('button', { name: 'Turn right' }).click()
+      await ed.getByRole('button', { name: 'Save', exact: true }).click()
+      if (replace) {
+        const prompt = page.getByRole('dialog', { name: 'Save', exact: true })
+        await expect(prompt.getByRole('button', { name: 'Save as copy', exact: true })).toHaveCount(0)
+        await prompt.getByRole('button', { name: 'Replace', exact: true }).click()
+      } else {
+        const prompt = page.getByRole('dialog', { name: 'Save as copy', exact: true })
+        await expect(prompt.getByLabel('Name')).toHaveValue('sample (edited).jpg')
+        await expect(page.getByRole('button', { name: 'Replace', exact: true })).toHaveCount(0)
+        await prompt.getByRole('button', { name: 'Save', exact: true }).click()
+      }
+      await expect(ed).toHaveCount(0, { timeout: 30_000 })
+      const after = await stat('sample.jpg')
+      expect(after.id).toBe(before.id)
+      expect(after.etag !== before.etag).toBe(replace)
+      if (!replace) expect((await stat('sample (edited).jpg')).id).not.toBe(before.id)
+    }
+    expect(policy).toEqual([])
+  } finally {
+    await Promise.all([owner.dispose(), member.dispose()])
+  }
 })
 
 // barAction runs a selection bar's action: in the bar, or under More
@@ -310,8 +456,28 @@ test('Files timeline: archive and hide; Hidden asks to confirm it is you', async
   await noSideways(page)
 })
 
+async function notesPicker(page: Page, baseURL: string, name: string) {
+  const who = await api(baseURL, name, password)
+  try {
+    await who.call('POST', '/notes/notebooks', { name: 'Trips' })
+  } finally { await who.dispose() }
+  await page.goto('/notes')
+  // The notebooks are in the side list (a closed drawer on a phone).
+  await expect(page.getByText('Trips').first()).toBeAttached()
+  const toolbar = page.getByRole('toolbar', { name: 'Formatting' })
+  const newPage = page.getByRole('button', { name: /New page/ }).filter({ visible: true }).first()
+  await expect(toolbar.or(newPage).first()).toBeVisible({ timeout: 15_000 })
+  if (!(await toolbar.isVisible())) await newPage.click()
+  await expect(toolbar).toBeVisible({ timeout: 15_000 })
+  await toolbar.getByRole('button', { name: 'From Immich' }).click()
+  const picker = page.getByRole('dialog', { name: 'From Immich' })
+  await expect(picker.locator('.im-tile img.in').first()).toBeVisible({ timeout: 20_000 })
+  return { toolbar, picker }
+}
+
 test('Immich: connect in Settings, pick in Notes and Talk, send from Files', async ({ browser, page, baseURL }, info) => {
   test.setTimeout(240_000)
+  const policy = watchPolicy(page)
   const { name } = await withPhotos(baseURL!, info, 'fim')
   await signIn(page, name, password)
   await signedIn(page)
@@ -333,20 +499,7 @@ test('Immich: connect in Settings, pick in Notes and Talk, send from Files', asy
   await shot(page, info, 'fim-2-connected')
 
   // Notes: insert a photo from Immich into a page.
-  const who = await api(baseURL!, name, password)
-  const nb = await who.call('POST', '/notes/notebooks', { name: 'Trips' })
-  await page.goto(`/notes`)
-  // The notebooks are in the side list (a closed drawer on a phone).
-  await expect(page.getByText('Trips').first()).toBeAttached()
-  await who.dispose()
-  const toolbar = page.getByRole('toolbar', { name: 'Formatting' })
-  const newPage = page.getByRole('button', { name: /New page/ }).filter({ visible: true }).first()
-  await expect(toolbar.or(newPage).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await toolbar.isVisible())) await newPage.click()
-  await expect(toolbar).toBeVisible({ timeout: 15_000 })
-  await toolbar.getByRole('button', { name: 'From Immich' }).click()
-  const picker = page.getByRole('dialog', { name: 'From Immich' })
-  await expect(picker.locator('.im-tile img.in').first()).toBeVisible({ timeout: 20_000 })
+  const { toolbar, picker } = await notesPicker(page, baseURL!, name)
   await shot(page, info, 'fim-3-picker')
   await picker.locator('.im-tile').nth(0).click()
   await picker.locator('.im-tile').nth(2).click()
@@ -389,13 +542,12 @@ test('Immich: connect in Settings, pick in Notes and Talk, send from Files', asy
   await expect(tile.locator('.im-fav')).toHaveCount(wasFav ? 1 : 0)
   await picker.getByRole('button', { name: 'Delete' }).click()
   const confirm = page.getByRole('dialog', { name: 'Delete' })
-  await expect(confirm.getByText(/Immich's trash/)).toBeVisible()
+  await expect(confirm.getByText(/Immich's trash.*Immich settings determine whether you can restore/)).toBeVisible()
   await shot(page, info, 'fim-7c-delete-asks')
   await confirm.getByRole('button', { name: 'Delete' }).click()
   await expect(found).toHaveCount(before - 1)
   await picker.getByRole('button', { name: 'Cancel' }).click()
   await expect(picker).toBeHidden()
-  void nb
 
   // Talk: From Immich in the + menu sends the photo into a chat.
   const other = unique(info, 'fio')
@@ -417,29 +569,173 @@ test('Immich: connect in Settings, pick in Notes and Talk, send from Files', asy
   await shot(ada.page, info, 'fim-8-talk-sent')
   await ada.ctx.close()
 
-  // Files: Send to Immich on a picture, then Open in Immich finds it.
+  // Send the same picture from Files and Photos: only one asset.
+  let lookups = 0, popups = 0
+  page.on('request', (r) => { if (new URL(r.url()).pathname === '/api/v1/immich/find') lookups++ })
+  page.on('popup', () => { popups++ })
+  const send = async (duplicate: boolean) => {
+    const [response] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/v1/immich/send'),
+      page.getByRole('menuitem', { name: 'Send to Immich' }).click(),
+    ])
+    expect(response.status()).toBe(200)
+    const result = await response.json()
+    expect(result.already).toBe(duplicate)
+    expect(typeof result.url === 'string' && result.url.includes('/photos/')).toBe(true)
+    await expect(page.getByText(duplicate ? 'Already in Immich' : 'Sent to Immich', { exact: true })).toBeVisible()
+    return result.url
+  }
   await page.goto('/files/all/Other')
   await chooseView(page, 'List')
   const row = page.getByRole('row', { name: /elsewhere\.jpg/ })
   await row.getByRole('button', { name: 'Actions for elsewhere.jpg' }).click()
   await expect(page.getByRole('menuitem', { name: 'Send to Immich' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Open in Immich' })).toHaveCount(0)
   await shot(page, info, 'fim-9-send-menu')
-  await page.getByRole('menuitem', { name: 'Send to Immich' }).click()
-  // One stand-in Immich serves the whole run: when another project's run
-  // of this test sent the same picture first, Immich already has it.
-  await expect(page.getByText(/(Sent to|Already in) Immich/)).toBeVisible()
-  await row.getByRole('button', { name: 'Actions for elsewhere.jpg' }).click()
-  const popup = page.waitForEvent('popup')
-  await page.getByRole('menuitem', { name: 'Open in Immich' }).click()
-  const opened = await popup
-  await expect.poll(() => opened.url()).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/photos\/[0-9a-f-]{36}$/)
-  await opened.close()
+  const first = await send(false)
+  await chooseView(page, 'Timeline')
+  await page.locator('.ph-open').first().click()
+  const photo = page.getByRole('dialog', { name: 'Photo', exact: true })
+  await expect(photo.locator('.ph-viewer-title small')).toHaveText('elsewhere.jpg')
+  await photo.getByRole('button', { name: 'More', exact: true }).click()
+  await expect(page.getByRole('menuitem', { name: 'Open in Immich' })).toHaveCount(0)
+  expect(await send(true) === first).toBe(true)
+  expect({ lookups, popups }).toEqual({ lookups: 0, popups: 0 })
+  await photo.getByRole('button', { name: 'Back', exact: true }).click()
+
+  // A transfer from the selection bar reports duplicates too.
+  await expect(photo).toBeHidden()
+  if (isPhone(info)) await page.getByRole('button', { name: 'Select', exact: true }).click()
+  const check = page.locator('.ph-tile').getByRole('checkbox', { name: /^Select / })
+  await check.check()
+  await expect(check).toBeChecked()
+  const [duplicate] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/v1/immich/send'),
+    barAction(page, 'Send to Immich'),
+  ])
+  expect(duplicate.status()).toBe(200)
+  expect(await duplicate.json()).toMatchObject({ already: true, url: first })
+  await expect(page.getByText('1 already in Immich', { exact: true })).toBeVisible()
+  expect({ lookups, popups }).toEqual({ lookups: 0, popups: 0 })
 
   // Disconnect: the pickers no longer offer Immich.
   await gotoSettings(page, 'Immich')
   await page.getByRole('button', { name: 'Disconnect' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click()
   await expect(page.getByLabel('API key')).toBeVisible()
+  expect(policy).toEqual([])
+})
+
+// Stand-in only. One new asset and one duplicate reach the provider.
+// The third transfer fails in the browser so the totals must remain separate.
+test('Immich: a selection counts new, existing and failed transfers separately', async ({ page, baseURL }, info) => {
+  test.setTimeout(120_000)
+  const policy = watchPolicy(page)
+  const name = unique(info, 'fimcounts')
+  await makeUser(baseURL!, name)
+  const c = await client(baseURL!, name)
+  try {
+    const { defaultUrl } = await c.call('GET', '/immich')
+    expect(new URL(defaultUrl).hostname).toBe('127.0.0.1')
+    await c.call('PUT', '/immich', { url: defaultUrl, key: IMMICH_KEY })
+    const ids: number[] = []
+    const folder = '/Selection'
+    await c.call('POST', '/files/folder', { path: folder })
+    for (const id of [1, 2, 3]) {
+      const path = folder + '/' + id + '.jpg'
+      await c.put('/api/v1/files/content?path=' + enc(path), labelledImage(name + '-' + id))
+      const stat = await c.call('GET', '/files/stat?path=' + enc(path))
+      ids.push(stat.id)
+    }
+    await expect.poll(async () => (await c.call('GET', '/photos/timeline?folder=' + enc(folder))).count, { timeout: 60_000 }).toBe(3)
+    expect(await c.call('POST', '/immich/send', { file: ids[1] })).toMatchObject({ already: false })
+    await signIn(page, name, password)
+    await signedIn(page)
+    await page.goto('/files/all' + folder)
+    await chooseView(page, 'Timeline')
+    await waitTiles(page, 3)
+    if (isPhone(info)) await page.getByRole('button', { name: 'Select', exact: true }).click()
+    const boxes = page.locator('.ph-tile').getByRole('checkbox', { name: /^Select / })
+    await expect(boxes).toHaveCount(3)
+    for (let i = 0; i < 3; i++) await boxes.nth(i).check()
+    const attempts: number[] = []
+    await page.route('**/api/v1/immich/send', async route => {
+      const { file } = route.request().postDataJSON()
+      attempts.push(file)
+      if (file === ids[2]) await route.fulfill({ status: 503, json: { detail: 'Temporarily unavailable' } })
+      else await route.continue()
+    })
+    await barAction(page, 'Send to Immich')
+    await expect(page.getByText('1 sent to Immich, 1 already in Immich, 1 could not be sent', { exact: true })).toBeVisible()
+    expect(attempts.sort((a, b) => a - b)).toEqual(ids.sort((a, b) => a - b))
+    expect(policy).toEqual([])
+  } finally { await c.dispose() }
+})
+
+test('Immich: a read-only key can pick but never offers Send in Files or Photos', async ({ page, baseURL }, info) => {
+  test.setTimeout(120_000)
+  const policy = watchPolicy(page)
+  const name = unique(info, 'fimread')
+  await makeUser(baseURL!, name)
+  const c = await client(baseURL!, name)
+  // The note below also adds a picture to Files. Keep this folder's
+  // timeline independent of how fast the note's picture is indexed.
+  await c.call('POST', '/files/folder', { path: '/ImmichProof' })
+  await c.put('/api/v1/files/content?path=/ImmichProof/sample.jpg', readFileSync(join(samples, 'IMG_0001.JPG')))
+  await expect.poll(async () => (await c.call('GET', '/photos/timeline?folder=/ImmichProof')).count, { timeout: 60_000 }).toBe(1)
+  await c.dispose()
+  await signIn(page, name, password)
+  await signedIn(page)
+  await gotoSettings(page, 'Immich')
+  await page.getByLabel('API key').fill(IMMICH_READ_ONLY)
+  await page.getByRole('button', { name: 'Connect' }).click()
+  await expect(page.getByText(/asset\.upload permission/)).toBeVisible()
+  await shotThemes(page, info, 'fim-read-only')
+  const boot = await (await page.request.get('/api/v1/auth/me')).json()
+  expect(boot.immich).toBe(true)
+  expect(!!boot.immichSend).toBe(false)
+  const { picker } = await notesPicker(page, baseURL!, name)
+  await picker.locator('.im-tile').first().click()
+  await expect(picker.getByRole('button', { name: 'Insert 1' })).toBeVisible()
+  await expect(picker.getByRole('button', { name: /^(Favourite|Unfavourite|Delete)$/ })).toHaveCount(0)
+  await shot(page, info, 'fim-read-only-picker')
+  await picker.getByRole('button', { name: 'Insert 1' }).click()
+  await expect(picker).toBeHidden({ timeout: 30_000 })
+  await expect(page.locator('.note-sheet img')).toHaveCount(1, { timeout: 30_000 })
+  await page.goto('/files/all/ImmichProof')
+  await chooseView(page, 'List')
+  await page.getByRole('button', { name: 'Actions for sample.jpg' }).click()
+  const send = page.getByRole('menuitem', { name: 'Send to Immich' })
+  await expect(page.getByRole('menuitem', { name: 'Download', exact: true })).toBeVisible()
+  await expect(send).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await chooseView(page, 'Timeline')
+  await expect(page.locator('.ph-open')).toHaveCount(1)
+  await page.locator('.ph-open').click()
+  const photo = page.getByRole('dialog', { name: 'Photo', exact: true })
+  await expect(photo.locator('.ph-viewer-title small')).toHaveText('sample.jpg')
+  await photo.getByRole('button', { name: 'More', exact: true }).click()
+  await expect(page.getByRole('menuitem', { name: 'Archive', exact: true })).toBeVisible()
+  await expect(send).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toBeHidden()
+  await expect(photo).toBeVisible()
+  await photo.getByRole('button', { name: 'Back', exact: true }).click()
+  // Touch opens the photo until the timeline is in selection mode.
+  if (isPhone(info)) await page.getByRole('button', { name: 'Select', exact: true }).click()
+  const select = page.locator('.ph-tile').getByRole('checkbox', { name: /^Select / })
+  await select.check()
+  await expect(select).toBeChecked()
+  const bar = page.getByRole('toolbar', { name: 'Selection' })
+  await expect(bar).toBeVisible()
+  await expect(bar.getByRole('button', { name: 'Send to Immich' })).toHaveCount(0)
+  const more = page.getByRole('button', { name: 'More actions' })
+  if (await more.isVisible()) {
+    await more.click()
+    await expect(page.getByRole('menu')).toBeVisible()
+    await expect(send).toHaveCount(0)
+  }
+  expect(policy).toEqual([])
 })
 
 // Mail: Attach from Immich in the composer adds the photo as an

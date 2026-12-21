@@ -13,7 +13,7 @@
 import { createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { chromium, devices, expect, firefox, test, type Browser, type Page } from '@playwright/test'
+import { chromium, devices, expect, firefox, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { chromeArgs, firefoxPrefs, framesOf, inApp, openTalk, person, soundLevel, startWith } from './calls'
 import { isPhone, makeUser, shot, unique } from './helpers'
 
@@ -92,6 +92,95 @@ async function outsider(room: string) {
   return got
 }
 
+// Delay only the response. The actual calls service has accepted the
+// caller, but the tab still shows Connecting and has no media ticket.
+for (const decline of [false, true]) test(decline
+  ? 'calls: a decline before the join response prevents opening the media devices'
+  : 'calls: leaving before the join response cleans up the accepted call', async ({ baseURL }, info) => {
+  test.setTimeout(120_000)
+  const a = unique(info, 'la')
+  const b = unique(info, 'lb')
+  const name = `Ben ${b}`
+  await makeUser(baseURL!, a)
+  await makeUser(baseURL!, b, { displayName: name })
+  const use = { ...info.project.use, permissions: ['camera', 'microphone'] }
+  const ben = await person(chrome, baseURL!, b, use)
+  const ada = await person(chrome, baseURL!, a, use)
+  const { page } = ada
+  let release!: () => void
+  const gate = new Promise<void>((done) => { release = done })
+  try {
+    await openTalk(ben.page)
+    await openTalk(page)
+    await startWith(page, b, name)
+    let accepted = ''
+    await page.route(/\/talk\/rooms\/\d+\/calls$/, async (route) => {
+      const response = await route.fetch()
+      if (response.ok()) {
+        const { call } = await response.json() as { call: { room: number; id: number } }
+        accepted = `/talk/rooms/${call.room}/calls/${call.id}/leave`
+        await gate
+      }
+      await route.fulfill({ response })
+    }, { times: 1 })
+    await page.getByRole('button', { name: 'Video call' }).click()
+    const dialog = page.getByRole('dialog', { name: `Call: ${name}` })
+    await expect.poll(() => accepted, { timeout: 20_000 }).not.toBe('')
+    await expect(dialog.getByRole('status')).toHaveText('Connecting')
+    if (decline) {
+      await ben.page.getByRole('alertdialog').getByRole('button', { name: 'Decline' }).click()
+      // The caller's chat has received the terminal event. Only now let
+      // the older server response reach the still-connecting call layer.
+      await expect(page.locator('.talk-call-line').last()).toHaveText(/^Video call, no answer/)
+      release()
+      await expect(dialog).toHaveCount(0)
+    } else {
+      await shot(page, info, 'call-leave-connecting')
+      await dialog.getByRole('button', { name: 'Leave' }).click()
+      await expect(dialog).toHaveCount(0)
+      const left = page.waitForResponse((response) =>
+        response.request().method() === 'POST' && response.url().endsWith(accepted))
+      release()
+      expect((await left).ok()).toBe(true)
+    }
+    await expect(ben.page.getByRole('alertdialog')).toHaveCount(0)
+    await expect(page.getByRole('status', { name: 'Video call going on' })).toHaveCount(0)
+    expect(await page.evaluate(() => 'hearthCall' in globalThis)).toBe(false)
+    await expect(dialog).toHaveCount(0)
+  } finally {
+    release()
+    await ada.ctx.close()
+    await ben.ctx.close()
+  }
+})
+
+// A white icon disappears on the bright green and cyan fills in dark
+// high contrast. Measure the button in that theme and put it back before
+// the next frame so the call carries on in the person's own theme.
+async function checkDarkControl(button: Locator) {
+  const ratio = await button.evaluate((el) => {
+    const root = document.documentElement
+    const theme = root.dataset.theme
+    const luminance = (rgb: string) => {
+      const [r, g, b] = rgb.match(/[\d.]+/g)!.map((n) => {
+        const x = Number(n) / 255
+        return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    try {
+      root.dataset.theme = 'dark-contrast'
+      const style = getComputedStyle(el)
+      const a = luminance(style.color), b = luminance(style.backgroundColor)
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+    } finally {
+      if (theme === undefined) delete root.dataset.theme
+      else root.dataset.theme = theme
+    }
+  })
+  expect(ratio, 'call control icon contrast').toBeGreaterThanOrEqual(3)
+}
+
 test('calls: a video call, encrypted end to end, both ways', async ({ baseURL }, info) => {
   test.setTimeout(240_000)
   const a = unique(info, 'ca')
@@ -116,7 +205,9 @@ test('calls: a video call, encrypted end to end, both ways', async ({ baseURL },
   await clearOfBars(ben.page, ring, ben.page.locator('.files-head'))
   await shot(ben.page, info, 'c0-ringing')
   await expect(ada.page.getByRole('dialog', { name: `Call: ${benName}` }).getByRole('status')).toHaveText('Calling')
-  await ring.getByRole('button', { name: 'Answer' }).click()
+  const answer = ring.getByRole('button', { name: 'Answer' })
+  await checkDarkControl(answer)
+  await answer.click()
 
   // In the call: each decodes the other's pictures and hears the other.
   const adaCall = ada.page.getByRole('dialog', { name: `Call: ${benName}` })
@@ -154,7 +245,17 @@ test('calls: a video call, encrypted end to end, both ways', async ({ baseURL },
   await expect(adaTile.locator('video')).toHaveCount(0)
   await adaCall.getByRole('button', { name: 'Raise hand' }).click()
   await expect(adaTile.getByLabel('Hand raised')).toBeVisible()
+  await checkDarkControl(adaCall.getByRole('button', { name: 'Lower hand' }))
   await shot(ben.page, info, 'c3-muted-hand')
+  // The call always has a dark stage, even in the light theme. The
+  // raised hand and the keyboard focus ring use its light foreground.
+  const foreground = await benCall.evaluate((el) => getComputedStyle(el).color)
+  await expect(adaTile.getByLabel('Hand raised')).toHaveCSS('color', foreground)
+  await benCall.getByRole('button', { name: 'Devices' }).press('Tab')
+  const leave = benCall.getByRole('button', { name: 'Leave' })
+  await expect(leave).toBeFocused()
+  await expect(leave).toHaveCSS('outline-width', '2px')
+  await expect(leave).toHaveCSS('outline-color', foreground)
 
   // Ben makes the call small and goes back to the chat: it says who is
   // in the call, and the call stays in the corner.
@@ -670,7 +771,9 @@ test('calls: a group call, the host ends it for everyone', async ({ baseURL }, i
   const tiles = (p: Page) => p.locator('.call-tile[data-identity]:not([data-screen])')
   await expect(tiles(ada)).toHaveCount(3, { timeout: 30_000 })
   // Only the host may end it for everyone.
-  await expect(call(ada).getByRole('button', { name: 'End for everyone' })).toBeVisible({ timeout: 15_000 })
+  const endAll = call(ada).getByRole('button', { name: 'End for everyone' })
+  await expect(endAll).toBeVisible({ timeout: 15_000 })
+  if (isPhone(info)) expect((await endAll.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   await expect(call(ben).getByRole('button', { name: 'End for everyone' })).toHaveCount(0)
   await shot(ada, info, 'cg0-group-host')
 
@@ -683,7 +786,7 @@ test('calls: a group call, the host ends it for everyone', async ({ baseURL }, i
   await expect(call(cleo).getByRole('status')).toHaveCount(0)
 
   // Ada ends it for everyone: Cleo's call says it ended and closes.
-  await call(ada).getByRole('button', { name: 'End for everyone' }).click()
+  await endAll.click()
   await expect(call(cleo).getByRole('status')).toHaveText('Call ended', { timeout: 10_000 })
   await expect(call(cleo)).toHaveCount(0, { timeout: 10_000 })
   await expect(call(ada)).toHaveCount(0, { timeout: 10_000 })

@@ -93,6 +93,56 @@ scripts/golive-dell.sh https://hearth.example.org <file with GOLIVE_A=, GOLIVE_B
 
 Screenshots go to web/screenshots/{desktop,iphone}/golive-*.png.
 
+To check Rename and file name search, add `GOLIVE_FILES=1` to the
+accounts file and append `file-names.spec.ts`. Use a fresh account.
+The test looks up a generated file by its name, types over its stem,
+checks the new path by ID and removes the file.
+
+To check PDF editing and signing, add `GOLIVE_PDF=1` to the accounts
+file and append `pdf.spec.ts` to the command. Use a new account with no
+saved signature. The check creates and removes its own PDFs and test
+signature. It leaves no browser recordings on either machine.
+
+To check Talk recovery, add `GOLIVE_TALK=1` to the accounts file and
+use two disposable ordinary accounts with Talk and calls enabled. Run
+with `GOLIVE_CPUS=5` and append
+`talk-recovery.spec.ts --project desktop --project phone` to the command.
+The caller uses desktop Chromium. The receiver uses desktop Chromium
+or an emulated 390 × 844 phone. The check closes just the caller's
+signalling socket, reloads the receiver, then hangs up. It checks both
+directions of an encrypted call and a changing shared display after each
+recovery. Media travels through the configured service. The cameras,
+microphones and shared display use generated input. No browser
+recordings are kept. Remove both accounts after the run.
+
+For an installation with plugNmeet, add `GOLIVE_MEETING_ORIGIN` to
+the accounts file, for example `https://meet.example.org`. Run with
+`GOLIVE_CPUS=4` and append `meetings.spec.ts` to the command. The check
+opens a real public booking page and uses a separate calendar event
+without attendees to exercise admission and shutdown. Chromium checks
+incoming audio and video in both directions. WebKit joins as a listener.
+This test disables tracing and screenshots to keep private links out of
+artifacts. Remove the disposable accounts after the run.
+
+To check a real appointment as well, add `GOLIVE_BOOKING_INBOX` with
+a disposable, deliverable mailbox you control. The additional check
+books and moves a slot, compares its link and time in Calendar, admits
+a visitor, then cancels while both people are in the room. This sends
+the usual booking messages to that mailbox. Without this setting the
+test stops at the public form and sends no mail.
+
+For a live Spaces check, add `GOLIVE_SPACES=1` to the accounts file and
+append `spaces.spec.ts` to the command. Use two disposable accounts
+with permission to work in a space and a running Office converter.
+
+The optional meeting and Spaces checks run in desktop Chromium, a
+Pixel 7 profile in Chromium and an iPhone profile in WebKit. Select a
+single profile with `--project desktop`, `--project phone` or
+`--project iphone`. Use a dedicated accounts file. To run both, append
+`meetings.spec.ts spaces.spec.ts` to the command. Neither check
+saves screenshots or traces. With either option enabled, the runner
+discards the results directory on the test machine without copying it.
+
 ## Other settings
 
 - E2E_PORT: this run's port; every other test service's port is a free
@@ -162,6 +212,9 @@ cd web && /usr/local/bin/loadwait npx playwright test
 
 Separate runs, because they change the server's settings:
 
+- Spaces document viewing: `scripts/gh-test.sh --specs spaces-library.spec.ts`
+  starts the pinned Office engine for this focused run. The ordinary
+  suite skips the real DOCX case when no engine is configured.
 - Office (office.spec): `E2E_OFFICE_DIR=$PWD/.work/office
   scripts/office-engines.sh up` prints the settings to export (its
   container and ports are this E2E_PORT's own; about 4 GB of memory at

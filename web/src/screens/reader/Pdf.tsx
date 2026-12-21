@@ -713,10 +713,21 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
     if (dark) scheduleRef.current()
   }, [dark])
 
+  // A chapter, search result or Back can position the scroller before
+  // its scroll event arrives. Keep that position for the next layout
+  // immediately, then draw and report on the usual single frame.
+  const navigation = useRef(0)
+  const jumpToTop = (sc: HTMLDivElement, y: number) => {
+    sc.scrollTop = y
+    const top = sc.scrollTop
+    pos.current = { top, left: sc.scrollLeft, down: top >= pos.current.top }
+    onScroll()
+  }
   const goTo = (page: number, at = 0) => {
+    navigation.current++
     const sc = scroller.current
     if (!sc || !pages) return
-    sc.scrollTop = Math.ceil(pointOf(layRef.current, { page: Math.min(pages, Math.max(1, page)) - 1, y: at, x: 0.5 }).y)
+    jumpToTop(sc, Math.ceil(pointOf(layRef.current, { page: Math.min(pages, Math.max(1, page)) - 1, y: at, x: 0.5 }).y))
   }
 
   // goToDest goes to an outline entry's destination: a name (looked up)
@@ -724,6 +735,7 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
   // height on the page.
   const goToDest = async (dest: unknown) => {
     if (!doc) return
+    const request = ++navigation.current
     const d = await explicit(doc, dest)
     if (!d) return
     const { ref, top } = destTarget(d)
@@ -734,7 +746,7 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
       const vp = (await doc.getPage(index + 1)).getViewport({ scale: 1 })
       if (vp.rotation % 180 === 0) at = Math.min(1, Math.max(0, vp.convertToViewportPoint(0, top)[1] / vp.height))
     }
-    goTo(index + 1, at)
+    if (request === navigation.current) goTo(index + 1, at)
   }
 
   // follow follows a link inside the PDF: to its destination, or by its
@@ -913,7 +925,9 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
     goToFound: (f, nth) => {
       if (!f.page) return
       goTo(f.page)
+      const request = navigation.current
       void ensure(f.page - 1).then(() => {
+        if (request !== navigation.current) return
         const text = drawn.current.get(f.page! - 1)?.text
         const sc = scroller.current
         if (!text || !sc) return
@@ -925,7 +939,7 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
         showFound(ranges)
         const box = ranges[0]?.getBoundingClientRect()
         // A little above the words, but never above their page's top.
-        if (box) sc.scrollTop = Math.max(Math.ceil(layRef.current.top[f.page! - 1]), sc.scrollTop + box.top - sc.getBoundingClientRect().top - Math.min(96, sc.clientHeight / 4))
+        if (box) jumpToTop(sc, Math.max(Math.ceil(layRef.current.top[f.page! - 1]), sc.scrollTop + box.top - sc.getBoundingClientRect().top - Math.min(96, sc.clientHeight / 4)))
       })
     },
     goToEntry: (e) => {

@@ -66,6 +66,49 @@ export function placed(at: Box, kind: Kind, w: number, h: number): Box {
   return [x, y, x + fw, y + fh]
 }
 
+// A second press and Duplicate leave six points around neighbouring
+// fields. A click or drag is the person's own choice and skips this.
+const spacing = 6
+export function freeBox(at: Box, page: number, fields: FormField[], w: number, h: number): Box | null {
+  const width = at[2] - at[0], height = at[3] - at[1]
+  const lastX = w - width, lastY = h - height
+  if (!(width > 0 && height > 0 && lastX >= 0 && lastY >= 0) || !Number.isFinite(w + h)) return null
+  const left = Math.max(0, Math.min(at[0], lastX)), top = Math.max(0, Math.min(at[1], lastY))
+  const occupied: Box[] = []
+  for (const field of fields) {
+    for (const widget of widgetsOf(field)) {
+      if (widget.page === page) occupied.push(widget.rect)
+    }
+  }
+  occupied.sort((a, b) => a[1] - b[1])
+
+  // Scan the gaps in the preferred column from top to bottom. Stay
+  // beside the chosen point if possible, otherwise use the next gap
+  // below or the last one above. If the column is full, sweep from
+  // the left edge. No gap can open until one of its blockers ends.
+  let x = left
+  let first = true
+  while (x <= lastX) {
+    let start = 0, above = -1, next = Infinity
+    for (const [l, t, r, b] of occupied) {
+      if (l >= x + width + spacing || r + spacing <= x || b + spacing <= start) continue
+      const end = t - spacing - height
+      if (end >= start) {
+        if (end >= top) break
+        above = end
+      }
+      start = b + spacing
+      next = Math.min(next, r + spacing)
+      if (start > lastY) break
+    }
+    const y = start <= lastY ? Math.max(top, start) : above
+    if (y >= 0) return [x, y, x + width, y + height]
+    x = first && left > 0 ? 0 : next
+    first = false
+  }
+  return null
+}
+
 // unique is name, or name with the next free number, among taken.
 // Periods make a dotted (parent.child) name, so they never stay.
 export function unique(name: string, taken: Iterable<string>): string {
@@ -139,19 +182,22 @@ export function kindFromField(f: FormField): Kind {
   return 'text'
 }
 
-// duplicateOps copy field f (its first place) just below itself, or
-// beside it when there is no room below, under a new name.
-export function duplicateOps(f: FormField, taken: Iterable<string>, pageH: number): { ops: PDFOp[]; name: string } {
-  const [w] = widgetsOf(f)
+// Copy the selected widget on its own page, normally below the
+// original or beside it at the foot of the page.
+export function duplicateOps(f: FormField, i: number, fields: FormField[], pageW: number, pageH: number): { ops: PDFOp[]; name: string } | null {
+  const w = widgetsOf(f)[i]
+  if (!w) return null
   const kind = kindFromField(f)
   const r = w.rect
-  const h = r[3] - r[1]
-  const down = r[3] + 6 + h <= pageH
-  const box: Box = down ? [r[0], r[3] + 6, r[2], r[3] + 6 + h] : [r[2] + 6, r[1], r[2] + 6 + (r[2] - r[0]), r[3]]
+  const dx = r[2] - r[0] + spacing, dy = r[3] - r[1] + spacing
+  const at: Box = r[3] + dy <= pageH ? [r[0], r[1] + dy, r[2], r[3] + dy]
+    : r[2] + dx <= pageW ? [r[0] + dx, r[1], r[2] + dx, r[3]] : r
+  const box = freeBox(at, w.page, fields, pageW, pageH)
+  if (!box) return null
   if (kind === 'radio') {
     return { ops: addOps('radio', w.page, box, f.name, { name: f.name, values: f.export_values ?? [] }), name: f.name }
   }
-  const name = unique(f.name, taken)
+  const name = unique(f.name, fields.map((field) => field.name))
   const ops = addOps(kind, w.page, box, name)
   if (kind === 'combo') (ops[0] as PDFOp).options = choicesOf(f).length ? choicesOf(f) : startChoices
   // A copy takes the field's rules (and with them Required); a field with

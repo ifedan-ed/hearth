@@ -29,6 +29,7 @@ import { DictateInterim } from '../../ui/dictate/editor'
 import { fileURL, napi, resolvePath } from './napi'
 import { mayNeedReading } from './paste'
 import { InkView, SketchView } from './views'
+import type { Drawing } from './ink/InkEditor'
 import './source.css'
 
 // PageCtx is what the blocks need to know about their page; it is one
@@ -38,6 +39,7 @@ export type PageCtx = {
   id: string
   path: string
   canEdit: boolean
+  drawings?: Map<string, Drawing>
   // upload stores a file for the page and answers its src.
   upload: (f: Blob, name: string) => Promise<string>
 }

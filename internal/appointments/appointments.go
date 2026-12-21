@@ -12,8 +12,8 @@
 // scheduling (sched.OriginDelivered) so Calendar does not send a second,
 // generic invitation. What the owner later does to the event in Calendar
 // is followed by a hook (hook.go): deleting it cancels the booking,
-// moving it moves the booking, and Calendar's own scheduling tells the
-// booker.
+// moving it moves the booking. Appointments sends the booker's update.
+// Calendar schedules only the additional guests.
 //
 // The public pages are server-rendered HTML (public.go) under /p/book and
 // /p/poll: no sign-in, no web app, one small stylesheet and script.
@@ -84,10 +84,13 @@ type Deps struct {
 	Now func() time.Time
 }
 
-// Meetings makes Talk meetings for bookings (internal/talk meetings.go);
-// nil when Talk is off.
+// Meetings manages the invitations attached to bookings. An installation
+// with calls switched off can still cancel a previously saved meeting.
 type Meetings interface {
-	CreateMeeting(ctx context.Context, owner int64, title string, start time.Time, end *time.Time) (talk.Meeting, error)
+	CallsOn() bool
+	PlugNmeetConnectionID() string
+	CreatePlugNmeetIn(ctx context.Context, q *store.Queries, owner int64, title string, start time.Time, end *time.Time) (talk.Meeting, error)
+	CreateMeetingIn(ctx context.Context, q *store.Queries, owner int64, title string, start time.Time, end *time.Time) (talk.Meeting, error)
 	EndMeetingOf(ctx context.Context, owner int64, token string) error
 	MeetingLink(token string) string
 	// MeetingDialIn is the line telling how to join by phone ("" with
@@ -109,13 +112,22 @@ type Service struct {
 	// linkKey signs the bookers' links, derived from the master key.
 	linkKey []byte
 	now     func() time.Time
-	// meetings: Talk's, set once at start when Talk is on (SetMeetings).
+	// meetings is set once at startup (SetMeetings).
 	meetings Meetings
 }
 
 // SetMeetings gives the Service Talk's meetings, for pages that make one
 // per booking. Called once at start, before any request.
 func (s *Service) SetMeetings(m Meetings) { s.meetings = m }
+
+// TalkMeetingsOn is the booking capability. Messaging alone cannot
+// provide a call, even when the owner can open Talk.
+func (s *Service) TalkMeetingsOn() bool { return s.meetings != nil && s.meetings.CallsOn() }
+
+// PlugNmeetOn is independent of Talk's LiveKit calls.
+func (s *Service) PlugNmeetOn() bool {
+	return s.meetings != nil && s.meetings.PlugNmeetConnectionID() != ""
+}
 
 // New makes the Service and hooks it into the calendar store. Call
 // Register to give the scheduler its kinds.
@@ -128,30 +140,35 @@ func New(d Deps) *Service {
 		s.now = time.Now
 	}
 	d.PIM.AddHook(s)
+	d.PIM.SetBookingConnectionCheck(s.checkBookingConnection)
 	return s
 }
 
 // Job kinds.
 const (
-	kindMail     = "appointments.mail"
-	kindReminder = "appointments.reminder"
+	kindMail       = "appointments.mail"
+	kindReminder   = "appointments.reminder"
+	kindRepairMove = "appointments.repair_move"
 )
 
 // Register gives the scheduler this package's kinds.
 func (s *Service) Register() {
 	s.jobs.Register(jobs.Kind{Name: kindMail, Handler: s.sendQueued, MaxAttempts: 8})
 	s.jobs.Register(jobs.Kind{Name: kindReminder, Handler: s.remind, Timeout: time.Minute})
+	s.jobs.Register(jobs.Kind{Name: kindRepairMove, Handler: s.repairMove, Timeout: 30 * time.Second, MaxAttempts: 5})
 }
 
 // Errors the screens show.
 var (
-	ErrNotFound    = fault.New(404, "not_found", "Not found")
-	ErrSlotTaken   = fault.Conflict("slot_taken", "This time is no longer free")
-	ErrUnavailable = fault.Conflict("unavailable", "This page takes no bookings now")
-	ErrClosed      = fault.Conflict("poll_closed", "This poll is closed")
-	ErrBusy        = fault.New(429, "too_many", "Too many at once; try again in a few minutes")
-	ErrSlugTaken   = fault.Conflict("slug_taken", "This address is taken")
-	ErrBadEmail    = fault.Invalid("email", "Give a real email address")
+	ErrNotFound           = fault.New(404, "not_found", "Not found")
+	ErrSlotTaken          = fault.Conflict("slot_taken", "This time is no longer free")
+	ErrBookingChanged     = fault.Conflict("booking_changed", "This booking changed. Open your booking link to see its current details.")
+	ErrUnavailable        = fault.Conflict("unavailable", "This page takes no bookings now")
+	ErrMeetingUnavailable = fault.New(503, "meeting_unavailable", "The video meeting could not be arranged. Try again later.")
+	ErrClosed             = fault.Conflict("poll_closed", "This poll is closed")
+	ErrBusy               = fault.New(429, "too_many", "Too many at once; try again in a few minutes")
+	ErrSlugTaken          = fault.Conflict("slug_taken", "This address is taken")
+	ErrBadEmail           = fault.Invalid("email", "Give a real email address")
 )
 
 // newToken is a secret for a link: 24 random bytes, and the SHA-256 the
@@ -182,14 +199,29 @@ func (s *Service) mailOn() bool { return s.mailer != nil && s.mailer.Enabled() }
 // mail server never holds up a booking, and is retried.
 type queuedMail struct {
 	Message mail.Message `json:"message"`
+	// Cancellations and jobs already in the queue before this field
+	// was added have no slot to check.
+	Booking *mailSlot `json:"booking,omitempty"`
+}
+
+// mailSlot identifies the reservation the letter describes. A calendar
+// edit can change the end alone or move the event to another calendar.
+type mailSlot struct {
+	ID       int64     `json:"id"`
+	Start    time.Time `json:"start"`
+	End      time.Time `json:"end"`
+	Reminder bool      `json:"reminder,omitempty"`
+	// A move back to the same time still supersedes an earlier letter.
+	// Jobs queued before the revision was added retain the slot check.
+	Revision *int64 `json:"revision,omitempty"`
 }
 
 // queueMail sends a message by the scheduler, never to a placeholder.
-func (s *Service) queueMail(ctx context.Context, m mail.Message) {
-	if !s.mailOn() || mail.Placeholder(m.To) {
+func (s *Service) queueMail(ctx context.Context, q queuedMail) {
+	if !s.mailOn() || mail.Placeholder(q.Message.To) {
 		return
 	}
-	if _, err := s.jobs.Enqueue(ctx, kindMail, "", queuedMail{Message: m}, s.now()); err != nil {
+	if _, err := s.jobs.Enqueue(ctx, kindMail, "", q, s.now()); err != nil {
 		s.log.WarnContext(ctx, "appointment mail not queued", "err", err)
 	}
 }
@@ -201,6 +233,40 @@ func (s *Service) sendQueued(ctx context.Context, payload json.RawMessage) error
 	}
 	if !s.mailOn() {
 		return jobs.Permanent(mail.ErrOff)
+	}
+	if slot := q.Booking; slot != nil {
+		// Check on every attempt, including retries after a mail outage.
+		// Release the database connection before contacting the mailer.
+		b, err := s.q.ApptBookingByID(ctx, slot.ID)
+		if errors.Is(err, errNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if b.Status != "booked" || b.CalendarID == nil || b.Email != q.Message.To ||
+			slot.Revision != nil && b.CalendarMoveRevision != *slot.Revision ||
+			!b.StartsAt.Equal(slot.Start) || !b.EndsAt.Equal(slot.End) {
+			return nil
+		}
+		now := s.now()
+		if !b.EndsAt.After(now) || slot.Reminder && !b.StartsAt.After(now) {
+			return nil
+		}
+		if b.Meeting != nil {
+			// The organiser may have ended the meeting while this
+			// letter was waiting for delivery. Keep the reservation.
+			_, closed, err := s.bookingInvitation(ctx, s.q, b)
+			if err != nil {
+				return err
+			}
+			if closed {
+				q.Message, err = s.closedMeetingMessage(ctx, b, q.Message, slot.Reminder)
+				if err != nil {
+					return err
+				}
+			}
+		}
 	}
 	return s.mailer.Send(ctx, q.Message)
 }

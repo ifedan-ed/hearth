@@ -801,13 +801,13 @@ func (q *Queries) TalkKeyedRoom(ctx context.Context, directKey *string) (int64, 
 }
 
 const talkMarkRead = `-- name: TalkMarkRead :one
-WITH t AS (
-    SELECT greatest(m.read_seq, least($3::bigint, r.last_seq))::bigint AS s
-    FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id WHERE m.room_id = $1 AND m.user_id = $2
+WITH target AS (
+    SELECT least($3::bigint, r.last_seq) AS seq FROM talk_rooms r WHERE r.id = $1
 )
-UPDATE talk_members m SET read_seq = t.s,
-    read_msgs = greatest(m.read_msgs, coalesce((SELECT x.num FROM talk_messages x WHERE x.room_id = $1 AND x.seq = t.s), 0))
-FROM t WHERE m.room_id = $1 AND m.user_id = $2 RETURNING m.read_seq, m.read_msgs
+UPDATE talk_members m SET read_seq = greatest(m.read_seq, target.seq),
+    read_msgs = greatest(m.read_msgs, coalesce((SELECT x.num FROM talk_messages x
+        WHERE x.room_id = m.room_id AND x.seq = greatest(m.read_seq, target.seq)), 0))
+FROM target WHERE m.room_id = $1 AND m.user_id = $2 RETURNING m.read_seq, m.read_msgs
 `
 
 type TalkMarkReadParams struct {
@@ -821,9 +821,9 @@ type TalkMarkReadRow struct {
 	ReadMsgs int64
 }
 
-// The read point moves forward only and never past the last message; the
-// count of written messages read comes from the message there (one
-// primary key lookup).
+// Clamp the device's request to the visible end of the room. A writer
+// may wait for a newer receipt, so take both maxima on the member being
+// updated. The message at the resulting point carries the written count.
 func (q *Queries) TalkMarkRead(ctx context.Context, arg TalkMarkReadParams) (TalkMarkReadRow, error) {
 	row := q.db.QueryRow(ctx, talkMarkRead, arg.RoomID, arg.UserID, arg.Seq)
 	var i TalkMarkReadRow
@@ -1982,7 +1982,7 @@ WITH r AS (
       AND EXISTS (SELECT 1 FROM users u WHERE u.id = rt.sender_id)
     ON CONFLICT DO NOTHING
 )
-SELECT ins.seq, ins.created_at, m.members, m.notified, r.kind AS room_kind, r.name AS room_name,
+SELECT ins.seq, ins.created_at, ins.num, m.members, m.notified, r.kind AS room_kind, r.name AS room_name,
        (CASE WHEN $1::smallint = 1 AND $2::bigint = 0 THEN coalesce((
            SELECT coalesce(nullif(u.display_name, ''), u.username) FROM users u WHERE u.id = $3 AND u.disabled_at IS NULL), '')
         ELSE '' END)::text AS sender_name,
@@ -2014,6 +2014,7 @@ type TalkSendParams struct {
 type TalkSendRow struct {
 	Seq        int64
 	CreatedAt  time.Time
+	Num        int64
 	Members    []int64
 	Notified   []int64
 	RoomKind   string
@@ -2066,6 +2067,7 @@ func (q *Queries) TalkSend(ctx context.Context, arg TalkSendParams) (TalkSendRow
 	err := row.Scan(
 		&i.Seq,
 		&i.CreatedAt,
+		&i.Num,
 		&i.Members,
 		&i.Notified,
 		&i.RoomKind,

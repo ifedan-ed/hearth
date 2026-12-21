@@ -84,13 +84,46 @@ phone.
 - Description: written in Markdown. Lines that start with `- [ ]`
   become a checklist that you tick on the card. The card's tile shows
   how many are done, such as 2/3.
-- Attachments: Attach from Files puts one of your files on the card
-  without copying it, and everyone on the board can open it. Upload
-  stores a file from your device in your Files, under Deck in a folder
-  named after the board, and attaches it.
+- Attachments holds the files people have put on the card.
 - Comments: type in the comment field and select Post. Type @ to
   mention someone; they are told.
 - Activity: what changed on the card and who changed it.
+
+## Attaching a file
+
+1. Open a card and select Attachments.
+2. Select Attach from Files.
+3. Choose one or more files and select Attach.
+
+To attach a file from your device, select Upload instead. Hearth stores
+it in Files under Deck in a folder named after the board.
+
+Everyone who can read the board can read an attachment while the person
+who attached it still has access. Changes to the original appear on the
+card. If someone moves the file, the attachment follows it. A new file
+with the old name stays separate.
+
+If Hearth says the selected file changed, close the picker and choose
+the file again. Remove takes an attachment off the card and leaves the
+file in Files.
+
+## Reading an attachment
+
+Open the card and select Attachments. Select the file name.
+
+If you already have access in Files, the file opens with your usual
+permissions. Use the folder button beside the attachment to show it
+in Files. If the file opens over the card, press Esc or use Back on
+a phone to return to Attachments. If Hearth asks whether to discard
+your text changes, select Cancel to keep editing.
+
+If you have access through the board alone, you can read PDFs and
+UTF-8 text files (.txt, up to 2 MB) on the card. Use the save button
+beside the attachment to keep a separate copy in Files. Download saves
+the file to your device, including formats the card cannot show.
+
+For a PDF, use Page zoom to enlarge the page or choose Fit width.
+For a longer document, enter the Page number and press Enter.
 
 ## Seeing upcoming cards
 

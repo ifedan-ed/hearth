@@ -1,14 +1,12 @@
 # Talk
 
-Talk is chat and calls between the people in your organisation. You can
-have direct chats, groups, open conversations that anyone can join, and
-voice and video calls. A chat is Encrypted or Standard:
+Use Talk for direct chats, groups, conversations and voice or video
+calls. You can also join a meeting from a calendar invitation or a booking.
 
-- Encrypted: messages are encrypted on your device before they are
-  sent, so the server stores only sealed messages it cannot read.
-- Standard: the server can read the messages, so it can search them,
-  let guests in by a link and answer for the Copilot. A Standard chat
-  shows an open lock next to its name.
+- In an Encrypted chat, your device encrypts each message before sending
+  it. The server stores only sealed messages it cannot read.
+- In a Standard chat, the server can read and search messages and answer
+  for the Copilot. A Standard chat shows an open lock next to its name.
 
 This page covers:
 
@@ -27,6 +25,11 @@ This page covers:
 Talk looks like a phone's chat app: messages from the same person are
 grouped in bubbles with their picture, the time and read marks sit
 inside each bubble, and reactions show as small pills under it.
+
+In a direct chat, a single tick means Sent. Two ticks mean Read.
+On the web, a new message stays unread while the tab is hidden or you
+are reading older messages. Return to the tab and scroll to the latest
+message to mark it read. You do not need to reply.
 
 ## Starting a chat
 
@@ -59,21 +62,24 @@ chats; select one to open its chat.
 
 ## Opening a conversation to others
 
-In a conversation's Chat details, Who can find it decides who sees it in
-Browse conversations: Invited people only, Everyone in the organisation,
-or A team.
+If you own a group or conversation, open Chat details. Under Who can
+find it, choose Invited people only, Everyone in the organisation or A
+team. This controls who sees it in Browse conversations.
 
-To give a conversation an address that any signed-in member can join
-by, select Make a link under Link. New link replaces the address, and
-Remove link ends it.
+You can also share a link. Under Link, select Make a link, then Copy
+link. An Encrypted conversation requires sign-in. A signed-in member of
+your organisation can follow the link and select Join.
 
-In a Standard conversation, the link also lets in guests who have no
-account: they type a name and then read and write in the chat. Guests
-are listed under Members with "Guest" next to their name, and the owner
-can remove them. New link or Remove link shuts out every guest who came
-by the old link.
+A Standard conversation link also works without a Hearth account. A
+visitor enters Your name and selects Join. They can read earlier text
+messages and write in the chat. The guest page has no calls, reactions
+or threads. Members see Guest beside the name the visitor supplied.
 
-People who join a conversation read its history from before they joined.
+Removing a guest under Members ends that guest's session. Anyone who
+still has the link can enter a name and join again. Select New link
+to replace the address or Remove link to close it. Both choices end
+guest access through the old link. People who joined as members stay
+in the conversation.
 
 ## Writing a message
 
@@ -285,8 +291,11 @@ Select Add (the plus) in the composer:
   on your device like a message. Files up to 25 MB are sent in the chat;
   a larger file is put in your Talk folder in Files and shared with the
   chat.
-- Share from Files: shares one of your files with the chat's members,
-  shown as a card.
+- Share from Files gives the chat's current members access to view the
+  selected file. If another file has taken its place, choose the file
+  again. If sharing fails for anyone, Talk withholds the card. People
+  already granted access keep it. Check the file's sharing settings in
+  Files before retrying.
 - New document, New spreadsheet, New presentation, New text document or
   New whiteboard: asks for a name, then makes the file in Files under
   Talk, in a folder named after the chat, shares it with everyone in the
@@ -295,9 +304,10 @@ Select Add (the plus) in the composer:
   gets no chat of its own.
 - Create a thread, and Smart picker (see below).
 
-Selecting a file's card in the chat opens it over the chat the same way,
-for anyone in the chat. A whiteboard opens in the drawing editor for
-everyone who may change it; Done saves it and returns to the chat.
+Select a file's card to open it over the chat. You need access to the
+file in Files. A conversation link alone gives no access to these
+files. If you can edit a whiteboard, it opens in the drawing editor.
+Select Done to save it and return to the chat.
 
 ### Using the smart picker
 
@@ -369,9 +379,13 @@ Select Call for a voice call, or Video call, in the chat's header.
 > read the chat's messages. For a call that the server cannot open, call
 > from an Encrypted chat.
 
-The others' Hearth rings on whatever screen they have open, with a
-browser notification when the tab is in the background and a
-notification under the bell. They select Answer or Decline.
+The call rings on the other members' open Hearth screens. They select
+Answer or Decline. The browser can also show a notification when
+Hearth is in the background. In groups of more than 100 people, the
+call appears in the chat and open tabs without a notification under
+each person's bell.
+
+Select Leave to stop a call while it still says Connecting.
 
 In the Hearth Talk app you hear a ringing tone while the other side's
 phone rings, and the call says Calling. The tone stops when they answer
@@ -384,7 +398,9 @@ During a call you can:
 - Switch camera on a phone;
 - Share screen from a computer, and Stop sharing;
 - Raise hand and Lower hand;
-- choose the microphone, camera and speaker under Devices;
+- choose the microphone and camera under Devices. If the browser
+  supports speaker selection, choose one there too. In Safari use the
+  device’s audio controls to change speakers.
 - switch between Speaker view and Grid view (a large call's grid shows
   a page at a time: Next page and Previous page, with whoever speaks
   always on the first page);
@@ -394,15 +410,17 @@ During a call you can:
 
 ### Ending a call
 
-In a call of two, Leave ends the call for both of you, and the other
+In a direct chat, Leave ends the call for both of you. The other
 person sees Call ended.
 
-In a group call, Leave takes you out and the call goes on for the
-others; it ends when the last person leaves. Whoever started the call,
-and the group's owners, also have End for everyone at the top of the
-call: it ends the call for all at once, and everyone sees Call ended.
-In a meeting, the organiser and the people invited from Hearth have End
-for everyone.
+In a group call, Leave takes you out. The call continues until the last
+person leaves. Whoever started the call and the group's owners can
+select End for everyone at the top of the call.
+
+In a Talk meeting, the organiser and invited Hearth members can also
+select End for everyone. This closes the current call. People can
+still use the meeting link until it expires or the organiser
+[ends the meeting](#organising-a-meeting).
 
 ### Sharing your screen with its sound
 
@@ -416,32 +434,39 @@ video playing in a tab.
 4. Select Share.
 
 The others hear the sound at its own level, and the shared screen shows
-a speaker mark. Stop sharing stops the sound too.
+a speaker mark. Stop sharing stops the sound too. You can stop from
+the call or from your browser. If the screen cannot reconnect, Hearth
+stops both the picture and its sound. Select Share screen to start again.
+If only the sound cannot reconnect, the picture stays visible.
 
 > Note: Firefox and Safari share the picture only. A tab's sound can
 > always be shared; the entire screen's sound only where the browser
 > offers it, which depends on the computer's system.
 
-A call in progress shows in its chat, with who is in it and a Join
-button. Every call leaves a line in the chat: answered and for how long,
-or missed.
+The chat shows who is in a call. Select Answer while it rings or Join
+to enter a call already in progress. Afterwards, a line in the chat
+shows how long the call lasted or whether you missed it.
 
-The sound and pictures of a call are encrypted end to end. If someone is
-taken out of the chat during a call, they leave the call too, and the
-others carry on under a new key.
+In an Encrypted chat, sound and pictures are encrypted end to end.
+Removing someone from the chat also removes them from the call.
 
 ### When the connection drops
 
-If your connection breaks during a call, the call shows Reconnecting
-within a few seconds and comes back by itself when the network does, also when you move from
-Wi-Fi to mobile data. Your microphone, camera and shared screen stay as
-they were. If it cannot come back within a minute and a half, the call
-says Connection lost.
+If the connection drops, Talk shows Reconnecting and tries to return
+to the same call. It uses the microphone, camera and speaker you
+chose if the browser can still find them. Otherwise it uses the
+browser defaults. Sharing continues if the browser still has your
+screen open. If Talk cannot reconnect, it shows Connection lost.
 
-If you reload the page during a call, it joins the same call again. If
-the browser then asks, select Turn on sound to hear the others. In a
-call of two, the other person sees Waiting for you to reconnect for up
-to 15 seconds before their call ends.
+If you reload the page in the same tab, Talk tries to rejoin the
+call. A muted microphone stays muted and a camera you turned off
+stays off. To share your screen after a reload, select Share screen
+again. Choose specific devices again after a reload or in a new
+call. If the browser asks, select Turn on sound to hear the others.
+
+In a direct chat, the other person waits up to 15 seconds for you to
+reconnect. If a meeting's call ended while you were away, select a
+join button on the meeting page to start or enter another call.
 
 Your connection is weak shows when your network is too slow for a good
 call; a person whose connection is weak has a small signal mark on
@@ -465,8 +490,8 @@ it.
   can.
 - Save to the chat keeps the board as a whiteboard file in the chat's
   folder in Files, shared with the chat's members, and posts it in the
-  chat. Saving again saves over the same file. In a meeting's call,
-  which has no chat, Download saves the board to your device.
+  chat. Saving again saves over the same file. In a Talk meeting,
+  select Download to save the board to your device.
 - Select Hide the whiteboard to go back to the videos. This hides it
   only for you. Minimising and reopening the call keeps your choice.
 
@@ -475,10 +500,10 @@ is.
 
 ### Splitting a call into breakout rooms
 
-In a group's call or a meeting's call, the host can split the people
-into smaller rooms and bring them back later. The host is whoever
-started the call, the chat's owners, or a meeting's organiser and the
-people invited to it.
+In a group call or a Talk meeting, a host can split people into
+smaller rooms and bring them back later. Group hosts are the person
+who started the call and the chat's owners. In a Talk meeting, the
+organiser and invited Hearth members are hosts.
 
 1. Select Breakout rooms during the call.
 2. Type the number of Rooms.
@@ -505,74 +530,126 @@ follow the rooms in the same way.
 
 ## Joining a meeting
 
-A meeting is a call that belongs to a calendar event or a booking (see
-[Adding a Talk meeting to an event](calendar.md#adding-a-talk-meeting-to-an-event)).
-Meetings are not listed in Talk. You reach one by its link: from the
-invitation, the email, the event in Calendar or the booking's page.
+Use the Hearth link in the invitation, calendar event, booking
+confirmation or booking page. Meetings have their own page outside
+the Talk chat list. See
+[Adding a video meeting to an event](calendar.md#adding-a-video-meeting-to-an-event).
 
-1. Open the meeting's link.
-2. If you are not signed in to Hearth, type Your name and select
-   Continue. The others see you under that name.
-3. If you need someone to let you in, the page tells you before you
-   join. Select Join with video, or Join with audio only. If the request
-   fails, the page shows the error and you can try again.
+Anyone with the link can see the meeting title, time and organiser
+before signing in. Share it only with people you want to invite.
 
-People signed in to Hearth join under their own name. You can join
-before the meeting starts. During the meeting you have the same controls
-as in any call, and Chat.
+1. Open the Hearth link. If the meeting is still being prepared, leave
+   the page open. It checks again automatically.
+2. Check the name shown under Joining as. If asked, enter your name
+   under Your name and select Continue. The browser remembers your
+   guest name for this meeting.
+3. For a Talk meeting, select Join with video or Join with audio only.
+   For another meeting service, check the service name and select Join.
+
+Select Cancel on the Hearth page to stop joining, including while you
+wait in the lobby. If joining fails, the page shows an error. You can
+try again. Once you are in a Talk call, select Leave to hang up.
+
+### Joining with Google Meet, Zoom, Microsoft Teams or BigBlueButton
+
+Join opens a separate tab. Keep the Hearth page open while you wait
+for admission. Closing the waiting tab cancels your request. If your
+browser blocks the tab, allow pop-ups for Hearth and select Join again.
+
+The service may ask you to sign in or wait in its own lobby.
+BigBlueButton receives the name you join with. In the new tab, use
+the service's controls for the microphone, camera and leaving the call.
+To return, select Join again on the Hearth page.
+
+Share only the Hearth invitation. Keep the address in the service's
+tab private. Someone with that address may be able to bypass the Hearth
+lobby.
+
+If Hearth cannot set up or confirm the meeting, contact the organiser.
+If you are the organiser, check the service and your
+[meeting account](settings.md#meetings). When Hearth cannot tell whether
+the meeting was created, check the service before creating another one.
+
+### Joining with plugNmeet
+
+Join opens a new tab and shares your name with the meeting service.
+Keep the Hearth page open while you wait. Closing the waiting tab also
+cancels your request. If your browser blocks the tab, allow pop-ups
+for Hearth and retry with Join.
+
+To return after leaving, select Join again on the Hearth page. Keep
+the address in the plugNmeet tab private. It contains a short-lived
+token for your visit. To invite others, share the Hearth link.
+
+Joining with the same account on another device can disconnect your
+first device. Leave the meeting there before switching devices.
 
 ### The lobby
 
-The organiser and the people invited to the event who have a Hearth
-account come straight in. Anyone else waits in the lobby after selecting
-Join, until someone lets them in; their page joins the call by itself
-then. Select Cancel to stop waiting.
+Sign in with the Hearth account invited to the event. Hearth checks
+the first 200 attendee addresses for matching accounts on this server.
+The organiser and members it recognises can enter directly and let
+others in. If you are further down the list or your address does not
+match, you may need to wait for admission.
 
-The organiser and the invited Hearth people see who is waiting, on the
-meeting's page and at the top of the call:
+Visitors who enter a name wait for admission unless the organiser has
+turned on Let people in directly. A guest chooses their own name.
+Check who is asking before you admit them.
 
-- Admit lets one person in, Admit all lets everyone waiting in.
-- Deny turns someone away. They cannot ask again from that page.
+If you see Waiting for someone to let you in, leave the page open.
+You join automatically when admitted.
+
+To manage the lobby, use Waiting to join on the Hearth page or at
+the top of a Talk call. When the meeting opens in another tab, keep
+the Hearth tab open and return to it to admit visitors.
+
+- Select Admit to let one person in.
+- Select Deny to turn one person away.
+- When several people are waiting, select Admit all to let them all
+  in. In a Talk call, scroll the list to see everyone.
 
 ### Joining by phone
 
-If your organisation has set up dial-in, a meeting's page shows Join by
-phone with one or more numbers and a PIN.
+If your organisation has set up dial-in, a Talk meeting's page shows
+Join by phone with one or more numbers and a PIN. The event description
+also includes these details. Hearth dial-in is available for Talk
+meetings only.
 
 1. Call one of the numbers.
 2. When asked, enter the PIN, then press #.
-3. Wait until someone in the meeting lets you in.
+3. If the lobby is on, wait for someone to let you in.
 
-On a phone you can tap the number: it dials and enters the PIN for you.
-An event with a meeting has the numbers and the PIN in its description
-too. People who join by phone are shown as Phone and the last four
-digits of their number.
+On a phone, tap the number to dial and send the PIN. Other participants
+see Phone and the last four digits of your number, or just Phone if
+the digits are unavailable.
 
 ### Chat in a meeting
 
-Select Chat in the call's controls to write to everyone in the call. A
-number on Chat shows messages you have not read. Someone who joins late
-sees what was said before they came. The chat goes from one browser to
-the others through the call and is not saved: when the call ends, it is
-gone.
+In a Talk meeting, select Chat to write to the people in the call.
+A number on Chat shows unread messages. On a phone, select Close the
+chat to return to the call controls.
+
+Someone who joins late can see up to 300 recent messages from people
+still in the call. The meeting chat lasts only for the current call.
 
 ### Organising a meeting
 
-If you organised the meeting, its page also shows:
+Sign in as the organiser and open the meeting's Hearth page.
 
-- Let people in directly: turn it on and nobody waits in the lobby;
-  those waiting come in at once.
-- Link works until, the time the link stops working. Change it and
-  select Save, or select An hour after the end to go back to the
-  default.
-- End meeting, then End for everyone, to close the meeting now.
+- Turn on Let people in directly to let anyone with the link join
+  without waiting. People already waiting can come in too.
+- Change Link works until and select Save. Select An hour after the
+  end to restore the default.
+- Select End meeting, then End for everyone to close the link now.
 
-When a meeting ends, at its time or because the event was cancelled,
-the call closes and the meeting's link says "This meeting has ended".
+When the link expires or the event or booking is cancelled, the
+Hearth page says This meeting has ended. If the call runs on another
+service, check there too. Closing the Hearth link may leave the
+external call running.
 
-> Note: As in a Standard chat, the server can see and hear a meeting's
-> call. Its sound and pictures are encrypted on the way between each
-> browser and Hearth.
+In a Talk meeting, the sound and pictures are encrypted between each
+browser and Hearth. The server can see and hear the meeting. For
+other services, the meeting service handles the call.
 
 ## Seeing a chat's media and files
 

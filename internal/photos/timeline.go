@@ -435,6 +435,12 @@ func (s *Service) windowSpine(ctx context.Context, u files.User, view string, at
 	return s.spineOf(ctx, u, view, at, sources)
 }
 
+// MatchesKey reports whether a timeline address names this version of
+// the picture. An old address can still serve a replacement after an edit.
+func (p Picture) MatchesKey(key string) bool {
+	return key != "" && p.ETag != "" && key == tierKey(p.ETag)
+}
+
 // tierKey is a short version of a file's etag for tier addresses.
 func tierKey(etag string) string {
 	var h uint32 = 2166136261

@@ -72,6 +72,26 @@ func TestRequestLine(t *testing.T) {
 	}
 }
 
+func TestPrivateInvitationRequestLog(t *testing.T) {
+	for _, path := range []string{"/p/booking/", "/p/book/", "/p/poll/", "/meet/", "/api/v1/talk/meet/", "/api/v1/meeting-connections/"} {
+		var buf bytes.Buffer
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET "+path+"{item}", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Location", "/meet/privateLocation")
+			w.WriteHeader(http.StatusSeeOther)
+		})
+		r := httptest.NewRequest("GET", path+"privateItem?state=privateState&code=privateCode", nil)
+		r.Header.Set("Referer", "https://hearth.test/p/booking/privateSource")
+		r.Header.Set("X-Talk-Guest", "privateGuest")
+		HTTP(newLogger(&buf, "info", nil), Pattern(mux)).ServeHTTP(httptest.NewRecorder(), r)
+		got := lines(t, &buf)
+		if len(got) != 1 || got[0]["route"] != path+"{item}" || got[0]["status"] != float64(303) ||
+			strings.Contains(buf.String(), "private") {
+			t.Errorf("unexpected access log for %s", path)
+		}
+	}
+}
+
 // Health checks are not logged; a request nobody signed has no user.
 func TestHealthAndAnonymous(t *testing.T) {
 	var buf bytes.Buffer

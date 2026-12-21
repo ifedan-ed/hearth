@@ -118,6 +118,74 @@ const kinds = [
   { kind: 'presentation', ext: 'pptx', part: 'ppt/slides/slide1.xml', boldMark: undefined },
 ] as const
 
+// The Citations tab belongs to the desktop editor. On a phone the
+// reader opens first, then the editing menu holds Insert citation.
+// Use a real touch on the icon (WebKit hit-tests its nested SVG use).
+test('a citation inserted from the phone menu survives closing and reopening the Word document', async ({ page, baseURL }, info) => {
+  test.skip(!/phone/.test(info.project.name), 'the phone editor is for phones')
+  test.setTimeout(300_000)
+  const who = unique(info, 'ofc')
+  await makeUser(baseURL!, who)
+  const api = await session(baseURL!, who)
+  const tap = async (target: ReturnType<Frame['locator']>) => {
+    await expect(target).toBeVisible({ timeout: 30_000 })
+    await target.scrollIntoViewIfNeeded()
+    const b = (await target.boundingBox())!
+    await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2)
+  }
+  try {
+    const lib = (await api.json('GET', '/references/libraries')).libraries[0].id
+    const title = 'Early detection in schools'
+    await api.json('POST', `/references/libraries/${lib}/items`, {
+      csl: { type: 'article-journal', title, author: [{ family: 'Okello', given: 'A' }], issued: { 'date-parts': [[2021]] } },
+    })
+    const doc = await api.json('POST', '/office/new', { folder: '/', kind: 'document', name: 'Fieldwork' })
+    await signIn(page, who, password)
+    await signedIn(page)
+    const open = async () => {
+      await page.goto('/office/' + doc.id)
+      await loaded(page)
+      const ed = await phoneEditor(page)
+      await ed.locator('.fab').tap({ timeout: 30_000 })
+      await expect(ed.locator('.fab')).toBeHidden()
+      await tap(ed.locator('#btn-settings').first())
+      await tap(ed.locator('.list li', { hasText: /^\s*Citations\s*$/ }).first())
+      await tap(ed.locator('.actions-modal.modal-in .actions-button', { hasText: 'Insert citation' }))
+      const panel = () => page.frames().find(f => f.url().includes('/hearth-references/panel.html'))
+      await expect.poll(() => !!panel(), { timeout: 30_000 }).toBe(true)
+      // A loaded iframe can still be sliding up with the editor's popup.
+      // Playwright checks stability within the child frame only. Wait for
+      // the parent transition so the first tap lands on the visible row.
+      const sheet = ed.locator('.plugin-window-popup.modal-in')
+      await expect(sheet).toBeVisible()
+      await sheet.evaluate(async node => {
+        await Promise.allSettled(node.getAnimations().map(a => a.finished))
+      })
+      await sheet.scrollIntoViewIfNeeded()
+      const p = panel()!
+      return { ed, p }
+    }
+    const { ed, p } = await open()
+    const insert = p.getByRole('button', { name: 'Insert: ' + title, exact: true })
+    await expect(insert).toBeVisible({ timeout: 30_000 })
+    await insert.tap()
+    await expect(p.getByRole('status')).toHaveText('Citation inserted', { timeout: 60_000 })
+    await tap(ed.locator('.plugin-window-popup .plugin-window-close'))
+    await expect(ed.locator('.plugin-window-popup')).toHaveCount(0, { timeout: 10_000 })
+    await page.getByRole('button', { name: 'Back to files' }).tap()
+    await expect(page.locator('.office-stage')).toHaveCount(0)
+    const xml = async () => zipPart(await api.bytes('/Fieldwork.docx'), 'word/document.xml')
+    expect(await until(async () => (await xml()).includes(title), 90_000), 'the paper in the saved DOCX').toBe(true)
+    expect((await xml()).match(/ZOTERO_ITEM CSL_CITATION/g)).toHaveLength(1)
+    const reopened = await open()
+    await reopened.p.getByRole('tab', { name: 'Citations', exact: true }).tap({ timeout: 30_000 })
+    await expect(reopened.p.locator('.doc-item .mark')).toHaveText(['(1)'], { timeout: 30_000 })
+    await expect(reopened.p.locator('.doc-item .sub')).toHaveText(['Okello 2021'])
+  } finally {
+    await api.ctx.dispose()
+  }
+})
+
 test('on a phone each kind of file is edited, formatted, saved and seen again', async ({ page, baseURL }, info) => {
   test.skip(!/phone/.test(info.project.name), 'the phone editor is for phones')
   test.setTimeout(420_000)

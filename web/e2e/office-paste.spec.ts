@@ -90,8 +90,9 @@ async function typeLine(page: Page, text: string) {
 // line before).
 async function settled(ed: Frame) {
   await expect.poll(() => ed.evaluate(() => {
-    const w = window as unknown as { editor?: { isLongAction(): boolean }, AscCommon?: { g_clipboardBase: { IsWorking(): boolean } } }
-    return !!w.editor && !w.editor.isLongAction() && !w.AscCommon!.g_clipboardBase.IsWorking()
+    const w = window as unknown as { editor?: { isLongAction(): boolean }, AscCommon: { g_clipboardBase: { IsWorking(): boolean, PasteReading: boolean } } }
+    const clip = w.AscCommon.g_clipboardBase
+    return !!w.editor && !w.editor.isLongAction() && !clip.PasteReading && !clip.IsWorking()
   }), { timeout: 15_000 }).toBe(true)
   await ed.page().waitForTimeout(300)
 }
@@ -108,10 +109,13 @@ async function menuPaste(page: Page, ed: Frame, info: TestInfo, name: string) {
   await paste.click()
 }
 
-// saved saves and waits until the file's text holds what is asked.
-async function saved(page: Page, api: Awaited<ReturnType<typeof session>>, path: string, ok: (text: string) => boolean) {
-  await page.waitForTimeout(1000)
-  await page.keyboard.press('Control+s')
+// Ask for the file once the editor has sent this change. A one-second
+// delay raced its own one-second autosave threshold. Check the actual
+// DOCX while it is still open, independently of the editor's status.
+async function saved(ed: Frame, api: Awaited<ReturnType<typeof session>>, path: string, ok: (text: string) => boolean) {
+  await settled(ed)
+  await expect(ed.getByText('All changes saved', { exact: true })).toBeVisible({ timeout: 30_000 })
+  await ed.page().keyboard.press('Control+s')
   return until(async () => {
     try {
       return ok(docText(await api.bytes(path)))
@@ -137,7 +141,7 @@ test.describe('desktop', () => {
     await page.keyboard.press('End')
     await page.keyboard.press('Enter')
     await menuPaste(page, ed, info, 'office-paste-menu')
-    expect(await saved(page, api, '/Own copy.docx', (t) => count(t, line) >= 2)).toBe(true)
+    expect(await saved(ed, api, '/Own copy.docx', (t) => count(t, line) >= 2)).toBe(true)
     await expect(warning(ed)).toHaveCount(0)
     // One read, asked for inside the press.
     const reads = await ed.evaluate(() => window.__reads)
@@ -160,7 +164,7 @@ test.describe('desktop', () => {
     await page.keyboard.press('Enter')
     await menuPaste(page, ed, info, 'office-paste-keys-menu')
     const file = '/Same as keys.docx'
-    const three = await saved(page, api, file, (t) => count(t, line) === 3)
+    const three = await saved(ed, api, file, (t) => count(t, line) === 3)
     // Kept when the count is wrong, so the failure shows what was saved.
     if (!three) writeFileSync(info.outputPath('Same as keys.docx'), await api.bytes(file))
     expect(three).toBe(true)
@@ -179,7 +183,7 @@ test.describe('desktop', () => {
     expect(ps[2]).toBe(ps[1])
     // One Ctrl+Z: the menu's paste is gone, not merely restyled.
     await page.keyboard.press('Control+z')
-    expect(await saved(page, api, file, (t) => count(t, line) === 2)).toBe(true)
+    expect(await saved(ed, api, file, (t) => count(t, line) === 2)).toBe(true)
     await expect(warning(ed)).toHaveCount(0)
   })
 
@@ -199,7 +203,7 @@ test.describe('desktop', () => {
     await typeLine(page, 'Before')
     await page.keyboard.press('Enter')
     await menuPaste(page, ed, info, 'office-paste-outside-menu')
-    expect(await saved(page, api, '/Outside.docx', (t) => t.includes(line))).toBe(true)
+    expect(await saved(ed, api, '/Outside.docx', (t) => t.includes(line))).toBe(true)
     await expect(warning(ed)).toHaveCount(0)
     expect(await ed.evaluate(() => window.__reads)).toEqual([true])
   })

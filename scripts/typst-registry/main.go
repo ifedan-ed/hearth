@@ -14,6 +14,7 @@ import (
 	"os"
 
 	"hearth/internal/typstpkg/typstpkgtest"
+	"hearth/scripts/internal/e2eport"
 )
 
 type entry = typstpkgtest.Entry
@@ -37,5 +38,5 @@ func main() {
 		}
 		http.NotFound(w, r)
 	})
-	log.Fatal(http.ListenAndServe(os.Args[1], nil))
+	log.Fatal(e2eport.Serve(os.Args, nil))
 }

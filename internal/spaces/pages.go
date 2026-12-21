@@ -371,7 +371,7 @@ func (s *Service) SavePage(ctx context.Context, actor Actor, spaceID, id int64, 
 	}
 	var out Page
 	err = db.InTx(ctx, s.pool, func(q *store.Queries) error {
-		a, r, err := s.editable(ctx, q, actor, spaceID, id)
+		a, r, err := s.lockEditable(ctx, q, actor, spaceID, id)
 		if err != nil {
 			return err
 		}
@@ -402,6 +402,19 @@ func (s *Service) SavePage(ctx context.Context, actor Actor, spaceID, id int64, 
 	return out, err
 }
 
+// lockEditable serialises changes with votes and withdrawals. Read the
+// version and pending state after taking the page lock, since a vote
+// ahead of us may have published the draft while we waited.
+func (s *Service) lockEditable(ctx context.Context, q *store.Queries, actor Actor, spaceID, id int64) (access, store.SpacePage, error) {
+	if _, err := q.LockApprovalPage(ctx, store.LockApprovalPageParams{ID: id, SpaceID: spaceID}); err != nil {
+		if db.NotFound(err) {
+			err = fault.NotFound
+		}
+		return access{}, store.SpacePage{}, err
+	}
+	return s.editable(ctx, q, actor, spaceID, id)
+}
+
 func (s *Service) editable(ctx context.Context, q *store.Queries, actor Actor, spaceID, id int64) (access, store.SpacePage, error) {
 	a, err := s.open(ctx, q, actor, spaceID)
 	if err != nil {
@@ -429,6 +442,7 @@ func (s *Service) saveDraft(ctx context.Context, q *store.Queries, a access, r s
 	if err := s.checkContent(ctx, q, a.space.ID, &c); err != nil {
 		return r, err
 	}
+	// Both SavePage and SetUp already hold the page lock.
 	if r.State == "pending" {
 		if err := q.CancelApprovalsFor(ctx, store.CancelApprovalsForParams{Target: "page", TargetID: r.ID}); err != nil {
 			return r, err
@@ -461,7 +475,7 @@ func (s *Service) PublishPage(ctx context.Context, actor Actor, spaceID, id int6
 	var out Page
 	var tell func()
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
-		a, r, err := s.editable(ctx, q, actor, spaceID, id)
+		a, r, err := s.lockEditable(ctx, q, actor, spaceID, id)
 		if err != nil {
 			return err
 		}
@@ -567,7 +581,7 @@ func (s *Service) RestorePageVersion(ctx context.Context, actor Actor, spaceID, 
 func (s *Service) DeletePage(ctx context.Context, actor Actor, spaceID, id int64) error {
 	var gone []int64
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
-		a, _, err := s.editable(ctx, q, actor, spaceID, id)
+		a, _, err := s.lockEditable(ctx, q, actor, spaceID, id)
 		if err != nil {
 			return err
 		}

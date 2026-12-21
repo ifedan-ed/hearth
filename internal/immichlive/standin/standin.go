@@ -1,4 +1,4 @@
-// Package standin is a stand-in Immich 3.4 server for tests: the part of
+// Package standin is a stand-in Immich 3 or 4 server for tests: the part of
 // Immich's API that internal/immichlive uses, over a made-up library
 // (generated pictures of skies, hills and suns; made-up albums; a few
 // real city names). It answers the Go tests (httptest) and the
@@ -36,8 +36,11 @@ import (
 	"time"
 )
 
-// Key is the only API key the stand-in accepts.
+// Key is the normal test key, with the permissions selected by Options.
 const Key = "standin-immich-key"
+
+// ReadOnlyKey can use the pickers but cannot change the stand-in library.
+const ReadOnlyKey = "standin-immich-read-only"
 
 // Owner is the key's account.
 const Owner = "11111111-1111-4111-8111-111111111111"
@@ -70,6 +73,7 @@ type Asset struct {
 // Server is the stand-in.
 type Server struct {
 	mu       sync.Mutex
+	major    int
 	assets   []*Asset
 	byID     map[string]*Asset
 	albums   []string
@@ -83,6 +87,8 @@ type Server struct {
 
 // Options shape the library.
 type Options struct {
+	// Major selects the Immich API version (default 3).
+	Major int
 	// Count of photos (default 480).
 	Count int
 	// Permissions of the key (default every one Hearth uses).
@@ -102,6 +108,9 @@ var tags = []string{"beach", "mountain", "sunset", "forest", "city", "lake", "sn
 // New makes a stand-in with a library built from a fixed seed (the same
 // library every run).
 func New(o Options) *Server {
+	if o.Major == 0 {
+		o.Major = 3
+	}
 	if o.Count == 0 {
 		o.Count = 480
 	}
@@ -109,7 +118,7 @@ func New(o Options) *Server {
 		o.Permissions = []string{"user.read", "asset.read", "asset.view", "asset.download", "album.read", "person.read", "map.read",
 			"asset.upload", "asset.delete", "asset.copy", "stack.read", "stack.create", "stack.delete", "asset.update"}
 	}
-	s := &Server{byID: map[string]*Asset{}, perms: o.Permissions, pics: map[string][]byte{}, sums: map[string]string{},
+	s := &Server{major: o.Major, byID: map[string]*Asset{}, perms: o.Permissions, pics: map[string][]byte{}, sums: map[string]string{},
 		albums: []string{"Summer by the sea", "Hiking", "Garden year", "Family"}}
 	r := rand.New(rand.NewPCG(7, 11))
 	day := time.Date(2026, 11, 28, 17, 30, 0, 0, time.UTC)
@@ -258,12 +267,25 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.requests = append(s.requests, r.Method+" "+r.URL.Path)
 	p := strings.TrimPrefix(r.URL.Path, "/api/")
 	if p == "server/version" {
-		writeJSON(w, 200, map[string]any{"major": 3, "minor": 4, "patch": 2})
+		minor, patch := 0, 0
+		if s.major == 3 {
+			minor, patch = 4, 2
+		}
+		writeJSON(w, 200, map[string]any{"major": s.major, "minor": minor, "patch": patch})
 		return
 	}
-	if r.Header.Get("x-api-key") != Key {
+	key := r.Header.Get("x-api-key")
+	if key != Key && key != ReadOnlyKey {
 		writeJSON(w, 401, map[string]any{"message": "Invalid API key"})
 		return
+	}
+	perms := s.perms
+	if key == ReadOnlyKey {
+		if r.Method != "GET" && p != "search/smart" && p != "search/metadata" {
+			writeJSON(w, 403, map[string]any{"message": "Read only"})
+			return
+		}
+		perms = []string{"user.read", "asset.read", "asset.view", "asset.download", "album.read"}
 	}
 	parts := strings.Split(p, "/")
 	q := r.URL.Query()
@@ -271,7 +293,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "users/me":
 		writeJSON(w, 200, map[string]any{"id": Owner, "name": "Sam Example"})
 	case p == "api-keys/me":
-		writeJSON(w, 200, map[string]any{"permissions": s.perms})
+		writeJSON(w, 200, map[string]any{"permissions": perms})
 	case p == "timeline/buckets":
 		s.buckets(w, q)
 	case p == "timeline/bucket":
@@ -299,7 +321,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.upload(w, r)
 	case p == "assets" && r.Method == "DELETE":
 		s.trash(w, r)
-	case len(parts) == 2 && parts[0] == "assets" && r.Method == "PUT":
+	case len(parts) == 2 && parts[0] == "assets" && r.Method != "GET":
+		if !((s.major == 3 && r.Method == "PUT") || (s.major == 4 && r.Method == "PATCH")) {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
 		s.update(w, r, parts[1])
 	case len(parts) >= 2 && parts[0] == "assets":
 		a := s.byID[parts[1]]
@@ -458,6 +484,10 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request, smart bool) {
 }
 
 func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
+	if !s.can("asset.upload") {
+		writeJSON(w, 403, map[string]any{"message": "Missing required permission: asset.upload"})
+		return
+	}
 	if err := r.ParseMultipartForm(64 << 20); err != nil {
 		writeJSON(w, 400, map[string]any{"message": err.Error()})
 		return
@@ -578,7 +608,7 @@ func (s *Server) can(perm string) bool {
 	return slices.Contains(s.perms, perm) || slices.Contains(s.perms, "all")
 }
 
-// update is PUT /api/assets/{id}: the favourite only.
+// update is PUT on Immich 3 and PATCH on Immich 4, for favourites only.
 func (s *Server) update(w http.ResponseWriter, r *http.Request, id string) {
 	if !s.can("asset.update") {
 		writeJSON(w, 403, map[string]any{"message": "Missing required permission: asset.update"})

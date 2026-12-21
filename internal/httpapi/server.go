@@ -35,6 +35,7 @@ import (
 	"hearth/internal/backup"
 	"hearth/internal/backup/personal"
 	"hearth/internal/changes"
+	"hearth/internal/conferenceauth"
 	"hearth/internal/config"
 	"hearth/internal/copilot"
 	"hearth/internal/db/store"
@@ -68,6 +69,7 @@ import (
 	"hearth/internal/photos"
 	"hearth/internal/pictures"
 	"hearth/internal/pim"
+	"hearth/internal/plugnmeet"
 	"hearth/internal/proofing"
 	"hearth/internal/push"
 	"hearth/internal/readaudit"
@@ -134,6 +136,10 @@ type Server struct {
 	// (nil with Talk).
 	talk     *talk.Service
 	talkbots *talkbots.Service
+	// plugnmeet receives signed notifications only when configured.
+	plugnmeet *plugnmeet.Service
+	// conferences exchanges delegated grants only when configured.
+	conferences *conferenceauth.Service
 	// photos is nil when PHOTOS=off.
 	photos *photos.Service
 	immich *immichlive.Service
@@ -278,6 +284,8 @@ type Deps struct {
 	Passwords      *passwords.Service
 	Talk           *talk.Service
 	TalkBots       *talkbots.Service
+	PlugNmeet      *plugnmeet.Service
+	Conferences    *conferenceauth.Service
 	Photos         *photos.Service
 	// Immich is people's own Immich, live in Photos; nil with Photos off.
 	Immich    *immichlive.Service
@@ -343,6 +351,8 @@ func New(mux Mux, d Deps) *Server {
 		hub: d.Hub, scanner: d.ScanWatch, errors: d.ClientErrors, log: d.Log, cookieName: CookieName(d.Config),
 		feed: d.Feed, draining: d.Draining}
 	s.mailConsole = d.MailConsole
+	s.plugnmeet = d.PlugNmeet
+	s.conferences = d.Conferences
 	s.releases = appreleases.New(d.Config.AppReleasesDir)
 	if len(d.Config.MasterKey) > 0 {
 		var err error
@@ -436,6 +446,8 @@ func New(mux Mux, d Deps) *Server {
 	s.registerReferences()
 	s.registerIndex()
 	s.registerAppointments()
+	s.registerPlugNmeet()
+	s.registerMeetingConnections()
 	return s
 }
 
@@ -466,10 +478,11 @@ var renamed = map[reflect.Type]string{
 	reflect.TypeFor[files.Node]():  "FileNode",
 	reflect.TypeFor[reader.Mark](): "ReaderMark",
 	// Generic names in their own package, named for it in the API.
-	reflect.TypeFor[passwords.State]():    "PasswordsState",
-	reflect.TypeFor[passwords.Settings](): "PasswordsSettings",
-	reflect.TypeFor[mail.Settings]():      "MailServerSettings",
-	reflect.TypeFor[mail.Answer]():        "MailTestAnswer",
+	reflect.TypeFor[conferenceauth.Connection](): "MeetingConnection",
+	reflect.TypeFor[passwords.State]():           "PasswordsState",
+	reflect.TypeFor[passwords.Settings]():        "PasswordsSettings",
+	reflect.TypeFor[mail.Settings]():             "MailServerSettings",
+	reflect.TypeFor[mail.Answer]():               "MailTestAnswer",
 	// Comments on rows and pages (internal/comments), beside Files' own.
 	reflect.TypeFor[comments.Comment]():  "ThreadComment",
 	reflect.TypeFor[comments.Reaction](): "CommentReaction",

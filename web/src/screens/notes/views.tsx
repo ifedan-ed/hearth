@@ -18,11 +18,11 @@ import { on } from '../../lib/events'
 import { whenIdle } from '../../lib/idle'
 import { Icon } from '../../ui/icons'
 import { IconButton, Loading } from '../../ui/ui'
-import { readInk, type Ink } from './ink'
+import { followInk, readInk, type Ink } from './ink'
 import { InkPaths, inkKit } from './inkpaths'
 import { fileURL, resolvePath } from './napi'
 import type { PageCtx } from './extensions'
-import type { EditorProps, Start } from './ink/InkEditor'
+import type { Drawing, EditorProps, Start } from './ink/InkEditor'
 import SketchEditor from './SketchLoader'
 import './ink.css'
 
@@ -33,45 +33,45 @@ let editorChunk: Promise<ComponentType<EditorProps>> | null = null
 let loadedEditor: ComponentType<EditorProps> | null = null
 const loadEditor = () => (editorChunk ??= import('./ink/InkEditor').then((m) => (loadedEditor = m.default)))
 
-// The drawings as their editors last showed them, by file. The page's
-// editor makes a block's view again now and then (a co-editor's change
-// through the live state replaces the document's nodes); the new view
-// starts from this, with the editor at once, so a stroke drawn a moment
-// before (not yet in the file) is still there and nothing is read again.
-const shown = new Map<string, Ink>()
-
-// What a drawing's editor starts with (a pen stroke under way, or Draw
-// pressed), by the drawing's file. Kept outside the view: the page's
-// editor may make the view again (a save, a co-editor's change) between
-// the press and the editor's arrival, and the press must survive that.
-const starts = new Map<string, Start>()
-
+// Each open page owns its drawing sessions. A block can be replaced
+// without losing its press, strokes or undo steps. Reopening the page
+// reads the file again, even if another page had a drawing at this path.
 export function InkView({ node, extension, deleteNode, selected }: NodeViewProps) {
   const ctx = extension.options.ctx as PageCtx
-  const src = String(node.attrs.src ?? '')
-  const path = resolvePath(ctx.path, src)
-  const [ink, setInk] = useState<Ink | null>(() => shown.get(path) ?? null)
+  const path = resolvePath(ctx.path, String(node.attrs.src ?? ''))
+  const drawings = ctx.drawings ??= new Map<string, Drawing>()
+  let slot = drawings.get(path)
+  if (!slot) drawings.set(path, slot = {})
+  return <DrawingView key={path} path={path} slot={slot} ctx={ctx} selected={selected} deleteNode={deleteNode} />
+}
+
+function DrawingView({ path, slot, ctx, selected, deleteNode }: Pick<NodeViewProps, 'selected' | 'deleteNode'> & {
+  path: string; slot: Drawing; ctx: PageCtx
+}) {
+  const [ink, setInk] = useState<Ink | null>(() => slot.edit?.ink ?? null)
   const [Editor, setEditor] = useState<ComponentType<EditorProps> | null>(() => loadedEditor)
   const [, setStarted] = useState(0)
   const begin = (st: Start) => {
-    starts.set(path, st)
+    slot.start = st
     setStarted((n) => n + 1)
     editor()
   }
 
   const load = useCallback(() => { void readInk(path).then(setInk) }, [path])
-  useEffect(() => { if (!shown.has(path)) load() }, [path, load])
+  useEffect(() => { if (!slot.edit) load() }, [slot, load])
   // Someone else's save of this block, before the editor took over: draw
   // their strokes too (the editor merges them itself).
-  useEffect(() => on('files', (d: { name?: string }) => { if (d.name === base(path) && !Editor) load() }), [path, load, Editor])
+  useEffect(() => {
+    if (!ctx.canEdit || !Editor) return followInk(path, load)
+  }, [path, load, Editor, ctx.canEdit])
   const editor = useCallback(() => { void loadEditor().then((E) => setEditor(() => E)) }, [])
   // Ready the editor while the page is idle, on pages that can be edited;
   // at once when a press is waiting for it.
   useEffect(() => {
     if (!ctx.canEdit) return
-    if (starts.has(path)) return editor()
+    if (slot.start) return editor()
     return whenIdle(editor)
-  }, [ctx.canEdit, editor, path])
+  }, [ctx.canEdit, editor, slot])
 
   // A pen on the drawing before the editor (or the drawing's file) is
   // loaded: keep its points (screen positions; the editor maps them)
@@ -101,10 +101,10 @@ export function InkView({ node, extension, deleteNode, selected }: NodeViewProps
     begin({ pen })
   }
 
-  if (Editor && ink) {
+  if (ctx.canEdit && Editor && ink) {
     return (
       <NodeViewWrapper className={`note-ink${selected ? ' selected' : ''}`} data-ink="" contentEditable={false}>
-        <Editor kit={inkKit} path={path} initial={ink} start={starts.get(path)} onStarted={() => starts.delete(path)} onShown={(i) => shown.set(path, i)} onRemove={() => deleteNode()} />
+        <Editor kit={inkKit} path={path} initial={ink} slot={slot} onRemove={() => deleteNode()} />
       </NodeViewWrapper>
     )
   }

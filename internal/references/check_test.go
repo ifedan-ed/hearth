@@ -114,6 +114,21 @@ func TestImportChecksEachRecordAtItsSource(t *testing.T) {
 		!strings.Contains(res.Problems[0], trialTitle) {
 		t.Fatalf("problems %q", res.Problems)
 	}
+	// Both titles need their own verdict, but one official record decides them.
+	asked := 0
+	w.callsMu.Lock()
+	for _, path := range w.calls {
+		if strings.HasPrefix(strings.ToLower(path), "/works/"+trialDOI+"/") {
+			asked++
+		}
+	}
+	w.callsMu.Unlock()
+	if asked != 1 {
+		t.Errorf("asked Crossref %d times about the same DOI", asked)
+	}
+	if len(res.Recent) != res.Added || res.Recent[0].ID != res.IDs[0] || res.Recent[0].Title != trialTitle {
+		t.Errorf("recent records did not use the official title: %+v", res.Recent)
+	}
 	get := func(id int64) Record {
 		t.Helper()
 		r, err := w.s.Get(ctx, w.dan, w.personal, id)
@@ -198,12 +213,12 @@ func TestCreateAndPastedIdentifiers(t *testing.T) {
 	ctx := context.Background()
 	g := w.personal
 	first, err := w.s.Create(ctx, w.dan, g, NewRecord{CSL: csl.Item{Type: "article-journal", DOI: trialDOI}})
-	if err != nil || first.Check.State != checkVerified || first.CSL.Title != trialTitle {
+	if err != nil || first.Existing || first.Check.State != checkVerified || first.CSL.Title != trialTitle {
 		t.Fatalf("by DOI %+v %v", first, err)
 	}
 	coll, _ := w.s.CreateCollection(ctx, g, CollectionEdit{Name: "Read"})
 	second, err := w.s.Create(ctx, w.dan, g, NewRecord{CSL: csl.Item{Type: "article-journal", Title: trialTitle, DOI: "https://doi.org/10.1056/NEJMoa2034577"}, Collection: coll.ID})
-	if err != nil || second.ID != first.ID || !slices.Contains(second.Collections, coll.ID) {
+	if err != nil || !second.Existing || second.ID != first.ID || !slices.Contains(second.Collections, coll.ID) {
 		t.Fatalf("the same paper again %+v %v", second, err)
 	}
 	pre, err := w.s.Create(ctx, w.dan, g, NewRecord{CSL: csl.Item{Type: "article", Title: "Attention is all you need", URL: "https://arxiv.org/abs/1706.03762"}})

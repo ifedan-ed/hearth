@@ -1050,7 +1050,8 @@ func (q *Queries) PhotoStageCounts(ctx context.Context, userID int64) ([]PhotoSt
 
 const photoTrashAssets = `-- name: PhotoTrashAssets :many
 
-SELECT t.id AS trash_id, a.file_id, a.thumbhash, a.kind, a.width, a.height, a.sha256, e.etag, a.duration_ms
+SELECT t.id AS trash_id, a.file_id, (CASE WHEN a.etag = e.etag THEN a.thumbhash END)::bytea AS thumbhash,
+       a.kind, a.width, a.height, a.sha256, e.etag, a.duration_ms
 FROM trash_items t
 JOIN fs_entries e ON e.storage_key = 'trash:' || t.id::text AND e.path = ''
 JOIN photo_assets a ON a.file_id = e.id
@@ -1102,7 +1103,8 @@ func (q *Queries) PhotoTrashAssets(ctx context.Context, ids []int64) ([]PhotoTra
 }
 
 const photoWindow = `-- name: PhotoWindow :many
-SELECT a.file_id, a.thumbhash, a.taken_local, a.kind, a.duration_ms, a.width, a.height, a.sha256, e.etag,
+SELECT a.file_id, (CASE WHEN a.etag = e.etag THEN a.thumbhash END)::bytea AS thumbhash,
+       a.taken_local, a.kind, a.duration_ms, a.width, a.height, a.sha256, e.etag,
        EXISTS (SELECT 1 FROM favourites f WHERE f.user_id = $1::bigint AND f.file_id = a.file_id) AS favourite,
        -- The pairs under it: 1 a Live Photo's video, 2 a RAW (one look).
        coalesce((SELECT bit_or(CASE c.role WHEN 'live' THEN 1 ELSE 2 END) FROM photo_assets c WHERE c.parent_id = a.file_id), 0)::int AS pairs,
@@ -1199,9 +1201,12 @@ func (q *Queries) RemovePhotoItems(ctx context.Context, ids []int64) error {
 	return err
 }
 
-const savePhotoHeader = `-- name: SavePhotoHeader :exec
+const savePhotoHeader = `-- name: SavePhotoHeader :execrows
 INSERT INTO photo_assets (file_id, kind, mime, taken_at, taken_local, tz_offset, date_source, width, height, orientation, duration_ms)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+SELECT $1::bigint, $2::text, $3::text, $4::timestamptz,
+       $5::timestamp, $6::smallint, $7::text, $8::int,
+       $9::int, $10::smallint, $11::int
+WHERE EXISTS (SELECT 1 FROM fs_entries e WHERE e.id = $1::bigint AND e.etag = $12::text FOR SHARE)
 ON CONFLICT (file_id) DO UPDATE SET kind = EXCLUDED.kind, mime = EXCLUDED.mime, width = EXCLUDED.width, height = EXCLUDED.height,
     orientation = EXCLUDED.orientation, duration_ms = EXCLUDED.duration_ms,
     taken_at = CASE WHEN photo_assets.date_source IN ('import', 'manual') THEN photo_assets.taken_at ELSE EXCLUDED.taken_at END,
@@ -1222,13 +1227,14 @@ type SavePhotoHeaderParams struct {
 	Height      int32
 	Orientation int16
 	DurationMs  int32
+	Etag        string
 }
 
 // What a file's headers say, read when it is written (header.go): its
 // date and size at once, before the meta stage reads the rest. A date an
 // import or a person set (import, manual) stays.
-func (q *Queries) SavePhotoHeader(ctx context.Context, arg SavePhotoHeaderParams) error {
-	_, err := q.db.Exec(ctx, savePhotoHeader,
+func (q *Queries) SavePhotoHeader(ctx context.Context, arg SavePhotoHeaderParams) (int64, error) {
+	result, err := q.db.Exec(ctx, savePhotoHeader,
 		arg.FileID,
 		arg.Kind,
 		arg.Mime,
@@ -1240,16 +1246,22 @@ func (q *Queries) SavePhotoHeader(ctx context.Context, arg SavePhotoHeaderParams
 		arg.Height,
 		arg.Orientation,
 		arg.DurationMs,
+		arg.Etag,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const savePhotoMeta = `-- name: SavePhotoMeta :exec
+const savePhotoMeta = `-- name: SavePhotoMeta :execrows
 UPDATE photo_assets SET etag = $2, kind = $3, mime = $4, sha256 = $5, sha1 = $6, first_sha256 = coalesce(first_sha256, $5),
     taken_at = $7, taken_local = $8, tz_offset = $9, date_source = $10, width = $11, height = $12, orientation = $13,
     duration_ms = $14, camera_make = $15, camera_model = $16, lens = $17, exif = $18, latitude = $19, longitude = $20,
-    altitude = $21, live_id = $22, raw_preview_offset = $23, raw_preview_length = $24, indexed_at = now()
+    altitude = $21, live_id = $22, raw_preview_offset = $23, raw_preview_length = $24, indexed_at = now(),
+    thumbhash = CASE WHEN etag = $2 THEN thumbhash END
 WHERE file_id = $1
+  AND EXISTS (SELECT 1 FROM fs_entries e WHERE e.id = $1 AND e.etag = $2 FOR SHARE)
 `
 
 type SavePhotoMetaParams struct {
@@ -1280,8 +1292,8 @@ type SavePhotoMetaParams struct {
 }
 
 // The meta stage's result.
-func (q *Queries) SavePhotoMeta(ctx context.Context, arg SavePhotoMetaParams) error {
-	_, err := q.db.Exec(ctx, savePhotoMeta,
+func (q *Queries) SavePhotoMeta(ctx context.Context, arg SavePhotoMetaParams) (int64, error) {
+	result, err := q.db.Exec(ctx, savePhotoMeta,
 		arg.FileID,
 		arg.Etag,
 		arg.Kind,
@@ -1307,7 +1319,10 @@ func (q *Queries) SavePhotoMeta(ctx context.Context, arg SavePhotoMetaParams) er
 		arg.RawPreviewOffset,
 		arg.RawPreviewLength,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const savePhotoSpine = `-- name: SavePhotoSpine :exec
@@ -1414,20 +1429,6 @@ type SetPhotoStagesParams struct {
 // --------------------------------------------------------------- stages --
 func (q *Queries) SetPhotoStages(ctx context.Context, arg SetPhotoStagesParams) error {
 	_, err := q.db.Exec(ctx, setPhotoStages, arg.Ids, arg.Stage)
-	return err
-}
-
-const setPhotoThumbhash = `-- name: SetPhotoThumbhash :exec
-UPDATE photo_assets SET thumbhash = $2 WHERE file_id = $1
-`
-
-type SetPhotoThumbhashParams struct {
-	FileID    int64
-	Thumbhash []byte
-}
-
-func (q *Queries) SetPhotoThumbhash(ctx context.Context, arg SetPhotoThumbhashParams) error {
-	_, err := q.db.Exec(ctx, setPhotoThumbhash, arg.FileID, arg.Thumbhash)
 	return err
 }
 

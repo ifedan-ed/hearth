@@ -73,6 +73,278 @@ async function mediaProtocol(page: Page): Promise<string> {
   })
 }
 
+test('calls: mute and camera off during a rejoin survive the rejoin and a reload', async ({ baseURL }, info) => {
+  test.setTimeout(150_000)
+  const a = unique(info, 'mutea')
+  const b = unique(info, 'muteb')
+  const adaName = `Ada ${a}`
+  const benName = `Ben ${b}`
+  const ada0 = await makeUser(baseURL!, a, { displayName: adaName })
+  await makeUser(baseURL!, b, { displayName: benName })
+  const use = { ...info.project.use, permissions: ['camera', 'microphone'] }
+  const ben = await person(chrome, baseURL!, b, use)
+  const ada = await person(chrome, baseURL!, a, use)
+  const { page } = ada
+  let release!: () => void
+  const gate = new Promise<void>((done) => { release = done })
+  try {
+    await openTalk(ben.page)
+    await openTalk(page)
+    await startWith(page, b, benName)
+    await ben.page.getByRole('listitem').filter({ hasText: adaName }).click()
+    await page.getByRole('button', { name: 'Video call' }).click()
+    const ring = ben.page.getByRole('alertdialog', { name: `Video call from ${adaName}` })
+    await ring.getByRole('button', { name: 'Answer' }).click({ timeout: 20_000 })
+    const call = page.getByRole('dialog', { name: `Call: ${benName}` })
+    const tile = ben.page.locator(`.call-tile[data-identity="${ada0.id}"]:not([data-screen])`)
+    const button = (name: string) => call.getByRole('button', { name, exact: true })
+    const pictures = () => expect.poll(async () => (await framesOf(ben.page, String(ada0.id))).frames, { timeout: 20_000 }).toBeGreaterThan(3)
+    const sound = () => expect.poll(() => soundLevel(ben.page), { timeout: 20_000 }).toBeGreaterThan(0.01)
+    await pictures()
+    await sound()
+
+    // Count even a brief device request that stops before Ben sees it.
+    type Captures = { mic: number; camera: number; denyCamera?: boolean }
+    const watch = () => {
+      const calls: Captures = { mic: 0, camera: 0 }
+      ;(globalThis as unknown as { captures: Captures }).captures = calls
+      const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+      navigator.mediaDevices.getUserMedia = async (options) => {
+        if (options?.audio) calls.mic++
+        if (options?.video) {
+          calls.camera++
+          if (calls.denyCamera) throw new DOMException('Refused', 'NotAllowedError')
+        }
+        return capture(options)
+      }
+    }
+    const captures = () => page.evaluate(() => (globalThis as unknown as { captures: Captures }).captures)
+    await page.evaluate(watch)
+    await page.addInitScript(watch)
+    const stayedOff = async () => {
+      await expect(button('Unmute')).toBeEnabled({ timeout: 20_000 })
+      await expect(button('Turn camera on')).toBeEnabled()
+      await expect(call.getByRole('status').filter({ hasText: 'Reconnecting' })).toHaveCount(0, { timeout: 20_000 })
+      await expect(tile.getByLabel('Muted')).toBeVisible({ timeout: 15_000 })
+      await expect(tile.locator('video')).toHaveCount(0)
+      expect(await captures()).toEqual({ mic: 0, camera: 0 })
+    }
+
+    // The server accepted the rejoin, but this tab has yet to open its
+    // replacement connection. Change both choices in that interval.
+    let held = false
+    const join = /\/talk\/rooms\/\d+\/calls\/\d+\/join$/
+    await page.route(join, async (route) => {
+      const response = await route.fetch()
+      if (response.ok()) {
+        held = true
+        await gate
+      }
+      await route.fulfill({ response })
+    }, { times: 1 })
+    await scenario(page, 'server-leave')
+    await expect.poll(() => held, { timeout: 15_000 }).toBe(true)
+    await expect(call.getByRole('status')).toHaveText('Reconnecting')
+    await button('Mute').click()
+    await button('Turn camera off').click()
+    release()
+    await stayedOff()
+    await page.reload()
+    await stayedOff()
+
+    // A denied camera stays off through another rejoin. The microphone
+    // comes back because Ada enabled it explicitly.
+    await button('Unmute').click()
+    await sound()
+    await page.evaluate(() => { (globalThis as unknown as { captures: Captures }).captures.denyCamera = true })
+    await button('Turn camera on').click()
+    await expect.poll(async () => (await captures()).camera).toBe(1)
+    await expect(button('Turn camera on')).toBeEnabled()
+    await page.evaluate(() => { (globalThis as unknown as { captures: Captures }).captures.denyCamera = false })
+    await Promise.all([page.waitForResponse(join), scenario(page, 'server-leave')])
+    await expect(call.getByRole('status').filter({ hasText: 'Reconnecting' })).toHaveCount(0, { timeout: 20_000 })
+    await sound()
+    expect((await captures()).camera).toBe(1)
+    await button('Turn camera on').click()
+    await pictures()
+    await button('Leave').click()
+    await expect(tile).toHaveCount(0, { timeout: 10_000 })
+  } finally {
+    release()
+    await Promise.all([ada.ctx.close(), ben.ctx.close()])
+  }
+})
+
+// Chromium's extra named devices are aliases of its test mic and camera.
+// Probe the actual capture constraints and the receiving element's sink,
+// keeping real encrypted media flowing through LiveKit during both calls.
+test('calls: a rejoin keeps selected devices for this call only', async ({ baseURL }, info) => {
+  test.setTimeout(180_000)
+  const a = unique(info, 'devicea')
+  const b = unique(info, 'deviceb')
+  const adaName = `Ada ${a}`
+  const benName = `Ben ${b}`
+  const ada0 = await makeUser(baseURL!, a, { displayName: adaName })
+  await makeUser(baseURL!, b, { displayName: benName })
+  const use = { ...info.project.use, permissions: ['camera', 'microphone'] }
+  const ben = await person(chrome, baseURL!, b, use)
+  const ada = await person(chrome, baseURL!, a, use)
+  const { page } = ada
+  type Probe = {
+    hearthCall: { state: string; getActiveDevice(kind: string): string | undefined }
+    routing: {
+      plugged: boolean; requests: string[]; tracks: MediaStreamTrack[]
+      previous?: Probe['hearthCall']; old: MediaStreamTrack[]
+    }
+  }
+  try {
+    await openTalk(ben.page)
+    await openTalk(page)
+    await startWith(page, b, benName)
+    await ben.page.getByRole('listitem').filter({ hasText: adaName }).click()
+    await page.evaluate(() => {
+      const probe = globalThis as unknown as Probe
+      probe.routing = { plugged: true, requests: [], tracks: [], old: [] }
+      const state = probe.routing
+      const md = navigator.mediaDevices
+      const list = md.enumerateDevices.bind(md)
+      const capture = md.getUserMedia.bind(md)
+      const alias = (kind: MediaDeviceKind, deviceId: string): MediaDeviceInfo =>
+        ({ kind, deviceId, groupId: 'qa', label: deviceId, toJSON: () => ({ kind, deviceId }) })
+      const extra = [alias('audioinput', 'qa-mic'), alias('videoinput', 'qa-camera'),
+        alias('audiooutput', 'qa-speaker'), alias('audiooutput', 'qa-denied')]
+      md.enumerateDevices = async () => [...await list(), ...(state.plugged ? extra : [])]
+      md.getUserMedia = async (options) => {
+        const constraints = structuredClone(options ?? {})
+        const choices = new Map<string, string>()
+        for (const kind of ['audio', 'video'] as const) {
+          const opts = constraints[kind]
+          if (!opts || typeof opts !== 'object') continue
+          const c = opts.deviceId
+          const id = typeof c === 'string' ? c : Array.isArray(c) ? c[0] : c?.exact ?? c?.ideal
+          if (typeof id !== 'string' || !id.startsWith('qa-')) continue
+          state.requests.push(id)
+          if (kind === 'video' && opts.facingMode && c && typeof c === 'object' && 'ideal' in c) {
+            state.requests.push('qa-competing-camera-preferences')
+          }
+          if (!state.plugged) throw new DOMException('Unplugged', 'NotFoundError')
+          choices.set(kind, id)
+          delete opts.deviceId
+        }
+        const stream = await capture(constraints)
+        for (const track of stream.getTracks()) {
+          const deviceId = choices.get(track.kind)
+          if (!deviceId) continue
+          const settings = track.getSettings.bind(track)
+          track.getSettings = () => ({ ...settings(), deviceId })
+          state.tracks.push(track)
+        }
+        return stream
+      }
+      const sink = HTMLMediaElement.prototype.setSinkId
+      HTMLMediaElement.prototype.setSinkId = async function (id) {
+        if (!id.startsWith('qa-')) return sink.call(this, id)
+        state.requests.push(id)
+        if (!state.plugged || id === 'qa-denied') throw new DOMException('Unavailable', 'NotFoundError')
+        this.dataset.testSink = id
+      }
+    })
+    const call = page.getByRole('dialog', { name: `Call: ${benName}` })
+    const button = (name: string) => call.getByRole('button', { name, exact: true })
+    const within = { timeout: 20_000 }
+    const flowing = async () => {
+      await expect(call.getByLabel('Encrypted end to end')).toBeVisible(within)
+      await expect.poll(async () => (await framesOf(ben.page, String(ada0.id))).frames, within).toBeGreaterThan(3)
+      await expect.poll(() => soundLevel(ben.page), within).toBeGreaterThan(0.01)
+      await expect.poll(() => soundLevel(page), within).toBeGreaterThan(0.01)
+      await expect(call.getByRole('status').filter({ hasText: 'Reconnecting' })).toHaveCount(0, within)
+    }
+    const dial = async () => {
+      await page.getByRole('button', { name: 'Video call', exact: true }).click()
+      const ring = ben.page.getByRole('alertdialog', { name: `Video call from ${adaName}` })
+      await ring.getByRole('button', { name: 'Answer' }).click(within)
+      await flowing()
+    }
+    const leave = async () => {
+      await button('Leave').click()
+      await expect(call).toHaveCount(0, within)
+      expect(await page.evaluate(() => 'hearthCall' in globalThis)).toBe(false)
+      await expect(ben.page.getByRole('dialog', { name: `Call: ${adaName}` })).toHaveCount(0, within)
+    }
+    const requests = () => page.evaluate(() => [...new Set((globalThis as unknown as Probe).routing.requests)].sort())
+    // These contexts use the project's browser identity. LiveKit
+    // disallows setSinkId on Safari even when outputs are enumerated.
+    const systemSpeaker = info.project.name.includes('webkit') || info.project.name === 'iphone'
+    const choose = async () => {
+      await button('Devices').click()
+      const panel = page.getByRole('dialog', { name: 'Devices' })
+      const choices = [['Microphone', 'audioinput', 'qa-mic'], ['Camera', 'videoinput', 'qa-camera']]
+      if (!systemSpeaker) choices.push(['Speaker', 'audiooutput', 'qa-speaker'])
+      for (const [label, kind, id] of choices) {
+        await panel.getByLabel(label).selectOption(id)
+        await expect.poll(() => page.evaluate((k) =>
+          (globalThis as unknown as Probe).hearthCall.getActiveDevice(k), kind), within).toBe(id)
+      }
+      if (systemSpeaker) {
+        await expect(panel.getByLabel('Speaker')).toHaveCount(0)
+        await expect(panel.getByText(/device’s audio controls/)).toBeVisible()
+      } else {
+        // A refused selection must not override the working speaker.
+        await panel.getByLabel('Speaker').selectOption('qa-denied')
+        await expect.poll(requests, within).toContain('qa-denied')
+        await expect(panel.getByRole('status')).toContainText('Speaker unavailable')
+        await expect(panel.getByLabel('Speaker')).toHaveValue('qa-speaker')
+      }
+      await page.keyboard.press('Escape')
+      await expect(panel).toHaveCount(0)
+    }
+    const rejoin = async (plugged: boolean) => {
+      await page.evaluate((plugged) => {
+        const { hearthCall, routing: r } = globalThis as unknown as Probe
+        r.plugged = plugged
+        r.previous = hearthCall
+        r.requests = []
+        r.old = r.tracks.splice(0)
+      }, plugged)
+      await Promise.all([page.waitForResponse(/\/talk\/rooms\/\d+\/calls\/\d+\/join$/), scenario(page, 'server-leave')])
+      await expect.poll(() => page.evaluate(() => {
+        const { hearthCall, routing } = globalThis as unknown as Probe
+        return hearthCall !== routing.previous && hearthCall?.state === 'connected'
+      }), within).toBe(true)
+      await flowing()
+      expect(await page.evaluate(() => (globalThis as unknown as Probe).routing.old
+        .map((t) => t.kind + ':' + t.readyState).sort())).toEqual(['audio:ended', 'video:ended'])
+    }
+
+    await dial()
+    await choose()
+    await rejoin(true)
+    if (systemSpeaker) {
+      expect(await requests()).toEqual(['qa-camera', 'qa-mic'])
+      await expect(call.locator('audio[data-test-sink]')).toHaveCount(0)
+    } else {
+      expect(await requests()).toEqual(['qa-camera', 'qa-mic', 'qa-speaker'])
+      await expect(call.locator('audio[data-call-audio="microphone"]')).toHaveAttribute('data-test-sink', 'qa-speaker')
+    }
+    await leave()
+
+    // All the devices are still present. A new call starts with defaults.
+    expect(await page.evaluate(() => {
+      const r = (globalThis as unknown as Probe).routing
+      r.requests = []
+      return r.tracks.splice(0).map((t) => t.readyState)
+    })).toEqual(['ended', 'ended'])
+    await dial()
+    expect(await requests()).toEqual([])
+    await choose()
+    await rejoin(false)
+    expect(await requests()).toEqual([])
+    await leave()
+  } finally {
+    await Promise.all([ada.ctx.close(), ben.ctx.close()])
+  }
+})
+
 test('calls: a call stays up through network trouble, a reload and a lost device', async ({ baseURL }, info) => {
   test.setTimeout(600_000)
   const phone = isPhone(info)

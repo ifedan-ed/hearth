@@ -38,6 +38,7 @@ func TestSpacePublicHome(t *testing.T) {
 	// owner alone) with a file in it.
 	must(t, w.owner.do("POST", fmt.Sprintf("%s/libraries/%d/folders", b, lib), map[string]any{"path": "/Public"}), 201)
 	must(t, w.owner.do("PUT", fmt.Sprintf("%s/libraries/%d/content?path=/Public/minutes-march.txt", b, lib), []byte("minutes body")), 200)
+	must(t, w.owner.do("PUT", fmt.Sprintf("%s/libraries/%d/content?path=/Public/book.pdf", b, lib), []byte("%PDF-book")), 200)
 	must(t, w.owner.do("PUT", fmt.Sprintf("%s/libraries/%d/content?path=/budget-draft.txt", b, lib), []byte("draft budget")), 200)
 	must(t, w.owner.do("PUT", fmt.Sprintf("%s/libraries/%d/content?path=/beds.png", b, lib), tinyPNG()), 200)
 	hidden := num(t, must(t, w.owner.do("POST", b+"/libraries", map[string]any{"title": "Board only"}), 201).body, "id")
@@ -169,6 +170,16 @@ func TestSpacePublicHome(t *testing.T) {
 	}
 	checkAddresses(t, anon, path, body)
 	s, dl, h := anon.get(fmt.Sprintf("%s/-/files/%d/Public/minutes-march.txt", path, lib))
+	book := fmt.Sprintf("%s/-/files/%d/Public/book.pdf", path, lib)
+	for query, disposition := range map[string]string{"": "attachment", "?view=1": "inline"} {
+		status, data, headers := anon.get(book + query)
+		if status != 200 || data != "%PDF-book" || !strings.HasPrefix(headers.Get("Content-Disposition"), disposition) {
+			t.Errorf("published PDF %q: %d %q %v", query, status, data, headers)
+		}
+	}
+	if status, _, _ := anon.get(fmt.Sprintf("%s/-/files/%d/budget-draft.txt?view=1", path, lib)); status != 404 {
+		t.Errorf("outside published folder: %d", status)
+	}
 	if s != 200 || dl != "minutes body" || !strings.HasPrefix(h.Get("Content-Disposition"), "attachment") || !strings.Contains(h.Get("Content-Security-Policy"), "sandbox") {
 		t.Errorf("download: %d %q %v", s, dl, h)
 	}

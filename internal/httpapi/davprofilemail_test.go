@@ -656,7 +656,10 @@ func TestDavProfileMailNoChannel(t *testing.T) {
 		t.Errorf("download: %d, want the expired page", res.StatusCode)
 	}
 	if got := p.devicePasswords(t, apID); len(got) != 0 {
-		t.Errorf("passwords made on the mail server: %v, want none", got)
+		t.Errorf("passwords made on the mail server: %d, want none", len(got))
+	}
+	if got := p.app.do("GET", "/api/v1/native/dav-accounts/"+itoa(apID), nil).status; got != 404 {
+		t.Errorf("unused profile remained after refusal: %d, want 404", got)
 	}
 }
 

@@ -48,7 +48,8 @@ stack() { # n: Postgres and Valkey for stack n
   docker run -d --name "hearth-bkr-pg$1-$id" --network "$net" -e POSTGRES_USER=hearth -e POSTGRES_DB=hearth -e POSTGRES_PASSWORD="$pass" \
     --tmpfs /var/lib/postgresql postgres:18.6-alpine >/dev/null
   docker run -d --name "hearth-bkr-kv$1-$id" --network "$net" valkey/valkey:9.1.2-alpine >/dev/null
-  until docker exec "hearth-bkr-pg$1-$id" pg_isready -U hearth -d hearth >/dev/null 2>&1; do sleep 0.5; done
+  python3 -I scripts/lib/test-ready.py "hearth-bkr-pg$1-$id" docker exec "hearth-bkr-pg$1-$id" pg_isready -h 127.0.0.1 -U hearth -d hearth
+  python3 -I scripts/lib/test-ready.py "hearth-bkr-kv$1-$id" docker exec "hearth-bkr-kv$1-$id" sh -c 'test "$(valkey-cli ping)" = PONG'
 }
 envs() { # n: the settings of stack n's Hearth
   echo -e "DATABASE_URL=postgres://hearth:$pass@hearth-bkr-pg$1-$id:5432/hearth?sslmode=disable\nVALKEY_URL=redis://hearth-bkr-kv$1-$id:6379/0"
@@ -63,7 +64,7 @@ docker run -d --name "${names[2]}" --network "$net" --user 0:0 --env-file "$work
   -v "$work/data1:/data" -v "$work/master1.key:/keys/master.key:ro" -v "$work/targets:/targets" -v "$work/vw1:/vw:ro" \
   -v "$work/work1:/work" "$image" serve >/dev/null
 port1=$(docker port "${names[2]}" 8080/tcp | head -1 | sed 's/.*://')
-until curl -fsS "http://127.0.0.1:$port1/readyz" >/dev/null 2>&1; do sleep 0.5; done
+python3 -I scripts/lib/test-ready.py "${names[2]}" curl -fsS --max-time 4 "http://127.0.0.1:$port1/readyz"
 printf '%s\n' "$admin_pw" | docker exec -i "${names[2]}" /hearth user create --username admin --admin >/dev/null
 printf '%s\n' "$admin_pw" | docker exec -i "${names[2]}" /hearth user create --username anna >/dev/null
 
@@ -146,7 +147,7 @@ docker run --rm --network "$net" --user 0:0 --env-file "$work/env2" -v "$work:/i
 docker run -d --name "${names[5]}" --network "$net" --user 0:0 --env-file "$work/env2" -p 127.0.0.1::8080 \
   -v "$work/data2:/data" -v "$work/master2.key:/keys/master.key:ro" -v "$work/work2:/work" "$image" serve >/dev/null
 port2=$(docker port "${names[5]}" 8080/tcp | head -1 | sed 's/.*://')
-until curl -fsS "http://127.0.0.1:$port2/readyz" >/dev/null 2>&1; do sleep 0.5; done
+python3 -I scripts/lib/test-ready.py "${names[5]}" curl -fsS --max-time 4 "http://127.0.0.1:$port2/readyz"
 
 # Compare: the stores' files, the tables' rows, every file through the API.
 sums() { docker run --rm -v "$1:/d:ro" alpine:3.22 sh -c 'cd /d && find . -type f ! -path "./previews/*" ! -path "./uploads/*" ! -path "./sync/*" ! -path "./.hearth-tmp-staging/*" -exec sha256sum {} + | sort -k2'; }

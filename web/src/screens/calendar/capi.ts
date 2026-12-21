@@ -30,11 +30,11 @@ export const capi = {
   create: (cal: number, ev: Partial<Ev>) => api<Ev>('POST', `/pim/calendars/${cal}/events`, ev),
   update: (cal: number, uri: string, ev: Ev, scope: Scope, rid?: string, etag?: string) =>
     api<Ev>('PUT', `/pim/calendars/${cal}/events/${enc(uri)}`, { event: ev, scope, recurrenceId: rid || undefined, etag: etag || undefined }),
-  remove: (cal: number, uri: string, scope: Scope, rid?: string) =>
-    api('DELETE', `/pim/calendars/${cal}/events/${enc(uri)}?scope=${scope}${rid ? `&recurrenceId=${enc(rid)}` : ''}`),
-  move: (cal: number, uri: string, to: number) => api<Ev>('POST', `/pim/calendars/${cal}/events/${enc(uri)}/move`, { to }),
-  respond: (cal: number, uri: string, partStat: string, rid?: string) =>
-    api<Ev>('POST', `/pim/calendars/${cal}/events/${enc(uri)}/respond`, { partStat, recurrenceId: rid || undefined }),
+  remove: (cal: number, uri: string, scope: Scope, rid?: string, etag?: string) =>
+    api('DELETE', `/pim/calendars/${cal}/events/${enc(uri)}?scope=${scope}${rid ? `&recurrenceId=${enc(rid)}` : ''}${etag ? `&etag=${enc(etag)}` : ''}`),
+  move: (cal: number, uri: string, to: number, etag?: string) => api<Ev>('POST', `/pim/calendars/${cal}/events/${enc(uri)}/move`, { to, etag }),
+  respond: (cal: number, uri: string, partStat: string, rid?: string, etag?: string) =>
+    api<Ev>('POST', `/pim/calendars/${cal}/events/${enc(uri)}/respond`, { partStat, recurrenceId: rid || undefined, etag }),
   importICS: async (cal: number, file: Blob) => {
     const r = await fetch(`/api/v1/pim/calendars/${cal}/import`, {
       method: 'POST', body: file, credentials: 'same-origin', headers: { 'Content-Type': 'text/calendar', 'X-CSRF-Token': csrfToken() },
@@ -82,6 +82,12 @@ export async function deckDue(from: number, to: number, signal?: AbortSignal): P
 // isCalendar: a collection whose events show in the calendar.
 export function isCalendar(c: Collection): boolean {
   return c.kind !== 'addressbook' && (c.components ?? []).includes('VEVENT')
+}
+
+// The server recognizes both the account address and the user's own
+// mailbox. The editor and all drag handles must agree on who may edit.
+export function isInvitation(o: Pick<Occ, 'organizer' | 'myPartStat' | 'iOrganize'> | null): boolean {
+  return !!o?.organizer && !!o.myPartStat && !o.iOrganize
 }
 
 /** The relative luminance (WCAG) of #rrggbb, or null when it is not one. */

@@ -10,20 +10,99 @@ import (
 	"time"
 )
 
+const talkBindEvent = `-- name: TalkBindEvent :exec
+INSERT INTO talk_meeting_events (meeting_id, object_id)
+SELECT m.id, $1::bigint FROM talk_meetings m
+WHERE m.token = $2 AND m.owner_id = $3 AND m.ended_at IS NULL
+ON CONFLICT (meeting_id) DO UPDATE SET object_id = excluded.object_id
+WHERE NOT EXISTS (SELECT 1 FROM pim_objects o WHERE o.id = talk_meeting_events.object_id)
+`
+
+type TalkBindEventParams struct {
+	ObjectID int64
+	Token    string
+	OwnerID  int64
+}
+
+// Only trusted Calendar and appointment creation paths can bind a new
+// link. An authoritative booking may restore a disappeared object.
+func (q *Queries) TalkBindEvent(ctx context.Context, arg TalkBindEventParams) error {
+	_, err := q.db.Exec(ctx, talkBindEvent, arg.ObjectID, arg.Token, arg.OwnerID)
+	return err
+}
+
+const talkBookingInvitationOpen = `-- name: TalkBookingInvitationOpen :one
+SELECT (held.expires_at IS NULL OR held.expires_at > clock_timestamp())::boolean AS available
+FROM (
+    SELECT m.expires_at FROM talk_meetings m
+    WHERE m.token = $1 AND m.ended_at IS NULL AND m.room_id IS NOT NULL
+    FOR SHARE OF m
+) AS held
+`
+
+// Calendar holds the original object by its previous ETag. Keep End
+// from closing the invitation until the time change commits. Check the
+// expiry against the database clock after acquiring the shared lock.
+func (q *Queries) TalkBookingInvitationOpen(ctx context.Context, token string) (bool, error) {
+	row := q.db.QueryRow(ctx, talkBookingInvitationOpen, token)
+	var available bool
+	err := row.Scan(&available)
+	return available, err
+}
+
+const talkCalendarOwner = `-- name: TalkCalendarOwner :one
+SELECT m.owner_id FROM talk_meetings m
+LEFT JOIN talk_meeting_events b ON b.meeting_id = m.id
+WHERE m.token = $1 AND m.ended_at IS NULL AND
+    (b.object_id = $2::bigint OR
+      (b.meeting_id IS NULL AND m.plugnmeet_connection_id IS NULL
+       AND m.conference_provider IS NULL AND m.bigbluebutton_connection_id IS NULL
+       AND m.owner_id IN ($3::bigint, $4::bigint)))
+`
+
+type TalkCalendarOwnerParams struct {
+	Token         string
+	ObjectID      int64
+	CalendarOwner int64
+	Actor         int64
+}
+
+// Imported markers are not evidence of ownership. Old Talk invitations
+// made before the binding table keep their organiser check.
+func (q *Queries) TalkCalendarOwner(ctx context.Context, arg TalkCalendarOwnerParams) (int64, error) {
+	row := q.db.QueryRow(ctx, talkCalendarOwner,
+		arg.Token,
+		arg.ObjectID,
+		arg.CalendarOwner,
+		arg.Actor,
+	)
+	var owner_id int64
+	err := row.Scan(&owner_id)
+	return owner_id, err
+}
+
 const talkCreateMeeting = `-- name: TalkCreateMeeting :one
-INSERT INTO talk_meetings (token, room_id, owner_id, title, starts_at, ends_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees
+INSERT INTO talk_meetings (token, room_id, owner_id, title, starts_at, ends_at, expires_at, plugnmeet_connection_id, plugnmeet_room_id,
+    conference_provider, conference_connection_id, bigbluebutton_connection_id, bigbluebutton_room_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+    $10, $11, $12, $13)
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id
 `
 
 type TalkCreateMeetingParams struct {
-	Token     string
-	RoomID    *int64
-	OwnerID   int64
-	Title     string
-	StartsAt  time.Time
-	EndsAt    *time.Time
-	ExpiresAt *time.Time
+	Token                     string
+	RoomID                    *int64
+	OwnerID                   int64
+	Title                     string
+	StartsAt                  time.Time
+	EndsAt                    *time.Time
+	ExpiresAt                 *time.Time
+	PlugnmeetConnectionID     *string
+	PlugnmeetRoomID           *string
+	ConferenceProvider        *string
+	ConferenceConnectionID    *string
+	BigbluebuttonConnectionID *string
+	BigbluebuttonRoomID       *string
 }
 
 func (q *Queries) TalkCreateMeeting(ctx context.Context, arg TalkCreateMeetingParams) (TalkMeeting, error) {
@@ -35,6 +114,12 @@ func (q *Queries) TalkCreateMeeting(ctx context.Context, arg TalkCreateMeetingPa
 		arg.StartsAt,
 		arg.EndsAt,
 		arg.ExpiresAt,
+		arg.PlugnmeetConnectionID,
+		arg.PlugnmeetRoomID,
+		arg.ConferenceProvider,
+		arg.ConferenceConnectionID,
+		arg.BigbluebuttonConnectionID,
+		arg.BigbluebuttonRoomID,
 	)
 	var i TalkMeeting
 	err := row.Scan(
@@ -51,6 +136,13 @@ func (q *Queries) TalkCreateMeeting(ctx context.Context, arg TalkCreateMeetingPa
 		&i.CreatedAt,
 		&i.OpenDoor,
 		&i.Invitees,
+		&i.PlugnmeetConnectionID,
+		&i.PlugnmeetRoomID,
+		&i.ConferenceProvider,
+		&i.ConferenceConnectionID,
+		&i.ConferenceRevision,
+		&i.BigbluebuttonConnectionID,
+		&i.BigbluebuttonRoomID,
 	)
 	return i, err
 }
@@ -99,6 +191,24 @@ func (q *Queries) TalkEndMeeting(ctx context.Context, id int64) (*int64, error) 
 	return room_id, err
 }
 
+const talkEndMeetingDue = `-- name: TalkEndMeetingDue :one
+WITH was AS (
+    SELECT id, room_id FROM talk_meetings
+    WHERE talk_meetings.id = $1 AND ended_at IS NULL AND expires_at <= now() FOR UPDATE
+)
+UPDATE talk_meetings m SET ended_at = now(), room_id = NULL FROM was WHERE m.id = was.id
+RETURNING was.room_id
+`
+
+// The due list is a snapshot. Recheck under the row lock in case an
+// organiser extended the invitation or moved it while the job waited.
+func (q *Queries) TalkEndMeetingDue(ctx context.Context, id int64) (*int64, error) {
+	row := q.db.QueryRow(ctx, talkEndMeetingDue, id)
+	var room_id *int64
+	err := row.Scan(&room_id)
+	return room_id, err
+}
+
 const talkForgetMeetings = `-- name: TalkForgetMeetings :execrows
 DELETE FROM talk_meetings WHERE ended_at IS NOT NULL AND ended_at < now() - make_interval(days => $1::int)
 `
@@ -113,27 +223,34 @@ func (q *Queries) TalkForgetMeetings(ctx context.Context, days int32) (int64, er
 }
 
 const talkMeetingByToken = `-- name: TalkMeetingByToken :one
-SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
+SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, m.conference_provider, m.conference_connection_id, m.conference_revision, m.bigbluebutton_connection_id, m.bigbluebutton_room_id, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
 FROM talk_meetings m LEFT JOIN users u ON u.id = m.owner_id
 WHERE m.token = $1
 `
 
 type TalkMeetingByTokenRow struct {
-	ID            int64
-	Token         string
-	RoomID        *int64
-	OwnerID       int64
-	Title         string
-	StartsAt      time.Time
-	EndsAt        *time.Time
-	UntilAt       *time.Time
-	ExpiresAt     *time.Time
-	EndedAt       *time.Time
-	CreatedAt     time.Time
-	OpenDoor      bool
-	Invitees      []int64
-	OwnerDisplay  string
-	OwnerUsername string
+	ID                        int64
+	Token                     string
+	RoomID                    *int64
+	OwnerID                   int64
+	Title                     string
+	StartsAt                  time.Time
+	EndsAt                    *time.Time
+	UntilAt                   *time.Time
+	ExpiresAt                 *time.Time
+	EndedAt                   *time.Time
+	CreatedAt                 time.Time
+	OpenDoor                  bool
+	Invitees                  []int64
+	PlugnmeetConnectionID     *string
+	PlugnmeetRoomID           *string
+	ConferenceProvider        *string
+	ConferenceConnectionID    *string
+	ConferenceRevision        *int64
+	BigbluebuttonConnectionID *string
+	BigbluebuttonRoomID       *string
+	OwnerDisplay              string
+	OwnerUsername             string
 }
 
 func (q *Queries) TalkMeetingByToken(ctx context.Context, token string) (TalkMeetingByTokenRow, error) {
@@ -153,6 +270,13 @@ func (q *Queries) TalkMeetingByToken(ctx context.Context, token string) (TalkMee
 		&i.CreatedAt,
 		&i.OpenDoor,
 		&i.Invitees,
+		&i.PlugnmeetConnectionID,
+		&i.PlugnmeetRoomID,
+		&i.ConferenceProvider,
+		&i.ConferenceConnectionID,
+		&i.ConferenceRevision,
+		&i.BigbluebuttonConnectionID,
+		&i.BigbluebuttonRoomID,
 		&i.OwnerDisplay,
 		&i.OwnerUsername,
 	)
@@ -184,7 +308,7 @@ const talkMeetingDoor = `-- name: TalkMeetingDoor :one
 
 UPDATE talk_meetings SET open_door = $1
 WHERE token = $2 AND owner_id = $3 AND ended_at IS NULL
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id
 `
 
 type TalkMeetingDoorParams struct {
@@ -212,8 +336,49 @@ func (q *Queries) TalkMeetingDoor(ctx context.Context, arg TalkMeetingDoorParams
 		&i.CreatedAt,
 		&i.OpenDoor,
 		&i.Invitees,
+		&i.PlugnmeetConnectionID,
+		&i.PlugnmeetRoomID,
+		&i.ConferenceProvider,
+		&i.ConferenceConnectionID,
+		&i.ConferenceRevision,
+		&i.BigbluebuttonConnectionID,
+		&i.BigbluebuttonRoomID,
 	)
 	return i, err
+}
+
+const talkMeetingEventBinding = `-- name: TalkMeetingEventBinding :one
+SELECT object_id FROM talk_meeting_events WHERE meeting_id = $1 FOR SHARE
+`
+
+// The original object disappeared. A same-UID overwrite or a restored
+// booking may have transferred its link to a replacement in the meantime.
+func (q *Queries) TalkMeetingEventBinding(ctx context.Context, meetingID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, talkMeetingEventBinding, meetingID)
+	var object_id int64
+	err := row.Scan(&object_id)
+	return object_id, err
+}
+
+const talkMeetingEventForEnd = `-- name: TalkMeetingEventForEnd :one
+SELECT CASE WHEN o.collection_id = $1::bigint AND o.etag = $2::text
+    THEN '' ELSE o.data END::text AS changed_data
+FROM pim_objects o WHERE o.id = $3::bigint FOR SHARE OF o
+`
+
+type TalkMeetingEventForEndParams struct {
+	ExpectedCollectionID int64
+	ExpectedEtag         string
+	ObjectID             int64
+}
+
+// A new version may have put the invitation back. Only fetch the
+// calendar text when the hook's version has already been superseded.
+func (q *Queries) TalkMeetingEventForEnd(ctx context.Context, arg TalkMeetingEventForEndParams) (string, error) {
+	row := q.db.QueryRow(ctx, talkMeetingEventForEnd, arg.ExpectedCollectionID, arg.ExpectedEtag, arg.ObjectID)
+	var changed_data string
+	err := row.Scan(&changed_data)
+	return changed_data, err
 }
 
 const talkMeetingGuest = `-- name: TalkMeetingGuest :one
@@ -239,6 +404,17 @@ func (q *Queries) TalkMeetingGuest(ctx context.Context, arg TalkMeetingGuestPara
 	var i TalkMeetingGuestRow
 	err := row.Scan(&i.ID, &i.Name)
 	return i, err
+}
+
+const talkMeetingHostEnabled = `-- name: TalkMeetingHostEnabled :one
+SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND kind = 'user' AND disabled_at IS NULL)::boolean
+`
+
+func (q *Queries) TalkMeetingHostEnabled(ctx context.Context, id int64) (bool, error) {
+	row := q.db.QueryRow(ctx, talkMeetingHostEnabled, id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const talkMeetingKnock = `-- name: TalkMeetingKnock :one
@@ -272,16 +448,21 @@ func (q *Queries) TalkMeetingKnock(ctx context.Context, arg TalkMeetingKnockPara
 
 const talkMeetingUntil = `-- name: TalkMeetingUntil :one
 UPDATE talk_meetings SET until_at = $1,
-    expires_at = coalesce($1::timestamptz, ends_at + make_interval(secs => $2::float8))
-WHERE token = $3 AND owner_id = $4 AND ended_at IS NULL
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees
+    plugnmeet_room_id = CASE WHEN plugnmeet_connection_id IS NOT NULL AND until_at IS DISTINCT FROM $1
+        THEN $2::text ELSE plugnmeet_room_id END,
+    bigbluebutton_room_id = CASE WHEN bigbluebutton_connection_id IS NOT NULL AND until_at IS DISTINCT FROM $1
+        THEN $2::text ELSE bigbluebutton_room_id END,
+    expires_at = coalesce($1::timestamptz, ends_at + make_interval(secs => $3::float8))
+WHERE token = $4 AND owner_id = $5 AND ended_at IS NULL
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id
 `
 
 type TalkMeetingUntilParams struct {
-	UntilAt *time.Time
-	Grace   float64
-	Token   string
-	OwnerID int64
+	UntilAt    *time.Time
+	NextRoomID string
+	Grace      float64
+	Token      string
+	OwnerID    int64
 }
 
 // The organiser's own time for the link to stop (NULL: back to the
@@ -289,6 +470,7 @@ type TalkMeetingUntilParams struct {
 func (q *Queries) TalkMeetingUntil(ctx context.Context, arg TalkMeetingUntilParams) (TalkMeeting, error) {
 	row := q.db.QueryRow(ctx, talkMeetingUntil,
 		arg.UntilAt,
+		arg.NextRoomID,
 		arg.Grace,
 		arg.Token,
 		arg.OwnerID,
@@ -308,8 +490,38 @@ func (q *Queries) TalkMeetingUntil(ctx context.Context, arg TalkMeetingUntilPara
 		&i.CreatedAt,
 		&i.OpenDoor,
 		&i.Invitees,
+		&i.PlugnmeetConnectionID,
+		&i.PlugnmeetRoomID,
+		&i.ConferenceProvider,
+		&i.ConferenceConnectionID,
+		&i.ConferenceRevision,
+		&i.BigbluebuttonConnectionID,
+		&i.BigbluebuttonRoomID,
 	)
 	return i, err
+}
+
+const talkMeetingUsesPlugNmeet = `-- name: TalkMeetingUsesPlugNmeet :one
+SELECT EXISTS(SELECT 1 FROM talk_meetings WHERE token = $1 AND plugnmeet_connection_id IS NOT NULL)::boolean
+`
+
+func (q *Queries) TalkMeetingUsesPlugNmeet(ctx context.Context, token string) (bool, error) {
+	row := q.db.QueryRow(ctx, talkMeetingUsesPlugNmeet, token)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const talkMeetingUsesProvider = `-- name: TalkMeetingUsesProvider :one
+SELECT EXISTS(SELECT 1 FROM talk_meetings WHERE token = $1 AND (plugnmeet_connection_id IS NOT NULL
+    OR conference_provider IS NOT NULL OR bigbluebutton_connection_id IS NOT NULL))::boolean
+`
+
+func (q *Queries) TalkMeetingUsesProvider(ctx context.Context, token string) (bool, error) {
+	row := q.db.QueryRow(ctx, talkMeetingUsesProvider, token)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const talkMeetingWaitState = `-- name: TalkMeetingWaitState :one
@@ -390,23 +602,134 @@ func (q *Queries) TalkMeetingsDue(ctx context.Context) ([]int64, error) {
 	return items, nil
 }
 
+const talkMoveEventBinding = `-- name: TalkMoveEventBinding :exec
+UPDATE talk_meeting_events b SET object_id = $1
+FROM talk_meetings m WHERE m.token = $2 AND b.meeting_id = m.id AND b.object_id = $3::bigint
+`
+
+type TalkMoveEventBindingParams struct {
+	ObjectID   int64
+	Token      string
+	ReplacedID int64
+}
+
+// Same-UID MOVE overwrite can replace the original object id.
+func (q *Queries) TalkMoveEventBinding(ctx context.Context, arg TalkMoveEventBindingParams) error {
+	_, err := q.db.Exec(ctx, talkMoveEventBinding, arg.ObjectID, arg.Token, arg.ReplacedID)
+	return err
+}
+
+const talkRescheduleConference = `-- name: TalkRescheduleConference :execrows
+UPDATE talk_meetings SET starts_at = $1, ends_at = $2::timestamptz,
+    plugnmeet_room_id = CASE WHEN plugnmeet_connection_id IS NOT NULL AND
+        (starts_at IS DISTINCT FROM $1 OR ends_at IS DISTINCT FROM $2::timestamptz)
+        THEN $3::text ELSE plugnmeet_room_id END,
+    bigbluebutton_room_id = CASE WHEN bigbluebutton_connection_id IS NOT NULL AND
+        (starts_at IS DISTINCT FROM $1 OR ends_at IS DISTINCT FROM $2::timestamptz)
+        THEN $3::text ELSE bigbluebutton_room_id END,
+    until_at = CASE WHEN until_at IS NOT NULL AND until_at > $1 THEN until_at END,
+    expires_at = CASE WHEN until_at IS NOT NULL AND until_at > $1 THEN until_at
+        ELSE $2::timestamptz + make_interval(secs => $4::float8) END
+WHERE token = $5 AND owner_id = $6 AND ended_at IS NULL AND room_id IS NOT NULL
+    AND expires_at > clock_timestamp() AND starts_at = $7::timestamptz AND ends_at = $8::timestamptz
+    AND plugnmeet_connection_id IS NOT DISTINCT FROM $9::text
+    AND bigbluebutton_connection_id IS NOT DISTINCT FROM $10::text
+    AND conference_provider IS NOT DISTINCT FROM $11::text
+    AND conference_connection_id IS NOT DISTINCT FROM $12::text
+`
+
+type TalkRescheduleConferenceParams struct {
+	StartsAt                  time.Time
+	EndsAt                    time.Time
+	NextRoomID                string
+	Grace                     float64
+	Token                     string
+	OwnerID                   int64
+	PreviousStart             time.Time
+	PreviousEnd               time.Time
+	PlugnmeetConnectionID     *string
+	BigbluebuttonConnectionID *string
+	ConferenceProvider        *string
+	ConferenceConnectionID    *string
+}
+
+// A booking moves under the owner's lock. Guard the prior slot and
+// original binding, preserve the current invitation/title, and retire
+// any previously opened room even if updating the calendar later fails.
+func (q *Queries) TalkRescheduleConference(ctx context.Context, arg TalkRescheduleConferenceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, talkRescheduleConference,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.NextRoomID,
+		arg.Grace,
+		arg.Token,
+		arg.OwnerID,
+		arg.PreviousStart,
+		arg.PreviousEnd,
+		arg.PlugnmeetConnectionID,
+		arg.BigbluebuttonConnectionID,
+		arg.ConferenceProvider,
+		arg.ConferenceConnectionID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const talkScheduleMeeting = `-- name: TalkScheduleMeeting :one
 UPDATE talk_meetings SET title = $1, starts_at = $2, ends_at = $3, invitees = $4::bigint[],
+    plugnmeet_room_id = CASE WHEN plugnmeet_connection_id IS NOT NULL AND
+        (starts_at IS DISTINCT FROM $2 OR ends_at IS DISTINCT FROM $3
+         OR title IS DISTINCT FROM $1 OR invitees IS DISTINCT FROM $4::bigint[])
+        THEN $5::text ELSE plugnmeet_room_id END,
+    bigbluebutton_room_id = CASE WHEN bigbluebutton_connection_id IS NOT NULL AND
+        (starts_at IS DISTINCT FROM $2 OR ends_at IS DISTINCT FROM $3
+         OR title IS DISTINCT FROM $1 OR invitees IS DISTINCT FROM $4::bigint[])
+        THEN $5::text ELSE bigbluebutton_room_id END,
     until_at = CASE WHEN until_at IS NOT NULL AND until_at > $2 THEN until_at END,
     expires_at = CASE WHEN until_at IS NOT NULL AND until_at > $2 THEN until_at
-        ELSE $3::timestamptz + make_interval(secs => $5::float8) END
-WHERE token = $6 AND owner_id = $7 AND ended_at IS NULL
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees
+        ELSE $3::timestamptz + make_interval(secs => $6::float8) END
+WHERE talk_meetings.token = $7 AND talk_meetings.owner_id = $8 AND talk_meetings.ended_at IS NULL
+  AND CASE
+    WHEN NOT $9::boolean THEN true
+    WHEN starts_at = $2 AND ends_at IS NOT DISTINCT FROM $3::timestamptz
+      THEN title IS DISTINCT FROM $1 OR invitees IS DISTINCT FROM $4::bigint[]
+    ELSE plugnmeet_connection_id IS NULL AND conference_provider IS NULL AND bigbluebutton_connection_id IS NULL
+  END
+  AND ($10::bigint IS NULL OR EXISTS (
+    SELECT 1 FROM (
+      SELECT o.uid, o.uri FROM pim_objects o
+      WHERE o.id = $10::bigint AND o.collection_id = $11::bigint
+        AND o.etag = $12::text
+      FOR SHARE OF o
+    ) AS src
+    WHERE CASE WHEN starts_with(src.uid, 'appt-') THEN coalesce((
+      SELECT b.status = 'booked' AND b.starts_at = $2::timestamptz
+        AND b.ends_at IS NOT DISTINCT FROM coalesce($13::timestamptz, $3::timestamptz)
+        AND b.calendar_id IS NOT DISTINCT FROM $11::bigint AND b.event_uri = src.uri
+      FROM appt_bookings b
+      WHERE b.event_uid = src.uid AND b.owner_id = $8::bigint AND b.meeting = $7::text
+      FOR SHARE OF b
+    ), true) ELSE true END
+  ))
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id
 `
 
 type TalkScheduleMeetingParams struct {
-	Title    string
-	StartsAt time.Time
-	EndsAt   *time.Time
-	Invitees []int64
-	Grace    float64
-	Token    string
-	OwnerID  int64
+	Title                string
+	StartsAt             time.Time
+	EndsAt               *time.Time
+	Invitees             []int64
+	NextRoomID           string
+	Grace                float64
+	Token                string
+	OwnerID              int64
+	BookingMove          bool
+	ExpectedObjectID     *int64
+	ExpectedCollectionID int64
+	ExpectedEtag         string
+	FirstEnd             *time.Time
 }
 
 // The event moved (or its title changed): its times, and when the link
@@ -415,15 +738,35 @@ type TalkScheduleMeetingParams struct {
 // organiser's own, open meeting.
 // invitees: the Hearth people among the event's attendees (the lobby lets
 // them in without waiting).
+// A calendar hook can be delayed by other hooks or attendee lookups.
+// Lock the exact indexed version before updating the invitation. A MOVE
+// can change the calendar (and floating times) without changing the ETag.
+// Only direct schedules without a calendar omit the object id.
+// A booking normally sets its time in the reservation transaction.
+// Its calendar copy may carry newer invitees or a title. Skip an
+// identical copy. Only a legacy Talk booking can rely on this hook
+// to set a different slot, subject to the reservation check below.
+// An earlier owner edit can still have the latest ETag while a booking
+// move is preparing its calendar write. Lock the object first, then
+// the matching reservation by unique UID, then the meeting. Appointments
+// follows genuine owner time changes before this hook. Ordinary calendar
+// events never look up a reservation. The booking tracks the first
+// occurrence if an owner later makes a native Talk event repeat.
 func (q *Queries) TalkScheduleMeeting(ctx context.Context, arg TalkScheduleMeetingParams) (TalkMeeting, error) {
 	row := q.db.QueryRow(ctx, talkScheduleMeeting,
 		arg.Title,
 		arg.StartsAt,
 		arg.EndsAt,
 		arg.Invitees,
+		arg.NextRoomID,
 		arg.Grace,
 		arg.Token,
 		arg.OwnerID,
+		arg.BookingMove,
+		arg.ExpectedObjectID,
+		arg.ExpectedCollectionID,
+		arg.ExpectedEtag,
+		arg.FirstEnd,
 	)
 	var i TalkMeeting
 	err := row.Scan(
@@ -440,6 +783,13 @@ func (q *Queries) TalkScheduleMeeting(ctx context.Context, arg TalkScheduleMeeti
 		&i.CreatedAt,
 		&i.OpenDoor,
 		&i.Invitees,
+		&i.PlugnmeetConnectionID,
+		&i.PlugnmeetRoomID,
+		&i.ConferenceProvider,
+		&i.ConferenceConnectionID,
+		&i.ConferenceRevision,
+		&i.BigbluebuttonConnectionID,
+		&i.BigbluebuttonRoomID,
 	)
 	return i, err
 }

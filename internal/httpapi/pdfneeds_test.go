@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"hearth/internal/config"
 	"hearth/internal/confined/jailtest"
 	"hearth/internal/ocrengine/ocrtest"
+	"hearth/internal/pdfdetect"
 	"hearth/internal/pdfops/fidelity"
 )
 
@@ -24,6 +26,43 @@ func uploadPDF(t *testing.T, c *client, p string, data []byte) int64 {
 		t.Fatalf("upload %s: %d %s", p, res.StatusCode, b)
 	}
 	return pnum(must(t, c.do("GET", "/api/v1/files/stat?path="+q(p), nil), 200).body["id"])
+}
+
+// startPDFJobs lets the runner finish releasing its jobs before newEnv
+// closes the database. The test context ends just before cleanup starts.
+func (e *env) startPDFJobs() {
+	ctx := e.t.Context()
+	done := make(chan error, 1)
+	go func() { done <- e.app.Jobs.Run(ctx) }()
+	e.t.Cleanup(func() {
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+			e.t.Errorf("run PDF jobs: %v", err)
+		}
+	})
+}
+
+// waitPDFAnalyses checks that jobs alone analysed each distinct input.
+// Even a successful GET on just one PDF could fill a missing cache row.
+func waitPDFAnalyses(t *testing.T, e *env, ids ...int64) {
+	t.Helper()
+	for deadline := time.Now().Add(3 * time.Minute); ; {
+		var ready int
+		var active bool
+		err := e.app.Pool.QueryRow(t.Context(), `SELECT count(DISTINCT d.content_hash),
+			EXISTS (SELECT 1 FROM jobs WHERE kind = 'pdf.detect' AND state IN ('pending', 'running'))
+			FROM fs_entries e JOIN pdf_detections d ON d.content_hash = e.content_hash AND d.version = $1
+			WHERE e.id = ANY($2::bigint[])`, pdfdetect.Version, ids).Scan(&ready, &active)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ready == len(ids) {
+			return
+		}
+		if !active || time.Now().After(deadline) {
+			t.Fatalf("background PDF analyses: %d of %d current contents for %v, job active: %v", ready, len(ids), ids, active)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // TestPDFNeeds: a form's analysis (fields, the flat signature place as a
@@ -42,9 +81,7 @@ func TestPDFNeeds(t *testing.T) {
 		c.PDF = config.PDF{Engine: engine, Limiter: jailtest.Program(t), Workers: 2, Timeout: 2 * time.Minute, MemoryMB: 2048}
 		c.Jobs = config.Jobs{PauseMemory: 100, PauseCPU: 100, TimeZone: time.UTC}
 	})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	e.startPDFJobs()
 	e.user("dan", false, "user")
 	eve := e.user("eve", false, "user")
 	e.user("mal", false, "user")
@@ -65,17 +102,12 @@ func TestPDFNeeds(t *testing.T) {
 	foia := uploadPDF(t, d, "/Forms/foia.pdf", flat)
 	plain := newPDF(t, d, "/Forms", "Letter", "Dear Ada,\nThank you.")
 
-	// The background job analyses uploads: the badges appear.
-	var items []any
-	deadline := time.Now().Add(3 * time.Minute)
-	for time.Now().Before(deadline) {
-		r := must(t, d.do("POST", "/api/v1/pdf/needs", map[string]any{"ids": []int64{w9, foia, plain}}), 200)
-		items = r.body["items"].([]any)
-		if len(items) == 1 {
-			break
-		}
-		time.Sleep(time.Second)
-	}
+	// Both the flat form and the letter have zero counts. The W-9's
+	// badge can appear before either of their analyses has finished.
+	ids := []int64{w9, foia, plain}
+	waitPDFAnalyses(t, e, ids...)
+	r := must(t, d.do("POST", "/api/v1/pdf/needs", map[string]any{"ids": ids}), 200)
+	items := r.body["items"].([]any)
 	if len(items) != 1 || pnum(items[0].(map[string]any)["id"]) != w9 {
 		t.Fatalf("badges (the W-9's fields only; the flat form asks nothing of its own): %v", items)
 	}
@@ -117,9 +149,7 @@ func TestPDFNeeds(t *testing.T) {
 	}
 	// A signature field of the document's own: one to sign, in the list.
 	sigdoc := newPDF(t, d, "/Forms", "Agreement", "Agreed by both parties.")
-	etag0 := info(t, d, sigdoc).body["etag"].(string)
-	must(t, d.do("POST", fmt.Sprintf("/api/v1/pdf/%d/edit", sigdoc), map[string]any{"etag": etag0, "ops": []map[string]any{
-		{"op": "add_field", "page": 1, "type": "signature", "rect": []float64{72, 600, 300, 640}, "name": "Signature"}}}), 200)
+	addPDFSignatureField(t, d, sigdoc)
 	sn := must(t, d.do("GET", fmt.Sprintf("/api/v1/pdf/%d/needs", sigdoc), nil), 200)
 	if c := sn.body["counts"].(map[string]any); pnum(c["sign"]) != 1 || pnum(c["fill"]) != 0 {
 		t.Fatalf("the signature field: %s", sn.raw)
@@ -166,6 +196,96 @@ func TestPDFNeeds(t *testing.T) {
 	etag = info(t, d, w9).body["etag"].(string)
 	must(t, d.do("POST", fmt.Sprintf("/api/v1/pdf/%d/edit", w9), map[string]any{"etag": etag, "ops": []map[string]any{
 		{"op": "add_image", "page": 1, "rect": b0, "png": []byte("not a picture")}}}), 422)
+}
+
+// addPDFSignatureField puts a real, empty signature field on page one.
+func addPDFSignatureField(t *testing.T, d *client, id int64) resp {
+	t.Helper()
+	etag := info(t, d, id).body["etag"].(string)
+	return must(t, d.do("POST", fmt.Sprintf("/api/v1/pdf/%d/edit", id), map[string]any{"etag": etag, "ops": []map[string]any{
+		{"op": "add_field", "page": 1, "type": "signature", "rect": []float64{72, 600, 300, 640}, "name": "Signature"}}}), 200)
+}
+
+// TestPDFNeedsDuringEdit saves a new version while the first analysis
+// is still running. Files must find its signature field without anyone
+// opening the document and filling the cache on demand.
+func TestPDFNeedsDuringEdit(t *testing.T) {
+	e := pdfEnv(t)
+	e.user("dan", false, "user")
+	d := e.client()
+	must(t, d.signin("dan", pw), 200)
+	id := newPDF(t, d, "/", "Agreement", "Agreed by both parties.")
+
+	// Let the detector read the original and stop at its INSERT. The
+	// lane still owns this job when the edit queues another analysis.
+	ctx := t.Context()
+	tx, err := e.app.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "LOCK TABLE pdf_detections IN SHARE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	e.startPDFJobs()
+	for deadline := time.Now().Add(3 * time.Minute); ; {
+		var blocked bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks
+			WHERE relation = 'pdf_detections'::regclass AND NOT granted
+			AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))`).Scan(&blocked)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the detector never reached the original version's cache write")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	addPDFSignatureField(t, d, id)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	waitPDFAnalyses(t, e, id)
+	checkPDFSignatureBadge(t, d, id)
+}
+
+// TestPDFNeedsCopyBeforeAnalysis copies a form before the detector has
+// run, then undoes the original's field. Only the copy still has those
+// bytes when the worker starts.
+func TestPDFNeedsCopyBeforeAnalysis(t *testing.T) {
+	e := pdfEnv(t)
+	e.user("dan", false, "user")
+	d := e.client()
+	must(t, d.signin("dan", pw), 200)
+	id := newPDF(t, d, "/", "Agreement", "Agreed by both parties.")
+	edit := addPDFSignatureField(t, d, id)
+	must(t, d.do("POST", "/api/v1/files/copy", map[string]any{"from": edit.body["path"], "to": "/Draft.pdf"}), 200)
+	cp := pnum(must(t, d.do("GET", "/api/v1/files/stat?path="+q("/Draft.pdf"), nil), 200).body["id"])
+	must(t, d.do("POST", fmt.Sprintf("/api/v1/pdf/%d/undo", id), map[string]any{
+		"etag": edit.body["etag"], "undo": edit.body["undo"],
+	}), 200)
+	e.startPDFJobs()
+	waitPDFAnalyses(t, e, id, cp)
+	checkPDFSignatureBadge(t, d, cp, id)
+}
+
+// checkPDFSignatureBadge checks both cache-only surfaces, including
+// the absence of a signature badge on any other file in the listing.
+func checkPDFSignatureBadge(t *testing.T, d *client, id int64, others ...int64) {
+	t.Helper()
+	r := must(t, d.do("POST", "/api/v1/pdf/needs", map[string]any{"ids": append([]int64{id}, others...)}), 200)
+	items := r.body["items"].([]any)
+	if len(items) != 1 || pnum(items[0].(map[string]any)["id"]) != id || pnum(items[0].(map[string]any)["sign"]) != 1 {
+		t.Fatalf("signature badge for %d: %s", id, r.raw)
+	}
+	list := must(t, d.do("GET", "/api/v1/pdf/to-sign", nil), 200)
+	if fs := list.body["files"].([]any); len(fs) != 1 || pnum(fs[0].(map[string]any)["id"]) != id {
+		t.Fatalf("expected file %d in Needs my signature: %s", id, list.raw)
+	}
 }
 
 // TestSigningRefusesDynamicXFA: signing a dynamic XFA form would lay its
@@ -318,9 +438,7 @@ func TestRecogniseTextInBackground(t *testing.T) {
 		t.Fatalf("jobs waiting: %d, %v (want 1)", jobs, err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	e.startPDFJobs()
 	link := fmt.Sprintf(`"link":"/pdf/%d"`, id)
 	deadline := time.Now().Add(5 * time.Minute)
 	for {

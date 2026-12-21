@@ -8,8 +8,9 @@
 // (Talk/<chat>), shared so that every member can change them (they are
 // made for the chat to work on), and shown as cards. Its own chunk,
 // fetched from the + menu.
-import { api, csrfToken, type Schemas } from '../../api/client'
+import { api, ApiError, csrfToken, type Schemas } from '../../api/client'
 import { toast } from '../../ui/ui'
+import type { Captured } from '../files/dropcapture'
 import { call } from './crypt'
 import type { Card, FileRef, Pic } from './media/types'
 import { me, roomOf, send } from './store'
@@ -50,6 +51,18 @@ function videoSize(f: Blob): Promise<{ w: number; h: number }> {
     v.onerror = () => done(0, 0)
     v.src = url
   })
+}
+
+// Keep files in drop order and warn just once about any folders.
+export function sendDropped(room: number, dropped: Captured[]) {
+  const files: File[] = []
+  let folders = false
+  for (const { entry, file } of dropped) {
+    if (entry?.isDirectory) folders = true
+    else if (file) files.push(file)
+  }
+  if (folders) toast('Folders cannot be attached')
+  return sendDeviceFiles(room, files)
 }
 
 // sendDeviceFiles sends files dropped or pasted into a chat, one after
@@ -123,12 +136,30 @@ export const CAN_VIEW = 1
 export const CAN_EDIT = 1 | 2
 
 // shareWithMembers shares a file of the person's with every member of the
-// chat but them (Can view unless told), as Files' own share; a member who
-// has one already keeps it.
-export async function shareWithMembers(room: number, path: string, permissions = CAN_VIEW) {
+// chat but them. On retry, keep existing grants without widening them.
+export async function shareWithMembers(room: number, item: FileItem, permissions = CAN_VIEW) {
+  // The server checks the selection before granting access. A response
+  // check alone would leave a different file shared at the old path.
+  const { path, id: expectedFileId } = item
+  if (!Number.isSafeInteger(expectedFileId) || expectedFileId <= 0) throw new Error('Message not sent. Choose the file again.')
   const d = await api<Schemas['TalkDetails']>('GET', `/talk/rooms/${room}`)
   const others = d.members.filter((m) => m.user !== me())
-  await Promise.all(others.map((m) => api('POST', '/shares', { path, type: 'user', withId: m.user, permissions }).catch(() => {})))
+  const grants = await Promise.allSettled(others.map((m) =>
+    api<Schemas['Share']>('POST', '/shares', { path, expectedFileId, type: 'user', withId: m.user, permissions })))
+  const covers = (s: Schemas['Share']) => s.fileId === item.id && (s.permissions & permissions) === permissions &&
+    (!s.expiresAt || Date.parse(s.expiresAt) > Date.now())
+  let existing: Schemas['Share'][] | undefined
+  for (const [i, grant] of grants.entries()) {
+    if (grant.status === 'fulfilled' && covers(grant.value)) continue
+    if (grant.status === 'rejected' && grant.reason instanceof ApiError && grant.reason.code === 'share_file_changed') {
+      throw new Error('Message not sent. A different file is at that location. Choose the file again.')
+    }
+    if (grant.status === 'rejected' && grant.reason instanceof ApiError && grant.reason.code === 'share_exists') {
+      existing ??= (await api<Schemas['SharesOutputBody']>('GET', `/shares?path=${encodeURIComponent(path)}`)).shares
+      if (existing.some((s) => s.type === 'user' && s.withId === others[i].user && covers(s))) continue
+    }
+    throw new Error('Message not sent. Could not share with everyone. Some people may already have access.')
+  }
 }
 
 // kindOf is how a card of this file opens.
@@ -141,7 +172,7 @@ function cardKind(item: FileItem): Card['kind'] {
 // shareIntoChat shares a file with the chat's members and sends its card.
 // permissions: CAN_EDIT for a file made for the chat.
 export async function shareIntoChat(room: number, item: FileItem, thread = 0, permissions = CAN_VIEW) {
-  await shareWithMembers(room, item.path, permissions)
+  await shareWithMembers(room, item, permissions)
   const card: Card = { kind: cardKind(item), title: item.name, sub: fileSize(item.size), url: `/files/id/${item.id}`, file: item.id, mime: item.mime, path: item.path, by: me() }
   await send(room, '', { card }, undefined, thread)
 }

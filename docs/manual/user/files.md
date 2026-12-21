@@ -1,9 +1,9 @@
 # Files
 
 You can keep, open and organise your files in Hearth's web interface.
-Files holds your own files and folders, the libraries of the spaces you
-belong to, what other people share with you, and any outside storage you
-connect. Earlier versions of each file are kept, and deleted items wait
+Files holds your own files and folders, libraries from Spaces, what
+other people share with you, and any outside storage you connect.
+Earlier versions of each file are kept, and deleted items wait
 in the trash before they are gone.
 
 ![Files with a folder open and the details pane beside it.](../images/files-folder.png)
@@ -18,7 +18,8 @@ The navigation on the left has:
 - Favourites: what you starred.
 - Shared: what others share with you, what you share, and your links.
   See [Sharing](sharing.md).
-- Spaces: the libraries of every space you are in.
+- Spaces lists the libraries available to you in Files. If a library
+  is missing, open it in [Spaces](spaces.md#working-with-document-libraries).
 - Tags: your files by tag.
 - Activity: what happened to your files and who did it.
 - Library: your books and PDFs for reading, and Highlights: what you
@@ -55,13 +56,50 @@ Hearth's viewer, Markdown files open formatted, and Word, Excel and
 PowerPoint files open in Office when your organisation has it. A file
 Hearth cannot show is offered as a download.
 
+In Shared, select the file name under With you, By you or Links.
+If there is no viewer for that file, its details open instead. You
+can [open a share](sharing.md#using-what-others-share-with-you) before
+adding it to My files.
+
+If Hearth says the file is unavailable or no longer shared with you,
+return to Shared and look for the current name. If the file is missing,
+ask the owner to check your access.
+
 A web page (an .html file) opens working: its buttons, forms and
 animations run. Click Source to see its text, and Page to go back.
 
 > Note: A web page opened in Files runs apart from Hearth. It cannot see
 > your files or your account, and it cannot reach the internet, so a
 > page that loads pictures or scripts from the web shows without them.
-> A page in a folder encrypted end to end opens as text.
+
+In a folder encrypted end to end, select a PDF to read it on this
+device. Page zoom enlarges the page to 125%, 150%, 200% or 300%.
+Choose Fit width to see the whole width again. For a document with
+more than one page, use Previous page or Next page. To go to a page
+directly, type its number in Page number and press Enter. Download saves a
+decrypted copy to your device.
+
+## Opening a file from another app
+
+Select the file name in the other app. A link to a file in Files
+opens it with your usual permissions. If you have read access alone,
+you can view it without changing the original.
+
+You can read a [Deck attachment](deck.md#reading-an-attachment) or a
+[library document](spaces.md#reading-a-document) even when it does
+not appear in your Files. Close the reader to return to the card or
+library.
+
+## Resizing a picture
+
+1. Open the picture and select Edit.
+2. In Resize, enter Width (px) or Height (px). With Keep proportions on,
+   the other side follows automatically.
+3. Select Save and choose Save as copy to keep the original file.
+
+See [Resizing a picture](photos.md#resizing-a-picture) for percentages
+and fitting a picture into a different shape. Use
+[Crop](photos.md#cropping-a-picture) to keep only part of the picture.
 
 ## Editing text files
 
@@ -74,8 +112,19 @@ editors (see [Editing Markdown files](office.md#editing-markdown-files)).
 3. Change the text.
 4. Click Save, or press Ctrl+S (Cmd+S on a Mac).
 
-Click Wrap lines to turn wrapping of long lines on or off. Hearth
-remembers the choice on that browser.
+Select Wrap lines to fit long lines to the screen. Turn it off to
+scroll sideways. In a .txt file, select Fixed width to line up columns
+of text. Hearth remembers both settings in this browser. They leave
+the file itself unchanged.
+
+The message beside the filename tells you whether your changes have
+been saved. Select Read to leave the editor and keep the file open.
+
+![Editing a text file with Wrap lines on.](../images/text-editor.png)
+
+If the file changed while it was opening, select Reload to read the
+latest version. If the file moved or was replaced, close the viewer
+and find the original again.
 
 Each save keeps the text before it as a version, which you can restore
 from the file's details. The file keeps its line endings and encoding.
@@ -90,10 +139,14 @@ overwritten. Choose one of these:
 - Replace: your text replaces theirs; theirs is kept as a version.
 - Discard mine: their text replaces yours in the editor.
 
+If the file moved or was replaced while you were editing, only Keep
+both is available. It saves your draft as a separate file in the
+folder you opened, if you can add files there.
+
 > Note: Files shared with you read-only have no Edit. A file locked by
-> a program on a computer cannot be saved until the lock is released;
-> Hearth says so when you click Save. A file that is not UTF-8 text,
-> or that is larger than 5 MB, is shown read-only with a note.
+> a program on a computer cannot be saved until the lock is released.
+> The plain text viewer opens files up to 10 MB. You can edit UTF-8
+> text up to 5 MB.
 
 ## Creating folders and files
 
@@ -232,6 +285,18 @@ Right-click a row, or use its menu button, for:
 - actions other apps add, such as Repair a copy for office files;
 - Delete, or Leave share for something shared with you.
 
+## Renaming a file or folder
+
+1. Open the item's menu and choose Rename. On a computer you can
+   also focus the row and press F2.
+2. Type the new name. In `Budget.Q1.xlsx`, Hearth selects `Budget.Q1`.
+   Type `April` to keep the extension and get `April.xlsx`.
+3. Press Enter or choose Rename.
+
+To change the extension, select it yourself. For folders, files without
+an extension and names that start with a dot, Hearth selects the whole
+name.
+
 ## Renaming many files at once
 
 1. Select two or more items, then click Rename.
@@ -292,10 +357,16 @@ Contents section. Select the items you want, then click Extract.
 
 ## Viewing a file's details
 
-Choose Details from a row's menu, or Folder details for the open folder,
-to see a file's preview and facts. Below them are sections that open
-and close when you click their names. Sharing is open the first time;
-after that the pane opens the sections you left open.
+Choose Details from a row's menu, or Folder details for the open
+folder. In a viewer, select Details to switch to the pane.
+
+Select Open at the top of the pane to read a supported file. If it
+opens over the folder, Close returns to Details. You can also press
+Esc or use Back on a phone. Select Close details to leave the pane.
+
+Below the preview and facts are sections that open and close when you
+select their names. Sharing is open the first time. After that the
+pane opens the sections you left open.
 
 - Sharing: who can reach the item and why, and its links. See
   [Sharing](sharing.md).

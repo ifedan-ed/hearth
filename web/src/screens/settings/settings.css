@@ -13,6 +13,13 @@
 .setting-row > .row { flex-wrap: wrap; }
 .setting-label { display: flex; align-items: center; gap: 12px; color: var(--muted); }
 .setting-label strong { color: var(--text); font-weight: 500; }
+/* Meeting account labels can be long addresses. Keep actions on a
+   separate line when the available width no longer fits both. */
+.meeting-accounts .account-info { flex: 1 1 280px; min-width: 0; overflow-wrap: anywhere; }
+.meeting-accounts .account-heading { flex-wrap: wrap; margin-bottom: 4px; }
+.meeting-accounts h3 { font-size: var(--font-size-400); line-height: var(--line-height-400); font-weight: 500; }
+.meeting-accounts .actions { justify-content: flex-start; }
+.meeting-accounts p { margin: 0; }
 /* A number with its unit ("25 MB"), as the virus scan's and the links'
    limits take it; 16px and 44px tall on phones (AGENTS.md, "Phones"). */
 .setting-amount { display: inline-flex; align-items: center; gap: 8px; }

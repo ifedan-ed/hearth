@@ -42,6 +42,7 @@ The document's version is the API's version, `1`.
 | Browser session | `session` (cookie) | The web app |
 | Sync token | `syncToken` (Bearer) | The sync apps (the sync API) |
 | SCIM token | `scimToken` (Bearer) | A directory provisioning accounts |
+| plugNmeet signature | `plugnmeetAuthorization` or `plugnmeetHashToken` | Meeting session notifications |
 | Webhook address | none: the token is in the address | Posting into a Talk chat |
 
 Hearth has no separate personal access tokens and no OAuth
@@ -121,6 +122,71 @@ curl -X POST -H 'Authorization: Bearer <token>' -H 'Content-Type: application/js
   bodies follow RFC 7643 and RFC 7644 (`application/scim+json`).
 - Office engines use the WOPI token and the engine key; nothing else
   calls those operations.
+
+### Meeting accounts
+
+Only a signed-in member's browser session can manage its own meeting
+accounts. These operations reject guest sessions, app passwords and
+Bearer tokens. POST and DELETE need the usual CSRF token.
+
+| Request under `/api/v1` | Result |
+| --- | --- |
+| `GET /meeting-connections` | Available providers, saved accounts, scheduling availability and the configured BigBlueButton server ID |
+| `POST /meeting-connections/{provider}/start` | A consent address to open in the same browser |
+| `GET /meeting-connections/{provider}/callback` | The provider's reply, followed by a 303 redirect to Settings > Meetings |
+| `DELETE /meeting-connections/{provider}/{id}` | Removes the selected account's saved credentials from Hearth |
+
+Use `google_meet`, `zoom` or `teams` as the provider. Use the connection
+ID from the list for DELETE. Refresh the list after a callback or if
+the connection changed. A return address alone cannot confirm access.
+Keep consent URLs, query strings, cookies and response headers out of
+logs. See [Registering an application](meetings.md#registering-an-application).
+
+### Scheduling and joining provider meetings
+
+When `scheduling` is true, use an available provider and the matching
+`ready` account ID from `connections`. For `bigbluebutton`, use
+`bigbluebuttonConnectionId` when `bigbluebutton` is true.
+
+- Set `talkMeeting` to `new:<provider>:<id>` for a single event on
+  the organiser's own calendar. Choose an end after the start.
+  Zoom requires a future start and a duration of at most 24 hours.
+  Keep the returned meeting token on later edits. An empty value
+  removes the link.
+- In booking page rules, set `conferenceProvider` and
+  `conferenceConnectionId` together. Omit both when switching to
+  another appointment type. Never substitute a different ID for a
+  saved selection without the owner's agreement.
+
+Use `GET /api/v1/talk/meet/{token}` for the invitation. A provider
+meeting can be `pending`, `ready`, `failed`, `uncertain` or `unavailable`
+in `providerState`. For Google Meet, Zoom, Teams and BigBlueButton,
+request admission only on Join with
+`POST /api/v1/talk/meet/{token}/conference`. For plugNmeet use
+`POST /api/v1/talk/meet/{token}/plugnmeet`. Use the existing member
+session or the guest's `X-Talk-Guest` header for that invitation.
+
+Only an admitted visitor receives `url`. Open the HTTPS address
+without a referrer or opener. Never include it in the Hearth
+invitation, browser storage, logs or error messages. If the meeting is
+pending or unavailable, check the invitation again. Do not start a
+Talk call in its place.
+
+### plugNmeet notifications
+
+With the [plugNmeet connection](configuration.md#optional-plugnmeet-connection)
+set up, use `POST /api/v1/meetings/plugnmeet/hook` for the provider's
+webhook. Keep the original JSON bytes, up to 1 MiB. Both
+`application/json` and `application/webhook+json` are accepted.
+
+Forward the raw signed token in `Authorization` or `Hash-Token`.
+If both are present they must match. Avoid logging either header or the
+body. Hearth checks the signature, issuer, expiry and body digest.
+A browser session alone cannot send these notifications.
+
+A verified notification receives 204. Only `session_ended` for the
+current room and session closes a session. Repeating an event has no
+effect. A media room finishing leaves the invitation unchanged.
 
 ## Errors
 

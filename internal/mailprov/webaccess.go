@@ -120,39 +120,14 @@ func unconnected(ctx context.Context, address string, err error) error {
 	return errUnconnected{fmt.Errorf("mailprov: the mailbox %s did not connect: %w", address, err)}
 }
 
-// disconnectMailbox takes mailbox m out of u's Mail and ends what they
-// held for it: Hearth's own sign-in, the Mail passwords they made for
-// that one mailbox, and the mailbox passwords their phone profiles
-// carry. The mailbox was moved to someone else or unassigned. The
-// imported password is the mailbox's and is not touched here.
-func (s *Service) disconnectMailbox(ctx context.Context, u mailapp.User, m mailboxRef) error {
-	q := store.New(s.d.Pool)
-	if err := q.DeleteMailboxOwnPasswords(ctx, &m.ID); err != nil {
-		return err
-	}
-	if err := s.d.Mail.RemoveOwned(ctx, u, m.Address); err != nil {
-		return err
-	}
-	return s.revokeDevicePasswords(ctx, m.Address)
-}
-
-// revokeDevicePasswords revokes, on the mail server, every password a
-// phone profile carries for the mailbox at address, and forgets them.
-func (s *Service) revokeDevicePasswords(ctx context.Context, address string) error {
-	q := store.New(s.d.Pool)
-	rows, err := q.MailDevicePasswordsAt(ctx, strings.ToLower(address))
+// detachDevicePasswords runs after removing the former connections.
+// keepUser is the new owner, or zero when leaving the mailbox unassigned.
+func (s *Service) detachDevicePasswords(ctx context.Context, address string, keepUser int64) error {
+	rows, err := store.New(s.d.Pool).DetachMailDevicePasswords(ctx, store.DetachMailDevicePasswordsParams{
+		Address: strings.ToLower(address), KeepUser: keepUser,
+	})
 	if err != nil {
 		return err
 	}
-	for _, r := range rows {
-		if s.d.Client != nil {
-			if err := s.d.Client.RevokeAppPassword(ctx, r.RemoteAccount, r.CredentialID); err != nil {
-				return err
-			}
-		}
-		if err := q.DeleteMailDevicePassword(ctx, r.ID); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.revokeDevicePasswords(ctx, rows...)
 }

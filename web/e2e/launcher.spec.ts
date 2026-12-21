@@ -128,6 +128,14 @@ test('opens at once with nothing asked for; the keyboard finds apps and files an
   await expect(file).toHaveAttribute('aria-selected', 'true')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('ArrowUp')
+  // Hold the lazy file reader until the launcher has reopened. A late
+  // reader must not steal focus or receive the next arrow key.
+  let releaseReader!: () => void
+  const readerReady = new Promise<void>((resolve) => { releaseReader = resolve })
+  await page.route(/\/MarkdownFile(?:-[\w-]+\.js|\.tsx)(?:\?|$)/, async (route) => {
+    await readerReady
+    await route.continue()
+  }, { times: 1 })
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/\/files\/all\/Orchard%20plan\.md$/)
 
@@ -135,6 +143,10 @@ test('opens at once with nothing asked for; the keyboard finds apps and files an
   // down a row of four; Enter opens it.
   await page.keyboard.press(chord(info))
   const names = await tiles(page)
+  await expect(find(page)).toBeFocused()
+  releaseReader()
+  await expect(page.getByRole('dialog', { name: 'Orchard plan.md' })).toBeVisible()
+  await expect(find(page)).toBeFocused()
   await page.keyboard.press('ArrowDown')
   await expect(page.locator('.launcher-tile.sel')).toHaveText(names[0])
   await page.keyboard.press('ArrowRight')

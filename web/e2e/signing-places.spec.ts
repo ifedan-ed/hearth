@@ -68,12 +68,15 @@ async function draw(page: Page) {
 // fields are the request screen's fields on page 1 (not the ghost).
 const fields = (page: Page) => page.getByTestId('page-1').locator('.sign-box:not(.sign-ghost)')
 
-// pointsOf is a field's box in points from the page's top-left.
-async function pointsOf(page: Page, box: Locator) {
-  const layer = (await page.getByTestId('page-1').boundingBox())!
-  const b = (await box.boundingBox())!
-  const k = form.page[0] / layer.width
-  return { x: (b.x - layer.x) * k, y: (b.y - layer.y) * k, w: b.width * k, h: b.height * k }
+// Measure both rectangles in the same frame. Otherwise a phone scrolling
+// after the signer inputs can move the page between the two measurements.
+async function pointsOf(box: Locator) {
+  return box.evaluate((field, pageWidth) => {
+    const layer = field.closest('[data-testid="page-1"]')!.getBoundingClientRect()
+    const b = field.getBoundingClientRect()
+    const k = pageWidth / layer.width
+    return { x: (b.x - layer.x) * k, y: (b.y - layer.y) * k, w: b.width * k, h: b.height * k }
+  }, form.page[0])
 }
 
 // onLine says whether a box (points) stands on the named line to write on.
@@ -224,9 +227,9 @@ test('an author form: rows given in order, a place assigned by a click, one plac
     await expect(theirs).toHaveCount(3)
     for (const k of await theirs.all()) await expect(k).toHaveClass(new RegExp(`signer-${i}`))
     const sig = theirs.filter({ hasText: 'Signature' })
-    expect(onLine(await pointsOf(page, sig), `signature${i + 1}`), `${s.name}'s signature on row ${i + 1}'s line`).toBe(true)
-    expect(onLine(await pointsOf(page, theirs.filter({ hasText: 'Date' })), `date${i + 1}`)).toBe(true)
-    expect(onLine(await pointsOf(page, theirs.filter({ hasText: 'Name' })), `name${i + 1}`)).toBe(true)
+    expect(onLine(await pointsOf(sig), `signature${i + 1}`), `${s.name}'s signature on row ${i + 1}'s line`).toBe(true)
+    expect(onLine(await pointsOf(theirs.filter({ hasText: 'Date' })), `date${i + 1}`)).toBe(true)
+    expect(onLine(await pointsOf(theirs.filter({ hasText: 'Name' })), `name${i + 1}`)).toBe(true)
     await expect(page.getByTestId(`fields-of-${i + 1}`)).toHaveText('3 fields')
     // A narrow box (the date's) shows the signer's initials and the
     // kind's icon, never a word cut short; its name is the whole label.
@@ -257,7 +260,7 @@ test('an author form: rows given in order, a place assigned by a click, one plac
   // The consent's signature (unassigned, first on the page) given to Chi
   // with one click in its menu.
   const consent = loose.filter({ hasText: 'Signature' }).first()
-  expect(onLine(await pointsOf(page, consent), 'consent')).toBe(true)
+  expect(onLine(await pointsOf(consent), 'consent')).toBe(true)
   await consent.scrollIntoViewIfNeeded()
   await consent.click()
   const menu = page.getByRole('menu')
@@ -357,7 +360,7 @@ test('a form\'s own signature fields: rows given in order, one assigned by a cli
   for (const [i, s] of signers.entries()) {
     const sig = all.filter({ hasText: `${s.name} · Signature` })
     await expect(sig).toHaveCount(1)
-    expect(onLine(await pointsOf(page, sig), `signature${i + 1}`)).toBe(true)
+    expect(onLine(await pointsOf(sig), `signature${i + 1}`)).toBe(true)
   }
   const loose = all.filter({ hasText: /^Unassigned · Signature/ })
   await expect(loose).toHaveCount(11 + 2)

@@ -107,10 +107,29 @@ for (const mode of ['select', 'edit'] as const) {
     const up = await ctx.put('/api/v1/files/content?path=%2Fticks.pdf', { data: makeTickForm(), headers: { 'X-CSRF-Token': csrf } })
     const id = (await up.json()).id as number
 
+    // Reproduce the notice arriving just after the first mouse click.
+    // Its height used to move the box away from the point pressed.
+    const touch = !!info.project.use.hasTouch
+    const notice = page.getByRole('button', { name: 'Fill & Sign', exact: true })
+    let delayed = mode === 'select' && !touch
+    let release!: () => void
+    if (delayed) {
+      const held = new Promise<void>((resolve) => { release = resolve })
+      await page.route(`**/pdf/${id}/needs`, async (route) => {
+        await held
+        await route.continue()
+      }, { times: 1 })
+    }
+    const renderErrors: string[] = []
+    page.on('console', (m) => {
+      if (m.type() === 'error' && m.text().includes('renderView:')) renderErrors.push(m.text())
+    })
     await page.goto(`/pdf/${id}`)
     const boxes = page.locator('.page[data-page-number="1"] .annotationLayer input[type="checkbox"]')
     const all = tickRows.fields.length + tickRows.pair.kids.length
     await expect(boxes).toHaveCount(all, { timeout: 30_000 })
+    if (delayed) await expect(notice).toHaveCount(0)
+    else await expect(notice).toBeVisible({ timeout: 30_000 })
     await page.locator('.page[data-page-number="1"]').evaluate((el) => el.scrollIntoView({ block: 'center' }))
     if (mode === 'edit') {
       await tool(page, 'Edit text and pictures')
@@ -118,12 +137,17 @@ for (const mode of ['select', 'edit'] as const) {
       await expect(page.locator('.pdf-textlayer')).toBeAttached({ timeout: 30_000 })
       await page.waitForTimeout(1500)
     }
-    const touch = !!info.project.use.hasTouch
     // Each box: a press ticks it, the next takes the tick off, the next
     // ticks it again: one press each.
     for (const f of tickRows.fields) {
       for (const ticked of [true, false, true]) {
         const at = await press(page, f, touch)
+        if (delayed) {
+          expect(await state(page, f.name, at)).toEqual({ ticked: true, onTop: true, editing: false })
+          release()
+          delayed = false
+          await expect(notice).toBeVisible({ timeout: 30_000 })
+        }
         await page.waitForTimeout(300)
         expect(await state(page, f.name, at), `box ${f.name} (${f.shape}) after a press`).toEqual({ ticked, onTop: true, editing: false })
       }
@@ -179,6 +203,7 @@ for (const mode of ['select', 'edit'] as const) {
     if (mode === 'select') {
       for (const [answer, want] of [['Yes', { V: 'Yes', Yes: 'Yes', No: 'Off' }], ['No', { V: 'No', Yes: 'Off', No: 'No' }]] as const) {
         const before = await content(ctx)
+        await expect(notice).toBeVisible({ timeout: 30_000 })
         await page.locator('.page[data-page-number="1"]').evaluate((el) => el.scrollIntoView({ block: 'center' }))
         await pressKid(page, answer, touch)
         await page.getByRole('button', { name: 'Save', exact: true }).first().click()
@@ -189,6 +214,7 @@ for (const mode of ['select', 'edit'] as const) {
         await expect.poll(() => pairState(page)).toEqual([want.Yes === 'Yes', want.No === 'No'])
       }
     }
+    expect(renderErrors).toEqual([])
   })
 }
 

@@ -19,13 +19,15 @@ import { AppFrame, AppNavigation, NavCaption, NavItem } from '../../ui/layout'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { ask, Button, ErrorText, Loading, toast } from '../../ui/ui'
 import { CollectionTree } from './CollectionTree'
-import { AddDialog, CollectionDialog, CollectionPicker, ExportDialog } from './dialogs'
+import { AddDialog } from './AddReferences'
+import { CollectionDialog, CollectionPicker } from './dialogs'
 import { LibraryList } from './LibraryList'
 import { rapi, type Collection, type Library, type LibraryView } from './rapi'
 import './references.css'
 
 // Duplicates (with merging) and PubMed load when first opened: the list
 // is what most visits need.
+const ExportDialog = lazy(() => import('./ExportDialog'))
 const Duplicates = lazy(() => import('./Duplicates').then((m) => ({ default: m.Duplicates })))
 const PubMedView = lazy(() => import('./PubMed').then((m) => ({ default: m.PubMedView })))
 
@@ -57,7 +59,7 @@ export function placePath(p: Partial<Place> & { lib: number }): string {
  * open. */
 export type SearchScope = { kind: 'here' | 'all' | 'chosen'; ids: number[] }
 
-type Dialogs = { kind: 'add'; tab?: 'ids' | 'file' | 'manual' } | { kind: 'collection'; parent?: number; edit?: Collection }
+type Dialogs = { kind: 'add'; library: Library; coll: number; into?: string; tab?: 'file'; unfiled: boolean } | { kind: 'collection'; parent?: number; edit?: Collection }
   | { kind: 'export'; ids?: number[]; coll?: number } | { kind: 'move'; c: Collection }
 
 /** remembered reads a viewer's choice kept in the browser (private mode
@@ -77,8 +79,11 @@ export function remember(key: string, v: unknown) {
 export default function ReferencesScreen({ path }: ScreenProps) {
   const place = parsePlace(path)
   const [libs, setLibs] = useState<Library[] | null>(null)
-  const [view, setView] = useState<LibraryView | null>(null)
-  const [error, setError] = useState<unknown>(null)
+  const [loaded, setLoaded] = useState<{ lib: number; view: LibraryView } | null>(null)
+  const [destination, setDestination] = useState({ lib: 0, coll: 0 })
+  const [librariesError, setLibrariesError] = useState<unknown>(null)
+  const [viewError, setViewError] = useState<unknown>(null)
+  const error = librariesError ?? viewError
   const [dialog, setDialog] = useState<Dialogs | null>(null)
   const [tag, setTag] = useState('')
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; actions: MenuAction[] } | null>(null)
@@ -90,17 +95,28 @@ export default function ReferencesScreen({ path }: ScreenProps) {
   const [version, setVersion] = useState(0)
   const changed = useCallback(() => setVersion((v) => v + 1), [])
 
-  const loadLibs = useCallback(async () => {
-    try {
-      setLibs(await rapi.libraries())
-    } catch (e) {
-      setError(e)
-    }
-  }, [])
-  useEffect(() => { void loadLibs() }, [loadLibs])
+  // A second addition may finish while counts for the first are
+  // still in flight. Only the newest refresh can replace the sidebar.
+  const [countsVersion, refreshCounts] = useState(0)
+  useEffect(() => {
+    let live = true
+    rapi.libraries().then(libraries => {
+      if (!live) return
+      setLibs(libraries)
+      setLibrariesError(null)
+    }, e => { if (live) setLibrariesError(e) })
+    return () => { live = false }
+  }, [countsVersion])
 
   // /references alone opens one's own library.
-  const lib = place.lib || libs?.find((l) => !l.team)?.id || 0
+  // Search and Add reference share one destination and one view request.
+  // Never reuse another library's permissions or collection choices.
+  const personal = libs?.find((l) => !l.team)?.id ?? 0
+  const searching = place.view === 'pubmed'
+  const lib = searching && libs?.some(l => l.id === destination.lib && l.can !== 'read')
+    ? destination.lib : place.lib || personal
+  const view = loaded?.lib === lib ? loaded.view : null
+  const target = searching ? destination.lib === lib ? destination.coll : 0 : place.coll
   useEffect(() => {
     if (!place.lib && place.view !== 'pubmed' && lib) navigate(placePath({ lib }), true)
   }, [place.lib, place.view, lib])
@@ -109,7 +125,11 @@ export default function ReferencesScreen({ path }: ScreenProps) {
   useEffect(() => {
     if (!lib) return
     let live = true
-    rapi.view(lib).then((v) => { if (live) setView(v) }, (e) => { if (live) setError(e) })
+    rapi.view(lib).then(view => {
+      if (!live) return
+      setLoaded({ lib, view })
+      setViewError(null)
+    }, e => { if (live) setViewError(e) })
     return () => { live = false }
   }, [lib, version])
   useEffect(() => { setTag('') }, [lib, place.coll, place.view])
@@ -120,8 +140,15 @@ export default function ReferencesScreen({ path }: ScreenProps) {
   const canEdit = view?.can === 'edit' || view?.can === 'delete'
   const canDelete = view?.can === 'delete'
   const cols = useMemo(() => view?.collections ?? [], [view])
-  const libChanged = () => { changed(); void loadLibs() }
+  const libChanged = () => { changed(); refreshCounts(v => v + 1) }
 
+  // Bind a draft to the destination the person saw when opening it.
+  // Refreshes or an underlying route change cannot retarget a write.
+  const openAdd = (tab?: 'file') => {
+    if (canEdit && library) setDialog({
+      kind: 'add', library, tab, coll: target, into: cols.find(c => c.id === target)?.name, unfiled: place.view === 'unfiled',
+    })
+  }
   const collectionMenu = (c: Collection, at: { x: number; y: number }) => {
     const actions: MenuAction[] = [
       { label: 'New collection inside', icon: 'folderPlus', hidden: !canEdit, run: () => setDialog({ kind: 'collection', parent: c.id }) },
@@ -165,13 +192,18 @@ export default function ReferencesScreen({ path }: ScreenProps) {
 
   const navigation = (
     <AppNavigation label="References" top={canEdit || place.view === 'pubmed'
-      ? <Button kind="primary" icon="plus" onClick={() => setDialog({ kind: 'add' })} disabled={!canEdit}>Add reference</Button>
+      ? <Button kind="primary" icon="plus" onClick={() => openAdd()} disabled={!canEdit}>Add reference</Button>
       : undefined}
       footer={<>
-        {canEdit && <NavItem name="Import" icon="importIn" onClick={() => setDialog({ kind: 'add', tab: 'file' })} />}
+        {canEdit && <NavItem name="Import" icon="importIn" onClick={() => openAdd('file')} />}
         {lib > 0 && <NavItem name="Export" icon="download" onClick={() => setDialog({ kind: 'export' })} />}
       </>}>
-      <NavItem name="Search PubMed" icon="search" href="/references/pubmed" active={place.view === 'pubmed'} />
+      <NavItem name="Search PubMed" icon="search" href="/references/pubmed" active={searching}
+        onClick={() => {
+          if (!searching) setDestination(library && library.can !== 'read'
+            ? { lib: library.id, coll: place.coll }
+            : { lib: personal, coll: 0 })
+        }} />
       <NavCaption title="Libraries" />
       {libs === null ? <Loading /> : libs.map((l) => (
         <NavItem key={l.id} name={l.name} icon={l.team ? 'users' : 'references'} href={placePath({ lib: l.id })}
@@ -196,21 +228,25 @@ export default function ReferencesScreen({ path }: ScreenProps) {
 
   return (
     <AppFrame navigation={navigation} className="references">
-      <ErrorText error={error} />
+      {error != null && <div className="actions">
+        <ErrorText error={error} />
+        <Button type="button" onClick={libChanged}>Try again</Button>
+      </div>}
       <Suspense fallback={<Loading />}>
       {place.view === 'pubmed'
-        ? <PubMedView libs={libs ?? []} onAdded={libChanged} />
+        ? <PubMedView libs={libs ?? []} lib={lib} coll={target} cols={cols} choose={setDestination} onAdded={libChanged} />
         : !library ? <Loading />
           : place.view === 'duplicates'
             ? <Duplicates lib={lib} name={library.name} coll={place.coll} collections={cols} canEdit={canEdit} canDelete={canDelete} onChanged={libChanged} />
             : <LibraryList key={`${lib}-${place.coll}-${place.view}`} place={{ ...place, lib }} library={library} collections={cols}
               tag={tag} version={version} canEdit={canEdit} canDelete={canDelete} deep={deep} setDeep={setDeep} scope={scope} setScope={setScope}
               onChanged={libChanged} onExport={(ids) => setDialog({ kind: 'export', ids })}
-              onAdd={() => setDialog({ kind: 'add' })} />}
+              onAdd={() => openAdd()} />}
       </Suspense>
-      {dialog?.kind === 'add' && lib > 0 && (
-        <AddDialog lib={lib} collection={place.coll} collections={cols} tab={dialog.tab} onClose={() => setDialog(null)}
-          onDone={(n) => { setDialog(null); libChanged(); if (n.length === 1) navigate(placePath({ ...place, lib, view: place.view === 'unfiled' ? 'unfiled' : 'all', record: n[0] })) }} />
+      {dialog?.kind === 'add' && (
+        <AddDialog library={dialog.library} collection={dialog.coll} into={dialog.into} tab={dialog.tab}
+          onClose={() => setDialog(null)} onChanged={libChanged}
+          onOpen={(record) => { setDialog(null); navigate(placePath({ lib: dialog.library.id, coll: dialog.coll, view: dialog.unfiled ? 'unfiled' : 'all', record })) }} />
       )}
       {dialog?.kind === 'collection' && (
         <CollectionDialog lib={lib} parent={dialog.parent} edit={dialog.edit} onClose={() => setDialog(null)}
@@ -221,7 +257,9 @@ export default function ReferencesScreen({ path }: ScreenProps) {
           onClose={() => setDialog(null)} onPick={async (p) => { const c = dialog.c; setDialog(null); await moveCollection(c, p) }} />
       )}
       {dialog?.kind === 'export' && (
-        <ExportDialog lib={lib} collection={dialog.coll ?? place.coll} ids={dialog.ids} onClose={() => setDialog(null)} />
+        <Suspense fallback={<Loading />}>
+          <ExportDialog lib={lib} collection={dialog.coll ?? place.coll} ids={dialog.ids} onClose={() => setDialog(null)} />
+        </Suspense>
       )}
       {menu && <RowMenu at={menu.at} actions={menu.actions} close={() => setMenu(null)} />}
     </AppFrame>

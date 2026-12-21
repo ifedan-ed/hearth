@@ -40,6 +40,8 @@ config:
   # period is worked out from its own value (web.config or jobs.config
   # over this one; templates/_helpers.tpl, hearth.grace).
   SHUTDOWN_SECONDS: "30"
+  # Optional meeting providers are off. See README.md and examples/full.yaml
+  # for the client IDs or dedicated origins and matching secrets.files.
   # Each pod's pool. Postgres must serve every pod at once, a rolling
   # update's extra pods included: (web.autoscaling.maxReplicas + 1 +
   # jobs.replicas + 1) x (this + 5 held by the jobs' and the mail
@@ -253,6 +255,8 @@ stopping:
 ingress:
   enabled: true
   className: nginx
+  # With a delegated meeting client and this class, a separate Ingress
+  # disables access logs on its callback. See README.md for error logs.
   tlsSecret: ""
   # SSE (the live event stream) must not be buffered and stays open for
   # long; uploads come in chunks of up to 10 MB, but direct WebDAV PUTs can

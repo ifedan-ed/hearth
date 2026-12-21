@@ -55,7 +55,7 @@ export async function goToPage(page: Page, n: number) {
 }
 
 // The drawing tools, under Annotate in the phone's row.
-const annotations = ['Highlight', 'Draw', 'Text box', 'Stamp', 'Comment']
+const annotations = ['Highlight', 'Draw', 'Text box', 'Stamp', 'Comment', 'Tick or cross']
 
 // toolButton is a button of the workspace's tools by its label: in the
 // row, or (on a phone, PhoneTools) under Annotate or More, which it opens.

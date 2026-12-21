@@ -16,6 +16,7 @@ import (
 
 	"github.com/emersion/go-ical"
 
+	"hearth/internal/db/store"
 	"hearth/internal/fault"
 )
 
@@ -110,6 +111,11 @@ func (s *Service) GetEvent(ctx context.Context, u User, coll Collection, uri, ri
 				AllDay: e.AllDay, TimeZone: e.TimeZone, RecurrenceID: e.RecurrenceID, Class: cls}, nil
 		}
 	}
+	title, err := s.bookingTitle(ctx, coll, o)
+	if err != nil {
+		return Event{}, err
+	}
+	e.Booking = title != ""
 	return e, nil
 }
 
@@ -119,6 +125,13 @@ var eventURISafe = regexp.MustCompile(`[^A-Za-z0-9._@-]`)
 // unless the event brings one (an event added from a booking's markup in
 // mail keeps the booking's identifier, so the mail screen finds it again).
 func (s *Service) CreateEvent(ctx context.Context, u User, coll Collection, e Event) (Event, error) {
+	return s.CreateEventWith(ctx, u, coll, e, nil)
+}
+
+// CreateEventWith runs claim with the event's UID in the same transaction
+// as its insertion. A failed claim (e.g. another request scheduled a poll)
+// stores no event and sends no invitations. Use only q inside claim.
+func (s *Service) CreateEventWith(ctx context.Context, u User, coll Collection, e Event, claim func(q *store.Queries, uid string) error) (Event, error) {
 	if !coll.Has(CompEvent) {
 		return Event{}, ErrWrongKind
 	}
@@ -142,7 +155,7 @@ func (s *Service) CreateEvent(ctx context.Context, u User, coll Collection, e Ev
 	if err != nil {
 		return Event{}, err
 	}
-	o, _, err := s.PutObject(ctx, u, coll, uri+".ics", data, Put{IfNoneMatch: true, Origin: "web"})
+	o, _, err := s.putObject(ctx, u, coll, uri+".ics", data, Put{IfNoneMatch: true, Origin: "web", IssuedMeeting: e.issuedMeeting}, claim)
 	if err != nil {
 		return Event{}, err
 	}
@@ -184,13 +197,13 @@ func (s *Service) load(ctx context.Context, u User, coll Collection, uri, etag s
 	return o, obj, nil
 }
 
-func (s *Service) store(ctx context.Context, u User, coll Collection, uri, etag string, cal *ical.Calendar) (Object, error) {
+func (s *Service) store(ctx context.Context, u User, coll Collection, uri, etag string, cal *ical.Calendar, issued *string) (Object, error) {
 	normalize(cal)
 	data, err := EncodeICS(cal)
 	if err != nil {
 		return Object{}, &Invalid{Reason: err.Error()}
 	}
-	o, _, err := s.PutObject(ctx, u, coll, uri, data, Put{IfMatch: etag, Origin: "web"})
+	o, _, err := s.PutObject(ctx, u, coll, uri, data, Put{IfMatch: etag, Origin: "web", IssuedMeeting: issued})
 	return o, err
 }
 
@@ -205,35 +218,38 @@ func (s *Service) UpdateEvent(ctx context.Context, u User, coll Collection, uri,
 	}
 	fl := s.floating(u, coll)
 	recurring := obj.master != nil && (obj.master.Props.Get(ical.PropRecurrenceRule) != nil || obj.master.Props.Get(ical.PropRecurrenceDates) != nil)
+	var at time.Time
 	if !recurring || rid == "" {
 		scope = ScopeAll
+	} else {
+		at, err = parseRID(rid, obj.z)
+		if err != nil {
+			return Event{}, fault.Invalid("recurrence_id", "Not an occurrence")
+		}
+		if scope == ScopeFollowing {
+			first, _, _, _ := obj.z.span(obj.master)
+			if at.Equal(first.Time) {
+				// From the first is the whole series. Keep the occurrence
+				// ID: even the first occurrence can have an override.
+				scope = ScopeAll
+			}
+		}
 	}
 	switch scope {
 	case ScopeAll:
-		c := obj.master
-		if c == nil {
-			c = obj.overrides[0]
-		}
+		var slot *time.Time
 		if recurring && rid != "" {
-			// The client edited an occurrence's times while asking for
-			// the whole series: move the series by the same amount.
-			if err := obj.rebaseOnto(&e, rid, c); err != nil {
-				return Event{}, err
-			}
+			slot = &at
 		}
-		if _, err := e.apply(c, obj.cal, fl, u, c == obj.master); err != nil {
+		if err := obj.editSeries(e, slot, fl, u); err != nil {
 			return Event{}, err
 		}
-		saved, err := s.store(ctx, u, coll, uri, o.ETag, obj.cal)
+		saved, err := s.store(ctx, u, coll, uri, o.ETag, obj.cal, e.issuedMeeting)
 		if err != nil {
 			return Event{}, err
 		}
 		return ReadEvent(saved, coll, "")
 	case ScopeThis:
-		at, err := parseRID(rid, obj.z)
-		if err != nil {
-			return Event{}, fault.Invalid("recurrence_id", "Not an occurrence")
-		}
 		c := obj.override(at)
 		if c == nil {
 			if !obj.has(at) {
@@ -244,66 +260,90 @@ func (s *Service) UpdateEvent(ctx context.Context, u User, coll Collection, uri,
 		if _, err := e.apply(c, obj.cal, fl, u, false); err != nil {
 			return Event{}, err
 		}
-		saved, err := s.store(ctx, u, coll, uri, o.ETag, obj.cal)
+		saved, err := s.store(ctx, u, coll, uri, o.ETag, obj.cal, e.issuedMeeting)
 		if err != nil {
 			return Event{}, err
 		}
 		return ReadEvent(saved, coll, rid)
 	case ScopeFollowing:
-		at, err := parseRID(rid, obj.z)
-		if err != nil {
-			return Event{}, fault.Invalid("recurrence_id", "Not an occurrence")
-		}
-		first, _, _, _ := obj.z.span(obj.master)
-		if !at.After(first.Time) {
-			// From the first one on is the whole series.
-			return s.UpdateEvent(ctx, u, coll, uri, o.ETag, ScopeAll, "", e)
-		}
-		if !obj.has(at) {
-			return Event{}, errNoOccurrence
-		}
 		origRule := firstRule(obj.master)
-		restRule, err := obj.splitAt(at)
+		next, err := obj.splitAt(at, true)
 		if err != nil {
 			return Event{}, err
 		}
-		// The new series: a copy of the master with a new UID, from here.
-		next := ical.NewCalendar()
-		setRaw(next.Component, ical.PropProductID, "-//Hearth//Calendar//EN")
-		setRaw(next.Component, ical.PropVersion, "2.0")
-		for _, c := range obj.cal.Children {
-			if c.Name == ical.CompTimezone {
-				next.Children = append(next.Children, c)
-			}
+		if e.RRule == origRule {
+			e.RRule = firstRule(next.master)
 		}
-		nc := copyComponent(obj.master)
-		nc.Props.Del(ical.PropExceptionDates)
-		nc.Props.Del(ical.PropRecurrenceDates)
-		nc.Props.Del(ical.PropSequence)
-		uid := newUID()
-		setRaw(nc, ical.PropUID, uid)
-		next.Children = append(next.Children, nc)
-		if e.RRule == "" || e.RRule == origRule {
-			e.RRule = restRule
-		}
-		if _, err := e.apply(nc, next, fl, u, true); err != nil {
+		if err := next.editSeries(e, &at, fl, u); err != nil {
 			return Event{}, err
 		}
-		if _, err := s.store(ctx, u, coll, uri, o.ETag, obj.cal); err != nil {
-			return Event{}, err
+		if obj.sharesMeeting(next) {
+			return Event{}, ErrMeetingSplit
 		}
-		normalize(next)
-		data, err := EncodeICS(next)
+		// Encode both halves before asking the store to commit them
+		// together. Neither invitations nor sync changes can escape a
+		// failed second write.
+		normalize(obj.cal)
+		normalize(next.cal)
+		before, err := EncodeICS(obj.cal)
 		if err != nil {
-			return Event{}, err
+			return Event{}, &Invalid{Reason: err.Error()}
 		}
-		created, _, err := s.PutObject(ctx, u, coll, uid+".ics", data, Put{IfNoneMatch: true, Origin: "web"})
+		after, err := EncodeICS(next.cal)
+		if err != nil {
+			return Event{}, &Invalid{Reason: err.Error()}
+		}
+		created, err := s.putSplit(ctx, u, coll, o, before, next.uid+".ics", after, e.issuedMeeting)
 		if err != nil {
 			return Event{}, err
 		}
 		return ReadEvent(created, coll, "")
 	}
 	return Event{}, fault.Invalid("scope", "Change all, this, or this and following")
+}
+
+// editSeries edits a whole series or the new half of a split using the
+// occurrence displayed by the editor. A nil slot means the master itself.
+func (o *object) editSeries(e Event, slot *time.Time, fl *time.Location, u User) error {
+	c := o.master
+	if c == nil {
+		c = o.overrides[0]
+	}
+	previousRule := firstRule(c)
+	realign := o.master != nil && previousRule != "" && previousRule == e.RRule &&
+		(len(o.overrides) > 0 || c.Props.Get(ical.PropExceptionDates) != nil)
+	var before When
+	if realign {
+		before, _ = o.z.at(c.Props.Get(ical.PropDateTimeStart))
+	}
+	var override *ical.Component
+	occurrence := e
+	if slot != nil {
+		// The client edited an occurrence's times while asking for
+		// the whole series: move the series by the same amount.
+		override = o.override(*slot)
+		if err := o.rebaseOnto(&e, *slot, override); err != nil {
+			return err
+		}
+	}
+	if _, err := e.apply(c, o.cal, fl, u, c == o.master); err != nil {
+		return err
+	}
+	if realign {
+		if err := o.moveExceptionKeys(before); err != nil {
+			return err
+		}
+	}
+	if o.master != nil && previousRule != "" && e.RRule == "" {
+		o.stopRepeating()
+	} else if override != nil {
+		// This detached component still supplies the occurrence the
+		// user opened. Keep its edited fields visible there too.
+		if _, err := occurrence.apply(override, o.cal, fl, u, false); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // firstRule is a component's rule ("" for none).
@@ -316,12 +356,8 @@ func firstRule(c *ical.Component) string {
 
 // rebaseOnto turns an occurrence's edited times into the series' times:
 // the series moves by as much as the occurrence was moved.
-func (o *object) rebaseOnto(e *Event, rid string, master *ical.Component) error {
-	at, err := parseRID(rid, o.z)
-	if err != nil {
-		return fault.Invalid("recurrence_id", "Not an occurrence")
-	}
-	ms, _, ok, _ := o.z.span(master)
+func (o *object) rebaseOnto(e *Event, at time.Time, override *ical.Component) error {
+	ms, me, ok, _ := o.z.span(o.master)
 	if !ok {
 		return nil
 	}
@@ -338,6 +374,33 @@ func (o *object) rebaseOnto(e *Event, rid string, master *ical.Component) error 
 	if err != nil {
 		return fault.Invalid("end", "Give an end like 2026-12-01T10:00")
 	}
+	length := ne.t.Sub(ns.t)
+	at = at.In(ms.Time.Location())
+	target := ns.t.Location()
+	if override != nil {
+		shown, master := eventOf(override, o.z), eventOf(o.master, o.z)
+		e.seriesDetails(shown, master)
+		// The original recurrence ID is the slot this exception replaced,
+		// not the start the person saw. A move already made for this one
+		// occurrence is never an instruction to move the series again.
+		os, oe, _, _ := o.z.span(override)
+		if ns.t.Equal(os.Time) && ne.t.Equal(oe.Time) && e.AllDay == shown.AllDay && e.TimeZone == shown.TimeZone {
+			e.Start, e.End, e.AllDay = master.Start, master.End, master.AllDay
+			e.TimeZone, e.EndTimeZone = master.TimeZone, master.EndTimeZone
+			return nil
+		}
+		at = os.Time
+		if e.TimeZone == shown.TimeZone && e.AllDay == master.AllDay {
+			e.TimeZone = master.TimeZone
+			target = ms.Time.Location()
+			if e.EndTimeZone == shown.EndTimeZone {
+				e.EndTimeZone = master.EndTimeZone
+			}
+		}
+		if length == oe.Time.Sub(os.Time) && e.AllDay == ms.AllDay {
+			length = me.Time.Sub(ms.Time)
+		}
+	}
 	if e.AllDay != ms.AllDay {
 		// Switching between all-day and timed: keep the first day.
 		day := ms.Time
@@ -347,15 +410,8 @@ func (o *object) rebaseOnto(e *Event, rid string, master *ical.Component) error 
 			return nil
 		}
 	}
-	shift := ns.t.Sub(at)
-	if e.AllDay {
-		shift = ns.t.Sub(time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, ns.t.Location()))
-	}
-	length := ne.t.Sub(ns.t)
-	st := ms.Time.Add(shift)
-	if loc := ns.t.Location(); !e.AllDay {
-		st = st.In(loc)
-	}
+	shift := wallClock(ns.t).Sub(wallClock(at))
+	st := moveWall(ms.Time, shift, target)
 	en := st.Add(length)
 	if e.AllDay {
 		days := int(length.Hours()/24 + 0.5)
@@ -439,7 +495,7 @@ func (s *Service) DeleteEvent(ctx context.Context, u User, coll Collection, uri,
 	if err != nil {
 		return err
 	}
-	recurring := obj.master != nil && obj.master.Props.Get(ical.PropRecurrenceRule) != nil
+	recurring := obj.master != nil && (obj.master.Props.Get(ical.PropRecurrenceRule) != nil || obj.master.Props.Get(ical.PropRecurrenceDates) != nil)
 	if rid == "" || scope == ScopeAll || scope == "" {
 		return s.DeleteObject(ctx, u, coll, uri, Put{IfMatch: o.ETag, Origin: "web"})
 	}
@@ -464,7 +520,7 @@ func (s *Service) DeleteEvent(ctx context.Context, u User, coll Collection, uri,
 		if left == 0 {
 			return s.DeleteObject(ctx, u, coll, uri, Put{IfMatch: o.ETag, Origin: "web"})
 		}
-		_, err := s.store(ctx, u, coll, uri, o.ETag, obj.cal)
+		_, err := s.store(ctx, u, coll, uri, o.ETag, obj.cal, nil)
 		return err
 	}
 	switch scope {
@@ -503,16 +559,16 @@ func (s *Service) DeleteEvent(ctx context.Context, u User, coll Collection, uri,
 			return s.DeleteObject(ctx, u, coll, uri, Put{IfMatch: o.ETag, Origin: "web"})
 		}
 		first, _, _, _ := obj.z.span(obj.master)
-		if !at.After(first.Time) {
+		if at.Equal(first.Time) {
 			return s.DeleteObject(ctx, u, coll, uri, Put{IfMatch: o.ETag, Origin: "web"})
 		}
-		if _, err := obj.splitAt(at); err != nil {
+		if _, err := obj.splitAt(at, false); err != nil {
 			return err
 		}
 	default:
 		return fault.Invalid("scope", "Delete all, this, or this and following")
 	}
-	_, err = s.store(ctx, u, coll, uri, o.ETag, obj.cal)
+	_, err = s.store(ctx, u, coll, uri, o.ETag, obj.cal, nil)
 	return err
 }
 
@@ -572,7 +628,7 @@ func (s *Service) Respond(ctx context.Context, u User, coll Collection, uri, eta
 	if !found {
 		return Event{}, ErrNotInvited
 	}
-	saved, err := s.store(ctx, u, coll, uri, o.ETag, obj.cal)
+	saved, err := s.store(ctx, u, coll, uri, o.ETag, obj.cal, nil)
 	if err != nil {
 		return Event{}, err
 	}

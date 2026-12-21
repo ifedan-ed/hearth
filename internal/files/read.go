@@ -44,25 +44,24 @@ func (s *Service) openHeld(ctx context.Context, l loc, id int64, ifMatch string,
 	if !l.m.perm.Has(PermRead) {
 		return nil, store.FsEntry{}, ErrForbidden
 	}
-	r, e, err := s.openPlace(ctx, l.m.key, l.m.backend, l.inner, id, offset, length, func(e *store.FsEntry) error {
+	return s.openPlace(ctx, l.m.key, l.m.backend, l.inner, id, func(e *store.FsEntry) (int64, int64, error) {
 		if ifMatch != "" && strings.Trim(ifMatch, `"`) != e.Etag {
-			return failed(FailedIfMatch, e)
+			return 0, 0, failed(FailedIfMatch, e)
 		}
-		return nil
+		return offset, length, nil
 	})
-	return r, e, err
 }
 
 // openEntry opens the whole file with this id at a place of a storage,
 // with its row (the hash job, which reads as the server, not as a
 // person).
 func (s *Service) openEntry(ctx context.Context, key string, b storage.Backend, inner string, id int64) (io.ReadCloser, store.FsEntry, error) {
-	return s.openPlace(ctx, key, b, inner, id, 0, -1, func(*store.FsEntry) error { return nil })
+	return s.openPlace(ctx, key, b, inner, id, func(*store.FsEntry) (int64, int64, error) { return 0, -1, nil })
 }
 
-// openPlace is the one place bytes are opened under a hold: the row read,
-// judged by check, and the bytes begun, with the place held shared.
-func (s *Service) openPlace(ctx context.Context, key string, b storage.Backend, inner string, id, offset, length int64, check func(e *store.FsEntry) error) (io.ReadCloser, store.FsEntry, error) {
+// openPlace holds the place shared for the row lookup, the choice of
+// which bytes to return and the first read, even on a lazy backend.
+func (s *Service) openPlace(ctx context.Context, key string, b storage.Backend, inner string, id int64, pick func(*store.FsEntry) (offset, length int64, err error)) (io.ReadCloser, store.FsEntry, error) {
 	var out io.ReadCloser
 	var e store.FsEntry
 	err := s.hold(ctx, section.Set{Shared: []section.Place{place(key, inner)}}, func(h *held) error {
@@ -79,7 +78,8 @@ func (s *Service) openPlace(ctx context.Context, key string, b storage.Backend, 
 		if e.IsDir {
 			return ErrIsDir.With(Refused{Entry: &e})
 		}
-		if err := check(&e); err != nil {
+		offset, length, err := pick(&e)
+		if err != nil {
 			return err
 		}
 		r, err := b.Read(ctx, inner, offset, length)
@@ -97,21 +97,26 @@ func (s *Service) openPlace(ctx context.Context, key string, b storage.Backend, 
 	return out, e, err
 }
 
-// ReadHeld is Read with the openHeld promise: the node it returns is, to
-// its last byte, the file opened. A download says the node's size as its
-// length, which the unheld Read could get wrong while the file was being
-// replaced (a PDF undo: the length of the version before, the bytes of
-// the one after, and the client waited for bytes that never came).
-func (s *Service) ReadHeld(ctx context.Context, u User, p string, offset, length int64) (io.ReadCloser, Node, error) {
+// ReadHeld chooses the bytes from the same row it opens. The choice can
+// depend on the current size (the last few bytes of a PDF, for example).
+// pick runs under the shared hold, so it must only inspect the node.
+func (s *Service) ReadHeld(ctx context.Context, u User, p string, pick func(Node) (offset, length int64, err error)) (io.ReadCloser, Node, error) {
 	l, err := s.resolve(ctx, u, p)
 	if err != nil {
 		return nil, Node{}, err
 	}
-	r, e, err := s.openHeld(ctx, l, 0, "", offset, length)
+	if !l.m.perm.Has(PermRead) {
+		return nil, Node{}, ErrForbidden
+	}
+	var n Node
+	r, _, err := s.openPlace(ctx, l.m.key, l.m.backend, l.inner, 0, func(e *store.FsEntry) (int64, int64, error) {
+		n = node(l.m, *e)
+		return pick(n)
+	})
 	if err != nil {
 		return nil, Node{}, err
 	}
-	return r, node(l.m, e), nil
+	return r, n, nil
 }
 
 // ReadEntry opens the file with this id from offset (length -1: to the

@@ -24,7 +24,7 @@
 /* A field while preparing: a light fill, its name inside when it fits. */
 .pdf-shape.field { background: color-mix(in srgb, var(--accent) 8%, transparent); pointer-events: auto; cursor: pointer; }
 .pdf-shape.field.movable { background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.pdf-shape > .pdf-field-name { color: var(--accent-soft-text); font-size: var(--font-size-100); line-height: 14px; /* raw: one line inside a 16 px box */ text-overflow: ellipsis; }
+.pdf-shape > .pdf-field-name { padding-block: 0; text-align: left; color: var(--accent-soft-text); font-size: var(--font-size-100); line-height: 14px; /* raw: one line inside a 16 px box */ text-overflow: ellipsis; }
 /* Proposals of Find fields: kept, and left out (a click toggles). */
 .pdf-shape.proposal { border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: auto; cursor: pointer; }
 /* Fill & Sign: a signature field signed already shows its own signature;

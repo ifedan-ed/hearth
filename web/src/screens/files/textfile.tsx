@@ -1,74 +1,33 @@
-// What the text editors Files opens share (the Markdown file's and the
-// Typst document's): reading the file and the version it is at, editing a
-// draft, saving through Files' ordinary write with If-Match, and the
-// three ways out of a conflict. Kept in one place, so both editors save,
-// warn and recover the same way.
-//
-// Saving is Files' ordinary write (a version of the old content kept,
-// locks and quota honoured) with If-Match: if the file changed since it
-// was opened, nothing is overwritten and the editor offers to keep both,
-// replace, or take the other version.
+// The plain text and Markdown editors keep a draft and save with
+// If-Match. Only the same file can be reloaded or replaced. Keep both
+// saves a draft separately even after the original moved.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { ask, Button, ErrorText, toast } from '../../ui/ui'
-import { filesApi, urls, type Item } from './fapi'
-import { decodeText, encodeText, type FileText } from './markdown/refs'
-import { join, parent, uniqueName } from './paths'
+import { filesApi, type Item } from './fapi'
+import { encodeText } from './markdown/refs'
+import { join, parent, TEXT_MAX, uniqueName } from './paths'
+import { TextReadAlert, downloadText, textUnavailable, useTextKeys, useTextRead } from './textRead'
 import { holdPage } from '../../lib/stale'
+import { useBackCloses } from '../../lib/viewport'
 
-// Loaded is the file as last read or saved: its text and the version
-// (ETag) a save must still find.
-export type Loaded = FileText & { etag: string }
+const moved = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.code === 'moved_meanwhile')
 
-export function useTextFile({ item, items, onOpen, mime, onClose }: { item: Item; items: Item[]; onOpen: (it: Item) => void; mime: string; onClose: () => void }) {
-  const [file, setFile] = useState<Loaded | null>(null)
-  const [unreadable, setUnreadable] = useState(false)
-  const [error, setError] = useState<unknown>(null)
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraftState] = useState('')
-  const [changed, setChanged] = useState(false)
+export function useTextFile({ item, items, onOpen, mime, onClose, maxBytes = TEXT_MAX, editBytes = maxBytes }: {
+  item: Item; items: Item[]; onOpen: (it: Item) => void; mime: string; onClose: () => void; maxBytes?: number; editBytes?: number
+}) {
+  const { file, setFile, error, setError, editing, setEditing, selection, load, reload } = useTextRead(item, maxBytes)
+  const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState(false)
-  const [conflict, setConflict] = useState(false)
-  const dirty = editing && changed
-  // The newest text, for saving: an editor that keeps its own text
-  // (the Typst editor) tells it here on every key without a render.
-  const text = useRef('')
-  const fileText = useRef<string | null>(null)
-  fileText.current = file?.text ?? null
-  // setDraft is for an editor drawn from React state (the Markdown text
-  // area); setDraftQuiet for one that keeps its text itself: it renders
-  // only when the file goes from unchanged to changed or back.
-  const setDraftQuiet = useCallback((t: string) => {
-    text.current = t
-    setChanged(t !== fileText.current)
-  }, [])
-  const setDraft = useCallback((t: string) => {
-    setDraftQuiet(t)
-    setDraftState(t)
-  }, [setDraftQuiet])
-
-  // load reads the file and the version it is at.
-  const load = useCallback(async (): Promise<Loaded> => {
-    const res = await fetch(urls.content(item.path), { credentials: 'same-origin' })
-    if (!res.ok) throw new ApiError(res.status, 'error', res.status === 404 ? 'The file is gone' : 'The file could not be read')
-    const bytes = new Uint8Array(await res.arrayBuffer())
-    const t = decodeText(bytes)
-    if (!t) {
-      // Not UTF-8: shown as well as it can be, never edited.
-      setUnreadable(true)
-      return { text: new TextDecoder().decode(bytes), bom: false, crlf: false, etag: '' }
-    }
-    return { ...t, etag: res.headers.get('ETag') ?? item.etag }
-  }, [item.path, item.etag])
-
+  const [conflict, setConflict] = useState<'version' | 'moved' | null>(null)
+  const dirty = editing && draft !== file?.text
+  // The latest draft can advance during a request to check a revision.
+  const text = useRef(draft)
+  text.current = draft
   useEffect(() => {
-    let live = true
-    setFile(null)
-    setEditing(false)
-    setConflict(false)
-    load().then((f) => { if (live) setFile(f) }, (e) => { if (live) setError(e) })
-    return () => { live = false }
-  }, [load])
+    setSaving(false)
+    setConflict(null)
+  }, [load, item.etag])
 
   // leave asks before unsaved changes are dropped.
   const leave = useCallback(async (then: () => void) => {
@@ -77,25 +36,34 @@ export function useTextFile({ item, items, onOpen, mime, onClose }: { item: Item
   }, [dirty])
 
   const save = useCallback(async (opts: { replace?: boolean } = {}) => {
-    if (!file) return
+    const signal = selection.current?.signal
+    if (!file?.etag || file.unreadable || !signal || signal.aborted || saving) return
     setSaving(true)
     setError(null)
     try {
       // Replacing still names a version: the one there now, so a third
       // change made meanwhile is not lost either.
-      const etag = opts.replace ? (await filesApi.stat(item.path)).etag : file.etag
+      let etag = file.etag
+      if (opts.replace) {
+        const now = await filesApi.stat(item.path)
+        if (signal.aborted) return
+        if (now.id !== item.id || now.isDir) throw textUnavailable()
+        etag = now.etag
+      }
       const t = text.current
-      const saved = await filesApi.save(item.path, new Blob([encodeText(t, file) as BlobPart], { type: mime }), etag)
-      setFile({ ...file, text: t, etag: saved.etag })
-      setChanged(t !== text.current)
-      setConflict(false)
+      const saved = await filesApi.save(item.path, new Blob([encodeText(t, file) as BlobPart], { type: mime }), etag, item.id)
+      if (signal.aborted) return
+      setFile({ ...file, text: t, etag: saved.etag, size: saved.size })
+      setConflict(null)
     } catch (e) {
-      if (e instanceof ApiError && e.status === 412) setConflict(true)
+      if (signal.aborted) return
+      if (moved(e)) setConflict('moved')
+      else if (e instanceof ApiError && e.status === 412) setConflict('version')
       else setError(e)
     } finally {
-      setSaving(false)
+      if (!signal.aborted) setSaving(false)
     }
-  }, [file, item.path, mime])
+  }, [file, item.id, item.path, mime, saving])
 
   // keepBoth saves this text as a new file beside the original and opens
   // it, leaving the other change in place.
@@ -118,16 +86,25 @@ export function useTextFile({ item, items, onOpen, mime, onClose }: { item: Item
 
   // takeTheirs drops this text for the version now in Files.
   const takeTheirs = useCallback(async () => {
+    const signal = selection.current?.signal
+    if (!signal || signal.aborted || saving) return
+    setSaving(true)
+    setError(null)
     try {
-      const f = await load()
+      const f = await load(signal)
+      if (signal.aborted) return
+      if (f.unreadable || f.size > editBytes) setEditing(false)
       setFile(f)
-      fileText.current = f.text
       setDraft(f.text)
-      setConflict(false)
+      setConflict(null)
     } catch (e) {
-      setError(e)
+      if (signal.aborted) return
+      if (file && moved(e)) setConflict('moved')
+      else setError(e)
+    } finally {
+      if (!signal.aborted) setSaving(false)
     }
-  }, [load, setDraft])
+  }, [load, setDraft, file, saving, editBytes])
 
   const startEditing = useCallback(() => {
     if (!file) return
@@ -135,49 +112,37 @@ export function useTextFile({ item, items, onOpen, mime, onClose }: { item: Item
     setEditing(true)
   }, [file, setDraft])
 
-  // Keys: Escape closes (asking first if there are changes), Ctrl/Cmd+S
-  // saves while editing.
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
-        e.preventDefault()
-        void leave(onClose)
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && editing) {
-        e.preventDefault()
-        if (dirty && !saving) void save()
-      }
-    }
-    addEventListener('keydown', k)
-    return () => removeEventListener('keydown', k)
-  }, [leave, onClose, editing, dirty, saving, save])
-  useEffect(() => {
-    document.body.style.overflow = 'hidden'
-    return () => { document.body.style.overflow = '' }
-  }, [])
+  const close = useCallback(() => void leave(onClose), [leave, onClose])
+  useTextKeys(close, editing, dirty && !saving ? save : undefined)
+  // Keep the viewer's history entry while the person decides whether
+  // to discard changes, so Back still works after Cancel.
+  useBackCloses(true, () => {
+    if (!dirty) return onClose()
+    close()
+    return false
+  })
   // Leaving the page with unsaved changes asks the browser's question.
   useEffect(() => (dirty ? holdPage(() => true, true) : undefined), [dirty])
 
-  return { file, unreadable, error, setError, editing, setEditing, draft, setDraft, setDraftQuiet, saving, conflict, dirty, leave, save, keepBoth, takeTheirs, startEditing }
+  const downloadFile = file && conflict !== 'moved' ? () => downloadText(item, file.etag) : undefined
+  return { file, unreadable: !!file?.unreadable, error, reload, editing, setEditing, draft, setDraft, saving, conflict, dirty, leave, save, keepBoth, takeTheirs, startEditing, download: downloadFile }
 }
 
 export type TextFile = ReturnType<typeof useTextFile>
 
-// TextFileAlert is the bar over the editor when a save met a newer
-// version, or something failed.
 export function TextFileAlert({ f }: { f: TextFile }) {
-  if (!f.conflict && f.error === null) return null
+  if (!f.conflict) return <TextReadAlert error={f.error} reload={f.reload} />
   return (
     <div className="md-alert" role="alert">
-      {f.conflict ? (
-        <>
-          <span>The file changed meanwhile</span>
-          <span className="md-alert-actions">
-            <Button onClick={() => void f.keepBoth()} disabled={f.saving}>Keep both</Button>
-            <Button onClick={() => void f.save({ replace: true })} disabled={f.saving}>Replace</Button>
-            <Button kind="danger" onClick={() => void f.takeTheirs()} disabled={f.saving}>Discard mine</Button>
-          </span>
-        </>
-      ) : <ErrorText error={f.error} />}
+      <span>{f.conflict === 'moved' ? 'The file moved or was replaced. You can save your changes as a separate file.' : 'The file changed meanwhile'}</span>
+      <span className="md-alert-actions">
+        <Button onClick={() => void f.keepBoth()} disabled={f.saving}>Keep both</Button>
+        {f.conflict === 'version' && <>
+          <Button onClick={() => void f.save({ replace: true })} disabled={f.saving}>Replace</Button>
+          <Button kind="danger" onClick={() => void f.takeTheirs()} disabled={f.saving}>Discard mine</Button>
+        </>}
+      </span>
+      <ErrorText error={f.error} />
     </div>
   )
 }

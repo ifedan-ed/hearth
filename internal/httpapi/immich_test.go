@@ -18,10 +18,16 @@ import (
 // admins' default address (the one address allowed on a private
 // network), connecting with the person's key, the picker's reads, the
 // pictures with their cache headers, an original, Send to Immich (and
-// sending it again) and Open in Immich, and what another person and a
+// sending it again), the legacy lookup and what another person and a
 // bad id get.
 func TestImmich(t *testing.T) {
-	im := standin.New(standin.Options{Count: 60})
+	for _, major := range []int{3, 4} {
+		t.Run(fmt.Sprintf("v%d", major), func(t *testing.T) { testImmich(t, major) })
+	}
+}
+
+func testImmich(t *testing.T, major int) {
+	im := standin.New(standin.Options{Count: 60, Major: major})
 	srv := httptest.NewServer(im)
 	t.Cleanup(srv.Close)
 	e := newEnv(t)
@@ -66,8 +72,8 @@ func TestImmich(t *testing.T) {
 	if bytes.Contains(sealed, []byte(standin.Key)) {
 		t.Fatal("the API key is stored in the clear")
 	}
-	if !strings.Contains(string(must(t, ada.do("GET", "/api/v1/auth/me", nil), 200).raw), `"immich":true`) {
-		t.Fatal("the first data does not say Immich is connected")
+	if boot := must(t, ada.do("GET", "/api/v1/auth/me", nil), 200).body; boot["immich"] != true || boot["immichSend"] != true {
+		t.Fatal("the first screen must offer picking and sending")
 	}
 
 	// The picker's reads.
@@ -132,7 +138,7 @@ func TestImmich(t *testing.T) {
 	}
 
 	// Send to Immich: a new asset; sent again, Immich already has it.
-	// Open in Immich finds it by its checksum.
+	// Older clients can still find it by its checksum.
 	must(t, ada.putBytes("/Trip/sea.jpg", metatest.Photo{W: 300, H: 200, Seed: 4, Taken: june}.JPEG()), 200)
 	must(t, ada.putBytes("/Trip/notes.txt", []byte("not a picture")), 200)
 	fid := func(p string) int64 {
@@ -152,7 +158,7 @@ func TestImmich(t *testing.T) {
 		t.Fatalf("what reached Immich: %+v", a)
 	}
 	again := must(t, ada.do("POST", "/api/v1/immich/send", map[string]int64{"file": sea}), 200).body
-	if again["already"] != true || len(im.Uploads()) != 1 {
+	if again["already"] != true || again["url"] != sent["url"] || len(im.Uploads()) != 1 {
 		t.Fatalf("sent twice: %v", again)
 	}
 	if f := must(t, ada.do("GET", fmt.Sprintf("/api/v1/immich/find?file=%d", sea), nil), 200).body; f["url"] != sent["url"] {
@@ -181,17 +187,40 @@ func TestImmich(t *testing.T) {
 		t.Fatal("not moved to Immich's trash")
 	}
 
-	// Nothing but the allowed operations reached Immich: the only changes
-	// are a favourite and a move to the trash.
+	// Replacing a key takes effect in Settings, the first screen and
+	// the endpoints, including with a previously cached connection.
+	readOnly := must(t, ada.do("PUT", "/api/v1/immich", map[string]string{"url": srv.URL, "key": standin.ReadOnlyKey}), 200).body
+	if readOnly["send"] != false || readOnly["favourite"] != false || readOnly["trash"] != false {
+		t.Fatal("read-only key advertised changes")
+	}
+	for range 2 {
+		if boot := must(t, ada.do("GET", "/api/v1/auth/me", nil), 200).body; boot["immich"] != true || boot["immichSend"] == true {
+			t.Fatal("read-only key should offer picking alone")
+		}
+		must(t, ada.do("GET", "/api/v1/immich/months", nil), 200)
+	}
+	asked = len(im.Requests())
+	must(t, ada.do("POST", "/api/v1/immich/send", map[string]int64{"file": sea}), 403)
+	must(t, ada.do("PUT", "/api/v1/immich/assets/"+first[0]+"/favourite", map[string]bool{"favourite": true}), 403)
+	must(t, ada.do("POST", "/api/v1/immich/trash", map[string][]string{"assets": {first[0]}}), 403)
+	if len(im.Requests()) != asked {
+		t.Fatal("a write with a read-only key reached the provider")
+	}
+
+	// Sending and moving to trash keep the same methods in both versions.
+	update := map[int]string{3: "PUT", 4: "PATCH"}[major]
 	for _, r := range im.Requests() {
 		if !strings.HasPrefix(r, http.MethodGet+" ") && r != "POST /api/assets" && r != "POST /api/search/smart" && r != "POST /api/search/metadata" &&
-			r != "PUT /api/assets/"+first[0] && r != "DELETE /api/assets" {
+			r != update+" /api/assets/"+first[0] && r != "DELETE /api/assets" {
 			t.Fatalf("Immich was asked %s", r)
 		}
 	}
 
 	// Disconnect: the key is gone.
 	must(t, ada.do("DELETE", "/api/v1/immich", nil), 204)
+	if boot := must(t, ada.do("GET", "/api/v1/auth/me", nil), 200).body; boot["immich"] == true || boot["immichSend"] == true {
+		t.Fatal("disconnect left Immich on the first screen")
+	}
 	if r := ada.do("GET", "/api/v1/immich/months", nil); r.status != 404 {
 		t.Fatalf("months after disconnecting: %d", r.status)
 	}

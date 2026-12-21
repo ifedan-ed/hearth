@@ -153,9 +153,10 @@ page titled "Set up two-factor" until you set it up.
 
 Every app in Hearth has the same frame:
 
-- The header across the top. From left to right: Apps (the nine dots),
-  the name of your organisation (it takes you to Home), Search, the
-  Copilot, Notifications, Settings and your picture.
+- The header across the top has Apps (the nine dots), Search,
+  Notifications and your picture. Copilot appears when available.
+  On a computer the header also has Settings and the name of your
+  organisation. Select the name to return to Home.
 - The navigation on the left, with the folders, calendars or views of
   the app you are in. On a phone it folds away behind the menu button.
 - The main area, and on a computer a details pane on the right when you
@@ -163,9 +164,13 @@ Every app in Hearth has the same frame:
 
 ![Home with the header, the navigation and the main area.](../images/home.png)
 
-Apps opens the launcher: a field to find an app or a recent file, the
-apps you used last, every app, and your recent files. Press Ctrl+K
-(Cmd+K on a Mac) to open it from anywhere.
+Apps opens the launcher. Press Ctrl+K (Cmd+K on a Mac) to open it from
+anywhere. The launcher shows your recent apps and files. If you do not
+see an app, select All apps or type its name in Find apps and files.
+
+On a phone, the open app's name or icon appears beside Apps. To return
+to Home, select Apps > Dashboard. To open Settings, select your picture
+and then Manage account.
 
 Your picture opens the account menu. It shows how much storage you use
 and has Manage account (your settings), Help, a choice of System, Light

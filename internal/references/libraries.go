@@ -85,16 +85,56 @@ type Collection struct {
 // Collections lists a library's collections by name (the screen builds
 // the tree from Parent).
 func (s *Service) Collections(ctx context.Context, g Grant) ([]Collection, error) {
-	rows, err := s.q.RefCollections(ctx, g.Library)
+	groups, err := s.collections(ctx, []int64{g.Library})
+	return groups[g.Library], err
+}
+
+// TreeLibrary is a library with its collections, as shown in a document.
+type TreeLibrary struct {
+	Library
+	Collections []Collection `json:"collections"`
+}
+
+// Tree reads the picker in two batches, independent of how many
+// team libraries the person can see. Tags are only used by the full
+// library screen.
+func (s *Service) Tree(ctx context.Context, a Actor) ([]TreeLibrary, error) {
+	libs, err := s.Libraries(ctx, a)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Collection, len(rows))
-	for i, r := range rows {
-		out[i] = Collection{ID: r.ID, Name: r.Name, Items: r.Items}
+	ids := make([]int64, len(libs))
+	for i, l := range libs {
+		ids[i] = l.ID
+	}
+	groups, err := s.collections(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TreeLibrary, len(libs))
+	for i, l := range libs {
+		out[i] = TreeLibrary{Library: l, Collections: groups[l.ID]}
+	}
+	return out, nil
+}
+
+// collections groups one ordered result by readable library. A library
+// with no collections still has an empty list in the response.
+func (s *Service) collections(ctx context.Context, ids []int64) (map[int64][]Collection, error) {
+	rows, err := s.q.RefCollections(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64][]Collection, len(ids))
+	for _, id := range ids {
+		out[id] = []Collection{}
+	}
+	for _, r := range rows {
+		c := Collection{ID: r.ID, Name: r.Name, Items: r.Items}
 		if r.ParentID != nil {
-			out[i].Parent = *r.ParentID
+			c.Parent = *r.ParentID
 		}
+		out[r.LibraryID] = append(out[r.LibraryID], c)
 	}
 	return out, nil
 }

@@ -80,7 +80,7 @@ func (q *Queries) ApptBookedBetween(ctx context.Context, arg ApptBookedBetweenPa
 }
 
 const apptBookingByID = `-- name: ApptBookingByID :one
-SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting FROM appt_bookings WHERE id = $1
+SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id FROM appt_bookings WHERE id = $1
 `
 
 func (q *Queries) ApptBookingByID(ctx context.Context, id int64) (ApptBooking, error) {
@@ -105,12 +105,22 @@ func (q *Queries) ApptBookingByID(ctx context.Context, id int64) (ApptBooking, e
 		&i.CreatedAt,
 		&i.CancelledAt,
 		&i.Meeting,
+		&i.BookedLocation,
+		&i.BookedLink,
+		&i.PlugnmeetConnectionID,
+		&i.PendingCalendarObjectID,
+		&i.PendingCalendarStart,
+		&i.PendingCalendarEnd,
+		&i.CalendarMoveRevision,
+		&i.ConferenceProvider,
+		&i.ConferenceConnectionID,
+		&i.BigbluebuttonConnectionID,
 	)
 	return i, err
 }
 
 const apptBookingByToken = `-- name: ApptBookingByToken :one
-SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting FROM appt_bookings WHERE token_hash = $1
+SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id FROM appt_bookings WHERE token_hash = $1
 `
 
 func (q *Queries) ApptBookingByToken(ctx context.Context, tokenHash []byte) (ApptBooking, error) {
@@ -135,12 +145,22 @@ func (q *Queries) ApptBookingByToken(ctx context.Context, tokenHash []byte) (App
 		&i.CreatedAt,
 		&i.CancelledAt,
 		&i.Meeting,
+		&i.BookedLocation,
+		&i.BookedLink,
+		&i.PlugnmeetConnectionID,
+		&i.PendingCalendarObjectID,
+		&i.PendingCalendarStart,
+		&i.PendingCalendarEnd,
+		&i.CalendarMoveRevision,
+		&i.ConferenceProvider,
+		&i.ConferenceConnectionID,
+		&i.BigbluebuttonConnectionID,
 	)
 	return i, err
 }
 
 const apptBookingByUID = `-- name: ApptBookingByUID :one
-SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting FROM appt_bookings WHERE event_uid = $1
+SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id FROM appt_bookings WHERE event_uid = $1
 `
 
 func (q *Queries) ApptBookingByUID(ctx context.Context, eventUid string) (ApptBooking, error) {
@@ -165,12 +185,22 @@ func (q *Queries) ApptBookingByUID(ctx context.Context, eventUid string) (ApptBo
 		&i.CreatedAt,
 		&i.CancelledAt,
 		&i.Meeting,
+		&i.BookedLocation,
+		&i.BookedLink,
+		&i.PlugnmeetConnectionID,
+		&i.PendingCalendarObjectID,
+		&i.PendingCalendarStart,
+		&i.PendingCalendarEnd,
+		&i.CalendarMoveRevision,
+		&i.ConferenceProvider,
+		&i.ConferenceConnectionID,
+		&i.BigbluebuttonConnectionID,
 	)
 	return i, err
 }
 
 const apptBookings = `-- name: ApptBookings :many
-SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting FROM appt_bookings
+SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id FROM appt_bookings
 WHERE owner_id = $1 AND status = 'booked' AND ends_at > $2::timestamptz
 ORDER BY starts_at LIMIT 500
 `
@@ -209,6 +239,16 @@ func (q *Queries) ApptBookings(ctx context.Context, arg ApptBookingsParams) ([]A
 			&i.CreatedAt,
 			&i.CancelledAt,
 			&i.Meeting,
+			&i.BookedLocation,
+			&i.BookedLink,
+			&i.PlugnmeetConnectionID,
+			&i.PendingCalendarObjectID,
+			&i.PendingCalendarStart,
+			&i.PendingCalendarEnd,
+			&i.CalendarMoveRevision,
+			&i.ConferenceProvider,
+			&i.ConferenceConnectionID,
+			&i.BigbluebuttonConnectionID,
 		); err != nil {
 			return nil, err
 		}
@@ -221,7 +261,9 @@ func (q *Queries) ApptBookings(ctx context.Context, arg ApptBookingsParams) ([]A
 }
 
 const apptCancelBooking = `-- name: ApptCancelBooking :one
-UPDATE appt_bookings SET status = 'cancelled', cancelled_at = now() WHERE id = $1 AND status = 'booked' RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting
+UPDATE appt_bookings SET status = 'cancelled', cancelled_at = now(),
+    pending_calendar_object_id = NULL, pending_calendar_start = NULL, pending_calendar_end = NULL
+WHERE id = $1 AND status = 'booked' RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id
 `
 
 func (q *Queries) ApptCancelBooking(ctx context.Context, id int64) (ApptBooking, error) {
@@ -246,23 +288,43 @@ func (q *Queries) ApptCancelBooking(ctx context.Context, id int64) (ApptBooking,
 		&i.CreatedAt,
 		&i.CancelledAt,
 		&i.Meeting,
+		&i.BookedLocation,
+		&i.BookedLink,
+		&i.PlugnmeetConnectionID,
+		&i.PendingCalendarObjectID,
+		&i.PendingCalendarStart,
+		&i.PendingCalendarEnd,
+		&i.CalendarMoveRevision,
+		&i.ConferenceProvider,
+		&i.ConferenceConnectionID,
+		&i.BigbluebuttonConnectionID,
 	)
 	return i, err
 }
 
 const apptClosePoll = `-- name: ApptClosePoll :one
 UPDATE appt_polls SET chosen_option = $2, event_uid = $3, closed_at = now(), updated_at = now()
-WHERE id = $1 AND closed_at IS NULL RETURNING id, owner_id, token, title, description, location, zone, calendar_id, chosen_option, event_uid, closed_at, created_at, updated_at
+WHERE id = $1 AND owner_id = $4 AND closed_at IS NULL AND updated_at = $5 RETURNING id, owner_id, token, title, description, location, zone, calendar_id, chosen_option, event_uid, closed_at, created_at, updated_at
 `
 
 type ApptClosePollParams struct {
 	ID           int64
 	ChosenOption *int64
 	EventUid     string
+	OwnerID      int64
+	UpdatedAt    time.Time
 }
 
+// Schedule uses the poll and answers it read to prepare the calendar
+// invitation. Claim that same revision inside the event's transaction.
 func (q *Queries) ApptClosePoll(ctx context.Context, arg ApptClosePollParams) (ApptPoll, error) {
-	row := q.db.QueryRow(ctx, apptClosePoll, arg.ID, arg.ChosenOption, arg.EventUid)
+	row := q.db.QueryRow(ctx, apptClosePoll,
+		arg.ID,
+		arg.ChosenOption,
+		arg.EventUid,
+		arg.OwnerID,
+		arg.UpdatedAt,
+	)
 	var i ApptPoll
 	err := row.Scan(
 		&i.ID,
@@ -283,24 +345,32 @@ func (q *Queries) ApptClosePoll(ctx context.Context, arg ApptClosePollParams) (A
 }
 
 const apptCreateBooking = `-- name: ApptCreateBooking :one
-INSERT INTO appt_bookings (page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, token_hash, event_uid, calendar_id, event_uri)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting
+INSERT INTO appt_bookings (page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, token_hash, event_uid, calendar_id, event_uri, meeting, booked_location, booked_link, plugnmeet_connection_id,
+    conference_provider, conference_connection_id, bigbluebutton_connection_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id
 `
 
 type ApptCreateBookingParams struct {
-	PageID     *int64
-	OwnerID    int64
-	Title      string
-	StartsAt   time.Time
-	EndsAt     time.Time
-	Name       string
-	Email      string
-	Zone       string
-	Answers    []byte
-	TokenHash  []byte
-	EventUid   string
-	CalendarID *int64
-	EventUri   string
+	PageID                    *int64
+	OwnerID                   int64
+	Title                     string
+	StartsAt                  time.Time
+	EndsAt                    time.Time
+	Name                      string
+	Email                     string
+	Zone                      string
+	Answers                   []byte
+	TokenHash                 []byte
+	EventUid                  string
+	CalendarID                *int64
+	EventUri                  string
+	Meeting                   *string
+	BookedLocation            *string
+	BookedLink                *string
+	PlugnmeetConnectionID     *string
+	ConferenceProvider        *string
+	ConferenceConnectionID    *string
+	BigbluebuttonConnectionID *string
 }
 
 func (q *Queries) ApptCreateBooking(ctx context.Context, arg ApptCreateBookingParams) (ApptBooking, error) {
@@ -318,6 +388,13 @@ func (q *Queries) ApptCreateBooking(ctx context.Context, arg ApptCreateBookingPa
 		arg.EventUid,
 		arg.CalendarID,
 		arg.EventUri,
+		arg.Meeting,
+		arg.BookedLocation,
+		arg.BookedLink,
+		arg.PlugnmeetConnectionID,
+		arg.ConferenceProvider,
+		arg.ConferenceConnectionID,
+		arg.BigbluebuttonConnectionID,
 	)
 	var i ApptBooking
 	err := row.Scan(
@@ -339,6 +416,16 @@ func (q *Queries) ApptCreateBooking(ctx context.Context, arg ApptCreateBookingPa
 		&i.CreatedAt,
 		&i.CancelledAt,
 		&i.Meeting,
+		&i.BookedLocation,
+		&i.BookedLink,
+		&i.PlugnmeetConnectionID,
+		&i.PendingCalendarObjectID,
+		&i.PendingCalendarStart,
+		&i.PendingCalendarEnd,
+		&i.CalendarMoveRevision,
+		&i.ConferenceProvider,
+		&i.ConferenceConnectionID,
+		&i.BigbluebuttonConnectionID,
 	)
 	return i, err
 }
@@ -426,24 +513,32 @@ func (q *Queries) ApptCreatePoll(ctx context.Context, arg ApptCreatePollParams) 
 }
 
 const apptCreateVote = `-- name: ApptCreateVote :one
-INSERT INTO appt_poll_votes (poll_id, name, email, answers, token_hash) VALUES ($1, $2, $3, $4, $5) RETURNING id, poll_id, name, email, answers, token_hash, created_at, updated_at
+WITH accepting AS (
+    UPDATE appt_polls SET updated_at = clock_timestamp()
+    WHERE id = $5::bigint AND closed_at IS NULL RETURNING id
+)
+INSERT INTO appt_poll_votes (poll_id, name, email, answers, token_hash)
+SELECT id, $1::text, $2::text, $3::jsonb, $4::bytea
+FROM accepting RETURNING id, poll_id, name, email, answers, token_hash, created_at, updated_at
 `
 
 type ApptCreateVoteParams struct {
-	PollID    int64
 	Name      string
 	Email     string
 	Answers   []byte
 	TokenHash []byte
+	PollID    int64
 }
 
+// A vote changes the poll revision in the same statement. A concurrent
+// Schedule either sees the change or closes first and refuses the vote.
 func (q *Queries) ApptCreateVote(ctx context.Context, arg ApptCreateVoteParams) (ApptPollVote, error) {
 	row := q.db.QueryRow(ctx, apptCreateVote,
-		arg.PollID,
 		arg.Name,
 		arg.Email,
 		arg.Answers,
 		arg.TokenHash,
+		arg.PollID,
 	)
 	var i ApptPollVote
 	err := row.Scan(
@@ -457,6 +552,45 @@ func (q *Queries) ApptCreateVote(ctx context.Context, arg ApptCreateVoteParams) 
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const apptCurrentMove = `-- name: ApptCurrentMove :one
+SELECT b.id FROM appt_bookings b
+WHERE b.id = $1 AND b.owner_id = $2 AND b.status = 'booked'
+  AND b.starts_at = $3 AND b.ends_at = $4 AND b.event_uid = $5
+  AND b.event_uri = $6 AND b.calendar_id = $7
+  AND b.calendar_move_revision = $8
+FOR SHARE OF b
+`
+
+type ApptCurrentMoveParams struct {
+	ID                   int64
+	OwnerID              int64
+	StartsAt             time.Time
+	EndsAt               time.Time
+	EventUid             string
+	EventUri             string
+	CalendarID           *int64
+	CalendarMoveRevision int64
+}
+
+// The PIM writer already owns the calendar change lock. Take a shared
+// lock only on this reservation and verify the revision being written,
+// never a second owner's lock in reverse order.
+func (q *Queries) ApptCurrentMove(ctx context.Context, arg ApptCurrentMoveParams) (int64, error) {
+	row := q.db.QueryRow(ctx, apptCurrentMove,
+		arg.ID,
+		arg.OwnerID,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.EventUid,
+		arg.EventUri,
+		arg.CalendarID,
+		arg.CalendarMoveRevision,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const apptDeletePage = `-- name: ApptDeletePage :execrows
@@ -508,21 +642,93 @@ func (q *Queries) ApptDeletePollOption(ctx context.Context, arg ApptDeletePollOp
 }
 
 const apptDeleteVote = `-- name: ApptDeleteVote :execrows
-DELETE FROM appt_poll_votes v USING appt_polls p WHERE v.id = $1 AND v.poll_id = p.id AND p.id = $3::bigint AND p.owner_id = $2
+WITH owned AS (
+    UPDATE appt_polls SET updated_at = clock_timestamp()
+    WHERE id = $2::bigint AND owner_id = $3 RETURNING id
+)
+DELETE FROM appt_poll_votes AS v WHERE v.id = $1 AND v.poll_id IN (SELECT owned.id FROM owned)
 `
 
 type ApptDeleteVoteParams struct {
 	ID      int64
-	OwnerID int64
 	PollID  int64
+	OwnerID int64
 }
 
 func (q *Queries) ApptDeleteVote(ctx context.Context, arg ApptDeleteVoteParams) (int64, error) {
-	result, err := q.db.Exec(ctx, apptDeleteVote, arg.ID, arg.OwnerID, arg.PollID)
+	result, err := q.db.Exec(ctx, apptDeleteVote, arg.ID, arg.PollID, arg.OwnerID)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const apptDropUnwrittenBooking = `-- name: ApptDropUnwrittenBooking :execrows
+DELETE FROM appt_bookings b
+WHERE b.id = $1 AND b.owner_id = $2 AND b.status = 'booked' AND NOT EXISTS (
+    SELECT 1 FROM pim_objects o
+    WHERE o.collection_id = b.calendar_id AND o.uri = b.event_uri AND o.uid = b.event_uid
+)
+`
+
+type ApptDropUnwrittenBookingParams struct {
+	ID      int64
+	OwnerID int64
+}
+
+// A client may lose the response to a successful calendar commit.
+// A booking with its event present must survive that error.
+func (q *Queries) ApptDropUnwrittenBooking(ctx context.Context, arg ApptDropUnwrittenBookingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, apptDropUnwrittenBooking, arg.ID, arg.OwnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const apptFinishCalendarMove = `-- name: ApptFinishCalendarMove :one
+UPDATE appt_bookings b
+SET pending_calendar_object_id = NULL, pending_calendar_start = NULL, pending_calendar_end = NULL
+WHERE b.id = $1 AND b.owner_id = $2 AND b.status = 'booked'
+  AND b.starts_at = $3 AND b.ends_at = $4 AND b.event_uid = $5
+  AND b.event_uri = $6 AND b.calendar_id = $7
+  AND b.calendar_move_revision = $8 AND b.pending_calendar_start IS NOT NULL
+  AND b.pending_calendar_object_id IS NOT DISTINCT FROM (
+      SELECT o.id FROM pim_objects o
+      WHERE o.collection_id = b.calendar_id AND o.uri = b.event_uri AND o.uid = b.event_uid
+  )
+RETURNING b.id
+`
+
+type ApptFinishCalendarMoveParams struct {
+	ID                   int64
+	OwnerID              int64
+	StartsAt             time.Time
+	EndsAt               time.Time
+	EventUid             string
+	EventUri             string
+	CalendarID           *int64
+	CalendarMoveRevision int64
+}
+
+// The calendar writer holds the collection lock. Claim this exact
+// reservation and its original calendar item before writing it. A
+// failed event update rolls back the claim along with the sync token.
+// An originally missing object may only be created with If-None-Match.
+func (q *Queries) ApptFinishCalendarMove(ctx context.Context, arg ApptFinishCalendarMoveParams) (int64, error) {
+	row := q.db.QueryRow(ctx, apptFinishCalendarMove,
+		arg.ID,
+		arg.OwnerID,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.EventUid,
+		arg.EventUri,
+		arg.CalendarID,
+		arg.CalendarMoveRevision,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const apptLockOwner = `-- name: ApptLockOwner :exec
@@ -540,7 +746,10 @@ func (q *Queries) ApptLockOwner(ctx context.Context, ownerID int64) error {
 }
 
 const apptMoveBooking = `-- name: ApptMoveBooking :one
-UPDATE appt_bookings SET starts_at = $2, ends_at = $3 WHERE id = $1 RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting
+UPDATE appt_bookings SET starts_at = $2, ends_at = $3,
+    calendar_move_revision = calendar_move_revision + 1,
+    pending_calendar_object_id = NULL, pending_calendar_start = NULL, pending_calendar_end = NULL
+WHERE id = $1 AND status = 'booked' RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id
 `
 
 type ApptMoveBookingParams struct {
@@ -549,6 +758,8 @@ type ApptMoveBookingParams struct {
 	EndsAt   time.Time
 }
 
+// A calendar edit itself selected the new time. Outstanding public
+// move repairs have no more work to do.
 func (q *Queries) ApptMoveBooking(ctx context.Context, arg ApptMoveBookingParams) (ApptBooking, error) {
 	row := q.db.QueryRow(ctx, apptMoveBooking, arg.ID, arg.StartsAt, arg.EndsAt)
 	var i ApptBooking
@@ -571,12 +782,22 @@ func (q *Queries) ApptMoveBooking(ctx context.Context, arg ApptMoveBookingParams
 		&i.CreatedAt,
 		&i.CancelledAt,
 		&i.Meeting,
+		&i.BookedLocation,
+		&i.BookedLink,
+		&i.PlugnmeetConnectionID,
+		&i.PendingCalendarObjectID,
+		&i.PendingCalendarStart,
+		&i.PendingCalendarEnd,
+		&i.CalendarMoveRevision,
+		&i.ConferenceProvider,
+		&i.ConferenceConnectionID,
+		&i.BigbluebuttonConnectionID,
 	)
 	return i, err
 }
 
 const apptOwnBooking = `-- name: ApptOwnBooking :one
-SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting FROM appt_bookings WHERE id = $1 AND owner_id = $2
+SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id FROM appt_bookings WHERE id = $1 AND owner_id = $2
 `
 
 type ApptOwnBookingParams struct {
@@ -606,6 +827,16 @@ func (q *Queries) ApptOwnBooking(ctx context.Context, arg ApptOwnBookingParams) 
 		&i.CreatedAt,
 		&i.CancelledAt,
 		&i.Meeting,
+		&i.BookedLocation,
+		&i.BookedLink,
+		&i.PlugnmeetConnectionID,
+		&i.PendingCalendarObjectID,
+		&i.PendingCalendarStart,
+		&i.PendingCalendarEnd,
+		&i.CalendarMoveRevision,
+		&i.ConferenceProvider,
+		&i.ConferenceConnectionID,
+		&i.BigbluebuttonConnectionID,
 	)
 	return i, err
 }
@@ -920,19 +1151,153 @@ func (q *Queries) ApptPolls(ctx context.Context, ownerID int64) ([]ApptPollsRow,
 	return items, nil
 }
 
-const apptSetBookingMeeting = `-- name: ApptSetBookingMeeting :exec
-UPDATE appt_bookings SET meeting = $2 WHERE id = $1
+const apptRelocateBooking = `-- name: ApptRelocateBooking :one
+UPDATE appt_bookings b SET calendar_id = $1::bigint, event_uri = $2::text
+WHERE b.event_uid = $3::text AND b.owner_id = $4 AND b.calendar_id = $5::bigint AND b.event_uri = $6::text
+  AND (b.status = 'booked' OR b.cancelled_at >= $7::timestamptz)
+RETURNING b.status, b.starts_at, b.ends_at
 `
 
-type ApptSetBookingMeetingParams struct {
-	ID      int64
-	Meeting *string
+type ApptRelocateBookingParams struct {
+	NewCalendar    int64
+	NewUri         string
+	Uid            string
+	OwnerID        int64
+	OldCalendar    int64
+	OldUri         string
+	SourceModified time.Time
 }
 
-// A booking's Talk meeting, once made (after its row is committed).
-func (q *Queries) ApptSetBookingMeeting(ctx context.Context, arg ApptSetBookingMeetingParams) error {
-	_, err := q.db.Exec(ctx, apptSetBookingMeeting, arg.ID, arg.Meeting)
-	return err
+type ApptRelocateBookingRow struct {
+	Status   string
+	StartsAt time.Time
+	EndsAt   time.Time
+}
+
+// A MOVE relocates the booking in the same transaction as the event.
+// The old calendar and URI distinguish the original from an imported
+// copy with the same UID. Check the returned slot before committing.
+func (q *Queries) ApptRelocateBooking(ctx context.Context, arg ApptRelocateBookingParams) (ApptRelocateBookingRow, error) {
+	row := q.db.QueryRow(ctx, apptRelocateBooking,
+		arg.NewCalendar,
+		arg.NewUri,
+		arg.Uid,
+		arg.OwnerID,
+		arg.OldCalendar,
+		arg.OldUri,
+		arg.SourceModified,
+	)
+	var i ApptRelocateBookingRow
+	err := row.Scan(&i.Status, &i.StartsAt, &i.EndsAt)
+	return i, err
+}
+
+const apptRelocationOwner = `-- name: ApptRelocationOwner :one
+SELECT owner_id FROM appt_bookings
+WHERE event_uid = $1::text AND calendar_id = $2::bigint AND event_uri = $3::text
+`
+
+type ApptRelocationOwnerParams struct {
+	Uid         string
+	OldCalendar int64
+	OldUri      string
+}
+
+// Take the same owner lock as a public reschedule, before the calendar
+// locks. A guest copy has the same UID but a different address.
+func (q *Queries) ApptRelocationOwner(ctx context.Context, arg ApptRelocationOwnerParams) (int64, error) {
+	row := q.db.QueryRow(ctx, apptRelocationOwner, arg.Uid, arg.OldCalendar, arg.OldUri)
+	var owner_id int64
+	err := row.Scan(&owner_id)
+	return owner_id, err
+}
+
+const apptReserveMove = `-- name: ApptReserveMove :one
+UPDATE appt_bookings b SET starts_at = $1, ends_at = $2,
+    calendar_move_revision = b.calendar_move_revision + 1,
+    pending_calendar_start = coalesce(b.pending_calendar_start, b.starts_at),
+    pending_calendar_end = coalesce(b.pending_calendar_end, b.ends_at),
+    pending_calendar_object_id = CASE WHEN b.pending_calendar_start IS NULL THEN (
+        SELECT o.id FROM pim_objects o
+        WHERE o.collection_id = b.calendar_id AND o.uri = b.event_uri AND o.uid = b.event_uid
+    ) ELSE b.pending_calendar_object_id END
+WHERE b.id = $3 AND b.status = 'booked' RETURNING b.id, b.page_id, b.owner_id, b.title, b.starts_at, b.ends_at, b.name, b.email, b.zone, b.answers, b.status, b.token_hash, b.event_uid, b.calendar_id, b.event_uri, b.created_at, b.cancelled_at, b.meeting, b.booked_location, b.booked_link, b.plugnmeet_connection_id, b.pending_calendar_object_id, b.pending_calendar_start, b.pending_calendar_end, b.calendar_move_revision, b.conference_provider, b.conference_connection_id, b.bigbluebutton_connection_id
+`
+
+type ApptReserveMoveParams struct {
+	StartsAt time.Time
+	EndsAt   time.Time
+	ID       int64
+}
+
+// A public reschedule must retain the first uncommitted source slot.
+// The reservation is authoritative. Never adopt a divergent time read
+// from a calendar client whose scheduling hook may still be running.
+func (q *Queries) ApptReserveMove(ctx context.Context, arg ApptReserveMoveParams) (ApptBooking, error) {
+	row := q.db.QueryRow(ctx, apptReserveMove, arg.StartsAt, arg.EndsAt, arg.ID)
+	var i ApptBooking
+	err := row.Scan(
+		&i.ID,
+		&i.PageID,
+		&i.OwnerID,
+		&i.Title,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.Name,
+		&i.Email,
+		&i.Zone,
+		&i.Answers,
+		&i.Status,
+		&i.TokenHash,
+		&i.EventUid,
+		&i.CalendarID,
+		&i.EventUri,
+		&i.CreatedAt,
+		&i.CancelledAt,
+		&i.Meeting,
+		&i.BookedLocation,
+		&i.BookedLink,
+		&i.PlugnmeetConnectionID,
+		&i.PendingCalendarObjectID,
+		&i.PendingCalendarStart,
+		&i.PendingCalendarEnd,
+		&i.CalendarMoveRevision,
+		&i.ConferenceProvider,
+		&i.ConferenceConnectionID,
+		&i.BigbluebuttonConnectionID,
+	)
+	return i, err
+}
+
+const apptReservePage = `-- name: ApptReservePage :one
+SELECT p.id FROM appt_pages p JOIN users u ON u.id = p.owner_id
+WHERE p.id = $1 AND p.owner_id = $2
+    AND p.calendar_id = $3 AND p.updated_at = $4
+    AND p.active AND u.disabled_at IS NULL AND u.kind = 'user'
+FOR SHARE OF p
+`
+
+type ApptReservePageParams struct {
+	ID         int64
+	OwnerID    int64
+	CalendarID *int64
+	UpdatedAt  time.Time
+}
+
+// After waiting for the owner's reservation lock, the page must still
+// be the revision used to validate the answers, times and provider.
+// A simultaneous change or withdrawal takes effect on one side of the
+// reservation, never in the middle.
+func (q *Queries) ApptReservePage(ctx context.Context, arg ApptReservePageParams) (int64, error) {
+	row := q.db.QueryRow(ctx, apptReservePage,
+		arg.ID,
+		arg.OwnerID,
+		arg.CalendarID,
+		arg.UpdatedAt,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const apptUpdatePage = `-- name: ApptUpdatePage :one
@@ -976,8 +1341,8 @@ func (q *Queries) ApptUpdatePage(ctx context.Context, arg ApptUpdatePageParams) 
 }
 
 const apptUpdatePoll = `-- name: ApptUpdatePoll :one
-UPDATE appt_polls SET title = $3, description = $4, location = $5, zone = $6, calendar_id = $7, updated_at = now()
-WHERE id = $1 AND owner_id = $2 RETURNING id, owner_id, token, title, description, location, zone, calendar_id, chosen_option, event_uid, closed_at, created_at, updated_at
+UPDATE appt_polls SET title = $3, description = $4, location = $5, zone = $6, calendar_id = $7, updated_at = clock_timestamp()
+WHERE id = $1 AND owner_id = $2 AND closed_at IS NULL RETURNING id, owner_id, token, title, description, location, zone, calendar_id, chosen_option, event_uid, closed_at, created_at, updated_at
 `
 
 type ApptUpdatePollParams struct {
@@ -1020,22 +1385,29 @@ func (q *Queries) ApptUpdatePoll(ctx context.Context, arg ApptUpdatePollParams) 
 }
 
 const apptUpdateVote = `-- name: ApptUpdateVote :one
-UPDATE appt_poll_votes SET name = $2, email = $3, answers = $4, updated_at = now() WHERE id = $1 RETURNING id, poll_id, name, email, answers, token_hash, created_at, updated_at
+WITH accepting AS (
+    UPDATE appt_polls SET updated_at = clock_timestamp()
+    WHERE id = $5::bigint AND closed_at IS NULL RETURNING id
+)
+UPDATE appt_poll_votes AS v SET name = $1, email = $2, answers = $3, updated_at = now()
+WHERE v.id = $4 AND v.poll_id IN (SELECT accepting.id FROM accepting) RETURNING v.id, v.poll_id, v.name, v.email, v.answers, v.token_hash, v.created_at, v.updated_at
 `
 
 type ApptUpdateVoteParams struct {
-	ID      int64
 	Name    string
 	Email   string
 	Answers []byte
+	ID      int64
+	PollID  int64
 }
 
 func (q *Queries) ApptUpdateVote(ctx context.Context, arg ApptUpdateVoteParams) (ApptPollVote, error) {
 	row := q.db.QueryRow(ctx, apptUpdateVote,
-		arg.ID,
 		arg.Name,
 		arg.Email,
 		arg.Answers,
+		arg.ID,
+		arg.PollID,
 	)
 	var i ApptPollVote
 	err := row.Scan(

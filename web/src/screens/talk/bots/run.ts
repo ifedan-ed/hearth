@@ -1,17 +1,16 @@
 // Sending a slash command (bots/commands.ts) and saying its answer.
 import { api, type Schemas } from '../../../api/client'
 import { toast } from '../../../ui/ui'
+import { fill } from './commands'
 
-// runCommand sends a command and says its answer; false when it was
-// refused (the text is then kept for the person to fix).
-export async function runCommand(room: number, text: string, thread = 0): Promise<boolean> {
+// Give back a refused command to fix, unless a new draft has begun.
+export async function runCommand(room: number, text: string, thread: number, field: HTMLTextAreaElement) {
   try {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
     const r = await api<Schemas['TalkBotsSaid']>('POST', `/talk/rooms/${room}/commands`, { text: text.trim(), thread, zone })
     if (!r.seq) toast(r.said)
-    return true
   } catch (e) {
     toast(e instanceof Error ? e.message : 'Not done')
-    return false
+    if (!field.value && field.isConnected) fill(field, text)
   }
 }

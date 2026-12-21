@@ -166,15 +166,22 @@ export function useEditMode({ id, etag, on, viewer, phone, change, blocksOf, set
   }
 
   // commitText saves the new text (nothing, if none was typed).
-  const commitText = async () => {
+  // Blur and a tool change may ask for the same text. Share the
+  // result and put the draft back if the change was refused.
+  const writing = useRef<Promise<boolean> | null>(null)
+  const commitText = (): Promise<boolean> => {
+    if (writing.current) return writing.current
     const t = newTextRef.current
-    // (Taken at once: a blur and a click away may both ask.)
     newTextRef.current = null
     setNewText(null)
-    if (!t || !t.text.trim()) return
+    if (!t || !t.text.trim()) return Promise.resolve(true)
     const s = t.style
-    await change([{ op: 'add_text', page: t.page, point: t.point, text: t.text, size: s.size, font: s.font, bold: s.bold || undefined,
-      italic: s.italic || undefined, color: s.color, width: Math.round(t.width) } as PDFOp])
+    writing.current = change([{ op: 'add_text', page: t.page, point: t.point, text: t.text, size: s.size, font: s.font, bold: s.bold || undefined,
+      italic: s.italic || undefined, color: s.color, width: Math.round(t.width) } as PDFOp]).then((ok) => {
+      if (!ok) setNewText((current) => current ?? t)
+      return ok
+    }).finally(() => { writing.current = null })
+    return writing.current
   }
 
   // miss takes the pointer over no text block: a hover outlines the
@@ -368,7 +375,10 @@ function NewTextField({ viewer, t, onChange, onDone, onCancel }: {
       style={{ fontFamily: cssFamily[t.style.font], fontSize: t.style.size * k, fontWeight: t.style.bold ? 700 : 400,
         fontStyle: t.style.italic ? 'italic' : 'normal', color: t.style.color }}
       onChange={(e) => onChange(e.target.value)}
-      onBlur={() => { if (t.text.trim()) onDone() }}
+      onBlur={(e) => {
+        // A navigation question must not commit the draft before Cancel.
+        if (t.text.trim() && !e.relatedTarget?.closest('.pdf-bar, .pdf-tools') && !document.querySelector('dialog[open]')) onDone()
+      }}
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         if (e.key === 'Escape') { e.preventDefault(); if (t.text.trim()) onDone(); else onCancel() }

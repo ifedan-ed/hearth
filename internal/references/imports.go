@@ -27,8 +27,9 @@ import (
 type Imported struct {
 	Format string `json:"format"`
 	// Added records, and their ids (the screen selects them).
-	Added int     `json:"added"`
-	IDs   []int64 `json:"ids"`
+	Added  int           `json:"added"`
+	IDs    []int64       `json:"ids"`
+	Recent []AddedRecord `json:"recent,omitempty" maxItems:"5" doc:"The first five new records in the order of ids."`
 	// Duplicates: records already in the library (by DOI, PMID, ISBN, or
 	// title, year and first author), not added again; Existing names
 	// them (the first maxListed).
@@ -45,6 +46,23 @@ type Imported struct {
 	Unchecked int `json:"unchecked"`
 	// Problems: what was skipped and why (the first 50).
 	Problems []string `json:"problems"`
+	Retry    []string `json:"retry,omitempty" doc:"Only for pasted identifiers. All failed inputs in paste order, including those beyond the first 50 problems."`
+}
+
+// AddedRecord names a record saved by the import.
+type AddedRecord struct {
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+}
+
+// insertMany returns ids in row order. Take the titles from those
+// same rows so that source corrections appear in the report too.
+func (o *Imported) added(ids []int64, rows []newRow) {
+	o.IDs, o.Added = ids, len(ids)
+	for i, id := range ids[:min(5, len(ids))] {
+		title := strings.TrimSpace(stripMarkup(rows[i].rec.CSL.Title))
+		o.Recent = append(o.Recent, AddedRecord{ID: id, Title: title})
+	}
 }
 
 // Match is a record of an import that was already in the library.
@@ -131,22 +149,17 @@ func (s *Service) ImportFile(ctx context.Context, a Actor, g Grant, name string,
 	for _, p := range res.Problems {
 		out.problem(p)
 	}
-	idx, err := s.dupIndexOf(ctx, g.Library)
-	if err != nil {
-		return Imported{}, err
-	}
 	// Every record is checked at its source first (check.go), so the
 	// duplicate search below works on the source's record and identifier.
 	checks, checking, err := s.checkEntries(ctx, a, res.Entries, &out)
 	if err != nil {
 		return Imported{}, err
 	}
-	// What goes in: the records that are not duplicates (of the library or
-	// of each other), with their notes, in the file's order; and where
-	// each duplicate is (an earlier record of the file has a negative id,
-	// -1 for the first, until it is stored).
+	// Prepare the rows, notes and keys before locking the library. The
+	// file position stays in placement.row until we pick the rows to save.
 	var rows []newRow
 	var placed []placement
+	var keys []dupKeys
 	down := map[string]int{}
 	for i, e := range res.Entries {
 		c, ok := checks[i]
@@ -166,17 +179,8 @@ func (s *Service) ImportFile(ctx context.Context, a Actor, g Grant, name string,
 			down[c.source]++
 		}
 		e.Item, e.Extra = r.rec.CSL, r.rec.Extra
-		k := keysFor(e.Item, trusted)
 		if !opt.Copies {
-			id, why, clash := idx.find(k)
-			if id != 0 {
-				placed = append(placed, placement{e: e, row: -1, id: id, why: why})
-				continue
-			}
-			if clash != 0 {
-				out.problem(fmt.Sprintf("record %d (%s): its DOI or PMID is another paper's in the library; added as a record of its own", i+1, quotedTitle(e.Item.Title)))
-			}
-			idx.add(-int64(len(rows))-1, k) // a later copy in the same file is a duplicate too
+			keys = append(keys, keysFor(e.Item, trusted))
 		}
 		var notes []string
 		for _, n := range e.Notes {
@@ -184,16 +188,47 @@ func (s *Service) ImportFile(ctx context.Context, a Actor, g Grant, name string,
 				notes = append(notes, body)
 			}
 		}
-		placed = append(placed, placement{e: e, row: len(rows)})
+		placed = append(placed, placement{e: e, row: i})
 		r.notes = notes
 		rows = append(rows, r)
-		if checking && (r.check.state == checkPending || r.check.state == checkUnreachable) {
-			out.Unchecked++
-		}
 	}
 	out.sourcesDown(down)
+	if len(rows) == 0 {
+		return out, nil
+	}
 	var withFiles []pending
-	err = s.tx(ctx, func(q *store.Queries) error {
+	err = s.addTx(ctx, g.Library, func(q *store.Queries) error {
+		var idx *dupIndex
+		if !opt.Copies {
+			var err error
+			idx, err = dupIndexOf(ctx, q, g.Library)
+			if err != nil {
+				return err
+			}
+		}
+		// Compact the new rows in file order. A negative id denotes an
+		// earlier new row of this file, in the same order as insertMany.
+		fresh := rows[:0]
+		for i := range placed {
+			p := &placed[i]
+			if idx != nil {
+				id, why, clash := idx.find(keys[i])
+				if id != 0 {
+					p.row, p.id, p.why = -1, id, why
+					continue
+				}
+				if clash != 0 {
+					out.problem(fmt.Sprintf("record %d (%s): its DOI or PMID is another paper's in the library; added as a record of its own", p.row+1, quotedTitle(p.e.Item.Title)))
+				}
+				idx.add(-int64(len(fresh))-1, keys[i])
+			}
+			p.row = len(fresh)
+			fresh = append(fresh, rows[i])
+			if checking && (rows[i].check.state == checkPending || rows[i].check.state == checkUnreachable) {
+				out.Unchecked++
+			}
+		}
+		rows = fresh
 		ids, err := s.insertMany(ctx, q, g.Library, a.ID, rows)
 		if err != nil {
 			return err
@@ -253,7 +288,7 @@ func (s *Service) ImportFile(ctx context.Context, a Actor, g Grant, name string,
 				withFiles = append(withFiles, pending{id, p.e.Files})
 			}
 		}
-		out.Added, out.IDs = len(ids), ids
+		out.added(ids, rows)
 		return nil
 	})
 	if err != nil {
@@ -399,8 +434,12 @@ func (s *Service) saveAttachment(ctx context.Context, a Actor, g Grant, item int
 	return errors.New("no free name")
 }
 
+// maxProblems bounds the messages in every import report. A person can
+// still retry each failed input from a paste.
+const maxProblems = 50
+
 func (o *Imported) problem(p string) {
-	if len(o.Problems) < 50 {
+	if len(o.Problems) < maxProblems {
 		o.Problems = append(o.Problems, p)
 	}
 }
@@ -437,29 +476,36 @@ func (s *Service) ImportIDs(ctx context.Context, a Actor, g Grant, text string, 
 	if err != nil {
 		return Imported{}, err
 	}
-	ids, rest := ncbi.FindList(text)
+	inputs, ids, arxivs, books := s.pastedIDs(text)
 	out := Imported{Format: "identifiers", IDs: []int64{}, Existing: []Match{}, Problems: []string{}}
-	var arxivs, books []string
-	for _, r := range rest {
-		if id, ok := preprints.ArxivID(r); ok && s.arxiv != nil {
-			arxivs = append(arxivs, id)
-		} else if l := isbns(r); len(l) == 1 {
-			books = append(books, l[0])
-		} else {
-			out.problem(r + ": not a PMID, PMCID, DOI, arXiv number or ISBN")
-		}
-	}
-	arxivs, books = once(arxivs), once(books)
 	if len(arxivs) > maxPastedArxiv || len(books) > maxPastedISBNs {
 		return Imported{}, fault.Invalid("references_too_many", fmt.Sprintf("Paste at most %d arXiv numbers and %d ISBNs at a time", maxPastedArxiv, maxPastedISBNs))
 	}
 	if len(ids) > maxPastedIDs {
 		return Imported{}, fault.Invalid("references_too_many", fmt.Sprintf("Paste at most %d identifiers at a time", maxPastedIDs))
 	}
-	ids, err = lit.Convert(ctx, ids)
+	// A PMID already names the full record. Only PMCIDs and DOIs
+	// need the converter to find out which paper to ask PubMed for.
+	var need []ncbi.IDs
+	var at []int
+	for i, id := range ids {
+		if id.PMID == "" {
+			need = append(need, id)
+			at = append(at, i)
+		}
+	}
+	converted, err := lit.Convert(ctx, need)
 	if err != nil {
 		return Imported{}, err
 	}
+	// Several inputs can lead to the same PubMed record. Keep their
+	// original spellings for retry if the shared lookup or validation fails.
+	targets := make(map[ident]ident, len(converted))
+	for i, id := range converted {
+		targets[pasteKey(need[i])] = pasteKey(id)
+		ids[at[i]] = id
+	}
+	failed := map[ident]string{{}: "not a PMID, PMCID, DOI, arXiv number or ISBN"}
 	var pmids []string
 	var dois []string
 	for _, id := range ids {
@@ -469,13 +515,20 @@ func (s *Service) ImportIDs(ctx context.Context, a Actor, g Grant, text string, 
 		case id.DOI != "":
 			dois = append(dois, id.DOI)
 		default:
-			out.problem(id.PMCID + ": not found in PMC")
+			failed[pasteKey(id)] = "not found in PMC"
 		}
 	}
 	if len(dois) > maxPastedDOIs {
 		return Imported{}, fault.Invalid("references_too_many", fmt.Sprintf("Paste at most %d DOIs at a time that are not in PubMed", maxPastedDOIs))
 	}
 	var recs []newRow
+	accept := func(id ident, row newRow) {
+		if err := checkItem(&row.rec.CSL); err != nil {
+			failed[id] = faultText(err)
+			return
+		}
+		recs = append(recs, row)
+	}
 	from := func(it csl.Item, extra map[string]string, source string) newRow {
 		return newRow{rec: NewRecord{CSL: it, Extra: extra}, check: mark{state: checkVerified, source: source}}
 	}
@@ -488,55 +541,119 @@ func (s *Service) ImportIDs(ctx context.Context, a Actor, g Grant, text string, 
 		for _, r := range got {
 			found[r.PMID] = true
 			nr := fromPubMed(r)
-			recs = append(recs, from(nr.CSL, nr.Extra, "PubMed"))
+			accept(ident{"PMID", r.PMID}, from(nr.CSL, nr.Extra, "PubMed"))
 		}
 		for _, p := range pmids {
 			if !found[p] {
-				out.problem("PMID " + p + ": not in PubMed")
+				failed[ident{"PMID", p}] = "not in PubMed"
 			}
 		}
 	}
+	var lookups []ident
 	for _, d := range dois {
-		it, source, err := lit.ResolveDOI(ctx, d)
-		if err != nil {
-			out.problem(d + ": " + litError(err))
-			continue
-		}
-		recs = append(recs, from(it, nil, source))
+		lookups = append(lookups, ident{"DOI", d})
 	}
 	for _, id := range arxivs {
-		p, err := s.arxiv.ArxivPaper(ctx, id)
-		if err != nil {
-			if errors.Is(err, preprints.ErrNotFound) {
-				err = ncbi.ErrNotFound
-			}
-			out.problem("arXiv " + id + ": " + litError(err))
-			continue
-		}
-		recs = append(recs, from(p.CSL(), nil, "arXiv"))
+		lookups = append(lookups, ident{"arXiv", id})
 	}
 	for _, n := range books {
-		it, err := lit.ISBN(ctx, n)
-		if err != nil {
-			out.problem("ISBN " + n + ": " + litError(err))
+		lookups = append(lookups, ident{"ISBN", n})
+	}
+	rows := make([]newRow, len(lookups))
+	errs := make([]error, len(lookups))
+	runLookups(ctx, lookups, func(id ident, at []int) bool {
+		it, source, err := official(ctx, lit, s.arxiv, id)
+		for _, i := range at {
+			rows[i], errs[i] = from(it, nil, source), err
+		}
+		return true
+	})
+	if err := ctx.Err(); err != nil {
+		return Imported{}, err
+	}
+	for i, id := range lookups {
+		if err := errs[i]; err != nil {
+			failed[id] = litError(err)
 			continue
 		}
-		recs = append(recs, from(it, nil, "Open Library"))
+		accept(id, rows[i])
 	}
 	if err := s.addRecords(ctx, a, g, recs, collection, &out); err != nil {
 		return Imported{}, err
 	}
+	for _, input := range inputs {
+		id := input.id
+		if target, ok := targets[id]; ok {
+			id = target
+		}
+		reason, rejected := failed[id]
+		if !rejected {
+			continue
+		}
+		out.Retry = append(out.Retry, input.raw)
+		if len(out.Problems) >= maxProblems {
+			continue
+		}
+		label := id.value
+		switch id.kind {
+		case "":
+			label = input.raw
+		case "PMID", "arXiv", "ISBN":
+			label = id.kind + " " + id.value
+		}
+		out.problem(label + ": " + reason)
+	}
 	return out, nil
 }
 
-// once is the list with each value once, in the order first seen.
-func once(l []string) []string {
-	seen := map[string]bool{}
-	return slices.DeleteFunc(l, func(v string) bool {
-		dup := seen[v]
-		seen[v] = true
-		return dup
+// A pastedID pairs the original input with its normalised lookup key.
+type pastedID struct {
+	raw string
+	id  ident
+}
+
+// pasteKey names the source the import will use, before or after conversion.
+func pasteKey(id ncbi.IDs) ident {
+	switch {
+	case id.PMID != "":
+		return ident{"PMID", id.PMID}
+	case id.DOI != "":
+		return ident{"DOI", id.DOI}
+	case id.PMCID != "":
+		return ident{"PMCID", id.PMCID}
+	default:
+		return ident{}
+	}
+}
+
+// pastedIDs keeps all inputs for the report. Only the first occurrence
+// of each identifier goes to its source.
+func (s *Service) pastedIDs(text string) (inputs []pastedID, ids []ncbi.IDs, arxivs, books []string) {
+	seen := map[ident]bool{}
+	ncbi.WalkList(text, func(raw string, entry ncbi.IDs) {
+		id := pasteKey(entry)
+		if id.kind == "" {
+			if a, ok := preprints.ArxivID(raw); ok && s.arxiv != nil {
+				id = ident{"arXiv", a}
+			} else if l := isbns(raw); len(l) == 1 {
+				id = ident{"ISBN", l[0]}
+			}
+		}
+		inputs = append(inputs, pastedID{raw, id})
+		if id.kind == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		switch id.kind {
+		case "arXiv":
+			arxivs = append(arxivs, id.value)
+		case "ISBN":
+			books = append(books, id.value)
+		default:
+			ids = append(ids, entry)
+		}
 	})
+	return
 }
 
 // fromPubMed is a PubMed record as a new library record: the citation,
@@ -566,30 +683,29 @@ func litError(err error) string {
 	return err.Error()
 }
 
-// addRecords adds records that are not already in the library to it and
-// to collection, and notes in out what it added and which were there
-// already (those join the collection too).
+// addRecords takes validated records. It saves new ones in the library,
+// puts both new and existing records in the collection and reports each.
 func (s *Service) addRecords(ctx context.Context, a Actor, g Grant, recs []newRow, collection int64, out *Imported) error {
-	idx, err := s.dupIndexOf(ctx, g.Library)
-	if err != nil {
-		return err
+	if len(recs) == 0 {
+		return nil
 	}
-	var rows []newRow
-	var dups []placement
-	for _, r := range recs {
-		if err := checkItem(&r.rec.CSL); err != nil {
-			continue
+	return s.addTx(ctx, g.Library, func(q *store.Queries) error {
+		idx, err := addIndex(ctx, q, g.Library, len(recs), recs[0].rec.CSL)
+		if err != nil {
+			return err
 		}
-		k := keysOf(r.rec.CSL)
-		if id, why, _ := idx.find(k); id != 0 {
-			dups = append(dups, placement{e: bibfmt.Entry{Item: r.rec.CSL}, row: -1, id: id, why: why})
-			continue
+		var rows []newRow
+		var dups []placement
+		for _, r := range recs {
+			k := keysOf(r.rec.CSL)
+			if id, why, _ := idx.find(k); id != 0 {
+				dups = append(dups, placement{e: bibfmt.Entry{Item: r.rec.CSL}, row: -1, id: id, why: why})
+				continue
+			}
+			idx.add(-int64(len(rows))-1, k)
+			r.rec.Collection = collection
+			rows = append(rows, r)
 		}
-		idx.add(-int64(len(rows))-1, k)
-		r.rec.Collection = collection
-		rows = append(rows, r)
-	}
-	return s.tx(ctx, func(q *store.Queries) error {
 		added, err := s.insertMany(ctx, q, g.Library, a.ID, rows)
 		if err != nil {
 			return err
@@ -609,7 +725,7 @@ func (s *Service) addRecords(ctx context.Context, a Actor, g Grant, recs []newRo
 			}
 			out.Linked = len(existing)
 		}
-		out.IDs, out.Added = added, len(added)
+		out.added(added, rows)
 		return nil
 	})
 }
@@ -633,38 +749,41 @@ func (s *Service) AddFromPubMed(ctx context.Context, a Actor, g Grant, pmids []s
 	if err != nil {
 		return nil, err
 	}
-	got, err := lit.Records(ctx, pmids)
+	got, err := lit.RecordsForAdd(ctx, pmids)
 	if err != nil {
 		return nil, err
 	}
-	idx, err := s.dupIndexOf(ctx, g.Library)
-	if err != nil {
-		return nil, err
+	if len(got) == 0 {
+		return []AddedPaper{}, nil
 	}
 	out := []AddedPaper{}
-	var rows []newRow
-	var fresh []int // the indexes in out of the papers to add
-	for _, r := range got {
-		nr := fromPubMed(r)
-		k := keysOf(nr.CSL)
-		if id, _, _ := idx.find(k); id != 0 {
-			// Negative: the same paper twice in this request.
-			if id > 0 {
-				out = append(out, AddedPaper{PMID: r.PMID, ID: id, Exists: true})
+	err = s.addTx(ctx, g.Library, func(q *store.Queries) error {
+		idx, err := addIndex(ctx, q, g.Library, len(got), got[0].CSL)
+		if err != nil {
+			return err
+		}
+		var rows []newRow
+		var fresh []int // the indexes in out of the papers to add
+		for _, r := range got {
+			nr := fromPubMed(r)
+			k := keysOf(nr.CSL)
+			if id, _, _ := idx.find(k); id != 0 {
+				// Negative: the same paper twice in this request.
+				if id > 0 {
+					out = append(out, AddedPaper{PMID: r.PMID, ID: id, Exists: true})
+				}
+				continue
 			}
-			continue
+			if err := checkItem(&nr.CSL); err != nil {
+				continue
+			}
+			idx.add(-int64(len(out))-1, k)
+			nr.Collection = collection
+			// PubMed is the PMID's own source: verified as it comes.
+			rows = append(rows, newRow{rec: nr, check: mark{state: checkVerified, source: "PubMed"}})
+			fresh = append(fresh, len(out))
+			out = append(out, AddedPaper{PMID: r.PMID})
 		}
-		if err := checkItem(&nr.CSL); err != nil {
-			continue
-		}
-		idx.add(-int64(len(out))-1, k)
-		nr.Collection = collection
-		// PubMed is the PMID's own source: verified as it comes.
-		rows = append(rows, newRow{rec: nr, check: mark{state: checkVerified, source: "PubMed"}})
-		fresh = append(fresh, len(out))
-		out = append(out, AddedPaper{PMID: r.PMID})
-	}
-	err = s.tx(ctx, func(q *store.Queries) error {
 		ids, err := s.insertMany(ctx, q, g.Library, a.ID, rows)
 		if err != nil {
 			return err

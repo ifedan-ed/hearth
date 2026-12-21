@@ -43,6 +43,8 @@ type convertEngine struct {
 	// fetched is the source each job read from Hearth (its status when
 	// the read was refused).
 	fetched map[string]string
+	// Run after dispatch, before the engine asks Hearth for the bytes.
+	beforeFetch func() resp
 	// errCode, when set, is the engine error every conversion ends in.
 	errCode int
 }
@@ -97,8 +99,15 @@ func (ce *convertEngine) convert(t *testing.T, w http.ResponseWriter, r *http.Re
 	ce.mu.Lock()
 	ce.polls[key]++
 	n := ce.polls[key]
+	before := ce.beforeFetch
+	code := ce.errCode
 	ce.mu.Unlock()
 	if n == 1 {
+		if before != nil {
+			if change := before(); change.status != 200 {
+				t.Errorf("change before conversion: %d %s", change.status, change.raw)
+			}
+		}
 		res, err := http.Get(body["url"].(string))
 		got := ""
 		if err == nil {
@@ -119,12 +128,41 @@ func (ce *convertEngine) convert(t *testing.T, w http.ResponseWriter, r *http.Re
 		_ = json.NewEncoder(w).Encode(map[string]any{"endConvert": false, "percent": 50})
 		return
 	}
-	if ce.errCode != 0 {
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": ce.errCode})
+	if code != 0 {
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": code})
 		return
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"endConvert": true, "percent": 100,
 		"fileUrl": "http://elsewhere.invalid/cache/files/data/" + key + "/output.pdf?md5=x&filename=out.pdf"})
+}
+
+// Both the Space reader and Convert to PDF receive the same public
+// status, code and safe message after the engine has fetched the source.
+func (ce *convertEngine) checkErrors(t *testing.T, run func() resp) {
+	t.Helper()
+	for _, tc := range []struct {
+		reply   int
+		status  int
+		code    string
+		message string
+	}{
+		{-5, 422, "convert_protected", office.ErrConvertProtected.Message},
+		{-6, 502, "convert_engine", office.ErrConvertEngine.Message},
+		{-9, 422, "convert_failed", office.ErrConvertFailed.Message},
+		{-10, 413, "convert_too_large", office.ErrConvertTooLarge.Message},
+	} {
+		ce.mu.Lock()
+		ce.errCode = tc.reply
+		ce.mu.Unlock()
+		r := run()
+		if r.status != tc.status || r.code() != tc.code || r.body["message"] != tc.message {
+			t.Errorf("ConvertService error %d returned %d %q %q, want %d %q %q",
+				tc.reply, r.status, r.code(), r.body["message"], tc.status, tc.code, tc.message)
+		}
+	}
+	ce.mu.Lock()
+	ce.errCode = 0
+	ce.mu.Unlock()
 }
 
 // convertEnv is Hearth with the PDF engine and the given JWT secret, and
@@ -162,6 +200,86 @@ func bootConverts(t *testing.T, c *client) bool {
 func fileID(t *testing.T, c *client, p string) int64 {
 	t.Helper()
 	return pnum(must(t, c.do("GET", "/api/v1/files/stat?path="+q(p), nil), 200).body["id"])
+}
+
+// A conversion must read the same approved bytes as Download even after
+// several drafts and thinning, without creating an item in the library.
+func TestSpaceOfficeReader(t *testing.T) {
+	w := newSpaceWorld(t, func(c *config.Config) { c.Office.JWTSecret = convertSecret })
+	ce := newConvertEngine(t)
+	ce.pdf = []byte("%PDF-stand-in")
+	w.e.useEngine(t, true, ce.srv.URL, w.e.base, nil)
+	lib := must(t, w.owner.do("POST", w.base+"/libraries", map[string]any{
+		"title": "Review", "contentApproval": true, "showInFiles": false,
+	}), 201)
+	base := w.base + "/libraries/" + itoa(num(t, lib.body, "id"))
+	file := base + "/content?path=/policy.docx"
+	view := file + "&asPdf=1"
+	must(t, w.member.do("PUT", file, []byte("first draft")), 200)
+	must(t, w.visitor.do("GET", view, nil), 404)
+	must(t, w.owner.do("POST", base+"/approve", map[string]any{"path": "/policy.docx", "on": true}), 200)
+	for _, draft := range []string{"second draft", "third draft", "fourth draft"} {
+		must(t, w.member.do("PUT", file, []byte(draft)), 200)
+	}
+	must(t, w.stranger.do("GET", view, nil), 404)
+	for c, want := range map[*client]string{w.visitor: "first draft", w.member: "fourth draft"} {
+		doc := must(t, c.do("GET", base+"/doc?path=/policy.docx", nil), 200)
+		if got := num(t, doc.body, "size"); got != int64(len(want)) {
+			t.Errorf("metadata size %d, want %d", got, len(want))
+		}
+		r := must(t, c.do("GET", view, nil), 200)
+		if string(r.raw) != string(ce.pdf) || r.header.Get("Content-Type") != "application/pdf" {
+			t.Fatalf("rendition: %s %s", r.header, r.raw)
+		}
+		ce.mu.Lock()
+		if len(ce.fetched) != 1 {
+			t.Errorf("expected one conversion, got %d", len(ce.fetched))
+		}
+		for key, got := range ce.fetched {
+			if got != want {
+				t.Errorf("engine read %q, want %q", got, want)
+			}
+			delete(ce.fetched, key)
+		}
+		ce.mu.Unlock()
+	}
+	if items := list(must(t, w.owner.do("GET", base+"?path=/", nil), 200), "items"); len(items) != 1 {
+		t.Fatalf("view created a file: %v", items)
+	}
+	// A dispatched conversion must neither switch to a new approval nor
+	// retain access after the reader loses their library grant.
+	for _, change := range []func() resp{
+		func() resp {
+			return w.owner.do("POST", base+"/approve", map[string]any{"path": "/policy.docx", "on": true})
+		},
+		func() resp {
+			return w.owner.do("PUT", w.base+"/permissions", map[string]any{
+				"object": map[string]any{"kind": "library", "id": lib.body["id"]},
+				"grants": []any{map[string]any{"kind": "user", "id": w.ownerID, "level": "full"}},
+			})
+		},
+	} {
+		ce.mu.Lock()
+		ce.beforeFetch = change
+		ce.mu.Unlock()
+		must(t, w.visitor.do("GET", view, nil), 502)
+		ce.mu.Lock()
+		if len(ce.fetched) != 1 {
+			t.Errorf("expected a refused fetch, got %d fetches", len(ce.fetched))
+		}
+		for key, got := range ce.fetched {
+			if got != "404" {
+				t.Errorf("stale conversion fetched %q, want 404", got)
+			}
+			delete(ce.fetched, key)
+		}
+		ce.mu.Unlock()
+	}
+	// The visitor has lost access. The owner still has the library grant.
+	ce.mu.Lock()
+	ce.beforeFetch = nil
+	ce.mu.Unlock()
+	ce.checkErrors(t, func() resp { return w.owner.do("GET", view, nil) })
 }
 
 func TestConvertToPDFThroughHearthOffice(t *testing.T) {
@@ -211,12 +329,9 @@ func TestConvertToPDFThroughHearthOffice(t *testing.T) {
 		}
 	}
 
-	// The engine's errors, in words: a password.
-	ce.errCode = -5
-	if r := must(t, c.do("POST", "/api/v1/pdf/convert", map[string]any{"file": id}), 422); r.code() != "convert_protected" {
-		t.Fatal(r.raw)
-	}
-	ce.errCode = 0
+	ce.checkErrors(t, func() resp {
+		return c.do("POST", "/api/v1/pdf/convert", map[string]any{"file": id})
+	})
 
 	// Not an office file.
 	c.put("/Docs/photo.png", "x")

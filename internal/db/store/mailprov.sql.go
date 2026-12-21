@@ -45,18 +45,31 @@ func (q *Queries) AddKeptProvisioned(ctx context.Context, arg AddKeptProvisioned
 
 const addMailDevicePassword = `-- name: AddMailDevicePassword :one
 INSERT INTO mail_device_passwords (app_password_id, address, remote_account, credential_id)
-VALUES ($1, $2, $3, $4) RETURNING id, app_password_id, address, remote_account, credential_id, created_at
+VALUES ((SELECT a.id FROM mail_accounts m JOIN app_passwords a ON a.user_id = m.user_id
+         WHERE m.id = $1::bigint AND m.user_id = $2::bigint AND a.id = $3::bigint
+           AND m.auth = 'password' AND lower(m.username) = $4::text
+           AND NOT EXISTS (SELECT 1 FROM mail_provisioned p WHERE p.address = $4::text
+               AND (m.native OR m.owned) AND (p.user_id IS DISTINCT FROM m.user_id OR p.delete_at IS NOT NULL))
+         FOR SHARE OF m, a), $4::text, $5::text, $6::text)
+RETURNING id, app_password_id, address, remote_account, credential_id, created_at
 `
 
 type AddMailDevicePasswordParams struct {
-	AppPasswordID *int64
+	AccountID     int64
+	UserID        int64
+	AppPasswordID int64
 	Address       string
 	RemoteAccount string
 	CredentialID  string
 }
 
+// The server may have taken time to issue this password. Hold the
+// connection through the insert: removal either waits and finds the
+// password in its cleanup, or wins and leaves only a sweep record.
 func (q *Queries) AddMailDevicePassword(ctx context.Context, arg AddMailDevicePasswordParams) (MailDevicePassword, error) {
 	row := q.db.QueryRow(ctx, addMailDevicePassword,
+		arg.AccountID,
+		arg.UserID,
 		arg.AppPasswordID,
 		arg.Address,
 		arg.RemoteAccount,
@@ -238,6 +251,47 @@ func (q *Queries) DeletedUserIDs(ctx context.Context, ids []string) ([]string, e
 	return items, nil
 }
 
+const detachMailDevicePasswords = `-- name: DetachMailDevicePasswords :many
+UPDATE mail_device_passwords d SET app_password_id = NULL
+WHERE lower(d.address) = $1::text AND NOT EXISTS (
+    SELECT 1 FROM app_passwords a WHERE a.id = d.app_password_id AND a.user_id = $2::bigint)
+RETURNING id, app_password_id, address, remote_account, credential_id, created_at
+`
+
+type DetachMailDevicePasswordsParams struct {
+	Address  string
+	KeepUser int64
+}
+
+// A new owner's phone can already be set up when cleanup starts.
+// Leave it connected. The sweep retries any failed revocations.
+func (q *Queries) DetachMailDevicePasswords(ctx context.Context, arg DetachMailDevicePasswordsParams) ([]MailDevicePassword, error) {
+	rows, err := q.db.Query(ctx, detachMailDevicePasswords, arg.Address, arg.KeepUser)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailDevicePassword{}
+	for rows.Next() {
+		var i MailDevicePassword
+		if err := rows.Scan(
+			&i.ID,
+			&i.AppPasswordID,
+			&i.Address,
+			&i.RemoteAccount,
+			&i.CredentialID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const dueProvisioned = `-- name: DueProvisioned :many
 SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for, assigned, password_import, password_format FROM mail_provisioned WHERE delete_at IS NOT NULL AND delete_at <= now() ORDER BY delete_at LIMIT 100
 `
@@ -391,39 +445,6 @@ func (q *Queries) KeptProvisioned(ctx context.Context) ([]MailProvisioned, error
 			&i.Assigned,
 			&i.PasswordImport,
 			&i.PasswordFormat,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const mailDevicePasswordsAt = `-- name: MailDevicePasswordsAt :many
-SELECT id, app_password_id, address, remote_account, credential_id, created_at FROM mail_device_passwords WHERE lower(address) = $1::text ORDER BY id
-`
-
-// The mailbox passwords phone profiles carry for one mailbox (lower
-// case): revoked when the mailbox leaves its person.
-func (q *Queries) MailDevicePasswordsAt(ctx context.Context, address string) ([]MailDevicePassword, error) {
-	rows, err := q.db.Query(ctx, mailDevicePasswordsAt, address)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []MailDevicePassword{}
-	for rows.Next() {
-		var i MailDevicePassword
-		if err := rows.Scan(
-			&i.ID,
-			&i.AppPasswordID,
-			&i.Address,
-			&i.RemoteAccount,
-			&i.CredentialID,
-			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

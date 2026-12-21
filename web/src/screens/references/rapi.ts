@@ -1,7 +1,7 @@
 // References' calls to the API (internal/httpapi/references.go), typed
 // from the API's own document. The screen, the editor's tab and the Notes
 // picker all come through here.
-import { api, type Schemas } from '../../api/client'
+import { api, type Progress, type Schemas } from '../../api/client'
 
 export type Library = Schemas['RefLibrary']
 export type Row = Schemas['RefRow']
@@ -34,6 +34,17 @@ export type PubMedQuery = { q: string; from?: number; to?: number; types?: strin
 
 export const rapi = {
   libraries: async () => (await api<{ libraries: Library[] }>('GET', '/references/libraries')).libraries,
+  tree: async (signal: AbortSignal) =>
+    (await api<Schemas['RefTreeOutBody']>('GET', '/references/tree', undefined, { signal })).libraries,
+  /** A page for the citation picker. A collection includes its children. */
+  page: (lib: number, opt: { collection: number; unfiled: boolean; q: string; quick: boolean; offset: number; limit: number }, signal: AbortSignal) => {
+    const p = new URLSearchParams({ offset: String(opt.offset), limit: String(opt.limit) })
+    if (opt.collection) p.set('collection', String(opt.collection))
+    if (opt.unfiled) p.set('unfiled', 'true')
+    if (opt.q) p.set('q', opt.q)
+    if (opt.q && opt.quick) p.set('quick', 'true')
+    return api<Schemas['RefPage']>('GET', `${L(lib)}/page?${p}`, undefined, { signal })
+  },
   view: (lib: number) => api<LibraryView>('GET', L(lib)),
   /** items is a library's rows; quick looks for q in titles, creators and
    * years only (Zotero's "Title, Creator, Year"). */
@@ -48,7 +59,7 @@ export const rapi = {
     const qs = p.toString()
     return (await api<{ items: Row[] }>('GET', `${L(lib)}/items${qs ? '?' + qs : ''}`)).items
   },
-  item: (id: number) => api<RecordFull>('GET', `/references/items/${id}`),
+  item: (id: number, signal?: AbortSignal) => api<RecordFull>('GET', `/references/items/${id}`, undefined, { signal }),
   create: (lib: number, csl: CSL, collection?: number, tags?: string[]) => api<RecordFull>('POST', `${L(lib)}/items`, { csl, collection, tags }),
   update: (id: number, change: { csl?: CSL; tags?: string[]; setTags?: boolean }) => api<RecordFull>('PATCH', `/references/items/${id}`, change),
   batch: (lib: number, b: { ids: number[]; addTo?: number; removeFrom?: number; addTags?: string[]; removeTags?: string[] }) => api('POST', `${L(lib)}/batch`, b),
@@ -65,14 +76,18 @@ export const rapi = {
   distinct: (lib: number, ids: number[], undo = false) => api('POST', `${L(lib)}/distinct`, { ids, undo }),
   /** importFile reads a reference file; copies imports records already in
    * the library as copies instead of using the library's. */
-  importFile: (lib: number, file: File, collection?: number, copies = false) => {
+  importFile: (lib: number, file: File, collection?: number, copies = false, onProgress?: Progress) => {
     const p = new URLSearchParams({ name: file.name })
     if (collection) p.set('collection', String(collection))
     if (copies) p.set('copies', 'true')
-    return api<Imported>('POST', `${L(lib)}/import?${p}`, undefined, { raw: file, type: 'application/octet-stream' })
+    return api<Imported>('POST', `${L(lib)}/import?${p}`, undefined, { raw: file, type: 'application/octet-stream', onProgress })
   },
   importIDs: (lib: number, text: string, collection?: number) => api<Imported>('POST', `${L(lib)}/identifiers`, { text, collection }),
   addPubMed: async (lib: number, pmids: string[], collection?: number) => (await api<{ papers: AddedPaper[] }>('POST', `${L(lib)}/pubmed`, { pmids, collection })).papers,
+  /** A document also needs the saved citation data. Request it with
+   * the add, leaving the ordinary library response small. */
+  addPubMedForCiting: (lib: number, pmids: string[], collection?: number) =>
+    api<Schemas['RefPubMedAddOutBody']>('POST', `${L(lib)}/pubmed?cite=true`, { pmids, collection }),
   exportURL: (lib: number, format: string, opt: { collection?: number; ids?: number[] } = {}) => {
     const p = new URLSearchParams({ format })
     if (opt.collection) p.set('collection', String(opt.collection))
@@ -88,14 +103,14 @@ export const rapi = {
   linkFile: (item: number, path: string) => api<LinkedFile>('POST', `/references/items/${item}/files`, { path }),
   unlinkFile: (id: number) => api('DELETE', `/references/files/${id}`),
   /** resolve reads records by id, keyed by the id as text. */
-  resolve: async (ids: number[]) => (await api<{ records: Record<string, Citable> }>('POST', '/references/resolve', { ids })).records,
+  resolve: async (ids: number[], signal?: AbortSignal) => (await api<{ records: Record<string, Citable> }>('POST', '/references/resolve', { ids }, { signal })).records,
   /** resolveURIs reads records by the item URIs citations carry. */
-  resolveURIs: async (uris: string[]) => (await api<{ records: Record<string, Citable> }>('POST', '/references/resolve', { uris })).records,
-  search: async (q: string, limit = 20, quick = false) =>
-    (await api<{ items: Found[] }>('GET', `/references/search?q=${encodeURIComponent(q)}&limit=${limit}${quick ? '&quick=true' : ''}`)).items,
+  resolveURIs: async (uris: string[], signal?: AbortSignal) => (await api<{ records: Record<string, Citable> }>('POST', '/references/resolve', { uris }, { signal })).records,
+  search: async (q: string, limit = 20, quick = false, signal?: AbortSignal) =>
+    (await api<{ items: Found[] }>('GET', `/references/search?q=${encodeURIComponent(q)}&limit=${limit}${quick ? '&quick=true' : ''}`, undefined, { signal })).items,
   /** abstracts reads a page of PubMed results' abstracts, by PMID. */
-  abstracts: async (pmids: string[]) => (await api<{ abstracts: Record<string, string> }>('GET', `/references/pubmed/abstracts?pmids=${pmids.join(',')}`)).abstracts,
-  pubmed: (q: PubMedQuery) => {
+  abstracts: async (pmids: string[], signal?: AbortSignal) => (await api<{ abstracts: Record<string, string> }>('GET', `/references/pubmed/abstracts?pmids=${pmids.join(',')}`, undefined, { signal })).abstracts,
+  pubmed: (q: PubMedQuery, signal?: AbortSignal) => {
     const p = new URLSearchParams({ q: q.q })
     if (q.from) p.set('from', String(q.from))
     if (q.to) p.set('to', String(q.to))
@@ -104,7 +119,7 @@ export const rapi = {
     if (q.sort) p.set('sort', q.sort)
     if (q.offset) p.set('offset', String(q.offset))
     if (q.limit) p.set('limit', String(q.limit))
-    return api<PubMedResults>('GET', `/references/pubmed?${p}`)
+    return api<PubMedResults>('GET', `/references/pubmed?${p}`, undefined, { signal })
   },
 }
 
@@ -137,6 +152,16 @@ export const TYPES: [string, string][] = [
 ]
 
 const typeNames = new Map(TYPES)
+
+const containerLabels: Readonly<Record<string, string>> = {
+  'article-journal': 'Journal', book: 'Series', chapter: 'Book title', 'paper-conference': 'Proceedings',
+  article: 'Preprint server', webpage: 'Website', 'article-magazine': 'Magazine',
+  'article-newspaper': 'Newspaper', dataset: 'Repository', software: 'Repository', report: 'Series',
+}
+
+export function containerLabel(type: string): string {
+  return containerLabels[type] ?? 'Source'
+}
 
 /** typeName is a CSL type in words ("Journal article"). */
 export function typeName(t: string): string {

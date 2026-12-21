@@ -299,6 +299,14 @@ func TestSeveralMailboxes(t *testing.T) {
 			t.Errorf("after the move, %s on %s: Hearth says %d, want %d", c.what, c.login, got, c.want)
 		}
 	}
+	// Exercise the mail server's cached authorisation immediately. Hearth
+	// alone cannot tell us whether a former owner's device was signed out.
+	if got := s.activeSync(t, shop, phone); got != no {
+		t.Errorf("former owner's phone after transfer: HTTP %d, want 401", got)
+	}
+	if got := s.activeSync(t, shop, shopPw); got != yes {
+		t.Errorf("mailbox's own password after transfer: HTTP %d, want 200", got)
+	}
 	var name string
 	if err := s.e.app.Pool.QueryRow(ctx, "SELECT name FROM app_passwords WHERE user_id = $1 AND password_hash IS NOT NULL", omar.ID).Scan(&name); err != nil || name != "Mail ("+shop+")" {
 		t.Errorf("the imported password with Omar: %q %v", name, err)
@@ -309,6 +317,9 @@ func TestSeveralMailboxes(t *testing.T) {
 	must(t, s.boss.do("DELETE", "/api/v1/admin/mail/mailboxes/"+shopID+"/owner", nil), 204)
 	if _, still := accountsOf(t, omarWeb)[shop]; still || s.mark(t, shopID) != "" {
 		t.Errorf("after unassigning: in Omar's Mail %v, mark %q", still, s.mark(t, shopID))
+	}
+	if got := s.activeSync(t, shop, shopPw); got != no {
+		t.Errorf("mailbox's own password after unassignment: HTTP %d, want 401", got)
 	}
 	if got := s.says(t, shop, shopPw); got != 401 {
 		t.Errorf("an unassigned mailbox's password: Hearth says %d, want 401", got)

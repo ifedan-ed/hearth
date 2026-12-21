@@ -29,6 +29,13 @@ const phone = () => typeof matchMedia === 'function' && matchMedia(PHONE).matche
 type NavState = { open: boolean; setOpen: (open: boolean) => void; framed: boolean }
 const NavContext = createContext<NavState>({ open: true, setOpen: () => {}, framed: false })
 
+// An automatic route change closes the drawer. Let a screen wait for
+// the person using it without waiting on the wide navigation column.
+export function useNavigationDrawerOpen() {
+  const { open, framed } = useContext(NavContext)
+  return framed && open && phone()
+}
+
 // The frame's right column: an AppSidebar drawn anywhere inside the frame
 // (deep in a list, beside the item it describes) is moved here by a portal,
 // so screens keep the sidebar's state next to the item and the layout

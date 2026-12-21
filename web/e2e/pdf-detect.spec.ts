@@ -77,6 +77,74 @@ async function draw(page: Page) {
 // The guide's buttons are icons only on narrow screens: found by name.
 const guide = (page: Page) => page.getByRole('toolbar', { name: 'Fill & Sign' })
 
+test('Fill & Sign keeps the draft and staged tick when a required-field save is cancelled', async ({ page, baseURL }, info) => {
+  const p = await person(page, info, baseURL!, 'fillcancel')
+  const { id } = await p.json('POST', '/pdf/new', { folder: '/', name: 'Review.pdf', from: 'blank', pages: 1 })
+  const doc = await p.json('GET', `/pdf/${id}`)
+  await p.json('POST', `/pdf/${id}/edit`, {
+    etag: doc.etag,
+    ops: [
+      { op: 'add_field', page: 1, type: 'text', rect: [60, 110, 340, 140], name: 'Name' },
+      { op: 'add_field', page: 1, type: 'text', rect: [60, 164, 340, 194], name: 'Contact' },
+      { op: 'field_props', field: 'Name', required: true },
+      { op: 'field_props', field: 'Contact', required: true },
+    ],
+  })
+  const before = await p.bytes(doc.path)
+  const writes: string[] = []
+  page.on('request', (req) => {
+    const path = new URL(req.url()).pathname
+    if (path === `/api/v1/pdf/${id}/content` && req.method() === 'PUT') writes.push('save')
+    if (path === `/api/v1/pdf/${id}/edit` && req.method() === 'POST') writes.push('edit')
+  })
+  // The field rules are read independently of the Fill & Sign notice.
+  const [rules] = await Promise.all([
+    page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/pdf/${id}/fields` && r.ok(), { timeout: 120_000 }),
+    openWithBar(page, id, /^This document has 2 fields to fill$/),
+  ])
+  await rules.finished()
+  await page.getByRole('button', { name: 'Fill & Sign' }).click()
+  const g = guide(page)
+  const name = page.locator('.annotationLayer input[name="Name"]')
+  const contact = page.locator('.annotationLayer input[name="Contact"]')
+  await expect(name).toBeFocused()
+  await page.keyboard.type('Dana!')
+  await page.keyboard.press('Backspace')
+  await expect(name).toHaveValue('Dana')
+  await g.getByRole('button', { name: 'Add a tick' }).click()
+  const tick = page.locator('.pdf-overlay .pdf-shape.placed')
+  await expect(tick).toHaveCount(1)
+  const done = g.getByRole('button', { name: 'Done' })
+  await done.click()
+  const question = page.getByRole('dialog').filter({ hasText: '1 required field is empty: Contact' })
+  await expect(question).toBeVisible()
+  await question.getByRole('button', { name: 'Cancel' }).click()
+  await expect(question).toBeHidden()
+  // The complete Done handler must have returned. Before the fix it
+  // retried saving without the question on its way to adding the tick.
+  await expect(done).toBeEnabled()
+  await expect(tick).toHaveCount(1)
+  await expect(name).toHaveValue('Dana')
+  await expect(contact).toHaveValue('')
+  await expect(page.getByText('Saved', { exact: true })).toHaveCount(0)
+  expect((await p.bytes(doc.path)).equals(before), 'Cancel left the original bytes intact').toBe(true)
+  expect(writes).toEqual([])
+
+  // Correcting the omission should save this draft and its one tick once.
+  await g.getByRole('button', { name: 'Next' }).click()
+  await expect(contact).toBeFocused()
+  await page.keyboard.type('Office')
+  await done.click()
+  await expect(g).toBeHidden({ timeout: 60_000 })
+  await expect.poll(async () => (await p.json('GET', `/pdf/${id}/images?page=1`)).images?.length ?? 0, { timeout: 30_000 }).toBe(1)
+  const fields = (await p.json('GET', `/pdf/${id}/fields`)).fields
+  expect(fields).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: 'Name', value: 'Dana' }),
+    expect.objectContaining({ name: 'Contact', value: 'Office' }),
+  ]))
+  expect(writes).toEqual(['save', 'edit'])
+})
+
 test('Fill & Sign through a form', async ({ page, baseURL }, info) => {
   const p = await person(page, info, baseURL!, 'fill')
   const id = await p.upload('/w9.pdf', fx('fw9.pdf'))
@@ -413,24 +481,26 @@ test('no bar for a flat form or a scan: printed lines are not fields', async ({ 
 test('Files marks PDFs that need a signature and lists them', async ({ page, baseURL }, info) => {
   const p = await person(page, info, baseURL!, 'badge')
   await p.json('POST', '/files/folder', { path: '/Forms' })
-  await p.upload('/Forms/foia.pdf', fx('flat-form.pdf'))
-  await p.upload('/Forms/letter.pdf', fx('doc.pdf'))
-  // An agreement with a signature field of its own.
-  const made = await p.json('POST', '/pdf/new', { folder: '/Forms', name: 'agreement.pdf', from: 'blank', pages: 1 })
+  const flat = await p.upload('/Forms/foia.pdf', fx('flat-form.pdf'))
+  const letter = await p.upload('/Forms/letter.pdf', fx('doc.pdf'))
+  // Give each browser its own bytes so another run cannot supply its badge.
+  const made = await p.json('POST', '/pdf/new', { folder: '/Forms', name: 'agreement.pdf', from: 'text', text: p.name })
   const doc = await p.json('GET', `/pdf/${made.id}`)
   await p.json('POST', `/pdf/${made.id}/edit`, { etag: doc.etag, ops: [{ op: 'add_field', page: 1, type: 'signature', rect: [72, 600, 300, 640], name: 'Signature' }] })
-  // One place to sign: its field (asked now, so the answer is kept for
-  // the marks rather than waiting for the background analysis).
-  expect((await p.json('GET', `/pdf/${made.id}/needs`)).counts).toEqual({ fill: 0, sign: 1 })
+  // Only the background worker can populate this answer. Asking for an
+  // individual analysis here would also fill a missing cache entry.
+  const ids = [flat, letter, made.id]
+  await expect.poll(async () => (await p.json('POST', '/pdf/needs', { ids })).items, { timeout: 120_000 })
+    .toEqual([{ id: made.id, fill: 0, sign: 1 }])
   await page.goto('/files/all/Forms')
   const row = page.getByRole('row').filter({ hasText: 'agreement.pdf' })
-  await expect(async () => {
-    await page.reload()
-    await expect(row.locator('.badge', { hasText: 'Sign' })).toBeVisible({ timeout: 3_000 })
-  }).toPass({ timeout: 120_000 })
+  await expect(row.locator('.badge', { hasText: 'Sign' })).toBeVisible()
   for (const other of ['foia.pdf', 'letter.pdf']) {
-    await expect(page.getByRole('row').filter({ hasText: other }).locator('.badge', { hasText: /Sign|Fill/ })).toHaveCount(0)
+    const file = page.getByRole('row').filter({ hasText: other })
+    await expect(file).toBeVisible()
+    await expect(file.locator('.badge', { hasText: /Sign|Fill/ })).toHaveCount(0)
   }
+  expect((await p.json('GET', `/pdf/${made.id}/needs`)).counts).toEqual({ fill: 0, sign: 1 })
   await shot(page, info, 'pdf-detect-badge')
   await page.goto('/files/to-sign')
   await expect(page.locator('.files-head .crumbs')).toContainText('Needs my signature')

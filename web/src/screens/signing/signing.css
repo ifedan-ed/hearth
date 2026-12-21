@@ -162,6 +162,9 @@
     border-top: 1px solid var(--border); border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-28);
   }
   .sign-self.sheet-open .sign-panel { display: flex; }
+  /* The warning and its actions must clear the fixed Sign bar even
+     at a fractional device scale or when the warning wraps. */
+  .sign-self .sign-panel :is(.error-text, .actions) { flex: none; scroll-margin-block: 16px; }
   .sign-sheet-head { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 1; margin: 0 -16px; padding: 8px 8px 8px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
   .sign-sheet-head h2 { font-size: var(--font-size-400); line-height: var(--line-height-400); }
   .sign-sheet-head .icon-btn { min-width: 44px; min-height: 44px; }

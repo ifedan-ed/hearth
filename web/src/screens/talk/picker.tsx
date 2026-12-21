@@ -7,7 +7,7 @@
 // index's headings; files are shared from Files; conversations are the
 // person's chats; Notes pages, Deck cards and Spaces' pages come from
 // their apps' own search (the registry's providers). Its own chunk.
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, type RefObject } from 'react'
 import { api, csrfToken, type Schemas } from '../../api/client'
 import { currentBoot } from '../../lib/boot'
 import type { SearchProvider, SearchResult } from '../../shell/modules'
@@ -15,9 +15,10 @@ import { useRegistry } from '../../shell/registry'
 import { Icon, type IconName } from '../../ui/icons'
 import { Button, Dialog, Empty, ErrorText, Loading, toast, useAction } from '../../ui/ui'
 import { shareIntoChat, shareWithMembers } from './attach'
-import { COMMANDS } from './bots/commands'
+import { COMMANDS, fill } from './bots/commands'
 import { call } from './crypt'
-import { drop, make, usePicture, watch } from './making'
+import { drop, make, watch } from './making'
+import { usePicture } from './pictureJobs'
 import type { Card } from './media/types'
 import { send, useTalk, type Room } from './store'
 import { RoomAvatar, roomName } from './Talk'
@@ -35,10 +36,10 @@ const searched = ['notes', 'deck', 'spaces']
 const IMAGE: Provider = { id: 'image', name: 'AI image', icon: 'sparkles' }
 
 // start: open at a provider (the chat's picture chip opens AI image).
-// onCommand: in a Standard chat, the commands are offered too, and
+// commandField: in a Standard chat, the commands are offered too, and
 // picking one puts it into the composer to finish (bots/commands.ts).
-export default function SmartPicker({ room, thread = 0, onClose, onGifs, start, onCommand }: {
-  room: Room; thread?: number; onClose: () => void; onGifs?: () => void; start?: 'image'; onCommand?: (text: string) => void
+export default function SmartPicker({ room, thread = 0, onClose, onGifs, start, commandField }: {
+  room: Room; thread?: number; onClose: () => void; onGifs?: () => void; start?: 'image'; commandField?: RefObject<HTMLTextAreaElement | null>
 }) {
   const registry = useRegistry()
   const boot = currentBoot()
@@ -47,7 +48,7 @@ export default function SmartPicker({ room, thread = 0, onClose, onGifs, start, 
   const providers = useMemo((): Provider[] => {
     const found = boot ? registry.search(boot).filter((p) => searched.includes(p.id)) : []
     return [
-      ...(onCommand ? COMMANDS.map((c): Provider => ({ id: `cmd:${c.id}`, name: c.name, icon: c.id === 'poll' ? 'poll' : 'scheduled' })) : []),
+      ...(commandField ? COMMANDS.map((c): Provider => ({ id: `cmd:${c.id}`, name: c.name, icon: c.id === 'poll' ? 'poll' : 'scheduled' })) : []),
       ...(onGifs ? [{ id: 'gifs', name: 'GIFs and stickers', icon: 'gif' as IconName }] : []),
       ...(boot?.copilot ? [IMAGE] : []),
       { id: 'section', name: 'Link to office document section', icon: 'doc' },
@@ -55,13 +56,13 @@ export default function SmartPicker({ room, thread = 0, onClose, onGifs, start, 
       { id: 'talk', name: 'Talk conversations', icon: 'chat' },
       ...found.map((p): Provider => ({ id: p.id, name: p.name, icon: p.id === 'notes' ? 'notes' : p.id === 'deck' ? 'deck' : 'spaces', search: p })),
     ]
-  }, [registry, boot, onGifs, onCommand])
+  }, [registry, boot, onGifs, commandField])
   const shown = providers.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase()))
   const pick = (p: Provider) => {
     const cmd = COMMANDS.find((c) => p.id === `cmd:${c.id}`)
     if (cmd) {
       onClose()
-      onCommand?.(cmd.start)
+      if (commandField) fill(commandField.current, cmd.start)
     } else if (p.id === 'gifs') {
       onClose()
       onGifs?.()
@@ -222,7 +223,12 @@ function SectionPicker({ room, onClose, onPick }: { room: Room; onClose: () => v
   // The document is shared with the chat's members, as Share from Files
   // does, so the link opens for them.
   const choose = async (c: Card) => {
-    await shareWithMembers(room.id, doc!.path)
+    try {
+      await shareWithMembers(room.id, doc!)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not share the document')
+      return
+    }
     await onPick(c)
   }
   if (!doc) {

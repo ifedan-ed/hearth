@@ -11,45 +11,59 @@
 // says the order of the steps): the picture turned, flipped and
 // straightened on a canvas, light and colour in WebGL (render.ts),
 // drawings and redaction boxes as SVG on top, the crop as a window onto
-// it, the watermark over that. On a phone the editor keeps to crop, turn,
-// light and colour, and saving; the rest is on a computer.
+// it, the watermark over that. On a phone the editor keeps to resize, crop, turn,
+// light, colour and export. Markup and watermarks need the wider canvas.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useData } from '../../../lib/data'
 import { useMedia } from '../../../lib/media'
+import { useBackCloses } from '../../../lib/viewport'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../../ui/ui'
-import { filesApi, urls, type Item } from '../fapi'
-import { splitExt } from '../paths'
+import { can, filesApi, P, urls, type Item } from '../fapi'
+import { parent, splitExt } from '../paths'
 import { ownFormat, picturesApi, type PictureInfo } from './api'
 import { Icon } from '../../../ui/icons'
-import { change, changed, effectiveAdjust, frameSize, initialEdit, recipe, redo, start, undo, type Edit, type History, type Rect } from './editState'
+import { change, changed, effectiveAdjust, frameSize, FULL, initialEdit, pictureSize, recipe, redo, start, undo, type Edit, type History, type PictureSize } from './editState'
 import { Colourist, cpuColour, drawGeometry, render } from './render'
 import { CropOverlay, MarkupLayer, Watermark } from './layers'
-import { AdjustPanel, CropPanel, ExportPanel, FiltersPanel, MarkupPanel, WatermarkPanel, type Pen } from './panels'
+import { AdjustPanel, CropPanel, ExportPanel, FiltersPanel, MarkupPanel, ResizePanel, WatermarkPanel, type Pen } from './panels'
 import './editor.css'
 
-type Tool = 'crop' | 'adjust' | 'filters' | 'markup' | 'watermark' | 'export'
-const TOOLS: { id: Tool; label: string; icon: 'crop' | 'tune' | 'filters' | 'brush' | 'watermark' | 'resize'; phone: boolean }[] = [
+type Tool = 'resize' | 'crop' | 'adjust' | 'filters' | 'markup' | 'watermark' | 'export'
+const TOOLS: { id: Tool; label: string; icon: 'crop' | 'tune' | 'filters' | 'brush' | 'watermark' | 'resize' | 'exportFile'; phone: boolean }[] = [
+  { id: 'resize', label: 'Resize', icon: 'resize', phone: true },
   { id: 'crop', label: 'Crop', icon: 'crop', phone: true },
   { id: 'adjust', label: 'Adjust', icon: 'tune', phone: true },
   { id: 'filters', label: 'Filters', icon: 'filters', phone: true },
   { id: 'markup', label: 'Markup', icon: 'brush', phone: false },
   { id: 'watermark', label: 'Watermark', icon: 'watermark', phone: false },
-  { id: 'export', label: 'Export', icon: 'resize', phone: false },
+  { id: 'export', label: 'Export', icon: 'exportFile', phone: true },
 ]
-const PHONE_NOTE = 'hearth-picture-editor-note'
+
+// The viewer and its shortcuts must stay out of reach, including when
+// tabbing back past Cancel. Restore the viewer's focus on unmount.
+function showEditor(dialog: HTMLDialogElement | null) {
+  if (!dialog) return
+  dialog.showModal()
+  return () => dialog.close()
+}
 
 export default function Editor({ item, writable, onClose, onSaved }: { item: Item; writable: boolean; onClose: () => void; onSaved: (it: Item) => void }) {
   const phone = useMedia('(max-width: 720px)')
   const own = ownFormat(item)
+  // Create belongs to the folder, not the file. On a shared mount check
+  // it alongside the preview. Personal pictures need no extra request.
+  const folder = useData(async () => !item.foreign || can(await filesApi.stat(parent(item.path)), P.create), [item.foreign, item.path])
+  const canCopy = !item.foreign || folder.data === true
   const [info, setInfo] = useState<PictureInfo | null>(null)
   const [src, setSrc] = useState<ImageBitmap | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [hist, setHist] = useState<History>(() => start(initialEdit(own ?? 'jpeg')))
-  const [tool, setTool] = useState<Tool>('crop')
+  const [tool, setTool] = useState<Tool>('resize')
   const [pen, setPen] = useState<Pen>({ kind: 'arrow', color: '#e53935', width: 6 })
   const [comparing, setComparing] = useState(false)
   const [saving, setSaving] = useState<'ask' | 'copy' | null>(null)
-  const [note, setNote] = useState(() => phone && !seen())
   const e = hist.now
+  const plan = info && pictureSize(e, info.width, info.height)
   const set = useCallback((patch: Partial<Edit>, merge = false) => setHist((h) => change(h, patch, merge)), [])
 
   // The picture's details and the copy the editor works on (the server's
@@ -68,26 +82,20 @@ export default function Editor({ item, writable, onClose, onSaved }: { item: Ite
     }, (err) => live && setError(err))
     return () => { live = false }
   }, [item.id, item.path, item.etag])
-  useEffect(() => { if (phone && !TOOLS.find((t) => t.id === tool)?.phone) setTool('crop') }, [phone, tool])
+  useEffect(() => { if (phone && !TOOLS.find((t) => t.id === tool)?.phone) setTool('resize') }, [phone, tool])
 
   const close = async () => {
     if (changed(hist) && !(await ask('Your changes have not been saved.', 'Discard changes'))) return
     onClose()
   }
-  useEffect(() => {
-    const k = (ev: KeyboardEvent) => {
-      const typing = ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement
-      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && !typing) {
-        ev.preventDefault()
-        setHist((h) => (ev.shiftKey ? redo(h) : undo(h)))
-      } else if (ev.key === 'Escape' && !typing && !document.querySelector('dialog[open]')) void close()
-    }
-    addEventListener('keydown', k)
-    return () => removeEventListener('keydown', k)
+  useBackCloses(true, () => {
+    if (!changed(hist)) return onClose()
+    void close()
+    return false
   })
 
   const save = useAction(async (copy: boolean, name?: string) => {
-    if (!info) return
+    if (!info || info.animated || !plan || plan.error) return
     const it = await picturesApi.edit(item.id, item.etag, recipe(e, info.width, info.height), { copy, name })
     setSaving(null)
     if (copy) toast(`Saved as ${it.name}`)
@@ -99,8 +107,34 @@ export default function Editor({ item, writable, onClose, onSaved }: { item: Ite
   const canReplace = writable && own !== null && e.output.format === own
   const canSave = changed(hist) || e.output.format !== own
 
+  if (item.foreign && folder.data === null && !folder.error) return <Loading />
+  // Animated WebP, PNG and AVIF can reach Edit. Keep every tool closed,
+  // including Export, which would otherwise request a still-frame estimate.
+  if (info?.animated || (!canCopy && (!writable || own === null))) {
+    return (
+      <Dialog open title="Read only" onClose={onClose}>
+        {info?.animated ? <p>Animated pictures cannot be edited.</p>
+          : folder.error ? <ErrorText error={folder.error} /> : <p>You cannot save changes or copies in this folder.</p>}
+        <div className="actions"><Button onClick={onClose}>Back to photo</Button></div>
+      </Dialog>
+    )
+  }
+
   return (
-    <div className="ed" role="dialog" aria-modal="true" aria-label={`Edit ${item.name}`}>
+    <dialog ref={showEditor} className="ed" data-surface="dialog" aria-label={`Edit ${item.name}`}
+      onCancel={(ev) => {
+        if (ev.target !== ev.currentTarget) return
+        ev.preventDefault()
+        void close()
+      }}
+      onKeyDown={(ev) => {
+        if (!(ev.target instanceof Element) || ev.target.closest('dialog') !== ev.currentTarget) return
+        if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement) return
+        if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') {
+          ev.preventDefault()
+          setHist((h) => (ev.shiftKey ? redo(h) : undo(h)))
+        }
+      }}>
       <header className="ed-bar">
         <IconButton icon="x" label="Cancel" onClick={() => void close()} />
         <span className="ed-name">{item.name}</span>
@@ -108,39 +142,41 @@ export default function Editor({ item, writable, onClose, onSaved }: { item: Ite
         <IconButton icon="redo" label="Redo" disabled={!hist.future.length} onClick={() => setHist(redo)} />
         <button type="button" className={`icon-btn${comparing ? ' on' : ''}`} aria-label="Compare with the original" title="Compare with the original"
           onPointerDown={() => setComparing(true)} onPointerUp={() => setComparing(false)} onPointerLeave={() => setComparing(false)}
-          onKeyDown={(k) => k.key === ' ' && setComparing(true)} onKeyUp={() => setComparing(false)}>
+          onPointerCancel={() => setComparing(false)} onBlur={() => setComparing(false)}
+          onKeyDown={(k) => (k.key === ' ' || k.key === 'Enter') && setComparing(true)} onKeyUp={() => setComparing(false)}>
           <CompareIcon />
         </button>
         <span className="ed-spacer" />
-        <Button kind="primary" icon="save" busy={save.busy} disabled={!info || !canSave}
-          onClick={() => setSaving(canReplace ? 'ask' : 'copy')}>Save</Button>
+        {(canReplace || canCopy) && <Button kind="primary" icon="save" busy={save.busy} disabled={!info || info.animated || !!plan?.error || !canSave}
+          onClick={() => setSaving(canReplace ? 'ask' : 'copy')}>Save</Button>}
       </header>
-      {note && (
-        <div className="ed-note" role="status">
-          <span>Best on a computer</span>
-          <IconButton icon="x" label="Close" onClick={() => { remember(); setNote(false) }} />
+      {!canCopy && !canReplace && <div className="ed-note" role="status">Keep the original format to replace this picture. This folder does not allow copies.</div>}
+      <ErrorText error={error || save.error} />
+      {plan?.error && tool !== 'resize' && (
+        <div className="ed-note" role="alert">
+          <span>{plan.error}</span>
+          <Button kind="ghost" type="button" onClick={() => setTool('resize')}>Resize</Button>
         </div>
       )}
-      <ErrorText error={error || save.error} />
       <div className="ed-main">
-        {!src || !info ? <div className="ed-stage"><Loading /></div> : info.animated
-          ? <div className="ed-stage ed-none">Animated pictures cannot be edited</div>
-          : <Canvas src={src} edit={e} tool={tool} pen={pen} comparing={comparing} set={set} />}
-        <aside className="ed-panel" aria-label="Tools">
-          <nav className="ed-tabs" role="tablist">
+        {!src || !info || !plan ? <div className="ed-stage"><Loading /></div>
+          : <Canvas src={src} info={info} plan={plan} edit={e} tool={tool} pen={pen} comparing={comparing} set={set} />}
+        <aside className={`ed-panel ed-panel-${tool}`} aria-label="Tools">
+          <nav className="ed-tabs ed-picture-tabs" role="tablist">
             {TOOLS.filter((t) => !phone || t.phone).map((t) => (
               <button key={t.id} type="button" role="tab" aria-selected={tool === t.id} className={tool === t.id ? 'on' : ''} onClick={() => setTool(t.id)}>
                 <ToolIcon name={t.icon} /><span>{t.label}</span>
               </button>
             ))}
           </nav>
-          <div className="ed-tool">
-            {tool === 'crop' && <CropPanel edit={e} set={set} src={src} />}
+          <div className="ed-tool" key={tool}>
+            {tool === 'resize' && plan && <ResizePanel edit={e} set={set} plan={plan} />}
+            {tool === 'crop' && info && <CropPanel edit={e} set={set} info={info} onResize={() => setTool('resize')} />}
             {tool === 'adjust' && <AdjustPanel edit={e} set={set} />}
             {tool === 'filters' && <FiltersPanel edit={e} set={set} src={src} />}
             {tool === 'markup' && <MarkupPanel pen={pen} setPen={setPen} edit={e} set={set} />}
             {tool === 'watermark' && <WatermarkPanel edit={e} set={set} />}
-            {tool === 'export' && info && <ExportPanel item={item} info={info} edit={e} set={set} />}
+            {tool === 'export' && info && plan && <ExportPanel item={item} info={info} edit={e} set={set} plan={plan} />}
           </div>
         </aside>
       </div>
@@ -148,13 +184,13 @@ export default function Editor({ item, writable, onClose, onSaved }: { item: Ite
         <Dialog open title="Save" onClose={() => setSaving(null)}>
           <ErrorText error={save.error} />
           <div className="actions">
-            <Button kind="ghost" type="button" onClick={() => setSaving('copy')}>Save as copy</Button>
+            {canCopy && <Button kind="ghost" type="button" onClick={() => setSaving('copy')}>Save as copy</Button>}
             <Button kind="primary" type="button" busy={save.busy} onClick={() => void save.run(false)}>Replace</Button>
           </div>
         </Dialog>
       )}
       {saving === 'copy' && <SaveAs item={item} edit={e} busy={save.busy} error={save.error} onClose={() => setSaving(null)} onSave={(name) => void save.run(true, name)} />}
-    </div>
+    </dialog>
   )
 }
 
@@ -170,13 +206,6 @@ async function undoReplace(it: Item) {
   }
 }
 
-function seen(): boolean {
-  try { return localStorage.getItem(PHONE_NOTE) === '1' } catch { return false }
-}
-function remember() {
-  try { localStorage.setItem(PHONE_NOTE, '1') } catch { /* private mode: shown again next time */ }
-}
-
 // The tool icons come from the shared set (loaded with the app screens).
 function ToolIcon({ name }: { name: Parameters<typeof Icon>[0]['name'] }) {
   return <Icon name={name} size={20} />
@@ -187,15 +216,15 @@ function CompareIcon() {
 
 // Canvas is the preview: the picture drawn as the edit says, fitted to
 // the stage, with the tool's layer on top.
-function Canvas({ src, edit, tool, pen, comparing, set }: {
-  src: ImageBitmap; edit: Edit; tool: Tool; pen: Pen; comparing: boolean; set: (p: Partial<Edit>, merge?: boolean) => void
+function Canvas({ src, info, plan, edit, tool, pen, comparing, set }: {
+  src: ImageBitmap; info: PictureInfo; plan: PictureSize; edit: Edit; tool: Tool; pen: Pen; comparing: boolean; set: (p: Partial<Edit>, merge?: boolean) => void
 }) {
   const stage = useRef<HTMLDivElement>(null)
   const view = useRef<HTMLCanvasElement>(null)
   const geo = useMemo(() => document.createElement('canvas'), [])
   const colourist = useRef<Colourist | null | undefined>(undefined)
   const [box, setBox] = useState({ w: 0, h: 0 })
-  const [frame, setFrame] = useState<[number, number]>(() => frameSize(edit, src.width, src.height))
+  const frame = frameSize(edit, info.width, info.height)
 
   useEffect(() => {
     const el = stage.current!
@@ -211,36 +240,57 @@ function Canvas({ src, edit, tool, pen, comparing, set }: {
       if (colourist.current === undefined) {
         try { colourist.current = new Colourist(out) } catch { colourist.current = null }
       }
-      if (colourist.current) setFrame(render(src, edit, geo, colourist.current))
+      if (colourist.current) render(src, edit, geo, colourist.current)
       else {
         // No WebGL2: the same steps on the CPU, through a 2D canvas.
         drawGeometry(src, edit, geo)
         cpuColour(geo, effectiveAdjust(edit), out)
-        setFrame([geo.width, geo.height])
       }
       out.dataset.drawn = String(Date.now())
     })
     return () => cancelAnimationFrame(id)
-  }, [src, edit, geo])
+    // Size, crop and marks only change the layout over this canvas. Keep
+    // the same pixels while typing dimensions, including on the CPU path.
+  }, [src, edit.turns, edit.flipH, edit.flipV, edit.straighten, edit.adjust, edit.filter, geo]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const [fw, fh] = frame
-  // The part on screen: all of it while cropping, else the crop.
-  const r: Rect = tool === 'crop' || comparing ? { x: 0, y: 0, w: 1, h: 1 } : edit.crop
-  const pad = 24
-  const k = Math.min((box.w - pad * 2) / (r.w * fw), (box.h - pad * 2) / (r.h * fh)) || 0
-  const vw = r.w * fw * k
-  const vh = r.h * fh * k
+  // The window around the picture clips the selection before the padding
+  // is shown. Scaling this window also scales every mark in the picture.
+  // Never allocate a canvas the size of the file someone is exporting.
+  const full = tool === 'crop' || comparing
+  const r = full ? FULL : plan.selection
+  const [fw, fh] = comparing ? [info.width, info.height] : frame
+  const w = full ? fw : plan.width
+  const h = full ? fh : plan.height
+  const im = full ? { x: 0, y: 0, w, h } : plan.image
+  // Fit paints the chosen background before encoding. Otherwise JPEG
+  // flattens transparency onto white (imageops/src/encode.rs).
+  const backgroundColor = full ? undefined : plan.fill ?? (edit.output.format === 'jpeg' ? '#ffffff' : undefined)
+  const caption = tool === 'resize' && !comparing
+  const k = Math.max(0, Math.min((box.w - 48) / w, (box.h - (caption ? 80 : 48)) / h))
+  const layerW = im.w * k / r.w
+  const layerH = im.h * k / r.h
   return (
     <div ref={stage} className="ed-stage">
-      <div className="ed-view" style={{ width: vw, height: vh }}>
-        <div className="ed-layer" style={{ width: fw * k, height: fh * k, left: -r.x * fw * k, top: -r.y * fh * k }}>
-          <canvas ref={view} className="ed-canvas" style={{ visibility: comparing ? 'hidden' : 'visible' }} />
-          {!comparing && <MarkupLayer edit={edit} frame={frame} active={tool === 'markup'} pen={pen} set={set} />}
-          {tool === 'crop' && !comparing && <CropOverlay edit={edit} frame={frame} set={set} />}
+      <div className="ed-view" style={{ width: w * k, height: h * k, backgroundColor,
+        overflow: tool === 'crop' ? 'visible' : undefined }}>
+        <div className="ed-image" style={{ left: im.x * k, top: im.y * k, width: im.w * k, height: im.h * k }}>
+          <div className="ed-layer" style={{ width: layerW, height: layerH, left: -r.x * layerW, top: -r.y * layerH }}>
+            <canvas ref={view} className="ed-canvas" style={{ visibility: comparing ? 'hidden' : 'visible' }} />
+            {!comparing && <MarkupLayer edit={edit} frame={frame} active={tool === 'markup'} pen={pen} set={set} />}
+          </div>
+          {!full && edit.watermark && <Watermark mark={edit.watermark} w={plan.source.width} h={plan.source.height} scaledWidth={im.w * k} scaledHeight={im.h * k} />}
         </div>
+        {/* Crop uses the whole frame. Its handles extend past the image clip. */}
+        {tool === 'crop' && !comparing && <CropOverlay edit={edit} frame={frame} set={set} />}
         {comparing && <Original src={src} />}
-        {!comparing && tool !== 'crop' && edit.watermark && <Watermark mark={edit.watermark} w={vw} h={vh} />}
       </div>
+      {caption && (
+        <div className="ed-size-caption">
+          <span>Original {info.width} × {info.height} px</span>
+          <span aria-hidden>→</span>
+          <output aria-label="Result size">{plan.error ? '–' : `${plan.width} × ${plan.height} px`}</output>
+        </div>
+      )}
     </div>
   )
 }

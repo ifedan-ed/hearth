@@ -31,6 +31,25 @@ pub struct Info {
     pub camera: Option<meta::Summary>,
 }
 
+/// The edit guard uses the same checks as picture info, on the very
+/// bytes being rendered. GIF needs two frames, the other formats only
+/// need their headers. In particular a JPEG needs no extra parsing.
+pub fn animated(kind: Kind, data: &[u8], lim: &Limits) -> Result<bool> {
+    Ok(match kind {
+        Kind::Gif => {
+            let d = image::codecs::gif::GifDecoder::new(Cursor::new(data))?;
+            let (w, h) = d.dimensions();
+            decode::check(w as u64, h as u64, lim)?;
+            let mut frames = d.into_frames();
+            frames.next().transpose()?.is_some() && frames.next().transpose()?.is_some()
+        }
+        Kind::WebP => image::codecs::webp::WebPDecoder::new(Cursor::new(data))?.has_animation(),
+        Kind::Png => image::codecs::png::PngDecoder::new(Cursor::new(data))?.is_apng()?,
+        Kind::Heif | Kind::Avif => libheif_rs::HeifContext::read_from_bytes(data)?.has_sequence(),
+        _ => false,
+    })
+}
+
 /// read describes a picture.
 pub fn read(data: &[u8], lim: &Limits) -> Result<Info> {
     let kind = decode::sniff(data)?;
@@ -86,14 +105,7 @@ pub fn read(data: &[u8], lim: &Limits) -> Result<Info> {
                 icc: dec.icc_profile().ok().flatten(),
                 xmp: dec.xmp_metadata().ok().flatten(),
             };
-            info.animated = match kind {
-                Kind::Gif => image::codecs::gif::GifDecoder::new(Cursor::new(data))
-                    .map(|d| d.into_frames().take(2).filter(|f| f.is_ok()).count() > 1)
-                    .unwrap_or(false),
-                Kind::WebP => image::codecs::webp::WebPDecoder::new(Cursor::new(data)).map(|d| d.has_animation()).unwrap_or(false),
-                Kind::Png => image::codecs::png::PngDecoder::new(Cursor::new(data)).and_then(|d| d.is_apng()).unwrap_or(false),
-                _ => false,
-            };
+            info.animated = animated(kind, data, lim).unwrap_or(false);
         }
     }
     if kind != Kind::Svg {

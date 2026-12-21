@@ -352,6 +352,16 @@ SELECT * FROM space_libraries WHERE space_id = ANY(sqlc.arg(spaces)::bigint[]) O
 -- name: ListLibraries :many
 SELECT * FROM space_libraries WHERE space_id = $1 ORDER BY id;
 
+-- Serialize changes of approval mode. Two concurrent "turn on" saves
+-- must not run a second baseline over fresh drafts.
+-- name: LockLibraryApproval :one
+SELECT content_approval FROM space_libraries WHERE id = $1 AND space_id = $2 FOR NO KEY UPDATE;
+
+-- File writes keep this mode until their metadata and requests commit.
+-- name: LibraryForChange :one
+SELECT l.*, s.title AS space_title FROM space_libraries l
+JOIN spaces s ON s.id = l.space_id WHERE l.storage_key = $1 FOR SHARE OF l;
+
 -- name: UpdateLibrary :exec
 UPDATE space_libraries SET title = $3, description = $4, require_checkout = $5, content_approval = $6,
        show_in_files = $7, retention_days = $8, hold = $9
@@ -380,6 +390,48 @@ ORDER BY lower(s.title), l.id;
 SELECT DISTINCT e.storage_key FROM fs_entries e
 WHERE (e.storage_key LIKE 'lib:%' OR e.storage_key LIKE 'tf:%') AND e.path = ''
   AND NOT EXISTS (SELECT 1 FROM space_libraries l WHERE l.storage_key = e.storage_key);
+
+-- On the transition to approval, freeze files already visible to readers
+-- in the same transaction. An unreviewed upload may later replace them.
+-- name: PinLibraryFiles :exec
+WITH existing AS (
+    INSERT INTO space_doc_meta (file_id, library_id, approved_at)
+    SELECT e.id, sqlc.arg(library_id), now() FROM fs_entries e
+    WHERE e.storage_key = sqlc.arg(storage_key) AND NOT e.is_dir
+    ORDER BY e.id
+    ON CONFLICT (file_id) DO UPDATE SET library_id = EXCLUDED.library_id, approved_at = now(),
+        approval = NULL, approval_comment = ''
+    RETURNING file_id
+)
+INSERT INTO space_approved_files (file_id, etag, content_hash)
+SELECT e.id, e.etag, e.content_hash
+FROM existing x JOIN fs_entries e ON e.id = x.file_id
+WHERE e.storage_key = sqlc.arg(storage_key) AND NOT e.is_dir
+ON CONFLICT (file_id) DO UPDATE SET etag = EXCLUDED.etag, content_hash = EXCLUDED.content_hash;
+
+-- Turning off ends requests for the previous approval cycle. Explicit
+-- sign-off requests remain independent of this library setting.
+-- name: CancelLibraryContentApprovals :exec
+UPDATE space_approvals SET status = 'cancelled', decided_at = now()
+WHERE target = 'file' AND purpose = 'content' AND status = 'pending' AND container_id = $1;
+
+-- One query for a whole folder, a search or a single read. Only consult
+-- history for files whose live content differs from the approved one.
+-- name: ApprovedSpaceFiles :many
+SELECT e.id, e.etag, m.library_id, coalesce(v.version_id, 0)::bigint AS version_id,
+       coalesce(v.size, e.size)::bigint AS size, coalesce(v.mtime, e.mtime)::timestamptz AS mtime
+FROM space_approved_files a JOIN fs_entries e ON e.id = a.file_id
+JOIN space_doc_meta m ON m.file_id = e.id
+JOIN space_libraries l ON l.id = m.library_id AND l.storage_key = e.storage_key
+LEFT JOIN LATERAL (
+    SELECT h.version_id, h.size, h.mtime FROM file_versions h
+    WHERE a.etag <> e.etag AND a.content_hash IS DISTINCT FROM e.content_hash
+      AND h.file_id = a.file_id AND h.content_hash = a.content_hash
+    ORDER BY h.version_id DESC LIMIT 1
+) v ON true
+WHERE a.file_id = ANY(sqlc.arg(ids)::bigint[])
+  AND (m.approval = 'approved' OR m.approved_at IS NOT NULL)
+  AND (a.etag = e.etag OR a.content_hash = e.content_hash OR v.version_id IS NOT NULL);
 
 -- name: DocMeta :many
 SELECT m.*, COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS checked_out_name
@@ -419,7 +471,7 @@ WHERE e.storage_key = sqlc.arg(storage_key)::text
   AND (e.path = sqlc.arg(path)::text OR starts_with(e.path, sqlc.arg(path)::text || '/'));
 
 -- name: SearchLibraryFiles :many
-SELECT e.id, e.storage_key, e.path, e.name, e.is_dir, e.mtime FROM fs_entries e
+SELECT e.id, e.storage_key, e.path, e.name, e.is_dir, e.mtime, e.etag FROM fs_entries e
 WHERE e.storage_key = ANY(sqlc.arg(keys)::text[]) AND lower(e.name) LIKE '%' || sqlc.arg(q)::text || '%' AND e.path <> ''
 ORDER BY e.mtime DESC LIMIT 30;
 
@@ -484,9 +536,41 @@ WHERE library_id = $1;
 
 -- -------------------------------------------------------------- approvals --
 
+-- A sign-off names at most twenty people. Check active accounts together
+-- against the item's effective scope, including implicit grants. A row
+-- with a scope of its own never falls back to the list or space.
+-- name: ItemSignOffLevels :many
+WITH people AS (
+    SELECT id, kind FROM users WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND disabled_at IS NULL
+), principals AS (
+    SELECT id, 'user'::text AS kind, id AS principal FROM people
+    UNION ALL
+    SELECT id, 'everyone', 0 FROM people WHERE kind <> 'guest'
+    UNION ALL
+    SELECT p.id, 'group', m.group_id FROM people p JOIN group_members m ON m.user_id = p.id
+    UNION ALL
+    SELECT p.id, 'team', m.team_id FROM people p JOIN team_members m ON m.user_id = p.id
+    UNION ALL
+    SELECT p.id, 'team_admins', m.team_id FROM people p JOIN team_members m ON m.user_id = p.id
+    WHERE m.role IN ('owner', 'admin')
+)
+SELECT p.id AS user_id, max(g.level)::smallint AS level
+FROM principals p JOIN acl_grants g ON g.kind = p.kind AND g.principal_id = p.principal
+JOIN acl_scopes sc ON sc.id = g.scope_id
+WHERE g.scope_id = sqlc.arg(scope_id)::bigint AND sc.space_id = sqlc.arg(space_id)::bigint
+GROUP BY p.id;
+
 -- name: CreateApproval :one
-INSERT INTO space_approvals (space_id, target, purpose, target_id, container_id, title, message, requested_by, approvers, mode, due_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *;
+INSERT INTO space_approvals (space_id, target, purpose, target_id, container_id, title, message, requested_by, approvers, mode, due_at, file_etag, draft_version)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+    (SELECT r.version FROM tbl_rows r WHERE $2::text = 'item' AND r.id = $4 AND r.table_id = $5
+       AND r.approval IS NOT NULL AND r.approval <> 'approved')) RETURNING *;
+
+-- A sign-off can finish before the content review. Only publication of
+-- the same version makes those earlier conversations part of public history.
+-- name: PublishItemApprovals :exec
+UPDATE space_approvals SET draft_version = NULL
+WHERE target = 'item' AND target_id = $1 AND container_id = $2 AND draft_version = $3;
 
 -- name: GetApproval :one
 SELECT * FROM space_approvals WHERE id = $1;
@@ -494,6 +578,24 @@ SELECT * FROM space_approvals WHERE id = $1;
 -- name: PendingApprovalFor :one
 SELECT * FROM space_approvals WHERE target = $1 AND target_id = $2 AND purpose = $3 AND status = 'pending'
 ORDER BY id DESC LIMIT 1;
+
+-- Always lock the document, item or page before the request. The
+-- observers that replace pending requests write in this order too.
+-- name: LockApprovalFile :one
+SELECT e.etag FROM fs_entries e JOIN space_libraries l ON l.storage_key = e.storage_key
+WHERE e.id = sqlc.arg(file_id) AND l.id = sqlc.arg(library_id) AND NOT e.is_dir
+FOR UPDATE OF e;
+
+-- name: LockApprovalPage :one
+SELECT id FROM space_pages WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL FOR UPDATE;
+
+-- name: LockApprovalStatus :one
+SELECT status FROM space_approvals WHERE id = $1 FOR UPDATE;
+
+-- name: LockFileContentApproval :one
+SELECT * FROM space_approvals
+WHERE target = 'file' AND target_id = $1 AND container_id = $2 AND purpose = 'content' AND status = 'pending'
+ORDER BY id DESC LIMIT 1 FOR UPDATE;
 
 -- name: SetApprovalStatus :exec
 UPDATE space_approvals SET status = $2, decided_at = CASE WHEN $2 = 'pending' THEN NULL ELSE now() END WHERE id = $1;
@@ -506,20 +608,73 @@ ON CONFLICT (approval_id, user_id) DO UPDATE SET decision = EXCLUDED.decision, c
 SELECT r.user_id, r.decision, r.comment, r.at, COALESCE(NULLIF(u.display_name, ''), u.username)::text AS name
 FROM space_approval_responses r JOIN users u ON u.id = r.user_id WHERE r.approval_id = $1 ORDER BY r.at;
 
+-- name: ApprovalResponsesFor :many
+SELECT r.approval_id, r.decision, r.comment, r.at, COALESCE(NULLIF(u.display_name, ''), u.username)::text AS name
+FROM space_approval_responses r JOIN users u ON u.id = r.user_id
+WHERE r.approval_id = ANY(sqlc.arg(ids)::bigint[])
+ORDER BY r.approval_id, r.at, r.user_id;
+
 -- Approvals a person is asked for or asked for themselves, newest first.
+-- Resolve only the IDs this user may see. The OFFSET 0 on each
+-- correlated lookup keeps Postgres from flattening the view and joining
+-- every file and item to the whole approval history on each badge read.
 -- name: MyApprovals :many
+WITH wanted AS (
+    SELECT id FROM space_approvals
+    WHERE status='pending' AND approvers @> ARRAY[sqlc.arg(user_id)::bigint]
+    UNION
+    SELECT id FROM space_approvals
+    WHERE status <> 'pending' AND created_at > now() - interval '30 days'
+      AND approvers @> ARRAY[sqlc.arg(user_id)::bigint]
+    UNION
+    SELECT id FROM space_approvals
+    WHERE requested_by IS NOT NULL AND requested_by = sqlc.arg(user_id)::bigint AND status = 'pending'
+    UNION
+    SELECT id FROM space_approvals
+    WHERE requested_by IS NOT NULL AND requested_by = sqlc.arg(user_id)::bigint AND status <> 'pending'
+      AND created_at > now() - interval '30 days'
+)
 SELECT a.*, s.title AS space_title, s.slug AS space_slug,
+       coalesce(v.file_current AND (a.purpose = 'signoff' OR v.scope_id = ANY(sqlc.arg(full_scopes)::bigint[])),false)::boolean AS can_decide,
+       v.file_path::text AS file_path, v.file_name::text AS file_name,
        COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS requester,
        EXISTS (SELECT 1 FROM space_approval_responses r WHERE r.approval_id = a.id AND r.user_id = sqlc.arg(user_id)::bigint)::boolean AS answered
-FROM space_approvals a JOIN spaces s ON s.id = a.space_id LEFT JOIN users u ON u.id = a.requested_by
-WHERE (sqlc.arg(user_id)::bigint = ANY(a.approvers) OR a.requested_by = sqlc.arg(user_id)::bigint)
-  AND (a.status = 'pending' OR a.created_at > now() - interval '30 days')
+FROM wanted w JOIN space_approvals a ON a.id = w.id JOIN spaces s ON s.id = a.space_id LEFT JOIN users u ON u.id = a.requested_by
+JOIN LATERAL (
+    SELECT t.scope_id, t.row_author, t.own_only, t.file_current, t.published, t.file_path, t.file_name
+    FROM space_approval_targets t WHERE t.approval_id = a.id OFFSET 0
+) v ON true
+WHERE (a.status <> 'pending' OR a.purpose <> 'signoff' OR v.file_current) AND CASE
+    WHEN v.scope_id = ANY(sqlc.arg(full_scopes)::bigint[]) THEN true
+    WHEN a.purpose <> 'signoff' AND a.requested_by IS DISTINCT FROM sqlc.arg(user_id)::bigint THEN false
+    WHEN v.own_only AND v.row_author IS DISTINCT FROM sqlc.arg(user_id)::bigint THEN false
+    WHEN v.scope_id = ANY(sqlc.arg(edit_scopes)::bigint[]) THEN true
+    ELSE v.scope_id = ANY(sqlc.arg(read_scopes)::bigint[]) AND (v.published OR v.row_author = sqlc.arg(user_id)::bigint)
+END
 ORDER BY (a.status = 'pending') DESC, a.id DESC LIMIT 200;
 
 -- name: CountMyPendingApprovals :one
 SELECT count(*) FROM space_approvals a
-WHERE a.status = 'pending' AND sqlc.arg(user_id)::bigint = ANY(a.approvers)
+JOIN LATERAL (
+    SELECT t.scope_id, t.row_author, t.own_only, t.file_current, t.published
+    FROM space_approval_targets t WHERE t.approval_id = a.id OFFSET 0
+) v ON true
+WHERE a.status = 'pending' AND v.file_current AND a.approvers @> ARRAY[sqlc.arg(user_id)::bigint]
+  AND CASE
+    WHEN v.scope_id = ANY(sqlc.arg(full_scopes)::bigint[]) THEN true
+    WHEN a.purpose <> 'signoff' THEN false
+    WHEN v.own_only AND v.row_author IS DISTINCT FROM sqlc.arg(user_id)::bigint THEN false
+    WHEN v.scope_id = ANY(sqlc.arg(edit_scopes)::bigint[]) THEN true
+    ELSE v.scope_id = ANY(sqlc.arg(read_scopes)::bigint[]) AND (v.published OR v.row_author = sqlc.arg(user_id)::bigint)
+END
   AND NOT EXISTS (SELECT 1 FROM space_approval_responses r WHERE r.approval_id = a.id AND r.user_id = sqlc.arg(user_id)::bigint);
+
+-- A new version supersedes old requests. A sign-off already requested
+-- for this very revision may precede the file-change notification.
+-- name: CancelObsoleteFileApprovals :exec
+UPDATE space_approvals SET status = 'cancelled', decided_at = now()
+WHERE target = 'file' AND target_id = sqlc.arg(file_id)::bigint AND status = 'pending'
+    AND (purpose = 'content' OR (purpose = 'signoff' AND file_etag IS DISTINCT FROM sqlc.arg(etag)::text));
 
 -- name: CancelApprovalsFor :exec
 UPDATE space_approvals SET status = 'cancelled', decided_at = now()

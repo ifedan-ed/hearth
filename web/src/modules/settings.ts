@@ -12,6 +12,7 @@ export const settings: HearthModule = {
   settings: [
     { id: 'profile', title: 'Profile', icon: 'user', order: 10, component: lazyNamed(sections, 'Profile') },
     { id: 'password', title: 'Password', icon: 'lock', order: 20, component: lazyNamed(sections, 'Password') },
+    { id: 'meetings', title: 'Meetings', icon: 'video', order: 26.5, component: lazyNamed(sections, 'Meetings'), visible: (u) => u.kind !== 'guest' },
     // Guests sign in with a mailed code only: no second steps, passkeys
     // or app passwords to set up.
     { id: 'security', title: 'Two-factor and passkeys', icon: 'shield', order: 30, component: lazyNamed(sections, 'Security'), visible: (u) => u.kind !== 'guest' },

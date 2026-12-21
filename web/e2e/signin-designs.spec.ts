@@ -281,6 +281,11 @@ for (const design of designs) {
         return { scrollY, height: document.documentElement.scrollHeight, inner: innerHeight, low, chain }
       })
       expect(fit.scrollY, JSON.stringify(fit)).toBe(0)
+      if (design === 'photo') {
+        // A browser can leave scrollY at zero while the footer overflows.
+        expect(fit.height, JSON.stringify(fit)).toBeLessThanOrEqual(fit.inner)
+        await expect(page.locator('.sx-photo-credit a')).toBeInViewport({ ratio: 1 })
+      }
       await shot(page, info, `signin-${design}-keyboard-open`)
     })
 

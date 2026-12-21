@@ -1,5 +1,4 @@
 # Hearth's Helm chart
-
 Hearth on Kubernetes as two Deployments of the one image, as the Compose
 install runs it:
 
@@ -67,6 +66,56 @@ extra pods included: (web maxReplicas + 1 + jobs replicas + 1) x
 (DATABASE_MAX_CONNS + 5) + 5. Six web pods, one jobs pod and the default
 10 need 140, so max_connections 150. No pgbouncer in transaction mode in
 front of Hearth (session advisory locks and LISTEN).
+
+### Meeting accounts
+
+The chart enables no meeting provider by default. Choose only the
+providers you need from [the full example](examples/full.yaml). For
+Google Meet, register the
+[exact redirect and permissions](../../../docs/manual/admin/meetings.md#registering-an-application)
+using your HTTPS `publicURL`. Create the Kubernetes Secret before the
+upgrade. Add the public client ID and a reference to the client secret
+in the existing values.
+
+```yaml
+config:
+  CONFERENCE_GOOGLE_CLIENT_ID: example-google-client
+secrets:
+  files:
+    CONFERENCE_GOOGLE_CLIENT_SECRET_FILE:
+      secret: hearth-meetings
+      key: conference-google-client-secret
+```
+
+Keep the settings shared across web, jobs and the migration Job.
+Leave `roles` off each file and use a distinct key for each. Restart
+both Deployments after rotating Secret contents. Allow outbound HTTPS
+to the relevant providers. Add any nonstandard port to
+`networkPolicy.egressPorts`. BigBlueButton uses a separate server
+secret with no user consent or callback. To offer scheduling in
+Calendar and Appointments, set `TALK` to `"true"`, choose a
+`TALK_SEALED_COPY_DEFAULT` and keep the jobs Deployment running.
+See [the scheduling checks](../../../docs/manual/admin/meetings.md#checking-and-removing-access).
+
+With `ingress.enabled` and `ingress.className: nginx`, the chart adds a
+second Ingress for the exact callbacks of configured account providers.
+It relies on [ingress-nginx merging paths on the same host](https://kubernetes.github.io/ingress-nginx/how-it-works/).
+The main Ingress owns TLS. The callback Ingress keeps the same service
+and access restrictions and turns off
+[access and rewrite logs](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/#enable-access-log)
+on those paths only. Check the effective configuration, especially if
+you use rewrites. With another controller or an external proxy, apply
+equivalent rules there.
+
+The chart cannot control
+[controller error logs](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/configmap/#error-log-path),
+tracing or load balancer logs. Before accepting sign-ins,
+[check every hop](../../../docs/manual/admin/install.md#keeping-sign-in-addresses-private)
+for request URLs, headers and error messages. Use a status-only access
+format and filter errors before storage. On a dedicated ingress-nginx
+controller, `error-log-path: /dev/null` discards raw nginx errors for
+that controller. Maintain protection even when a client is removed
+and the extra callback path disappears.
 
 ### Resources
 
@@ -187,6 +236,10 @@ All outside the chart, referenced by address. The default egress ports
 | LiteLLM | `LITELLM_URL` | `LITELLM_KEY_FILE` | 4000 or 443 | Every model call (embeddings, the Copilot, Office's assistant) |
 | Hearth Mail | `MAIL_LINK_THRESHOLD_MB`, `MAIL_PROVISION_URL`; its admin console through Hearth: `MAIL_CONSOLE_URL`, `MAIL_CONSOLE_ACCOUNT` (web.config); the mail channel: `mailChannel` | `MAIL_PROVISION_TOKEN_FILE`, `MAIL_CONSOLE_SIGNING_KEY_FILE`, `MAIL_SERVICE_KEY_FILE` (roles: [web]) | 443 (JMAP, management API), 993 (IMAP), 465/587 | People's mailboxes, and new members' mailboxes through its management API key. Its own chart is one replica |
 | Google, Microsoft mail | `MAIL_GOOGLE_CLIENT_ID`, `MAIL_MICROSOFT_CLIENT_ID` | `MAIL_GOOGLE_CLIENT_SECRET_FILE`, `MAIL_MICROSOFT_CLIENT_SECRET_FILE` | 443, 993 | Their OAuth apps |
+| Google Meet | `CONFERENCE_GOOGLE_CLIENT_ID` | `CONFERENCE_GOOGLE_CLIENT_SECRET_FILE` | 443 | Separate web client for meetings |
+| Zoom | `CONFERENCE_ZOOM_CLIENT_ID` | `CONFERENCE_ZOOM_CLIENT_SECRET_FILE` | 443 | User-managed OAuth app |
+| Microsoft Teams | `CONFERENCE_MICROSOFT_CLIENT_ID` | `CONFERENCE_MICROSOFT_CLIENT_SECRET_FILE` | 443 | Work or school accounts with delegated Graph permissions |
+| BigBlueButton | `BIGBLUEBUTTON_URL` | `BIGBLUEBUTTON_SECRET_FILE`, optional `BIGBLUEBUTTON_CA_FILE` | 443 | HTTPS origin with its own host. Omit the CA file for public trust |
 | SMTP (Hearth's own mail) | `MAIL_SMTP_HOST`, `MAIL_SMTP_PORT`, `MAIL_SMTP_TLS`, `MAIL_SMTP_USERNAME`, `MAIL_FROM`, `MAIL_FROM_NAME` | `MAIL_SMTP_PASSWORD_FILE` | 465, 587 | Invitations, shares, reminders |
 | Office engine | the engine's addresses are admin settings (`hearth office set`) | `OFFICE_ENGINE_KEY`, `OFFICE_JWT_SECRET` (env) | 80 or 443 | One replica, sticky (editing sessions in memory, its own database inside). It fetches documents from web over WOPI: allow it in `networkPolicy.extraIngressFrom`. See Known limitations |
 | ClamAV | `CLAMAV_ADDRESS`, `CLAMAV_TIMEOUT_SECONDS`, `CLAMAV_RETRY_SECONDS` | | 3310 | Signatures on a volume; about 1 GB, up to 5 GB scanning large photos |
@@ -194,6 +247,7 @@ All outside the chart, referenced by address. The default egress ports
 | LibreTranslate | `LIBRETRANSLATE_URL` | | 5000 | Stateless |
 | Profile signer (cmd/hearth-signer) | `SIGNER_URL` (web.config) | `SIGNER_SECRET_FILE` (roles: [web]) | 8090 | Holds the signing certificate; web alone talks to it |
 | Vaultwarden | `VAULTWARDEN_URL`, `VAULTWARDEN_EMAIL_DOMAIN`, `VAULTWARDEN_PUBLIC_URL` | `VAULTWARDEN_ADMIN_TOKEN_FILE` | 80 | SQLite, one replica with its volume |
+| plugNmeet | `TALK`, `PLUGNMEET_URL` | `PLUGNMEET_API_KEY_FILE`, `PLUGNMEET_API_SECRET_FILE`, optional `PLUGNMEET_CA_FILE` | 443 | Use a separate HTTPS origin for scheduled meetings. Omit the CA file for public trust. The web and jobs pods both need the connection |
 | LiveKit | `TALK`, `TALK_SEALED_COPY_DEFAULT`, `CALLS_LIVEKIT_URL`, `CALLS_LIVEKIT_API_URL`, `CALLS_LIVEKIT_KEY` | `CALLS_LIVEKIT_SECRET` (env) | 443 | Outside the chart and best outside the cluster: media over UDP and TURN needs host networking or a load balancer per node. Hearth reaches its API over https |
 | Immich | each person's own server, set in Hearth | | 2283 or 443 | |
 | PubMed, PMC, Crossref, OpenAlex | `NCBI_EMAIL`, `CROSSREF_MAILTO` | `NCBI_API_KEY_FILE`, `OPENALEX_API_KEY_FILE` | 443 | References and the Copilot |
@@ -251,9 +305,10 @@ assume one machine, and the restore guard's volume):
 ## Checks
 
 On every run of the GitHub tests (job chart, scripts/ci/chart-check.sh):
-helm lint, and helm template of four renders (the defaults,
+helm lint, and helm template of nine renders (the defaults,
 examples/full.yaml, full.yaml with a SHUTDOWN_SECONDS of each role's own,
-and the chart making its own Secret) through kubeconform (strict,
+the chart making its own Secret, each meeting client separately,
+BigBlueButton alone and full.yaml with an external ingress) through kubeconform (strict,
 Kubernetes 1.37.3's schemas and the ServiceMonitor's CRD schema), then
 scripts/ci/chart-check.py: both roles, the HPA on web only, a
 PodDisruptionBudget per role, every `*_FILE` setting internal/config
@@ -263,7 +318,8 @@ each container and the migration Job, the probes, each role's grace
 against its own SHUTDOWN_SECONDS and internal/stopping (whose figures the
 `stopping` values must equal), the settings as release resources and the
 Job reading only what exists before it, every folder a setting points
-into mounted; then values the chart must refuse. A new `*_FILE` in
+into mounted, provider file references and the exact callback Ingress
+rules, then values the chart must refuse. A new `*_FILE` in
 internal/config fails it until the chart and examples/full.yaml carry it.
 
 scripts/test-kubernetes.sh installs the chart on any cluster

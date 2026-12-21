@@ -23,11 +23,59 @@ test.afterAll(async () => {
   await chrome?.close()
 })
 
-// lkRoom is the LiveKit room a page's call is in now.
-const lkRoom = (page: Page) => page.evaluate(() => (globalThis as { hearthCall?: { name: string; state: string } }).hearthCall?.name ?? '')
+// A move exposes the new LiveKit room before it has a name, then before
+// the call has finished reconnecting. Only report a room once both agree.
+const lkRoom = (page: Page) => page.evaluate(() => {
+  const room = (globalThis as { hearthCall?: { name: string; state: string } }).hearthCall
+  if (room?.state !== 'connected') return room?.state ?? ''
+  return document.querySelector('.call-status')?.textContent === 'Reconnecting' ? 'reconnecting' : room.name
+})
 
 // boardOf is what a page's board holds (board.ts's handle).
 const boardOf = (page: Page) => page.evaluate(() => (globalThis as { hearthBoard?: () => string[] }).hearthBoard?.() ?? [])
+
+// Keep the host's real broadcast on screen. Simulate the two LiveKit
+// notices that can accompany it without disturbing the live connection.
+// The sound button must still work in both board views.
+async function checkBoardNotices(page: Page) {
+  const { RoomEvent, ConnectionQuality } = await import('livekit-client')
+  const call = page.locator('.call-full')
+  const sound = call.getByRole('button', { name: 'Turn on sound' })
+  const view = call.locator('.call-board-bar').getByRole('button', { name: /^(Full view|Beside the videos)$/ })
+  const quality = RoomEvent.ConnectionQualityChanged
+  await page.evaluate(({ audio, quality, poor }) => {
+    const room = Reflect.get(window, 'hearthCall')
+    const original = Object.getOwnPropertyDescriptor(room, 'canPlaybackAudio')
+    Object.defineProperty(room, 'canPlaybackAudio', { value: false, configurable: true })
+    try { room.emit(audio, false) } finally {
+      if (original) Object.defineProperty(room, 'canPlaybackAudio', original)
+      else Reflect.deleteProperty(room, 'canPlaybackAudio')
+    }
+    room.emit(quality, poor, room.localParticipant)
+  }, { audio: RoomEvent.AudioPlaybackStatusChanged, quality, poor: ConnectionQuality.Poor })
+  await expect(call.getByText('Your connection is weak')).toBeVisible()
+  await expect(call.getByRole('log', { name: 'Messages to every room' })).toContainText('Five minutes left')
+  for (let i = 0; i < 2; i++) {
+    await expect(sound).toBeInViewport({ ratio: 1 })
+    const rows = await call.evaluate((root) => ['top', 'status', 'sound', 'said', 'board', 'controls'].map((name) => {
+      const { top, bottom } = root.querySelector(`:scope > .call-${name}`)!.getBoundingClientRect()
+      return { name, top, bottom }
+    }))
+    for (const [n, row] of rows.entries()) {
+      expect(row.bottom, row.name).toBeGreaterThan(row.top)
+      if (n) expect(row.top, `${rows[n - 1].name} above ${row.name}`).toBeGreaterThanOrEqual(rows[n - 1].bottom)
+    }
+    const before = await view.getAttribute('aria-label')
+    await view.click()
+    await expect(view).toHaveAccessibleName(before === 'Full view' ? 'Beside the videos' : 'Full view')
+  }
+  await sound.click()
+  await expect(sound).toBeHidden()
+  await page.evaluate((quality) => {
+    const room = Reflect.get(window, 'hearthCall')
+    room.emit(quality, room.localParticipant.connectionQuality, room.localParticipant)
+  }, quality)
+}
 
 // tilesOf is who a page's call shows, by identity.
 const tilesOf = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.call-tile:not([data-screen])')].map((t) => t.dataset.identity).sort())
@@ -153,6 +201,7 @@ test('breakout rooms: split, move, broadcast, visit, late joiner, timer, return;
   const undo = ben.locator('.call-board [data-testid="button-undo"]')
   for (let i = 0; i < 2 && (await boardOf(ben)).includes('rectangle') && await undo.isEnabled(); i++) await undo.click()
   for (const p of [ben, cleo]) await expect.poll(() => boardOf(p), { timeout: 20_000 }).toEqual(['freedraw'])
+  await checkBoardNotices(ben)
 
   // Bring everyone back: all in the main room again.
   await panel.getByRole('button', { name: 'Bring everyone back' }).click()
@@ -191,14 +240,17 @@ test('breakout rooms: split, move, broadcast, visit, late joiner, timer, return;
   await panel.getByLabel('At random').check()
   await panel.getByLabel('Timer (minutes)').fill('1')
   await panel.getByRole('button', { name: 'Open rooms' }).click()
-  const rooms = async () => Promise.all([ben, cleo, dan, eve].map(lkRoom))
-  await expect.poll(async () => (await rooms()).filter((r) => r !== main).length, { timeout: 30_000 }).toBe(4)
-  const split = await rooms()
-  expect(split.filter((r) => r === `${main}-r1`).length).toBe(2)
-  expect(split.filter((r) => r === `${main}-r2`).length).toBe(2)
-  await expect(call(ben).getByRole('status').filter({ hasText: /Room \d\s*[01]:\d\d/ })).toBeVisible()
+  // Check the host's actual draw, then each connection in that same order.
+  // Two people in each room alone wouldn't detect a pair of swapped seats.
+  const assigned = await Promise.all(names.slice(1).map((who) =>
+    panel.getByLabel(`Room for ${who} ${tag}`, { exact: true }).inputValue({ timeout: 30_000 })))
+  expect([...assigned].sort()).toEqual(['1', '1', '2', '2'])
+  const rooms = () => Promise.all(people.map(({ page }) => lkRoom(page)))
+  await expect.poll(rooms, { timeout: 30_000 }).toEqual([main, ...assigned.map((n) => `${main}-r${n}`)])
+  await Promise.all(assigned.map((n, i) =>
+    expect(call(people[i + 1].page).getByRole('status').filter({ hasText: new RegExp(`Room ${n}\\s*[01]:\\d\\d`) })).toBeVisible()))
   await shot(ben, info, 'bb6-timer')
-  await expect.poll(async () => (await rooms()).every((r) => r === main), { timeout: 100_000, intervals: [2_000] }).toBe(true)
+  await expect.poll(rooms, { timeout: 100_000, intervals: [2_000] }).toEqual(people.map(() => main))
 
   if (!isPhone(info)) await shot(ada, info, 'bb7-back')
   for (const p of people) await p.ctx.close()

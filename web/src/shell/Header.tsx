@@ -20,7 +20,7 @@ import { registry } from '../modules'
 import { Brand } from '../screens/Brand'
 import { Icon } from '../ui/icons'
 import { Avatar } from '../ui/ui'
-import { readRecent, recentApps, remember, writeRecent } from './launcher'
+import { readRecent, remember, writeRecent } from './launcher'
 import type { HearthModule } from './modules'
 import { startRecentFiles, wantRecentFiles } from './recentFiles'
 import { Search } from './Search'
@@ -129,7 +129,7 @@ export function Header({ boot, current, unread, setUnread, signOut, mailUnread, 
             onPointerEnter={wantRecentFiles} onPointerDown={wantRecentFiles} onFocus={wantRecentFiles} onClick={() => { wantRecentFiles(); toggle('apps') }}>
             <Icon name="grid" />
           </button>
-          {menu === 'apps' && menus && <menus.Launcher boot={boot} apps={apps} groups={groups} recent={recentApps(apps, recentIds, openId)} current={current} badges={badges} sheet={phone()} close={close}
+          {menu === 'apps' && menus && <menus.Launcher boot={boot} apps={apps} groups={groups} recentIds={recentIds} current={current} badges={badges} sheet={phone()} close={close}
             dismiss={() => { close(); appsButton.current?.focus() }} />}
         </div>
         <Link href="/" className="topbar-brand" aria-label={`${theming().name} home`}><Brand small /></Link>

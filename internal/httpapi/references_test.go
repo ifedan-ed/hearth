@@ -170,9 +170,26 @@ func TestReferencesImportExportAndSearch(t *testing.T) {
 	if imp["added"] != 2.0 || imp["duplicates"] != 0.0 || imp["format"] != "ris" {
 		t.Fatalf("import %v", imp)
 	}
+	if _, ok := imp["retry"]; ok {
+		t.Fatalf("file import returned pasted identifiers %v", imp)
+	}
+	recent, _ := imp["recent"].([]any)
+	ids, _ := imp["ids"].([]any)
+	if len(recent) != 2 || len(ids) != 2 {
+		t.Fatalf("added records %v", imp)
+	}
+	for i, title := range []string{"Rheumatic heart disease in Uganda: predictors of mortality", "Rheumatic fever and rheumatic heart disease"} {
+		r, _ := recent[i].(map[string]any)
+		if len(r) != 2 || r["id"] != ids[i] || r["title"] != title {
+			t.Errorf("added record %d: %v", i, r)
+		}
+	}
 	again := must(t, w.dan.do("POST", fmt.Sprintf("/api/v1/references/libraries/%d/import?name=sample.ris", w.mine), []byte(sampleRIS)), 200).body
 	if again["added"] != 0.0 || again["duplicates"] != 2.0 {
 		t.Fatalf("second import %v", again)
+	}
+	if _, ok := again["recent"]; ok {
+		t.Fatalf("second import listed new records: %v", again)
 	}
 	if r := w.dan.do("POST", fmt.Sprintf("/api/v1/references/libraries/%d/import?name=x.bin", w.mine), []byte{0, 1, 2, 3, 0xff}); r.status != 422 {
 		t.Fatalf("garbage: %d %s", r.status, r.raw)

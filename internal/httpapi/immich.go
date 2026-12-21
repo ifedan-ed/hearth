@@ -4,7 +4,7 @@ package httpapi
 // their own API key: the connection, the admins' default address, what
 // the Immich picker reads (months, a month's photos, albums, search, the
 // pictures and an original, streamed), the picker's Favourite and Delete
-// (to Immich's trash), and Files' "Send to Immich" and "Open in Immich".
+// (to Immich's trash), Send to Immich, and the lookup for older clients.
 //
 // Every call acts with the person's own key, so Immich decides what they
 // may see; an asset id from the browser is checked to be an Immich id
@@ -134,9 +134,39 @@ type immichSentOutput struct {
 	}
 }
 
-// immichMaxSend bounds what Send to Immich reads from Files (Immich's
-// own upload has no smaller limit; videos are large).
+// immichMaxSend bounds what Send to Immich reads from Files.
 const immichMaxSend = 20 << 30
+
+// immichSource rejects an oversized video before upload. A limited
+// reader alone would treat a truncated file as a successful upload.
+func immichSource(r io.Reader, size int64) (io.Reader, error) {
+	if size > immichMaxSend {
+		return nil, fault.New(413, "too_large", "Send to Immich accepts files up to 20 GiB")
+	}
+	if size < 0 {
+		return nil, fault.Invalid("unknown_size", "The file size could not be read")
+	}
+	return &immichBody{r: r, left: size}, nil
+}
+
+type immichBody struct {
+	r    io.Reader
+	left int64
+}
+
+// Require the entire file. If storage returns a different length,
+// interrupt the multipart body before it can have a closing boundary.
+func (b *immichBody) Read(p []byte) (int, error) {
+	if int64(len(p)) > b.left {
+		p = p[:b.left+1]
+	}
+	n, err := b.r.Read(p)
+	if int64(n) > b.left || (err == io.EOF && int64(n) != b.left) {
+		return 0, fault.New(409, "file_changed", "The file size changed. Open the file again and retry.")
+	}
+	b.left -= int64(n)
+	return n, err
+}
 
 func (s *Server) registerImmich() {
 	tags := []string{"Immich"}
@@ -291,7 +321,7 @@ func (s *Server) registerImmich() {
 			}
 			return nil, immichErr(c.SetFavourite(ctx, in.Asset, in.Body.Favourite))
 		})
-	trash := op("immich-trash", http.MethodPost, "/immich/trash", "Move photos to Immich's trash (restorable there)")
+	trash := op("immich-trash", http.MethodPost, "/immich/trash", "Move photos to Immich's trash")
 	trash.DefaultStatus = 204
 	register(s, trash, Member,
 		func(ctx context.Context, in *immichTrashInput) (*empty, error) {
@@ -320,19 +350,22 @@ func (s *Server) registerImmich() {
 				return nil, fault.New(403, "immich_permission", "The Immich API key may not upload (asset.upload)")
 			}
 			u := fuser(principal(ctx))
-			p, _, err := s.files.PathOfID(ctx, u, in.Body.File)
-			if err != nil {
-				return nil, err
-			}
-			r, n, err := s.files.Read(ctx, u, p, 0, -1)
+			// Bind the bytes to the chosen file even across a concurrent
+			// move. ReadEntry releases its hold before the upload starts.
+			r, d, err := s.files.ReadEntry(ctx, u, in.Body.File, "", 0, -1)
 			if err != nil {
 				return nil, err
 			}
 			defer r.Close()
+			n := d.Node
 			if !strings.HasPrefix(n.Mime, "image/") && !strings.HasPrefix(n.Mime, "video/") {
 				return nil, fault.Invalid("not_media", "Only pictures and videos go to Immich")
 			}
-			id, dup, err := c.Send(ctx, io.LimitReader(r, immichMaxSend), n.Name, n.Mime, n.MTime, n.MTime)
+			body, err := immichSource(r, n.Size)
+			if err != nil {
+				return nil, err
+			}
+			id, dup, err := c.Send(ctx, body, n.Name, n.Mime, n.MTime, n.MTime)
 			if err != nil {
 				return nil, immichErr(err)
 			}
@@ -347,17 +380,17 @@ func (s *Server) registerImmich() {
 				return nil, err
 			}
 			u := fuser(principal(ctx))
-			p, _, err := s.files.PathOfID(ctx, u, in.File)
-			if err != nil {
-				return nil, err
-			}
-			r, _, err := s.files.Read(ctx, u, p, 0, -1)
+			r, d, err := s.files.ReadEntry(ctx, u, in.File, "", 0, -1)
 			if err != nil {
 				return nil, err
 			}
 			defer r.Close()
+			body, err := immichSource(r, d.Node.Size)
+			if err != nil {
+				return nil, err
+			}
 			h := sha1.New()
-			if _, err := io.Copy(h, io.LimitReader(r, immichMaxSend)); err != nil {
+			if _, err := io.Copy(h, body); err != nil {
 				return nil, err
 			}
 			id, err := c.Find(ctx, h.Sum(nil))

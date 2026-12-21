@@ -5,51 +5,30 @@
 // page working in a sandboxed frame (PageFrame, below; its own origin, no
 // network), with its source a press away and a file encrypted end to end
 // as its text only; anything else is offered as a download.
+import { focusViewerClose } from './viewerFocus'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Icon } from '../../ui/icons'
 import { Button, IconButton, Loading } from '../../ui/ui'
 import { useBackCloses } from '../../lib/viewport'
 import { download, urls, type Item } from './fapi'
 import { kindOf, size, TEXT_MAX } from './paths'
+import { isPDF } from '../../modules/pdf'
+import { isPage, isPlainText, PLAIN_TEXT_MAX, viewable } from './viewerKinds'
 
 const PdfView = lazy(() => import('./PdfView'))
 const PlainTextFile = lazy(() => import('./plaintext/PlainText').then((m) => ({ default: m.PlainTextFile })))
-
-// Plain text files (isPlainText) are shown up to PLAIN_TEXT_MAX (larger
-// ones are offered as a download); PlainText.tsx edits them up to its
-// own, lower limit.
-const PLAIN_TEXT_MAX = 10 * 1024 * 1024
-
-// isPlainText: a file the viewer shows as text and lets people edit:
-// text and source code by type, and CSV, which it has always shown as
-// text. Web pages open working (Source shows their text), and a file
-// encrypted end to end is only shown.
-function isPlainText(it: Item): boolean {
-  const k = kindOf(it.mime, it.isDir)
-  return (k === 'text' || k === 'code' || it.mime === 'text/csv') && !/\.(html?|xhtml)$/i.test(it.name) && !it.crypt && it.size <= PLAIN_TEXT_MAX
-}
-
-/** isPage: an HTML file Files shows working (never one encrypted end to end). */
-function isPage(it: Item): boolean {
-  return !it.isDir && !it.crypt && /\.(html?|xhtml)$/i.test(it.name)
-}
-
-export function viewable(it: Item): boolean {
-  const k = kindOf(it.mime, it.isDir)
-  return k === 'image' || k === 'video' || k === 'audio' || k === 'pdf' || isPage(it) || isPlainText(it) || ((k === 'text' || k === 'code' || it.mime === 'text/csv') && it.size <= TEXT_MAX)
-}
 
 type ViewerProps = { item: Item; items: Item[]; onOpen: (it: Item) => void; onClose: () => void; onDetails: (it: Item) => void }
 
 // Viewer hands a plain text file to its own screen (two components, so
 // moving from a picture to a text file never changes one's hooks).
 export function Viewer(p: ViewerProps) {
-  if (isPlainText(p.item)) return <Suspense fallback={null}><PlainTextFile key={p.item.id} {...p} /></Suspense>
+  if (isPlainText(p.item)) return <Suspense fallback={null}><PlainTextFile key={p.item.id} {...p} maxBytes={PLAIN_TEXT_MAX} /></Suspense>
   return <MediaViewer {...p} />
 }
 
 function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
-  const kind = kindOf(item.mime)
+  const kind = isPDF(item.name, item.mime) ? 'pdf' : kindOf(item.mime)
   // Next and previous move through the viewable files around this one.
   const ring = items.filter((i) => !i.isDir && viewable(i))
   const at = ring.findIndex((i) => i.id === item.id)
@@ -83,12 +62,11 @@ function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
   return (
     <div className="viewer" role="dialog" aria-modal="true" aria-label={item.name}>
       <div className="viewer-bar">
-        <IconButton icon="x" label="Close" onClick={onClose} />
+        <IconButton icon="x" label="Close" ref={focusViewerClose} onClick={onClose} />
         <span className="vname">{item.name}</span>
         {kind === 'image' && <IconButton icon={zoom ? 'zoomOut' : 'zoomIn'} label={zoom ? 'Fit' : 'Actual size'} onClick={() => setZoom(!zoom)} />}
         {page && <IconButton icon={source ? 'eye' : 'code'} label={source ? 'Page' : 'Source'} onClick={() => setSource(!source)} />}
-        {/* The details sidebar sits under the viewer: close it to show them. */}
-        <IconButton icon="info" label="Details" onClick={() => { onClose(); onDetails(item) }} />
+        <IconButton icon="info" label="Details" onClick={() => onDetails(item)} />
         <IconButton icon="download" label="Download" onClick={() => download(urls.content(item.path, true))} />
       </div>
       <div className="viewer-stage">

@@ -81,24 +81,34 @@ type AppReport struct {
 }
 
 type ApptBooking struct {
-	ID          int64
-	PageID      *int64
-	OwnerID     int64
-	Title       string
-	StartsAt    time.Time
-	EndsAt      time.Time
-	Name        string
-	Email       string
-	Zone        string
-	Answers     []byte
-	Status      string
-	TokenHash   []byte
-	EventUid    string
-	CalendarID  *int64
-	EventUri    string
-	CreatedAt   time.Time
-	CancelledAt *time.Time
-	Meeting     *string
+	ID                        int64
+	PageID                    *int64
+	OwnerID                   int64
+	Title                     string
+	StartsAt                  time.Time
+	EndsAt                    time.Time
+	Name                      string
+	Email                     string
+	Zone                      string
+	Answers                   []byte
+	Status                    string
+	TokenHash                 []byte
+	EventUid                  string
+	CalendarID                *int64
+	EventUri                  string
+	CreatedAt                 time.Time
+	CancelledAt               *time.Time
+	Meeting                   *string
+	BookedLocation            *string
+	BookedLink                *string
+	PlugnmeetConnectionID     *string
+	PendingCalendarObjectID   *int64
+	PendingCalendarStart      *time.Time
+	PendingCalendarEnd        *time.Time
+	CalendarMoveRevision      int64
+	ConferenceProvider        *string
+	ConferenceConnectionID    *string
+	BigbluebuttonConnectionID *string
 }
 
 type ApptPage struct {
@@ -255,6 +265,21 @@ type BackupSetting struct {
 	UpdatedAt     time.Time
 }
 
+type BigbluebuttonCleanup struct {
+	RoomID           string
+	ConnectionID     string
+	ParticipantLimit int32
+	SessionID        string
+	CreateTime       int64
+	Issued           bool
+	Generation       int64
+	Retired          bool
+	Closing          bool
+	DueAt            *time.Time
+	VerifyAfter      time.Time
+	CompletedAt      *time.Time
+}
+
 type Comment struct {
 	ID         int64
 	Kind       string
@@ -285,6 +310,46 @@ type CommentReaction struct {
 	UserID    int64
 	Reaction  string
 	CreatedAt time.Time
+}
+
+type ConferenceConnection struct {
+	ID            string
+	UserID        int64
+	Provider      string
+	Registration  string
+	HostID        string
+	OrgID         string
+	Email         string
+	Generation    int64
+	Status        string
+	AccessSealed  []byte
+	RefreshSealed []byte
+	ExpiresAt     time.Time
+	UpdatedAt     time.Time
+}
+
+type ConferenceConnectionVersion struct {
+	UserID     int64
+	Provider   string
+	Generation int64
+}
+
+type ConferenceOccurrence struct {
+	MeetingID       int64
+	OwnerID         int64
+	Provider        string
+	ConnectionID    string
+	ExternalID      string
+	Revision        int64
+	AppliedRevision int64
+	RemoteID        string
+	GuestSealed     []byte
+	State           string
+	Generation      int64
+	Attempts        int32
+	Retired         bool
+	DueAt           *time.Time
+	CompletedAt     *time.Time
 }
 
 type CopilotAction struct {
@@ -1691,6 +1756,35 @@ type PimShare struct {
 	CreatedAt    time.Time
 }
 
+type PlugnmeetCleanup struct {
+	RoomID       string
+	ConnectionID string
+	IssuedSid    *string
+	Generation   int64
+	Retired      bool
+	Closing      bool
+	DueAt        *time.Time
+	VerifyAfter  *time.Time
+	CompletedAt  *time.Time
+}
+
+type PlugnmeetEnd struct {
+	ConnectionID string
+	EventID      string
+	RoomID       string
+	Sid          string
+	ReceivedAt   time.Time
+}
+
+type PlugnmeetRoom struct {
+	RoomID       string
+	ConnectionID string
+	OwnerID      int64
+	Policy       string
+	ExpiresAt    time.Time
+	Sid          string
+}
+
 type PublicLink struct {
 	ID           int64
 	Token        string
@@ -2232,21 +2326,23 @@ type SpaceAlert struct {
 }
 
 type SpaceApproval struct {
-	ID          int64
-	SpaceID     int64
-	Target      string
-	Purpose     string
-	TargetID    int64
-	ContainerID int64
-	Title       string
-	Message     string
-	RequestedBy *int64
-	Approvers   []int64
-	Mode        string
-	Status      string
-	DueAt       *time.Time
-	CreatedAt   time.Time
-	DecidedAt   *time.Time
+	ID           int64
+	SpaceID      int64
+	Target       string
+	Purpose      string
+	TargetID     int64
+	ContainerID  int64
+	Title        string
+	Message      string
+	RequestedBy  *int64
+	Approvers    []int64
+	Mode         string
+	Status       string
+	DueAt        *time.Time
+	CreatedAt    time.Time
+	DecidedAt    *time.Time
+	FileEtag     *string
+	DraftVersion *int32
 }
 
 type SpaceApprovalResponse struct {
@@ -2255,6 +2351,23 @@ type SpaceApprovalResponse struct {
 	Decision   string
 	Comment    string
 	At         time.Time
+}
+
+type SpaceApprovalTarget struct {
+	ApprovalID  int64
+	ScopeID     int64
+	RowAuthor   *int64
+	OwnOnly     bool
+	FileCurrent bool
+	Published   bool
+	FilePath    string
+	FileName    string
+}
+
+type SpaceApprovedFile struct {
+	FileID      int64
+	Etag        string
+	ContentHash []byte
 }
 
 type SpaceColumn struct {
@@ -2674,19 +2787,31 @@ type TalkMedium struct {
 }
 
 type TalkMeeting struct {
-	ID        int64
-	Token     string
-	RoomID    *int64
-	OwnerID   int64
-	Title     string
-	StartsAt  time.Time
-	EndsAt    *time.Time
-	UntilAt   *time.Time
-	ExpiresAt *time.Time
-	EndedAt   *time.Time
-	CreatedAt time.Time
-	OpenDoor  bool
-	Invitees  []int64
+	ID                        int64
+	Token                     string
+	RoomID                    *int64
+	OwnerID                   int64
+	Title                     string
+	StartsAt                  time.Time
+	EndsAt                    *time.Time
+	UntilAt                   *time.Time
+	ExpiresAt                 *time.Time
+	EndedAt                   *time.Time
+	CreatedAt                 time.Time
+	OpenDoor                  bool
+	Invitees                  []int64
+	PlugnmeetConnectionID     *string
+	PlugnmeetRoomID           *string
+	ConferenceProvider        *string
+	ConferenceConnectionID    *string
+	ConferenceRevision        *int64
+	BigbluebuttonConnectionID *string
+	BigbluebuttonRoomID       *string
+}
+
+type TalkMeetingEvent struct {
+	MeetingID int64
+	ObjectID  int64
 }
 
 type TalkMeetingPin struct {

@@ -135,9 +135,15 @@ if (typeof window !== 'undefined') {
     // Only the browser's own back and forward (a script may dispatch its
     // own popstate after a pushState, as a test does to move the router).
     if (!e.isTrusted) return
+    const at = (history.state?.overlay as number | undefined) ?? 0
+    // Step past a closed sidebar before a close can navigate. A dirty
+    // editor's Save must replace the editor's own address below that
+    // sidebar, or Back would take the person straight back to editing.
+    // Keep staleTop across a run of closed overlays. Only reaching a
+    // live entry tells us whether this Back closed anything.
+    if (at && !open.some((e) => e.id === at)) return history.back()
     const wasStale = staleTop
     staleTop = false
-    const at = (history.state?.overlay as number | undefined) ?? 0
     // Close every overlay above the entry landed on, newest first.
     let closed = 0
     const kept: Entry[] = []
@@ -158,9 +164,8 @@ if (typeof window !== 'undefined') {
       history.pushState({ ...history.state, overlay: e.id }, '')
     }
     if (kept.length) return
-    // Landed on an entry an overlay left behind, or back left one and
-    // closed nothing: step on, so back never seems to do nothing.
-    if ((at > 0 && !open.some((e) => e.id === at)) || (wasStale && closed === 0)) history.back()
+    // Stepping off a stale top entry closed nothing, so go on.
+    if (wasStale && closed === 0) history.back()
   })
 }
 
@@ -182,15 +187,20 @@ export function replaceOnNavigate(): boolean {
  * closes another way, its entry stays and the next back steps over it.
  * close may say false to stay open (it is asking first): the overlay
  * then takes a new entry, so the next back reaches it again.
+ * A document editor may also need to protect desktop browser Back.
  */
-export function useBackCloses(isOpen: boolean, close: () => boolean | void) {
+export function useBackCloses(isOpen: boolean, close: () => boolean | void, desktop = false) {
   const ref = useRef(close)
   ref.current = close
   useEffect(() => {
-    if (!isOpen || !handheld()) return
+    if (!isOpen || (!desktop && !handheld())) return
     const entry: Entry = { id: ++seq, close: () => ref.current() }
     open.push(entry)
-    history.pushState({ ...history.state, overlay: entry.id }, '')
+    // Reuse a closed entry between edits of the same document. Adding
+    // an entry per save would eventually evict the previous page.
+    const state = { ...history.state, overlay: entry.id }
+    if (desktop && staleTop) history.replaceState(state, '')
+    else history.pushState(state, '')
     staleTop = false
     return () => {
       const i = open.indexOf(entry)
@@ -198,5 +208,5 @@ export function useBackCloses(isOpen: boolean, close: () => boolean | void) {
       open.splice(i, 1)
       if (history.state?.overlay === entry.id) staleTop = true
     }
-  }, [isOpen])
+  }, [isOpen, desktop])
 }

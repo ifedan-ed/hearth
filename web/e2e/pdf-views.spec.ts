@@ -10,8 +10,9 @@
 // names for a phone is there (docs/manual/user/pdf.md, "The workspace").
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { isPhone, shot, watchPolicy } from './helpers'
-import { makePdf, type Bookmark, type LinkSpec, type PageSpec } from './pdfgen'
-import { open, person, tool, toolButton } from './pdfpage'
+import { makePdf, makeTickForm, type Bookmark, type LinkSpec, type PageSpec } from './pdfgen'
+import { editTextBox } from './pdf-input'
+import { inView, open, pageBox, person, tool, toolButton } from './pdfpage'
 
 test.setTimeout(240_000)
 
@@ -38,6 +39,193 @@ const pdf = () => makePdf(pages, outline, { links })
 
 const touch = (info: TestInfo) => !!info.project.use.hasTouch
 
+// A real form save followed by a failed mark save. The signer may
+// open only after the remaining mark has actually been written.
+test('PDF navigation keeps the draft on Cancel and a partial save before Sign', async ({ page, baseURL }, info) => {
+  const s = await person(page, info, baseURL!, 'navsign')
+  const id = await s.upload('/Dates.pdf', makeTickForm())
+  await open(page, id)
+  const lease = page.locator('.annotationLayer input[name="Lease expires"]')
+  const marks = page.locator('.pdf-overlay .pdf-shape.placed')
+  const sign = async () => {
+    if (touch(info)) await tool(page, 'Sign')
+    else await page.getByRole('link', { name: 'Sign', exact: true }).click()
+  }
+  const writes: string[] = []
+  page.on('request', (req) => {
+    const path = new URL(req.url()).pathname
+    if (path === `/api/v1/pdf/${id}/content` && req.method() === 'PUT') writes.push('field')
+    if (path === `/api/v1/pdf/${id}/edit` && req.method() === 'POST') writes.push('mark')
+  })
+  await expect(page.getByRole('button', { name: 'Fill & Sign', exact: true })).toBeVisible({ timeout: 30_000 })
+  await lease.fill('June 2027')
+  await tool(page, 'Tick or cross')
+  await page.getByRole('button', { name: 'Add a tick' }).click()
+  await expect(marks).toHaveCount(1)
+  await sign()
+  const prompt = page.getByRole('dialog', { name: 'Save and continue' })
+  await expect(prompt).toBeVisible()
+  await prompt.getByRole('button', { name: 'Cancel' }).click()
+  await expect(lease).toHaveValue('June 2027')
+  await expect(marks).toHaveCount(1)
+  expect(writes).toEqual([])
+
+  await page.route(`**/api/v1/pdf/${id}/edit`, (r) =>
+    r.fulfill({ status: 503, json: { message: 'Mark could not be saved' } }), { times: 1 })
+  const save = prompt.getByRole('button', { name: 'Save and continue' })
+  await sign()
+  await save.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Mark could not be saved' })).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/pdf/${id}$`))
+  await expect(lease).toHaveValue('June 2027')
+  await expect(marks).toHaveCount(1)
+  expect(writes).toEqual(['field', 'mark'])
+
+  await sign()
+  await save.click()
+  await expect(page).toHaveURL(new RegExp(`/pdf/signing/sign\\?file=${id}$`), { timeout: 30_000 })
+  await expect(page.getByTestId('page-1')).toBeVisible()
+  expect(writes).toEqual(['field', 'mark', 'mark'])
+  expect((await s.json('GET', `/pdf/${id}/images?page=1`)).images).toHaveLength(1)
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/pdf/${id}$`))
+  await expect(lease).toHaveValue('June 2027')
+  await expect(marks).toHaveCount(0)
+  await page.goForward()
+  await expect(page).toHaveURL(new RegExp(`/pdf/signing/sign\\?file=${id}$`))
+  await expect(page.getByTestId('page-1')).toBeVisible()
+  expect(writes).toEqual(['field', 'mark', 'mark'])
+})
+
+for (const browser of [false, true]) {
+  test(`PDF navigation guards ${browser ? 'browser Back' : 'Back to files'} and keeps a cancelled draft`, async ({ page, baseURL }, info) => {
+    const s = await person(page, info, baseURL!, 'navback')
+    const id = await s.upload('/Draft.pdf', makeTickForm())
+    await page.goto('/pdf')
+    await open(page, id)
+    const prompts: string[] = []
+    page.on('dialog', async (d) => { prompts.push(d.type()); await d.dismiss() })
+    const lease = page.locator('.annotationLayer input[name="Lease expires"]')
+    await lease.fill('يونيو')
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
+    const leave = async () => {
+      if (browser) await page.goBack({ timeout: 15_000 })
+      else await page.getByRole('button', { name: 'Back to files' }).click()
+    }
+    const prompt = page.getByRole('dialog', { name: 'Discard' })
+    await leave()
+    await expect(prompt).toBeVisible()
+    await prompt.getByRole('button', { name: 'Cancel' }).click()
+    await expect(page).toHaveURL(new RegExp(`/pdf/${id}$`))
+    await expect(lease).toHaveValue('يونيو')
+    await leave()
+    await prompt.getByRole('button', { name: 'Discard' }).click()
+    await expect(page).toHaveURL(browser ? /\/pdf$/ : /\/files\/all$/)
+    expect(await s.versions('/Draft.pdf')).toBe(0)
+    expect(prompts).toEqual([])
+  })
+}
+
+test('Tick or cross marks a printed square on a PDF without fields', async ({ page, baseURL }, info) => {
+  const account = await person(page, info, baseURL!, 'pdfplain')
+  const id = await account.upload('/flat.pdf', makePdf([{ w: 595, h: 842, lines: ['[  ] By post', '[  ] In person'] }]))
+  const pictures = async () => (await account.json('GET', `/pdf/${id}/images?page=1`)).images ?? []
+  await open(page, id)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await expect(button('Fill & Sign')).toHaveCount(0)
+  expect(await pictures()).toEqual([])
+  await tool(page, 'Tick or cross')
+  const marks = page.locator('.pdf-overlay .pdf-shape.placed')
+  const guide = page.getByRole('toolbar', { name: 'Fill & Sign' })
+  await expect(guide).toBeVisible()
+  await button('Add a cross').click()
+  await expect(marks).toHaveCount(1)
+  await button('Remove mark').click()
+  await expect(marks).toHaveCount(0)
+  await button('Add a tick').click()
+  await expect(page.getByTitle('Tick', { exact: true })).toBeVisible()
+  await shot(page, info, 'pdf-place-tick')
+  await button('Leave Fill & Sign').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  await expect(marks).toHaveCount(1)
+  expect(await pictures()).toEqual([])
+  await button('Done').click()
+  await expect(guide).toHaveCount(0)
+  await expect.poll(pictures, { timeout: 30_000 }).toHaveLength(1)
+  await open(page, id)
+  await expect(guide).toHaveCount(0)
+  await tool(page, 'Tick or cross')
+  await button('Add a dot').click()
+  await button('Save').click()
+  await expect(guide).toHaveCount(0)
+  await expect.poll(pictures, { timeout: 30_000 }).toHaveLength(2)
+})
+
+// A phone browser may adjust a tap on a short label to a nearby button.
+// Both tools must fit on the page even when the box is near two edges.
+for (const rotate of [0, 90] as const) {
+  test('PDF text box keeps its touch controls on the page rotated ' + rotate, async ({ page, baseURL }, info) => {
+    test.skip(!touch(info), 'finger targets')
+    const s = await person(page, info, baseURL!, 'pdfedge')
+    const id = await s.upload('/check.pdf', makePdf([{ w: 595, h: 842, rotate, lines: ['Notes'] }]))
+    await open(page, id)
+    await tool(page, 'Text box')
+    const layer = page.locator('.page[data-page-number="1"] .annotationEditorLayer')
+    await expect(layer).toHaveClass(/freetextEditing/)
+    await inView(page, 1, 0.04, 0.96)
+    const b = await pageBox(page, 1)
+    await page.touchscreen.tap(b.x + b.width * 0.04, b.y + b.height * 0.96)
+    const box = layer.locator('.freeTextEditor')
+    await expect(box.locator('[contenteditable=true]')).toBeFocused()
+    await page.keyboard.type('March')
+    await page.keyboard.press('Escape')
+    const bar = box.locator('.editToolbar')
+    await expect(bar).toBeVisible()
+    await box.tap()
+    await expect(box).toHaveText('March')
+    const remove = bar.getByRole('button', { name: 'Delete text box' })
+    for (const control of [remove, bar.locator('input.basicColorPicker')]) {
+      await expect(control).toBeInViewport({ ratio: 0.99 })
+      const bounds = await control.boundingBox()
+      expect(bounds?.width).toBeGreaterThanOrEqual(44)
+      expect(bounds?.height).toBeGreaterThanOrEqual(44)
+    }
+    await expect.poll(() => bar.evaluate((el) => {
+      const t = el.getBoundingClientRect()
+      const a = el.parentElement!.getBoundingClientRect()
+      const p = el.closest('.annotationEditorLayer')!.getBoundingClientRect()
+      return t.left >= p.left - 1 && t.right <= p.right + 1 && t.top >= p.top - 1 && t.bottom <= p.bottom + 1 &&
+        (a.top - t.bottom >= 20 || t.top - a.bottom >= 20)
+    })).toBe(true)
+    // Chromium can send both events to Delete, with the original
+    // finger coordinates on pointerdown and adjusted ones on click.
+    await remove.evaluate((button) => {
+      const t = button.getBoundingClientRect()
+      const a = button.closest('.freeTextEditor')!.getBoundingClientRect()
+      button.dispatchEvent(new PointerEvent('pointerdown', {
+        bubbles: true, isPrimary: true, pointerType: 'touch',
+        clientX: a.x + a.width / 2, clientY: a.y + a.height / 2,
+      }))
+      button.dispatchEvent(new MouseEvent('click', {
+        bubbles: true, cancelable: true, detail: 1,
+        clientX: t.x + t.width / 2, clientY: t.y + t.height / 2,
+      }))
+    })
+    await expect(box).toHaveText('March')
+    await remove.tap()
+    await expect(box).toHaveCount(0)
+  })
+}
+
+test('PDF text box edits characters without deleting the annotation', async ({ page, baseURL }, info) => {
+  const policy = watchPolicy(page)
+  const s = await person(page, info, baseURL!, 'pdfinput')
+  const id = await s.upload('/check.pdf', makePdf([{ w: 595, h: 842, lines: ['Notes'] }]))
+  await open(page, id)
+  await editTextBox(page, async () => { await shot(page, info, 'pdf-trash-icon') })
+  expect(policy).toEqual([])
+})
+
 // colourAt is the colour of the light pixels (the paper or a highlight,
 // not the letters) in a small box on screen, as [r, g, b].
 async function colourAt(page: Page, box: { x: number; y: number; width: number; height: number }) {
@@ -60,6 +248,34 @@ async function colourAt(page: Page, box: { x: number; y: number; width: number; 
 }
 // A highlight is yellow: clearly less blue than red and green.
 const yellow = (c: number[]) => c[2] < c[0] - 40 && c[2] < c[1] - 40
+
+test('Read keeps a jump from Contents when the scroll event arrives late', async ({ page, baseURL }, info) => {
+  const s = await person(page, info, baseURL!, 'tocjump')
+  const id = await s.upload('/chapters.pdf', pdf())
+  await page.goto(`/reader/${id}`)
+  const where = page.locator('.reader-where')
+  const scroll = page.locator('.reader-scroll.rpdf')
+  const contents = page.getByRole('button', { name: 'Contents', exact: true })
+  const panel = page.getByRole('complementary', { name: 'Contents' })
+  await expect(where).toContainText(`Page 1 of ${N}`)
+  await contents.click()
+  await panel.getByRole('treeitem', { name: /Chapter three/ }).click()
+  await expect(where).toContainText(`Page 10 of ${N}`)
+  if (!await panel.isVisible()) await contents.click()
+  const chapter = panel.getByRole('treeitem', { name: /Chapter one/ })
+  await expect(chapter).toBeVisible()
+  // The first browser scroll notification can follow the next layout.
+  // Leave native scrolling and the actual chapter activation in place.
+  await scroll.evaluate(el => el.addEventListener('scroll', e => e.stopImmediatePropagation(), { capture: true, once: true }))
+  await chapter.click()
+  await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeLessThan(32)
+  await expect(where).toContainText(`Page 1 of ${N}`)
+  await expect(scroll.locator('[data-page="1"] .textLayer span').first()).toBeInViewport()
+  const back = page.getByRole('button', { name: 'Back to Page 10', exact: true })
+  if (await panel.isVisible()) await panel.getByRole('button', { name: 'Close sidebar' }).click()
+  await back.click()
+  await expect(where).toContainText(`Page 10 of ${N}`)
+})
 
 test('the PDF view, Read and a public link agree on what the file is', async ({ page, baseURL }, info) => {
   const policy = watchPolicy(page)
@@ -230,7 +446,7 @@ test('the PDF view, Read and a public link agree on what the file is', async ({ 
 })
 
 // The manual's list for a phone: "Select and fill in, Edit text and
-// pictures, Annotate (Highlight, Draw, Text box, Stamp and Comment),
+// pictures, Annotate (Highlight, Draw, Text box, Stamp, Comment and Tick or cross),
 // Sign, Pages, More and Save. More holds the other panels, Undo and Redo,
 // the page number and zoom, Read and Download"; Contents when the PDF
 // has one.
@@ -247,7 +463,7 @@ test('a phone offers every tool the manual names', async ({ page, baseURL }, inf
   // Under Annotate.
   await bar.getByRole('button', { name: 'Annotate', exact: true }).click()
   const annotate = page.getByRole('group', { name: 'Annotate' })
-  for (const name of ['Highlight', 'Draw', 'Text box', 'Stamp', 'Comment']) await expect(annotate.getByRole('button', { name, exact: true }), `${name} under Annotate`).toBeVisible()
+  for (const name of ['Highlight', 'Draw', 'Text box', 'Stamp', 'Comment', 'Tick or cross']) await expect(annotate.getByRole('button', { name, exact: true }), `${name} under Annotate`).toBeVisible()
   await page.keyboard.press('Escape')
   // Under More: the other panels, the page number and zoom, Read, Download.
   await bar.getByRole('button', { name: 'More', exact: true }).click()
@@ -278,6 +494,10 @@ test('the PDF view and Read agree on what Ctrl with the wheel does: the pages zo
   await open(page, id)
   const zoom = page.locator('.pdf-zoom')
   const before = parseInt((await zoom.textContent()) ?? '0')
+  // High-density displays start at a different pixel ratio. Browser
+  // zoom would change the viewport scale or the original ratio.
+  const browserScale = () => page.evaluate(() => [visualViewport?.scale ?? 1, devicePixelRatio])
+  const initialScale = await browserScale()
   const b = (await page.locator('.page[data-page-number="1"]').boundingBox())!
   await page.mouse.move(b.x + b.width / 2, b.y + 200)
   await page.keyboard.down('Control')
@@ -285,12 +505,13 @@ test('the PDF view and Read agree on what Ctrl with the wheel does: the pages zo
   await page.keyboard.up('Control')
   await expect.poll(async () => parseInt((await zoom.textContent()) ?? '0'), { message: 'the pages zoomed in' }).toBeGreaterThan(before + 10)
   // The page around them did not.
-  expect(await page.evaluate(() => [visualViewport?.scale ?? 1, Math.round(devicePixelRatio * 100)])).toEqual([1, 100])
+  expect(await browserScale()).toEqual(initialScale)
   // And back out.
   await page.keyboard.down('Control')
   for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 40)
   await page.keyboard.up('Control')
   await expect.poll(async () => parseInt((await zoom.textContent()) ?? '0'), { message: 'the pages zoomed out' }).toBeLessThan(before)
+  expect(await browserScale()).toEqual(initialScale)
 })
 
 // The manual: "type a page number into the box and press Enter". A click

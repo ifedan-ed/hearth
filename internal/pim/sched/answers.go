@@ -19,6 +19,8 @@ import (
 
 	"github.com/emersion/go-ical"
 
+	"hearth/internal/db"
+	"hearth/internal/db/store"
 	"hearth/internal/pim"
 )
 
@@ -28,6 +30,9 @@ type answerToken struct {
 	UID       string `json:"u"`
 	Attendee  string `json:"a"`
 	Expires   int64  `json:"e"`
+	// Object binds a booking guest's answer to the original event, even
+	// after moving it to a different calendar.
+	Object int64 `json:"i,omitempty"`
 }
 
 // linkLife is how long answer links work.
@@ -65,33 +70,72 @@ func (s *Service) verify(tok string) (answerToken, error) {
 }
 
 // answerLinks are the accept, maybe and decline links for an attendee.
-func (s *Service) answerLinks(organizer int64, uid, attendee string) (accept, tentative, decline string) {
-	base := s.origin + "/p/answer/" + s.sign(answerToken{Organizer: organizer, UID: uid, Attendee: attendee, Expires: s.now().Add(linkLife).Unix()})
+func (s *Service) answerLinks(organizer int64, uid, attendee string, booking *bookingRef) (accept, tentative, decline string) {
+	t := answerToken{Organizer: organizer, UID: uid, Attendee: attendee, Expires: s.now().Add(linkLife).Unix()}
+	if booking != nil {
+		t.Object = booking.Object
+	}
+	base := s.origin + "/p/answer/" + s.sign(t)
 	return base + "?answer=accept", base + "?answer=tentative", base + "?answer=decline"
 }
 
+// replyCopies resolves a booking before looking at ordinary organiser
+// copies. Older answer links and local replies carry only the UID. A
+// private import can share that UID, and a writable shared calendar
+// need not belong to the organiser.
+func (s *Service) replyCopies(ctx context.Context, org pim.User, uid, attendee string, object int64) ([]pim.Object, *store.ApptBooking, error) {
+	if strings.HasPrefix(uid, "appt-") {
+		b, err := s.q.ApptBookingByUID(ctx, uid)
+		if err != nil && !db.NotFound(err) {
+			return nil, nil, err
+		}
+		if err == nil && b.OwnerID == org.ID {
+			if b.CalendarID == nil || b.Status != "booked" || addr(b.Email) == attendee {
+				return nil, nil, nil
+			}
+			coll, err := s.pim.Collection(ctx, org, *b.CalendarID)
+			if err != nil || !coll.Writable {
+				return nil, nil, err
+			}
+			cp, err := s.pim.Object(ctx, org, coll, b.EventUri)
+			if err != nil || !pim.BookingAt(b, cp) || object != 0 && object != cp.ID {
+				return nil, nil, err
+			}
+			return []pim.Object{cp}, &b, nil
+		}
+	}
+	if object != 0 {
+		return nil, nil, nil
+	}
+	copies, err := s.pim.CopiesOf(ctx, org.ID, uid)
+	return copies, nil, err
+}
+
 // organizerCopy finds the organizer's event for a token.
-func (s *Service) organizerCopy(ctx context.Context, t answerToken) (pim.User, pim.Object, *ical.Calendar, error) {
+func (s *Service) organizerCopy(ctx context.Context, t answerToken) (pim.User, pim.Object, *ical.Calendar, *store.ApptBooking, error) {
 	org, err := s.pim.UserByID(ctx, t.Organizer)
 	if err != nil {
-		return pim.User{}, pim.Object{}, nil, err
+		return pim.User{}, pim.Object{}, nil, nil, err
 	}
-	copies, err := s.pim.CopiesOf(ctx, org.ID, t.UID)
+	copies, b, err := s.replyCopies(ctx, org, t.UID, t.Attendee, t.Object)
 	if err != nil {
-		return pim.User{}, pim.Object{}, nil, err
+		return pim.User{}, pim.Object{}, nil, nil, err
 	}
 	for _, cp := range copies {
+		if cp.UID != t.UID {
+			continue
+		}
 		cal, err := pim.ParseICS([]byte(cp.Data))
 		if err != nil {
 			continue
 		}
 		if r, _ := roleOf(org, cal); r == roleOrganizer {
 			if _, ok := everyAttendee(cal)[t.Attendee]; ok {
-				return org, cp, cal, nil
+				return org, cp, cal, b, nil
 			}
 		}
 	}
-	return pim.User{}, pim.Object{}, nil, pim.ErrNotFound
+	return pim.User{}, pim.Object{}, nil, nil, pim.ErrNotFound
 }
 
 // currentWords is an answer as the page shows it.
@@ -108,13 +152,21 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	org, obj, cal, err := s.organizerCopy(ctx, t)
+	org, obj, cal, b, err := s.organizerCopy(ctx, t)
 	if err != nil {
 		s.page(w, http.StatusNotFound, pageData{Title: "Event not found", Message: "The organizer has deleted this event or removed you from it."})
 		return
 	}
 	d := pageData{Title: titleOf(cal), When: whenText(cal, nil), Location: text(items(cal)[0], ical.PropLocation),
 		Organizer: nameOf(org), Action: "/p/answer/" + tok}
+	// The organiser's copy includes the visitor's name and can contain
+	// private notes and contact details. Even older answer links must
+	// display only the public fields, while a POST edits the full copy.
+	if b != nil {
+		d.Title = b.Title
+		d.Location, _ = s.bookingPlace(*b)
+		d.When = occurrenceText(pim.Occurrence{Start: b.StartsAt, End: b.EndsAt}, time.UTC)
+	}
 	if cancelled(cal) {
 		d.Message = "This event was cancelled."
 		s.page(w, http.StatusOK, d)

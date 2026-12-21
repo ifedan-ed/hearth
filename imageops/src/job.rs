@@ -29,6 +29,10 @@ pub struct Job {
     /// render: the operations, in order.
     #[serde(default)]
     pub ops: Vec<Op>,
+    /// The picture editor saves still images. A thumbnail or another
+    /// caller taking just one frame leaves this off.
+    #[serde(default)]
+    pub still_only: bool,
     /// render, thumbnail, metadata: where and how to write the result.
     pub output: Option<Output>,
     /// thumbnail: the box the result fits in (never enlarged).
@@ -294,6 +298,9 @@ fn dispatch(root: &Path, job: &Job, t: &mut Timing) -> Result<Report> {
                 bail!("quality must be 1 to 100");
             }
             let at = Instant::now();
+            if job.still_only && info::animated(decode::sniff(&data)?, &data, &job.limits)? {
+                bail!("Animated pictures cannot be edited");
+            }
             let (want, ops) = match job.svg_width {
                 Some(w) => (decode::Want::SvgWidth(w), job.ops.clone()),
                 None => load_plan(&data, &job.ops, &job.limits)?,

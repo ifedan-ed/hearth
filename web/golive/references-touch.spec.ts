@@ -54,13 +54,10 @@ async function panel(page: Page): Promise<Frame> {
 }
 
 // touchReady checks what a finger needs in the panel: text fields at 16px
-// (iOS zooms the page for smaller ones), buttons 40px tall or more
-// (titles aside).
+// (iOS zooms the page for smaller ones), buttons 40px tall or more.
 async function touchReady(p: Frame) {
   expect(await p.locator('#search').evaluate((n) => getComputedStyle(n).fontSize)).toBe('16px')
-  // A work's title is the whole width of the row and its lines: a large
-  // target however short it is, so it is not held to the height.
-  const small = await p.locator('button:visible:not(.title)').evaluateAll((bs) => bs.filter((b) => b.getBoundingClientRect().height < 39.5).map((b) => b.textContent || b.getAttribute('aria-label')))
+  const small = await p.locator('button:visible').evaluateAll((bs) => bs.filter((b) => b.getBoundingClientRect().height < 39.5).map((b) => b.textContent || b.getAttribute('aria-label')))
   expect(small, 'buttons under 40px').toEqual([])
 }
 
@@ -76,7 +73,7 @@ async function cardInside(p: Frame) {
 }
 
 // walk is the same steps on both: the collection, the search menu, a
-// work's details and its Add to citation.
+// work's details, Add to citation, then Insert and check the document list.
 async function walk(page: Page, info: TestInfo, p: Frame, collName: string, name: string) {
   const places = p.getByRole('navigation', { name: 'Libraries and collections' })
   await places.getByRole('button', { name: new RegExp('^' + collName) }).tap()
@@ -86,10 +83,12 @@ async function walk(page: Page, info: TestInfo, p: Frame, collName: string, name
   await shot(page, info, `${name}-1-collection`)
   await p.getByRole('button', { name: 'Search options' }).tap()
   await expect(p.getByRole('menu')).toBeVisible()
+  await touchReady(p)
   await shot(page, info, `${name}-2-menu`)
   await p.getByRole('menuitemradio', { name: 'Title, Creator, Year' }).tap()
   await p.locator('#search').fill(`Bravo${run}`)
-  const row = p.locator('.group', { hasText: 'In your library' }).locator('.result', { hasText: 'by Bravo' })
+  const libraryResults = p.locator('.group').filter({ has: p.getByRole('heading', { name: 'In your library', exact: true }) })
+  const row = libraryResults.locator('.result', { hasText: 'by Bravo' })
   await expect(row).toBeVisible({ timeout: 30_000 })
   await shot(page, info, `${name}-3-search`)
   await row.locator('.title').tap()
@@ -98,12 +97,23 @@ async function walk(page: Page, info: TestInfo, p: Frame, collName: string, name
   await cardInside(p)
   await touchReady(p)
   await shot(page, info, `${name}-4-details`)
-  await p.getByRole('button', { name: 'Add to citation' }).tap()
-  await expect(p.getByRole('button', { name: 'Remove from citation' })).toBeVisible()
-  await p.getByRole('button', { name: 'Close' }).tap()
-  await expect(p.getByRole('dialog')).toBeHidden()
-  await expect(p.locator('#cluster')).toBeVisible()
+  const card = p.getByRole('dialog')
+  await card.getByRole('button', { name: 'Add to citation', exact: true }).tap()
+  await expect(card.getByRole('button', { name: 'Remove from citation', exact: true })).toBeVisible()
+  await card.getByRole('button', { name: 'Close', exact: true }).tap()
+  await expect(card).toBeHidden()
+  await expect(row.getByRole('button', { name: /^Add to the citation/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(p.locator('#cluster .picked')).toHaveCount(1)
+  await expect(p.locator('#cluster .picked')).toContainText('by Bravo')
+  await touchReady(p)
   await shot(page, info, `${name}-5-gathered`)
+  // Gathering a work does not write it. Read the editor's list after the tap.
+  await p.locator('#cluster').getByRole('button', { name: 'Insert', exact: true }).tap()
+  await expect(p.getByRole('status')).toHaveText('Citation inserted', { timeout: 60_000 })
+  await p.getByRole('tab', { name: 'Citations', exact: true }).tap()
+  await expect(p.locator('.doc-item .mark')).toHaveText(['(1)'], { timeout: 30_000 })
+  await expect(p.locator('.doc-item .sub')).toHaveText([`Bravo${run} 2021`])
+  await shot(page, info, `${name}-5-inserted`)
 }
 
 test('iPad: the Citations panel by touch', async ({ browser }, info) => {

@@ -2703,7 +2703,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Close a poll on one time: an event in your calendar, everyone who gave an address invited */
+        /** Schedule a poll time and invite people who answered yes or maybe and gave an email address */
         post: operations["appt-poll-schedule"];
         delete?: never;
         options?: never;
@@ -6381,7 +6381,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Move photos to Immich's trash (restorable there) */
+        /** Move photos to Immich's trash */
         post: operations["immich-trash"];
         delete?: never;
         options?: never;
@@ -8062,6 +8062,91 @@ export interface paths {
         put?: never;
         /** Wipe all one's devices (a lost phone): this browser is signed out too */
         post: operations["me-wipe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meeting-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List my meeting accounts and the available providers */
+        get: operations["meeting-connections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meeting-connections/{provider}/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Return from the meeting provider in the initiating browser */
+        get: operations["meeting-connection-callback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meeting-connections/{provider}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start connecting my meeting account */
+        post: operations["meeting-connection-start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meeting-connections/{provider}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove my saved meeting credentials from Hearth */
+        delete: operations["meeting-connection-disconnect"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/plugnmeet/hook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept a signed plugNmeet session notification */
+        post: operations["plugnmeet-hook"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11195,6 +11280,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/references/libraries/{library}/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A page of a library's references for choosing citations, newest first */
+        get: operations["references-page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/references/libraries/{library}/pubmed": {
         parameters: {
             query?: never;
@@ -11325,6 +11427,23 @@ export interface paths {
         };
         /** Records matching words in all your libraries, best first */
         get: operations["references-search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your readable libraries and their collections for choosing citations */
+        get: operations["references-tree"];
         put?: never;
         post?: never;
         delete?: never;
@@ -14774,6 +14893,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/meet/{token}/conference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join a scheduled provider meeting after admission */
+        post: operations["talk-meeting-conference"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/meet/{token}/door": {
         parameters: {
             query?: never;
@@ -14836,6 +14972,23 @@ export interface paths {
         put?: never;
         /** Let people waiting in the meeting's lobby in, or turn them away (the organiser and the event's Hearth people) */
         post: operations["talk-meeting-lobby"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/plugnmeet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join an authorised plugNmeet meeting with a short-lived link */
+        post: operations["talk-meeting-plugnmeet"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16902,6 +17055,7 @@ export interface components {
         };
         ApptAnswer: {
             answer: string;
+            callback?: boolean;
             question: string;
         };
         ApptBooking: {
@@ -16958,6 +17112,8 @@ export interface components {
         };
         ApptPagesOutputBody: {
             pages: components["schemas"]["ApptPage"][];
+            plugNmeet: boolean;
+            talkMeetings: boolean;
         };
         ApptPoll: {
             /** Format: int64 */
@@ -16973,6 +17129,8 @@ export interface components {
             location: string;
             options: components["schemas"]["ApptPollOption"][];
             people: components["schemas"]["ApptPollVote"][];
+            /** @description Present with the answers of an open poll. Return this value when scheduling to confirm those answers. */
+            revision?: string;
             title: string;
             token: string;
             url: string;
@@ -17023,6 +17181,10 @@ export interface components {
             /** Format: int64 */
             bufferBefore: number;
             busyCalendars: number[];
+            callback?: boolean;
+            conferenceConnectionId?: string;
+            /** @enum {string} */
+            conferenceProvider?: "google_meet" | "zoom" | "teams" | "bigbluebutton";
             description: string;
             durations: number[];
             /** Format: int64 */
@@ -17034,6 +17196,7 @@ export interface components {
             /** Format: int64 */
             minNotice: number;
             overrides: components["schemas"]["ApptOverride"][];
+            plugNmeet?: boolean;
             questions: components["schemas"]["ApptQuestion"][];
             /** Format: int64 */
             reminder: number;
@@ -17049,6 +17212,8 @@ export interface components {
              * @description The proposed time chosen
              */
             optionId: number;
+            /** @description The poll revision reviewed by the organiser. If it changed, returns 409 so the organiser can review the new answers. */
+            revision?: string;
         };
         ApptSpan: {
             from: string;
@@ -17411,6 +17576,7 @@ export interface components {
             /** Format: int64 */
             idleMinutes?: number;
             immich?: boolean;
+            immichSend?: boolean;
             kerberos?: boolean;
             known?: string;
             mail?: components["schemas"]["MailBoot"];
@@ -17420,12 +17586,14 @@ export interface components {
             pdf?: components["schemas"]["PDFBoot"];
             pending?: string[];
             pictures?: boolean;
+            plugNmeet?: boolean;
             public?: components["schemas"]["PublicBoot"];
             quota?: components["schemas"]["Quota"];
             setup?: components["schemas"]["SetupInfo"];
             sharing?: components["schemas"]["Sharing"];
             signedIn: boolean;
             sso?: components["schemas"]["SSOBoot"];
+            talkMeetings?: boolean;
             theming?: components["schemas"]["Effective"];
             timeline?: boolean;
             token?: string;
@@ -18431,6 +18599,11 @@ export interface components {
             activity: components["schemas"]["DeckActivity"][];
         };
         DeckAttachInBody: {
+            /**
+             * Format: int64
+             * @description The file selected in the picker
+             */
+            expectedFileId?: number;
             /** @description A file in your Files */
             path: string;
         };
@@ -18440,6 +18613,8 @@ export interface components {
             cardId: number;
             /** Format: date-time */
             createdAt: string;
+            /** Format: int64 */
+            fileId?: number;
             gone: boolean;
             /** Format: int64 */
             id: number;
@@ -18849,6 +19024,7 @@ export interface components {
             mtime: string;
             name: string;
             path: string;
+            reviewEtag?: string;
             /** Format: int64 */
             size: number;
         };
@@ -18857,7 +19033,18 @@ export interface components {
             on?: boolean;
             path: string;
         };
+        DocApprovalInputBody: {
+            comment?: string;
+            expectedEtag?: string;
+            /** Format: int64 */
+            expectedFileId?: number;
+            on?: boolean;
+            path: string;
+        };
         DocMoveInputBody: {
+            expectedEtag?: string;
+            /** Format: int64 */
+            expectedFileId?: number;
             from: string;
             to: string;
         };
@@ -19095,6 +19282,7 @@ export interface components {
             alarms?: components["schemas"]["Alarm"][];
             allDay?: boolean;
             attendees?: components["schemas"]["Attendee"][];
+            readonly booking?: boolean;
             /** Format: int64 */
             calendarId?: number;
             categories?: string[];
@@ -19139,6 +19327,8 @@ export interface components {
             uid: string;
         };
         EventMoveInputBody: {
+            /** @description The version of the event last seen */
+            etag?: string;
             /**
              * Format: int64
              * @description The calendar to move it to
@@ -21310,12 +21500,32 @@ export interface components {
             /** @description Who to let in or turn away, as the call knows them; absent: everyone waiting */
             who?: number[];
         };
+        MeetProviderOutputBody: {
+            url: string;
+        };
         MeetUntilInputBody: {
             /**
              * Format: date-time
              * @description When the link stops working; absent: the event's end and an hour
              */
             until?: string;
+        };
+        MeetingConnection: {
+            email?: string;
+            id: string;
+            provider: string;
+            status: string;
+        };
+        MeetingConnectionsOutputBody: {
+            available: string[];
+            bigbluebutton: boolean;
+            bigbluebuttonConnectionId?: string;
+            connections: components["schemas"]["MeetingConnection"][];
+            scheduling: boolean;
+        };
+        MeetingStartOutputBody: {
+            /** @description Open the provider in the same browser. */
+            url: string;
         };
         MemberInfo: {
             displayName: string;
@@ -23668,6 +23878,11 @@ export interface components {
             id: number;
             pmid: string;
         };
+        RefAddedRecord: {
+            /** Format: int64 */
+            id: number;
+            title: string;
+        };
         RefBatch: {
             addTags?: string[];
             /** Format: int64 */
@@ -23766,6 +23981,10 @@ export interface components {
             /** Format: int64 */
             linked: number;
             problems: string[];
+            /** @description The first five new records in the order of ids. */
+            recent?: components["schemas"]["RefAddedRecord"][];
+            /** @description Only for pasted identifiers. All failed inputs in paste order, including those beyond the first 50 problems. */
+            retry?: string[];
             /** Format: int64 */
             unchecked: number;
         };
@@ -23876,11 +24095,29 @@ export interface components {
         RefNotesOutBody: {
             notes: components["schemas"]["RefNote"][];
         };
+        RefPage: {
+            items: components["schemas"]["RefPageRow"][];
+            /** Format: int64 */
+            total: number;
+        };
+        RefPageRow: {
+            authors: string;
+            container: string;
+            doi: string;
+            /** Format: int64 */
+            id: number;
+            pmid: string;
+            title: string;
+            /** Format: int64 */
+            year: number;
+        };
         RefPaper: {
             authors: string[];
             doi?: string;
             issue?: string;
             journal: string;
+            /** @description The readable library of each record, in the same order as records. */
+            libraries?: number[];
             pages?: string;
             pmcid?: string;
             pmid: string;
@@ -23899,6 +24136,10 @@ export interface components {
         };
         RefPubMedAddOutBody: {
             papers: components["schemas"]["RefAddedPaper"][];
+            /** @description On request, readable citations keyed by record id. If omitted, use Resolve to read them. */
+            records?: {
+                [key: string]: components["schemas"]["RefCitable"];
+            };
         };
         RefPubMedResults: {
             papers: components["schemas"]["RefPaper"][];
@@ -23913,6 +24154,11 @@ export interface components {
             /** Format: date-time */
             created: string;
             csl: components["schemas"]["CSLItem"];
+            /**
+             * @description Only when adding a verified record returned one already in this library. The submitted fields were not saved.
+             * @enum {boolean}
+             */
+            existing?: true;
             extra?: {
                 [key: string]: string;
             };
@@ -23971,6 +24217,21 @@ export interface components {
             /** Format: int64 */
             items: number;
             name: string;
+        };
+        RefTreeLibrary: {
+            /** @enum {string} */
+            can: "read" | "edit" | "delete";
+            collections: components["schemas"]["RefCollection"][];
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            items: number;
+            name: string;
+            /** Format: int64 */
+            team?: number;
+        };
+        RefTreeOutBody: {
+            libraries: components["schemas"]["RefTreeLibrary"][];
         };
         Refusal: {
             /** Format: date-time */
@@ -24550,6 +24811,11 @@ export interface components {
         ShareBody: {
             /** Format: int32 */
             downloadLimit?: number;
+            /**
+             * Format: int64
+             * @description Refuse if the item is no longer the one selected
+             */
+            expectedFileId?: number;
             /** @description RFC 3339 time or date (YYYY-MM-DD), or "none" */
             expiresAt?: string;
             hideDownload?: boolean;
@@ -24671,6 +24937,9 @@ export interface components {
             containerId: number;
             /** Format: date-time */
             dueAt?: string;
+            expectedEtag?: string;
+            /** Format: int64 */
+            expectedFileId?: number;
             message?: string;
             /** @enum {string} */
             mode: "any" | "all";
@@ -26358,6 +26627,8 @@ export interface components {
             me: string;
             organiser: string;
             organising: boolean;
+            provider?: string;
+            providerState?: string;
             /** Format: date-time */
             startsAt: string;
             title: string;
@@ -40278,6 +40549,10 @@ export interface operations {
         parameters: {
             query?: {
                 path?: string;
+                /** @description Read only the selected file at this path */
+                expectedFileId?: number;
+                /** @description Read only the selected version of the file */
+                expectedEtag?: string;
                 download?: boolean;
                 /** @description An HTML file as a sandboxed page (Files' page view) */
                 page?: boolean;
@@ -40314,6 +40589,8 @@ export interface operations {
         parameters: {
             query?: {
                 path?: string;
+                /** @description Write only to the selected file at this path */
+                expectedFileId?: number;
                 /** @description The file's time, Unix seconds (0: now) */
                 mtime?: number;
                 overwrite?: boolean;
@@ -46013,6 +46290,160 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Wiped"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "meeting-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingConnectionsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "meeting-connection-callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description See Other */
+            303: {
+                headers: {
+                    "Cache-Control"?: string;
+                    Location?: string;
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "meeting-connection-start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingStartOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "meeting-connection-disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "plugnmeet-hook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": unknown;
+                "application/webhook+json": string;
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -53027,9 +53458,54 @@ export interface operations {
             };
         };
     };
+    "references-page": {
+        parameters: {
+            query?: {
+                /** @description Records in this collection and its subcollections */
+                collection?: number;
+                /** @description Records in no collection */
+                unfiled?: boolean;
+                /** @description Words, phrases, a DOI or a PMID */
+                q?: string;
+                /** @description Look for words in titles, creators and years only */
+                quick?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                library: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "references-pubmed-add": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Also return the saved records for citing in a document */
+                cite?: boolean;
+            };
             header?: never;
             path: {
                 library: number;
@@ -53353,6 +53829,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RefSearchOutBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "references-tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefTreeOutBody"];
                 };
             };
             /** @description Error */
@@ -56732,7 +57237,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DocActionInputBody"];
+                "application/json": components["schemas"]["DocApprovalInputBody"];
             };
         };
         responses: {
@@ -56831,8 +57336,13 @@ export interface operations {
     "space-doc-download": {
         parameters: {
             query: {
+                /** @description The selected document, when opened from a listing */
+                expectedFileId?: number;
+                /** @description The document revision selected for review */
+                expectedEtag?: string;
                 path: string;
                 download?: boolean;
+                asPdf?: boolean;
             };
             header?: never;
             path: {
@@ -56901,6 +57411,10 @@ export interface operations {
         parameters: {
             query: {
                 path: string;
+                /** @description The selected document, when opened from a listing */
+                expectedFileId?: number;
+                /** @description The document revision selected for review */
+                expectedEtag?: string;
             };
             header?: never;
             path: {
@@ -56969,6 +57483,10 @@ export interface operations {
         parameters: {
             query: {
                 path: string;
+                /** @description The selected document, when opened from a listing */
+                expectedFileId?: number;
+                /** @description The document revision selected for review */
+                expectedEtag?: string;
             };
             header?: never;
             path: {
@@ -57110,6 +57628,10 @@ export interface operations {
     "space-doc-preview": {
         parameters: {
             query: {
+                /** @description The selected document, when opened from a listing */
+                expectedFileId?: number;
+                /** @description The document revision selected for review */
+                expectedEtag?: string;
                 path: string;
                 w?: number;
                 h?: number;
@@ -61636,6 +62158,8 @@ export interface operations {
             header?: {
                 /** @description The guest's token, from joining */
                 "X-Talk-Guest"?: string;
+                /** @description A fresh identifier for this join, reused on retries and sent on leave */
+                "X-Talk-Attempt"?: string;
             };
             path: {
                 token: string;
@@ -61970,6 +62494,10 @@ export interface operations {
             header?: {
                 /** @description The guest's token, from joining */
                 "X-Talk-Guest"?: string;
+                /** @description The identifier sent when joining */
+                "X-Talk-Attempt"?: string;
+                /** @description Cancel a pending join without hanging up an established connection */
+                "X-Talk-Cancel"?: boolean;
             };
             path: {
                 token: string;
@@ -61986,6 +62514,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TalkCall"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-conference": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    "Referrer-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetProviderOutputBody"];
                 };
             };
             /** @description Error */
@@ -62120,6 +62684,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TalkMeetingView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-plugnmeet": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    "Referrer-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetProviderOutputBody"];
                 };
             };
             /** @description Error */

@@ -72,10 +72,11 @@ export function ValueView({ col, value, names }: { col: Column; value: unknown; 
   return <>{text}</>
 }
 
-// toInput turns a stored datetime into a datetime-local field's value.
-function toLocal(v: unknown) {
+// toLocal turns a stored datetime into a datetime-local field's value, for both grid cells and the record editor.
+export function toLocal(v: unknown) {
   if (typeof v !== 'string' || !v) return ''
   const d = new Date(v)
+  if (Number.isNaN(d.getTime())) return ''
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }

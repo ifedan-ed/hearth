@@ -1,11 +1,11 @@
 // Searching PubMed from References: PubMed's own search (its query
 // language works: [au], [ti], [mh] ...), with its filters for years,
-// publication types and free full text. Results already in one of the
-// person's libraries are marked; one or many are added to a library, and
+// publication types and free full text. Results already in the selected
+// library are marked. One or many papers are added to the library, and
 // to one of its collections, with their full PubMed records (abstract,
 // MeSH); a paper already there joins the collection.
 //
-// Spelling: a search that finds fewer than five papers comes back with
+// Spelling: plain terms with fewer than five papers come back with
 // PubMed's own spelling of the terms when it has one (ESpell, asked by the
 // server only then); "Did you mean ..." searches again with it.
 //
@@ -28,11 +28,14 @@ const HOVER_MS = 350
 
 const TYPES = ['Systematic Review', 'Meta-Analysis', 'Randomized Controlled Trial', 'Clinical Trial', 'Review', 'Guideline', 'Case Reports']
 const PAGE = 20
+const MAX_PAPERS = 200
 
-export function PubMedView({ libs, onAdded }: { libs: Library[]; onAdded: () => void }) {
+export function PubMedView({ libs, lib, coll, cols, choose, onAdded }: {
+  libs: Library[]; lib: number; coll: number; cols: Collection[]
+  choose: (target: { lib: number; coll: number }) => void; onAdded: () => void
+}) {
   const writable = libs.filter((l) => l.can !== 'read')
-  const [lib, setLib] = useState(0)
-  useEffect(() => { if (!lib && writable.length) setLib(writable[0].id) }, [lib, writable])
+  const canAdd = writable.some(l => l.id === lib)
   const [terms, setTerms] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -48,35 +51,47 @@ export function PubMedView({ libs, onAdded }: { libs: Library[]; onAdded: () => 
   const [loading, setLoading] = useState(false)
   // Abstracts by PMID ("" when a paper has none), the results opened, the
   // popover's paper, and the chosen library's collections.
-  const [abstracts, setAbstracts] = useState<Record<string, string>>({})
+  // Undefined while loading, null after a failed request and an empty
+  // string for a paper with no abstract.
+  const [abstracts, setAbstracts] = useState<Record<string, string | null | undefined>>({})
+  const compact = useMedia('(max-width: 719px)')
+  const [filtering, setFiltering] = useState(false)
+  const filters = [from, to, free, sort !== 'relevance'].filter(Boolean).length + types.length
   const [opened, setOpened] = useState<Set<string>>(new Set())
   const [peek, setPeek] = useState<{ pmid: string; top: number; left: number } | null>(null)
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const fine = useMedia('(hover: hover) and (pointer: fine)')
-  const [cols, setCols] = useState<Collection[]>([])
-  const [coll, setColl] = useState(0)
-  useEffect(() => {
-    setColl(0)
-    if (!lib) return
-    let live = true
-    rapi.view(lib).then((v) => { if (live) setCols(v.collections) }, () => { if (live) setCols([]) })
-    return () => { live = false }
-  }, [lib])
+  const [missing, setMissing] = useState<string[]>([])
+  const [saving, setSaving] = useState<Set<string>>(new Set())
+  // A library lookup tells us which records exist, but only a successful
+  // save to a specific collection confirms membership there.
+  const [filed, setFiled] = useState<Set<string>>(new Set())
   const tree = useMemo(() => collectionTree(cols), [cols])
   useEffect(() => () => clearTimeout(hoverTimer.current), [])
 
   // A page's abstracts, after the page shows.
   const readAbstracts = (pmids: string[]) => {
-    const want = pmids.filter((p) => !(p in abstracts)).slice(0, 100)
+    const want = pmids.filter(p => abstracts[p] == null).slice(0, 100)
     if (!want.length) return
+    if (want.some(p => abstracts[p] === null)) {
+      setAbstracts(a => ({ ...a, ...Object.fromEntries(want.map(p => [p, undefined])) }))
+    }
     rapi.abstracts(want).then((got) => {
       setAbstracts((a) => ({ ...a, ...Object.fromEntries(want.map((p) => [p, got[p] ?? ''])) }))
-    }, () => { /* the results stand without them */ })
+    }, () => {
+      setAbstracts(current => {
+        const next = { ...current }
+        for (const id of want) next[id] ??= null
+        return next
+      })
+    })
   }
 
   const run = async (q: PubMedQuery, more = false) => {
     setLoading(true)
     setError(null)
+    setMissing([])
+    add.setError(null)
     try {
       const r = await rapi.pubmed(q)
       setTotal(r.total)
@@ -92,23 +107,44 @@ export function PubMedView({ libs, onAdded }: { libs: Library[]; onAdded: () => 
     }
   }
   const search = () => {
-    if (!terms.trim()) return
+    if (loading || add.busy || !terms.trim()) return
     void run({ q: terms.trim(), from: Number(from) || undefined, to: Number(to) || undefined, types, free, sort, limit: PAGE })
   }
   const add = useAction(async (pmids: string[]) => {
+    setMissing([])
+    setSaving(new Set(pmids))
     const got = await rapi.addPubMed(lib, pmids, coll || undefined)
-    const added = got.filter((g) => !g.exists).length
-    const there = got.length - added
-    setPapers((ps) => ps?.map((p) => {
-      const g = got.find((x) => x.pmid === p.pmid)
-      return g && !p.records.includes(g.id) ? { ...p, records: [...p.records, g.id] } : p
+    const byPMID = new Map(got.map(g => [g.pmid, g]))
+    setPapers(ps => ps?.map(p => {
+      const g = byPMID.get(p.pmid)
+      if (!g || p.records.includes(g.id)) return p
+      return { ...p, records: [...p.records, g.id], libraries: [...(p.libraries ?? []), lib] }
     }) ?? null)
-    setPicked(new Set())
-    const name = cols.find((c) => c.id === coll)?.name ?? libs.find((l) => l.id === lib)?.name ?? 'the library'
-    toast(`${added === 1 ? '1 reference' : added + ' references'} added to ${name}${there ? `, ${there} already there` : ''}`,
-      got.length === 1 ? { label: 'Open', run: () => navigate(placePath({ lib, record: got[0].id })) } : undefined)
-    onAdded()
+    if (coll) setFiled(before => new Set([...before, ...got.map(g => `${coll}/${g.pmid}`)]))
+    setPicked(before => new Set([...before].filter(pmid => !byPMID.has(pmid))))
+    if (got.length) {
+      const added = coll ? got.length : got.filter(g => !g.exists).length
+      const there = got.length - added
+      const name = cols.find(c => c.id === coll)?.name ?? libs.find(l => l.id === lib)?.name ?? 'the library'
+      const message = added ? `${added === 1 ? '1 reference' : added + ' references'} added to ${name}${there ? `, ${there} already there` : ''}` : `Already in ${name}`
+      toast(message, got.length === 1 ? { label: 'Open', run: () => navigate(placePath({ lib, coll, record: got[0].id })) } : undefined)
+      onAdded()
+    }
+    setMissing(pmids.filter(p => !byPMID.has(p)))
   })
+  const changeDestination = (lib: number, coll: number) => {
+    setMissing([])
+    add.setError(null)
+    choose({ lib, coll })
+  }
+  const savingPaper = (pmid: string) => add.busy && saving.has(pmid)
+  const action = (p: Paper) => {
+    if (coll && filed.has(`${coll}/${p.pmid}`)) return <Badge tone="ok">In collection</Badge>
+    if (!coll && p.libraries?.includes(lib)) return <Badge tone="ok">In library</Badge>
+    const pending = savingPaper(p.pmid)
+    return <Button icon={pending ? undefined : 'plus'} busy={pending} disabled={!canAdd || loading || add.busy}
+      onClick={() => void add.run([p.pmid])}>{pending ? 'Adding…' : 'Add'}</Button>
+  }
   // The abstract under a result, opened and closed.
   const flipOpen = (pmid: string) => {
     const next = new Set(opened)
@@ -145,54 +181,64 @@ export function PubMedView({ libs, onAdded }: { libs: Library[]; onAdded: () => 
             <Icon name="search" size={18} />
             <input type="search" value={terms} onChange={(e) => setTerms(e.target.value)} placeholder="Search PubMed" aria-label="Search PubMed" autoFocus />
           </label>
-          <Button kind="primary" type="submit" busy={loading} disabled={!terms.trim()}>Search</Button>
+          <Button kind="primary" type="submit" busy={loading} disabled={add.busy || !terms.trim()}>Search</Button>
         </div>
-        <div className="ref-pm-filters">
-          <label className="ref-pm-year"><span>From</span><input inputMode="numeric" value={from} onChange={(e) => setFrom(e.target.value.replace(/\D/g, '').slice(0, 4))} aria-label="From year" placeholder="Year" /></label>
-          <label className="ref-pm-year"><span>To</span><input inputMode="numeric" value={to} onChange={(e) => setTo(e.target.value.replace(/\D/g, '').slice(0, 4))} aria-label="To year" placeholder="Year" /></label>
-          <select value={sort} onChange={(e) => setSort(e.target.value as 'relevance' | 'date')} aria-label="Sort">
-            <option value="relevance">Best match</option>
-            <option value="date">Most recent</option>
-          </select>
-          <label className="ref-pm-check"><input type="checkbox" checked={free} onChange={(e) => setFree(e.target.checked)} />Free full text</label>
-        </div>
-        <div className="ref-pm-types" role="group" aria-label="Publication types">
-          {TYPES.map((t) => (
-            <button key={t} type="button" className={`ref-tag${types.includes(t) ? ' on' : ''}`} aria-pressed={types.includes(t)}
-              onClick={() => setTypes(types.includes(t) ? types.filter((x) => x !== t) : [...types, t])}>{t}</button>
-          ))}
-        </div>
+        {compact && <Button className="ref-filter-toggle" icon="filter" type="button" aria-expanded={filtering}
+          onClick={() => setFiltering(!filtering)}>{filters ? `Filters (${filters})` : 'Filters'}</Button>}
+        {(!compact || filtering) && <>
+          <div className="ref-pm-filters">
+            <label className="ref-pm-year"><span>From</span><input inputMode="numeric" value={from} onChange={(e) => setFrom(e.target.value.replace(/\D/g, '').slice(0, 4))} aria-label="From year" placeholder="Year" /></label>
+            <label className="ref-pm-year"><span>To</span><input inputMode="numeric" value={to} onChange={(e) => setTo(e.target.value.replace(/\D/g, '').slice(0, 4))} aria-label="To year" placeholder="Year" /></label>
+            <select value={sort} onChange={(e) => setSort(e.target.value as 'relevance' | 'date')} aria-label="Sort">
+              <option value="relevance">Best match</option>
+              <option value="date">Most recent</option>
+            </select>
+            <label className="ref-pm-check"><input type="checkbox" checked={free} onChange={(e) => setFree(e.target.checked)} />Free full text</label>
+          </div>
+          <div className="ref-pm-types" role="group" aria-label="Publication types">
+            {TYPES.map((t) => (
+              <button key={t} type="button" className={`ref-tag${types.includes(t) ? ' on' : ''}`} aria-pressed={types.includes(t)}
+                onClick={() => setTypes(types.includes(t) ? types.filter((x) => x !== t) : [...types, t])}>{t}</button>
+            ))}
+          </div>
+        </>}
       </form>
       <ErrorText error={error ?? add.error} />
       {suggestion && asked && !loading && (
-        <p className="ref-pm-spell">Did you mean <button type="button" className="ref-link" onClick={() => {
+        <p className="ref-pm-spell">Did you mean <button type="button" className="ref-link" disabled={add.busy} onClick={() => {
           setTerms(suggestion)
           void run({ ...asked, q: suggestion, offset: 0 })
         }}>{suggestion}</button>?</p>
       )}
-      {papers !== null && (
+      {missing.length > 0 && <div role="alert" className="error-text">
+        {missing.length === 1 ? `Could not add PMID ${missing[0]}.` : `Could not add ${missing.length} papers.`} Try again.
+      </div>}
+      {writable.length > 0 && (
         <div className="ref-pm-bar">
-          <span className="muted">{total === 1 ? '1 result' : `${total.toLocaleString()} results`}</span>
+          {papers !== null && <span className="muted ref-pm-total">{total === 1 ? '1 result' : `${total.toLocaleString()} results`}</span>}
           <span className="grow" />
-          {writable.length > 1 && (
-            <select value={lib} onChange={(e) => setLib(Number(e.target.value))} aria-label="Add to library">
+          <span className="muted">Save to</span>
+          {writable.length === 1 ? <span>{writable[0].name}</span> : (
+            <select value={lib} disabled={add.busy} onChange={(e) => changeDestination(Number(e.target.value), 0)} aria-label="Add to library">
               {writable.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select>
           )}
+          {compact && tree.length > 0 && <span className="muted">Collection</span>}
           {tree.length > 0 && (
-            <select value={coll} onChange={(e) => setColl(Number(e.target.value))} aria-label="Add to collection">
+            <select value={coll} disabled={add.busy} onChange={(e) => changeDestination(lib, Number(e.target.value))} aria-label="Add to collection">
               <option value={0}>No collection</option>
               {tree.map(({ c, depth }) => <option key={c.id} value={c.id}>{'\u00a0\u00a0'.repeat(depth) + c.name}</option>)}
             </select>
           )}
-          {picked.size > 0 && <Button kind="primary" icon="plus" busy={add.busy} disabled={!lib} onClick={() => void add.run([...picked])}>Add {picked.size}</Button>}
+          {picked.size > 0 && <Button kind="primary" icon="plus" busy={add.busy} disabled={!canAdd || loading} onClick={() => void add.run([...picked])}>Add {picked.size}</Button>}
         </div>
       )}
+      {picked.size >= MAX_PAPERS && <p role="status">Add up to {MAX_PAPERS} papers at a time.</p>}
       {papers === null ? (loading ? <Loading /> : null) : papers.length === 0 ? <Empty icon="search" text="Nothing found" /> : (
         <ul className="ref-pm-list">
           {papers.map((p) => (
             <li key={p.pmid} className={`ref-pm-item${picked.has(p.pmid) ? ' picked' : ''}`}>
-              <label className="ref-check"><input type="checkbox" checked={picked.has(p.pmid)} onChange={() => flip(p.pmid)} aria-label={`Select ${p.title}`} /></label>
+              <label className="ref-check"><input type="checkbox" disabled={add.busy || (picked.size >= MAX_PAPERS && !picked.has(p.pmid))} checked={picked.has(p.pmid)} onChange={() => flip(p.pmid)} aria-label={`Select ${p.title}`} /></label>
               <div className="ref-pm-text">
                 <a className="ref-pm-title" href={`https://pubmed.ncbi.nlm.nih.gov/${p.pmid}/`} target="_blank" rel="noopener noreferrer"
                   aria-describedby={peek?.pmid === p.pmid ? 'ref-pm-peek' : undefined}
@@ -203,18 +249,22 @@ export function PubMedView({ libs, onAdded }: { libs: Library[]; onAdded: () => 
                 {(p.pubTypes ?? []).filter((t) => TYPES.includes(t)).length > 0 && (
                   <span className="ref-pm-badges">{(p.pubTypes ?? []).filter((t) => TYPES.includes(t)).map((t) => <Badge key={t}>{t}</Badge>)}</span>
                 )}
-                {abstracts[p.pmid] !== '' && (
-                  <button type="button" className="ref-pm-more" aria-expanded={opened.has(p.pmid)} onClick={() => flipOpen(p.pmid)}>
-                    <Icon name={opened.has(p.pmid) ? 'chevronUp' : 'chevronDown'} size={16} />Abstract
-                  </button>
-                )}
-                {opened.has(p.pmid) && (
-                  <p className="ref-pm-abstract">{abstracts[p.pmid] ?? 'Loading…'}</p>
+                <div className="ref-pm-tools">
+                  {abstracts[p.pmid] !== '' && (
+                    <button type="button" className="ref-pm-more" aria-expanded={opened.has(p.pmid)} onClick={() => flipOpen(p.pmid)}>
+                      <Icon name={opened.has(p.pmid) ? 'chevronUp' : 'chevronDown'} size={16} />Abstract
+                    </button>
+                  )}
+                  {compact && action(p)}
+                </div>
+                {opened.has(p.pmid) && (abstracts[p.pmid] === null
+                  ? <div role="alert" className="ref-pm-abstract">
+                    Could not load the abstract. <Button type="button" onClick={() => readAbstracts([p.pmid])}>Try again</Button>
+                  </div>
+                  : abstracts[p.pmid] !== '' && <p className="ref-pm-abstract">{abstracts[p.pmid] ?? 'Loading…'}</p>
                 )}
               </div>
-              {p.records.length > 0
-                ? <Badge tone="ok">In library</Badge>
-                : <Button icon="plus" disabled={!lib || add.busy} onClick={() => void add.run([p.pmid])}>Add</Button>}
+              {!compact && action(p)}
             </li>
           ))}
         </ul>
@@ -225,7 +275,7 @@ export function PubMedView({ libs, onAdded }: { libs: Library[]; onAdded: () => 
         </div>
       )}
       {papers && asked && papers.length < total && papers.length < 10000 && (
-        <div className="ref-more"><Button busy={loading} onClick={() => void run({ ...asked, offset: papers.length }, true)}>More results</Button></div>
+        <div className="ref-more"><Button busy={loading} disabled={add.busy} onClick={() => void run({ ...asked, offset: papers.length }, true)}>More results</Button></div>
       )}
     </div>
   )

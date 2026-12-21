@@ -136,6 +136,7 @@ func TestSearchGroupsPage(t *testing.T) {
 	}
 	groups := []group{
 		{"files", "/api/v1/files/search?q=zinnia", keysOf("items", "path"), own + shared + pages, "secret"},
+		{"files typo", "/api/v1/files/search?q=zinnai", keysOf("items", "path"), own + shared + pages, "secret"},
 		{"notes", "/api/v1/notes/search?q=zinnia", keysOf("pages", "title"), pages, "secret"},
 		{"deck", "/api/v1/deck/search?q=zinnia", keysOf("cards", "title"), 19, "secret"},
 		{"references", "/api/v1/references/search?q=zinnia", keysOf("items", "id"), 13, ""},

@@ -61,9 +61,10 @@ export function offsetAt(t: number, tz: string): number {
 // hour, the first.
 export function instantOf(w: Wall, tz: string): number {
   const guess = Date.UTC(w.y, w.m - 1, w.d, w.h, w.mi, w.s)
-  // The offsets half a day either side cover any one change.
-  const before = guess - offsetAt(guess - 43_200_000, tz)
-  const after = guess - offsetAt(guess + 43_200_000, tz)
+  // The guess treats the wall clock as UTC. Sample a full day either
+  // side so both offsets are found even beyond UTC+12.
+  const before = guess - offsetAt(guess - 86_400_000, tz)
+  const after = guess - offsetAt(guess + 86_400_000, tz)
   const fits = [before, after].filter((t) => {
     const x = wallAt(t, tz)
     return x.h === w.h && x.mi === w.mi && x.d === w.d

@@ -109,33 +109,38 @@ func FindIDs(text string) []IDs {
 // too) and PMCIDs, each once in order. What is not an identifier is
 // returned in rest, so a person sees what was not understood.
 func FindList(text string) (ids []IDs, rest []string) {
-	seen := map[string]bool{}
-	for _, tok := range strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == '\r' || r == ',' || r == ';' || r == ' ' || r == '\t' }) {
-		var id IDs
-		switch {
-		case NormalizeDOI(tok) != "":
-			id.DOI = NormalizeDOI(tok)
-		default:
-			if p, ok := ParsePMCID(tok); ok && strings.Contains(strings.ToUpper(tok), "PMC") {
-				id.PMCID = p
-			} else if p, ok := ParsePMID(tok); ok {
-				id.PMID = p
-			}
-		}
-		key := id.DOI + id.PMID + id.PMCID
-		switch {
-		case key == "":
-			// Labels written before an identifier ("PMID: 123") are not
-			// identifiers themselves.
-			if t := strings.TrimSpace(tok); t != "" && !labels[strings.ToLower(strings.TrimSuffix(t, ":"))] {
-				rest = append(rest, t)
-			}
-		case !seen[key]:
-			seen[key] = true
+	seen := map[IDs]bool{}
+	WalkList(text, func(tok string, id IDs) {
+		if id == (IDs{}) {
+			rest = append(rest, tok)
+		} else if !seen[id] {
+			seen[id] = true
 			ids = append(ids, id)
 		}
-	}
+	})
 	return ids, rest
+}
+
+// WalkList visits each input in a pasted list, including repeats. The
+// original spelling can be pasted again even when a normalised DOI
+// contains a separator. An unrecognised input has an empty IDs value.
+func WalkList(text string, visit func(string, IDs)) {
+	for _, tok := range strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == '\r' || r == ',' || r == ';' || r == ' ' || r == '\t' }) {
+		tok = strings.TrimSpace(tok)
+		// In "PMID: 123" only the number is an input.
+		if tok == "" || labels[strings.ToLower(strings.TrimSuffix(tok, ":"))] {
+			continue
+		}
+		var id IDs
+		if d := NormalizeDOI(tok); d != "" {
+			id.DOI = d
+		} else if p, ok := ParsePMCID(tok); ok {
+			id.PMCID = p
+		} else if p, ok := ParsePMID(tok); ok {
+			id.PMID = p
+		}
+		visit(tok, id)
+	}
 }
 
 // labels are the words people write before an identifier.

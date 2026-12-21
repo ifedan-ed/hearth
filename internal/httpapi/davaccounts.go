@@ -271,6 +271,20 @@ func (s *Server) registerDavAccounts() {
 			if err != nil {
 				return nil, err
 			}
+			// This link was spent. If we cannot issue the profile, revoke
+			// only the password made for it. This also schedules removal
+			// of any mailbox passwords already attached to this profile.
+			issued := false
+			defer func() {
+				if issued {
+					return
+				}
+				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				defer cancel()
+				if err := s.auth.RevokeAppPassword(cleanup, p.UserID, p.AppPasswordID); err != nil && !errors.Is(err, fault.NotFound) {
+					s.log.ErrorContext(cleanup, "dav profile: revoking the unused profile's app password", "err", err)
+				}
+			}()
 			u, err := s.users.Get(ctx, p.UserID)
 			if errors.Is(err, fault.NotFound) || (err == nil && u.Disabled) {
 				return davProfileExpiredPage(), nil
@@ -303,16 +317,9 @@ func (s *Server) registerDavAccounts() {
 			}
 			signed, err := s.signProfile(ctx, body)
 			if err != nil {
-				// The token is spent and the profile is not handed out: the
-				// app password it was made for (and the mailbox passwords
-				// tied to it, by the sweep) would only linger unused, so it
-				// goes now. The person taps Add again once the signer is
-				// fixed.
-				if rerr := s.auth.RevokeAppPassword(ctx, u.ID, p.AppPasswordID); rerr != nil && !errors.Is(rerr, fault.NotFound) {
-					s.log.ErrorContext(ctx, "dav profile: revoking the unsigned profile's app password", "err", rerr)
-				}
 				return davProfileNotSignedPage(), nil
 			}
+			issued = true
 			return &davProfileDownloadOutput{Status: http.StatusOK, ContentType: mobileconfig.MediaType, ContentDisposition: `attachment; filename="` + davProfileFile + `"`,
 				CacheControl: "no-store", Body: signed}, nil
 		})

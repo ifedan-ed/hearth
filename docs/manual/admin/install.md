@@ -47,7 +47,9 @@ Each optional service adds to that:
 
 ## Building the image
 
-Hearth is built from source. The build compiles the web app, the Go
+For the published image, follow the [quick start](quick-start.md).
+The steps below are for installations with access to both source
+repositories. The build compiles the web app, the Go
 server and the helper engines (PDF, pictures, text recognition, Typst)
 from source, so the first build takes a long time; later builds reuse
 Docker's caches.
@@ -87,18 +89,24 @@ layout:
   data/sync-lineage/
 ```
 
-1. Copy `deploy/postgres/postgresql.conf` from the repository into
-   `postgres/`. It is sized for a 2 GB Postgres container; raise
-   `shared_buffers` and `effective_cache_size` with the memory you give
-   it.
+1. From the deployment folder, copy the PostgreSQL settings from your
+   Hearth checkout. Replace `/path/to/hearth` with its location. The
+   PostgreSQL process in the container needs to read this file.
+
+   ```sh
+   install -d -m 755 postgres
+   install -m 644 /path/to/hearth/deploy/postgres/postgresql.conf postgres/postgresql.conf
+   ```
+
+   These settings assume 2 GB for PostgreSQL. Raise `shared_buffers`
+   and `effective_cache_size` if you give it more memory.
 
 2. Make the master key. It seals secrets in the database (two-factor
    secrets, external storage passwords, encryption keys).
 
    ```sh
    mkdir -p secrets data/files data/sync-lineage
-   openssl rand -hex 32 > secrets/master.key
-   chmod 600 secrets/master.key
+   (umask 077 && set -C && openssl rand -hex 32 > secrets/master.key)
    ```
 
 3. Give the data folders to the user the container runs as (65532):
@@ -204,16 +212,17 @@ services:
   hearth-valkey:
     image: valkey/valkey:9-alpine
     restart: unless-stopped
-    command: ["sh", "-c", "exec valkey-server --requirepass \"$$VALKEY_PASSWORD\" --appendonly yes --save '' --maxmemory 256mb --maxmemory-policy noeviction"]
+    command: ["sh", "-c", "exec docker-entrypoint.sh valkey-server --requirepass \"$$VALKEY_PASSWORD\" --appendonly yes --save '' --maxmemory 256mb --maxmemory-policy noeviction"]
     environment:
       VALKEY_PASSWORD: ${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env}
     volumes:
       - ./data/valkey:/data
     healthcheck:
-      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$VALKEY_PASSWORD\" valkey-cli ping | grep -qx PONG"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$VALKEY_PASSWORD\" valkey-cli --user default ping | grep -qx PONG"]
       interval: 10s
       retries: 10
-    mem_limit: 320m
+    # Leave room for buffers and rewriting the append-only file.
+    mem_limit: 512m
 
 volumes:
   scratch:
@@ -229,11 +238,20 @@ networks:
 Pin the Postgres and Valkey images to exact versions (or digests) once
 you have chosen them, so an update is always a decision you make.
 
-Put the passwords in `.env` beside the compose file:
+Create `.env` beside the compose file on the first installation.
+Keep the existing passwords on an upgrade.
 
 ```sh
-POSTGRES_PASSWORD=<openssl rand -hex 24>
-VALKEY_PASSWORD=<openssl rand -hex 32>
+(
+  umask 077
+  set -eC
+  {
+    printf 'POSTGRES_PASSWORD='
+    openssl rand -hex 24
+    printf 'VALKEY_PASSWORD='
+    openssl rand -hex 32
+  } > .env
+)
 ```
 
 Every other setting is described in the
@@ -247,7 +265,8 @@ Every other setting is described in the
 1. Start the services:
 
    ```sh
-   docker compose up -d
+   docker compose config --quiet
+   docker compose up -d --wait
    ```
 
    Hearth applies its database migrations before it starts serving.
@@ -255,21 +274,22 @@ Every other setting is described in the
 2. Check that it is ready:
 
    ```sh
-   curl -fsS http://127.0.0.1:8080/readyz
+   curl -fsS --retry 60 --retry-connrefused --retry-delay 2 http://127.0.0.1:8080/readyz
    ```
 
    `/healthz` answers as soon as the process runs; `/readyz` answers
    only when Postgres, Valkey, the file store and the event stream all
    work.
 
-3. Make the first administrator. The password is read from standard
-   input, so it never appears in the process list or your shell history.
-   Run:
+3. Save a strong password in your password manager. Place just that
+   password in a new file named `admin-password.txt` with mode `600`
+   in the deployment folder. Replace the email address with yours.
+   Hearth reads the password from standard input.
 
    ```sh
    docker compose exec -T hearth /hearth user create \
-     --username admin --email admin@example.org --admin < admin-password.txt
-   rm admin-password.txt
+     --username admin --email admin@example.org --admin < admin-password.txt &&
+     rm admin-password.txt
    ```
 
 4. Open `https://hearth.example.org` (after setting up the proxy below)
@@ -285,11 +305,17 @@ ahead, text recognition, imports, backups and timed jobs. Give the
 jobs container its own memory limit and a lower processor weight, so
 heavy work never slows the web pages.
 
+Give the two processes separate temporary folders. Each cleans its
+own `SCRATCH_DIR` at startup. The image provides `web` and `jobs`
+under `/data/scratch`. Keep the same meeting settings, credentials
+and certificate mounts on both services.
+
 ```yaml
   hearth:
     # as above, plus:
     environment:
       HEARTH_ROLE: web
+      SCRATCH_DIR: /data/scratch/web
 
   hearth-jobs:
     image: hearth:local
@@ -298,6 +324,7 @@ heavy work never slows the web pages.
     environment:
       # the same settings as hearth, then:
       HEARTH_ROLE: jobs
+      SCRATCH_DIR: /data/scratch/jobs
     volumes:
       # the same volumes as hearth
     depends_on:
@@ -335,18 +362,78 @@ When the proxy runs on the Docker host, its connections come from the
 gateway of the Docker network Hearth is on (`172.31.184.1` in the
 example). If the container is on several networks, list every gateway.
 
+### Keeping sign-in addresses private
+
+Use [Hearth's request log](monitoring.md#reading-the-logs) for
+troubleshooting. It records the route, result, duration and a request
+ID. Most installations can leave the proxy's access log off.
+
+A booking management link can let the holder change or cancel an
+appointment. A meeting link can grant entry to the lobby. A sign-in
+callback can carry a temporary code. Keep the entire address out of
+proxy logs, including its path. Removing only the query is insufficient.
+
+The examples below also protect proxy errors. Check any other
+load balancer, ingress, host, log collector or debugging tool in front
+of Hearth. Keep headers such as `Referer`, `Location`, cookies, tokens
+and request bodies out of logs. Forward the original request to Hearth
+over a trusted connection. Always share the HTTPS address.
+
+To check the setup, use a test server and an invented link such as
+`/p/booking/example-private-check`. Try a successful request, a
+redirect and an unavailable test backend. Search all log destinations
+for the test marker. Avoid putting a real invitation in this check.
+Changing the configuration affects future records. Check existing
+logs and their retention separately.
+
 ### Configuring Caddy
 
+The example leaves access logging off. Its global
+[log filter](https://caddyserver.com/docs/caddyfile/directives/log#filter)
+also removes URLs and headers from proxy errors. Merge the global
+block with any existing options at the top of your Caddyfile.
+It affects every site using that default logger.
+
 ```
+{
+	log default {
+		format filter {
+			wrap json
+			request>uri delete
+			request>headers delete
+			resp_headers delete
+		}
+	}
+}
+
+http://hearth.example.org {
+	redir https://hearth.example.org/ 303
+}
+
 hearth.example.org {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:8080
 }
 ```
 
+If you also want a proxy access log, add this block inside the HTTPS
+site. It keeps the method, status, duration and size. Apply the same
+filter to any other log destination that receives these requests.
+
+```
+log {
+	format filter {
+		wrap json
+		request>uri delete
+		request>headers delete
+		resp_headers delete
+	}
+}
+```
+
 Caddy gets the certificate, flushes the event stream as it comes and
-sets `X-Forwarded-For` itself. `encode` compresses pages and API answers;
-files being saved and ranged requests come with `Cache-Control:
+sets `X-Forwarded-For` itself. `encode` compresses pages and API answers.
+Files being saved and ranged requests come with `Cache-Control:
 no-transform`, which `encode` respects, so they keep their length and
 their ranges.
 
@@ -367,16 +454,29 @@ address, in `TRUSTED_PROXIES`):
       traefik.http.routers.hearth.rule: Host(`hearth.example.org`)
       traefik.http.routers.hearth.entrypoints: websecure
       traefik.http.routers.hearth.tls.certresolver: letsencrypt
+      traefik.http.routers.hearth.observability.accesslogs: "false"
       traefik.http.services.hearth.loadbalancer.server.port: "8080"
+      traefik.http.middlewares.hearth-private.headers.customrequestheaders.Referer: ""
+      traefik.http.middlewares.hearth-private.headers.customresponseheaders.Referrer-Policy: no-referrer
       traefik.http.middlewares.hearth-compress.compress: "true"
-      traefik.http.routers.hearth.middlewares: hearth-compress
+      traefik.http.routers.hearth.middlewares: hearth-private,hearth-compress
 ```
 
+Use a release with [per-router logging](https://doc.traefik.io/traefik/reference/routing-configuration/http/routing/observability/).
+Keep the privacy middleware and access log setting on every Hearth
+router, including the download routes below. Protect
+[process logs](https://doc.traefik.io/traefik/reference/install-configuration/observability/logs-and-accesslogs/)
+separately. This example uses a dedicated Linux proxy and discards its
+process log. On a shared proxy, arrange filtering before storage and
+check each output instead.
+
 Traefik streams responses and sets no body limit by default. Raise the
-entry point's timeouts for long uploads:
+entry point's timeouts for long uploads.
 
 ```yaml
-# traefik.yml
+# traefik.yml for a proxy dedicated to Hearth
+log:
+  filePath: /dev/null
 entryPoints:
   websecure:
     address: ":443"
@@ -396,7 +496,16 @@ their own without `hearth-compress`. Over HTTP/2, Traefik has the same
 
 ### Configuring nginx
 
+Put these directives inside `http`. This example keeps a
+[status log](https://nginx.org/en/docs/http/ngx_http_log_module.html#access_log)
+for the HTTPS host. It skips callbacks and discards raw
+[error logs](https://nginx.org/en/docs/ngx_core_module.html#error_log)
+on the two Hearth hosts. If you need errors, use a filter that removes
+request details before writing them anywhere.
+
 ```nginx
+log_format hearth_status '$time_iso8601 $status $body_bytes_sent $request_time';
+
 # The live event stream and Talk use WebSockets on some paths.
 map $http_upgrade $connection_upgrade {
     ""      "";
@@ -414,6 +523,8 @@ server {
     listen 443 ssl;
     http2 on;
     server_name hearth.example.org;
+    access_log /var/log/nginx/hearth.access.log hearth_status;
+    error_log /dev/null;
 
     ssl_certificate     /etc/letsencrypt/live/hearth.example.org/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/hearth.example.org/privkey.pem;
@@ -440,7 +551,14 @@ server {
     proxy_set_header Connection $connection_upgrade;
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header Referer "";
 
+    location ~ ^/api/v1/(meeting-connections/[^/]+|auth/sso|mail/oauth|mounts/oauth)/callback$ {
+        access_log off;
+        proxy_hide_header Referrer-Policy;
+        add_header Referrer-Policy no-referrer always;
+        proxy_pass http://127.0.0.1:8080;
+    }
     location ~ ^/api/v1/(files/content|public/[^/]+/content)$ {
         if ($hearth_as_it_is) {
             gzip off;
@@ -455,7 +573,9 @@ server {
 server {
     listen 80;
     server_name hearth.example.org;
-    return 301 https://$host$request_uri;
+    access_log off;
+    error_log /dev/null;
+    return 303 https://hearth.example.org/;
 }
 ```
 
@@ -507,10 +627,11 @@ and [Talk and calls](calls.md).
    docker compose exec -T hearth-postgres pg_dump -U hearth -Fc hearth > hearth-$(date +%F).dump
    ```
 
-4. Recreate the Hearth containers:
+4. Recreate Hearth. If you have a separate jobs service, add
+   `hearth-jobs` after `hearth` in the same command.
 
    ```sh
-   docker compose up -d hearth hearth-jobs
+   docker compose up -d --wait hearth
    ```
 
    Migrations run at start. Several containers can start at once: one
@@ -578,6 +699,11 @@ helm install hearth deploy/kubernetes/hearth -f my-values.yaml
   `secrets.env`, and every `*_FILE` setting under `secrets.files`,
   mounted as files. `examples/full.yaml` in the chart sets them all.
 - The ingress is set up for nginx with buffering off and no body limit.
+  When you configure meeting accounts with the `nginx` ingress class,
+  the chart adds exact callback paths with access and rewrite logging
+  off. Protect controller errors, other sign-ins and load balancers
+  [separately](#keeping-sign-in-addresses-private). With another
+  controller, also configure the callback paths yourself.
 - Each pod keeps its temporary files on a volume of its own
   (`SCRATCH_DIR`), made and removed with the pod, so the cluster needs a
   StorageClass that provisions volumes on demand.

@@ -103,11 +103,11 @@ To make a list:
 
 ## Working with document libraries
 
-A library is a folder with extra features. It uses the same storage as
-your files: versions, trash, previews, sharing and the virus scan all
-apply. Everyone in the space also finds its libraries in Files, under
-Spaces, so the sync apps can keep them on their computers. People who
-can only view see them read only.
+A library keeps files together with their properties, versions and
+approvals. A manager can turn on Show in Files in Library settings.
+The library then appears under Spaces in Files, where the sync apps
+can keep it on your computer. You can open a library in Spaces even
+when it is hidden in Files.
 
 In a library you can:
 
@@ -122,12 +122,54 @@ In a library you can:
   once, Daily summary or No alerts. The bell is filled while an alert is
   on. Lists have the same bell.
 
-Library settings, for managers, include Retention (days), which keeps
-deleted files and old versions for that long, and New and changed items
-need approval.
+To rename a file, open its details and choose Rename or move. Type
+over the selected name to keep the folder and extension. To move it
+to another folder, edit that part of New path. Choose Move.
 
-> Note: With approval on, readers see the last approved version of each
-> file, and the library shows in Files only to its editors.
+In Library settings, managers can set Retention (days) to keep deleted
+files and old versions for that long. Turn on Content approval to have
+new and changed files reviewed.
+
+With Content approval on, readers see the last approved version while
+an editor works on a change. A new file appears to readers after its
+first approval. Only editors and managers can see this library in Files.
+
+## Reading a document
+
+1. In the space, open a library under Files.
+2. Select the file name.
+3. For a PDF or an Office document, use Page zoom to choose 125%, 150%,
+   200% or 300%. Choose Fit width to see the whole width of the page.
+   For a longer document, select Previous page or Next page, or type
+   a Page number and press Enter.
+
+![A PDF open in a document library.](../images/spaces-document.png)
+
+PDFs and UTF-8 text files (.txt, up to 2 MB) open for reading. If
+Office conversion is available, you can also read Word documents,
+spreadsheets and presentations, including OpenDocument files (.odt,
+.ods and .odp). Reading creates no extra file.
+
+Select Download to save the original format to your device. You can
+also use Download if the preview is unavailable or the file is too
+large to show.
+
+Select Details to see the file's properties. Under Approvals you can
+see decisions and sign-offs. Editors can also select Versions to see
+earlier copies.
+
+Select Open in Details to read the document again, even if a filter
+hides its row in the library. Close the reader or use Back on a phone
+to return to the library. For files without a reader, the details open
+directly and you can select Download there.
+
+If Hearth says the document changed, open it again from the library
+and review the new version before approving it or requesting sign-off.
+If the document is unavailable, refresh the library and check the file
+name. A replacement with the same name is a different file.
+If another editor replaces a file or saves a new version while you
+are moving or deleting it, refresh the list and check the file before
+trying again.
 
 ## Writing pages and news
 
@@ -140,6 +182,9 @@ need approval.
 5. Click Publish to make it visible to readers. When the space needs
    approval, the button is Submit for approval, and the page waits for a
    manager.
+
+If you select Discard changes, you can still select Cancel to keep
+editing. Save your draft before leaving for another app.
 
 Version history lists every saved version; open one and click Restore
 this version to bring it back. Make home page turns a page into the
@@ -244,7 +289,9 @@ menu, header and pages, and without anything a reader cannot use.
 - A table shows the rows of its default view, at most the first 500.
   Columns that hold people, email addresses, phone numbers, lookups and
   calculated values are left out.
-- Files lists the folder you included. Clicking a file downloads it.
+- Files lists the folder you included. A PDF opens in the browser's
+  reader where supported, with a separate Download link. Other files
+  download when clicked.
 
 On a phone, the side menu opens from the button beside the space's name,
 and search from the magnifier. The pages follow the reader's light or

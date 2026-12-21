@@ -11,6 +11,13 @@
 set -euo pipefail
 printf '#!/bin/sh\n# On a CI runner the job has the machine to itself.\nexec "$@"\n' | sudo tee /usr/local/bin/loadwait >/dev/null
 sudo chmod 755 /usr/local/bin/loadwait
+# Only the disposable hosted VM needs this. Both these packages and
+# Playwright's later install-deps come from Ubuntu. A broken unrelated
+# vendor index would otherwise abort the job before the first test.
+if [[ ${RUNNER_ENVIRONMENT:-} == github-hosted && -s /etc/apt/sources.list.d/ubuntu.sources ]]; then
+  printf '%s\n' 'Dir::Etc::sourcelist "/etc/apt/sources.list.d/ubuntu.sources";' \
+    'Dir::Etc::sourceparts "-";' | sudo tee /etc/apt/apt.conf.d/99-hearth-ubuntu >/dev/null
+fi
 # pdftotext, pdffonts and pdfinfo (PDF tests), ffmpeg (video poster
 # frames), age (the backup tests' keys).
 sudo apt-get update -qq

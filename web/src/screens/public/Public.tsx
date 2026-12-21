@@ -7,6 +7,7 @@ import { api, type Schemas } from '../../api/client'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { iconOf, isMarkdown, kindOf, parent } from '../files/paths'
+import { isPDF } from '../../modules/pdf'
 import { sendChunks } from '../files/upload'
 import { Button, ErrorText, Loading } from '../../ui/ui'
 import { Brand } from '../Brand'
@@ -14,6 +15,8 @@ import { Btn, Notice, Secret, SignedOutPage } from '../signin'
 import { resolveIn } from '../files/markdown/refs'
 import { base, contentURL } from './links'
 import './public.css'
+
+const PdfView = lazy(() => import('../files/PdfView'))
 
 // Glyphs the shared icon set lacks, drawn here (stroked, 24px grid).
 const glyphs = {
@@ -156,6 +159,7 @@ function Show({ token, item, name }: { token: string; item: { path: string; mime
     if (!isText) return
     fetch(src, { credentials: 'same-origin' }).then((r) => r.text()).then(setText).catch(() => setText(''))
   }, [src, isText])
+  if (isPDF(name, item.mime)) return <div className="public-pdf"><Suspense fallback={<Loading />}><PdfView key={src} url={src} /></Suspense></div>
   if (item.mime.startsWith('image/') && item.mime !== 'image/heic') return <img className="pub-media" src={src} alt={name} />
   if (item.mime.startsWith('video/')) return <video className="pub-media" src={src} controls preload="metadata" />
   if (item.mime.startsWith('audio/')) return <audio src={src} controls preload="metadata" />

@@ -409,6 +409,9 @@ func (e *Engine) Render(ctx context.Context, src io.Reader, rec Recipe, pics Pic
 		out["max_bytes"] = rec.Output.MaxBytes
 	}
 	spec := map[string]any{"cmd": "render", "ops": ops, "output": out}
+	if rec.StillOnly {
+		spec["still_only"] = true
+	}
 	if svgWidth > 0 {
 		spec["svg_width"] = svgWidth
 	}

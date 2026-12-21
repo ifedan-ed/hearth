@@ -160,6 +160,39 @@ describe('useBackCloses', () => {
     root.unmount()
   })
 
+  it.each([false, true])('one Back skips consecutive closed dialogs and closes only the top live panel (dialog still open: %s)', async (stillOpen) => {
+    pointer(true)
+    history.pushState(null, '', '/files/all/Docs')
+    const panel = vi.fn()
+    const dialog = vi.fn()
+    function Panel({ show }: { show: boolean }) {
+      useBackCloses(true, panel)
+      useBackCloses(show, dialog)
+      return null
+    }
+    const root = createRoot(host)
+    const render = (show: boolean) => act(async () => root.render(createElement(Panel, { show })))
+    try {
+      await render(false)
+      const id = history.state.overlay
+      // Two successive dialogs picked and dismissed with their buttons.
+      await render(true)
+      await render(false)
+      await render(true)
+      await render(false)
+      if (stillOpen) await render(true)
+      await act(async () => {
+        history.back()
+        await vi.waitFor(() => expect(stillOpen ? dialog : panel).toHaveBeenCalledTimes(1))
+      })
+      expect(stillOpen ? panel : dialog).not.toHaveBeenCalled()
+      expect(history.state?.overlay).toBe(stillOpen ? id : undefined)
+      expect(location.pathname).toBe('/files/all/Docs')
+    } finally {
+      await act(async () => root.unmount())
+    }
+  })
+
   it('a close that goes elsewhere (a task panel to its list) replaces the entry back landed on', async () => {
     pointer(true)
     const { navigate } = await import('./router')
@@ -174,6 +207,36 @@ describe('useBackCloses', () => {
     expect(location.pathname).toBe('/tasks')
     expect(history.length).toBe(length)
     root.unmount()
+  })
+
+  it('steps past a closed sidebar to replace the editor with the saved page', async () => {
+    pointer(true)
+    const { navigate } = await import('./router')
+    history.replaceState(null, '', '/spaces/team/pages')
+    history.pushState(null, '', '/spaces/team/pages/1?edit=1')
+    function Editor({ sidebar }: { sidebar: boolean }) {
+      useBackCloses(sidebar, () => {})
+      useBackCloses(true, () => navigate('/spaces/team/pages/1', true))
+      return null
+    }
+    const root = createRoot(host)
+    await act(async () => root.render(createElement(Editor, { sidebar: true })))
+    await act(async () => root.render(createElement(Editor, { sidebar: false })))
+    try {
+      await act(async () => {
+        history.back()
+        await new Promise((r) => addEventListener('popstate', r, { once: true }))
+        await new Promise((r) => addEventListener('popstate', r, { once: true }))
+      })
+      expect(location.pathname + location.search).toBe('/spaces/team/pages/1')
+      await act(async () => {
+        history.back()
+        await new Promise((r) => addEventListener('popstate', r, { once: true }))
+      })
+      expect(location.pathname + location.search).toBe('/spaces/team/pages')
+    } finally {
+      await act(async () => root.unmount())
+    }
   })
 
   it('with a mouse, history is left alone', async () => {

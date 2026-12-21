@@ -47,11 +47,19 @@ type Window struct {
 func wallTime(date time.Time, m int, loc *time.Location) (time.Time, bool) {
 	y, mo, d := date.Date()
 	t := time.Date(y, mo, d, 0, m, 0, 0, loc)
-	if m == 24*60 {
-		return t, true // the end of the day: the next midnight
-	}
-	if t.Hour()*60+t.Minute() != m || t.Day() != d {
+	hour, minute, _ := t.Clock()
+	if m != 24*60 && (hour*60+minute != m || t.Day() != d) {
 		return t, false
+	}
+	// time.Date can choose either occurrence of a repeated wall time.
+	// If it selected the later one, step back by the actual offset
+	// change. Only times near a transition need the previous offset.
+	if change, _ := t.ZoneBounds(); !change.IsZero() && t.Sub(change) < 24*time.Hour {
+		_, before := change.Add(-time.Second).Zone()
+		_, after := t.Zone()
+		if overlap := time.Duration(before-after) * time.Second; overlap > 0 && t.Sub(change) < overlap {
+			t = t.Add(-overlap)
+		}
 	}
 	return t, true
 }

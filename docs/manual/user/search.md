@@ -15,6 +15,11 @@ finds only what you are allowed to see at that moment.
 3. Use the arrow keys and Enter, or click a result, to open it in its
    app.
 
+In Files, you can type part of a file or folder name. If no name
+matches, Hearth also checks for a typing mistake in a single word of
+6 to 24 letters. For example, `quatrerly` can find `Quarterly notes.txt`.
+The other groups keep the spelling you typed.
+
 ![Search results grouped by kind.](../images/search-results.png)
 
 ## Seeing all the results of one group

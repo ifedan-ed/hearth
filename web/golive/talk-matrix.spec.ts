@@ -23,7 +23,7 @@ import { chromium, expect, test, type Browser, type Page } from '@playwright/tes
 import { signIn, signedIn } from '../e2e/helpers'
 import { sample, summary } from './callq'
 
-type Step = { at: number; who: string; do: string; chat?: string; video?: boolean; text?: string; quote?: string; to?: string; preview?: boolean }
+type Step = { at: number; who: string; do: string; chat?: string; video?: boolean; text?: string; quote?: string; to?: string; preview?: boolean; unread?: boolean }
 type Scenario = { id: string; at: number; len: number; steps: Step[] }
 type Plan = { t0: number; names: Record<string, string>; group: string; chats: { by: string; with: string[]; name?: string }[]; scenarios: Scenario[]; end: number }
 
@@ -41,6 +41,30 @@ const chromeArgs = [
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, Math.max(0, ms)))
 const title = (chat: string) => (chat === 'group' ? plan!.group : plan!.names[chat])
+
+// Runs in the page. A local lock alone can appear before anyone joins.
+function connected(names: string[]) {
+  const room = (window as unknown as { hearthCall?: {
+    state: string; remoteParticipants: Map<string, { name: string }>
+  } }).hearthCall
+  const dialog = document.querySelector('.call-full')
+  if (!dialog?.querySelector('.call-lock') || room?.state !== 'connected') return false
+  if (/Connecting|Reconnecting|Calling|Waiting for|Call ended/i.test(dialog.querySelector('.call-status')?.textContent ?? '')) return false
+  const here = [...room.remoteParticipants.values()].map((p) => p.name).sort()
+  return here.length === names.length && names.every((name, i) => here[i] === name)
+}
+
+// Two consecutive increases on one live microphone stream. The phone
+// emulator is silent, so audio energy alone cannot establish transport.
+function audioProgress(rows: Record<string, any>[], after: number, before: number) {
+  const span = rows.filter((r) => r.t >= after && r.t < before)
+  for (let i = 2; i < span.length; i++) {
+    const [a, b, c] = span.slice(i - 2, i + 1)
+    if (a.audioStream && a.audioStream === b.audioStream && b.audioStream === c.audioStream &&
+        a.audioBytes < b.audioBytes && b.audioBytes < c.audioBytes && c.t - a.t <= 4_000) return c.t as number
+  }
+  return 0
+}
 
 // One page playing one of the plan's clients.
 class Actor {
@@ -131,6 +155,9 @@ class Actor {
     const events: Record<string, unknown>[] = []
     const ev = (what: string, extra: Record<string, unknown> = {}) => events.push({ t: Date.now(), what, ...extra })
     let answered = 0, joinMs = -1, endedSeenAt = 0
+    const peers = s.steps.filter((x) => ['answer', 'call'].includes(x.do) && x.who !== this.who)
+      .map((x) => title(x.who)).sort()
+    const at = (action: string) => start + s.steps.find((x) => x.do === action)!.at * 1000
     const seen = { pics: 0, voices: 0 }
     const counts = async () => ({ pics: await this.messages().locator('.talk-msg img').count(), voices: await this.messages().locator('.talk-voice').count() })
     await sleep(start - Date.now())
@@ -171,8 +198,17 @@ class Actor {
         case 'unshare': await dlg.getByRole('button', { name: 'Stop sharing' }).click(); break
         case 'netOff': await page.context().setOffline(true); break
         case 'netOn': await page.context().setOffline(false); break
-        case 'hangup': await dlg.getByRole('button', { name: 'Leave' }).first().click(); break
-        case 'endAll': await dlg.getByRole('button', { name: 'End for everyone' }).click(); break
+        case 'hangup':
+        case 'endAll': {
+          const button = dlg.getByRole('button', { name: st.do === 'endAll' ? 'End for everyone' : 'Leave', exact: true }).first()
+          await expect(button).toBeVisible()
+          expect(await page.evaluate(connected, peers), 'the call is still connected at hang-up').toBe(true)
+          ev('endPressed')
+          await button.click()
+          await expect(dlg).toHaveCount(0, { timeout: 45_000 })
+          ev('closed')
+          break
+        }
         case 'expectEnded': {
           // Every status line until the call's screen closes (50 ms apart):
           // Call ended must be among them, never "come back".
@@ -201,9 +237,15 @@ class Actor {
           await this.openChat(st.chat!)
           const box = page.getByRole('textbox', { name: 'Message' })
           await box.fill(st.text!)
+          ev('submit')
           await box.press('Enter')
           await expect(this.message(st.text!)).toBeVisible({ timeout: 30_000 })
           ev('sent', { text: st.text })
+          if (st.unread) {
+            const own = this.messages().locator('.talk-msg.mine[data-seq]').filter({ hasText: st.text! })
+            await expect(own.getByLabel('Sent', { exact: true })).toBeVisible({ timeout: 8_000 })
+            ev('unread')
+          }
           break
         }
         case 'waitText': {
@@ -212,7 +254,10 @@ class Actor {
           await expect(m).toBeVisible({ timeout: 90_000 })
           ev('arrived', { text: st.text })
           if (st.quote) await expect(m.locator('.talk-quote-text')).toContainText(st.quote, { timeout: 10_000 })
-          if (st.preview) await expect(m.locator('.talk-linkcard')).toBeVisible({ timeout: 60_000 })
+          if (st.preview) {
+            await expect(m.locator('.talk-linkcard')).toBeVisible({ timeout: 60_000 })
+            ev('preview')
+          }
           break
         }
         case 'gif': {
@@ -252,7 +297,7 @@ class Actor {
         case 'waitRead': {
           await this.openChat(st.chat!)
           // One's own bubble (a reply quoting it holds the same words).
-          const own = this.messages().locator('.talk-msg.mine').filter({ hasText: st.text! }).first()
+          const own = this.messages().locator('.talk-msg.mine[data-seq]').filter({ hasText: st.text! })
           await expect(own.getByLabel('Read', { exact: true })).toBeVisible({ timeout: 90_000 })
           ev('read')
           break
@@ -277,13 +322,11 @@ class Actor {
       try {
         await step(st)
         if ((st.do === 'answer' || st.do === 'call') && joinMs < 0) {
-          // Joined: the call says it is encrypted end to end (its keys
-          // agreed) once the room is connected.
-          await expect(this.call().getByLabel('Encrypted end to end')).toBeVisible({ timeout: 60_000 }).catch(() => {})
-          if (st.do === 'answer') {
-            joinMs = Date.now() - answered
-            ev('live')
-          }
+          const until = Date.now() + 60_000
+          await this.page.waitForFunction(connected, peers, { timeout: 60_000, polling: 150 })
+          await expect(this.call().getByLabel('Encrypted end to end')).toBeVisible({ timeout: Math.max(1, until - Date.now()) })
+          joinMs = Date.now() - answered
+          ev('live')
         }
       } catch (e) {
         const why = (e as Error).message.split('\n')[0]
@@ -305,6 +348,28 @@ class Actor {
     // and its status line, each change with its time from the start.
     const rows = ((await this.page.evaluate(() => (window as unknown as { callq?: Record<string, any>[] }).callq)) ?? [])
       .filter((r) => r.t >= start && r.t < end)
+      .sort((a, b) => a.t - b.t)
+    const together = rows.filter((r) => peers.length > 0 && r.present?.length === peers.length &&
+      peers.every((name, i) => r.present[i] === name))
+    const lastLiveAt = together.at(-1)?.t ?? 0
+    const fail = (step: string, why: string) => {
+      ev('failed', { step, why })
+      this.failures.push(`${s.id}: ${this.who} ${step}: ${why}`)
+    }
+    if (peers.length) {
+      const endAt = at(s.steps.some((x) => x.do === 'endAll') ? 'endAll' : 'hangup')
+      if (lastLiveAt < endAt - 3_000) fail('end', 'lost the other callers before the scheduled hang-up')
+      if (peers.length === 2 && together.length < 3) fail('group', 'no sustained three-person call')
+    }
+    const recovery: Record<string, number> = {}
+    if (s.steps.some((x) => x.who === 'android' && x.do === 'netOn')) {
+      recovery.beforeAudioAt = audioProgress(together, start, at('netOff'))
+      recovery.audioAt = audioProgress(together, at('netOn'), at('background'))
+      recovery.foregroundAudioAt = audioProgress(together, at('foreground'), at('hangup'))
+      if (!recovery.beforeAudioAt || !recovery.audioAt || !recovery.foregroundAudioAt) {
+        fail('recovery', 'missing advancing audio before the drop or after network or foreground return')
+      }
+    }
     const screen: string[] = []
     let was = ''
     for (const r of rows) {
@@ -312,7 +377,8 @@ class Actor {
       if (now !== was) screen.push(`+${((r.t - start) / 1000).toFixed(0)}s ${now}`)
       was = now
     }
-    this.log({ scenario: s.id, events, joinMs, endedSeenAt, screen, ...sum })
+    this.log({ scenario: s.id, plannedAt: start, events, joinMs, endedSeenAt, lastLiveAt, screen, recovery,
+      together: peers.length === 2 ? together.map((r) => r.t) : [], ...sum })
   }
 }
 

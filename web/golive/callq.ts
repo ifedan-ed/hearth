@@ -23,6 +23,12 @@ export async function sample(page: Page) {
       const room = w.hearthCall
       if (room) {
         row.state = room.state
+        // Local to the page and its test. The report keeps only timestamps
+        // when all expected peers were here with the lock on screen.
+        if (row.inCall && room.state === 'connected' && document.querySelector('.call-full .call-lock') &&
+            !/Connecting|Reconnecting|Calling|Waiting for|Call ended/i.test(String(row.status))) {
+          row.present = Array.from(room.remoteParticipants.values(), (p: any) => p.name).sort()
+        }
         for (const p of room.remoteParticipants.values()) {
           for (const pub of p.trackPublications.values()) {
             const kind = pub.kind as string
@@ -35,6 +41,7 @@ export async function sample(page: Page) {
             const rep: RTCStatsReport | undefined = await t.getRTCStatsReport().catch(() => undefined)
             rep?.forEach((s: any) => {
               if (s.type === 'inbound-rtp') {
+                row[`${kind}Stream`] = `${row[`${kind}Stream`] ?? ''}/${pub.trackSid}/${s.ssrc}`
                 row[`${kind}Bytes`] = ((row[`${kind}Bytes`] as number) ?? 0) + (s.bytesReceived ?? 0)
                 row[`${kind}Lost`] = ((row[`${kind}Lost`] as number) ?? 0) + (s.packetsLost ?? 0)
                 if (kind === 'video') {
@@ -83,6 +90,7 @@ export type Sum = {
 export async function summary(page: Page, who: string, from: number, to = Infinity, inCall = false): Promise<Sum> {
   const rows = ((await page.evaluate(() => (window as unknown as { callq?: Record<string, any>[] }).callq)) ?? [])
     .filter((r) => r.t >= from && r.t < to && (!inCall || r.inCall))
+    .sort((a, b) => a.t - b.t)
   if (rows.length === 0) rows.push({ t: from })
   let times = 0, secs = 0, was = false
   for (const r of rows) {
@@ -94,7 +102,22 @@ export async function summary(page: Page, who: string, from: number, to = Infini
   const first = rows.find((r) => r.audioBytes !== undefined) ?? rows[0]
   const last = rows[rows.length - 1]
   const dur = Math.max(1, (last.t - first.t) / 1000)
-  const kbps = (k: string) => Math.round((((last[k] ?? 0) - (first[k] ?? 0)) * 8) / dur / 1000)
+  // A reconnect starts new counters. A departing track also vanishes
+  // before the dialog does. Only compare adjacent readings of one stream.
+  const delta = (k: string, stream: string) => {
+    let total = 0, ms = 0
+    for (let i = 1; i < rows.length; i++) {
+      const a = rows[i - 1], b = rows[i]
+      if (!a[stream] || b[stream] !== a[stream] || !(b[k] >= a[k]) || b.t <= a.t) continue
+      total += b[k] - a[k]
+      ms += b.t - a.t
+    }
+    return { total, ms }
+  }
+  const kbps = (kind: string) => {
+    const { total, ms } = delta(kind + 'Bytes', kind + 'Stream')
+    return ms ? Math.round(total * 8 / ms) : 0
+  }
   const mid = (k: string) => {
     const v = rows.map((r) => r[k] ?? 0).sort((a: number, b: number) => a - b)
     return v[Math.floor(v.length / 2)] ?? 0
@@ -105,14 +128,14 @@ export async function summary(page: Page, who: string, from: number, to = Infini
     for (let i = 10; i < rows.length; i += 10) if ((rows[i][k] ?? 0) <= (rows[i - 10][k] ?? 0)) return false
     return rows.length > 10
   }
-  const samples = (last.samples ?? 0) - (first.samples ?? 0)
+  const samples = delta('samples', 'audioStream').total
   return {
     who, seconds: Math.round(dur), reconnectingTimes: times, reconnectingSeconds: secs,
-    audioKbps: kbps('audioBytes'), videoKbps: kbps('videoBytes'),
+    audioKbps: kbps('audio'), videoKbps: kbps('video'),
     audioOk: steady('audioBytes') && steady('energy'), videoOk: steady('frames'),
     width: mid('width'), height: mid('height'), fps: mid('fps'),
-    audioLost: (last.audioLost ?? 0) - (first.audioLost ?? 0), videoLost: (last.videoLost ?? 0) - (first.videoLost ?? 0),
-    concealedPct: samples > 0 ? Math.round((((last.concealed ?? 0) - (first.concealed ?? 0)) / samples) * 1000) / 10 : 0,
+    audioLost: delta('audioLost', 'audioStream').total, videoLost: delta('videoLost', 'videoStream').total,
+    concealedPct: samples > 0 ? Math.round(delta('concealed', 'audioStream').total / samples * 1000) / 10 : 0,
     paths: [...new Set(rows.map((r) => r.path).filter(Boolean))] as string[],
     detail: { pubs: last.pubs, sent: last.sent, vis: last.vis, box: last.box },
   }

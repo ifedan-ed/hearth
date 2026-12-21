@@ -2,6 +2,7 @@ package spaces
 
 import (
 	"context"
+	"net/url"
 	"strings"
 
 	"hearth/internal/acl"
@@ -88,38 +89,36 @@ func (s *Service) Search(ctx context.Context, actor Actor, spaceID int64, text s
 		if err != nil {
 			return nil, err
 		}
-		ids := make([]int64, len(rows))
-		for i, r := range rows {
-			ids[i] = r.ID
+		// The same visibility decision as the library listing, including
+		// the interval between a file write and its observer.
+		var controlled []int64
+		for _, r := range rows {
+			lib := byKey[r.StorageKey]
+			if !r.IsDir && lib.ContentApproval && a.at(lib.ScopeID) < acl.Edit {
+				controlled = append(controlled, r.ID)
+			}
 		}
-		meta, err := q.DocMeta(ctx, ids)
+		selected, err := approvedFiles(ctx, q, controlled)
 		if err != nil {
 			return nil, err
 		}
-		hidden := map[int64]bool{}
-		byID := make(map[int64]store.SpaceLibrary, len(byKey))
-		for _, l := range byKey {
-			byID[l.ID] = l
-		}
-		for _, m := range meta {
-			lib := byID[m.LibraryID]
-			o := opened{lib: lib, lv: a.at(lib.ScopeID)}
-			hidden[m.FileID] = hiddenFrom(o, m.Approval, m.ApprovedAt, nil)
-		}
 		for _, r := range rows {
-			if hidden[r.ID] {
-				continue
-			}
 			lib := byKey[r.StorageKey]
+			if !r.IsDir && lib.ContentApproval && a.at(lib.ScopeID) < acl.Edit {
+				v, ok := selected[r.ID]
+				if !ok || v.LibraryID != lib.ID || v.Etag != r.Etag {
+					continue
+				}
+			}
 			dir := ""
 			if i := strings.LastIndexByte(r.Path, '/'); i >= 0 {
 				dir = r.Path[:i]
 			}
-			link := base + "/libraries/" + itoa(lib.ID) + "?path=/" + dir
+			link := base + "/libraries/" + itoa(lib.ID) + "?path=" + url.QueryEscape("/"+dir)
 			if !r.IsDir {
-				link += "&file=" + r.Name
+				link += "&file=" + url.QueryEscape(r.Name) + "&expectedFileId=" + itoa(r.ID)
 			} else {
-				link = base + "/libraries/" + itoa(lib.ID) + "?path=/" + r.Path
+				link = base + "/libraries/" + itoa(lib.ID) + "?path=" + url.QueryEscape("/"+r.Path)
 			}
 			out = append(out, SpaceHit{Kind: "file", Title: r.Name, Where: lib.Title, Link: link})
 		}

@@ -1,0 +1,22 @@
+/* Scope the full width to this reader, also when the PDF editor has
+   never been opened. A long name or the controls can wrap independently. */
+.dialog[open]:has(> .dialog-body > .document-pages) { display: flex; flex-direction: column; }
+@media (min-width: 721px) {
+  .dialog.dialog-full:has(> .dialog-body > .document-pages) { width: min(1120px, calc(100vw - 48px)); height: calc(100 * var(--dvh) - 48px); }
+  .dialog:has(> .dialog-body > .document-pages) .dialog-head h2 { overflow-wrap: anywhere; }
+}
+.dialog-body:has(> .document-pages) { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.document-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 8px; }
+.document-actions select { margin-right: auto; }
+.document-pages { flex: 1; min-height: 0; background: var(--surface-2); }
+.document-pages:has(.document-navigation) { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.document-pages .viewer-pdf { position: relative; align-items: flex-start; overscroll-behavior: contain; }
+.document-pages .viewer-pdf:focus-visible { outline-offset: -2px; }
+.document-navigation { display: flex; align-items: center; justify-content: center; gap: 8px; padding-top: 8px; background: var(--surface-raised); font-variant-numeric: tabular-nums; }
+.document-navigation input { width: 7ch; min-width: 56px; padding-inline: 4px; text-align: center; }
+.document-pages .viewer-pdf canvas { width: calc(min(100%, 1000px) * var(--page-zoom, 1)); max-width: none; margin-inline: auto; }
+.document-text { width: min(960px, 100%); height: 100%; overflow: auto; margin: 0 auto; padding: 16px; background: var(--surface); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; font: var(--font-size-300)/1.55 var(--font-mono); }
+.document-text-status { margin: 0; padding: 16px; }
+.viewer-pdf { width: 100%; height: 100%; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px; }
+.viewer-pdf canvas { background: var(--paper); box-shadow: var(--shadow-8); max-width: 100%; height: auto !important; flex: none; }
+.public-pdf { width: 100%; height: calc(60 * var(--dvh)); max-height: 100%; }

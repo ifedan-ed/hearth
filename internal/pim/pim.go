@@ -198,6 +198,9 @@ type Change struct {
 	// Origin says who made it: "dav", "web", "import", "subscription",
 	// "scheduling" (a hook's own writes, which it skips), "restore".
 	Origin string
+	// BookingMove marks a committed reservation or address-only move.
+	// Hooks must not replay its slot.
+	BookingMove bool
 	// NoScheduleReply as in Put.
 	NoScheduleReply bool
 	// MailProgram as in Put.
@@ -243,13 +246,14 @@ type Publisher interface {
 
 // Service is the store.
 type Service struct {
-	pool   *pgxpool.Pool
-	q      *store.Queries
-	log    *slog.Logger
-	hooks  []Hook
-	guards []Guard
-	events Publisher
-	now    func() time.Time
+	pool              *pgxpool.Pool
+	q                 *store.Queries
+	log               *slog.Logger
+	hooks             []Hook
+	guards            []Guard
+	events            Publisher
+	now               func() time.Time
+	bookingConnection func(context.Context, *store.Queries, store.ApptBooking) error
 }
 
 // Deps is what the Service is built from.
@@ -277,6 +281,13 @@ func (s *Service) AddHook(h Hook) { s.hooks = append(s.hooks, h) }
 
 // AddGuard adds a check run before calendar resources are stored.
 func (s *Service) AddGuard(g Guard) { s.guards = append(s.guards, g) }
+
+// SetBookingConnectionCheck installs Appointments' check for a new
+// time on an existing booking. It must use only the transaction passed
+// in and local settings. It cannot call a provider or acquire an owner lock.
+func (s *Service) SetBookingConnectionCheck(check func(context.Context, *store.Queries, store.ApptBooking) error) {
+	s.bookingConnection = check
+}
 
 // etagOf is a resource's entity tag: its text's hash.
 func etagOf(data []byte) string {

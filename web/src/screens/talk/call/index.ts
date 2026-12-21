@@ -12,13 +12,13 @@ import { api } from '../../../api/client'
 import { currentBoot } from '../../../lib/boot'
 import { on } from '../../../lib/events'
 import * as talk from '../store'
-import type { Call, TalkEvent } from '../store'
+import type { Call, Room, TalkEvent } from '../store'
 
 // RING_FOR: how long a call rings before it counts as unanswered here.
 export const RING_FOR = 45_000
 
 // Ringing is one call ringing for this person.
-export type Ringing = { room: number; call: Call; name: string; video: boolean }
+export type Ringing = { room: Room; call: Call }
 
 type State = {
   // ringing: the calls ringing here; a chat's strip offers no Join for
@@ -48,7 +48,8 @@ export function subscribe(l: () => void) {
   }
 }
 
-export function setState(p: Partial<State>) {
+function setState(p: Partial<State>) {
+  if (p.live || p.ringing?.length) mount()
   state = { ...state, ...p, version: state.version + 1 }
   for (const l of listeners) l()
 }
@@ -63,51 +64,51 @@ function ready(): Promise<void> {
   return talk.open(me())
 }
 
-// ctl is what a chat's call is handed (live.ts Ctl): the layer, the
-// ring's length and the store's functions it uses, named one by one so
-// the bundler keeps no more of the store than before.
-const ctl = { layer: setState, ringFor: RING_FOR, talk: { roomOf: talk.roomOf, callKey: talk.callKey, sendCallNotice: talk.sendCallNotice, applyCall: talk.applyCall } }
+// A ring needs only the list. The code to send a call notice travels
+// with the media client on the first start, answer or resume.
+let livePromise: Promise<typeof import('./roomCall')> | null = null
+const loadLive = () => (livePromise ??= import('./roomCall'))
+const controls = (talk: import('./live').Talk) => ({ layer: setState, ringFor: RING_FOR, talk })
 
-// live is the call's chunk, fetched on the first start or answer.
-let livePromise: Promise<typeof import('./live')> | null = null
-export const loadLive = () => (livePromise ??= import('./live'))
-
-// startCall starts a call in a chat, or joins the one going on there.
-export async function startCall(room: number, video: boolean) {
-  mount()
+// Before live.ts takes ownership, a newer press or the page going away
+// must still be able to cancel the wait for Talk and the call chunk.
+let preparing = 0
+// A start, a Join in a chat and an Answer on a ring share that wait.
+export async function startCall(room: number, video: boolean, call?: Call) {
+  if (call) stopRinging(call.id)
+  const turn = ++preparing
   setState({ live: true, full: true })
   const [live] = await Promise.all([loadLive(), ready()])
-  await live.enter({ room, video }, ctl)
-}
-
-// joinCall joins a call going on in a chat (Join in the chat, Answer on a
-// ring).
-export async function joinCall(room: number, call: Call, video: boolean) {
-  stopRinging(call.id)
-  mount()
-  setState({ live: true, full: true })
-  const [live] = await Promise.all([loadLive(), ready()])
-  await live.enter({ room, video, call }, ctl)
+  if (turn === preparing) await live.enter({ room, video, call }, controls(live.chat))
 }
 
 // resume comes back into the chat's call this tab was in when its page
 // went (a reload: call/resume.ts); live.ts decides. The shell calls it as
 // the page starts, only when the tab remembers a call.
-export const resume = async () => (await loadLive()).resumeChat(ctl, async () => (await ready(), mount()))
+export async function resume() {
+  const turn = preparing
+  const live = await loadLive()
+  await live.resumeChat(controls(live.chat), ready, () => turn === preparing && !state.live)
+}
 
 // decline says no to a ringing call; the person's other tabs stop too.
-export function decline(r: Ringing) {
-  stopRinging(r.call.id)
-  void api('POST', `/talk/rooms/${r.room}/calls/${r.call.id}/decline`).catch(() => {})
+export function decline(c: Call) {
+  stopRinging(c.id)
+  void api('POST', `/talk/rooms/${c.room}/calls/${c.id}/decline`).catch(() => {})
 }
 
 const timers = new Map<number, ReturnType<typeof setTimeout>>()
 
 function stopRinging(call: number) {
   clearTimeout(timers.get(call))
-  timers.delete(call)
-  if (state.ringing.some((r) => r.call.id === call)) setState({ ringing: state.ringing.filter((r) => r.call.id !== call) })
+  if (timers.delete(call)) setState({ ringing: state.ringing.filter((r) => r.call.id !== call) })
 }
+
+addEventListener('pagehide', () => {
+  preparing++
+  for (const id of timers.keys()) stopRinging(id)
+  if (state.live && !state.inCall) setState({ live: false })
+})
 
 // onEvent is one call event. The shell hands over the first ring before
 // this chunk listens itself, so a repeat is harmless.
@@ -116,17 +117,27 @@ export async function onEvent(ev: TalkEvent) {
   if (ev.t !== 'call' || !c) return
   // Over, answered here or elsewhere, or said no to by the person on
   // another tab: it stops ringing.
-  if (c.endedAt || c.people.includes(me()) || ev.declined === me()) stopRinging(c.id)
+  const stopped = c.endedAt || c.people.includes(me()) || ev.declined === me()
+  if (stopped) stopRinging(c.id)
   if (livePromise) void livePromise.then((l) => l.onEvent(ev))
-  if (!ev.ring || c.startedBy === me() || c.endedAt || state.ringing.some((r) => r.call.id === c.id)) return
-  if (Date.now() - new Date(c.startedAt).getTime() > RING_FOR) return
+  if (!ev.ring || stopped || c.startedBy === me() || timers.has(c.id)) return
+  const until = Date.parse(c.startedAt) + RING_FOR
+  const left = Math.min(RING_FOR, until - Date.now())
+  if (!(left > 0)) return
+  // Reserve the ring before opening Talk. A second delivery from the
+  // shell shares the wait and a hang-up or answer can cancel it.
+  const timer = setTimeout(() => stopRinging(c.id), left)
+  timers.set(c.id, timer)
+  const freshList = talk.state.status === 'idle' || talk.state.status === 'error'
   await ready()
+  if (timers.get(c.id) !== timer) return
   const room = talk.roomOf(ev.room)
-  if (!room) return
-  const name = room.kind === 'direct' ? room.peer?.displayName || room.peer?.username || 'Call' : room.name
-  mount()
-  setState({ ringing: [...state.ringing, { room: ev.room, call: c, name, video: c.video }] })
-  timers.set(c.id, setTimeout(() => stopRinging(c.id), RING_FOR))
+  // On a cold page a call may have ended while this chunk was loading.
+  // The list we just requested then has no such call. A list already
+  // being fetched when the ring came may predate the call.
+  if (!room || talk.hasCallEnded(c.id) || Date.now() >= until || (freshList && !room.call) ||
+      (room.call && (room.call.id !== c.id || room.call.people.includes(me())))) return stopRinging(c.id)
+  setState({ ringing: [...state.ringing, { room, call: c }] })
 }
 
 // mount puts the call layer on the page once.

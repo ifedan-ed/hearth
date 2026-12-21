@@ -19,6 +19,7 @@ import (
 	"hearth/internal/acl"
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/office"
 	"hearth/internal/spaces"
 	"hearth/internal/tables/cols"
 	"hearth/internal/users"
@@ -222,6 +223,14 @@ type docQuery struct {
 	Path string `query:"path" maxLength:"4096" required:"true"`
 }
 
+type docSelectionQuery struct {
+	ID             int64  `path:"id"`
+	Lib            int64  `path:"lib"`
+	Path           string `query:"path" maxLength:"4096" required:"true"`
+	ExpectedFileID int64  `query:"expectedFileId" minimum:"1" doc:"The selected document, when opened from a listing"`
+	ExpectedETag   string `query:"expectedEtag" maxLength:"512" doc:"The document revision selected for review"`
+}
+
 type docUploadInput struct {
 	ID   int64  `path:"id"`
 	Lib  int64  `path:"lib"`
@@ -230,27 +239,56 @@ type docUploadInput struct {
 }
 
 type docContentInput struct {
-	ID       int64  `path:"id"`
-	Lib      int64  `path:"lib"`
-	Path     string `query:"path" maxLength:"4096" required:"true"`
-	Download bool   `query:"download"`
+	ExpectedFileID int64  `query:"expectedFileId" minimum:"1" doc:"The selected document, when opened from a listing"`
+	ExpectedETag   string `query:"expectedEtag" maxLength:"512" doc:"The document revision selected for review"`
+	ID             int64  `path:"id"`
+	Lib            int64  `path:"lib"`
+	Path           string `query:"path" maxLength:"4096" required:"true"`
+	Download       bool   `query:"download"`
+	AsPDF          bool   `query:"asPdf"`
+}
+
+// The engine's request runs without the browser session. Reopen through
+// Spaces with the original reader's rights, including approval selection.
+func (s *Server) librarySource(ctx context.Context, u files.User, src office.LibrarySource) (io.ReadCloser, files.Node, error) {
+	a := spaces.Actor{ID: u.ID, Guest: u.Guest}
+	if _, sealed, err := s.spaces.Seen(ctx, a, src.Space, src.Library, src.Path); err != nil || sealed {
+		return nil, files.Node{}, fault.NotFound
+	}
+	return s.spaces.Download(ctx, a, src.Space, src.Library, src.Path, src.File, src.ETag)
 }
 
 type docPreviewInput struct {
-	ID          int64  `path:"id"`
-	Lib         int64  `path:"lib"`
-	Path        string `query:"path" maxLength:"4096" required:"true"`
-	W           int    `query:"w" minimum:"16" maximum:"4096" default:"256"`
-	H           int    `query:"h" minimum:"16" maximum:"4096" default:"256"`
-	IfNoneMatch string `header:"If-None-Match" maxLength:"200"`
+	ExpectedFileID int64  `query:"expectedFileId" minimum:"1" doc:"The selected document, when opened from a listing"`
+	ExpectedETag   string `query:"expectedEtag" maxLength:"512" doc:"The document revision selected for review"`
+	ID             int64  `path:"id"`
+	Lib            int64  `path:"lib"`
+	Path           string `query:"path" maxLength:"4096" required:"true"`
+	W              int    `query:"w" minimum:"16" maximum:"4096" default:"256"`
+	H              int    `query:"h" minimum:"16" maximum:"4096" default:"256"`
+	IfNoneMatch    string `header:"If-None-Match" maxLength:"200"`
 }
 
 type docMoveInput struct {
 	ID   int64 `path:"id"`
 	Lib  int64 `path:"lib"`
 	Body struct {
-		From string `json:"from" maxLength:"4096"`
-		To   string `json:"to" maxLength:"4096"`
+		From           string `json:"from" maxLength:"4096"`
+		To             string `json:"to" maxLength:"4096"`
+		ExpectedFileID int64  `json:"expectedFileId,omitempty" minimum:"1"`
+		ExpectedETag   string `json:"expectedEtag,omitempty" maxLength:"512"`
+	}
+}
+
+type docApprovalInput struct {
+	ID   int64 `path:"id"`
+	Lib  int64 `path:"lib"`
+	Body struct {
+		Path           string `json:"path" maxLength:"4096"`
+		Comment        string `json:"comment,omitempty" maxLength:"2000"`
+		On             bool   `json:"on,omitempty"`
+		ExpectedFileID int64  `json:"expectedFileId,omitempty" minimum:"1"`
+		ExpectedETag   string `json:"expectedEtag,omitempty" maxLength:"512"`
 	}
 }
 
@@ -260,7 +298,7 @@ type docActionInput struct {
 	Body struct {
 		Path    string `json:"path" maxLength:"4096"`
 		Comment string `json:"comment,omitempty" maxLength:"2000"`
-		// approve: approve (true) or reject; hold: on or off.
+		// Hold on or off.
 		On bool `json:"on,omitempty"`
 	}
 }
@@ -412,7 +450,7 @@ func (s *Server) registerSpaces() {
 	// ---------------------------------------------------------- spaces --
 	register(s, op("spaces", http.MethodGet, "/spaces", "The spaces one can read"), Browser,
 		func(ctx context.Context, in *spacesQuery) (*body[spacesList], error) {
-			list, err := s.spaces.Mine(ctx, who(ctx))
+			list, count, err := s.spaces.MineWithReviewCount(ctx, who(ctx))
 			if err != nil {
 				return nil, err
 			}
@@ -422,12 +460,8 @@ func (s *Server) registerSpaces() {
 					res.Spaces = append(res.Spaces, x)
 				}
 			}
-			if res.Approvals, err = s.spaces.PendingCount(ctx, principal(ctx).User.ID); err != nil {
-				return nil, err
-			}
-			held, err := s.spaces.HeldCount(ctx, who(ctx))
-			res.Approvals += held
-			return out(res, err)
+			res.Approvals = count
+			return out(res, nil)
 		})
 	register(s, created(op("space-create", http.MethodPost, "/spaces", "Make a communication space")), Member,
 		func(ctx context.Context, in *body[spaces.NewSpace]) (*body[spaces.Space], error) {
@@ -648,8 +682,13 @@ func (s *Server) registerSpaces() {
 			return out(s.spaces.Folder(ctx, who(ctx), in.ID, in.Lib, in.Path, in.View, in.Limit))
 		})
 	register(s, op("space-doc", http.MethodGet, "/spaces/{id}/libraries/{lib}/doc", "One file or folder with its columns and state"), Browser,
-		func(ctx context.Context, in *docQuery) (*body[spaces.Doc], error) {
-			return out(s.spaces.Doc(ctx, who(ctx), in.ID, in.Lib, in.Path))
+		func(ctx context.Context, in *docSelectionQuery) (*body[spaces.Doc], error) {
+			d, err := s.spaces.Doc(ctx, who(ctx), in.ID, in.Lib, in.Path)
+			if err == nil && ((in.ExpectedFileID != 0 && d.ID != in.ExpectedFileID) ||
+				(in.ExpectedETag != "" && d.ReviewETag != in.ExpectedETag)) {
+				return nil, fault.NotFound
+			}
+			return out(d, err)
 		})
 	register(s, op("space-doc-upload", http.MethodPut, "/spaces/{id}/libraries/{lib}/content", "Upload a file (editors)"), Browser,
 		func(ctx context.Context, in *docUploadInput) (*body[spaces.Doc], error) {
@@ -657,18 +696,33 @@ func (s *Server) registerSpaces() {
 		})
 	register(s, withBytes("The file, with its own media type", []string{"application/octet-stream"}, op("space-doc-download", http.MethodGet, "/spaces/{id}/libraries/{lib}/content", "A file's content")), Browser,
 		func(ctx context.Context, in *docContentInput) (*huma.StreamResponse, error) {
-			r, n, err := s.spaces.Download(ctx, who(ctx), in.ID, in.Lib, in.Path)
+			r, n, err := s.spaces.Download(ctx, who(ctx), in.ID, in.Lib, in.Path, in.ExpectedFileID, in.ExpectedETag)
 			if err != nil {
 				return nil, err
+			}
+			variant := "file"
+			if in.AsPDF {
+				r.Close()
+				if current, sealed, err := s.spaces.Seen(ctx, who(ctx), in.ID, in.Lib, in.Path); err != nil || current.ID != n.ID || sealed {
+					return nil, fault.NotFound
+				}
+				r, err = s.office.LibraryPDF(ctx, fuser(principal(ctx)), n, in.ID, in.Lib)
+				if err != nil {
+					return nil, err
+				}
+				n.Name, n.Mime, n.Size = n.Name+".pdf", "application/pdf", -1
+				variant = "library-pdf"
 			}
 			// Under a policy that marks views, a file the person only
 			// reads is handed out marked (watermark.go).
 			if m := markOfViewer(principal(ctx), n, time.Now()); m != nil {
-				sealed := func() bool {
-					_, sealed, err := s.spaces.Seen(ctx, who(ctx), in.ID, in.Lib, in.Path)
-					return err != nil || sealed
+				seen, encrypted, err := s.spaces.Seen(ctx, who(ctx), in.ID, in.Lib, in.Path)
+				if err != nil || seen.ID != n.ID || (in.AsPDF && encrypted) {
+					r.Close()
+					return nil, fault.NotFound
 				}
-				c, ok, err := s.marked(ctx, n, m, "file", n.Mime, sealed, func() (io.ReadCloser, error) { return r, nil })
+				sealed := func() bool { return encrypted }
+				c, ok, err := s.marked(ctx, n, m, variant, n.Mime, sealed, func() (io.ReadCloser, error) { return r, nil })
 				if err != nil || ok {
 					r.Close()
 				}
@@ -687,8 +741,10 @@ func (s *Server) registerSpaces() {
 				}
 				hctx.SetHeader("Content-Type", n.Mime)
 				hctx.SetHeader("Content-Disposition", contentDisposition(kind, n.Name))
-				hctx.SetHeader("Content-Length", strconv.FormatInt(n.Size, 10))
-				hctx.SetHeader("Cache-Control", "private, no-cache")
+				if n.Size >= 0 {
+					hctx.SetHeader("Content-Length", strconv.FormatInt(n.Size, 10))
+				}
+				hctx.SetHeader("Cache-Control", "private, no-store")
 				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
 				hctx.SetStatus(http.StatusOK)
 				_, _ = io.Copy(hctx.BodyWriter(), r)
@@ -696,7 +752,7 @@ func (s *Server) registerSpaces() {
 		})
 	register(s, withBytes("The thumbnail", []string{"image/*"}, op("space-doc-preview", http.MethodGet, "/spaces/{id}/libraries/{lib}/preview", "A file's thumbnail")), Browser,
 		func(ctx context.Context, in *docPreviewInput) (*huma.StreamResponse, error) {
-			data, ctype, etag, err := s.spaces.Preview(ctx, who(ctx), in.ID, in.Lib, in.Path, in.W, in.H)
+			data, ctype, etag, err := s.spaces.Preview(ctx, who(ctx), in.ID, in.Lib, in.Path, in.W, in.H, in.ExpectedFileID, in.ExpectedETag)
 			if errors.Is(err, files.ErrNoPreview) {
 				// As Files answers: a file without a picture is not an error.
 				return nil, fault.New(404, "no_preview", "No preview")
@@ -709,6 +765,9 @@ func (s *Server) registerSpaces() {
 				n, sealed, err := s.spaces.Seen(ctx, who(ctx), in.ID, in.Lib, in.Path)
 				if err != nil {
 					return nil, err
+				}
+				if in.ExpectedFileID != 0 && n.ID != in.ExpectedFileID {
+					return nil, fault.NotFound
 				}
 				if m := markOfViewer(principal(ctx), n, time.Now()); m != nil {
 					if data, err = s.markedPreview(ctx, n, m, data, ctype, etag, in.W, func() bool { return sealed }); err != nil {
@@ -725,11 +784,11 @@ func (s *Server) registerSpaces() {
 		})
 	register(s, op("space-doc-move", http.MethodPost, "/spaces/{id}/libraries/{lib}/move", "Rename or move within the library (editors)"), Browser,
 		func(ctx context.Context, in *docMoveInput) (*body[spaces.Doc], error) {
-			return out(s.spaces.Move(ctx, who(ctx), in.ID, in.Lib, in.Body.From, in.Body.To))
+			return out(s.spaces.Move(ctx, who(ctx), in.ID, in.Lib, in.Body.From, in.Body.To, in.Body.ExpectedFileID, in.Body.ExpectedETag))
 		})
 	register(s, op("space-doc-delete", http.MethodDelete, "/spaces/{id}/libraries/{lib}/content", "Delete to the library's trash (editors)"), Browser,
-		func(ctx context.Context, in *docQuery) (*empty, error) {
-			return &empty{}, s.spaces.DeleteDoc(ctx, who(ctx), in.ID, in.Lib, in.Path)
+		func(ctx context.Context, in *docSelectionQuery) (*empty, error) {
+			return &empty{}, s.spaces.DeleteDoc(ctx, who(ctx), in.ID, in.Lib, in.Path, in.ExpectedFileID, in.ExpectedETag)
 		})
 	register(s, op("space-doc-values", http.MethodPut, "/spaces/{id}/libraries/{lib}/values", "Set a file's column values (editors)"), Browser,
 		func(ctx context.Context, in *docValuesInput) (*body[spaces.Doc], error) {
@@ -748,8 +807,8 @@ func (s *Server) registerSpaces() {
 			return out(s.spaces.DiscardCheckOut(ctx, who(ctx), in.ID, in.Lib, in.Body.Path))
 		})
 	register(s, op("space-doc-approve", http.MethodPost, "/spaces/{id}/libraries/{lib}/approve", "Approve (on) or reject a pending file (full control)"), Browser,
-		func(ctx context.Context, in *docActionInput) (*body[spaces.Doc], error) {
-			return out(s.spaces.Approve(ctx, who(ctx), in.ID, in.Lib, in.Body.Path, in.Body.On, in.Body.Comment))
+		func(ctx context.Context, in *docApprovalInput) (*body[spaces.Doc], error) {
+			return out(s.spaces.Approve(ctx, who(ctx), in.ID, in.Lib, in.Body.Path, in.Body.On, in.Body.Comment, in.Body.ExpectedFileID, in.Body.ExpectedETag))
 		})
 	register(s, op("space-doc-hold", http.MethodPost, "/spaces/{id}/libraries/{lib}/hold", "Put on hold (on) or release (full control)"), Browser,
 		func(ctx context.Context, in *docActionInput) (*body[spaces.Doc], error) {

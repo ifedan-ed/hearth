@@ -68,18 +68,85 @@ Select a photo to open it.
 
 ## Editing a picture
 
+1. Open a picture and select Edit in the toolbar or under More.
+2. Select a tool. Resize opens first. Crop also lets you turn and
+   straighten the picture. Adjust and Filters change the light and colour.
+3. Select Save.
+4. Choose Save as copy to keep a separate file beside the original, or
+   Replace to keep the previous picture as a version.
+
+Replace is available when you can change the original and keep the same
+file format. You do not need permission to delete the original. Select
+Undo in the message after replacing a picture to put it back. Later,
+use Versions in the file's details.
+
+The editor works on still pictures. If the file changes while you are
+editing it, Hearth stops the save. Reopen the picture to work on the
+new version.
+
+## Resizing a picture
+
 1. Open the picture and select Edit.
-2. Crop, turn and straighten it under Crop, and change light and colour
-   under Adjust or Filters. For an exact size, enter Width and Height
-   in pixels under Crop (for example 600 × 800) and select Apply size.
-   Move the frame or drag a corner to choose what fits. The saved picture
-   keeps the size you entered. Choosing another ratio clears that size.
-3. Select Save, then choose:
-   - Replace: the picture is changed, and the one before is kept as a
-     version of the file. Undo, in the message that follows, puts it
-     back; so does Versions in the file's details later.
-   - Save as copy: a new file is made beside it, and the picture stays
-     as it was.
+2. In Resize, leave Keep proportions on.
+3. Enter Width (px) or Height (px). The other side changes to keep the
+   picture's shape. For example, changing the width of a 1,600 × 1,200
+   picture to 800 gives you 800 × 600 pixels.
+4. Check the original and new dimensions under the preview.
+5. Select Save.
+
+To scale both sides by the same percentage, select Percentage and
+enter Scale (%) or select a preset. For example, 50% halves each side.
+Select Pixels to see the dimensions again. If a number is missing or
+outside the allowed range, switching between Pixels and Percentage
+keeps your entry. Correct it or select Reset size before saving.
+
+Reset size removes the resize and keeps your other edits. If you have
+already cropped the picture, Resize works on the area inside the frame.
+
+### Fitting the whole picture into a different shape
+
+1. In Resize, select Pixels.
+2. Clear Keep proportions.
+3. Enter the width and height you need.
+4. Leave Fit selected and choose a Background colour for the space
+   around the picture.
+5. Select Save.
+
+For example, Fit centres a landscape photo in a square and adds space
+above and below it. Stretch fills the square by changing the photo's
+shape. Both keep the edges.
+
+![Fitting a landscape photo into an 800 × 800 pixel square.](../images/photos-resize-fit.png)
+
+If you started in Crop, enter your dimensions and choose Resize without
+cropping before applying a crop. Entering both dimensions selects Fit.
+Entering one keeps the proportions.
+
+In Export, a width preset keeps the height you chose for Fit or Stretch.
+Choose a percentage to link both dimensions to the picture again.
+
+### Changing the file format and quality
+
+On a computer or phone, select Export. Choose JPEG, PNG, WebP or AVIF.
+For JPEG, WebP and AVIF you can adjust Quality. Check the estimated
+file size and dimensions before saving. Changing format makes a copy.
+Under Details, you can remove the location or all camera details.
+AVIF exports and redacted pictures always omit camera and location
+details. JPEG fills transparent areas with white unless you choose a
+Background colour in Fit.
+
+## Cropping a picture
+
+1. In Edit, select Crop.
+2. Select an aspect ratio or enter Crop width (px) and Crop height (px)
+   under Exact crop and select Apply crop.
+3. Move the frame or drag a corner to choose the area to keep. For a
+   fixed shape, you can drag up or down. The opposite corner stays put.
+4. Select Save.
+
+Only the part inside the frame is saved. An exact crop keeps the pixel
+dimensions you entered as you move the frame. Choosing another ratio
+clears the exact size. Reset undoes the crop and rotation.
 
 ## Selecting several photos
 
@@ -89,7 +156,7 @@ select more. The check next to a day's heading
 selects the whole day, and holding Shift selects a range.
 
 The bar that appears has Add to favourites, Archive, Hide, Download,
-Send to Immich (when Immich is connected) and Delete. Delete moves the
+Send to Immich (when the key allows uploads) and Delete. Delete moves the
 files to the trash in Files.
 
 ## Archiving and hiding photos
@@ -113,6 +180,8 @@ Select All in the same menu to go back to the timeline.
 ## Immich
 
 ### Connecting your Immich
+
+Hearth works with Immich 3.x and 4.x.
 
 1. In Immich, open Account settings, API keys, and make a new key. Give
    it at least user.read, asset.read, asset.view, asset.download and
@@ -146,8 +215,8 @@ you had picked them from your device.
 Select photos in the picker, then:
 
 - Favourite, or Unfavourite when they all are favourites already.
-- Delete, then Delete again to confirm. The photos go to Immich's trash,
-  where you can restore them for 30 days.
+- Delete, then Delete again to confirm. The photos go to Immich's trash.
+  Immich's settings determine whether you can restore them and for how long.
 
 Both need the key's permissions (asset.update and asset.delete); without
 them, the buttons do not appear and Settings, Immich says what is missing.
@@ -158,8 +227,19 @@ them, the buttons do not appear and Settings, Immich says what is missing.
 ### Sending a picture to Immich
 
 In Files, open a picture's or video's actions and select Send to
-Immich. If Immich already has it, nothing is uploaded again. Open in
-Immich opens it in Immich, in a new tab. Both are also under More in the
-timeline's viewer.
+Immich. In Timeline, open the picture and select More, Send to Immich.
+If the same file is already there, Hearth shows Already in Immich.
+Immich keeps one copy. When you send several pictures from Timeline,
+Hearth counts new pictures, duplicates and failed transfers separately.
+Each file can be up to 20 GiB.
+
+If Send to Immich is missing, check Settings, Immich. A key with
+read access only lets you pick photos. To send files, disconnect
+and connect again with a key that has asset.upload permission.
+
+A new photo can arrive before Immich makes its thumbnail. If you open the
+photo picker straight away, Hearth gives Immich a few seconds to finish.
+If a thumbnail is still missing, reopen the picker once Immich has
+processed the upload.
 
 > Note: Phone backup stays with Immich's own app.

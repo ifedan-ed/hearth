@@ -138,14 +138,23 @@ test('Ctrl or Cmd-click and a middle click on a name open it in a new tab; a pla
   await expect(viewer(tab, 'notes.txt').locator('pre')).toContainText('Shopping list', { timeout: 30_000 })
   await tab.close()
   await expect(page).toHaveURL(/\/files\/recent$/)
+})
 
-  // Notes: Ctrl or Cmd-click on a page's title opens the page in a new
-  // tab; elsewhere on the row it still selects.
+// Give Notes and PDF their own browser context. WebKit could lose the
+// fifth popup's frame in Playwright after closing four Files tabs and
+// navigating the opener. Keep the actual modified clicks and both tabs.
+test('Ctrl or Cmd-click on a title opens Notes and PDF in new tabs', async ({ page, context, baseURL }, info) => {
+  test.skip(isPhone(info), 'a computer (the phone test is below)')
+  const p = await person(baseURL!, info)
+  await signIn(page, p.name, password)
+  await signedIn(page)
+  // Ctrl or Cmd-click elsewhere on the row still selects.
   await page.goto(`/notes/s/${p.section}`)
   const pages = page.getByRole('grid', { name: 'Pages' }).locator('[data-sel-index]')
   await expect(pages).toHaveCount(2)
   const title = page.locator('.notes-pages [data-name-link]', { hasText: /^Ward round$/ })
-  tab = await newTab(context, () => title.click({ modifiers: ['ControlOrMeta'] }))
+  await expect(pages.getByRole('link', { name: /Ward round/ })).toHaveAttribute('href', `/notes/p/${p.firstPage}`)
+  let tab = await newTab(context, () => title.click({ modifiers: ['ControlOrMeta'] }))
   await expect(tab).toHaveURL(new RegExp(`/notes/p/${p.firstPage}$`))
   await expect(tab.getByLabel('Page title')).toHaveValue('Ward round', { timeout: 30_000 })
   await tab.close()

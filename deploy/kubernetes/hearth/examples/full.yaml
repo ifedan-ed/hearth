@@ -67,6 +67,13 @@ config:
   # Google and Microsoft mailboxes through their own OAuth apps.
   MAIL_GOOGLE_CLIENT_ID: 0000-example.apps.googleusercontent.com
   MAIL_MICROSOFT_CLIENT_ID: 00000000-0000-0000-0000-000000000000
+  # Independent, optional meeting apps. Use a separate web client per
+  # provider and the matching file below. See README.md before enabling.
+  CONFERENCE_GOOGLE_CLIENT_ID: example-google-client
+  CONFERENCE_ZOOM_CLIENT_ID: example-zoom-client
+  CONFERENCE_MICROSOFT_CLIENT_ID: 11111111-1111-1111-1111-111111111111
+  # BigBlueButton has its own server, independent of plugNmeet and LiveKit.
+  BIGBLUEBUTTON_URL: https://class.example.org
   # Spelling and grammar in Office, and the reader's Look up.
   LANGUAGETOOL_URL: http://languagetool.hearth-companions.svc:8010
   LIBRETRANSLATE_URL: http://libretranslate.hearth-companions.svc:5000
@@ -80,6 +87,8 @@ config:
   CALLS_LIVEKIT_URL: wss://calls.example.com
   CALLS_LIVEKIT_API_URL: https://calls.example.com
   CALLS_LIVEKIT_KEY: hearth-calls
+  # Optional provider for scheduled meetings, independent of LiveKit.
+  PLUGNMEET_URL: https://meet.example.com
   # Push to the phone apps.
   PUSH_APNS_KEY_ID: ABCDE12345
   PUSH_APNS_TEAM_ID: FGHIJ67890
@@ -113,9 +122,19 @@ secrets:
     QDRANT_API_KEY_FILE: {key: qdrant-key}
     LITELLM_KEY_FILE: {key: litellm-key}
     MAIL_SMTP_PASSWORD_FILE: {key: smtp-password}
+    PLUGNMEET_API_KEY_FILE: {secret: hearth-meetings, key: plugnmeet-api-key}
+    PLUGNMEET_API_SECRET_FILE: {secret: hearth-meetings, key: plugnmeet-api-secret}
+    # Only for a meeting service using a private certificate authority.
+    PLUGNMEET_CA_FILE: {secret: hearth-meetings, key: plugnmeet-ca.pem}
     MAIL_PROVISION_TOKEN_FILE: {key: mail-provision-key}
     MAIL_GOOGLE_CLIENT_SECRET_FILE: {key: google-client-secret}
     MAIL_MICROSOFT_CLIENT_SECRET_FILE: {key: microsoft-client-secret}
+    CONFERENCE_GOOGLE_CLIENT_SECRET_FILE: {secret: hearth-meetings, key: conference-google-client-secret}
+    CONFERENCE_ZOOM_CLIENT_SECRET_FILE: {secret: hearth-meetings, key: conference-zoom-client-secret}
+    CONFERENCE_MICROSOFT_CLIENT_SECRET_FILE: {secret: hearth-meetings, key: conference-microsoft-client-secret}
+    BIGBLUEBUTTON_SECRET_FILE: {secret: hearth-bigbluebutton, key: bigbluebutton-secret}
+    # Omit this CA file for a publicly trusted certificate.
+    BIGBLUEBUTTON_CA_FILE: {secret: hearth-bigbluebutton, key: bigbluebutton-ca.pem}
     VAULTWARDEN_ADMIN_TOKEN_FILE: {key: vaultwarden-admin-token}
     NCBI_API_KEY_FILE: {key: ncbi-api-key}
     OPENALEX_API_KEY_FILE: {key: openalex-api-key}

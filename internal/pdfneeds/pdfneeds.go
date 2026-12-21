@@ -434,11 +434,16 @@ func (w watcher) Changed(ctx context.Context, _ files.User, _, _ string, action 
 		return
 	}
 	switch action {
-	case "created", "changed", "restored", "restored_version":
+	case "created", "changed", "copied", "restored", "restored_version":
 	default:
 		return
 	}
-	if _, err := w.s.jobs.EnqueueAt(ctx, kindFile, "e"+strconv.FormatInt(e.ID, 10), fileJob{Entry: e.ID}, time.Now(), jobs.PriorityNormal); err != nil {
+	// A running job may already have read the previous version. With
+	// one key per file, the edit would merge into that job and disappear
+	// when it finishes. Jobs still open by id so moves are harmless, and
+	// the content cache skips any version already analysed.
+	key := "e" + strconv.FormatInt(e.ID, 10) + "@" + e.Etag
+	if _, err := w.s.jobs.EnqueueAt(ctx, kindFile, key, fileJob{Entry: e.ID}, time.Now(), jobs.PriorityNormal); err != nil {
 		w.s.log.WarnContext(ctx, "pdfneeds: analysis not queued", "entry", e.ID, "err", err)
 	}
 }

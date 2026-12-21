@@ -37,6 +37,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
+	"hearth/internal/db"
 	"hearth/internal/db/store"
 )
 
@@ -54,8 +55,8 @@ type Handler func(ctx context.Context, payload json.RawMessage) error
 type Kind struct {
 	Name    string
 	Handler Handler
-	// Timeout bounds one run (default 5 minutes); also the lease after
-	// which another instance takes over a job whose instance died.
+	// Timeout bounds one run (default 5 minutes). A separate renewable
+	// lease lets another instance take over if this one dies.
 	Timeout time.Duration
 	// MaxAttempts before the job is marked failed (default 5).
 	MaxAttempts int
@@ -72,6 +73,10 @@ type Kind struct {
 	// record lives elsewhere (a photo's stage row): a backlog of a
 	// hundred thousand leaves no rows. Failures are kept for Admin.
 	Forget bool
+	// ReplaceWaitingOnly coalesces keyed messages until a worker claims
+	// one. The next message gets its own job and keeps the key. For
+	// one-off timed jobs only. The two handlers may run concurrently.
+	ReplaceWaitingOnly bool
 }
 
 type permanent struct{ err error }
@@ -160,6 +165,9 @@ func New(pool *pgxpool.Pool, log *slog.Logger, concurrency int) *Runner {
 // Register adds a kind. Register every kind before Run (and its lane
 // before it).
 func (r *Runner) Register(k Kind) {
+	if k.ReplaceWaitingOnly && (k.Lane != "" || k.Every > 0) {
+		panic("jobs: ReplaceWaitingOnly requires a one-off timed kind: " + k.Name)
+	}
 	if k.Lane != "" {
 		r.mu.RLock()
 		_, ok := r.lanes[k.Lane]
@@ -208,13 +216,42 @@ func (r *Runner) EnqueueAt(ctx context.Context, kind, key string, payload any, r
 	if k.Lane == "" {
 		priority = 0
 	}
-	j, err := store.New(r.pool).EnqueueJob(ctx, store.EnqueueJobParams{Kind: kind, Key: keyp, Payload: raw, RunAt: runAt.UTC(),
-		MaxAttempts: int32(k.MaxAttempts), Lane: k.Lane, Priority: int32(priority)})
+	var id int64
+	if k.ReplaceWaitingOnly && keyp != nil {
+		id, err = r.enqueueWaiting(ctx, store.EnqueueWaitingJobParams{Kind: kind, Key: keyp, Payload: raw,
+			RunAt: runAt.UTC(), MaxAttempts: int32(k.MaxAttempts)})
+	} else {
+		var j store.Job
+		j, err = store.New(r.pool).EnqueueJob(ctx, store.EnqueueJobParams{Kind: kind, Key: keyp, Payload: raw, RunAt: runAt.UTC(),
+			MaxAttempts: int32(k.MaxAttempts), Lane: k.Lane, Priority: int32(priority)})
+		id = j.ID
+	}
 	if err != nil {
 		return 0, err
 	}
 	r.notify(ctx)
-	return j.ID, nil
+	return id, nil
+}
+
+// enqueueWaiting leaves a claimed message with its worker. ON CONFLICT
+// locks the running row even when its WHERE clause prevents the update.
+// Hand its key to the next job under that lock. The worker finishes or
+// retries by id and still has its original payload.
+func (r *Runner) enqueueWaiting(ctx context.Context, p store.EnqueueWaitingJobParams) (int64, error) {
+	var id int64
+	err := db.InTx(ctx, r.pool, func(q *store.Queries) error {
+		var err error
+		id, err = q.EnqueueWaitingJob(ctx, p)
+		if !db.NotFound(err) {
+			return err
+		}
+		if err := q.ClearRunningJobKey(ctx, store.ClearRunningJobKeyParams{Kind: p.Kind, Key: p.Key}); err != nil {
+			return err
+		}
+		id, err = q.EnqueueWaitingJob(ctx, p)
+		return err
+	})
+	return id, err
 }
 
 // Batch is one job of an EnqueueMany.
@@ -329,7 +366,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	defer r.running.Wait()
 	r.mu.RLock()
 	for _, l := range r.lanes {
-		go r.runLane(ctx, l)
+		// A lane can still be finishing a claim when shutdown starts.
+		// Count the loop before it can register handlers with this group.
+		r.running.Go(func() { r.runLane(ctx, l) })
 	}
 	r.mu.RUnlock()
 	for ctx.Err() == nil {

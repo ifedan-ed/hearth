@@ -113,6 +113,10 @@ export function Overlay({ viewer, shapes }: { viewer: PDFViewer | null; shapes: 
         if (!at) return null
         const { x, y, k } = at
         const style = { left: x + s.box[0] * k, top: y + s.box[1] * k, width: (s.box[2] - s.box[0]) * k, height: (s.box[3] - s.box[1]) * k }
+        // A form's fields can arrive before the page fits the phone.
+        // Judge the name against the box actually drawn at this zoom.
+        const name = s.kind === 'field' && s.label && style.width > 48 && style.height >= 16
+          ? <span className="pdf-field-name">{s.label}</span> : null
         if (s.onMove) {
           return (
             // small: a picture or a Fill & Sign mark under 64 pixels a
@@ -121,7 +125,7 @@ export function Overlay({ viewer, shapes }: { viewer: PDFViewer | null; shapes: 
             <div key={s.key} className={`pdf-shape ${s.kind} movable${(s.corners || s.kind === 'placed') && (style.width < 64 || style.height < 64) ? ' small' : ''}`} style={style} title={s.label} role="group" aria-label={s.label}
               tabIndex={s.onKey ? 0 : undefined} onKeyDown={s.onKey} ref={s.focus ? takeFocus : undefined}
               onPointerDown={(e) => drag(e, s, k, null)} onClick={(e) => { e.stopPropagation(); s.onClick?.(e) }}>
-              {s.children}
+              {name}{s.children}
               {s.corners
                 ? cornerNames.map((c) => <span key={c} className={`pdf-handle ${c}`} aria-hidden="true" onPointerDown={(e) => drag(e, s, k, c)} />)
                 : <span className="pdf-resize" aria-hidden="true" onPointerDown={(e) => drag(e, s, k, 'one')} />}
@@ -132,7 +136,7 @@ export function Overlay({ viewer, shapes }: { viewer: PDFViewer | null; shapes: 
           return <div key={s.key} className={`pdf-shape ${s.kind}`} style={style} title={s.label} onClick={(e) => { e.stopPropagation(); s.onClick?.(e) }}>{s.children}</div>
         }
         return s.onClick
-          ? <button key={s.key} type="button" className={`pdf-shape ${s.kind}`} style={style} title={s.label} aria-label={s.label} onClick={(e) => { e.stopPropagation(); s.onClick!(e) }} />
+          ? <button key={s.key} type="button" className={`pdf-shape ${s.kind}`} style={style} title={s.label} aria-label={s.label} onClick={(e) => { e.stopPropagation(); s.onClick!(e) }}>{name}</button>
           : <div key={s.key} className={`pdf-shape ${s.kind}`} style={style} title={s.label} aria-hidden="true" />
       })}
     </div>

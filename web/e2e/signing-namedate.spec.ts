@@ -9,6 +9,7 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { watchPolicy } from './helpers'
 import { open, person } from './pdfpage'
+import { verifySigned } from './signing-helpers'
 
 test.setTimeout(180_000)
 
@@ -61,6 +62,7 @@ async function signOnce(page: Page, info: TestInfo, id: number, expectOn: boolea
   } else {
     await steps.getByRole('button', { name: 'Sign', exact: true }).click()
   }
+  await verifySigned(page, id)
   await expect(page.getByRole('heading', { name: /^Signatures in / })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByText('Valid', { exact: true })).toBeVisible()
 }

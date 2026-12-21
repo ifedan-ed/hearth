@@ -86,6 +86,7 @@ var notSealed = map[string]string{
 	"signature_marks.png":               isContent,
 	"signing_ca.cert_der":               isPublic,
 	"signing_certs.cert_der":            isPublic,
+	"space_approved_files.content_hash": isHash, // approved copy of fs_entries.content_hash
 	"sync_device_tokens.token_hash":     isHash,
 	"sync_manifest_chunks.chunk_hash":   isHash,
 	"sync_manifest_chunks.content_hash": isHash,

@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"hearth/internal/auth/session"
+	"hearth/internal/fault"
 	"hearth/internal/pim"
 	"hearth/internal/talk"
 )
@@ -33,6 +34,14 @@ type meetInput struct {
 
 type meetViewOutput struct{ Body talk.MeetingView }
 
+type meetProviderOutput struct {
+	ReferrerPolicy string `header:"Referrer-Policy"`
+	CacheControl   string `header:"Cache-Control"`
+	Body           struct {
+		URL string `json:"url"`
+	}
+}
+
 type meetGuestInput struct {
 	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
 	Body  struct {
@@ -45,7 +54,8 @@ type meetGuestOutput struct{ Body talk.MeetingGuestSession }
 type meetCallInput struct {
 	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
 	TalkGuestAuth
-	Body struct {
+	Attempt string `header:"X-Talk-Attempt" maxLength:"64" pattern:"^[A-Za-z0-9_-]+$" doc:"A fresh identifier for this join, reused on retries and sent on leave"`
+	Body    struct {
 		Video bool `json:"video"`
 	}
 }
@@ -54,6 +64,8 @@ type meetLeaveInput struct {
 	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
 	Call  int64  `path:"call"`
 	TalkGuestAuth
+	Attempt string `header:"X-Talk-Attempt" maxLength:"64" pattern:"^[A-Za-z0-9_-]+$" doc:"The identifier sent when joining"`
+	Cancel  bool   `header:"X-Talk-Cancel" doc:"Cancel a pending join without hanging up an established connection"`
 }
 
 type meetDoorInput struct {
@@ -136,9 +148,47 @@ func (s *Server) registerTalkMeetings(need func() error) {
 			if err != nil {
 				return nil, err
 			}
+			v.Attempt = in.Attempt
 			j, err := s.talk.MeetingCall(ctx, in.Token, v, in.Body.Video)
 			return &talkJoiningOutput{Body: j}, err
 		})
+
+	// Both routes re-read the session and admission around provider I/O.
+	// Keep guest links out of HTTP caches and referring requests.
+	joinProvider := func(managed bool) func(context.Context, *meetInput) (*meetProviderOutput, error) {
+		return func(ctx context.Context, in *meetInput) (*meetProviderOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			join := s.talk.JoinPlugNmeet
+			if managed {
+				join = s.talk.JoinConference
+			}
+			url, err := join(ctx, in.Token, func(ctx context.Context) (talk.Visitor, error) {
+				if sess := cookieSession(ctx); sess != nil && sess.State == session.Full {
+					live, err := s.auth.Sessions().GetByID(ctx, sess.ID)
+					if err != nil {
+						return talk.Visitor{}, err
+					}
+					if live == nil || live.State != session.Full || live.UserID != sess.UserID {
+						return talk.Visitor{}, talk.ErrNoVisitor
+					}
+					return s.meetVisitor(ctx, in.Token, "")
+				}
+				return s.meetVisitor(ctx, in.Token, in.Guest)
+			})
+			if err != nil {
+				return nil, err
+			}
+			out := &meetProviderOutput{CacheControl: "private, no-store", ReferrerPolicy: "no-referrer"}
+			out.Body.URL = url
+			return out, nil
+		}
+	}
+	register(s, huma.Operation{OperationID: "talk-meeting-plugnmeet", Method: http.MethodPost, Path: "/talk/meet/{token}/plugnmeet", Tags: tags,
+		Summary: "Join an authorised plugNmeet meeting with a short-lived link"}, Public, joinProvider(false))
+	register(s, huma.Operation{OperationID: "talk-meeting-conference", Method: http.MethodPost, Path: "/talk/meet/{token}/conference", Tags: tags,
+		Summary: "Join a scheduled provider meeting after admission"}, Public, joinProvider(true))
 
 	register(s, huma.Operation{OperationID: "talk-meeting-leave", Method: http.MethodPost, Path: "/talk/meet/{token}/calls/{call}/leave", Tags: tags,
 		Summary: "Hang up in the meeting's call"}, Public,
@@ -153,6 +203,7 @@ func (s *Server) registerTalkMeetings(need func() error) {
 			if v == (talk.Visitor{}) {
 				return nil, talk.ErrNoVisitor
 			}
+			v.Attempt, v.CancelJoin = in.Attempt, in.Cancel
 			c, err := s.talk.MeetingLeave(ctx, in.Token, v, in.Call)
 			return &talkCallOutput{Body: c}, err
 		})
@@ -211,6 +262,9 @@ func (s *Server) registerTalkMeetings(need func() error) {
 		})
 }
 
+var errConferenceSeries = fault.Invalid("conference_series", "Choose a single event for a provider meeting")
+var errPlugNmeetSeries = fault.Invalid("plugnmeet_series", "Choose a single event for a plugNmeet meeting")
+
 // eventMeeting makes or drops an event's Talk meeting before it is saved
 // by the web's event routes; old is the token the stored event has ("" for
 // a new one). "new" makes a meeting (its times are set by the calendar
@@ -219,13 +273,70 @@ func (s *Server) registerTalkMeetings(need func() error) {
 // (the hook ends the meeting); a token other than the stored one is never
 // taken from the client. It gives the token it made, so a failed save can
 // end it again.
-func (s *Server) eventMeeting(ctx context.Context, owner int64, e *pim.Event, old string) (string, error) {
+func (s *Server) eventMeeting(ctx context.Context, u pim.User, c pim.Collection, e *pim.Event, saved pim.MeetingEdit) (string, error) {
+	old := saved.Token
+	owner := u.ID
+	if e.TalkMeeting != "" && (old != "" || e.TalkMeeting == pim.MeetingPlugNmeetNew || strings.HasPrefix(e.TalkMeeting, pim.MeetingConferenceNew)) {
+		if old == "" && c.OwnerID != owner {
+			return "", fault.Invalid("meeting_calendar", "Choose one of your own calendars to create this meeting")
+		}
+		if s.talk != nil {
+			start, end, err := s.pim.MeetingWindow(u, c, *e)
+			if err != nil {
+				return "", err
+			}
+			provider, _, _ := strings.Cut(strings.TrimPrefix(e.TalkMeeting, pim.MeetingConferenceNew), ":")
+			// A booking's private summary is not the title that was
+			// scheduled. Validate against its saved, public title.
+			title := e.Title
+			if old != "" && saved.BookingTitle != "" {
+				title = saved.BookingTitle
+			}
+			if err := s.talk.CheckMeetingWindow(ctx, old, provider, title, start, end); err != nil {
+				return "", err
+			}
+		}
+	}
+	choice, managed := strings.CutPrefix(e.TalkMeeting, pim.MeetingConferenceNew)
 	switch {
-	case e.TalkMeeting == pim.MeetingNew && old != "":
+	case (managed || e.TalkMeeting == pim.MeetingNew || e.TalkMeeting == pim.MeetingPlugNmeetNew) && old != "":
 		e.TalkMeeting = old
+	case managed:
+		if s.talk == nil {
+			return "", errTalkOff
+		}
+		if e.RRule != "" || e.RecurrenceID != "" {
+			return "", errConferenceSeries
+		}
+		provider, connection, ok := strings.Cut(choice, ":")
+		if !ok || connection == "" || strings.Contains(connection, ":") {
+			return "", fault.Invalid("conference_choice", "Choose a connected meeting account")
+		}
+		m, err := s.talk.CreateConference(ctx, owner, e.Title, provider, connection)
+		if err != nil {
+			return "", err
+		}
+		*e = pim.WithMeetingLink(*e, m.Token, m.Link, "")
+		return m.Token, nil
+	case e.TalkMeeting == pim.MeetingPlugNmeetNew:
+		if s.talk == nil {
+			return "", talk.ErrPlugNmeetOff
+		}
+		if e.RRule != "" || e.RecurrenceID != "" {
+			return "", errPlugNmeetSeries
+		}
+		m, err := s.talk.CreatePlugNmeet(ctx, owner, e.Title)
+		if err != nil {
+			return "", err
+		}
+		*e = pim.WithMeetingLink(*e, m.Token, m.Link, "")
+		return m.Token, nil
 	case e.TalkMeeting == pim.MeetingNew:
 		if s.talk == nil {
 			return "", errTalkOff
+		}
+		if !s.talk.CallsOn() {
+			return "", talk.ErrCallsOff
 		}
 		m, err := s.talk.CreateMeeting(ctx, owner, e.Title, time.Now(), nil)
 		if err != nil {
@@ -233,8 +344,12 @@ func (s *Server) eventMeeting(ctx context.Context, owner int64, e *pim.Event, ol
 		}
 		*e = pim.WithMeetingLink(*e, m.Token, m.Link, s.talk.MeetingDialIn(ctx, m.Token))
 		return m.Token, nil
-	case e.TalkMeeting == "" && old != "" && s.talk != nil:
-		*e = pim.WithoutMeetingLink(*e, s.talk.MeetingLink(old), s.talk.MeetingDialIn(ctx, old))
+	case e.TalkMeeting == "" && old != "":
+		dial := ""
+		if s.talk != nil {
+			dial = s.talk.MeetingDialIn(ctx, old)
+		}
+		*e = pim.WithoutMeetingLink(*e, s.cfg.Origin()+MeetPagePrefix+old, dial)
 	default:
 		e.TalkMeeting = old
 	}
@@ -247,6 +362,8 @@ func (s *Server) unmakeMeeting(ctx context.Context, owner int64, made string, sa
 	if made == "" || saved == nil {
 		return
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
 	if err := s.talk.EndMeetingOf(ctx, owner, made); err != nil {
 		s.log.WarnContext(ctx, "talk: meeting of an event not saved left open", "err", err)
 	}
@@ -255,10 +372,51 @@ func (s *Server) unmakeMeeting(ctx context.Context, owner int64, made string, sa
 // storedMeeting is the meeting token of the stored event an update
 // changes. Read only when the update could touch a meeting: it asks for
 // one, names one, or still carries a meeting's link.
-func (s *Server) storedMeeting(ctx context.Context, u pim.User, c pim.Collection, uri string, e pim.Event) (string, error) {
+func (s *Server) storedMeeting(ctx context.Context, u pim.User, c pim.Collection, in *eventUpdateInput) (pim.MeetingEdit, error) {
+	e := &in.Body.Event
 	if e.TalkMeeting == "" && !strings.Contains(e.Description+e.Location+e.URL, "/meet/") {
-		return "", nil
+		return pim.MeetingEdit{}, nil
 	}
-	old, err := s.pim.GetEvent(ctx, u, c, uri, "")
-	return old.TalkMeeting, err
+	old, err := s.pim.MeetingForEdit(ctx, u, c, in.URI, in.Body.ETag)
+	if err != nil {
+		return pim.MeetingEdit{}, err
+	}
+	// A client can omit the version, clear the rule or address only a
+	// detached occurrence. A new external room requires a saved one-off.
+	in.Body.ETag = old.ETag
+	if old.BookingTitle != "" && e.TalkMeeting != old.Token {
+		return pim.MeetingEdit{}, pim.ErrBookingMeeting
+	}
+	series := old.Recurring || e.RRule != "" || e.RecurrenceID != "" || in.Body.RecurrenceID != ""
+	if (series || old.Detached) && strings.HasPrefix(e.TalkMeeting, pim.MeetingConferenceNew) {
+		return pim.MeetingEdit{}, errConferenceSeries
+	}
+	if (series || old.Detached) && e.TalkMeeting == pim.MeetingPlugNmeetNew {
+		return pim.MeetingEdit{}, errPlugNmeetSeries
+	}
+	if e.TalkMeeting == pim.MeetingNew && old.Token == "" {
+		// The calendar hook schedules and closes the master's room. A
+		// room made only for an override would never get an end date.
+		if old.Detached {
+			return pim.MeetingEdit{}, fault.Invalid("meeting_detached", "Create a separate event to add a Talk meeting to this invitation")
+		}
+		if old.Recurring && in.Body.Scope == pim.ScopeThis {
+			return pim.MeetingEdit{}, fault.Invalid("meeting_occurrence", "To add a Talk meeting, choose “All events” or “This and following”. To change only this event, turn off “Add Talk meeting”.")
+		}
+	}
+	if series && old.Token != "" && e.TalkMeeting != "" && s.talk != nil {
+		external, err := s.talk.MeetingUsesProvider(ctx, old.Token)
+		if err != nil {
+			return pim.MeetingEdit{}, err
+		}
+		if external {
+			if plug, err := s.talk.MeetingUsesPlugNmeet(ctx, old.Token); err != nil {
+				return pim.MeetingEdit{}, err
+			} else if plug {
+				return pim.MeetingEdit{}, fault.Invalid("plugnmeet_series", "Remove the plugNmeet meeting before repeating this event")
+			}
+			return pim.MeetingEdit{}, fault.Invalid("conference_series", "Remove the meeting before repeating this event")
+		}
+	}
+	return old, nil
 }

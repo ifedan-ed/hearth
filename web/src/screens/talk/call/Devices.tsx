@@ -2,7 +2,7 @@
 // and (where the browser lets a page choose) the speaker. Its own chunk,
 // loaded on the first press of Devices.
 import { useEffect, useState } from 'react'
-import { RoomEvent } from 'livekit-client'
+import { RoomEvent, supportsAudioOutputSelection } from 'livekit-client'
 import { Dialog } from '../../../ui/ui'
 import * as live from './live'
 
@@ -10,19 +10,30 @@ import * as live from './live'
 // page choose) the speaker.
 export default function Devices({ onClose }: { onClose: () => void }) {
   const [list, setList] = useState<Record<string, MediaDeviceInfo[]>>({})
+  // Enumeration can list outputs even when the SDK cannot route to
+  // one. Show the system route in that case, and keep inputs selectable.
+  const speaker = supportsAudioOutputSelection()
+  const [unavailable, setUnavailable] = useState('')
   // Listed on opening, and again while open when a device comes or goes
   // (a headset plugged in or out).
   useEffect(() => {
-    const read = () => void Promise.all((['audioinput', 'videoinput', 'audiooutput'] as const)
-      .map((k) => live.devices(k).then((d) => [k, d] as const).catch(() => [k, []] as const)))
-      .then((all) => setList(Object.fromEntries(all)))
-    read()
+    const kinds: MediaDeviceKind[] = ['audioinput', 'videoinput']
+    if (speaker) kinds.push('audiooutput')
+    let latest = 0
+    const read = async () => {
+      const n = ++latest
+      const all = await Promise.all(kinds.map((k) =>
+        live.devices(k).then((d) => [k, d] as const).catch(() => [k, []] as const)))
+      if (n === latest) setList(Object.fromEntries(all))
+    }
+    void read()
     const room = live.lkRoom()
     room?.on(RoomEvent.MediaDevicesChanged, read)
     return () => {
+      ++latest
       room?.off(RoomEvent.MediaDevicesChanged, read)
     }
-  }, [])
+  }, [speaker])
   const room = live.lkRoom()
   const rows: Array<[MediaDeviceKind, string]> = [['audioinput', 'Microphone'], ['videoinput', 'Camera'], ['audiooutput', 'Speaker']]
   return (
@@ -31,11 +42,16 @@ export default function Devices({ onClose }: { onClose: () => void }) {
         {rows.filter(([k]) => (list[k]?.length ?? 0) > 0).map(([k, label]) => (
           <label key={k} className="field">
             <span>{label}</span>
-            <select value={room?.getActiveDevice(k) ?? ''} onChange={(e) => void live.useDevice(k, e.target.value)}>
+            <select value={room?.getActiveDevice(k) ?? ''} onChange={async (e) => {
+              setUnavailable('')
+              if (await live.useDevice(k, e.target.value) === false) setUnavailable(label)
+            }}>
               {list[k].map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `${label} ${i + 1}`}</option>)}
             </select>
           </label>
         ))}
+        {!speaker && <p className="muted">Use your device’s audio controls to switch speakers.</p>}
+        {unavailable && <p role="status">{unavailable} unavailable. Check the connection or choose another device.</p>}
       </div>
     </Dialog>
   )

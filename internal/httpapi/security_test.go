@@ -374,6 +374,19 @@ func TestEveryRouteChecksAccess(t *testing.T) {
 			switch access {
 			case "public":
 				continue
+			case "meeting-callback":
+				// No callback can link an account without a live, bound
+				// member session. Never display an error at the code URL.
+				for who, c := range map[string]*client{"nobody": anon, "member": member, "guest": guest} {
+					previous := c.hc.CheckRedirect
+					c.hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+					r := c.do(m, url, nil)
+					c.hc.CheckRedirect = previous
+					if r.status != 303 || r.header.Get("Location") != "/settings/meetings?result=failed" || len(r.raw) != 0 {
+						t.Errorf("%s %s as %s did not refuse the callback: %d", m, path, who, r.status)
+					}
+				}
+				continue
 			case "web-ticket":
 				// The web view's ticket exchange: nobody with no ticket lands
 				// on the sign-in page with no cookie (TestWebTicket).

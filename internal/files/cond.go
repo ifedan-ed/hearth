@@ -2,6 +2,7 @@ package files
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 
 	"hearth/internal/db/store"
@@ -76,6 +77,16 @@ var ErrHashMismatch = fault.Invalid("hash_mismatch", "The bytes received are not
 // the place that was held. Never shown to a client: the by-id doors
 // resolve the id again and repeat (byid.go).
 var errElsewhere = fault.New(409, "moved_meanwhile", "The entry was moved meanwhile")
+
+// SelectionError is for actions confirmed on a specific listing. Unlike
+// by-id clients these callers must not follow a moved entry or expose the
+// entry that replaced it through the details of a refused condition.
+func SelectionError(err error) error {
+	if errors.Is(err, errElsewhere) || errors.Is(err, ErrPrecondition) {
+		return fault.Conflict("file_changed", "This item changed. Refresh the list and try again.")
+	}
+	return err
+}
 
 // failed is the 412 for condition which, judged on e (nil when nothing is
 // there).

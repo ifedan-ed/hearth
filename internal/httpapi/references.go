@@ -59,6 +59,22 @@ type RefLibraryView struct {
 }
 type refViewOut struct{ Body RefLibraryView }
 
+type refTreeOut struct {
+	Body struct {
+		Libraries []references.TreeLibrary `json:"libraries"`
+	}
+}
+type refPageIn struct {
+	Library    int64  `path:"library"`
+	Collection int64  `query:"collection" minimum:"0" doc:"Records in this collection and its subcollections"`
+	Unfiled    bool   `query:"unfiled" doc:"Records in no collection"`
+	Q          string `query:"q" maxLength:"500" doc:"Words, phrases, a DOI or a PMID"`
+	Quick      bool   `query:"quick" doc:"Look for words in titles, creators and years only"`
+	Limit      int    `query:"limit" minimum:"1" maximum:"100" default:"50"`
+	Offset     int    `query:"offset" minimum:"0" maximum:"2147483647"`
+}
+type refPageOut struct{ Body references.Page }
+
 type refListIn struct {
 	Library     int64  `path:"library"`
 	Collection  int64  `query:"collection" doc:"Only this collection's records"`
@@ -125,6 +141,7 @@ type refIdentifiersIn struct {
 }
 type refPubMedAddIn struct {
 	Library int64 `path:"library"`
+	Cite    bool  `query:"cite" doc:"Also return the saved records for citing in a document"`
 	Body    struct {
 		PMIDs      []string `json:"pmids" minItems:"1" maxItems:"200"`
 		Collection int64    `json:"collection,omitempty"`
@@ -132,7 +149,8 @@ type refPubMedAddIn struct {
 }
 type refPubMedAddOut struct {
 	Body struct {
-		Papers []references.AddedPaper `json:"papers"`
+		Papers  []references.AddedPaper       `json:"papers"`
+		Records map[string]references.Citable `json:"records,omitempty" doc:"On request, readable citations keyed by record id. If omitted, use Resolve to read them."`
 	}
 }
 type refMergeIDsIn struct {
@@ -262,6 +280,21 @@ func (s *Server) registerReferences() {
 			out := &refLibrariesOut{}
 			out.Body.Libraries = list
 			return out, err
+		})
+	register(s, reg("references-tree", http.MethodGet, "/references/tree", "Your readable libraries and their collections for choosing citations"), Browser,
+		func(ctx context.Context, _ *struct{}) (*refTreeOut, error) {
+			list, err := s.refs.Tree(ctx, actor(ctx))
+			out := &refTreeOut{}
+			out.Body.Libraries = list
+			return out, err
+		})
+	register(s, reg("references-page", http.MethodGet, "/references/libraries/{library}/page", "A page of a library's references for choosing citations, newest first"), RefRead,
+		func(ctx context.Context, in *refPageIn) (*refPageOut, error) {
+			result, err := s.refs.Page(ctx, refGrant(ctx), references.PageQuery{
+				Collection: in.Collection, Unfiled: in.Unfiled, Words: in.Q, Quick: in.Quick,
+				Limit: int32(in.Limit), Offset: int32(in.Offset),
+			})
+			return &refPageOut{Body: result}, err
 		})
 	register(s, reg("references-search", http.MethodGet, "/references/search", "Records matching words in all your libraries, best first"), Browser,
 		func(ctx context.Context, in *refSearchIn) (*refSearchOut, error) {
@@ -396,9 +429,24 @@ func (s *Server) registerReferences() {
 		})
 	register(s, reg("references-pubmed-add", http.MethodPost, "/references/libraries/{library}/pubmed", "Add PubMed papers (full records) and name each one's record, new or already there"), RefEdit,
 		func(ctx context.Context, in *refPubMedAddIn) (*refPubMedAddOut, error) {
-			p, err := s.refs.AddFromPubMed(ctx, actor(ctx), refGrant(ctx), in.Body.PMIDs, in.Body.Collection)
+			a := actor(ctx)
+			p, err := s.refs.AddFromPubMed(ctx, a, refGrant(ctx), in.Body.PMIDs, in.Body.Collection)
 			out := &refPubMedAddOut{}
 			out.Body.Papers = p
+			if err == nil && in.Cite && len(p) > 0 {
+				// Existing records may have been edited. Read what was saved,
+				// checking current membership again after the external lookup.
+				// The addition is committed. A failed read must leave it a success
+				// so the picker can retry only the read.
+				ids := make([]int64, len(p))
+				for i, paper := range p {
+					ids[i] = paper.ID
+				}
+				records, readErr := s.refs.Resolve(ctx, a, ids, nil)
+				if readErr == nil {
+					out.Body.Records = records
+				}
+			}
 			return out, refLitErr(err)
 		})
 	exp := reg("references-export", http.MethodGet, "/references/libraries/{library}/export", "Records as a file: RIS, BibTeX, BibLaTeX, CSL JSON, EndNote XML or Zotero RDF")

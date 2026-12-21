@@ -18,8 +18,8 @@ import (
 type eventParts struct {
 	UID        string
 	Start, End time.Time
-	// Zone is the page's zone: the times are written in it, with its
-	// VTIMEZONE, so the owner's calendar shows the wall times they set.
+	// Zone is the page's zone. Unambiguous times use it with its
+	// VTIMEZONE so the owner's calendar shows the wall times they set.
 	Zone                                string
 	Summary, Location, Description, URL string
 	// Meeting is the booking's Talk meeting's token, on the owner's
@@ -60,6 +60,12 @@ func (e eventParts) calendar(now time.Time) *ical.Calendar {
 		raw(cal.Component, ical.PropMethod, e.Method)
 	}
 	loc := zoneOf(e.Zone)
+	// A local DTSTART or DTEND cannot identify which occurrence of a
+	// repeated clock time is meant. Keep both instants in UTC so an
+	// hour-long meeting never becomes a zero-length event on import.
+	if loc != time.UTC && (repeatedClock(e.Start.In(loc)) || repeatedClock(e.End.In(loc))) {
+		loc = time.UTC
+	}
 	if loc != time.UTC {
 		cal.Children = append(cal.Children, pim.VTimezone(loc, e.Start.In(loc).Year()))
 	}

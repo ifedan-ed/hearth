@@ -187,6 +187,9 @@ a.deck-file-name:hover { text-decoration: underline; }
    box and tools fit one row under the title. */
 @media (max-width: 719px) {
   .deck-head { flex-wrap: wrap; padding: 4px 16px 4px 8px; }
+  /* Size the title from the room left beside the colour and navigation.
+     Its full text can otherwise make flex-wrap move it onto its own row. */
+  .deck-head h1 { flex: 1 1 0; }
   .deck-head-tools { width: 100%; margin-left: 0; padding-left: 8px; box-sizing: border-box; }
   .deck-filter { flex: 1; width: auto; min-width: 0; }
   .deck-stacks { gap: 12px; padding: 4px 12px 12px; scroll-snap-type: x mandatory; scroll-padding: 0 12px; }

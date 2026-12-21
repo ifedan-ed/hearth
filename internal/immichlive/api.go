@@ -1,6 +1,6 @@
 package immichlive
 
-// The Immich operations Hearth uses (Immich 3.4's API), each answer
+// The Immich operations Hearth uses (Immich 3 and 4), each answer
 // narrowed to what the picker draws. The shapes the browser receives are
 // parallel arrays, as Immich's own timeline answer is and as Hearth's
 // Files timeline is (internal/photos timeline.go): a month of thousands
@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"hearth/internal/fault"
 )
 
 // Version is Immich's version.
@@ -30,11 +32,22 @@ func (v Version) String() string {
 	return strconv.Itoa(v.Major) + "." + strconv.Itoa(v.Minor) + "." + strconv.Itoa(v.Patch)
 }
 
-// Version reads the server's version (no key needed, but sent).
+// Version checks the supported API on connect and when an existing
+// connection first needs a version-specific method. A client lives for
+// connTTL, so upgrading the server does not require reconnecting the key.
 func (c *Client) Version(ctx context.Context) (Version, error) {
+	if v := c.version.Load(); v != nil {
+		return *v, nil
+	}
 	var v Version
-	err := c.get(ctx, "/api/server/version", nil, &v)
-	return v, err
+	if err := c.get(ctx, "/api/server/version", nil, &v); err != nil {
+		return Version{}, err
+	}
+	if v.Major != 3 && v.Major != 4 {
+		return Version{}, fault.Invalid("immich_version", "Immich "+v.String()+". Hearth works with Immich 3.x and 4.x.")
+	}
+	c.version.Store(&v)
+	return v, nil
 }
 
 // Me is the key's account and the key's permissions.
@@ -376,23 +389,39 @@ func (c *Client) Send(ctx context.Context, body io.Reader, name, mime string, cr
 	}
 	err = c.call(ctx, request{method: http.MethodPost, path: "/api/assets", body: pr, ctype: mw.FormDataContentType()}, &r)
 	_ = pr.Close()
-	return r.ID, r.Status == "duplicate", err
+	if err != nil {
+		return "", false, err
+	}
+	if !ValidID(r.ID) || (r.Status != "created" && r.Status != "duplicate") {
+		return "", false, ErrUnreachable
+	}
+	return r.ID, r.Status == "duplicate", nil
 }
 
 // SetFavourite sets or clears an asset's favourite (asset.update).
 func (c *Client) SetFavourite(ctx context.Context, id string, on bool) error {
-	return c.send(ctx, http.MethodPut, "/api/assets/"+id, map[string]bool{"isFavorite": on}, nil)
+	if !ValidID(id) {
+		return ErrRefused
+	}
+	v, err := c.Version(ctx)
+	if err != nil {
+		return err
+	}
+	method := http.MethodPut
+	if v.Major == 4 {
+		method = http.MethodPatch
+	}
+	return c.send(ctx, method, "/api/assets/"+id, map[string]bool{"isFavorite": on}, nil)
 }
 
-// Trash moves assets to Immich's trash (asset.delete), where Immich keeps
-// them for its trash's days (30 by default) and they can be restored;
-// never a permanent delete.
+// Trash asks Immich to move assets to its trash (asset.delete), never
+// to force deletion. The Immich server sets the retention period.
 func (c *Client) Trash(ctx context.Context, ids []string) error {
 	return c.send(ctx, http.MethodDelete, "/api/assets", map[string]any{"ids": ids, "force": false}, nil)
 }
 
 // Find is the asset with this SHA-1 in the key's library ("" when none):
-// Files' "Open in Immich".
+// retained for clients that link to existing assets.
 func (c *Client) Find(ctx context.Context, sha1 []byte) (string, error) {
 	var r searchAnswer
 	err := c.send(ctx, http.MethodPost, "/api/search/metadata", map[string]any{"checksum": base64.StdEncoding.EncodeToString(sha1), "size": 1}, &r)

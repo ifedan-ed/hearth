@@ -18,5 +18,6 @@ ON CONFLICT (user_id) DO UPDATE SET url = EXCLUDED.url, key = EXCLUDED.key, immi
 -- name: DeleteImmichConnection :execrows
 DELETE FROM immich_connections WHERE user_id = $1;
 
--- name: ImmichConnected :one
-SELECT EXISTS (SELECT 1 FROM immich_connections WHERE user_id = $1);
+-- The first screen needs only the capabilities, never the sealed key.
+-- name: ImmichPermissions :one
+SELECT permissions FROM immich_connections WHERE user_id = $1;

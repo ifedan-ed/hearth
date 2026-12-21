@@ -36,6 +36,81 @@ async function trip(baseURL: string, owner: string) {
 
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1440) < 720
 
+// Hold the real POST before making the folder. Holding only the reply
+// would let a files event announce the folder early.
+for (const action of ['open the notebook menu', 'pick a section', 'make a page'] as const) {
+  test(`notes: ${action} before the default folder is ready`, async ({ page, baseURL }, info) => {
+    const policy = watchPolicy(page)
+    const owner = unique(info, 'nld')
+    await makeUser(baseURL!, owner)
+    const { o, days } = await trip(baseURL!, owner)
+    await o.dispose()
+    await signIn(page, owner, password)
+    await signedIn(page)
+    const home = page.url()
+    const endpoint = '**/api/v1/notes/default'
+    let release!: () => void
+    const gate = new Promise<void>((ready) => { release = ready })
+    let lookups = 0
+    await page.route(endpoint, async (route) => {
+      lookups++
+      await gate
+      await route.continue()
+    })
+    try {
+      const request = page.waitForRequest(endpoint)
+      await page.goto('/notes')
+      expect((await request).method()).toBe('POST')
+      const notes = await nav(page, 'Notebooks')
+      const actions = notes.getByRole('button', { name: 'Actions for Trip', exact: true })
+      const drawer = (page.viewportSize()?.width ?? 1440) < 1024
+      const chosen = new RegExp(`/notes/s/${days}$`)
+      const heading = page.locator('.notes-list-head h1')
+      if (action === 'pick a section') {
+        await notes.getByRole('link', { name: 'Day plans' }).click()
+        await expect(page).toHaveURL(chosen)
+        await expect(heading).toHaveText('Day plans')
+      } else if (action === 'make a page') {
+        await notes.getByRole('button', { name: 'New page' }).click()
+      } else if (!drawer) {
+        await actions.click()
+      }
+
+      const response = page.waitForResponse(endpoint)
+      release()
+      const folder = await (await response).json() as { sectionId: number }
+      // Observe the completed notebook refresh even when the drawer is
+      // closed, before checking that the reply did not move the person.
+      await expect(page.locator('.note-book [role=group][aria-label=Notes]')).toHaveCount(1)
+      if (action === 'pick a section') {
+        await expect(page).toHaveURL(chosen)
+        await expect(heading).toHaveText('Day plans')
+        await expect(page.getByRole('link', { name: /Day one/ })).toBeVisible()
+      } else if (action === 'make a page') {
+        await expect(page.getByLabel('Page title')).toHaveValue('Untitled page')
+        await expect(page).toHaveURL(/\/notes\/p\/[^/]+$/)
+      } else {
+        if (drawer) {
+          await expect(page.getByRole('button', { name: 'Close navigation' })).toHaveAttribute('aria-expanded', 'true')
+          await actions.click()
+        }
+        await expect(page.getByRole('menuitem', { name: 'Share' })).toBeVisible()
+        await expect(page).toHaveURL(/\/notes$/)
+        if (drawer) await page.goBack()
+        else await page.keyboard.press('Escape')
+        await expect(page.getByRole('menu')).toHaveCount(0)
+        await expect(page).toHaveURL(new RegExp(`/notes/s/${folder.sectionId}$`))
+        await page.goBack()
+        await expect(page).toHaveURL(home)
+      }
+      expect(lookups).toBe(1)
+      expect(policy).toEqual([])
+    } finally {
+      release()
+    }
+  })
+}
+
 test('notes: a notebook link is view only and reads as notes', async ({ page, browser, baseURL }, info) => {
   test.setTimeout(120_000)
   const policy = watchPolicy(page)

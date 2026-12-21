@@ -18,8 +18,9 @@ Self-hosters: full documentation at https://docs.hearthsuite.cloud
   WebDAV, CalDAV and CardDAV for other apps.
 - Mail: Hearth Mail and any IMAP, JMAP, Gmail or Microsoft mailbox side
   by side, with search by meaning, scheduled sending, snooze and rules.
-- Calendar, contacts and tasks, with appointments people book
-  themselves.
+- Calendar, contacts and tasks, with date polls and appointments people
+  book themselves. Offer a phone call, an in-person visit or a meeting
+  through Talk or a connected plugNmeet server.
 - Notes: notebooks with tables, checklists, ink and drawings, co-edited
   live, imported from OneNote and Markdown.
 - Talk: encrypted or standard chats, threads, voice messages, calls

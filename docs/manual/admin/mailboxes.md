@@ -284,6 +284,14 @@ under Hearth account and select Move. It leaves the first person's Mail
 and phone profiles, the app passwords they made for it stop opening it,
 and the password it had on the mail server goes with it.
 
+Hearth asks Hearth Mail to end existing sign-ins when you transfer or
+unassign a mailbox. If the mail server is unavailable, Hearth retries
+while it may still remember a sign-in, for up to five minutes. A
+password the mailbox already had can still open it after a transfer.
+If the previous owner knew it, have the new owner revoke the imported
+password in Settings > App passwords and set up their devices with
+new app passwords.
+
 To leave a mailbox without a Hearth account, choose None and select
 Unassign. It stays on the mail server with its mail.
 

@@ -120,7 +120,9 @@ you use for Docker logs.
 - One line per finished job, with warnings for retries and errors for
   failures.
 
-> Note: Logs never carry personal content. File and folder names, paths,
+> Note: Hearth logs a route such as `/p/booking/{token}` in place of
+> an actual booking link. [Configure your reverse proxy](install.md#keeping-sign-in-addresses-private)
+> separately. In Hearth's structured logs, file and folder names, paths,
 > logins, mail addresses, subjects, searches and texts are replaced by a
 > pseudonym (`~` and eight hex digits, the same within one process's
 > lines, so you can still follow one file through the log). Tokens and
@@ -141,8 +143,10 @@ ERROR_REPORTS_WEB_DSN: https://key@errors.example.org/2
 ERROR_REPORTS_ENVIRONMENT: production
 ```
 
-The server's and the web app's errors go to separate projects. They are
-scrubbed the same way as the logs.
+The server and web app use separate projects. The web app reports the
+screen name, such as `/meet`, without the invitation. Hearth also
+filters private links from error messages and stack traces. Limit
+access to these reports and review how long your tracker keeps them.
 
 ## Viewing background jobs
 

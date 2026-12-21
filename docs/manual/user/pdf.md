@@ -29,14 +29,14 @@ Across the top of the workspace are:
 - Back to files, the file's name, and on the right Read (opens the PDF in
   the [Reader](reader.md)), Sign, Save and Download.
 - The toolbar. Its first group sets what a click on a page does: Select
-  and fill in, Highlight, Draw, Text box, Stamp and Comment. The second
-  group opens a panel on the right: Pages, Search, Edit text and
+  and fill in, Highlight, Draw, Text box, Stamp, Comment and Tick or cross.
+  The second group opens a panel on the right with Pages, Search, Edit text and
   pictures, Prepare form, Redact, Document and More tools.
 - The page number with the page count, Zoom out, the zoom level and Zoom
   in, and Undo and Redo once you have made a change.
 
 On a phone the tools fit in one row: Select and fill in, Edit text and
-pictures, Annotate (Highlight, Draw, Text box, Stamp and Comment), Sign,
+pictures, Annotate (Highlight, Draw, Text box, Stamp, Comment and Tick or cross), Sign,
 Pages, More and Save. More holds the other panels, Undo and Redo, the
 page number and zoom, Read and Download. The page you are on and the
 page count show in the corner of the pages. Panels open as sheets from
@@ -74,8 +74,16 @@ and Next move between them.
 
 ## Adding comments and markup
 
-1. Choose a tool in the toolbar: Highlight, Draw, Text box, Stamp or
-   Comment.
+Choose Text box and tap where you want to write. Type over the grey
+hint. Backspace and Delete correct the text. If the letters are small,
+zoom in on the page.
+
+Tap a blank part of the page or press Escape to finish typing. To remove
+the whole box, select it and choose Delete text box beside the colour
+control. On a phone, the controls can move above a box near the bottom
+of the page.
+
+1. Choose Highlight, Draw, Text box, Stamp, Comment or Tick or cross.
 2. Use it on the page. For Comment, click where the comment belongs,
    type it, and click Comment.
 3. Click Save. Your markup is written into the file as its next version,
@@ -183,16 +191,30 @@ Comments and filling in a form do not break signatures that allow them.
 A PDF with fields to fill in or sign says so in a bar above the pages,
 for example "This document has 3 fields to fill and 1 place to sign".
 Hearth counts the fields the document itself has, its signature fields
-included, as Adobe Acrobat does. A line printed on a page is not a
-field: a document without fields has no bar.
+included, as Adobe Acrobat does. When there are no fields, the bar stays hidden.
+
+To mark a printed square on any page, including a scan, choose Tick or
+cross (on a phone, open Annotate first). Choose Add a tick, Add a cross
+or Add a dot. Drag the mark to the square, resize it with the corner
+handle if needed and click Done. Select a misplaced mark and click
+Remove mark to take it off before saving.
+
+To add a box someone can tick and clear later, choose Prepare form,
+then Check box. See [Making a form](#making-a-form).
+
+For a document with fields, use the guide.
 
 1. Click Fill & Sign.
 2. Hearth goes through the fields, required ones first, then in reading
    order. Fill each one, then click Next. Previous goes back.
 3. At a signature field, click Sign and choose a saved signature, or
    draw one. It goes into the signature field itself.
-4. Click Done. Hearth saves the values and what you signed.
-   Leave Fill & Sign (the cross) closes the guide.
+4. Click Done. Hearth saves the values and what you signed. The Save
+   button also saves any marks and signatures you have placed.
+
+Leave Fill & Sign (the cross) closes the guide. If you have placed
+marks or signatures, Hearth asks before discarding them. Cancel keeps
+what you were working on.
 
 To sign or write where the document has no field, click Add and choose
 Signature, Initials or Text. It is placed in the middle of the page in
@@ -236,7 +258,8 @@ Prepare form turns a PDF into a fillable form.
 1. Open the PDF and click Prepare form.
 2. Choose a kind from the row across the page: Text, Date, Check box,
    Radio, Drop-down, Signature, Initials or Date signed.
-3. Click where the field goes, or drag its box.
+3. Click where the field goes, or drag its box. For automatic placement,
+   click the same kind again before touching the page.
 4. Select the field to change it: move it, resize it from its handles (or
    with the arrow keys), Duplicate it, align it with others (Left, Top,
    Same size), make it required, set its Rules, give a drop-down its
@@ -245,12 +268,16 @@ Prepare form turns a PDF into a fillable form.
 
 ![Prepare form with the row of field kinds across the page.](../images/pdf-prepare-form.png)
 
-Fields are named from the label printed beside them.
+Fields are named from the label printed beside them. Automatic placement
+looks for free space starting at the centre of the view. Duplicate looks
+near the selected field on the same page. If there is no clear space,
+resize or move a field and try again.
 
 - Find fields proposes fields for the blanks of a printed form (lines,
   boxes, check boxes, signature lines); keep the ones you want. It never
   proposes a field where the document already has one.
-- Preview lets you try the form.
+- Preview lets you try the form. Any answers you save become part of
+  the PDF. Clear sample answers before you send it for signature.
 - Flatten form turns the filled fields into ordinary page content.
 - Send for signature takes the form to Request signatures.
 
@@ -414,6 +441,11 @@ workbook is printed, each within its print area.
 
 ## Signing a PDF yourself
 
+Sign opens the saved version of your file. If you have unsaved changes,
+choose Save and continue to include them. Cancel returns you to the
+editor. If saving fails, the editor stays open so you can try again.
+Going back with unsaved edits asks whether to discard them.
+
 1. Open the PDF and click Sign in the bar, or go to the PDF app, then
    Signing > Sign a PDF.
 2. Click on the page where your signature goes. Until you do, a faint
@@ -426,9 +458,25 @@ workbook is printed, each within its print area.
 4. Under 3. Certificate, choose My own certificate, My certificate from
    Hearth, or None: the picture only. With a certificate you can add a
    reason.
-5. Tick Save as a copy to keep the original as it is. Otherwise the
-   signed file replaces it, and the original stays as a version.
-6. Click Sign.
+5. Tick Save as a copy to keep the original as it is. If you cannot
+   change the original, Hearth selects this option for you. Otherwise
+   leaving it unticked replaces the file and keeps the original as a version.
+6. Click Sign. Hearth opens the saved PDF at the page you signed. If
+   you chose a copy, the file name at the top shows the new copy.
+
+Saving a copy requires permission to create files in the same folder.
+If saving fails, your signature stays in place while you resolve the
+problem and try again.
+
+If Hearth cannot confirm that it saved a copy, click Open folder.
+The folder opens in a new tab so you can check the PDF without losing
+your placement. If you still need a copy, return to the signing tab,
+click Sign and confirm Save another copy. This can create a second
+file if the first save succeeded.
+
+For a certificate signature, click Verify in the confirmation. You can
+also check it later from Signatures > Verify signatures in the PDF
+toolbar, or More > Verify signatures on a phone.
 
 ![Sign a PDF: where, your signature and the certificate.](../images/pdf-sign-yourself.png)
 

@@ -13,6 +13,8 @@ import (
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/pim"
+	"hearth/internal/plugnmeet"
 )
 
 // Meetings (docs/decisions.md, "Talk meetings for events and bookings"):
@@ -88,6 +90,10 @@ type Visitor struct {
 	User  int64
 	Guest int64
 	Name  string
+	// A browser may have several tabs joining as this visitor. Only
+	// its call request and leave use these, never the media identity.
+	Attempt    string `json:"-"`
+	CancelJoin bool   `json:"-"`
 }
 
 // identity is how LiveKit and the call's people name a visitor: a
@@ -116,7 +122,10 @@ type MeetingView struct {
 	// Me: the name the one asking joins under ("" for a visitor who has
 	// not typed one yet).
 	Me string `json:"me"`
-	// Calls: this server has calls. Call: the call going on, if any.
+	// Provider is absent for ordinary Talk meetings.
+	Provider      string `json:"provider,omitempty"`
+	ProviderState string `json:"providerState,omitempty"`
+	// Calls: the selected service is configured. Call: the Talk call in progress, if any.
 	Calls bool  `json:"calls"`
 	Call  *Call `json:"call,omitempty"`
 	// Door: "Let people in directly" is on (nobody waits).
@@ -164,33 +173,98 @@ func cutTitle(t string, n int) string {
 // its room and its row, in one transaction. end nil: a series without an
 // end, which ends only when the organiser says.
 func (s *Service) CreateMeeting(ctx context.Context, owner int64, title string, start time.Time, end *time.Time) (Meeting, error) {
-	token := newLinkToken()
-	title = cutTitle(title, maxMeetingTitle)
+	var m Meeting
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-		room, err := q.TalkCreateMeetingRoom(ctx, store.TalkCreateMeetingRoomParams{Name: cutTitle(title, 200), CreatedBy: &owner})
-		if err != nil {
-			return err
-		}
-		_, err = q.TalkCreateMeeting(ctx, store.TalkCreateMeetingParams{Token: token, RoomID: &room, OwnerID: owner, Title: title,
-			StartsAt: start, EndsAt: end, ExpiresAt: meetingExpiry(end)})
+		var err error
+		m, err = s.CreateMeetingIn(ctx, q, owner, title, start, end)
 		return err
 	})
+	if err != nil {
+		return Meeting{}, err
+	}
+	return m, nil
+}
+
+// CreateMeetingIn writes only to the caller's transaction. Appointments
+// uses it under the owner's lock so the room and reservation commit
+// together. No call server request belongs inside that lock.
+func (s *Service) CreateMeetingIn(ctx context.Context, q *store.Queries, owner int64, title string, start time.Time, end *time.Time) (Meeting, error) {
+	return s.createMeetingIn(ctx, q, owner, title, start, end, store.TalkCreateMeetingParams{})
+}
+
+func (s *Service) createMeetingIn(ctx context.Context, q *store.Queries, owner int64, title string, start time.Time, end *time.Time, row store.TalkCreateMeetingParams) (Meeting, error) {
+	token := newLinkToken()
+	title = cutTitle(title, maxMeetingTitle)
+	room, err := q.TalkCreateMeetingRoom(ctx, store.TalkCreateMeetingRoomParams{Name: cutTitle(title, 200), CreatedBy: &owner})
+	if err != nil {
+		return Meeting{}, err
+	}
+	row.Token, row.RoomID, row.OwnerID, row.Title = token, &room, owner, title
+	row.StartsAt, row.EndsAt, row.ExpiresAt = start, end, meetingExpiry(end)
+	_, err = q.TalkCreateMeeting(ctx, row)
 	if err != nil {
 		return Meeting{}, err
 	}
 	return Meeting{Token: token, Link: s.MeetingLink(token)}, nil
 }
 
-// ScheduleMeeting follows its event: new times or title, and the Hearth
-// people it invites (who come in without waiting). Only the organiser's
-// own meeting that has not ended moves; anything else is no error (an
-// attendee's copy of the event names the same token).
+// CalendarOwner resolves the original event, independent of any copied
+// iCalendar properties. An attendee's calendar cannot control the room.
+func (s *Service) CalendarOwner(ctx context.Context, token string, object, owner, actor int64) (int64, error) {
+	host, err := store.New(s.d.Pool).TalkCalendarOwner(ctx, store.TalkCalendarOwnerParams{
+		Token: token, ObjectID: object, CalendarOwner: owner, Actor: actor,
+	})
+	if db.NotFound(err) {
+		return 0, nil
+	}
+	return host, err
+}
+
+// MeetingEvent is the original calendar resource and the version that
+// triggered a hook. A deletion has no new ETag.
+type MeetingEvent struct {
+	Token, ETag, UID       string
+	ObjectID, CollectionID int64
+	BookingMove            bool
+	FirstEnd               *time.Time
+}
+
+// ScheduleMeeting sets a schedule directly, without a calendar hook.
 func (s *Service) ScheduleMeeting(ctx context.Context, owner int64, token, title string, start time.Time, end *time.Time, invitees []int64) error {
+	return s.scheduleMeeting(ctx, owner, token, title, start, end, invitees, nil)
+}
+
+// ScheduleCalendarMeeting follows the original event's time, title and
+// invitees. The version check and update share a statement so that a
+// delayed hook cannot roll back a newer edit or calendar move.
+func (s *Service) ScheduleCalendarMeeting(ctx context.Context, owner int64, event MeetingEvent, title string, start time.Time, end *time.Time, invitees []int64) error {
+	// The calendar summary can include the visitor's name and private
+	// edits. Only the original public title may reach an external room.
+	// Booking identity and title are fixed when the reservation is made.
+	if strings.HasPrefix(event.UID, "appt-") {
+		b, err := store.New(s.d.Pool).ApptBookingByUID(ctx, event.UID)
+		if err != nil && !db.NotFound(err) {
+			return err
+		}
+		if err == nil && b.OwnerID == owner && b.Meeting != nil && *b.Meeting == event.Token &&
+			(b.PlugnmeetConnectionID != nil || b.ConferenceProvider != nil || b.BigbluebuttonConnectionID != nil) {
+			title = b.Title
+		}
+	}
+	return s.scheduleMeeting(ctx, owner, event.Token, title, start, end, invitees, &event)
+}
+
+func (s *Service) scheduleMeeting(ctx context.Context, owner int64, token, title string, start time.Time, end *time.Time, invitees []int64, event *MeetingEvent) error {
 	if invitees == nil {
 		invitees = []int64{}
 	}
-	_, err := store.New(s.d.Pool).TalkScheduleMeeting(ctx, store.TalkScheduleMeetingParams{Title: cutTitle(title, maxMeetingTitle),
-		StartsAt: start, EndsAt: end, Invitees: invitees, Grace: MeetingGrace.Seconds(), Token: token, OwnerID: owner})
+	args := store.TalkScheduleMeetingParams{Title: cutTitle(title, maxMeetingTitle),
+		StartsAt: start, EndsAt: end, Invitees: invitees, Grace: MeetingGrace.Seconds(), Token: token, OwnerID: owner, NextRoomID: plugnmeet.NewRoomID()}
+	if event != nil {
+		args.ExpectedObjectID, args.ExpectedCollectionID, args.ExpectedEtag = &event.ObjectID, event.CollectionID, event.ETag
+		args.BookingMove, args.FirstEnd = event.BookingMove, event.FirstEnd
+	}
+	_, err := store.New(s.d.Pool).TalkScheduleMeeting(ctx, args)
 	if db.NotFound(err) {
 		return nil
 	}
@@ -201,6 +275,17 @@ func (s *Service) ScheduleMeeting(ctx context.Context, owner int64, token, title
 // deleted, or the organiser pressed End). Someone else's token, or one
 // ended already, changes nothing.
 func (s *Service) EndMeetingOf(ctx context.Context, owner int64, token string) error {
+	return s.endMeetingOf(ctx, owner, token, nil)
+}
+
+// EndCalendarMeeting retires a removed link even if another edit has
+// since changed the title. A newer active copy on the original event
+// must survive a delayed cancellation.
+func (s *Service) EndCalendarMeeting(ctx context.Context, owner int64, event MeetingEvent) error {
+	return s.endMeetingOf(ctx, owner, event.Token, &event)
+}
+
+func (s *Service) endMeetingOf(ctx context.Context, owner int64, token string, event *MeetingEvent) error {
 	m, err := store.New(s.d.Pool).TalkMeetingByToken(ctx, token)
 	if db.NotFound(err) {
 		return nil
@@ -211,17 +296,52 @@ func (s *Service) EndMeetingOf(ctx context.Context, owner int64, token string) e
 	if m.OwnerID != owner {
 		return ErrNotOrganiser
 	}
-	return s.endMeeting(ctx, m.ID)
+	_, err = s.endMeeting(ctx, m.ID, false, event)
+	return err
+}
+
+// Lock the original object before the meeting, in the same order as
+// calendar writes. If it disappeared, a replacement may now own the
+// invitation. Unbound legacy meetings still follow their organiser.
+func (event MeetingEvent) shouldEnd(ctx context.Context, q *store.Queries, id int64) (bool, error) {
+	changed, err := q.TalkMeetingEventForEnd(ctx, store.TalkMeetingEventForEndParams{
+		ObjectID: event.ObjectID, ExpectedCollectionID: event.CollectionID, ExpectedEtag: event.ETag,
+	})
+	if db.NotFound(err) {
+		bound, err := q.TalkMeetingEventBinding(ctx, id)
+		if db.NotFound(err) {
+			return true, nil
+		}
+		return bound == event.ObjectID, err
+	}
+	if err != nil {
+		return false, err
+	}
+	if changed == "" {
+		return true, nil
+	}
+	current, cancelled := pim.MeetingOf(changed)
+	return cancelled || current != event.Token, nil
 }
 
 // endMeeting ends one meeting: its row says so and lets go of the room,
 // and the room is deleted with everything in it (messages, guests, calls)
 // in the same transaction; then a call going on is closed in LiveKit, so
 // whoever is still in it is put out.
-func (s *Service) endMeeting(ctx context.Context, id int64) error {
+func (s *Service) endMeeting(ctx context.Context, id int64, dueOnly bool, event *MeetingEvent) (bool, error) {
 	var call int64
+	var ended bool
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-		room, err := q.TalkEndMeeting(ctx, id)
+		if event != nil {
+			if ok, err := event.shouldEnd(ctx, q, id); err != nil || !ok {
+				return err
+			}
+		}
+		end := q.TalkEndMeeting
+		if dueOnly {
+			end = q.TalkEndMeetingDue
+		}
+		room, err := end(ctx, id)
 		if db.NotFound(err) || (err == nil && room == nil) {
 			return nil // ended already
 		}
@@ -237,15 +357,16 @@ func (s *Service) endMeeting(ctx context.Context, id int64) error {
 		} else if !db.NotFound(err) {
 			return err
 		}
+		ended = true
 		return q.TalkDeleteMeetingRoom(ctx, *room)
 	})
 	if err != nil || call == 0 || s.d.LiveKit == nil {
-		return err
+		return ended && err == nil, err
 	}
 	if err := s.d.LiveKit.deleteRoom(ctx, call); err != nil {
 		s.d.Log.Warn("talk: ended meeting's call not closed", "call", call, "err", err)
 	}
-	return nil
+	return ended, nil
 }
 
 // EndDueMeetings is the ending job: every meeting whose time is up ends,
@@ -259,10 +380,13 @@ func (s *Service) EndDueMeetings(ctx context.Context) (int, error) {
 	}
 	n := 0
 	for _, id := range ids {
-		if err := s.endMeeting(ctx, id); err != nil {
+		ended, err := s.endMeeting(ctx, id, true, nil)
+		if err != nil {
 			return n, err
 		}
-		n++
+		if ended {
+			n++
+		}
 	}
 	_, err = q.TalkForgetMeetings(ctx, MeetingsKept)
 	return n, err
@@ -288,7 +412,7 @@ func (s *Service) SetMeetingUntil(ctx context.Context, owner int64, token string
 	if m.EndedAt != nil {
 		return ErrMeetingEnded
 	}
-	_, err = q.TalkMeetingUntil(ctx, store.TalkMeetingUntilParams{UntilAt: until, Grace: MeetingGrace.Seconds(), Token: token, OwnerID: owner})
+	_, err = q.TalkMeetingUntil(ctx, store.TalkMeetingUntilParams{UntilAt: until, Grace: MeetingGrace.Seconds(), Token: token, OwnerID: owner, NextRoomID: plugnmeet.NewRoomID()})
 	if db.NotFound(err) {
 		return ErrMeetingEnded
 	}
@@ -322,6 +446,10 @@ func (s *Service) MeetingFor(ctx context.Context, token string, v Visitor) (Meet
 	}
 	out := MeetingView{Title: m.Title, Organiser: displayName(m.OwnerDisplay, m.OwnerUsername), StartsAt: m.StartsAt, EndsAt: m.EndsAt,
 		Until: m.ExpiresAt, UntilSet: m.UntilAt != nil, Organising: v.User != 0 && v.User == m.OwnerID, Me: v.Name, Calls: s.CallsOn(), Door: m.OpenDoor}
+	out.Provider = meetingProvider(m)
+	if out.Provider != "" {
+		out.Calls = false
+	}
 	if errors.Is(err, ErrMeetingEnded) {
 		out.Ended = true
 		return out, nil
@@ -329,19 +457,25 @@ func (s *Service) MeetingFor(ctx context.Context, token string, v Visitor) (Meet
 	if err != nil {
 		return MeetingView{}, err
 	}
-	if c, err := q.TalkLiveCall(ctx, *m.RoomID); err == nil {
-		call := callOf(c)
-		out.Call = &call
-	} else if !db.NotFound(err) {
-		return MeetingView{}, err
+	if out.Provider != "" {
+		if err := s.providerStatus(ctx, m, &out); err != nil {
+			return MeetingView{}, err
+		}
+	} else {
+		if c, err := q.TalkLiveCall(ctx, *m.RoomID); err == nil {
+			call := callOf(c)
+			out.Call = &call
+		} else if !db.NotFound(err) {
+			return MeetingView{}, err
+		}
+		if out.DialIn, err = s.dialInOf(ctx, q, m.ID); err != nil {
+			return MeetingView{}, err
+		}
 	}
 	if v.identity() != 0 {
 		if out.Lobby, err = lobbyOf(ctx, q, m, v); err != nil {
 			return MeetingView{}, err
 		}
-	}
-	if out.DialIn, err = s.dialInOf(ctx, q, m.ID); err != nil {
-		return MeetingView{}, err
 	}
 	if invited(m, v) {
 		out.Admits = true
@@ -417,11 +551,17 @@ func (s *Service) MeetingCall(ctx context.Context, token string, v Visitor, vide
 	if err != nil {
 		return Joining{}, err
 	}
+	if meetingProvider(m) != "" {
+		return Joining{}, ErrCallsOff
+	}
 	if err := s.knock(ctx, q, m, v); err != nil {
 		return Joining{}, err
 	}
 	room := *m.RoomID
 	row, err := q.TalkLiveCall(ctx, room)
+	if err == nil && meetingCallPending(row) {
+		row, err = s.pendingMeetingCall(ctx, room, v, 0, nil)
+	}
 	if db.NotFound(err) {
 		row, err = s.startMeetingCall(ctx, q, room, v, video)
 	}
@@ -446,15 +586,11 @@ func (s *Service) startMeetingCall(ctx context.Context, q *store.Queries, room i
 	if err != nil {
 		return store.TalkCall{}, err
 	}
-	var by *int64
+	start := store.TalkStartCallParams{RoomID: room, StartSeq: sent.Seq, Video: video}
 	if v.User != 0 {
-		by = &v.User
+		start.StartedBy = &v.User
 	}
-	row, err := q.TalkStartCall(ctx, store.TalkStartCallParams{RoomID: room, StartSeq: sent.Seq, StartedBy: by, Video: video})
-	if db.NotFound(err) {
-		return q.TalkLiveCall(ctx, room)
-	}
-	return row, err
+	return s.pendingMeetingCall(ctx, room, v, 0, &start)
 }
 
 // MeetingLeave is a visitor hanging up: out of the call at once, and the
@@ -472,12 +608,19 @@ func (s *Service) MeetingLeave(ctx context.Context, token string, v Visitor, cal
 	if err != nil {
 		return Call{}, orNoCall(err)
 	}
-	if row.EndedAt != nil {
+	if row.EndedAt != nil || (v.CancelJoin && !meetingCallPending(row)) {
+		// Another tab may already be connected as this visitor.
 		return callOf(row), nil
 	}
-	left, err := q.TalkCallLeft(ctx, store.TalkCallLeftParams{ID: call, UserID: v.identity(), HungUp: true})
+	var left store.TalkCall
+	if meetingCallPending(row) {
+		left, err = s.pendingMeetingCall(ctx, row.RoomID, v, call, nil)
+	} else {
+		left, err = q.TalkCallLeft(ctx, store.TalkCallLeftParams{ID: call, UserID: v.identity(), HungUp: true})
+	}
 	if db.NotFound(err) {
-		left, err = q.TalkCallByID(ctx, store.TalkCallByIDParams{ID: call, RoomID: *m.RoomID})
+		current, err := q.TalkCallByID(ctx, store.TalkCallByIDParams{ID: call, RoomID: *m.RoomID})
+		return callOf(current), orNoCall(err)
 	}
 	if err != nil {
 		return Call{}, err

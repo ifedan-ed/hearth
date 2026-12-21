@@ -11,7 +11,7 @@
 // supported constraints), and a share without sound is marked with
 // nothing. Desktop only (phones cannot share a screen).
 // Screenshots sa0-sa2.
-import { chromium, expect, firefox, test, webkit, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { chromium, expect, firefox, test, webkit, type Browser, type BrowserContext, type Page, type TestInfo } from '@playwright/test'
 import { chromeArgs, openTalk, person, soundLevel, startWith } from './calls'
 import { isPhone, makeUser, shot, unique } from './helpers'
 
@@ -94,9 +94,8 @@ const endShare = (page: Page) => page.evaluate(() => {
   }
 })
 
-test('calls: a shared screen carries its sound in Chromium', async ({ baseURL }, info) => {
-  test.skip(isPhone(info), 'phones cannot share a screen')
-  test.setTimeout(240_000)
+// Set up an encrypted call whose caller can share the generated display.
+async function sharePair(baseURL: string, info: TestInfo) {
   const a = unique(info, 'sa')
   const b = unique(info, 'sb')
   const adaName = `Ada ${a}`
@@ -121,6 +120,14 @@ test('calls: a shared screen carries its sound in Chromium', async ({ baseURL },
   const benCall = ben.page.getByRole('dialog', { name: `Call: ${adaName}` })
   await expect(adaCall.getByLabel('Encrypted end to end')).toBeVisible({ timeout: 20_000 })
   await expect.poll(() => soundLevel(ben.page), { timeout: 15_000 }).toBeGreaterThan(0.01)
+
+  return { ada, ben, adaCall, benCall, ada0 }
+}
+
+test('calls: a shared screen carries its sound in Chromium', async ({ baseURL }, info) => {
+  test.skip(isPhone(info), 'phones cannot share a screen')
+  test.setTimeout(240_000)
+  const { ada, ben, adaCall, benCall, ada0 } = await sharePair(baseURL!, info)
 
   // Ada shares: the picker is asked for the sound as it is.
   await adaCall.getByRole('button', { name: 'Share screen' }).click()
@@ -160,6 +167,109 @@ test('calls: a shared screen carries its sound in Chromium', async ({ baseURL },
   await ada.ctx.close()
   await ben.ctx.close()
 })
+
+// Fail just one publish on the replacement room of this tab. The first
+// connection and the rest of the rejoin use the real test LiveKit.
+async function refuseOnRejoin(page: Page, source: string) {
+  await page.evaluate(async refused => {
+    type Room = import('livekit-client').Room
+    const w = window as unknown as { hearthCall: Room; attempts: string[] }
+    let current = w.hearthCall
+    w.attempts = []
+    Object.defineProperty(w, 'hearthCall', {
+      configurable: true,
+      get: () => current,
+      set(room: Room) {
+        current = room
+        const local = room.localParticipant
+        local.publishTrack = new Proxy(local.publishTrack, {
+          apply(target, owner, args) {
+            const source = args[1]?.source
+            if (source === 'screen_share' || source === 'screen_share_audio') w.attempts.push(source)
+            if (source === refused) return Promise.reject(new Error('Test publication failure'))
+            return Reflect.apply(target, owner, args)
+          },
+        })
+      },
+    })
+    await current.simulateScenario('server-leave')
+  }, source)
+}
+
+for (const refused of ['screen_share', 'screen_share_audio']) {
+  test('calls: a rejoin stops capture after a failed ' + refused + ' publication', async ({ baseURL }, info) => {
+    test.skip(isPhone(info), 'phones cannot share a screen')
+    test.setTimeout(150_000)
+    const { ada, ben, adaCall, benCall } = await sharePair(baseURL!, info)
+    const picture = refused === 'screen_share'
+    try {
+      await adaCall.getByRole('button', { name: 'Share screen' }).click()
+      await expect.poll(() => remoteSources(ben.page), { timeout: 15_000 }).toEqual(['camera', 'microphone', 'screen_share', 'screen_share_audio'])
+      await expect.poll(() => soundLevel(ben.page, 'screen_share_audio'), { timeout: 15_000 }).toBeGreaterThan(0.1)
+      await refuseOnRejoin(ada.page, refused)
+      const attempts = () => ada.page.evaluate(() => (window as unknown as { attempts: string[] }).attempts)
+      await expect.poll(attempts, { timeout: 25_000 }).toContain(refused)
+      await expect.poll(async () => sorted(await shareTracks(ada.page))).toEqual(['audio ended', picture ? 'video ended' : 'video live'])
+      await expect.poll(() => remoteSources(ben.page), { timeout: 15_000 }).toEqual(
+        picture ? ['camera', 'microphone'] : ['camera', 'microphone', 'screen_share'])
+      // Even a brief attempt at sending sound alone would be a failure.
+      expect(await attempts()).toEqual(picture ? ['screen_share'] : ['screen_share', 'screen_share_audio'])
+      await expect(ben.page.locator('audio[data-call-audio="screen_share_audio"]')).toHaveCount(0)
+      await expect(adaCall.getByRole('button', { name: picture ? 'Share screen' : 'Stop sharing' })).toBeVisible()
+      await expect.poll(() => soundLevel(ben.page), { timeout: 15_000 }).toBeGreaterThan(0.01)
+      if (!picture) {
+        await expect(benCall.locator('.call-tile[data-screen] video')).toBeVisible()
+        await adaCall.getByRole('button', { name: 'Stop sharing' }).click()
+        await expect.poll(async () => sorted(await shareTracks(ada.page))).toEqual(['audio ended', 'video ended'])
+      }
+      await adaCall.getByRole('button', { name: 'Leave' }).click()
+      await expect(benCall).toHaveCount(0, { timeout: 10_000 })
+    } finally {
+      await Promise.all([ada.ctx.close(), ben.ctx.close()])
+    }
+  })
+}
+
+// Hold just the shared sound's publication. Stop must turn both captures
+// off even before that request answers, whichever control the person uses.
+for (const stop of ['button', 'browser']) {
+  test('calls: stop sharing from the ' + stop + ' while sound is pending', async ({ baseURL }, info) => {
+    test.skip(isPhone(info), 'phones cannot share a screen')
+    test.setTimeout(150_000)
+    const { ada, ben, adaCall, benCall } = await sharePair(baseURL!, info)
+    type State = { hearthCall: import('livekit-client').Room; releaseSound?: () => void }
+    try {
+      await ada.page.evaluate(() => {
+        const w = window as unknown as State
+        const local = w.hearthCall.localParticipant
+        const original = local.publishTrack
+        local.publishTrack = new Proxy(original, {
+          apply(target, owner, args) {
+            if (args[1]?.source !== 'screen_share_audio') return Reflect.apply(target, owner, args)
+            local.publishTrack = original
+            return new Promise((_resolve, reject) => {
+              w.releaseSound = () => reject(new Error('Delayed sound publication'))
+            })
+          },
+        })
+      })
+      await adaCall.getByRole('button', { name: 'Share screen' }).click()
+      await ada.page.waitForFunction(() => !!(window as unknown as State).releaseSound, undefined, { timeout: 15_000 })
+      await expect(benCall.locator('.call-tile[data-screen] video')).toBeVisible()
+      if (stop === 'button') await adaCall.getByRole('button', { name: 'Stop sharing' }).click()
+      else await endShare(ada.page)
+      await expect.poll(async () => sorted(await shareTracks(ada.page))).toEqual(['audio ended', 'video ended'])
+      await expect(adaCall.getByRole('button', { name: 'Share screen' })).toBeVisible()
+      await ada.page.evaluate(() => (window as unknown as State).releaseSound!())
+      await expect.poll(() => remoteSources(ben.page)).toEqual(['camera', 'microphone'])
+      await expect.poll(() => soundLevel(ben.page)).toBeGreaterThan(0.01)
+      await adaCall.getByRole('button', { name: 'Leave' }).click()
+      await expect(benCall).toHaveCount(0, { timeout: 10_000 })
+    } finally {
+      await Promise.all([ada.ctx.close(), ben.ctx.close()])
+    }
+  })
+}
 
 // Which browsers are asked for sound: those whose supported constraints
 // name suppressLocalAudioPlayback (live.ts, withSound). Chromium does;

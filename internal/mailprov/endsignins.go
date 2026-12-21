@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"hearth/internal/db/store"
+	"hearth/internal/jobs"
 )
 
 // Ending a person's mail sign-ins at once (docs/mail-integration.md,
@@ -61,6 +62,53 @@ func (c *Client) EndSignins(ctx context.Context, account string) error {
 	default:
 		return fmt.Errorf("%w: ending sign-ins HTTP %d", ErrUnavailable, res.StatusCode)
 	}
+}
+
+// A lookup by former owner cannot find a mailbox that has moved. Name
+// that mailbox directly. The request ending must not cancel revocation.
+const kindEndSignins = "mail.end-sign-ins"
+
+type pendingSignout struct {
+	Account string    `json:"account"`
+	Until   time.Time `json:"until"`
+}
+
+func (s *Service) endOwnershipSignins(ctx context.Context, address string) {
+	if s.d.Client == nil || !s.d.Channel {
+		return
+	}
+	until := time.Now().Add(5 * time.Minute)
+	ctx = context.WithoutCancel(ctx)
+	attempt, cancel := context.WithTimeout(ctx, endSigninsTimeout)
+	err := s.d.Client.EndSignins(attempt, address)
+	cancel()
+	if err == nil {
+		return
+	}
+	// The change is already committed. Retry a failed notification
+	// only while the server may still remember a previous sign-in.
+	s.d.Log.WarnContext(ctx, "mailprov: ending sign-ins after a mailbox change failed", "err", err)
+	if s.d.Jobs != nil {
+		queue, stop := context.WithTimeout(ctx, 2*time.Second)
+		defer stop()
+		if _, err := s.d.Jobs.Enqueue(queue, kindEndSignins, "", pendingSignout{address, until}, time.Now()); err != nil {
+			s.d.Log.ErrorContext(ctx, "mailprov: sign-out retry was not queued", "err", err)
+		}
+	}
+}
+
+func (s *Service) retrySignout(ctx context.Context, payload json.RawMessage) error {
+	var change pendingSignout
+	if err := json.Unmarshal(payload, &change); err != nil {
+		return jobs.Permanent(err)
+	}
+	if change.Account == "" || !time.Now().Before(change.Until) {
+		return nil
+	}
+	if s.d.Client == nil {
+		return ErrUnavailable
+	}
+	return s.d.Client.EndSignins(ctx, change.Account)
 }
 
 // EndSignins ends the mail sign-ins of every mailbox the person owns (an

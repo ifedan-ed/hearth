@@ -1,14 +1,15 @@
 // The editor's tool panels: each changes the Edit through set (a slider
 // being dragged merges into one undo step).
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Icon } from '../../../ui/icons'
-import { Button, IconButton } from '../../../ui/ui'
+import { Button, Field, IconButton } from '../../../ui/ui'
 import { PickFiles } from '../pick'
 import { urls, type Item } from '../fapi'
 import { size as bytes } from '../paths'
 import { ownFormat, picturesApi, type PictureInfo } from './api'
 import { isPicture } from './kinds'
-import { ASPECTS, aspectRatio, effectiveAdjust, FILTERS, fitAspect, FULL, frameSize, NO_ADJUST, outputSize, recipe, type Adjust, type Aspect, type Edit, type Format, type Watermark } from './editState'
+import { ASPECTS, aspectRatio, effectiveAdjust, FILTERS, fitAspect, FULL, frameSize, isFull, NO_ADJUST, recipe, type Adjust, type Aspect, type Edit, type Format, type PictureSize, type Watermark } from './editState'
+import { MAX_PERCENT, maxSide, resizeFromCropFields, setSide, type Resize } from './resize'
 import { cpuColour, drawGeometry } from './render'
 import '../../../ui/shared.css'
 
@@ -39,18 +40,122 @@ function useSlide(set: Set) {
   }
 }
 
-export function CropPanel({ edit, set, src }: { edit: Edit; set: Set; src: ImageBitmap | null }) {
+// Preserve a cleared number while the next digit is being typed. A real
+// zero has to stay visible so it can be corrected.
+const numberOrNull = (field: HTMLInputElement) => Number.isFinite(field.valueAsNumber) ? field.valueAsNumber : null
+
+// A field shows the value the person typed, including an incomplete or
+// invalid size. Only a linked side is calculated from the original.
+function sideValue(size: Resize | null, plan: PictureSize, side: 'width' | 'height') {
+  if (size?.kind === 'box') return size[side] ?? ''
+  if (size?.kind === side) return size.value ?? ''
+  return plan.error ? '' : plan[side]
+}
+
+// Switching units is a view change. In particular it must never round a
+// percentage to a width and back, or discard a fitted box just by looking.
+export function ResizePanel({ edit, set, plan }: { edit: Edit; set: Set; plan: PictureSize }) {
+  const size = edit.resize
+  const box = size?.kind === 'box' ? size : null
+  const [percent, setPercent] = useState(size?.kind === 'percent')
   const slide = useSlide(set)
-  const [fw, fh] = src ? frameSize(edit, src.width, src.height) : [1, 1]
-  const { output } = edit
-  const unlocked = output.height ? { ...output, width: null, height: null } : output
+  const issue = useId()
+  const limit = maxSide(edit.output.format)
+  const invalid = plan.error ? { 'aria-invalid': true, 'aria-describedby': issue } : {}
+  const choose = (byPercent: boolean) => {
+    slide.done()
+    setPercent(byPercent)
+  }
+  const issueText = plan.error && size && (size.kind === 'percent') !== percent
+    ? percent ? 'Complete the pixel size or enter a percentage.' : 'Correct the percentage or enter a pixel size.'
+    : plan.error
+  const scale = size?.kind === 'percent' ? size.value : box || plan.error ? null
+    : Math.round(10000 * (size?.kind === 'height' ? plan.height / plan.source.height : plan.width / plan.source.width)) / 100
+  return (
+    <div className="stack ed-resize">
+      <div className="row ed-units">
+        <div className="segmented" role="group" aria-label="Size by">
+          <button type="button" aria-pressed={!percent} onClick={() => choose(false)}>Pixels</button>
+          <button type="button" aria-pressed={percent} onClick={() => choose(true)}>Percentage</button>
+        </div>
+        <Button type="button" kind="ghost" onClick={() => { if (size) set({ resize: null }); setPercent(false) }}>Reset size</Button>
+      </div>
+      {!isFull(edit.crop) && <span className="muted">Selection {plan.source.width} × {plan.source.height} px</span>}
+      {percent ? <>
+        <Field label="Scale (%)" type="number" inputMode="decimal" step="any" min={0} max={MAX_PERCENT}
+          value={scale ?? ''} placeholder={box ? 'Custom size' : undefined} {...invalid}
+          onChange={(e) => slide.move({ resize: { kind: 'percent', value: numberOrNull(e.currentTarget) } })} onBlur={slide.done} />
+        <div className="ed-chips" aria-label="Scale presets">
+          {[25, 50, 75, 100].map((p) => <button key={p} type="button" className={p === scale ? 'on' : ''} aria-pressed={p === scale}
+            onClick={() => set({ resize: { kind: 'percent', value: p } })}>{p}%</button>)}
+        </div>
+      </> : <>
+        <div className="field-row">
+          {(['width', 'height'] as const).map((side) => (
+            <Field key={side} className="grow" label={side === 'width' ? 'Width (px)' : 'Height (px)'} type="number" inputMode="numeric"
+              min={1} max={limit} value={sideValue(size, plan, side)} {...invalid}
+              onChange={(e) => slide.move({ resize: setSide(size, side, numberOrNull(e.currentTarget)) })} onBlur={slide.done} />
+          ))}
+        </div>
+        <label className="ed-check">
+          <input type="checkbox" checked={!box} onChange={() => set({ resize: box
+            ? { kind: 'width', value: box.width }
+            : {
+              kind: 'box', fit: 'contain', fill: '#ffffff',
+              // An invalid plan shows the original in the preview. Keep
+              // the entered side so unlocking cannot silently replace it.
+              width: size?.kind === 'width' ? size.value : plan.width,
+              height: size?.kind === 'height' ? size.value : plan.height,
+            } })} />
+          Keep proportions
+        </label>
+        {!box && !plan.error && <span className="muted">Uncheck to set both sizes. Fit keeps the whole picture.</span>}
+        {box && (
+          <div className="row ed-fit" role="group" aria-label="Picture fit">
+            {(['contain', 'exact'] as const).map((fit) => (
+              <label className="ed-check" key={fit}><input type="radio" name="picture-fit" checked={box.fit === fit}
+                onChange={() => set({ resize: { ...box, fit } })} />{fit === 'contain' ? 'Fit' : 'Stretch'}</label>
+            ))}
+            {box.fit === 'contain' && <label className="ed-check">Background
+              <input type="color" value={box.fill} onChange={(e) => slide.move({ resize: { ...box, fill: e.target.value } })} onBlur={slide.done} />
+            </label>}
+          </div>
+        )}
+      </>}
+      {box && !plan.error && (
+        <span className="muted">{box.fit === 'contain' ? 'Fit adds borders where needed.' : 'Stretch changes the shape to fill the frame.'}</span>
+      )}
+      {issueText && <div id={issue} className="field-error" role="alert">{issueText}</div>}
+    </div>
+  )
+}
+
+export function CropPanel({ edit, set, info, onResize }: { edit: Edit; set: Set; info: PictureInfo; onResize: () => void }) {
+  const slide = useSlide(set)
+  const form = useRef<HTMLFormElement>(null)
+  const switchToResize = () => {
+    if (form.current) {
+      const data = new FormData(form.current)
+      const side = (name: string) => {
+        const value = data.get(name)
+        return value === null || value === '' ? null : Number(value)
+      }
+      const next = resizeFromCropFields(edit.resize, side('width'), side('height'))
+      if (next !== edit.resize) set({ resize: next })
+    }
+    onResize()
+  }
+  const [fw, fh] = frameSize(edit, info.width, info.height)
+  const exact = edit.resize?.kind === 'crop' ? edit.resize : null
+  const resize = exact ? null : edit.resize
+  const limit = maxSide(edit.output.format)
   const pick = (a: Aspect) => {
     const r = aspectRatio(a, fw, fh)
-    set({ aspect: a, crop: r ? fitAspect(FULL, r, fw, fh) : edit.crop, output: unlocked })
+    set({ aspect: a, crop: r ? fitAspect(FULL, r, fw, fh) : edit.crop, resize })
   }
   const turn = (d: number) => {
     // A turn swaps the sides: the crop starts again on the turned picture.
-    set({ turns: (edit.turns + d + 4) % 4, crop: FULL, aspect: edit.aspect === 'original' ? 'original' : 'free', output: unlocked })
+    set({ turns: (edit.turns + d + 4) % 4, crop: FULL, aspect: edit.aspect === 'original' ? 'original' : 'free', resize })
   }
   return (
     <div className="ed-group">
@@ -66,20 +171,27 @@ export function CropPanel({ edit, set, src }: { edit: Edit; set: Set; src: Image
           <button key={a} type="button" role="radio" aria-checked={edit.aspect === a} className={edit.aspect === a ? 'on' : ''} onClick={() => pick(a)}>{ASPECT_NAMES[a]}</button>
         ))}
       </div>
-      <form className="ed-row ed-size" key={`${edit.aspect}:${output.width}:${output.height}`} onSubmit={(e) => {
-        e.preventDefault()
-        const data = new FormData(e.currentTarget)
-        const width = Number(data.get('width'))
-        const height = Number(data.get('height'))
-        const aspect = width / height
-        set({ aspect, crop: fitAspect(edit.crop, aspect, fw, fh), output: { ...output, width, height } })
-      }}>
-        <label>Width (px)<input className="ed-input" name="width" type="number" inputMode="numeric" min={1} max={30000} required defaultValue={output.width ?? ''} /></label>
-        <span>×</span>
-        <label>Height (px)<input className="ed-input" name="height" type="number" inputMode="numeric" min={1} max={30000} required defaultValue={output.height ?? ''} /></label>
-        <Button type="submit" disabled={!src}>Apply size</Button>
+      <div className="row ed-crop-heading">
+        <span>Exact crop</span>
+        <Button type="button" kind="ghost" icon="resize" onClick={switchToResize}>{isFull(edit.crop) ? 'Resize without cropping' : 'Resize selection'}</Button>
+      </div>
+      <form ref={form} className="ed-crop-size" key={`${edit.aspect}:${exact?.width}:${exact?.height}`}
+        onReset={() => set({ turns: 0, flipH: false, flipV: false, straighten: 0, crop: FULL, aspect: 'free', resize })}
+        onSubmit={(e) => {
+          e.preventDefault()
+          const data = new FormData(e.currentTarget)
+          const width = Number(data.get('width'))
+          const height = Number(data.get('height'))
+          const aspect = width / height
+          set({ aspect, crop: fitAspect(edit.crop, aspect, fw, fh), resize: { kind: 'crop', width, height } })
+        }}>
+        <Field label="Crop width (px)" name="width" type="number" inputMode="numeric" min={1} max={limit} required defaultValue={exact?.width ?? ''} />
+        <Field label="Crop height (px)" name="height" type="number" inputMode="numeric" min={1} max={limit} required defaultValue={exact?.height ?? ''} />
+        <div className="actions">
+          <Button type="reset" kind="ghost">Reset</Button>
+          <Button type="submit">Apply crop</Button>
+        </div>
       </form>
-      <Button kind="ghost" onClick={() => set({ turns: 0, flipH: false, flipV: false, straighten: 0, crop: FULL, aspect: 'free', output: unlocked })}>Reset</Button>
     </div>
   )
 }
@@ -221,24 +333,33 @@ const FORMATS: { id: Format; label: string; quality: boolean }[] = [
 
 // ExportPanel: the format, quality (with the size it gives), size in
 // pixels and what of the picture's details is kept.
-export function ExportPanel({ item, info, edit, set }: { item: Item; info: PictureInfo; edit: Edit; set: Set }) {
+export function ExportPanel({ item, info, edit, set, plan }: { item: Item; info: PictureInfo; edit: Edit; set: Set; plan: PictureSize }) {
   const slide = useSlide(set)
   const o = edit.output
-  const [w, h] = outputSize(edit, info.width, info.height)
-  const [est, setEst] = useState<{ bytes: number; busy: boolean; failed: boolean }>({ bytes: 0, busy: true, failed: false })
-  const key = JSON.stringify(recipe(edit, info.width, info.height))
+  const { width: w, height: h, source } = plan
+  // Keep the accepted measurement with the recipe it belongs to. An
+  // invalid or newly edited size cannot borrow a previous file size.
+  const [est, setEst] = useState<{ key: string; etag: string; label: string }>()
+  const key = plan.error ? null : JSON.stringify(recipe(edit, info.width, info.height))
   useEffect(() => {
+    if (!key) return
     let live = true
-    setEst((e) => ({ ...e, busy: true }))
     // A pause first: a slider's drag asks once, when it stops.
     const t = setTimeout(() => {
-      picturesApi.estimate(item.id, JSON.parse(key)).then((r) => live && setEst({ bytes: r.bytes, busy: false, failed: false }), () => live && setEst({ bytes: 0, busy: false, failed: true }))
+      picturesApi.estimate(item.id, JSON.parse(key)).then(
+        (r) => live && setEst({ key, etag: item.etag, label: `${bytes(item.size)} → ${bytes(r.bytes)} · ${r.width} × ${r.height}` }),
+        () => live && setEst({ key, etag: item.etag, label: '' }),
+      )
     }, 600)
     return () => { live = false; clearTimeout(t) }
-  }, [item.id, key])
+  }, [item.id, item.etag, item.size, key])
   const own = ownFormat(item)
-  const setSize = (nw: number | null) => set({ output: { ...o, width: nw && nw > 0 ? nw : null, height: null } })
-  const cropW = Math.round(edit.crop.w * frameSize(edit, info.width, info.height)[0])
+  const cropW = source.width
+  const box = edit.resize?.kind === 'box' ? edit.resize : null
+  // The engine omits EXIF and XMP in these cases. Keep the person's
+  // choice for when they undo a redaction or switch back to another format.
+  const details = edit.redactions.length ? 'Redacted pictures omit camera and location details.'
+    : o.format === 'avif' ? 'AVIF exports omit camera and location details.' : null
   return (
     <div className="ed-group">
       <div className="ed-chips" role="radiogroup" aria-label="Format">
@@ -247,24 +368,32 @@ export function ExportPanel({ item, info, edit, set }: { item: Item; info: Pictu
       {FORMATS.find((f) => f.id === o.format)?.quality && (
         <Slider label="Quality" min={1} max={100} value={o.quality} onChange={(v) => slide.move({ output: { ...o, quality: v } })} onDone={slide.done} />
       )}
+      <p className="ed-estimate" aria-live="polite" data-testid="estimate">
+        {!key ? '' : est?.key === key && est.etag === item.etag ? est.label || 'File size unavailable' : 'Measuring…'}
+      </p>
       <div className="ed-row ed-size">
-        <label>Width<input type="number" min={1} max={30000} inputMode="numeric" className="ed-input" value={o.width ?? w} onChange={(e) => setSize(Number(e.target.value))} /></label>
+        <label>Width<input type="number" min={1} max={maxSide(o.format)} inputMode="numeric" className="ed-input"
+          value={sideValue(edit.resize, plan, 'width')} aria-invalid={!!plan.error}
+          onChange={(e) => slide.move({ resize: setSide(edit.resize, 'width', numberOrNull(e.currentTarget)) })} onBlur={slide.done} /></label>
         <span>×</span>
-        <span className="ed-dim" aria-label="Height">{h}</span>
+        {box ? <label>Height<input type="number" min={1} max={maxSide(o.format)} inputMode="numeric" className="ed-input"
+          value={box.height ?? ''} aria-invalid={!!plan.error}
+          onChange={(e) => slide.move({ resize: setSide(box, 'height', numberOrNull(e.currentTarget)) })} onBlur={slide.done} /></label>
+          : <span className="ed-dim" aria-label="Height">{plan.error ? '–' : h}</span>}
       </div>
+      {box && <span className="muted">{box.fit === 'contain' ? 'Fit' : 'Stretch'} · Percentage presets link the two sizes again.</span>}
       <div className="ed-chips" aria-label="Size presets">
-        {[1, 0.5, 0.25].map((k) => <button key={k} type="button" className={(o.width ?? cropW) === Math.round(cropW * k) ? 'on' : ''} onClick={() => setSize(k === 1 ? null : Math.round(cropW * k))}>{k * 100}%</button>)}
-        {[2560, 1920, 1280].filter((p) => p < cropW).map((p) => <button key={p} type="button" className={o.width === p ? 'on' : ''} onClick={() => setSize(p)}>{p}</button>)}
+        {[1, 0.5, 0.25].map((k) => <button key={k} type="button" className={!box && !plan.error && w === Math.round(cropW * k) && h === Math.round(source.height * k) ? 'on' : ''}
+          onClick={() => set({ resize: k === 1 ? null : { kind: 'percent', value: k * 100 } })}>{k * 100}%</button>)}
+        {[2560, 1920, 1280].filter((p) => p < cropW).map((p) => <button key={p} type="button" className={!plan.error && w === p ? 'on' : ''}
+          onClick={() => set({ resize: setSide(edit.resize, 'width', p) })}>{p}</button>)}
       </div>
       <fieldset className="ed-radios">
         <legend>Details</legend>
-        {([['all', 'Keep all'], ['no_location', 'Remove location'], ['none', 'Remove all']] as const).map(([v, label]) => (
+        {details ? <span className="muted">{details}</span> : ([['all', 'Keep all'], ['no_location', 'Remove location'], ['none', 'Remove all']] as const).map(([v, label]) => (
           <label key={v}><input type="radio" name="meta" checked={o.metadata === v} onChange={() => set({ output: { ...o, metadata: v } })} />{label}</label>
         ))}
       </fieldset>
-      <p className="ed-estimate" aria-live="polite" data-testid="estimate">
-        {est.failed ? '' : est.busy ? '…' : `${bytes(item.size)} → ${bytes(est.bytes)} · ${w} × ${h}`}
-      </p>
     </div>
   )
 }

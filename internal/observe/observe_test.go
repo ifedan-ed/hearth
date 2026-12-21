@@ -100,6 +100,31 @@ func TestWebErrorsForwardedAndLimited(t *testing.T) {
 	}
 }
 
+func TestPrivateInvitationReports(t *testing.T) {
+	c := newCollector(t)
+	w, err := NewWebErrors(c.dsn("17"), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/meet/shortPrivateLink", "/p/booking/shortPrivateLink", "/s/shortPrivateLink", "/meet%2FshortPrivateLink"} {
+		w.Report(context.Background(), httpapi.ClientError{
+			Message: "opening https://hearth.test/meet/shortPrivateLink?code=privateReply",
+			Stack:   "at /api/v1/talk/meet/shortPrivateLink/call\nat /p/book/privateSlug\nat /s/privateFile",
+			Path:    path,
+		})
+		w.Flush()
+		body := c.wait(t)
+		for _, marker := range []string{"shortPrivateLink", "privateReply", "privateSlug", "privateFile"} {
+			if strings.Contains(body, marker) {
+				t.Fatal("an invitation reached the error tracker")
+			}
+		}
+		if !strings.Contains(body, "opening") {
+			t.Fatal("missing error summary")
+		}
+	}
+}
+
 func TestOffWithoutDSN(t *testing.T) {
 	if r, err := NewReporter("", "x"); r != nil || err != nil {
 		t.Fatal("reporter without a DSN")

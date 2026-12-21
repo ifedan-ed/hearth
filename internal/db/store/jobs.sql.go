@@ -182,6 +182,21 @@ func (q *Queries) ClaimLaneJobs(ctx context.Context, arg ClaimLaneJobsParams) ([
 	return items, nil
 }
 
+const clearRunningJobKey = `-- name: ClearRunningJobKey :exec
+UPDATE jobs SET key = NULL WHERE kind = $1 AND key = $2 AND state = 'running'
+`
+
+type ClearRunningJobKeyParams struct {
+	Kind string
+	Key  *string
+}
+
+// Only after EnqueueWaitingJob locked the running job in this transaction.
+func (q *Queries) ClearRunningJobKey(ctx context.Context, arg ClearRunningJobKeyParams) error {
+	_, err := q.db.Exec(ctx, clearRunningJobKey, arg.Kind, arg.Key)
+	return err
+}
+
 const deleteJob = `-- name: DeleteJob :execrows
 DELETE FROM jobs WHERE id = $1 AND state <> 'running'
 `
@@ -317,6 +332,37 @@ func (q *Queries) EnqueueJobs(ctx context.Context, arg EnqueueJobsParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const enqueueWaitingJob = `-- name: EnqueueWaitingJob :one
+INSERT INTO jobs (kind, key, payload, run_at, max_attempts) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (kind, key) WHERE state IN ('pending', 'running') AND key IS NOT NULL
+DO UPDATE SET payload = EXCLUDED.payload, run_at = EXCLUDED.run_at, max_attempts = EXCLUDED.max_attempts
+WHERE jobs.state = 'pending'
+RETURNING id
+`
+
+type EnqueueWaitingJobParams struct {
+	Kind        string
+	Key         *string
+	Payload     []byte
+	RunAt       time.Time
+	MaxAttempts int32
+}
+
+// A newer timed message replaces only one still waiting. A worker
+// already holds a running job's payload and finishes it by id.
+func (q *Queries) EnqueueWaitingJob(ctx context.Context, arg EnqueueWaitingJobParams) (int64, error) {
+	row := q.db.QueryRow(ctx, enqueueWaitingJob,
+		arg.Kind,
+		arg.Key,
+		arg.Payload,
+		arg.RunAt,
+		arg.MaxAttempts,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const extendJob = `-- name: ExtendJob :execrows
 UPDATE jobs SET locked_until = now() + make_interval(secs => $1::int)
 WHERE id = $2 AND locked_by = $3 AND state = 'running'
@@ -438,8 +484,10 @@ func (q *Queries) LaneBacklog(ctx context.Context) ([]LaneBacklogRow, error) {
 }
 
 const laneBacklogDue = `-- name: LaneBacklogDue :one
-SELECT coalesce((SELECT priority FROM jobs WHERE lane = $1::text AND lane <> '' AND state = 'pending'
-    AND run_at <= now() ORDER BY priority, run_at DESC, id DESC LIMIT 1) < $2::int, false)::bool
+SELECT (coalesce((SELECT priority FROM jobs WHERE lane = $1::text AND lane <> '' AND state = 'pending'
+    AND run_at <= now() ORDER BY priority, run_at DESC, id DESC LIMIT 1) < $2::int, false)
+    OR EXISTS (SELECT 1 FROM jobs WHERE lane = $1::text AND lane <> '' AND state = 'running'
+        AND locked_until < now() AND priority < $2::int))::bool
 `
 
 type LaneBacklogDueParams struct {
@@ -453,6 +501,8 @@ type LaneBacklogDueParams struct {
 // It reads the lowest priority due, from the low end of jobs_lane_due
 // (one row); "EXISTS (... priority < below)" let the planner read the
 // table itself whenever the backlog was most of it.
+// A worker may have died after taking the very last job. Check expired
+// leases separately through jobs_running, even with no pending rows.
 func (q *Queries) LaneBacklogDue(ctx context.Context, arg LaneBacklogDueParams) (bool, error) {
 	row := q.db.QueryRow(ctx, laneBacklogDue, arg.Lane, arg.Below)
 	var column_1 bool
@@ -523,12 +573,23 @@ func (q *Queries) LaneDue(ctx context.Context, arg LaneDueParams) (LaneDueRow, e
 }
 
 const laneNextDue = `-- name: LaneNextDue :one
-SELECT coalesce(min(run_at), now() + interval '1 hour')::timestamptz FROM jobs WHERE lane = $1 AND lane <> '' AND state = 'pending'
+SELECT coalesce(least(
+    (SELECT min(run_at) FROM jobs WHERE lane = $1::text AND lane <> '' AND state = 'pending'
+        AND priority >= $2::int),
+    (SELECT min(locked_until) FROM jobs WHERE lane = $1::text AND lane <> '' AND state = 'running'
+        AND priority >= $2::int)), now() + interval '1 hour')::timestamptz
 `
 
-// When a lane's next job falls due, if none is due now.
-func (q *Queries) LaneNextDue(ctx context.Context, lane string) (time.Time, error) {
-	row := q.db.QueryRow(ctx, laneNextDue, lane)
+type LaneNextDueParams struct {
+	Lane        string
+	MinPriority int32
+}
+
+// A lease expiring sends no NOTIFY. Wake for it as well as a waiting
+// job. While bulk work is held, only urgent work may wake us sooner
+// than the load or rate recheck.
+func (q *Queries) LaneNextDue(ctx context.Context, arg LaneNextDueParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, laneNextDue, arg.Lane, arg.MinPriority)
 	var column_1 time.Time
 	err := row.Scan(&column_1)
 	return column_1, err

@@ -1,6 +1,9 @@
 /* The picture editor, the SVG code view and the batch dialog (loaded with
    them, not with the viewer). Tokens only; the stage is the viewer's dark
    ground in both themes, as photo editors keep it. */
+/* Native dialogs normally reserve a margin around a small sheet.
+   Editing still occupies the whole viewport, including the safe areas. */
+dialog.ed { margin: 0; border: 0; width: auto; height: auto; max-width: none; max-height: none; overflow: hidden; }
 .ed { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: var(--surface); color: var(--text);
   padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
 .ed-bar { display: flex; align-items: center; gap: 6px; min-height: 52px; padding: 6px 16px 6px 10px; border-bottom: 1px solid var(--border); }
@@ -15,21 +18,26 @@
 .ed-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 2px 16px; background: var(--accent-soft); color: var(--accent-soft-text); font-size: var(--font-size-300); }
 .ed-main { flex: 1; min-height: 0; display: flex; }
 .ed-stage { flex: 1; min-width: 0; position: relative; display: grid; place-items: center; background: var(--media-bg); overflow: hidden; touch-action: none; }
-.ed-none { color: var(--on-colour); }
 .ed-view { position: relative; overflow: hidden; }
+.ed-image { position: absolute; overflow: hidden; }
 .ed-layer { position: absolute; }
+.ed-size-caption { position: absolute; bottom: 8px; inset-inline: 8px; display: flex; justify-content: center; gap: 8px;
+  color: var(--on-colour); font-size: var(--font-size-200); font-variant-numeric: tabular-nums; }
+.ed-size-caption output { font-weight: 600; }
 .ed-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ed-original { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .ed-markup { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .ed-markup.active { pointer-events: auto; cursor: crosshair; touch-action: none; }
-.ed-mark { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.ed-mark { position: absolute; left: 0; top: 0; transform-origin: top left; pointer-events: none; overflow: hidden; }
 .ed-ask { position: absolute; transform: translateY(-50%); z-index: 2; }
 .ed-ask input { font-size: var(--font-size-400); padding: 6px 8px; border-radius: var(--radius-sm); border: 2px solid var(--accent); background: var(--surface); color: var(--text); min-width: 160px; }
 
 /* Crop: the picture outside the frame is shaded; handles are 44 px to
    touch, drawn smaller. */
 .ed-crop { position: absolute; inset: 0; touch-action: none; }
-.ed-crop-frame { position: absolute; box-shadow: 0 0 0 9999px var(--overlay); outline: 1px solid var(--on-colour); cursor: move; /* raw: the shade outside the crop is a ring as wide as any picture */
+.ed-crop-shade { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.ed-crop-shade > div { position: absolute; box-shadow: 0 0 0 9999px var(--overlay); } /* raw: the shade outside the crop is a ring as wide as any picture */
+.ed-crop-frame { position: absolute; outline: 1px solid var(--on-colour); cursor: move;
   /* The rule of thirds: four lines of the light that frames the crop. */
   --thirds: color-mix(in srgb, var(--on-colour) 40%, transparent);
   background-image: linear-gradient(var(--thirds), var(--thirds)), linear-gradient(var(--thirds), var(--thirds)),
@@ -46,6 +54,10 @@
 .ed-panel { width: 372px; flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--surface); }
 .ed-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 6px; border-bottom: 1px solid var(--border); }
 .ed-tabs button { min-width: 44px; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--font-size-200); cursor: pointer; padding: 4px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The sixth tool, Watermark, needs room for its full label. */
+@media (min-width: 721px) {
+  .ed-picture-tabs { grid-template-columns: repeat(5, minmax(44px, 1fr)) max-content minmax(44px, 1fr); }
+}
 .ed-tabs button:hover { background: var(--surface-2); color: var(--text); }
 .ed-tabs button.on { background: var(--accent-soft); color: var(--accent-soft-text); }
 /* min-height 0: the tool scrolls inside the panel. Without it, a tool
@@ -71,6 +83,20 @@
 .ed-input:focus { border-color: var(--accent); outline: none; }
 .ed-size label, .svg-export label, .batch-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-size-300); }
 .ed-size .ed-input { width: 110px; }
+.ed-crop-heading, .ed-units { justify-content: space-between; flex-wrap: wrap; }
+.ed-crop-heading { border-top: 1px solid var(--border); padding-top: 8px; }
+.ed-crop-heading > span { font-weight: 600; }
+.ed-crop-heading > .btn, .ed-units > .btn { padding-inline: 8px; }
+.ed-resize { gap: 12px; }
+.ed-resize .segmented button[aria-pressed='true'] { background: var(--surface); font-weight: 600; box-shadow: var(--shadow-2); }
+.ed-resize .field input, .ed-resize .ed-chips { font-variant-numeric: tabular-nums; }
+.ed-resize .ed-check { min-height: var(--click); }
+.ed-fit { flex-wrap: wrap; justify-content: space-between; }
+.ed-fit .ed-check { gap: 4px; }
+.ed-fit input[type=color] { width: 44px; height: var(--click); padding: 2px; border: 1px solid var(--border-max);
+  border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; }
+.ed-crop-size { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.ed-crop-size .actions { grid-column: 1 / -1; }
 .ed-dim { min-width: 80px; padding-top: 20px; font-variant-numeric: tabular-nums; }
 .ed-size > span:first-of-type { padding-top: 20px; color: var(--muted); }
 .ed-radios { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -123,12 +149,28 @@
   .ed-main { flex-direction: column; }
   .ed-panel { width: auto; border-left: 0; border-top: 1px solid var(--border); max-height: 46dvh; flex-direction: column-reverse; }
   .ed-tabs { border-bottom: 0; border-top: 1px solid var(--border); }
+  .ed-panel-resize, .ed-panel-export { max-height: 56dvh; }
+  .ed-panel-export .ed-chips button, .ed-panel-export .ed-radios label { min-height: 44px; }
+  .ed-panel-export .ed-group { gap: 12px; }
+  .ed-panel-export .ed-chips button { padding-inline: 8px; }
+  .ed-panel-export .ed-chips[role=radiogroup] button { flex: 1; justify-content: center; }
+  .ed-panel-resize .ed-tool, .ed-panel-export .ed-tool { padding: 8px 12px; }
+  .ed-resize { gap: 8px; }
+  .ed-resize .segmented button, .ed-resize .ed-chips button { padding-inline: 8px; min-height: 44px; }
+  .ed-resize .ed-chips button { flex: 1; justify-content: center; }
+  .ed-fit, .ed-crop-heading { font-size: var(--font-size-300); }
   .ed-tool { padding: 12px 16px; }
   .ed-bar .btn { padding-inline: 12px; }
   .ed-name { display: none; }
   .svg-panes { grid-template-columns: 1fr; }
   .svg-text { border-right: 0; }
   .svg-tabs { border-bottom: 1px solid var(--border); }
+}
+/* On a short landscape phone, stacking tools under the picture can
+   leave no space at all for a preview above the size caption. */
+@media (min-width: 480px) and (max-width: 720px) and (max-height: 440px) {
+  .ed-main { flex-direction: row; }
+  .ed-panel { width: min(320px, 56vw); max-height: none; border-left: 1px solid var(--border); border-top: 0; }
 }
 /* Rename many: the new name in the text colour, not muted. */
 .batch-items li .rename-to { color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }

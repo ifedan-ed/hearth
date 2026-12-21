@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"hearth/internal/db/store"
 	"hearth/internal/jobs"
 	"hearth/internal/testenv"
 )
@@ -153,6 +154,60 @@ func TestKeyedAndRecurring(t *testing.T) {
 	if got%100 != 1 || got/100 < 2 {
 		t.Fatalf("snooze ran %d times, recurring %d times", got%100, got/100)
 	}
+}
+
+// A worker can finish only the message it claimed. Coalesce changes on
+// each side of the claim, even while the worker still has the first one.
+func TestEnqueueReplaceWaitingOnly(t *testing.T) {
+	pool := testenv.Postgres(t)
+	ctx := t.Context()
+	q := store.New(pool)
+	r := jobs.New(pool, slog.Default(), 1)
+	const kind, key = "test.cancel", "meeting-7"
+	r.Register(jobs.Kind{Name: kind, ReplaceWaitingOnly: true})
+	enqueue := func(message string, at time.Time) int64 {
+		t.Helper()
+		id, err := r.Enqueue(ctx, kind, key, message, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	claim := func(id int64, payload string) {
+		t.Helper()
+		rows, err := q.ClaimJobs(ctx, store.ClaimJobsParams{Worker: "worker", LeaseSeconds: 60, Lim: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 1 || rows[0].ID != id || string(rows[0].Payload) != payload ||
+			rows[0].Key == nil || *rows[0].Key != key {
+			t.Fatalf("want one job %d with key %q and payload %s, claimed %+v", id, key, payload, rows)
+		}
+	}
+	later, due := time.Now().Add(time.Hour), time.Now().Add(-time.Minute)
+	first := enqueue("A", later)
+	if id := enqueue("B", due); id != first {
+		t.Fatalf("replacing waiting job %d created job %d", first, id)
+	}
+	claim(first, `"B"`)
+	next := enqueue("C", later)
+	if next == first {
+		t.Fatalf("replaced running job %d", first)
+	}
+	if id := enqueue("D", due); id != next {
+		t.Fatalf("replacing the waiting successor %d created job %d", next, id)
+	}
+	var payload string
+	if err := pool.QueryRow(ctx, `SELECT payload::text FROM jobs WHERE id = $1 AND state = 'running'`, first).Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload != `"B"` {
+		t.Fatalf("running job now carries %s", payload)
+	}
+	if err := q.FinishJob(ctx, store.FinishJobParams{ID: first, LockedBy: "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	claim(next, `"D"`)
 }
 
 // A waiting keyed job is taken back by its exact key with what it

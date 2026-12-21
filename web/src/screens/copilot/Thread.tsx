@@ -20,7 +20,7 @@ import { Link } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { Markdown } from '../../ui/markdown'
 import { Button, IconButton, Loading, toast } from '../../ui/ui'
-import { capi, type ChatAttachment, type ChatItem, type ChatSource, type RunInfo } from './capi'
+import type { ChatItem, ChatSource, RunInfo } from './capi'
 import { code, math } from './Rich'
 import { useStore, type ChatStore } from './store'
 import { external } from './reveal'
@@ -218,6 +218,7 @@ function cites(t: Turn): boolean {
 
 // EditQuestion: its own chunk, fetched when Edit is pressed.
 const EditQuestion = lazy(() => import('./EditQuestion'))
+const Attached = lazy(() => import('./Attached'))
 
 // Sources: its own chunk, fetched when idle (Conversation.tsx) or with the
 // first answer that cites anything.
@@ -289,7 +290,7 @@ function Question({ turn, actions }: { turn: Turn; actions?: TurnActions }) {
   }
   return (
     <div className="cp-user">
-      {files.length > 0 && <Attached files={files} />}
+      {files.length > 0 && <Suspense fallback={null}><Attached files={files} /></Suspense>}
       <div className="cp-bubble">{text}</div>
       <div className="cp-user-tools">
         {pos && actions && <Arrows label="Version" pos={pos} go={(m) => actions.show({ message: m })} />}
@@ -300,25 +301,6 @@ function Question({ turn, actions }: { turn: Turn; actions?: TurnActions }) {
   )
 }
 
-
-/** Attached are a question's files: pictures as small previews that open in the
- * picture viewer (a link for the keyboard; the viewer has the picture's own
- * address), documents by name. */
-function Attached({ files }: { files: ChatAttachment[] }) {
-  return (
-    <ul className="cp-attached" aria-label="Attachments">
-      {files.map((f) => (
-        <li key={f.id} className={`cp-file cp-file-${f.kind}`} title={f.name}>
-          {f.kind === 'picture'
-            ? <a href="" onClick={(e) => { e.preventDefault(); import('./views/Lightbox').then((m) => m.showAttached(f)) }}>
-                <img src={capi.preview(f.id, 256)} alt={f.name} loading="lazy" decoding="async" width={88} height={88} />
-              </a>
-            : <><Icon name="file" size={18} /><span className="cp-file-name">{f.name}</span></>}
-        </li>
-      ))}
-    </ul>
-  )
-}
 
 /** Arrows move between a question's versions or an answer's: "‹ 2 / 3 ›". */
 function Arrows({ label, pos, go }: { label: string; pos: Position; go: (id: number) => void }) {

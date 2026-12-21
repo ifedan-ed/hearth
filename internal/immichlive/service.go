@@ -2,7 +2,6 @@ package immichlive
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -29,10 +28,6 @@ var (
 	Trashing  = []string{"asset.delete"}
 )
 
-// TestedMajor is the Immich major version this was built and tested
-// against (3.4); another is refused until tested.
-const TestedMajor = 3
-
 // Service is the live Immich connections.
 type Service struct {
 	pool  *pgxpool.Pool
@@ -43,8 +38,12 @@ type Service struct {
 	rt http.RoundTripper
 
 	mu    sync.Mutex
-	conns map[int64]*Conn
+	conns map[int64]*connEntry
 }
+
+// Changing a key removes the entry itself. A read already in flight
+// must still own its entry before it can return or cache the old key.
+type connEntry struct{ conn *Conn }
 
 // Deps is what the service is built on.
 type Deps struct {
@@ -59,7 +58,7 @@ type Deps struct {
 
 // New makes the service.
 func New(d Deps) *Service {
-	return &Service{pool: d.Pool, box: d.Box, log: d.Log, cache: d.Cache, rt: d.Transport, conns: map[int64]*Conn{}}
+	return &Service{pool: d.Pool, box: d.Box, log: d.Log, cache: d.Cache, rt: d.Transport, conns: map[int64]*connEntry{}}
 }
 
 // Conn is one person's connection, as used by a request.
@@ -91,6 +90,7 @@ func (c *Conn) Can(perms ...string) bool {
 // before it is read again: short, so a change made on another instance
 // (a key replaced, a disconnect) applies within it.
 const connTTL = 30 * time.Second
+const maxConnections = 1000
 
 // keyContext binds a sealed key to its owner.
 func keyContext(user int64) string { return "immich-key:" + strconv.FormatInt(user, 10) }
@@ -102,18 +102,62 @@ var SealedColumns = []secretbox.Column{
 	{Table: "immich_connections", Column: "key", Fields: []string{"user_id"}, Context: secretbox.ByID(keyContext)},
 }
 
+func (s *Service) cached(user int64, reserve bool) (*Conn, *connEntry) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry := s.conns[user]
+	if entry != nil && entry.conn != nil {
+		if time.Since(entry.conn.at) < connTTL {
+			return entry.conn, entry
+		}
+		delete(s.conns, user)
+		entry = nil
+	}
+	if reserve && entry == nil {
+		if len(s.conns) >= maxConnections {
+			// Prefer a populated slot. Clearing the whole map would
+			// invalidate other users' in-flight reads at capacity.
+			var victim int64
+			for id, cached := range s.conns {
+				victim = id
+				if cached.conn != nil {
+					break
+				}
+			}
+			delete(s.conns, victim)
+		}
+		entry = &connEntry{}
+		s.conns[user] = entry
+	}
+	return nil, entry
+}
+
+func (s *Service) remember(entry *connEntry, c *Conn) (*Conn, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.conns[c.User] != entry {
+		return nil, ErrNotConnected
+	}
+	if entry.conn == nil {
+		entry.conn = c
+	}
+	return entry.conn, nil
+}
+
 // Of is a person's connection, or ErrNotConnected.
 func (s *Service) Of(ctx context.Context, user int64) (*Conn, error) {
-	s.mu.Lock()
-	c := s.conns[user]
-	s.mu.Unlock()
-	if c != nil && time.Since(c.at) < connTTL {
+	c, entry := s.cached(user, true)
+	if c != nil {
 		return c, nil
 	}
 	q := store.New(s.pool)
 	row, err := q.ImmichConnection(ctx, user)
 	if db.NotFound(err) {
-		s.forget(user)
+		s.mu.Lock()
+		if s.conns[user] == entry && entry.conn == nil {
+			delete(s.conns, user)
+		}
+		s.mu.Unlock()
 		return nil, ErrNotConnected
 	}
 	if err != nil {
@@ -129,13 +173,7 @@ func (s *Service) Of(ctx context.Context, user int64) (*Conn, error) {
 	}
 	c = &Conn{Client: NewClient(row.Url, string(key), sameURL(def, row.Url), s.rt), User: user, URL: row.Url, Name: row.Name,
 		ImmichUser: row.ImmichUser, Permissions: row.Permissions, at: time.Now()}
-	s.mu.Lock()
-	if len(s.conns) > 1000 {
-		clear(s.conns)
-	}
-	s.conns[user] = c
-	s.mu.Unlock()
-	return c, nil
+	return s.remember(entry, c)
 }
 
 func (s *Service) forget(user int64) {
@@ -144,22 +182,22 @@ func (s *Service) forget(user int64) {
 	s.mu.Unlock()
 }
 
-// Connected says whether a person has connected Immich: from the
-// connections in memory, else one lookup by key (the page's first data
-// asks on every page, so this stays that cheap; an error reads as not
-// connected and is logged).
-func (s *Service) Connected(ctx context.Context, user int64) bool {
-	s.mu.Lock()
-	c := s.conns[user]
-	s.mu.Unlock()
-	if c != nil && time.Since(c.at) < connTTL {
-		return true
+// Capabilities gives the first screen both flags in one indexed lookup.
+// Avoid opening the sealed key or contacting Immich while loading a page.
+func (s *Service) Capabilities(ctx context.Context, user int64) (connected, send bool) {
+	if c, _ := s.cached(user, false); c != nil {
+		return true, c.Can(Sending...)
 	}
-	ok, err := store.New(s.pool).ImmichConnected(ctx, user)
+	permissions, err := store.New(s.pool).ImmichPermissions(ctx, user)
+	if db.NotFound(err) {
+		return false, false
+	}
 	if err != nil {
 		s.log.WarnContext(ctx, "immich: connection not read", "user", user, "err", err)
+		return false, false
 	}
-	return ok
+	key := Conn{Permissions: permissions}
+	return true, key.Can(Sending...)
 }
 
 // sameURL says whether a person's address is the admins' default, the
@@ -210,7 +248,7 @@ func (s *Service) StatusOf(ctx context.Context, user int64) (ImmichStatus, error
 }
 
 // Connect checks an address and key and keeps them: the server must
-// answer as Immich 3.x, and the key must hold the permissions the
+// answer as Immich 3.x or 4.x, and the key must hold the permissions the
 // pickers need.
 func (s *Service) Connect(ctx context.Context, user int64, rawURL, key string) (ImmichStatus, error) {
 	u, err := NormalizeURL(rawURL)
@@ -227,13 +265,13 @@ func (s *Service) Connect(ctx context.Context, user int64, rawURL, key string) (
 	c := NewClient(u, key, sameURL(def, u), s.rt)
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	v, err := c.Version(ctx)
-	if err != nil {
-		s.log.InfoContext(ctx, "immich: address not answering", "user", user, "err", err)
+	if _, err := c.Version(ctx); err != nil {
+		if _, ok := fault.As(err); ok {
+			return ImmichStatus{}, err
+		}
+		// A third-party server's response can echo private request data.
+		s.log.InfoContext(ctx, "immich: address not answering", "user", user)
 		return ImmichStatus{}, fault.New(502, "immich_unreachable", "Immich did not answer at that address")
-	}
-	if v.Major != TestedMajor {
-		return ImmichStatus{}, fault.Invalid("immich_version", fmt.Sprintf("Immich %s: Hearth works with Immich %d.x", v, TestedMajor))
 	}
 	me, err := c.Me(ctx)
 	if err != nil {

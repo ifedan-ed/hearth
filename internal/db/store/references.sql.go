@@ -198,22 +198,28 @@ func (q *Queries) RefCollectionTrees(ctx context.Context, arg RefCollectionTrees
 
 const refCollections = `-- name: RefCollections :many
 
-SELECT c.id, c.parent_id, c.name,
-       (SELECT count(*) FROM ref_item_collections ic JOIN ref_items i ON i.id = ic.item_id
-        WHERE ic.collection_id = c.id AND i.deleted_at IS NULL)::bigint AS items
-FROM ref_collections c WHERE c.library_id = $1 ORDER BY lower(c.name), c.id
+SELECT c.library_id, c.id, c.parent_id, c.name, count(i.id)::bigint AS items
+FROM ref_collections c
+LEFT JOIN ref_item_collections ic ON ic.collection_id = c.id
+LEFT JOIN ref_items i ON i.id = ic.item_id AND i.deleted_at IS NULL
+WHERE c.library_id = ANY($1::bigint[])
+GROUP BY c.library_id, c.id
+ORDER BY c.library_id, lower(c.name), c.id
 `
 
 type RefCollectionsRow struct {
-	ID       int64
-	ParentID *int64
-	Name     string
-	Items    int64
+	LibraryID int64
+	ID        int64
+	ParentID  *int64
+	Name      string
+	Items     int64
 }
 
 // Collections -------------------------------------------------------------
-func (q *Queries) RefCollections(ctx context.Context, libraryID int64) ([]RefCollectionsRow, error) {
-	rows, err := q.db.Query(ctx, refCollections, libraryID)
+// A library screen asks for one library, a document's tree for all the
+// readable ones. Count direct members only, ignoring trashed records.
+func (q *Queries) RefCollections(ctx context.Context, libraries []int64) ([]RefCollectionsRow, error) {
+	rows, err := q.db.Query(ctx, refCollections, libraries)
 	if err != nil {
 		return nil, err
 	}
@@ -222,6 +228,7 @@ func (q *Queries) RefCollections(ctx context.Context, libraryID int64) ([]RefCol
 	for rows.Next() {
 		var i RefCollectionsRow
 		if err := rows.Scan(
+			&i.LibraryID,
 			&i.ID,
 			&i.ParentID,
 			&i.Name,
@@ -360,6 +367,90 @@ func (q *Queries) RefDistinctPairs(ctx context.Context, libraryID int64) ([]RefD
 	for rows.Next() {
 		var i RefDistinctPairsRow
 		if err := rows.Scan(&i.ItemA, &i.ItemB); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const refDuplicateCandidates = `-- name: RefDuplicateCandidates :many
+SELECT r.id, r.type, r.doi, r.pmid, r.isbn, r.title_key, r.year, r.first_author, r.check_state
+FROM ref_items r JOIN (
+    SELECT i.id FROM ref_items i WHERE i.library_id = $1::bigint
+        AND i.doi IS NOT NULL AND i.doi = $2::text
+    UNION
+    SELECT i.id FROM ref_items i WHERE i.library_id = $1::bigint
+        AND i.pmid IS NOT NULL AND i.pmid = $3::text
+    UNION
+    SELECT i.id FROM ref_items i WHERE i.library_id = $1::bigint
+        AND i.title_key <> '' AND i.title_key = $4::text
+    UNION
+    SELECT i.id FROM ref_items i WHERE i.library_id = $1::bigint
+        AND $5::int > 0 AND i.year = $5::int AND i.first_author <> ''
+    UNION
+    SELECT i.id FROM ref_items i WHERE i.library_id = $1::bigint
+        AND cardinality($6::text[]) > 0 AND i.isbn && $6::text[]
+) hits ON r.id = hits.id
+WHERE r.deleted_at IS NULL
+ORDER BY r.id
+`
+
+type RefDuplicateCandidatesParams struct {
+	LibraryID int64
+	Doi       string
+	Pmid      string
+	TitleKey  string
+	FuzzyYear int32
+	Isbn      []string
+}
+
+type RefDuplicateCandidatesRow struct {
+	ID          int64
+	Type        string
+	Doi         *string
+	Pmid        *string
+	Isbn        []string
+	TitleKey    string
+	Year        *int32
+	FirstAuthor string
+	CheckState  string
+}
+
+// For one incoming record, take only rows that can match an identifier,
+// the same title or a close title in the same year. Duplicates are
+// judged in Go in the same order as RefDuplicateKeys. Only books ask
+// about ISBNs, and only records with an author can match close titles.
+func (q *Queries) RefDuplicateCandidates(ctx context.Context, arg RefDuplicateCandidatesParams) ([]RefDuplicateCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, refDuplicateCandidates,
+		arg.LibraryID,
+		arg.Doi,
+		arg.Pmid,
+		arg.TitleKey,
+		arg.FuzzyYear,
+		arg.Isbn,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RefDuplicateCandidatesRow{}
+	for rows.Next() {
+		var i RefDuplicateCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Type,
+			&i.Doi,
+			&i.Pmid,
+			&i.Isbn,
+			&i.TitleKey,
+			&i.Year,
+			&i.FirstAuthor,
+			&i.CheckState,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -581,13 +672,16 @@ func (q *Queries) RefItemLibrary(ctx context.Context, id int64) (RefItemLibraryR
 
 const refItemsByAlias = `-- name: RefItemsByAlias :many
 SELECT a.key AS alias, i.id, i.library_id, l.uid, i.key, i.csl
-FROM ref_item_aliases a JOIN ref_items i ON i.id = a.item_id JOIN ref_libraries l ON l.id = a.library_id
-WHERE a.library_id = ANY($1::bigint[]) AND (l.uid || '/' || a.key) = ANY($2::text[])
+FROM unnest($1::text[]) AS r(ref)
+JOIN ref_libraries l ON l.uid = split_part(r.ref, '/', 1)
+JOIN ref_item_aliases a ON a.library_id = l.id AND a.key = split_part(r.ref, '/', 2)
+JOIN ref_items i ON i.id = a.item_id
+WHERE l.id = ANY($2::bigint[])
 `
 
 type RefItemsByAliasParams struct {
-	Libraries []int64
 	Refs      []string
+	Libraries []int64
 }
 
 type RefItemsByAliasRow struct {
@@ -599,10 +693,10 @@ type RefItemsByAliasRow struct {
 	Csl       []byte
 }
 
-// Records named by merged keys (library name/key), among the libraries
-// given: a citation to a record merged away.
+// Lookup by library and former key for references merged into another
+// record. Resolve validates each library/key pair before sending it.
 func (q *Queries) RefItemsByAlias(ctx context.Context, arg RefItemsByAliasParams) ([]RefItemsByAliasRow, error) {
-	rows, err := q.db.Query(ctx, refItemsByAlias, arg.Libraries, arg.Refs)
+	rows, err := q.db.Query(ctx, refItemsByAlias, arg.Refs, arg.Libraries)
 	if err != nil {
 		return nil, err
 	}
@@ -676,7 +770,7 @@ func (q *Queries) RefItemsByIDs(ctx context.Context, ids []int64) ([]RefItemsByI
 }
 
 const refItemsByPMIDs = `-- name: RefItemsByPMIDs :many
-SELECT id, pmid FROM ref_items
+SELECT id, pmid, library_id FROM ref_items
 WHERE library_id = ANY($1::bigint[]) AND pmid = ANY($2::text[]) AND deleted_at IS NULL
 `
 
@@ -686,8 +780,9 @@ type RefItemsByPMIDsParams struct {
 }
 
 type RefItemsByPMIDsRow struct {
-	ID   int64
-	Pmid *string
+	ID        int64
+	Pmid      *string
+	LibraryID int64
 }
 
 // The person's records of these PubMed papers (a PubMed search marks
@@ -701,7 +796,7 @@ func (q *Queries) RefItemsByPMIDs(ctx context.Context, arg RefItemsByPMIDsParams
 	items := []RefItemsByPMIDsRow{}
 	for rows.Next() {
 		var i RefItemsByPMIDsRow
-		if err := rows.Scan(&i.ID, &i.Pmid); err != nil {
+		if err := rows.Scan(&i.ID, &i.Pmid, &i.LibraryID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -713,14 +808,22 @@ func (q *Queries) RefItemsByPMIDs(ctx context.Context, arg RefItemsByPMIDsParams
 }
 
 const refItemsForCiting = `-- name: RefItemsForCiting :many
-SELECT i.id, i.library_id, l.uid, i.key, i.csl FROM ref_items i JOIN ref_libraries l ON l.id = i.library_id
-WHERE i.library_id = ANY($1::bigint[])
-  AND (i.id = ANY($2::bigint[]) OR (l.uid || '/' || i.key) = ANY($3::text[]))
+WITH wanted AS (
+    SELECT i.id FROM ref_items i
+    WHERE i.id = ANY($1::bigint[]) AND i.library_id = ANY($2::bigint[])
+    UNION
+    SELECT i.id FROM unnest($3::text[]) AS r(ref)
+    JOIN ref_libraries l ON l.uid = split_part(r.ref, '/', 1)
+    JOIN ref_items i ON i.library_id = l.id AND i.key = split_part(r.ref, '/', 2)
+    WHERE l.id = ANY($2::bigint[])
+)
+SELECT i.id, i.library_id, l.uid, i.key, i.csl
+FROM wanted w JOIN ref_items i ON i.id = w.id JOIN ref_libraries l ON l.id = i.library_id
 `
 
 type RefItemsForCitingParams struct {
-	Libraries []int64
 	Ids       []int64
+	Libraries []int64
 	Refs      []string
 }
 
@@ -732,11 +835,11 @@ type RefItemsForCitingRow struct {
 	Csl       []byte
 }
 
-// Records with their library's name for item URIs: by id, or by library
-// name and key (a URI read from a document), among the libraries given
-// (the person's own and their teams').
+// A document names records by id or by library uid and item key. Keep
+// each lookup on its own index, then read the CSL once per record,
+// even when asked both ways. An empty set of URIs needs no item scan.
 func (q *Queries) RefItemsForCiting(ctx context.Context, arg RefItemsForCitingParams) ([]RefItemsForCitingRow, error) {
-	rows, err := q.db.Query(ctx, refItemsForCiting, arg.Libraries, arg.Ids, arg.Refs)
+	rows, err := q.db.Query(ctx, refItemsForCiting, arg.Ids, arg.Libraries, arg.Refs)
 	if err != nil {
 		return nil, err
 	}
@@ -1476,6 +1579,22 @@ func (q *Queries) RefListUnfiled(ctx context.Context, libraryID int64) ([]RefLis
 	return items, nil
 }
 
+const refLockAdds = `-- name: RefLockAdds :exec
+
+
+SELECT pg_advisory_xact_lock(hashtextextended('ref-add', $1::bigint))
+`
+
+// References (internal/references): libraries, collections, records,
+// notes and linked files.
+// Libraries -------------------------------------------------------------
+// Serialize additions to the same library until commit. A library list
+// upserts its personal library row, so leave that row free for readers.
+func (q *Queries) RefLockAdds(ctx context.Context, libraryID int64) error {
+	_, err := q.db.Exec(ctx, refLockAdds, libraryID)
+	return err
+}
+
 const refMarkDistinct = `-- name: RefMarkDistinct :exec
 INSERT INTO ref_distinct (item_a, item_b, library_id)
 SELECT a.id, b.id, $1::bigint
@@ -1723,9 +1842,452 @@ func (q *Queries) RefNotesOfItem(ctx context.Context, itemID *int64) ([]RefNotes
 	return items, nil
 }
 
+const refPage = `-- name: RefPage :many
+
+WITH matches AS (
+    SELECT i.id, i.created_at
+    FROM ref_items i
+    WHERE i.library_id = $3::bigint AND i.deleted_at IS NULL
+)
+SELECT tally.total, coalesce(i.id, 0)::bigint AS id, coalesce(i.title, '')::text AS title,
+       coalesce(i.authors, '')::text AS authors, coalesce(i.year, 0)::int AS year,
+       coalesce(i.container, '')::text AS container, coalesce(i.doi, '')::text AS doi, coalesce(i.pmid, '')::text AS pmid
+FROM (SELECT count(*)::bigint AS total FROM matches) tally
+LEFT JOIN (SELECT m.id FROM matches m ORDER BY m.created_at DESC, m.id DESC
+           LIMIT $2::int OFFSET $1::int) page ON true
+LEFT JOIN ref_items i ON i.id = page.id
+ORDER BY i.created_at DESC, i.id DESC
+`
+
+type RefPageParams struct {
+	Off       int32
+	Max       int32
+	LibraryID int64
+}
+
+type RefPageRow struct {
+	Total     int64
+	ID        int64
+	Title     string
+	Authors   string
+	Year      int32
+	Container string
+	Doi       string
+	Pmid      string
+}
+
+// A picker in a document only draws one page. Match the same six
+// scopes as RefList, sharing just ids and dates between the count and
+// the sort. Read titles and authors only for the requested page. The
+// left join keeps the count even past the last page (id 0). In searches
+// each arm uses its own index and UNION counts an identifier also found
+// as a word once. Quick narrows only the full-text arm.
+func (q *Queries) RefPage(ctx context.Context, arg RefPageParams) ([]RefPageRow, error) {
+	rows, err := q.db.Query(ctx, refPage, arg.Off, arg.Max, arg.LibraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RefPageRow{}
+	for rows.Next() {
+		var i RefPageRow
+		if err := rows.Scan(
+			&i.Total,
+			&i.ID,
+			&i.Title,
+			&i.Authors,
+			&i.Year,
+			&i.Container,
+			&i.Doi,
+			&i.Pmid,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const refPageIn = `-- name: RefPageIn :many
+WITH matches AS (
+    SELECT i.id, i.created_at
+    FROM ref_items i
+    WHERE i.library_id = $3::bigint AND i.deleted_at IS NULL
+      AND i.id IN (SELECT ic.item_id FROM ref_item_collections ic WHERE ic.collection_id = ANY($4::bigint[]))
+)
+SELECT tally.total, coalesce(i.id, 0)::bigint AS id, coalesce(i.title, '')::text AS title,
+       coalesce(i.authors, '')::text AS authors, coalesce(i.year, 0)::int AS year,
+       coalesce(i.container, '')::text AS container, coalesce(i.doi, '')::text AS doi, coalesce(i.pmid, '')::text AS pmid
+FROM (SELECT count(*)::bigint AS total FROM matches) tally
+LEFT JOIN (SELECT m.id FROM matches m ORDER BY m.created_at DESC, m.id DESC
+           LIMIT $2::int OFFSET $1::int) page ON true
+LEFT JOIN ref_items i ON i.id = page.id
+ORDER BY i.created_at DESC, i.id DESC
+`
+
+type RefPageInParams struct {
+	Off         int32
+	Max         int32
+	LibraryID   int64
+	Collections []int64
+}
+
+type RefPageInRow struct {
+	Total     int64
+	ID        int64
+	Title     string
+	Authors   string
+	Year      int32
+	Container string
+	Doi       string
+	Pmid      string
+}
+
+func (q *Queries) RefPageIn(ctx context.Context, arg RefPageInParams) ([]RefPageInRow, error) {
+	rows, err := q.db.Query(ctx, refPageIn,
+		arg.Off,
+		arg.Max,
+		arg.LibraryID,
+		arg.Collections,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RefPageInRow{}
+	for rows.Next() {
+		var i RefPageInRow
+		if err := rows.Scan(
+			&i.Total,
+			&i.ID,
+			&i.Title,
+			&i.Authors,
+			&i.Year,
+			&i.Container,
+			&i.Doi,
+			&i.Pmid,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const refPageSearch = `-- name: RefPageSearch :many
+WITH words_in AS MATERIALIZED (SELECT websearch_to_tsquery('english', $3::text) AS words),
+eligible AS NOT MATERIALIZED (
+    SELECT i.id, i.created_at, i.search, i.doi, i.pmid
+    FROM ref_items i
+    WHERE i.library_id = $4::bigint AND i.deleted_at IS NULL
+), matches AS (
+    SELECT e.id, e.created_at FROM eligible e
+    WHERE e.search @@ (SELECT words FROM words_in)
+      AND (NOT $5::boolean OR ts_filter(e.search, '{a,b}') @@ (SELECT words FROM words_in))
+    UNION
+    SELECT e.id, e.created_at FROM eligible e WHERE e.doi IS NOT NULL AND e.doi = lower($3::text)
+    UNION
+    SELECT e.id, e.created_at FROM eligible e WHERE e.pmid IS NOT NULL AND e.pmid = $3::text
+)
+SELECT tally.total, coalesce(i.id, 0)::bigint AS id, coalesce(i.title, '')::text AS title,
+       coalesce(i.authors, '')::text AS authors, coalesce(i.year, 0)::int AS year,
+       coalesce(i.container, '')::text AS container, coalesce(i.doi, '')::text AS doi, coalesce(i.pmid, '')::text AS pmid
+FROM (SELECT count(*)::bigint AS total FROM matches) tally
+LEFT JOIN (SELECT m.id FROM matches m ORDER BY m.created_at DESC, m.id DESC
+           LIMIT $2::int OFFSET $1::int) page ON true
+LEFT JOIN ref_items i ON i.id = page.id
+ORDER BY i.created_at DESC, i.id DESC
+`
+
+type RefPageSearchParams struct {
+	Off       int32
+	Max       int32
+	Query     string
+	LibraryID int64
+	Quick     bool
+}
+
+type RefPageSearchRow struct {
+	Total     int64
+	ID        int64
+	Title     string
+	Authors   string
+	Year      int32
+	Container string
+	Doi       string
+	Pmid      string
+}
+
+// Parse the query just once. The index, the quick filter and (in
+// RefSearch) ranking use exactly the same tsquery. In a kept plan,
+// parsing again per matching row is costly for a common word.
+func (q *Queries) RefPageSearch(ctx context.Context, arg RefPageSearchParams) ([]RefPageSearchRow, error) {
+	rows, err := q.db.Query(ctx, refPageSearch,
+		arg.Off,
+		arg.Max,
+		arg.Query,
+		arg.LibraryID,
+		arg.Quick,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RefPageSearchRow{}
+	for rows.Next() {
+		var i RefPageSearchRow
+		if err := rows.Scan(
+			&i.Total,
+			&i.ID,
+			&i.Title,
+			&i.Authors,
+			&i.Year,
+			&i.Container,
+			&i.Doi,
+			&i.Pmid,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const refPageSearchIn = `-- name: RefPageSearchIn :many
+WITH words_in AS MATERIALIZED (SELECT websearch_to_tsquery('english', $3::text) AS words),
+eligible AS NOT MATERIALIZED (
+    SELECT i.id, i.created_at, i.search, i.doi, i.pmid
+    FROM ref_items i
+    WHERE i.library_id = $4::bigint AND i.deleted_at IS NULL
+      AND i.id IN (SELECT ic.item_id FROM ref_item_collections ic WHERE ic.collection_id = ANY($5::bigint[]))
+), matches AS (
+    SELECT e.id, e.created_at FROM eligible e
+    WHERE e.search @@ (SELECT words FROM words_in)
+      AND (NOT $6::boolean OR ts_filter(e.search, '{a,b}') @@ (SELECT words FROM words_in))
+    UNION
+    SELECT e.id, e.created_at FROM eligible e WHERE e.doi IS NOT NULL AND e.doi = lower($3::text)
+    UNION
+    SELECT e.id, e.created_at FROM eligible e WHERE e.pmid IS NOT NULL AND e.pmid = $3::text
+)
+SELECT tally.total, coalesce(i.id, 0)::bigint AS id, coalesce(i.title, '')::text AS title,
+       coalesce(i.authors, '')::text AS authors, coalesce(i.year, 0)::int AS year,
+       coalesce(i.container, '')::text AS container, coalesce(i.doi, '')::text AS doi, coalesce(i.pmid, '')::text AS pmid
+FROM (SELECT count(*)::bigint AS total FROM matches) tally
+LEFT JOIN (SELECT m.id FROM matches m ORDER BY m.created_at DESC, m.id DESC
+           LIMIT $2::int OFFSET $1::int) page ON true
+LEFT JOIN ref_items i ON i.id = page.id
+ORDER BY i.created_at DESC, i.id DESC
+`
+
+type RefPageSearchInParams struct {
+	Off         int32
+	Max         int32
+	Query       string
+	LibraryID   int64
+	Collections []int64
+	Quick       bool
+}
+
+type RefPageSearchInRow struct {
+	Total     int64
+	ID        int64
+	Title     string
+	Authors   string
+	Year      int32
+	Container string
+	Doi       string
+	Pmid      string
+}
+
+func (q *Queries) RefPageSearchIn(ctx context.Context, arg RefPageSearchInParams) ([]RefPageSearchInRow, error) {
+	rows, err := q.db.Query(ctx, refPageSearchIn,
+		arg.Off,
+		arg.Max,
+		arg.Query,
+		arg.LibraryID,
+		arg.Collections,
+		arg.Quick,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RefPageSearchInRow{}
+	for rows.Next() {
+		var i RefPageSearchInRow
+		if err := rows.Scan(
+			&i.Total,
+			&i.ID,
+			&i.Title,
+			&i.Authors,
+			&i.Year,
+			&i.Container,
+			&i.Doi,
+			&i.Pmid,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const refPageSearchUnfiled = `-- name: RefPageSearchUnfiled :many
+WITH words_in AS MATERIALIZED (SELECT websearch_to_tsquery('english', $3::text) AS words),
+eligible AS NOT MATERIALIZED (
+    SELECT i.id, i.created_at, i.search, i.doi, i.pmid
+    FROM ref_items i
+    WHERE i.library_id = $4::bigint AND i.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM ref_item_collections ic WHERE ic.item_id = i.id)
+), matches AS (
+    SELECT e.id, e.created_at FROM eligible e
+    WHERE e.search @@ (SELECT words FROM words_in)
+      AND (NOT $5::boolean OR ts_filter(e.search, '{a,b}') @@ (SELECT words FROM words_in))
+    UNION
+    SELECT e.id, e.created_at FROM eligible e WHERE e.doi IS NOT NULL AND e.doi = lower($3::text)
+    UNION
+    SELECT e.id, e.created_at FROM eligible e WHERE e.pmid IS NOT NULL AND e.pmid = $3::text
+)
+SELECT tally.total, coalesce(i.id, 0)::bigint AS id, coalesce(i.title, '')::text AS title,
+       coalesce(i.authors, '')::text AS authors, coalesce(i.year, 0)::int AS year,
+       coalesce(i.container, '')::text AS container, coalesce(i.doi, '')::text AS doi, coalesce(i.pmid, '')::text AS pmid
+FROM (SELECT count(*)::bigint AS total FROM matches) tally
+LEFT JOIN (SELECT m.id FROM matches m ORDER BY m.created_at DESC, m.id DESC
+           LIMIT $2::int OFFSET $1::int) page ON true
+LEFT JOIN ref_items i ON i.id = page.id
+ORDER BY i.created_at DESC, i.id DESC
+`
+
+type RefPageSearchUnfiledParams struct {
+	Off       int32
+	Max       int32
+	Query     string
+	LibraryID int64
+	Quick     bool
+}
+
+type RefPageSearchUnfiledRow struct {
+	Total     int64
+	ID        int64
+	Title     string
+	Authors   string
+	Year      int32
+	Container string
+	Doi       string
+	Pmid      string
+}
+
+func (q *Queries) RefPageSearchUnfiled(ctx context.Context, arg RefPageSearchUnfiledParams) ([]RefPageSearchUnfiledRow, error) {
+	rows, err := q.db.Query(ctx, refPageSearchUnfiled,
+		arg.Off,
+		arg.Max,
+		arg.Query,
+		arg.LibraryID,
+		arg.Quick,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RefPageSearchUnfiledRow{}
+	for rows.Next() {
+		var i RefPageSearchUnfiledRow
+		if err := rows.Scan(
+			&i.Total,
+			&i.ID,
+			&i.Title,
+			&i.Authors,
+			&i.Year,
+			&i.Container,
+			&i.Doi,
+			&i.Pmid,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const refPageUnfiled = `-- name: RefPageUnfiled :many
+WITH matches AS (
+    SELECT i.id, i.created_at
+    FROM ref_items i
+    WHERE i.library_id = $3::bigint AND i.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM ref_item_collections ic WHERE ic.item_id = i.id)
+)
+SELECT tally.total, coalesce(i.id, 0)::bigint AS id, coalesce(i.title, '')::text AS title,
+       coalesce(i.authors, '')::text AS authors, coalesce(i.year, 0)::int AS year,
+       coalesce(i.container, '')::text AS container, coalesce(i.doi, '')::text AS doi, coalesce(i.pmid, '')::text AS pmid
+FROM (SELECT count(*)::bigint AS total FROM matches) tally
+LEFT JOIN (SELECT m.id FROM matches m ORDER BY m.created_at DESC, m.id DESC
+           LIMIT $2::int OFFSET $1::int) page ON true
+LEFT JOIN ref_items i ON i.id = page.id
+ORDER BY i.created_at DESC, i.id DESC
+`
+
+type RefPageUnfiledParams struct {
+	Off       int32
+	Max       int32
+	LibraryID int64
+}
+
+type RefPageUnfiledRow struct {
+	Total     int64
+	ID        int64
+	Title     string
+	Authors   string
+	Year      int32
+	Container string
+	Doi       string
+	Pmid      string
+}
+
+func (q *Queries) RefPageUnfiled(ctx context.Context, arg RefPageUnfiledParams) ([]RefPageUnfiledRow, error) {
+	rows, err := q.db.Query(ctx, refPageUnfiled, arg.Off, arg.Max, arg.LibraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RefPageUnfiledRow{}
+	for rows.Next() {
+		var i RefPageUnfiledRow
+		if err := rows.Scan(
+			&i.Total,
+			&i.ID,
+			&i.Title,
+			&i.Authors,
+			&i.Year,
+			&i.Container,
+			&i.Doi,
+			&i.Pmid,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const refPersonalLibrary = `-- name: RefPersonalLibrary :one
-
-
 INSERT INTO ref_libraries (owner_id, uid) VALUES ($1, $2)
 ON CONFLICT (owner_id) DO UPDATE SET owner_id = excluded.owner_id
 RETURNING id, uid
@@ -1741,14 +2303,45 @@ type RefPersonalLibraryRow struct {
 	Uid string
 }
 
-// References (internal/references): libraries, collections, records,
-// notes and linked files.
-// Libraries -------------------------------------------------------------
 func (q *Queries) RefPersonalLibrary(ctx context.Context, arg RefPersonalLibraryParams) (RefPersonalLibraryRow, error) {
 	row := q.db.QueryRow(ctx, refPersonalLibrary, arg.OwnerID, arg.Uid)
 	var i RefPersonalLibraryRow
 	err := row.Scan(&i.ID, &i.Uid)
 	return i, err
+}
+
+const refReadableLibraries = `-- name: RefReadableLibraries :many
+SELECT l.id, 'owner'::text AS role FROM ref_libraries l WHERE l.owner_id = $1::bigint
+UNION ALL
+SELECT l.id, m.role::text AS role
+FROM team_members m JOIN ref_libraries l ON l.team_id = m.team_id
+WHERE m.user_id = $1::bigint
+`
+
+type RefReadableLibrariesRow struct {
+	ID   int64
+	Role string
+}
+
+// A search needs the person's standing, not a count of all their records.
+func (q *Queries) RefReadableLibraries(ctx context.Context, userID int64) ([]RefReadableLibrariesRow, error) {
+	rows, err := q.db.Query(ctx, refReadableLibraries, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RefReadableLibrariesRow{}
+	for rows.Next() {
+		var i RefReadableLibrariesRow
+		if err := rows.Scan(&i.ID, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const refRemoveFromCollection = `-- name: RefRemoveFromCollection :exec
@@ -1844,21 +2437,22 @@ func (q *Queries) RefRowsByIDs(ctx context.Context, arg RefRowsByIDsParams) ([]R
 }
 
 const refSearch = `-- name: RefSearch :many
+WITH words_in AS MATERIALIZED (SELECT websearch_to_tsquery('english', $2::text) AS words)
 SELECT i.id, i.library_id, l.uid, i.key, i.csl, i.title, i.authors, i.year, i.container, i.doi, i.pmid,
-       ts_rank(i.search, websearch_to_tsquery('english', $1::text))::real AS rank
+       ts_rank(i.search, (SELECT words FROM words_in))::real AS rank
 FROM ref_items i JOIN ref_libraries l ON l.id = i.library_id
-WHERE i.library_id = ANY($2::bigint[]) AND i.deleted_at IS NULL
-  AND (i.search @@ websearch_to_tsquery('english', $1::text)
-       OR i.doi = lower($1::text) OR i.pmid = $1::text)
-  AND (NOT $3::boolean OR ts_filter(i.search, '{a,b}') @@ websearch_to_tsquery('english', $1::text)
-       OR i.doi = lower($1::text) OR i.pmid = $1::text)
+WHERE i.library_id = ANY($1::bigint[]) AND i.deleted_at IS NULL
+  AND (i.search @@ (SELECT words FROM words_in)
+       OR i.doi = lower($2::text) OR i.pmid = $2::text)
+  AND (NOT $3::boolean OR ts_filter(i.search, '{a,b}') @@ (SELECT words FROM words_in)
+       OR i.doi = lower($2::text) OR i.pmid = $2::text)
 ORDER BY rank DESC, i.year DESC NULLS LAST, i.id DESC
 LIMIT $5::int OFFSET $4::int
 `
 
 type RefSearchParams struct {
-	Query     string
 	Libraries []int64
+	Query     string
 	Quick     bool
 	Off       int32
 	Max       int32
@@ -1879,13 +2473,15 @@ type RefSearchRow struct {
 	Rank      float32
 }
 
+// Parse the words once, as in RefPageSearch. Rank with the original
+// query in both modes.
 // Records matching words across the person's libraries, best first (the
 // header's search and its References group, the editor's search), a page
 // of the order at a time: the id ends it, so no record comes twice.
 func (q *Queries) RefSearch(ctx context.Context, arg RefSearchParams) ([]RefSearchRow, error) {
 	rows, err := q.db.Query(ctx, refSearch,
-		arg.Query,
 		arg.Libraries,
+		arg.Query,
 		arg.Quick,
 		arg.Off,
 		arg.Max,

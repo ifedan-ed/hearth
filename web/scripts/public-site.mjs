@@ -60,7 +60,7 @@ const classes = new Set([
   // Named by the touch rules beside the elements they size, or only to
   // be left alone (:not(...)): other screens' parts, which no public
   // page has.
-  'pdf-shape', 'annotationLayer', 'textLayer', 'excalidraw', 'ed-stage', 'check-row', 'choice',
+  'pdf-shape', 'annotationLayer', 'textLayer', 'freeTextEditor', 'excalidraw', 'ed-stage', 'check-row', 'choice',
 ])
 // Markdown's own classes (ui/markdown/markdown.css): all of them.
 const allowed = (c) => classes.has(c) || c === 'md' || c.startsWith('md-')

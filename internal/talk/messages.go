@@ -229,7 +229,7 @@ func (s *Service) checkSealed(ctx context.Context, p Person, room int64, body []
 // signer is the sender's signing key for a sealed message, nil for a
 // Standard room's.
 func (s *Service) delivered(ctx context.Context, signer *Signer, h Head, body []byte, row store.TalkSendRow) {
-	ev := event{T: "message", Room: h.Room, Message: &Message{Room: h.Room, Seq: row.Seq, Sender: h.Sender,
+	ev := event{T: "message", Room: h.Room, N: row.Num, Message: &Message{Room: h.Room, Seq: row.Seq, Sender: h.Sender,
 		Kind: h.Kind, Ref: h.Ref, Gen: h.Generation, At: row.CreatedAt, Body: body}, Signer: signer}
 	if row.Replies > 0 {
 		ev.Replies, ev.Following = row.Replies, row.Following

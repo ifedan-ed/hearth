@@ -2,8 +2,9 @@
 // an event's or a booking's link opens, signed in here or not. One page
 // for everyone: a Hearth person joins as themselves, anyone else types a
 // name first and joins as a guest (their token kept in this browser, so a
-// reload or coming back joins again under the same name). The call itself
-// is Talk's (call/live.ts by a meeting's Way, LiveView.tsx), loaded only
+// reload or coming back joins again under the same name). A provider
+// invitation opens its client in a separate tab after admission. Talk's call
+// (call/live.ts by a meeting's Way, LiveView.tsx) is loaded only
 // on Join, so the page before it stays small; it has the meeting's chat
 // (call/chat.ts). The link works from when the meeting is made until it
 // ends, early arrivals included; with dial-in on the server, it shows the
@@ -19,13 +20,15 @@ import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { Button, ErrorText, Field, Loading, Switch } from '../../ui/ui'
 import { Brand } from '../Brand'
-import { resumable } from '../talk/call/resume'
+import { providerName } from '../shared/providers'
+import { resumable, type Resume } from '../talk/call/resume'
 import './meet.css'
 
 type View = Schemas['TalkMeetingView']
 type Joining = Schemas['TalkJoining']
 type Call = Schemas['TalkCall']
 type Waiter = Schemas['TalkWaiter']
+type Round = { attempt: string; tickets: Set<number> }
 
 const LiveView = lazy(() => import('../talk/call/LiveView'))
 // The meeting's chat panel: its own chunk, loaded on the first open.
@@ -44,10 +47,93 @@ const KNOCK = 3_000
 // LOBBY_TOPIC: the server's word that the lobby changed (talk.LobbyTopic).
 const LOBBY_TOPIC = 'hearth.lobby'
 
-// watching: the page listens to the call's chunk (once per page).
-let watching = false
-
 const keyOf = (token: string) => `hearth.meetGuest.${token}`
+
+// Never offer a Talk call while the external room is being prepared or
+// after its account or server disappeared. The invitation keeps polling.
+function providerNotice(view: View) {
+  if (view.provider === undefined && view.providerState === undefined) return
+  const service = providerName(view.provider)
+  if (service) {
+    switch (view.providerState) {
+      case 'pending': return `Preparing ${service}. This page checks again automatically.`
+      case 'failed': return view.organising
+        ? `The meeting could not be set up with ${service}. Check the meeting service and your account.`
+        : `The meeting could not be set up with ${service}. Contact the organiser.`
+      case 'uncertain': return view.organising
+        ? `Hearth could not confirm the meeting. Check ${service} before creating another one.`
+        : `Hearth could not confirm the meeting with ${service}. Contact the organiser.`
+      case 'ready':
+      case undefined:
+        if (view.calls) return
+    }
+  }
+  return 'The meeting service is unavailable. Try again later.'
+}
+
+// Reserve a blank tab during the click. A visitor can be in the lobby
+// longer than the browser allows a popup after a gesture. Detach the
+// opener immediately and keep the short-lived address out of Hearth's page,
+// storage, history and errors. The invitation must never be a referrer.
+function meetingTab(provider: string, service: string, cancel: () => void) {
+  const tab = window.open('', '_blank')
+  if (!tab) return null
+  const controller = new AbortController()
+  try {
+    tab.opener = null
+    if (tab.opener !== null) throw new Error()
+    const doc = tab.document
+    doc.title = `Joining ${service}`
+    const viewport = doc.createElement('meta')
+    viewport.name = 'viewport'
+    viewport.content = 'width=device-width, initial-scale=1'
+    doc.head.append(viewport)
+    const status = doc.createElement('p')
+    status.setAttribute('role', 'status')
+    status.textContent = `Joining ${service}. Close this tab to cancel.`
+    doc.body.append(status)
+    const departing = () => {
+      controller.abort()
+      cancel()
+    }
+    tab.addEventListener('pagehide', departing, { once: true })
+    const active = () => {
+      try { return !tab.closed && tab.document === doc && tab.opener === null } catch { return false }
+    }
+    return {
+      provider, active,
+      signal: controller.signal,
+      waiting: () => { status.textContent = 'Waiting for someone to let you in. Close this tab to cancel.' },
+      close: () => {
+        if (controller.signal.aborted) return
+        controller.abort()
+        if (active()) {
+          tab.removeEventListener('pagehide', departing)
+          tab.close()
+        }
+      },
+      launch: (address: string) => {
+        const url = new URL(address)
+        if (!active() || url.protocol !== 'https:' || url.origin === location.origin || url.username || url.password) throw new Error()
+        const link = doc.createElement('a')
+        link.target = '_self'
+        link.rel = 'noopener noreferrer'
+        link.referrerPolicy = 'no-referrer'
+        link.href = url.href
+        tab.removeEventListener('pagehide', departing)
+        link.click()
+      },
+    }
+  } catch {
+    tab.close()
+    return null
+  }
+}
+
+// Provider failures can carry an address. Only show our own retry advice.
+const providerError = (provider?: string, blocked = false) => new ApiError(0, 'meeting_join_failed', blocked
+  ? 'Allow pop-ups for Hearth, then select Join to try again.'
+  : `Could not open ${providerName(provider) ?? 'the meeting'}. Select Join to try again.`)
 
 export default function Meeting({ token }: { token: string }) {
   useUsable()
@@ -66,20 +152,55 @@ export default function Meeting({ token }: { token: string }) {
   const [joining, setJoining] = useState<boolean | null>(null)
   const [joinError, setJoinError] = useState<unknown>(null)
   const [refused, setRefused] = useState(false)
-  const knock = useRef(0)
+  const [launched, setLaunched] = useState(false)
+  const pendingTab = useRef<ReturnType<typeof meetingTab>>(null)
+  const watching = useRef<(() => void) | null>(null)
+  // Each press of Join has its own set of tickets. A cancelled request
+  // can still return the same call as a later press.
+  const knock = useRef<Round | null>(null)
+  const pending = useRef(new Set<Round>())
+  const handed = useRef(0)
+  const leaving = useRef(new Map<number, Promise<void>>())
   const base = `/talk/meet/${encodeURIComponent(token)}`
   const headers = useCallback((): Record<string, string> => (guest ? { 'X-Talk-Guest': guest } : {}), [guest])
-  const load = useCallback(() => api<View>('GET', base, undefined, { headers: headers() }).then((v) => {
-    // A guest's token no longer known (another meeting's, or forgotten):
-    // the name is asked again.
-    if (guest && !v.me) {
-      localStorage.removeItem(keyOf(token))
-      setGuest('')
-    }
-    setView(v)
-  }, setError), [base, guest, headers, token])
+  // Polls and the lobby listener share a request. A decision from a
+  // host supersedes any older read still on its way back.
+  const reading = useRef<Promise<void> | null>(null)
+  const update = useCallback((v: View) => {
+    reading.current = null
+    setError(null)
+    setView((previous) => {
+      if (previous?.ended) return previous
+      // One invitation belongs to one service. A partial response from
+      // another server during an upgrade must not turn it into a Talk call.
+      if (previous?.provider && previous.provider !== v.provider) {
+        return { ...v, provider: previous.provider, providerState: 'unavailable', calls: false }
+      }
+      return v
+    })
+  }, [])
+  const load = useCallback((afterLeave = false) => {
+    if (reading.current && !afterLeave) return reading.current
+    const request: Promise<void> = api<View>('GET', base, undefined, { headers: headers() }).then((v) => {
+      if (reading.current !== request) return
+      // A guest's token no longer known (another meeting's, or forgotten):
+      // the name is asked again.
+      if (guest && !v.me) {
+        localStorage.removeItem(keyOf(token))
+        setGuest('')
+      }
+      update(v)
+    }, (e) => {
+      if (reading.current !== request) return
+      reading.current = null
+      setError(e)
+    })
+    reading.current = request
+    return request
+  }, [base, guest, headers, token, update])
   useEffect(() => {
     void load()
+    return () => { reading.current = null }
   }, [load])
   useEffect(() => {
     document.title = view ? `${view.title} - Hearth Suite` : 'Hearth Suite'
@@ -89,82 +210,177 @@ export default function Meeting({ token }: { token: string }) {
   const admits = !!view?.admits && !view.door
   useEffect(() => {
     if (view?.ended || (inCall && !admits)) return
-    const t = setInterval(() => document.visibilityState === 'visible' && void load(), admits && !inCall ? POLL_DOOR : POLL)
-    return () => clearInterval(t)
+    // A host coming back to this tab sees new arrivals now.
+    const refresh = () => { if (document.visibilityState === 'visible') void load() }
+    const t = setInterval(refresh, admits && !inCall ? POLL_DOOR : POLL)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', refresh)
+    }
   }, [inCall, admits, view?.ended, load])
   useEffect(() => {
     if (!inCall || !admits) return
+    let active = true
     let off = () => {}
-    void import('../talk/call/live').then((live) => (off = live.onData(LOBBY_TOPIC, () => void load())))
-    return () => off()
+    void import('../talk/call/live').then((live) => {
+      if (active) off = live.onData(LOBBY_TOPIC, () => void load())
+    })
+    return () => { active = false; off() }
   }, [inCall, admits, load])
 
-  // enter asks for the call until let in (each ask a knock: ErrLobby while
-  // waiting), then joins it by the meeting's Way: the server starts it or
-  // hands the one going on, with no frame encryption (meetings.go). Cancel
-  // ends the round (knock moves on).
-  const enter = async (video: boolean, round: number) => {
-    if (!view) return
+  const leave = useCallback((id: number, page: boolean, attempt: string, cancel: boolean) => fetch(`/api/v1${base}/calls/${id}/leave`, {
+    method: 'POST', credentials: 'same-origin', keepalive: page,
+    headers: { 'X-CSRF-Token': csrfToken(), 'X-Talk-Attempt': attempt, 'X-Talk-Cancel': String(cancel), ...headers() },
+  }).then(() => page ? undefined : load(true), () => {}), [base, headers, load])
+
+  // A ticket can start an empty call on the server. Give it back even
+  // on pagehide or a failed import. If another Join is waiting, let it
+  // decide which ticket it needs before leaving any of them.
+  const release = useCallback((id: number, attempt: string) => {
+    if (handed.current === id || leaving.current.has(id)) return
+    if (knock.current) {
+      knock.current.tickets.add(id)
+      return
+    }
+    leaving.current.set(id, leave(id, true, attempt, true).finally(() => { leaving.current.delete(id) }))
+  }, [leave])
+  const finish = useCallback(() => {
+    const round = knock.current
+    if (!round) return
+    knock.current = null
+    pendingTab.current?.close()
+    pendingTab.current = null
+    round.tickets.forEach((id) => release(id, round.attempt))
+    setKnocking(false)
+    setJoining(null)
+  }, [release])
+  useEffect(() => {
+    if (pendingTab.current && (!view?.me || view.provider !== pendingTab.current.provider || providerNotice(view) || view.ended || view.lobby === 'refused')) finish()
+  }, [view, finish])
+  useEffect(() => {
+    addEventListener('pagehide', finish)
+    return () => {
+      removeEventListener('pagehide', finish)
+      finish()
+      watching.current?.()
+      watching.current = null
+    }
+  }, [finish])
+
+  // Each attempt is a lobby knock. An admitted visitor takes the
+  // provider's short-lived address or joins Talk by the meeting's Way.
+  // Cancel ends the round, including any pending provider request.
+  const enter = async (video: boolean, round: Round, restore?: Resume) => {
+    if (!view?.me || !view.calls || view.ended || providerNotice(view)) return
     setRefused(false)
+    let tab: ReturnType<typeof meetingTab> = null
+    if (view.provider !== undefined) {
+      const service = providerName(view.provider)
+      if (!service) return
+      setLaunched(false)
+      tab = meetingTab(view.provider, service, () => { if (knock.current === round) finish() })
+      if (!tab) {
+        setJoinError(providerError(view.provider, true))
+        return
+      }
+      pendingTab.current = tab
+    }
+    // A previous leave already sent may end an empty call. Let it
+    // finish before asking the server for another ticket.
+    if (leaving.current.size) await Promise.all(leaving.current.values())
+    if (knock.current !== round) return
+    const ticket = () => api<Joining>('POST', `${base}/call`, { video }, { headers: { 'X-Talk-Attempt': round.attempt, ...headers() } })
     let first: Joining | null = null
     while (!first) {
       try {
-        first = await api<Joining>('POST', `${base}/call`, { video }, { headers: headers() })
+        if (tab) {
+          if (!tab.active()) return
+          const action = tab.provider === 'plugnmeet' ? 'plugnmeet' : 'conference'
+          const result = await api<{ url: string }>('POST', `${base}/${action}`, undefined, { headers: headers(), signal: tab.signal })
+          if (knock.current !== round) return
+          tab.launch(result.url)
+          pendingTab.current = null
+          setLaunched(true)
+          return
+        }
+        first = await ticket()
       } catch (e) {
         if (knock.current !== round) return
         if (e instanceof ApiError && e.code === 'talk_meeting_lobby') {
           setKnocking(true)
+          tab?.waiting()
           await new Promise((r) => setTimeout(r, KNOCK))
           if (knock.current !== round) return
           continue
         }
         setKnocking(false)
+        if (tab && e instanceof ApiError && ['conference_pending', 'conference_unavailable'].includes(e.code)) {
+          setJoinError(new ApiError(e.status, e.code, e.code === 'conference_pending'
+            ? 'The meeting is being prepared. Try again shortly.' : 'The meeting service is unavailable. Try again later.'))
+          void load(true)
+          return
+        }
         if (e instanceof ApiError && e.code === 'talk_meeting_turned_away') setRefused(true)
-        else setJoinError(e)
+        else setJoinError(tab ? providerError(tab.provider) : e)
         return
       }
     }
-    if (knock.current !== round) return
+    const id = first.call.id
+    if (knock.current !== round) return release(id, round.attempt)
+    round.tickets.add(id)
     setKnocking(false)
     const live = await import('../talk/call/live')
     if (knock.current !== round) return
-    if (!watching) {
-      watching = true
-      live.subscribe(() => {
+    if (!watching.current) {
+      watching.current = live.subscribe(() => {
         const l = live.getLive()
         setInCall(!!l)
         setUnread(l?.unread ?? 0)
-        if (!l) setChatOpen(false)
+        if (!l) {
+          handed.current = 0
+          setChatOpen(false)
+        }
       })
     }
     let given: Joining | null = first
     await live.enterBy(0, video, {
-      title: view.title, direct: false, mini: false, noAnswer: 0, layer: () => {}, chat: true, resume: `meet:${token}`,
+      title: view.title, direct: false, mini: false, noAnswer: 0, layer: () => {}, chat: true, resume: `meet:${token}`, restore,
       breakouts: { base: (c: Call) => `${base}/calls/${c.id}`, headers },
       // The first join is the knock that got in; a later one (back after
       // a lost connection) asks again.
       join: async () => {
-        const j = given ?? await api<Joining>('POST', `${base}/call`, { video }, { headers: headers() })
+        if (given && knock.current !== round) throw new Error('Meeting join cancelled')
+        const j = given ?? await ticket()
+        if (given) {
+          handed.current = j.call.id
+          round.tickets.delete(j.call.id)
+          finish()
+        }
         given = null
         return { j, key: null }
       },
-      leave: (c: Call, page: boolean) => fetch(`/api/v1${base}/calls/${c.id}/leave`, {
-        method: 'POST', credentials: 'same-origin', keepalive: page, headers: { 'X-CSRF-Token': csrfToken(), ...headers() },
-      }).then(() => load(), () => {}),
+      leave: (c, page) => leave(c.id, page, round.attempt, c.id !== id || live.getLive()?.phase !== 'in'),
     })
   }
 
-  const join = async (video: boolean) => {
-    if (joining !== null) return
-    const round = ++knock.current
+  const join = async (video: boolean, restore?: Resume) => {
+    if (knock.current || inCall) return
+    // Overlapping retries in this tab can claim the very same ticket.
+    // Separate tabs share the guest's name and identity, never this id.
+    const attempt = view?.provider ? '' : pending.current.values().next().value?.attempt ?? crypto.randomUUID()
+    const round = { attempt, tickets: new Set<number>() }
+    pending.current.add(round)
+    knock.current = round
     setJoinError(null)
     setJoining(video)
     try {
-      await enter(video, round)
+      await enter(video, round, restore)
     } catch (e) {
-      if (knock.current === round) setJoinError(e)
+      if (knock.current === round) setJoinError(view?.provider ? providerError(view.provider) : e)
     } finally {
-      if (knock.current === round) setJoining(null)
+      if (knock.current === round) finish()
+      pending.current.delete(round)
     }
   }
 
@@ -172,10 +388,10 @@ export default function Meeting({ token }: { token: string }) {
   // once the page knows who this is, the call is joined again as it was.
   const resumed = useRef(false)
   useEffect(() => {
-    if (resumed.current || !view?.me || view.ended || !view.calls || inCall) return
+    if (resumed.current || !view?.me || view.provider !== undefined || providerNotice(view) || view.ended || !view.calls || inCall) return
     resumed.current = true
     const r = resumable(`meet:${token}`)
-    if (r) void join(r.video)
+    if (r) void join(r.video, r)
   })
 
   if (error && !view) {
@@ -183,6 +399,7 @@ export default function Meeting({ token }: { token: string }) {
     return <Frame><div className="meet-card"><h1>{gone ? 'This meeting is not there' : 'The meeting could not be opened'}</h1>{!gone && <ErrorText error={error} />}</div></Frame>
   }
   if (!view) return <Frame><Loading /></Frame>
+  const notice = providerNotice(view)
   return (
     <Frame>
       <div className="meet-card">
@@ -192,6 +409,8 @@ export default function Meeting({ token }: { token: string }) {
         {view.organiser && <p className="meet-muted">Organised by {view.organiser}</p>}
         {view.ended ? (
           <p className="meet-ended" role="status">This meeting has ended</p>
+        ) : notice ? (
+          <p className="meet-muted" role="status">{notice}</p>
         ) : !view.calls ? (
           <p className="meet-muted">Calls are not set up on this server</p>
         ) : !view.me ? (
@@ -201,14 +420,14 @@ export default function Meeting({ token }: { token: string }) {
         ) : knocking ? (
           <div className="meet-form">
             <p className="meet-waiting" role="status"><span className="meet-spinner" aria-hidden="true" />Waiting for someone to let you in</p>
-            <Button onClick={() => { knock.current++; setKnocking(false); setJoining(null) }}>Cancel</Button>
+            <Button onClick={finish}>Cancel</Button>
           </div>
         ) : (
-          <JoinAs view={view} join={join} joining={joining} error={joinError} />
+          <JoinAs view={view} join={join} joining={joining} error={joinError} cancel={finish} launched={launched} />
         )}
-        {view.dialIn && !view.ended && <DialIn dial={view.dialIn} />}
-        {view.admits && !view.ended && !inCall && <Lobby base={base} view={view} onChange={setView} />}
-        {view.organising && !view.ended && <Organiser base={base} view={view} onChange={setView} />}
+        {view.provider === undefined && !notice && view.dialIn && !view.ended && <DialIn dial={view.dialIn} />}
+        {view.admits && !view.ended && !inCall && <Lobby base={base} view={view} onChange={update} />}
+        {view.organising && !view.ended && <Organiser base={base} view={view} onChange={update} />}
       </div>
       {inCall && (
         <Suspense fallback={null}>
@@ -218,7 +437,7 @@ export default function Meeting({ token }: { token: string }) {
         </Suspense>
       )}
       {inCall && view.admits && (view.waiting?.length ?? 0) > 0 && (
-        <div className="meet-lobby-float" data-surface="card"><Lobby base={base} view={view} onChange={setView} /></div>
+        <div className="meet-lobby-float" data-surface="card"><Lobby base={base} view={view} onChange={update} /></div>
       )}
     </Frame>
   )
@@ -270,17 +489,29 @@ function GuestName({ base, onJoined }: { base: string; onJoined: (s: Schemas['Ta
   )
 }
 
-// JoinAs is who joins, who is in the call already, and the two ways in.
-function JoinAs({ view, join, joining, error }: { view: View; join: (video: boolean) => Promise<void>; joining: boolean | null; error: unknown }) {
+// JoinAs shows the visitor which service they are about to join.
+function JoinAs({ view, join, joining, error, cancel, launched }: {
+  view: View; join: (video: boolean) => Promise<void>; joining: boolean | null; error: unknown; cancel: () => void; launched: boolean
+}) {
   const n = view.call?.people.length ?? 0
+  const service = providerName(view.provider)
   return (
     <div className="meet-form">
       <p className="meet-muted">Joining as {view.me}</p>
-      {n > 0 && <p className="meet-in" role="status">{n === 1 ? '1 person is in the call' : `${n} people are in the call`}</p>}
-      {(view.lobby === 'ask' || view.lobby === 'waiting') && <p className="meet-muted">You’ll wait in the lobby until someone lets you in.</p>}
+      {!view.provider && n > 0 && <p className="meet-in" role="status">{n === 1 ? '1 person is in the call' : `${n} people are in the call`}</p>}
+      {!launched && (view.lobby === 'ask' || view.lobby === 'waiting') && <p className="meet-muted">You’ll wait in the lobby until someone lets you in.</p>}
+      {service && (launched
+        ? <p className="meet-in" role="status">{service} opened in a new tab.{view.admits && ' Keep this page open to admit visitors.'}</p>
+        : <p className="meet-muted">Joining opens {service} in a new tab{view.provider === 'bigbluebutton' || view.provider === 'plugnmeet'
+          ? ' and shares your name with the meeting service.' : '. The meeting service may ask you to sign in.'}</p>)}
       <ErrorText error={error} />
-      <Button kind="primary" icon="video" disabled={joining !== null} busy={joining === true} onClick={() => void join(true)}>Join with video</Button>
-      <Button icon="phone" disabled={joining !== null} busy={joining === false} onClick={() => void join(false)}>Join with audio only</Button>
+      {view.provider
+        ? <Button kind="primary" icon="video" busy={joining !== null} onClick={() => void join(true)}>{launched ? 'Join again' : 'Join'}</Button>
+        : <>
+          <Button kind="primary" icon="video" disabled={joining !== null} busy={joining === true} onClick={() => void join(true)}>Join with video</Button>
+          <Button icon="phone" disabled={joining !== null} busy={joining === false} onClick={() => void join(false)}>Join with audio only</Button>
+        </>}
+      {joining !== null && <Button onClick={cancel}>Cancel</Button>}
     </div>
   )
 }

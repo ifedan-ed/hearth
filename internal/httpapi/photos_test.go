@@ -51,19 +51,24 @@ func spineOf(t *testing.T, c *client, view string) resp {
 	return must(t, c.do("GET", "/api/v1/photos/timeline?view="+view, nil), 200)
 }
 
-// waitCount waits until a timeline holds n photos whose dates are read.
+// waitIndexed waits for the dates and grid thumbnails of n photos.
 func waitIndexed(t *testing.T, e *env, c *client, n int) resp {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		r := spineOf(t, c, "")
 		var waiting int
-		_ = e.app.Pool.QueryRow(context.Background(), "SELECT count(*) FROM photo_stages WHERE stage IN ('meta','thumb') AND state = 'waiting'").Scan(&waiting)
+		if err := e.app.Pool.QueryRow(context.Background(), "SELECT count(*) FROM photo_stages WHERE stage IN ('meta','thumb') AND state = 'waiting'").Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
 		if int(r.body["count"].(float64)) == n && waiting == 0 {
 			return r
 		}
 		if time.Now().After(deadline) {
-			rows, _ := e.app.Pool.Query(context.Background(), "SELECT kind, state, last_error, lane, priority FROM jobs WHERE kind LIKE 'photos.%'")
+			rows, err := e.app.Pool.Query(context.Background(), "SELECT kind, state, last_error, lane, priority FROM jobs WHERE kind LIKE 'photos.%'")
+			if err != nil {
+				t.Fatal(err)
+			}
 			for rows.Next() {
 				var k, st, le, ln string
 				var pr int
@@ -91,6 +96,105 @@ func ids(r resp) []int64 {
 }
 
 var june = time.Date(2024, 6, 1, 18, 30, 0, 0, time.UTC)
+
+// A library should never appear to have finished indexing between
+// reading a photo and queuing its thumbnail. Observe this handoff in
+// the transaction itself so a fast worker cannot hide the gap.
+func TestPhotosIndexingIncludesTheThumbnail(t *testing.T) {
+	e := photosEnv(t)
+	ctx := context.Background()
+	pool := e.app.Pool
+	_, err := pool.Exec(ctx, `
+		CREATE TABLE test_photo_gap (file_id bigint NOT NULL);
+		CREATE FUNCTION test_photo_handoff() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.stage = 'meta' AND NEW.state = 'done' AND NOT EXISTS
+				(SELECT 1 FROM photo_stages WHERE file_id = NEW.file_id AND stage = 'thumb')
+			THEN
+				INSERT INTO test_photo_gap VALUES (NEW.file_id);
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER test_photo_handoff AFTER INSERT OR UPDATE ON photo_stages
+		FOR EACH ROW EXECUTE FUNCTION test_photo_handoff();`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := pool.Exec(ctx, `
+			DROP TRIGGER test_photo_handoff ON photo_stages;
+			DROP FUNCTION test_photo_handoff();
+			DROP TABLE test_photo_gap;`); err != nil {
+			t.Error(err)
+		}
+	})
+	e.user("alice", false, "user")
+	c := e.client()
+	must(t, c.signin("alice", pw), 200)
+	must(t, c.putBytes("/Photos/a.jpg", metatest.Photo{W: 400, H: 300, Seed: 1, Taken: june}.JPEG()), 200)
+	sp := waitIndexed(t, e, c, 1)
+	var gap bool
+	if err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM test_photo_gap)").Scan(&gap); err != nil {
+		t.Fatal(err)
+	}
+	if gap {
+		t.Fatal("metadata finished before the thumbnail was queued")
+	}
+	if window(t, c, sp.body["version"].(float64)).body["hashes"].([]any)[0] == "" {
+		t.Fatal("the indexed photo has no ThumbHash")
+	}
+}
+
+// A slow image request can reach the server after another tab has
+// replaced the photo. The reply is current, but the old address must
+// never keep it for a year under the previous version's key.
+func TestPhotosTierAfterReplacement(t *testing.T) {
+	e := photosEnv(t)
+	e.user("alice", false, "user")
+	c := e.client()
+	must(t, c.signin("alice", pw), 200)
+	const path = "/Photos/landscape.jpg"
+	put := func(seed uint64) {
+		t.Helper()
+		must(t, c.putBytes(path, metatest.Photo{W: 400, H: 300, Seed: seed, Taken: june}.JPEG()), 200)
+	}
+	put(18)
+	sp := waitIndexed(t, e, c, 1)
+	w := window(t, c, sp.body["version"].(float64))
+	id := ids(w)[0]
+	old := w.body["keys"].([]any)[0].(string)
+	get := func(key, cache string) []byte {
+		t.Helper()
+		addr := fmt.Sprintf("/api/v1/photos/%d/tier/grid", id)
+		if key != "" {
+			addr += "?k=" + url.QueryEscape(key)
+		}
+		res, data := c.raw("GET", addr, nil, nil)
+		if res.StatusCode != 200 || len(data) < 100 || res.Header.Get("Cache-Control") != cache {
+			t.Fatalf("key %q got %d and %q, want current image and %q", key, res.StatusCode, res.Header.Get("Cache-Control"), cache)
+		}
+		return data
+	}
+	const immutable = "private, max-age=31536000, immutable"
+	const check = "private, no-cache"
+	before := get(old, immutable)
+	put(25)
+	waitIndexed(t, e, c, 1)
+	details := must(t, c.do("GET", fmt.Sprintf("/api/v1/photos/%d", id), nil), 200)
+	current := details.body["key"].(string)
+	if old == current || current == "" {
+		t.Fatal("the replacement did not change the picture key")
+	}
+	after := get(current, immutable)
+	if bytes.Equal(before, after) {
+		t.Fatal("replaced photo still shows the original image")
+	}
+	for _, key := range []string{old, ""} {
+		if !bytes.Equal(get(key, check), after) {
+			t.Fatal("stale address did not return the current picture")
+		}
+	}
+}
 
 func TestPhotosTimelineAndAccess(t *testing.T) {
 	e := photosEnv(t)

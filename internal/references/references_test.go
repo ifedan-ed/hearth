@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -60,6 +61,7 @@ type world struct {
 	dan, ann, mel, gus, carol Actor
 	team                      int64
 	personal, teamLib         Grant
+	callsMu                   sync.Mutex
 	calls                     []string
 	box                       *secretbox.Box
 	// hook may answer a request to the stand-in services itself (true
@@ -90,7 +92,9 @@ func newWorld(t *testing.T) *world {
 		}
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		w.callsMu.Lock()
 		w.calls = append(w.calls, r.URL.Path+"?"+r.URL.RawQuery)
+		w.callsMu.Unlock()
 		if w.hook != nil && w.hook(rw, r) {
 			return
 		}

@@ -21,17 +21,6 @@ func (q *Queries) DeleteImmichConnection(ctx context.Context, userID int64) (int
 	return result.RowsAffected(), nil
 }
 
-const immichConnected = `-- name: ImmichConnected :one
-SELECT EXISTS (SELECT 1 FROM immich_connections WHERE user_id = $1)
-`
-
-func (q *Queries) ImmichConnected(ctx context.Context, userID int64) (bool, error) {
-	row := q.db.QueryRow(ctx, immichConnected, userID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const immichConnection = `-- name: ImmichConnection :one
 SELECT user_id, url, key, immich_user, name, permissions, created_at, updated_at FROM immich_connections WHERE user_id = $1
 `
@@ -63,6 +52,18 @@ func (q *Queries) ImmichDefaultURL(ctx context.Context) (string, error) {
 	var column_1 string
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const immichPermissions = `-- name: ImmichPermissions :one
+SELECT permissions FROM immich_connections WHERE user_id = $1
+`
+
+// The first screen needs only the capabilities, never the sealed key.
+func (q *Queries) ImmichPermissions(ctx context.Context, userID int64) ([]string, error) {
+	row := q.db.QueryRow(ctx, immichPermissions, userID)
+	var permissions []string
+	err := row.Scan(&permissions)
+	return permissions, err
 }
 
 const saveImmichConnection = `-- name: SaveImmichConnection :exec

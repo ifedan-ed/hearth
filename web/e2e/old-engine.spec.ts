@@ -27,12 +27,17 @@ test('a PDF in the reader and the PDF workspace, edited, on an older engine', as
   await signIn(page, name, password)
   await signedIn(page)
 
-  // The reader: the page drawn and its text laid over it.
+  // The reader: the page drawn and its text laid over it. Check the
+  // first save before leaving. WebKit can report an access error on
+  // navigation while the reader's final PUT is still returning 200.
+  const saved = page.waitForResponse((r) =>
+    r.request().method() === 'PUT' && r.url().endsWith(`/reader/${id}/progress`))
   await page.goto(`/reader/${id}`)
   const first = page.locator('.rpdf-page[data-page="1"]')
   await expect(first.locator('canvas')).toBeAttached()
   await expect(first.locator('.textLayer')).toContainText('Hearth test PDF')
   expect(await filledHere(page), 'the reader ran on the fills alone').toEqual([])
+  expect((await saved).ok()).toBe(true)
   await shot(page, info, 'old-engine-1-reader')
 
   // The PDF workspace (pdf.js's own viewer) and its Edit mode.

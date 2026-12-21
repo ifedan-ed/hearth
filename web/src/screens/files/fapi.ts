@@ -45,8 +45,9 @@ export const filesApi = {
   deleteComment: (p: string, id: number) => api('DELETE', `/files/comments/${id}?path=${enc(p)}`),
   // save replaces a file's content from an editor, only if it is still
   // the version loaded (etag): otherwise 412 "The file changed meanwhile".
-  save: (p: string, body: Blob, etag: string) =>
-    api<Item>('PUT', `/files/content?path=${enc(p)}`, undefined, { raw: body, type: body.type || 'application/octet-stream', headers: { 'If-Match': etag } }),
+  save: (p: string, body: Blob, etag: string, expectedFileId?: number) =>
+    api<Item>('PUT', `/files/content?path=${enc(p)}${expectedFileId ? '&expectedFileId=' + expectedFileId : ''}`, undefined,
+      { raw: body, type: body.type || 'application/octet-stream', headers: { 'If-Match': etag } }),
   // create writes a new file, refused (409) if one of that name exists.
   create: (p: string, body: Blob) =>
     api<Item>('PUT', `/files/content?overwrite=false&path=${enc(p)}`, undefined, { raw: body, type: body.type || 'application/octet-stream' }),

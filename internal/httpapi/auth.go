@@ -90,10 +90,12 @@ type Boot struct {
 	PDF *PDFBoot `json:"pdf,omitempty"`
 	// Copilot: the Copilot is available to this person (set up, on, and
 	// not a guest). It is the header's panel, not an app in Apps.
-	Copilot bool `json:"copilot"`
-	// Immich: the person connected their own Immich (Settings, Immich),
-	// so the pickers and Files offer it with no request of their own.
-	Immich bool `json:"immich,omitempty"`
+	Copilot      bool `json:"copilot"`
+	TalkMeetings bool `json:"talkMeetings,omitempty"`
+	PlugNmeet    bool `json:"plugNmeet,omitempty"`
+	// Immich offers the picker. Sending also needs asset.upload on the key.
+	Immich     bool `json:"immich,omitempty"`
+	ImmichSend bool `json:"immichSend,omitempty"`
 	// Pictures says the picture engine is set up (internal/pictures):
 	// thumbnails of every picture kind, the editor, batch actions and
 	// the SVG tools. Without it pictures show as the browser can.
@@ -389,6 +391,7 @@ func (s *Server) boot(ctx context.Context, sess *session.Session) (Boot, error) 
 	// The Copilot's panel is there exactly when its app is: one check.
 	b := Boot{SignedIn: true, CSRF: sess.CSRF, User: &u, Apps: apps, Unread: unread, Confirmed: s.auth.Confirmed(sess),
 		Theming: s.themingFor(ctx, u.ID), Copilot: appListed(apps, "copilot")}
+	s.meetingOptions(&b, &u)
 	if sess.Due != nil && !u.TwoFactor {
 		b.TwoFactorDue = sess.Due
 	}
@@ -420,7 +423,7 @@ func (s *Server) boot(ctx context.Context, sess *session.Session) (Boot, error) 
 	b.Pictures = s.pictures.Enabled()
 	b.Timeline = s.photos != nil && u.Kind != users.KindGuest
 	if s.immich != nil && u.Kind != users.KindGuest {
-		b.Immich = s.immich.Connected(ctx, u.ID)
+		b.Immich, b.ImmichSend = s.immich.Capabilities(ctx, u.ID)
 	}
 	b.Documents = s.documents.Enabled()
 	if s.files != nil {
@@ -729,11 +732,20 @@ func (s *Server) registerAuth() {
 				if err != nil {
 					return nil, err
 				}
-				return &bootOutput{Body: Boot{SignedIn: true, User: &u, Apps: s.apps(ctx, &u), Theming: s.themingFor(ctx, u.ID)}}, nil
+				b := Boot{SignedIn: true, User: &u, Apps: s.apps(ctx, &u), Theming: s.themingFor(ctx, u.ID)}
+				s.meetingOptions(&b, &u)
+				return &bootOutput{Body: b}, nil
 			}
 			b, err := s.boot(ctx, p.Session)
 			return &bootOutput{Body: b}, err
 		})
+}
+
+func (s *Server) meetingOptions(b *Boot, u *users.User) {
+	if s.talk != nil && u.Kind != users.KindGuest {
+		b.TalkMeetings = s.talk.CallsOn()
+		b.PlugNmeet = s.talk.PlugNmeetConnectionID() != ""
+	}
 }
 
 func countSignin(method string, err error) {

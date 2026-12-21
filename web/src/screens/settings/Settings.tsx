@@ -7,11 +7,15 @@ import { ago, device } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import * as webauthn from '../../lib/webauthn'
 import * as browser from '../../shell/mailNotify'
-import type { ScreenProps } from '../../shell/modules'
+import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { ask, Badge, Button, Copy, Dialog, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
 import './settings.css'
 import '../../ui/sheet.css'
+
+// Keep the meeting account screen and its request off the profile and
+// the first page's list of chunks. It loads only on /settings/meetings.
+export const Meetings = lazyScreen(() => import('./Meetings'))
 
 // Each section is registered by its module (modules/settings.ts) and drawn
 // by the shared settings screen (shell/Sections.tsx), which loads this file

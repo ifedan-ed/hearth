@@ -2,6 +2,8 @@ package files
 
 import (
 	"context"
+	"errors"
+	"io"
 	"strings"
 
 	"hearth/internal/db"
@@ -54,6 +56,52 @@ func (s *Service) OpenEntry(ctx context.Context, id int64) (PreviewSource, store
 		return nil, e, err
 	}
 	return &backendSource{b: b, path: e.Path, size: e.Size}, e, nil
+}
+
+// PreviewEntry gives an indexer a seekable source for this particular
+// entry. As for OpenEntry, the caller checks who may see the result.
+// Open each range under the file's shared hold. A replacement publishes
+// its bytes before its row, so an unlocked etag check alone is too late.
+func (s *Service) PreviewEntry(ctx context.Context, e store.FsEntry) (PreviewSource, error) {
+	return s.previewEntry(ctx, e)
+}
+
+// OpenMetadata reads headers and hashes from the same selected version.
+// Keep a local file open across seeks. Remote ranges recheck the version.
+func (s *Service) OpenMetadata(ctx context.Context, e store.FsEntry) (io.ReadSeekCloser, error) {
+	src, err := s.previewEntry(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+	return src.openForSeek(ctx)
+}
+
+func (s *Service) previewEntry(ctx context.Context, e store.FsEntry) (*selectedPreview, error) {
+	if e.ID == 0 || e.Etag == "" || e.IsDir {
+		return nil, ErrNotFound
+	}
+	b, _, err := s.backendFor(ctx, e.StorageKey)
+	if err != nil {
+		return nil, err
+	}
+	return &selectedPreview{size: e.Size, open: func(ctx context.Context, off int64) (io.ReadCloser, error) {
+		r, _, err := s.openPlace(ctx, e.StorageKey, b, e.Path, e.ID, func(now *store.FsEntry) (int64, int64, error) {
+			if now.Etag != e.Etag {
+				return 0, 0, ErrNotFound
+			}
+			return off, -1, nil
+		})
+		if err != nil {
+			if r != nil {
+				r.Close()
+			}
+			if errors.Is(err, errElsewhere) || errors.Is(err, ErrIsDir) {
+				return nil, ErrNotFound
+			}
+			return nil, err
+		}
+		return r, nil
+	}}, nil
 }
 
 // InEndToEnd reports whether a storage path is an end-to-end encrypted

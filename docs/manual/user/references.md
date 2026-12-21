@@ -42,16 +42,43 @@ References and its collections".
 
 ## Adding references
 
-Click Add reference. The dialog has three tabs:
+Open the library or collection where you want the reference.
+Select Add reference.
+The window shows the destination above the three tabs.
+Your text stays in place when you switch tabs.
+If the connection drops before you get a confirmation, check the
+library before trying again. Hearth keeps your draft open.
 
-- Identifiers: paste PMIDs, PMCIDs, DOIs, arXiv numbers and ISBNs, one
-  per line or separated by spaces. Hearth looks each up at its source:
-  PubMed, Crossref or DataCite, arXiv, Open Library.
-- Import a file: choose or drop a file exported from another reference
-  manager or database.
-- By hand: fill in the fields yourself.
+### Adding papers by identifier
 
-References added while a collection is open go into that collection.
+1. Select Identifiers.
+2. Paste a DOI, PMID, PMCID, arXiv number or ISBN. Separate several
+   identifiers with spaces or line breaks.
+3. Select Add or press Ctrl+Enter (Command+Enter on a Mac).
+
+Hearth looks up each reference at its source.
+A single new reference opens in the sidebar.
+For a list, the result shows how many references were added and
+the first five titles. Select a title to open its record.
+Select Edit list to correct failed identifiers. Only those entries
+return to the form. Select Done to finish without trying them again.
+
+![Adding references by identifier to a collection.](../images/references-add.png)
+
+### Adding a reference by hand
+
+1. Select By hand.
+2. Choose the type of work and enter its title.
+3. Enter each author on a separate line, with the family name first
+   and a comma before the given name.
+4. Enter the publication details. Select More details for other
+   fields, including the abstract and tags.
+5. Select Add.
+
+For a web page, enter the website and its web address. For a book,
+enter its series and ISBN. If an identifier matches a verified reference
+that is already in the library, Hearth keeps that record and shows
+your draft. Select Open existing reference to review the saved details.
 
 ### Importing a file
 
@@ -71,20 +98,18 @@ Hearth reads these formats:
 A PDF in a Zotero .zip is saved to the References folder in your files
 and linked to its reference.
 
-Before you import, choose what happens to references that are already
-in the library under References already in the library:
+1. Select Import a file.
+2. Under References already in the library, choose Use the library's
+   reference or Import as copies to merge. The first option puts an
+   existing reference into the open collection. The second keeps both
+   copies and lists them in Duplicates.
+3. Select Choose a file or drop one file in the window. The import
+   starts as soon as you choose the file. The limit is 50 MB.
 
-- Use the library's reference: the reference is not added again. If you
-  are importing into a collection, the reference already in the library
-  is put into that collection.
-- Import as copies to merge: every reference is added, and the copies
-  are listed in Duplicates for you to merge.
-
-When the import ends, Hearth says how many references were added and how
-many were already in the library. Click that line to see each one, why it
-matched (the same DOI, PMID, ISBN, or title, year and author) and a link
-to the reference in your library. References that could not be read are
-listed under not added.
+Hearth shows the number added and the number already in the library.
+Select the latter to see the titles and why they matched.
+Select a title to open the existing record.
+Any problems appear below the totals.
 
 A DOI, PMID or ISBN counts as a match only when the titles agree too. A
 reference whose DOI or PMID is another paper's in your library (a wrong
@@ -129,22 +154,27 @@ deleted for you.
 1. Click Search PubMed.
 2. Type your search. PubMed's own search terms work, such as [au] for an
    author or [ti] for a title.
-3. Optionally set years, Best match or Most recent, Free full text, and
-   publication types.
+3. On a phone, tap Filters to show the search options. You can set
+   years, Best match or Most recent, Free full text and publication types.
 4. Click Search.
 
-If a search finds nothing or only a few papers and PubMed knows a better
-spelling of your words, Hearth shows Did you mean with that spelling.
-Click it to search again with it.
+For plain searches with fewer than five papers, Hearth asks PubMed
+for spelling suggestions. Click Did you mean to try the suggested words.
+Hearth skips the spelling check for field tags such as [ti].
 
 Point at a result's title to read the start of its abstract. Click
 Abstract under a result to read all of it; on a phone, tap Abstract.
 
-Papers already in one of your libraries are marked In library. To add
-papers, click Add beside one, or tick several and click Add. If you have
-more than one library, choose the library first; choose a collection to
-put them in it as well. A paper that is already in the library is put
-into the collection.
+Save to starts with the library and collection you opened Search PubMed
+from if you can add papers there. Check the destination above the
+results before adding a paper. In library means the paper
+is already in that library. Switch to a team library to add it there
+as well. Click Add beside one paper, or tick up to 200 papers and
+click Add. A paper that fails to save stays available to try again.
+
+Choose a collection to file papers in it. You can add a paper already
+in the library to a collection without making a second copy. When the
+paper is saved, its row shows In collection.
 
 ## Finding references
 
@@ -215,36 +245,59 @@ BibLaTeX, CSL JSON, EndNote XML or Zotero RDF.
 
 ## Citing in documents
 
-In a Word document in Office, the Citations tab inserts citations from
-your libraries and PubMed, and adds the bibliography; see
-[Office](office.md). Insert citation shows your libraries, your teams'
-and their collections: pick a collection to see its references.
+In a Word document, put the cursor where you want the citation, then
+open Citations → Insert citation. On a phone, open Citations
+from the editor's menu. The Cite panel opens over the document.
 
-- The search box says what it searches: the collection you picked
-  ("Search Handheld echo SR") or all libraries. The button beside it
-  chooses where to search, which fields (Title, Creator, Year, or All
-  Fields) and whether PubMed is searched too. Results from your
-  libraries come first, then PubMed's.
-- Click a reference's title, or ⓘ, to see its details: the whole title,
-  every author, the journal, the DOI and PMID as links, and the
-  abstract. From there you can insert it, add it to a citation of
-  several works, or save it to a collection. Press Esc or click outside
-  to close it.
-- Save keeps a PubMed paper in the place chosen under PubMed (at first,
-  the collection you are in, or My library).
-- To cite several works in one place, select + on each, then Insert
-  together. They become one citation mark, numbered as the style says
-  ([2–4] in a numeric style). Each work can have a page, a prefix or a
-  suffix.
-- Citation list shows the document's citations. Edit beside one opens
-  it to add or take out works. Unlink turns the citations into plain
-  text.
-- Bibliography adds the list of cited works in a paragraph of its own,
-  one paragraph per work. Refresh brings the citations and the
-  bibliography up to date after you change references or move text.
-- Style sets the citation style for the whole document.
-- On a phone, open Citations from the editor's menu (the settings
-  button). The panel opens over the document.
+### Find a paper
+
+Choose your library, a shared library or a collection. The first 50
+works appear. Show more loads the next page. If the document
+already contains citations, In this document opens first. If you
+start searching or choose a library while the document loads, the
+panel keeps your choice.
+
+Type in the search box. Open Search options to choose the current
+collection or all libraries, which fields to search and whether to
+include PubMed. Press Enter to search immediately. You can use results
+from one source while the other is still loading.
+
+Select a title to see its authors, journal, DOI and PMID links and the
+abstract when available. Press Esc or tap outside to close the details.
+To keep a PubMed paper, check Save to above the results and select
+Save on the paper. You can save several papers to the same collection
+without choosing it again. When a paper is saved in more than one
+library, choose the library whose link you want to use. If you select
+a collection in the paper’s details, you can insert it straight away.
+Hearth waits for that save and uses the link in that collection.
+
+### Insert or edit a citation
+
+- Select Insert to cite one work. Inserting a new PubMed paper
+  saves it to the selected library first.
+- To group several works in one citation, choose Add on each.
+  Choose Added to remove a work. Expand Page, prefix, suffix
+  to specify a page number or surrounding text. Select Insert 2
+  together for two works. The number changes with your selection.
+- Wait for Citation inserted before resuming the text. If the editor
+  says the citation was saved but could not be formatted, choose
+  Citations → Refresh. The field is already in your document.
+- To change a citation, put the cursor in it and choose Edit citation.
+  You can also select Citation list and choose Edit beside a
+  citation. Change the works or pages and select Save. If the
+  original reference points to a chapter or section, the panel shows
+  that label in place of Page. Alternate links stay with the work.
+
+### Format the document
+
+Style sets the citation style for the whole document. Place the
+cursor where the list of works should go and select Bibliography.
+It creates one paragraph per work. Refresh updates numbering and
+the bibliography after edits or moves. Unlink turns the fields into
+plain text. Keep a copy with live fields if you plan to edit them again.
+
+Use DOCX to keep editable citation fields. Citations in ODT files are
+saved as plain text. See [Office](office.md) for other editing tools.
 
 In a Typst document, use Cite.
 
@@ -273,11 +326,12 @@ To bring a Zotero library into Hearth:
    Library or Export Collection.
 2. Choose Zotero RDF and tick Export Files to keep the PDFs and the
    collections. Zotero saves a folder; compress it into a .zip.
-3. In References, click Import and choose the .zip (or the .rdf alone,
-   without files).
+3. In References, select Import, then Choose a file. Select the .zip
+   or choose the .rdf alone to leave out the files.
+   Hearth starts importing when you choose the file.
 
-Exporting again later and importing into the same library adds only what
-is new: references already there are listed and left as they are.
+For later imports into the same library, keep Use the library's
+reference selected to add only new records.
 
 To take references from Hearth into Zotero:
 

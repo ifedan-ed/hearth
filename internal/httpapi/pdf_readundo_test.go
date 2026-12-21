@@ -40,7 +40,7 @@ func TestPDFReadWhileUndo(t *testing.T) {
 	)
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
-	for range 4 {
+	for reader := range 4 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -52,6 +52,12 @@ func TestPDFReadWhileUndo(t *testing.T) {
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				req, _ := http.NewRequestWithContext(ctx, http.MethodGet, e.base+"/api/v1/files/content?path=%2Frace.pdf", nil)
+				// Viewers also request the end of the file, where the
+				// cross-reference pointer lives. Its offset moves on undo.
+				suffix := reader == 3
+				if suffix {
+					req.Header.Set("Range", "bytes=-64")
+				}
 				res, err := c.hc.Do(req)
 				var fault string
 				if err != nil {
@@ -63,11 +69,15 @@ func TestPDFReadWhileUndo(t *testing.T) {
 					switch {
 					case rerr != nil:
 						fault = fmt.Sprintf("body after %d of %d bytes: %v", len(b), said, rerr)
-					case res.StatusCode != 200:
+					case suffix && res.StatusCode != 206, !suffix && res.StatusCode != 200:
 						fault = fmt.Sprintf("status %d", res.StatusCode)
 					case len(b) != said:
 						fault = fmt.Sprintf("%d bytes, said %d", len(b), said)
-					case !bytes.HasPrefix(b, original):
+					case suffix && (said != 64 || !pdfSuffixRange(res.Header.Get("Content-Range"))):
+						fault = fmt.Sprintf("wrong suffix of %d bytes at %q", said, res.Header.Get("Content-Range"))
+					case !bytes.HasSuffix(bytes.TrimSpace(b), []byte("%%EOF")):
+						fault = "the PDF ended before its trailer"
+					case !suffix && !bytes.HasPrefix(b, original):
 						fault = "not a version of the file"
 					}
 				}
@@ -92,4 +102,10 @@ func TestPDFReadWhileUndo(t *testing.T) {
 	for _, f := range faults {
 		t.Error(f)
 	}
+}
+
+func pdfSuffixRange(header string) bool {
+	var start, end, size int64
+	_, err := fmt.Sscanf(header, "bytes %d-%d/%d", &start, &end, &size)
+	return err == nil && size >= 64 && start == size-64 && end == size-1
 }

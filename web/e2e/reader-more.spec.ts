@@ -74,6 +74,41 @@ test('the place is kept when the tab is hidden, and found again by page', async 
   await other.close()
 })
 
+test('hiding the reader keeps an unconfirmed place even after another scroll reports it', async ({ page, baseURL }, info) => {
+  const name = await reader(page, baseURL!, 'rp', info)
+  const id = await uploadFile(baseURL!, name, '/place.pdf', makePdf(bookPages(2)))
+  await signIn(page, name, password)
+  await signedIn(page)
+
+  // Keep the first save in flight. A scroll (for example sideways at
+  // high zoom) can report the same page and fraction again.
+  const url = `**/api/v1/reader/${id}/progress`
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await page.route(url, async (route) => {
+    await held
+    await route.continue()
+  }, { times: 1 })
+  const sent = page.waitForRequest(url)
+  await page.goto(`/reader/${id}`)
+  const first = await sent
+  try {
+    const saved = page.waitForResponse(url, { timeout: 5000 })
+    await page.locator('.reader-scroll').evaluate(async (el) => {
+      el.dispatchEvent(new Event('scroll'))
+      await new Promise(requestAnimationFrame)
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    const retry = await saved
+    expect(retry.ok()).toBe(true)
+    expect(retry.request().postDataJSON().position).toEqual(first.postDataJSON().position)
+  } finally {
+    release()
+    await first.response()
+  }
+})
+
 test('mixed and turned pages keep their shape; a highlight on a turned page lies on its words', async ({ page, baseURL }, info) => {
   const name = await reader(page, baseURL!, 'rm', info)
   const lines = (s: string) => Array.from({ length: 12 }, (_, j) => `${s} line ${j + 1} with some words to select.`)

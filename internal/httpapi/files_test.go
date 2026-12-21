@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -46,6 +47,34 @@ func (c *client) put(p, body string) resp {
 	c.e.t.Helper()
 	res, b := c.raw("PUT", "/api/v1/files/content?path="+q(p), strings.NewReader(body), nil)
 	return resp{status: res.StatusCode, raw: b}
+}
+
+// A tab can receive the event before the write response. Both identify
+// the same version, including when two saves happen close together.
+func TestFileEventVersion(t *testing.T) {
+	e := newEnv(t)
+	e.user("dan", false, "user")
+	c := e.client()
+	must(t, c.signin("dan", pw), 200)
+	const path = "/api/v1/files/content?path=/drawing.ink.svg"
+	created := must(t, c.do("PUT", path, []byte("first")), 200)
+	last := created.body["etag"].(string)
+	lines, stop := openStream(t, c)
+	defer stop()
+	waitFor(t, lines, "event: hello")
+	for _, body := range []string{"second", "third"} {
+		saved := must(t, c.do("PUT", path, []byte(body)), 200)
+		line := waitFor(t, lines, `"action":"changed"`)
+		var ev files.FileEvent
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &ev); err != nil {
+			t.Fatal(err)
+		}
+		if ev.Name != "drawing.ink.svg" || ev.FileID != int64(saved.body["id"].(float64)) ||
+			ev.ETag == "" || ev.ETag == last || ev.ETag != saved.body["etag"] {
+			t.Fatalf("unexpected file event %v after %v", ev, saved.body["etag"])
+		}
+		last = ev.ETag
+	}
 }
 
 func TestFilesAPI(t *testing.T) {
@@ -345,6 +374,77 @@ func TestSlowChunk(t *testing.T) {
 	must(t, c.do("POST", "/api/v1/files/uploads/slow/finish", map[string]any{"size": 6}), 200)
 	if _, got := c.raw("GET", "/api/v1/files/content?path="+q("/slow.txt"), nil, nil); string(got) != "abcdef" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// There is no last byte of an empty file. Never emit a 206 with a
+// fictitious final offset of -1, even for an open-ended suffix.
+func TestFilesEmptyRange(t *testing.T) {
+	e := newEnv(t)
+	e.user("dan", false, "user")
+	c := e.client()
+	must(t, c.signin("dan", pw), 200)
+	must(t, c.put("/empty.txt", ""), 200)
+	path := "/api/v1/files/content?path=/empty.txt"
+	for _, rng := range []string{"bytes=-12", "bytes=0-", "bytes=0-10"} {
+		res, _ := c.raw("GET", path, nil, map[string]string{"Range": rng})
+		if res.StatusCode != 416 || res.Header.Get("Content-Range") == "bytes 0--1/0" {
+			t.Errorf("%s returned %d and %q", rng, res.StatusCode, res.Header.Get("Content-Range"))
+		}
+	}
+	if res, b := c.raw("GET", path, nil, nil); res.StatusCode != 200 || len(b) != 0 {
+		t.Errorf("whole file returned %d and %d bytes", res.StatusCode, len(b))
+	}
+}
+
+// A stale version of the same file can be reloaded. A replacement at
+// the same path must never be shown or edited as the selected file.
+func TestFilesSelectedContent(t *testing.T) {
+	e := newEnv(t)
+	e.user("dan", false, "user")
+	c := e.client()
+	must(t, c.signin("dan", pw), 200)
+	must(t, c.put("/Plan.txt", "first"), 200)
+	plain := "/api/v1/files/content?path=/Plan.txt"
+	file := fileID(t, c, "/Plan.txt")
+	selected := plain + "&expectedFileId=" + itoa(file)
+	tag := must(t, c.do("GET", plain, nil), 200).header.Get("ETag")
+	if tag == "" {
+		t.Fatal("missing initial ETag")
+	}
+	version := selected + "&expectedEtag=" + q(strings.Trim(tag, `"`))
+	if res, b := c.raw("GET", version, nil, map[string]string{"Range": "bytes=1-3"}); res.StatusCode != 206 || string(b) != "irs" {
+		t.Fatalf("selected range: %d %q", res.StatusCode, b)
+	}
+	if res, b := c.raw("PUT", selected, strings.NewReader("later"), map[string]string{"If-Match": tag}); res.StatusCode != 200 {
+		t.Fatalf("selected save: %d %s", res.StatusCode, b)
+	}
+	must(t, c.do("GET", version, nil), 412)
+	if res, b := c.raw("PUT", selected, strings.NewReader("stale"), map[string]string{"If-Match": tag}); res.StatusCode != 412 {
+		t.Fatalf("stale save: %d %s", res.StatusCode, b)
+	}
+	if r := must(t, c.do("GET", selected, nil), 200); string(r.raw) != "later" || r.header.Get("ETag") == tag {
+		t.Fatalf("reload: %s", r.raw)
+	}
+	must(t, c.do("POST", "/api/v1/files/move", map[string]string{"from": "/Plan.txt", "to": "/Moved.txt"}), 200)
+	must(t, c.put("/Plan.txt", "other"), 200)
+	replacement := must(t, c.do("GET", plain, nil), 200)
+	now := replacement.header.Get("ETag")
+	if string(replacement.raw) != "other" || now == "" {
+		t.Fatalf("ordinary preview: %s", replacement.raw)
+	}
+	for _, path := range []string{selected, version, selected + "&download=true&expectedEtag=" + q(now)} {
+		must(t, c.do("GET", path, nil), 404)
+	}
+	// Even a freshly obtained version of the replacement cannot make
+	// Replace target it. Both originals must survive unchanged.
+	if res, b := c.raw("PUT", selected, strings.NewReader("draft"), map[string]string{"If-Match": now}); res.StatusCode != 409 || !strings.Contains(string(b), "moved_meanwhile") {
+		t.Fatalf("wrong file save: %d %s", res.StatusCode, b)
+	}
+	for path, want := range map[string]string{"/Plan.txt": "other", "/Moved.txt": "later"} {
+		if got := must(t, c.do("GET", "/api/v1/files/content?path="+q(path), nil), 200); string(got.raw) != want {
+			t.Fatalf("after rejected save at %s: %q", path, got.raw)
+		}
 	}
 }
 

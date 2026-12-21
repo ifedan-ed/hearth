@@ -75,13 +75,19 @@ Shares that people on other servers send you come in the same way.
 
 ## Using what others share with you
 
-Shared in the navigation has three tabs: With you, By you and Links.
+In Files > Shared > With you, select the file or folder name to open
+it. Can view lets you read the file without changing the original.
 
-Something new shared with you waits under With you. It already opens
-from there, and search, Recent and the Copilot find it. To have it among
-your own files (and on your synced devices), click Add to My files. If
-you already have something with the same name, it arrives as, for
-example, "Team (2)".
+By default, new shares also appear among your own files. To choose
+which shares to add, turn off Add shares to My files automatically
+in Settings > Files. Existing items stay where they are. Turning it
+back on adds any waiting shares.
+
+You can still open a share under With you before adding it. Search,
+Recent and the Copilot can find it too. Select Add to My files to
+include it in your files and on your synced devices. If a name is
+already taken, Hearth adds a number, for example "Team (2)". Select
+Open in the confirmation to go to the item.
 
 To stop seeing something shared with you, choose Leave share from its
 menu in your files. The owner's copy is not touched.

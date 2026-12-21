@@ -103,7 +103,7 @@ func (s *Service) Pages(ctx context.Context, u pim.User) ([]Page, error) {
 
 // check validates a page's input as its owner: the rules, the address,
 // and calendars they may write (bookings) and read (busy time).
-func (s *Service) check(ctx context.Context, u pim.User, in *PageInput) error {
+func (s *Service) check(ctx context.Context, u pim.User, id int64, in *PageInput) error {
 	in.Title = strings.TrimSpace(in.Title)
 	if in.Title == "" {
 		return fault.Invalid("title", "Give the page a name")
@@ -117,6 +117,15 @@ func (s *Service) check(ctx context.Context, u pim.User, in *PageInput) error {
 	}
 	if err := in.Rules.Check(); err != nil {
 		return err
+	}
+	if err := s.pinConference(ctx, u.ID, id, in); err != nil {
+		return err
+	}
+	if in.Active && in.Rules.PlugNmeet && !s.PlugNmeetOn() {
+		return fault.Invalid("rules_plugNmeet", "plugNmeet is unavailable. Choose another appointment type.")
+	}
+	if in.Active && in.Rules.TalkMeeting && !s.TalkMeetingsOn() {
+		return fault.Invalid("rules_talkMeeting", "Talk calls are unavailable. Choose another appointment type.")
 	}
 	if err := s.writableCalendar(ctx, u, in.CalendarID); err != nil {
 		return err
@@ -148,7 +157,7 @@ func slugTaken(err error) error {
 
 // CreatePage makes a booking page.
 func (s *Service) CreatePage(ctx context.Context, u pim.User, in PageInput) (Page, error) {
-	if err := s.check(ctx, u, &in); err != nil {
+	if err := s.check(ctx, u, 0, &in); err != nil {
 		return Page{}, err
 	}
 	raw, err := json.Marshal(in.Rules)
@@ -166,7 +175,7 @@ func (s *Service) CreatePage(ctx context.Context, u pim.User, in PageInput) (Pag
 // UpdatePage changes a booking page. Bookings already made keep their
 // times; new rules apply to new bookings.
 func (s *Service) UpdatePage(ctx context.Context, u pim.User, id int64, in PageInput) (Page, error) {
-	if err := s.check(ctx, u, &in); err != nil {
+	if err := s.check(ctx, u, id, &in); err != nil {
 		return Page{}, err
 	}
 	raw, err := json.Marshal(in.Rules)

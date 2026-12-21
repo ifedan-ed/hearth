@@ -82,7 +82,7 @@ export function ImmichPicker({ title = 'From Immich', action = 'Add', multiple =
   }
   const remove = async () => {
     const n = chosen.length
-    if (!(await ask(`Move ${n === 1 ? 'this photo' : `${n} photos`} to Immich's trash? You can restore ${n === 1 ? 'it' : 'them'} there for 30 days.`, 'Delete'))) return
+    if (!(await ask(`Move ${n === 1 ? 'this photo' : `${n} photos`} to Immich's trash? Your Immich settings determine whether you can restore deleted photos.`, 'Delete'))) return
     setEditing(true)
     setError(null)
     try {

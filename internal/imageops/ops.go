@@ -174,6 +174,9 @@ type Output struct {
 type Recipe struct {
 	Ops    []Op   `json:"ops" maxItems:"100"`
 	Output Output `json:"output"`
+	// StillOnly is set by the editor service. Other callers, such as
+	// thumbnail and document tools, may intentionally read one frame.
+	StillOnly bool `json:"-"`
 }
 
 var (

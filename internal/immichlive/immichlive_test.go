@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"hearth/internal/fault"
@@ -26,6 +27,7 @@ func TestPolicy(t *testing.T) {
 	for _, ok := range []string{"GET /api/server/version", "GET /api/timeline/bucket", "GET /api/assets/" + id + "/thumbnail",
 		"GET /api/assets/" + id + "/original", "GET /api/albums/" + id, "POST /api/search/smart", "POST /api/search/metadata", "POST /api/assets",
 		"PUT /api/assets/" + id + ` {"isFavorite":true}`, "PUT /api/assets/" + id + ` {"isFavorite": false}`,
+		"PATCH /api/assets/" + id + ` {"isFavorite":true}`, "PATCH /api/assets/" + id + ` {"isFavorite":false}`,
 		`DELETE /api/assets {"ids":["` + id + `"],"force":false}`} {
 		m, rest, _ := strings.Cut(ok, " ")
 		p, body, _ := strings.Cut(rest, " ")
@@ -38,6 +40,9 @@ func TestPolicy(t *testing.T) {
 		`DELETE /api/assets {"ids":["` + id + `"],"force":false,"x":1}`, "DELETE /api/assets/" + id,
 		"PUT /api/assets/" + id, "PUT /api/assets/" + id + ` {"isFavorite":true,"isArchived":true}`, "PUT /api/assets/" + id + ` {"visibility":"locked"}`,
 		"PUT /api/assets/" + id + ` {"isFavorite":"yes"}`, `PUT /api/assets {"ids":["` + id + `"],"isFavorite":true}`,
+		"PATCH /api/assets/" + id, "PATCH /api/assets/" + id + ` {"isFavorite":true,"description":"other"}`,
+		"PATCH /api/assets/" + id + ` {"visibility":"timeline"}`, "PATCH /api/assets/" + id + ` {"isFavorite":1}`,
+		`PATCH /api/assets {"ids":["` + id + `"],"isFavorite":true}`,
 		"POST /api/stacks", "DELETE /api/albums/" + id, "PUT /api/assets/" + id + "/x {\"isFavorite\":true}",
 		"GET /api/assets/../users", "GET /api/assets/" + id + "/thumbnail/x", "GET /api/admin/users", "POST /api/api-keys", "GET /api/albums/not-an-id"} {
 		m, rest, _ := strings.Cut(no, " ")
@@ -54,6 +59,9 @@ func TestPolicy(t *testing.T) {
 	if err := c0.send(context.Background(), http.MethodDelete, "/api/assets", map[string]any{"ids": []string{id}, "force": true}, nil); !errors.Is(err, ErrRefused) {
 		t.Fatalf("a permanent delete: %v", err)
 	}
+	if err := c0.send(context.Background(), http.MethodPatch, "/api/assets/"+id, map[string]any{"isFavorite": true, "rating": 5}, nil); !errors.Is(err, ErrRefused) {
+		t.Fatal("a change beyond a favourite was allowed")
+	}
 	// Refused in this process, before the network.
 	c := NewClient("http://127.0.0.1:1", "k", true, roundTrip(func(*http.Request) (*http.Response, error) {
 		t.Fatal("a refused operation reached the network")
@@ -67,6 +75,169 @@ func TestPolicy(t *testing.T) {
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A fresh upload can appear in the timeline before the worker makes
+// either preview. Only an unversioned thumbnail that returned 404 waits.
+func TestPendingThumbnail(t *testing.T) {
+	const id = "0000000a-0000-4000-8000-00000000000a"
+	for _, tc := range []struct {
+		name, size, version string
+		replies             []int
+		status              int
+	}{
+		{"ready", "thumbnail", "", []int{200}, 200},
+		{"pending", "thumbnail", "", []int{404, 404, 200}, 200},
+		{"missing", "thumbnail", "", []int{404, 404, 404, 404}, 404},
+		{"known-version", "thumbnail", "hash", []int{404}, 404},
+		{"preview", "preview", "", []int{404}, 404},
+		{"invalid", "thumbnail", "", []int{400}, 404},
+		{"permission", "thumbnail", "", []int{403}, 403},
+		{"revoked", "thumbnail", "", []int{404, 401}, 401},
+		{"slow-retry", "thumbnail", "", []int{404, 200}, 502},
+		{"reconnected", "thumbnail", "", []int{404}, 404},
+		{"cancelled", "thumbnail", "", []int{404}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const user = 7
+				s := New(Deps{})
+				calls := 0
+				connect := func(client *Client, owner string) {
+					_, entry := s.cached(user, true)
+					_, err := s.remember(entry, &Conn{Client: client, User: user, ImmichUser: owner, Permissions: Required, at: time.Now()})
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				c := NewClient("http://127.0.0.1:1", standin.ReadOnlyKey, true, roundTrip(func(r *http.Request) (*http.Response, error) {
+					if calls >= len(tc.replies) || r.Method != "GET" || r.URL.Path != "/api/assets/"+id+"/thumbnail" || r.URL.RawQuery != "size="+tc.size {
+						t.Fatal("unexpected provider request")
+					}
+					code := tc.replies[calls]
+					calls++
+					if tc.name == "slow-retry" && calls == 2 {
+						select {
+						case <-r.Context().Done():
+							return nil, r.Context().Err()
+						case <-time.After(15 * time.Second):
+							t.Fatal("late thumbnail had no retry deadline")
+						}
+					}
+					if tc.name == "reconnected" {
+						s.forget(user)
+						connect(nil, "other")
+					}
+					return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader("picture"))}, nil
+				}))
+				connect(c, "member")
+				ctx := t.Context()
+				if tc.name == "cancelled" {
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(ctx, 100*time.Millisecond)
+					defer cancel()
+				}
+				start := time.Now()
+				pic, err := s.PictureOf(ctx, user, id, tc.size, tc.version)
+				if calls != len(tc.replies) {
+					t.Fatalf("got %d provider requests, want %d", calls, len(tc.replies))
+				}
+				if tc.status == 0 {
+					if !errors.Is(err, context.DeadlineExceeded) {
+						t.Fatalf("cancelled request returned %v", err)
+					}
+				} else if tc.status == 200 {
+					if err != nil || string(pic.Data) != "picture" {
+						t.Fatalf("thumbnail did not load, error %v", err)
+					}
+				} else if f, ok := fault.As(err); !ok || f.Status != tc.status {
+					t.Fatalf("got %v, want HTTP %d", err, tc.status)
+				}
+				if elapsed := time.Since(start); elapsed > 8*time.Second || (tc.name == "ready" && elapsed != 0) {
+					t.Fatalf("unexpected wait of %s", elapsed)
+				}
+			})
+		})
+	}
+}
+
+// A query starts with upload permission. While it reads the database,
+// the same user disconnects or changes to a read-only key.
+func TestDelayedConnectionAfterForget(t *testing.T) {
+	for _, replace := range []bool{false, true} {
+		s := New(Deps{})
+		const user = 7
+		old := &Conn{User: user, Permissions: Sending, at: time.Now()}
+		_, pending := s.cached(user, true)
+		_, other := s.cached(user+1, true)
+		s.forget(user)
+		var current *Conn
+		if replace {
+			_, fresh := s.cached(user, true)
+			current = &Conn{User: user, Permissions: Required, at: time.Now()}
+			if _, err := s.remember(fresh, current); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if c, err := s.remember(pending, old); !errors.Is(err, ErrNotConnected) || c != nil {
+			t.Fatal("a delayed upload key survived disconnect")
+		}
+		if c, _ := s.cached(user, false); c != current {
+			t.Fatal("the old key displaced the current connection")
+		}
+		if _, err := s.remember(other, &Conn{User: user + 1, at: time.Now()}); err != nil {
+			t.Fatal("another user lost their connection")
+		}
+	}
+}
+
+func TestConnectionAtCapacity(t *testing.T) {
+	s := New(Deps{})
+	_, pending := s.cached(1, true)
+	for id := int64(2); id <= maxConnections+1; id++ {
+		_, entry := s.cached(id, true)
+		if _, err := s.remember(entry, &Conn{User: id, at: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.remember(pending, &Conn{User: 1, at: time.Now()}); err != nil {
+		t.Fatal("cache eviction interrupted a pending read")
+	}
+	if size := len(s.conns); size > maxConnections {
+		t.Fatalf("connection cache grew to %d", size)
+	}
+}
+
+// A success response has to identify the resulting asset and the outcome.
+// In particular, do not report an unknown status as a new upload.
+func TestSendRequiresReceipt(t *testing.T) {
+	for _, response := range []string{
+		`{"status":"created"}`,
+		`{"id":"invalid","status":"duplicate"}`,
+		`{"id":"0000000a-0000-4000-8000-00000000000a","status":"unknown"}`,
+	} {
+		c := NewClient("http://127.0.0.1:1", "k", true, roundTrip(func(r *http.Request) (*http.Response, error) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(response))}, nil
+		}))
+		id, dup, err := c.Send(t.Context(), strings.NewReader("picture"), "p.jpg", "image/jpeg", time.Now(), time.Now())
+		if !errors.Is(err, ErrUnreachable) || id != "" || dup {
+			t.Fatal("an incomplete upload receipt was accepted")
+		}
+	}
+}
+
+func TestUnsupportedFavouriteVersion(t *testing.T) {
+	im := standin.New(standin.Options{Count: 1, Major: 5})
+	srv := httptest.NewServer(im)
+	defer srv.Close()
+	c := NewClient(srv.URL, standin.Key, true, nil)
+	if f, ok := fault.As(c.SetFavourite(t.Context(), im.IDs()[0], true)); !ok || f.Code != "immich_version" {
+		t.Fatal("unrecognised server version allowed")
+	}
+	if !slices.Equal(im.Requests(), []string{"GET /api/server/version"}) {
+		t.Fatal("sent a write before establishing the Immich API version")
+	}
+}
 
 func TestNormalizeURL(t *testing.T) {
 	for in, want := range map[string]string{

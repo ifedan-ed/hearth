@@ -17,9 +17,11 @@
 // folded to a bar (the signature, the certificate, Sign) and opened by a
 // tap on it, so Sign is always in reach and nothing has to be scrolled
 // past to reach the page.
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { ApiError } from '../../api/client'
 import { useData } from '../../lib/data'
 import { Link, navigate } from '../../lib/router'
+import { holdPage } from '../../lib/stale'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { Button, ErrorText, Field, Loading, Page, toast, useAction } from '../../ui/ui'
@@ -40,7 +42,7 @@ export default function SignYourself({ file }: { file: number }) {
       </Page>
     )
   }
-  return <Signer file={file} />
+  return <Signer key={file} file={file} />
 }
 
 // The size a signature is placed at, in points (about 6 by 2 cm).
@@ -61,22 +63,78 @@ function Signer({ file }: { file: number }) {
   const [cert, setCert] = useState<'none' | 'hearth' | 'own' | ''>('')
   const [reason, setReason] = useState('')
   const [copy, setCopy] = useState(false)
+  // A lost reply can hide a successful save. The next free name would
+  // make another copy, and a file with the expected name could be anyone's.
+  const [copyStep, setCopyStep] = useState<'ready' | 'check' | 'confirm'>('ready')
+  const repeat = useRef<HTMLDivElement>(null)
   // Name and date on a certificate signature's box (NameDate.tsx).
   const [nameDate, setNameDate] = useNameDate()
   const [adding, setAdding] = useState(false)
   // The phone's step sheet: folded to its bar, or open.
   const [open, setOpen] = useState(false)
+  const steps = useRef<HTMLElement>(null)
   useUsable(ref.data !== null || ref.error !== null)
 
   const sigs = (marks.data ?? []).filter((m) => m.role === 'signature')
   const chosen = markId || sigs.find((m) => m.default)?.id || 0
   const c = certs.data
   const certChoice = cert || (c?.own ? 'own' : c?.hearth ? 'hearth' : 'none')
-  const sign = useAction(async () => {
-    const out = await sapi.sign({ fileId: file, box: box!, field: field || undefined, markId: chosen, certificate: certChoice, reason: reason || undefined, hideDetails: certChoice !== 'none' && !nameDate ? true : undefined, copy: copy || !ref.data!.canUpdate })
-    toast(out.level === 'picture' ? 'Signed' : `Signed (${out.level})`)
-    navigate(out.level === 'picture' ? routeOf(parent(out.path)) : `/pdf/signing/verify?file=${out.fileId}`)
+  // Both Sign buttons share one submission. Keep the router in this tab
+  // through success so a newly deployed build cannot turn the history
+  // replacement into a page load that leaves the signer on the Back stack.
+  const signing = useRef(false)
+  useEffect(() => {
+    const release = holdPage(() => signing.current)
+    return () => { signing.current = false; release() }
+  }, [])
+  const sign = useAction(async (confirmed?: boolean) => {
+    if (signing.current || !box || !chosen || !ref.data) return
+    const from = location.href
+    const saveCopy = copy || !ref.data.canUpdate
+    if (copyStep !== 'ready' && !confirmed) {
+      setOpen(true)
+      setCopyStep('confirm')
+      return
+    }
+    signing.current = true
+    let out: Awaited<ReturnType<typeof sapi.sign>>
+    try {
+      out = await sapi.sign({
+        fileId: file, box, field: field || undefined, markId: chosen, certificate: certChoice,
+        reason: reason || undefined, hideDetails: certChoice !== 'none' && !nameDate ? true : undefined,
+        copy: saveCopy,
+      })
+      // The shared API client returns {} for an incomplete JSON body.
+      if (!out || !Number.isSafeInteger(out.fileId) || out.fileId < 1 || !out.level || !out.path || (saveCopy && out.fileId === file)) {
+        throw new ApiError(0, 'unconfirmed', 'Hearth could not confirm the save.')
+      }
+    } catch (err) {
+      if (!signing.current) return
+      signing.current = false
+      setOpen(true)
+      if (saveCopy && (!(err instanceof ApiError) || !err.status || err.status === 408 || err.status >= 500)) {
+        setCopyStep('check')
+        return
+      }
+      if (copyStep === 'confirm') setCopyStep('check')
+      if (saveCopy && err instanceof ApiError && err.code === 'no_permission') {
+        throw new ApiError(err.status, err.code, 'You need permission to create a signed copy in this folder. Ask the owner for access, then try again.')
+      }
+      throw err
+    }
+    // A copy has its own ID and may have been renamed. Back must skip
+    // this finished form. A late reply cannot take someone back to it.
+    if (!signing.current || location.href !== from) return
+    navigate(`/pdf/${out.fileId}${box.page > 1 ? `?page=${box.page}` : ''}`, true)
+    if (out.level === 'picture') toast('Signed')
+    else toast(`Signed (${out.level})`, { label: 'Verify', run: () => navigate(`/pdf/signing/verify?file=${out.fileId}`) })
   })
+  // On a phone the failed save can be below the fold of the step sheet.
+  // Keep the placement and choices for a retry.
+  useEffect(() => {
+    if (repeat.current) repeat.current.scrollIntoView({ block: 'nearest' })
+    else if (sign.error || copyStep === 'check') steps.current?.querySelector('[role="alert"]')?.scrollIntoView({ block: 'nearest' })
+  }, [sign.error, copyStep, open])
 
   if (ref.error) return <Page title="Sign a PDF"><ErrorText error={ref.error} /></Page>
   if (!ref.data) return <Loading />
@@ -118,12 +176,14 @@ function Signer({ file }: { file: number }) {
       box: { page: s.page, x: s.box[0], y: s.box[1], w: s.box[2] - s.box[0], h: s.box[3] - s.box[1] } })),
     ...(box ? [{ key: 'me', box, className: 'mine', children: mine, onMove: field ? undefined : setBox, keep: true }] : []),
   ]
-  const signButton = <Button kind="primary" busy={sign.busy} disabled={!box || !chosen} onClick={() => void sign.run()}>Sign</Button>
+  const confirming = copyStep === 'confirm'
+  const repeatLabel = copy || !ref.data.canUpdate ? 'Save another copy' : 'Sign original'
+  const signButton = <Button type="button" kind="primary" busy={sign.busy} disabled={!box || !chosen || (confirming && open)} onClick={() => void sign.run()}>Sign</Button>
 
   return (
     <Page title={ref.data.name} back={<button type="button" className="back" aria-label="Back" title="Back" onClick={back}><Icon name="back" /></button>}>
       <div className={`sign-work sign-self${open ? ' sheet-open' : ''}`}>
-        <aside id="sign-steps" className="sign-panel stack" aria-label="Signing">
+        <aside ref={steps} id="sign-steps" className="sign-panel stack" aria-label="Signing">
           <div className="sign-sheet-head">
             <h2>Sign</h2>
             <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={() => setOpen(false)}><Icon name="x" /></button>
@@ -157,11 +217,24 @@ function Signer({ file }: { file: number }) {
             {certChoice !== 'none' && <NameDateSwitch on={nameDate} onChange={setNameDate} />}
           </div>
           <label className="sign-radio">
-            <input type="checkbox" checked={copy || !ref.data.canUpdate} disabled={!ref.data.canUpdate} onChange={(e) => setCopy(e.target.checked)} />
+            <input type="checkbox" checked={copy || !ref.data.canUpdate} disabled={!ref.data.canUpdate || sign.busy || confirming} onChange={(e) => setCopy(e.target.checked)} />
             <span>Save as a copy{ref.data.canUpdate ? '' : ' (you may not change this file)'}</span>
           </label>
           <ErrorText error={sign.error || marks.error || certs.error} />
+          {copyStep !== 'ready' && (
+            <div className="error-text row wrap" role="alert">
+              A signed copy may already exist.
+              <a className="btn" href={folder} target="_blank" rel="noopener noreferrer">Open folder</a>
+            </div>
+          )}
           <div className="sign-act-wide">{signButton}</div>
+          {/* Inline so a phone's Back still skips this form after a save. */}
+          {confirming && (
+            <div className="actions" role="group" aria-label={repeatLabel} ref={repeat}>
+              <Button autoFocus disabled={sign.busy} onClick={() => setCopyStep('check')}>Cancel</Button>
+              <Button kind="primary" busy={sign.busy} onClick={() => void sign.run(true)}>{repeatLabel}</Button>
+            </div>
+          )}
         </aside>
         {/* The phone's bar: what will be signed with, opening the steps, and Sign. */}
         <div className="sign-self-bar">

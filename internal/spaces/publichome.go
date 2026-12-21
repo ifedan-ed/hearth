@@ -274,7 +274,7 @@ func (s *Service) PublicDownload(ctx context.Context, p *Publication, libID int6
 	if err != nil {
 		return nil, files.Node{}, err
 	}
-	r, n, err := s.download(ctx, q, o, at)
+	r, n, err := s.download(ctx, q, o, at, 0, "")
 	if err != nil {
 		return nil, files.Node{}, notFoundFile(err)
 	}

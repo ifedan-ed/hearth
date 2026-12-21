@@ -1,23 +1,8 @@
 // Settings: profile, password, app passwords, sessions, and the password
 // prompt that comes back for security changes.
-import { execFileSync } from 'node:child_process'
 import { expect, request, test } from '@playwright/test'
 import { api, gotoSettings, makeUser, password, shot, signIn, signedIn, signOut, unique } from './helpers'
-
-const imap = process.env.MAIL_TEST_DOVECOT_IMAP ?? ''
-const mailOn = !!process.env.E2E_SMTP && !!imap
-
-// newest is the newest mail in a test mailbox (any address signs in to
-// the throwaway Dovecot with "pass") whose subject matches, or "".
-function newest(addr: string, subject: RegExp): string {
-  const list = execFileSync('curl', ['-s', `imap://${imap}/INBOX`, '-u', `${addr}:pass`, '-X', 'SEARCH ALL'], { encoding: 'utf8' })
-  for (const id of (list.match(/\d+/g) ?? []).reverse()) {
-    const msg = execFileSync('curl', ['-s', `imap://${imap}/INBOX;MAILINDEX=${id}`, '-u', `${addr}:pass`], { encoding: 'utf8' })
-    const subj = msg.match(/^Subject: (.*)$/m)?.[1] ?? ''
-    if (subject.test(subj)) return msg
-  }
-  return ''
-}
+import { mailOn, newest } from './mailbox'
 
 test('profile and password', async ({ page, baseURL }, info) => {
   const name = unique(info, 'pr')
@@ -67,8 +52,8 @@ test('a new address is confirmed with the code mailed to it', async ({ page, bas
   const a = await api(baseURL!, name, password)
   expect((await a.call('GET', '/auth/me')).user.email).toBe('')
   let mail = ''
-  await expect.poll(() => (mail = newest(addr, /is your Hearth code/)), { timeout: 20_000 }).not.toBe('')
-  const code = mail.match(/Your code is (\d{6})/)?.[1] ?? ''
+  await expect.poll(() => (mail = newest(addr, /^Your Hearth code: \d{6}/)), { timeout: 20_000 }).not.toBe('')
+  const code = mail.match(/^Subject: Your Hearth code: (\d{6})/m)?.[1] ?? ''
   expect(code).not.toBe('')
   await codeField.fill(code)
   await page.getByRole('button', { name: 'Confirm' }).click()

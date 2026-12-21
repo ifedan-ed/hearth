@@ -271,7 +271,9 @@ mod tests {
 
     #[test]
     fn bounds_refuse() {
-        let too_long = convert(sample(30 * 60).as_bytes(), &SPEC).unwrap_err();
+        let Err(too_long) = convert(sample(30 * 60).as_bytes(), &SPEC) else {
+            panic!("a minute of animation passed the six-second limit");
+        };
         assert!(format!("{too_long:#}").contains("at most 6 s"), "{too_long:#}");
         assert!(convert(b"{}", &SPEC).is_err());
         assert!(convert(b"not json", &SPEC).is_err());

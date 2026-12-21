@@ -1,7 +1,6 @@
 // Fill & Sign: the bar that says what a PDF asks for ("This document has
 // 3 fields to fill and 1 place to sign") and the guide that leads through
-// it. Loaded only when the document has fields or signature fields of its
-// own to fill, so an ordinary PDF never fetches this code.
+// it. A flat PDF loads this only on request, for marks on the page.
 //
 // As Acrobat's (Maintainer, 2026-12-08): the steps are the document's own
 // fields and empty signature fields, nothing guessed from its printed
@@ -26,7 +25,7 @@
 // A signature field signed already (with a certificate, or by hand: a
 // picture in it, the field then read-only) is no step, and a press on it
 // says "This box is already signed" (the server refuses it the same way).
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { currentBoot } from '../../lib/boot'
 import { Icon } from '../../ui/icons'
 import { RowMenu } from '../../ui/rowmenu'
@@ -49,7 +48,12 @@ type Props = {
   restricted: Restricted
   // dirty: pdf.js holds form values not saved yet.
   dirty: boolean
-  save: () => Promise<unknown>
+  active: boolean
+  manual: boolean
+  start: () => void
+  leave: (saved: boolean) => void
+  finisher: { current: (() => Promise<boolean>) | null }
+  save: () => Promise<boolean>
   edit: (ops: PDFOp[]) => Promise<boolean>
   setShapes: (s: Shape[]) => void
   onDone: () => void
@@ -58,12 +62,11 @@ type Props = {
 // Placed is what a place will get on Done: the change and its preview.
 type Placed = { op: PDFOp; preview: { text?: string; image?: string } }
 
-export default function FillSign({ needs, surface, canEdit, restricted, dirty, save, edit, setShapes, onDone }: Props) {
+export default function FillSign({ needs, surface, canEdit, restricted, dirty, save, edit, setShapes, onDone, active, manual, start, leave, finisher }: Props) {
   // Filling and signing the form's own fields, and drawing onto its
   // pages, are permissions of their own.
   const noFill = reasonFor(restricted, 'fill') || reasonFor(restricted, 'sign')
   const noPlace = reasonFor(restricted, 'place')
-  const [active, setActive] = useState(false)
   const [closed, setClosed] = useState(false)
   const [skipped, setSkipped] = useState<Set<string>>(new Set())
   const [boxes, setBoxes] = useState<Record<string, Box>>({})
@@ -81,11 +84,23 @@ export default function FillSign({ needs, surface, canEdit, restricted, dirty, s
   // document's own steps.
   const [added, setAdded] = useState<Step[]>([])
   const [adding, setAdding] = useState<{ x: number; y: number } | null>(null)
-  const all = useMemo(() => [...order(needs), ...added].filter((s) => !skipped.has(s.key)), [needs, added, skipped])
+  const all = useMemo(() => manual ? [] : [...order(needs), ...added].filter((s) => !skipped.has(s.key)), [needs, added, skipped, manual])
   const cur = all[Math.min(at, all.length - 1)]
   const boxOf = (s: Step): Box => boxes[s.key] ?? (s.box as Box)
   const text = summary(needs.counts)
   const bottom = useKeyboardGap()
+
+  // The notice loads independently of the first page. If a form field
+  // is already in use, keep it under the pointer as the notice arrives
+  // so a second press in the same place can clear a tick.
+  const notice = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const bar = notice.current
+    const pages = surface.viewer.container
+    if (bar && (dirty || pages.querySelector('.annotationLayer :is(:focus, :active)'))) {
+      pages.scrollTop += bar.offsetHeight + parseFloat(getComputedStyle(bar).marginBottom)
+    }
+  }, [])
 
   // The places over the pages: each place (the current one movable), and
   // what was put in each.
@@ -144,44 +159,64 @@ export default function FillSign({ needs, surface, canEdit, restricted, dirty, s
     if (!active || !cur) return
     const view = surface.viewer.getPageView(cur.page - 1)
     const scroller = surface.viewer.container as HTMLElement
+    // Do not steal the caret from a second field or a mark while
+    // waiting for PDF.js to draw the first widget.
+    let waiting = true
+    const cancel = () => { waiting = false }
     const show = () => {
+      if (!waiting) return
       const div = view?.div as HTMLElement | undefined
       if (!div) return
       const k = scaleOf(surface.viewer, cur.page)
       const b = boxOf(cur)
       scroller.scrollTo({ top: div.offsetTop + b[1] * k - scroller.clientHeight / 3, behavior: 'smooth' })
-      if (cur.kind === 'field') focusWidget(div, b, k)
+      if (cur.kind === 'field' && focusWidget(div, b, k)) cancel()
     }
     if (!view?.div?.isConnected) surface.viewer.currentPageNumber = cur.page
     // pdf.js draws the page (and its form layer) as it comes into view.
     const t = setTimeout(show, 120)
     const t2 = setTimeout(() => cur.kind === 'field' && show(), 700)
-    return () => { clearTimeout(t); clearTimeout(t2) }
+    document.addEventListener('pointerdown', cancel, true)
+    document.addEventListener('keydown', cancel, true)
+    return () => {
+      clearTimeout(t)
+      clearTimeout(t2)
+      document.removeEventListener('pointerdown', cancel, true)
+      document.removeEventListener('keydown', cancel, true)
+    }
   }, [active, cur?.key])
 
-  const finish = async () => {
+  const inFlight = useRef(false)
+  // Only a completed save may hand the PDF to the signer. If the
+  // second step fails, the marks stay here for another attempt.
+  const finish = async (): Promise<boolean> => {
+    if (inFlight.current) return false
+    inFlight.current = true
     setBusy(true)
     setError(null)
     try {
-      if (dirty) await save()
+      if (dirty && !(await save())) return false
       const ops = Object.entries(placed).map(([key, p]) => {
         const s = all.find((x) => x.key === key)
         return s ? fitOp(p.op, boxOf(s)) : p.op
       })
       for (const m of marks) ops.push({ op: 'add_image', page: m.page, rect: [...m.box], png: base64Of(pictureOf(m.kind)) })
-      if (ops.length && !(await edit(ops))) return
-      setActive(false)
-      setPlaced({})
-      setAdded([])
-      setMarks([])
-      setPicked(null)
-      onDone()
+      if (ops.length && !(await edit(ops))) return false
+      leave(true)
+      if (dirty || ops.length) onDone()
+      return true
     } catch (e) {
       setError(e)
+      return false
     } finally {
+      inFlight.current = false
       setBusy(false)
     }
   }
+  useLayoutEffect(() => {
+    finisher.current = active ? finish : null
+    return () => { finisher.current = null }
+  })
 
   // add puts a place on the page in view, in its middle, and goes to it:
   // the dialog asks what goes in it.
@@ -203,13 +238,13 @@ export default function FillSign({ needs, surface, canEdit, restricted, dirty, s
     setChoosing(s)
   }
 
-  if (closed || !text) return null
+  if (!active && (closed || !text)) return null
   if (!active) {
     return (
-      <div className="pdf-needs" role="status">
+      <div ref={notice} className="pdf-needs" role="status">
         <Icon name="signature" size={20} />
         <span>{noFill || text}</span>
-        {canEdit && !noFill && <Button kind="primary" onClick={() => { setActive(true); setAt(0) }}>Fill & Sign</Button>}
+        {canEdit && !noFill && <Button kind="primary" onClick={() => { setAt(0); start() }}>Fill & Sign</Button>}
         <IconButton icon="x" label="Close" onClick={() => setClosed(true)} />
       </div>
     )
@@ -218,9 +253,9 @@ export default function FillSign({ needs, surface, canEdit, restricted, dirty, s
   return (
     <>
       <div className="pdf-guide" role="toolbar" aria-label="Fill & Sign" style={{ bottom }}>
-        <Button icon="chevronUp" disabled={at === 0} onClick={() => setAt(at - 1)} aria-label="Previous">Previous</Button>
+        {!manual && <Button icon="chevronUp" disabled={at === 0} onClick={() => setAt(at - 1)} aria-label="Previous">Previous</Button>}
         <span className="pdf-guide-what">
-          {cur ? <>{at + 1} of {n} · {cur.kind === 'field' ? fieldWords(cur) : placeWords[cur.place]}{cur.required && <span className="pdf-req" title="Required"> *</span>}</> : 'Nothing left'}
+          {cur ? <>{at + 1} of {n} · {cur.kind === 'field' ? fieldWords(cur) : placeWords[cur.place]}{cur.required && <span className="pdf-req" title="Required"> *</span>}</> : manual ? (picked ? 'Drag the mark into place' : 'Choose a mark') : 'Nothing left'}
         </span>
         {cur?.kind === 'place' && (
           <>
@@ -233,17 +268,17 @@ export default function FillSign({ needs, surface, canEdit, restricted, dirty, s
             }} />
           </>
         )}
-        <Button icon="chevronDown" disabled={at >= n - 1} onClick={() => setAt(at + 1)} aria-label="Next">Next</Button>
+        {!manual && <Button icon="chevronDown" disabled={at >= n - 1} onClick={() => setAt(at + 1)} aria-label="Next">Next</Button>}
         <span className="pdf-guide-marks" role="group" aria-label="Marks">
           {markKinds.map((k) => <IconButton key={k.kind} icon={k.icon} label={k.label} onClick={() => addMark(k.kind)} {...off(noPlace)} />)}
           {picked && <IconButton icon="trash" label="Remove mark" onClick={() => removeMark(picked)} />}
         </span>
-        <Button icon="plus" aria-label="Add" aria-haspopup="menu" aria-expanded={!!adding} onClick={(e) => {
+        {!manual && <Button icon="plus" aria-label="Add" aria-haspopup="menu" aria-expanded={!!adding} onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect()
           setAdding({ x: r.left, y: r.bottom + 4 })
-        }} {...off(noPlace)}>Add</Button>
+        }} {...off(noPlace)}>Add</Button>}
         <Button kind="primary" busy={busy} onClick={() => void finish()}>Done</Button>
-        <IconButton icon="x" label="Leave Fill & Sign" className="icon-btn pdf-guide-leave" onClick={() => setActive(false)} />
+        <IconButton icon="x" label="Leave Fill & Sign" className="icon-btn pdf-guide-leave" disabled={busy} onClick={() => leave(false)} />
       </div>
       <ErrorText error={error} />
       {adding && <RowMenu at={adding} close={() => setAdding(null)} actions={[
@@ -380,7 +415,9 @@ function focusWidget(page: HTMLElement, b: Box, k: number) {
     el.focus({ preventScroll: true })
     el.classList.add('pdf-current')
     setTimeout(() => el.classList.remove('pdf-current'), 1500)
+    return document.activeElement === el
   }
+  return false
 }
 
 // useKeyboardGap is how far the on-screen keyboard reaches up from the

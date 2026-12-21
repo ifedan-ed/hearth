@@ -9,8 +9,9 @@
 // phone, a keyboard told through --kb (as the phone audit simulates one)
 // leaves the text being typed and Save above it. Desktop, phone and both
 // in WebKit (desktop-webkit, iphone).
+import { readFile } from 'node:fs/promises'
 import { expect, request, test, type Page, type TestInfo } from '@playwright/test'
-import { isPhone, makeUser, password, placeShare, section, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { isPhone, makeUser, password, placeShare, section, shot, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 // person makes an account and returns an API client signed in as it.
 async function person(baseURL: string, info: TestInfo, base: string) {
@@ -25,6 +26,13 @@ async function person(baseURL: string, info: TestInfo, base: string) {
     put: async (path: string, body: string | Buffer) => {
       const res = await ctx.put(`/api/v1/files/content?path=${q(path)}`, { data: body, headers: h })
       expect(res.status(), await res.text()).toBe(200)
+      return await res.json() as { id: number; etag: string }
+    },
+    replacePath: async (path: string) => {
+      const move = await ctx.post('/api/v1/files/move', { data: { from: path, to: '/moved.txt' }, headers: h })
+      expect(move.status(), await move.text()).toBe(200)
+      const put = await ctx.put(`/api/v1/files/content?path=${q(path)}`, { data: 'Private replacement', headers: h })
+      expect(put.status(), await put.text()).toBe(200)
     },
     mkdir: (path: string) => ctx.post('/api/v1/files/folder', { data: { path }, headers: h }),
     bytes: async (path: string) => (await ctx.get(`/api/v1/files/content?path=${q(path)}`)).body(),
@@ -52,6 +60,76 @@ async function person(baseURL: string, info: TestInfo, base: string) {
     dispose: () => ctx.dispose(),
   }
 }
+
+test('long text and Markdown names leave the controls usable and the draft undoable', async ({ page, baseURL }, info) => {
+  test.setTimeout(120_000)
+  const a = await person(baseURL!, info, 'writing')
+  // Include the fourth icon even on a runner without a speech service.
+  // This is the narrowest toolbar when editing Markdown.
+  await page.route('**/me/dictate', route => route.fulfill({
+    json: { enabled: true, language: 'en', languages: [{ code: 'en', name: 'English' }] },
+  }))
+  const name = 'Decisions from the community meeting about the summer programme and the hall extension'
+  const sample = 'The next meeting is on Tuesday'
+  for (const ext of ['txt', 'md']) await a.put('/' + name + '.' + ext, sample)
+  await signIn(page, a.name, password)
+  await signedIn(page)
+  await page.goto('/files/all')
+  const phone = isPhone(info)
+  const widths = phone ? [320, 375, 381, 390, 393, 430] : [801, 899, 900, 1024]
+  for (const ext of ['txt', 'md']) {
+    const file = name + '.' + ext
+    await page.getByRole('link', { name: file, exact: true }).click()
+    const v = page.getByRole('dialog', { name: file })
+    const edit = v.getByRole('button', { name: 'Edit', exact: true })
+    await expect(edit).toBeVisible()
+    const check = async () => {
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: phone ? 720 : 820 })
+        await expect.poll(() => v.locator('.writing-bar').evaluate((bar, touch) => {
+          const right = Math.min(innerWidth, bar.getBoundingClientRect().right)
+          return Array.from(bar.querySelectorAll('button')).filter(b => {
+            const r = b.getBoundingClientRect()
+            const gutter = touch ? 16 : 0
+            return r.width && (r.left < gutter - 0.5 || r.right > right - gutter + 0.5 || touch && (r.height < 44 || r.width < 44))
+          }).map(b => [b.ariaLabel || b.textContent, innerWidth, b.getBoundingClientRect().toJSON()])
+        }, phone)).toEqual([])
+        await expect(v.locator('.writing-name')).toBeVisible()
+      }
+    }
+    await check()
+    await edit.click()
+    const source = v.getByRole('textbox', { name: ext === 'txt' ? 'Text' : 'Markdown', exact: true })
+    await source.focus()
+    await source.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length))
+    await page.keyboard.insertText('!')
+    await expect(source).toHaveValue(sample + '!')
+    if (ext === 'md') await expect(v.getByRole('button', { name: 'Dictate (English)' })).toBeVisible()
+    await check()
+    await v.getByRole('button', { name: 'Details', exact: true }).click()
+    const warning = page.getByRole('dialog', { name: 'Discard changes' })
+    await expect(warning).toBeVisible()
+    await warning.getByRole('button', { name: 'Cancel' }).click()
+    await expect(warning).toBeHidden()
+    await expect(source).toHaveValue(sample + '!')
+    if (ext === 'txt') {
+      await v.getByRole('button', { name: 'Fixed width' }).click()
+    } else if (phone) {
+      await v.getByRole('tab', { name: 'Preview' }).click()
+      await expect(v.getByRole('article', { name: 'Preview' })).toContainText(sample + '!')
+      await v.getByRole('tab', { name: 'Write' }).click()
+    } else {
+      await v.getByRole('button', { name: 'Split view' }).click()
+    }
+    await source.focus()
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z')
+    await expect(source).toHaveValue(sample)
+    await expect(v.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await v.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(v).toHaveCount(0)
+  }
+  await a.dispose()
+})
 
 const BOM = Buffer.from([0xef, 0xbb, 0xbf])
 const crlf = (s: string) => Buffer.concat([BOM, Buffer.from(s.replace(/\n/g, '\r\n'))])
@@ -88,7 +166,16 @@ test('a text file is edited, saved as a version and opened again', async ({ page
 
   let v = await openFile(page, 'colleges.txt')
   await expect(v.locator('pre')).toContainText('Lakeside University')
-  await shot(page, info, 'txt-01-view')
+  await shotThemes(page, info, 'txt-01-view')
+  const fixed = v.getByRole('button', { name: 'Fixed width' })
+  const note = v.locator('pre')
+  const face = () => note.evaluate((e) => getComputedStyle(e).fontFamily)
+  const regular = await face()
+  await fixed.click()
+  await expect(fixed).toHaveAttribute('aria-pressed', 'true')
+  expect(await face()).not.toBe(regular)
+  await fixed.click()
+  expect(await face()).toBe(regular)
   // Wrapping off: the long line runs on, scrolled inside the sheet.
   const pre = v.locator('pre')
   expect(await pre.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(false)
@@ -116,15 +203,19 @@ test('a text file is edited, saved as a version and opened again', async ({ page
     const seen = await page.evaluate((k) => innerHeight - k, kb)
     await expect.poll(async () => (await box.boundingBox())!.y + (await box.boundingBox())!.height).toBeLessThanOrEqual(seen + 1)
     const save = (await v.getByRole('button', { name: 'Save' }).boundingBox())!
+    expect(save.height).toBeGreaterThanOrEqual(44)
     expect(save.y + save.height).toBeLessThanOrEqual(seen)
     await shot(page, info, 'txt-03-edit-keyboard')
     await page.evaluate(() => document.documentElement.style.removeProperty('--kb'))
   }
-  await shot(page, info, 'txt-04-edit')
+  await expect(v.getByRole('status')).toHaveText('Unsaved changes')
+  await shotThemes(page, info, 'txt-04-edit')
   const saved = page.waitForResponse((r) => r.url().includes('/api/v1/files/content') && r.request().method() === 'PUT')
   await v.getByRole('button', { name: 'Save' }).click()
   expect((await saved).status()).toBe(200)
   await expect(v.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await expect(v.getByRole('status')).toHaveText('Saved')
+  await fixed.click()
   // Written back as the file was: its byte-order mark, CRLF throughout.
   expect((await a.bytes('/Plans/colleges.txt')).equals(crlf(edited))).toBe(true)
   // The text before the save is a version.
@@ -136,6 +227,8 @@ test('a text file is edited, saved as a version and opened again', async ({ page
   v = await openFile(page, 'colleges.txt')
   await expect(v.locator('pre')).toContainText('campus tour in May')
   await expect(v.locator('pre')).toContainText('3. River Institute')
+  await expect(fixed).toHaveAttribute('aria-pressed', 'true')
+  await fixed.click()
   // Details closes the viewer; its Versions list the text kept.
   await v.getByRole('button', { name: 'Details' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -233,7 +326,84 @@ test('a change made meanwhile is never lost, and a lock is said', async ({ page,
   await a.dispose()
 })
 
-test('not UTF-8, too large and read-only shares are shown, not edited', async ({ page, baseURL }, info) => {
+test('opening a changed text file needs an explicit reload and downloads the new version by id', async ({ page, baseURL }, info) => {
+  const a = await person(baseURL!, info, 'txreload')
+  const file = await a.put('/plan.txt', 'First')
+  await signIn(page, a.name, password)
+  await signedIn(page)
+  await page.goto('/files/all')
+  const link = page.getByRole('link', { name: 'plan.txt', exact: true })
+  await expect(link).toBeVisible()
+  let latest = ''
+  await page.route(/\/api\/v1\/files\/content\?/, async (r) => {
+    latest = (await a.put('/plan.txt', 'A later version')).etag
+    await r.continue()
+  }, { times: 1 })
+  await link.click()
+  const viewer = page.getByRole('dialog', { name: 'plan.txt' })
+  await expect(viewer.getByRole('button', { name: 'Reload' })).toBeVisible()
+  await expect(viewer.locator('pre')).toHaveCount(0)
+  await expect(viewer.getByRole('button', { name: 'Download' })).toBeDisabled()
+  await viewer.getByRole('button', { name: 'Reload' }).click()
+  await expect(viewer.locator('pre')).toHaveText('A later version')
+  const [download] = await Promise.all([page.waitForEvent('download'), viewer.getByRole('button', { name: 'Download' }).click()])
+  const query = new URL(download.url()).searchParams
+  expect(query.get('expectedFileId')).toBe(String(file.id))
+  expect(query.get('expectedEtag')).toBe(latest)
+  expect(await readFile((await download.path())!, 'utf8')).toBe('A later version')
+  await a.dispose()
+})
+
+test('a different file at the selected path never opens in the text editor', async ({ page, baseURL }, info) => {
+  const a = await person(baseURL!, info, 'txswap')
+  await a.put('/plan.txt', 'Selected')
+  await signIn(page, a.name, password)
+  await signedIn(page)
+  await page.goto('/files/all')
+  const link = page.getByRole('link', { name: 'plan.txt', exact: true })
+  await expect(link).toBeVisible()
+  await page.route(/\/api\/v1\/files\/content\?/, async (r) => {
+    await a.replacePath('/plan.txt')
+    await r.continue()
+  }, { times: 1 })
+  await link.click()
+  const viewer = page.getByRole('dialog', { name: 'plan.txt' })
+  await expect(viewer.getByText('The file is no longer available here.')).toBeVisible()
+  await expect(viewer.locator('pre')).toHaveCount(0)
+  await expect(viewer.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0)
+  await expect(viewer.getByRole('button', { name: 'Download' })).toBeDisabled()
+  await a.dispose()
+})
+
+for (const choice of ['Replace', 'Discard mine']) {
+  test(`${choice} cannot switch to a different file during a text conflict`, async ({ page, baseURL }, info) => {
+    const a = await person(baseURL!, info, 'txmove')
+    await a.put('/plan.txt', 'Selected')
+    await signIn(page, a.name, password)
+    await signedIn(page)
+    await page.goto('/files/all')
+    const v = await openFile(page, 'plan.txt')
+    await v.getByRole('button', { name: 'Edit' }).click()
+    const draft = v.getByRole('textbox', { name: 'Text' })
+    await draft.fill('My draft')
+    await a.put('/plan.txt', 'Their change')
+    await v.getByRole('button', { name: 'Save' }).click()
+    await expect(v.getByRole('alert')).toContainText('The file changed meanwhile')
+    await a.replacePath('/plan.txt')
+    await v.getByRole('button', { name: choice }).click()
+    await expect(v.getByRole('alert')).toContainText('The file moved or was replaced')
+    await expect(draft).toHaveValue('My draft')
+    await expect(v.getByRole('button', { name: 'Replace' })).toHaveCount(0)
+    await expect(v.getByRole('button', { name: 'Discard mine' })).toHaveCount(0)
+    await v.getByRole('button', { name: 'Keep both' }).click()
+    await expect(page.getByRole('dialog', { name: 'plan (2).txt' }).locator('pre')).toHaveText('My draft')
+    expect((await a.bytes('/moved.txt')).toString()).toBe('Their change')
+    expect((await a.bytes('/plan.txt')).toString()).toBe('Private replacement')
+    await a.dispose()
+  })
+}
+
+test('not UTF-8, too large and read-only shares are shown, not edited', async ({ page, browser, baseURL }, info) => {
   test.setTimeout(120_000)
   const owner = await person(baseURL!, info, 'txo')
   const reader = await person(baseURL!, info, 'txr')
@@ -259,14 +429,23 @@ test('not UTF-8, too large and read-only shares are shown, not edited', async ({
   await expect(v.getByRole('button', { name: 'Edit' })).toHaveCount(0)
   await v.getByRole('button', { name: 'Close' }).click()
 
-  await page.context().clearCookies()
-  await signIn(page, reader.name, password)
-  await signedIn(page)
-  const where = (await reader.list('/')).find((c) => c.name === 'Shared')!.path
-  await page.goto('/files/all/' + where.split('/').filter(Boolean).map(encodeURIComponent).join('/'))
-  v = await openFile(page, 'list.txt')
-  await expect(v.locator('pre')).toContainText('Read only here.')
-  await expect(v.getByRole('button', { name: 'Edit' })).toHaveCount(0)
+  // Keep the reader separate. Removing cookies while the app is running
+  // can start its own redirect in the middle of the next navigation.
+  const other = await browser.newContext({ ...(info.project.use as object), baseURL })
+  try {
+    const readerPage = await other.newPage()
+    const issues = watchPage(readerPage)
+    await signIn(readerPage, reader.name, password)
+    await signedIn(readerPage)
+    const where = (await reader.list('/')).find((c) => c.name === 'Shared')!.path
+    await readerPage.goto('/files/all/' + where.split('/').filter(Boolean).map(encodeURIComponent).join('/'))
+    v = await openFile(readerPage, 'list.txt')
+    await expect(v.locator('pre')).toContainText('Read only here.')
+    await expect(v.getByRole('button', { name: 'Edit' })).toHaveCount(0)
+    expect(issues).toEqual([])
+  } finally {
+    await other.close()
+  }
   expect(bad).toEqual([])
   await owner.dispose()
   await reader.dispose()

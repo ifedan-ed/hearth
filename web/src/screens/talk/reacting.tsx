@@ -5,7 +5,8 @@
 // pressed: nothing of it is needed to draw a chat.
 import type { RefObject } from 'react'
 import Picker from '../../ui/emoji/Picker'
-import { react, type Reaction } from './store'
+import { react } from './Reactions'
+import type { Reaction } from './store'
 
 // QUICK is the row of reactions offered first.
 const QUICK = ['👍', '❤️', '😂', '😮', '😢', '🙏']

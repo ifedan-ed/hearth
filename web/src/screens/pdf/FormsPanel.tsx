@@ -14,21 +14,20 @@
 // click never types into the field being placed; the fields are drawn
 // as boxes of their own (Overlay). Every change is an edit (add_field,
 // field_props, delete_field): one step of the toolbar's Undo each.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { api } from '../../api/client'
-import { navigate } from '../../lib/router'
+import { api, ApiError } from '../../api/client'
 import { Icon } from '../../ui/icons'
 import { Button, ErrorText, Field, ask } from '../../ui/ui'
 import { pdfApi, type PDFOp } from './api'
 import {
-  addOps, alignOps, choicesOf, deleteOps, duplicateOps, kindFromField, kindOf, kinds, moveOps, nameFor, nudged, placed, proposalOps, widgetsOf,
+  addOps, alignOps, choicesOf, deleteOps, duplicateOps, freeBox, kindFromField, kindOf, kinds, moveOps, nameFor, nudged, placed, proposalOps, widgetsOf,
   type Align, type FormField, type Kind, type Proposal,
 } from './form'
 import { FieldRules, type KeptDraft } from './FieldRules'
 import type { Shape } from './Overlay'
 import { summary } from './rules'
-import { scaleOf, visibleCentre, type Box } from './viewer'
+import { visibleCentre, type Box } from './viewer'
 import { PanelHead, type PanelProps } from './Workspace'
 import './forms.css'
 
@@ -36,11 +35,22 @@ import './forms.css'
 // of a group).
 type Selected = { name: string; widget: number }
 
+// Keep the coordinates seen at the press. The fields that occupy them
+// may still be saving, so the name and free space are chosen later.
+type Placement = { page: number; size: [number, number] } & (
+  | { kind: Kind; at: Box; automatic: boolean }
+  | { copy: Selected }
+)
+
 // Text sizes offered (0 is Auto: the text fits the field).
 const sizes = [0, 8, 9, 10, 11, 12, 14, 16, 18, 24]
 
-export default function FormsPanel({ info, surface, mode, setMode, edit, drawn, setShapes, onClose, phone, find }: PanelProps) {
-  const [fields, setFields] = useState<FormField[] | null>(null)
+export default function FormsPanel({ info, openNext, surface, mode, setMode, edit, drawn, setShapes, onClose, phone, find }: PanelProps) {
+  const [listing, setListing] = useState<{ etag: string; fields: FormField[] } | null>(null)
+  const fields = listing?.fields ?? null
+  const [placements, setPlacements] = useState<Placement[]>([])
+  const placing = useRef(false)
+  const [changing, setChanging] = useState(0)
   const [kind, setKind] = useState<Kind | null>(null)
   const [selected, setSelected] = useState<Selected[]>([])
   // The box of a field being dragged or nudged, until its change is in.
@@ -67,7 +77,14 @@ export default function FormsPanel({ info, surface, mode, setMode, edit, drawn, 
   useEffect(() => { void setMode('field') }, [])
   useEffect(() => {
     let gone = false
-    pdfApi.fields(info.id).then((r) => { if (!gone) setFields(r.fields as unknown as FormField[]) }, setError)
+    pdfApi.fields(info.id).then((r) => {
+      if (!gone) setListing({ etag: info.etag, fields: r.fields as unknown as FormField[] })
+    }, (e) => {
+      if (gone) return
+      setPlacements([])
+      setListing(null)
+      setError(e)
+    })
     return () => { gone = true }
   }, [info.etag])
   const byName = useMemo(() => new Map((fields ?? []).map((f) => [f.name, f])), [fields])
@@ -85,16 +102,33 @@ export default function FormsPanel({ info, surface, mode, setMode, edit, drawn, 
   const change = async (ops: PDFOp[]) => {
     if (!ops.length) return true
     setError(null)
-    return edit(ops)
+    setChanging((n) => n + 1)
+    try { return await edit(ops) } finally { setChanging((n) => n - 1) }
   }
 
-  // Placing: a kind pressed, then a click (a point) or a drag (a box).
-  const place = async (k: Kind, page: number, at: Box) => {
-    if (!fields) return
-    const [w, h] = pageSize(page)
-    const box = placed(at, k, w, h)
-    setPending({ page, box })
+  const cannotPlace = (message: string) => setError(new ApiError(0, 'field_placement', message))
+  const queue = (request: Placement) => {
+    if (!listing && error) return
+    if (!request.size.every(Number.isFinite)) { cannotPlace('The page is still loading.'); return }
+    setPlacements((q) => [...q, request])
     setKind(null)
+  }
+  const add = async (request: Placement, fields: FormField[]) => {
+    const { page, size: [w, h] } = request
+    const noRoom = () => cannotPlace(`No clear space for this field on page ${page}.`)
+    if ('copy' in request) {
+      const field = byName.get(request.copy.name)
+      if (!field || widgetsOf(field)[request.copy.widget]?.page !== page) { cannotPlace('The selected field has changed.'); return }
+      const d = duplicateOps(field, request.copy.widget, fields, w, h)
+      if (!d) { noRoom(); return }
+      if (await change(d.ops)) setSelected([{ name: d.name, widget: field.type === 'radio' ? widgetsOf(field).length : 0 }])
+      return
+    }
+    const { kind: k, at, automatic } = request
+    const desired = placed(at, k, w, h)
+    const box = automatic ? freeBox(desired, page, fields, w, h) : desired
+    if (!box) { noRoom(); return }
+    setPending({ page, box })
     try {
       let label = ''
       try {
@@ -112,9 +146,21 @@ export default function FormsPanel({ info, surface, mode, setMode, edit, drawn, 
       setPending(null)
     }
   }
+  // The workspace serialises saves, but a field's box and name are
+  // decided before saving. Wait for the previous version's new fields
+  // before making the next decision, even on two quick double taps.
+  const next = placements[0]
+  useEffect(() => {
+    if (!next || placing.current || moving || changing || !listing || listing.etag !== info.etag) return
+    placing.current = true
+    void add(next, listing.fields).catch(setError).finally(() => {
+      placing.current = false
+      setPlacements((q) => q[0] === next ? q.slice(1) : q)
+    })
+  }, [next, moving, changing, listing, info.etag])
   useEffect(() => {
     if (!drawn || !preparing) return
-    if (kind) void place(kind, drawn.page, drawn.box)
+    if (kind) queue({ kind, page: drawn.page, at: drawn.box, size: pageSize(drawn.page), automatic: false })
     else setSelected([])
   }, [drawn])
 
@@ -192,12 +238,6 @@ export default function FormsPanel({ info, surface, mode, setMode, edit, drawn, 
         const mine = moving && moving.sel.name === f.name && moving.sel.widget === i
         const box = mine ? moving.box : w.rect
         const sel = isSel(f.name, i)
-        const inner: ReactNode[] = []
-        // Its name inside when the box is big enough on screen to hold it.
-        const k = scaleOf(viewer, w.page)
-        if ((box[2] - box[0]) * k > 48 && (box[3] - box[1]) * k >= 16) inner.push(<span key="n" className="pdf-field-name">{f.name}</span>)
-        // (Not while a kind is pressed: the page is for placing then.)
-        if (sel && selected.length === 1 && !phone && !mine && !kind) inner.push(<Popover key={`p:${f.name}`} {...propsFor(f)} />)
         shapes.push({
           key: `pf:${f.name}:${i}`, page: w.page, box, kind: 'field', label: f.name,
           onClick: (e) => pick(f.name, i, e.shiftKey),
@@ -209,7 +249,7 @@ export default function FormsPanel({ info, surface, mode, setMode, edit, drawn, 
             corners: { keep: false },
             onKey: nudgeKey({ name: f.name, widget: i }, w.rect, w.page),
           } : {}),
-          children: inner.length ? <>{inner}</> : undefined,
+          children: sel && selected.length === 1 && !phone && !mine && !kind ? <Popover key={f.name} {...propsFor(f)} /> : undefined,
         })
       })
     }
@@ -267,37 +307,45 @@ export default function FormsPanel({ info, surface, mode, setMode, edit, drawn, 
     field, phone, size: sizeSet[field.name] ?? 0,
     change, rulesOpen, setRulesOpen, ruleDrafts,
     rename: async (next: string) => {
-      if (byName.has(next)) { setError(new Error(`A field is already named ${next}`)); return false }
+      if (byName.has(next)) { setError(new ApiError(422, 'field_name', `A field is already named ${next}`)); return false }
       const ok = await change([{ op: 'field_props', field: field.name, name: next }])
       if (ok) setSelected([{ name: next, widget: selected[0]?.widget ?? 0 }])
       return ok
     },
     resize: async (v: number) => { if (await change([{ op: 'field_props', field: field.name, fontSize: v }])) setSizeSet((m) => ({ ...m, [field.name]: v })) },
-    duplicate: async () => {
-      const d = duplicateOps(field, byName.keys(), pageSize(field.page)[1])
-      if (await change(d.ops)) setSelected([{ name: d.name, widget: kindFromField(field) === 'radio' ? widgetsOf(field).length : 0 }])
+    duplicate: () => {
+      const copy = selected[0]
+      const page = widgetsOf(field)[copy.widget]?.page
+      if (page) queue({ copy, page, size: pageSize(page) })
     },
     remove: () => void remove(selected),
   })
 
   const one = selected.length === 1 ? byName.get(selected[0].name) : undefined
+  // The phone's sheet may still be scrolled down to another field's
+  // choices. Show the new field's name below the sticky title.
+  const body = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const sheet = body.current?.closest('.pdf-panel')
+    if (sheet && phone && one && preparing) sheet.scrollTop = 0
+  }, [phone, preparing, one?.name, selected[0]?.widget])
   const several = selected.map((s) => byName.get(s.name)).filter((f): f is FormField => !!f)
   const align = (how: Align) => void change(alignOps(several, how))
   const strip = document.querySelector<HTMLElement>('.pdf-ws .pdf-te-strip')
 
-  // A kind pressed a second time puts its field in the middle of the page
-  // in view (no click on the page needed).
+  // A second press places the field near the centre of the view.
   const pressKind = (k: Kind) => {
     if (kind === k) {
       const c = visibleCentre(viewer)
-      if (c) void place(k, c.page, [c.x, c.y, c.x, c.y])
+      if (c) queue({ kind: k, page: c.page, at: [c.x, c.y, c.x, c.y], size: pageSize(c.page), automatic: true })
+      else cannotPlace('The page is still loading.')
       return
     }
     setKind(k)
   }
 
   return (
-    <div className="pdf-panel-body">
+    <div className="pdf-panel-body" ref={body}>
       <PanelHead title="Prepare form" onClose={onClose} />
       {strip && createPortal(
         <div className="pdf-form-bar" role="toolbar" aria-label="Form fields">
@@ -307,7 +355,7 @@ export default function FormsPanel({ info, surface, mode, setMode, edit, drawn, 
             </button>
           ))}
           <span className="pdf-form-gap" />
-          <button type="button" className="pdf-form-kind" aria-pressed={!preparing} onClick={() => { setKind(null); setSelected([]); void setMode(preparing ? 'select' : 'field') }}>
+          <button type="button" className="pdf-form-kind" disabled={!!next} aria-pressed={!preparing} onClick={() => { setKind(null); setSelected([]); void setMode(preparing ? 'select' : 'field') }}>
             <Icon name="eye" size={18} /><span>Preview</span>
           </button>
         </div>, strip)}
@@ -351,10 +399,10 @@ export default function FormsPanel({ info, surface, mode, setMode, edit, drawn, 
       </ul>
       <div className="stack">
         {!!fields?.some((f) => f.type === 'signature') && (
-          <Button icon="send" onClick={() => navigate(`/pdf/signing/new?file=${info.id}`)}>Send for signature</Button>
+          <Button icon="send" disabled={!!next} onClick={() => openNext(`/pdf/signing/new?file=${info.id}`)}>Send for signature</Button>
         )}
         {!!fields?.length && (
-          <Button onClick={async () => {
+          <Button disabled={!!next} onClick={async () => {
             if (await ask('Flatten the form? Its values become part of the page and can no longer be changed.', 'Flatten', false)) {
               await change([{ op: 'flatten' }])
             }
@@ -372,7 +420,7 @@ type FieldPropsProps = {
   change: (ops: PDFOp[]) => Promise<boolean>
   rename: (next: string) => Promise<boolean>
   resize: (v: number) => Promise<void>
-  duplicate: () => Promise<void>
+  duplicate: () => void
   remove: () => void
   rulesOpen: boolean
   setRulesOpen: (open: boolean) => void
@@ -448,7 +496,7 @@ export function FieldProps({ field, phone, size, change, rename, resize, duplica
         </label>
       )}
       <div className="actions">
-        <Button icon="duplicate" onClick={() => void duplicate()}>Duplicate</Button>
+        <Button icon="duplicate" onClick={duplicate}>Duplicate</Button>
         <Button icon="trash" onClick={remove}>Delete</Button>
       </div>
     </div>

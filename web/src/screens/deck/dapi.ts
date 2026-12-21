@@ -90,7 +90,7 @@ export const dapi = {
   deleteComment: (id: number) => api('DELETE', `/deck/comments/${id}`),
 
   attachments: async (card: number) => (await api<Schemas['DeckAttachmentsOutBody']>('GET', `/deck/cards/${card}/attachments`)).attachments ?? [],
-  attach: (card: number, path: string) => api<Attachment>('POST', `/deck/cards/${card}/attachments`, { path }),
+  attach: (card: number, path: string, expectedFileId: number) => api<Attachment>('POST', `/deck/cards/${card}/attachments`, { path, expectedFileId }),
   upload: async (card: number, file: File) => {
     const r = await fetch(`/api/v1/deck/cards/${card}/upload?name=${encodeURIComponent(file.name)}`, {
       method: 'PUT', body: file, credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream', 'X-CSRF-Token': csrfToken() },

@@ -243,31 +243,49 @@ test('the Office settings screens', async ({ page, baseURL }, info) => {
   void baseURL
 })
 
-test('Files prepares the editor in the background, and the document then opens', async ({ page, baseURL }, info) => {
+test('Files prepares the editor when affordable, and the document opens either way', async ({ page, baseURL, browserName, isMobile }, info) => {
   const who = unique(info, 'ofp')
   await makeUser(baseURL!, who)
   const api = await session(baseURL!, who)
   await api.json('POST', '/office/new', { folder: '/', kind: 'document', name: 'Primed' })
   await signIn(page, who, password)
   await signedIn(page)
+  // On iPhone, Safari gives no connection information. A background
+  // download could spend mobile data. Observe the listing's idle check
+  // before opening the file, so a quick click cannot hide a request.
+  const unknownCost = isMobile && browserName === 'webkit'
+  const background: string[] = []
+  if (unknownCost) {
+    await page.addInitScript(() => {
+      if (window !== window.top || location.pathname !== '/files') return
+      Object.defineProperty(navigator, 'connection', {
+        get() { performance.mark('office-cost-checked'); return undefined },
+      })
+    })
+    page.on('request', (r) => {
+      const path = new URL(r.url()).pathname
+      if (/\/(?:hearth-(?:prime|standby)\.html|office\/standby)$/.test(path)) background.push(path)
+    })
+  }
   const t0 = Date.now()
   await page.goto('/files')
-  // prime.ts marks the moment the engine's page reports it is done, with
-  // the page's own count of what is in the editor's cache. (Which files
-  // the engine still served on the open that follows is measured on a
-  // throwaway engine with its access log: docs/bench/office-speed,
-  // prime-test.mjs; the browser reports a file the service worker
-  // fetched as "from the service worker" too.)
-  await page.waitForFunction(() => performance.getEntriesByName('hearth-office-primed').length > 0, null, { timeout: 120_000 })
-  const detail = await page.evaluate(() => (performance.getEntriesByName('hearth-office-primed')[0] as PerformanceMark).detail)
-  console.log(`[${info.project.name}] editor prepared ${Date.now() - t0} ms after Files was opened: ${JSON.stringify(detail)}`)
-  expect(detail.failed).toBe(0)
-  expect(detail.cached).toBeGreaterThan(30)
+  if (unknownCost) {
+    await page.waitForFunction(() => performance.getEntriesByName('office-cost-checked').length > 0)
+  } else {
+    // The engine reports how many assets it cached. See docs/bench/office-speed
+    // for the number of files served over the network on the following open.
+    await page.waitForFunction(() => performance.getEntriesByName('hearth-office-primed').length > 0, null, { timeout: 120_000 })
+    const detail = await page.evaluate(() => (performance.getEntriesByName('hearth-office-primed')[0] as PerformanceMark).detail)
+    console.log(`[${info.project.name}] editor prepared ${Date.now() - t0} ms after Files was opened: ${JSON.stringify(detail)}`)
+    expect(detail.failed).toBe(0)
+    expect(detail.cached).toBeGreaterThan(30)
+  }
   await expect(page.locator('iframe[src*="hearth-prime.html"]')).toHaveCount(0)
   await page.getByRole('link', { name: 'Primed.docx' }).first().click()
   await loaded(page)
   await editor(page)
-  await shot(page, info, 'office-primed-open')
+  if (unknownCost) expect(background).toEqual([])
+  await shot(page, info, unknownCost ? 'office-unprimed-open' : 'office-primed-open')
   await api.ctx.dispose()
 })
 
@@ -313,8 +331,18 @@ test('Files keeps an editor ready, and a document opens and saves in it', async 
   await type(page, 'Kept ready and saved')
   await page.keyboard.press('Control+s')
   expect(await until(async () => docText(await api.bytes('/Ready.docx')).includes('Kept ready and saved'))).toBe(true)
+  // Type after that confirmed save and leave immediately. The standby
+  // frame must also drain the last change, without another Save click.
+  // type() starts a new paragraph at the beginning of the file.
+  // Word can capitalise the first word automatically.
+  await type(page, 'Before leaving')
   // Back in Files: the used frame is gone and a new one is kept ready.
   await page.getByRole('button', { name: 'Back to files' }).click()
+  await expect(page.locator('.office-stage')).toHaveCount(0, { timeout: 20_000 })
+  expect(await until(async () => {
+    const saved = docText(await api.bytes('/Ready.docx'))
+    return saved.includes('Kept ready and saved') && saved.split('Before leaving').length === 2
+  }, 90_000)).toBe(true)
   await page.waitForFunction(() => performance.getEntriesByName('hearth-office-standby').length > 1, null, { timeout: 120_000 })
   await expect(page.locator('iframe[src*="hearth-standby.html"]')).toHaveCount(1)
   await page.getByRole('link', { name: 'Next.docx' }).first().click()

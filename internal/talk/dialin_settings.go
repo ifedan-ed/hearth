@@ -27,9 +27,9 @@ import (
 // provider's published ranges; the trunk is authenticated by address, so
 // there is no password to keep.
 //
-// Every server process (web and jobs) reads them at most every
-// dialCacheFor, so a change reaches the others within that time; the
-// process that saves them has them at once.
+// Meeting pages and invitations reuse them for dialCacheFor. After an
+// admin saves, that process reads them afresh. Sync always reads the
+// current row under lock, including the intent to remove a trunk.
 
 // dialCacheFor is how long a read of the settings is used.
 const dialCacheFor = 15 * time.Second
@@ -87,8 +87,12 @@ func loadDialIn(ctx context.Context, q *store.Queries) (DialInSettings, error) {
 	if err != nil {
 		return DialInSettings{}, err
 	}
-	set := DialInSettings{Numbers: []DialNumber{}, TrunkAddresses: row.TrunkAddresses}
-	if err := json.Unmarshal(row.Numbers, &set.Numbers); err != nil {
+	return decodeDialIn(row.Numbers, row.TrunkAddresses)
+}
+
+func decodeDialIn(numbers []byte, addresses []string) (DialInSettings, error) {
+	set := DialInSettings{Numbers: []DialNumber{}, TrunkAddresses: addresses}
+	if err := json.Unmarshal(numbers, &set.Numbers); err != nil {
 		return DialInSettings{}, fmt.Errorf("talk: dial-in numbers: %w", err)
 	}
 	if set.TrunkAddresses == nil {
@@ -125,7 +129,11 @@ func (s *Service) SetDialIn(ctx context.Context, actor audit.Actor, in DialInSet
 	}
 	numbers, _ := json.Marshal(set.Numbers)
 	err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-		if err := q.TalkSetDialIn(ctx, store.TalkSetDialInParams{Numbers: numbers, TrunkAddresses: set.TrunkAddresses}); err != nil {
+		if !set.On() {
+			if err := q.TalkDisableDialIn(ctx); err != nil {
+				return err
+			}
+		} else if err := q.TalkSetDialIn(ctx, store.TalkSetDialInParams{Numbers: numbers, TrunkAddresses: set.TrunkAddresses}); err != nil {
 			return err
 		}
 		return audit.Record(ctx, q, actor, audit.TalkDialInSet, audit.Target{Type: "talk"}, map[string]any{
@@ -135,15 +143,12 @@ func (s *Service) SetDialIn(ctx context.Context, actor audit.Actor, in DialInSet
 		return DialInSettings{}, err
 	}
 	s.dial.mu.Lock()
-	s.dial.set, s.dial.at = set, time.Now()
+	// A second admin may have saved again since the commit.
+	s.dial.at = time.Time{}
 	s.dial.mu.Unlock()
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	follow := s.EnsureDialIn
-	if !set.On() {
-		follow = s.DropDialIn
-	}
-	if err := follow(sctx); err != nil {
+	if err := s.EnsureDialIn(sctx); err != nil {
 		s.d.Log.WarnContext(ctx, "talk: LiveKit's dial-in settings not written yet (the minute job tries again)", "err", err)
 	}
 	return set, nil

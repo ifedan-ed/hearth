@@ -6,14 +6,52 @@
 INSERT INTO talk_rooms (kind, name, created_by, members, standard, rotate) VALUES ('meeting', @name, @created_by, 0, true, false) RETURNING id;
 
 -- name: TalkCreateMeeting :one
-INSERT INTO talk_meetings (token, room_id, owner_id, title, starts_at, ends_at, expires_at)
-VALUES (@token, @room_id, @owner_id, @title, @starts_at, sqlc.narg(ends_at), sqlc.narg(expires_at))
+INSERT INTO talk_meetings (token, room_id, owner_id, title, starts_at, ends_at, expires_at, plugnmeet_connection_id, plugnmeet_room_id,
+    conference_provider, conference_connection_id, bigbluebutton_connection_id, bigbluebutton_room_id)
+VALUES (@token, @room_id, @owner_id, @title, @starts_at, sqlc.narg(ends_at), sqlc.narg(expires_at), sqlc.narg(plugnmeet_connection_id), sqlc.narg(plugnmeet_room_id),
+    sqlc.narg(conference_provider), sqlc.narg(conference_connection_id), sqlc.narg(bigbluebutton_connection_id), sqlc.narg(bigbluebutton_room_id))
 RETURNING *;
+
+-- Only trusted Calendar and appointment creation paths can bind a new
+-- link. An authoritative booking may restore a disappeared object.
+-- name: TalkBindEvent :exec
+INSERT INTO talk_meeting_events (meeting_id, object_id)
+SELECT m.id, @object_id::bigint FROM talk_meetings m
+WHERE m.token = @token AND m.owner_id = @owner_id AND m.ended_at IS NULL
+ON CONFLICT (meeting_id) DO UPDATE SET object_id = excluded.object_id
+WHERE NOT EXISTS (SELECT 1 FROM pim_objects o WHERE o.id = talk_meeting_events.object_id);
+
+-- Same-UID MOVE overwrite can replace the original object id.
+-- name: TalkMoveEventBinding :exec
+UPDATE talk_meeting_events b SET object_id = @object_id
+FROM talk_meetings m WHERE m.token = @token AND b.meeting_id = m.id AND b.object_id = @replaced_id::bigint;
+
+-- Imported markers are not evidence of ownership. Old Talk invitations
+-- made before the binding table keep their organiser check.
+-- name: TalkCalendarOwner :one
+SELECT m.owner_id FROM talk_meetings m
+LEFT JOIN talk_meeting_events b ON b.meeting_id = m.id
+WHERE m.token = @token AND m.ended_at IS NULL AND
+    (b.object_id = @object_id::bigint OR
+      (b.meeting_id IS NULL AND m.plugnmeet_connection_id IS NULL
+       AND m.conference_provider IS NULL AND m.bigbluebutton_connection_id IS NULL
+       AND m.owner_id IN (@calendar_owner::bigint, @actor::bigint)));
 
 -- name: TalkMeetingByToken :one
 SELECT m.*, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
 FROM talk_meetings m LEFT JOIN users u ON u.id = m.owner_id
 WHERE m.token = $1;
+
+-- Calendar holds the original object by its previous ETag. Keep End
+-- from closing the invitation until the time change commits. Check the
+-- expiry against the database clock after acquiring the shared lock.
+-- name: TalkBookingInvitationOpen :one
+SELECT (held.expires_at IS NULL OR held.expires_at > clock_timestamp())::boolean AS available
+FROM (
+    SELECT m.expires_at FROM talk_meetings m
+    WHERE m.token = $1 AND m.ended_at IS NULL AND m.room_id IS NOT NULL
+    FOR SHARE OF m
+) AS held;
 
 -- The event moved (or its title changed): its times, and when the link
 -- stops. The organiser's own time stays unless the event now starts after
@@ -21,18 +59,99 @@ WHERE m.token = $1;
 -- organiser's own, open meeting.
 -- invitees: the Hearth people among the event's attendees (the lobby lets
 -- them in without waiting).
+-- A calendar hook can be delayed by other hooks or attendee lookups.
+-- Lock the exact indexed version before updating the invitation. A MOVE
+-- can change the calendar (and floating times) without changing the ETag.
+-- Only direct schedules without a calendar omit the object id.
+-- A booking normally sets its time in the reservation transaction.
+-- Its calendar copy may carry newer invitees or a title. Skip an
+-- identical copy. Only a legacy Talk booking can rely on this hook
+-- to set a different slot, subject to the reservation check below.
+-- An earlier owner edit can still have the latest ETag while a booking
+-- move is preparing its calendar write. Lock the object first, then
+-- the matching reservation by unique UID, then the meeting. Appointments
+-- follows genuine owner time changes before this hook. Ordinary calendar
+-- events never look up a reservation. The booking tracks the first
+-- occurrence if an owner later makes a native Talk event repeat.
 -- name: TalkScheduleMeeting :one
 UPDATE talk_meetings SET title = @title, starts_at = @starts_at, ends_at = sqlc.narg(ends_at), invitees = @invitees::bigint[],
+    plugnmeet_room_id = CASE WHEN plugnmeet_connection_id IS NOT NULL AND
+        (starts_at IS DISTINCT FROM @starts_at OR ends_at IS DISTINCT FROM sqlc.narg(ends_at)
+         OR title IS DISTINCT FROM @title OR invitees IS DISTINCT FROM @invitees::bigint[])
+        THEN @next_room_id::text ELSE plugnmeet_room_id END,
+    bigbluebutton_room_id = CASE WHEN bigbluebutton_connection_id IS NOT NULL AND
+        (starts_at IS DISTINCT FROM @starts_at OR ends_at IS DISTINCT FROM sqlc.narg(ends_at)
+         OR title IS DISTINCT FROM @title OR invitees IS DISTINCT FROM @invitees::bigint[])
+        THEN @next_room_id::text ELSE bigbluebutton_room_id END,
     until_at = CASE WHEN until_at IS NOT NULL AND until_at > @starts_at THEN until_at END,
     expires_at = CASE WHEN until_at IS NOT NULL AND until_at > @starts_at THEN until_at
         ELSE sqlc.narg(ends_at)::timestamptz + make_interval(secs => @grace::float8) END
-WHERE token = @token AND owner_id = @owner_id AND ended_at IS NULL
+WHERE talk_meetings.token = @token AND talk_meetings.owner_id = @owner_id AND talk_meetings.ended_at IS NULL
+  AND CASE
+    WHEN NOT @booking_move::boolean THEN true
+    WHEN starts_at = @starts_at AND ends_at IS NOT DISTINCT FROM sqlc.narg(ends_at)::timestamptz
+      THEN title IS DISTINCT FROM @title OR invitees IS DISTINCT FROM @invitees::bigint[]
+    ELSE plugnmeet_connection_id IS NULL AND conference_provider IS NULL AND bigbluebutton_connection_id IS NULL
+  END
+  AND (sqlc.narg(expected_object_id)::bigint IS NULL OR EXISTS (
+    SELECT 1 FROM (
+      SELECT o.uid, o.uri FROM pim_objects o
+      WHERE o.id = sqlc.narg(expected_object_id)::bigint AND o.collection_id = @expected_collection_id::bigint
+        AND o.etag = @expected_etag::text
+      FOR SHARE OF o
+    ) AS src
+    WHERE CASE WHEN starts_with(src.uid, 'appt-') THEN coalesce((
+      SELECT b.status = 'booked' AND b.starts_at = @starts_at::timestamptz
+        AND b.ends_at IS NOT DISTINCT FROM coalesce(sqlc.narg(first_end)::timestamptz, sqlc.narg(ends_at)::timestamptz)
+        AND b.calendar_id IS NOT DISTINCT FROM @expected_collection_id::bigint AND b.event_uri = src.uri
+      FROM appt_bookings b
+      WHERE b.event_uid = src.uid AND b.owner_id = @owner_id::bigint AND b.meeting = @token::text
+      FOR SHARE OF b
+    ), true) ELSE true END
+  ))
 RETURNING *;
+
+-- A new version may have put the invitation back. Only fetch the
+-- calendar text when the hook's version has already been superseded.
+-- name: TalkMeetingEventForEnd :one
+SELECT CASE WHEN o.collection_id = @expected_collection_id::bigint AND o.etag = @expected_etag::text
+    THEN '' ELSE o.data END::text AS changed_data
+FROM pim_objects o WHERE o.id = @object_id::bigint FOR SHARE OF o;
+
+-- The original object disappeared. A same-UID overwrite or a restored
+-- booking may have transferred its link to a replacement in the meantime.
+-- name: TalkMeetingEventBinding :one
+SELECT object_id FROM talk_meeting_events WHERE meeting_id = $1 FOR SHARE;
+
+-- A booking moves under the owner's lock. Guard the prior slot and
+-- original binding, preserve the current invitation/title, and retire
+-- any previously opened room even if updating the calendar later fails.
+-- name: TalkRescheduleConference :execrows
+UPDATE talk_meetings SET starts_at = sqlc.arg(starts_at), ends_at = sqlc.arg(ends_at)::timestamptz,
+    plugnmeet_room_id = CASE WHEN plugnmeet_connection_id IS NOT NULL AND
+        (starts_at IS DISTINCT FROM sqlc.arg(starts_at) OR ends_at IS DISTINCT FROM sqlc.arg(ends_at)::timestamptz)
+        THEN sqlc.arg(next_room_id)::text ELSE plugnmeet_room_id END,
+    bigbluebutton_room_id = CASE WHEN bigbluebutton_connection_id IS NOT NULL AND
+        (starts_at IS DISTINCT FROM sqlc.arg(starts_at) OR ends_at IS DISTINCT FROM sqlc.arg(ends_at)::timestamptz)
+        THEN sqlc.arg(next_room_id)::text ELSE bigbluebutton_room_id END,
+    until_at = CASE WHEN until_at IS NOT NULL AND until_at > sqlc.arg(starts_at) THEN until_at END,
+    expires_at = CASE WHEN until_at IS NOT NULL AND until_at > sqlc.arg(starts_at) THEN until_at
+        ELSE sqlc.arg(ends_at)::timestamptz + make_interval(secs => sqlc.arg(grace)::float8) END
+WHERE token = sqlc.arg(token) AND owner_id = sqlc.arg(owner_id) AND ended_at IS NULL AND room_id IS NOT NULL
+    AND expires_at > clock_timestamp() AND starts_at = sqlc.arg(previous_start)::timestamptz AND ends_at = sqlc.arg(previous_end)::timestamptz
+    AND plugnmeet_connection_id IS NOT DISTINCT FROM sqlc.narg(plugnmeet_connection_id)::text
+    AND bigbluebutton_connection_id IS NOT DISTINCT FROM sqlc.narg(bigbluebutton_connection_id)::text
+    AND conference_provider IS NOT DISTINCT FROM sqlc.narg(conference_provider)::text
+    AND conference_connection_id IS NOT DISTINCT FROM sqlc.narg(conference_connection_id)::text;
 
 -- The organiser's own time for the link to stop (NULL: back to the
 -- default, the end and the grace).
 -- name: TalkMeetingUntil :one
 UPDATE talk_meetings SET until_at = sqlc.narg(until_at),
+    plugnmeet_room_id = CASE WHEN plugnmeet_connection_id IS NOT NULL AND until_at IS DISTINCT FROM sqlc.narg(until_at)
+        THEN @next_room_id::text ELSE plugnmeet_room_id END,
+    bigbluebutton_room_id = CASE WHEN bigbluebutton_connection_id IS NOT NULL AND until_at IS DISTINCT FROM sqlc.narg(until_at)
+        THEN @next_room_id::text ELSE bigbluebutton_room_id END,
     expires_at = coalesce(sqlc.narg(until_at)::timestamptz, ends_at + make_interval(secs => @grace::float8))
 WHERE token = @token AND owner_id = @owner_id AND ended_at IS NULL
 RETURNING *;
@@ -41,6 +160,16 @@ RETURNING *;
 -- deletes in the same transaction. Gives the room (NULL: ended already).
 -- name: TalkEndMeeting :one
 WITH was AS (SELECT id, room_id FROM talk_meetings WHERE talk_meetings.id = @id AND ended_at IS NULL FOR UPDATE)
+UPDATE talk_meetings m SET ended_at = now(), room_id = NULL FROM was WHERE m.id = was.id
+RETURNING was.room_id;
+
+-- The due list is a snapshot. Recheck under the row lock in case an
+-- organiser extended the invitation or moved it while the job waited.
+-- name: TalkEndMeetingDue :one
+WITH was AS (
+    SELECT id, room_id FROM talk_meetings
+    WHERE talk_meetings.id = @id AND ended_at IS NULL AND expires_at <= now() FOR UPDATE
+)
 UPDATE talk_meetings m SET ended_at = now(), room_id = NULL FROM was WHERE m.id = was.id
 RETURNING was.room_id;
 
@@ -98,3 +227,14 @@ ORDER BY asked_at, who LIMIT 100;
 -- name: TalkMeetingDecide :execrows
 UPDATE talk_meeting_waits SET state = @state
 WHERE room_id = @room_id AND state = 'waiting' AND (cardinality(@who::bigint[]) = 0 OR who = ANY(@who::bigint[]));
+
+
+-- name: TalkMeetingUsesPlugNmeet :one
+SELECT EXISTS(SELECT 1 FROM talk_meetings WHERE token = $1 AND plugnmeet_connection_id IS NOT NULL)::boolean;
+
+-- name: TalkMeetingUsesProvider :one
+SELECT EXISTS(SELECT 1 FROM talk_meetings WHERE token = $1 AND (plugnmeet_connection_id IS NOT NULL
+    OR conference_provider IS NOT NULL OR bigbluebutton_connection_id IS NOT NULL))::boolean;
+
+-- name: TalkMeetingHostEnabled :one
+SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND kind = 'user' AND disabled_at IS NULL)::boolean;

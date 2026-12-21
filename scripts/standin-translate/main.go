@@ -10,19 +10,19 @@ package main
 
 import (
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"time"
 
 	"hearth/internal/translate/translatetest"
+	"hearth/scripts/internal/e2eport"
 )
 
 func main() {
 	if len(os.Args) != 2 {
 		log.Fatal("usage: standin-translate ADDRESS-FILE")
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := e2eport.Listen("127.0.0.1:0")
 	if err != nil {
 		log.Fatal(err)
 	}

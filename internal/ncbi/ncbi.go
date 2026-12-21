@@ -191,6 +191,7 @@ type Service struct {
 	// Library.
 	dcLimit, oaLimit, olLimit Limiter
 	cache                     Cache
+	pages                     pubMedPages
 
 	mu     sync.Mutex
 	perKey map[string]Limiter // personal keys' limiters in this process
@@ -200,6 +201,7 @@ type Service struct {
 // them and that key's pace. It is safe for concurrent use.
 type Client struct {
 	*Service
+	personID  int64
 	key       string
 	personal  bool
 	ncbiLimit Limiter
@@ -281,10 +283,10 @@ func (s *Service) For(ctx context.Context, personID int64) (*Client, error) {
 			return nil, err
 		}
 		if k != "" {
-			return &Client{Service: s, key: k, personal: true, ncbiLimit: s.limiterFor(k)}, nil
+			return &Client{Service: s, personID: personID, key: k, personal: true, ncbiLimit: s.limiterFor(k)}, nil
 		}
 	}
-	return &Client{Service: s, key: s.cfg.APIKey, ncbiLimit: s.deploy}, nil
+	return &Client{Service: s, personID: personID, key: s.cfg.APIKey, ncbiLimit: s.deploy}, nil
 }
 
 // limiterFor is one personal key's pace.

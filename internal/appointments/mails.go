@@ -11,8 +11,12 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/emersion/go-ical"
 
 	"hearth/internal/db/store"
 	"hearth/internal/mail"
@@ -45,11 +49,18 @@ func whenText(start, end time.Time, zone *time.Location) string {
 		zone = time.UTC
 	}
 	s, e := start.In(zone), end.In(zone)
-	out := s.Format("Monday 2 January 2006, 15:04")
+	_, first := s.Zone()
+	_, last := e.Zone()
+	clock := "15:04"
+	if first != last || repeatedClock(s) || repeatedClock(e) {
+		clock += " UTC-07:00"
+	}
+	const date = "Monday 2 January 2006, "
+	out := s.Format(date + clock)
 	if e.YearDay() == s.YearDay() && e.Year() == s.Year() {
-		out += " to " + e.Format("15:04")
+		out += " to " + e.Format(clock)
 	} else {
-		out += " to " + e.Format("Monday 2 January 2006, 15:04")
+		out += " to " + e.Format(date+clock)
 	}
 	name := zone.String()
 	if name == "Local" {
@@ -109,9 +120,137 @@ func (m bookerMail) letter(site string) mail.Letter {
 	return l
 }
 
+// render builds the visitor's message without reading Calendar or
+// queueing a job. Only public invitation fields belong in its attachment.
+func (m bookerMail) render(site string, b store.ApptBooking, event eventParts, closed bool, now time.Time) (mail.Message, error) {
+	if closed {
+		m.Link, m.Phone = "", ""
+	}
+	letter := m.letter(site)
+	if closed {
+		letter.Lead = "The video invitation is closed. Contact the organiser about this booking."
+		letter.Button = "View or cancel"
+	}
+	msg, err := letter.Message(b.Email)
+	if err != nil {
+		return mail.Message{}, err
+	}
+	msg.ReplyTo = event.OrganizerEmail
+	if !m.Booked && !m.Moved && !m.Cancelled {
+		return msg, nil // reminder
+	}
+	parts := eventParts{UID: b.EventUid, Start: b.StartsAt, End: b.EndsAt, Zone: event.Zone, Sequence: event.Sequence,
+		Summary: b.Title + " with " + m.Owner, Location: m.Location, URL: m.Link, Method: "REQUEST",
+		OrganizerEmail: event.OrganizerEmail, OrganizerName: m.Owner,
+		AttendeeEmail: b.Email, AttendeeName: b.Name, PartStat: "ACCEPTED"}
+	var lines []string
+	switch {
+	case closed:
+		lines = append(lines, letter.Lead)
+	case m.Cancelled:
+		parts.Method, parts.Cancelled = "CANCEL", true
+	case b.Meeting != nil && m.Link != "":
+		if parts.Location == "" {
+			parts.Location = m.Link
+		}
+		lines = append(lines, bookingMeetingLine(b, m.Link))
+		if m.Phone != "" {
+			lines[len(lines)-1] += "\n" + m.Phone
+		}
+	case m.Link != "":
+		parts.Location = whereText(Rules{Location: m.Location, Link: m.Link})
+	}
+	if m.Manage != "" {
+		lines = append(lines, letter.Button+": "+m.Manage)
+	}
+	parts.Description = strings.Join(lines, "\n\n")
+	if parts.OrganizerEmail == "" {
+		parts.Method = ""
+		msg.Attachments = append(msg.Attachments, mail.Attachment{Name: "booking.ics", Type: "text/calendar", Data: parts.encode(now)})
+	} else {
+		msg.Calendar, msg.Method = parts.encode(now), parts.Method
+	}
+	return msg, nil
+}
+
+// Recover only the scheduling metadata from the queued visitor copy.
+// Older jobs use this same calendar, including an organiser's higher
+// SEQUENCE. Never copy a description, old dial-in, location or answer.
+func queuedInvitation(msg mail.Message, uid string) (eventParts, error) {
+	raw := msg.Calendar
+	if len(raw) == 0 {
+		for _, a := range msg.Attachments {
+			if a.Name == "booking.ics" {
+				raw = a.Data
+				break
+			}
+		}
+	}
+	cal, err := pim.ParseICS(raw)
+	if err != nil {
+		return eventParts{}, err
+	}
+	for _, c := range cal.Children {
+		if c.Name != ical.CompEvent {
+			continue
+		}
+		id := c.Props.Get(ical.PropUID)
+		if id == nil || id.Value != uid {
+			continue
+		}
+		var e eventParts
+		if p := c.Props.Get(ical.PropSequence); p != nil {
+			e.Sequence, err = strconv.Atoi(p.Value)
+			if err != nil {
+				return eventParts{}, err
+			}
+		}
+		if p := c.Props.Get(ical.PropDateTimeStart); p != nil {
+			e.Zone = p.Params.Get(ical.ParamTimezoneID)
+		}
+		if p := c.Props.Get(ical.PropOrganizer); p != nil {
+			e.OrganizerEmail = strings.TrimPrefix(p.Value, "mailto:")
+			e.OrganizerName = p.Params.Get(ical.ParamCommonName)
+		}
+		return e, nil
+	}
+	return eventParts{}, errors.New("booking invitation does not match the queued reservation")
+}
+
+// Rebuild once at delivery, including on retries after a mail outage.
+func (s *Service) closedMeetingMessage(ctx context.Context, b store.ApptBooking, original mail.Message, reminder bool) (mail.Message, error) {
+	m := bookerMail{Title: b.Title, When: whenText(b.StartsAt, b.EndsAt, pim.LoadZone(b.Zone)),
+		Manage: s.origin + "/p/booking/" + s.bookingToken(b.EventUid)}
+	if b.BookedLocation != nil {
+		m.Location = *b.BookedLocation
+	}
+	var event eventParts
+	if !reminder {
+		var err error
+		event, err = queuedInvitation(original, b.EventUid)
+		if err != nil {
+			return mail.Message{}, err
+		}
+		m.Owner = event.OrganizerName
+		m.Moved = b.CalendarMoveRevision > 0 || event.Sequence > 0
+		m.Booked = !m.Moved
+	}
+	if m.Owner == "" {
+		owner, err := s.pim.UserByID(ctx, b.OwnerID)
+		if err != nil {
+			return mail.Message{}, err
+		}
+		m.Owner = ownerName(owner)
+	}
+	msg, err := m.render(s.origin, b, event, true, s.now())
+	msg.ReplyTo = original.ReplyTo
+	return msg, err
+}
+
 // mailBooker writes and queues one mail to a booking's booker. seq is the
 // event's SEQUENCE for the attached invitation or cancellation.
 func (s *Service) mailBooker(ctx context.Context, o offer, b store.ApptBooking, token string, kind mailKind, seq int) {
+	o = o.forBooking(b)
 	if !s.mailOn() || mail.Placeholder(b.Email) {
 		return
 	}
@@ -126,50 +265,25 @@ func (s *Service) mailBooker(ctx context.Context, o offer, b store.ApptBooking, 
 	}
 	if m.Cancelled {
 		// The booking's meeting ended with it: no link to join.
-		m.Link = o.rules.Link
+		m.Link = ""
 	}
 	if !m.Cancelled {
 		m.Manage = s.origin + "/p/booking/" + token
 	} else if b.PageID != nil && o.page.Active {
 		m.Move = s.origin + "/p/book/" + o.page.Slug
 	}
-	msg, err := m.letter(s.origin).Message(b.Email)
+	event := eventParts{Zone: o.rules.Zone, Sequence: seq}
+	if o.owner.Email != "" && !mail.Placeholder(o.owner.Email) {
+		event.OrganizerEmail = o.owner.Email
+	}
+	msg, err := m.render(s.origin, b, event, false, s.now())
 	if err != nil {
 		s.log.WarnContext(ctx, "booking mail not written", "err", err)
 		return
 	}
-	if o.owner.Email != "" && !mail.Placeholder(o.owner.Email) {
-		msg.ReplyTo = o.owner.Email
+	q := queuedMail{Message: msg}
+	if !m.Cancelled {
+		q.Booking = &mailSlot{ID: b.ID, Start: b.StartsAt, End: b.EndsAt, Reminder: kind == mailReminder, Revision: &b.CalendarMoveRevision}
 	}
-	if kind != mailReminder {
-		parts := s.ownerCopy(ctx, o, b, seq)
-		parts.Summary = b.Title + " with " + m.Owner
-		var lines []string
-		if l := s.meetingLink(b); l != "" && !m.Cancelled {
-			lines = append(lines, pim.MeetingLine(l))
-			if m.Phone != "" {
-				lines[len(lines)-1] += "\n" + m.Phone
-			}
-		}
-		if m.Manage != "" {
-			lines = append(lines, "Change or cancel: "+m.Manage)
-		}
-		parts.Description = strings.Join(lines, "\n\n")
-		parts.Method = "REQUEST"
-		if m.Cancelled {
-			parts.Method, parts.Cancelled = "CANCEL", true
-		}
-		if parts.OrganizerEmail == "" {
-			// Without an organizer an invitation is not one: plain
-			// iCalendar to save, no method.
-			parts.Method = ""
-			parts.Alarm = 0
-		}
-		msg.Calendar, msg.Method = parts.encode(s.now()), parts.Method
-		if parts.Method == "" {
-			msg.Calendar = nil
-			msg.Attachments = append(msg.Attachments, mail.Attachment{Name: "booking.ics", Type: "text/calendar", Data: parts.encode(s.now())})
-		}
-	}
-	s.queueMail(ctx, msg)
+	s.queueMail(ctx, q)
 }

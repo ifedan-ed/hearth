@@ -15,7 +15,7 @@
 //    (the bibliography one field over a paragraph per work, with the
 //    style's hanging indent).
 //
-// 4. A .docx written by Zotero in Word (its bibliography five paragraphs,
+// 4. A Word/Zotero-format .docx fixture (its bibliography five paragraphs,
 //    web/e2e/fixtures/references/zotero-word.docx): Refresh, APA,
 //    Vancouver again, saved and reopened, the bibliography one whole field
 //    over a paragraph per work every time.
@@ -206,8 +206,10 @@ test('Office: browse, PubMed with its abstract and Save to, one and several cita
   // library, in every field, and PubMed or not.
   const box = p.locator('#search')
   await expect(box).toHaveAttribute('placeholder', `Search ${collName}`)
+  // A saved PubMed hit can itself contain the words "In your library".
+  const libraryResults = p.locator('.group').filter({ has: p.getByRole('heading', { name: 'In your library', exact: true }) })
   await box.fill(`by Bravo`)
-  await expect(p.locator('.group', { hasText: 'In your library' }).locator('.result', { hasText: 'by Bravo' })).toBeVisible({ timeout: 30_000 })
+  await expect(libraryResults.locator('.result', { hasText: 'by Bravo' })).toBeVisible({ timeout: 30_000 })
   await p.getByRole('button', { name: 'Search options' }).click()
   await shot(page, info, '3-search-menu')
   await p.getByRole('menuitemradio', { name: 'All libraries' }).click()
@@ -218,16 +220,16 @@ test('Office: browse, PubMed with its abstract and Save to, one and several cita
   // journal's name (J Test) only in All Fields.
   await box.fill(`Alpha${run} 2011`)
   // (the first test made works of the same names: any of them)
-  await expect(p.locator('.group', { hasText: 'In your library' }).locator('.result', { hasText: 'by Alpha' }).first()).toBeVisible({ timeout: 30_000 })
+  await expect(libraryResults.locator('.result', { hasText: 'by Alpha' }).first()).toBeVisible({ timeout: 30_000 })
   await box.fill(`"J Test" Bravo${run}`)
-  await expect(p.locator('.group', { hasText: 'In your library' }).getByText('No matches')).toBeVisible({ timeout: 30_000 })
+  await expect(libraryResults.getByText('No matches')).toBeVisible({ timeout: 30_000 })
   await p.getByRole('button', { name: 'Search options' }).click()
   await p.getByRole('menuitemradio', { name: 'All Fields' }).click()
-  await expect(p.locator('.group', { hasText: 'In your library' }).locator('.result', { hasText: 'by Bravo' }).first()).toBeVisible({ timeout: 30_000 })
+  await expect(libraryResults.locator('.result', { hasText: 'by Bravo' }).first()).toBeVisible({ timeout: 30_000 })
   await shot(page, info, '3-search-all-fields')
   // A work's details: every author, the journal, the abstract; Esc
   // closes the card and leaves the panel open.
-  await p.locator('.group', { hasText: 'In your library' }).locator('.result', { hasText: 'by Bravo' }).first().locator('.title').click()
+  await libraryResults.locator('.result', { hasText: 'by Bravo' }).first().locator('.title').click()
   const card = p.getByRole('dialog')
   await expect(card.locator('#details-authors')).toContainText(`Bravo${run}`, { timeout: 30_000 })
   await expect(card.locator('#details-where')).toContainText('J Test')
@@ -240,7 +242,8 @@ test('Office: browse, PubMed with its abstract and Save to, one and several cita
   await box.fill('')
   await places.getByRole('button', { name: new RegExp('^' + collName) }).click()
   await box.fill('GenBank[ti] AND 2013[dp] AND Nucleic Acids Res[ta]')
-  const paper = p.locator('.group', { hasText: 'PubMed' }).locator('.result', { hasText: /GenBank/ }).first()
+  const pubmed = p.locator('.group').filter({ has: p.getByRole('heading', { name: 'PubMed', exact: true }) })
+  const paper = pubmed.locator('.result', { hasText: /GenBank/ }).first()
   await expect(paper).toBeVisible({ timeout: 60_000 })
   await paper.locator('.title').click()
   await expect(card.locator('#details-abstract')).toContainText(/GenBank/, { timeout: 30_000 })
@@ -249,9 +252,10 @@ test('Office: browse, PubMed with its abstract and Save to, one and several cita
   // A press outside the card closes it.
   await p.locator('#details-scrim').click({ position: { x: 5, y: 5 } })
   await expect(card).toBeHidden()
-  await expect(p.getByLabel('Save PubMed papers to')).toHaveValue(/\d+/)
-  await paper.getByRole('button', { name: /^Save to your library/ }).click()
-  await expect(p.getByText(`Saved to ${collName}`)).toBeVisible({ timeout: 60_000 })
+  await expect(pubmed.getByLabel('Save PubMed papers to').locator('option:checked')).toHaveText(`My library / ${collName}`)
+  await paper.getByRole('button', { name: new RegExp(`^Save to My library / ${collName}: `) }).click()
+  await expect(p.getByRole('status')).toHaveText(`Saved to ${collName}`, { timeout: 60_000 })
+  await expect(paper.getByRole('button', { name: new RegExp(`^Saved to My library / ${collName}: `) })).toHaveText('Saved')
   await shot(page, info, '3-pubmed-saved')
   expect(((await s.call('GET', `/references/libraries/${lib}/items?collections=${coll}`)).items as { title: string }[]).some((r) => /GenBank/.test(r.title))).toBe(true)
   await box.fill('')
@@ -288,7 +292,7 @@ test('Office: browse, PubMed with its abstract and Save to, one and several cita
   await p.locator('.picked', { hasText: 'by Alpha' }).getByRole('button', { name: 'Remove from the citation' }).click()
   await shot(page, info, '3-editing')
   await p.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(p.getByText('Citation saved')).toBeVisible({ timeout: 30_000 })
+  await expect(p.getByRole('status')).toHaveText('Citation saved', { timeout: 30_000 })
   await saveDoc(page, ed)
   expect(await until(async () => { got = docx(await s.bytes('/' + name)); return got.fields.length === 3 && got.fields[2].includes(`Echo${run}`) && !got.fields[2].includes(`Alpha${run}`) }, 60_000)).toBe(true)
 
@@ -305,7 +309,7 @@ test('Office: browse, PubMed with its abstract and Save to, one and several cita
   expect(apa!.length).toBe(4)
   for (const p of apa!) expect(p.ind).toMatch(/w:hanging="720"/)
   await p.getByLabel('Find a style').fill('Vancouver')
-  await p.getByRole('radio', { name: /Vancouver/ }).first().check()
+  await p.getByRole('radio', { name: /^NLM\/Vancouver: .* \(citation-sequence\)/ }).check()
   await expect(p.getByText('Style applied')).toBeVisible({ timeout: 60_000 })
   await tabButton(ed, 'Refresh')
   await saveDoc(page, ed)
@@ -319,7 +323,7 @@ test('Office: browse, PubMed with its abstract and Save to, one and several cita
   void api; void readFileSync
 })
 
-test('Office: a .docx from Word and Zotero, refreshed, APA and Vancouver, saved and reopened', async ({ page }, info) => {
+test('Office: a Word/Zotero-format .docx fixture, refreshed, APA and Vancouver, saved and reopened', async ({ page }, info) => {
   test.setTimeout(900_000)
   page.on('pageerror', (e) => console.log(`pageerror: ${e.message}`))
   const s = await session()
@@ -361,17 +365,23 @@ test('Office: a .docx from Word and Zotero, refreshed, APA and Vancouver, saved 
   await whole((b) => /Adeyemi, T\./.test(b[0].text) && b.every((x) => /w:hanging="720"/.test(x.ind)))
   await shot(page, info, '4-word-apa')
   await p.getByLabel('Find a style').fill('Vancouver')
-  await p.getByRole('radio', { name: /Vancouver/ }).first().check()
+  await p.getByRole('radio', { name: /^NLM\/Vancouver: .* \(citation-sequence\)/ }).check()
   await expect(p.getByText('Style applied')).toBeVisible({ timeout: 60_000 })
   await saveDoc(page, ed)
   await whole((b) => /^1\./.test(b[0].text))
   await shot(page, info, '4-word-vancouver')
-  // Reopened: the editor reads the bibliography back as a field.
+  // Reopen without Refresh. Check all three original citation identities,
+  // the single bibliography and the marks the panel reads from the editor.
   await page.goto('/files/all')
   ed = await open()
-  await expect.poll(() => ed.evaluate(() => ((window as unknown as { editor: { pluginMethod_GetAllAddinFields: () => { Value: string }[] } }).editor
-    .pluginMethod_GetAllAddinFields()).filter((f) => f.Value.startsWith('ZOTERO_BIBL')).length), { timeout: 30_000 }).toBe(1)
-  await page.waitForTimeout(1500)
+  await expect.poll(() => ed.evaluate(() => {
+    const { editor } = window as unknown as { editor: { pluginMethod_GetAllAddinFields: () => { Value: string }[] } }
+    return editor.pluginMethod_GetAllAddinFields().map(({ Value }) =>
+      Value.startsWith('ZOTERO_ITEM CSL_CITATION ') ? JSON.parse(Value.slice(Value.indexOf('{'))).citationID : Value.split(' ')[0])
+  }), { timeout: 30_000 }).toEqual(['Ab1', 'Kq2', 'Zz9', 'ZOTERO_BIBL'])
+  await tabButton(ed, 'Citation list')
+  const reopened = await panel(page)
+  await expect(reopened.locator('.doc-item .mark')).toHaveText(['(1)', '(2)', /^\(3[–-]5\)$/, 'Bibliography'], { timeout: 30_000 })
   await shot(page, info, '4-word-reopened')
   await s.ctx.dispose()
 })

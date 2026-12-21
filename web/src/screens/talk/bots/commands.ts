@@ -13,13 +13,6 @@ export const COMMANDS = [
   { id: 'remind', name: 'Reminder', start: '/remind me in ' },
 ] as const
 
-// isCommand says whether a message is a command: "/word" at its start
-// ("/xkcd" is the picker's, not the server's).
-export function isCommand(text: string): boolean {
-  const m = /^\s*\/([a-z]+)(\s|$)/i.exec(text)
-  return !!m && m[1].toLowerCase() !== 'xkcd'
-}
-
 // fill puts a command's start into the composer and its caret at the end.
 export function fill(field: HTMLTextAreaElement | null, text: string) {
   if (!field) return

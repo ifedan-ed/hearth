@@ -30,6 +30,8 @@
 .qa-priority { background: var(--warn-soft); }
 .qa-chips { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 0 0 8px 32px; }
 .qa-chip { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; min-height: 24px; border-radius: var(--radius-pill); font-size: var(--font-size-200); color: var(--text); }
+/* A label or section from a synced task can be a single long word. */
+.qa-chip, .tmeta span, .tgroup-head h2, .tfield .chip, .tsubname, .tparent .link-btn { overflow-wrap: anywhere; max-width: 100%; }
 /* A touch screen's fields are 44 px and at least 16 px (styles.css): the
    copy behind the field follows, or its marks would stand off the words. */
 @media (pointer: coarse) {
@@ -51,13 +53,16 @@
 .trow.pending { opacity: .7; }
 .trow.done .ttitle { text-decoration: line-through; color: var(--muted); }
 .tcheck { border: 0; background: none; padding: 4px; border-radius: 50%; color: var(--muted); cursor: pointer; display: grid; place-items: center; flex: none; }
-.tcheck:hover { color: var(--accent); }
+.tcheck:disabled { cursor: default; }
+.tcheck:enabled:hover { color: var(--accent); }
 .tcheck[aria-checked='true'] { color: var(--ok); }
 /* The circle says the priority, as Todoist's does. */
 .tcheck.p-high { color: var(--danger); }
 .tcheck.p-medium { color: var(--warn); }
 .tcheck.p-low { color: var(--accent); }
-.ttext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ttext { flex: 1; min-width: var(--click); min-height: var(--click); display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  padding: 0; border: 0; background: none; text-align: start; cursor: inherit; }
+.ttext:focus-visible { outline-offset: 0; }
 .ttitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tmeta { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: var(--font-size-200); color: var(--muted); }
 .tmeta:empty { display: none; }
@@ -75,9 +80,11 @@
 .tshowdone { align-self: flex-start; color: var(--accent-soft-text); }
 
 .tpanel { padding: 12px 20px 48px; display: flex; flex-direction: column; gap: 16px; }
-.tpanel-list { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--font-size-300); }
+.tpanel-list { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: var(--font-size-300); }
+.tpanel-list [title] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.treadonly { flex: none; }
 .tpanel-title { display: flex; gap: 6px; align-items: flex-start; }
-.tsummary { flex: 1; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; font: inherit; font-size: var(--font-size-500); font-weight: 600; color: var(--text); resize: none; padding: 4px 6px; field-sizing: content; min-height: 1.6em; }
+.tsummary { flex: 1; min-width: 0; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; font: inherit; font-size: var(--font-size-500); font-weight: 600; color: var(--text); resize: none; padding: 4px 6px; field-sizing: content; min-height: 1.6em; }
 .tsummary:hover { border-color: var(--border); }
 .tsummary:focus { outline: none; border-color: var(--focus); background: var(--surface); }
 .tsummary.done { text-decoration: line-through; color: var(--muted); }
@@ -87,12 +94,17 @@
 .tsubrow.done .tsubname { text-decoration: line-through; color: var(--muted); }
 .tsubname { color: var(--text); font-weight: 400; text-align: left; }
 .tsubadd { display: flex; align-items: center; gap: 8px; color: var(--accent); padding: 4px 4px; }
-.tsubadd input { flex: 1; border: 0; background: transparent; outline: none; min-height: 34px; font: inherit; color: var(--text); }
+.tsubadd input { flex: 1; min-width: 0; border: 0; background: transparent; min-height: 34px; font: inherit; color: var(--text); }
 .tfields { display: flex; flex-direction: column; gap: 4px; }
 .tfield { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .tfield > span:first-child { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--font-size-300); }
 .tfield select { min-height: 36px; }
-.tdate { display: flex; gap: 6px; align-items: center; }
+/* Date and time keep their native width. On a narrow panel break before
+   the time so the clear button is never stranded on a line of its own. */
+.tdate, .tdate-time { display: flex; gap: 6px; align-items: center; }
+.tdate { max-width: 100%; flex-wrap: wrap; justify-content: flex-end; }
+.tfield .chips, .tpanel select, .tdatetime { max-width: 100%; }
+.tfield .chip button, .tpanel-foot .btn { flex: none; }
 .tdatetime { min-height: 36px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
 .talarms .chips { justify-content: flex-end; align-items: center; }
 .talarms select { min-height: 32px; }
@@ -105,11 +117,12 @@
 .tnotes { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
 .tnotes:focus { outline: none; border-color: var(--focus); }
 .tpanel-foot { display: flex; gap: 8px; align-items: center; }
-.tpanel-foot select { min-height: 38px; }
+.tpanel-foot select { min-width: 0; min-height: 38px; }
 .tcreated { font-size: var(--font-size-200); margin: 0; }
 
-@media (max-width: 1100px) {
-
+@media (pointer: coarse) {
+  .tfield .chip button { min-width: var(--click); min-height: var(--click); margin: 0; }
+  .tprogress input { min-height: var(--click); }
 }
 @media (max-width: 720px) {
   .tmain { padding: 6px 16px 80px; }

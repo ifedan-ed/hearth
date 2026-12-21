@@ -48,6 +48,29 @@ file nothing mounts. Called once from the ConfigMap.
 {{- range $name, $e := .Values.secrets.env -}}
 {{- if hasSuffix "_FILE" $name }}{{ fail (printf "secrets.env.%s: a *_FILE setting goes in secrets.files" $name) }}{{ end -}}
 {{- end -}}
+{{- /* All roles read the same provider registration. Refuse an incomplete
+pair, a secret supplied as a value, or a mount missing from a role. */ -}}
+{{- range $id, $file := dict
+  "CONFERENCE_GOOGLE_CLIENT_ID" "CONFERENCE_GOOGLE_CLIENT_SECRET_FILE"
+  "CONFERENCE_ZOOM_CLIENT_ID" "CONFERENCE_ZOOM_CLIENT_SECRET_FILE"
+  "CONFERENCE_MICROSOFT_CLIENT_ID" "CONFERENCE_MICROSOFT_CLIENT_SECRET_FILE"
+  "BIGBLUEBUTTON_URL" "BIGBLUEBUTTON_SECRET_FILE" -}}
+{{- $raw := trimSuffix "_FILE" $file -}}
+{{- range $where, $values := dict "config" $.Values.config "web.config" $.Values.web.config "jobs.config" $.Values.jobs.config "secrets.env" $.Values.secrets.env -}}
+{{- if hasKey $values $raw }}{{ fail (printf "%s.%s: use secrets.files.%s" $where $raw $file) }}{{ end -}}
+{{- if and (ne $where "config") (hasKey $values $id) }}{{ fail (printf "%s.%s: set config.%s for all roles" $where $id $id) }}{{ end -}}
+{{- end -}}
+{{- $mount := get $.Values.secrets.files $file -}}
+{{- $enabled := not (empty (get $.Values.config $id)) -}}
+{{- if ne $enabled (not (empty $mount)) }}{{ fail (printf "set config.%s and secrets.files.%s together" $id $file) }}{{ end -}}
+{{- if and $enabled (not (hasPrefix "https://" $.Values.publicURL)) (hasPrefix "CONFERENCE_" $id) }}{{ fail "meeting accounts require an HTTPS publicURL" }}{{ end -}}
+{{- end -}}
+{{- if and .Values.secrets.files.BIGBLUEBUTTON_CA_FILE (not .Values.config.BIGBLUEBUTTON_URL) }}{{ fail "BIGBLUEBUTTON_CA_FILE requires BIGBLUEBUTTON_URL and its secret" }}{{ end -}}
+{{- range $name, $file := .Values.secrets.files -}}
+{{- if and (or (hasPrefix "CONFERENCE_" $name) (hasPrefix "BIGBLUEBUTTON_" $name)) $file $file.roles -}}
+{{- if not (and (has "web" $file.roles) (has "jobs" $file.roles)) }}{{ fail (printf "secrets.files.%s must be available to web and jobs" $name) }}{{ end -}}
+{{- end -}}
+{{- end -}}
 {{- /* The mail channel is the listener and its key together, on web only
 (config refuses one without the other). */ -}}
 {{- $key := index .Values.secrets.files "MAIL_SERVICE_KEY_FILE" -}}

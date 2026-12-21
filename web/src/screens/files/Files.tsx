@@ -1,7 +1,7 @@
 // Files: the app's frame (its navigation, the trash and the quota at its
 // foot) around the browser and the other views. Loaded on first visit,
 // with its own styles.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ScreenProps } from '../../shell/modules'
 import { HostedNav } from '../../shell/HostedNav'
 import { useRegistry } from '../../shell/registry'
@@ -35,7 +35,14 @@ export default function Files(props: ScreenProps) {
   // A guest has no files of their own: their Files is Shared, With you,
   // and the folders shared with them open from there.
   const guest = boot.user?.kind === 'guest'
-  const section = guest && (path === '/files' || path === '/files/all') ? 'shared' : path === '/files' || seg === 'all' ? 'all' : seg
+  // A file shared directly with a guest sits in their read-only root.
+  // Let that visit through even after Browser consumes the query.
+  const guestHome = useMemo(() => {
+    if (!guest || path !== '/files/all') return guest && path === '/files'
+    const q = new URLSearchParams(location.search)
+    return !q.has('open') && !q.has('details') && !q.has('select')
+  }, [guest, path])
+  const section = guestHome ? 'shared' : path === '/files' || seg === 'all' ? 'all' : seg
   // The uploader is the frame's, not the folder view's: what goes up keeps
   // going (and stays in the panel) while one moves to Recent or another
   // folder, and a place in the navigation can take a drop. The folder on

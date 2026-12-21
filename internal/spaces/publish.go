@@ -711,7 +711,7 @@ func (s *Service) PublicPicture(ctx context.Context, p *Publication, pageID int6
 	if err != nil || d.IsDir || !strings.HasPrefix(d.Mime, "image/") || o.lib.ContentApproval && d.Approval != "" && d.Approval != "approved" {
 		return nil, "", fault.NotFound
 	}
-	data, mime, _, err := s.files.Preview(ctx, o.fu, b.Path, size, size)
+	data, mime, _, err := s.preview(ctx, q, o, b.Path, size, size, d.ID, "")
 	if err != nil {
 		return nil, "", fault.NotFound
 	}

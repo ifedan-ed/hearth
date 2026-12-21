@@ -53,7 +53,7 @@ const day = (offset: number, hour: number, min = 0) => {
   return `${d.toISOString().slice(0, 10)}T${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}:00`
 }
 
-type Seed = { ids: Record<string, number>; space: string; table: number; board: number; notePage: number }
+type Seed = { ids: Record<string, number>; space: string; library: number; table: number; board: number; notePage: number }
 let seeded: Promise<Seed> | null = null
 
 /** The demo people and their sample data, once per run. */
@@ -75,8 +75,41 @@ async function seed(baseURL: string): Promise<Seed> {
     photo: await put('/Holiday photos/Harbour.png', fx('photo.png')),
   }
   await put('/Projects/Budget 2026.csv', 'item,cost\nVenue,1200\nCatering,400\nPrinting,150\n')
-  await put('/Projects/Meeting notes.md', '# Meeting notes\n\n- Budget agreed\n- Venue booked for June\n')
-  await put('/Projects/Timeline.txt', 'March: drafts\nApril: review\nMay: print\n')
+  await put('/Projects/Meeting notes.md', `# Meeting notes
+
+The summer workshop will take place on **14 June** in the library.
+
+## Decisions
+
+- Keep the morning free for demonstrations.
+- Open the garden for lunch.
+- Print a copy of the programme for each guest.
+
+## Preparations
+
+- [x] Agree the budget
+- [x] Book the library
+- [ ] Confirm the speakers
+
+## Invitations
+
+Sam will send the first invitations on Monday.`)
+  await put('/Projects/Timeline.txt', `Summer workshop
+
+March
+Agree a date with the library and confirm the room.
+Ask each speaker for a short introduction.
+
+April
+Send invitations to the local schools.
+Check the seating plan with the library team.
+
+May
+Collect replies and arrange lunch.
+Print the programme and name badges.
+
+14 June
+The doors open at 9 am. Sam will meet the speakers at reception.`)
   await put('/Projects/Drafts/Outline.md', '# Outline\n')
   await a.call('POST', '/shares', { path: '/Projects', type: 'user', withId: sam.id, permissions: 3 }).catch(() => {})
   await a.call('POST', '/shares', { path: '/Projects/Report.pdf', type: 'link', permissions: 1, label: 'For the board' })
@@ -115,7 +148,7 @@ async function seed(baseURL: string): Promise<Seed> {
   const space = await a.call('GET', `/space-of-team/${team.id}`)
   const lib = (await a.call('GET', `/spaces/${space.id}/contents`)).libraries[0].id as number
   for (const f of ['Brand guide.pdf', 'Campaign brief.md', 'Logo.png']) {
-    await a.call('PUT', `/spaces/${space.id}/libraries/${lib}/content?path=${encodeURIComponent('/' + f)}`, f.endsWith('.png') ? fx('photo.png') : f.endsWith('.pdf') ? fx('doc.pdf') : '# Campaign brief\n')
+    await a.call('PUT', `/spaces/${space.id}/libraries/${lib}/content?path=${encodeURIComponent('/' + f)}`, f.endsWith('.png') ? fx('photo.png') : f.endsWith('.pdf') ? fx('brochure.pdf') : '# Campaign brief\n')
   }
 
   const nb = await a.call('POST', '/notes/notebooks', { name: 'Project' })
@@ -135,7 +168,7 @@ async function seed(baseURL: string): Promise<Seed> {
   for (const [st, title, description] of cards) await a.call('POST', `/deck/stacks/${stacks[st]}/cards`, { title, ...(description ? { description } : {}) })
 
   await a.dispose()
-  return { ids, space: space.slug as string, table: table.id as number, board: board.id as number, notePage: notePage.id as number }
+  return { ids, space: space.slug as string, library: lib, table: table.id as number, board: board.id as number, notePage: notePage.id as number }
 }
 
 async function asAlex(page: Page, baseURL: string) {
@@ -153,6 +186,49 @@ test('signed out', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByLabel('Username or email')).toBeVisible()
   })
+})
+
+test('resizing a landscape picture to a square', async ({ page, baseURL }) => {
+  await asAlex(page, baseURL!)
+  await shot(page, 'photos-resize-fit', async () => {
+    // The sample is the same CC0 picture as on sign-in (Sergei Akulich).
+    const photo = readFileSync(join(import.meta.dirname, '../src/screens/signin/photos/azure-lake-1600.jpg'))
+    await uploadFile(baseURL!, 'alex', '/Documents/Azure lake.jpg', photo)
+    await page.goto('/files/all/Documents')
+    await page.getByRole('link', { name: 'Azure lake.jpg', exact: true }).click()
+    const viewer = page.getByRole('dialog', { name: 'Azure lake.jpg' })
+    await expect(viewer.locator('.pic-stage')).toHaveAttribute('data-ready', 'true')
+    await viewer.getByRole('button', { name: 'Edit', exact: true }).click()
+    const editor = page.getByRole('dialog', { name: 'Edit Azure lake.jpg' })
+    await editor.getByRole('checkbox', { name: 'Keep proportions' }).uncheck()
+    await editor.getByLabel('Width (px)').fill('800')
+    await editor.getByLabel('Height (px)').fill('800')
+    await editor.getByLabel('Height (px)').blur()
+    await expect(editor.getByRole('radio', { name: 'Fit', exact: true })).toBeChecked()
+    await expect(editor.getByLabel('Result size')).toHaveText('800 × 800 px')
+    await expect(editor.locator('canvas.ed-canvas')).toHaveAttribute('data-drawn', /\d+/)
+  })
+})
+
+test('text and Markdown editors', async ({ page, baseURL }) => {
+  await asAlex(page, baseURL!)
+  for (const [file, field, picture] of [
+    ['Timeline.txt', 'Text', 'text-editor'],
+    ['Meeting notes.md', 'Markdown', 'markdown-editor'],
+  ]) {
+    await shot(page, picture, async () => {
+      await page.goto('/files/all/Projects')
+      await page.getByRole('link', { name: file, exact: true }).click()
+      const v = page.getByRole('dialog', { name: file })
+      await v.getByRole('button', { name: 'Edit', exact: true }).click()
+      const source = v.getByRole('textbox', { name: field, exact: true })
+      await expect(source).toBeVisible()
+      if (field === 'Markdown') await expect(v.getByRole('article', { name: 'Preview' })).toContainText('Invitations')
+      await source.blur()
+    })
+    const dialog = page.getByRole('dialog', { name: file })
+    if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  }
 })
 
 test('home, files and sharing', async ({ page, baseURL }) => {
@@ -199,6 +275,13 @@ test('spaces, notes, tables, deck', async ({ page, baseURL }) => {
     await page.goto(`/spaces/${s.space}`)
     await expect(page.getByRole('heading', { name: 'Marketing' }).first()).toBeVisible()
   })
+  await shot(page, 'spaces-document', async () => {
+    await page.goto(`/spaces/${s.space}/libraries/${s.library}`)
+    await page.getByRole('grid', { name: 'Files' }).getByRole('button', { name: 'Brand guide.pdf' }).click()
+    const reader = page.getByRole('dialog', { name: 'Brand guide.pdf' })
+    await expect(reader.getByRole('button', { name: 'Details' })).toBeVisible()
+    await expect(reader.locator('canvas[data-page="1"]')).toBeVisible()
+  })
   // The space published to the web, as a reader with no account sees it
   // (the server's own pages: the same browser shows them signed in too).
   await shot(page, 'spaces-published', async () => {
@@ -239,9 +322,17 @@ test('calendar, contacts, tasks, appointments', async ({ page, baseURL }) => {
     await page.getByLabel('Location').fill('Room 2').catch(() => {})
   })
   await page.keyboard.press('Escape')
-  await shot(page, 'calendar-appointments', async () => {
+  await shot(page, 'calendar-appointment-type', async () => {
     await page.goto('/appointments')
-    await page.waitForTimeout(800)
+    await page.getByRole('button', { name: 'New page' }).click()
+    await page.getByLabel('Name', { exact: true }).fill('Phone consultation')
+    await page.getByLabel('Appointment type').selectOption('phone')
+    await page.getByLabel('Name', { exact: true }).blur()
+  })
+  await shot(page, 'calendar-appointments', async () => {
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('link', { name: 'Phone consultation' })).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeHidden()
   })
   await shot(page, 'contacts', async () => {
     await page.goto('/contacts')
@@ -428,6 +519,12 @@ test('references', async ({ page, baseURL }) => {
   await shot(page, 'references-library', async () => {
     await page.goto(`/references/${lib}/c/${review}`)
     await expect(page.getByRole('heading', { level: 1, name: 'Literature review' })).toBeVisible()
+  })
+  await shot(page, 'references-add', async () => {
+    await page.getByRole('button', { name: 'Add reference', exact: true }).click()
+    const d = page.getByRole('dialog', { name: 'Add references' })
+    await expect(d.getByText('Literature review', { exact: true })).toBeVisible()
+    await d.getByLabel('DOI, PMID, PMCID, arXiv or ISBN').fill('10.5555/cmj.2025.034\n99000002\n10.5555/chr.2025.8')
   })
   await shot(page, 'references-duplicates', async () => {
     await page.goto(`/references/${lib}/duplicates`)

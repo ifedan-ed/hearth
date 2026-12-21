@@ -6,7 +6,7 @@
 // the file as text. Every editor ends with the same text, and so does
 // the file, which the server writes. The time a keystroke takes to reach
 // the other editor is measured.
-import { expect, request, test, type Browser, type TestInfo } from '@playwright/test'
+import { expect, request, test, type Browser, type Page, type TestInfo } from '@playwright/test'
 import { isPhone, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
 
 async function owner(baseURL: string, info: TestInfo) {
@@ -18,7 +18,11 @@ async function owner(baseURL: string, info: TestInfo) {
   const q = encodeURIComponent
   return {
     name,
-    put: (p: string, body: string) => ctx.put(`/api/v1/files/content?path=${q(p)}`, { data: body, headers: h }),
+    put: async (p: string, body: string) => {
+      const saved = await ctx.put(`/api/v1/files/content?path=${q(p)}`, { data: body, headers: h })
+      expect(saved.status()).toBe(200)
+      return await saved.json() as { id: number }
+    },
     mkdir: (p: string) => ctx.post('/api/v1/files/folder', { data: { path: p }, headers: h }),
     read: async (p: string) => (await ctx.get(`/api/v1/files/content?path=${q(p)}`)).text(),
     dispose: () => ctx.dispose(),
@@ -26,19 +30,54 @@ async function owner(baseURL: string, info: TestInfo) {
 }
 
 // editor opens the file in a new browser context, signed in, editing.
-async function editor(browser: Browser, info: TestInfo, baseURL: string, user: string, folder: string, file: string) {
+async function editor(browser: Browser, info: TestInfo, baseURL: string, user: string, folder: string, file: string, joiningId?: number) {
   const ctx = await browser.newContext({ ...(info.project.use as object), baseURL })
   const page = await ctx.newPage()
   await signIn(page, user, password)
   await signedIn(page)
+  return openEditor(page, folder, file, joiningId)
+}
+
+const contentOf = (url: URL, path: string) => url.pathname === '/api/v1/files/content' && url.searchParams.get('path') === path
+
+// An existing editor's autosave can land between the folder listing and
+// the selected read. A later join accepts that change just once, by
+// choosing Reload on the same document.
+async function openEditor(page: Page, folder: string, file: string, joiningId?: number) {
   await page.goto('/files/all/' + encodeURIComponent(folder))
-  await page.getByRole('link', { name: file, exact: true }).click()
+  const link = page.getByRole('link', { name: file, exact: true })
   const v = page.getByRole('dialog', { name: file })
-  await v.getByRole('button', { name: 'Edit' }).click()
+  const edit = v.getByRole('button', { name: 'Edit', exact: true })
+  let reloaded = false
+  if (joiningId === undefined) {
+    await link.click()
+  } else {
+    const read = () => page.waitForResponse((r) =>
+      r.request().method() === 'GET' && contentOf(new URL(r.url()), `${folder}/${file}`), { timeout: 45_000 })
+    const [opened] = await Promise.all([read(), link.click()])
+    const selected = new URL(opened.url()).searchParams
+    expect(selected.get('expectedFileId')).toBe(String(joiningId))
+    expect(selected.get('expectedEtag')).toBeTruthy()
+    if (opened.status() === 412) {
+      const alert = v.getByRole('alert').filter({ hasText: 'The file changed. Reload to see the latest version.' })
+      await expect(alert).toBeVisible()
+      await expect(edit).toHaveCount(0)
+      const [latest] = await Promise.all([read(), alert.getByRole('button', { name: 'Reload', exact: true }).click()])
+      expect(latest.status()).toBe(200)
+      const query = new URL(latest.url()).searchParams
+      expect(query.get('expectedFileId')).toBe(String(joiningId))
+      expect(query.has('expectedEtag')).toBe(false)
+      reloaded = true
+    } else {
+      expect(opened.status()).toBe(200)
+    }
+    await expect(edit).toBeVisible({ timeout: 30_000 })
+  }
+  await edit.click()
   const cm = v.getByRole('textbox', { name: 'Typst source' })
   await expect(cm).toBeVisible()
   await expect(v.getByRole('status').filter({ hasText: /Saved|Saving/ })).toBeVisible()
-  return { ctx, page, v, cm }
+  return { ctx: page.context(), page, v, cm, reloaded }
 }
 
 type Ed = Awaited<ReturnType<typeof editor>>
@@ -76,7 +115,7 @@ test('two and three people edit one document at once', async ({ browser, baseURL
   test.setTimeout(600_000)
   const o = await owner(baseURL!, info)
   await o.mkdir('/Live')
-  await o.put('/Live/doc.typ', start)
+  const { id } = await o.put('/Live/doc.typ', start)
   const a = await editor(browser, info, baseURL!, o.name, '/Live', 'doc.typ')
   const b = await editor(browser, info, baseURL!, o.name, '/Live', 'doc.typ')
 
@@ -105,7 +144,7 @@ test('two and three people edit one document at once', async ({ browser, baseURL
   await shot(a.page, info, 'typst-live-01-two')
 
   // A third joins and all three type together.
-  const c = await editor(browser, info, baseURL!, o.name, '/Live', 'doc.typ')
+  const c = await editor(browser, info, baseURL!, o.name, '/Live', 'doc.typ', id)
   await same([a, b, c], ['Bob wrote this.'])
   await at(c, 1)
   await at(a, 7)
@@ -146,6 +185,36 @@ test('two and three people edit one document at once', async ({ browser, baseURL
   await shot(c.page, info, 'typst-live-03-rejoined')
   for (const e of [a, b, c]) await e.ctx.close()
   await o.dispose()
+})
+
+test('a later editor reloads the same document when an autosave wins the first read', async ({ browser, page, baseURL }, info) => {
+  test.skip(isPhone(info), 'the desktop join after an autosave')
+  test.setTimeout(180_000)
+  const o = await owner(baseURL!, info)
+  await o.mkdir('/Live')
+  const { id } = await o.put('/Live/doc.typ', start)
+  const a = await editor(browser, info, baseURL!, o.name, '/Live', 'doc.typ')
+  try {
+    await signIn(page, o.name, password)
+    await signedIn(page)
+    // Hold only the selected read until the live service writes A's
+    // change. The server itself must refuse the now stale revision.
+    await page.route((url) => contentOf(url, '/Live/doc.typ'), async (route) => {
+      await at(a, 'end')
+      await a.page.keyboard.type('Before joining.')
+      await expect.poll(() => o.read('/Live/doc.typ'), { timeout: 30_000 }).toContain('Before joining.')
+      await route.continue()
+    }, { times: 1 })
+    const b = await openEditor(page, '/Live', 'doc.typ', id)
+    expect(b.reloaded).toBe(true)
+    await same([a, b], ['Before joining.'])
+    await at(b, 'end')
+    await b.page.keyboard.type(' After joining.')
+    await same([a, b], ['Before joining. After joining.'])
+  } finally {
+    await a.ctx.close()
+    await o.dispose()
+  }
 })
 
 test('co-editing on a phone', async ({ browser, baseURL }, info) => {

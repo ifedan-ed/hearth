@@ -74,6 +74,14 @@ function way() {
   return w && c ? { base: w.base(c), headers: w.headers() } : null
 }
 
+// A response belongs to the attempt and connection that requested it.
+// The same call id can come back in a fresh tab connection.
+function currentRoom() {
+  const by = live.breakoutWay()
+  const room = live.lkRoom()
+  return () => !!by && by === live.breakoutWay() && room === live.lkRoom()
+}
+
 // ask asks the call's breakout rooms (path under them); askCall asks
 // the call itself (End for everyone).
 const ask = <T>(method: string, path: string, body?: unknown) => askCall<T>(method, '/breakouts' + path, body)
@@ -150,12 +158,14 @@ function target(plan: Breakouts): number {
 
 // go moves this tab into room n of the call, unless it is there.
 async function go(n: number) {
+  const by = live.breakoutWay()
   await moving
-  if ((live.getLive()?.part ?? 0) === n || !live.getLive()) return
+  if (by !== live.breakoutWay() || (live.getLive()?.part ?? 0) === n || !live.getLive()) return
+  const current = currentRoom()
   moving = (async () => {
     try {
       const j = await ask<Joining>('POST', '/join', { room: n })
-      await live.moveTo(j, n)
+      if (current()) await live.moveTo(j, n)
     } catch {
       // The plan moved on meanwhile: its own change brings the next move.
     }
@@ -179,8 +189,9 @@ export const close = async () => apply(await ask<Breakouts>('POST', '/close'))
 // others hear it as the call over and say Call ended; here it ends at
 // once. Over already (another host was first) ends it here too.
 export async function endForAll() {
+  const current = currentRoom()
   await askCall('POST', '/end').catch(() => {})
-  await live.hangUp()
+  if (current()) await live.hangUp()
 }
 
 // visit takes a host into room n (0: back to the main room).
@@ -194,7 +205,9 @@ const dec = new TextDecoder()
 export async function broadcast(text: string) {
   const t = text.trim().slice(0, MAX_SAY)
   if (!t) return
+  const current = currentRoom()
   const r = await ask<Relay>('POST', '/relay')
+  if (!current()) return
   await live.relay(r.url, r.tickets.map((x) => x.token), SAY, enc.encode(JSON.stringify({ text: t, at: Date.now() })))
 }
 

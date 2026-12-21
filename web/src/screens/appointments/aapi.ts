@@ -1,7 +1,6 @@
 // Appointments' API (internal/httpapi/appointments.go), and the small
 // helpers its screens share: the usual settings of a new booking page and
 // durations in words.
-import { currentBoot } from '../../lib/boot'
 import { api, type Schemas } from '../../api/client'
 
 export type Page = Schemas['ApptPage']
@@ -14,7 +13,7 @@ export type PollInput = Schemas['ApptPollInput']
 export type Collection = Schemas['Collection']
 
 export const aapi = {
-  pages: async () => (await api<Schemas['ApptPagesOutputBody']>('GET', '/appointments/pages')).pages ?? [],
+  pages: () => api<Schemas['ApptPagesOutputBody']>('GET', '/appointments/pages'),
   createPage: (p: PageInput) => api<Page>('POST', '/appointments/pages', p),
   updatePage: (id: number, p: PageInput) => api<Page>('PUT', `/appointments/pages/${id}`, p),
   deletePage: (id: number) => api('DELETE', `/appointments/pages/${id}`),
@@ -25,7 +24,7 @@ export const aapi = {
   createPoll: (p: PollInput) => api<Poll>('POST', '/appointments/polls', p),
   updatePoll: (id: number, p: PollInput) => api<Poll>('PUT', `/appointments/polls/${id}`, p),
   deletePoll: (id: number) => api('DELETE', `/appointments/polls/${id}`),
-  schedule: (id: number, optionId: number) => api<Poll>('POST', `/appointments/polls/${id}/schedule`, { optionId }),
+  schedule: (id: number, optionId: number, revision?: string) => api<Poll>('POST', `/appointments/polls/${id}/schedule`, { optionId, revision }),
   removeVote: (id: number, vote: number) => api('DELETE', `/appointments/polls/${id}/votes/${vote}`),
   // The calendars to write to and check: the person's own and shared ones.
   calendars: async () => ((await api<Schemas['CollectionsOutputBody']>('GET', '/pim/collections?kind=calendar')).collections ?? [])
@@ -40,8 +39,7 @@ export function newRules(zone: string, calendars: number[]): Rules {
     description: '', durations: [30], location: '', link: '', questions: [], busyCalendars: calendars, zone,
     weekly: [[], nineToFive, nineToFive, nineToFive, nineToFive, nineToFive, []], overrides: [],
     bufferBefore: 0, bufferAfter: 0, minNotice: 240, maxPerDay: 0, horizon: 60, step: 30, reminder: 1440,
-    // A new page gives each booking a Talk meeting where Talk is on.
-    talkMeeting: !!currentBoot()?.apps.some((a) => a.id === 'talk'),
+    talkMeeting: false,
   }
 }
 

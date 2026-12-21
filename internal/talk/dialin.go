@@ -130,7 +130,7 @@ func (s *Service) MeetingDialIn(ctx context.Context, token string) string {
 	}
 	q := store.New(s.d.Pool)
 	m, err := s.openMeeting(ctx, q, token)
-	if err != nil {
+	if err != nil || meetingProvider(m) != "" {
 		return ""
 	}
 	d, err := s.dialInOf(ctx, q, m.ID)
@@ -322,24 +322,40 @@ func PhoneName(lk string) string {
 // addresses, and one dispatch rule that puts each caller alone in a
 // waiting room under a hash of their number. Run by the job
 // DialInSyncKind each minute, so a LiveKit whose Redis was emptied
-// is set up again and a changed number or address is taken. Without
-// dial-in it does nothing: a LiveKit then may have no SIP service at all
-// (turning dial-in off takes Hearth's trunk away once, DropDialIn).
+// is set up again and a changed number or address is taken. An empty
+// settings row asks to remove the trunk, even after a restart. No row
+// means off with nothing to remove, so LiveKit need not offer SIP.
 func (s *Service) EnsureDialIn(ctx context.Context) error {
-	set, err := s.dialIn(ctx)
-	if err != nil || !set.On() {
-		return err
-	}
-	return s.syncSIP(ctx, &sipTrunk{Name: dialInName, Numbers: dialNumbers(set.Numbers), AllowedAddresses: slices.Clone(set.TrunkAddresses)})
-}
-
-// DropDialIn takes Hearth's trunk and dispatch rule out of LiveKit, when
-// an admin turns dial-in off: calls to the numbers then reach no one.
-func (s *Service) DropDialIn(ctx context.Context) error {
 	if s.d.LiveKit == nil {
 		return nil
 	}
-	return s.syncSIP(ctx, nil)
+	// Bound the whole reconciliation, including waiting for the row.
+	// Each LiveKit request otherwise gets a separate timeout.
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	// Only the settings writer and this job lock the row. Keep the
+	// lock through the bounded LiveKit calls so an older job cannot
+	// remove a newly enabled trunk or put back one just disabled.
+	return db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
+		row, err := q.TalkDialInForSync(ctx)
+		if db.NotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		set, err := decodeDialIn(row.Numbers, row.TrunkAddresses)
+		if err != nil {
+			return err
+		}
+		if set.On() {
+			return s.syncSIP(ctx, &sipTrunk{Name: dialInName, Numbers: dialNumbers(set.Numbers), AllowedAddresses: set.TrunkAddresses})
+		}
+		if err := s.syncSIP(ctx, nil); err != nil {
+			return err
+		}
+		return q.TalkDialInCleared(ctx)
+	})
 }
 
 // syncSIP makes Hearth's SIP settings in LiveKit the trunk wanted and its

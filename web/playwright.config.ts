@@ -14,9 +14,23 @@ const port = Number(process.env.E2E_PORT ?? 18930)
 // hand could not start, and the test server sent its virus checks to
 // another helper's Hearth. The config runs once, before the server and
 // the workers, which inherit what it sets in process.env.
-function freePort(): number {
-  const js = "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})"
-  return Number(execFileSync(process.execPath, ['-e', js]).toString().trim())
+// A probe closes before the next one starts. The kernel can therefore
+// return the same port twice, even on an otherwise idle machine.
+const plannedPorts = new Set([port, Number(process.env.E2E_STANDIN_PORT ?? 0)])
+function freePort(udp = false): number {
+  const js = `
+    const udp = process.argv[1] === 'udp'
+    const s = udp ? require('node:dgram').createSocket('udp4') : require('node:net').createServer()
+    s.once('listening', () => { console.log(s.address().port); s.close() })
+    s[udp ? 'bind' : 'listen'](0, '127.0.0.1')
+  `
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const picked = Number(execFileSync(process.execPath, ['-e', js, udp ? 'udp' : 'tcp']).toString().trim())
+    if (plannedPorts.has(picked)) continue
+    plannedPorts.add(picked)
+    return picked
+  }
+  throw new Error('Could not allocate distinct ports for the browser test services')
 }
 
 // chosen sets a setting the config chooses itself. One given by hand is
@@ -28,9 +42,8 @@ function chosen(name: string, value: () => string) {
   if (process.env[name]) throw new Error(`${name} is chosen by web/playwright.config.ts; set its switch instead (web/e2e/README.md)`)
   process.env[name] = value()
 }
-// The stand-in model (E2E_COPILOT_STANDIN=1) on a free port, unless the
-// caller names one (scripts/eval-copilot.sh keeps its own).
-if (process.env.E2E_COPILOT_STANDIN && !process.env.E2E_STANDIN_PORT) process.env.E2E_STANDIN_PORT = String(freePort())
+// Only preselect ports needed by both the test workers and the server.
+// The stand-in model reports its own open listener to e2e-server.sh.
 // E2E_CLAMD=1: the stand-in clamd (scanner.spec.ts) and its control port.
 if (process.env.E2E_CLAMD) {
   chosen('E2E_CLAMD_PORT', () => String(freePort()))
@@ -48,7 +61,7 @@ if (process.env.E2E_PDF_TSA) {
 // secret of its key pair, which the spec also signs an outsider's token
 // with.
 if (process.env.E2E_CALLS) {
-  for (const k of ['E2E_CALLS_PORT', 'E2E_CALLS_TCP_PORT', 'E2E_CALLS_UDP_PORT']) chosen(k, () => String(freePort()))
+  for (const k of ['E2E_CALLS_PORT', 'E2E_CALLS_TCP_PORT', 'E2E_CALLS_UDP_PORT']) chosen(k, () => String(freePort(k === 'E2E_CALLS_UDP_PORT')))
   chosen('E2E_CALLS_SECRET', () => 'e2e-calls-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2))
 }
 // Browser notifications (web-push.spec.ts): the stand-in push service's
@@ -119,7 +132,7 @@ export default defineConfig({
     // one press that gives a device the person's files) on an iPhone
     // (WebKit, as iOS Safari): viewing must be flawless on phones
     // (AGENTS.md, Phones).
-    { name: 'iphone', testMatch: /(pdf-ticks|-scroll|phone-profile(-handoff)?|-mail|forms(-extras)?|files-return|files-path|search|docs-site|photos(-bench)?|pdf-detect|talk-delete|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic|-drop|-pages|-memory|-queue|-workbook|-maildrafts|-retitle)?|typst(-live)?|signing(-legal|-phone|-scripts|-mails|-add|-placeholders|-field|-places|-drafts|-namedate)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-app|office-repair|office-versions|archives|details-pane|backups|personal-backups|mail-mailboxes|mail-person-card|reader(-aloud|-more|-library|-chrome|-lookup|-zoom|-jump|-search|-ab|-audiobook)?|app-inset|appointments|app-releases|pdf-book|pdf-tools|pdf-ocr|sync-devices|signin(-designs|-self|-code)?|home(-zone)?|sharing|guests|organisations|sso(-saml)?|kerberos|mail-org|mail-admin|e2ee-links|mail-compose(-shots)?|mail-files|mail-mailto|mail-reply-quote|pdf-edit|pdf-ios-edit|keyboard-pan|pdf-forms|tables(-live)?|spaces-wiki|spaces-comments|talk(-markdown|-threads|-plus|-look|-steady|-standard|-bots|-meetings|-pins|-mute|-admin-rooms|-hide|-stickers|-dialin)?|link-upload|folder-upload|admin-system|admin-quotas|references(-folders)?|notes-ink|tasks|textfile|deploy-pages|notes-paste|notes-tables|files-views|notes-default|notes-links|pdf-contents|pdf-links|pdf-views|picker-new-folder)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
+    { name: 'iphone', testMatch: /(pdf-ticks|-scroll|phone-profile(-handoff)?|-mail|forms(-extras)?|files-return|files-path|search|docs-site|help|photos(-bench)?|pdf-detect|talk-delete|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic|-drop|-pages|-memory|-queue|-workbook|-maildrafts|-retitle)?|typst(-live)?|signing(-legal|-phone|-scripts|-mails|-add|-placeholders|-field|-places|-drafts|-namedate)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-app|office-repair|office-versions|archives|details-pane|backups|personal-backups|mail-mailboxes|mail-person-card|reader(-aloud|-more|-library|-chrome|-lookup|-zoom|-jump|-search|-ab|-audiobook)?|app-inset|appointments(-layout)?|app-releases|pdf-book|pdf-tools|pdf-ocr|sync-devices|signin(-designs|-self|-code)?|home(-zone)?|sharing|guests|organisations|sso(-saml)?|kerberos|mail-org|mail-admin|e2ee-links|mail-compose(-shots)?|mail-files|mail-mailto|mail-reply-quote|pdf-edit|pdf-ios-edit|keyboard-pan|pdf-forms|tables(-live)?|spaces-wiki|spaces-comments|spaces-library|spaces-text|spaces-reopen|spaces-layout|deck-documents|plugnmeet-(appointments|calendar)|meeting-connections|conference-(calendar|appointments|join)|calendar(-moves)?|meeting-loading|talk(-markdown|-threads|-plus|-look|-steady|-standard|-bots|-meetings|-pins|-mute|-admin-rooms|-hide|-stickers|-dialin)?|link-upload|folder-upload|admin-system|admin-quotas|references(-folders)?|notes-ink|tasks|textfile|deploy-pages|notes-paste|notes-tables|files-views|notes-default|notes-links|pdf-contents|pdf-links|pdf-views|picker-new-folder)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
     // Editing PDF text in place, also in WebKit (Safari's engine) at both
     // widths: text input, selection and input methods differ there. The
     // sign-in designs on a desktop Safari too: every design, every state.
@@ -146,7 +159,7 @@ export default defineConfig({
     // Firefox on 2026-12-10. (The iphone project above has it by its
     // name's end, "search".) And names as links (files-links.spec.ts):
     // Ctrl-click and the middle button are each engine's own.
-    { name: 'desktop-firefox', testMatch: /(files-links|pdf-edit|pdf-textedit|pdf-forms|office-addins-close|office-address-change|office-paste|search-states|mail-draft-search|web-push)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    { name: 'desktop-firefox', testMatch: /(files-links|pdf-edit|pdf-textedit|pdf-forms|pdf-form-layer|pdf-ticks|signing-field|office-addins-close|office-address-change|office-paste|search-states|mail-draft-search|web-push)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
     // Kerberos sign-in in the real browsers (kerberos-real.spec.ts): a
     // real MIT KDC in Docker and Chromium's and Firefox's own Negotiate.
     // Defined only when asked for by name (--project kerberos-real), as on

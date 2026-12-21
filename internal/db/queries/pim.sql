@@ -140,14 +140,20 @@ RETURNING *;
 -- name: UpdateObject :one
 UPDATE pim_objects SET uid = @uid, etag = @etag, component = @component, data = @data, size = @size,
     first_start = @first_start, last_end = @last_end, title = @title, search_text = @search_text, modified_at = now()
-WHERE id = @id
+WHERE id = @id AND collection_id = @collection_id AND uri = @uri AND etag = @previous_tag
 RETURNING *;
 
--- name: DeleteObject :exec
-DELETE FROM pim_objects WHERE id = $1;
+-- name: DeleteObject :execrows
+DELETE FROM pim_objects
+WHERE id = @id AND collection_id = @collection_id AND uri = @uri AND etag = @previous_tag;
 
--- name: MoveObject :exec
-UPDATE pim_objects SET collection_id = @to_collection, uri = @uri, modified_at = now() WHERE id = @id;
+-- name: DeleteMoveTarget :one
+DELETE FROM pim_objects WHERE collection_id = @collection_id AND uri = @uri RETURNING *;
+
+-- name: MoveObject :one
+UPDATE pim_objects SET collection_id = @to_collection, uri = @uri, modified_at = now()
+WHERE id = @id AND collection_id = @from_collection AND uri = @from_uri AND etag = @previous_tag
+RETURNING *;
 
 -- name: CollectionUsage :one
 SELECT count(*)::bigint AS objects, coalesce(sum(size), 0)::bigint AS bytes FROM pim_objects WHERE collection_id = $1;

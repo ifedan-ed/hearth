@@ -3,9 +3,8 @@ package appointments
 // Date polls: the owner proposes times, shares the link, and people say
 // yes, maybe or no to each with their name (an email is optional and
 // only used to invite them). The owner picks the winning time and it
-// becomes an event in their calendar with everyone who gave an address
-// invited: written as an ordinary event (pim.CreateEvent), so Calendar's
-// scheduling sends the invitations and brings back the answers.
+// becomes an event in their calendar. Calendar invites people who gave
+// an address and answered yes or maybe for that time.
 
 import (
 	"context"
@@ -32,6 +31,7 @@ type Poll struct {
 	Location    string `json:"location"`
 	Zone        string `json:"zone"`
 	CalendarID  int64  `json:"calendarId"`
+	Revision    string `json:"revision,omitempty" doc:"Present with the answers of an open poll. Return this value when scheduling to confirm those answers."`
 	// Closed with Chosen when a time was picked (and the event made).
 	Closed  bool         `json:"closed"`
 	Chosen  int64        `json:"chosen"`
@@ -72,6 +72,8 @@ type PollInput struct {
 // answerValues are what a participant may say to one time.
 var answerValues = map[string]bool{"yes": true, "maybe": true, "no": true}
 
+var errPollChanged = fault.Conflict("poll_changed", "This poll changed. Check the latest times and answers.")
+
 func (in *PollInput) clean() error {
 	in.Title = strings.TrimSpace(in.Title)
 	if in.Title == "" {
@@ -91,18 +93,37 @@ func (in *PollInput) clean() error {
 	return nil
 }
 
-func (s *Service) pollOf(ctx context.Context, q *store.Queries, r store.ApptPoll, votes int32, full bool) (Poll, error) {
+// Keep PostgreSQL's full precision across a browser round trip. All edits
+// and votes touch this same timestamp in the transaction that writes them.
+func pollRevision(r store.ApptPoll) string {
+	return strconv.FormatInt(r.UpdatedAt.UnixMicro(), 10)
+}
+
+// A participant sees the answers without owner controls or other people's
+// email addresses. Their own address is read separately with their cookie.
+type pollScope uint8
+
+const (
+	pollSummary pollScope = iota
+	pollGuest
+	pollOwner
+)
+
+func (s *Service) pollOf(ctx context.Context, q *store.Queries, r store.ApptPoll, votes int32, scope pollScope) (Poll, error) {
 	p := Poll{ID: r.ID, Token: r.Token, URL: s.origin + "/p/poll/" + r.Token, Title: r.Title, Description: r.Description,
 		Location: r.Location, Zone: r.Zone, Closed: r.ClosedAt != nil, Votes: votes, Created: r.CreatedAt,
 		Options: []PollOption{}, People: []PollVote{}}
-	if r.CalendarID != nil {
+	if scope != pollGuest && r.CalendarID != nil {
 		p.CalendarID = *r.CalendarID
 	}
 	if r.ChosenOption != nil {
 		p.Chosen = *r.ChosenOption
 	}
-	if !full {
+	if scope == pollSummary {
 		return p, nil
+	}
+	if scope == pollOwner && !p.Closed {
+		p.Revision = pollRevision(r)
 	}
 	opts, err := q.ApptPollOptions(ctx, r.ID)
 	if err != nil {
@@ -118,7 +139,10 @@ func (s *Service) pollOf(ctx context.Context, q *store.Queries, r store.ApptPoll
 		idx[strconv.FormatInt(o.ID, 10)] = i
 	}
 	for _, v := range vs {
-		pv := PollVote{ID: v.ID, Name: v.Name, Email: v.Email, Answers: map[string]string{}}
+		pv := PollVote{Name: v.Name, Answers: map[string]string{}}
+		if scope == pollOwner {
+			pv.ID, pv.Email = v.ID, v.Email
+		}
 		_ = json.Unmarshal(v.Answers, &pv.Answers)
 		for k, a := range pv.Answers {
 			if i, ok := idx[k]; ok {
@@ -146,7 +170,7 @@ func (s *Service) Polls(ctx context.Context, u pim.User) ([]Poll, error) {
 	for _, r := range rows {
 		p, _ := s.pollOf(ctx, s.q, store.ApptPoll{ID: r.ID, OwnerID: r.OwnerID, Token: r.Token, Title: r.Title, Description: r.Description,
 			Location: r.Location, Zone: r.Zone, CalendarID: r.CalendarID, ChosenOption: r.ChosenOption, EventUid: r.EventUid,
-			ClosedAt: r.ClosedAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}, r.Votes, false)
+			ClosedAt: r.ClosedAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}, r.Votes, pollSummary)
 		out = append(out, p)
 	}
 	return out, nil
@@ -158,7 +182,7 @@ func (s *Service) PollFor(ctx context.Context, u pim.User, id int64) (Poll, erro
 	if err != nil {
 		return Poll{}, notFound(err)
 	}
-	return s.pollOf(ctx, s.q, r, 0, true)
+	return s.pollOf(ctx, s.q, r, 0, pollOwner)
 }
 
 // CreatePoll makes a poll.
@@ -181,7 +205,7 @@ func (s *Service) CreatePoll(ctx context.Context, u pim.User, in PollInput) (Pol
 				return err
 			}
 		}
-		out, err = s.pollOf(ctx, q, r, 0, true)
+		out, err = s.pollOf(ctx, q, r, 0, pollOwner)
 		return err
 	})
 	return out, err
@@ -198,17 +222,10 @@ func (s *Service) UpdatePoll(ctx context.Context, u pim.User, id int64, in PollI
 	}
 	var out Poll
 	err := s.tx(ctx, func(q *store.Queries) error {
-		cur, err := q.ApptPoll(ctx, store.ApptPollParams{ID: id, OwnerID: u.ID})
-		if err != nil {
-			return notFound(err)
-		}
-		if cur.ClosedAt != nil {
-			return ErrClosed
-		}
 		r, err := q.ApptUpdatePoll(ctx, store.ApptUpdatePollParams{ID: id, OwnerID: u.ID, Title: in.Title, Description: in.Description,
 			Location: in.Location, Zone: in.Zone, CalendarID: &in.CalendarID})
 		if err != nil {
-			return err
+			return pollWriteError(ctx, q, id, u.ID, err)
 		}
 		have, err := q.ApptPollOptions(ctx, id)
 		if err != nil {
@@ -227,7 +244,7 @@ func (s *Service) UpdatePoll(ctx context.Context, u pim.User, id int64, in PollI
 				return err
 			}
 		}
-		out, err = s.pollOf(ctx, q, r, 0, true)
+		out, err = s.pollOf(ctx, q, r, 0, pollOwner)
 		return err
 	})
 	return out, err
@@ -251,9 +268,31 @@ func (s *Service) DeleteVote(ctx context.Context, u pim.User, pollID, voteID int
 	return err
 }
 
-// Schedule closes a poll on one of its times: an event in the poll's
-// calendar, with every participant who gave a real address invited.
+// A conditional write found no open poll. Keep a missing or foreign poll
+// private, and distinguish a lost race to close from changed answers.
+func pollWriteError(ctx context.Context, q *store.Queries, id, owner int64, err error) error {
+	if !errors.Is(err, errNoRows) {
+		return err
+	}
+	r, err := q.ApptPoll(ctx, store.ApptPollParams{ID: id, OwnerID: owner})
+	if err != nil {
+		return notFound(err)
+	}
+	if r.ClosedAt != nil {
+		return ErrClosed
+	}
+	return errPollChanged
+}
+
+// Schedule closes a poll on one of its times and creates the event together.
 func (s *Service) Schedule(ctx context.Context, u pim.User, id, optionID int64) (Poll, error) {
+	return s.ScheduleIfCurrent(ctx, u, id, optionID, "")
+}
+
+// ScheduleIfCurrent checks the poll the owner reviewed before preparing
+// invitations. An empty revision accepts the latest answers for older
+// clients. Both paths still check for changes during the calendar write.
+func (s *Service) ScheduleIfCurrent(ctx context.Context, u pim.User, id, optionID int64, revision string) (Poll, error) {
 	r, err := s.q.ApptPoll(ctx, store.ApptPollParams{ID: id, OwnerID: u.ID})
 	if err != nil {
 		return Poll{}, notFound(err)
@@ -261,7 +300,10 @@ func (s *Service) Schedule(ctx context.Context, u pim.User, id, optionID int64) 
 	if r.ClosedAt != nil {
 		return Poll{}, ErrClosed
 	}
-	p, err := s.pollOf(ctx, s.q, r, 0, true)
+	if revision != "" && revision != pollRevision(r) {
+		return Poll{}, errPollChanged
+	}
+	p, err := s.pollOf(ctx, s.q, r, 0, pollOwner)
 	if err != nil {
 		return Poll{}, err
 	}
@@ -273,7 +315,7 @@ func (s *Service) Schedule(ctx context.Context, u pim.User, id, optionID int64) 
 		return Poll{}, fault.Invalid("calendarId", "Choose a calendar of yours for the event")
 	}
 	coll, err := s.pim.Collection(ctx, u, *r.CalendarID)
-	if err != nil || !coll.Writable {
+	if err != nil || !coll.Writable || coll.Kind != pim.KindCalendar || !coll.Has(pim.CompEvent) {
 		return Poll{}, fault.Invalid("calendarId", "Choose a calendar of yours for the event")
 	}
 	opt := p.Options[i]
@@ -281,26 +323,32 @@ func (s *Service) Schedule(ctx context.Context, u pim.User, id, optionID int64) 
 	ev := pim.Event{Title: r.Title, Location: r.Location, Description: r.Description, TimeZone: loc.String(),
 		Start: opt.Start.In(loc).Format("2006-01-02T15:04:05"), End: opt.End.In(loc).Format("2006-01-02T15:04:05")}
 	seen := map[string]bool{strings.ToLower(u.Email): true}
+	key := strconv.FormatInt(optionID, 10)
 	for _, v := range p.People {
+		// A time added after a vote has no answer from that person.
+		if a := v.Answers[key]; a != "yes" && a != "maybe" {
+			continue
+		}
 		e := strings.ToLower(strings.TrimSpace(v.Email))
-		if e == "" || seen[e] || mail.Placeholder(e) || v.Answers[strconv.FormatInt(optionID, 10)] == "no" {
+		if e == "" || seen[e] || mail.Placeholder(e) {
 			continue
 		}
 		seen[e] = true
 		ev.Attendees = append(ev.Attendees, pim.Attendee{Email: e, Name: v.Name, Role: "REQ-PARTICIPANT", PartStat: "NEEDS-ACTION", RSVP: true})
 	}
-	made, err := s.pim.CreateEvent(ctx, u, coll, ev)
+	// No invitations until the claim and event have both committed. A
+	// second scheduler or a late vote invalidates this exact invitation.
+	_, err = s.pim.CreateEventWith(ctx, u, coll, ev, func(q *store.Queries, uid string) error {
+		_, err := q.ApptClosePoll(ctx, store.ApptClosePollParams{
+			ID: id, OwnerID: u.ID, ChosenOption: &optionID, EventUid: uid, UpdatedAt: r.UpdatedAt,
+		})
+		return pollWriteError(ctx, q, id, u.ID, err)
+	})
 	if err != nil {
 		return Poll{}, err
 	}
-	closed, err := s.q.ApptClosePoll(ctx, store.ApptClosePollParams{ID: id, ChosenOption: &optionID, EventUid: made.UID})
-	if errors.Is(err, errNoRows) {
-		return Poll{}, ErrClosed
-	}
-	if err != nil {
-		return Poll{}, err
-	}
-	return s.pollOf(ctx, s.q, closed, 0, true)
+	p.Closed, p.Chosen, p.Revision = true, optionID, ""
+	return p, nil
 }
 
 // VoteInput is what a participant sends.
@@ -317,7 +365,7 @@ func (s *Service) pollByToken(ctx context.Context, token string) (store.ApptPoll
 	if err != nil {
 		return r, Poll{}, notFound(err)
 	}
-	p, err := s.pollOf(ctx, s.q, r, 0, true)
+	p, err := s.pollOf(ctx, s.q, r, 0, pollGuest)
 	return r, p, err
 }
 
@@ -325,9 +373,9 @@ func (s *Service) pollByToken(ctx context.Context, token string) (store.ApptPoll
 // names their earlier ones. It returns the secret that lets them change
 // their answers later.
 func (s *Service) Vote(ctx context.Context, pollToken, voteToken string, in VoteInput) (string, error) {
-	r, p, err := s.pollByToken(ctx, pollToken)
+	r, err := s.q.ApptPollByToken(ctx, pollToken)
 	if err != nil {
-		return "", err
+		return "", notFound(err)
 	}
 	if r.ClosedAt != nil {
 		return "", ErrClosed
@@ -340,9 +388,19 @@ func (s *Service) Vote(ctx context.Context, pollToken, voteToken string, in Vote
 	if in.Email != "" && (len(in.Email) > 320 || mail.Placeholder(in.Email)) {
 		return "", ErrBadEmail
 	}
+	// Checking a ballot needs the times only, never the other voters.
+	opts, err := s.q.ApptPollOptions(ctx, r.ID)
+	if err != nil {
+		return "", err
+	}
 	answers := map[string]string{}
-	for _, o := range p.Options {
+	for _, o := range opts {
 		a := in.Answers[o.ID]
+		// An owner may have added a time since the guest opened the
+		// form. Leave times absent from that form unanswered.
+		if a == "" {
+			continue
+		}
 		if !answerValues[a] {
 			a = "no"
 		}
@@ -352,8 +410,11 @@ func (s *Service) Vote(ctx context.Context, pollToken, voteToken string, in Vote
 	if voteToken != "" {
 		v, err := s.q.ApptPollVoteByToken(ctx, store.ApptPollVoteByTokenParams{TokenHash: tokenHash(voteToken), PollID: r.ID})
 		if err == nil {
-			_, err = s.q.ApptUpdateVote(ctx, store.ApptUpdateVoteParams{ID: v.ID, Name: in.Name, Email: in.Email, Answers: raw})
-			return voteToken, err
+			_, err = s.q.ApptUpdateVote(ctx, store.ApptUpdateVoteParams{ID: v.ID, PollID: r.ID, Name: in.Name, Email: in.Email, Answers: raw})
+			if err != nil {
+				return "", pollWriteError(ctx, s.q, r.ID, r.OwnerID, err)
+			}
+			return voteToken, nil
 		}
 		if !errors.Is(err, errNoRows) {
 			return "", err
@@ -361,7 +422,7 @@ func (s *Service) Vote(ctx context.Context, pollToken, voteToken string, in Vote
 	}
 	token, hash := newToken()
 	if _, err := s.q.ApptCreateVote(ctx, store.ApptCreateVoteParams{PollID: r.ID, Name: in.Name, Email: in.Email, Answers: raw, TokenHash: hash}); err != nil {
-		return "", err
+		return "", pollWriteError(ctx, s.q, r.ID, r.OwnerID, err)
 	}
 	s.notify(ctx, r.OwnerID, in.Name+" answered "+r.Title, "/appointments/polls/"+strconv.FormatInt(r.ID, 10))
 	return token, nil

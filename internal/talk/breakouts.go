@@ -3,9 +3,9 @@ package talk
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math/rand/v2"
 	"slices"
-	"strings"
 	"time"
 
 	"hearth/internal/db"
@@ -515,7 +515,7 @@ func (s *Service) tellBreakouts(_ context.Context, b store.TalkBreakout) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			err := s.d.LiveKit.sendTo(ctx, room, BreakoutTopic, msg)
-			if err != nil && !strings.Contains(err.Error(), `"unavailable"`) {
+			if err != nil && !errors.Is(err, errLiveKitUnavailable) {
 				s.d.Log.Warn("talk: breakout change not told", "room", room, "err", err)
 			}
 		}(breakoutRoom(b.CallID, n))
@@ -539,7 +539,11 @@ func (s *Service) peopleNow(ctx context.Context, q *store.Queries, call int64) (
 	if err != nil {
 		return nil, err
 	}
-	var out []int64
+	return s.peopleInRooms(ctx, call, rooms)
+}
+
+func (s *Service) peopleInRooms(ctx context.Context, call int64, rooms int) ([]int64, error) {
+	out := []int64{}
 	for n := 0; n <= rooms; n++ {
 		in, err := s.d.LiveKit.participantsIn(ctx, breakoutRoom(call, n))
 		if err != nil {
@@ -560,11 +564,9 @@ func (s *Service) peopleNow(ctx context.Context, q *store.Queries, call int64) (
 // it only when LiveKit has them in none of its rooms; a room closing ends
 // nothing (the sweep ends the call when every room is empty). A webhook
 // from a breakout room of a call never split is ignored (handled true).
-func (s *Service) breakoutHook(ctx context.Context, q *store.Queries, call int64, n int, h hook) (bool, error) {
-	rooms, err := s.breakoutRooms(ctx, q, call)
-	if err != nil {
-		return true, err
-	}
+func (s *Service) breakoutHook(ctx context.Context, q *store.Queries, call int64, n int, h hook, snap store.TalkCallSnapshotRow) (bool, error) {
+	rooms := int(snap.Rooms)
+	var err error
 	if rooms == 0 {
 		return n > 0, nil
 	}
@@ -580,7 +582,7 @@ func (s *Service) breakoutHook(ctx context.Context, q *store.Queries, call int64
 		row, err = q.TalkCallJoined(ctx, store.TalkCallJoinedParams{ID: call, UserID: uid})
 	} else {
 		var in []int64
-		if in, err = s.peopleNow(ctx, q, call); err != nil {
+		if in, err = s.peopleInRooms(ctx, call, rooms); err != nil {
 			return true, err
 		}
 		if slices.Contains(in, uid) || len(in) == 0 {
@@ -588,7 +590,7 @@ func (s *Service) breakoutHook(ctx context.Context, q *store.Queries, call int64
 			// nobody else left: the sweep decides.
 			return true, nil
 		}
-		row, err = q.TalkCallPeople(ctx, store.TalkCallPeopleParams{ID: call, People: in})
+		row, err = q.TalkCallPeople(ctx, store.TalkCallPeopleParams{ID: call, People: in, Known: snap.Revision})
 	}
 	if db.NotFound(err) {
 		return true, nil

@@ -12,7 +12,7 @@
 //
 // Screenshots i1-i7 in screenshots/<project>/.
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { api, isIPhone, isPhone, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { api, isIPhone, isPhone, makeUser, openApp, password, placeShare, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 import { handwriting } from './inksample'
 
 type Pt = [number, number, number]
@@ -277,6 +277,226 @@ test('notes ink: a pen before the editor has loaded is not lost', async ({ page,
   await expect.poll(() => strokes(page)).toBe(1)
   const n = await canvas(page).evaluate((el) => (el.querySelector('path[data-id]')?.getAttribute('d') ?? '').length)
   expect(n).toBeGreaterThan(200)
+})
+
+// A co-editor's live state or an acknowledgement of this page can
+// rebuild the block view after a stroke. Ask the same editor to rebuild
+// it deterministically while a change is waiting for its save.
+async function replaceDrawing(page: Page) {
+  const old = await canvas(page).elementHandle()
+  await page.getByRole('textbox', { name: 'Page text' }).evaluate(el => {
+    const view = (el as HTMLElement & { editor: import('@tiptap/core').Editor }).editor.view
+    const views = view.props.nodeViews!
+    view.setProps({ nodeViews: { ...views, ink: (...args) => views.ink(...args) } })
+  })
+  await expect.poll(() => old.evaluate(n => n.isConnected)).toBe(false)
+  await old.dispose()
+  await ready(page)
+  await expect(tools(page).getByRole('button', { name: 'Draw', exact: true })).toHaveAttribute('aria-pressed', 'true')
+}
+
+test('notes ink: a new block view keeps Draw, Undo and Redo on the open page', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'inkundo')
+  await makeUser(baseURL!, who)
+  await signIn(page, who, password)
+  await signedIn(page)
+  const id = await newPageWithInk(page, baseURL!, who)
+  const draw = tools(page).getByRole('button', { name: 'Draw', exact: true })
+  const undo = tools(page).getByRole('button', { name: 'Undo' })
+  await draw.click()
+  await pointer(page, 'pen', wave(30, 60))
+  await expect.poll(() => strokes(page)).toBe(1)
+  // Replace the view while the pen is down as well. Both parts must
+  // land in one stroke, which one Undo should remove.
+  await pointer(page, 'pen', line(30, 140, 80, 145), { up: false })
+  await replaceDrawing(page)
+  await pointer(page, 'pen', line(80, 145, 180, 150), { down: false })
+  await expect.poll(() => strokes(page)).toBe(2)
+  const paths = canvas(page).locator('path[data-id]')
+  const ids = await paths.evaluateAll(ns => ns.map(n => n.getAttribute('data-id')))
+  expect(new Set(ids).size).toBe(2)
+  await replaceDrawing(page)
+  await expect(undo).toBeEnabled()
+  await undo.click()
+  await expect.poll(() => strokes(page)).toBe(1)
+  await replaceDrawing(page)
+  await redo(page)
+  await expect.poll(() => strokes(page)).toBe(2)
+  await expect.poll(async () => (await inkFile(page))?.meta.strokes.map(s => s.id), { timeout: 20_000 }).toEqual(ids)
+  const points = (await inkFile(page))!.meta.strokes[1].p
+  expect(points[0][0]).toBeLessThan(35)
+  expect(points[points.length - 1][0]).toBeGreaterThan(175)
+  // Leave via the launcher and reopen from the Dashboard. A full
+  // document reload would hide a process-wide drawing cache.
+  const opened = await page.evaluate(() => performance.timeOrigin)
+  await openApp(page, 'Dashboard')
+  await signedIn(page)
+  await page.locator(`a[href="/notes/p/${id}"]`).first().click()
+  await ready(page)
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(opened)
+  await expect(draw).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(() => strokes(page)).toBe(2)
+  await draw.click()
+  await expect(undo).toBeDisabled()
+})
+
+// Hold one writer after reading the version it is going to update. The
+// other writer draws in the meantime, and a second local stroke becomes
+// due while the first write is waiting. The server decides the conflict.
+test('notes ink: a delayed save and a second writer keep all three strokes', async ({ browser, page, baseURL }, info) => {
+  const who = unique(info, 'inkmerge')
+  const guest = unique(info, 'inkpeer')
+  await makeUser(baseURL!, who)
+  const peer = await makeUser(baseURL!, guest)
+  await signIn(page, who, password)
+  await signedIn(page)
+  const id = await newPageWithInk(page, baseURL!, who)
+  await expect.poll(async () => (await inkFile(page))?.path, { timeout: 20_000 }).toBeTruthy()
+  const a = await api(baseURL!, who, password)
+  const share = await a.call('POST', '/shares', { path: '/Notebooks/Sketchbook', type: 'user', withId: peer.id, permissions: 31 })
+  await a.dispose()
+  await placeShare(baseURL!, guest, share.id)
+  const other = await browser.newContext({ baseURL, viewport: page.viewportSize()!, isMobile: isPhone(info), hasTouch: isPhone(info) })
+  let release!: () => void
+  const pause = new Promise<void>(resolve => { release = resolve })
+  try {
+    const second = await other.newPage()
+    await signIn(second, guest, password)
+    await signedIn(second)
+    await second.goto(`/notes/p/${id}`)
+    await ready(second)
+    const ink = /\/api\/v1\/files\/content\?path=[^&]*\.ink\.svg/
+    let writes = 0
+    const status: number[] = []
+    page.on('response', r => {
+      if (ink.test(r.url()) && r.request().method() === 'PUT') status.push(r.status())
+    })
+    await page.route(ink, async route => {
+      if (route.request().method() === 'PUT' && ++writes === 1) await pause
+      await route.continue()
+    })
+    const ids = (p: Page) => canvas(p).locator('path[data-id]').evaluateAll(ns => ns.map(n => n.getAttribute('data-id')!))
+    const saved = async () => (await inkFile(page))?.meta.strokes.map(s => s.id).sort()
+    await pointer(page, 'pen', line(30, 50, 180, 55))
+    await expect.poll(() => writes).toBe(1)
+    await pointer(page, 'pen', line(30, 100, 180, 105))
+    await expect.poll(() => strokes(page)).toBe(2)
+    const [first, last] = await ids(page)
+    await replaceDrawing(page)
+    await pointer(second, 'pen', line(30, 150, 180, 155))
+    await expect.poll(() => strokes(second)).toBe(1)
+    const [theirs] = await ids(second)
+    await expect.poll(saved, { timeout: 20_000 }).toEqual([theirs])
+    expect(writes).toBe(1)
+    release()
+    await expect.poll(saved, { timeout: 20_000 }).toEqual([first, last, theirs].sort())
+    await expect.poll(() => status).toEqual([412, 200, 200])
+    await expect.poll(() => strokes(page)).toBe(3)
+    await expect.poll(async () => (await ids(second)).sort()).toEqual([first, last, theirs].sort())
+    await tools(page).getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(saved, { timeout: 20_000 }).toEqual([first, theirs].sort())
+    await expect.poll(async () => (await ids(second)).sort()).toEqual([first, theirs].sort())
+  } finally {
+    release()
+    await other.close()
+  }
+})
+
+// Observe the real event stream. On the second write, drop only its
+// echo and hold the completed PUT's reply until the next tab has saved.
+// Then interrupt the stream, as during a restart, with both tabs open.
+test('notes ink: a missing echo, a save overtaken by an event and a reconnect', async ({ page, baseURL }, info) => {
+  test.setTimeout(110_000)
+  const who = unique(info, 'inkevents')
+  await makeUser(baseURL!, who)
+  await signIn(page, who, password)
+  await signedIn(page)
+  type Watched = Window & { inkEvents: string[]; inkWrites: string[]; releaseInk?: () => void }
+  await page.addInitScript(() => {
+    const versions: string[] = []
+    ;(window as unknown as Watched).inkEvents = versions
+    window.EventSource = class extends EventSource {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init)
+        this.addEventListener('files', (e: MessageEvent) => {
+          const d = JSON.parse(e.data)
+          if (d.action !== 'changed' || !d.name?.endsWith('.ink.svg')) return
+          versions.push(d.etag)
+          if (versions.length === 2) e.stopImmediatePropagation()
+        })
+      }
+    }
+  })
+  const id = await newPageWithInk(page, baseURL!, who)
+  await expect.poll(async () => (await inkFile(page))?.path, { timeout: 20_000 }).toBeTruthy()
+  const second = await page.context().newPage()
+  const release = () => page.evaluate(() => (window as unknown as Watched).releaseInk?.())
+  try {
+    await second.goto(`/notes/p/${id}`)
+    await ready(second)
+    const versions = () => page.evaluate(() => (window as unknown as Watched).inkEvents)
+    const writes = () => page.evaluate(() => (window as unknown as Watched).inkWrites)
+    let reads = 0
+    page.on('request', r => { if (r.url().includes('.ink.svg') && r.method() === 'GET') reads++ })
+    // Keep the browser's real upload. Replaying a Blob through
+    // route.fetch loses its body in WebKit. Delay just the response
+    // reaching the editor, after the server has committed the write.
+    await page.evaluate(() => {
+      const w = window as unknown as Watched
+      const send = window.fetch.bind(window)
+      w.inkWrites = []
+      window.fetch = async (...args) => {
+        const response = await send(...args)
+        if (args[1]?.method === 'PUT' && response.url.includes('.ink.svg')) {
+          w.inkWrites.push((await response.clone().json()).etag)
+          if (w.inkWrites.length === 2) await new Promise<void>(resolve => { w.releaseInk = resolve })
+        }
+        return response
+      }
+    })
+    await pointer(page, 'pen', line(30, 50, 180, 55))
+    await expect.poll(() => strokes(second)).toBe(1)
+    await expect.poll(versions).toHaveLength(1)
+    await expect.poll(writes).toEqual(await versions())
+    expect((await writes())[0]).toBeTruthy()
+    expect(reads).toBe(1)
+    await pointer(page, 'pen', line(30, 100, 180, 105))
+    await expect.poll(() => strokes(second)).toBe(2)
+    await expect.poll(versions).toHaveLength(2)
+    await expect.poll(writes).toEqual(await versions())
+    await pointer(second, 'pen', line(30, 150, 180, 155))
+    await expect.poll(versions).toHaveLength(3)
+    expect(new Set(await versions()).size).toBe(3)
+    expect(reads).toBe(2)
+    await release()
+    await expect.poll(() => strokes(page)).toBe(3)
+    expect(reads).toBe(3)
+
+    const refuse = (route: import('@playwright/test').Route) => route.fulfill({ status: 502, body: 'restarting' })
+    await page.route('**/api/v1/events', refuse)
+    await page.reload()
+    await ready(page)
+    await expect.poll(() => strokes(page)).toBe(3)
+    await pointer(second, 'pen', line(30, 200, 180, 205))
+    await expect.poll(async () => (await inkFile(second))?.meta.strokes.length, { timeout: 20_000 }).toBe(4)
+    expect(await strokes(page)).toBe(3)
+    await page.unroute('**/api/v1/events', refuse)
+    await expect.poll(() => strokes(page), { timeout: 40_000 }).toBe(4)
+
+    // Selecting ink need not write anything. A peer can add a stroke
+    // while the lasso is down. Releasing it must show that change too.
+    await pick(page, 'Draw')
+    await pick(page, 'Lasso')
+    await pointer(page, 'pen', [[10, 20, 0.5], [190, 20, 0.5], [190, 80, 0.5]], { up: false })
+    await pointer(second, 'pen', line(30, 240, 180, 245))
+    await expect.poll(versions).toHaveLength(1)
+    await pointer(page, 'pen', [[190, 80, 0.5], [10, 80, 0.5], [10, 20, 0.5]], { down: false })
+    await expect.poll(() => strokes(page)).toBe(5)
+    await expect(canvas(page).locator('.ink-sel path[data-id]')).toHaveCount(1)
+  } finally {
+    await release()
+    await second.close()
+  }
 })
 
 test('notes ink: a stroke is kept when the page is left at once', async ({ page, baseURL }, info: TestInfo) => {

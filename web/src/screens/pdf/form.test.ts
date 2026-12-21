@@ -1,7 +1,7 @@
 // Prepare form's logic (form.ts): where fields go, their names, and the
 // edits that place, move, duplicate and align them.
 import { describe, expect, it } from 'vitest'
-import { addOps, alignOps, deleteOps, duplicateOps, kindFromField, moveOps, nameFor, nextValue, nudged, placed, proposalOps, rulesOps, unique, widgetsOf, type FormField } from './form'
+import { addOps, alignOps, deleteOps, duplicateOps, freeBox, kindFromField, moveOps, nameFor, nextValue, nudged, placed, proposalOps, rulesOps, unique, widgetsOf, type FormField } from './form'
 
 const text = (name: string, rect: [number, number, number, number], more: Partial<FormField> = {}): FormField => ({ name, type: 'text', page: 1, rect, ...more })
 
@@ -13,6 +13,26 @@ describe('placed', () => {
   })
   it('keeps a dragged box as it is', () => {
     expect(placed([10, 20, 110, 40], 'text', 612, 792)).toEqual([10, 20, 110, 40])
+  })
+})
+
+describe('automatic field placement', () => {
+  it('keeps a clear centre and stacks the new fields below those already there', () => {
+    const fields = [text('Other page', [0, 0, 612, 792], { page: 2 })]
+    expect(freeBox([216, 260, 396, 300], 1, fields, 612, 792)).toEqual([216, 260, 396, 300])
+    fields.push(text('Drop-down', [230, 269, 370, 291]))
+    expect(freeBox([216, 260, 396, 300], 1, fields, 612, 792)).toEqual([216, 297, 396, 337])
+    fields.push(text('Signature', [216, 297, 396, 337]))
+    expect(freeBox([276, 265, 336, 295], 1, fields.reverse(), 612, 792)).toEqual([276, 343, 336, 373])
+  })
+  it('finds a pocket off both axes, including beside overlapping fields', () => {
+    const fields = [text('Left', [0, 0, 40, 100]), text('Top', [25, 0, 100, 75]), text('Middle', [30, 20, 60, 100])]
+    expect(freeBox([30, 10, 64, 29], 1, fields, 100, 100)).toEqual([66, 81, 100, 100])
+    expect(freeBox([30, 10, 65, 29], 1, fields, 100, 100)).toBeNull()
+  })
+  it('does not place outside a small page or on a page already full', () => {
+    expect(freeBox([0, 0, 180, 22], 1, [], 150, 100)).toBeNull()
+    expect(freeBox([5, 5, 20, 20], 1, [text('Whole page', [0, 0, 100, 100])], 100, 100)).toBeNull()
   })
 })
 
@@ -56,6 +76,13 @@ describe('radio buttons', () => {
     ])
     expect(deleteOps(group, 0)).toEqual([{ op: 'delete_field', field: 'Size', widget: 1 }])
   })
+  it('copies the selected button on its page clear of the rest of the group', () => {
+    const across: FormField = { ...group, export_values: ['Choice 1', 'Choice 2', 'Choice 3'],
+      widgets: [{ page: 1, rect: group.rect }, { page: 2, rect: [20, 10, 34, 24] }, { page: 2, rect: [20, 30, 34, 44] }] }
+    expect(duplicateOps(across, 1, [across], 100, 100)?.ops).toEqual([
+      { op: 'add_field', page: 2, type: 'radio', rect: [20, 50, 34, 64], group: 'Size', export: 'Choice 4' },
+    ])
+  })
   it('moves a field of one place by its rect', () => {
     expect(moveOps(text('City', [0, 0, 100, 20]), 0, [5, 5, 105, 25])).toEqual([{ op: 'field_props', field: 'City', rect: [5, 5, 105, 25] }])
     expect(deleteOps(text('City', [0, 0, 100, 20]), 0)).toEqual([{ op: 'delete_field', field: 'City' }])
@@ -64,14 +91,22 @@ describe('radio buttons', () => {
 
 describe('duplicate and align', () => {
   it('duplicates below, required kept, under a new name', () => {
-    const d = duplicateOps(text('City', [100, 100, 280, 122], { required: true }), ['City'], 792)
+    const city = text('City', [100, 100, 280, 122], { required: true })
+    const d = duplicateOps(city, 0, [city], 612, 792)!
     expect(d.name).toBe('City 2')
     expect(d.ops).toEqual([
       { op: 'add_field', page: 1, type: 'text', rect: [100, 128, 280, 150], name: 'City 2' },
       { op: 'field_props', field: 'City 2', required: true },
     ])
     // No room below: beside it.
-    expect(duplicateOps(text('Foot', [100, 780, 200, 790]), [], 792).ops[0].rect).toEqual([206, 780, 306, 790])
+    const foot = text('Foot', [100, 780, 200, 790])
+    expect(duplicateOps(foot, 0, [foot], 612, 792)?.ops[0].rect).toEqual([206, 780, 306, 790])
+  })
+  it('fits a copy at the bottom right and refuses one that cannot fit', () => {
+    const foot = text('Foot', [512, 770, 612, 792])
+    expect(duplicateOps(foot, 0, [foot], 612, 792)?.ops[0].rect).toEqual([512, 742, 612, 764])
+    const full = text('Large', [0, 0, 400, 500])
+    expect(duplicateOps(full, 0, [full], 612, 792)).toBeNull()
   })
   it('aligns to the first field, as one edit, leaving fields already in line', () => {
     const fs = [text('A', [100, 100, 200, 120]), text('B', [130, 150, 250, 170]), text('C', [100, 200, 200, 220])]
@@ -107,8 +142,8 @@ describe('rules', () => {
   })
   it('go with a duplicate, a custom script stays behind', () => {
     const ruled = text('Mail', [0, 0, 100, 20], { rules: { kind: 'email', maxChars: 40, required: true } })
-    expect(duplicateOps(ruled, ['Mail'], 792).ops[1]).toEqual({ op: 'field_rules', field: 'Mail 2', rules: { kind: 'email', maxChars: 40, required: true } })
+    expect(duplicateOps(ruled, 0, [ruled], 612, 792)?.ops[1]).toEqual({ op: 'field_rules', field: 'Mail 2', rules: { kind: 'email', maxChars: 40, required: true } })
     const custom = text('Own', [0, 0, 100, 20], { required: true, rules: { kind: 'text', custom: true, required: true } })
-    expect(duplicateOps(custom, ['Own'], 792).ops[1]).toEqual({ op: 'field_props', field: 'Own 2', required: true })
+    expect(duplicateOps(custom, 0, [custom], 612, 792)?.ops[1]).toEqual({ op: 'field_props', field: 'Own 2', required: true })
   })
 })

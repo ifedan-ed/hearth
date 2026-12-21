@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, request, test, type Page, type TestInfo } from '@playwright/test'
-import { isPhone, makeUser, password, shot, signIn, signedIn, unique, placeShare, watchPolicy } from './helpers'
+import { isPhone, makeUser, password, shot, shotThemes, signIn, signedIn, unique, placeShare, watchPolicy } from './helpers'
 
 const photo = readFileSync(join(import.meta.dirname, 'fixtures', 'photo.png'))
 
@@ -132,6 +132,16 @@ test('a Markdown file opens formatted, is edited, saved and versioned', async ({
   const v = await openFile(page, '/Trip', 'guide.md')
   await expect(v.getByRole('heading', { level: 1, name: 'Field guide' })).toBeVisible()
   await expect(v.getByRole('table').first()).toContainText('Two-person')
+  // A read-only box in Markdown belongs on the same line as the
+  // task. The phone's expanded touch border used to lift it above it.
+  await expect.poll(() => v.locator('li.md-task').first().evaluate((li) => {
+    const checkbox = li.querySelector('input')!.getBoundingClientRect()
+    const node = document.createTreeWalker(li, NodeFilter.SHOW_TEXT).nextNode()!
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    const text = range.getBoundingClientRect()
+    return Math.abs(checkbox.top + checkbox.height / 2 - text.top - text.height / 2)
+  })).toBeLessThan(4)
   await expect(v.getByRole('checkbox')).toHaveCount(3)
   await expect(v.getByRole('checkbox').first()).toBeChecked()
   await expect(v.locator('pre code')).toContainText('curl -fsS')
@@ -163,17 +173,35 @@ test('a Markdown file opens formatted, is edited, saved and versioned', async ({
   await expect(source).toHaveValue(sample)
   await expect(v.getByRole('button', { name: 'Save' })).toBeDisabled()
   await source.fill(sample.replace('- [ ] Buy water', '- [x] Buy water').replace('Leave no trace.', 'Leave no trace, ever.'))
+  await expect(v.getByRole('status')).toHaveText('Unsaved changes')
+  await source.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 10))
   if (isPhone(info)) {
+    await source.focus()
+    const kb = 320
+    await page.evaluate((k) => document.documentElement.style.setProperty('--kb', `${k}px`), kb)
+    await expect.poll(() => source.evaluate((e, k) => e.getBoundingClientRect().bottom <= innerHeight - k + 1, kb)).toBe(true)
+    await shot(page, info, 'md-04-keyboard')
+    await page.evaluate(() => document.documentElement.style.removeProperty('--kb'))
     await v.getByRole('tab', { name: 'Preview' }).click()
+    await expect(source).toBeHidden()
+  } else {
+    const preview = v.getByRole('button', { name: 'Split view', exact: true })
+    await preview.click()
+    await expect(preview).toHaveAttribute('aria-pressed', 'false')
+    await expect(v.getByRole('article', { name: 'Preview' })).toBeHidden()
+    await expect(source).toBeVisible()
+    await preview.click()
   }
   await expect(v.getByRole('article', { name: 'Preview' })).toContainText('Leave no trace, ever.')
-  await shot(page, info, 'md-04-edit')
+  await shotThemes(page, info, 'md-04-edit')
   if (isPhone(info)) await v.getByRole('tab', { name: 'Write' }).click()
+  await expect(source).toBeVisible()
+  expect(await source.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([3, 10])
   const saved = page.waitForResponse((r) => r.url().includes('/api/v1/files/content') && r.request().method() === 'PUT')
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+s' : 'Control+s')
   expect((await saved).status()).toBe(200)
   await expect(v.getByRole('button', { name: 'Save' })).toBeDisabled()
-  await v.getByRole('button', { name: 'View' }).click()
+  await v.getByRole('button', { name: 'Read', exact: true }).click()
   await expect(v.locator('blockquote')).toContainText('Leave no trace, ever.')
   await expect(v.getByRole('checkbox').nth(1)).toBeChecked()
   // Only what was typed changed; the old text is a version.
@@ -182,7 +210,7 @@ test('a Markdown file opens formatted, is edited, saved and versioned', async ({
 
   // A link to a file beside it opens that file here.
   await v.getByRole('link', { name: 'link to the notes' }).click()
-  await expect(page.getByRole('dialog', { name: 'notes.md' }).getByRole('heading', { name: 'Notes' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'notes.md' }).getByRole('article').getByRole('heading', { name: 'Notes', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
@@ -246,7 +274,7 @@ test('a change made meanwhile is never lost', async ({ page, baseURL }, info) =>
   await a.dispose()
 })
 
-test('read-only shares and public links show it formatted, without Edit', async ({ page, baseURL }, info) => {
+test('read-only shares and public links show it formatted, without Edit', async ({ page, browser, baseURL }, info) => {
   test.setTimeout(120_000)
   const owner = await person(baseURL!, info, 'mdo')
   const reader = await person(baseURL!, info, 'mdr')
@@ -270,21 +298,30 @@ test('read-only shares and public links show it formatted, without Edit', async 
   await shot(page, info, 'md-06-read-only-share')
 
   // A public folder: the picture comes through the link.
-  await page.context().clearCookies()
-  await page.goto('/s/' + link.token)
-  await page.getByRole('button', { name: /guide\.md/ }).click()
-  const pub = page.getByRole('dialog', { name: 'guide.md' })
-  await expect(pub.getByRole('heading', { level: 1, name: 'Field guide' })).toBeVisible()
-  await expect(pub.getByRole('button', { name: 'Edit' })).toHaveCount(0)
-  await expect.poll(() => pub.getByRole('img', { name: 'The camp' }).evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(640)
-  // The visible window only: a full-page capture of the link's viewer
-  // never settled in Chromium (its body is a fixed layer).
-  await page.screenshot({ path: `screenshots/${info.project.name}/md-07-public-folder.png`, timeout: 20_000 })
-  // A file shared alone: formatted, its neighbours out of reach.
-  await page.goto('/s/' + single.token)
-  await expect(page.locator('.pub-md').getByRole('heading', { level: 1, name: 'Field guide' })).toBeVisible()
-  await expect(page.locator('.pub-md').getByRole('img')).toHaveCount(0)
-  await shot(page, info, 'md-08-public-file')
+  // Keep the public link separate. Removing cookies while the app is running
+  // can start its own redirect in the middle of the next navigation.
+  const other = await browser.newContext({ ...(info.project.use as object), baseURL })
+  try {
+    const publicPage = await other.newPage()
+    const issues = watchPage(publicPage)
+    await publicPage.goto('/s/' + link.token)
+    await publicPage.getByRole('button', { name: /guide\.md/ }).click()
+    const pub = publicPage.getByRole('dialog', { name: 'guide.md' })
+    await expect(pub.getByRole('heading', { level: 1, name: 'Field guide' })).toBeVisible()
+    await expect(pub.getByRole('button', { name: 'Edit' })).toHaveCount(0)
+    await expect.poll(() => pub.getByRole('img', { name: 'The camp' }).evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(640)
+    // The visible window only: a full-page capture of the link's viewer
+    // never settled in Chromium (its body is a fixed layer).
+    await publicPage.screenshot({ path: `screenshots/${info.project.name}/md-07-public-folder.png`, timeout: 20_000 })
+    // A file shared alone: formatted, its neighbours out of reach.
+    await publicPage.goto('/s/' + single.token)
+    await expect(publicPage.locator('.pub-md').getByRole('heading', { level: 1, name: 'Field guide' })).toBeVisible()
+    await expect(publicPage.locator('.pub-md').getByRole('img')).toHaveCount(0)
+    await shot(publicPage, info, 'md-08-public-file')
+    expect(issues).toEqual([])
+  } finally {
+    await other.close()
+  }
   expect(bad).toEqual([])
   await owner.dispose()
   await reader.dispose()

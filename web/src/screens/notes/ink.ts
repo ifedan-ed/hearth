@@ -25,7 +25,8 @@
 // already in these units (w and h on the file, points from its top left
 // corner), so old files are read as they are and nothing is rewritten.
 import { getStroke } from 'perfect-freehand'
-import { api } from '../../api/client'
+import { api, ApiError } from '../../api/client'
+import { on, onCatchUp } from '../../lib/events'
 
 // Point is x and y in the drawing's units and the pen's pressure (0 to 1;
 // 0.5 throughout when the pointer has none: a mouse or a finger).
@@ -183,19 +184,27 @@ export function toSVG(ink: Ink): string {
 // emptyInkFile is a new drawing's file (no strokes yet).
 export const emptyInkFile = (w: number) => toSVG(emptyInk(w))
 
-// fromSVG reads the strokes back from an ink file. A stroke whose points
-// are not numbers is left out rather than failing the whole drawing.
-export function fromSVG(text: string): Ink {
+// Keep as much as possible for display. Saving requires the complete
+// drawing, since dropping unreadable strokes would change the file.
+function decode(text: string, saving: boolean): Ink | null {
   const m = /<metadata id="hearth-ink">([\s\S]*?)<\/metadata>/.exec(text)
-  if (!m) return emptyInk()
+  if (!m) return null
   try {
     const ink = JSON.parse(m[1]) as Ink
-    if (!Array.isArray(ink.strokes)) return emptyInk()
+    if (!Array.isArray(ink.strokes)) return null
     const ok = (s: Stroke) => Array.isArray(s.p) && s.p.every((p) => Array.isArray(p) && p.length === 3 && p.every((n) => typeof n === 'number' && Number.isFinite(n)))
-    return { v: 1, w: Number(ink.w) || 800, h: Number(ink.h) || 280, strokes: ink.strokes.filter(ok) }
+    const strokes = ink.strokes.filter(ok)
+    if (saving && (ink.v !== 1 || strokes.length !== ink.strokes.length || !strokes.every(s => typeof s.id === 'string' && s.id) ||
+        new Set(strokes.map(s => s.id)).size !== strokes.length)) return null
+    return { v: 1, w: Number(ink.w) || 800, h: Number(ink.h) || 280, strokes }
   } catch {
-    return emptyInk()
+    return null
   }
+}
+
+// fromSVG shows the readable strokes even if a point is damaged.
+export function fromSVG(text: string): Ink {
+  return decode(text, false) ?? emptyInk()
 }
 
 // merge joins what is in the file with this tab's changes since its last
@@ -211,17 +220,47 @@ export function merge(file: Ink, mine: Ink, added: Set<string>, erased: Set<stri
   return { v: 1, w: Math.max(file.w, mine.w), h: Math.max(file.h, mine.h), strokes: [...byId.values()] }
 }
 
-// readInk fetches an ink file.
-export async function readInk(path: string): Promise<Ink> {
-  const res = await fetch('/api/v1/files/content?path=' + encodeURIComponent(path), { credentials: 'same-origin', cache: 'no-store' })
-  if (!res.ok) return emptyInk()
-  return fromSVG(await res.text())
+// Fetch the bytes and the version that goes with them in one request.
+const fetchInk = (path: string) => fetch('/api/v1/files/content?path=' + encodeURIComponent(path), { credentials: 'same-origin', cache: 'no-store' })
+
+// Keep the last drawing on screen if a refresh fails.
+export async function readInk(path: string, previous = emptyInk()): Promise<Ink> {
+  try {
+    const res = await fetchInk(path)
+    if (res.status === 200) return decode(await res.text(), false) ?? previous
+  } catch { /* the next file event or reconnection refreshes it */ }
+  return previous
 }
 
-// writeInk merges this tab's changes into the file and writes it.
-export async function writeInk(path: string, mine: Ink, added: Set<string>, erased: Set<string>): Promise<Ink> {
-  const merged = merge(await readInk(path), mine, added, erased)
-  await api('PUT', '/files/content?path=' + encodeURIComponent(path) + '&overwrite=true', undefined,
-    { raw: new Blob([toSVG(merged)], { type: 'image/svg+xml' }), type: 'image/svg+xml' })
-  return merged
+// Refresh an open drawing on a change and when the stream catches up
+// after a gap. Older servers send a name without a version.
+export function followInk(path: string, refresh: (etag?: string) => void) {
+  const name = path.split('/').pop()
+  const off = on('files', (d: { name?: string; etag?: string }) => {
+    if (d.name === name) refresh(d.etag)
+  })
+  const back = onCatchUp(() => refresh())
+  return () => { off(); back() }
+}
+
+// Write only against the version read for this merge. On a confirmed
+// conflict merge the same immutable stroke changes into the newer file.
+// Leave a failed or repeatedly contested save in the local pending set.
+export async function writeInk(path: string, mine: Ink, added: Set<string>, erased: Set<string>): Promise<{ ink: Ink; etag: string }> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetchInk(path)
+    const etag = res.headers.get('ETag')
+    // Require one concrete file version, never a wildcard or a weak tag.
+    if (res.status !== 200 || !etag || !/^"[^"*]+"$/.test(etag)) throw new Error('The saved drawing could not be read')
+    const file = decode(await res.text(), true)
+    if (!file) throw new Error('The saved drawing could not be read')
+    const merged = merge(file, mine, added, erased)
+    try {
+      const saved = await api<{ etag: string }>('PUT', '/files/content?path=' + encodeURIComponent(path) + '&overwrite=true', undefined,
+        { raw: new Blob([toSVG(merged)], { type: 'image/svg+xml' }), type: 'image/svg+xml', headers: { 'If-Match': etag } })
+      return { ink: merged, etag: saved.etag }
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status !== 412 || attempt >= 2) throw e
+    }
+  }
 }

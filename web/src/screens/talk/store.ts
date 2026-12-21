@@ -36,6 +36,7 @@
 import { useSyncExternalStore } from 'react'
 import { api, ApiError, type Schemas } from '../../api/client'
 import { on } from '../../lib/events'
+import { delivery, fromList, receipt } from './counts'
 import { takePrf } from '../../lib/prf'
 import { call, csrf, TalkCryptError } from './crypt'
 import { mediaKind, type Rich } from './media/types'
@@ -102,7 +103,7 @@ export type Thread = Schemas['TalkThreadInfo']
 export type Call = Schemas['TalkCall']
 
 // Room is a room in the list, with its last line opened.
-export type Room = RoomView & { preview: string; previewMine: boolean; typing: number[] }
+export type Room = RoomView & { preview: string; previewMine: boolean; typing: number[]; readMsgs?: number }
 
 // Reaction is one emoji on a message and who gave it, in the order given.
 export type Reaction = { emoji: string; users: number[] }
@@ -113,7 +114,7 @@ export type Reaction = { emoji: string; users: number[] }
 const KIND_MESSAGE = 1
 const KIND_EDIT = 2
 export const KIND_DELETE = 3
-const KIND_REACTION = 4
+export const KIND_REACTION = 4
 const KIND_NOTICE = 5
 
 // RoomState: the written messages loaded, the reactions on them by
@@ -142,6 +143,9 @@ const roomStates = new Map<number, RoomState>()
 // endedCalls: calls known to be over; a later word of one as going on is
 // an older state (applyCall).
 const endedCalls = new Set<number>()
+// A decline or hang-up can get here before a successful join response.
+// The call layer checks the same history the chat uses, once per ticket.
+export const hasCallEnded = (id: number) => endedCalls.has(id)
 const typingTimers = new Map<string, ReturnType<typeof setTimeout>>()
 let keysTo = 0
 let opened: number | null = null
@@ -158,6 +162,11 @@ function emit() {
 function setState(p: Partial<State>) {
   state = { ...state, ...p, version: state.version + 1 }
   emit()
+}
+
+// Keep other room objects stable, so their memoised rows stay put.
+function updateRoom(id: number, change: (room: Room) => Room) {
+  setState({ rooms: state.rooms.map((r) => r.id === id ? change(r) : r) })
 }
 
 export function roomState(id: number): RoomState {
@@ -491,6 +500,10 @@ function writeHint(user: number, n: number) {
   }
 }
 
+function recentFirst(a: Room, b: Room) {
+  return Number(b.favourite) - Number(a.favourite) || b.lastAt.localeCompare(a.lastAt) || b.id - a.id
+}
+
 // take applies a room list from the server: keys first, then the lines.
 async function take(list: List) {
   sealedCopy = list.me.sealedCopy
@@ -515,15 +528,28 @@ async function take(list: List) {
   const lines = lasts.length ? await call('open', { messages: lasts }) : []
   const byRoom = new Map(lines.map((o) => [o.room, o]))
   const prev = new Map(state.rooms.map((r) => [r.id, r]))
+  let changedOrder = false
   const rooms = list.rooms.map((r): Room => {
     const o = byRoom.get(r.id)
+    const old = prev.get(r.id)
+    // An event can carry a newer line while the list opens. Still apply
+    // the list's other changes, for example Mute or a new room name.
+    const ahead = old && old.lastSeq > r.lastSeq
+    if (ahead) changedOrder = true
     return {
-      ...r, standard: standard.has(r.id), preview: o?.ok ? lineOf(o.payload) : r.last ? 'Message' : '', previewMine: r.last?.sender === state.me,
-      typing: prev.get(r.id)?.typing ?? [],
+      ...r, standard: standard.has(r.id),
+      last: ahead ? old.last : r.last,
+      lastAt: ahead ? old.lastAt : r.lastAt,
+      preview: ahead ? old.preview : o?.ok ? lineOf(o.payload) : r.last ? 'Message' : '',
+      previewMine: ahead ? old.previewMine : r.last?.sender === state.me,
+      typing: old?.typing ?? [],
+      ...fromList(r, old),
+      peerRead: Math.max(old?.peerRead ?? 0, r.peerRead ?? 0),
       // A list asked for before a call's end came after it: not going on.
       call: r.call && endedCalls.has(r.call.id) ? undefined : r.call,
     }
   })
+  if (changedOrder) rooms.sort(recentFirst)
   setState({ rooms, calls: list.calls })
   staleCalls(rooms)
   void answerRequests(list.requests)
@@ -559,7 +585,7 @@ export function refresh(): Promise<void> {
 // answerRequests gives pending members the keys this device holds.
 async function answerRequests(reqs: List['requests']) {
   for (const q of reqs) {
-    const room = state.rooms.find((r) => r.id === q.room)
+    const room = roomOf(q.room)
     if (!room || room.gen < 1) continue
     const wraps = await call('wrapAll', { room: q.room, gens: room.gen, public: q.public })
     if (!wraps) continue
@@ -577,7 +603,6 @@ export async function openRoom(id: number) {
   const rs = roomState(id)
   if (rs.version >= 0 && rs.messages.length && !rs.loading) {
     await catchUp(id)
-    markRead(id)
     return
   }
   setRoom(id, { loading: true })
@@ -598,7 +623,6 @@ export async function openRoom(id: number) {
     setRoom(id, { messages: kept(id, [...b.msgs, ...newer, ...pending]), reacts: fold(id, b.reactions, new Map()), minSeq: b.min, maxSeq: Math.max(b.max, now.maxSeq),
       more: page.more, loading: false, error: undefined })
     void callsOf(id, b.msgs)
-    markRead(id)
   } catch (e) {
     setRoom(id, { loading: false, error: e instanceof Error ? e.message : String(e) })
   }
@@ -734,7 +758,7 @@ function onReply(ev: TalkEvent, m: Msg) {
   const looking = viewingThread === tkey(ev.room, root) && document.visibilityState === 'visible'
   const counts = m.sender !== state.me && !looking && !!ev.following?.includes(state.me)
   setThreadInfo(ev.room, root, (t) => ({ replies: ev.replies ?? t.replies + 1, lastAt: m.at, unread: m.sender === state.me ? 0 : t.unread + (counts ? 1 : 0) }))
-  if (counts) setState({ rooms: state.rooms.map((r) => (r.id === ev.room ? { ...r, threadUnread: r.threadUnread + 1 } : r)) })
+  if (counts) updateRoom(ev.room, (r) => ({ ...r, threadUnread: r.threadUnread + 1 }))
   if (looking && m.sender !== state.me) void readThread(ev.room, root)
 }
 
@@ -747,7 +771,7 @@ export const ready = () => startPromise ?? Promise.resolve()
 // frame as Enter) and stays in the outbox until the server takes it.
 export async function send(id: number, text: string, extra: { bot?: string; for?: number; title?: string; reply?: Msg['reply']; fwd?: { from: string } } & Rich = {}, given?: string, thread = 0) {
   await startPromise
-  const room = state.rooms.find((r) => r.id === id)
+  const room = roomOf(id)
   const rich: Rich | undefined = extra.gif || extra.pic || extra.file || extra.voice || extra.card || extra.preview ? richOf(extra) : undefined
   if (!room || (!text.trim() && !rich)) return
   const at = new Date().toISOString()
@@ -767,7 +791,7 @@ export async function send(id: number, text: string, extra: { bot?: string; for?
       // A room whose key generation must be made first (new, or someone
       // left): the generation is made before sealing, with the message.
       // Read in turn, so two first messages never make a generation each.
-      const now = state.rooms.find((r) => r.id === id) ?? room
+      const now = roomOf(id) ?? room
       const gen = sealGen(now)
       const generation = gen !== 0 && gen !== now.gen ? await makeGeneration(id, gen) : undefined
       const sealed = await call('seal', { room: id, gen, kind: 1, ref: thread, payload: { v: 1, text, ...extra }, client })
@@ -839,31 +863,6 @@ export const roomMessages = (id: number) => roomState(id).messages
 export const roomOf = (id: number) => state.rooms.find((r) => r.id === id)
 export const me = () => state.me
 
-// react gives or takes back the person's emoji on a message: shown at
-// once, sealed and sent as a reaction (kind 4) through the outbox like any
-// message. A room whose keys must move on first is left to the next
-// written message (a reaction makes no generation).
-export async function react(id: number, seq: number, emoji: string) {
-  await startPromise
-  const room = state.rooms.find((r) => r.id === id)
-  if (!room || !canWrite(room) || !seq) return
-  const mine = roomState(id).reacts.get(seq)?.some((r) => r.emoji === emoji && r.users.includes(state.me))
-  const on = !mine
-  // Shown with a sequence number between the newest held and the next,
-  // so the server's own (higher) replaces it and an older one cannot.
-  const local = roomState(id).maxSeq + 0.5
-  const show = (v: boolean, at: number) => setRoom(id, { reacts: fold(id, [{ seq: at, sender: state.me, ref: seq, emoji, on: v }], roomState(id).reacts) })
-  show(on, local)
-  try {
-    const sealed = await call('seal', { room: id, gen: room.standard ? 0 : room.gen, kind: KIND_REACTION, ref: seq, payload: { v: 1, emoji, on } })
-    await call('outboxPut', { client: sealed.client, room: id, body: sealed.body, at: Date.now() })
-    await deliver(id, sealed.client, sealed.body)
-  } catch {
-    // Refused (or the keys moved on): back as it was before the press.
-    show(!on, local + 0.25)
-  }
-}
-
 // makeGeneration makes the next generation of a room for its members who
 // have keys.
 export async function makeGeneration(id: number, gen: number) {
@@ -884,14 +883,8 @@ export async function deliver(id: number, client: string, body: string, generati
     const pending = messageList(id, thread).find((m) => m.pending && m.client === client)
     if (pending && thread) mergeThread(id, thread, [{ ...pending, pending: false, seq: sent.seq, at: sent.at }])
     else if (pending) merge(id, [{ ...pending, pending: false, seq: sent.seq, at: sent.at }])
-    const room = state.rooms.find((r) => r.id === id)
-    if (room && generation) {
-      const gen = (generation as { gen: number }).gen
-      setState({ rooms: state.rooms.map((r) => (r.id === id ? { ...r, gen, rotate: false } : r)) })
-      // An open conversation keeps a sealed copy of each generation for
-      // those who join by themselves.
-      if (joinable(room) && sealedCopy) void call('putCopies', { room: id, gens: [gen], csrf: csrf() }).catch(() => {})
-    }
+    const room = roomOf(id)
+    if (room && generation) generationSent(room, (generation as { gen: number }).gen)
     return sent.seq
   } catch (e) {
     if (e instanceof ApiError && e.code === 'talk_stale_keys') {
@@ -972,21 +965,69 @@ async function flushOutbox() {
 
 // -------------------------------------------------------- read and typing --
 
-let readTimer: ReturnType<typeof setTimeout> | undefined
-// markRead moves the read point to the last message of the open room,
-// when the tab is seen.
-export function markRead(id: number) {
-  clearTimeout(readTimer)
-  readTimer = setTimeout(() => {
-    if (document.visibilityState !== 'visible' || opened !== id) return
-    const room = state.rooms.find((r) => r.id === id)
-    const last = roomState(id).maxSeq
-    if (!room || !last || room.readSeq >= last) return
-    // Read to the newest held: none unread once that is the room's last
-    // (the server's answer and its event give the exact count).
-    setState({ rooms: state.rooms.map((r) => (r.id === id ? { ...r, readSeq: last, unread: last >= r.lastSeq ? 0 : r.unread } : r)) })
-    void api('PUT', `/talk/rooms/${id}/read`, { seq: last }).catch(() => {})
-  }, 250)
+// Only an acknowledged read advances the room. One write at a time per
+// room, including a tab switch or another message while it is in flight.
+const reading = new Map<number, Promise<void>>()
+
+async function sendRead(id: number, seq: number) {
+  const reply = await api<Schemas['TalkReadOutputBody']>('PUT', `/talk/rooms/${id}/read`, { seq }, { signal: AbortSignal.timeout(15_000) })
+  if (!Number.isSafeInteger(reply.seq) || reply.seq < seq) throw new Error('Read was not confirmed')
+  // The event also gives the exact message count. It can arrive first,
+  // or another device may have moved the read point further meanwhile.
+  updateRoom(id, (r) => receipt(r, reply.seq))
+}
+
+// watchRead follows the end of the rendered conversation, including in
+// a file's scrolling panel. A hidden tab, a filtered list or a reader up
+// in the history cannot acknowledge a new message out of sight.
+export function watchRead(id: number, seq: number, edge: HTMLElement) {
+  let visible = false
+  let active = true
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let attempt = 0
+  const delays = [250, 800, 2500, 7500, 20000]
+  const wanted = () => active && visible && document.visibilityState === 'visible' && opened === id &&
+    state.rooms.some((r) => r.id === id && (r.readSeq < seq || (seq >= r.lastSeq && r.unread > 0)))
+  function schedule() {
+    clearTimeout(timer)
+    if (attempt < delays.length && wanted()) timer = setTimeout(report, delays[attempt])
+  }
+  async function report() {
+    if (!wanted()) return
+    let pending = reading.get(id)
+    if (!pending) {
+      pending = sendRead(id, seq).finally(() => reading.delete(id))
+      reading.set(id, pending)
+    }
+    try {
+      await pending
+    } catch (e) {
+      if (e instanceof ApiError && e.status < 500 && e.status !== 408 && e.status !== 429) return
+      attempt++
+    }
+    // A previous write may have covered an earlier message only.
+    schedule()
+  }
+  function resume() {
+    attempt = 0
+    schedule()
+  }
+  const io = new IntersectionObserver((entries) => {
+    visible = entries[entries.length - 1].isIntersecting
+    resume()
+  })
+  io.observe(edge)
+  const off = on('hello', resume)
+  document.addEventListener('visibilitychange', resume)
+  window.addEventListener('online', resume)
+  return () => {
+    active = false
+    io.disconnect()
+    clearTimeout(timer)
+    off()
+    document.removeEventListener('visibilitychange', resume)
+    window.removeEventListener('online', resume)
+  }
 }
 
 let typingSent = 0
@@ -1017,15 +1058,14 @@ async function onMessage(ev: TalkEvent) {
   // A message of a generation this device has no key for yet (the room's
   // first, made by the sender with it, or the next after someone left):
   // the list brings the key, then it opens.
-  const had = state.rooms.find((r) => r.id === ev.room)
+  const had = roomOf(ev.room)
   // Twice at most: a refresh already under way may have started before
   // the key existed, and the one queued after it brings it.
   for (let i = 0; i < 2 && !o?.ok && had && w.gen > had.gen; i++) {
     await refresh()
     ;[o] = await call('open', { messages: [w] })
   }
-  const known = state.rooms.some((r) => r.id === ev.room)
-  if (!known) {
+  if (!roomOf(ev.room)) {
     void refresh()
     return
   }
@@ -1042,26 +1082,27 @@ async function onMessage(ev: TalkEvent) {
   }
   if (b.replies.length) {
     onReply(ev, b.replies[0])
+    if (w.sender === state.me) {
+      updateRoom(ev.room, (r) => receipt(r, w.seq, ev.n))
+    }
     return
   }
   if (roomStates.has(ev.room) && roomState(ev.room).version >= 0) take1(ev.room, b)
-  const viewing = opened === ev.room && document.visibilityState === 'visible'
   // Only a written message is unread, moves the room up and is its line;
   // a reaction changes only the sequence number read up to.
-  const written = w.kind === KIND_MESSAGE
+  const written = w.kind === KIND_MESSAGE && !w.ref
   const rooms = state.rooms.map((r) => {
     if (r.id !== ev.room) return r
     const mine = w.sender === state.me
-    const readSeq = mine ? Math.max(r.readSeq, w.seq) : r.readSeq
-    if (!written) return { ...r, lastSeq: Math.max(r.lastSeq, w.seq), readSeq }
+    const { arrived, counts } = delivery(r, w.seq, ev.n, written, mine)
+    if (!arrived) return { ...r, ...counts }
     return {
-      ...r, lastSeq: Math.max(r.lastSeq, w.seq), lastAt: w.at, readSeq, msgs: r.msgs + 1, unread: viewing || mine ? r.unread : r.unread + 1,
+      ...r, ...counts, last: w, lastAt: w.at,
       preview: o?.ok ? lineOf(o.payload) : 'Message', previewMine: mine, typing: r.typing.filter((u) => u !== w.sender),
     }
   })
-  rooms.sort((a, b) => b.lastAt.localeCompare(a.lastAt) || b.id - a.id)
+  if (written) rooms.sort(recentFirst)
   setState({ rooms })
-  if (viewing) markRead(ev.room)
 }
 
 function onTyping(ev: TalkEvent) {
@@ -1070,7 +1111,7 @@ function onTyping(ev: TalkEvent) {
   const key = `${ev.room}/${ev.user}`
   clearTimeout(typingTimers.get(key))
   const set = (on: boolean) =>
-    setState({ rooms: state.rooms.map((r) => (r.id === ev.room ? { ...r, typing: on ? [...new Set([...r.typing, ev.user!])] : r.typing.filter((u) => u !== ev.user) } : r)) })
+    updateRoom(ev.room, (r) => ({ ...r, typing: on ? [...new Set([...r.typing, ev.user!])] : r.typing.filter((u) => u !== ev.user) }))
   set(true)
   typingTimers.set(key, setTimeout(() => set(false), 5000))
 }
@@ -1078,11 +1119,11 @@ function onTyping(ev: TalkEvent) {
 function onRead(ev: TalkEvent) {
   // The other person of a direct chat read on: the quiet read mark.
   if (ev.user !== state.me) {
-    setState({ rooms: state.rooms.map((r) => (r.id === ev.room && r.kind === 'direct' && r.peer?.user === ev.user ? { ...r, peerRead: Math.max(r.peerRead ?? 0, ev.seq!) } : r)) })
+    updateRoom(ev.room, (r) => r.kind === 'direct' && r.peer?.user === ev.user ? { ...r, peerRead: Math.max(r.peerRead ?? 0, ev.seq!) } : r)
     return
   }
   // n: the written messages read; the rest of msgs is unread.
-  setState({ rooms: state.rooms.map((r) => (r.id === ev.room ? { ...r, readSeq: Math.max(r.readSeq, ev.seq!), unread: Math.max(0, r.msgs - (ev.n ?? 0)) } : r)) })
+  updateRoom(ev.room, (r) => receipt(r, ev.seq!, ev.n))
 }
 
 // onCall keeps a call's state: the room's call going on (none once it
@@ -1099,7 +1140,7 @@ function onCall(ev: TalkEvent) {
 export function applyCall(c: Call) {
   if (c.endedAt) endedCalls.add(c.id)
   else if (endedCalls.has(c.id)) return
-  setState({ rooms: state.rooms.map((r) => (r.id !== c.room ? r : c.endedAt ? (r.call?.id === c.id ? { ...r, call: undefined } : r) : { ...r, call: c })) })
+  updateRoom(c.room, (r) => c.endedAt ? (r.call?.id === c.id ? { ...r, call: undefined } : r) : { ...r, call: c })
   const rs = roomStates.get(c.room)
   if (rs) setRoom(c.room, { calls: new Map(rs.calls).set(c.startSeq, c) })
 }
@@ -1195,27 +1236,10 @@ export const canWrite = (r: RoomView) => r.standard || (r.gen >= 1 && !r.rotate)
 // joinable: people can join the room by themselves (open, or a link).
 export const joinable = (r: RoomView) => r.open.org || !!r.open.team || !!r.link
 
-// sendCallNotice seals and sends a call's notice with a new media key
-// made in the worker (call: a call's first, ref 0; callkey: the next,
-// ref the first's seq), making the room's next key generation first when
-// it must (a new chat, someone left): the key goes only to who is in the
-// room now. Gives the notice's seq and client id, which the worker keeps
-// the key under.
-export async function sendCallNotice(id: number, ref: number, payload: { notice: 'call' | 'callkey'; video?: boolean; n?: number }) {
-  await startPromise
-  const room = state.rooms.find((r) => r.id === id)
-  if (!room) throw new Error('That chat is not there')
-  const gen = sealGen(room)
-  const generation = gen !== 0 && gen !== room.gen ? await makeGeneration(id, gen) : undefined
-  const sealed = await call('callSeal', { room: id, gen, ref, payload })
-  const sent = await api<Schemas['TalkSent']>('POST', `/talk/rooms/${id}/messages`, { body: sealed.body, ...(generation ? { generation } : {}) })
-  if (generation) {
-    setState({ rooms: state.rooms.map((r) => (r.id === id ? { ...r, gen, rotate: false } : r)) })
-    if (joinable(room) && sealedCopy) void call('putCopies', { room: id, gens: [gen], csrf: csrf() }).catch(() => {})
-  }
-  return { seq: sent.seq, client: sealed.client }
+// Successful sends and call notices publish a generation in the
+// same way. An open conversation keeps its sealed copy for joiners.
+export function generationSent(room: Room, gen: number) {
+  const id = room.id
+  updateRoom(id, (r) => ({ ...r, gen, rotate: false }))
+  if (joinable(room) && sealedCopy) void call('putCopies', { room: id, gens: [gen], csrf: csrf() }).catch(() => {})
 }
-
-// callKey is a call notice's media key, as a CryptoKey nobody can export.
-export const callKey = (room: number, seq: number, client?: string) => call('callKey', { room, seq, client })
-

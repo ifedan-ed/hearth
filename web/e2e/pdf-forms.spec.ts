@@ -1,8 +1,8 @@
 // Prepare form (docs/plans/prepare-form.md; Maintainer, 2026-11-29: "I still
 // don't understand how the form system works with create PDF; looks hard
 // to deal with"). A form made from a blank page through Files' New menu:
-// every kind of field placed by a click (or put in the middle of the
-// page in view), named, made required, given choices, moved, nudged,
+// every kind of field placed by a click or a second press on the
+// toolbar, named, made required, given choices, moved, nudged,
 // resized, duplicated, aligned, deleted and undone; tried in Preview;
 // handed to Request signatures. And Find fields on a flat printed form
 // (the W-9, flattened). Pictures of each step in screenshots/pdf-forms.
@@ -15,7 +15,7 @@ import { open, person, settle, tool, type Rect } from './pdfpage'
 test.setTimeout(300_000)
 const fx = (n: string) => readFileSync(fileURLToPath(new URL(`fixtures/${n}`, import.meta.url)))
 const shots = 'screenshots/pdf-forms'
-type Field = { name: string; type: string; page: number; rect: Rect; required: boolean; options?: unknown[]; widgets?: { rect: Rect }[] }
+type Field = { name: string; value?: unknown; type: string; page: number; rect: Rect; required: boolean; options?: unknown[]; widgets?: { rect: Rect }[] }
 
 const touch = (info: TestInfo) => !!info.project.use.hasTouch
 // tapOrClick presses a point of the page the way the project's pointer
@@ -127,16 +127,66 @@ test('a form from a blank page: every kind placed, named, moved, aligned, undone
   await props.getByLabel('Name').focus()
   await expect.poll(async () => (await fields(id)).find((x) => x.type === 'combo')?.options?.length, { timeout: 30_000 }).toBe(3)
 
-  // Signature, Initials and Date signed: pressed twice, each goes in the
-  // middle of the page in view.
-  for (const k of ['Signature', 'Initials', 'Date signed']) {
-    const n = (await fields(id)).length
+  // Hold the viewer's new field list after saving Signature. Two more
+  // placements made meanwhile must respect that field and one another.
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  let waiting = false
+  let released = false
+  await page.route(`**/api/v1/pdf/${id}/fields`, async (route) => {
+    if (released) return route.continue()
+    const response = await route.fetch()
+    if ((await response.json()).fields.some((f: Field) => f.name === 'Signature')) {
+      waiting = true
+      await held
+    }
+    await route.fulfill({ response })
+  })
+  const automatic = async (k: string) => {
     await kindButton(k).click()
     await kindButton(k).click()
-    await expect.poll(async () => (await fields(id)).length, { timeout: 30_000 }).toBe(n + 1)
   }
-  const names = (await fields(id)).map((x) => x.name)
-  expect(names).toEqual(expect.arrayContaining(['Signature', 'Initials', 'Date signed']))
+  try {
+    await automatic('Signature')
+    await expect.poll(() => waiting, { timeout: 30_000 }).toBe(true)
+    await automatic('Initials')
+    await automatic('Date signed')
+  } finally {
+    // Removing the route here also sends the requests still waiting
+    // for their replies. Let the handlers finish each exactly once.
+    released = true
+    release()
+  }
+  await expect.poll(async () => (await fields(id)).map((x) => x.name), { timeout: 30_000 })
+    .toEqual(expect.arrayContaining(['Signature', 'Initials', 'Date signed']))
+  const checkBoxes = (all: Field[]) => {
+    const boxes = all.flatMap((f) => (f.widgets?.length ? f.widgets : [f]).map(({ rect }) => ({ name: f.name, rect })))
+    for (const [i, a] of boxes.entries()) {
+      const [x, y, right, bottom] = a.rect
+      expect(x).toBeGreaterThanOrEqual(0)
+      expect(y).toBeGreaterThanOrEqual(0)
+      expect(right).toBeLessThanOrEqual(612)
+      expect(bottom).toBeLessThanOrEqual(792)
+      for (const b of boxes.slice(0, i)) {
+        const [l, t, r, end] = b.rect
+        expect(x >= r || right <= l || y >= end || bottom <= t, `${a.name} overlaps ${b.name}`).toBe(true)
+      }
+    }
+  }
+  checkBoxes(await fields(id))
+  await expect(props.getByLabel('Name')).toHaveValue('Date signed', { timeout: 30_000 })
+  await settle(page, 1)
+  if (touch(info)) {
+    const name = await panel.locator('.pdf-field-props .field label').first().boundingBox()
+    const header = (await panel.locator('.pdf-panel-head').boundingBox())!
+    expect(name!.y).toBeGreaterThanOrEqual(header.y + header.height)
+  }
+  const labels = page.locator('.pdf-overlay .pdf-field-name')
+  await expect(labels.filter({ hasText: 'Signature' })).toBeVisible()
+  expect(await labels.evaluateAll((els) => els.filter((el) => {
+    const label = el.getBoundingClientRect(), box = el.parentElement!.getBoundingClientRect()
+    return label.top < box.top || label.bottom > box.bottom
+  }).map((el) => el.textContent))).toEqual([])
   await snap('04-every-kind')
 
   // Selected from the list, Full name moves: dragged (a computer) or by
@@ -166,9 +216,11 @@ test('a form from a blank page: every kind placed, named, moved, aligned, undone
     await expect.poll(async () => { const r = (await full()).rect; return Math.round(r[2] - r[0]) }, { timeout: 30_000 }).toBeGreaterThan(200)
   }
 
-  // Duplicated: Full name 2 just below it, required too.
+  // Duplicated: Full name 2 is required too, clear of the check box.
   await props.getByRole('button', { name: 'Duplicate' }).click()
   await expect.poll(async () => (await fields(id)).find((x) => x.name === 'Full name 2')?.required, { timeout: 30_000 }).toBe(true)
+
+  checkBoxes(await fields(id))
 
   // Two selected (Shift on the list), aligned to the first's left edge.
   if (!touch(info)) {
@@ -193,27 +245,63 @@ test('a form from a blank page: every kind placed, named, moved, aligned, undone
   await bar.getByRole('button', { name: 'Preview' }).click()
   await expect(bar.getByRole('button', { name: 'Preview' })).toHaveAttribute('aria-pressed', 'true')
   await expect(kindButton('Text')).toHaveCount(0)
-  const input = page.locator('.annotationLayer input[type="text"], .annotationLayer input:not([type])').first()
+  const input = page.locator('.annotationLayer input[name="Full name"]')
   await expect(input).toBeVisible({ timeout: 30_000 })
   await input.fill('Ada Lovelace')
+  await page.locator('.annotationLayer input[name="Full name 2"]').fill('Mary Somerville')
   await snap('06-preview')
   await bar.getByRole('button', { name: 'Preview' }).click()
   await expect(kindButton('Text')).toBeVisible()
 
   // Send for signature: Request signatures opens with the signature,
   // initials and date-signed places given to the signer.
-  await panel.getByRole('button', { name: 'Send for signature' }).click()
+  const send = panel.getByRole('button', { name: 'Send for signature' })
+  const prompt = page.getByRole('dialog', { name: 'Save and continue' })
+  await send.click()
+  await expect(prompt).toContainText('Preview')
+  await prompt.getByRole('button', { name: 'Cancel' }).click()
+  await expect(input).toHaveValue('Ada Lovelace')
+  expect((await full()).value).toBeFalsy()
+  await send.click()
+  await prompt.getByRole('button', { name: 'Save and continue' }).click()
   await expect(page).toHaveURL(new RegExp(`/pdf/signing/new\\?file=${id}`))
+  const stored = await fields(id)
+  checkBoxes(stored)
+  expect(stored.find((f) => f.name === 'Full name')?.value).toBe('Ada Lovelace')
+  expect(stored.find((f) => f.name === 'Full name 2')?.value).toBe('Mary Somerville')
   // Three places from the form, counted on the signer's row (a phone
   // draws the pages as they come into view, so their boxes are counted
   // there by the row, not on the pages).
   await expect(page.getByTestId('fields-of-1')).toHaveText('3 fields', { timeout: 30_000 })
   if (!touch(info)) {
     for (const k of ['Signature', 'Initials', 'Date']) {
-      await expect(page.getByRole('button', { name: `Signer 1 · ${k}`, exact: true }).first()).toBeAttached({ timeout: 30_000 })
+      // Check that each field can actually receive a click in the
+      // request, including the two smaller fields.
+      await page.getByRole('button', { name: `Signer 1 · ${k}`, exact: true }).click({ trial: true, timeout: 30_000 })
     }
   }
   await snap('07-send')
+})
+
+test('a full page refuses automatic placement without writing to the PDF', async ({ page, baseURL }, info) => {
+  const s = await person(page, info, baseURL!, 'prepfull')
+  const { id } = await s.json('POST', '/pdf/new', { folder: '/', name: 'Comments', from: 'blank', pages: 1 })
+  const doc = await s.json('GET', `/pdf/${id}`)
+  await s.json('POST', `/pdf/${id}/edit`, {
+    etag: doc.etag, ops: [{ op: 'add_field', page: 1, type: 'text', rect: [8, 8, 604, 784], name: 'Comments' }],
+  })
+  const content = () => s.get(`/files/content?path=${encodeURIComponent(doc.path)}`)
+  const before = await content()
+  await open(page, id)
+  await tool(page, 'Prepare form')
+  const panel = page.locator('aside.pdf-panel')
+  await expect(panel.getByRole('heading', { name: 'Fields (1)' })).toBeVisible({ timeout: 30_000 })
+  const kind = page.getByRole('toolbar', { name: 'Form fields' }).getByRole('button', { name: 'Check box' })
+  await kind.click()
+  await kind.click()
+  await expect(panel.getByRole('alert')).toHaveText('No clear space for this field on page 1.')
+  await page.screenshot({ path: `${shots}/${info.project.name}-08-full.png` })
+  expect((await content()).equals(before)).toBe(true)
 })
 
 test('Find fields on a flat printed form proposes its blanks; one left out, the rest added', async ({ page, baseURL }, info) => {

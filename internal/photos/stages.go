@@ -5,12 +5,15 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
 	"time"
 
+	"hearth/internal/db"
 	"hearth/internal/db/store"
+	"hearth/internal/files"
 	"hearth/internal/jobs"
 	"hearth/internal/photos/meta"
 )
@@ -22,37 +25,58 @@ const metaTool = "hearth-meta/1"
 // runMeta is the meta stage: hashes (SHA-256 and SHA-1, one pass over the
 // bytes), what the file says about itself, the dates decided, pairs made.
 func (s *Service) runMeta(ctx context.Context, j stageJob) error {
-	src, e, err := s.files.OpenEntry(ctx, j.File)
+	e, err := store.New(s.pool).GetEntryByID(ctx, j.File)
+	if db.NotFound(err) {
+		return files.ErrNotFound
+	}
 	if err != nil {
 		return err
 	}
-	r, err := src.Open(ctx)
+	r, err := s.files.OpenMetadata(ctx, e)
+	if errors.Is(err, files.ErrNotFound) {
+		return errPhotoChanged
+	}
 	if err != nil {
 		return err
 	}
 	defer r.Close()
 	h256, h1 := sha256.New(), sha1.New()
-	if _, err := io.Copy(io.MultiWriter(h256, h1), r); err != nil {
+	n, err := io.Copy(io.MultiWriter(h256, h1), r)
+	if errors.Is(err, files.ErrNotFound) || (err == nil && n != e.Size) {
+		return errPhotoChanged
+	}
+	if err != nil {
 		return err
 	}
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
 	info, rerr := meta.Read(&readerAt{r: r}, e.Size)
+	if errors.Is(rerr, files.ErrNotFound) {
+		return errPhotoChanged
+	}
 	if rerr != nil && rerr != meta.ErrUnknown {
 		return fmt.Errorf("photos: reading %d: %w", e.ID, rerr)
 	}
+	return s.saveMeta(ctx, j.Priority, e, info, h256.Sum(nil), h1.Sum(nil))
+}
+
+// saveMeta applies a completed read only if it still describes this file.
+func (s *Service) saveMeta(ctx context.Context, priority int, e store.FsEntry, info meta.Info, sum256, sum1 []byte) error {
 	p := decide(info, e)
 	exif, _ := json.Marshal(exifOf(info))
 	q := store.New(s.pool)
-	err = q.SavePhotoMeta(ctx, store.SavePhotoMetaParams{FileID: e.ID, Etag: e.Etag, Kind: p.kind, Mime: e.Mime,
-		Sha256: h256.Sum(nil), Sha1: h1.Sum(nil), TakenAt: p.takenAt, TakenLocal: p.takenLocal, TzOffset: p.offset,
+	n, err := q.SavePhotoMeta(ctx, store.SavePhotoMetaParams{FileID: e.ID, Etag: e.Etag, Kind: p.kind, Mime: e.Mime,
+		Sha256: sum256, Sha1: sum1, TakenAt: p.takenAt, TakenLocal: p.takenLocal, TzOffset: p.offset,
 		DateSource: p.source, Width: int32(info.Width), Height: int32(info.Height), Orientation: int16(max(1, info.Orientation)),
 		DurationMs: int32(info.Duration.Milliseconds()), CameraMake: info.Make, CameraModel: info.Model, Lens: info.Lens,
 		Exif: exif, Latitude: p.lat, Longitude: p.lon, Altitude: p.alt, LiveID: info.LiveID,
 		RawPreviewOffset: info.PreviewOffset, RawPreviewLength: int32(info.PreviewLength)})
 	if err != nil {
 		return err
+	}
+	if n == 0 {
+		return errPhotoChanged
 	}
 	if err := q.SyncPhotoItems(ctx, e.ID); err != nil {
 		return err
@@ -83,14 +107,24 @@ func (s *Service) runMeta(ctx context.Context, j stageJob) error {
 	}
 	// The file changed while it was read: read it again (the old hash
 	// must not stand for the new bytes).
-	if now, err := q.GetEntryByID(ctx, e.ID); err == nil && now.Etag != e.Etag {
-		return fmt.Errorf("photos: %d changed while read", e.ID)
+	now, err := q.GetEntryByID(ctx, e.ID)
+	if err != nil {
+		return err
 	}
-	s.finishStage(ctx, e.ID, "meta", "done", metaTool, "")
+	if now.Etag != e.Etag {
+		return errPhotoChanged
+	}
+	// Keep the upload's priority and queue its thumbnail before marking
+	// metadata done. Otherwise the timeline briefly reports no work left
+	// when the grid picture and its ThumbHash have yet to be made.
+	if err := s.queueStage(ctx, kindThumb, "thumb", []int64{e.ID}, priority); err != nil {
+		return err
+	}
+	if err := s.finishCurrent(ctx, e, "meta", metaTool, nil); err != nil {
+		return err
+	}
 	s.changedFile(ctx, e.ID)
-	// The grid picture next, at the same priority (an upload's thumbnail
-	// is wanted soon; a backlog's waits with the rest).
-	return s.queueStage(ctx, kindThumb, "thumb", []int64{e.ID}, j.Priority)
+	return nil
 }
 
 // changedFile tells the people who see a file that their timeline moved.
@@ -187,9 +221,7 @@ func (s *Service) runThumb(ctx context.Context, j stageJob) error {
 	// Someone looking at the photo may have had it made already: then
 	// the stage is done all the same (left waiting, 45 photos on live
 	// showed as not yet read from 2026-12-07 until 2026-12-14).
-	if s.hasTier(ctx, j.File, tierGrid) {
-		s.finishStage(ctx, j.File, "thumb", "done", "preview/1", "")
-	} else if _, err := s.makeTier(ctx, j.File, tierGrid); err != nil {
+	if err := s.ensureTier(ctx, j.File, tierGrid); err != nil {
 		return err
 	}
 	// The viewer's picture is made ahead, as backlog: at night or when
@@ -199,12 +231,7 @@ func (s *Service) runThumb(ctx context.Context, j stageJob) error {
 
 // runPreview makes the viewer's picture.
 func (s *Service) runPreview(ctx context.Context, j stageJob) error {
-	if s.hasTier(ctx, j.File, tierPreview) {
-		s.finishStage(ctx, j.File, "preview", "done", "preview/1", "")
-		return nil
-	}
-	_, err := s.makeTier(ctx, j.File, tierPreview)
-	return err
+	return s.ensureTier(ctx, j.File, tierPreview)
 }
 
 // readerAt reads a ReadSeeker at offsets (the metadata reader's needs);

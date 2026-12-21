@@ -104,6 +104,39 @@ func (s *Service) Converts(ctx context.Context) bool {
 // ToPDF converts the file n, which u may read, to PDF through the chosen
 // engine and returns the PDF. The caller closes it.
 func (s *Service) ToPDF(ctx context.Context, u files.User, n files.Node) (io.ReadCloser, error) {
+	return s.convertPDF(ctx, n, convertSource{UserID: u.ID, Username: u.Username, Guest: u.Guest, FileID: n.ID})
+}
+
+// LibrarySource binds the converter to one authorised representation.
+// The ordinary Files grant is left empty: a library may not be mounted.
+type LibrarySource struct {
+	Space, Library, File int64
+	Path, ETag           string
+}
+
+// LibraryPDF renders a read-only copy without writing a file.
+func (s *Service) LibraryPDF(ctx context.Context, u files.User, n files.Node, space, library int64) (io.ReadCloser, error) {
+	src := &LibrarySource{Space: space, Library: library, File: n.ID, Path: n.Path, ETag: n.ETag}
+	return s.convertPDF(ctx, n, convertSource{UserID: u.ID, Guest: u.Guest, Library: src})
+}
+
+// A library grant does not override the administrator's Office groups.
+// Check at dispatch and again when the engine actually fetches the file.
+func (s *Service) allowLibraryPDF(ctx context.Context, set OfficeSettings, userID int64) error {
+	if err := set.ready(); err != nil {
+		return err
+	}
+	ok, err := s.mayUse(ctx, set, userID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNotAllowed
+	}
+	return nil
+}
+
+func (s *Service) convertPDF(ctx context.Context, n files.Node, src convertSource) (io.ReadCloser, error) {
 	if !ConvertExts[strings.ToLower(path.Ext(n.Name))] {
 		return nil, fault.Invalid("not_office", "Only documents, spreadsheets and presentations convert to PDF")
 	}
@@ -113,6 +146,11 @@ func (s *Service) ToPDF(ctx context.Context, u files.User, n files.Node) (io.Rea
 	set, err := s.current(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if src.Library != nil {
+		if err := s.allowLibraryPDF(ctx, set, src.UserID); err != nil {
+			return nil, err
+		}
 	}
 	select {
 	case s.convertSlots <- struct{}{}:
@@ -124,7 +162,7 @@ func (s *Service) ToPDF(ctx context.Context, u files.User, n files.Node) (io.Rea
 	release := func() { <-s.convertSlots }
 	cctx, cancel := context.WithTimeout(ctx, convertTimeout)
 	started := time.Now()
-	pdf, err := s.hearthOfficePDF(cctx, set, u, n)
+	pdf, err := s.hearthOfficePDF(cctx, set, src, n)
 	s.log.Info("office convert to pdf", "file", n.ID, "bytes", n.Size, "took", time.Since(started), "err", err)
 	if err != nil {
 		cancel()
@@ -168,10 +206,11 @@ func unreachable(err error) error {
 // convertSource is what a source key stands for: the person and the file
 // the engine may fetch while it presents the key.
 type convertSource struct {
-	UserID   int64  `json:"u"`
-	Username string `json:"n"`
-	Guest    bool   `json:"g,omitempty"`
-	FileID   int64  `json:"f"`
+	UserID   int64          `json:"u"`
+	Username string         `json:"n"`
+	Guest    bool           `json:"g,omitempty"`
+	FileID   int64          `json:"f"`
+	Library  *LibrarySource `json:"library,omitempty"`
 }
 
 // convertKey is where a source key's grant is kept.
@@ -211,7 +250,7 @@ type convertReply struct {
 }
 
 // hearthOfficePDF converts through Hearth Office's ConvertService.
-func (s *Service) hearthOfficePDF(ctx context.Context, set OfficeSettings, u files.User, n files.Node) (io.ReadCloser, error) {
+func (s *Service) hearthOfficePDF(ctx context.Context, set OfficeSettings, src convertSource, n files.Node) (io.ReadCloser, error) {
 	b := make([]byte, 24)
 	if _, err := rand.Read(b); err != nil {
 		return nil, err
@@ -219,7 +258,7 @@ func (s *Service) hearthOfficePDF(ctx context.Context, set OfficeSettings, u fil
 	// The key is both the source's address and the engine's job key
 	// (letters, digits, - and _ only, as the engine wants it).
 	key := base64.RawURLEncoding.EncodeToString(b)
-	raw, _ := json.Marshal(convertSource{UserID: u.ID, Username: u.Username, Guest: u.Guest, FileID: n.ID})
+	raw, _ := json.Marshal(src)
 	if err := s.kv.Do(ctx, s.kv.B().Set().Key(convertKey(key)).Value(string(raw)).Ex(convertSourceTTL).Build()).Error(); err != nil {
 		return nil, err
 	}
@@ -287,21 +326,23 @@ func (s *Service) convertCall(ctx context.Context, internal string, body convert
 	return r, nil
 }
 
-// convertError turns ConvertService's error codes into what a person is
-// told (the engine's codes: -4 the source could not be fetched, -5 and
-// -6 a password, -7 the file is not what its name says, -9 too large,
-// and so on).
+// convertError maps the JSON error number returned by POST /converter.
+// Hearth Office's Common/sources/utils.js (mapAscServerErrorToOldError)
+// maps queue and result failures to -6 and format detection to -9.
+// Older servers folded limits into -3. Only -10 identifies a limit.
 func convertError(code int) error {
 	switch code {
-	case -5, -6:
+	case -5:
 		return ErrConvertProtected
-	case -3, -7:
+	case -3, -7, -9:
 		return ErrConvertFailed
-	case -9:
+	case -10:
 		return ErrConvertTooLarge
 	case -2:
 		return ErrConvertTimeout
 	default:
+		// Includes -4 (source fetch), -6 (queue or result) and -8
+		// (authentication). Keep the number out of the public message.
 		return fmt.Errorf("office: convert: engine error %d: %w", code, ErrConvertEngine)
 	}
 }
@@ -338,7 +379,8 @@ func (s *Service) engineFile(ctx context.Context, internal, fileURL string) (io.
 // ConvertSource is the engine fetching a conversion's source: the key
 // from ToPDF, from an address the WOPI settings allow. The file is read
 // as the person who asked, so their access is checked again.
-func (s *Service) ConvertSource(ctx context.Context, key string, ip netip.Addr) (Reply, error) {
+func (s *Service) ConvertSource(ctx context.Context, key string, ip netip.Addr,
+	library func(context.Context, files.User, LibrarySource) (io.ReadCloser, files.Node, error)) (Reply, error) {
 	set, err := s.current(ctx)
 	if err != nil {
 		return Reply{}, err
@@ -361,6 +403,22 @@ func (s *Service) ConvertSource(ctx context.Context, key string, ip netip.Addr) 
 		return Reply{}, errToken
 	}
 	u := files.User{ID: src.UserID, Username: src.Username, Guest: src.Guest}
+	if src.Library != nil {
+		if err := s.allowLibraryPDF(ctx, set, u.ID); err != nil {
+			return Reply{}, err
+		}
+		r, n, err := library(ctx, u, *src.Library)
+		if err != nil {
+			return Reply{}, err
+		}
+		if n.ID != src.Library.File || n.ETag != src.Library.ETag {
+			r.Close()
+			return Reply{}, errGone
+		}
+		out := reply(http.StatusOK, "Content-Type", "application/octet-stream")
+		out.Body, out.Length = r, n.Size
+		return out, nil
+	}
 	nodes, err := s.files.ByIDs(ctx, u, []int64{src.FileID})
 	if err != nil {
 		return Reply{}, err

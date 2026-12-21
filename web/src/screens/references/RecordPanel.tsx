@@ -4,20 +4,20 @@
 // that the person cannot open in Files (a team member's private file) is
 // named as not shared with them.
 import { useEffect, useState } from 'react'
-import { currentBoot } from '../../lib/boot'
-import { navigate } from '../../lib/router'
+import { useLinkedFile } from '../files/useLinkedFile'
+import { iconOf } from '../files/paths'
 import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
 import { Markdown } from '../../ui/markdown'
 import { ask, Button, Copy, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { PickFiles } from '../files/pick'
 import { RecordEditor } from './RecordEditor'
-import { nameText, rapi, typeName, type Collection, type RecordFull } from './rapi'
+import { containerLabel, nameText, rapi, typeName, type Collection, type RecordFull } from './rapi'
 import '../../ui/shared.css'
 
 type Tab = 'info' | 'notes' | 'files'
 
-export function RecordPanel({ id, lib, collections, canEdit, onClose, onChanged }: {
+export default function RecordPanel({ id, lib, collections, canEdit, onClose, onChanged }: {
   id: number; lib: number; collections: Collection[]; canEdit: boolean; onClose: () => void; onChanged: () => void
 }) {
   const [rec, setRec] = useState<RecordFull | null>(null)
@@ -42,7 +42,7 @@ export function RecordPanel({ id, lib, collections, canEdit, onClose, onChanged 
       tab={tab} onTab={(t) => { setTab(t as Tab); setEditing(false) }}>
       <ErrorText error={error} />
       {!rec ? <Loading /> : tab === 'info' ? (
-        editing ? <RecordEditor record={rec} collections={collections} onCancel={() => setEditing(false)}
+        editing ? <RecordEditor record={rec} onCancel={() => setEditing(false)}
           onSaved={(r) => { setRec(r); setEditing(false); onChanged() }} />
           : <Info rec={rec} collections={collections} canEdit={canEdit} onEdit={() => setEditing(true)} />
       ) : tab === 'notes' ? (
@@ -59,12 +59,13 @@ function Info({ rec, collections, canEdit, onEdit }: { rec: RecordFull; collecti
   const doi = it.DOI
   const facts: [string, string, string?][] = []
   const add = (label: string, v: string | undefined, href?: string) => { if (v) facts.push([label, v, href]) }
-  add(it.type === 'chapter' ? 'Book' : 'Journal', it['container-title'] || it['container-title-short'])
+  add(containerLabel(it.type), it['container-title'] || it['container-title-short'])
   add('Volume', it.volume)
   add('Issue', it.issue)
   add('Pages', it.page)
   add('Publisher', [it.publisher, it['publisher-place']].filter(Boolean).join(', '))
   add('DOI', doi, doi ? 'https://doi.org/' + doi : undefined)
+  add('ISBN', it.ISBN)
   add('PMID', it.PMID, it.PMID ? 'https://pubmed.ncbi.nlm.nih.gov/' + it.PMID + '/' : undefined)
   add('PMCID', it.PMCID, it.PMCID ? 'https://pmc.ncbi.nlm.nih.gov/articles/' + it.PMCID + '/' : undefined)
   add('Web address', it.URL, it.URL)
@@ -150,11 +151,7 @@ function Notes({ rec, canEdit, onChanged }: { rec: RecordFull; canEdit: boolean;
 function Files({ rec, canEdit, onChanged }: { rec: RecordFull; lib: number; canEdit: boolean; onChanged: () => void }) {
   const [picking, setPicking] = useState(false)
   const [error, setError] = useState<unknown>(null)
-  const pdfOn = !!currentBoot()?.pdf
-  const openFile = (fileId: number, path: string, mime: string) => {
-    if (pdfOn && (mime === 'application/pdf' || /\.pdf$/i.test(path))) navigate('/pdf/' + fileId)
-    else navigate('/files' + path.replace(/\/[^/]*$/, '') + '?open=' + encodeURIComponent(path.split('/').pop() ?? ''))
-  }
+  const linked = useLinkedFile()
   const unlink = async (id: number) => {
     await rapi.unlinkFile(id)
     toast('File unlinked; it stays in Files')
@@ -162,14 +159,15 @@ function Files({ rec, canEdit, onChanged }: { rec: RecordFull; lib: number; canE
   }
   return (
     <div className="ref-files">
+      {linked.viewer}
       <ErrorText error={error} />
       {rec.files.length === 0 && <p className="muted">No files</p>}
       <ul className="ref-file-list">
         {rec.files.map((f) => (
           <li key={f.id}>
             {f.visible ? (
-              <button type="button" className="ref-file" onClick={() => openFile(f.fileId, f.path ?? '', f.mime ?? '')}>
-                <Icon name="pdf" size={20} /><span>{f.name}</span>
+              <button type="button" className="ref-file" onClick={() => void linked.open(f.fileId)}>
+                <Icon name={iconOf(f.mime ?? '')} size={20} /><span>{f.name}</span>
               </button>
             ) : (
               <span className="ref-file dim"><Icon name="lock" size={20} /><span>A file not shared with you</span></span>

@@ -14,7 +14,7 @@ import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
 import { ask, Button, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
-import { iconOf, kindOf, parent, routeOf } from './paths'
+import { basename, iconOf, kindOf, parent, routeOf } from './paths'
 import { signature, usePlace } from './place'
 
 type Incoming = Schemas['Incoming']
@@ -94,10 +94,10 @@ function useTabPlace(ids: number[] | null) {
   return usePlace({ list: 'view:' + location.pathname, sig, ready: ids !== null, version: ids })
 }
 
-// hrefAt is where a share opens: a folder itself, a file's details in
-// its folder; in one's files, or (not added) at its own place under
-// SHARED, which opens without adding it.
-const hrefAt = (p: string, s: { isDir: boolean; fileId: number }) => (s.isDir ? routeOf(p) : `${routeOf(parent(p))}?details=${s.fileId}`)
+// A file opens by id within the granted folder. This also handles a
+// share at its own place under SHARED, before it is added to My files.
+const hrefAt = (p: string, s: { isDir: boolean; fileId: number }) => (s.isDir ? routeOf(p)
+  : `${routeOf(parent(p))}?open=${s.fileId}&name=${encodeURIComponent(basename(p))}`)
 
 // WithYou lists what reaches one. Something not in one's files (removed
 // from them, or waiting because one adds shares by hand: Settings, Files)
@@ -114,7 +114,7 @@ function WithYou() {
     await reload()
     // A name one's own files already have is not shadowed: the share
     // arrives as "Team (2)", and the toast says so.
-    toast(it.name === s.name ? `${it.name} added to My files` : `${s.name} added to My files as ${it.name}`, { label: 'Open', run: () => navigate(it.isDir ? routeOf(it.path) : `${routeOf(parent(it.path))}?details=${it.id}`) })
+    toast(it.name === s.name ? `${it.name} added to My files` : `${s.name} added to My files as ${it.name}`, { label: 'Open', run: () => navigate(hrefAt(it.path, { isDir: it.isDir, fileId: it.id })) })
   })
   if (error) return <ErrorText error={error} />
   if (!list) return <Loading />

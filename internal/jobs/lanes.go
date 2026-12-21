@@ -39,8 +39,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"hearth/internal/db/store"
 )
 
@@ -222,25 +220,57 @@ func (r *Runner) wakeLanes() {
 // machine's load (the plan's 30 s).
 const laneHeldRecheck = 30 * time.Second
 
+// Include bulk and rework in both the claim and its next wake-up.
+const allLanePriorities = -1 << 30
+
+type lanePause uint8
+
+const (
+	laneReady lanePause = iota
+	laneHeld            // load or rate holds the backlog
+	laneFull            // another instance owns the remaining places
+)
+
 // runLane claims and runs one lane's jobs until ctx ends.
 func (r *Runner) runLane(ctx context.Context, l *laneRun) {
 	for ctx.Err() == nil {
-		n, held, err := r.claimLane(ctx, l)
+		n, pause, err := r.claimLane(ctx, l)
 		if err != nil && ctx.Err() == nil {
 			r.log.ErrorContext(ctx, "jobs: lane claim failed", "lane", l.Name, "err", err)
 		}
-		if n > 0 && len(l.slots) < cap(l.slots) {
+		if len(l.slots) == cap(l.slots) {
+			// Only a local completion can free a local slot. It always
+			// wakes this loop, even if it beats us to the select.
+			select {
+			case <-ctx.Done():
+				return
+			case <-l.wake:
+				continue
+			}
+		}
+		if n > 0 {
 			continue // there may be more, and room for it
 		}
 		wait := time.Minute
 		if err != nil {
 			wait = 5 * time.Second
-		} else if held {
-			// Held back: look again when the minute turns (a rate) or after
-			// a while (the load), whichever is sooner.
-			wait = min(laneHeldRecheck, time.Until(time.Now().Truncate(time.Minute).Add(time.Minute)))
-		} else if next, err := store.New(r.pool).LaneNextDue(ctx, l.Name); err == nil {
-			wait = min(wait, time.Until(next))
+		} else if pause == laneFull {
+			// A job due now tells us nothing about the next free place.
+			// Its owner wakes on completion. Recheck in case the owner
+			// stopped or its lease expired without a notification.
+			wait = 500 * time.Millisecond
+		} else {
+			due := store.LaneNextDueParams{Lane: l.Name, MinPriority: allLanePriorities}
+			if pause == laneHeld {
+				// Only urgent work can preempt the load or rate recheck.
+				due.MinPriority = PriorityNormal
+				wait = min(laneHeldRecheck, time.Until(time.Now().Truncate(time.Minute).Add(time.Minute)))
+			}
+			if next, err := store.New(r.pool).LaneNextDue(ctx, due); err == nil {
+				wait = min(wait, time.Until(next))
+			} else {
+				wait = min(wait, 5*time.Second)
+			}
 		}
 		wait = max(wait, 10*time.Millisecond)
 		t := time.NewTimer(wait)
@@ -255,11 +285,11 @@ func (r *Runner) runLane(ctx context.Context, l *laneRun) {
 }
 
 // claimLane claims what the lane may start now and starts it. It reports
-// how many it started and whether due backlog was held back.
-func (r *Runner) claimLane(ctx context.Context, l *laneRun) (int, bool, error) {
+// how many it started and what prevented it from starting more.
+func (r *Runner) claimLane(ctx context.Context, l *laneRun) (int, lanePause, error) {
 	free := cap(l.slots) - len(l.slots)
 	if free == 0 || r.abandoned.Load() {
-		return 0, false, nil
+		return 0, laneReady, nil
 	}
 	// The machine's load is read outside the transaction: it can take a
 	// moment, and the lock must be held briefly.
@@ -270,8 +300,13 @@ func (r *Runner) claimLane(ctx context.Context, l *laneRun) (int, bool, error) {
 		}
 	}
 	var claimed []store.Job
-	held := false
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+	pause := laneReady
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return 0, laneReady, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	err = func() error {
 		q := store.New(tx)
 		if err := q.LockLane(ctx, l.Name); err != nil {
 			return err
@@ -282,6 +317,7 @@ func (r *Runner) claimLane(ctx context.Context, l *laneRun) (int, bool, error) {
 		}
 		room := min(free, l.Width-int(running))
 		if room <= 0 {
+			pause = laneFull
 			return nil
 		}
 		lease := r.leaseSeconds()
@@ -317,11 +353,11 @@ func (r *Runner) claimLane(ctx context.Context, l *laneRun) (int, bool, error) {
 			}
 		}
 		if why != "" {
-			held = true
+			pause = laneHeld
 			return nil
 		}
 		bulk, err := q.ClaimLaneJobs(ctx, store.ClaimLaneJobsParams{Worker: r.worker, LeaseSeconds: lease, Lane: l.Name,
-			MinPriority: -1 << 30, Lim: int32(room)})
+			MinPriority: allLanePriorities, Lim: int32(room)})
 		if err != nil {
 			return err
 		}
@@ -330,11 +366,26 @@ func (r *Runner) claimLane(ctx context.Context, l *laneRun) (int, bool, error) {
 			return q.AddLaneRateUsed(ctx, store.AddLaneRateUsedParams{Lane: l.Name, Used: int32(len(bulk))})
 		}
 		return nil
-	})
+	}()
 	if err != nil {
-		return 0, false, err
+		return 0, laneReady, err
 	}
-	if !held {
+	if err := ctx.Err(); err != nil {
+		return 0, laneReady, err
+	}
+	// Once COMMIT is sent, cancelling the wait for its reply can leave
+	// a running claim without a handler. Let shutdown finish this short
+	// handoff. A lost connection is still covered by lease recovery.
+	commitCtx := ctx
+	if len(claimed) > 0 {
+		var cancel context.CancelFunc
+		commitCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), min(5*time.Second, r.lease/2))
+		defer cancel()
+	}
+	if err := tx.Commit(commitCtx); err != nil {
+		return 0, laneReady, err
+	}
+	if pause != laneHeld {
 		why = ""
 	}
 	r.showHeld(ctx, l, why)
@@ -351,9 +402,16 @@ func (r *Runner) claimLane(ctx context.Context, l *laneRun) (int, bool, error) {
 				}
 			}()
 			r.runOne(j)
+			if ctx.Err() != nil && !r.abandoned.Load() {
+				// Our loop has stopped taking work. Wake the replacement
+				// even when this job finished successfully in the grace.
+				wakeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+				r.notify(wakeCtx)
+				cancel()
+			}
 		}(j)
 	}
-	return len(claimed), held, nil
+	return len(claimed), pause, nil
 }
 
 // HeldBusy begins a lane's Held when the machine's load holds its

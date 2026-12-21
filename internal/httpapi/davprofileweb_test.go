@@ -232,3 +232,39 @@ func TestMailInProfileDefaultOn(t *testing.T) {
 		t.Fatalf("a save without the switch: %s", r.raw)
 	}
 }
+
+// The owner made two profiles. The first is installed, and the second
+// loses its chosen mailbox before the one-time link is opened.
+func TestDavProfileMailboxGoneBeforeDownload(t *testing.T) {
+	e, host, add := mailboxEnv(t)
+	add(host, "dan@example.org", "password", true)
+	web := e.client()
+	must(t, web.signin("dan", pw), 200)
+	app := e.appClient()
+	must(t, app.signin("dan", pw), 200)
+	issued := must(t, web.do("POST", "/api/v1/me/dav-profile", map[string]string{"device": "Mac"}), 201)
+	if res, _ := profileGet(t, issued.body["url"].(string)); res.StatusCode != 200 {
+		t.Fatalf("first profile: %d", res.StatusCode)
+	}
+	offered := offeredBoxes(t, web, "/api/v1/me/dav-profile/mailboxes")
+	if len(offered) != 1 {
+		t.Fatalf("offered %d mailboxes", len(offered))
+	}
+	box := int64(offered[0]["id"].(float64))
+	r := must(t, web.do("POST", "/api/v1/me/dav-profile", map[string]any{"device": "iPhone", "mailboxes": []int64{box}}), 201)
+	path := func(id any) string { return "/api/v1/native/dav-accounts/" + itoa(int64(id.(float64))) }
+	must(t, app.do("GET", path(r.body["id"]), nil), 200)
+	if cmd, err := e.app.Pool.Exec(t.Context(), "DELETE FROM mail_accounts WHERE id=$1", box); err != nil || cmd.RowsAffected() != 1 {
+		t.Fatalf("remove mailbox: %v", err)
+	}
+	for i := range 2 {
+		res, _ := profileGet(t, r.body["url"].(string))
+		if res.StatusCode != 404 {
+			t.Fatalf("attempt %d: %d", i+1, res.StatusCode)
+		}
+	}
+	must(t, app.do("GET", path(issued.body["id"]), nil), 200)
+	if got := app.do("GET", path(r.body["id"]), nil).status; got != 404 {
+		t.Errorf("the undelivered profile left an app password behind: status %d, want 404", got)
+	}
+}

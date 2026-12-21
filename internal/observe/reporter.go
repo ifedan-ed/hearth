@@ -60,8 +60,9 @@ func (r *Reporter) Flush() {
 }
 
 // secrets are shapes that should never reach a report even if a log line
-// carried them: email addresses, bearer-looking tokens, query strings.
-var secrets = regexp.MustCompile(`[\w.+-]+@[\w-]+\.[\w.-]+|[A-Za-z0-9_\-]{32,}|\?[^\s"']*`)
+// carried them: addresses, bearer tokens, queries and private links.
+// A meeting token is only 22 characters. Match the route too.
+var secrets = regexp.MustCompile(`[\w.+-]+@[\w-]+\.[\w.-]+|[A-Za-z0-9_\-]{32,}|\?[^\s"']*|(?i:/(?:meet|p|s|api/v1/(?:talk/meet|meeting-connections|public))/)[^\s"'<>]*`)
 
 func redact(s string) string { return secrets.ReplaceAllString(s, "[redacted]") }
 
@@ -164,6 +165,8 @@ func NewWebErrors(dsn, environment string) (*WebErrors, error) {
 	return &WebErrors{client: c, limit: rate.NewLimiter(rate.Every(5*time.Second), 20)}, nil
 }
 
+var screenName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,29}$`)
+
 // Report forwards one report (httpapi.ClientErrorSink).
 func (w *WebErrors) Report(_ context.Context, e httpapi.ClientError) {
 	if w == nil || !w.limit.Allow() {
@@ -175,8 +178,13 @@ func (w *WebErrors) Report(_ context.Context, e httpapi.ClientError) {
 	if e.Release != "" {
 		ev.Release = e.Release
 	}
-	path, _, _ := strings.Cut(e.Path, "?")
-	ev.Tags = map[string]string{"path": path}
+	// Keep only the screen name, including for browsers still sending
+	// the entire path. An invitation's secret can be a path segment.
+	path, _, _ := strings.Cut(strings.TrimPrefix(e.Path, "/"), "/")
+	if !screenName.MatchString(path) {
+		path = ""
+	}
+	ev.Tags = map[string]string{"path": "/" + path}
 	ev.Exception = []sentry.Exception{{Type: "Error", Value: redact(e.Message)}}
 	if e.Stack != "" {
 		ev.Contexts = map[string]sentry.Context{"browser": {"stack": redact(e.Stack)}}

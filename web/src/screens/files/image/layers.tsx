@@ -43,10 +43,11 @@ export function CropOverlay({ edit, frame, set }: { edit: Edit; frame: [number, 
   const up = () => { drag.current = null }
   const handles: Handle[] = ratio ? ['nw', 'ne', 'sw', 'se'] : ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
   const pct = (v: number) => `${v * 100}%`
+  const frameStyle = { left: pct(c.x), top: pct(c.y), width: pct(c.w), height: pct(c.h) }
   return (
     <div ref={layer} className="ed-crop" onPointerMove={move} onPointerUp={up} onPointerCancel={up} aria-label="Crop">
-      <div className="ed-crop-frame" data-testid="crop-frame" onPointerDown={down('move')}
-        style={{ left: pct(c.x), top: pct(c.y), width: pct(c.w), height: pct(c.h) }}>
+      <div className="ed-crop-shade" aria-hidden><div style={frameStyle} /></div>
+      <div className="ed-crop-frame" data-testid="crop-frame" onPointerDown={down('move')} style={frameStyle}>
         {handles.map((h) => <span key={h} className={`ed-crop-handle h-${h}`} data-handle={h} onPointerDown={down(h)} />)}
       </div>
     </div>
@@ -68,16 +69,16 @@ export function resize(c0: Rect, h: Handle, dx: number, dy: number, ratio: numbe
   if (h.includes('n')) y0 = Math.min(y1 - MIN, Math.max(0, y0 + dy))
   if (h.includes('s')) y1 = Math.max(y0 + MIN, Math.min(1, y1 + dy))
   if (ratio) {
-    // The height follows the width at the ratio (in pixels), anchored at
-    // the opposite corner; if that leaves the picture, the width yields.
+    // Project the pointer onto the locked diagonal (ratio, 1) in pixels.
+    // Either axis can move the corner. Keep its opposite fixed and limit
+    // the result to the available space on both axes.
     const [fw, fh] = frame
-    let w = x1 - x0
-    let hgt = (w * fw) / ratio / fh
-    const room = h.includes('n') ? y1 : 1 - y0
-    if (hgt > room) {
-      hgt = room
-      w = (hgt * fh * ratio) / fw
-    }
+    const wanted = ((x1 - x0) * fw * ratio + (y1 - y0) * fh) / (ratio * ratio + 1)
+    const roomX = h.includes('w') ? x1 : 1 - x0
+    const roomY = h.includes('n') ? y1 : 1 - y0
+    const height = Math.min(roomX * fw / ratio, roomY * fh, Math.max(wanted, MIN * fw / ratio, MIN * fh))
+    const w = Math.min(roomX, height * ratio / fw)
+    const hgt = Math.min(roomY, height / fh)
     if (h.includes('w')) x0 = x1 - w
     else x1 = x0 + w
     if (h.includes('n')) y0 = y1 - hgt
@@ -159,7 +160,9 @@ const norm = (r: Rect): Rect => ({ x: Math.min(r.x, r.x + r.w), y: Math.min(r.y,
 // Watermark draws the mark as the server places it (imageops/src/ops.rs,
 // watermark): its width a fraction of the picture's, a margin of 3% of
 // the shorter side, in a corner, the middle or tiled.
-export function Watermark({ mark, w, h }: { mark: Mark; w: number; h: number }) {
+// Position it before resizing, as the engine does. Padding belongs to the
+// outer canvas, and stretching scales the mark along with the picture.
+export function Watermark({ mark, w, h, scaledWidth, scaledHeight }: { mark: Mark; w: number; h: number; scaledWidth: number; scaledHeight: number }) {
   const [aspect, setAspect] = useState(1)
   if (!mark.text?.trim() && !mark.file) return null
   const mw = w * mark.size
@@ -176,12 +179,16 @@ export function Watermark({ mark, w, h }: { mark: Mark; w: number; h: number }) 
       </svg>
   const spots: [number, number][] = []
   if (mark.anchor === 'tile') {
-    for (let y = margin; y < h; y += mh + margin * 4) for (let x = margin; x < w; x += mw + margin * 4) spots.push([x, y])
+    for (let y = margin; y < h && spots.length < 400; y += mh + margin * 4) {
+      for (let x = margin; x < w && spots.length < 400; x += mw + margin * 4) spots.push([x, y])
+    }
   } else {
     const a = mark.anchor
     const x = a.endsWith('l') ? margin : a.endsWith('r') ? w - mw - margin : (w - mw) / 2
     const y = a.startsWith('t') ? margin : a.startsWith('b') ? h - mh - margin : (h - mh) / 2
     spots.push([x, y])
   }
-  return <div className="ed-mark" aria-hidden>{spots.slice(0, 400).map(([x, y], i) => one(x, y, i))}</div>
+  return <div className="ed-mark" aria-hidden style={{ width: w, height: h, transform: `scale(${scaledWidth / w}, ${scaledHeight / h})` }}>
+    {spots.map(([x, y], i) => one(x, y, i))}
+  </div>
 }
