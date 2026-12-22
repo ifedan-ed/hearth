@@ -1,16 +1,18 @@
-// The Settings tab: how the form takes answers, one form on cards with
-// Save at its foot: who may answer (and,
-// for chosen people, the permissions dialog with its one role, Can
-// answer), when it opens and closes, the most answers, one answer each,
-// changing one's answer, the mail of each answer and the thank-you, and
-// whether it is a quiz (and when people see their score); then deleting
-// the form. Only those who manage the form's table change them. The link
-// card has the form's QR code, drawn by the server, to download. Loaded
-// with the tab, in the parts' chunk (parts.ts).
-import { useEffect, useState, type FormEvent } from 'react'
+// The Settings tab: how the form takes answers, on cards that save by
+// themselves as the Questions tab does (a moment after the last change,
+// and on leaving the tab or the page; the status is in the form's bar):
+// who may answer (and, for chosen people, the permissions dialog with
+// its one role, Can answer), when it opens and closes, the most answers,
+// one answer each, changing one's answer, the mail of each answer and the
+// thank-you, and whether it is a quiz (and when people see their score);
+// then deleting the form. Only those who manage the form's table change
+// them. The link card has the form's QR code, drawn by the server, to
+// download. Loaded with the tab, in the parts' chunk (parts.ts).
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { navigate } from '../../lib/router'
 import { PermissionsDialog } from '../../ui/perms'
-import { ask, Button, Copy, ErrorText, Field, Switch, toast, useAction } from '../../ui/ui'
+import { Icon } from '../../ui/icons'
+import { ask, Button, Copy, ErrorText, Field, Switch, useAction } from '../../ui/ui'
 import { fapi, qrHref, type Settings } from './fapi'
 import type { FormProps } from './Forms'
 
@@ -36,63 +38,118 @@ const showScores: { id: NonNullable<Settings['showScore']>; name: string }[] = [
   { id: 'never', name: 'Never' },
 ]
 
-export default function FormSettings({ form, onSaved }: FormProps) {
-  const [st, setSt] = useState<Settings>(form.settings)
+// The pause after the last change before it is saved, as the editor's.
+const savePause = 800
+
+type Patch = Partial<Settings>
+const has = (p: Patch) => Object.keys(p).length > 0
+
+export default function FormSettings({ form, onStatus, putSettings }: FormProps) {
   const [people, setPeople] = useState(false)
-  useEffect(() => setSt(form.settings), [form.settings])
   const full = form.level === 'full'
-  const set = (p: Partial<Settings>) => setSt((x) => ({ ...x, ...p }))
+  // What was changed and is not saved yet, kept outside React's state so
+  // a save that ends reads the latest: pending waits for the pause, sent
+  // are on their way (in order). The cards show them over the saved
+  // settings, so nothing typed is lost to a save landing.
+  const pending = useRef<Patch>({})
+  const sent = useRef<Patch[]>([])
+  const last = useRef<Promise<boolean>>(Promise.resolve(true))
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [shown, setShown] = useState<Patch>({})
+  const [error, setError] = useState<unknown>(null)
+  const show = useCallback(() => setShown(Object.assign({}, ...sent.current, pending.current)), [])
+  const st = { ...form.settings, ...shown }
   const signedIn = st.audience !== 'anyone'
-  const save = useAction(async () => {
-    const out = { ...st, oneEach: signedIn && st.oneEach, allowEdit: signedIn && st.allowEdit }
-    onSaved(await fapi.settings(form.id, out))
-    toast('Saved')
-  })
+
+  const flush = useCallback(async () => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+    const p = pending.current
+    if (!has(p)) return true
+    pending.current = {}
+    sent.current.push(p)
+    onStatus('saving')
+    const run = putSettings(p)
+    last.current = run.then(() => true, () => false)
+    let ok = true
+    try {
+      await run
+      setError(null)
+    } catch (e) {
+      // Refused (dates the wrong way round): kept to fix, under what was
+      // changed after it, and sent again with the next change.
+      const later: Patch = Object.assign({}, ...sent.current.slice(sent.current.indexOf(p) + 1), pending.current)
+      for (const [k, v] of Object.entries(p)) if (!(k in later)) (pending.current as Record<string, unknown>)[k] = v
+      setError(e)
+      ok = false
+    }
+    sent.current = sent.current.filter((x) => x !== p)
+    show()
+    if (!sent.current.length) onStatus(!ok ? 'failed' : has(pending.current) ? 'saving' : 'saved')
+    return ok
+  }, [onStatus, putSettings, show])
+
+  // set takes a change and saves it after a pause.
+  const set = (p: Patch) => {
+    pending.current = { ...pending.current, ...p }
+    show()
+    onStatus('saving')
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => void flush(), savePause)
+  }
+  // Leaving the tab or the page saves what waits.
+  useEffect(() => () => { void flush() }, [flush])
+  useEffect(() => {
+    const away = () => { void flush() }
+    window.addEventListener('pagehide', away)
+    return () => window.removeEventListener('pagehide', away)
+  }, [flush])
+
   const remove = useAction(async () => {
     if (!(await ask(`Delete “${form.title}”? Its answers stay in its table in Tables.`, 'Delete'))) return
     await fapi.remove(form.id)
+    // Nothing left to save on leaving.
+    if (timer.current) clearTimeout(timer.current)
+    pending.current = {}
     navigate('/forms')
   })
-  // Choosing people needs the audience saved first: it is, then the
-  // dialog opens.
+  // Choosing people needs the audience saved first: what waits is sent,
+  // and the dialog opens once the last save has landed.
   const choose = async () => {
-    if (form.settings.audience !== 'people' && !(await save.run())) return
-    setPeople(true)
+    if ((await flush()) && (await last.current)) setPeople(true)
   }
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    void save.run()
-  }
-  const changed = JSON.stringify({ ...st, showScore: st.showScore || 'now' }) !== JSON.stringify({ ...form.settings, showScore: form.settings.showScore || 'now' })
   return (
-    <form className="stack forms-settings" onSubmit={submit}>
-      <section className="card stack" aria-label="Link" data-surface="card">
+    <div className="stack forms-settings">
+      <ErrorText error={error} />
+      <section className="card" aria-label="Link" data-surface="card">
         <h2 className="section-title">Link</h2>
-        <Copy value={form.address} label="Link" />
-        <div className="forms-qr">
-          <img src={qrHref(form.id, 'svg')} alt={`QR code of the link to ${form.title}`} width={160} height={160} />
-          <div className="forms-qr-actions">
-            <a className="btn btn-secondary" href={qrHref(form.id, 'png', true)} download><span>Download PNG</span></a>
-            <a className="btn btn-ghost" href={qrHref(form.id, 'svg', true)} download><span>Download SVG</span></a>
+        <div className="stack">
+          <Copy value={form.address} label="Link" />
+          <div className="forms-qr">
+            <img src={qrHref(form.id, 'svg')} alt={`QR code of the link to ${form.title}`} width={160} height={160} />
+            <div className="forms-qr-actions">
+              <a className="btn btn-secondary" href={qrHref(form.id, 'png', true)} download><Icon name="download" size={18} /><span>Download PNG</span></a>
+              <a className="btn btn-secondary" href={qrHref(form.id, 'svg', true)} download><Icon name="download" size={18} /><span>Download SVG</span></a>
+            </div>
           </div>
         </div>
       </section>
-      <fieldset className="card stack forms-fieldset" data-surface="card" disabled={!full}>
+      <section className="card" data-surface="card"><fieldset className="stack forms-fieldset" disabled={!full}>
         <legend className="section-title">Who can answer</legend>
         {audiences.map((a) => (
-          <label key={a.id} className="check-row forms-radio">
+          <label key={a.id} className="check-row">
             <input type="radio" name="audience" value={a.id} checked={st.audience === a.id} onChange={() => set({ audience: a.id })} /> {a.name}
           </label>
         ))}
         {st.audience === 'people' && (
-          <div className="actions forms-people">
-            <Button type="button" icon="users" busy={save.busy} onClick={() => void choose()}>Choose people</Button>
+          <div className="row">
+            <Button type="button" icon="users" onClick={() => void choose()}>Choose people</Button>
           </div>
         )}
         <label className="check-row"><Switch checked={signedIn && !!st.oneEach} disabled={!signedIn} label="One answer each" onChange={(v) => set({ oneEach: v })} /> One answer each</label>
         <label className="check-row"><Switch checked={signedIn && !!st.allowEdit} disabled={!signedIn} label="People can change their answer" onChange={(v) => set({ allowEdit: v })} /> People can change their answer</label>
-      </fieldset>
-      <fieldset className="card stack forms-fieldset" data-surface="card" disabled={!full}>
+      </fieldset></section>
+      <section className="card" data-surface="card"><fieldset className="stack forms-fieldset" disabled={!full}>
         <legend className="section-title">When</legend>
         <div className="forms-pair">
           <Field label="Opens" type="datetime-local" value={local(st.opensAt)} onChange={(e) => set({ opensAt: iso(e.target.value) })} />
@@ -100,8 +157,8 @@ export default function FormSettings({ form, onSaved }: FormProps) {
         </div>
         <Field label="Most answers" type="number" inputMode="numeric" min={0} max={1000000} placeholder="No limit" value={st.maxAnswers || ''}
           onChange={(e) => set({ maxAnswers: Math.max(0, Math.min(1000000, Number(e.target.value) || 0)) })} />
-      </fieldset>
-      <fieldset className="card stack forms-fieldset" data-surface="card" disabled={!full}>
+      </fieldset></section>
+      <section className="card" data-surface="card"><fieldset className="stack forms-fieldset" disabled={!full}>
         <legend className="section-title">Quiz</legend>
         <label className="check-row"><Switch checked={!!st.quiz} label="This is a quiz" onChange={(v) => set({ quiz: v })} /> This is a quiz</label>
         {st.quiz && (
@@ -112,26 +169,24 @@ export default function FormSettings({ form, onSaved }: FormProps) {
             </select>
           </div>
         )}
-      </fieldset>
-      <fieldset className="card stack forms-fieldset" data-surface="card" disabled={!full}>
+      </fieldset></section>
+      <section className="card" data-surface="card"><fieldset className="stack forms-fieldset" disabled={!full}>
         <legend className="section-title">After an answer</legend>
         <div className="field">
           <label htmlFor="form-thanks">Thank-you message</label>
           <textarea id="form-thanks" rows={3} maxLength={2000} value={st.thanks ?? ''} placeholder="Your answer was sent." onChange={(e) => set({ thanks: e.target.value })} />
         </div>
         <label className="check-row"><Switch checked={!!st.notifyMail} label="Email me each answer" onChange={(v) => set({ notifyMail: v })} /> Email me each answer</label>
-      </fieldset>
-      <ErrorText error={save.error ?? remove.error} />
+      </fieldset></section>
+      <ErrorText error={remove.error} />
       {full && (
-        <div className="actions forms-save">
+        <div className="row forms-save">
           <Button kind="danger" type="button" icon="trash" busy={remove.busy} onClick={() => void remove.run()}>Delete form</Button>
-          <span className="grow" />
-          <Button kind="primary" type="submit" busy={save.busy} disabled={!changed}>Save</Button>
         </div>
       )}
       <PermissionsDialog open={people} onClose={() => setPeople(false)} title={form.title} roles={{ read: 'Can answer' }}
         load={async () => ({ inherits: false, grants: await fapi.people(form.id) })}
         save={async (_, grants) => ({ inherits: false, grants: await fapi.setPeople(form.id, grants) })} />
-    </form>
+    </div>
   )
 }

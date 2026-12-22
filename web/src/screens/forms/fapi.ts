@@ -3,6 +3,7 @@
 // of each kind (the server's opsOf, internal/forms body.go), new ids, and
 // a new question of a kind, the choice Other and a quiz's answer key.
 import { api, type Schemas } from '../../api/client'
+import type { IconName } from '../../ui/icons'
 
 export type Form = Schemas['FormsForm']
 export type Brief = Schemas['FormsBrief']
@@ -48,15 +49,21 @@ export const scorable = (k: Kind) => k === 'single' || k === 'dropdown' || k ===
 export const formHref = (id: number, tab: 'questions' | 'answers' | 'settings' = 'questions') =>
   tab === 'questions' ? `/forms/${id}` : `/forms/${id}/${tab}`
 
-// The kinds in the editor's order, with their names.
-export const kinds: { id: Kind; name: string }[] = [
-  { id: 'short', name: 'Short answer' }, { id: 'long', name: 'Paragraph' }, { id: 'single', name: 'One choice' },
-  { id: 'multiple', name: 'Several choices' }, { id: 'dropdown', name: 'Dropdown' }, { id: 'scale', name: 'Linear scale' },
-  { id: 'rating', name: 'Rating' }, { id: 'grid', name: 'Choice grid' }, { id: 'ranking', name: 'Ranking' }, { id: 'number', name: 'Number' },
-  { id: 'email', name: 'Email' }, { id: 'phone', name: 'Phone' }, { id: 'date', name: 'Date' }, { id: 'time', name: 'Time' },
-  { id: 'file', name: 'File upload' },
+// The kinds in the editor's order, with their names and icons (the
+// editor's Add question menu and each closed question's line).
+export const kinds: { id: Kind; name: string; icon: IconName }[] = [
+  { id: 'short', name: 'Short answer', icon: 'text' }, { id: 'long', name: 'Paragraph', icon: 'alignLeft' },
+  { id: 'single', name: 'One choice', icon: 'circleCheck' }, { id: 'multiple', name: 'Several choices', icon: 'checkSquare' },
+  { id: 'dropdown', name: 'Dropdown', icon: 'chevronDown' }, { id: 'scale', name: 'Linear scale', icon: 'tune' },
+  { id: 'rating', name: 'Rating', icon: 'star' }, { id: 'grid', name: 'Choice grid', icon: 'grid' },
+  { id: 'ranking', name: 'Ranking', icon: 'listOrdered' }, { id: 'number', name: 'Number', icon: 'sigma' },
+  { id: 'email', name: 'Email', icon: 'mail' }, { id: 'phone', name: 'Phone', icon: 'phone' },
+  { id: 'date', name: 'Date', icon: 'calendar' }, { id: 'time', name: 'Time', icon: 'clock' },
+  { id: 'file', name: 'File upload', icon: 'upload' },
 ]
-export const kindName = (k: Kind) => kinds.find((x) => x.id === k)?.name ?? k
+const kindOf = (k: Kind) => kinds.find((x) => x.id === k)
+export const kindName = (k: Kind) => kindOf(k)?.name ?? k
+export const kindIcon = (k: Kind): IconName => kindOf(k)?.icon ?? 'form'
 
 type Op = Condition['op']
 

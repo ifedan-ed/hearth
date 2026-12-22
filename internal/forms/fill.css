@@ -5,12 +5,13 @@
    zooms into smaller ones); nothing hover-only. */
 :root {
   --bg: #f7f5f2; --surface: #fff; --surface-2: #f1ede7; --border: #d9d2c8; --text: #1f1b16; --muted: #645c52;
-  --accent: #c2410c; --accent-hover: #a8380a; --accent-text: #fff; --ok: #15803d; --bad: #b91c1c; --radius: 10px;
+  --accent: #c2410c; --accent-hover: #a8380a; --accent-text: #fff; --ok: #15803d; --bad: #b91c1c; --radius: 12px;
+  --shadow: 0 1px 2px rgb(31 27 22 / .06), 0 4px 12px rgb(31 27 22 / .05); --pick: color-mix(in srgb, var(--accent) 10%, var(--surface));
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #171411; --surface: #211d19; --surface-2: #2a2520; --border: #463e35; --text: #f1ece5; --muted: #b3a99c;
-    --accent: #ea7a3f; --accent-hover: #f08b55; --accent-text: #1b120c; --ok: #4ade80; --bad: #f87171; }
+    --accent: #ea7a3f; --accent-hover: #f08b55; --accent-text: #1b120c; --ok: #4ade80; --bad: #f87171; --shadow: 0 1px 2px rgb(0 0 0 / .3); }
 }
 * { box-sizing: border-box; }
 /* The script hides Back, Next and Send by the attribute; the buttons'
@@ -20,13 +21,16 @@ html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
 main { max-width: 680px; margin: 0 auto; padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(48px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
 a { color: var(--accent); }
-h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 8px; overflow-wrap: anywhere; }
-@media (max-width: 720px) { h1 { font-size: 1.25rem; } }
+h1 { font-size: 1.75rem; line-height: 1.2; letter-spacing: -.01em; margin: 0 0 8px; overflow-wrap: anywhere; }
+@media (max-width: 720px) { h1 { font-size: 1.375rem; } .card { padding: 16px; } }
 h2 { font-size: 1.125rem; margin: 0 0 4px; overflow-wrap: anywhere; }
 p { margin: 0 0 8px; }
 .muted { color: var(--muted); }
 .desc { white-space: pre-wrap; overflow-wrap: anywhere; }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 0 0 12px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 24px; margin: 0 0 12px; box-shadow: var(--shadow); }
+/* The question being answered: its edge in the accent. */
+.q { transition: border-color .15s; }
+.q:focus-within { border-color: var(--accent); }
 .intro { border-top: 6px solid var(--accent); }
 .msg { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: var(--radius); padding: 12px 14px; margin: 0 0 12px; }
 .done { border-left: 4px solid var(--ok); }
@@ -34,8 +38,8 @@ p { margin: 0 0 8px; }
 .offstage { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .q.bad { border-color: var(--bad); }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-legend, .field { display: grid; gap: 2px; padding: 0; margin: 0 0 10px; }
-.q-title { font-weight: 600; overflow-wrap: anywhere; white-space: pre-wrap; }
+legend, .field { display: grid; gap: 2px; padding: 0; margin: 0 0 12px; }
+.q-title { font-weight: 600; font-size: 1.0625rem; overflow-wrap: anywhere; white-space: pre-wrap; }
 .help { color: var(--muted); font-size: .9375rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .problem { color: var(--bad); font-weight: 600; margin: 8px 0 0; }
 input[type=text], input[type=email], input[type=tel], input[type=number], input[type=date], input[type=time], input[type=file], textarea, select {
@@ -46,11 +50,15 @@ input[type=file] { padding: 8px; }
 textarea { min-height: 112px; resize: vertical; }
 [aria-invalid=true] { border-color: var(--bad); }
 input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input:focus, textarea:focus, select:focus { border-color: var(--accent); }
 .choices { display: grid; gap: 4px; }
 .choice { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 8px; border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; }
-.choice:has(input:checked) { background: var(--surface-2); }
+.choice:hover { background: var(--surface-2); }
+.choice:has(input:checked) { background: var(--pick); }
 .choice input, .cell input, .step input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex: none; }
 .scale { display: grid; gap: 8px; }
+/* Wide enough: the scale's end labels either side of its steps, as it reads. */
+@media (min-width: 560px) { .scale { grid-auto-flow: column; justify-content: start; align-items: center; gap: 12px; } }
 .steps { display: flex; flex-wrap: wrap; gap: 6px; }
 .step { position: relative; }
 .step input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; cursor: pointer; }
@@ -69,7 +77,7 @@ button, .button {
   font: inherit; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 20px;
   border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); text-decoration: none; cursor: pointer;
 }
-.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; min-width: 120px; }
 .primary:hover { background: var(--accent-hover); }
 button:disabled { opacity: .45; cursor: default; }
 .nav, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 16px; }

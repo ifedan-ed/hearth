@@ -1,6 +1,6 @@
-/* Forms' parts loaded after the editor (parts.ts): the header picture,
-   a quiz's answer key, the QR code, a ranking's places and a question's
-   right answers in the summary. Tokens from styles.css only. */
+/* Forms' parts loaded after the editor (parts.ts): the settings, the
+   header picture, a quiz's answer key, the QR code, a ranking's places
+   and a question's right answers in the summary. Tokens from styles.css only. */
 /* The header picture above the title card, as the form's page shows it
    (cropped to a banner, never stretched), with its buttons below. */
 .forms-header-pic { display: flex; flex-direction: column; gap: 4px; }
@@ -19,10 +19,49 @@
 /* The QR code of the form's link. */
 .forms-qr { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .forms-qr img { width: 160px; height: 160px; border: 1px solid var(--border); border-radius: var(--radius); }
-.forms-qr-actions { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.forms-qr-actions { display: flex; flex-direction: column; gap: 8px; }
+
+/* Answers (the tab is in this chunk): the bar, then a card per question. */
+.forms-answers { display: flex; flex-direction: column; gap: 12px; padding-bottom: 32px; }
+.forms-answers-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.forms-answers-count { font-size: var(--font-size-500); font-weight: 600; }
+.forms-sum { display: flex; flex-direction: column; gap: 8px; }
+.forms-sum-title { font-size: var(--font-size-400); font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+.forms-sum-meta { font-size: var(--font-size-300); margin: 0; }
+.forms-sum-rowname { font-size: var(--font-size-300); font-weight: 600; margin: 8px 0 4px; }
+.forms-bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.forms-bar { display: grid; grid-template-columns: minmax(0, 12rem) minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.forms-bar-label { overflow-wrap: anywhere; }
+.forms-bar-track { height: 12px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; }
+.forms-bar-fill { display: block; height: 100%; border-radius: var(--radius-pill); background: var(--accent); min-width: 2px; }
+.forms-bar-n { font-variant-numeric: tabular-nums; white-space: nowrap; font-size: var(--font-size-300); }
+@media (max-width: 720px) {
+  .forms-bar { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
+  .forms-bar-track { grid-column: 1 / -1; grid-row: 2; }
+}
+.forms-figures { display: flex; gap: 24px; margin: 0; flex-wrap: wrap; }
+.forms-figures dt { font-size: var(--font-size-300); color: var(--muted); }
+.forms-figures dd { margin: 0; font-size: var(--font-size-500); font-weight: 600; font-variant-numeric: tabular-nums; }
+.forms-latest { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.forms-latest li { padding: 8px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; white-space: pre-wrap; }
+
 
 /* Answers: a ranking by average place, a quiz question's right answers. */
 .forms-ranks { margin: 0; padding-left: 24px; display: flex; flex-direction: column; gap: 4px; }
 .forms-ranks li { display: flex; gap: 12px; justify-content: space-between; flex-wrap: wrap; }
 .forms-rank-name { font-weight: 500; overflow-wrap: anywhere; }
 .forms-right { margin: 0; font-weight: 600; }
+
+/* Settings: cards of the one .card edge, each headed by one semibold
+   title (an h2, or the legend of a fieldset inside the card, which has
+   no edge of its own) with 16 px below it before the card's stack. The
+   fieldset is inside the card, not the card: a legend is drawn on its
+   fieldset's top edge, which WebKit keeps even when floated. */
+.forms-settings { padding-bottom: 24px; }
+.forms-settings .card { border-radius: var(--radius-lg); box-shadow: var(--shadow-2); }
+.forms-settings .section-title { margin: 0 0 16px; padding: 0; font-weight: 600; line-height: var(--line-height-500); }
+.forms-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.forms-settings textarea { width: 100%; font-family: inherit; font-size: var(--font-size-400); }
+/* At the foot of the form, not stuck over it: a sticky bar sat under the
+   phone's keyboard by a few pixels (the mobile audit). */
+.forms-save { padding: 12px 0; border-top: 1px solid var(--border); }

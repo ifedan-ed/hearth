@@ -1,29 +1,29 @@
-/* Forms: Home's list, a form's bar and tabs, the editor's column of
-   cards, the summary's bars, the settings. Solid neutral surfaces with a
-   visible edge; the accent only marks (the open question's edge, the
-   bars, the title card's top). Tokens from styles.css only. */
+/* Forms: Home's cards, a form's bar and tabs, the editor's column of
+   cards (the summary and settings are in parts.css). Solid neutral
+   surfaces with a visible edge and a soft shadow; the accent only marks
+   (the open question's edge, the title card's top). Tokens from
+   styles.css only. */
 
 .forms-frame .app-content { min-width: 0; }
 .forms-frame .app-page { max-width: 800px; margin-inline: auto; width: 100%; }
 
-/* Home */
-.forms-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-.forms-list li + li { border-top: 1px solid var(--border); }
-.forms-item { display: grid; grid-template-columns: 32px 1fr auto auto auto; align-items: center; gap: 12px; min-height: 52px; padding: 6px 16px;
-  color: var(--text); text-decoration: none; }
-.forms-item:hover { background: var(--surface-2); }
-.forms-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.forms-icon { display: grid; place-items: center; color: var(--accent); }
-.forms-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.forms-meta { font-size: var(--font-size-300); white-space: nowrap; }
-@media (max-width: 720px) {
-  .forms-item { grid-template-columns: 32px 1fr auto; }
-  .forms-item .forms-meta { grid-column: 2 / -1; margin-top: -6px; }
-  .forms-when { display: none; }
-}
+/* Home: a card per form. Its tile is the form's own colour (--mark,
+   data set by the screen, as a Deck board's), the state's badge across
+   from it, then the name and a quiet line of answers and date. */
+.forms-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 232px), 1fr)); gap: 12px; }
+.forms-item { display: grid; grid-template-columns: 40px 1fr; align-items: center; gap: 4px 12px; height: 100%; padding: 16px; color: var(--text); text-decoration: none;
+  background: var(--surface); border: 1px solid var(--border-dark); border-radius: var(--radius-lg); transition: box-shadow var(--duration-fast), border-color var(--duration-fast); }
+.forms-item:hover { border-color: var(--border-strong); box-shadow: var(--shadow-4); }
+.forms-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.forms-item .badge { justify-self: end; }
+.forms-icon { display: grid; place-items: center; height: 40px; border-radius: var(--radius-lg); color: var(--mark); background: color-mix(in srgb, var(--mark) 14%, var(--surface)); }
+.forms-name, .forms-meta { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.forms-name { margin-top: 8px; font-weight: 600; font-size: var(--font-size-400); }
+.forms-meta { font-size: var(--font-size-300); }
 
-/* A form: the bar's actions and the tabs. */
+/* A form: the bar's actions (the save status first) and the tabs. */
 .forms-frame .page-action { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.forms-status { font-size: var(--font-size-300); color: var(--muted); white-space: nowrap; }
 .forms-tabs { margin-bottom: 16px; }
 @media (max-width: 720px) {
   .forms-bar-wide span { display: none; }
@@ -31,8 +31,8 @@
 
 /* The editor: one column of cards. */
 .forms-editor { display: flex; flex-direction: column; gap: 12px; padding-bottom: 32px; }
-.forms-status { font-size: var(--font-size-300); color: var(--muted); text-align: right; min-height: 20px; }
-.forms-head-card { border-top: 6px solid var(--accent); display: flex; flex-direction: column; gap: 8px; }
+.forms-editor .card { border-radius: var(--radius-lg); box-shadow: var(--shadow-2); }
+.forms-head-card { border-top: 6px solid var(--accent); display: flex; flex-direction: column; gap: 8px; padding: 20px 24px; }
 .forms-title-input, .forms-section-title, .forms-desc-input {
   width: 100%; border: 0; border-bottom: 1px solid var(--border); background: transparent; color: var(--text); font: inherit; padding: 6px 0; }
 .forms-title-input { font-size: var(--font-size-600); font-weight: 600; }
@@ -47,12 +47,12 @@
 /* A question: closed it reads as it will look; open it has its fields. */
 .forms-q { display: flex; flex-direction: column; gap: 12px; width: 100%; text-align: left; font: inherit; color: var(--text); }
 .forms-q-closed { cursor: pointer; gap: 6px; }
-.forms-q-closed:hover { border-color: var(--border-strong); }
+.forms-q-closed:hover { border-color: var(--border-strong); box-shadow: var(--shadow-4); }
 .forms-q-closed:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.forms-q-open { box-shadow: inset 4px 0 0 var(--accent); }
+.forms-editor .forms-q-open { box-shadow: inset 4px 0 0 var(--accent), var(--shadow-8); }
 .forms-q-title { font-weight: 600; overflow-wrap: anywhere; }
 .forms-req { color: var(--danger); }
-.forms-q-meta { font-size: var(--font-size-300); }
+.forms-q-meta { display: flex; align-items: center; gap: 6px; font-size: var(--font-size-300); }
 .forms-preview { display: flex; flex-wrap: wrap; gap: 6px; font-size: var(--font-size-300); }
 .forms-chip { padding: 2px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface-2); }
 .forms-q-top { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
@@ -72,48 +72,14 @@
 .forms-rule-match { max-width: 220px; }
 .forms-cond { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; align-items: center; }
 .forms-cond select, .forms-cond input { min-width: 0; width: 100%; }
-.forms-add { display: flex; gap: 8px; flex-wrap: wrap; }
+.forms-add { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 720px) {
   .forms-cond { grid-template-columns: minmax(0, 1fr) auto; }
   .forms-cond > select:first-child { grid-column: 1 / -1; }
   .forms-q-top { flex-direction: column; align-items: stretch; }
   .forms-kind, .forms-q-top .grow { flex-basis: auto; }
+  .forms-head-card { padding: 16px; }
 }
-
-/* Answers: the bar, then a card per question. */
-.forms-answers { display: flex; flex-direction: column; gap: 12px; padding-bottom: 32px; }
-.forms-answers-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.forms-answers-count { font-size: var(--font-size-500); font-weight: 600; }
-.forms-sum { display: flex; flex-direction: column; gap: 8px; }
-.forms-sum-title { font-size: var(--font-size-400); font-weight: 600; margin: 0; overflow-wrap: anywhere; }
-.forms-sum-meta { font-size: var(--font-size-300); margin: 0; }
-.forms-sum-rowname { font-size: var(--font-size-300); font-weight: 600; margin: 8px 0 4px; }
-.forms-bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.forms-bar { display: grid; grid-template-columns: minmax(0, 12rem) minmax(0, 1fr) auto; gap: 12px; align-items: center; }
-.forms-bar-label { overflow-wrap: anywhere; }
-.forms-bar-track { height: 12px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; }
-.forms-bar-fill { display: block; height: 100%; border-radius: var(--radius-pill); background: var(--accent); min-width: 2px; }
-.forms-bar-n { font-variant-numeric: tabular-nums; white-space: nowrap; font-size: var(--font-size-300); }
-@media (max-width: 720px) {
-  .forms-bar { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
-  .forms-bar-track { grid-column: 1 / -1; grid-row: 2; }
-}
-.forms-figures { display: flex; gap: 24px; margin: 0; flex-wrap: wrap; }
-.forms-figures dt { font-size: var(--font-size-300); color: var(--muted); }
-.forms-figures dd { margin: 0; font-size: var(--font-size-500); font-weight: 600; font-variant-numeric: tabular-nums; }
-.forms-latest { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.forms-latest li { padding: 8px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; white-space: pre-wrap; }
-
-/* Settings */
-.forms-settings { padding-bottom: 24px; }
-.forms-fieldset { border: 1px solid var(--border); margin: 0; min-width: 0; }
-.forms-fieldset legend { float: left; width: 100%; padding: 0; }
-.forms-fieldset legend + * { clear: left; }
-.forms-radio { min-height: 44px; }
-.forms-settings textarea { width: 100%; font-family: inherit; font-size: var(--font-size-400); }
-/* At the foot of the form, not stuck over it: a sticky bar sat under the
-   phone's keyboard by a few pixels (the mobile audit). */
-.forms-save { padding: 12px 0; border-top: 1px solid var(--border); }
 
 /* What changed in the answers' table that the form cannot follow. */
 .forms-attention { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 12px;

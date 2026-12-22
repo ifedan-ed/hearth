@@ -3,12 +3,14 @@
 // and Microsoft Forms. A question opens for editing where it stands (no
 // dialogs); the rest show as they will read. Changes are saved by
 // themselves a moment after typing stops, over the version read, and on
-// leaving the tab; the server checks the whole form and makes its
-// questions' columns in the answers' table.
+// leaving the tab, with the status in the form's bar; the server checks
+// the whole form and makes its questions' columns in the answers' table.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../api/client'
+import { Icon } from '../../ui/icons'
+import { RowMenu } from '../../ui/rowmenu'
 import { Button, ErrorText, IconButton, Switch } from '../../ui/ui'
-import { fapi, kindName, kinds, newId, newQuestion, opsOf, otherChoice, retype, scorable, type Body, type Condition, type Kind, type Question, type Rule, type Section } from './fapi'
+import { fapi, kindIcon, kindName, kinds, newId, newQuestion, opsOf, otherChoice, retype, scorable, type Body, type Condition, type Kind, type Question, type Rule, type Section } from './fapi'
 import { Attention } from './Attention'
 import type { FormProps } from './Forms'
 
@@ -22,10 +24,11 @@ type Draft = { title: string; description: string; body: Body }
 // The pause after the last change before it is saved.
 const savePause = 800
 
-export function Editor({ form, onSaved }: FormProps) {
+export function Editor({ form, onSaved, onStatus }: FormProps) {
   const [draft, setDraft] = useState<Draft>({ title: form.title, description: form.description, body: form.body })
   const [open, setOpen] = useState<string | null>(null)
-  const [status, setStatus] = useState<'saved' | 'saving' | 'waiting' | 'failed'>('saved')
+  // Add question's menu of kinds: where it opens and for which section.
+  const [adding, setAdding] = useState<{ si: number; at: { x: number; y: number } } | null>(null)
   const [error, setError] = useState<unknown>(null)
   // What is saved and what waits, kept outside React's state so a save
   // that ends reads the latest draft and version.
@@ -42,7 +45,7 @@ export function Editor({ form, onSaved }: FormProps) {
     const d = pending.current
     pending.current = null
     busy.current = true
-    setStatus('saving')
+    onStatus('saving')
     try {
       const out = forSave(d)
       const f = await fapi.save(form.id, { version: version.current, title: out.title, description: out.description, body: out.body })
@@ -52,24 +55,24 @@ export function Editor({ form, onSaved }: FormProps) {
       // into the draft, unless more changes wait.
       if (!pending.current) setDraft((cur) => ({ ...cur, body: withColumns(cur.body, f.body) }))
       setError(null)
-      setStatus(pending.current ? 'waiting' : 'saved')
+      onStatus(pending.current ? 'saving' : 'saved')
     } catch (e) {
       // The next change sends the whole draft again; a conflict (someone
       // else saved) asks for a reload.
       setError(e instanceof ApiError && e.status === 409 ? new Error('Someone else changed this form. Reload the page to see it.') : e)
-      setStatus('failed')
+      onStatus('failed')
     } finally {
       busy.current = false
     }
     if (pending.current) void flush()
-  }, [form.id, onSaved])
+  }, [form.id, onSaved, onStatus])
 
   // change takes an edit of the draft and saves it after a pause.
   const change = (next: Draft) => {
     const clean = { ...next, body: cleanRules(next.body) }
     setDraft(clean)
     pending.current = clean
-    setStatus('waiting')
+    onStatus('saving')
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => void flush(), savePause)
   }
@@ -86,8 +89,8 @@ export function Editor({ form, onSaved }: FormProps) {
   const setSection = (si: number, s: Section) => setBody({ sections: body.sections.map((x, i) => (i === si ? s : x)) })
   const setQuestion = (si: number, qi: number, q: Question) =>
     setSection(si, { ...body.sections[si], questions: body.sections[si].questions.map((x, i) => (i === qi ? q : x)) })
-  const addQuestion = (si: number, at: number) => {
-    const q = newQuestion('single', '')
+  const addQuestion = (si: number, at: number, kind: Kind) => {
+    const q = newQuestion(kind, '')
     const s = body.sections[si]
     setSection(si, { ...s, questions: [...s.questions.slice(0, at), q, ...s.questions.slice(at)] })
     setOpen(q.id)
@@ -138,9 +141,6 @@ export function Editor({ form, onSaved }: FormProps) {
 
   return (
     <div className="forms-editor">
-      <div className="forms-status" role="status" aria-live="polite">
-        {status === 'saving' ? 'Saving…' : status === 'waiting' ? 'Changes not saved yet' : status === 'failed' ? 'Not saved' : 'Saved'}
-      </div>
       {error ? <ErrorText error={error} /> : null}
       <Attention items={form.attention} repair={editable ? () => { pending.current = draft; void flush() } : undefined} />
       <Suspense fallback={null}><HeaderPicture form={form} onSaved={onSaved} editable={editable} /></Suspense>
@@ -166,12 +166,19 @@ export function Editor({ form, onSaved }: FormProps) {
           ))}
           {editable && (
             <div className="forms-add">
-              <Button icon="plus" onClick={() => addQuestion(si, s.questions.length)}>Add question</Button>
+              <Button icon="plus" aria-haspopup="menu" onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect()
+                setAdding({ si, at: { x: r.left, y: r.bottom + 4 } })
+              }}>Add question</Button>
               {si === body.sections.length - 1 && <Button icon="section" onClick={addSection}>Add section</Button>}
             </div>
           )}
         </div>
       ))}
+      {adding && (
+        <RowMenu at={adding.at} close={() => setAdding(null)}
+          actions={kinds.map((k) => ({ label: k.name, icon: k.icon, run: () => addQuestion(adding.si, body.sections[adding.si].questions.length, k.id) }))} />
+      )}
     </div>
   )
 }
@@ -272,7 +279,7 @@ function QuestionCard({ q, quiz, open, first, last, earlier, onOpen, onChange, o
     return (
       <button type="button" className="card forms-q forms-q-closed" data-surface="card" onClick={onOpen} aria-label={`Edit question: ${q.title || 'Untitled question'}`}>
         <span className="forms-q-title">{q.title || <span className="muted">Untitled question</span>}{q.required && <span className="forms-req" aria-label="required"> *</span>}</span>
-        <span className="forms-q-meta muted">{kindName(q.kind)}{q.showIf ? ' · Shown by a rule' : ''}{quiz && q.correct?.length ? ` · ${q.points ?? 1} ${(q.points ?? 1) === 1 ? 'point' : 'points'}` : ''}</span>
+        <span className="forms-q-meta muted"><Icon name={kindIcon(q.kind)} size={16} />{kindName(q.kind)}{q.showIf ? ' · Shown by a rule' : ''}{quiz && q.correct?.length ? ` · ${q.points ?? 1} ${(q.points ?? 1) === 1 ? 'point' : 'points'}` : ''}</span>
         <Preview q={q} />
       </button>
     )
@@ -422,7 +429,7 @@ function ListEditor({ label, items, add, least = 1, onChange }: { label: string;
     setFocus(at)
   }
   return (
-    <fieldset className="forms-list-editor">
+    <fieldset className="field forms-list-editor">
       <legend>{label}</legend>
       {items.map((it, i) => (
         <div key={i} className="forms-list-row">
@@ -451,7 +458,7 @@ function RuleEditor({ rule, earlier, label, onChange }: { rule: Rule | undefined
   }
   const setCond = (i: number, c: Condition) => onChange({ ...rule, conditions: rule.conditions.map((x, j) => (j === i ? c : x)) })
   return (
-    <fieldset className="forms-rule">
+    <fieldset className="field forms-rule">
       <legend>{label}</legend>
       {rule.conditions.length > 1 && (
         <div className="field forms-rule-match">

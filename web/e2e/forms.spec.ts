@@ -40,7 +40,9 @@ test('a form made in the editor, answered through its link, summed up', async ({
   await page.getByLabel('Choices: 2').fill('No')
   await page.getByRole('switch', { name: 'Required' }).click()
   // A question shown only for Yes.
+  // Add question offers the kinds; the kind can change once it is there.
   await page.getByRole('button', { name: 'Add question' }).click()
+  await page.getByRole('menuitem', { name: 'One choice' }).click()
   await page.getByLabel('Question', { exact: true }).fill('Which position?')
   await page.getByLabel('Kind').selectOption('short')
   await page.getByRole('button', { name: 'Show this question only if…' }).click()
@@ -49,8 +51,8 @@ test('a form made in the editor, answered through its link, summed up', async ({
   await expect(cond.getByLabel('Value')).toHaveValue('Yes')
   // A scale.
   await page.getByRole('button', { name: 'Add question' }).click()
+  await page.getByRole('menuitem', { name: 'Linear scale' }).click()
   await page.getByLabel('Question', { exact: true }).fill('How much do you enjoy it?')
-  await page.getByLabel('Kind').selectOption('scale')
   await page.getByLabel('Label at the start').fill('Not at all')
   await page.getByLabel('Label at the end').fill('Very much')
   await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible({ timeout: 10_000 })
@@ -60,8 +62,8 @@ test('a form made in the editor, answered through its link, summed up', async ({
   await page.getByRole('navigation', { name: 'Form' }).getByRole('link', { name: 'Settings' }).click()
   await page.getByLabel('Anyone with the link').check()
   await page.getByLabel('Thank-you message').fill('Thanks, see you at training')
-  await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Saved').first()).toBeVisible()
+  // Saved by themselves, the status in the form's bar.
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible({ timeout: 10_000 })
   await shot(page, info, 'forms-02-settings')
   await page.getByRole('button', { name: 'Open', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
@@ -261,14 +263,14 @@ test('Other off and on, a question removed and added again: one column each', as
   await saved((qs) => qs[0].other === true)
 
   await page.getByRole('button', { name: 'Add question' }).click()
+  await page.getByRole('menuitem', { name: 'Short answer' }).click()
   await page.getByLabel('Question', { exact: true }).fill('Name')
-  await page.getByLabel('Kind').selectOption('short')
   await saved((qs) => qs.length === 2 && qs[1].title === 'Name')
   await page.getByRole('button', { name: 'Remove question' }).click()
   await saved((qs) => qs.length === 1)
   await page.getByRole('button', { name: 'Add question' }).click()
+  await page.getByRole('menuitem', { name: 'Short answer' }).click()
   await page.getByLabel('Question', { exact: true }).fill('Name')
-  await page.getByLabel('Kind').selectOption('short')
   await saved((qs) => qs.length === 2 && qs[1].title === 'Name')
   await shot(page, info, 'forms-10-edits')
 

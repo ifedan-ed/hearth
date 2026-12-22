@@ -53,8 +53,8 @@ test('a quiz with Other, a ranking and a header picture, answered and summed up'
   await page.getByRole('switch', { name: 'Offer Other' }).click()
   // A ranking of three.
   await page.getByRole('button', { name: 'Add question' }).click()
+  await page.getByRole('menuitem', { name: 'Ranking' }).click()
   await page.getByLabel('Question', { exact: true }).fill('What matters most')
-  await page.getByLabel('Kind').selectOption('ranking')
   await page.getByLabel('Items: 1').fill('Price')
   await page.getByLabel('Items: 2').fill('Place')
   await page.getByRole('button', { name: 'Add item' }).click()
@@ -71,8 +71,8 @@ test('a quiz with Other, a ranking and a header picture, answered and summed up'
   await page.getByLabel('Anyone with the link').check()
   await page.getByRole('switch', { name: 'This is a quiz' }).click()
   await expect(page.getByLabel('Show each person their score')).toHaveValue('now')
-  await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Saved').first()).toBeVisible()
+  // Saved by themselves, the status in the form's bar.
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible({ timeout: 10_000 })
   const qr = page.getByRole('img', { name: /^QR code of the link/ })
   await expect(qr).toBeVisible()
   expect(await qr.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true)
@@ -198,4 +198,116 @@ test('a form inside a space page, answered there', async ({ page, browser, baseU
   expect(policy).toEqual([])
   await v.ctx.close()
   await o.dispose()
+})
+
+// Forms' screens at rest (pictures forms-look-*): the list, the editor
+// with a choice question open, the settings, the form's own page and the
+// answers. A choice's field is drawn as every other field; Settings'
+// headings share one weight and its rows one rhythm; the QR code's two
+// downloads are one kind of button; the save status sits in the form's
+// bar; and settings save by themselves, a change left at once too.
+test("Forms' screens at rest; settings save by themselves", async ({ page, browser, baseURL }, info) => {
+  const who = unique(info, 'flook')
+  await makeUser(baseURL!, who)
+  const a = await api(baseURL!, who, password)
+  const made = await a.call('POST', '/forms', { title: 'Team lunch' })
+  await a.call('PUT', `/forms/${made.id}`, { version: made.version, title: 'Team lunch', description: 'Friday at one', body: { sections: [{ id: 's1', questions: [
+    { id: 'dish', kind: 'single', title: 'Main dish', required: true, choices: ['Jollof', 'Salad'] },
+    { id: 'diet', kind: 'long', title: 'Anything we should know?' },
+    { id: 'hungry', kind: 'scale', title: 'How hungry', min: 1, max: 5, lowLabel: 'A little', highLabel: 'Very' },
+  ] }] } })
+  await a.call('PUT', `/forms/${made.id}/settings`, { state: 'open', audience: 'anyone' })
+  const policy = watchPolicy(page)
+  await signIn(page, who, password)
+  await signedIn(page)
+
+  await page.goto('/forms')
+  await expect(page.getByRole('list', { name: 'Forms' })).toContainText('Team lunch')
+  await shot(page, info, 'forms-look-01-list')
+
+  // The editor: a choice's field as tall as the question's, in the same
+  // type; the status in the bar, not a row of its own.
+  await page.goto(`/forms/${made.id}`)
+  await page.getByRole('button', { name: /^Edit question: Main dish/ }).click()
+  const looks = (sel: string) => page.locator(sel).first().evaluate((e) => {
+    const s = getComputedStyle(e)
+    return { h: Math.round(e.getBoundingClientRect().height), font: s.fontSize, border: s.borderTopWidth, radius: s.borderTopLeftRadius }
+  })
+  await expect(page.getByLabel('Choices: 1')).toBeVisible()
+  await shot(page, info, 'forms-look-02-editor')
+  expect.soft(await looks('input[aria-label="Choices: 1"]')).toEqual(await looks('input[id$="-title"]:not(#form-title)'))
+  const status = page.locator('.page-head').getByRole('status')
+  await expect.soft(status).toHaveText('Saved')
+
+  // Settings.
+  await page.getByRole('navigation', { name: 'Form' }).getByRole('link', { name: 'Settings' }).click()
+  await expect(page.getByRole('img', { name: /^QR code of the link/ })).toBeVisible()
+  await shot(page, info, 'forms-look-03-settings')
+  const weights = await page.locator('.forms-settings .section-title').evaluateAll((es) => es.map((e) => getComputedStyle(e).fontWeight))
+  expect.soft(new Set(weights).size, `headings' weights ${weights}`).toBe(1)
+  // Each heading inside its card, at one place below the card's top edge
+  // (a fieldset's legend was drawn on the edge in WebKit).
+  const tops = await page.locator('.forms-settings .section-title').evaluateAll((es) =>
+    es.map((e) => Math.round(e.getBoundingClientRect().top - e.closest('.card')!.getBoundingClientRect().top)))
+  expect.soft(Math.min(...tops), `headings' tops ${tops}`).toBeGreaterThan(8)
+  expect.soft(new Set(tops).size, `headings' tops ${tops}`).toBe(1)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot(page, info, 'forms-look-03-settings-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  const png = page.getByRole('link', { name: 'Download PNG' })
+  const svg = page.getByRole('link', { name: 'Download SVG' })
+  expect.soft(await svg.getAttribute('class')).toBe(await png.getAttribute('class'))
+  expect.soft((await svg.boundingBox())!.height).toBe((await png.boundingBox())!.height)
+  // The rows of Who can answer: one pitch for radios and switches.
+  const pitch = await page.getByRole('group', { name: 'Who can answer' }).locator('label.check-row').evaluateAll((es) =>
+    es.slice(1).map((e, i) => Math.round(e.getBoundingClientRect().top - es[i].getBoundingClientRect().top)))
+  expect.soft(new Set(pitch).size, `pitch ${pitch}`).toBe(1)
+
+  // The form's own page, answered.
+  const v = await visitor(browser, info, baseURL!)
+  await v.page.goto(made.address)
+  await expect(v.page.getByRole('heading', { level: 1, name: 'Team lunch' })).toBeVisible()
+  await v.page.getByText('Jollof', { exact: true }).click()
+  await v.page.getByLabel('Anything we should know?').fill('No nuts, please')
+  expect(await fits(v.page)).toEqual({ wide: false, small: 0, low: 0 })
+  await shot(v.page, info, 'forms-look-04-fill')
+  await v.page.getByRole('button', { name: 'Send' }).click()
+  await expect(v.page.getByText('Your answer was sent.')).toBeVisible()
+  await v.ctx.close()
+  await page.getByRole('navigation', { name: 'Form' }).getByRole('link', { name: /^Answers/ }).click()
+  await expect(page.getByText('1 answer', { exact: true })).toBeVisible()
+  await shot(page, info, 'forms-look-05-answers')
+
+  // Settings save by themselves, with no Save button.
+  await page.getByRole('navigation', { name: 'Form' }).getByRole('link', { name: 'Settings' }).click()
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
+  await page.getByLabel('Thank-you message').fill('See you on Friday')
+  await page.getByRole('switch', { name: 'Email me each answer' }).click()
+  await expect(status).toHaveText('Saved', { timeout: 10_000 })
+  const saved = async () => (await a.call('GET', `/forms/${made.id}`)).settings
+  await expect.poll(async () => (await saved()).thanks).toBe('See you on Friday')
+  expect(await saved()).toMatchObject({ state: 'open', audience: 'anyone', notifyMail: true })
+  // A change left at once, before the pause is over, is saved too.
+  await page.getByLabel('Most answers').fill('25')
+  await page.getByRole('navigation', { name: 'Form' }).getByRole('link', { name: 'Questions' }).click()
+  await expect.poll(async () => (await saved()).maxAnswers).toBe(25)
+  // Closing from the bar and a setting changed after it: neither undoes
+  // the other.
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Open', exact: true })).toBeVisible()
+  await page.getByRole('navigation', { name: 'Form' }).getByRole('link', { name: 'Settings' }).click()
+  await page.getByLabel('Thank-you message').fill('Closed now, thanks')
+  await expect(status).toHaveText('Saved', { timeout: 10_000 })
+  await expect.poll(async () => (await saved()).thanks).toBe('Closed now, thanks')
+  expect(await saved()).toMatchObject({ state: 'closed', notifyMail: true, maxAnswers: 25 })
+  // A refused change says so and is kept to fix: dates the wrong way round.
+  await page.getByLabel('Opens').fill('2031-05-02T10:00')
+  await page.getByLabel('Closes').fill('2031-05-01T10:00')
+  await expect(status).toHaveText('Not saved', { timeout: 10_000 })
+  await expect(page.getByText('The form must close after it opens')).toBeVisible()
+  await page.getByLabel('Closes').fill('2031-05-03T10:00')
+  await expect(status).toHaveText('Saved', { timeout: 10_000 })
+  await expect.poll(async () => (await saved()).closesAt).toMatch(/^2031-05-0[23]/)
+  expect(policy).toEqual([])
+  await a.dispose()
 })

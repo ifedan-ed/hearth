@@ -10,6 +10,10 @@ so you filter, sort and export the answers there.
 
 ## Creating a form
 
+Forms shows your forms as cards, each with its own colour, whether it is
+a draft, open, scheduled or closed, how many answers it has and when it
+last changed.
+
 1. Open Forms from the launcher.
 2. Click New.
 3. Type a name and click Create.
@@ -20,14 +24,16 @@ Hearth also makes a table of the same name in Tables for its answers.
 ## Adding and editing questions
 
 Click a question to open it for editing. Changes are saved by themselves
-a moment after you stop typing; the line above the form says Saved.
+a moment after you stop typing; the form's bar, beside its state, says
+Saved.
 
 1. Type the question under Question.
-2. Choose its kind under Kind.
+2. To change its kind, choose another under Kind.
 3. Add help text if the question needs it.
 4. Turn on Required if it must be answered.
 
-Add question puts a new question at the end of its section. The buttons
+Add question lists the kinds of question; the one you choose is put at
+the end of its section, open for editing. The buttons
 at the foot of an open question move it up or down, duplicate it or
 remove it.
 
@@ -98,8 +104,7 @@ picture is shown less wide and cropped to fit.
 2. Under Quiz, turn on This is a quiz.
 3. Under Show each person their score, choose Right after sending, After
    I review the answers, or Never.
-4. Click Save.
-5. On the Questions tab, open each question that has a right answer and
+4. On the Questions tab, open each question that has a right answer and
    fill in its Answer key and Points.
 
 These questions can have an answer key:
@@ -136,7 +141,7 @@ it.
 Open the Settings tab. Under Who can answer, choose:
 
 - Anyone with the link: no sign-in needed. Your organisation may not
-  allow public links; Hearth then says so when you save.
+  allow public links; Hearth then says so when you choose it.
 - People signed in to Hearth: every member of your organisation.
 - Only people I choose: click Choose people, then Grant access to add
   people or teams.
@@ -148,7 +153,12 @@ For signed-in people you can also turn on:
   open the form, or from the link after sending it.
 
 Under When, set the date and time the form opens and closes, and the most
-answers it takes. Click Save.
+answers it takes.
+
+Settings are saved by themselves, as questions are: the form's bar says
+Saving… and then Saved. If a setting cannot be saved (a form that closes
+before it opens, say), the bar says Not saved and the reason is shown at
+the top of the tab; your change stays there to correct.
 
 Under Link, the form's QR code points to the same address. Click Download
 PNG or Download SVG to save it for a poster or a slide.

@@ -1,6 +1,6 @@
 // Forms (internal/forms): forms people fill in on a phone or a computer,
 // signed in or through a link, whose answers are rows of a table. Home
-// is a quiet list of one's forms with New; a form opens on three tabs:
+// is a grid of one's forms as cards with New; a form opens on three tabs:
 // Questions (the editor), Answers (the summary, the table) and Settings
 // (who may answer, when, how many).
 //
@@ -8,7 +8,7 @@
 // /forms/<id>/settings, and /forms/answer/<token>: the fill page's way
 // through sign-in (a form for signed-in people sends a stranger here; the
 // web app signs them in, then this goes back to the fill page).
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { ScreenProps } from '../../shell/modules'
 import { useData } from '../../lib/data'
 import { Link, match, navigate } from '../../lib/router'
@@ -17,7 +17,7 @@ import { Icon } from '../../ui/icons'
 import { AppFrame } from '../../ui/layout'
 import { Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, Page, toast, useAction } from '../../ui/ui'
 import { Editor } from './Editor'
-import { fapi, formHref, type Brief, type Form } from './fapi'
+import { fapi, formHref, type Brief, type Form, type Settings } from './fapi'
 import './forms.css'
 
 // The Answers and Settings tabs are in the parts' chunk (parts.ts): the
@@ -56,7 +56,11 @@ function stateOf(f: Pick<Brief, 'state' | 'taking'>): { label: string; tone: 'ne
   return { label: 'Closed', tone: 'neutral' }
 }
 
-// Home lists one's forms, newest change first.
+// mark is a form's own colour, for its tile on Home: data, as a Deck
+// board's colour, spread round the wheel so neighbours differ.
+const mark = (id: number) => `hsl(${(id * 137) % 360} 55% 48%)`
+
+// Home lists one's forms as cards, newest change first.
 function Home() {
   const { data, error } = useData(() => fapi.list())
   useUsable(data !== null || !!error)
@@ -69,12 +73,11 @@ function Home() {
             const st = stateOf(f)
             return (
               <li key={f.id}>
-                <Link className="forms-item" href={formHref(f.id)}>
+                <Link className="forms-item" href={formHref(f.id)} style={{ '--mark': mark(f.id) } as CSSProperties}>
                   <span className="forms-icon" aria-hidden><Icon name="forms" /></span>
-                  <span className="forms-name">{f.title}</span>
                   <Badge tone={st.tone}>{st.label}</Badge>
-                  <span className="forms-meta muted">{count.format(f.answers)} {f.answers === 1 ? 'answer' : 'answers'}</span>
-                  <span className="forms-meta forms-when muted">{when.format(new Date(f.modifiedAt))}</span>
+                  <span className="forms-name">{f.title}</span>
+                  <span className="forms-meta muted">{count.format(f.answers)} {f.answers === 1 ? 'answer' : 'answers'} · {when.format(new Date(f.modifiedAt))}</span>
                 </Link>
               </li>
             )
@@ -105,17 +108,48 @@ function NewForm({ open, onClose }: { open: boolean; onClose: () => void }) {
 
 type Tab = 'questions' | 'answers' | 'settings'
 
-// FormPage is one form: its bar (back, the title, Preview, Copy link,
-// Open or Close) and the three tabs.
+// FormPage is one form: its bar (back, the title, the save status,
+// Preview, Copy link, Open or Close) and the three tabs. The Questions
+// and Settings tabs save by themselves and say how it went in the bar's
+// one status.
 function FormPage({ id, tab }: { id: number; tab: Tab }) {
   const { data: form, error, setData } = useData(() => fapi.get(id), [id])
   useUsable(form !== null || !!error)
+  const [status, setStatus] = useState<SaveStatus>('saved')
+  // Settings are saved whole, so each change is laid over the latest
+  // saved settings, one request at a time: Open or Close in the bar and
+  // a change in the Settings tab never send each other's old values.
+  const latest = useRef(form)
+  latest.current = form
+  // A question's save and a setting's can cross on the way, each
+  // carrying the other's part as it was: each takes only its own part.
+  // keep takes a form saved by the Questions or Answers tab, with the
+  // settings shown; putSettings below takes only the settings.
+  const apply = useCallback((f: Form) => {
+    latest.current = f
+    setData(f)
+  }, [setData])
+  const keep = useCallback((f: Form) => {
+    const cur = latest.current
+    apply(cur ? { ...f, settings: cur.settings } : f)
+  }, [apply])
+  const queue = useRef<Promise<unknown>>(Promise.resolve())
+  const putSettings = useCallback((p: Partial<Settings>) => {
+    const run = queue.current.then(async () => {
+      const s = { ...latest.current!.settings, ...p }
+      const signedIn = s.audience !== 'anyone'
+      const f = await fapi.settings(id, { ...s, oneEach: signedIn && s.oneEach, allowEdit: signedIn && s.allowEdit })
+      apply({ ...latest.current!, settings: f.settings, taking: f.taking })
+      return f
+    })
+    queue.current = run.catch(() => {})
+    return run
+  }, [id, apply])
   const full = form?.level === 'full'
   const toggle = useAction(async () => {
     if (!form) return
     const open = !form.taking
-    const next = await fapi.settings(id, { ...form.settings, state: open ? 'open' : 'closed', opensAt: open ? undefined : form.settings.opensAt })
-    setData(next)
+    const next = await putSettings({ state: open ? 'open' : 'closed', opensAt: open ? undefined : form.settings.opensAt })
     toast(next.taking ? 'Taking answers' : 'Closed')
   })
   if (error) return <Page title="Form"><ErrorText error={error} /></Page>
@@ -128,10 +162,14 @@ function FormPage({ id, tab }: { id: number; tab: Tab }) {
     { id: 'questions', label: 'Questions' }, { id: 'answers', label: `Answers (${count.format(form.answers)})` }, { id: 'settings', label: 'Settings' },
   ]
   const st = stateOf({ state: form.settings.state, taking: form.taking })
+  const props = { form, onSaved: keep, onStatus: setStatus, putSettings }
   return (
     <Page title={form.title} back={<IconButton icon="back" label="Forms" onClick={() => navigate('/forms')} />}
       action={
         <>
+          {tab !== 'answers' && form.level !== 'read' && (
+            <span className="forms-status" role="status" aria-live="polite">{status === 'saved' ? 'Saved' : status === 'failed' ? 'Not saved' : 'Saving…'}</span>
+          )}
           <Badge tone={st.tone}>{st.label}</Badge>
           <a className="btn btn-ghost forms-bar-wide" href={form.address} target="_blank" rel="noopener"><Icon name="eye" size={18} /><span>Preview</span></a>
           <IconButton icon="link" label="Copy link" onClick={() => void copy()} />
@@ -145,11 +183,19 @@ function FormPage({ id, tab }: { id: number; tab: Tab }) {
         ))}
       </nav>
       <ErrorText error={toggle.error} />
-      {tab === 'questions' && <Editor form={form} onSaved={setData} />}
-      {tab === 'answers' && <Suspense fallback={<Loading />}><Answers form={form} onSaved={setData} /></Suspense>}
-      {tab === 'settings' && <Suspense fallback={<Loading />}><FormSettings form={form} onSaved={setData} /></Suspense>}
+      {tab === 'questions' && <Editor {...props} />}
+      {tab === 'answers' && <Suspense fallback={<Loading />}><Answers {...props} /></Suspense>}
+      {tab === 'settings' && <Suspense fallback={<Loading />}><FormSettings {...props} /></Suspense>}
     </Page>
   )
 }
 
-export type FormProps = { form: Form; onSaved: (f: Form) => void }
+// SaveStatus is what the bar says of the tab's saving: saved, a change
+// waiting or on its way ("Saving…"), or refused ("Not saved", with the
+// reason in the tab).
+export type SaveStatus = 'saved' | 'saving' | 'failed'
+
+export type FormProps = {
+  form: Form; onSaved: (f: Form) => void; onStatus: (s: SaveStatus) => void
+  putSettings: (p: Partial<Settings>) => Promise<Form>
+}
