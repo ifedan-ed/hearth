@@ -1,6 +1,12 @@
 // The editor can hold a few seconds of local changes. Ask it to send
 // those before the host removes its frame. A reply is for one visit to
 // one document. The Office server still writes to Files on last close.
+// When the editor does not confirm (no answer in time, a refusal, or no
+// frame to ask), the navigation is held and the person chooses: Keep
+// editing, or Leave without saving (leave), which goes where they were
+// going. Nothing is dropped without that choice while the editor is
+// there; with its frame gone there is nothing left to save, and the
+// navigation goes ahead.
 import { beforeRoute } from '../../lib/router'
 
 declare global {
@@ -17,6 +23,8 @@ export function officeExit(frame: () => HTMLIFrameElement | null, origin: string
   let supported = false
   let pending: { id: number; pop: boolean; finish: (ok: boolean, warn?: boolean) => void } | undefined
   let stopped = false
+  // The navigation held by a failed confirmation, for leave().
+  let refused: (() => void) | undefined
   const address = location.href
   const previous = history.state
 
@@ -24,10 +32,8 @@ export function officeExit(frame: () => HTMLIFrameElement | null, origin: string
     if (pending || stopped) return Promise.resolve(false)
     if (!supported) return Promise.resolve(true)
     const target = frame()
-    if (!target?.contentWindow) {
-      notice('failed')
-      return Promise.resolve(false)
-    }
+    // No editor left to hold changes or answer: nothing to wait for.
+    if (!target?.contentWindow) return Promise.resolve(true)
     const id = ++serial
     return new Promise<boolean>((resolve) => {
       // Blur commits an active text input. A second edit must not land
@@ -54,6 +60,15 @@ export function officeExit(frame: () => HTMLIFrameElement | null, origin: string
     })
   }
 
+  const stop = () => {
+    stopped = true
+    pending?.finish(false)
+    if (window.hearthOfficeClose === check) {
+      delete window.hearthOfficeClose
+      if (supported) beforeRoute()
+    }
+  }
+
   window.hearthOfficeClose = check
   return {
     enable() {
@@ -70,10 +85,13 @@ export function officeExit(frame: () => HTMLIFrameElement | null, origin: string
         }
         void check(pop).then((ok) => {
           if (stopped) return
-          if (ok) go()
+          if (ok) { go(); return }
+          // Leaving after Back goes back again from the editor's entry
+          // put back below, unguarded by then.
+          refused = pop ? () => history.back() : go
           // Back has already changed the address. Restore it on failure
           // while keeping the open document and all edits in place.
-          else if (location.href !== address) history.pushState(previous, '', address)
+          if (location.href !== address) history.pushState(previous, '', address)
         })
       })
     },
@@ -81,16 +99,19 @@ export function officeExit(frame: () => HTMLIFrameElement | null, origin: string
       if (pending && pending.id === request) pending.finish(ready === true, ready !== true)
     },
     cancel() {
+      refused = undefined
       if (pending) pending.finish(false)
       else notice(null)
     },
-    stop() {
-      stopped = true
-      pending?.finish(false)
-      if (window.hearthOfficeClose === check) {
-        delete window.hearthOfficeClose
-        if (supported) beforeRoute()
-      }
+    // The person's choice after a failed confirmation: stop guarding and
+    // go where the held navigation was going (Back's address included).
+    leave() {
+      const go = refused
+      refused = undefined
+      notice(null)
+      stop()
+      go?.()
     },
+    stop,
   }
 }

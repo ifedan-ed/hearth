@@ -354,6 +354,43 @@ test('opening a changed text file needs an explicit reload and downloads the new
   await a.dispose()
 })
 
+// Saved, closed and opened again before the folder is read again (its
+// listing held back here): the saved text opens, without "The file
+// changed", although the folder's row still names the version before the
+// save. A change made elsewhere after that save is still caught.
+test('a file saved, closed and opened again at once opens the saved text', async ({ page, baseURL }, info) => {
+  const a = await person(baseURL!, info, 'txagain')
+  await a.put('/again.txt', 'Before')
+  await signIn(page, a.name, password)
+  await signedIn(page)
+  await page.goto('/files/all')
+  let v = await openFile(page, 'again.txt')
+  await v.getByRole('button', { name: 'Edit' }).click()
+  await v.getByRole('textbox', { name: 'Text' }).fill('After the save')
+  const held: (() => Promise<void>)[] = []
+  await page.route(/\/api\/v1\/files\/list\?/, (r) => { held.push(() => r.continue().catch(() => {})) })
+  const saved = page.waitForResponse((r) => r.url().includes('/api/v1/files/content') && r.request().method() === 'PUT')
+  await v.getByRole('button', { name: 'Save' }).click()
+  expect((await saved).status()).toBe(200)
+  await v.getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  v = await openFile(page, 'again.txt')
+  await expect(v.locator('pre')).toHaveText('After the save')
+  await expect(v.getByRole('button', { name: 'Reload' })).toHaveCount(0)
+  await v.getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  // Changed elsewhere since: the pinned version still says so.
+  await a.put('/again.txt', 'Changed elsewhere')
+  await page.getByRole('link', { name: 'again.txt', exact: true }).click()
+  v = page.getByRole('dialog', { name: 'again.txt' })
+  await expect(v.getByRole('button', { name: 'Reload' })).toBeVisible()
+  await page.unroute(/\/api\/v1\/files\/list\?/)
+  await Promise.all(held.map((f) => f()))
+  await v.getByRole('button', { name: 'Reload' }).click()
+  await expect(v.locator('pre')).toHaveText('Changed elsewhere')
+  await a.dispose()
+})
+
 // The live proxy compresses larger responses and marks their tag weak
 // (W/"…") on the way: the same version, so the file opens, edits and
 // saves as usual (2026-12-21: every compressed text file said "The file

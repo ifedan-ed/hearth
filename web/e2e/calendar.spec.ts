@@ -109,15 +109,34 @@ test('the calendar', async ({ page, baseURL }, info) => {
     await page.mouse.move(lb.x + lb.width / 2 + box.width, lb.y + 8 + hour, { steps: 8 })
     await page.mouse.up()
     await expect(page.locator('.tg-col[data-day="2026-12-09"]').getByRole('button', { name: /^Lunch with Grace, 13:00/ })).toBeVisible()
-    // Make the dentist longer by its bottom edge.
+    // Make the dentist longer by its bottom edge, twice in a row before
+    // the week reloads (its reloads held back here): the second drag is
+    // saved over the first one's version, not refused as stale and put
+    // back.
+    const held: (() => Promise<void>)[] = []
+    await page.route(/\/api\/v1\/pim\/events\?/, (r) => { held.push(() => r.continue().catch(() => {})) })
+    const put = () => page.waitForResponse((r) => r.request().method() === 'PUT' && r.request().postDataJSON()?.event?.title === 'Dentist')
     await show(14)
     const dentist = page.getByRole('button', { name: /^Dentist,/ })
     const db = (await dentist.boundingBox())!
+    const first = put()
     await page.mouse.move(db.x + db.width / 2, db.y + db.height - 3)
     await page.mouse.down()
     await page.mouse.move(db.x + db.width / 2, db.y + db.height - 3 + hour / 2, { steps: 5 })
     await page.mouse.up()
     await expect(page.getByRole('button', { name: /^Dentist, 16:00 – 17:15/ })).toBeVisible()
+    expect((await first).status()).toBe(200)
+    const again = (await dentist.boundingBox())!
+    const second = put()
+    await page.mouse.move(again.x + again.width / 2, again.y + again.height - 3)
+    await page.mouse.down()
+    await page.mouse.move(again.x + again.width / 2, again.y + again.height - 3 + hour / 2, { steps: 5 })
+    await page.mouse.up()
+    expect((await second).status()).toBe(200)
+    await page.unroute(/\/api\/v1\/pim\/events\?/)
+    await Promise.all(held.map((f) => f()))
+    // The reloaded week shows what the server kept.
+    await expect(page.getByRole('button', { name: /^Dentist, 16:00 – 17:45/ })).toBeVisible()
   } else {
     // On a phone: tap empty time to make an event.
     await page.getByRole('main').getByRole('button', { name: 'New event' }).click()

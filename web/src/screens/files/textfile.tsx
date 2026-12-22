@@ -1,12 +1,14 @@
 // The plain text and Markdown editors keep a draft and save with
 // If-Match. Only the same file can be reloaded or replaced. Keep both
 // saves a draft separately even after the original moved.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { ask, Button, ErrorText, toast } from '../../ui/ui'
 import { filesApi, type Item } from './fapi'
 import { encodeText } from './markdown/refs'
 import { join, parent, TEXT_MAX, uniqueName } from './paths'
+import { fresher } from './ownSaves'
+import { savedOwn } from './savedOwn'
 import { TextReadAlert, downloadText, textUnavailable, useTextKeys, useTextRead } from './textRead'
 import { holdPage } from '../../lib/stale'
 import { useBackCloses } from '../../lib/viewport'
@@ -16,7 +18,11 @@ const moved = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.co
 export function useTextFile({ item, items, onOpen, mime, onClose, maxBytes = TEXT_MAX, editBytes = maxBytes }: {
   item: Item; items: Item[]; onOpen: (it: Item) => void; mime: string; onClose: () => void; maxBytes?: number; editBytes?: number
 }) {
-  const { file, setFile, error, setError, editing, setEditing, selection, load, reload } = useTextRead(item, maxBytes)
+  // The folder's row may still name the version before this tab's own
+  // last save (ownSaves.ts): read that save's version instead. Once per
+  // opened item, so a save made here does not start a new read.
+  const opened = useMemo(() => fresher(item), [item])
+  const { file, setFile, error, setError, editing, setEditing, selection, load, reload } = useTextRead(opened, maxBytes)
   const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState(false)
   const [conflict, setConflict] = useState<'version' | 'moved' | null>(null)
@@ -52,6 +58,7 @@ export function useTextFile({ item, items, onOpen, mime, onClose, maxBytes = TEX
       }
       const t = text.current
       const saved = await filesApi.save(item.path, new Blob([encodeText(t, file) as BlobPart], { type: mime }), etag, item.id)
+      savedOwn(item.id, [file.etag, etag], saved.etag, saved.size)
       if (signal.aborted) return
       setFile({ ...file, text: t, etag: saved.etag, size: saved.size })
       setConflict(null)

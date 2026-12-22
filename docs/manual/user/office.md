@@ -35,7 +35,8 @@ When you use Back to files, Hearth waits for the editor to send your
 last changes, including citations that are still being formatted.
 If you see Saving changes, choose Keep editing to stay in the document.
 If Hearth cannot confirm the save, it keeps the document open. Check
-your connection and try again. On an older Office server, use Save
+your connection and try again, or choose Leave without saving to go
+anyway; changes the editor had not sent yet are then lost. On an older Office server, use Save
 before leaving. Always save before closing the browser tab.
 
 > Note: While a document is open in the editor, the sync apps and WebDAV

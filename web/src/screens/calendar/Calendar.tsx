@@ -214,6 +214,14 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
   // invitation is for one occurrence or the series, never a split).
   const askScope = (verb: string, following = true) => new Promise<Scope | null>((resolve) => setScopeAsk({ verb, following, resolve }))
 
+  // Moves saved by this screen, until the list reloads: an event's last
+  // save (moves of one event wait for it) and, per version replaced, the
+  // version that replaced it. A second drag before the reload starts from
+  // an occurrence still holding the first version; it must send the one
+  // its own first save made, not refuse itself with a stale version.
+  const saves = useRef(new Map<string, Promise<unknown>>())
+  const newer = useRef(new Map<string, string>())
+
   // move shifts an occurrence: optimistic on screen, then saved; put back
   // if the server refuses.
   const move = useCallback(async (o: Occ, m: Move) => {
@@ -222,7 +230,15 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
     if (!scope) return
     const moved = movedOccurrence(o, m, tz)
     setEvents((xs) => xs?.map((x) => (x === o ? moved : x)) ?? null)
+    const key = o.calendarId + '/' + o.uri
+    const before = saves.current.get(key)
+    let done = () => {}
+    const mine = new Promise<void>((r) => { done = () => r() })
+    saves.current.set(key, mine)
     try {
+      await before
+      let etag = o.etag
+      for (let n = newer.current.get(key + ' ' + etag); etag && n; n = newer.current.get(key + ' ' + etag)) etag = n
       const ev = await capi.event(o.calendarId, o.uri, o.recurrenceId)
       const next: Ev = { ...ev }
       if (ev.allDay) {
@@ -234,14 +250,19 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
         next.start = wallString(wallAt(Date.parse(moved.start), sz))
         next.end = wallString(wallAt(Date.parse(moved.end), ez))
       }
-      // Check the version the person actually dragged, even if the
-      // details request returned a more recent, concurrently edited one.
-      await capi.update(o.calendarId, o.uri, next, scope, o.recurrenceId, o.etag || ev.etag)
+      // Check the version the person actually dragged (or this screen's
+      // own save of it), even if the details request returned a more
+      // recent, concurrently edited one.
+      const saved = await capi.update(o.calendarId, o.uri, next, scope, o.recurrenceId, etag || ev.etag)
+      if (etag && saved.etag) newer.current.set(key + ' ' + etag, saved.etag)
       setRevision((n) => n + 1)
     } catch (e) {
       setEvents((xs) => xs?.map((x) => (x === moved ? o : x)) ?? null)
       if (e instanceof ApiError && e.status === 412) setRevision((n) => n + 1)
       toast(e instanceof ApiError ? e.message : 'Could not move the event')
+    } finally {
+      done()
+      if (saves.current.get(key) === mine) saves.current.delete(key)
     }
   }, [tz])
 

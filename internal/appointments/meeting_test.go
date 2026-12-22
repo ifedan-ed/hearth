@@ -1,8 +1,10 @@
 package appointments
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -250,6 +252,8 @@ func TestBookingTalkMeetingRollback(t *testing.T) {
 	e.s.SetMeetings(fail)
 	p := e.page(ada, func(in *PageInput) { in.Rules.Link, in.Rules.TalkMeeting = "", true })
 	const at = "2026-11-30 09:00"
+	var logged bytes.Buffer
+	e.s.log = slog.New(slog.NewTextHandler(&logged, nil))
 	for _, provider := range []Meetings{nil, talk.New(talk.Deps{Pool: e.s.pool}), fail} {
 		e.s.SetMeetings(provider)
 		if b, tok, err := e.book(p, at, "Sam"); !errors.Is(err, ErrMeetingUnavailable) || b.ID != 0 || tok != "" {
@@ -264,6 +268,10 @@ func TestBookingTalkMeetingRollback(t *testing.T) {
 	}
 	if fail.token == "" || fail.room == 0 {
 		t.Fatal("failure did not reach both Talk inserts")
+	}
+	// The log says why, so the organiser's admin can act on it.
+	if !strings.Contains(logged.String(), "injected meeting failure") {
+		t.Fatalf("meeting failure logged without its cause: %s", logged.String())
 	}
 	if _, err := e.s.q.TalkMeetingByToken(e.ctx, fail.token); !errors.Is(err, errNoRows) {
 		t.Fatalf("meeting rollback: %v", err)

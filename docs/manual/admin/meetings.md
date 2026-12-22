@@ -181,6 +181,12 @@ If setup is pending, check that jobs can reach the provider. If Hearth
 cannot confirm creation, check the provider account before retrying.
 Remove the meeting link from the event afterwards.
 
+When a provider refuses a meeting for good, or Hearth cannot tell
+whether it was made, the server log has a warning "conferences: meeting
+not created" with the meeting's number, the provider and the reason,
+and the organiser gets a notification that opens Meeting accounts.
+Retries still due are not reported.
+
 Hearth uses a Google Meet space for the meeting. Calendar keeps the
 title and schedule. Zoom and Microsoft Teams receive the title and
 times. Closing the Hearth invitation restricts access through Hearth.

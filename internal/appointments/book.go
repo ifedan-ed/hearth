@@ -775,18 +775,7 @@ func (s *Service) cancel(ctx context.Context, r store.ApptBooking, byOwner bool)
 	if o.rules.Zone == "" {
 		o.rules.Zone = r.Zone
 	}
-	seq := 1
-	if coll, obj, cal, err := s.eventOf(ctx, owner, r); err == nil {
-		for _, c := range cal.Children {
-			if p := c.Props.Get(ical.PropSequence); c.Name == ical.CompEvent && p != nil {
-				fmt.Sscan(p.Value, &seq)
-				seq++
-			}
-		}
-		if err := s.pim.DeleteObject(ctx, owner, coll, obj.URI, pim.Put{IfMatch: obj.ETag, Origin: sched.OriginDelivered}); err != nil {
-			s.log.WarnContext(ctx, "cancelled booking's event not removed", "booking", r.ID, "err", err)
-		}
-	}
+	seq := s.removeCancelledEvent(ctx, owner, r)
 	kind := mailCancelled
 	if byOwner {
 		kind = mailCancelledByOwner
@@ -795,6 +784,45 @@ func (s *Service) cancel(ctx context.Context, r store.ApptBooking, byOwner bool)
 	}
 	s.mailBooker(ctx, o, done, "", kind, seq)
 	return bookingOf(done), nil
+}
+
+// eventDeleteTries bounds removeCancelledEvent's reads: each retry
+// follows an edit that landed between its read and its delete.
+const eventDeleteTries = 3
+
+// removeCancelledEvent deletes a cancelled booking's calendar event and
+// returns the SEQUENCE the cancellation mail carries. The delete is
+// conditional on the version just read, so an edit by the owner (or a
+// phone's sync) landing in between makes it fail; the event is then read
+// again and deleted at its new version, as the booking is cancelled
+// whatever was edited. No booking lock is held: the booking row is
+// already cancelled, and the calendar store takes its own locks.
+func (s *Service) removeCancelledEvent(ctx context.Context, owner pim.User, r store.ApptBooking) int {
+	seq := 1
+	for try := 1; ; try++ {
+		coll, obj, cal, err := s.eventOf(ctx, owner, r)
+		if err != nil {
+			return seq // already gone, or never written
+		}
+		seq = 1
+		for _, c := range cal.Children {
+			if p := c.Props.Get(ical.PropSequence); c.Name == ical.CompEvent && p != nil {
+				fmt.Sscan(p.Value, &seq)
+				seq++
+			}
+		}
+		if s.beforeEventDelete != nil {
+			s.beforeEventDelete()
+		}
+		err = s.pim.DeleteObject(ctx, owner, coll, obj.URI, pim.Put{IfMatch: obj.ETag, Origin: sched.OriginDelivered})
+		if errors.Is(err, pim.ErrPrecondition) && try < eventDeleteTries {
+			continue
+		}
+		if err != nil {
+			s.log.WarnContext(ctx, "cancelled booking's event not removed", "booking", r.ID, "tries", try, "err", err)
+		}
+		return seq
+	}
 }
 
 // Deleting the calendar event normally ends its Talk meeting synchronously.

@@ -189,11 +189,11 @@ func TestConferenceBackoffSurvivesEdits(t *testing.T) {
 	moved := w.edit(t, ref, "title='Changed during request'")
 	// A definitive 429 arrives with an hour's backoff for the original
 	// version. A second edit follows the worker's acknowledgement.
-	n, err := q.ConferenceComplete(ctx, store.ConferenceCompleteParams{
+	done, err := q.ConferenceComplete(ctx, store.ConferenceCompleteParams{
 		MeetingID: ref.MeetingID, OwnerID: b.OwnerID, Provider: string(b.Provider), ConnectionID: b.ConnectionID,
 		Revision: ref.Revision, Generation: lease[0].Generation, DelaySeconds: 3600, Result: "pending",
 	})
-	if err != nil || n != 1 {
+	if err != nil || done.State != "pending" {
 		t.Fatal("acknowledging the earlier revision", err)
 	}
 	moved = w.edit(t, moved, "title='Changed after response'")

@@ -83,7 +83,9 @@ func (s *Service) claim(ctx context.Context, limit int) ([]store.ConferenceOccur
 // acknowledgement preserves receipts across concurrent moves and ends.
 func (s *Service) handle(ctx context.Context, job store.ConferenceOccurrence) error {
 	if job.State != "running" {
-		// An expired non-idempotent create was parked by the claim.
+		// An expired non-idempotent create was parked by the claim, once:
+		// the organiser hears that it may not have been made.
+		s.reportFailure(ctx, job, store.ConferenceCompleteRow{State: job.State, Retired: job.Retired}, failure{cause: errExhausted})
 		return nil
 	}
 	ref := Ref{MeetingID: job.MeetingID, Revision: job.Revision, Binding: conferenceauth.Binding{
@@ -96,27 +98,41 @@ func (s *Service) handle(ctx context.Context, job store.ConferenceOccurrence) er
 		Result: string(Failed), DelaySeconds: -1,
 	}
 	run, stop := context.WithTimeout(ctx, dispatchTimeout)
-	localErr := s.dispatch(run, ref, job, &out)
+	var f failure
+	localErr := s.dispatch(run, ref, job, &out, &f)
 	stop()
 	write, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
 	defer cancel()
-	_, err := s.q.ConferenceComplete(write, out)
+	done, err := s.q.ConferenceComplete(write, out)
+	if db.NotFound(err) {
+		// The lease was taken over; its new holder reports.
+		return localErr
+	}
+	if err == nil {
+		// Only the worker whose lease wrote the state tells the
+		// organiser, after the write and outside any provider request,
+		// and only of the state the row now holds: an edit made during
+		// the request leaves it pending for the newer revision.
+		s.reportFailure(write, job, done, f)
+	}
 	return errors.Join(localErr, err)
 }
 
 // dispatch performs at most one create and, only for a reconciled Teams
 // meeting, one subsequent update. A known resource is never recreated.
-func (s *Service) dispatch(ctx context.Context, ref Ref, job store.ConferenceOccurrence, out *store.ConferenceCompleteParams) error {
+func (s *Service) dispatch(ctx context.Context, ref Ref, job store.ConferenceOccurrence, out *store.ConferenceCompleteParams, f *failure) error {
 	b := ref.Binding
 	if job.Attempts > maxAttempts {
 		// Exhaustion through repeated worker crashes is subject to the
 		// same bound as explicit retries. A create may have committed.
 		if !job.Retired && job.RemoteID == "" {
 			out.Result = string(Uncertain)
+			f.cause = errExhausted
 		}
 		return nil
 	}
 	if ctx.Err() != nil {
+		f.cause = ctx.Err()
 		retry(job, out, nil)
 		return nil
 	}
@@ -133,7 +149,7 @@ func (s *Service) dispatch(ctx context.Context, ref Ref, job store.ConferenceOcc
 		if err == nil || errors.Is(err, api.ErrNotFound) {
 			out.Result = "retired"
 		} else {
-			providerFailure(job, out, err, false)
+			providerFailure(job, out, f, err, false)
 		}
 		return nil
 	}
@@ -147,12 +163,16 @@ func (s *Service) dispatch(ctx context.Context, ref Ref, job store.ConferenceOcc
 		return nil
 	}
 	if err != nil || ctx.Err() != nil {
+		// Kept in case this was the last attempt (reportFailure).
+		f.cause = errors.Join(err, ctx.Err())
 		retry(job, out, nil)
 		return err
 	}
+	f.title = row.Title
 	if !row.Unexpired {
 		// The organiser can still extend the link before the expiry
 		// sweep. Defer this unsent command within its existing budget.
+		f.cause = errExpired
 		retry(job, out, nil)
 		return nil
 	}
@@ -170,11 +190,11 @@ func (s *Service) dispatch(ctx context.Context, ref Ref, job store.ConferenceOcc
 			out.RemoteID = m.ID
 		}
 		if err != nil {
-			providerFailure(job, out, err, true)
+			providerFailure(job, out, f, err, true)
 			return nil
 		}
 		if out.RemoteID == "" || !api.ValidJoinURL(b.Provider, out.RemoteID, m.JoinURL) {
-			providerFailure(job, out, api.ErrAmbiguous, true)
+			providerFailure(job, out, f, api.ErrAmbiguous, true)
 			return nil
 		}
 		// createOrGet can return an earlier schedule, e.g. after a lost
@@ -196,11 +216,11 @@ func (s *Service) dispatch(ctx context.Context, ref Ref, job store.ConferenceOcc
 		if b.Provider != api.GoogleMeet {
 			changed, err := s.auth.Update(ctx, b, out.RemoteID, schedule)
 			if err != nil {
-				providerFailure(job, out, err, false)
+				providerFailure(job, out, f, err, false)
 				return nil
 			}
 			if changed.ID != out.RemoteID {
-				providerFailure(job, out, api.ErrAmbiguous, false)
+				providerFailure(job, out, f, api.ErrAmbiguous, false)
 				return nil
 			}
 			if b.Provider != api.Zoom || changed.JoinURL != "" {
@@ -209,7 +229,7 @@ func (s *Service) dispatch(ctx context.Context, ref Ref, job store.ConferenceOcc
 		}
 	}
 	if !api.ValidJoinURL(b.Provider, out.RemoteID, m.JoinURL) {
-		providerFailure(job, out, api.ErrAmbiguous, false)
+		providerFailure(job, out, f, api.ErrAmbiguous, false)
 		return nil
 	}
 	sealed, err := s.links.Seal([]byte(m.JoinURL), ref.context(out.RemoteID))
@@ -224,7 +244,10 @@ func (s *Service) dispatch(ctx context.Context, ref Ref, job store.ConferenceOcc
 // transport error after the provider committed a create. Retry only
 // definitive preflight failures, explicit throttling or creation with
 // Teams' original externalId. Moves and closes can use their recorded ID.
-func providerFailure(job store.ConferenceOccurrence, out *store.ConferenceCompleteParams, err error, creating bool) {
+func providerFailure(job store.ConferenceOccurrence, out *store.ConferenceCompleteParams, f *failure, err error, creating bool) {
+	// Kept whatever the result: reportFailure tells the organiser only
+	// when it ends as Failed or Uncertain, not while a retry is due.
+	f.cause = err
 	switch {
 	case errors.Is(err, api.ErrRateLimited), errors.Is(err, conferenceauth.ErrBusy),
 		errors.Is(err, conferenceauth.ErrReconnect), errors.Is(err, conferenceauth.ErrUnavailable):

@@ -354,7 +354,10 @@ New bookings save the location and video link when they are made. You
 can then change the page for future guests without changing those bookings.
 
 For Google Meet, Zoom or Microsoft Teams, check the selected
-[meeting account](settings.md#meetings). Each page keeps the account
+[meeting account](settings.md#meetings). If the service refuses to make
+a booking's meeting, or Hearth cannot tell whether it did, you get a
+notification that opens Meeting accounts: reconnect the account there,
+and check the booking in the service. Each page keeps the account
 you chose. For BigBlueButton, it keeps the server you chose. If either
 changes, choose the service again to accept the replacement. To pause
 the page without changing its meeting settings, turn off Taking bookings

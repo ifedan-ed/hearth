@@ -200,8 +200,9 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
 
   const notice = leaving && (
     <div className="office-exit" role={leaving === 'waiting' ? 'status' : 'alert'}>
-      <span>{leaving === 'waiting' ? 'Saving changes…' : 'The editor could not confirm the save. Check your connection and try again.'}</span>
+      <span>{leaving === 'waiting' ? 'Saving changes…' : 'The editor could not confirm the save. Check your connection and try again, or leave without the last changes.'}</span>
       <Button onClick={() => closing.current?.cancel()}>Keep editing</Button>
+      {leaving === 'failed' && <Button kind="danger" onClick={() => closing.current?.leave()}>Leave without saving</Button>}
     </div>
   )
   return (

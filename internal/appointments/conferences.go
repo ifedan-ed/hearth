@@ -31,6 +31,8 @@ const bigBlueButton = "bigbluebutton"
 var (
 	delegatedID = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 	serverID    = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	// errNoMeeting is a meeting service that answered without a meeting.
+	errNoMeeting = errors.New("meeting service returned no meeting")
 )
 
 func (r Rules) hasMeeting() bool {
@@ -279,8 +281,13 @@ func (s *Service) createBookingMeeting(ctx context.Context, q *store.Queries, o 
 	default:
 		return ErrMeetingUnavailable
 	}
-	if err != nil || m.Token == "" {
-		s.log.ErrorContext(ctx, "booking meeting creation failed", "page", o.page.ID)
+	if err == nil && m.Token == "" {
+		err = errNoMeeting
+	}
+	if err != nil {
+		// The cause, never the meeting's link: errors here are the
+		// services' fixed refusals or the database's.
+		s.log.ErrorContext(ctx, "booking meeting creation failed", "page", o.page.ID, "err", err)
 		return ErrMeetingUnavailable
 	}
 	b.Meeting = &m.Token

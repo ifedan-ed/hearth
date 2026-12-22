@@ -1023,3 +1023,51 @@ func TestBookingCleanupPreservesCommittedEvent(t *testing.T) {
 		}
 	}
 }
+
+// An edit of the booking's event between the cancellation's read and its
+// delete (the owner, or a phone's sync) must not leave the cancelled
+// booking's event on the calendar.
+func TestCancelRemovesEventEditedMeanwhile(t *testing.T) {
+	e := newEnv(t)
+	ada := e.user("ada", "Africa/Lagos")
+	p := e.page(ada, nil)
+	b, tok, err := e.book(p, "2026-11-30 09:00", "Sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edits := 0
+	e.s.beforeEventDelete = func() {
+		if edits > 0 {
+			return
+		}
+		edits++
+		c, err := e.p.Collection(e.ctx, ada, b.CalendarID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, err := e.p.Object(e.ctx, ada, c, b.EventURI)
+		if err != nil {
+			t.Fatal(err)
+		}
+		edited := strings.Replace(o.Data, "\nSUMMARY:", "\nSUMMARY:Edited ", 1)
+		if edited == o.Data {
+			t.Fatal("event has no summary to edit")
+		}
+		if _, _, err := e.p.PutObject(e.ctx, ada, c, o.URI, []byte(edited), pim.Put{IfMatch: o.ETag}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.s.CancelByToken(e.ctx, tok); err != nil {
+		t.Fatal(err)
+	}
+	if edits != 1 {
+		t.Fatal("the edit did not land between read and delete")
+	}
+	c, err := e.p.Collection(e.ctx, ada, b.CalendarID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.p.Object(e.ctx, ada, c, b.EventURI); err == nil {
+		t.Fatal("cancelled booking's event left on the calendar")
+	}
+}

@@ -109,10 +109,10 @@ func checkBookingMirror(t *testing.T, provider string) {
 		j := jobs[0]
 		return func() {
 			t.Helper()
-			n, err := q.ConferenceComplete(ctx, store.ConferenceCompleteParams{MeetingID: j.MeetingID, OwnerID: j.OwnerID, Provider: provider,
+			done, err := q.ConferenceComplete(ctx, store.ConferenceCompleteParams{MeetingID: j.MeetingID, OwnerID: j.OwnerID, Provider: provider,
 				ConnectionID: j.ConnectionID, Generation: j.Generation, Revision: j.Revision, AppliedRevision: j.Revision,
 				Result: "ready", DelaySeconds: -1, RemoteID: "test-room", GuestSealed: []byte{3}})
-			if err != nil || n != 1 {
+			if err != nil || done.State == "" {
 				t.Fatal("provider receipt lost", err)
 			}
 		}

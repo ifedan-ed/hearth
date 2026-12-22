@@ -114,6 +114,10 @@ type Service struct {
 	now     func() time.Time
 	// meetings is set once at startup (SetMeetings).
 	meetings Meetings
+	// beforeEventDelete runs between a cancellation's read of the
+	// calendar event and its delete; set by tests only, to land an edit
+	// there.
+	beforeEventDelete func()
 }
 
 // SetMeetings gives the Service Talk's meetings, for pages that make one

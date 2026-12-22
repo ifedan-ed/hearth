@@ -134,7 +134,7 @@ func (q *Queries) ConferenceClaim(ctx context.Context, batch int32) ([]Conferenc
 	return items, nil
 }
 
-const conferenceComplete = `-- name: ConferenceComplete :execrows
+const conferenceComplete = `-- name: ConferenceComplete :one
 UPDATE conference_occurrences o
 SET remote_id = $1, applied_revision = $2,
     guest_sealed = CASE WHEN NOT o.retired THEN $3::bytea END,
@@ -151,6 +151,7 @@ SET remote_id = $1, applied_revision = $2,
         THEN now() END
 WHERE o.meeting_id = $7 AND o.generation = $8 AND o.state = 'running'
   AND o.owner_id = $9 AND o.provider = $10 AND o.connection_id = $11
+RETURNING o.state, o.retired
 `
 
 type ConferenceCompleteParams struct {
@@ -167,11 +168,18 @@ type ConferenceCompleteParams struct {
 	ConnectionID    string
 }
 
+type ConferenceCompleteRow struct {
+	State   string
+	Retired bool
+}
+
 // A newer revision may be waiting on this reply. Save the original ID
 // even then, and wake its update or cancellation. Never release a newly
-// created room twice. A retired row keeps no guest link.
-func (q *Queries) ConferenceComplete(ctx context.Context, arg ConferenceCompleteParams) (int64, error) {
-	result, err := q.db.Exec(ctx, conferenceComplete,
+// created room twice. A retired row keeps no guest link. The state written
+// (and whether the meeting was retired meanwhile) tells the worker whether
+// the organiser must hear of a failure; no row: the lease was lost.
+func (q *Queries) ConferenceComplete(ctx context.Context, arg ConferenceCompleteParams) (ConferenceCompleteRow, error) {
+	row := q.db.QueryRow(ctx, conferenceComplete,
 		arg.RemoteID,
 		arg.AppliedRevision,
 		arg.GuestSealed,
@@ -184,10 +192,9 @@ func (q *Queries) ConferenceComplete(ctx context.Context, arg ConferenceComplete
 		arg.Provider,
 		arg.ConnectionID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var i ConferenceCompleteRow
+	err := row.Scan(&i.State, &i.Retired)
+	return i, err
 }
 
 const conferenceSchedule = `-- name: ConferenceSchedule :one

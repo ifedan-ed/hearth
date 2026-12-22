@@ -6,6 +6,7 @@ package conferences
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -50,6 +51,10 @@ type Service struct {
 	q     *store.Queries
 	auth  *conferenceauth.Service
 	links *secretbox.Box
+	// log and notify report permanent failures (SetNotices); nil in
+	// tests that do not look at them.
+	log    *slog.Logger
+	notify Notifier
 }
 
 func New(pool *pgxpool.Pool, auth *conferenceauth.Service, masterKey []byte) (*Service, error) {

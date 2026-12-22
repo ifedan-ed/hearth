@@ -38,8 +38,10 @@ WHERE m.id = @meeting_id AND m.owner_id = @owner_id
 
 -- A newer revision may be waiting on this reply. Save the original ID
 -- even then, and wake its update or cancellation. Never release a newly
--- created room twice. A retired row keeps no guest link.
--- name: ConferenceComplete :execrows
+-- created room twice. A retired row keeps no guest link. The state written
+-- (and whether the meeting was retired meanwhile) tells the worker whether
+-- the organiser must hear of a failure; no row: the lease was lost.
+-- name: ConferenceComplete :one
 UPDATE conference_occurrences o
 SET remote_id = @remote_id, applied_revision = @applied_revision,
     guest_sealed = CASE WHEN NOT o.retired THEN sqlc.narg(guest_sealed)::bytea END,
@@ -55,7 +57,8 @@ SET remote_id = @remote_id, applied_revision = @applied_revision,
         ((o.revision = @revision AND @delay_seconds::int < 0) OR (@result::text = 'uncertain' AND @remote_id = ''))
         THEN now() END
 WHERE o.meeting_id = @meeting_id AND o.generation = @generation AND o.state = 'running'
-  AND o.owner_id = @owner_id AND o.provider = @provider AND o.connection_id = @connection_id;
+  AND o.owner_id = @owner_id AND o.provider = @provider AND o.connection_id = @connection_id
+RETURNING o.state, o.retired;
 
 -- One indexed read, with no credential columns. The caller has already
 -- checked the visitor and lobby for this exact version of the invitation.

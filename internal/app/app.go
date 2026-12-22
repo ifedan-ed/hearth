@@ -977,6 +977,13 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		if err != nil {
 			return a, err
 		}
+		a.ConferenceRooms.SetNotices(a.Log, func(ctx context.Context, owner int64, subject, link string) error {
+			announce, err := a.notes.Notify(ctx, nil, owner, notifications.KindCalendar, subject, link)
+			if err == nil {
+				announce()
+			}
+			return err
+		})
 		// Calendar and booking transactions only queue work. A slow provider
 		// cannot hold a reservation lock or delay an unrelated web request.
 		a.Jobs.Register(jobs.Kind{Name: "conference.dispatch", Every: 5 * time.Second, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
