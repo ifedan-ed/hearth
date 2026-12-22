@@ -100,6 +100,7 @@ type Deps struct {
 type Jobs interface {
 	Enqueue(ctx context.Context, kind, key string, payload any, runAt time.Time) (int64, error)
 	Cancel(ctx context.Context, kind, key string) (bool, error)
+	RunNow(ctx context.Context, kind, key string) (bool, error)
 }
 
 // Notifier is what Talk asks of Hearth's notifications.

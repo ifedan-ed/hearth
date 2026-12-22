@@ -79,10 +79,7 @@ func forPublic(c *ical.Component) *ical.Component {
 		c.Props.Del(n)
 	}
 	if class == "CONFIDENTIAL" {
-		for _, n := range []string{ical.PropDescription, ical.PropLocation, ical.PropURL, ical.PropAttach, ical.PropCategories, ical.PropComment, ical.PropContact} {
-			c.Props.Del(n)
-		}
-		c.Props.SetText(ical.PropSummary, "Busy")
+		pim.BusyOnly(c)
 	}
 	return c
 }

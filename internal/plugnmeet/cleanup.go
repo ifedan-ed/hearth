@@ -10,6 +10,9 @@ import (
 	"hearth/internal/db/store"
 )
 
+// CleanupKind is the minute job that runs Cleanup (internal/app).
+const CleanupKind = "plugnmeet.cleanup"
+
 // A reservation belongs to one generation of a room. A worker claiming
 // the room or the scheduler retiring it invalidates every older attempt.
 // The provider can create a room even if our connection then breaks, so

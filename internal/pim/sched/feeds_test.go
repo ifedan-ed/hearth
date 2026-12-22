@@ -123,7 +123,7 @@ func TestPublished(t *testing.T) {
 	}
 	put("open", "BEGIN:VALARM\nACTION:DISPLAY\nTRIGGER:-PT5M\nEND:VALARM\n", "Open day")
 	put("secret", "CLASS:PRIVATE\n", "Doctor")
-	put("conf", "CLASS:CONFIDENTIAL\n", "Interview")
+	put("conf", "CLASS:CONFIDENTIAL\nX-HEARTH-TALK-MEETING:meeting-token\nX-ALT-DESC;FMTTYPE=text/html:<p>With Sam</p>\nCONFERENCE;VALUE=URI:https://meet.example/abc\nRRULE:FREQ=YEARLY;COUNT=2\n", "Interview")
 	tok, err := e.p.Publish(e.ctx, ada, cal.ID, true)
 	if err != nil {
 		t.Fatal(err)
@@ -141,6 +141,16 @@ func TestPublished(t *testing.T) {
 		strings.Contains(feed, "Doctor") || strings.Contains(feed, "Interview") || !strings.Contains(feed, "SUMMARY:Busy") ||
 		strings.Contains(feed, "VALARM") || strings.Contains(feed, "ORGANIZER") {
 		t.Fatalf("%d\n%s", res.StatusCode, feed)
+	}
+	// A confidential event is its time and nothing else, whatever a
+	// calendar app wrote beside the usual fields.
+	for _, x := range []string{"meeting-token", "With Sam", "meet.example"} {
+		if strings.Contains(feed, x) {
+			t.Errorf("the feed tells %q of a confidential event", x)
+		}
+	}
+	if !strings.Contains(feed, "RRULE:FREQ=YEARLY;COUNT=2") {
+		t.Error("the confidential event no longer repeats")
 	}
 	if _, err := pim.ParseICS(b); err != nil {
 		t.Fatalf("feed does not parse: %v", err)

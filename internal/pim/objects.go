@@ -660,6 +660,9 @@ func (s *Service) MoveObjectWith(ctx context.Context, u User, from Collection, u
 	if !matchesETag(&old, p.IfMatch) {
 		return Object{}, false, ErrPrecondition
 	}
+	if from.ID != to.ID && Hidden(from, old) {
+		return Object{}, false, ErrForbidden
+	}
 	if !to.Has(old.Component) {
 		return Object{}, false, ErrWrongKind
 	}

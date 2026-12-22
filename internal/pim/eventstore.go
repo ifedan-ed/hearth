@@ -766,7 +766,7 @@ func (s *Service) ExportICS(ctx context.Context, u User, coll Collection) ([]byt
 	}
 	seen := map[string]bool{}
 	var zonesOut, items bytes.Buffer
-	for _, o := range objs {
+	for _, o := range ShownAll(coll, objs) {
 		cal, err := ParseICS([]byte(o.Data))
 		if err != nil {
 			continue

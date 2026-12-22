@@ -203,27 +203,38 @@ func (s *Service) mkdirAll(ctx context.Context, u files.User, dir string) error 
 	return nil
 }
 
+// Attached is the file behind an attachment, as the person who attached it
+// has it: its rights are theirs, never the reader's. Sealed says whether it
+// is in an end-to-end folder, asked only when it matters.
+type Attached struct {
+	files.Node
+	Sealed func() bool
+}
+
+func (s *Service) attached(ctx context.Context, u files.User, n files.Node) Attached {
+	return Attached{Node: n, Sealed: func() bool { return s.files.EndToEnd(ctx, u, n.Path) }}
+}
+
 // Open reads an attachment's file as the person who attached it.
-func (s *Service) Open(ctx context.Context, g Grant, id int64) (io.ReadCloser, Attachment, error) {
+func (s *Service) Open(ctx context.Context, g Grant, id int64) (io.ReadCloser, Attached, error) {
 	r, err := s.q.DeckAttachment(ctx, id)
 	if err != nil {
-		return nil, Attachment{}, err
+		return nil, Attached{}, err
 	}
 	u, err := s.userFiles(ctx, r.AddedBy)
 	if err != nil {
-		return nil, Attachment{}, ErrGone
+		return nil, Attached{}, ErrGone
 	}
 	// Resolve and open by id under the Files read hold. A rename between
 	// listing and opening cannot substitute another file at the old path.
 	rc, opened, err := s.files.ReadEntry(ctx, u, r.FileID, "", 0, -1)
 	if errors.Is(err, files.ErrNotFound) || errors.Is(err, files.ErrForbidden) || errors.Is(err, files.ErrIsDir) {
-		return nil, Attachment{}, ErrGone
+		return nil, Attached{}, ErrGone
 	}
 	if err != nil {
-		return nil, Attachment{}, err
+		return nil, Attached{}, err
 	}
-	node := opened.Node
-	return rc, Attachment{ID: r.ID, CardID: r.CardID, Name: node.Name, Size: node.Size, Mime: node.Mime}, nil
+	return rc, s.attached(ctx, u, opened.Node), nil
 }
 
 // SaveToFiles copies an attachment into a folder of the person's own
@@ -301,24 +312,25 @@ func (s *Service) SetCover(ctx context.Context, a Actor, g Grant, cardID, attach
 // attachments' list), made by Files from the file as the person who
 // attached it reads it, and kept in Files' preview cache. etag changes
 // with the file.
-func (s *Service) Thumbnail(ctx context.Context, g Grant, id int64, side int) (data []byte, ctype, etag string, err error) {
+func (s *Service) Thumbnail(ctx context.Context, g Grant, id int64, side int) (data []byte, ctype, etag string, of Attached, err error) {
 	r, err := s.q.DeckAttachment(ctx, id)
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", "", of, err
 	}
 	if !isPicture(r.Mime) {
-		return nil, "", "", files.ErrNoPreview
+		return nil, "", "", of, files.ErrNoPreview
 	}
 	u, err := s.userFiles(ctx, r.AddedBy)
 	if err != nil {
-		return nil, "", "", ErrGone
+		return nil, "", "", of, ErrGone
 	}
 	nodes, err := s.files.ByIDs(ctx, u, []int64{r.FileID})
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", "", of, err
 	}
 	if len(nodes) == 0 || nodes[0].IsDir || !nodes[0].Perm.Has(files.PermRead) {
-		return nil, "", "", ErrGone
+		return nil, "", "", of, ErrGone
 	}
-	return s.files.PreviewSelected(ctx, u, nodes[0], side, side)
+	data, ctype, etag, err = s.files.PreviewSelected(ctx, u, nodes[0], side, side)
+	return data, ctype, etag, s.attached(ctx, u, nodes[0]), err
 }

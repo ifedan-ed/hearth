@@ -7,6 +7,7 @@ package appointments
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/emersion/go-ical"
@@ -49,6 +50,12 @@ func raw(c *ical.Component, name, v string) *ical.Prop {
 	p.Value = v
 	c.Props.Set(p)
 	return p
+}
+
+// commonName is a person's name as an iCalendar parameter can hold it: no
+// double quote and no line break (RFC 5545, 3.2), which people do type.
+func commonName(s string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(s, `"`, "'")), " ")
 }
 
 // calendar builds the VCALENDAR.
@@ -100,11 +107,11 @@ func (e eventParts) calendar(now time.Time) *ical.Calendar {
 	if e.OrganizerEmail != "" {
 		o := raw(ev, ical.PropOrganizer, "mailto:"+e.OrganizerEmail)
 		if e.OrganizerName != "" {
-			o.Params.Set(ical.ParamCommonName, e.OrganizerName)
+			o.Params.Set(ical.ParamCommonName, commonName(e.OrganizerName))
 		}
 		a := ical.NewProp(ical.PropAttendee)
 		a.Value = "mailto:" + e.AttendeeEmail
-		a.Params.Set(ical.ParamCommonName, e.AttendeeName)
+		a.Params.Set(ical.ParamCommonName, commonName(e.AttendeeName))
 		a.Params.Set(ical.ParamRole, "REQ-PARTICIPANT")
 		a.Params.Set(ical.ParamParticipationStatus, e.PartStat)
 		ev.Props.Add(a)

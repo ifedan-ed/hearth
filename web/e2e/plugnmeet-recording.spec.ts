@@ -79,6 +79,7 @@ test('the organiser allows recording and finds the recordings; everyone is told'
   const notice = page.getByText('This meeting may be recorded')
   await expect(allow).toHaveAttribute('aria-checked', 'false')
   await expect(notice).toHaveCount(0)
+  await expect(page.getByText('Changing this closes the meeting if it is running.')).toBeVisible()
   await allow.click()
   await expect(allow).toHaveAttribute('aria-checked', 'true')
   await expect(notice).toBeVisible()

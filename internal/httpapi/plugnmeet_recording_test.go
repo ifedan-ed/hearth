@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,9 +20,11 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 
+	"hearth/internal/audit"
 	"hearth/internal/config"
 	"hearth/internal/db/store"
 	"hearth/internal/files"
+	"hearth/internal/plugnmeet"
 )
 
 // TestPlugNmeetRecording runs a meeting's recording through Hearth with a
@@ -93,7 +96,7 @@ func TestPlugNmeetRecording(t *testing.T) {
 			var list []string
 			for id, there := range listed {
 				if there {
-					list = append(list, fmt.Sprintf(`{"record_id":%q,"room_id":%q,"file_size":0.1,"creation_time":%d}`, id, req.Rooms[0], time.Now().Unix()))
+					list = append(list, fmt.Sprintf(`{"record_id":%q,"room_id":%q,"file_size":0.1,"creation_time":"%d"}`, id, req.Rooms[0], time.Now().Unix()))
 				}
 			}
 			if len(list) == 0 {
@@ -139,6 +142,7 @@ func TestPlugNmeetRecording(t *testing.T) {
 	meet := "/api/v1/talk/meet/" + m.Token
 	q := store.New(e.app.Pool)
 	before, _ := q.TalkMeetingByToken(ctx, m.Token)
+	later(t, e)
 
 	// Off by default; only the organiser may allow it, and a change moves
 	// the meeting to a new provider room.
@@ -150,6 +154,16 @@ func TestPlugNmeetRecording(t *testing.T) {
 		t.Fatal("recording was not allowed")
 	}
 	after, _ := q.TalkMeetingByToken(ctx, m.Token)
+	// Whoever is still in the old room is put out now, not a minute later.
+	soon := func(change string) {
+		t.Helper()
+		var due bool
+		if err := e.app.Pool.QueryRow(ctx, `SELECT run_at <= now() FROM jobs WHERE kind = $1 AND state = 'pending'`, plugnmeet.CleanupKind).Scan(&due); err != nil || !due {
+			t.Fatal(change+" left the old room open until the job's minute", err)
+		}
+		later(t, e)
+	}
+	soon("allowing recording")
 	if !after.PlugnmeetRecording || *after.PlugnmeetRoomID == *before.PlugnmeetRoomID {
 		t.Fatal("allowing recording kept the old room")
 	}
@@ -163,6 +177,13 @@ func TestPlugNmeetRecording(t *testing.T) {
 	}
 	listed["rec-one"] = true
 	mu.Unlock()
+	// The organiser's settings name no zone: the event's is used, and with
+	// neither, UTC. rec-two carries its start in its id, as the provider's do.
+	if _, err := e.app.Pool.Exec(ctx, `UPDATE users SET timezone = 'America/New_York' WHERE id = $1`, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now().Add(-90 * time.Minute)
+	two := fmt.Sprintf("session-one-%d", began.UnixMilli())
 
 	// The provider's signed notification names the recording.
 	body := []byte(fmt.Sprintf(`{"id":"ev-1","event":"recording_proceeded","room":{"room_id":%q,"sid":"session-one"},"recording_info":{"record_id":"rec-one","file_size":0.1}}`, *after.PlugnmeetRoomID))
@@ -218,7 +239,7 @@ func TestPlugNmeetRecording(t *testing.T) {
 
 	// The provider lists one more whose notification never came.
 	mu.Lock()
-	listed["rec-two"] = true
+	listed[two] = true
 	mu.Unlock()
 	if err := e.app.RunMeetingRecordings(ctx); err != nil {
 		t.Fatal(err)
@@ -226,15 +247,62 @@ func TestPlugNmeetRecording(t *testing.T) {
 	if got := recordedFiles(t, e, u); len(got) != 2 {
 		t.Fatalf("the listed recording was not fetched: %v", got)
 	}
+	ny, _ := time.LoadLocation("America/New_York")
+	if name := "Case review " + began.In(ny).Format("2006-01-02 15.04") + ".mp4"; !slices.Contains(recordedFiles(t, e, u), name) {
+		t.Errorf("no recording named for its start in the organiser's zone: %s", name)
+	}
+
+	// With no room left the organiser is told at the first try, once, and
+	// the recording stays on the provider for a later one.
+	if err := e.app.Files.SetUserQuota(ctx, audit.Actor{}, owner.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	listed["rec-three"] = true
+	mu.Unlock()
+	for range 2 {
+		if err := e.app.RunMeetingRecordings(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.app.Pool.Exec(ctx, `UPDATE plugnmeet_recordings SET due_at = now() WHERE due_at IS NOT NULL`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.app.Pool.QueryRow(ctx, `SELECT count(*) FROM notifications WHERE user_id = $1 AND subject LIKE 'Not enough storage to save the recording of Case review.%'`, owner.ID).Scan(&notes); err != nil || notes != 1 {
+		t.Fatal("a full quota was said", notes, "times", err)
+	}
+	if err := e.app.Files.SetUserQuota(ctx, audit.Actor{}, owner.ID, -1); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.app.RunMeetingRecordings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := recordedFiles(t, e, u); len(got) != 3 {
+		t.Fatalf("not saved once there was room: %v", got)
+	}
+
+	later(t, e)
+	must(t, host.do("POST", meet+"/end", nil), 204)
+	soon("ending the meeting")
 	mu.Lock()
 	defer mu.Unlock()
-	if deleted["rec-one"] != 1 || deleted["rec-two"] != 1 || downloads != 2 {
+	if deleted["rec-one"] != 1 || deleted[two] != 1 || deleted["rec-three"] != 1 || downloads != 5 {
 		t.Fatalf("deleted %v after %d downloads", deleted, downloads)
 	}
 	for _, secret := range []string{"download-token-one", cfg.Secret} {
 		if strings.Contains(logs.String(), secret) {
 			t.Fatal("a provider secret reached the log")
 		}
+	}
+}
+
+// later puts the provider clean-up job at its next minute, as the runner
+// leaves it between runs.
+func later(t *testing.T, e *env) {
+	t.Helper()
+	if _, err := e.app.Pool.Exec(t.Context(), `INSERT INTO jobs (kind, key, run_at, max_attempts) VALUES ($1, 'recurring', now() + interval '1 minute', 1)
+		ON CONFLICT (kind, key) WHERE state IN ('pending', 'running') AND key IS NOT NULL DO UPDATE SET run_at = excluded.run_at`, plugnmeet.CleanupKind); err != nil {
+		t.Fatal(err)
 	}
 }
 

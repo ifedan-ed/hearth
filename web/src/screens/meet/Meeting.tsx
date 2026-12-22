@@ -635,12 +635,13 @@ function Organiser({ base, view, onChange }: { base: string; view: View; onChang
         <span>Let people in directly</span>
         <Switch label="Let people in directly" checked={view.door} onChange={(v) => void door(v)} />
       </div>
-      {(view.recorder || view.recording) && (
+      {(view.recorder || view.recording) && <>
         <div className="meet-door">
           <span>Allow recording</span>
           <Switch label="Allow recording" checked={!!view.recording} disabled={!view.recorder} onChange={(v) => void record(v)} />
         </div>
-      )}
+        <p className="meet-muted">Changing this closes the meeting if it is running. Everyone can join again.</p>
+      </>}
       <Field label="Link works until" type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} />
       <div className="meet-actions">
         <Button disabled={!until} onClick={() => void save(until)}>Save</Button>

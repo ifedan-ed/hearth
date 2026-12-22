@@ -161,6 +161,9 @@ func checkRoom(id, title string, preset Preset, limit int, recorder bool) error 
 	return nil
 }
 
+// mayBeRecorded begins the title of a room whose organiser allows recording.
+const mayBeRecorded = "May be recorded: "
+
 // Create is for a new session only. The caller supplies its participant cap
 // and whether a recorder is available and permitted for this session.
 func (c *Client) Create(ctx context.Context, id, title string, preset Preset, limit int, recorder bool) error {
@@ -203,6 +206,13 @@ func (c *Client) Create(ctx context.Context, id, title string, preset Preset, li
 		"ingress_features":               object{"is_allow": false},
 		"sip_dial_in_features":           object{"is_allow": false},
 		"insights_features":              object{"is_allow": false},
+	}
+	// The provider's client says that a recording runs only in a message
+	// that goes away, and never to someone joining later. The title stays
+	// on screen for everyone; the notice comes first, so a long title cut
+	// on a phone still shows it.
+	if recorder {
+		title = mayBeRecorded + title
 	}
 	_, err := c.post(ctx, "create", object{
 		"room_id": id, "max_participants": limit,

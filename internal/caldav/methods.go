@@ -93,7 +93,7 @@ func (h *Handler) export(req *request, r res) error {
 		x.Value = strings.NewReplacer(`\`, `\\`, ";", `\;`, ",", `\,`, "\n", `\n`).Replace(name)
 		cal.Props.Set(x)
 		zones := map[string]bool{}
-		for _, o := range objs {
+		for _, o := range pim.ShownAll(r.coll, objs) {
 			c, err := pim.ParseICS([]byte(o.Data))
 			if err != nil {
 				continue
@@ -213,6 +213,13 @@ func (h *Handler) put(req *request) error {
 	put.NoScheduleReply = strings.EqualFold(strings.TrimSpace(req.r.Header.Get("Schedule-Reply")), "F")
 	put.MailProgram = mailSignin(req)
 	req.uid = quickUID(data)
+	// A private event of someone else's was shown as busy only: writing
+	// that back would lose it for its owner.
+	if !r.coll.Owned && r.kind == kCalObject {
+		if cur, err := h.pim.Object(req.ctx, req.u, r.coll, r.obj); err == nil && pim.Hidden(r.coll, cur) {
+			return needPrivileges(r.href, "write-content")
+		}
+	}
 	o, created, err := h.pim.PutObject(req.ctx, req.u, r.coll, r.obj, data, put)
 	if err != nil {
 		return h.writeErr(req, r.coll, r.href, err)

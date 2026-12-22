@@ -380,6 +380,18 @@ func (q *Queries) TalkMeetingEventBinding(ctx context.Context, meetingID int64) 
 	return object_id, err
 }
 
+const talkMeetingEventData = `-- name: TalkMeetingEventData :one
+SELECT o.data FROM talk_meeting_events b JOIN pim_objects o ON o.id = b.object_id WHERE b.meeting_id = $1
+`
+
+// The stored calendar event a meeting belongs to.
+func (q *Queries) TalkMeetingEventData(ctx context.Context, meetingID int64) (string, error) {
+	row := q.db.QueryRow(ctx, talkMeetingEventData, meetingID)
+	var data string
+	err := row.Scan(&data)
+	return data, err
+}
+
 const talkMeetingEventForEnd = `-- name: TalkMeetingEventForEnd :one
 SELECT CASE WHEN o.collection_id = $1::bigint AND o.etag = $2::text
     THEN '' ELSE o.data END::text AS changed_data

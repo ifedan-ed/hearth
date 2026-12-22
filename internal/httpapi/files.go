@@ -1055,9 +1055,26 @@ func (s *Server) registerFiles() {
 	register(s, reg(huma.Operation{OperationID: "version-content", Method: http.MethodGet, Path: "/files/versions/{vid}/content", Summary: "Download a version",
 		Responses: map[string]*huma.Response{"200": {Description: "The version", Content: map[string]*huma.MediaType{"application/octet-stream": {}}}}}), Device,
 		func(ctx context.Context, in *versionPath) (*huma.StreamResponse, error) {
-			n, v, r, err := s.files.ReadVersion(ctx, fuser(principal(ctx)), in.Path, in.VID)
+			u := fuser(principal(ctx))
+			n, v, r, err := s.files.ReadVersion(ctx, u, in.Path, in.VID)
 			if err != nil {
 				return nil, err
+			}
+			// Marked and audited as the file itself is; the copy is kept
+			// under the version, never under the file as it is now.
+			old := n
+			old.ETag = "version-" + strconv.FormatInt(v.ID, 10)
+			c, ok, err := s.marked(ctx, old, markOfViewer(principal(ctx), n, time.Now()), "file", n.Mime, s.sealedIn(ctx, u, in.Path),
+				func() (io.ReadCloser, error) { return r, nil })
+			if err != nil || ok {
+				r.Close()
+			}
+			if err != nil {
+				return nil, err
+			}
+			s.reads.File(ctx, u.ID, n.ID, n.Name, readaudit.Downloaded)
+			if ok {
+				return serveMarked(c, "attachment", markedName(n.Name, n.Mime, c.Type)), nil
 			}
 			return &huma.StreamResponse{Body: func(hctx huma.Context) {
 				defer r.Close()

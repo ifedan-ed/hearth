@@ -10,9 +10,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"hearth/internal/bigbluebutton"
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/jobs"
 	"hearth/internal/pim"
 	"hearth/internal/plugnmeet"
 )
@@ -331,6 +333,25 @@ func (event MeetingEvent) shouldEnd(ctx context.Context, q *store.Queries, id in
 	return cancelled || current != event.Token, nil
 }
 
+// closeProviderRooms closes the plugNmeet and BigBlueButton rooms that a
+// change just retired now, rather than at the clean-up job's next minute:
+// people told the meeting is over, or is not recorded, must not be left in
+// a room that goes on, and may be recording. The job still closes them
+// within the minute if this fails.
+func (s *Service) closeProviderRooms(ctx context.Context) {
+	if s.d.Jobs == nil {
+		return
+	}
+	for kind, on := range map[string]bool{plugnmeet.CleanupKind: s.d.PlugNmeet != nil, bigbluebutton.CleanupKind: s.d.BigBlueButton != nil} {
+		if !on {
+			continue
+		}
+		if _, err := s.d.Jobs.RunNow(context.WithoutCancel(ctx), kind, jobs.RecurringKey); err != nil {
+			s.d.Log.WarnContext(ctx, "talk: provider room closes at the next minute", "kind", kind, "err", err)
+		}
+	}
+}
+
 // endMeeting ends one meeting: its row says so and lets go of the room,
 // and the room is deleted with everything in it (messages, guests, calls)
 // in the same transaction; then a call going on is closed in LiveKit, so
@@ -367,6 +388,9 @@ func (s *Service) endMeeting(ctx context.Context, id int64, dueOnly bool, event 
 		ended = true
 		return q.TalkDeleteMeetingRoom(ctx, *room)
 	})
+	if ended && err == nil {
+		s.closeProviderRooms(ctx)
+	}
 	if err != nil || call == 0 || s.d.LiveKit == nil {
 		return ended && err == nil, err
 	}
@@ -419,9 +443,13 @@ func (s *Service) SetMeetingUntil(ctx context.Context, owner int64, token string
 	if m.EndedAt != nil {
 		return ErrMeetingEnded
 	}
-	_, err = q.TalkMeetingUntil(ctx, store.TalkMeetingUntilParams{UntilAt: until, Grace: MeetingGrace.Seconds(), Token: token, OwnerID: owner, NextRoomID: plugnmeet.NewRoomID()})
+	changed, err := q.TalkMeetingUntil(ctx, store.TalkMeetingUntilParams{UntilAt: until, Grace: MeetingGrace.Seconds(), Token: token, OwnerID: owner, NextRoomID: plugnmeet.NewRoomID()})
 	if db.NotFound(err) {
 		return ErrMeetingEnded
+	}
+	moved := func(was, now *string) bool { return was != nil && now != nil && *was != *now }
+	if err == nil && (moved(m.PlugnmeetRoomID, changed.PlugnmeetRoomID) || moved(m.BigbluebuttonRoomID, changed.BigbluebuttonRoomID)) {
+		s.closeProviderRooms(ctx)
 	}
 	return err
 }

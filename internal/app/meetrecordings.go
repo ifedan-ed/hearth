@@ -19,6 +19,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/files"
 	"hearth/internal/notifications"
+	"hearth/internal/pim"
 	"hearth/internal/plugnmeet"
 )
 
@@ -41,6 +42,16 @@ func (k recordingKeeper) owner(ctx context.Context, id int64) (files.User, error
 // known size, so a full quota fails before the download rather than
 // after; Files counts one of unknown size (-1) as it is written.
 func (k recordingKeeper) Save(ctx context.Context, r plugnmeet.Kept, body io.Reader, size int64) (int64, string, error) {
+	id, name, err := k.save(ctx, r, body, size)
+	// Said once, at the first try, while there is still time to make room:
+	// Lost, half a day later, would be the first word of it otherwise.
+	if errors.Is(err, files.ErrQuota) && r.Attempt == 1 {
+		k.tell(ctx, r.Owner, "Not enough storage to save the recording of "+meetingTitle(r.Title)+". Free some space and Hearth saves it at a later try", "/files")
+	}
+	return id, name, err
+}
+
+func (k recordingKeeper) save(ctx context.Context, r plugnmeet.Kept, body io.Reader, size int64) (int64, string, error) {
 	u, err := k.owner(ctx, r.Owner)
 	if err != nil {
 		return 0, "", err
@@ -55,7 +66,7 @@ func (k recordingKeeper) Save(ctx context.Context, r plugnmeet.Kept, body io.Rea
 	if room >= 0 && room < size {
 		return 0, "", files.ErrQuota
 	}
-	name, err := k.a.Files.FreeName(ctx, u, recordingsFolder, recordingName(r))
+	name, err := k.a.Files.FreeName(ctx, u, recordingsFolder, recordingName(r, k.zone(ctx, r)))
 	if err != nil {
 		return 0, "", err
 	}
@@ -89,9 +100,29 @@ func (k recordingKeeper) tell(ctx context.Context, owner int64, subject, link st
 	}
 }
 
-// recordingName is "<title> 2026-12-22 14.05.mp4" in the server's zone,
-// the title cut and cleared of characters a file name cannot hold.
-func recordingName(r plugnmeet.Kept) string {
+// zone is the organiser's time zone: the one in their settings, else the
+// calendar event's, else UTC.
+func (k recordingKeeper) zone(ctx context.Context, r plugnmeet.Kept) *time.Location {
+	q := store.New(k.a.Pool)
+	if u, err := q.GetUser(ctx, r.Owner); err == nil {
+		if l := pim.LoadZone(u.Timezone); l != nil {
+			return l
+		}
+	}
+	if r.Meeting != nil {
+		if data, err := q.TalkMeetingEventData(ctx, *r.Meeting); err == nil {
+			if l := pim.EventZone(data); l != nil {
+				return l
+			}
+		}
+	}
+	return time.UTC
+}
+
+// recordingName is "<title> 2026-12-22 14.05.mp4", when the recording
+// started in the zone given, the title cut and cleared of characters a
+// file name cannot hold.
+func recordingName(r plugnmeet.Kept, zone *time.Location) string {
 	title := strings.Map(func(c rune) rune {
 		if strings.ContainsRune(`/\:*?"<>|`, c) || c < ' ' {
 			return ' '
@@ -102,7 +133,7 @@ func recordingName(r plugnmeet.Kept) string {
 	if rs := []rune(title); len(rs) > 80 {
 		title = strings.TrimSpace(string(rs[:80]))
 	}
-	return title + " " + r.RecordedAt.Local().Format("2006-01-02 15.04") + ".mp4"
+	return title + " " + r.RecordedAt.In(zone).Format("2006-01-02 15.04") + ".mp4"
 }
 
 // meetingTitle is a meeting's title, or "Meeting" for one without.

@@ -137,6 +137,10 @@ FROM pim_objects o WHERE o.id = @object_id::bigint FOR SHARE OF o;
 -- name: TalkMeetingEventBinding :one
 SELECT object_id FROM talk_meeting_events WHERE meeting_id = $1 FOR SHARE;
 
+-- The stored calendar event a meeting belongs to.
+-- name: TalkMeetingEventData :one
+SELECT o.data FROM talk_meeting_events b JOIN pim_objects o ON o.id = b.object_id WHERE b.meeting_id = $1;
+
 -- A booking moves under the owner's lock. Guard the prior slot and
 -- original binding, preserve the current invitation/title, and retire
 -- any previously opened room even if updating the calendar later fails.

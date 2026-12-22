@@ -2,6 +2,9 @@ package plugnmeet
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -11,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 
 	"hearth/internal/db/store"
 	"hearth/internal/testenv"
@@ -104,6 +109,62 @@ func TestPlugNmeetRecordingFound(t *testing.T) {
 	}
 }
 
+// TestRecordingList reads the provider's list as it sends it (its 64-bit
+// numbers are JSON strings), and when each recording started.
+func TestRecordingList(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"status":true,"msg":"success","status_code":"SUCCESS","result":{"total_recordings":"1","from":0,"limit":100,"order_by":"DESC",
+			"recordings_list":[{"record_id":"86dd8387-8716-4eec-aea6-096a12320aef-1797966854465","room_id":"room","room_sid":"s","file_path":"node/x.mp4",
+			"file_size":3.98,"creation_time":"1797966878","room_creation_time":"1797966836","metadata":{"title":"Review"}}]}}`)
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(srv.URL, "account", "test-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.http.Transport = srv.Client().Transport
+	list, err := c.recordings(t.Context(), []string{"room"})
+	if err != nil || len(list) != 1 || list[0].Room != "room" || list[0].Created != 1797966878 {
+		t.Fatal("the provider's list was not read", err, list)
+	}
+	ready := time.Unix(int64(list[0].Created), 0)
+	if at := startedAt(list[0].ID, ready); at.UnixMilli() != 1797966854465 {
+		t.Fatal("not the recording's start", at)
+	}
+	for _, id := range []string{"rec-1", "record", "rec-", "s-1597966854465", "s-1897966854465"} {
+		if !startedAt(id, ready).Equal(ready) {
+			t.Fatal("a start read from", id)
+		}
+	}
+}
+
+// TestRecordedTitle keeps the notice on screen in a room that allows
+// recording, and only there.
+func TestRecordedTitle(t *testing.T) {
+	var title string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			Metadata struct {
+				Title string `json:"room_title"`
+			} `json:"metadata"`
+		}
+		json.NewDecoder(r.Body).Decode(&b)
+		title = b.Metadata.Title
+		io.WriteString(w, `{"status":true}`)
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(srv.URL, "account", "test-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.http.Transport = srv.Client().Transport
+	for recorder, want := range map[bool]string{false: "Review", true: "May be recorded: Review"} {
+		if err := c.Create(t.Context(), "room", "Review", Meeting, 10, recorder); err != nil || title != want {
+			t.Fatalf("title %q, want %q (%v)", title, want, err)
+		}
+	}
+}
+
 // TestRecordingEvent reads the recording a signed notification names.
 func TestRecordingEvent(t *testing.T) {
 	c, err := New("https://meet.example.org", "key", "secret")
@@ -114,6 +175,30 @@ func TestRecordingEvent(t *testing.T) {
 	e, err := c.VerifyEvent(http.Header{"Authorization": {signature(t, body, "key", "secret", time.Minute)}}, body)
 	if err != nil || e.Kind != "recording_proceeded" || e.Recording.ID != "rec-1" || strings.Contains(e.Room.ID, "node") {
 		t.Fatal("recording notification not read", err, e)
+	}
+}
+
+// TestEventClock takes a notification from a provider whose clock is a
+// little ahead, and refuses one well ahead or long expired.
+func TestEventClock(t *testing.T) {
+	c, err := New("https://meet.example.org", "key", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"id":"ev","event":"session_ended","room":{"room_id":"room","sid":"s"}}`)
+	sum := sha256.Sum256(body)
+	for ahead, ok := range map[time.Duration]bool{0: true, 2 * time.Second: true, 5 * time.Minute: false, -5 * time.Minute: false} {
+		at := time.Now().Add(ahead)
+		raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+			"iss": "key", "iat": at.Unix(), "nbf": at.Unix(), "exp": at.Add(time.Minute).Unix(),
+			"sha256": base64.StdEncoding.EncodeToString(sum[:]),
+		}).SignedString([]byte("secret"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.VerifyEvent(http.Header{"Authorization": {raw}}, body); (err == nil) != ok {
+			t.Errorf("clock ahead by %s: %v", ahead, err)
+		}
 	}
 }
 

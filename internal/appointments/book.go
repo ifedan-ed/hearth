@@ -212,7 +212,7 @@ type BookInput struct {
 
 // clean checks a booker's input against the page.
 func (in *BookInput) clean(o offer) error {
-	in.Name = strings.TrimSpace(in.Name)
+	in.Name = strings.Join(strings.Fields(in.Name), " ")
 	in.Email = strings.TrimSpace(in.Email)
 	if in.Name == "" || len(in.Name) > 200 {
 		return fault.Invalid("name", "Give your name")

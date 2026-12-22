@@ -21,6 +21,8 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"hearth/internal/db/store"
@@ -37,10 +39,35 @@ const recordingAttempts = 8
 // Recorded is one finished recording as the provider lists it. Its
 // metadata (titles, participants) is never decoded.
 type Recorded struct {
-	ID      string  `json:"record_id"`
-	Room    string  `json:"room_id"`
-	Size    float32 `json:"file_size"` // in MB
-	Created int64   `json:"creation_time"`
+	ID      string   `json:"record_id"`
+	Room    string   `json:"room_id"`
+	Size    float32  `json:"file_size"` // in MB
+	Created unixTime `json:"creation_time"`
+}
+
+// unixTime is a time in seconds. The provider's protocol writes 64-bit
+// numbers as JSON strings; a plain number is read too.
+type unixTime int64
+
+func (t *unixTime) UnmarshalJSON(b []byte) error {
+	n, err := strconv.ParseInt(strings.Trim(string(b), `"`), 10, 64)
+	if err != nil {
+		return err
+	}
+	*t = unixTime(n)
+	return nil
+}
+
+// startedAt is when a recording started. The provider reports only when
+// the file was ready, which for an hour's meeting is an hour later, but
+// ends the recording's id with its start in milliseconds. An id without a
+// likely time gives ready.
+func startedAt(id string, ready time.Time) time.Time {
+	ms, err := strconv.ParseInt(id[strings.LastIndexByte(id, '-')+1:], 10, 64)
+	if at := time.UnixMilli(ms); err == nil && at.Before(ready.Add(time.Minute)) && at.After(ready.AddDate(0, 0, -7)) {
+		return at
+	}
+	return ready
 }
 
 // recordings lists the finished recordings of rooms (at most 100).
@@ -125,13 +152,14 @@ func (c *Client) deleteRecording(ctx context.Context, id, room string) error {
 	return nil
 }
 
-// found records a recording the provider reported for one of our rooms.
-func (s *Service) found(ctx context.Context, room, id string, at time.Time) error {
+// found records a recording the provider reported, ready at that time,
+// for one of our rooms.
+func (s *Service) found(ctx context.Context, room, id string, ready time.Time) error {
 	if !validID(id) || !validID(room) {
 		return errWebhook
 	}
 	_, err := s.q.PlugnmeetRecordingFound(ctx, store.PlugnmeetRecordingFoundParams{
-		ConnectionID: s.connection, RoomID: room, RecordID: id, RecordedAt: at.UTC(),
+		ConnectionID: s.connection, RoomID: room, RecordID: id, RecordedAt: startedAt(id, ready).UTC(),
 	})
 	return err
 }
@@ -150,6 +178,8 @@ type Kept struct {
 	Meeting    *int64
 	Title      string
 	RecordedAt time.Time
+	// Attempt counts the tries to save it, from 1.
+	Attempt int
 }
 
 // Keeper writes a recording into the owner's Files and tells them
@@ -197,7 +227,7 @@ func (s *Service) lookForRecordings(ctx context.Context) error {
 	for _, r := range list {
 		at := time.Now()
 		if r.Created > 0 {
-			at = time.Unix(r.Created, 0)
+			at = time.Unix(int64(r.Created), 0)
 		}
 		// A room outside the list asked about is not taken from a reply.
 		if slices.Contains(rooms, r.Room) {
@@ -218,7 +248,7 @@ func (s *Service) advance(ctx context.Context, keep Keeper, r store.PlugnmeetRec
 		if err != nil {
 			return err
 		}
-		k := Kept{Owner: r.OwnerID, Meeting: r.MeetingID, Title: r.Title, RecordedAt: r.RecordedAt}
+		k := Kept{Owner: r.OwnerID, Meeting: r.MeetingID, Title: r.Title, RecordedAt: r.RecordedAt, Attempt: int(r.Attempts)}
 		file, name, err := keep.Save(ctx, k, body, size)
 		body.Close()
 		if err != nil {

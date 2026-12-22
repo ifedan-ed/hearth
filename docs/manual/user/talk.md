@@ -590,25 +590,34 @@ first device. Leave the meeting there before switching devices.
 
 When the server can record, the organiser's part of the meeting page
 has Allow recording. It is off for every new meeting. Turn it on
-before the meeting starts: it moves the meeting to a new room, so
-anyone already in the old one has to select Join again. For bookings,
+before the meeting starts: changing it closes the room that is open,
+with any recording running there, and everyone has to select Join
+again. For bookings,
 turn on Allow recording in the booking type (see Appointments).
 
 Everyone opening the invitation then reads "This meeting may be
-recorded", and the plugNmeet tab shows its own recording mark while a
-recording runs. In the meeting, the organiser starts and stops the
-recording from plugNmeet's recording button.
+recorded", and in the plugNmeet tab the title begins "May be recorded:"
+for as long as the meeting is open. When a recording starts, plugNmeet
+tells everyone in the meeting in a short message. Someone who joins
+later sees only the title, so say that you are recording. In the
+meeting, the organiser selects REC, ticks Cloud Record: Full Screen and
+selects Start Recording. REC again stops it. A recording goes on when
+the organiser leaves, and stops when the meeting ends or everyone has
+left.
 
 A few minutes after a recording stops, it is saved in the organiser's
-Files under Recordings, named after the meeting and its start time
+Files under Recordings, named after the meeting and when the recording
+started, in the time zone of your settings (without one, the calendar
+event's)
 (for example `Case review 2027-01-05 10.00.mp4`), and a notification
 links to it. The meeting page and the calendar event list the
 recordings too. Share them as you would any file. The meeting server
 keeps no copy once Hearth has saved it.
 
-If your storage is full, or the server cannot hand the recording over,
-Hearth tries again for about half a day and then tells you it could not be
-saved.
+If your storage is full, a notification says so at once. Free some
+space: Hearth tries again for about half a day, as it does when the
+server cannot hand the recording over, and then tells you it could not
+be saved.
 
 ### The lobby
 

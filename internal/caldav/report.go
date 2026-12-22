@@ -105,6 +105,7 @@ func (h *Handler) multiget(req *request, r res, body *node) error {
 	if err != nil {
 		return err
 	}
+	pim.ShownAll(r.coll, objs)
 	found := map[string]*pim.Object{}
 	for i := range objs {
 		found[objs[i].URI] = &objs[i]
@@ -167,6 +168,8 @@ func (h *Handler) calendarQuery(req *request, r res, body *node) error {
 			}
 		}
 	}
+	// Before the filter: a search must not find what is not shown.
+	pim.ShownAll(r.coll, cands)
 	ms := newMultistatus()
 	base := r.href
 	if r.kind == kCalObject {
@@ -328,6 +331,7 @@ func (h *Handler) syncCollection(req *request, r res, body *node) error {
 		if err != nil {
 			return err
 		}
+		pim.ShownAll(r.coll, objs)
 		for i := range objs {
 			byURI[objs[i].URI] = &objs[i]
 		}

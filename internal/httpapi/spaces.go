@@ -20,6 +20,7 @@ import (
 	"hearth/internal/fault"
 	"hearth/internal/files"
 	"hearth/internal/office"
+	"hearth/internal/readaudit"
 	"hearth/internal/spaces"
 	"hearth/internal/tables/cols"
 	"hearth/internal/users"
@@ -713,6 +714,10 @@ func (s *Server) registerSpaces() {
 				n.Name, n.Mime, n.Size = n.Name+".pdf", "application/pdf", -1
 				variant = "library-pdf"
 			}
+			action := readaudit.Opened
+			if in.Download {
+				action = readaudit.Downloaded
+			}
 			// Under a policy that marks views, a file the person only
 			// reads is handed out marked (watermark.go).
 			if m := markOfViewer(principal(ctx), n, time.Now()); m != nil {
@@ -730,9 +735,11 @@ func (s *Server) registerSpaces() {
 					return nil, err
 				}
 				if ok {
+					s.reads.File(ctx, principal(ctx).User.ID, n.ID, n.Name, action)
 					return serveMarked(c, dispositionOf(in.Download), markedName(n.Name, n.Mime, c.Type)), nil
 				}
 			}
+			s.reads.File(ctx, principal(ctx).User.ID, n.ID, n.Name, action)
 			return &huma.StreamResponse{Body: func(hctx huma.Context) {
 				defer r.Close()
 				kind := "inline"

@@ -555,11 +555,15 @@ new room that allows recording. A moderator starts the recording in
 the meeting. Within a few minutes of its end, Hearth's jobs download it
 with a short-lived download token, save it to the organiser's Files
 under Recordings (it counts against their quota; files over 8 GB are
-refused), notify them, list it on the meeting and the event, and
-delete it on the meeting server. A download that fails is retried with
-a growing wait for about half a day, then the organiser is told and the
-file is left for the server's own clean-up. Keep one: for example a
-`tmpfiles.d` rule that removes recordings older than seven days.
+refused; a full quota is said at the first try), notify them, list it
+on the meeting and the event, and delete it on the meeting server. A
+download that fails is retried with a growing wait for about half a
+day, then the organiser is told and the file is left for the server's
+own clean-up. Keep one: for example a `tmpfiles.d` rule that removes
+recordings older than seven days. The two servers' clocks may differ by
+up to 30 seconds; beyond that Hearth refuses the server's notifications.
+Use Valkey 9 or Redis 7.4 or later for the meeting server's cache: with
+an older one, polls with a time limit fail.
 
 To check the recorder without people, start a disposable room, have a
 headless browser join it as moderator, start and stop a recording, and

@@ -136,6 +136,7 @@ func (h *Handler) target(req *request, r res) (target, error) {
 			}
 			return t, err
 		}
+		o = pim.Shown(r.coll, o)
 		t.o = &o
 	case kInboxItem:
 		it, err := h.pim.InboxItemAt(req.ctx, req.u, r.obj)
@@ -205,6 +206,7 @@ func (h *Handler) children(req *request, r res, withData bool) ([]target, error)
 		if r.kind == kBook {
 			k = kBookObject
 		}
+		pim.ShownAll(r.coll, objs)
 		out := make([]target, len(objs))
 		for i := range objs {
 			o := objs[i]

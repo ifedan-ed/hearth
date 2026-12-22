@@ -23,6 +23,7 @@ import (
 	"hearth/internal/deck"
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/readaudit"
 	"hearth/internal/searchpage"
 )
 
@@ -595,6 +596,27 @@ func (s *Server) registerDeck() {
 			if err != nil {
 				return nil, err
 			}
+			action := readaudit.Opened
+			if in.Download {
+				action = readaudit.Downloaded
+			}
+			// Under a policy that marks views (watermark.go).
+			m, err := s.markOfReader(ctx, a.Node)
+			if err != nil {
+				rc.Close()
+				return nil, err
+			}
+			c, ok, err := s.marked(ctx, a.Node, m, "file", a.Mime, a.Sealed, func() (io.ReadCloser, error) { return rc, nil })
+			if err != nil || ok {
+				rc.Close()
+			}
+			if err != nil {
+				return nil, err
+			}
+			s.reads.File(ctx, principal(ctx).User.ID, a.ID, a.Name, action)
+			if ok {
+				return serveMarked(c, dispositionOf(in.Download), markedName(a.Name, a.Mime, c.Type)), nil
+			}
 			return &huma.StreamResponse{Body: func(hctx huma.Context) {
 				defer rc.Close()
 				kind := "inline"
@@ -615,14 +637,25 @@ func (s *Server) registerDeck() {
 	thumb.Responses = map[string]*huma.Response{"200": {Description: "The picture", Content: map[string]*huma.MediaType{"image/jpeg": {}, "image/png": {}}}}
 	register(s, thumb, DeckRead,
 		func(ctx context.Context, in *deckThumbIn) (*huma.StreamResponse, error) {
-			data, ctype, etag, err := s.deck.Thumbnail(ctx, deckGrant(ctx), in.Attachment, in.W)
+			data, ctype, etag, of, err := s.deck.Thumbnail(ctx, deckGrant(ctx), in.Attachment, in.W)
 			if errors.Is(err, files.ErrNoPreview) {
 				return nil, fault.New(404, "no_preview", "No preview")
 			}
 			if err != nil {
 				return nil, err
 			}
-			return previewResponse(data, ctype, `"`+etag+"-"+strconv.Itoa(files.PreviewSize(in.W))+`"`, in.IfNoneMatch, "private, no-cache"), nil
+			tag := `"` + etag + "-" + strconv.Itoa(files.PreviewSize(in.W)) + `"`
+			m, err := s.markOfReader(ctx, of.Node)
+			if err != nil {
+				return nil, err
+			}
+			if m != nil {
+				if data, err = s.markedPreview(ctx, of.Node, m, data, ctype, etag, in.W, of.Sealed); err != nil {
+					return nil, err
+				}
+				tag = ""
+			}
+			return previewResponse(data, ctype, tag, in.IfNoneMatch, "private, no-cache"), nil
 		})
 	register(s, reg("deck-attachment-save", http.MethodPost, "/deck/attachments/{attachment}/save", "Copy an attached file into a folder of your Files"), DeckRead,
 		func(ctx context.Context, in *deckSaveIn) (*deckSaveOut, error) {

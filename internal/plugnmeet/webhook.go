@@ -44,6 +44,12 @@ func validID(s string) bool {
 	}) < 0
 }
 
+// clockSkew is how far the provider's clock may be from this server's. A
+// notification reaches us within a millisecond or two, so with none allowed
+// a clock that little ahead gets some refused, and the provider does not
+// send them again.
+const clockSkew = 30 * time.Second
+
 // VerifyEvent checks the JWT and its digest against the exact POST body.
 // The provider sends the same raw token in both headers; proxies may
 // forward only one. Never log the token or the unfiltered payload.
@@ -67,7 +73,7 @@ func (c *Client) VerifyEvent(headers http.Header, body []byte) (Event, error) {
 	}
 	t, err := jwt.ParseWithClaims(token, &claims, func(*jwt.Token) (any, error) {
 		return []byte(c.secret), nil
-	}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(c.key), jwt.WithExpirationRequired(), jwt.WithIssuedAt())
+	}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(c.key), jwt.WithExpirationRequired(), jwt.WithIssuedAt(), jwt.WithLeeway(clockSkew))
 	if err != nil || !t.Valid {
 		return Event{}, errWebhook
 	}

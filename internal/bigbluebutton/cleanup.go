@@ -20,6 +20,9 @@ func (s *Service) end(ctx context.Context, r store.BigBlueButtonClaimCleanupRow)
 	return s.client.End(ctx, r.RoomID)
 }
 
+// CleanupKind is the minute job that runs Cleanup (internal/app).
+const CleanupKind = "bigbluebutton.cleanup"
+
 // Cleanup is the minute job. Each claim takes up to eight rooms on this
 // server. A slow response does not block the rest, and a failed or
 // interrupted end is retried once the claim's lease expires.

@@ -12,6 +12,7 @@ package pim
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/emersion/go-ical"
 )
@@ -118,6 +119,24 @@ func MeetingOf(data string) (token string, cancelled bool) {
 		return text(c, PropTalkMeeting), strings.EqualFold(text(c, ical.PropStatus), "CANCELLED")
 	}
 	return "", false
+}
+
+// EventZone is the time zone a stored event starts in (its series' or one
+// event's, not an override's); nil when it names none.
+func EventZone(data string) *time.Location {
+	cal, err := ParseICS([]byte(data))
+	if err != nil {
+		return nil
+	}
+	for _, c := range cal.Children {
+		if c.Name != ical.CompEvent || c.Props.Get(ical.PropRecurrenceID) != nil {
+			continue
+		}
+		if p := c.Props.Get(ical.PropDateTimeStart); p != nil {
+			return LoadZone(p.Params.Get(ical.PropTimezoneID))
+		}
+	}
+	return nil
 }
 
 // WithMeetingLink is the event naming its new meeting: the token, and the

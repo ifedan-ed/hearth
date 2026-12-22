@@ -1012,7 +1012,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	}
 	if cfg.BigBlueButton != nil {
 		a.BigBlueButton = bigbluebutton.Connect(cfg.BigBlueButton, a.Pool)
-		a.Jobs.Register(jobs.Kind{Name: "bigbluebutton.cleanup", Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+		a.Jobs.Register(jobs.Kind{Name: bigbluebutton.CleanupKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
 			return a.BigBlueButton.Cleanup(ctx)
 		}})
 	}
@@ -1030,7 +1030,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		}
 		a.PlugNmeet = plugnmeet.Connect(c, a.Pool)
 		a.PlugNmeet.SetRecorder(p.Recording)
-		a.Jobs.Register(jobs.Kind{Name: "plugnmeet.cleanup", Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+		a.Jobs.Register(jobs.Kind{Name: plugnmeet.CleanupKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
 			return a.PlugNmeet.Cleanup(ctx)
 		}})
 		// Recordings are fetched even after the recorder is switched off,

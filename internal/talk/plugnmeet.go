@@ -147,6 +147,9 @@ func (s *Service) SetMeetingRecording(ctx context.Context, owner int64, token st
 	_, err = q.TalkMeetingRecording(ctx, store.TalkMeetingRecordingParams{
 		Recording: on, NextRoomID: plugnmeet.NewRoomID(), Token: token, OwnerID: owner,
 	})
+	if err == nil && m.PlugnmeetRecording != on {
+		s.closeProviderRooms(ctx)
+	}
 	return orEnded(err)
 }
 

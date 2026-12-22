@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -51,6 +52,23 @@ func markOfViewer(p *Principal, n files.Node, now time.Time) *watermark.Mark {
 		return nil
 	}
 	return &watermark.Mark{Who: watermark.PersonWho(p.User), At: now}
+}
+
+// markOfReader is markOfViewer for a file reached another way than through
+// the person's own Files (a card's attachment, read as whoever attached
+// it): n's rights are not theirs, so what they may do with the file
+// themselves is asked, only under a policy that marks views.
+func (s *Server) markOfReader(ctx context.Context, n files.Node) (*watermark.Mark, error) {
+	p := principal(ctx)
+	if !viewsMarked(p) {
+		return nil, nil
+	}
+	perm, err := s.files.RightsOf(ctx, fuser(p), n.ID)
+	if err != nil && !errors.Is(err, files.ErrNotFound) {
+		return nil, err
+	}
+	n.Perm = perm
+	return markOfViewer(p, n, time.Now()), nil
 }
 
 // zipMarker marks a zip's entries for m (nil: none). For a member
