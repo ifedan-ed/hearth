@@ -395,7 +395,7 @@ func TestBookingTalkMoveAfterEnd(t *testing.T) {
 				}
 				return w.Body.String()
 			}
-			if !strings.Contains(public(), "Change time") {
+			if !strings.Contains(public(), ">Reschedule</a>") {
 				t.Fatal("a current Talk meeting should allow a move")
 			}
 			before := e.eventData(ada, b)
@@ -414,7 +414,7 @@ func TestBookingTalkMoveAfterEnd(t *testing.T) {
 				t.Error("closed invitation offered a move", err)
 			}
 			html := public()
-			if strings.Contains(html, "Change time") || !strings.Contains(html, ">Cancel</a>") {
+			if strings.Contains(html, ">Reschedule</a>") || !strings.Contains(html, ">Cancel</a>") {
 				t.Error("the page should offer cancellation without changing time")
 			}
 			if strings.Contains(html, ">Join meeting<") || strings.Contains(html, m.MeetingLink(*row.Meeting)) ||

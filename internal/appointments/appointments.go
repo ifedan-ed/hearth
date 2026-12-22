@@ -180,6 +180,7 @@ var (
 	ErrBusy               = fault.New(429, "too_many", "Too many at once; try again in a few minutes")
 	ErrSlugTaken          = fault.Conflict("slug_taken", "This address is taken")
 	ErrBadEmail           = fault.Invalid("email", "Give a real email address")
+	errNoWay              = fault.Invalid("how", "Choose how to meet")
 )
 
 // newToken is a secret for a link: 24 random bytes, and the SHA-256 the

@@ -120,7 +120,7 @@ func (r *reservation) checkGuest(t *testing.T, data string) {
 	t.Helper()
 	data = strings.ToLower(strings.ReplaceAll(data, "\r\n ", ""))
 	for _, secret := range []string{"privatevisitor", "visitor@outside.test", "confidentialanswer", "private question",
-		"44123456789", "ownernotes", "privatelocation", "hiddencomment", "hiddenproperty", "privatealias", "/p/book/manage/", strings.ToLower(r.token)} {
+		"44123456789", "44 123 456 789", "ownernotes", "privatelocation", "hiddencomment", "hiddenproperty", "privatealias", "/p/book/manage/", strings.ToLower(r.token)} {
 		if strings.Contains(data, secret) {
 			t.Fatal("private booking field escaped the owner's calendar")
 		}
@@ -146,7 +146,7 @@ func TestBookingGuestPrivacy(t *testing.T) {
 	r := reserve(t, true)
 	bob := r.user("bob")
 	change := r.invite(t, bob.Email, extraGuest)
-	if !strings.Contains(change.New.Data, "ConfidentialAnswer") || !strings.Contains(change.New.Data, "44123456789") {
+	if !strings.Contains(change.New.Data, "ConfidentialAnswer") || !strings.Contains(change.New.Data, "+44 123 456 789") {
 		t.Fatal("owner lost private answers")
 	}
 	var alarms int

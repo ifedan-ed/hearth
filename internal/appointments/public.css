@@ -1,16 +1,17 @@
-/* Appointments' public pages (internal/appointments/public.go): booking,
-   a booking's own page, polls. Inlined into each page (one request, no
+/* Appointments' public pages (internal/appointments/public.go): booking
+   (one card: what it is about on the left, the step on the right), a
+   booking's own page, polls. Inlined into each page (one request, no
    render-blocking stylesheet), so it stays small. Hearth's colours,
    light and dark; solid surfaces with an edge; 44 px targets; 16 px
    fields (iOS zooms into smaller ones). */
 :root {
   --bg: #f7f5f2; --surface: #fff; --surface-2: #f1ede7; --border: #e4dfd7; --text: #1f1b16; --muted: #6d655b;
-  --accent: #c2410c; --accent-hover: #a8380a; --accent-text: #fff; --danger: #b91c1c; --ok: #15803d; --radius: 10px;
+  --accent: #c2410c; --accent-hover: #a8380a; --accent-text: #fff; --accent-soft: #fdeee5; --danger: #b91c1c; --ok: #15803d; --radius: 10px;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #171411; --surface: #211d19; --surface-2: #2a2520; --border: #3a332c; --text: #f1ece5; --muted: #a89e92;
-    --accent: #ea7a3f; --accent-hover: #f08b55; --accent-text: #1b120c; --danger: #ff9999; --ok: #4ade80; }
+    --accent: #ea7a3f; --accent-hover: #f08b55; --accent-text: #1b120c; --accent-soft: #3a2418; --danger: #ff9999; --ok: #4ade80; }
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -23,7 +24,8 @@ h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 8px; overflow-wrap: anywh
 h2 { font-size: 1rem; margin: 0 0 8px; }
 .owner { margin: 0 0 4px; color: var(--muted); font-weight: 600; }
 .facts { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 12px; padding: 0; list-style: none; color: var(--muted); }
-.facts li { overflow-wrap: anywhere; }
+.facts li { display: flex; gap: 8px; overflow-wrap: anywhere; min-width: 0; }
+.i { flex: none; width: 20px; height: 20px; margin-top: 2px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .desc { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 16px; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 0 0 16px; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px; }
@@ -39,21 +41,15 @@ h2 { font-size: 1rem; margin: 0 0 8px; }
 .slot:hover, .chip:hover, button:hover, .button:hover { border-color: var(--accent); }
 .primary:hover { background: var(--accent-hover); }
 .danger { color: var(--danger); border-color: currentColor; }
-.day { margin: 0 0 20px; }
-.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
-.slot { font-variant-numeric: tabular-nums; color: var(--accent); border-color: var(--accent); font-weight: 600; }
-.weeks { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; }
-.weeks span { flex: 1; text-align: center; font-weight: 600; }
-.weeks .button { min-width: 44px; }
 form.stack { display: grid; gap: 14px; }
 label { display: grid; gap: 4px; font-weight: 600; }
 label .muted { font-weight: 400; }
-input[type=text], input[type=email], input[type=tel], textarea {
-  font: inherit; font-size: 16px; width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+input[type=text], input[type=email], input[type=tel], select, textarea {
+  font: inherit; font-size: 16px; font-weight: 400; width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--surface); color: var(--text); min-height: 44px;
 }
 textarea { min-height: 88px; resize: vertical; }
-input:focus-visible, textarea:focus-visible, a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, a:focus-visible, button:focus-visible, [data-day]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .when { font-size: 1rem; font-weight: 600; margin: 0 0 16px; }
 .msg { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: var(--radius); padding: 12px 14px; margin: 0 0 16px; }
 .msg.ok { border-left-color: var(--ok); }
@@ -67,8 +63,6 @@ dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 
 }
 dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.zones { columns: 2 200px; padding: 0; list-style: none; }
-.zones a { display: block; padding: 10px 0; min-height: 44px; }
 .opts { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .opt { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; display: grid; gap: 8px; }
 .opt.chosen { border-color: var(--ok); box-shadow: inset 4px 0 0 var(--ok); }
@@ -85,3 +79,107 @@ dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .seg input:checked:focus-visible + span { outline-color: var(--accent-text); }
 .names { margin: 0; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
 .foot { margin-top: 32px; color: var(--muted); font-size: .85rem; }
+/* The booking card. */
+.flow { max-width: 820px; }
+.flow.wide { max-width: 1060px; }
+.panes { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 8px 24px rgb(0 0 0 / 6%); overflow: clip; }
+.about { background: var(--surface-2); border-right: 1px solid var(--border); padding: 28px 24px; min-width: 0; }
+.about h1 { margin-bottom: 16px; }
+.about .facts { display: grid; gap: 8px; }
+.about .desc { margin: 16px 0 0; }
+.about .chips { margin: 16px 0 0; }
+.about .when { display: flex; gap: 8px; margin: 0; }
+.now { margin: 12px 0; padding-left: 12px; border-left: 3px solid var(--accent); }
+.step { padding: 28px 24px; min-width: 0; }
+.step h2:focus, .head h1:focus { outline: none; }
+.flow[aria-busy] .step { opacity: .6; transition: opacity .1s .15s; }
+.turn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text); }
+.turn .i { width: 24px; height: 24px; margin: 0; }
+a.turn:hover, button.turn:hover { background: var(--surface-2); }
+.turn.off { color: var(--border); }
+.month { display: flex; align-items: center; margin: 0 0 8px; }
+.month h2 { flex: 1; margin: 0; font-size: 1.25rem; }
+.pick { display: grid; gap: 28px; }
+.days { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.days th { padding: 0 0 6px; color: var(--muted); font-size: .875rem; font-weight: 600; }
+.days td { padding: 2px; }
+.days [data-day] { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; padding: 0; border: 2px solid transparent; border-radius: 12px; background-clip: padding-box; color: var(--muted); }
+.days .free { background-color: var(--accent-soft); color: var(--accent); font-weight: 700; text-decoration: none; }
+.days .free:hover { border-color: var(--accent); }
+.days .free[aria-current] { background-color: var(--accent); color: var(--accent-text); }
+/* Today: a short line under its number. */
+.days .today::after { content: ""; position: absolute; bottom: 7px; width: 16px; height: 2px; border-radius: 1px; background: currentColor; }
+.none { margin: 12px 0 0; }
+.zone { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin: 12px 0 0; color: var(--muted); }
+.zone > span { overflow-wrap: anywhere; }
+.zone a { display: inline-flex; align-items: center; min-height: 44px; }
+.times h2 { display: flex; align-items: center; min-height: 44px; margin: 0 0 8px; }
+.slots { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.slots li { display: flex; gap: 8px; }
+.slot { flex: 1; font-variant-numeric: tabular-nums; color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.slots .on .slot { background: var(--surface-2); color: var(--text); border-color: var(--border); }
+.slots .next { flex: 1; }
+.head { display: flex; align-items: center; gap: 4px; margin: 0 0 8px -10px; }
+.head h1, .head h2 { margin: 0; font-size: 1.25rem; }
+.first { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+.bad { color: var(--danger); margin-top: -8px; }
+[aria-invalid] { border-color: var(--danger) !important; }
+.ways { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.ways legend { padding: 0 0 4px; font-weight: 600; }
+.way { border: 1px solid var(--border); border-radius: var(--radius); }
+.way label { font-weight: 400; }
+.way > label { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 10px 14px; cursor: pointer; }
+.way > label span { min-width: 0; overflow-wrap: anywhere; }
+.way small { display: block; color: var(--muted); font-size: .875rem; }
+.way input[type=radio] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+/* One under the other: side by side cut the country before its code. */
+.phone { display: grid; gap: 12px; }
+.phone > div { display: grid; gap: 4px; min-width: 0; align-content: start; }
+.phone .bad { margin: 0; }
+.way .phone { padding: 4px 14px 14px; }
+.way .phone label { font-weight: 600; }
+/* The number is asked for once its way is picked. A browser that cannot
+   say so in CSS shows it always. */
+@supports selector(:has(*)) {
+  .way:has(> label input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .way:not(:has(> label input:checked)) .phone { display: none; }
+}
+.done { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
+.done h2 { margin: 0; font-size: 1.5rem; }
+.done .i { width: 32px; height: 32px; margin: 0; padding: 6px; border-radius: 50%; background: var(--ok); color: var(--surface); stroke-width: 2.5; }
+.step dl { margin: 16px 0 24px; }
+.step .actions + h2 { margin-top: 20px; }
+.zones { border-top: 1px solid var(--border); }
+.zones summary { display: flex; align-items: center; min-height: 48px; font-weight: 600; cursor: pointer; }
+.zones ul { margin: 0 0 12px; padding: 0; list-style: none; columns: 2 240px; column-gap: 24px; }
+.zones a { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; text-decoration: none; break-inside: avoid; }
+.zones [aria-current] { font-weight: 700; }
+@media (min-width: 960px) {
+  .wide .pick { grid-template-columns: minmax(0, 1fr) 216px; }
+  .wide .panes { grid-template-columns: 280px minmax(0, 1fr); }
+  .slots { grid-template-columns: minmax(0, 1fr); max-height: 400px; overflow-y: auto; padding: 2px 4px 2px 2px; }
+}
+/* A phone, or a narrow window: one column, the calendar then the times. */
+@media (max-width: 720px) {
+  .panes { grid-template-columns: minmax(0, 1fr); border: 0; border-radius: 0; box-shadow: none; background: none; overflow: visible; }
+  .about { background: none; border-right: 0; border-bottom: 1px solid var(--border); padding: 0 0 16px; }
+  .about h1 { margin-bottom: 8px; }
+  .step { padding: 16px 0 0; }
+  .flow:not([data-step=time]) .desc { display: none; }
+  /* Said just above, in the part that stays. */
+  .again { display: none; }
+  .head { margin-left: 0; }
+  .month h2, .head h2 { font-size: 1rem; }
+  .done h2 { font-size: 1.25rem; }
+  .days td { padding: 1px 0; }
+  .slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* The time and Next share the time's own place, so nothing moves under
+     the thumb. */
+  .slots .on > * { min-width: 0; padding-inline: 4px; }
+  #day, #chosen { scroll-margin-top: 12px; }
+}
+@media (max-width: 360px) {
+  .days { width: calc(100% + 24px); margin: 0 -12px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

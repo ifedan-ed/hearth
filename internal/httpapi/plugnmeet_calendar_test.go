@@ -21,7 +21,7 @@ import (
 
 // Calendar and booking operations exercise their real hooks. No provider
 // call or host credential belongs on either reservation's save path.
-func meetingCalendarEnv(t *testing.T) *env {
+func meetingCalendarEnv(t *testing.T, mods ...func(*config.PlugNmeet)) *env {
 	t.Helper()
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		t.Error("provider contacted without an authorised join")
@@ -30,6 +30,9 @@ func meetingCalendarEnv(t *testing.T) *env {
 	t.Cleanup(provider.Close)
 	cfg := config.PlugNmeet{URL: provider.URL, Key: "meeting-account", Secret: strings.Repeat("x", 32), RootCAs: x509.NewCertPool()}
 	cfg.RootCAs.AddCert(provider.Certificate())
+	for _, mod := range mods {
+		mod(&cfg)
+	}
 	return newEnv(t, func(c *config.Config) {
 		c.Talk = config.Talk{Enabled: true, SealedCopyDefault: true, Calls: config.Calls{URL: "wss://calls.example.test", APIURL: provider.URL, Key: lkKey, Secret: lkSecret}}
 		c.PlugNmeet = cfg

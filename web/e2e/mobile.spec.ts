@@ -18,6 +18,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { expect, request, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { audiobooks } from './audiobooks'
+import { pickDay, pickTime } from './booking'
 import { api, fillSignIn, makeUser, nav, password, placeShare, section, sendChat, signedIn, signIn, unique, uploadFile } from './helpers'
 import { boxes, connect, deliver, message } from './mail'
 import { audit, auditDir, barFaults, simulateInsets, type Finding } from './phone-audit'
@@ -776,7 +777,8 @@ test('appointments: pages, editor, bookings, polls, the public pages', async ({ 
   const cal = (await a.call('GET', '/pim/collections?kind=calendar')).collections[0].id
   const nine = [{ from: '09:00', to: '17:00' }]
   const pg = await a.call('POST', '/appointments/pages', { title: 'Consultation about the extension at the back of the house', active: true, calendarId: cal, rules: {
-    description: 'Bring the drawings if you have them.', durations: [30, 60], location: 'The Old Mill, 12 River Road, Cambridge CB1 2AB', link: 'https://meet.example.net/a-very-long-meeting-room-name',
+    description: 'Bring the drawings if you have them.', durations: [30, 60], location: '', link: '',
+    meet: [{ kind: 'link', location: 'The Old Mill, 12 River Road, Cambridge CB1 2AB', link: 'https://meet.example.net/a-very-long-meeting-room-name' }, { kind: 'call' }, { kind: 'callMe', phone: '+44 20 7946 0000' }],
     questions: [{ label: 'What would you like to discuss?', required: true }], busyCalendars: [cal], zone: 'Europe/London',
     weekly: [[], nine, nine, nine, nine, nine, []], overrides: [], bufferBefore: 0, bufferAfter: 0, minNotice: 0, maxPerDay: 0, horizon: 30, step: 30, reminder: 60 } })
   const at = (o: number, h: number) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + o, h)).toISOString()
@@ -798,11 +800,16 @@ test('appointments: pages, editor, bookings, polls, the public pages', async ({ 
   const pw = new Walk(pub, info)
   await pw.part('appointments public', async () => {
     await pub.goto(pg.url)
-    await expect(pub.locator('a.slot').first()).toBeVisible()
-    await pw.step('appointments-public-week')
-    await pub.locator('a.slot').first().click()
-    await expect(pub.getByLabel('Name')).toBeVisible()
+    await expect(pub.locator('.days')).toBeVisible()
+    await pw.step('appointments-public-month')
+    await pickDay(pub)
+    await pw.step('appointments-public-day')
+    await pickTime(pub)
+    await expect(pub.getByLabel('Email')).toBeVisible()
     await pw.step('appointments-public-form')
+    // The number asked for with its way.
+    await pub.getByRole('radio', { name: /calls you/ }).check()
+    await pw.step('appointments-public-phone')
     await pub.goto(poll.url)
     await pw.step('appointments-public-poll')
   })

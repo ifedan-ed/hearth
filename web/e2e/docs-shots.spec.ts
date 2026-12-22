@@ -14,6 +14,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { audiobooks } from './audiobooks'
+import { pickDay } from './booking'
 import { adminPassword, api, makeUser, password, placeShare, signIn, signedIn, section, openDetails, uploadFile } from './helpers'
 import { boxes, connect, deliver, message } from './mail'
 
@@ -363,13 +364,28 @@ test('calendar, contacts, tasks, appointments', async ({ page, baseURL }) => {
     await page.goto('/appointments')
     await page.getByRole('button', { name: 'New page' }).click()
     await page.getByLabel('Name', { exact: true }).fill('Phone consultation')
-    await page.getByLabel('Appointment type').selectOption('phone')
+    await page.getByRole('checkbox', { name: 'In person' }).check()
+    await page.getByLabel('Location').fill('Room 2, Main building')
+    await page.getByRole('checkbox', { name: 'Phone, I call them' }).check()
     await page.getByLabel('Name', { exact: true }).blur()
   })
   await shot(page, 'calendar-appointments', async () => {
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByRole('link', { name: 'Phone consultation' })).toBeVisible()
     await expect(page.getByText('Saved', { exact: true })).toBeHidden()
+  })
+  await shot(page, 'calendar-booking-page', async () => {
+    const alex = await api(baseURL!, 'alex', password)
+    await page.goto((await alex.call('GET', '/appointments/pages')).pages[0].url)
+    await pickDay(page, 3)
+    await page.locator('.slots .slot').nth(1).click()
+  })
+  await shot(page, 'calendar-booking-details', async () => {
+    await page.locator('.slots .next').click()
+    await page.getByLabel('Name').fill('Priya Nair')
+    await page.getByLabel('Email').fill('priya@hearth.test')
+    await page.getByRole('radio', { name: /^Phone call/ }).check()
+    await page.getByLabel('Email').blur()
   })
   await shot(page, 'contacts', async () => {
     await page.goto('/contacts')

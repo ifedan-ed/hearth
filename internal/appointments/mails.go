@@ -75,8 +75,11 @@ type bookerMail struct {
 	Location, Link     string
 	// Phone: how to join the booking's meeting by phone (Talk's dial-in
 	// line), "" for none.
-	Phone                    string
-	Manage, Move             string
+	Phone        string
+	Manage, Move string
+	// Calendars are links that add the booking to a web calendar
+	// (webcal.go).
+	Calendars                []mail.Link
 	Booked, Moved, Cancelled bool
 	// ByOwner: the owner cancelled. None of the kinds set: a reminder.
 	ByOwner bool
@@ -117,6 +120,7 @@ func (m bookerMail) letter(site string) mail.Letter {
 	if m.Move != "" {
 		l.Button, l.URL = "Book another time", m.Move
 	}
+	l.Links = m.Calendars
 	return l
 }
 
@@ -125,6 +129,12 @@ func (m bookerMail) letter(site string) mail.Letter {
 func (m bookerMail) render(site string, b store.ApptBooking, event eventParts, closed bool, now time.Time) (mail.Message, error) {
 	if closed {
 		m.Link, m.Phone = "", ""
+	}
+	if m.Booked || m.Moved {
+		// The two most people keep; the booking's page has the others.
+		for _, c := range calendarLinks(b.Title+" with "+m.Owner, m.Location, m.Link, m.Phone, b.StartsAt, b.EndsAt)[:2] {
+			m.Calendars = append(m.Calendars, mail.Link{Text: "Add to " + c.Label, URL: c.URL})
+		}
 	}
 	letter := m.letter(site)
 	if closed {

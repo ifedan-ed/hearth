@@ -521,8 +521,8 @@ After replacing the contents of a Secret, restart both Deployments.
 4. Check sound and video both ways. Test once from another network.
 5. On the Hearth page, select End meeting and confirm. Check that the
    invitation no longer admits anyone.
-6. In Appointments, create a booking page with plugNmeet as its
-   Appointment type. Make a test booking, change its time, then cancel
+6. In Appointments, create a booking page and select plugNmeet under
+   How to meet. Make a test booking, change its time, then cancel
    it. Check the event and the invitation after each change.
 
 Share the Hearth invitation. A private address in the meeting tab

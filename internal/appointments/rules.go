@@ -7,7 +7,6 @@ package appointments
 
 import (
 	"fmt"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,9 +23,15 @@ type Rules struct {
 	Description string `json:"description" maxLength:"5000"`
 	// Durations a booker may choose, in minutes; the first is preselected.
 	Durations []int `json:"durations" minItems:"1" maxItems:"8"`
+	// Meet is every way the owner offers to meet, in their order, when
+	// there are several (or one the fields below cannot say); the booker
+	// picks one. Empty: the one way the fields below say, as on every
+	// page made before it (ways.go).
+	Meet []Way `json:"meet,omitempty" maxItems:"12"`
 	// Location is a place in words; Link a video meeting address the
 	// owner typed (an external service: Hearth starts no calls). Either,
-	// both or neither.
+	// both or neither. With Meet, this field to Callback repeat its first
+	// way.
 	Location string `json:"location" maxLength:"2000"`
 	Link     string `json:"link" maxLength:"2000"`
 	// TalkMeeting: each booking gets a Talk meeting of its own, its link
@@ -43,6 +48,9 @@ type Rules struct {
 	ConferenceConnectionID string `json:"conferenceConnectionId,omitempty" maxLength:"64"`
 	// Callback: the owner calls the number supplied by the booker.
 	Callback bool `json:"callback,omitempty"`
+	// SplitName asks for a first and a last name in two fields. One name
+	// is stored either way.
+	SplitName bool `json:"splitName,omitempty"`
 	// Questions asked when booking, after name and email.
 	Questions []Question `json:"questions" maxItems:"10"`
 	// BusyCalendars are the calendars whose events make the owner busy.
@@ -70,6 +78,9 @@ type Rules struct {
 	// OwnerMailOff: the owner is not mailed when someone books, moves or
 	// cancels, only notified. Absent in pages made before it: mailed.
 	OwnerMailOff bool `json:"ownerMailOff,omitempty"`
+	// callMe is the number the booker calls, on rules narrowed to that
+	// way (with) or read back from a booking (forBooking); never stored.
+	callMe string
 }
 
 // Question is one thing asked of a booker.
@@ -109,18 +120,8 @@ func invalid(field, msg string) error { return fault.Invalid("rules_"+field, msg
 
 // Check refuses rules the slot maths cannot use, naming the field.
 func (r *Rules) Check() error {
-	if err := r.checkConference(); err != nil {
+	if err := r.checkMeet(); err != nil {
 		return err
-	}
-	if r.TalkMeeting && r.PlugNmeet || r.ConferenceProvider != "" && (r.TalkMeeting || r.PlugNmeet) ||
-		r.hasMeeting() && r.Link != "" {
-		return invalid("link", "Choose one meeting service or a custom video link")
-	}
-	if r.PlugNmeetRecording && !r.PlugNmeet {
-		return invalid("recording", "Recording needs a plugNmeet meeting")
-	}
-	if r.Callback && (r.hasMeeting() || r.Link != "" || r.Location != "") {
-		return invalid("callback", "A phone call cannot also have a meeting link or location")
 	}
 	if pim.LoadZone(r.Zone) == nil {
 		return invalid("zone", "Unknown time zone")
@@ -164,13 +165,6 @@ func (r *Rules) Check() error {
 	if r.BufferBefore < 0 || r.BufferAfter < 0 || r.BufferBefore > 240 || r.BufferAfter > 240 ||
 		r.MinNotice < 0 || r.MinNotice > 86400 || r.MaxPerDay < 0 || r.MaxPerDay > 100 || r.Reminder < 0 || r.Reminder > 10080 {
 		return invalid("limits", "A buffer, notice, limit or reminder is out of range")
-	}
-	if r.Link != "" {
-		u, err := url.Parse(r.Link)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil ||
-			strings.ContainsAny(r.Link, " \t\n\r") {
-			return invalid("link", "Enter a complete https:// or http:// meeting link")
-		}
 	}
 	if r.Questions == nil {
 		r.Questions = []Question{}

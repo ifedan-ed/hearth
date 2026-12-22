@@ -57,7 +57,7 @@ func (s *Service) ownerLetter(o offer, b store.ApptBooking, kind mailKind, when 
 	default:
 		l.Subject, l.Heading = "New booking: "+what, b.Name+" booked "+b.Title
 	}
-	if o.rules.Location != "" && !o.rules.Callback {
+	if o.rules.Location != "" && !o.rules.Callback && o.rules.callMe == "" {
 		l.Facts = append(l.Facts, mail.Fact{Label: "Where", Value: o.rules.Location})
 	}
 	// A cancelled booking's meeting is closed: no link to join.

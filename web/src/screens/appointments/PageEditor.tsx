@@ -1,20 +1,24 @@
 // A booking page's settings, as one form in the content: what is booked
-// (name, address, lengths, place, link, questions), when (the calendars
+// (name, address, lengths, the ways to meet, questions), when (the calendars
 // that make one busy, the weekly hours, dates with their own hours) and
 // the limits (buffers, notice, a day's most, how far ahead, start times,
-// the reminder). Saved whole; the server checks it whole.
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+// the reminder). Saved whole; the server checks it whole. Beside it on a
+// wide screen, and in a dialog elsewhere, the page as visitors will see it.
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useData } from '../../lib/data'
 import { holdPage } from '../../lib/stale'
 import { useUsable } from '../../lib/usable'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { useLeaveGuard } from '../../ui/leave'
-import { Button, ErrorText, Field, IconButton, Loading, Page, Switch, toast } from '../../ui/ui'
+import { Button, Dialog, ErrorText, Field, IconButton, Loading, Page, Switch, toast } from '../../ui/ui'
 import { addDays, allZones, today } from '../calendar/tz'
-import { ConferenceOptions, ConferenceStatus, useConferences } from '../shared/ConferenceChoices'
-import { conferenceBinding, conferenceValue } from '../shared/conferences'
+import { useConferences } from '../shared/ConferenceChoices'
+import { conferenceValue } from '../shared/conferences'
 import { aapi, dayName, minutesText, newRules, weekOrder, type Collection, type PageInput, type Rules, type Span } from './aapi'
+import { Preview } from './Preview'
 import { zoneLabel, type DisplayZone } from './time'
+import { Ways } from './Ways'
+import { draft, readWays, rowKey, rowsOf, wayName, withServices, writeWays, type Row } from './ways'
 
 const lengths = [15, 20, 30, 45, 60, 90, 120]
 const buffers = [0, 5, 10, 15, 20, 30, 45, 60]
@@ -40,8 +44,21 @@ export function PageEditor({ id, zone: preference, fallback }: { id: number } & 
   return <BookingForm key={id} {...data} zone={zone} fallback={!id && fallback} />
 }
 
-// Keep the initial form independent of subsequent edits, including a
-// change of meeting type that has not changed any of the text fields.
+// wide: there is room for the preview beside the form (appointments.css
+// has the same width).
+const WIDE = '(min-width: 1500px)'
+function useWide() {
+  const [wide, setWide] = useState(() => matchMedia(WIDE).matches)
+  useEffect(() => {
+    const m = matchMedia(WIDE)
+    const on = () => setWide(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
+  return wide
+}
+
+// Keep the initial form independent of subsequent edits.
 function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn, recordOn }: {
   id: number; page: PageInput | null; zone: string; fallback?: boolean; calendars: Collection[]; talkOn: boolean; plugOn: boolean; recordOn: boolean
 }) {
@@ -61,18 +78,30 @@ function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn, reco
     if (saveError) formEl.current?.querySelector(':scope > [role="alert"]')?.scrollIntoView({ block: 'nearest' })
   }, [saveError])
   const rules = form.rules
-  const initial = opened.rules
-  const plug = 'plugNmeet' in initial && initial.plugNmeet === true
-  const conference = conferenceValue(initial.conferenceProvider, initial.conferenceConnectionId)
-  const initialMode = conference || (initial.callback ? 'phone' : plug ? 'plugnmeet' : initial.talkMeeting ? 'talk' : initial.link ? 'link' : 'place')
-  const [mode, setChoice] = useState<string>(initialMode)
-  const services = useConferences(mode)
-  const dirty = mode !== initialMode || (form !== opened && JSON.stringify(form) !== JSON.stringify(opened))
+  // The ways are edited as rows (ways.ts) and written into the rules on
+  // saving. Services arrive with their answer; the rows made so far stay.
+  const [openedRows] = useState(() => rowsOf(opened.rules))
+  const [edited, setRows] = useState(openedRows)
+  const connected = edited.find((r) => r.on && r.way.kind === 'conference')?.way
+  const services = useConferences(conferenceValue(connected?.provider, connected?.connectionId))
+  const rows = useMemo(() => withServices(edited, services.options), [edited, services.options])
+  const optionOf = (r: Row) => services.options.find((o) => o.provider === r.way.provider)
+  const same = (r: Row) => r.way.kind !== 'conference' || optionOf(r)?.value === conferenceValue(r.way.provider, r.way.connectionId)
+  const offered = (r: Row) => r.way.kind === 'talk' ? talkOn : r.way.kind === 'plugnmeet' ? plugOn : r.way.kind !== 'conference' || !!optionOf(r)
+  const usable = (r: Row) => offered(r) && !optionOf(r)?.disabled && same(r)
+  const problem = (r: Row) => {
+    const name = wayName(r.way)
+    if (usable(r) || (r.way.kind === 'conference' && services.loading)) return ''
+    if (optionOf(r) && !optionOf(r)!.disabled) return `The ${name} ${r.way.provider === 'bigbluebutton' ? 'server' : 'account'} has changed.`
+    return `${name} is unavailable.`
+  }
+  const saved = writeWays(rules, rows)
+  const dirty = JSON.stringify({ ...form, rules: saved }) !== JSON.stringify({ ...opened, rules: writeWays(opened.rules, openedRows) })
   const leave = useLeaveGuard(dirty, '/appointments', 'Discard your changes to this booking page?')
   useEffect(() => (dirty ? holdPage(() => true, true) : undefined), [dirty])
   // Only an unchanged binding may be retained when pausing a page.
-  const unavailable = (services.unavailable && (form.active || mode !== initialMode))
-    || (form.active && ((mode === 'talk' && !talkOn) || (mode === 'plugnmeet' && !plugOn)))
+  const had = (r: Row) => readWays(opened.rules).some((w) => w.kind === r.way.kind && w.provider === r.way.provider && w.connectionId === r.way.connectionId)
+  const unavailable = rows.some((r) => r.on && !usable(r) && (form.active || !had(r)))
   const set = (p: Partial<PageInput>) => setForm({ ...form, ...p })
   const setRules = (p: Partial<Rules>) => setForm({ ...form, rules: { ...rules, ...p } })
   const writable = calendars.filter((c) => c.writable && c.owned)
@@ -83,11 +112,7 @@ function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn, reco
     setBusy(true)
     setSaveError(null)
     try {
-      // Keep typed values while switching, but save only the chosen mode.
-      const binding = mode === conference ? {} : conferenceBinding(mode)
-      const input = { ...form, rules: { ...rules, ...binding, callback: mode === 'phone', talkMeeting: mode === 'talk', plugNmeet: mode === 'plugnmeet',
-        plugNmeetRecording: mode === 'plugnmeet' && !!rules.plugNmeetRecording,
-        location: mode === 'phone' ? '' : rules.location, link: mode === 'link' ? rules.link : '' } }
+      const input = { ...form, rules: saved }
       if (id) await aapi.updatePage(id, input)
       else await aapi.createPage(input)
       if (!editor.isConnected) return
@@ -108,13 +133,15 @@ function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn, reco
     const on = rules.busyCalendars.includes(c.id)
     setRules({ busyCalendars: on ? rules.busyCalendars.filter((x) => x !== c.id) : [...rules.busyCalendars, c.id] })
   }
+  const wide = useWide()
+  const [look, setLook] = useState(false)
+  const preview = <Preview draft={draft(form.title, rules, rows)} />
   return (
-    <Page title={id ? form.title || 'Booking page' : 'New booking page'}>
+    <Page title={id ? form.title || 'Booking page' : 'New booking page'} action={!wide && <Button icon="eye" onClick={() => setLook(true)}>Preview</Button>}>
+      <div className="appt-edit">
       <form ref={formEl} className="stack appt-form" onSubmit={save} aria-busy={busy} onFocus={(e) => {
         if (!e.target.matches(':focus-visible') || !e.target.closest('fieldset')) return
-        // Keep the selected account with its picker when tabbing.
-        const row = e.target.id === 'appt-type' ? e.target.closest('.field') : e.target
-        row?.scrollIntoView({ block: 'nearest' })
+        e.target.scrollIntoView({ block: 'nearest' })
       }}>
         <fieldset disabled={busy} className="card stack" aria-label="Page" data-surface="card">
           <div className="field-pair">
@@ -132,42 +159,17 @@ function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn, reco
             </div>
           </div>
           <div className="field">
-            <label htmlFor="appt-type">Appointment type</label>
-            <select id="appt-type" value={mode} onChange={(e) => setChoice(e.target.value)}>
-              <option value="place">In person or no meeting link</option>
-              <option value="phone">Phone call — I’ll call the customer</option>
-              {talkOn && <option value="talk">Hearth Talk</option>}
-              {!talkOn && mode === 'talk' && <option disabled value="talk">Hearth Talk (unavailable)</option>}
-              {plugOn && <option value="plugnmeet">plugNmeet</option>}
-              {!plugOn && mode === 'plugnmeet' && <option disabled value="plugnmeet">Meeting service unavailable</option>}
-              <ConferenceOptions services={services} />
-              <option value="link">Custom video link</option>
-            </select>
-            <ConferenceStatus services={services} />
-            {mode === 'plugnmeet' && (recordOn || rules.plugNmeetRecording) && (
-              <label className="check-row">
-                <Switch checked={!!rules.plugNmeetRecording}
-                  onChange={(v) => setRules({ plugNmeetRecording: v })} label="Allow recording" /> Allow recording
-              </label>
-            )}
-            {unavailable && !(services.provider && services.loading) && (
-              <p className="muted" role="status">{services.provider && mode !== initialMode
-                ? 'Choose an available appointment type to save this page.'
-                : 'Choose another appointment type or turn off bookings to save this page.'}</p>
-            )}
-          </div>
-          <div className="field-pair">
-            {mode !== 'phone' && <Field label="Location" value={rules.location} onChange={(e) => setRules({ location: e.target.value })} maxLength={2000} />}
-            {mode === 'link' && (
-              <Field label="Video link" type="url" required value={rules.link} onChange={(e) => setRules({ link: e.target.value })} maxLength={2000} placeholder="https://" />
-            )}
-          </div>
-          <div className="field">
             <label htmlFor="appt-desc">Description</label>
             <textarea id="appt-desc" ref={desc} className="appt-textarea" value={rules.description} maxLength={5000} rows={3}
               onChange={(e) => setRules({ description: e.target.value })} />
             <div className="actions"><DictateButton target={desc} small /></div>
           </div>
+        </fieldset>
+
+        <fieldset disabled={busy} className="card stack" aria-label="How to meet" data-surface="card">
+          <h2 className="section-title">How to meet</h2>
+          <Ways rows={rows} onChange={setRows} services={services} problem={problem} offered={offered} recorder={recordOn} had={(r) => openedRows.some((x) => x.on && rowKey(x.way) === rowKey(r.way))} />
+          {unavailable && !services.loading && <p className="muted" role="status">Untick what is unavailable, or turn off Taking bookings, to save this page.</p>}
         </fieldset>
 
         <fieldset disabled={busy} className="card stack" aria-label="Calendars" data-surface="card">
@@ -250,6 +252,7 @@ function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn, reco
               <IconButton type="button" icon="trash" label="Remove question" onClick={() => setRules({ questions: rules.questions.filter((_, j) => j !== i) })} />
             </div>
           ))}
+          <label className="check-row"><input type="checkbox" checked={!!rules.splitName} onChange={(e) => setRules({ splitName: e.target.checked || undefined })} /> Ask for first and last name in two fields</label>
         </fieldset>
 
         {saveError ? <ErrorText error={saveError} /> : null}
@@ -258,6 +261,9 @@ function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn, reco
           <Button kind="primary" type="submit" busy={busy} disabled={unavailable}>Save</Button>
         </div>
       </form>
+      {wide && <aside aria-label="Preview">{preview}</aside>}
+      </div>
+      <Dialog open={look} title="Preview" page="close" wide="full" onClose={() => setLook(false)}>{preview}</Dialog>
     </Page>
   )
 }

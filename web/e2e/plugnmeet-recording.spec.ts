@@ -4,6 +4,7 @@
 // The provider and its recorder are stood in for; Go tests cover the
 // download into Files (TestPlugNmeetRecording).
 import { expect, test } from '@playwright/test'
+import { way } from './booking'
 import { makeUser, password, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 const token = 'abcdefghijklmnopqrstuv'
@@ -29,17 +30,20 @@ test('a booking type allows recording only on a server with a recorder', async (
     return route.fulfill({ json: saved })
   })
   await page.goto('/appointments/pages/new')
-  const type = page.getByLabel('Appointment type')
+  const plug = way(page, 'plugNmeet')
   const allow = page.getByRole('switch', { name: 'Allow recording' })
   await page.getByLabel('Name', { exact: true }).fill('Review')
-  await type.selectOption('plugnmeet')
+  // Under plugNmeet's own row, once it is ticked.
+  await expect(allow).toHaveCount(0)
+  await plug.check()
   await expect(allow).toHaveAttribute('aria-checked', 'false')
   await allow.click()
   await expect(allow).toHaveAttribute('aria-checked', 'true')
   await shotThemes(page, info, 'appt-plugnmeet-recording')
-  await type.selectOption('talk')
+  await plug.uncheck()
   await expect(allow).toHaveCount(0)
-  await type.selectOption('plugnmeet')
+  await plug.check()
+  await expect(allow).toHaveAttribute('aria-checked', 'true')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('link', { name: 'Review', exact: true })).toBeVisible()
   expect(saved).toMatchObject({ rules: { plugNmeet: true, plugNmeetRecording: true } })
@@ -47,8 +51,8 @@ test('a booking type allows recording only on a server with a recorder', async (
   // Without a recorder a new booking type is not offered it.
   recorder = false
   await page.goto('/appointments/pages/new')
-  await type.selectOption('plugnmeet')
-  await expect(page.getByLabel('Location')).toBeVisible()
+  await plug.check()
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
   await expect(allow).toHaveCount(0)
   expect(policy).toEqual([])
 })

@@ -288,8 +288,9 @@ people who book or vote do not need an account.
 New booking pages and polls start with your account time zone. You can
 choose another in the editor. Bookings and poll results show times in
 your account time zone. If Hearth cannot load it, a message shows the
-browser time zone in use. Visitors can select Time zone on a booking
-page or poll to change how they see the times.
+browser time zone in use. Visitors see times in their own time zone.
+They can select Change time zone on a booking page, or Time zone on a
+poll, to see the times in another.
 
 If a meeting crosses midnight, check the date beside the end time.
 When the clocks change during a meeting or a time occurs twice, Hearth
@@ -304,32 +305,78 @@ or Microsoft Bookings.
 1. In Appointments, under Booking pages, select New page.
 2. Give it a Name. The Address is made from the name; change it if you
    like.
-3. Choose the Lengths people may book and the Appointment type.
-   The default adds no meeting link. Give a Location for an in-person
-   visit. For a Phone call, the person booking gives a phone number;
-   select it under Bookings to call them. For an online meeting, choose
-   Hearth Talk, plugNmeet, Google Meet, Zoom, Microsoft Teams or
-   BigBlueButton if available. Choose Custom video link to use an
-   existing invitation. With plugNmeet, turn on Allow recording if the
-   meetings may be recorded; the booking page tells people so. It is
-   offered only when the server can record.
-4. Under Calendars, choose which calendars count as busy (Busy from) and
+3. Choose the Lengths people may book.
+4. Under How to meet, select one or more ways to meet
+   ([Offering several ways to meet](#offering-several-ways-to-meet)).
+5. Under Calendars, choose which calendars count as busy (Busy from) and
    where new bookings go (Bookings go to).
-5. Choose the Time zone and set your Weekly hours.
+6. Choose the Time zone and set your Weekly hours.
    Under Dates, select Add date for a day with different hours.
-6. Under Limits, set Buffer before, Buffer after, Minimum notice, Most a
+7. Under Limits, set Buffer before, Buffer after, Minimum notice, Most a
    day, Days ahead and Start times every.
-7. Add Questions to ask the person booking, and a Reminder. To get
+8. Add Questions to ask the person booking, and a Reminder. To get
    notifications only, turn off Email me about bookings.
-8. Turn on Taking bookings and select Save.
-9. Copy the Link and share it.
+9. Turn on Taking bookings and select Save.
+10. Copy the Link and share it.
 
-Check the account shown under Appointment type before saving. When
-you use Tab to reach that menu, the account and menu stay in view. If
-Hearth rejects the save, read the message above Save, correct the
+If Hearth rejects the save, read the message above Save, correct the
 problem and try again. Your entries stay on the page.
 
-![Choosing Phone call as the appointment type.](../images/calendar-appointment-type.png)
+Preview shows the page as visitors will see it, with your free times,
+before you save. On a wide screen it stands beside the settings. Select
+Time, Details or Booked to see each step.
+
+Visitors give one name. To ask for it in two fields, select Ask for
+first and last name in two fields under Questions. The last name stays
+optional, as not everyone has one.
+
+### Offering several ways to meet
+
+Under How to meet, select each way you offer. With several, the visitor
+picks one. With one, they are not asked. The arrows set the order in
+which visitors see them.
+
+- In person: give the Location.
+- Phone, I call them: the visitor gives a phone number. Select it under
+  Bookings to call them.
+- Phone, they call me: give Your number with its country code. Visitors
+  see it after they book.
+- Hearth Talk, plugNmeet, Google Meet, Zoom, Microsoft Teams or
+  BigBlueButton, if available: each booking gets a meeting of its own.
+- Own video link: paste an existing invitation.
+
+With plugNmeet, turn on Allow recording if the meetings may be recorded.
+Visitors read that before they book and on the confirmation. It is
+offered only when the server can record.
+
+Hearth makes a meeting only for the way the visitor picked. If a service
+is not available, the page leaves it out while the other ways work.
+Check the account shown under a service before saving.
+
+### What visitors see
+
+The booking page shows a month. Days with free times are highlighted.
+
+1. The visitor selects a day, then a time, then Next.
+2. They give their name and email address, pick how to meet if you offer
+   several ways, and answer your questions.
+3. They select Book.
+
+![A booking page with a day and a time selected.](../images/calendar-booking-page.png)
+
+For a phone call, the country code starts at the visitor's own country
+when Hearth can tell it. They can choose another, or type a number that
+starts with + and its country code.
+
+![The visitor's details, with a choice of how to meet.](../images/calendar-booking-details.png)
+
+If someone else books the time first, the page says so and shows the
+day again. What the visitor typed is kept.
+
+The confirmation has the meeting link or the phone number, Reschedule
+and Cancel. Under Add to calendar, visitors can download a calendar file
+or open Google Calendar, Outlook.com, Microsoft 365 or Yahoo Calendar
+with the event filled in.
 
 Cancel in a booking page or poll asks whether to discard unsaved
 changes. Select Cancel in that question to keep editing. Choose Save
@@ -345,8 +392,8 @@ and end at 02:30 UTC+01:00.
 Each page in the list shows its own link for visitors, with Copy, and
 Open to see the page as they do.
 
-Visitors get a confirmation email with the event attached and links to
-change the time or cancel. If you set a reminder, visitors who book
+Visitors get a confirmation email with the event attached, and links to
+add it to a web calendar, change the time or cancel. If you set a reminder, visitors who book
 before the reminder time also receive a reminder email.
 
 A booking page that creates meetings shows visitors the service name
@@ -366,11 +413,11 @@ a booking's meeting, or Hearth cannot tell whether it did, you get a
 notification that opens Meeting accounts: reconnect the account there,
 and check the booking in the service. Each page keeps the account
 you chose. For BigBlueButton, it keeps the server you chose. If either
-changes, choose the service again to accept the replacement. To pause
+changes, select Use the new account or Use the new server to accept it. To pause
 the page without changing its meeting settings, turn off Taking bookings
-and save. To remove the meeting, choose In person or no meeting link.
+and save. To remove the meeting, clear the service under How to meet.
 
-Custom video link uses the same address for every booking on that page.
+Own video link uses the same address for every booking on that page.
 You can paste a guest link from Zoom, Google Meet, Microsoft Teams
 or another service. Create and manage that meeting with the service.
 Hearth does not sign in to that account or cancel the external meeting.
@@ -396,7 +443,7 @@ gets a separate invitation with the public page title, time and meeting
 details. The invitation leaves out your event notes, form answers, the
 visitor's phone number and other guests' addresses.
 
-An existing booking keeps its appointment type and meeting link. If
+An existing booking keeps its way to meet and its meeting link. If
 the original meeting account or server is unavailable, restore that
 connection before changing the time in Calendar. You can still update
 notes or cancel the appointment. To change service or account, cancel
@@ -405,7 +452,7 @@ that booking and book again.
 For Hearth Talk and other meetings arranged by Hearth, selecting End
 meeting on the Hearth page closes the invitation. The booking stays
 on the calendar. Once that invitation ends or expires, the booking
-page explains why Join meeting and Change time are unavailable.
+page explains why Join meeting and Reschedule are unavailable.
 Visitors can still cancel from their confirmation link. To choose a
 new time, cancel the appointment and book again.
 

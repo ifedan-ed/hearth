@@ -2,6 +2,7 @@
 // server and capture the browser's real cross-origin navigation locally.
 // No external meeting service or credentials are required.
 import { expect, test, type BrowserContext, type Request } from '@playwright/test'
+import { way } from './booking'
 import { makeUser, password, shot, shotThemes, signIn, signedIn, unique, watchPolicy, watchPopupPolicy } from './helpers'
 
 const token = 'abcdefghijklmnopqrstuv'
@@ -23,7 +24,7 @@ async function provider(context: BrowserContext) {
   return { policy, visits }
 }
 
-test('plugNmeet is opt-in and exclusive with other appointment types', async ({ page, baseURL }, info) => {
+test('plugNmeet is offered only where it is set up, and can be the one way to meet', async ({ page, baseURL }, info) => {
   const policy = watchPolicy(page)
   const owner = unique(info, 'plug')
   await makeUser(baseURL!, owner, { email: `${owner}@hearth.test` })
@@ -38,31 +39,32 @@ test('plugNmeet is opt-in and exclusive with other appointment types', async ({ 
     return route.fulfill({ json: saved })
   })
   await page.goto('/appointments/pages/new')
-  const type = page.getByLabel('Appointment type')
+  const plug = way(page, 'plugNmeet')
   const save = page.getByRole('button', { name: 'Save', exact: true })
-  await expect(type).toHaveValue('place')
-  await expect(type.locator('option[value=plugnmeet]')).toHaveCount(0)
+  await expect(way(page, 'In person')).toBeVisible()
+  await expect(plug).toHaveCount(0)
   enabled = true
   await page.reload()
   await page.getByLabel('Name', { exact: true }).fill('Review')
-  await type.selectOption('link')
+  await way(page, 'Own video link').check()
   await page.getByRole('textbox', { name: 'Video link' }).fill('https://example.invalid/old')
-  await type.selectOption('phone')
-  await type.selectOption('plugnmeet')
+  await way(page, 'Own video link').uncheck()
+  await plug.check()
   await shotThemes(page, info, 'appt-plugnmeet')
   await save.click()
   const edit = page.getByRole('link', { name: 'Review', exact: true })
   await expect(edit).toBeVisible()
   expect(saved).toMatchObject({ rules: { plugNmeet: true, talkMeeting: false, callback: false, link: '' } })
   await edit.click()
-  await expect(type).toHaveValue('plugnmeet')
+  await expect(plug).toBeChecked()
   enabled = false
   await page.reload()
-  await expect(type).toHaveValue('plugnmeet')
-  await expect(type.locator('option[value=plugnmeet]')).toBeDisabled()
+  await expect(plug).toBeChecked()
+  await expect(page.getByText('plugNmeet is unavailable.')).toBeVisible()
   await shot(page, info, 'appt-plugnmeet-off')
   await expect(save).toBeDisabled()
-  await type.selectOption('talk')
+  await plug.uncheck()
+  await way(page, 'Hearth Talk').check()
   await save.click()
   await expect(edit).toBeVisible()
   expect(saved).toMatchObject({ rules: { plugNmeet: false, talkMeeting: true, callback: false, link: '' } })

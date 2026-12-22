@@ -48,7 +48,7 @@ test('Calendar, Appointments and the meeting lobby load on demand without the ca
   expect(assets).not.toContain(appointments)
   await openApp(page, 'Appointments')
   await page.getByRole('button', { name: 'New page' }).click()
-  await expect(page.getByLabel('Appointment type')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'How to meet' })).toBeVisible()
   expect(assets).toContain(appointments)
   expect(assets).not.toContain(meeting)
 

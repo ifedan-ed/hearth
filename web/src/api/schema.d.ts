@@ -2745,6 +2745,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/appointments/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A step of a booking page as visitors see it, from unsaved settings, for the editor's frame */
+        get: operations["appt-page-preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/apps/native": {
         parameters: {
             query?: never;
@@ -17192,6 +17209,7 @@ export interface components {
         };
         ApptAnswer: {
             answer: string;
+            callMe?: boolean;
             callback?: boolean;
             question: string;
         };
@@ -17341,6 +17359,7 @@ export interface components {
             location: string;
             /** Format: int64 */
             maxPerDay: number;
+            meet?: components["schemas"]["ApptWay"][];
             /** Format: int64 */
             minNotice: number;
             overrides: components["schemas"]["ApptOverride"][];
@@ -17350,6 +17369,7 @@ export interface components {
             questions: components["schemas"]["ApptQuestion"][];
             /** Format: int64 */
             reminder: number;
+            splitName?: boolean;
             /** Format: int64 */
             step: number;
             talkMeeting?: boolean;
@@ -17368,6 +17388,16 @@ export interface components {
         ApptSpan: {
             from: string;
             to: string;
+        };
+        ApptWay: {
+            connectionId?: string;
+            /** @enum {string} */
+            kind: "place" | "call" | "callMe" | "talk" | "plugnmeet" | "conference" | "link";
+            link?: string;
+            location?: string;
+            phone?: string;
+            provider?: string;
+            recording?: boolean;
         };
         ArchiveContentsInputBody: {
             password?: string;
@@ -34434,6 +34464,43 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "appt-page-preview": {
+        parameters: {
+            query?: {
+                /** @description The title and rules as JSON, without links, numbers or accounts */
+                draft?: string;
+                step?: "time" | "details" | "done";
+            };
+            header?: {
+                "Accept-Language"?: string;
+                "Sec-Fetch-Dest"?: string;
+                "Sec-Fetch-Site"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
             };
             /** @description Error */
             default: {

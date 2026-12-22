@@ -72,7 +72,10 @@ type Booking struct {
 
 // Answer is a question asked and what the booker wrote.
 type Answer struct {
+	// Callback: the answer is the number the owner calls; CallMe: the one
+	// the booker calls, as the page gave it when they booked.
 	Callback bool   `json:"callback,omitempty"`
+	CallMe   bool   `json:"callMe,omitempty"`
 	Question string `json:"question"`
 	Answer   string `json:"answer"`
 }
@@ -169,12 +172,21 @@ func (s *Service) window(ctx context.Context, q *store.Queries, o offer, length 
 	return w, nil
 }
 
-// slots are a page's free start times for a meeting of minutes, over
-// its whole horizon.
-func (s *Service) slots(ctx context.Context, o offer, minutes int, except *store.ApptBooking) ([]time.Time, error) {
+// slots are a page's free start times for a meeting of minutes, in
+// [from, to): the calendar asks for a month at a time, never for the
+// whole horizon.
+func (s *Service) slots(ctx context.Context, o offer, minutes int, from, to time.Time, except *store.ApptBooking) ([]time.Time, error) {
 	now := s.now()
-	length := time.Duration(minutes) * time.Minute
-	w, err := s.window(ctx, s.q, o, length, now, o.rules.horizonEnd(now, zoneOf(o.rules.Zone)), except)
+	if from.Before(now) {
+		from = now
+	}
+	if end := o.rules.horizonEnd(now, zoneOf(o.rules.Zone)); to.After(end) {
+		to = end
+	}
+	if !from.Before(to) {
+		return nil, nil
+	}
+	w, err := s.window(ctx, s.q, o, time.Duration(minutes)*time.Minute, from, to, except)
 	if err != nil {
 		return nil, err
 	}
@@ -188,29 +200,18 @@ type BookInput struct {
 	Name    string
 	Email   string
 	// Zone is the booker's time zone, for their mail.
-	Zone    string
-	Phone   string
-	Answers []string
+	Zone string
+	// How is the way to meet they picked (Way.key), on a page with
+	// several.
+	How string
+	// Phone is the number to call them on, and Country the ISO code of
+	// the country picked beside it, for a number without its + and code.
+	Phone, Country string
+	Answers        []string
 }
 
 // clean checks a booker's input against the page.
 func (in *BookInput) clean(o offer) error {
-	if o.rules.Callback {
-		in.Phone = strings.TrimSpace(in.Phone)
-		digits := 0
-		for i, c := range in.Phone {
-			switch {
-			case c >= '0' && c <= '9':
-				digits++
-			case i == 0 && c == '+', strings.ContainsRune(" ()-.", c):
-			default:
-				return fault.Invalid("phone", "Enter a phone number with area or country code")
-			}
-		}
-		if digits < 5 || digits > 15 || len(in.Phone) > 40 {
-			return fault.Invalid("phone", "Enter a phone number with area or country code")
-		}
-	}
 	in.Name = strings.TrimSpace(in.Name)
 	in.Email = strings.TrimSpace(in.Email)
 	if in.Name == "" || len(in.Name) > 200 {
@@ -218,6 +219,13 @@ func (in *BookInput) clean(o offer) error {
 	}
 	if len(in.Email) > 320 || mail.Placeholder(in.Email) {
 		return ErrBadEmail
+	}
+	if o.rules.Callback {
+		phone, err := parsePhone(in.Phone, in.Country)
+		if err != nil {
+			return err
+		}
+		in.Phone = phone
 	}
 	if !o.rules.offers(in.Minutes) {
 		return fault.Invalid("minutes", "Choose one of the lengths offered")
@@ -276,6 +284,10 @@ func (s *Service) bookOffer(ctx context.Context, o offer, in BookInput) (Booking
 	if !o.bookable() {
 		return Booking{}, "", ErrUnavailable
 	}
+	o, err := o.chosen(in.How)
+	if err != nil {
+		return Booking{}, "", err
+	}
 	if err := in.clean(o); err != nil {
 		return Booking{}, "", err
 	}
@@ -289,6 +301,9 @@ func (s *Service) bookOffer(ctx context.Context, o offer, in BookInput) (Booking
 	}
 	if o.rules.Callback {
 		answers = append(answers, Answer{Question: "Phone number", Answer: in.Phone, Callback: true})
+	}
+	if o.rules.callMe != "" {
+		answers = append(answers, Answer{Question: "They call you on", Answer: o.rules.callMe, CallMe: true})
 	}
 	rawAnswers, _ := json.Marshal(answers)
 	uid := "appt-" + randomHex(16)
@@ -426,23 +441,44 @@ func (o offer) forBooking(b store.ApptBooking) offer {
 	if b.BookedLink != nil {
 		o.rules.Link = *b.BookedLink
 	}
-	o.rules.PlugNmeet = b.PlugnmeetConnectionID != nil
+	// Whether it may be recorded is the meeting's own (recorded), not what
+	// the page allows now.
+	o.rules.PlugNmeet, o.rules.PlugNmeetRecording = b.PlugnmeetConnectionID != nil, false
 	o.rules.ConferenceProvider, o.rules.ConferenceConnectionID = bookingConference(b)
 	o.rules.TalkMeeting = b.Meeting != nil && !o.rules.PlugNmeet && o.rules.ConferenceProvider == ""
 	if b.Meeting != nil {
 		o.rules.Link = ""
 	}
+	// The page's list of ways is its offer now; the booking was made for
+	// one of what it offered then.
+	o.rules.Meet, o.rules.Callback, o.rules.callMe = nil, false, ""
 	var answers []Answer
 	_ = json.Unmarshal(b.Answers, &answers)
-	o.rules.Callback = false
 	for _, a := range answers {
-		if a.Callback {
-			o.rules.Callback, o.rules.TalkMeeting, o.rules.PlugNmeet, o.rules.PlugNmeetRecording = true, false, false, false
+		if a.Callback || a.CallMe {
+			o.rules.Callback, o.rules.TalkMeeting, o.rules.PlugNmeet = a.Callback, false, false
 			o.rules.ConferenceProvider, o.rules.ConferenceConnectionID = "", ""
 			o.rules.Location, o.rules.Link = "Phone call — the organiser will call you", ""
+			if a.CallMe {
+				o.rules.callMe, o.rules.Location = a.Answer, "Phone call — call "+a.Answer
+			}
 			break
 		}
 	}
+	return o
+}
+
+// recorded is a booking's offer that also says whether its plugNmeet
+// meeting may be recorded, for the pages that tell the booker.
+func (s *Service) recorded(ctx context.Context, o offer, b store.ApptBooking) offer {
+	if !o.rules.PlugNmeet || b.Meeting == nil || b.Status != "booked" {
+		return o
+	}
+	m, err := s.q.TalkMeetingByToken(ctx, *b.Meeting)
+	if err != nil && !errors.Is(err, errNoRows) {
+		s.log.WarnContext(ctx, "booking's meeting not read", "booking", b.ID, "err", err)
+	}
+	o.rules.PlugNmeetRecording = err == nil && m.EndedAt == nil && m.PlugnmeetRecording
 	return o
 }
 
@@ -458,7 +494,7 @@ func (s *Service) ownerCopy(ctx context.Context, o offer, b store.ApptBooking, s
 		}
 	}
 	where, link := whereText(o.rules), s.joinLink(o, b)
-	if o.rules.Callback {
+	if o.rules.Callback || o.rules.callMe != "" {
 		where = "Phone call"
 	}
 	meeting := ""

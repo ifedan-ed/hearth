@@ -1,56 +1,90 @@
 {{define "head"}}<!doctype html>
 <html lang="en" data-zone="{{.Zone}}"{{if .Fixed}} data-fixed{{end}}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex">
-<title>{{.Title}}</title><style>{{.CSS}}</style><script>{{.JS}}</script></head>
-<body><main>{{end}}
+<title>{{.Title}}</title><style>{{.CSS}}</style>{{if not .Preview}}<script>{{.JS}}</script>{{end}}</head>
+<body>{{end}}
 
 {{define "foot"}}<p class="foot">Hearth</p></main></body></html>{{end}}
 
 {{define "facts"}}<p class="owner">{{.Owner}}</p><h1>{{.Heading}}</h1>
-<ul class="facts">{{range .Facts}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{if .Facts}}<ul class="facts">{{range .Facts}}<li>{{template "i" .Icon}}<span>{{.Text}}</span></li>{{end}}</ul>{{end}}{{end}}
+
+{{define "i"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="{{if eq . "clock"}}M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4v5l3 2{{else if eq . "pin"}}M12 21s7-6 7-11.5a7 7 0 0 0-14 0C5 15 12 21 12 21zm0-9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z{{else if eq . "phone"}}M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z{{else if eq . "video"}}M4 6h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zm11 5 6-3.5v9L15 13{{else if eq . "day"}}M5 5h14v15H5zM5 10h14M9 3v4M15 3v4{{else if eq . "globe"}}M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18{{else if eq . "back"}}M14 6l-6 6 6 6{{else if eq . "next"}}M10 6l6 6-6 6{{else}}M5 12.5l4.5 4.5L19 7.5{{end}}"/></svg>{{end}}
 
 {{define "zone"}}<div class="bar"><span class="muted">{{.Zone}}</span><a href="{{.ZonesURL}}">Time zone</a></div>{{end}}
 
-{{define "book"}}{{template "head" .}}
-{{template "facts" .}}
+{{define "card"}}{{template "head" .}}<main class="flow{{if .Wide}} wide{{end}}" data-step="{{.Step}}"{{if .Base}} data-base="{{.Base}}" data-query="{{.Query}}"{{end}}{{if .Preview}} inert{{end}}>
+<div class="panes"><section class="about" aria-label="Appointment">{{template "facts" .}}
+{{if .Moving}}<p class="now">{{.Moving}}</p>{{end}}
+{{if .When}}<p class="when">{{template "i" "day"}}<span>{{.When}}</span></p>{{end}}
 {{if .Description}}<p class="desc">{{.Description}}</p>{{end}}
-{{if .Moving}}<div class="msg">{{.Moving}}</div>{{end}}
-{{if .Closed}}<div class="msg">{{.Closed}}</div>{{else}}
-{{if gt (len .Lengths) 1}}<nav class="chips" aria-label="Length">{{range .Lengths}}<a class="chip" href="{{.URL}}"{{if .On}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>{{end}}
-{{template "zone" .}}
-<nav class="weeks" aria-label="Week">{{if .Prev}}<a class="button" href="{{.Prev}}" aria-label="Earlier">&lsaquo;</a>{{end}}<span>{{.Week}}</span>{{if .Next}}<a class="button" href="{{.Next}}" aria-label="Later">&rsaquo;</a>{{end}}</nav>
-{{range .Days}}<section class="day" aria-label="{{.Label}}"><h2>{{.Label}}</h2><div class="slots">{{range .Slots}}<a class="slot" href="{{.URL}}">{{.Label}}</a>{{end}}</div></section>
-{{else}}<div class="card muted">No free times{{if .Next}} this week{{end}}</div>{{end}}
-{{end}}
+{{if gt (len .Lengths) 1}}<nav class="chips" aria-label="Length">{{range .Lengths}}<a class="chip" href="{{.URL}}" data-go{{if .On}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>{{end}}
+</section><section class="step" aria-label="{{if eq .Step "time"}}Date and time{{else if eq .Step "details"}}Your details{{else}}Your booking{{end}}">{{end}}
+
+{{define "endcard"}}</section></div>
 {{template "foot" .}}{{end}}
 
-{{define "form"}}{{template "head" .}}
-{{template "facts" .}}
-<p class="when">{{.When}}</p>
+{{define "book"}}{{template "card" .}}
 {{if .Error}}<div class="msg" role="alert">{{.Error}}</div>{{end}}
-{{if .Taken}}<p><a class="button primary" href="{{.Back}}">Choose another time</a></p>{{else}}
-<form method="post" class="stack card">
-{{if .Moving}}<input type="hidden" name="moveRevision" value="{{.MoveRevision}}">
-{{else}}<input type="hidden" name="pageRevision" value="{{.PageRevision}}">
-<label>Name<input type="text" name="name" required maxlength="200" autocomplete="name" value="{{.Name}}"></label>
-<label>Email<input type="email" name="email" required maxlength="320" autocomplete="email" value="{{.Email}}"></label>
-{{if .Callback}}<label>Phone number<input type="tel" name="phone" required maxlength="40" autocomplete="tel" value="{{.Phone}}"></label>{{end}}
+{{if .Closed}}<div class="msg">{{.Closed}}</div>{{else}}
+{{$k := .Kept}}{{if $k}}<form id="kept" method="post">{{range $k}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<input type="hidden" name="tz" value="{{.Zone}}"></form>{{end}}
+<div class="pick"><section class="calendar" aria-labelledby="month">
+<div class="month"><h2 id="month" tabindex="-1">{{.Month}}</h2>
+{{if .PrevMonth}}{{if $k}}<button form="kept" formaction="{{.PrevMonth}}" class="turn" id="prev" aria-label="Previous month">{{template "i" "back"}}</button>{{else}}<a class="turn" id="prev" href="{{.PrevMonth}}" data-go aria-label="Previous month">{{template "i" "back"}}</a>{{end}}{{else}}<span class="turn off">{{template "i" "back"}}</span>{{end}}
+{{if .NextMonth}}{{if $k}}<button form="kept" formaction="{{.NextMonth}}" class="turn" id="next" aria-label="Next month">{{template "i" "next"}}</button>{{else}}<a class="turn" id="next" href="{{.NextMonth}}" data-go aria-label="Next month">{{template "i" "next"}}</a>{{end}}{{else}}<span class="turn off">{{template "i" "next"}}</span>{{end}}</div>
+<table class="days" aria-labelledby="month"><thead><tr>{{range .Weekdays}}<th scope="col" abbr="{{.Long}}">{{.Short}}</th>{{end}}</tr></thead><tbody>
+{{range .Weeks}}<tr>{{range .}}<td>{{if .URL}}{{if $k}}<button form="kept" formaction="{{.URL}}" class="free{{if .Today}} today{{end}}" data-day="{{.Date}}" aria-label="{{.Label}}"{{if .On}} aria-current="true"{{end}}>{{.N}}</button>{{else}}<a class="free{{if .Today}} today{{end}}" href="{{.URL}}" data-day="{{.Date}}" data-times="{{.Times}}" aria-label="{{.Label}}"{{if .On}} aria-current="true"{{end}}>{{.N}}</a>{{end}}{{else if .N}}<span{{if .Today}} class="today"{{end}} data-day="{{.Date}}">{{.N}}</span>{{end}}</td>{{end}}</tr>
+{{end}}</tbody></table>
+{{if .None}}<p class="none">No free times in {{.Month}}</p>{{end}}
+<p class="zone">{{template "i" "globe"}}<span>{{.ZoneName}} · <span class="clock"{{if .Twelve}} data-twelve{{end}}>{{.Clock}}</span></span>{{if not $k}}<a href="{{.ZonesURL}}" data-go>Change time zone</a>{{end}}</p>
+</section>
+{{if .Day}}<section class="times" aria-labelledby="day"><h2 id="day" tabindex="-1">{{.Day}}</h2>
+<ol class="slots">{{range .Times}}<li{{if .On}} class="on" id="chosen"{{end}}>{{if .On}}<span class="slot">{{.Label}}</span>{{if $k}}<button form="kept" formaction="{{.Next}}" class="button primary next" aria-label="Next, {{.Label}}">Next</button>{{else}}<a class="button primary next" href="{{.Next}}" data-go aria-label="Next, {{.Label}}">Next</a>{{end}}{{else if $k}}<button form="kept" formaction="{{.URL}}" class="slot">{{.Label}}</button>{{else}}<a class="slot" href="{{.URL}}" data-t="{{.Unix}}">{{.Label}}</a>{{end}}</li>
+{{else}}<li class="muted">No free times</li>{{end}}</ol></section>{{end}}
+</div>{{end}}
+{{template "endcard" .}}{{end}}
+
+{{define "bad"}}{{if .}}<span class="bad" role="alert">{{.}}</span>{{end}}{{end}}
+
+{{define "form"}}{{template "card" .}}
+{{if .MoveRevision}}<div class="head"><a class="turn" href="{{.Back}}" data-go aria-label="Back to the times">{{template "i" "back"}}</a><h2 tabindex="-1" data-focus>Move your booking</h2></div>
+{{if .Error}}<div class="msg" role="alert">{{.Error}}</div>{{end}}
+<form method="post" class="stack"><input type="hidden" name="moveRevision" value="{{.MoveRevision}}"><input type="hidden" name="tz" value="{{.Zone}}">
+<div class="actions"><button type="submit" class="primary">Move here</button></div></form>
+{{else}}{{$b := .Bad}}{{$e := .Error}}
+<form method="post" class="stack" id="details">
+<button type="submit" class="first" tabindex="-1" aria-hidden="true"></button>
+<div class="head"><button class="turn" name="keep" value="1" formaction="{{.Back}}" formnovalidate aria-label="Back to the times">{{template "i" "back"}}</button><h2 tabindex="-1" data-focus>Your details</h2></div>
+{{if and $e (not $b)}}<div class="msg" role="alert">{{$e}}</div>{{end}}
+<input type="hidden" name="pageRevision" value="{{.PageRevision}}"><input type="hidden" name="page" value="{{.PageKeep}}"><input type="hidden" name="tz" value="{{.Zone}}">
+{{if .SplitName}}<div class="two"><label>First name<input type="text" name="first" required maxlength="100" autocomplete="given-name" value="{{.First}}"{{if eq $b "name"}} aria-invalid="true" autofocus{{end}}></label>
+<label><span>Last name <span class="muted">(optional)</span></span><input type="text" name="last" maxlength="100" autocomplete="family-name" value="{{.Last}}"></label></div>
+{{else}}<label>Name<input type="text" name="name" required maxlength="200" autocomplete="name" value="{{.Name}}"{{if eq $b "name"}} aria-invalid="true" autofocus{{end}}></label>{{end}}{{if eq $b "name"}}{{template "bad" $e}}{{end}}
+<label>Email<input type="email" name="email" required maxlength="320" autocomplete="email" value="{{.Email}}"{{if eq $b "email"}} aria-invalid="true" autofocus{{end}}></label>{{if eq $b "email"}}{{template "bad" $e}}{{end}}
+{{if .Ways}}<fieldset class="ways"><legend>How to meet</legend>{{if eq $b "how"}}{{template "bad" $e}}{{end}}
+{{range .Ways}}<div class="way"><label><input type="radio" name="how" value="{{.Key}}" required{{if .On}} checked{{end}}>{{template "i" .Icon}}<span><b>{{.Name}}</b>{{if .Note}}<small>{{.Note}}</small>{{end}}</span></label>{{if .Phone}}{{template "phone" $}}{{end}}</div>
+{{end}}</fieldset>{{else if .AskPhone}}{{template "phone" .}}{{end}}
 {{range $i, $q := .Questions}}<label><span>{{$q.Label}}{{if not $q.Required}} <span class="muted">(optional)</span>{{end}}</span><textarea name="q{{$i}}" maxlength="5000"{{if $q.Required}} required{{end}}>{{index $.Answers $i}}</textarea></label>
-{{end}}{{end}}<input type="hidden" name="tz" value="{{.Zone}}">
-<div class="actions"><button type="submit" class="primary">{{if .Moving}}Move here{{else}}Book{{end}}</button><a class="button" href="{{.Back}}">Back</a></div>
+{{end}}<div class="actions"><button type="submit" class="primary">Book</button></div>
 </form>{{end}}
-{{template "foot" .}}{{end}}
+{{template "endcard" .}}{{end}}
 
-{{define "booking"}}{{template "head" .}}
-{{if .Done}}<div class="msg{{if not .Cancelled}} ok{{end}}" role="status">{{.Done}}</div>{{end}}
-{{template "facts" .}}
-<div class="card"><dl><dt>When</dt><dd>{{.When}}</dd>{{if .Location}}<dt>Where</dt><dd>{{.Location}}</dd>{{end}}{{if .Link}}<dt>Video</dt><dd class="join"><a class="button primary" href="{{.Link}}" rel="noopener noreferrer">Join meeting</a>{{if .LinkHost}}<span class="muted">{{.LinkHost}}</span>{{end}}</dd>{{end}}<dt>Name</dt><dd>{{.Name}}</dd><dt>Email</dt><dd>{{.Email}}</dd></dl></div>
-{{if .Cancelled}}{{if .Again}}<p><a class="button primary" href="{{.Again}}">Book another time</a></p>{{end}}
-{{else if .Confirm}}<form method="post" action="{{.CancelURL}}" class="card actions"><input type="hidden" name="moveRevision" value="{{.MoveRevision}}"><button type="submit" class="danger">Cancel booking</button><a class="button" href="{{.Self}}">Keep it</a></form>
-{{else}}<div class="actions"><a class="button primary" href="{{.ICS}}" download="booking.ics">Add to calendar</a>{{if .Move}}<a class="button" href="{{.Move}}">Change time</a>{{end}}<a class="button danger" href="{{.AskCancel}}">Cancel</a></div>{{end}}
-{{template "foot" .}}{{end}}
+{{define "phone"}}<div class="phone"><div><label for="country">Country code</label><select id="country" name="country" autocomplete="country"><option value="">Choose</option>{{$c := .Country}}{{range .Countries}}<option value="{{.Code}}"{{if eq .Code $c}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
+<div><label for="phone">Phone number</label><input id="phone" type="tel" name="phone"{{if not .Ways}} required{{end}} maxlength="40" autocomplete="tel" value="{{.Phone}}"{{if eq .Bad "phone"}} aria-invalid="true" autofocus{{end}}></div>{{if eq .Bad "phone"}}{{template "bad" .Error}}{{end}}</div>{{end}}
 
-{{define "poll"}}{{template "head" .}}
+{{define "booking"}}{{template "card" .}}
+{{if .Done}}<div class="done{{if .Cancelled}} off{{end}}" role="status">{{if not .Cancelled}}{{template "i" "done"}}{{end}}<h2>{{.Done}}</h2></div>{{end}}
+{{if .MailedTo}}<p class="muted">The details are on their way to {{.MailedTo}}</p>{{end}}
+{{if .Cancelled}}{{if .Again}}<p><a class="button primary" href="{{.Again}}">Book another time</a></p>{{end}}{{end}}
+<dl><dt class="again">When</dt><dd class="again">{{.When}}</dd>{{if .Link}}<dt>Video</dt><dd class="join"><a class="button primary" href="{{.Link}}" rel="noopener noreferrer">Join meeting</a>{{if .LinkHost}}<span class="muted">{{.LinkHost}}</span>{{end}}</dd>{{end}}{{if .LinkNote}}<dt>{{if .Link}}Status{{else}}Video{{end}}</dt><dd>{{.LinkNote}}</dd>{{end}}{{if .Recorded}}<dt>Recording</dt><dd>This meeting may be recorded</dd>{{end}}{{if .Call}}<dt>Phone</dt><dd>{{if .CallURL}}<a href="{{.CallURL}}">{{.Call}}</a>{{else}}{{.Call}}{{end}}</dd>{{end}}{{if .Location}}<dt>Where</dt><dd>{{.Location}}</dd>{{end}}<dt>Name</dt><dd>{{.Name}}</dd><dt>Email</dt><dd>{{.Email}}</dd></dl>
+{{if .Cancelled}}{{else if .Confirm}}<form method="post" action="{{.CancelURL}}" class="ask"><h2>Cancel this booking?</h2><input type="hidden" name="moveRevision" value="{{.MoveRevision}}"><div class="actions"><button type="submit" class="danger">Cancel booking</button><a class="button" href="{{.Self}}">Keep it</a></div></form>
+{{else}}<h2>Add to calendar</h2>
+<div class="actions"><a class="button" href="{{.ICS}}" download="booking.ics">Calendar file</a>{{range .Calendars}}<a class="button" href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Label}}</a>{{end}}</div>
+<h2>Change of plan</h2>
+<div class="actions">{{if .Move}}<a class="button" href="{{.Move}}">Reschedule</a>{{end}}<a class="button danger" href="{{.AskCancel}}">Cancel</a></div>{{end}}
+{{template "endcard" .}}{{end}}
+
+{{define "poll"}}{{template "head" .}}<main>
 {{template "facts" .}}
 {{if .Description}}<p class="desc">{{.Description}}</p>{{end}}
 {{if .Done}}<div class="msg ok" role="status">{{.Done}}</div>{{end}}
@@ -71,13 +105,12 @@
 </form>
 {{template "foot" .}}{{end}}
 
-{{define "zones"}}{{template "head" .}}
-<h1>Time zone</h1>
-<p><a class="button" href="{{.Back}}">Back</a></p>
-<ul class="zones">{{range .Zones}}<li><a href="{{.URL}}">{{.Label}}</a></li>{{end}}</ul>
-{{template "foot" .}}{{end}}
+{{define "zones"}}{{template "head" .}}<main data-step="zones">
+<div class="head"><a class="turn" href="{{.Back}}" data-go aria-label="Back">{{template "i" "back"}}</a><h1 tabindex="-1" data-focus>Time zone</h1></div>
+{{range .Zones}}<details class="zones"{{if .Open}} open{{end}}><summary>{{.Name}}</summary><ul>{{range .Zones}}<li><a href="{{.URL}}" data-go{{if .On}} aria-current="true"{{end}}><span>{{.Label}}</span><span class="muted">{{.Note}}</span></a></li>{{end}}</ul></details>
+{{end}}{{template "foot" .}}{{end}}
 
-{{define "message"}}{{template "head" .}}
+{{define "message"}}{{template "head" .}}<main>
 <h1>{{.Heading}}</h1>
 {{if .Error}}<div class="msg">{{.Error}}</div>{{end}}
 {{template "foot" .}}{{end}}

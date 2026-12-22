@@ -207,14 +207,14 @@ func TestBookingMeetingLabels(t *testing.T) {
 		"Microsoft Teams": {ConferenceProvider: "teams"},
 		"BigBlueButton":   {ConferenceProvider: "bigbluebutton"},
 	} {
-		got := facts(offer{rules: r}, 0)
-		if len(got) != 1 || got[0] != "Video meeting with "+service {
+		got := wayFacts(r)
+		if len(got) != 1 || got[0].Text != "Video meeting with "+service {
 			t.Errorf("missing booking service %s", service)
 		}
 	}
 	for _, r := range []Rules{{}, {Callback: true}, {Location: "Room 1"}} {
-		for _, line := range facts(offer{rules: r}, 0) {
-			if line != "Room 1" && line != "Phone call — the organiser will call you" {
+		for _, line := range wayFacts(r) {
+			if line.Text != "Room 1" && line.Text != "Phone call — the organiser will call you" {
 				t.Fatal("unrelated video option")
 			}
 		}

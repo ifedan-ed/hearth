@@ -13,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"hearth/internal/appointments"
+	"hearth/internal/fault"
 )
 
 type apptPagesOutput struct {
@@ -111,6 +112,38 @@ func (s *Server) registerAppointments() {
 		Summary: "Delete a booking page (its bookings stay)"}, Member,
 		func(ctx context.Context, in *idPath) (*empty, error) {
 			return &empty{}, s.appts.DeletePage(ctx, puser(principal(ctx)), in.ID)
+		})
+	// The editor's preview: the public page as a page of its own, for a
+	// frame, since the app's policy and Trusted Types forbid writing it
+	// in from the page (as the signing mails' preview). Only a frame of
+	// Hearth's own may ask: elsewhere, a link to it would show anyone's
+	// words on Hearth's address.
+	type previewInput struct {
+		Draft    string `query:"draft" maxLength:"16000" doc:"The title and rules as JSON, without links, numbers or accounts"`
+		Step     string `query:"step" enum:"time,details,done"`
+		Language string `header:"Accept-Language"`
+		Dest     string `header:"Sec-Fetch-Dest"`
+		Site     string `header:"Sec-Fetch-Site"`
+	}
+	register(s, withBytes("The page", []string{"text/html"}, huma.Operation{OperationID: "appt-page-preview", Method: http.MethodGet, Path: "/appointments/preview", Tags: tags,
+		Summary: "A step of a booking page as visitors see it, from unsaved settings, for the editor's frame"}), Member,
+		func(ctx context.Context, in *previewInput) (*huma.StreamResponse, error) {
+			if in.Dest != "" && in.Dest != "iframe" || in.Site != "" && in.Site != "same-origin" {
+				return nil, fault.Forbidden
+			}
+			html, err := s.appts.Preview(ctx, puser(principal(ctx)), in.Draft, in.Step, in.Language)
+			if err != nil {
+				return nil, err
+			}
+			return &huma.StreamResponse{Body: func(hctx huma.Context) {
+				hctx.SetHeader("Content-Type", "text/html; charset=utf-8")
+				hctx.SetHeader("Cache-Control", "no-store")
+				hctx.SetHeader("X-Content-Type-Options", "nosniff")
+				hctx.SetHeader("X-Frame-Options", "SAMEORIGIN")
+				hctx.SetHeader("Content-Security-Policy", appointments.PreviewCSP)
+				hctx.SetStatus(http.StatusOK)
+				_, _ = hctx.BodyWriter().Write([]byte(html))
+			}}, nil
 		})
 	register(s, huma.Operation{OperationID: "appt-bookings", Method: http.MethodGet, Path: "/appointments/bookings", Tags: tags,
 		Summary: "Your coming bookings"}, Member,

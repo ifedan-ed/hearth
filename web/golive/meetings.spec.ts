@@ -3,6 +3,7 @@
 // screenshots and assertion messages. Use a disposable account only.
 import { randomUUID } from 'node:crypto'
 import { expect, test as base, type BrowserContext, type Page } from '@playwright/test'
+import { pickTime, way } from '../e2e/booking'
 import { isPhone, signedIn, watchPolicy } from '../e2e/helpers'
 import { account, liveOrigin, privateStep, secondBrowser } from './account'
 
@@ -90,8 +91,8 @@ async function bookAndMove(form: Page, r: Run, inbox: string) {
   await expect(form.getByRole('status')).toHaveText('Booked')
   const first = await inspect()
   r.bookingId = first.b.id
-  await form.getByRole('link', { name: 'Change time' }).click()
-  await form.locator('a.slot').nth(2).click()
+  await form.getByRole('link', { name: 'Reschedule' }).click()
+  await pickTime(form, 2)
   await form.getByRole('button', { name: 'Move here' }).click()
   await expect(form.getByRole('status')).toHaveText('Moved')
   const moved = await inspect()
@@ -253,9 +254,7 @@ async function bookingPage(page: Page, guest: Page, run: Run, submit: boolean) {
   await page.goto('/appointments/pages/new')
   await page.getByLabel('Name', { exact: true }).fill(run.title)
   await page.getByLabel('Address', { exact: true }).fill(run.slug)
-  const type = page.getByLabel('Appointment type', { exact: true })
-  await type.selectOption('plugnmeet')
-  expect(await type.inputValue() === 'plugnmeet').toBe(true)
+  await way(page, 'plugNmeet').check()
   run.makingPage = true
   const [created] = await Promise.all([
     page.waitForResponse(r => r.request().method() === 'POST' && r.url() === run.origin + '/api/v1' + pages),
@@ -274,7 +273,7 @@ async function bookingPage(page: Page, guest: Page, run: Run, submit: boolean) {
   await expect(guest.getByText('Video meeting with plugNmeet', { exact: true })).toBeVisible()
   // Avoid the first slot, which can fall inside the notice period while
   // the browser opens the form.
-  await guest.locator('a.slot').last().click()
+  await pickTime(guest, 1)
   await expect(guest.getByLabel('Email', { exact: true })).toBeVisible()
   await expect(guest.getByRole('button', { name: 'Book', exact: true })).toBeEnabled()
   expect(!(await guest.content()).includes(run.provider)).toBe(true)

@@ -9,6 +9,7 @@
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Browser, type BrowserContext, type Page, type TestInfo } from '@playwright/test'
 import { api, isPhone, makeUser, nav, openApp, password, shot, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { pickDay, pickTime, way } from './booking'
 
 test.setTimeout(180_000)
 
@@ -61,14 +62,14 @@ test('phone appointments collect a callable number without creating a meeting', 
   await openApp(page, 'Appointments')
   await page.getByRole('button', { name: 'New page' }).click()
   await page.getByLabel('Name', { exact: true }).fill('Phone consultation')
-  await page.getByLabel('Appointment type').selectOption('phone')
+  await way(page, 'Phone, I call them').check()
   await shot(page, info, 'appt-phone-editor')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('link', { name: 'Phone consultation' })).toBeVisible()
   const pg = (await a.call('GET', '/appointments/pages')).pages[0]
   const b = await booker(browser, info, baseURL!, 'Asia/Kolkata')
   await b.page.goto(pg.url)
-  await b.page.locator('a.slot').first().click()
+  await pickTime(b.page)
   await b.page.getByLabel('Name').fill('Sam Booker')
   await b.page.getByLabel('Email').fill(`${unique(info, 'sam')}@hearth.test`)
   await expect(b.page.getByLabel('Phone number')).toHaveAttribute('required', '')
@@ -120,16 +121,14 @@ test('booking pages: set up, book from another zone, move, cancel', async ({ pag
   await page.getByRole('button', { name: 'New page' }).click()
   await page.getByLabel('Name', { exact: true }).fill('Consultation')
   await page.getByRole('button', { name: '1 h', exact: true }).click()
-  await page.getByLabel('Location').fill('Room 4, Main building')
-  const meeting = page.getByLabel('Appointment type')
-  await expect(meeting).toHaveValue('place')
+  await expect(page.getByLabel('Location')).toHaveCount(0)
   // A chat-only server must not offer a Talk meeting.
   const capabilities = await a.call('GET', '/appointments/pages')
   expect(typeof capabilities.talkMeetings).toBe('boolean')
-  await expect(meeting.locator('option[value="talk"]')).toHaveCount(capabilities.talkMeetings ? 1 : 0)
+  await expect(way(page, 'Hearth Talk')).toHaveCount(capabilities.talkMeetings ? 1 : 0)
   const videoLink = page.getByRole('textbox', { name: 'Video link', exact: true })
   await expect(videoLink).toHaveCount(0)
-  await meeting.selectOption('link')
+  await way(page, 'Own video link').check()
   await videoLink.fill('https://meet.jit.si/hearth-e2e')
   await page.getByRole('button', { name: 'Add question' }).click()
   await page.getByLabel('Question 1').fill('What would you like to discuss?')
@@ -153,9 +152,7 @@ test('booking pages: set up, book from another zone, move, cancel', async ({ pag
   await shot(bp, info, 'appt-04-public-week')
   await bp.getByRole('link', { name: '1 hour' }).click()
   await expect(bp.getByRole('link', { name: '1 hour' })).toHaveAttribute('aria-current', 'true')
-  const slot = bp.locator('a.slot').first()
-  const time = (await slot.innerText()).trim()
-  await slot.click()
+  const time = await pickTime(bp)
   await expect(bp.locator('.when')).toContainText(time)
   await bp.getByLabel('Name').fill('Sam Booker')
   await bp.getByLabel('Email').fill(email)
@@ -185,19 +182,19 @@ test('booking pages: set up, book from another zone, move, cancel', async ({ pag
   expect(evs.map((e: { title: string }) => e.title)).toContain('Consultation: Sam Booker')
 
   // Sam moves it, then cancels it.
-  await bp.getByRole('link', { name: 'Change time' }).click()
+  await bp.getByRole('link', { name: 'Reschedule' }).click()
   await expect(bp.getByText(/^Now: /)).toBeVisible()
   await shot(bp, info, 'appt-08-public-move')
   // Leave a different proposed time open in another tab. The first
   // confirmation must survive a submission from this older form.
   const stale = await b.ctx.newPage()
-  const alternate = await bp.locator('a.slot').nth(1).getAttribute('href')
+  const alternate = '/p/book/' + pg.slug + '/' + await (await pickDay(bp, 2)).nth(1).getAttribute('data-t') + '?' + await bp.locator('main').getAttribute('data-query')
   await stale.goto(new URL(alternate!, bp.url()).href)
   const oldMove = stale.getByRole('button', { name: 'Move here' })
   await expect(oldMove).toBeVisible()
   await expect(stale.locator('input[name="moveRevision"]')).toHaveValue(/^[A-Za-z0-9_-]{43}$/)
   await bp.bringToFront()
-  await bp.locator('a.slot').nth(2).click()
+  await pickTime(bp, 2)
   await bp.getByRole('button', { name: 'Move here' }).click()
   await expect(bp.getByRole('status')).toHaveText('Moved')
   const moved = (await a.call('GET', '/appointments/bookings')).bookings[0]
@@ -324,7 +321,7 @@ bookingCall('a Talk booking keeps its live meeting when moved and closes it on c
   await openApp(page, 'Appointments')
   await page.getByRole('button', { name: 'New page' }).click()
   await page.getByLabel('Name', { exact: true }).fill(title)
-  await page.getByLabel('Appointment type').selectOption('talk')
+  await way(page, 'Hearth Talk').check()
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('link', { name: title })).toBeVisible()
   const pg = (await a.call('GET', '/appointments/pages')).pages[0]
@@ -336,7 +333,7 @@ bookingCall('a Talk booking keeps its live meeting when moved and closes it on c
   const bp = b.page
   policies.push(watchPolicy(bp))
   await bp.goto(pg.url)
-  await bp.locator('a.slot').first().click()
+  await pickTime(bp)
   await bp.getByLabel('Name').fill(visitor)
   await bp.getByLabel('Email').fill(email)
   await bp.getByRole('button', { name: 'Book' }).click()
@@ -403,8 +400,8 @@ bookingCall('a Talk booking keeps its live meeting when moved and closes it on c
   await a.call('PUT', `/appointments/pages/${pg.id}`, {
     title, active: true, slug: pg.slug, calendarId: pg.calendarId, rules: { ...pg.rules, talkMeeting: false, location: 'Room 4' },
   })
-  await bp.getByRole('link', { name: 'Change time' }).click()
-  await bp.locator('a.slot').nth(2).click()
+  await bp.getByRole('link', { name: 'Reschedule' }).click()
+  await pickTime(bp, 2)
   await bp.getByRole('button', { name: 'Move here' }).click()
   await expect(bp.getByRole('status')).toHaveText('Moved')
   await expect(join).toHaveAttribute('href', link)
@@ -475,13 +472,13 @@ test('ending a Talk invitation while a visitor changes time keeps the original b
   try {
     await page.goto('/appointments/pages/new')
     await page.getByLabel('Name', { exact: true }).fill('Clinic')
-    await page.getByLabel('Appointment type').selectOption('talk')
+    await way(page, 'Hearth Talk').check()
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByRole('link', { name: 'Clinic', exact: true })).toBeVisible()
     const pg = (await a.call('GET', '/appointments/pages')).pages[0]
     expect(new URL(pg.url).origin).toBe(hearth.origin)
     await bp.goto(pg.url)
-    await bp.locator('a.slot').first().click()
+    await pickTime(bp)
     await bp.getByLabel('Name').fill('Sam')
     await bp.getByLabel('Email').fill(unique(info, 'sam') + '@hearth.test')
     await bp.getByRole('button', { name: 'Book' }).click()
@@ -491,9 +488,9 @@ test('ending a Talk invitation while a visitor changes time keeps the original b
     expect(new URL(link).origin).toBe(hearth.origin)
     const bookings = async () => (await a.call('GET', '/appointments/bookings')).bookings
     const [before] = await bookings()
-    const change = bp.getByRole('link', { name: 'Change time' })
+    const change = bp.getByRole('link', { name: 'Reschedule' })
     await change.click()
-    await bp.locator('a.slot').nth(2).click()
+    await pickTime(bp, 2)
     const move = bp.getByRole('button', { name: 'Move here' })
     await expect(move).toBeVisible()
 

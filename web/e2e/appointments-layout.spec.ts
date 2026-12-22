@@ -1,7 +1,8 @@
 // The day names follow the browser locale. Check the longer Portuguese
 // names with the same time picker used for a date outside the usual week.
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { api, isPhone, makeUser, openApp, password, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { way } from './booking'
+import { api, expectInside, isPhone, makeUser, openApp, password, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 test.use({ locale: 'pt-BR' })
 
@@ -253,7 +254,38 @@ async function checkHours(day: Locator, phone: boolean) {
   }
 }
 
-test('appointment type and weekly and date-specific hours fit the editor', async ({ page, baseURL }, info) => {
+// knobInPlace: a switch's knob stands 4 px from its end, on the right when
+// on and the left when off, centred, once it has stopped moving. The
+// touch room round it on phones is the switch's clear border.
+async function knobInPlace(sw: Locator, on: boolean) {
+  const at = await sw.evaluate(async (el) => {
+    await Promise.all(el.firstElementChild!.getAnimations().map((a) => a.finished))
+    const k = el.firstElementChild!.getBoundingClientRect(), r = el.getBoundingClientRect()
+    return { left: k.left - r.left - el.clientLeft, right: r.right - el.clientLeft - k.right, off: (k.top + k.bottom) / 2 - (r.top + r.bottom) / 2 }
+  })
+  expect(on ? at.right : at.left).toBeCloseTo(4, 0)
+  expect(Math.abs(at.off)).toBeLessThan(0.6)
+}
+
+test('switches in Settings, on and off, have their knob in place', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'knobs')
+  await makeUser(baseURL!, who, { email: `${who}@hearth.test` })
+  await signIn(page, who, password)
+  await signedIn(page)
+  // As someone who has used Talk, one switch off.
+  await page.route((u) => u.pathname === '/api/v1/talk/rooms', async (route) => {
+    const response = await route.fetch(), json = await response.json()
+    json.me = { ...json.me, ready: true, switches: { ...json.me.switches, online: true, lastSeen: false, typing: true } }
+    await route.fulfill({ response, json })
+  })
+  await page.goto('/settings/talk')
+  await expect(page.getByRole('switch', { name: 'Online status' })).toBeEnabled()
+  await knobInPlace(page.getByRole('switch', { name: 'Online status' }), true)
+  await knobInPlace(page.getByRole('switch', { name: 'Last seen' }), false)
+  await shotThemes(page, info, 'settings-switches')
+})
+
+test('ways to meet and weekly and date-specific hours fit the editor', async ({ page, baseURL }, info) => {
   const issues = watchPolicy(page)
   const who = unique(info, 'layout')
   await makeUser(baseURL!, who, { email: `${who}@hearth.test` })
@@ -261,18 +293,28 @@ test('appointment type and weekly and date-specific hours fit the editor', async
   await signedIn(page)
   await openApp(page, 'Appointments')
   await page.getByRole('button', { name: 'New page' }).click()
-  const type = page.getByRole('combobox', { name: 'Appointment type' })
-  await expect(type).toBeVisible()
-  const label = await box(page.getByText('Appointment type', { exact: true }))
-  const select = await box(type)
-  expect(select.top).toBeGreaterThan(label.bottom)
-  expect(Math.abs(select.width - (await box(page.getByLabel('Bookings go to'))).width)).toBeLessThan(1)
-  if (isPhone(info)) expect(select.height).toBeGreaterThanOrEqual(44)
-  await type.selectOption('phone')
-  await expect(page.getByLabel('Location', { exact: true })).toHaveCount(0)
-  // Changing the meeting type alone must protect the draft.
+  // A switch that is on has its knob at the end, centred: a button's own
+  // padding once made the track longer than the knob's way on phones.
+  await knobInPlace(page.getByRole('switch', { name: 'Taking bookings' }), true)
+  // Ways to meet: a tick shows what the way needs, in line with the form.
+  const place = way(page, 'In person'), phone = way(page, 'Phone, I call them')
+  await place.check()
+  await phone.check()
+  const location = page.getByLabel('Location', { exact: true })
+  await expect(location).toBeVisible()
+  const card = page.getByRole('group', { name: 'How to meet' })
+  await expectInside(card)
+  if (isPhone(info)) {
+    for (const row of await card.locator('.appt-way-head label, .appt-way-order button').all()) expect((await box(row)).height).toBeGreaterThanOrEqual(44)
+  }
+  await expect(card.getByRole('button', { name: 'Move In person up' })).toBeDisabled()
+  await card.getByRole('button', { name: 'Move Phone, I call them up' }).click()
+  await expect(card.getByRole('checkbox').first()).toHaveAccessibleName('Phone, I call them')
+  await place.uncheck()
+  await expect(location).toHaveCount(0)
+  // Changing the ways alone must protect the draft.
   await keepEditing(page, isPhone(info))
-  await expect(type).toHaveValue('phone')
+  await expect(phone).toBeChecked()
 
   const monday = page.getByRole('group', { name: 'segunda-feira', exact: true })
   await checkHours(monday, isPhone(info))
@@ -303,7 +345,7 @@ test('appointment type and weekly and date-specific hours fit the editor', async
   await expect(add).toBeDisabled()
   await page.getByLabel('Name', { exact: true }).fill('Evening sessions')
   await failedSave(page, '/api/v1/appointments/pages')
-  await expect(type).toHaveValue('phone')
+  await expect(phone).toBeChecked()
   await expect(monday.getByLabel(/ to$/).last()).toHaveValue('23:59')
   const create = page.waitForRequest((req) => req.method() === 'POST' && req.url().endsWith('/api/v1/appointments/pages'))
   await page.getByRole('button', { name: 'Save' }).click()

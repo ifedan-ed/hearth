@@ -258,7 +258,7 @@ func (e *env) offered(p Page, minutes int) []time.Time {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	got, err := e.s.slots(e.ctx, o, minutes, nil)
+	got, err := e.s.slots(e.ctx, o, minutes, e.now, e.now.AddDate(1, 0, 1), nil)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -716,10 +716,16 @@ func TestPublicPages(t *testing.T) {
 		e.mux.ServeHTTP(w, r)
 		return w
 	}
-	// The week from the first free day, in India's time when asked.
+	// The first month with a free day, in India's time when asked; then
+	// that day's times.
 	w := get("/p/book/" + p.Slug + "?tz=Asia%2FKolkata")
 	body := w.Body.String()
-	if w.Code != 200 || !strings.Contains(body, "Monday 30 November") || !strings.Contains(body, ">13:30<") || !strings.Contains(body, `data-zone="Asia/Kolkata" data-fixed`) {
+	if w.Code != 200 || !strings.Contains(body, `aria-label="Monday 30 November, 6 free times"`) || strings.Contains(body, `class="slot"`) || !strings.Contains(body, `data-zone="Asia/Kolkata" data-fixed`) {
+		t.Fatalf("book page %d:\n%s", w.Code, body)
+	}
+	w = get("/p/book/" + p.Slug + "?tz=Asia%2FKolkata&d=2026-11-30")
+	body = w.Body.String()
+	if w.Code != 200 || !strings.Contains(body, ">Monday 30 November</h2>") || !strings.Contains(body, ">13:30</a>") {
 		t.Fatalf("book page %d:\n%s", w.Code, body)
 	}
 	// The inlined style and script are exactly what the policy hashes.
@@ -743,7 +749,7 @@ func TestPublicPages(t *testing.T) {
 		t.Fatalf("booking %d %s", w.Code, w.Header().Get("Location"))
 	}
 	manage := w.Header().Get("Location")
-	if w := get(manage); w.Code != 200 || !strings.Contains(w.Body.String(), "Booked") || !strings.Contains(w.Body.String(), "Change time") {
+	if w := get(manage); w.Code != 200 || !strings.Contains(w.Body.String(), "Booked") || !strings.Contains(w.Body.String(), ">Reschedule</a>") {
 		t.Fatalf("booking page %d:\n%s", w.Code, w.Body.String())
 	}
 	// The same time again: taken.
@@ -1023,7 +1029,7 @@ func TestBookingCleanupPreservesCommittedEvent(t *testing.T) {
 	for _, suffix := range []string{"", "?r=" + tok} {
 		w := httptest.NewRecorder()
 		e.mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/p/book/"+p.Slug+"/"+strconv.FormatInt(b.Start.Add(time.Hour).Unix(), 10)+suffix, nil))
-		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "This time is no longer free.") {
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Not taking bookings") || strings.Contains(w.Body.String(), "<form") {
 			t.Fatalf("direct booking form available with calls off: %d %s", w.Code, w.Body.String())
 		}
 	}

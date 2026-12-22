@@ -8,6 +8,7 @@
 // those is internal/httpapi TestBookingMeetingStates. Screenshots bookings-*.
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { api, expectInside, isPhone, makeUser, nav, password, shot, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { pickTime, way } from './booking'
 import { mailOn, newest } from './mailbox'
 
 test.use({ locale: 'en-GB', timezoneId: 'UTC' })
@@ -27,7 +28,7 @@ async function book(browser: Browser, baseURL: string, url: string, name: string
   const ctx = await browser.newContext({ baseURL, timezoneId: 'UTC' })
   const guest = await ctx.newPage()
   await guest.goto(url)
-  await guest.locator('a.slot').first().click()
+  await pickTime(guest)
   await guest.getByLabel('Name').fill(name)
   await guest.getByLabel('Email').fill(name.split(' ')[0].toLowerCase() + '@hearth.test')
   if (about) await guest.getByLabel('What is it about?').fill(about)
@@ -54,7 +55,7 @@ async function opens(context: BrowserContext, link: Locator) {
 
 const typed = 'https://meet.example.net/alex-morgan'
 
-for (const [kind, type] of [['Hearth Talk', 'talk'], ['plugNmeet', 'plugnmeet'], ['a pasted link', 'link']]) {
+for (const [kind, type, name] of [['Hearth Talk', 'talk', 'Hearth Talk'], ['plugNmeet', 'plugnmeet', 'plugNmeet'], ['a pasted link', 'link', 'Own video link']]) {
   test(`the owner finds and opens a booking's meeting everywhere: ${kind}`, async ({ page, context, browser, baseURL }, info) => {
     test.setTimeout(120_000)
     const { a, email } = await owner(page, info, baseURL!)
@@ -68,7 +69,7 @@ for (const [kind, type] of [['Hearth Talk', 'talk'], ['plugNmeet', 'plugnmeet'],
     // The booking page, made on the screen, and its own link in the list.
     await page.goto('/appointments/pages/new')
     await page.getByLabel('Name', { exact: true }).fill('Consultation')
-    await page.getByLabel('Appointment type').selectOption(type)
+    await way(page, name).check()
     if (type === 'link') await page.getByRole('textbox', { name: 'Video link', exact: true }).fill(typed)
     await expect(page.getByLabel('Email me about bookings')).toBeChecked()
     await page.getByRole('button', { name: 'Save', exact: true }).click()

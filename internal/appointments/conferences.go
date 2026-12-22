@@ -67,10 +67,24 @@ func (r Rules) checkConference() error {
 // page whose saved account has since been disconnected.
 func (s *Service) pinConference(ctx context.Context, owner, id int64, in *PageInput) error {
 	r := &in.Rules
-	if r.ConferenceProvider == "" {
+	if len(r.Meet) == 0 {
+		return s.pinWay(ctx, owner, id, in.Active, &r.ConferenceProvider, &r.ConferenceConnectionID)
+	}
+	for i := range r.Meet {
+		if err := s.pinWay(ctx, owner, id, in.Active, &r.Meet[i].Provider, &r.Meet[i].ConnectionID); err != nil {
+			return err
+		}
+	}
+	r.repeatFirst()
+	return nil
+}
+
+// pinWay does so for one connected service of the page.
+func (s *Service) pinWay(ctx context.Context, owner, id int64, active bool, provider, connection *string) error {
+	if *provider == "" {
 		return nil
 	}
-	if id != 0 && (!in.Active || r.ConferenceConnectionID == "") {
+	if id != 0 && (!active || *connection == "") {
 		row, err := s.q.ApptPage(ctx, store.ApptPageParams{ID: id, OwnerID: owner})
 		if err != nil {
 			return notFound(err)
@@ -79,23 +93,26 @@ func (s *Service) pinConference(ctx context.Context, owner, id int64, in *PageIn
 		if err := json.Unmarshal(row.Rules, &old); err != nil {
 			return err
 		}
-		if old.ConferenceProvider == r.ConferenceProvider {
-			if r.ConferenceConnectionID == "" {
-				r.ConferenceConnectionID = old.ConferenceConnectionID
+		for _, w := range old.Ways() {
+			if w.Provider != *provider {
+				continue
 			}
-			if r.ConferenceConnectionID == "" {
+			if *connection == "" {
+				*connection = w.ConnectionID
+			}
+			if *connection == "" {
 				return invalid("conferenceConnectionId", "Choose the meeting service again")
 			}
-			if !in.Active && r.ConferenceConnectionID == old.ConferenceConnectionID {
+			if !active && *connection == w.ConnectionID {
 				return nil
 			}
 		}
 	}
 	if c, ok := s.meetings.(conferences); ok {
-		pin, err := c.ConferenceConnection(ctx, owner, r.ConferenceProvider, r.ConferenceConnectionID)
-		if err == nil && pin != "" && (r.ConferenceConnectionID == "" || r.ConferenceConnectionID == pin) {
-			r.ConferenceConnectionID = pin
-			return r.checkConference()
+		pin, err := c.ConferenceConnection(ctx, owner, *provider, *connection)
+		if err == nil && pin != "" && (*connection == "" || *connection == pin) {
+			*connection = pin
+			return Rules{ConferenceProvider: *provider, ConferenceConnectionID: pin}.checkConference()
 		}
 	}
 	return invalid("conferenceConnectionId", "The meeting connection is unavailable. Choose a connection again.")

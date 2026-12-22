@@ -38,6 +38,27 @@
 .appt-form > .error-text {
   scroll-margin-block: calc(var(--bar) + 8px) calc(var(--kb) + var(--click) + 20px + max(12px, var(--safe-bottom)));
 }
+/* The editor with the public page beside it, when there is room for both
+   (PageEditor.tsx, WIDE); the form keeps its width. */
+@media (min-width: 1500px) {
+  .appt .app-page:has(.appt-edit) { max-width: 1360px; }
+  .appt-edit { display: grid; grid-template-columns: minmax(0, 832px) minmax(380px, 1fr); gap: 24px; align-items: start; }
+  .appt-edit > aside { position: sticky; top: calc(var(--bar) + 16px); height: calc(100dvh - var(--bar) - 32px); }
+}
+.appt-preview { display: flex; flex-direction: column; height: 100%; }
+.appt-preview .tabs { margin: 0; }
+.appt-preview iframe { flex: 1; width: 100%; min-height: 60dvh; border: 1px solid var(--border-dark); border-top: 0; }
+.dialog .appt-preview iframe { min-height: calc(100dvh - 9rem); }
+.appt-ways { list-style: none; margin: 0; padding: 0; }
+.appt-way { display: flex; flex-direction: column; gap: 8px; padding: 4px 0; border-top: 1px solid var(--border); }
+.appt-way:first-child { border-top: 0; }
+.appt-way > :not(.appt-way-head) { margin-inline-start: 24px; }
+.appt-way:has(> .field) { padding-bottom: 12px; }
+.appt-way-head { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.appt-way-head .check-row { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.appt-way-head .icon { flex: none; color: var(--muted); }
+.appt-way-order { display: flex; }
+.appt-way-wrong { margin-block: 0; color: var(--danger); }
 .appt-form .field-value { overflow-wrap: anywhere; }
 .appt-form > fieldset { margin: 0; min-width: 0; }
 .appt-label { font-size: var(--font-size-300); font-weight: 500; }
