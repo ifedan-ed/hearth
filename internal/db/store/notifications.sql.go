@@ -10,11 +10,16 @@ import (
 )
 
 const countUnreadNotifications = `-- name: CountUnreadNotifications :one
-SELECT count(*) FROM notifications WHERE user_id = $1 AND read_at IS NULL
+SELECT count(*) FROM notifications WHERE user_id = $1 AND read_at IS NULL AND kind <> ALL ($2::text[])
 `
 
-func (q *Queries) CountUnreadNotifications(ctx context.Context, userID int64) (int64, error) {
-	row := q.db.QueryRow(ctx, countUnreadNotifications, userID)
+type CountUnreadNotificationsParams struct {
+	UserID  int64
+	Without []string
+}
+
+func (q *Queries) CountUnreadNotifications(ctx context.Context, arg CountUnreadNotificationsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countUnreadNotifications, arg.UserID, arg.Without)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -68,24 +73,38 @@ func (q *Queries) DeleteNotification(ctx context.Context, arg DeleteNotification
 	return result.RowsAffected(), nil
 }
 
-const deleteNotificationsThrough = `-- name: DeleteNotificationsThrough :execrows
+const deleteNotificationsThrough = `-- name: DeleteNotificationsThrough :many
 DELETE FROM notifications WHERE user_id = $1 AND ($2::bigint = 0 OR id <= $2::bigint)
+  AND kind <> ALL ($3::text[]) RETURNING id
 `
 
 type DeleteNotificationsThroughParams struct {
 	UserID  int64
 	Through int64
+	Without []string
 }
 
 // Clear all: every notification of a person up to the newest one the
 // asker had listed (through; 0: every one), so one that arrived since is
 // not deleted unseen.
-func (q *Queries) DeleteNotificationsThrough(ctx context.Context, arg DeleteNotificationsThroughParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteNotificationsThrough, arg.UserID, arg.Through)
+func (q *Queries) DeleteNotificationsThrough(ctx context.Context, arg DeleteNotificationsThroughParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, deleteNotificationsThrough, arg.UserID, arg.Through, arg.Without)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getNotificationPrefs = `-- name: GetNotificationPrefs :one
@@ -102,16 +121,20 @@ func (q *Queries) GetNotificationPrefs(ctx context.Context, userID int64) (bool,
 }
 
 const listNotifications = `-- name: ListNotifications :many
-SELECT id, user_id, kind, subject, link, created_at, read_at FROM notifications WHERE user_id = $1 ORDER BY id DESC LIMIT $2
+SELECT id, user_id, kind, subject, link, created_at, read_at FROM notifications WHERE user_id = $1 AND kind <> ALL ($2::text[]) ORDER BY id DESC LIMIT $3
 `
 
 type ListNotificationsParams struct {
-	UserID int64
-	Limit  int32
+	UserID  int64
+	Without []string
+	Lim     int32
 }
 
+// The newest, leaving out some kinds (Talk's, in the Hearth phone apps of
+// a person with Talk: push.Service.TalkOn). An empty list leaves out none;
+// never NULL.
 func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]Notification, error) {
-	rows, err := q.db.Query(ctx, listNotifications, arg.UserID, arg.Limit)
+	rows, err := q.db.Query(ctx, listNotifications, arg.UserID, arg.Without, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
@@ -138,16 +161,33 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 	return items, nil
 }
 
-const markAllNotificationsRead = `-- name: MarkAllNotificationsRead :execrows
-UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL
+const markAllNotificationsRead = `-- name: MarkAllNotificationsRead :many
+UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL AND kind <> ALL ($2::text[]) RETURNING id
 `
 
-func (q *Queries) MarkAllNotificationsRead(ctx context.Context, userID int64) (int64, error) {
-	result, err := q.db.Exec(ctx, markAllNotificationsRead, userID)
+type MarkAllNotificationsReadParams struct {
+	UserID  int64
+	Without []string
+}
+
+func (q *Queries) MarkAllNotificationsRead(ctx context.Context, arg MarkAllNotificationsReadParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, markAllNotificationsRead, arg.UserID, arg.Without)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const markNotificationRead = `-- name: MarkNotificationRead :execrows
@@ -165,6 +205,47 @@ func (q *Queries) MarkNotificationRead(ctx context.Context, arg MarkNotification
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const markNotificationsReadAt = `-- name: MarkNotificationsReadAt :many
+UPDATE notifications SET read_at = now()
+WHERE user_id = $1 AND kind = $2 AND link = $3 AND read_at IS NULL
+  AND subject LIKE ANY ($4::text[])
+RETURNING id
+`
+
+type MarkNotificationsReadAtParams struct {
+	UserID   int64
+	Kind     string
+	Link     string
+	Subjects []string
+}
+
+// A person's unread notifications of one kind that open one place and
+// whose subject begins in one of these ways (a ringing call's, answered).
+func (q *Queries) MarkNotificationsReadAt(ctx context.Context, arg MarkNotificationsReadAtParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, markNotificationsReadAt,
+		arg.UserID,
+		arg.Kind,
+		arg.Link,
+		arg.Subjects,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const mentionMailAddress = `-- name: MentionMailAddress :one

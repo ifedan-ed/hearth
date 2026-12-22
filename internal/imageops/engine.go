@@ -437,6 +437,8 @@ func (j *job) engineOp(ctx context.Context, i int, o Op, pics Pictures) (map[str
 		return map[string]any{"op": o.Op, "axis": o.Axis}, nil
 	case OpStraighten:
 		return map[string]any{"op": o.Op, "degrees": o.Degrees}, nil
+	case OpAngle:
+		return map[string]any{"op": o.Op, "degrees": o.Degrees, "fill": fillOr(o.Fill)}, nil
 	case OpCrop:
 		return map[string]any{"op": o.Op, "x": o.X, "y": o.Y, "w": o.W, "h": o.H}, nil
 	case OpAdjust:

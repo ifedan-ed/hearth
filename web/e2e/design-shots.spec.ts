@@ -65,3 +65,16 @@ test('administration', async ({ page }, info) => {
   await page.waitForTimeout(500)
   await snap(page, info, 'admin')
 })
+
+// Settings and Administration (docs/design.md, "Settings and admin
+// pages"): the pages most people open, as an admin so both lists show.
+test('settings and administration', async ({ page }, info) => {
+  test.setTimeout(240_000)
+  await login(page, 'admin', adminPassword())
+  for (const path of ['/settings/profile', '/settings/security', '/settings/appearance', '/settings/sessions', '/settings/meetings',
+    '/admin/users', '/admin/system', '/admin/security', '/admin/office', '/admin/theming', '/admin/digest', '/admin/design']) {
+    await page.goto(path)
+    await page.waitForTimeout(800)
+    await snap(page, info, path.slice(1).replace('/', '-'))
+  }
+})

@@ -93,9 +93,10 @@ library.
 ## Resizing a picture
 
 1. Open the picture and select Edit.
-2. In Resize, enter Width (px) or Height (px). With Keep proportions on,
-   the other side follows automatically.
-3. Select Save and choose Save as copy to keep the original file.
+2. In Resize, enter Width (px) or Height (px), or choose a Preset size.
+   With Keep proportions on, the other side follows automatically.
+3. Check Before and After, then select Apply.
+4. Select Save and choose Save as copy to keep the original file.
 
 See [Resizing a picture](photos.md#resizing-a-picture) for percentages
 and fitting a picture into a different shape. Use

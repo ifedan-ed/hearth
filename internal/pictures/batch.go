@@ -33,7 +33,7 @@ type BatchRequest struct {
 	// watermark make sense for many pictures at once.
 	Ops []imageops.Op `json:"ops" maxItems:"20"`
 	// Format converts ("" keeps each file's own).
-	Format string `json:"format,omitempty" enum:"jpeg,png,webp,avif,"`
+	Format string `json:"format,omitempty" enum:"jpeg,png,webp,avif,gif,bmp,tiff,ico,"`
 	// Quality for JPEG, WebP and AVIF (0: 85).
 	Quality int `json:"quality,omitempty" minimum:"0" maximum:"100"`
 	// Metadata: what of the details to keep (all, no_location, none).

@@ -13,6 +13,7 @@ import { NavTreeRow } from '../../ui/navtree'
 import { Sparkline } from '../../ui/sparkline'
 import { Icon } from '../../ui/icons'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
+import { SettingRow, SettingsGroup, SettingsPad } from '../../shell/Sections'
 import { Avatar, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, IconButton, Loading, PasswordField, Switch, ask, toast } from '../../ui/ui'
 import '../../ui/shared.css'
 import '../../ui/tip.css'
@@ -241,6 +242,10 @@ export function Design() {
         </div>
       </Group>
 
+      <Group title="Settings pages">
+        <SettingsSample />
+      </Group>
+
       <Group title="Lists and cards">
         <div className="cards">
           <div className="card" data-surface="card">
@@ -255,6 +260,25 @@ export function Design() {
           <div className="card" data-surface="card"><Loading /><div className="skeleton" /></div>
         </div>
       </Group>
+    </div>
+  )
+}
+
+// SettingsSample: ui/settings's group of rows, as every Settings and
+// Administration page builds them (the page's head is the frame's own).
+function SettingsSample() {
+  const [on, setOn] = useState(true)
+  return (
+    <div className="stack ds-settings">
+      <SettingsGroup title="Group" action={<Button kind="ghost">Reset</Button>}>
+        <SettingRow icon="bell" title="A switch" detail="What it is set to, in Caption1">
+          <Switch label="A switch" checked={on} onChange={setOn} />
+        </SettingRow>
+        <SettingRow icon="shield" title="A state and an action" detail="3 of 10 left">
+          <Badge tone="ok">On</Badge><Button>Change</Button>
+        </SettingRow>
+        <SettingsPad><Field label="A field in the card" defaultValue="Text" /></SettingsPad>
+      </SettingsGroup>
     </div>
   )
 }

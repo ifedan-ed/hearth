@@ -10,8 +10,13 @@ import type { Format, Rect } from './editState'
 // always follows the picture, even after turning it or moving a crop.
 export type Resize =
   | { kind: 'width' | 'height' | 'percent'; value: number | null }
-  | { kind: 'box'; width: number | null; height: number | null; fit: 'contain' | 'exact'; fill: string }
+  | { kind: 'box'; width: number | null; height: number | null; fit: BoxFit; fill: string }
   | { kind: 'crop'; width: number; height: number }
+
+// How a picture takes a width and height of its own: Fit keeps all of it
+// and fills around it (contain), Fill covers the box and cuts the middle
+// out (cover, as social sizes want), Stretch changes its shape (exact).
+export type BoxFit = 'contain' | 'cover' | 'exact'
 
 // width and height are the file's final dimensions. image is the pixel
 // rectangle occupied by the picture within that file, excluding padding.
@@ -59,6 +64,18 @@ export function resizePlan(size: Resize | null, source: Size, format: Format): R
         width, height, fill: size.fill,
         image: { x: Math.round((width - iw) / 2), y: Math.round((height - ih) / 2), w: iw, h: ih },
         op: { op: 'resize', fit: 'contain', width, height, fill: size.fill },
+      }
+    }
+    if (size.kind === 'box' && size.fit === 'cover') {
+      // The picture scaled to cover the box, centred; the view clips the
+      // rest (imageops/src/resize.rs cuts it out before scaling).
+      const k = Math.max(width / w, height / h)
+      const iw = rounded(w * k)
+      const ih = rounded(h * k)
+      return {
+        width, height,
+        image: { x: Math.round((width - iw) / 2), y: Math.round((height - ih) / 2), w: iw, h: ih },
+        op: { op: 'resize', fit: 'cover', width, height },
       }
     }
     op = { op: 'resize', fit: 'exact', width, height }

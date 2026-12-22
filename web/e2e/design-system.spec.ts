@@ -28,7 +28,7 @@ test('the catalogue draws every shared component', async ({ page }, info) => {
   await signIn(page, 'admin', adminPassword())
   await signedIn(page)
   await page.goto('/admin/design')
-  for (const group of ['Colour', 'Type', 'Corners and elevation', 'Buttons', 'Fields', 'Choices', 'Tabs', 'Badges, avatars, chips', 'Menus, dialogs, toasts', 'Tooltips', 'Lists and cards']) {
+  for (const group of ['Colour', 'Type', 'Corners and elevation', 'Buttons', 'Fields', 'Choices', 'Tabs', 'Badges, avatars, chips', 'Menus, dialogs, toasts', 'Tooltips', 'Settings pages', 'Lists and cards']) {
     await expect(page.getByRole('region', { name: group })).toBeVisible()
   }
   // The outline tree is loaded apart: audited only once it is drawn.

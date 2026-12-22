@@ -83,7 +83,8 @@ impl Default for Limits {
 pub struct Output {
     /// A plain file name inside the folder.
     pub name: String,
-    /// render: jpeg, png, webp or avif. thumbnail: chosen by the engine.
+    /// render: jpeg, png, webp, avif, gif, bmp, tiff or ico. thumbnail:
+    /// chosen by the engine.
     pub format: Option<encode::Format>,
     /// 1 to 100 for jpeg, webp and avif; ignored for png.
     #[serde(default = "default_quality")]
@@ -145,6 +146,10 @@ pub enum Op {
     /// cut to the largest rectangle of the same proportions inside, so no
     /// empty corners show.
     Straighten { degrees: f64 },
+    /// Turn by any angle (-180 to 180 degrees, clockwise positive) and keep
+    /// the whole picture: the canvas grows and the corners take `fill`
+    /// (ops::angle).
+    Angle { degrees: f64, fill: String },
     /// Keep a rectangle.
     Crop { x: f64, y: f64, w: f64, h: f64 },
     /// Light and colour; each -100 to 100 (sharpness 0 to 100), 0 leaves
@@ -317,13 +322,14 @@ fn dispatch(root: &Path, job: &Job, t: &mut Timing) -> Result<Report> {
             let redacted = job.ops.iter().any(|o| matches!(o, Op::Redact { .. }));
             let keep = if redacted { Keep::None } else { out.metadata };
             let mut carried = meta::carry(&pic.meta, keep);
-            if out.srgb || fmt == encode::Format::Avif {
+            // Formats written without a profile always get sRGB colours.
+            if out.srgb || !fmt.carries_profile() {
                 match colour::to_srgb(&mut px, pic.meta.icc.as_deref()) {
                     Ok(colour::Outcome::AlreadySrgb) => {}
                     Ok(_) => carried.icc = None,
                     // A profile that cannot be read is left as it came:
                     // the picture is still written, as it would have been.
-                    Err(_) if fmt != encode::Format::Avif => {}
+                    Err(_) if fmt.carries_profile() => {}
                     Err(_) => carried.icc = None,
                 }
             }
@@ -343,6 +349,11 @@ fn dispatch(root: &Path, job: &Job, t: &mut Timing) -> Result<Report> {
             let mut rep = write_out(root, out, fmt, &px, &bytes)?;
             if let Some(w) = rep.output.as_mut() {
                 w.quality = quality;
+                // An icon's size is its largest square, not the picture's.
+                if fmt == encode::Format::Ico {
+                    let s = encode::icon_side(px.w, px.h);
+                    (w.width, w.height) = (s, s);
+                }
             }
             Ok(rep)
         }

@@ -6,14 +6,17 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
+	"hearth/internal/auth/session"
 	"hearth/internal/changes"
 	"hearth/internal/events"
+	"hearth/internal/notifications"
 	"hearth/internal/searchpage"
 	"hearth/internal/talk"
 	"hearth/internal/teams"
@@ -218,7 +221,7 @@ func (s *Server) stream(hctx huma.Context, p *Principal) {
 	}
 	// The tab learns the unread count it should show straight away, so a
 	// reconnect after missed events puts the bell right.
-	unread, err := s.notes.Unread(ctx, p.User.ID)
+	unread, err := s.notes.Unread(ctx, p.User.ID, s.hiddenKinds(ctx, p.Session)...)
 	if err != nil {
 		return
 	}
@@ -246,6 +249,11 @@ func (s *Server) stream(hctx huma.Context, p *Principal) {
 		case <-ctx.Done():
 			return
 		case ev, ok := <-sub.C:
+			if ok && p.Session.App && (ev.Type == events.Notification || ev.Type == events.Notifications) {
+				if ev, ok = s.bellForApp(ctx, p.Session, ev); !ok {
+					continue
+				}
+			}
 			if !ok || !send(ev) || ev.Type == events.SessionEnded {
 				return
 			}
@@ -258,4 +266,31 @@ func (s *Server) stream(hctx huma.Context, p *Principal) {
 			}
 		}
 	}
+}
+
+// bellForApp is an event of the bell as a native app's stream has it: one
+// of a kind the app does not show (hiddenKinds) is left out (false), and
+// the count is of what it shows.
+func (s *Server) bellForApp(ctx context.Context, sess *session.Session, ev events.Event) (events.Event, bool) {
+	hidden := s.hiddenKinds(ctx, sess)
+	if len(hidden) == 0 {
+		return ev, true
+	}
+	if ev.Type == events.Notification {
+		var n notifications.Notification
+		return ev, json.Unmarshal(ev.Data, &n) != nil || !slices.Contains(hidden, n.Kind)
+	}
+	var c notifications.Change
+	if json.Unmarshal(ev.Data, &c) != nil {
+		return ev, true
+	}
+	unread, err := s.notes.Unread(ctx, sess.UserID, hidden...)
+	if err != nil {
+		return ev, true
+	}
+	c.Unread = unread
+	if data, err := json.Marshal(c); err == nil {
+		ev.Data = data
+	}
+	return ev, true
 }

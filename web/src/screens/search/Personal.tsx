@@ -8,7 +8,8 @@ import { useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
-import { Button, ErrorText, Loading, toast, useAction } from '../../ui/ui'
+import { SettingRow, SettingsGroup, SettingsPad } from '../../shell/Sections'
+import { Button, ErrorText, Loading, Switch, toast, useAction } from '../../ui/ui'
 import '../settings/settings.css'
 import './index.css'
 
@@ -45,32 +46,29 @@ export function PersonalIndex() {
   const list = data.folders ?? []
   return (
     <div className="stack ix">
-      {mail.data && (
-        <div className="ix-row">
-          <strong id="ix-mail">Mail</strong>
-          <button type="button" role="switch" className="switch" aria-checked={mail.data.enabled} aria-labelledby="ix-mail" disabled={setMail.busy}
-            onClick={() => void setMail.run(!mail.data!.enabled)}><span /></button>
-        </div>
-      )}
-      <div className="ix-row">
-        <strong>Personal ranking</strong>
-        <Button onClick={() => void clear.run()} busy={clear.busy}>Clear</Button>
-      </div>
-      <h3 className="ix-head">Folders kept out of search</h3>
-      {list.length > 0 && (
-        <ul className="ix-list">
-          {list.map((f) => (
-            <li key={f.id} className="ix-row">
-              <strong>{f.path}</strong>
-              <Button onClick={() => void remove.run(f.id)} busy={remove.busy}>Search again</Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <form className="ix-add" onSubmit={(e) => void add.run(e)}>
-        <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="/Folder" aria-label="Folder to keep out of search" required />
-        <Button type="submit" busy={add.busy}>Keep out</Button>
-      </form>
+      <SettingsGroup label="Searched">
+        {mail.data && (
+          <SettingRow icon="mail" title="Mail" detail="Your messages found by meaning">
+            <Switch label="Mail" checked={mail.data.enabled} disabled={setMail.busy} onChange={(on) => void setMail.run(on)} />
+          </SettingRow>
+        )}
+        <SettingRow icon="history" title="Personal ranking" detail="What you open, to put it first">
+          <Button onClick={() => void clear.run()} busy={clear.busy}>Clear</Button>
+        </SettingRow>
+      </SettingsGroup>
+      <SettingsGroup title="Folders kept out of search">
+        {list.map((f) => (
+          <SettingRow key={f.id} icon="folder" title={f.path}>
+            <Button onClick={() => void remove.run(f.id)} busy={remove.busy}>Search again</Button>
+          </SettingRow>
+        ))}
+        <SettingsPad>
+          <form className="ix-add" onSubmit={(e) => void add.run(e)}>
+            <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="/Folder" aria-label="Folder to keep out of search" required />
+            <Button type="submit" busy={add.busy}>Keep out</Button>
+          </form>
+        </SettingsPad>
+      </SettingsGroup>
       <ErrorText error={add.error ?? remove.error ?? setMail.error ?? clear.error} />
     </div>
   )

@@ -1,13 +1,24 @@
 // Settings and Admin: one screen each, built from the sections every
 // module registers (modules/*.ts), every app's sections in one
 // list. The navigation lists the sections; the open one loads
-// its code on first visit.
+// its code on first visit. Every page has the same head (its icon in a
+// tile, its title and one line of what it holds: ui/settings.tsx) on
+// the page's grey, so each section's cards stand out as one.
 import { Suspense, useEffect } from 'react'
 import { navigate } from '../lib/router'
 import { AppFrame, AppNavigation, NavItem, NavToggle } from '../ui/layout'
+import { SettingsHead } from '../ui/settings'
 import { Loading } from '../ui/ui'
 import type { ScreenProps, Section } from './modules'
 import { useRegistry } from './registry'
+import { summaries } from './sectionSummaries'
+// The sections' shared stylesheet, with the parts' styles in it.
+import '../screens/settings/settings.css'
+
+// The parts of a section (ui/settings.tsx), for the sections to import
+// from here: so they stay in this chunk, which every section's page has
+// loaded already, instead of a chunk of their own.
+export { SettingRow, SettingsGroup, SettingsPad } from '../ui/settings'
 
 function SectionsScreen({ kind, props }: { kind: 'settings' | 'admin'; props: ScreenProps }) {
   const registry = useRegistry()
@@ -29,12 +40,10 @@ function SectionsScreen({ kind, props }: { kind: 'settings' | 'admin'; props: Sc
   )
   const Body = open?.component
   return (
-    <AppFrame navigation={nav}>
+    <AppFrame navigation={nav} className="settings-frame">
       <div className="app-page settings-page">
-        <div className="page-head">
-          <NavToggle />
-          <h1>{open?.title ?? title}</h1>
-        </div>
+        <SettingsHead lead={<NavToggle />} icon={open?.icon ?? (kind === 'settings' ? 'settings' : 'shield')} title={open?.title ?? title}
+          summary={open ? summaries[`${kind}/${open.id}`] : undefined} />
         {Body && <section aria-label={open!.title} className="settings-body"><Suspense fallback={<Loading />}><Body {...props} /></Suspense></section>}
       </div>
     </AppFrame>

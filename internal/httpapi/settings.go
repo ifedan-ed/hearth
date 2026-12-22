@@ -10,6 +10,7 @@ import (
 
 	"hearth/internal/audit"
 	"hearth/internal/auth"
+	"hearth/internal/auth/session"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/mailprov"
@@ -384,7 +385,8 @@ func (s *Server) registerSettings() {
 	register(s, huma.Operation{OperationID: "notifications", Method: http.MethodGet, Path: "/notifications", Tags: ntags,
 		Summary: "The newest notifications"}, Browser,
 		func(ctx context.Context, _ *empty) (*notificationsOutput, error) {
-			items, unread, err := s.notes.List(ctx, principal(ctx).User.ID, 50)
+			p := principal(ctx)
+			items, unread, err := s.notes.List(ctx, p.User.ID, 50, s.hiddenKinds(ctx, p.Session)...)
 			out := &notificationsOutput{}
 			out.Body.Items, out.Body.Unread = items, unread
 			return out, err
@@ -393,7 +395,7 @@ func (s *Server) registerSettings() {
 	register(s, huma.Operation{OperationID: "notifications-read", Method: http.MethodPost, Path: "/notifications/read", Tags: ntags,
 		Summary: "Mark one or all notifications read"}, Browser,
 		func(ctx context.Context, in *markReadInput) (*empty, error) {
-			return &empty{}, s.notes.MarkRead(ctx, principal(ctx).User.ID, in.Body.ID)
+			return &empty{}, s.notes.MarkRead(ctx, principal(ctx).User.ID, in.Body.ID, s.hiddenKinds(ctx, principal(ctx).Session)...)
 		})
 
 	register(s, huma.Operation{OperationID: "notification-delete", Method: http.MethodDelete, Path: "/notifications/{id}", Tags: ntags,
@@ -405,6 +407,18 @@ func (s *Server) registerSettings() {
 	register(s, huma.Operation{OperationID: "notifications-clear", Method: http.MethodDelete, Path: "/notifications", Tags: ntags,
 		Summary: "Dismiss every notification"}, Browser,
 		func(ctx context.Context, in *clearNotificationsInput) (*empty, error) {
-			return &empty{}, s.notes.Clear(ctx, principal(ctx).User.ID, in.Through)
+			return &empty{}, s.notes.Clear(ctx, principal(ctx).User.ID, in.Through, s.hiddenKinds(ctx, principal(ctx).Session)...)
 		})
+}
+
+// hiddenKinds is the notifications a session's app does not show: Talk's,
+// in the native Hearth apps of a person with Hearth Talk on a phone
+// (push.Service.TalkOn). By the session's kind and not the app's build, so
+// apps already installed obey. A browser's session, and one the phone app
+// opened for a web view, hides nothing.
+func (s *Server) hiddenKinds(ctx context.Context, sess *session.Session) []string {
+	if sess == nil || !sess.App || s.push == nil {
+		return nil
+	}
+	return s.push.HiddenInApps(ctx, sess.UserID)
 }

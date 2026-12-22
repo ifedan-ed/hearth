@@ -120,7 +120,7 @@ func (s *Service) StartCall(ctx context.Context, p Person, room, seq int64, vide
 		}
 		s.ring(ctx, p, c)
 	} else {
-		s.answered(p, c)
+		s.answered(ctx, p, c)
 	}
 	return s.joining(ctx, p, c)
 }
@@ -138,7 +138,7 @@ func (s *Service) JoinCall(ctx context.Context, p Person, room, call int64) (Joi
 		return Joining{}, ErrNoCall
 	}
 	c := callOf(row)
-	s.answered(p, c)
+	s.answered(ctx, p, c)
 	return s.joining(ctx, p, c)
 }
 
@@ -149,11 +149,24 @@ func (s *Service) JoinCall(ctx context.Context, p Person, room, call int64) (Joi
 // answered, and iOS showed a second incoming call over the first one.
 // The starter's phones never rang, and someone in the call before (a page
 // loaded again) has stopped theirs already.
-func (s *Service) answered(p Person, c Call) {
+func (s *Service) answered(ctx context.Context, p Person, c Call) {
 	if p.ID == c.StartedBy || slices.Contains(c.Joined, p.ID) {
 		return
 	}
 	s.phones([]int64{p.ID}, push.Call{Room: c.Room, Call: c.ID, State: push.CallAnswered, But: p.Session})
+	s.heard(ctx, p, c.Room)
+}
+
+// heard takes a call's bell notification as read once the person took the
+// call or said no: every phone showing "Call from" withdraws it. One
+// nobody answered stays, as the missed call it then is.
+func (s *Service) heard(ctx context.Context, p Person, room int64) {
+	if s.d.Notify == nil {
+		return
+	}
+	if err := s.d.Notify.ReadAt(ctx, p.ID, "talk", "/talk/r/"+itoa(room), push.CallFrom, push.VideoCallFrom); err != nil {
+		s.d.Log.Warn("talk: a call's notification not taken away", "room", room, "err", err)
+	}
 }
 
 func (s *Service) joining(ctx context.Context, p Person, c Call) (Joining, error) {
@@ -598,6 +611,7 @@ func (s *Service) DeclineCall(ctx context.Context, p Person, room, call int64) e
 		return nil
 	}
 	c := callOf(row)
+	s.heard(ctx, p, room)
 	if c.AnsweredAt == nil && s.d.LiveKit != nil {
 		r, err := q.TalkRoom(ctx, room)
 		if err != nil {
@@ -611,7 +625,7 @@ func (s *Service) DeclineCall(ctx context.Context, p Person, room, call int64) e
 					return err
 				}
 				s.publish(ctx, members, event{T: "call", Room: room, Call: &c, Declined: p.ID})
-				s.phones(ringingStill(members, c), push.Call{Room: room, Call: call, State: push.CallEnd, But: p.Session})
+				s.phones(ringingStill(members, c), push.Call{Room: room, Call: call, State: push.CallAnswered, But: p.Session})
 				if err := s.d.LiveKit.deleteRoom(ctx, call); err != nil {
 					s.d.Log.Warn("talk: call's room not closed", "call", call, "err", err)
 				}
@@ -628,8 +642,10 @@ func (s *Service) DeclineCall(ctx context.Context, p Person, room, call int64) e
 		return err
 	}
 	s.publish(ctx, members, event{T: "call", Room: room, Call: &c, Declined: p.ID})
-	// Declined on one device: the person's others stop ringing.
-	s.phones([]int64{p.ID}, push.Call{Room: room, Call: call, State: push.CallEnd, But: p.Session})
+	// Declined on one device: the person's others stop ringing. Dealt with
+	// on another device is what "answered" says to them; "end" would leave
+	// a missed call on each.
+	s.phones([]int64{p.ID}, push.Call{Room: room, Call: call, State: push.CallAnswered, But: p.Session})
 	return nil
 }
 

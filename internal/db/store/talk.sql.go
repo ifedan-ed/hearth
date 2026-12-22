@@ -2302,3 +2302,19 @@ func (q *Queries) TalkUnhideAll(ctx context.Context, roomID int64) error {
 	_, err := q.db.Exec(ctx, talkUnhideAll, roomID)
 	return err
 }
+
+const talkUnreadTotal = `-- name: TalkUnreadTotal :one
+SELECT coalesce(sum(greatest(r.msgs - m.read_msgs, 0)), 0)::bigint
+FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
+WHERE m.user_id = $1 AND NOT m.muted AND r.kind <> 'meeting' AND (m.hidden_upto IS NULL OR r.msgs > m.hidden_upto)
+`
+
+// The person's unread messages in the chats they list and have not muted:
+// the number on Hearth Talk's icon, which the app itself counts the same
+// way from the list (its unread, summed).
+func (q *Queries) TalkUnreadTotal(ctx context.Context, userID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, talkUnreadTotal, userID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}

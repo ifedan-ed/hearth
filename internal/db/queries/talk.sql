@@ -296,6 +296,14 @@ LEFT JOIN LATERAL (
 WHERE m.user_id = $1 AND r.kind <> 'meeting' AND (m.hidden_upto IS NULL OR r.msgs > m.hidden_upto)
 ORDER BY m.favourite DESC, r.last_at DESC, r.id DESC;
 
+-- The person's unread messages in the chats they list and have not muted:
+-- the number on Hearth Talk's icon, which the app itself counts the same
+-- way from the list (its unread, summed).
+-- name: TalkUnreadTotal :one
+SELECT coalesce(sum(greatest(r.msgs - m.read_msgs, 0)), 0)::bigint
+FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
+WHERE m.user_id = $1 AND NOT m.muted AND r.kind <> 'meeting' AND (m.hidden_upto IS NULL OR r.msgs > m.hidden_upto);
+
 -- Key requests the person can answer: members of rooms the person holds
 -- the keys of, who have an identity and lack them.
 -- name: TalkOpenRequests :many

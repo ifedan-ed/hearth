@@ -85,6 +85,9 @@ func TestAdminManagesAccountsAndGroups(t *testing.T) {
 // openStream connects to the event stream and returns its lines.
 func openStream(t *testing.T, c *client) (<-chan string, func()) {
 	req, _ := http.NewRequest("GET", c.e.base+"/api/v1/events", nil)
+	if c.app {
+		req.Header.Set("Authorization", "Bearer "+c.bearer)
+	}
 	res, err := c.hc.Do(req)
 	if err != nil {
 		t.Fatal(err)

@@ -21,9 +21,10 @@ const (
 const (
 	// CallRing: a call started; the phone shows the system's call screen.
 	CallRing = "ring"
-	// CallAnswered: the person answered on another device; stop ringing.
+	// CallAnswered: the person answered or declined on another device;
+	// stop ringing, no missed call.
 	CallAnswered = "answered"
-	// CallEnd: the call ended (or was declined); stop ringing.
+	// CallEnd: the call ended unanswered; stop ringing.
 	CallEnd = "end"
 )
 

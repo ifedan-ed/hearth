@@ -10,7 +10,8 @@ Hearth looks, how you sign in, and the choices of each app.
 
 Select the gear in the header, or select your picture and then Manage
 account. The sections are listed on the left; on a phone they are a list
-you open one at a time.
+you open one at a time. Each section's page starts with its name and a
+line saying what it holds, and its settings are grouped in cards.
 
 ![Settings with its list of sections and the Profile section open.](../images/settings.png)
 
@@ -24,6 +25,8 @@ Activity, Sharing, Devices, Calendar, Tasks and Teams. See
 [Home](home.md).
 
 ## Profile
+
+Profile has two groups: Your details and Alerts.
 
 Your username is shown but cannot be changed. You can change:
 

@@ -30,6 +30,7 @@ const (
 	KindFiles    = "files"    // a download from a link is done, or failed
 	KindTasks    = "tasks"    // a task's reminder
 	KindMention  = "mention"  // someone mentioned you in a comment (also mailed: Prefs)
+	KindTalk     = "talk"     // a call, replies in a thread, a reminder set in a chat
 	KindForms    = "forms"    // an answer to one of your forms (also mailed when the form says so: MailTo)
 )
 
@@ -169,14 +170,19 @@ func (s *Service) Notify(ctx context.Context, q *store.Queries, userID int64, ki
 	}, nil
 }
 
-// List returns the newest notifications and how many are unread.
-func (s *Service) List(ctx context.Context, userID int64, limit int32) ([]Notification, int64, error) {
+// kinds is a list of kinds for the store, never nil (NULL there would leave
+// out everything).
+func kinds(without []string) []string { return append([]string{}, without...) }
+
+// List returns the newest notifications and how many are unread, leaving
+// out the kinds in without: what the asking app does not show.
+func (s *Service) List(ctx context.Context, userID int64, limit int32, without ...string) ([]Notification, int64, error) {
 	q := store.New(s.pool)
-	rows, err := q.ListNotifications(ctx, store.ListNotificationsParams{UserID: userID, Limit: limit})
+	rows, err := q.ListNotifications(ctx, store.ListNotificationsParams{UserID: userID, Without: kinds(without), Lim: limit})
 	if err != nil {
 		return nil, 0, err
 	}
-	unread, err := q.CountUnreadNotifications(ctx, userID)
+	unread, err := s.Unread(ctx, userID, without...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -187,9 +193,10 @@ func (s *Service) List(ctx context.Context, userID int64, limit int32) ([]Notifi
 	return out, unread, nil
 }
 
-// Unread counts unread notifications (the bell's badge).
-func (s *Service) Unread(ctx context.Context, userID int64) (int64, error) {
-	return store.New(s.pool).CountUnreadNotifications(ctx, userID)
+// Unread counts unread notifications (the bell's badge), less the kinds in
+// without.
+func (s *Service) Unread(ctx context.Context, userID int64, without ...string) (int64, error) {
+	return store.New(s.pool).CountUnreadNotifications(ctx, store.CountUnreadNotificationsParams{UserID: userID, Without: kinds(without)})
 }
 
 // Change is what the event stream says when a person's notifications
@@ -211,31 +218,72 @@ type Change struct {
 // a tab or phone that missed it sees it on its next load.
 func (s *Service) changed(ctx context.Context, userID int64, c Change) {
 	ctx = context.WithoutCancel(ctx)
-	if n, err := store.New(s.pool).CountUnreadNotifications(ctx, userID); err == nil {
-		c.Unread = n
-	}
-	_ = s.hub.Publish(ctx, []int64{userID}, nil, events.Notifications, c)
+	s.tell(ctx, userID, c)
 	if s.push != nil {
 		s.push.Badge(userID)
 	}
 }
 
-// MarkRead marks one (id > 0) or all (id == 0) as read. When that read
-// something, the person's other tabs and phones are told (changed);
-// reading what was read already tells them nothing.
-func (s *Service) MarkRead(ctx context.Context, userID, id int64) error {
+// tell sends one change to the person's open tabs and apps.
+func (s *Service) tell(ctx context.Context, userID int64, c Change) {
+	if n, err := s.Unread(ctx, userID); err == nil {
+		c.Unread = n
+	}
+	_ = s.hub.Publish(ctx, []int64{userID}, nil, events.Notifications, c)
+}
+
+// changedEach is changed for some of a person's notifications, each named
+// (t: "read" or "removed"): "all of them" would take the others from the
+// open tabs too.
+func (s *Service) changedEach(ctx context.Context, userID int64, t string, ids []int64) {
+	if len(ids) == 0 {
+		return
+	}
+	for _, id := range ids[1:] {
+		s.tell(context.WithoutCancel(ctx), userID, Change{T: t, ID: id})
+	}
+	s.changed(ctx, userID, Change{T: t, ID: ids[0]})
+}
+
+// MarkRead marks one (id > 0) or all (id == 0) as read, all but the kinds
+// in without: an app marks what it shows. When that read something, the
+// person's other tabs and phones are told (changed); reading what was read
+// already tells them nothing.
+func (s *Service) MarkRead(ctx context.Context, userID, id int64, without ...string) error {
 	q := store.New(s.pool)
-	var n int64
-	var err error
-	if id == 0 {
-		n, err = q.MarkAllNotificationsRead(ctx, userID)
-	} else {
-		n, err = q.MarkNotificationRead(ctx, store.MarkNotificationReadParams{ID: id, UserID: userID})
+	if id != 0 {
+		n, err := q.MarkNotificationRead(ctx, store.MarkNotificationReadParams{ID: id, UserID: userID})
+		if err == nil && n > 0 {
+			s.changed(ctx, userID, Change{T: "read", ID: id})
+		}
+		return err
 	}
-	if err == nil && n > 0 {
-		s.changed(ctx, userID, Change{T: "read", ID: id})
+	ids, err := q.MarkAllNotificationsRead(ctx, store.MarkAllNotificationsReadParams{UserID: userID, Without: kinds(without)})
+	switch {
+	case err != nil:
+		return err
+	case len(without) > 0:
+		s.changedEach(ctx, userID, "read", ids)
+	case len(ids) > 0:
+		s.changed(ctx, userID, Change{T: "read"})
 	}
-	return err
+	return nil
+}
+
+// ReadAt marks a person's unread notifications of one kind that open link
+// and whose subject begins with one of begins as read: a ringing call's,
+// once they took it on any device, so no phone goes on showing it.
+func (s *Service) ReadAt(ctx context.Context, userID int64, kind, link string, begins ...string) error {
+	subjects := make([]string, len(begins))
+	for i, b := range begins {
+		subjects[i] = b + "%"
+	}
+	ids, err := store.New(s.pool).MarkNotificationsReadAt(ctx, store.MarkNotificationsReadAtParams{UserID: userID, Kind: kind, Link: link, Subjects: subjects})
+	if err != nil {
+		return err
+	}
+	s.changedEach(ctx, userID, "read", ids)
+	return nil
 }
 
 // Delete removes one notification; the person's other tabs and phones
@@ -250,11 +298,17 @@ func (s *Service) Delete(ctx context.Context, userID, id int64) error {
 
 // Clear removes every notification of the person up to through, the
 // newest one the asker had listed (0: every one), so one that arrived
-// since is not deleted unseen; the other tabs and phones are told.
-func (s *Service) Clear(ctx context.Context, userID, through int64) error {
-	n, err := store.New(s.pool).DeleteNotificationsThrough(ctx, store.DeleteNotificationsThroughParams{UserID: userID, Through: through})
-	if err == nil && n > 0 {
+// since is not deleted unseen, but those of the kinds in without, which
+// the asking app never showed; the other tabs and phones are told.
+func (s *Service) Clear(ctx context.Context, userID, through int64, without ...string) error {
+	ids, err := store.New(s.pool).DeleteNotificationsThrough(ctx, store.DeleteNotificationsThroughParams{UserID: userID, Through: through, Without: kinds(without)})
+	switch {
+	case err != nil:
+		return err
+	case len(without) > 0:
+		s.changedEach(ctx, userID, "removed", ids)
+	case len(ids) > 0:
 		s.changed(ctx, userID, Change{T: "cleared", Through: through})
 	}
-	return err
+	return nil
 }

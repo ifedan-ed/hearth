@@ -29,6 +29,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"hearth/internal/db/store"
 )
 
 // ChatMessage is a new message in a chat as Talk gives it.
@@ -104,11 +106,19 @@ type ChatPush struct {
 	Title string
 	Body  string
 	Read  bool
+	// Unread is the number for Talk's icon (SendChat reads it as it sends);
+	// nil leaves the icon as it is.
+	Unread *int64
 }
 
 // SendChat delivers a chat push to a person's Talk phones now: iPhones by
 // their chat tokens, Android phones by Talk's token (a voip one).
 func (s *Service) SendChat(ctx context.Context, userID int64, c ChatPush) (Report, error) {
+	// Talk counts for its icon only while it runs: closed, the number
+	// comes with the push, up and down.
+	if n, err := store.New(s.d.Pool).TalkUnreadTotal(ctx, userID); err == nil {
+		c.Unread = &n
+	}
 	r, err := s.send(ctx, userID, KindChat, PlatformIOS, func(d device) error {
 		return s.d.APNs.SendChat(ctx, d.env, d.token, c)
 	})
@@ -134,8 +144,9 @@ func (a *APNs) talkTopic() string { return strings.TrimSuffix(a.voipTopic, ".voi
 // SendChat delivers a chat push to one iPhone's Talk: new messages as an
 // alert on Talk's topic (the chat its thread, so iOS groups them, and its
 // collapse id, so a newer one replaces one not yet delivered), with the
-// room for the tap; a read chat as a background push (no alert) that
-// wakes Talk to take the chat's notifications away.
+// room for the tap; a read chat as a push that shows nothing and wakes
+// Talk to take the chat's notifications away. Both set the number on
+// Talk's icon.
 func (a *APNs) SendChat(ctx context.Context, env, device string, c ChatPush) error {
 	if a.voipTopic == "" {
 		return errNoVoIP
@@ -146,11 +157,16 @@ func (a *APNs) SendChat(ctx context.Context, env, device string, c ChatPush) err
 	}
 	thread := chatThread(c.Room)
 	if c.Read {
-		body, err := json.Marshal(map[string]any{"aps": map[string]any{"content-available": 1}, "room": c.Room, "read": true})
+		aps, pushType := map[string]any{"content-available": 1}, "background"
+		if c.Unread != nil {
+			// Apple takes a badge in an alert push only (as SendBadge).
+			aps["badge"], pushType = *c.Unread, "alert"
+		}
+		body, err := json.Marshal(map[string]any{"aps": aps, "room": c.Room, "read": true})
 		if err != nil {
 			return err
 		}
-		return a.post(ctx, host, device, apnsHeaders{topic: a.talkTopic(), pushType: "background", priority: "5"}, body)
+		return a.post(ctx, host, device, apnsHeaders{topic: a.talkTopic(), pushType: pushType, priority: "5"}, body)
 	}
 	var p struct {
 		APS struct {
@@ -158,12 +174,14 @@ func (a *APNs) SendChat(ctx context.Context, env, device string, c ChatPush) err
 				Title string `json:"title"`
 				Body  string `json:"body"`
 			} `json:"alert"`
+			Badge    *int64 `json:"badge,omitempty"`
 			Sound    string `json:"sound"`
 			ThreadID string `json:"thread-id"`
 		} `json:"aps"`
 		Room int64 `json:"room"`
 	}
 	p.APS.Alert.Title, p.APS.Alert.Body = c.Title, c.Body
+	p.APS.Badge = c.Unread
 	p.APS.Sound, p.APS.ThreadID, p.Room = "default", thread, c.Room
 	body, err := json.Marshal(p)
 	if err != nil {

@@ -6,8 +6,9 @@ import { useData } from '../../lib/data'
 import type { ScreenProps } from '../../shell/modules'
 import { ago, device, when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
-import { Icon } from '../../ui/icons'
+import { Icon, type IconName } from '../../ui/icons'
 import { RowMenu } from '../../ui/rowmenu'
+import { SettingRow, SettingsGroup } from '../../shell/Sections'
 import { ask, Avatar, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { ExportDialog, KeepDialog, Reads, VerifyDialog } from './Reads'
 import '../settings/settings.css'
@@ -898,8 +899,8 @@ function InviteDialog({ open, groups, groupsOnly, onClose, onSent }: { open: boo
 // Security (docs/plans/organisations.md, O2): two-factor required for
 // everyone or for chosen groups, each with its grace period, and the ways
 // that count. Nothing is required until a policy is saved here.
-const WAYS: { id: string; title: string }[] = [
-  { id: 'totp', title: 'Authenticator app' }, { id: 'passkey', title: 'Passkey' }, { id: 'email_code', title: 'Emailed code' },
+const WAYS: { id: string; title: string; icon: IconName }[] = [
+  { id: 'totp', title: 'Authenticator app', icon: 'device' }, { id: 'passkey', title: 'Passkey', icon: 'fingerprint' }, { id: 'email_code', title: 'Emailed code', icon: 'mail' },
 ]
 
 // The areas an AI policy can keep the Copilot out of (O8).
@@ -954,23 +955,20 @@ export function Security() {
   const policies = data.policies ?? []
   return (
     <div className="stack">
-      <fieldset className="choice">
-        <legend>Ways that count</legend>
+      <SettingsGroup title="Ways that count">
         {WAYS.map((w) => (
-          <label key={w.id}>
-            <input type="checkbox" checked={methods.includes(w.id)} disabled={act.busy || (w.id === 'email_code' && !data.mailOn && !methods.includes(w.id))}
-              onChange={(e) => setWay(w.id, e.target.checked)} />
-            {w.title}
-          </label>
+          <SettingRow key={w.id} icon={w.icon} title={w.title}>
+            <Switch label={w.title} checked={methods.includes(w.id)} disabled={act.busy || (w.id === 'email_code' && !data.mailOn && !methods.includes(w.id))}
+              onChange={(on) => setWay(w.id, on)} />
+          </SettingRow>
         ))}
-      </fieldset>
+      </SettingsGroup>
       <ErrorText error={act.error} />
-      <div className="toolbar">
-        <span className="grow" />
+      <RegulatedDialog open={preset} onClose={() => setPreset(false)} onApplied={() => { setPreset(false); toast('Regulated preset applied to everyone'); void reload() }} />
+      <SettingsGroup title="Policies" action={<>
         <Button onClick={() => setPreset(true)}>Regulated preset</Button>
         <Button kind="primary" icon="plus" onClick={() => setOpen('new')}>Add policy</Button>
-      </div>
-      <RegulatedDialog open={preset} onClose={() => setPreset(false)} onApplied={() => { setPreset(false); toast('Regulated preset applied to everyone'); void reload() }} />
+      </>}>
       {policies.length === 0 ? <Empty icon="shield" text="No policies" /> : (
         <ul className="list">
           {policies.map((p) => (
@@ -983,6 +981,7 @@ export function Security() {
           ))}
         </ul>
       )}
+      </SettingsGroup>
       <PolicyDialog open={open} groups={data.groups ?? []} models={data.models ?? []} taken={policies.map((p) => p.groupId)} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); void reload() }} />
     </div>
   )

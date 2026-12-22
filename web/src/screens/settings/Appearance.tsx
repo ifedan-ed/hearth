@@ -8,9 +8,10 @@ import { useData } from '../../lib/data'
 import { applyTheming, homeLayouts, useTheming } from '../../lib/theming'
 import { useRegistry } from '../../shell/registry'
 import { useUsable } from '../../lib/usable'
+import { SettingRow, SettingsGroup, SettingsPad } from '../../shell/Sections'
+import './settings.css'
 import { Button, ErrorText, Loading, useAction } from '../../ui/ui'
 import { AppOrder } from './AppOrder'
-import './settings.css'
 
 type Personal = Schemas['Personal']
 
@@ -47,6 +48,8 @@ export function Appearance() {
   const arrangement = p.apps.custom ? p.apps : live
   return (
     <div className="stack appearance">
+      <SettingsGroup label="Theme">
+      <SettingsPad>
       <fieldset className="choice block theme-choice">
         <legend>Theme</legend>
         {themes.map((t) => (
@@ -57,32 +60,29 @@ export function Appearance() {
           </label>
         ))}
       </fieldset>
-      <label className="setting">
-        <span className="setting-label"><strong>Dyslexia font</strong></span>
+      </SettingsPad>
+      </SettingsGroup>
+      <SettingsGroup label="Reading and Home">
+      <SettingRow as="label" icon="textSize" title="Dyslexia font">
         <input type="checkbox" className="switch-box" checked={p.dyslexiaFont} onChange={(e) => set({ dyslexiaFont: e.target.checked })} />
-      </label>
-      <label className="setting">
-        <span className="setting-label"><strong>Home layout</strong></span>
+      </SettingRow>
+      <SettingRow as="label" icon="home" title="Home layout">
         <select aria-label="Home layout" value={p.homeLayout ?? 'instance'} onChange={(e) => set({ homeLayout: e.target.value as Personal['homeLayout'] })}>
           <option value="instance">The instance's</option>
           {(Object.keys(homeLayouts) as (keyof typeof homeLayouts)[]).map((k) => <option key={k} value={k}>{homeLayouts[k]}</option>)}
         </select>
-      </label>
+      </SettingRow>
+      {effective?.userTheming && (
+        <SettingRow icon="palette" title="Primary colour">
+          <input type="color" aria-label="Primary colour" value={p.primary === 'instance' ? effective?.primary ?? '#0082c9' : p.primary}
+            onChange={(e) => set({ primary: e.target.value })} />
+          {p.primary !== 'instance' && <Button kind="ghost" onClick={() => set({ primary: 'instance' })}>Use the instance's</Button>}
+        </SettingRow>
+      )}
+      </SettingsGroup>
       <AppOrder apps={registry.allApps(me.data, arrangement)} value={arrangement}
         onChange={(next) => set({ apps: { custom: true, ...next } })}
         onReset={p.apps.custom ? () => set({ apps: { custom: false, order: [], hidden: [] } }) : undefined} />
-      {effective?.userTheming && (
-      <div className="setting setting-block">
-        <div className="setting-row">
-          <span className="setting-label"><strong>Primary colour</strong></span>
-          <span className="row">
-            <input type="color" aria-label="Primary colour" value={p.primary === 'instance' ? effective?.primary ?? '#0082c9' : p.primary}
-              onChange={(e) => set({ primary: e.target.value })} />
-            {p.primary !== 'instance' && <Button kind="ghost" onClick={() => set({ primary: 'instance' })}>Use the instance's</Button>}
-          </span>
-        </div>
-      </div>
-      )}
       <ErrorText error={save.error} />
     </div>
   )

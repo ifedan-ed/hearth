@@ -4,6 +4,14 @@
 //! AVIF through ravif (rav1e, pure Rust). The carried details (meta.rs) are
 //! written into JPEG, PNG and WebP afterwards; AVIF gets none (ravif writes
 //! no colour profile or EXIF: docs/decisions.md lists it).
+//!
+//! GIF, BMP, TIFF and ICO are for converting copies (a GIF for an old
+//! system, a BMP or TIFF for a program that wants one, an icon for a
+//! website): the image crate writes them, without details or a profile,
+//! so their colours are converted to sRGB first (job.rs). GIF is
+//! quantised to 256 colours (NeuQuant); ICO holds the picture squared on a
+//! transparent canvas at 256, 128, 64, 48, 32 and 16 pixels (as far as the
+//! picture is large), each as PNG, which every current system reads.
 
 use anyhow::{Context, Result, bail};
 use image::ImageEncoder;
@@ -19,6 +27,10 @@ pub enum Format {
     Png,
     Webp,
     Avif,
+    Gif,
+    Bmp,
+    Tiff,
+    Ico,
 }
 
 impl Format {
@@ -28,9 +40,29 @@ impl Format {
             Format::Png => "image/png",
             Format::Webp => "image/webp",
             Format::Avif => "image/avif",
+            Format::Gif => "image/gif",
+            Format::Bmp => "image/bmp",
+            Format::Tiff => "image/tiff",
+            Format::Ico => "image/vnd.microsoft.icon",
         }
     }
+
+    /// has_quality says whether the quality setting changes the file
+    /// (the others are lossless or, for GIF, fixed to 256 colours).
+    pub fn has_quality(self) -> bool {
+        matches!(self, Format::Jpeg | Format::Webp | Format::Avif)
+    }
+
+    /// carries_profile says whether the file keeps the picture's colour
+    /// profile and details (meta.rs attaches them); the rest are written
+    /// in sRGB without details.
+    pub fn carries_profile(self) -> bool {
+        matches!(self, Format::Jpeg | Format::Png | Format::Webp)
+    }
 }
+
+/// The sides an icon holds, largest first.
+const ICON_SIDES: [u32; 6] = [256, 128, 64, 48, 32, 16];
 
 /// encode writes img in fmt; carried details are attached when given.
 pub fn encode(img: &Rgba, fmt: Format, quality: u8, carried: Option<&Carried>) -> Result<Vec<u8>> {
@@ -69,11 +101,77 @@ pub fn encode(img: &Rgba, fmt: Format, quality: u8, carried: Option<&Carried>) -
                 .context("writing AVIF")?;
             out
         }
+        Format::Gif => {
+            if img.w > 65535 || img.h > 65535 {
+                bail!("GIF pictures can be at most 65535 pixels on a side");
+            }
+            let mut out = Vec::new();
+            // Speed 10 of NeuQuant's 1 to 30: its usual balance.
+            image::codecs::gif::GifEncoder::new_with_speed(&mut out, 10)
+                .encode(&img.px, img.w, img.h, image::ExtendedColorType::Rgba8)
+                .context("writing GIF")?;
+            out
+        }
+        Format::Bmp => {
+            let mut out = Vec::new();
+            // An opaque picture as 24-bit, which every program reads; one
+            // with transparency as 32-bit.
+            let (px, ct) = opaque_rgb(img);
+            image::codecs::bmp::BmpEncoder::new(&mut out).write_image(px.as_deref().unwrap_or(&img.px[..]), img.w, img.h, ct).context("writing BMP")?;
+            out
+        }
+        Format::Tiff => {
+            let mut out = std::io::Cursor::new(Vec::new());
+            let (px, ct) = opaque_rgb(img);
+            image::codecs::tiff::TiffEncoder::new(&mut out).write_image(px.as_deref().unwrap_or(&img.px[..]), img.w, img.h, ct).context("writing TIFF")?;
+            out.into_inner()
+        }
+        Format::Ico => icon(img)?,
     };
     match (fmt, carried) {
-        (Format::Avif, _) | (_, None) => Ok(bytes),
-        (_, Some(c)) => meta::attach(bytes, c),
+        (f, Some(c)) if f.carries_profile() => meta::attach(bytes, c),
+        _ => Ok(bytes),
     }
+}
+
+/// opaque_rgb drops the alpha channel of a picture that has no
+/// transparency: (the RGB bytes, Rgb8), or (None, Rgba8) to use the
+/// picture's own.
+fn opaque_rgb(img: &Rgba) -> (Option<Vec<u8>>, image::ExtendedColorType) {
+    if !img.is_opaque() {
+        return (None, image::ExtendedColorType::Rgba8);
+    }
+    let rgb = img.px.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    (Some(rgb), image::ExtendedColorType::Rgb8)
+}
+
+/// icon_side is the largest side an icon of a w x h picture holds (its
+/// directory's first entry): what a render reports as its size.
+pub fn icon_side(w: u32, h: u32) -> u32 {
+    let side = w.max(h).max(16);
+    ICON_SIDES.into_iter().find(|&s| s <= side).unwrap_or(16)
+}
+
+/// icon writes an ICO: the picture centred on a transparent square, at
+/// each of ICON_SIDES no larger than the square (16 at least).
+fn icon(img: &Rgba) -> Result<Vec<u8>> {
+    let side = img.w.max(img.h);
+    let square = crate::frame::canvas(img, side, side, (side - img.w) / 2, (side - img.h) / 2, "#00000000")?;
+    let mut pngs = Vec::new();
+    for s in ICON_SIDES.into_iter().filter(|&s| s <= side.max(16)) {
+        let px = if s == side { square.clone() } else { crate::ops::resize_px(&square, s, s)? };
+        let mut png = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut png).write_image(&px.px, s, s, image::ExtendedColorType::Rgba8).context("writing the icon")?;
+        pngs.push((png, s));
+    }
+    let frames = pngs
+        .iter()
+        .map(|(png, s)| image::codecs::ico::IcoFrame::with_encoded(png.as_slice(), *s, *s, image::ExtendedColorType::Rgba8))
+        .collect::<Result<Vec<_>, _>>()
+        .context("writing the icon")?;
+    let mut out = Vec::new();
+    image::codecs::ico::IcoEncoder::new(&mut out).encode_images(&frames).context("writing the icon")?;
+    Ok(out)
 }
 
 /// jpeg flattens transparency onto white (JPEG has none) and compresses.
@@ -120,6 +218,9 @@ pub fn to_size(img: Rgba, fmt: Format, quality: u8, max: u64, carried: &Carried)
     if max < 1024 {
         bail!("the size limit must be at least 1 KB");
     }
+    if fmt == Format::Ico {
+        bail!("an icon's size is set by its sides, not a size limit");
+    }
     let top = quality.clamp(1, 100);
     let fits = |b: &Vec<u8>| b.len() as u64 <= max;
     let mut img = img;
@@ -129,7 +230,7 @@ pub fn to_size(img: Rgba, fmt: Format, quality: u8, max: u64, carried: &Carried)
             return Ok(Sized { pixels: img, bytes: first, quality: top });
         }
         let mut smallest = first.len() as u64;
-        if fmt != Format::Png && top > MIN_QUALITY {
+        if fmt.has_quality() && top > MIN_QUALITY {
             let (mut lo, mut hi) = (MIN_QUALITY, top - 1);
             let mut best: Option<(Vec<u8>, u8)> = None;
             while lo <= hi {
@@ -209,6 +310,28 @@ mod tests {
         // PNG has no quality: only the size moves.
         let s = to_size(photo(400, 300), Format::Png, 85, 60 * 1024, &Carried::default()).unwrap();
         assert!(s.bytes.len() as u64 <= 60 * 1024 && s.pixels.w < 400);
+    }
+
+    #[test]
+    fn the_other_formats_are_written() {
+        let img = photo(300, 200);
+        for (fmt, magic) in [(Format::Gif, &b"GIF89a"[..]), (Format::Bmp, &b"BM"[..]), (Format::Tiff, &b"II*\0"[..]), (Format::Ico, &[0u8, 0, 1, 0][..])] {
+            let b = encode(&img, fmt, 80, Some(&Carried::default())).unwrap();
+            assert!(b.starts_with(magic), "{fmt:?}");
+            if fmt != Format::Ico {
+                let back = image::load_from_memory(&b).unwrap();
+                assert_eq!((back.width(), back.height()), (300, 200), "{fmt:?}");
+            }
+        }
+        assert_eq!((icon_side(300, 200), icon_side(100, 40), icon_side(8, 8)), (256, 64, 16));
+        // The icon: 256 down to 16, square.
+        let ico = encode(&img, Format::Ico, 80, None).unwrap();
+        assert_eq!(u16::from_le_bytes([ico[4], ico[5]]), 6);
+        assert_eq!(ico[6], 0); // 0 means 256 in an icon's directory
+        // GIF has no quality: a size limit makes it smaller instead.
+        let s = to_size(photo(400, 300), Format::Gif, 80, 40 * 1024, &Carried::default()).unwrap();
+        assert!(s.bytes.len() as u64 <= 40 * 1024 && s.pixels.w < 400);
+        assert!(to_size(photo(64, 64), Format::Ico, 80, 40 * 1024, &Carried::default()).is_err());
     }
 
     #[test]

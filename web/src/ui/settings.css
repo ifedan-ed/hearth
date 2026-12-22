@@ -1,0 +1,64 @@
+/* Settings and Administration pages (ui/settings.tsx; docs/design-system.md,
+   "Settings pages"). Hierarchy from structure, not decoration: the page
+   on the quiet grey, a head with the section's icon in a tile and one
+   line of what it holds, groups of rows as cards under a heading, each
+   row an icon tile, a name, its value under it and the control at its
+   end. No shadows or motion. One class per part and one level of
+   nesting, so an edit in one place cannot move another. Taken into
+   screens/settings/settings.css, so it loads with the sections only. */
+
+/* The page's grey, so each group shows as one card. */
+.settings-frame .app-content { background: var(--page-bg); }
+
+/* The head. */
+.settings-head { align-items: center; gap: 12px 16px; min-height: 64px; margin-bottom: 16px; padding-top: 8px; }
+.settings-head-text { flex: 1 1 10em; min-width: 0; }
+.settings-head h1 { font-size: var(--font-size-600); line-height: var(--line-height-500); font-weight: 600; overflow-wrap: anywhere; }
+.settings-head p { margin: 2px 0 0; color: var(--muted); font-size: var(--font-size-300); line-height: var(--line-height-300); }
+
+/* An icon in a small tile: the accent as a mark, never behind content
+   (AGENTS.md, "Surfaces"). An older row's first icon gets the same. */
+.settings-tile, .setting-label > .icon:first-child { box-sizing: content-box; display: grid; place-items: center; flex: none; padding: 8px; border-radius: var(--radius); background: var(--accent-soft); color: var(--accent); }
+.settings-tile-lg { padding: 12px; border-radius: var(--radius-lg); }
+
+/* A group: its heading, then one card of rows joined by dividers. */
+.settings-group { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.settings-group-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding-inline: 4px; }
+.settings-group-head h2, .settings-body .section-title { font-size: var(--font-size-400); line-height: var(--line-height-400); font-weight: 600; margin: 0; }
+.settings-group-action { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.settings-card { display: flex; flex-direction: column; min-width: 0; background: var(--surface); border: 1px solid var(--border-dark); border-radius: var(--radius); }
+.settings-card > * + :not(dialog) { border-top: 1px solid var(--border); }
+.settings-card > .setting { border-width: 0; border-radius: 0; background: none; }
+.settings-card > .setting + .setting { border-top-width: 1px; }
+.settings-card > .empty { padding: 40px 16px; }
+.settings-card > .error-text { margin: 0; border-radius: 0; padding-inline: 16px; }
+.settings-pad { padding: 16px; }
+.settings-pad > .narrow { max-width: 480px; }
+
+/* A row (SettingRow): the name takes the room, the control wraps under
+   it when the row is narrow. */
+.settings-row-label { flex: 1 1 10em; min-width: 0; }
+.settings-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.settings-row-text strong { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
+.settings-row-detail { color: var(--muted); font-size: var(--font-size-200); line-height: var(--line-height-200); overflow-wrap: anywhere; }
+.settings-row-control { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; min-width: 0; }
+.settings-row-control > select { max-width: 100%; min-width: 0; }
+.settings-row > .list.compact { margin: 4px -8px -4px 40px; }
+
+/* A section's own list, empty state or form straight on the page is a card too. */
+.settings-body > .stack > :is(.list, .empty), .settings-body > .narrow { background: var(--surface); border: 1px solid var(--border-dark); border-radius: var(--radius); }
+.settings-body > .stack > .list { overflow: hidden; }
+.settings-body > .stack > .list > li:last-child { border-bottom: 0; }
+.settings-body > .stack > .empty { padding: 40px 16px; }
+.settings-body > .narrow { padding: 16px; }
+
+/* States as chips with a dot: On, Answering. */
+.settings-body :is(.badge-ok, .badge-warn)::before { content: ''; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: currentColor; }
+
+@media (max-width: 720px) {
+  .settings-head { gap: 8px 12px; min-height: 56px; margin-bottom: 12px; padding-top: 4px; }
+  .settings-head h1 { font-size: var(--font-size-500); }
+  .settings-tile-lg { padding: 8px; border-radius: var(--radius); }
+  .settings-pad, .settings-body > .narrow { padding: 12px; }
+  .settings-row > .list.compact { margin-left: 0; }
+}

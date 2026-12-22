@@ -20,6 +20,8 @@ import (
 	"errors"
 	"log/slog"
 	"regexp"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -187,6 +189,9 @@ func (s *Service) work(ctx context.Context) {
 			var m Message
 			if m, err = s.message(c, j.userID, j.n); err == nil {
 				_, err = s.Send(c, j.userID, m)
+				if terr := s.tellTalk(c, j.userID, j.n); err == nil {
+					err = terr
+				}
 				if _, werr := s.SendWeb(c, j.userID, []WebMessage{bellMessage(m.Title, j.n)}, webSend{ttl: ttlNews, urgency: "normal"}); err == nil {
 					err = werr
 				}
@@ -222,7 +227,7 @@ func (s *Service) message(ctx context.Context, userID int64, n notifications.Not
 	if err != nil {
 		return Message{}, err
 	}
-	unread, err := store.New(s.d.Pool).CountUnreadNotifications(ctx, userID)
+	unread, err := store.New(s.d.Pool).CountUnreadNotifications(ctx, store.CountUnreadNotificationsParams{UserID: userID, Without: s.HiddenInApps(ctx, userID)})
 	if err != nil {
 		return Message{}, err
 	}
@@ -239,14 +244,75 @@ func (s *Service) Test(ctx context.Context, userID int64) (Report, error) {
 	return s.Send(ctx, userID, m)
 }
 
-// Send delivers m to every live alert device of a person now.
+// Send delivers m to every live alert device of a person now: their phones'
+// Hearth apps. Talk's own notifications are left out there for a person
+// with Hearth Talk (TalkOn).
 func (s *Service) Send(ctx context.Context, userID int64, m Message) (Report, error) {
+	if m.Kind == notifications.KindTalk {
+		// When it cannot be told, the alert goes: two are better than none.
+		if on, err := s.TalkOn(ctx, userID); err == nil && on {
+			return Report{}, nil
+		}
+	}
 	return s.send(ctx, userID, KindAlert, "", func(d device) error {
 		if d.ios {
 			return s.d.APNs.Send(ctx, d.env, d.token, m)
 		}
 		return s.d.FCM.Send(ctx, d.token, m)
 	})
+}
+
+// TalkOn says whether a person has Hearth Talk on any phone: a live token
+// for calls that this server can push to. Talk's notifications are then
+// Talk's alone (Maintainer, 2026-12-22: "Hearth has no business with this"):
+// the Hearth phone apps get no push of them, do not list them and do not
+// count them. Signed out of Talk, its session over or its token dead, the
+// Hearth apps have them again, so nobody misses calls altogether. The web,
+// which Talk is part of, always shows them.
+func (s *Service) TalkOn(ctx context.Context, userID int64) (bool, error) {
+	devs, err := store.New(s.d.Pool).ListPushDevices(ctx, store.ListPushDevicesParams{UserID: userID, Kind: KindVoIP})
+	if err != nil {
+		return false, err
+	}
+	for _, d := range devs {
+		ios := d.Platform == PlatformIOS
+		if !s.on(ios, KindVoIP) || (ios && d.ApnsEnvironment == nil) {
+			continue
+		}
+		if alive, err := s.d.Sessions.Alive(ctx, d.SessionID); err != nil || alive {
+			return alive, err
+		}
+	}
+	return false, nil
+}
+
+// HiddenInApps gives the kinds of notification the Hearth phone apps leave
+// out for a person (TalkOn); none when it cannot be told.
+func (s *Service) HiddenInApps(ctx context.Context, userID int64) []string {
+	if on, err := s.TalkOn(ctx, userID); err != nil || !on {
+		return []string{}
+	}
+	return []string{notifications.KindTalk}
+}
+
+// tellTalk gives Hearth Talk's phones a notification of Talk's that is no
+// call (new replies in a thread, a reminder), as the chat's: a call rings
+// there by itself.
+func (s *Service) tellTalk(ctx context.Context, userID int64, n notifications.Notification) error {
+	path, ok := strings.CutPrefix(n.Link, "/talk/r/")
+	if !ok || n.Kind != notifications.KindTalk || isCall(n.Kind, n.Subject) {
+		return nil
+	}
+	path, _, _ = strings.Cut(path, "?")
+	room, err := strconv.ParseInt(path, 10, 64)
+	if err != nil {
+		return nil
+	}
+	s.chatMu.Lock()
+	s.chatShown[chatKey{userID, room}] = true
+	s.chatMu.Unlock()
+	_, err = s.SendChat(ctx, userID, ChatPush{Room: room, Title: "Talk", Body: n.Subject})
+	return err
 }
 
 // device is one registered phone as a send sees it.
@@ -366,8 +432,17 @@ func (s *Service) Register(ctx context.Context, userID int64, sessionID, platfor
 	if err := s.mayTake(ctx, q, userID, token); err != nil {
 		return err
 	}
-	_, err := q.UpsertPushDevice(ctx, store.UpsertPushDeviceParams{UserID: userID, SessionID: sessionID,
+	before, err := q.PushDeviceByToken(ctx, token)
+	if err != nil {
+		return err
+	}
+	_, err = q.UpsertPushDevice(ctx, store.UpsertPushDeviceParams{UserID: userID, SessionID: sessionID,
 		Platform: platform, Token: token, ApnsEnvironment: envp, Kind: kind})
+	if err == nil && kind == KindVoIP && len(before) == 0 {
+		// Talk is new on this phone: the Hearth apps let go of what is
+		// Talk's (TalkOn), their icon's count with it.
+		s.Badge(userID)
+	}
 	return err
 }
 

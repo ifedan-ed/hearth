@@ -37,6 +37,7 @@ const (
 	OpRotate     = "rotate"     // Turns quarter turns clockwise
 	OpFlip       = "flip"       // Axis "h" or "v"
 	OpStraighten = "straighten" // Degrees, -45 to 45; the picture is cut to stay full
+	OpAngle      = "angle"      // Degrees, -180 to 180; the canvas grows and the corners take Fill
 	OpCrop       = "crop"       // X, Y, W, H as fractions
 	OpAdjust     = "adjust"     // Adjust's sliders
 	OpRedact     = "redact"     // Rects filled with Color; the pixels are replaced
@@ -64,12 +65,12 @@ const anchors = " tl tc tr cl c cr bl bc br "
 // Op is one operation. Only the fields its kind names are read; Validate
 // says which are wrong.
 type Op struct {
-	Op string `json:"op" enum:"rotate,flip,straighten,crop,adjust,redact,overlay,watermark,resize,pad,border"`
+	Op string `json:"op" enum:"rotate,flip,straighten,angle,crop,adjust,redact,overlay,watermark,resize,pad,border"`
 	// rotate
 	Turns int `json:"turns,omitempty" minimum:"0" maximum:"3"`
 	// flip
 	Axis string `json:"axis,omitempty" enum:"h,v,"`
-	// straighten
+	// straighten, angle
 	Degrees float64 `json:"degrees,omitempty"`
 	// crop
 	X float64 `json:"x,omitempty"`
@@ -92,7 +93,8 @@ type Op struct {
 	LongSide int     `json:"longSide,omitempty" minimum:"0" maximum:"30000" doc:"The longer side, in pixels"`
 	Fit      string  `json:"fit,omitempty" enum:"inside,exact,cover,contain," doc:"For a width and height: fit inside (the default), take the box exactly, fill it and cut the rest, or fit inside and pad to the box"`
 	Position string  `json:"position,omitempty" enum:"tl,tc,tr,cl,c,cr,bl,bc,br," doc:"cover: the part kept; contain and pad: where the picture sits (the middle by default)"`
-	// Fill is the colour around the picture (contain, pad, border):
+	// Fill is the colour around the picture (contain, pad, border, the
+	// corners of angle):
 	// #rrggbb, or #rrggbbaa with transparency; white when empty.
 	Fill string `json:"fill,omitempty" pattern:"^(#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?)?$"`
 	// pad: the ratio the canvas is widened or heightened to.
@@ -141,13 +143,23 @@ type WatermarkSpec struct {
 	Color   string  `json:"color,omitempty" pattern:"^(#[0-9a-fA-F]{6})?$"`
 }
 
-// Formats a render can write.
+// Formats a render can write. The last four are for converted copies
+// only: they keep no details and no colour profile (the colours are made
+// sRGB), GIF has 256 colours, and an icon holds the picture squared at
+// 16 to 256 pixels (imageops/src/encode.rs).
 const (
 	JPEG = "jpeg"
 	PNG  = "png"
 	WebP = "webp"
 	AVIF = "avif"
+	GIF  = "gif"
+	BMP  = "bmp"
+	TIFF = "tiff"
+	ICO  = "ico"
 )
+
+// HasQuality says whether a format's quality setting changes the file.
+func HasQuality(format string) bool { return format == JPEG || format == WebP || format == AVIF }
 
 // What a rendered copy keeps of the source's details (the colour profile
 // is always kept).
@@ -159,7 +171,7 @@ const (
 
 // Output is how the result is written.
 type Output struct {
-	Format   string `json:"format" enum:"jpeg,png,webp,avif"`
+	Format   string `json:"format" enum:"jpeg,png,webp,avif,gif,bmp,tiff,ico"`
 	Quality  int    `json:"quality,omitempty" minimum:"0" maximum:"100" doc:"1 to 100 (JPEG, WebP, AVIF); 0 means 85"`
 	Metadata string `json:"metadata,omitempty" enum:"all,no_location,none," doc:"What of the picture's details to keep; empty keeps all"`
 	// SRGB converts the colours from the picture's profile to sRGB and
@@ -201,6 +213,13 @@ func (o Op) Validate() error {
 	case OpStraighten:
 		if math.IsNaN(o.Degrees) || math.Abs(o.Degrees) > 45 {
 			return bad("degrees must be -45 to 45")
+		}
+	case OpAngle:
+		if math.IsNaN(o.Degrees) || math.IsInf(o.Degrees, 0) || math.Abs(o.Degrees) > 180 {
+			return bad("degrees must be -180 to 180")
+		}
+		if !fillColor.MatchString(o.Fill) {
+			return bad("fill is #rrggbb or #rrggbbaa")
 		}
 	case OpCrop:
 		if !fraction(o.X) || !fraction(o.Y) || !(o.W > 0 && o.W <= 1) || !(o.H > 0 && o.H <= 1) || o.X+o.W > 1.0001 || o.Y+o.H > 1.0001 {
@@ -315,7 +334,11 @@ func (r Recipe) Validate() error {
 		}
 	}
 	switch r.Output.Format {
-	case JPEG, PNG, WebP, AVIF:
+	case JPEG, PNG, WebP, AVIF, GIF, BMP, TIFF:
+	case ICO:
+		if r.Output.MaxBytes != 0 {
+			return fmt.Errorf("an icon's size is set by its sides, not a size limit")
+		}
 	default:
 		return fmt.Errorf("unknown output format %q", r.Output.Format)
 	}
@@ -352,8 +375,10 @@ func Extension(format string) string {
 	return "." + format
 }
 
-// FormatOf is the render format a MIME type is written in, or "" when
-// the engine cannot write it (HEIC, GIF, TIFF, BMP, SVG).
+// FormatOf is the render format a MIME type is written back in as a new
+// version, or "" when it is not (HEIC, SVG; and GIF, TIFF and BMP, which
+// the engine writes only as converted copies: a version must not lose a
+// GIF's frames or a TIFF's pages and profile).
 func FormatOf(mime string) string {
 	switch strings.ToLower(mime) {
 	case "image/jpeg", "image/jpg":

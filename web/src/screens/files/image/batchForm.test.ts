@@ -47,6 +47,20 @@ describe('batch form', () => {
       { op: 'watermark', watermark: { anchor: 'tile', size: 0.3, opacity: 0.7, file: 9 } })
     expect(request(f({ action: 'watermark', text: ' Ann ' }), [1])!.ops![0]).toMatchObject({ watermark: { text: 'Ann', color: '#ffffff' } })
   })
+  it('turns by any angle with the corners in a colour', () => {
+    expect(request(f({ action: 'rotate', turnBy: 'angle', angle: -30, fill: '#000000' }), [1])!.ops).toEqual([{ op: 'angle', degrees: -30, fill: '#000000' }])
+    expect(request(f({ action: 'rotate', turnBy: 'angle', angle: 0 }), [1])).toBeNull()
+    expect(request(f({ action: 'rotate', turnBy: 'angle', angle: 200 }), [1])).toBeNull()
+  })
+  it('converts to the formats for copies, an icon without a size limit', () => {
+    expect(request(f({ action: 'convert', format: 'gif', quality: 60 }), [1])).toEqual({ files: [1], ops: [], copy: true, format: 'gif' })
+    expect(request(f({ action: 'convert', format: 'ico', bySize: true, maxKB: 50 }), [1])).not.toHaveProperty('maxBytes')
+    expect(request(f({ action: 'convert', format: 'gif', bySize: true, maxKB: 50 }), [1])).toMatchObject({ maxBytes: 51200 })
+  })
+  it('fills a social size', () => {
+    const p = PRESETS.find((x) => x.id === 'ig-portrait')!
+    expect(resizeOp(f(p.patch))).toMatchObject({ width: 1080, height: 1350, fit: 'cover' })
+  })
   it('knows its presets', () => {
     expect(activePreset(initialForm)).toBeNull()
     for (const p of PRESETS) expect(activePreset(f(p.patch))).toBe(p.id)

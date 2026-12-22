@@ -130,7 +130,7 @@ func TestIdleGuests(t *testing.T) {
 			t.Fatalf("%s switched off", u.Username)
 		}
 	}
-	notes, err := e.q.ListNotifications(e.ctx, store.ListNotificationsParams{UserID: dan.ID, Limit: 5})
+	notes, err := e.q.ListNotifications(e.ctx, store.ListNotificationsParams{UserID: dan.ID, Without: []string{}, Lim: 5})
 	if err != nil || len(notes) == 0 || !strings.Contains(notes[0].Subject, "ada@uni.example.ac.uk") {
 		t.Fatalf("dan was not told: %+v %v", notes, err)
 	}

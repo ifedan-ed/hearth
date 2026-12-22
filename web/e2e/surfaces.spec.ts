@@ -66,7 +66,10 @@ const steps: Step[] = [
   screen('tasks', '/tasks'),
   screen('passwords', '/passwords'),
   screen('settings', '/settings'),
+  // A page of grouped cards on the page's grey (ui/settings.tsx).
+  screen('settings security', '/settings/security'),
   screen('admin', '/admin'),
+  screen('admin security', '/admin/security'),
 ]
 
 for (const primary of ['instance', '#c2410c']) {

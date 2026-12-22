@@ -69,9 +69,11 @@ Select a photo to open it.
 ## Editing a picture
 
 1. Open a picture and select Edit in the toolbar or under More.
-2. Select a tool. Resize opens first. Crop also lets you turn and
-   straighten the picture. Adjust and Filters change the light and colour.
-3. Select Save.
+2. Select a tool from the bar on the left (at the bottom on a phone).
+   Resize opens first. Rotate turns, flips and straightens the picture.
+   Adjust and Filters change the light and colour. Colour picks a colour
+   from the picture. Export changes the format and compresses.
+3. Select Save. Save shows the size and file size before and after.
 4. Choose Save as copy to keep a separate file beside the original, or
    Replace to keep the previous picture as a version.
 
@@ -91,11 +93,21 @@ new version.
 3. Enter Width (px) or Height (px). The other side changes to keep the
    picture's shape. For example, changing the width of a 1,600 × 1,200
    picture to 800 gives you 800 × 600 pixels.
-4. Check the original and new dimensions under the preview.
-5. Select Save.
+4. Check Before and After at the top of Resize: the dimensions and the
+   file size the new picture will have.
+5. Select Apply, or Cancel to go back to the size you had.
+6. Select Save.
 
 To scale both sides by the same percentage, select Percentage and
-enter Scale (%) or select a preset. For example, 50% halves each side.
+enter Scale (%) or select a preset. For example, 50% halves each side
+and 200% doubles it. Enlarging makes the picture bigger but adds no
+detail.
+
+To make a picture for a social site, a screen or a print, choose it in
+Preset size, for example Instagram post (1080 × 1080) or Full HD
+(1920 × 1080). The picture fills the size and its edges are cut evenly.
+Choose Fit instead to keep the whole picture with a background around
+it.
 Select Pixels to see the dimensions again. If a number is missing or
 outside the allowed range, switching between Pixels and Percentage
 keeps your entry. Correct it or select Reset size before saving.
@@ -113,8 +125,9 @@ already cropped the picture, Resize works on the area inside the frame.
 5. Select Save.
 
 For example, Fit centres a landscape photo in a square and adds space
-above and below it. Stretch fills the square by changing the photo's
-shape. Both keep the edges.
+above and below it. Fill covers the square and cuts the photo's left
+and right edges. Stretch fills the square by changing the photo's
+shape.
 
 ![Fitting a landscape photo into an 800 × 800 pixel square.](../images/photos-resize-fit.png)
 
@@ -127,26 +140,64 @@ Choose a percentage to link both dimensions to the picture again.
 
 ### Changing the file format and quality
 
-On a computer or phone, select Export. Choose JPEG, PNG, WebP or AVIF.
-For JPEG, WebP and AVIF you can adjust Quality. Check the estimated
-file size and dimensions before saving. Changing format makes a copy.
+On a computer or phone, select Export. Choose JPEG, PNG, WebP, AVIF,
+GIF, BMP, TIFF or ICO. For JPEG, WebP and AVIF you can adjust Quality.
+Check the estimated file size and dimensions before saving. Changing
+format makes a copy.
+
+To make a file no larger than a limit, for example for a form that
+accepts up to 500 KB, select To a file size and enter Largest file (KB)
+or select a preset. Hearth lowers the quality first. If that is not
+enough, or the format has no quality, it makes the picture smaller.
+
+GIF keeps 256 colours. ICO makes an icon for a website or a program:
+the picture is centred on a transparent square, at 256, 128, 64, 48, 32
+and 16 pixels. GIF, BMP, TIFF and ICO keep no camera or location
+details, and their colours are converted to sRGB.
 Under Details, you can remove the location or all camera details.
 AVIF exports and redacted pictures always omit camera and location
 details. JPEG fills transparent areas with white unless you choose a
 Background colour in Fit.
 
+## Rotating and flipping a picture
+
+1. In Edit, select Rotate.
+2. Select Turn left or Turn right to turn a quarter, or Flip
+   horizontally or Flip vertically.
+3. To turn by another angle, drag Angle or type the degrees.
+   - With Corners set to Crop, the picture is cut so no empty corners
+     show. This goes up to 45 degrees either way, for straightening a
+     horizon.
+   - With Corners set to Fill, the whole picture is kept and the picture
+     grows to fit it. Choose Transparent, White, Black or another
+     Corner colour. This goes up to 180 degrees either way.
+4. Select Save.
+
+JPEG has no transparency, so transparent corners are saved white.
+
+## Picking a colour
+
+1. In Edit, select Colour.
+2. Click or tap the picture. On a computer, the colour under the pointer
+   shows beside it.
+3. Copy the colour as HEX, RGB or HSL.
+
+The colour is taken from the picture as edited. Recent shows the last
+colours you picked.
+
 ## Cropping a picture
 
 1. In Edit, select Crop.
-2. Select an aspect ratio or enter Crop width (px) and Crop height (px)
-   under Exact crop and select Apply crop.
+2. Select an aspect ratio, choose a Preset size such as Instagram
+   portrait or A4, or enter Crop width (px) and Crop height (px) under
+   Exact crop and select Apply crop.
 3. Move the frame or drag a corner to choose the area to keep. For a
    fixed shape, you can drag up or down. The opposite corner stays put.
 4. Select Save.
 
 Only the part inside the frame is saved. An exact crop keeps the pixel
 dimensions you entered as you move the frame. Choosing another ratio
-clears the exact size. Reset undoes the crop and rotation.
+clears the exact size. Reset undoes the crop.
 
 ## Selecting several photos
 

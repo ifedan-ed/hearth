@@ -12,7 +12,7 @@ publish = false
 [dependencies]
 anyhow = "1.0.105"
 fast_image_resize = { version = "6.2.0", default-features = false, features = ["rayon"] }
-image = { version = "0.25.10", default-features = false, features = ["png", "gif", "tiff", "bmp", "webp", "avif", "rayon"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "gif", "tiff", "bmp", "ico", "webp", "avif", "rayon"] }
 img-parts = "0.4.2"
 kamadak-exif = "0.6.2"
 landlock = "0.4.8"

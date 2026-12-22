@@ -43,6 +43,7 @@ pub fn apply(root: &Path, img: Rgba, op: &Op, lim: &Limits) -> Result<Rgba> {
         Op::Rotate { turns } => Ok(rotate(img, *turns)),
         Op::Flip { axis } => Ok(flip(img, *axis)),
         Op::Straighten { degrees } => straighten(img, *degrees),
+        Op::Angle { degrees, fill } => angle(img, *degrees, fill, lim.max_pixels),
         Op::Crop { x, y, w, h } => crop(img, *x, *y, *w, *h),
         Op::Adjust(a) => {
             let mut img = img;
@@ -148,6 +149,78 @@ pub fn straighten(img: Rgba, deg: f64) -> Result<Rgba> {
         }
     });
     Rgba::from_vec(nw, nh, out)
+}
+
+/// The size a w x h picture has after turning by `deg` with its corners
+/// kept: the box around the turned picture. The editor computes the same
+/// (editState.ts, turnedSize).
+pub fn angled_size(w: u32, h: u32, deg: f64) -> (u32, u32) {
+    let (s, c) = deg.to_radians().sin_cos();
+    let (wf, hf) = (w as f64, h as f64);
+    let nw = (wf * c.abs() + hf * s.abs()).round().max(1.0) as u32;
+    let nh = (wf * s.abs() + hf * c.abs()).round().max(1.0) as u32;
+    (nw, nh)
+}
+
+/// angle turns the picture by any angle (clockwise positive, up to 180
+/// either way) about its centre and keeps all of it: the canvas grows to
+/// the box around the turned picture and the corners are filled with
+/// `fill` (transparent with "#rrggbbaa"). Whole quarter turns are exact
+/// (rotate); other angles are sampled bilinearly with premultiplied
+/// alpha, so the edge blends into the fill without a dark or light seam.
+pub fn angle(img: Rgba, deg: f64, fill: &str, max_pixels: u64) -> Result<Rgba> {
+    if !deg.is_finite() || deg.abs() > 180.0 {
+        bail!("the angle is -180 to 180 degrees");
+    }
+    let d = deg.rem_euclid(360.0);
+    for (q, turns) in [(0.0, 0u8), (90.0, 1), (180.0, 2), (270.0, 3), (360.0, 0)] {
+        if (d - q).abs() < 1e-9 {
+            return Ok(rotate(img, turns));
+        }
+    }
+    let bg = parse_color(fill)?;
+    let (nw, nh) = angled_size(img.w, img.h, deg);
+    if nw as u64 * nh as u64 > max_pixels {
+        bail!("the result would be too large ({nw} x {nh} pixels)");
+    }
+    let (cx, cy) = (img.w as f64 / 2.0, img.h as f64 / 2.0);
+    let (ncx, ncy) = (nw as f64 / 2.0, nh as f64 / 2.0);
+    let (s, c) = (-deg).to_radians().sin_cos();
+    let mut out = vec![0u8; crate::pixels::checked_len(nw, nh)?];
+    out.par_chunks_mut(nw as usize * 4).enumerate().for_each(|(y, row)| {
+        for x in 0..nw as usize {
+            let dx = x as f64 + 0.5 - ncx;
+            let dy = y as f64 + 0.5 - ncy;
+            let sx = c * dx - s * dy + cx - 0.5;
+            let sy = s * dx + c * dy + cy - 0.5;
+            row[x * 4..x * 4 + 4].copy_from_slice(&bilinear_over(&img, sx, sy, bg));
+        }
+    });
+    Rgba::from_vec(nw, nh, out)
+}
+
+/// bilinear_over samples (x, y) where anything outside the picture is
+/// the colour bg, interpolating premultiplied colours.
+fn bilinear_over(img: &Rgba, x: f64, y: f64, bg: [u8; 4]) -> [u8; 4] {
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (x - x0, y - y0);
+    let px = |xi: f64, yi: f64| -> [u8; 4] {
+        if xi < 0.0 || yi < 0.0 || xi >= img.w as f64 || yi >= img.h as f64 { bg } else { img.at(xi as u32, yi as u32) }
+    };
+    let corners = [(px(x0, y0), (1.0 - fx) * (1.0 - fy)), (px(x0 + 1.0, y0), fx * (1.0 - fy)), (px(x0, y0 + 1.0), (1.0 - fx) * fy), (px(x0 + 1.0, y0 + 1.0), fx * fy)];
+    let mut acc = [0f64; 4];
+    for (p, wgt) in corners {
+        let a = p[3] as f64 / 255.0;
+        for i in 0..3 {
+            acc[i] += p[i] as f64 * a * wgt;
+        }
+        acc[3] += a * wgt;
+    }
+    if acc[3] <= 1e-9 {
+        return [bg[0], bg[1], bg[2], 0];
+    }
+    let a = acc[3];
+    [(acc[0] / a).round().clamp(0.0, 255.0) as u8, (acc[1] / a).round().clamp(0.0, 255.0) as u8, (acc[2] / a).round().clamp(0.0, 255.0) as u8, (a * 255.0).round().clamp(0.0, 255.0) as u8]
 }
 
 fn bilinear(img: &Rgba, x: f64, y: f64) -> [u8; 4] {
@@ -402,6 +475,27 @@ mod tests {
             }
         }
         assert_eq!(r.at(4, 4), [4, 4, 0, 255]);
+    }
+
+    #[test]
+    fn angle_keeps_the_whole_picture() {
+        // 30 degrees: the box around a 40 x 30 picture.
+        let (w, h) = angled_size(40, 30, 30.0);
+        assert_eq!((w, h), (50, 46));
+        let a = angle(grid(40, 30), 30.0, "#ff000000", 1 << 30).unwrap();
+        assert_eq!((a.w, a.h), (w, h));
+        // The corners are the fill; the middle is the picture.
+        assert_eq!(a.at(0, 0)[3], 0);
+        assert_eq!(a.at(w - 1, h - 1)[3], 0);
+        assert_eq!(a.at(w / 2, h / 2)[3], 255);
+        let red = angle(grid(40, 30), -45.0, "#ff0000", 1 << 30).unwrap();
+        assert_eq!(red.at(0, 0), [255, 0, 0, 255]);
+        // Quarter turns are exact.
+        assert_eq!(angle(grid(3, 2), 90.0, "#000000", 1 << 30).unwrap().px, rotate(grid(3, 2), 1).px);
+        assert_eq!(angle(grid(3, 2), -90.0, "#000000", 1 << 30).unwrap().px, rotate(grid(3, 2), 3).px);
+        assert_eq!(angle(grid(3, 2), 180.0, "#000000", 1 << 30).unwrap().px, rotate(grid(3, 2), 2).px);
+        assert!(angle(grid(3, 2), 200.0, "#000000", 1 << 30).is_err());
+        assert!(angle(grid(400, 300), 45.0, "#000000", 1000).is_err());
     }
 
     #[test]

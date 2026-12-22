@@ -3,8 +3,8 @@
 // turns an Edit into the server's operations (internal/imageops), in the
 // one order both the live preview and the server apply them:
 //
-//   turn, flip, straighten, light and colour, redaction, drawings, crop,
-//   watermark, resize.
+//   turn, flip, straighten or turn by any angle, light and colour,
+//   redaction, drawings, crop, watermark, resize.
 //
 // Light and colour come before the crop (a crop changed afterwards keeps
 // them), and boxes and drawings are placed on the straightened picture,
@@ -49,14 +49,25 @@ export type Watermark = {
   color: string
 }
 
-export type Format = 'jpeg' | 'png' | 'webp' | 'avif'
-export type Output = { format: Format; quality: number; metadata: 'all' | 'no_location' | 'none' }
+// The formats the engine writes. The last four are for copies only
+// (internal/imageops: no details or colour profile, GIF in 256 colours,
+// an icon squared at 16 to 256 pixels).
+export type Format = 'jpeg' | 'png' | 'webp' | 'avif' | 'gif' | 'bmp' | 'tiff' | 'ico'
+export const hasQuality = (f: Format) => f === 'jpeg' || f === 'webp' || f === 'avif'
+// maxKB: compress to at most this many kilobytes (the engine lowers the
+// quality, then the size); null compresses by quality alone.
+export type Output = { format: Format; quality: number; metadata: 'all' | 'no_location' | 'none'; maxKB: number | null }
 
 export type Edit = {
   turns: number
   flipH: boolean
   flipV: boolean
   straighten: number
+  // angle turns by any angle and keeps the corners, filled with
+  // angleFill (#rrggbb or #rrggbbaa); straighten instead cuts them off.
+  // The Rotate tool sets one or the other, never both.
+  angle: number
+  angleFill: string
   crop: Rect
   aspect: Aspect | number // A custom pixel size locks the frame to width / height.
   adjust: Adjust
@@ -72,8 +83,8 @@ export const FULL: Rect = { x: 0, y: 0, w: 1, h: 1 }
 
 export function initialEdit(format: Format): Edit {
   return {
-    turns: 0, flipH: false, flipV: false, straighten: 0, crop: FULL, aspect: 'free', adjust: NO_ADJUST, filter: null,
-    redactions: [], shapes: [], watermark: null, resize: null, output: { format, quality: 85, metadata: 'all' },
+    turns: 0, flipH: false, flipV: false, straighten: 0, angle: 0, angleFill: '#ffffff00', crop: FULL, aspect: 'free', adjust: NO_ADJUST, filter: null,
+    redactions: [], shapes: [], watermark: null, resize: null, output: { format, quality: 85, metadata: 'all', maxKB: null },
   }
 }
 
@@ -98,11 +109,21 @@ export function straightenedSize(w: number, h: number, deg: number): [number, nu
   return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))]
 }
 
-// frameSize is the picture's size after turn and straighten (where the
-// crop, boxes and drawings are placed), for a source of w x h.
+// turnedSize mirrors imageops/src/ops.rs angled_size: the box around the
+// picture turned by deg, its corners kept.
+export function turnedSize(w: number, h: number, deg: number): [number, number] {
+  const t = deg * Math.PI / 180
+  const c = Math.abs(Math.cos(t))
+  const s = Math.abs(Math.sin(t))
+  return [Math.max(1, Math.round(w * c + h * s)), Math.max(1, Math.round(w * s + h * c))]
+}
+
+// frameSize is the picture's size after turn, straighten and angle (where
+// the crop, boxes and drawings are placed), for a source of w x h.
 export function frameSize(e: Edit, w: number, h: number): [number, number] {
   const [tw, th] = e.turns % 2 ? [h, w] : [w, h]
-  return straightenedSize(tw, th, e.straighten)
+  const [sw, sh] = straightenedSize(tw, th, e.straighten)
+  return e.angle ? turnedSize(sw, sh, e.angle) : [sw, sh]
 }
 
 // pictureSize uses the full file's dimensions, even though the canvas
@@ -200,6 +221,7 @@ export function recipe(e: Edit, w: number, h: number): Recipe {
   if (e.flipH) ops.push({ op: 'flip', axis: 'h' })
   if (e.flipV) ops.push({ op: 'flip', axis: 'v' })
   if (e.straighten) ops.push({ op: 'straighten', degrees: e.straighten })
+  if (e.angle) ops.push({ op: 'angle', degrees: e.angle, fill: e.angleFill })
   const a = effectiveAdjust(e)
   if (!isZero(a)) ops.push({ op: 'adjust', adjust: a })
   if (e.redactions.length) ops.push({ op: 'redact', rects: e.redactions, color: '#000000' })
@@ -215,7 +237,10 @@ export function recipe(e: Edit, w: number, h: number): Recipe {
   const size = pictureSize(e, w, h)
   if (size.error) throw new RangeError(size.error)
   if (size.op) ops.push(size.op)
-  return { ops, output: { format: e.output.format, quality: e.output.quality, metadata: e.output.metadata } }
+  const o = e.output
+  // An icon's size is its sides: it takes no size limit.
+  const maxBytes = o.maxKB && o.maxKB > 0 && o.format !== 'ico' ? Math.round(o.maxKB * 1024) : undefined
+  return { ops, output: { format: o.format, quality: o.quality, metadata: o.metadata, ...(maxBytes ? { maxBytes } : {}) } }
 }
 
 // History is undo and redo over Edits: a change made while dragging a

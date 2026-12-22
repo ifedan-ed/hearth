@@ -166,9 +166,9 @@ test('Files timeline: the view, the scrubber, a video, Edit with Replace or a co
   await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
   const ed = page.getByRole('dialog', { name: `Edit ${fileName}` })
   await expect(ed.locator('canvas.ed-canvas')).toBeVisible()
-  await ed.getByRole('tab', { name: 'Crop', exact: true }).click()
+  await ed.getByRole('tab', { name: 'Rotate', exact: true }).click()
   await ed.getByRole('button', { name: 'Turn right' }).click()
-  await ed.getByRole('slider', { name: 'Straighten', exact: true }).fill('6')
+  await ed.getByRole('slider', { name: 'Angle', exact: true }).fill('6')
   await shot(page, info, 'ftl-7-editor')
   // Save asks: Replace or Save as copy.
   await ed.getByRole('button', { name: 'Save', exact: true }).click()
@@ -246,7 +246,7 @@ test('Photos: a late Edit cannot switch the picture being saved', async ({ page,
     await edit.click()
     const ed = page.getByRole('dialog', { name: `Edit ${second.name}`, exact: true })
     await expect(ed.locator('canvas.ed-canvas')).toBeVisible({ timeout: 30_000 })
-    await ed.getByRole('tab', { name: 'Crop', exact: true }).click()
+    await ed.getByRole('tab', { name: 'Rotate', exact: true }).click()
     await ed.getByRole('button', { name: 'Turn right' }).click()
     const answered = page.waitForResponse(lookup)
     release()
@@ -318,7 +318,7 @@ test('Photos: edit a shared picture without permission to delete it', async ({ p
         continue
       }
       await expect(ed.locator('canvas.ed-canvas')).toBeVisible({ timeout: 30_000 })
-      await ed.getByRole('tab', { name: 'Crop', exact: true }).click()
+      await ed.getByRole('tab', { name: 'Rotate', exact: true }).click()
       await ed.getByRole('button', { name: 'Turn right' }).click()
       await ed.getByRole('button', { name: 'Save', exact: true }).click()
       if (replace) {

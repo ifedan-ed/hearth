@@ -9,8 +9,9 @@ import * as webauthn from '../../lib/webauthn'
 import * as browser from '../../shell/mailNotify'
 import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
-import { ask, Badge, Button, Copy, Dialog, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { SettingRow, SettingsGroup, SettingsPad } from '../../shell/Sections'
 import './settings.css'
+import { ask, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
 import '../../ui/sheet.css'
 
 // Keep the meeting account screen and its request off the profile and
@@ -52,8 +53,10 @@ export function Profile({ boot, setBoot }: ScreenProps) {
     void confirm.run()
   }
   return (
-    <div className="stack narrow">
-      <form className="stack" onSubmit={submit}>
+    <div className="stack">
+      <SettingsGroup title="Your details">
+      <SettingsPad>
+      <form className="stack narrow" onSubmit={submit}>
         {/* The username cannot change: shown as text, not as a field one cannot type in. */}
         <div className="field"><span className="field-name">Username</span><span className="field-value">{u.username}</span></div>
         <Field label="Display name" maxLength={128} value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" />
@@ -64,16 +67,22 @@ export function Profile({ boot, setBoot }: ScreenProps) {
         <ErrorText error={save.error} />
         <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Save</Button></div>
       </form>
+      </SettingsPad>
       {pending && (
-        <form className="stack" onSubmit={submitCode}>
+        <SettingsPad>
+        <form className="stack narrow" onSubmit={submitCode}>
           <Field label={`Code sent to ${pending}`} inputMode="numeric" autoComplete="one-time-code" maxLength={6} required autoFocus
             value={code} onChange={(e) => setCode(e.target.value)} />
           <ErrorText error={confirm.error} />
           <div className="actions"><Button kind="primary" type="submit" busy={confirm.busy}>Confirm</Button></div>
         </form>
+        </SettingsPad>
       )}
-      <BrowserNotifications />
-      <MentionMail />
+      </SettingsGroup>
+      <SettingsGroup title="Alerts">
+        <BrowserNotifications />
+        <MentionMail />
+      </SettingsGroup>
     </div>
   )
 }
@@ -97,12 +106,10 @@ function BrowserNotifications() {
   })
   return (
     <>
-      <div className="setting">
-        <span className="setting-label"><strong>Notifications in this browser</strong>
-          {permission === 'denied' && <span className="muted"> Blocked in this browser</span>}</span>
+      <SettingRow icon="bell" title="Notifications in this browser" detail={permission === 'denied' ? 'Blocked in this browser' : undefined}>
         <Switch label="Notifications in this browser" checked={on} disabled={!browser.supported || permission === 'denied' || turn.busy}
           onChange={(want) => void turn.run(want)} />
-      </div>
+      </SettingRow>
       <ErrorText error={turn.error} />
     </>
   )
@@ -116,10 +123,9 @@ function MentionMail() {
   if (!data) return null
   return (
     <>
-      <div className="setting">
-        <span className="setting-label"><strong>Email me mentions</strong></span>
+      <SettingRow icon="mail" title="Email me mentions">
         <Switch label="Email me mentions" checked={data.mailMentions} disabled={save.busy} onChange={(on) => void save.run(on)} />
-      </div>
+      </SettingRow>
       <ErrorText error={save.error} />
     </>
   )
@@ -143,6 +149,8 @@ export function Password() {
     if (!mismatch) void save.run()
   }
   return (
+    <SettingsGroup label="Change password">
+    <SettingsPad>
     <form className="stack narrow" onSubmit={submit}>
       <Field label="Current password" type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
       <Field label="New password" type="password" autoComplete="new-password" required minLength={8} value={next} onChange={(e) => setNext(e.target.value)} />
@@ -151,6 +159,8 @@ export function Password() {
       <ErrorText error={save.error} />
       <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Change password</Button></div>
     </form>
+    </SettingsPad>
+    </SettingsGroup>
   )
 }
 
@@ -190,19 +200,15 @@ export function Security() {
   return (
     <div className="stack">
       <ErrorText error={act.error instanceof DOMException ? null : act.error} />
-      <div className="setting">
-        <div className="setting-label"><Icon name="device" /><span><strong>Authenticator app</strong></span></div>
+      <SettingsGroup label="Ways to sign in">
+      <SettingRow icon="device" title="Authenticator app" detail={data.totp ? 'Codes from an app on your phone' : 'Not set up'}>
         {data.totp ? (
-          <div className="row"><Badge tone="ok">On</Badge><Button onClick={disableTOTP}>Turn off</Button></div>
+          <><Badge tone="ok">On</Badge><Button onClick={disableTOTP}>Turn off</Button></>
         ) : <Button kind="primary" onClick={() => setSetup(true)}>Set up</Button>}
-      </div>
+      </SettingRow>
 
-      <div className="setting setting-block">
-        <div className="setting-row">
-          <div className="setting-label"><Icon name="fingerprint" /><span><strong>Passkeys</strong></span></div>
-          {webauthn.supported() && <Button icon="plus" onClick={addPasskey} busy={act.busy}>Add passkey</Button>}
-        </div>
-        {passkeys.length > 0 && (
+      <SettingRow icon="fingerprint" title="Passkeys" detail={passkeys.length ? `${passkeys.length} saved` : 'None yet'}
+        block={passkeys.length > 0 && (
           <ul className="list compact">
             {passkeys.map((p) => (
               <li key={p.id}>
@@ -212,16 +218,16 @@ export function Security() {
               </li>
             ))}
           </ul>
-        )}
-      </div>
+        )}>
+        {webauthn.supported() && <Button icon="plus" onClick={addPasskey} busy={act.busy}>Add passkey</Button>}
+      </SettingRow>
 
       <KerberosLink />
 
-      <div className="setting">
-        <div className="setting-label"><Icon name="list" /><span><strong>Backup codes</strong>
-          {data.backupCodes.total > 0 && <span className="muted"> {data.backupCodes.unused} of {data.backupCodes.total} left</span>}</span></div>
+      <SettingRow icon="list" title="Backup codes" detail={data.backupCodes.total > 0 ? `${data.backupCodes.unused} of ${data.backupCodes.total} left` : 'None made'}>
         <Button onClick={newCodes}>{data.backupCodes.total > 0 ? 'New codes' : 'Make codes'}</Button>
-      </div>
+      </SettingRow>
+      </SettingsGroup>
 
       <Dialog open={renaming !== null} title="Rename passkey" onClose={() => setRenaming(null)}>
         <form className="stack" onSubmit={(e) => { e.preventDefault(); void rename() }}>
@@ -257,14 +263,9 @@ function KerberosLink() {
     if (await ask('Unlink Kerberos? This computer\'s sign-in no longer opens this account.', 'Unlink')) await api('DELETE', '/me/kerberos-link')
   })
   return (
-    <div className="setting setting-block">
-      <div className="setting-row">
-        <div className="setting-label"><Icon name="monitor" /><span><strong>Kerberos</strong>
-          {data.link && <span className="muted"> {data.link.principal}</span>}</span></div>
-        {data.link ? <Button onClick={unlink} busy={act.busy}>Unlink</Button> : <Button onClick={link} busy={act.busy}>Link this computer</Button>}
-      </div>
-      <ErrorText error={act.error} />
-    </div>
+    <SettingRow icon="monitor" title="Kerberos" detail={data.link ? data.link.principal : 'Not linked'} block={act.error ? <ErrorText error={act.error} /> : undefined}>
+      {data.link ? <Button onClick={unlink} busy={act.busy}>Unlink</Button> : <Button onClick={link} busy={act.busy}>Link this computer</Button>}
+    </SettingRow>
   )
 }
 
@@ -348,7 +349,11 @@ export function AppPasswords() {
   const mailboxes = data?.mailboxes ?? []
   return (
     <div className="stack">
-      <PhoneProfile onMade={reload} />
+      <SettingsGroup label="Phone profile">
+        <PhoneProfile onMade={reload} />
+      </SettingsGroup>
+      <SettingsGroup title="New device">
+      <SettingsPad>
       <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void create.run() }}>
         <Field label="Device name" required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} placeholder="Laptop" />
         {/* Mail passwords only where one can sign in: the server says so
@@ -376,8 +381,10 @@ export function AppPasswords() {
             Hearth Mail's host only then (mailServer, with mailScope). */}
         {data?.mailServer && <Button type="button" icon="device" onClick={() => setAndroid(true)}>Set up Android</Button>}
       </form>
+      </SettingsPad>
+      </SettingsGroup>
       <ErrorText error={create.error || revoke.error} />
-      {data === null ? <Loading /> : list.length === 0 ? <p className="muted">No app passwords</p> : (
+      {data === null ? <Loading /> : list.length === 0 ? <Empty icon="key" text="No app passwords" /> : (
         <ul className="list">
           {list.map((a) => (
             <li key={a.id}>
@@ -442,10 +449,9 @@ function PhoneProfile({ onMade }: { onMade: () => Promise<void> | void }) {
   }
   return (
     <>
-      <div className="setting">
-        <span className="setting-label"><strong>Phone profile</strong></span>
+      <SettingRow icon="device" title="Phone profile" detail="Contacts, calendars and mail for an iPhone or iPad">
         <Button icon="download" busy={open.busy || make.busy} onClick={() => void open.run()}>Download</Button>
-      </div>
+      </SettingRow>
       <ErrorText error={open.error || (boxes === null ? make.error : null)} />
       <Dialog open={boxes !== null} title="Phone profile" onClose={() => setBoxes(null)}>
         {boxes && (
@@ -548,9 +554,11 @@ export function Sessions() {
       {sessions.length > 1 && <div className="actions"><Button onClick={() => act.run('others')}>Sign out all other browsers</Button></div>}
       {/* A lost device (O9): everything ends, this browser too, and the
           apps delete Hearth's data when they next connect. */}
-      <div className="danger-zone">
-        <Button kind="danger" onClick={() => void wipe.run()}>Wipe all my devices</Button>
-      </div>
+      <SettingsGroup label="Lost device">
+        <SettingRow icon="alert" title="Lost device" detail="Ends every session and removes Hearth's data from the apps">
+          <Button kind="danger" onClick={() => void wipe.run()}>Wipe all my devices</Button>
+        </SettingRow>
+      </SettingsGroup>
       <ErrorText error={wipe.error} />
     </div>
   )
@@ -576,6 +584,8 @@ export function TimeZone() {
   })
   if (zone === null) return <Loading />
   return (
+    <SettingsGroup label="Time zone">
+    <SettingsPad>
     <form className="stack narrow" onSubmit={(e) => { e.preventDefault(); void save.run() }}>
       <div className="field">
         <label htmlFor="tz">Time zone</label>
@@ -588,6 +598,8 @@ export function TimeZone() {
       <ErrorText error={save.error} />
       <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Save</Button></div>
     </form>
+    </SettingsPad>
+    </SettingsGroup>
   )
 }
 
@@ -615,7 +627,8 @@ const CREDITS: { name: string; href: string; by: string; licence: string; licenc
 export function About() {
   useUsable()
   return (
-    <ul className="stack about-credits">
+    <SettingsGroup label="Works and licences">
+    <ul className="about-credits">
       {CREDITS.map((c) => (
         <li key={c.name} className="setting setting-block">
           <a href={c.href} target="_blank" rel="noreferrer" className="about-name">{c.name}</a>
@@ -625,5 +638,6 @@ export function About() {
         </li>
       ))}
     </ul>
+    </SettingsGroup>
   )
 }

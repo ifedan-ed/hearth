@@ -128,6 +128,11 @@ const (
 	VideoCallFrom = "Video call from "
 )
 
+// isCall says whether a bell notification is a ringing call's.
+func isCall(kind, subject string) bool {
+	return kind == notifications.KindTalk && (strings.HasPrefix(subject, CallFrom) || strings.HasPrefix(subject, VideoCallFrom))
+}
+
 // bellMessage is a notification of the bell as a browser shows it: the
 // instance's name over the subject, as on the phones. A call's bell
 // notification takes the call's tag: the browser gets the call's own ring
@@ -138,8 +143,7 @@ func bellMessage(title string, n notifications.Notification) WebMessage {
 		link = "/"
 	}
 	tag := BellTag(n.ID)
-	if room, ok := strings.CutPrefix(link, "/talk/r/"); ok && n.Kind == "talk" &&
-		(strings.HasPrefix(n.Subject, CallFrom) || strings.HasPrefix(n.Subject, VideoCallFrom)) {
+	if room, ok := strings.CutPrefix(link, "/talk/r/"); ok && isCall(n.Kind, n.Subject) {
 		tag = "hearth-call:" + room
 	}
 	return WebMessage{Kind: "bell", Title: title, Body: n.Subject, Tag: tag, URL: link}

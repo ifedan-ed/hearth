@@ -595,6 +595,18 @@ test('files: lists, menus, sidebar, viewers', async ({ page, baseURL }, info) =>
     const stage = (await page.locator('.ed-stage').boundingBox())!
     const first = (await page.locator('.ed-tool .ed-slider').first().boundingBox())!
     if (first.y < stage.y + stage.height - 1) w.findings.push({ step: 'picture-editor-adjust', kind: 'panel-under-stage', detail: `first slider at ${Math.round(first.y)}, stage ends ${Math.round(stage.y + stage.height)}` })
+    // The other tools a phone has, and Save's question.
+    for (const [tab, step] of [['Rotate', 'picture-editor-rotate'], ['Colour', 'picture-editor-colour'], ['Export', 'picture-editor-export'], ['Resize', 'picture-editor-resize']]) {
+      await page.getByRole('tab', { name: tab }).click()
+      await page.waitForTimeout(300)
+      await w.step(step)
+    }
+    await page.getByLabel('Width (px)', { exact: true }).fill('300')
+    await page.getByRole('button', { name: 'Apply', exact: true }).click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.waitForTimeout(400)
+    await w.step('picture-editor-save')
+    await page.keyboard.press('Escape')
     // Leave the editor and the viewer behind it.
     await page.goto('/files')
   })

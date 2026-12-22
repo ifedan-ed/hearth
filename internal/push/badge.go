@@ -54,7 +54,7 @@ func (s *Service) Badge(userID int64) {
 // SendBadge tells every live alert device of a person their unread count
 // now (the count read at sending, so a coalesced push is current).
 func (s *Service) SendBadge(ctx context.Context, userID int64) (Report, error) {
-	n, err := store.New(s.d.Pool).CountUnreadNotifications(ctx, userID)
+	n, err := store.New(s.d.Pool).CountUnreadNotifications(ctx, store.CountUnreadNotificationsParams{UserID: userID, Without: s.HiddenInApps(ctx, userID)})
 	if err != nil {
 		return Report{}, err
 	}

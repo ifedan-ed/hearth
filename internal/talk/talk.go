@@ -102,6 +102,9 @@ type Jobs interface {
 // Notifier is what Talk asks of Hearth's notifications.
 type Notifier interface {
 	Notify(ctx context.Context, q *store.Queries, userID int64, kind, subject, link string) (func(), error)
+	// ReadAt marks a person's notifications of a kind and place, with a
+	// subject beginning so, as read.
+	ReadAt(ctx context.Context, userID int64, kind, link string, begins ...string) error
 }
 
 // Phones is what Talk asks of Hearth's push: a call's state to people's

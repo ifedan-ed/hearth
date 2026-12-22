@@ -11,33 +11,47 @@
 // says the order of the steps): the picture turned, flipped and
 // straightened on a canvas, light and colour in WebGL (render.ts),
 // drawings and redaction boxes as SVG on top, the crop as a window onto
-// it, the watermark over that. On a phone the editor keeps to resize, crop, turn,
-// light, colour and export. Markup and watermarks need the wider canvas.
+// it, the watermark over that. On a phone the editor keeps to resize, crop, rotate,
+// light, colour, the colour picker and export. Markup and watermarks need
+// the wider canvas.
+//
+// The layout (Maintainer, 2026-12-21: "Image edit screen not the best"): the
+// shared editor bar on top (EditorBar, as the text and Markdown editors'),
+// the tools as a rail (a column on the left on a computer, a row at the
+// foot on a phone), the picture in the middle and the tool's panel with
+// its name, and for Resize a foot that applies or cancels the new size.
+// Save always asks, showing the size and file size before and after.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useData } from '../../../lib/data'
 import { useMedia } from '../../../lib/media'
 import { useBackCloses } from '../../../lib/viewport'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../../ui/ui'
+import { EditorBar } from '../../../ui/editorbar'
 import { can, filesApi, P, urls, type Item } from '../fapi'
-import { parent, splitExt } from '../paths'
+import { parent, size as bytes, splitExt } from '../paths'
 import { ownFormat, picturesApi, type PictureInfo } from './api'
 import { Icon } from '../../../ui/icons'
 import { change, changed, effectiveAdjust, frameSize, FULL, initialEdit, pictureSize, recipe, redo, start, undo, type Edit, type History, type PictureSize } from './editState'
 import { Colourist, cpuColour, drawGeometry, render } from './render'
 import { CropOverlay, MarkupLayer, Watermark } from './layers'
-import { AdjustPanel, CropPanel, ExportPanel, FiltersPanel, MarkupPanel, ResizePanel, WatermarkPanel, type Pen } from './panels'
+import { AdjustPanel, CropPanel, estimateText, ExportPanel, FiltersPanel, hexOf, limitError, MarkupPanel, PickerPanel, ResizePanel, RotatePanel, useEstimate, WatermarkPanel, type Pen, type Picked } from './panels'
+import type { Resize } from './resize'
 import './editor.css'
 
-type Tool = 'resize' | 'crop' | 'adjust' | 'filters' | 'markup' | 'watermark' | 'export'
-const TOOLS: { id: Tool; label: string; icon: 'crop' | 'tune' | 'filters' | 'brush' | 'watermark' | 'resize' | 'exportFile'; phone: boolean }[] = [
+type Tool = 'resize' | 'crop' | 'rotate' | 'adjust' | 'filters' | 'markup' | 'watermark' | 'picker' | 'export'
+const TOOLS: { id: Tool; label: string; icon: Parameters<typeof Icon>[0]['name']; phone: boolean }[] = [
   { id: 'resize', label: 'Resize', icon: 'resize', phone: true },
   { id: 'crop', label: 'Crop', icon: 'crop', phone: true },
+  { id: 'rotate', label: 'Rotate', icon: 'rotate', phone: true },
   { id: 'adjust', label: 'Adjust', icon: 'tune', phone: true },
   { id: 'filters', label: 'Filters', icon: 'filters', phone: true },
   { id: 'markup', label: 'Markup', icon: 'brush', phone: false },
   { id: 'watermark', label: 'Watermark', icon: 'watermark', phone: false },
+  { id: 'picker', label: 'Colour', icon: 'eyedropper', phone: true },
   { id: 'export', label: 'Export', icon: 'exportFile', phone: true },
 ]
+// The panel's heading where the rail's short name says less.
+const TITLES: Partial<Record<Tool, string>> = { rotate: 'Rotate and flip', picker: 'Colour picker', export: 'Export and compress' }
 
 // The viewer and its shortcuts must stay out of reach, including when
 // tabbing back past Cancel. Restore the viewer's focus on unmount.
@@ -62,9 +76,24 @@ export default function Editor({ item, writable, onClose, onSaved }: { item: Ite
   const [pen, setPen] = useState<Pen>({ kind: 'arrow', color: '#e53935', width: 6 })
   const [comparing, setComparing] = useState(false)
   const [saving, setSaving] = useState<'ask' | 'copy' | null>(null)
+  // The colour picker's last colour and the ones before it.
+  const [picked, setPicked] = useState<Picked | null>(null)
+  const [picks, setPicks] = useState<Picked[]>([])
   const e = hist.now
   const plan = info && pictureSize(e, info.width, info.height)
   const set = useCallback((patch: Partial<Edit>, merge = false) => setHist((h) => change(h, patch, merge)), [])
+  // The size Resize last applied: a size typed since then is a draft,
+  // shown on the picture, that its foot applies or cancels.
+  const [resizeBase, setResizeBase] = useState<Resize | null>(null)
+  const draft = tool === 'resize' && e.resize !== resizeBase
+  const choose = (t: Tool) => {
+    if (t === 'resize' && tool !== 'resize') setResizeBase(e.resize)
+    setTool(t)
+  }
+  const pick = useCallback((c: Picked) => {
+    setPicked(c)
+    setPicks((p) => [c, ...p.filter((x) => x.r !== c.r || x.g !== c.g || x.b !== c.b)].slice(0, 8))
+  }, [])
 
   // The picture's details and the copy the editor works on (the server's
   // 2048-pixel copy: upright, drawable by every browser, small enough for
@@ -105,7 +134,7 @@ export default function Editor({ item, writable, onClose, onSaved }: { item: Ite
   // Replace is offered when the edit keeps the file's own format and the
   // person may write it; otherwise only a copy.
   const canReplace = writable && own !== null && e.output.format === own
-  const canSave = changed(hist) || e.output.format !== own
+  const canSave = (changed(hist) || e.output.format !== own) && !limitError(e.output)
 
   if (item.foreign && folder.data === null && !folder.error) return <Loading />
   // Animated WebP, PNG and AVIF can reach Edit. Keep every tool closed,
@@ -120,6 +149,8 @@ export default function Editor({ item, writable, onClose, onSaved }: { item: Ite
     )
   }
 
+  const current = TOOLS.find((t) => t.id === tool)!
+  const status = save.busy ? 'Saving…' : changed(hist) ? 'Unsaved changes' : 'No changes'
   return (
     <dialog ref={showEditor} className="ed" data-surface="dialog" aria-label={`Edit ${item.name}`}
       onCancel={(ev) => {
@@ -135,62 +166,99 @@ export default function Editor({ item, writable, onClose, onSaved }: { item: Ite
           setHist((h) => (ev.shiftKey ? redo(h) : undo(h)))
         }
       }}>
-      <header className="ed-bar">
-        <IconButton icon="x" label="Cancel" onClick={() => void close()} />
-        <span className="ed-name">{item.name}</span>
-        <IconButton icon="undo" label="Undo" disabled={!hist.past.length} onClick={() => setHist(undo)} />
-        <IconButton icon="redo" label="Redo" disabled={!hist.future.length} onClick={() => setHist(redo)} />
-        <button type="button" className={`icon-btn${comparing ? ' on' : ''}`} aria-label="Compare with the original" title="Compare with the original"
-          onPointerDown={() => setComparing(true)} onPointerUp={() => setComparing(false)} onPointerLeave={() => setComparing(false)}
-          onPointerCancel={() => setComparing(false)} onBlur={() => setComparing(false)}
-          onKeyDown={(k) => (k.key === ' ' || k.key === 'Enter') && setComparing(true)} onKeyUp={() => setComparing(false)}>
-          <CompareIcon />
-        </button>
-        <span className="ed-spacer" />
-        {(canReplace || canCopy) && <Button kind="primary" icon="save" busy={save.busy} disabled={!info || info.animated || !!plan?.error || !canSave}
-          onClick={() => setSaving(canReplace ? 'ask' : 'copy')}>Save</Button>}
-      </header>
+      <div className="ed-bar" data-surface="toolbar">
+        <EditorBar
+          lead={<IconButton icon="x" label="Close" onClick={() => void close()} />}
+          title={<>
+            <Icon name="image" size={24} />
+            <span className="ed-name" title={item.name}>{item.name}</span>
+            <span className="ed-status" role="status">{status}</span>
+          </>}>
+          <div className="ed-history">
+            <IconButton icon="undo" label="Undo" disabled={!hist.past.length} onClick={() => setHist(undo)} />
+            <IconButton icon="redo" label="Redo" disabled={!hist.future.length} onClick={() => setHist(redo)} />
+            <button type="button" className={`icon-btn${comparing ? ' on' : ''}`} aria-label="Compare with the original" title="Compare with the original"
+              onPointerDown={() => setComparing(true)} onPointerUp={() => setComparing(false)} onPointerLeave={() => setComparing(false)}
+              onPointerCancel={() => setComparing(false)} onBlur={() => setComparing(false)}
+              onKeyDown={(k) => (k.key === ' ' || k.key === 'Enter') && setComparing(true)} onKeyUp={() => setComparing(false)}>
+              <CompareIcon />
+            </button>
+          </div>
+          {(canReplace || canCopy) && <Button kind="primary" icon="save" busy={save.busy} disabled={!info || info.animated || !!plan?.error || !canSave}
+            onClick={() => { setResizeBase(e.resize); setSaving(canReplace ? 'ask' : 'copy') }}>Save</Button>}
+        </EditorBar>
+      </div>
       {!canCopy && !canReplace && <div className="ed-note" role="status">Keep the original format to replace this picture. This folder does not allow copies.</div>}
       <ErrorText error={error || save.error} />
       {plan?.error && tool !== 'resize' && (
         <div className="ed-note" role="alert">
           <span>{plan.error}</span>
-          <Button kind="ghost" type="button" onClick={() => setTool('resize')}>Resize</Button>
+          <Button kind="ghost" type="button" onClick={() => choose('resize')}>Resize</Button>
         </div>
       )}
-      <div className="ed-main">
+      <div className={`ed-main ed-main-${tool}`}>
+        <nav className="ed-rail" role="tablist" aria-label="Tool" aria-orientation={phone ? 'horizontal' : 'vertical'}>
+          {TOOLS.filter((t) => !phone || t.phone).map((t) => (
+            <button key={t.id} type="button" role="tab" aria-selected={tool === t.id} aria-label={t.label} className={tool === t.id ? 'on' : ''} onClick={() => choose(t.id)}>
+              <ToolIcon name={t.icon} /><span aria-hidden>{t.label}</span>
+              {t.id === 'resize' && tool !== 'resize' && e.resize && <span className="ed-rail-dot" aria-hidden />}
+            </button>
+          ))}
+        </nav>
         {!src || !info || !plan ? <div className="ed-stage"><Loading /></div>
-          : <Canvas src={src} info={info} plan={plan} edit={e} tool={tool} pen={pen} comparing={comparing} set={set} />}
-        <aside className={`ed-panel ed-panel-${tool}`} aria-label="Tools">
-          <nav className="ed-tabs ed-picture-tabs" role="tablist">
-            {TOOLS.filter((t) => !phone || t.phone).map((t) => (
-              <button key={t.id} type="button" role="tab" aria-selected={tool === t.id} className={tool === t.id ? 'on' : ''} onClick={() => setTool(t.id)}>
-                <ToolIcon name={t.icon} /><span>{t.label}</span>
-              </button>
-            ))}
-          </nav>
+          : <Canvas src={src} info={info} plan={plan} edit={e} tool={tool} pen={pen} comparing={comparing} set={set} onPick={pick} />}
+        <aside className={`ed-panel ed-panel-${tool}`} aria-label="Tools" data-surface="panel">
+          <h2 className="ed-panel-head">{TITLES[tool] ?? current.label}</h2>
           <div className="ed-tool" key={tool}>
-            {tool === 'resize' && plan && <ResizePanel edit={e} set={set} plan={plan} />}
-            {tool === 'crop' && info && <CropPanel edit={e} set={set} info={info} onResize={() => setTool('resize')} />}
+            {tool === 'resize' && plan && info && <ResizePanel item={item} info={info} edit={e} set={set} plan={plan} onApply={() => setResizeBase(e.resize)} />}
+            {tool === 'crop' && info && <CropPanel edit={e} set={set} info={info} onResize={() => choose('resize')} />}
+            {tool === 'rotate' && <RotatePanel edit={e} set={set} />}
             {tool === 'adjust' && <AdjustPanel edit={e} set={set} />}
             {tool === 'filters' && <FiltersPanel edit={e} set={set} src={src} />}
             {tool === 'markup' && <MarkupPanel pen={pen} setPen={setPen} edit={e} set={set} />}
             {tool === 'watermark' && <WatermarkPanel edit={e} set={set} />}
+            {tool === 'picker' && <PickerPanel picked={picked} history={picks} onChoose={setPicked} />}
             {tool === 'export' && info && plan && <ExportPanel item={item} info={info} edit={e} set={set} plan={plan} />}
           </div>
+          {tool === 'resize' && (
+            <div className="ed-tool-foot">
+              <span className="ed-foot-state" role="status">{draft ? 'Not applied' : e.resize && plan && !plan.error ? `${plan.width} × ${plan.height} px` : ''}</span>
+              <Button kind="ghost" type="button" disabled={!draft} onClick={() => set({ resize: resizeBase })}>Cancel</Button>
+              <Button kind="primary" type="button" disabled={!draft || !!plan?.error} onClick={() => setResizeBase(e.resize)}>Apply</Button>
+            </div>
+          )}
         </aside>
       </div>
-      {saving === 'ask' && (
+      {saving === 'ask' && info && plan && (
         <Dialog open title="Save" onClose={() => setSaving(null)}>
+          <SaveSummary item={item} info={info} edit={e} plan={plan} />
+          <p className="muted ed-save-note">Replace keeps the current picture in Versions.</p>
           <ErrorText error={save.error} />
           <div className="actions">
-            {canCopy && <Button kind="ghost" type="button" onClick={() => setSaving('copy')}>Save as copy</Button>}
+            <Button kind="ghost" type="button" onClick={() => setSaving(null)}>Cancel</Button>
+            {canCopy && <Button type="button" onClick={() => setSaving('copy')}>Save as copy</Button>}
             <Button kind="primary" type="button" busy={save.busy} onClick={() => void save.run(false)}>Replace</Button>
           </div>
         </Dialog>
       )}
-      {saving === 'copy' && <SaveAs item={item} edit={e} busy={save.busy} error={save.error} onClose={() => setSaving(null)} onSave={(name) => void save.run(true, name)} />}
+      {saving === 'copy' && info && plan && <SaveAs item={item} info={info} edit={e} plan={plan} busy={save.busy} error={save.error} onClose={() => setSaving(null)} onSave={(name) => void save.run(true, name)} />}
     </dialog>
+  )
+}
+
+// SaveSummary is what Save will write, before and after: the size in
+// pixels and the file's format and size (measured by the server).
+function SaveSummary({ item, info, edit, plan }: { item: Item; info: PictureInfo; edit: Edit; plan: PictureSize }) {
+  const est = useEstimate(item, info, edit, plan)
+  const fmt = edit.output.format === 'jpeg' ? 'JPEG' : edit.output.format.toUpperCase().replace('WEBP', 'WebP')
+  const out = typeof est === 'object' && est ? est : null
+  return (
+    <dl className="ed-summary" data-testid="save-summary">
+      <dt>Size</dt>
+      <dd>{info.width} × {info.height} → <strong>{out ? `${out.width} × ${out.height}` : `${plan.width} × ${plan.height}`} px</strong></dd>
+      <dt>File</dt>
+      <dd>{bytes(item.size)} → <strong>{fmt} · {estimateText(est)}</strong></dd>
+    </dl>
   )
 }
 
@@ -216,8 +284,9 @@ function CompareIcon() {
 
 // Canvas is the preview: the picture drawn as the edit says, fitted to
 // the stage, with the tool's layer on top.
-function Canvas({ src, info, plan, edit, tool, pen, comparing, set }: {
+function Canvas({ src, info, plan, edit, tool, pen, comparing, set, onPick }: {
   src: ImageBitmap; info: PictureInfo; plan: PictureSize; edit: Edit; tool: Tool; pen: Pen; comparing: boolean; set: (p: Partial<Edit>, merge?: boolean) => void
+  onPick: (c: Picked) => void
 }) {
   const stage = useRef<HTMLDivElement>(null)
   const view = useRef<HTMLCanvasElement>(null)
@@ -251,12 +320,35 @@ function Canvas({ src, info, plan, edit, tool, pen, comparing, set }: {
     return () => cancelAnimationFrame(id)
     // Size, crop and marks only change the layout over this canvas. Keep
     // the same pixels while typing dimensions, including on the CPU path.
-  }, [src, edit.turns, edit.flipH, edit.flipV, edit.straighten, edit.adjust, edit.filter, geo]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [src, edit.turns, edit.flipH, edit.flipV, edit.straighten, edit.angle, edit.angleFill, edit.adjust, edit.filter, geo]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The colour picker reads the preview as drawn (the edit applied), one
+  // pixel at a time; the loupe follows the pointer on a computer.
+  const sampler = useMemo(() => document.createElement('canvas').getContext('2d', { willReadFrequently: true }), [])
+  const [loupe, setLoupe] = useState<{ x: number; y: number; c: Picked } | null>(null)
+  const sample = (ev: { clientX: number; clientY: number }): Picked | null => {
+    const out = view.current
+    if (!out || !sampler || !out.width) return null
+    const r = out.getBoundingClientRect()
+    const fx = (ev.clientX - r.left) / r.width
+    const fy = (ev.clientY - r.top) / r.height
+    if (fx < 0 || fy < 0 || fx >= 1 || fy >= 1) return null
+    sampler.canvas.width = 1
+    sampler.canvas.height = 1
+    sampler.clearRect(0, 0, 1, 1)
+    sampler.drawImage(out, Math.floor(fx * out.width), Math.floor(fy * out.height), 1, 1, 0, 0, 1, 1)
+    const [cr, cg, cb, ca] = sampler.getImageData(0, 0, 1, 1).data
+    return ca ? { r: cr, g: cg, b: cb, a: ca } : null
+  }
+  const stageAt = (ev: { clientX: number; clientY: number }) => {
+    const r = stage.current!.getBoundingClientRect()
+    return { x: ev.clientX - r.left, y: ev.clientY - r.top }
+  }
 
   // The window around the picture clips the selection before the padding
   // is shown. Scaling this window also scales every mark in the picture.
   // Never allocate a canvas the size of the file someone is exporting.
-  const full = tool === 'crop' || comparing
+  const full = tool === 'crop' || tool === 'rotate' || comparing
   const r = full ? FULL : plan.selection
   const [fw, fh] = comparing ? [info.width, info.height] : frame
   const w = full ? fw : plan.width
@@ -283,7 +375,23 @@ function Canvas({ src, info, plan, edit, tool, pen, comparing, set }: {
         {/* Crop uses the whole frame. Its handles extend past the image clip. */}
         {tool === 'crop' && !comparing && <CropOverlay edit={edit} frame={frame} set={set} />}
         {comparing && <Original src={src} />}
+        {tool === 'picker' && !comparing && (
+          <div className="ed-pick" data-testid="picker"
+            onPointerMove={(ev) => {
+              if (ev.pointerType !== 'mouse') return
+              const c = sample(ev)
+              setLoupe(c ? { ...stageAt(ev), c } : null)
+            }}
+            onPointerLeave={() => setLoupe(null)}
+            onClick={(ev) => { const c = sample(ev); if (c) onPick(c) }} />
+        )}
       </div>
+      {tool === 'picker' && loupe && (
+        // Placed at the pointer: the position and colour are data.
+        <div className="ed-loupe" style={{ left: loupe.x, top: loupe.y }} aria-hidden>
+          <span style={{ background: hexOf(loupe.c) }} />{hexOf(loupe.c)}
+        </div>
+      )}
       {caption && (
         <div className="ed-size-caption">
           <span>Original {info.width} × {info.height} px</span>
@@ -308,12 +416,13 @@ function Original({ src }: { src: ImageBitmap }) {
 }
 
 // SaveAs names the copy (the format's extension added).
-function SaveAs({ item, edit, busy, error, onClose, onSave }: { item: Item; edit: Edit; busy: boolean; error: unknown; onClose: () => void; onSave: (name: string) => void }) {
+function SaveAs({ item, info, edit, plan, busy, error, onClose, onSave }: { item: Item; info: PictureInfo; edit: Edit; plan: PictureSize; busy: boolean; error: unknown; onClose: () => void; onSave: (name: string) => void }) {
   const ext = edit.output.format === 'jpeg' ? '.jpg' : `.${edit.output.format}`
   const [name, setName] = useState(`${splitExt(item.name)[0]} (edited)${ext}`)
   return (
     <Dialog open title="Save as copy" onClose={onClose}>
-      <form onSubmit={(ev) => { ev.preventDefault(); if (name.trim()) onSave(name.trim()) }}>
+      <form className="stack" onSubmit={(ev) => { ev.preventDefault(); if (name.trim()) onSave(name.trim()) }}>
+        <SaveSummary item={item} info={info} edit={edit} plan={plan} />
         <Field label="Name" value={name} onChange={(ev) => setName(ev.target.value)} autoFocus />
         <ErrorText error={error} />
         <div className="actions">

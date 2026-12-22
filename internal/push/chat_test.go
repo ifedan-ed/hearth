@@ -160,6 +160,13 @@ func TestChatsReachTalkPhones(t *testing.T) {
 	if len(p) != 2 || p[1] != hex("c") || g != 2 {
 		t.Fatalf("reads pushed to %v and %d Android", p, g)
 	}
+	// The icon's number comes with both (nothing unread in this store).
+	if n := got[0]["aps"].(map[string]any)["badge"]; n != 0.0 {
+		t.Fatalf("the badge with new messages: %v", n)
+	}
+	if n := got[1]["aps"].(map[string]any)["badge"]; n != 0.0 {
+		t.Fatalf("the badge with a read chat: %v", n)
+	}
 	if got[1]["read"] != true {
 		t.Fatalf("read push: %v", got[1])
 	}

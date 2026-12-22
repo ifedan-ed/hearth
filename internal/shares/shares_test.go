@@ -201,7 +201,7 @@ func TestPermissionsCapsAndGuests(t *testing.T) {
 		t.Fatalf("eve still sees it: %v", err)
 	}
 	// The share reached eve under the bell.
-	if n, _ := e.q.CountUnreadNotifications(e.ctx, eve.ID); n == 0 {
+	if n, _ := e.q.CountUnreadNotifications(e.ctx, store.CountUnreadNotificationsParams{UserID: eve.ID, Without: []string{}}); n == 0 {
 		t.Fatal("no notification for eve")
 	}
 }

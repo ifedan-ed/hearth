@@ -7,6 +7,7 @@ import { useData } from '../../lib/data'
 import { when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import { Button, ErrorText, Loading, toast, useAction } from '../../ui/ui'
+import { SettingRow, SettingsGroup } from '../../shell/Sections'
 import '../settings/settings.css'
 import './digest.css'
 
@@ -55,41 +56,35 @@ export function Digest() {
   return (
     <form className="stack digest-settings" onSubmit={(e) => void save.run(e)}>
       {!data.mailEnabled && <p className="error-text">Mail is not set up on this server.</p>}
-      <label className="setting">
-        <span className="setting-label"><strong>Send the weekly summary</strong></span>
-        <input type="checkbox" checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
-      </label>
-      <label className="setting">
-        <span className="setting-label"><strong>Day</strong></span>
-        <select value={form.weekday} onChange={(e) => set({ weekday: Number(e.target.value) })}>
-          {days.map((d, i) => <option key={d} value={i}>{d}</option>)}
-        </select>
-      </label>
-      <label className="setting">
-        <span className="setting-label"><strong>Hour</strong></span>
-        <select value={form.hour} onChange={(e) => set({ hour: Number(e.target.value) })}>
-          {hours.map((h) => <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>)}
-        </select>
-      </label>
-      <label className="setting">
-        <span className="setting-label"><strong>Time zone</strong></span>
-        <select value={form.timeZone} onChange={(e) => set({ timeZone: e.target.value })}>
-          {zones(form.timeZone).map((z) => <option key={z} value={z}>{z}</option>)}
-        </select>
-      </label>
-      <div className="setting setting-block">
-        <div className="setting-row">
-          <span className="setting-label"><strong>Send to</strong></span>
+      <SettingsGroup label="Weekly summary settings">
+        <SettingRow as="label" icon="send" title="Send the weekly summary">
+          <input type="checkbox" checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
+        </SettingRow>
+        <SettingRow as="label" icon="calendar" title="Day">
+          <select value={form.weekday} onChange={(e) => set({ weekday: Number(e.target.value) })}>
+            {days.map((d, i) => <option key={d} value={i}>{d}</option>)}
+          </select>
+        </SettingRow>
+        <SettingRow as="label" icon="clock" title="Hour">
+          <select value={form.hour} onChange={(e) => set({ hour: Number(e.target.value) })}>
+            {hours.map((h) => <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>)}
+          </select>
+        </SettingRow>
+        <SettingRow as="label" icon="globe" title="Time zone">
+          <select value={form.timeZone} onChange={(e) => set({ timeZone: e.target.value })}>
+            {zones(form.timeZone).map((z) => <option key={z} value={z}>{z}</option>)}
+          </select>
+        </SettingRow>
+        <SettingRow icon="users" title="Send to"
+          detail={form.sendTo === 'addresses' ? undefined : <>{data.recipients.length ? data.recipients.join(', ') : 'No admin has an email address.'}
+            {data.adminsWithoutEmail > 0 && ` (${data.adminsWithoutEmail} without an address)`}</>}
+          block={form.sendTo === 'addresses' && <textarea aria-label="Addresses" rows={3} value={addresses} placeholder="ops@example.org" onChange={(e) => setAddresses(e.target.value)} />}>
           <select aria-label="Send to" value={form.sendTo} onChange={(e) => set({ sendTo: e.target.value as Settings['sendTo'] })}>
             <option value="admins">All admins</option>
             <option value="addresses">These addresses</option>
           </select>
-        </div>
-        {form.sendTo === 'addresses'
-          ? <textarea aria-label="Addresses" rows={3} value={addresses} placeholder="ops@example.org" onChange={(e) => setAddresses(e.target.value)} />
-          : <p className="muted small">{data.recipients.length ? data.recipients.join(', ') : 'No admin has an email address.'}
-            {data.adminsWithoutEmail > 0 && ` (${data.adminsWithoutEmail} without an address)`}</p>}
-      </div>
+        </SettingRow>
+      </SettingsGroup>
       {data.nextRun && <p className="muted small">Next: {when(data.nextRun)}</p>}
       <div className="row">
         <Button kind="primary" type="submit" busy={save.busy}>Save</Button>

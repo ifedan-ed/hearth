@@ -1,7 +1,9 @@
 /* Settings and Administration: setting rows, the two-factor QR code and
    backup codes, the admin lists, Appearance's theme cards and Theming's
    images. Loaded with those screens only, not with every first page. */
-.setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--border-dark); border-radius: var(--radius); min-height: 56px; }
+/* The settings pages' parts (ui/settings.tsx), in this stylesheet's chunk. */
+@import '../../ui/settings.css';
+.setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--border-dark); border-radius: var(--radius); min-height: 64px; }
 /* A list as wide as its longest choice wraps under its label and stays
    inside the row (Administration's Signing ran past it on a phone). */
 .setting > select { max-width: 100%; min-width: 0; }
@@ -43,7 +45,9 @@
 
 /* Appearance: each theme as a small picture of itself. */
 .theme-choice { flex-direction: row !important; flex-wrap: wrap; gap: 10px !important; }
-.theme-card { position: relative; display: flex !important; flex-direction: column; align-items: flex-start !important; gap: 6px !important; width: 150px; padding: 8px; border: 2px solid var(--border-dark); border-radius: var(--radius); cursor: pointer; }
+.theme-card { position: relative; display: flex !important; flex-direction: column; align-items: flex-start !important; gap: 8px !important; width: 156px; padding: 8px 8px 10px; border: 2px solid var(--border-dark); border-radius: var(--radius); background: var(--surface); cursor: pointer; transition: border-color var(--duration-fast) var(--ease); }
+.theme-card:hover { border-color: var(--border-max); }
+.theme-card:has(input:checked) { font-weight: 600; }
 .theme-card:has(input:checked) { border-color: var(--accent); }
 .theme-card input { position: absolute; opacity: 0; }
 .theme-card:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -59,8 +63,8 @@
 .theming-none { width: 100%; height: 100%; }
 
 /* Appearance, Apps: the person's order for the apps, a row each. */
-.app-order-list { list-style: none; margin: 4px -16px -12px; padding: 0; }
-.app-order-row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 16px 0 6px; border-top: 1px solid var(--border); background: var(--surface); }
+.app-order-list { list-style: none; margin: 8px -16px -12px; padding: 0; }
+.app-order-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 16px 0 6px; border-top: 1px solid var(--border); background: var(--surface); }
 .app-order-row:last-child { border-radius: 0 0 var(--radius) var(--radius); }
 .app-order-row > .icon { color: var(--muted); flex: none; }
 .app-order-row.off > .icon, .app-order-row.off .app-order-name { opacity: .5; }

@@ -26,7 +26,7 @@ import './editor.css'
 import '../../../ui/shared.css'
 
 const TABS: [Action, string][] = [['resize', 'Resize'], ['convert', 'Convert'], ['frame', 'Frame'], ['watermark', 'Watermark'], ['rotate', 'Turn'], ['strip', 'Details']]
-const FORMATS = [['jpeg', 'JPEG'], ['png', 'PNG'], ['webp', 'WebP'], ['avif', 'AVIF']] as const
+const FORMATS = [['jpeg', 'JPEG'], ['png', 'PNG'], ['webp', 'WebP'], ['avif', 'AVIF'], ['gif', 'GIF'], ['bmp', 'BMP'], ['tiff', 'TIFF'], ['ico', 'ICO (icon)']] as const
 const ANCHORS: Anchor[] = ['tl', 'tc', 'tr', 'cl', 'c', 'cr', 'bl', 'bc', 'br']
 const ANCHOR_NAMES: Record<Anchor, string> = { tl: 'Top left', tc: 'Top', tr: 'Top right', cl: 'Left', c: 'Middle', cr: 'Right', bl: 'Bottom left', bc: 'Bottom', br: 'Bottom right' }
 // The colours around a picture: transparent is kept by PNG, WebP and AVIF
@@ -136,7 +136,8 @@ export function Batch({ items, onDone, onClose }: SelectionDialogProps) {
   const output = usesOutput(form)
   const copiesOnly = convertsFormat(form)
   const preset = activePreset(form) ?? ''
-  const quality = output && form.format !== 'png' && !(a === 'convert' && form.bySize)
+  const lossless = ['png', 'gif', 'bmp', 'tiff', 'ico'].includes(form.format)
+  const quality = output && !lossless && !(a === 'convert' && form.bySize)
   const formats = [['', 'Same'], ...FORMATS] as const
   return (
     <Dialog open wide title={`Edit ${items.length} picture${items.length === 1 ? '' : 's'}`} onClose={onClose}>
@@ -172,8 +173,9 @@ export function Batch({ items, onDone, onClose }: SelectionDialogProps) {
           {a === 'convert' && (
             <>
               <Pick label="Format" value={form.format} options={formats} onChange={(v) => set({ format: v })} />
-              <Segmented label="Compress by" value={form.bySize ? 'size' : 'quality'} options={[['quality', 'Quality'], ['size', 'File size']] as const} onChange={(v) => set({ bySize: v === 'size' })} />
-              {form.bySize && <Num label="Largest file" unit="KB" max={1048576} value={form.maxKB} onChange={(v) => set({ maxKB: v })} />}
+              {form.format !== 'ico' && <Segmented label="Compress by" value={form.bySize ? 'size' : 'quality'} options={[['quality', 'Quality'], ['size', 'File size']] as const} onChange={(v) => set({ bySize: v === 'size' })} />}
+              {form.bySize && form.format !== 'ico' && <Num label="Largest file" unit="KB" max={1048576} value={form.maxKB} onChange={(v) => set({ maxKB: v })} />}
+              {form.format === 'ico' && <p className="muted">Icon sizes 16 to 256 px, squared.</p>}
             </>
           )}
           {quality && <Range label="Quality" min={1} max={100} value={form.quality} onChange={(v) => set({ quality: v })} />}
@@ -216,7 +218,17 @@ export function Batch({ items, onDone, onClose }: SelectionDialogProps) {
                 onPick={([it]: Item[]) => { setPicking(false); set({ markFile: { id: it.id, name: it.name } }) }} />}
             </>
           )}
-          {a === 'rotate' && <Segmented label="Turn" value={form.turns} options={[[1, 'Right'], [3, 'Left'], [2, 'Upside down']] as const} onChange={(v) => set({ turns: v })} />}
+          {a === 'rotate' && (
+            <>
+              <Segmented label="Turn by" value={form.turnBy} options={[['quarter', 'Quarter turns'], ['angle', 'Any angle']] as const} onChange={(v) => set({ turnBy: v })} />
+              {form.turnBy === 'quarter'
+                ? <Segmented label="Turn" value={form.turns} options={[[1, 'Right'], [3, 'Left'], [2, 'Upside down']] as const} onChange={(v) => set({ turns: v })} />
+                : <Row>
+                  <Num label="Angle" unit="°" min={-180} max={180} value={form.angle} onChange={(v) => set({ angle: v ?? 0 })} />
+                  <Fills value={form.fill} onChange={(v) => set({ fill: v })} />
+                </Row>}
+            </>
+          )}
           {a === 'strip' && <Segmented label="Remove" value={form.strip} options={[['no_location', 'Location'], ['none', 'All details']] as const} onChange={(v) => set({ strip: v })} />}
           <fieldset className="choice">
             <legend>Save</legend>

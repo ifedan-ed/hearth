@@ -378,7 +378,7 @@ func (s *Server) boot(ctx context.Context, sess *session.Session) (Boot, error) 
 	if u.Disabled {
 		return Boot{Apps: []App{}}, nil
 	}
-	unread, err := s.notes.Unread(ctx, u.ID)
+	unread, err := s.notes.Unread(ctx, u.ID, s.hiddenKinds(ctx, sess)...)
 	if err != nil {
 		return Boot{}, err
 	}

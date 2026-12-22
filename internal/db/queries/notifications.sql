@@ -1,17 +1,28 @@
 -- name: CreateNotification :one
 INSERT INTO notifications (user_id, kind, subject, link) VALUES ($1, $2, $3, $4) RETURNING *;
 
+-- The newest, leaving out some kinds (Talk's, in the Hearth phone apps of
+-- a person with Talk: push.Service.TalkOn). An empty list leaves out none;
+-- never NULL.
 -- name: ListNotifications :many
-SELECT * FROM notifications WHERE user_id = $1 ORDER BY id DESC LIMIT $2;
+SELECT * FROM notifications WHERE user_id = @user_id AND kind <> ALL (@without::text[]) ORDER BY id DESC LIMIT @lim;
 
 -- name: CountUnreadNotifications :one
-SELECT count(*) FROM notifications WHERE user_id = $1 AND read_at IS NULL;
+SELECT count(*) FROM notifications WHERE user_id = @user_id AND read_at IS NULL AND kind <> ALL (@without::text[]);
 
 -- name: MarkNotificationRead :execrows
 UPDATE notifications SET read_at = now() WHERE id = $1 AND user_id = $2 AND read_at IS NULL;
 
--- name: MarkAllNotificationsRead :execrows
-UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL;
+-- name: MarkAllNotificationsRead :many
+UPDATE notifications SET read_at = now() WHERE user_id = @user_id AND read_at IS NULL AND kind <> ALL (@without::text[]) RETURNING id;
+
+-- A person's unread notifications of one kind that open one place and
+-- whose subject begins in one of these ways (a ringing call's, answered).
+-- name: MarkNotificationsReadAt :many
+UPDATE notifications SET read_at = now()
+WHERE user_id = @user_id AND kind = @kind AND link = @link AND read_at IS NULL
+  AND subject LIKE ANY (@subjects::text[])
+RETURNING id;
 
 -- name: DeleteNotification :execrows
 DELETE FROM notifications WHERE id = $1 AND user_id = $2;
@@ -19,8 +30,9 @@ DELETE FROM notifications WHERE id = $1 AND user_id = $2;
 -- Clear all: every notification of a person up to the newest one the
 -- asker had listed (through; 0: every one), so one that arrived since is
 -- not deleted unseen.
--- name: DeleteNotificationsThrough :execrows
-DELETE FROM notifications WHERE user_id = $1 AND (sqlc.arg(through)::bigint = 0 OR id <= sqlc.arg(through)::bigint);
+-- name: DeleteNotificationsThrough :many
+DELETE FROM notifications WHERE user_id = @user_id AND (@through::bigint = 0 OR id <= @through::bigint)
+  AND kind <> ALL (@without::text[]) RETURNING id;
 
 -- What a person is told by mail (notification_prefs; no row: the
 -- defaults).

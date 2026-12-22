@@ -239,18 +239,19 @@ test('the picture editor', async ({ page, baseURL }, info) => {
   await expect(ed.getByRole('tab', { name: 'Export' })).toBeInViewport()
   await shot(page, info, 'pictures-10-editor')
 
-  // Crop: a square, turned right, straightened a little.
-  await ed.getByRole('tab', { name: 'Crop' }).click()
-  await ed.getByRole('radio', { name: 'Square' }).click()
+  // Rotate: turned right, straightened a little, flipped; then a square crop.
+  await ed.getByRole('tab', { name: 'Rotate' }).click()
   await ed.getByRole('button', { name: 'Turn right' }).click()
   if (phone) {
     await page.goBack()
     await page.getByRole('dialog', { name: 'Discard changes' }).getByRole('button', { name: 'Cancel' }).click()
     await expect(ed).toBeVisible()
   }
-  await ed.getByRole('radio', { name: 'Square' }).click()
-  await ed.getByRole('slider', { name: 'Straighten', exact: true }).fill('4')
+  await ed.getByRole('slider', { name: 'Angle', exact: true }).fill('4')
   await ed.getByRole('button', { name: 'Flip horizontally' }).click()
+  await shot(page, info, 'pictures-11-rotate')
+  await ed.getByRole('tab', { name: 'Crop' }).click()
+  await ed.getByRole('radio', { name: 'Square' }).click()
   // Drag the frame's corner in.
   const corner = ed.locator('[data-handle=se]')
   const cb = (await corner.boundingBox())!
@@ -334,7 +335,7 @@ test('the picture editor', async ({ page, baseURL }, info) => {
     await ed.getByRole('tab', { name: 'Export' }).click()
     await ed.getByRole('radio', { name: 'WebP' }).click()
     await ed.getByRole('slider', { name: 'Quality', exact: true }).fill('60')
-    await ed.getByRole('button', { name: '50%' }).click()
+    await ed.getByRole('button', { name: '50%', exact: true }).click()
     await expect(ed.getByTestId('estimate')).toHaveText(/→ \d+(\.\d)? KB · \d+ × \d+/, { timeout: 30_000 })
     await shot(page, info, 'pictures-16-export')
     // Another format cannot replace the file: Save asks only for the
@@ -421,7 +422,7 @@ for (const mode of ['width', 'percentage', 'fit', 'stretch']) {
       await expect(scale).toHaveValue('1001')
       await scale.fill('12.5')
       await expect(size).toHaveText('150 × 113 px')
-      await ed.getByRole('button', { name: '50%' }).click()
+      await ed.getByRole('button', { name: '50%', exact: true }).click()
     } else {
       await width.fill('600')
       await expect(height).toHaveValue('450')
@@ -596,7 +597,7 @@ test('the picture editor keeps keyboard focus while resizing a sideways photo', 
   await expect(height).toHaveValue('64')
   await width.fill('24')
   await expect(height).toHaveValue('32')
-  const cancel = ed.getByRole('button', { name: 'Cancel' })
+  const cancel = ed.getByRole('button', { name: 'Close', exact: true })
   await cancel.press('Shift+Tab')
   await expect(page.locator('.viewer-bar :focus, .viewer-nav:focus')).toHaveCount(0)
   // Even a direct focus request must not activate Close behind the
@@ -717,6 +718,147 @@ test('the picture editor saves an exact portrait crop', async ({ page, baseURL }
   expect(policy).toEqual([])
 })
 
+// Resize shows the size and file size before and after, Cancel puts the
+// size back, Apply keeps it, and Save asks with the same numbers before
+// anything is written; Replace keeps the picture before as a version.
+test('the picture editor resizes with a preview and asks before saving', async ({ page, baseURL }, info) => {
+  const policy = watchPolicy(page)
+  await page.goto('/')
+  const original = await photo(page, 1600, 1200, 2)
+  await setup(page, baseURL!, info, { 'tools.jpg': original })
+  test.skip(!(await (await page.request.get('/api/v1/auth/me')).json()).pictures, 'no picture engine')
+  const v = await open(page, 'tools.jpg')
+  await v.getByRole('button', { name: 'Edit' }).click()
+  const ed = page.getByRole('dialog', { name: 'Edit tools.jpg' })
+  const size = ed.getByLabel('Result size')
+  const apply = ed.getByRole('button', { name: 'Apply', exact: true })
+  const foot = ed.locator('.ed-tool-foot')
+  await expect(apply).toBeDisabled()
+  // A social size fills its frame, the middle kept.
+  await ed.getByLabel('Preset size').selectOption('ig-square')
+  await expect(size).toHaveText('1080 × 1080 px')
+  await expect(ed.getByRole('radio', { name: 'Fill', exact: true })).toBeChecked()
+  await expect(ed.getByTestId('resize-summary')).toContainText('1600 × 1200')
+  await expect(ed.getByTestId('resize-estimate')).toHaveText(/^\d+(\.\d)? (KB|MB)$/, { timeout: 30_000 })
+  await expect(foot.getByRole('status')).toHaveText('Not applied')
+  await expect(apply).toBeInViewport()
+  await shotThemes(page, info, 'pictures-40-resize-preset')
+  // Cancel puts the size back.
+  await foot.getByRole('button', { name: 'Cancel' }).click()
+  await expect(size).toHaveText('1600 × 1200 px')
+  await expect(apply).toBeDisabled()
+  // Enlarging is a percentage over 100.
+  await ed.getByRole('button', { name: 'Percentage' }).click()
+  await ed.getByRole('button', { name: '200%' }).click()
+  await expect(size).toHaveText('3200 × 2400 px')
+  await ed.getByRole('button', { name: 'Pixels' }).click()
+  await ed.getByLabel('Width (px)', { exact: true }).fill('800')
+  await expect(size).toHaveText('800 × 600 px')
+  await apply.click()
+  await expect(foot.getByRole('status')).toHaveText('800 × 600 px')
+  await expect(apply).toBeDisabled()
+  // Save asks, with the sizes before and after; nothing is written yet.
+  await ed.getByRole('button', { name: 'Save', exact: true }).click()
+  const dlg = page.getByRole('dialog', { name: 'Save', exact: true })
+  const summary = dlg.getByTestId('save-summary')
+  await expect(summary).toContainText('1600 × 1200 → 800 × 600 px')
+  await expect(summary).toContainText(/JPEG · \d+(\.\d)? (KB|MB)/, { timeout: 30_000 })
+  await shot(page, info, 'pictures-41-save-summary')
+  await dlg.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dlg).toHaveCount(0)
+  expect((await (await page.request.get('/api/v1/files/content?path=/tools.jpg')).body()).equals(original)).toBe(true)
+  await ed.getByRole('button', { name: 'Save', exact: true }).click()
+  await dlg.getByRole('button', { name: 'Replace' }).click()
+  await expect(ed).toHaveCount(0, { timeout: 30_000 })
+  const vers = await (await page.request.get('/api/v1/files/versions?path=/tools.jpg')).json()
+  expect(vers.versions.length).toBe(1)
+  const list = await (await page.request.get('/api/v1/files/list?path=/')).json()
+  const id = list.children.find((f: { name: string }) => f.name === 'tools.jpg').id
+  expect(await (await page.request.get(`/api/v1/pictures/${id}`)).json()).toMatchObject({ width: 800, height: 600 })
+  expect(policy).toEqual([])
+})
+
+// Rotate by any angle with the corners kept in a colour, the colour
+// picker on the result, and converting: a GIF compressed to a file size,
+// then an icon saved as a copy.
+test('the picture editor turns by any angle, picks colours and converts', async ({ page, baseURL }, info) => {
+  const policy = watchPolicy(page)
+  await page.goto('/')
+  // Red on the left, blue on the right.
+  const png = Buffer.from(await page.evaluate(() => {
+    const c = document.createElement('canvas')
+    c.width = 400
+    c.height = 300
+    const g = c.getContext('2d')!
+    g.fillStyle = '#d32f2f'
+    g.fillRect(0, 0, 200, 300)
+    g.fillStyle = '#1976d2'
+    g.fillRect(200, 0, 200, 300)
+    return c.toDataURL('image/png').split(',')[1]
+  }), 'base64')
+  await setup(page, baseURL!, info, { 'turn.png': png })
+  test.skip(!(await (await page.request.get('/api/v1/auth/me')).json()).pictures, 'no picture engine')
+  const v = await open(page, 'turn.png')
+  await v.getByRole('button', { name: 'Edit' }).click()
+  const ed = page.getByRole('dialog', { name: 'Edit turn.png' })
+  await expect(ed.locator('canvas.ed-canvas')).toHaveAttribute('data-drawn', /\d+/)
+
+  // Any angle: the corners kept, in black; the picture grows to 496 × 460.
+  await ed.getByRole('tab', { name: 'Rotate' }).click()
+  await ed.getByRole('button', { name: 'Fill', exact: true }).click()
+  await ed.getByLabel('Angle in degrees').fill('30')
+  await ed.getByRole('radio', { name: 'Black' }).click()
+  await expect(ed.getByRole('slider', { name: 'Angle', exact: true })).toHaveValue('30')
+  await shotThemes(page, info, 'pictures-42-rotate-angle')
+  await ed.getByRole('tab', { name: 'Resize' }).click()
+  await expect(ed.getByLabel('Result size')).toHaveText('496 × 460 px')
+
+  // The colour picker reads the edited picture: red left of the middle,
+  // black in a corner.
+  await ed.getByRole('tab', { name: 'Colour' }).click()
+  const layer = ed.getByTestId('picker')
+  const lb = (await layer.boundingBox())!
+  await page.mouse.click(lb.x + lb.width * 0.35, lb.y + lb.height * 0.5)
+  const hex = ed.locator('.ed-picked strong')
+  await expect(hex).toHaveText(/^#[0-9A-F]{6}$/)
+  const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
+  const [r, g, b] = rgb(await hex.innerText())
+  expect(r).toBeGreaterThan(170)
+  expect(g).toBeLessThan(90)
+  expect(b).toBeLessThan(90)
+  const corner = (await layer.boundingBox())!
+  await page.mouse.click(corner.x + 3, corner.y + 3)
+  await expect(hex).toHaveText(/^#0[0-9A-F]0[0-9A-F]0[0-9A-F]$/)
+  await expect(ed.getByRole('list', { name: 'Recent colours' }).getByRole('listitem')).toHaveCount(2)
+  await expect(ed.getByLabel('RGB')).toHaveText(/^rgb\(\d+ \d+ \d+\)$/)
+  await shotThemes(page, info, 'pictures-43-colour-picker')
+
+  // Export: a GIF under 20 KB (smaller, as GIF has no quality), then an
+  // icon, its largest square 256.
+  await ed.getByRole('tab', { name: 'Export' }).click()
+  await ed.getByRole('radio', { name: 'GIF' }).click()
+  await ed.getByRole('button', { name: 'To a file size' }).click()
+  await ed.getByLabel('Largest file (KB)').fill('20')
+  const estimate = ed.getByTestId('estimate')
+  await expect(estimate).toHaveText(/→ \d+(\.\d)? KB · \d+ × \d+$/, { timeout: 30_000 })
+  const kb = Number(/→ (\d+(?:\.\d)?) KB/.exec(await estimate.innerText())![1])
+  expect(kb).toBeLessThanOrEqual(20)
+  await shot(page, info, 'pictures-44-export-gif-size')
+  await ed.getByRole('radio', { name: 'ICO' }).click()
+  await expect(ed.getByRole('button', { name: 'To a file size' })).toHaveCount(0)
+  await expect(estimate).toHaveText(/· 256 × 256$/, { timeout: 30_000 })
+  await ed.getByRole('button', { name: 'Save', exact: true }).click()
+  const saveAs = page.getByRole('dialog', { name: 'Save as copy' })
+  await expect(saveAs.getByTestId('save-summary')).toContainText('ICO')
+  await expect(saveAs.getByLabel('Name')).toHaveValue('turn (edited).ico')
+  await saveAs.getByRole('button', { name: 'Save' }).click()
+  await expect(ed).toHaveCount(0, { timeout: 30_000 })
+  const icon = await page.request.get('/api/v1/files/content?path=' + encodeURIComponent('/turn (edited).ico'))
+  expect([...(await icon.body()).subarray(0, 4)]).toEqual([0, 0, 1, 0])
+  expect((await (await page.request.get('/api/v1/files/content?path=/turn.png')).body()).equals(png)).toBe(true)
+  expect(policy).toEqual([])
+})
+
 // The server's render matches the live preview: the same edit saved as a
 // PNG copy, scaled to the preview's size, differs on average by a few
 // levels at most.
@@ -729,7 +871,7 @@ test('the preview matches the saved picture', async ({ page, baseURL }, info) =>
   const v = await open(page, 'm.jpg')
   await v.getByRole('button', { name: 'Edit' }).click()
   const ed = page.getByRole('dialog', { name: 'Edit m.jpg' })
-  await ed.getByRole('tab', { name: 'Crop' }).click()
+  await ed.getByRole('tab', { name: 'Rotate' }).click()
   await ed.getByRole('button', { name: 'Turn left' }).click()
   await ed.getByRole('tab', { name: 'Adjust' }).click()
   for (const [label, value] of [['Exposure', '35'], ['Contrast', '25'], ['Highlights', '-30'], ['Shadows', '30'], ['Saturation', '-35'], ['Warmth', '40']]) {

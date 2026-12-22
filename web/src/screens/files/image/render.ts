@@ -61,7 +61,7 @@ export function colourUniforms(a: Adjust) {
   return { gain, gr: gain * (1 + 0.2 * t), gb: gain * (1 - 0.2 * t), sh: a.shadows / 100, hl: a.highlights / 100, k: 1 + a.contrast / 100, sat: 1 + a.saturation / 100 }
 }
 
-// drawGeometry draws the source turned, flipped and straightened at the
+// drawGeometry draws the source turned, flipped, straightened or angled at the
 // frame's size (frameSize at this source's scale) onto a 2D canvas.
 export function drawGeometry(src: CanvasImageSource & { width: number; height: number }, e: Edit, out: HTMLCanvasElement) {
   const [fw, fh] = frameSize(e, src.width, src.height)
@@ -70,11 +70,18 @@ export function drawGeometry(src: CanvasImageSource & { width: number; height: n
   const g = out.getContext('2d')!
   g.save()
   g.clearRect(0, 0, fw, fh)
+  // A turn by any angle keeps the corners in its fill (transparent
+  // leaves the canvas clear), as imageops/src/ops.rs angle does.
+  if (e.angle && !/^#[0-9a-f]{6}00$/i.test(e.angleFill)) {
+    g.fillStyle = e.angleFill
+    g.fillRect(0, 0, fw, fh)
+  }
   g.imageSmoothingQuality = 'high'
   // Read backwards: the source is turned, then flipped, then straightened
-  // about the centre, as the server's operations run.
+  // or turned by an angle about the centre, as the server's operations
+  // run (the editor sets only one of the two).
   g.translate(fw / 2, fh / 2)
-  g.rotate(e.straighten * Math.PI / 180)
+  g.rotate((e.straighten + e.angle) * Math.PI / 180)
   g.scale(e.flipH ? -1 : 1, e.flipV ? -1 : 1)
   g.rotate(e.turns * Math.PI / 2)
   g.drawImage(src, -src.width / 2, -src.height / 2)

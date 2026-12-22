@@ -105,4 +105,8 @@ describe('single-picture Resize', () => {
     expect(resizePlan(high, src, 'png').width).toBe(30000)
     expect(resizePlan(high, src, 'webp').error).toContain('WebP')
   })
+  it('fills a box and cuts the rest for a social size', () => {
+    const plan = resizePlan({ kind: 'box', width: 1080, height: 1080, fit: 'cover', fill: '#ffffff' }, { width: 1600, height: 1200 }, 'jpeg')
+    expect(plan).toMatchObject({ width: 1080, height: 1080, image: { x: -180, y: 0, w: 1440, h: 1080 }, op: { op: 'resize', fit: 'cover', width: 1080, height: 1080 } })
+  })
 })

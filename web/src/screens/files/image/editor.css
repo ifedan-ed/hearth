@@ -4,11 +4,28 @@
 /* Native dialogs normally reserve a margin around a small sheet.
    Editing still occupies the whole viewport, including the safe areas. */
 dialog.ed { margin: 0; border: 0; width: auto; height: auto; max-width: none; max-height: none; overflow: hidden; }
-.ed { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: var(--surface); color: var(--text);
+.ed { position: fixed; inset: 0 0 var(--kb) 0; z-index: 70; display: flex; flex-direction: column; background: var(--surface); color: var(--text);
   padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
-.ed-bar { display: flex; align-items: center; gap: 6px; min-height: 52px; padding: 6px 16px 6px 10px; border-bottom: 1px solid var(--border); }
-.ed-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; padding: 0 6px; max-width: 40%; }
+/* The bar: the shared editor bar (ui/editorbar.tsx), as the text and
+   Markdown editors draw it (textEditor.css): Close, the picture's name
+   and state, the history, Save. */
+.ed-bar { flex: none; background: var(--surface); border-bottom: 1px solid var(--border); }
+.ed-bar .editor-bar { padding: 8px 20px 8px 12px; gap: 8px; position: static; }
+.ed-bar .editor-bar h1 { display: flex; align-items: center; gap: 12px; font-size: var(--font-size-400); font-weight: 600; }
+.ed-bar .editor-bar h1 > svg { flex: none; color: var(--accent); }
+.ed-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-status { flex: none; white-space: nowrap; font-size: var(--font-size-200); font-weight: 400; color: var(--muted); }
+.ed-history { display: flex; align-items: center; gap: 2px; padding-right: 12px; margin-right: 4px; border-right: 1px solid var(--border-dark); }
+.ed-bar .btn-primary { min-width: 88px; }
+/* The SVG code view's bar: a plain row of its own. */
+header.ed-bar { display: flex; align-items: center; gap: 6px; min-height: 52px; padding: 6px 16px 6px 10px; }
+header.ed-bar .ed-name { font-weight: 500; padding: 0 6px; max-width: 40%; }
 .ed-spacer { flex: 1; }
+/* Tabs (the SVG code view's Code and Preview on a phone). */
+.ed-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 6px; border-bottom: 1px solid var(--border); }
+.ed-tabs button { min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--font-size-200); cursor: pointer; padding: 4px 2px; }
+.ed-tabs button:hover { background: var(--surface-2); color: var(--text); }
+.ed-tabs button.on { background: var(--accent-soft); color: var(--accent-soft-text); }
 /* Drawn inside the viewer's dark frame: its light icon colour must not
    carry over onto the editor's surface. */
 .ed .icon-btn { color: var(--text); }
@@ -16,14 +33,19 @@ dialog.ed { margin: 0; border: 0; width: auto; height: auto; max-width: none; ma
 .ed .icon-btn:disabled { color: var(--muted); opacity: .5; }
 .ed-bar .icon-btn.on { background: var(--accent-soft); color: var(--accent-soft-text); }
 .ed-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 2px 16px; background: var(--accent-soft); color: var(--accent-soft-text); font-size: var(--font-size-300); }
-.ed-main { flex: 1; min-height: 0; display: flex; }
+.ed-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 80px minmax(0, 1fr) 368px; grid-template-rows: minmax(0, 1fr); }
+.ed-main > .ed-rail { grid-column: 1; grid-row: 1; }
+.ed-main > .ed-stage { grid-column: 2; grid-row: 1; }
+.ed-main > .ed-panel { grid-column: 3; grid-row: 1; }
 .ed-stage { flex: 1; min-width: 0; position: relative; display: grid; place-items: center; background: var(--media-bg); overflow: hidden; touch-action: none; }
 .ed-view { position: relative; overflow: hidden; }
 .ed-image { position: absolute; overflow: hidden; }
 .ed-layer { position: absolute; }
-.ed-size-caption { position: absolute; bottom: 8px; inset-inline: 8px; display: flex; justify-content: center; gap: 8px;
+.ed-size-caption { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; justify-content: center; gap: 8px;
+  flex-wrap: wrap; max-width: calc(100% - 16px); padding: 4px 12px; border-radius: var(--radius-lg); background: var(--overlay);
   color: var(--on-colour); font-size: var(--font-size-200); font-variant-numeric: tabular-nums; }
 .ed-size-caption output { font-weight: 600; }
+.ed-size-caption > * { white-space: nowrap; }
 .ed-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ed-original { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .ed-markup { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
@@ -50,21 +72,73 @@ dialog.ed { margin: 0; border: 0; width: auto; height: auto; max-width: none; ma
 .h-n { left: 50%; top: 0; cursor: ns-resize; } .h-s { left: 50%; top: 100%; cursor: ns-resize; }
 .h-w { left: 0; top: 50%; cursor: ew-resize; } .h-e { left: 100%; top: 50%; cursor: ew-resize; }
 
-/* The tools: a column on the right, the tabs on top. */
-.ed-panel { width: 372px; flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--surface); }
-.ed-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 6px; border-bottom: 1px solid var(--border); }
-.ed-tabs button { min-width: 44px; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--font-size-200); cursor: pointer; padding: 4px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The sixth tool, Watermark, needs room for its full label. */
-@media (min-width: 721px) {
-  .ed-picture-tabs { grid-template-columns: repeat(5, minmax(44px, 1fr)) max-content minmax(44px, 1fr); }
-}
-.ed-tabs button:hover { background: var(--surface-2); color: var(--text); }
-.ed-tabs button.on { background: var(--accent-soft); color: var(--accent-soft-text); }
+/* The rail: every tool with its icon and name, a column on the left (a
+   row at the foot on a phone). The chosen one is marked with the accent
+   at its edge and a soft ground, as Fluent's navigation. */
+.ed-rail { display: flex; flex-direction: column; gap: 4px; padding: 8px; background: var(--surface); border-right: 1px solid var(--border); overflow: auto; }
+.ed-rail button { position: relative; min-width: 44px; min-height: 56px; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--font-size-100); line-height: 1.2;
+  cursor: pointer; padding: 4px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  transition: background var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease); }
+.ed-rail button > span:not(.ed-rail-dot) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ed-rail button:hover { background: var(--surface-2); color: var(--text); }
+.ed-rail button.on { background: var(--accent-soft); color: var(--accent-soft-text); font-weight: 600; }
+.ed-rail button.on::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: var(--radius-pill); background: var(--accent); }
+.ed-rail-dot { position: absolute; top: 8px; right: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+/* The panel: the tool's name, its controls (scrolling) and a foot. */
+.ed-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--surface); }
+.ed-panel-head { flex: none; margin: 0; padding: 16px 20px 8px; font-size: var(--font-size-500); line-height: var(--line-height-500); font-weight: 600; }
+.ed-tool-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border); background: var(--surface); }
+.ed-foot-state { flex: 1; min-width: 0; color: var(--muted); font-size: var(--font-size-200); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Before and after: two cards side by side, the new size accented. */
+.ed-before-after { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+.ed-before-after > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); font-variant-numeric: tabular-nums; min-width: 0; }
+.ed-before-after > div.changed { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-soft-text); }
+.ed-before-after > svg { color: var(--muted); }
+.ed-before-after strong { font-size: var(--font-size-400); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ed-ba-label { font-size: var(--font-size-100); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.ed-before-after > div.changed .ed-ba-label { color: inherit; }
+.ed-ba-size { font-size: var(--font-size-200); }
+/* Rotate's four buttons as tiles: an icon over its name. */
+.ed-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.ed-tiles button { min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 8px 4px;
+  border: 1px solid var(--border-max); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; font-size: var(--font-size-100); line-height: 1.2; text-align: center; cursor: pointer; }
+.ed-tiles button:hover { background: var(--surface-2); }
+.ed-tiles button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-soft-text); }
+.ed-angle { display: flex; align-items: flex-end; gap: 12px; }
+.ed-angle .ed-slider { flex: 1; min-width: 0; }
+.ed-angle-field { display: flex; align-items: center; gap: 4px; }
+.ed-angle-field .ed-input { width: 84px; font-variant-numeric: tabular-nums; }
+.ed-swatch-pick { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--border-max); overflow: hidden; display: grid; place-items: center; cursor: pointer;
+  background: conic-gradient(var(--danger), var(--warn), var(--ok), var(--accent), var(--danger)); }
+.ed-swatch-pick.on { outline: 3px solid var(--accent); outline-offset: 2px; }
+.ed-swatch-pick input { opacity: 0; width: 100%; height: 100%; cursor: pointer; border: 0; padding: 0; }
+.ed-formats button { min-width: 60px; justify-content: center; }
+/* The colour picker: a crosshair over the picture, a loupe at the
+   pointer, and the colour in the panel. */
+.ed-pick { position: absolute; inset: 0; cursor: crosshair; touch-action: manipulation; }
+.ed-loupe { position: absolute; z-index: 3; transform: translate(16px, 16px); pointer-events: none; display: flex; align-items: center; gap: 8px;
+  padding: 4px 10px 4px 4px; border-radius: var(--radius-pill); background: var(--surface); color: var(--text); box-shadow: var(--shadow-8);
+  font-size: var(--font-size-200); font-variant-numeric: tabular-nums; }
+.ed-loupe span { width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--border-dark); }
+.ed-picked { display: flex; align-items: center; gap: 16px; }
+.ed-picked strong { font-size: var(--font-size-500); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ed-picked-swatch { width: 72px; height: 72px; flex: none; border-radius: var(--radius); border: 1px solid var(--border-dark); box-shadow: var(--shadow-2); }
+.ed-picked-swatch.none { background: repeating-conic-gradient(var(--surface-3) 0% 25%, var(--surface) 0% 50%) 0 0 / 12px 12px; }
+.ed-colour-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 8px; }
+.ed-colour-row > span { color: var(--muted); font-size: var(--font-size-200); font-weight: 600; }
+.ed-colour-row .copy { margin: 0; }
+/* Save's summary: what is written, before and after. */
+.ed-summary { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin: 0 0 8px; font-variant-numeric: tabular-nums; }
+.ed-summary dt { color: var(--muted); }
+.ed-summary dd { margin: 0; }
+.ed-summary strong { font-weight: 600; }
+.ed-save-note { margin: 0 0 8px; }
 /* min-height 0: the tool scrolls inside the panel. Without it, a tool
    taller than the phone's panel (46dvh, tabs below it, column-reverse)
    ran out of its top, under the picture: the first slider's name was
    hidden there. */
-.ed-tool { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
+.ed-tool { flex: 1; min-height: 0; overflow: auto; padding: 8px 20px 20px; }
 .ed-group { display: flex; flex-direction: column; gap: 16px; }
 .ed-group > .btn { align-self: flex-start; }
 .ed-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -75,6 +149,8 @@ dialog.ed { margin: 0; border: 0; width: auto; height: auto; max-width: none; ma
 .ed-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .ed-chips button { min-height: 36px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border-max); border-radius: var(--radius-pill); background: var(--surface); color: var(--text); font: inherit; font-size: var(--font-size-300); cursor: pointer; }
 .ed-chips button:hover { background: var(--surface-2); }
+.ed-chips-even { display: grid; grid-template-columns: repeat(auto-fit, minmax(40px, 1fr)); }
+.ed-chips-even button { justify-content: center; padding: 0 4px; }
 .ed-chips button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .ed-swatches { display: flex; gap: 10px; flex-wrap: wrap; }
 .ed-swatches button { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--border-max); cursor: pointer; padding: 0; }
@@ -144,33 +220,71 @@ dialog.ed { margin: 0; border: 0; width: auto; height: auto; max-width: none; ma
 .batch-items li.failed .batch-state { color: var(--danger); white-space: normal; text-align: right; max-width: 60%; }
 .batch-items li.done .batch-state { color: var(--ok); }
 
-/* Phones: the picture on top, the tools below it. */
+/* Phones: the picture on top, the tool's panel under it and the rail at
+   the foot, as a phone's photo editors keep their tools under the thumb.
+   The rail's tools share its width (44 px or more each). */
 @media (max-width: 720px) {
-  .ed-main { flex-direction: column; }
-  .ed-panel { width: auto; border-left: 0; border-top: 1px solid var(--border); max-height: 46dvh; flex-direction: column-reverse; }
-  .ed-tabs { border-bottom: 0; border-top: 1px solid var(--border); }
-  .ed-panel-resize, .ed-panel-export { max-height: 56dvh; }
+  .ed-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; }
+  .ed-main > .ed-stage { grid-column: 1; grid-row: 1; }
+  .ed-main > .ed-panel { grid-column: 1; grid-row: 2; border-left: 0; border-top: 1px solid var(--border); max-height: 42dvh; }
+  .ed-main > .ed-rail { grid-column: 1; grid-row: 3; }
+  .ed-rail { flex-direction: row; border-right: 0; border-top: 1px solid var(--border); padding: 4px; gap: 2px; overflow: hidden; }
+  .ed-rail button { flex: 1 1 0; min-width: 44px; min-height: 52px; }
+  .ed-rail button.on::before { left: 12px; right: 12px; top: 0; bottom: auto; width: auto; height: 3px; }
+  .ed-rail-dot { right: 8px; top: 6px; }
+  .ed-panel-head { display: none; }
+  .ed-main-resize > .ed-panel, .ed-main-export > .ed-panel { max-height: 52dvh; }
+  /* A first pick fills the panel; a fixed height keeps the picture still under the finger. */
+  .ed-main-picker > .ed-panel { height: 42dvh; }
   .ed-panel-export .ed-chips button, .ed-panel-export .ed-radios label { min-height: 44px; }
   .ed-panel-export .ed-group { gap: 12px; }
   .ed-panel-export .ed-chips button { padding-inline: 8px; }
-  .ed-panel-export .ed-chips[role=radiogroup] button { flex: 1; justify-content: center; }
-  .ed-panel-resize .ed-tool, .ed-panel-export .ed-tool { padding: 8px 12px; }
+  .ed-panel-export .ed-chips[role=radiogroup] button { flex: 1 0 22%; justify-content: center; min-width: 0; }
+  .ed-panel-resize .ed-tool, .ed-panel-export .ed-tool { padding: 8px 16px; }
   .ed-resize { gap: 8px; }
   .ed-resize .segmented button, .ed-resize .ed-chips button { padding-inline: 8px; min-height: 44px; }
   .ed-resize .ed-chips button { flex: 1; justify-content: center; }
+  .ed-before-after > div { padding: 6px 10px; }
+  .ed-before-after strong { font-size: var(--font-size-300); }
+  .ed-tool-foot { padding: 8px 16px; }
+  .ed-chips button { min-height: 44px; }
   .ed-fit, .ed-crop-heading { font-size: var(--font-size-300); }
   .ed-tool { padding: 12px 16px; }
+  .ed-tiles button { min-height: 56px; }
+  .ed-bar .editor-bar { padding: 4px 16px 4px 8px; gap: 4px; }
+  .ed-bar .editor-bar h1 > svg, .ed-status { display: none; }
+  .ed-history { padding-right: 4px; margin-right: 0; border-right: 0; }
   .ed-bar .btn { padding-inline: 12px; }
-  .ed-name { display: none; }
+  .ed-bar .btn-primary { min-width: 0; }
+  header.ed-bar .ed-name { display: none; }
   .svg-panes { grid-template-columns: 1fr; }
   .svg-text { border-right: 0; }
   .svg-tabs { border-bottom: 1px solid var(--border); }
 }
+/* A narrow phone: the name gives way to the history and Save; the
+   rail's names to their icons (each still named for a screen reader). */
+@media (max-width: 400px) {
+  .ed-name { display: none; }
+}
+@media (max-width: 359px) {
+  .ed-rail button > span:not(.ed-rail-dot) { display: none; }
+  .ed-rail button { min-height: 48px; }
+}
 /* On a short landscape phone, stacking tools under the picture can
-   leave no space at all for a preview above the size caption. */
+   leave no space at all for a preview above the size caption: the
+   picture on the left, the panel with the rail under it on the right. */
 @media (min-width: 480px) and (max-width: 720px) and (max-height: 440px) {
-  .ed-main { flex-direction: row; }
-  .ed-panel { width: min(320px, 56vw); max-height: none; border-left: 1px solid var(--border); border-top: 0; }
+  /* Wide enough for the seven tools at 44 px each. */
+  .ed-main { grid-template-columns: minmax(0, 1fr) min(340px, 60vw); grid-template-rows: minmax(0, 1fr) auto; }
+  .ed-main > .ed-stage { grid-column: 1; grid-row: 1 / 3; }
+  .ed-main > .ed-panel { grid-column: 2; grid-row: 1; max-height: none; border-top: 0; border-left: 1px solid var(--border); }
+  .ed-main-resize > .ed-panel, .ed-main-export > .ed-panel { max-height: none; }
+  .ed-main-picker > .ed-panel { height: auto; }
+  /* The caption under the picture shows both sizes; the fields come first. */
+  .ed-panel-resize .ed-before-after { display: none; }
+  .ed-main > .ed-rail { grid-column: 2; grid-row: 2; border-left: 1px solid var(--border); }
+  .ed-rail button > span:not(.ed-rail-dot) { display: none; }
+  .ed-rail button { min-height: 44px; }
 }
 /* Rename many: the new name in the text colour, not muted. */
 .batch-items li .rename-to { color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }

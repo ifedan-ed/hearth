@@ -6,6 +6,7 @@ import { useData } from '../../lib/data'
 import { Link } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import type { ScreenProps } from '../../shell/modules'
+import { Icon } from '../../ui/icons'
 import { ask, Badge, Button, Loading, useAction } from '../../ui/ui'
 
 const root = '/meeting-connections'
@@ -152,6 +153,7 @@ export default function Meetings({ boot }: ScreenProps) {
         const connect = account ? 'Reconnect' : 'Connect'
         return (
           <section className="setting" key={service.id} aria-label={service.name}>
+            <span className="settings-tile" aria-hidden><Icon name="video" /></span>
             <div className="account-info">
               <div className="row account-heading">
                 <h3>{service.name}</h3>

@@ -450,7 +450,7 @@ func TestRecipeValidation(t *testing.T) {
 		{Op: OpRotate, Turns: 4}, {Op: OpFlip, Axis: "x"}, {Op: OpStraighten, Degrees: 60}, {Op: OpCrop, X: 0.5, W: 0.6, H: 1},
 		{Op: OpAdjust}, {Op: OpAdjust, Adjust: &Adjust{Exposure: 101}}, {Op: OpRedact}, {Op: OpOverlay},
 		{Op: OpWatermark, Watermark: &WatermarkSpec{Anchor: "c", Size: 0.5, Opacity: 1}}, {Op: OpResize, Fit: FitInside},
-		{Op: OpResize, Width: 10, Fit: FitExact}, {Op: "blur"},
+		{Op: OpResize, Width: 10, Fit: FitExact}, {Op: "blur"}, {Op: OpAngle, Degrees: 181}, {Op: OpAngle, Degrees: 30, Fill: "red"},
 	}
 	for _, o := range bad {
 		if err := o.Validate(); err == nil {
@@ -461,8 +461,16 @@ func TestRecipeValidation(t *testing.T) {
 	if err := good.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if (Recipe{Output: Output{Format: "gif"}}).Validate() == nil {
-		t.Error("gif output accepted")
+	for _, f := range []string{GIF, BMP, TIFF, ICO} {
+		if err := (Recipe{Output: Output{Format: f}}).Validate(); err != nil {
+			t.Errorf("%s: %v", f, err)
+		}
+	}
+	if (Recipe{Output: Output{Format: "heic"}}).Validate() == nil {
+		t.Error("heic output accepted")
+	}
+	if (Recipe{Output: Output{Format: ICO, MaxBytes: 4096}}).Validate() == nil {
+		t.Error("an icon with a size limit accepted")
 	}
 }
 
@@ -713,5 +721,97 @@ func TestBackgroundReadsPicturesItsMemoryDecodes(t *testing.T) {
 	defer res.Close()
 	if res.Width != 4000 || res.Height != 3882 {
 		t.Fatalf("drawn %d x %d, want 4000 x 3882", res.Width, res.Height)
+	}
+}
+
+// The formats for converted copies: GIF, BMP and TIFF read back at the
+// picture's size and upright (the EXIF turn applied), in sRGB (they carry
+// no profile, so a P3 photo is converted, not left to look dull), and an
+// icon holds the picture squared at each size up to its own.
+func TestConvertedFormats(t *testing.T) {
+	e := engine(t, nil)
+	for _, c := range []struct{ format, info, mime string }{{GIF, "gif", "image/gif"}, {BMP, "bmp", "image/bmp"}, {TIFF, "tiff", "image/tiff"}} {
+		out, res := render(t, e, fixture(t, "sideways.jpg"), Recipe{Output: Output{Format: c.format}})
+		in, err := e.Info(context.Background(), bytes.NewReader(out))
+		if err != nil || in.Format != c.info || in.Width != 48 || in.Height != 64 || res.Mime != c.mime || in.Orientation > 1 {
+			t.Fatalf("%s: %+v %v (%s)", c.format, in, err, res.Mime)
+		}
+		if in.Camera != nil || in.ColorProfile {
+			t.Errorf("%s kept details or a profile: %+v", c.format, in)
+		}
+	}
+	// P3's red quarter, (220, 30, 30), is about (239, 0, 3) in sRGB.
+	for _, f := range []string{BMP, TIFF, GIF} {
+		out, _ := render(t, e, fixture(t, "p3.jpg"), Recipe{Output: Output{Format: f}})
+		back, _ := render(t, e, out, Recipe{Output: Output{Format: PNG}})
+		if c := decodePNG(t, back).At(10, 10); !near(c, 239, 0, 3, 16) {
+			t.Errorf("%s from P3: %v (the colours were not converted)", f, c)
+		}
+	}
+	// The icon: 64 x 48 squared to 64, then 48, 32 and 16, each a PNG.
+	ico, res := render(t, e, fixture(t, "camera.jpg"), Recipe{Output: Output{Format: ICO}})
+	if !bytes.HasPrefix(ico, []byte{0, 0, 1, 0}) || res.Mime != "image/vnd.microsoft.icon" || res.Width != 64 || res.Height != 64 {
+		t.Fatalf("not an icon: % x (%s, %dx%d)", ico[:min(8, len(ico))], res.Mime, res.Width, res.Height)
+	}
+	if n := int(ico[4]) | int(ico[5])<<8; n != 4 {
+		t.Fatalf("%d sizes in the icon, want 4", n)
+	}
+	for i, want := range []int{64, 48, 32, 16} {
+		entry := ico[6+16*i:]
+		if int(entry[0]) != want || int(entry[1]) != want {
+			t.Errorf("size %d is %dx%d, want %d", i, entry[0], entry[1], want)
+		}
+		off := int(entry[12]) | int(entry[13])<<8 | int(entry[14])<<16 | int(entry[15])<<24
+		if !bytes.HasPrefix(ico[off:], []byte("\x89PNG")) {
+			t.Errorf("size %d is not a PNG", want)
+		}
+	}
+	// GIF has no quality: a size limit makes the picture smaller.
+	src := bigJPEG(t, 800, 600)
+	out, res := render(t, e, src, Recipe{Output: Output{Format: GIF, MaxBytes: 60 << 10}})
+	if len(out) > 60<<10 || res.Width >= 800 || abs(res.Width*600-res.Height*800) > 800 {
+		t.Fatalf("60 KB GIF: %d bytes, %dx%d", len(out), res.Width, res.Height)
+	}
+}
+
+// A turn by any angle keeps the whole picture: the canvas is the box
+// around it and the corners take the fill (transparent, or a colour,
+// and white when JPEG flattens transparency); quarter turns are exact.
+func TestAngle(t *testing.T) {
+	e := engine(t, nil)
+	img := image.NewRGBA(image.Rect(0, 0, 400, 300))
+	for i := range img.Pix {
+		img.Pix[i] = []uint8{20, 60, 200, 255}[i%4]
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	src := b.Bytes()
+	// 400 x 300 at 30 degrees: 400 cos 30 + 300 sin 30 = 496.4, and
+	// 400 sin 30 + 300 cos 30 = 459.8.
+	out, res := render(t, e, src, Recipe{Ops: []Op{{Op: OpAngle, Degrees: 30, Fill: "#ff0000"}}, Output: Output{Format: PNG}})
+	if res.Width != 496 || res.Height != 460 {
+		t.Fatalf("30 degrees: %dx%d", res.Width, res.Height)
+	}
+	pic := decodePNG(t, out)
+	if c := pic.At(2, 2); !near(c, 255, 0, 0, 2) {
+		t.Errorf("corner %v, want the red fill", c)
+	}
+	if c := pic.At(248, 230); !near(c, 20, 60, 200, 2) {
+		t.Errorf("middle %v, want the picture", c)
+	}
+	out, _ = render(t, e, src, Recipe{Ops: []Op{{Op: OpAngle, Degrees: -120, Fill: "#ffffff00"}}, Output: Output{Format: PNG}})
+	if _, _, _, a := decodePNG(t, out).At(1, 1).RGBA(); a != 0 {
+		t.Errorf("transparent corner has alpha %d", a>>8)
+	}
+	out, _ = render(t, e, src, Recipe{Ops: []Op{{Op: OpAngle, Degrees: -120, Fill: "#ffffff00"}}, Output: Output{Format: JPEG}})
+	jp, err := jpeg.Decode(bytes.NewReader(out))
+	if err != nil || !near(jp.At(1, 1), 255, 255, 255, 6) {
+		t.Errorf("JPEG corner %v (%v), want white", jp.At(1, 1), err)
+	}
+	_, res = render(t, e, src, Recipe{Ops: []Op{{Op: OpAngle, Degrees: 90}}, Output: Output{Format: PNG}})
+	if res.Width != 300 || res.Height != 400 {
+		t.Errorf("90 degrees: %dx%d", res.Width, res.Height)
 	}
 }

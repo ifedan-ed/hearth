@@ -3,13 +3,13 @@
 // size estimate renders. Kept apart from the dialog so the rules (which
 // size mode sends what, when a batch must save copies, what a preset
 // sets) are tested without a browser.
-import type { BatchRequest, Op, Recipe } from './api'
+import { SIZE_PRESETS, type BatchRequest, type Op, type Recipe } from './api'
 
 // Convert also compresses: its format "Same" keeps each picture's own.
 export type Action = 'resize' | 'convert' | 'frame' | 'watermark' | 'rotate' | 'strip'
 export type SizeMode = 'long' | 'box' | 'percent'
 export type Fit = 'inside' | 'contain' | 'cover' | 'exact'
-export type Format = 'jpeg' | 'png' | 'webp' | 'avif'
+export type Format = 'jpeg' | 'png' | 'webp' | 'avif' | 'gif' | 'bmp' | 'tiff' | 'ico'
 export type Anchor = 'tl' | 'tc' | 'tr' | 'cl' | 'c' | 'cr' | 'bl' | 'bc' | 'br'
 export type Meta = 'all' | 'no_location' | 'none'
 
@@ -42,6 +42,10 @@ export type Form = {
   // side, 0 none)
   ratio: '' | '1:1' | '4:5' | '3:2' | '4:3' | '16:9' | '9:16'
   border: number
+  // Turn: by quarter turns, or by any angle with the corners kept in
+  // fill (angle 0 is not complete)
+  turnBy: 'quarter' | 'angle'
+  angle: number
   // Turn, watermark, remove details
   turns: number
   text: string
@@ -55,7 +59,7 @@ export type Form = {
 export const initialForm: Form = {
   action: 'resize', mode: 'long', long: 1920, width: null, height: null, fit: 'inside', position: 'c', percent: 50,
   noEnlarge: true, sharpen: true, bySize: false, maxKB: null, quality: 82, format: '', srgb: false, metadata: 'all',
-  copy: true, fill: '#ffffff', ratio: '', border: 0, turns: 1, text: '', markFile: null, markAnchor: 'br', markSize: 0.3, markOpacity: 0.7,
+  copy: true, fill: '#ffffff', ratio: '', border: 0, turnBy: 'quarter', angle: 15, turns: 1, text: '', markFile: null, markAnchor: 'br', markSize: 0.3, markOpacity: 0.7,
   strip: 'no_location',
 }
 
@@ -63,10 +67,13 @@ export const initialForm: Form = {
 // side and what suits where the picture goes: sRGB, as browsers and mail
 // assume it, and the place removed from pictures that leave the server.
 export type Preset = { id: string; label: string; patch: Partial<Form> }
+// The social, screen and print sizes (api.ts, SIZE_PRESETS) fill their box, the
+// middle kept, as the editor's Resize does.
 export const PRESETS: Preset[] = [
   { id: 'web', label: 'Web 1920', patch: { mode: 'long', long: 1920, quality: 82, srgb: true, metadata: 'no_location', sharpen: true, noEnlarge: true } },
   { id: 'email', label: 'Email 1280', patch: { mode: 'long', long: 1280, quality: 78, srgb: true, metadata: 'no_location', sharpen: true, noEnlarge: true } },
   { id: 'thumb', label: 'Thumbnail 400', patch: { mode: 'long', long: 400, quality: 80, srgb: true, metadata: 'none', sharpen: true, noEnlarge: true } },
+  ...SIZE_PRESETS.map((p) => ({ id: p.id, label: `${p.label} · ${p.width} × ${p.height}`, patch: { mode: 'box' as const, width: p.width, height: p.height, fit: 'cover' as const, position: 'c' as const } })),
 ]
 
 // activePreset is the preset the form matches, if any.
@@ -110,6 +117,8 @@ export const usesOutput = (f: Form) => f.action === 'resize' || f.action === 'co
 
 // maxBytes is the size limit asked for, in bytes (0: none).
 function maxBytes(f: Form): number {
+  // An icon's size is its sides.
+  if (f.format === 'ico') return 0
   const limited = f.action === 'convert' ? f.bySize : f.action === 'resize'
   return limited && f.maxKB && f.maxKB > 0 ? Math.round(f.maxKB * 1024) : 0
 }
@@ -125,10 +134,13 @@ export function request(f: Form, files: number[]): BatchRequest | null {
       break
     }
     case 'convert':
-      if (f.bySize && !maxBytes(f)) return null
+      if (f.bySize && f.format !== 'ico' && !maxBytes(f)) return null
       break
     case 'rotate':
-      req.ops = [{ op: 'rotate', turns: f.turns }]
+      if (f.turnBy === 'angle') {
+        if (!(Number.isFinite(f.angle) && f.angle !== 0 && Math.abs(f.angle) <= 180)) return null
+        req.ops = [{ op: 'angle', degrees: f.angle, fill: f.fill }]
+      } else req.ops = [{ op: 'rotate', turns: f.turns }]
       return req
     case 'watermark': {
       const mark = { anchor: f.markAnchor, size: f.markSize, opacity: f.markOpacity }
@@ -154,7 +166,7 @@ export function request(f: Form, files: number[]): BatchRequest | null {
   }
   if (usesOutput(f)) {
     if (f.format) req.format = f.format
-    if (f.format !== 'png') req.quality = f.quality
+    if (!['png', 'gif', 'bmp', 'tiff', 'ico'].includes(f.format)) req.quality = f.quality
     if (f.srgb) req.srgb = true
     if (f.metadata !== 'all') req.metadata = f.metadata
     const mb = maxBytes(f)

@@ -389,7 +389,7 @@ func TypeOf(name string) string { return mimeOf(name, false) }
 // extraTypes are types the system tables often lack.
 var extraTypes = map[string]string{
 	".md": "text/markdown", ".heic": "image/heic", ".heif": "image/heif", ".webp": "image/webp",
-	".avif": "image/avif", ".tif": "image/tiff", ".tiff": "image/tiff", ".bmp": "image/bmp",
+	".avif": "image/avif", ".tif": "image/tiff", ".tiff": "image/tiff", ".bmp": "image/bmp", ".ico": "image/vnd.microsoft.icon",
 	// Camera RAW files: Photos shows their embedded previews.
 	".dng": "image/x-adobe-dng", ".cr2": "image/x-canon-cr2", ".cr3": "image/x-canon-cr3", ".nef": "image/x-nikon-nef",
 	".arw": "image/x-sony-arw", ".orf": "image/x-olympus-orf", ".rw2": "image/x-panasonic-rw2", ".raf": "image/x-fuji-raf",

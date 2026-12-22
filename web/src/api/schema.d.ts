@@ -17528,7 +17528,7 @@ export interface components {
             copy: boolean;
             files: number[];
             /** @enum {string} */
-            format?: "jpeg" | "png" | "webp" | "avif" | "";
+            format?: "jpeg" | "png" | "webp" | "avif" | "gif" | "bmp" | "tiff" | "ico" | "";
             /** Format: int64 */
             maxBytes?: number;
             /** @enum {string} */
@@ -22378,7 +22378,7 @@ export interface components {
             longSide?: number;
             noEnlarge?: boolean;
             /** @enum {string} */
-            op: "rotate" | "flip" | "straighten" | "crop" | "adjust" | "redact" | "overlay" | "watermark" | "resize" | "pad" | "border";
+            op: "rotate" | "flip" | "straighten" | "angle" | "crop" | "adjust" | "redact" | "overlay" | "watermark" | "resize" | "pad" | "border";
             /**
              * Format: double
              * @description Percent of the picture's size
@@ -22447,7 +22447,7 @@ export interface components {
         };
         Output: {
             /** @enum {string} */
-            format: "jpeg" | "png" | "webp" | "avif";
+            format: "jpeg" | "png" | "webp" | "avif" | "gif" | "bmp" | "tiff" | "ico";
             /** Format: int64 */
             maxBytes?: number;
             /**

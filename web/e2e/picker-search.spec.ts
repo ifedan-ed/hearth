@@ -84,7 +84,7 @@ test('signing: search finds a PDF in any folder; Enter or a tap signs it', async
   await page.goto('/pdf/signing/sign')
   await (await field(page)).fill('agreement')
   const tapped = page.getByRole('list', { name: 'Found' }).getByRole('button', { name: /Lease agreement\.pdf/ })
-  if (info.project.name === 'desktop') await tapped.click()
+  if (!info.project.use.hasTouch) await tapped.click()
   else await tapped.tap()
   await expect(page).toHaveURL(new RegExp(`file=${lease}`))
 })
@@ -121,7 +121,7 @@ test('choose from Files: search ticks PDFs from any folder; clearing returns to 
   await expect(lease).toHaveClass(/chosen/)
   // A tap unticks and ticks one.
   await f.fill('other')
-  const tap = async () => { if (info.project.name === 'desktop') await other.click(); else await other.tap() }
+  const tap = async () => { if (!info.project.use.hasTouch) await other.click(); else await other.tap() }
   await tap()
   await expect(other).not.toHaveClass(/chosen/)
   await tap()

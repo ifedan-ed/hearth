@@ -117,7 +117,7 @@ func TestTalkCallsRingPhones(t *testing.T) {
 	wantAll := []string{
 		want,
 		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"state":"answered"} but this device`, b.p.User, room, id),
-		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"state":"end"} but this device`, c.p.User, room, id),
+		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"state":"answered"} but this device`, c.p.User, room, id),
 		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"state":"end"}`, c.p.User, room, id),
 	}
 	if fmt.Sprint(got) != fmt.Sprint(wantAll) {
