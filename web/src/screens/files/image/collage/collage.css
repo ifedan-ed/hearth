@@ -1,0 +1,32 @@
+/* The collage (Collage.tsx), on the picture editor's stage and panel
+   (../editor.css). */
+.ed-main.co { grid-template-columns: minmax(0, 1fr) 368px; }
+.ed-main.co > .ed-stage { grid-column: 1; }
+.ed-main.co > .ed-panel { grid-column: 2; }
+.ed-main.co .ed-tool { padding-top: 20px; }
+.co-sheet { position: relative; box-shadow: var(--shadow-8); }
+.co-cell { position: absolute; overflow: hidden; background: var(--surface-3); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.co-cell img { position: absolute; max-width: none; pointer-events: none; }
+/* Drawn over the picture: the cell clips an outline of its own. */
+.co-cell::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.co-cell:hover::after { box-shadow: inset 0 0 0 2px var(--on-colour); }
+.co-cell.on::after, .co-cell:focus-visible::after { box-shadow: inset 0 0 0 3px var(--accent); }
+.co-cell:focus-visible { outline: none; }
+.co-cell.on { cursor: move; }
+.co-cell.target::after { box-shadow: inset 0 0 0 3px var(--accent); background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.co-cell.carried { z-index: 1; opacity: .85; cursor: grabbing; box-shadow: var(--shadow-16); pointer-events: none; }
+.co-picture { display: flex; align-items: flex-end; gap: 16px; }
+.co-picture .ed-slider { flex: 1; min-width: 0; }
+.co-picture .btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-soft-text); }
+.co-layouts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.co-layouts button { min-height: 60px; display: grid; place-items: center; border: 1px solid var(--border-max); border-radius: var(--radius); background: var(--surface); color: var(--muted); cursor: pointer; }
+.co-layouts button:hover { background: var(--surface-2); }
+.co-layouts button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-soft-text); }
+.co-back { display: flex; flex-direction: column; gap: 8px; font-size: var(--font-size-300); }
+.co-state { margin: 0; font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) {
+  .ed-main.co { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .ed-main.co > .ed-panel { grid-column: 1; }
+  .ed-main.co .ed-tool { padding-top: 12px; }
+  .ed-main.co .ed-group { gap: 12px; }
+}

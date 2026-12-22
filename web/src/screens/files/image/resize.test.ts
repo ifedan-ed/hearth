@@ -55,7 +55,7 @@ describe('single-picture Resize', () => {
     const e: Edit = {
       ...original, crop, aspect: 3 / 4, resize: { kind: 'crop', width: 600, height: 800 },
       redactions: [{ x: 0.3, y: 0, w: 0.1, h: 0.1 }],
-      shapes: [{ kind: 'text', text: 'Notes', x: 0.4, y: 0.5, color: '#ffffff', size: 12 }],
+      shapes: [{ kind: 'text', id: 'a', at: null, text: 'Notes', lines: ['Notes'], x: 0.4, y: 0.5, color: '#ffffff', size: 12, outline: 0.05, font: 'plain' }],
       watermark: { anchor: 'br', text: 'Proof', size: 0.2, opacity: 0.7, color: '#000000' },
     }
     const before = recipe(e, 1600, 1200).ops

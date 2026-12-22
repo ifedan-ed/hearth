@@ -394,8 +394,8 @@ takes a while shows how long it has been working and can be cancelled.
   plain text, saved next to the PDF. Text keeps its reading order (a
   page in columns reads one column after the other), tables stay
   tables and pictures come along (not in Markdown or plain text).
-- Pages to pictures: PNG, JPEG or WebP at 72, 150 or 300 dpi. One page
-  gives one picture; more come as a zip.
+- Pages to pictures: see
+  [Making pictures of a PDF's pages](#making-pictures-of-a-pdfs-pages).
 - Print layout: 2, 4, 6, 9 or 16 pages to a sheet, or a booklet, on A4 or
   Letter, as a new PDF.
 - Remove comments and hidden data: each kind (metadata, attachments, form
@@ -425,6 +425,35 @@ under Remove the password and click Remove.
 To create a PDF, in Files click New, then New PDF, and choose Blank
 pages, From text, or From pictures, a page each. Photos taken sideways
 are put upright.
+
+### Making a PDF of pictures
+
+1. In Files, select the pictures and choose Make PDF. On a phone it is
+   under More actions.
+2. Drag a picture by its handle to change the order. Click the cross to
+   leave one out.
+3. Choose the Page size: A4, Letter, or As the picture, which makes each
+   page as large as its picture.
+4. With A4 or Letter, choose the Margins. Each page lies or stands as
+   its picture does.
+5. Type a name and click Make PDF. The PDF is saved beside the pictures.
+
+![Three photos in order for a PDF on A4 with narrow margins.](../images/pdf-from-pictures.png)
+
+One PDF takes up to 500 pictures. A drawing (SVG) cannot be a page.
+
+### Making pictures of a PDF's pages
+
+1. In Files, open the PDF's menu and choose Make pictures. In an open
+   PDF it is More tools > Pages to pictures.
+2. Choose the Format: PNG, JPEG or WebP.
+3. Choose the Resolution: 72 dpi for a screen, 150, or 300 for printing.
+4. Choose All pages, or Some pages and type their numbers, such as
+   1-3, 6.
+5. Click Make pictures.
+
+One page is saved as a picture next to the PDF. Several are saved
+together as a zip.
 
 To merge PDFs:
 

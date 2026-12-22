@@ -136,15 +136,16 @@ func (s *Server) SecurityHeaders(next http.Handler) http.Handler {
 				// policies are the PDF viewer's worker URL (web/src/screens/files/PdfView.tsx),
 				// the encryption worker's (web/src/crypt/client.ts), the call
 				// frame encryption worker's (hearth-livekit-worker, web/src/screens/
-				// talk/call/e2ee.ts) and the Typst
-				// preview's (web/src/screens/files/typst/preview.ts).
+				// talk/call/e2ee.ts), the Typst
+				// preview's (web/src/screens/files/typst/preview.ts) and the
+				// collage's (web/src/screens/files/image/collage/draw.ts).
 				// hearth-sw registers Hearth's service
 				// worker (web/public/sw.js, web/src/shell/webPush.ts).
 				// dompurify is the mail sanitiser's own policy, for its parsing: mail
 				// HTML reaches the page only as the DOM nodes it returns
 				// (web/src/screens/mail). The mail reader's frame is served from
 				// this origin (frame-src 'self').
-				"frame-ancestors 'none'; frame-src " + frames + "; require-trusted-types-for 'script'; trusted-types hearth-pdf-worker hearth-pdf-text-worker hearth-crypt-worker hearth-talk-worker hearth-livekit-worker hearth-typst-worker hearth-sw dompurify",
+				"frame-ancestors 'none'; frame-src " + frames + "; require-trusted-types-for 'script'; trusted-types hearth-pdf-worker hearth-pdf-text-worker hearth-crypt-worker hearth-talk-worker hearth-livekit-worker hearth-typst-worker hearth-picture-worker hearth-sw dompurify",
 			// The microphone for Dictate (internal/dictate), on Hearth's own
 			// pages and in the office editor's frame only.
 			// The camera and screen for Talk's calls (above), on Hearth's

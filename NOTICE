@@ -81,6 +81,10 @@ Credits
   (BSD-3-Clause, Apache-2.0).
 - Markdown is read by [marked](https://marked.js.org/)'s lexer (MIT); Hearth
   draws it itself.
+- Text on pictures is drawn in [Anton](https://github.com/googlefonts/AntonFont)
+  by The Anton Project Authors (SIL OFL 1.1) and
+  [DejaVu Sans](https://dejavu-fonts.github.io/) (Bitstream Vera licence,
+  public domain changes); imageops/fonts holds their licences.
 - Typst documents are compiled by [Typst](https://github.com/typst/typst)
   0.14.2 (Apache-2.0), on the server as its release binary and in the
   browser through [typst.ts](https://github.com/Myriad-Dreamin/typst.ts)

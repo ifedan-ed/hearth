@@ -88,18 +88,14 @@ export function resize(c0: Rect, h: Handle, dx: number, dy: number, ratio: numbe
 }
 
 // MarkupLayer shows the drawings and boxes; while the Markup tool is
-// open, the pointer draws the chosen kind (a text asks for its words).
+// open, the pointer draws the chosen kind. Texts are shown here too, and
+// written and moved by the Text tool (TextTool.tsx).
 export function MarkupLayer({ edit, frame, active, pen, set }: { edit: Edit; frame: [number, number]; active: boolean; pen: Pen; set: SetEdit }) {
   const ref = useRef<SVGSVGElement>(null)
   const [draft, setDraft] = useState<Shape | Rect | null>(null)
-  const [asking, setAsking] = useState<[number, number] | null>(null)
-  const [words, setWords] = useState('')
   const [fw, fh] = frame
   const down = (e: ReactPointerEvent) => {
     if (!active) return
-    // A text asks for its words on the click that follows, so the field
-    // keeps the focus the click would otherwise take back.
-    if (pen.kind === 'text') return
     const [x, y] = at(e, ref.current!)
     ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
     if (pen.kind === 'pen') setDraft({ kind: 'pen', points: [[x, y]], color: pen.color, width: pen.width })
@@ -129,25 +125,11 @@ export function MarkupLayer({ edit, frame, active, pen, set }: { edit: Edit; fra
   const shown = draft && 'kind' in draft ? [...edit.shapes, draft as Shape] : edit.shapes
   const box = draft && !('kind' in draft) ? norm(draft as Rect) : null
   return (
-    <>
-      <svg ref={ref} className={`ed-markup${active ? ' active' : ''}`} viewBox={`0 0 ${fw} ${fh}`} preserveAspectRatio="none"
-        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} data-testid="markup"
-        onClick={(e) => { if (active && pen.kind === 'text') setAsking(at(e, ref.current!)) }}>
-        {shapeParts(shown, fw, fh).map((p, i) => createElement(p.tag, { key: i, ...reactAttrs(p.attrs) }, p.text))}
-        {[...edit.redactions, ...(box ? [box] : [])].map((r, i) => <rect key={'r' + i} x={r.x * fw} y={r.y * fh} width={r.w * fw} height={r.h * fh} fill="#000" />)}
-      </svg>
-      {asking && (
-        <form className="ed-ask" style={{ left: `${asking[0] * 100}%`, top: `${asking[1] * 100}%` }}
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (words.trim()) set({ shapes: [...edit.shapes, { kind: 'text', x: asking[0], y: asking[1], text: words.trim(), color: pen.color, size: pen.width * 8 }] })
-            setAsking(null)
-            setWords('')
-          }}>
-          <input aria-label="Text" value={words} onChange={(e) => setWords(e.target.value)} autoFocus onBlur={() => setAsking(null)} />
-        </form>
-      )}
-    </>
+    <svg ref={ref} className={`ed-markup${active ? ' active' : ''}`} viewBox={`0 0 ${fw} ${fh}`} preserveAspectRatio="none"
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} data-testid="markup">
+      {shapeParts(shown, fw, fh).map((p, i) => createElement(p.tag, { key: i, ...reactAttrs(p.attrs) }, p.text))}
+      {[...edit.redactions, ...(box ? [box] : [])].map((r, i) => <rect key={'r' + i} x={r.x * fw} y={r.y * fh} width={r.w * fw} height={r.h * fh} fill="#000" />)}
+    </svg>
   )
 }
 

@@ -1,0 +1,25 @@
+/* The picture editor's Text tool (TextTool.tsx). The letters are the
+   picture engine's own files, so what is shown is what is saved; the
+   browser fetches each only when a text is drawn in it. */
+@font-face { font-family: Anton; src: url('../../../../../imageops/fonts/Anton-Regular.ttf') format('truetype'); }
+@font-face { font-family: 'DejaVu Sans'; font-weight: 700; src: url('../../../../../imageops/fonts/DejaVuSans-Bold.ttf') format('truetype'); }
+.tx-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-words { display: flex; align-items: flex-start; gap: 4px; }
+.tx-words textarea { padding: 6px 10px; resize: none; }
+.tx-left { margin: 0; font-size: var(--font-size-300); color: var(--danger); }
+.tx-layer { position: absolute; inset: 0; touch-action: none; }
+.tx-box { position: absolute; cursor: move; touch-action: none; outline: 1px dashed transparent; border-radius: var(--radius-xs); }
+.tx-box:hover { outline-color: var(--on-colour); }
+.tx-box.on, .tx-box:focus-visible { outline: 2px solid var(--accent); }
+/* 44 px to touch, drawn as the crop's handles are. */
+.tx-corner { position: absolute; right: -22px; bottom: -22px; width: 44px; height: 44px; cursor: nwse-resize; touch-action: none; }
+.tx-corner::after { content: ''; position: absolute; inset: 15px; border-radius: 50%; background: var(--on-colour); border: 2px solid var(--accent); }
+.tx-middle { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--accent); }
+/* While words are typed on a phone the keyboard has half the screen: the
+   panel shrinks with what is left. Nothing here may come or go with the
+   field's focus: the press that takes the focus away would land on what
+   moved under it. */
+@media (max-width: 720px) {
+  .tx { gap: 12px; }
+  .ed-main:has(.tx) > .ed-panel { max-height: calc((100dvh - var(--kb)) * .42); }
+}

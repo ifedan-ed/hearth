@@ -6,12 +6,11 @@ import { useState } from 'react'
 import { Button } from '../../../ui/ui'
 import { PickFiles } from '../../files/pick'
 import { folderOf, type PDFOp, type Stamp } from '../api'
+import { isPagePicture } from '../Pick'
 import { JobStatus, PagesField, pagesOf, type Job, type PagesChoice } from './kit'
 
 // MarkProps is what a mark's form needs from the panel.
 export type MarkProps = { job: Job; count: number; path: string; edit: (ops: PDFOp[]) => Promise<boolean> }
-
-const isPicture = (it: { name: string; isDir?: boolean }) => !it.isDir && /\.(png|jpe?g|tiff?|gif|bmp|heic|heif|webp|avif)$/i.test(it.name)
 
 export function WatermarkForm({ job, count, path, edit }: MarkProps) {
   const [kind, setKind] = useState<'text' | 'picture'>('text')
@@ -65,7 +64,7 @@ export function WatermarkForm({ job, count, path, edit }: MarkProps) {
         <RemoveMarks job={job} edit={edit} kind="watermark" />
       </div>
       <JobStatus job={job} what="watermark" />
-      {picking && <PickFiles title="Watermark picture" action="Choose" accept={isPicture} start={folderOf(path)} onClose={() => setPicking(false)}
+      {picking && <PickFiles title="Watermark picture" action="Choose" accept={isPagePicture} start={folderOf(path)} onClose={() => setPicking(false)}
         onPick={([it]) => { setPicking(false); setPicture({ id: it.id, name: it.name }) }} />}
     </form>
   )

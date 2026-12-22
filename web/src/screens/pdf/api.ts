@@ -68,7 +68,7 @@ export const pdfApi = {
   properties: (id: number) => api<Properties>('GET', `/pdf/${id}/properties`),
   saveAttachments: (id: number, which: number[]) => api<Made>('POST', `/pdf/${id}/attachments/save`, { which }),
   compare: (id: number, other: { other?: number; version?: number }, signal?: AbortSignal) => api<Comparison>('POST', `/pdf/${id}/compare`, other, { signal }),
-  create: (n: Schemas['NewPDF']) => api<FileNode>('POST', '/pdf/new', n),
+  create: (n: Schemas['NewPDF'], signal?: AbortSignal) => api<FileNode>('POST', '/pdf/new', n, { signal }),
   convert: (file: number) => api<FileNode>('POST', '/pdf/convert', { file }),
 }
 

@@ -71,8 +71,8 @@ Select a photo to open it.
 1. Open a picture and select Edit in the toolbar or under More.
 2. Select a tool from the bar on the left (at the bottom on a phone).
    Resize opens first. Rotate turns, flips and straightens the picture.
-   Adjust and Filters change the light and colour. Colour picks a colour
-   from the picture. Export changes the format and compresses.
+   Adjust and Filters change the light and colour. Text writes on the
+   picture. Colour picks a colour from the picture. Export changes the format and compresses.
 3. Select Save. Save shows the size and file size before and after.
 4. Choose Save as copy to keep a separate file beside the original, or
    Replace to keep the previous picture as a version.
@@ -175,6 +175,27 @@ Background colour in Fit.
 
 JPEG has no transparency, so transparent corners are saved white.
 
+## Writing on a picture and making a meme
+
+1. In Files, open the picture's menu and choose Make a meme. In the
+   picture editor, select Text.
+2. Type the words for the top of the picture. Select Bottom to type the
+   words for the bottom. Long texts break into lines by themselves.
+3. Select the plus sign to put another text anywhere.
+4. Drag a text to move it. Drag its round corner, or use Size, to make
+   it larger or smaller.
+5. Choose the colour, the Outline, and the Letters: Meme for heavy
+   narrow letters, or Plain.
+6. Select Save, then Save as copy to keep the picture without the text.
+
+![A picture with a text at the top and one at the bottom.](../images/photos-meme.png)
+
+A text you have not dragged stays at the top or bottom when the picture
+is cropped and you return to Text.
+
+> Note: Emoji and some scripts, such as Chinese, cannot be written on a
+> picture. Hearth leaves them out and names them under the text.
+
 ## Picking a colour
 
 1. In Edit, select Colour.
@@ -209,6 +230,24 @@ selects the whole day, and holding Shift selects a range.
 The bar that appears has Add to favourites, Archive, Hide, Download,
 Send to Immich (when the key allows uploads) and Delete. Delete moves the
 files to the trash in Files.
+
+## Making a collage
+
+1. In Files, select 2 to 16 pictures and choose Make a collage. On a
+   phone it is under More actions.
+2. Choose a layout and a Shape: Square, Portrait or Landscape.
+3. Set the Gap between the pictures, the Round corners and the
+   Background colour.
+4. Drag a picture onto another to swap the two. You can also select a
+   picture, select Swap, then select the other one.
+5. To show another part of a picture, select it and drag it. Zoom in with
+   the slider, the mouse wheel or two fingers.
+6. Select Save, type a name, and select Save again.
+
+![A collage of three photos, one of them selected.](../images/photos-collage.png)
+
+The collage is saved as a new JPEG beside the pictures, 3000 pixels on
+its longer side. The pictures themselves are not changed.
 
 ## Archiving and hiding photos
 

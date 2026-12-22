@@ -63,7 +63,7 @@ describe('editor state', () => {
     expect(h.now.straighten).toBe(2)
   })
   it('escapes text in the drawing layer', () => {
-    const svg = overlaySvg([{ kind: 'text', x: 0.1, y: 0.1, text: '<script>&', color: '#fff', size: 40 }], 1000, 500)
+    const svg = overlaySvg([{ kind: 'text', id: 'a', at: null, x: 0.1, y: 0.1, text: '<script>&', lines: ['<script>&'], color: '#ffffff', size: 40, outline: 0.05, font: 'plain' }], 1000, 500)
     expect(svg).toContain('&lt;script&gt;&amp;')
     expect(svg).not.toContain('<script>')
   })

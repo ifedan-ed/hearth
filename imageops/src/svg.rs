@@ -7,9 +7,10 @@
 //! on that: resvg never runs scripts, nothing outside the file is loaded
 //! (a reference to a file or an address resolves to nothing), an embedded
 //! picture is checked against the pixel limit before it is decoded, and
-//! the drawing's size is capped. The only fonts are the two built in
-//! (DejaVu Sans, regular and bold), used for every family, so a drawing
-//! looks the same on every server and nothing is read from the disk.
+//! the drawing's size is capped. The only fonts are the ones built in:
+//! DejaVu Sans, regular and bold, used for every family but Anton, the
+//! heavy narrow letters of the editor's Text tool. So a drawing looks the
+//! same on every server and nothing is read from the disk.
 
 use std::sync::{Arc, OnceLock};
 
@@ -30,6 +31,7 @@ fn fonts() -> Arc<usvg::fontdb::Database> {
         let mut db = usvg::fontdb::Database::new();
         db.load_font_data(include_bytes!("../fonts/DejaVuSans.ttf").to_vec());
         db.load_font_data(include_bytes!("../fonts/DejaVuSans-Bold.ttf").to_vec());
+        db.load_font_data(include_bytes!("../fonts/Anton-Regular.ttf").to_vec());
         db.set_sans_serif_family("DejaVu Sans");
         db.set_serif_family("DejaVu Sans");
         db.set_monospace_family("DejaVu Sans");
@@ -132,4 +134,33 @@ fn unpremultiply(pm: tiny_skia::Pixmap) -> Rgba {
         }
     }
     Rgba { w, h, px }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ink is the box around what the text draws: its width and height.
+    fn ink(family: &str, text: &str) -> (u32, u32) {
+        let svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 200"><text x="300" y="150" text-anchor="middle" font-family="{family}" font-size="100" fill="#fff">{text}</text></svg>"##
+        );
+        let p = layer(svg.as_bytes(), 600, 200, 1 << 24).unwrap();
+        let on = |x: u32, y: u32| p.px[((y * p.w + x) * 4 + 3) as usize] > 128;
+        let xs: Vec<u32> = (0..p.w).filter(|&x| (0..p.h).any(|y| on(x, y))).collect();
+        let ys: Vec<u32> = (0..p.h).filter(|&y| (0..p.w).any(|x| on(x, y))).collect();
+        (xs.last().map_or(0, |l| l - xs[0] + 1), ys.last().map_or(0, |l| l - ys[0] + 1))
+    }
+
+    #[test]
+    fn anton_is_its_own_letters_and_other_names_are_dejavu() {
+        // Anton's capitals are 0.86 of the size, DejaVu Sans's 0.73.
+        let (narrow, tall) = ink("Anton, DejaVu Sans, sans-serif", "HHHH");
+        let (wide, low) = ink("DejaVu Sans, sans-serif", "HHHH");
+        assert!((84..=88).contains(&tall) && (71..=75).contains(&low), "{tall} {low}");
+        assert!(narrow < wide, "{narrow} {wide}");
+        assert_eq!(ink("Impact", "HHHH"), (wide, low));
+        // A letter Anton has not is drawn from DejaVu Sans, not left out.
+        assert!(ink("Anton, DejaVu Sans, sans-serif", "\u{645}").0 > 10);
+    }
 }

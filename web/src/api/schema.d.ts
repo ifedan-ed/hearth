@@ -17256,7 +17256,6 @@ export interface components {
         ApptPagesOutputBody: {
             pages: components["schemas"]["ApptPage"][];
             plugNmeet: boolean;
-            /** @description PlugNmeetRecording: a page may allow recording its plugNmeet meetings. */
             plugNmeetRecording: boolean;
             talkMeetings: boolean;
         };
@@ -17347,8 +17346,6 @@ export interface components {
             overrides: components["schemas"]["ApptOverride"][];
             ownerMailOff?: boolean;
             plugNmeet?: boolean;
-            /** @description PlugNmeetRecording: each booking's plugNmeet meeting allows
-             *     recording (off unless the owner turns it on). */
             plugNmeetRecording?: boolean;
             questions: components["schemas"]["ApptQuestion"][];
             /** Format: int64 */
@@ -21719,7 +21716,7 @@ export interface components {
             allow: boolean;
         };
         MeetRecordingsOutputBody: {
-            recordings: components["schemas"]["Saved"][] | null;
+            recordings: components["schemas"]["Saved"][];
         };
         MeetUntilInputBody: {
             /**
@@ -22046,9 +22043,16 @@ export interface components {
             /** @enum {string} */
             from: "blank" | "text" | "images";
             images?: number[];
+            /**
+             * Format: double
+             * @description The empty edge around each picture on the paper, in millimetres
+             */
+            margin?: number;
             name: string;
             /** Format: int64 */
             pages?: number;
+            /** @enum {string} */
+            paper?: "a4" | "letter" | "";
             text?: string;
         };
         NewPage: {

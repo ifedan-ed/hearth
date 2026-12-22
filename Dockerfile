@@ -217,6 +217,9 @@ COPY web/ ./
 # The Typst preview's fonts and the new document's templates.
 COPY typst/fonts/ ../typst/fonts/
 COPY typst/templates/ ../typst/templates/
+# The letters the picture editor's Text tool shows: the picture engine's
+# own, so the preview is what is saved.
+COPY imageops/fonts/ ../imageops/fonts/
 # The manual, which the build packs into Help (scripts/help-docs.mjs).
 COPY docs/manual/ ../docs/manual/
 COPY --from=crypt /pkg/ src/crypt/pkg/

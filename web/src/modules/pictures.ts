@@ -1,9 +1,10 @@
 // Pictures: images in Files. Not an app of its own (it lives in Files):
 // the picture viewer for every image kind, SVG included (zoom, pinch,
 // swipe, tiers of sharpness), the editor and the SVG code view behind
-// it, a Picture section in a file's details (size, camera, date, place), and
-// batch actions on a selection. The editor, the code view, the section
-// and the batch dialog load only when used. Without the picture engine on
+// it, and a Picture section in a file's details (size, camera, date,
+// place). The editor, the code view and the section load only when used;
+// what Files offers for a selection of pictures is its own table
+// (screens/files/pictureActions.ts). Without the picture engine on
 // the server (Boot.pictures) pictures still open in the viewer, drawn by
 // the browser, and nothing else is offered.
 import { currentBoot } from '../lib/boot'
@@ -18,6 +19,5 @@ export const pictures: HearthModule = {
     // Before the plain viewer (100), which takes everything else.
     openWith: [{ id: 'picture', order: 95, accepts: (it) => isPicture(it) && !it.crypt, component: lazyNamed(() => import('../screens/files/image/PictureViewer'), 'PictureViewer') }],
     details: [{ id: 'picture', label: 'Picture', order: 60, accepts: (it) => on() && isPicture(it) && !it.crypt, component: lazyNamed(() => import('../screens/files/image/PictureTab'), 'PictureSection') }],
-    selection: [{ id: 'pictures-batch', label: 'Edit pictures', icon: 'pictures', order: 10, accepts: (items) => on() && items.every((it) => isPicture(it) && !it.crypt), dialog: lazyNamed(() => import('../screens/files/image/Batch'), 'Batch') }],
   },
 }

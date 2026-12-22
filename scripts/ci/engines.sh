@@ -40,7 +40,7 @@ crypt) srcs=(crypt scripts/build-crypt.sh) out=web/src/crypt/pkg script=scripts/
 onenote) srcs=(onenote scripts/build-onenote.sh) out=internal/notes/importer/onenote/wasm script=scripts/build-onenote.sh
   text() { stages onenote onenote-out; } ;;
 image) srcs=(imageops scripts/build-image-engine.sh) out=imageops/bin script=scripts/build-image-engine.sh
-  text() { stages imageops imageops-out; stages ffmpeg ffmpeg-out; } ;;
+  text() { stages imageops imageops-test; stages ffmpeg ffmpeg-out; } ;;
 ocr) srcs=(ocr scripts/build-ocr-helper.sh) out=ocr/bin script=scripts/build-ocr-helper.sh
   text() { stages ocr ocr-out; } ;;
 *) echo "engines.sh: no engine $name" >&2; exit 2 ;;
@@ -62,6 +62,9 @@ build)
       echo "engines.sh: the engine's files give commit $rev, pdf/ENGINE_REV names $(cat pdf/ENGINE_REV)" >&2; exit 1; }
     export PDF_ENGINE_CHECKOUT=$PWD
   fi
-  "$script" ;;
+  "$script"
+  # The picture engine's own tests, once per change to its sources: after
+  # the build, whose native libraries and crates they share.
+  if [ "$name" = image ]; then scripts/test-image-engine.sh; fi ;;
 *) echo "engines.sh: no action $action" >&2; exit 2 ;;
 esac

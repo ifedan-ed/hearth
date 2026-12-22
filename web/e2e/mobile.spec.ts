@@ -596,7 +596,7 @@ test('files: lists, menus, sidebar, viewers', async ({ page, baseURL }, info) =>
     const first = (await page.locator('.ed-tool .ed-slider').first().boundingBox())!
     if (first.y < stage.y + stage.height - 1) w.findings.push({ step: 'picture-editor-adjust', kind: 'panel-under-stage', detail: `first slider at ${Math.round(first.y)}, stage ends ${Math.round(stage.y + stage.height)}` })
     // The other tools a phone has, and Save's question.
-    for (const [tab, step] of [['Rotate', 'picture-editor-rotate'], ['Colour', 'picture-editor-colour'], ['Export', 'picture-editor-export'], ['Resize', 'picture-editor-resize']]) {
+    for (const [tab, step] of [['Rotate', 'picture-editor-rotate'], ['Text', 'picture-editor-text'], ['Colour', 'picture-editor-colour'], ['Export', 'picture-editor-export'], ['Resize', 'picture-editor-resize']]) {
       await page.getByRole('tab', { name: tab }).click()
       await page.waitForTimeout(300)
       await w.step(step)

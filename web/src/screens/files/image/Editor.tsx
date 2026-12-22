@@ -12,8 +12,9 @@
 // straightened on a canvas, light and colour in WebGL (render.ts),
 // drawings and redaction boxes as SVG on top, the crop as a window onto
 // it, the watermark over that. On a phone the editor keeps to resize, crop, rotate,
-// light, colour, the colour picker and export. Markup and watermarks need
-// the wider canvas.
+// light, colour, text, the colour picker and export. Markup and watermarks
+// need the wider canvas. The Text tool (texts anywhere, memes) is a chunk
+// of its own, loaded when it is opened.
 //
 // The layout (Maintainer, 2026-12-21: "Image edit screen not the best"): the
 // shared editor bar on top (EditorBar, as the text and Markdown editors'),
@@ -21,7 +22,7 @@
 // foot on a phone), the picture in the middle and the tool's panel with
 // its name, and for Resize a foot that applies or cancels the new size.
 // Save always asks, showing the size and file size before and after.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useData } from '../../../lib/data'
 import { useMedia } from '../../../lib/media'
 import { useBackCloses } from '../../../lib/viewport'
@@ -34,24 +35,30 @@ import { Icon } from '../../../ui/icons'
 import { change, changed, effectiveAdjust, frameSize, FULL, initialEdit, pictureSize, recipe, redo, start, undo, type Edit, type History, type PictureSize } from './editState'
 import { Colourist, cpuColour, drawGeometry, render } from './render'
 import { CropOverlay, MarkupLayer, Watermark } from './layers'
-import { AdjustPanel, CropPanel, estimateText, ExportPanel, FiltersPanel, hexOf, limitError, MarkupPanel, PickerPanel, ResizePanel, RotatePanel, useEstimate, WatermarkPanel, type Pen, type Picked } from './panels'
+import { AdjustPanel, CropPanel, estimateText, ExportPanel, FiltersPanel, hexOf, limitError, PickerPanel, ResizePanel, RotatePanel, useEstimate, type Pen, type Picked } from './panels'
 import type { Resize } from './resize'
 import './editor.css'
 
-type Tool = 'resize' | 'crop' | 'rotate' | 'adjust' | 'filters' | 'markup' | 'watermark' | 'picker' | 'export'
+const MarkupPanel = lazy(() => import('./markPanels').then((m) => ({ default: m.MarkupPanel })))
+const WatermarkPanel = lazy(() => import('./markPanels').then((m) => ({ default: m.WatermarkPanel })))
+const TextPanel = lazy(() => import('./TextTool').then((m) => ({ default: m.TextPanel })))
+const TextLayer = lazy(() => import('./TextTool').then((m) => ({ default: m.TextLayer })))
+
+type Tool = 'resize' | 'crop' | 'rotate' | 'adjust' | 'filters' | 'text' | 'markup' | 'watermark' | 'picker' | 'export'
 const TOOLS: { id: Tool; label: string; icon: Parameters<typeof Icon>[0]['name']; phone: boolean }[] = [
   { id: 'resize', label: 'Resize', icon: 'resize', phone: true },
   { id: 'crop', label: 'Crop', icon: 'crop', phone: true },
   { id: 'rotate', label: 'Rotate', icon: 'rotate', phone: true },
   { id: 'adjust', label: 'Adjust', icon: 'tune', phone: true },
   { id: 'filters', label: 'Filters', icon: 'filters', phone: true },
+  { id: 'text', label: 'Text', icon: 'text', phone: true },
   { id: 'markup', label: 'Markup', icon: 'brush', phone: false },
   { id: 'watermark', label: 'Watermark', icon: 'watermark', phone: false },
   { id: 'picker', label: 'Colour', icon: 'eyedropper', phone: true },
   { id: 'export', label: 'Export', icon: 'exportFile', phone: true },
 ]
 // The panel's heading where the rail's short name says less.
-const TITLES: Partial<Record<Tool, string>> = { rotate: 'Rotate and flip', picker: 'Colour picker', export: 'Export and compress' }
+const TITLES: Partial<Record<Tool, string>> = { rotate: 'Rotate and flip', text: 'Text and memes', picker: 'Colour picker', export: 'Export and compress' }
 
 // The viewer and its shortcuts must stay out of reach, including when
 // tabbing back past Cancel. Restore the viewer's focus on unmount.
@@ -61,7 +68,7 @@ function showEditor(dialog: HTMLDialogElement | null) {
   return () => dialog.close()
 }
 
-export default function Editor({ item, writable, onClose, onSaved }: { item: Item; writable: boolean; onClose: () => void; onSaved: (it: Item) => void }) {
+export default function Editor({ item, writable, first = 'resize', onClose, onSaved }: { item: Item; writable: boolean; first?: Tool; onClose: () => void; onSaved: (it: Item) => void }) {
   const phone = useMedia('(max-width: 720px)')
   const own = ownFormat(item)
   // Create belongs to the folder, not the file. On a shared mount check
@@ -72,8 +79,10 @@ export default function Editor({ item, writable, onClose, onSaved }: { item: Ite
   const [src, setSrc] = useState<ImageBitmap | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [hist, setHist] = useState<History>(() => start(initialEdit(own ?? 'jpeg')))
-  const [tool, setTool] = useState<Tool>('resize')
+  const [tool, setTool] = useState<Tool>(first)
   const [pen, setPen] = useState<Pen>({ kind: 'arrow', color: '#e53935', width: 6 })
+  // The text the Text tool is on.
+  const [chosen, setChosen] = useState('top')
   const [comparing, setComparing] = useState(false)
   const [saving, setSaving] = useState<'ask' | 'copy' | null>(null)
   // The colour picker's last colour and the ones before it.
@@ -206,19 +215,24 @@ export default function Editor({ item, writable, onClose, onSaved }: { item: Ite
           ))}
         </nav>
         {!src || !info || !plan ? <div className="ed-stage"><Loading /></div>
-          : <Canvas src={src} info={info} plan={plan} edit={e} tool={tool} pen={pen} comparing={comparing} set={set} onPick={pick} />}
+          : <Canvas src={src} info={info} plan={plan} edit={e} tool={tool} pen={pen} comparing={comparing} set={set} onPick={pick}>
+            {tool === 'text' && !comparing && <Suspense fallback={null}><TextLayer edit={e} set={set} size={info} chosen={chosen} choose={setChosen} /></Suspense>}
+          </Canvas>}
         <aside className={`ed-panel ed-panel-${tool}`} aria-label="Tools" data-surface="panel">
           <h2 className="ed-panel-head">{TITLES[tool] ?? current.label}</h2>
           <div className="ed-tool" key={tool}>
-            {tool === 'resize' && plan && info && <ResizePanel item={item} info={info} edit={e} set={set} plan={plan} onApply={() => setResizeBase(e.resize)} />}
-            {tool === 'crop' && info && <CropPanel edit={e} set={set} info={info} onResize={() => choose('resize')} />}
-            {tool === 'rotate' && <RotatePanel edit={e} set={set} />}
-            {tool === 'adjust' && <AdjustPanel edit={e} set={set} />}
-            {tool === 'filters' && <FiltersPanel edit={e} set={set} src={src} />}
-            {tool === 'markup' && <MarkupPanel pen={pen} setPen={setPen} edit={e} set={set} />}
-            {tool === 'watermark' && <WatermarkPanel edit={e} set={set} />}
-            {tool === 'picker' && <PickerPanel picked={picked} history={picks} onChoose={setPicked} />}
-            {tool === 'export' && info && plan && <ExportPanel item={item} info={info} edit={e} set={set} plan={plan} />}
+            <Suspense fallback={<Loading />}>
+              {tool === 'resize' && plan && info && <ResizePanel item={item} info={info} edit={e} set={set} plan={plan} onApply={() => setResizeBase(e.resize)} />}
+              {tool === 'crop' && info && <CropPanel edit={e} set={set} info={info} onResize={() => choose('resize')} />}
+              {tool === 'rotate' && <RotatePanel edit={e} set={set} />}
+              {tool === 'adjust' && <AdjustPanel edit={e} set={set} />}
+              {tool === 'filters' && <FiltersPanel edit={e} set={set} src={src} />}
+              {tool === 'text' && info && <TextPanel edit={e} set={set} size={info} chosen={chosen} choose={setChosen} />}
+              {tool === 'markup' && <MarkupPanel pen={pen} setPen={setPen} edit={e} set={set} />}
+              {tool === 'watermark' && <WatermarkPanel edit={e} set={set} />}
+              {tool === 'picker' && <PickerPanel picked={picked} history={picks} onChoose={setPicked} />}
+              {tool === 'export' && info && plan && <ExportPanel item={item} info={info} edit={e} set={set} plan={plan} />}
+            </Suspense>
           </div>
           {tool === 'resize' && (
             <div className="ed-tool-foot">
@@ -236,8 +250,11 @@ export default function Editor({ item, writable, onClose, onSaved }: { item: Ite
           <ErrorText error={save.error} />
           <div className="actions">
             <Button kind="ghost" type="button" onClick={() => setSaving(null)}>Cancel</Button>
-            {canCopy && <Button type="button" onClick={() => setSaving('copy')}>Save as copy</Button>}
-            <Button kind="primary" type="button" busy={save.busy} onClick={() => void save.run(false)}>Replace</Button>
+            {/* Someone who came for a meme keeps their photo unless they
+                choose not to: the copy is the highlighted answer there. */}
+            {(first === 'text' && canCopy ? ['replace', 'copy'] : ['copy', 'replace']).map((k, i) => k === 'copy'
+              ? canCopy && <Button key={k} kind={i ? 'primary' : 'secondary'} type="button" onClick={() => setSaving('copy')}>Save as copy</Button>
+              : <Button key={k} kind={i ? 'primary' : 'secondary'} type="button" busy={save.busy} onClick={() => void save.run(false)}>Replace</Button>)}
           </div>
         </Dialog>
       )}
@@ -284,9 +301,9 @@ function CompareIcon() {
 
 // Canvas is the preview: the picture drawn as the edit says, fitted to
 // the stage, with the tool's layer on top.
-function Canvas({ src, info, plan, edit, tool, pen, comparing, set, onPick }: {
+function Canvas({ src, info, plan, edit, tool, pen, comparing, set, onPick, children }: {
   src: ImageBitmap; info: PictureInfo; plan: PictureSize; edit: Edit; tool: Tool; pen: Pen; comparing: boolean; set: (p: Partial<Edit>, merge?: boolean) => void
-  onPick: (c: Picked) => void
+  onPick: (c: Picked) => void; children: ReactNode
 }) {
   const stage = useRef<HTMLDivElement>(null)
   const view = useRef<HTMLCanvasElement>(null)
@@ -297,7 +314,9 @@ function Canvas({ src, info, plan, edit, tool, pen, comparing, set, onPick }: {
 
   useEffect(() => {
     const el = stage.current!
-    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }))
+    // On the next frame: drawn at once, a tool's panel arriving in the same
+    // frame sizes the stage again, which the browser reports as an error.
+    const ro = new ResizeObserver(() => requestAnimationFrame(() => setBox({ w: el.clientWidth, h: el.clientHeight })))
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
@@ -369,6 +388,7 @@ function Canvas({ src, info, plan, edit, tool, pen, comparing, set, onPick }: {
           <div className="ed-layer" style={{ width: layerW, height: layerH, left: -r.x * layerW, top: -r.y * layerH }}>
             <canvas ref={view} className="ed-canvas" style={{ visibility: comparing ? 'hidden' : 'visible' }} />
             {!comparing && <MarkupLayer edit={edit} frame={frame} active={tool === 'markup'} pen={pen} set={set} />}
+            {children}
           </div>
           {!full && edit.watermark && <Watermark mark={edit.watermark} w={plan.source.width} h={plan.source.height} scaledWidth={im.w * k} scaledHeight={im.h * k} />}
         </div>

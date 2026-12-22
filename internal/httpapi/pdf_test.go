@@ -6,6 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"io"
 	"os"
 	"slices"
@@ -67,6 +71,56 @@ func download(t *testing.T, c *client, p string) []byte {
 func info(t *testing.T, c *client, id int64) resp {
 	t.Helper()
 	return must(t, c.do("GET", fmt.Sprintf("/api/v1/pdf/%d", id), nil), 200)
+}
+
+// picturePages makes a PDF from a lying and a standing picture on A4 with
+// a 20 mm edge, in the order given, and reads the pages back as pictures:
+// each sheet lies as its picture does, the edge is empty, and the picture
+// fills what is left one way.
+func picturePages(t *testing.T, c *client) {
+	t.Helper()
+	ids := []int64{}
+	for _, p := range []struct {
+		name string
+		w, h int
+		fill color.RGBA
+	}{{"/Docs/wide.png", 300, 150, color.RGBA{200, 0, 0, 255}}, {"/Docs/tall.png", 100, 400, color.RGBA{0, 0, 200, 255}}} {
+		m := image.NewRGBA(image.Rect(0, 0, p.w, p.h))
+		draw.Draw(m, m.Bounds(), image.NewUniform(p.fill), image.Point{}, draw.Src)
+		var b bytes.Buffer
+		if err := png.Encode(&b, m); err != nil {
+			t.Fatal(err)
+		}
+		c.put(p.name, b.String())
+		ids = append(ids, pnum(must(t, c.do("GET", "/api/v1/files/stat?path="+q(p.name), nil), 200).body["id"]))
+	}
+	id := pnum(must(t, c.do("POST", "/api/v1/pdf/new", map[string]any{"folder": "/Docs", "name": "Pictures", "from": "images", "images": ids, "paper": "a4", "margin": 20}), 200).body["id"])
+	near := func(got, want int) bool { return got >= want-2 && got <= want+2 }
+	white := func(m image.Image, x, y int) bool {
+		r, g, b, _ := m.At(x, y).RGBA()
+		return r > 0xf000 && g > 0xf000 && b > 0xf000
+	}
+	// At 72 dpi a pixel is a point: 20 mm is 57 of them.
+	for page, want := range map[int]image.Point{1: {842, 595}, 2: {595, 842}} {
+		r := must(t, c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/to-images", id), map[string]any{"format": "png", "dpi": 72, "pages": []int{page}}), 200)
+		m, err := png.Decode(bytes.NewReader(download(t, c, r.body["path"].(string))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := m.Bounds()
+		if !near(b.Dx(), want.X) || !near(b.Dy(), want.Y) {
+			t.Fatalf("page %d is %v, want %v", page, b.Max, want)
+		}
+		mid := image.Pt(b.Dx()/2, b.Dy()/2)
+		// The wide picture reaches the side edges, the tall one the top.
+		edge, inside := image.Pt(50, mid.Y), image.Pt(64, mid.Y)
+		if page == 2 {
+			edge, inside = image.Pt(mid.X, 50), image.Pt(mid.X, 64)
+		}
+		if !white(m, edge.X, edge.Y) || white(m, inside.X, inside.Y) || white(m, mid.X, mid.Y) {
+			t.Fatalf("page %d: edge white %v, inside white %v, middle white %v", page, white(m, edge.X, edge.Y), white(m, inside.X, inside.Y), white(m, mid.X, mid.Y))
+		}
+	}
 }
 
 // TestPDFBlockEdit is the in-place text editor's server side: a block
@@ -307,6 +361,7 @@ func TestPDFWorkspaceTools(t *testing.T) {
 	img := must(t, c.do("GET", "/api/v1/files/stat?path="+q("/Docs/scan.png"), nil), 200)
 	r = must(t, c.do("POST", "/api/v1/pdf/new", map[string]any{"folder": "/Docs", "name": "Scan", "from": "images", "images": []int64{pnum(img.body["id"])}}), 200)
 	scan := pnum(r.body["id"])
+	picturePages(t, c)
 	blank := pnum(must(t, c.do("POST", "/api/v1/pdf/new", map[string]any{"folder": "/Docs", "name": "Blank", "from": "blank", "pages": 3}), 200).body["id"])
 	// A PDF that names no title is exported titled by the file's name, not
 	// by the engine's working copy "in.pdf".

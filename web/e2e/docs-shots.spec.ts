@@ -210,6 +210,44 @@ test('resizing a landscape picture to a square', async ({ page, baseURL }) => {
   })
 })
 
+test('making things of pictures', async ({ page, baseURL }) => {
+  await asAlex(page, baseURL!)
+  // CC0 photos, as on sign-in (src/screens/signin/photos/LICENCES.md).
+  const names = { 'Azure lake.jpg': 'azure-lake', 'Alpine valley.jpg': 'alpine-valley', 'Mountain reflection.jpg': 'mountain-reflection' }
+  const a = await api(baseURL!, 'alex', password)
+  await a.call('POST', '/files/folder', { path: '/Mountains' })
+  for (const [name, file] of Object.entries(names)) {
+    await uploadFile(baseURL!, 'alex', `/Mountains/${name}`, readFileSync(join(import.meta.dirname, `../src/screens/signin/photos/${file}-1600.jpg`)))
+  }
+  const choose = async (chosen: string[], action: string) => {
+    await page.goto('/files/all/Mountains')
+    for (const n of chosen) await page.getByRole('row').filter({ has: page.getByRole('link', { name: n, exact: true }) }).getByRole('checkbox').dispatchEvent('click')
+    await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: action, exact: true }).click()
+  }
+  await shot(page, 'pdf-from-pictures', async () => {
+    await choose(Object.keys(names), 'Make PDF')
+    const dlg = page.getByRole('dialog', { name: 'Make PDF' })
+    await dlg.getByLabel('Margins').selectOption('Narrow')
+    await dlg.getByLabel('Name').fill('Mountains')
+    await expect(dlg.locator('.pages img').last()).toBeVisible()
+  })
+  await shot(page, 'photos-meme', async () => {
+    await choose(['Azure lake.jpg'], 'Make a meme')
+    const ed = page.getByRole('dialog', { name: 'Edit Azure lake.jpg' })
+    await ed.getByRole('textbox', { name: 'Text', exact: true }).fill('Out of office')
+    await ed.getByRole('radio', { name: 'Bottom' }).click()
+    await ed.getByRole('textbox', { name: 'Text', exact: true }).fill('Back when the lake is empty')
+    await page.waitForFunction(() => document.fonts.check('100px Anton'))
+  })
+  await shot(page, 'photos-collage', async () => {
+    await choose(Object.keys(names), 'Make a collage')
+    const ed = page.getByRole('dialog', { name: 'Make a collage' })
+    await ed.getByRole('slider', { name: 'Round corners' }).fill('2')
+    await expect(ed.locator('.co-cell img[style*="width"]')).toHaveCount(3)
+    await ed.getByRole('button', { name: 'Alpine valley.jpg' }).click()
+  })
+})
+
 test('text and Markdown editors', async ({ page, baseURL }) => {
   await asAlex(page, baseURL!)
   for (const [file, field, picture] of [

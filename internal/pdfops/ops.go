@@ -1595,7 +1595,16 @@ type NewPDF struct {
 	Pages  int     `json:"pages,omitempty" minimum:"0" maximum:"1000"`
 	Text   string  `json:"text,omitempty" maxLength:"1000000"`
 	Images []int64 `json:"images,omitempty" maxItems:"500"`
+	// Paper (images) is the sheet every picture is fitted to, lying or
+	// standing as the picture does; without it a page is as large as its
+	// picture. Margin is the empty edge on that sheet.
+	Paper  string  `json:"paper,omitempty" enum:"a4,letter,"`
+	Margin float64 `json:"margin,omitempty" minimum:"0" maximum:"50" doc:"The empty edge around each picture on the paper, in millimetres"`
 }
+
+// papers are the sheets of NewPDF, in points, as the engine's page_fit
+// knows them.
+var papers = map[string][2]float64{"a4": {595.276, 841.89}, "letter": {612, 792}}
 
 // Create makes a new PDF in a folder.
 func (s *Service) Create(ctx context.Context, u files.User, in NewPDF) (files.Node, error) {
@@ -1636,10 +1645,44 @@ func (s *Service) Create(ctx context.Context, u files.User, in NewPDF) (files.No
 	default:
 		return files.Node{}, fault.Invalid("bad_from", "A new PDF is blank, from text or from pictures")
 	}
-	if _, err := run(ctx, j, step("doc_create", a), step("doc_save", map[string]any{"doc": 1, "path": "out.pdf"})); err != nil {
+	steps := []pdfengine.Step{step("doc_create", a)}
+	sheet, fitted := papers[in.Paper]
+	fitted = fitted && in.From == "images"
+	edge := in.Margin * 72 / 25.4
+	if fitted {
+		steps = append(steps, step("page_fit", map[string]any{"doc": 1, "width": sheet[0] - 2*edge, "height": sheet[1] - 2*edge}))
+	}
+	out := "out.pdf"
+	rep, err := run(ctx, j, append(steps, step("doc_save", map[string]any{"doc": 1, "path": out}))...)
+	if err != nil {
 		return files.Node{}, err
 	}
-	return s.writeNew(ctx, u, j, "out.pdf", in.Folder, pdfName(name))
+	if fitted && edge > 0 {
+		var fit struct {
+			Sizes [][2]float64 `json:"page_sizes"`
+		}
+		if err := rep.First(1, &fit); err != nil {
+			return files.Node{}, err
+		}
+		if _, err := run(ctx, j, edgeSteps(out, "edged.pdf", fit.Sizes, edge)...); err != nil {
+			return files.Node{}, err
+		}
+		out = "edged.pdf"
+	}
+	return s.writeNew(ctx, u, j, out, in.Folder, pdfName(name))
+}
+
+// edgeSteps puts an empty edge around every page of from (their sizes in
+// points) and saves it as to: the page grows outward around what is on
+// it. It is a second run because which way each page lies is known only
+// from the first one's answer.
+func edgeSteps(from, to string, sizes [][2]float64, edge float64) []pdfengine.Step {
+	steps := []pdfengine.Step{step("doc_open", map[string]any{"path": from})}
+	for i, s := range sizes {
+		steps = append(steps, step("page_set_box", map[string]any{"doc": 1, "pages": []int{i + 1}, "box": "media",
+			"rect": []float64{-edge, -edge, s[0] + edge, s[1] + edge}}))
+	}
+	return append(steps, step("doc_save", map[string]any{"doc": 1, "path": to}))
 }
 
 // pictureExts are the picture types the engine places on pages.

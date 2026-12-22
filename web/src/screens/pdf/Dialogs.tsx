@@ -1,18 +1,21 @@
 // The PDF tools that start outside a document: a new PDF (blank, typed
-// text, or pictures a page each), a new PDF form (opened in Prepare
+// text, or pictures a page each), a PDF of pictures chosen in Files, a
+// new PDF form (opened in Prepare
 // form), merging PDFs, and turning an office file into a PDF. Files' New
 // menu and the PDF home open them.
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { currentBoot } from '../../lib/boot'
 import { navigate } from '../../lib/router'
-import type { NewFileDialogProps } from '../../shell/modules'
+import type { NewFileDialogProps, SelectionDialogProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
-import { Button, Dialog, ErrorText, Field, IconButton } from '../../ui/ui'
+import { Button, Dialog, ErrorText, Field, IconButton, toast, useAction } from '../../ui/ui'
 import type { Item } from '../files/fapi'
 import { convertible, folderOf, pdfApi } from './api'
 import { PickFiles } from '../files/pick'
 import { PickFolder } from '../files/PickFolder'
-import { isPdfItem, isPicture } from './Pick'
+import { basename, splitExt } from '../files/paths'
+import { isPagePicture, isPdfItem } from './Pick'
+import { PAPER, PaperFields, PicturePages } from './PicturePages'
 
 /** The New menu's "New PDF". */
 export function NewPdf({ folder, onDone, onClose }: NewFileDialogProps) {
@@ -21,6 +24,7 @@ export function NewPdf({ folder, onDone, onClose }: NewFileDialogProps) {
   const [pages, setPages] = useState('1')
   const [text, setText] = useState('')
   const [images, setImages] = useState<Item[]>([])
+  const [paper, setPaper] = useState(PAPER)
   const [picking, setPicking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -28,7 +32,7 @@ export function NewPdf({ folder, onDone, onClose }: NewFileDialogProps) {
     e.preventDefault()
     setBusy(true)
     try {
-      const n = await pdfApi.create({ folder, name: name.trim(), from, pages: Number(pages) || 1, text, images: images.map((i) => i.id) })
+      const n = await pdfApi.create({ folder, name: name.trim(), from, pages: Number(pages) || 1, text, images: images.map((i) => i.id), ...(from === 'images' ? paper : {}) })
       onDone(n as unknown as Item)
     } catch (err) {
       setError(err)
@@ -55,7 +59,8 @@ export function NewPdf({ folder, onDone, onClose }: NewFileDialogProps) {
         )}
         {from === 'images' && (
           <>
-            <ul className="pdf-list">{images.map((i) => <li key={i.id}><span>{i.name}</span></li>)}</ul>
+            {images.length > 0 && <PicturePages items={images} onChange={setImages} paper={paper} />}
+            {images.length > 0 && <PaperFields value={paper} onChange={setPaper} />}
             <Button icon="image" onClick={() => setPicking(true)}>{images.length ? 'Choose other pictures…' : 'Choose pictures…'}</Button>
           </>
         )}
@@ -65,7 +70,39 @@ export function NewPdf({ folder, onDone, onClose }: NewFileDialogProps) {
           <Button kind="primary" type="submit" busy={busy} disabled={!ok}>Create</Button>
         </div>
       </form>
-      {picking && <PickFiles title="Pictures" action="Use" multiple accept={isPicture} start={folder} onClose={() => setPicking(false)} onPick={(l) => { setImages(l); setPicking(false) }} />}
+      {picking && <PickFiles title="Pictures" action="Use" multiple accept={isPagePicture} start={folder} onClose={() => setPicking(false)} onPick={(l) => { setImages(l); setPicking(false) }} />}
+    </Dialog>
+  )
+}
+
+/** "Make PDF" on pictures chosen in Files: a page each, in this order,
+ * saved beside them. Closing it stops the making. */
+export function PicturesToPdf({ items, onDone, onClose }: SelectionDialogProps) {
+  const [pages, setPages] = useState(items)
+  const [paper, setPaper] = useState(PAPER)
+  const folder = folderOf(items[0].path)
+  const [name, setName] = useState(items.length === 1 ? splitExt(items[0].name)[0] : basename(folder) || 'Pictures')
+  const stop = useRef<AbortController>(undefined)
+  useEffect(() => () => stop.current?.abort(), [])
+  const make = useAction(async () => {
+    stop.current = new AbortController()
+    const n = await pdfApi.create({ folder, name: name.trim(), from: 'images', images: pages.map((p) => p.id), ...paper }, stop.current.signal)
+    toast(`Made ${n.name}`, { label: 'Open', run: () => navigate(`/pdf/${n.id}`) })
+    onDone()
+    onClose()
+  })
+  return (
+    <Dialog open title="Make PDF" onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void make.run() }}>
+        <PicturePages items={pages} onChange={setPages} paper={paper} />
+        <PaperFields value={paper} onChange={setPaper} />
+        <Field label="Name" value={name} required maxLength={240} onChange={(e) => setName(e.target.value)} />
+        <ErrorText error={make.error} />
+        <div className="actions">
+          <Button type="button" onClick={onClose}>Cancel</Button>
+          <Button kind="primary" type="submit" busy={make.busy} disabled={!name.trim()}>Make PDF</Button>
+        </div>
+      </form>
     </Dialog>
   )
 }

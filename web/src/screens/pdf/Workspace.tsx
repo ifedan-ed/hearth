@@ -166,9 +166,11 @@ export default function Workspace({ path }: ScreenProps) {
     const root = box.current?.querySelector<HTMLElement>('.pdfViewer')
     if (drawing && root && icon) return editorButtons(root, icon)
   }, [drawing])
-  // ?prepare=1 (Files, New, PDF form) opens Prepare form at once.
-  const prepareAsked = useRef(new URLSearchParams(location.search).get('prepare') === '1')
-  const [panel, setPanel] = useState<Panel | null>(prepareAsked.current ? 'forms' : null)
+  // ?prepare=1 (Files, New, PDF form) opens Prepare form at once, and
+  // ?tool=images (Files, Make pictures on a PDF) that tool in More tools.
+  const asked = new URLSearchParams(location.search)
+  const prepareAsked = useRef(asked.get('prepare') === '1')
+  const [panel, setPanel] = useState<Panel | null>(prepareAsked.current ? 'forms' : asked.has('tool') ? 'tools' : null)
   // dirty: pdf.js's editors or the form hold changes not yet saved; also
   // as a ref, for the handlers that outlive a render (apply, the keys).
   const [dirty, setDirtyState] = useState(false)

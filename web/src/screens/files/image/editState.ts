@@ -21,8 +21,27 @@ export type Rect = { x: number; y: number; w: number; h: number }
 export type Shape =
   | { kind: 'arrow'; x1: number; y1: number; x2: number; y2: number; color: string; width: number }
   | { kind: 'box'; x: number; y: number; w: number; h: number; color: string; width: number }
-  | { kind: 'text'; x: number; y: number; text: string; color: string; size: number }
+  | TextShape
   | { kind: 'pen'; points: [number, number][]; color: string; width: number }
+
+// TextShape is a text placed on the picture (the Text tool, TextTool.tsx):
+// x, y is the middle of its lines, size in thousandths of the frame's
+// longer side, outline a share of the size. lines is text as it is drawn,
+// broken to the picture's width by the tool (textShapes.ts), which alone
+// can measure letters. at says where it keeps itself until it is dragged.
+export type TextShape = {
+  kind: 'text'; id: string; at: 'top' | 'bottom' | null; x: number; y: number; text: string; lines: string[]
+  color: string; size: number; outline: number; font: TextFont
+}
+// The letters a text is drawn in: the picture engine's own fonts
+// (imageops/fonts), which the tool loads for the preview, with the height
+// of their capitals as a share of the size.
+export type TextFont = 'meme' | 'plain'
+export const TEXT_FONTS: Record<TextFont, { family: string; weight: number; caps: number }> = {
+  meme: { family: 'Anton, DejaVu Sans, sans-serif', weight: 400, caps: 0.86 },
+  plain: { family: 'DejaVu Sans, sans-serif', weight: 700, caps: 0.73 },
+}
+export const LINE = 1.16 // from one line to the next, as a share of the size
 
 export type Adjust = { exposure: number; contrast: number; highlights: number; shadows: number; saturation: number; warmth: number; sharpness: number }
 export const NO_ADJUST: Adjust = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, warmth: 0, sharpness: 0 }
@@ -190,12 +209,27 @@ export function shapeParts(shapes: Shape[], w: number, h: number): Part[] {
           { tag: 'polygon', attrs: { points: `${x2},${y2} ${p(0.45)} ${p(-0.45)}`, fill: s.color, stroke: s.color, 'stroke-width': s.width * u, 'stroke-linejoin': 'round' } },
         ]
       }
-      case 'text':
-        return [{ tag: 'text', text: s.text, attrs: { x: s.x * w, y: s.y * h, 'font-family': 'DejaVu Sans, sans-serif', 'font-weight': 'bold', 'font-size': s.size * u, fill: s.color, stroke: '#000', 'stroke-opacity': 0.35, 'stroke-width': s.size * u * 0.04, 'paint-order': 'stroke' } }]
+      case 'text': {
+        const f = TEXT_FONTS[s.font]
+        const px = s.size * u
+        // Its outline is black, or white around dark letters.
+        return s.lines.map((text, i) => ({
+          tag: 'text', text, attrs: {
+            x: s.x * w, y: s.y * h + ((i - (s.lines.length - 1) / 2) * LINE + f.caps / 2) * px, 'text-anchor': 'middle', 'font-family': f.family, 'font-weight': f.weight, 'font-size': px, fill: s.color,
+            ...(s.outline ? { stroke: isDark(s.color) ? '#ffffff' : '#000000', 'stroke-width': s.outline * px * 2, 'stroke-linejoin': 'round', 'paint-order': 'stroke' } : {}),
+          },
+        }))
+      }
       case 'pen':
         return [{ tag: 'polyline', attrs: { points: s.points.map(([x, y]) => `${x * w},${y * h}`).join(' '), fill: 'none', stroke: s.color, 'stroke-width': s.width * u, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } }]
     }
   })
+}
+
+// isDark is a #rrggbb colour nearer black than white, as the eye weighs it.
+const isDark = (c: string) => {
+  const n = parseInt(c.slice(1), 16)
+  return (n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 < 110
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -225,9 +259,11 @@ export function recipe(e: Edit, w: number, h: number): Recipe {
   const a = effectiveAdjust(e)
   if (!isZero(a)) ops.push({ op: 'adjust', adjust: a })
   if (e.redactions.length) ops.push({ op: 'redact', rects: e.redactions, color: '#000000' })
-  if (e.shapes.length) {
+  // A text without words yet draws nothing.
+  const drawn = e.shapes.filter((s) => s.kind !== 'text' || s.lines.length)
+  if (drawn.length) {
     const [fw, fh] = frameSize(e, w, h)
-    ops.push({ op: 'overlay', layer: overlaySvg(e.shapes, fw, fh) })
+    ops.push({ op: 'overlay', layer: overlaySvg(drawn, fw, fh) })
   }
   if (!isFull(e.crop)) ops.push({ op: 'crop', ...e.crop })
   const wm = e.watermark

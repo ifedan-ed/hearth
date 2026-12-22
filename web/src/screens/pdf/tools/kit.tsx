@@ -75,8 +75,11 @@ export function JobStatus({ job, what }: { job: Job; what: string }) {
 // Tool is one tool in a panel's list: its name opens its form below it.
 export function Tool({ id, open, onOpen, icon, title, children }: { id: string; open: string; onOpen: (id: string) => void; icon: IconName; title: string; children: ReactNode }) {
   const shown = open === id
+  // Asked for by the address (ToolsPanel), it may be far down the list.
+  const place = useRef<HTMLElement>(null)
+  useEffect(() => { if (open === id) place.current?.scrollIntoView({ block: 'nearest' }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <section className="pdf-tool-item" data-tool={id}>
+    <section ref={place} className="pdf-tool-item" data-tool={id}>
       <button type="button" className="pdf-acc" aria-expanded={shown} onClick={() => onOpen(shown ? '' : id)}>
         <Icon name={icon} size={20} />
         <span>{title}</span>

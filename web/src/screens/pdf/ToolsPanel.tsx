@@ -22,7 +22,8 @@ const CompareView = lazy(() => import('./Compare'))
 
 export default function ToolsPanel({ info, doc, apply, edit, onClose, ocr }: PanelProps) {
   const job = useJob()
-  const [open, setOpen] = useState('')
+  // ?tool= (Workspace.tsx) names the tool open at first.
+  const [open, setOpen] = useState(() => new URLSearchParams(location.search).get('tool') ?? '')
   const [preset, setPreset] = useState<'standard' | 'mobile'>('standard')
   const [force, setForce] = useState(false)
   const [versions, setVersions] = useState<{ id: number; mtime: string }[] | null>(null)

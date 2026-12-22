@@ -254,6 +254,9 @@ const icons = {
   place: 'mdiMapMarkerOutline',
   pictures: 'mdiImageMultipleOutline',
   brush: 'mdiBrushOutline',
+  meme: 'mdiEmoticonOutline',
+  collage: 'mdiViewQuiltOutline',
+  swap: 'mdiSwapHorizontal',
   // The Copilot's chats: pinned to the top of the history, and a branch
   // started from an earlier answer.
   pinned: 'mdiPinOutline',

@@ -28,6 +28,7 @@ import { DropOverlay } from '../../ui/dropzone'
 import { fromDrop, fromHandle, fromInput, type Source, type Uploader } from './uploads'
 import { captureDrop, pickFolder } from './dropcapture'
 import { useWidth, useWindow } from './virtual'
+import { editPictures, makeOfPictures } from './pictureActions'
 import { signature, usePlace } from './place'
 import { choose, isTimeline, loadMarks, saveMarks, settle } from './timelines'
 import { stickyHead } from './sticky'
@@ -650,6 +651,9 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     await send(fromDrop(captureDrop(e.dataTransfer)), into)
   }
 
+  // starts turns a selection action into a menu or bar entry that opens
+  // its dialog over these items.
+  const starts = (on: Item[]) => (a: SelectionAction) => ({ label: a.label, icon: a.icon, run: () => setSelAction({ action: a, items: on }) })
   const actions = (it: Item): MenuAction[] => [
     { label: 'Open', icon: it.isDir ? 'folder' : 'file', run: () => open(it) },
     { label: 'Download', icon: 'download', run: () => download(it.isDir ? urls.zip([it.path], it.name) : urls.content(it.path, true)) },
@@ -671,8 +675,10 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     // Not in end-to-end folders: the server cannot read them.
     { label: 'Compress', icon: 'archive', hidden: !!it.crypt, run: () => setArchiving({ kind: 'compress', items: [it] }) },
     { label: 'Extract', icon: 'unarchive', hidden: !extractable(it), run: () => setArchiving({ kind: 'extract', items: [it] }) },
-    // The modules' actions on one file (Office's Repair a copy).
-    ...registry.selectionActions([it]).map((a) => ({ label: a.label, icon: a.icon, run: () => setSelAction({ action: a, items: [it] }) })),
+    // A PDF's pages as pictures: the workspace's tool, open at once.
+    { label: 'Make pictures', icon: 'pictures', hidden: !currentBoot()?.pdf || !!it.crypt || it.mime !== 'application/pdf', run: () => navigate(`/pdf/${it.id}?tool=images`) },
+    // Pictures' actions and the modules' on one file (Office's Repair a copy).
+    ...[...editPictures([it]), ...makeOfPictures([it]), ...registry.selectionActions([it])].map(starts([it])),
     { label: it.mount === 'share' ? 'Leave share' : 'Delete', icon: 'trash', danger: true, run: () => void remove([it]), hidden: !can(it, P.delete) && it.mount !== 'share' },
   ]
 
@@ -725,14 +731,15 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   const barActions: BarAction[] = [
     { label: 'Share', icon: 'userPlus', hidden: selected.length !== 1, run: () => { setDetailsAt('sharing'); setDetails(selected[0]) } },
     { label: 'Download', icon: 'download', run: () => download(selected.length === 1 && !selected[0].isDir ? urls.content(selected[0].path, true) : urls.zip(selected.map((s) => s.path), basename(dir) || 'files')) },
-    // The modules' actions (Edit pictures) next: a phone shows the first
+    // Pictures' and the modules' actions (Edit pictures) next: a phone shows the first
     // four and puts the rest in More, where the danger item goes last
     // (docs/design-system.md, "Menus").
-    ...registry.selectionActions(selected).map((a) => ({ label: a.label, icon: a.icon, run: () => setSelAction({ action: a, items: selected }) })),
+    ...[...editPictures(selected), ...registry.selectionActions(selected)].map(starts(selected)),
     { label: 'Move', icon: 'move', hidden: !deletable, run: () => setDialog({ kind: 'move', items: selected }) },
     { label: 'Copy', icon: 'copy', run: () => setDialog({ kind: 'copy', items: selected }) },
     { label: 'Compress', icon: 'archive', hidden: selected.some((s) => s.crypt), run: () => setArchiving({ kind: 'compress', items: selected }) },
     { label: 'Extract', icon: 'unarchive', hidden: selected.length !== 1 || !extractable(selected[0]), run: () => setArchiving({ kind: 'extract', items: selected }) },
+    ...makeOfPictures(selected).map(starts(selected)),
     { label: 'Rename', icon: 'pencil', hidden: selected.length < 2 || !deletable, run: () => setRenaming(selected) },
     { label: 'Delete', icon: 'trash', danger: true, hidden: !deletable, run: () => void remove(selected) },
     { label: 'Details', icon: 'info', hidden: selected.length !== 1, run: () => setDetails(selected[0]) },
