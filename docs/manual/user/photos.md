@@ -249,6 +249,26 @@ files to the trash in Files.
 The collage is saved as a new JPEG beside the pictures, 3000 pixels on
 its longer side. The pictures themselves are not changed.
 
+## Turning a picture into an SVG
+
+An SVG is made of shapes instead of pixels, so it stays sharp at any
+size. Logos and line drawings turn out best.
+
+1. In Files, open the picture's menu and choose Turn into SVG.
+2. Choose Logo, Line drawing (black lines, for sketches and scans)
+   or Photo.
+3. Change Colours and Detail. Fewer colours and less detail make a
+   simpler and smaller drawing.
+4. Compare it with the picture: under Show, select Picture.
+5. Select Save. The SVG is saved beside the picture, which is not
+   changed.
+
+![A photo traced into an SVG, with its size in the panel.](../images/photos-svg.png)
+
+The panel shows the size of the result, and says so when it is large:
+larger than the picture, or enough to open slowly. A photo becomes a poster
+of flat colours, not a sharper photo.
+
 ## Archiving and hiding photos
 
 Archive takes a photo out of the timeline, and Hide moves it to Hidden.

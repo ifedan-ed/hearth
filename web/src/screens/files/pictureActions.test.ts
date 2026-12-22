@@ -24,6 +24,8 @@ it('offers what the server can do for pictures only', () => {
   expect(labels([jpg])).toContain('Make a meme')
   expect(labels([jpg, jpg])).not.toContain('Make a meme')
   expect(labels([file('a.gif', 'image/gif')])).not.toContain('Make a meme')
+  expect(labels([jpg])).toContain('Turn into SVG')
+  expect(labels([svg])).not.toContain('Turn into SVG')
   // A collage is made of two to sixteen.
   expect(labels([jpg])).not.toContain('Make a collage')
   expect(labels([jpg, jpg])).toContain('Make a collage')

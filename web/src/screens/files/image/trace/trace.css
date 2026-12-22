@@ -1,0 +1,16 @@
+/* Turn into SVG (Trace.tsx), on the picture editor's stage and panel
+   (../editor.css). */
+.ed-main.tr { grid-template-columns: minmax(0, 1fr) 368px; }
+.ed-main.tr > .ed-stage { grid-column: 1; }
+.ed-main.tr > .ed-panel { grid-column: 2; }
+.ed-main.tr .ed-tool { padding-top: 20px; }
+.tr-shown { position: absolute; inset: 24px; width: calc(100% - 48px); height: calc(100% - 48px); object-fit: contain; }
+.tr-working { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: var(--radius-lg); background: var(--overlay); color: var(--on-colour); font-size: var(--font-size-200); }
+.tr-result { display: flex; flex-direction: column; gap: 4px; min-height: 48px; font-size: var(--font-size-300); font-variant-numeric: tabular-nums; }
+.tr-warning { color: var(--danger); }
+@media (max-width: 720px) {
+  .ed-main.tr { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .ed-main.tr > .ed-panel { grid-column: 1; }
+  .ed-main.tr .ed-tool { padding-top: 12px; }
+  .tr-shown { inset: 12px; width: calc(100% - 24px); height: calc(100% - 24px); }
+}

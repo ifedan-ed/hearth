@@ -138,7 +138,7 @@ func (s *Server) SecurityHeaders(next http.Handler) http.Handler {
 				// frame encryption worker's (hearth-livekit-worker, web/src/screens/
 				// talk/call/e2ee.ts), the Typst
 				// preview's (web/src/screens/files/typst/preview.ts) and the
-				// collage's (web/src/screens/files/image/collage/draw.ts).
+				// picture tools' (web/src/screens/files/image/worker.ts).
 				// hearth-sw registers Hearth's service
 				// worker (web/public/sw.js, web/src/shell/webPush.ts).
 				// dompurify is the mail sanitiser's own policy, for its parsing: mail

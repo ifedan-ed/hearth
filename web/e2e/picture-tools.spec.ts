@@ -233,6 +233,70 @@ test('a collage: arranged, swapped by dragging and pressing, a picture moved in 
   expect(policy).toEqual([])
 })
 
+test('a picture turned into an SVG: a photo and a logo, its size said, saved beside it', async ({ page, baseURL }, info) => {
+  const policy = watchPolicy(page)
+  await page.goto('/')
+  // A logo of three flat shapes on white, as a JPEG has it.
+  const logo = await page.evaluate(() => {
+    const c = document.createElement('canvas')
+    c.width = 900
+    c.height = 600
+    const g = c.getContext('2d')!
+    g.fillStyle = '#fff'
+    g.fillRect(0, 0, 900, 600)
+    g.fillStyle = '#1e88e5'
+    g.beginPath()
+    g.arc(300, 300, 200, 0, Math.PI * 2)
+    g.fill()
+    g.fillStyle = '#fdd835'
+    g.fillRect(560, 120, 220, 360)
+    const url = c.toDataURL('image/jpeg', 0.8)
+    return url.slice(url.indexOf(',') + 1)
+  })
+  await setup(page, baseURL!, info, { 'kite.jpg': Buffer.from(logo, 'base64'), 'view.jpg': await photo(page, 2400, 1600, 3) })
+  test.skip(!(await boot(page)).pictures, 'no picture engine on this test server')
+  await choose(page, info, ['view.jpg'], 'Turn into SVG')
+  const ed = page.getByRole('dialog', { name: 'Turn into SVG' })
+  const said = ed.locator('.tr-result')
+  await ed.getByRole('radio', { name: 'Photo' }).click()
+  await expect(ed.locator('.ed-stage')).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 })
+  await expect(said).toContainText(/SVG, .+ shapes/)
+  // The size is in view without scrolling the panel, on a phone too.
+  await expect(said).toBeInViewport({ ratio: 0.9 })
+  await shotThemes(page, info, 'picture-tools-09-svg-photo')
+  await ed.getByRole('tab', { name: 'Picture' }).click()
+  await expect(ed.getByAltText('The picture')).toBeVisible()
+  await ed.getByRole('button', { name: 'Close' }).click()
+  await page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Done' }).click()
+
+  await choose(page, info, ['kite.jpg'], 'Turn into SVG')
+  await expect(ed.locator('.ed-stage')).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 })
+  await expect(ed.getByTestId('traced')).toBeVisible()
+  await ed.getByRole('slider', { name: 'Colours' }).fill('4')
+  await expect(ed.getByText('Tracing…')).toBeVisible()
+  await expect(ed.locator('.ed-stage')).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 })
+  await shot(page, info, 'picture-tools-10-svg-logo')
+  await ed.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(ed).toHaveCount(0, { timeout: 30_000 })
+  await expect(page.getByRole('link', { name: 'kite.svg', exact: true })).toBeVisible()
+  // Read back: a few shapes in a few kilobytes, the colours where they were.
+  const got = await page.evaluate(async () => {
+    const blob = await (await fetch('/api/v1/files/content?path=/kite.svg')).blob()
+    const im = new Image()
+    im.src = URL.createObjectURL(new Blob([blob], { type: 'image/svg+xml' }))
+    await im.decode()
+    const c = document.createElement('canvas')
+    c.width = 90
+    c.height = 60
+    const g = c.getContext('2d')!
+    g.drawImage(im, 0, 0, 90, 60)
+    const near = (x: number, y: number, want: number[]) => [...g.getImageData(x, y, 1, 1).data].slice(0, 3).every((v, i) => Math.abs(v - want[i]) < 24)
+    return { small: blob.size < 20_000, blue: near(30, 30, [30, 136, 229]), yellow: near(67, 30, [253, 216, 53]), white: near(3, 3, [255, 255, 255]) }
+  })
+  expect(got).toEqual({ small: true, blue: true, yellow: true, white: true })
+  expect(policy).toEqual([])
+})
+
 // A phone's processor, about four times slower than this one's: how long
 // each tool takes to be there, and that the page still answers while
 // nine 12-megapixel photos are drawn into a collage (the worker's part).

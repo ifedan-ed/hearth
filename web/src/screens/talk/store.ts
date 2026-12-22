@@ -41,6 +41,7 @@ import { takePrf } from '../../lib/prf'
 import { call, csrf, TalkCryptError } from './crypt'
 import { mediaKind, type Rich } from './media/types'
 import { pollOf, type PollData } from './bots/poll'
+import { sayTyping, typingSent } from './typing'
 import type { Opened, Payload } from './worker'
 
 type RoomView = Schemas['TalkRoomView']
@@ -770,6 +771,7 @@ export const ready = () => startPromise ?? Promise.resolve()
 // send seals text into a room and sends it; it shows at once (the same
 // frame as Enter) and stays in the outbox until the server takes it.
 export async function send(id: number, text: string, extra: { bot?: string; for?: number; title?: string; reply?: Msg['reply']; fwd?: { from: string } } & Rich = {}, given?: string, thread = 0) {
+  typingSent(id)
   await startPromise
   const room = roomOf(id)
   const rich: Rich | undefined = extra.gif || extra.pic || extra.file || extra.voice || extra.card || extra.preview ? richOf(extra) : undefined
@@ -1030,13 +1032,9 @@ export function watchRead(id: number, seq: number, edge: HTMLElement) {
   }
 }
 
-let typingSent = 0
-// typing tells the room the person is typing, at most every 3 seconds.
+// typing tells the room the person is typing (typing.ts: how often).
 export function typing(id: number) {
-  const now = Date.now()
-  if (now - typingSent < 3000) return
-  typingSent = now
-  void api('POST', `/talk/rooms/${id}/typing`).catch(() => {})
+  if (sayTyping(id)) void api('POST', `/talk/rooms/${id}/typing`).catch(() => {})
 }
 
 // -------------------------------------------------------------- the stream --
@@ -1053,6 +1051,9 @@ export type TalkEvent = {
 
 async function onMessage(ev: TalkEvent) {
   const w = ev.message!
+  // At once, not when it is opened below: the next message's typing may
+  // come meanwhile, and stays. A reply in a thread ends it too.
+  setTyping(ev.room, w.sender, false)
   if (ev.signer) await call('signers', { signers: [ev.signer] })
   let [o] = await call('open', { messages: [w] })
   // A message of a generation this device has no key for yet (the room's
@@ -1098,23 +1099,25 @@ async function onMessage(ev: TalkEvent) {
     if (!arrived) return { ...r, ...counts }
     return {
       ...r, ...counts, last: w, lastAt: w.at,
-      preview: o?.ok ? lineOf(o.payload) : 'Message', previewMine: mine, typing: r.typing.filter((u) => u !== w.sender),
+      preview: o?.ok ? lineOf(o.payload) : 'Message', previewMine: mine,
     }
   })
   if (written) rooms.sort(recentFirst)
   setState({ rooms })
 }
 
-function onTyping(ev: TalkEvent) {
-  // The Copilot writing in a Standard room is "user" 0.
-  if (ev.bot) ev = { ...ev, user: 0 }
-  const key = `${ev.room}/${ev.user}`
+// setTyping shows someone writing in a room, for five seconds from their
+// last word of it, or no longer.
+function setTyping(room: number, user: number, on: boolean) {
+  const key = `${room}/${user}`
   clearTimeout(typingTimers.get(key))
-  const set = (on: boolean) =>
-    updateRoom(ev.room, (r) => ({ ...r, typing: on ? [...new Set([...r.typing, ev.user!])] : r.typing.filter((u) => u !== ev.user) }))
-  set(true)
-  typingTimers.set(key, setTimeout(() => set(false), 5000))
+  if (on) typingTimers.set(key, setTimeout(() => setTyping(room, user, false), 5000))
+  if (!!roomOf(room)?.typing.includes(user) === on) return
+  updateRoom(room, (r) => ({ ...r, typing: on ? [...r.typing, user] : r.typing.filter((u) => u !== user) }))
 }
+
+// The Copilot writing in a Standard room is "user" 0.
+const onTyping = (ev: TalkEvent) => setTyping(ev.room, ev.bot ? 0 : ev.user!, true)
 
 function onRead(ev: TalkEvent) {
   // The other person of a direct chat read on: the quiet read mark.

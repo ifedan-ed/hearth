@@ -257,6 +257,7 @@ const icons = {
   meme: 'mdiEmoticonOutline',
   collage: 'mdiViewQuiltOutline',
   swap: 'mdiSwapHorizontal',
+  vector: 'mdiVectorCurve',
   // The Copilot's chats: pinned to the top of the history, and a branch
   // started from an earlier answer.
   pinned: 'mdiPinOutline',

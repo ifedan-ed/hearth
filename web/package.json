@@ -45,6 +45,7 @@
     "@tiptap/react": "3.35.0",
     "@tiptap/starter-kit": "3.35.0",
     "@tiptap/y-tiptap": "3.3.1",
+    "@visioncortex/vtracer": "1.0.0",
     "citeproc": "2.4.63",
     "dompurify": "3.5.1",
     "livekit-client": "2.24.1",

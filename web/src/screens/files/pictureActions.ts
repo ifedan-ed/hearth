@@ -26,6 +26,7 @@ const makes: SelectionAction[] = [
   // One still picture the editor opens (PictureViewer, editable).
   { id: 'pictures-meme', label: 'Make a meme', icon: 'meme', order: 11, accepts: (items) => !!currentBoot()?.pictures && photos(items) && items.length === 1 && items[0].mime !== 'image/gif', dialog: lazyNamed(() => import('./image/Meme'), 'Meme') },
   { id: 'pictures-collage', label: 'Make a collage', icon: 'collage', order: 12, accepts: (items) => !!currentBoot()?.pictures && photos(items) && items.length > 1 && items.length <= MAX_COLLAGE, dialog: lazyNamed(() => import('./image/collage/Collage'), 'Collage') },
+  { id: 'pictures-svg', label: 'Turn into SVG', icon: 'vector', order: 13, accepts: (items) => !!currentBoot()?.pictures && photos(items) && items.length === 1, dialog: lazyNamed(() => import('./image/trace/Trace'), 'Trace') },
   { id: 'pictures-pdf', label: 'Make PDF', icon: 'pdf', order: 20, accepts: (items) => !!currentBoot()?.pdf && photos(items) && items.length <= MAX_PAGES, dialog: lazyNamed(() => import('../pdf/Dialogs'), 'PicturesToPdf') },
 ]
 

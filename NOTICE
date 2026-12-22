@@ -81,6 +81,9 @@ Credits
   (BSD-3-Clause, Apache-2.0).
 - Markdown is read by [marked](https://marked.js.org/)'s lexer (MIT); Hearth
   draws it itself.
+- Pictures are traced into SVGs by [VTracer](https://github.com/visioncortex/vtracer)
+  (Vision Cortex Research Group, MIT or Apache-2.0), its own WebAssembly
+  build.
 - Text on pictures is drawn in [Anton](https://github.com/googlefonts/AntonFont)
   by The Anton Project Authors (SIL OFL 1.1) and
   [DejaVu Sans](https://dejavu-fonts.github.io/) (Bitstream Vera licence,

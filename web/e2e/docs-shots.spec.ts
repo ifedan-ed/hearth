@@ -247,6 +247,13 @@ test('making things of pictures', async ({ page, baseURL }) => {
     await expect(ed.locator('.co-cell img[style*="width"]')).toHaveCount(3)
     await ed.getByRole('button', { name: 'Alpine valley.jpg' }).click()
   })
+  await shot(page, 'photos-svg', async () => {
+    await choose(['Mountain reflection.jpg'], 'Turn into SVG')
+    const ed = page.getByRole('dialog', { name: 'Turn into SVG' })
+    await ed.getByRole('radio', { name: 'Photo' }).click()
+    await expect(ed.locator('.tr-result')).toContainText('SVG,', { timeout: 14_000 })
+    await expect(ed.locator('.ed-stage')).toHaveAttribute('aria-busy', 'false', { timeout: 14_000 })
+  })
 })
 
 test('text and Markdown editors', async ({ page, baseURL }) => {

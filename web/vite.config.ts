@@ -10,6 +10,7 @@ import { patchWorker } from './scripts/pdfjs-worker-patches.mjs'
 import { pagePatchFor, patchPage } from './scripts/pdfjs-page-patches.mjs'
 import { buildTarget } from './scripts/compat-list.mjs'
 import { helpDocs } from './scripts/help-docs.mjs'
+import { vtracerBrowser } from './scripts/vtracer-browser.mjs'
 
 const out = '../internal/web/dist'
 const pdfjsVersion = JSON.parse(readFileSync('node_modules/pdfjs-dist/package.json', 'utf8')).version as string
@@ -135,7 +136,8 @@ export default defineConfig({
     },
   ],
   // The Typst preview's worker imports its WebAssembly glue as modules.
-  worker: { format: 'es' },
+  // Workers are bundled apart, with plugins of their own.
+  worker: { format: 'es', plugins: () => [vtracerBrowser()] },
   build: {
     outDir: out,
     emptyOutDir: true,

@@ -118,6 +118,13 @@ test('talk: chat with nothing asked, live, on a new device too', async ({ browse
   await ben.page.getByRole('textbox', { name: 'Message' }).fill('')
   await sendText(ben.page, 'Hi Ada! **Bold** and a link https://example.org', info)
   await expect(ada.page.locator('.talk-msg').filter({ hasText: 'Hi Ada!' })).toBeVisible()
+  // His message takes "typing…" away, and the next one, begun at once,
+  // brings it back; then it goes by itself.
+  await expect(ada.page.locator('.talk-room-sub')).toHaveText('Online', { timeout: 1_000 })
+  await ben.page.getByRole('textbox', { name: 'Message' }).pressSequentially('And')
+  await expect(ada.page.locator('.talk-room-sub')).toHaveText('typing…', { timeout: 1_500 })
+  await expect(ada.page.locator('.talk-room-sub')).toHaveText('Online', { timeout: 8_000 })
+  await ben.page.getByRole('textbox', { name: 'Message' }).fill('')
   await expect(ada.page.locator('.talk-msg strong').filter({ hasText: 'Bold' })).toBeVisible()
   await shot(ben.page, info, 't5-conversation')
   await shot(ada.page, info, 't5-conversation-other')
