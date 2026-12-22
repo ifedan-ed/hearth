@@ -224,14 +224,14 @@ the services available to you.
 1. In the event editor, choose a service under Video meeting. If you see
    Add Talk meeting or Add plugNmeet meeting instead, turn on the one
    you want.
-2. For Google Meet, Zoom or Microsoft Teams, check the account shown
+2. For Google Meet, Zoom, Microsoft Teams or Webex, check the account shown
    below the service. To connect an account, open Meeting accounts.
    When you return to your event, select Refresh services. BigBlueButton
-   uses your organisation's server.
+   and Jitsi Meet use your organisation's server.
 3. For any service except Hearth Talk, set Repeat to Does not repeat.
    Choose a calendar you own and an end time after the start for
-   these external services. Zoom requires a future start and a
-   duration of at most 24 hours.
+   these external services. Zoom and Webex require a future start and
+   a duration of at most 24 hours.
 4. Select Save.
 
 See [Meeting accounts](settings.md#meetings) for sign-in and approval.
@@ -341,8 +341,9 @@ which visitors see them.
   Bookings to call them.
 - Phone, they call me: give Your number with its country code. Visitors
   see it after they book.
-- Hearth Talk, plugNmeet, Google Meet, Zoom, Microsoft Teams or
-  BigBlueButton, if available: each booking gets a meeting of its own.
+- Hearth Talk, plugNmeet, Google Meet, Zoom, Microsoft Teams, Webex,
+  BigBlueButton or Jitsi Meet, if available: each booking gets a meeting
+  of its own.
 - Own video link: paste an existing invitation.
 
 With plugNmeet, turn on Allow recording if the meetings may be recorded.
@@ -398,7 +399,7 @@ before the reminder time also receive a reminder email.
 
 A booking page that creates meetings shows visitors the service name
 before they book. For external services, Hearth uses the public page
-title on the invitation. Zoom and Microsoft Teams receive that title
+title on the invitation. Zoom, Microsoft Teams and Webex receive that title
 and the meeting times. Google Meet provides a space and Hearth keeps
 the title and schedule. Editing the calendar summary does not rename
 the external meeting. A Hearth Talk invitation can show the visitor's
@@ -407,12 +408,12 @@ name from the calendar summary to anyone with the link.
 New bookings save the location and video link when they are made. You
 can then change the page for future guests without changing those bookings.
 
-For Google Meet, Zoom or Microsoft Teams, check the selected
+For Google Meet, Zoom, Microsoft Teams or Webex, check the selected
 [meeting account](settings.md#meetings). If the service refuses to make
 a booking's meeting, or Hearth cannot tell whether it did, you get a
 notification that opens Meeting accounts: reconnect the account there,
 and check the booking in the service. Each page keeps the account
-you chose. For BigBlueButton, it keeps the server you chose. If either
+you chose. For BigBlueButton and Jitsi Meet, it keeps the server you chose. If either
 changes, select Use the new account or Use the new server to accept it. To pause
 the page without changing its meeting settings, turn off Taking bookings
 and save. To remove the meeting, clear the service under How to meet.

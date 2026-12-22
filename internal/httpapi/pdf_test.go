@@ -3,7 +3,6 @@ package httpapi_test
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -380,9 +379,7 @@ func TestPDFWorkspaceTools(t *testing.T) {
 		// Queued (TestRecogniseTextInBackground has the details), then
 		// run by the job runner.
 		must(t, c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/ocr", scan), map[string]any{"etag": si.body["etag"]}), 202)
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		go func() { _ = e.app.Jobs.Run(ctx) }()
+		e.runJobs()
 		deadline := time.Now().Add(3 * time.Minute)
 		for got := ""; !strings.Contains(strings.ToUpper(got), "SEARCHABLE"); got = pdftest.Text(t, download(t, c, "/Docs/Scan.pdf")) {
 			if time.Now().After(deadline) {

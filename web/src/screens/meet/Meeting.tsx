@@ -507,7 +507,7 @@ function JoinAs({ view, join, joining, error, cancel, launched }: {
       {!launched && (view.lobby === 'ask' || view.lobby === 'waiting') && <p className="meet-muted">You’ll wait in the lobby until someone lets you in.</p>}
       {service && (launched
         ? <p className="meet-in" role="status">{service} opened in a new tab.{view.admits && ' Keep this page open to admit visitors.'}</p>
-        : <p className="meet-muted">Joining opens {service} in a new tab{view.provider === 'bigbluebutton' || view.provider === 'plugnmeet'
+        : <p className="meet-muted">Joining opens {service} in a new tab{view.provider === 'bigbluebutton' || view.provider === 'jitsi' || view.provider === 'plugnmeet'
           ? ' and shares your name with the meeting service.' : '. The meeting service may ask you to sign in.'}</p>)}
       <ErrorText error={error} />
       {view.provider

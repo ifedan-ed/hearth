@@ -267,9 +267,7 @@ func (o offer) chosen(key string) (offer, error) {
 	return o, errNoWay
 }
 
-// serviceNames are the video services as bookers read them. Webex and
-// Jitsi Meet are here for the branch that adds them to checkConference,
-// which until then refuses them.
+// serviceNames are the video services as bookers read them.
 var serviceNames = map[string]string{wayTalk: "Hearth Talk", wayPlugNmeet: "plugNmeet", "google_meet": "Google Meet", "zoom": "Zoom",
 	"teams": "Microsoft Teams", bigBlueButton: "BigBlueButton", "webex": "Webex", "jitsi": "Jitsi Meet"}
 

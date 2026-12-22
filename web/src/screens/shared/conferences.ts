@@ -19,15 +19,22 @@ export function conferenceBinding(value: string) {
 export type ConferenceList = Schemas['MeetingConnectionsOutputBody']
 export type ConferenceChoice = { provider: string; value: string; label: string; disabled: boolean; email?: string }
 
+// isServer: a service held on a server the organisation set up
+// (BigBlueButton, Jitsi Meet), as opposed to a person's own account.
+export function isServer(provider?: string) {
+  return provider === 'bigbluebutton' || provider === 'jitsi'
+}
+
 export function conferenceChoices(list: ConferenceList): ConferenceChoice[] {
   const choices: ConferenceChoice[] = []
   // An older server may list connected accounts without accepting a
   // provider choice on event writes. Wait for explicit scheduling support.
   if (list.scheduling !== true) return choices
   for (const { id, name } of providers) {
-    if (id === 'bigbluebutton') {
-      if (list.bigbluebutton) {
-        const key = list.bigbluebuttonConnectionId
+    // A server the organisation runs: one pinned server, no account.
+    if (isServer(id)) {
+      if (id === 'bigbluebutton' ? list.bigbluebutton : list.jitsi) {
+        const key = id === 'bigbluebutton' ? list.bigbluebuttonConnectionId : list.jitsiConnectionId
         const valid = /^[0-9a-f]{64}$/.test(key ?? '')
         choices.push({ provider: id, value: conferenceValue(id, key), label: valid ? name : name + ' (unavailable)', disabled: !valid })
       }

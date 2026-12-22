@@ -23,6 +23,7 @@ const (
 	testGrant = "test-grant_6F.8a9"
 	meetLink  = "https://meet.google.com/abc-mnop-xyz"
 	zoomLink  = "https://us02web.zoom.us/j/9007199254740993?pwd=visitor.1"
+	webexLink = "https://example.webex.com/example/j.php?MTID=m0123456789abcdef0123456789abcdef"
 	teamsLink = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=%7B%22Tid%22%3A%22tenant%22%2C%22Oid%22%3A%22user%22%7D"
 )
 
@@ -45,7 +46,7 @@ func tlsClient(t *testing.T, handler http.HandlerFunc) *Client {
 	tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		switch address {
 		case "meet.googleapis.com:443", "api.zoom.us:443", "graph.microsoft.com:443",
-			"oauth2.googleapis.com:443", "openidconnect.googleapis.com:443", "zoom.us:443", "login.microsoftonline.com:443":
+			"oauth2.googleapis.com:443", "openidconnect.googleapis.com:443", "zoom.us:443", "login.microsoftonline.com:443", "webexapis.com:443":
 			return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
 		}
 		t.Error("unexpected conference destination")
@@ -114,6 +115,7 @@ func TestDelegatedScopes(t *testing.T) {
 		GoogleMeet: {"https://www.googleapis.com/auth/meetings.space.created"},
 		Zoom:       {"meeting:write:meeting", "meeting:update:meeting", "meeting:delete:meeting"},
 		Teams:      {"OnlineMeetings.ReadWrite"},
+		Webex:      {"meeting:schedules_write", "meeting:schedules_read"},
 		"other":    nil,
 	} {
 		scopes := Scopes(p)
@@ -206,5 +208,55 @@ func TestTeamsCreateOrGet(t *testing.T) {
 	}
 	if err := c.Delete(ctx, Teams, testGrant, id); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWebexScheduledMeeting(t *testing.T) {
+	const id = "870f51ff287b41be84648412901e0402"
+	const target = "webexapis.com/v1/meetings/" + id
+	const moved = "https://example.webex.com/example/j.php?MTID=mffffffffffffffffffffffffffffffff"
+	c := scripted(t,
+		step{"POST", "webexapis.com/v1/meetings",
+			`{"title":"Reise 東京","timezone":"UTC","start":"2099-07-04T08:00:00Z","end":"2099-07-04T08:30:01Z",
+			"enabledAutoRecordMeeting":false,"enabledJoinBeforeHost":false,"allowAnyUserToBeCoHost":false}`, 200,
+			`{"id":"` + id + `","meetingType":"meetingSeries","title":"Reise 東京","password":"guest1","hostKey":"123456","webLink":"` + webexLink + `"}`},
+		step{"PATCH", target, `{"title":"Moved","timezone":"UTC","start":"2099-07-04T09:00:00Z","end":"2099-07-04T10:00:00Z"}`, 200,
+			`{"id":"` + id + `","meetingType":"meetingSeries","webLink":"` + moved + `"}`},
+		step{"DELETE", target, "", 204, ""},
+	)
+	ctx, s := t.Context(), scheduled()
+	m, err := c.Create(ctx, Webex, testGrant, s)
+	if err != nil || m != (Meeting{ID: id, JoinURL: webexLink}) {
+		t.Fatalf("create Webex meeting failed: %v", err)
+	}
+	s.Title, s.StartsAt, s.EndsAt = "Moved", s.StartsAt.Add(time.Hour), s.StartsAt.Add(2*time.Hour)
+	if updated, err := c.Update(ctx, Webex, testGrant, m.ID, s); err != nil || updated != (Meeting{ID: id, JoinURL: moved}) {
+		t.Fatalf("Webex update failed: %v", err)
+	}
+	if err := c.Delete(ctx, Webex, testGrant, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	// A series' occurrence, or an id that is not a series', is never sent.
+	for _, other := range []string{id + "_I_204", "../people/me", ""} {
+		if _, err := c.Update(ctx, Webex, testGrant, other, s); !errors.Is(err, ErrInvalid) {
+			t.Errorf("accepted Webex id %q", other)
+		}
+	}
+}
+
+// TestWebexRefusesRecurringOrOther: a reply that is a recurring series,
+// one occurrence or another meeting is never bound to an occurrence.
+func TestWebexRefusesRecurringOrOther(t *testing.T) {
+	const id = "870f51ff287b41be84648412901e0402"
+	for _, reply := range []string{
+		`{"id":"` + id + `","meetingType":"meetingSeries","recurrence":"FREQ=DAILY","webLink":"` + webexLink + `"}`,
+		`{"id":"` + id + `_I_1","meetingType":"scheduledMeeting","webLink":"` + webexLink + `"}`,
+		`{"id":"` + id + `","meetingType":"meeting","webLink":"` + webexLink + `"}`,
+	} {
+		c := scripted(t, step{"POST", "webexapis.com/v1/meetings", `{"title":"Reise 東京","timezone":"UTC","start":"2099-07-04T08:00:00Z","end":"2099-07-04T08:30:01Z",
+			"enabledAutoRecordMeeting":false,"enabledJoinBeforeHost":false,"allowAnyUserToBeCoHost":false}`, 200, reply})
+		if m, err := c.Create(t.Context(), Webex, testGrant, scheduled()); !errors.Is(err, ErrAmbiguous) || m.JoinURL != "" {
+			t.Errorf("accepted %s", reply)
+		}
 	}
 }

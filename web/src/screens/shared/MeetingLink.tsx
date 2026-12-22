@@ -53,7 +53,7 @@ export function MeetingLink({ url, state, provider, token, start, cancelled }: P
           <Icon name="video" size={18} /><span>{page && start && Date.now() <= Date.parse(start) ? 'Start' : 'Join'}</span>
         </a>
         : <span className={wrong ? 'meet-wrong' : 'muted'} role="status">{said(state, provider, cancelled)}</span>}
-      {wrong && provider !== 'bigbluebutton' && providers.some((p) => p.id === provider) &&
+      {wrong && provider !== 'bigbluebutton' && provider !== 'jitsi' && providers.some((p) => p.id === provider) &&
         <a className="btn btn-secondary" href="/settings/meetings">Meeting accounts</a>}
       <Copy value={url} label="Meeting link" />
       {state === 'ended' && page && <a className="btn btn-ghost" href={page} target="_blank" rel="noopener"><Icon name="openInNew" size={18} /><span>Meeting page</span></a>}

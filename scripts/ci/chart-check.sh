@@ -58,7 +58,7 @@ helm template hearth "$chart" "${defaults[@]}" --set secrets.create=true \
   --set-string secrets.values.DATABASE_URL=postgres://x,secrets.values.VALKEY_URL=redis://x > "$work/create.yaml"
 
 # Each client stands alone. No credential value is part of these renders.
-for client in GOOGLE ZOOM MICROSOFT; do
+for client in GOOGLE ZOOM MICROSOFT WEBEX; do
   lower=${client,,}
   renders+=("meeting-$lower")
   helm template hearth "$chart" "${defaults[@]}" \

@@ -551,14 +551,15 @@ Select Cancel on the Hearth page to stop joining, including while you
 wait in the lobby. If joining fails, the page shows an error. You can
 try again. Once you are in a Talk call, select Leave to hang up.
 
-### Joining with Google Meet, Zoom, Microsoft Teams or BigBlueButton
+### Joining with Google Meet, Zoom, Microsoft Teams, Webex, BigBlueButton or Jitsi Meet
 
 Join opens a separate tab. Keep the Hearth page open while you wait
 for admission. Closing the waiting tab cancels your request. If your
 browser blocks the tab, allow pop-ups for Hearth and select Join again.
 
 The service may ask you to sign in or wait in its own lobby.
-BigBlueButton receives the name you join with. In the new tab, use
+BigBlueButton and Jitsi Meet receive the name you join with. In Jitsi
+Meet only the organiser is a moderator. In the new tab, use
 the service's controls for the microphone, camera and leaving the call.
 To return, select Join again on the Hearth page.
 

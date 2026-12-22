@@ -624,9 +624,7 @@ func TestTalkStandardCopilot(t *testing.T) {
 		mu.Unlock()
 		return llmtest.Reply{Text: "They meet at one."}
 	}
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
-	go func() { _ = ce.app.Jobs.Run(ctx) }()
+	ce.runJobs()
 	a := newTalker(t, ce.env, "alice")
 	b := newTalker(t, ce.env, "bob")
 	group := createStandard(t, a, "group", "Plans", b.p.User)

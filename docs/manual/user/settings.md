@@ -93,7 +93,7 @@ Members can connect one account per service in Settings > Meetings.
 If no external services are enabled, ask your administrator which
 services your organisation allows.
 
-1. Select Connect for Google Meet, Zoom or Microsoft Teams.
+1. Select Connect for Google Meet, Zoom, Microsoft Teams or Webex.
 2. Sign in to the provider in the same tab. For Teams, use your work
    or school account.
 3. Check what access the provider requests before you agree.
@@ -108,8 +108,8 @@ When scheduling is on, choose a connected account for a
 [single event](calendar.md#adding-a-video-meeting-to-an-event) or a
 [booking page](calendar.md#creating-a-booking-page). If you opened
 Meeting accounts from an editor, return to that tab and select Refresh
-services. BigBlueButton uses a shared server and needs no personal
-account.
+services. BigBlueButton and Jitsi Meet use a shared server and need
+no personal account.
 
 Select Disconnect and confirm to remove the saved access from Hearth.
 To revoke permission at the provider, remove the app there too.

@@ -74,3 +74,12 @@ WHERE c.user_id = u.id AND u.kind = 'user' AND u.disabled_at IS NULL
 -- name: ConferenceDisconnect :execrows
 DELETE FROM conference_connections
 WHERE id = @id AND user_id = @user_id AND provider = @provider;
+
+-- Administration, Meetings: how many active members have a meeting
+-- account connected, per provider and app registration. A count only:
+-- no account, address or credential leaves the statement.
+-- name: ConferenceCounts :many
+SELECT c.provider, c.registration, count(*)::bigint AS people
+FROM conference_connections c JOIN users u ON u.id = c.user_id
+WHERE u.kind = 'user' AND u.disabled_at IS NULL
+GROUP BY c.provider, c.registration;

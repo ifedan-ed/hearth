@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, ApiError } from '../../api/client'
 import { currentBoot } from '../../lib/boot'
 import { Button } from '../../ui/ui'
-import { conferenceChoices, type ConferenceChoice, type ConferenceList } from './conferences'
+import { conferenceChoices, isServer, type ConferenceChoice, type ConferenceList } from './conferences'
 import { providerName } from './providers'
 
 // Only an editor that can add a meeting needs the owner's connections.
@@ -63,13 +63,13 @@ export function ConferenceOptions({ services: { provider, selected, value, loadi
 
 export function ConferenceStatus({ services: { selected, loading, failed, options, provider, replacement, refresh } }: Props) {
   if (loading) return <span className="muted" role="status">Checking meeting services…</span>
-  const accounts = options.some((c) => c.provider !== 'bigbluebutton')
+  const accounts = options.some((c) => !isServer(c.provider))
   if (!accounts && !failed && !provider) return null
   return (
     <>
       {failed && <span className="muted" role="status">Could not check meeting services.</span>}
       {replacement && <span className="muted" role="status">
-        The {replacement.label} {provider === 'bigbluebutton' ? 'server' : 'account'} has changed. Choose {replacement.label} again to switch.
+        The {replacement.label} {isServer(provider) ? 'server' : 'account'} has changed. Choose {replacement.label} again to switch.
       </span>}
       {selected?.email && <span className="field-value"><bdi>{selected.email}</bdi></span>}
       <div className="actions">

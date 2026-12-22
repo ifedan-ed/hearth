@@ -18,11 +18,15 @@ const (
 
 type meetingConnectionsOutput struct {
 	Body struct {
-		Scheduling                bool                        `json:"scheduling"`
-		BigBlueButton             bool                        `json:"bigbluebutton"`
-		BigBlueButtonConnectionID string                      `json:"bigbluebuttonConnectionId,omitempty"`
-		Available                 []conferenceapi.Provider    `json:"available"`
-		Connections               []conferenceauth.Connection `json:"connections"`
+		Scheduling                bool   `json:"scheduling"`
+		BigBlueButton             bool   `json:"bigbluebutton"`
+		BigBlueButtonConnectionID string `json:"bigbluebuttonConnectionId,omitempty"`
+		// Jitsi: the configured Jitsi Meet server can hold meetings;
+		// JitsiConnectionID pins it on a choice, as BigBlueButton's.
+		Jitsi             bool                        `json:"jitsi"`
+		JitsiConnectionID string                      `json:"jitsiConnectionId,omitempty"`
+		Available         []conferenceapi.Provider    `json:"available"`
+		Connections       []conferenceauth.Connection `json:"connections"`
 	}
 }
 
@@ -105,6 +109,8 @@ func (s *Server) registerMeetingConnections() {
 		if s.talk != nil {
 			out.Body.BigBlueButtonConnectionID = s.talk.BigBlueButtonConnectionID()
 			out.Body.BigBlueButton = out.Body.BigBlueButtonConnectionID != ""
+			out.Body.JitsiConnectionID = s.talk.JitsiConnectionID()
+			out.Body.Jitsi = out.Body.JitsiConnectionID != ""
 		}
 		out.Body.Available = make([]conferenceapi.Provider, 0, len(s.cfg.Conferences))
 		if s.conferences != nil {

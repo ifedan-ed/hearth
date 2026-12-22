@@ -31,7 +31,7 @@ async function accounts(page: Page, base: string, info: TestInfo, guest = false)
 
 test('Meetings opens on demand, connects in this tab and verifies callback status against the account list', async ({ page, baseURL, browserName }, info) => {
   const list = await accounts(page, baseURL!, info)
-  list.available = ['google_meet', 'zoom', 'teams']
+  list.available = ['google_meet', 'zoom', 'teams', 'webex']
   const email = 'planning-and-event-coordination-' + 'e'.repeat(31) + '@events.example.test'
   list.connections = [
     { id: googleID, provider: 'google_meet', status: 'ready', email },
@@ -73,6 +73,9 @@ test('Meetings opens on demand, connects in this tab and verifies callback statu
   await expect(teams).toContainText('Sign-in needed')
   await expect(teams).toContainText('same account')
   await expect(teams.getByRole('button', { name: 'Reconnect Microsoft Teams' })).toBeVisible()
+  const webex = screen.getByRole('region', { name: 'Webex', exact: true })
+  await expect(webex).toContainText('Not connected')
+  await expect(webex.getByRole('button', { name: 'Connect Webex' })).toBeVisible()
   await expectInside(screen)
   await shotThemes(page, info, 'meeting-accounts')
   if (isPhone(info)) {

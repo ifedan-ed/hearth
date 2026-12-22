@@ -112,6 +112,12 @@ type Config struct {
 	PlugNmeet      PlugNmeet
 	Conferences    []conferenceapi.OAuthConfig `json:"-"`
 	BigBlueButton  *bigbluebutton.Client       `json:"-"`
+	Jitsi          Jitsi                       `json:"-"`
+	// MeetingSources says where each meeting service's settings came
+	// from (keys as MeetingSettings'): "env" for the deployment's,
+	// "saved" for what an admin saved in Administration, Meetings
+	// (ApplySavedMeetings); a service set up by neither is absent.
+	MeetingSources map[string]string `json:"-"`
 	Jobs           Jobs
 	Photos         Photos
 	Immich         Immich
@@ -1073,6 +1079,7 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	c.PlugNmeet = r.plugNmeet(c.PublicURL)
 	c.Conferences = r.conferences(c.PublicURL)
 	c.BigBlueButton = r.bigBlueButton(c.PublicURL)
+	c.Jitsi = r.jitsi(c.PublicURL)
 	if c.Talk.Enabled = r.bool("TALK", false); c.Talk.Enabled {
 		c.Talk.SealedCopyDefault = r.bool("TALK_SEALED_COPY_DEFAULT", false)
 		c.Talk.GiphyKey = strings.TrimSpace(r.str("GIPHY_API_KEY", ""))
@@ -1119,6 +1126,7 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	if err := r.err(); err != nil {
 		return nil, err
 	}
+	c.markEnvMeetings()
 	return c, nil
 }
 

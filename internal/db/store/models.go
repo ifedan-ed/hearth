@@ -109,6 +109,7 @@ type ApptBooking struct {
 	ConferenceProvider        *string
 	ConferenceConnectionID    *string
 	BigbluebuttonConnectionID *string
+	JitsiConnectionID         *string
 }
 
 type ApptPage struct {
@@ -1294,6 +1295,13 @@ type MailSignaturePicture struct {
 	Mime      string
 	Data      []byte
 	CreatedAt time.Time
+}
+
+type MeetingSetting struct {
+	Service       string
+	Plain         []byte
+	SecretsSealed []byte
+	UpdatedAt     time.Time
 }
 
 type MountPoint struct {
@@ -2841,6 +2849,8 @@ type TalkMeeting struct {
 	BigbluebuttonConnectionID *string
 	BigbluebuttonRoomID       *string
 	PlugnmeetRecording        bool
+	JitsiConnectionID         *string
+	JitsiRoomID               *string
 }
 
 type TalkMeetingEvent struct {

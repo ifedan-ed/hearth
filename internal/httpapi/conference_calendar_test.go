@@ -119,6 +119,7 @@ func TestConferenceCalendarAndAdmission(t *testing.T) {
 		api.GoogleMeet: {ID: "spaces/Qwerty123", JoinURL: "https://meet.google.com/abc-defg-hij"},
 		api.Zoom:       {ID: "98765432101", JoinURL: "https://us02web.zoom.us/j/98765432101?pwd=visitorPass"},
 		api.Teams:      {ID: "Team_Meeting+1=", JoinURL: "https://teams.microsoft.com/meet/1234567890?p=visitorPass"},
+		api.Webex:      {ID: "0123456789abcdef0123456789abcdef", JoinURL: "https://example.webex.com/example/j.php?MTID=m0123456789abcdef0123456789abcdef"},
 	} {
 		t.Run(string(p), func(t *testing.T) {
 			ctx := t.Context()
@@ -149,7 +150,7 @@ func TestConferenceCalendarAndAdmission(t *testing.T) {
 			delete(in, "rrule")
 			in["end"] = in["start"]
 			must(t, host.do("POST", events, in), 422)
-			if p == api.Zoom {
+			if p == api.Zoom || p == api.Webex {
 				in["end"] = time.Now().UTC().AddDate(0, 0, 10).Format("2006-01-02") + "T09:01:00"
 				must(t, host.do("POST", events, in), 422)
 				in["start"], in["end"] = "2000-01-01T10:00:00", "2000-01-01T11:00:00"

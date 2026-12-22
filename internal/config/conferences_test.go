@@ -58,7 +58,7 @@ func TestMeetingConnectionsConfiguration(t *testing.T) {
 		t.Fatal("meeting accounts enabled by default")
 	}
 	m["PUBLIC_URL"] = "https://hearth.example.org:8443/"
-	for i, name := range []string{"GOOGLE", "ZOOM", "MICROSOFT"} {
+	for i, name := range []string{"GOOGLE", "ZOOM", "MICROSOFT", "WEBEX"} {
 		prefix := "CONFERENCE_" + name + "_CLIENT_"
 		m[prefix+"ID"], m[prefix+"SECRET_FILE"] = name+"-app", "/valid"
 		c, err = load(env(m), read)
@@ -66,7 +66,7 @@ func TestMeetingConnectionsConfiguration(t *testing.T) {
 			t.Fatalf("%s registration failed or changed another service", name)
 		}
 		reg := c.Conferences[i]
-		want := []conferenceapi.Provider{conferenceapi.GoogleMeet, conferenceapi.Zoom, conferenceapi.Teams}[i]
+		want := []conferenceapi.Provider{conferenceapi.GoogleMeet, conferenceapi.Zoom, conferenceapi.Teams, conferenceapi.Webex}[i]
 		if reg.Provider != want || reg.ClientID != name+"-app" || reg.ClientSecret != secret ||
 			reg.RedirectURL != "https://hearth.example.org:8443/api/v1/meeting-connections/"+string(want)+"/callback" {
 			t.Fatalf("wrong %s registration or callback", name)

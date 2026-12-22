@@ -102,9 +102,7 @@ func TestTablesBudgets(t *testing.T) {
 	// column as guessed: from the upload's first byte to the run's end
 	// (phase-8a.md, "Speed budgets": under 10 s), with the jobs runner
 	// doing the run as on live.
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = w.e.app.Jobs.Run(ctx) }()
+	w.e.runJobs()
 	_, file := w.member.raw("GET", fmt.Sprintf("/api/v1/tables/%d/export?format=csv", l), nil, nil)
 	for run := range 2 {
 		start := time.Now()

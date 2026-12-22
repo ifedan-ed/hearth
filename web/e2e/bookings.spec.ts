@@ -74,6 +74,8 @@ for (const [kind, type, name] of [['Hearth Talk', 'talk', 'Hearth Talk'], ['plug
     await expect(page.getByLabel('Email me about bookings')).toBeChecked()
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     const card = page.locator('.appt-card').filter({ hasText: 'Consultation' })
+    // The page is listed once it is saved: only then is it asked for.
+    await expect(card).toBeVisible()
     const pg = (await a.call('GET', '/appointments/pages')).pages[0]
     await expect(card.getByLabel('Link', { exact: true })).toHaveText(pg.url)
     await expect(card.getByLabel('Link', { exact: true })).toBeInViewport()

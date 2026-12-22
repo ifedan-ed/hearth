@@ -54,7 +54,9 @@ pair, a secret supplied as a value, or a mount missing from a role. */ -}}
   "CONFERENCE_GOOGLE_CLIENT_ID" "CONFERENCE_GOOGLE_CLIENT_SECRET_FILE"
   "CONFERENCE_ZOOM_CLIENT_ID" "CONFERENCE_ZOOM_CLIENT_SECRET_FILE"
   "CONFERENCE_MICROSOFT_CLIENT_ID" "CONFERENCE_MICROSOFT_CLIENT_SECRET_FILE"
-  "BIGBLUEBUTTON_URL" "BIGBLUEBUTTON_SECRET_FILE" -}}
+  "CONFERENCE_WEBEX_CLIENT_ID" "CONFERENCE_WEBEX_CLIENT_SECRET_FILE"
+  "BIGBLUEBUTTON_URL" "BIGBLUEBUTTON_SECRET_FILE"
+  "JITSI_APP_ID" "JITSI_APP_SECRET_FILE" -}}
 {{- $raw := trimSuffix "_FILE" $file -}}
 {{- range $where, $values := dict "config" $.Values.config "web.config" $.Values.web.config "jobs.config" $.Values.jobs.config "secrets.env" $.Values.secrets.env -}}
 {{- if hasKey $values $raw }}{{ fail (printf "%s.%s: use secrets.files.%s" $where $raw $file) }}{{ end -}}
@@ -67,7 +69,7 @@ pair, a secret supplied as a value, or a mount missing from a role. */ -}}
 {{- end -}}
 {{- if and .Values.secrets.files.BIGBLUEBUTTON_CA_FILE (not .Values.config.BIGBLUEBUTTON_URL) }}{{ fail "BIGBLUEBUTTON_CA_FILE requires BIGBLUEBUTTON_URL and its secret" }}{{ end -}}
 {{- range $name, $file := .Values.secrets.files -}}
-{{- if and (or (hasPrefix "CONFERENCE_" $name) (hasPrefix "BIGBLUEBUTTON_" $name)) $file $file.roles -}}
+{{- if and (or (hasPrefix "CONFERENCE_" $name) (hasPrefix "BIGBLUEBUTTON_" $name) (hasPrefix "JITSI_" $name)) $file $file.roles -}}
 {{- if not (and (has "web" $file.roles) (has "jobs" $file.roles)) }}{{ fail (printf "secrets.files.%s must be available to web and jobs" $name) }}{{ end -}}
 {{- end -}}
 {{- end -}}

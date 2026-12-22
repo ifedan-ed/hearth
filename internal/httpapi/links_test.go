@@ -426,9 +426,7 @@ func TestLinkUploadsWaitForTheLane(t *testing.T) {
 		_, _ = w.Write(make([]byte, 4096))
 	}))
 	defer srv.Close()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	e.runJobs()
 
 	e.user("ada", false, "user")
 	e.user("bob", false, "user")

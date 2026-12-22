@@ -105,7 +105,7 @@ func setup(t *testing.T) *world {
 	w := &world{p: p}
 	w.d = conferenceauth.Deps{Pool: testenv.Postgres(t), KV: testenv.Valkey(t), Client: p, MasterKey: bytes.Repeat([]byte{7}, 32)}
 	w.d.Sessions = session.NewStore(w.d.KV, time.Hour, 24*time.Hour, time.Hour)
-	for _, kind := range []api.Provider{api.GoogleMeet, api.Zoom, api.Teams} {
+	for _, kind := range []api.Provider{api.GoogleMeet, api.Zoom, api.Teams, api.Webex} {
 		w.d.Registrations = append(w.d.Registrations, api.OAuthConfig{
 			Provider: kind, ClientID: "test-client", ClientSecret: "private-app-key",
 			RedirectURL: "https://hearth.example/provider/" + string(kind),

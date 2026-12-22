@@ -207,7 +207,7 @@ export default function Editor({ editing, tz, collections, askScope, close }: Pr
     if (error instanceof ApiError) {
       if (error.code === 'calendar_time_gap' && ['allDay', 'startDay', 'endDay', 'startTime', 'endTime', 'timeZone', 'rrule'].includes(k)) setError(null)
       if (k === 'meeting' && (error.code.startsWith('conference_') || ['meeting_series_split', 'meeting_occurrence', 'meeting_detached', 'plugnmeet_series'].includes(error.code))) setError(null)
-      if (['meeting_duration', 'conference_time', 'zoom_time'].includes(error.code) && ['meeting', 'calendarId', 'allDay', 'startDay', 'endDay', 'startTime', 'endTime', 'timeZone'].includes(k)) setError(null)
+      if (['meeting_duration', 'conference_time', 'zoom_time', 'webex_time'].includes(error.code) && ['meeting', 'calendarId', 'allDay', 'startDay', 'endDay', 'startTime', 'endTime', 'timeZone'].includes(k)) setError(null)
       if (error.code === 'meeting_calendar' && (k === 'meeting' || k === 'calendarId')) setError(null)
     }
     setForm((f) => (f ? { ...f, [k]: v } : f))

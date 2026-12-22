@@ -395,7 +395,7 @@ func (s *Service) undoUnwrittenBooking(ctx context.Context, b store.ApptBooking)
 // meetingDial is how to join a booking's meeting by phone (Talk's dial-in
 // line: numbers and PIN), "" for no meeting or no dial-in.
 func (s *Service) meetingDial(ctx context.Context, b store.ApptBooking) string {
-	if b.Meeting == nil || b.PlugnmeetConnectionID != nil || b.ConferenceProvider != nil || b.BigbluebuttonConnectionID != nil || s.meetings == nil {
+	if b.Meeting == nil || b.PlugnmeetConnectionID != nil || b.ConferenceProvider != nil || b.BigbluebuttonConnectionID != nil || b.JitsiConnectionID != nil || s.meetings == nil {
 		return ""
 	}
 	return s.meetings.MeetingDialIn(ctx, *b.Meeting)

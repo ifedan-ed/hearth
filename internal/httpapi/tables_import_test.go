@@ -1,7 +1,6 @@
 package httpapi_test
 
 import (
-	"context"
 	"fmt"
 	"net/url"
 	"strings"
@@ -34,9 +33,7 @@ func waitImport(t *testing.T, c *client, id int64) map[string]any {
 func TestTableImportApp(t *testing.T) {
 	w := newSpaceWorld(t)
 	e := w.e
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	e.runJobs()
 
 	file := "Name;Price;Count;Arrived\nKettle;12,50;3;2026-11-02\nToaster;8,00;x;2026-11-03\nLamp;1.234,00;1;2026-11-04\n"
 	p := must(t, w.member.do("POST", "/api/v1/table-imports?name="+url.QueryEscape("Shop.csv"), []byte(file)), 201).body

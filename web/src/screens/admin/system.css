@@ -26,3 +26,13 @@
 .mail-var { display: block; color: var(--muted); font-size: var(--font-size-200); overflow-wrap: anywhere; }
 .mail-answer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .mail-reply { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* Administration, Meetings (Meetings.tsx): a card a service; the
+   callback to register at a provider under its label, full width so a
+   long address wraps rather than squeezing its label; the connection
+   test's button with its answer beside it. */
+.sys-row.meet-callback { grid-template-columns: minmax(0, 1fr); }
+.meet-test { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-top: 8px; border-top: 1px solid var(--border); }
+.meet-answer { display: inline-flex; align-items: center; gap: 8px; }
+.meet-test .error-text { flex-basis: 100%; }
+.meet-badges { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }

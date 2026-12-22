@@ -14,8 +14,9 @@ import { Sparkline } from '../../ui/sparkline'
 import { size } from '../files/paths'
 import './system.css'
 
-// Mail server comes in this chunk too (modules/admin.ts).
+// Mail server and Meetings come in this chunk too (screens/admin/sections.ts).
 export { MailServer } from './MailServer'
+export { Meetings } from './Meetings'
 
 type Overview = Schemas['SystemOverview']
 type ProcessView = Schemas['SystemProcessView']

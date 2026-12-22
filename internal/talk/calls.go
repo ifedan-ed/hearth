@@ -88,6 +88,15 @@ type Joining struct {
 // CallsOn says whether this server has a LiveKit for calls.
 func (s *Service) CallsOn() bool { return s.d.LiveKit != nil }
 
+// PingCalls is Administration, Meetings' connection test of the calls'
+// LiveKit (LiveKit.Ping); ErrCallsOff without calls.
+func (s *Service) PingCalls(ctx context.Context) error {
+	if s.d.LiveKit == nil {
+		return ErrCallsOff
+	}
+	return s.d.LiveKit.Ping(ctx)
+}
+
 // StartCall starts a call in the room from the notice the person's device
 // just sent with the call's key (seq), or, when a call is already going
 // on there, hands that one back to join (both people pressed Call at

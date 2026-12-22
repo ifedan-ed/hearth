@@ -43,8 +43,8 @@ type Rules struct {
 	// recording (off unless the owner turns it on).
 	PlugNmeetRecording bool `json:"plugNmeetRecording,omitempty"`
 	// ConferenceProvider uses a specific delegated account or the
-	// configured BigBlueButton server. Only the owner sees the binding.
-	ConferenceProvider     string `json:"conferenceProvider,omitempty" enum:"google_meet,zoom,teams,bigbluebutton"`
+	// configured BigBlueButton or Jitsi Meet server. Only the owner sees the binding.
+	ConferenceProvider     string `json:"conferenceProvider,omitempty" enum:"google_meet,zoom,teams,webex,bigbluebutton,jitsi"`
 	ConferenceConnectionID string `json:"conferenceConnectionId,omitempty" maxLength:"64"`
 	// Callback: the owner calls the number supplied by the booker.
 	Callback bool `json:"callback,omitempty"`

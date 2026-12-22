@@ -136,7 +136,7 @@ func TestMailAPI(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	e.runJobs()
 	go e.app.Mail.Run(ctx)
 
 	// The test server lives across runs: every subject carries this run's

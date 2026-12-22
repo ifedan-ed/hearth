@@ -221,3 +221,9 @@ func (s *Service) Join(ctx context.Context, authorize Authorize) (string, error)
 	}
 	return link, nil
 }
+
+// Ping is the client's connection test (Client.Ping).
+func (s *Service) Ping(ctx context.Context) error { return s.client.Ping(ctx) }
+
+// Origin is the configured server's HTTPS origin, for Administration.
+func (s *Service) Origin() string { return s.client.Origin() }

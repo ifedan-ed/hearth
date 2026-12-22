@@ -15,7 +15,7 @@ import '../settings/settings.css'
 import '../../ui/shared.css'
 import { Moderation } from './Moderation'
 
-// Each section is registered by its module (modules/admin.ts,
+// Each section is registered by its module (screens/admin/sections.ts,
 // modules/files.ts) and drawn by the shared admin screen
 // (shell/Sections.tsx), which loads this file when one is first opened.
 
@@ -441,7 +441,7 @@ const SIGNIN_WORDS: Record<string, string> = {
   'signin.signout': 'Signed out', 'signin.second_factor_failed': 'Second factor failed',
   'signin.sso_logout': 'Signed out by the organisation', 'identity.linked': 'Linked to the organisation',
   'identity.account_created': 'Account made at first sign-in', 'identity.disabled_by_provider': 'Disabled by the organisation',
-  'identity.enabled_by_provider': 'Enabled by the organisation', 'admin.sso_changed': 'Organisation sign-in changed', 'admin.kerberos_changed': 'Kerberos sign-in changed',
+  'identity.enabled_by_provider': 'Enabled by the organisation', 'admin.sso_changed': 'Organisation sign-in changed', 'admin.meeting_settings_changed': 'Meeting service changed', 'admin.meeting_settings_removed': 'Meeting service removed', 'admin.kerberos_changed': 'Kerberos sign-in changed',
   'identity.kerberos_linked': 'Linked to Kerberos', 'identity.kerberos_unlinked': 'Unlinked from Kerberos',
   'admin.mail_provisioning_changed': 'Mailboxes changed',
   'admin.user_deletion_kept': 'User deleted, kept for the retention days',

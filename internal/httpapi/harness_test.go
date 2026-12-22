@@ -11,7 +11,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -21,6 +23,7 @@ import (
 	"hearth/internal/config"
 	"hearth/internal/confined/jailtest"
 	"hearth/internal/files"
+	"hearth/internal/jobs"
 	"hearth/internal/testenv"
 	"hearth/internal/users"
 )
@@ -114,6 +117,47 @@ func newEnv(t *testing.T, tweak ...func(*config.Config)) *env {
 		}
 	}
 	return e
+}
+
+// runJobs runs the background jobs until the test ends, and then waits,
+// as serve does, for the ones still running. Only stopping them is not
+// enough: a job started before the end (a photo's large preview, which no
+// test waits for) went on writing into the storage folder while the test
+// removed it, and used a pool that was closed.
+func (e *env) runJobs() {
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); _ = e.app.Jobs.Run(ctx) }()
+	e.t.Cleanup(func() {
+		cancel()
+		<-stopped
+	})
+}
+
+// TestRunJobsWaitsForRunningJobs: a job still running as its test ends
+// finishes before the test's storage folder is removed. The job writes
+// there until the last moment, as a photo's preview does.
+func TestRunJobsWaitsForRunningJobs(t *testing.T) {
+	var finished atomic.Bool
+	t.Run("ends while its job runs", func(t *testing.T) {
+		e := newEnv(t)
+		started := make(chan struct{})
+		e.app.Jobs.Register(jobs.Kind{Name: "test.slow", Handler: func(context.Context, json.RawMessage) error {
+			close(started)
+			time.Sleep(300 * time.Millisecond)
+			err := os.WriteFile(filepath.Join(e.cfg.Storage.Dir, "late"), []byte("late"), 0o600)
+			finished.Store(err == nil)
+			return err
+		}})
+		e.runJobs()
+		if _, err := e.app.Jobs.Enqueue(context.Background(), "test.slow", "", struct{}{}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		<-started
+	})
+	if !finished.Load() {
+		t.Fatal("the test ended, and its folder went, with its job still running")
+	}
 }
 
 const pw = "correct horse battery"

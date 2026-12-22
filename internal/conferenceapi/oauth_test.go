@@ -43,6 +43,9 @@ func TestOAuthFlow(t *testing.T) {
 		{Zoom, "zoom.us/oauth/authorize", "zoom.us/oauth/token", zoomScopes, zoomScopes},
 		{Teams, teamsBase + "authorize", teamsBase + "token", "OnlineMeetings.ReadWrite User.Read offline_access",
 			"https://graph.microsoft.com/User.Read https://graph.microsoft.com/OnlineMeetings.ReadWrite"},
+		{Webex, "webexapis.com/v1/authorize", "webexapis.com/v1/access_token",
+			"meeting:schedules_write meeting:schedules_read spark:people_read",
+			"spark:people_read meeting:schedules_read meeting:schedules_write"},
 	} {
 		t.Run(string(tc.p), func(t *testing.T) {
 			cfg := testConfig(tc.p)
@@ -92,6 +95,10 @@ func TestOAuthFlow(t *testing.T) {
 					form.Set("client_secret", cfg.ClientSecret)
 				}
 				response := map[string]any{"token_type": "bearer", "expires_in": 3600}
+				if tc.p == Webex {
+					// Webex's documented reply names no token type.
+					delete(response, "token_type")
+				}
 				switch calls.Add(1) {
 				case 1:
 					form.Set("grant_type", "authorization_code")

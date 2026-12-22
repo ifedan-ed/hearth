@@ -84,7 +84,10 @@ type Service struct {
 	// (sendlimit.go); later sends a reset's mail after its answer.
 	ways  func(ctx context.Context) (signinways.Ways, error)
 	mails *mailGate
-	later hmail.Later
+	// appStarts and passkeyStarts bound what a signed-out stranger may
+	// begin (startlimit.go).
+	appStarts, passkeyStarts *startGate
+	later                    hmail.Later
 	// ssoOn says whether the organisation's identity provider is on now
 	// (SetSSO; sso.go).
 	ssoOn func(ctx context.Context) bool
@@ -148,7 +151,9 @@ func New(d Deps) (*Service, error) {
 	}
 	s := &Service{clock: time.Now, pool: d.Pool, kv: d.KV, hasher: d.Hasher, sessions: d.Sessions, tries: d.Tries, knownKey: knownKey, backupKey: backupKey, box: d.Box,
 		webauthn: wa, hub: d.Hub, notes: d.Notes, log: d.Log, confirm: d.Confirm, syncIdleDays: d.SyncIdleDays, dummyHash: dummy, origin: d.Origin,
-		mails: newMailGate(d.KV)}
+		mails:         newMailGate(d.KV),
+		appStarts:     newStartGate(d.KV, "app-signin", appSigninsPerNetwork, appSigninsOverall),
+		passkeyStarts: newStartGate(d.KV, "passkey-signin", passkeyStartsPerNetwork, passkeyStartsOverall)}
 	// Sessions take an organisation's limits again after a policy changes
 	// (docs/plans/organisations.md, O3; policy.go).
 	if d.Sessions != nil { // tests of the passkey settings make none

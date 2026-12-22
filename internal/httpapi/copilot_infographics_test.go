@@ -2,7 +2,6 @@ package httpapi_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -18,9 +17,7 @@ import (
 // Save, and the presentations' and reports' routes do not answer for it.
 func TestCopilotInfographics(t *testing.T) {
 	e := newCopilotEnv(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	e.runJobs()
 	al, _ := e.person("alice")
 	bo, _ := e.person("bob")
 

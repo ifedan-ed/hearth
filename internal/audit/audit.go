@@ -153,6 +153,11 @@ const (
 	// UserPlanChanged: an account's plan set (internal/users SetPlan; by
 	// an admin, or by the sign-up hook with no actor; details: the plan).
 	UserPlanChanged = "admin.user_plan_changed"
+	// A meeting service's settings saved or removed in Administration,
+	// Meetings (internal/meetingsettings; details: the settings changed,
+	// by name, never a value).
+	MeetingSettingsChanged = "admin.meeting_settings_changed"
+	MeetingSettingsRemoved = "admin.meeting_settings_removed"
 	// KerberosChanged: Kerberos sign-in's settings saved (internal/
 	// kerbsignin; details: the fields and the keytab's principals, never
 	// its keys).

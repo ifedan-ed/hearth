@@ -17,6 +17,7 @@ import (
 	"hearth/internal/auth/session"
 	"hearth/internal/auth/totp"
 	"hearth/internal/config"
+	"hearth/internal/fault"
 	"hearth/internal/kv"
 	"hearth/internal/oidc/oidctest"
 )
@@ -398,45 +399,81 @@ func TestAppSigninConfirmsAnOldBrowser(t *testing.T) {
 	must(t, b.do("GET", trip.page(""), nil), 200)
 }
 
-// Neither end can be flooded: a network's oldest request goes once it has
-// 200 open, and nobody is refused for the ones others walked away from;
-// wrong codes count against the network, as every sign-in's secret does.
+// Neither end can be flooded: a network begins 60 in a minute and everybody
+// together 5000, past which one waits for the minute to end; nothing that
+// waits is pushed out, and the ones people walked away from hold nobody
+// back. Wrong codes count against the network, as every sign-in's secret
+// does.
 func TestAppSigninLimits(t *testing.T) {
 	e := newEnv(t, func(c *config.Config) { c.Signin.PerNetwork = 4 })
 	ask := auth.AppSigninRequest{Client: "hearth", Platform: "ios"}
 	_, ask.Challenge = verifierPair()
 	ask.State, _ = verifierPair()
-	begin := func(ip string) string {
-		t.Helper()
-		id, err := e.app.Auth.StartAppSignin(t.Context(), auth.Client{App: true, IP: netip.MustParseAddr(ip)}, ask)
-		if err != nil {
-			t.Fatalf("%s is refused: %v", ip, err)
-		}
-		return id
+	begin := func(ip string) (string, error) {
+		return e.app.Auth.StartAppSignin(t.Context(), auth.Client{App: true, IP: netip.MustParseAddr(ip)}, ask)
 	}
-	open := func(id string) bool {
-		_, err := e.app.Auth.AppSignin(t.Context(), auth.Client{}, id)
-		return err == nil
+	first, err := begin("2001:db8:1:2::1")
+	if err != nil {
+		t.Fatal(err)
 	}
-	elsewhere := begin("2001:db8:1:3::1")
-	// Apart in time: of requests of one millisecond, either may be the oldest.
-	first := begin("2001:db8:1:2::1")
-	time.Sleep(5 * time.Millisecond)
-	second := begin("2001:db8:1:2:ffff::2")
-	time.Sleep(5 * time.Millisecond)
-	for i := range 199 {
+	for i := range 59 {
 		// One subscriber's block, a new address each time.
-		begin("2001:db8:1:2::" + strconv.FormatInt(int64(i+16), 16))
+		if _, err := begin("2001:db8:1:2::" + strconv.FormatInt(int64(i+16), 16)); err != nil {
+			t.Fatalf("start %d: %v", i+2, err)
+		}
 	}
-	if open(first) || !open(second) || !open(elsewhere) {
-		t.Fatalf("after 201 from one network: first %v, second %v, another network's %v", open(first), open(second), open(elsewhere))
+	held := func(err error) bool {
+		f, ok := fault.As(err)
+		return ok && f.Status == 429 && f.RetryAfter > 0 && f.RetryAfter <= time.Minute
 	}
+	if _, err := begin("2001:db8:1:2:ffff::9"); !held(err) {
+		t.Fatalf("the 61st from one network: %v", err)
+	}
+	if _, err := begin("2001:db8:1:3::1"); err != nil {
+		t.Fatalf("another network: %v", err)
+	}
+	if _, err := e.app.Auth.AppSignin(t.Context(), auth.Client{}, first); err != nil {
+		t.Fatalf("the first request was pushed out: %v", err)
+	}
+	// The minute over, with every request still open: the network begins again.
+	windowsOver(t, e, "app-signin-net")
+	if _, err := begin("2001:db8:1:2::1"); err != nil {
+		t.Fatalf("held back by requests nobody answered: %v", err)
+	}
+	// Everybody's share.
+	spend(t, e, "app-signin-all", 5000)
+	if _, err := begin("192.0.2.9"); !held(err) {
+		t.Fatalf("past the overall share: %v", err)
+	}
+
 	v, _ := verifierPair()
 	body := map[string]string{"client": "hearth", "code": strings.Repeat("A", 43), "verifier": v}
 	for range 4 {
 		refusedExchange(t, e.appClient().do("POST", "/api/v1/auth/app-signin/exchange", body), "a guess")
 	}
 	must(t, e.appClient().do("POST", "/api/v1/auth/app-signin/exchange", body), 429)
+}
+
+// A passkey prompt is kept for minutes and anyone may ask for one: so many a
+// minute from one network, and from all.
+func TestPasskeySigninStartsAreBounded(t *testing.T) {
+	e := newEnv(t)
+	at := func(ip string) auth.Client { return auth.Client{IP: netip.MustParseAddr(ip)} }
+	for i := range 300 {
+		if _, _, err := e.app.Auth.BeginPasskeySignin(t.Context(), at("192.0.2.1")); err != nil {
+			t.Fatalf("prompt %d: %v", i+1, err)
+		}
+	}
+	if _, _, err := e.app.Auth.BeginPasskeySignin(t.Context(), at("192.0.2.1")); err == nil {
+		t.Fatal("no bound on one network")
+	}
+	if _, _, err := e.app.Auth.BeginPasskeySignin(t.Context(), at("192.0.2.2")); err != nil {
+		t.Fatal(err)
+	}
+	spend(t, e, "passkey-signin-all", 10000)
+	if _, _, err := e.app.Auth.BeginPasskeySignin(t.Context(), at("192.0.2.3")); err == nil {
+		t.Fatal("no bound on all")
+	}
 }
 
 // The app says which system it is on, and an app may lie: an Apple app's
@@ -455,8 +492,8 @@ func TestAppSigninGoesToTheSystemItIsOn(t *testing.T) {
 		trip := askSignin(t, e, "hearth", platform)
 		for name, h := range map[string]http.Header{
 			"Chrome on Android":                      {"User-Agent": {androidChrome}},
-			"Chrome on Android, desktop site":        {"User-Agent": {androidDesktop}, "Sec-Ch-Ua-Platform": {`"Android"`}},
-			"an Android browser that says Macintosh": {"User-Agent": {ipadSafari}, "Sec-Ch-Ua-Platform": {`"Android"`}},
+			"Chrome on Android, desktop site":        {"User-Agent": {androidDesktop}, "Sec-Ch-Ua-Platform": {`"Linux"`}},
+			"an Android browser that says Macintosh": {"User-Agent": {ipadSafari}, "Sec-Ch-Ua-Platform": {`"Linux"`}},
 			"no browser anybody knows":               {"User-Agent": {"x"}},
 		} {
 			for _, what := range []string{"/allow", "/cancel"} {
@@ -711,6 +748,52 @@ func TestAppSigninAllowedOnce(t *testing.T) {
 	}
 }
 
+// Whatever way "sign out everywhere" and an exchange fall together, no app
+// allowed before it is signed in after it.
+func TestAppSigninRacesTheEndOfSessions(t *testing.T) {
+	e := newEnv(t)
+	dan := e.user("dan", false, "user")
+	for i := range 40 {
+		_, sess, err := e.app.Auth.Sessions().Create(t.Context(), dan.ID, session.Full, session.SigninPassword, "192.0.2.7", iphoneSafari, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i%20 == 0 {
+			windowsOver(t, e, "app-signin-net")
+		}
+		trip := askSignin(t, e, "hearth", "ios")
+		to, err := e.app.Auth.DecideAppSignin(t.Context(), auth.Client{UserAgent: iphoneSafari}, "", sess, trip.id, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, _ := url.Parse(to)
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_, _ = e.app.Auth.ExchangeAppSignin(t.Context(), auth.Client{App: true, IP: netip.MustParseAddr("192.0.2.7")}, "hearth", u.Query().Get("code"), trip.verifier)
+		}()
+		go func() {
+			defer wg.Done()
+			time.Sleep(time.Duration(i%10) * time.Millisecond)
+			// Kept: the browser that asks, which is the one that allowed.
+			if err := e.app.Auth.EndSessions(t.Context(), dan.ID, sess.ID); err != nil {
+				t.Error(err)
+			}
+		}()
+		wg.Wait()
+		all, err := e.app.Auth.Sessions().List(t.Context(), dan.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range all {
+			if x.App {
+				t.Fatalf("round %d: an app is signed in after sign out everywhere", i)
+			}
+		}
+	}
+}
+
 // Cancel ends a browser session made only for this; one from before stays.
 func TestAppSigninCancelLeavesNobodySignedIn(t *testing.T) {
 	e := newEnv(t)
@@ -738,5 +821,29 @@ func TestWebSigninPasskeysNeedAHostAndHTTPS(t *testing.T) {
 		if info["passkeys"] != want {
 			t.Errorf("%s: %v", address, info)
 		}
+	}
+}
+
+// windowsOver ends the minute of a start limit (internal/auth
+// startlimit.go) for every network.
+func windowsOver(t *testing.T, e *env, limit string) {
+	t.Helper()
+	keys, err := e.app.KV.Do(t.Context(), e.app.KV.B().Keys().Pattern(kv.Prefix+limit+":rl:*").Build()).AsStrSlice()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range keys {
+		if err := e.app.KV.Do(t.Context(), e.app.KV.B().Del().Key(k).Build()).Error(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// spend uses up an overall start limit for the minute.
+func spend(t *testing.T, e *env, limit string, n int64) {
+	t.Helper()
+	k := kv.Prefix + limit + ":rl:all"
+	if err := e.app.KV.Do(t.Context(), e.app.KV.B().Set().Key(k).Value(strconv.FormatInt(n, 10)).Px(time.Minute).Build()).Error(); err != nil {
+		t.Fatal(err)
 	}
 }

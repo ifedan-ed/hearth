@@ -9,6 +9,7 @@ const root = '/api/v1/meeting-connections'
 const original = 'A'.repeat(43)
 const replacement = 'B'.repeat(42) + 'A'
 const server = 'a'.repeat(64)
+const jitsiServer = 'c'.repeat(64)
 const email = 'long-meeting-owner-' + 'e'.repeat(42) + '@events.example.test'
 
 async function setup(page: Page, base: string, info: TestInfo) {
@@ -38,8 +39,8 @@ test('calendar checks accounts only when editing, blocks repeats and requires a 
     await gate
     if (offline) return route.fulfill({ status: 503, json: { message: 'Hidden response details' } })
     await route.fulfill({ json: {
-      scheduling: true, bigbluebutton: true, bigbluebuttonConnectionId: server,
-      available: ['google_meet', 'zoom', 'teams'], connections: [
+      scheduling: true, bigbluebutton: true, bigbluebuttonConnectionId: server, jitsi: true, jitsiConnectionId: jitsiServer,
+      available: ['google_meet', 'zoom', 'teams', 'webex'], connections: [
         { provider: 'google_meet', id, status: 'ready', email },
         { provider: 'zoom', id: replacement, status: 'refreshing' },
       ],
@@ -69,6 +70,7 @@ test('calendar checks accounts only when editing, blocks repeats and requires a 
   const refresh = editor.getByRole('button', { name: 'Refresh services' })
   await expect(select.locator('option').filter({ hasText: 'Zoom (pending)' })).toBeDisabled()
   await expect(select.locator('option').filter({ hasText: 'Microsoft Teams' })).toBeDisabled()
+  await expect(select.locator('option').filter({ hasText: 'Webex (connect account)' })).toBeDisabled()
   await expect(editor.getByRole('link', { name: 'Meeting accounts' })).toHaveAttribute('href', '/settings/meetings')
   await select.selectOption({ label: 'Google Meet' })
   await expect(select).toHaveValue('new:google_meet:' + original)
@@ -105,6 +107,14 @@ test('calendar checks accounts only when editing, blocks repeats and requires a 
   await save.click()
   await expect(editor).toBeHidden()
   expect(writes[1]).toMatchObject({ title: 'Class', talkMeeting: 'new:bigbluebutton:' + server })
+
+  // Jitsi Meet: the organisation's server too, pinned the same way.
+  await create.click()
+  await editor.getByLabel('Title').fill('Seminar')
+  await select.selectOption({ label: 'Jitsi Meet' })
+  await save.click()
+  await expect(editor).toBeHidden()
+  expect(writes[2]).toMatchObject({ title: 'Seminar', talkMeeting: 'new:jitsi:' + jitsiServer })
   expect(policy).toEqual([])
 })
 
@@ -178,7 +188,9 @@ test('an existing event can lose its meeting without contacting the account or t
   const unexpected: string[] = []
   page.on('request', (r) => {
     const p = new URL(r.url()).pathname
-    if (p === root || p.startsWith('/api/v1/talk/meet/')) unexpected.push(r.method())
+    // The organiser's own recordings list (Editor's MeetingRecordings)
+    // reads Hearth only, never the account or the provider.
+    if (p === root || p.startsWith('/api/v1/talk/meet/') && !p.endsWith('/recordings')) unexpected.push(r.method())
   })
   const writes: string[] = []
   await page.route((url) => url.pathname === `/api/v1/pim/calendars/${cal}/events/${encodeURIComponent(ev.uri)}`, async (route) => {

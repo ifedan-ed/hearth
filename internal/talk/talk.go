@@ -31,6 +31,7 @@ import (
 	"hearth/internal/events"
 	"hearth/internal/fault"
 	"hearth/internal/imageops"
+	"hearth/internal/jitsi"
 	"hearth/internal/plugnmeet"
 	"hearth/internal/push"
 	"hearth/internal/secretbox"
@@ -72,8 +73,10 @@ type Deps struct {
 	// PlugNmeet only handles meetings whose organiser selected this connection.
 	PlugNmeet     *plugnmeet.Service
 	BigBlueButton *bigbluebutton.Service
-	Grants        *conferenceauth.Service
-	Conferences   *conferences.Service
+	// Jitsi is the configured Jitsi Meet server (nil: none).
+	Jitsi       *jitsi.Service
+	Grants      *conferenceauth.Service
+	Conferences *conferences.Service
 	// Notify puts a ringing call under the people's bell (and on their
 	// phones); internal/notifications.
 	Notify Notifier

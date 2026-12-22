@@ -259,6 +259,25 @@ func (l *LiveKit) participantsIn(ctx context.Context, room string) ([]int64, err
 	return ids, nil
 }
 
+// Ping makes one signed, read-only call to LiveKit's API (ListRooms for
+// a room name Hearth never uses, with a token that may only list rooms):
+// it fails when LiveKit cannot be reached or refuses the key's token.
+// Administration, Meetings' connection test.
+func (l *LiveKit) Ping(ctx context.Context) error {
+	body, err := l.call(ctx, "livekit.RoomService/ListRooms", lkClaims{Video: &videoGrant{RoomList: true}},
+		map[string][]string{"names": {"hearth-connection-test"}})
+	if err != nil {
+		return err
+	}
+	// A 200 from something that is not LiveKit's Twirp API (a proxy's
+	// page) is no answer: LiveKit's is a JSON object.
+	var out map[string]json.RawMessage
+	if body == nil || json.Unmarshal(body, &out) != nil {
+		return errors.New("livekit: ListRooms: not LiveKit's answer")
+	}
+	return nil
+}
+
 // twirp calls one method of LiveKit's RoomService (its Twirp JSON API)
 // about one LiveKit room, with an admin token for that room alone (and
 // the right to close rooms). A room or participant not there (not_found)

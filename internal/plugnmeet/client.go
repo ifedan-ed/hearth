@@ -335,3 +335,19 @@ func (c *Client) End(ctx context.Context, id string) error {
 	}
 	return err
 }
+
+// probeRoom is a room id Hearth never creates. Asking whether it is
+// active is a signed, read-only call that opens and changes nothing.
+const probeRoom = "hearth-connection-test"
+
+// Ping makes one signed, read-only call (isRoomActive on a room that
+// never exists): it fails when the server cannot be reached, its
+// certificate is not trusted or it refuses the API key or signature.
+// Administration, Meetings' connection test.
+func (c *Client) Ping(ctx context.Context) error {
+	_, err := c.Active(ctx, probeRoom)
+	return err
+}
+
+// Origin is the server's HTTPS origin: no credential is part of it.
+func (c *Client) Origin() string { return c.origin }

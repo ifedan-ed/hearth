@@ -647,7 +647,7 @@ func (s *Server) registerAuth() {
 	register(s, huma.Operation{OperationID: "passkey-begin", Method: http.MethodPost, Path: "/auth/passkey/begin", Tags: tags,
 		Summary: "Sign in with a passkey alone: start the prompt"}, Public,
 		func(ctx context.Context, _ *empty) (*passkeySigninBegin, error) {
-			id, opts, err := s.auth.BeginPasskeySignin(ctx)
+			id, opts, err := s.auth.BeginPasskeySignin(ctx, clientOf(ctx))
 			if err != nil {
 				return nil, err
 			}

@@ -9,6 +9,7 @@ import { navigate } from '../lib/router'
 import { AppFrame, AppNavigation, NavItem, NavToggle } from '../ui/layout'
 import { SettingsHead } from '../ui/settings'
 import { Loading } from '../ui/ui'
+import { adminSections } from '../screens/admin/sections'
 import type { ScreenProps, Section } from './modules'
 import { useRegistry } from './registry'
 import { summaries } from './sectionSummaries'
@@ -23,7 +24,7 @@ export { SettingRow, SettingsGroup, SettingsPad } from '../ui/settings'
 function SectionsScreen({ kind, props }: { kind: 'settings' | 'admin'; props: ScreenProps }) {
   const registry = useRegistry()
   const user = props.boot.user!
-  const sections: Section[] = kind === 'settings' ? registry.settings(user, props.boot.apps.map((a) => a.id)) : registry.admin(user)
+  const sections: Section[] = kind === 'settings' ? registry.settings(user, props.boot.apps.map((a) => a.id)) : registry.admin(user, adminSections)
   const base = `/${kind}/`
   const open = sections.find((s) => props.path === base + s.id || props.path.startsWith(base + s.id + '/'))
   const title = kind === 'settings' ? 'Settings' : 'Administration'

@@ -21,9 +21,7 @@ import (
 // keys made while they were out.
 func TestTalkFileChatFollowsAccess(t *testing.T) {
 	e := talkEnv(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	e.runJobs()
 	admin := audit.Actor{Name: "test"}
 	a := newTalker(t, e, "alice")
 

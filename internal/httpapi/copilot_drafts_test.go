@@ -25,7 +25,7 @@ func TestCopilotDraftReplies(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go e.app.Mail.Run(ctx)
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	e.runJobs()
 	run := fmt.Sprintf("d%d", time.Now().UnixNano()%1e9)
 	connect := func(c *client, u mailUser) int {
 		r := must(t, c.do("POST", "/api/v1/mail/accounts", map[string]string{"address": base, "username": u.login, "secret": u.password, "auth": "password"}), 201)

@@ -54,7 +54,7 @@ func indexEnv(t *testing.T, tweak ...func(*config.Config)) (e *env, llm *llmtest
 	if _, err := e.app.Content.SetSettings(ctx, set); err != nil {
 		t.Fatal(err)
 	}
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	e.runJobs()
 	return e, llm, meaning
 }
 

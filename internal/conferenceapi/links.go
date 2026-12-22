@@ -15,7 +15,15 @@ var (
 	teamsThread = regexp.MustCompile(`^/l/meetup-join/19:meeting_[a-zA-Z0-9_+=-]+@thread\.(v2|skype)/[0-9]+$`)
 	teamsShort  = regexp.MustCompile(`^/meet/[0-9]+$`)
 	passcode    = regexp.MustCompile(`^[a-zA-Z0-9_~.+-]+={0,2}$`)
+	webexHost   = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)\.webex\.com$`)
+	webexSeries = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	webexMTID   = regexp.MustCompile(`^m[0-9a-f]{32}$`)
 )
+
+// webexID is a Webex meeting series' id: 32 hexadecimal digits. An
+// occurrence's id (with an _I_ suffix) is refused: Hearth schedules and
+// moves single meetings only.
+func webexID(id string) bool { return webexSeries.MatchString(id) }
 
 // Meeting codes are aliases for a lookup. Mutations need resource names.
 func isSpaceName(id string) bool {
@@ -93,6 +101,13 @@ func ValidJoinURL(p Provider, id, link string) bool {
 		var context struct{ Tid, Oid string }
 		return len(q) == 0 || (len(q) == 1 && json.Unmarshal([]byte(q.Get("context")), &context) == nil &&
 			context.Tid != "" && context.Oid != "")
+	case Webex:
+		// https://<site>.webex.com/<site>/j.php?MTID=m<32 hex>: the
+		// meeting's own page on its site, which asks guests for their
+		// name and lets them in through the lobby. Nothing else.
+		site, ok := strings.CutSuffix(u.Host, ".webex.com")
+		return webexID(id) && ok && webexHost.MatchString(u.Host) && u.EscapedPath() == "/"+site+"/j.php" &&
+			len(q) == 1 && webexMTID.MatchString(q.Get("MTID"))
 	}
 	return false
 }

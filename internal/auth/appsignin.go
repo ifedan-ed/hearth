@@ -64,12 +64,11 @@ const (
 	AppSigninTTL = 10 * time.Minute
 	// AppSigninCodeTTL is how long the code waits to be exchanged.
 	AppSigninCodeTTL = 60 * time.Second
-	// appSigninsPerNet is how many requests one network may have open
-	// (tries.Network: an IPv4 address, an IPv6 /64). It bounds what a flood
-	// can store, and refuses nobody: past it the oldest goes, so requests
-	// people walked away from never hold back the others of an office, a
-	// school or a phone company that shares one address.
-	appSigninsPerNet = 200
+	// appSigninsPerNetwork and appSigninsOverall are how many requests may
+	// begin in a minute (startGate): at about half a kilobyte each and
+	// AppSigninTTL long, some 25 MB of Valkey at the very most.
+	appSigninsPerNetwork = 60
+	appSigninsOverall    = 5000
 	// appSigninBytes is the randomness of the id and of the code, and the
 	// length the app's challenge and state decode to: 256 bits.
 	appSigninBytes = 32
@@ -142,12 +141,6 @@ type appSigninCode struct {
 	Allowed int64 `json:"allowed"`
 }
 
-// network is the block a request counts under.
-func (r appSignin) network() string {
-	ip, _ := netip.ParseAddr(r.IP)
-	return tries.Network(ip)
-}
-
 // madeFor says whether a browser session began after the app asked: the
 // person signed in there only to let the app in.
 func (r appSignin) madeFor(sess *session.Session) bool {
@@ -161,25 +154,9 @@ func hashOf(secret string) string {
 
 func appSigninKey(id string) string       { return kv.Prefix + "asignin:" + hashOf(id) }
 func appSigninCodeKey(code string) string { return kv.Prefix + "asignin-code:" + hashOf(code) }
-func appSigninNetKey(net string) string   { return kv.Prefix + "asignin-net:" + net }
 func appSigninCutKey(uid int64) string {
 	return kv.Prefix + "asignin-cut:" + strconv.FormatInt(uid, 10)
 }
-
-// openAppSignin notes a request under its network: KEYS[1] the network's
-// sorted set of requests by when they end, ARGV now, the request, its end,
-// how many may be open, the requests' key prefix, and a request's life. The
-// oldest past the count are deleted with their keys.
-var openAppSignin = valkey.NewLuaScript(`
-redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
-redis.call('ZADD', KEYS[1], ARGV[3], ARGV[2])
-local over = redis.call('ZCARD', KEYS[1]) - tonumber(ARGV[4])
-if over > 0 then
-  local old = redis.call('ZPOPMIN', KEYS[1], over)
-  for i = 1, #old, 2 do redis.call('DEL', ARGV[5] .. old[i]) end
-end
-redis.call('PEXPIRE', KEYS[1], ARGV[6])
-return 0`)
 
 // newAppSecret is 256 random bits as text: a request's id or a code.
 func newAppSecret() string {
@@ -227,16 +204,14 @@ func (s *Service) StartAppSignin(ctx context.Context, c Client, r AppSigninReque
 	if !isAppSecret(r.Challenge) || !isAppSecret(r.State) {
 		return "", fault.Invalid("invalid", "The challenge and the state must be 32 bytes in base64url")
 	}
+	if err := s.appStarts.begin(ctx, c); err != nil {
+		return "", err
+	}
 	id, started := newAppSecret(), now()
 	req := appSignin{Client: r.Client, Platform: r.Platform, Device: shownDevice(r.Device, r.Platform),
 		Challenge: r.Challenge, State: r.State, IP: c.ip(), Started: started.UnixMilli()}
 	raw, err := json.Marshal(req)
 	if err != nil {
-		return "", err
-	}
-	if err := openAppSignin.Exec(ctx, s.kv, []string{appSigninNetKey(req.network())},
-		[]string{strconv.FormatInt(started.UnixMilli(), 10), hashOf(id), strconv.FormatInt(started.Add(AppSigninTTL).UnixMilli(), 10),
-			strconv.Itoa(appSigninsPerNet), kv.Prefix + "asignin:", strconv.FormatInt(AppSigninTTL.Milliseconds(), 10)}).Error(); err != nil {
 		return "", err
 	}
 	return id, s.kv.Do(ctx, s.kv.B().Set().Key(appSigninKey(id)).Value(string(raw)).Nx().Px(AppSigninTTL).Build()).Error()
@@ -320,7 +295,6 @@ func (s *Service) DecideAppSignin(ctx context.Context, c Client, uaPlatform stri
 	if n != 1 {
 		return "", errAppSigninGone
 	}
-	_ = s.kv.Do(ctx, s.kv.B().Zrem().Key(appSigninNetKey(r.network())).Member(hashOf(id)).Build()).Error()
 	answer := url.Values{"state": {r.State}, "iss": {s.origin}}
 	if !allow {
 		answer.Set("error", "access_denied")
@@ -473,6 +447,18 @@ func (s *Service) ExchangeAppSignin(ctx context.Context, c Client, client, code,
 		Limits: limitsOf(eff), PolicyV: pv, SID: from.SID, Client: rec.Client, Device: rec.Device, ConfirmedAt: from.ConfirmedAt})
 	if err != nil {
 		return Result{}, err
+	}
+	// Ended everywhere while this was being made: EndSessions marks the cut
+	// first and lists the sessions after, so a session it did not list yet
+	// sees the mark here.
+	if cut, err := s.appSigninCut(ctx, rec); err != nil || cut {
+		if derr := s.sessions.Delete(context.WithoutCancel(ctx), sess); derr != nil {
+			return Result{}, derr
+		}
+		if err != nil {
+			return Result{}, err
+		}
+		return Result{}, errAppSignin
 	}
 	details := rec.details()
 	details["method"] = from.Method

@@ -22,10 +22,14 @@ const (
 	GoogleMeet Provider = "google_meet"
 	Zoom       Provider = "zoom"
 	Teams      Provider = "teams"
+	// Webex is Cisco Webex Meetings, through each person's own account
+	// (an OAuth integration registered by the installation).
+	Webex Provider = "webex"
 
 	meetAPI  = "https://meet.googleapis.com/v2/"
 	zoomAPI  = "https://api.zoom.us/v2/"
 	teamsAPI = "https://graph.microsoft.com/v1.0/me/onlineMeetings/"
+	webexAPI = "https://webexapis.com/v1/"
 )
 
 // Scopes returns the delegated meeting permissions. The grant handler adds
@@ -38,6 +42,8 @@ func Scopes(p Provider) []string {
 		return []string{"meeting:write:meeting", "meeting:update:meeting", "meeting:delete:meeting"}
 	case Teams:
 		return []string{"OnlineMeetings.ReadWrite"}
+	case Webex:
+		return []string{"meeting:schedules_write", "meeting:schedules_read"}
 	}
 	return nil
 }
@@ -86,12 +92,14 @@ func (c *Client) Create(ctx context.Context, p Provider, token string, s Schedul
 		return c.zoom(ctx, token, "", s)
 	case Teams:
 		return c.teams(ctx, token, "", s)
+	case Webex:
+		return c.webex(ctx, token, "", s)
 	default:
 		return Meeting{}, ErrUnsupported
 	}
 }
 
-// Update moves a scheduled Zoom or Teams meeting. Zoom responds with no
+// Update moves a scheduled Zoom, Teams or Webex meeting. Zoom responds with no
 // content, so retain its previous guest link on success. A Meet space has
 // no schedule to update.
 func (c *Client) Update(ctx context.Context, p Provider, token, id string, s Schedule) (Meeting, error) {
@@ -106,6 +114,11 @@ func (c *Client) Update(ctx context.Context, p Provider, token, id string, s Sch
 			return Meeting{}, ErrInvalid
 		}
 		return c.teams(ctx, token, id, s)
+	case Webex:
+		if !webexID(id) {
+			return Meeting{}, ErrInvalid
+		}
+		return c.webex(ctx, token, id, s)
 	default:
 		return Meeting{}, ErrUnsupported
 	}
@@ -126,6 +139,11 @@ func (c *Client) Delete(ctx context.Context, p Provider, token, id string) error
 			return ErrInvalid
 		}
 		target = teamsAPI + url.PathEscape(id)
+	case Webex:
+		if !webexID(id) {
+			return ErrInvalid
+		}
+		target = webexAPI + "meetings/" + id
 	default:
 		return ErrUnsupported
 	}
@@ -254,4 +272,52 @@ func (c *Client) teams(ctx context.Context, token, id string, s Schedule) (Meeti
 	m, err := guestMeeting(Teams, token, remote, r.text("joinWebUrl"))
 	m.Existing = id == "" && status == http.StatusOK
 	return m, err
+}
+
+// WebexWindow checks a time Webex accepts for a scheduled meeting: a
+// future start, to the second, and at most 24 hours.
+func WebexWindow(start, end, now time.Time) bool {
+	return ZoomWindow(start, end, now)
+}
+
+// webexTitle is Webex's limit on a meeting's title, in characters.
+const webexTitle = 128
+
+// webex schedules (id "") or moves one single Webex meeting, never a
+// series: no recurrence is sent. Webex answers both with the meeting,
+// whose webLink is the guest link. Joining before the host, automatic
+// recording and anyone acting as co-host are off.
+// https://developer.webex.com/docs/api/v1/meetings
+func (c *Client) webex(ctx context.Context, token, id string, s Schedule) (Meeting, error) {
+	title, err := s.displayTitle()
+	if err != nil || !WebexWindow(s.StartsAt, s.EndsAt, time.Now()) {
+		return Meeting{}, ErrInvalid
+	}
+	if runes := []rune(title); len(runes) > webexTitle {
+		title = string(runes[:webexTitle])
+	}
+	body := map[string]any{
+		"title": title, "timezone": "UTC",
+		"start": s.StartsAt.UTC().Truncate(time.Second).Format(time.RFC3339),
+		"end":   s.EndsAt.UTC().Truncate(time.Second).Format(time.RFC3339),
+	}
+	method, target := http.MethodPatch, webexAPI+"meetings/"+id
+	if id == "" {
+		method, target = http.MethodPost, webexAPI+"meetings"
+		body["enabledAutoRecordMeeting"] = false
+		body["enabledJoinBeforeHost"] = false
+		body["allowAnyUserToBeCoHost"] = false
+	}
+	r, _, err := c.call(ctx, method, target, token, body, http.StatusOK)
+	if err != nil {
+		return Meeting{}, err
+	}
+	remote := r.text("id")
+	// A recurring series or one of its occurrences is never bound to
+	// one Hearth occurrence.
+	if !webexID(remote) || (id != "" && id != remote) || r["recurrence"] != nil ||
+		(r["meetingType"] != nil && r.text("meetingType") != "meetingSeries") {
+		return Meeting{}, ErrAmbiguous
+	}
+	return guestMeeting(Webex, token, remote, r.text("webLink"))
 }

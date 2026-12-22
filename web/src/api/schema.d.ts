@@ -1468,6 +1468,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/meetings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The meeting services: set up or not, their addresses and connected accounts (no secrets) */
+        get: operations["admin-meetings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/meetings/{service}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save a meeting service's settings (applies at the next start; the deployment's settings win) */
+        put: operations["admin-meetings-save"];
+        post?: never;
+        /** Forget a meeting service's saved settings (applies at the next start) */
+        delete: operations["admin-meetings-remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/meetings/{service}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make one signed, read-only call to a meeting server and say how it went */
+        post: operations["admin-meetings-test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/moderation": {
         parameters: {
             query?: never;
@@ -17192,58 +17244,6 @@ export interface components {
              */
             expiresIn: number;
         };
-        AppSigninDecidedOutputBody: {
-            /** @description Where the browser goes next: the app */
-            url: string;
-        };
-        AppSigninExchangeInputBody: {
-            /** @enum {string} */
-            client: "hearth" | "talk";
-            code: string;
-            verifier: string;
-        };
-        AppSigninStartInputBody: {
-            /** @description base64url SHA-256 of the app's own verifier (PKCE S256) */
-            challenge: string;
-            /**
-             * @description The app that asks
-             * @enum {string}
-             */
-            client: "hearth" | "talk";
-            /** @description The device's name, shown on the page and in the person's sessions */
-            deviceName: string;
-            /** @enum {string} */
-            platform: "ios" | "ipados" | "macos" | "android";
-            /** @description 32 random bytes in base64url, given back with the code */
-            state: string;
-        };
-        AppSigninStartOutputBody: {
-            /**
-             * Format: int64
-             * @description Seconds the person has to answer
-             */
-            expiresIn: number;
-            /** @description The page to open in the system's browser sheet */
-            url: string;
-        };
-        AppSigninView: {
-            /** @description Where the app asked from */
-            address: string;
-            /** @description The app's name */
-            app: string;
-            /** @description The device's name, as the app gave it */
-            device: string;
-            /** @enum {string} */
-            platform: "ios" | "ipados" | "macos" | "android";
-            sameAddress: boolean;
-            /** @description This server's host, as the app's Server field shows it */
-            server: string;
-            /**
-             * Format: int64
-             * @description When it asked (microseconds since 1970)
-             */
-            started: number;
-        };
         AppPassword: {
             /** Format: date-time */
             createdAt: string;
@@ -17314,6 +17314,58 @@ export interface components {
         AppReportsOutputBody: {
             /** @description Newest first; kept 30 days */
             reports: components["schemas"]["AppReport"][];
+        };
+        AppSigninDecidedOutputBody: {
+            /** @description Where the browser goes next: the app */
+            url: string;
+        };
+        AppSigninExchangeInputBody: {
+            /** @enum {string} */
+            client: "hearth" | "talk";
+            code: string;
+            verifier: string;
+        };
+        AppSigninStartInputBody: {
+            /** @description base64url SHA-256 of the app's own verifier (PKCE S256) */
+            challenge: string;
+            /**
+             * @description The app that asks
+             * @enum {string}
+             */
+            client: "hearth" | "talk";
+            /** @description The device's name, shown on the page and in the person's sessions */
+            deviceName: string;
+            /** @enum {string} */
+            platform: "ios" | "ipados" | "macos" | "android";
+            /** @description 32 random bytes in base64url, given back with the code */
+            state: string;
+        };
+        AppSigninStartOutputBody: {
+            /**
+             * Format: int64
+             * @description Seconds the person has to answer
+             */
+            expiresIn: number;
+            /** @description The page to open in the system's browser sheet */
+            url: string;
+        };
+        AppSigninView: {
+            /** @description Where the app asked from */
+            address: string;
+            /** @description The app's name */
+            app: string;
+            /** @description The device's name, as the app gave it */
+            device: string;
+            /** @enum {string} */
+            platform: "ios" | "ipados" | "macos" | "android";
+            sameAddress: boolean;
+            /** @description This server's host, as the app's Server field shows it */
+            server: string;
+            /**
+             * Format: int64
+             * @description When it asked (microseconds since 1970)
+             */
+            started: number;
         };
         Approval: {
             /** Format: int64 */
@@ -17496,7 +17548,7 @@ export interface components {
             callback?: boolean;
             conferenceConnectionId?: string;
             /** @enum {string} */
-            conferenceProvider?: "google_meet" | "zoom" | "teams" | "bigbluebutton";
+            conferenceProvider?: "google_meet" | "zoom" | "teams" | "webex" | "bigbluebutton" | "jitsi";
             description: string;
             durations: number[];
             /** Format: int64 */
@@ -21912,11 +21964,47 @@ export interface components {
             bigbluebutton: boolean;
             bigbluebuttonConnectionId?: string;
             connections: components["schemas"]["MeetingConnection"][];
+            jitsi: boolean;
+            jitsiConnectionId?: string;
             scheduling: boolean;
+        };
+        MeetingSaveInputBody: {
+            remove?: string[];
+            values: {
+                [key: string]: string;
+            };
+        };
+        MeetingService: {
+            address?: string;
+            callback?: string;
+            fields: string[];
+            /** @enum {string} */
+            id: "talk" | "plugnmeet" | "bigbluebutton" | "jitsi" | "zoom" | "google_meet" | "teams" | "webex";
+            /** @enum {string} */
+            kind: "server" | "account";
+            on: boolean;
+            /** Format: int64 */
+            people?: number;
+            public?: boolean;
+            restart?: boolean;
+            saved?: components["schemas"]["SavedSettings"];
+            settings: string[];
+            /** @enum {string} */
+            source?: "env" | "saved";
+        };
+        MeetingServicesOutputBody: {
+            services: components["schemas"]["MeetingService"][];
         };
         MeetingStartOutputBody: {
             /** @description Open the provider in the same browser. */
             url: string;
+        };
+        MeetingTestOutputBody: {
+            /** Format: int64 */
+            millis: number;
+            ok: boolean;
+            /** @enum {string} */
+            problem?: "timeout" | "unreachable" | "certificate" | "refused";
         };
         MemberInfo: {
             displayName: string;
@@ -25036,6 +25124,14 @@ export interface components {
             /** Format: int64 */
             id: number;
             path: string;
+        };
+        SavedSettings: {
+            secrets: string[];
+            /** Format: date-time */
+            updatedAt: string;
+            values: {
+                [key: string]: string;
+            };
         };
         ScanSettings: {
             /** Format: int64 */
@@ -31529,6 +31625,128 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-meetings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingServicesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-meetings-save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                service: "plugnmeet" | "bigbluebutton" | "jitsi" | "zoom" | "google_meet" | "teams" | "webex";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeetingSaveInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-meetings-remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                service: "plugnmeet" | "bigbluebutton" | "jitsi" | "zoom" | "google_meet" | "teams" | "webex";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-meetings-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                service: "talk" | "plugnmeet" | "bigbluebutton" | "jitsi";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingTestOutputBody"];
+                };
             };
             /** @description Error */
             default: {

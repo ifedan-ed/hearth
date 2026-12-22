@@ -1171,6 +1171,12 @@ file. Set both on every Hearth process. Use an HTTPS `PUBLIC_URL`.
 For permissions, exact callback addresses and examples, see
 [Setting up meeting accounts](meetings.md).
 
+The meeting services below (the accounts, BigBlueButton and plugNmeet)
+can instead be entered in
+[Administration > Meetings](meetings.md#setting-up-a-service-on-this-page),
+which stores the secrets encrypted and applies them at the next start.
+A service set here, in the environment, wins over one entered there.
+
 ### CONFERENCE_GOOGLE_CLIENT_ID
 
 Default: empty.
@@ -1208,6 +1214,19 @@ Required with `CONFERENCE_MICROSOFT_CLIENT_ID`.
 The path to the file containing the client secret's value. The secret
 ID shown beside it in Microsoft Entra cannot be used as the value.
 
+### CONFERENCE_WEBEX_CLIENT_ID
+
+Default: empty.
+
+The client ID of the Webex integration
+([Webex](meetings.md#webex)).
+
+### CONFERENCE_WEBEX_CLIENT_SECRET_FILE
+
+Required with `CONFERENCE_WEBEX_CLIENT_ID`.
+
+The path to the file containing that integration's client secret.
+
 ## Optional BigBlueButton connection
 
 To schedule BigBlueButton meetings, enable [Talk](#talk) for the
@@ -1239,6 +1258,42 @@ By default Hearth uses the system trust store. For a private authority,
 set the path to one or more PEM CA certificates, without private keys.
 They replace the system trust store for this connection alone. Browsers
 need to trust the server too.
+
+## Optional Jitsi Meet connection
+
+To schedule Jitsi Meet meetings, enable [Talk](#talk) for the
+invitation page and lobby. See
+[Configuring Jitsi Meet](meetings.md#configuring-jitsi-meet).
+
+### JITSI_URL
+
+Default: empty.
+
+The HTTPS origin of the Jitsi Meet server, for example
+`https://meet.example.org`, without a path, credentials or query
+string. `https://meet.jit.si` works but is a public server.
+
+### JITSI_APP_ID
+
+Default: empty.
+
+The server's token app ID (`JWT_APP_ID`), one word. Set it together
+with `JITSI_APP_SECRET_FILE`, or leave both empty for a server without
+token authentication.
+
+### JITSI_APP_SECRET_FILE
+
+Default: empty.
+
+The path to the file containing the server's token secret
+(`JWT_APP_SECRET`), at least 32 bytes. Hearth signs each person's join
+token with it and never shows or logs it.
+
+### JITSI_APP_SECRET
+
+Default: empty.
+
+Refused: give the secret in a file with `JITSI_APP_SECRET_FILE`.
 
 ## Optional plugNmeet connection
 

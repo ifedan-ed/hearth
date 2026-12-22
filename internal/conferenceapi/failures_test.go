@@ -93,6 +93,16 @@ func TestRejectUnsafeGuestLinks(t *testing.T) {
 			zoom + "?zak=host", zoom + "?pwd=visitor&zak=host", zoom + "?pwd=visitor%26zak%3Dhost",
 			zoom + "?pwd=x&pwd=y", zoom + "?pwd=bad%0dvalue", zoom + "?%7Aak=x", zoom + "#token",
 		}},
+		{Webex, "0123456789abcdef0123456789abcdef", []string{
+			"http://example.webex.com/example/j.php?MTID=m0123456789abcdef0123456789abcdef",
+			"https://example.webex.com.evil.test/example/j.php?MTID=m0123456789abcdef0123456789abcdef",
+			"https://example.webex.com/other/j.php?MTID=m0123456789abcdef0123456789abcdef",
+			"https://example.webex.com/example/m.php?MTID=m0123456789abcdef0123456789abcdef",
+			"https://webex.com/webex/j.php?MTID=m0123456789abcdef0123456789abcdef",
+			"https://user@example.webex.com/example/j.php?MTID=m0123456789abcdef0123456789abcdef",
+			webexLink + "&host=1", webexLink + "#x", "https://example.webex.com/example/j.php?MTID=host",
+			"https://example.webex.com/example/j.php?MTID=m0123456789abcdef0123456789abcdef&MTID=m0123456789abcdef0123456789abcdef",
+		}},
 		{Teams, "MSox", []string{
 			teams, teams + "?p=x&token=y", teams + "?p=x&p=y", teams + "?p=x#",
 			"https://teams.microsoft.com@evil.test/meet/123?p=p", "https://teams.live.com/meet/123?p=p",
@@ -106,7 +116,8 @@ func TestRejectUnsafeGuestLinks(t *testing.T) {
 			}
 		}
 	}
-	if !ValidJoinURL(Zoom, "123456789", zoom) || !ValidJoinURL(Teams, "id_19:meeting_abc@thread.skype", teamsLink) {
+	if !ValidJoinURL(Zoom, "123456789", zoom) || !ValidJoinURL(Teams, "id_19:meeting_abc@thread.skype", teamsLink) ||
+		!ValidJoinURL(Webex, "0123456789abcdef0123456789abcdef", webexLink) {
 		t.Error("valid guest link rejected")
 	}
 }

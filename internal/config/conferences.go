@@ -22,6 +22,7 @@ func (r *reader) conferences(public *url.URL) []conferenceapi.OAuthConfig {
 		{conferenceapi.GoogleMeet, pair("CONFERENCE_GOOGLE_CLIENT_ID", "CONFERENCE_GOOGLE_CLIENT_SECRET_FILE")},
 		{conferenceapi.Zoom, pair("CONFERENCE_ZOOM_CLIENT_ID", "CONFERENCE_ZOOM_CLIENT_SECRET_FILE")},
 		{conferenceapi.Teams, pair("CONFERENCE_MICROSOFT_CLIENT_ID", "CONFERENCE_MICROSOFT_CLIENT_SECRET_FILE")},
+		{conferenceapi.Webex, pair("CONFERENCE_WEBEX_CLIENT_ID", "CONFERENCE_WEBEX_CLIENT_SECRET_FILE")},
 	} {
 		if r.str(strings.TrimSuffix(reg.secret, "_FILE"), "") != "" {
 			r.fail("use %s for the client secret", reg.secret)
@@ -33,7 +34,7 @@ func (r *reader) conferences(public *url.URL) []conferenceapi.OAuthConfig {
 			Provider:     reg.provider,
 			ClientID:     r.required(reg.id),
 			ClientSecret: r.secretFile(reg.secret),
-			RedirectURL:  public.String() + "/api/v1/meeting-connections/" + string(reg.provider) + "/callback",
+			RedirectURL:  conferenceapi.CallbackURL(public, reg.provider),
 		}
 		switch {
 		case public.Scheme != "https" || public.User != nil || public.Fragment != "" || public.ForceQuery:
@@ -82,4 +83,20 @@ func (r *reader) bigBlueButton(public *url.URL) *bigbluebutton.Client {
 		return nil
 	}
 	return client
+}
+
+// MeetingSettings names the settings that turn on each meeting service,
+// keyed as Administration, Meetings names the services: what that page
+// lists for a service not set up. The optional ones (a CA bundle) are
+// left out. Kept beside the readers above and Calls' (config.go), which
+// read exactly these.
+var MeetingSettings = map[string][]string{
+	"talk":          {"TALK", "CALLS_LIVEKIT_URL", "CALLS_LIVEKIT_API_URL", "CALLS_LIVEKIT_KEY", "CALLS_LIVEKIT_SECRET"},
+	"plugnmeet":     {"PLUGNMEET_URL", "PLUGNMEET_API_KEY_FILE", "PLUGNMEET_API_SECRET_FILE"},
+	"bigbluebutton": {"BIGBLUEBUTTON_URL", "BIGBLUEBUTTON_SECRET_FILE"},
+	"zoom":          {"CONFERENCE_ZOOM_CLIENT_ID", "CONFERENCE_ZOOM_CLIENT_SECRET_FILE"},
+	"google_meet":   {"CONFERENCE_GOOGLE_CLIENT_ID", "CONFERENCE_GOOGLE_CLIENT_SECRET_FILE"},
+	"teams":         {"CONFERENCE_MICROSOFT_CLIENT_ID", "CONFERENCE_MICROSOFT_CLIENT_SECRET_FILE"},
+	"webex":         {"CONFERENCE_WEBEX_CLIENT_ID", "CONFERENCE_WEBEX_CLIENT_SECRET_FILE"},
+	"jitsi":         {"JITSI_URL"},
 }

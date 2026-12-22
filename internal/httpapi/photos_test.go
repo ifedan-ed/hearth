@@ -28,9 +28,7 @@ func photosEnv(t *testing.T, tweak ...func(*config.Config)) *env {
 		c.Photos = config.Photos{Enabled: true, RateDay: 1000, RateNight: 1000}
 		c.Jobs = config.Jobs{PauseMemory: 100, PauseCPU: 100, TimeZone: time.UTC}
 	}}, tweak...)...)
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	e.runJobs()
 	return e
 }
 

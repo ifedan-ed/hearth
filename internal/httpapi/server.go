@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"reflect"
 	"sync"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
@@ -34,6 +35,7 @@ import (
 	"hearth/internal/auth"
 	"hearth/internal/backup"
 	"hearth/internal/backup/personal"
+	"hearth/internal/bigbluebutton"
 	"hearth/internal/changes"
 	"hearth/internal/conferenceauth"
 	"hearth/internal/config"
@@ -51,6 +53,7 @@ import (
 	"hearth/internal/immichlive"
 	"hearth/internal/index"
 	"hearth/internal/index/filesrc"
+	"hearth/internal/jitsi"
 	"hearth/internal/jobs"
 	"hearth/internal/kerbsignin"
 	"hearth/internal/linkupload"
@@ -58,6 +61,7 @@ import (
 	"hearth/internal/mailapp"
 	"hearth/internal/mailconsole"
 	"hearth/internal/mailprov"
+	"hearth/internal/meetingsettings"
 	"hearth/internal/mounts"
 	"hearth/internal/notes"
 	"hearth/internal/notifications"
@@ -140,6 +144,17 @@ type Server struct {
 	plugnmeet *plugnmeet.Service
 	// conferences exchanges delegated grants only when configured.
 	conferences *conferenceauth.Service
+	// bigbluebutton is the configured server (nil: none), for
+	// Administration, Meetings' status and test.
+	bigbluebutton *bigbluebutton.Service
+	// jitsi is the configured Jitsi Meet server (nil: none).
+	jitsi *jitsi.Service
+	// meetingTests spaces Administration, Meetings' connection tests.
+	meetingTests meetingTests
+	// savedMeetings is what admins saved there; bootedAt is when this
+	// server read them (and the rest of its settings).
+	savedMeetings *meetingsettings.Service
+	bootedAt      time.Time
 	// photos is nil when PHOTOS=off.
 	photos *photos.Service
 	immich *immichlive.Service
@@ -286,7 +301,15 @@ type Deps struct {
 	TalkBots       *talkbots.Service
 	PlugNmeet      *plugnmeet.Service
 	Conferences    *conferenceauth.Service
-	Photos         *photos.Service
+	// BigBlueButton is the configured BigBlueButton server (nil: none),
+	// for Administration, Meetings; Talk's meetings reach it through Talk.
+	BigBlueButton *bigbluebutton.Service
+	// Jitsi is the configured Jitsi Meet server (nil: none), for
+	// Administration, Meetings; Talk's meetings reach it through Talk.
+	Jitsi *jitsi.Service
+	// MeetingSettings is what admins saved in Administration, Meetings.
+	MeetingSettings *meetingsettings.Service
+	Photos          *photos.Service
 	// Immich is people's own Immich, live in Photos; nil with Photos off.
 	Immich    *immichlive.Service
 	Content   *index.Service
@@ -353,6 +376,9 @@ func New(mux Mux, d Deps) *Server {
 	s.mailConsole = d.MailConsole
 	s.plugnmeet = d.PlugNmeet
 	s.conferences = d.Conferences
+	s.bigbluebutton = d.BigBlueButton
+	s.jitsi = d.Jitsi
+	s.savedMeetings, s.bootedAt = d.MeetingSettings, time.Now()
 	s.releases = appreleases.New(d.Config.AppReleasesDir)
 	if len(d.Config.MasterKey) > 0 {
 		var err error
@@ -449,6 +475,7 @@ func New(mux Mux, d Deps) *Server {
 	s.registerAppointments()
 	s.registerPlugNmeet()
 	s.registerMeetingConnections()
+	s.registerAdminMeetings()
 	return s
 }
 

@@ -11,9 +11,13 @@ import (
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/jitsi"
 )
 
-const bigBlueButton = "bigbluebutton"
+const (
+	bigBlueButton = "bigbluebutton"
+	jitsiMeet     = "jitsi"
+)
 
 // BigBlueButtonConnectionID identifies the public server selected by the
 // operator. A replacement must never inherit earlier invitations.
@@ -22,6 +26,27 @@ func (s *Service) BigBlueButtonConnectionID() string {
 		return ""
 	}
 	return s.d.BigBlueButton.ConnectionID()
+}
+
+// JitsiConnectionID identifies the configured Jitsi Meet server, as
+// BigBlueButtonConnectionID does its server.
+func (s *Service) JitsiConnectionID() string {
+	if s.d.Jitsi == nil {
+		return ""
+	}
+	return s.d.Jitsi.ConnectionID()
+}
+
+// serverConnection is the current connection of a configured server
+// (BigBlueButton or Jitsi), and whether provider is one of those.
+func (s *Service) serverConnection(provider string) (string, bool) {
+	switch provider {
+	case bigBlueButton:
+		return s.BigBlueButtonConnectionID(), true
+	case jitsiMeet:
+		return s.JitsiConnectionID(), true
+	}
+	return "", false
 }
 
 // ConferenceConnection checks the organiser's exact choice without
@@ -33,8 +58,7 @@ func (s *Service) ConferenceConnection(ctx context.Context, owner int64, provide
 // ConferenceConnectionIn is also used after a booking acquires the owner's
 // lock. Reuse its transaction, even with a pool limited to one connection.
 func (s *Service) ConferenceConnectionIn(ctx context.Context, q *store.Queries, owner int64, provider, connection string) (string, error) {
-	if provider == bigBlueButton {
-		current := s.BigBlueButtonConnectionID()
+	if current, server := s.serverConnection(provider); server {
 		if current == "" || connection != "" && connection != current {
 			return "", conferences.ErrUnavailable
 		}
@@ -48,7 +72,7 @@ func (s *Service) ConferenceConnectionIn(ctx context.Context, q *store.Queries, 
 		return current, nil
 	}
 	switch conferenceapi.Provider(provider) {
-	case conferenceapi.GoogleMeet, conferenceapi.Zoom, conferenceapi.Teams:
+	case conferenceapi.GoogleMeet, conferenceapi.Zoom, conferenceapi.Teams, conferenceapi.Webex:
 	default:
 		return "", conferences.ErrUnavailable
 	}
@@ -98,6 +122,11 @@ func checkProviderWindow(provider, title string, start, end time.Time) error {
 			return fault.Invalid("zoom_time", "Choose a future start and a Zoom meeting of at most 24 hours")
 		}
 		fallthrough
+	case conferenceapi.Webex:
+		if !conferenceapi.WebexWindow(start, end, time.Now()) {
+			return fault.Invalid("webex_time", "Choose a future start and a Webex meeting of at most 24 hours")
+		}
+		fallthrough
 	case conferenceapi.Teams:
 		if !conferenceapi.ValidTitle(cutTitle(title, maxMeetingTitle)) {
 			return fault.Invalid("meeting_title", "Choose a meeting title without line breaks or other control characters")
@@ -137,10 +166,14 @@ func (s *Service) CreateConferenceIn(ctx context.Context, q *store.Queries, owne
 		return Meeting{}, err
 	}
 	var row store.TalkCreateMeetingParams
-	if provider == bigBlueButton {
+	switch provider {
+	case bigBlueButton:
 		room := bigbluebutton.NewRoomID()
 		row.BigbluebuttonConnectionID, row.BigbluebuttonRoomID = &pinned, &room
-	} else {
+	case jitsiMeet:
+		room := jitsi.NewRoomID()
+		row.JitsiConnectionID, row.JitsiRoomID = &pinned, &room
+	default:
 		row.ConferenceProvider, row.ConferenceConnectionID = &provider, &pinned
 	}
 	return s.createMeetingIn(ctx, q, owner, title, start, end, row)
@@ -154,7 +187,7 @@ func (s *Service) RescheduleConferenceIn(ctx context.Context, q *store.Queries, 
 		return conferences.ErrUnavailable
 	}
 	switch {
-	case b.PlugnmeetConnectionID == nil && b.BigbluebuttonConnectionID == nil &&
+	case b.PlugnmeetConnectionID == nil && b.BigbluebuttonConnectionID == nil && b.JitsiConnectionID == nil &&
 		b.ConferenceProvider == nil && b.ConferenceConnectionID == nil:
 		if !s.CallsOn() {
 			return conferences.ErrUnavailable
@@ -174,6 +207,10 @@ func (s *Service) RescheduleConferenceIn(ctx context.Context, q *store.Queries, 
 		if _, err := s.ConferenceConnectionIn(ctx, q, b.OwnerID, bigBlueButton, *b.BigbluebuttonConnectionID); err != nil {
 			return err
 		}
+	case b.JitsiConnectionID != nil && *b.JitsiConnectionID != "":
+		if _, err := s.ConferenceConnectionIn(ctx, q, b.OwnerID, jitsiMeet, *b.JitsiConnectionID); err != nil {
+			return err
+		}
 	case b.ConferenceProvider != nil && b.ConferenceConnectionID != nil:
 		if err := checkProviderWindow(*b.ConferenceProvider, b.Title, start, end); err != nil {
 			return err
@@ -188,6 +225,7 @@ func (s *Service) RescheduleConferenceIn(ctx context.Context, q *store.Queries, 
 		Token: *b.Meeting, OwnerID: b.OwnerID, PreviousStart: b.StartsAt, PreviousEnd: b.EndsAt,
 		StartsAt: start, EndsAt: end, NextRoomID: bigbluebutton.NewRoomID(), Grace: MeetingGrace.Seconds(),
 		PlugnmeetConnectionID: b.PlugnmeetConnectionID, BigbluebuttonConnectionID: b.BigbluebuttonConnectionID,
+		JitsiConnectionID:  b.JitsiConnectionID,
 		ConferenceProvider: b.ConferenceProvider, ConferenceConnectionID: b.ConferenceConnectionID,
 	})
 	if err != nil {
@@ -211,6 +249,8 @@ func meetingProvider(m store.TalkMeetingByTokenRow) string {
 		return "plugnmeet"
 	case m.BigbluebuttonConnectionID != nil:
 		return bigBlueButton
+	case m.JitsiConnectionID != nil:
+		return jitsiMeet
 	case m.ConferenceProvider != nil:
 		return *m.ConferenceProvider
 	default:
@@ -233,12 +273,18 @@ func (s *Service) bigBlueButtonReady(m store.TalkMeetingByTokenRow) bool {
 		m.EndsAt != nil && m.ExpiresAt != nil && m.EndedAt == nil
 }
 
+func (s *Service) jitsiReady(m store.TalkMeetingByTokenRow) bool {
+	return m.JitsiConnectionID != nil && *m.JitsiConnectionID != "" &&
+		*m.JitsiConnectionID == s.JitsiConnectionID() && m.JitsiRoomID != nil &&
+		m.EndsAt != nil && m.ExpiresAt != nil && m.EndedAt == nil
+}
+
 func (s *Service) providerStatus(ctx context.Context, m store.TalkMeetingByTokenRow, out *MeetingView) error {
 	switch out.Provider {
 	case "plugnmeet":
 		out.Calls = s.plugNmeetReady(m)
-	case bigBlueButton:
-		out.Calls = s.bigBlueButtonReady(m)
+	case bigBlueButton, jitsiMeet:
+		out.Calls = s.bigBlueButtonReady(m) || s.jitsiReady(m)
 		if out.Calls {
 			out.ProviderState = string(conferences.Ready)
 		} else {
@@ -380,6 +426,31 @@ func (s *Service) JoinConference(ctx context.Context, token string, visitor func
 			out.Occurrence = bigbluebutton.Occurrence{
 				RoomID: *current.BigbluebuttonRoomID, ConnectionID: *current.BigbluebuttonConnectionID,
 				OwnerID: current.OwnerID, ExpiresAt: *current.ExpiresAt, Title: current.Title, Limit: plugNmeetParticipants,
+			}
+			out.UserID, out.GuestID = v.User, v.Guest
+			if v.Guest != 0 {
+				out.GuestName = v.Name
+			}
+			return out, nil
+		})
+	}
+	if m.JitsiConnectionID != nil && s.d.Jitsi != nil {
+		return s.d.Jitsi.Join(ctx, func(ctx context.Context) (jitsi.Visit, error) {
+			var out jitsi.Visit
+			current, err := s.openMeeting(ctx, q, token)
+			if err != nil {
+				return out, err
+			}
+			if !s.jitsiReady(current) || m.JitsiRoomID == nil || *current.JitsiRoomID != *m.JitsiRoomID {
+				return out, conferences.ErrUnavailable
+			}
+			v, err := s.checkProviderVisitor(ctx, q, current, visitor, &first)
+			if err != nil {
+				return out, err
+			}
+			out.Occurrence = jitsi.Occurrence{
+				RoomID: *current.JitsiRoomID, ConnectionID: *current.JitsiConnectionID,
+				OwnerID: current.OwnerID, ExpiresAt: *current.ExpiresAt, Title: current.Title,
 			}
 			out.UserID, out.GuestID = v.User, v.Guest
 			if v.Guest != 0 {

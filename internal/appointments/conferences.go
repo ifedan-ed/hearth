@@ -26,7 +26,10 @@ type conferenceMover interface {
 	RescheduleConferenceIn(ctx context.Context, q *store.Queries, b store.ApptBooking, start, end time.Time) error
 }
 
-const bigBlueButton = "bigbluebutton"
+const (
+	bigBlueButton = "bigbluebutton"
+	jitsiMeet     = "jitsi"
+)
 
 var (
 	delegatedID = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
@@ -39,7 +42,7 @@ func (r Rules) hasMeeting() bool {
 	return r.TalkMeeting || r.PlugNmeet || r.ConferenceProvider != ""
 }
 
-// Only an initial BigBlueButton selection may omit the connection. The
+// Only an initial server selection (BigBlueButton, Jitsi) may omit the connection. The
 // server pins it before saving. Delegated providers require a deliberate
 // choice of the organiser's connected account.
 func (r Rules) checkConference() error {
@@ -48,11 +51,11 @@ func (r Rules) checkConference() error {
 		if r.ConferenceConnectionID == "" {
 			return nil
 		}
-	case bigBlueButton:
+	case bigBlueButton, jitsiMeet:
 		if r.ConferenceConnectionID == "" || serverID.MatchString(r.ConferenceConnectionID) {
 			return nil
 		}
-	case "google_meet", "zoom", "teams":
+	case "google_meet", "zoom", "teams", "webex":
 		if delegatedID.MatchString(r.ConferenceConnectionID) {
 			return nil
 		}
@@ -123,6 +126,9 @@ func (s *Service) pinWay(ctx context.Context, owner, id int64, active bool, prov
 func bookingConference(b store.ApptBooking) (provider, connection string) {
 	if b.BigbluebuttonConnectionID != nil {
 		return bigBlueButton, *b.BigbluebuttonConnectionID
+	}
+	if b.JitsiConnectionID != nil {
+		return jitsiMeet, *b.JitsiConnectionID
 	}
 	if b.ConferenceProvider != nil && b.ConferenceConnectionID != nil {
 		return *b.ConferenceProvider, *b.ConferenceConnectionID
@@ -234,7 +240,7 @@ func (s *Service) canMoveInvitation(ctx context.Context, q *store.Queries, b sto
 		return false
 	}
 	if native {
-		return m.PlugnmeetConnectionID == nil && m.BigbluebuttonConnectionID == nil &&
+		return m.PlugnmeetConnectionID == nil && m.BigbluebuttonConnectionID == nil && m.JitsiConnectionID == nil &&
 			m.ConferenceProvider == nil && m.ConferenceConnectionID == nil
 	}
 	if b.PlugnmeetConnectionID != nil {
@@ -242,6 +248,9 @@ func (s *Service) canMoveInvitation(ctx context.Context, q *store.Queries, b sto
 	}
 	if provider == bigBlueButton {
 		return m.BigbluebuttonConnectionID != nil && *m.BigbluebuttonConnectionID == connection && m.BigbluebuttonRoomID != nil
+	}
+	if provider == jitsiMeet {
+		return m.JitsiConnectionID != nil && *m.JitsiConnectionID == connection && m.JitsiRoomID != nil
 	}
 	return m.ConferenceProvider != nil && *m.ConferenceProvider == provider &&
 		m.ConferenceConnectionID != nil && *m.ConferenceConnectionID == connection
@@ -284,9 +293,12 @@ func (s *Service) createBookingMeeting(ctx context.Context, q *store.Queries, o 
 			return ErrMeetingUnavailable
 		}
 		m, err = c.CreateConferenceIn(ctx, q, b.OwnerID, title, b.StartsAt, &b.EndsAt, r.ConferenceProvider, r.ConferenceConnectionID)
-		if r.ConferenceProvider == bigBlueButton {
+		switch r.ConferenceProvider {
+		case bigBlueButton:
 			b.BigbluebuttonConnectionID = &r.ConferenceConnectionID
-		} else {
+		case jitsiMeet:
+			b.JitsiConnectionID = &r.ConferenceConnectionID
+		default:
 			b.ConferenceProvider, b.ConferenceConnectionID = &r.ConferenceProvider, &r.ConferenceConnectionID
 		}
 	case r.PlugNmeet && s.PlugNmeetOn():

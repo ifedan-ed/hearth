@@ -191,7 +191,7 @@ def check_hooks(objs, name):
 
 def check_meetings(objs, name, full, shared, containers):
     """Only selected providers have mounts. Logging changes only on OAuth callback paths."""
-    providers = {"google": "google_meet", "zoom": "zoom", "microsoft": "teams"}
+    providers = {"google": "google_meet", "zoom": "zoom", "microsoft": "teams", "webex": "webex"}
     clients = [p for p in providers if full or name == f"meeting-{p}"]
     expected = {f"CONFERENCE_{p.upper()}_CLIENT_ID" for p in clients}
     files = {f"CONFERENCE_{p.upper()}_CLIENT_SECRET_FILE": ("hearth-meetings", f"conference-{p}-client-secret")

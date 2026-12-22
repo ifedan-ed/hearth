@@ -158,7 +158,7 @@ commit and run it on the dump taken before. See [Upgrades and migrations](upgrad
 - [Connecting plugNmeet](calls.md#connecting-a-plugnmeet-server) for
   calendar events and appointments.
 - [Setting up meeting accounts](meetings.md) for Google Meet, Zoom,
-  Microsoft Teams and BigBlueButton.
+  Microsoft Teams, Webex, BigBlueButton and Jitsi Meet.
 - [Mailboxes and mail](mailboxes.md): Hearth Mail or any IMAP and JMAP
   server.
 - Browser notifications: the three `PUSH_WEB_VAPID_*` settings

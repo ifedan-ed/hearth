@@ -58,8 +58,8 @@ ORDER BY starts_at;
 
 -- name: ApptCreateBooking :one
 INSERT INTO appt_bookings (page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, token_hash, event_uid, calendar_id, event_uri, meeting, booked_location, booked_link, plugnmeet_connection_id,
-    conference_provider, conference_connection_id, bigbluebutton_connection_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING *;
+    conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING *;
 
 -- The PIM writer already owns the calendar change lock. Take a shared
 -- lock only on this reservation and verify the revision being written,

@@ -22,6 +22,16 @@ import (
 // ceremonyTTL is how long a passkey prompt may stay open.
 const ceremonyTTL = 5 * time.Minute
 
+// passkeyStartsPerNetwork and passkeyStartsOverall are how many passkey
+// sign-ins may begin in a minute (startGate). The sign-in page begins one by
+// itself each time it opens, for the browser's suggestions, so a network's
+// share is high; past it the page offers none by itself and a pressed button
+// says to wait. A prompt is under half a kilobyte: 25 MB at the most.
+const (
+	passkeyStartsPerNetwork = 300
+	passkeyStartsOverall    = 10000
+)
+
 var errPasskey = fault.New(401, "passkey_failed", "The passkey was not accepted")
 
 // Passkey is one registered passkey as listed.
@@ -217,7 +227,11 @@ func (s *Service) notePasskeyUse(ctx context.Context, q *store.Queries, keys []s
 // the browser offers the passkeys it has for Hearth. The passkey must
 // verify the person (PIN, fingerprint, face), so it stands for both
 // factors. The returned id ties the answer to this prompt.
-func (s *Service) BeginPasskeySignin(ctx context.Context) (string, *protocol.CredentialAssertion, error) {
+func (s *Service) BeginPasskeySignin(ctx context.Context, c Client) (string, *protocol.CredentialAssertion, error) {
+	// Anyone may ask, and each prompt is kept for ceremonyTTL.
+	if err := s.passkeyStarts.begin(ctx, c); err != nil {
+		return "", nil, err
+	}
 	opts, data, err := s.webauthn.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
 	if err != nil {
 		return "", nil, err

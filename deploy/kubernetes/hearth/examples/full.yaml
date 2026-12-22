@@ -72,6 +72,11 @@ config:
   CONFERENCE_GOOGLE_CLIENT_ID: example-google-client
   CONFERENCE_ZOOM_CLIENT_ID: example-zoom-client
   CONFERENCE_MICROSOFT_CLIENT_ID: 11111111-1111-1111-1111-111111111111
+  CONFERENCE_WEBEX_CLIENT_ID: example-webex-client
+  # Jitsi Meet on its own host; the app id and secret only for a server
+  # with token authentication.
+  JITSI_URL: https://jitsi.example.org
+  JITSI_APP_ID: hearth
   # BigBlueButton has its own server, independent of plugNmeet and LiveKit.
   BIGBLUEBUTTON_URL: https://class.example.org
   # Spelling and grammar in Office, and the reader's Look up.
@@ -132,6 +137,8 @@ secrets:
     CONFERENCE_GOOGLE_CLIENT_SECRET_FILE: {secret: hearth-meetings, key: conference-google-client-secret}
     CONFERENCE_ZOOM_CLIENT_SECRET_FILE: {secret: hearth-meetings, key: conference-zoom-client-secret}
     CONFERENCE_MICROSOFT_CLIENT_SECRET_FILE: {secret: hearth-meetings, key: conference-microsoft-client-secret}
+    CONFERENCE_WEBEX_CLIENT_SECRET_FILE: {secret: hearth-meetings, key: conference-webex-client-secret}
+    JITSI_APP_SECRET_FILE: {secret: hearth-meetings, key: jitsi-app-secret}
     BIGBLUEBUTTON_SECRET_FILE: {secret: hearth-bigbluebutton, key: bigbluebutton-secret}
     # Omit this CA file for a publicly trusted certificate.
     BIGBLUEBUTTON_CA_FILE: {secret: hearth-bigbluebutton, key: bigbluebutton-ca.pem}

@@ -29,7 +29,7 @@ controls on the main Ingress and silence only the callback locations.
 The host's existing Ingress owns TLS and any certificate request. */}}
 {{- if eq .Values.ingress.className "nginx" }}
 {{- $callbacks := list }}
-{{- range $provider, $id := dict "google_meet" .Values.config.CONFERENCE_GOOGLE_CLIENT_ID "zoom" .Values.config.CONFERENCE_ZOOM_CLIENT_ID "teams" .Values.config.CONFERENCE_MICROSOFT_CLIENT_ID }}
+{{- range $provider, $id := dict "google_meet" .Values.config.CONFERENCE_GOOGLE_CLIENT_ID "zoom" .Values.config.CONFERENCE_ZOOM_CLIENT_ID "teams" .Values.config.CONFERENCE_MICROSOFT_CLIENT_ID "webex" .Values.config.CONFERENCE_WEBEX_CLIENT_ID }}
 {{- if $id }}{{ $callbacks = append $callbacks $provider }}{{ end }}
 {{- end }}
 {{- if $callbacks }}

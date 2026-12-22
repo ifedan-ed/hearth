@@ -289,3 +289,23 @@ func (c *Client) End(ctx context.Context, room string) error {
 	}
 	return errClosing
 }
+
+// probeRoom is a meeting id Hearth never creates (its own rooms are 32
+// hexadecimal digits). Asking whether it runs is a signed, read-only call.
+const probeRoom = "hearth-connection-test"
+
+// Ping makes one signed, read-only call (isMeetingRunning on a meeting
+// that never exists): it fails when the server cannot be reached or
+// refuses the checksum. Administration, Meetings' connection test.
+func (c *Client) Ping(ctx context.Context) error {
+	_, err := c.Active(ctx, probeRoom)
+	return err
+}
+
+// Origin is the server's HTTPS origin: no credential is part of it.
+func (c *Client) Origin() string { return c.origin }
+
+// Unavailable says whether err is the server not answering (no
+// connection, or a 5xx), as opposed to a refusal or a reply Hearth
+// does not accept.
+func Unavailable(err error) bool { return errors.Is(err, errUnavailable) }

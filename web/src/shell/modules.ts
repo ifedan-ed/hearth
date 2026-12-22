@@ -379,8 +379,10 @@ export class Registry {
     const has = new Set(apps)
     return byOrder(this.modules.flatMap((m) => (m.kind === 'app' && !has.has(m.id) ? [] : m.settings ?? []))).filter((s) => !s.visible || s.visible(u))
   }
-  admin(u: User): Section[] {
-    return byOrder(this.modules.flatMap((m) => m.admin ?? [])).filter((s) => (u.isAdmin || s.groupAdmins) && (!s.visible || s.visible(u)))
+  // own: Administration's own sections (screens/admin/sections.ts), which
+  // its lazy screen passes in so they stay off the first page.
+  admin(u: User, own: Section[] = []): Section[] {
+    return byOrder([...own, ...this.modules.flatMap((m) => m.admin ?? [])]).filter((s) => (u.isAdmin || s.groupAdmins) && (!s.visible || s.visible(u)))
   }
 
   // contributing are the modules that add to Home for this person: the

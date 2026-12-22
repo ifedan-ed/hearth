@@ -39,7 +39,7 @@ func TestMailInvitationsEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go e.app.Mail.Run(ctx)
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	e.runJobs()
 	run := fmt.Sprintf("i%d", time.Now().UnixNano()%1e9)
 
 	ada, bob := e.user("ada", false, "user"), e.user("bob", false, "user")

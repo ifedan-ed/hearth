@@ -70,9 +70,7 @@ func slideCount(t *testing.T, data []byte) (int, string) {
 
 func TestCopilotPresentations(t *testing.T) {
 	e := newCopilotEnv(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	e.runJobs()
 	al, alID := e.person("alice")
 	bo, _ := e.person("bob")
 	must(t, al.do("POST", "/api/v1/files/folder", map[string]string{"path": "/Notes"}), 201)
@@ -231,9 +229,7 @@ func TestCopilotPresentationCarriesOn(t *testing.T) {
 func TestCopilotPresentationPictures(t *testing.T) {
 	needEngine(t)
 	e := newCopilotEnv(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	e.runJobs()
 	e.user("root", true, "user")
 	ad := e.client()
 	must(t, ad.signin("root", pw), 200)
@@ -355,9 +351,7 @@ func pptxSlides(t *testing.T, data []byte) map[int]string {
 func TestCopilotPresentationChanges(t *testing.T) {
 	needEngine(t)
 	e := newCopilotEnv(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	e.runJobs()
 	e.user("root", true, "user")
 	ad := e.client()
 	must(t, ad.signin("root", pw), 200)

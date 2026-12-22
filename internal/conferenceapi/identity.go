@@ -25,9 +25,16 @@ type Host struct {
 func (Host) String() string   { return "conference organiser" }
 func (Host) GoString() string { return "conference organiser" }
 
-var hostID = regexp.MustCompile(`^[a-zA-Z0-9_.~-]{1,255}$`)
+var (
+	hostID = regexp.MustCompile(`^[a-zA-Z0-9_.~-]{1,255}$`)
+	// Webex's people and organisation ids are base64 of a URI.
+	webexHostID = regexp.MustCompile(`^[a-zA-Z0-9+/=_-]{1,255}$`)
+)
 
 func (h Host) valid() bool {
+	if h.Provider == Webex {
+		return webexHostID.MatchString(h.UserID) && webexHostID.MatchString(h.OrganizationID)
+	}
 	if !hostID.MatchString(h.UserID) {
 		return false
 	}
@@ -60,6 +67,8 @@ func (c *Client) Identity(ctx context.Context, p Provider, token string) (Host, 
 		target = zoomAPI + "users/me"
 	case Teams:
 		target = graph + "me?$select=id,mail,userPrincipalName"
+	case Webex:
+		target = webexAPI + "people/me"
 	default:
 		return Host{}, ErrUnsupported
 	}
@@ -102,6 +111,12 @@ func (c *Client) Identity(ctx context.Context, p Provider, token string) (Host, 
 			return Host{}, ErrIdentity
 		}
 		h.OrganizationID = row.text("id")
+	case Webex:
+		h.OrganizationID, h.UserID = r.text("orgId"), r.text("id")
+		var emails []string
+		if json.Unmarshal(r["emails"], &emails) == nil && len(emails) > 0 {
+			h.Email = emails[0]
+		}
 	}
 	if !h.valid() || strings.Contains(h.UserID, token) || strings.Contains(h.OrganizationID, token) {
 		return Host{}, ErrIdentity

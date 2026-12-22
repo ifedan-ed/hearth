@@ -253,7 +253,8 @@ func (s *Service) ScheduleCalendarMeeting(ctx context.Context, owner int64, even
 			return err
 		}
 		if err == nil && b.OwnerID == owner && b.Meeting != nil && *b.Meeting == event.Token &&
-			(b.PlugnmeetConnectionID != nil || b.ConferenceProvider != nil || b.BigbluebuttonConnectionID != nil) {
+			(b.PlugnmeetConnectionID != nil || b.ConferenceProvider != nil || b.BigbluebuttonConnectionID != nil ||
+				b.JitsiConnectionID != nil) {
 			title = b.Title
 		}
 	}

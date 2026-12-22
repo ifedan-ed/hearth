@@ -2,7 +2,6 @@ package httpapi_test
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"image"
 	_ "image/jpeg"
@@ -29,9 +28,7 @@ func picturesEnv(t *testing.T) (*env, *client) {
 	e := newEnv(t, func(c *config.Config) {
 		c.Images = config.Images{Engine: engine, Limiter: jailtest.Program(t), Workers: 4, Threads: 2, Timeout: time.Minute, MemoryMB: 2048, MaxMegapixels: 100, MaxInputMB: 256}
 	})
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	e.runJobs()
 	e.user("ann", false, "")
 	c := e.client()
 	must(t, c.signin("ann", pw), 200)

@@ -55,3 +55,18 @@ func TestStaleVerificationRequiresOriginalHost(t *testing.T) {
 		t.Fatal("original host lost its pinned connection")
 	}
 }
+
+// TestWebexConnection connects a Webex account as Zoom's are (with a
+// PKCE verifier) and counts it for Administration, Meetings.
+func TestWebexConnection(t *testing.T) {
+	w := setup(t)
+	b := w.connect(t, api.Webex, "first")
+	rows, err := w.s.List(t.Context(), b.OwnerID)
+	if err != nil || len(rows) != 1 || rows[0].Provider != api.Webex || rows[0].Status != "ready" {
+		t.Fatalf("Webex connection not listed: %v", err)
+	}
+	counts, err := w.s.Connected(t.Context())
+	if err != nil || counts[api.Webex] != 1 || counts[api.Zoom] != 0 {
+		t.Fatalf("Webex connection not counted: %v %v", counts, err)
+	}
+}

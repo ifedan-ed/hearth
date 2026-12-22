@@ -39,9 +39,7 @@ func stickerEnv(t *testing.T, token string) (*env, *tgtest.Server) {
 		// Production uses the same hearth-jail for images and FFmpeg.
 		c.Media.Jail = c.Images.Limiter
 	})
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	e.runJobs()
 	return e, tg
 }
 

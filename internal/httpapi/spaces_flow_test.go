@@ -551,7 +551,7 @@ func TestSpaceWorkflowsAndAlerts(t *testing.T) {
 	b := w.base
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go func() { _ = w.e.app.Jobs.Run(ctx) }()
+	w.e.runJobs()
 	l := num(t, must(t, w.owner.do("POST", b+"/lists", map[string]any{"title": "Contracts"}), 201).body, "id")
 	lb := b + "/lists/" + itoa(l)
 	item := num(t, must(t, w.member.do("POST", lb+"/items", map[string]any{"data": map[string]any{"title": "Lease"}}), 201).body, "id")

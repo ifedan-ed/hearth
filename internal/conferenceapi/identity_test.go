@@ -11,6 +11,7 @@ const (
 	zoomInfo   = "api.zoom.us/v2/users/me"
 	graphInfo  = "graph.microsoft.com/v1.0/me?$select=id,mail,userPrincipalName"
 	graphOrg   = "graph.microsoft.com/v1.0/organization?$select=id"
+	webexInfo  = "webexapis.com/v1/people/me"
 )
 
 func TestIdentity(t *testing.T) {
@@ -35,6 +36,9 @@ func TestIdentity(t *testing.T) {
 		{"Teams", Host{Teams, "org-1", "user-2", email}, []step{
 			{"GET", graphInfo, "", 200, `{"id":"user-2","mail":"organiser@example.org","userPrincipalName":"guest@example.org"}`},
 			{"GET", graphOrg, "", 200, `{"value":[{"id":"org-1"}]}`},
+		}},
+		{"Webex", Host{Webex, "Y2lzY29zcGFyazovL3VzL09SR0FOSVpBVElPTi8x", "Y2lzY29zcGFyazovL3VzL1BFT1BMRS8y", email}, []step{
+			{"GET", webexInfo, "", 200, `{"id":"Y2lzY29zcGFyazovL3VzL1BFT1BMRS8y","orgId":"Y2lzY29zcGFyazovL3VzL09SR0FOSVpBVElPTi8x","emails":["organiser@example.org","other@example.org"],"displayName":"Organiser"}`},
 		}},
 		{"Teams no mailbox", Host{Teams, "org-1", "user-2", email}, []step{
 			{"GET", graphInfo, "", 200, `{"id":"user-2","mail":null,"userPrincipalName":"organiser@example.org"}`},
@@ -63,7 +67,7 @@ func TestIdentity(t *testing.T) {
 		})
 	}
 	for _, h := range []Host{{}, {Zoom, "", "user", email}, {Teams, "org", "", email}, {GoogleMeet, "org", "user", email},
-		{Zoom, "org", "invalid value", email}, {"other", "org", "user", email}} {
+		{Zoom, "org", "invalid value", email}, {"other", "org", "user", email}, {Webex, "", "user", email}, {Webex, "org", "", email}} {
 		if h.SameAccount(h) {
 			t.Error("matched incomplete account")
 		}

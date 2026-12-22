@@ -1,8 +1,8 @@
 # Setting up meeting accounts
 
-Members can connect their own Google Meet, Zoom or Microsoft Teams
-account in [Settings > Meetings](../user/settings.md#meetings). You
-choose which services to offer. All three are off by default.
+Members can connect their own Google Meet, Zoom, Microsoft Teams or
+Webex account in [Settings > Meetings](../user/settings.md#meetings).
+You choose which services to offer. All four are off by default.
 Check that your installed release includes the service you want.
 
 For scheduling, [turn on Talk](calls.md) for the invitation page and
@@ -47,6 +47,7 @@ connection. Cancel the appointment and book again to use it.
 | Google Meet | `https://hearth.example.org/api/v1/meeting-connections/google_meet/callback` |
 | Zoom | `https://hearth.example.org/api/v1/meeting-connections/zoom/callback` |
 | Microsoft Teams | `https://hearth.example.org/api/v1/meeting-connections/teams/callback` |
+| Webex | `https://hearth.example.org/api/v1/meeting-connections/webex/callback` |
 
 Use the addresses as written, without a trailing slash, query string
 or fragment. Each person grants access in their own browser. The
@@ -95,6 +96,62 @@ Hearth also requests [`offline_access`](https://learn.microsoft.com/en-us/entra/
 Leave out application permissions. Check consent policy with each
 organisation before inviting its members.
 
+### Webex
+
+Create an [integration](https://developer.webex.com/docs/integrations)
+at developer.webex.com and add the callback as its redirect URI. Use its
+client ID and secret. Choose the scopes `meeting:schedules_write`,
+`meeting:schedules_read` and `spark:people_read`: they permit
+scheduling, changing and cancelling the signed-in member's meetings and
+reading who they are. Webex issues a refresh token to every integration.
+A Webex site's administrator may need to allow integrations for its
+members.
+
+Hearth schedules one Webex meeting per occurrence, never a recurring
+series, with joining before the host and automatic recording off. Webex
+needs a future start and at most 24 hours, as Zoom does. Guests join
+through the meeting's page on the host's Webex site, whose lobby the
+host controls.
+
+## Administration, Meetings
+
+Administration > Meetings lists every meeting service: Hearth Talk's
+calls, plugNmeet, BigBlueButton, Jitsi Meet, Zoom, Google Meet,
+Microsoft Teams and Webex. Each card says On or Not set up, and where
+its settings come from: Server settings (the environment and secret files below) or
+Administration.
+
+- For a server Hearth calls itself (Talk's LiveKit, plugNmeet,
+  BigBlueButton, Jitsi Meet), the card shows the server's address and
+  a Test connection button. The test makes one signed, read-only
+  request (for Jitsi Meet, which has no API to sign for, it loads the
+  server's front page) and reports OK with the time it took, or what went wrong: no
+  answer in time, could not connect, certificate not trusted, or
+  refused (a wrong key or secret, or an answer that is not the
+  service's). One service can be tested every few seconds.
+- For Zoom, Google Meet, Teams and Webex, the card shows how many members
+  have connected an account through the current app registration, and
+  the callback address to register with the provider, with Copy.
+- For a service not set up, the card names the server settings that
+  turn it on.
+
+### Setting up a service on this page
+
+You can enter a service's settings with Set up instead of in the
+server settings. The fields are the same settings, checked by the same
+rules. Secrets (API secrets, shared secrets, client secrets) are stored
+encrypted with the master key and never shown again: the field shows
+Saved, typing a new value replaces it, an empty field keeps it, and
+the bin button removes it. Remove forgets the service's saved
+settings. Each change is in the [audit log](audit.md) by setting name,
+never by value.
+
+Saved settings apply when Hearth next starts: the card says Applies
+after restart until then. Restart every Hearth process (web and jobs
+when they run apart). Settings in the server settings always win: a
+service set there shows them read-only and cannot be changed here. Talk's
+LiveKit is set in the server settings only.
+
 ## Supplying the settings
 
 Use the [meeting account settings](configuration.md#meeting-accounts)
@@ -135,7 +192,8 @@ Append this entry to `services.hearth.volumes`.
     create_host_path: false
 ```
 
-For Google Meet and Teams use their own settings and distinct files.
+For Google Meet, Teams and Webex use their own settings and distinct
+files.
 If you [run web and jobs separately](install.md#running-background-work-apart),
 give both roles and any rollout bridge the same settings and mounts.
 Keep jobs running to create and update meetings after each save.
@@ -190,7 +248,7 @@ and the organiser gets a notification that opens Meeting accounts.
 Retries still due are not reported.
 
 Hearth uses a Google Meet space for the meeting. Calendar keeps the
-title and schedule. Zoom and Microsoft Teams receive the title and
+title and schedule. Zoom, Microsoft Teams and Webex receive the title and
 times. Closing the Hearth invitation restricts access through Hearth.
 Google can end the active conference while leaving the Meet space and
 its address valid.
@@ -233,3 +291,38 @@ or a booking page. The meeting opens through the Hearth lobby.
 Rotating the secret on the same origin keeps its identity. After a
 change of origin, ask owners to review their events and explicitly
 select the replacement server for future bookings.
+
+## Configuring Jitsi Meet
+
+Jitsi Meet uses one server the installation chooses. Like
+BigBlueButton it has no per-person account or callback. Set the
+[Jitsi connection](configuration.md#optional-jitsi-meet-connection)
+on every role. Each Hearth meeting gets its own unguessable room
+name, and the name changes whenever the meeting moves or ends.
+
+Use your own server with
+[token authentication](https://jitsi.github.io/handbook/docs/devops-guide/devops-guide-docker/#authentication)
+(`ENABLE_AUTH=1`, `AUTH_TYPE=jwt`, `JWT_APP_ID` and `JWT_APP_SECRET`
+in docker-jitsi-meet). Give Hearth the same app ID and secret. After
+admission in the Hearth lobby, each person receives a link with their
+own signed token, valid for five minutes, for that one room. Only the
+organiser joins as moderator. Without a token, nobody can open a room
+on the server.
+
+Without the app ID and secret, Hearth sends people to the room by name
+alone. Anyone who learns the name can join while the meeting runs, and
+Hearth cannot close a room. Jitsi's own `https://meet.jit.si` is such
+a public server: Administration > Meetings marks it Public server.
+Use it only to try the feature.
+
+For [Compose](#connecting-with-docker-compose), follow the same steps
+as for Zoom with `JITSI_URL`, `JITSI_APP_ID` and
+`JITSI_APP_SECRET_FILE`. On [Kubernetes](#connecting-on-kubernetes),
+put `JITSI_URL` and `JITSI_APP_ID` in `config` and
+`JITSI_APP_SECRET_FILE` in `secrets.files`.
+
+Administration > Meetings shows the server's address. Test connection
+loads its front page once and reports only whether it answered.
+Changing `JITSI_URL` or `JITSI_APP_ID` makes earlier meetings and
+booking pages unavailable, as with a BigBlueButton origin change.
+Rotating only the secret keeps them.

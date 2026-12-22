@@ -5,7 +5,6 @@
 import { Icon, type IconName } from '../../ui/icons'
 import { Button, Field, IconButton, Switch } from '../../ui/ui'
 import { ConferenceStatus, type useConferences } from '../shared/ConferenceChoices'
-import { providerName } from '../shared/providers'
 import { move, rowKey, wayName, type Row, type Way } from './ways'
 
 const icons: Record<Way['kind'], IconName> = {
@@ -71,7 +70,7 @@ export function Ways({ rows, onChange, services, problem, offered, recorder, had
               {r.on && !wrong && account?.email && <span className="field-value"><bdi>{account.email}</bdi></span>}
               {r.on && wrong && <p className="appt-way-wrong" role="status">{wrong}</p>}
               {r.on && wrong && account && !account.disabled && (
-                <div className="actions"><Button type="button" onClick={() => set({ connectionId: account.value.split(':')[2] })}>Use the new {providerName(account.provider) === 'BigBlueButton' ? 'server' : 'account'}</Button></div>
+                <div className="actions"><Button type="button" onClick={() => set({ connectionId: account.value.split(':')[2] })}>Use the new {account.provider === 'bigbluebutton' || account.provider === 'jitsi' ? 'server' : 'account'}</Button></div>
               )}
             </li>
           )

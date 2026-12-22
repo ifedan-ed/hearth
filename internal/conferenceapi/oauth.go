@@ -23,6 +23,13 @@ type OAuthConfig struct {
 	RedirectURL  string
 }
 
+// CallbackURL is a provider's fixed sign-in callback on Hearth's public
+// origin: what the installation registers at the provider, and what the
+// settings (internal/config) and Administration, Meetings both show.
+func CallbackURL(public *url.URL, p Provider) string {
+	return public.String() + "/api/v1/meeting-connections/" + string(p) + "/callback"
+}
+
 // Authorization carries the browser redirect and the server-only verifier.
 // The verifier belongs with the pending state and never goes to the browser.
 type Authorization struct {
@@ -55,6 +62,9 @@ func OAuthScopes(p Provider) []string {
 		return append(Scopes(p), "user:read:user")
 	case Teams:
 		return append(Scopes(p), "User.Read", "offline_access")
+	case Webex:
+		// Webex issues refresh tokens to every integration.
+		return append(Scopes(p), "spark:people_read")
 	}
 	return nil
 }
@@ -87,6 +97,12 @@ func (cfg OAuthConfig) config() (*oauth2.Config, error) {
 		endpoint = oauth2.Endpoint{
 			AuthURL:   base + "authorize",
 			TokenURL:  base + "token",
+			AuthStyle: oauth2.AuthStyleInParams,
+		}
+	case Webex:
+		endpoint = oauth2.Endpoint{
+			AuthURL:   webexAPI + "authorize",
+			TokenURL:  webexAPI + "access_token",
 			AuthStyle: oauth2.AuthStyleInParams,
 		}
 	default:
@@ -203,7 +219,15 @@ func checkedTokens(ctx context.Context, p Provider, t *oauth2.Token, err error) 
 	if err != nil {
 		return Tokens{}, tokenError(ctx, err)
 	}
-	if t == nil || !strings.EqualFold(t.TokenType, "Bearer") || t.Expiry.IsZero() || !t.Valid() ||
+	if t == nil {
+		return Tokens{}, ErrAmbiguous
+	}
+	kind := t.TokenType
+	if kind == "" && p == Webex {
+		// Webex's token reply names no type; its tokens are bearer tokens.
+		kind = "Bearer"
+	}
+	if !strings.EqualFold(kind, "Bearer") || t.Expiry.IsZero() || !t.Valid() ||
 		len(t.AccessToken) > 16<<10 || !bearer.MatchString(t.AccessToken) {
 		return Tokens{}, ErrAmbiguous
 	}

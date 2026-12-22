@@ -239,6 +239,8 @@ All outside the chart, referenced by address. The default egress ports
 | Google Meet | `CONFERENCE_GOOGLE_CLIENT_ID` | `CONFERENCE_GOOGLE_CLIENT_SECRET_FILE` | 443 | Separate web client for meetings |
 | Zoom | `CONFERENCE_ZOOM_CLIENT_ID` | `CONFERENCE_ZOOM_CLIENT_SECRET_FILE` | 443 | User-managed OAuth app |
 | Microsoft Teams | `CONFERENCE_MICROSOFT_CLIENT_ID` | `CONFERENCE_MICROSOFT_CLIENT_SECRET_FILE` | 443 | Work or school accounts with delegated Graph permissions |
+| Webex | `CONFERENCE_WEBEX_CLIENT_ID` | `CONFERENCE_WEBEX_CLIENT_SECRET_FILE` | 443 | A Webex integration (developer.webex.com) |
+| Jitsi Meet | `JITSI_URL`, optional `JITSI_APP_ID` | optional `JITSI_APP_SECRET_FILE` | 443 | HTTPS origin with its own host; the app id and secret for token authentication |
 | BigBlueButton | `BIGBLUEBUTTON_URL` | `BIGBLUEBUTTON_SECRET_FILE`, optional `BIGBLUEBUTTON_CA_FILE` | 443 | HTTPS origin with its own host. Omit the CA file for public trust |
 | SMTP (Hearth's own mail) | `MAIL_SMTP_HOST`, `MAIL_SMTP_PORT`, `MAIL_SMTP_TLS`, `MAIL_SMTP_USERNAME`, `MAIL_FROM`, `MAIL_FROM_NAME` | `MAIL_SMTP_PASSWORD_FILE` | 465, 587 | Invitations, shares, reminders |
 | Office engine | the engine's addresses are admin settings (`hearth office set`) | `OFFICE_ENGINE_KEY`, `OFFICE_JWT_SECRET` (env) | 80 or 443 | One replica, sticky (editing sessions in memory, its own database inside). It fetches documents from web over WOPI: allow it in `networkPolicy.extraIngressFrom`. See Known limitations |

@@ -68,12 +68,20 @@ func SigninReturn(client, platform string) (back func(url.Values) string, ok boo
 //
 // userAgent is the browser's; an iPad calls itself Macintosh, and Chrome and
 // Firefox on an iPhone say iPhone as Safari does. A browser on Android asked
-// for desktop pages says neither Android nor Apple and is Android's here.
-// uaPlatform is Chromium's Sec-CH-UA-Platform ("" from others), which keeps
-// saying "Android" whatever the first is set to.
+// for desktop pages says neither Android nor Apple, and is Android's here.
+// uaPlatform is Chromium's Sec-CH-UA-Platform. Safari, Firefox and every
+// browser on an iPhone send none; Chromium on a Mac says "macOS"; one on
+// Android says "Android", or "Linux" when asked for desktop pages. So
+// anything but none and Apple's own names speaks against an Apple system,
+// whatever userAgent claims.
 func ReturnFits(platform, userAgent, uaPlatform string) bool {
-	apple := !strings.Contains(userAgent, "Android") && !strings.Contains(uaPlatform, "Android") &&
+	apple := !strings.Contains(userAgent, "Android") &&
 		(strings.Contains(userAgent, "iPhone") || strings.Contains(userAgent, "iPad") ||
 			strings.Contains(userAgent, "iPod") || strings.Contains(userAgent, "Macintosh"))
+	switch strings.Trim(uaPlatform, `"`) {
+	case "", "macOS", "iOS":
+	default:
+		apple = false
+	}
 	return apple == (platform != Android)
 }

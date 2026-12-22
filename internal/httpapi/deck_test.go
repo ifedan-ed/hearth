@@ -339,9 +339,7 @@ func TestDeckLiveEvents(t *testing.T) {
 // not reminded at the old time; done cards are not reminded.
 func TestDeckDueReminders(t *testing.T) {
 	w := newDeckWorld(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = w.e.app.Jobs.Run(ctx) }()
+	w.e.runJobs()
 	due := time.Now().Add(1500 * time.Millisecond).UTC()
 	must(t, w.dan.do("PUT", fmt.Sprintf("/api/v1/deck/cards/%d/assignees", w.card), map[string]any{"assignees": []any{map[string]any{"kind": "user", "id": w.ids["ann"]}}}), 200)
 	must(t, w.dan.do("PATCH", fmt.Sprintf("/api/v1/deck/cards/%d", w.card), map[string]any{"dueAt": due}), 200)

@@ -92,7 +92,7 @@ function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn, reco
   const problem = (r: Row) => {
     const name = wayName(r.way)
     if (usable(r) || (r.way.kind === 'conference' && services.loading)) return ''
-    if (optionOf(r) && !optionOf(r)!.disabled) return `The ${name} ${r.way.provider === 'bigbluebutton' ? 'server' : 'account'} has changed.`
+    if (optionOf(r) && !optionOf(r)!.disabled) return `The ${name} ${r.way.provider === 'bigbluebutton' || r.way.provider === 'jitsi' ? 'server' : 'account'} has changed.`
     return `${name} is unavailable.`
   }
   const saved = writeWays(rules, rows)

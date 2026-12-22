@@ -56,7 +56,7 @@ LEFT JOIN talk_meeting_events b ON b.meeting_id = m.id
 WHERE m.token = $1 AND m.ended_at IS NULL AND
     (b.object_id = $2::bigint OR
       (b.meeting_id IS NULL AND m.plugnmeet_connection_id IS NULL
-       AND m.conference_provider IS NULL AND m.bigbluebutton_connection_id IS NULL
+       AND m.conference_provider IS NULL AND m.bigbluebutton_connection_id IS NULL AND m.jitsi_connection_id IS NULL
        AND m.owner_id IN ($3::bigint, $4::bigint)))
 `
 
@@ -83,11 +83,12 @@ func (q *Queries) TalkCalendarOwner(ctx context.Context, arg TalkCalendarOwnerPa
 
 const talkCreateMeeting = `-- name: TalkCreateMeeting :one
 INSERT INTO talk_meetings (token, room_id, owner_id, title, starts_at, ends_at, expires_at, plugnmeet_connection_id, plugnmeet_room_id,
-    conference_provider, conference_connection_id, bigbluebutton_connection_id, bigbluebutton_room_id, plugnmeet_recording)
+    conference_provider, conference_connection_id, bigbluebutton_connection_id, bigbluebutton_room_id, jitsi_connection_id, jitsi_room_id,
+    plugnmeet_recording)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
     $10, $11, $12, $13,
-    $14)
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id, plugnmeet_recording
+    $14, $15, $16)
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id, plugnmeet_recording, jitsi_connection_id, jitsi_room_id
 `
 
 type TalkCreateMeetingParams struct {
@@ -104,6 +105,8 @@ type TalkCreateMeetingParams struct {
 	ConferenceConnectionID    *string
 	BigbluebuttonConnectionID *string
 	BigbluebuttonRoomID       *string
+	JitsiConnectionID         *string
+	JitsiRoomID               *string
 	PlugnmeetRecording        bool
 }
 
@@ -122,6 +125,8 @@ func (q *Queries) TalkCreateMeeting(ctx context.Context, arg TalkCreateMeetingPa
 		arg.ConferenceConnectionID,
 		arg.BigbluebuttonConnectionID,
 		arg.BigbluebuttonRoomID,
+		arg.JitsiConnectionID,
+		arg.JitsiRoomID,
 		arg.PlugnmeetRecording,
 	)
 	var i TalkMeeting
@@ -147,6 +152,8 @@ func (q *Queries) TalkCreateMeeting(ctx context.Context, arg TalkCreateMeetingPa
 		&i.BigbluebuttonConnectionID,
 		&i.BigbluebuttonRoomID,
 		&i.PlugnmeetRecording,
+		&i.JitsiConnectionID,
+		&i.JitsiRoomID,
 	)
 	return i, err
 }
@@ -227,7 +234,7 @@ func (q *Queries) TalkForgetMeetings(ctx context.Context, days int32) (int64, er
 }
 
 const talkMeetingByToken = `-- name: TalkMeetingByToken :one
-SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, m.conference_provider, m.conference_connection_id, m.conference_revision, m.bigbluebutton_connection_id, m.bigbluebutton_room_id, m.plugnmeet_recording, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
+SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, m.conference_provider, m.conference_connection_id, m.conference_revision, m.bigbluebutton_connection_id, m.bigbluebutton_room_id, m.plugnmeet_recording, m.jitsi_connection_id, m.jitsi_room_id, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
 FROM talk_meetings m LEFT JOIN users u ON u.id = m.owner_id
 WHERE m.token = $1
 `
@@ -254,6 +261,8 @@ type TalkMeetingByTokenRow struct {
 	BigbluebuttonConnectionID *string
 	BigbluebuttonRoomID       *string
 	PlugnmeetRecording        bool
+	JitsiConnectionID         *string
+	JitsiRoomID               *string
 	OwnerDisplay              string
 	OwnerUsername             string
 }
@@ -283,6 +292,8 @@ func (q *Queries) TalkMeetingByToken(ctx context.Context, token string) (TalkMee
 		&i.BigbluebuttonConnectionID,
 		&i.BigbluebuttonRoomID,
 		&i.PlugnmeetRecording,
+		&i.JitsiConnectionID,
+		&i.JitsiRoomID,
 		&i.OwnerDisplay,
 		&i.OwnerUsername,
 	)
@@ -314,7 +325,7 @@ const talkMeetingDoor = `-- name: TalkMeetingDoor :one
 
 UPDATE talk_meetings SET open_door = $1
 WHERE token = $2 AND owner_id = $3 AND ended_at IS NULL
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id, plugnmeet_recording
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id, plugnmeet_recording, jitsi_connection_id, jitsi_room_id
 `
 
 type TalkMeetingDoorParams struct {
@@ -350,6 +361,8 @@ func (q *Queries) TalkMeetingDoor(ctx context.Context, arg TalkMeetingDoorParams
 		&i.BigbluebuttonConnectionID,
 		&i.BigbluebuttonRoomID,
 		&i.PlugnmeetRecording,
+		&i.JitsiConnectionID,
+		&i.JitsiRoomID,
 	)
 	return i, err
 }
@@ -490,9 +503,11 @@ UPDATE talk_meetings SET until_at = $1,
         THEN $2::text ELSE plugnmeet_room_id END,
     bigbluebutton_room_id = CASE WHEN bigbluebutton_connection_id IS NOT NULL AND until_at IS DISTINCT FROM $1
         THEN $2::text ELSE bigbluebutton_room_id END,
+    jitsi_room_id = CASE WHEN jitsi_connection_id IS NOT NULL AND until_at IS DISTINCT FROM $1
+        THEN $2::text ELSE jitsi_room_id END,
     expires_at = coalesce($1::timestamptz, ends_at + make_interval(secs => $3::float8))
 WHERE token = $4 AND owner_id = $5 AND ended_at IS NULL
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id, plugnmeet_recording
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id, plugnmeet_recording, jitsi_connection_id, jitsi_room_id
 `
 
 type TalkMeetingUntilParams struct {
@@ -536,6 +551,8 @@ func (q *Queries) TalkMeetingUntil(ctx context.Context, arg TalkMeetingUntilPara
 		&i.BigbluebuttonConnectionID,
 		&i.BigbluebuttonRoomID,
 		&i.PlugnmeetRecording,
+		&i.JitsiConnectionID,
+		&i.JitsiRoomID,
 	)
 	return i, err
 }
@@ -553,7 +570,7 @@ func (q *Queries) TalkMeetingUsesPlugNmeet(ctx context.Context, token string) (b
 
 const talkMeetingUsesProvider = `-- name: TalkMeetingUsesProvider :one
 SELECT EXISTS(SELECT 1 FROM talk_meetings WHERE token = $1 AND (plugnmeet_connection_id IS NOT NULL
-    OR conference_provider IS NOT NULL OR bigbluebutton_connection_id IS NOT NULL))::boolean
+    OR conference_provider IS NOT NULL OR bigbluebutton_connection_id IS NOT NULL OR jitsi_connection_id IS NOT NULL))::boolean
 `
 
 func (q *Queries) TalkMeetingUsesProvider(ctx context.Context, token string) (bool, error) {
@@ -659,7 +676,7 @@ func (q *Queries) TalkMoveEventBinding(ctx context.Context, arg TalkMoveEventBin
 }
 
 const talkOwnMeetings = `-- name: TalkOwnMeetings :many
-SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, m.conference_provider, m.conference_connection_id, m.conference_revision, m.bigbluebutton_connection_id, m.bigbluebutton_room_id, m.plugnmeet_recording, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
+SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, m.conference_provider, m.conference_connection_id, m.conference_revision, m.bigbluebutton_connection_id, m.bigbluebutton_room_id, m.plugnmeet_recording, m.jitsi_connection_id, m.jitsi_room_id, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
 FROM talk_meetings m LEFT JOIN users u ON u.id = m.owner_id
 WHERE m.token = ANY($1::text[]) AND m.owner_id = $2
 `
@@ -691,6 +708,8 @@ type TalkOwnMeetingsRow struct {
 	BigbluebuttonConnectionID *string
 	BigbluebuttonRoomID       *string
 	PlugnmeetRecording        bool
+	JitsiConnectionID         *string
+	JitsiRoomID               *string
 	OwnerDisplay              string
 	OwnerUsername             string
 }
@@ -728,6 +747,8 @@ func (q *Queries) TalkOwnMeetings(ctx context.Context, arg TalkOwnMeetingsParams
 			&i.BigbluebuttonConnectionID,
 			&i.BigbluebuttonRoomID,
 			&i.PlugnmeetRecording,
+			&i.JitsiConnectionID,
+			&i.JitsiRoomID,
 			&i.OwnerDisplay,
 			&i.OwnerUsername,
 		); err != nil {
@@ -749,6 +770,9 @@ UPDATE talk_meetings SET starts_at = $1, ends_at = $2::timestamptz,
     bigbluebutton_room_id = CASE WHEN bigbluebutton_connection_id IS NOT NULL AND
         (starts_at IS DISTINCT FROM $1 OR ends_at IS DISTINCT FROM $2::timestamptz)
         THEN $3::text ELSE bigbluebutton_room_id END,
+    jitsi_room_id = CASE WHEN jitsi_connection_id IS NOT NULL AND
+        (starts_at IS DISTINCT FROM $1 OR ends_at IS DISTINCT FROM $2::timestamptz)
+        THEN $3::text ELSE jitsi_room_id END,
     until_at = CASE WHEN until_at IS NOT NULL AND until_at > $1 THEN until_at END,
     expires_at = CASE WHEN until_at IS NOT NULL AND until_at > $1 THEN until_at
         ELSE $2::timestamptz + make_interval(secs => $4::float8) END
@@ -756,8 +780,9 @@ WHERE token = $5 AND owner_id = $6 AND ended_at IS NULL AND room_id IS NOT NULL
     AND expires_at > clock_timestamp() AND starts_at = $7::timestamptz AND ends_at = $8::timestamptz
     AND plugnmeet_connection_id IS NOT DISTINCT FROM $9::text
     AND bigbluebutton_connection_id IS NOT DISTINCT FROM $10::text
-    AND conference_provider IS NOT DISTINCT FROM $11::text
-    AND conference_connection_id IS NOT DISTINCT FROM $12::text
+    AND jitsi_connection_id IS NOT DISTINCT FROM $11::text
+    AND conference_provider IS NOT DISTINCT FROM $12::text
+    AND conference_connection_id IS NOT DISTINCT FROM $13::text
 `
 
 type TalkRescheduleConferenceParams struct {
@@ -771,6 +796,7 @@ type TalkRescheduleConferenceParams struct {
 	PreviousEnd               time.Time
 	PlugnmeetConnectionID     *string
 	BigbluebuttonConnectionID *string
+	JitsiConnectionID         *string
 	ConferenceProvider        *string
 	ConferenceConnectionID    *string
 }
@@ -790,6 +816,7 @@ func (q *Queries) TalkRescheduleConference(ctx context.Context, arg TalkReschedu
 		arg.PreviousEnd,
 		arg.PlugnmeetConnectionID,
 		arg.BigbluebuttonConnectionID,
+		arg.JitsiConnectionID,
 		arg.ConferenceProvider,
 		arg.ConferenceConnectionID,
 	)
@@ -809,6 +836,10 @@ UPDATE talk_meetings SET title = $1, starts_at = $2, ends_at = $3, invitees = $4
         (starts_at IS DISTINCT FROM $2 OR ends_at IS DISTINCT FROM $3
          OR title IS DISTINCT FROM $1 OR invitees IS DISTINCT FROM $4::bigint[])
         THEN $5::text ELSE bigbluebutton_room_id END,
+    jitsi_room_id = CASE WHEN jitsi_connection_id IS NOT NULL AND
+        (starts_at IS DISTINCT FROM $2 OR ends_at IS DISTINCT FROM $3
+         OR title IS DISTINCT FROM $1 OR invitees IS DISTINCT FROM $4::bigint[])
+        THEN $5::text ELSE jitsi_room_id END,
     until_at = CASE WHEN until_at IS NOT NULL AND until_at > $2 THEN until_at END,
     expires_at = CASE WHEN until_at IS NOT NULL AND until_at > $2 THEN until_at
         ELSE $3::timestamptz + make_interval(secs => $6::float8) END
@@ -818,6 +849,7 @@ WHERE talk_meetings.token = $7 AND talk_meetings.owner_id = $8 AND talk_meetings
     WHEN starts_at = $2 AND ends_at IS NOT DISTINCT FROM $3::timestamptz
       THEN title IS DISTINCT FROM $1 OR invitees IS DISTINCT FROM $4::bigint[]
     ELSE plugnmeet_connection_id IS NULL AND conference_provider IS NULL AND bigbluebutton_connection_id IS NULL
+      AND jitsi_connection_id IS NULL
   END
   AND ($10::bigint IS NULL OR EXISTS (
     SELECT 1 FROM (
@@ -835,7 +867,7 @@ WHERE talk_meetings.token = $7 AND talk_meetings.owner_id = $8 AND talk_meetings
       FOR SHARE OF b
     ), true) ELSE true END
   ))
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id, plugnmeet_recording
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees, plugnmeet_connection_id, plugnmeet_room_id, conference_provider, conference_connection_id, conference_revision, bigbluebutton_connection_id, bigbluebutton_room_id, plugnmeet_recording, jitsi_connection_id, jitsi_room_id
 `
 
 type TalkScheduleMeetingParams struct {
@@ -913,6 +945,8 @@ func (q *Queries) TalkScheduleMeeting(ctx context.Context, arg TalkScheduleMeeti
 		&i.BigbluebuttonConnectionID,
 		&i.BigbluebuttonRoomID,
 		&i.PlugnmeetRecording,
+		&i.JitsiConnectionID,
+		&i.JitsiRoomID,
 	)
 	return i, err
 }

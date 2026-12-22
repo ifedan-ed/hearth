@@ -42,7 +42,7 @@ func TestMeetingConnectionsOff(t *testing.T) {
 
 func meetingRegistrations() []conferenceapi.OAuthConfig {
 	var out []conferenceapi.OAuthConfig
-	for _, p := range []conferenceapi.Provider{conferenceapi.GoogleMeet, conferenceapi.Zoom, conferenceapi.Teams} {
+	for _, p := range []conferenceapi.Provider{conferenceapi.GoogleMeet, conferenceapi.Zoom, conferenceapi.Teams, conferenceapi.Webex} {
 		out = append(out, conferenceapi.OAuthConfig{
 			Provider: p, ClientID: "sample-client", ClientSecret: "private-file-value",
 			RedirectURL: "https://hearth.example.org" + meetingRoot + "/" + string(p) + "/callback",
@@ -90,8 +90,8 @@ func TestMeetingConnectionsBrowser(t *testing.T) {
 	must(t, user.do("POST", start, nil), 403)
 	must(t, user.do("POST", meetingRoot+"/unknown/start", nil), 400)
 	list := must(t, user.do("GET", meetingRoot, nil), 200)
-	if len(list.body["available"].([]any)) != 3 || len(list.body["connections"].([]any)) != 0 {
-		t.Fatal("expected three available providers")
+	if len(list.body["available"].([]any)) != 4 || len(list.body["connections"].([]any)) != 0 {
+		t.Fatal("expected four available providers")
 	}
 	for _, reg := range e.cfg.Conferences {
 		r := must(t, user.do("POST", meetingRoot+"/"+string(reg.Provider)+"/start?next=https://other.example.org", nil), 200)

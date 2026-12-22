@@ -1,7 +1,6 @@
 package httpapi_test
 
 import (
-	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -18,9 +17,7 @@ func TestArchives(t *testing.T) {
 	ana, bo := e.client(), e.client()
 	must(t, ana.signin("ana", pw), 200)
 	must(t, bo.signin("bo", pw), 200)
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	e.runJobs()
 
 	must(t, ana.do("POST", "/api/v1/files/folder", map[string]any{"path": "/Docs"}), 201)
 	must(t, ana.do("PUT", "/api/v1/files/content?path=/Docs/a.txt", []byte("alpha")), 200)

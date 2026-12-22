@@ -87,8 +87,12 @@ func ConferenceLine(provider, link string) string {
 		return "Join via Zoom " + link
 	case "teams":
 		return "Join via Microsoft Teams " + link
+	case "webex":
+		return "Join via Webex " + link
 	case "bigbluebutton":
 		return "Join via BigBlueButton " + link
+	case "jitsi":
+		return "Join via Jitsi Meet " + link
 	}
 	return "Join the meeting " + link
 }
@@ -165,7 +169,8 @@ func WithoutMeetingLink(e Event, link, dial string) Event {
 	}
 	for _, line := range []string{MeetingLine(link), PlugNmeetLine(link), dial,
 		ConferenceLine("google_meet", link), ConferenceLine("zoom", link),
-		ConferenceLine("teams", link), ConferenceLine("bigbluebutton", link)} {
+		ConferenceLine("teams", link), ConferenceLine("webex", link), ConferenceLine("bigbluebutton", link),
+		ConferenceLine("jitsi", link)} {
 		if line != "" && strings.Contains(e.Description, line) {
 			d := strings.Replace(e.Description, line, "", 1)
 			e.Description = strings.TrimSpace(strings.ReplaceAll(d, "\n\n\n", "\n\n"))

@@ -65,6 +65,42 @@ func (q *Queries) ConferenceAttach(ctx context.Context, arg ConferenceAttachPara
 	return result.RowsAffected(), nil
 }
 
+const conferenceCounts = `-- name: ConferenceCounts :many
+SELECT c.provider, c.registration, count(*)::bigint AS people
+FROM conference_connections c JOIN users u ON u.id = c.user_id
+WHERE u.kind = 'user' AND u.disabled_at IS NULL
+GROUP BY c.provider, c.registration
+`
+
+type ConferenceCountsRow struct {
+	Provider     string
+	Registration string
+	People       int64
+}
+
+// Administration, Meetings: how many active members have a meeting
+// account connected, per provider and app registration. A count only:
+// no account, address or credential leaves the statement.
+func (q *Queries) ConferenceCounts(ctx context.Context) ([]ConferenceCountsRow, error) {
+	rows, err := q.db.Query(ctx, conferenceCounts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ConferenceCountsRow{}
+	for rows.Next() {
+		var i ConferenceCountsRow
+		if err := rows.Scan(&i.Provider, &i.Registration, &i.People); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const conferenceDisconnect = `-- name: ConferenceDisconnect :execrows
 DELETE FROM conference_connections
 WHERE id = $1 AND user_id = $2 AND provider = $3

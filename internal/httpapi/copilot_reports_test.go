@@ -3,7 +3,6 @@ package httpapi_test
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"strings"
@@ -50,9 +49,7 @@ func docxText(t *testing.T, data []byte) string {
 // before Save, and the presentations' routes do not answer for it.
 func TestCopilotReports(t *testing.T) {
 	e := newCopilotEnv(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go func() { _ = e.app.Jobs.Run(ctx) }()
+	e.runJobs()
 	al, alID := e.person("alice")
 	bo, _ := e.person("bob")
 	must(t, al.do("POST", "/api/v1/files/folder", map[string]string{"path": "/Notes"}), 201)

@@ -91,6 +91,8 @@ func meeting(p api.Provider) api.Meeting {
 		return api.Meeting{ID: "spaces/Qwerty123", JoinURL: "https://meet.google.com/abc-defg-hij"}
 	case api.Zoom:
 		return api.Meeting{ID: "98765432101", JoinURL: "https://us02web.zoom.us/j/98765432101?pwd=visitorPass"}
+	case api.Webex:
+		return api.Meeting{ID: "0123456789abcdef0123456789abcdef", JoinURL: "https://example.webex.com/example/j.php?MTID=m0123456789abcdef0123456789abcdef"}
 	default:
 		return api.Meeting{ID: "Team_Meeting+1=", JoinURL: "https://teams.microsoft.com/meet/1234567890?p=visitorPass"}
 	}
@@ -116,7 +118,7 @@ func setup(t *testing.T) *world {
 	w := &world{p: &provider{}}
 	w.deps = conferenceauth.Deps{Pool: testenv.Postgres(t), KV: testenv.Valkey(t), Client: w.p, MasterKey: bytes.Repeat([]byte{7}, 32)}
 	w.deps.Sessions = session.NewStore(w.deps.KV, time.Hour, 24*time.Hour, time.Hour)
-	for _, p := range []api.Provider{api.GoogleMeet, api.Zoom, api.Teams} {
+	for _, p := range []api.Provider{api.GoogleMeet, api.Zoom, api.Teams, api.Webex} {
 		w.deps.Registrations = append(w.deps.Registrations, api.OAuthConfig{
 			Provider: p, ClientID: "test-client", ClientSecret: "test-secret", RedirectURL: "https://hearth.example/provider/" + string(p),
 		})

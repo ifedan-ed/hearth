@@ -14,6 +14,7 @@ const services = [
   { id: 'google_meet', name: 'Google Meet', permission: 'Create Meet links and manage the meeting spaces created through Hearth.' },
   { id: 'zoom', name: 'Zoom', permission: 'Create, update and delete meetings on your behalf.' },
   { id: 'teams', name: 'Microsoft Teams', permission: 'Read and manage online meetings with your work or school account.' },
+  { id: 'webex', name: 'Webex', permission: 'Schedule, change and cancel Webex meetings on your behalf.' },
 ] as const
 type Service = typeof services[number]
 type Account = Schemas['MeetingConnection']
@@ -134,17 +135,18 @@ export default function Meetings({ boot }: ScreenProps) {
         <p>Connect one account per service. You’ll review access in this tab. Connecting lets Hearth verify your account and manage meetings while you’re away. Your organisation may require approval.</p>
       ) : (
         <div className="setting setting-block">
-          <strong>{data.bigbluebutton ? 'No personal meeting accounts are enabled.' : 'No external meeting services are enabled.'}</strong>
-          <p>Ask your administrator about enabling Google Meet, Zoom or Microsoft Teams.</p>
+          <strong>{data.bigbluebutton || data.jitsi ? 'No personal meeting accounts are enabled.' : 'No external meeting services are enabled.'}</strong>
+          <p>Ask your administrator about enabling Google Meet, Zoom, Microsoft Teams or Webex.</p>
           <div className="actions">
             {boot.apps.some((a) => a.id === 'calendar') && <Link className="btn" href="/calendar">Open Calendar</Link>}
             {boot.apps.some((a) => a.id === 'appointments') && <Link className="btn" href="/appointments">Open Appointments</Link>}
           </div>
         </div>
       )}
-      {data.scheduling === false && (data.available.length > 0 || data.bigbluebutton) &&
+      {data.scheduling === false && (data.available.length > 0 || data.bigbluebutton || data.jitsi) &&
         <p className="muted">Scheduling is off. Your administrator needs to enable the Talk lobby for meetings.</p>}
       {data.bigbluebutton && data.scheduling && <p>BigBlueButton uses your organisation’s server. No personal account is needed.</p>}
+      {data.jitsi && data.scheduling && <p>Jitsi Meet uses your organisation’s server. No personal account is needed.</p>}
       {services.map((service) => {
         const enabled = data.available.includes(service.id)
         const account = data.connections.find((c) => c.provider === service.id)

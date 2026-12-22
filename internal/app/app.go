@@ -66,6 +66,7 @@ import (
 	"hearth/internal/index/mailsrc"
 	"hearth/internal/index/pimsrc"
 	"hearth/internal/index/spacesrc"
+	"hearth/internal/jitsi"
 	"hearth/internal/jobs"
 	"hearth/internal/kerbsignin"
 	"hearth/internal/kube"
@@ -79,6 +80,7 @@ import (
 	"hearth/internal/mailchannel"
 	"hearth/internal/mailconsole"
 	"hearth/internal/mailprov"
+	"hearth/internal/meetingsettings"
 	"hearth/internal/mounts"
 	"hearth/internal/ncbi"
 	"hearth/internal/notes"
@@ -317,6 +319,10 @@ type App struct {
 	Conferences     *conferenceauth.Service
 	ConferenceRooms *conferences.Service
 	BigBlueButton   *bigbluebutton.Service
+	// Jitsi is the configured Jitsi Meet server (nil: none).
+	Jitsi *jitsi.Service
+	// MeetingSettings is what admins saved in Administration, Meetings.
+	MeetingSettings *meetingsettings.Service
 	// Photos is nil when PHOTOS=off.
 	Photos *photos.Service
 	// Immich is people's own Immich, connected in Settings
@@ -968,6 +974,16 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		}
 		return nil
 	})
+	// What admins saved in Administration, Meetings for the meeting
+	// services the deployment's settings leave off, read once at start as
+	// the environment is: a change applies at the next start. A service
+	// whose saved settings no longer pass the checks stays off.
+	a.MeetingSettings = meetingsettings.New(a.Pool, box)
+	if saved, err := a.MeetingSettings.Load(ctx); err != nil {
+		a.Log.Warn("meetings: saved settings not read", "err", err)
+	} else if err := cfg.ApplySavedMeetings(saved); err != nil {
+		a.Log.Warn("meetings: a saved meeting service stays off", "err", err)
+	}
 	if len(cfg.Conferences) != 0 {
 		a.Conferences, err = conferenceauth.New(conferenceauth.Deps{
 			Pool: a.Pool, KV: a.KV, Sessions: sessions, MasterKey: cfg.MasterKey,
@@ -999,6 +1015,13 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		a.Jobs.Register(jobs.Kind{Name: "bigbluebutton.cleanup", Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
 			return a.BigBlueButton.Cleanup(ctx)
 		}})
+	}
+	if j := cfg.Jitsi; j.URL != "" {
+		c, err := jitsi.New(j.URL, j.AppID, j.Secret)
+		if err != nil {
+			return a, err
+		}
+		a.Jitsi = jitsi.Connect(c, a.Pool)
 	}
 	if p := cfg.PlugNmeet; p.URL != "" {
 		c, err := plugnmeet.NewWithRoots(p.URL, p.Key, p.Secret, p.RootCAs)
@@ -1035,7 +1058,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		a.Talk = talk.New(talk.Deps{Pool: a.Pool, KV: a.KV, Box: box, Hub: a.Hub, SealedCopyDefault: cfg.Talk.SealedCopyDefault,
 			Telegram: telegram.New(cfg.Talk.TelegramAPI, cfg.Talk.TelegramToken), Stickers: conv,
 			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), PlugNmeet: a.PlugNmeet,
-			BigBlueButton: a.BigBlueButton, Grants: a.Conferences, Conferences: a.ConferenceRooms,
+			BigBlueButton: a.BigBlueButton, Jitsi: a.Jitsi, Grants: a.Conferences, Conferences: a.ConferenceRooms,
 			Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Origin: cfg.Origin(), Log: a.Log})
 		// A file's chat keeps only those who can read the file.
 		fileaccess.New(a.Pool, a.Talk, a.Files, a.Jobs, a.Log).Register()
@@ -1215,10 +1238,12 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, SigninWays: a.SigninWays, Kerberos: a.Kerberos, MailProv: a.MailProv, MailAdmin: a.MailAdmin, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Immich: a.Immich, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
 		Spaces: a.Spaces, Moderation: a.Moderation, Tables: a.Tables, Forms: a.Forms, Archives: a.Archives, Links: a.Links, StarterFolders: a.StarterFolders, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
 		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, TalkBots: a.TalkBots, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, Compare: a.Compare, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
-		MailConsole: mailconsole.New(a.Config, a.KV),
-		PlugNmeet:   a.PlugNmeet,
-		Conferences: a.Conferences,
-		Feed:        a.Feed, Draining: a.draining.Load})
+		MailConsole:   mailconsole.New(a.Config, a.KV),
+		PlugNmeet:     a.PlugNmeet,
+		Conferences:   a.Conferences,
+		BigBlueButton: a.BigBlueButton, MeetingSettings: a.MeetingSettings,
+		Jitsi: a.Jitsi,
+		Feed:  a.Feed, Draining: a.draining.Load})
 	page, err := web.New(webFiles, func(r *http.Request) web.Page {
 		b := api.BootFor(r)
 		p := web.Page{Data: b, Theme: b.Theming}

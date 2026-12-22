@@ -131,7 +131,7 @@ Bearer tokens. POST and DELETE need the usual CSRF token.
 
 | Request under `/api/v1` | Result |
 | --- | --- |
-| `GET /meeting-connections` | Available providers, saved accounts, scheduling availability and the configured BigBlueButton server ID |
+| `GET /meeting-connections` | Available providers, saved accounts, scheduling availability and the configured BigBlueButton and Jitsi Meet server IDs |
 | `POST /meeting-connections/{provider}/start` | A consent address to open in the same browser |
 | `GET /meeting-connections/{provider}/callback` | The provider's reply, followed by a 303 redirect to Settings > Meetings |
 | `DELETE /meeting-connections/{provider}/{id}` | Removes the selected account's saved credentials from Hearth |
@@ -146,7 +146,8 @@ logs. See [Registering an application](meetings.md#registering-an-application).
 
 When `scheduling` is true, use an available provider and the matching
 `ready` account ID from `connections`. For `bigbluebutton`, use
-`bigbluebuttonConnectionId` when `bigbluebutton` is true.
+`bigbluebuttonConnectionId` when `bigbluebutton` is true, and for
+`jitsi` use `jitsiConnectionId` when `jitsi` is true.
 
 - Set `talkMeeting` to `new:<provider>:<id>` for a single event on
   the organiser's own calendar. Choose an end after the start.
@@ -160,7 +161,7 @@ When `scheduling` is true, use an available provider and the matching
 
 Use `GET /api/v1/talk/meet/{token}` for the invitation. A provider
 meeting can be `pending`, `ready`, `failed`, `uncertain` or `unavailable`
-in `providerState`. For Google Meet, Zoom, Teams and BigBlueButton,
+in `providerState`. For Google Meet, Zoom, Teams, BigBlueButton and Jitsi Meet,
 request admission only on Join with
 `POST /api/v1/talk/meet/{token}/conference`. For plugNmeet use
 `POST /api/v1/talk/meet/{token}/plugnmeet`. Use the existing member

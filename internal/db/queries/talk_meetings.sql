@@ -7,10 +7,11 @@ INSERT INTO talk_rooms (kind, name, created_by, members, standard, rotate) VALUE
 
 -- name: TalkCreateMeeting :one
 INSERT INTO talk_meetings (token, room_id, owner_id, title, starts_at, ends_at, expires_at, plugnmeet_connection_id, plugnmeet_room_id,
-    conference_provider, conference_connection_id, bigbluebutton_connection_id, bigbluebutton_room_id, plugnmeet_recording)
+    conference_provider, conference_connection_id, bigbluebutton_connection_id, bigbluebutton_room_id, jitsi_connection_id, jitsi_room_id,
+    plugnmeet_recording)
 VALUES (@token, @room_id, @owner_id, @title, @starts_at, sqlc.narg(ends_at), sqlc.narg(expires_at), sqlc.narg(plugnmeet_connection_id), sqlc.narg(plugnmeet_room_id),
     sqlc.narg(conference_provider), sqlc.narg(conference_connection_id), sqlc.narg(bigbluebutton_connection_id), sqlc.narg(bigbluebutton_room_id),
-    @plugnmeet_recording)
+    sqlc.narg(jitsi_connection_id), sqlc.narg(jitsi_room_id), @plugnmeet_recording)
 RETURNING *;
 
 -- Only trusted Calendar and appointment creation paths can bind a new
@@ -35,7 +36,7 @@ LEFT JOIN talk_meeting_events b ON b.meeting_id = m.id
 WHERE m.token = @token AND m.ended_at IS NULL AND
     (b.object_id = @object_id::bigint OR
       (b.meeting_id IS NULL AND m.plugnmeet_connection_id IS NULL
-       AND m.conference_provider IS NULL AND m.bigbluebutton_connection_id IS NULL
+       AND m.conference_provider IS NULL AND m.bigbluebutton_connection_id IS NULL AND m.jitsi_connection_id IS NULL
        AND m.owner_id IN (@calendar_owner::bigint, @actor::bigint)));
 
 -- name: TalkMeetingByToken :one
@@ -91,6 +92,10 @@ UPDATE talk_meetings SET title = @title, starts_at = @starts_at, ends_at = sqlc.
         (starts_at IS DISTINCT FROM @starts_at OR ends_at IS DISTINCT FROM sqlc.narg(ends_at)
          OR title IS DISTINCT FROM @title OR invitees IS DISTINCT FROM @invitees::bigint[])
         THEN @next_room_id::text ELSE bigbluebutton_room_id END,
+    jitsi_room_id = CASE WHEN jitsi_connection_id IS NOT NULL AND
+        (starts_at IS DISTINCT FROM @starts_at OR ends_at IS DISTINCT FROM sqlc.narg(ends_at)
+         OR title IS DISTINCT FROM @title OR invitees IS DISTINCT FROM @invitees::bigint[])
+        THEN @next_room_id::text ELSE jitsi_room_id END,
     until_at = CASE WHEN until_at IS NOT NULL AND until_at > @starts_at THEN until_at END,
     expires_at = CASE WHEN until_at IS NOT NULL AND until_at > @starts_at THEN until_at
         ELSE sqlc.narg(ends_at)::timestamptz + make_interval(secs => @grace::float8) END
@@ -100,6 +105,7 @@ WHERE talk_meetings.token = @token AND talk_meetings.owner_id = @owner_id AND ta
     WHEN starts_at = @starts_at AND ends_at IS NOT DISTINCT FROM sqlc.narg(ends_at)::timestamptz
       THEN title IS DISTINCT FROM @title OR invitees IS DISTINCT FROM @invitees::bigint[]
     ELSE plugnmeet_connection_id IS NULL AND conference_provider IS NULL AND bigbluebutton_connection_id IS NULL
+      AND jitsi_connection_id IS NULL
   END
   AND (sqlc.narg(expected_object_id)::bigint IS NULL OR EXISTS (
     SELECT 1 FROM (
@@ -142,6 +148,9 @@ UPDATE talk_meetings SET starts_at = sqlc.arg(starts_at), ends_at = sqlc.arg(end
     bigbluebutton_room_id = CASE WHEN bigbluebutton_connection_id IS NOT NULL AND
         (starts_at IS DISTINCT FROM sqlc.arg(starts_at) OR ends_at IS DISTINCT FROM sqlc.arg(ends_at)::timestamptz)
         THEN sqlc.arg(next_room_id)::text ELSE bigbluebutton_room_id END,
+    jitsi_room_id = CASE WHEN jitsi_connection_id IS NOT NULL AND
+        (starts_at IS DISTINCT FROM sqlc.arg(starts_at) OR ends_at IS DISTINCT FROM sqlc.arg(ends_at)::timestamptz)
+        THEN sqlc.arg(next_room_id)::text ELSE jitsi_room_id END,
     until_at = CASE WHEN until_at IS NOT NULL AND until_at > sqlc.arg(starts_at) THEN until_at END,
     expires_at = CASE WHEN until_at IS NOT NULL AND until_at > sqlc.arg(starts_at) THEN until_at
         ELSE sqlc.arg(ends_at)::timestamptz + make_interval(secs => sqlc.arg(grace)::float8) END
@@ -149,6 +158,7 @@ WHERE token = sqlc.arg(token) AND owner_id = sqlc.arg(owner_id) AND ended_at IS 
     AND expires_at > clock_timestamp() AND starts_at = sqlc.arg(previous_start)::timestamptz AND ends_at = sqlc.arg(previous_end)::timestamptz
     AND plugnmeet_connection_id IS NOT DISTINCT FROM sqlc.narg(plugnmeet_connection_id)::text
     AND bigbluebutton_connection_id IS NOT DISTINCT FROM sqlc.narg(bigbluebutton_connection_id)::text
+    AND jitsi_connection_id IS NOT DISTINCT FROM sqlc.narg(jitsi_connection_id)::text
     AND conference_provider IS NOT DISTINCT FROM sqlc.narg(conference_provider)::text
     AND conference_connection_id IS NOT DISTINCT FROM sqlc.narg(conference_connection_id)::text;
 
@@ -160,6 +170,8 @@ UPDATE talk_meetings SET until_at = sqlc.narg(until_at),
         THEN @next_room_id::text ELSE plugnmeet_room_id END,
     bigbluebutton_room_id = CASE WHEN bigbluebutton_connection_id IS NOT NULL AND until_at IS DISTINCT FROM sqlc.narg(until_at)
         THEN @next_room_id::text ELSE bigbluebutton_room_id END,
+    jitsi_room_id = CASE WHEN jitsi_connection_id IS NOT NULL AND until_at IS DISTINCT FROM sqlc.narg(until_at)
+        THEN @next_room_id::text ELSE jitsi_room_id END,
     expires_at = coalesce(sqlc.narg(until_at)::timestamptz, ends_at + make_interval(secs => @grace::float8))
 WHERE token = @token AND owner_id = @owner_id AND ended_at IS NULL
 RETURNING *;
@@ -253,7 +265,7 @@ SELECT EXISTS(SELECT 1 FROM talk_meetings WHERE token = $1 AND plugnmeet_connect
 
 -- name: TalkMeetingUsesProvider :one
 SELECT EXISTS(SELECT 1 FROM talk_meetings WHERE token = $1 AND (plugnmeet_connection_id IS NOT NULL
-    OR conference_provider IS NOT NULL OR bigbluebutton_connection_id IS NOT NULL))::boolean;
+    OR conference_provider IS NOT NULL OR bigbluebutton_connection_id IS NOT NULL OR jitsi_connection_id IS NOT NULL))::boolean;
 
 -- name: TalkMeetingHostEnabled :one
 SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND kind = 'user' AND disabled_at IS NULL)::boolean;

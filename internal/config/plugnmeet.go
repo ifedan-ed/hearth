@@ -18,6 +18,10 @@ type PlugNmeet struct {
 	Recording bool
 }
 
+// Keep the key and secret out of anything that prints the settings.
+func (PlugNmeet) String() string   { return "plugNmeet settings" }
+func (PlugNmeet) GoString() string { return "plugNmeet settings" }
+
 // plugNmeet reads the provider settings together. Reject Hearth's own host
 // even on another port because session cookies are shared across ports.
 func (r *reader) plugNmeet(public *url.URL) PlugNmeet {

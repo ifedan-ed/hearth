@@ -192,7 +192,7 @@ func (s *Service) Create(ctx context.Context, b Binding, schedule conferenceapi.
 	return meeting, err
 }
 
-// Update changes one scheduled Zoom or Teams occurrence.
+// Update changes one scheduled Zoom, Teams or Webex occurrence.
 func (s *Service) Update(ctx context.Context, b Binding, id string, schedule conferenceapi.Schedule) (conferenceapi.Meeting, error) {
 	if b.Provider == conferenceapi.GoogleMeet {
 		return conferenceapi.Meeting{}, conferenceapi.ErrUnsupported
@@ -206,7 +206,7 @@ func (s *Service) Update(ctx context.Context, b Binding, id string, schedule con
 	return meeting, err
 }
 
-// Delete cancels one scheduled Zoom or Teams meeting.
+// Delete cancels one scheduled Zoom, Teams or Webex meeting.
 func (s *Service) Delete(ctx context.Context, b Binding, id string) error {
 	if b.Provider == conferenceapi.GoogleMeet {
 		return conferenceapi.ErrUnsupported

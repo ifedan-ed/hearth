@@ -434,7 +434,7 @@ func (s *Service) prepareWrite(ctx context.Context, u User, coll Collection, uri
 				} else {
 					movingInvitation = current
 					if check := s.bookingConnection; check != nil &&
-						(b.ConferenceProvider != nil || b.BigbluebuttonConnectionID != nil || b.PlugnmeetConnectionID != nil) {
+						(b.ConferenceProvider != nil || b.BigbluebuttonConnectionID != nil || b.JitsiConnectionID != nil || b.PlugnmeetConnectionID != nil) {
 						checkConnection = func(ctx context.Context, q *store.Queries) error { return check(ctx, q, *b) }
 					}
 				}

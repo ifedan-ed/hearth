@@ -241,8 +241,14 @@ func TestReturnFits(t *testing.T) {
 				t.Errorf("%s is not sent back to %s", name, p)
 			}
 		}
-		if ReturnFits(Android, ua, "") || ReturnFits(IOS, ua, `"Android"`) {
+		if ReturnFits(Android, ua, "") || !ReturnFits(MacOS, ua, `"macOS"`) || !ReturnFits(IOS, ua, `"iOS"`) {
 			t.Errorf("%s is taken for Android's", name)
+		}
+		// Named by a browser on another system: its own word decides.
+		for _, other := range []string{`"Android"`, `"Linux"`, `"Chrome OS"`, `"Windows"`, `"Unknown"`, "x"} {
+			if ReturnFits(IOS, ua, other) {
+				t.Errorf("%s with platform %s is sent to the bare scheme", name, other)
+			}
 		}
 	}
 	for name, ua := range android {

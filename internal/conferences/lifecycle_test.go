@@ -11,7 +11,7 @@ import (
 )
 
 func TestConferenceLifecycle(t *testing.T) {
-	for _, p := range []api.Provider{api.GoogleMeet, api.Zoom, api.Teams} {
+	for _, p := range []api.Provider{api.GoogleMeet, api.Zoom, api.Teams, api.Webex} {
 		t.Run(string(p), func(t *testing.T) {
 			w := setup(t)
 			b := w.connect(t, p)
@@ -119,7 +119,7 @@ func TestConferenceTransactions(t *testing.T) {
 // Extending a live link or changing who may join directly is local.
 // In particular a Zoom meeting can no longer be PATCHed after it starts.
 func TestConferenceLocalAdmission(t *testing.T) {
-	for _, p := range []api.Provider{api.GoogleMeet, api.Zoom, api.Teams} {
+	for _, p := range []api.Provider{api.GoogleMeet, api.Zoom, api.Teams, api.Webex} {
 		t.Run(string(p), func(t *testing.T) {
 			w := setup(t)
 			ref := insert(t, w.deps.Pool, w.connect(t, p), true)
