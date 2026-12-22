@@ -1,17 +1,17 @@
 // Deck's board rules in the web app: live changes merged by version,
 // moves placed between neighbours, checklists counted and ticked.
 import { describe, expect, it } from 'vitest'
-import { afterFor, cardsIn, merge, moveCard, placeBetween } from './board'
-import { checklist, dueState, toggleItem, type BoardView, type Card } from './dapi'
+import { afterFor, cardsIn, dueSpan, merge, moveCard, NOBODY, noFilter, passes, placeBetween } from './board'
+import { checklist, dueState, spanText, toggleItem, type BoardView, type Card } from './dapi'
 import { groupOf } from './Upcoming'
 
 const card = (id: number, stackId: number, position: number, extra: Partial<Card> = {}): Card => ({
   id, boardId: 1, stackId, title: 'c' + id, description: '', position, archived: false, labels: [], assignees: [],
-  comments: 0, attachments: 0, createdAt: '', updatedAt: '', version: 1, ...extra,
+  comments: 0, attachments: 0, links: 0, createdAt: '', updatedAt: '', version: 1, ...extra,
 })
 const view = (cards: Card[]): BoardView => ({
   board: { id: 1, title: 'B', color: '0082c9', archived: false, owner: { id: 1, name: 'A' }, perm: { edit: true, share: true, manage: true, owner: true }, shared: false, updatedAt: '' },
-  stacks: [{ id: 10, boardId: 1, title: 'S', position: 1 }, { id: 11, boardId: 1, title: 'T', position: 2 }], cards, labels: [], acl: [], people: [],
+  stacks: [{ id: 10, boardId: 1, title: 'S', position: 1 }, { id: 11, boardId: 1, title: 'T', position: 2 }], cards, labels: [], acl: [], people: [], notify: 'mine',
 })
 
 describe('board', () => {
@@ -66,5 +66,32 @@ describe('cards', () => {
     expect(groupOf(at(25, 23, 50).toISOString(), early)).toBe('Today')
     expect(groupOf(at(26, 10).toISOString(), early)).toBe('Tomorrow')
     expect(groupOf(at(24, 23, 50).toISOString(), early)).toBe('Overdue')
+  })
+  it('filters by labels, people and due spans, each choice widening its own kind', () => {
+    const now = Date.parse('2026-12-21T12:00:00Z')
+    const day = 864e5
+    const at = (d: number) => new Date(now + d * day).toISOString()
+    const a = card(1, 10, 1, { labels: [5], assignees: [{ kind: 'user', id: 3, name: 'Ann' }], dueAt: at(-1) })
+    const b = card(2, 10, 2, { labels: [6], dueAt: at(3) })
+    const c = card(3, 10, 3, { labels: [5, 6], assignees: [{ kind: 'group', id: 4, name: 'G' }] })
+    const d = card(4, 10, 4, { dueAt: at(-2), doneAt: at(-3) })
+    const e = card(5, 10, 5, { dueAt: at(30) })
+    const ids = (f: typeof noFilter) => [a, b, c, d, e].filter((x) => passes(x, f, now)).map((x) => x.id)
+    expect(ids(noFilter)).toEqual([1, 2, 3, 4, 5])
+    expect(ids({ ...noFilter, labels: [5] })).toEqual([1, 3])
+    expect(ids({ ...noFilter, labels: [5, 6] })).toEqual([1, 2, 3])
+    expect(ids({ ...noFilter, people: ['user:3'] })).toEqual([1])
+    expect(ids({ ...noFilter, people: [NOBODY] })).toEqual([2, 4, 5])
+    expect(ids({ ...noFilter, due: ['overdue'] })).toEqual([1])
+    expect(ids({ ...noFilter, due: ['week'] })).toEqual([2])
+    expect(ids({ ...noFilter, due: ['none'] })).toEqual([3])
+    expect(ids({ labels: [6], people: [NOBODY], due: ['week', 'overdue'] })).toEqual([2])
+    expect(dueSpan(d, now)).toBe(null)
+  })
+  it('writes a span of dates', () => {
+    const now = new Date(2026, 11, 21, 12)
+    expect(spanText(undefined, new Date(2026, 11, 22, 9).toISOString(), now)).toBe('tomorrow')
+    expect(spanText(new Date(2026, 11, 18, 9).toISOString(), new Date(2026, 11, 22, 9).toISOString(), now)).toMatch(/^(18 Dec|Dec 18) – tomorrow$/)
+    expect(spanText(new Date(2026, 11, 18, 9).toISOString(), undefined, now)).toMatch(/^Starts (18 Dec|Dec 18)$/)
   })
 })

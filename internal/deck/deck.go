@@ -53,6 +53,9 @@ var (
 	ErrStackGone  = fault.Invalid("stack_deleted", "Restore its stack first")
 	ErrNoSubject  = fault.Invalid("no_subject", "No such person, group or team")
 	ErrOwnerShare = fault.Invalid("owner", "The board's owner always has it")
+	ErrBadStart   = fault.Invalid("bad_start", "The start is after the due date")
+	ErrNotPicture = fault.Invalid("not_picture", "Only a picture attached to this card can be its cover")
+	ErrSelfLink   = fault.Invalid("self_link", "A card cannot be linked to itself")
 )
 
 // fault403 is a refusal with its own reason.
@@ -160,13 +163,16 @@ type Label struct {
 // Card is one card with what its tile shows; the description comes too,
 // so the details open without a request.
 type Card struct {
-	ID          int64      `json:"id"`
-	BoardID     int64      `json:"boardId"`
-	StackID     int64      `json:"stackId"`
-	Title       string     `json:"title"`
-	Description string     `json:"description"`
-	Position    float64    `json:"position"`
-	OwnerID     int64      `json:"ownerId,omitempty"`
+	ID          int64   `json:"id"`
+	BoardID     int64   `json:"boardId"`
+	StackID     int64   `json:"stackId"`
+	Title       string  `json:"title"`
+	Description string  `json:"description"`
+	Position    float64 `json:"position"`
+	OwnerID     int64   `json:"ownerId,omitempty"`
+	// StartAt: when the work starts; the tile and Calendar show the span
+	// from it to DueAt.
+	StartAt     *time.Time `json:"startAt,omitempty"`
 	DueAt       *time.Time `json:"dueAt,omitempty"`
 	DoneAt      *time.Time `json:"doneAt,omitempty"`
 	Archived    bool       `json:"archived"`
@@ -174,8 +180,13 @@ type Card struct {
 	Assignees   []Subject  `json:"assignees"`
 	Comments    int64      `json:"comments"`
 	Attachments int64      `json:"attachments"`
-	CreatedAt   time.Time  `json:"createdAt"`
-	UpdatedAt   time.Time  `json:"updatedAt"`
+	// Cover: the attachment (a picture) the tile shows on top; its
+	// thumbnail is /deck/attachments/{cover}/preview.
+	Cover int64 `json:"cover,omitempty"`
+	// Links counts the live cards this one is linked to, on any board.
+	Links     int64     `json:"links"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 	// Version counts changes; a tab keeps the newest it has seen.
 	Version int64 `json:"version"`
 }

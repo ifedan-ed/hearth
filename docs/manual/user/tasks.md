@@ -27,6 +27,9 @@ Under the Inbox are four views across all your lists:
 - Important: tasks of Priority 1.
 - All tasks.
 
+If you use Deck, Deck cards lists the cards due for you on your boards
+(see [Deck](deck.md)).
+
 Under Lists are your task lists and the lists shared with you.
 
 ## Creating a task list

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -12,6 +14,7 @@ import (
 
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/files"
 )
 
 // Deck's JSON export format, as `occ deck:export` writes it (Deck 1.19;
@@ -156,6 +159,38 @@ type JCard struct {
 	CommentsCount int        `json:"commentsCount"`
 	Comments      []JComment `json:"comments"`
 	BoardID       int64      `json:"boardId,omitempty"`
+	// Attachments are files in Files ("file"; Deck's older "deck_file"
+	// too), found again on import by their path or id in the importer's
+	// own Files.
+	Attachments     []JAttachment `json:"attachments"`
+	AttachmentCount int           `json:"attachmentCount"`
+	// Startdate and Cover are Hearth's own (Deck readers pass over them):
+	// the start date, and the attachment (by its id in this file) shown as
+	// the card's cover.
+	Startdate *string `json:"startdate,omitempty"`
+	Cover     int64   `json:"cover,omitempty"`
+}
+
+// JAttachment is a file on a card.
+type JAttachment struct {
+	ID           int64     `json:"id"`
+	CardID       int64     `json:"cardId"`
+	Type         string    `json:"type"`
+	Data         string    `json:"data"`
+	CreatedBy    string    `json:"createdBy"`
+	CreatedAt    int64     `json:"createdAt"`
+	LastModified int64     `json:"lastModified"`
+	DeletedAt    int64     `json:"deletedAt"`
+	ExtendedData JFileInfo `json:"extendedData"`
+}
+
+// JFileInfo is where an attachment's file is: its path in the Files of
+// whoever exported the board, and its id there.
+type JFileInfo struct {
+	Path     string `json:"path,omitempty"`
+	FileID   int64  `json:"fileid,omitempty"`
+	Filesize int64  `json:"filesize,omitempty"`
+	Mimetype string `json:"mimetype,omitempty"`
 }
 
 // JAssign is an assignee.
@@ -174,9 +209,12 @@ type JComment struct {
 
 // Export writes a board in Deck's format: its labels, sharing, live
 // stacks and cards (archived ones too, as Deck exports them) with their
-// labels, assignees and comments. People are named by user name, groups
-// and teams by name, as Deck's importer matches them.
-func (s *Service) Export(ctx context.Context, g Grant) (JBoard, error) {
+// labels, assignees, comments and attachments. People are named by user
+// name, groups and teams by name, as Deck's importer matches them. An
+// attachment is written with the file's path and id in the exporter's
+// own Files, and only when the exporter can open it there: a board
+// grant alone tells nothing about anyone else's Files.
+func (s *Service) Export(ctx context.Context, a Actor, g Grant) (JBoard, error) {
 	b, err := s.q.DeckBoard(ctx, g.Board)
 	if err != nil {
 		return JBoard{}, err
@@ -221,6 +259,10 @@ func (s *Service) Export(ctx context.Context, g Grant) (JBoard, error) {
 		cards = append(cards, cs...)
 	}
 	sort.SliceStable(cards, func(i, j int) bool { return cards[i].Position < cards[j].Position })
+	atts, err := s.exportFiles(ctx, a, g.Board, names)
+	if err != nil {
+		return JBoard{}, err
+	}
 	for i, st := range stacks {
 		js := JStack{ID: st.ID, Title: st.Title, BoardID: g.Board, Order: i, Cards: []JCard{}}
 		for _, c := range cards {
@@ -229,7 +271,15 @@ func (s *Service) Export(ctx context.Context, g Grant) (JBoard, error) {
 			}
 			jc := JCard{ID: c.ID, Title: c.Title, Description: c.Description, StackID: st.ID, Type: "plain", CreatedAt: c.CreatedAt.Unix(),
 				LastModified: c.UpdatedAt.Unix(), Labels: []JLabel{}, AssignedUsers: []JAssign{}, Owner: names.user(c.OwnerID),
-				Order: len(js.Cards), Archived: c.Archived, Done: deckTime(c.DoneAt), Duedate: deckTime(c.DueAt), BoardID: g.Board, Comments: []JComment{}}
+				Order: len(js.Cards), Archived: c.Archived, Done: deckTime(c.DoneAt), Duedate: deckTime(c.DueAt), BoardID: g.Board, Comments: []JComment{},
+				Startdate: deckTime(c.StartAt), Attachments: []JAttachment{}}
+			for _, at := range atts[c.ID] {
+				jc.Attachments = append(jc.Attachments, at)
+				if at.ID == c.Cover {
+					jc.Cover = c.Cover
+				}
+			}
+			jc.AttachmentCount = len(jc.Attachments)
 			for _, l := range c.Labels {
 				jc.Labels = append(jc.Labels, byID[l])
 			}
@@ -253,9 +303,43 @@ func (s *Service) Export(ctx context.Context, g Grant) (JBoard, error) {
 	return out, nil
 }
 
+// exportFiles are a board's attachments as Deck's format writes them,
+// by card: those whose file the exporter can open in their own Files
+// (one lookup for the whole board).
+func (s *Service) exportFiles(ctx context.Context, a Actor, boardID int64, names namer) (map[int64][]JAttachment, error) {
+	rows, err := s.q.DeckBoardAttachments(ctx, boardID)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	ids := make([]int64, len(rows))
+	for i, r := range rows {
+		ids[i] = r.FileID
+	}
+	nodes, err := s.files.ByIDs(ctx, a.files(), ids)
+	if err != nil {
+		return nil, err
+	}
+	mine := make(map[int64]files.Node, len(nodes))
+	for _, n := range nodes {
+		if !n.IsDir && n.Perm.Has(files.PermRead) {
+			mine[n.ID] = n
+		}
+	}
+	out := map[int64][]JAttachment{}
+	for _, r := range rows {
+		n, ok := mine[r.FileID]
+		if !ok {
+			continue
+		}
+		out[r.CardID] = append(out[r.CardID], JAttachment{ID: r.ID, CardID: r.CardID, Type: "file", Data: n.Name, CreatedBy: names.user(r.AddedBy).UID,
+			CreatedAt: r.CreatedAt.Unix(), LastModified: r.CreatedAt.Unix(), ExtendedData: JFileInfo{Path: n.Path, FileID: n.ID, Filesize: n.Size, Mimetype: n.Mime}})
+	}
+	return out, nil
+}
+
 // ExportFile is one board as a whole export file.
-func (s *Service) ExportFile(ctx context.Context, g Grant) ([]byte, string, error) {
-	b, err := s.Export(ctx, g)
+func (s *Service) ExportFile(ctx context.Context, a Actor, g Grant) ([]byte, string, error) {
+	b, err := s.Export(ctx, a, g)
 	if err != nil {
 		return nil, "", err
 	}
@@ -371,6 +455,9 @@ func (s *Service) namer(ctx context.Context, boardID int64) (namer, error) {
 type Imported struct {
 	Boards    []Board  `json:"boards"`
 	Unmatched []string `json:"unmatched"`
+	// MissingFiles are attachments whose file is not in the importer's
+	// Files (by its path or id there), left off their cards.
+	MissingFiles []string `json:"missingFiles"`
 }
 
 var errBadFile = fault.Invalid("bad_file", "This is not a Deck export")
@@ -380,14 +467,15 @@ var errBadFile = fault.Invalid("bad_file", "This is not a Deck export")
 // name), groups and teams (by name) on this server; a board's original
 // owner, when someone else here, keeps it with every right. Unmatched
 // participants are left out and named in the answer. Deleted boards,
-// stacks and cards are not brought over; nor are attachments (their
-// files move with Files, phase 10).
+// stacks and cards are not brought over. Attachments come back when
+// their file is in the importer's Files (importFiles); the rest are
+// named in the answer.
 func (s *Service) Import(ctx context.Context, a Actor, raw []byte) (Imported, error) {
 	var f DeckFile
 	if err := json.Unmarshal(raw, &f); err != nil || f.Version == "" {
 		return Imported{}, errBadFile
 	}
-	out := Imported{Boards: []Board{}, Unmatched: []string{}}
+	out := Imported{Boards: []Board{}, Unmatched: []string{}, MissingFiles: []string{}}
 	missing := map[string]bool{}
 	for _, jb := range f.Boards {
 		if jb.DeletedAt > 0 {
@@ -397,7 +485,12 @@ func (s *Service) Import(ctx context.Context, a Actor, raw []byte) (Imported, er
 		if err != nil {
 			return out, err
 		}
-		id, err := s.importWith(ctx, a, jb, m, false)
+		found, lost, err := s.importFiles(ctx, a, jb)
+		if err != nil {
+			return out, err
+		}
+		out.MissingFiles = append(out.MissingFiles, lost...)
+		id, err := s.importWith(ctx, a, jb, m, found, false)
 		if err != nil {
 			return out, err
 		}
@@ -424,7 +517,91 @@ func (s *Service) importBoard(ctx context.Context, a Actor, jb JBoard, copyOf bo
 	if err != nil {
 		return 0, err
 	}
-	return s.importWith(ctx, a, jb, m, copyOf)
+	found, _, err := s.importFiles(ctx, a, jb)
+	if err != nil {
+		return 0, err
+	}
+	return s.importWith(ctx, a, jb, m, found, copyOf)
+}
+
+// fileKey names one attachment of an export: its card's id and its own,
+// as the file has them.
+type fileKey struct{ card, attachment int64 }
+
+// importFiles finds the files of a board's attachments in the importer's
+// own Files: by the id the export gives when that file has the same name
+// (an export from this server), else by its path (Files moved over from
+// another server keep their paths). Attachments are re-made as the
+// importer's, so nobody else's Files are reached. lost names the rest.
+func (s *Service) importFiles(ctx context.Context, a Actor, jb JBoard) (map[fileKey]files.Node, []string, error) {
+	type want struct {
+		key fileKey
+		at  JAttachment
+	}
+	var wants []want
+	var ids []int64
+	for _, st := range jb.Stacks {
+		if st.DeletedAt > 0 {
+			continue
+		}
+		for _, c := range st.Cards {
+			if c.DeletedAt > 0 {
+				continue
+			}
+			for _, at := range c.Attachments {
+				if at.DeletedAt > 0 || (at.Type != "file" && at.Type != "deck_file") {
+					continue
+				}
+				wants = append(wants, want{fileKey{c.ID, at.ID}, at})
+				if at.ExtendedData.FileID > 0 {
+					ids = append(ids, at.ExtendedData.FileID)
+				}
+			}
+		}
+	}
+	found := map[fileKey]files.Node{}
+	if len(wants) == 0 {
+		return found, nil, nil
+	}
+	u := a.files()
+	byID := map[int64]files.Node{}
+	if len(ids) > 0 {
+		nodes, err := s.files.ByIDs(ctx, u, ids)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, n := range nodes {
+			byID[n.ID] = n
+		}
+	}
+	usable := func(n files.Node) bool { return !n.IsDir && n.Perm.Has(files.PermRead) }
+	var lost []string
+	for _, w := range wants {
+		name := w.at.Data
+		if n, ok := byID[w.at.ExtendedData.FileID]; ok && usable(n) && (name == "" || n.Name == path.Base(name)) {
+			found[w.key] = n
+			continue
+		}
+		p := w.at.ExtendedData.Path
+		if p == "" && strings.HasPrefix(name, "/") {
+			p = name
+		}
+		if p != "" {
+			n, err := s.files.Stat(ctx, u, path.Clean("/"+p))
+			if err == nil && usable(n) {
+				found[w.key] = n
+				continue
+			}
+			if err != nil && !errors.Is(err, files.ErrNotFound) && !errors.Is(err, files.ErrForbidden) {
+				return nil, nil, err
+			}
+		}
+		if name == "" {
+			name = path.Base(p)
+		}
+		lost = append(lost, path.Base(name))
+	}
+	return found, lost, nil
 }
 
 // matcher maps a board's participants to this server's people, groups
@@ -535,8 +712,9 @@ func parseDeckTime(s *string) *time.Time {
 	return &t
 }
 
-// importWith makes one board in one transaction.
-func (s *Service) importWith(ctx context.Context, a Actor, jb JBoard, m matcher, copyOf bool) (int64, error) {
+// importWith makes one board in one transaction, with the attachments
+// whose files importFiles found.
+func (s *Service) importWith(ctx context.Context, a Actor, jb JBoard, m matcher, found map[fileKey]files.Node, copyOf bool) (int64, error) {
 	t, err := title(jb.Title, 100)
 	if err != nil {
 		t = "Imported board"
@@ -621,7 +799,7 @@ func (s *Service) importWith(ctx context.Context, a Actor, jb JBoard, m matcher,
 				if jc.DeletedAt > 0 {
 					continue
 				}
-				if err := s.importCard(ctx, q, a, boardID, stack.ID, &cpos, jc, labels, labelByTitle, m); err != nil {
+				if err := s.importCard(ctx, q, a, boardID, stack.ID, &cpos, jc, labels, labelByTitle, m, found); err != nil {
 					return err
 				}
 			}
@@ -647,9 +825,10 @@ func (s *Service) importWith(ctx context.Context, a Actor, jb JBoard, m matcher,
 	return boardID, nil
 }
 
-// importCard makes one card with its labels, assignees and comments.
+// importCard makes one card with its labels, assignees, comments,
+// attachments and cover.
 func (s *Service) importCard(ctx context.Context, q *store.Queries, a Actor, boardID, stackID int64, pos *float64, jc JCard,
-	labels map[int64]int64, labelByTitle map[string]int64, m matcher) error {
+	labels map[int64]int64, labelByTitle map[string]int64, m matcher, found map[fileKey]files.Node) error {
 	ct, err := title(jc.Title, 255)
 	if err != nil {
 		ct = "Card"
@@ -664,7 +843,10 @@ func (s *Service) importCard(ctx context.Context, q *store.Queries, a Actor, boa
 		desc = string(r[:100000])
 	}
 	p := store.CreateDeckCardParams{BoardID: boardID, StackID: stackID, Title: ct, Description: desc, Position: *pos,
-		DueAt: parseDeckTime(jc.Duedate), DoneAt: parseDeckTime(jc.Done), Archived: jc.Archived, CreatedAt: created}
+		DueAt: parseDeckTime(jc.Duedate), DoneAt: parseDeckTime(jc.Done), Archived: jc.Archived, CreatedAt: created, StartAt: parseDeckTime(jc.Startdate)}
+	if !startFits(p.StartAt, p.DueAt) {
+		p.StartAt = nil
+	}
 	if owner, ok := m.subject(jc.Owner); ok && owner.Kind == "user" {
 		p.OwnerID = &owner.ID
 	} else {
@@ -714,6 +896,21 @@ func (s *Service) importCard(ctx context.Context, q *store.Queries, a Actor, boa
 		}
 		if _, err := q.CreateDeckComment(ctx, cp); err != nil {
 			return err
+		}
+	}
+	for _, at := range jc.Attachments {
+		n, ok := found[fileKey{jc.ID, at.ID}]
+		if !ok {
+			continue
+		}
+		aid, err := q.CreateDeckAttachment(ctx, store.CreateDeckAttachmentParams{CardID: id, FileID: n.ID, AddedBy: a.ID, Name: n.Name, Size: n.Size, Mime: n.Mime})
+		if err != nil {
+			return err
+		}
+		if jc.Cover != 0 && jc.Cover == at.ID && isPicture(n.Mime) {
+			if _, err := q.SetDeckCardCover(ctx, store.SetDeckCardCoverParams{ID: id, CoverID: &aid}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

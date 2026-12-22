@@ -129,6 +129,9 @@ type BoardView struct {
 	// People are everyone who can read the board, by name (owner, people
 	// shared with, members of the groups and teams shared with).
 	People []Person `json:"people"`
+	// Notify is what the reader is told about the board (NotifyAll,
+	// NotifyMine or NotifyNone).
+	Notify string `json:"notify" enum:"all,mine,none"`
 }
 
 // View reads a board for its screen.
@@ -159,7 +162,10 @@ func (s *Service) View(ctx context.Context, a Actor, g Grant) (BoardView, error)
 	if v.ACL, err = s.acl(ctx, g.Board); err != nil {
 		return v, err
 	}
-	v.People, err = s.people(ctx, g.Board)
+	if v.People, err = s.people(ctx, g.Board); err != nil {
+		return v, err
+	}
+	v.Notify, err = s.NotifySetting(ctx, a, g)
 	return v, err
 }
 
@@ -250,11 +256,14 @@ func (s *Service) Purge(ctx context.Context) (int64, error) {
 }
 
 // DuplicateBoard copies a board for a, as Deck's clone: its labels,
-// stacks and live cards (with their descriptions, labels, due dates and
-// assignees who can see the copy), not its sharing, attachments,
-// comments or history. The copy is a's, named "<title> (copy)".
+// stacks and live cards (with their descriptions, labels, dates,
+// assignees who can see the copy, and the attachments a can open in
+// their own Files, as a's), not its sharing, comments or history. A file
+// someone else attached that a cannot open is left off: the copy is a's
+// to share, and that file was only ever shared with the first board. The
+// copy is a's, named "<title> (copy)".
 func (s *Service) DuplicateBoard(ctx context.Context, a Actor, g Grant) (Board, error) {
-	src, err := s.Export(ctx, g)
+	src, err := s.Export(ctx, a, g)
 	if err != nil {
 		return Board{}, err
 	}

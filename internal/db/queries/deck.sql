@@ -188,7 +188,7 @@ WHERE s.id = r.id;
 -- The columns every card listing reads, with its counts.
 -- name: DeckCards :many
 SELECT c.id, c.board_id, c.stack_id, c.title, c.description, c.position, c.owner_id, c.due_at, c.done_at, c.archived,
-       c.deleted_at, c.created_at, c.updated_at, c.version,
+       c.deleted_at, c.created_at, c.updated_at, c.version, c.start_at, c.cover_id,
        (SELECT count(*) FROM deck_comments m WHERE m.card_id = c.id)::bigint AS comments,
        (SELECT count(*) FROM deck_attachments t WHERE t.card_id = c.id)::bigint AS attachments
 FROM deck_cards c
@@ -198,7 +198,7 @@ ORDER BY c.position, c.id;
 
 -- name: DeckCardsByID :many
 SELECT c.id, c.board_id, c.stack_id, c.title, c.description, c.position, c.owner_id, c.due_at, c.done_at, c.archived,
-       c.deleted_at, c.created_at, c.updated_at, c.version,
+       c.deleted_at, c.created_at, c.updated_at, c.version, c.start_at, c.cover_id,
        (SELECT count(*) FROM deck_comments m WHERE m.card_id = c.id)::bigint AS comments,
        (SELECT count(*) FROM deck_attachments t WHERE t.card_id = c.id)::bigint AS attachments
 FROM deck_cards c WHERE c.id = ANY(sqlc.arg(ids)::bigint[]) ORDER BY c.position, c.id;
@@ -220,14 +220,70 @@ SELECT a.card_id, a.kind, a.subject_id,
 FROM deck_assignees a WHERE a.card_id = ANY(sqlc.arg(ids)::bigint[]) ORDER BY a.card_id, a.kind, a.subject_id;
 
 -- name: CreateDeckCard :one
-INSERT INTO deck_cards (board_id, stack_id, title, description, position, owner_id, due_at, done_at, archived, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, sqlc.narg(owner_id), sqlc.narg(due_at), sqlc.narg(done_at), $6, sqlc.arg(created_at), sqlc.arg(created_at))
+INSERT INTO deck_cards (board_id, stack_id, title, description, position, owner_id, due_at, done_at, archived, created_at, updated_at, start_at)
+VALUES ($1, $2, $3, $4, $5, sqlc.narg(owner_id), sqlc.narg(due_at), sqlc.narg(done_at), $6, sqlc.arg(created_at), sqlc.arg(created_at), sqlc.narg(start_at))
 RETURNING id;
 
 -- name: UpdateDeckCard :exec
 UPDATE deck_cards SET title = $2, description = $3, due_at = sqlc.narg(due_at), done_at = sqlc.narg(done_at), archived = $4,
-    updated_at = now(), version = version + 1
+    start_at = sqlc.narg(start_at), updated_at = now(), version = version + 1
 WHERE id = $1;
+
+-- A card's cover: one of its own attachments (the statement checks it is
+-- the card's), or none.
+-- name: SetDeckCardCover :execrows
+UPDATE deck_cards c SET cover_id = sqlc.narg(cover_id), updated_at = now(), version = version + 1
+WHERE c.id = sqlc.arg(id) AND (sqlc.narg(cover_id)::bigint IS NULL
+    OR EXISTS (SELECT 1 FROM deck_attachments a WHERE a.id = sqlc.narg(cover_id)::bigint AND a.card_id = c.id));
+
+-- A picture just attached becomes the cover of a card that has none.
+-- name: SetDeckCardCoverIfNone :execrows
+UPDATE deck_cards SET cover_id = sqlc.arg(cover_id)::bigint WHERE id = sqlc.arg(id) AND cover_id IS NULL;
+
+-- Links ----------------------------------------------------------------------
+
+-- How many live cards each of these cards is linked to (the tile's count).
+-- name: DeckCardLinkCounts :many
+SELECT x.card_id::bigint AS card_id, count(*)::bigint AS links FROM (
+    SELECT l.card_id, l.other_id AS linked FROM deck_card_links l WHERE l.card_id = ANY(sqlc.arg(ids)::bigint[])
+    UNION ALL SELECT l.other_id, l.card_id FROM deck_card_links l WHERE l.other_id = ANY(sqlc.arg(ids)::bigint[])
+) x JOIN deck_cards o ON o.id = x.linked AND o.deleted_at IS NULL
+GROUP BY x.card_id;
+
+-- The live cards one card is linked to, with where they are (the reader's
+-- access to each is checked by the caller).
+-- name: DeckCardLinks :many
+SELECT o.id, o.board_id, o.title, o.due_at, o.done_at, o.archived, b.title AS board_title, b.color AS board_color, s.title AS stack_title,
+       (b.deleted_at IS NOT NULL OR s.deleted_at IS NOT NULL)::boolean AS gone
+FROM (SELECT l.other_id AS id FROM deck_card_links l WHERE l.card_id = sqlc.arg(card_id)::bigint
+      UNION ALL SELECT l.card_id FROM deck_card_links l WHERE l.other_id = sqlc.arg(card_id)::bigint) x
+JOIN deck_cards o ON o.id = x.id AND o.deleted_at IS NULL
+JOIN deck_boards b ON b.id = o.board_id
+JOIN deck_stacks s ON s.id = o.stack_id
+ORDER BY lower(o.title), o.id;
+
+-- name: AddDeckCardLink :execrows
+INSERT INTO deck_card_links (card_id, other_id, added_by) VALUES (least(sqlc.arg(a)::bigint, sqlc.arg(b)::bigint), greatest(sqlc.arg(a)::bigint, sqlc.arg(b)::bigint), sqlc.narg(added_by))
+ON CONFLICT DO NOTHING;
+
+-- name: DeleteDeckCardLink :execrows
+DELETE FROM deck_card_links WHERE card_id = least(sqlc.arg(a)::bigint, sqlc.arg(b)::bigint) AND other_id = greatest(sqlc.arg(a)::bigint, sqlc.arg(b)::bigint);
+
+-- Notifications per board ----------------------------------------------------
+
+-- name: DeckBoardNotify :one
+SELECT coalesce((SELECT notify FROM deck_board_prefs WHERE board_id = sqlc.arg(board_id)::bigint AND user_id = sqlc.arg(user_id)::bigint), 'mine')::text AS notify;
+
+-- The people of a board who chose a setting other than the default.
+-- name: DeckBoardNotifyAll :many
+SELECT user_id, notify FROM deck_board_prefs WHERE board_id = $1;
+
+-- name: SetDeckBoardNotify :exec
+INSERT INTO deck_board_prefs (board_id, user_id, notify) VALUES ($1, $2, $3)
+ON CONFLICT (board_id, user_id) DO UPDATE SET notify = EXCLUDED.notify;
+
+-- name: ClearDeckBoardNotify :exec
+DELETE FROM deck_board_prefs WHERE board_id = $1 AND user_id = $2;
 
 -- name: SetDeckCardDeleted :exec
 UPDATE deck_cards SET deleted_at = sqlc.narg(deleted_at), updated_at = now(), version = version + 1 WHERE id = $1;
@@ -273,11 +329,11 @@ INSERT INTO deck_assignees (card_id, kind, subject_id) VALUES ($1, $2, $3) ON CO
 -- those assigned to them (as a person, or through a group or team) or to
 -- nobody.
 -- name: DeckDueCards :many
-SELECT c.id, c.board_id, c.stack_id, c.title, c.due_at, c.done_at, b.title AS board_title, b.color AS board_color, s.title AS stack_title
+SELECT c.id, c.board_id, c.stack_id, c.title, c.due_at, c.done_at, b.title AS board_title, b.color AS board_color, s.title AS stack_title, c.start_at
 FROM deck_cards c
 JOIN deck_boards b ON b.id = c.board_id
 JOIN deck_stacks s ON s.id = c.stack_id
-WHERE c.due_at IS NOT NULL AND c.due_at >= sqlc.arg(from_at) AND c.due_at < sqlc.arg(to_at)
+WHERE c.due_at IS NOT NULL AND c.due_at >= sqlc.arg(from_at) AND coalesce(c.start_at, c.due_at) < sqlc.arg(to_at)
   AND c.deleted_at IS NULL AND c.archived = false AND c.done_at IS NULL
   AND s.deleted_at IS NULL AND b.deleted_at IS NULL AND b.archived = false
   AND (b.owner_id = sqlc.arg(user_id)::bigint OR EXISTS (
@@ -352,6 +408,12 @@ SELECT id, card_id, file_id, added_by, name, size, mime, created_at FROM deck_at
 
 -- name: CreateDeckAttachment :one
 INSERT INTO deck_attachments (card_id, file_id, added_by, name, size, mime) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id;
+
+-- Every attachment on a board's live cards (an export, a duplicate).
+-- name: DeckBoardAttachments :many
+SELECT a.id, a.card_id, a.file_id, a.added_by, a.name, a.size, a.mime, a.created_at
+FROM deck_attachments a JOIN deck_cards c ON c.id = a.card_id
+WHERE c.board_id = $1 AND c.deleted_at IS NULL ORDER BY a.card_id, a.id;
 
 -- name: DeleteDeckAttachment :exec
 DELETE FROM deck_attachments WHERE id = $1;

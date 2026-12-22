@@ -139,12 +139,18 @@ func (s *Service) AddComment(ctx context.Context, a Actor, g Grant, cardID int64
 	if fresh, err := s.cardByID(ctx, s.q, cardID); err == nil {
 		s.publish(ctx, Change{Board: g.Board, By: a.ID, Cards: []Card{fresh}, Detail: cardID})
 	}
+	prefs := s.boardPrefs(ctx, g.Board)
+	told := map[int64]bool{a.ID: true}
 	if ms, err := s.mentioned(ctx, g.Board, b); err == nil {
 		for _, m := range ms {
-			if m.ID != a.ID {
-				s.notify(ctx, m.ID, fmt.Sprintf("%s mentioned you on the card %q", a.Name, card.Title), cardLink(g.Board, cardID))
+			if !told[m.ID] {
+				told[m.ID] = true
+				s.tell(ctx, prefs, m.ID, fmt.Sprintf("%s mentioned you on the card %q", a.Name, card.Title), cardLink(g.Board, cardID))
 			}
 		}
+	}
+	for _, uid := range s.watchers(ctx, g.Board, prefs, told) {
+		s.notify(ctx, uid, fmt.Sprintf("%s commented on the card %q", a.Name, card.Title), cardLink(g.Board, cardID))
 	}
 	list, err := s.Comments(ctx, g, cardID)
 	if err != nil {

@@ -10,7 +10,7 @@ import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
 import { ask, Avatar, Button, IconButton, Loading, toast } from '../../ui/ui'
 import { activityText } from './activity'
-import { COLORS, dapi, textOn, type ACL, type Activity, type BoardView, type Label, type Trash } from './dapi'
+import { COLORS, dapi, textOn, type ACL, type Activity, type BoardView, type Label, type Notify, type Trash } from './dapi'
 import '../../ui/shared.css'
 
 const tabs = [
@@ -70,6 +70,7 @@ function Sharing({ view, me, onChanged }: { view: BoardView; me: number; onChang
   }
   return (
     <div className="deck-sharing">
+      <Notifications view={view} />
       {p.share && (
         <RecipientSearch label="Share with" placeholder="Name, group or team" kinds={['user', 'group', 'team']} onPick={share}
           skip={(r) => (r.kind === 'user' && (r.id === b.owner.id || r.id === me)) || view.acl.some((a) => a.subject.kind === r.kind && a.subject.id === r.id)} />
@@ -110,6 +111,34 @@ function Sharing({ view, me, onChanged }: { view: BoardView; me: number; onChang
           try { await dapi.leave(b.id); await onChanged() } catch (e) { fail(e) }
         }}>Leave board</Button>
       )}
+    </div>
+  )
+}
+
+// Notifications is what the reader is told about this board: everything
+// on it (as watching a board on Trello), only what is theirs (the
+// default), or nothing. Each person chooses for themselves.
+function Notifications({ view }: { view: BoardView }) {
+  const [notify, setNotify] = useState<Notify>(view.notify)
+  useEffect(() => setNotify(view.notify), [view.notify])
+  return (
+    <div className="field">
+      <label htmlFor="deck-notify">Notify me about</label>
+      <select id="deck-notify" value={notify} onChange={async (e) => {
+        const v = e.target.value as Notify
+        const before = notify
+        setNotify(v)
+        try {
+          await dapi.setNotify(view.board.id, v)
+        } catch (err) {
+          setNotify(before)
+          fail(err)
+        }
+      }}>
+        <option value="all">Everything on this board</option>
+        <option value="mine">Mentions, assignments and my cards</option>
+        <option value="none">Nothing</option>
+      </select>
     </div>
   )
 }

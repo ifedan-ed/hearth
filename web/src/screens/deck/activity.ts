@@ -26,6 +26,10 @@ export function activityText(a: Activity): string {
     case 'card_described': return 'changed the description'
     case 'card_due_set': return `set the due date to ${d.due ? new Date(s(d.due)).toLocaleString() : ''}`
     case 'card_due_cleared': return 'removed the due date'
+    case 'card_start_set': return `set the start date to ${d.start ? new Date(s(d.start)).toLocaleString() : ''}`
+    case 'card_start_cleared': return 'removed the start date'
+    case 'card_linked': return d.title ? `linked the card ${s(d.title)}` : 'linked a card on another board'
+    case 'card_unlinked': return d.title ? `unlinked the card ${s(d.title)}` : 'unlinked a card on another board'
     case 'card_done': return 'marked the card as done'
     case 'card_undone': return 'marked the card as not done'
     case 'card_archived': return 'archived the card'

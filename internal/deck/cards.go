@@ -22,12 +22,22 @@ func (s *Service) cardsOf(ctx context.Context, q *store.Queries, rows []store.De
 		ids[i] = r.ID
 		at[r.ID] = i
 		c := Card{ID: r.ID, BoardID: r.BoardID, StackID: r.StackID, Title: r.Title, Description: r.Description, Position: r.Position,
-			DueAt: utc(r.DueAt), DoneAt: utc(r.DoneAt), Archived: r.Archived, Labels: []int64{}, Assignees: []Subject{}, Comments: r.Comments,
+			StartAt: utc(r.StartAt), DueAt: utc(r.DueAt), DoneAt: utc(r.DoneAt), Archived: r.Archived, Labels: []int64{}, Assignees: []Subject{}, Comments: r.Comments,
 			Attachments: r.Attachments, CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC(), Version: r.Version}
 		if r.OwnerID != nil {
 			c.OwnerID = *r.OwnerID
 		}
+		if r.CoverID != nil {
+			c.Cover = *r.CoverID
+		}
 		out = append(out, c)
+	}
+	links, err := q.DeckCardLinkCounts(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range links {
+		out[at[l.CardID]].Links = l.Links
 	}
 	labels, err := q.DeckCardLabels(ctx, ids)
 	if err != nil {
@@ -104,6 +114,7 @@ func (s *Service) ArchivedCards(ctx context.Context, g Grant) ([]Card, error) {
 type NewCard struct {
 	Title       string     `json:"title" maxLength:"255"`
 	Description string     `json:"description,omitempty" maxLength:"100000"`
+	StartAt     *time.Time `json:"startAt,omitempty"`
 	DueAt       *time.Time `json:"dueAt,omitempty"`
 	// After: the card it goes right after (0: at the end of the stack).
 	After int64 `json:"after,omitempty"`
@@ -116,6 +127,9 @@ func (s *Service) CreateCard(ctx context.Context, a Actor, g Grant, stackID int6
 	t, err := title(n.Title, 255)
 	if err != nil {
 		return Card{}, err
+	}
+	if !startFits(n.StartAt, n.DueAt) {
+		return Card{}, ErrBadStart
 	}
 	var c Card
 	err = s.tx(ctx, func(q *store.Queries) error {
@@ -146,7 +160,7 @@ func (s *Service) CreateCard(ctx context.Context, a Actor, g Grant, stackID int6
 			pos = p
 		}
 		id, err := q.CreateDeckCard(ctx, store.CreateDeckCardParams{BoardID: g.Board, StackID: stackID, Title: t, Description: n.Description,
-			Position: pos, OwnerID: &a.ID, DueAt: n.DueAt, CreatedAt: s.now()})
+			Position: pos, OwnerID: &a.ID, DueAt: utc(n.DueAt), StartAt: utc(n.StartAt), CreatedAt: s.now()})
 		if err != nil {
 			return err
 		}
@@ -160,6 +174,9 @@ func (s *Service) CreateCard(ctx context.Context, a Actor, g Grant, stackID int6
 	}
 	s.scheduleDue(ctx, c)
 	s.publish(ctx, Change{Board: g.Board, By: a.ID, Cards: []Card{c}})
+	if b, err := s.q.DeckBoard(ctx, g.Board); err == nil {
+		s.tellWatchers(ctx, g.Board, a.ID, nil, fmt.Sprintf("%s added the card %q on %q", a.Name, c.Title, b.Title), cardLink(g.Board, c.ID))
+	}
 	return c, nil
 }
 
@@ -197,13 +214,22 @@ type CardEdit struct {
 	Description *string    `json:"description,omitempty" maxLength:"100000"`
 	DueAt       *time.Time `json:"dueAt,omitempty"`
 	// ClearDue removes the due date.
-	ClearDue bool  `json:"clearDue,omitempty"`
-	Done     *bool `json:"done,omitempty"`
-	Archived *bool `json:"archived,omitempty"`
+	ClearDue bool       `json:"clearDue,omitempty"`
+	StartAt  *time.Time `json:"startAt,omitempty"`
+	// ClearStart removes the start date.
+	ClearStart bool  `json:"clearStart,omitempty"`
+	Done       *bool `json:"done,omitempty"`
+	Archived   *bool `json:"archived,omitempty"`
 }
 
-// UpdateCard changes a card's title, description, due date, done or
-// archived state, recording each in its history.
+// startFits says whether a start and a due date go together: either may
+// be missing, and the start is never after the due date.
+func startFits(start, due *time.Time) bool {
+	return start == nil || due == nil || !start.After(*due)
+}
+
+// UpdateCard changes a card's title, description, start and due dates,
+// done or archived state, recording each in its history.
 func (s *Service) UpdateCard(ctx context.Context, a Actor, g Grant, id int64, e CardEdit) (Card, error) {
 	var c Card
 	err := s.tx(ctx, func(q *store.Queries) error {
@@ -211,7 +237,7 @@ func (s *Service) UpdateCard(ctx context.Context, a Actor, g Grant, id int64, e 
 		if err != nil {
 			return err
 		}
-		next := store.UpdateDeckCardParams{ID: id, Title: cur.Title, Description: cur.Description, DueAt: cur.DueAt, DoneAt: cur.DoneAt, Archived: cur.Archived}
+		next := store.UpdateDeckCardParams{ID: id, Title: cur.Title, Description: cur.Description, DueAt: cur.DueAt, DoneAt: cur.DoneAt, Archived: cur.Archived, StartAt: cur.StartAt}
 		var acts []func() error
 		act := func(action string, d map[string]any) {
 			acts = append(acts, func() error { return s.record(ctx, q, g.Board, id, a, action, d) })
@@ -238,6 +264,18 @@ func (s *Service) UpdateCard(ctx context.Context, a Actor, g Grant, id int64, e 
 			d := e.DueAt.UTC()
 			next.DueAt = &d
 			act("card_due_set", map[string]any{"due": d})
+		}
+		switch {
+		case e.ClearStart && cur.StartAt != nil:
+			next.StartAt = nil
+			act("card_start_cleared", nil)
+		case e.StartAt != nil && (cur.StartAt == nil || !cur.StartAt.Equal(*e.StartAt)):
+			d := e.StartAt.UTC()
+			next.StartAt = &d
+			act("card_start_set", map[string]any{"start": d})
+		}
+		if !startFits(next.StartAt, next.DueAt) {
+			return ErrBadStart
 		}
 		if e.Done != nil && *e.Done != (cur.DoneAt != nil) {
 			if *e.Done {
@@ -426,9 +464,10 @@ func (s *Service) SetAssignees(ctx context.Context, a Actor, g Grant, id int64, 
 	}
 	s.publish(ctx, Change{Board: g.Board, By: a.ID, Cards: []Card{c}, Detail: id})
 	if b, err := s.q.DeckBoard(ctx, g.Board); err == nil {
+		prefs := s.boardPrefs(ctx, g.Board)
 		for _, uid := range s.usersOf(ctx, g.Board, newSubjects(cur.Assignees, c.Assignees)) {
 			if uid != a.ID {
-				s.notify(ctx, uid, fmt.Sprintf("%s assigned you to the card %q on %q", a.Name, c.Title, b.Title), cardLink(g.Board, id))
+				s.tell(ctx, prefs, uid, fmt.Sprintf("%s assigned you to the card %q on %q", a.Name, c.Title, b.Title), cardLink(g.Board, id))
 			}
 		}
 	}

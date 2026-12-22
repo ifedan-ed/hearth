@@ -68,8 +68,10 @@ func (s *Service) scheduleDue(ctx context.Context, c Card) {
 }
 
 // remind tells a due card's assignees (each person behind a group or
-// team too) that it is due; with nobody assigned, its maker. Nothing is
-// sent for a card done, archived, deleted, or due at another time now.
+// team too) that it is due; with nobody assigned, its maker; and those
+// following the whole board. Nobody who turned the board's notifications
+// off is told. Nothing is sent for a card done, archived, deleted, or
+// due at another time now.
 func (s *Service) remind(ctx context.Context, p duePayload) error {
 	c, err := s.q.DeckCardDue(ctx, p.Card)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -95,8 +97,16 @@ func (s *Service) remind(ctx context.Context, p duePayload) error {
 	} else if c.OwnerID != nil {
 		to = []int64{*c.OwnerID}
 	}
+	prefs := s.boardPrefs(ctx, c.BoardID)
+	told := map[int64]bool{}
+	msg := fmt.Sprintf("The card %q on %q is due", c.Title, c.BoardTitle)
 	for _, uid := range to {
-		s.notify(ctx, uid, fmt.Sprintf("The card %q on %q is due", c.Title, c.BoardTitle), cardLink(c.BoardID, c.ID))
+		told[uid] = true
+		s.tell(ctx, prefs, uid, msg, cardLink(c.BoardID, c.ID))
+	}
+	// Those following the whole board hear of every card falling due.
+	for _, uid := range s.watchers(ctx, c.BoardID, prefs, told) {
+		s.notify(ctx, uid, msg, cardLink(c.BoardID, c.ID))
 	}
 	return nil
 }
@@ -104,18 +114,20 @@ func (s *Service) remind(ctx context.Context, p duePayload) error {
 // DueCard is a card with a due date, as Upcoming, the dashboard, Calendar
 // and the Copilot list it.
 type DueCard struct {
-	ID         int64     `json:"id"`
-	BoardID    int64     `json:"boardId"`
-	Title      string    `json:"title"`
-	DueAt      time.Time `json:"dueAt"`
-	Board      string    `json:"board"`
-	BoardColor string    `json:"boardColor"`
-	Stack      string    `json:"stack"`
+	ID      int64     `json:"id"`
+	BoardID int64     `json:"boardId"`
+	Title   string    `json:"title"`
+	DueAt   time.Time `json:"dueAt"`
+	// StartAt: when the work starts (Calendar draws the span to DueAt).
+	StartAt    *time.Time `json:"startAt,omitempty"`
+	Board      string     `json:"board"`
+	BoardColor string     `json:"boardColor"`
+	Stack      string     `json:"stack"`
 }
 
-// Due lists open cards due between two times on the boards a person may
-// read; mine keeps those assigned to them (or to nobody), as Deck's
-// Upcoming cards does.
+// Due lists open cards whose span (start to due, or the due time alone)
+// meets the time from..to, on the boards a person may read; mine keeps
+// those assigned to them (or to nobody), as Deck's Upcoming cards does.
 func (s *Service) Due(ctx context.Context, a Actor, from, to time.Time, mine bool, limit int32) ([]DueCard, error) {
 	rows, err := s.q.DeckDueCards(ctx, store.DeckDueCardsParams{FromAt: &from, ToAt: &to, UserID: a.ID, Mine: mine, Lim: limit})
 	if err != nil {
@@ -123,7 +135,7 @@ func (s *Service) Due(ctx context.Context, a Actor, from, to time.Time, mine boo
 	}
 	out := make([]DueCard, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, DueCard{ID: r.ID, BoardID: r.BoardID, Title: r.Title, DueAt: r.DueAt.UTC(), Board: r.BoardTitle, BoardColor: r.BoardColor, Stack: r.StackTitle})
+		out = append(out, DueCard{ID: r.ID, BoardID: r.BoardID, Title: r.Title, DueAt: r.DueAt.UTC(), StartAt: utc(r.StartAt), Board: r.BoardTitle, BoardColor: r.BoardColor, Stack: r.StackTitle})
 	}
 	return out, nil
 }

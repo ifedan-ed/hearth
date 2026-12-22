@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Avatar } from '../../ui/ui'
 import { Icon } from '../../ui/icons'
-import { checklist, dueState, dueText, textOn, type Card, type Label } from './dapi'
+import { checklist, dapi, dueState, spanText, textOn, type Card, type Label } from './dapi'
 import { zones } from './drag'
 
 // A stack longer than this is windowed.
@@ -146,18 +146,21 @@ type TileProps = {
   onKeyDown: (e: KeyboardEvent<HTMLElement>) => void
 }
 
-// CardTile is a card as a stack shows it, as Deck's: the title, its
-// labels, then a row of what it has (due date, description, comments,
-// checklist, attachments) and its people. Enter or a click opens it;
-// Space picks it up to move it with the arrows.
+// CardTile is a card as a stack shows it, as Deck's: its cover picture
+// (a thumbnail Files made, loaded when the tile comes near the screen),
+// the title, its labels, then a row of what it has (dates, description,
+// comments, checklist, attachments, links) and its people. Enter or a
+// click opens it; Space picks it up to move it with the arrows.
 export function CardTile({ card: c, labels, dragging, grabbed, canEdit, onOpen, onMenu, onPointerDown, onKeyDown }: TileProps) {
   const list = checklist(c.description)
   const due = dueState(c.dueAt, !!c.doneAt)
+  const dates = due ?? (c.startAt ? 'later' : null)
   const people = c.assignees.slice(0, 3)
   return (
     <article className={`deck-card${dragging ? ' dragging' : ''}${grabbed ? ' grabbed' : ''}${c.doneAt ? ' done' : ''}`} tabIndex={0}
       aria-label={c.title} aria-roledescription={canEdit ? 'Card, press Space to move' : 'Card'}
       onClick={onOpen} onKeyDown={onKeyDown} onPointerDown={canEdit ? onPointerDown : undefined} onContextMenu={onMenu}>
+      {c.cover ? <Cover id={c.cover} /> : null}
       <div className="deck-card-top">
         <h3 className="deck-card-title">{c.doneAt && <Icon name="check" size={16} />}{c.title}</h3>
         <button type="button" className="icon-btn deck-card-more" aria-label={`Actions for ${c.title}`}
@@ -170,17 +173,18 @@ export function CardTile({ card: c, labels, dragging, grabbed, canEdit, onOpen, 
           ))}
         </ul>
       )}
-      {(due || c.description || c.comments > 0 || list.total > 0 || c.attachments > 0 || people.length > 0) && (
+      {(dates || c.description || c.comments > 0 || list.total > 0 || c.attachments > 0 || c.links > 0 || people.length > 0) && (
         <div className="deck-card-meta">
-          {due && c.dueAt && (
-            <span className={`deck-due ${due}`} title={new Date(c.dueAt).toLocaleString()}>
-              <Icon name="clock" size={16} />{dueText(c.dueAt)}
+          {dates && (
+            <span className={`deck-due ${dates}`} title={[c.startAt && 'Starts ' + new Date(c.startAt).toLocaleString(), c.dueAt && 'Due ' + new Date(c.dueAt).toLocaleString()].filter(Boolean).join(', ')}>
+              <Icon name="clock" size={16} />{spanText(c.startAt, c.dueAt)}
             </span>
           )}
           {c.description && list.total === 0 && <span className="deck-meta-icon" title="Description"><Icon name="text" size={16} /></span>}
           {c.comments > 0 && <span className="deck-meta-icon" title={`${c.comments} comments`}><Icon name="chat" size={16} />{c.comments}</span>}
           {list.total > 0 && <span className={`deck-meta-icon${list.done === list.total ? ' complete' : ''}`} title="Checklist"><Icon name="checkSquare" size={16} />{list.done}/{list.total}</span>}
           {c.attachments > 0 && <span className="deck-meta-icon" title={`${c.attachments} attachments`}><Icon name="paperclip" size={16} />{c.attachments}</span>}
+          {c.links > 0 && <span className="deck-meta-icon" title={`${c.links} linked ${c.links === 1 ? 'card' : 'cards'}`}><Icon name="link" size={16} />{c.links}</span>}
           {people.length > 0 && (
             <span className="deck-avatars" aria-label={'Assigned to ' + c.assignees.map((a) => a.name).join(', ')}>
               {people.map((a) => <span key={a.kind + a.id} title={a.name}><Avatar name={a.name ?? '?'} size={26} /></span>)}
@@ -191,4 +195,13 @@ export function CardTile({ card: c, labels, dragging, grabbed, canEdit, onOpen, 
       )}
     </article>
   )
+}
+
+// Cover is a card's picture on its tile: a fixed height (so a windowed
+// stack's estimate holds and nothing jumps as it loads), cropped to fill,
+// loaded lazily; one that cannot be shown (its file gone) takes no room.
+function Cover({ id }: { id: number }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return null
+  return <img className="deck-cover" src={dapi.thumbURL(id, 512)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} />
 }

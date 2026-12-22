@@ -202,3 +202,42 @@ a.deck-file-name:hover { text-decoration: underline; }
 @media (max-width: 719px) {
   .deck-app :is(input, select, textarea) { font-size: var(--font-size-400); }
 }
+
+/* A card's cover: its picture across the tile's top, a fixed height so a
+   long stack's windowing estimate holds and nothing moves as it loads. */
+.deck-cover { display: block; width: calc(100% + 16px); height: 120px; margin: -8px -6px 0 -10px; object-fit: cover; border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: var(--surface-2); }
+.deck-file-thumb { width: 40px; height: 40px; flex: none; object-fit: cover; border-radius: var(--radius-sm); background: var(--surface-2); }
+
+/* The card's dates: Start and Due, each a field with its own clear. */
+.deck-dates { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 10px; }
+.deck-date-name { color: var(--muted); font-size: var(--font-size-300); }
+.deck-date { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.deck-date input { flex: 1; min-width: 0; min-height: 34px; border: 2px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; padding: 0 8px; }
+.deck-date input.deck-due-overdue { border-color: var(--danger); color: var(--danger); }
+
+/* Links to other cards. */
+.deck-links { display: flex; flex-direction: column; gap: 6px; }
+.deck-link-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.deck-link-list li { display: flex; align-items: center; gap: 8px; min-height: 48px; border-bottom: 1px solid var(--border); }
+.deck-link-list li.done .deck-link-title { color: var(--muted); text-decoration: line-through; }
+.deck-link-text { flex: 1; min-width: 0; display: flex; flex-direction: column; color: var(--text); text-decoration: none; padding: 4px 0; }
+.deck-link-text:hover .deck-link-title { text-decoration: underline; }
+.deck-link-text .muted { font-size: var(--font-size-200); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deck-link-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deck-link-add { align-self: flex-start; }
+.deck-link-find { display: flex; flex-direction: column; gap: 8px; }
+.deck-link-find input { min-height: 34px; border: 2px solid var(--focus); border-radius: var(--radius-sm); padding: 0 8px; font: inherit; background: var(--surface); color: var(--text); }
+.deck-link-find input:focus { outline: none; }
+.deck-link-find .deck-pick { margin: 0; }
+.deck-pick-row:disabled { cursor: default; color: var(--muted); }
+.deck-pick-name .muted { font-size: var(--font-size-200); }
+
+/* Filtering a board: the choices' sheet and the chips of what is on. */
+.deck-filter-form { display: flex; flex-direction: column; gap: 16px; margin-bottom: 16px; }
+.deck-filter-form fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.deck-filter-form legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
+.deck-check { display: flex; align-items: center; gap: 10px; min-height: max(36px, var(--click)); cursor: pointer; }
+.deck-check input { width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+.deck-filter-chips { display: flex; align-items: center; gap: 8px; padding: 0 16px 8px; flex: none; color: var(--muted); }
+.deck-filter-chips .chips { flex: 1; min-width: 0; }
+.deck-filter-chips .chip { color: var(--text); }

@@ -327,6 +327,25 @@ directly inside it), `bad_audiobook` (not an audio file that can be
 read), `protected` (copy-protected by a store), `too_many_tracks` (more
 than 1000 audio files in one folder).
 
+## Deck cards and boards
+
+Reading needs access to the board, and changes need the right to edit it.
+
+- `PUT /api/v1/deck/cards/{card}/cover` with `{"attachment": <id>}` shows
+  a picture attached to the card as its cover; `0` removes the cover.
+  Get a small copy of an
+  attached picture with
+  `GET /api/v1/deck/attachments/{attachment}/preview`. An attachment
+  with no picture answers 404 `no_preview`.
+- `POST /api/v1/deck/cards/{card}/links` with `{"card": <id>}` links two
+  cards, on the same board or on different ones. Both cards show the
+  link. `DELETE /api/v1/deck/cards/{card}/links/{other}` removes it.
+- `GET /api/v1/deck/cards/{card}/links` lists the linked cards the
+  person can open. Cards on boards closed to them are only counted.
+- `PUT /api/v1/deck/boards/{board}/notify` with `{"notify": "mine"}`
+  sets what the signed-in person is told about a board: `all`, `mine`
+  or `none`.
+
 ## Webhooks and bots
 
 A Talk webhook lets a service post into a Standard chat:

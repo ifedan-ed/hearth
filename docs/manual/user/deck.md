@@ -79,8 +79,10 @@ phone.
 - Labels: the board's labels.
 - Assigned to: select Assign someone and choose people, groups or
   teams.
-- Due: a date and time, with Mark as done. Overdue cards are shown in
-  red, and the people assigned are told when the card falls due.
+- Dates: a Start and a Due date and time, with Mark as done. The start
+  cannot be after the due date. Overdue cards are shown in red, and the
+  people assigned are told when the card falls due.
+- Linked cards: other cards this one is linked to. See Linking cards.
 - Description: written in Markdown. Lines that start with `- [ ]`
   become a checklist that you tick on the card. The card's tile shows
   how many are done, such as 2/3.
@@ -107,6 +109,23 @@ If Hearth says the selected file changed, close the picker and choose
 the file again. Remove takes an attachment off the card and leaves the
 file in Files.
 
+## Giving a card a cover
+
+The first picture attached to a card becomes its cover, shown across
+the top of its tile. To change it, open the card and select
+Attachments, then select Make cover beside another picture, or Remove
+cover.
+
+## Linking cards
+
+1. Open a card and select Link a card under Linked cards.
+2. Type words from the other card's title.
+3. Select the card.
+
+The link shows on both cards. Select a linked card to open it, or the x
+beside it to unlink it. A card on a board you cannot open is counted,
+not shown.
+
 ## Reading an attachment
 
 Open the card and select Attachments. Select the file name.
@@ -130,8 +149,31 @@ For a longer document, enter the Page number and press Enter.
 Upcoming cards lists the cards with a due date across all your boards,
 grouped as Overdue, Today, Tomorrow, Next 7 days and Later.
 
-Cards with a due date also show in Calendar in their board's colour, and
-on Home.
+Cards with a due date also show in Calendar in their board's colour,
+from their start date when they have one, and on Home. In Tasks, Deck
+cards lists the cards due for you; select the circle to mark one done,
+or the card to open it in Deck.
+
+## Filtering a board
+
+Select Filter cards above the board and tick what to show: Due
+(Overdue, Due in the next 7 days, No due date), Labels, and Assigned to
+(Me, the board's people, groups and teams, or Nobody). Select Done.
+Choices of one kind show cards matching any of them; different kinds
+narrow together. The filters on show under the board's title; select
+the x on one to take it off, or Clear filters. Cards cannot be moved
+while filters are on.
+
+## Choosing your notifications
+
+Open Board details. Under Sharing, set Notify me about:
+
+- Everything on this board: new cards, comments and due dates on every
+  card, besides the below.
+- Mentions, assignments and my cards: the default.
+- Nothing.
+
+The setting is yours alone and applies to that board.
 
 ## Searching cards
 
@@ -144,4 +186,6 @@ search box in the header finds boards and cards across Deck.
 2. Choose the Deck export (JSON) file.
 3. Select Import.
 
-Export board writes a board in the same format.
+Export board writes a board in the same format. Attachments travel
+with the board when you can open them in your own Files; on import,
+Hearth finds them in your Files and names those it cannot find.

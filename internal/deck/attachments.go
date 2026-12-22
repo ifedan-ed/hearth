@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/files"
@@ -122,12 +124,21 @@ func (s *Service) Attach(ctx context.Context, a Actor, g Grant, cardID int64, fi
 	return s.attachNode(ctx, a, g, cardID, n)
 }
 
+// attachNode puts a file on a card. A picture on a card with no cover
+// becomes its cover, as on Trello's boards: the first picture is
+// usually what the card is about, and the cover can be changed or taken
+// off in the card's attachments.
 func (s *Service) attachNode(ctx context.Context, a Actor, g Grant, cardID int64, n files.Node) (Attachment, error) {
 	var id int64
 	err := s.tx(ctx, func(q *store.Queries) error {
 		var err error
 		if id, err = q.CreateDeckAttachment(ctx, store.CreateDeckAttachmentParams{CardID: cardID, FileID: n.ID, AddedBy: a.ID, Name: n.Name, Size: n.Size, Mime: n.Mime}); err != nil {
 			return err
+		}
+		if isPicture(n.Mime) {
+			if _, err := q.SetDeckCardCoverIfNone(ctx, store.SetDeckCardCoverIfNoneParams{ID: cardID, CoverID: id}); err != nil {
+				return err
+			}
 		}
 		if err := q.BumpDeckCard(ctx, cardID); err != nil {
 			return err
@@ -251,4 +262,63 @@ func (s *Service) Detach(ctx context.Context, a Actor, g Grant, id int64) error 
 		s.cardChanged(ctx, a, g, r.CardID)
 	}
 	return err
+}
+
+// isPicture says whether a file can be a card's cover: a picture Files
+// makes thumbnails of.
+func isPicture(mime string) bool { return strings.HasPrefix(mime, "image/") }
+
+// SetCover makes one of a card's pictures its cover, or takes the cover
+// away (attachment 0).
+func (s *Service) SetCover(ctx context.Context, a Actor, g Grant, cardID, attachment int64) (Card, error) {
+	var cover *int64
+	if attachment != 0 {
+		r, err := s.q.DeckAttachment(ctx, attachment)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (r.CardID != cardID || !isPicture(r.Mime))) {
+			return Card{}, ErrNotPicture
+		}
+		if err != nil {
+			return Card{}, err
+		}
+		cover = &attachment
+	}
+	n, err := s.q.SetDeckCardCover(ctx, store.SetDeckCardCoverParams{ID: cardID, CoverID: cover})
+	if err != nil {
+		return Card{}, err
+	}
+	if n == 0 {
+		return Card{}, ErrNotPicture
+	}
+	c, err := s.cardByID(ctx, s.q, cardID)
+	if err != nil {
+		return Card{}, err
+	}
+	s.publish(ctx, Change{Board: g.Board, By: a.ID, Cards: []Card{c}, Detail: cardID})
+	return c, nil
+}
+
+// Thumbnail is an attachment's picture at a size (a card's cover, the
+// attachments' list), made by Files from the file as the person who
+// attached it reads it, and kept in Files' preview cache. etag changes
+// with the file.
+func (s *Service) Thumbnail(ctx context.Context, g Grant, id int64, side int) (data []byte, ctype, etag string, err error) {
+	r, err := s.q.DeckAttachment(ctx, id)
+	if err != nil {
+		return nil, "", "", err
+	}
+	if !isPicture(r.Mime) {
+		return nil, "", "", files.ErrNoPreview
+	}
+	u, err := s.userFiles(ctx, r.AddedBy)
+	if err != nil {
+		return nil, "", "", ErrGone
+	}
+	nodes, err := s.files.ByIDs(ctx, u, []int64{r.FileID})
+	if err != nil {
+		return nil, "", "", err
+	}
+	if len(nodes) == 0 || nodes[0].IsDir || !nodes[0].Perm.Has(files.PermRead) {
+		return nil, "", "", ErrGone
+	}
+	return s.files.PreviewSelected(ctx, u, nodes[0], side, side)
 }

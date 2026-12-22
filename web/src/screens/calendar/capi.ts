@@ -63,8 +63,9 @@ export const capi = {
 // collection, read only; opening one opens the card in Deck.
 export const DECK_CALENDAR = -1
 
-// deckDue are the open Deck cards due in a range, as calendar entries
-// (half an hour up to the due time), in their board's colour.
+// deckDue are the open Deck cards in a range, as calendar entries in
+// their board's colour: from the card's start to its due time, or the
+// half hour up to the due time when it has no start.
 export async function deckDue(from: number, to: number, signal?: AbortSignal): Promise<Occ[]> {
   const q = `from=${enc(new Date(from).toISOString())}&to=${enc(new Date(to).toISOString())}`
   const r = await fetch(`/api/v1/deck/due?${q}`, { credentials: 'same-origin', signal })
@@ -72,8 +73,9 @@ export async function deckDue(from: number, to: number, signal?: AbortSignal): P
   const d = (await r.json()) as Schemas['DeckDueOutBody']
   return (d.cards ?? []).map((c) => {
     const end = Date.parse(c.dueAt)
+    const start = c.startAt && Date.parse(c.startAt) < end ? c.startAt : new Date(end - 30 * 60_000).toISOString()
     return {
-      calendarId: DECK_CALENDAR, uri: `deck-${c.boardId}-${c.id}`, title: c.title, start: new Date(end - 30 * 60_000).toISOString(), end: c.dueAt,
+      calendarId: DECK_CALENDAR, uri: `deck-${c.boardId}-${c.id}`, title: c.title, start, end: c.dueAt,
       allDay: false, busy: false, invited: false, recurring: false, etag: '', color: '#' + c.boardColor, location: c.board,
     }
   })

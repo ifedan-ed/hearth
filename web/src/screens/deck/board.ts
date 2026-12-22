@@ -98,3 +98,44 @@ export function matches(c: Card, words: string[], labelTitle: (id: number) => st
   const hay = [c.title, c.description, ...c.labels.map(labelTitle), ...c.assignees.map((a) => a.name ?? '')].join(' ').toLowerCase()
   return words.every((w) => hay.includes(w))
 }
+
+// CardFilter narrows a board's cards, as Trello's and Planner's filters
+// do: any of the labels chosen, any of the people chosen (a person, or
+// "nobody"), any of the due spans chosen. Empty lists leave cards be.
+export type DueSpan = 'overdue' | 'week' | 'none'
+export type CardFilter = { labels: number[]; people: string[]; due: DueSpan[] }
+export const noFilter: CardFilter = { labels: [], people: [], due: [] }
+
+// NOBODY is the people filter's choice for cards assigned to no one.
+export const NOBODY = 'nobody'
+
+// personKey names an assignee in the people filter ("user:3").
+export const personKey = (a: { kind: string; id: number }) => `${a.kind}:${a.id}`
+
+export function filterCount(f: CardFilter): number {
+  return f.labels.length + f.people.length + f.due.length
+}
+
+// dueSpan says which due span a card is in: overdue (not done), due
+// before the end of the coming seven days, or none. A card due later is
+// in no span.
+export function dueSpan(c: Card, now = Date.now()): DueSpan | null {
+  if (!c.dueAt) return 'none'
+  const t = Date.parse(c.dueAt)
+  if (t < now) return c.doneAt ? null : 'overdue'
+  return t < now + 7 * 864e5 ? 'week' : null
+}
+
+// passes says whether a card is in a filter.
+export function passes(c: Card, f: CardFilter, now = Date.now()): boolean {
+  if (f.labels.length && !c.labels.some((l) => f.labels.includes(l))) return false
+  if (f.people.length) {
+    const keys = c.assignees.length ? c.assignees.map(personKey) : [NOBODY]
+    if (!keys.some((k) => f.people.includes(k))) return false
+  }
+  if (f.due.length) {
+    const s = dueSpan(c, now)
+    if (!s || !f.due.includes(s)) return false
+  }
+  return true
+}

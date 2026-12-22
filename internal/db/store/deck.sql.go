@@ -96,6 +96,25 @@ func (q *Queries) AddDeckCardLabels(ctx context.Context, arg AddDeckCardLabelsPa
 	return err
 }
 
+const addDeckCardLink = `-- name: AddDeckCardLink :execrows
+INSERT INTO deck_card_links (card_id, other_id, added_by) VALUES (least($1::bigint, $2::bigint), greatest($1::bigint, $2::bigint), $3)
+ON CONFLICT DO NOTHING
+`
+
+type AddDeckCardLinkParams struct {
+	A       int64
+	B       int64
+	AddedBy *int64
+}
+
+func (q *Queries) AddDeckCardLink(ctx context.Context, arg AddDeckCardLinkParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addDeckCardLink, arg.A, arg.B, arg.AddedBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const archiveDeckStackCards = `-- name: ArchiveDeckStackCards :many
 UPDATE deck_cards SET archived = true, updated_at = now(), version = version + 1
 WHERE stack_id = $1 AND archived = false AND deleted_at IS NULL RETURNING id
@@ -136,6 +155,20 @@ DELETE FROM deck_assignees WHERE card_id = $1
 
 func (q *Queries) ClearDeckAssignees(ctx context.Context, cardID int64) error {
 	_, err := q.db.Exec(ctx, clearDeckAssignees, cardID)
+	return err
+}
+
+const clearDeckBoardNotify = `-- name: ClearDeckBoardNotify :exec
+DELETE FROM deck_board_prefs WHERE board_id = $1 AND user_id = $2
+`
+
+type ClearDeckBoardNotifyParams struct {
+	BoardID int64
+	UserID  int64
+}
+
+func (q *Queries) ClearDeckBoardNotify(ctx context.Context, arg ClearDeckBoardNotifyParams) error {
+	_, err := q.db.Exec(ctx, clearDeckBoardNotify, arg.BoardID, arg.UserID)
 	return err
 }
 
@@ -193,8 +226,8 @@ func (q *Queries) CreateDeckBoard(ctx context.Context, arg CreateDeckBoardParams
 }
 
 const createDeckCard = `-- name: CreateDeckCard :one
-INSERT INTO deck_cards (board_id, stack_id, title, description, position, owner_id, due_at, done_at, archived, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $7, $8, $9, $6, $10, $10)
+INSERT INTO deck_cards (board_id, stack_id, title, description, position, owner_id, due_at, done_at, archived, created_at, updated_at, start_at)
+VALUES ($1, $2, $3, $4, $5, $7, $8, $9, $6, $10, $10, $11)
 RETURNING id
 `
 
@@ -209,6 +242,7 @@ type CreateDeckCardParams struct {
 	DueAt       *time.Time
 	DoneAt      *time.Time
 	CreatedAt   time.Time
+	StartAt     *time.Time
 }
 
 func (q *Queries) CreateDeckCard(ctx context.Context, arg CreateDeckCardParams) (int64, error) {
@@ -223,6 +257,7 @@ func (q *Queries) CreateDeckCard(ctx context.Context, arg CreateDeckCardParams) 
 		arg.DueAt,
 		arg.DoneAt,
 		arg.CreatedAt,
+		arg.StartAt,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -589,6 +624,42 @@ func (q *Queries) DeckBoardAccess(ctx context.Context, arg DeckBoardAccessParams
 	return i, err
 }
 
+const deckBoardAttachments = `-- name: DeckBoardAttachments :many
+SELECT a.id, a.card_id, a.file_id, a.added_by, a.name, a.size, a.mime, a.created_at
+FROM deck_attachments a JOIN deck_cards c ON c.id = a.card_id
+WHERE c.board_id = $1 AND c.deleted_at IS NULL ORDER BY a.card_id, a.id
+`
+
+// Every attachment on a board's live cards (an export, a duplicate).
+func (q *Queries) DeckBoardAttachments(ctx context.Context, boardID int64) ([]DeckAttachment, error) {
+	rows, err := q.db.Query(ctx, deckBoardAttachments, boardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeckAttachment{}
+	for rows.Next() {
+		var i DeckAttachment
+		if err := rows.Scan(
+			&i.ID,
+			&i.CardID,
+			&i.FileID,
+			&i.AddedBy,
+			&i.Name,
+			&i.Size,
+			&i.Mime,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deckBoardAuthors = `-- name: DeckBoardAuthors :many
 SELECT DISTINCT m.author_id::bigint AS id FROM deck_comments m JOIN deck_cards c ON c.id = m.card_id
 WHERE c.board_id = $1::bigint AND m.author_id IS NOT NULL
@@ -639,6 +710,54 @@ func (q *Queries) DeckBoardMembers(ctx context.Context, boardID int64) ([]int64,
 			return nil, err
 		}
 		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deckBoardNotify = `-- name: DeckBoardNotify :one
+
+SELECT coalesce((SELECT notify FROM deck_board_prefs WHERE board_id = $1::bigint AND user_id = $2::bigint), 'mine')::text AS notify
+`
+
+type DeckBoardNotifyParams struct {
+	BoardID int64
+	UserID  int64
+}
+
+// Notifications per board ----------------------------------------------------
+func (q *Queries) DeckBoardNotify(ctx context.Context, arg DeckBoardNotifyParams) (string, error) {
+	row := q.db.QueryRow(ctx, deckBoardNotify, arg.BoardID, arg.UserID)
+	var notify string
+	err := row.Scan(&notify)
+	return notify, err
+}
+
+const deckBoardNotifyAll = `-- name: DeckBoardNotifyAll :many
+SELECT user_id, notify FROM deck_board_prefs WHERE board_id = $1
+`
+
+type DeckBoardNotifyAllRow struct {
+	UserID int64
+	Notify string
+}
+
+// The people of a board who chose a setting other than the default.
+func (q *Queries) DeckBoardNotifyAll(ctx context.Context, boardID int64) ([]DeckBoardNotifyAllRow, error) {
+	rows, err := q.db.Query(ctx, deckBoardNotifyAll, boardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeckBoardNotifyAllRow{}
+	for rows.Next() {
+		var i DeckBoardNotifyAllRow
+		if err := rows.Scan(&i.UserID, &i.Notify); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -906,6 +1025,99 @@ func (q *Queries) DeckCardLabels(ctx context.Context, ids []int64) ([]DeckCardLa
 	return items, nil
 }
 
+const deckCardLinkCounts = `-- name: DeckCardLinkCounts :many
+
+SELECT x.card_id::bigint AS card_id, count(*)::bigint AS links FROM (
+    SELECT l.card_id, l.other_id AS linked FROM deck_card_links l WHERE l.card_id = ANY($1::bigint[])
+    UNION ALL SELECT l.other_id, l.card_id FROM deck_card_links l WHERE l.other_id = ANY($1::bigint[])
+) x JOIN deck_cards o ON o.id = x.linked AND o.deleted_at IS NULL
+GROUP BY x.card_id
+`
+
+type DeckCardLinkCountsRow struct {
+	CardID int64
+	Links  int64
+}
+
+// Links ----------------------------------------------------------------------
+// How many live cards each of these cards is linked to (the tile's count).
+func (q *Queries) DeckCardLinkCounts(ctx context.Context, ids []int64) ([]DeckCardLinkCountsRow, error) {
+	rows, err := q.db.Query(ctx, deckCardLinkCounts, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeckCardLinkCountsRow{}
+	for rows.Next() {
+		var i DeckCardLinkCountsRow
+		if err := rows.Scan(&i.CardID, &i.Links); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deckCardLinks = `-- name: DeckCardLinks :many
+SELECT o.id, o.board_id, o.title, o.due_at, o.done_at, o.archived, b.title AS board_title, b.color AS board_color, s.title AS stack_title,
+       (b.deleted_at IS NOT NULL OR s.deleted_at IS NOT NULL)::boolean AS gone
+FROM (SELECT l.other_id AS id FROM deck_card_links l WHERE l.card_id = $1::bigint
+      UNION ALL SELECT l.card_id FROM deck_card_links l WHERE l.other_id = $1::bigint) x
+JOIN deck_cards o ON o.id = x.id AND o.deleted_at IS NULL
+JOIN deck_boards b ON b.id = o.board_id
+JOIN deck_stacks s ON s.id = o.stack_id
+ORDER BY lower(o.title), o.id
+`
+
+type DeckCardLinksRow struct {
+	ID         int64
+	BoardID    int64
+	Title      string
+	DueAt      *time.Time
+	DoneAt     *time.Time
+	Archived   bool
+	BoardTitle string
+	BoardColor string
+	StackTitle string
+	Gone       bool
+}
+
+// The live cards one card is linked to, with where they are (the reader's
+// access to each is checked by the caller).
+func (q *Queries) DeckCardLinks(ctx context.Context, cardID int64) ([]DeckCardLinksRow, error) {
+	rows, err := q.db.Query(ctx, deckCardLinks, cardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeckCardLinksRow{}
+	for rows.Next() {
+		var i DeckCardLinksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.BoardID,
+			&i.Title,
+			&i.DueAt,
+			&i.DoneAt,
+			&i.Archived,
+			&i.BoardTitle,
+			&i.BoardColor,
+			&i.StackTitle,
+			&i.Gone,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deckCardPositions = `-- name: DeckCardPositions :many
 SELECT id, position FROM deck_cards WHERE stack_id = $1 ORDER BY position, id
 `
@@ -940,7 +1152,7 @@ func (q *Queries) DeckCardPositions(ctx context.Context, stackID int64) ([]DeckC
 const deckCards = `-- name: DeckCards :many
 
 SELECT c.id, c.board_id, c.stack_id, c.title, c.description, c.position, c.owner_id, c.due_at, c.done_at, c.archived,
-       c.deleted_at, c.created_at, c.updated_at, c.version,
+       c.deleted_at, c.created_at, c.updated_at, c.version, c.start_at, c.cover_id,
        (SELECT count(*) FROM deck_comments m WHERE m.card_id = c.id)::bigint AS comments,
        (SELECT count(*) FROM deck_attachments t WHERE t.card_id = c.id)::bigint AS attachments
 FROM deck_cards c
@@ -969,6 +1181,8 @@ type DeckCardsRow struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	Version     int64
+	StartAt     *time.Time
+	CoverID     *int64
 	Comments    int64
 	Attachments int64
 }
@@ -999,6 +1213,8 @@ func (q *Queries) DeckCards(ctx context.Context, arg DeckCardsParams) ([]DeckCar
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Version,
+			&i.StartAt,
+			&i.CoverID,
 			&i.Comments,
 			&i.Attachments,
 		); err != nil {
@@ -1014,7 +1230,7 @@ func (q *Queries) DeckCards(ctx context.Context, arg DeckCardsParams) ([]DeckCar
 
 const deckCardsByID = `-- name: DeckCardsByID :many
 SELECT c.id, c.board_id, c.stack_id, c.title, c.description, c.position, c.owner_id, c.due_at, c.done_at, c.archived,
-       c.deleted_at, c.created_at, c.updated_at, c.version,
+       c.deleted_at, c.created_at, c.updated_at, c.version, c.start_at, c.cover_id,
        (SELECT count(*) FROM deck_comments m WHERE m.card_id = c.id)::bigint AS comments,
        (SELECT count(*) FROM deck_attachments t WHERE t.card_id = c.id)::bigint AS attachments
 FROM deck_cards c WHERE c.id = ANY($1::bigint[]) ORDER BY c.position, c.id
@@ -1035,6 +1251,8 @@ type DeckCardsByIDRow struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	Version     int64
+	StartAt     *time.Time
+	CoverID     *int64
 	Comments    int64
 	Attachments int64
 }
@@ -1063,6 +1281,8 @@ func (q *Queries) DeckCardsByID(ctx context.Context, ids []int64) ([]DeckCardsBy
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Version,
+			&i.StartAt,
+			&i.CoverID,
 			&i.Comments,
 			&i.Attachments,
 		); err != nil {
@@ -1200,11 +1420,11 @@ func (q *Queries) DeckDeletedCards(ctx context.Context, boardID int64) ([]DeckDe
 
 const deckDueCards = `-- name: DeckDueCards :many
 
-SELECT c.id, c.board_id, c.stack_id, c.title, c.due_at, c.done_at, b.title AS board_title, b.color AS board_color, s.title AS stack_title
+SELECT c.id, c.board_id, c.stack_id, c.title, c.due_at, c.done_at, b.title AS board_title, b.color AS board_color, s.title AS stack_title, c.start_at
 FROM deck_cards c
 JOIN deck_boards b ON b.id = c.board_id
 JOIN deck_stacks s ON s.id = c.stack_id
-WHERE c.due_at IS NOT NULL AND c.due_at >= $1 AND c.due_at < $2
+WHERE c.due_at IS NOT NULL AND c.due_at >= $1 AND coalesce(c.start_at, c.due_at) < $2
   AND c.deleted_at IS NULL AND c.archived = false AND c.done_at IS NULL
   AND s.deleted_at IS NULL AND b.deleted_at IS NULL AND b.archived = false
   AND (b.owner_id = $3::bigint OR EXISTS (
@@ -1239,6 +1459,7 @@ type DeckDueCardsRow struct {
 	BoardTitle string
 	BoardColor string
 	StackTitle string
+	StartAt    *time.Time
 }
 
 // Upcoming and due ---------------------------------------------------------
@@ -1271,6 +1492,7 @@ func (q *Queries) DeckDueCards(ctx context.Context, arg DeckDueCardsParams) ([]D
 			&i.BoardTitle,
 			&i.BoardColor,
 			&i.StackTitle,
+			&i.StartAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1685,6 +1907,23 @@ func (q *Queries) DeleteDeckAttachment(ctx context.Context, id int64) error {
 	return err
 }
 
+const deleteDeckCardLink = `-- name: DeleteDeckCardLink :execrows
+DELETE FROM deck_card_links WHERE card_id = least($1::bigint, $2::bigint) AND other_id = greatest($1::bigint, $2::bigint)
+`
+
+type DeleteDeckCardLinkParams struct {
+	A int64
+	B int64
+}
+
+func (q *Queries) DeleteDeckCardLink(ctx context.Context, arg DeleteDeckCardLinkParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteDeckCardLink, arg.A, arg.B)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteDeckComment = `-- name: DeleteDeckComment :exec
 DELETE FROM deck_comments WHERE id = $1
 `
@@ -1911,6 +2150,61 @@ func (q *Queries) SetDeckBoardDeleted(ctx context.Context, arg SetDeckBoardDelet
 	return err
 }
 
+const setDeckBoardNotify = `-- name: SetDeckBoardNotify :exec
+INSERT INTO deck_board_prefs (board_id, user_id, notify) VALUES ($1, $2, $3)
+ON CONFLICT (board_id, user_id) DO UPDATE SET notify = EXCLUDED.notify
+`
+
+type SetDeckBoardNotifyParams struct {
+	BoardID int64
+	UserID  int64
+	Notify  string
+}
+
+func (q *Queries) SetDeckBoardNotify(ctx context.Context, arg SetDeckBoardNotifyParams) error {
+	_, err := q.db.Exec(ctx, setDeckBoardNotify, arg.BoardID, arg.UserID, arg.Notify)
+	return err
+}
+
+const setDeckCardCover = `-- name: SetDeckCardCover :execrows
+UPDATE deck_cards c SET cover_id = $1, updated_at = now(), version = version + 1
+WHERE c.id = $2 AND ($1::bigint IS NULL
+    OR EXISTS (SELECT 1 FROM deck_attachments a WHERE a.id = $1::bigint AND a.card_id = c.id))
+`
+
+type SetDeckCardCoverParams struct {
+	CoverID *int64
+	ID      int64
+}
+
+// A card's cover: one of its own attachments (the statement checks it is
+// the card's), or none.
+func (q *Queries) SetDeckCardCover(ctx context.Context, arg SetDeckCardCoverParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setDeckCardCover, arg.CoverID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setDeckCardCoverIfNone = `-- name: SetDeckCardCoverIfNone :execrows
+UPDATE deck_cards SET cover_id = $1::bigint WHERE id = $2 AND cover_id IS NULL
+`
+
+type SetDeckCardCoverIfNoneParams struct {
+	CoverID int64
+	ID      int64
+}
+
+// A picture just attached becomes the cover of a card that has none.
+func (q *Queries) SetDeckCardCoverIfNone(ctx context.Context, arg SetDeckCardCoverIfNoneParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setDeckCardCoverIfNone, arg.CoverID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setDeckCardDeleted = `-- name: SetDeckCardDeleted :exec
 UPDATE deck_cards SET deleted_at = $2, updated_at = now(), version = version + 1 WHERE id = $1
 `
@@ -2011,7 +2305,7 @@ func (q *Queries) UpdateDeckBoard(ctx context.Context, arg UpdateDeckBoardParams
 
 const updateDeckCard = `-- name: UpdateDeckCard :exec
 UPDATE deck_cards SET title = $2, description = $3, due_at = $5, done_at = $6, archived = $4,
-    updated_at = now(), version = version + 1
+    start_at = $7, updated_at = now(), version = version + 1
 WHERE id = $1
 `
 
@@ -2022,6 +2316,7 @@ type UpdateDeckCardParams struct {
 	Archived    bool
 	DueAt       *time.Time
 	DoneAt      *time.Time
+	StartAt     *time.Time
 }
 
 func (q *Queries) UpdateDeckCard(ctx context.Context, arg UpdateDeckCardParams) error {
@@ -2032,6 +2327,7 @@ func (q *Queries) UpdateDeckCard(ctx context.Context, arg UpdateDeckCardParams) 
 		arg.Archived,
 		arg.DueAt,
 		arg.DoneAt,
+		arg.StartAt,
 	)
 	return err
 }

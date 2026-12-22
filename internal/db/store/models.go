@@ -629,6 +629,12 @@ type DeckBoard struct {
 	UpdatedAt time.Time
 }
 
+type DeckBoardPref struct {
+	BoardID int64
+	UserID  int64
+	Notify  string
+}
+
 type DeckCard struct {
 	ID          int64
 	BoardID     int64
@@ -645,11 +651,20 @@ type DeckCard struct {
 	UpdatedAt   time.Time
 	Version     int64
 	Search      interface{}
+	StartAt     *time.Time
+	CoverID     *int64
 }
 
 type DeckCardLabel struct {
 	CardID  int64
 	LabelID int64
+}
+
+type DeckCardLink struct {
+	CardID    int64
+	OtherID   int64
+	AddedBy   *int64
+	CreatedAt time.Time
 }
 
 type DeckComment struct {

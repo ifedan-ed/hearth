@@ -12,6 +12,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -235,6 +236,34 @@ type deckCountOut struct {
 	}
 }
 type deckTrashOut struct{ Body deck.Trash }
+type deckCoverIn struct {
+	Card int64 `path:"card"`
+	Body struct {
+		Attachment int64 `json:"attachment" minimum:"0" doc:"A picture attached to the card; 0 takes the cover away"`
+	}
+}
+type deckThumbIn struct {
+	Attachment  int64  `path:"attachment"`
+	W           int    `query:"w" minimum:"16" maximum:"1024" default:"320" doc:"The picture's longest side in pixels"`
+	IfNoneMatch string `header:"If-None-Match"`
+}
+type deckLinksOut struct{ Body deck.CardLinks }
+type deckLinkIn struct {
+	Card int64 `path:"card"`
+	Body struct {
+		Card int64 `json:"card" minimum:"1" doc:"The card to link, on any board you can read"`
+	}
+}
+type deckUnlinkIn struct {
+	Card  int64 `path:"card"`
+	Other int64 `path:"other"`
+}
+type deckNotifyIn struct {
+	Board int64 `path:"board"`
+	Body  struct {
+		Notify string `json:"notify" enum:"all,mine,none" doc:"all: everything on the board; mine: mentions, assignments and your cards' due dates; none: nothing"`
+	}
+}
 
 // registerDeck registers Deck's operations.
 func (s *Server) registerDeck() {
@@ -319,7 +348,7 @@ func (s *Server) registerDeck() {
 			b, err := s.deck.RestoreBoard(ctx, actor(ctx), deckGrant(ctx))
 			return &deckBoardOut{Body: b}, err
 		})
-	dup := reg("deck-board-duplicate", http.MethodPost, "/deck/boards/{board}/duplicate", "Copy a board (stacks, cards, labels; not its sharing, attachments or comments) as your own")
+	dup := reg("deck-board-duplicate", http.MethodPost, "/deck/boards/{board}/duplicate", "Copy a board (stacks, cards, labels, the attachments you can open in your Files; not its sharing or comments) as your own")
 	dup.DefaultStatus = 201
 	register(s, dup, DeckCopy,
 		func(ctx context.Context, _ *deckBoardPath) (*deckBoardOut, error) {
@@ -330,7 +359,7 @@ func (s *Server) registerDeck() {
 	exp.Responses = map[string]*huma.Response{"200": {Description: "The export", Content: map[string]*huma.MediaType{"application/json": {}}}}
 	register(s, exp, DeckRead,
 		func(ctx context.Context, _ *deckBoardPath) (*huma.StreamResponse, error) {
-			raw, name, err := s.deck.ExportFile(ctx, deckGrant(ctx))
+			raw, name, err := s.deck.ExportFile(ctx, actor(ctx), deckGrant(ctx))
 			if err != nil {
 				return nil, err
 			}
@@ -360,6 +389,11 @@ func (s *Server) registerDeck() {
 			out := &deckActivityOut{}
 			out.Body.Activity = list
 			return out, err
+		})
+
+	register(s, reg("deck-board-notify", http.MethodPut, "/deck/boards/{board}/notify", "Choose what you are told about a board"), DeckRead,
+		func(ctx context.Context, in *deckNotifyIn) (*empty, error) {
+			return &empty{}, s.deck.SetNotify(ctx, actor(ctx), deckGrant(ctx), in.Body.Notify)
 		})
 
 	// Sharing.
@@ -483,6 +517,29 @@ func (s *Server) registerDeck() {
 			return out, err
 		})
 
+	register(s, reg("deck-card-cover", http.MethodPut, "/deck/cards/{card}/cover", "Make a picture attached to a card its cover, or take the cover away"), DeckEdit,
+		func(ctx context.Context, in *deckCoverIn) (*deckCardOut, error) {
+			c, err := s.deck.SetCover(ctx, actor(ctx), deckGrant(ctx), in.Card, in.Body.Attachment)
+			return &deckCardOut{Body: c}, err
+		})
+
+	// Links between cards, shown on both.
+	register(s, reg("deck-card-links", http.MethodGet, "/deck/cards/{card}/links", "The cards linked to a card that you can read"), DeckRead,
+		func(ctx context.Context, in *deckCardPath) (*deckLinksOut, error) {
+			l, err := s.deck.Links(ctx, actor(ctx), deckGrant(ctx), in.Card)
+			return &deckLinksOut{Body: l}, err
+		})
+	link := reg("deck-card-link", http.MethodPost, "/deck/cards/{card}/links", "Link a card to another card you can read (on any board)")
+	link.DefaultStatus = 204
+	register(s, link, DeckEdit,
+		func(ctx context.Context, in *deckLinkIn) (*empty, error) {
+			return &empty{}, s.deck.Link(ctx, actor(ctx), in.Card, in.Body.Card)
+		})
+	register(s, reg("deck-card-unlink", http.MethodDelete, "/deck/cards/{card}/links/{other}", "Take away the link between two cards"), DeckEdit,
+		func(ctx context.Context, in *deckUnlinkIn) (*empty, error) {
+			return &empty{}, s.deck.Unlink(ctx, actor(ctx), in.Card, in.Other)
+		})
+
 	// Comments: anyone who can read the board may comment, as in Deck;
 	// only a comment's author changes it.
 	register(s, reg("deck-comments", http.MethodGet, "/deck/cards/{card}/comments", "A card's comments, oldest first"), DeckRead,
@@ -553,6 +610,19 @@ func (s *Server) registerDeck() {
 				hctx.SetStatus(http.StatusOK)
 				_, _ = io.Copy(hctx.BodyWriter(), rc)
 			}}, nil
+		})
+	thumb := reg("deck-attachment-preview", http.MethodGet, "/deck/attachments/{attachment}/preview", "An attached picture, small (a card's cover)")
+	thumb.Responses = map[string]*huma.Response{"200": {Description: "The picture", Content: map[string]*huma.MediaType{"image/jpeg": {}, "image/png": {}}}}
+	register(s, thumb, DeckRead,
+		func(ctx context.Context, in *deckThumbIn) (*huma.StreamResponse, error) {
+			data, ctype, etag, err := s.deck.Thumbnail(ctx, deckGrant(ctx), in.Attachment, in.W)
+			if errors.Is(err, files.ErrNoPreview) {
+				return nil, fault.New(404, "no_preview", "No preview")
+			}
+			if err != nil {
+				return nil, err
+			}
+			return previewResponse(data, ctype, `"`+etag+"-"+strconv.Itoa(files.PreviewSize(in.W))+`"`, in.IfNoneMatch, "private, no-cache"), nil
 		})
 	register(s, reg("deck-attachment-save", http.MethodPost, "/deck/attachments/{attachment}/save", "Copy an attached file into a folder of your Files"), DeckRead,
 		func(ctx context.Context, in *deckSaveIn) (*deckSaveOut, error) {

@@ -16,13 +16,16 @@ import { ask, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toas
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { CollectionDialog, Dot, ShareDialog, type Collection } from '../pim/collections'
 import { TaskPanel } from './TaskPanel'
+import { DeckCards } from './DeckCards'
+import type { ScreenProps } from '../../shell/modules'
 import { QuickAdd, repeatText } from './QuickAdd'
 import { dayKey, dayTitle, dueLabel, groupRows, isDone, keyOf, ordersFor, overdue, priorityLevel, sectionsOf, subtasksOf, tapi, todayKey, tree, type Node, type QuickRead, type Sort, type Task, type TaskEdit, type TaskSettings } from './tapi'
 import '../pim/pim.css'
 import { AppFrame, AppNavigation, InSidebar, NavCaption, NavItem, NavToggle } from '../../ui/layout'
 import './tasks.css'
 
-type View = { kind: 'all' } | { kind: 'today' } | { kind: 'upcoming' } | { kind: 'important' } | { kind: 'list'; id: number }
+// cards: Deck's cards due for you (DeckCards), when the person has Deck.
+type View = { kind: 'all' } | { kind: 'today' } | { kind: 'upcoming' } | { kind: 'important' } | { kind: 'cards' } | { kind: 'list'; id: number }
 
 const smart: { kind: 'all' | 'today' | 'upcoming' | 'important'; title: string; icon: IconName }[] = [
   { kind: 'today', title: 'Today', icon: 'sun' },
@@ -60,7 +63,8 @@ function todayEnd() {
 // Find its current title by the same identity used for the description.
 const taskMetaID = (key: string) => `task-meta-${encodeURIComponent(key)}`
 
-export default function Tasks({ path }: { path: string }) {
+export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partial<Pick<ScreenProps, 'boot'>>) {
+  const hasDeck = !!boot?.apps.some((a) => a.id === 'deck')
   const sel = match('/tasks/t/:list/:uri', path)
   const selKey = sel ? `${sel.list}/${sel.uri}` : ''
   const [lists, setLists] = useState<Collection[]>([])
@@ -199,10 +203,12 @@ export default function Tasks({ path }: { path: string }) {
     }
   }, [load])
 
-  // A view whose list is gone falls back to all tasks.
+  // A view whose list is gone falls back to all tasks; so does Deck's
+  // cards' view for someone without Deck.
   useEffect(() => {
     if (view.kind === 'list' && lists.length > 0 && !lists.some((l) => l.id === view.id)) setView({ kind: 'all' })
-  }, [lists, view])
+    if (view.kind === 'cards' && !hasDeck) setView({ kind: 'all' })
+  }, [lists, view, hasDeck])
 
   const visible = useMemo(() => new Set(lists.filter((l) => !l.hidden).map((l) => l.id)), [lists])
   const inView = useMemo(() => {
@@ -225,7 +231,7 @@ export default function Tasks({ path }: { path: string }) {
   // they chose another in Settings, Tasks).
   const target = view.kind === 'list' ? lists.find((l) => l.id === view.id) : lists.find((l) => l.id === settings?.defaultList)
   const writable = lists.filter((l) => l.writable)
-  const viewTitle = view.kind === 'list' ? (lists.find((l) => l.id === view.id)?.name ?? 'Tasks') : smart.find((s) => s.kind === view.kind)!.title
+  const viewTitle = view.kind === 'list' ? (lists.find((l) => l.id === view.id)?.name ?? 'Tasks') : view.kind === 'cards' ? 'Deck cards' : smart.find((s) => s.kind === view.kind)!.title
   const listOf = (id: number) => lists.find((l) => l.id === id)
 
   // Local changes, applied before the server answers.
@@ -591,6 +597,7 @@ export default function Tasks({ path }: { path: string }) {
         {smart.map((s) => (
           <NavItem key={s.kind} name={s.title} icon={s.icon} active={view.kind === s.kind} onClick={() => setView({ kind: s.kind })} count={viewCount(s.kind) || ''} />
         ))}
+        {hasDeck && <NavItem name="Deck cards" icon="deck" active={view.kind === 'cards'} onClick={() => setView({ kind: 'cards' })} />}
         <NavCaption title="Lists" action={<IconButton icon="plus" label="New list" onClick={() => setDialog({ kind: 'list', edit: null })} />} />
         {lists.filter((l) => l !== inbox).map((l) => (
           <NavItem key={l.id} name={<>{l.name}{!l.owned && <span className="muted"> · {l.owner}</span>}</>} lead={<Dot color={l.color} />} dim={l.hidden}
@@ -604,7 +611,7 @@ export default function Tasks({ path }: { path: string }) {
           <NavToggle />
           <h1>{viewTitle}</h1>
           <span className="grow" />
-          {view.kind !== 'today' && view.kind !== 'upcoming' && (
+          {view.kind !== 'today' && view.kind !== 'upcoming' && view.kind !== 'cards' && (
             <select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
               <option value="manual">My order</option>
               <option value="due">Due date</option>
@@ -615,12 +622,12 @@ export default function Tasks({ path }: { path: string }) {
           {view.kind === 'list' && target && <IconButton icon="more" label={`Actions for ${target.name}`} onClick={(e) => listMenu(e, target)} />}
         </div>
 
-        {target?.writable !== false && target && (
+        {view.kind === 'cards' ? <DeckCards /> : target?.writable !== false && target && (
           <QuickAdd list={target.id} inputRef={inputRef} listName={(id) => listOf(id)?.name ?? ''} onAdd={add}
             placeholder={view.kind === 'list' ? 'Add a task' : `Add a task to ${target.name}`} />
         )}
         <ErrorText error={error} />
-        {tasks === null ? <Loading /> : rows.length === 0 && !(view.kind === 'list' && listOf(view.id) && allSections(listOf(view.id)!).length) ? (
+        {view.kind === 'cards' ? null : tasks === null ? <Loading /> : rows.length === 0 && !(view.kind === 'list' && listOf(view.id) && allSections(listOf(view.id)!).length) ? (
           <Empty icon="checkSquare" text={inView.length > 0 ? 'All done' : view.kind === 'today' ? 'Nothing due today' : view.kind === 'upcoming' ? 'Nothing planned' : 'No tasks here'} />
         ) : groups.map((g) => (
           <section key={g.key} className="tgroup" aria-label={g.title || viewTitle}>
@@ -653,7 +660,7 @@ export default function Tasks({ path }: { path: string }) {
             <Icon name="plus" size={16} />Add section
           </button>
         )}
-        {doneCount > 0 && (
+        {doneCount > 0 && view.kind !== 'cards' && (
           <button className="link-btn tshowdone" onClick={() => setShowDone(!showDone)}>
             {showDone ? 'Hide completed' : `Show completed (${doneCount})`}
           </button>

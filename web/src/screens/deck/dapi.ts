@@ -18,6 +18,9 @@ export type DueCard = Schemas['DeckDueCard']
 export type Trash = Schemas['DeckTrash']
 export type CardEdit = Schemas['DeckCardEdit']
 export type Imported = Schemas['DeckImported']
+export type LinkedCard = Schemas['DeckLinkedCard']
+export type CardLinks = Schemas['DeckCardLinks']
+export type Notify = BoardView['notify']
 
 // Change is one change to a board as the event stream brings it
 // (internal/deck/live.go): rows as they now are, ids of what went.
@@ -99,6 +102,14 @@ export const dapi = {
     if (!r.ok) throw new ApiError(r.status, d.code ?? 'error', d.message ?? r.statusText)
     return d as Attachment
   },
+  setCover: (card: number, attachment: number) => api<Card>('PUT', `/deck/cards/${card}/cover`, { attachment }),
+  // thumbURL is an attached picture's thumbnail (a cover; the list), at
+  // a width the tile draws sharply on a 2x screen.
+  thumbURL: (id: number, w = 320) => `/api/v1/deck/attachments/${id}/preview?w=${w}`,
+  links: (card: number) => api<CardLinks>('GET', `/deck/cards/${card}/links`),
+  link: (card: number, other: number) => api('POST', `/deck/cards/${card}/links`, { card: other }),
+  unlink: (card: number, other: number) => api('DELETE', `/deck/cards/${card}/links/${other}`),
+  setNotify: (board: number, notify: Notify) => api('PUT', `${b(board)}/notify`, { notify }),
   contentURL: (id: number, download = false) => `/api/v1/deck/attachments/${id}/content${download ? '?download=true' : ''}`,
   saveToFiles: (id: number, folder: string) => api<Schemas['FileNode']>('POST', `/deck/attachments/${id}/save`, { folder }),
   detach: (id: number) => api('DELETE', `/deck/attachments/${id}`),
@@ -142,6 +153,19 @@ export function dueState(due: string | undefined, done: boolean, now = Date.now(
   if (t < now) return 'overdue'
   if (t - now < 864e5) return 'soon'
   return 'later'
+}
+
+// spanText is a card's dates as its tile says them: the due date alone,
+// or "3 Mar – tomorrow" when the card has a start too; a start alone
+// reads "Starts 3 Mar".
+export function spanText(start: string | undefined, due: string | undefined, now = new Date()): string {
+  const short = (iso: string) => {
+    const d = new Date(iso)
+    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })
+  }
+  if (start && due) return `${short(start)} – ${dueText(due, now)}`
+  if (start) return `Starts ${short(start)}`
+  return due ? dueText(due, now) : ''
 }
 
 // dueText is a due date as a tile says it: "today 17:00", "tomorrow",

@@ -5,7 +5,7 @@
 // Changes to the card go through the board's run (optimistic, merged
 // with the server's answer); comments, files and history are read here
 // and read again when the event stream says they changed (tick).
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '../../api/client'
 import { ago, when } from '../../lib/format'
 import { navigate } from '../../lib/router'
@@ -21,6 +21,7 @@ import { ask, Avatar, Button, ErrorText, IconButton, Loading, toast } from '../.
 import { activityText } from './activity'
 import { checklist, dapi, dueState, textOn, toggleItem, type Activity, type Attachment, type BoardView, type Card, type Comment, type Subject } from './dapi'
 import { FilesPicker } from './dialogs'
+import { Links } from './Links'
 import '../../ui/shared.css'
 
 type Props = {
@@ -62,8 +63,8 @@ export function CardPanel({ card, view, me, tick, canEdit, onClose, onChange, on
       ) : canEdit ? <button type="button" className="deck-title-button" onClick={() => setEditingTitle(true)} title="Rename">{card.title}</button> : card.title}
       subtitle={<>{stack?.title} · Modified {ago(card.updatedAt)} · Created {ago(card.createdAt)}</>}
       actions={<IconButton icon="more" label="Card actions" onClick={onMenu} />}>
-      {tab === 'details' && <Details card={card} view={view} canEdit={canEdit} set={set} />}
-      {tab === 'attachments' && <Attachments key={card.id} card={card} tick={tick} canEdit={canEdit} />}
+      {tab === 'details' && <Details card={card} view={view} tick={tick} canEdit={canEdit} set={set} />}
+      {tab === 'attachments' && <Attachments key={card.id} card={card} tick={tick} canEdit={canEdit} set={set} />}
       {tab === 'comments' && <Comments card={card} view={view} me={me} tick={tick} />}
       {tab === 'activity' && <History card={card} tick={tick} />}
     </AppSidebar>
@@ -71,7 +72,7 @@ export function CardPanel({ card, view, me, tick, canEdit, onClose, onChange, on
 }
 
 // Row is one line of the details: an icon and what it holds.
-function Row({ icon, label, children }: { icon: 'tag' | 'people' | 'calendar'; label: string; children: ReactNode }) {
+function Row({ icon, label, children }: { icon: 'tag' | 'people' | 'calendar' | 'link'; label: string; children: ReactNode }) {
   return (
     <div className="deck-row" role="group" aria-label={label}>
       <span className="deck-row-icon" title={label}><Icon name={icon} size={20} /></span>
@@ -82,7 +83,7 @@ function Row({ icon, label, children }: { icon: 'tag' | 'people' | 'calendar'; l
 
 type SetCard = (local: (c: Card) => Card, send: () => Promise<Card>) => Promise<void>
 
-function Details({ card, view, canEdit, set }: { card: Card; view: BoardView; canEdit: boolean; set: SetCard }) {
+function Details({ card, view, tick, canEdit, set }: { card: Card; view: BoardView; tick: number; canEdit: boolean; set: SetCard }) {
   const [labelsOpen, setLabelsOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(card.description)
@@ -112,7 +113,28 @@ function Details({ card, view, canEdit, set }: { card: Card; view: BoardView; ca
   const assigned = (s: Subject) => card.assignees.some((a) => a.kind === s.kind && a.id === s.id)
 
   const due = card.dueAt ? toLocalInput(card.dueAt) : ''
+  const start = card.startAt ? toLocalInput(card.startAt) : ''
   const state = dueState(card.dueAt, !!card.doneAt)
+  const startId = useId()
+  const dueId = useId()
+  // A start after the due date (or a due date before the start) is
+  // refused here as the server would refuse it.
+  const setDate = (which: 'start' | 'due', v: string) => {
+    if (!v) {
+      void set((c) => (which === 'start' ? { ...c, startAt: undefined } : { ...c, dueAt: undefined }),
+        () => dapi.updateCard(card.id, which === 'start' ? { clearStart: true } : { clearDue: true }))
+      return
+    }
+    const iso = new Date(v).toISOString()
+    const s = which === 'start' ? iso : card.startAt
+    const d = which === 'due' ? iso : card.dueAt
+    if (s && d && Date.parse(s) > Date.parse(d)) {
+      toast('The start is after the due date')
+      return
+    }
+    void set((c) => (which === 'start' ? { ...c, startAt: iso } : { ...c, dueAt: iso }),
+      () => dapi.updateCard(card.id, which === 'start' ? { startAt: iso } : { dueAt: iso }))
+  }
   const list = checklist(card.description)
   const saveDescription = () => {
     setEditing(false)
@@ -168,16 +190,22 @@ function Details({ card, view, canEdit, set }: { card: Card; view: BoardView; ca
           </div>
         )}
       </Row>
-      <Row icon="calendar" label="Due">
+      <Row icon="calendar" label="Dates">
+        <div className="deck-dates">
+          <label className="deck-date-name" htmlFor={startId}>Start</label>
+          <div className="deck-date">
+            <input id={startId} type="datetime-local" aria-label="Start date" value={start} max={due || undefined} disabled={!canEdit}
+              onChange={(e) => setDate('start', e.target.value)} />
+            {canEdit && card.startAt && <IconButton icon="x" label="Remove start date" onClick={() => setDate('start', '')} />}
+          </div>
+          <label className="deck-date-name" htmlFor={dueId}>Due</label>
+          <div className="deck-date">
+            <input id={dueId} type="datetime-local" aria-label="Due date" value={due} min={start || undefined} disabled={!canEdit} className={state ? 'deck-due-' + state : ''}
+              onChange={(e) => setDate('due', e.target.value)} />
+            {canEdit && card.dueAt && <IconButton icon="x" label="Remove due date" onClick={() => setDate('due', '')} />}
+          </div>
+        </div>
         <div className="deck-due-row">
-          <input type="datetime-local" aria-label="Due date" value={due} disabled={!canEdit} className={state ? 'deck-due-' + state : ''}
-            onChange={(e) => {
-              const v = e.target.value
-              if (!v) { void set((c) => ({ ...c, dueAt: undefined }), () => dapi.updateCard(card.id, { clearDue: true })); return }
-              const iso = new Date(v).toISOString()
-              void set((c) => ({ ...c, dueAt: iso }), () => dapi.updateCard(card.id, { dueAt: iso }))
-            }} />
-          {canEdit && card.dueAt && <IconButton icon="x" label="Remove due date" onClick={() => void set((c) => ({ ...c, dueAt: undefined }), () => dapi.updateCard(card.id, { clearDue: true }))} />}
           {state === 'overdue' && <span className="deck-due overdue">Overdue</span>}
           {canEdit && (
             <Button className="deck-done" icon="check" kind={card.doneAt ? 'primary' : 'secondary'} aria-pressed={!!card.doneAt}
@@ -186,6 +214,9 @@ function Details({ card, view, canEdit, set }: { card: Card; view: BoardView; ca
             </Button>
           )}
         </div>
+      </Row>
+      <Row icon="link" label="Linked cards">
+        <Links card={card} tick={tick} canEdit={canEdit} />
       </Row>
       <div className="deck-desc-head">
         <h3>Description</h3>
@@ -279,7 +310,7 @@ function size(n: number): string {
 
 const plainText = (a: Attachment) => !isPDF(a.name, a.mime) && /\.txt$/i.test(a.name)
 
-function Attachments({ card, tick, canEdit }: { card: Card; tick: number; canEdit: boolean }) {
+function Attachments({ card, tick, canEdit, set }: { card: Card; tick: number; canEdit: boolean; set: SetCard }) {
   const [list, setList] = useState<Attachment[] | null>(null)
   const linked = useLinkedFile()
   const [reading, setReading] = useState<Attachment | null>(null)
@@ -331,14 +362,17 @@ function Attachments({ card, tick, canEdit }: { card: Card; tick: number; canEdi
         <ul className="deck-files">
           {list.map((a) => (
             <li key={a.id} className={a.gone ? 'gone' : ''}>
-              <Icon name={a.mime.startsWith('image/') ? 'image' : 'file'} size={24} />
+              {a.mime.startsWith('image/') && !a.gone ? <Thumb id={a.id} /> : <Icon name={a.mime.startsWith('image/') ? 'image' : 'file'} size={24} />}
               <span className="deck-file-text">
                 {a.gone ? <span className="deck-file-name">{a.name}</span> : <a className="deck-file-name" href={dapi.contentURL(a.id)} target="_blank" rel="noopener" onClick={(e) => {
                   if (a.fileId) { e.preventDefault(); linked.open(a.fileId) }
                   else if (isPDF(a.name, a.mime) || plainText(a)) { e.preventDefault(); setReading(a) }
                 }}>{a.name}</a>}
-                <span className="muted">{a.gone ? 'No longer available' : size(a.size)} · {a.addedBy.name} · {ago(a.createdAt)}</span>
+                <span className="muted">{card.cover === a.id ? 'Cover · ' : ''}{a.gone ? 'No longer available' : size(a.size)} · {a.addedBy.name} · {ago(a.createdAt)}</span>
               </span>
+              {canEdit && !a.gone && a.mime.startsWith('image/') && (card.cover === a.id
+                ? <IconButton icon="imageOff" label={`Remove ${a.name} as cover`} onClick={() => void set((c) => ({ ...c, cover: undefined }), () => dapi.setCover(card.id, 0))} />
+                : <IconButton icon="picture" label={`Make ${a.name} the cover`} onClick={() => void set((c) => ({ ...c, cover: a.id }), () => dapi.setCover(card.id, a.id))} />)}
               {!a.gone && !!a.fileId && <IconButton icon="folder" label={`Show ${a.name} in Files`} onClick={() => navigate(`/files/id/${a.fileId}`)} />}
               {!a.gone && !a.fileId && <IconButton icon="save" label={`Save ${a.name} to Files`} onClick={() => void act(async () => { const n = await dapi.saveToFiles(a.id, '/'); toast(`Saved to ${n.path}`) })} />}
               {!a.gone && <IconButton icon="download" label={`Download ${a.name}`} onClick={() => { location.href = dapi.contentURL(a.id, true) }} />}
@@ -458,4 +492,11 @@ function History({ card, tick }: { card: Card; tick: number }) {
       ))}
     </ul>
   )
+}
+
+// Thumb is an attached picture, small, in the attachments' list.
+function Thumb({ id }: { id: number }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return <Icon name="image" size={24} />
+  return <img className="deck-file-thumb" src={dapi.thumbURL(id, 128)} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
 }

@@ -4713,6 +4713,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/deck/attachments/{attachment}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An attached picture, small (a card's cover) */
+        get: operations["deck-attachment-preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/deck/attachments/{attachment}/save": {
         parameters: {
             query?: never;
@@ -4845,7 +4862,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Copy a board (stacks, cards, labels; not its sharing, attachments or comments) as your own */
+        /** Copy a board (stacks, cards, labels, the attachments you can open in your Files; not its sharing or comments) as your own */
         post: operations["deck-board-duplicate"];
         delete?: never;
         options?: never;
@@ -4899,6 +4916,23 @@ export interface paths {
         post?: never;
         /** Leave a board shared with you */
         delete: operations["deck-leave"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/deck/boards/{board}/notify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose what you are told about a board */
+        put: operations["deck-board-notify"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5044,6 +5078,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/deck/cards/{card}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Make a picture attached to a card its cover, or take the cover away */
+        put: operations["deck-card-cover"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/deck/cards/{card}/labels": {
         parameters: {
             query?: never;
@@ -5056,6 +5107,41 @@ export interface paths {
         put: operations["deck-card-labels"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/deck/cards/{card}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The cards linked to a card that you can read */
+        get: operations["deck-card-links"];
+        put?: never;
+        /** Link a card to another card you can read (on any board) */
+        post: operations["deck-card-link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/deck/cards/{card}/links/{other}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take away the link between two cards */
+        delete: operations["deck-card-unlink"];
         options?: never;
         head?: never;
         patch?: never;
@@ -18653,6 +18739,8 @@ export interface components {
             board: components["schemas"]["DeckBoard"];
             cards: components["schemas"]["DeckCard"][];
             labels: components["schemas"]["DeckLabel"][];
+            /** @enum {string} */
+            notify: "all" | "mine" | "none";
             people: components["schemas"]["DeckPerson"][];
             stacks: components["schemas"]["DeckStack"][];
         };
@@ -18668,6 +18756,8 @@ export interface components {
             boardId: number;
             /** Format: int64 */
             comments: number;
+            /** Format: int64 */
+            cover?: number;
             /** Format: date-time */
             createdAt: string;
             description: string;
@@ -18679,11 +18769,15 @@ export interface components {
             id: number;
             labels: number[];
             /** Format: int64 */
+            links: number;
+            /** Format: int64 */
             ownerId?: number;
             /** Format: double */
             position: number;
             /** Format: int64 */
             stackId: number;
+            /** Format: date-time */
+            startAt?: string;
             title: string;
             /** Format: date-time */
             updatedAt: string;
@@ -18696,14 +18790,22 @@ export interface components {
         DeckCardEdit: {
             archived?: boolean;
             clearDue?: boolean;
+            clearStart?: boolean;
             description?: string;
             done?: boolean;
             /** Format: date-time */
             dueAt?: string;
+            /** Format: date-time */
+            startAt?: string;
             title?: string;
         };
         DeckCardLabelsInBody: {
             labels: number[];
+        };
+        DeckCardLinks: {
+            cards: components["schemas"]["DeckLinkedCard"][];
+            /** Format: int64 */
+            hidden: number;
         };
         DeckCardsOutBody: {
             cards: components["schemas"]["DeckCard"][];
@@ -18734,6 +18836,13 @@ export interface components {
             /** Format: int64 */
             count: number;
         };
+        DeckCoverInBody: {
+            /**
+             * Format: int64
+             * @description A picture attached to the card; 0 takes the cover away
+             */
+            attachment: number;
+        };
         DeckDueCard: {
             board: string;
             boardColor: string;
@@ -18744,6 +18853,8 @@ export interface components {
             /** Format: int64 */
             id: number;
             stack: string;
+            /** Format: date-time */
+            startAt?: string;
             title: string;
         };
         DeckDueOutBody: {
@@ -18768,6 +18879,7 @@ export interface components {
         };
         DeckImported: {
             boards: components["schemas"]["DeckBoard"][];
+            missingFiles: string[];
             unmatched: string[];
         };
         DeckLabel: {
@@ -18780,6 +18892,27 @@ export interface components {
         };
         DeckLabelEdit: {
             color: string;
+            title: string;
+        };
+        DeckLinkInBody: {
+            /**
+             * Format: int64
+             * @description The card to link, on any board you can read
+             */
+            card: number;
+        };
+        DeckLinkedCard: {
+            archived: boolean;
+            board: string;
+            boardColor: string;
+            /** Format: int64 */
+            boardId: number;
+            done: boolean;
+            /** Format: date-time */
+            dueAt?: string;
+            /** Format: int64 */
+            id: number;
+            stack: string;
             title: string;
         };
         DeckMention: {
@@ -18804,7 +18937,16 @@ export interface components {
             /** Format: date-time */
             dueAt?: string;
             first?: boolean;
+            /** Format: date-time */
+            startAt?: string;
             title: string;
+        };
+        DeckNotifyInBody: {
+            /**
+             * @description all: everything on the board; mine: mentions, assignments and your cards' due dates; none: nothing
+             * @enum {string}
+             */
+            notify: "all" | "mine" | "none";
         };
         DeckPerm: {
             edit: boolean;
@@ -21677,9 +21819,6 @@ export interface components {
             name?: string;
             /** @description A folder in your Files holding Markdown notes */
             path: string;
-        };
-        NNameBodyBody: {
-            name: string;
         };
         NNotebookBodyBody: {
             /**
@@ -38470,6 +38609,43 @@ export interface operations {
             };
         };
     };
+    "deck-attachment-preview": {
+        parameters: {
+            query?: {
+                /** @description The picture's longest side in pixels */
+                w?: number;
+            };
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path: {
+                attachment: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                    "image/png": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "deck-attachment-save": {
         parameters: {
             query?: never;
@@ -38951,6 +39127,39 @@ export interface operations {
             };
         };
     };
+    "deck-board-notify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                board: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeckNotifyInBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "deck-board-restore": {
         parameters: {
             query?: never;
@@ -39343,6 +39552,41 @@ export interface operations {
             };
         };
     };
+    "deck-card-cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                card: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeckCoverInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeckCard"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "deck-card-labels": {
         parameters: {
             query?: never;
@@ -39366,6 +39610,100 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DeckCard"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "deck-card-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                card: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeckCardLinks"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "deck-card-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                card: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeckLinkInBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "deck-card-unlink": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                card: number;
+                other: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

@@ -90,7 +90,7 @@ func TestDeckAccessMatrix(t *testing.T) {
 
 	spec := must(t, w.carol.do("GET", "/api/v1/openapi.json", nil), 200)
 	repl := strings.NewReplacer("{board}", itoa(w.board), "{stack}", itoa(w.todo), "{card}", itoa(w.card), "{label}", itoa(label),
-		"{comment}", itoa(comment), "{attachment}", itoa(att), "{acl}", itoa(aclID))
+		"{comment}", itoa(comment), "{attachment}", itoa(att), "{acl}", itoa(aclID), "{other}", itoa(w.card))
 	rank := map[string]int{"deck-read": 1, "deck-copy": 1, "deck-edit": 2, "deck-restore-card": 2, "deck-share": 3, "deck-manage": 4, "deck-restore": 4}
 	// What each person may do: eve reads, ann edits.
 	level := map[string]int{"eve": 1, "ann": 2}
@@ -126,7 +126,7 @@ func TestDeckAccessMatrix(t *testing.T) {
 			}
 			// An id that does not exist is not found for everyone.
 			missing := "/api/v1" + strings.NewReplacer("{board}", "999999", "{stack}", "999999", "{card}", "999999", "{label}", "999999",
-				"{comment}", "999999", "{attachment}", "999999", "{acl}", "999999").Replace(path)
+				"{comment}", "999999", "{attachment}", "999999", "{acl}", "999999", "{other}", "999999").Replace(path)
 			if r := w.dan.do(m, missing, body); r.status != 404 {
 				t.Errorf("%s %s with a missing id: %d", m, path, r.status)
 			}

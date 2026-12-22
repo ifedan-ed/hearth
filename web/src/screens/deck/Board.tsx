@@ -12,11 +12,12 @@ import { useUsable } from '../../lib/usable'
 import { NavToggle } from '../../ui/layout'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { ask, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
-import { afterFor, cardsIn, matches, merge, moveCard, moveStack, stacksOf } from './board'
+import { afterFor, cardsIn, filterCount, matches, merge, moveCard, moveStack, noFilter, passes, stacksOf, type CardFilter } from './board'
 import { BoardPanel } from './BoardPanel'
 import { CardPanel } from './CardPanel'
 import { dapi, type Board, type BoardView, type Card, type Change, type Stack } from './dapi'
 import { MoveCardDialog } from './dialogs'
+import { FilterChips, FilterDialog } from './Filter'
 import { startDrag, type Drop } from './drag'
 import { CardTile, StackList } from './Stack'
 
@@ -39,6 +40,8 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
   const [view, setView] = useState<BoardView | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [filter, setFilter] = useState('')
+  const [cardFilter, setCardFilter] = useState<CardFilter>(noFilter)
+  const [filtering, setFiltering] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
   const [archived, setArchived] = useState<Card[] | null>(null)
   const [moving, setMoving] = useState<Moving | null>(null)
@@ -111,8 +114,12 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
   const shown = useCallback((stackId: number): Card[] => {
     if (!view) return []
     const list = showArchived ? (archived ?? []).filter((c) => c.stackId === stackId).sort((a, b) => a.position - b.position) : cardsIn(view, stackId)
-    return list.filter((c) => matches(c, words, (l) => labels.get(l)?.title ?? ''))
-  }, [view, showArchived, archived, words, labels])
+    const now = Date.now()
+    return list.filter((c) => matches(c, words, (l) => labels.get(l)?.title ?? '') && passes(c, cardFilter, now))
+  }, [view, showArchived, archived, words, labels, cardFilter])
+  // While cards are left out, a drop's place among those shown is not
+  // its place in the stack: moving waits until the filter is cleared.
+  const narrowed = words.length > 0 || filterCount(cardFilter) > 0
 
   const perm = view?.board.perm
   const canEdit = !!perm?.edit && !view?.board.archived && !showArchived
@@ -169,7 +176,7 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
   }
 
   const cardPointer = (card: Card) => (e: PointerEvent<HTMLElement>) => {
-    if (!canEdit || words.length) return
+    if (!canEdit || narrowed) return
     startDrag(e, {
       kind: 'card', el: e.currentTarget, scroller: scroller.current,
       onStart: () => setMoving({ kind: 'card', id: card.id, drop: null }),
@@ -193,7 +200,7 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
     const grabbed = keyMove && moving?.kind === 'card' && moving.id === card.id
     if (!grabbed) {
       if (e.key === 'Enter') { e.preventDefault(); open(card) }
-      if (e.key === ' ' && canEdit && !words.length) {
+      if (e.key === ' ' && canEdit && !narrowed) {
         e.preventDefault()
         const list = cardsIn(view, card.stackId)
         const at = list.findIndex((c) => c.id === card.id)
@@ -277,7 +284,7 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
     const temp = -Date.now()
     const list = cardsIn(view, stackId)
     const ghost: Card = { id: temp, boardId: id, stackId, title, description: '', position: (list.at(-1)?.position ?? 0) + 1024, archived: false,
-      labels: [], assignees: [], comments: 0, attachments: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), version: 0 }
+      labels: [], assignees: [], comments: 0, attachments: 0, links: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), version: 0 }
     setView((v) => (v ? { ...v, cards: [...v.cards, ghost] } : v))
     try {
       const c = await dapi.createCard(stackId, title)
@@ -369,6 +376,8 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
         {b.archived && <span className="badge">Archived</span>}
         <div className="deck-head-tools">
           <input className="deck-filter" type="search" placeholder="Search cards" aria-label="Search cards" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <IconButton icon="filter" label={filterCount(cardFilter) ? `Filter cards (${filterCount(cardFilter)} on)` : 'Filter cards'} aria-pressed={filterCount(cardFilter) > 0}
+            onClick={() => setFiltering(true)} />
           {canManage && <IconButton icon="columnAdd" label="Add stack" onClick={() => setNewStack(true)} />}
           <IconButton icon={showArchived ? 'unarchive' : 'archive'} label={showArchived ? 'Show active cards' : 'Show archived cards'} aria-pressed={showArchived}
             onClick={() => setShowArchived((x) => !x)} />
@@ -376,6 +385,7 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
           {summary && <IconButton icon="more" label="Board actions" onClick={(e) => onBoardMenu(e, summary)} />}
         </div>
       </div>
+      {filterCount(cardFilter) > 0 && <FilterChips view={view} me={me} filter={cardFilter} onChange={setCardFilter} />}
       <div className="sr-only" aria-live="assertive">{announce}</div>
       <div className="deck-stacks" ref={scroller}>
         {stacks.length === 0 && !newStack && (
@@ -469,6 +479,7 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
       )}
       {!openCard && panel && <BoardPanel view={view} me={me} onClose={() => setPanel(false)} onChanged={async () => { await load(); await onBoardsChanged() }} />}
       {menu && <RowMenu at={menu.at} actions={menu.actions} close={() => setMenu(null)} />}
+      <FilterDialog open={filtering} view={view} me={me} filter={cardFilter} onChange={setCardFilter} onClose={() => setFiltering(false)} />
       <MoveCardDialog open={!!moveDialog} boards={boards} from={id} onClose={() => setMoveDialog(null)}
         onMove={async (stack) => {
           const c = moveDialog!

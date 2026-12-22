@@ -77,7 +77,7 @@ export function ImportDialog({ open, onClose, onDone }: { open: boolean; onClose
       const r = await dapi.importFile(file)
       setResult(r)
       await onDone(r)
-      if (!r.unmatched.length) onClose()
+      if (!r.unmatched.length && !r.missingFiles?.length) onClose()
     } catch (e) {
       setError(e)
     } finally {
@@ -88,7 +88,8 @@ export function ImportDialog({ open, onClose, onDone }: { open: boolean; onClose
     <Dialog open={open} title="Import board" onClose={onClose}>
       {result ? (
         <>
-          <p>Not on this server, so left out: {result.unmatched.join(', ')}</p>
+          {result.unmatched.length > 0 && <p>Not on this server, so left out: {result.unmatched.join(', ')}</p>}
+          {(result.missingFiles?.length ?? 0) > 0 && <p>Attachments not in your Files, so left off: {result.missingFiles.join(', ')}</p>}
           <div className="actions"><Button kind="primary" onClick={onClose}>Close</Button></div>
         </>
       ) : (
