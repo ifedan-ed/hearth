@@ -204,6 +204,8 @@ Administration > Jobs shows what is waiting, running and failed.
   (`SIGNIN_FAILURES_PER_IP`, 300 wrong tries in `SIGNIN_WINDOW_MINUTES`).
 - Passkeys fail after a change of address: passkeys belong to the
   address in `PUBLIC_URL`. A new address needs new passkeys.
+- Passkeys work in the browser but not in the phone apps: run
+  `hearth passkeys check` ([Passkeys in the apps](apps.md#passkeys-in-the-apps)).
 - Sign-in through the organisation fails: see [Sign-in](signin.md).
 
 ## The Copilot stops before answering

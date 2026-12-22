@@ -364,6 +364,7 @@ func New(mux Mux, d Deps) *Server {
 	s.api.UseMiddleware(s.accessMiddleware)
 	s.registerAuth()
 	s.registerNativeApps()
+	s.registerAppSignin()
 	s.registerAppReleases()
 	s.registerAppReports()
 	s.registerDavAccounts()

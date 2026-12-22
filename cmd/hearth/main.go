@@ -63,6 +63,9 @@
 //	hearth new-account-folders set NAME... | set --none | show
 //	                        the folders every new account starts with
 //	                        (cmd/hearth/newfolders.go, internal/starterfolders)
+//	hearth passkeys check   whether passkeys work in the phone apps at
+//	                        PUBLIC_URL, seen from outside
+//	                        (cmd/hearth/passkeys.go)
 //	hearth healthcheck      exit 0 if the server on LISTEN answers /healthz
 //	hearth stop-budget --json
 //	                        what a stop waits for after SHUTDOWN_SECONDS,
@@ -107,6 +110,7 @@ var commands = []struct {
 	{"immich", immichLinkCommand},
 	{"new-account-folders", newFoldersCommand},
 	{"backup", backupCommand},
+	{"passkeys", passkeysCommand},
 	{"healthcheck", noArgs(healthcheck)},
 	{"stop-budget", stopBudget},
 }

@@ -401,9 +401,10 @@ type SessionInfo struct {
 	Method    string    `json:"method"`
 	// App: a phone app's sign-in, which lasts while it is used.
 	App bool `json:"app"`
-	// Client, Device and From: an app's sign-in handed off by the Hearth
-	// app (handoff.go): which app ("talk"), the device's name, and the id
-	// of the session it came from, which ends it when it ends.
+	// Client and Device: which app ("hearth", "talk") and the device's
+	// name, for an app signed in by the Hearth app (handoff.go) or on the
+	// web page (appsignin.go). From: the id of the Hearth app's session a
+	// handed-off one came from, which ends it when it ends.
 	Client string `json:"client,omitempty"`
 	Device string `json:"device,omitempty"`
 	From   string `json:"from,omitempty"`
@@ -422,7 +423,7 @@ func (s *Service) ListSessions(ctx context.Context, current *session.Session) ([
 		}
 		info := SessionInfo{ID: x.ID, Current: x.ID == current.ID, CreatedAt: x.CreatedAt, LastSeen: x.LastSeen,
 			IP: x.IP, UserAgent: x.UserAgent, Method: x.Method, App: x.App}
-		if x.App && x.Parent != "" {
+		if x.App {
 			info.Client, info.Device, info.From = x.Client, x.Device, x.Parent
 		}
 		out = append(out, info)

@@ -66,7 +66,7 @@ var talkLinkPaths = []map[string]any{
 }
 
 // AppleAppSiteAssociation is /.well-known/apple-app-site-association:
-// passkeys and saved passwords for the app (webcredentials) and the
+// passkeys and saved passwords for the apps (webcredentials) and the
 // links it opens (applinks), in Apple's current form ("details" with
 // "appIDs" and "components").
 func AppleAppSiteAssociation() []byte {
@@ -77,16 +77,18 @@ func AppleAppSiteAssociation() []byte {
 				map[string]any{"appIDs": []string{TalkAppleAppID}, "components": talkLinkPaths},
 			},
 		},
-		"webcredentials": map[string]any{"apps": []string{AppleAppID}},
+		"webcredentials": map[string]any{"apps": []string{AppleAppID, TalkAppleAppID}},
 	}
 	b, _ := json.Marshal(doc)
 	return b
 }
 
 // AssetLinks is /.well-known/assetlinks.json: Android's Digital Asset
-// Links statements that the apps signed with AndroidCertSHA256 may open
-// this server's links (each app's intent filters say which) and, for
-// Hearth's app and Talk, use its passkeys and passwords.
+// Links statements that Hearth's app and Hearth Talk may open this
+// server's links (each app's intent filters say which) and use its
+// passkeys and passwords. Google Play's certificates are held back until
+// its apps refuse another server's passkey prompt (docs/todo.md, "Google
+// Play's signing keys").
 func AssetLinks() []byte {
 	relations := []string{"delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"}
 	statement := func(pkg string) map[string]any {
@@ -103,17 +105,22 @@ func AssetLinks() []byte {
 	return b
 }
 
-// AndroidOrigin is the origin Android's Credential Manager puts in a
-// passkey's client data when the Android app (not a browser) asks:
+// AndroidOrigins are the origins Android's Credential Manager puts in a
+// passkey's client data when an Android app (not a browser) asks:
 // "android:apk-key-hash:" and the signing certificate's SHA-256 in
-// unpadded base64url. The relying party accepts it beside the web's own
-// origin (internal/auth).
-func AndroidOrigin() string {
-	raw, err := hex.DecodeString(strings.ReplaceAll(AndroidCertSHA256, ":", ""))
-	if err != nil || len(raw) != 32 {
-		// The constant above is wrong: a programming error, caught by the
-		// package's tests before it ships.
-		panic("nativeapp: AndroidCertSHA256 is not a SHA-256 fingerprint")
+// unpadded base64url, one for each certificate the apps are installed
+// under, Google Play's held back as in AssetLinks. The relying party accepts
+// them beside the web's own origin (internal/auth).
+func AndroidOrigins() []string {
+	var out []string
+	for _, cert := range []string{AndroidCertSHA256} {
+		raw, err := hex.DecodeString(strings.ReplaceAll(cert, ":", ""))
+		if err != nil || len(raw) != 32 {
+			// A constant above is wrong: a programming error, caught by the
+			// package's tests before it ships.
+			panic("nativeapp: not a SHA-256 fingerprint: " + cert)
+		}
+		out = append(out, "android:apk-key-hash:"+base64.RawURLEncoding.EncodeToString(raw))
 	}
-	return "android:apk-key-hash:" + base64.RawURLEncoding.EncodeToString(raw)
+	return out
 }

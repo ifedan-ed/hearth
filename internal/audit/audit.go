@@ -36,6 +36,11 @@ const (
 	// AppFromHandoff: that app signed in with it.
 	AppHandoffMade    = "signin.app_handoff"
 	AppFromHandoff    = "signin.app_from_handoff"
+	// AppSigninAllowed: a person allowed a native app in on the web page
+	// (internal/auth, appsignin.go); AppFromBrowser: that app then signed
+	// in with the code it was given.
+	AppSigninAllowed  = "signin.app_allowed"
+	AppFromBrowser    = "signin.app_from_browser"
 	PasswordChanged   = "security.password_changed"
 	PasswordConfirmed = "security.password_confirmed"
 	TOTPEnabled       = "security.totp_enabled"

@@ -25,6 +25,7 @@ import { useUsable } from '../../lib/usable'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { Button, ErrorText, Field, Loading, useAction } from '../../ui/ui'
+import { AppSignIn } from './AppSignIn'
 import { iso, systemIcon, systemName } from './devices'
 import './connect.css'
 
@@ -39,7 +40,13 @@ type Done = 'connected' | 'cancelled' | 'refused' | 'gone'
 // shows the grant as it now is rather than an error under the buttons.
 const ended = new Set(['grant_expired', 'grant_decided', 'grant_code', 'not_found'])
 
-export default function Connect({ path }: ScreenProps) {
+// An app signing in on this page (/connect/app/<request>) has its own card.
+export default function Connect(props: ScreenProps) {
+  const app = match('/connect/app/:request', props.path)?.request
+  return app ? <AppSignIn request={app} boot={props.boot} /> : <ConnectDevice path={props.path} />
+}
+
+function ConnectDevice({ path }: { path: string }) {
   const grant = match('/connect/:grant', path)?.grant ?? ''
   const address = `/security/device-grants/${encodeURIComponent(grant)}`
   const { data, error } = useData(() => api<Grant>('GET', address), [grant])

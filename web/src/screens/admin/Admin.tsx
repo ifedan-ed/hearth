@@ -446,6 +446,7 @@ const SIGNIN_WORDS: Record<string, string> = {
   'admin.mail_provisioning_changed': 'Mailboxes changed',
   'admin.user_deletion_kept': 'User deleted, kept for the retention days',
   'admin.user_signin_waits_cleared': 'Sign-in waits cleared',
+  'signin.app_allowed': 'App allowed to sign in', 'signin.app_from_browser': 'App signed in through the browser',
   'signin.app_password_not_here': 'App password refused for a mailbox or use it does not open',
 }
 

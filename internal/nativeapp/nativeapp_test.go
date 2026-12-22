@@ -1,28 +1,20 @@
 package nativeapp
 
 import (
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
+	"net/url"
 	"strings"
 	"testing"
 )
 
-// The Android origin is the base64url (unpadded) of the certificate's
-// SHA-256, computed here a second way from the fingerprint's text.
-func TestAndroidOrigin(t *testing.T) {
-	raw, err := hex.DecodeString(strings.ReplaceAll(AndroidCertSHA256, ":", ""))
-	if err != nil || len(raw) != sha256.Size {
-		t.Fatalf("fingerprint: %v (%d bytes)", err, len(raw))
-	}
-	got := AndroidOrigin()
-	want := "android:apk-key-hash:" + base64.RawURLEncoding.EncodeToString(raw)
-	if got != want || strings.ContainsAny(got, "=+/") {
-		t.Fatalf("origin %q, want %q", got, want)
-	}
-	if got != "android:apk-key-hash:no2EzBliXTb6FH4_va4rpGC9BlNJHgYmTsH0Uvg3je8" {
-		t.Fatalf("origin changed: %q", got)
+// The Android origins are the base64url (unpadded) of each certificate's
+// SHA-256: the download's alone while Google Play's are held back
+// (docs/todo.md, "Google Play's signing keys").
+func TestAndroidOrigins(t *testing.T) {
+	got := strings.Join(AndroidOrigins(), " ")
+	want := "android:apk-key-hash:no2EzBliXTb6FH4_va4rpGC9BlNJHgYmTsH0Uvg3je8"
+	if got != want {
+		t.Fatalf("origins changed:\n%s\nwant\n%s", got, want)
 	}
 }
 
@@ -43,7 +35,7 @@ func TestAppleAppSiteAssociation(t *testing.T) {
 	if err := json.Unmarshal(AppleAppSiteAssociation(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Webcredentials.Apps) != 1 || doc.Webcredentials.Apps[0] != "BCNM824X74.com.maintainer.hearth" {
+	if strings.Join(doc.Webcredentials.Apps, " ") != "BCNM824X74.com.maintainer.hearth BCNM824X74.com.maintainer.hearth.talk" {
 		t.Fatalf("webcredentials: %+v", doc.Webcredentials)
 	}
 	if len(doc.Applinks.Details) != 2 || doc.Applinks.Details[0].AppIDs[0] != "BCNM824X74.com.maintainer.hearth" ||
@@ -116,7 +108,7 @@ func TestAssetLinks(t *testing.T) {
 	for i, pkg := range []string{"com.maintainer.hearth", "com.maintainer.hearth.talk"} {
 		d := doc[i]
 		if d.Target.Namespace != "android_app" || d.Target.Package != pkg ||
-			len(d.Target.Fingerprints) != 1 || d.Target.Fingerprints[0] != AndroidCertSHA256 {
+			strings.Join(d.Target.Fingerprints, " ") != AndroidCertSHA256 {
 			t.Fatalf("target %d: %+v", i, d)
 		}
 		rel := strings.Join(d.Relation, ",")
@@ -197,5 +189,75 @@ func TestAppLinkPaths(t *testing.T) {
 	got := strings.Join(in, " ")
 	if got != "/s/* /files /files/* /reader /reader/* /talk /talk/* /calendar /calendar/* /app/signin/*" {
 		t.Fatalf("app link paths: %s", got)
+	}
+}
+
+// Where a sign-in on the web page goes back to is fixed for each app and
+// platform; nothing else has an address. Android's names the app's package,
+// so no other app that claims the scheme is handed the code.
+func TestSigninReturn(t *testing.T) {
+	q := url.Values{"code": {"a;b#c&d"}, "iss": {"https://hearth.example.com:8443"}}
+	const query = "code=a%3Bb%23c%26d&iss=https%3A%2F%2Fhearth.example.com%3A8443"
+	for _, c := range [][3]string{
+		{"hearth", IOS, "hearth://signin?" + query}, {"hearth", IPadOS, "hearth://signin?" + query}, {"hearth", MacOS, "hearth://signin?" + query},
+		{"talk", IOS, "hearthtalk://signin?" + query}, {"talk", IPadOS, "hearthtalk://signin?" + query},
+		{"hearth", Android, "intent://signin?" + query + "#Intent;scheme=hearth;package=com.maintainer.hearth;end"},
+		{"talk", Android, "intent://signin?" + query + "#Intent;scheme=hearthtalk;package=com.maintainer.hearth.talk;end"},
+	} {
+		back, ok := SigninReturn(c[0], c[1])
+		if !ok || back(q) != c[2] {
+			t.Errorf("%s on %s: %v", c[0], c[1], ok)
+		}
+	}
+	for _, c := range [][2]string{{"", IOS}, {"Hearth", IOS}, {"mail", IOS}, {"hearth", ""}, {"hearth", "windows"}, {"https://evil.example", Android}} {
+		if _, ok := SigninReturn(c[0], c[1]); ok {
+			t.Errorf("%q on %q has an address", c[0], c[1])
+		}
+	}
+}
+
+// Which browser may be sent back to an app on which system.
+func TestReturnFits(t *testing.T) {
+	apple := map[string]string{
+		"Safari on iPhone":  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+		"Chrome on iPhone":  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0.7339.39 Mobile/15E148 Safari/604.1",
+		"Firefox on iPhone": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/142.0 Mobile/15E148 Safari/605.1.15",
+		"Safari on iPad":    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15",
+		"Chrome on iPad":    "Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0.7339.39 Mobile/15E148 Safari/604.1",
+		"Firefox on iPad":   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:142.0) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/142.0 Safari/605.1.15",
+		"Chrome on a Mac":   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+		"Firefox on a Mac":  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:142.0) Gecko/20100101 Firefox/142.0",
+	}
+	android := map[string]string{
+		"Chrome":                "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+		"Firefox":               "Mozilla/5.0 (Android 15; Mobile; rv:142.0) Gecko/142.0 Firefox/142.0",
+		"Samsung":               "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36",
+		"Chrome, desktop site":  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+		"Firefox, desktop site": "Mozilla/5.0 (X11; Linux x86_64; rv:142.0) Gecko/20100101 Firefox/142.0",
+	}
+	for name, ua := range apple {
+		for _, p := range []string{IOS, IPadOS, MacOS} {
+			if !ReturnFits(p, ua, "") {
+				t.Errorf("%s is not sent back to %s", name, p)
+			}
+		}
+		if ReturnFits(Android, ua, "") || ReturnFits(IOS, ua, `"Android"`) {
+			t.Errorf("%s is taken for Android's", name)
+		}
+	}
+	for name, ua := range android {
+		if !ReturnFits(Android, ua, "") || !ReturnFits(Android, ua, `"Android"`) {
+			t.Errorf("%s on Android is not sent back", name)
+		}
+		for _, p := range []string{IOS, IPadOS, MacOS} {
+			if ReturnFits(p, ua, "") {
+				t.Errorf("%s on Android is sent to %s's bare scheme", name, p)
+			}
+		}
+	}
+	for _, p := range []string{IOS, IPadOS, MacOS} {
+		if ReturnFits(p, "", "") {
+			t.Errorf("a browser that says nothing is sent to %s's bare scheme", p)
+		}
 	}
 }

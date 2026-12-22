@@ -147,6 +147,12 @@ type Extra struct {
 	PolicyV int64
 	// SID: the identity provider's session id (Session.SID).
 	SID string
+	// Client and Device name the app and the device of an app signed in on
+	// the web page (Session.Client).
+	Client, Device string
+	// ConfirmedAt is when the person was confirmed, for a sign-in carried
+	// over from a session that knows; zero: now, by this sign-in.
+	ConfirmedAt time.Time
 }
 
 // touchEvery limits how often a session's last-seen time is written: often
@@ -178,10 +184,11 @@ type Session struct {
 	// Hearth Talk signed in by Hearth). It lives only while that one does.
 	// Empty for every other session.
 	Parent string `json:"parent,omitempty"`
-	// Client names the app a handed-off session is for ("talk"); empty for
-	// every other session.
+	// Client names the app of a session handed off ("talk") or allowed on
+	// the web page ("hearth", "talk": internal/auth appsignin.go); empty for every
+	// other session.
 	Client string `json:"client,omitempty"`
-	// Device is the device's name a handed-off session was asked for with.
+	// Device is the device's name such a session was asked for with.
 	Device string `json:"device,omitempty"`
 	// Due: signed in inside a two-factor policy's grace period.
 	Due *Due `json:"due,omitempty"`
@@ -339,9 +346,13 @@ func (s *Store) CreateWith(ctx context.Context, userID int64, state, method, ip,
 	token := random(32)
 	now := s.now().UTC()
 	sess := &Session{ID: idOf(token), UserID: userID, State: state, CSRF: random(32), CreatedAt: now, LastSeen: now,
-		Method: method, IP: ip, UserAgent: truncate(ua, 256), App: app, Due: x.Due, Limits: x.Limits, PolicyV: x.PolicyV, SID: truncate(x.SID, 255)}
+		Method: method, IP: ip, UserAgent: truncate(ua, 256), App: app, Due: x.Due, Limits: x.Limits, PolicyV: x.PolicyV, SID: truncate(x.SID, 255),
+		Client: x.Client, Device: x.Device}
 	if state == Full {
 		sess.ConfirmedAt = now
+		if !x.ConfirmedAt.IsZero() {
+			sess.ConfirmedAt = x.ConfirmedAt
+		}
 	}
 	if err := s.save(ctx, sess, true); err != nil {
 		return "", nil, err

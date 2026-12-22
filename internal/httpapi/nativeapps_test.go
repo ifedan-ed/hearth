@@ -133,7 +133,7 @@ func TestNativeMinimumBuild(t *testing.T) {
 	}
 	// What to tell the person is readable however old the app is.
 	r := must(t, get("/api/v1/apps/native", "ios/1"), 200)
-	if string(r.raw) != `{"api":1,"minBuild":{"ios":100,"macos":0,"android":7},"signup":false}`+"\n" {
+	if string(r.raw) != `{"api":1,"minBuild":{"ios":100,"macos":0,"android":7},"signup":false,"webSignin":{"passkeys":true}}`+"\n" {
 		t.Fatalf("apps/native: %q", r.raw)
 	}
 	// WebDAV and the pages are not the API: not refused.

@@ -182,6 +182,9 @@ type nativeInfoOutput struct {
 		// Signup: the sign-in page offers Create account, so an app's
 		// sign-in links to it (/?signup opens it).
 		Signup bool `json:"signup" doc:"Accounts can be created from the sign-in page (open /?signup in a browser)"`
+		// WebSignin: this server signs the apps in on its web page
+		// (appsignin.go); a server from before it has no such field.
+		WebSignin webSignin `json:"webSignin" doc:"Signing in on this server's web page (POST /auth/app-signin/start)"`
 	}
 }
 
@@ -217,6 +220,7 @@ func (s *Server) registerNativeApps() {
 			out := &nativeInfoOutput{}
 			out.Body.API, out.Body.MinBuild = nativeapp.APIVersion, s.cfg.NativeMinBuilds
 			out.Body.Signup = s.waysBoot(ctx).Signup
+			out.Body.WebSignin = s.webSigninInfo(ctx)
 			return out, nil
 		})
 

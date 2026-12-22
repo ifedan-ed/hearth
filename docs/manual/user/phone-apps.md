@@ -57,6 +57,12 @@ The app signs in the same way as the web app.
 You can also sign in with a passkey alone, or with a code sent to your
 email address.
 
+Sign in with a passkey asks for it in the app where the phone allows that.
+Everywhere else it opens your server's own sign-in page: sign in there in
+any way you like, check that the page names your app and device, and select
+Allow. You are back in the app, signed in. If your organisation has its own
+sign-in, its button opens the same page.
+
 The app stays signed in until you sign out. It signs itself out only when
 you have not used it for a long time (six months unless your
 organisation chose otherwise), or when you or an administrator end all

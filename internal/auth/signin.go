@@ -539,6 +539,9 @@ func (s *Service) EndSessions(ctx context.Context, userID int64, except string) 
 	if err := s.tries.Forget(ctx, tries.Account(userID), tries.Password, tries.TOTP, tries.BackupCode); err != nil {
 		return err
 	}
+	if err := s.cutAppSignins(ctx, userID); err != nil {
+		return err
+	}
 	ended, err := s.sessions.EndAll(ctx, userID, except)
 	if len(ended) > 0 {
 		if perr := s.hub.Publish(ctx, []int64{userID}, ended, events.SessionEnded, nil); perr != nil {

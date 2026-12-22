@@ -2916,6 +2916,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/app-signin/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The native app trades its code and verifier for its session
+         * @description X-Hearth-Client: app. Answers as a sign-in does, with a session of the app's own (its token in the body). The code works once and for a minute; one that is unknown, used, expired, another app's or another verifier's answers 401 app_signin_refused and is spent. Recorded in the audit log.
+         */
+        post: operations["app-signin-exchange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/app-signin/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A native app begins signing in on this server's web page
+         * @description X-Hearth-Client: app; a browser gets 403 app_only. The app opens url in the system's browser sheet (ASWebAuthenticationSession, a Custom Tab). The person signs in there in any way this server has and allows the app; the browser then goes to the app's own registered address (hearth://signin or hearthtalk://signin; on Android as an intent for the app's package) with code, state and iss (this server's origin), or error=access_denied, state and iss. The app refuses an answer whose state or iss is not its own, and trades the code at POST /auth/app-signin/exchange. No address is ever taken from the request.
+         */
+        post: operations["app-signin-start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/confirm": {
         parameters: {
             query?: never;
@@ -11716,6 +11756,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/security/app-signins/{request}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The app waiting to be signed in: its name, its device and where it asked from */
+        get: operations["app-signin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/security/app-signins/{request}/allow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign the waiting app in to this account
+         * @description Refused, with the request left waiting, when a new sign-in of this person's would be: 403 sso_required, 403 two_factor_setup_required (the grace period is over), 403 sign_in_again (this browser signed in before the account had a second step); and 409 other_system when the app says it is on another system than this browser.
+         */
+        post: operations["app-signin-allow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/security/app-signins/{request}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refuse the waiting app */
+        post: operations["app-signin-cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/security/device-grants/{grant}": {
         parameters: {
             query?: never;
@@ -17098,6 +17192,58 @@ export interface components {
              */
             expiresIn: number;
         };
+        AppSigninDecidedOutputBody: {
+            /** @description Where the browser goes next: the app */
+            url: string;
+        };
+        AppSigninExchangeInputBody: {
+            /** @enum {string} */
+            client: "hearth" | "talk";
+            code: string;
+            verifier: string;
+        };
+        AppSigninStartInputBody: {
+            /** @description base64url SHA-256 of the app's own verifier (PKCE S256) */
+            challenge: string;
+            /**
+             * @description The app that asks
+             * @enum {string}
+             */
+            client: "hearth" | "talk";
+            /** @description The device's name, shown on the page and in the person's sessions */
+            deviceName: string;
+            /** @enum {string} */
+            platform: "ios" | "ipados" | "macos" | "android";
+            /** @description 32 random bytes in base64url, given back with the code */
+            state: string;
+        };
+        AppSigninStartOutputBody: {
+            /**
+             * Format: int64
+             * @description Seconds the person has to answer
+             */
+            expiresIn: number;
+            /** @description The page to open in the system's browser sheet */
+            url: string;
+        };
+        AppSigninView: {
+            /** @description Where the app asked from */
+            address: string;
+            /** @description The app's name */
+            app: string;
+            /** @description The device's name, as the app gave it */
+            device: string;
+            /** @enum {string} */
+            platform: "ios" | "ipados" | "macos" | "android";
+            sameAddress: boolean;
+            /** @description This server's host, as the app's Server field shows it */
+            server: string;
+            /**
+             * Format: int64
+             * @description When it asked (microseconds since 1970)
+             */
+            started: number;
+        };
         AppPassword: {
             /** Format: date-time */
             createdAt: string;
@@ -21990,6 +22136,8 @@ export interface components {
             minBuild: components["schemas"]["MinBuilds"];
             /** @description Accounts can be created from the sign-in page (open /?signup in a browser) */
             signup: boolean;
+            /** @description Signing in on this server's web page (POST /auth/app-signin/start) */
+            webSignin: components["schemas"]["WebSignin"];
         };
         NewAccountFolders: {
             /** @description Folders made at the top of each new member's files; empty for none */
@@ -27962,6 +28110,12 @@ export interface components {
         WebKeyBody: {
             /** @description The server's VAPID public key (base64url), the applicationServerKey to subscribe with */
             publicKey: string;
+        };
+        WebSignin: {
+            /** @description The page can ask for a passkey (https and a host name) */
+            passkeys: boolean;
+            /** @description The organisation's sign-in is on: its name, for the button */
+            sso?: string;
         };
         WebSubscriptionBody: {
             /** @description The push service's address for this browser */
@@ -34758,6 +34912,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Boot"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "app-signin-exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppSigninExchangeInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Boot"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "app-signin-start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppSigninStartInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppSigninStartOutputBody"];
                 };
             };
             /** @description Error */
@@ -55044,6 +55265,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SearchOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "app-signin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppSigninView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "app-signin-allow": {
+        parameters: {
+            query?: never;
+            header?: {
+                "Sec-CH-UA-Platform"?: string;
+            };
+            path: {
+                request: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppSigninDecidedOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "app-signin-cancel": {
+        parameters: {
+            query?: never;
+            header?: {
+                "Sec-CH-UA-Platform"?: string;
+            };
+            path: {
+                request: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppSigninDecidedOutputBody"];
                 };
             };
             /** @description Error */

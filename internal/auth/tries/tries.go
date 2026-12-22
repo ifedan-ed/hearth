@@ -90,6 +90,10 @@ const (
 	// device (internal/auth handoff.go); 256 random bits, counted against
 	// the network only.
 	AppHandoff = "app_handoff"
+	// AppSignin: the code a sign-in on the web page gives a native app
+	// (internal/auth appsignin.go); 256 random bits, counted against the
+	// network only.
+	AppSignin = "app_signin"
 	// Invite: an invitation's link (internal/users invites.go), 256
 	// random bits too, counted against the network only.
 	Invite = "invite"

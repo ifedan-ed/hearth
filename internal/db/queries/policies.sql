@@ -48,6 +48,10 @@ INSERT INTO two_factor_grace (user_id, signins) VALUES ($1, 1)
 ON CONFLICT (user_id) DO UPDATE SET signins = two_factor_grace.signins + 1
 RETURNING first_at, signins;
 
+-- name: Grace :one
+-- Where a person's grace period stands, counting nothing.
+SELECT first_at, signins FROM two_factor_grace WHERE user_id = $1;
+
 -- name: EndGrace :exec
 DELETE FROM two_factor_grace WHERE user_id = $1;
 

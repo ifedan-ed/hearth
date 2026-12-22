@@ -13,6 +13,7 @@ import (
 	"hearth/internal/audit"
 	"hearth/internal/auth/session"
 	"hearth/internal/auth/tries"
+	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	hmail "hearth/internal/mail"
@@ -65,6 +66,26 @@ func mailCodeSent(sessID string) string { return "auth:2fa-mail-sent:" + sessID 
 // (session.SigninSSOMFA). Any other way is refused under an SSO-only
 // policy (ssoRequired).
 func (s *Service) gate(ctx context.Context, q *store.Queries, row store.User, method string) (setup bool, due *session.Due, eff orgpolicy.Effective, err error) {
+	return s.gateFor(ctx, q, row, method, graceCount)
+}
+
+// graceUse is what a pass through the gate does to a grace period.
+type graceUse int
+
+const (
+	// graceCount: this is a sign-in, and is counted.
+	graceCount graceUse = iota
+	// graceLook: nothing is counted; the answer is what counting would give
+	// (the page that allows an app in, appsignin.go).
+	graceLook
+	// graceCounted: a sign-in the grace period has already counted, carried
+	// on (an app let in by a browser that signed in only for that). It is
+	// judged as it was then; one from before the policy is counted now.
+	graceCounted
+)
+
+// gateFor is gate with what it does to the grace period.
+func (s *Service) gateFor(ctx context.Context, q *store.Queries, row store.User, method string, use graceUse) (setup bool, due *session.Due, eff orgpolicy.Effective, err error) {
 	if row.Kind == "guest" {
 		return false, nil, eff, nil
 	}
@@ -84,9 +105,12 @@ func (s *Service) gate(ctx context.Context, q *store.Queries, row store.User, me
 		return false, nil, eff, err
 	}
 	if met {
+		if use == graceLook {
+			return false, nil, eff, nil
+		}
 		return false, nil, eff, q.EndGrace(ctx, row.ID)
 	}
-	g, err := q.CountGrace(ctx, row.ID)
+	g, err := s.graceOf(ctx, q, row.ID, use)
 	if err != nil {
 		return false, nil, eff, err
 	}
@@ -95,6 +119,49 @@ func (s *Service) gate(ctx context.Context, q *store.Queries, row store.User, me
 	}
 	return false, &session.Due{Signins: eff.GraceSignins - int(g.Signins),
 		Until: g.FirstAt.Add(time.Duration(eff.GraceDays) * 24 * time.Hour)}, eff, nil
+}
+
+// graceOf is a person's grace period with this sign-in in it.
+func (s *Service) graceOf(ctx context.Context, q *store.Queries, uid int64, use graceUse) (store.CountGraceRow, error) {
+	if use != graceCount {
+		g, err := q.Grace(ctx, uid)
+		switch {
+		case err == nil && use == graceLook:
+			g.Signins++
+			return store.CountGraceRow(g), nil
+		case err == nil:
+			return store.CountGraceRow(g), nil
+		case !db.NotFound(err):
+			return store.CountGraceRow{}, err
+		case use == graceLook:
+			return store.CountGraceRow{FirstAt: now(), Signins: 1}, nil
+		}
+	}
+	return q.CountGrace(ctx, uid)
+}
+
+// secondStepDue says whether a session signed in by method went past
+// fewer steps than the account asks for now: a password alone (or a mailed
+// code, or a Kerberos ticket) from before the person set up a second step.
+// Nothing that lives on by itself may be made from it (appsignin.go).
+func (s *Service) secondStepDue(ctx context.Context, q *store.Queries, row store.User, method string) (bool, error) {
+	mail := false
+	switch method {
+	case session.SigninPassword, session.SigninKerberos:
+	case session.SigninEmailCode:
+		mail = true
+	case session.SigninPasswordEmailCode, session.SigninKerberos + "+" + MethodEmailCode:
+		if emailCodeOn(row) {
+			return false, nil
+		}
+	default:
+		return false, nil
+	}
+	methods, err := s.methods(ctx, q, row)
+	if mail {
+		methods = notMail(methods)
+	}
+	return len(methods) > 0, err
 }
 
 // limitsOf are a policy's session limits as a session keeps them (O3).

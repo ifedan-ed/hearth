@@ -175,6 +175,23 @@ func (q *Queries) GetPolicyByGroup(ctx context.Context, groupID *int64) (Securit
 	return i, err
 }
 
+const grace = `-- name: Grace :one
+SELECT first_at, signins FROM two_factor_grace WHERE user_id = $1
+`
+
+type GraceRow struct {
+	FirstAt time.Time
+	Signins int32
+}
+
+// Where a person's grace period stands, counting nothing.
+func (q *Queries) Grace(ctx context.Context, userID int64) (GraceRow, error) {
+	row := q.db.QueryRow(ctx, grace, userID)
+	var i GraceRow
+	err := row.Scan(&i.FirstAt, &i.Signins)
+	return i, err
+}
+
 const insertPolicy = `-- name: InsertPolicy :one
 INSERT INTO security_policies (group_id, two_factor, grace_signins, grace_days, idle_minutes, max_hours, sso_only, mail_mode, mail_domains, e2ee,
     no_links, link_password, link_days, no_federation, no_guests, audit_reads, keep_days,

@@ -2,14 +2,14 @@
 // drawn, and its times (the sync API counts microseconds since 1970).
 import type { IconName } from '../../ui/icons'
 
-const systems: Record<string, string> = { linux: 'Linux', macos: 'macOS', windows: 'Windows', ios: 'iOS', android: 'Android' }
+const systems: Record<string, string> = { linux: 'Linux', macos: 'macOS', windows: 'Windows', ios: 'iOS', ipados: 'iPadOS', android: 'Android' }
 
 export function systemName(platform: string): string {
   return systems[platform] ?? platform
 }
 
 export function systemIcon(platform: string): IconName {
-  return platform === 'ios' || platform === 'android' ? 'device' : 'monitor'
+  return platform === 'ios' || platform === 'ipados' || platform === 'android' ? 'device' : 'monitor'
 }
 
 // iso turns the API's microseconds into the ISO time lib/format reads.

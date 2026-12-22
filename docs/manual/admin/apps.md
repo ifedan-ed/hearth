@@ -265,12 +265,107 @@ high-priority data messages through the same key.
 > for a test notification to its owner's phones
 > (`POST /api/v1/push/test`).
 
-## App links and passkeys
+## Passkeys in the apps
+
+People sign in to Hearth and Hearth Talk with the passkeys they made on
+your server, on any server. You set nothing up beyond a correct
+`PUBLIC_URL` with https and a host name (not an IP address).
+
+The passkey is asked for in one of two ways, and the app picks:
+
+| Device | How the passkey is asked for |
+| --- | --- |
+| Android, when `https://<your host>/.well-known/assetlinks.json` is Hearth's | in the app |
+| Any other Android phone, one without Google Play services included | on your server's page, in the browser |
+| iPhone, iPad and Mac | on your server's page, in the system's own sheet. Apple allows an app to ask by itself only for addresses built into it |
+
+On the page the person signs in as they always do on your server: a
+passkey, a password with two-factor, an emailed code or your
+organisation's sign-in. The page then names the app, the device, the
+server and the account, and Allow brings them back to the app, signed in.
+A browser that was not signed in before is signed out again after Allow or
+Cancel. If the page is closed without either, that browser stays signed in,
+as after any sign-in. (On iPhone, iPad and Mac the sheet keeps nothing.)
+
+Your security policies hold here as at every sign-in. Someone whose browser
+signed in before you required a second step, or your organisation's sign-in,
+is told so on the page instead of being let in.
+
+When your organisation's sign-in is on, the apps also show its button,
+which opens the same page.
+
+Each app allowed and each sign-in that follows is in the audit log ("App
+allowed to sign in", "App signed in through the browser"), and the app
+shows in the person's Sessions list with its device.
+
+> Note: An app older than your server, or a server older than the app,
+> does not show what the other lacks: on a server from before this page,
+> an iPhone app shows no passkey button and signs in with a password or an
+> emailed code.
+
+### Checking passkeys
+
+On the server:
+
+```bash
+docker compose exec hearth /hearth passkeys check
+```
+
+It asks your public address as a phone does and says what each result
+means. A line that starts with PROBLEM keeps passkeys from working in the
+apps; one that starts with "note" has a way around it.
+
+If the server cannot reach its own public address, ask from any other
+computer:
+
+```bash
+curl -i https://hearth.example.org/.well-known/assetlinks.json
+curl -i https://hearth.example.org:8443/api/v1/apps/native
+```
+
+The first must answer 200 with `application/json`, name
+`com.maintainer.hearth` and `com.maintainer.hearth.talk`, and not redirect. The
+second (with your port, if you use one) must have `"webSignin"` in it.
+
+### Ports, sub-domains and reverse proxies
+
+- A port of your own (`https://hearth.example.org:8443`): passkeys work in
+  the browser and on the page the apps open. A passkey belongs to the host
+  name, without a port, and Google looks for `assetlinks.json` on port
+  443 only. If nothing answers there, Android uses the page.
+- A sub-domain (`https://files.home.example.org`): works as any other.
+  Passkeys belong to that exact name: one made at `example.org` or at
+  another sub-domain does not sign in here.
+- A reverse proxy that answers `/.well-known/` itself (for certificates,
+  or another app on the host): Android uses the page. To have the passkey
+  asked for in the app, send the one address on to Hearth. In nginx:
+
+  ```nginx
+  location = /.well-known/assetlinks.json { proxy_pass http://hearth:8080; }
+  ```
+
+  In Caddy, before the rule that keeps `/.well-known`:
+
+  ```
+  handle /.well-known/assetlinks.json {
+    reverse_proxy hearth:8080
+  }
+  ```
+
+- A server only your own network can reach: Google cannot read the file,
+  so Android uses the page. Browsers need a certificate the device trusts.
+- An address that changes: passkeys belong to the old name, so people make
+  new ones.
+
+## App links
 
 Hearth publishes `/.well-known/apple-app-site-association` and
-`/.well-known/assetlinks.json` for the apps, so phones offer Hearth's
-passkeys and saved passwords inside the apps and open Hearth links
-(public links, Files, Talk, Calendar) in the app when it is installed.
+`/.well-known/assetlinks.json` for the apps. They name both apps, with
+the key of the builds you download; Google Play's builds, which carry
+another key, use your server's page for passkeys and open Hearth's links in
+the browser for now. Hearth links
+(public links, Files, Talk, Calendar) open in the app only for the
+addresses built into it; on other servers they open in the browser.
 
 > Note: The app identities in these files are fixed in Hearth's code,
 > not settings; builds under another identity need a change there.

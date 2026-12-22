@@ -127,9 +127,9 @@ type Deps struct {
 func New(d Deps) (*Service, error) {
 	// The native apps ask for passkeys too: on Apple's systems with the
 	// web's own origin (the webcredentials association), on Android with
-	// the app's signing key as its origin (nativeapp.AndroidOrigin).
+	// the apps' signing keys as their origins (nativeapp.AndroidOrigins).
 	wa, err := webauthn.New(&webauthn.Config{RPID: d.RPID, RPDisplayName: Issuer, RPOrigins: []string{d.Origin},
-		RPOpaqueOrigins: []string{nativeapp.AndroidOrigin()}})
+		RPOpaqueOrigins: nativeapp.AndroidOrigins()})
 	if err != nil {
 		return nil, err
 	}
