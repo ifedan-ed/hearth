@@ -20,6 +20,7 @@ import { Icon } from '../../ui/icons'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { Button, Dialog, ErrorText, IconButton, Loading, ask, toast, useAction } from '../../ui/ui'
 import { urls } from '../files/fapi'
+import { fromOf } from '../../lib/from'
 import { parent, routeOf } from '../files/paths'
 import { useAloud } from './aloud'
 import { COLORS, langOf, readerApi, STYLES, type Bookmark, type Color, type EpubAnchor, type Mark, type Opened, type PdfAnchor, type ReaderSettings, type Style } from './api'
@@ -213,7 +214,9 @@ function Reading({ id }: { id: number }) {
   })
 
   const back = () => {
-    if (history.length > 1 && document.referrer.startsWith(location.origin)) history.back()
+    const from = fromOf(location.search)
+    if (from) navigate(from, false, true)
+    else if (history.length > 1 && document.referrer.startsWith(location.origin)) history.back()
     else navigate(opened ? routeOf(parent(opened.file.path)) : '/files/library', false, true)
   }
 

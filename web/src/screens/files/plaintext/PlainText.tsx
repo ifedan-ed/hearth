@@ -44,7 +44,7 @@ export function PlainTextFile({ item, items, onOpen, onClose, onDetails, maxByte
   return (
     <div className={`viewer writing text-viewer${editing ? ' editing' : ''}`} role="dialog" aria-modal="true" aria-label={item.name}>
       <TextEditorBar name={item.name} f={f} onClose={onClose} edit={editable && file ? f.startEditing : undefined}
-        details={() => onDetails(item)}>
+        details={() => onDetails(f.shown)}>
         <Button kind="ghost" icon="wrap" aria-pressed={wrap} onClick={toggleWrap}>Wrap lines</Button>
         {prose && <Button kind="ghost" icon="codeBlock" aria-pressed={fixed} onClick={toggleFixed}>Fixed width</Button>}
       </TextEditorBar>

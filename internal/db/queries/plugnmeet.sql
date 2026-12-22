@@ -19,8 +19,8 @@ WHERE o.id = @owner_id AND o.kind = 'user' AND o.disabled_at IS NULL
 -- Concurrent observations of the same session agree. Another observer
 -- that has already advanced the session wins over a slow, stale response.
 -- name: PlugnmeetBind :one
-INSERT INTO plugnmeet_rooms AS r (room_id, connection_id, owner_id, policy, expires_at, sid)
-SELECT @room_id::text, @connection_id::text, u.id, @policy::text, @expires_at::timestamptz, @sid::text
+INSERT INTO plugnmeet_rooms AS r (room_id, connection_id, owner_id, policy, expires_at, sid, meeting_id)
+SELECT @room_id::text, @connection_id::text, u.id, @policy::text, @expires_at::timestamptz, @sid::text, sqlc.narg(meeting_id)::bigint
 FROM users u
 WHERE u.id = @owner_id AND u.kind = 'user' AND u.disabled_at IS NULL
   AND @expires_at::timestamptz > now()

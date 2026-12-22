@@ -186,6 +186,9 @@
 .meet-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .meet-link .copy { flex: 1 1 16rem; min-width: 0; max-width: 100%; }
 .meet-link .meet-wrong { flex: 1 1 100%; color: var(--danger); overflow-wrap: anywhere; }
+/* The organiser's recordings of the event's meeting, in their Files. */
+.ed-recordings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ed-recordings a { display: flex; align-items: center; gap: 8px; min-height: 44px; overflow-wrap: anywhere; }
 .check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-300); cursor: pointer; }
 .check.small { font-size: var(--font-size-200); color: var(--muted); }
 .link { border: 0; background: transparent; color: var(--accent); font: inherit; cursor: pointer; padding: 0; display: inline-flex; align-items: center; gap: 4px; font-size: var(--font-size-300); align-self: flex-start; }

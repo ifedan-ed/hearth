@@ -542,7 +542,7 @@ func (s *Service) activity(ctx context.Context, u User, l loc, action string, e 
 	}
 	actor := u.ID
 	if err := store.New(s.pool).AddActivity(ctx, store.AddActivityParams{ActorID: &actor, Action: action, FileID: fileID,
-		Name: name, Path: l.user, Details: raw, UserIds: who}); err != nil {
+		Name: name, Path: l.shown(), Details: raw, UserIds: who}); err != nil {
 		s.log.ErrorContext(ctx, "activity not recorded", "err", err)
 	}
 	s.observe(ctx, u, l, action, e)

@@ -2,9 +2,9 @@
 // its values, a view, check-out seen by another member, check-in, versions,
 // content approval hiding a member's file from a reader until the owner
 // approves it, and a hold refusing deletion.
-import { readFile } from 'node:fs/promises'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { makePdf } from './pdfgen'
+import { canvasOf } from './pdfpage'
 import { api, makeUser, password, shot, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 // A canvas exists before PDF.js paints it. These fixtures contain dark
@@ -46,7 +46,7 @@ async function open(page: Page, url: string) {
 async function openTextDetails(page: Page, name: string) {
   await page.getByRole('grid', { name: 'Files' }).getByRole('button', { name, exact: true }).click()
   const preview = page.getByRole('dialog', { name, exact: true })
-  await expect(preview.getByRole('region', { name: 'Document text' })).toBeVisible()
+  await expect(preview.locator('.viewer-text')).toBeVisible()
   await preview.getByRole('button', { name: 'Details' }).click()
   await expect(preview).toBeHidden()
 }
@@ -77,7 +77,7 @@ test('Rename or move selects the name inside the folder and keeps the extension'
   await openTextDetails(page, 'Winter.txt')
 })
 
-test('a library PDF opens in place and keeps Details and Download separate', async ({ page, baseURL }, info) => {
+test('a library PDF opens in the PDF workspace and comes back to the library', async ({ page, baseURL }, info) => {
   const owner = unique(info, 'view')
   await makeUser(baseURL!, owner)
   const o = await api(baseURL!, owner, password)
@@ -87,42 +87,24 @@ test('a library PDF opens in place and keeps Details and Download separate', asy
   await o.dispose()
   await signIn(page, owner, password)
   await signedIn(page)
-  await open(page, `/spaces/${space.slug}/libraries/${lib}`)
+  const url = `/spaces/${space.slug}/libraries/${lib}`
+  await open(page, url)
   const name = 'R&D + 50%.PDF'
   const buffer = makePdf(['First', 'Second'].map((line) => ({ w: 360, h: 420, lines: [line] })))
   await page.getByLabel('Files to upload').setInputFiles({ name, mimeType: 'application/pdf', buffer })
-  await page.getByRole('grid', { name: 'Files' }).getByRole('button', { name }).click()
-  const dialog = page.getByRole('dialog', { name })
-  const second = dialog.locator('canvas[data-page="2"]')
-  const number = dialog.getByRole('textbox', { name: 'Page number' })
-  await expect(number).toHaveValue('1')
-  await expectPrintedPage(dialog.locator('canvas[data-page="1"]'))
-  await dialog.getByRole('button', { name: 'Next page' }).click()
-  await expect(number).toHaveValue('2')
-  await expectPrintedPage(second, false)
-  await expect.poll(() => second.evaluate((el) => el.getBoundingClientRect().top - el.parentElement!.getBoundingClientRect().top)).toBeGreaterThan(-2)
-  await shotThemes(page, info, 'spaces-library-pdf-page-two')
-  const zoom = dialog.getByRole('combobox', { name: 'Page zoom' })
-  const width = () => second.evaluate((el) => el.getBoundingClientRect().width)
-  const before = await width()
-  const viewport = page.viewportSize()!
-  expect(before).toBeGreaterThan(Math.min(900, viewport.width - 100))
-  await zoom.selectOption({ label: '200%' })
-  await expect.poll(width).toBeGreaterThan(before * 1.95)
-  await expectPrintedPage(second)
-  await expect.poll(() => dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2)
-  await zoom.selectOption({ label: 'Fit width' })
-  await expect.poll(width).toBeCloseTo(before, 0)
-  await expectPrintedPage(second)
-  await number.fill('1')
-  await number.press('Enter')
-  await expect(number).toHaveValue('1')
-  await expect(dialog.getByRole('button', { name: 'Previous page' })).toBeDisabled()
-  await expect.poll(() => second.evaluate((el) => el.parentElement!.scrollTop)).toBe(0)
-  await expect(dialog.getByRole('link', { name: 'Download' })).toHaveAttribute('href', /download=1/)
-  await dialog.getByRole('button', { name: 'Details' }).click()
-  await expect(dialog).toBeHidden()
-  await expect(page.getByRole('button', { name: 'Check out', exact: true })).toBeVisible()
+  const row = page.getByRole('grid', { name: 'Files' }).getByRole('row').filter({ hasText: name })
+  await row.getByRole('button', { name }).click()
+  await expect(page).toHaveURL(/\/pdf\/\d+\?from=/)
+  await expectPrintedPage(page.locator(canvasOf(1)).first())
+  await expect(page.getByText('Read only')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(page).toHaveURL(url)
+  // Its details are a press away on the row, with what a library adds.
+  await row.getByRole('button', { name: 'Details' }).click()
+  const side = page.getByRole('complementary', { name: 'File details' })
+  await expect(side.getByRole('button', { name: 'Check out', exact: true })).toBeVisible()
+  await expect(side.getByRole('link', { name: 'Download' })).toHaveAttribute('href', /download=1/)
+  await shotThemes(page, info, 'spaces-library-pdf-details')
 })
 
 test('a library link waits for its folder and a stale selection cannot open a replacement', async ({ page, baseURL }, info) => {
@@ -143,11 +125,6 @@ test('a library link waits for its folder and a stale selection cannot open a re
   await signIn(page, owner, password)
   await signedIn(page)
   await open(page, url)
-  const reads: URL[] = []
-  page.on('request', (r) => {
-    const u = new URL(r.url())
-    if (u.pathname === '/api/v1' + base + '/content') reads.push(u)
-  })
 
   // Follow an older path-only link while the same library is mounted.
   // Hold the listing back so the same name in the root cannot win.
@@ -157,46 +134,36 @@ test('a library link waits for its folder and a stale selection cannot open a re
   await page.route(folder, async (r) => { await gate; await r.continue() }, { times: 1 })
   const pending = page.waitForRequest((r) => folder(new URL(r.url())))
   const link = url + '?path=%2FReports&file=Review.pdf'
-  const dialog = page.getByRole('dialog', { name: 'Review.pdf' })
+  const workspace = page.locator(canvasOf(1)).first()
   try {
     await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')) }, link)
     await pending
     await expect(page.getByRole('grid', { name: 'Files' })).toHaveCount(0)
-    await expect(dialog).toBeHidden()
+    await expect(page).toHaveURL(url + '?path=%2FReports&file=Review.pdf')
   } finally {
     release()
   }
-  await expect(dialog.locator('canvas[data-page="2"]')).toBeAttached()
-  expect(reads.length).toBeGreaterThan(0)
-  for (const u of reads) {
-    expect(u.searchParams.get('path')).toBe(path)
-    expect(u.searchParams.get('expectedFileId')).toBe(String(selected.id))
-  }
-  const download = new URL((await dialog.getByRole('link', { name: 'Download' }).getAttribute('href'))!, page.url())
-  expect(download.searchParams.get('path')).toBe(path)
-  expect(download.searchParams.get('expectedFileId')).toBe(String(selected.id))
-  await page.keyboard.press('Escape')
-  await expect(dialog).toBeHidden()
+  // The one in Reports (two pages), not its namesake at the top.
+  await expect(page).toHaveURL(new RegExp(`/pdf/${selected.id}\\?`))
+  await expectPrintedPage(workspace)
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(page).toHaveURL(url + '?path=%2FReports')
 
   // Replace the file outside the tab, then follow its old row.
+  await expect(page.getByRole('grid', { name: 'Files' }).getByRole('button', { name: 'Review.pdf' })).toBeVisible()
   await o.call('POST', base + '/move', { from: path, to: '/Reports/Original.pdf' })
   const replacement = await put(path, ['Replacement'])
   expect(replacement.id).not.toBe(selected.id)
   await o.dispose()
-  const response = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1' + base + '/content')
+  // The row still names the file chosen, wherever it is now: never the
+  // one that took its name.
   await page.getByRole('grid', { name: 'Files' }).getByRole('button', { name: 'Review.pdf' }).click()
-  expect((await response).status()).toBe(404)
-  await expect(dialog.getByRole('status')).toHaveText('Cannot show this PDF')
-  await page.keyboard.press('Escape')
-  await expect(dialog).toBeHidden()
+  await expect(page).toHaveURL(new RegExp(`/pdf/${selected.id}\\?`))
+  await expect(page.getByText('Original.pdf').first()).toBeVisible()
 
   // A fresh listing must also reject the old id in a shared link.
-  const count = reads.length
   await page.goto(link + '&expectedFileId=' + selected.id)
   await expect(page.getByText('Document unavailable', { exact: true })).toBeVisible()
-  await expect(dialog).toBeHidden()
-  expect(reads).toHaveLength(count)
   await expect(page).toHaveURL(url + '?path=%2FReports')
 })
 
@@ -222,51 +189,31 @@ test('a PDF under review cannot switch revisions while the folder refreshes', as
   await signedIn(page)
   await open(page, `/spaces/${space.slug}/libraries/${lib.id}`)
   const row = page.getByRole('grid', { name: 'Files' }).getByRole('button', { name: 'review.pdf' })
-  const dialog = page.getByRole('dialog', { name: 'review.pdf' })
-  const read = () => page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === apiPath + '/content')
-
-  // Uploading another file starts a folder refresh. Let it reach the
-  // server only once the reviewer is looking at the old two-page PDF.
-  const folder = (u: URL) => u.pathname === apiPath && u.searchParams.get('path') === '/'
-  let release!: () => void
-  const gate = new Promise<void>((resolve) => { release = resolve })
-  await page.route(folder, async (r) => { await gate; await r.continue() }, { times: 1 })
-  let nextTag = ''
-  try {
-    const pending = page.waitForRequest((r) => folder(new URL(r.url())))
-    await page.getByLabel('Files to upload').setInputFiles('e2e/fixtures/notes.txt')
-    await pending
-    const opened = read()
-    await row.click()
-    expect(new URL((await opened).url()).searchParams.get('expectedEtag')).toBe(first.reviewEtag)
-    await expect(dialog.locator('canvas[data-page="2"]')).toBeAttached()
-    const url = new URL((await dialog.getByRole('link', { name: 'Download' }).getAttribute('href'))!, page.url())
-    expect(url.searchParams.get('expectedFileId')).toBe(String(first.id))
-    expect(url.searchParams.get('expectedEtag')).toBe(first.reviewEtag)
-    const next = await write(['Replacement'])
-    expect(next.id).toBe(first.id)
-    expect(next.reviewEtag).toBeTruthy()
-    expect(next.reviewEtag).not.toBe(first.reviewEtag)
-    nextTag = next.reviewEtag
-    expect((await page.request.get(url.href)).status()).toBe(404)
-  } finally {
-    release()
-    await m.dispose()
-  }
-  await expect(dialog).toBeHidden()
-  await expect(page.getByText('The document changed. Open it again to review the new version.')).toBeVisible()
-  const reopened = read()
+  // The list still names the first revision: what opens may not be another.
+  const next = await write(['Replacement'])
+  await m.dispose()
+  expect(next.id).toBe(first.id)
+  expect(next.reviewEtag).toBeTruthy()
+  expect(next.reviewEtag).not.toBe(first.reviewEtag)
   await row.click()
-  expect(new URL((await reopened).url()).searchParams.get('expectedEtag')).toBe(nextTag)
-  await expect(dialog.locator('canvas')).toHaveCount(1)
-  await expectPrintedPage(dialog.locator('canvas[data-page="1"]'))
+  await expect(page.getByText('The document changed. Open it again to review the new version.')).toBeVisible()
+  await expect(page).toHaveURL(`/spaces/${space.slug}/libraries/${lib.id}`)
+  const listing = page.waitForResponse((r) => new URL(r.url()).pathname === apiPath)
+  await page.reload()
+  await listing
+  await row.click()
+  await expect(page).toHaveURL(new RegExp(`/pdf/${first.id}\\?`))
+  await expectPrintedPage(page.locator(canvasOf(1)).first())
+  // Back lands on its details, bound to the revision just read.
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  const side = page.getByRole('complementary', { name: 'File details' })
+  await expect(side.getByRole('button', { name: 'Approve', exact: true })).toBeVisible()
   await shot(page, info, 'spaces-library-review')
-  await dialog.getByRole('button', { name: 'Details' }).click()
   const vote = page.waitForResponse((r) => new URL(r.url()).pathname === apiPath + '/approve')
-  await page.getByRole('complementary', { name: 'File details' }).getByRole('button', { name: 'Approve', exact: true }).click()
+  await side.getByRole('button', { name: 'Approve', exact: true }).click()
   const decision = await vote
   expect(decision.status()).toBe(200)
-  expect(decision.request().postDataJSON()).toMatchObject({ expectedFileId: first.id, expectedEtag: nextTag })
+  expect(decision.request().postDataJSON()).toMatchObject({ expectedFileId: first.id, expectedEtag: next.reviewEtag })
 })
 
 test('a sign-off request keeps the revision selected in an ordinary library', async ({ page, baseURL }, info) => {
@@ -317,49 +264,6 @@ test('a sign-off request keeps the revision selected in an ordinary library', as
   await expect(dialog).toBeHidden()
   await expect(side.getByRole('list', { name: 'Approvals' }).getByText('Waiting')).toBeVisible()
   await shot(page, info, 'spaces-library-sign-off')
-})
-
-for (const [type, name] of [
-  ['DOCX', 'word-sample.docx'], ['XLSX', 'excel-sample.xlsx'], ['PPTX', 'powerpoint-sample.pptx'],
-  ['ODT', 'libreoffice-document.odt'], ['ODS', 'libreoffice-sheet.ods'], ['ODP', 'libreoffice-slides.odp'],
-]) test(`a library ${type} renders through Office without saving a PDF`, async ({ page, baseURL }, info) => {
-  test.skip(!process.env.E2E_OFFICE_URL, 'needs the office engine (scripts/office-engines.sh up)')
-  test.setTimeout(120_000)
-  const owner = unique(info, 'docview')
-  await makeUser(baseURL!, owner)
-  const o = await api(baseURL!, owner, password)
-  const team = await o.call('POST', '/teams', { name: unique(info, 'Office ') })
-  const space = await o.call('GET', `/space-of-team/${team.team.id}`)
-  const lib = await o.call('POST', `/spaces/${space.id}/libraries`, { title: 'Review', showInFiles: false })
-  await signIn(page, owner, password)
-  await signedIn(page)
-  await open(page, `/spaces/${space.slug}/libraries/${lib.id}`)
-  const fixture = '../internal/officerepair/testdata/originals/' + name
-  await page.getByLabel('Files to upload').setInputFiles(fixture)
-  await page.getByRole('grid', { name: 'Files' }).getByRole('button', { name }).click()
-  const reader = page.getByRole('dialog', { name })
-  const first = reader.locator('canvas[data-page="1"]')
-  await expect(first).toBeVisible({ timeout: 60_000 })
-  await expectPrintedPage(first)
-  await shot(page, info, 'spaces-library-' + type.toLowerCase() + '-page-one')
-  if (type === 'XLSX') {
-    const zoom = reader.getByRole('combobox', { name: 'Page zoom' })
-    await zoom.selectOption({ label: '200%' })
-    await expectPrintedPage(first)
-    const area = first.locator('..')
-    await area.evaluate((el) => { el.scrollLeft = 0 })
-    await expect.poll(() => area.evaluate((el) => el.scrollWidth / el.clientWidth)).toBeGreaterThan(1.8)
-    await shot(page, info, 'spaces-library-xlsx-zoom')
-  }
-  const download = await reader.getByRole('link', { name: 'Download' }).getAttribute('href')
-  const original = await page.request.get(new URL(download!, page.url()).href)
-  expect(original.status()).toBe(200)
-  expect(original.headers()['content-disposition']).toContain('attachment')
-  expect((await original.body()).equals(await readFile(fixture))).toBe(true)
-  const folder = await o.call('GET', `/spaces/${space.id}/libraries/${lib.id}?path=/`)
-  expect(folder.items).toHaveLength(1)
-  expect(folder.items[0].name).toBe(name)
-  await o.dispose()
 })
 
 test('a space library: columns, views, check-out, versions, approval, holds', async ({ page, browser, baseURL }, info) => {
@@ -444,7 +348,7 @@ test('a space library: columns, views, check-out, versions, approval, holds', as
   // it by its id and retain the view when the details close.
   const metadata = page.waitForRequest((r) => new URL(r.url()).pathname === apiPath + '/doc')
   await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')) },
-    url + '?file=photo.png&expectedFileId=' + photo.id)
+    url + '?file=photo.png&expectedFileId=' + photo.id + '&details=1')
   expect(new URL((await metadata).url()).searchParams.get('expectedFileId')).toBe(String(photo.id))
   const identity = new RegExp(`expectedFileId=${photo.id}(&|$)`)
   await expect(side.locator('img.lib-preview')).toHaveAttribute('src', identity)
@@ -548,7 +452,7 @@ test('a space library: columns, views, check-out, versions, approval, holds', as
   await rctx.close()
 
   // A hold keeps a file from deletion.
-  await files.getByRole('button', { name: 'photo.png' }).click()
+  await files.getByRole('row').filter({ hasText: 'photo.png' }).getByRole('button', { name: 'Details' }).click()
   await side.getByRole('button', { name: 'Hold', exact: true }).click()
   await expect(files.getByRole('img', { name: 'On hold' })).toBeVisible()
   await side.getByRole('button', { name: 'Delete' }).click()

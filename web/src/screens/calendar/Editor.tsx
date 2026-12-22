@@ -7,7 +7,7 @@
 // the change is for. Closing with changes not saved (Close, Escape, the
 // back gesture) asks first.
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ApiError } from '../../api/client'
+import { api, ApiError, type Schemas } from '../../api/client'
 import { currentBoot } from '../../lib/boot'
 import { usePhone } from '../../lib/media'
 import { DictateButton } from '../../ui/dictate/Dictate'
@@ -497,6 +497,7 @@ function Meeting({ f, set, saved, series, owned, services }: {
     <>
       {row('Keep meeting link', saved)}
       {!f.meeting && <span className="muted" role="status">Saving removes the meeting link from this event.</span>}
+      {owned && currentBoot()?.plugNmeet === true && <MeetingRecordings token={saved} />}
     </>
   )
   const boot = currentBoot()
@@ -523,6 +524,31 @@ function Meeting({ f, set, saved, series, owned, services }: {
       {plug && row('Add plugNmeet meeting', newPlugNmeet, !!restriction && f.meeting !== newPlugNmeet)}
       <ConferenceStatus services={services} />
     </>
+  )
+}
+
+// MeetingRecordings links the organiser's recordings of the event's
+// plugNmeet meeting, saved in their Files. Nothing shows without one; the
+// list is asked for only for an event that has a meeting.
+function MeetingRecordings({ token }: { token: string }) {
+  const [list, setList] = useState<Schemas['Saved'][]>([])
+  useEffect(() => {
+    let live = true
+    api<Schemas['MeetRecordingsOutputBody']>('GET', `/talk/meet/${encodeURIComponent(token)}/recordings`)
+      .then((r) => { if (live) setList(r.recordings ?? []) })
+      .catch(() => undefined)
+    return () => { live = false }
+  }, [token])
+  if (!list.length) return null
+  return (
+    <div className="field">
+      <span className="ed-meeting-label">Recordings</span>
+      <ul className="ed-recordings">
+        {list.map((r) => (
+          <li key={r.file}><a href={`/files/id/${r.file}`} target="_blank" rel="noopener"><Icon name="film" size={16} />{r.name}</a></li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

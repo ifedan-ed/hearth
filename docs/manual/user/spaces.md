@@ -138,30 +138,52 @@ first approval. Only editors and managers can see this library in Files.
 
 1. In the space, open a library under Files.
 2. Select the file name.
-3. For a PDF or an Office document, use Page zoom to choose 125%, 150%,
-   200% or 300%. Choose Fit width to see the whole width of the page.
-   For a longer document, select Previous page or Next page, or type
-   a Page number and press Enter.
 
-![A PDF open in a document library.](../images/spaces-document.png)
+The file opens the way it does in Files:
 
-PDFs and UTF-8 text files (.txt, up to 2 MB) open for reading. If
-Office conversion is available, you can also read Word documents,
-spreadsheets and presentations, including OpenDocument files (.odt,
-.ods and .odp). Reading creates no extra file.
+- Word documents, spreadsheets and presentations open in Office.
+- PDFs open in the PDF workspace.
+- Markdown, text, CSV and code files open over the list. Select Edit to
+  change one.
+- Pictures open over the list. Select Next or Previous for the other
+  pictures in the folder.
+- Video and audio files play over the list.
+- Books open in the reader.
 
-Select Download to save the original format to your device. You can
-also use Download if the preview is unavailable or the file is too
-large to show.
+If you can edit the library, your changes are saved to it, and each save
+keeps the earlier version. Several people can work in one Office document
+at the same time. If you can only view the library, everything opens to
+read.
 
-Select Details to see the file's properties. Under Approvals you can
-see decisions and sign-offs. Editors can also select Versions to see
-earlier copies.
+A file also opens to read when someone else has it checked out, or when
+the library asks for a check-out first. To edit it, open its details and
+choose Check out.
 
-Select Open in Details to read the document again, even if a filter
-hides its row in the library. Close the reader or use Back on a phone
-to return to the library. For files without a reader, the details open
-directly and you can select Download there.
+Close the file, or choose Back, to return to the same place in the
+library.
+
+![A PDF from a document library.](../images/spaces-document.png)
+
+To see a file's details, choose Details on its row. Choose Download there
+to save the original. Under Approvals you can see decisions and
+sign-offs. Editors can also select Versions to see earlier copies. For a
+zip or another archive, Contents lists what is in it.
+
+Files of a kind that Hearth does not show open their details directly.
+You can choose Download there.
+
+### In a library with Content approval
+
+An editor's save waits for approval, also from Office and from Files. If
+several people change a document together, the save waits unless all of
+them can manage the library.
+
+Readers open the last approved version, to read. PDFs open over the list
+for them. Books show their details, with Download.
+
+If you approve files, open the waiting file and read it. When you come
+back from Office or a PDF, its details are open. Choose Approve or
+Reject there.
 
 If Hearth says the document changed, open it again from the library
 and review the new version before approving it or requesting sign-off.
@@ -170,6 +192,9 @@ name. A replacement with the same name is a different file.
 If another editor replaces a file or saves a new version while you
 are moving or deleting it, refresh the list and check the file before
 trying again.
+
+> Note: If Hearth could not load a library just now, choose Try again.
+> The server may be restarting.
 
 ## Writing pages and news
 

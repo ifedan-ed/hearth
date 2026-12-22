@@ -270,7 +270,7 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 		now placedNow
 	}
 	var placed, unplaced []arrival
-	taken := map[string]bool{PendingRoot: true}
+	taken := map[string]bool{PendingRoot: true, SpaceRoot: true}
 	keep := func(a arrival, recorded string) {
 		a.now.known = strings.Trim(recorded, "/")
 		if p := strings.Trim(recorded, "/"); p != "" && !taken[strings.ToLower(p)] {
@@ -548,6 +548,20 @@ func (s *Service) mountAt(ctx context.Context, u User, userPath string) (m *moun
 		return nil, "", "", err
 	}
 	rel := strings.TrimPrefix(p, "/")
+	if underSpaceRoot(rel) && u.scope == nil {
+		// A library outside one's Files, asked for by its own place.
+		key, inner, ok := SpacePlace(rel)
+		if !ok {
+			return nil, "", "", ErrNotFound
+		}
+		if m, err = s.reached(ctx, u, key); err != nil {
+			return nil, "", "", err
+		}
+		if u.refused(m.key, inner) {
+			return nil, "", "", ErrNotFound
+		}
+		return m, p, inner, nil
+	}
 	ms, err := s.mountsOf(ctx, u)
 	if err != nil {
 		return nil, "", "", err

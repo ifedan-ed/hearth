@@ -18,6 +18,7 @@
 .lib-table th { text-align: left; font-weight: 500; color: var(--muted); font-size: var(--font-size-300); padding: 0 10px; height: 44px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .lib-table td { padding: 0 10px; height: 44px; border-bottom: 1px solid var(--border); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .lib-table td.c-name { max-width: none; width: 40%; }
+.lib-table .c-act { width: 1px; padding: 0 4px; text-align: right; }
 .lib-table tr:hover td { background: var(--surface-2); }
 .lib-table tr.selected td { background: var(--accent-soft); }
 .lib-table tr[aria-selected='true'] td { background: var(--accent-soft); }

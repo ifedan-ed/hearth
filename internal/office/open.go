@@ -75,7 +75,8 @@ type OfficeSession struct {
 	EngineOrigin string `json:"engineOrigin"`
 	FileID       int64  `json:"fileId"`
 	Name         string `json:"name"`
-	// Path is the file in the person's tree ("" for a link's visitor).
+	// Path is the file in the person's tree ("" for a link's visitor and
+	// for a library's approved version).
 	Path string `json:"path"`
 	// Mode the editor was opened in: edit or view.
 	Mode string `json:"mode" enum:"edit,view"`
@@ -182,20 +183,37 @@ func (s *Service) OpenForPerson(ctx context.Context, person store.User, in OpenR
 	if err != nil {
 		return OfficeSession{}, err
 	}
-	if len(nodes) == 0 || nodes[0].IsDir {
+	var n files.Node
+	approved := false
+	switch {
+	case len(nodes) == 0:
+		// A library under content approval: its readers open the approved
+		// version.
+		if n, err = s.approvedNode(ctx, u, in.FileID); err != nil {
+			return OfficeSession{}, err
+		}
+		approved = true
+	case nodes[0].IsDir:
 		return OfficeSession{}, files.ErrNotFound
+	default:
+		n = nodes[0]
 	}
 	name := person.DisplayName
 	if name == "" {
 		name = person.Username
 	}
-	a := &Access{Person: &person, User: u, Node: nodes[0], Settings: set,
-		Grant: Grant{FileID: in.FileID, UserID: person.ID, Name: name}}
+	a := &Access{Person: &person, User: u, Node: n, Settings: set,
+		Grant: Grant{FileID: in.FileID, UserID: person.ID, Name: name, Approved: approved}}
 	pers, err := s.personalRow(ctx, person.ID)
 	if err != nil {
 		return OfficeSession{}, err
 	}
-	return s.open(ctx, a, pers, in)
+	sess, err := s.open(ctx, a, pers, in)
+	if approved {
+		// No place in Files, so no versions or sharing of it to show.
+		sess.Path = ""
+	}
+	return sess, err
 }
 
 // OpenForLink opens a document through a public link for its visitor;
@@ -254,7 +272,9 @@ func (s *Service) open(ctx context.Context, a *Access, pers store.UserOffice, in
 		s.log.WarnContext(ctx, "office: discovery failed", "err", err)
 		return OfficeSession{}, ErrUnavailable
 	}
-	canEdit := a.Node.Perm.Has(files.PermUpdate) && d.can(ext, "edit")
+	// A file someone else checked out, or that must be checked out first,
+	// opens to read: its save would be refused.
+	canEdit := a.Node.Perm.Has(files.PermUpdate) && d.can(ext, "edit") && s.files.Changeable(ctx, a.User, a.Node) == nil
 	edit := in.Mode == "edit" && canEdit
 	var actions []string
 	switch {
@@ -275,6 +295,11 @@ func (s *Service) open(ctx context.Context, a *Access, pers store.UserOffice, in
 	}
 	a.Grant.Write = edit
 	a.CanWrite = edit
+	if edit {
+		if err := s.joinAuthors(ctx, a); err != nil {
+			return OfficeSession{}, err
+		}
+	}
 	token, ttl, err := s.issue(ctx, a.Grant)
 	if err != nil {
 		return OfficeSession{}, err

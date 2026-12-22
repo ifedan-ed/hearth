@@ -9,6 +9,7 @@ import { useUsable } from '../../lib/usable'
 import { Badge, Button, Empty, ErrorText, Loading, Page, toast, useAction } from '../../ui/ui'
 import { HeldRow, type HeldComment } from './held'
 import type { Approval } from './sapi'
+import { NotNow, steady } from './SpacesScreen'
 
 const purpose: Record<string, string> = { publish: 'Publish', content: 'Approve', signoff: 'Sign off' }
 const statusTone: Record<string, 'neutral' | 'accent' | 'warn' | 'ok'> = { pending: 'warn', approved: 'ok', rejected: 'neutral', cancelled: 'neutral' }
@@ -16,8 +17,8 @@ const statusName: Record<string, string> = { pending: 'Waiting', approved: 'Appr
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 export default function Approvals({ onChanged }: { onChanged: () => void }) {
-  const { data, reload } = useData(() => api<{ approvals: Approval[] }>('GET', '/space-approvals'))
-  const held = useData(() => api<{ comments: HeldComment[] }>('GET', '/space-comments/held'))
+  const { data, error, reload } = useData(() => steady(() => api<{ approvals: Approval[] }>('GET', '/space-approvals')))
+  const held = useData(() => steady(() => api<{ comments: HeldComment[] }>('GET', '/space-comments/held')))
   useUsable(data !== null && held.data !== null)
   const heldList = held.data?.comments ?? []
   const mine = data?.approvals.filter((a) => a.mine) ?? []
@@ -28,7 +29,7 @@ export default function Approvals({ onChanged }: { onChanged: () => void }) {
   }
   return (
     <Page title="Approvals">
-      {!data || !held.data ? <Loading /> : data.approvals.length === 0 && heldList.length === 0 ? <Empty icon="approve" text="Nothing to approve" /> : (
+      {(error && !data) || (held.error && !held.data) ? <NotNow retry={() => Promise.all([reload(), held.reload()])} /> : !data || !held.data ? <Loading /> : data.approvals.length === 0 && heldList.length === 0 ? <Empty icon="approve" text="Nothing to approve" /> : (
         <>
           {heldList.length > 0 && <h2 className="space-section">Comments</h2>}
           {heldList.map((c) => <HeldRow key={c.id} c={c} api="/space-comments" onChanged={() => { void held.reload(); onChanged() }} />)}

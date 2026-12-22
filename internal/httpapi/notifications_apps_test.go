@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -94,6 +95,32 @@ func TestNotificationsInApps(t *testing.T) {
 	must(t, hearth.do("DELETE", "/api/v1/notifications", nil), 204)
 	see("the app, cleared", hearth, 0, 0)
 	see("the browser after that", browser, 3, 3)
+
+	// Many at once: the newest are named to the open tab, 20 of them, each
+	// with the count left, and its stream goes on.
+	for i := range 60 {
+		notify("share", fmt.Sprintf("Shared %d", i), "/files/shared")
+	}
+	last := must(t, browser.do("GET", "/api/v1/notifications", nil), 200).body["items"].([]any)
+	newest := int64(last[0].(map[string]any)["id"].(float64))
+	many, stopMany := openStream(t, browser)
+	defer stopMany()
+	waitFor(t, many, `"unread":63`)
+	must(t, hearth.do("POST", "/api/v1/notifications/read", map[string]any{"id": 0}), 204)
+	for i := range int64(20) {
+		waitFor(t, many, fmt.Sprintf(`{"t":"read","id":%d,"unread":3}`, newest-i))
+	}
+	notify("share", "The one after", "/files/shared")
+	for {
+		line := waitFor(t, many, "data: {\"")
+		if strings.Contains(line, `"t":"read"`) {
+			t.Fatalf("more than 20 named: %s", line)
+		}
+		if strings.Contains(line, "The one after") {
+			break
+		}
+	}
+	must(t, hearth.do("DELETE", "/api/v1/notifications", nil), 204)
 
 	// Signed out of Talk, Hearth's app has them again.
 	must(t, talk.do("POST", "/api/v1/auth/signout", nil), 204)

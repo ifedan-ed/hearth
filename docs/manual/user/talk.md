@@ -585,6 +585,30 @@ token for your visit. To invite others, share the Hearth link.
 Joining with the same account on another device can disconnect your
 first device. Leave the meeting there before switching devices.
 
+### Recording a plugNmeet meeting
+
+When the server can record, the organiser's part of the meeting page
+has Allow recording. It is off for every new meeting. Turn it on
+before the meeting starts: it moves the meeting to a new room, so
+anyone already in the old one has to select Join again. For bookings,
+turn on Allow recording in the booking type (see Appointments).
+
+Everyone opening the invitation then reads "This meeting may be
+recorded", and the plugNmeet tab shows its own recording mark while a
+recording runs. In the meeting, the organiser starts and stops the
+recording from plugNmeet's recording button.
+
+A few minutes after a recording stops, it is saved in the organiser's
+Files under Recordings, named after the meeting and its start time
+(for example `Case review 2027-01-05 10.00.mp4`), and a notification
+links to it. The meeting page and the calendar event list the
+recordings too. Share them as you would any file. The meeting server
+keeps no copy once Hearth has saved it.
+
+If your storage is full, or the server cannot hand the recording over,
+Hearth tries again for about half a day and then tells you it could not be
+saved.
+
 ### The lobby
 
 Sign in with the Hearth account invited to the event. Hearth checks

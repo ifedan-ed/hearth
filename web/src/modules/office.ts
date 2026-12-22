@@ -59,7 +59,7 @@ export const office: HearthModule = {
     // (screens/office/early.ts). Comments and chat are the editor's own,
     // inside the document: the details pane leaves out Hearth's for the
     // files this opens (screens/files/Details.tsx, paneSections).
-    openWith: [{ id: 'office', order: 50, accepts: (it) => opens(it), component: lazyNamed(() => import('../screens/office/Open'), 'OpenInOffice'),
+    openWith: [{ id: 'office', order: 50, accepts: opens, component: lazyNamed(() => import('../screens/office/Open'), 'OpenInOffice'),
       prepare: (it, when) => void early().then((m) => m.startFile(it.id, it.name, currentBoot()?.office?.origin, when)) }],
     // A listing with office documents: the editor is prepared in the
     // background while the page is idle (screens/office/prime.ts).

@@ -59,7 +59,7 @@ func (s *Service) PlaceShare(ctx context.Context, u User, shareID int64) (Node, 
 // takenPoints are the names the placed mounts of a table hold, in lower
 // case, but for the mount except (the one being moved).
 func takenPoints(ms []*mount, except *mount) map[string]bool {
-	taken := map[string]bool{PendingRoot: true}
+	taken := map[string]bool{PendingRoot: true, SpaceRoot: true}
 	for _, m := range ms {
 		if m.point != "" && !m.pending && m != except {
 			taken[strings.ToLower(m.point)] = true

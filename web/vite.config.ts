@@ -175,6 +175,12 @@ export default defineConfig({
             // without its overlay): Home draws with it, and a chunk of its
             // own was a request more before Home was usable (speed.spec).
             { name: 'common', test: /src[\\/]lib[\\/](data|format|filedrop)\.ts$/ },
+            // Each chunk's name is on the first page, so small pieces that
+            // are used together share one: a long list's window and the
+            // place it was left at; opening a file and where it was
+            // opened from.
+            { name: 'place', test: /src[\\/]screens[\\/]files[\\/](place|virtual)\.ts$/ },
+            { name: 'from', test: /src[\\/](screens[\\/]files[\\/]viewerFocus|lib[\\/]from)\.ts$/ },
             // The built-ins older browsers lack, a chunk of its own that
             // the screens needing it import first (src/lib/compat).
             { name: 'compat', test: /src[\\/]lib[\\/]compat[\\/]/ },

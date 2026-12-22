@@ -57,3 +57,10 @@
   display: grid; place-items: center; background: var(--danger-fill); color: var(--on-colour); font-size: var(--font-size-200); font-weight: 600;
   pointer-events: none;
 }
+/* "This meeting may be recorded": a mark and the words, centred. */
+.meet-recorded { display: inline-flex; align-items: center; gap: 6px; }
+/* The organiser's recordings in their Files: a heading and the files. */
+.meet-recordings { width: 100%; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); text-align: left; }
+.meet-recordings h2 { margin: 0 0 8px; font-size: var(--font-size-400); }
+.meet-recordings ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.meet-recordings a { display: flex; align-items: center; gap: 8px; min-height: 44px; overflow-wrap: anywhere; }

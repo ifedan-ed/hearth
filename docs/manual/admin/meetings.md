@@ -20,6 +20,8 @@ until the owner chooses another one. A page set to
 installation’s current server for each new booking. Existing bookings
 keep their original connection. Changing the server can prevent people
 from joining or moving those bookings. Finish them first.
+With a recorder on that server, a page can also allow recording; see
+[Recording plugNmeet meetings](calls.md#recording-plugnmeet-meetings).
 
 If the original meeting account or server is unavailable, Calendar and
 CalDAV reject a new time for that booking. Turning off Talk can also

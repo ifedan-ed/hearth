@@ -437,7 +437,7 @@ func (o offer) forBooking(b store.ApptBooking) offer {
 	o.rules.Callback = false
 	for _, a := range answers {
 		if a.Callback {
-			o.rules.Callback, o.rules.TalkMeeting, o.rules.PlugNmeet = true, false, false
+			o.rules.Callback, o.rules.TalkMeeting, o.rules.PlugNmeet, o.rules.PlugNmeetRecording = true, false, false, false
 			o.rules.ConferenceProvider, o.rules.ConferenceConnectionID = "", ""
 			o.rules.Location, o.rules.Link = "Phone call — the organiser will call you", ""
 			break

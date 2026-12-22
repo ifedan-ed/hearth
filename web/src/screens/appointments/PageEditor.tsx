@@ -29,6 +29,7 @@ export function PageEditor({ id, zone: preference, fallback }: { id: number } & 
       id, page: result.pages?.find((p) => p.id === id) ?? null, calendars,
       talkOn: 'talkMeetings' in result && result.talkMeetings === true,
       plugOn: 'plugNmeet' in result && result.plugNmeet === true,
+      recordOn: 'plugNmeetRecording' in result && result.plugNmeetRecording === true,
     }
   }, [id])
   const zone = data?.page?.rules.zone || preference
@@ -41,8 +42,8 @@ export function PageEditor({ id, zone: preference, fallback }: { id: number } & 
 
 // Keep the initial form independent of subsequent edits, including a
 // change of meeting type that has not changed any of the text fields.
-function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn }: {
-  id: number; page: PageInput | null; zone: string; fallback?: boolean; calendars: Collection[]; talkOn: boolean; plugOn: boolean
+function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn, recordOn }: {
+  id: number; page: PageInput | null; zone: string; fallback?: boolean; calendars: Collection[]; talkOn: boolean; plugOn: boolean; recordOn: boolean
 }) {
   const [opened] = useState<PageInput>(() => {
     if (page) return { slug: page.slug, title: page.title, active: page.active, calendarId: page.calendarId, rules: page.rules }
@@ -85,6 +86,7 @@ function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn }: {
       // Keep typed values while switching, but save only the chosen mode.
       const binding = mode === conference ? {} : conferenceBinding(mode)
       const input = { ...form, rules: { ...rules, ...binding, callback: mode === 'phone', talkMeeting: mode === 'talk', plugNmeet: mode === 'plugnmeet',
+        plugNmeetRecording: mode === 'plugnmeet' && !!rules.plugNmeetRecording,
         location: mode === 'phone' ? '' : rules.location, link: mode === 'link' ? rules.link : '' } }
       if (id) await aapi.updatePage(id, input)
       else await aapi.createPage(input)
@@ -142,6 +144,12 @@ function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn }: {
               <option value="link">Custom video link</option>
             </select>
             <ConferenceStatus services={services} />
+            {mode === 'plugnmeet' && (recordOn || rules.plugNmeetRecording) && (
+              <label className="check-row">
+                <Switch checked={!!rules.plugNmeetRecording}
+                  onChange={(v) => setRules({ plugNmeetRecording: v })} label="Allow recording" /> Allow recording
+              </label>
+            )}
             {unavailable && !(services.provider && services.loading) && (
               <p className="muted" role="status">{services.provider && mode !== initialMode
                 ? 'Choose an available appointment type to save this page.'

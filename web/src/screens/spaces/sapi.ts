@@ -45,6 +45,13 @@ export function can(have: string | undefined, want: Level) {
 export const spaceHref = (slug: string, rest = '') => `/spaces/${slug}${rest}`
 export const pageHref = (slug: string, id: number) => `/spaces/${slug}/pages/${id}`
 export const libraryHref = (slug: string, id: number, path = '/') => `/spaces/${slug}/libraries/${id}${path && path !== '/' ? `?path=${encodeURIComponent(path)}` : ''}`
+// A library's file, opened over its folder. id: only that file, whatever has
+// its name later (a picture on a page follows the name).
+export function docHref(slug: string, lib: number, path: string, id?: number) {
+  const cut = path.lastIndexOf('/')
+  const at = libraryHref(slug, lib, path.slice(0, cut) || '/')
+  return `${at}${at.includes('?') ? '&' : '?'}file=${encodeURIComponent(path.slice(cut + 1))}${id ? `&expectedFileId=${id}` : ''}`
+}
 export const listHref = (slug: string, id: number) => `/spaces/${slug}/lists/${id}`
 
 // The API's address of a space.

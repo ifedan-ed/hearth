@@ -50,6 +50,10 @@ type FileItem struct {
 	// viewer's own items and the top of a share: what an owner did with
 	// a shared folder stays the owner's.
 	Shared string `json:"shared,omitempty" enum:"people,public"`
+	// Approved: the approved version of a file in a library under content
+	// approval, as its readers are shown it: read by path, never listed or
+	// changed.
+	Approved bool `json:"approved,omitempty"`
 }
 
 // shareMark is the listing's mark for a node from its live share kinds.
@@ -637,6 +641,12 @@ func (s *Server) fileBytes(ctx context.Context, u files.User, p string, in bytes
 	if err != nil {
 		return nil, err
 	}
+	return s.sendBytes(ctx, u, r, n, part, in), nil
+}
+
+// sendBytes answers with r, the part of n that was asked for, and records
+// the read.
+func (s *Server) sendBytes(ctx context.Context, u files.User, r io.ReadCloser, n files.Node, part fileRange, in bytesAsked) *huma.StreamResponse {
 	start, length, partial := part.start, part.length, part.partial
 	action := readaudit.Opened
 	if in.download {
@@ -676,7 +686,7 @@ func (s *Server) fileBytes(ctx context.Context, u files.User, p string, in bytes
 		if k, _ := io.CopyN(hctx.BodyWriter(), r, length); k < length {
 			panic(http.ErrAbortHandler)
 		}
-	}}, nil
+	}}
 }
 
 var errRange = fault.New(http.StatusRequestedRangeNotSatisfiable, "range", "Range not satisfiable")
@@ -753,6 +763,12 @@ func (s *Server) registerFiles() {
 		func(ctx context.Context, in *idPath) (*itemOutput, error) {
 			u := fuser(principal(ctx))
 			p, _, err := s.files.PathOfID(ctx, u, in.ID)
+			if errors.Is(err, files.ErrNotFound) {
+				// A reader of a library under content approval is shown the
+				// approved version, and nothing else of the file.
+				f, err := s.spaces.Approved(ctx, spaceActor(principal(ctx)), in.ID)
+				return &itemOutput{Body: FileItem{Node: f.Node, Tags: []files.Tag{}, Preview: s.files.HasPreview(f.Node), Approved: true}}, err
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -765,6 +781,11 @@ func (s *Server) registerFiles() {
 				return nil, files.ErrNotFound
 			}
 			it, err := s.item(ctx, u, n)
+			if n.Perm.Has(files.PermUpdate) && s.files.Changeable(ctx, u, n) != nil {
+				// Checked out by someone else, or to be checked out first:
+				// the editors open it to read.
+				it.Perm &^= files.PermUpdate
+			}
 			return &itemOutput{Body: it}, err
 		})
 
@@ -810,6 +831,15 @@ func (s *Server) registerFiles() {
 		Responses: map[string]*huma.Response{"200": {Description: "The file", Content: map[string]*huma.MediaType{"application/octet-stream": {}}}}}), Device,
 		func(ctx context.Context, in *contentInput) (*huma.StreamResponse, error) {
 			u := fuser(principal(ctx))
+			if key, inner, ok := files.SpacePlace(in.Path); ok {
+				f, err := s.spaces.ApprovedAt(ctx, spaceActor(principal(ctx)), key, inner)
+				if err == nil {
+					return s.approvedBytes(ctx, u, f, in)
+				}
+				if !errors.Is(err, files.ErrNotFound) {
+					return nil, err
+				}
+			}
 			n, err := s.files.Stat(ctx, u, in.Path)
 			if err != nil {
 				return nil, err
@@ -950,6 +980,15 @@ func (s *Server) registerFiles() {
 		Responses: map[string]*huma.Response{"200": {Description: "The thumbnail", Content: map[string]*huma.MediaType{"image/jpeg": {}, "image/png": {}}}}}), Device,
 		func(ctx context.Context, in *previewInput) (*huma.StreamResponse, error) {
 			u := fuser(principal(ctx))
+			if key, inner, ok := files.SpacePlace(in.Path); ok {
+				f, err := s.spaces.ApprovedAt(ctx, spaceActor(principal(ctx)), key, inner)
+				if err == nil {
+					return s.approvedPreview(ctx, f, in)
+				}
+				if !errors.Is(err, files.ErrNotFound) {
+					return nil, err
+				}
+			}
 			data, ctype, etag, err := s.files.Preview(ctx, u, in.Path, in.W, in.H)
 			if errors.Is(err, files.ErrNoPreview) {
 				return nil, fault.New(404, "no_preview", "No preview")

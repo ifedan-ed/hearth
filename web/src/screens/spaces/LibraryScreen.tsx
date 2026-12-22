@@ -6,29 +6,41 @@
 // server's (internal/spaces/libraries.go): the screen hides what one's
 // level could not do and shows the server's own message when it refuses
 // (a check-out, a hold, retention).
-import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, Suspense, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, ApiError } from '../../api/client'
 import { useFileDrop } from '../../lib/filedrop'
 import { DropOverlay } from '../../ui/dropzone'
 import { captureDrop } from '../files/dropcapture'
-import { DocumentView, isOffice, isPDF } from '../files/DocumentView'
+import { signature, usePlace } from '../files/place'
 import { fromDrop, fromInput, type Picked, type Source } from '../files/uploads'
 import { useData } from '../../lib/data'
-import { navigate, useSearch } from '../../lib/router'
+import { arrival, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { useRegistry } from '../../shell/registry'
 import { Icon, type IconName } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
 import { arraySource, SelectionBar, SelectMark, useBarAtFoot, useSelection, type BarAction } from '../../ui/selection'
 import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
-import { iconOf, kindOf, size } from '../files/paths'
+import { filesApi, P, type Item } from '../files/fapi'
+import { iconOf, isArchive, kindOf, size } from '../files/paths'
+import { openerFor } from '../files/LinkedFile'
 import { selectFileName, selectFolderName } from '../files/selectName'
 import { ColumnDialog, formatValue, groupItems, ValueView, ValuesForm, ViewDialog, type Names } from '../tables/columns'
 import { AlertButton } from './alerts'
+import OpenDoc from './OpenDoc'
 import { SpacePermissionsDialog } from './perms'
 import { can, docQuery, docURL, libraryBuiltIns, libraryHref, previewURL, reviewETag, uploadDoc, type Approval, type Column, type Doc, type Folder, type Library, type SpaceView } from './sapi'
 import { SpacePage, type SpaceCtx } from './SpacesScreen'
+import { NotNow, refused, steady } from './steady'
 import './library.css'
 import '../../ui/shared.css'
+
+// asItem is a library's file as the openers judge one, to know from the
+// list whether anything shows it.
+const asItem = (d: Doc, approved: boolean): Item => ({
+  id: d.id, name: d.name, path: d.path, isDir: d.isDir, size: d.size, mtime: d.mtime, mime: d.mime, etag: d.etag ?? '',
+  permissions: P.read, favourite: false, tags: [], comments: 0, preview: false, approved,
+})
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -40,8 +52,25 @@ type LibraryRoute = { ctx: SpaceCtx; libraryId: number; path: string; file?: str
 // Keep the chosen view across folders. A folder's rows and open document
 // belong to that folder alone, including while its successor is loading.
 export default function LibraryScreen(props: LibraryRoute) {
-  const [viewId, setViewId] = useState(0)
+  // Coming back from an editor's own page (Office) finds the view as it
+  // was; any other visit starts with the library's default.
+  const kept = 'hearth-library-view:' + props.libraryId
+  const [viewId, setView] = useState(() => arrival() === 'push' ? 0 : Number(session(kept)) || 0)
+  const setViewId = (id: number) => {
+    setView(id)
+    session(kept, String(id))
+  }
   return <LibraryFolder key={props.path} {...props} viewId={viewId} setViewId={setViewId} />
+}
+
+// session reads, or keeps, a value for this tab.
+function session(key: string, value?: string): string | null {
+  try {
+    if (value !== undefined) sessionStorage.setItem(key, value)
+    return sessionStorage.getItem(key)
+  } catch {
+    return null
+  }
 }
 
 // Consume a deep link before the viewer takes a phone's history entry.
@@ -52,6 +81,7 @@ function clearFileLink() {
   q.delete('file')
   q.delete('expectedFileId')
   q.delete('expectedEtag')
+  q.delete('details')
   const search = q.toString()
   navigate(location.pathname + (search ? '?' + search : '') + location.hash, true, false, true)
 }
@@ -60,16 +90,22 @@ function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: Librar
   viewId: number; setViewId: (id: number) => void
 }) {
   const { space } = ctx
+  const registry = useRegistry()
   const search = useSearch()
-  const folder = useData(() => api<Folder>('GET', `/spaces/${space.id}/libraries/${libraryId}?path=${encodeURIComponent(path)}${viewId ? `&view=${viewId}` : ''}`), [libraryId, path, viewId])
+  const folder = useData(() => steady(() => api<Folder>('GET', `/spaces/${space.id}/libraries/${libraryId}?path=${encodeURIComponent(path)}${viewId ? `&view=${viewId}` : ''}`)), [libraryId, path, viewId])
   const f = folder.data
-  const [open, setOpen] = useState<{ doc: Doc; folder: Folder; details?: boolean }>()
+  // strict: opened by a link that names the revision, so only that one shows.
+  const [open, setOpen] = useState<{ doc: Doc; folder: Folder; details?: boolean; strict?: boolean }>()
   const [dialog, setDialog] = useState<'' | 'folder' | 'column' | 'view' | 'newview' | 'settings' | 'perms'>('')
   // A link can point outside the current view's filter. Resolve it through
   // the library grant, then keep the id and review revision through each
   // listing refresh. Details must refer to the bytes the reviewer saw.
   useEffect(() => {
     if (!f || folder.error || (!file && (!open || open.folder === f))) return
+    // A viewer or editor over the list keeps what it opened: a refresh of
+    // the folder must not close it on unsaved words. Its close reads the
+    // folder again, and its Details name the version it showed.
+    if (!file && !open?.details) return
     const name = file || open?.doc.name
     if (!name) return
     const wanted = joinPath(f.path, name)
@@ -91,7 +127,7 @@ function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: Librar
         toast('The document changed. Open it again to review the new version.')
         return
       }
-      setOpen({ doc, folder: f, details: !file && open?.details })
+      setOpen({ doc, folder: f, details: link ? link.get('details') === '1' : open?.details, strict: !!tag })
     }
     const listed = f.items.find((d) => d.name === name)
     if (listed || name.includes('/') || name === '.' || name === '..') show(listed)
@@ -99,7 +135,10 @@ function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: Librar
       const q = new URLSearchParams({ path: wanted })
       if (expected !== null) q.set('expectedFileId', expected)
       if (tag) q.set('expectedEtag', tag)
-      api<Doc>('GET', `/spaces/${space.id}/libraries/${libraryId}/doc?${q}`).then(show, () => show())
+      steady(() => api<Doc>('GET', `/spaces/${space.id}/libraries/${libraryId}/doc?${q}`)).then(show, (e) => {
+        if (refused(e)) return show()
+        if (active) toast('The document could not be loaded just now')
+      })
     }
     return () => { active = false }
   }, [file, search, libraryId, space.id, f, folder.error, open])
@@ -109,24 +148,38 @@ function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: Librar
   const sendDropped = useRef<((src: Source) => void) | null>(null)
   const zone = useFileDrop((dt) => sendDropped.current?.(fromDrop(captureDrop(dt))), !!folder.data && can(folder.data.library.level, 'edit'))
 
-  if (folder.error) return <SpacePage title="Library"><Empty icon="library" text="This library or folder cannot be opened" /></SpacePage>
+  // Where the list was left, for Back and an editor's way back.
+  const rows = useRef<Doc[]>([])
+  const listed = useMemo(() => signature((f?.items ?? []).map((d) => d.id), String(viewId)), [f, viewId])
+  const place = usePlace({ list: `library:${libraryId}:${path}`, sig: listed, ready: !!f, version: f })
+
+  if (folder.error && !refused(folder.error) && !f) return <SpacePage title="Library"><NotNow retry={folder.reload} /></SpacePage>
+  if (folder.error && refused(folder.error)) return <SpacePage title="Library"><Empty icon="library" text="This library or folder cannot be opened" /></SpacePage>
   if (!f) return <Loading />
   const lib = f.library
   const view = f.views.find((v) => v.id === f.viewId)
   const names: Names = { people: f.people, lookups: f.lookups }
   const edit = can(lib.level, 'edit')
   const full = can(lib.level, 'full')
-  const openDoc = !file && open && (open.folder === f ? open.doc : f.items.find((d) =>
+  const viewing = !file && open && !open.details ? open : undefined
+  const openDoc = !file && open?.details && (open.folder === f ? open.doc : f.items.find((d) =>
     d.id === open.doc.id && d.path === open.doc.path && !d.isDir && reviewETag(d) === reviewETag(open.doc)))
-  const pdf = openDoc && isPDF(openDoc.name, openDoc.mime)
-  const text = openDoc && !pdf && /\.txt$/i.test(openDoc.name)
-  const readable = openDoc && (pdf || text || isOffice(openDoc.name))
+  // A file waiting for approval opens only as the revision selected, and an
+  // approver comes back from an editor's own page to its details, bound to
+  // that revision: what they decide on is what they read.
+  const review = !!viewing && lib.contentApproval && viewing.doc.approval === 'pending'
+  const here = libraryHref(space.slug, libraryId, f.path)
+  const from = review && full && viewing
+    ? `${here}${here.includes('?') ? '&' : '?'}file=${encodeURIComponent(viewing.doc.name)}&expectedFileId=${viewing.doc.id}&expectedEtag=${encodeURIComponent(reviewETag(viewing.doc) ?? '')}&details=1`
+    : here
   const reload = () => void folder.reload()
+  const opens = (doc: Doc) => !!openerFor(registry, asItem(doc, lib.contentApproval && !edit))
   const go = (p: string) => navigate(libraryHref(space.slug, libraryId, p))
   const choose = (doc: Doc) => {
     if (doc.isDir) return go(doc.path)
     clearFileLink()
-    setOpen({ doc, folder: f })
+    place.leave(doc.id)
+    setOpen({ doc, folder: f, details: !opens(doc) })
   }
 
   return (
@@ -139,7 +192,7 @@ function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: Librar
     }>
       <div className="lib-drop" {...zone.area}>
       {zone.over !== null && <DropOverlay text={`Upload to ${f.path === '/' ? lib.title : lib.title + ' › ' + f.path.split('/').filter(Boolean).join(' › ')}`} />}
-      <DocTable docs={f.items} columns={f.columns} view={view} names={names} openName={openDoc ? openDoc.name : undefined} space={space.id} lib={libraryId} edit={edit} onChanged={reload}
+      <DocTable docs={f.items} columns={f.columns} view={view} names={names} openName={(openDoc || viewing?.doc)?.name} rows={rows} onDetails={(doc) => setOpen({ doc, folder: f, details: true })} space={space.id} lib={libraryId} edit={edit} onChanged={reload}
         onOpen={choose} head={(enter) => <>
       <div className="lib-tools" role="toolbar" aria-label="Library actions">
         {edit && <Uploader space={space.id} lib={libraryId} folder={f.path} onDone={reload} bind={(fn) => { sendDropped.current = fn }} />}
@@ -158,13 +211,22 @@ function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: Librar
       {lib.hold && <p className="lib-note"><Icon name="hold" size={16} />On hold</p>}
       </>} />
       </div>
-      {openDoc && readable && !open?.details ? (
-        <DocumentView name={openDoc.name} url={docURL(space.id, lib.id, openDoc) + (pdf || text ? '' : '&asPdf=1')}
-          textBytes={text ? openDoc.size : undefined}
-          download={docURL(space.id, lib.id, openDoc, true)} onClose={() => setOpen(undefined)} onDetails={() => setOpen({ doc: openDoc, folder: f, details: true })} />
-      ) : openDoc && (
+      {viewing && (
+        <OpenDoc key={viewing.doc.id} doc={viewing.doc} docs={rows.current} strict={review || !!viewing.strict} from={from}
+          onNone={() => setOpen({ ...viewing, details: true })}
+          onClose={(id) => { setOpen(undefined); place.again(id); reload() }}
+          onDetails={(id, etag) => {
+            const doc = f.items.find((d) => d.id === id) ?? (id === viewing.doc.id ? viewing.doc : undefined)
+            setOpen(doc && { doc: { ...doc, etag, ...(edit ? { reviewEtag: etag } : {}) }, folder: f, details: true })
+            // Saved from the viewer: the list's row, and what the details
+            // are bound to, are the new version.
+            if (doc?.etag !== etag) reload()
+          }}
+          onChanged={() => { setOpen(undefined); toast('The document changed. Open it again to review the new version.'); reload() }} />
+      )}
+      {openDoc && (
         <DocSidebar key={openDoc.id} ctx={ctx} lib={lib} doc={openDoc} columns={f.columns} names={names} folder={f.path}
-          onOpen={readable ? () => choose(openDoc) : undefined}
+          onOpen={opens(openDoc) ? () => choose(openDoc) : undefined}
           onClose={() => setOpen(undefined)} onChanged={reload} onGone={() => { setOpen(undefined); reload() }} />
       )}
       <NewFolder open={dialog === 'folder'} onClose={() => setDialog('')} space={space.id} lib={libraryId} folder={f.path} onDone={reload} />
@@ -223,8 +285,13 @@ function shownColumns(view: SpaceView | undefined, columns: Column[]): { key: st
 // as in every list (ui/selection), in the order shown; while selecting on
 // a computer the selection bar stands where the library's tools (head)
 // were.
-function DocTable({ docs, columns, view, names, openName, onOpen, head, space, lib, edit, onChanged }: {
+function DocTable({ docs, columns, view, names, openName, rows, onOpen, onDetails, head, space, lib, edit, onChanged }: {
   docs: Doc[]; columns: Column[]; view?: SpaceView; names: Names; openName?: string; onOpen: (d: Doc) => void
+  // A file opens on a click, a document in its editor's own page, so its
+  // details have a button of their own on the row.
+  onDetails: (d: Doc) => void
+  // rows is given the files in the order shown, for a viewer's Next.
+  rows: { current: Doc[] }
   head: (enter?: () => void) => ReactNode; space: number; lib: number; edit: boolean; onChanged: () => void
 }) {
   const cols = shownColumns(view, columns)
@@ -237,6 +304,7 @@ function DocTable({ docs, columns, view, names, openName, onOpen, head, space, l
   })
   // The rows in the order shown (groups one after another), for ranges.
   const order = useMemo(() => groups.flatMap((g) => g.rows), [docs, view, columns])
+  rows.current = order
   const index = useMemo(() => new Map(order.map((d, i) => [d.id, i])), [order])
   const source = useMemo(() => arraySource(order, (d) => d.id), [order])
   const sel = useSelection({ source, version: order, open: (i) => onOpen(order[i]) })
@@ -261,13 +329,13 @@ function DocTable({ docs, columns, view, names, openName, onOpen, head, space, l
     <div className="lib-table-wrap">
       <table className="lib-table" role="grid" aria-label="Files" {...sel.listProps}>
         <thead>
-          <tr>{cols.map((c) => <th key={c.key} className={c.key === 'name' ? 'c-name' : `c-more${c.key === 'size' ? ' num' : ''}`}>{c.title}</th>)}</tr>
+          <tr>{cols.map((c) => <th key={c.key} className={c.key === 'name' ? 'c-name' : `c-more${c.key === 'size' ? ' num' : ''}`}>{c.title}</th>)}<th className="c-act" aria-label="Details" /></tr>
         </thead>
         {groups.map((g, gi) => (
           <tbody key={gi}>
-            {g.name && <tr className="lib-group"><th colSpan={cols.length}>{groupCol?.title ?? libraryBuiltIns[view!.groupBy]}: {g.name} <span className="muted">({g.rows.length})</span></th></tr>}
+            {g.name && <tr className="lib-group"><th colSpan={cols.length + 1}>{groupCol?.title ?? libraryBuiltIns[view!.groupBy]}: {g.name} <span className="muted">({g.rows.length})</span></th></tr>}
             {g.rows.map((d) => { const i = index.get(d.id) ?? 0; return (
-              <tr key={d.id} {...sel.rowProps(i)} className={d.name === openName ? 'selected' : undefined} aria-current={d.name === openName || undefined} onClick={() => onOpen(d)}>
+              <tr key={d.id} data-place={d.id} {...sel.rowProps(i)} className={d.name === openName ? 'selected' : undefined} aria-current={d.name === openName || undefined} onClick={() => onOpen(d)}>
                 {cols.map((c) => c.key === 'name' ? (
                   <td key="name" className="c-name">
                     <span className="lib-cell">
@@ -287,6 +355,9 @@ function DocTable({ docs, columns, view, names, openName, onOpen, head, space, l
                       : c.col ? <ValueView col={c.col} value={d.data[c.key]} names={names} /> : null}
                   </td>
                 ))}
+                <td className="c-act">
+                  {!d.isDir && <IconButton type="button" icon="info" label="Details" onClick={(e) => { e.stopPropagation(); onDetails(d) }} />}
+                </td>
               </tr>
             ) })}
           </tbody>
@@ -443,6 +514,7 @@ function DocSidebar({ ctx, lib, doc, columns, names, folder, onOpen, onClose, on
   })
   const tabs: { id: string; label: string; icon: IconName }[] = [{ id: 'details', label: 'Details', icon: 'info' }]
   if (edit) tabs.push({ id: 'versions', label: 'Versions', icon: 'history' })
+  if (isArchive(doc.name) && (edit || !lib.contentApproval)) tabs.push({ id: 'contents', label: 'Contents', icon: 'archive' })
   tabs.push({ id: 'approvals', label: 'Approvals', icon: 'approve' })
   return (
     <AppSidebar label="File details" closeLabel="Close details" onClose={onClose}
@@ -460,7 +532,8 @@ function DocSidebar({ ctx, lib, doc, columns, names, folder, onOpen, onClose, on
           {doc.approvalComment && <p className="lib-note">Approval comment: {doc.approvalComment}</p>}
           <div className="lib-actions">
             {onOpen && <Button icon="eye" onClick={onOpen}>Open</Button>}
-            <a className="btn btn-secondary" href={docURL(space, lib.id, doc, true)} download><Icon name="download" size={18} /><span>Download</span></a>
+            {/* Nothing here shows it: Download is what there is to do. */}
+            <a className={`btn ${onOpen ? 'btn-secondary' : 'btn-primary'}`} href={docURL(space, lib.id, doc, true)} download><Icon name="download" size={18} /><span>Download</span></a>
             {edit && !doc.checkedOutBy && <Button icon="checkOut" onClick={() => act.run(() => post('checkout'), 'Checked out')}>Check out</Button>}
             {edit && doc.checkedOutBy && (mine || full) ? <Button icon="checkIn" onClick={() => setDialog('checkin')}>Check in</Button> : null}
             {edit && doc.checkedOutBy && (mine || full) ? <Button icon="discard" onClick={() => act.run(async () => {
@@ -491,6 +564,7 @@ function DocSidebar({ ctx, lib, doc, columns, names, folder, onOpen, onClose, on
           )}
         </div>
       )}
+      {tab === 'contents' && <ArchiveContents doc={doc} onChanged={onChanged} />}
       {tab === 'versions' && <Versions base={base} doc={doc} onChanged={onChanged} />}
       {tab === 'approvals' && <Approvals space={space} doc={doc} onAsk={() => setDialog('signoff')} edit={edit} />}
       <CheckIn open={dialog === 'checkin'} onClose={() => setDialog('')} onCheckIn={(comment) => act.run(() => post('checkin', { comment }), 'Checked in')} />
@@ -546,6 +620,16 @@ function MoveDialog({ open, onClose, doc, folder, onMove }: { open: boolean; onC
       </form>
     </Dialog>
   )
+}
+
+// ArchiveContents is what is in an archive, and Extract: Files' own section
+// (modules/files.ts, contents), given the file as Files has it.
+function ArchiveContents({ doc, onChanged }: { doc: Doc; onChanged: () => void }) {
+  const registry = useRegistry()
+  const { data, error } = useData(() => steady(() => filesApi.byId(doc.id)), [doc.id, doc.etag])
+  const Contents = data && registry.modules.flatMap((m) => m.fileActions?.details ?? []).find((d) => d.id === 'contents')?.component
+  if (error) return <ErrorText error={error} />
+  return Contents ? <Suspense fallback={<Loading />}><Contents item={data} onChanged={onChanged} /></Suspense> : <Loading />
 }
 
 type FileVersion = { id: number; size: number; mtime: string; author: string; label: string }

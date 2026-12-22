@@ -278,9 +278,8 @@ test('spaces, notes, tables, deck', async ({ page, baseURL }) => {
   await shot(page, 'spaces-document', async () => {
     await page.goto(`/spaces/${s.space}/libraries/${s.library}`)
     await page.getByRole('grid', { name: 'Files' }).getByRole('button', { name: 'Brand guide.pdf' }).click()
-    const reader = page.getByRole('dialog', { name: 'Brand guide.pdf' })
-    await expect(reader.getByRole('button', { name: 'Details' })).toBeVisible()
-    await expect(reader.locator('canvas[data-page="1"]')).toBeVisible()
+    await expect(page).toHaveURL(/\/pdf\/\d+/)
+    await expect(page.locator('.page[data-page-number="1"] .canvasWrapper canvas').first()).toBeVisible({ timeout: 30_000 })
   })
   // The space published to the web, as a reader with no account sees it
   // (the server's own pages: the same browser shows them signed in too).

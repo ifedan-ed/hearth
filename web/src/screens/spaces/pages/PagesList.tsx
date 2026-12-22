@@ -12,6 +12,7 @@ import { Badge, Button, Empty, Loading } from '../../../ui/ui'
 import { NewsCards } from '../news'
 import { can, pageHref, type NewsItem, type PageInfo } from '../sapi'
 import { NewPage } from '../SpaceContents'
+import { steady } from '../steady'
 import { SpacePage, type SpaceCtx } from '../SpacesScreen'
 import './pages.css'
 
@@ -25,7 +26,7 @@ function StateBadge({ p }: { p: PageInfo }) {
 
 export default function PagesList({ ctx, kind }: { ctx: SpaceCtx; kind: 'page' | 'news' }) {
   const { space } = ctx
-  const pages = useData(() => api<{ pages: PageInfo[] }>('GET', `/spaces/${space.id}/pages?kind=${kind}`), [kind])
+  const pages = useData(() => steady(() => api<{ pages: PageInfo[] }>('GET', `/spaces/${space.id}/pages?kind=${kind}`)), [kind])
   const news = useData(() => (kind === 'news' ? api<{ news: NewsItem[] }>('GET', `/spaces/news?scope=space&space=${space.id}&limit=50`) : Promise.resolve(null)), [kind])
   const [making, setMaking] = useState(false)
   const edit = can(space.level, 'edit')

@@ -64,15 +64,15 @@ func (q *Queries) PlugnmeetAdmission(ctx context.Context, arg PlugnmeetAdmission
 }
 
 const plugnmeetBind = `-- name: PlugnmeetBind :one
-INSERT INTO plugnmeet_rooms AS r (room_id, connection_id, owner_id, policy, expires_at, sid)
-SELECT $1::text, $2::text, u.id, $3::text, $4::timestamptz, $5::text
+INSERT INTO plugnmeet_rooms AS r (room_id, connection_id, owner_id, policy, expires_at, sid, meeting_id)
+SELECT $1::text, $2::text, u.id, $3::text, $4::timestamptz, $5::text, $6::bigint
 FROM users u
-WHERE u.id = $6 AND u.kind = 'user' AND u.disabled_at IS NULL
+WHERE u.id = $7 AND u.kind = 'user' AND u.disabled_at IS NULL
   AND $4::timestamptz > now()
 ON CONFLICT (room_id) DO UPDATE SET sid = EXCLUDED.sid
 WHERE r.connection_id = EXCLUDED.connection_id AND r.owner_id = EXCLUDED.owner_id
   AND r.policy = EXCLUDED.policy AND r.expires_at = EXCLUDED.expires_at AND r.expires_at > now()
-  AND (r.sid = $7::text OR r.sid = EXCLUDED.sid)
+  AND (r.sid = $8::text OR r.sid = EXCLUDED.sid)
   AND NOT EXISTS (SELECT 1 FROM plugnmeet_ends e
                   WHERE e.room_id = EXCLUDED.room_id AND e.sid = EXCLUDED.sid)
 RETURNING r.room_id
@@ -84,6 +84,7 @@ type PlugnmeetBindParams struct {
 	Policy       string
 	ExpiresAt    time.Time
 	Sid          string
+	MeetingID    *int64
 	OwnerID      int64
 	PreviousSid  string
 }
@@ -98,6 +99,7 @@ func (q *Queries) PlugnmeetBind(ctx context.Context, arg PlugnmeetBindParams) (s
 		arg.Policy,
 		arg.ExpiresAt,
 		arg.Sid,
+		arg.MeetingID,
 		arg.OwnerID,
 		arg.PreviousSid,
 	)

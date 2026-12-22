@@ -11,10 +11,11 @@ import { Button, Empty, Loading, useAction } from '../../ui/ui'
 import { ValuesForm } from '../tables/columns'
 import { listHref, type FormView } from './sapi'
 import { SpacePage, type SpaceCtx } from './SpacesScreen'
+import { NotNow, refused, steady } from './steady'
 import './list.css'
 
 export default function ListForm({ ctx, listId }: { ctx: SpaceCtx; listId: number }) {
-  const { data, error } = useData(() => api<FormView>('GET', `/spaces/${ctx.space.id}/lists/${listId}/form`), [ctx.space.id, listId])
+  const { data, error, reload } = useData(() => steady(() => api<FormView>('GET', `/spaces/${ctx.space.id}/lists/${listId}/form`)), [ctx.space.id, listId])
   // round changes after each answer, so the next one starts empty.
   const [round, setRound] = useState(0)
   const [sent, setSent] = useState(false)
@@ -25,6 +26,7 @@ export default function ListForm({ ctx, listId }: { ctx: SpaceCtx; listId: numbe
     await api('POST', `/spaces/${ctx.space.id}/lists/${listId}/items`, { data: values })
     setSent(true)
   })
+  if (error && !refused(error)) return <SpacePage title="Form"><NotNow retry={reload} /></SpacePage>
   if (error) {
     const gone = error instanceof ApiError && error.status === 404
     return <SpacePage title="Form"><Empty icon="form" text={gone ? 'This form does not exist or is not shared with you' : 'The form could not be opened'} /></SpacePage>

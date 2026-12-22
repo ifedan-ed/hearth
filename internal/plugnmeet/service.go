@@ -26,6 +26,9 @@ type Service struct {
 	client     *Client
 	q          *store.Queries
 	connection string
+	// recorder: the provider has a recorder, so organisers may allow
+	// recording (SetRecorder, recording.go).
+	recorder bool
 }
 
 // Connect associates a configured server and API account with its own
@@ -57,6 +60,9 @@ type Occurrence struct {
 	Preset               Preset
 	Limit                int
 	Recorder             bool
+	// MeetingID is the Hearth meeting the room is opened for, so a
+	// recording finished after the room changed still finds it.
+	MeetingID int64
 }
 
 // Visit is read by the invitation service from the current invitation
@@ -184,7 +190,7 @@ func (s *Service) Join(ctx context.Context, authorize Authorize) (url string, er
 	if prior.PreviousSid != sid {
 		_, err = s.q.PlugnmeetBind(ctx, store.PlugnmeetBindParams{
 			ConnectionID: s.connection, OwnerID: o.OwnerID, RoomID: o.RoomID, ExpiresAt: o.ExpiresAt,
-			Policy: o.policy(), PreviousSid: prior.PreviousSid, Sid: sid,
+			Policy: o.policy(), PreviousSid: prior.PreviousSid, Sid: sid, MeetingID: meetingRef(o.MeetingID),
 		})
 		if db.NotFound(err) {
 			return "", errChanged
@@ -229,4 +235,12 @@ func (s *Service) Join(ctx context.Context, authorize Authorize) (url string, er
 		return "", err
 	}
 	return link, nil
+}
+
+// meetingRef is a meeting id for the room's row (nil: none given).
+func meetingRef(id int64) *int64 {
+	if id <= 0 {
+		return nil
+	}
+	return &id
 }

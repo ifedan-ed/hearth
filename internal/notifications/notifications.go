@@ -5,8 +5,10 @@
 package notifications
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -218,32 +220,48 @@ type Change struct {
 // a tab or phone that missed it sees it on its next load.
 func (s *Service) changed(ctx context.Context, userID int64, c Change) {
 	ctx = context.WithoutCancel(ctx)
+	if n, err := s.Unread(ctx, userID); err == nil {
+		c.Unread = n
+	}
 	s.tell(ctx, userID, c)
 	if s.push != nil {
 		s.push.Badge(userID)
 	}
 }
 
-// tell sends one change to the person's open tabs and apps.
+// tell sends one change, its count filled in, to the person's open tabs and
+// apps.
 func (s *Service) tell(ctx context.Context, userID int64, c Change) {
-	if n, err := s.Unread(ctx, userID); err == nil {
-		c.Unread = n
-	}
 	_ = s.hub.Publish(ctx, []int64{userID}, nil, events.Notifications, c)
 }
 
 // changedEach is changed for some of a person's notifications, each named
 // (t: "read" or "removed"): "all of them" would take the others from the
-// open tabs too.
+// open tabs too. The newest are named, eachMost of them, all with the count
+// left: every app reads its list again at the first, every tab's count is
+// right, and a bell open with older ones shows those as they were until it
+// is opened again. No change says "read the list again" to a tab.
 func (s *Service) changedEach(ctx context.Context, userID int64, t string, ids []int64) {
 	if len(ids) == 0 {
 		return
 	}
-	for _, id := range ids[1:] {
-		s.tell(context.WithoutCancel(ctx), userID, Change{T: t, ID: id})
+	ctx = context.WithoutCancel(ctx)
+	unread, err := s.Unread(ctx, userID)
+	if err != nil {
+		return
 	}
-	s.changed(ctx, userID, Change{T: t, ID: ids[0]})
+	slices.SortFunc(ids, func(a, b int64) int { return cmp.Compare(b, a) })
+	for _, id := range ids[:min(len(ids), eachMost)] {
+		s.tell(ctx, userID, Change{T: t, ID: id, Unread: unread})
+	}
+	if s.push != nil {
+		s.push.Badge(userID)
+	}
 }
+
+// eachMost bounds the changes named one by one: well under what a stream
+// holds for a slow reader (events.Sub), which would otherwise be ended.
+const eachMost = 20
 
 // MarkRead marks one (id > 0) or all (id == 0) as read, all but the kinds
 // in without: an app marks what it shows. When that read something, the

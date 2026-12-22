@@ -132,7 +132,9 @@ export function useTextFile({ item, items, onOpen, mime, onClose, maxBytes = TEX
   useEffect(() => (dirty ? holdPage(() => true, true) : undefined), [dirty])
 
   const downloadFile = file && conflict !== 'moved' ? () => downloadText(item, file.etag) : undefined
-  return { file, unreadable: !!file?.unreadable, error, reload, editing, setEditing, draft, setDraft, saving, conflict, dirty, leave, save, keepBoth, takeTheirs, startEditing, download: downloadFile }
+  // The file as it is on the screen, with a save made here.
+  const shown = file ? { ...item, etag: file.etag, size: file.size } : item
+  return { file, shown, unreadable: !!file?.unreadable, error, reload, editing, setEditing, draft, setDraft, saving, conflict, dirty, leave, save, keepBoth, takeTheirs, startEditing, download: downloadFile }
 }
 
 export type TextFile = ReturnType<typeof useTextFile>

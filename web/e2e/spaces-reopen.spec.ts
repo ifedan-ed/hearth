@@ -30,17 +30,15 @@ for (const access of ['owner', 'reader']) test(`Spaces reopens a filtered-out do
   const policy = watchPolicy(page)
   await signIn(page, viewer, password)
   await signedIn(page)
-  const reads: URL[] = []
   let lookups = 0
   page.on('request', (request) => {
     const url = new URL(request.url())
     if (url.pathname === '/api/v1' + base || url.pathname === '/api/v1' + base + '/doc') lookups++
-    if (url.pathname === '/api/v1' + base + '/content' || url.pathname === '/api/v1/files/content') reads.push(url)
   })
   const url = `/spaces/${space.slug}/libraries/${lib.id}`
   await page.goto(url + '?file=report.txt&expectedFileId=' + file.id)
   const dialog = page.getByRole('dialog', { name: 'report.txt' })
-  const text = dialog.getByRole('region', { name: 'Document text' })
+  const text = dialog.locator('.viewer-text')
   const details = page.getByRole('complementary', { name: 'File details' })
   const reopen = details.getByRole('button', { name: 'Open', exact: true })
   const grid = page.getByRole('grid', { name: 'Files' })
@@ -69,18 +67,19 @@ for (const access of ['owner', 'reader']) test(`Spaces reopens a filtered-out do
   }
   await o.dispose()
   await reopen.click()
-  await expect(dialog.getByRole('status')).toHaveText('This document is unavailable.')
-  await expect(text).toHaveCount(0)
-  expect(reads).toHaveLength(3)
-  for (const read of reads) {
-    expect(read.pathname).toBe('/api/v1' + base + '/content')
-    expect(Object.fromEntries(read.searchParams)).toEqual({
-      path: '/report.txt', expectedFileId: String(file.id), ...(access === 'reader' ? {} : { expectedEtag: file.reviewEtag }),
-    })
-  }
-  await page.keyboard.press('Escape')
-  await expect(dialog).toBeHidden()
+  // The file chosen, not what now has its name: the reader's was moved and
+  // opens as it was, the owner's was edited and opens at its new version.
+  const now = page.getByRole('dialog', { name: access === 'reader' ? 'original.txt' : 'report.txt' })
+  await expect(now.locator('.viewer-text')).toHaveText(access === 'reader' ? 'Selected report' : 'Replacement')
+  await now.getByRole('button', { name: 'Close' }).click()
+  await expect(now).toBeHidden()
   await expect(page).toHaveURL(url)
+  // A link that names the revision opens that one or none.
+  if (access === 'owner') {
+    await page.goto(url + `?file=report.txt&expectedFileId=${file.id}&expectedEtag=${file.reviewEtag}`)
+    await expect(page.getByText(/Document unavailable|The document changed/)).toBeVisible()
+    await expect(text).toHaveCount(0)
+  }
   await grid.getByRole('button', { name: 'archive.bin' }).click()
   await expect(details.getByRole('link', { name: 'Download' })).toBeVisible()
   await expect(reopen).toHaveCount(0)

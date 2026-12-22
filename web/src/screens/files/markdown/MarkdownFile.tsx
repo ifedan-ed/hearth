@@ -73,7 +73,7 @@ export function MarkdownFile({ item, items, onOpen, onClose, onDetails }: OpenWi
 
   return (
     <div className={`viewer writing md-viewer${editing ? ' editing' : ''}`} role="dialog" aria-modal="true" aria-label={item.name}>
-      <TextEditorBar name={item.name} f={f} onClose={onClose} edit={editable && file ? startEditing : undefined} details={() => onDetails(item)} labelActions={labelActions}>
+      <TextEditorBar name={item.name} f={f} onClose={onClose} edit={editable && file ? startEditing : undefined} details={() => onDetails(f.shown)} labelActions={labelActions}>
         {editing && (wide ? (
           <Button kind="ghost" icon="columns" aria-pressed={split} onClick={() => setSplit((shown) => !shown)}>Split view</Button>
         ) : (

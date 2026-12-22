@@ -13,6 +13,9 @@ import (
 type PlugNmeet struct {
 	URL, Key, Secret string
 	RootCAs          *x509.CertPool // nil uses system trust
+	// Recording: the server has plugNmeet's recorder, so organisers may
+	// allow recording (PLUGNMEET_RECORDING).
+	Recording bool
 }
 
 // plugNmeet reads the provider settings together. Reject Hearth's own host
@@ -23,9 +26,10 @@ func (r *reader) plugNmeet(public *url.URL) PlugNmeet {
 		return PlugNmeet{}
 	}
 	p := PlugNmeet{
-		URL:    r.required("PLUGNMEET_URL"),
-		Key:    r.secretFile("PLUGNMEET_API_KEY_FILE"),
-		Secret: r.secretFile("PLUGNMEET_API_SECRET_FILE"),
+		URL:       r.required("PLUGNMEET_URL"),
+		Key:       r.secretFile("PLUGNMEET_API_KEY_FILE"),
+		Secret:    r.secretFile("PLUGNMEET_API_SECRET_FILE"),
+		Recording: r.bool("PLUGNMEET_RECORDING", false),
 	}
 	u, err := url.Parse(p.URL)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||

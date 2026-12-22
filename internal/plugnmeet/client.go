@@ -27,7 +27,10 @@ import (
 type Client struct {
 	origin, key, secret string
 	http                *http.Client
-	starts              singleflight.Group
+	// files downloads recordings: the same transport, bounded by the
+	// caller's context instead of the API's ten seconds.
+	files  *http.Client
+	starts singleflight.Group
 }
 
 // New takes the administrator's HTTPS origin, never a guest-supplied URL.
@@ -60,9 +63,10 @@ func NewWithRoots(origin, key, secret string, roots *x509.CertPool) (*Client, er
 			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots.Clone()},
 		}
 	}
+	files := &http.Client{Transport: hc.Transport, CheckRedirect: hc.CheckRedirect}
 	return &Client{
 		origin: "https://" + strings.TrimSuffix(strings.ToLower(u.Host), ":443"), key: key, secret: secret,
-		http: hc,
+		http: hc, files: files,
 	}, nil
 }
 
@@ -85,15 +89,24 @@ type reply struct {
 			Running json.RawMessage `json:"is_running"`
 		} `json:"room_info"`
 	} `json:"room"`
+	// Result lists recordings (recording/fetch) without their metadata.
+	Result struct {
+		Recordings []Recorded `json:"recordings_list"`
+	} `json:"result"`
 }
 
 // post signs the exact bytes sent and bounds the response, even on errors.
 func (c *Client) post(ctx context.Context, action string, body object) (reply, error) {
+	return c.call(ctx, "room/"+action, body)
+}
+
+// call is post for any of the API's groups ("room/create", "recording/fetch").
+func (c *Client) call(ctx context.Context, action string, body object) (reply, error) {
 	b, err := json.Marshal(body)
 	if err != nil {
 		return reply{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+"/auth/room/"+action, bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+"/auth/"+action, bytes.NewReader(b))
 	if err != nil {
 		return reply{}, err
 	}
@@ -110,11 +123,21 @@ func (c *Client) post(ctx context.Context, action string, body object) (reply, e
 	var out reply
 	const maxReply = 1 << 20
 	raw, err := io.ReadAll(io.LimitReader(res.Body, maxReply+1))
-	if err != nil || res.StatusCode != http.StatusOK || len(raw) > maxReply || json.Unmarshal(raw, &out) != nil || !out.Status {
+	if err != nil || res.StatusCode != http.StatusOK || len(raw) > maxReply || json.Unmarshal(raw, &out) != nil {
+		return reply{}, errors.New("plugNmeet refused " + action)
+	}
+	if !out.Status {
+		if c := string(out.Code); c == `"NOT_FOUND"` || c == "3" {
+			return reply{}, errNotFound
+		}
 		return reply{}, errors.New("plugNmeet refused " + action)
 	}
 	return out, nil
 }
+
+// errNotFound is the provider's answer for nothing to list or delete
+// (StatusCode NOT_FOUND): an empty list, or a recording already gone.
+var errNotFound = errors.New("plugNmeet found nothing")
 
 // Preset selects the room controls the organiser approved.
 type Preset string

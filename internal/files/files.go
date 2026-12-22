@@ -195,6 +195,8 @@ type Service struct {
 	extBackends map[int64]storage.Backend
 	// counting bounds background counts of folders found on disk.
 	counting chan struct{}
+	// reach answers for libraries outside a person's Files (reach.go).
+	reach Reach
 	// usage keeps each storage's use by kind at its version (usage.go).
 	usage usageCache
 
@@ -349,7 +351,7 @@ func ValidName(name string) bool {
 		return false
 	}
 	switch strings.ToLower(name) {
-	case ".htaccess", ".part", PendingRoot:
+	case ".htaccess", ".part", PendingRoot, SpaceRoot:
 		return false
 	}
 	return strings.TrimSpace(name) != ""

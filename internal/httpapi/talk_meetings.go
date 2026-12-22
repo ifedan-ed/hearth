@@ -11,6 +11,7 @@ import (
 	"hearth/internal/auth/session"
 	"hearth/internal/fault"
 	"hearth/internal/pim"
+	"hearth/internal/plugnmeet"
 	"hearth/internal/talk"
 )
 
@@ -72,6 +73,19 @@ type meetDoorInput struct {
 	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
 	Body  struct {
 		Open bool `json:"open" doc:"Let people in directly: nobody waits in the lobby"`
+	}
+}
+
+type meetRecordingInput struct {
+	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
+	Body  struct {
+		Allow bool `json:"allow" doc:"Moderators may record this plugNmeet meeting; everyone in it is shown that it records"`
+	}
+}
+
+type meetRecordingsOutput struct {
+	Body struct {
+		Recordings []plugnmeet.Saved `json:"recordings"`
 	}
 }
 
@@ -235,6 +249,35 @@ func (s *Server) registerTalkMeetings(need func() error) {
 			v, _ := s.meetVisitor(ctx, in.Token, "")
 			m, err := s.talk.MeetingFor(ctx, in.Token, v)
 			return &meetViewOutput{Body: m}, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-meeting-recording", Method: http.MethodPut, Path: "/talk/meet/{token}/recording", Tags: tags,
+		Summary: "The organiser allows recording in a plugNmeet meeting, or stops allowing it (an open session moves to a new room)"}, Member,
+		func(ctx context.Context, in *meetRecordingInput) (*meetViewOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			if err := s.talk.SetMeetingRecording(ctx, principal(ctx).User.ID, in.Token, in.Body.Allow); err != nil {
+				return nil, err
+			}
+			v, _ := s.meetVisitor(ctx, in.Token, "")
+			m, err := s.talk.MeetingFor(ctx, in.Token, v)
+			return &meetViewOutput{Body: m}, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-meeting-recordings", Method: http.MethodGet, Path: "/talk/meet/{token}/recordings", Tags: tags,
+		Summary: "The organiser's recordings of a meeting, saved in their Files"}, Member,
+		func(ctx context.Context, in *meetPath) (*meetRecordingsOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			list, err := s.talk.MeetingRecordings(ctx, principal(ctx).User.ID, in.Token)
+			if err != nil {
+				return nil, err
+			}
+			out := &meetRecordingsOutput{}
+			out.Body.Recordings = list
+			return out, nil
 		})
 
 	register(s, huma.Operation{OperationID: "talk-meeting-lobby", Method: http.MethodPost, Path: "/talk/meet/{token}/lobby", Tags: tags,

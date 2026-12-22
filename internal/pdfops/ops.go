@@ -54,7 +54,7 @@ type PDFUndo struct {
 }
 
 func (s *Service) doc(ctx context.Context, u files.User, n files.Node) PDFDoc {
-	d := PDFDoc{ID: n.ID, Path: n.Path, Name: n.Name, Size: n.Size, ETag: n.ETag, CanEdit: n.Perm.Has(files.PermUpdate)}
+	d := PDFDoc{ID: n.ID, Path: n.Path, Name: n.Name, Size: n.Size, ETag: n.ETag, CanEdit: s.files.Changeable(ctx, u, n) == nil}
 	if dir, err := s.files.Stat(ctx, u, path.Dir(n.Path)); err == nil {
 		d.CanCreate = dir.Perm.Has(files.PermCreate)
 	}

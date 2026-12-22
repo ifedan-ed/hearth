@@ -50,6 +50,9 @@ type Grant struct {
 	// Write: the person asked to edit and could when the token was made.
 	// The current permission is checked again on every request.
 	Write bool `json:"w"`
+	// Approved: the document is the approved version of a library's file
+	// (approved.go), never the file as it is now.
+	Approved bool `json:"a,omitempty"`
 	// Expires is the hard end (Unix milliseconds).
 	Expires int64 `json:"x"`
 }

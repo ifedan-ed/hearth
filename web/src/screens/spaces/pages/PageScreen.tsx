@@ -5,7 +5,7 @@
 // publish (a major one), or submit it for approval where the space asks
 // for it. Version history, permissions and "make home page" are here too,
 // and the comments under the page (comments.tsx).
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../../../api/client'
 import { Link, navigate, useSearch } from '../../../lib/router'
 import { holdPage } from '../../../lib/stale'
@@ -18,6 +18,7 @@ import { SpacePermissionsDialog } from '../perms'
 import { PublishDialog, mayPublish } from '../publish'
 import { can, pageHref, spaceHref, type Block, type Page } from '../sapi'
 import { SpacePage, type SpaceCtx } from '../SpacesScreen'
+import { NotNow, refused, steady } from '../steady'
 import { BlockSettings, blockKinds, blockName, BlockView, newBlock } from './blocks'
 import { PageComments } from './comments'
 import { VersionsPanel } from './versions'
@@ -29,15 +30,22 @@ export default function PageScreen({ ctx, pageId }: { ctx: SpaceCtx; pageId: num
   const search = useSearch()
   const [page, setPage] = useState<Page | null>(null)
   const [error, setError] = useState<unknown>(null)
-  useEffect(() => {
+  const load = useCallback(async () => {
     if (!pageId) return
-    api<Page>('GET', `/spaces/${ctx.space.id}/pages/${pageId}`).then(setPage, setError)
+    try {
+      setPage(await steady(() => api<Page>('GET', `/spaces/${ctx.space.id}/pages/${pageId}`)))
+      setError(null)
+    } catch (e) {
+      setError(e)
+    }
   }, [ctx.space.id, pageId])
+  useEffect(() => { void load() }, [load])
   useUsable(page !== null || !!error || !pageId)
   // A wiki page has its own screen.
   useEffect(() => {
     if (page?.kind === 'wiki') navigate(spaceHref(ctx.space.slug, `/wiki/${page.id}`), true)
   }, [page, ctx.space.slug])
+  if (error && !refused(error)) return <NotNow retry={load} />
   if (error) {
     const gone = error instanceof ApiError && error.status === 404
     return <Empty icon="pageEdit" text={gone ? 'Page not found' : 'The page could not be opened'}><Link href={spaceHref(ctx.space.slug)}>Home</Link></Empty>

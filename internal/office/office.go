@@ -112,6 +112,9 @@ type Service struct {
 	// policy: the people's policies, for the sharing policy's watermark
 	// (SetPolicy; nil: none).
 	policy *orgpolicy.Cache
+	// approved: what readers of a library under content approval open
+	// (approved.go; nil: none).
+	approved ApprovedFiles
 	// proofing: start the Spelling and grammar add-in (Deps.Proofing).
 	proofing bool
 	log      *slog.Logger

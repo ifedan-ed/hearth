@@ -140,6 +140,12 @@ type MeetingView struct {
 	// DialIn: the numbers and PIN to join by phone (dialin.go), while
 	// the meeting is open on a server with dial-in.
 	DialIn *DialIn `json:"dialIn,omitempty"`
+	// Recording: the organiser allows recording in this plugNmeet meeting
+	// (everyone is told; the provider's client shows when it records).
+	// Recorder: the one asking may change that (the organiser, with a
+	// recorder on the provider).
+	Recording bool `json:"recording,omitempty"`
+	Recorder  bool `json:"recorder,omitempty"`
 }
 
 // MeetingLink is a meeting's link.
@@ -449,6 +455,10 @@ func (s *Service) MeetingFor(ctx context.Context, token string, v Visitor) (Meet
 	out.Provider = meetingProvider(m)
 	if out.Provider != "" {
 		out.Calls = false
+	}
+	if m.PlugnmeetConnectionID != nil {
+		out.Recording = m.PlugnmeetRecording
+		out.Recorder = out.Organising && s.PlugNmeetRecorder()
 	}
 	if errors.Is(err, ErrMeetingEnded) {
 		out.Ended = true

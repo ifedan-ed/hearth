@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -27,6 +28,10 @@ type Event struct {
 		ID  string `json:"room_id"`
 		SID string `json:"sid"`
 	} `json:"room"`
+	// Recording names a finished recording (recording_proceeded only).
+	Recording struct {
+		ID string `json:"record_id"`
+	} `json:"recording_info"`
 }
 
 var errWebhook = fault.New(http.StatusUnauthorized, "plugnmeet_invalid_notification", "Invalid meeting notification")
@@ -78,13 +83,18 @@ func (c *Client) VerifyEvent(headers http.Header, body []byte) (Event, error) {
 	return event, nil
 }
 
-// Notify applies a verified session end once. Signed media, participant
-// and artifact events are acknowledged without importing or storing them.
-// A retry, an unknown room and a late end all disclose the same result.
+// Notify applies a verified session end once, and notes a finished
+// recording for the recordings job (recording.go). Signed media,
+// participant and artifact events are acknowledged without importing or
+// storing them. A retry, an unknown room and a late end all disclose the
+// same result.
 func (s *Service) Notify(ctx context.Context, headers http.Header, body []byte) error {
 	event, err := s.client.VerifyEvent(headers, body)
 	if err != nil {
 		return err
+	}
+	if event.Kind == "recording_proceeded" {
+		return s.found(ctx, event.Room.ID, event.Recording.ID, time.Now())
 	}
 	if event.Kind != "session_ended" {
 		return nil

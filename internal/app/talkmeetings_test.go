@@ -208,7 +208,7 @@ func TestTalkMeetingBookingCalendarHook(t *testing.T) {
 				if kind == "talk" {
 					m, err = s.CreateMeetingIn(ctx, tx, owner.ID, "Initial", at(9), &end)
 				} else {
-					m, err = s.CreatePlugNmeetIn(ctx, tx, owner.ID, "Initial", at(9), &end)
+					m, err = s.CreatePlugNmeetIn(ctx, tx, owner.ID, "Initial", at(9), &end, false)
 					pin := s.PlugNmeetConnectionID()
 					in.PlugnmeetConnectionID = &pin
 				}

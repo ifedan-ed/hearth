@@ -1289,6 +1289,18 @@ containing its CA certificates. This file replaces the system trust
 store only for the plugNmeet connection. Keep private keys out of the
 file. Visitors' browsers also need to trust the meeting server.
 
+### PLUGNMEET_RECORDING
+
+Default: `false`.
+
+Set `true` once the meeting server runs plugNmeet's recorder (see
+[Recording plugNmeet meetings](calls.md#recording-plugnmeet-meetings)).
+Organisers can then allow recording per meeting and per booking type;
+both stay off until they do. Finished recordings are saved to the
+organiser's Files under Recordings and deleted on the meeting server.
+Turning it off stops organisers allowing it; meetings that already
+allow it keep it until changed, and recordings made are still fetched.
+
 ## Passwords
 
 See [Passwords](passwords.md).

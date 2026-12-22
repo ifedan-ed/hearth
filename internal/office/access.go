@@ -99,6 +99,12 @@ func (s *Service) Authorize(ctx context.Context, r Request) (*Access, error) {
 	default:
 		return nil, errToken
 	}
+	if g.Approved {
+		if a.Node, err = s.approvedNode(ctx, a.User, r.FileID); err != nil {
+			return nil, errGone
+		}
+		return a, nil
+	}
 	nodes, err := s.files.ByIDs(ctx, a.User, []int64{r.FileID})
 	if err != nil {
 		return nil, err

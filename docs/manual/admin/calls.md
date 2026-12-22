@@ -531,6 +531,40 @@ If the new tab is blocked, allow pop-ups for Hearth and select Join
 again. If the meeting service is unavailable, check the URL, certificate,
 credentials and both services' logs before retrying.
 
+### Recording plugNmeet meetings
+
+Recording is off unless you turn it on. It needs plugNmeet's recorder
+beside the meeting server, which joins a room as a hidden browser and
+writes an MP4 there:
+
+1. Install [plugnmeet-recorder](https://www.plugnmeet.org/docs/installation/recorder)
+   with the same API key, secret and NATS settings as the server, and
+   the server's `recording_files` folder as its storage. Give it its own
+   shared memory (about 1 GB). Each recording running uses 1 to 2 CPU
+   cores while it records and converts; set its `max_limit` to what the
+   host can spare (one on a 4-core host).
+2. Send the server's webhook to Hearth (above). Hearth reads
+   `recording_proceeded` to learn a recording is ready, and also asks
+   the server every minute for recordings it may have missed.
+3. Set [PLUGNMEET_RECORDING](configuration.md#plugnmeet_recording) to
+   `true` and restart Hearth.
+
+Organisers then see Allow recording on a plugNmeet meeting's page and in
+a booking type. Off by default; turning it on moves the meeting to a
+new room that allows recording. A moderator starts the recording in
+the meeting. Within a few minutes of its end, Hearth's jobs download it
+with a short-lived download token, save it to the organiser's Files
+under Recordings (it counts against their quota; files over 8 GB are
+refused), notify them, list it on the meeting and the event, and
+delete it on the meeting server. A download that fails is retried with
+a growing wait for about half a day, then the organiser is told and the
+file is left for the server's own clean-up. Keep one: for example a
+`tmpfiles.d` rule that removes recordings older than seven days.
+
+To check the recorder without people, start a disposable room, have a
+headless browser join it as moderator, start and stop a recording, and
+confirm the file appears, downloads and deletes through the API.
+
 Finish or cancel outstanding meetings before removing the connection
 or changing the API key or host. The server keeps the original
 connection with each meeting. Removing the

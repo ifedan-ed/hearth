@@ -109,6 +109,7 @@ func New(d Deps) *Service {
 		// folder became a space's library (sharing step S5).
 		s.files.SetHooks("lib", libraryGuard{s}, libraryObserver{s}, s.filesMounts)
 		s.files.SetHooks("tf", libraryGuard{s}, libraryObserver{s}, nil)
+		s.files.SetReach(s.libraryReach)
 	}
 	if s.jobs != nil {
 		s.registerJobs()

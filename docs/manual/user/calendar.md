@@ -238,6 +238,10 @@ See [Meeting accounts](settings.md#meetings) for sign-in and approval.
 When an account or server changes while you edit, choose the service
 again to use the replacement. Choose None to save without a meeting.
 
+Once a plugNmeet meeting has been recorded, the event you organise
+lists its recordings under the meeting link. See
+[Recording a plugNmeet meeting](talk.md#recording-a-plugnmeet-meeting).
+
 When adding a Talk meeting to an existing series, choose All events
 or This and following. For a new meeting on just one date in a series,
 create a separate event.
@@ -306,7 +310,9 @@ or Microsoft Bookings.
    select it under Bookings to call them. For an online meeting, choose
    Hearth Talk, plugNmeet, Google Meet, Zoom, Microsoft Teams or
    BigBlueButton if available. Choose Custom video link to use an
-   existing invitation.
+   existing invitation. With plugNmeet, turn on Allow recording if the
+   meetings may be recorded; the booking page tells people so. It is
+   offered only when the server can record.
 4. Under Calendars, choose which calendars count as busy (Busy from) and
    where new bookings go (Bookings go to).
 5. Choose the Time zone and set your Weekly hours.

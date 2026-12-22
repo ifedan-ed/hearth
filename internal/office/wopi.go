@@ -72,6 +72,29 @@ func canRename(a *Access) bool {
 	return a.CanWrite && a.Link == nil && a.Node.Mount == ""
 }
 
+// shownTime is the time the engine is given for the file. An approved
+// version's is moved by a tenth of a microsecond: Postgres keeps whole
+// microseconds, so it never equals a draft's, and the engine, which finds
+// a document opened to read by its id and time, never shows one for the
+// other.
+func shownTime(a *Access) time.Time {
+	if a.Grant.Approved {
+		return a.Node.MTime.Truncate(time.Microsecond).Add(100 * time.Nanosecond)
+	}
+	return a.Node.MTime
+}
+
+// folderName is the folder a file is in, as the editor names it; none for
+// the top of a library reached outside one's Files (files.SpaceRoot),
+// whose place is a number.
+func folderName(p string) string {
+	dir := path.Dir(p)
+	if _, inner, ok := files.SpacePlace(dir); ok && inner == "" {
+		return ""
+	}
+	return path.Base(dir)
+}
+
 // CheckFileInfo describes the file and what this person may do with it.
 func (s *Service) CheckFileInfo(ctx context.Context, a *Access) (Reply, error) {
 	n := a.Node
@@ -89,7 +112,7 @@ func (s *Service) CheckFileInfo(ctx context.Context, a *Access) (Reply, error) {
 		"BaseFileName":     n.Name,
 		"Size":             n.Size,
 		"Version":          n.ETag,
-		"LastModifiedTime": wopiTime(n.MTime),
+		"LastModifiedTime": wopiTime(shownTime(a)),
 		"OwnerId":          owner,
 		"UserId":           userIDOf(a),
 		"UserFriendlyName": a.Grant.Name,
@@ -113,9 +136,9 @@ func (s *Service) CheckFileInfo(ctx context.Context, a *Access) (Reply, error) {
 		// Sharing and versions open Hearth's own panels; not for link
 		// visitors, who can neither share nor see versions.
 		"FileSharingPostMessage": a.Link == nil && n.Perm.Has(files.PermShare),
-		"FileVersionPostMessage": a.Link == nil,
+		"FileVersionPostMessage": a.Link == nil && !a.Grant.Approved,
 		"BreadcrumbBrandName":    brand,
-		"BreadcrumbFolderName":   path.Base(path.Dir(n.Path)),
+		"BreadcrumbFolderName":   folderName(n.Path),
 	}
 	if secure, _ := s.secureView(ctx, a); secure {
 		// Secure view: nothing leaves the editor (the watermark itself
@@ -132,7 +155,11 @@ func (s *Service) GetFile(ctx context.Context, a *Access, maxExpected int64) (Re
 	if maxExpected > 0 && a.Node.Size > maxExpected {
 		return reply(http.StatusPreconditionFailed), nil
 	}
-	r, n, err := s.files.Read(ctx, a.User, a.Node.Path, 0, -1)
+	read := func() (io.ReadCloser, files.Node, error) { return s.files.Read(ctx, a.User, a.Node.Path, 0, -1) }
+	if a.Grant.Approved {
+		read = func() (io.ReadCloser, files.Node, error) { return s.approved.OpenApproved(ctx, a.User, a.Node.ID) }
+	}
+	r, n, err := read()
 	if err != nil {
 		return Reply{}, err
 	}
@@ -170,7 +197,11 @@ func (s *Service) PutFile(ctx context.Context, a *Access, in PutFileRequest) (Re
 	if held != nil {
 		opt.LockTokens = []string{held.Dav}
 	}
-	n, _, err := s.files.Write(ctx, a.User, a.Node.Path, in.Body, in.Size, opt)
+	who, err := s.authors(ctx, a)
+	if err != nil {
+		return Reply{}, err
+	}
+	n, _, err := s.files.Write(files.WithAuthors(ctx, who), a.User, a.Node.Path, in.Body, in.Size, opt)
 	switch {
 	case errors.Is(err, files.ErrQuota):
 		return reply(http.StatusInsufficientStorage), nil
@@ -213,7 +244,9 @@ func (s *Service) Locking(ctx context.Context, a *Access, op, want, oldLock stri
 		if !a.CanWrite {
 			return reply(http.StatusOK), nil
 		}
-		res, err = s.unlock(ctx, a, want)
+		if res, err = s.unlock(ctx, a, want); err == nil && res.ok {
+			err = s.leaveAuthors(ctx, a)
+		}
 	default:
 		return reply(http.StatusNotImplemented), nil
 	}
@@ -280,7 +313,11 @@ func (s *Service) PutRelative(ctx context.Context, a *Access, in RelativeRequest
 	if !validName(name) {
 		return reply(http.StatusBadRequest, "X-WOPI-InvalidFileNameError", "Not a valid file name"), nil
 	}
-	n, _, err := s.files.Write(ctx, a.User, path.Join(dir, name), in.Body, in.Size, files.WriteOptions{})
+	who, err := s.authors(ctx, a)
+	if err != nil {
+		return Reply{}, err
+	}
+	n, _, err := s.files.Write(files.WithAuthors(ctx, who), a.User, path.Join(dir, name), in.Body, in.Size, files.WriteOptions{})
 	switch {
 	case errors.Is(err, files.ErrQuota):
 		return reply(http.StatusInsufficientStorage), nil

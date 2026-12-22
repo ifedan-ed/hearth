@@ -89,7 +89,9 @@ type Deps struct {
 type Meetings interface {
 	CallsOn() bool
 	PlugNmeetConnectionID() string
-	CreatePlugNmeetIn(ctx context.Context, q *store.Queries, owner int64, title string, start time.Time, end *time.Time) (talk.Meeting, error)
+	// PlugNmeetRecorder: organisers may allow recording in plugNmeet meetings.
+	PlugNmeetRecorder() bool
+	CreatePlugNmeetIn(ctx context.Context, q *store.Queries, owner int64, title string, start time.Time, end *time.Time, record bool) (talk.Meeting, error)
 	CreateMeetingIn(ctx context.Context, q *store.Queries, owner int64, title string, start time.Time, end *time.Time) (talk.Meeting, error)
 	EndMeetingOf(ctx context.Context, owner int64, token string) error
 	MeetingLink(token string) string
@@ -131,6 +133,11 @@ func (s *Service) TalkMeetingsOn() bool { return s.meetings != nil && s.meetings
 // PlugNmeetOn is independent of Talk's LiveKit calls.
 func (s *Service) PlugNmeetOn() bool {
 	return s.meetings != nil && s.meetings.PlugNmeetConnectionID() != ""
+}
+
+// PlugNmeetRecordingOn: a booking page may allow recording its plugNmeet meetings.
+func (s *Service) PlugNmeetRecordingOn() bool {
+	return s.PlugNmeetOn() && s.meetings.PlugNmeetRecorder()
 }
 
 // New makes the Service and hooks it into the calendar store. Call

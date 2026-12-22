@@ -275,7 +275,9 @@ func (s *Service) createBookingMeeting(ctx context.Context, q *store.Queries, o 
 	case r.PlugNmeet && s.PlugNmeetOn():
 		connection := s.meetings.PlugNmeetConnectionID()
 		b.PlugnmeetConnectionID = &connection
-		m, err = s.meetings.CreatePlugNmeetIn(ctx, q, b.OwnerID, title, b.StartsAt, &b.EndsAt)
+		// A page's recording outlives the recorder: the meeting is then made
+		// without it rather than refused.
+		m, err = s.meetings.CreatePlugNmeetIn(ctx, q, b.OwnerID, title, b.StartsAt, &b.EndsAt, r.PlugNmeetRecording && s.meetings.PlugNmeetRecorder())
 	case r.TalkMeeting && s.TalkMeetingsOn():
 		m, err = s.meetings.CreateMeetingIn(ctx, q, b.OwnerID, title+": "+b.Name, b.StartsAt, &b.EndsAt)
 	default:

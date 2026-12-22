@@ -96,7 +96,7 @@ export const files: HearthModule = {
       { id: 'comments', label: 'Comments', order: 40, count: (it) => it.comments, component: lazyNamed(sections, 'CommentsSection') },
       { id: 'tags', label: 'Tags', order: 50, count: (it) => it.tags.length, component: lazyNamed(sections, 'TagsSection') },
       // An archive's contents: its own chunk, fetched when opened.
-      { id: 'contents', label: 'Contents', order: 12, accepts: (it) => !it.isDir && !it.crypt && isArchive(it.name),
+      { id: 'contents', label: 'Contents', order: 12, accepts: (it) => !it.isDir && isArchive(it.name) && !it.crypt,
         component: lazyNamed(() => import('../screens/files/archives/Contents'), 'ContentsSection') },
     ],
   },

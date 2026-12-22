@@ -187,6 +187,13 @@ A browser session alone cannot send these notifications.
 A verified notification receives 204. Only `session_ended` for the
 current room and session closes a session. Repeating an event has no
 effect. A media room finishing leaves the invitation unchanged.
+`recording_proceeded` for a room of this connection that allows
+recording queues its `recording_info.record_id` to be saved to the
+organiser's Files; any other room's is ignored.
+
+An organiser allows recording with `PUT /api/v1/talk/meet/{token}/recording`
+(`{"allow": true}`) and lists the saved recordings with
+`GET /api/v1/talk/meet/{token}/recordings`.
 
 ## Errors
 

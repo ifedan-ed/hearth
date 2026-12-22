@@ -88,7 +88,8 @@ func (s *Service) SetFavourite(ctx context.Context, u User, p string, on bool) (
 }
 
 // ByIDs turns file ids back into one's own paths, leaving out what one can
-// no longer see (favourites, tagged files).
+// no longer see. A file of a space's library that is not in one's Files is
+// found too, at its place under SpaceRoot (reach.go).
 func (s *Service) ByIDs(ctx context.Context, u User, ids []int64) ([]Node, error) {
 	if len(ids) == 0 {
 		return []Node{}, nil
@@ -97,7 +98,12 @@ func (s *Service) ByIDs(ctx context.Context, u User, ids []int64) ([]Node, error
 	if err != nil {
 		return nil, err
 	}
-	return s.visible(ctx, u, rows)
+	out, err := s.visible(ctx, u, rows)
+	if err != nil {
+		return nil, err
+	}
+	more, err := s.reachedNodes(ctx, u, rows, out)
+	return append(out, more...), err
 }
 
 // visible keeps the entries one can see, each with its path in one's tree.

@@ -34,6 +34,9 @@ type Rules struct {
 	// before it: off.
 	TalkMeeting bool `json:"talkMeeting,omitempty"`
 	PlugNmeet   bool `json:"plugNmeet,omitempty"`
+	// PlugNmeetRecording: each booking's plugNmeet meeting allows
+	// recording (off unless the owner turns it on).
+	PlugNmeetRecording bool `json:"plugNmeetRecording,omitempty"`
 	// ConferenceProvider uses a specific delegated account or the
 	// configured BigBlueButton server. Only the owner sees the binding.
 	ConferenceProvider     string `json:"conferenceProvider,omitempty" enum:"google_meet,zoom,teams,bigbluebutton"`
@@ -112,6 +115,9 @@ func (r *Rules) Check() error {
 	if r.TalkMeeting && r.PlugNmeet || r.ConferenceProvider != "" && (r.TalkMeeting || r.PlugNmeet) ||
 		r.hasMeeting() && r.Link != "" {
 		return invalid("link", "Choose one meeting service or a custom video link")
+	}
+	if r.PlugNmeetRecording && !r.PlugNmeet {
+		return invalid("recording", "Recording needs a plugNmeet meeting")
 	}
 	if r.Callback && (r.hasMeeting() || r.Link != "" || r.Location != "") {
 		return invalid("callback", "A phone call cannot also have a meeting link or location")

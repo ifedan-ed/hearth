@@ -260,6 +260,9 @@ func facts(o offer, minutes int) []string {
 		out = append(out, o.rules.Location)
 	}
 	switch {
+	case o.rules.PlugNmeet && o.rules.PlugNmeetRecording:
+		// Bookers learn before booking that the meeting may be recorded.
+		out = append(out, "Video meeting with plugNmeet, which may be recorded")
 	case o.rules.PlugNmeet:
 		out = append(out, "Video meeting with plugNmeet")
 	case o.rules.ConferenceProvider == "google_meet":

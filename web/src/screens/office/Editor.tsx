@@ -74,7 +74,8 @@ export default function Editor({ path }: ScreenProps) {
   const back = () => navigate(from ?? (session ? routeOf(parent(session.path)) : '/files'), false, true)
   const fromChat = chatOf(from) !== null
   const details = async (section: string) => {
-    if (!session) return
+    // No place in Files (a library's approved version): nothing to show.
+    if (!session?.path) return
     try {
       setPanel({ item: await filesApi.stat(session.path.replace(/[^/]*$/, name)), section })
     } catch (e) {
@@ -110,8 +111,8 @@ export default function Editor({ path }: ScreenProps) {
               phone, and the icon alone has no name. */}
           {failed && <Button kind="primary" icon="repair" aria-label="Repair a copy" title="Repair a copy" onClick={() => setRepairing(true)}>Repair a copy</Button>}
           {session?.mode === 'view' && session.canEdit && <Button kind="primary" icon="pencil" aria-label="Edit" title="Edit" onClick={editNow}>Edit</Button>}
-          {session && <IconButton icon="restore" label="Versions" onClick={() => void details('versions')} />}
-          {session && <IconButton icon="share" label="Share" onClick={() => void details('sharing')} />}
+          {session?.path && <IconButton icon="restore" label="Versions" onClick={() => void details('versions')} />}
+          {session?.path && <IconButton icon="share" label="Share" onClick={() => void details('sharing')} />}
         </div>}
         <ErrorText error={error} />
         {session && <OfficeFrame session={session} standby={standby} addins onClose={back} onShare={() => void details('sharing')}

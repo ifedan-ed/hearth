@@ -11,9 +11,10 @@ import { Icon, type IconName } from '../../../ui/icons'
 import { Avatar, Button, Field, IconButton, toast } from '../../../ui/ui'
 import { uniqueName } from '../../files/paths'
 import { NewsCards } from '../news'
-import { docURL, libraryHref, listHref, previewURL, uploadDoc, type Block, type Folder, type ListPage, type NewsItem } from '../sapi'
+import { docHref, libraryHref, listHref, previewURL, uploadDoc, type Block, type Folder, type ListPage, type NewsItem } from '../sapi'
 import type { SpaceCtx } from '../SpacesScreen'
 import { Markdown } from '../../../ui/markdown'
+import { NotNow, refused, steady } from '../steady'
 import '../../../ui/shared.css'
 
 const ImmichPicker = lazy(() => import('../../immich/Picker').then((m) => ({ default: m.ImmichPicker })))
@@ -139,9 +140,9 @@ function ImageBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
   if (!block.libraryId || !block.path) return null
   return (
     <figure className="blk-image">
-      <a href={docURL(ctx.space.id, block.libraryId, block.path)} target="_blank" rel="noopener">
+      <Link href={docHref(ctx.space.slug, block.libraryId, block.path)}>
         <img src={previewURL(ctx.space.id, block.libraryId, block.path, 1024)} alt={block.alt ?? ''} loading="lazy" />
-      </a>
+      </Link>
       {block.caption && <figcaption>{block.caption}</figcaption>}
     </figure>
   )
@@ -158,8 +159,9 @@ const day = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 
 function LibraryBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
   const path = block.path || '/'
-  const { data, error } = useData(() => api<Folder>('GET', `/spaces/${ctx.space.id}/libraries/${block.libraryId}?path=${encodeURIComponent(path)}&limit=${block.limit || 5}${block.viewId ? `&view=${block.viewId}` : ''}`),
+  const { data, error, reload } = useData(() => steady(() => api<Folder>('GET', `/spaces/${ctx.space.id}/libraries/${block.libraryId}?path=${encodeURIComponent(path)}&limit=${block.limit || 5}${block.viewId ? `&view=${block.viewId}` : ''}`)),
     [block.libraryId, path, block.limit, block.viewId])
+  if (error && !refused(error)) return <NotNow retry={reload} />
   if (error) return <p className="muted">Not available</p>
   if (!data) return <div className="blk-loading" />
   const slug = ctx.space.slug
@@ -167,8 +169,7 @@ function LibraryBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
     <>
       <ul className="blk-rows">
         {data.items.map((d) => {
-          const dir = d.path.slice(0, d.path.lastIndexOf('/')) || '/'
-          const href = d.isDir ? libraryHref(slug, data.library.id, d.path) : `${libraryHref(slug, data.library.id, dir)}${dir === '/' ? '?' : '&'}file=${encodeURIComponent(d.name)}&expectedFileId=${d.id}`
+          const href = d.isDir ? libraryHref(slug, data.library.id, d.path) : docHref(slug, data.library.id, d.path, d.id)
           return (
             <li key={d.id}>
               <Link href={href}><Icon name={d.isDir ? 'folder' : 'file'} size={18} /><span className="blk-row-name">{d.name}</span></Link>
@@ -184,8 +185,9 @@ function LibraryBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
 }
 
 function ListBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
-  const { data, error } = useData(() => api<ListPage>('GET', `/spaces/${ctx.space.id}/lists/${block.listId}?limit=${block.limit || 5}${block.viewId ? `&view=${block.viewId}` : ''}`),
+  const { data, error, reload } = useData(() => steady(() => api<ListPage>('GET', `/spaces/${ctx.space.id}/lists/${block.listId}?limit=${block.limit || 5}${block.viewId ? `&view=${block.viewId}` : ''}`)),
     [block.listId, block.limit, block.viewId])
+  if (error && !refused(error)) return <NotNow retry={reload} />
   if (error) return <p className="muted">Not available</p>
   if (!data) return <div className="blk-loading" />
   const slug = ctx.space.slug

@@ -33,7 +33,8 @@ type fakeMeeting struct {
 
 func (f *fakeMeetings) CallsOn() bool                 { return true }
 func (f *fakeMeetings) PlugNmeetConnectionID() string { return "" }
-func (f *fakeMeetings) CreatePlugNmeetIn(context.Context, *store.Queries, int64, string, time.Time, *time.Time) (talk.Meeting, error) {
+func (f *fakeMeetings) PlugNmeetRecorder() bool       { return false }
+func (f *fakeMeetings) CreatePlugNmeetIn(context.Context, *store.Queries, int64, string, time.Time, *time.Time, bool) (talk.Meeting, error) {
 	return talk.Meeting{}, talk.ErrPlugNmeetOff
 }
 

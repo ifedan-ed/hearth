@@ -19,6 +19,7 @@ import { columnKinds } from '../tables/tapi'
 import { can, listHref, spaceHref, type Approval, type Column, type FormView, type Item, type ItemVersion, type ListInfo, type ListPage } from './sapi'
 import { SpacePage, type SpaceCtx } from './SpacesScreen'
 import { SignOffDialog } from './signoff'
+import { NotNow, refused, steady } from './steady'
 import './list.css'
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -34,7 +35,7 @@ export default function ListScreen({ ctx, listId, item }: { ctx: SpaceCtx; listI
 
   // The list's own settings and columns (its rows are the grid's: the
   // Tables routes, through Spaces' rules).
-  const { data: page, error, reload: load } = useData(() => api<ListPage>('GET', `/spaces/${space.id}/lists/${listId}?limit=1`), [space.id, listId])
+  const { data: page, error, reload: load } = useData(() => steady(() => api<ListPage>('GET', `/spaces/${space.id}/lists/${listId}?limit=1`)), [space.id, listId])
   useEffect(() => setOpen(item), [item])
   useUsable(page !== null || !!error)
 
@@ -49,7 +50,8 @@ export default function ListScreen({ ctx, listId, item }: { ctx: SpaceCtx; listI
     api<FormView>('GET', `/spaces/${space.id}/lists/${listId}/form`).then((f) => setLookupItems(f.lookups), () => setLookupItems(undefined))
   }, [needLookups, open, space.id, listId])
 
-  if (error) {
+  if (error && !refused(error) && !page) return <SpacePage title="List"><NotNow retry={load} /></SpacePage>
+  if (error && (refused(error) || !page)) {
     const gone = error instanceof ApiError && error.status === 404
     return <SpacePage title="List"><Empty icon="table" text={gone ? 'This list does not exist or is not shared with you' : 'The list could not be opened'} /></SpacePage>
   }

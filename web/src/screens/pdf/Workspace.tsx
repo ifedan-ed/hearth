@@ -14,6 +14,7 @@ import { Icon, type IconName } from '../../ui/icons'
 import { RowMenu } from '../../ui/rowmenu'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, Loading, PhoneNote, toast } from '../../ui/ui'
 import { download, filesApi, urls } from '../files/fapi'
+import { fromOf } from '../../lib/from'
 import { parent, routeOf } from '../files/paths'
 import { ApiError } from '../../api/client'
 import type { Needs } from './needs'
@@ -1007,7 +1008,8 @@ export default function Workspace({ path }: ScreenProps) {
   // Back to files returns to the folder. Browser Back returns to the
   // previous address, which may instead be a search or the PDF home.
   // Disarm both history and reload guards before resuming that Back.
-  const folder = info ? routeOf(parent(info.path)) : '/files'
+  const [from] = useState(() => fromOf(location.search))
+  const folder = from ?? (info ? routeOf(parent(info.path)) : '/files')
   const previous = useRef(history.length > 1)
   const [backing, setBacking] = useState(false)
   const [continuing, setContinuing] = useState(false)
@@ -1195,7 +1197,7 @@ export default function Workspace({ path }: ScreenProps) {
             (lib/inApp), so on a phone there is no row of them at all. */}
         {!(narrow && inApp) && (
           <div className="pdf-bar">
-            {!inApp && <IconButton icon="back" label="Back to files" onClick={back} />}
+            {!inApp && <IconButton icon="back" label={from ? 'Back' : 'Back to files'} onClick={back} />}
             {!inApp && <span className="pdf-name" title={info?.name}>{info?.name ?? ''}</span>}
             {!narrow && badges}
             <span className="pdf-spacer" />

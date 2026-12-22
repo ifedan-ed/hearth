@@ -1791,6 +1791,23 @@ type PlugnmeetEnd struct {
 	ReceivedAt   time.Time
 }
 
+type PlugnmeetRecording struct {
+	ConnectionID string
+	RecordID     string
+	RoomID       string
+	OwnerID      int64
+	MeetingID    *int64
+	Title        string
+	RecordedAt   time.Time
+	State        string
+	Attempts     int32
+	DueAt        *time.Time
+	FileID       *int64
+	FileName     string
+	Removed      bool
+	ReceivedAt   time.Time
+}
+
 type PlugnmeetRoom struct {
 	RoomID       string
 	ConnectionID string
@@ -1798,6 +1815,7 @@ type PlugnmeetRoom struct {
 	Policy       string
 	ExpiresAt    time.Time
 	Sid          string
+	MeetingID    *int64
 }
 
 type PublicLink struct {
@@ -2822,6 +2840,7 @@ type TalkMeeting struct {
 	ConferenceRevision        *int64
 	BigbluebuttonConnectionID *string
 	BigbluebuttonRoomID       *string
+	PlugnmeetRecording        bool
 }
 
 type TalkMeetingEvent struct {

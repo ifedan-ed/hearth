@@ -12,7 +12,12 @@ import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavToggle } from '../../ui/layout'
 import { Empty, Loading } from '../../ui/ui'
 import { can, libraryHref, listHref, spaceHref, type Contents, type Home, type Space } from './sapi'
+import { NotNow, refused, steady } from './steady'
 import './spaces.css'
+
+// For Approvals, which has no other use for the frame: taken from here they
+// stay in this chunk (a chunk's name is on the first page).
+export { NotNow, steady }
 
 const SpacesHome = lazy(() => import('./SpacesHome'))
 const Approvals = lazy(() => import('./Approvals'))
@@ -62,7 +67,7 @@ export default function SpacesScreen({ boot, path }: ScreenProps) {
 // AllSpaces is the Spaces home and the approvals list, with the list of
 // one's spaces in the navigation.
 function AllSpaces({ user, path }: { user: User; path: string }) {
-  const spaces = useData(() => api<{ spaces: Space[]; approvals: number }>('GET', '/spaces'))
+  const spaces = useData(() => steady(() => api<{ spaces: Space[]; approvals: number }>('GET', '/spaces')))
   const nav = (
     <AppNavigation label="Spaces">
       <NavItem name="Spaces" icon="home" href="/spaces" active={path === '/spaces'} />
@@ -92,14 +97,16 @@ function OneSpace({ slug, rest, user }: { slug: string; rest: string; user: User
   const [error, setError] = useState<unknown>(null)
   const reloadSpace = useCallback(async () => {
     try {
-      setHome(await api<Home>('GET', `/space-at/${slug}`))
+      setHome(await steady(() => api<Home>('GET', `/space-at/${slug}`)))
+      setError(null)
     } catch (e) {
       setError(e)
     }
   }, [slug])
   const reloadContents = useCallback(async () => {
     if (!home) return
-    setContents(await api<Contents>('GET', `/spaces/${home.space.id}/contents`))
+    setContents(await steady(() => api<Contents>('GET', `/spaces/${home.space.id}/contents`)))
+    setError(null)
   }, [home?.space.id])
   useEffect(() => {
     void reloadSpace()
@@ -107,7 +114,10 @@ function OneSpace({ slug, rest, user }: { slug: string; rest: string; user: User
   useEffect(() => {
     void reloadContents().catch(setError)
   }, [reloadContents])
-  if (error) {
+  // Only a refusal takes a space away that is on the screen; a restart
+  // meanwhile leaves it as it was.
+  if (error && !refused(error) && !(home && contents)) return <AppFrame><NotNow retry={async () => { await reloadSpace(); if (home) await reloadContents().catch(setError) }} /></AppFrame>
+  if (error && refused(error)) {
     const gone = error instanceof ApiError && error.status === 404
     return (
       <AppFrame>

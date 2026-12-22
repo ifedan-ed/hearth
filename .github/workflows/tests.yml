@@ -463,6 +463,30 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  safari-calls:
+    # Three people in one call, one on real Safari: on a Mac, as WebKit's
+    # Linux build cannot join an encrypted call. Only when asked for
+    # (--specs with group-call): Macs are few on a free account.
+    if: contains(inputs.specs, 'group-call')
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.2
+      - name: Install
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund --loglevel=error
+          npx playwright install chromium
+      - name: Three people in one call, one on Safari
+        run: scripts/ci/safari-calls.sh
+
   report:
     # One report of every browser shard: the HTML report (with the
     # failures' screenshots and traces), and a JSON one that

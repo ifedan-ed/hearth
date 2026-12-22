@@ -15098,6 +15098,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/meet/{token}/recording": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** The organiser allows recording in a plugNmeet meeting, or stops allowing it (an open session moves to a new room) */
+        put: operations["talk-meeting-recording"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/recordings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The organiser's recordings of a meeting, saved in their Files */
+        get: operations["talk-meeting-recordings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/meet/{token}/until": {
         parameters: {
             query?: never;
@@ -17222,6 +17256,8 @@ export interface components {
         ApptPagesOutputBody: {
             pages: components["schemas"]["ApptPage"][];
             plugNmeet: boolean;
+            /** @description PlugNmeetRecording: a page may allow recording its plugNmeet meetings. */
+            plugNmeetRecording: boolean;
             talkMeetings: boolean;
         };
         ApptPastBookingsOutputBody: {
@@ -17311,6 +17347,9 @@ export interface components {
             overrides: components["schemas"]["ApptOverride"][];
             ownerMailOff?: boolean;
             plugNmeet?: boolean;
+            /** @description PlugNmeetRecording: each booking's plugNmeet meeting allows
+             *     recording (off unless the owner turns it on). */
+            plugNmeetRecording?: boolean;
             questions: components["schemas"]["ApptQuestion"][];
             /** Format: int64 */
             reminder: number;
@@ -19185,6 +19224,7 @@ export interface components {
             data: {
                 [key: string]: unknown;
             };
+            etag?: string;
             hold: boolean;
             /** Format: int64 */
             id: number;
@@ -19563,6 +19603,7 @@ export interface components {
             required?: boolean;
         };
         FileItem: {
+            approved?: boolean;
             /** Format: int64 */
             comments: number;
             crypt?: components["schemas"]["Crypt"];
@@ -21672,6 +21713,13 @@ export interface components {
         };
         MeetProviderOutputBody: {
             url: string;
+        };
+        MeetRecordingInputBody: {
+            /** @description Moderators may record this plugNmeet meeting; everyone in it is shown that it records */
+            allow: boolean;
+        };
+        MeetRecordingsOutputBody: {
+            recordings: components["schemas"]["Saved"][] | null;
         };
         MeetUntilInputBody: {
             /**
@@ -23948,6 +23996,7 @@ export interface components {
             reads: components["schemas"]["Read"][];
         };
         RecentFile: {
+            approved?: boolean;
             /** Format: int64 */
             comments: number;
             crypt?: components["schemas"]["Crypt"];
@@ -24793,6 +24842,13 @@ export interface components {
             /** Format: int64 */
             id: number;
             sender: string;
+        };
+        Saved: {
+            /** Format: int64 */
+            file: number;
+            name: string;
+            /** Format: date-time */
+            recordedAt: string;
         };
         SavedPresentation: {
             /** Format: int64 */
@@ -26806,6 +26862,8 @@ export interface components {
             organising: boolean;
             provider?: string;
             providerState?: string;
+            recorder?: boolean;
+            recording?: boolean;
             /** Format: date-time */
             startsAt: string;
             title: string;
@@ -63128,6 +63186,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeetProviderOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-recording": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeetRecordingInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkMeetingView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-recordings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetRecordingsOutputBody"];
                 };
             };
             /** @description Error */

@@ -33,7 +33,7 @@ func (s *Service) CreatePlugNmeet(ctx context.Context, owner int64, title string
 	var m Meeting
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 		var err error
-		m, err = s.CreatePlugNmeetIn(ctx, q, owner, title, time.Now(), nil)
+		m, err = s.CreatePlugNmeetIn(ctx, q, owner, title, time.Now(), nil, false)
 		return err
 	})
 	if err != nil {
@@ -44,10 +44,15 @@ func (s *Service) CreatePlugNmeet(ctx context.Context, owner int64, title string
 
 // CreatePlugNmeetIn pins the connection and the opaque room in the
 // caller's transaction. No provider traffic occurs until someone joins.
-func (s *Service) CreatePlugNmeetIn(ctx context.Context, q *store.Queries, owner int64, title string, start time.Time, end *time.Time) (Meeting, error) {
+// record allows recording (a booking page's choice); it needs a recorder
+// on the provider.
+func (s *Service) CreatePlugNmeetIn(ctx context.Context, q *store.Queries, owner int64, title string, start time.Time, end *time.Time, record bool) (Meeting, error) {
 	connection := s.PlugNmeetConnectionID()
 	if connection == "" {
 		return Meeting{}, ErrPlugNmeetOff
+	}
+	if record && !s.PlugNmeetRecorder() {
+		return Meeting{}, ErrNoRecorder
 	}
 	enabled, err := q.TalkMeetingHostEnabled(ctx, owner)
 	if err != nil {
@@ -58,7 +63,7 @@ func (s *Service) CreatePlugNmeetIn(ctx context.Context, q *store.Queries, owner
 	}
 	room := plugnmeet.NewRoomID()
 	return s.createMeetingIn(ctx, q, owner, title, start, end, store.TalkCreateMeetingParams{
-		PlugnmeetConnectionID: &connection, PlugnmeetRoomID: &room,
+		PlugnmeetConnectionID: &connection, PlugnmeetRoomID: &room, PlugnmeetRecording: record,
 	})
 }
 
@@ -69,7 +74,8 @@ func (s *Service) plugNmeetReady(m store.TalkMeetingByTokenRow) bool {
 }
 
 // A provider requires a finite capacity for a meeting. Keep this policy
-// fixed for the life of a room. No recording or delegated host by default.
+// fixed for the life of a room. No recording (unless the organiser allows
+// it) or delegated host by default.
 const plugNmeetParticipants = 100
 
 // plugNmeetVisit reads the current invitation and visitor on every check.
@@ -94,6 +100,7 @@ func (s *Service) plugNmeetVisit(token string, visitor func(context.Context) (Vi
 		out.Occurrence = plugnmeet.Occurrence{
 			RoomID: *m.PlugnmeetRoomID, ConnectionID: *m.PlugnmeetConnectionID, OwnerID: m.OwnerID,
 			ExpiresAt: *m.ExpiresAt, Title: m.Title, Preset: plugnmeet.Meeting, Limit: plugNmeetParticipants,
+			Recorder: m.PlugnmeetRecording, MeetingID: m.ID,
 		}
 		out.UserID, out.GuestID = v.User, v.Guest
 		if v.Guest != 0 {
@@ -110,4 +117,52 @@ func (s *Service) JoinPlugNmeet(ctx context.Context, token string, visitor func(
 		return "", ErrPlugNmeetOff
 	}
 	return s.d.PlugNmeet.Join(ctx, s.plugNmeetVisit(token, visitor))
+}
+
+// ErrNoRecorder: recording was asked for where the provider has no recorder.
+var ErrNoRecorder = fault.Invalid("plugnmeet_no_recorder", "This meeting service cannot record")
+
+// PlugNmeetRecorder says whether organisers may allow recording in
+// plugNmeet meetings (the provider has a recorder: PLUGNMEET_RECORDING).
+func (s *Service) PlugNmeetRecorder() bool { return s.d.PlugNmeet.Recorder() }
+
+// SetMeetingRecording is the organiser's "Allow recording" for a plugNmeet
+// meeting. A change moves the meeting to a new provider room with the new
+// policy; people in a session open at that moment join again.
+func (s *Service) SetMeetingRecording(ctx context.Context, owner int64, token string, on bool) error {
+	if on && !s.PlugNmeetRecorder() {
+		return ErrNoRecorder
+	}
+	q := store.New(s.d.Pool)
+	m, err := s.openMeeting(ctx, q, token)
+	if err != nil {
+		return err
+	}
+	if m.OwnerID != owner {
+		return ErrNotOrganiser
+	}
+	if !s.plugNmeetReady(m) {
+		return ErrPlugNmeetOff
+	}
+	_, err = q.TalkMeetingRecording(ctx, store.TalkMeetingRecordingParams{
+		Recording: on, NextRoomID: plugnmeet.NewRoomID(), Token: token, OwnerID: owner,
+	})
+	return orEnded(err)
+}
+
+// MeetingRecordings lists the recordings of a meeting saved in its
+// organiser's Files, for the organiser only (others: ErrNotOrganiser).
+func (s *Service) MeetingRecordings(ctx context.Context, owner int64, token string) ([]plugnmeet.Saved, error) {
+	q := store.New(s.d.Pool)
+	m, err := q.TalkMeetingByToken(ctx, token)
+	if db.NotFound(err) {
+		return nil, ErrNoMeeting
+	}
+	if err != nil {
+		return nil, err
+	}
+	if m.OwnerID != owner {
+		return nil, ErrNotOrganiser
+	}
+	return plugnmeet.MeetingRecordings(ctx, q, m.ID, owner)
 }

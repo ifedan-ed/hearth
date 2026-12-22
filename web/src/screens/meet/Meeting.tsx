@@ -407,6 +407,7 @@ export default function Meeting({ token }: { token: string }) {
         <h1>{view.title}</h1>
         <p className="meet-when">{whenText(view)}</p>
         {view.organiser && <p className="meet-muted">Organised by {view.organiser}</p>}
+        {view.recording && !view.ended && <p className="meet-muted meet-recorded"><Icon name="dot" size={16} />This meeting may be recorded</p>}
         {view.ended ? (
           <p className="meet-ended" role="status">This meeting has ended</p>
         ) : notice ? (
@@ -428,6 +429,7 @@ export default function Meeting({ token }: { token: string }) {
         {view.provider === undefined && !notice && view.dialIn && !view.ended && <DialIn dial={view.dialIn} />}
         {view.admits && !view.ended && !inCall && <Lobby base={base} view={view} onChange={update} />}
         {view.organising && !view.ended && <Organiser base={base} view={view} onChange={update} />}
+        {view.organising && (view.recorder || view.recording) && <Recordings base={base} />}
       </div>
       {inCall && (
         <Suspense fallback={null}>
@@ -621,12 +623,24 @@ function Organiser({ base, view, onChange }: { base: string; view: View; onChang
       onChange(await api<View>('PUT', `${base}/door`, { open }))
     } catch (err) { setError(err) }
   }
+  const record = async (allow: boolean) => {
+    setError(null)
+    try {
+      onChange(await api<View>('PUT', `${base}/recording`, { allow }))
+    } catch (err) { setError(err) }
+  }
   return (
     <section className="meet-organiser" aria-label="Organiser">
       <div className="meet-door">
         <span>Let people in directly</span>
         <Switch label="Let people in directly" checked={view.door} onChange={(v) => void door(v)} />
       </div>
+      {(view.recorder || view.recording) && (
+        <div className="meet-door">
+          <span>Allow recording</span>
+          <Switch label="Allow recording" checked={!!view.recording} disabled={!view.recorder} onChange={(v) => void record(v)} />
+        </div>
+      )}
       <Field label="Link works until" type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} />
       <div className="meet-actions">
         <Button disabled={!until} onClick={() => void save(until)}>Save</Button>
@@ -641,6 +655,31 @@ function Organiser({ base, view, onChange }: { base: string; view: View; onChang
         <Button kind="danger" onClick={() => setSure(true)}>End meeting</Button>
       )}
       <ErrorText error={error} />
+    </section>
+  )
+}
+
+// Recordings lists the organiser's recordings of this meeting, saved in
+// their Files once the meeting service has made them (a few minutes after
+// each recording stops). Asked once when the page opens.
+function Recordings({ base }: { base: string }) {
+  const [list, setList] = useState<Schemas['Saved'][]>([])
+  useEffect(() => {
+    let live = true
+    api<Schemas['MeetRecordingsOutputBody']>('GET', `${base}/recordings`)
+      .then((r) => { if (live) setList(r.recordings ?? []) })
+      .catch(() => undefined)
+    return () => { live = false }
+  }, [base])
+  if (!list.length) return null
+  return (
+    <section className="meet-recordings" aria-label="Recordings">
+      <h2>Recordings</h2>
+      <ul>
+        {list.map((r) => (
+          <li key={r.file}><a href={`/files/id/${r.file}`}><Icon name="film" size={16} />{r.name}</a></li>
+        ))}
+      </ul>
     </section>
   )
 }

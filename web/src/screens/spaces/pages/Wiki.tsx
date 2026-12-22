@@ -21,6 +21,7 @@ import { Markdown, wikiResolver } from '../../../ui/markdown'
 import { PageComments } from './comments'
 import { VersionsPanel } from './versions'
 import { WikiTrash } from './WikiTrash'
+import { NotNow, refused, steady } from '../steady'
 import './pages.css'
 import '../../../ui/shared.css'
 
@@ -57,7 +58,7 @@ function childrenOf(pages: PageInfo[]) {
 export default function Wiki({ ctx, pageId }: { ctx: SpaceCtx; pageId: number }) {
   const { space } = ctx
   const search = new URLSearchParams(useSearch())
-  const list = useData(() => api<{ pages: PageInfo[] }>('GET', `/spaces/${space.id}/pages?kind=wiki`))
+  const list = useData(() => steady(() => api<{ pages: PageInfo[] }>('GET', `/spaces/${space.id}/pages?kind=wiki`)))
   const [pages, setPages] = useState<PageInfo[]>([])
   useEffect(() => { if (list.data) setPages(list.data.pages) }, [list.data])
   const kids = useMemo(() => childrenOf(pages), [pages])
@@ -206,6 +207,7 @@ function WikiPage({ ctx, id, pages, editing, onChanged, onMoved, onSubpage }: {
   const { space } = ctx
   const [page, setPage] = useState<Page | null>(null)
   const [error, setError] = useState<unknown>(null)
+  const [again, setAgain] = useState(0)
   const [versions, setVersions] = useState(false)
   const [perms, setPerms] = useState(false)
   const [publish, setPublish] = useState(false)
@@ -216,9 +218,9 @@ function WikiPage({ ctx, id, pages, editing, onChanged, onMoved, onSubpage }: {
     // Only the latest page's answer counts when clicks come quickly.
     let latest = true
     setError(null)
-    api<Page>('GET', `/spaces/${space.id}/pages/${id}`).then((p) => { if (latest) setPage(p) }, (e) => { if (latest) setError(e) })
+    steady(() => api<Page>('GET', `/spaces/${space.id}/pages/${id}`)).then((p) => { if (latest) setPage(p) }, (e) => { if (latest) setError(e) })
     return () => { latest = false }
-  }, [space.id, id])
+  }, [space.id, id, again])
   const resolve = useMemo(() => wikiResolver(space.slug, pages), [space.slug, pages])
   const del = useAction(async () => {
     if (!page || !(await ask(`Move ${page.title} and the pages under it to the trash?`, 'Delete page'))) return
@@ -233,6 +235,7 @@ function WikiPage({ ctx, id, pages, editing, onChanged, onMoved, onSubpage }: {
     setPage(p)
     onChanged()
   })
+  if (error && !refused(error)) return <NotNow retry={async () => setAgain((n) => n + 1)} />
   if (error) return <Empty icon="wiki" text={error instanceof ApiError && error.status === 404 ? 'Page not found' : 'The page could not be opened'} />
   if (!page) return <Loading />
   const arriving = page.id !== id

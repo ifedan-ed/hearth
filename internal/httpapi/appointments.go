@@ -20,6 +20,8 @@ type apptPagesOutput struct {
 		Pages        []appointments.Page `json:"pages"`
 		TalkMeetings bool                `json:"talkMeetings"`
 		PlugNmeet    bool                `json:"plugNmeet"`
+		// PlugNmeetRecording: a page may allow recording its plugNmeet meetings.
+		PlugNmeetRecording bool `json:"plugNmeetRecording"`
 	}
 }
 
@@ -90,6 +92,7 @@ func (s *Server) registerAppointments() {
 			out.Body.Pages = list
 			out.Body.TalkMeetings = s.appts.TalkMeetingsOn()
 			out.Body.PlugNmeet = s.appts.PlugNmeetOn()
+			out.Body.PlugNmeetRecording = s.appts.PlugNmeetRecordingOn()
 			return out, err
 		})
 	register(s, huma.Operation{OperationID: "appt-page-create", Method: http.MethodPost, Path: "/appointments/pages", Tags: tags,

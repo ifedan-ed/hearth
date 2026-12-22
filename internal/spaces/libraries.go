@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"slices"
 	"sort"
@@ -263,14 +264,17 @@ func (s *Service) openLibrary(ctx context.Context, q *store.Queries, actor Actor
 // Doc is a file or folder of a library with its columns and state.
 type Doc struct {
 	// ReviewETag binds an editor's actions to the selected revision.
-	ReviewETag string    `json:"reviewEtag,omitempty"`
-	ID         int64     `json:"id"`
-	Name       string    `json:"name"`
-	Path       string    `json:"path"`
-	IsDir      bool      `json:"isDir"`
-	Size       int64     `json:"size"`
-	MTime      time.Time `json:"mtime"`
-	Mime       string    `json:"mime"`
+	ReviewETag string `json:"reviewEtag,omitempty"`
+	// ETag names the content one is shown: for a reader under content
+	// approval, the approved version's.
+	ETag  string    `json:"etag,omitempty"`
+	ID    int64     `json:"id"`
+	Name  string    `json:"name"`
+	Path  string    `json:"path"`
+	IsDir bool      `json:"isDir"`
+	Size  int64     `json:"size"`
+	MTime time.Time `json:"mtime"`
+	Mime  string    `json:"mime"`
 	// Data: the library's column values.
 	Data           map[string]any `json:"data"`
 	CheckedOutBy   int64          `json:"checkedOutBy,omitempty"`
@@ -382,7 +386,7 @@ func (s *Service) docs(ctx context.Context, q *store.Queries, o opened, nodes []
 	}
 	out := make([]Doc, 0, len(nodes))
 	for _, n := range nodes {
-		d := Doc{ID: n.ID, Name: n.Name, Path: n.Path, IsDir: n.IsDir, Size: n.Size, MTime: n.MTime, Mime: n.Mime, Data: map[string]any{}}
+		d := Doc{ID: n.ID, Name: n.Name, Path: n.Path, IsDir: n.IsDir, Size: n.Size, MTime: n.MTime, Mime: n.Mime, ETag: n.ETag, Data: map[string]any{}}
 		if o.lv >= acl.Edit && !n.IsDir {
 			d.ReviewETag = n.ETag
 		}
@@ -396,6 +400,9 @@ func (s *Service) docs(ctx context.Context, q *store.Queries, o opened, nodes []
 				continue
 			}
 			d.Size, d.MTime = v.Size, v.Mtime
+			if v.VersionID != 0 {
+				d.ETag = versionTag(v.VersionID)
+			}
 		}
 		if m, ok := byID[n.ID]; ok {
 			if hiddenFrom(o, m.Approval, m.ApprovedAt, m.CheckedOutBy) {
@@ -692,7 +699,7 @@ func (s *Service) selectedDocument(ctx context.Context, q *store.Queries, o open
 		v := rows[0]
 		vid = v.VersionID
 		if vid != 0 {
-			n.Size, n.MTime, n.ETag = v.Size, v.Mtime, "version-"+strconv.FormatInt(vid, 10)
+			n.Size, n.MTime, n.ETag = v.Size, v.Mtime, versionTag(vid)
 		}
 	}
 	if expectedETag != "" && n.ETag != expectedETag {
@@ -700,6 +707,9 @@ func (s *Service) selectedDocument(ctx context.Context, q *store.Queries, o open
 	}
 	return n, vid, nil
 }
+
+// versionTag is the etag of a kept version shown in place of a draft.
+func versionTag(id int64) string { return "version-" + strconv.FormatInt(id, 10) }
 
 // approvedFiles resolves a whole listing in one query. Do not publish a
 // draft's size or date alongside a link that serves the approved version.
@@ -1136,11 +1146,11 @@ func (o libraryObserver) Changed(ctx context.Context, u files.User, key, inner, 
 		if !row.ContentApproval {
 			return nil
 		}
-		a, err := s.open(ctx, q, Actor{ID: u.ID, Guest: u.Guest}, row.SpaceID)
+		a, mayApprove, err := s.writers(ctx, q, u, row)
 		if err != nil {
 			return err
 		}
-		if a.at(row.ScopeID) >= acl.Full {
+		if mayApprove {
 			approved := "approved"
 			return q.SetDocApproval(ctx, store.SetDocApprovalParams{FileID: e.ID, Approval: &approved})
 		}
@@ -1157,6 +1167,155 @@ func (o libraryObserver) Changed(ctx context.Context, u files.User, key, inner, 
 	if err != nil {
 		s.log.ErrorContext(ctx, "spaces: library change not recorded", "library", id, "err", err)
 	}
+}
+
+// writers answers whether a change to a library under content approval may
+// go to its readers at once: everyone whose work it carries has full
+// control. The person it is saved as is not enough: a document several
+// people edit together is saved by one of them (files.Authors), a public
+// link's visitor writes as the link's owner, and someone a file was shared
+// with need not be in the space at all. a is the writer's own access, for
+// the request the change makes.
+func (s *Service) writers(ctx context.Context, q *store.Queries, u files.User, lib store.LibraryForChangeRow) (a access, mayApprove bool, err error) {
+	a, err = s.open(ctx, q, Actor{ID: u.ID, Guest: u.Guest}, lib.SpaceID)
+	if errors.Is(err, fault.NotFound) {
+		space, err := q.GetSpace(ctx, lib.SpaceID)
+		return access{space: space, actor: Actor{ID: u.ID, Guest: u.Guest}}, false, err
+	}
+	if err != nil || u.ThroughShare() || a.at(lib.ScopeID) < acl.Full {
+		return a, false, err
+	}
+	for _, id := range files.Authors(ctx) {
+		if id == u.ID {
+			continue
+		}
+		if id == 0 {
+			return a, false, nil
+		}
+		other, err := s.open(ctx, q, Actor{ID: id}, lib.SpaceID)
+		if errors.Is(err, fault.NotFound) {
+			return a, false, nil
+		}
+		if err != nil {
+			return a, false, err
+		}
+		if other.at(lib.ScopeID) < acl.Full {
+			return a, false, nil
+		}
+	}
+	return a, true, nil
+}
+
+// libraryReach is files' question about a library outside someone's Files
+// (files.SetReach): their level in it, as the space's own screen has it.
+// A reader of a library under content approval gets nothing here: the
+// files system knows only the newest content, and they may see only the
+// approved one (Approved).
+func (s *Service) libraryReach(ctx context.Context, u files.User, key string) (files.LibraryMount, error) {
+	lib, a, err := s.libraryOfKey(ctx, store.New(s.pool), Actor{ID: u.ID, Guest: u.Guest}, key)
+	if err != nil {
+		return files.LibraryMount{}, err
+	}
+	lv := a.at(lib.ScopeID)
+	if lv < acl.Read || (lib.ContentApproval && lv < acl.Edit) {
+		return files.LibraryMount{}, files.ErrNotFound
+	}
+	limit := int64(-1)
+	if lib.QuotaBytes != nil {
+		limit = *lib.QuotaBytes
+	}
+	return files.LibraryMount{Name: lib.Title, Key: key, Perm: permOf(lv, a.space.MembersShare), Limit: limit,
+		Space: a.space.Title, SpaceSlug: a.space.Slug}, nil
+}
+
+// libraryOfKey is the library kept on a storage, and one's access to its
+// space; files.ErrNotFound when there is neither.
+func (s *Service) libraryOfKey(ctx context.Context, q *store.Queries, actor Actor, key string) (store.LibraryByKeyRow, access, error) {
+	lib, err := q.LibraryByKey(ctx, key)
+	if db.NotFound(err) {
+		return lib, access{}, files.ErrNotFound
+	}
+	if err != nil {
+		return lib, access{}, err
+	}
+	a, err := s.open(ctx, q, actor, lib.SpaceID)
+	if errors.Is(err, fault.NotFound) {
+		err = files.ErrNotFound
+	}
+	return lib, a, err
+}
+
+// ApprovedFile is a file as a reader of a library under content approval
+// is shown it: the approved content's size, time and etag, read only, at
+// its place under files.SpaceRoot. Space, Library and Inner are what
+// Download reads it by.
+type ApprovedFile struct {
+	Node           files.Node
+	Space, Library int64
+	Inner          string
+}
+
+// Approved is a file of a library under content approval by its id, for a
+// reader. Everyone else reaches a library's file through the files system;
+// they, and files never approved, get files.ErrNotFound.
+func (s *Service) Approved(ctx context.Context, actor Actor, id int64) (ApprovedFile, error) {
+	rows, err := store.New(s.pool).EntriesByIDs(ctx, []int64{id})
+	if err != nil {
+		return ApprovedFile{}, err
+	}
+	if len(rows) == 0 || rows[0].IsDir {
+		return ApprovedFile{}, files.ErrNotFound
+	}
+	f, err := s.ApprovedAt(ctx, actor, rows[0].StorageKey, rows[0].Path)
+	if err == nil && f.Node.ID != id {
+		err = files.ErrNotFound
+	}
+	return f, err
+}
+
+// ApprovedAt is Approved for a file's place in its storage.
+func (s *Service) ApprovedAt(ctx context.Context, actor Actor, key, inner string) (ApprovedFile, error) {
+	if !strings.HasPrefix(key, "lib:") && !strings.HasPrefix(key, "tf:") {
+		return ApprovedFile{}, files.ErrNotFound
+	}
+	q := store.New(s.pool)
+	lib, a, err := s.libraryOfKey(ctx, q, actor, key)
+	if err != nil {
+		return ApprovedFile{}, err
+	}
+	if !lib.ContentApproval || a.at(lib.ScopeID) != acl.Read {
+		return ApprovedFile{}, files.ErrNotFound
+	}
+	o, err := s.openLibrary(ctx, q, actor, lib.SpaceID, lib.ID, acl.Read)
+	if err != nil {
+		return ApprovedFile{}, err
+	}
+	at := "/" + strings.Trim(inner, "/")
+	n, _, err := s.selectedDocument(ctx, q, o, at, 0, "")
+	if err != nil {
+		return ApprovedFile{}, err
+	}
+	if n.IsDir || s.files.EndToEnd(ctx, o.fu, at) {
+		return ApprovedFile{}, files.ErrNotFound
+	}
+	n.Path, n.Perm, n.Foreign, n.MountKind, n.Mount = "/"+files.SpacePoint(key)+at, files.PermRead, true, files.MountLibrary, ""
+	return ApprovedFile{Node: n, Space: lib.SpaceID, Library: lib.ID, Inner: at}, nil
+}
+
+// ApprovedFile and OpenApproved are Approved as Office asks for it
+// (office.ApprovedFiles).
+func (s *Service) ApprovedFile(ctx context.Context, u files.User, id int64) (files.Node, error) {
+	f, err := s.Approved(ctx, Actor{ID: u.ID, Guest: u.Guest}, id)
+	return f.Node, err
+}
+
+func (s *Service) OpenApproved(ctx context.Context, u files.User, id int64) (io.ReadCloser, files.Node, error) {
+	a := Actor{ID: u.ID, Guest: u.Guest}
+	f, err := s.Approved(ctx, a, id)
+	if err != nil {
+		return nil, files.Node{}, err
+	}
+	return s.Download(ctx, a, f.Space, f.Library, f.Inner, id, f.Node.ETag)
 }
 
 // filesMounts are the libraries of one's spaces that show in Files, for

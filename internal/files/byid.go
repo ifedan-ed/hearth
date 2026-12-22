@@ -69,6 +69,12 @@ func (s *Service) reachOfID(ctx context.Context, u User, id int64) (*mount, stor
 			}
 		}
 	}
+	if best == nil {
+		// Not in their Files, but theirs through the space it is in.
+		if best, err = s.reached(ctx, u, e.StorageKey); err != nil && !errors.Is(err, ErrNotFound) {
+			return nil, store.FsEntry{}, err
+		}
+	}
 	// What is kept from this user (Hiding) is not found either; said only
 	// of an entry they could otherwise read, so nothing more is learnt.
 	if best == nil || !best.perm.Has(PermRead) || u.refused(e.StorageKey, e.Path) {

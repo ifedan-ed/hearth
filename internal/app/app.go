@@ -905,6 +905,9 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// Office documents converted ahead of their open, as they are written
 	// (internal/office prepare.go).
 	a.Office.RegisterPrepare(a.Jobs)
+	// Readers of a library under content approval open its documents as
+	// approved.
+	a.Office.SetApproved(a.Spaces)
 	a.Watermarks = watermark.New(a.PDF, a.Images)
 	// The sharing policy's watermark opens documents in secure view (O5).
 	a.Office.SetPolicy(a.PolicyCache)
@@ -1003,11 +1006,18 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 			return a, err
 		}
 		a.PlugNmeet = plugnmeet.Connect(c, a.Pool)
+		a.PlugNmeet.SetRecorder(p.Recording)
 		a.Jobs.Register(jobs.Kind{Name: "plugnmeet.cleanup", Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
 			return a.PlugNmeet.Cleanup(ctx)
 		}})
+		// Recordings are fetched even after the recorder is switched off,
+		// so none already made is left on the provider.
+		a.Jobs.Register(jobs.Kind{Name: "plugnmeet.recordings", Every: time.Minute, Timeout: recordingsJobTimeout, Handler: func(ctx context.Context, _ json.RawMessage) error {
+			return a.RunMeetingRecordings(ctx)
+		}})
 		a.Jobs.Register(jobs.Kind{Name: "plugnmeet.forget", Every: time.Hour, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
-			return store.New(a.Pool).PlugnmeetForget(ctx)
+			q := store.New(a.Pool)
+			return errors.Join(q.PlugnmeetForget(ctx), q.PlugnmeetForgetRecordings(ctx))
 		}})
 	}
 	if cfg.Talk.Enabled {

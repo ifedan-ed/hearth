@@ -42,6 +42,13 @@ func TestPlugNmeetConfiguration(t *testing.T) {
 		c.PlugNmeet.Key != "provider-key" || c.PlugNmeet.Secret != strings.Repeat("x", 32) || c.PlugNmeet.RootCAs != nil {
 		t.Fatal("meeting service was coupled to chat or not configured", err)
 	}
+	if c.PlugNmeet.Recording {
+		t.Fatal("recording must be off by default")
+	}
+	envs["PLUGNMEET_RECORDING"] = "true"
+	if c, err = load(env(envs), read); err != nil || !c.PlugNmeet.Recording {
+		t.Fatal("recording was not turned on", err)
+	}
 }
 
 func TestPlugNmeetCAFile(t *testing.T) {

@@ -1,0 +1,125 @@
+package app
+
+// Where a plugNmeet meeting's recording lands (internal/plugnmeet
+// recording.go): the organiser's Files, in a folder Recordings at the top,
+// as "<meeting title> <date and time>.mp4", written as the organiser
+// through files.Service (quota, virus scan, index). A notification links
+// the file; one that could not be saved is said too.
+
+import (
+	"context"
+	"errors"
+	"io"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"hearth/internal/db"
+	"hearth/internal/db/store"
+	"hearth/internal/files"
+	"hearth/internal/notifications"
+	"hearth/internal/plugnmeet"
+)
+
+// recordingsFolder is the folder recordings are saved in.
+const recordingsFolder = "/Recordings"
+
+// recordingKeeper is plugnmeet.Keeper over Files and the notifications.
+type recordingKeeper struct{ a *App }
+
+// owner is the organiser as Files knows them.
+func (k recordingKeeper) owner(ctx context.Context, id int64) (files.User, error) {
+	u, err := store.New(k.a.Pool).GetUser(ctx, id)
+	if err != nil {
+		return files.User{}, err
+	}
+	return files.User{ID: u.ID, Username: u.Username, Guest: u.Kind == "guest"}, nil
+}
+
+// Save writes the recording, after checking there is room for one of
+// known size, so a full quota fails before the download rather than
+// after; Files counts one of unknown size (-1) as it is written.
+func (k recordingKeeper) Save(ctx context.Context, r plugnmeet.Kept, body io.Reader, size int64) (int64, string, error) {
+	u, err := k.owner(ctx, r.Owner)
+	if err != nil {
+		return 0, "", err
+	}
+	if _, err := k.a.Files.Mkdir(ctx, u, recordingsFolder); err != nil && !errors.Is(err, files.ErrExists) {
+		return 0, "", err
+	}
+	room, err := k.a.Files.RoomIn(ctx, u, recordingsFolder)
+	if err != nil {
+		return 0, "", err
+	}
+	if room >= 0 && room < size {
+		return 0, "", files.ErrQuota
+	}
+	name, err := k.a.Files.FreeName(ctx, u, recordingsFolder, recordingName(r))
+	if err != nil {
+		return 0, "", err
+	}
+	done, err := k.a.Files.WriteEntry(ctx, u, path.Join(recordingsFolder, name), body, size, files.WriteOptions{IfNoneMatch: "*"})
+	if err != nil {
+		return 0, "", err
+	}
+	k.tell(ctx, r.Owner, "Recording saved: "+name, "/files/id/"+strconv.FormatInt(done.Node.ID, 10))
+	return done.Node.ID, name, nil
+}
+
+// Lost tells the organiser a recording could not be saved.
+func (k recordingKeeper) Lost(ctx context.Context, r plugnmeet.Kept) {
+	k.tell(ctx, r.Owner, "A recording of "+meetingTitle(r.Title)+" could not be saved", "/files")
+}
+
+// tell notifies the organiser (best effort: the file is saved either way).
+func (k recordingKeeper) tell(ctx context.Context, owner int64, subject, link string) {
+	var announce func()
+	err := db.InTx(ctx, k.a.Pool, func(q *store.Queries) error {
+		var err error
+		announce, err = k.a.notes.Notify(ctx, q, owner, notifications.KindFiles, subject, link)
+		return err
+	})
+	if err != nil {
+		k.a.Log.WarnContext(ctx, "plugnmeet: recording notification", "err", err)
+		return
+	}
+	if announce != nil {
+		announce()
+	}
+}
+
+// recordingName is "<title> 2026-12-22 14.05.mp4" in the server's zone,
+// the title cut and cleared of characters a file name cannot hold.
+func recordingName(r plugnmeet.Kept) string {
+	title := strings.Map(func(c rune) rune {
+		if strings.ContainsRune(`/\:*?"<>|`, c) || c < ' ' {
+			return ' '
+		}
+		return c
+	}, meetingTitle(r.Title))
+	title = strings.Join(strings.Fields(title), " ")
+	if rs := []rune(title); len(rs) > 80 {
+		title = strings.TrimSpace(string(rs[:80]))
+	}
+	return title + " " + r.RecordedAt.Local().Format("2006-01-02 15.04") + ".mp4"
+}
+
+// meetingTitle is a meeting's title, or "Meeting" for one without.
+func meetingTitle(t string) string {
+	if strings.TrimSpace(t) == "" {
+		return "Meeting"
+	}
+	return strings.TrimSpace(t)
+}
+
+// RunMeetingRecordings is the minute job's handler (and the tests' way
+// to run it), bounded below the claim's 45 minutes by
+// recordingsJobTimeout so a recording is never worked on twice at once.
+func (a *App) RunMeetingRecordings(ctx context.Context) error {
+	return a.PlugNmeet.Recordings(ctx, recordingKeeper{a}, a.Log)
+}
+
+// recordingsJobTimeout bounds one run: two downloads of MaxRecording at a
+// modest speed.
+const recordingsJobTimeout = 30 * time.Minute

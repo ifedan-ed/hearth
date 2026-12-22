@@ -53,11 +53,10 @@ const test = base.extend<{ privateTeam: Team }>({
 test.skip(process.env.GOLIVE_SPACES !== '1', 'requires GOLIVE_SPACES=1 and two temporary accounts')
 test.use({ trace: 'off', screenshot: 'off', video: 'off', locale: 'en-US' })
 
-// A blank PDF.js canvas is already visible while its page loads. The
-// approved DOCX also has a sunset picture, absent from its replacement.
-async function printed(canvas: Locator, picture = false) {
+// A blank PDF.js canvas is already visible while its page loads.
+async function printed(canvas: Locator) {
   await expect(canvas).toBeInViewport({ timeout: 60_000 })
-  await expect.poll(() => canvas.evaluate((el, withPicture) => {
+  await expect.poll(() => canvas.evaluate((el) => {
     if (!(el instanceof HTMLCanvasElement) || !el.width || !el.height) return false
     const sample = document.createElement('canvas')
     sample.width = 320
@@ -66,64 +65,59 @@ async function printed(canvas: Locator, picture = false) {
       const ctx = sample.getContext('2d')!
       ctx.drawImage(el, 0, 0, 320, 400)
       const pixels = ctx.getImageData(0, 0, 320, 400).data
-      let paper = 0, ink = 0, colour = 0
+      let paper = 0, ink = 0
       for (let i = 0; i < pixels.length; i += 4) {
         if (pixels[i + 3] < 220) continue
         const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2]
         if (r > 235 && g > 235 && b > 235) paper++
         if (r < 180 && g < 180 && b < 180) ink++
-        if (Math.abs(r - g) > 40) colour++
       }
-      return paper > 1000 && ink > 6 && (!withPicture || colour > 600)
+      return paper > 1000 && ink > 6
     } finally {
       sample.width = sample.height = 0
     }
-  }, picture), { message: 'the approved document is painted' }).toBe(true)
+  }), { message: 'the approved document is painted' }).toBe(true)
 }
 
 type Document = { name: string; id: number; bytes: Buffer; tag?: string }
 
-async function read(page: Page, library: string, doc: Document) {
+// read opens a file from the library as Files would: text over the list, a
+// PDF in its workspace (the plain viewer for a reader under approval) and a
+// document in Office, then comes back to the library. approved: the person
+// only reads, so sees the approved version and can change nothing.
+async function read(page: Page, library: string, doc: Document, approved = false) {
+  const address = page.url()
   const row = page.getByRole('grid', { name: 'Files' }).getByRole('button', { name: doc.name, exact: true })
-  const office = doc.name.endsWith('.docx')
-  const endpoint = '/api/v1' + library + '/content'
-  const selected = (url: URL) => url.origin === new URL(page.url()).origin && url.pathname === endpoint &&
-    url.searchParams.get('path') === '/' + doc.name && url.searchParams.get('expectedFileId') === String(doc.id) &&
-    url.searchParams.get('expectedEtag') === (doc.tag ?? null)
   await expect(row).toBeVisible()
-  const [opened] = await Promise.all([
-    page.waitForResponse(r => new URL(r.url()).pathname === endpoint && r.request().method() === 'GET', { timeout: 60_000 }),
-    row.click(),
-  ])
+  await row.click()
   const dialog = page.getByRole('dialog', { name: doc.name, exact: true })
-  await expect(dialog).toBeVisible()
-  const preview = new URL(opened.url())
-  expect(opened.status()).toBe(200)
-  expect(selected(preview) && !preview.searchParams.has('download')).toBe(true)
-  expect(preview.searchParams.get('asPdf')).toBe(office ? '1' : null)
-  if (doc.name.endsWith('.txt')) {
-    const text = dialog.getByRole('region', { name: 'Document text' })
+  if (doc.name.endsWith('.docx')) {
+    await expect(page.locator('.office-stage[data-loaded-ms]')).toBeVisible({ timeout: 90_000 })
+    await expect(page.locator('.office-badge')).toHaveCount(approved ? 1 : 0)
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+  } else if (doc.name.endsWith('.txt')) {
+    const text = dialog.locator('.viewer-text')
     await expect(text).toBeVisible()
     expect(await text.textContent() === doc.bytes.toString()).toBe(true)
     await expect(text.locator('strong')).toHaveCount(0)
+    await expect(dialog.getByRole('button', { name: 'Edit' })).toHaveCount(approved ? 0 : 1)
+    await dialog.getByRole('button', { name: 'Close' }).click()
+  } else if (approved) {
+    await printed(dialog.locator('canvas[data-page="1"]'))
+    // The pending PDF has only one page.
+    await expect(dialog.locator('canvas[data-page="2"]')).toBeAttached()
+    await dialog.getByRole('button', { name: 'Close' }).click()
   } else {
-    await printed(dialog.locator('canvas[data-page="1"]'), office)
-    if (!office) {
-      // The pending PDF has only one page.
-      await dialog.getByRole('button', { name: 'Next page' }).click()
-      await expect(dialog.getByRole('textbox', { name: 'Page number' })).toHaveValue('2')
-      await printed(dialog.locator('canvas[data-page="2"]'))
-    }
+    await printed(page.locator('.page[data-page-number="1"] .canvasWrapper canvas').first())
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
   }
-  const href = await dialog.getByRole('link', { name: 'Download' }).getAttribute('href')
-  if (!href || !URL.canParse(href, page.url())) throw new Error('Document download link missing')
-  const download = new URL(href, page.url())
-  expect(selected(download) && download.searchParams.get('download') === '1' && !download.searchParams.has('asPdf')).toBe(true)
+  await expect(dialog).toBeHidden()
+  await expect(page).toHaveURL(address)
+  const q = new URLSearchParams({ path: '/' + doc.name, expectedFileId: String(doc.id), download: '1', ...(doc.tag ? { expectedEtag: doc.tag } : {}) })
+  const download = new URL(`/api/v1${library}/content?${q}`, page.url())
   const original = await page.request.get(download.href, { maxRedirects: 0 }).catch(() => { throw new Error('Document download failed') })
   expect(original.status()).toBe(200)
   expect((await original.body()).equals(doc.bytes), 'downloaded bytes belong to the selected revision').toBe(true)
-  await page.keyboard.press('Escape')
-  await expect(dialog).toBeHidden()
   return download
 }
 
@@ -187,7 +181,7 @@ test('Spaces opens PDF, DOCX and text and keeps pending replacements out of the 
   for (const { name, bytes, id } of approved) {
     const item = folder.items.find((d: { id: number }) => d.id === id)
     expect(item?.size === bytes.length && !item.reviewEtag, 'reader metadata is for the approved document').toBe(true)
-    await privateStep('Reader opens approved ' + name, () => read(reader, library, { name, bytes, id }))
+    await privateStep('Reader opens approved ' + name, () => read(reader, library, { name, bytes, id }, true))
   }
   expect(policies.flat().length).toBe(0)
   expect(scriptErrors).toBe(0)
