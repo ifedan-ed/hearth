@@ -254,7 +254,13 @@ type device struct {
 	ios   bool
 	env   string
 	token string
+	// session is the app session that registered it.
+	session string
 }
+
+// errLeftOut is what deliver gives for a device this push is not for: it
+// counts as neither sent nor failed.
+var errLeftOut = errors.New("push: not for this device")
 
 // send runs deliver for every live device of a person of one kind (alert,
 // voip or chat), on the platforms set up for that kind; platform, when
@@ -295,8 +301,9 @@ func (s *Service) send(ctx context.Context, userID int64, kind, platform string,
 		if d.ApnsEnvironment != nil {
 			env = *d.ApnsEnvironment
 		}
-		serr := deliver(device{ios: ios, env: env, token: d.Token})
+		serr := deliver(device{ios: ios, env: env, token: d.Token, session: d.SessionID})
 		switch {
+		case errors.Is(serr, errLeftOut):
 		case serr == nil:
 			c.Sent++
 			_ = q.TouchPushDevice(ctx, d.ID)

@@ -37,6 +37,11 @@ type Call struct {
 	Caller string `json:"caller,omitempty"`
 	Video  bool   `json:"video,omitempty"`
 	State  string `json:"state"`
+	// But is the app session of the phone that answered or declined: it
+	// knows, so its push is left out (never sent to the phone itself). iOS
+	// makes an app show a call for every VoIP push, and one told of its own
+	// answer showed a second incoming call over the call it was in.
+	But string `json:"-"`
 }
 
 var errNoVoIP = errors.New("apns: no VoIP topic (PUSH_APNS_VOIP_TOPIC)")
@@ -98,10 +103,14 @@ func (s *Service) Call(users []int64, c Call) {
 	}
 }
 
-// SendCall delivers a call push to every live VoIP token of a person now,
+// SendCall delivers a call push to every live VoIP token of a person now
+// (but those of the session c.But),
 // and the call's state to their browsers (web.go, callMessage).
 func (s *Service) SendCall(ctx context.Context, userID int64, c Call) (Report, error) {
 	r, err := s.send(ctx, userID, KindVoIP, "", func(d device) error {
+		if c.But != "" && d.session == c.But {
+			return errLeftOut
+		}
 		if d.ios {
 			return s.d.APNs.SendCall(ctx, d.env, d.token, c)
 		}

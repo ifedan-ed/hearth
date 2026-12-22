@@ -119,6 +119,19 @@ func TestCallsRingOnlyVoIPTokens(t *testing.T) {
 	if p := paths(); len(p) != 1 || p[0] != hex("b") || len(*google) != 1 {
 		t.Fatalf("pushed to %v and %d Android", p, len(*google))
 	}
+	// Answered on the phone of a session: that phone is told nothing, and
+	// its device is neither counted nor touched; the person's others are.
+	_, tablet, _ := sessions.Create(ctx, uid, session.Full, "password", "", "app", true)
+	must(svc.Register(ctx, uid, tablet.ID, PlatformIOS, hex("d"), EnvProduction, KindVoIP))
+	r, err = svc.SendCall(ctx, uid, Call{Room: 7, Call: 3, State: CallAnswered, But: talk.ID})
+	must(err)
+	if p := paths(); r.IOS.Sent != 1 || r.IOS.Failed != 0 || r.Android.Sent != 0 || len(p) != 2 || p[1] != hex("d") || len(*google) != 1 {
+		t.Fatalf("answered on a phone: %+v, pushed to %v and %d Android", r, p, len(*google))
+	}
+	must(svc.Unregister(ctx, uid, hex("d")))
+	apple.mu.Lock()
+	apple.paths = apple.paths[:1]
+	apple.mu.Unlock()
 	// A notification goes to the alert token only.
 	_, err = svc.Test(ctx, uid)
 	must(err)

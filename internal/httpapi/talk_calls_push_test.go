@@ -50,9 +50,13 @@ func (r *rang) chatsTold() []string {
 func (r *rang) Call(users []int64, c push.Call) {
 	users = slices.Sorted(slices.Values(users))
 	raw, _ := json.Marshal(c)
+	line := fmt.Sprintf("%v %s", users, raw)
+	if c.But != "" {
+		line += " but this device"
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.got = append(r.got, fmt.Sprintf("%v %s", users, raw))
+	r.got = append(r.got, line)
 }
 
 func (r *rang) all() []string {
@@ -62,9 +66,9 @@ func (r *rang) all() []string {
 }
 
 // A call rings the others' Talk apps (closed or not): who calls, which
-// room and call, never a key; answering on one device stops the others
-// ringing; declining stops one's own; the call's end stops everyone's who
-// was rung. The caller's own phones get nothing at all: not when they
+// room and call, never a key; answering or declining on one device stops
+// the person's others and tells that device nothing; the call's end stops
+// the phones of those who never joined. The caller's own phones get nothing at all: not when they
 // join their own call, not at its end (iOS shows a call for every VoIP
 // push, and the caller's phone flashed an incoming call).
 func TestTalkCallsRingPhones(t *testing.T) {
@@ -94,22 +98,27 @@ func TestTalkCallsRingPhones(t *testing.T) {
 	if st := hookAs(t, e.client(), lkSecret, "participant_joined", id, a.p.User); st != 204 && st != 200 {
 		t.Fatalf("webhook: %d", st)
 	}
-	// Bob answers on one device: his others stop ringing.
+	// Bob answers on one device: his others stop ringing. His arriving in
+	// LiveKit's room and joining again (a page loaded again) say nothing
+	// more: each would show a call on the phone he is talking on.
+	join := fmt.Sprintf("/api/v1/talk/rooms/%d/calls/%d/join", room, id)
+	must(t, b.do("POST", join, nil), 200)
 	if st := hookAs(t, e.client(), lkSecret, "participant_joined", id, b.p.User); st != 204 && st != 200 {
 		t.Fatalf("webhook: %d", st)
 	}
+	must(t, b.do("POST", join, nil), 200)
 	// Carl declines: his other devices stop ringing.
 	must(t, c.do("POST", fmt.Sprintf("/api/v1/talk/rooms/%d/calls/%d/decline", room, id), nil), 204)
-	// The call ends: every phone still ringing stops.
+	// The call ends: the phones of whoever never joined stop, not Bob's.
 	if st := hookAs(t, e.client(), lkSecret, "room_finished", id, 0); st != 204 && st != 200 {
 		t.Fatalf("webhook: %d", st)
 	}
 	got = phones.all()
 	wantAll := []string{
 		want,
-		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"state":"answered"}`, b.p.User, room, id),
+		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"state":"answered"} but this device`, b.p.User, room, id),
+		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"state":"end"} but this device`, c.p.User, room, id),
 		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"state":"end"}`, c.p.User, room, id),
-		fmt.Sprintf(`[%d %d] {"room":%d,"call":%d,"state":"end"}`, b.p.User, c.p.User, room, id),
 	}
 	if fmt.Sprint(got) != fmt.Sprint(wantAll) {
 		t.Fatalf("rang\n%q\nwant\n%q", got, wantAll)

@@ -119,6 +119,8 @@ func (s *Service) StartCall(ctx context.Context, p Person, room, seq int64, vide
 			return Joining{}, err
 		}
 		s.ring(ctx, p, c)
+	} else {
+		s.answered(p, c)
 	}
 	return s.joining(ctx, p, c)
 }
@@ -135,7 +137,23 @@ func (s *Service) JoinCall(ctx context.Context, p Person, room, call int64) (Joi
 	if row.EndedAt != nil {
 		return Joining{}, ErrNoCall
 	}
-	return s.joining(ctx, p, callOf(row))
+	c := callOf(row)
+	s.answered(p, c)
+	return s.joining(ctx, p, c)
+}
+
+// answered stops the person's other phones ringing: they took the call on
+// the device this request came from, which is left out (push.Call.But).
+// Told as they take it and not on LiveKit's word that they arrived, which
+// names the person and not the device: that push reached the phone just
+// answered, and iOS showed a second incoming call over the first one.
+// The starter's phones never rang, and someone in the call before (a page
+// loaded again) has stopped theirs already.
+func (s *Service) answered(p Person, c Call) {
+	if p.ID == c.StartedBy || slices.Contains(c.Joined, p.ID) {
+		return
+	}
+	s.phones([]int64{p.ID}, push.Call{Room: c.Room, Call: c.ID, State: push.CallAnswered, But: p.Session})
 }
 
 func (s *Service) joining(ctx context.Context, p Person, c Call) (Joining, error) {
@@ -310,10 +328,11 @@ func (s *Service) EndCall(ctx context.Context, side CallSide) (Call, error) {
 // ended tells everyone a call is over and closes its LiveKit room.
 func (s *Service) ended(ctx context.Context, c Call) {
 	members := s.tellCall(ctx, c, false, false)
-	// Every phone still ringing stops: those rung, never the starter's
-	// (iOS must show a call for every VoIP push, so a push to the
-	// caller's own phone flashed an incoming call on it).
-	s.phones(rungOf(members, c.StartedBy), push.Call{Room: c.Room, Call: c.ID, State: push.CallEnd})
+	// Every phone still ringing stops: those of people rung who never
+	// joined. Never the starter's nor those of someone who answered, whose
+	// phones have all stopped (iOS must show a call for every VoIP push,
+	// so one here flashed an incoming call as the call ended).
+	s.phones(ringingStill(members, c), push.Call{Room: c.Room, Call: c.ID, State: push.CallEnd})
 	if err := s.d.LiveKit.deleteRoom(ctx, c.ID); err != nil {
 		s.d.Log.Warn("talk: call's room not closed", "call", c.ID, "err", err)
 	}
@@ -465,15 +484,6 @@ func (s *Service) CallHook(ctx context.Context, auth string, body []byte) error 
 		return nil
 	}
 	s.tellCall(ctx, c, false, false)
-	if h.Event == "participant_joined" {
-		// Answered on one device: the person's others stop ringing. The
-		// starter joining their own call answers nothing (their phones
-		// never rang; a push there showed an incoming call on the
-		// caller's own phone).
-		if uid, _ := userOf(h.Participant.Identity); uid != c.StartedBy {
-			s.phones([]int64{uid}, push.Call{Room: c.Room, Call: c.ID, State: push.CallAnswered})
-		}
-	}
 	return nil
 }
 
@@ -531,11 +541,12 @@ func (s *Service) ring(ctx context.Context, p Person, c Call) {
 	}
 }
 
-// rungOf is who a call rang: the members but its starter.
-func rungOf(members []int64, starter int64) []int64 {
+// ringingStill is whose phones a call may still ring: the members but its
+// starter and everyone who joined it.
+func ringingStill(members []int64, c Call) []int64 {
 	out := make([]int64, 0, len(members))
 	for _, m := range members {
-		if m != starter {
+		if m != c.StartedBy && !slices.Contains(c.Joined, m) {
 			out = append(out, m)
 		}
 	}
@@ -600,7 +611,7 @@ func (s *Service) DeclineCall(ctx context.Context, p Person, room, call int64) e
 					return err
 				}
 				s.publish(ctx, members, event{T: "call", Room: room, Call: &c, Declined: p.ID})
-				s.phones(rungOf(members, c.StartedBy), push.Call{Room: room, Call: call, State: push.CallEnd})
+				s.phones(ringingStill(members, c), push.Call{Room: room, Call: call, State: push.CallEnd, But: p.Session})
 				if err := s.d.LiveKit.deleteRoom(ctx, call); err != nil {
 					s.d.Log.Warn("talk: call's room not closed", "call", call, "err", err)
 				}
@@ -618,7 +629,7 @@ func (s *Service) DeclineCall(ctx context.Context, p Person, room, call int64) e
 	}
 	s.publish(ctx, members, event{T: "call", Room: room, Call: &c, Declined: p.ID})
 	// Declined on one device: the person's others stop ringing.
-	s.phones([]int64{p.ID}, push.Call{Room: room, Call: call, State: push.CallEnd})
+	s.phones([]int64{p.ID}, push.Call{Room: room, Call: call, State: push.CallEnd, But: p.Session})
 	return nil
 }
 
