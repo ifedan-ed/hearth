@@ -64,6 +64,9 @@ type Rules struct {
 	// Reminder: the booker's mail this many minutes before (0: none); the
 	// owner's calendar copy rings at the same time.
 	Reminder int `json:"reminder" minimum:"0" maximum:"10080"`
+	// OwnerMailOff: the owner is not mailed when someone books, moves or
+	// cancels, only notified. Absent in pages made before it: mailed.
+	OwnerMailOff bool `json:"ownerMailOff,omitempty"`
 }
 
 // Question is one thing asked of a booker.

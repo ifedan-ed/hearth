@@ -113,6 +113,34 @@ SELECT * FROM appt_bookings
 WHERE owner_id = $1 AND status = 'booked' AND ends_at > sqlc.arg(since)::timestamptz
 ORDER BY starts_at LIMIT 500;
 
+-- The owner's bookings that are over, and the cancelled ones, newest
+-- first from a cursor (the last row seen). One branch per partial index.
+-- A booking that is over also started before now, which starts the scan
+-- there and not at the furthest coming booking.
+-- name: ApptPastBookings :many
+SELECT b.* FROM appt_bookings b
+JOIN (
+    (SELECT o.id FROM appt_bookings o
+     WHERE o.owner_id = sqlc.arg(owner_id) AND o.status = 'booked'
+       AND o.starts_at < sqlc.arg(now)::timestamptz AND o.ends_at <= sqlc.arg(now)::timestamptz
+       AND (o.starts_at, o.id) < (sqlc.arg(before)::timestamptz, sqlc.arg(before_id)::bigint)
+     ORDER BY o.starts_at DESC, o.id DESC LIMIT sqlc.arg(n)::int)
+    UNION ALL
+    (SELECT c.id FROM appt_bookings c
+     WHERE c.owner_id = sqlc.arg(owner_id) AND c.status = 'cancelled'
+       AND (c.starts_at, c.id) < (sqlc.arg(before)::timestamptz, sqlc.arg(before_id)::bigint)
+     ORDER BY c.starts_at DESC, c.id DESC LIMIT sqlc.arg(n)::int)
+) seen ON seen.id = b.id
+ORDER BY b.starts_at DESC, b.id DESC LIMIT sqlc.arg(n)::int;
+
+-- A page about to be deleted leaves its place and link with the bookings
+-- made before each booking kept its own.
+-- name: ApptKeepPlace :exec
+UPDATE appt_bookings SET booked_location = coalesce(booked_location, sqlc.arg(location)::text),
+    booked_link = coalesce(booked_link, sqlc.arg(link)::text)
+WHERE page_id = sqlc.arg(page_id)::bigint AND owner_id = sqlc.arg(owner_id)
+  AND (booked_location IS NULL OR booked_link IS NULL);
+
 -- A public reschedule must retain the first uncommitted source slot.
 -- The reservation is authoritative. Never adopt a divergent time read
 -- from a calendar client whose scheduling hook may still be running.

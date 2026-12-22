@@ -346,6 +346,16 @@ Reading needs access to the board, and changes need the right to edit it.
   sets what the signed-in person is told about a board: `all`, `mine`
   or `none`.
 
+## Bookings
+
+A person sees only the bookings made with them.
+
+- `GET /api/v1/appointments/bookings` lists the coming ones, soonest
+  first.
+- `GET /api/v1/appointments/bookings/past` lists those that are over or
+  cancelled, newest first, 25 at a time. For the next page, send the
+  answer's `next` back as `after`. The last page has no `next`.
+
 ## Webhooks and bots
 
 A Talk webhook lets a service post into a Standard chat:

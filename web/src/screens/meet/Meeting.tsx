@@ -132,8 +132,8 @@ function meetingTab(provider: string, service: string, cancel: () => void) {
 
 // Provider failures can carry an address. Only show our own retry advice.
 const providerError = (provider?: string, blocked = false) => new ApiError(0, 'meeting_join_failed', blocked
-  ? 'Allow pop-ups for Hearth, then select Join to try again.'
-  : `Could not open ${providerName(provider) ?? 'the meeting'}. Select Join to try again.`)
+  ? 'Allow pop-ups for Hearth, then try again.'
+  : `Could not open ${providerName(provider) ?? 'the meeting'}. Try again.`)
 
 export default function Meeting({ token }: { token: string }) {
   useUsable()
@@ -495,6 +495,9 @@ function JoinAs({ view, join, joining, error, cancel, launched }: {
 }) {
   const n = view.call?.people.length ?? 0
   const service = providerName(view.provider)
+  // Ahead of time the organiser starts the meeting, whenever they like;
+  // nobody else is there to join yet.
+  const verb = view.organising && n === 0 && Date.now() <= Date.parse(view.startsAt) ? 'Start' : 'Join'
   return (
     <div className="meet-form">
       <p className="meet-muted">Joining as {view.me}</p>
@@ -506,10 +509,10 @@ function JoinAs({ view, join, joining, error, cancel, launched }: {
           ? ' and shares your name with the meeting service.' : '. The meeting service may ask you to sign in.'}</p>)}
       <ErrorText error={error} />
       {view.provider
-        ? <Button kind="primary" icon="video" busy={joining !== null} onClick={() => void join(true)}>{launched ? 'Join again' : 'Join'}</Button>
+        ? <Button kind="primary" icon="video" busy={joining !== null} onClick={() => void join(true)}>{launched ? 'Join again' : verb}</Button>
         : <>
-          <Button kind="primary" icon="video" disabled={joining !== null} busy={joining === true} onClick={() => void join(true)}>Join with video</Button>
-          <Button icon="phone" disabled={joining !== null} busy={joining === false} onClick={() => void join(false)}>Join with audio only</Button>
+          <Button kind="primary" icon="video" disabled={joining !== null} busy={joining === true} onClick={() => void join(true)}>{verb} with video</Button>
+          <Button icon="phone" disabled={joining !== null} busy={joining === false} onClick={() => void join(false)}>{verb} with audio only</Button>
         </>}
       {joining !== null && <Button onClick={cancel}>Cancel</Button>}
     </div>

@@ -15,6 +15,7 @@ import { Icon } from '../../ui/icons'
 import { ask, Badge, Button, Dialog, ErrorText, Field, IconButton, Loading, Switch, toast } from '../../ui/ui'
 import { lookupPerson, PersonHover, type Person } from '../../people/PersonCard'
 import { ConferenceOptions, ConferenceStatus, useConferences } from '../shared/ConferenceChoices'
+import { BookedMeeting } from '../shared/MeetingLink'
 import { providerName } from '../shared/providers'
 import type { Editing } from './Calendar'
 import { conferenceTimeError } from './conferenceTime'
@@ -56,6 +57,9 @@ type Form = {
 }
 
 const newPlugNmeet = 'new-plugnmeet'
+
+// endOf is the instant an event with times ends.
+const endOf = (ev: Ev, tz: string) => instantOf(parseWall(ev.end), zoneOrDisplay(ev.endTimeZone || ev.timeZone, tz))
 
 const hhmm = (w: { h: number; mi: number }) => `${String(w.h).padStart(2, '0')}:${String(w.mi).padStart(2, '0')}`
 
@@ -368,9 +372,9 @@ export default function Editor({ editing, tz, collections, askScope, close }: Pr
                 </div>
                 <Field label="Location" value={form.location} onChange={(e) => set('location', e.target.value)} maxLength={2000} />
                 {base.booking ? (
-                  <div className="ed-meeting">
-                    <span className="ed-meeting-label muted">{base.talkMeeting ? 'This meeting link stays with the booking.' : 'The appointment type is set on the booking page.'}</span>
-                    {base.talkMeeting && <JoinMeeting token={base.talkMeeting} />}
+                  <div className="ed-booked">
+                    <span className="muted">{base.talkMeeting ? 'This meeting link stays with the booking.' : 'The appointment type is set on the booking page.'}</span>
+                    <BookedMeeting token={base.talkMeeting} url={base.url} end={endOf(base, tz)} />
                   </div>
                 ) : <Meeting f={form} set={set} saved={base.talkMeeting ?? ''} series={series} owned={owned} services={services} />}
                 {external && !owned && <span className="error-text" role="alert">Choose a calendar you own or remove the external meeting.</span>}
@@ -460,7 +464,8 @@ function Details({ ev, f, tz, cal }: { ev: Ev; f: Form; tz: string; cal?: Collec
       <p><Icon name="clock" size={16} /> {when}</p>
       {ev.rrule && <p><Icon name="restore" size={16} /> {describeRule(ev.rrule)}</p>}
       {ev.location && <p><Icon name="home" size={16} /> {ev.location}</p>}
-      {ev.talkMeeting && <p><JoinMeeting token={ev.talkMeeting} /></p>}
+      {ev.booking ? <BookedMeeting token={ev.talkMeeting} url={ev.url} end={endOf(ev, tz)} />
+        : ev.talkMeeting && <p><JoinMeeting token={ev.talkMeeting} /></p>}
       {cal && <p><span className="cal-dot" style={{ background: cal.color || '#0082c9' }} aria-hidden /> {cal.name}{cal.owned ? '' : ` (${cal.owner})`}</p>}
       {ev.description && <p className="ed-desc">{ev.description}</p>}
       {(ev.attendees ?? []).length > 0 && (

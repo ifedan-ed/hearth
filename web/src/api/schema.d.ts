@@ -2604,6 +2604,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/appointments/bookings/past": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your bookings that are over or cancelled, newest first, a page at a time */
+        get: operations["appt-bookings-past"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/appointments/bookings/{id}/cancel": {
         parameters: {
             query?: never;
@@ -17154,11 +17171,15 @@ export interface components {
             eventUri: string;
             /** Format: int64 */
             id: number;
+            /** @enum {string} */
+            joinState?: "open" | "preparing" | "failed" | "uncertain" | "unavailable" | "ended";
             joinUrl?: string;
             location?: string;
+            meeting?: string;
             name: string;
             /** Format: int64 */
             pageId: number;
+            provider?: string;
             /** Format: date-time */
             start: string;
             /** @enum {string} */
@@ -17202,6 +17223,10 @@ export interface components {
             pages: components["schemas"]["ApptPage"][];
             plugNmeet: boolean;
             talkMeetings: boolean;
+        };
+        ApptPastBookingsOutputBody: {
+            bookings: components["schemas"]["ApptBooking"][];
+            next: string;
         };
         ApptPoll: {
             /** Format: int64 */
@@ -17284,6 +17309,7 @@ export interface components {
             /** Format: int64 */
             minNotice: number;
             overrides: components["schemas"]["ApptOverride"][];
+            ownerMailOff?: boolean;
             plugNmeet?: boolean;
             questions: components["schemas"]["ApptQuestion"][];
             /** Format: int64 */
@@ -33934,6 +33960,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApptBookingsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "appt-bookings-past": {
+        parameters: {
+            query?: {
+                /** @description next of the page before; empty for the newest */
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApptPastBookingsOutputBody"];
                 };
             };
             /** @description Error */

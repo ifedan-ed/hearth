@@ -191,11 +191,28 @@ func (s *Service) UpdatePage(ctx context.Context, u pim.User, id int64, in PageI
 }
 
 // DeletePage removes a booking page. Its bookings stay, with their
-// events and their bookers' cancel links.
+// events, their bookers' cancel links and where they are held: a booking
+// from before each kept its own place takes the page's now.
 func (s *Service) DeletePage(ctx context.Context, u pim.User, id int64) error {
-	n, err := s.q.ApptDeletePage(ctx, store.ApptDeletePageParams{ID: id, OwnerID: u.ID})
-	if err == nil && n == 0 {
-		return ErrNotFound
-	}
-	return err
+	return s.tx(ctx, func(q *store.Queries) error {
+		if err := q.ApptLockOwner(ctx, u.ID); err != nil {
+			return err
+		}
+		r, err := q.ApptPage(ctx, store.ApptPageParams{ID: id, OwnerID: u.ID})
+		if err != nil {
+			return notFound(err)
+		}
+		var rules Rules
+		if err := json.Unmarshal(r.Rules, &rules); err != nil {
+			return err
+		}
+		if err := q.ApptKeepPlace(ctx, store.ApptKeepPlaceParams{Location: rules.Location, Link: rules.Link, PageID: id, OwnerID: u.ID}); err != nil {
+			return err
+		}
+		n, err := q.ApptDeletePage(ctx, store.ApptDeletePageParams{ID: id, OwnerID: u.ID})
+		if err == nil && n == 0 {
+			return ErrNotFound
+		}
+		return err
+	})
 }

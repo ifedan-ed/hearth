@@ -254,6 +254,68 @@ func (s *Service) providerStatus(ctx context.Context, m store.TalkMeetingByToken
 	return nil
 }
 
+// How a meeting stands for its organiser (MeetingStates): what its page
+// would tell them, before they open it.
+const (
+	// MeetingOpen: whoever has the link can come in.
+	MeetingOpen = "open"
+	// MeetingPreparing: the service is still making it.
+	MeetingPreparing = "preparing"
+	// MeetingFailed: the service refused to make it.
+	MeetingFailed = "failed"
+	// MeetingUncertain: the service may have made it; it never said.
+	MeetingUncertain = "uncertain"
+	// MeetingUnavailable: its service or account is not connected now.
+	MeetingUnavailable = "unavailable"
+	// MeetingEnded: over, ended or cancelled.
+	MeetingEnded = "ended"
+)
+
+// MeetingState is one meeting's state and its service ("" for Talk).
+type MeetingState struct {
+	State, Provider string
+}
+
+// MeetingStates says how owner's meetings stand at now, by their tokens.
+// One that is not there (forgotten, MeetingsKept days after its end) is
+// left out. No provider is asked. The meetings come in one read; each
+// open one of a connected account takes one more by its key.
+func (s *Service) MeetingStates(ctx context.Context, owner int64, tokens []string, now time.Time) (map[string]MeetingState, error) {
+	rows, err := store.New(s.d.Pool).TalkOwnMeetings(ctx, store.TalkOwnMeetingsParams{Tokens: tokens, OwnerID: owner})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]MeetingState, len(rows))
+	for _, r := range rows {
+		m := store.TalkMeetingByTokenRow(r)
+		st := MeetingState{Provider: meetingProvider(m), State: MeetingOpen}
+		v := MeetingView{Provider: st.Provider, Calls: s.CallsOn()}
+		switch {
+		case m.EndedAt != nil || m.RoomID == nil || m.ExpiresAt != nil && !m.ExpiresAt.After(now):
+			st.State = MeetingEnded
+			v.Calls = true
+		case st.Provider != "":
+			if err := s.providerStatus(ctx, m, &v); err != nil {
+				return nil, err
+			}
+		}
+		if !v.Calls {
+			switch conferences.State(v.ProviderState) {
+			case conferences.Pending:
+				st.State = MeetingPreparing
+			case conferences.Failed:
+				st.State = MeetingFailed
+			case conferences.Uncertain:
+				st.State = MeetingUncertain
+			default:
+				st.State = MeetingUnavailable
+			}
+		}
+		out[m.Token] = st
+	}
+	return out, nil
+}
+
 // A join may include several checks around a provider round trip. Only
 // the first knocks. A later check can neither switch visitors nor reopen
 // the lobby for someone who was refused in the meantime.

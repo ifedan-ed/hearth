@@ -225,6 +225,7 @@ test('booking pages: set up, book from another zone, move, cancel', async ({ pag
   await expect(bp.getByText('Booked', { exact: true })).toHaveCount(0)
   await expect(external).toHaveCount(0)
   expect((await a.call('GET', '/appointments/bookings')).bookings).toHaveLength(0)
+  expect((await a.call('GET', '/appointments/bookings/past')).bookings).toMatchObject([{ id: booked.id, status: 'cancelled', joinState: 'ended' }])
 
   if (mailOn) {
     await expect.poll(() => subjects(email), { timeout: 30_000 }).toEqual(expect.arrayContaining([
@@ -359,7 +360,8 @@ bookingCall('a Talk booking keeps its live meeting when moved and closes it on c
   const appointment = page.getByRole('dialog', { name: 'Edit event' })
   await expect(appointment.getByText('This meeting link stays with the booking.')).toBeVisible()
   await expect(appointment.getByRole('switch', { name: 'Keep meeting link' })).toHaveCount(0)
-  await expect(appointment.getByRole('link', { name: 'Join', exact: true })).toHaveAttribute('href', '/meet/' + token)
+  await expect(appointment.getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/meet/' + token)
+  await expect(appointment.getByLabel('Meeting link')).toHaveText(link)
   await shot(page, info, 'appt-booked-calendar')
   await appointment.getByRole('button', { name: 'Save', exact: true }).first().click()
   await expect(appointment).toBeHidden()
@@ -381,7 +383,8 @@ bookingCall('a Talk booking keeps its live meeting when moved and closes it on c
   await page.goto(invitation.url)
   await expect(page.getByText('Joining as Ada Owner')).toBeVisible()
   await page.getByRole('button', { name: `Let ${visitor} in` }).click()
-  await page.getByRole('button', { name: 'Join with audio only' }).click()
+  // Days before it is due: the organiser starts it.
+  await page.getByRole('button', { name: 'Start with audio only' }).click()
   const dialog = (p: Page) => p.getByRole('dialog', { name: `Call: ${title}: ${visitor}` })
   await expect(dialog(page).getByText(visitor, { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(dialog(guest).getByText('Ada Owner', { exact: true })).toBeVisible({ timeout: 30_000 })

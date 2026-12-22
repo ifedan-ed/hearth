@@ -38,6 +38,18 @@ type apptBookingsOutput struct {
 	}
 }
 
+type apptPastInput struct {
+	After string `query:"after" maxLength:"60" doc:"next of the page before; empty for the newest"`
+}
+
+type apptPastBookingsOutput struct {
+	Body struct {
+		Bookings []appointments.Booking `json:"bookings"`
+		// Next asks for the page after this one; empty on the last.
+		Next string `json:"next"`
+	}
+}
+
 type apptBookingOutput struct{ Body appointments.Booking }
 
 type apptPollsOutput struct {
@@ -103,6 +115,14 @@ func (s *Server) registerAppointments() {
 			list, err := s.appts.Bookings(ctx, puser(principal(ctx)))
 			out := &apptBookingsOutput{}
 			out.Body.Bookings = list
+			return out, err
+		})
+	register(s, huma.Operation{OperationID: "appt-bookings-past", Method: http.MethodGet, Path: "/appointments/bookings/past", Tags: tags,
+		Summary: "Your bookings that are over or cancelled, newest first, a page at a time"}, Member,
+		func(ctx context.Context, in *apptPastInput) (*apptPastBookingsOutput, error) {
+			list, next, err := s.appts.PastBookings(ctx, puser(principal(ctx)), in.After)
+			out := &apptPastBookingsOutput{}
+			out.Body.Bookings, out.Body.Next = list, next
 			return out, err
 		})
 	register(s, huma.Operation{OperationID: "appt-booking-cancel", Method: http.MethodPost, Path: "/appointments/bookings/{id}/cancel", Tags: tags,

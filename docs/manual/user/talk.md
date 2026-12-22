@@ -544,6 +544,7 @@ before signing in. Share it only with people you want to invite.
    under Your name and select Continue. The browser remembers your
    guest name for this meeting.
 3. For a Talk meeting, select Join with video or Join with audio only.
+   The organiser's buttons say Start until the meeting is due.
    For another meeting service, check the service name and select Join.
 
 Select Cancel on the Hearth page to stop joining, including while you

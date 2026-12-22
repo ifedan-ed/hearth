@@ -160,7 +160,8 @@ test('a host keeps the Hearth lobby controls after opening plugNmeet', async ({ 
   })
   await page.goto(meeting)
   const opened = context.waitForEvent('page')
-  await page.getByRole('button', { name: 'Join', exact: true }).click()
+  // Before the meeting is due the organiser starts it.
+  await page.getByRole('button', { name: 'Start', exact: true }).click()
   const tab = await opened
   await expect(tab.getByText('Meeting client')).toBeVisible()
   await page.bringToFront()
@@ -261,7 +262,7 @@ test('blocked popups, provider errors, invalid tickets and refusal never fall ba
     expect((await result).status()).toBe(reply.status)
     if (reply.status === 403) await expect(page.getByText('You were not let into this meeting')).toBeVisible()
     else {
-      await expect(page.getByRole('alert')).toContainText('Select Join to try again')
+      await expect(page.getByRole('alert')).toContainText('Try again')
       await expect(join).toBeEnabled()
     }
     await expect.poll(() => context.pages().length).toBe(1)

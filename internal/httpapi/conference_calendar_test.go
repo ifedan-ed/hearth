@@ -29,6 +29,8 @@ type calendarVendor struct {
 	provider                 api.Provider
 	resource                 api.Meeting
 	creates, updates, closes atomic.Int32
+	// refuse makes the provider turn down new meetings for good.
+	refuse atomic.Bool
 }
 
 func (v *calendarVendor) Exchange(_ context.Context, cfg api.OAuthConfig, code, verifier string) (api.Tokens, error) {
@@ -50,7 +52,7 @@ func (v *calendarVendor) Identity(_ context.Context, p api.Provider, token strin
 }
 
 func (v *calendarVendor) Create(_ context.Context, p api.Provider, token string, when api.Schedule) (api.Meeting, error) {
-	if p != v.provider || token != "access-fixture" || when.Title != "Clinic" || !when.EndsAt.After(when.StartsAt) {
+	if v.refuse.Load() || p != v.provider || token != "access-fixture" || when.Title != "Clinic" || !when.EndsAt.After(when.StartsAt) {
 		return api.Meeting{}, api.ErrInvalid
 	}
 	v.creates.Add(1)

@@ -1,0 +1,144 @@
+package httpapi_test
+
+import (
+	"crypto/x509"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"hearth/internal/appointments"
+	"hearth/internal/config"
+)
+
+// The organiser opens and starts a booked meeting at any time before it
+// is due, here three weeks early, leaves it and starts it again. A guest
+// who is early too waits in the lobby, with the organiser there or not,
+// until let in. For Talk and for plugNmeet. (An event's meeting with
+// Google Meet, Zoom or Teams nine days early: TestConferenceCalendarAndAdmission.)
+func TestBookedMeetingStartedEarly(t *testing.T) {
+	t.Run("talk", func(t *testing.T) {
+		e, _ := callsEnv(t)
+		startedEarly(t, e, "call", func(p *appointments.Rules) { p.TalkMeeting = true }, func(host *client, meet string, r resp) {
+			call := r.body["call"].(map[string]any)
+			must(t, host.do("POST", fmt.Sprintf("%s/calls/%d/leave", meet, int64(call["id"].(float64))), nil), 200)
+		})
+	})
+	t.Run("plugnmeet", func(t *testing.T) {
+		var mu sync.Mutex
+		session, active := 0, false
+		provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			var req struct {
+				Room string `json:"room_id"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			switch r.URL.Path {
+			case "/auth/room/isRoomActive":
+				fmt.Fprintf(w, `{"status":true,"is_active":%t}`, active)
+			case "/auth/room/create":
+				session++
+				active = true
+				fmt.Fprint(w, `{"status":true}`)
+			case "/auth/room/getActiveRoomInfo":
+				fmt.Fprintf(w, `{"status":true,"room":{"room_info":{"room_id":%q,"sid":"session-%d","is_running":1}}}`, req.Room, session)
+			case "/auth/room/getJoinToken":
+				fmt.Fprint(w, `{"status":true,"token":"ticket"}`)
+			default:
+				t.Errorf("unexpected provider request %s", r.URL.Path)
+				http.NotFound(w, r)
+			}
+		}))
+		t.Cleanup(provider.Close)
+		cfg := config.PlugNmeet{URL: provider.URL, Key: "meeting-account", Secret: strings.Repeat("x", 32), RootCAs: x509.NewCertPool()}
+		cfg.RootCAs.AddCert(provider.Certificate())
+		e := newEnv(t, func(c *config.Config) {
+			c.Talk.Enabled = true
+			c.PlugNmeet = cfg
+		})
+		startedEarly(t, e, "plugnmeet", func(p *appointments.Rules) { p.PlugNmeet = true }, func(*client, string, resp) {
+			// Everyone left: the provider closed the empty room.
+			mu.Lock()
+			defer mu.Unlock()
+			active = false
+		})
+		if session != 2 {
+			t.Fatalf("%d sessions, want the early one and a second", session)
+		}
+	})
+}
+
+// startedEarly books a meeting three weeks ahead and joins it now by
+// action; leave empties it again.
+func startedEarly(t *testing.T, e *env, action string, kind func(*appointments.Rules), leave func(*client, string, resp)) {
+	t.Helper()
+	ctx := t.Context()
+	host, owner, cal, _ := meetingEditor(t, e)
+	guest := e.client()
+	rules := appointments.Rules{Durations: []int{30}, Zone: "UTC", Horizon: 30, Step: 30}
+	for d := range rules.Weekly {
+		rules.Weekly[d] = []appointments.Span{{From: "00:00", To: "24:00"}}
+	}
+	kind(&rules)
+	page, err := e.app.Appointments.CreatePage(ctx, owner, appointments.PageInput{Title: "Consultation", Active: true, CalendarID: cal.ID, Rules: rules})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().UTC().AddDate(0, 0, 21).Truncate(time.Hour)
+	if _, _, err := e.app.Appointments.Book(ctx, page.Slug, appointments.BookInput{Start: start, Minutes: 30, Name: "Sam", Email: "sam@hearth.test", Zone: "UTC"}); err != nil {
+		t.Fatal(err)
+	}
+	// The way in is the one in Bookings, also once the page is gone.
+	must(t, host.do("DELETE", fmt.Sprintf("/api/v1/appointments/pages/%d", page.ID), nil), 204)
+	b := must(t, host.do("GET", "/api/v1/appointments/bookings", nil), 200).body["bookings"].([]any)[0].(map[string]any)
+	token, _ := b["meeting"].(string)
+	if b["joinState"] != "open" || b["joinUrl"] != e.base+"/meet/"+token {
+		t.Fatalf("booking: %v", b)
+	}
+	meet := "/api/v1/talk/meet/" + token
+	body := map[string]any{"video": false}
+
+	// The guest first, before the organiser: waits.
+	g := must(t, guest.do("POST", meet+"/guest", map[string]any{"name": "Sam"}), 200)
+	knock := func(status int) resp {
+		t.Helper()
+		guest.extra = http.Header{"X-Talk-Guest": {g.body["token"].(string)}}
+		return must(t, guest.do("POST", meet+"/"+action, body), status)
+	}
+	if r := knock(409); r.code() != "talk_meeting_lobby" {
+		t.Fatalf("an early guest: %s", r.code())
+	}
+	v := must(t, host.do("GET", meet, nil), 200).body
+	if v["organising"] != true || v["calls"] != true || v["ended"] != false || (v["lobby"] != nil && v["lobby"] != "") || len(v["waiting"].([]any)) != 1 {
+		t.Fatalf("the organiser's page: %v", v)
+	}
+	leave(host, meet, must(t, host.do("POST", meet+"/"+action, body), 200))
+	// Started again, and still the guest waits until let in.
+	must(t, host.do("POST", meet+"/"+action, body), 200)
+	if r := knock(409); r.code() != "talk_meeting_lobby" {
+		t.Fatalf("the guest beside the organiser: %s", r.code())
+	}
+	must(t, host.do("POST", meet+"/lobby", map[string]any{"admit": true}), 200)
+	knock(200)
+
+	// Past bookings are the owner's own, by the API too.
+	must(t, host.do("POST", fmt.Sprintf("/api/v1/appointments/bookings/%d/cancel", int64(b["id"].(float64))), nil), 200)
+	past := must(t, host.do("GET", "/api/v1/appointments/bookings/past", nil), 200).body
+	gone := past["bookings"].([]any)[0].(map[string]any)
+	if past["next"] != "" || gone["status"] != "cancelled" || gone["joinState"] != "ended" || gone["meeting"] != token {
+		t.Fatalf("cancelled: %v", past)
+	}
+	must(t, host.do("GET", "/api/v1/appointments/bookings/past?after=nonsense", nil), 422)
+	e.user("other", false, "user")
+	other := e.client()
+	must(t, other.signin("other", pw), 200)
+	if n := len(must(t, other.do("GET", "/api/v1/appointments/bookings/past", nil), 200).body["bookings"].([]any)); n != 0 {
+		t.Fatalf("%d of someone else's bookings", n)
+	}
+	must(t, e.client().do("GET", "/api/v1/appointments/bookings/past", nil), 401)
+}

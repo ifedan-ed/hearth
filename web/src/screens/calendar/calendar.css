@@ -181,6 +181,11 @@
 /* The "Add Talk meeting" switch, with Join once the meeting is saved. */
 .ed-meeting { display: flex; align-items: center; gap: 12px; min-height: 44px; }
 .ed-meeting-label { flex: 1 1 auto; min-width: 0; }
+/* A booking's meeting (shared/MeetingLink.tsx), as in Bookings. */
+.ed-booked { display: flex; flex-direction: column; gap: 8px; }
+.meet-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.meet-link .copy { flex: 1 1 16rem; min-width: 0; max-width: 100%; }
+.meet-link .meet-wrong { flex: 1 1 100%; color: var(--danger); overflow-wrap: anywhere; }
 .check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-300); cursor: pointer; }
 .check.small { font-size: var(--font-size-200); color: var(--muted); }
 .link { border: 0; background: transparent; color: var(--accent); font: inherit; cursor: pointer; padding: 0; display: inline-flex; align-items: center; gap: 4px; font-size: var(--font-size-300); align-self: flex-start; }

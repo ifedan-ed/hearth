@@ -121,11 +121,14 @@ func (m *fakeMail) take() []mail.Message {
 type fakeNotes struct {
 	mu  sync.Mutex
 	got []string
+	// links are where each opens.
+	links []string
 }
 
-func (n *fakeNotes) Notify(_ context.Context, _ *store.Queries, _ int64, _, subject, _ string) (func(), error) {
+func (n *fakeNotes) Notify(_ context.Context, _ *store.Queries, _ int64, _, subject, link string) (func(), error) {
 	n.mu.Lock()
 	n.got = append(n.got, subject)
+	n.links = append(n.links, link)
 	n.mu.Unlock()
 	return func() {}, nil
 }
@@ -210,7 +213,9 @@ func (e *env) page(u pim.User, mod func(*PageInput)) Page {
 	}
 	in := PageInput{Title: "Office hours", Active: true, CalendarID: cal.ID, Rules: Rules{Durations: []int{30, 60}, Zone: "Africa/Lagos",
 		Weekly: w, Horizon: 30, Step: 30, BusyCalendars: []int64{cal.ID}, Location: "Room 4", Link: "https://meet.example.net/abc",
-		Questions: []Question{{Label: "What about?", Required: true}}, Reminder: 60}}
+		Questions: []Question{{Label: "What about?", Required: true}}, Reminder: 60,
+		// Tests count the booker's mails; owner_mail_test.go turns these on.
+		OwnerMailOff: true}}
 	if mod != nil {
 		mod(&in)
 	}

@@ -49,6 +49,22 @@ type Booking struct {
 	// through Hearth's /meet page) or the page's own video link. Empty
 	// for a place or a phone call. Filled for the owner's list only.
 	JoinURL string `json:"joinUrl,omitempty"`
+	// JoinState says whether JoinURL can be offered to join by: only
+	// when open. preparing: the service is still making the meeting;
+	// failed: it refused to; uncertain: it may have made it; unavailable:
+	// its account or server is not connected; ended: over, or the booking
+	// was cancelled. An address the owner typed is open until
+	// talk.MeetingGrace after the end, as Hearth's own are. Empty without
+	// a JoinURL. Filled for the owner's list only.
+	JoinState string `json:"joinState,omitempty" enum:"open,preparing,failed,uncertain,unavailable,ended"`
+	// Provider is the service the meeting is made with, empty for Talk
+	// and for an address the owner typed. Filled for the owner's list
+	// only.
+	Provider string `json:"provider,omitempty"`
+	// Meeting is the token of the booking's meeting page (/meet/<token>)
+	// while there is one: it outlives the meeting by some weeks. Empty
+	// for an address the owner typed. Filled for the owner's list only.
+	Meeting string `json:"meeting,omitempty"`
 	// Location is the place booked, kept with the booking when the page
 	// changes later. Filled for the owner's list only.
 	Location string `json:"location,omitempty"`
@@ -323,7 +339,7 @@ func (s *Service) bookOffer(ctx context.Context, o offer, in BookInput) (Booking
 	b := bookingOf(row)
 	s.mailBooker(ctx, o, row, token, mailBooked, 0)
 	s.planReminder(ctx, o.rules, row)
-	s.notify(ctx, o.owner.ID, fmt.Sprintf("%s booked %s, %s", row.Name, o.page.Title, whenText(row.StartsAt, row.EndsAt, o.owner.Zone)), linkBookings)
+	s.tellOwner(ctx, o, row, mailBooked)
 	return b, token, nil
 }
 
@@ -593,7 +609,7 @@ func (s *Service) rescheduleBooking(ctx context.Context, token string, r store.A
 	}
 	s.mailBooker(ctx, o, moved, token, mailMoved, seq)
 	s.planReminder(ctx, o.rules, moved)
-	s.notify(ctx, o.owner.ID, fmt.Sprintf("%s moved %s to %s", moved.Name, moved.Title, whenText(moved.StartsAt, moved.EndsAt, o.owner.Zone)), linkBookings)
+	s.tellOwner(ctx, o, moved, mailMoved)
 	return bookingOf(moved), nil
 }
 
@@ -780,7 +796,7 @@ func (s *Service) cancel(ctx context.Context, r store.ApptBooking, byOwner bool)
 	if byOwner {
 		kind = mailCancelledByOwner
 	} else {
-		s.notify(ctx, owner.ID, fmt.Sprintf("%s cancelled %s, %s", r.Name, r.Title, whenText(r.StartsAt, r.EndsAt, owner.Zone)), linkBookings)
+		s.tellOwner(ctx, o, done, mailCancelled)
 	}
 	s.mailBooker(ctx, o, done, "", kind, seq)
 	return bookingOf(done), nil
@@ -841,27 +857,6 @@ func (s *Service) endCancelledMeeting(ctx context.Context, b store.ApptBooking) 
 	}
 }
 
-// Bookings lists a person's coming bookings, soonest first.
-func (s *Service) Bookings(ctx context.Context, u pim.User) ([]Booking, error) {
-	rows, err := s.q.ApptBookings(ctx, store.ApptBookingsParams{OwnerID: u.ID, Since: s.now()})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Booking, 0, len(rows))
-	for _, r := range rows {
-		b := bookingOf(r)
-		b.JoinURL = s.meetingLink(r)
-		if b.JoinURL == "" && r.BookedLink != nil {
-			b.JoinURL = *r.BookedLink
-		}
-		if r.BookedLocation != nil {
-			b.Location = *r.BookedLocation
-		}
-		out = append(out, b)
-	}
-	return out, nil
-}
-
 // reminderJob is a booker's reminder waiting in the scheduler: the
 // booking and the start it was planned for (a moved booking plans a new
 // one; the old one finds the start changed and sends nothing).
@@ -911,6 +906,3 @@ func (s *Service) remind(ctx context.Context, payload json.RawMessage) error {
 	s.mailBooker(ctx, o, r, "", mailReminder, 0)
 	return nil
 }
-
-// linkBookings is where a booking's notification opens.
-const linkBookings = "/appointments/bookings"

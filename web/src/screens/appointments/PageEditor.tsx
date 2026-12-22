@@ -184,6 +184,7 @@ function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn }: {
             </select>
             {fallback && rules.zone === zone && <span className="muted" role="status">{zoneLabel(zone, true)}</span>}
           </div>
+          <label className="check-row"><input type="checkbox" checked={!rules.ownerMailOff} onChange={(e) => setRules({ ownerMailOff: !e.target.checked })} /> Email me about bookings</label>
         </fieldset>
 
         <fieldset disabled={busy} className="card stack appt-hours-card" aria-label="Weekly hours" data-surface="card">

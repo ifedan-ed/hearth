@@ -128,6 +128,18 @@ func TestProbeBookingIndex(t *testing.T) {
 		}
 		check("upcoming", ids, 401, true)
 		r.measure(t, phase+" ApptBookings", "appt_bookings")
+		// The newest page of ten thousand past bookings: seeks both
+		// partial indexes, whichever others are there.
+		past, err := q.ApptPastBookings(ctx, store.ApptPastBookingsParams{OwnerID: owner, Now: day, Before: day.AddDate(1, 0, 0), N: 26})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = make([]int64, len(past))
+		for i, row := range past {
+			ids[i] = row.ID
+		}
+		check("past", ids, 26, false)
+		r.measure(t, phase+" ApptPastBookings", "appt_bookings")
 		next := day.Add(31 * 24 * time.Hour)
 		bookingWriteCost(t, r, phase+" ApptCreateBooking", "booked", func(q *store.Queries) (store.ApptBooking, error) {
 			hash := sha256.Sum256([]byte("dbscale-booking"))

@@ -71,6 +71,12 @@ export TALK=true TALK_SEALED_COPY_DEFAULT=true
 # A stand-in GIPHY key: the page then allows GIPHY's hosts, and talk.spec
 # answers GIPHY's API and media itself (page.route); nothing reaches GIPHY.
 export GIPHY_API_KEY=e2e-giphy-standin
+# plugNmeet configured, at a server that is not there: booking pages and
+# events make its meetings and links (web/e2e/bookings.spec.ts), which ask
+# the server nothing until someone joins; the specs that join answer for it.
+printf 'e2e-plugnmeet' > "$work/plugnmeet-key"
+printf 'e2e-plugnmeet-secret-of-the-test-server' > "$work/plugnmeet-secret"
+export PLUGNMEET_URL=https://plugnmeet.hearth.invalid PLUGNMEET_API_KEY_FILE="$work/plugnmeet-key" PLUGNMEET_API_SECRET_FILE="$work/plugnmeet-secret"
 # E2E_CALLS=1: Talk's calls through a real LiveKit, the deploy's own
 # binary (scripts/fetch-livekit.sh) run as a process on the free ports
 # web/playwright.config.ts chose: signalling, ICE over TCP and one UDP

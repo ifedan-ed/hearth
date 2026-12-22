@@ -18,6 +18,8 @@ export const aapi = {
   updatePage: (id: number, p: PageInput) => api<Page>('PUT', `/appointments/pages/${id}`, p),
   deletePage: (id: number) => api('DELETE', `/appointments/pages/${id}`),
   bookings: async () => (await api<Schemas['ApptBookingsOutputBody']>('GET', '/appointments/bookings')).bookings ?? [],
+  // The past ones, newest first; next asks for the page after ("": none).
+  pastBookings: (after = '') => api<Schemas['ApptPastBookingsOutputBody']>('GET', `/appointments/bookings/past?after=${encodeURIComponent(after)}`),
   cancelBooking: (id: number) => api<Booking>('POST', `/appointments/bookings/${id}/cancel`),
   polls: async () => (await api<Schemas['ApptPollsOutputBody']>('GET', '/appointments/polls')).polls ?? [],
   poll: (id: number) => api<Poll>('GET', `/appointments/polls/${id}`),

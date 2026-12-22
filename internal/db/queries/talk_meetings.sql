@@ -42,6 +42,13 @@ SELECT m.*, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.user
 FROM talk_meetings m LEFT JOIN users u ON u.id = m.owner_id
 WHERE m.token = $1;
 
+-- An organiser's own meetings by their tokens, for a list of bookings:
+-- the same row as TalkMeetingByToken's.
+-- name: TalkOwnMeetings :many
+SELECT m.*, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
+FROM talk_meetings m LEFT JOIN users u ON u.id = m.owner_id
+WHERE m.token = ANY(@tokens::text[]) AND m.owner_id = @owner_id;
+
 -- Calendar holds the original object by its previous ETag. Keep End
 -- from closing the invitation until the time change commits. Check the
 -- expiry against the database clock after acquiring the shared lock.

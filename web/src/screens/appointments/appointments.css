@@ -2,6 +2,7 @@
    editor's sections, bookings by day, polls' times with everyone's
    answers. Loaded with the screen only. Solid surfaces from the tokens;
    the accent only marks (a chosen length, the best time). */
+.appt .app-content { background: var(--page-bg); }
 .appt .app-page { max-width: 880px; }
 .appt-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .appt-card { display: flex; flex-direction: column; gap: 8px; }
@@ -12,14 +13,23 @@
 .appt-card-title:hover { color: var(--accent); }
 .appt-card .actions { justify-content: flex-start; }
 .appt-card .copy { max-width: 100%; }
-.appt-day { margin-bottom: 20px; }
-.appt-booking p { margin: 4px 0 0; overflow-wrap: anywhere; }
+/* Bookings: a day's as one card of rows under the day. */
+.appt-day { display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; }
+.appt-day .section-title { margin: 0; padding-inline: 4px; }
+.appt-day .card { list-style: none; margin: 0; padding: 0; }
+.appt-booking { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; }
+.appt-booking + .appt-booking { border-top: 1px solid var(--border); }
+.appt-booking p { margin: 0; overflow-wrap: anywhere; }
+.appt-booking .meet-link { margin-top: 4px; }
+.appt-booking[aria-current] { box-shadow: inset 4px 0 0 var(--accent); }
+.appt-more { justify-content: center; }
 .appt-time { font-weight: 600; font-variant-numeric: tabular-nums; }
 .appt-answer { white-space: pre-wrap; }
 .appt-where { display: flex; align-items: center; gap: 6px; }
 .appt-where .icon { flex: none; color: var(--muted); }
-.appt-join { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
-.appt-join .copy { flex: 1 1 16rem; min-width: 0; max-width: 100%; }
+.meet-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.meet-link .copy { flex: 1 1 16rem; min-width: 0; max-width: 100%; }
+.meet-link .meet-wrong { flex: 1 1 100%; color: var(--danger); overflow-wrap: anywhere; }
 /* A browser can leave the next Tab stop inside the window but
    behind the header or Save. Include the action row and its padding
    when revealing a field, including above a phone keyboard. */

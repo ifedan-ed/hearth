@@ -390,7 +390,7 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
     await shot(page, info, 'm5-organiser-lobby')
     await lobby.getByRole('button', { name: 'Let Gail Guest in' }).click()
     await inCall(guest, title)
-    await page.getByRole('button', { name: 'Join with video' }).click()
+    await page.getByRole('button', { name: /^(Start|Join) with video$/ }).click()
     await inCall(page, title)
     // Each sees the other in the call.
     const adaCall = page.getByRole('dialog', { name: `Call: ${title}` })

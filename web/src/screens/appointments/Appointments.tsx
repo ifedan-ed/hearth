@@ -3,18 +3,20 @@
 // navigation has the three; a page or a poll opens in the content.
 //
 // Routes: /appointments (booking pages), /appointments/pages/new,
-// /appointments/pages/<id>, /appointments/bookings, /appointments/polls,
+// /appointments/pages/<id>, /appointments/bookings (what is to come),
+// /appointments/bookings/past, /appointments/polls,
 // /appointments/polls/new, /appointments/polls/<id>.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../api/client'
 import type { ScreenProps } from '../../shell/modules'
 import { useData } from '../../lib/data'
-import { Link, match, navigate } from '../../lib/router'
+import { Link, match, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavItem } from '../../ui/layout'
 import { ask, Badge, Button, Copy, Empty, ErrorText, Loading, Page, toast, useAction } from '../../ui/ui'
 import { browserZone, validZone } from '../calendar/tz'
+import { ASK, MeetingLink } from '../shared/MeetingLink'
 import { aapi, hoursText, minutesText, type Booking } from './aapi'
 import { PageEditor } from './PageEditor'
 import { PollDetail, PollEditor, PollList } from './Polls'
@@ -51,7 +53,7 @@ export default function Appointments({ path, boot }: ScreenProps) {
   if (pageRoute) body = <PageEditor id={pageRoute.id === 'new' ? 0 : Number(pageRoute.id)} {...display} />
   else if (pollRoute) body = pollRoute.id === 'new' ? <PollEditor {...display} />
     : <PollDetail key={pollRoute.id} id={Number(pollRoute.id)} {...display} me={boot.user?.email ?? ''} />
-  else if (view === 'bookings') body = <Bookings {...display} />
+  else if (view === 'bookings') body = path.startsWith('/appointments/bookings/past') ? <Bookings key="past" past {...display} /> : <Bookings key="upcoming" {...display} />
   else if (view === 'polls') body = <PollList {...display} />
   else body = <Pages />
   return <AppFrame navigation={nav} className="appt">{body}</AppFrame>
@@ -95,16 +97,44 @@ function Pages() {
   )
 }
 
-// Bookings lists what is booked from now on, by day, in the person's zone,
-// each with where it happens: the place, or Join and the meeting's link
-// as the booker was sent it.
-function Bookings({ zone, fallback }: DisplayZone) {
-  const { data, error, reload } = useData(() => aapi.bookings())
-  useUsable((!!data && (!data.length || !!zone)) || !!error)
+// Bookings lists what is booked from now on, soonest first, or what is
+// over or cancelled, newest first and a page at a time: by day, in the
+// person's zone, each with who, their answers and where it happens: the
+// place, and the meeting's link as the booker was sent it. ?booking=<id>
+// (a notification's or a mail's link) shows that one: marked, and among
+// the past ones when it is not to come any more.
+function Bookings({ zone, fallback, past }: DisplayZone & { past?: boolean }) {
+  const { data, error, reload, setData } = useData<{ bookings: Booking[]; next?: string }>(
+    async () => (past ? aapi.pastBookings() : { bookings: await aapi.bookings() }))
+  const [paged, setPaged] = useState(false)
+  useUsable((!!data && (!data.bookings.length || !!zone)) || !!error)
+  // Coming back to the tab: a meeting may have ended meanwhile, and a
+  // link that is dead must not wait there to be joined. Pages already
+  // added are not taken away for it.
+  useEffect(() => {
+    if (paged) return
+    const back = () => { if (document.visibilityState === 'visible') void reload() }
+    document.addEventListener('visibilitychange', back)
+    return () => document.removeEventListener('visibilitychange', back)
+  }, [reload, paged])
+  // A meeting still being prepared gets its Start without a reload.
+  useEffect(() => {
+    if (paged || !data?.bookings.some((b) => b.joinState === 'preparing')) return
+    const t = setTimeout(() => void reload(), ASK)
+    return () => clearTimeout(t)
+  }, [data, reload, paged])
+  const wanted = Number(new URLSearchParams(useSearch()).get('booking'))
+  const found = !!data?.bookings.some((b) => b.id === wanted)
+  const ready = !!data && !!zone
+  useEffect(() => {
+    if (!wanted || !ready) return
+    if (found) document.getElementById(`booking-${wanted}`)?.scrollIntoView({ block: 'center' })
+    else if (!past) navigate(`/appointments/bookings/past?booking=${wanted}`, true)
+  }, [wanted, ready, found, past])
   const days = useMemo(() => {
     const out: { day: string; items: { booking: Booking; time: string }[] }[] = []
     if (!zone) return out
-    for (const b of data ?? []) {
+    for (const b of data?.bookings ?? []) {
       const day = bookingDay(b.start, zone)
       if (out.length === 0 || out[out.length - 1].day !== day) out.push({ day, items: [] })
       out[out.length - 1].items.push({ booking: b, time: timeSpan(b.start, b.end, zone, false) })
@@ -119,30 +149,36 @@ function Bookings({ zone, fallback }: DisplayZone) {
     toast('Cancelled')
     await reload()
   })
+  const more = useAction(async () => {
+    if (!data?.next) return
+    setPaged(true)
+    const page = await aapi.pastBookings(data.next)
+    setData({ bookings: [...data.bookings, ...page.bookings], next: page.next })
+  })
   return (
     <Page title="Bookings">
-      {zone && !!data?.length && <p className="muted">{zoneLabel(zone, fallback)}</p>}
-      {error ? <ErrorText error={error} /> : !data ? <Loading /> : !data.length ? <Empty icon="people" text="No bookings" /> : !zone ? <Loading /> : days.map((d) => (
+      <nav className="tabs" aria-label="Bookings">
+        <Link href="/appointments/bookings" className={past ? undefined : 'active'} aria-current={past ? undefined : 'page'}>Upcoming</Link>
+        <Link href="/appointments/bookings/past" className={past ? 'active' : undefined} aria-current={past ? 'page' : undefined}>Past</Link>
+      </nav>
+      {zone && !!data?.bookings.length && <p className="muted">{zoneLabel(zone, fallback)}</p>}
+      {error ? <ErrorText error={error} /> : !data ? <Loading /> : !data.bookings.length ? <Empty icon="people" text={past ? 'No past bookings' : 'No bookings'} /> : !zone ? <Loading /> : days.map((d) => (
         <section key={d.day} className="appt-day" aria-label={d.day}>
           <h2 className="section-title">{d.day}</h2>
-          <ul className="appt-cards">
+          <ul className="card" data-surface="card">
             {d.items.map(({ booking: b, time }) => (
-              <li key={b.id} className="card appt-booking" data-surface="card">
+              <li key={b.id} id={`booking-${b.id}`} className="appt-booking" aria-current={b.id === wanted || undefined}>
                 <div className="appt-card-head">
                   <span className="appt-time">{time}</span>
+                  {b.status === 'cancelled' && <Badge tone="warn">Cancelled</Badge>}
                   <span className="grow" />
-                  <Button kind="ghost" disabled={cancel.busy} onClick={() => void cancel.run(b)}>Cancel</Button>
+                  {!past && <Button kind="ghost" disabled={cancel.busy} onClick={() => void cancel.run(b)}>Cancel</Button>}
                 </div>
                 {target === b.id && <ErrorText error={cancel.error} />}
                 <p><b>{b.name}</b> · <a href={`mailto:${b.email}`}>{b.email}</a></p>
                 <p className="muted">{b.title}</p>
                 {b.location && <p className="appt-where"><Icon name="place" size={16} /><span>{b.location}</span></p>}
-                {b.joinUrl && (
-                  <div className="appt-join">
-                    <a className="btn btn-secondary" href={b.joinUrl} target="_blank" rel="noopener"><Icon name="video" size={18} /><span>Join</span></a>
-                    <Copy value={b.joinUrl} label="Meeting link" />
-                  </div>
-                )}
+                {b.joinUrl && <MeetingLink url={b.joinUrl} state={b.joinState} provider={b.provider} token={b.meeting} start={b.start} cancelled={b.status === 'cancelled'} />}
                 {b.answers.filter((a) => a.answer).map((a, i) => (
                   <p key={i} className="appt-answer"><span className="muted">{a.question}</span><br />
                     {a.callback ? <a href={`tel:${a.answer.replace(/[ ()\-\.]/g, '')}`}>{a.answer}</a> : a.answer}
@@ -153,6 +189,8 @@ function Bookings({ zone, fallback }: DisplayZone) {
           </ul>
         </section>
       ))}
+      <ErrorText error={more.error} />
+      {data?.next && <div className="actions appt-more"><Button busy={more.busy} onClick={() => void more.run()}>Load more</Button></div>}
     </Page>
   )
 }

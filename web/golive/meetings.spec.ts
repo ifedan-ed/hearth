@@ -222,7 +222,7 @@ async function advancing(tab: Page) {
 
 function openMeeting(page: Page) {
   const opened = page.context().waitForEvent('page')
-  return Promise.all([opened, page.getByRole('button', { name: 'Join', exact: true }).click()]).then(([tab]) => tab)
+  return Promise.all([opened, page.getByRole('button', { name: /^(Start|Join)$/ }).click()]).then(([tab]) => tab)
 }
 
 async function enter(tab: Page, host: boolean, media: boolean, provider: string) {

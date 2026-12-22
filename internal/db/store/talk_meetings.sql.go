@@ -619,6 +619,87 @@ func (q *Queries) TalkMoveEventBinding(ctx context.Context, arg TalkMoveEventBin
 	return err
 }
 
+const talkOwnMeetings = `-- name: TalkOwnMeetings :many
+SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, m.plugnmeet_connection_id, m.plugnmeet_room_id, m.conference_provider, m.conference_connection_id, m.conference_revision, m.bigbluebutton_connection_id, m.bigbluebutton_room_id, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
+FROM talk_meetings m LEFT JOIN users u ON u.id = m.owner_id
+WHERE m.token = ANY($1::text[]) AND m.owner_id = $2
+`
+
+type TalkOwnMeetingsParams struct {
+	Tokens  []string
+	OwnerID int64
+}
+
+type TalkOwnMeetingsRow struct {
+	ID                        int64
+	Token                     string
+	RoomID                    *int64
+	OwnerID                   int64
+	Title                     string
+	StartsAt                  time.Time
+	EndsAt                    *time.Time
+	UntilAt                   *time.Time
+	ExpiresAt                 *time.Time
+	EndedAt                   *time.Time
+	CreatedAt                 time.Time
+	OpenDoor                  bool
+	Invitees                  []int64
+	PlugnmeetConnectionID     *string
+	PlugnmeetRoomID           *string
+	ConferenceProvider        *string
+	ConferenceConnectionID    *string
+	ConferenceRevision        *int64
+	BigbluebuttonConnectionID *string
+	BigbluebuttonRoomID       *string
+	OwnerDisplay              string
+	OwnerUsername             string
+}
+
+// An organiser's own meetings by their tokens, for a list of bookings:
+// the same row as TalkMeetingByToken's.
+func (q *Queries) TalkOwnMeetings(ctx context.Context, arg TalkOwnMeetingsParams) ([]TalkOwnMeetingsRow, error) {
+	rows, err := q.db.Query(ctx, talkOwnMeetings, arg.Tokens, arg.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkOwnMeetingsRow{}
+	for rows.Next() {
+		var i TalkOwnMeetingsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Token,
+			&i.RoomID,
+			&i.OwnerID,
+			&i.Title,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.UntilAt,
+			&i.ExpiresAt,
+			&i.EndedAt,
+			&i.CreatedAt,
+			&i.OpenDoor,
+			&i.Invitees,
+			&i.PlugnmeetConnectionID,
+			&i.PlugnmeetRoomID,
+			&i.ConferenceProvider,
+			&i.ConferenceConnectionID,
+			&i.ConferenceRevision,
+			&i.BigbluebuttonConnectionID,
+			&i.BigbluebuttonRoomID,
+			&i.OwnerDisplay,
+			&i.OwnerUsername,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const talkRescheduleConference = `-- name: TalkRescheduleConference :execrows
 UPDATE talk_meetings SET starts_at = $1, ends_at = $2::timestamptz,
     plugnmeet_room_id = CASE WHEN plugnmeet_connection_id IS NOT NULL AND

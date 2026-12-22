@@ -783,7 +783,7 @@ test('appointments: pages, editor, bookings, polls, the public pages', async ({ 
   const poll = await a.call('POST', '/appointments/polls', { title: 'Team dinner before the holidays', description: '', location: 'The Old Mill', zone: 'Europe/London', calendarId: cal,
     options: [{ start: at(3, 18), end: at(3, 20) }, { start: at(4, 18), end: at(4, 20) }] })
   await a.dispose()
-  for (const [path, name] of [['/appointments', 'appointments'], ['/appointments/bookings', 'appointments-bookings'], ['/appointments/polls', 'appointments-polls'],
+  for (const [path, name] of [['/appointments', 'appointments'], ['/appointments/bookings', 'appointments-bookings'], ['/appointments/bookings/past', 'appointments-bookings-past'], ['/appointments/polls', 'appointments-polls'],
     [`/appointments/pages/${pg.id}`, 'appointments-editor'], ['/appointments/polls/new', 'appointments-poll-new'], [`/appointments/polls/${poll.id}`, 'appointments-poll']]) {
     await w.part(name, async () => {
       await page.goto(path)

@@ -313,7 +313,8 @@ or Microsoft Bookings.
    Under Dates, select Add date for a day with different hours.
 6. Under Limits, set Buffer before, Buffer after, Minimum notice, Most a
    day, Days ahead and Start times every.
-7. Add Questions to ask the person booking, and a Reminder.
+7. Add Questions to ask the person booking, and a Reminder. To get
+   notifications only, turn off Email me about bookings.
 8. Turn on Taking bookings and select Save.
 9. Copy the Link and share it.
 
@@ -335,8 +336,8 @@ When two clock times could look the same, the email shows the UTC
 offsets. For example, an hour in Berlin can start at 02:30 UTC+02:00
 and end at 02:30 UTC+01:00.
 
-Under Bookings, each appointment shows where it happens: the place, or
-Join and the meeting link the visitor received, with Copy beside it.
+Each page in the list shows its own link for visitors, with Copy, and
+Open to see the page as they do.
 
 Visitors get a confirmation email with the event attached and links to
 change the time or cancel. If you set a reminder, visitors who book
@@ -414,8 +415,41 @@ them to check the new details before booking. If a change or cancellation
 form is out of date, open the link in the confirmation email again to
 check the current time.
 
-Coming bookings are listed under Bookings, where Cancel booking cancels
-one.
+When someone books, moves or cancels, you get a notification and an
+email. Both open the booking, and the email has the meeting link and the
+visitor's answers.
+
+Upcoming, under Bookings, lists what is booked from now on. Select Cancel
+to cancel a booking. Past lists bookings that are over and cancelled
+ones, newest first. Both show who booked, the time, the answers, the
+place and the meeting link, also after you delete the booking page.
+
+### Starting a booked meeting
+
+1. In Appointments, select Bookings, or open the event in Calendar.
+2. Select Start beside the meeting link. After the start time, and for
+   your own video link, the button is Join.
+3. On the meeting page, select Start with video or Start with audio
+   only. For another meeting service, select Start.
+
+You can start a meeting at any time before it is due. A visitor who comes
+early waits in the lobby until you let them in. You can leave and start
+the meeting again.
+
+For Google Meet, Zoom and Microsoft Teams, Start opens the service. Sign
+in there with the connected account to be the host. Each service has its
+own waiting room settings, and Zoom does not let anyone in before the
+host.
+
+If the service has not made the meeting yet, the booking says it is being
+prepared, and Start appears when it is ready. If the service could not
+make the meeting, the booking says so. Check the account under Meeting
+accounts, then change the booking's time to try again.
+
+A meeting link works for an hour after the end, or until the time you set
+on the meeting page. After that the booking shows Meeting ended. You can
+still copy the link, and Meeting page opens the Hearth page of the
+meeting for 30 days.
 
 > Note: If two people try to take the last free time at once, one gets
 > it and the other is told it is taken.

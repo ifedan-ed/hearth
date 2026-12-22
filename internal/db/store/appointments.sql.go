@@ -731,6 +731,32 @@ func (q *Queries) ApptFinishCalendarMove(ctx context.Context, arg ApptFinishCale
 	return id, err
 }
 
+const apptKeepPlace = `-- name: ApptKeepPlace :exec
+UPDATE appt_bookings SET booked_location = coalesce(booked_location, $1::text),
+    booked_link = coalesce(booked_link, $2::text)
+WHERE page_id = $3::bigint AND owner_id = $4
+  AND (booked_location IS NULL OR booked_link IS NULL)
+`
+
+type ApptKeepPlaceParams struct {
+	Location string
+	Link     string
+	PageID   int64
+	OwnerID  int64
+}
+
+// A page about to be deleted leaves its place and link with the bookings
+// made before each booking kept its own.
+func (q *Queries) ApptKeepPlace(ctx context.Context, arg ApptKeepPlaceParams) error {
+	_, err := q.db.Exec(ctx, apptKeepPlace,
+		arg.Location,
+		arg.Link,
+		arg.PageID,
+		arg.OwnerID,
+	)
+	return err
+}
+
 const apptLockOwner = `-- name: ApptLockOwner :exec
 
 SELECT pg_advisory_xact_lock(hashtextextended('appt-owner', $1::bigint))
@@ -939,6 +965,90 @@ func (q *Queries) ApptPages(ctx context.Context, ownerID int64) ([]ApptPage, err
 			&i.Rules,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const apptPastBookings = `-- name: ApptPastBookings :many
+SELECT b.id, b.page_id, b.owner_id, b.title, b.starts_at, b.ends_at, b.name, b.email, b.zone, b.answers, b.status, b.token_hash, b.event_uid, b.calendar_id, b.event_uri, b.created_at, b.cancelled_at, b.meeting, b.booked_location, b.booked_link, b.plugnmeet_connection_id, b.pending_calendar_object_id, b.pending_calendar_start, b.pending_calendar_end, b.calendar_move_revision, b.conference_provider, b.conference_connection_id, b.bigbluebutton_connection_id FROM appt_bookings b
+JOIN (
+    (SELECT o.id FROM appt_bookings o
+     WHERE o.owner_id = $1 AND o.status = 'booked'
+       AND o.starts_at < $2::timestamptz AND o.ends_at <= $2::timestamptz
+       AND (o.starts_at, o.id) < ($3::timestamptz, $4::bigint)
+     ORDER BY o.starts_at DESC, o.id DESC LIMIT $5::int)
+    UNION ALL
+    (SELECT c.id FROM appt_bookings c
+     WHERE c.owner_id = $1 AND c.status = 'cancelled'
+       AND (c.starts_at, c.id) < ($3::timestamptz, $4::bigint)
+     ORDER BY c.starts_at DESC, c.id DESC LIMIT $5::int)
+) seen ON seen.id = b.id
+ORDER BY b.starts_at DESC, b.id DESC LIMIT $5::int
+`
+
+type ApptPastBookingsParams struct {
+	OwnerID  int64
+	Now      time.Time
+	Before   time.Time
+	BeforeID int64
+	N        int32
+}
+
+// The owner's bookings that are over, and the cancelled ones, newest
+// first from a cursor (the last row seen). One branch per partial index.
+// A booking that is over also started before now, which starts the scan
+// there and not at the furthest coming booking.
+func (q *Queries) ApptPastBookings(ctx context.Context, arg ApptPastBookingsParams) ([]ApptBooking, error) {
+	rows, err := q.db.Query(ctx, apptPastBookings,
+		arg.OwnerID,
+		arg.Now,
+		arg.Before,
+		arg.BeforeID,
+		arg.N,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ApptBooking{}
+	for rows.Next() {
+		var i ApptBooking
+		if err := rows.Scan(
+			&i.ID,
+			&i.PageID,
+			&i.OwnerID,
+			&i.Title,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.Name,
+			&i.Email,
+			&i.Zone,
+			&i.Answers,
+			&i.Status,
+			&i.TokenHash,
+			&i.EventUid,
+			&i.CalendarID,
+			&i.EventUri,
+			&i.CreatedAt,
+			&i.CancelledAt,
+			&i.Meeting,
+			&i.BookedLocation,
+			&i.BookedLink,
+			&i.PlugnmeetConnectionID,
+			&i.PendingCalendarObjectID,
+			&i.PendingCalendarStart,
+			&i.PendingCalendarEnd,
+			&i.CalendarMoveRevision,
+			&i.ConferenceProvider,
+			&i.ConferenceConnectionID,
+			&i.BigbluebuttonConnectionID,
 		); err != nil {
 			return nil, err
 		}
