@@ -83,8 +83,8 @@ test('only an ordinary Talk invitation offers Talk controls', async ({ page }) =
   }
   response = { ...view, provider: undefined }
   await page.goto(meeting)
-  await expect(page.getByRole('button', { name: 'Join with video' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Join with audio only' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Join', exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Your camera' })).toBeVisible()
   expect(policy).toEqual([])
 })
 

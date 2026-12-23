@@ -9,7 +9,8 @@
 // page's title and a sound call them back). Talk's call
 // (call/live.ts by a meeting's Way, LiveView.tsx) is loaded only
 // on Join, so the page before it stays small; it has the meeting's chat
-// (call/chat.ts). The link works from when the meeting is made until it
+// (call/chat.ts). Before Join the person sees themselves and checks their
+// microphone and speaker (Ready.tsx). The link works from when the meeting is made until it
 // ends, early arrivals included; with dial-in on the server, it shows the
 // numbers and the PIN to join by phone too. The organiser and the Hearth people the
 // event invites come straight in and may let others in; anyone else waits
@@ -28,6 +29,7 @@ import { Brand } from '../Brand'
 import { chime } from '../shared/chime'
 import { meetingPage, providerName } from '../shared/providers'
 import { resumable, type Resume } from '../talk/call/resume'
+import type { Capture } from './capture'
 import './meet.css'
 
 type View = Schemas['TalkMeetingView']
@@ -37,6 +39,9 @@ type Waiter = Schemas['TalkWaiter']
 type Round = { attempt: string; tickets: Set<number>; provider?: string; stop: AbortController }
 
 const LiveView = lazy(() => import('../talk/call/LiveView'))
+// Before Join: the person's own picture, microphone and speaker, for
+// Talk's meetings only (another service has its own).
+const Ready = lazy(() => import('./Ready'))
 // The meeting's chat panel: its own chunk, loaded on the first open.
 const ChatPanel = lazy(() => import('../talk/call/ChatPanel'))
 
@@ -167,6 +172,13 @@ export default function Meeting({ token }: { token: string }) {
   const [launched, setLaunched] = useState(false)
   // appLink: the service's address on a phone, once this person may come in.
   const [appLink, setAppLink] = useState('')
+  // What Ready has open (null until it is there), and whether it opens
+  // anything by itself: not after a call, nor on the way back into one.
+  const ready = useRef<Capture | null>(null)
+  const [quiet, setQuiet] = useState(() => !!resumable(`meet:${token}`))
+  const [devices, setDevices] = useState<HTMLElement | null>(null)
+  // camera: Join takes the person's picture along, and shows it.
+  const [camera, setCamera] = useState(false)
   const pendingTab = useRef<ReturnType<typeof meetingTab>>(null)
   // sound: made at the press that starts the meeting, as a browser plays
   // nothing before one; heard: who waited when it last played.
@@ -403,6 +415,7 @@ export default function Meeting({ token }: { token: string }) {
       watching.current = live.subscribe(() => {
         const l = live.getLive()
         setInCall(!!l)
+        if (l) setQuiet(true)
         setUnread(l?.unread ?? 0)
         if (!l) {
           handed.current = 0
@@ -413,6 +426,7 @@ export default function Meeting({ token }: { token: string }) {
     let given: Joining | null = first
     await live.enterBy(0, video, {
       title: view.title, direct: false, mini: false, noAnswer: 0, layer: () => {}, chat: true, resume: `meet:${token}`, restore,
+      start: restore ? undefined : ready.current?.take(),
       breakouts: { base: (c: Call) => `${base}/calls/${c.id}`, headers },
       // The first join is the knock that got in; a later one (back after
       // a lost connection) asks again.
@@ -482,6 +496,7 @@ export default function Meeting({ token }: { token: string }) {
   }
   if (!view) return <Frame><Loading /></Frame>
   const notice = providerNotice(view)
+  const preparing = view.provider === undefined && !notice && view.calls && !!view.me && !view.ended && !refused && view.lobby !== 'refused'
   return (
     <Frame>
       <div className="meet-card">
@@ -491,6 +506,11 @@ export default function Meeting({ token }: { token: string }) {
         <p className="meet-when">{whenText(view)}</p>
         {view.organiser && <p className="meet-muted">Organised by {view.organiser}</p>}
         {view.recording && !view.ended && <p className="meet-muted meet-recorded"><Icon name="dot" size={16} />This meeting may be recorded</p>}
+        {preparing && !inCall && (
+          <Suspense fallback={<div className="meet-preview" />}>
+            <Ready key={String(quiet)} name={view.me ?? ''} quiet={quiet} hold={ready} under={devices} onCamera={setCamera} />
+          </Suspense>
+        )}
         {view.ended ? (
           <p className="meet-ended" role="status">This meeting has ended</p>
         ) : notice ? (
@@ -507,8 +527,9 @@ export default function Meeting({ token }: { token: string }) {
             {status === 'lobby' && <Button onClick={cancel}>Cancel</Button>}
           </div>
         ) : (
-          <JoinAs view={view} join={join} joining={joining} error={joinError} cancel={cancel} launched={launched} link={appLink} onOpen={listen} />
+          <JoinAs view={view} camera={view.provider !== undefined || camera} join={() => join(view.provider !== undefined || !!ready.current?.get().camera.on)} joining={joining} error={joinError} cancel={cancel} launched={launched} link={appLink} onOpen={listen} />
         )}
+        {preparing && <div ref={setDevices} className="meet-form" />}
         {view.organising && !view.ended && <Door base={base} view={view} onChange={update} />}
         {view.provider === undefined && !notice && view.dialIn && !view.ended && <DialIn dial={view.dialIn} />}
         {view.organising && !view.ended && <Organiser base={base} view={view} onChange={update} />}
@@ -575,8 +596,8 @@ function GuestName({ base, onJoined }: { base: string; onJoined: (s: Schemas['Ta
 }
 
 // JoinAs shows the visitor which service they are about to join.
-function JoinAs({ view, join, joining, error, cancel, launched, link, onOpen }: {
-  view: View; join: (video: boolean) => Promise<void>; joining: boolean | null; error: unknown; cancel: () => void; launched: boolean
+function JoinAs({ view, camera, join, joining, error, cancel, launched, link, onOpen }: {
+  view: View; camera: boolean; join: () => Promise<void>; joining: boolean | null; error: unknown; cancel: () => void; launched: boolean
   link: string; onOpen: () => void
 }) {
   const n = view.call?.people.length ?? 0
@@ -596,12 +617,7 @@ function JoinAs({ view, join, joining, error, cancel, launched, link, onOpen }: 
           ? ' and shares your name with the meeting service.' : '. The meeting service may ask you to sign in.'}</p>)}
       {service && (launched || link) && view.admits && !view.door && <p className="meet-in">You let people in here: keep this page open.</p>}
       <ErrorText error={error} />
-      {link ? null : view.provider
-        ? <Button kind="primary" icon="video" busy={joining !== null} onClick={() => void join(true)}>{launched ? 'Join again' : verb}</Button>
-        : <>
-          <Button kind="primary" icon="video" disabled={joining !== null} busy={joining === true} onClick={() => void join(true)}>{verb} with video</Button>
-          <Button icon="phone" disabled={joining !== null} busy={joining === false} onClick={() => void join(false)}>{verb} with audio only</Button>
-        </>}
+      {!link && <Button kind="primary" icon={camera ? 'video' : 'phone'} busy={joining !== null} onClick={() => void join()}>{launched ? 'Join again' : verb}</Button>}
       {joining !== null && <Button onClick={cancel}>Cancel</Button>}
     </div>
   )

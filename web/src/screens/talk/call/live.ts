@@ -39,7 +39,7 @@
 // then (it is in memory already whenever a chat's call starts), so a
 // meeting's page never loads it.
 import {
-  BaseKeyProvider, ConnectionQuality, ConnectionState, DisconnectReason, isE2EESupported, LocalVideoTrack, Room, RoomEvent, Track, TrackEvent, VideoPresets,
+  BaseKeyProvider, ConnectionQuality, ConnectionState, DisconnectReason, isE2EESupported, LocalAudioTrack, LocalVideoTrack, Room, RoomEvent, Track, TrackEvent, VideoPresets,
   type AudioCaptureOptions, type LocalTrack, type LocalTrackPublication, type Participant, type RemoteParticipant, type RoomOptions,
   type ScreenShareCaptureOptions, type TrackPublishOptions,
 } from 'livekit-client'
@@ -82,6 +82,8 @@ export type Way = {
   resume: string
   // Only for the automatic return to this call after a reload.
   restore?: Resume
+  // start is what the person got ready before joining (a meeting's page).
+  start?: Start
   // layer shows the call on the page: Talk's call layer (index.ts) for a
   // chat's, the meeting's page for a meeting's (which draws by getLive).
   layer(p: LayerPatch): void
@@ -94,6 +96,11 @@ export type Way = {
   // the asking takes; absent where a call has no host (a direct chat's).
   breakouts?: { base(c: Call): string; headers(): Record<string, string> }
 }
+
+// Start is a call's beginning as chosen before it: the microphone and
+// camera on or off, those already open (the call takes them over and lets
+// go of them when it ends), and the devices picked.
+export type Start = { mic: boolean; camera: boolean; tracks: MediaStreamTrack[]; devices: Partial<Record<MediaDeviceKind, string>> }
 
 // LayerPatch is what a call tells its page's layer (index.ts's state).
 export type LayerPatch = { live?: boolean; full?: boolean; inCall?: number }
@@ -188,8 +195,14 @@ const own = new Map<Track.Source, MediaStreamTrack>()
 // presses), which a rejoin brings back; what LiveKit has may differ for a
 // while (a device gone, a room going down).
 const want = { mic: true, camera: false }
+// given: the tracks a Start brought that are not published yet.
+const given = new Map<Track.Source, MediaStreamTrack>()
+function letGo(source: Track.Source) {
+  given.get(source)?.stop()
+  given.delete(source)
+}
 // Only explicit, successful selections for this call. Device identifiers
-// never go into the tab's reload record or into the next call.
+// never go into the tab's reload record, and into a call only by its Start.
 const chosen = new Map<MediaDeviceKind, string>()
 const choosing = new Map<MediaDeviceKind, Promise<boolean>>()
 let keys: CallKeys | null = null
@@ -340,20 +353,23 @@ function settleLeaves(keep?: number) {
 // meeting's (screens/meet). room names it in the layer (0 for a meeting).
 export async function enterBy(room: number, video: boolean, by: Way, call?: Call) {
   entering = by
+  const drop = () => by.start?.tracks.forEach((t) => t.stop())
   if (ending) await ending
-  if (entering !== by) return
+  if (entering !== by) return drop()
   if (live && live.phase !== 'over') {
     if (live.room === room && room !== 0) return setLayer({ full: true })
     await end('')
-    if (entering !== by) return
+    if (entering !== by) return drop()
   }
   entering = null
   way = by
   setLayer = by.layer
   // An older page may have remembered only the kind of call. In that
   // case leave the devices off until the person turns them on.
-  want.mic = by.restore ? by.restore.mic === true : true
-  want.camera = by.restore ? by.restore.camera === true : video
+  want.mic = by.restore ? by.restore.mic === true : by.start?.mic ?? true
+  want.camera = by.restore ? by.restore.camera === true : by.start?.camera ?? video
+  for (const t of by.start?.tracks ?? []) given.set(sourceOf(t.kind === 'audio' ? 'mic' : 'camera'), t)
+  for (const [kind, id] of Object.entries(by.start?.devices ?? {})) if (id && id !== 'default') chosen.set(kind as MediaDeviceKind, id)
   live = { phase: 'connecting', room, title: by.title, mini: by.mini, video, encrypted: false, ...want, screen: false, hand: false,
     grid: false, page: 0, facing: 'user', unread: 0, reconnecting: false, stalled: false, weak: false, muteAudio: false, part: 0, split: false, since: Date.now(), version: 0 }
   if (call) setLayer({ inCall: call.id })
@@ -953,6 +969,18 @@ type Device = 'mic' | 'camera'
 const changing: Partial<Record<Device, Room>> = {}
 const sourceOf = (device: Device) => device === 'mic' ? Track.Source.Microphone : Track.Source.Camera
 
+// adopt makes the call's own of a track opened before it, as if the call
+// had opened it: a later restart keeps its device.
+function adopt(source: Track.Source) {
+  const t = given.get(source)
+  given.delete(source)
+  if (t?.readyState !== 'live') return
+  const c = { ...t.getConstraints(), deviceId: t.getSettings().deviceId }
+  const track = t.kind === 'audio' ? new LocalAudioTrack(t, c, false) : new LocalVideoTrack(t, c, false)
+  track.source = source
+  return track
+}
+
 // Only one device request at a time for each source and room. A prompt
 // can outlive Leave or a press of Mute. Check again before publishing.
 async function applyDevice(room: Room, device: Device) {
@@ -967,7 +995,7 @@ async function applyDevice(room: Room, device: Device) {
       const facingMode = chosen.has('videoinput') ? undefined : live?.facing
       const existing = lp.getTrackPublication(source)
       if (on && !existing) {
-        const [track] = await lp.createTracks(device === 'mic' ? { audio: true, video: false } : { audio: false, video: { facingMode } })
+        const track = adopt(source) ?? (await lp.createTracks(device === 'mic' ? { audio: true, video: false } : { audio: false, video: { facingMode } }))[0]
         if (!track) throw new Error('No device')
         if (lk !== room || !want[device]) return track.stop()
         own.set(source, track.mediaStreamTrack)
@@ -1016,6 +1044,7 @@ async function toggleDevice(device: Device) {
   // Cut capture immediately, including while a publication is pending.
   if (!on) {
     const source = sourceOf(device)
+    letGo(source)
     const track = room?.localParticipant.getTrackPublication(source)?.track?.mediaStreamTrack ?? own.get(source)
     if (track) track.enabled = false
   }
@@ -1199,7 +1228,9 @@ async function availableChoices(): Promise<Partial<Record<MediaDeviceKind, strin
       navigator.mediaDevices.enumerateDevices(),
       new Promise<MediaDeviceInfo[]>((resolve) => { timer = setTimeout(() => resolve([]), 350) }),
     ])
-    return Object.fromEntries(requested.filter(([kind, id]) => devices.some((d) => d.kind === kind && d.deviceId === id)))
+    return Object.fromEntries(requested.filter(([kind, id]) =>
+      // An input without a name is not told apart yet: no leave was given.
+      devices.some((d) => d.kind === kind && (d.deviceId === id || (!d.deviceId && kind !== 'audiooutput')))))
   } catch {
     return {}
   } finally {
@@ -1255,7 +1286,8 @@ async function finish(by: Way | null, note: string, tell: boolean) {
   settleLeaves()
   const c = live?.call
   setLayer({ inCall: 0 })
-  for (const t of own.values()) t.stop()
+  for (const t of [...own.values(), ...given.values()]) t.stop()
+  given.clear()
   own.clear()
   if (!pageGone) {
     remember(null)

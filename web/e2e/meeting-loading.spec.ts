@@ -71,7 +71,7 @@ test('Calendar, Appointments and the meeting lobby load on demand without the ca
   expect(assets).toContain(meeting)
   provider = undefined
   await page.reload()
-  const join = page.getByRole('button', { name: 'Join with audio only' })
+  const join = page.getByRole('button', { name: 'Join', exact: true })
   await expect(join).toBeEnabled()
   expect(joins).toEqual([])
   await join.click()

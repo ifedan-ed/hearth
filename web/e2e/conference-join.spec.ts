@@ -130,7 +130,7 @@ test('an older /meet link of a meeting held elsewhere turns into its /join addre
   await expect(page).toHaveURL(meeting)
   provider = undefined
   await page.goto(meeting.replace('join', 'meet'))
-  await expect(page.getByRole('button', { name: 'Join with video' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Join', exact: true })).toBeVisible()
   await expect(page).toHaveURL(meeting.replace('join', 'meet'))
 })
 

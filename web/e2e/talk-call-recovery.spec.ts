@@ -281,7 +281,7 @@ test('calls: a rejoin keeps selected devices for this call only', async ({ baseU
       const choices = [['Microphone', 'audioinput', 'qa-mic'], ['Camera', 'videoinput', 'qa-camera']]
       if (!systemSpeaker) choices.push(['Speaker', 'audiooutput', 'qa-speaker'])
       for (const [label, kind, id] of choices) {
-        await panel.getByLabel(label).selectOption(id)
+        await panel.getByLabel(label, { exact: true }).selectOption(id)
         await expect.poll(() => page.evaluate((k) =>
           (globalThis as unknown as Probe).hearthCall.getActiveDevice(k), kind), within).toBe(id)
       }

@@ -500,8 +500,8 @@ bookings. Nobody gets a message about it.
 1. In Appointments, select Bookings, or open the event in Calendar.
 2. Select Start beside the meeting link. After the start time, and for
    your own video link, the button is Join.
-3. On the meeting page, select Start with video or Start with audio
-   only. For another meeting service, select Start.
+3. On the meeting page, select Start. For a Talk meeting you can first
+   [check your microphone and camera](talk.md#checking-your-microphone-and-camera).
 
 You can start a meeting at any time before it is due. You can leave and
 start the meeting again.

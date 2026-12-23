@@ -11,12 +11,25 @@
 .meet-card h1 { margin: 4px 0 0; font-size: var(--font-size-600); overflow-wrap: anywhere; }
 .meet-card p { margin: 0; }
 .meet-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-soft-text); }
+/* The person's own picture before Join (Ready.tsx): its place is kept
+   while that loads, and it stands for the meeting's mark. */
+.meet-preview {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; aspect-ratio: 16 / 9; margin-top: 8px; padding-bottom: 56px; overflow: hidden;
+  background: var(--media-bg); color: var(--on-colour); border-radius: var(--radius-lg);
+}
+/* From the top, not centred: the devices that come under Join must not
+   move Join as the card grows. */
+.meet-main:has(.meet-preview) { align-items: flex-start; padding-top: clamp(16px, calc(6 * var(--dvh)), 64px); }
+.meet-card:has(> .meet-preview) > .meet-icon { display: none; }
 .meet-when { font-weight: 600; }
 .meet-muted { color: var(--muted); }
 .meet-card .meet-ended { margin-top: 12px; padding: 10px 16px; border-radius: var(--radius); background: var(--surface-3); font-weight: 600; }
 .meet-in { font-weight: 500; }
 /* The way in and the organiser's part: the card's width, one under the other. */
 .meet-form, .meet-organiser { display: flex; flex-direction: column; gap: 10px; width: 100%; margin-top: 12px; text-align: left; }
+/* The devices' place while Ready.tsx has none there. */
+.meet-form:empty { display: none; }
 .meet-form .btn, .meet-organiser > .btn { width: 100%; justify-content: center; }
 .meet-organiser { padding-top: 16px; border-top: 1px solid var(--border); }
 .meet-actions { display: flex; flex-wrap: wrap; gap: 8px; }

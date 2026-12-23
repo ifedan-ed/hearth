@@ -399,9 +399,11 @@ During a call you can:
 - Switch camera on a phone;
 - Share screen from a computer, and Stop sharing;
 - Raise hand and Lower hand;
-- choose the microphone and camera under Devices. If the browser
-  supports speaker selection, choose one there too. In Safari use the
-  device’s audio controls to change speakers.
+- choose the microphone and camera under Devices, or on a computer with
+  the arrow beside each one. The bar under Microphone moves when it hears
+  you. If the browser supports speaker selection, choose the speaker
+  there too, and select Test to hear it. In Safari use the device’s
+  audio controls to change speakers.
 - switch between Speaker view and Grid view (a large call's grid shows
   a page at a time: Next page and Previous page, with whoever speaks
   always on the first page);
@@ -463,7 +465,7 @@ If you reload the page in the same tab, Talk tries to rejoin the
 call. A muted microphone stays muted and a camera you turned off
 stays off. To share your screen after a reload, select Share screen
 again. Choose specific devices again after a reload or in a new
-call. If the browser asks, select Turn on sound to hear the others.
+call from a chat. A meeting starts with the devices you last chose. If the browser asks, select Turn on sound to hear the others.
 
 In a direct chat, the other person waits up to 15 seconds for you to
 reconnect. If a meeting's call ended while you were away, select a
@@ -544,13 +546,40 @@ before signing in. Share it only with people you want to invite.
 2. Check the name shown under Joining as. If asked, enter your name
    under Your name and select Continue. The browser remembers your
    guest name for this meeting.
-3. For a Talk meeting, select Join with video or Join with audio only.
-   The organiser's buttons say Start until the meeting is due.
-   For another meeting service, check the service name and select Join.
+3. For a Talk meeting, check your microphone and camera (see
+   [Checking your microphone and camera](#checking-your-microphone-and-camera)).
+   For another meeting service, check the service name.
+4. Select Join. The organiser's button says Start until the meeting is
+   due.
 
 Select Cancel on the Hearth page to stop joining, including while you
 wait in the lobby. If joining fails, the page shows an error. You can
 try again. Once you are in a Talk call, select Leave to hang up.
+
+### Checking your microphone and camera
+
+Before you join a Talk meeting, its page shows your own picture and what
+the call will use. Nobody else sees or hears you until you join.
+
+- Turn camera on shows your picture. The browser asks for permission the
+  first time. Hearth opens the camera by itself only if you allowed it
+  before and left it on.
+- Mute and Unmute decide whether you join with the microphone on. The bar
+  under Microphone moves when the microphone hears you. If there is no
+  bar yet, select Check beside it.
+- Microphone, Camera and Speaker choose the device. Test plays a sound on
+  the speaker. In Safari there is no Speaker: use the device's own audio
+  controls.
+
+The browser remembers these choices for your next meeting. You can
+change them while you wait to be let in.
+
+If the browser blocks the camera or the microphone, or none is
+connected, the page says so. You can still join, and turn them on later
+in the call.
+
+The camera stops when you turn it off, leave the page or leave the
+call.
 
 ### Joining with Google Meet, Zoom, Microsoft Teams, Webex, BigBlueButton or Jitsi Meet
 

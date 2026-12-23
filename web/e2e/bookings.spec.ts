@@ -102,7 +102,7 @@ for (const [kind, type, name] of [['Hearth Talk', 'talk', 'Hearth Talk'], ['plug
       if (type === 'link') await expect(tab.getByRole('heading', { name: 'Pasted room' })).toBeVisible()
       else {
         await expect(tab.getByText('Joining as Alex Morgan')).toBeVisible()
-        await expect(tab.getByRole('button', { name: type === 'talk' ? 'Start with video' : 'Start', exact: true })).toBeEnabled()
+        await expect(tab.getByRole('button', { name: 'Start', exact: true })).toBeEnabled()
         await expect(tab.getByRole('button', { name: 'End meeting' })).toBeVisible()
       }
       await tab.close()

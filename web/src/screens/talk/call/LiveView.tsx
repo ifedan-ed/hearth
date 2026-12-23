@@ -11,8 +11,9 @@ import * as live from './live'
 import './live.css'
 
 // Devices: choosing the microphone, camera and speaker, its own chunk
-// loaded on the first press.
+// loaded on the first press. The large grid's pages are one too.
 const Devices = lazy(() => import('./Devices'))
+const Pages = lazy(() => import('./Pages'))
 // Extras: the whiteboard and breakout rooms (Extras.tsx), their own chunk
 // once the call is on.
 const Extras = lazy(() => import('./Extras'))
@@ -29,7 +30,8 @@ const screenShare = () => typeof navigator.mediaDevices?.getDisplayMedia === 'fu
 // so the call's view carries nothing of them.
 export default function LiveView({ full, tools, aside }: { full: boolean; tools?: ReactNode; aside?: ReactNode }) {
   const l = useSyncExternalStore(live.subscribe, live.getLive)
-  const [devicesOpen, setDevicesOpen] = useState(false)
+  // devices: the kind whose arrow, or '' when Devices itself, was pressed.
+  const [devices, setDevices] = useState<string | null>(null)
   if (!l) return null
   const room = live.lkRoom()
   const title = l.title
@@ -41,6 +43,8 @@ export default function LiveView({ full, tools, aside }: { full: boolean; tools?
   // ends the call, "Call ended"), then the ring.
   const status = l.phase === 'connecting' ? 'Connecting' : l.phase === 'over' ? l.note || 'Call ended' : l.reconnecting || l.stalled ? 'Reconnecting'
     : l.waitingFor ? `Waiting for ${l.waitingFor} to reconnect` : waiting ? 'Calling' : ''
+  // The arrow beside the microphone and the camera, on computers.
+  const arrow = (kind: string) => !handheld() && <Ctl icon="chevronDown" label={`Choose ${kind}`} onClick={() => setDevices(kind)} />
   if (!full) {
     return (
       <div className="call-mini" data-surface="card" role="region" aria-label={`Call: ${title}`}>
@@ -68,18 +72,20 @@ export default function LiveView({ full, tools, aside }: { full: boolean; tools?
       <Stage tiles={tiles} grid={l.grid} />
       <footer className="call-controls" role="toolbar" aria-label="Call controls">
         <Ctl big icon={l.mic ? 'micOn' : 'micOff'} label={l.mic ? 'Mute' : 'Unmute'} on={!l.mic} onClick={live.toggleMic} disabled={off} />
+        {arrow('microphone')}
         <Ctl big icon={l.camera ? 'video' : 'videoOff'} label={l.camera ? 'Turn camera off' : 'Turn camera on'} on={!l.camera} onClick={live.toggleCamera} disabled={off} />
+        {arrow('camera')}
         {handheld() && l.camera && <Ctl big icon="cameraFlip" label="Switch camera" onClick={live.flipCamera} />}
         {screenShare() && <Ctl big icon="screenShare" label={l.screen ? 'Stop sharing' : 'Share screen'} active={l.screen} onClick={live.toggleScreen} disabled={off} />}
         <Ctl big icon="hand" label={l.hand ? 'Lower hand' : 'Raise hand'} active={l.hand} onClick={live.toggleHand} disabled={off} />
         {tools}
         {off ? waitingBoard : <Suspense fallback={waitingBoard}><Extras /></Suspense>}
-        <Ctl big icon="devices" label="Devices" onClick={() => setDevicesOpen(true)} />
+        <Ctl big icon="devices" label="Devices" onClick={() => setDevices('')} />
         <Ctl big icon="hangUp" label="Leave" danger onClick={live.hangUp} />
       </footer>
       {aside}
       {room && [...room.remoteParticipants.values()].map((p) => <Sounds key={p.identity} p={p} />)}
-      {devicesOpen && <Suspense fallback={null}><Devices onClose={() => setDevicesOpen(false)} /></Suspense>}
+      {devices !== null && <Suspense><Devices first={devices} onClose={() => setDevices(null)} /></Suspense>}
     </div>
   )
 }
@@ -114,13 +120,7 @@ function Stage({ tiles, grid, mini }: { tiles: Tile[]; grid: boolean; mini?: boo
     return (
       <>
         <div className="call-stage grid" style={{ ['--cols' as string]: cols }}>{shown.map((t) => <TileView key={t.key} t={t} />)}</div>
-        {pages > 1 && (
-          <nav className="call-pages" aria-label="Pages">
-            <Ctl icon="chevronLeft" label="Previous page" onClick={() => live.setPage(at - 1)} disabled={at === 0} />
-            <span>{at + 1} / {pages}</span>
-            <Ctl icon="chevron" label="Next page" onClick={() => live.setPage(at + 1)} disabled={at === pages - 1} />
-          </nav>
-        )}
+        {pages > 1 && <Suspense><Pages at={at} pages={pages} /></Suspense>}
       </>
     )
   }

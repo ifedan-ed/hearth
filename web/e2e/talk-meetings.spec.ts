@@ -156,7 +156,7 @@ test('a late meeting ticket is left on Cancel or pagehide and kept by a fresh Jo
   await page.goto(`/meet/${ev.talkMeeting}`)
   await page.getByLabel('Your name').fill('Gail Guest')
   await page.getByRole('button', { name: 'Continue' }).click()
-  const join = page.getByRole('button', { name: 'Join with audio only' })
+  const join = page.getByRole('button', { name: 'Join', exact: true })
   const cancel = page.getByRole('button', { name: 'Cancel' })
   const call = page.getByRole('dialog', { name: `Call: ${title}` })
   const leaves: string[] = []
@@ -187,7 +187,7 @@ test('a late meeting ticket is left on Cancel or pagehide and kept by a fresh Jo
     let send!: () => void
     const ready = new Promise<void>((resolve) => { send = resolve })
     gates.push({ accept, ready })
-    await target.getByRole('button', { name: 'Join with audio only' }).click()
+    await target.getByRole('button', { name: 'Join', exact: true }).click()
     const id = await accepted
     expect(await current()).toBe(id)
     return { id, send }
@@ -374,15 +374,15 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
     // A failed join must explain what happened and allow a fresh attempt.
     await guest.route(`**/talk/meet/${ev.talkMeeting}/call`, route =>
       route.fulfill({ status: 503, json: { message: 'Meeting temporarily unavailable' } }), { times: 1 })
-    await guest.getByRole('button', { name: 'Join with audio only' }).click()
+    await guest.getByRole('button', { name: 'Join', exact: true }).click()
     await expect(guest.getByRole('alert')).toHaveText('Meeting temporarily unavailable')
     // The guest waits in the lobby; the organiser sees them there and
     // lets them in, and the guest's page joins by itself.
-    await guest.getByRole('button', { name: 'Join with video' }).click()
+    await guest.getByRole('button', { name: 'Join', exact: true }).click()
     await expect(guest.getByRole('status').filter({ hasText: 'Waiting for someone to let you in' })).toBeVisible()
     await guest.getByRole('button', { name: 'Cancel' }).click()
     await expect(guest.getByRole('alert')).toHaveCount(0)
-    await guest.getByRole('button', { name: 'Join with video' }).click()
+    await guest.getByRole('button', { name: 'Join', exact: true }).click()
     await expect(guest.getByText('Waiting for someone to let you in')).toBeVisible()
     await shot(guest, info, 'm4-guest-waiting')
     const lobby = page.getByRole('region', { name: 'Waiting to join' })
@@ -390,7 +390,7 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
     await shot(page, info, 'm5-organiser-lobby')
     await lobby.getByRole('button', { name: 'Let Gail Guest in' }).click()
     await inCall(guest, title)
-    await page.getByRole('button', { name: /^(Start|Join) with video$/ }).click()
+    await page.getByRole('button', { name: /^(Start|Join)$/ }).click()
     await inCall(page, title)
     // Each sees the other in the call.
     const adaCall = page.getByRole('dialog', { name: `Call: ${title}` })
@@ -474,7 +474,7 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
     await late.goto(`/meet/${ev.talkMeeting}`)
     await late.getByLabel('Your name').fill('Hal Late')
     await late.getByRole('button', { name: 'Continue' }).click()
-    await late.getByRole('button', { name: 'Join with audio only' }).click()
+    await late.getByRole('button', { name: 'Join', exact: true }).click()
     await inCall(late, title)
     const halCall = late.getByRole('dialog', { name: `Call: ${title}` })
     await halCall.getByRole('button', { name: /^Chat/ }).click()

@@ -1,0 +1,6 @@
+/* The microphone's level bar (Level.tsx). */
+.mic-level { height: 6px; width: 100%; overflow: hidden; border-radius: var(--radius-pill); background: var(--surface-3); }
+.mic-level span { display: block; height: 100%; border-radius: inherit; background: var(--ok); transform: scaleX(0); transform-origin: left; }
+/* A device in the call's Devices, and beside the speaker its Test. */
+.call-device { display: flex; gap: 8px; }
+.call-device select { flex: 1; min-width: 0; text-overflow: ellipsis; }

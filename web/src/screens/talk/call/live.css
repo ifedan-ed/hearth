@@ -17,8 +17,6 @@
   display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr);
 }
 .call-stage.speaker { flex-direction: column; }
-/* A large grid's pages: the arrows and where one is, under the tiles. */
-.call-pages { display: flex; align-items: center; justify-content: center; gap: 12px; font-variant-numeric: tabular-nums; }
 .call-main { flex: 1; min-height: 0; display: flex; }
 .call-strip { display: flex; gap: 8px; overflow-x: auto; flex: none; height: 112px; }
 .call-strip .call-tile { width: 150px; flex: none; }
@@ -48,6 +46,8 @@
   background: var(--on-media-hover); color: var(--on-colour);
 }
 .call-ctl.big { width: 56px; height: 56px; }
+/* The arrow that chooses a device, against its button. */
+.call-controls > .call-ctl:not(.big) { width: 24px; height: 56px; margin-left: -8px; border-radius: var(--radius-lg); }
 .call-ctl.off { background: var(--on-colour); color: var(--media-bg); }
 .call-ctl.active { background: var(--accent); color: var(--accent-text); }
 .call-ctl.danger { background: var(--danger-fill); color: var(--on-colour); }

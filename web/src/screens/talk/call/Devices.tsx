@@ -1,19 +1,26 @@
-// The call's Devices dialog (LiveView.tsx): the microphone, the camera
-// and (where the browser lets a page choose) the speaker. Its own chunk,
-// loaded on the first press of Devices.
-import { useEffect, useState } from 'react'
-import { RoomEvent, supportsAudioOutputSelection } from 'livekit-client'
-import { Dialog } from '../../../ui/ui'
+// The call's Devices dialog (LiveView.tsx): the microphone with its level,
+// the camera and (where the browser lets a page choose) the speaker with a
+// test sound. Its own chunk, loaded on the first press of Devices or of an
+// arrow beside the microphone or the camera.
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { RoomEvent, supportsAudioOutputSelection, Track } from 'livekit-client'
+import { Button, Dialog } from '../../../ui/ui'
+import { testSound } from './hear'
+import Level from './Level'
 import * as live from './live'
+import { keep } from './picks'
 
-// Devices picks the microphone, the camera and (where the browser lets a
-// page choose) the speaker.
-export default function Devices({ onClose }: { onClose: () => void }) {
+// first is the row whose arrow was pressed ('microphone', 'camera'); it
+// has the focus.
+export default function Devices({ first, onClose }: { first: string; onClose: () => void }) {
   const [list, setList] = useState<Record<string, MediaDeviceInfo[]>>({})
   // Enumeration can list outputs even when the SDK cannot route to
   // one. Show the system route in that case, and keep inputs selectable.
   const speaker = supportsAudioOutputSelection()
   const [unavailable, setUnavailable] = useState('')
+  const [trying, setTrying] = useState(false)
+  // Drawn again as the call is: a device changed, the microphone muted.
+  const l = useSyncExternalStore(live.subscribe, live.getLive)
   // Listed on opening, and again while open when a device comes or goes
   // (a headset plugged in or out).
   useEffect(() => {
@@ -35,20 +42,34 @@ export default function Devices({ onClose }: { onClose: () => void }) {
     }
   }, [speaker])
   const room = live.lkRoom()
+  const mic = l?.mic ? room?.localParticipant.getTrackPublication(Track.Source.Microphone)?.track?.mediaStreamTrack : undefined
   const rows: Array<[MediaDeviceKind, string]> = [['audioinput', 'Microphone'], ['videoinput', 'Camera'], ['audiooutput', 'Speaker']]
+  const test = async () => {
+    setUnavailable('')
+    setTrying(true)
+    await testSound(room?.getActiveDevice('audiooutput')).catch(() => setUnavailable('Speaker'))
+    setTrying(false)
+  }
   return (
     <Dialog open title="Devices" onClose={onClose}>
       <div className="stack">
         {rows.filter(([k]) => (list[k]?.length ?? 0) > 0).map(([k, label]) => (
-          <label key={k} className="field">
-            <span>{label}</span>
-            <select value={room?.getActiveDevice(k) ?? ''} onChange={async (e) => {
-              setUnavailable('')
-              if (await live.useDevice(k, e.target.value) === false) setUnavailable(label)
-            }}>
-              {list[k].map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `${label} ${i + 1}`}</option>)}
-            </select>
-          </label>
+          <div key={k} className="field">
+            <label htmlFor={`call-${k}`}>{label}</label>
+            <div className="call-device">
+              <select id={`call-${k}`} autoFocus={label.toLowerCase() === first} value={room?.getActiveDevice(k) ?? ''} onChange={async (e) => {
+                const id = e.target.value
+                setUnavailable('')
+                const ok = await live.useDevice(k, id)
+                if (ok) keep({ [k]: id })
+                else if (ok === false) setUnavailable(label)
+              }}>
+                {list[k].map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `${label} ${i + 1}`}</option>)}
+              </select>
+              {k === 'audiooutput' && <Button onClick={() => void test()} disabled={trying}>Test</Button>}
+            </div>
+            {k === 'audioinput' && <Level track={mic} />}
+          </div>
         ))}
         {!speaker && <p className="muted">Use your device’s audio controls to switch speakers.</p>}
         {unavailable && <p role="status">{unavailable} unavailable. Check the connection or choose another device.</p>}

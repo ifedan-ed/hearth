@@ -1,0 +1,22 @@
+/* Getting ready for a meeting's call (Ready.tsx): the toggles over the
+   picture (whose dark box is the page's own, meet.css) and the devices
+   under Join. */
+.meet-preview video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+.meet-card .meet-preview p { max-width: 320px; padding: 0 16px; font-size: var(--font-size-300); }
+.ready-toggles { position: absolute; left: 0; right: 0; bottom: 12px; display: flex; justify-content: center; gap: 12px; }
+.ready-toggle {
+  display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+  background: color-mix(in srgb, var(--media-bg) 72%, var(--on-colour)); color: var(--on-colour);
+}
+.ready-toggle.off { background: var(--danger-fill); }
+.ready-toggle:focus-visible { outline-color: var(--on-colour); }
+@media (hover: hover) { .ready-toggle:hover { filter: brightness(1.15); } }
+.ready-choices { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+/* A row: the kind, which one, its Test; the level and any words below. */
+.ready-choice { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; color: var(--text); }
+.ready-choice select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.ready-choice select:not(:has(+ .btn)) { grid-column: 2 / -1; }
+.ready-choice > .btn { justify-self: start; }
+.ready-choice > .mic-level, .ready-choice > p { grid-column: 2 / -1; }
+.ready-choice > p { font-size: var(--font-size-300); color: var(--muted); text-align: left; }
+.meet-form .ready-choice .btn { width: auto; }
