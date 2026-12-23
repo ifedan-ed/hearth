@@ -380,6 +380,31 @@ date (`2026-12-23.md`). `{id}` is the section's id.
   the right to edit the diary; opening one needs only the right to read
   it.
 
+## Tags in notes
+
+A page's tags are `#tag` in its text and the list `tags:` at the top of
+its file.
+
+- `GET /api/v1/notes/tags` lists the tags of the pages the person can see,
+  their own and those shared with them, by name, each with its `count` of
+  pages. A tag counts the pages of those under it: `garden` counts
+  `garden/party`.
+- `GET /api/v1/notes/search?q=tag:garden` answers the pages with a tag, the
+  ones changed last first. Words after it narrow the search:
+  `tag:garden plan`. For the next page, send the answer's `next` back as
+  `cursor`.
+- `GET /api/v1/notes/pages/{id}` has the page's own list in `tags`. Tags in
+  the text are in `doc`.
+- `PATCH /api/v1/notes/pages/{id}` with `addTag` or `removeTag` changes
+  that list by one tag. The text stays as it is.
+- `POST /api/v1/notes/tags/rename` with `from` and `to` renames a tag, and
+  those under it, on every page the person may edit, in the text and in
+  the lists. The answer says how many pages it `changed`, and how many it
+  `skipped` because the person may only read them or they could not be
+  saved. A name already in use makes the two one tag. It answers 404 when
+  no page has the tag, and 403 when the person may edit none of the pages
+  that do.
+
 ## Webhooks and bots
 
 A Talk webhook lets a service post into a Standard chat:

@@ -164,6 +164,37 @@ Each page's menu (Page actions) has:
 
 To rename a page, change its title at the top of the page.
 
+### Tags
+
+A tag marks pages that belong together, whichever notebook they are in.
+
+- To tag a page, type the tag in Add tag under its title and press Enter.
+- Or type it in the text: #garden. While you type, Notes offers the tags
+  you already have. Press Tab for the first, or choose one.
+- To take a tag off a page, click the cross beside it. A tag in the text
+  loses its # and the word stays.
+
+A tag has letters, digits, - and _, and cannot be a number alone. Spaces
+become -. A / puts one tag under another: a page tagged #garden/party
+shows under garden too.
+
+Tags, in the navigation, lists every tag with the number of pages that
+have it. Click a tag for its pages, from your own notebooks and from
+those shared with you.
+
+![Tags: every tag, and the pages of one](../images/notes-tags.png)
+
+To rename a tag everywhere:
+
+1. Open the tag and click Rename tag.
+2. Type the new name and click Rename.
+
+The dialog says how many pages it changes. A name that another tag has
+makes the two one tag. Pages you can only read keep the old name.
+
+In a search, tag:garden finds the pages with a tag, and tag:garden plan
+those that also hold the word.
+
 To move or delete several pages at once, select them in the list (Ctrl
 or Shift with a click, or a long press on a phone) and use the bar that
 appears.
@@ -242,6 +273,8 @@ _resources folder. This means:
 - versions, trash and sharing work as for any file;
 - a page changed outside Notes shows the change the next time you open
   it.
+- a page's tags are in the file: in its text, and in the list tags: at its
+  top, where Obsidian and other apps read them too;
 - a notebook's colours, order and whether it is a diary are in its
   _notebook.json file.
 

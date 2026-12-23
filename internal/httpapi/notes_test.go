@@ -319,6 +319,10 @@ func TestNotesEveryEndpointChecksAccess(t *testing.T) {
 		{method: "DELETE", path: pg + "/presence", read: true},
 		{method: "GET", path: "/api/v1/notes/search?q=plan", read: true},
 		{method: "GET", path: "/api/v1/notes/recent", read: true},
+		{method: "GET", path: "/api/v1/notes/tags", read: true},
+		// The tag goes under itself, so each may rename it in turn.
+		{method: "PATCH", path: pg, body: map[string]any{"addTag": "team"}},
+		{method: "POST", path: "/api/v1/notes/tags/rename", body: map[string]any{"from": "team", "to": "team/plan"}},
 		{method: "GET", path: "/api/v1/notes/by-file/" + itoa(num(t, p, "fileId")), read: true},
 		{method: "POST", path: "/api/v1/notes/clip", body: map[string]any{"sectionId": sec, "url": "https://example.org/a", "html": "<p>clipped</p>", "selection": true}},
 		// Reading a clipboard touches nobody's notes: anyone signed in.

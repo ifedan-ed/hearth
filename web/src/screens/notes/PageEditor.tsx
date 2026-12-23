@@ -21,7 +21,7 @@ import { useLinkedFile } from '../files/useLinkedFile'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { NavToggle } from '../../ui/layout'
 import { Icon, type IconName } from '../../ui/icons'
-import { Avatar, Button, Dialog, Loading, toast } from '../../ui/ui'
+import { Avatar, Loading, toast } from '../../ui/ui'
 import { NoteSync } from './collab'
 import { EditorTarget } from '../../ui/dictate/editor'
 import { extensionsFor, type PageCtx } from './extensions'
@@ -35,6 +35,10 @@ import { holdPage } from '../../lib/stale'
 
 // Photos from the person's own Immich, inserted as pictures (when connected).
 const ImmichPicker = lazy(() => import('../immich/Picker').then((m) => ({ default: m.ImmichPicker })))
+
+// Linking to a page, on the first press; a page's tags, beside the page.
+const LinkDialog = lazy(() => import('./LinkDialog'))
+const TagBar = lazy(() => import('./TagBar'))
 
 const SAVE_AFTER = 1500
 
@@ -328,13 +332,17 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
               readOnly={!page.canEdit} aria-label="Page title" placeholder="Page title" maxLength={200} />
             <div className="note-date">{new Date(page.created).toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
           </>}
+          {/* The row keeps its height while the tags load: the text under
+              it does not move. */}
+          {(page.canEdit || !!page.tags.length) && !editor ? <div className="note-tags" /> : editor &&
+            <Suspense fallback={page.canEdit ? <div className="note-tags" /> : null}><TagBar key={page.etag} page={page} editor={editor} /></Suspense>}
           <div ref={bodyRef}><EditorContent editor={editor} /></div>
           <Backlinks refs={page.backlinks} />
         </div>
       </div>
       {immich && <Suspense fallback={null}><ImmichPicker action="Insert" onClose={() => setImmich(false)} onPick={(files) => { setImmich(false); addPictures(files) }} /></Suspense>}
       {linked.viewer}
-      {linkOpen && editor && <LinkDialog editor={editor} self={page.id} onClose={() => setLinkOpen(false)} />}
+      {linkOpen && editor && <Suspense fallback={null}><LinkDialog editor={editor} self={page.id} onClose={() => setLinkOpen(false)} /></Suspense>}
       {sketchNew && editor && (
         <SketchEditor create={async (png) => {
           const r = await napi.addFile(page.id, png, 'sketch.excalidraw.png')
@@ -424,43 +432,6 @@ function Toolbar({ editor, onLink, onPicture, onImmich, onInk, onSketch, dictate
       </div>
       {s.table && <TableBar editor={editor} />}
     </div>
-  )
-}
-
-// LinkDialog finds a page and links to it: the selection becomes the
-// link, or the page's title is written as one. The link is made by the
-// page's id; the server writes it into the file by name ([[Page]], the
-// shortest name that is unique where it is), so the name is always one
-// that resolves.
-function LinkDialog({ editor, self, onClose }: { editor: Editor; self: string; onClose: () => void }) {
-  const [q, setQ] = useState('')
-  const [hits, setHits] = useState<PageRef[]>([])
-  useEffect(() => {
-    let live = true
-    const t = setTimeout(() => {
-      const run = q.trim() ? napi.search(q) : napi.recent()
-      void run.then((r) => { if (live) setHits(r.filter((x) => x.id !== self)) }, () => {})
-    }, 150)
-    return () => { live = false; clearTimeout(t) }
-  }, [q, self])
-  const pick = (r: PageRef) => {
-    const href = 'note:' + r.id
-    const { empty } = editor.state.selection
-    if (empty) editor.chain().focus().insertContent({ type: 'text', text: r.title, marks: [{ type: 'link', attrs: { href } }] }).insertContent({ type: 'text', text: ' ' }).run()
-    else editor.chain().focus().setLink({ href }).run()
-    onClose()
-  }
-  return (
-    <Dialog open title="Link to a page" onClose={onClose}>
-      <input className="input" autoFocus placeholder="Search pages" aria-label="Search pages" value={q} onChange={(e) => setQ(e.target.value)} />
-      <ul className="note-link-hits">
-        {hits.map((h) => (
-          <li key={h.id}><button type="button" onClick={() => pick(h)}><strong>{h.title}</strong><span className="muted">{h.notebook} › {h.section}</span></button></li>
-        ))}
-        {hits.length === 0 && <li className="muted">No pages found</li>}
-      </ul>
-      <div className="actions"><Button onClick={onClose}>Cancel</Button></div>
-    </Dialog>
   )
 }
 

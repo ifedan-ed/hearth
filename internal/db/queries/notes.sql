@@ -102,6 +102,29 @@ WHERE e.storage_key = ANY(sqlc.arg(keys)::text[]) AND e.path LIKE 'Notebooks/%/%
 ORDER BY ts_rank(p.search, to_tsquery('simple', sqlc.arg(query)::text)) DESC, p.updated_at DESC, p.id DESC
 LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 
+-- The same among the pages that have every one of these tags (lower
+-- case), a tag standing for those under it too (area: area/topic). With no
+-- words, the pages changed last come first.
+-- name: SearchNotePagesTagged :many
+SELECT p.id, p.file_id, p.title, left(p.body, 300)::text AS snippet, p.updated_at
+FROM note_pages p JOIN fs_entries e ON e.id = p.file_id
+WHERE e.storage_key = ANY(sqlc.arg(keys)::text[]) AND e.path LIKE 'Notebooks/%/%/%.md'
+  AND NOT EXISTS (SELECT 1 FROM unnest(sqlc.arg(tags)::text[]) AS want(tag)
+      WHERE NOT EXISTS (SELECT 1 FROM note_tags t WHERE t.page_id = p.id
+          AND (lower(t.tag) = want.tag OR starts_with(lower(t.tag), want.tag || '/'))))
+  AND (sqlc.arg(query)::text = '' OR p.search @@ to_tsquery('simple', sqlc.arg(query)::text) OR p.title ILIKE '%' || sqlc.arg(pattern)::text || '%')
+ORDER BY CASE WHEN sqlc.arg(query)::text = '' THEN 0 ELSE ts_rank(p.search, to_tsquery('simple', sqlc.arg(query)::text)) END DESC, p.updated_at DESC, p.id DESC
+LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
+
+-- Every tag of every page of these storages: the Tags list counts them
+-- once the pages one cannot see are taken out, and a rename finds its
+-- pages.
+-- name: NoteTagsIn :many
+SELECT t.tag, t.page_id, p.file_id
+FROM note_tags t JOIN note_pages p ON p.id = t.page_id JOIN fs_entries e ON e.id = p.file_id
+WHERE e.storage_key = ANY(sqlc.arg(keys)::text[]) AND e.path LIKE 'Notebooks/%/%/%.md'
+ORDER BY t.page_id, t.tag;
+
 -- name: RecentNotePages :many
 SELECT p.id, p.file_id, p.title, left(p.body, 200)::text AS snippet, p.updated_at
 FROM note_pages p JOIN fs_entries e ON e.id = p.file_id

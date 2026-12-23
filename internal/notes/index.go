@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -346,11 +347,13 @@ func (s *Service) resolveTo(ctx context.Context, q *store.Queries, title string)
 // setTagsAnchors writes a page's tags (its text's and its front
 // matter's) and its anchors (headings and block ids).
 func setTagsAnchors(ctx context.Context, q *store.Queries, id string, d *doc.Node, meta doc.Meta) error {
-	tags := append(append([]string(nil), meta.Tags...), doc.Tags(d)...)
-	for i := range tags {
-		tags[i] = strings.TrimPrefix(tags[i], "#")
+	tags := append([]string{}, listTags(meta)...)
+	for _, t := range doc.Tags(d) {
+		if !slices.ContainsFunc(tags, func(x string) bool { return strings.EqualFold(x, t) }) {
+			tags = append(tags, t)
+		}
 	}
-	p := store.SetNoteTagsAnchorsParams{PageID: id, Tags: append([]string{}, tags...), Seqs: []int32{}, Keys: []string{}, Levels: []int32{}}
+	p := store.SetNoteTagsAnchorsParams{PageID: id, Tags: tags, Seqs: []int32{}, Keys: []string{}, Levels: []int32{}}
 	for i, a := range doc.Anchors(d) {
 		p.Seqs = append(p.Seqs, int32(i+1))
 		p.Keys = append(p.Keys, a.Key)

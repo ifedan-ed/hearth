@@ -30,6 +30,9 @@ async function inCalendar(page: Page, day: string) {
   const cal = list(page).getByRole('group', { name: 'Days' })
   const cell = cal.getByRole('button', { name: new RegExp(`^${written(day, 'en-US')}`) })
   // The list stands once the days have come, so a day's mark can be told.
+  // The calendar first: a browser that does not know the section for a
+  // diary yet shows its pages as a plain list for a moment.
+  await expect(cal).toBeVisible()
   await expect(list(page).getByRole('grid', { name: 'Pages' })).toBeVisible()
   for (let i = 0; i < 24 && !(await cell.count()); i++) await cal.getByRole('button', { name: 'Previous month' }).click()
   return cell

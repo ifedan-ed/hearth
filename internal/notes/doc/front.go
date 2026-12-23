@@ -2,6 +2,8 @@ package doc
 
 import (
 	"encoding/json"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -9,8 +11,9 @@ import (
 
 // Front matter: the lines between "---" fences at the top of a page file.
 //
-// Hearth owns four keys (hearth-id, created, order, also-in) and reads
-// three more it does not write (tags, onenote-level, template). Every
+// Hearth owns four keys (hearth-id, created, order, also-in), reads two
+// more it does not write (onenote-level, template), and writes the
+// person's own list of tags (tags) only when they change it. Every
 // other line is somebody else's (Obsidian's aliases, Joplin's source, an
 // editor's own keys) and is copied exactly as it was: Hearth sets its keys
 // in place, line by line, and never re-serialises the YAML (B3, step 6 of
@@ -24,6 +27,9 @@ const (
 	KeyCreated = "created"
 	KeyOrder   = "order"
 	KeyAlsoIn  = "also-in"
+	// KeyTags is the person's list of tags, shared with other tools: set
+	// when they add or remove one, in the form the file has it in.
+	KeyTags = "tags"
 )
 
 // ownKeys are the keys Hearth writes, in the order a new page has them.
@@ -34,8 +40,9 @@ var ownKeys = []string{KeyID, KeyCreated, KeyOrder, KeyAlsoIn}
 // the page was made; Order is its place among its siblings (a fractional
 // key, compared as a string: docs/notes-syntax/README.md, "Order");
 // AlsoIn lists the other sections that show the page, as
-// "Notebook/Section" from /Notebooks. Tags and Level are read, never
-// written (the person's tags; the OneNote importer's subpage level).
+// "Notebook/Section" from /Notebooks. Tags are the person's, written only
+// by a change of them; Level (the OneNote importer's subpage level) is
+// read, never written.
 type Meta struct {
 	ID      string
 	Created time.Time
@@ -260,7 +267,7 @@ func parseMeta(lines []string) Meta {
 			m.AlsoIn = listValue(block)
 		default:
 			switch key {
-			case "tags":
+			case KeyTags:
 				m.Tags = listValue(block)
 			case "onenote-level":
 				m.Level, _ = strconv.Atoi(scalar(v))
@@ -327,11 +334,12 @@ type MetaChange struct {
 	Created *time.Time
 	Order   *string
 	AlsoIn  *[]string
+	Tags    *[]string
 }
 
 // empty reports whether the change changes nothing.
 func (c MetaChange) empty() bool {
-	return c.ID == nil && c.Created == nil && c.Order == nil && c.AlsoIn == nil
+	return c.ID == nil && c.Created == nil && c.Order == nil && c.AlsoIn == nil && c.Tags == nil
 }
 
 // lines are the new lines of each key the change sets ("" removes).
@@ -401,6 +409,19 @@ func applyFront(fm frontMatter, src []byte, c MetaChange, nl string) (string, bo
 			changed = true
 		}
 	}
+	if c.Tags != nil {
+		from, to, has := keyBlock(lines, KeyTags)
+		var now []string
+		if has {
+			now = listValue(lines[from:to])
+		} else {
+			from, to = lastOwn+1, lastOwn+1
+		}
+		if !slices.Equal(now, *c.Tags) {
+			lines = slices.Concat(lines[:from], tagLines(lines[from:to], *c.Tags), lines[to:])
+			changed = true
+		}
+	}
 	if !changed {
 		return old, false
 	}
@@ -419,4 +440,42 @@ func applyFront(fm frontMatter, src []byte, c MetaChange, nl string) (string, bo
 		b.WriteString(nl)
 	}
 	return b.String(), true
+}
+
+// tagLines are the lines of the tags key: a list below it where the file
+// has one so (block, its lines now), else a list on its line. None for no
+// tags.
+func tagLines(block, tags []string) []string {
+	if len(tags) == 0 {
+		return nil
+	}
+	quoted := make([]string, len(tags))
+	for i, t := range tags {
+		quoted[i] = tagScalar(t)
+	}
+	if len(block) > 1 {
+		if at := strings.IndexByte(block[1], '-'); at >= 0 && strings.TrimSpace(block[1][:at]) == "" {
+			out := []string{KeyTags + ":"}
+			for _, q := range quoted {
+				out = append(out, block[1][:at]+"- "+q)
+			}
+			return out
+		}
+	}
+	return []string{KeyTags + ": [" + strings.Join(quoted, ", ") + "]"}
+}
+
+// plainTagRe is a tag YAML reads as itself without quotes; the words it
+// would read as true, false or nothing are the exceptions.
+var plainTagRe = regexp.MustCompile(`^[\p{L}_][\p{L}\p{N}_/-]*$`)
+
+func tagScalar(t string) string {
+	switch strings.ToLower(t) {
+	case "true", "false", "yes", "no", "on", "off", "y", "n", "null":
+	default:
+		if plainTagRe.MatchString(t) {
+			return t
+		}
+	}
+	return strconv.Quote(t)
 }

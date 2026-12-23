@@ -355,6 +355,17 @@ test('spaces, notes, tables, deck', async ({ page, baseURL }) => {
     await page.getByRole('button', { name: 'Today' }).click()
     await expect(page.getByRole('textbox', { name: 'Page text' })).toContainText('market')
   })
+  await shot(page, 'notes-tags', async () => {
+    const a = await api(baseURL!, 'alex', password)
+    const pages = (await a.call('GET', '/notes/recent')).pages.filter((p: { notebook: string }) => p.notebook === 'Project')
+    for (const [i, tags] of [['launch', 'venue'], ['launch'], ['launch/budget'], ['venue']].entries()) {
+      for (const addTag of pages[i] ? tags : []) await a.call('PATCH', `/notes/pages/${pages[i].id}`, { addTag })
+    }
+    await a.dispose()
+    await page.goto(`/notes/p/${pages[0].id}?t=launch`)
+    await expect(page.getByRole('list', { name: 'Pages tagged launch' }).getByRole('link')).toHaveCount(3)
+    await expect(page.getByRole('group', { name: 'Tags' }).getByRole('link', { name: '#venue' })).toBeVisible()
+  })
   await shot(page, 'tables-grid', async () => {
     await page.goto(`/tables/${s.table}`)
     await expect(page.getByText('Send invitations')).toBeVisible()

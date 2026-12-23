@@ -281,6 +281,56 @@ func Tags(d *Node) []string {
 	return out
 }
 
+// RenameTags is a copy of a document with the tags in its text (not in
+// code) mapped by f, and whether any changed.
+func RenameTags(d *Node, f func(tag string) string) (*Node, bool) {
+	changed := false
+	var walk func(n *Node) *Node
+	walk = func(n *Node) *Node {
+		c := *n
+		if n.Type == "codeBlock" || n.Type == "markdown" {
+			return &c
+		}
+		if n.Type == "text" && !hasMark(n.Marks, "code") && strings.IndexByte(n.Text, '#') >= 0 {
+			var b strings.Builder
+			at := 0
+			for _, m := range hashtagRe.FindAllStringSubmatchIndex(n.Text, -1) {
+				raw := n.Text[m[2]:m[3]]
+				t := strings.Trim(raw, "/")
+				if to := f(t); to != t {
+					from := m[2] + strings.Index(raw, t)
+					b.WriteString(n.Text[at:from] + to)
+					at = from + len(t)
+					changed = true
+				}
+			}
+			c.Text = b.String() + n.Text[at:]
+		}
+		if n.Content != nil {
+			c.Content = make([]*Node, len(n.Content))
+			for i, k := range n.Content {
+				c.Content[i] = walk(k)
+			}
+		}
+		return &c
+	}
+	out := walk(d)
+	return out, changed
+}
+
+// CleanTag is a tag as a person typed it made one Notes can write
+// anywhere: no '#', words joined with '-'. False when nothing of it can be
+// a tag.
+func CleanTag(s string) (string, bool) {
+	s = strings.Join(strings.Fields(strings.TrimLeft(strings.TrimSpace(s), "#")), "-")
+	s = strings.Trim(s, "/")
+	m := hashtagRe.FindStringSubmatch("#" + s)
+	if s == "" || m == nil || m[1] != s || strings.IndexFunc(s, func(r rune) bool { return !unicode.IsDigit(r) }) < 0 {
+		return "", false
+	}
+	return s, true
+}
+
 // Anchor is a place in a page a link can point at: a heading (Key its
 // text) or a block with an id (Key "^id").
 type Anchor struct {

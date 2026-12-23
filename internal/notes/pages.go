@@ -69,6 +69,7 @@ type NotePage struct {
 	YSeq       int64         `json:"yseq"`
 	Backlinks  []NotePageRef `json:"backlinks"`
 	Placements []NoteRef     `json:"placements" doc:"Other sections this page is filed in"`
+	Tags       []string      `json:"tags" doc:"The tags in the page's own list (its file's tags:); those written in its text as #tag are in doc"`
 }
 
 // listed is one page file found under a section, before ordering.
@@ -360,7 +361,7 @@ func (s *Service) Page(ctx context.Context, u files.User, id string) (NotePage, 
 		}
 	}
 	p := NotePage{ID: id, Title: row.Title, FileID: n.ID, Path: n.Path, CanEdit: canEdit(n), Created: row.CreatedAt, Updated: row.UpdatedAt,
-		ETag: n.ETag, Doc: d, Backlinks: []NotePageRef{}, Placements: []NoteRef{}}
+		ETag: n.ETag, Doc: d, Backlinks: []NotePageRef{}, Placements: []NoteRef{}, Tags: listTags(f.Meta)}
 	p.Section, p.Notebook = s.whereIs(ctx, n.Path, row)
 	y, err := s.q().NoteYState(ctx, id)
 	if err != nil {
@@ -679,6 +680,9 @@ func (s *Service) write(ctx context.Context, u files.User, id string, n files.No
 	if mc.AlsoIn != nil {
 		meta.AlsoIn = *mc.AlsoIn
 	}
+	if mc.Tags != nil {
+		meta.Tags = *mc.Tags
+	}
 	uid := u.ID
 	e.etag, e.mtime, e.saved = wn.ETag, wn.MTime, true
 	if _, err := s.indexDoc(ctx, e, meta, saved.Doc, &uid); err != nil {
@@ -717,6 +721,11 @@ type NotePageChange struct {
 	// After puts the page just after its sibling with this id; "" puts
 	// it first.
 	After *string `json:"after,omitempty" doc:"Put the page after the page with this id; empty puts it first"`
+	// AddTag and RemoveTag change the page's own list of tags by one, so
+	// two people at once keep both changes and a tag another tool wrote
+	// stays as it is.
+	AddTag    string `json:"addTag,omitempty" maxLength:"100" doc:"Put a tag in the page's own list (its file's tags:)"`
+	RemoveTag string `json:"removeTag,omitempty" maxLength:"100" doc:"Take a tag out of the page's own list"`
 }
 
 // ChangePage applies a NotePageChange.
@@ -747,6 +756,11 @@ func (s *Service) ChangePage(ctx context.Context, u files.User, id string, in No
 			if n, _, err = s.files.Move(ctx, u, n.Path, to, false, nil); err != nil {
 				return NotePage{}, err
 			}
+		}
+	}
+	if in.AddTag != "" || in.RemoveTag != "" {
+		if err := s.changeTags(ctx, u, id, in.AddTag, in.RemoveTag); err != nil {
+			return NotePage{}, err
 		}
 	}
 	if in.After != nil {

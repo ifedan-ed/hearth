@@ -8658,7 +8658,7 @@ export interface paths {
         delete: operations["notes-page-delete"];
         options?: never;
         head?: never;
-        /** Rename a page, move it to another section, or set its place */
+        /** Rename a page, move it to another section, set its place or its tags */
         patch: operations["notes-page-change"];
         trace?: never;
     };
@@ -8824,7 +8824,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Pages whose words or title match */
+        /** Pages whose words or title match; tag:name keeps those with a tag */
         get: operations["notes-search"];
         put?: never;
         post?: never;
@@ -8898,6 +8898,40 @@ export interface paths {
         put?: never;
         /** Make a page in a section */
         post: operations["notes-page-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notes/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tags of the pages you can see, with how many have each */
+        get: operations["notes-tags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notes/tags/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rename a tag, and those under it, on every page you may edit */
+        post: operations["notes-tag-rename"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22321,6 +22355,13 @@ export interface components {
         NSectionCreateInputBody: {
             name: string;
         };
+        NTagRenameInputBody: {
+            from: string;
+            to: string;
+        };
+        NTagsOutputBody: {
+            tags: components["schemas"]["NoteTag"][];
+        };
         NViewersOutputBody: {
             viewers: components["schemas"]["NoteViewer"][];
         };
@@ -22605,6 +22646,8 @@ export interface components {
             /** @description Other sections this page is filed in */
             placements: components["schemas"]["NoteRef"][];
             section: components["schemas"]["NoteRef"];
+            /** @description The tags in the page's own list (its file's tags:); those written in its text as #tag are in doc */
+            tags: string[];
             title: string;
             /** Format: date-time */
             updated: string;
@@ -22613,8 +22656,12 @@ export interface components {
             ystate?: string;
         };
         NotePageChange: {
+            /** @description Put a tag in the page's own list (its file's tags:) */
+            addTag?: string;
             /** @description Put the page after the page with this id; empty puts it first */
             after?: string;
+            /** @description Take a tag out of the page's own list */
+            removeTag?: string;
             /** Format: int64 */
             sectionId?: number;
             title?: string;
@@ -22683,6 +22730,28 @@ export interface components {
             color?: string;
             /** @description A new name; empty keeps it */
             name?: string;
+        };
+        NoteTag: {
+            /**
+             * Format: int64
+             * @description The pages that have it, or one under it
+             */
+            count: number;
+            tag: string;
+        };
+        NoteTagRenamed: {
+            /**
+             * Format: int64
+             * @description The pages changed
+             */
+            changed: number;
+            /**
+             * Format: int64
+             * @description The pages that keep the old name: one may only read them, or they could not be saved
+             */
+            skipped: number;
+            /** @description The new name as written */
+            tag: string;
         };
         NoteUpdate: {
             data: string;
@@ -48898,6 +48967,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotePage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "notes-tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NTagsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "notes-tag-rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NTagRenameInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteTagRenamed"];
                 };
             };
             /** @description Error */

@@ -28,6 +28,7 @@ import DOMPurify from 'dompurify'
 import { DictateInterim } from '../../ui/dictate/editor'
 import { fileURL, napi, resolvePath } from './napi'
 import { mayNeedReading } from './paste'
+import { TagMarks } from './tagkey'
 import { InkView, SketchView } from './views'
 import type { Drawing } from './ink/InkEditor'
 import './source.css'
@@ -381,6 +382,7 @@ export function extensionsFor(ctx: PageCtx | null, extra: AnyExtension[] = []): 
     MarkdownSource,
     MarkdownChip,
     DictateInterim,
+    TagMarks,
     PasteDrop.configure({ ctx }),
     Placeholder.configure({ placeholder: 'Type, paste a picture, or draw' }),
     ...extra,

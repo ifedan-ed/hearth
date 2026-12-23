@@ -6,6 +6,8 @@
 // Routes: /notes (the last section, else one's default folder), /notes/s/<section>, /notes/p/<page>
 // (?s=<section> when opened from a section it is filed in), /notes/new
 // (a page in the default folder, made when missing),
+// /notes/tags (every tag), /notes/tags?t=<tag> (its pages; ?t= on a page
+// keeps them beside it),
 // /notes/file/<file id> (Files opens a page here), /notes/clip (the web
 // clipper's tab).
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -38,6 +40,8 @@ const ColourDialog = lazy(() => import('./Choose').then((m) => ({ default: m.Col
 const SectionPicker = lazy(() => import('./Choose').then((m) => ({ default: m.SectionPicker })))
 // A diary's calendar, years and months, only when one is opened.
 const DiaryList = lazy(() => import('./Diary').then((m) => ({ default: m.DiaryList })))
+const TagsNav = lazy(() => import('./Tags').then((m) => ({ default: m.TagsNav })))
+const TagPages = lazy(() => import('./Tags').then((m) => ({ default: m.TagPages })))
 // The web clipper's tab loads only on /notes/clip, which the bookmarklet
 // opens; opening Notes itself never needs it.
 const ClipScreen = lazy(() => import('./Clip').then((m) => ({ default: m.ClipScreen })))
@@ -90,6 +94,9 @@ function Notes({ path, me }: { path: string; me: number }) {
   const search = useSearch()
   const pageID = match('/notes/p/:id', path)?.id ?? ''
   const fromSection = Number(new URLSearchParams(search).get('s')) || 0
+  const tag = new URLSearchParams(search).get('t') ?? ''
+  const tags = !!tag || path === '/notes/tags'
+  const [tagsOpen, setTagsOpen] = useState(!!tag)
   const routeSection = Number(match('/notes/s/:id', path)?.id) || 0
   const [books, setBooks] = useState<Notebook[] | null>(null)
   const [pages, setPages] = useState<PageInfo[] | null>(null)
@@ -497,13 +504,15 @@ function Notes({ path, me }: { path: string; me: number }) {
             </div>
           )
         })}
+        <NavTreeRow depth={0} name="Tags" icon="tag" href="/notes/tags" active={tags && !(tag && tagsOpen)} fold={{ open: tagsOpen, toggle: () => setTagsOpen(!tagsOpen), label: 'Tags', controls: 'note-tags-list' }} />
+        <div id="note-tags-list" role="group" aria-label="Tags">{tagsOpen && <Suspense fallback={<Loading />}><TagsNav active={tag} /></Suspense>}</div>
       </AppNavigation>
     }>
       {path === '/notes' && allSections.length > 0 &&
         <LandingSection sections={allSections} defaultFolder={defaultFolder} busy={!!(menu || dialog || panel)} />}
       {gone?.path === path ? <NoAccess what={gone.what} /> : <div className="notes-panes">
         <section className={`notes-list${showList ? ' shown' : ''}`} aria-label="Pages">
-          {diary ? (
+          {tags ? <Suspense fallback={<Loading />}><TagPages key={tag} tag={tag} pageID={pageID} /></Suspense> : diary ? (
             <Suspense fallback={<Loading />}>
               <DiaryList key={section} section={section} name={!current || current.notebook.sections.length === 1 ? current?.notebook.name ?? 'Diary' : current.name} canEdit={canEditHere}
                 pageID={pageID} pageTitle={page?.id === pageID ? page.title : ''} version={daysNo} bar={barActions} onMenu={pageMenu} onNewPage={() => void newPage()} />
@@ -545,7 +554,7 @@ function Notes({ path, me }: { path: string; me: number }) {
               <PageEditor key={page.id} page={page} me={me} reload={reload} fullWidth={wide} heading={diary && label(page.title) !== page.title ? label(page.title) : undefined}
                 onRenamed={(p) => { setPage((cur) => cur && { ...cur, title: p.title, path: p.path }); void loadPages(section) }}
                 onMenu={(e) => pageMenu(e, { id: page.id, title: label(page.title), placed: !!fromSection && fromSection !== page.section.id }, page)}
-                back={() => navigate(`/notes/s/${section || page.section.id}`)} />
+                back={() => navigate(tag ? `/notes/tags?t=${encodeURIComponent(tag)}` : `/notes/s/${section || page.section.id}`)} />
             ) : pageError ? <NoAccess what="note" error={pageError} /> : <Loading />
           ) : (
             <Empty icon="notebook" text={section && !sectionError ? 'Pick a page, or make a new one' : 'Pick a section'} />

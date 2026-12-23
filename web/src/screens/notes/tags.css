@@ -1,0 +1,21 @@
+/* A page's tags under its title, the tags in its text, and the known ones
+   offered while one is typed (TagBar.tsx). */
+.note-tag { color: var(--accent); }
+.note-tag-chip { display: inline-flex; align-items: center; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--surface); font-size: var(--font-size-300); max-width: 100%; }
+.note-tag-chip a { display: flex; align-items: center; min-width: 0; padding: 2px 8px; color: var(--text); text-decoration: none; }
+.note-tag-chip a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-tag-chip a:hover { text-decoration: underline; }
+.note-tag-chip button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: var(--radius-sm); }
+.note-tag-chip button:hover { color: var(--text); background: var(--surface-2); }
+.note-tag-add { width: 120px; min-height: 28px; padding: 2px 8px; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; font-size: var(--font-size-300); }
+.note-tag-add:hover, .note-tag-add:focus { border-color: var(--border-dark); }
+.note-tag-offer { position: fixed; z-index: 60; width: 220px; margin: 0; padding: 4px; list-style: none; background: var(--surface-raised); border: 1px solid var(--border-dark); border-radius: var(--radius); box-shadow: var(--shadow-8); }
+.note-tag-offer li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; }
+.note-tag-offer li span { color: var(--muted); font-size: var(--font-size-200); }
+.note-tag-offer li:hover, .note-tag-offer li[aria-selected='true'] { background: var(--surface-2); }
+@media (pointer: coarse) {
+  .note-tag-chip a { min-height: 44px; }
+  .note-tag-chip button { width: 44px; height: 44px; }
+  .note-tag-add { min-height: 44px; }
+  .note-tag-offer li { padding: 12px 8px; }
+}

@@ -24,6 +24,23 @@ func tsQuery(q string) string {
 	return strings.Join(words, " & ")
 }
 
+// tagWordRe is a tag asked for in a search: tag:name, tag:#name.
+var tagWordRe = regexp.MustCompile(`(?i)(^|\s)tag:#?([\p{L}\p{N}_/-]+)`)
+
+// splitTags takes the tags asked for (lower case) out of a search; the
+// rest are its words.
+func splitTags(q string) (tags []string, rest string) {
+	for _, m := range tagWordRe.FindAllStringSubmatch(q, 5) {
+		if t := strings.Trim(m[2], "/"); t != "" {
+			tags = append(tags, strings.ToLower(t))
+		}
+	}
+	if len(tags) == 0 {
+		return nil, q
+	}
+	return tags, strings.TrimSpace(tagWordRe.ReplaceAllString(q, " "))
+}
+
 // Search finds pages u can see by their words and titles, best first:
 // the first page of SearchPage.
 func (s *Service) Search(ctx context.Context, u files.User, query string, limit int) ([]NotePageRef, error) {
@@ -36,8 +53,9 @@ func (s *Service) Search(ctx context.Context, u files.User, query string, limit 
 // back shorter and the next is read), where the next page starts and
 // whether there is one.
 func (s *Service) SearchPage(ctx context.Context, u files.User, query string, limit, at int) ([]NotePageRef, int, bool, error) {
+	tags, query := splitTags(query)
 	tq := tsQuery(query)
-	if tq == "" {
+	if tq == "" && len(tags) == 0 {
 		return []NotePageRef{}, 0, false, nil
 	}
 	keys, err := s.files.StorageKeys(ctx, u)
@@ -46,6 +64,14 @@ func (s *Service) SearchPage(ctx context.Context, u files.User, query string, li
 	}
 	pattern := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.TrimSpace(query))
 	read := func(off, n int) ([]store.SearchNotePagesRow, error) {
+		if len(tags) > 0 {
+			rows, err := s.q().SearchNotePagesTagged(ctx, store.SearchNotePagesTaggedParams{Keys: keys, Tags: tags, Query: tq, Pattern: pattern, Off: int32(off), Lim: int32(n)})
+			out := make([]store.SearchNotePagesRow, len(rows))
+			for i, r := range rows {
+				out[i] = store.SearchNotePagesRow(r)
+			}
+			return out, err
+		}
 		return s.q().SearchNotePages(ctx, store.SearchNotePagesParams{Keys: keys, Query: tq, Pattern: pattern, Off: int32(off), Lim: int32(n)})
 	}
 	refs := map[int64]NotePageRef{}

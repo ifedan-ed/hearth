@@ -206,6 +206,21 @@ type nPageRefsOutput struct {
 	}
 }
 
+type nTagsOutput struct {
+	Body struct {
+		Tags []notes.NoteTag `json:"tags"`
+	}
+}
+
+type nTagRenameInput struct {
+	Body struct {
+		From string `json:"from" minLength:"1" maxLength:"100"`
+		To   string `json:"to" minLength:"1" maxLength:"100"`
+	}
+}
+
+type nTagRenamedOutput struct{ Body notes.NoteTagRenamed }
+
 type nByFileOutput struct {
 	Body struct {
 		ID string `json:"id"`
@@ -351,7 +366,7 @@ func (s *Server) registerNotes() {
 			return &nPageSavedOutput{Body: r}, err
 		})
 	register(s, reg(huma.Operation{OperationID: "notes-page-change", Method: http.MethodPatch, Path: "/notes/pages/{id}",
-		Summary: "Rename a page, move it to another section, or set its place"}), Device,
+		Summary: "Rename a page, move it to another section, set its place or its tags"}), Device,
 		func(ctx context.Context, in *nPageChangeInput) (*nPageOutput, error) {
 			p, err := s.notebook.ChangePage(ctx, fuser(principal(ctx)), in.ID, in.Body)
 			return &nPageOutput{Body: p}, err
@@ -431,7 +446,7 @@ func (s *Server) registerNotes() {
 
 	// Finding pages.
 	register(s, reg(huma.Operation{OperationID: "notes-search", Method: http.MethodGet, Path: "/notes/search",
-		Summary: "Pages whose words or title match"}), Device,
+		Summary: "Pages whose words or title match; tag:name keeps those with a tag"}), Device,
 		func(ctx context.Context, in *notesSearchInput) (*notesSearchOutput, error) {
 			at, err := searchpage.At(in.Cursor)
 			if err != nil {
@@ -441,6 +456,20 @@ func (s *Server) registerNotes() {
 			out := &notesSearchOutput{}
 			out.Body.Pages, out.Body.Next = list, searchpage.Next(next, more)
 			return out, err
+		})
+	register(s, reg(huma.Operation{OperationID: "notes-tags", Method: http.MethodGet, Path: "/notes/tags",
+		Summary: "The tags of the pages you can see, with how many have each"}), Device,
+		func(ctx context.Context, _ *struct{}) (*nTagsOutput, error) {
+			list, err := s.notebook.TagList(ctx, fuser(principal(ctx)))
+			out := &nTagsOutput{}
+			out.Body.Tags = list
+			return out, err
+		})
+	register(s, reg(huma.Operation{OperationID: "notes-tag-rename", Method: http.MethodPost, Path: "/notes/tags/rename",
+		Summary: "Rename a tag, and those under it, on every page you may edit"}), Device,
+		func(ctx context.Context, in *nTagRenameInput) (*nTagRenamedOutput, error) {
+			r, err := s.notebook.RenameTag(ctx, fuser(principal(ctx)), in.Body.From, in.Body.To)
+			return &nTagRenamedOutput{Body: r}, err
 		})
 	register(s, reg(huma.Operation{OperationID: "notes-recent", Method: http.MethodGet, Path: "/notes/recent",
 		Summary: "The pages changed last"}), Device,
