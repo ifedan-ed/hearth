@@ -152,6 +152,14 @@ function meetingTab(service: string, cancel: () => void) {
   }
 }
 
+// What a meeting service's refusals say here: never the answer's words.
+const SERVICE_ERRORS: Record<string, string> = {
+  conference_pending: 'The meeting is being prepared. Try again shortly.',
+  conference_unavailable: 'The meeting service is unavailable. Try again later.',
+  meeting_service_busy: 'The meeting service has no room free now. Try again in a few minutes.',
+  meeting_service_setup: 'The meeting service is not fully set up. Ask your administrator.',
+}
+
 // Provider failures can carry an address. Only show our own retry advice.
 const providerError = (provider?: string, blocked = false) => new ApiError(0, 'meeting_join_failed', blocked
   ? 'Allow pop-ups for Hearth, then try again.'
@@ -399,9 +407,8 @@ export default function Meeting({ token }: { token: string }) {
         sessionStorage.removeItem(WAITING)
         // Over while waiting: the page says so.
         if (e instanceof ApiError && e.status === 410) return void load(true)
-        if (service && e instanceof ApiError && ['conference_pending', 'conference_unavailable'].includes(e.code)) {
-          setJoinError(new ApiError(e.status, e.code, e.code === 'conference_pending'
-            ? 'The meeting is being prepared. Try again shortly.' : 'The meeting service is unavailable. Try again later.'))
+        if (service && e instanceof ApiError && e.code in SERVICE_ERRORS) {
+          setJoinError(new ApiError(e.status, e.code, SERVICE_ERRORS[e.code]))
           void load(true)
           return
         }

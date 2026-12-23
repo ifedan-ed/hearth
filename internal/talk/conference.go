@@ -2,6 +2,7 @@ package talk
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"hearth/internal/bigbluebutton"
@@ -412,6 +413,13 @@ func (s *Service) checkProviderVisitor(ctx context.Context, q *store.Queries, m 
 	}
 }
 
+var (
+	// ErrMeetingBusy: the meeting service has no server free.
+	ErrMeetingBusy = fault.New(503, "meeting_service_busy", "The meeting service has no room free now. Try again in a few minutes")
+	// ErrMeetingSetup: the administrator has to finish the service's setup.
+	ErrMeetingSetup = fault.New(503, "meeting_service_setup", "The meeting service is not fully set up. Ask your administrator")
+)
+
 // JoinConference issues an admitted visitor's guest link. OAuth settings,
 // host controls and provider credentials never cross this boundary.
 func (s *Service) JoinConference(ctx context.Context, token string, visitor func(context.Context) (Visitor, error)) (string, error) {
@@ -422,7 +430,7 @@ func (s *Service) JoinConference(ctx context.Context, token string, visitor func
 	}
 	var first int64
 	if m.BigbluebuttonConnectionID != nil && s.d.BigBlueButton != nil {
-		return s.d.BigBlueButton.Join(ctx, func(ctx context.Context) (bigbluebutton.Visit, error) {
+		link, err := s.d.BigBlueButton.Join(ctx, func(ctx context.Context) (bigbluebutton.Visit, error) {
 			var out bigbluebutton.Visit
 			current, err := s.openMeeting(ctx, q, token)
 			if err != nil {
@@ -446,6 +454,17 @@ func (s *Service) JoinConference(ctx context.Context, token string, visitor func
 			}
 			return out, nil
 		})
+		// A balancer's servers (Scalelite) can be too few or not all listed:
+		// neither is a fault of the person joining.
+		var host *bigbluebutton.JoinHostError
+		switch {
+		case errors.As(err, &host):
+			s.d.Log.WarnContext(ctx, "talk: BigBlueButton sends people to a server not listed in BIGBLUEBUTTON_JOIN_HOSTS", "host", host.Host)
+			return "", ErrMeetingSetup
+		case s.d.BigBlueButton.Balanced() && bigbluebutton.Busy(err):
+			return "", ErrMeetingBusy
+		}
+		return link, err
 	}
 	if m.JitsiConnectionID != nil && s.d.Jitsi != nil {
 		return s.d.Jitsi.Join(ctx, func(ctx context.Context) (jitsi.Visit, error) {

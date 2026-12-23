@@ -128,7 +128,9 @@ Administration.
   server's front page) and reports OK with the time it took, or what went wrong: no
   answer in time, could not connect, certificate not trusted, or
   refused (a wrong key or secret, or an answer that is not the
-  service's). One service can be tested every few seconds.
+  service's). One service can be tested every few seconds. For
+  BigBlueButton servers behind a load balancer the test does more: see
+  [Several servers with Scalelite](#several-servers-with-scalelite).
 - For Zoom, Google Meet, Teams and Webex, the card shows how many members
   have connected an account through the current app registration, and
   the callback address to register with the provider, with Copy.
@@ -277,7 +279,8 @@ take over meetings tied to an earlier one.
 
 ## Configuring BigBlueButton
 
-BigBlueButton uses one server and its shared API secret. It has no
+BigBlueButton uses one address and its shared API secret: a server, or
+[several behind Scalelite](#several-servers-with-scalelite). It has no
 per-person consent or callback. Set the
 [BigBlueButton connection](configuration.md#optional-bigbluebutton-connection)
 on every role. Check that the server supports
@@ -326,6 +329,75 @@ copy and the raw material aside; its own daily clean-up removes them
 later. Look at that clean-up's
 [settings](https://docs.bigbluebutton.org/administration/privacy) to
 shorten the time.
+
+### Several servers with Scalelite
+
+A meeting always runs on one BigBlueButton server. When one is too small
+for all your meetings, [Scalelite](https://github.com/blindsidenetworks/scalelite)
+stands in front of several and puts each new meeting on the one with the
+least to do. Hearth talks to Scalelite as to a single server. Two things
+differ: people's browsers go on to the server their meeting is on, and
+Scalelite keeps the recordings.
+
+Set up Scalelite by its own guide. Then check these points in its
+settings (`/etc/default/scalelite`):
+
+- Give every BigBlueButton server a public HTTPS name, and add it to
+  Scalelite with that name, as in
+  `https://bbb1.class.example.org/bigbluebutton/api`.
+- `LOADBALANCER_SECRET` is the shared secret Hearth uses, not the secret
+  of any one server. For a secret of Hearth's own, add one to
+  `LOADBALANCER_SECRETS`.
+- If you set `LOADBALANCER_CHECKSUM_ALGORITHM`, include `SHA256`.
+- Leave alone what Hearth decides for its meetings. The lists
+  `OVERRIDE_CREATE_PARAMS` and `CREATE_EXCLUDE_PARAMS` must not name
+  `guestPolicy`, `allowRequestsWithoutSession`, `record`,
+  `allowStartStopRecording`, `autoStartRecording` or `maxParticipants`,
+  and the two for join must not name `redirect`, `userID`, `role`,
+  `fullName` or `createTime`.
+- `MAX_MEETING_DURATION`, if set, ends longer meetings early.
+
+In Hearth:
+
+1. Set `BIGBLUEBUTTON_URL` to Scalelite's address and
+   `BIGBLUEBUTTON_SECRET_FILE` to the file with its secret.
+2. Set [BIGBLUEBUTTON_JOIN_HOSTS](configuration.md#bigbluebutton_join_hosts)
+   to the names of the servers behind it, or to `*.class.example.org` for
+   every name below one. Hearth sends people to no other server. In
+   Administration > Meetings the field is Servers behind a load balancer.
+3. Restart Hearth, then select Test connection.
+
+With a load balancer the test also opens a room, joins it as a person
+would and ends it. OK is followed by the server the room was on. Server
+not listed names the one missing from your list. The test sees one server
+at a time, so compare the list with Scalelite's when you add servers. No
+server is free means that Scalelite has none enabled and online.
+
+If you put Scalelite at the address your single server had, meetings and
+booking pages already made stay valid. Give the server itself a new name
+first, and let running meetings end.
+
+To record:
+
+1. On every BigBlueButton server, turn recording on and add the `video`
+   format, as [above](#recording-bigbluebutton-meetings).
+2. On every server, install Scalelite's
+   [transfer script](https://github.com/blindsidenetworks/scalelite/tree/master/bigbluebutton)
+   with `delete_recording: true` in `scalelite.yml`, so no copy stays
+   there, and switch off that server's own playback pages as its guide
+   says.
+3. In Scalelite set `PROTECTED_RECORDINGS_ENABLED=true`. A recording is
+   then given out only for a one-time token, which only those with the
+   secret can ask for. Without it, anyone who has a recording's address
+   can open it: allow `/video/` and `/playback/video/` from Hearth's
+   address alone.
+4. Keep `video` in `RECORDING_PLAYBACK_FORMATS`, where it is by default,
+   and the recordings on Scalelite's own disk. Hearth cannot fetch them
+   from S3 and CloudFront.
+5. Set `BIGBLUEBUTTON_RECORDING` to `true` and restart Hearth.
+
+Hearth saves each video to the organiser's Files and has Scalelite delete
+it, as with a single server.
 
 ## Configuring Jitsi Meet
 

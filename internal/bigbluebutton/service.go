@@ -224,8 +224,11 @@ func (s *Service) Join(ctx context.Context, authorize Authorize) (string, error)
 	return link, nil
 }
 
-// Ping is the client's connection test (Client.Ping).
-func (s *Service) Ping(ctx context.Context) error { return s.client.Ping(ctx) }
+// Balanced says whether several servers are listed (Client.SetJoinHosts).
+func (s *Service) Balanced() bool { return len(s.client.joinHosts) != 0 }
+
+// Check is the client's connection test (Client.Check).
+func (s *Service) Check(ctx context.Context) (Checked, error) { return s.client.Check(ctx) }
 
 // Origin is the configured server's HTTPS origin, for Administration.
 func (s *Service) Origin() string { return s.client.Origin() }

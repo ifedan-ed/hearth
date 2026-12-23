@@ -29,6 +29,9 @@ type Client struct {
 	starts                     singleflight.Group
 	// recorder: SetRecorder.
 	recorder bool
+	// joinHosts and never: SetJoinHosts.
+	joinHosts []string
+	never     string
 }
 
 // New takes an HTTPS origin and the server's shared API secret.
@@ -230,7 +233,7 @@ func (c *Client) create(ctx context.Context, room, title string, limit int, reco
 	// cannot present the cookie from Hearth's server-side join request.
 	r, err := c.call(ctx, "create", room, url.Values{
 		"name": {title}, "maxParticipants": {strconv.Itoa(limit)},
-		"duration":    {strconv.Itoa(int((remaining-1)/time.Minute + 1))},
+		"duration":    {duration(remaining)},
 		"guestPolicy": {"ALWAYS_ACCEPT"}, "allowRequestsWithoutSession": {"true"},
 		"record": {strconv.FormatBool(record)}, "allowStartStopRecording": {strconv.FormatBool(record)},
 		"autoStartRecording": {"false"}, "notifyRecordingIsOn": {strconv.FormatBool(record)},
@@ -265,7 +268,7 @@ func (c *Client) JoinURL(ctx context.Context, s Session, user, name string, host
 		// hold a guest for a moderator.
 		q.Set("role", "VIEWER")
 	}
-	r, err := c.call(ctx, "join", s.RoomID, q)
+	r, origin, err := c.join(ctx, s.RoomID, q)
 	if err != nil {
 		return "", err
 	}
@@ -276,7 +279,7 @@ func (c *Client) JoinURL(ctx context.Context, s Session, user, name string, host
 	// Rebuild the URL from a fixed client route and the session token.
 	// Do not forward an API URL, extra parameters or a redirect target.
 	for _, path := range []string{"/html5client/join", "/html5client/", "/client/BigBlueButton.html"} {
-		target := c.origin + path + "?sessionToken=" + token
+		target := origin + path + "?sessionToken=" + token
 		if r["url"] == target {
 			return target, nil
 		}
@@ -303,13 +306,13 @@ func (c *Client) End(ctx context.Context, room string) error {
 	return errClosing
 }
 
-// probeRoom is a meeting id Hearth never creates (its own rooms are 32
+// probeRoom is a meeting id Hearth never gives a meeting (its rooms are 32
 // hexadecimal digits). Asking whether it runs is a signed, read-only call.
 const probeRoom = "hearth-connection-test"
 
 // Ping makes one signed, read-only call (isMeetingRunning on a meeting
 // that never exists): it fails when the server cannot be reached or
-// refuses the checksum. Administration, Meetings' connection test.
+// refuses the checksum. The first part of the connection test (Check).
 func (c *Client) Ping(ctx context.Context) error {
 	_, err := c.Active(ctx, probeRoom)
 	return err

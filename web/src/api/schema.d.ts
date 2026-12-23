@@ -1512,7 +1512,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Make one signed, read-only call to a meeting server and say how it went */
+        /** Make one signed, read-only call to a meeting server and say how it went (BigBlueButton servers behind a balancer: also open, join and end a test room) */
         post: operations["admin-meetings-test"];
         delete?: never;
         options?: never;
@@ -22410,11 +22410,12 @@ export interface components {
             url: string;
         };
         MeetingTestOutputBody: {
+            host?: string;
             /** Format: int64 */
             millis: number;
             ok: boolean;
             /** @enum {string} */
-            problem?: "timeout" | "unreachable" | "certificate" | "refused";
+            problem?: "timeout" | "unreachable" | "certificate" | "refused" | "busy" | "joinHost";
         };
         MemberInfo: {
             displayName: string;

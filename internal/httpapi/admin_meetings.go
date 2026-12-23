@@ -98,8 +98,12 @@ type meetingTestOutput struct {
 		// "timeout", "unreachable" (no connection, or the server
 		// failing), "certificate" (its certificate is not trusted) or
 		// "refused" (it refused the key or signature, or its answer is
-		// not the service's).
-		Problem string `json:"problem,omitempty" enum:"timeout,unreachable,certificate,refused"`
+		// not the service's). Of BigBlueButton servers behind a balancer:
+		// "busy" (none is free) or "joinHost" (Host is not listed in
+		// BIGBLUEBUTTON_JOIN_HOSTS).
+		Problem string `json:"problem,omitempty" enum:"timeout,unreachable,certificate,refused,busy,joinHost"`
+		// Host is the server behind a balancer that a meeting opened on.
+		Host string `json:"host,omitempty"`
 	}
 }
 
@@ -114,6 +118,8 @@ var (
 const (
 	meetingTestEvery = 5 * time.Second
 	meetingTestLimit = 4 * time.Second
+	// Behind a balancer a test room is opened, joined and ended.
+	meetingRoomTestLimit = 15 * time.Second
 )
 
 // meetingTests spaces the tests of each service: a held-down button or a
@@ -147,9 +153,14 @@ func meetingProblem(err error) string {
 		invalid   x509.CertificateInvalidError
 		network   net.Error
 	)
+	var unlisted *bigbluebutton.JoinHostError
 	switch {
 	case err == nil:
 		return ""
+	case errors.As(err, &unlisted):
+		return "joinHost"
+	case bigbluebutton.Busy(err):
+		return "busy"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
 	case errors.As(err, &verify), errors.As(err, &authority), errors.As(err, &host), errors.As(err, &invalid):
@@ -192,7 +203,7 @@ func (s *Server) registerAdminMeetings() {
 		})
 
 	register(s, huma.Operation{OperationID: "admin-meetings-test", Method: http.MethodPost, Path: "/admin/meetings/{service}/test", Tags: tags,
-		Summary: "Make one signed, read-only call to a meeting server and say how it went"}, Admin,
+		Summary: "Make one signed, read-only call to a meeting server and say how it went (BigBlueButton servers behind a balancer: also open, join and end a test room)"}, Admin,
 		func(ctx context.Context, in *meetingTestInput) (*meetingTestOutput, error) {
 			ping := s.meetingPing(in.Service)
 			if ping == nil {
@@ -201,13 +212,17 @@ func (s *Server) registerAdminMeetings() {
 			if !s.meetingTests.take(in.Service, time.Now()) {
 				return nil, errMeetingBusy
 			}
-			tctx, cancel := context.WithTimeout(ctx, meetingTestLimit)
+			limit := meetingTestLimit
+			if in.Service == "bigbluebutton" {
+				limit = meetingRoomTestLimit
+			}
+			tctx, cancel := context.WithTimeout(ctx, limit)
 			defer cancel()
 			start := time.Now()
-			err := ping(tctx)
+			host, err := ping(tctx)
 			out := &meetingTestOutput{}
 			out.Body.Millis = time.Since(start).Milliseconds()
-			out.Body.OK, out.Body.Problem = err == nil, meetingProblem(err)
+			out.Body.OK, out.Body.Problem, out.Body.Host = err == nil, meetingProblem(err), host
 			s.log.InfoContext(ctx, "meeting service tested", "service", in.Service, "ok", out.Body.OK,
 				"problem", out.Body.Problem, "ms", out.Body.Millis)
 			return out, nil
@@ -215,24 +230,35 @@ func (s *Server) registerAdminMeetings() {
 }
 
 // meetingPing is the connection test of a server service that is set
-// up; nil otherwise.
-func (s *Server) meetingPing(service string) func(context.Context) error {
+// up; nil otherwise. It gives the server behind a balancer that answered,
+// or that is not listed ("" when there is no balancer).
+func (s *Server) meetingPing(service string) func(context.Context) (string, error) {
+	plain := func(ping func(context.Context) error) func(context.Context) (string, error) {
+		return func(ctx context.Context) (string, error) { return "", ping(ctx) }
+	}
 	switch service {
 	case "talk":
 		if s.talk != nil && s.talk.CallsOn() {
-			return s.talk.PingCalls
+			return plain(s.talk.PingCalls)
 		}
 	case "plugnmeet":
 		if s.plugnmeet != nil {
-			return s.plugnmeet.Ping
+			return plain(s.plugnmeet.Ping)
 		}
 	case "bigbluebutton":
 		if s.bigbluebutton != nil {
-			return s.bigbluebutton.Ping
+			return func(ctx context.Context) (string, error) {
+				found, err := s.bigbluebutton.Check(ctx)
+				var unlisted *bigbluebutton.JoinHostError
+				if errors.As(err, &unlisted) {
+					return unlisted.Host, err
+				}
+				return found.Host, err
+			}
 		}
 	case "jitsi":
 		if s.jitsi != nil {
-			return s.jitsi.Ping
+			return plain(s.jitsi.Ping)
 		}
 	}
 	return nil

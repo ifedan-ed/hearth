@@ -58,6 +58,7 @@ func TestSavedMeetings(t *testing.T) {
 		{"plugnmeet", map[string]string{"PLUGNMEET_URL": "http://meet.example.org", "PLUGNMEET_API_KEY_FILE": "k", "PLUGNMEET_API_SECRET_FILE": secret}, "PLUGNMEET_URL"},
 		{"plugnmeet", map[string]string{"PLUGNMEET_URL": "https://meet.example.org", "PLUGNMEET_API_KEY_FILE": "k", "PLUGNMEET_API_SECRET_FILE": "short"}, "PLUGNMEET_API_SECRET_FILE"},
 		{"bigbluebutton", map[string]string{"BIGBLUEBUTTON_URL": "https://room.example.org"}, "BIGBLUEBUTTON_SECRET_FILE"},
+		{"bigbluebutton", map[string]string{"BIGBLUEBUTTON_URL": "https://room.example.org", "BIGBLUEBUTTON_SECRET_FILE": secret, "BIGBLUEBUTTON_JOIN_HOSTS": "*"}, "BIGBLUEBUTTON_JOIN_HOSTS"},
 		{"jitsi", map[string]string{"JITSI_URL": "https://meet.example.org", "JITSI_APP_ID": "hearth"}, "JITSI_APP_SECRET_FILE"},
 		{"zoom", map[string]string{"CONFERENCE_ZOOM_CLIENT_ID": "client"}, "CONFERENCE_ZOOM_CLIENT_SECRET_FILE"},
 	} {

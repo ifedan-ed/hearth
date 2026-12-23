@@ -27,6 +27,7 @@ func TestBigBlueButtonConfiguration(t *testing.T) {
 	m["BIGBLUEBUTTON_URL"] = "https://room.example.org"
 	m["BIGBLUEBUTTON_SECRET_FILE"] = "/secret"
 	m["BIGBLUEBUTTON_CA_FILE"] = "/ca"
+	m["BIGBLUEBUTTON_JOIN_HOSTS"] = "bbb1.example.org, *.class.example.org"
 	c, err = load(env(m), files(data))
 	if err != nil || c.BigBlueButton == nil || bigbluebutton.Connect(c.BigBlueButton, nil).Recorder() || c.BigBlueButton.ConnectionID() == "" || c.Talk.Enabled || c.PlugNmeet.URL != "" {
 		t.Fatal("invalid provider settings", err)
@@ -39,6 +40,7 @@ func TestBigBlueButtonConfiguration(t *testing.T) {
 		{"BIGBLUEBUTTON_URL", ""}, {"BIGBLUEBUTTON_URL", "https://hearth.example.org.:8443/"},
 		{"BIGBLUEBUTTON_URL", "https://room.example.org/api"}, {"BIGBLUEBUTTON_URL", "http://room.example.org"},
 		{"BIGBLUEBUTTON_URL", "https://user:pass@room.example.org"}, {"BIGBLUEBUTTON_CA_FILE", "/bad"},
+		{"BIGBLUEBUTTON_JOIN_HOSTS", "*.org"}, {"BIGBLUEBUTTON_JOIN_HOSTS", "https://bbb1.example.org"},
 	} {
 		old := m[tc.k]
 		m[tc.k] = tc.v

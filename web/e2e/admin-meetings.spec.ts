@@ -140,7 +140,7 @@ const ACCOUNT = { zoom: 'ZOOM', google_meet: 'GOOGLE', teams: 'MICROSOFT', webex
 const SERVER_SETTINGS: Record<string, string[]> = {
   talk: ['TALK', 'CALLS_LIVEKIT_URL', 'CALLS_LIVEKIT_KEY', 'CALLS_LIVEKIT_SECRET'],
   plugnmeet: ['PLUGNMEET_URL', 'PLUGNMEET_API_KEY_FILE', 'PLUGNMEET_API_SECRET_FILE'],
-  bigbluebutton: ['BIGBLUEBUTTON_URL', 'BIGBLUEBUTTON_SECRET_FILE'],
+  bigbluebutton: ['BIGBLUEBUTTON_URL', 'BIGBLUEBUTTON_SECRET_FILE', 'BIGBLUEBUTTON_JOIN_HOSTS'],
   jitsi: ['JITSI_URL', 'JITSI_APP_ID', 'JITSI_APP_SECRET_FILE'],
 }
 
@@ -219,4 +219,18 @@ test('admin: the meeting services in each state, for the pictures', async ({ pag
   await expect(page.getByRole('region', { name: 'BigBlueButton' }).getByText('Certificate not trusted')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Jitsi Meet' }).getByText('Could not connect')).toBeVisible()
   await shotThemes(page, info, 'meetings-states-failing')
+
+  // Behind a load balancer: the server a test meeting opened on, and one
+  // that people would be sent to but is not listed.
+  const card = page.getByRole('region', { name: 'BigBlueButton' })
+  for (const [answer, says] of [
+    [{ ok: true, millis: 900, host: 'bbb1.class.example.org' }, 'OK'],
+    [{ ok: false, millis: 900, problem: 'joinHost', host: 'a-server-with-a-long-name-02.meetings.class.example.org' }, 'Server not listed'],
+    [{ ok: false, millis: 300, problem: 'busy' }, 'No server is free']] as const) {
+    await page.route('**/api/v1/admin/meetings/bigbluebutton/test', (route) => route.fulfill({ json: answer }), { times: 1 })
+    await card.getByRole('button', { name: 'Test connection' }).click()
+    await expect(card.getByRole('status')).toContainText(says)
+    if ('host' in answer) await expect(card.getByRole('status')).toContainText(answer.host)
+    if ('problem' in answer && answer.problem === 'joinHost') await shotThemes(page, info, 'meetings-server-not-listed')
+  }
 })

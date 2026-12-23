@@ -1259,6 +1259,18 @@ set the path to one or more PEM CA certificates, without private keys.
 They replace the system trust store for this connection alone. Browsers
 need to trust the server too.
 
+### BIGBLUEBUTTON_JOIN_HOSTS
+
+Default: empty.
+
+Only for several servers behind Scalelite (see
+[Several servers with Scalelite](meetings.md#several-servers-with-scalelite)).
+The names of the servers people may be sent on to when they join, separated
+by commas: `bbb1.example.org, bbb2.example.org`. `*.class.example.org`
+stands for every name below `class.example.org`. Add the port to a name
+that does not use 443. Hearth's own name is never accepted. Left empty,
+people join on the address in `BIGBLUEBUTTON_URL` and nowhere else.
+
 ### BIGBLUEBUTTON_RECORDING
 
 Default: `false`.

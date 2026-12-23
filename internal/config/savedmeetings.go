@@ -22,7 +22,7 @@ import (
 // their contents, sealed, and never shown again.
 var SavedMeetingFields = map[string][]string{
 	"plugnmeet":     {"PLUGNMEET_URL", "PLUGNMEET_API_KEY_FILE", "PLUGNMEET_API_SECRET_FILE"},
-	"bigbluebutton": {"BIGBLUEBUTTON_URL", "BIGBLUEBUTTON_SECRET_FILE"},
+	"bigbluebutton": {"BIGBLUEBUTTON_URL", "BIGBLUEBUTTON_SECRET_FILE", "BIGBLUEBUTTON_JOIN_HOSTS"},
 	"jitsi":         {"JITSI_URL", "JITSI_APP_ID", "JITSI_APP_SECRET_FILE"},
 	"zoom":          MeetingSettings["zoom"],
 	"google_meet":   MeetingSettings["google_meet"],

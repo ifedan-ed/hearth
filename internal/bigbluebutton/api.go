@@ -21,25 +21,53 @@ var (
 	errUnavailable = errors.New("BigBlueButton unavailable")
 )
 
-// call signs the exact encoded query on the wire. BigBlueButton's API
-// checksum covers the operation, raw query and shared secret, in order.
-// https://docs.bigbluebutton.org/development/api/
+// apiPath is where every BigBlueButton API call goes.
+const apiPath = "/bigbluebutton/api/"
+
+// call makes one signed request about a room and reads its answer.
 func (c *Client) call(ctx context.Context, action, room string, q url.Values) (reply, error) {
+	raw, checksum, location, err := c.ask(ctx, action, room, q)
+	if err != nil {
+		return nil, err
+	}
+	if location != "" {
+		return nil, errReply
+	}
+	return parse(action, raw, checksum, room)
+}
+
+// join is call for a join, which a balancer sends on to another server
+// (follow). It also gives the origin of the server that answered.
+func (c *Client) join(ctx context.Context, room string, q url.Values) (reply, string, error) {
+	raw, checksum, location, err := c.ask(ctx, "join", room, q)
+	if err != nil {
+		return nil, "", err
+	}
+	if location != "" {
+		return c.follow(ctx, location, room)
+	}
+	r, err := parse("join", raw, checksum, room)
+	return r, c.origin, err
+}
+
+func (c *Client) ask(ctx context.Context, action, room string, q url.Values) (raw []byte, checksum, location string, err error) {
 	if !identifier(room) {
-		return nil, errors.New("invalid BigBlueButton room")
+		return nil, "", "", errors.New("invalid BigBlueButton room")
 	}
 	if q == nil {
 		q = url.Values{}
 	}
 	q.Set("meetingID", room)
-	raw, checksum, err := c.fetch(ctx, action, q, 1<<20)
-	if err != nil {
-		return nil, err
-	}
+	return c.fetch(ctx, action, q, 1<<20)
+}
+
+// parse reads an answer about room. checksum is what the request was signed
+// with, which must not come back as a session.
+func parse(action string, raw []byte, checksum, room string) (reply, error) {
 	r := make(reply)
 	d := xml.NewDecoder(bytes.NewReader(raw))
 	if d.Decode(&r) != nil || len(bytes.TrimSpace(raw[d.InputOffset():])) != 0 ||
-		r["session_token"] == checksum || (r["meetingID"] != "" && r["meetingID"] != room) {
+		(checksum != "" && r["session_token"] == checksum) || (r["meetingID"] != "" && r["meetingID"] != room) {
 		return nil, errReply
 	}
 	switch r["returncode"] {
@@ -52,23 +80,36 @@ func (c *Client) call(ctx context.Context, action, room string, q url.Values) (r
 		switch r["messageKey"] {
 		case "notFound", "invalidMeetingIdentifier", "meetingNotFound":
 			return nil, errMissing
+		case "internalError", "serverTagUnavailable":
+			// A balancer without a server for a new meeting.
+			if action == "create" {
+				return nil, errBusy
+			}
 		}
 		return nil, errors.New("BigBlueButton refused " + action)
 	}
 	return nil, errReply
 }
 
-// fetch makes one signed request and gives its answer, at most limit
-// bytes, and the checksum it was signed with.
-func (c *Client) fetch(ctx context.Context, action string, q url.Values, limit int64) (raw []byte, checksum string, err error) {
-	if err := ctx.Err(); err != nil {
-		return nil, "", err
-	}
+// fetch signs the exact encoded query on the wire: BigBlueButton's API
+// checksum covers the operation, raw query and shared secret, in order.
+// https://docs.bigbluebutton.org/development/api/
+// It gives the answer, at most limit bytes, and the checksum.
+func (c *Client) fetch(ctx context.Context, action string, q url.Values, limit int64) (raw []byte, checksum, location string, err error) {
 	query := q.Encode()
 	sum := sha256.Sum256([]byte(action + query + c.secret))
 	checksum = hex.EncodeToString(sum[:])
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		c.origin+"/bigbluebutton/api/"+action+"?"+query+"&checksum="+checksum, nil)
+	raw, location, err = c.get(ctx, c.origin+apiPath+action+"?"+query+"&checksum="+checksum, limit)
+	return raw, checksum, location, err
+}
+
+// get makes one request, never following a redirect: it gives where one
+// leads instead of an answer.
+func (c *Client) get(ctx context.Context, address string, limit int64) (raw []byte, location string, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, "", errReply
 	}
@@ -85,6 +126,12 @@ func (c *Client) fetch(ctx context.Context, action string, q url.Values, limit i
 	if resp.StatusCode >= 500 {
 		return nil, "", errUnavailable
 	}
+	switch resp.StatusCode {
+	case http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect:
+		if location = resp.Header.Get("Location"); location != "" {
+			return nil, location, nil
+		}
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", errReply
 	}
@@ -98,7 +145,7 @@ func (c *Client) fetch(ctx context.Context, action string, q url.Values, limit i
 	if int64(len(raw)) > limit {
 		return nil, "", errReply
 	}
-	return raw, checksum, nil
+	return raw, "", nil
 }
 
 // reply accepts a single XML envelope. Passwords, user lists and meeting

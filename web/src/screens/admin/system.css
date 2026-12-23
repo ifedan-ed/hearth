@@ -33,6 +33,7 @@
    test's button with its answer beside it. */
 .sys-row.meet-callback { grid-template-columns: minmax(0, 1fr); }
 .meet-test { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-top: 8px; border-top: 1px solid var(--border); }
-.meet-answer { display: inline-flex; align-items: center; gap: 8px; }
+.meet-answer { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.meet-host { overflow-wrap: anywhere; }
 .meet-test .error-text { flex-basis: 100%; }
 .meet-badges { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }

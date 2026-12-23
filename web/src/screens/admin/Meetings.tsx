@@ -24,6 +24,7 @@ const NAMES: Record<Service['id'], string> = {
 
 const PROBLEMS: Record<NonNullable<Answer['problem']>, string> = {
   timeout: 'No answer in time', unreachable: 'Could not connect', certificate: 'Certificate not trusted', refused: 'Refused',
+  busy: 'No server is free', joinHost: 'Server not listed',
 }
 
 export function Meetings() {
@@ -86,7 +87,9 @@ function Row({ label, value }: { label: string; value: ReactNode }) {
 }
 
 // Test makes one signed, read-only call to the server and shows how it
-// went: OK with the time it took, or what kind of failure.
+// went: OK with the time it took, or what kind of failure. Behind a load
+// balancer it also names the server a test meeting opened on, or the one
+// missing from the list.
 function Test({ id }: { id: Service['id'] }) {
   const [answer, setAnswer] = useState<Answer | null>(null)
   const test = useAction(async () => {
@@ -99,6 +102,7 @@ function Test({ id }: { id: Service['id'] }) {
       {answer && (
         <span className="meet-answer" role="status">
           <Badge tone={answer.ok ? 'ok' : 'warn'}>{answer.ok ? 'OK' : PROBLEMS[answer.problem ?? 'refused']}</Badge>
+          {answer.host && <bdi className="meet-host">{answer.host}</bdi>}
           <span className="muted small">{`${answer.millis} ms`}</span>
         </span>
       )}
@@ -114,7 +118,7 @@ function label(field: string): string {
   if (field.endsWith('_CLIENT_SECRET_FILE')) return 'Client secret'
   return ({
     PLUGNMEET_API_KEY_FILE: 'API key', PLUGNMEET_API_SECRET_FILE: 'API secret',
-    BIGBLUEBUTTON_SECRET_FILE: 'Shared secret', JITSI_APP_ID: 'App ID', JITSI_APP_SECRET_FILE: 'App secret',
+    BIGBLUEBUTTON_SECRET_FILE: 'Shared secret', BIGBLUEBUTTON_JOIN_HOSTS: 'Servers behind a load balancer', JITSI_APP_ID: 'App ID', JITSI_APP_SECRET_FILE: 'App secret',
   } as Record<string, string>)[field] ?? field
 }
 

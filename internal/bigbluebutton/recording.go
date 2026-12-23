@@ -43,6 +43,8 @@ type recorded struct {
 
 type format struct {
 	Type string `xml:"type"`
+	// URL holds a token when Scalelite protects the recording: never logged.
+	URL string `xml:"url"`
 }
 
 // startedAt is when the recorded meeting began, or now when the provider
@@ -62,7 +64,18 @@ func (c *Client) recordings(ctx context.Context, rooms []string) ([]recorded, er
 			return nil, errReply
 		}
 	}
-	raw, _, err := c.fetch(ctx, "getRecordings", url.Values{"meetingID": {strings.Join(rooms, ",")}, "state": {"published"}}, 4<<20)
+	list, err := c.listRecordings(ctx, url.Values{"meetingID": {strings.Join(rooms, ",")}, "state": {"published"}})
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(list, func(v recorded) bool {
+		return v.State != "published" || !identifier(v.ID) || !slices.Contains(rooms, v.Room) ||
+			!slices.ContainsFunc(v.Formats, func(f format) bool { return f.Type == "video" })
+	}), nil
+}
+
+func (c *Client) listRecordings(ctx context.Context, q url.Values) ([]recorded, error) {
+	raw, _, _, err := c.fetch(ctx, "getRecordings", q, 4<<20)
 	if err != nil {
 		return nil, err
 	}
@@ -74,36 +87,60 @@ func (c *Client) recordings(ctx context.Context, rooms []string) ([]recorded, er
 	if xml.Unmarshal(raw, &r) != nil || r.Code != "SUCCESS" {
 		return nil, errReply
 	}
-	return slices.DeleteFunc(r.Recordings, func(v recorded) bool {
-		return v.State != "published" || !identifier(v.ID) || !slices.Contains(rooms, v.Room) ||
-			!slices.Contains(v.Formats, format{Type: "video"})
-	}), nil
+	return r.Recordings, nil
 }
 
 // download opens a recording's file. Its address is Hearth's own, from the
-// recording's id: one the provider names is not followed.
+// recording's id, always on the configured server: one the provider names
+// is not followed. Scalelite keeps its servers' recordings itself, at an
+// address of its own, and may want a token first (openProtected).
 func (c *Client) download(ctx context.Context, id string) (io.ReadCloser, int64, error) {
 	if !identifier(id) {
 		return nil, 0, errReply
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.origin+"/playback/video/"+id+"/"+videoFile, nil)
+	res, err := c.file(ctx, "/playback/video/"+id+"/"+videoFile, nil)
 	if err != nil {
-		return nil, 0, errReply
+		return nil, 0, err
 	}
-	// The client's own limit is for short answers; the job bounds this one.
+	if to, err := res.Location(); err == nil && to.EscapedPath() == "/video/"+id+"/"+videoFile {
+		res.Body.Close()
+		if res, err = c.file(ctx, to.EscapedPath(), nil); err != nil {
+			return nil, 0, err
+		}
+		if res.StatusCode == http.StatusNotFound {
+			res.Body.Close()
+			if res, err = c.openProtected(ctx, id); err != nil {
+				return nil, 0, err
+			}
+		}
+	}
+	return meetrec.Body(res, "BigBlueButton")
+}
+
+// file asks the configured server for a file, whose size only the job
+// bounds: the client's own limit is for short answers.
+func (c *Client) file(ctx context.Context, path string, cookie *http.Cookie) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.origin+path, nil)
+	if err != nil {
+		return nil, errReply
+	}
+	if cookie != nil {
+		req.AddCookie(&http.Cookie{Name: cookie.Name, Value: cookie.Value})
+	}
 	files := *c.http
 	files.Timeout = 0
 	res, err := files.Do(req)
 	if err != nil {
-		return nil, 0, errors.New("BigBlueButton recording download failed")
+		// The address can carry a token: report the failure without it.
+		return nil, errors.New("BigBlueButton recording download failed")
 	}
-	return meetrec.Body(res, "BigBlueButton")
+	return res, nil
 }
 
 // deleteRecording removes a recording from the provider. One already gone
 // is a success.
 func (c *Client) deleteRecording(ctx context.Context, id string) error {
-	raw, _, err := c.fetch(ctx, "deleteRecordings", url.Values{"recordID": {id}}, 1<<20)
+	raw, _, _, err := c.fetch(ctx, "deleteRecordings", url.Values{"recordID": {id}}, 1<<20)
 	if err != nil {
 		return err
 	}

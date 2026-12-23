@@ -197,6 +197,8 @@ for (const [who, service, fields] of [
   for (const reply of [
     { status: 409, json: { code: 'conference_pending', message: address }, text: 'being prepared' },
     { status: 409, json: { code: 'conference_unavailable', message: address }, text: 'is unavailable' },
+    { status: 503, json: { code: 'meeting_service_busy', message: address }, text: 'no room free now' },
+    { status: 503, json: { code: 'meeting_service_setup', message: address }, text: 'not fully set up' },
     { status: 503, json: { message: address }, text: 'Could not open ' + service },
     { status: 200, json: { url: address.replace('https:', 'http:') }, text: 'Could not open ' + service },
     { status: 200, json: { url: new URL('/private-example', page.url()).href }, text: 'Could not open ' + service },

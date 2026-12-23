@@ -83,6 +83,12 @@ func (r *reader) bigBlueButton(public *url.URL) *bigbluebutton.Client {
 		return nil
 	}
 	client.SetRecorder(r.bool("BIGBLUEBUTTON_RECORDING", false))
+	hosts, err := bigbluebutton.JoinHosts(r.str("BIGBLUEBUTTON_JOIN_HOSTS", ""))
+	if err != nil {
+		r.fail("BIGBLUEBUTTON_JOIN_HOSTS takes server names, or *.example.org for those below a name, separated by commas")
+		return nil
+	}
+	client.SetJoinHosts(hosts, public.Hostname())
 	return client
 }
 

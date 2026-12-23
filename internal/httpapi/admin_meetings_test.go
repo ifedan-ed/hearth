@@ -231,6 +231,62 @@ func TestAdminMeetings(t *testing.T) {
 	test("talk", false, "unreachable")
 }
 
+// TestAdminMeetingsBalancer: behind a load balancer the connection test
+// names the server that is missing from the list, and no more of where it
+// was sent; a balancer without a free server is told apart.
+func TestAdminMeetingsBalancer(t *testing.T) {
+	var free atomic.Bool
+	free.Store(true)
+	ended := 0
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		room := r.URL.Query().Get("meetingID")
+		switch strings.TrimPrefix(r.URL.Path, "/bigbluebutton/api") {
+		case "":
+			fmt.Fprint(w, `<response><returncode>SUCCESS</returncode><version>2.0</version></response>`)
+		case "/isMeetingRunning":
+			fmt.Fprint(w, `<response><returncode>SUCCESS</returncode><running>false</running></response>`)
+		case "/create":
+			if !free.Load() {
+				fmt.Fprint(w, `<response><returncode>FAILED</returncode><messageKey>internalError</messageKey><message>Could not find any available servers.</message></response>`)
+				return
+			}
+			fmt.Fprintf(w, `<response><returncode>SUCCESS</returncode><meetingID>%s</meetingID><internalMeetingID>one</internalMeetingID><createTime>1715261728123</createTime></response>`, room)
+		case "/join":
+			http.Redirect(w, r, "https://bbb2.class.example.org/bigbluebutton/api/join?"+r.URL.RawQuery, http.StatusFound)
+		case "/end":
+			ended++
+			fmt.Fprint(w, `<response><returncode>SUCCESS</returncode></response>`)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	roots := x509.NewCertPool()
+	roots.AddCert(srv.Certificate())
+	bbb, err := bigbluebutton.NewWithRoots(srv.URL, "sample-balancer-secret", roots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newEnv(t, func(c *config.Config) { c.BigBlueButton = bbb })
+	e.user("admin", true, "user")
+	admin := e.client()
+	must(t, admin.signin("admin", pw), 200)
+	test := func(problem string, host any) {
+		t.Helper()
+		r := must(t, admin.do("POST", adminMeetings+"/bigbluebutton/test", nil), 200)
+		if r.body["ok"] != false || r.body["problem"] != problem || r.body["host"] != host || strings.Contains(string(r.raw), "checksum") {
+			t.Fatalf("%s", r.raw)
+		}
+	}
+	test("joinHost", "bbb2.class.example.org")
+	if ended != 1 {
+		t.Fatal("the test left its room open")
+	}
+	free.Store(false)
+	time.Sleep(5 * time.Second) // the test's spacing (meetingTestEvery)
+	test("busy", nil)
+}
+
 // TestAdminMeetingsSave: an admin saves a service the deployment leaves
 // off; the secrets are sealed and never shown again, a secret left out is
 // kept, the saved settings pass the environment's checks, the change is in

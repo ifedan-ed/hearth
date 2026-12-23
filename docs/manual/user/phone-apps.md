@@ -34,8 +34,8 @@ The link works for a few days at most; when it is over, ask for a new one.
 
 - Android: the link downloads the app as an APK file. When you open it,
   Android asks whether your browser may install apps; allow it for this
-  install, then select Install. Later versions update from inside the
-  app.
+  install, then select Install. For a later version, ask for a new
+  link and install it the same way.
 - iPhone and iPad: the app installs only on devices your organisation has
   registered with Apple. Your administrator registers your device
   first. Open the link in Safari on the device, select Install and confirm.
