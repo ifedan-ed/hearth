@@ -15,10 +15,44 @@ import (
 	"time"
 
 	"github.com/emersion/go-ical"
+
+	"hearth/internal/db/store"
 )
 
 // PropTalkMeeting holds an event's meeting token.
 const PropTalkMeeting = "X-HEARTH-TALK-MEETING"
+
+// The addresses of a meeting's page. Hearth Talk's phone apps open every
+// /meet/<token> themselves (internal/nativeapp association.go) and only
+// join Talk's own meetings, so one held by another service has an address
+// of its own, which opens in the browser. The page answers at both for
+// every meeting: links made before 2026-12-23 are all /meet/.
+const (
+	MeetPagePrefix = "/meet/"
+	JoinPagePrefix = "/join/"
+)
+
+// MeetingPath is a meeting's page; elsewhere: another service holds it.
+func MeetingPath(token string, elsewhere bool) string {
+	if elsewhere {
+		return JoinPagePrefix + token
+	}
+	return MeetPagePrefix + token
+}
+
+// MeetingPageToken is the token in the address of a meeting's page.
+func MeetingPageToken(path string) (string, bool) {
+	if token, ok := strings.CutPrefix(path, JoinPagePrefix); ok {
+		return token, true
+	}
+	return strings.CutPrefix(path, MeetPagePrefix)
+}
+
+// BookingMeetingPath is the page of a booking's meeting (b.Meeting set).
+func BookingMeetingPath(b store.ApptBooking) string {
+	return MeetingPath(*b.Meeting, b.PlugnmeetConnectionID != nil || b.BigbluebuttonConnectionID != nil ||
+		b.JitsiConnectionID != nil || b.ConferenceProvider != nil)
+}
 
 // MeetingNew in Event.TalkMeeting asks the web's event routes to make a
 // meeting for the event being saved.

@@ -107,14 +107,18 @@ WHERE event_uid = @uid::text AND calendar_id = @old_calendar::bigint AND event_u
 -- name: ApptOwnBooking :one
 SELECT * FROM appt_bookings WHERE id = $1 AND owner_id = $2;
 
--- The owner's bookings from a time on (upcoming), soonest first.
+-- The owner's bookings from a time on (upcoming), soonest first. One whose
+-- meeting was ended is over, whatever its time: an ended meeting never
+-- opens again.
 -- name: ApptBookings :many
-SELECT * FROM appt_bookings
-WHERE owner_id = $1 AND status = 'booked' AND ends_at > sqlc.arg(since)::timestamptz
-ORDER BY starts_at LIMIT 500;
+SELECT b.* FROM appt_bookings b
+WHERE b.owner_id = $1 AND b.status = 'booked' AND b.ends_at > sqlc.arg(since)::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM talk_meetings m WHERE m.token = b.meeting AND m.ended_at IS NOT NULL)
+ORDER BY b.starts_at LIMIT 500;
 
--- The owner's bookings that are over, and the cancelled ones, newest
--- first from a cursor (the last row seen). One branch per partial index.
+-- The owner's bookings that are over, by their time or because their
+-- meeting was ended before it, and the cancelled ones, newest first from
+-- a cursor (the last row seen). One branch per partial index.
 -- A booking that is over also started before now, which starts the scan
 -- there and not at the furthest coming booking.
 -- name: ApptPastBookings :many
@@ -126,12 +130,28 @@ JOIN (
        AND (o.starts_at, o.id) < (sqlc.arg(before)::timestamptz, sqlc.arg(before_id)::bigint)
      ORDER BY o.starts_at DESC, o.id DESC LIMIT sqlc.arg(n)::int)
     UNION ALL
+    (SELECT e.id FROM appt_bookings e
+     WHERE e.owner_id = sqlc.arg(owner_id) AND e.status = 'booked' AND e.ends_at > sqlc.arg(now)::timestamptz
+       AND EXISTS (SELECT 1 FROM talk_meetings m WHERE m.token = e.meeting AND m.ended_at IS NOT NULL)
+       AND (e.starts_at, e.id) < (sqlc.arg(before)::timestamptz, sqlc.arg(before_id)::bigint)
+     ORDER BY e.starts_at DESC, e.id DESC LIMIT sqlc.arg(n)::int)
+    UNION ALL
     (SELECT c.id FROM appt_bookings c
      WHERE c.owner_id = sqlc.arg(owner_id) AND c.status = 'cancelled'
        AND (c.starts_at, c.id) < (sqlc.arg(before)::timestamptz, sqlc.arg(before_id)::bigint)
      ORDER BY c.starts_at DESC, c.id DESC LIMIT sqlc.arg(n)::int)
 ) seen ON seen.id = b.id
 ORDER BY b.starts_at DESC, b.id DESC LIMIT sqlc.arg(n)::int;
+
+-- Deletes one of the owner's past bookings (as ApptPastBookings has them),
+-- or with id 0 all of them: the visitor's name, address and answers go
+-- with the row.
+-- name: ApptDeletePast :many
+DELETE FROM appt_bookings b
+WHERE b.owner_id = sqlc.arg(owner_id) AND (sqlc.arg(id)::bigint = 0 OR b.id = sqlc.arg(id)::bigint)
+  AND (b.status = 'cancelled' OR b.ends_at <= sqlc.arg(now)::timestamptz
+       OR EXISTS (SELECT 1 FROM talk_meetings m WHERE m.token = b.meeting AND m.ended_at IS NOT NULL))
+RETURNING b.*;
 
 -- A page about to be deleted leaves its place and link with the bookings
 -- made before each booking kept its own.

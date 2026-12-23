@@ -21,6 +21,9 @@ export const aapi = {
   // The past ones, newest first; next asks for the page after ("": none).
   pastBookings: (after = '') => api<Schemas['ApptPastBookingsOutputBody']>('GET', `/appointments/bookings/past?after=${encodeURIComponent(after)}`),
   cancelBooking: (id: number) => api<Booking>('POST', `/appointments/bookings/${id}/cancel`),
+  // One past booking, or all of them; calendar: their events too.
+  deleteBooking: (id: number, calendar: boolean) => api('DELETE', `/appointments/bookings/${id}?calendar=${calendar}`),
+  clearPast: (calendar: boolean) => api('DELETE', `/appointments/bookings/past?calendar=${calendar}`),
   polls: async () => (await api<Schemas['ApptPollsOutputBody']>('GET', '/appointments/polls')).polls ?? [],
   poll: (id: number) => api<Poll>('GET', `/appointments/polls/${id}`),
   createPoll: (p: PollInput) => api<Poll>('POST', '/appointments/polls', p),

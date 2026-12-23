@@ -56,7 +56,7 @@ func TestQueuedBookingMailAfterMeetingEnd(t *testing.T) {
 				return &msg.Calendar
 			}
 			original := attachment(&q.Message)
-			if !strings.Contains(strings.ReplaceAll(string(*original), "\r\n ", ""), m.MeetingLink(*row.Meeting)) {
+			if !strings.Contains(strings.ReplaceAll(string(*original), "\r\n ", ""), "https://hearth.test"+pim.BookingMeetingPath(row)) {
 				t.Fatal("fixture did not contain a live link")
 			}
 			sequence := "0"

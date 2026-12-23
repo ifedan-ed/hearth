@@ -60,7 +60,7 @@ func TestBookingMeetingStates(t *testing.T) {
 				for _, b := range r.body["bookings"].([]any) {
 					b := b.(map[string]any)
 					got = append(got, b["joinState"].(string))
-					if b["provider"] != string(p) || b["joinUrl"] != e.base+"/meet/"+b["meeting"].(string) {
+					if b["provider"] != string(p) || b["joinUrl"] != e.base+"/join/"+b["meeting"].(string) {
 						t.Fatalf("booking %v", b)
 					}
 				}

@@ -194,7 +194,7 @@ func (s *Service) bookingPlace(b store.ApptBooking) (place, link string) {
 		place = *b.BookedLocation
 	}
 	if b.Meeting != nil && *b.Meeting != "" {
-		link = s.origin + "/meet/" + *b.Meeting
+		link = s.origin + pim.BookingMeetingPath(b)
 	} else if b.BookedLink != nil {
 		link = *b.BookedLink
 	}

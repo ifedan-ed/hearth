@@ -96,7 +96,6 @@ type Meetings interface {
 	// OpenDoorIn lets people come into the meeting without waiting.
 	OpenDoorIn(ctx context.Context, q *store.Queries, owner int64, token string) error
 	EndMeetingOf(ctx context.Context, owner int64, token string) error
-	MeetingLink(token string) string
 	// MeetingDialIn is the line telling how to join by phone ("" with
 	// no dial-in).
 	MeetingDialIn(ctx context.Context, token string) string

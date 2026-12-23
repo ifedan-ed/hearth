@@ -237,11 +237,29 @@ func (s *Service) Join(ctx context.Context, authorize Authorize) (url string, er
 	return link, nil
 }
 
+// TellHost shows the moderators in an occurrence's room a notice. Without
+// a session known to be open there is nobody to tell, and the provider is
+// not asked.
+func (s *Service) TellHost(ctx context.Context, o Occurrence, text string) error {
+	row, err := s.q.PlugnmeetAdmission(ctx, store.PlugnmeetAdmissionParams{
+		RoomID: o.RoomID, OwnerID: o.OwnerID, ConnectionID: s.connection,
+		ExpiresAt: o.ExpiresAt.UTC().Truncate(time.Microsecond), Policy: o.policy(),
+	})
+	if err != nil || row.PreviousSid == "" || row.Ended {
+		if db.NotFound(err) {
+			return nil
+		}
+		return err
+	}
+	return s.client.tellModerators(ctx, o.RoomID, text)
+}
+
 // Ping is the client's connection test (Client.Ping).
 func (s *Service) Ping(ctx context.Context) error { return s.client.Ping(ctx) }
 
 // Origin is the configured server's HTTPS origin, for Administration.
 func (s *Service) Origin() string { return s.client.Origin() }
+
 // meetingRef is a meeting id for the room's row (nil: none given).
 func meetingRef(id int64) *int64 {
 	if id <= 0 {

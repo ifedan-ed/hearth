@@ -2667,7 +2667,25 @@ export interface paths {
         get: operations["appt-bookings-past"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete all your bookings that are over or cancelled, with what their bookers gave (nobody is told) */
+        delete: operations["appt-bookings-clear"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/appointments/bookings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a booking that is over or cancelled, with what its booker gave (nobody is told) */
+        delete: operations["appt-booking-delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -34457,6 +34475,68 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApptPastBookingsOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "appt-bookings-clear": {
+        parameters: {
+            query?: {
+                /** @description Remove the calendar events too */
+                calendar?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "appt-booking-delete": {
+        parameters: {
+            query?: {
+                /** @description Remove the calendar event too */
+                calendar?: boolean;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

@@ -222,14 +222,16 @@ func (o *object) davMeeting(old *Object, data []byte) ([]byte, error) {
 // davInvitation recognizes a complete invitation, including its original
 // host. A token in a different site's URL, query or fragment is insufficient.
 func davInvitation(c *ical.Component, token string) string {
-	path := "/meet/" + token
 	match := func(link string) bool {
-		if !strings.HasSuffix(link, path) {
+		if !strings.HasSuffix(link, token) {
 			return false
 		}
 		u, err := url.Parse(link)
-		return err == nil && (u.Scheme == "https" || u.Scheme == "http") &&
-			u.Hostname() != "" && link == u.Scheme+"://"+u.Host+path
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" {
+			return false
+		}
+		at := u.Scheme + "://" + u.Host
+		return link == at+MeetPagePrefix+token || link == at+JoinPagePrefix+token
 	}
 	for _, field := range []string{ical.PropURL, ical.PropLocation} {
 		if link := strings.TrimSpace(text(c, field)); match(link) {

@@ -478,6 +478,23 @@ to cancel a booking. Past lists bookings that are over and cancelled
 ones, newest first. Both show who booked, the time, the answers, the
 place and the meeting link, also after you delete the booking page.
 
+A booking moves to Past when its time is over, and also when you end its
+meeting before that. A meeting you ended cannot be started again.
+
+To delete a past or cancelled booking:
+
+1. In Bookings, select Past.
+2. Select Delete on the booking, or Clear past for all of them.
+3. To remove the calendar event too, turn on Also remove it from my
+   calendar.
+4. Select Delete.
+
+This removes the visitor's name, email address and answers from your
+bookings. Nobody gets a message about it.
+
+> Note: If you ended the meeting before the booked time and that time is
+> still to come, its calendar event is always removed with the booking.
+
 ### Starting a booked meeting
 
 1. In Appointments, select Bookings, or open the event in Calendar.
@@ -491,7 +508,9 @@ start the meeting again.
 
 Whoever booked comes straight in, early or while you are away. To decide
 yourself who comes in, turn off Let people in directly on the meeting
-page. Visitors then wait in the lobby until you let them in.
+page. Visitors then wait until you let them in: you get a notification,
+and the meeting page shows a button with their name at the top. See
+[The lobby](talk.md#the-lobby).
 
 For Google Meet, Zoom and Microsoft Teams, Start opens the service. Sign
 in there with the connected account to be the host. Each service has its

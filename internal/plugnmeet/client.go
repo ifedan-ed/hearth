@@ -246,6 +246,19 @@ func (c *Client) joinURL(ctx context.Context, room, user, name string, moderator
 	return c.origin + "/?access_token=" + url.QueryEscape(result.Token), nil
 }
 
+// tellModerators shows a short notice, with a sound, to the moderators in
+// a running room (the API's room/broadcastToRoom). Nobody else sees it.
+func (c *Client) tellModerators(ctx context.Context, room, text string) error {
+	// The provider's client looks a notice up as a translation, which cuts
+	// what stands before a colon.
+	text = strings.ReplaceAll(text, ":", " ")
+	_, err := c.post(ctx, "broadcastToRoom", object{
+		"room_id": room, "only_to_admins": true,
+		"notification_msg": object{"text": text, "with_sound": true},
+	})
+	return err
+}
+
 // Active distinguishes an inactive room from a failed lookup. Protobuf
 // responses can omit false; accept that only with an explicit room code.
 func (c *Client) Active(ctx context.Context, id string) (bool, error) {

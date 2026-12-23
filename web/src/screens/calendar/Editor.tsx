@@ -465,7 +465,7 @@ function Details({ ev, f, tz, cal }: { ev: Ev; f: Form; tz: string; cal?: Collec
       {ev.rrule && <p><Icon name="restore" size={16} /> {describeRule(ev.rrule)}</p>}
       {ev.location && <p><Icon name="home" size={16} /> {ev.location}</p>}
       {ev.booking ? <BookedMeeting token={ev.talkMeeting} url={ev.url} end={endOf(ev, tz)} />
-        : ev.talkMeeting && <p><JoinMeeting token={ev.talkMeeting} /></p>}
+        : ev.talkMeeting && <p><JoinMeeting token={ev.talkMeeting} ev={ev} /></p>}
       {cal && <p><span className="cal-dot" style={{ background: cal.color || '#0082c9' }} aria-hidden /> {cal.name}{cal.owned ? '' : ` (${cal.owner})`}</p>}
       {ev.description && <p className="ed-desc">{ev.description}</p>}
       {(ev.attendees ?? []).length > 0 && (
@@ -489,7 +489,7 @@ function Meeting({ f, set, saved, series, owned, services }: {
   const row = (label: string, value: string, disabled = false) => (
     <div className="ed-meeting">
       <span className="ed-meeting-label">{label}{disabled && <span className="muted"> ({restriction.toLowerCase()})</span>}</span>
-      {saved && f.meeting === saved && <JoinMeeting token={saved} />}
+      {saved && f.meeting === saved && <JoinMeeting token={saved} ev={f} />}
       <Switch label={label} checked={f.meeting === value} disabled={disabled} onChange={(on) => set('meeting', on ? value : '')} />
     </div>
   )
@@ -553,10 +553,12 @@ function MeetingRecordings({ token }: { token: string }) {
 }
 
 // JoinMeeting opens a meeting's page in a tab of its own, so the call
-// does not take the calendar's place.
-function JoinMeeting({ token }: { token: string }) {
+// does not take the calendar's place. The event's own text says at which
+// of its two addresses.
+function JoinMeeting({ token, ev }: { token: string; ev: { url?: string; location?: string; description?: string } }) {
+  const elsewhere = [ev.url, ev.location, ev.description].some((s) => s?.includes(`/join/${token}`))
   return (
-    <a className="btn btn-secondary" href={`/meet/${encodeURIComponent(token)}`} target="_blank" rel="noopener">
+    <a className="btn btn-secondary" href={`/${elsewhere ? 'join' : 'meet'}/${encodeURIComponent(token)}`} target="_blank" rel="noopener">
       <Icon name="video" size={18} /><span>Join</span>
     </a>
   )

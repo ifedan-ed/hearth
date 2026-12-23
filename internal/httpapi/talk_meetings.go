@@ -21,9 +21,6 @@ import (
 // back in X-Talk-Guest. The event routes (events.go) make and drop an
 // event's meeting through eventMeeting.
 
-// MeetPagePrefix is where a meeting's link points: /meet/<token>.
-const MeetPagePrefix = "/meet/"
-
 type meetPath struct {
 	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
 }
@@ -392,7 +389,9 @@ func (s *Server) eventMeeting(ctx context.Context, u pim.User, c pim.Collection,
 		if s.talk != nil {
 			dial = s.talk.MeetingDialIn(ctx, old)
 		}
-		*e = pim.WithoutMeetingLink(*e, s.cfg.Origin()+MeetPagePrefix+old, dial)
+		for _, page := range []string{pim.MeetPagePrefix, pim.JoinPagePrefix} {
+			*e = pim.WithoutMeetingLink(*e, s.cfg.Origin()+page+old, dial)
+		}
 	default:
 		e.TalkMeeting = old
 	}
@@ -412,12 +411,17 @@ func (s *Server) unmakeMeeting(ctx context.Context, owner int64, made string, sa
 	}
 }
 
+// namesMeeting: a text holds the address of a meeting's page.
+func namesMeeting(s string) bool {
+	return strings.Contains(s, pim.MeetPagePrefix) || strings.Contains(s, pim.JoinPagePrefix)
+}
+
 // storedMeeting is the meeting token of the stored event an update
 // changes. Read only when the update could touch a meeting: it asks for
 // one, names one, or still carries a meeting's link.
 func (s *Server) storedMeeting(ctx context.Context, u pim.User, c pim.Collection, in *eventUpdateInput) (pim.MeetingEdit, error) {
 	e := &in.Body.Event
-	if e.TalkMeeting == "" && !strings.Contains(e.Description+e.Location+e.URL, "/meet/") {
+	if e.TalkMeeting == "" && !namesMeeting(e.Description+" "+e.Location+" "+e.URL) {
 		return pim.MeetingEdit{}, nil
 	}
 	old, err := s.pim.MeetingForEdit(ctx, u, c, in.URI, in.Body.ETag)

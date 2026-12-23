@@ -416,10 +416,7 @@ func (s *Service) meetingLink(b store.ApptBooking) string {
 	if b.Meeting == nil {
 		return ""
 	}
-	if s.meetings == nil {
-		return s.origin + "/meet/" + *b.Meeting
-	}
-	return s.meetings.MeetingLink(*b.Meeting)
+	return s.origin + pim.BookingMeetingPath(b)
 }
 
 // joinLink is the address a booker joins at: the booking's own meeting,
@@ -827,7 +824,11 @@ func (s *Service) cancel(ctx context.Context, r store.ApptBooking, byOwner bool)
 	if o.rules.Zone == "" {
 		o.rules.Zone = r.Zone
 	}
+	over := s.over(ctx, done) // before the event goes, which ends the meeting
 	seq := s.removeCancelledEvent(ctx, owner, r)
+	if byOwner && over {
+		return bookingOf(done), nil // held already: "cancelled" would only puzzle the booker
+	}
 	kind := mailCancelled
 	if byOwner {
 		kind = mailCancelledByOwner
@@ -836,6 +837,18 @@ func (s *Service) cancel(ctx context.Context, r store.ApptBooking, byOwner bool)
 	}
 	s.mailBooker(ctx, o, done, "", kind, seq)
 	return bookingOf(done), nil
+}
+
+// over: a booking's time has passed, or its meeting was ended.
+func (s *Service) over(ctx context.Context, b store.ApptBooking) bool {
+	if !b.EndsAt.After(s.now()) {
+		return true
+	}
+	if b.Meeting == nil {
+		return false
+	}
+	m, err := s.q.TalkMeetingByToken(ctx, *b.Meeting)
+	return err == nil && m.EndedAt != nil
 }
 
 // eventDeleteTries bounds removeCancelledEvent's reads: each retry

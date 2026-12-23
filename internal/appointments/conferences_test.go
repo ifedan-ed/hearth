@@ -191,7 +191,7 @@ func TestBookingConference(t *testing.T) {
 			if got, bound := bookingConference(row); got != provider || bound != pin {
 				t.Fatal("booking did not retain the selected account")
 			}
-			link := "https://hearth.test/meet/" + *row.Meeting
+			link := "https://hearth.test" + pim.BookingMeetingPath(row)
 			line := pim.ConferenceLine(provider, link)
 			owner := strings.ReplaceAll(e.eventData(ada, b), "\r\n ", "")
 			noAccount(owner)
@@ -324,7 +324,7 @@ func TestBookingMeetingDeliveryAfterEnd(t *testing.T) {
 			if err != nil || row.Meeting == nil {
 				t.Fatal("missing invitation", err)
 			}
-			link := m.MeetingLink(*row.Meeting)
+			link := "https://hearth.test" + pim.BookingMeetingPath(row)
 			e.jobs.take(kindMail)
 			if state == "expired before queue" {
 				if _, err := e.s.pool.Exec(e.ctx, "UPDATE talk_meetings SET expires_at = now() - interval '1 minute' WHERE token = $1", *row.Meeting); err != nil {
@@ -417,7 +417,7 @@ func TestBookingTalkMoveAfterEnd(t *testing.T) {
 			if strings.Contains(html, ">Reschedule</a>") || !strings.Contains(html, ">Cancel</a>") {
 				t.Error("the page should offer cancellation without changing time")
 			}
-			if strings.Contains(html, ">Join meeting<") || strings.Contains(html, m.MeetingLink(*row.Meeting)) ||
+			if strings.Contains(html, ">Join meeting<") || strings.Contains(html, *row.Meeting) ||
 				!strings.Contains(html, "The video invitation is closed") {
 				t.Error("the page should explain why the invitation is closed instead of offering Join")
 			}

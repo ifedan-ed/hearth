@@ -16,7 +16,7 @@ func TestPrivateInvitationHeaders(t *testing.T) {
 	}))
 	for _, path := range []string{
 		"/p/booking/example/event.ics", "/p/book/visit?move=example", "/p/booking/example/cancel",
-		"/p/poll/example", "/p/zones?return=private", "/p/calendar/example", "/meet/example",
+		"/p/poll/example", "/p/zones?return=private", "/p/calendar/example", "/meet/example", "/join/example",
 		"/api/v1/talk/meet/example", "/s/example",
 	} {
 		w := httptest.NewRecorder()

@@ -89,7 +89,7 @@ for (const [kind, type, name] of [['Hearth Talk', 'talk', 'Hearth Talk'], ['plug
 
     await book(browser, baseURL!, pg.url, 'Sam Okafor')
     const [booked] = (await a.call('GET', '/appointments/bookings')).bookings
-    const link = type === 'link' ? typed : `${baseURL}/meet/${booked.meeting}`
+    const link = type === 'link' ? typed : `${baseURL}/${type === 'talk' ? 'meet' : 'join'}/${booked.meeting}`
     expect(booked).toMatchObject({ joinState: 'open', joinUrl: link })
     // Hearth's meetings are started, days before they are due; a pasted
     // address is only opened. Either way in a tab of its own.
@@ -206,6 +206,27 @@ test('past and cancelled bookings keep who, when and their links, without their 
   await expect(event.getByText('Meeting ended')).toBeVisible()
   await expect(event.getByLabel('Meeting link')).toHaveText(typed)
   await expect(joins(event)).toHaveCount(0)
+
+  // Deleted, one with its calendar event and then the rest: the coming
+  // booking stays.
+  await page.goto('/appointments/bookings/past')
+  await sam.getByRole('button', { name: "Delete Sam Okafor's booking" }).click()
+  const question = page.getByRole('dialog', { name: 'Delete booking' })
+  const also = question.getByRole('switch', { name: 'Also remove it from my calendar' })
+  await expect(also).not.toBeChecked()
+  await expectInside(question)
+  await shotThemes(page, info, 'bookings-delete')
+  await also.click()
+  await question.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(question).toHaveCount(0)
+  await expect(page.locator('.appt-booking')).toContainText([/Priya Nair/])
+  await expect(sam).toHaveCount(0)
+  await expect(a.call('GET', at)).rejects.toThrow()
+  await page.getByRole('button', { name: 'Clear past' }).click()
+  await shotThemes(page, info, 'bookings-clear-past')
+  await page.getByRole('dialog', { name: 'Clear past' }).getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page.getByText('No past bookings')).toBeVisible()
+  expect((await a.call('GET', '/appointments/bookings')).bookings).toHaveLength(1)
   await a.dispose()
   expect(policy).toEqual([])
 })
@@ -259,7 +280,7 @@ test('Bookings follows a meeting being prepared, refused or over, and never offe
   await page.evaluate(() => { Reflect.set(window, 'kept', true) })
   made = true
   await expect(joins(zoom)).toHaveText('Start', { timeout: 15_000 })
-  await expect(joins(zoom)).toHaveAttribute('href', '/meet/' + token('2'))
+  await expect(joins(zoom)).toHaveAttribute('href', '/join/' + token('2'))
   expect(await page.evaluate(() => Reflect.get(window, 'kept'))).toBe(true)
   // One ends while the list is open: coming back, it is not offered.
   ended = true
@@ -307,14 +328,14 @@ test('the calendar event of a booking has the same link in the same state', asyn
   const open = async () => {
     await page.goto(`/calendar/${isPhone(info) ? 'day' : 'week'}/${day}`)
     await page.getByRole('button', { name: /^Clinic: Sam,/ }).click()
-    await expect(dialog.getByLabel('Meeting link')).toHaveText(`${baseURL}/meet/${tok}`)
+    await expect(dialog.getByLabel('Meeting link')).toHaveText(`${baseURL}/${'provider' in answer.json ? 'join' : 'meet'}/${tok}`)
   }
   await open()
   await expect(dialog.getByText('Zoom is preparing this meeting…')).toBeVisible()
   await expect(joins(dialog)).toHaveCount(0)
   answer = { json: { ...view, provider: 'zoom', providerState: 'ready', calls: true } }
   await expect(joins(dialog)).toHaveText('Start', { timeout: 15_000 })
-  await expect(joins(dialog)).toHaveAttribute('href', '/meet/' + tok)
+  await expect(joins(dialog)).toHaveAttribute('href', '/join/' + tok)
   answer = { json: { ...view, provider: 'zoom', providerState: 'failed', calls: false } }
   await open()
   await expect(dialog.getByText(/^Zoom could not set up this meeting/)).toBeVisible()

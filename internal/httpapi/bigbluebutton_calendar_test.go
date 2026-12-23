@@ -141,7 +141,7 @@ func TestBigBlueButtonCalendarAndJoin(t *testing.T) {
 	delete(in, "rrule")
 	ev := must(t, host.do("POST", events, in), 201)
 	tok := ev.body["talkMeeting"].(string)
-	link := e.base + "/meet/" + tok
+	link := e.base + "/join/" + tok
 	if len(tok) != 22 || ev.body["url"] != link || ev.body["location"] != link || ev.body["description"] != "Draft.\n\n"+pim.ConferenceLine("bigbluebutton", link) {
 		t.Fatal("calendar invitation missing the provider or Hearth link")
 	}

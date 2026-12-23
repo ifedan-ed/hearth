@@ -62,7 +62,7 @@ func TestPastBookingLinks(t *testing.T) {
 	}
 	list, err := e.s.Bookings(e.ctx, ada)
 	up := one(t, "coming", list, err)
-	if up.JoinState != "open" || up.Meeting != token || up.JoinURL != m.MeetingLink(token) || up.Location != "Room 4" || up.PageID != 0 {
+	if up.JoinState != "open" || up.Meeting != token || up.JoinURL != "https://hearth.test/meet/"+token || up.Location != "Room 4" || up.PageID != 0 {
 		t.Fatalf("coming, its page deleted: %+v", up)
 	}
 	if len(e.past(ada)) != 0 {
@@ -84,7 +84,7 @@ func TestPastBookingLinks(t *testing.T) {
 	check := func(what, state, page string) {
 		t.Helper()
 		got := one(t, what, e.past(ada), nil)
-		if got.JoinState != state || got.Meeting != page || got.JoinURL != m.MeetingLink(token) {
+		if got.JoinState != state || got.Meeting != page || got.JoinURL != "https://hearth.test/meet/"+token {
 			t.Fatalf("%s: %+v", what, got)
 		}
 	}
@@ -211,5 +211,88 @@ func TestPastBookingsPages(t *testing.T) {
 		if _, _, err := e.s.PastBookings(e.ctx, ada, bad); err == nil {
 			t.Fatalf("cursor %q taken", bad)
 		}
+	}
+}
+
+// A meeting ended before its time puts its booking among the past ones,
+// where it stays deletable. Deleting takes the booking and what the
+// visitor gave out of Hearth, one or all, tells nobody, and leaves the
+// calendar event unless asked; the event of a booking still to come goes
+// either way. Nobody deletes a coming booking or someone else's, and the
+// audit log names no visitor.
+func TestDeletePastBookings(t *testing.T) {
+	e := newEnv(t)
+	m := talk.New(talk.Deps{Pool: e.s.pool, Origin: "https://hearth.test", LiveKit: &talk.LiveKit{}})
+	e.s.SetMeetings(m)
+	ada, bo := e.user("ada", "Africa/Lagos"), e.user("bo", "Africa/Lagos")
+	p := e.page(ada, func(in *PageInput) { in.Rules.Link, in.Rules.TalkMeeting = "", true })
+	book := func(at, who string) Booking {
+		t.Helper()
+		b, _, err := e.book(p, at, who)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	end := func(b Booking) {
+		t.Helper()
+		e.exec(`UPDATE talk_meetings SET ended_at = now(), room_id = NULL WHERE token = (SELECT meeting FROM appt_bookings WHERE id = $1)`, b.ID)
+	}
+	events := func() (n int) {
+		t.Helper()
+		if err := e.s.pool.QueryRow(e.ctx, `SELECT count(*) FROM pim_objects WHERE uid LIKE 'appt-%'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	refused := func(u pim.User, b Booking) {
+		t.Helper()
+		if _, err := e.s.DeletePast(e.ctx, u, b.ID, true); err != ErrNotFound {
+			t.Fatalf("deleted: %v", err)
+		}
+	}
+	over, early, coming := book("2026-11-30 09:00", "Sam"), book("2026-12-01 09:00", "Kim"), book("2026-12-01 11:00", "Lee")
+	held := book("2026-12-01 10:00", "Max")
+	e.jobs.take(kindMail)
+	refused(ada, early)
+	end(early)
+	end(held)
+	if list, err := e.s.Bookings(e.ctx, ada); err != nil || len(list) != 2 || list[0].ID != over.ID || list[1].ID != coming.ID {
+		t.Fatalf("coming, two meetings ended: %+v %v", list, err)
+	}
+	e.now = over.End.Add(time.Minute)
+	refused(ada, coming)
+	refused(bo, over)
+	if n := len(e.past(ada)); n != 3 {
+		t.Fatalf("%d past bookings", n)
+	}
+
+	// Its Cancel (an older page still open) mails nothing: it was held.
+	if _, err := e.s.CancelOwn(e.ctx, ada, held.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := events(); n != 3 {
+		t.Fatalf("%d events", n)
+	}
+	// One, its event kept; then the rest: the ended one's event goes.
+	if n, err := e.s.DeletePast(e.ctx, ada, over.ID, false); err != nil || n != 1 || events() != 3 {
+		t.Fatalf("one: %d %v, %d events", n, err, events())
+	}
+	if n, err := e.s.DeletePast(e.ctx, ada, 0, false); err != nil || n != 2 || events() != 2 {
+		t.Fatalf("all: %d %v, %d events", n, err, events())
+	}
+	e.now = coming.End.Add(time.Minute)
+	if _, err := e.s.DeletePast(e.ctx, ada, coming.ID, true); err != nil || events() != 1 {
+		t.Fatalf("with its event: %v, %d events", err, events())
+	}
+	if len(e.past(ada)) != 0 {
+		t.Fatal("still listed")
+	}
+	if jobs := e.jobs.take(kindMail); len(jobs) != 0 {
+		t.Fatalf("%d mails about bookings that are over", len(jobs))
+	}
+	var kept, named int
+	if err := e.s.pool.QueryRow(e.ctx, `SELECT count(*), count(*) FILTER (WHERE l::text ~ 'Sam|Kim|Lee|Max') FROM audit_log l WHERE action = $1`, AuditDeleted).Scan(&kept, &named); err != nil || kept != 3 || named != 0 {
+		t.Fatalf("audit log: %d rows, %d naming a visitor, %v", kept, named, err)
 	}
 }

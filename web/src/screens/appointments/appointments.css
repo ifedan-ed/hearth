@@ -9,6 +9,8 @@
 .appt-card p { margin: 0; }
 .appt-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .appt-card-head .section-title { margin: 0; }
+/* A choice in the question before deleting: its words, the switch at the end. */
+.appt-also { margin: 12px 0 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .appt-card-title { display: inline-flex; align-items: center; font-weight: 600; font-size: var(--font-size-400); color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
 .appt-card-title:hover { color: var(--accent); }
 .appt-card .actions { justify-content: flex-start; }

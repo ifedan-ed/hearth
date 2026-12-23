@@ -14,7 +14,7 @@ import { Link, match, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavItem } from '../../ui/layout'
-import { ask, Badge, Button, Copy, Empty, ErrorText, Loading, Page, toast, useAction } from '../../ui/ui'
+import { ask, Badge, Button, Copy, Dialog, Empty, ErrorText, Loading, Page, Switch, toast, useAction } from '../../ui/ui'
 import { browserZone, validZone } from '../calendar/tz'
 import { ASK, MeetingLink } from '../shared/MeetingLink'
 import { aapi, hoursText, minutesText, type Booking } from './aapi'
@@ -149,6 +149,14 @@ function Bookings({ zone, fallback, past }: DisplayZone & { past?: boolean }) {
     toast('Cancelled')
     await reload()
   })
+  // What the question asks about: one booking, or all the past ones.
+  const [doomed, setDoomed] = useState<Booking | 'all'>()
+  const deleted = () => {
+    setDoomed(undefined)
+    setPaged(false)
+    toast('Deleted')
+    void reload()
+  }
   const more = useAction(async () => {
     if (!data?.next) return
     setPaged(true)
@@ -161,7 +169,13 @@ function Bookings({ zone, fallback, past }: DisplayZone & { past?: boolean }) {
         <Link href="/appointments/bookings" className={past ? undefined : 'active'} aria-current={past ? undefined : 'page'}>Upcoming</Link>
         <Link href="/appointments/bookings/past" className={past ? 'active' : undefined} aria-current={past ? 'page' : undefined}>Past</Link>
       </nav>
-      {zone && !!data?.bookings.length && <p className="muted">{zoneLabel(zone, fallback)}</p>}
+      {zone && !!data?.bookings.length && (
+        <div className="appt-card-head">
+          <p className="muted">{zoneLabel(zone, fallback)}</p>
+          <span className="grow" />
+          {past && <Button kind="ghost" icon="trash" onClick={() => setDoomed('all')}>Clear past</Button>}
+        </div>
+      )}
       {error ? <ErrorText error={error} /> : !data ? <Loading /> : !data.bookings.length ? <Empty icon="people" text={past ? 'No past bookings' : 'No bookings'} /> : !zone ? <Loading /> : days.map((d) => (
         <section key={d.day} className="appt-day" aria-label={d.day}>
           <h2 className="section-title">{d.day}</h2>
@@ -172,6 +186,7 @@ function Bookings({ zone, fallback, past }: DisplayZone & { past?: boolean }) {
                   <span className="appt-time">{time}</span>
                   {b.status === 'cancelled' && <Badge tone="warn">Cancelled</Badge>}
                   <span className="grow" />
+                  {past && <Button kind="ghost" aria-label={`Delete ${b.name}'s booking`} onClick={() => setDoomed(b)}>Delete</Button>}
                   {!past && <Button kind="ghost" disabled={cancel.busy} onClick={() => void cancel.run(b)}>Cancel</Button>}
                 </div>
                 {target === b.id && <ErrorText error={cancel.error} />}
@@ -191,6 +206,36 @@ function Bookings({ zone, fallback, past }: DisplayZone & { past?: boolean }) {
       ))}
       <ErrorText error={more.error} />
       {data?.next && <div className="actions appt-more"><Button busy={more.busy} onClick={() => void more.run()}>Load more</Button></div>}
+      {doomed && zone && <DeletePast what={doomed} zone={zone} onClose={() => setDoomed(undefined)} onDone={deleted} />}
     </Page>
+  )
+}
+
+// DeletePast asks once before past bookings go, with what the visitors
+// gave. Their calendar events stay unless chosen; a cancelled booking has
+// none any more, and that of a time still to come (its meeting was ended
+// early) goes with it.
+function DeletePast({ what, zone, onClose, onDone }: { what: Booking | 'all'; zone: string; onClose: () => void; onDone: () => void }) {
+  const [calendar, setCalendar] = useState(false)
+  const all = what === 'all'
+  const coming = !all && what.status === 'booked' && Date.parse(what.end) > Date.now()
+  const remove = useAction(async () => {
+    await (all ? aapi.clearPast(calendar) : aapi.deleteBooking(what.id, calendar))
+    onDone()
+  })
+  const label = all ? 'Also remove them from my calendar' : 'Also remove it from my calendar'
+  return (
+    <Dialog open title={all ? 'Clear past' : 'Delete booking'} onClose={onClose}>
+      <p>{all ? 'Delete all past and cancelled bookings, with the names, email addresses and answers in them?'
+        : `Delete ${what.name}'s booking for ${timeSpan(what.start, what.end, zone)}, with their email address and answers?${coming ? ' It also leaves your calendar.' : ''}`}</p>
+      {(all || what.status === 'booked' && !coming) && (
+        <div className="appt-also"><span>{label}</span><Switch label={label} checked={calendar} onChange={setCalendar} /></div>
+      )}
+      <ErrorText error={remove.error} />
+      <div className="actions">
+        <Button onClick={onClose} autoFocus>Cancel</Button>
+        <Button kind="danger" busy={remove.busy} onClick={() => void remove.run()}>Delete</Button>
+      </div>
+    </Dialog>
   )
 }

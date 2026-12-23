@@ -9,6 +9,7 @@ import (
 
 	"hearth/internal/audit"
 	"hearth/internal/auth"
+	"hearth/internal/pim"
 )
 
 // ClientIP is the address a request came from: the connection's, or, when
@@ -172,7 +173,8 @@ func (s *Server) SecurityHeaders(next http.Handler) http.Handler {
 		// the address. Even another request to this installation may pass
 		// through a proxy that records Referer.
 		path := r.URL.Path
-		if strings.HasPrefix(path, "/p/") || strings.HasPrefix(path, "/meet/") ||
+		_, meeting := pim.MeetingPageToken(path)
+		if strings.HasPrefix(path, "/p/") || meeting ||
 			strings.HasPrefix(path, "/s/") || strings.HasPrefix(path, Prefix+"/talk/meet/") {
 			referrer = "no-referrer"
 			h.Set("Cache-Control", "no-store")

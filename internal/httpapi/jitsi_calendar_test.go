@@ -74,7 +74,7 @@ func TestJitsiCalendarAndJoin(t *testing.T) {
 		"talkMeeting": pim.MeetingConferenceNew + "jitsi:" + pin}
 	ev := must(t, host.do("POST", events, in), 201)
 	tok := ev.body["talkMeeting"].(string)
-	link := e.base + "/meet/" + tok
+	link := e.base + "/join/" + tok
 	if ev.body["url"] != link || ev.body["description"] != "Draft.\n\n"+pim.ConferenceLine("jitsi", link) {
 		t.Fatal("calendar invitation missing the provider or Hearth link")
 	}

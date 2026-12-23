@@ -48,7 +48,11 @@ func TestAppleAppSiteAssociation(t *testing.T) {
 	if !opensApp(talkComponents, "/meet/abc123") || opensApp(doc.Applinks.Details[0].Components, "/meet/abc123") {
 		t.Error("/meet/<token> must open Hearth Talk alone")
 	}
-	for _, other := range []string{"/talk/r/7", "/files", "/s/tok", "/api/v1/talk/meet/x", "/meeting"} {
+	// Another service's meeting opens in the browser, in neither app.
+	if opensApp(doc.Applinks.Details[0].Components, "/join/abc123") {
+		t.Error("/join/<token> opens Hearth's app")
+	}
+	for _, other := range []string{"/join/abc123", "/talk/r/7", "/files", "/s/tok", "/api/v1/talk/meet/x", "/meeting"} {
 		if opensApp(talkComponents, other) {
 			t.Errorf("%s opens Hearth Talk", other)
 		}

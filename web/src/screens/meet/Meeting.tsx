@@ -1,9 +1,12 @@
-// A Talk meeting's page (/meet/<token>; internal/talk meetings.go): what
+// A meeting's page (/meet/<token>, or /join/<token> when another service
+// holds it: pim.MeetingPath; internal/talk meetings.go): what
 // an event's or a booking's link opens, signed in here or not. One page
 // for everyone: a Hearth person joins as themselves, anyone else types a
 // name first and joins as a guest (their token kept in this browser, so a
-// reload or coming back joins again under the same name). A provider
-// invitation opens its client in a separate tab after admission. Talk's call
+// reload or coming back joins again under the same name). A meeting held
+// by another service opens in this tab for a visitor, once they are let
+// in, and in a new tab for whoever lets people in, who does it here (this
+// page's title and a sound call them back). Talk's call
 // (call/live.ts by a meeting's Way, LiveView.tsx) is loaded only
 // on Join, so the page before it stays small; it has the meeting's chat
 // (call/chat.ts). The link works from when the meeting is made until it
@@ -16,11 +19,14 @@
 // it, and may end the meeting for everyone.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, ApiError, csrfToken, type Schemas } from '../../api/client'
+import { connect, disconnect, on } from '../../lib/events'
 import { useUsable } from '../../lib/usable'
+import { handheld } from '../../lib/viewport'
 import { Icon } from '../../ui/icons'
 import { Button, ErrorText, Field, Loading, Switch } from '../../ui/ui'
 import { Brand } from '../Brand'
-import { providerName } from '../shared/providers'
+import { chime } from '../shared/chime'
+import { meetingPage, providerName } from '../shared/providers'
 import { resumable, type Resume } from '../talk/call/resume'
 import './meet.css'
 
@@ -28,7 +34,7 @@ type View = Schemas['TalkMeetingView']
 type Joining = Schemas['TalkJoining']
 type Call = Schemas['TalkCall']
 type Waiter = Schemas['TalkWaiter']
-type Round = { attempt: string; tickets: Set<number> }
+type Round = { attempt: string; tickets: Set<number>; provider?: string; stop: AbortController }
 
 const LiveView = lazy(() => import('../talk/call/LiveView'))
 // The meeting's chat panel: its own chunk, loaded on the first open.
@@ -46,6 +52,13 @@ const POLL_DOOR = 3_000
 const KNOCK = 3_000
 // LOBBY_TOPIC: the server's word that the lobby changed (talk.LobbyTopic).
 const LOBBY_TOPIC = 'hearth.lobby'
+
+// OPENING: how long the page says the service is opening before it offers
+// Join again (its address did not answer).
+const OPENING = 15_000
+// WAITING keeps the token of the meeting this tab waits to be let into, so
+// a reload goes on waiting; Cancel and being let in take it away.
+const WAITING = 'hearth.meetWaiting'
 
 const keyOf = (token: string) => `hearth.meetGuest.${token}`
 
@@ -71,57 +84,56 @@ function providerNotice(view: View) {
   return 'The meeting service is unavailable. Try again later.'
 }
 
-// Reserve a blank tab during the click. A visitor can be in the lobby
-// longer than the browser allows a popup after a gesture. Detach the
-// opener immediately and keep the short-lived address out of Hearth's page,
-// storage, history and errors. The invitation must never be a referrer.
-function meetingTab(provider: string, service: string, cancel: () => void) {
+// appServices have an app of their own on phones, which the phone opens
+// for a tap on a link to them but not for a script going there: on a phone
+// their address is a link (OpenIn).
+const appServices = ['google_meet', 'zoom', 'teams', 'webex']
+
+// checked is a meeting service's address: https, elsewhere, no password.
+function checked(address: string) {
+  const url = new URL(address)
+  if (url.protocol !== 'https:' || url.origin === location.origin || url.username || url.password) throw new Error()
+  return url.href
+}
+
+// depart sends a page to the meeting service. The address lets whoever has
+// it in as this person: it stays out of Hearth's page, storage and errors,
+// and the invitation is never a referrer. (On a phone the link the person
+// taps has to hold it: OpenIn.)
+function depart(doc: Document, address: string) {
+  const link = doc.createElement('a')
+  link.target = '_self'
+  link.rel = 'noopener noreferrer'
+  link.referrerPolicy = 'no-referrer'
+  link.href = checked(address)
+  link.click()
+}
+
+// meetingTab reserves a tab during the click, for whoever lets people in:
+// they never wait themselves, so it is blank for a moment only. The opener
+// is detached at once; closing the tab cancels.
+function meetingTab(service: string, cancel: () => void) {
   const tab = window.open('', '_blank')
   if (!tab) return null
-  const controller = new AbortController()
   try {
     tab.opener = null
     if (tab.opener !== null) throw new Error()
     const doc = tab.document
     doc.title = `Joining ${service}`
-    const viewport = doc.createElement('meta')
-    viewport.name = 'viewport'
-    viewport.content = 'width=device-width, initial-scale=1'
-    doc.head.append(viewport)
-    const status = doc.createElement('p')
-    status.setAttribute('role', 'status')
-    status.textContent = `Joining ${service}. Close this tab to cancel.`
-    doc.body.append(status)
-    const departing = () => {
-      controller.abort()
-      cancel()
-    }
-    tab.addEventListener('pagehide', departing, { once: true })
     const active = () => {
       try { return !tab.closed && tab.document === doc && tab.opener === null } catch { return false }
     }
+    tab.addEventListener('pagehide', cancel, { once: true })
     return {
-      provider, active,
-      signal: controller.signal,
-      waiting: () => { status.textContent = 'Waiting for someone to let you in. Close this tab to cancel.' },
       close: () => {
-        if (controller.signal.aborted) return
-        controller.abort()
-        if (active()) {
-          tab.removeEventListener('pagehide', departing)
-          tab.close()
-        }
+        if (!active()) return
+        tab.removeEventListener('pagehide', cancel)
+        tab.close()
       },
       launch: (address: string) => {
-        const url = new URL(address)
-        if (!active() || url.protocol !== 'https:' || url.origin === location.origin || url.username || url.password) throw new Error()
-        const link = doc.createElement('a')
-        link.target = '_self'
-        link.rel = 'noopener noreferrer'
-        link.referrerPolicy = 'no-referrer'
-        link.href = url.href
-        tab.removeEventListener('pagehide', departing)
-        link.click()
+        if (!active()) throw new Error()
+        tab.removeEventListener('pagehide', cancel)
+        depart(doc, address)
       },
     }
   } catch {
@@ -146,14 +158,20 @@ export default function Meeting({ token }: { token: string }) {
   // read yet (live.ts keeps the count; the chat's own chunk counts).
   const [chatOpen, setChatOpen] = useState(false)
   const [unread, setUnread] = useState(0)
-  // knocking: waiting in the lobby (the round started by Join); refused:
-  // turned away.
-  const [knocking, setKnocking] = useState(false)
+  // status: what the visitor waits for (to be let in, or the service to
+  // open in this tab); refused: turned away.
+  const [status, setStatus] = useState<'' | 'lobby' | 'opening'>('')
   const [joining, setJoining] = useState<boolean | null>(null)
   const [joinError, setJoinError] = useState<unknown>(null)
   const [refused, setRefused] = useState(false)
   const [launched, setLaunched] = useState(false)
+  // appLink: the service's address on a phone, once this person may come in.
+  const [appLink, setAppLink] = useState('')
   const pendingTab = useRef<ReturnType<typeof meetingTab>>(null)
+  // sound: made at the press that starts the meeting, as a browser plays
+  // nothing before one; heard: who waited when it last played.
+  const sound = useRef<AudioContext | null>(null)
+  const heard = useRef<number[]>([])
   const watching = useRef<(() => void) | null>(null)
   // Each press of Join has its own set of tickets. A cancelled request
   // can still return the same call as a later press.
@@ -202,16 +220,32 @@ export default function Meeting({ token }: { token: string }) {
     void load()
     return () => { reading.current = null }
   }, [load])
+  // An older link to another service's meeting: the address shown, and
+  // copied from here, is the one that opens in a browser on phones.
   useEffect(() => {
-    document.title = view ? `${view.title} - Hearth Suite` : 'Hearth Suite'
+    if (view?.provider && location.pathname.startsWith('/meet/')) history.replaceState(history.state, '', meetingPage(token, view.provider))
+  }, [view?.provider, token])
+  // Someone waits: the tab's title says so and two notes play, as whoever
+  // lets people in may be in the meeting's own tab.
+  const waiting = view?.admits && !view.ended ? view.waiting ?? [] : []
+  const atDoor = waiting.length === 1 ? `${waiting[0].name} is waiting - ` : waiting.length ? `${waiting.length} waiting - ` : ''
+  useEffect(() => {
+    document.title = view ? `${atDoor}${view.title} - Hearth Suite` : 'Hearth Suite'
+  }, [view, atDoor])
+  useEffect(() => {
+    const now = waiting.map((w) => w.who)
+    if (sound.current && now.some((who) => !heard.current.includes(who))) chime(sound.current)
+    heard.current = now
   }, [view])
+  useEffect(() => () => void sound.current?.close(), [])
   // Asked again now and then: while nobody here is in the call, and in it
   // by whoever lets people in (the call's data channel tells them first).
+  // Theirs goes on behind the meeting's own tab.
   const admits = !!view?.admits && !view.door
   useEffect(() => {
     if (view?.ended || (inCall && !admits)) return
     // A host coming back to this tab sees new arrivals now.
-    const refresh = () => { if (document.visibilityState === 'visible') void load() }
+    const refresh = () => { if (admits || document.visibilityState === 'visible') void load() }
     const t = setInterval(refresh, admits && !inCall ? POLL_DOOR : POLL)
     document.addEventListener('visibilitychange', refresh)
     return () => {
@@ -219,6 +253,15 @@ export default function Meeting({ token }: { token: string }) {
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [inCall, admits, view?.ended, load])
+  // A browser slows the timers of a tab long behind another; Hearth's
+  // notification that someone waits comes through at once.
+  const listens = admits && !inCall && !view?.ended
+  useEffect(() => {
+    if (!listens) return
+    connect()
+    const off = on('notification', () => void load())
+    return () => { off(); disconnect() }
+  }, [listens, load])
   useEffect(() => {
     if (!inCall || !admits) return
     let active = true
@@ -249,14 +292,16 @@ export default function Meeting({ token }: { token: string }) {
     const round = knock.current
     if (!round) return
     knock.current = null
+    round.stop.abort()
     pendingTab.current?.close()
     pendingTab.current = null
     round.tickets.forEach((id) => release(id, round.attempt))
-    setKnocking(false)
+    setStatus('')
     setJoining(null)
   }, [release])
   useEffect(() => {
-    if (pendingTab.current && (!view?.me || view.provider !== pendingTab.current.provider || providerNotice(view) || view.ended || view.lobby === 'refused')) finish()
+    const provider = knock.current?.provider
+    if (provider && (!view?.me || view.provider !== provider || providerNotice(view) || view.ended || view.lobby === 'refused')) finish()
   }, [view, finish])
   useEffect(() => {
     addEventListener('pagehide', finish)
@@ -268,23 +313,30 @@ export default function Meeting({ token }: { token: string }) {
     }
   }, [finish])
 
+  // listen gets the sound ready, from a press.
+  const listen = () => {
+    try { sound.current ??= new AudioContext() } catch { /* no sound here: the title says it */ }
+    void sound.current?.resume()
+  }
+  const byLink = handheld() && appServices.includes(view?.provider ?? '')
+
   // Each attempt is a lobby knock. An admitted visitor takes the
   // provider's short-lived address or joins Talk by the meeting's Way.
   // Cancel ends the round, including any pending provider request.
   const enter = async (video: boolean, round: Round, restore?: Resume) => {
     if (!view?.me || !view.calls || view.ended || providerNotice(view)) return
     setRefused(false)
+    const service = providerName(round.provider)
     let tab: ReturnType<typeof meetingTab> = null
-    if (view.provider !== undefined) {
-      const service = providerName(view.provider)
-      if (!service) return
+    if (service && view.admits && !byLink) {
       setLaunched(false)
-      tab = meetingTab(view.provider, service, () => { if (knock.current === round) finish() })
+      tab = meetingTab(service, () => { if (knock.current === round) finish() })
       if (!tab) {
         setJoinError(providerError(view.provider, true))
         return
       }
       pendingTab.current = tab
+      listen()
     }
     // A previous leave already sent may end an empty call. Let it
     // finish before asking the server for another ticket.
@@ -294,42 +346,57 @@ export default function Meeting({ token }: { token: string }) {
     let first: Joining | null = null
     while (!first) {
       try {
-        if (tab) {
-          if (!tab.active()) return
-          const action = tab.provider === 'plugnmeet' ? 'plugnmeet' : 'conference'
-          const result = await api<{ url: string }>('POST', `${base}/${action}`, undefined, { headers: headers(), signal: tab.signal })
+        if (service) {
+          const action = round.provider === 'plugnmeet' ? 'plugnmeet' : 'conference'
+          const result = await api<{ url: string }>('POST', `${base}/${action}`, undefined, { headers: headers(), signal: round.stop.signal })
           if (knock.current !== round) return
-          tab.launch(result.url)
-          pendingTab.current = null
-          setLaunched(true)
+          if (tab) {
+            tab.launch(result.url)
+            pendingTab.current = null
+            setLaunched(true)
+            return
+          }
+          if (byLink) setAppLink(checked(result.url))
+          else depart(document, result.url)
+          sessionStorage.removeItem(WAITING)
+          if (byLink) return
+          setStatus('opening')
+          // Leaving the page ends the round. Still here: Join is offered.
+          await new Promise((r) => setTimeout(r, OPENING))
           return
         }
         first = await ticket()
       } catch (e) {
         if (knock.current !== round) return
         if (e instanceof ApiError && e.code === 'talk_meeting_lobby') {
-          setKnocking(true)
-          tab?.waiting()
+          // Someone who may no longer let people in waits here too.
+          tab?.close()
+          tab = pendingTab.current = null
+          if (service) sessionStorage.setItem(WAITING, token)
+          setStatus('lobby')
           await new Promise((r) => setTimeout(r, KNOCK))
           if (knock.current !== round) return
           continue
         }
-        setKnocking(false)
-        if (tab && e instanceof ApiError && ['conference_pending', 'conference_unavailable'].includes(e.code)) {
+        setStatus('')
+        sessionStorage.removeItem(WAITING)
+        // Over while waiting: the page says so.
+        if (e instanceof ApiError && e.status === 410) return void load(true)
+        if (service && e instanceof ApiError && ['conference_pending', 'conference_unavailable'].includes(e.code)) {
           setJoinError(new ApiError(e.status, e.code, e.code === 'conference_pending'
             ? 'The meeting is being prepared. Try again shortly.' : 'The meeting service is unavailable. Try again later.'))
           void load(true)
           return
         }
         if (e instanceof ApiError && e.code === 'talk_meeting_turned_away') setRefused(true)
-        else setJoinError(tab ? providerError(tab.provider) : e)
+        else setJoinError(service ? providerError(round.provider) : e)
         return
       }
     }
     const id = first.call.id
     if (knock.current !== round) return release(id, round.attempt)
     round.tickets.add(id)
-    setKnocking(false)
+    setStatus('')
     const live = await import('../talk/call/live')
     if (knock.current !== round) return
     if (!watching.current) {
@@ -369,7 +436,7 @@ export default function Meeting({ token }: { token: string }) {
     // Overlapping retries in this tab can claim the very same ticket.
     // Separate tabs share the guest's name and identity, never this id.
     const attempt = view?.provider ? '' : pending.current.values().next().value?.attempt ?? crypto.randomUUID()
-    const round = { attempt, tickets: new Set<number>() }
+    const round: Round = { attempt, tickets: new Set(), provider: view?.provider, stop: new AbortController() }
     pending.current.add(round)
     knock.current = round
     setJoinError(null)
@@ -393,6 +460,21 @@ export default function Meeting({ token }: { token: string }) {
     const r = resumable(`meet:${token}`)
     if (r) void join(r.video, r)
   })
+  // A reload while waiting for another service's meeting goes on waiting.
+  useEffect(() => {
+    if (resumed.current || !view?.me || !view.provider) return
+    resumed.current = true
+    if (view.lobby === 'waiting' && sessionStorage.getItem(WAITING) === token) void join(true)
+  })
+  // Whoever comes straight in has the link at once: one tap.
+  const straight = byLink && !!view?.me && view.calls && !view.ended && !providerNotice(view) && (!view.lobby || view.lobby === 'admitted')
+  useEffect(() => {
+    if (straight && !appLink) void join(true)
+  }, [straight])
+  const cancel = () => {
+    sessionStorage.removeItem(WAITING)
+    finish()
+  }
 
   if (error && !view) {
     const gone = error instanceof ApiError && error.status === 404
@@ -403,6 +485,7 @@ export default function Meeting({ token }: { token: string }) {
   return (
     <Frame>
       <div className="meet-card">
+        {!inCall && waiting.length > 0 && <Lobby base={base} waiting={waiting} onChange={update} first />}
         <span className="meet-icon"><Icon name="video" size={28} /></span>
         <h1>{view.title}</h1>
         <p className="meet-when">{whenText(view)}</p>
@@ -418,16 +501,16 @@ export default function Meeting({ token }: { token: string }) {
           <GuestName base={base} onJoined={(s) => (localStorage.setItem(keyOf(token), s.token), setGuest(s.token))} />
         ) : refused || view.lobby === 'refused' ? (
           <p className="meet-ended" role="status">You were not let into this meeting</p>
-        ) : knocking ? (
+        ) : status ? (
           <div className="meet-form">
-            <p className="meet-waiting" role="status"><span className="meet-spinner" aria-hidden="true" />Waiting for someone to let you in</p>
-            <Button onClick={finish}>Cancel</Button>
+            <p className="meet-waiting" role="status"><span className="meet-spinner" aria-hidden="true" />{status === 'lobby' ? 'Waiting for someone to let you in' : `Opening ${providerName(view.provider)}`}</p>
+            {status === 'lobby' && <Button onClick={cancel}>Cancel</Button>}
           </div>
         ) : (
-          <JoinAs view={view} join={join} joining={joining} error={joinError} cancel={finish} launched={launched} />
+          <JoinAs view={view} join={join} joining={joining} error={joinError} cancel={cancel} launched={launched} link={appLink} onOpen={listen} />
         )}
+        {view.organising && !view.ended && <Door base={base} view={view} onChange={update} />}
         {view.provider === undefined && !notice && view.dialIn && !view.ended && <DialIn dial={view.dialIn} />}
-        {view.admits && !view.ended && !inCall && <Lobby base={base} view={view} onChange={update} />}
         {view.organising && !view.ended && <Organiser base={base} view={view} onChange={update} />}
         {view.organising && (view.recorder || view.recording) && <Recordings base={base} />}
       </div>
@@ -438,8 +521,8 @@ export default function Meeting({ token }: { token: string }) {
             aside={chatOpen && <ChatPanel onClose={() => setChatOpen(false)} />} />
         </Suspense>
       )}
-      {inCall && view.admits && (view.waiting?.length ?? 0) > 0 && (
-        <div className="meet-lobby-float" data-surface="card"><Lobby base={base} view={view} onChange={update} /></div>
+      {inCall && waiting.length > 0 && (
+        <div className="meet-lobby-float" data-surface="card"><Lobby base={base} waiting={waiting} onChange={update} /></div>
       )}
     </Frame>
   )
@@ -492,8 +575,9 @@ function GuestName({ base, onJoined }: { base: string; onJoined: (s: Schemas['Ta
 }
 
 // JoinAs shows the visitor which service they are about to join.
-function JoinAs({ view, join, joining, error, cancel, launched }: {
+function JoinAs({ view, join, joining, error, cancel, launched, link, onOpen }: {
   view: View; join: (video: boolean) => Promise<void>; joining: boolean | null; error: unknown; cancel: () => void; launched: boolean
+  link: string; onOpen: () => void
 }) {
   const n = view.call?.people.length ?? 0
   const service = providerName(view.provider)
@@ -504,13 +588,15 @@ function JoinAs({ view, join, joining, error, cancel, launched }: {
     <div className="meet-form">
       <p className="meet-muted">Joining as {view.me}</p>
       {!view.provider && n > 0 && <p className="meet-in" role="status">{n === 1 ? '1 person is in the call' : `${n} people are in the call`}</p>}
-      {!launched && (view.lobby === 'ask' || view.lobby === 'waiting') && <p className="meet-muted">You’ll wait in the lobby until someone lets you in.</p>}
-      {service && (launched
-        ? <p className="meet-in" role="status">{service} opened in a new tab.{view.admits && ' Keep this page open to admit visitors.'}</p>
-        : <p className="meet-muted">Joining opens {service} in a new tab{view.provider === 'bigbluebutton' || view.provider === 'jitsi' || view.provider === 'plugnmeet'
+      {!launched && !link && (view.lobby === 'ask' || view.lobby === 'waiting') && <p className="meet-muted">You’ll wait in the lobby until someone lets you in.</p>}
+      {service && link && <OpenIn service={service} link={link} admits={view.admits} onOpen={onOpen} />}
+      {service && !link && (launched
+        ? <p className="meet-in" role="status">{service} opened in a new tab.</p>
+        : <p className="meet-muted">Joining opens {service}{view.admits && ' in a new tab'}{view.provider === 'bigbluebutton' || view.provider === 'jitsi' || view.provider === 'plugnmeet'
           ? ' and shares your name with the meeting service.' : '. The meeting service may ask you to sign in.'}</p>)}
+      {service && (launched || link) && view.admits && !view.door && <p className="meet-in">You let people in here: keep this page open.</p>}
       <ErrorText error={error} />
-      {view.provider
+      {link ? null : view.provider
         ? <Button kind="primary" icon="video" busy={joining !== null} onClick={() => void join(true)}>{launched ? 'Join again' : verb}</Button>
         : <>
           <Button kind="primary" icon="video" disabled={joining !== null} busy={joining === true} onClick={() => void join(true)}>{verb} with video</Button>
@@ -518,6 +604,20 @@ function JoinAs({ view, join, joining, error, cancel, launched }: {
         </>}
       {joining !== null && <Button onClick={cancel}>Cancel</Button>}
     </div>
+  )
+}
+
+// OpenIn is the way in on a phone to a service with an app of its own: a
+// real link, tapped by the person, so the phone may hand it to the app.
+// Whoever lets people in keeps this page.
+function OpenIn({ service, link, admits, onOpen }: { service: string; link: string; admits: boolean; onOpen: () => void }) {
+  return (
+    <>
+      <p className="meet-in" role="status">{service} is ready</p>
+      <a className="btn btn-primary" href={link} target={admits ? '_blank' : undefined} rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={onOpen}>
+        <Icon name="video" size={18} /><span>Open in {service}</span>
+      </a>
+    </>
   )
 }
 
@@ -560,11 +660,10 @@ function ChatButton({ open, unread, onClick }: { open: boolean; unread: number; 
 }
 
 // Lobby is who waits to come in, for someone who may let them in: each
-// one let in or turned away, or everyone let in at once.
-function Lobby({ base, view, onChange }: { base: string; view: View; onChange: (v: View) => void }) {
+// one let in or turned away, or everyone let in at once. first: at the top
+// of the page, with buttons as wide as it; over a call it stays small.
+function Lobby({ base, waiting: list, onChange, first }: { base: string; waiting: Waiter[]; onChange: (v: View) => void; first?: boolean }) {
   const [error, setError] = useState<unknown>(null)
-  const list: Waiter[] = view.waiting ?? []
-  if (!list.length) return null
   const decide = async (admit: boolean, who?: number) => {
     setError(null)
     try {
@@ -572,18 +671,18 @@ function Lobby({ base, view, onChange }: { base: string; view: View; onChange: (
     } catch (err) { setError(err) }
   }
   return (
-    <section className="meet-lobby" aria-label="Waiting to join">
+    <section className={`meet-lobby${first ? ' meet-lobby-first' : ''}`} aria-label="Waiting to join">
       <h2>Waiting to join</h2>
       <ul>
         {list.map((w) => (
           <li key={w.who}>
             <span className="meet-lobby-name">{w.name}{w.who < 0 && <span className="meet-muted"> (guest)</span>}</span>
-            <Button onClick={() => void decide(false, w.who)} aria-label={`Turn ${w.name} away`}>Deny</Button>
-            <Button kind="primary" onClick={() => void decide(true, w.who)} aria-label={`Let ${w.name} in`}>Admit</Button>
+            <Button kind="primary" onClick={() => void decide(true, w.who)} aria-label={`Let ${w.name} in`}>{first ? `Let ${w.name} in` : 'Let in'}</Button>
+            <Button onClick={() => void decide(false, w.who)} aria-label={`Turn ${w.name} away`}>Turn away</Button>
           </li>
         ))}
       </ul>
-      {list.length > 1 && <Button onClick={() => void decide(true)}>Admit all</Button>}
+      {list.length > 1 && <Button onClick={() => void decide(true)}>Let everyone in</Button>}
       <ErrorText error={error} />
     </section>
   )
@@ -595,6 +694,26 @@ function local(iso: string): string {
   const d = new Date(iso)
   const p = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+// Door is the organiser's "Let people in directly", under Start.
+function Door({ base, view, onChange }: { base: string; view: View; onChange: (v: View) => void }) {
+  const [error, setError] = useState<unknown>(null)
+  const door = async (open: boolean) => {
+    setError(null)
+    try {
+      onChange(await api<View>('PUT', `${base}/door`, { open }))
+    } catch (err) { setError(err) }
+  }
+  return (
+    <>
+      <div className="meet-door">
+        <span>Let people in directly</span>
+        <Switch label="Let people in directly" checked={view.door} onChange={(v) => void door(v)} />
+      </div>
+      <ErrorText error={error} />
+    </>
+  )
 }
 
 // Organiser is the organiser's part: when the link stops (the event's end
@@ -617,12 +736,6 @@ function Organiser({ base, view, onChange }: { base: string; view: View; onChang
       onChange({ ...view, ended: true, call: undefined })
     } catch (err) { setError(err) }
   }
-  const door = async (open: boolean) => {
-    setError(null)
-    try {
-      onChange(await api<View>('PUT', `${base}/door`, { open }))
-    } catch (err) { setError(err) }
-  }
   const record = async (allow: boolean) => {
     setError(null)
     try {
@@ -631,10 +744,6 @@ function Organiser({ base, view, onChange }: { base: string; view: View; onChang
   }
   return (
     <section className="meet-organiser" aria-label="Organiser">
-      <div className="meet-door">
-        <span>Let people in directly</span>
-        <Switch label="Let people in directly" checked={view.door} onChange={(v) => void door(v)} />
-      </div>
       {(view.recorder || view.recording) && <>
         <div className="meet-door">
           <span>Allow recording</span>

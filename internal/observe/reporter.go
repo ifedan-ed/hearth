@@ -62,7 +62,7 @@ func (r *Reporter) Flush() {
 // secrets are shapes that should never reach a report even if a log line
 // carried them: addresses, bearer tokens, queries and private links.
 // A meeting token is only 22 characters. Match the route too.
-var secrets = regexp.MustCompile(`[\w.+-]+@[\w-]+\.[\w.-]+|[A-Za-z0-9_\-]{32,}|\?[^\s"']*|(?i:/(?:meet|p|s|api/v1/(?:talk/meet|meeting-connections|public))/)[^\s"'<>]*`)
+var secrets = regexp.MustCompile(`[\w.+-]+@[\w-]+\.[\w.-]+|[A-Za-z0-9_\-]{32,}|\?[^\s"']*|(?i:/(?:meet|join|p|s|api/v1/(?:talk/meet|meeting-connections|public))/)[^\s"'<>]*`)
 
 func redact(s string) string { return secrets.ReplaceAllString(s, "[redacted]") }
 

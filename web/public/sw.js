@@ -105,6 +105,12 @@ self.addEventListener('notificationclick', (e) => {
 
 async function openIn(target) {
   const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+  // A tab already on that meeting's page is only brought forward: loading
+  // it again would drop who is in it.
+  const there = /^\/(meet|join)\//.test(new URL(target).pathname) && tabs.find((c) => c.url === target)
+  if (there) {
+    try { return await there.focus() } catch { /* not allowed: as any other */ }
+  }
   const tab = tabs.find(own)
   if (!tab) return self.clients.openWindow(target)
   // Focusing needs the press's user activation; a browser that refuses it

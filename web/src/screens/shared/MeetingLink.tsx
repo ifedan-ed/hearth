@@ -2,7 +2,7 @@
 // calendar event: Start or Join while it can be joined by, else how the
 // meeting stands and, when something is to be done, where; the address
 // with Copy either way. A meeting of Hearth's own (token) opens its page
-// (/meet/<token>), in a tab of its own so the call does not take this
+// (meetingPage), in a tab of its own so the call does not take this
 // screen's place, and that page can still be opened after the end. The
 // styles are with each screen (.meet-link), so no stylesheet is added for
 // a few rules.
@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react'
 import { api, ApiError, type Schemas } from '../../api/client'
 import { Icon } from '../../ui/icons'
 import { Copy } from '../../ui/ui'
-import { providerName, providers } from './providers'
+import { meetingPage, providerName, providers } from './providers'
 
 // GRACE: how long after the end a link the organiser typed is offered,
 // as Hearth's own meetings stay open (talk.MeetingGrace).
@@ -44,7 +44,7 @@ function said(state: State | undefined, provider: string | undefined, cancelled?
 }
 
 export function MeetingLink({ url, state, provider, token, start, cancelled }: Props) {
-  const page = token && `/meet/${encodeURIComponent(token)}`
+  const page = token && meetingPage(token, provider)
   const wrong = state === 'failed' || state === 'uncertain' || state === 'unavailable'
   return (
     <div className="meet-link">
@@ -96,6 +96,8 @@ export function BookedMeeting({ token, url, end }: { token?: string; url?: strin
     void ask()
     return () => { on = false; clearTimeout(timer) }
   }, [token])
-  if (token) return shown ? <MeetingLink url={`${location.origin}/meet/${token}`} {...shown} /> : null
+  // The event's own address when the service is not known (any more).
+  const page = token && (shown?.provider || !url?.endsWith(token) ? location.origin + meetingPage(token, shown?.provider) : url)
+  if (page) return shown ? <MeetingLink url={page} {...shown} /> : null
   return url && /^https?:/i.test(url) ? <MeetingLink url={url} state={Date.now() < end + GRACE ? 'open' : 'ended'} /> : null
 }

@@ -102,7 +102,7 @@ func TestPlugNmeetBookingRepeatedHour(t *testing.T) {
 			t.Fatal("calendar invitation was dropped or cancelled")
 		}
 		download := visitor.do(http.MethodGet, path+"/event.ics", nil)
-		if download.status != http.StatusOK || !bytes.Contains(download.raw, []byte("/meet/"+meeting)) {
+		if download.status != http.StatusOK || !bytes.Contains(download.raw, []byte("/join/"+meeting)) {
 			t.Fatal("visitor invitation lost its meeting link")
 		}
 		for name, data := range map[string][]byte{"calendar": []byte(obj.Data), "download": download.raw} {

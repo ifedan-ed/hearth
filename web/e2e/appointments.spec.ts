@@ -504,11 +504,14 @@ test('ending a Talk invitation while a visitor changes time keeps the original b
     await expect(move).toHaveCount(0)
     await expect(change).toHaveCount(0)
     await expect(join).toHaveCount(0)
-    expect(await bookings()).toMatchObject([{ id: before.id, start: before.start, end: before.end }])
+    // Kept as it was, among the past ones: its meeting never opens again.
+    const past = async () => (await a.call('GET', '/appointments/bookings/past')).bookings
+    expect(await bookings()).toHaveLength(0)
+    expect(await past()).toMatchObject([{ id: before.id, start: before.start, end: before.end, status: 'booked' }])
     await bp.getByRole('link', { name: 'Cancel', exact: true }).click()
     await bp.getByRole('button', { name: 'Cancel booking' }).click()
     await expect(bp.getByRole('status')).toHaveText('Cancelled')
-    expect(await bookings()).toHaveLength(0)
+    expect(await past()).toMatchObject([{ id: before.id, status: 'cancelled' }])
     expect(policy.flat()).toEqual([])
   } finally {
     await guest.ctx.close()

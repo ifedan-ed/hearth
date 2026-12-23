@@ -15,6 +15,7 @@ import (
 
 	"github.com/emersion/go-ical"
 
+	"hearth/internal/audit"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/pim"
@@ -153,4 +154,44 @@ func (s *Service) bookedPlace(ctx context.Context, u pim.User, r store.ApptBooki
 		link = *r.BookedLink
 	}
 	return location, link
+}
+
+// AuditDeleted is the audit log's action for past bookings deleted: how
+// many, and nothing of who had booked.
+const AuditDeleted = "appointments.bookings_deleted"
+
+// DeletePast deletes one of a person's past bookings, or all of them (id
+// 0), and says how many. events: their events leave the calendar too. The
+// event of a booking whose time is still to come (its meeting was ended
+// early) always does: without its booking it would be an ordinary event,
+// and an edit would invite the visitor to it. Nobody is told: what is
+// deleted is over.
+func (s *Service) DeletePast(ctx context.Context, u pim.User, id int64, events bool) (int, error) {
+	var gone []store.ApptBooking
+	now := s.now()
+	err := s.tx(ctx, func(q *store.Queries) error {
+		if err := q.ApptLockOwner(ctx, u.ID); err != nil {
+			return err
+		}
+		var err error
+		if gone, err = q.ApptDeletePast(ctx, store.ApptDeletePastParams{OwnerID: u.ID, ID: id, Now: now}); err != nil || len(gone) == 0 {
+			return err
+		}
+		return audit.Record(ctx, q, audit.Actor{ID: u.ID, Name: u.Username}, AuditDeleted, audit.Target{Type: "booking", ID: id}, map[string]any{"count": len(gone)})
+	})
+	if err != nil {
+		return 0, err
+	}
+	if id != 0 && len(gone) == 0 {
+		return 0, ErrNotFound
+	}
+	// The rows are gone: a closed tab must not leave some events behind.
+	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+	defer stop()
+	for _, b := range gone {
+		if b.Status == "booked" && (events || b.EndsAt.After(now)) {
+			s.removeCancelledEvent(ctx, u, b)
+		}
+	}
+	return len(gone), nil
 }

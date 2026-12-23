@@ -5,6 +5,7 @@
 // LiveKit's client).
 import { lazy, StrictMode, Suspense, useEffect, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
+import { chime } from '../../shared/chime'
 import { Icon } from '../../../ui/icons'
 import { decline, getState, startCall, subscribe, type Ringing } from './index'
 import './call.css'
@@ -117,34 +118,20 @@ function Ring({ r }: { r: Ringing }) {
   )
 }
 
-// tone plays two short notes every two seconds until stopped, through
-// Web Audio (no sound file to fetch). A browser that holds sound back
-// until a press just stays quiet.
+// tone plays the two short notes (shared/chime.ts) every two seconds until
+// stopped.
 function tone(): () => void {
-  let ctx: AudioContext | null = null
+  let ctx: AudioContext
   try {
     ctx = new AudioContext()
   } catch {
     return () => {}
   }
-  const beep = () => {
-    if (!ctx || ctx.state !== 'running') return
-    for (const [at, f] of [[0, 660], [0.25, 880]] as const) {
-      const o = ctx.createOscillator()
-      const g = ctx.createGain()
-      o.frequency.value = f
-      g.gain.setValueAtTime(0.0001, ctx.currentTime + at)
-      g.gain.exponentialRampToValueAtTime(0.08, ctx.currentTime + at + 0.03)
-      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + at + 0.22)
-      o.connect(g).connect(ctx.destination)
-      o.start(ctx.currentTime + at)
-      o.stop(ctx.currentTime + at + 0.25)
-    }
-  }
+  const beep = () => chime(ctx)
   void ctx.resume().then(beep, () => {})
   const t = setInterval(beep, 2000)
   return () => {
     clearInterval(t)
-    void ctx?.close()
+    void ctx.close()
   }
 }

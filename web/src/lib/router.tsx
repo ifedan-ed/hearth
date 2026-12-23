@@ -28,6 +28,9 @@ export function navigate(to: string, replace = false, back = false, keep = false
     // A newer build of the app is deployed and nothing here would be lost:
     // the address is loaded as a page, which brings it (lib/stale.ts).
     if (takeNavigation(to)) return
+    // A meeting's page is its own, outside the app's screens: a
+    // notification's link to it is loaded as a page.
+    if (/^\/(meet|join)\//.test(to)) return location.assign(to)
     how = back ? 'return' : 'push'
     // Leaving from an open overlay (a menu's link): the overlay's own entry
     // (lib/viewport.ts) gives way to the new address, so back returns to

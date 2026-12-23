@@ -106,10 +106,10 @@ func TestPrivateInvitationReports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/meet/shortPrivateLink", "/p/booking/shortPrivateLink", "/s/shortPrivateLink", "/meet%2FshortPrivateLink"} {
+	for _, path := range []string{"/meet/shortPrivateLink", "/p/booking/shortPrivateLink", "/s/shortPrivateLink", "/meet%2FshortPrivateLink", "/join/shortPrivateLink"} {
 		w.Report(context.Background(), httpapi.ClientError{
 			Message: "opening https://hearth.test/meet/shortPrivateLink?code=privateReply",
-			Stack:   "at /api/v1/talk/meet/shortPrivateLink/call\nat /p/book/privateSlug\nat /s/privateFile",
+			Stack:   "at /api/v1/talk/meet/shortPrivateLink/call\nat /join/shortPrivateLink\nat /p/book/privateSlug\nat /s/privateFile",
 			Path:    path,
 		})
 		w.Flush()

@@ -8,8 +8,8 @@ import { way } from './booking'
 import { makeUser, password, shotThemes, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 const token = 'abcdefghijklmnopqrstuv'
-const meeting = `/meet/${token}`
-const api = '/api/v1/talk' + meeting
+const meeting = `/join/${token}`
+const api = '/api/v1/talk/meet/' + token
 const view = {
   title: 'Review', startsAt: '2027-01-05T10:00:00Z', organiser: 'Alex', me: 'Alex', provider: 'plugnmeet',
   calls: true, door: false, ended: false, admits: false, organising: true, untilSet: false, recorder: true,

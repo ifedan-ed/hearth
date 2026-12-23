@@ -553,15 +553,23 @@ try again. Once you are in a Talk call, select Leave to hang up.
 
 ### Joining with Google Meet, Zoom, Microsoft Teams, Webex, BigBlueButton or Jitsi Meet
 
-Join opens a separate tab. Keep the Hearth page open while you wait
-for admission. Closing the waiting tab cancels your request. If your
-browser blocks the tab, allow pop-ups for Hearth and select Join again.
+When you join as a visitor, you wait on the Hearth page. Once you are
+let in, the meeting opens in the same tab. Go back in your browser to
+return to the Hearth page and join again.
+
+On a phone, Google Meet, Zoom, Microsoft Teams and Webex show a link
+instead, such as Open in Zoom. Tap it to join. Your phone can open the
+service's own app if you have it.
+
+When you are the organiser, or were invited with your Hearth account,
+the meeting opens in a new tab and the Hearth page stays open: it is
+where you let people in. If your browser blocks the tab, allow pop-ups
+for Hearth and select Join again.
 
 The service may ask you to sign in or wait in its own lobby.
 BigBlueButton and Jitsi Meet receive the name you join with. In Jitsi
-Meet only the organiser is a moderator. In the new tab, use
+Meet only the organiser is a moderator. In the meeting, use
 the service's controls for the microphone, camera and leaving the call.
-To return, select Join again on the Hearth page.
 
 Share only the Hearth invitation. Keep the address in the service's
 tab private. Someone with that address may be able to bypass the Hearth
@@ -574,12 +582,13 @@ the meeting was created, check the service before creating another one.
 
 ### Joining with plugNmeet
 
-Join opens a new tab and shares your name with the meeting service.
-Keep the Hearth page open while you wait. Closing the waiting tab also
-cancels your request. If your browser blocks the tab, allow pop-ups
-for Hearth and retry with Join.
+Joining shares your name with the meeting service. A visitor waits on
+the Hearth page, and the meeting opens in the same tab once they are
+let in. For the organiser and invited members it opens in a new tab,
+and the Hearth page stays open for letting people in. If your browser
+blocks the tab, allow pop-ups for Hearth and select Join again.
 
-To return after leaving, select Join again on the Hearth page. Keep
+To return after leaving, open the Hearth page again and join. Keep
 the address in the plugNmeet tab private. It contains a short-lived
 token for your visit. To invite others, share the Hearth link.
 
@@ -632,16 +641,24 @@ turned on Let people in directly. A guest chooses their own name.
 Check who is asking before you admit them.
 
 If you see Waiting for someone to let you in, leave the page open.
-You join automatically when admitted.
+You join when someone lets you in. Reloading the page keeps your place.
+Select Cancel to stop waiting.
 
-To manage the lobby, use Waiting to join on the Hearth page or at
-the top of a Talk call. When the meeting opens in another tab, keep
-the Hearth tab open and return to it to admit visitors.
+People who wait are listed under Waiting to join, at the top of the
+Hearth page and at the top of a Talk call.
 
-- Select Admit to let one person in.
-- Select Deny to turn one person away.
-- When several people are waiting, select Admit all to let them all
-  in. In a Talk call, scroll the list to see everyone.
+- Select Let in, or the button with the person's name, to let them in.
+- Select Turn away to refuse them.
+- When several people are waiting, select Let everyone in. In a Talk
+  call, scroll the list to see everyone.
+
+When the meeting runs in another tab, return to the Hearth tab to let
+people in. Its title says who is waiting, and it plays a short sound.
+The organiser also gets a notification that opens the page. In a
+plugNmeet meeting, the organiser sees a message inside the meeting too.
+
+> Note: If you do not want to let people in one by one, turn on Let
+> people in directly, under Start on the meeting page.
 
 ### Joining by phone
 

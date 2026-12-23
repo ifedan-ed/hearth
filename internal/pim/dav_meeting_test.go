@@ -14,6 +14,7 @@ func TestDAVMeetingInvitation(t *testing.T) {
 	const url = "URL:" + link
 	const location = "LOCATION:" + link
 	const description = "DESCRIPTION:Notes\\nJoin via plugNmeet " + link
+	const join = "URL:https://hearth.example.org/join/" + token
 	const ordinary = "LOCATION:Office"
 	const other = "URL:https://other.example.org/meet/" + token
 	event := func(master, override string) []byte {
@@ -33,6 +34,8 @@ func TestDAVMeetingInvitation(t *testing.T) {
 		want                            bool
 	}{
 		{"same address", url, url, "", true},
+		{"held by another service", join, join, "", true},
+		{"the older address does not stand in", join, url, "", false},
 		{"same location", location, location, "", true},
 		{"moved into description", url, description, "", true},
 		{"description only", description, "DESCRIPTION:Join via Zoom " + link, "", true},

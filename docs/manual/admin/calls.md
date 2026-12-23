@@ -516,7 +516,7 @@ After replacing the contents of a Secret, restart both Deployments.
 2. Open the saved event and select Join. Keep the Hearth page open.
    The meeting opens in a new tab after you select Join there.
 3. Open the Hearth invitation in a private browser window. Enter a
-   name and join. With the lobby on, select Admit on the organiser's
+   name and join. With the lobby on, select Let in on the organiser's
    Hearth page.
 4. Check sound and video both ways. Test once from another network.
 5. On the Hearth page, select End meeting and confirm. Check that the

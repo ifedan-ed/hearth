@@ -53,6 +53,15 @@ type apptPastBookingsOutput struct {
 	}
 }
 
+type apptDeletePastInput struct {
+	Calendar bool `query:"calendar" doc:"Remove the calendar events too"`
+}
+
+type apptDeleteBookingInput struct {
+	ID       int64 `path:"id" minimum:"1"`
+	Calendar bool  `query:"calendar" doc:"Remove the calendar event too"`
+}
+
 type apptBookingOutput struct{ Body appointments.Booking }
 
 type apptPollsOutput struct {
@@ -166,6 +175,18 @@ func (s *Server) registerAppointments() {
 		func(ctx context.Context, in *idPath) (*apptBookingOutput, error) {
 			b, err := s.appts.CancelOwn(ctx, puser(principal(ctx)), in.ID)
 			return &apptBookingOutput{Body: b}, err
+		})
+	register(s, huma.Operation{OperationID: "appt-booking-delete", Method: http.MethodDelete, Path: "/appointments/bookings/{id}", Tags: tags,
+		Summary: "Delete a booking that is over or cancelled, with what its booker gave (nobody is told)"}, Member,
+		func(ctx context.Context, in *apptDeleteBookingInput) (*empty, error) {
+			_, err := s.appts.DeletePast(ctx, puser(principal(ctx)), in.ID, in.Calendar)
+			return &empty{}, err
+		})
+	register(s, huma.Operation{OperationID: "appt-bookings-clear", Method: http.MethodDelete, Path: "/appointments/bookings/past", Tags: tags,
+		Summary: "Delete all your bookings that are over or cancelled, with what their bookers gave (nobody is told)"}, Member,
+		func(ctx context.Context, in *apptDeletePastInput) (*empty, error) {
+			_, err := s.appts.DeletePast(ctx, puser(principal(ctx)), 0, in.Calendar)
+			return &empty{}, err
 		})
 	register(s, huma.Operation{OperationID: "appt-polls", Method: http.MethodGet, Path: "/appointments/polls", Tags: tags,
 		Summary: "Your date polls"}, Member,

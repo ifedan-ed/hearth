@@ -150,9 +150,9 @@ type MeetingView struct {
 	Recorder  bool `json:"recorder,omitempty"`
 }
 
-// MeetingLink is a meeting's link.
-func (s *Service) MeetingLink(token string) string {
-	return strings.TrimRight(s.d.Origin, "/") + "/meet/" + token
+// meetingPath is a meeting's page (pim.MeetingPath).
+func meetingPath(m store.TalkMeetingByTokenRow) string {
+	return pim.MeetingPath(m.Token, meetingProvider(m) != "")
 }
 
 // meetingExpiry is when a meeting with these times ends by itself: nil
@@ -213,7 +213,8 @@ func (s *Service) createMeetingIn(ctx context.Context, q *store.Queries, owner i
 	if err != nil {
 		return Meeting{}, err
 	}
-	return Meeting{Token: token, Link: s.MeetingLink(token)}, nil
+	elsewhere := row.PlugnmeetConnectionID != nil || row.BigbluebuttonConnectionID != nil || row.JitsiConnectionID != nil || row.ConferenceProvider != nil
+	return Meeting{Token: token, Link: strings.TrimRight(s.d.Origin, "/") + pim.MeetingPath(token, elsewhere)}, nil
 }
 
 // CalendarOwner resolves the original event, independent of any copied

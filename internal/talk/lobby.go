@@ -103,6 +103,7 @@ func (s *Service) knock(ctx context.Context, q *store.Queries, m store.TalkMeeti
 	if k.Fresh {
 		if !s.tellLobby(ctx, q, *m.RoomID) {
 			s.tellOrganiser(ctx, q, m, v)
+			s.tellInPlugNmeet(ctx, m, v.Name)
 		}
 	}
 	return ErrLobby
@@ -119,7 +120,7 @@ func (s *Service) tellOrganiser(ctx context.Context, q *store.Queries, m store.T
 	if w, err := waiting(ctx, q, *m.RoomID); err != nil || len(w) != 1 {
 		return
 	}
-	announce, err := s.d.Notify.Notify(ctx, nil, m.OwnerID, notifications.KindCalendar, v.Name+" is waiting to join "+m.Title, "/meet/"+m.Token)
+	announce, err := s.d.Notify.Notify(ctx, nil, m.OwnerID, notifications.KindCalendar, v.Name+" is waiting to join "+m.Title, meetingPath(m))
 	if err != nil {
 		s.d.Log.Warn("talk: organiser not told of the lobby", "err", err)
 		return
@@ -181,7 +182,7 @@ func (s *Service) DecideLobby(ctx context.Context, token string, v Visitor, who 
 		s.tellLobby(ctx, q, *m.RoomID)
 		if s.d.Notify != nil {
 			if w, err := waiting(ctx, q, *m.RoomID); err == nil && len(w) == 0 {
-				_ = s.d.Notify.ReadAt(ctx, m.OwnerID, notifications.KindCalendar, "/meet/"+token, "")
+				_ = s.d.Notify.ReadAt(ctx, m.OwnerID, notifications.KindCalendar, meetingPath(m), "")
 			}
 		}
 	}

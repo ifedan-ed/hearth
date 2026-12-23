@@ -203,9 +203,10 @@ func (q *Queries) ApptBookingByUID(ctx context.Context, eventUid string) (ApptBo
 }
 
 const apptBookings = `-- name: ApptBookings :many
-SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting, booked_location, booked_link, plugnmeet_connection_id, pending_calendar_object_id, pending_calendar_start, pending_calendar_end, calendar_move_revision, conference_provider, conference_connection_id, bigbluebutton_connection_id, jitsi_connection_id FROM appt_bookings
-WHERE owner_id = $1 AND status = 'booked' AND ends_at > $2::timestamptz
-ORDER BY starts_at LIMIT 500
+SELECT b.id, b.page_id, b.owner_id, b.title, b.starts_at, b.ends_at, b.name, b.email, b.zone, b.answers, b.status, b.token_hash, b.event_uid, b.calendar_id, b.event_uri, b.created_at, b.cancelled_at, b.meeting, b.booked_location, b.booked_link, b.plugnmeet_connection_id, b.pending_calendar_object_id, b.pending_calendar_start, b.pending_calendar_end, b.calendar_move_revision, b.conference_provider, b.conference_connection_id, b.bigbluebutton_connection_id, b.jitsi_connection_id FROM appt_bookings b
+WHERE b.owner_id = $1 AND b.status = 'booked' AND b.ends_at > $2::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM talk_meetings m WHERE m.token = b.meeting AND m.ended_at IS NOT NULL)
+ORDER BY b.starts_at LIMIT 500
 `
 
 type ApptBookingsParams struct {
@@ -213,7 +214,9 @@ type ApptBookingsParams struct {
 	Since   time.Time
 }
 
-// The owner's bookings from a time on (upcoming), soonest first.
+// The owner's bookings from a time on (upcoming), soonest first. One whose
+// meeting was ended is over, whatever its time: an ended meeting never
+// opens again.
 func (q *Queries) ApptBookings(ctx context.Context, arg ApptBookingsParams) ([]ApptBooking, error) {
 	rows, err := q.db.Query(ctx, apptBookings, arg.OwnerID, arg.Since)
 	if err != nil {
@@ -618,6 +621,73 @@ func (q *Queries) ApptDeletePage(ctx context.Context, arg ApptDeletePageParams) 
 	return result.RowsAffected(), nil
 }
 
+const apptDeletePast = `-- name: ApptDeletePast :many
+DELETE FROM appt_bookings b
+WHERE b.owner_id = $1 AND ($2::bigint = 0 OR b.id = $2::bigint)
+  AND (b.status = 'cancelled' OR b.ends_at <= $3::timestamptz
+       OR EXISTS (SELECT 1 FROM talk_meetings m WHERE m.token = b.meeting AND m.ended_at IS NOT NULL))
+RETURNING b.id, b.page_id, b.owner_id, b.title, b.starts_at, b.ends_at, b.name, b.email, b.zone, b.answers, b.status, b.token_hash, b.event_uid, b.calendar_id, b.event_uri, b.created_at, b.cancelled_at, b.meeting, b.booked_location, b.booked_link, b.plugnmeet_connection_id, b.pending_calendar_object_id, b.pending_calendar_start, b.pending_calendar_end, b.calendar_move_revision, b.conference_provider, b.conference_connection_id, b.bigbluebutton_connection_id, b.jitsi_connection_id
+`
+
+type ApptDeletePastParams struct {
+	OwnerID int64
+	ID      int64
+	Now     time.Time
+}
+
+// Deletes one of the owner's past bookings (as ApptPastBookings has them),
+// or with id 0 all of them: the visitor's name, address and answers go
+// with the row.
+func (q *Queries) ApptDeletePast(ctx context.Context, arg ApptDeletePastParams) ([]ApptBooking, error) {
+	rows, err := q.db.Query(ctx, apptDeletePast, arg.OwnerID, arg.ID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ApptBooking{}
+	for rows.Next() {
+		var i ApptBooking
+		if err := rows.Scan(
+			&i.ID,
+			&i.PageID,
+			&i.OwnerID,
+			&i.Title,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.Name,
+			&i.Email,
+			&i.Zone,
+			&i.Answers,
+			&i.Status,
+			&i.TokenHash,
+			&i.EventUid,
+			&i.CalendarID,
+			&i.EventUri,
+			&i.CreatedAt,
+			&i.CancelledAt,
+			&i.Meeting,
+			&i.BookedLocation,
+			&i.BookedLink,
+			&i.PlugnmeetConnectionID,
+			&i.PendingCalendarObjectID,
+			&i.PendingCalendarStart,
+			&i.PendingCalendarEnd,
+			&i.CalendarMoveRevision,
+			&i.ConferenceProvider,
+			&i.ConferenceConnectionID,
+			&i.BigbluebuttonConnectionID,
+			&i.JitsiConnectionID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const apptDeletePoll = `-- name: ApptDeletePoll :execrows
 DELETE FROM appt_polls WHERE id = $1 AND owner_id = $2
 `
@@ -995,6 +1065,12 @@ JOIN (
        AND (o.starts_at, o.id) < ($3::timestamptz, $4::bigint)
      ORDER BY o.starts_at DESC, o.id DESC LIMIT $5::int)
     UNION ALL
+    (SELECT e.id FROM appt_bookings e
+     WHERE e.owner_id = $1 AND e.status = 'booked' AND e.ends_at > $2::timestamptz
+       AND EXISTS (SELECT 1 FROM talk_meetings m WHERE m.token = e.meeting AND m.ended_at IS NOT NULL)
+       AND (e.starts_at, e.id) < ($3::timestamptz, $4::bigint)
+     ORDER BY e.starts_at DESC, e.id DESC LIMIT $5::int)
+    UNION ALL
     (SELECT c.id FROM appt_bookings c
      WHERE c.owner_id = $1 AND c.status = 'cancelled'
        AND (c.starts_at, c.id) < ($3::timestamptz, $4::bigint)
@@ -1011,8 +1087,9 @@ type ApptPastBookingsParams struct {
 	N        int32
 }
 
-// The owner's bookings that are over, and the cancelled ones, newest
-// first from a cursor (the last row seen). One branch per partial index.
+// The owner's bookings that are over, by their time or because their
+// meeting was ended before it, and the cancelled ones, newest first from
+// a cursor (the last row seen). One branch per partial index.
 // A booking that is over also started before now, which starts the scan
 // there and not at the furthest coming booking.
 func (q *Queries) ApptPastBookings(ctx context.Context, arg ApptPastBookingsParams) ([]ApptBooking, error) {

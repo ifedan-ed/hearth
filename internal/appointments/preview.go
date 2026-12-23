@@ -110,7 +110,7 @@ func (s *Service) Preview(ctx context.Context, u pim.User, draft, step, language
 		b.Answers, _ = json.Marshal(answers)
 		name, d = "booking", s.bookingView(ctx, o, b, x.v)
 		if d.Link == "" && o.rules.hasMeeting() {
-			d.Link = s.origin + "/meet/"
+			d.Link = s.origin + pim.MeetPagePrefix
 			_, d.LinkHost, _ = strings.Cut(s.origin, "://")
 		}
 		d.Done, d.MailedTo, d.Move = "Booked", b.Email, "#"

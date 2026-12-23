@@ -6,8 +6,8 @@ import { way } from './booking'
 import { makeUser, password, shot, shotThemes, signIn, signedIn, unique, watchPolicy, watchPopupPolicy } from './helpers'
 
 const token = 'abcdefghijklmnopqrstuv'
-const meeting = `/meet/${token}`
-const api = '/api/v1/talk' + meeting
+const meeting = `/join/${token}`
+const api = '/api/v1/talk/meet/' + token
 const view = {
   title: 'Review', startsAt: '2027-01-05T10:00:00Z', organiser: 'Alex', me: 'Alex', provider: 'plugnmeet',
   calls: true, door: false, ended: false, admits: false, organising: false, untilSet: false,
@@ -88,7 +88,7 @@ test('only an ordinary Talk invitation offers Talk controls', async ({ page }) =
   expect(policy).toEqual([])
 })
 
-test('a guest waits for approval and joins once in a detached tab without a referrer', async ({ page, context }) => {
+test('a guest waits for approval and joins once in the same tab without a referrer', async ({ page, context }) => {
   const policy = watchPolicy(page)
   const remote = await provider(context)
   const knocks: Request[] = []
@@ -117,14 +117,12 @@ test('a guest waits for approval and joins once in a detached tab without a refe
   await expect(page.getByRole('button', { name: /Join with/ })).toHaveCount(0)
   expect(knocks).toHaveLength(0)
   expect(remote.visits).toHaveLength(0)
-  const opened = context.waitForEvent('page')
-  await page.getByRole('button', { name: 'Join', exact: true }).click()
-  const tab = await opened
+  const join = page.getByRole('button', { name: 'Join', exact: true })
+  await join.click()
   await expect(page.getByText('Waiting for someone to let you in')).toBeVisible()
-  await expect(tab.getByText(/Waiting for someone/)).toBeVisible()
   expect(remote.visits).toHaveLength(0)
   allowed = true
-  await expect(tab.getByText('Meeting client')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('Meeting client')).toBeVisible({ timeout: 20_000 })
   expect(knocks.length).toBeGreaterThanOrEqual(2)
   for (const r of knocks) {
     expect(r.method()).toBe('POST')
@@ -134,17 +132,16 @@ test('a guest waits for approval and joins once in a detached tab without a refe
   expect(remote.visits).toHaveLength(1)
   expect(remote.visits[0].headers().referer).toBeUndefined()
   expect(remote.visits[0].headers()['x-talk-guest']).toBeUndefined()
-  expect(await tab.evaluate(() => window.opener === null && !document.referrer)).toBe(true)
+  expect(await page.evaluate(() => window.opener === null && !document.referrer)).toBe(true)
+  await page.goBack()
   await expect(page).toHaveURL(meeting)
+  await expect(join).toBeEnabled()
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.body.innerHTML]))).not.toContain('one-use-')
-  await tab.close()
-  const next = context.waitForEvent('page')
-  await page.getByRole('button', { name: 'Join again' }).click()
-  const second = await next
-  await expect(second.getByText('Meeting client')).toBeVisible()
+  await join.click()
+  await expect(page.getByText('Meeting client')).toBeVisible()
   expect(remote.visits).toHaveLength(2)
   expect(remote.visits[1].url()).not.toBe(remote.visits[0].url())
-  await second.close()
+  expect(context.pages()).toHaveLength(1)
   expect(unexpected).toEqual([])
   expect([...policy, ...remote.policy]).toEqual([])
 })
@@ -189,8 +186,9 @@ for (const action of ['admitting a visitor', 'ending the meeting']) {
     await page.route('**' + api, async (route) => {
       if (!hold) return route.fulfill({ json: host })
       reads++
+      const old = structuredClone(host)
       await gate
-      await route.fulfill({ json: host, headers: { 'X-Old-Lobby': '1' } })
+      await route.fulfill({ json: old, headers: { 'X-Old-Lobby': '1' } })
     })
     await page.route('**' + api + '/lobby', (r) => r.fulfill({ json: { ...host, waiting: [] } }))
     await page.route('**' + api + '/end', (r) => r.fulfill({ json: {} }))
@@ -216,11 +214,14 @@ for (const action of ['admitting a visitor', 'ending the meeting']) {
         await expect(ended).toBeVisible()
       }
       await expect(admit).toHaveCount(0)
+      expect(reads).toBe(1)
+      // Later polls answer as the server would by now.
+      hold = false
+      host.waiting = []
       const stale = page.waitForResponse((response) => response.headers()['x-old-lobby'] === '1')
       release()
       await (await stale).finished()
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-      expect(reads).toBe(1)
       await expect(admit).toHaveCount(0)
       if (action === 'ending the meeting') await expect(ended).toBeVisible()
       expect(policy).toEqual([])
@@ -230,7 +231,7 @@ for (const action of ['admitting a visitor', 'ending the meeting']) {
   })
 }
 
-test('blocked popups, provider errors, invalid tickets and refusal never fall back to Talk', async ({ page, context }) => {
+for (const admits of [false, true]) test(`${admits ? 'the organiser' : 'a visitor'}: blocked popups, provider errors, invalid tickets and refusal never fall back to Talk`, async ({ page, context }) => {
   const policy = watchPolicy(page)
   const remote = await provider(context)
   const attempts: string[] = []
@@ -244,19 +245,21 @@ test('blocked popups, provider errors, invalid tickets and refusal never fall ba
   ]
   await page.route((url) => url.pathname.startsWith(api), (route) => {
     const action = new URL(route.request().url()).pathname.slice(api.length)
-    if (!action) return route.fulfill({ json: view })
+    if (!action) return route.fulfill({ json: { ...view, admits } })
     attempts.push(action)
     return route.fulfill(replies[attempts.length - 1] ?? failure)
   })
   await page.goto(meeting)
   const join = page.getByRole('button', { name: 'Join', exact: true })
   await expect(join).toBeVisible()
-  await page.evaluate(() => {
-    const open = window.open
-    window.open = () => { window.open = open; return null }
-  })
-  await join.click()
-  await expect(page.getByRole('alert')).toContainText('Allow pop-ups')
+  if (admits) {
+    await page.evaluate(() => {
+      const open = window.open
+      window.open = () => { window.open = open; return null }
+    })
+    await join.click()
+    await expect(page.getByRole('alert')).toContainText('Allow pop-ups')
+  }
   expect(attempts).toEqual([])
   for (const reply of replies) {
     const result = page.waitForResponse('**' + api + '/plugnmeet')
@@ -275,10 +278,10 @@ test('blocked popups, provider errors, invalid tickets and refusal never fall ba
   expect([...policy, ...remote.policy]).toEqual([])
 })
 
-test('Cancel and leaving the page discard a pending provider admission', async ({ page, context }) => {
+for (const admits of [false, true]) test(`Cancel and leaving the page discard ${admits ? 'the organiser’s' : 'a visitor’s'} pending admission`, async ({ page, context }) => {
   const policy = watchPolicy(page)
   const remote = await provider(context)
-  await page.route('**' + api, (r) => r.fulfill({ json: view }))
+  await page.route('**' + api, (r) => r.fulfill({ json: { ...view, admits } }))
   const join = page.getByRole('button', { name: 'Join', exact: true })
   await page.goto(meeting)
   for (const reason of ['cancel', 'pagehide']) {
@@ -293,14 +296,12 @@ test('Cancel and leaving the page discard a pending provider admission', async (
       delivered()
     }, { times: 1 })
     const requested = page.waitForRequest('**' + api + '/plugnmeet')
-    const opened = context.waitForEvent('page')
     try {
       await join.click()
       await requested
-      const tab = await opened
       if (reason === 'cancel') await page.getByRole('button', { name: 'Cancel' }).click()
       else await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
-      await expect.poll(() => tab.isClosed()).toBe(true)
+      await expect.poll(() => context.pages().length).toBe(1)
       await expect(join).toBeEnabled()
     } finally {
       release()

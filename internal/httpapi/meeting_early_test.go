@@ -13,6 +13,7 @@ import (
 
 	"hearth/internal/appointments"
 	"hearth/internal/config"
+	"hearth/internal/pim"
 )
 
 // The organiser opens and starts a booked meeting at any time before it
@@ -31,11 +32,17 @@ func TestBookedMeetingStartedEarly(t *testing.T) {
 	t.Run("plugnmeet", func(t *testing.T) {
 		var mu sync.Mutex
 		session, active := 0, false
+		notices := make(chan string, 4)
 		provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			mu.Lock()
 			defer mu.Unlock()
 			var req struct {
-				Room string `json:"room_id"`
+				Room   string `json:"room_id"`
+				Admins bool   `json:"only_to_admins"`
+				Notice struct {
+					Text  string `json:"text"`
+					Sound bool   `json:"with_sound"`
+				} `json:"notification_msg"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&req)
 			switch r.URL.Path {
@@ -49,6 +56,12 @@ func TestBookedMeetingStartedEarly(t *testing.T) {
 				fmt.Fprintf(w, `{"status":true,"room":{"room_info":{"room_id":%q,"sid":"session-%d","is_running":1}}}`, req.Room, session)
 			case "/auth/room/getJoinToken":
 				fmt.Fprint(w, `{"status":true,"token":"ticket"}`)
+			case "/auth/room/broadcastToRoom":
+				if !active || !req.Admins || !req.Notice.Sound {
+					t.Errorf("a notice to everyone, or to a closed room: %+v", req)
+				}
+				notices <- req.Notice.Text
+				fmt.Fprint(w, `{"status":true,"msg":"success"}`)
 			default:
 				t.Errorf("unexpected provider request %s", r.URL.Path)
 				http.NotFound(w, r)
@@ -61,7 +74,27 @@ func TestBookedMeetingStartedEarly(t *testing.T) {
 			c.Talk.Enabled = true
 			c.PlugNmeet = cfg
 		})
-		startedEarly(t, e, "plugnmeet", func(p *appointments.Rules) { p.PlugNmeet = true }, func(*client, string, resp) {
+		startedEarly(t, e, "plugnmeet", func(p *appointments.Rules) { p.PlugNmeet = true }, func(host *client, meet string, _ resp) {
+			// Someone who knocks while the organiser is inside is announced
+			// there too, to moderators alone; before that, nothing was sent.
+			mu.Lock()
+			first := session == 1
+			mu.Unlock()
+			if first {
+				late := e.client()
+				g := must(t, late.do("POST", meet+"/guest", map[string]any{"name": "Dr: Kim"}), 200)
+				late.extra = http.Header{"X-Talk-Guest": {g.body["token"].(string)}}
+				must(t, late.do("POST", meet+"/plugnmeet", nil), 409)
+				select {
+				case text := <-notices:
+					if text != "Dr  Kim is waiting. Let them in on the Hearth page" {
+						t.Errorf("the notice: %q", text)
+					}
+				case <-time.After(10 * time.Second):
+					t.Error("the organiser inside plugNmeet was not told")
+				}
+				must(t, host.do("POST", meet+"/lobby", map[string]any{"who": []int64{lastWaiting(t, host, meet)}, "admit": false}), 200)
+			}
 			// Everyone left: the provider closed the empty room.
 			mu.Lock()
 			defer mu.Unlock()
@@ -71,6 +104,13 @@ func TestBookedMeetingStartedEarly(t *testing.T) {
 			t.Fatalf("%d sessions, want the early one and a second", session)
 		}
 	})
+}
+
+// lastWaiting is who knocked last, as the organiser's page lists them.
+func lastWaiting(t *testing.T, host *client, meet string) int64 {
+	t.Helper()
+	w := must(t, host.do("GET", meet, nil), 200).body["waiting"].([]any)
+	return int64(w[len(w)-1].(map[string]any)["who"].(float64))
 }
 
 // startedEarly books a meeting three weeks ahead and joins it now by
@@ -97,7 +137,9 @@ func startedEarly(t *testing.T, e *env, action string, kind func(*appointments.R
 	must(t, host.do("DELETE", fmt.Sprintf("/api/v1/appointments/pages/%d", page.ID), nil), 204)
 	b := must(t, host.do("GET", "/api/v1/appointments/bookings", nil), 200).body["bookings"].([]any)[0].(map[string]any)
 	token, _ := b["meeting"].(string)
-	if b["joinState"] != "open" || b["joinUrl"] != e.base+"/meet/"+token {
+	// Only Talk's own meeting has the address its phone apps open.
+	address := pim.MeetingPath("", action != "call")
+	if b["joinState"] != "open" || b["joinUrl"] != e.base+address+token {
 		t.Fatalf("booking: %v", b)
 	}
 	meet := "/api/v1/talk/meet/" + token
@@ -125,7 +167,7 @@ func startedEarly(t *testing.T, e *env, action string, kind func(*appointments.R
 		t.Helper()
 		var found []map[string]any
 		for _, x := range must(t, host.do("GET", "/api/v1/notifications", nil), 200).body["items"].([]any) {
-			if n := x.(map[string]any); n["link"] == "/meet/"+token {
+			if n := x.(map[string]any); n["link"] == address+token {
 				found = append(found, n)
 			}
 		}

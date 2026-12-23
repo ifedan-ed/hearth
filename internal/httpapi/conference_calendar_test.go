@@ -169,7 +169,7 @@ func TestConferenceCalendarAndAdmission(t *testing.T) {
 			must(t, other.do("POST", fmt.Sprintf("/api/v1/pim/calendars/%d/events", cal), in), 409)
 			event := must(t, host.do("POST", events, in), 201)
 			token := event.body["talkMeeting"].(string)
-			link := e.base + "/meet/" + token
+			link := e.base + "/join/" + token
 			if len(token) != 22 || event.body["url"] != link || event.body["description"] != "Details\n\n"+pim.ConferenceLine(string(p), link) || vendor.creates.Load() != 0 {
 				t.Fatal("bad invitation or synchronous create")
 			}

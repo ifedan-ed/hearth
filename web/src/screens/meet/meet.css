@@ -48,8 +48,16 @@
 .meet-dial dt { color: var(--muted); }
 .meet-dial dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: right; }
 .meet-dial-pin { font-weight: 600; letter-spacing: .04em; } /* raw: a PIN read digit by digit */
-/* The organiser's "Let people in directly": its words, the switch at the end. */
-.meet-door { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+/* At the top of the page: the name on a row of its own, then letting them
+   in, the biggest button here, and turning them away. */
+.meet-lobby-first { margin: 0 0 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.meet-lobby-first li { flex-wrap: wrap; }
+.meet-lobby-first .meet-lobby-name { flex-basis: 100%; font-size: var(--font-size-400); }
+.meet-lobby-first .btn { min-height: 48px; justify-content: center; }
+.meet-lobby-first li .btn-primary { flex: 1; min-width: 0; font-size: var(--font-size-400); }
+.meet-lobby-first .btn-primary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A switch of the organiser's: its words, the switch at the end. */
+.meet-door { width: 100%; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 /* The meeting's Chat among the call's controls, with its count. */
 .call-ctl-badged { position: relative; display: inline-flex; }
 .call-badge {

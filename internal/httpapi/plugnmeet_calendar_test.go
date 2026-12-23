@@ -86,7 +86,7 @@ func TestPlugNmeetCalendarAndBooking(t *testing.T) {
 
 	ev := must(t, c.do("POST", events, in), 201)
 	tok := ev.body["talkMeeting"].(string)
-	link := e.base + "/meet/" + tok
+	link := e.base + "/join/" + tok
 	if len(tok) != 22 || ev.body["url"] != link || ev.body["location"] != link || ev.body["description"] != "Draft notes.\n\n"+pim.PlugNmeetLine(link) ||
 		bytes.Contains(ev.raw, []byte(cfg.URL)) || bytes.Contains(ev.raw, []byte(cfg.Key)) {
 		t.Fatal("unsafe or missing calendar invitation")

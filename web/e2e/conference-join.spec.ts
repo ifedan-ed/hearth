@@ -1,10 +1,11 @@
-// Exercise the public invitation and Hearth lobby in real tabs. The
+// Exercise the public invitation and Hearth lobby: a visitor stays in
+// one tab, whoever lets people in gets the meeting in a new one. The
 // account, admission and HTTPS destination are local test responses.
 import { expect, test, type BrowserContext, type Request } from '@playwright/test'
-import { shotThemes, watchPolicy, watchPopupPolicy } from './helpers'
+import { isPhone, shotThemes, watchPolicy, watchPopupPolicy } from './helpers'
 
-const meeting = '/meet/abcdefghijklmnopqrstuv'
-const api = '/api/v1/talk' + meeting
+const meeting = '/join/abcdefghijklmnopqrstuv'
+const api = '/api/v1/talk/meet/abcdefghijklmnopqrstuv'
 const guest = 'test-visitor'
 const address = 'https://meeting.invalid/join?ticket=private-example'
 const view = {
@@ -30,7 +31,7 @@ test('a provider invitation checks pending status and never falls back to Talk o
   await page.route((url) => url.pathname.startsWith(api), (route) => {
     if (route.request().method() !== 'GET') writes.push(route.request().method())
     const service = state === 'older' ? { provider: undefined, providerState: undefined } : { providerState: state }
-    return route.fulfill({ json: { ...view, ...service, title: 'Review ' + state, dialIn: { numbers: [], pin: '123456' } } })
+    return route.fulfill({ json: { ...view, lobby: 'ask', ...service, title: 'Review ' + state, dialIn: { numbers: [], pin: '123456' } } })
   })
   await page.goto(meeting)
   const join = page.getByRole('button', { name: /^Join/ })
@@ -57,7 +58,7 @@ test('a provider invitation checks pending status and never falls back to Talk o
   expect(policy).toEqual([])
 })
 
-test('a guest waits for approval and joins from a detached tab with no Hearth URL or guest header', async ({ page, context }) => {
+test('a guest waits on Hearth’s page and the same tab joins with no Hearth URL or guest header', async ({ page, context }, info) => {
   const policy = watchPolicy(page)
   const remote = await destination(context)
   const knocks: Request[] = []
@@ -81,16 +82,26 @@ test('a guest waits for approval and joins from a detached tab with no Hearth UR
   await page.goto(meeting)
   await page.getByLabel('Your name').fill('Gail')
   await page.getByRole('button', { name: 'Continue' }).click()
-  await expect(page.getByText('Joining opens Google Meet', { exact: false })).toBeVisible()
+  await expect(page.getByText('Joining opens Google Meet.', { exact: false })).toBeVisible()
   expect(knocks).toHaveLength(0)
-  const opened = context.waitForEvent('page')
   await page.getByRole('button', { name: 'Join', exact: true }).click()
-  const tab = await opened
   await expect(page.getByText('Waiting for someone to let you in')).toBeVisible()
-  await expect(tab.getByText(/Waiting for someone/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible()
+  await shotThemes(page, info, 'conference-waiting')
+  expect(context.pages()).toHaveLength(1)
   expect(remote.visits).toHaveLength(0)
   allowed = true
-  await expect(tab.getByText('Meeting client')).toBeVisible({ timeout: 20_000 })
+  // A phone hands a tapped link to the service's own app, not a script's
+  // navigation: there the last step is the person's.
+  if (isPhone(info)) {
+    const open = page.getByRole('link', { name: 'Open in Google Meet' })
+    await expect(open).toBeVisible({ timeout: 20_000 })
+    await shotThemes(page, info, 'conference-open-in-app')
+    expect(remote.visits).toHaveLength(0)
+    await open.click()
+  }
+  await expect(page.getByText('Meeting client')).toBeVisible({ timeout: 20_000 })
+  expect(context.pages()).toHaveLength(1)
   expect(knocks.length).toBeGreaterThanOrEqual(2)
   for (const r of knocks) {
     expect(r.method()).toBe('POST')
@@ -100,16 +111,45 @@ test('a guest waits for approval and joins from a detached tab with no Hearth UR
   expect(remote.visits).toHaveLength(1)
   expect(remote.visits[0].headers().referer).toBeUndefined()
   expect(remote.visits[0].headers()['x-talk-guest']).toBeUndefined()
-  expect(await tab.evaluate(() => window.opener === null && !document.referrer)).toBe(true)
+  expect(await page.evaluate(() => window.opener === null && !document.referrer)).toBe(true)
+  // Back is the meeting's page, ready to join again.
+  await page.goBack()
   await expect(page).toHaveURL(meeting)
-  expect(await page.evaluate(() => JSON.stringify([history.state, localStorage, sessionStorage, document.body.innerHTML]))).not.toContain('private-example')
-  await tab.close()
-  await expect(page.getByRole('button', { name: 'Join again' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Join', exact: true }).or(page.getByRole('link', { name: 'Open in Google Meet' }))).toBeVisible()
+  expect(await page.evaluate(() => JSON.stringify([history.state, localStorage, sessionStorage]))).not.toContain('private-example')
+  if (!isPhone(info)) await expect(page.locator('body')).not.toContainText('private-example')
   expect(unexpected).toEqual([])
   expect([...policy, ...remote.policy]).toEqual([])
 })
 
-test('a disabled service closes the waiting tab and abandons a delayed admission', async ({ page, context }) => {
+test('an older /meet link of a meeting held elsewhere turns into its /join address', async ({ page }) => {
+  let provider: string | undefined = 'zoom'
+  await page.route('**' + api, (route) => route.fulfill({ json: { ...view, lobby: 'ask', provider, providerState: provider && 'ready' } }))
+  await page.goto(meeting.replace('join', 'meet'))
+  await expect(page.getByRole('button', { name: 'Join', exact: true })).toBeVisible()
+  await expect(page).toHaveURL(meeting)
+  provider = undefined
+  await page.goto(meeting.replace('join', 'meet'))
+  await expect(page.getByRole('button', { name: 'Join with video' })).toBeVisible()
+  await expect(page).toHaveURL(meeting.replace('join', 'meet'))
+})
+
+test('someone who comes straight in to Zoom joins with one press', async ({ page, context }, info) => {
+  const policy = watchPolicy(page)
+  const remote = await destination(context)
+  await page.route('**' + api, (route) => route.fulfill({ json: { ...view, door: true, provider: 'zoom' } }))
+  await page.route('**' + api + '/conference', (route) => route.fulfill({ json: { url: address } }))
+  await page.goto(meeting)
+  if (isPhone(info)) await page.getByRole('link', { name: 'Open in Zoom' }).click()
+  else await page.getByRole('button', { name: 'Join', exact: true }).click()
+  await expect(page.getByText('Meeting client')).toBeVisible()
+  expect(remote.visits).toHaveLength(1)
+  expect(remote.visits[0].headers().referer).toBeUndefined()
+  expect(context.pages()).toHaveLength(1)
+  expect([...policy, ...remote.policy]).toEqual([])
+})
+
+test('a disabled service closes the organiser’s waiting tab and abandons a delayed admission', async ({ page, context }) => {
   const policy = watchPolicy(page)
   const remote = await destination(context)
   let release!: () => void
@@ -118,7 +158,7 @@ test('a disabled service closes the waiting tab and abandons a delayed admission
   const done = new Promise<void>((resolve) => { delivered = resolve })
   let available = true
   await page.route('**' + api, (route) => route.fulfill({ json: {
-    ...view, provider: 'bigbluebutton', providerState: available ? 'ready' : 'unavailable', calls: available,
+    ...view, admits: true, provider: 'bigbluebutton', providerState: available ? 'ready' : 'unavailable', calls: available,
   } }))
   await page.route('**' + api + '/conference', async (route) => {
     await gate
@@ -144,19 +184,22 @@ test('a disabled service closes the waiting tab and abandons a delayed admission
   expect([...policy, ...remote.policy]).toEqual([])
 })
 
-test('Zoom errors and rejected destinations are private and leave no blank tab', async ({ page, context }) => {
+for (const [who, service, fields] of [
+  ['a visitor', 'Zoom', { provider: 'zoom', lobby: 'ask' }],
+  ['the organiser', 'Jitsi Meet', { provider: 'jitsi', admits: true }],
+] as const) test(`errors and rejected destinations are private and leave no blank tab for ${who}`, async ({ page, context }) => {
   const policy = watchPolicy(page)
   const remote = await destination(context)
-  await page.route('**' + api, (route) => route.fulfill({ json: { ...view, provider: 'zoom' } }))
+  await page.route('**' + api, (route) => route.fulfill({ json: { ...view, ...fields } }))
   await page.goto(meeting)
   const join = page.getByRole('button', { name: 'Join', exact: true })
-  await expect(page.getByText(/Joining opens Zoom/)).toBeVisible()
+  await expect(page.getByText(`Joining opens ${service}`)).toBeVisible()
   for (const reply of [
     { status: 409, json: { code: 'conference_pending', message: address }, text: 'being prepared' },
     { status: 409, json: { code: 'conference_unavailable', message: address }, text: 'is unavailable' },
-    { status: 503, json: { message: address }, text: 'Could not open Zoom' },
-    { status: 200, json: { url: address.replace('https:', 'http:') }, text: 'Could not open Zoom' },
-    { status: 200, json: { url: new URL('/private-example', page.url()).href }, text: 'Could not open Zoom' },
+    { status: 503, json: { message: address }, text: 'Could not open ' + service },
+    { status: 200, json: { url: address.replace('https:', 'http:') }, text: 'Could not open ' + service },
+    { status: 200, json: { url: new URL('/private-example', page.url()).href }, text: 'Could not open ' + service },
   ]) {
     await page.route('**' + api + '/conference', (route) => route.fulfill({ status: reply.status, json: reply.json }), { times: 1 })
     const response = page.waitForResponse('**' + api + '/conference')

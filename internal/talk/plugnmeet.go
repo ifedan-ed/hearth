@@ -78,6 +78,31 @@ func (s *Service) plugNmeetReady(m store.TalkMeetingByTokenRow) bool {
 // it) or delegated host by default.
 const plugNmeetParticipants = 100
 
+// plugNmeetOccurrence is a ready meeting's room (plugNmeetReady).
+func plugNmeetOccurrence(m store.TalkMeetingByTokenRow) plugnmeet.Occurrence {
+	return plugnmeet.Occurrence{
+		RoomID: *m.PlugnmeetRoomID, ConnectionID: *m.PlugnmeetConnectionID, OwnerID: m.OwnerID,
+		ExpiresAt: *m.ExpiresAt, Title: m.Title, Preset: plugnmeet.Meeting, Limit: plugNmeetParticipants,
+		Recorder: m.PlugnmeetRecording, MeetingID: m.ID,
+	}
+}
+
+// tellInPlugNmeet shows the organiser, inside the plugNmeet room, that
+// someone waits in Hearth's lobby. Beside the visitor's knock, which never
+// waits for it: Hearth's own notification has gone out either way.
+func (s *Service) tellInPlugNmeet(ctx context.Context, m store.TalkMeetingByTokenRow, name string) {
+	if s.d.PlugNmeet == nil || !s.plugNmeetReady(m) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	go func() {
+		defer cancel()
+		if err := s.d.PlugNmeet.TellHost(ctx, plugNmeetOccurrence(m), name+" is waiting. Let them in on the Hearth page"); err != nil {
+			s.d.Log.Warn("talk: plugNmeet not told of the lobby", "meeting", m.ID, "err", err)
+		}
+	}()
+}
+
 // plugNmeetVisit reads the current invitation and visitor on every check.
 // Only the first check needs to knock. Subsequent checks must see an
 // admission, without rewriting the lobby row or notifying the host again.
@@ -97,11 +122,7 @@ func (s *Service) plugNmeetVisit(token string, visitor func(context.Context) (Vi
 		if err != nil {
 			return out, err
 		}
-		out.Occurrence = plugnmeet.Occurrence{
-			RoomID: *m.PlugnmeetRoomID, ConnectionID: *m.PlugnmeetConnectionID, OwnerID: m.OwnerID,
-			ExpiresAt: *m.ExpiresAt, Title: m.Title, Preset: plugnmeet.Meeting, Limit: plugNmeetParticipants,
-			Recorder: m.PlugnmeetRecording, MeetingID: m.ID,
-		}
+		out.Occurrence = plugNmeetOccurrence(m)
 		out.UserID, out.GuestID = v.User, v.Guest
 		if v.Guest != 0 {
 			out.GuestName = v.Name

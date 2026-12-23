@@ -60,7 +60,9 @@ var linkPaths = []map[string]any{
 // talkLinkPaths are the addresses Hearth Talk opens itself: a meeting's
 // link (/meet/<token>), joined in the app as on the meeting's page.
 // Hearth's app does not claim them (linkPaths has no /meet), so the
-// system has one app to offer. Without Talk installed, the page opens.
+// system has one app to offer. Without Talk installed, the page opens. A
+// meeting held by another service is at /join/<token> (pim.MeetingPath),
+// in no list here: Talk cannot join it, so it opens in the browser.
 var talkLinkPaths = []map[string]any{
 	{"/": "/meet/*", "comment": "a Talk meeting"},
 }

@@ -33,7 +33,7 @@ function Glyph({ name, size = 20 }: { name: keyof typeof glyphs; size?: number }
   )
 }
 
-// A Talk meeting's page (/meet/<token>, Boot.public.meeting): its own
+// A Talk meeting's page (/meet/<token> or /join/<token>, Boot.public.meeting): its own
 // chunk, loaded only for that address.
 const Meeting = lazy(() => import('../meet/Meeting'))
 

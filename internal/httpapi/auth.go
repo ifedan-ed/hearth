@@ -17,6 +17,7 @@ import (
 	"hearth/internal/mailapp"
 	"hearth/internal/office"
 	"hearth/internal/orgpolicy"
+	"hearth/internal/pim"
 	"hearth/internal/tables"
 	"hearth/internal/theming"
 	"hearth/internal/users"
@@ -302,7 +303,7 @@ func (s *Server) bootFor(r *http.Request) Boot {
 		// An end-to-end link's page: its facts, nobody's session.
 		return Boot{Apps: []App{}, ELink: s.ELinkBootFor(r, strings.Trim(token, "/"))}
 	}
-	if token, ok := strings.CutPrefix(r.URL.Path, MeetPagePrefix); ok && s.talk != nil {
+	if token, ok := pim.MeetingPageToken(r.URL.Path); ok && s.talk != nil {
 		// A Talk meeting's page (talk_meetings.go): the public pages' own
 		// small app, for everyone with the link, signed in here or not;
 		// a signed-in visitor's CSRF token so they join as themselves.

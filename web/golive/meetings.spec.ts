@@ -68,12 +68,12 @@ async function clearBooking(r: Run) {
 
 async function bookAndMove(form: Page, r: Run, inbox: string) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inbox)) throw new Error('Use a disposable booking inbox')
-  const join = form.locator('dl a[href*="/meet/"]')
+  const join = form.locator('dl a[href*="/join/"]')
   const inspect = async () => {
     const b = await reservation(r)
     if (!b || !Number.isSafeInteger(b.calendarId) || !b.eventUri) throw new Error('Missing booking event')
     const ev = await r.owner.call('GET', '/pim/calendars/' + b.calendarId + '/events/' + encodeURIComponent(b.eventUri))
-    const path = '/meet/' + ev.talkMeeting
+    const path = '/join/' + ev.talkMeeting
     if (!/^[\w-]{22}$/.test(ev.talkMeeting) || ev.url !== r.origin + path ||
         await join.getAttribute('href') !== ev.url || JSON.stringify(ev).includes(r.provider)) {
       throw new Error('The invitation does not match the booking')
@@ -221,7 +221,9 @@ async function advancing(tab: Page) {
   }, { message: 'moving remote picture and audible remote audio', timeout: 45_000 }).toBe(true)
 }
 
-function openMeeting(page: Page) {
+// openMeeting: a new tab for the organiser, the same one for a visitor.
+function openMeeting(page: Page, visitor = false) {
+  if (visitor) return page.getByRole('button', { name: 'Join', exact: true }).click().then(() => page)
   const opened = page.context().waitForEvent('page')
   return Promise.all([opened, page.getByRole('button', { name: /^(Start|Join)$/ }).click()]).then(([tab]) => tab)
 }
@@ -311,10 +313,10 @@ async function calendarInvitation(page: Page, run: Run, phone: boolean) {
   await editor.getByRole('button', { name: 'Save', exact: true }).first().click()
   await expect(editor).toBeHidden()
   const ev = await run.owner.call('GET', run.eventPath)
-  const link = '/meet/' + ev.talkMeeting
+  const link = '/join/' + ev.talkMeeting
   expect(/^[\w-]{22}$/.test(ev.talkMeeting) && ev.location === run.origin + link && ev.url === ev.location).toBe(true)
   expect(!ev.attendees?.length && !JSON.stringify(ev).includes(run.provider)).toBe(true)
-  const view = await run.owner.call('GET', '/talk' + link)
+  const view = await run.owner.call('GET', '/talk/meet/' + ev.talkMeeting)
   expect(view.organising && view.provider === 'plugnmeet' && view.calls && !view.ended && !view.door).toBe(true)
   return link
 }
@@ -347,6 +349,8 @@ for (const flow of inbox ? ['Calendar', 'Booking'] : ['Calendar']) {
       : await privateStep('Save and verify the Calendar invitation', () => calendarInvitation(page, live, isPhone(info)))
     await privateStep('Open the invitation in separate browser sessions', async () => {
       await page.goto(link)
+      // Who booked comes straight in; the lobby is what is tried here.
+      if (form) await page.getByRole('switch', { name: 'Let people in directly' }).click()
       await guest.goto(link)
       await guest.getByLabel('Your name').fill('Review guest')
       await guest.getByRole('button', { name: 'Continue' }).click()
@@ -360,7 +364,7 @@ for (const flow of inbox ? ['Calendar', 'Booking'] : ['Calendar']) {
     })
     const guestTab = await privateStep('Wait for a lobby decision', async () => {
       await guest.bringToFront()
-      const tab = await openMeeting(guest)
+      const tab = await openMeeting(guest, true)
       await expect(guest.getByText('Waiting for someone to let you in')).toBeVisible()
       await page.bringToFront()
       const admit = page.getByRole('button', { name: 'Let Review guest in' })
@@ -378,9 +382,9 @@ for (const flow of inbox ? ['Calendar', 'Booking'] : ['Calendar']) {
         await form.getByRole('link', { name: 'Cancel', exact: true }).click()
         await form.getByRole('button', { name: 'Cancel booking', exact: true }).click()
         await expect(form.getByRole('status')).toHaveText('Cancelled')
-        await expect(form.locator('dl a[href*="/meet/"]')).toHaveCount(0)
+        await expect(form.locator('dl a[href*="/join/"]')).toHaveCount(0)
         expect(!!(await reservation(live))).toBe(false)
-        await expect.poll(async () => (await live.owner.call('GET', '/talk' + link)).ended).toBe(true)
+        await expect.poll(async () => (await live.owner.call('GET', '/talk' + link.replace('/join/', '/meet/'))).ended).toBe(true)
         await page.bringToFront()
       } else {
         await page.bringToFront()
@@ -388,12 +392,11 @@ for (const flow of inbox ? ['Calendar', 'Booking'] : ['Calendar']) {
         await page.getByRole('button', { name: 'End for everyone' }).click()
       }
       await expect(page.getByText('This meeting has ended')).toBeVisible()
-      await guest.reload()
+      await Promise.all([hostTab, guestTab].map(tab =>
+        expect(tab.locator('main.plugNmeet-app')).toBeHidden({ timeout: 60_000 })))
+      await hostTab.close()
+      await guest.goto(link)
       await expect(guest.getByText('This meeting has ended')).toBeVisible()
-      await Promise.all([hostTab, guestTab].map(async tab => {
-        await expect(tab.locator('main.plugNmeet-app')).toBeHidden({ timeout: 60_000 })
-        await tab.close()
-      }))
     })
     expect(seen.leaked).toBe(false)
     expect(policies.flat().length + scriptErrors).toBe(0)
