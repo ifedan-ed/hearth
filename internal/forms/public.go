@@ -48,14 +48,14 @@ var fillTmpl = template.Must(template.New("f").Parse(fillHTML))
 
 // fillCSP allows the inlined stylesheet and script by their hashes and
 // nothing else; the form posts to its own address only.
-var fillCSP = func() string {
+func fillCSP(css template.CSS) string {
 	h := func(s string) string {
 		sum := sha256.Sum256([]byte(s))
 		return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
 	}
-	return "default-src 'none'; style-src " + h(fillCSS) + "; script-src " + h(fillJS) +
+	return "default-src 'none'; style-src " + h(string(css)) + "; script-src " + h(fillJS) +
 		"; img-src 'self' data:; form-action 'self'; base-uri 'none'; require-trusted-types-for 'script'; frame-ancestors "
-}()
+}
 
 // The page's frames: none, but a space's page on Hearth's own address
 // (?embed=1, the Spaces block that shows a form) may frame it.
@@ -66,9 +66,12 @@ const (
 
 // view is what the fill page and its messages show.
 type view struct {
-	Title      string
+	Title string
+	// CSS is the instance's colours (theming.PageLook) and the page's own;
+	// Site its name, at the foot.
 	CSS        template.CSS
 	JS         template.JS
+	Site       string
 	Heading    string
 	Message    string
 	Again      string
@@ -184,8 +187,9 @@ func (s *Service) Mount(mux *http.ServeMux, who func(*http.Request) Visitor) {
 	mux.HandleFunc("GET /p/f/{token}/header", func(w http.ResponseWriter, r *http.Request) { s.serveHeader(w, r, who(r)) })
 }
 
-func (s *Service) render(w http.ResponseWriter, status int, name string, d view) {
-	d.CSS, d.JS = template.CSS(fillCSS), template.JS(fillJS)
+func (s *Service) render(ctx context.Context, w http.ResponseWriter, status int, name string, d view) {
+	look := s.d.Look.Of(ctx)
+	d.CSS, d.JS, d.Site = template.CSS(look.CSS+fillCSS), template.JS(fillJS), look.Name
 	if d.Title == "" {
 		d.Title = d.Heading
 	}
@@ -196,7 +200,7 @@ func (s *Service) render(w http.ResponseWriter, status int, name string, d view)
 	if d.Embedded {
 		framed = framedBySelf
 	}
-	h.Set("Content-Security-Policy", fillCSP+framed)
+	h.Set("Content-Security-Policy", fillCSP(d.CSS)+framed)
 	if d.Embedded {
 		// The policy's frame-ancestors decides; the server's DENY would
 		// refuse the space's page too.
@@ -221,11 +225,11 @@ func (s *Service) refuse(w http.ResponseWriter, r *http.Request, err error, titl
 		if heading == "" || f.Status == http.StatusNotFound {
 			heading = "Form"
 		}
-		s.render(w, f.Status, "message", view{Heading: heading, Message: f.Message, Embedded: embedded(r)})
+		s.render(r.Context(), w, f.Status, "message", view{Heading: heading, Message: f.Message, Embedded: embedded(r)})
 		return
 	}
 	s.d.Log.ErrorContext(r.Context(), "forms: page failed", "err", err)
-	s.render(w, http.StatusInternalServerError, "message", view{Heading: "Form", Message: "Something went wrong. Try again in a moment.", Embedded: embedded(r)})
+	s.render(r.Context(), w, http.StatusInternalServerError, "message", view{Heading: "Form", Message: "Something went wrong. Try again in a moment.", Embedded: embedded(r)})
 }
 
 // embedded says the page is drawn inside a space's page (?embed=1; a
@@ -289,13 +293,13 @@ func (s *Service) serveFill(w http.ResponseWriter, r *http.Request, v Visitor) {
 				d.Again += "?embed=1"
 			}
 		}
-		s.render(w, http.StatusOK, "done", d)
+		s.render(r.Context(), w, http.StatusOK, "done", d)
 		return
 	}
 	preview := false
 	if !taking(e.f.State, e.f.OpensAt, e.f.ClosesAt, now) {
 		if !e.manager {
-			s.render(w, http.StatusForbidden, "message", view{Heading: e.f.Title, Message: whyClosed(e.f, now), Embedded: embedded(r)})
+			s.render(r.Context(), w, http.StatusForbidden, "message", view{Heading: e.f.Title, Message: whyClosed(e.f, now), Embedded: embedded(r)})
 			return
 		}
 		preview = true
@@ -320,18 +324,18 @@ func (s *Service) serveFill(w http.ResponseWriter, r *http.Request, v Visitor) {
 			}
 			d.Editing, d.Edit = true, mine.RowID
 		case e.f.OneEach:
-			s.render(w, http.StatusOK, "message", view{Heading: e.f.Title, Message: errAnswered.Message, Embedded: embedded(r)})
+			s.render(r.Context(), w, http.StatusOK, "message", view{Heading: e.f.Title, Message: errAnswered.Message, Embedded: embedded(r)})
 			return
 		}
 	}
 	if !preview && !d.Editing && e.f.MaxAnswers != nil {
 		if n, err := store.New(s.d.Pool).CountFormAnswers(ctx, e.f.ID); err == nil && n >= int64(*e.f.MaxAnswers) {
-			s.render(w, http.StatusForbidden, "message", view{Heading: e.f.Title, Message: errFull.Message, Embedded: embedded(r)})
+			s.render(r.Context(), w, http.StatusForbidden, "message", view{Heading: e.f.Title, Message: errFull.Message, Embedded: embedded(r)})
 			return
 		}
 	}
 	s.fillView(&d, e.body, ans, kept, nil)
-	s.render(w, http.StatusOK, "fill", d)
+	s.render(r.Context(), w, http.StatusOK, "fill", d)
 }
 
 // answersOf is an answer's row read back as the form's answers, and the
@@ -535,7 +539,7 @@ func (s *Service) serveSend(w http.ResponseWriter, r *http.Request, v Visitor) {
 	}
 	// A cross-site post is never an answer: the page posts to itself.
 	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
-		s.render(w, http.StatusForbidden, "message", view{Heading: e.f.Title, Message: "Open the form and send it from there.", Embedded: embedded(r)})
+		s.render(r.Context(), w, http.StatusForbidden, "message", view{Heading: e.f.Title, Message: "Open the form and send it from there.", Embedded: embedded(r)})
 		return
 	}
 	// Whether an answer can be taken at all is decided before anything
@@ -549,13 +553,13 @@ func (s *Service) serveSend(w http.ResponseWriter, r *http.Request, v Visitor) {
 	ans, ups, form, err := readSent(r, e.body)
 	defer dropUploads(ups)
 	if err != nil {
-		s.render(w, http.StatusRequestEntityTooLarge, "message", view{Heading: e.f.Title, Message: "What was sent is too large.", Embedded: embedded(r)})
+		s.render(r.Context(), w, http.StatusRequestEntityTooLarge, "message", view{Heading: e.f.Title, Message: "What was sent is too large.", Embedded: embedded(r)})
 		return
 	}
 	// A signed-in answer carries the page's token from the person's own
 	// session, so another site cannot answer in their name.
 	if e.as.ID != 0 && subtle.ConstantTimeCompare([]byte(form["csrf"]), []byte(v.CSRF)) != 1 {
-		s.render(w, http.StatusForbidden, "message", view{Heading: e.f.Title, Message: "Reload the form and send it again.", Embedded: embedded(r)})
+		s.render(r.Context(), w, http.StatusForbidden, "message", view{Heading: e.f.Title, Message: "Reload the form and send it again.", Embedded: embedded(r)})
 		return
 	}
 	edit, _ := strconv.ParseInt(form["edit"], 10, 64)
@@ -605,7 +609,7 @@ func (s *Service) serveSend(w http.ResponseWriter, r *http.Request, v Visitor) {
 			_, kept, _ = s.answersOf(ctx, e, edit)
 		}
 		s.fillView(&d, e.body, ans, kept, probs)
-		s.render(w, f.Status, "fill", d)
+		s.render(r.Context(), w, f.Status, "fill", d)
 		return
 	}
 	done := "/p/f/" + token + "?done=1"

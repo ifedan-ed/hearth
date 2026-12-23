@@ -61,7 +61,7 @@ test('the admin sees the certificates, chooses one, uploads and removes one', as
   // Unsigned, saved.
   await page.getByLabel('Sign with').selectOption('off')
   await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await expect(page.getByText('Unsigned', { exact: true }).first()).toBeVisible()
   expect(sent.at(-1)).toEqual({ method: 'PUT', path: '/admin/profile-signing/mode', body: { mode: 'off' } })
 

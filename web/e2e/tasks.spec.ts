@@ -274,7 +274,7 @@ test('tasks: the Inbox, the default list, a long quick-add line', async ({ page,
   await def.selectOption({ label: 'Personal' })
   await shot(page, info, 'i2-settings')
   await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await page.goto('/tasks')
   await (await nav(page, 'Task lists')).getByRole('button', { name: /^Today/ }).click()
   await expect(add).toHaveAttribute('placeholder', 'Add a task to Personal')

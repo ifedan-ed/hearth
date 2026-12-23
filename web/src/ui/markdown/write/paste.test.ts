@@ -25,6 +25,9 @@ describe('fromHtml', () => {
   it('keeps characters that would read as marks', () => {
     expect(fromHtml('<p><b>x</b> 2*3 snake_case _edge_ `tick`</p><p># not a heading</p><p>1. not a list</p>')).toBe('**x** 2\\*3 snake_case \\_edge\\_ \\`tick\\`\n\n\\# not a heading\n\n1\\. not a list')
   })
+  it('keeps a path as it reads, and escapes a backslash only where it would be a mark', () => {
+    expect(fromHtml('<p><b>x</b> C:\\temp and \\*</p>')).toBe('**x** C:\\temp and \\\\\\*')
+  })
   it('gives nothing when there is no formatting, so the plain text is pasted', () => {
     expect(fromHtml('<meta charset="utf-8"><span style="color: rgb(0,0,0)">just words</span>')).toBeNull()
     expect(fromHtml('<div>line one</div><div>line two</div>')).toBeNull()

@@ -62,7 +62,7 @@ export default function SvgCode({ item, writable, onClose, onSaved }: { item: It
     if (!dirty) return onClose()
     void close()
     return false
-  })
+  }, true)
   return (
     <div className="ed svg-code" role="dialog" aria-modal="true" aria-label={`Code of ${item.name}`}>
       <header className="ed-bar">

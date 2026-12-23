@@ -20,6 +20,8 @@ import { Button, Loading } from '../../../ui/ui'
 import { can, P } from '../fapi'
 import { TextEditorBar } from '../TextEditorBar'
 import { TextFileAlert, useTextFile } from '../textfile'
+import { isCsv } from './csv'
+import { CsvTable } from './CsvTable'
 import '../markdown/markdown.css'
 import './plaintext.css'
 
@@ -31,7 +33,11 @@ export function PlainTextFile({ item, items, onOpen, onClose, onDetails, maxByte
   const { file, editing, draft, setDraft } = f
   const [nowrap, toggleWrap] = useDisplayChoice('hearth.text.nowrap')
   const [fixed, toggleFixed] = useDisplayChoice('hearth.text.fixed')
+  const [asText, toggleTable] = useDisplayChoice('hearth.csv.text')
   const wrap = !nowrap
+  // A .csv is read as a table, and edited as the text it is.
+  const csv = isCsv(item.name) && !editing
+  const table = csv && !asText
   const big = (file?.size ?? item.size) > TEXT_EDIT_MAX
   // Why the file is shown but not edited (nothing for a read-only
   // share: it simply has no Edit, as a Markdown file).
@@ -45,13 +51,14 @@ export function PlainTextFile({ item, items, onOpen, onClose, onDetails, maxByte
     <div className={`viewer writing text-viewer${editing ? ' editing' : ''}`} role="dialog" aria-modal="true" aria-label={item.name}>
       <TextEditorBar name={item.name} f={f} onClose={onClose} edit={editable && file ? f.startEditing : undefined}
         details={() => onDetails(f.shown)}>
-        <Button kind="ghost" icon="wrap" aria-pressed={wrap} onClick={toggleWrap}>Wrap lines</Button>
+        {csv && <Button kind="ghost" icon="table" aria-pressed={table} onClick={toggleTable}>Table</Button>}
+        {!table && <Button kind="ghost" icon="wrap" aria-pressed={wrap} onClick={toggleWrap}>Wrap lines</Button>}
         {prose && <Button kind="ghost" icon="codeBlock" aria-pressed={fixed} onClick={toggleFixed}>Fixed width</Button>}
       </TextEditorBar>
       <div className="viewer-stage text-stage">
         <TextFileAlert f={f} />
         {note && <p className="text-note" role="note">{note}</p>}
-        {!file ? (f.error === null && <Loading />) : !editing ? (
+        {!file ? (f.error === null && <Loading />) : table ? <CsvTable text={file.text} /> : !editing ? (
           <pre className={`viewer-text text-body writing-paper${kind}${wrap ? '' : ' nowrap'}`} tabIndex={0}>{file.text}</pre>
         ) : (
           <textarea className={`text-source writing-paper${kind}${wrap ? '' : ' nowrap'}`} wrap={wrap ? 'soft' : 'off'} value={draft}

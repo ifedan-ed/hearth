@@ -172,6 +172,9 @@ type pdfConvertInput struct {
 	}
 }
 
+// recentPDFs is how many PDFs the app's first page lists.
+const recentPDFs = 20
+
 type pdfRecentOutput struct {
 	Body struct {
 		Files []FileItem `json:"files"`
@@ -235,7 +238,7 @@ func (s *Server) registerPDF() {
 	register(s, op("pdf-recent", http.MethodGet, "/pdf/recent", "The PDFs one worked on lately"), Browser,
 		func(ctx context.Context, _ *struct{}) (*pdfRecentOutput, error) {
 			out := &pdfRecentOutput{}
-			nodes, err := t.Recent(ctx, fuser(principal(ctx)))
+			nodes, err := s.recentOf(ctx, fuser(principal(ctx)), files.KindPDF, recentPDFs)
 			if err == nil {
 				out.Body.Files, err = s.items(ctx, fuser(principal(ctx)), nodes)
 			}

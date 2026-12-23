@@ -66,6 +66,9 @@
 //	hearth passkeys check   whether passkeys work in the phone apps at
 //	                        PUBLIC_URL, seen from outside
 //	                        (cmd/hearth/passkeys.go)
+//	hearth releases link --app A --platform P [--build N] [--days D]
+//	                        a link to one of the apps' own builds, for a few
+//	                        days (cmd/hearth/releases.go)
 //	hearth healthcheck      exit 0 if the server on LISTEN answers /healthz
 //	hearth stop-budget --json
 //	                        what a stop waits for after SHUTDOWN_SECONDS,
@@ -111,6 +114,7 @@ var commands = []struct {
 	{"new-account-folders", newFoldersCommand},
 	{"backup", backupCommand},
 	{"passkeys", passkeysCommand},
+	{"releases", releasesCommand},
 	{"healthcheck", noArgs(healthcheck)},
 	{"stop-budget", stopBudget},
 }

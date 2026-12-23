@@ -167,8 +167,8 @@ PNG or Download SVG to save it for a poster or a slide.
 
 ## Opening the form and sharing the link
 
-A new form is a draft: nobody can answer it yet. Click Open in the form's
-bar to take answers, and Close to stop. Copy link copies the form's
+A new form is a draft: nobody can answer it yet. Click Take answers in
+the form's bar, and Stop answers to end. Copy link copies the form's
 address; Preview opens the form as people see it.
 
 The link stays the same when you change who can answer.

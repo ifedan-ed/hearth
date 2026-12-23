@@ -31,7 +31,7 @@ export default function Files(props: ScreenProps) {
   const registry = useRegistry()
   const nav = registry.modules.find((m) => m.id === 'files')?.nav ?? []
   // A view another module shows inside Files (the Library).
-  const hosted = registry.hostedFor('files', path)
+  const hosted = registry.hostedFor('files', path, boot)
   const seg = path.split('/')[2] ?? ''
   // A guest has no files of their own: their Files is Shared, With you,
   // and the folders shared with them open from there.
@@ -81,7 +81,7 @@ export default function Files(props: ScreenProps) {
       {nav.filter((s) => !guest || s.id === 'shared').map((s) => s.id === 'all'
         ? <div key={s.id} className={`nav-drop${places.over === '/' ? ' drop-here' : ''}`} {...places.target('/')}><NavItem name={s.title} icon={s.icon} href={s.href} active={!hosted && section === s.id} /></div>
         : <NavItem key={s.id} name={s.title} icon={s.icon} href={s.href} active={!hosted && section === s.id} />)}
-      <HostedNav host="files" path={path} />
+      <HostedNav host="files" path={path} boot={boot} />
     </AppNavigation>
   )
   return (

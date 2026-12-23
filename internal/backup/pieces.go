@@ -134,7 +134,7 @@ func (s *Service) RestorePieces(ctx context.Context, by *int64, req RestoreAsk) 
 		who = append(who, *by)
 	}
 	text := "Files restored into " + rep.Folder
-	link := "/files" + rep.Folder
+	link := files.WebLink(rep.Folder)
 	if req.What == whatPIM {
 		text, link = fmt.Sprintf("Calendars and contacts restored: %d, with %d items", rep.Collections, rep.Items), "/calendar"
 	}

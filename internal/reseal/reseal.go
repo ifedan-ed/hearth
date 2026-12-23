@@ -33,6 +33,7 @@ import (
 	"hearth/internal/office"
 	"hearth/internal/passwords"
 	"hearth/internal/references"
+	"hearth/internal/savedpages"
 	"hearth/internal/secretbox"
 	"hearth/internal/shares"
 	"hearth/internal/signing"
@@ -49,7 +50,7 @@ func Columns() []secretbox.Column {
 		atrest.SealedColumns, auth.SealedColumns, backup.SealedColumns, personal.SealedColumns,
 		conferenceauth.SealedColumns, conferences.SealedColumns,
 		immichlive.SealedColumns, mailapp.SealedColumns, meetingsettings.SealedColumns, mounts.SealedColumns, office.SealedColumns, passwords.SealedColumns,
-		references.SealedColumns, shares.SealedColumns, signing.SealedColumns,
+		references.SealedColumns, savedpages.SealedColumns, shares.SealedColumns, signing.SealedColumns,
 		sso.SealedColumns, kerbsignin.SealedColumns, talk.SealedColumns, talkbots.SealedColumns,
 	} {
 		out = append(out, cs...)

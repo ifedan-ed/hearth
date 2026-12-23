@@ -20,6 +20,7 @@ calls
 meetings
 virus-scan
 search
+saved-pages
 copilot
 comments
 passwords

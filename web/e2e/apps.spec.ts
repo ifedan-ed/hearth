@@ -373,7 +373,7 @@ test('admins set the default order of the apps', async ({ page, browser, baseURL
     await expect(list.getByRole('listitem').first()).toContainText('Files')
     await list.getByRole('checkbox', { name: 'Show Teams' }).uncheck()
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
     // The admin has no team space: Spaces is not a row here, and keeps its
     // place in the stored default all the same.
     const saved = (await admin.call('GET', '/theming')).apps as { order: string[]; hidden: string[] }
@@ -404,7 +404,7 @@ test('admins set the default order of the apps', async ({ page, browser, baseURL
     await reset.click()
     await expect(list.getByRole('listitem').first()).toContainText('Dashboard')
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
     // Reset writes the registry's whole order: the migration's list with
     // the apps added since (Photos) in their places.
     const reset2 = (await admin.call('GET', '/theming')).apps as { order: string[]; hidden: string[] }

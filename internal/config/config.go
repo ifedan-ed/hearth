@@ -94,7 +94,7 @@ type Config struct {
 	// APP_RELEASES_DIR: the folder of Hearth's own native app builds,
 	// written by the release script on the host and mounted read-only
 	// (internal/appreleases: index.json, the updater's signed manifests,
-	// the builds). Served from Administration, Get the apps, and to the
+	// the builds). Served through the API to signed-in people and to the
 	// apps' updaters. Empty: no releases are served. An absolute path.
 	AppReleasesDir string
 	Federation     Federation

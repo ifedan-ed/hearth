@@ -5,9 +5,9 @@ import { useState } from 'react'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import type { ScreenProps } from '../../shell/modules'
+import { SettingRow, SettingsGroup, SettingsPad } from '../../shell/Sections'
 import { Button, ErrorText, Field, Loading, PasswordField, ask, toast, useAction } from '../../ui/ui'
 import { immichApi } from './api'
-import './immich.css'
 
 /** Personal connects the person's own Immich. */
 export function Personal({ boot, setBoot }: ScreenProps) {
@@ -32,25 +32,26 @@ export function Personal({ boot, setBoot }: ScreenProps) {
   if (!data) return <Loading />
   if (data.connected) {
     return (
-      <div className="stack im-settings">
-        <div className="setting">
-          <span className="setting-label"><strong>{data.url}</strong>{data.name && <span className="muted">{data.name}</span>}</span>
+      <SettingsGroup label="Immich">
+        <SettingRow icon="photos" title={data.url} detail={data.name}>
           <Button onClick={() => void disconnect.run()} busy={disconnect.busy}>Disconnect</Button>
-        </div>
-        {!data.send && <p className="muted">To send pictures and videos to Immich, connect a key with asset.upload permission.</p>}
-        {(!data.favourite || !data.trash) && <p className="muted">Favourite and Delete need the key's asset.update and asset.delete permissions.</p>}
+        </SettingRow>
+        {!data.send && <SettingRow icon="upload" title="Send to Immich" detail="The key lacks asset.upload" />}
+        {(!data.favourite || !data.trash) && <SettingRow icon="star" title="Favourite and Delete" detail="The key lacks asset.update or asset.delete" />}
         <ErrorText error={disconnect.error} />
-      </div>
+      </SettingsGroup>
     )
   }
   return (
-    <form className="stack im-settings" onSubmit={(e) => { e.preventDefault(); void connect.run() }}>
+    <SettingsGroup label="Immich"><SettingsPad>
+    <form className="stack narrow" onSubmit={(e) => { e.preventDefault(); void connect.run() }}>
       <Field label="Address" type="url" inputMode="url" autoComplete="url" placeholder="https://photos.example.org"
         value={url ?? data.defaultUrl} onChange={(e) => setUrl(e.target.value)} required />
       <PasswordField label="API key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} required />
       <ErrorText error={connect.error} />
       <div className="actions"><Button kind="primary" type="submit" busy={connect.busy}>Connect</Button></div>
     </form>
+    </SettingsPad></SettingsGroup>
   )
 }
 
@@ -67,11 +68,13 @@ export function Admin() {
   if (error) return <ErrorText error={error} />
   if (!data) return <Loading />
   return (
-    <form className="stack im-settings" onSubmit={(e) => { e.preventDefault(); void save.run() }}>
+    <SettingsGroup label="Immich"><SettingsPad>
+    <form className="stack narrow" onSubmit={(e) => { e.preventDefault(); void save.run() }}>
       <Field label="Default address" type="url" inputMode="url" placeholder="https://photos.example.org"
         value={url ?? data.defaultUrl} onChange={(e) => setUrl(e.target.value)} />
       <ErrorText error={save.error} />
       <div className="actions"><Button kind="primary" type="submit" busy={save.busy} disabled={url === null}>Save</Button></div>
     </form>
+    </SettingsPad></SettingsGroup>
   )
 }

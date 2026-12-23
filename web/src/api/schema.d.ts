@@ -1788,6 +1788,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/saved-pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saved pages: the archive offered */
+        get: operations["admin-saved-pages"];
+        /** Saved pages: set the archive offered (empty: none) */
+        put: operations["admin-saved-pages-set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/scan": {
         parameters: {
             query?: never;
@@ -2876,7 +2894,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Hearth's own native app builds (Administration, Get the apps) */
+        /** Hearth's own native app builds */
         get: operations["native-release-list"];
         put?: never;
         post?: never;
@@ -6422,6 +6440,23 @@ export interface paths {
         };
         /** What a Home layout's sections show, in one answer */
         get: operations["home"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/home/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The newest files of one kind, changed or opened */
+        get: operations["home-recent"];
         put?: never;
         post?: never;
         delete?: never;
@@ -11793,6 +11828,162 @@ export interface paths {
         };
         /** Your readable libraries and their collections for choosing citations */
         get: operations["references-tree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/saved-pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The saved pages, newest first, or found by words or a tag */
+        get: operations["saved-pages"];
+        put?: never;
+        /** Ask the archive to save an address (one it has already is the answer) */
+        post: operations["saved-pages-add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/saved-pages/connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The person's page archive connection */
+        get: operations["saved-pages-connection"];
+        /** Connect the person's page archive (ArchiveBox) with their own key */
+        put: operations["saved-pages-connect"];
+        post?: never;
+        /** Forget the person's page archive and key */
+        delete: operations["saved-pages-disconnect"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/saved-pages/connection/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Try the person's connection, their key and a page's files */
+        post: operations["saved-pages-test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/saved-pages/inside": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saved pages with words in their own text, by the archive's search */
+        get: operations["saved-pages-inside"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/saved-pages/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The saved pages' tags */
+        get: operations["saved-pages-tags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/saved-pages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A saved page and the ways it can be seen */
+        get: operations["saved-page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/saved-pages/{id}/media/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A video or sound kept with a page */
+        get: operations["saved-page-media"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/saved-pages/{id}/saved/{as}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A page as it was saved: the page itself (sandboxed, no scripts), its picture or its PDF */
+        get: operations["saved-page-copy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/saved-pages/{id}/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A saved page's clean text, or every word of it */
+        get: operations["saved-page-text"];
         put?: never;
         post?: never;
         delete?: never;
@@ -18160,6 +18351,7 @@ export interface components {
             plugNmeet?: boolean;
             public?: components["schemas"]["PublicBoot"];
             quota?: components["schemas"]["Quota"];
+            savedPages?: boolean;
             setup?: components["schemas"]["SetupInfo"];
             sharing?: components["schemas"]["Sharing"];
             signedIn: boolean;
@@ -20638,6 +20830,9 @@ export interface components {
             /** Format: date-time */
             lastSeen: string;
             userAgent: string;
+        };
+        HomeRecentOutputBody: {
+            files: components["schemas"]["RecentFile"][];
         };
         HostedAccountChange: {
             aliases: string[];
@@ -25407,6 +25602,100 @@ export interface components {
             /** Format: date-time */
             recordedAt: string;
         };
+        SavedAddInputBody: {
+            url: string;
+        };
+        SavedConnectInputBody: {
+            key: string;
+            url: string;
+        };
+        SavedOfferInputBody: {
+            /** @description Where this server reaches it, when that is another address */
+            serverUrl?: string;
+            /** @description The archive's address, as people open it; empty: none offered */
+            url: string;
+        };
+        SavedPage: {
+            host: string;
+            id: string;
+            pending?: boolean;
+            /** Format: date-time */
+            savedAt: string;
+            tags: string[];
+            title: string;
+            url: string;
+        };
+        SavedPageAdded: {
+            id?: string;
+        };
+        SavedPageList: {
+            items: components["schemas"]["SavedPage"][];
+            next?: string;
+            /** Format: int64 */
+            total?: number;
+        };
+        SavedPageMedia: {
+            /** @enum {string} */
+            kind: "video" | "audio";
+            name: string;
+            /** Format: int64 */
+            size: number;
+        };
+        SavedPageOpen: {
+            all: boolean;
+            archive: string;
+            clean: boolean;
+            host: string;
+            id: string;
+            media: components["schemas"]["SavedPageMedia"][];
+            pending?: boolean;
+            saved: ("page" | "picture" | "pdf")[];
+            /** Format: date-time */
+            savedAt: string;
+            short?: boolean;
+            tags: string[];
+            /** @enum {string} */
+            text: "clean" | "all" | "";
+            title: string;
+            url: string;
+        };
+        SavedPageTag: {
+            name: string;
+            /** Format: int64 */
+            pages: number;
+        };
+        SavedPageText: {
+            cut?: boolean;
+            html?: string;
+            text?: string;
+        };
+        SavedPagesOffer: {
+            serverUrl: string;
+            url: string;
+        };
+        SavedPagesStatus: {
+            connected: boolean;
+            /** Format: date-time */
+            keyExpires?: string;
+            /** @enum {string} */
+            keyState?: "expired" | "soon";
+            moved?: boolean;
+            offeredUrl: string;
+            url: string;
+        };
+        SavedPagesTest: {
+            /** Format: date-time */
+            keyExpires?: string;
+            /** @enum {string} */
+            keyState?: "expired" | "soon";
+            /** Format: int64 */
+            millis: number;
+            ok: boolean;
+            /** Format: int64 */
+            pages: number;
+            problem?: string;
+            version?: string;
+        };
         SavedPresentation: {
             /** Format: int64 */
             id: number;
@@ -25419,6 +25708,9 @@ export interface components {
             values: {
                 [key: string]: string;
             };
+        };
+        SavedTagsOutputBody: {
+            tags: components["schemas"]["SavedPageTag"][];
         };
         ScanSettings: {
             /** Format: int64 */
@@ -32726,6 +33018,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Admin"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-saved-pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPagesOffer"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-saved-pages-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedOfferInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPagesOffer"];
                 };
             };
             /** @description Error */
@@ -43301,6 +43655,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeData"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "home-recent": {
+        parameters: {
+            query: {
+                kind: "document" | "pdf" | "picture";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeRecentOutputBody"];
                 };
             };
             /** @description Error */
@@ -55432,6 +55817,392 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RefTreeOutBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "saved-pages": {
+        parameters: {
+            query?: {
+                /** @description Words in titles, addresses and tags; empty: the newest first */
+                q?: string;
+                tag?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPageList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "saved-pages-add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedAddInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPageAdded"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "saved-pages-connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPagesStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "saved-pages-connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedConnectInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPagesStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "saved-pages-disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "saved-pages-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPagesTest"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "saved-pages-inside": {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPageList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "saved-pages-tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedTagsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "saved-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPageOpen"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "saved-page-media": {
+        parameters: {
+            query?: {
+                download?: boolean;
+            };
+            header?: {
+                Range?: string;
+            };
+            path: {
+                id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The whole file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": string;
+                    "video/*": string;
+                };
+            };
+            /** @description The range asked for */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": string;
+                    "video/*": string;
+                };
+            };
+        };
+    };
+    "saved-page-copy": {
+        parameters: {
+            query?: never;
+            header?: {
+                Range?: string;
+            };
+            path: {
+                id: string;
+                as: "page" | "picture" | "pdf";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The whole file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                    "image/png": string;
+                    "text/html": string;
+                };
+            };
+            /** @description The range asked for */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                    "image/png": string;
+                    "text/html": string;
+                };
+            };
+        };
+    };
+    "saved-page-text": {
+        parameters: {
+            query?: {
+                /** @description Every word on the page, not the clean text */
+                all?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPageText"];
                 };
             };
             /** @description Error */

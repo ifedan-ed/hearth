@@ -87,10 +87,10 @@ due tomorrow at 9:00 in the section Phone, with Priority 1.
 > passed.
 
 `#` and `/` take only a list or section that already exists; any other
-word stays in the title. Each kind is read once, and a repeat brings its
-own first date: in "Pay rent fri every month", the date is read and
-"every month" stays in the title, so write "Pay rent every month" or
-set the repeat in the task's details.
+word stays in the title. Each kind is read once. A day beside a repeat is
+where the repeat starts: "Pay rent fri every month" is due on Friday and
+then every month, and "Call the bank tomorrow 9am every mon" on the first
+Monday from tomorrow on.
 
 ## Sections
 

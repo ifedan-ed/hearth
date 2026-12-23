@@ -54,7 +54,7 @@ const WIDE = '(min-width: 900px)'
 export function TypstFile({ item, onClose, onDetails, edit }: OpenWithProps & { edit?: boolean }) {
   const { file, editing, setEditing, error, reload } = useTextRead(item)
   useTextKeys(onClose, editing)
-  useBackCloses(!inApp, onClose)
+  useBackCloses(!inApp, onClose, true)
   const [tab, setTab] = useState<'write' | 'preview'>('write')
   const wide = useMedia(WIDE)
   const editable = can(item, P.update) && !file?.unreadable && !item.crypt

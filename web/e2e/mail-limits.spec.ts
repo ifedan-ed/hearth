@@ -50,7 +50,7 @@ test('an admin changes the mail limits in one place', async ({ page, baseURL }, 
     await attach.fill(String(before.attachmentMb))
     await rcpt.fill(String(next))
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
     await page.reload()
     await page.getByRole('tablist', { name: 'Mailboxes' }).getByRole('tab', { name: 'Limits' }).click()
     await expect(page.getByLabel('Recipients per message')).toHaveValue(String(next))

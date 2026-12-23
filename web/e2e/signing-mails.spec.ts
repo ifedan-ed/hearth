@@ -104,7 +104,7 @@ test('Mail wording: a subject and heading changed, previewed as sent, saved, set
   await expect(page.getByRole('alert').filter({ hasText: 'Unknown placeholder {password}' })).toBeVisible()
   await page.getByLabel('Subject').fill('Signature needed: {document}')
   await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await page.reload()
   await page.getByRole('combobox', { name: /^Mail\b/ }).selectOption('invite')
   await expect(page.getByLabel('Subject')).toHaveValue('Signature needed: {document}')
@@ -112,7 +112,7 @@ test('Mail wording: a subject and heading changed, previewed as sent, saved, set
   await page.getByLabel('Subject').fill('')
   await page.getByLabel('Heading').fill('')
   await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   expect(refused).toEqual([])
 })
 

@@ -196,7 +196,7 @@ test('the voice: a list with Play sample, or a typed name tried when saved', asy
   await expect(voice.locator('option')).toHaveCount(54)
   await expect(voice.locator('option', { hasText: 'George, British English, man' })).toHaveCount(1)
   await voice.selectOption('bm_george')
-  await expect(page.getByText('Saved').last()).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true }).last()).toBeVisible()
   // Play sample: the sentence in that voice.
   const sampled = page.waitForResponse((r) => r.url().endsWith('/api/v1/reader/voices/sample'))
   await page.getByRole('button', { name: 'Play sample' }).click()
@@ -218,7 +218,7 @@ test('the voice: a list with Play sample, or a typed name tried when saved', asy
   await shot(page, info, 'aloud-11-voice-refused')
   await typed.fill('alto')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByText('Saved').last()).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true }).last()).toBeVisible()
   await page.reload()
   await expect(page.getByRole('textbox', { name: 'Voice' })).toHaveValue('alto')
   await shot(page, info, 'aloud-12-voice-typed')

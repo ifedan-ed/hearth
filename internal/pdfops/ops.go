@@ -1760,21 +1760,6 @@ func stagePNG(j *pdfengine.Job, i int, data []byte) (string, error) {
 	return name, j.PutBytes(name, data)
 }
 
-// Recent lists the PDFs u changed or opened most recently.
-func (s *Service) Recent(ctx context.Context, u files.User) ([]files.Node, error) {
-	nodes, err := s.files.Recent(ctx, u, 100)
-	if err != nil {
-		return nil, err
-	}
-	out := []files.Node{}
-	for _, n := range nodes {
-		if isPDF(n) && len(out) < 20 {
-			out = append(out, n)
-		}
-	}
-	return out, nil
-}
-
 // pageList writes pages as "1-3, 7".
 func pageList(pages []int) string {
 	var b strings.Builder

@@ -745,7 +745,7 @@ async function colours(page: Page, dark: boolean): Promise<{ kind: string; detai
       const size = parseFloat(cs.fontSize), bold = Number(cs.fontWeight) >= 700
       // The brand's bars hold the theme's colour at 3:1 by design (its
       // name and icons are large: internal/theming PaletteOf).
-      const need = size >= 24 || (bold && size >= 18.66) || el.closest('.topbar, .pub-bar, .sign-link-bar') ? 3 : 4.5
+      const need = size >= 24 || (bold && size >= 18.66) || el.closest('.topbar, .pub-bar') ? 3 : 4.5
       const text = (el as HTMLElement).innerText.trim().slice(0, 30).replace(/\s+/g, ' ')
       if (ratio < need - 0.05 && !seen.has(text)) { seen.add(text); out.push({ kind: dark ? 'dark-low-contrast' : 'low-contrast', detail: `"${text}" ${ratio.toFixed(2)}:1 (${cs.color} on rgb(${bg.slice(0, 3).join(', ')}))` }) }
     }

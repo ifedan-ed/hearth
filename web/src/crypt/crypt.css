@@ -8,7 +8,6 @@
 .crypt-gate p { margin: 0; }
 .crypt-recovery, .crypt-fp { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-word; }
 .crypt-recovery { display: block; padding: 12px; border-radius: var(--radius-sm); background: var(--surface-3); font-size: var(--font-size-400); letter-spacing: .03em; }
-.crypt-settings h3 { margin: 0; font-size: var(--font-size-400); font-weight: 600; }
 .e2ee-banner { display: flex; gap: 10px; align-items: flex-start; padding: 10px 16px; margin: 0 16px 8px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-soft-text); font-size: var(--font-size-300); }
 .e2ee-banner p { margin: 0; }
 .e2ee-gate { padding: 16px; }

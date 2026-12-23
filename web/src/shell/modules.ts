@@ -266,7 +266,8 @@ export type HearthModule = {
   visible?: (u: User) => boolean
   // Whether a 'part' with a screen of its own is there for the person at
   // all (the Copilot: set up, on, and not a guest). An app needs none:
-  // the server's list says it.
+  // the server's list says it. A part it says no for is not in its host's
+  // navigation either (hosted); its settings stay.
   available?: (b: Boot) => boolean
   screen?: Lazy<ScreenProps>
   // The fixed entries of its left navigation (views such as Recent or
@@ -367,13 +368,13 @@ export class Registry {
     return undefined
   }
 
-  // hosted is what other modules show inside a host, in the modules'
-  // order; hostedFor the one that owns a path, if any.
-  hosted(host: string): Hosted[] {
-    return this.modules.flatMap((m) => (m.hosted?.host === host ? [m.hosted] : []))
+  // hosted is what other modules show inside a host for this person, in
+  // the modules' order; hostedFor the one that owns a path, if any.
+  hosted(host: string, boot: Boot): Hosted[] {
+    return this.modules.flatMap((m) => (m.hosted?.host === host && (m.available?.(boot) ?? true) ? [m.hosted] : []))
   }
-  hostedFor(host: string, path: string): Hosted | undefined {
-    return this.hosted(host).find((h) => path === h.path || path.startsWith(h.path + '/'))
+  hostedFor(host: string, path: string, boot: Boot): Hosted | undefined {
+    return this.hosted(host, boot).find((h) => path === h.path || path.startsWith(h.path + '/'))
   }
 
   // Settings and admin sections over every module, in order. A person's

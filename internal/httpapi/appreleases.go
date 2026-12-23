@@ -17,16 +17,17 @@ import (
 	"hearth/internal/fault"
 )
 
-// Hearth's own native app builds (internal/appreleases): Administration's
-// Get the apps, the downloads, iOS's ad hoc installs and the apps'
+// Hearth's own native app builds (internal/appreleases): the
+// list for admins, the downloads, iOS's ad hoc installs and the apps'
 // in-app updater. Everything is read from APP_RELEASES_DIR, which a
 // release script on the host writes; nothing here writes or signs.
 
 // installPrefix is where iOS's installer fetches an ad hoc build: outside
 // the API (it sends no cookie, no CSRF token and no X-Hearth headers) and
 // outside the web app's addresses. /app-install/{token}/manifest.plist and
-// /app-install/{token}/Hearth.ipa.
-const installPrefix = "/app-install/"
+// /app-install/{token}/Hearth.ipa. /app-install/{token} alone is the link
+// an operator sends (applink.go).
+const installPrefix = appreleases.LinkPath
 
 // updatePaths are the API's releases addresses an app below its
 // platform's NATIVE_MIN_BUILD_* may still open: they are how it updates
@@ -113,7 +114,7 @@ type installLinkOutput struct {
 func (s *Server) registerAppReleases() {
 	tags := []string{"Native apps"}
 	register(s, huma.Operation{OperationID: "native-release-list", Method: http.MethodGet, Path: "/apps/native/releases", Tags: tags,
-		Summary: "Hearth's own native app builds (Administration, Get the apps)"}, Admin,
+		Summary: "Hearth's own native app builds"}, Admin,
 		func(ctx context.Context, _ *empty) (*releasesOutput, error) {
 			list, err := s.releases.Releases()
 			if err != nil {
@@ -174,7 +175,7 @@ func (s *Server) registerAppReleases() {
 			if s.cfg.PublicURL == nil || s.cfg.PublicURL.Scheme != "https" || s.installTokens == nil {
 				return nil, errInstallHTTPS
 			}
-			tok, err := s.installTokens.Mint(r)
+			tok, ends, err := s.installTokens.Mint(r, appreleases.TokenTTL)
 			if err != nil {
 				return nil, err
 			}
@@ -183,7 +184,7 @@ func (s *Server) registerAppReleases() {
 				return nil, errInstallHTTPS
 			}
 			out := &installLinkOutput{}
-			out.Body.URL, out.Body.ExpiresAt = link, time.Now().Add(appreleases.TokenTTL).UTC().Truncate(time.Second)
+			out.Body.URL, out.Body.ExpiresAt = link, ends
 			return out, nil
 		})
 }
@@ -213,12 +214,13 @@ func (s *Server) serveRelease(r appreleases.Release) (*huma.StreamResponse, erro
 // a token from install-link opens. A bad, expired or tampered token, or
 // one whose build is gone from index.json, is a plain 404.
 func (s *Server) mountAppInstall(mux Mux) {
+	mux.HandleFunc("GET "+installPrefix+"{token}", s.serveAppLink)
 	release := func(w http.ResponseWriter, req *http.Request) (appreleases.Release, bool) {
 		if s.installTokens == nil {
 			http.NotFound(w, req)
 			return appreleases.Release{}, false
 		}
-		sum, err := s.installTokens.Check(req.PathValue("token"))
+		sum, _, err := s.installTokens.Check(req.PathValue("token"))
 		if err != nil {
 			http.NotFound(w, req)
 			return appreleases.Release{}, false
@@ -231,7 +233,11 @@ func (s *Server) mountAppInstall(mux Mux) {
 			http.NotFound(w, req)
 			return appreleases.Release{}, false
 		}
-		w.Header().Set("Cache-Control", "no-store")
+		linkHeaders(w.Header())
+		if !s.installAllowed(req) {
+			http.Error(w, busyLink, http.StatusTooManyRequests)
+			return appreleases.Release{}, false
+		}
 		return r, true
 	}
 	mux.HandleFunc("GET "+installPrefix+"{token}/manifest.plist", func(w http.ResponseWriter, req *http.Request) {

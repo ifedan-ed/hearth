@@ -692,7 +692,7 @@ test('Immich: a read-only key can pick but never offers Send in Files or Photos'
   await gotoSettings(page, 'Immich')
   await page.getByLabel('API key').fill(IMMICH_READ_ONLY)
   await page.getByRole('button', { name: 'Connect' }).click()
-  await expect(page.getByText(/asset\.upload permission/)).toBeVisible()
+  await expect(page.getByText('The key lacks asset.upload')).toBeVisible()
   await shotThemes(page, info, 'fim-read-only')
   const boot = await (await page.request.get('/api/v1/auth/me')).json()
   expect(boot.immich).toBe(true)

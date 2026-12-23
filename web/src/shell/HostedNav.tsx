@@ -4,6 +4,7 @@
 // view when hostedFor(path) names one, so it never names a guest.
 import { Fragment } from 'react'
 import { NavCaption, NavItem } from '../ui/layout'
+import type { Boot } from '../api/client'
 import type { NavEntry } from './modules'
 import { useRegistry } from './registry'
 
@@ -21,8 +22,8 @@ export function openEntry(entries: NavEntry[], path: string): NavEntry | undefin
   return best
 }
 
-export function HostedNav({ host, path }: { host: string; path: string }) {
-  const hosted = useRegistry().hosted(host)
+export function HostedNav({ host, path, boot }: { host: string; path: string; boot: Boot }) {
+  const hosted = useRegistry().hosted(host, boot)
   return (
     <>
       {hosted.map((h) => {

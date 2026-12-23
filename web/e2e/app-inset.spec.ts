@@ -10,6 +10,7 @@ import { audiobooks } from './audiobooks'
 import { api, makeUser, nav, password, signIn, unique, uploadFile } from './helpers'
 import { APP_UA, asApp, underBar } from './app-mode'
 import { bookPages, makePdf } from './pdfgen'
+import { savedPagesFor } from './savedpages'
 
 test.use({ userAgent: APP_UA })
 
@@ -18,6 +19,7 @@ test('every long place ends above the app\'s bar', async ({ page, baseURL }, inf
   test.setTimeout(300_000)
   const name = unique(info, 'ai')
   await makeUser(baseURL!, name)
+  await savedPagesFor(baseURL!, name)
   const me = await api(baseURL!, name, password)
   // Long pages: files, a library with highlights, tasks, contacts.
   for (let i = 0; i < 40; i++) await uploadFile(baseURL!, name, `/note-${String(i).padStart(2, '0')}.txt`, Buffer.from(`note ${i}`))
@@ -38,7 +40,7 @@ test('every long place ends above the app\'s bar', async ({ page, baseURL }, inf
   expect((await answered).ok(), 'the sign-in').toBe(true)
   await expect(page.getByLabel('Password', { exact: true })).toBeHidden({ timeout: 20_000 })
   const found: Record<string, string[]> = {}
-  for (const path of ['/files/all', '/files/library', '/files/library/highlights', '/files/recent', '/tasks', '/contacts', '/calendar', '/notes', '/settings', '/settings/sessions', '/talk', '/mail', '/photos', '/copilot', '/spaces', '/deck', '/forms', `/reader/${pdf}`, `/reader/${audio}`]) {
+  for (const path of ['/files/all', '/files/library', '/files/library/highlights', '/files/saved', '/files/recent', '/tasks', '/contacts', '/calendar', '/notes', '/settings', '/settings/sessions', '/talk', '/mail', '/photos', '/copilot', '/spaces', '/deck', '/forms', `/reader/${pdf}`, `/reader/${audio}`]) {
     await page.goto(path)
     await page.waitForTimeout(1500)
     found[path] = await underBar(page)

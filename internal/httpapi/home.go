@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"hearth/internal/notes"
 	"hearth/internal/pim"
 	"hearth/internal/shares"
+	"hearth/internal/signals"
 	"hearth/internal/teams"
 	"hearth/internal/theming"
 )
@@ -184,6 +186,16 @@ type homeInput struct {
 
 type homeOutput struct{ Body HomeData }
 
+type homeRecentInput struct {
+	Kind string `query:"kind" required:"true" enum:"document,pdf,picture"`
+}
+
+type homeRecentOutput struct {
+	Body struct {
+		Files []RecentFile `json:"files"`
+	}
+}
+
 // registerHome is Home's data and the Customize setting.
 func (s *Server) registerHome() {
 	tags := []string{"Home"}
@@ -196,6 +208,17 @@ func (s *Server) registerHome() {
 				return nil, err
 			}
 			return &homeOutput{Body: s.homeData(ctx, p, in.Layout, l.Hidden)}, nil
+		})
+
+	register(s, huma.Operation{OperationID: "home-recent", Method: http.MethodGet, Path: "/home/recent", Tags: tags,
+		Summary: "The newest files of one kind, changed or opened"}, Browser,
+		func(ctx context.Context, in *homeRecentInput) (*homeRecentOutput, error) {
+			u, out := fuser(principal(ctx)), &homeRecentOutput{}
+			nodes, err := s.recentOf(ctx, u, in.Kind, homeRecents)
+			if err == nil {
+				out.Body.Files, err = s.touched(ctx, u, nodes)
+			}
+			return out, err
 		})
 
 	register(s, huma.Operation{OperationID: "me-home", Method: http.MethodGet, Path: "/me/home", Tags: tags,
@@ -354,6 +377,27 @@ func (s *Server) recentFiles(ctx context.Context, u files.User) ([]RecentFile, e
 	if err != nil {
 		return nil, err
 	}
+	return s.touched(ctx, u, nodes)
+}
+
+// recentOf are the newest files of one kind, among them the ones the
+// person opened since they changed (internal/signals).
+func (s *Server) recentOf(ctx context.Context, u files.User, kind string, limit int32) ([]files.Node, error) {
+	lately, err := s.signals.Lately(ctx, u.ID, signals.KindFile)
+	if err != nil {
+		return nil, err
+	}
+	used := make([]files.Used, 0, len(lately))
+	for ref, at := range lately {
+		if id, err := strconv.ParseInt(ref, 10, 64); err == nil {
+			used = append(used, files.Used{ID: id, At: at})
+		}
+	}
+	return s.files.RecentOf(ctx, u, kind, used, limit)
+}
+
+// touched adds to each file the newest thing the activity feed says about it.
+func (s *Server) touched(ctx context.Context, u files.User, nodes []files.Node) ([]RecentFile, error) {
 	items, err := s.items(ctx, u, nodes)
 	if err != nil {
 		return nil, err

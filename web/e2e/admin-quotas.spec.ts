@@ -26,7 +26,7 @@ test('the default storage quota', async ({ page, baseURL }, info) => {
     // So large that nothing another spec does at the same time reaches it.
     await field.fill('9000')
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
     await page.getByLabel('Search users').fill(member)
     const row = page.getByRole('listitem').filter({ hasText: member })
     await expect(row).toContainText('9 TB · default')

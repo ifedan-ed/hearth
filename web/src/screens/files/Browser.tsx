@@ -15,6 +15,7 @@ import { currentBoot } from '../../lib/boot'
 import { whenIdle } from '../../lib/idle'
 import { lazyScreen, type Badge, type NewFileContext, type NewFileEntry, type SelectionAction } from '../../shell/modules'
 import { useRegistry } from '../../shell/registry'
+import { useRetryOnline } from '../../lib/online'
 import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, Empty, ErrorText, IconButton, Switch, toast } from '../../ui/ui'
 import { Details, paneSections } from './Details'
@@ -399,6 +400,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     answered.current = load(dir)
   }, [dir, load])
   const reload = useCallback(() => load(dir), [dir, load])
+  useRetryOnline(error, reload)
   // What is on screen is what is remembered, one's own changes with it.
   useEffect(() => {
     if (items && folder && listed === dir && !error) keep(dir, { folder, children: items })
@@ -875,7 +877,8 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   if (error && listedDir.current !== dir) {
     return (
       <div className="files-main">
-        <NoAccess what="file" error={error}><Link href="/files" className="btn btn-secondary">Files</Link></NoAccess>
+        {error instanceof ApiError ? <NoAccess what="file" error={error}><Link href="/files" className="btn btn-secondary">Files</Link></NoAccess>
+          : <Empty icon="folder" text="Cannot open this folder"><Button onClick={() => void reload()}>Try again</Button><Link href="/files">Files</Link></Empty>}
       </div>
     )
   }

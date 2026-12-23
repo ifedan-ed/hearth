@@ -156,7 +156,15 @@ func TestDeckAccessMatrix(t *testing.T) {
 		t.Fatalf("bob through his group: %v", p)
 	}
 	// A reader comments; an editor moves; a manager adds a stack.
-	must(t, w.eve.do("POST", fmt.Sprintf("/api/v1/deck/cards/%d/comments", w.card), map[string]any{"body": "Looks good"}), 201)
+	must(t, w.eve.do("POST", fmt.Sprintf("/api/v1/deck/cards/%d/comments", w.card), map[string]any{"body": "**Looks** good:\n- [the bed](https://example.org/bed)"}), 201)
+	// The history quotes a comment in plain words; the comment is kept as
+	// written.
+	if h := must(t, w.dan.do("GET", fmt.Sprintf("/api/v1/deck/cards/%d/activity", w.card), nil), 200); !strings.Contains(string(h.raw), `"Looks good: the bed"`) || strings.Contains(string(h.raw), "**Looks") {
+		t.Fatalf("history: %s", h.raw)
+	}
+	if l := must(t, w.dan.do("GET", fmt.Sprintf("/api/v1/deck/cards/%d/comments", w.card), nil), 200); !strings.Contains(string(l.raw), "**Looks** good") {
+		t.Fatalf("comment: %s", l.raw)
+	}
 	must(t, w.ann.do("POST", fmt.Sprintf("/api/v1/deck/cards/%d/move", w.card), map[string]any{"stackId": w.doing, "after": 0}), 200)
 	must(t, w.bob.do("POST", fmt.Sprintf("/api/v1/deck/boards/%d/stacks", w.board), map[string]any{"title": "Done"}), 200)
 	// A share-only person gives no more than they have.

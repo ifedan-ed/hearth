@@ -76,7 +76,7 @@ test.describe('organisation sign-in by SAML', () => {
     await page.getByRole('switch', { name: 'Sign-in through your organisation' }).click()
     await shot(page, info, 'saml-admin')
     await page.getByRole('form', { name: 'Identity provider' }).getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
     await expect(page.locator('.sso-status')).toContainText('On')
     await expect(page.getByText(`${process.env.IDP_TEST_ADMIN_URL}/realms/hearth`, { exact: true })).toBeVisible()
     // Switching to SAML from scratch fills its attribute names.

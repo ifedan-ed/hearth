@@ -92,11 +92,9 @@ export function KeysSettings() {
   if (k.id === undefined) return <Loading />
   return (
     <div className="stack crypt-settings">
-      <h3>End-to-end encryption keys</h3>
       {recoveryKey ? <RecoveryShown text={recoveryKey} onDone={() => { setRecoveryKey(null); void k.refresh() }} />
         : k.id === null ? <SetUp onDone={setRecoveryKey} />
         : <Existing id={k.id} open={k.open} refresh={() => void k.refresh()} onReset={setRecoveryKey} />}
-      <NotReviewed />
     </div>
   )
 }

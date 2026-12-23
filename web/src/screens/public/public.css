@@ -1,9 +1,10 @@
-/* Public link pages (Public.tsx): the header bar in the
-   primary colour with the instance's mark and who shared, the content in
-   a white frame on the page. */
-.pub { min-height: calc(100 * var(--dvh)); display: flex; flex-direction: column; }
-.pub-bar { height: var(--bar); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: var(--safe-top) max(16px, var(--safe-right)) 0 max(16px, var(--safe-left)); background: color-mix(in srgb, var(--brand), #000 calc(var(--dim) * 100%)); /* raw: the header's dimming in dark themes, as shell/header.css */ color: var(--brand-text); }
-.pub-owner { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--brand-text); opacity: .85; }
+/* Public link pages (Public.tsx): a bar as the app's header, with no colour
+   of its own, the instance's mark and who shared; the content in a white
+   frame on the page. */
+.pub { min-height: calc(100 * var(--dvh)); display: flex; flex-direction: column; background: var(--page-bg); }
+.pub-bar { height: var(--bar); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: var(--safe-top) max(16px, var(--safe-right)) 0 max(16px, var(--safe-left)); color: var(--text); }
+.pub-bar .brand { color: var(--accent); }
+.pub-owner { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pub-frame { flex: 1; margin: 0 var(--frame-gap) var(--frame-gap); border-radius: var(--radius-lg); background: var(--surface); }
 .pub-main { width: 100%; max-width: 960px; margin: 0 auto; padding: 20px 16px 48px; }
 .pub-title { overflow-wrap: anywhere; }
@@ -27,6 +28,10 @@
 .pub-empty { padding: 32px 0; text-align: center; }
 .pub-list .list-icon img { width: 36px; height: 36px; object-fit: cover; border-radius: var(--radius-sm); }
 .pub-list .list-icon img.k-pdf, .pub-list .list-icon img.k-doc, .pub-list .list-icon img.k-sheet, .pub-list .list-icon img.k-slides { object-position: top; border: 1px solid var(--border); background: var(--paper); }
+/* Pictures as pictures: square, as many across as fit, three on a phone. */
+.pub-gallery { list-style: none; margin: 16px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(30%, 176px), 1fr)); gap: 4px; }
+.pub-gallery button { display: block; width: 100%; aspect-ratio: 1; padding: 0; border: 0; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-2); cursor: pointer; }
+.pub-gallery img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .pub-viewer { position: fixed; inset: 0; z-index: 40; background: var(--media-bg); display: flex; flex-direction: column; color: var(--on-colour); padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
 .pub-viewer-bar { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
 .pub-viewer-bar .icon-btn { color: var(--on-colour); }

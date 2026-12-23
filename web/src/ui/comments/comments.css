@@ -1,0 +1,25 @@
+/* Comments (ui/comments), the same in Spaces, Deck and Files: the box one
+   writes in with the row under it, and a comment's text. */
+.comment-box { display: flex; flex-direction: column; gap: 8px; }
+/* The page's own type rather than a code field's. */
+.comment-box .field textarea { min-height: 60px; font-family: inherit; resize: none; }
+.comment-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.comment-foot .actions { margin-left: auto; }
+
+/* The text: spaces and line breaks as typed, everything at the size of
+   the words around it, and code wrapped rather than scrolled. .md is
+   ui/markdown's; both classes, so that these win whichever sheet comes
+   first. */
+.md.comment-text { white-space: pre-wrap; line-height: inherit; }
+.md.comment-text p, .md.comment-text ul, .md.comment-text ol, .md.comment-text blockquote, .md.comment-text pre { margin: 0 0 8px; }
+.md.comment-text ul, .md.comment-text ol { padding-left: 28px; }
+/* Bullets by depth in the comment: it stands in a list itself. */
+.md.comment-text ul { list-style-type: disc; }
+.md.comment-text li ul { list-style-type: circle; }
+.md.comment-text > :last-child, .md.comment-text blockquote > :last-child { margin-bottom: 0; }
+.md.comment-text li > p, .md.comment-text li > ul, .md.comment-text li > ol { margin-bottom: 0; }
+.md.comment-text strong { font-weight: 600; }
+.md.comment-text code, .md.comment-text pre { background: var(--surface-3); }
+.md.comment-text pre { padding: 8px 12px; }
+.md.comment-text pre code { background: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+.md.comment-text hr { margin: 8px 0; }

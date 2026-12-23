@@ -36,7 +36,7 @@ test('admins theme the instance', async ({ page }, info) => {
   await page.getByLabel('Primary colour').fill('#2e7d32')
   await page.getByLabel('Privacy policy link').fill('https://example.org/privacy')
   await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   // The page takes the new colour at once, and keeps it after a reload.
   await expect.poll(() => primaryColour(page)).toBe('rgb(46, 125, 50)')
   await page.reload()
@@ -211,7 +211,7 @@ test('admins choose the sign-in design, with a live preview', async ({ page, bas
 
   // Saved, it is the signed-out page.
   await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   try {
     await signOut(page)
     await expect(page.locator('.sx-photo')).toBeVisible()

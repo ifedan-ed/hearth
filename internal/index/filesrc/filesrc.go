@@ -24,7 +24,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -518,22 +517,10 @@ func (s *Source) Check(ctx context.Context, v index.Viewer, docs []index.Candida
 		if n.IsDir {
 			continue
 		}
-		out[byEntry[n.ID]] = index.Shown{Title: n.Name, Path: n.Path, Link: Link(n.Path), Owner: n.Owner, Date: n.MTime,
+		out[byEntry[n.ID]] = index.Shown{Title: n.Name, Path: n.Path, Link: files.WebLink(n.Path), Owner: n.Owner, Date: n.MTime,
 			Size: n.Size, Mime: n.Mime, Shared: n.NotInMyFiles}
 	}
 	return out, nil
-}
-
-// Link is where a file opens in the web app (Notes pages open in Notes
-// from there).
-func Link(p string) string {
-	var parts []string
-	for _, seg := range strings.Split(p, "/") {
-		if seg != "" {
-			parts = append(parts, url.PathEscape(seg))
-		}
-	}
-	return "/files/all/" + strings.Join(parts, "/")
 }
 
 // QueueType queues every file of one type for indexing (`hearth index

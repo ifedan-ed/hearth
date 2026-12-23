@@ -128,7 +128,7 @@ test('comments: mentions, replies, reactions, live, moderation', async ({ page, 
   await mod.getByRole('button', { name: 'Save' }).scrollIntoViewIfNeeded()
   await shot(admin, info, 'spaces-comments-07-admin')
   await mod.getByRole('button', { name: 'Save' }).click()
-  await expect(admin.getByText('Saved')).toBeVisible()
+  await expect(admin.getByText('Saved', { exact: true })).toBeVisible()
   await adminCtx.close()
   await o.dispose()
 })

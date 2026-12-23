@@ -1816,6 +1816,80 @@ func (q *Queries) RecentFiles(ctx context.Context, arg RecentFilesParams) ([]FsE
 	return items, nil
 }
 
+const recentFilesOfKind = `-- name: RecentFilesOfKind :many
+WITH used AS (
+    SELECT ($2::bigint[])[i] AS id, ($3::timestamptz[])[i] AS at
+    FROM generate_series(1, cardinality($2::bigint[])) AS i
+), found AS (
+    SELECT f.id FROM unnest($4::text[]) AS k(key)
+    CROSS JOIN LATERAL (SELECT e.id FROM fs_entries e WHERE e.storage_key = k.key AND NOT e.is_dir AND file_kind(e.mime) = $5::text
+                          AND NOT (starts_with(k.key, 'home:') AND starts_with(e.path, $6::text || '/'))
+                        ORDER BY e.mtime DESC LIMIT $1) f
+    UNION
+    SELECT e.id FROM used JOIN fs_entries e ON e.id = used.id
+    WHERE NOT e.is_dir AND file_kind(e.mime) = $5::text AND e.storage_key = ANY($4::text[])
+      AND NOT (starts_with(e.storage_key, 'home:') AND starts_with(e.path, $6::text || '/'))
+)
+SELECT e.id, e.storage_key, e.path, e.parent_id, e.name, e.is_dir, e.size, e.mtime, e.etag, e.mime, e.updated_at, e.change_seq, e.placed_seq, e.content_hash, e.exec FROM found JOIN fs_entries e ON e.id = found.id LEFT JOIN used ON used.id = e.id
+ORDER BY greatest(e.mtime, used.at) DESC
+LIMIT $1
+`
+
+type RecentFilesOfKindParams struct {
+	Lim       int32
+	UsedIds   []int64
+	UsedAt    []time.Time
+	Keys      []string
+	Kind      string
+	NotesRoot string
+}
+
+// RecentFiles of one kind (file_kind, the index fs_entries_recent_kind),
+// with the files used lately among them: those ids at those times, taken
+// into the order when they were used after they changed.
+func (q *Queries) RecentFilesOfKind(ctx context.Context, arg RecentFilesOfKindParams) ([]FsEntry, error) {
+	rows, err := q.db.Query(ctx, recentFilesOfKind,
+		arg.Lim,
+		arg.UsedIds,
+		arg.UsedAt,
+		arg.Keys,
+		arg.Kind,
+		arg.NotesRoot,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FsEntry{}
+	for rows.Next() {
+		var i FsEntry
+		if err := rows.Scan(
+			&i.ID,
+			&i.StorageKey,
+			&i.Path,
+			&i.ParentID,
+			&i.Name,
+			&i.IsDir,
+			&i.Size,
+			&i.Mtime,
+			&i.Etag,
+			&i.Mime,
+			&i.UpdatedAt,
+			&i.ChangeSeq,
+			&i.PlacedSeq,
+			&i.ContentHash,
+			&i.Exec,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const remoteMountOf = `-- name: RemoteMountOf :one
 SELECT coalesce((SELECT mount_path FROM remote_shares WHERE id = $1), '')::text
 `

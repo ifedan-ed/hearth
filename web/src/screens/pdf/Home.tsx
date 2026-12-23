@@ -21,7 +21,7 @@ export default function Home(props: ScreenProps) {
   const registry = useRegistry()
   const nav = registry.modules.find((m) => m.id === 'pdf')?.nav ?? []
   // A view another module shows inside PDF (Signing).
-  const hosted = registry.hostedFor('pdf', path)
+  const hosted = registry.hostedFor('pdf', path, boot)
   // The tool in the address (?tool=merge): the navigation's entries
   // link here.
   const tool = (hosted ? '' : new URLSearchParams(useSearch()).get('tool') ?? '') as Tool
@@ -31,7 +31,7 @@ export default function Home(props: ScreenProps) {
       {nav.filter((e) => e.id !== 'convert' || converts).map((e) => (
         <NavItem key={e.id} name={e.title} icon={e.icon} href={e.href} active={!hosted && e.id === (tool === 'new' || tool === '' ? 'recent' : tool)} />
       ))}
-      <HostedNav host="pdf" path={path} />
+      <HostedNav host="pdf" path={path} boot={boot} />
     </AppNavigation>
   )
   return <AppFrame navigation={navigation}>{hosted ? <hosted.view {...props} /> : <Recent tool={tool} />}</AppFrame>

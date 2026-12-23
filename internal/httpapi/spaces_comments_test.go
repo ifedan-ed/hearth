@@ -284,6 +284,23 @@ func TestSpaceCommentsModeration(t *testing.T) {
 			t.Fatalf("%d reviews in the audit log", audits)
 		}
 	})
+	t.Run("the model and the reviewer read the text as written", func(t *testing.T) {
+		const marks = "**cheap** [tickets](https://example.org/a_b) "
+		must(t, post(w.visitor, marks+llmtest.HoldWord), 201)
+		reqs := w.llm.Requests()
+		var asked string
+		for _, m := range reqs[len(reqs)-1].Messages {
+			asked += string(m.Content)
+		}
+		if !strings.Contains(asked, marks) {
+			t.Fatalf("the model was asked about %s", asked)
+		}
+		q := must(t, w.owner.do("GET", "/api/v1/space-comments/held", nil), 200).body["comments"].([]any)
+		if len(q) != 1 || q[0].(map[string]any)["body"] != marks+llmtest.HoldWord {
+			t.Fatalf("the reviewer reads %v", q)
+		}
+		must(t, w.owner.do("POST", "/api/v1/space-comments/"+itoa(num(t, q[0].(map[string]any), "id"))+"/review", map[string]any{"approve": false}), 204)
+	})
 	t.Run("the model down: hold, or post", func(t *testing.T) {
 		r := must(t, post(w.visitor, "odd "+llmtest.DownWord), 201)
 		if r.body["held"] != true {

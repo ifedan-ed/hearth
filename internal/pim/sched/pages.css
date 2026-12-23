@@ -1,13 +1,6 @@
-/* Hearth's public calendar pages (internal/pim/sched/pages.go): the web
-   app's colours, light and dark, nothing else. */
-:root {
-  --bg: #f7f5f2; --surface: #ffffff; --border: #e4dfd7; --text: #1f1b16; --muted: #6d655b;
-  --accent: #c2410c; --accent-hover: #a8380a; --accent-text: #ffffff; --radius: 10px;
-  color-scheme: light dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #171411; --surface: #211d19; --border: #3a332c; --text: #f1ece5; --muted: #a89e92; --accent: #ea7a3f; --accent-hover: #f08b55; --accent-text: #1b120c; }
-}
+/* Hearth's public calendar pages (pages.go), after the instance's colours
+   (theming.PageLook). */
+:root { --radius: 10px; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
 main { max-width: 640px; margin: 0 auto; padding: 32px 16px 48px; }

@@ -97,6 +97,9 @@ type Boot struct {
 	// Immich offers the picker. Sending also needs asset.upload on the key.
 	Immich     bool `json:"immich,omitempty"`
 	ImmichSend bool `json:"immichSend,omitempty"`
+	// SavedPages: the person connected their page archive (Settings, Saved
+	// pages): Files then has it.
+	SavedPages bool `json:"savedPages,omitempty"`
 	// Pictures says the picture engine is set up (internal/pictures):
 	// thumbnails of every picture kind, the editor, batch actions and
 	// the SVG tools. Without it pictures show as the browser can.
@@ -426,6 +429,7 @@ func (s *Server) boot(ctx context.Context, sess *session.Session) (Boot, error) 
 	if s.immich != nil && u.Kind != users.KindGuest {
 		b.Immich, b.ImmichSend = s.immich.Capabilities(ctx, u.ID)
 	}
+	b.SavedPages = s.savedPages != nil && u.Kind != users.KindGuest && s.savedPages.Connected(ctx, u.ID)
 	b.Documents = s.documents.Enabled()
 	if s.files != nil {
 		if q, err := s.files.QuotaOf(ctx, files.User{ID: u.ID, Username: u.Username, Guest: u.Kind == "guest"}); err == nil {

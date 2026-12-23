@@ -1,0 +1,52 @@
+/* Saved pages (SavedPages.tsx, PageView.tsx). */
+.saved-find { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.saved-find input { flex: 1 1 220px; min-width: 0; min-height: var(--click); padding: 0 10px; border: 1px solid var(--border-strong); border-bottom-color: var(--border-max); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+.saved-find input:focus { outline: none; border-bottom-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
+.saved-find select { flex: 0 1 auto; min-width: 0; max-width: 240px; }
+.saved-again { margin-top: 12px; }
+.saved-list .list-main { min-height: 44px; color: var(--text); text-decoration: none; }
+.saved-sub { font-size: var(--font-size-300); }
+.saved-more { justify-content: center; margin-top: 16px; }
+.saved-inside { margin-top: 24px; }
+.saved-inside h2 { margin: 0 0 8px; font-size: var(--font-size-400); }
+
+/* Settings, Saved pages. */
+.saved-connect { max-width: 480px; }
+.saved-connect .saved-warning { margin: 0; }
+.saved-answer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; }
+
+/* One page. */
+.saved-links { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.saved-from { margin: 0 0 12px; font-size: var(--font-size-300); overflow-wrap: anywhere; }
+.saved-views { margin-bottom: 16px; }
+/* The reader's type and measure (reader.css). */
+.saved-text { max-width: 40em; margin: 0 auto; padding-bottom: 64px; font: var(--font-size-400)/1.65 Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif; overflow-wrap: anywhere; }
+.saved-text :is(h1, h2, h3, h4, h5, h6) { margin: 1.4em 0 .6em; line-height: 1.3; font-weight: 600; }
+.saved-text :is(h1, h2) { font-size: var(--font-size-500); }
+.saved-text :is(h3, h4, h5, h6) { font-size: var(--font-size-400); }
+.saved-text p { margin: 0 0 .9em; }
+.saved-text a { color: var(--accent); }
+.saved-text blockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid var(--border-strong); color: var(--muted); }
+.saved-text pre { white-space: pre-wrap; font: .85em/1.5 var(--font-mono); }
+.saved-text table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.saved-text :is(td, th) { padding: 4px 8px; border: 1px solid var(--border-strong); text-align: left; vertical-align: top; }
+.saved-short { max-width: 40em; margin: 0 auto 16px; font-size: var(--font-size-300); }
+.saved-cut { text-align: center; }
+/* What can be done with the words selected: at the foot, clear of the
+   phone's own menu above them. */
+.saved-pick { position: fixed; left: 50%; bottom: calc(16px + var(--safe-bottom)); z-index: 20; transform: translateX(-50%); padding: 4px; border: 1px solid var(--border-dark); border-radius: var(--radius); background: var(--surface-raised); box-shadow: var(--shadow-16); }
+/* The page as it was saved: on white, as a browser shows a page that
+   names no colour, whatever the theme. */
+.saved-frame { display: block; width: 100%; height: calc(100 * var(--dvh) - var(--bar) - 200px); min-height: 420px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--paper); }
+.saved-pdf { background: var(--surface-2); }
+.saved-picture { display: block; width: 100%; height: auto; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--paper); }
+.saved-media { display: flex; flex-direction: column; gap: 24px; }
+.saved-media figure { margin: 0; }
+.saved-media video { display: block; width: 100%; max-height: calc(70 * var(--dvh)); border-radius: var(--radius-sm); background: var(--media-bg); }
+.saved-media audio { display: block; width: 100%; }
+.saved-media figcaption { margin-top: 8px; font-size: var(--font-size-300); overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .saved-find input { min-height: 44px; }
+  .saved-find select { flex: 1 1 100%; max-width: none; }
+}
+@media (pointer: coarse) { .saved-links .btn { min-height: 44px; } }

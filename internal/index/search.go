@@ -497,11 +497,14 @@ const termsQuery = `array_to_string(ARRAY(SELECT quote_literal(x) FROM unnest($1
 // applied the filter afterwards, so each search cost what the whole
 // server's matches cost: 38 ms at 50 people and 110 ms at 500 on the
 // load test's 82,000 parts, most of the database's time
-// (docs/performance.md, "Many people at once"). With v first, Postgres
-// reads the parts of the person's documents by their key, or, for one
-// who can read a great deal, still goes through the words' index and
-// keeps only v's parts: it chooses by v's size. The answer is the same
-// either way; ties are broken by document and part, so it is the same
+// (docs/performance.md, "Many people at once"). With v first, a person
+// with up to fewParts parts has them read by their key, and one who can
+// read more is answered through the words' index, v's parts kept. The
+// statement chooses (few), not Postgres: it takes every word it has no
+// statistics of for one in two hundred parts, and for a common word it
+// read the word's whole list again for each document (2 s for a person
+// with 200 documents; docs/performance.md, "A common word"). The answer
+// is the same either way; ties are broken by document and part, so it is the same
 // list every time too.
 func (s *Service) wordParts(ctx context.Context, f filter, text string) ([]rankedPart, error) {
 	terms, err := s.wordTerms(ctx, text)
@@ -529,6 +532,10 @@ func (s *Service) wordParts(ctx context.Context, f filter, text string) ([]ranke
 	return out, rows.Err()
 }
 
+// fewParts is how many parts are read one by one rather than through the
+// words' index: about where the two cost the same (a test sets it).
+var fewParts = 4000
+
 // wordSQL is the word finder's statement and its arguments: the query's
 // lexemes and their weights, then the filter's.
 func wordSQL(f filter, lexemes []string, weights []float64) (string, []any) {
@@ -545,11 +552,21 @@ func wordSQL(f filter, lexemes []string, weights []float64) (string, []any) {
 				UNION SELECT x.id FROM unnest($5::text[], $6::bigint[]) AS a (s, dir)
 					JOIN index_docs x ON x.scope = a.s AND x.dirs @> ARRAY[a.dir])
 			AND d.state = 'ready' AND ` + cond + `),
+		few AS MATERIALIZED (
+			SELECT count(*) <= ` + itoa(fewParts) + ` AS yes
+			FROM (SELECT FROM v JOIN index_parts p ON p.hash = v.hash LIMIT ` + itoa(fewParts+1) + `) x),
 		m AS (
 			SELECT x.hash, x.n, sum(t.w) AS sc
 			FROM unnest($1::text[], $2::float8[]) AS t (l, w)
-			JOIN LATERAL (SELECT p.hash, p.n FROM index_parts p
-				WHERE p.hash IN (SELECT v.hash FROM v) AND p.tsv @@ quote_literal(t.l)::tsquery) x ON true
+			JOIN LATERAL (
+				SELECT y.hash, y.n FROM (SELECT DISTINCT v.hash FROM v) h
+				CROSS JOIN LATERAL (SELECT p.hash, p.n FROM index_parts p
+					WHERE p.hash = h.hash AND (p.tsv @@ quote_literal(t.l)::tsquery) IS TRUE OFFSET 0) y
+				WHERE (SELECT yes FROM few)
+				UNION ALL
+				SELECT y.hash, y.n FROM (SELECT p.hash, p.n FROM index_parts p
+					WHERE p.tsv @@ quote_literal(t.l)::tsquery OFFSET 0) y
+				WHERE NOT (SELECT yes FROM few) AND y.hash IN (SELECT v.hash FROM v)) x ON true
 			GROUP BY x.hash, x.n),
 		c AS (
 			SELECT v.id, v.kind, v.ref, m.hash, m.n, m.sc

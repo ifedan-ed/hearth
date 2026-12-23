@@ -266,21 +266,21 @@ func TestPreview(t *testing.T) {
 	draft := `{"title":"Not saved <b>yet</b>","rules":{"durations":[30],"zone":"Africa/Lagos","weekly":[[],[{"from":"09:00","to":"10:00"}],[],[],[],[],[]],
 		"horizon":30,"step":30,"busyCalendars":[` + cal + `],"meet":[{"kind":"call"},{"kind":"conference","provider":"zoom"},{"kind":"link"}],"questions":[{"label":"What about?"}]}}`
 	for step, want := range map[string]string{"time": ">Monday 30 November</h2>", "details": "What about?", "done": "Sam Okafor"} {
-		html, err := e.s.Preview(e.ctx, ada, draft, step, "en-GB")
+		html, policy, err := e.s.Preview(e.ctx, ada, draft, step, "en-GB")
 		if err != nil {
 			t.Fatal(step, err)
 		}
 		if !strings.Contains(html, want) || !strings.Contains(html, "Not saved &lt;b&gt;yet&lt;/b&gt;") || strings.Contains(html, "<script") || !strings.Contains(html, " inert>") {
 			t.Fatalf("%s:\n%s", step, html)
 		}
-	}
-	for _, bad := range []string{"", "{}", `{"rules":{"durations":[30],"zone":"UTC","step":0,"horizon":1}}`} {
-		if _, err := e.s.Preview(e.ctx, ada, bad, "time", ""); err == nil {
-			t.Errorf("%q drawn", bad)
+		if !strings.Contains(policy, "style-src 'sha256-") || !strings.HasSuffix(policy, "; sandbox allow-same-origin") || strings.Contains(policy, "script-src") {
+			t.Fatal(policy)
 		}
 	}
-	if !strings.Contains(PreviewCSP, "style-src 'sha256-") || !strings.HasSuffix(PreviewCSP, "; sandbox allow-same-origin") || strings.Contains(PreviewCSP, "script-src") {
-		t.Fatal(PreviewCSP)
+	for _, bad := range []string{"", "{}", `{"rules":{"durations":[30],"zone":"UTC","step":0,"horizon":1}}`} {
+		if _, _, err := e.s.Preview(e.ctx, ada, bad, "time", ""); err == nil {
+			t.Errorf("%q drawn", bad)
+		}
 	}
 	if ps, _ := e.s.Pages(e.ctx, ada); len(ps) != 0 {
 		t.Fatal("a preview was saved")

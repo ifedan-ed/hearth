@@ -37,6 +37,7 @@ import (
 	"hearth/internal/publink"
 	"hearth/internal/tables"
 	"hearth/internal/tables/cols"
+	"hearth/internal/theming"
 )
 
 // Actor is who is asking: Tables' actor, since a form's rights are its
@@ -56,7 +57,9 @@ type Deps struct {
 	Notes *notifications.Service
 	// Origin makes a form's address whole (https://hearth.example).
 	Origin string
-	Log    *slog.Logger
+	// Look is the fill page's colours and name; nil: the default's.
+	Look theming.Looks
+	Log  *slog.Logger
 }
 
 // Service is Forms.

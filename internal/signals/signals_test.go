@@ -72,7 +72,28 @@ func TestCountsFadeAndAdd(t *testing.T) {
 	if r.rows() != 0 {
 		t.Fatal("a count was written on the caller's path")
 	}
+	// The person's own recent files know it at once, and after the flush;
+	// nobody else's, and nothing with the switch off.
+	lately := func(user int64) int {
+		t.Helper()
+		got, err := r.Lately(ctx, user, KindFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(got)
+	}
+	if lately(r.ada) != 1 || lately(r.ben) != 0 {
+		t.Fatal("used lately, before the flush")
+	}
 	r.Flush(ctx)
+	if lately(r.ada) != 1 || lately(r.ben) != 0 {
+		t.Fatal("used lately, after the flush")
+	}
+	r.on = false
+	if lately(r.ada) != 0 {
+		t.Fatal("used lately with the switch off")
+	}
+	r.on = true
 	if r.rows() != 1 || !near(r.weight(r.ada, doc), 4) {
 		t.Fatalf("rows %d, weight %v", r.rows(), r.weight(r.ada, doc))
 	}

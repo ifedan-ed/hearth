@@ -41,6 +41,7 @@ import (
 	"hearth/internal/mail"
 	"hearth/internal/pim"
 	"hearth/internal/talk"
+	"hearth/internal/theming"
 )
 
 // Mailer sends mail (internal/mail; nil or disabled: mail off).
@@ -80,6 +81,8 @@ type Deps struct {
 	Origin string
 	// MasterKey makes the secrets in bookers' links (bookingToken).
 	MasterKey []byte
+	// Look is the public pages' colours and name; nil: the default's.
+	Look theming.Looks
 	// Now is the clock (tests); nil: time.Now.
 	Now func() time.Time
 }
@@ -103,6 +106,7 @@ type Meetings interface {
 
 // Service is the Appointments app.
 type Service struct {
+	look   theming.Looks
 	pool   *pgxpool.Pool
 	q      *store.Queries
 	pim    *pim.Service
@@ -154,7 +158,7 @@ func New(d Deps) *Service {
 	m := hmac.New(sha256.New, d.MasterKey)
 	m.Write([]byte("appointments-links"))
 	s := &Service{pool: d.Pool, q: store.New(d.Pool), pim: d.PIM, mailer: d.Mailer, notes: d.Notes, jobs: d.Jobs, limit: d.Limit,
-		log: d.Log, origin: strings.TrimRight(d.Origin, "/"), linkKey: m.Sum(nil), now: d.Now}
+		log: d.Log, origin: strings.TrimRight(d.Origin, "/"), linkKey: m.Sum(nil), look: d.Look, now: d.Now}
 	if s.now == nil {
 		s.now = time.Now
 	}

@@ -1,0 +1,12 @@
+/* The colours of the pages the server writes itself (booking, polls,
+   forms, invitations, published calendars), before each page's own rules:
+   the web app's neutrals (web/src/styles.css: --page-bg, --surface,
+   --surface-2, --border-strong, --text, --muted, --danger, --ok), light
+   and dark. The accents follow from the primary colour (page.go). */
+:root {
+  --bg: #f5f5f5; --surface: #fff; --surface-2: #f5f5f5; --border: #d1d1d1; --text: #242424; --muted: #616161; --danger: #b10e1c; --ok: #0e700e;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #141414; --surface: #292929; --surface-2: #333; --border: #525252; --text: #fff; --muted: #adadad; --danger: #e37d80; --ok: #54b054; }
+}

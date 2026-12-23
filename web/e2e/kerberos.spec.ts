@@ -69,7 +69,7 @@ test('Administration, Sign-in: Kerberos with its keytab', async ({ page, baseURL
   await expect(form.getByText('http.keytab')).toBeVisible()
   await form.getByRole('switch', { name: 'Kerberos sign-in' }).click()
   await form.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Saved').first()).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible()
   // The keys the server read, and that it holds the service principal's.
   await expect(form.getByText('Keytab loads')).toBeVisible()
   await expect(form.getByRole('list', { name: 'Keytab keys' }).getByText('HTTP/localhost@CORP.EXAMPLE').first()).toBeVisible()

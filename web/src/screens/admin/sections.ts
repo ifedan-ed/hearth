@@ -26,8 +26,6 @@ export const adminSections: Section[] = [
   // Legal holds (docs/plans/organisations.md, O7).
   { id: 'holds', title: 'Legal holds', icon: 'lock', order: 28, component: lazyNamed(() => import('./Holds'), 'Holds') },
   { id: 'groups', title: 'Groups', icon: 'users', order: 20, component: lazyNamed(sections, 'Groups') },
-  // Hearth's own native app builds (internal/appreleases).
-  { id: 'apps', title: 'Get the apps', icon: 'device', order: 45, component: lazyNamed(() => import('./Apps'), 'Apps') },
   // What people sent from the native apps (internal/appreports).
   { id: 'app-reports', title: 'Problem reports', icon: 'alert', order: 45.5, component: lazyNamed(() => import('./AppReports'), 'AppReports') },
   // Which certificate signs the contacts and calendars profile the

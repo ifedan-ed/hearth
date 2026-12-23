@@ -1,0 +1,6 @@
+/* A file's icon in its kind's colour, as Home's: documents, sheets, slides
+   and PDFs are told apart at a glance. The ground stays neutral. */
+:is(.ficon, .thumb, .lib-icon, .list-icon).doc { color: var(--accent); }
+:is(.ficon, .thumb, .lib-icon, .list-icon).sheet { color: var(--ok); }
+:is(.ficon, .thumb, .lib-icon, .list-icon).slides { color: var(--warn); }
+:is(.ficon, .thumb, .lib-icon, .list-icon).pdf { color: var(--danger); }

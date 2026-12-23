@@ -1,4 +1,7 @@
-package talk
+// Package plaintext takes Markdown's marks from a text, for the places
+// that show or search it as plain words: Talk's search index, and the
+// histories that quote a comment (Files' activity, a card's activity).
+package plaintext
 
 import (
 	"regexp"
@@ -7,17 +10,16 @@ import (
 	"unicode/utf8"
 )
 
-// PlainText is a message without Markdown's marks, on one line
-// (docs/talk-markdown.md, "The plain version"): what a Standard room's
-// message gives the search index, so that a word is found and shown as
-// it is read, not as it was typed between marks. The same rule as the
-// web's plainText (web/src/screens/talk/text.tsx); both are held to
-// testdata/plaintext.json.
+// Of is a message or a comment without Markdown's marks, on one line
+// (docs/talk-markdown.md, "The plain version"), so that a word is found
+// and shown as it is read, not as it was typed between marks. The same
+// rule as the web's plainText (web/src/screens/talk/text.tsx); both are
+// held to testdata/plaintext.json.
 //
 // Code keeps its characters; a link or picture leaves its words; the
 // signs that start a block (a quote, a heading, a bullet, a number, a
 // task's box), rules and a table's bars go.
-func PlainText(t string) string {
+func Of(t string) string {
 	var kept []string
 	keep := func(s string) string {
 		kept = append(kept, s)
@@ -49,6 +51,15 @@ func PlainText(t string) string {
 		}
 	}
 	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+// Line is Of for a history that quotes a comment: a text of marks alone
+// (a rule) is given as typed rather than as nothing.
+func Line(t string) string {
+	if p := Of(t); p != "" {
+		return p
+	}
+	return t
 }
 
 // held stands for an escaped character or a piece of code while the

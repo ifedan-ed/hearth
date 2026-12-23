@@ -29,6 +29,7 @@ export const summaries: Record<string, string> = {
   'settings/talk': 'Chats and calls',
   'settings/tasks': 'Lists and reminders',
   'settings/immich': 'Your photo library',
+  'settings/saved-pages': 'Your ArchiveBox',
   'settings/about': 'Works Hearth uses, with their licences',
   // Administration
   'admin/system': 'Health, load and services',
@@ -39,9 +40,9 @@ export const summaries: Record<string, string> = {
   'admin/signin': 'Providers, new accounts and waits',
   'admin/mail-server': 'Outgoing mail and a test',
   'admin/meetings': 'Video meeting services and their state',
+  'admin/saved-pages': 'The ArchiveBox address suggested to people',
   'admin/mailboxes': 'Hearth Mail domains and boxes',
   'admin/holds': 'Data kept for legal reasons',
-  'admin/apps': 'Phone and desktop apps for this server',
   'admin/app-reports': 'Problems sent from the apps',
   'admin/profile-signing': 'The certificate for phone profiles',
   'admin/jobs': 'Background work and its lanes',

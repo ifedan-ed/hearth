@@ -38,7 +38,7 @@ for old in "$root"/server.*; do
   rm -rf "$old"
 done
 work=$(mktemp -d "$root/server.XXXXXX")
-trap 'rm -rf "$work"; for p in ${relay_pid:-} ${registry_pid:-} ${standin_pid:-} ${clamd_pid:-} ${tsa_pid:-} ${translate_pid:-} ${livekit_pid:-} ${immich_pid:-} ${telegram_pid:-}; do kill "$p" 2>/dev/null; done; true' EXIT
+trap 'rm -rf "$work"; for p in ${relay_pid:-} ${registry_pid:-} ${standin_pid:-} ${clamd_pid:-} ${tsa_pid:-} ${translate_pid:-} ${livekit_pid:-} ${immich_pid:-} ${archivebox_pid:-} ${telegram_pid:-}; do kill "$p" 2>/dev/null; done; true' EXIT
 go build -o "$work/hearth" ./cmd/hearth
 # The jail, beside the binary as in the image (cmd/hearth-jail): it
 # confines Typst and sets every engine's limits before it starts.
@@ -62,8 +62,8 @@ if [ -x imageops/bin/ffmpeg ]; then export FFMPEG_PATH="$PWD/imageops/bin/ffmpeg
 ext=${E2E_EXTERNAL:-$work/external}
 mkdir -p "$ext/media" && printf 'la la' > "$ext/media/song.txt"
 export EXTERNAL_LOCAL_ROOTS="$ext"
-# The native app builds' folder (web/e2e/app-releases.spec.ts fills it).
-export APP_RELEASES_DIR=${E2E_APP_RELEASES:-$work/app-releases}
+# The native app builds' folder (empty).
+export APP_RELEASES_DIR=$work/app-releases
 # Many sign-ins from one address in a short run.
 export SIGNIN_FAILURES_PER_IP=10000
 # Talk on, with the sealed copy as live has it (web/e2e/talk.spec.ts).
@@ -330,6 +330,14 @@ go build -o "$work/standin-immich" ./scripts/standin-immich
 immich_pid=$!
 wait_listener standin-immich "$immich_pid" "$work/immich.addr"
 "$work/hearth" immich default "http://$(cat "$work/immich.addr")" >/dev/null
+# The stand-in ArchiveBox (scripts/standin-archivebox: made-up saved
+# pages); saved-pages.spec.ts connects it in Administration, so its
+# address is left where the spec finds it.
+go build -o "$work/standin-archivebox" ./scripts/standin-archivebox
+"$work/standin-archivebox" 127.0.0.1:0 "$work/archivebox.addr" web/e2e/fixtures/clip.webm &
+archivebox_pid=$!
+wait_listener standin-archivebox "$archivebox_pid" "$work/archivebox.addr"
+cp "$work/archivebox.addr" "$root/archivebox.addr"
 for d in wordnet:wordnet.xml wiktionary-en:kaikki-en.jsonl wiktionary-es:kaikki-es.jsonl wiktionary-fr:kaikki-fr.jsonl; do
   "$work/hearth" dict import "${d%%:*}" --version e2e "internal/dict/testdata/${d#*:}" >/dev/null
 done

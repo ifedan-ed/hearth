@@ -369,7 +369,7 @@ test('copilot: a chat shared by link, and the settings', async ({ page, browser,
   await allowLarge(baseURL!)
   await gotoSettings(page, 'Copilot')
   await page.getByRole('combobox', { name: 'Model', exact: true }).selectOption('standin-large')
-  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await shot(page, info, 'p7-copilot-settings')
   // Delete the chat.
   await openCopilot(page)
@@ -445,7 +445,7 @@ test('copilot: steps in a summary and sources folded under one line', async ({ p
   const steps = async (choice: string) => {
     await gotoSettings(page, 'Copilot')
     await page.getByRole('combobox', { name: 'Show steps' }).selectOption(choice)
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
     await page.goto(chat)
     await expect(log.locator('.cp-turn').first()).toBeVisible()
   }
@@ -666,13 +666,13 @@ test('copilot: the admins\' limits', async ({ page, baseURL }, info) => {
   try {
     await field.fill('20')
     await field.press('Enter')
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
     await page.reload()
     await expect(page.getByLabel('Add a task')).toHaveValue('20')
     await shot(page, info, 'p11-copilot-limits')
     await page.getByLabel('Add a task').fill('')
     await page.getByLabel('Add a task').blur()
-    await expect(page.getByText('Saved').first()).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible()
   } finally {
     // Whatever happened above, no limit is left for the other tests.
     const admin = await api(baseURL!, 'admin', adminPassword())

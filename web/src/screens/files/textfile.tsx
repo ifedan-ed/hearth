@@ -127,7 +127,7 @@ export function useTextFile({ item, items, onOpen, mime, onClose, maxBytes = TEX
     if (!dirty) return onClose()
     close()
     return false
-  })
+  }, true)
   // Leaving the page with unsaved changes asks the browser's question.
   useEffect(() => (dirty ? holdPage(() => true, true) : undefined), [dirty])
 

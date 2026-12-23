@@ -174,7 +174,7 @@ function FormPage({ id, tab }: { id: number; tab: Tab }) {
           <Badge tone={st.tone}>{st.label}</Badge>
           <a className="btn btn-ghost forms-bar-wide" href={form.address} target="_blank" rel="noopener"><Icon name="eye" size={18} /><span>Preview</span></a>
           <IconButton icon="link" label="Copy link" onClick={() => void copy()} />
-          {full && <Button kind={form.taking ? 'secondary' : 'primary'} busy={toggle.busy} onClick={() => void toggle.run()}>{form.taking ? 'Close' : 'Open'}</Button>}
+          {full && <Button kind={form.taking ? 'secondary' : 'primary'} busy={toggle.busy} onClick={() => void toggle.run()}>{form.taking ? 'Stop answers' : 'Take answers'}</Button>}
         </>
       }>
       <nav className="tabs forms-tabs" aria-label="Form">

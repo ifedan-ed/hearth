@@ -90,12 +90,12 @@ describe('Registry', () => {
       hosted: { host: 'pdf', caption: 'Signing', path: '/pdf/signing', view: Screen, nav: [{ id: 'to-sign', title: 'To sign', icon: 'inbox', href: '/pdf/signing' }] } })
     const reader = mod({ id: 'reader', kind: 'part', route: '/reader', moved: [{ from: '/reader', to: '/files/library', exact: true }] })
     const rr = new Registry([pdf, signing, reader])
-    expect(rr.hosted('pdf').map((h) => h.caption)).toEqual(['Signing'])
-    expect(rr.hosted('files')).toEqual([])
-    expect(rr.hostedFor('pdf', '/pdf/signing/requests/3')?.path).toBe('/pdf/signing')
-    expect(rr.hostedFor('pdf', '/pdf/signing')?.path).toBe('/pdf/signing')
-    expect(rr.hostedFor('pdf', '/pdf/12')).toBeUndefined()
-    expect(rr.hostedFor('pdf', '/pdf/signingx')).toBeUndefined()
+    expect(rr.hosted('pdf', boot([])).map((h) => h.caption)).toEqual(['Signing'])
+    expect(rr.hosted('files', boot([]))).toEqual([])
+    expect(rr.hostedFor('pdf', '/pdf/signing/requests/3', boot([]))?.path).toBe('/pdf/signing')
+    expect(rr.hostedFor('pdf', '/pdf/signing', boot([]))?.path).toBe('/pdf/signing')
+    expect(rr.hostedFor('pdf', '/pdf/12', boot([]))).toBeUndefined()
+    expect(rr.hostedFor('pdf', '/pdf/signingx', boot([]))).toBeUndefined()
     // The host owns the guest's addresses.
     expect(rr.moduleFor('/pdf/signing/sent', boot(['pdf']))?.id).toBe('pdf')
     expect(rr.movedTo('/signing')).toBe('/pdf/signing')
@@ -111,6 +111,15 @@ describe('Registry', () => {
     const rr = new Registry([copilot])
     expect(rr.moduleFor('/copilot/c/1', { ...boot([]), copilot: true })?.id).toBe('copilot')
     expect(rr.moduleFor('/copilot', { ...boot([]), copilot: false })).toBeUndefined()
+  })
+
+  it('leaves a part that is not there for the person out of its host', () => {
+    const saved = mod({ id: 'saved', kind: 'part', route: undefined, screen: undefined, available: (b) => !!b.savedPages,
+      hosted: { host: 'files', path: '/files/saved', view: Screen, nav: [] } })
+    const rr = new Registry([files, saved])
+    const named = { ...boot(['files']), savedPages: true }
+    expect(rr.hostedFor('files', '/files/saved/1', named)?.path).toBe('/files/saved')
+    expect(rr.hosted('files', boot(['files']))).toEqual([])
   })
 
   it('refuses a module registered twice', () => {

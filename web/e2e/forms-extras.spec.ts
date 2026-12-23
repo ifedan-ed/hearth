@@ -78,8 +78,8 @@ test('a quiz with Other, a ranking and a header picture, answered and summed up'
   expect(await qr.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true)
   await expect(page.getByRole('link', { name: 'Download PNG' })).toHaveAttribute('href', /format=png&download=true/)
   await shot(page, info, 'forms-x-01-settings')
-  await page.getByRole('button', { name: 'Open', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Take answers', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Stop answers', exact: true })).toBeVisible()
 
   // The answer key: Accra, worth two points.
   await page.getByRole('navigation', { name: 'Form' }).getByRole('link', { name: 'Questions' }).click()
@@ -293,8 +293,8 @@ test("Forms' screens at rest; settings save by themselves", async ({ page, brows
   await expect.poll(async () => (await saved()).maxAnswers).toBe(25)
   // Closing from the bar and a setting changed after it: neither undoes
   // the other.
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Open', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Stop answers', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Take answers', exact: true })).toBeVisible()
   await page.getByRole('navigation', { name: 'Form' }).getByRole('link', { name: 'Settings' }).click()
   await page.getByLabel('Thank-you message').fill('Closed now, thanks')
   await expect(status).toHaveText('Saved', { timeout: 10_000 })

@@ -2,8 +2,6 @@ package talk
 
 import (
 	"bytes"
-	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 )
@@ -107,23 +105,9 @@ func TestWriter(t *testing.T) {
 	}
 }
 
-// TestPlainText: a message without its Markdown marks, held to the
-// cases the web's plainText is held to (testdata/plaintext.json), and
-// the search index gets that version.
-func TestPlainText(t *testing.T) {
-	raw, err := os.ReadFile("testdata/plaintext.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cases []struct{ Text, Plain string }
-	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) == 0 {
-		t.Fatalf("cases: %v", err)
-	}
-	for _, c := range cases {
-		if got := PlainText(c.Text); got != c.Plain {
-			t.Errorf("PlainText(%q) = %q, want %q", c.Text, got, c.Plain)
-		}
-	}
+// TestWordsWithoutMarks: the search index gets a message without its
+// Markdown marks (internal/plaintext).
+func TestWordsWithoutMarks(t *testing.T) {
 	w := Words(KindMessage, []byte("{\"v\":1,\"text\":\"**Budget** for [the trip](https://x.org/a_b)\\n- `x = 1`\"}"))
 	if w == nil || *w != "Budget for the trip x = 1" {
 		t.Errorf("Words = %v", w)

@@ -6,8 +6,8 @@ import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { ago } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
-import { Icon } from '../../ui/icons'
-import { ask, Button, ErrorText, Loading, useAction } from '../../ui/ui'
+import { SettingRow, SettingsGroup } from '../../shell/Sections'
+import { ask, Button, Empty, ErrorText, Loading, useAction } from '../../ui/ui'
 import { iso, systemIcon, systemName } from './devices'
 
 type Device = Schemas['SyncDeviceInfo']
@@ -25,21 +25,13 @@ export function Devices() {
   return (
     <div className="stack">
       <ErrorText error={remove.error} />
-      {list.length === 0 ? <p className="muted">No devices</p> : (
-        <ul className="list devices">
-          {list.map((d) => (
-            <li key={d.id}>
-              <span className="list-main"><span className="list-icon"><Icon name={systemIcon(d.platform)} /></span>
-                <span className="list-text">
-                  <span className="list-title">{d.name}</span>
-                  <span className="muted">{seen(d)}</span>
-                </span>
-              </span>
-              <Button kind="ghost" onClick={() => remove.run(d)}>Remove</Button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <SettingsGroup label="Devices" list={list.length > 0}>
+        {list.length === 0 ? <Empty icon="monitor" text="No devices" /> : list.map((d) => (
+          <SettingRow item key={d.id} icon={systemIcon(d.platform)} title={d.name} detail={seen(d)}>
+            <Button kind="ghost" onClick={() => remove.run(d)}>Remove</Button>
+          </SettingRow>
+        ))}
+      </SettingsGroup>
     </div>
   )
 }

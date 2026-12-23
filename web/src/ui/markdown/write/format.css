@@ -1,0 +1,8 @@
+/* The formatting bar (format.tsx): a row of small buttons. The screen
+   that shows it says where it stands. */
+.format-bar { display: flex; gap: 2px; }
+.format-bar .icon-btn { width: 32px; height: 32px; color: var(--muted); }
+.format-bar .icon-btn:hover { color: var(--text); }
+@media (pointer: coarse) {
+  .format-bar .icon-btn { width: 44px; height: 44px; }
+}

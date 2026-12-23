@@ -276,6 +276,11 @@ const (
 	MailConsoleSignin = "admin.mail_console_signin"
 )
 
+// AppLinkMade: a link to one of the apps' own builds made on the server
+// (hearth releases link; details: app, platform, version, build and when
+// it ends, never the link or its token).
+const AppLinkMade = "admin.app_link_created"
+
 // TalkRoomTarget names a Talk room as a target (by id only: a room's
 // name is the members' words).
 func TalkRoomTarget(id int64) Target {

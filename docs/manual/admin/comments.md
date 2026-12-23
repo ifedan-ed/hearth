@@ -34,6 +34,10 @@ someone.
 4. Choose what happens If the model is down: Hold for review, or Post.
 5. Adjust the thresholds and select Save.
 
+The model reads the comment as it was typed, with its Markdown marks and
+the addresses behind its links. Approvals shows it to the reviewer the
+same way.
+
 The model is reached only through your LiteLLM proxy. The comment's text
 is sent to it and to nothing else, and only the scores of a held comment
 are kept, for the reviewer.

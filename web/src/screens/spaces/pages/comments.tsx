@@ -3,15 +3,17 @@
 // order, @mentions of people who can see the page, reactions, editing and
 // deleting one's own (managers: any), held comments marked for their
 // author and reviewed in place by managers. The server decides everything
-// (internal/spaces comments.go); this draws what it says one may do.
+// (internal/spaces comments.go); this draws what it says one may do. The
+// box and the text are every comment's (ui/comments).
 //
 // Live: while shown, the tab says it is watching (again every minute) and
 // reads the comments again when the server says they changed.
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { api, type Schemas } from '../../../api/client'
 import { on, onCatchUp } from '../../../lib/events'
 import { ago, when } from '../../../lib/format'
-import { mentionAt, MentionList, withMentions } from '../../../ui/mentions'
+import { CommentBox } from '../../../ui/comments/CommentBox'
+import { CommentText } from '../../../ui/comments/CommentText'
 import { RowMenu, type MenuAction } from '../../../ui/rowmenu'
 import { ask, Avatar, Badge, Button, ErrorText, IconButton, toast, useAction } from '../../../ui/ui'
 import { scoreText } from '../held'
@@ -90,68 +92,24 @@ function Replies({ base, thread, replies, view, onChanged }: { base: string; thr
   )
 }
 
-// Composer writes a comment or a reply, with @mentions picked from the
-// people who can see the page.
+// Composer writes a comment or a reply, or changes one (edit), with
+// @mentions picked from the people who can see the page.
 function Composer({ base, parent, autoFocus, onPosted, onCancel, edit }: {
   base: string; parent?: number; autoFocus?: boolean; onPosted: () => Promise<void> | void; onCancel?: () => void; edit?: Comment
 }) {
-  const [body, setBody] = useState(edit?.body ?? '')
-  const [mention, setMention] = useState<{ start: number; q: string } | null>(null)
-  const [found, setFound] = useState<Person[]>([])
-  // picked: the people chosen from the list, by their user name; only
-  // those still named in the text are sent.
-  const picked = useRef(new Map<string, number>((edit?.mentioned ?? []).map((p) => [p.username.toLowerCase(), p.id])))
-  const box = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => {
-    if (!mention?.q) { setFound([]); return }
-    let live = true
-    api<{ people: Person[] }>('GET', `${base}/people?q=${encodeURIComponent(mention.q)}`).then((r) => { if (live) setFound(r.people) }, () => setFound([]))
-    return () => { live = false }
-  }, [base, mention?.q])
-  const send = useAction(async () => {
-    const text = body.trim()
-    if (!text) return
-    const mentions = [...picked.current].filter(([name]) => new RegExp(`(^|\\s)@${name.replace(/[.]/g, '\\.')}(?![A-Za-z0-9._-])`, 'i').test(text)).map(([, id]) => id)
-    if (edit) {
-      await api('PUT', `${base}/${edit.id}`, { body: text, mentions })
-    } else {
-      const c = await api<Comment>('POST', base, { body: text, mentions, parentId: parent })
-      if (c.held) toast('Held for review')
-    }
-    setBody('')
-    picked.current.clear()
-    await onPosted()
-  })
-  const submit = (e: FormEvent) => { e.preventDefault(); void send.run() }
-  const label = edit ? 'Edit comment' : parent ? 'Reply' : 'Add a comment'
   return (
-    <form className="pc-compose stack" onSubmit={submit}>
-      {/* .field: the shared look of a text box (styles.css). */}
-      <div className="mention-wrap field">
-        <textarea ref={box} className="pc-box" aria-label={label} placeholder={label} maxLength={10000} rows={edit ? 3 : 2} value={body} autoFocus={autoFocus}
-          onChange={(e) => { setBody(e.target.value); setMention(mentionAt(e.target.value, e.target.selectionStart)) }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void send.run() }
-            if (e.key === 'Escape' && mention) { e.stopPropagation(); setMention(null) }
-          }} />
-        {mention && found.length > 0 && (
-          <MentionList people={found} onPick={(p) => {
-            const caret = box.current?.selectionStart ?? body.length
-            setBody(body.slice(0, mention.start) + '@' + p.username + ' ' + body.slice(caret))
-            picked.current.set(p.username.toLowerCase(), p.id)
-            setMention(null)
-            box.current?.focus()
-          }} />
-        )}
-      </div>
-      <ErrorText error={send.error} />
-      {(body.trim() || onCancel) && (
-        <div className="actions">
-          {onCancel && <Button type="button" onClick={onCancel}>Cancel</Button>}
-          <Button kind="primary" type="submit" busy={send.busy} disabled={!body.trim()}>{edit ? 'Save' : parent ? 'Reply' : 'Post'}</Button>
-        </div>
-      )}
-    </form>
+    <CommentBox label={edit ? 'Edit comment' : parent ? 'Reply' : 'Add a comment'} action={edit ? 'Save' : parent ? 'Reply' : 'Post'}
+      text={edit?.body} mentioned={edit?.mentioned} autoFocus={autoFocus} onCancel={onCancel}
+      find={async (q) => (q ? (await api<{ people: Person[] }>('GET', `${base}/people?q=${encodeURIComponent(q)}`)).people : [])}
+      onSend={async (body, mentions) => {
+        if (edit) {
+          await api('PUT', `${base}/${edit.id}`, { body, mentions })
+        } else {
+          const c = await api<Comment>('POST', base, { body, mentions, parentId: parent })
+          if (c.held) toast('Held for review')
+        }
+        await onPosted()
+      }} />
   )
 }
 
@@ -174,7 +132,6 @@ function CommentRow({ base, c, view, onChanged }: { base: string; c: Comment; vi
     { label: 'Edit', icon: 'pencil', run: () => setEditing(true), hidden: !c.mine },
     { label: 'Delete', icon: 'trash', danger: true, run: () => void del(), hidden: !c.mine && !view.canManage },
   ]
-  const names = new Map((c.mentioned ?? []).map((p) => [p.username.toLowerCase(), p.name]))
   const mine = new Set<string>(c.reactions.filter((r) => r.mine).map((r) => r.reaction))
   return (
     <article className={`pc-comment${c.held ? ' held' : ''}`} aria-label={`Comment by ${c.authorName || 'Someone'}`}>
@@ -190,7 +147,7 @@ function CommentRow({ base, c, view, onChanged }: { base: string; c: Comment; vi
         </div>
         {editing
           ? <Composer base={base} edit={c} autoFocus onPosted={async () => { setEditing(false); await onChanged() }} onCancel={() => setEditing(false)} />
-          : <p className="pc-body">{withMentions(c.body, names)}</p>}
+          : <CommentText text={c.body} people={c.mentioned} />}
         {c.held && view.canManage && c.scores && (
           <p className="pc-scores muted">{scoreText(c.scores)}</p>
         )}

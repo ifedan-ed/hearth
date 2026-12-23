@@ -1596,8 +1596,8 @@ The same for the Android app.
 Default: empty (no builds served).
 
 An absolute path to the folder of Hearth's own app builds (`index.json`,
-the updater's signed manifests and the builds), mounted read-only. They
-are offered on Administration, Get the apps, and to the apps' updaters.
+the signed manifests and the builds), mounted read-only. See
+[Native apps](apps.md#distributing-the-apps).
 
 ## Background jobs
 

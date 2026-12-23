@@ -233,7 +233,11 @@ func TestFilesAPI(t *testing.T) {
 	// Favourites, tags, comments.
 	must(t, c.do("PUT", "/api/v1/files/favourite", map[string]any{"path": "/Docs/hello.txt", "on": true}), 204)
 	tg := must(t, c.do("PUT", "/api/v1/files/tags", map[string]any{"path": "/Docs/hello.txt", "tag": "Work", "on": true}), 200)
-	cm := must(t, c.do("POST", "/api/v1/files/comments", map[string]string{"path": "/Docs/hello.txt", "body": "nice"}), 201)
+	cm := must(t, c.do("POST", "/api/v1/files/comments", map[string]string{"path": "/Docs/hello.txt", "body": "nice, **but** see `x*y`"}), 201)
+	// The activity quotes a comment in plain words.
+	if a := must(t, c.do("GET", "/api/v1/activity?path="+q("/Docs/hello.txt"), nil), 200); !strings.Contains(string(a.raw), `"nice, but see x*y"`) {
+		t.Fatalf("activity: %s", a.raw)
+	}
 	l = must(t, c.do("GET", "/api/v1/files/list?path=/Docs", nil), 200)
 	var hello map[string]any
 	for _, k := range l.body["children"].([]any) {

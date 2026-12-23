@@ -17,7 +17,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -65,18 +64,7 @@ func Module(d Deps) tool.Module {
 }
 
 // Link is where a file or folder opens in the web app.
-func Link(p string) string {
-	var parts []string
-	for _, s := range strings.Split(p, "/") {
-		if s != "" {
-			parts = append(parts, url.PathEscape(s))
-		}
-	}
-	if len(parts) == 0 {
-		return "/files/all"
-	}
-	return "/files/all/" + strings.Join(parts, "/")
-}
+func Link(p string) string { return filesvc.WebLink(p) }
 
 // readable refuses paths in end-to-end folders.
 func (m module) readable(ctx context.Context, u filesvc.User, p string) error {

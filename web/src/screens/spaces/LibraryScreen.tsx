@@ -34,6 +34,7 @@ import { can, docQuery, docURL, libraryBuiltIns, libraryHref, previewURL, review
 import { SpacePage, type SpaceCtx } from './SpacesScreen'
 import { NotNow, refused, steady } from './steady'
 import './library.css'
+import '../../ui/kinds.css'
 import '../../ui/shared.css'
 
 // asItem is a library's file as the openers judge one, to know from the
@@ -340,7 +341,7 @@ function DocTable({ docs, columns, view, names, openName, rows, onOpen, onDetail
                 {cols.map((c) => c.key === 'name' ? (
                   <td key="name" className="c-name">
                     <span className="lib-cell">
-                      <span className={`lib-icon sel-slot${d.isDir ? ' folder' : ''}`}>
+                      <span className={`lib-icon sel-slot ${kindOf(d.mime, d.isDir)}`}>
                         <Icon name={iconOf(d.mime, d.isDir)} />
                         <SelectMark on={sel.keys.has(d.id)} tab={sel.focus === i} label={d.name} onPick={(shift) => (shift ? sel.extendTo(i) : sel.toggle(i))} />
                       </span>
@@ -519,7 +520,7 @@ function DocSidebar({ ctx, lib, doc, columns, names, folder, onOpen, onClose, on
   tabs.push({ id: 'approvals', label: 'Approvals', icon: 'approve' })
   return (
     <AppSidebar label="File details" closeLabel="Close details" onClose={onClose}
-      figure={<span className="lib-icon"><Icon name={iconOf(doc.mime)} size={26} /></span>}
+      figure={<span className={`lib-icon ${kindOf(doc.mime)}`}><Icon name={iconOf(doc.mime)} size={26} /></span>}
       title={doc.name} subtitle={`${size(doc.size)} · ${when.format(new Date(doc.mtime))}`}
       tabs={tabs} tab={tab} onTab={setTab}>
       {tab === 'details' && (

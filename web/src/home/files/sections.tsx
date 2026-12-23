@@ -3,36 +3,41 @@
 // of the build (home-<layout>.ts). A section with nothing to show draws nothing,
 // except the two a new account should meet (the agenda and tasks).
 import { mdiStar } from '../glyphs'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { api } from '../../api/client'
 import { Link } from '../../lib/router'
 import type { SectionProps } from '../../shell/modules'
 import { Avatar } from '../../ui/ui'
-import { byDay, bytes, clock, dayName, dueClass, dueDate, eventHref, eventKey, fileHref, FileMark, Glyph, Head, kindNames, kindOf, None, since, StorageBar, storageText, taskHref,
+import { byDay, bytes, clock, dayName, dueClass, dueDate, eventHref, eventKey, fileHref, FileMark, Glyph, Head, kindNames, None, since, StorageBar, storageText, taskHref,
   touchLine, useUnread, whereOf, folderOf, WhereLine, type RecentFile } from '../parts'
 
-const FILTERS: { id: string; label: string; test: (it: RecentFile) => boolean }[] = [
-  { id: 'all', label: 'All', test: () => true },
-  { id: 'docs', label: 'Documents', test: (it) => ['doc', 'sheet', 'slides', 'note'].includes(kindOf(it)) },
-  { id: 'pdf', label: 'PDFs', test: (it) => kindOf(it) === 'pdf' },
-  { id: 'pictures', label: 'Pictures', test: (it) => kindOf(it) === 'image' },
-  { id: 'shared', label: 'Shared', test: (it) => !!it.foreign || !!it.mountKind },
-]
+// The kinds are asked of the server: among the ten files changed last there
+// were often none of them.
+const FILTERS = [['', 'All'], ['document', 'Documents'], ['pdf', 'PDFs'], ['picture', 'Pictures'], ['shared', 'Shared']]
 
 // Files: the files changed last, each with who did what and where it is
 // (its own column on a computer; on a phone the second line says where,
 // then what happened); chips narrow the list by kind. No tick boxes: a
 // row opens its file.
 export function Recent({ boot, data }: SectionProps) {
-  const [filter, setFilter] = useState('all')
+  const [filter, setFilter] = useState('')
   const all = data.recentFiles ?? []
+  const [kind, setKind] = useState<RecentFile[]>()
+  const asked = filter && filter !== 'shared' ? filter : ''
+  useEffect(() => {
+    let now = true
+    if (asked) api<{ files: RecentFile[] }>('GET', `/home/recent?kind=${asked}`).then((r) => now && setKind(r.files), () => now && setKind([]))
+    return () => { now = false }
+  }, [asked, data.recentFiles])
   if (!all.length) return null
   const me = boot.user!.username
-  const rows = all.filter(FILTERS.find((f) => f.id === filter)!.test)
+  // What stood here stays until the answer comes.
+  const rows = asked ? kind ?? all : filter ? all.filter((it) => !!it.foreign || !!it.mountKind) : all
   return (
     <section className="hm-sec" aria-labelledby="hma-recent">
       <Head id="hma-recent" title="Recent" href="/files/recent" link="All">
         <div className="hm-chips" role="group" aria-label="Kind">
-          {FILTERS.map((f) => <button key={f.id} type="button" className="hm-chip" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>{f.label}</button>)}
+          {FILTERS.map(([id, label]) => <button key={id} type="button" className="hm-chip" aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>)}
         </div>
       </Head>
       {rows.length === 0 ? <None text="Nothing of this kind lately" /> : (

@@ -1,9 +1,9 @@
 // A message without its marks, on one line (docs/talk-markdown.md, "The
 // plain version"): the chat list's line, a reply's quote, a pin, a
 // thread's line, finding words. Code keeps its characters; a link or
-// picture leaves its words. internal/talk's PlainText is the same rule
+// picture leaves its words. internal/plaintext's Of is the same rule
 // for the search index; both are held to
-// internal/talk/testdata/plaintext.json. Its own chunk (text.tsx,
+// internal/plaintext/testdata/plaintext.json. Its own chunk (text.tsx,
 // plainText, says when it is fetched).
 export default function plain(t: string): string {
   const kept: string[] = []

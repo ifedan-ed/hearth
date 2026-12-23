@@ -39,7 +39,7 @@ test('an admin sets up a mailbox for every new member', async ({ page, baseURL }
   await inProfile.click()
   await shot(page, info, 'mailorg-mailboxes')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await page.reload()
   await expect(inProfile).toBeChecked({ checked: !wasOn })
   // A domain the server does not host is refused.

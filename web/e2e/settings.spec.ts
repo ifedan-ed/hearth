@@ -12,7 +12,7 @@ test('profile and password', async ({ page, baseURL }, info) => {
   await gotoSettings(page, 'Profile')
   await page.getByLabel('Display name').fill('Grace Hopper')
   await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await shot(page, info, '30-settings-profile')
 
   await gotoSettings(page, 'Password')
@@ -57,7 +57,7 @@ test('a new address is confirmed with the code mailed to it', async ({ page, bas
   expect(code).not.toBe('')
   await codeField.fill(code)
   await page.getByRole('button', { name: 'Confirm' }).click()
-  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await expect(codeField).toHaveCount(0)
   await expect(page.getByLabel('Email', { exact: true })).toHaveValue(addr)
   expect((await a.call('GET', '/auth/me')).user.email).toBe(addr)

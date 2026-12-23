@@ -130,10 +130,10 @@ const PlusMenu = named(loadPlus, (m) => m.PlusMenu)
 // pointed at, focused or tapped.
 const loadActions = () => import('./actions')
 const Actions = lazy(loadActions)
-// The composer's formatting (md/format.tsx): the bar, and the shortcuts
+// The composer's formatting (ui/markdown/write/format.tsx): the bar, and the shortcuts
 // and the reading of pasted formatting, which it puts on a field that
 // takes the focus.
-const loadFormat = () => import('./md/format')
+const loadFormat = () => import('../../ui/markdown/write/format')
 const FormatBar = named(loadFormat, (m) => m.FormatBar)
 // Where the device keeps whether the bar is shown ("1", or nothing).
 const FORMAT = 'hearth.talk.format'
@@ -812,7 +812,7 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
   // A state worth saying: "@Copilot" in a chat the Copilot is not in
   // sends nothing (not even to the Copilot) and keeps the text.
   const [note, setNote] = useState('')
-  // The formatting bar (md/format.tsx), shown or not as last chosen on
+  // The formatting bar (loadFormat), shown or not as last chosen on
   // this device.
   const [bar, setBar] = useState(() => !!localStorage[FORMAT])
   const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
@@ -887,7 +887,7 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
         }}
         onFocus={(e) => {
           // The field in use: its shortcuts and its reading of pasted
-          // formatting come now (md/format.tsx, attach).
+          // formatting come now (loadFormat, attach).
           void loadFormat().then((f) => f.attach(e.target), () => {})
         }}
         onInput={(e) => {

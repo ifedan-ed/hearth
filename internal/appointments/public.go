@@ -43,6 +43,7 @@ import (
 	"hearth/internal/fault"
 	"hearth/internal/pim"
 	"hearth/internal/talk"
+	"hearth/internal/theming"
 )
 
 //go:embed public.html
@@ -78,14 +79,15 @@ var publicTmpl = template.Must(template.New("p").Parse(publicHTML))
 // publicCSP allows the inlined stylesheet and script by their hashes and
 // nothing else: no other script, style or frame, and connections to
 // Hearth alone (the script fetches the next step's page).
-var publicCSP = func() string {
-	h := func(s string) string {
-		sum := sha256.Sum256([]byte(s))
-		return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
-	}
-	return "default-src 'none'; style-src " + h(publicCSS) + "; script-src " + h(publicJS) +
+func publicCSP(css template.CSS) string {
+	return "default-src 'none'; style-src " + hashOf(string(css)) + "; script-src " + hashOf(publicJS) +
 		"; connect-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'"
-}()
+}
+
+func hashOf(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+}
 
 // view is what a public page shows; each page uses its part.
 type view struct {
@@ -94,8 +96,11 @@ type view struct {
 	Zone     string
 	ZoneName string
 	Fixed    bool
+	// CSS is the instance's colours (theming.PageLook) and the page's own;
+	// Site its name, at the foot.
 	CSS      template.CSS
 	JS       template.JS
+	Site     string
 	ZonesURL string
 	// Clock is the time now in the zone; Twelve how it is written, for
 	// the script that keeps it right.
@@ -190,12 +195,12 @@ type optionView struct {
 	Chosen                          bool
 }
 
-func (s *Service) render(w http.ResponseWriter, status int, name string, d view, v visitor) {
-	d.dress(v)
+func (s *Service) render(ctx context.Context, w http.ResponseWriter, status int, name string, d view, v visitor) {
+	d.dress(v, s.look.Of(ctx))
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
-	h.Set("Content-Security-Policy", publicCSP)
+	h.Set("Content-Security-Policy", publicCSP(d.CSS))
 	w.WriteHeader(status)
 	if err := publicTmpl.ExecuteTemplate(w, name, d); err != nil {
 		s.log.Warn("appointments page", "page", name, "err", err)
@@ -203,8 +208,8 @@ func (s *Service) render(w http.ResponseWriter, status int, name string, d view,
 }
 
 // dress puts in what every page has: the style, the script and the zone.
-func (d *view) dress(v visitor) {
-	d.CSS, d.JS = template.CSS(publicCSS), template.JS(publicJS)
+func (d *view) dress(v visitor, look theming.PageLook) {
+	d.CSS, d.JS, d.Site = template.CSS(look.CSS+publicCSS), template.JS(publicJS), look.Name
 	d.Zone, d.ZoneName, d.Fixed, d.Twelve = v.loc.String(), v.zoneName(), v.fixed, v.twelve
 }
 
@@ -213,7 +218,7 @@ func (s *Service) message(w http.ResponseWriter, r *http.Request, status int, he
 	// rejected POST into a fresh GET and hide the reason it failed.
 	v := visitorOf(r, "UTC")
 	v.fixed = true
-	s.render(w, status, "message", view{Title: heading, Heading: heading, Error: msg}, v)
+	s.render(r.Context(), w, status, "message", view{Title: heading, Heading: heading, Error: msg}, v)
 }
 
 // errorText is an error as the visitor reads it.
@@ -367,7 +372,7 @@ func (s *Service) serveBooking(w http.ResponseWriter, r *http.Request) {
 			d.Move = v.with("/p/book/"+o.page.Slug, url.Values{"r": {tok}})
 		}
 	}
-	s.render(w, http.StatusOK, "booking", d, v)
+	s.render(r.Context(), w, http.StatusOK, "booking", d, v)
 }
 
 // bookingView is a booking as its page tells it: when, how they meet and
@@ -560,7 +565,7 @@ func (s *Service) servePoll(w http.ResponseWriter, r *http.Request) {
 		}
 		d.Options = append(d.Options, ov)
 	}
-	s.render(w, status, "poll", d, v)
+	s.render(r.Context(), w, status, "poll", d, v)
 }
 
 // serveZones is the zone chooser: every common zone as a link back to the
@@ -602,5 +607,5 @@ func (s *Service) serveZones(w http.ResponseWriter, r *http.Request) {
 		d.Zones[i].Zones = append(d.Zones[i].Zones, link{URL: to.Path + "?" + q.Encode(), On: on, Note: there.clock(now, false),
 			Label: strings.ReplaceAll(strings.ReplaceAll(place, "/", ", "), "_", " ")})
 	}
-	s.render(w, http.StatusOK, "zones", d, v)
+	s.render(r.Context(), w, http.StatusOK, "zones", d, v)
 }

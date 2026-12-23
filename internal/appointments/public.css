@@ -1,18 +1,10 @@
 /* Appointments' public pages (internal/appointments/public.go): booking
    (one card: what it is about on the left, the step on the right), a
    booking's own page, polls. Inlined into each page (one request, no
-   render-blocking stylesheet), so it stays small. Hearth's colours,
-   light and dark; solid surfaces with an edge; 44 px targets; 16 px
+   render-blocking stylesheet), so it stays small. The colours
+   come before it (theming.PageLook); solid surfaces with an edge; 44 px targets; 16 px
    fields (iOS zooms into smaller ones). */
-:root {
-  --bg: #f7f5f2; --surface: #fff; --surface-2: #f1ede7; --border: #e4dfd7; --text: #1f1b16; --muted: #6d655b;
-  --accent: #c2410c; --accent-hover: #a8380a; --accent-text: #fff; --accent-soft: #fdeee5; --danger: #b91c1c; --ok: #15803d; --radius: 10px;
-  color-scheme: light dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #171411; --surface: #211d19; --surface-2: #2a2520; --border: #3a332c; --text: #f1ece5; --muted: #a89e92;
-    --accent: #ea7a3f; --accent-hover: #f08b55; --accent-text: #1b120c; --accent-soft: #3a2418; --danger: #ff9999; --ok: #4ade80; }
-}
+:root { --radius: 10px; }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -105,7 +97,7 @@ a.turn:hover, button.turn:hover { background: var(--surface-2); }
 .days th { padding: 0 0 6px; color: var(--muted); font-size: .875rem; font-weight: 600; }
 .days td { padding: 2px; }
 .days [data-day] { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; padding: 0; border: 2px solid transparent; border-radius: 12px; background-clip: padding-box; color: var(--muted); }
-.days .free { background-color: var(--accent-soft); color: var(--accent); font-weight: 700; text-decoration: none; }
+.days .free { background-color: var(--accent-soft); color: var(--accent-soft-text); font-weight: 700; text-decoration: none; }
 .days .free:hover { border-color: var(--accent); }
 .days .free[aria-current] { background-color: var(--accent); color: var(--accent-text); }
 /* Today: a short line under its number. */

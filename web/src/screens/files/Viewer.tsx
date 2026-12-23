@@ -4,17 +4,20 @@
 // its own chunk), PDF (pdf.js, loaded only when a PDF is opened), an HTML
 // page working in a sandboxed frame (PageFrame, below; its own origin, no
 // network), with its source a press away and a file encrypted end to end
-// as its text only; anything else is offered as a download.
+// as its text only; an archive's contents (archives/Contents.tsx), with
+// Extract; anything else is offered as a download.
 import { focusViewerClose } from './viewerFocus'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Icon } from '../../ui/icons'
 import { Button, IconButton, Loading } from '../../ui/ui'
 import { useBackCloses } from '../../lib/viewport'
 import { download, urls, type Item } from './fapi'
-import { kindOf, size, TEXT_MAX } from './paths'
+import { iconOf, isArchive, kindOf, size, TEXT_MAX } from './paths'
 import { isPDF } from '../../modules/pdf'
 import { isPage, isPlainText, PLAIN_TEXT_MAX, viewable } from './viewerKinds'
+import './textEditor.css'
 
+const Contents = lazy(() => import('./archives/Contents').then((m) => ({ default: m.ContentsSection })))
 const PdfView = lazy(() => import('./PdfView'))
 const PlainTextFile = lazy(() => import('./plaintext/PlainText').then((m) => ({ default: m.PlainTextFile })))
 
@@ -43,8 +46,9 @@ function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
   // page's own buttons and keys): no next and previous over them.
   const moves = kind !== 'text' && !page
   useEffect(() => setZoom(false), [item.id])
-  // Mounted means open: a phone's back gesture closes it.
-  useBackCloses(true, onClose)
+  // Mounted means open: Back closes it, on a computer too: it covers the
+  // folder as a page does, and Back left the folder with it.
+  useBackCloses(true, onClose, true)
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
@@ -60,7 +64,9 @@ function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
   }, [])
 
   return (
-    <div className="viewer" role="dialog" aria-modal="true" aria-label={item.name}>
+    // Pictures and films stand on black; a file with nothing to show, or a
+    // list, on the app's own ground.
+    <div className={`viewer${viewable(item) ? '' : ' writing'}`} role="dialog" aria-modal="true" aria-label={item.name}>
       <div className="viewer-bar">
         <IconButton icon="x" label="Close" ref={focusViewerClose} onClick={onClose} />
         <span className="vname">{item.name}</span>
@@ -78,13 +84,15 @@ function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
         {page && !source && <PageFrame key={item.id} src={urls.content(item.path) + '&page=true&v=' + encodeURIComponent(item.etag)} title={item.name} className="viewer-page" />}
         {(!page || source) && (kind === 'text' || kind === 'code' || item.mime === 'text/csv') && item.size <= TEXT_MAX && <TextView item={item} />}
         {kind === 'pdf' && <Suspense fallback={<Loading />}><PdfView key={item.id} url={urls.content(item.path)} /></Suspense>}
-        {!viewable(item) && (
+        {!viewable(item) && (isArchive(item.name) && !item.crypt ? (
+          <div className="viewer-sheet"><Suspense fallback={<Loading />}><Contents key={item.id} item={item} onChanged={() => {}} /></Suspense></div>
+        ) : (
           <div className="viewer-none">
-            <Icon name="file" size={48} />
+            <Icon name={iconOf(item.mime)} size={48} />
             <span>{size(item.size)}</span>
             <Button kind="primary" icon="download" onClick={() => download(urls.content(item.path, true))}>Download</Button>
           </div>
-        )}
+        ))}
         {prev && moves && <button className="viewer-nav prev" aria-label="Previous" onClick={() => onOpen(prev)}><Icon name="chevron" /></button>}
         {next && moves && <button className="viewer-nav next" aria-label="Next" onClick={() => onOpen(next)}><Icon name="chevron" /></button>}
       </div>

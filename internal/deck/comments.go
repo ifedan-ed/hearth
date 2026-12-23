@@ -10,6 +10,7 @@ import (
 
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/plaintext"
 )
 
 // Comment is one comment on a card.
@@ -34,18 +35,23 @@ type Mention struct {
 var errEmptyComment = fault.Invalid("empty", "Write something")
 
 // reMention finds @username: a user name's characters after an @ that
-// starts a word.
-var reMention = regexp.MustCompile(`(?:^|[\s(])@([A-Za-z0-9][A-Za-z0-9._-]{0,63})`)
+// starts a word, inside Markdown's marks too ("**@bea**"), but not in a
+// mail or web address. The web's MENTION (ui/mentions.tsx) is the same.
+var reMention = regexp.MustCompile(`(?:^|[^A-Za-z0-9./@-])@([A-Za-z0-9][A-Za-z0-9._-]{0,63})`)
 
 // mentionNames are the user names a body mentions, lowercased, once each.
+// A name before an underscore mark ("_@bea_") is given both ways: only a
+// real member's counts.
 func mentionNames(body string) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, m := range reMention.FindAllStringSubmatch(body, -1) {
-		n := strings.ToLower(strings.TrimRight(m[1], "."))
-		if !seen[n] {
-			seen[n] = true
-			out = append(out, n)
+		name := strings.ToLower(strings.TrimRight(m[1], "."))
+		for _, n := range []string{name, strings.TrimRight(name, "_")} {
+			if !seen[n] {
+				seen[n] = true
+				out = append(out, n)
+			}
 		}
 	}
 	return out
@@ -113,7 +119,9 @@ func commentBody(b string) (string, error) {
 	return b, nil
 }
 
-// AddComment comments on a card; the people it mentions are told.
+// AddComment comments on a card; the people it mentions are told. The
+// text is kept as written, Markdown and all; the card's history quotes it
+// in plain words.
 func (s *Service) AddComment(ctx context.Context, a Actor, g Grant, cardID int64, body string) (Comment, error) {
 	b, err := commentBody(body)
 	if err != nil {
@@ -131,7 +139,7 @@ func (s *Service) AddComment(ctx context.Context, a Actor, g Grant, cardID int64
 		if err := q.BumpDeckCard(ctx, cardID); err != nil {
 			return err
 		}
-		return s.record(ctx, q, g.Board, cardID, a, "comment_added", map[string]any{"comment": clip(b, 200)})
+		return s.record(ctx, q, g.Board, cardID, a, "comment_added", map[string]any{"comment": clip(plaintext.Line(b), 200)})
 	})
 	if err != nil {
 		return Comment{}, err

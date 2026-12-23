@@ -187,7 +187,8 @@ export function replaceOnNavigate(): boolean {
  * closes another way, its entry stays and the next back steps over it.
  * close may say false to stay open (it is asking first): the overlay
  * then takes a new entry, so the next back reaches it again.
- * A document editor may also need to protect desktop browser Back.
+ * desktop: on a computer too, for what covers the window as a page does
+ * (an open file, a document's editor).
  */
 export function useBackCloses(isOpen: boolean, close: () => boolean | void, desktop = false) {
   const ref = useRef(close)

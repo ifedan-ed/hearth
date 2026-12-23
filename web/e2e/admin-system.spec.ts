@@ -100,3 +100,12 @@ test('someone not an admin sees neither', async ({ page, baseURL }, info) => {
   await page.goto('/admin/system')
   await expect(page.getByRole('region', { name: 'Server' })).toHaveCount(0)
 })
+
+test('admin: the address of the page that offered the apps opens Administration', async ({ page }) => {
+  await signIn(page, 'admin', adminPassword())
+  await signedIn(page)
+  await page.goto('/admin/apps')
+  await expect(page).toHaveURL(/\/admin\/users$/)
+  await expect(page.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Get the apps' })).toHaveCount(0)
+})

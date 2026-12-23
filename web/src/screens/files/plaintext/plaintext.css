@@ -12,3 +12,12 @@
 @media (max-width: 800px) {
   .text-viewer .writing-paper { padding: 20px 16px 32px; }
 }
+
+/* A .csv as a table (CsvTable.tsx): its heads stay while it scrolls. */
+.csv { flex: 0 1 auto; min-height: 0; align-self: center; max-width: 100%; overflow: auto; background: var(--surface); border: 1px solid var(--border-dark); border-radius: var(--radius); }
+.csv table { border-collapse: separate; border-spacing: 0; font-size: var(--font-size-300); line-height: var(--line-height-300); }
+.csv :is(th, td) { max-width: 360px; padding: 6px 12px; text-align: left; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; border-bottom: 1px solid var(--border); }
+.csv :is(th, td) + :is(th, td) { border-left: 1px solid var(--border); }
+.csv th { position: sticky; top: 0; background: var(--surface-2); font-weight: 600; }
+.csv .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 800px) { .csv { align-self: stretch; border-width: 0 0 1px; border-radius: 0; } }

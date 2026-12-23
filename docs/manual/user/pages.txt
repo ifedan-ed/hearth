@@ -13,6 +13,7 @@ pdf
 office
 references
 reader
+saved-pages
 notes
 tables
 forms

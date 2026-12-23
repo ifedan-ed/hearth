@@ -282,6 +282,7 @@ header.ed-bar .ed-name { font-weight: 500; padding: 0 6px; max-width: 40%; }
   .ed-main-resize > .ed-panel, .ed-main-export > .ed-panel { max-height: none; }
   .ed-main-picker > .ed-panel { height: auto; }
   /* The caption under the picture shows both sizes; the fields come first. */
+  .ed-size-caption { display: flex; }
   .ed-panel-resize .ed-before-after { display: none; }
   .ed-main > .ed-rail { grid-column: 2; grid-row: 2; border-left: 1px solid var(--border); }
   .ed-rail button > span:not(.ed-rail-dot) { display: none; }

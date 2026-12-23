@@ -130,7 +130,7 @@ export default function Editor({ item, writable, first = 'resize', onClose, onSa
     if (!changed(hist)) return onClose()
     void close()
     return false
-  })
+  }, true)
 
   const save = useAction(async (copy: boolean, name?: string) => {
     if (!info || info.animated || !plan || plan.error) return

@@ -34,9 +34,10 @@ export function SettingsHead({ icon, title, summary, lead }: { icon: IconName; t
 
 // SettingsGroup is one card of settings under its heading; action sits
 // at the heading's end (Add, Reset). Rows inside it are joined by
-// dividers; a form or a list inside it fills the card.
-export function SettingsGroup({ title, action, children, className, label }: {
-  title?: string; action?: ReactNode; children: ReactNode; className?: string; label?: string
+// dividers; a form or a list inside it fills the card. list: its rows are
+// the items of a list (devices), counted by a screen reader.
+export function SettingsGroup({ title, action, children, className, label, list }: {
+  title?: string; action?: ReactNode; children: ReactNode; className?: string; label?: string; list?: boolean
 }) {
   return (
     <section className={`settings-group${className ? ' ' + className : ''}`} aria-label={label ?? title}>
@@ -46,7 +47,7 @@ export function SettingsGroup({ title, action, children, className, label }: {
           {action && <div className="settings-group-action">{action}</div>}
         </div>
       )}
-      <div className="settings-card" data-surface="card">{children}</div>
+      <div className="settings-card" data-surface="card" role={list ? 'list' : undefined}>{children}</div>
     </section>
   )
 }
@@ -54,9 +55,10 @@ export function SettingsGroup({ title, action, children, className, label }: {
 // SettingRow is one setting: its icon's tile, its name, what it is set
 // to or its state under the name (detail), and its control (children).
 // `block` puts more under the row (a list of passkeys) inside the same
-// row; `as="label"` makes the whole row the control's label.
-export function SettingRow({ icon, title, detail, children, block, as: Tag = 'div', id }: {
-  icon?: IconName; title: ReactNode; detail?: ReactNode; children?: ReactNode; block?: ReactNode; as?: 'div' | 'label'; id?: string
+// row; `as="label"` makes the whole row the control's label; `item` is a
+// row of a group that is a list.
+export function SettingRow({ icon, title, detail, children, block, as: Tag = 'div', id, item }: {
+  icon?: IconName; title: ReactNode; detail?: ReactNode; children?: ReactNode; block?: ReactNode; as?: 'div' | 'label'; id?: string; item?: boolean
 }) {
   const row = (
     <>
@@ -78,7 +80,7 @@ export function SettingRow({ icon, title, detail, children, block, as: Tag = 'di
       </div>
     )
   }
-  return <Tag className="setting settings-row">{row}</Tag>
+  return <Tag className="setting settings-row" role={item ? 'listitem' : undefined}>{row}</Tag>
 }
 
 // SettingsPad is a form or text inside a group's card, with the card's

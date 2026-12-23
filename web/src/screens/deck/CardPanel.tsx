@@ -12,11 +12,12 @@ import { navigate } from '../../lib/router'
 import { DocumentView, isPDF } from '../files/DocumentView'
 import { useLinkedFile } from '../files/useLinkedFile'
 import { useBackCloses } from '../../lib/viewport'
+import { CommentBox } from '../../ui/comments/CommentBox'
+import { CommentText } from '../../ui/comments/CommentText'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
 import { Markdown } from '../../ui/markdown'
-import { mentionAt, MentionList, withMentions } from '../../ui/mentions'
 import { ask, Avatar, Button, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { activityText } from './activity'
 import { checklist, dapi, dueState, textOn, toggleItem, type Activity, type Attachment, type BoardView, type Card, type Comment, type Subject } from './dapi'
@@ -388,12 +389,8 @@ function Attachments({ card, tick, canEdit, set }: { card: Card; tick: number; c
 
 function Comments({ card, view, me, tick }: { card: Card; view: BoardView; me: number; tick: number }) {
   const [list, setList] = useState<Comment[] | null>(null)
-  const [body, setBody] = useState('')
   const [error, setError] = useState<unknown>(null)
-  const [busy, setBusy] = useState(false)
-  const [editing, setEditing] = useState<{ id: number; body: string } | null>(null)
-  const [mention, setMention] = useState<{ start: number; q: string } | null>(null)
-  const box = useRef<HTMLTextAreaElement>(null)
+  const [editing, setEditing] = useState(0)
   const load = async () => {
     try {
       setList(await dapi.comments(card.id))
@@ -404,43 +401,11 @@ function Comments({ card, view, me, tick }: { card: Card; view: BoardView; me: n
   useEffect(() => { void load() }, [card.id, tick])
   // People to mention: the board's (their names shown, their user names
   // written).
-  const found = mention ? view.people.filter((p) => p.name.toLowerCase().includes(mention.q) || (p.username ?? '').toLowerCase().startsWith(mention.q)).slice(0, 6) : []
-  const send = async () => {
-    if (!body.trim()) return
-    setBusy(true)
-    try {
-      await dapi.addComment(card.id, body)
-      setBody('')
-      await load()
-    } catch (e) {
-      setError(e)
-    } finally {
-      setBusy(false)
-    }
-  }
+  const find = (q: string) => view.people.filter((p) => p.name.toLowerCase().includes(q) || (p.username ?? '').toLowerCase().startsWith(q)).slice(0, 6)
   return (
     <div className="deck-comments">
-      <form className="deck-comment-box" onSubmit={(e) => { e.preventDefault(); void send() }}>
-        <div className="mention-wrap">
-          <textarea ref={box} aria-label="New comment" placeholder="Comment, @ to mention" maxLength={10000} value={body}
-            onChange={(e) => { setBody(e.target.value); setMention(mentionAt(e.target.value, e.target.selectionStart)) }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void send() }
-              if (e.key === 'Escape' && mention) { e.stopPropagation(); setMention(null) }
-            }} />
-          {mention && found.length > 0 && (
-            <MentionList people={found} onPick={(p) => {
-              const name = p.username ?? p.name
-              const caret = box.current?.selectionStart ?? body.length
-              setBody(body.slice(0, mention.start) + '@' + name + ' ' + body.slice(caret))
-              setMention(null)
-              box.current?.focus()
-            }} />
-          )}
-        </div>
-        <ErrorText error={error} />
-        <div className="actions"><DictateButton target={box} /><Button kind="primary" type="submit" busy={busy}>Post</Button></div>
-      </form>
+      <CommentBox key={card.id} label="New comment" placeholder="Comment, @ to mention" find={find} onSend={async (body) => { await dapi.addComment(card.id, body); await load() }} />
+      <ErrorText error={error} />
       {list === null ? <Loading /> : list.length === 0 ? <p className="muted">No comments</p> : (
         <ul className="deck-comment-list">
           {[...list].reverse().map((c) => (
@@ -450,24 +415,19 @@ function Comments({ card, view, me, tick }: { card: Card; view: BoardView; me: n
                 <div className="deck-comment-head">
                   <strong>{c.author.name || 'Someone'}</strong>
                   <time dateTime={c.createdAt} title={when(c.createdAt)}>{ago(c.createdAt)}{c.editedAt ? ' (edited)' : ''}</time>
-                  {c.author.id === me && editing?.id !== c.id && (
+                  {c.author.id === me && editing !== c.id && (
                     <span className="deck-comment-tools">
-                      <IconButton icon="pencil" label="Edit comment" onClick={() => setEditing({ id: c.id, body: c.body })} />
+                      <IconButton icon="pencil" label="Edit comment" onClick={() => setEditing(c.id)} />
                       <IconButton icon="trash" label="Delete comment" onClick={async () => {
                         try { await dapi.deleteComment(c.id); await load() } catch (e) { setError(e) }
                       }} />
                     </span>
                   )}
                 </div>
-                {editing?.id === c.id ? (
-                  <form className="stack" onSubmit={async (e) => {
-                    e.preventDefault()
-                    try { await dapi.editComment(c.id, editing.body); setEditing(null); await load() } catch (err) { setError(err) }
-                  }}>
-                    <textarea aria-label="Comment" value={editing.body} onChange={(e) => setEditing({ id: c.id, body: e.target.value })} />
-                    <div className="row"><Button type="submit" kind="primary">Save</Button><Button type="button" onClick={() => setEditing(null)}>Cancel</Button></div>
-                  </form>
-                ) : <p className="deck-comment-body">{withMentions(c.body, new Map(c.mentions.map((m) => [m.username.toLowerCase(), m.name])))}</p>}
+                {editing === c.id
+                  ? <CommentBox label="Comment" action="Save" text={c.body} autoFocus find={find} onCancel={() => setEditing(0)}
+                      onSend={async (body) => { await dapi.editComment(c.id, body); setEditing(0); await load() }} />
+                  : <CommentText text={c.body} people={c.mentions} />}
               </div>
             </li>
           ))}

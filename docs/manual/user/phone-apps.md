@@ -29,17 +29,16 @@ You can use Hearth on a phone or tablet in three ways:
 
 ## Installing the Hearth app
 
-Until the app is in the stores, your administrator gives it to you from
-Hearth's own download page.
+Until the app is in the stores, your administrator sends you a link to it.
+The link works for a few days at most; when it is over, ask for a new one.
 
-- Android: you get the app as an APK file to download. When you open it,
+- Android: the link downloads the app as an APK file. When you open it,
   Android asks whether your browser may install apps; allow it for this
   install, then select Install. Later versions update from inside the
   app.
 - iPhone and iPad: the app installs only on devices your organisation has
-  registered with Apple. Your administrator registers your device and
-  sends you an install link, which works for 15 minutes. Open it in
-  Safari on the device and confirm the install.
+  registered with Apple. Your administrator registers your device
+  first. Open the link in Safari on the device, select Install and confirm.
 
 > Note: Hearth refuses an app version your organisation no longer
 > supports. The app then shows "Update Hearth". Install the newer version

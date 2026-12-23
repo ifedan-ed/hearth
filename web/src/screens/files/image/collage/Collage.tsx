@@ -62,7 +62,7 @@ export function Collage({ items, onDone, onClose }: SelectionDialogProps) {
     if (!touched) return onClose()
     void close()
     return false
-  })
+  }, true)
   const swap = (a: number, b: number) => {
     if (a === b) return
     setOrder((o) => swapped(o, a, b))

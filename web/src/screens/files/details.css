@@ -37,7 +37,7 @@
 .dp-field { flex: 1; min-width: 0; min-height: 36px; padding: 0 10px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
 
 /* The activity and comments lists, with each person's picture. */
-.details-pane .feed li { align-items: flex-start; }
+.details-pane .feed > li { align-items: flex-start; }
 .details-pane .feed .avatar { flex: none; margin-top: 1px; }
 
 /* ---- versions ---- */

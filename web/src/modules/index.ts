@@ -34,6 +34,7 @@ import { devices } from './devices'
 import { references } from './references'
 import { backups } from './backups'
 import { talk } from './talk'
+import { savedPages } from './savedPages'
 import { search } from './search'
 
-export const registry = new Registry([home, mail, talk, files, calendar, appointments, contacts, tasks, notes, deck, tables, forms, teams, spaces, settings, help, admin, theming, dictate, encryption, office, copilot, reader, signing, pdf, passwords, photos, immich, pictures, typst, devices, references, backups, search])
+export const registry = new Registry([home, mail, talk, files, calendar, appointments, contacts, tasks, notes, deck, tables, forms, teams, spaces, settings, help, admin, theming, dictate, encryption, office, copilot, reader, signing, pdf, passwords, photos, immich, pictures, typst, devices, references, backups, savedPages, search])

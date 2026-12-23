@@ -139,6 +139,11 @@ func TestRepeats(t *testing.T) {
 		"Every so often":                    {"Every so often", "", ""},
 		"Pills every day at 8pm":            {"Pills", "2026-12-02 20:00", "FREQ=DAILY"},
 		"Pills every day at 8am":            {"Pills", "2026-12-03 08:00", "FREQ=DAILY"},
+		// A day beside the repeat is where it starts.
+		"Call the bank tomorrow 9am every mon": {"Call the bank", "2026-12-07 09:00", "FREQ=WEEKLY;BYDAY=MO"},
+		"Call every wed today at 9am":          {"Call", "2026-12-09 09:00", "FREQ=WEEKLY;BYDAY=WE"},
+		"Water every 3 days starting friday":   {"Water", "2026-12-04", "FREQ=DAILY;INTERVAL=3"},
+		"Rent 10 jan every month":              {"Rent", "2027-01-10", "FREQ=MONTHLY"},
 	} {
 		got := Parse(line, now, names)
 		if g := (want{got.Title, dueText(got), got.RRule}); g != w {

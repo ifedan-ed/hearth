@@ -34,7 +34,7 @@ test('folders for new accounts', async ({ page, baseURL }, info) => {
     await expect(form.getByRole('alert')).toContainText("copilot is kept for Hearth's own use")
     await form.getByRole('button', { name: 'Remove copilot' }).click()
     await form.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
     await expect(form.getByRole('button', { name: 'Save' })).toHaveCount(0)
     await shot(page, info, '50-admin-new-account-folders')
     await page.reload()

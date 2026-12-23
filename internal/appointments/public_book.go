@@ -272,7 +272,7 @@ func (s *Service) showCalendar(w http.ResponseWriter, r *http.Request, x visit, 
 		back.Set("m", p.month.Format("2006-01"))
 	}
 	d.ZonesURL = "/p/zones?to=" + url.QueryEscape(x.v.with("/p/book/"+x.o.page.Slug, back))
-	s.render(w, status, "book", d, x.v)
+	s.render(r.Context(), w, status, "book", d, x.v)
 }
 
 // serveBook is the page's calendar. A POST is the same page carrying what
@@ -367,7 +367,7 @@ func (s *Service) serveForm(w http.ResponseWriter, r *http.Request) {
 			if x.stale {
 				d.Error = "This booking page has changed. Check the details before booking."
 			}
-			s.render(w, http.StatusOK, "form", d, x.v)
+			s.render(r.Context(), w, http.StatusOK, "form", d, x.v)
 		}
 		return
 	}
@@ -379,7 +379,7 @@ func (s *Service) serveForm(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.allowed(ctx, "book:"+r.PathValue("slug")) {
 		d.Error = ErrBusy.Message
-		s.render(w, http.StatusTooManyRequests, "form", d, x.v)
+		s.render(r.Context(), w, http.StatusTooManyRequests, "form", d, x.v)
 		return
 	}
 	if x.mv != nil {
@@ -409,7 +409,7 @@ func (s *Service) serveForm(w http.ResponseWriter, r *http.Request) {
 		}
 	default:
 		d.refused(err)
-		s.render(w, statusOf(err), "form", d, x.v)
+		s.render(r.Context(), w, statusOf(err), "form", d, x.v)
 	}
 }
 
@@ -435,7 +435,7 @@ func (s *Service) move(w http.ResponseWriter, r *http.Request, x visit, start ti
 			}
 		}
 		d.refused(err)
-		s.render(w, statusOf(err), "form", d, x.v)
+		s.render(r.Context(), w, statusOf(err), "form", d, x.v)
 	}
 }
 

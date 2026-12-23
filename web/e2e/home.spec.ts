@@ -153,7 +153,18 @@ test('Files first: recent files with who did what, the day, storage; no request 
   await expect(recent.getByRole('link', { name: /Budget\.csv/ })).toBeVisible()
   await recent.getByRole('button', { name: 'Pictures' }).click()
   await expect(recent).toContainText('Nothing of this kind lately')
+  // PDFs come from the server: one long since pushed out of the ten
+  // files changed last is still there.
+  const c = await api(baseURL!, name, password)
+  await c.raw('PUT', '/files/content?path=%2FLease.pdf', Buffer.from('%PDF-1.4'), 'application/pdf')
+  for (let i = 0; i < 12; i++) await c.raw('PUT', `/files/content?path=%2FLater%20${i}.txt`, Buffer.from('x'), 'text/plain')
+  await c.dispose()
+  await recent.getByRole('button', { name: 'PDFs' }).click()
+  await expect(recent.getByRole('link', { name: /Lease\.pdf/ })).toBeVisible()
   await recent.getByRole('button', { name: 'All', exact: true }).click()
+  // A browser's upload carries its file's time in whole seconds: later
+  // than all of those only in the next one.
+  await page.waitForTimeout(1100)
 
   // Upload puts the file in the top folder and the list shows it.
   await page.locator('input[type=file]:not([webkitdirectory])').setInputFiles({ name: 'Walked.txt', mimeType: 'text/plain', buffer: Buffer.from('walked') })

@@ -5,6 +5,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useUsable } from '../../lib/usable'
+import { useBackCloses } from '../../lib/viewport'
 import { Icon } from '../../ui/icons'
 import { iconOf, isMarkdown, kindOf, parent } from '../files/paths'
 import { isPDF } from '../../modules/pdf'
@@ -14,6 +15,7 @@ import { Brand } from '../Brand'
 import { Btn, Notice, Secret, SignedOutPage } from '../signin'
 import { resolveIn } from '../files/markdown/refs'
 import { base, contentURL } from './links'
+import '../../ui/kinds.css'
 import './public.css'
 
 const PdfView = lazy(() => import('../files/PdfView'))
@@ -230,7 +232,26 @@ function Folder({ share }: { share: PublicShare }) {
       setError(e)
     }
   }
+  // Back closes the open file, then goes up a folder, before it leaves.
+  useBackCloses(path !== '/', () => { void load(parent(path)); return parent(path) === '/' }, true)
+  useBackCloses(!!open, () => setOpen(null), true)
   const crumbs = path.split('/').filter(Boolean)
+  // A folder that is mostly pictures shows them as pictures, under what
+  // else it holds.
+  const pictures = items.filter((it) => it.preview && kindOf(it.mime) === 'image')
+  const gallery = pictures.length > 1 && pictures.length * 2 >= items.filter((it) => !it.isDir).length
+  const rows = gallery ? items.filter((it) => !pictures.includes(it)) : items
+  const at = open ? pictures.findIndex((it) => it.path === open.path) : -1
+  useEffect(() => {
+    if (!open) return
+    const key = (e: KeyboardEvent) => {
+      const to = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0
+      if (e.key === 'Escape') setOpen(null)
+      else if (to && at >= 0 && pictures[at + to]) setOpen(pictures[at + to])
+    }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  })
   return (
     <section className="pub-folder">
       <div className="pub-head">
@@ -249,12 +270,12 @@ function Folder({ share }: { share: PublicShare }) {
       </div>
       {share.note && path === '/' && <p className="pub-note">{share.note}</p>}
       <ErrorText error={error} />
-      {items.length === 0 ? <p className="muted pub-empty">Empty</p> : (
+      {items.length === 0 ? <p className="muted pub-empty">Empty</p> : rows.length > 0 && (
         <ul className="list pub-list">
-          {items.map((it) => (
+          {rows.map((it) => (
             <li key={it.path}>
               <button className="list-main" onClick={() => (it.isDir ? void load(it.path) : inOffice(share, it.name) ? setEditing(it) : setOpen(it))}>
-                <span className="list-icon">
+                <span className={`list-icon ${kindOf(it.mime, it.isDir)}`}>
                   <ListIcon token={share.token} item={it} />
                 </span>
                 <span className="list-text">
@@ -271,11 +292,24 @@ function Folder({ share }: { share: PublicShare }) {
           ))}
         </ul>
       )}
+      {gallery && (
+        <ul className="pub-gallery" aria-label="Pictures">
+          {pictures.map((it) => (
+            <li key={it.path}><button onClick={() => setOpen(it)} aria-label={it.name} title={it.name}>
+              <img src={`${base(share.token)}/preview?path=${encodeURIComponent(it.path)}&w=512&h=512`} alt="" loading="lazy" decoding="async" />
+            </button></li>
+          ))}
+        </ul>
+      )}
       {editing && <Suspense fallback={null}><LinkEditor token={share.token} path={editing.path} name={editing.name} editable={share.officeEdit} onClose={() => setEditing(null)} /></Suspense>}
       {open && (
         <div className="pub-viewer" role="dialog" aria-label={open.name}>
           <div className="pub-viewer-bar">
             <span className="pub-viewer-name">{open.name}</span>
+            {at >= 0 && pictures.length > 1 && <>
+              <button className="icon-btn" aria-label="Previous" disabled={at === 0} onClick={() => setOpen(pictures[at - 1])}><Icon name="chevronLeft" /></button>
+              <button className="icon-btn" aria-label="Next" disabled={at === pictures.length - 1} onClick={() => setOpen(pictures[at + 1])}><Icon name="chevron" /></button>
+            </>}
             {!share.hideDownload && <a className="btn" href={contentURL(share.token, open.path, true)} download>Download</a>}
             <button className="icon-btn" aria-label="Close" onClick={() => setOpen(null)}><Icon name="x" /></button>
           </div>

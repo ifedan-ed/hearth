@@ -1,5 +1,6 @@
 // Formatted text from the clipboard as Markdown (docs/talk-markdown.md,
-// "Pasting"). A browser's copy is HTML; the composer is plain text, so
+// "Pasting"), for every plain field Markdown is written in (format.tsx,
+// attach). A browser's copy is HTML; the field is plain text, so
 // what was bold, a list, a link or a table is written with Markdown's
 // marks and the rest of the HTML is left behind.
 //
@@ -21,9 +22,10 @@ type Block = { text: string; loose: boolean }
 const BLOCKS = new Set(['P', 'DIV', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'ASIDE', 'NAV', 'FIGURE', 'FIGCAPTION', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'UL', 'OL', 'LI', 'TABLE', 'HR', 'DL', 'DT', 'DD', 'ADDRESS'])
 
 // esc keeps characters that would be read as marks as the characters
-// they are: a backslash, a backtick, a star, and an underscore at a
+// they are: a backslash before punctuation (before a letter it is one
+// already: "C:\temp"), a backtick, a star, and an underscore at a
 // word's edge (inside a word it is never a mark).
-const esc = (s: string) => s.replace(/[\\`*]|(^|[^A-Za-z0-9])_|_(?![A-Za-z0-9])/g, (m, lead?: string) => (m.length > 1 ? lead + '\\_' : '\\' + m))
+const esc = (s: string) => s.replace(/\\(?=[!-/:-@[-`{-~]|$)|[`*]|(^|[^A-Za-z0-9])_|_(?![A-Za-z0-9])/g, (m, lead?: string) => (m.length > 1 ? lead + '\\_' : '\\' + m))
 
 // escLine: a line of words that begins like a block (a heading, a
 // quote, a bullet, a number) keeps its first character as a character.

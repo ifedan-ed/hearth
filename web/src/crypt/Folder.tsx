@@ -146,12 +146,7 @@ export function AccountAtRest() {
   const root = useData(() => api<Item>('GET', '/files/stat?path=%2F'))
   if (root.error) return <ErrorText error={root.error} />
   if (!root.data) return <Loading />
-  return (
-    <div className="stack">
-      <h3>All my files, at rest</h3>
-      <EncryptionSection item={root.data} onChanged={() => {}} />
-    </div>
-  )
+  return <EncryptionSection item={root.data} onChanged={() => {}} />
 }
 
 // Speed measures end-to-end encryption on this device: WebCrypto (what

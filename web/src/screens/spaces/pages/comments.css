@@ -5,10 +5,7 @@
 .pc { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border); max-width: 760px; }
 .pc-title { display: flex; align-items: center; gap: 8px; font-size: var(--font-size-400); margin: 0 0 12px; }
 .pc-count { font-size: var(--font-size-200); font-weight: 600; color: var(--muted); }
-.pc-compose { margin-bottom: 16px; }
-/* The comment box: the shared text box (.field), in the page's own type
-   rather than a code field's. */
-.field .pc-box { min-height: 44px; resize: vertical; font-family: inherit; }
+.pc > .comment-box { margin-bottom: 16px; }
 .pc-threads, .pc-replies { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
 .pc-threads { gap: 20px; }
 .pc-thread { display: flex; flex-direction: column; gap: 8px; }
@@ -21,7 +18,6 @@
 .pc-head strong { font-weight: 600; }
 .pc-head time { color: var(--muted); font-size: var(--font-size-200); }
 .pc-head .icon-btn { margin-left: auto; }
-.pc-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pc-scores { margin: 0; font-size: var(--font-size-200); }
 .pc-reactions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .pc-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface); color: var(--text); font: inherit; font-size: var(--font-size-200); cursor: pointer; }

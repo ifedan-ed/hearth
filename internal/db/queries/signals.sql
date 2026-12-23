@@ -26,6 +26,10 @@ WHERE user_id = sqlc.arg(user_id) AND (
                     FROM generate_series(1, cardinality(sqlc.arg(kinds)::text[])) AS i)
     OR (kind = 'person' AND ref = ANY(sqlc.arg(people)::text[])));
 
+-- name: UsedLately :many
+-- What a person used last of one kind, for their own lists of recent files.
+SELECT ref, at FROM signals WHERE user_id = $1 AND kind = $2 ORDER BY at DESC LIMIT $3;
+
 -- name: ClearSignals :exec
 DELETE FROM signals WHERE user_id = $1;
 

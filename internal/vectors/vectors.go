@@ -38,14 +38,17 @@ type Client struct {
 
 // New is a client for collection on the Qdrant at baseURL.
 func New(baseURL, apiKey, collection string) *Client {
-	return &Client{baseURL: strings.TrimRight(baseURL, "/"), apiKey: apiKey, collection: collection,
+	c := &Client{baseURL: strings.TrimRight(baseURL, "/"), apiKey: apiKey, collection: collection,
 		http: &http.Client{Timeout: 60 * time.Second}}
+	c.ok.Store(true)
+	return c
 }
 
 // Collection is the collection's name.
 func (c *Client) Collection() string { return c.collection }
 
-// Healthy is the outcome of the last call.
+// Healthy is the outcome of the last call the caller waited for (true
+// before any).
 func (c *Client) Healthy() bool { return c.ok.Load() }
 
 // Do sends one request about the collection (path is after
@@ -70,7 +73,10 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) (in
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		c.ok.Store(false)
+		// A call its caller gave up says nothing about the store.
+		if ctx.Err() == nil {
+			c.ok.Store(false)
+		}
 		return 0, fmt.Errorf("%w: %v", ErrVectors, err)
 	}
 	defer resp.Body.Close()

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -542,5 +543,51 @@ func TestVersionsFirstMinute(t *testing.T) {
 	}
 	if vs, err := e.svc.Versions(e.ctx, dan, "/m.txt"); err != nil || len(vs) != 3 {
 		t.Fatalf("versions in the first minute: %+v %v", vs, err)
+	}
+}
+
+// Recent files of one kind: what arrived since never pushes them out, a
+// file opened since it changed comes first, and only what one can see.
+func TestRecentOfKind(t *testing.T) {
+	e := newEnv(t, nil)
+	dan, eve := e.user("dan"), e.user("eve")
+	old := e.write(dan, "/Report.pdf", "%PDF-1.4 a")
+	for _, d := range []string{"/Notebooks", "/Notebooks/Field", "/Photos"} {
+		if _, err := e.svc.Mkdir(e.ctx, dan, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.write(dan, "/Notebooks/Field/note.md", "a page of Notes")
+	doc := e.write(dan, "/Letter.docx", "x")
+	for i := range 40 {
+		e.write(dan, fmt.Sprintf("/Photos/%02d.jpg", i), "x")
+	}
+	newer := e.write(dan, "/Newer.pdf", "%PDF-1.4 b")
+	hers := e.write(eve, "/Hers.pdf", "%PDF-1.4 c")
+	list := func(kind string, used ...files.Used) string {
+		t.Helper()
+		nodes, err := e.svc.RecentOf(e.ctx, dan, kind, used, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, n := range nodes {
+			names = append(names, n.Name)
+		}
+		return strings.Join(names, " ")
+	}
+	if got := list(files.KindPDF); got != "Newer.pdf Report.pdf" {
+		t.Fatalf("PDFs: %s", got)
+	}
+	if got := list(files.KindDocument); got != "Letter.docx" {
+		t.Fatalf("documents: %s", got)
+	}
+	if got := strings.Fields(list(files.KindPicture)); len(got) != 5 {
+		t.Fatalf("pictures: %v", got)
+	}
+	later := time.Now().Add(time.Hour)
+	used := []files.Used{{ID: old.ID, At: later}, {ID: hers.ID, At: later}, {ID: doc.ID, At: later}, {ID: newer.ID, At: time.Unix(1, 0)}}
+	if got := list(files.KindPDF, used...); got != "Report.pdf Newer.pdf" {
+		t.Fatalf("PDFs with one opened since: %s", got)
 	}
 }

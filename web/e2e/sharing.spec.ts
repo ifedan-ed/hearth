@@ -163,7 +163,7 @@ test('adding shares by hand', async ({ page, baseURL }, info) => {
   await expect(auto).toHaveAttribute('aria-checked', 'true')
   await auto.click()
   await expect(auto).toHaveAttribute('aria-checked', 'false')
-  await expect(page.getByText('Saved').first()).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible()
   await shot(page, info, 'files-settings-shares')
 
   await o.call('POST', '/shares', { path: '/Waiting', type: 'user', withId: them.id, permissions: 1 })

@@ -2,7 +2,8 @@
 // does: "Call the bank tomorrow 9am #Errands /Phone @money p1" is the task
 // "Call the bank", due tomorrow at 09:00, in the list Errands, its section
 // Phone, the label money, highest priority. Repeats ("every monday",
-// "every 2 weeks") become an RFC 5545 rule with the first date it falls on.
+// "every 2 weeks") become an RFC 5545 rule with the first date it falls on,
+// from the day named beside it ("tomorrow 9am every mon") when there is one.
 //
 // It is pure: the clock, the zone and the names of lists and sections come
 // in, the reading and the places of the words it took (for highlighting
@@ -188,7 +189,7 @@ func (st *state) read(ws []word, i int, names Names) (match, bool) {
 			return match{n: 1, kind: KindPriority, apply: func(st *state) { st.priority, st.hasPrio = p, true }}, true
 		}
 	}
-	if st.rule == nil && st.date == nil && st.moment == nil {
+	if st.rule == nil && st.moment == nil {
 		if r, n := readRepeat(ws, i); n > 0 {
 			return match{n: n, kind: KindRepeat, apply: func(st *state) { st.rule = &r }}, true
 		}
@@ -196,10 +197,10 @@ func (st *state) read(ws []word, i int, names Names) (match, bool) {
 	// A connecting word ("on friday", "at 9am", "by tomorrow") goes with
 	// the date or time after it.
 	lead := 0
-	if (w.key == "on" || w.key == "at" || w.key == "by" || w.key == "due") && i+1 < len(ws) {
+	if (w.key == "on" || w.key == "at" || w.key == "by" || w.key == "due" || w.key == "starting") && i+1 < len(ws) {
 		lead = 1
 	}
-	if st.date == nil && st.moment == nil && st.rule == nil {
+	if st.date == nil && st.moment == nil {
 		if d, c, n := readDate(ws, i+lead, st.now); n > 0 && (lead == 0 || ws[i].key != "at") {
 			return match{n: lead + n, kind: KindDate, apply: func(st *state) {
 				st.date = &d
@@ -208,7 +209,7 @@ func (st *state) read(ws []word, i int, names Names) (match, bool) {
 				}
 			}}, true
 		}
-		if t, n := readMoment(ws, i, st.now); n > 0 {
+		if t, n := readMoment(ws, i, st.now); n > 0 && st.rule == nil {
 			return match{n: n, kind: KindDate, apply: func(st *state) { st.moment = &t }}, true
 		}
 	}
@@ -228,7 +229,13 @@ func (st *state) resolve(res *Result) {
 	case st.moment != nil:
 		res.HasDue, res.Due = true, *st.moment
 	case st.rule != nil:
-		first, ok := st.rule.first(st.now, st.clock)
+		// With a day beside it, the repeat starts there: "tomorrow every
+		// mon" is due the first Monday from tomorrow on.
+		from := st.now
+		if st.date != nil && st.date.After(from) {
+			from = *st.date
+		}
+		first, ok := st.rule.first(from, st.clock)
 		if !ok {
 			return
 		}

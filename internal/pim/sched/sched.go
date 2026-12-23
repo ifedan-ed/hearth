@@ -32,6 +32,7 @@ import (
 	"hearth/internal/mail"
 	"hearth/internal/notifications"
 	"hearth/internal/pim"
+	"hearth/internal/theming"
 )
 
 // Origins of writes this package makes (pim.Change.Origin).
@@ -94,12 +95,15 @@ type Deps struct {
 	AllowPrivateFeeds bool
 	// FeedClient fetches subscriptions; nil: built with the address guard.
 	FeedClient *http.Client
+	// Look is the public pages' colours and name; nil: the default's.
+	Look theming.Looks
 	// Now is the clock (tests); nil: time.Now.
 	Now func() time.Time
 }
 
 // Service schedules, reminds, refreshes and publishes.
 type Service struct {
+	look   theming.Looks
 	pool   *pgxpool.Pool
 	q      *store.Queries
 	pim    *pim.Service
@@ -122,7 +126,7 @@ func New(d Deps) *Service {
 	m := hmac.New(sha256.New, d.MasterKey)
 	m.Write([]byte("pim-imip-answer"))
 	s := &Service{pool: d.Pool, q: store.New(d.Pool), pim: d.PIM, mailer: d.Mailer, notes: d.Notes, jobs: d.Jobs,
-		log: d.Log, origin: strings.TrimRight(d.Origin, "/"), linkKey: m.Sum(nil), feeds: d.FeedClient, now: d.Now}
+		log: d.Log, origin: strings.TrimRight(d.Origin, "/"), linkKey: m.Sum(nil), feeds: d.FeedClient, look: d.Look, now: d.Now}
 	if s.now == nil {
 		s.now = time.Now
 	}

@@ -215,7 +215,7 @@ test('the admins\' signing settings', async ({ page }, info) => {
   await shot(page, info, 'sl16-admin-signing')
   await page.getByLabel('Identity evidence').selectOption('30')
   await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await page.emulateMedia({ colorScheme: 'dark' })
   await shot(page, info, 'sl17-admin-signing-dark')
 })

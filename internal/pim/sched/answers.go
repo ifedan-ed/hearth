@@ -148,13 +148,13 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 	tok := r.PathValue("token")
 	t, err := s.verify(tok)
 	if err != nil {
-		s.page(w, http.StatusNotFound, pageData{Title: "Link not valid", Message: "This answer link is not valid or has expired. Answer the organizer by mail instead."})
+		s.page(r.Context(), w, http.StatusNotFound, pageData{Title: "Link not valid", Message: "This answer link is not valid or has expired. Answer the organizer by mail instead."})
 		return
 	}
 	ctx := r.Context()
 	org, obj, cal, b, err := s.organizerCopy(ctx, t)
 	if err != nil {
-		s.page(w, http.StatusNotFound, pageData{Title: "Event not found", Message: "The organizer has deleted this event or removed you from it."})
+		s.page(r.Context(), w, http.StatusNotFound, pageData{Title: "Event not found", Message: "The organizer has deleted this event or removed you from it."})
 		return
 	}
 	d := pageData{Title: titleOf(cal), When: whenText(cal, nil), Location: text(items(cal)[0], ical.PropLocation),
@@ -169,7 +169,7 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	if cancelled(cal) {
 		d.Message = "This event was cancelled."
-		s.page(w, http.StatusOK, d)
+		s.page(r.Context(), w, http.StatusOK, d)
 		return
 	}
 	// The answer so far, when there is one (not "needs action").
@@ -206,7 +206,7 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			s.log.WarnContext(ctx, "answer not saved", "err", err)
 			d.Message = "Your answer could not be saved. Try again in a moment."
-			s.page(w, http.StatusConflict, d)
+			s.page(r.Context(), w, http.StatusConflict, d)
 			return
 		}
 		name := t.Attendee
@@ -217,5 +217,5 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 		d.Current, d.Done = currentWords[a], true
 		d.Message = "Thank you. " + nameOf(org) + " can see your answer."
 	}
-	s.page(w, http.StatusOK, d)
+	s.page(r.Context(), w, http.StatusOK, d)
 }

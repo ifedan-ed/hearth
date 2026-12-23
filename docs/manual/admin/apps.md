@@ -6,7 +6,7 @@ old builds it still accepts, and sends push notifications.
 
 This page covers:
 
-- the Get the apps page and the releases folder;
+- the releases folder, which holds the app builds;
 - problem reports sent from the apps;
 - signing the contacts and calendars profile;
 - refusing old builds;
@@ -22,22 +22,55 @@ and [Desktop sync](../user/desktop-sync.md).
 
 ## Distributing the apps
 
-Administration > Get the apps lists the app builds this server hands
-out: for each platform (Android, iOS) the latest build first, with its
-version, build number, date, size and commit, and Older versions below.
+Hearth has no page that offers the apps: until they are in the stores,
+you send people a link to a build (see
+[Phone apps](../user/phone-apps.md)).
 
-- Download saves an Android build.
-- Install installs an iOS build on a device that is registered for ad
-  hoc installs, through a link that works for 15 minutes and for that
-  one build.
+A server can hold its own builds in the releases folder. Hearth hands
+them out to:
 
-> Note: Installing an iOS build needs Hearth on https.
+- an administrator who asks for the list
+  (`GET /api/v1/apps/native/releases`);
+- a signed-in person who downloads a build
+  (`GET /api/v1/apps/native/release-files/<file>`, the file's path as one
+  escaped part);
+- a registered iPhone or iPad, through an install link a signed-in person
+  asks for (`POST /api/v1/apps/native/releases/ios/install-link`). The
+  link works for 15 minutes, for that one build, and needs Hearth on
+  https.
 
-![Administration, Get the apps.](../images/admin-get-the-apps.png)
+### Sending someone a link to a build
 
-Builds also update themselves: the apps ask Hearth for the latest
-build's manifest, which is signed, and download the new build from
-Hearth.
+On the server, run:
+
+```sh
+docker compose exec -T hearth /hearth releases link --app hearth --platform ios --days 7
+```
+
+It prints an address to send. Whoever opens it needs no account:
+
+- on an iPhone or iPad it opens a page with the app's name, its version,
+  Install, and when the link ends. An ad hoc build installs only on a
+  device registered with Apple for it;
+- on Android it downloads the build.
+
+| Option | Meaning |
+| --- | --- |
+| `--app` | `hearth` or `talk` |
+| `--platform` | `ios` or `android` |
+| `--build` | the build number; the newest when left out |
+| `--days` | how long the link works, 1 to 7 days; 7 when left out |
+
+The link opens that one build and nothing else. Everyone who has it can
+use it until it ends, so send it only to the people it is for. To end it
+earlier, take the build out of `index.json`. A link that is over says so.
+
+It needs `PUBLIC_URL` on https and `APP_RELEASES_DIR`. The audit log
+says that a link was made (App link created), for which build and until
+when. Hearth keeps no copy of the link and leaves it out of its logs.
+
+> Note: If your reverse proxy writes an access log, that log holds the
+> addresses people open, these links among them.
 
 ### Configuring the releases folder
 
@@ -56,7 +89,7 @@ The folder holds:
 - `index.json`: `{"schema": 1, "releases": [...]}`, newest first. Each
   release has platform, version, build, commit, date, file, sha256, size,
   signer and bundleId.
-- `update-android.json` and `update-ios.json`: the in-app updater's
+- `update-android.json` and `update-ios.json`: the latest builds'
   manifests, each with a `.sig` file beside it holding a base64 Ed25519
   signature over the exact bytes.
 - the builds, under `android/` and `ios/`.
@@ -64,7 +97,7 @@ The folder holds:
 Write a new `index.json` beside the old one and rename it into place;
 Hearth reads it again when it changes.
 
-> Note: Without `APP_RELEASES_DIR`, the page shows no builds.
+> Note: Without `APP_RELEASES_DIR`, there are no builds to hand out.
 
 ## Reading problem reports
 

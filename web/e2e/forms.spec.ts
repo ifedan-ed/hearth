@@ -65,8 +65,8 @@ test('a form made in the editor, answered through its link, summed up', async ({
   // Saved by themselves, the status in the form's bar.
   await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible({ timeout: 10_000 })
   await shot(page, info, 'forms-02-settings')
-  await page.getByRole('button', { name: 'Open', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Take answers', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Stop answers', exact: true })).toBeVisible()
   const form = (await a.call('GET', '/forms')).forms[0]
   const full = await a.call('GET', `/forms/${form.id}`)
   expect(full.settings.audience).toBe('anyone')

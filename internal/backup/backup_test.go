@@ -377,6 +377,11 @@ func TestRestorePersonAndFolder(t *testing.T) {
 	if rep.Files != 2 || !strings.HasPrefix(rep.Folder, "/Restored ") {
 		t.Fatalf("restored %d files into %q: %+v", rep.Files, rep.Folder, rep)
 	}
+	// Bob is told, with a link that opens the folder in Files.
+	var link string
+	if err := w.a.Pool.QueryRow(w.ctx, `SELECT link FROM notifications WHERE user_id = $1 AND subject LIKE 'Files restored into %'`, w.bob.ID).Scan(&link); err != nil || link != files.WebLink(rep.Folder) || !strings.HasPrefix(link, "/files/all/Restored%20") {
+		t.Fatalf("the link to the restored folder: %q, %v", link, err)
+	}
 	if got := read(t, w.a, w.bob, rep.Folder+"/notes.txt"); string(got) != "bob's notes" {
 		t.Fatalf("restored notes: %q", got)
 	}

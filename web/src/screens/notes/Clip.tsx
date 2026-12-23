@@ -3,13 +3,16 @@
 // fragment, which never reaches a server; this tab sends it to Hearth
 // with the person's own session, into the section they pick. The
 // fragment is cleared at once, so a reload does not clip twice.
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { api, ApiError } from '../../api/client'
 import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Button, ErrorText, Field, Loading } from '../../ui/ui'
 import { rememberSection } from './napi'
 import { SectionSelect, useSections } from './SectionSelect'
+
+// Save to archive (Saved pages), for a person with an archive connected.
+const ToArchive = lazy(() => import('../saved/ToArchive'))
 
 // x: the page was too long, and its end is left out (bookmarklet.ts).
 type Clip = { u: string; t: string; h: string; s: boolean; x: boolean }
@@ -69,6 +72,7 @@ export function ClipScreen() {
           <ErrorText error={error instanceof ApiError ? error : error ? new Error('The page could not be clipped') : null} />
           <div className="actions">
             <Button onClick={() => window.close()}>Cancel</Button>
+            {clip.u && <Suspense fallback={null}><ToArchive url={clip.u} /></Suspense>}
             <Button kind="primary" busy={busy} disabled={!section} onClick={() => void save()}>Save to Notes</Button>
           </div>
         </div>

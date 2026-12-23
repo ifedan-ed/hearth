@@ -195,3 +195,39 @@ func (q *Queries) SignalsOf(ctx context.Context, arg SignalsOfParams) ([]Signals
 	}
 	return items, nil
 }
+
+const usedLately = `-- name: UsedLately :many
+SELECT ref, at FROM signals WHERE user_id = $1 AND kind = $2 ORDER BY at DESC LIMIT $3
+`
+
+type UsedLatelyParams struct {
+	UserID int64
+	Kind   string
+	Limit  int32
+}
+
+type UsedLatelyRow struct {
+	Ref string
+	At  time.Time
+}
+
+// What a person used last of one kind, for their own lists of recent files.
+func (q *Queries) UsedLately(ctx context.Context, arg UsedLatelyParams) ([]UsedLatelyRow, error) {
+	rows, err := q.db.Query(ctx, usedLately, arg.UserID, arg.Kind, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UsedLatelyRow{}
+	for rows.Next() {
+		var i UsedLatelyRow
+		if err := rows.Scan(&i.Ref, &i.At); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

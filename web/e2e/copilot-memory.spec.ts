@@ -26,7 +26,7 @@ test('copilot: instructions, memory and a project', async ({ page, baseURL }, in
   await gotoSettings(page, 'Copilot')
   await page.getByLabel('Instructions', { exact: true }).fill('Answer in French.')
   await page.locator('.cp-text-setting').filter({ has: page.getByLabel('Instructions', { exact: true }) }).getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await page.getByLabel('Memory', { exact: true }).fill('Grows tomatoes.')
   await page.locator('.cp-text-setting').filter({ has: page.getByLabel('Memory', { exact: true }) }).getByRole('button', { name: 'Save' }).click()
   await page.reload()

@@ -85,9 +85,8 @@
 
 /* The signer's own page. */
 .sign-link { min-height: calc(100 * var(--dvh)); background: var(--background, var(--surface)); color: var(--text); }
-.sign-link-bar { display: flex; align-items: baseline; gap: 12px; padding: calc(12px + var(--safe-top)) max(20px, var(--safe-right)) 12px max(20px, var(--safe-left)); background: var(--header-bg, var(--accent)); color: var(--header-text, #fff); }
-.sign-link-bar .muted { color: inherit; opacity: .8; }
-.sign-link-brand { font-weight: 600; font-size: var(--font-size-400); }
+.sign-link-bar { display: flex; align-items: baseline; gap: 12px; padding: calc(12px + var(--safe-top)) max(20px, var(--safe-right)) 12px max(20px, var(--safe-left)); border-bottom: 1px solid var(--border-dark); }
+.sign-link-brand { color: var(--accent); font-weight: 600; font-size: var(--font-size-400); }
 .sign-link-main { padding: 20px; max-width: 1400px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
 .sign-link-head h1 { margin: 0 0 4px; font-size: var(--font-size-600); overflow-wrap: anywhere; }
 .sign-link-head { display: flex; flex-direction: column; gap: 8px; }

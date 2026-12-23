@@ -270,13 +270,17 @@ have none.
 1. Type in Add a comment and select Post. Type @ and the first letters
    of a name to mention someone; only people who can see the page are
    offered, and they are told under the bell, on their phones and by
-   mail.
+   mail. The arrow keys and Enter choose from the list too.
 2. Select Reply under a comment to answer it. Replies stay under the
    comment they answer.
 3. Select React to add a reaction; select a reaction again to take it
    back.
 4. Open More on your own comment to edit or delete it. Managers can
    delete any comment.
+
+While you write, a row of buttons under the field formats the words you
+selected: Bold, Italic, Code, List, Quote and Link. See
+[Formatting a comment](#formatting-a-comment).
 
 New comments appear while the page is open. News cards show how many
 comments a post has. Pages published to the web never show comments.
@@ -285,6 +289,32 @@ When moderation is on, a comment may be held for review: it shows Held
 for review to you and the space's managers until a manager approves it,
 from the comment itself or from Approvals. A comment that is refused is
 not posted, and a short reason says why.
+
+### Formatting a comment
+
+Comments are written in Markdown, under pages, on
+[files](files.md#adding-comments) and on [cards](deck.md) alike.
+
+| Type | To get |
+|---|---|
+| `**bold**` | bold |
+| `*italic*` or `_italic_` | italic |
+| `~~struck~~` | struck-through text |
+| `[words](https://example.com)` | a link |
+| `- item` | a bulleted list; indent an item by two spaces to nest it |
+| `1. item` | a numbered list |
+| `> text` | a quote |
+| `` `code` `` | code in a line |
+| three backticks on a line, the code, three backticks on a line | a block of code |
+
+Enter in a list or a quote starts the next line with its mark; Enter on
+an empty one ends it. With a keyboard, Ctrl+B makes the selection bold,
+Ctrl+I italic, Ctrl+E code and Ctrl+K a link (Cmd on a Mac), and
+Ctrl+Enter posts the comment. Text copied with its formatting is pasted
+with Markdown's marks.
+
+> Note: Headings show as a line in bold. Tables, pictures and HTML are not
+> drawn: a table and HTML show as typed, a picture as a link.
 
 ## Using the wiki
 

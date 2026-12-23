@@ -364,6 +364,9 @@ func newETag() string {
 	return hex.EncodeToString(b)
 }
 
+// MimeOf is mimeOf for a file that is not in Files (a saved page's).
+func MimeOf(name string) string { return mimeOf(name, false) }
+
 // mimeOf is the type by the name's extension (never by sniffing: cheap, and
 // what every client expects).
 func mimeOf(name string, isDir bool) string {
@@ -398,7 +401,7 @@ var extraTypes = map[string]string{
 	".pef": "image/x-pentax-pef",
 	// Videos: the image has no system type table, and Go's own lacks these.
 	".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".3gp": "video/3gpp", ".webm": "video/webm",
-	".avi": "video/x-msvideo", ".mts": "video/mp2t", ".m2ts": "video/mp2t",
+	".avi": "video/x-msvideo", ".ogv": "video/ogg", ".mts": "video/mp2t", ".m2ts": "video/mp2t",
 	".mkv": "video/x-matroska", ".m4a": "audio/mp4", ".m4b": "audio/mp4", ".flac": "audio/flac", ".opus": "audio/ogg",
 	".epub": "application/epub+zip", ".odt": "application/vnd.oasis.opendocument.text",
 	".ods": "application/vnd.oasis.opendocument.spreadsheet", ".odp": "application/vnd.oasis.opendocument.presentation",

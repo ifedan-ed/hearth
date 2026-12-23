@@ -7,6 +7,7 @@ import { can, filesApi, P, urls, type Item } from './fapi'
 import { NewFolder } from './NewFolder'
 import { crumbs, iconOf, join, kindOf, validName, type Kind } from './paths'
 import { selectFileName, selectFolderName } from './selectName'
+import '../../ui/kinds.css'
 import '../../ui/shared.css'
 
 const pageKinds = new Set<Kind>(['pdf', 'doc', 'sheet', 'slides'])

@@ -255,11 +255,11 @@ func TestTokens(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	tk.now = func() time.Time { return now }
 	r := Release{SHA256: strings.Repeat("cd", 32)}
-	tok, err := tk.Mint(r)
-	if err != nil {
+	tok, ends, err := tk.Mint(r, TokenTTL)
+	if err != nil || !ends.Equal(now.Add(TokenTTL)) {
 		t.Fatal(err)
 	}
-	if sum, err := tk.Check(tok); err != nil || hex.EncodeToString(sum) != r.SHA256 {
+	if sum, until, err := tk.Check(tok); err != nil || !until.Equal(ends) || hex.EncodeToString(sum) != r.SHA256 {
 		t.Fatalf("check %x %v", sum, err)
 	}
 	// Tampered: every byte flipped in turn.
@@ -267,29 +267,39 @@ func TestTokens(t *testing.T) {
 	for i := range raw {
 		b := bytes.Clone(raw)
 		b[i] ^= 1
-		if _, err := tk.Check(base64.RawURLEncoding.EncodeToString(b)); !errors.Is(err, ErrToken) {
+		if _, _, err := tk.Check(base64.RawURLEncoding.EncodeToString(b)); !errors.Is(err, ErrToken) {
 			t.Fatalf("byte %d flipped: %v", i, err)
 		}
 	}
 	for _, bad := range []string{"", "x", tok[:len(tok)-1], tok + "A", strings.ReplaceAll(tok, "-", "+")} {
-		if _, err := tk.Check(bad); !errors.Is(err, ErrToken) && bad != tok {
+		if _, _, err := tk.Check(bad); !errors.Is(err, ErrToken) && bad != tok {
 			t.Fatalf("Check(%q) = %v", bad, err)
 		}
 	}
 	// Another instance's key makes tokens this one refuses.
 	other, _ := NewTokens(bytes.Repeat([]byte{2}, 32))
 	other.now = tk.now
-	if _, err := other.Check(tok); !errors.Is(err, ErrToken) {
+	if _, _, err := other.Check(tok); !errors.Is(err, ErrToken) {
 		t.Fatalf("other key: %v", err)
 	}
 	// Expiry: good a second before, refused at TokenTTL.
 	now = now.Add(TokenTTL - time.Second)
-	if _, err := tk.Check(tok); err != nil {
+	if _, _, err := tk.Check(tok); err != nil {
 		t.Fatalf("before expiry: %v", err)
 	}
 	now = now.Add(time.Second)
-	if _, err := tk.Check(tok); !errors.Is(err, ErrToken) {
+	if _, _, err := tk.Check(tok); !errors.Is(err, ErrToken) {
 		t.Fatalf("at expiry: %v", err)
+	}
+	// A link that is over is told apart from a made-up one, and none can be
+	// made for longer than a week.
+	if _, _, err := tk.Check(tok); !errors.Is(err, ErrExpired) {
+		t.Fatalf("over: %v", err)
+	}
+	for _, ttl := range []time.Duration{0, -time.Hour, MaxLinkTTL + time.Second} {
+		if _, _, err := tk.Mint(r, ttl); err == nil {
+			t.Fatalf("a link of %s made", ttl)
+		}
 	}
 }
 

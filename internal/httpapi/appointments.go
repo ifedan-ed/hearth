@@ -143,7 +143,7 @@ func (s *Server) registerAppointments() {
 			if in.Dest != "" && in.Dest != "iframe" || in.Site != "" && in.Site != "same-origin" {
 				return nil, fault.Forbidden
 			}
-			html, err := s.appts.Preview(ctx, puser(principal(ctx)), in.Draft, in.Step, in.Language)
+			html, policy, err := s.appts.Preview(ctx, puser(principal(ctx)), in.Draft, in.Step, in.Language)
 			if err != nil {
 				return nil, err
 			}
@@ -152,7 +152,7 @@ func (s *Server) registerAppointments() {
 				hctx.SetHeader("Cache-Control", "no-store")
 				hctx.SetHeader("X-Content-Type-Options", "nosniff")
 				hctx.SetHeader("X-Frame-Options", "SAMEORIGIN")
-				hctx.SetHeader("Content-Security-Policy", appointments.PreviewCSP)
+				hctx.SetHeader("Content-Security-Policy", policy)
 				hctx.SetStatus(http.StatusOK)
 				_, _ = hctx.BodyWriter().Write([]byte(html))
 			}}, nil

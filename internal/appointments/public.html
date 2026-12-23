@@ -4,7 +4,7 @@
 <title>{{.Title}}</title><style>{{.CSS}}</style>{{if not .Preview}}<script>{{.JS}}</script>{{end}}</head>
 <body>{{end}}
 
-{{define "foot"}}<p class="foot">Hearth</p></main></body></html>{{end}}
+{{define "foot"}}<p class="foot">{{.Site}}</p></main></body></html>{{end}}
 
 {{define "facts"}}<p class="owner">{{.Owner}}</p><h1>{{.Heading}}</h1>
 {{if .Facts}}<ul class="facts">{{range .Facts}}<li>{{template "i" .Icon}}<span>{{.Text}}</span></li>{{end}}</ul>{{end}}{{end}}

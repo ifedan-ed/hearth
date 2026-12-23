@@ -594,7 +594,6 @@ export function TimeZone() {
           {zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}
         </select>
       </div>
-      <p className="muted">The calendar shows times in it, and reminders and all-day events follow it.</p>
       <ErrorText error={save.error} />
       <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Save</Button></div>
     </form>

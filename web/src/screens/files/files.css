@@ -52,7 +52,7 @@
 .ficon img { width: 100%; height: 100%; object-fit: cover; }
 .ficon, .fcard .thumb { position: relative; }
 .kbadge { position: absolute; right: 1px; bottom: 1px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-sm);
-  background: var(--surface); color: var(--accent); box-shadow: 0 0 0 1px var(--border); }
+  background: var(--surface); box-shadow: 0 0 0 1px var(--border); }
 .fcard .thumb .kbadge { width: 24px; height: 24px; right: 6px; bottom: 6px; }
 /* A page preview (PDF, document) shows the top of the page with its edge
    drawn, so a mostly white page never vanishes into a white row. */
@@ -88,7 +88,8 @@
    sticks right under the app's bar (.bar-top, set while selecting). */
 .bar-top .files-head { position: static; }
 .bar-top > .selbar:not(.foot) { top: var(--bar); }
-.fcard .thumb { height: 120px; flex: none; border-radius: var(--radius-sm); background: var(--surface-2); display: grid; place-items: center; overflow: hidden; color: var(--muted); }
+:where(.fcard) .thumb { color: var(--muted); }
+.fcard .thumb { height: 120px; flex: none; border-radius: var(--radius-sm); background: var(--surface-2); display: grid; place-items: center; overflow: hidden; }
 .fcard .thumb img { width: 100%; height: 100%; object-fit: cover; }
 .fcard .thumb.pdf, .fcard .thumb.doc, .fcard .thumb.sheet, .fcard .thumb.slides { background: var(--paper); box-shadow: inset 0 0 0 1px var(--border); }
 .fcard .thumb.pdf img, .fcard .thumb.doc img, .fcard .thumb.sheet img, .fcard .thumb.slides img { object-position: top; }
@@ -111,11 +112,10 @@
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; overflow-wrap: anywhere; }
 .feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.feed li { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); font-size: var(--font-size-300); }
-.feed li:first-child { border-top: 0; }
+.feed > li { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); font-size: var(--font-size-300); }
+.feed > li:first-child { border-top: 0; }
 .feed .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .feed time { color: var(--muted); font-size: var(--font-size-200); white-space: nowrap; }
-.comment-box textarea { width: 100%; min-height: 70px; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
 
 /* viewer */
 .viewer { position: fixed; inset: 0; z-index: 60; background: var(--media-bg); color: var(--on-colour); display: flex; flex-direction: column; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
@@ -138,7 +138,8 @@
 .viewer-text { width: min(960px, 100%); height: 100%; overflow: auto; margin: 0; padding: 20px 24px; background: var(--surface); color: var(--text); font: var(--font-size-300)/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* An HTML page working (Viewer.tsx, PageFrame), as wide as the text view and the stage's height. */
 .viewer-stage .viewer-page { display: block; width: min(1200px, 100%); height: 100%; border: solid var(--border-dark); border-width: 0 1px; background: var(--paper); }
-.viewer-none { display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--on-colour); }
+.viewer-none { display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--muted); }
+.viewer-sheet { width: min(720px, 100%); align-self: start; padding: 16px; background: var(--surface); border: 1px solid var(--border-dark); border-radius: var(--radius); }
 
 .flat-path { color: var(--muted); font-size: var(--font-size-200); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A flat list's name and its folder are two lines of one row: the row is

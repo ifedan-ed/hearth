@@ -39,7 +39,7 @@
 /* A Standard room's mark (the server can read it): an open lock in the
    muted colour, after the name in the list and the chat's header. */
 .talk-kind-mark { display: inline-flex; flex: none; color: var(--muted); }
-.talk-row-top .talk-kind-mark .icon { color: var(--muted); }
+.talk-row-top :is(.talk-kind-mark, .talk-muted-mark) .icon { color: var(--muted); }
 .talk-room-title h1 .talk-kind-mark { margin-left: 4px; vertical-align: -2px; }
 .talk-row.unread .talk-row-time { color: var(--accent); font-weight: 600; }
 .talk-row-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--font-size-300); min-height: 1.2em; }
@@ -50,7 +50,6 @@
 /* A muted chat: its count in grey (no accent pulls the eye), a bell-off mark by its name. */
 .talk-unread.muted { background: var(--muted); }
 .talk-muted-mark { display: inline-flex; }
-.talk-row-top .talk-muted-mark .icon { color: var(--muted); }
 
 /* Skeletons: rows and bubbles of the real sizes while the first answer
    comes. */
@@ -128,7 +127,7 @@
   line-height: var(--line-height-300); font-size: var(--font-size-300); box-shadow: 0 1px 1px var(--shadow-ambient); }
 /* One's own: Fluent's soft brand fill (colorBrandBackground2), as Teams
    draws them; others on the plain surface. */
-.talk-msg.mine .talk-bubble { background: var(--accent-soft); border-color: transparent; color: var(--accent-soft-text); box-shadow: none; }
+.talk-msg.mine .talk-bubble { background: var(--accent-soft); color: var(--accent-soft-text); box-shadow: none; }
 .talk-msg.mine .talk-msg-meta { color: var(--accent-soft-text); opacity: .75; }
 /* The run's last bubble has a tail at its bottom outer corner, in the
    bubble's own colour; the others in the run stack with smaller inner
@@ -149,7 +148,6 @@
 .talk-msg-meta { float: right; margin: 6px 0 -4px 12px; font-size: var(--font-size-100); line-height: var(--line-height-200); color: var(--muted); display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
 .talk-tick { display: inline-flex; }
 .talk-tick.read { color: var(--accent); }
-.talk-msg.mine .talk-tick.read { color: var(--accent); opacity: 1; }
 .talk-unreadable { color: var(--muted); font-style: italic; }
 .talk-failed { color: var(--danger); font-weight: 600; }
 .talk-retry { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
@@ -175,6 +173,10 @@
    at the right: the microphone, or send once there are words; clear of
    the phone's keyboard and home bar. */
 .talk-composer { display: flex; flex-direction: column; gap: 6px; padding: 8px 16px calc(12px + var(--safe-bottom)); background: transparent; }
+/* The formatting bar over the field, as wide as the field's row. */
+.talk-composer .format-bar { max-width: 912px; width: 100%; margin: 0 auto; box-sizing: border-box; padding: 0 44px; }
+.talk-compose-box .icon-btn[aria-pressed='true'] { color: var(--accent); }
+@media (pointer: coarse) { .talk-composer .format-bar { padding: 0; justify-content: space-around; } }
 .talk-compose-row { display: flex; align-items: flex-end; gap: 6px; max-width: 912px; width: 100%; margin: 0 auto; }
 .talk-compose-row > .talk-plus { flex: none; width: 40px; height: 40px; color: var(--text); }
 .talk-compose-box { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 0; padding: 2px 4px 2px 12px; border: 1px solid var(--border-dark);

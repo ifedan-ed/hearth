@@ -109,6 +109,8 @@ import (
 	"hearth/internal/readaudit"
 	"hearth/internal/reader"
 	"hearth/internal/references"
+	"hearth/internal/savedpages"
+	"hearth/internal/savedpages/archivebox"
 	"hearth/internal/scan"
 	"hearth/internal/scim"
 	"hearth/internal/secretbox"
@@ -328,6 +330,8 @@ type App struct {
 	// Immich is people's own Immich, connected in Settings
 	// (internal/immichlive).
 	Immich *immichlive.Service
+	// SavedPages is people's own page archives (internal/savedpages).
+	SavedPages *savedpages.Service
 	// Load is the machine's load, read for the job lanes' pause.
 	Load *jobs.ProcLoad
 	// Backup is the server's own backup (internal/backup).
@@ -595,6 +599,8 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 			return a, fmt.Errorf("IMMICH_CACHE_DIR: %w", err)
 		}
 	}
+	// A person's own page archive (Settings, Saved pages), read live.
+	a.SavedPages = savedpages.New(savedpages.Deps{Pool: a.Pool, Box: box, Log: a.Log, Open: archivebox.Open})
 	a.Immich = immichlive.New(immichlive.Deps{Pool: a.Pool, Box: box, Log: a.Log, Cache: immichCache})
 	// Photos: an index over pictures already in Files, its work in the
 	// job lanes above.
@@ -612,7 +618,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		schedMail = mailer
 	}
 	a.Sched = sched.New(sched.Deps{Pool: a.Pool, PIM: a.PIM, Mailer: schedMail, Notes: a.notes, Jobs: a.Jobs,
-		Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey})
+		Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey, Look: a.themes.PageLook})
 	a.Sched.Register()
 	// Appointments: booking pages and date polls over Calendar's free
 	// time; its mail and reminders run on the scheduler.
@@ -621,7 +627,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		apptMail = mailer
 	}
 	a.Appointments = appointments.New(appointments.Deps{Pool: a.Pool, PIM: a.PIM, Mailer: apptMail, Notes: a.notes, Jobs: a.Jobs,
-		Limit: publink.NewLimiter(a.KV, "appt"), Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey})
+		Limit: publink.NewLimiter(a.KV, "appt"), Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey, Look: a.themes.PageLook})
 	a.Appointments.Register()
 	a.Mounts = mounts.New(a.Pool, a.KV, box, a.Files, cfg.Files.LocalRoots, cfg.Origin(), cfg.Files.OwnStorageAllowPrivate)
 	// Spaces: a space is made with each team, in the team's transaction
@@ -671,7 +677,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// Forms: answers as rows of the owner's table, uploads into their
 	// Files, a public link (under the sharing policy) while anyone may
 	// answer.
-	a.Forms = forms.New(forms.Deps{Pool: a.Pool, Tables: a.Tables, Links: pubLinks, Files: a.Files, Notes: a.notes, Origin: cfg.Origin(), Log: a.Log})
+	a.Forms = forms.New(forms.Deps{Pool: a.Pool, Tables: a.Tables, Links: pubLinks, Files: a.Files, Notes: a.notes, Origin: cfg.Origin(), Look: a.themes.PageLook, Log: a.Log})
 	// The one LiteLLM client: comment moderation and the Copilot.
 	models := llm.New(cfg.LiteLLM.URL, cfg.LiteLLM.Key)
 	a.Moderation = moderation.New(a.Pool, models, nil, a.Log)
@@ -1241,10 +1247,12 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		webErrs = we
 		a.cleanup = append(a.cleanup, we.Flush)
 	}
-	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, SigninWays: a.SigninWays, Kerberos: a.Kerberos, MailProv: a.MailProv, MailAdmin: a.MailAdmin, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Immich: a.Immich, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
+	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, SigninWays: a.SigninWays, Kerberos: a.Kerberos, MailProv: a.MailProv, MailAdmin: a.MailAdmin, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Immich: a.Immich, SavedPages: a.SavedPages, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
 		Spaces: a.Spaces, Moderation: a.Moderation, Tables: a.Tables, Forms: a.Forms, Archives: a.Archives, Links: a.Links, StarterFolders: a.StarterFolders, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
 		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, TalkBots: a.TalkBots, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, Compare: a.Compare, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
-		MailConsole:   mailconsole.New(a.Config, a.KV),
+		MailConsole: mailconsole.New(a.Config, a.KV),
+		// One install asks for three things; a link is for a few people.
+		InstallLimit:  publink.NewLimiterOf(a.KV, "applink", 60, publink.Window),
 		PlugNmeet:     a.PlugNmeet,
 		Conferences:   a.Conferences,
 		BigBlueButton: a.BigBlueButton, MeetingSettings: a.MeetingSettings,

@@ -24,6 +24,8 @@ The navigation on the left has:
 - Activity: what happened to your files and who did it.
 - Library: your books and PDFs for reading, and Highlights: what you
   marked in them. See [Reader and Library](reader.md).
+- Saved pages: the web pages in your ArchiveBox, once you have connected
+  it. See [Saved pages](saved-pages.md).
 - Needs my signature: PDFs others asked you to sign. See
   [Asking others to sign](pdf.md#asking-others-to-sign).
 - At the foot: Trash, how much storage you use, and Files settings
@@ -112,6 +114,9 @@ editors (see [Editing Markdown files](office.md#editing-markdown-files)).
 2. Click Edit.
 3. Change the text.
 4. Click Save, or press Ctrl+S (Cmd+S on a Mac).
+
+A .csv file opens as a table, up to its first 1,000 rows. Select Table to
+see its text instead; Edit always edits the text.
 
 Select Wrap lines to fit long lines to the screen. Turn it off to
 scroll sideways. In a .txt file, select Fixed width to line up columns
@@ -411,8 +416,10 @@ content it replaces is kept as a version too.
 
 ### Adding comments
 
-Type in New comment and click Post. You can edit or delete your own
-comments. Everyone who can see the file sees its comments.
+Type in New comment and click Post. The buttons under the field format
+the words you selected; comments take Markdown (see
+[Formatting a comment](spaces.md#formatting-a-comment)). You can edit or
+delete your own comments. Everyone who can see the file sees its comments.
 
 ### Tagging files
 

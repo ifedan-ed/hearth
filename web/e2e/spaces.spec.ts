@@ -72,14 +72,14 @@ test('spaces: menu, home, hub, settings, access, sections, members, contents, se
   await page.getByLabel('Link 1 address').fill('/files')
   await shot(page, info, 'spaces-04-settings')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await expect(page.locator('.space-topnav').getByRole('link', { name: 'Policies' })).toBeVisible()
 
   // The team's space joins the hub: the hub's bar shows above it.
   await page.goto(`/spaces/${space.slug}/settings`)
   await page.getByLabel('Joined hub').selectOption({ label: `News ${owner}` })
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   const hubBar = page.getByRole('navigation', { name: `Hub News ${owner}` })
   await expect(hubBar).toBeVisible()
   await expect(hubBar.getByRole('link', { name: 'Policies' })).toBeVisible()

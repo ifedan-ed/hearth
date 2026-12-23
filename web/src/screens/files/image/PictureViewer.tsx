@@ -31,7 +31,7 @@ export function PictureViewer({ item, items, onOpen, onClose, onDetails }: OpenW
   const [zoomed, setZoomed] = useState(false)
   const stage = useRef<StageHandle>(null)
   const pictures = !!currentBoot()?.pictures
-  useBackCloses(true, onClose)
+  useBackCloses(true, onClose, true)
   useEffect(() => { setTurn(0); setMode('view') }, [item.id])
   useEffect(() => {
     if (mode !== 'view') return

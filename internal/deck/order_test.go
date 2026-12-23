@@ -3,6 +3,7 @@ package deck
 import (
 	"encoding/json"
 	"os"
+	"slices"
 	"testing"
 )
 
@@ -45,7 +46,12 @@ func TestPlace(t *testing.T) {
 func TestMentionNames(t *testing.T) {
 	got := mentionNames("Ask @bea and @Bea, (@carl.) mail a@b.c too")
 	want := []string{"bea", "carl"}
-	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+	if !slices.Equal(got, want) {
+		t.Fatalf("%v", got)
+	}
+	// Inside Markdown's marks, and never out of an address.
+	got = mentionNames("**@bea** [@carl](https://x.org/@dan) _@eve_ ~~@fay~~")
+	if want := []string{"bea", "carl", "eve_", "eve", "fay"}; !slices.Equal(got, want) {
 		t.Fatalf("%v", got)
 	}
 }

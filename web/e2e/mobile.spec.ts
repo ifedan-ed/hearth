@@ -22,6 +22,7 @@ import { pickDay, pickTime } from './booking'
 import { api, fillSignIn, makeUser, nav, password, placeShare, section, sendChat, signedIn, signIn, unique, uploadFile } from './helpers'
 import { boxes, connect, deliver, message } from './mail'
 import { audit, auditDir, barFaults, simulateInsets, type Finding } from './phone-audit'
+import { savedPagesFor } from './savedpages'
 import { signButton } from './signing-helpers'
 
 test.setTimeout(600_000)
@@ -206,6 +207,8 @@ async function seed(baseURL: string, info: TestInfo) {
     const sh = await o.call('POST', '/shares', { path: '/Club plans', type: 'user', withId: me.id, permissions: 1 })
     await o.dispose()
     await placeShare(baseURL, who, sh.id)
+    // Saved pages, from the stand-in archive.
+    await savedPagesFor(baseURL, who, pw)
   }
 
   const cols = (await a.call('GET', '/pim/collections')).collections as { id: number; kind: string }[]
@@ -698,6 +701,21 @@ test('PDF workspace, the reader, Office', async ({ page, baseURL }, info) => {
     await page.goto('/files/library')
     await page.waitForTimeout(800)
     await w.step('library')
+  })
+  // The page archive (saved-pages.spec.ts); not on live, which has no
+  // stand-in.
+  if (!live) await w.part('saved-pages', async () => {
+    await page.goto('/files/saved')
+    await expect(page.getByRole('list', { name: 'Saved pages' })).toBeVisible()
+    await w.step('saved-pages')
+    await page.getByRole('button', { name: 'Save a link' }).click()
+    await w.step('saved-pages-add')
+    await page.keyboard.press('Escape')
+    await page.getByRole('link', { name: 'A year in a small garden' }).click()
+    await expect(page.getByRole('article')).toBeVisible()
+    await w.step('saved-page-text')
+    await page.getByRole('tab', { name: 'As saved' }).click()
+    await w.step('saved-page-as-saved', { focus: false })
   })
   await w.part('office', async () => {
     await page.goto(`/office/${s.ids.docx}`)

@@ -165,6 +165,8 @@ test('dictate into a task note, an event description and a comment; the settings
   const details = page.getByRole('complementary', { name: 'Details' })
   await section(details, 'Comments')
   const comment = details.getByLabel('New comment')
+  // The microphone is in the row that shows while one writes.
+  await comment.click()
   await dictate(page, info, details.locator('.dictate-btn'), 'd10-comment-grey',
     () => expect(comment).toHaveValue(/Is the echo booked\?/, { timeout: 20_000 }))
   await details.getByRole('button', { name: 'Post' }).click()

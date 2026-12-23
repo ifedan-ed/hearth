@@ -173,7 +173,7 @@ test('Ctrl or Cmd-click on a title opens Notes and PDF in new tabs', async ({ pa
   await page.goto('/pdf')
   const pdf = page.locator('.pdf-recent').getByRole('link', { name: /doc\.pdf/ })
   tab = await newTab(context, () => pdf.click({ modifiers: ['ControlOrMeta'] }))
-  await expect(tab).toHaveURL(/\/pdf\/\d+$/)
+  await expect(tab).toHaveURL(/\/pdf\/\d+\?from=\/pdf$/)
   await expect(tab.getByText('Hearth test PDF page 1')).toBeVisible({ timeout: 60_000 })
   await tab.close()
   await expect(page).toHaveURL(/\/pdf$/)

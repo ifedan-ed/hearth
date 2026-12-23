@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -19,12 +20,23 @@ import (
 // and then the IPA that manifest names, without the browser's cookies. So
 // those two addresses carry a short-lived token instead of a session: an
 // HMAC under a key derived from the master key, over the expiry and the
-// release's SHA-256. A token opens exactly one build for TokenTTL, and a
-// build replaced under the same path no longer matches it.
+// release's SHA-256. A token opens exactly one build until it expires, and
+// a build replaced under the same path no longer matches it.
+//
+// The same token makes the links an operator sends to people (`hearth
+// releases link`): a page with Install for an iPhone, the file itself for
+// any other build. Those last days, never more than MaxLinkTTL.
 
 // TokenTTL is how long an install link works: long enough for a person
 // to confirm the system's prompt and download a large IPA on a slow line.
 const TokenTTL = 15 * time.Minute
+
+// MaxLinkTTL is the longest an operator's link may work.
+const MaxLinkTTL = 7 * 24 * time.Hour
+
+// LinkPath is where a token's page or build is, under the instance's
+// address.
+const LinkPath = "/app-install/"
 
 // The token's bytes: 8 of expiry (Unix seconds, big-endian), 32 of the
 // release's SHA-256, 32 of HMAC-SHA-256 over the first 40.
@@ -36,6 +48,9 @@ const (
 // ErrToken is an install token that is malformed, tampered with or
 // expired; the routes answer 404 for it, as for an unknown one.
 var ErrToken = errors.New("appreleases: bad install token")
+
+// ErrExpired is a token that was good and is over: an ErrToken too.
+var ErrExpired = fmt.Errorf("%w: expired", ErrToken)
 
 // Tokens mints and checks install tokens.
 type Tokens struct {
@@ -57,32 +72,38 @@ func NewTokens(master []byte) (*Tokens, error) {
 	return &Tokens{key: key, now: time.Now}, nil
 }
 
-// Mint is a token for the release, good for TokenTTL from now.
-func (t *Tokens) Mint(r Release) (string, error) {
+// Mint is a token for the release and when it ends, ttl from now.
+func (t *Tokens) Mint(r Release, ttl time.Duration) (string, time.Time, error) {
+	if ttl <= 0 || ttl > MaxLinkTTL {
+		return "", time.Time{}, errors.New("appreleases: a link lasts at most 7 days")
+	}
 	sum, err := hex.DecodeString(r.SHA256)
 	if err != nil || len(sum) != 32 {
-		return "", errors.New("appreleases: release has no SHA-256")
+		return "", time.Time{}, errors.New("appreleases: release has no SHA-256")
 	}
+	ends := t.now().Add(ttl).UTC().Truncate(time.Second)
 	b := make([]byte, tokenBody, tokenLen)
-	binary.BigEndian.PutUint64(b, uint64(t.now().Add(TokenTTL).Unix()))
+	binary.BigEndian.PutUint64(b, uint64(ends.Unix()))
 	copy(b[8:], sum)
 	b = append(b, t.mac(b)...)
-	return base64.RawURLEncoding.EncodeToString(b), nil
+	return base64.RawURLEncoding.EncodeToString(b), ends, nil
 }
 
-// Check is the SHA-256 a good, unexpired token is bound to.
-func (t *Tokens) Check(token string) ([]byte, error) {
+// Check is the SHA-256 a good token is bound to and when the token ends;
+// ErrExpired for one that has, ErrToken for any other.
+func (t *Tokens) Check(token string) ([]byte, time.Time, error) {
 	b, err := base64.RawURLEncoding.DecodeString(token)
 	if err != nil || len(b) != tokenLen {
-		return nil, ErrToken
+		return nil, time.Time{}, ErrToken
 	}
 	if !hmac.Equal(b[tokenBody:], t.mac(b[:tokenBody])) {
-		return nil, ErrToken
+		return nil, time.Time{}, ErrToken
 	}
-	if exp := int64(binary.BigEndian.Uint64(b)); t.now().Unix() >= exp {
-		return nil, ErrToken
+	ends := time.Unix(int64(binary.BigEndian.Uint64(b)), 0).UTC()
+	if !t.now().Before(ends) {
+		return nil, ends, ErrExpired
 	}
-	return b[8:tokenBody], nil
+	return b[8:tokenBody], ends, nil
 }
 
 func (t *Tokens) mac(body []byte) []byte {

@@ -3,12 +3,15 @@ package comments_test
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
+	"time"
 
 	"hearth/internal/comments"
 	"hearth/internal/db/store"
 	"hearth/internal/events"
 	"hearth/internal/fault"
+	hmail "hearth/internal/mail"
 	"hearth/internal/moderation"
 	"hearth/internal/notifications"
 	"hearth/internal/testenv"
@@ -183,5 +186,64 @@ func TestHeldAndReactions(t *testing.T) {
 	}
 	if l, _ := s.List(ctx, q, ben, target(false)); len(l) != 0 {
 		t.Fatal("an edit held for review stayed shown")
+	}
+}
+
+// mails hands over what notifications would mail.
+type mails chan hmail.Message
+
+func (mails) Enabled() bool { return true }
+func (m mails) Send(_ context.Context, msg hmail.Message) error {
+	m <- msg
+	return nil
+}
+
+// A comment written in Markdown is kept as written, and the mention it
+// carries is told, in Hearth and by mail, in plain words: who, where and
+// the link, with none of its text or marks.
+func TestMarkdownIsToldInWords(t *testing.T) {
+	pool := testenv.Postgres(t)
+	ctx := context.Background()
+	q := store.New(pool)
+	user := func(name string) int64 {
+		var id int64
+		if err := pool.QueryRow(ctx, `INSERT INTO users (username, email, password_hash, webauthn_handle) VALUES ($1::text, $1::text || '@example.org', 'x', sha256(convert_to($1::text, 'UTF8'))) RETURNING id`, name).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	ada, ben := user("ada"), user("ben")
+	target := comments.Target{Kind: comments.KindPage, ID: 9, Title: "Saturday picnic", Link: "/spaces/crew/pages/9",
+		MayRead: func(context.Context, int64) (bool, error) { return true, nil }}
+	notes := notifications.New(pool, events.NewHub(testenv.Valkey(t), slog.Default()), nil)
+	sent := make(mails, 1)
+	notes.SetMail(sent, "https://hearth.example", slog.Default())
+	s := comments.New(notes)
+	const body = "**@ben** see [the list](https://example.org/a_b):\n\n- `cake`\n> *soon*"
+	c, after, err := s.Add(ctx, q, ada, "Ada", target, 0, body, []int64{ben}, moderation.Verdict{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after()
+	if c.Body != body {
+		t.Fatalf("stored %q", c.Body)
+	}
+	const want = "Ada mentioned you in Saturday picnic"
+	var subject string
+	if err := pool.QueryRow(ctx, "SELECT subject FROM notifications WHERE user_id = $1", ben).Scan(&subject); err != nil || subject != want {
+		t.Fatalf("told %q (%v)", subject, err)
+	}
+	select {
+	case m := <-sent:
+		if m.Subject != want || !strings.Contains(m.Text, want) || !strings.Contains(m.Text, "https://hearth.example/spaces/crew/pages/9") {
+			t.Fatalf("mailed %q: %s", m.Subject, m.Text)
+		}
+		for _, mark := range []string{"**", "](", "`", "@ben", "cake"} {
+			if strings.Contains(m.Text, mark) || strings.Contains(m.Subject, mark) {
+				t.Errorf("the mail holds %q: %s", mark, m.Text)
+			}
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no mail")
 	}
 }

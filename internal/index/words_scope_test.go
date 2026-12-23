@@ -109,6 +109,14 @@ func TestWordFinderReadsOnlyThePersonsDocuments(t *testing.T) {
 			if !slices.Equal(before, after) {
 				t.Fatalf("person %d, %q: the finders disagree\nevery part first: %v\nthe person's first: %v", q.viewer, q.text, before, after)
 			}
+			// The other way through the statement finds the same.
+			few := fewParts
+			fewParts = 0
+			byWords, _ := run(wordSQL, f, q.text)
+			fewParts = few
+			if !slices.Equal(after, byWords) {
+				t.Fatalf("person %d, %q: by the words' index %v, by document %v", q.viewer, q.text, byWords, after)
+			}
 			compared++
 			if len(after) > 0 {
 				nonEmpty++

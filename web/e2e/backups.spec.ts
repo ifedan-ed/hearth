@@ -40,7 +40,7 @@ test('admin sets up backups, backs up, tests and restores a folder', async ({ pa
   await where.getByLabel('Kind').selectOption('local')
   await where.getByLabel('Folder').fill(`${process.env.E2E_BACKUP_ROOT}/${info.project.name}-${Date.now()}`)
   await where.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await where.getByRole('button', { name: 'Check' }).click()
   await expect(where.getByText('Working')).toBeVisible({ timeout: 30_000 })
 
@@ -52,7 +52,7 @@ test('admin sets up backups, backs up, tests and restores a folder', async ({ pa
   await plan.getByLabel('Days').fill('7')
   await plan.getByLabel('Master key copy: age public key').fill(recipient)
   await plan.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Saved').first()).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible()
   await expect(page.getByText(/^Backup .* · Test /)).toBeVisible()
   const state = page.getByRole('region', { name: 'State' })
   const nightlyRow = state.locator('.setting').filter({ hasText: 'Nightly backups' })

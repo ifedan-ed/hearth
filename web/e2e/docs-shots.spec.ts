@@ -17,6 +17,7 @@ import { audiobooks } from './audiobooks'
 import { pickDay } from './booking'
 import { adminPassword, api, makeUser, password, placeShare, signIn, signedIn, section, openDetails, uploadFile } from './helpers'
 import { boxes, connect, deliver, message } from './mail'
+import { savedPagesFor } from './savedpages'
 
 test.skip(process.env.DESIGN_SHOTS !== 'docs', 'DESIGN_SHOTS is not docs')
 // Each action waits 15 s at most, so one missing screen costs little.
@@ -622,6 +623,24 @@ test('references', async ({ page, baseURL }) => {
   await page.keyboard.press('Escape')
 })
 
+test('saved pages', async ({ page, baseURL }) => {
+  test.setTimeout(180_000)
+  seeded ??= seed(baseURL!)
+  await seeded
+  // The stand-in archive's made-up pages.
+  await savedPagesFor(baseURL!, 'alex')
+  await asAlex(page, baseURL!)
+  await shot(page, 'saved-pages', async () => {
+    await page.goto('/files/saved')
+    await expect(page.getByRole('list', { name: 'Saved pages' })).toBeVisible()
+  })
+  await shot(page, 'saved-pages-settings', async () => {
+    await page.goto('/settings/saved-pages')
+    await page.getByRole('button', { name: 'Test connection' }).click()
+    await expect(page.getByText(/^ArchiveBox 0/)).toBeVisible()
+  })
+})
+
 test('administration', async ({ page, baseURL }) => {
   test.setTimeout(240_000)
   seeded ??= seed(baseURL!)
@@ -630,6 +649,7 @@ test('administration', async ({ page, baseURL }) => {
   await admin.call('POST', '/auth/confirm', { password: adminPassword() })
   for (const g of ['Finance', 'Nursing']) await admin.call('POST', '/admin/groups', { name: g }).catch(() => {})
   await admin.dispose()
+  await savedPagesFor(baseURL!)
   await page.emulateMedia({ colorScheme: 'light' })
   await signIn(page, 'admin', adminPassword())
   await signedIn(page)
@@ -647,10 +667,16 @@ test('administration', async ({ page, baseURL }) => {
     await page.getByRole('button', { name: /^Invite/ }).first().click()
   })
   await page.keyboard.press('Escape')
-  for (const id of ['security', 'signin', 'mailboxes', 'audit', 'holds', 'backups', 'encryption', 'office', 'scan', 'index', 'copilot', 'apps']) {
-    const name = { scan: 'admin-virus-scan', index: 'admin-search-index', apps: 'admin-get-the-apps' }[id] ?? `admin-${id}`
+  for (const id of ['security', 'signin', 'mailboxes', 'audit', 'holds', 'backups', 'encryption', 'office', 'scan', 'index', 'copilot']) {
+    const name = { scan: 'admin-virus-scan', index: 'admin-search-index' }[id] ?? `admin-${id}`
     await shot(page, name, () => open(id))
   }
+  // The ordinary case: one address (the stand-in needs the second).
+  await shot(page, 'admin-saved-pages', async () => {
+    await open('saved-pages')
+    await page.getByLabel(/^Address for Hearth's server/).fill('')
+    await page.getByLabel(/^Address for Hearth's server/).blur()
+  })
   await shot(page, 'admin-external-storage', async () => {
     await open('storage')
     await page.getByRole('button', { name: /^Add/ }).first().click()

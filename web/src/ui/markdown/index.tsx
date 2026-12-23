@@ -20,8 +20,8 @@ import { blocks, footnotes, type Ctx, type Options } from './render'
 import './markdown.css'
 
 export { safeHref } from './render'
-// For a caller with a reader of its own (Talk's messages, read by a
-// chat's rules: screens/talk/md): the drawing and the reader's bounds.
+// For a caller with a reader of its own (Talk's messages, screens/talk/md,
+// and comments, ui/comments): the drawing and the reader's bounds.
 export { blocks } from './render'
 export { childLists, clampDepth } from './lex'
 export type { DocState } from './lex'

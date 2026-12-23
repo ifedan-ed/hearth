@@ -92,7 +92,7 @@ func (s *Service) servePublished(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	coll, err := s.pim.Published(ctx, tok)
 	if err != nil {
-		s.page(w, http.StatusNotFound, pageData{Title: "Calendar not found", Message: "This calendar is not published, or its address changed."})
+		s.page(r.Context(), w, http.StatusNotFound, pageData{Title: "Calendar not found", Message: "This calendar is not published, or its address changed."})
 		return
 	}
 	if feed {
@@ -159,7 +159,7 @@ func (s *Service) servePublished(w http.ResponseWriter, r *http.Request) {
 		days[len(days)-1].Items = append(days[len(days)-1].Items, x.item)
 	}
 	ics := s.origin + "/p/calendar/" + tok + ".ics"
-	s.page(w, http.StatusOK, pageData{Title: coll.Name, Message: coll.Description, Events: days, ICS: ics,
+	s.page(r.Context(), w, http.StatusOK, pageData{Title: coll.Name, Message: coll.Description, Events: days, ICS: ics,
 		Webcal: template.URL("webcal://" + strings.TrimPrefix(strings.TrimPrefix(ics, "https://"), "http://"))})
 }
 

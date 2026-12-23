@@ -9,6 +9,7 @@ import (
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/plaintext"
 )
 
 // Extras is what hangs on files besides their content, read for a whole
@@ -325,6 +326,38 @@ func (s *Service) Recent(ctx context.Context, u User, limit int32) ([]Node, erro
 	return out, err
 }
 
+// The kinds RecentOf is asked for (the database's file_kind).
+const (
+	KindDocument = "document"
+	KindPDF      = "pdf"
+	KindPicture  = "picture"
+)
+
+// Used is a file someone opened, edited or shared, and when.
+type Used struct {
+	ID int64
+	At time.Time
+}
+
+// RecentOf lists the newest files of one kind: the ones changed last,
+// among them the ones used since they changed.
+func (s *Service) RecentOf(ctx context.Context, u User, kind string, used []Used, limit int32) ([]Node, error) {
+	keys, err := s.keysOf(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	p := store.RecentFilesOfKindParams{Keys: keys, Kind: kind, Lim: limit * 3, NotesRoot: NotesRoot, UsedIds: []int64{}, UsedAt: []time.Time{}}
+	for _, x := range used {
+		p.UsedIds, p.UsedAt = append(p.UsedIds, x.ID), append(p.UsedAt, x.At)
+	}
+	rows, err := store.New(s.pool).RecentFilesOfKind(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.visible(ctx, u, rows)
+	return out[:min(len(out), int(limit))], err
+}
+
 // ----------------------------------------------------------------- tags --
 
 // Tags lists every tag with how many files carry it.
@@ -427,7 +460,9 @@ func cleanComment(body string) (string, error) {
 	return body, nil
 }
 
-// AddComment comments on a file (anyone who can see it may).
+// AddComment comments on a file (anyone who can see it may). The text is
+// kept as written, Markdown and all; the activity quotes it in plain
+// words.
 func (s *Service) AddComment(ctx context.Context, u User, p, body string) (Comment, error) {
 	body, err := cleanComment(body)
 	if err != nil {
@@ -446,7 +481,7 @@ func (s *Service) AddComment(ctx context.Context, u User, p, body string) (Comme
 	if err != nil {
 		return Comment{}, err
 	}
-	s.activity(ctx, u, l, "commented", &e, map[string]any{"comment": truncate(body, 200)})
+	s.activity(ctx, u, l, "commented", &e, map[string]any{"comment": truncate(plaintext.Line(body), 200)})
 	return Comment{ID: c.ID, Author: u.Username, Body: c.Body, CreatedAt: c.CreatedAt, Mine: true}, nil
 }
 

@@ -2031,6 +2031,22 @@ type SamlSpKey struct {
 	CreatedAt time.Time
 }
 
+type SavedPagesConnection struct {
+	UserID     int64
+	Url        string
+	ServerUrl  string
+	Key        []byte
+	KeyExpires *time.Time
+	UpdatedAt  time.Time
+}
+
+type SavedPagesSetting struct {
+	One       bool
+	Url       string
+	ServerUrl string
+	UpdatedAt time.Time
+}
+
 type ScanFinding struct {
 	ID          int64
 	FileID      int64

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"strings"
 	"unicode/utf8"
+
+	"hearth/internal/plaintext"
 )
 
 // Standard rooms' messages (docs/talk-format.md, "Standard rooms"). A
@@ -173,8 +175,8 @@ func Words(kind int16, payload []byte) *string {
 		return nil
 	}
 	b := ReadBody(payload)
-	// The text without its Markdown marks, as it is read (PlainText).
-	parts := []string{b.Title, PlainText(b.Text)}
+	// The text without its Markdown marks, as it is read (internal/plaintext).
+	parts := []string{b.Title, plaintext.Of(b.Text)}
 	if b.File != nil {
 		parts = append(parts, b.File.Name)
 	}

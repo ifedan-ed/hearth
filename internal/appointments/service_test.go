@@ -24,6 +24,7 @@ import (
 	"hearth/internal/pim"
 	"hearth/internal/pim/sched"
 	"hearth/internal/testenv"
+	"hearth/internal/theming"
 	"hearth/internal/users"
 )
 
@@ -730,7 +731,7 @@ func TestPublicPages(t *testing.T) {
 	}
 	// The inlined style and script are exactly what the policy hashes.
 	csp := w.Header().Get("Content-Security-Policy")
-	if !strings.Contains(body, "<style>"+publicCSS+"</style>") || !strings.Contains(body, "<script>"+publicJS+"</script>") || !strings.Contains(csp, "script-src 'sha256-") {
+	if !strings.Contains(body, "<style>"+theming.LookOf(theming.Effective{}).CSS+publicCSS+"</style>") || !strings.Contains(body, "<script>"+publicJS+"</script>") || !strings.Contains(csp, "script-src 'sha256-") {
 		t.Fatal("the inlined style or script differs from what the policy allows")
 	}
 	slot := lagos(t, "2026-11-30 09:00").Unix()

@@ -80,7 +80,7 @@ test.describe('organisation sign-in', () => {
     await expect(page.getByLabel('Redirect URI')).toHaveText(`${baseURL}/api/v1/auth/sso/callback`)
     await shot(page, info, 'sso-admin')
     await page.getByRole('form', { name: 'Identity provider' }).getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
     await expect(page.locator('.sso-status')).toContainText('On')
     // The policy dialog's switch.
     await page.goto('/admin/security')
@@ -183,7 +183,7 @@ test('the Entra preset fills the provider for a tenant', async ({ page, baseURL 
     await page.getByLabel('Client ID').fill('11111111-2222-3333-4444-555555555555')
     await shot(page, info, 'sso-entra')
     await page.getByRole('form', { name: 'Identity provider' }).getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
     const saved = (await admin.call('GET', '/admin/sso')) as { settings: { provider: string; issuer: string } }
     expect(saved.settings.provider).toBe('entra')
     expect(saved.settings.issuer).toBe('https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0')

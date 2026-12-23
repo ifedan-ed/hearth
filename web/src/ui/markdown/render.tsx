@@ -47,6 +47,9 @@ export type Options = {
   math?: MathResolver
   wiki?: WikiResolver
   cite?: CiteResolver
+  // mention draws "@name" where a reader finds one (a comment's,
+  // ui/comments/read.ts), or null to leave the text as it is.
+  mention?: (raw: string, key: string) => ReactNode | null
   // image: pictures are drawn, with relative paths resolved by it. Without
   // it pictures show their alt text (space pages have an image block).
   image?: PathResolver
@@ -338,7 +341,8 @@ function list(l: Tokens.List, ctx: Ctx, key: string): ReactNode {
   const items = l.items.map((it, j) => {
     const k = `${key}i${j}`
     // A tight list's items hold bare text; a loose one's, paragraphs.
-    return <li key={k} className={it.task ? 'md-task' : undefined}>{blocks(it.tokens, ctx, k)}</li>
+    // value: a number that is not the next one, kept (comments' reader).
+    return <li key={k} value={(it as { value?: number }).value} className={it.task ? 'md-task' : undefined}>{blocks(it.tokens, ctx, k)}</li>
   })
   const start = typeof l.start === 'number' && l.start !== 1 ? l.start : undefined
   return l.ordered ? <ol key={key} start={start}>{items}</ol> : <ul key={key} className={l.items.some((i) => i.task) ? 'md-tasks' : undefined}>{items}</ul>
@@ -428,6 +432,9 @@ export function inline(tokens: Token[] | undefined, ctx: Ctx, key: string): Reac
       }
       case 'cite':
         parts.push({ node: ctx.o.cite?.(g.n as number, k) ?? t.raw })
+        return
+      case 'mention':
+        parts.push({ node: ctx.o.mention?.(t.raw, k) ?? t.raw })
         return
       case 'footnoteRef': {
         const f = t as FootnoteRef

@@ -17,7 +17,7 @@ test('copilot: the drafted replies switch', async ({ page, baseURL }, info) => {
   const drafts = page.getByRole('switch', { name: 'Draft replies to new mail' })
   await expect(drafts).not.toBeChecked()
   await drafts.click()
-  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await page.reload()
   await expect(drafts).toBeChecked()
   await shot(page, info, 'md0-copilot-draft-replies')

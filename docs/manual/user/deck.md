@@ -88,7 +88,8 @@ phone.
   how many are done, such as 2/3.
 - Attachments holds the files people have put on the card.
 - Comments: type in the comment field and select Post. Type @ to
-  mention someone; they are told.
+  mention someone; they are told. Comments take Markdown (see
+  [Formatting a comment](spaces.md#formatting-a-comment)).
 - Activity: what changed on the card and who changed it.
 
 ## Attaching a file

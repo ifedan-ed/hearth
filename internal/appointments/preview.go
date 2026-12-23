@@ -19,14 +19,12 @@ import (
 	"hearth/internal/pim"
 )
 
-// PreviewCSP is the policy of a preview: the page's own style, no script,
+// previewCSP is the policy of a preview: the page's own style, no script,
 // no form, framed by Hearth alone, whose editor may read how far it is
 // scrolled (allow-same-origin; without allow-scripts nothing in it runs).
-var PreviewCSP = func() string {
-	style := publicCSP[strings.Index(publicCSP, "style-src"):]
-	style, _, _ = strings.Cut(style, ";")
-	return "default-src 'none'; " + style + "; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-same-origin"
-}()
+func previewCSP(css template.CSS) string {
+	return "default-src 'none'; style-src " + hashOf(string(css)) + "; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-same-origin"
+}
 
 // PreviewInput is a page as its editor has it, without what a visitor
 // never sees before booking (links, numbers, accounts).
@@ -36,16 +34,17 @@ type PreviewInput struct {
 }
 
 // Preview draws a step of the public page (time, details, done) for its
-// owner. language is their browser's Accept-Language.
-func (s *Service) Preview(ctx context.Context, u pim.User, draft, step, language string) (string, error) {
+// owner, and the policy to send it with. language is their browser's
+// Accept-Language.
+func (s *Service) Preview(ctx context.Context, u pim.User, draft, step, language string) (page, policy string, err error) {
 	var in PreviewInput
 	if err := json.Unmarshal([]byte(draft), &in); err != nil {
-		return "", fault.Invalid("draft", "The page could not be read")
+		return "", "", fault.Invalid("draft", "The page could not be read")
 	}
 	ways, waits := in.Rules.Meet, in.Rules.VisitorsWait
 	in.Rules = in.Rules.with(Way{})
 	if err := in.Rules.Check(); err != nil {
-		return "", err
+		return "", "", err
 	}
 	if len(ways) > 12 {
 		ways = ways[:12]
@@ -74,7 +73,7 @@ func (s *Service) Preview(ctx context.Context, u pim.User, draft, step, language
 	// The first day with free times, for the steps after it.
 	first, err := s.calendarStep(ctx, x, picked{})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	start := s.now().Truncate(time.Hour).Add(24 * time.Hour)
 	for _, w := range first.Weeks {
@@ -82,7 +81,7 @@ func (s *Service) Preview(ctx context.Context, u pim.User, draft, step, language
 			if c.URL != "" && first.Day == "" {
 				day, _ := time.ParseInLocation(time.DateOnly, c.Date, x.v.loc)
 				if first, err = s.calendarStep(ctx, x, picked{day: day}); err != nil {
-					return "", err
+					return "", "", err
 				}
 				if len(first.Times) > 0 {
 					start = time.Unix(first.Times[0].Unix, 0)
@@ -117,11 +116,11 @@ func (s *Service) Preview(ctx context.Context, u pim.User, draft, step, language
 		d.Done, d.MailedTo, d.Move = "Booked", b.Email, "#"
 	}
 	d.Preview = true
-	d.dress(x.v)
+	d.dress(x.v, s.look.Of(ctx))
 	d.JS = template.JS("")
 	var out bytes.Buffer
 	if err := publicTmpl.ExecuteTemplate(&out, name, d); err != nil {
-		return "", err
+		return "", "", err
 	}
-	return out.String(), nil
+	return out.String(), previewCSP(d.CSS), nil
 }

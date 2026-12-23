@@ -44,7 +44,7 @@ test('a person backs up a folder to their own WebDAV, encrypted', async ({ page,
   await d.getByRole('button', { name: 'Save' }).click()
   // The one warning about the key, confirmed.
   await page.getByRole('dialog', { name: 'Encrypt' }).getByRole('button', { name: 'Encrypt' }).click()
-  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   const card = page.getByRole('region', { name: 'My WebDAV' })
   await card.getByRole('button', { name: 'Check' }).click()
   await expect(card.getByText('Working')).toBeVisible({ timeout: 30_000 })

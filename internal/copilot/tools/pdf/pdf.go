@@ -138,7 +138,7 @@ func (m module) readForm() *tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			num, err := c.Sources.Number(ctx, "file", strconv.FormatInt(n.ID, 10), n.Name, "/files/all"+n.Path, n.Path)
+			num, err := c.Sources.Number(ctx, "file", strconv.FormatInt(n.ID, 10), n.Name, filesvc.WebLink(n.Path), n.Path)
 			if err != nil {
 				return tool.Result{}, err
 			}
@@ -203,12 +203,12 @@ func (m module) fill() *tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			num, err := c.Sources.Number(ctx, "file", strconv.FormatInt(d.ID, 10), d.Name, "/files/all"+d.Path, d.Path)
+			num, err := c.Sources.Number(ctx, "file", strconv.FormatInt(d.ID, 10), d.Name, filesvc.WebLink(d.Path), d.Path)
 			if err != nil {
 				return tool.Result{}, err
 			}
 			return tool.Result{Text: fmt.Sprintf("Done: filled in %s of [%d] %s.", tool.Count(len(values), "field"), num, d.Name), Note: "filled in",
-				Link: "/files/all" + d.Path}, nil
+				Link: filesvc.WebLink(d.Path)}, nil
 		},
 	}
 }

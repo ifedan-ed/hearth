@@ -301,6 +301,9 @@ note. Save a web page takes such a page whole.
 > goes on working; to have a long page shortened instead of lost, delete
 > that bookmark and add it again.
 
+If you have connected an ArchiveBox ([Saved pages](saved-pages.md)), Save
+to archive keeps the whole page there as well.
+
 ## Importing notes
 
 Click Import notes in the navigation, choose where the notes come From,

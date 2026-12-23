@@ -18,9 +18,9 @@
 //     A crash loses a few seconds of counts, which is of no consequence.
 //     Several instances each flush their own; the statement adds, so they
 //     never overwrite each other.
-//   - Private: a row is read only for its own person (Lookup, and the
-//     ranking's query in internal/index), nothing lists them, and they go
-//     with the account. A person clears theirs (Clear); the admins'
+//   - Private: a row is read only for its own person (Lookup, the
+//     ranking's query in internal/index, and Lately for their own recent
+//     files), and they go with the account. A person clears theirs (Clear); the admins'
 //     switch (On) stops recording and reading altogether.
 //
 // The package knows no module: callers say what happened in the index's
@@ -234,6 +234,31 @@ func (s *Service) Lookup(ctx context.Context, userID int64, things []Key, people
 		}
 	}
 	return out, nil
+}
+
+// usedLately is how many of the things used last Lately tells.
+const usedLately = 200
+
+// Lately is what the person used last of one kind, by ref, with when: for
+// their own lists of recent files. Nothing when the switch is off.
+func (s *Service) Lately(ctx context.Context, userID int64, kind string) (map[string]time.Time, error) {
+	if s == nil || !s.on(ctx) {
+		return nil, nil
+	}
+	rows, err := s.q.UsedLately(ctx, store.UsedLatelyParams{UserID: userID, Kind: kind, Limit: usedLately})
+	out := make(map[string]time.Time, len(rows)+1)
+	for _, r := range rows {
+		out[r.Ref] = r.At
+	}
+	// What waits for the next flush was used within the last seconds.
+	s.mu.Lock()
+	for e := range s.pending {
+		if e.user == userID && e.Kind == kind {
+			out[e.Ref] = s.now()
+		}
+	}
+	s.mu.Unlock()
+	return out, err
 }
 
 // Clear deletes everything recorded about one person, what still waits

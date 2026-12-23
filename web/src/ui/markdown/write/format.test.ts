@@ -1,8 +1,8 @@
-// The composer's formatting (format.tsx): what each button does to the
+// Writing Markdown in a plain field (format.tsx): what each button does to the
 // field's text and selection. `|` marks the caret, `[` and `]` a
 // selection, in the text before and after.
 import { describe, expect, it } from 'vitest'
-import { format, type Kind } from './format'
+import { format, nextLine, type Kind } from './format'
 
 // run applies a button to a marked text and gives the marked result.
 function run(marked: string, kind: Kind): string {
@@ -50,5 +50,41 @@ describe('format', () => {
     expect(run('see [the page] now', 'link')).toBe('see [the page](|) now')
     expect(run('see [https://x.org/a] now', 'link')).toBe('see [|](https://x.org/a) now')
     expect(run('see |', 'link')).toBe('see [|]()')
+  })
+})
+
+// next presses Enter at the caret of a marked text and gives the marked
+// result, or null where Enter is a plain new line.
+function next(marked: string): string | null {
+  const at = marked.indexOf('|')
+  const v = marked.replace('|', '')
+  const e = nextLine(v, at)
+  if (!e) return null
+  const out = v.slice(0, e.from) + e.text + v.slice(e.to)
+  return out.slice(0, e.a) + '|' + out.slice(e.a)
+}
+
+describe('nextLine', () => {
+  it('goes on with a list, a numbered list and a quote', () => {
+    expect(next('- one|')).toBe('- one\n- |')
+    expect(next('a\n  * one| more')).toBe('a\n  * one\n  * | more')
+    expect(next('9. nine|')).toBe('9. nine\n10. |')
+    expect(next('1) one|')).toBe('1) one\n2) |')
+    expect(next('> said|')).toBe('> said\n> |')
+    expect(next('> - said|')).toBe('> - said\n> - |')
+  })
+  it('ends it on an empty line, taking the mark away', () => {
+    expect(next('- one\n- |')).toBe('- one\n|')
+    expect(next('> said\n> |')).toBe('> said\n|')
+    expect(next('3. |')).toBe('|')
+  })
+  it('leaves every other line alone, code too', () => {
+    expect(next('words|')).toBeNull()
+    expect(next('  indented|')).toBeNull()
+    expect(next('|- one')).toBeNull()
+    expect(next('-5 degrees|')).toBeNull()
+    expect(next('```\n- one|\n```')).toBeNull()
+    expect(next('```\ncode\n```\n- one|')).toBe('```\ncode\n```\n- one\n- |')
+    expect(next('|')).toBeNull()
   })
 })

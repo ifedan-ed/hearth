@@ -232,6 +232,27 @@ CROSS JOIN LATERAL (SELECT * FROM fs_entries e WHERE e.storage_key = k.key AND N
 ORDER BY f.mtime DESC
 LIMIT sqlc.arg(lim);
 
+-- RecentFiles of one kind (file_kind, the index fs_entries_recent_kind),
+-- with the files used lately among them: those ids at those times, taken
+-- into the order when they were used after they changed.
+-- name: RecentFilesOfKind :many
+WITH used AS (
+    SELECT (sqlc.arg(used_ids)::bigint[])[i] AS id, (sqlc.arg(used_at)::timestamptz[])[i] AS at
+    FROM generate_series(1, cardinality(sqlc.arg(used_ids)::bigint[])) AS i
+), found AS (
+    SELECT f.id FROM unnest(sqlc.arg(keys)::text[]) AS k(key)
+    CROSS JOIN LATERAL (SELECT e.id FROM fs_entries e WHERE e.storage_key = k.key AND NOT e.is_dir AND file_kind(e.mime) = sqlc.arg(kind)::text
+                          AND NOT (starts_with(k.key, 'home:') AND starts_with(e.path, sqlc.arg(notes_root)::text || '/'))
+                        ORDER BY e.mtime DESC LIMIT sqlc.arg(lim)) f
+    UNION
+    SELECT e.id FROM used JOIN fs_entries e ON e.id = used.id
+    WHERE NOT e.is_dir AND file_kind(e.mime) = sqlc.arg(kind)::text AND e.storage_key = ANY(sqlc.arg(keys)::text[])
+      AND NOT (starts_with(e.storage_key, 'home:') AND starts_with(e.path, sqlc.arg(notes_root)::text || '/'))
+)
+SELECT e.* FROM found JOIN fs_entries e ON e.id = found.id LEFT JOIN used ON used.id = e.id
+ORDER BY greatest(e.mtime, used.at) DESC
+LIMIT sqlc.arg(lim);
+
 -- name: EntriesByIDs :many
 SELECT * FROM fs_entries WHERE id = ANY(sqlc.arg(ids)::bigint[]);
 

@@ -33,7 +33,7 @@ export function Trace({ items: [item], onDone, onClose }: SelectionDialogProps) 
   const [working, setWorking] = useState(true)
   const [failed, setFailed] = useState('')
   const [original, setOriginal] = useState(false)
-  useBackCloses(true, onClose)
+  useBackCloses(true, onClose, true)
   const src = urls.preview(item.path, 2048) + '&v=' + encodeURIComponent(item.etag)
 
   const worker = useRef<Worker>(undefined)

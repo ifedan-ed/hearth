@@ -4,7 +4,7 @@
 <title>{{.Title}}</title><style>{{.CSS}}</style><script>{{.JS}}</script></head>
 <body><main>{{end}}
 
-{{define "foot"}}<p class="foot">Hearth</p></main></body></html>{{end}}
+{{define "foot"}}<p class="foot">{{.Site}}</p></main></body></html>{{end}}
 
 {{define "message"}}{{template "head" .}}
 <h1>{{.Heading}}</h1>

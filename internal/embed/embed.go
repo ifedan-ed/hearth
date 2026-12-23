@@ -50,15 +50,28 @@ type Client struct {
 // New is a client for model through the LiteLLM at baseURL with key, at
 // most concurrency calls at once.
 func New(baseURL, key, model string, concurrency int) *Client {
-	return &Client{baseURL: baseURL, key: key, model: model, http: &http.Client{Timeout: 120 * time.Second},
+	c := &Client{baseURL: baseURL, key: key, model: model, http: &http.Client{Timeout: 120 * time.Second},
 		sem: make(chan struct{}, max(concurrency, 1))}
+	c.ok.Store(true)
+	return c
 }
 
 // Model is the model's LiteLLM name.
 func (c *Client) Model() string { return c.model }
 
-// Healthy is the outcome of the last call.
+// Healthy is the outcome of the last call the caller waited for (true
+// before any: nothing is known against it).
 func (c *Client) Healthy() bool { return c.ok.Load() }
+
+// given is a call its own caller gave up: a search typed over, a page left,
+// or a search that went on without the meaning leg. That says nothing about
+// the model, so Healthy stays as it was.
+func (c *Client) given(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return fmt.Errorf("%w: %w", ErrModel, ctx.Err())
+	}
+	return c.fail("%v", err)
+}
 
 func (c *Client) fail(format string, args ...any) error {
 	c.ok.Store(false)
@@ -172,12 +185,12 @@ func (c *Client) batch(ctx context.Context, texts []string) ([][]float32, error)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, c.fail("%v", err)
+		return nil, c.given(ctx, err)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 256<<20))
 	if err != nil {
-		return nil, c.fail("%v", err)
+		return nil, c.given(ctx, err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		err := c.fail("LiteLLM answered HTTP %d: %s", resp.StatusCode, Shorten(data))
