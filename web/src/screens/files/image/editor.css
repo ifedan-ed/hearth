@@ -223,6 +223,8 @@ header.ed-bar .ed-name { font-weight: 500; padding: 0 6px; max-width: 40%; }
    the foot, as a phone's photo editors keep their tools under the thumb.
    The rail's tools share its width (44 px or more each). */
 @media (max-width: 720px) {
+  /* The panel's Before and After say it; here it covered the picture. */
+  .ed-size-caption { display: none; }
   .ed-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; }
   .ed-main > .ed-stage { grid-column: 1; grid-row: 1; }
   .ed-main > .ed-panel { grid-column: 1; grid-row: 2; border-left: 0; border-top: 1px solid var(--border); max-height: 42dvh; }

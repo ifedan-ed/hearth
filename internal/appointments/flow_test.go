@@ -279,7 +279,7 @@ func TestPreview(t *testing.T) {
 			t.Errorf("%q drawn", bad)
 		}
 	}
-	if !strings.Contains(PreviewCSP, "style-src 'sha256-") || !strings.HasSuffix(PreviewCSP, "; sandbox") || strings.Contains(PreviewCSP, "script-src") {
+	if !strings.Contains(PreviewCSP, "style-src 'sha256-") || !strings.HasSuffix(PreviewCSP, "; sandbox allow-same-origin") || strings.Contains(PreviewCSP, "script-src") {
 		t.Fatal(PreviewCSP)
 	}
 	if ps, _ := e.s.Pages(e.ctx, ada); len(ps) != 0 {

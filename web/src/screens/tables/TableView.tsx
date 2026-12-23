@@ -580,7 +580,7 @@ function Cards({ store, cols, view, onOpen, canAdd, onAdd, sel, label }: {
       <div key={r ? r.id : `i${i}`} role="row" className={`tv-card${sel.isSelected(i) ? ' selected' : ''}`} data-surface="card"
         style={{ top: i * H, height: H - 8 }} {...sel.rowProps(i)} onClick={() => r && onOpen(i)}>
         <span className="tv-card-title" role="gridcell">
-          <span className="sel-slot"><SelectBox sel={sel} i={i} label={name || `Row ${i + 1}`} /></span>{name}
+          <span className="sel-slot"><SelectBox sel={sel} i={i} label={name || `Row ${i + 1}`} /></span><span className="tv-card-name">{name}</span>
           {r && <RowMarks row={r} />}
         </span>
         {r && fields.map((c) => {

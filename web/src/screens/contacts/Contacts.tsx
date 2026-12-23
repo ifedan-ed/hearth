@@ -256,7 +256,7 @@ export default function Contacts({ path }: { path: string }) {
           {!others.enabled ? <div className="clist-empty"><Empty icon="history" text="Other contacts are off" /></div>
             : shownOthers.length === 0 ? <div className="clist-empty"><Empty icon="history" text={q ? 'No contact matches' : 'Nobody yet'} /></div>
             : <OtherList items={shownOthers} onAdd={(o) => void addOther(o)} onDelete={(o) => void deleteOther(o)} />}
-        </>) : list === null ? <Loading /> : shown.length === 0 ? (
+        </>) : list === null ? !error && <Loading /> : shown.length === 0 ? (
           <div className="clist-empty">
             <Empty icon="contacts" text={q ? 'No contact matches' : filter.kind === 'group' ? 'Nobody in this group' : 'No contacts yet'}>
               {!q && defaultBook && <Button icon="upload" onClick={() => setDialog({ kind: 'import' })}>Import a vCard file</Button>}

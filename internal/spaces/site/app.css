@@ -258,7 +258,7 @@ body { overflow-wrap: break-word; }
 .blk-rows li a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .blk-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .blk-rows .muted { font-size: var(--font-size-200); white-space: nowrap; }
-.blk-more { display: inline-block; margin-top: 8px; color: var(--accent); font-weight: 600; font-size: var(--font-size-300); }
+.blk-more { display: inline-flex; align-items: center; margin-top: 8px; color: var(--accent); font-weight: 600; font-size: var(--font-size-300); }
 .wiki-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start; min-height: calc(100 * var(--dvh) - var(--bar)); }
 .wiki-tree { border-right: 1px solid var(--border); padding: 0 12px 2px 2px; font-size: var(--font-size-300); position: sticky; top: calc(var(--bar) + 12px); max-height: calc(var(--frame-h) - 24px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .wiki-tree ul { list-style: none; margin: 0; padding: 0; }

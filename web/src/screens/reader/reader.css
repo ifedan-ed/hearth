@@ -313,7 +313,7 @@ mark.rmark.has-note.s-underline { text-decoration-style: solid; }
 
 /* The highlights hub (Highlights.tsx). */
 .reader-hub-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
-.reader-hub-filters input { flex: 1 1 220px; min-height: 40px; padding: 0 10px; border: 1px solid var(--border-max); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+.reader-hub-filters input, .library-search input { flex: 1 1 220px; min-height: 40px; padding: 0 10px; border: 1px solid var(--border-max); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
 .reader-hub-all { min-height: 32px; padding: 0 10px; border: 1px solid var(--border-dark); border-radius: var(--radius-pill); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
 .reader-hub-all.on { outline: 2px solid var(--text); }
 .reader-hub { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }

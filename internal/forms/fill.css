@@ -57,12 +57,17 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); }
 .choice:has(input:checked) { background: var(--pick); }
 .choice input, .cell input, .step input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex: none; }
 .scale { display: grid; gap: 8px; }
-/* Wide enough: the scale's end labels either side of its steps, as it reads. */
-@media (min-width: 560px) { .scale { grid-auto-flow: column; justify-content: start; align-items: center; gap: 12px; } }
 .steps { display: flex; flex-wrap: wrap; gap: 6px; }
 .step { position: relative; }
 .step input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; cursor: pointer; }
 .step span { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-variant-numeric: tabular-nums; }
+/* Wide enough: the scale's end labels either side of its steps, as it
+   reads, and all eleven of a 0 to 10 on one line. */
+@media (min-width: 560px) {
+  .scale { grid-auto-flow: column; justify-content: start; align-items: center; gap: 12px; }
+  .steps { gap: 4px; }
+  .step span { min-width: 40px; padding: 0 4px; }
+}
 .step input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 .step input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .end { color: var(--muted); font-size: .9375rem; }

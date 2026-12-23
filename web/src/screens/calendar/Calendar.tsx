@@ -347,7 +347,7 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
           </Button>
         </div>
         {error !== null && <div className="error-text cal-error" role="alert">{error instanceof ApiError ? error.message : 'Could not load the calendar'}</div>}
-        {events === null || collections === null ? <Loading /> : (
+        {events === null || collections === null ? error === null && <Loading /> : (
           <>
             {(view === 'day' || view === 'week') && <TimeGrid ctx={ctx} first={range.first} count={range.count} events={shown} phone={phone} />}
             {view === 'month' && <MonthView ctx={ctx} first={range.first} month={day.slice(0, 7)} events={shown} phone={phone} onDay={(d) => go('day', d)} />}

@@ -591,7 +591,7 @@ func (s *Service) MeetingCall(ctx context.Context, token string, v Visitor, vide
 		return Joining{}, err
 	}
 	if meetingProvider(m) != "" {
-		return Joining{}, ErrCallsOff
+		return Joining{}, ErrElsewhere
 	}
 	if err := s.knock(ctx, q, m, v); err != nil {
 		return Joining{}, err

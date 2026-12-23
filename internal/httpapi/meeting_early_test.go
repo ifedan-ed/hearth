@@ -103,7 +103,14 @@ func startedEarly(t *testing.T, e *env, action string, kind func(*appointments.R
 	meet := "/api/v1/talk/meet/" + token
 	body := map[string]any{"video": false}
 
-	// The guest first, before the organiser: waits.
+	// Who booked comes straight in, unless the organiser shuts the door.
+	if v := must(t, host.do("GET", meet, nil), 200).body; v["door"] != true {
+		t.Fatalf("a booking's door: %v", v)
+	}
+	must(t, host.do("PUT", meet+"/door", map[string]any{"open": false}), 200)
+
+	// The guest first, before the organiser: waits, and the organiser
+	// hears of it once.
 	g := must(t, guest.do("POST", meet+"/guest", map[string]any{"name": "Sam"}), 200)
 	knock := func(status int) resp {
 		t.Helper()
@@ -112,6 +119,23 @@ func startedEarly(t *testing.T, e *env, action string, kind func(*appointments.R
 	}
 	if r := knock(409); r.code() != "talk_meeting_lobby" {
 		t.Fatalf("an early guest: %s", r.code())
+	}
+	knock(409)
+	told := func() map[string]any {
+		t.Helper()
+		var found []map[string]any
+		for _, x := range must(t, host.do("GET", "/api/v1/notifications", nil), 200).body["items"].([]any) {
+			if n := x.(map[string]any); n["link"] == "/meet/"+token {
+				found = append(found, n)
+			}
+		}
+		if len(found) != 1 || found[0]["subject"] != "Sam is waiting to join "+fmt.Sprint(must(t, host.do("GET", meet, nil), 200).body["title"]) {
+			t.Fatalf("the organiser heard: %v", found)
+		}
+		return found[0]
+	}
+	if n := told(); n["readAt"] != nil {
+		t.Fatalf("read already: %v", n)
 	}
 	v := must(t, host.do("GET", meet, nil), 200).body
 	if v["organising"] != true || v["calls"] != true || v["ended"] != false || (v["lobby"] != nil && v["lobby"] != "") || len(v["waiting"].([]any)) != 1 {
@@ -124,6 +148,9 @@ func startedEarly(t *testing.T, e *env, action string, kind func(*appointments.R
 		t.Fatalf("the guest beside the organiser: %s", r.code())
 	}
 	must(t, host.do("POST", meet+"/lobby", map[string]any{"admit": true}), 200)
+	if n := told(); n["readAt"] == nil {
+		t.Fatalf("still unread once let in: %v", n)
+	}
 	knock(200)
 
 	// Past bookings are the owner's own, by the API too.

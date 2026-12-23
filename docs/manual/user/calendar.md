@@ -486,9 +486,12 @@ place and the meeting link, also after you delete the booking page.
 3. On the meeting page, select Start with video or Start with audio
    only. For another meeting service, select Start.
 
-You can start a meeting at any time before it is due. A visitor who comes
-early waits in the lobby until you let them in. You can leave and start
-the meeting again.
+You can start a meeting at any time before it is due. You can leave and
+start the meeting again.
+
+Whoever booked comes straight in, early or while you are away. To decide
+yourself who comes in, turn off Let people in directly on the meeting
+page. Visitors then wait in the lobby until you let them in.
 
 For Google Meet, Zoom and Microsoft Teams, Start opens the service. Sign
 in there with the connected account to be the host. Each service has its

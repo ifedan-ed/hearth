@@ -70,6 +70,13 @@ func ParseICSAll(data []byte) ([]*ical.Calendar, error) {
 	return out, nil
 }
 
+// CommonName is a person's name as an iCalendar parameter can hold it: no
+// double quote and no line break (RFC 5545, 3.2), which people do type. An
+// event with either in a name could not be written at all.
+func CommonName(s string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(s, `"`, "'")), " ")
+}
+
 // EncodeICS writes a calendar back to text.
 func EncodeICS(cal *ical.Calendar) ([]byte, error) {
 	var b bytes.Buffer

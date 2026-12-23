@@ -95,7 +95,7 @@ func (s *Service) BeforeStore(ctx context.Context, actor pim.User, coll pim.Coll
 			o := ical.NewProp(ical.PropOrganizer)
 			o.Value = "mailto:" + owner.OrganizerAddress()
 			if owner.DisplayName != "" {
-				o.Params.Set(ical.ParamCommonName, owner.DisplayName)
+				o.Params.Set(ical.ParamCommonName, pim.CommonName(owner.DisplayName))
 			}
 			c.Props.Set(o)
 		}

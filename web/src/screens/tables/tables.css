@@ -142,6 +142,9 @@
 /* Fixed lines, as Cards sizes each card from them (title 24 px, each
    field 20 px and a 2 px gap). */
 .tv-card-title { display: flex; align-items: center; gap: 8px; font-weight: 600; line-height: 24px; min-height: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; flex: none; }
+.tv-card-title > .sel-slot { display: none; flex: none; width: 20px; }
+[data-selecting] .tv-card-title > .sel-slot { display: block; }
+.tv-card-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tv-card-field { font-size: var(--font-size-300); line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; flex: none; }
 .tv-fab { position: fixed; right: max(16px, var(--safe-right)); bottom: calc(16px + var(--safe-bottom) + var(--kb)); min-height: 48px; z-index: 6; }
 @media (max-width: 720px) {

@@ -88,6 +88,9 @@ test('Files timeline: the view, the scrubber, a video, Edit with Replace or a co
   await waitTiles(page, Math.min(shown, 8))
   await expect(page.getByRole('heading', { level: 3 }).first()).toBeVisible()
   await noSideways(page)
+  // The pictures reach the foot of the window: the room Files keeps under
+  // its lists once cut them off over an empty band.
+  expect(await page.locator('.ph-scroll').evaluate((e) => innerHeight - e.getBoundingClientRect().bottom)).toBeLessThan(24)
   await shot(page, info, 'ftl-2-timeline')
   await page.emulateMedia({ colorScheme: 'dark' })
   await shot(page, info, 'ftl-3-timeline-dark')

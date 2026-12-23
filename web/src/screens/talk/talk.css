@@ -183,7 +183,7 @@
 .talk-compose-box .icon-btn { color: var(--muted); flex: none; }
 .talk-compose-box textarea { flex: 1; min-width: 0; min-height: 34px; max-height: 200px; box-sizing: border-box; padding: 6px 4px; border: 0; background: none; color: var(--text); font: inherit;
   font-size: var(--font-size-300); line-height: var(--line-height-400); resize: none; overflow-y: auto; }
-.talk-compose-box textarea:focus, .talk-compose-box textarea:focus-visible { outline: none; box-shadow: none; }
+.talk-compose-box textarea:focus { outline: none; box-shadow: none; }
 .talk-compose-box textarea::placeholder { color: var(--muted); }
 .talk-round { flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--accent-text); }
 .talk-round:hover:not(:disabled) { background: var(--accent-hover); }
@@ -222,7 +222,8 @@
   .talk-list-title { padding: 8px 8px 4px 16px; }
   .talk-messages-inner { padding: 6px 12px 10px; }
   .talk-room-head { padding: 6px 8px; gap: 8px; min-height: 56px; }
-  .talk-compose-box textarea { font-size: var(--font-size-400); }
+  /* One line fills the touch rules' 44 px: at a smaller padding the words stood over the middle. */
+  .talk-compose-box textarea { font-size: var(--font-size-400); padding: 10px 4px; }
   /* A phone's field is narrow: Formatting (the box's one button that is
      pressed or not) shows once something is written, in the place of
      GIFs (which the + menu's picker has too). */

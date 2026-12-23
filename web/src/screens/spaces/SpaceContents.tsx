@@ -62,7 +62,7 @@ export default function SpaceContents({ ctx }: { ctx: SpaceCtx }) {
                 <td><Link href={p.kind === 'wiki' ? spaceHref(space.slug, `/wiki/${p.id}`) : pageHref(space.slug, p.id)} className="row">
                   <Icon name={p.kind === 'news' ? 'news' : p.kind === 'wiki' ? 'wiki' : 'pageEdit'} />{p.title}</Link></td>
                 <td>{pageKinds[p.kind]} {p.state !== 'published' && <Badge tone="warn">{p.state === 'pending' ? 'Waiting for approval' : 'Draft'}</Badge>}</td>
-                <td className="num">{p.version}</td><td>{when.format(new Date(p.modifiedAt))}</td>
+                <td className="num" /><td>{when.format(new Date(p.modifiedAt))}</td>
               </tr>
             ))}
           </tbody>

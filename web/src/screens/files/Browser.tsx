@@ -13,7 +13,7 @@ import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
 import { currentBoot } from '../../lib/boot'
 import { whenIdle } from '../../lib/idle'
-import type { Badge, NewFileContext, NewFileEntry, SelectionAction } from '../../shell/modules'
+import { lazyScreen, type Badge, type NewFileContext, type NewFileEntry, type SelectionAction } from '../../shell/modules'
 import { useRegistry } from '../../shell/registry'
 import { ask, Button, Empty, ErrorText, IconButton, Switch, toast } from '../../ui/ui'
 import { Details, paneSections } from './Details'
@@ -36,7 +36,7 @@ import { immichApi, isMedia } from '../immich/api'
 
 // An end-to-end folder has its own view, loaded only when one is opened.
 const E2EEBrowser = lazy(() => import('./E2EEBrowser'))
-const FilesTimeline = lazy(() => import('../photos/FilesTimeline'))
+const FilesTimeline = lazyScreen(() => import('../photos/FilesTimeline'))
 // Compress and Extract (archives/), loaded when one is chosen.
 const CompressDialog = lazy(() => import('./archives/Compress').then((m) => ({ default: m.CompressDialog })))
 const ExtractDialog = lazy(() => import('./archives/Extract').then((m) => ({ default: m.ExtractDialog })))
@@ -657,6 +657,8 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   const actions = (it: Item): MenuAction[] => [
     { label: 'Open', icon: it.isDir ? 'folder' : 'file', run: () => open(it) },
     { label: 'Download', icon: 'download', run: () => download(it.isDir ? urls.zip([it.path], it.name) : urls.content(it.path, true)) },
+    // On a phone the row has no Share button of its own.
+    { label: 'Share', icon: 'userPlus', run: () => { setDetailsAt('sharing'); setDetails(it) } },
     { label: it.favourite ? 'Remove from favourites' : 'Add to favourites', icon: 'star', run: () => void favourite(it) },
     { label: 'Details', icon: 'info', run: () => setDetails(it) },
     // A folder of audio files as one audiobook in the Library: opening
@@ -826,7 +828,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       </div>
 
       {view === 'timeline' ? (
-        <Suspense fallback={null}><FilesTimeline dir={dir} /></Suspense>
+        <FilesTimeline dir={dir} />
       ) : items === null ? (
         <div className="flist" aria-busy="true" aria-label="Loading">
           {Array.from({ length: 8 }, (_, i) => <div key={i} className="frow skeleton-row"><span /><span className="ficon skel" /><span className="skel-line" /></div>)}

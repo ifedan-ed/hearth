@@ -217,6 +217,9 @@ func (s *Service) MoveEntry(ctx context.Context, u User, from, to string, opt Mo
 		if err := opt.Cond.judgeFile(&se); err != nil {
 			return err
 		}
+		if err := h.judgeNumber(ctx, opt.Cond, &se); err != nil {
+			return err
+		}
 		// The folder moved into, before the name in it is judged: a request
 		// that names it by id must not be judged against whatever now has
 		// its old path.

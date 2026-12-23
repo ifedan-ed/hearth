@@ -93,6 +93,8 @@ type Meetings interface {
 	PlugNmeetRecorder() bool
 	CreatePlugNmeetIn(ctx context.Context, q *store.Queries, owner int64, title string, start time.Time, end *time.Time, record bool) (talk.Meeting, error)
 	CreateMeetingIn(ctx context.Context, q *store.Queries, owner int64, title string, start time.Time, end *time.Time) (talk.Meeting, error)
+	// OpenDoorIn lets people come into the meeting without waiting.
+	OpenDoorIn(ctx context.Context, q *store.Queries, owner int64, token string) error
 	EndMeetingOf(ctx context.Context, owner int64, token string) error
 	MeetingLink(token string) string
 	// MeetingDialIn is the line telling how to join by phone ("" with

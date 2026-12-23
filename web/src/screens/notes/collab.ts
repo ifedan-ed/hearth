@@ -29,6 +29,7 @@ export class NoteSync {
   private pending: Uint8Array[] = []
   private sending = false
   private closed = false
+  private retry: ReturnType<typeof setTimeout> | null = null
   private gapTimer: ReturnType<typeof setTimeout> | null = null
   private beat: ReturnType<typeof setInterval> | null = null
   private offs: (() => void)[] = []
@@ -111,9 +112,13 @@ export class NoteSync {
         if (!this.closed) this.hooks.reload()
         return
       }
-      // Kept for the next try (a dropped connection).
+      // Kept for the next try (a dropped connection): in two seconds, or
+      // with the next edit, never at once. Asking again at once sent
+      // thousands of requests a second for as long as the network was gone.
       this.pending.unshift(batch)
-      setTimeout(() => void this.flush(), 2000)
+      if (this.retry) clearTimeout(this.retry)
+      this.retry = setTimeout(() => void this.flush(), 2000)
+      return
     } finally {
       this.sending = false
     }
@@ -135,6 +140,7 @@ export class NoteSync {
     this.offs.forEach((f) => f())
     if (this.beat) clearInterval(this.beat)
     if (this.gapTimer) clearTimeout(this.gapTimer)
+    if (this.retry) clearTimeout(this.retry)
     void napi.leave(this.id).catch(() => {})
     this.doc.destroy()
   }

@@ -228,14 +228,14 @@ export default function ReferencesScreen({ path }: ScreenProps) {
 
   return (
     <AppFrame navigation={navigation} className="references">
-      {error != null && <div className="actions">
+      {error != null && <div className="actions ref-failed">
         <ErrorText error={error} />
         <Button type="button" onClick={libChanged}>Try again</Button>
       </div>}
       <Suspense fallback={<Loading />}>
       {place.view === 'pubmed'
         ? <PubMedView libs={libs ?? []} lib={lib} coll={target} cols={cols} choose={setDestination} onAdded={libChanged} />
-        : !library ? <Loading />
+        : !library ? !error && <Loading />
           : place.view === 'duplicates'
             ? <Duplicates lib={lib} name={library.name} coll={place.coll} collections={cols} canEdit={canEdit} canDelete={canDelete} onChanged={libChanged} />
             : <LibraryList key={`${lib}-${place.coll}-${place.view}`} place={{ ...place, lib }} library={library} collections={cols}

@@ -16,6 +16,9 @@
 .ft-note { font-size: var(--font-size-300); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ft-select { margin-left: auto; }
 .ft-page.selecting > .ft-bar { display: none; }
+/* The timeline scrolls in its own box down to the window's edge: the room
+   Files keeps under its lists would be an empty band there. */
+.files-main:has(> .ft-page) { padding-bottom: 0; }
 .ph-page-body { padding: 8px 24px 64px; overflow-y: auto; flex: 1; min-height: 0; }
 .ph-page-body .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
 

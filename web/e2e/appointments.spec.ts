@@ -375,13 +375,14 @@ bookingCall('a Talk booking keeps its live meeting when moved and closes it on c
   await guest.getByLabel('Your name').fill(visitor)
   await guest.getByRole('button', { name: 'Continue' }).click()
   await guest.getByRole('button', { name: 'Join with audio only' }).click()
-  await expect(guest.getByText('Waiting for someone to let you in')).toBeVisible()
+  // Who booked comes straight in, without waiting to be let in.
+  await expect(guest.getByRole('dialog', { name: `Call: ${title}: ${visitor}` })).toBeVisible({ timeout: 30_000 })
+  await expect(guest.getByText('Waiting for someone to let you in')).toHaveCount(0)
   await expect(guest.getByRole('region', { name: 'Organiser' })).toHaveCount(0)
   await page.goto(invitation.url)
   await expect(page.getByText('Joining as Ada Owner')).toBeVisible()
-  await page.getByRole('button', { name: `Let ${visitor} in` }).click()
-  // Days before it is due: the organiser starts it.
-  await page.getByRole('button', { name: 'Start with audio only' }).click()
+  await expect(page.getByRole('switch', { name: 'Let people in directly' })).toBeChecked()
+  await page.getByRole('button', { name: /^(Start|Join) with audio only$/ }).click()
   const dialog = (p: Page) => p.getByRole('dialog', { name: `Call: ${title}: ${visitor}` })
   await expect(dialog(page).getByText(visitor, { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(dialog(guest).getByText('Ada Owner', { exact: true })).toBeVisible({ timeout: 30_000 })

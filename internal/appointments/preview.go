@@ -19,11 +19,12 @@ import (
 )
 
 // PreviewCSP is the policy of a preview: the page's own style, no script,
-// no form, framed by Hearth alone.
+// no form, framed by Hearth alone, whose editor may read how far it is
+// scrolled (allow-same-origin; without allow-scripts nothing in it runs).
 var PreviewCSP = func() string {
 	style := publicCSP[strings.Index(publicCSP, "style-src"):]
 	style, _, _ = strings.Cut(style, ";")
-	return "default-src 'none'; " + style + "; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox"
+	return "default-src 'none'; " + style + "; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-same-origin"
 }()
 
 // PreviewInput is a page as its editor has it, without what a visitor

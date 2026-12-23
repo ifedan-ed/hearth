@@ -16,6 +16,8 @@ a.person-name:hover { color: var(--accent); }
 .person-action { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--text); }
 a.person-action:hover { background: var(--accent-soft); color: var(--accent); }
 .person-action.off { opacity: .4; cursor: default; }
+/* What cannot be done is as large as what can: the row's circles line up. */
+@media (pointer: coarse) { .person-action { width: 44px; height: 44px; } }
 .person-facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 8px; margin: 0; font-size: var(--font-size-300); align-items: center; }
 .person-facts dt { color: var(--muted); display: grid; }
 .person-facts dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

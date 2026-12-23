@@ -3,7 +3,7 @@
 # LiveKit's SIP repository at the tag Hearth deploys (deploy/sip), whose
 # test caller and test participant main.go uses, built as that
 # repository's own Dockerfile builds the service.
-FROM golang:1.27.4-trixie@sha256:f18c3d73a184fb0582828510722e723b63a93f7188d11dd223d9be6f6880e65d AS build
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS build
 RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libopus-dev libopusfile-dev libsoxr-dev git ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /src

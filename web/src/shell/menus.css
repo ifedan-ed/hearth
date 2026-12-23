@@ -84,7 +84,7 @@
 .popover.account { width: 328px; padding: 8px; display: flex; flex-direction: column; gap: 4px; border-radius: var(--radius-lg);
   max-height: calc(100 * var(--dvh) - var(--bar) - 12px - var(--safe-bottom) - var(--kb)); overflow-y: auto; overscroll-behavior: contain; }
 .account-head { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 20px 12px 16px; min-width: 0; }
-.account-name { margin-top: 8px; font-size: var(--font-size-500); font-weight: 500; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.account-name { margin-top: 8px; font-size: var(--font-size-500); line-height: var(--line-height-500); font-weight: 500; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .account-address { font-size: var(--font-size-300); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .account-manage { margin-top: 10px; height: 36px; padding: 0 16px; border: 1px solid var(--border-max); border-radius: var(--radius-pill); display: inline-flex; align-items: center; color: var(--accent); font-weight: 600; font-size: var(--font-size-300); }
 .account-manage:hover { background: var(--accent-soft); }

@@ -37,3 +37,8 @@
 .talk-join h1 { margin: 8px 0 0; font-size: var(--font-size-500); }
 .talk-join-desc { margin: 4px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .talk-join-back { align-self: flex-start; }
+
+/* A name and its switch (Mute, Copilot). Settings' own rows are laid out by a
+   stylesheet that loads with Settings only: before that these fell apart. */
+.talk-details-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.talk-details-row strong { font-weight: 500; }

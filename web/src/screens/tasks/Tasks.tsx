@@ -627,7 +627,7 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
             placeholder={view.kind === 'list' ? 'Add a task' : `Add a task to ${target.name}`} />
         )}
         <ErrorText error={error} />
-        {view.kind === 'cards' ? null : tasks === null ? <Loading /> : rows.length === 0 && !(view.kind === 'list' && listOf(view.id) && allSections(listOf(view.id)!).length) ? (
+        {view.kind === 'cards' ? null : tasks === null ? !error && <Loading /> : rows.length === 0 && !(view.kind === 'list' && listOf(view.id) && allSections(listOf(view.id)!).length) ? (
           <Empty icon="checkSquare" text={inView.length > 0 ? 'All done' : view.kind === 'today' ? 'Nothing due today' : view.kind === 'upcoming' ? 'Nothing planned' : 'No tasks here'} />
         ) : groups.map((g) => (
           <section key={g.key} className="tgroup" aria-label={g.title || viewTitle}>

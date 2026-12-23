@@ -98,7 +98,7 @@ func TestNCross(t *testing.T) {
 	if err != nil || !ok || seq != 14 {
 		t.Fatalf("cursor 14 for the delete: %d %v %v", seq, ok, err)
 	}
-	_, err = w.files.DeleteEntry(w.ctx, ada, "/Team/dir", files.DeleteOptions{Cond: files.Cond{UnchangedSince: &seq}})
+	_, err = w.files.DeleteEntry(w.ctx, ada, "/Team/dir", files.DeleteOptions{Cond: files.Cond{UnchangedSince: &seq, UnchangedIn: dir.StorageKey}})
 	var fe *fault.Error
 	if !errors.As(err, &fe) || fe.Status != 412 {
 		t.Fatalf("a folder delete unchanged since 14: %v", err)

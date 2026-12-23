@@ -48,6 +48,7 @@ input[type=text], input[type=email], input[type=tel], select, textarea {
   font: inherit; font-size: 16px; font-weight: 400; width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--surface); color: var(--text); min-height: 44px;
 }
+select { height: 44px; } /* a flag in the country list made it taller than the fields beside it */
 textarea { min-height: 88px; resize: vertical; }
 input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, a:focus-visible, button:focus-visible, [data-day]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .when { font-size: 1rem; font-weight: 600; margin: 0 0 16px; }

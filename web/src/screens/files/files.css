@@ -227,7 +227,7 @@
 .shared-list { list-style: none; margin: 0; padding: 0; background: var(--surface); }
 .shared-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; min-height: 56px; padding: 4px 12px 4px 8px; border-bottom: 1px solid var(--border); }
 .shared-text { display: flex; flex-direction: column; min-width: 0; }
-.shared-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 0; background: none; padding: 0; font: inherit; color: inherit; }
+.shared-name { align-content: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 0; background: none; padding: 0; font: inherit; color: inherit; }
 button.shared-name { cursor: pointer; }
 button.shared-name:hover, a.shared-name:hover { text-decoration: underline; }
 .shared-sub { color: var(--muted); font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

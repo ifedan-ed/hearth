@@ -6,7 +6,6 @@
 // address, so back, forward and a reload keep them; the pages loaded are
 // not (a reload starts the group from its first page).
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useData } from '../../lib/data'
 import { Link, navigate, useSearch } from '../../lib/router'
 import { useRegistry } from '../../shell/registry'
 import { marked } from '../../shell/marked'
@@ -71,15 +70,25 @@ function Field({ q, group }: { q: string; group?: string }) {
   )
 }
 
-// AllView is every group's first few, as the header's box shows them.
+// AllView is every group's first few, as the header's box shows them: each
+// group as it comes, a spinner under them until all have answered.
 function AllView({ q, providers, ctx }: { q: string; providers: SearchProvider[]; ctx: SearchContext }) {
-  const found = useData<Group[]>(() => allGroups(providers, q, ctx), [q, providers, ctx])
-  if (found.error) return <ErrorText error={found.error} />
-  if (!found.data) return <Loading />
+  const [groups, setGroups] = useState<Group[]>([])
+  const [done, setDone] = useState(false)
+  useEffect(() => {
+    let now = true
+    setDone(false)
+    void allGroups(providers, q, ctx, (g) => now && setGroups(g)).then((g) => {
+      if (!now) return
+      setGroups(g)
+      setDone(true)
+    })
+    return () => { now = false }
+  }, [q, providers, ctx])
   return (
     <>
-      {!found.data.some((g) => g.items.length) && <Empty icon="search" text="No results" />}
-      {found.data.map((g) => (
+      {done && !groups.some((g) => g.items.length) && <Empty icon="search" text="No results" />}
+      {groups.map((g) => (
         <section key={g.id} className="search-group" aria-labelledby={`search-g-${g.id}`}>
           <div className="search-group-head">
             <h2 id={`search-g-${g.id}`}>{g.name}</h2>
@@ -89,6 +98,7 @@ function AllView({ q, providers, ctx }: { q: string; providers: SearchProvider[]
           <Results items={g.items} />
         </section>
       ))}
+      {!done && <Loading />}
     </>
   )
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"hearth/internal/changes"
+	"hearth/internal/db/store"
 	"hearth/internal/files"
 )
 
@@ -267,6 +268,87 @@ func TestEpochUnnamedStorage(t *testing.T) {
 	_, err = e.svc.MoveTo(planned, e.u, g.ID, fam.ID, "f.txt", files.MoveOptions{Cond: files.Cond{IfMatch: g.Etag}})
 	if !errors.Is(err, files.ErrEpoch) || e.head() != head {
 		t.Fatalf("a move to the team folder naming home's stale epoch: %v, want 412 epoch and nothing changed", err)
+	}
+}
+
+// TestFolderNumberOfAnotherStorage: every storage counts its own changes,
+// so a folder the web moves from home into a team folder can carry there
+// the very number it had at home (seed 217183 of the sync simulator: the
+// first thing to arrive in an empty share). The device's rename, planned
+// at home, meets that number and must be refused like any other change it
+// had not heard of: 412 ifSeq with the entry where it is now. The same for
+// a folder's delete whose cursor is of the storage it has left.
+//
+// Seen to fail: without judgeNumber the device's rename took the folder
+// back out of the team folder.
+func TestFolderNumberOfAnotherStorage(t *testing.T) {
+	e := newEpochEnv(t)
+	tfKey := teamFolder(t, e.raceEnv)
+	for i := range 20 {
+		e.write(e.u, "/"+strconv.Itoa(i)+".txt", "x")
+	}
+	for _, p := range []string{"/first", "/second", "/d"} {
+		if _, err := e.svc.Mkdir(e.ctx, e.u, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.epoch(tfKey)
+	// Which number an arriving folder takes, counted from the head (the
+	// second one: the first may bring the folder it goes into along).
+	var head int64
+	var came store.FsEntry
+	for _, p := range []string{"/first", "/second"} {
+		head, came = e.epochHead(tfKey), e.row(p)
+		if _, _, err := e.svc.Move(e.ctx, e.u, p, "/Family"+p, false, nil); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		if came, err = e.q.GetEntryByID(e.ctx, came.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := e.row("/d")
+	e.write(e.u, "/other.txt", "x")
+	// So the next one takes the number the folder has at home.
+	want := d.ChangeSeq - (came.ChangeSeq - head)
+	if n := e.count(`UPDATE fs_feed_heads SET seq = $1 WHERE storage_key = $2 AND seq < $1 RETURNING seq`, want, tfKey); n != want {
+		t.Fatalf("the team folder's head: %d", n)
+	}
+	homeOnly := files.WithEpochs(e.ctx, []string{e.epoch(e.home())})
+	top, err := e.svc.Stat(e.ctx, e.u, "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.svc.Move(e.ctx, e.u, "/d", "/Family/d", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	now, err := e.q.GetEntryByID(e.ctx, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now.StorageKey != tfKey || now.ChangeSeq != d.ChangeSeq {
+		t.Fatalf("the numbers do not coincide: %d in %s, was %d", now.ChangeSeq, now.StorageKey, d.ChangeSeq)
+	}
+	rename := func(ctx context.Context) (files.Done, error) {
+		return e.svc.MoveTo(ctx, e.u, d.ID, top.ID, "renamed", files.MoveOptions{Cond: files.Cond{IfSeq: &d.ChangeSeq}})
+	}
+	_, err = rename(homeOnly)
+	ref, ok := files.RefusedOf(err)
+	if !errors.Is(err, files.ErrPrecondition) || !ok || ref.Failed != files.FailedIfSeq || ref.Entry == nil || ref.Entry.StorageKey != tfKey {
+		t.Fatalf("the device's rename on home's number: %v %+v, want 412 ifSeq with the entry in the team folder", err, ref)
+	}
+	if _, err := rename(e.ctx); !errors.Is(err, files.ErrEpochUnnamed) {
+		t.Fatalf("a rename that names no epoch: %v, want 428", err)
+	}
+	upTo := e.head()
+	_, err = e.svc.DeleteOf(homeOnly, e.u, d.ID, files.DeleteOptions{Cond: files.Cond{UnchangedSince: &upTo, UnchangedIn: e.home()}})
+	if ref, ok := files.RefusedOf(err); !ok || ref.Failed != files.FailedUnchangedSince {
+		t.Fatalf("a delete on home's number: %v, want 412 unchangedSince", err)
+	}
+	// Planned again, the team folder's epoch named: made.
+	both := files.WithEpochs(e.ctx, []string{e.epoch(e.home()), e.epoch(tfKey)})
+	if done, err := rename(both); err != nil || done.Row.StorageKey != e.home() {
+		t.Fatalf("the rename planned again: %v %+v", err, done.Row)
 	}
 }
 

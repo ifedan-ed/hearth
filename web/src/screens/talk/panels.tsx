@@ -239,13 +239,13 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
           </>
         )}
         {/* Mute: for oneself, on every device (Hearth keeps it). */}
-        <div className="setting">
-          <div className="setting-label"><span><strong>Mute</strong></span></div>
+        <div className="talk-details-row">
+          <strong>Mute</strong>
           <Switch checked={room.muted} label="Mute" onChange={(v) => void setMuted(room.id, v)} />
         </div>
         {copilot && (
-          <div className="setting">
-            <div className="setting-label"><span><strong>Copilot</strong></span></div>
+          <div className="talk-details-row">
+            <strong>Copilot</strong>
             <Switch checked={room.copilot} label="Copilot" disabled={!mayCopilot || doCopilot.busy} onChange={(v) => void doCopilot.run(v)} />
           </div>
         )}

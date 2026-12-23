@@ -91,6 +91,15 @@ const cases: { kind: string; bad: string; good: string }[] = [
   { kind: 'text-crushed',
     bad: '<main style="padding:60px 16px;display:flex"><h1 style="flex:0 0 20px;min-width:0;overflow-wrap:anywhere;font-size:20px">Design crew of the year</h1></main>',
     good: '<main style="padding:60px 16px;display:flex;flex-wrap:wrap"><h1 style="flex:1 1 6em;font-size:20px">Design crew of the year</h1></main>' },
+  { kind: 'words-off-centre',
+    bad: '<main style="padding:60px 16px"><a href="/x" style="display:block;min-height:44px;font-size:14px;line-height:20px">Consultation</a></main>',
+    good: '<main style="padding:60px 16px"><a href="/x" style="display:flex;align-items:center;min-height:44px;font-size:14px;line-height:20px">Consultation</a></main>' },
+  { kind: 'words-off-centre',
+    bad: '<main style="padding:60px 16px;display:flex;width:60px"><button style="padding:0 16px;min-width:44px;white-space:nowrap;font-size:14px">Documents</button></main>',
+    good: '<main style="padding:60px 16px;display:flex;width:60px"><button style="flex:none;padding:0 16px;min-width:44px;white-space:nowrap;font-size:14px">Documents</button></main>' },
+  { kind: 'past-its-column',
+    bad: '<main style="padding:60px 16px"><div style="width:40px;height:80px;position:relative"><div class="ev-block" style="position:absolute;left:20px;width:44px;height:44px">Tea</div></div></main>',
+    good: '<main style="padding:60px 16px"><div style="width:40px;height:80px;position:relative"><div class="ev-block" style="position:absolute;left:20px;width:20px;height:44px">Tea</div></div></main>' },
   { kind: 'title-cut',
     bad: '<header style="display:flex;padding:60px 16px 0"><a class="topbar-current" href="/admin" style="min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:20px;width:80px">Administration</a></header>',
     good: '<header style="display:flex;padding:60px 16px 0"><a class="topbar-current" href="/admin" aria-label="Administration" style="min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:20px;width:80px">Admin</a></header>' },
@@ -108,8 +117,9 @@ const cases: { kind: string; bad: string; good: string }[] = [
     good: '<main style="padding:60px 16px"><p style="color:#616161">Last seen</p></main>' },
 ]
 
-for (const c of cases) {
-  test(`the audit's ${c.kind} rule fires on its fault only`, async ({ page: p }, info) => {
+for (const [i, c] of cases.entries()) {
+  const again = cases.findIndex((x) => x.kind === c.kind) < i ? ' (again)' : ''
+  test(`the audit's ${c.kind} rule fires on its fault only${again}`, async ({ page: p }, info) => {
     test.skip(!info.project.use.hasTouch || (info.project.use.viewport?.width ?? 1440) >= 720, 'a phone rule')
     const kinds = async (body: string) => {
       await p.route(`${host}/**`, (r) => r.fulfill({ contentType: 'text/html', body: page(tokens + body) }))

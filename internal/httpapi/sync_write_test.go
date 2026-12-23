@@ -96,7 +96,7 @@ func syncHome(t *testing.T) (*env, *client, *syncClient, string) {
 // section 7 once, with its conditions kept and broken: the shapes of the
 // answers. The guarantees under races and crashes have their own tests.
 func TestSyncWriteRoutes(t *testing.T) {
-	_, _, d, root := syncHome(t)
+	e, b, d, root := syncHome(t)
 
 	// 9.1: create; again is 409 exists with the entry.
 	one := []byte("one")
@@ -185,9 +185,18 @@ func TestSyncWriteRoutes(t *testing.T) {
 	if again := entryOfResp(t, r); again.etag != a4.etag || again.seq != a4.seq {
 		t.Fatalf("move again: %s", r.raw)
 	}
-	// A folder moves on its own number; without it, 428.
+	// A folder moves on its own number; without it, 428, and without the
+	// epoch of its storage, 428 too: a number is a storage's.
 	must(t, d.do("POST", "/api/v1/sync/files/"+docs.id+"/move", map[string]any{"parent": root, "name": "Papers"}), 428)
-	r = must(t, d.do("POST", "/api/v1/sync/files/"+docs.id+"/move", map[string]any{"parent": root, "name": "Papers", "ifSeq": docs.seq}), 200)
+	r = must(t, d.do("POST", "/api/v1/sync/files/"+docs.id+"/move", map[string]any{"parent": root, "name": "Papers", "ifSeq": docs.seq}), 428)
+	if r.body["details"].(map[string]any)["condition"] != "epoch" {
+		t.Fatal(r.raw)
+	}
+	// (A device of its own: one that names an epoch once always must.)
+	w := connectDevice(t, e, b, "Desktop")
+	home := must(t, w.do("GET", "/api/v1/sync/mounts", nil), 200).body["mounts"].([]any)[0].(map[string]any)
+	w.header = http.Header{"X-Hearth-Epoch": {home["epoch"].(string)}}
+	r = must(t, w.do("POST", "/api/v1/sync/files/"+docs.id+"/move", map[string]any{"parent": root, "name": "Papers", "ifSeq": docs.seq}), 200)
 	papers := entryOfResp(t, r)
 
 	// 9.6: a copy, if the source still has these bytes.

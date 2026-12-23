@@ -80,19 +80,22 @@ export async function spaces(term: string, { limit, cursor }: PageAsk): Promise<
 
 // allGroups asks every provider at once for its first few; one that
 // fails is left out, the others still show. A group with nothing found
-// is left out too, unless it has a note to show.
-export async function allGroups(providers: SearchProvider[], term: string, ctx: SearchContext): Promise<Group[]> {
+// is left out too, unless it has a note to show. so(groups) is told what
+// has come, in the providers' order, at each answer: searching inside
+// documents can take seconds, and names found at once must not wait for it.
+export async function allGroups(providers: SearchProvider[], term: string, ctx: SearchContext, so?: (groups: Group[]) => void): Promise<Group[]> {
   const local = new Map(localGroups(providers, term, ctx).map((g) => [g.id, g]))
-  const found = await Promise.all(providers.map(async (p): Promise<Group | undefined> => {
-    if (p.local) return local.get(p.id)
+  const found = providers.map((p) => local.get(p.id))
+  const groups = () => found.filter((g): g is Group => !!g && (g.items.length > 0 || !!g.note))
+  await Promise.all(providers.map(async (p, i) => {
+    if (p.local) return
     try {
       const page = await p.remote!(term, ctx, { limit: p.few ?? FEW })
-      return { id: p.id, name: p.name, items: page.items, more: !!page.next, ...(page.note && { note: page.note }) }
-    } catch {
-      return undefined
-    }
+      found[i] = { id: p.id, name: p.name, items: page.items, more: !!page.next, ...(page.note && { note: page.note }) }
+      so?.(groups())
+    } catch { /* left out */ }
   }))
-  return found.filter((g): g is Group => !!g && (g.items.length > 0 || !!g.note))
+  return groups()
 }
 
 // snippetOf turns a passage with its matched words between << and >> (as

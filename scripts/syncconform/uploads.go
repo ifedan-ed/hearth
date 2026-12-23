@@ -80,8 +80,9 @@ func (r *run) uploads(m map[string]any) {
 	r.check("10.5", "a finish with chunks missing: 409 upload_incomplete naming them", a.status == 409 && a.code() == "upload_incomplete" &&
 		len(a.details()["missing"].([]any)) == min(n-n/2, 100), a)
 
-	// The folder moves while the rest arrives (R40).
-	a = r.do(req{method: "POST", path: sync + "/files/" + dirID + "/move", body: map[string]any{"parent": root, "name": dirName + "-moved", "ifSeq": dir["seq"]}})
+	// The folder moves while the rest arrives (R40): on the web, as this
+	// device names no epochs (the folder's move on them: epochs.go).
+	a = r.web("POST", "/api/v1/files/move", map[string]any{"from": "/" + dirName, "to": "/" + dirName + "-moved"})
 	r.check("9.5", "the uploads' folder moved during the upload", a.status == 200, a)
 	for k := n/2 + 1; k <= n; k++ {
 		if a = put(k, part(k)); !r.check("10.2", fmt.Sprintf("chunk %d of %d stored", k, n), a.status == 200, a) {

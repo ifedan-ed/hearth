@@ -38,6 +38,8 @@ func (f *fakeMeetings) CreatePlugNmeetIn(context.Context, *store.Queries, int64,
 	return talk.Meeting{}, talk.ErrPlugNmeetOff
 }
 
+func (*fakeMeetings) OpenDoorIn(context.Context, *store.Queries, int64, string) error { return nil }
+
 func (f *fakeMeetings) CreateMeetingIn(_ context.Context, _ *store.Queries, owner int64, title string, start time.Time, end *time.Time) (talk.Meeting, error) {
 	f.made = append(f.made, fakeMeeting{owner, title, start, *end})
 	tok := strings.Repeat("m", 21) + string(rune('a'+len(f.made)))

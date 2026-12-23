@@ -6,6 +6,8 @@ import { lazy, Suspense, useState } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { Button } from '../../ui/ui'
 import { folderWords } from './paths'
+// The row is a setting's on Home too, where Settings' screens are not loaded.
+import '../settings/settings.css'
 import './link.css'
 
 export type UploadFolder = Schemas['UploadFolder']

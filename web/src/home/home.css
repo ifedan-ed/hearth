@@ -56,7 +56,7 @@
 
 /* Filter chips beside a heading. */
 .hm-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
-.hm-chip { border: 1px solid var(--border-dark); background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-300); padding: 4px 12px; border-radius: var(--radius-pill); cursor: pointer; white-space: nowrap; min-height: 30px; }
+.hm-chip { flex: none; border: 1px solid var(--border-dark); background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-300); padding: 4px 12px; border-radius: var(--radius-pill); cursor: pointer; white-space: nowrap; min-height: 30px; }
 .hm-chip:hover { background: var(--surface-2); }
 .hm-chip[aria-pressed='true'] { background: var(--accent-soft); border-color: transparent; color: var(--accent-soft-text); font-weight: 600; }
 

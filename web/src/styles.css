@@ -642,7 +642,7 @@ span.list-main { cursor: default; }
   .toolbar .search-box { flex-basis: 100%; }
   .toolbar .btn { width: 100%; }
   .list > li { gap: 6px; padding-left: 8px; }
-  .list > li select { max-width: 110px; }
+  .list > li select { max-width: 130px; }
 }
 
 /* ------------------------------------------------------ touch screens -- */

@@ -30,6 +30,8 @@ import (
 // time. Such a storage is judged by its ordinary conditions alone (the
 // renewed etag of the moved file, a copy's ifHash), which answer the
 // ordinary 412 with the entry, and the device plans again from the feed.
+// One condition does need the storage named: a folder's own number, which
+// means nothing outside its storage (judgeNumber in cond.go).
 // An epoch is a random value no other storage or lineage is given (6.8),
 // so "a named epoch is not its storage's present one" is "a named epoch
 // is no storage's present epoch": new epochs are made on every storage

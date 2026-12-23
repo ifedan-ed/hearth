@@ -698,7 +698,16 @@ test('PDF workspace, the reader, Office', async ({ page, baseURL }, info) => {
 
 test('calendar, contacts, tasks', async ({ page, baseURL }, info) => {
   const w = new Walk(page, info)
-  await start(page, baseURL!, info)
+  const s = await start(page, baseURL!, info)
+  // A busy day: events at the same hour, more than a month's cell shows,
+  // and one across days. With two events in all, a week drawn over the
+  // next day and a month of words on words passed (2026-12-22).
+  const a = await api(baseURL!, s.who, live?.password ?? password)
+  const cal = (await a.call('GET', '/pim/collections?kind=calendar')).collections[0].id
+  const day = (o: number) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + o); return d.toISOString().slice(0, 10) }
+  for (const title of ['Call with Olu', 'Dentist', 'Budget review', 'Tea with Ana']) await a.call('POST', `/pim/calendars/${cal}/events`, { title, start: `${day(0)}T09:00:00`, end: `${day(0)}T10:00:00`, timeZone: 'UTC' })
+  await a.call('POST', `/pim/calendars/${cal}/events`, { title: 'Conference in Edinburgh', start: day(0), end: day(3), allDay: true })
+  await a.dispose()
   await page.goto('/calendar')
   await page.waitForTimeout(800)
   await w.step('calendar')

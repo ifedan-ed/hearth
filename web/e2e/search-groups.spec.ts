@@ -115,3 +115,37 @@ async function noSideways(page: Page) {
   })
   expect(faults).toEqual([])
 }
+
+// Words inside documents can take seconds to look through on a full
+// index. The box said "No results" until they had, over files whose names
+// matched; and a slow answer for an older term could replace the newer's.
+test('names show while the contents are still searched, and an old answer is dropped', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'peow')
+  await makeUser(baseURL!, who)
+  const c = await api(baseURL!, who, password)
+  for (const name of ['peony list', 'tulip list']) await c.call('PUT', `/files/content?path=${encodeURIComponent(`/${name}.txt`)}`, 'Row')
+  await c.dispose()
+  await signIn(page, who, password)
+  await signedIn(page)
+  const held: (() => void)[] = []
+  await page.route('**/api/v1/index/search?*', async (r) => { await new Promise<void>((go) => held.push(go)); await r.continue().catch(() => {}) })
+  if (isPhone(info)) await page.getByRole('button', { name: 'Search', exact: true }).click()
+  const field = page.getByRole('combobox', { name: 'Search' }), box = page.getByRole('listbox', { name: 'Search results' })
+  await field.fill('nothingofthename')
+  await expect.poll(() => held.length).toBeGreaterThan(0)
+  await expect(box).toHaveText('Searching…')
+  await field.fill('peony')
+  await expect(box.getByRole('option', { name: /peony list/ })).toBeVisible()
+  const first = held.length
+  await field.fill('tulip')
+  await expect(box.getByRole('option', { name: /tulip list/ })).toBeVisible()
+  for (const go of held.splice(0, first)) go()
+  await page.waitForTimeout(500)
+  await expect(box.getByRole('option', { name: /tulip list/ })).toBeVisible()
+  await expect(box.getByRole('option', { name: /peony list/ })).toHaveCount(0)
+  await field.fill('nothingofthename')
+  await page.unroute('**/api/v1/index/search?*')
+  for (const go of held.splice(0)) go()
+  await field.fill('nothingofthenameeither')
+  await expect(box).toHaveText('No results')
+})

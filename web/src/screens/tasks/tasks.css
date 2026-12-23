@@ -2,7 +2,7 @@
    or the task, fills the screen. */
 /* Tasks: the list on a grey ground, its rows in one
    white card; a task's details in the frame's sidebar. */
-.tasks .app-content { background: var(--surface-3); }
+.tasks .app-content { background: var(--page-bg); }
 .tmain { min-width: 0; padding: 8px 8px 80px; display: flex; flex-direction: column; gap: 10px; }
 /* When the view's name and the sort menu do not fit on one line (a
    320 px phone: the menu's longest option once pushed the header 2 px

@@ -23,6 +23,7 @@ const warm = () => void import('../screens/search/remotes').catch(() => {})
 export function Search({ boot }: { boot: Boot }) {
   const [q, setQ] = useState('')
   const [groups, setGroups] = useState<Group[]>([])
+  const [asked, setAsked] = useState(false)
   const [open, setOpen] = useState(false)
   const [sel, setSel] = useState(0)
   const [expanded, setExpanded] = useState(false)
@@ -47,6 +48,11 @@ export function Search({ boot }: { boot: Boot }) {
     const providers = registry.search(boot)
     const ctx = { user: boot.user!, apps: boot.apps.map((a) => a.id), registry }
     setGroups(localGroups(providers, term, ctx))
+    setAsked(false)
+    setSel(0)
+    // Each provider's answer shows as it comes, and "No results" only when
+    // all have answered; one for an older term is dropped.
+    let now = true
     // Wait for a pause in typing, then ask every provider at once.
     const t = setTimeout(async () => {
       // The asking code is a chunk of its own, fetched with the first
@@ -54,11 +60,10 @@ export function Search({ boot }: { boot: Boot }) {
       // found by itself, and Enter opens the search page, whose own
       // missing code loads the page again.
       const asking = await import('../screens/search/remotes').catch(() => null)
-      if (!asking) return
-      setGroups((await asking.allGroups(providers, term, ctx)).filter((g) => g.items.length))
-      setSel(0)
+      await asking?.allGroups(providers, term, ctx, (all) => now && setGroups(all.filter((g) => g.items.length)))
+      if (now) setAsked(true)
     }, 150)
-    return () => clearTimeout(t)
+    return () => { now = false; clearTimeout(t) }
   }, [q, boot])
 
   const go = (href: string) => {
@@ -113,7 +118,7 @@ export function Search({ boot }: { boot: Boot }) {
       {expanded && <span className="only-phone"><IconButton icon="x" label="Close search" onClick={() => { setQ(''); setExpanded(false) }} /></span>}
       {open && q.trim() && (
         <ul className="popover search-results" id="search-results" role="listbox" aria-label="Search results">
-          {rows.length === 0 ? <li className="muted">No results</li> : groups.map((g) => (
+          {rows.length === 0 ? <li className="muted">{asked ? 'No results' : 'Searching…'}</li> : groups.map((g) => (
             <li key={'g' + g.id} role="group" aria-label={g.name}>
               <span className="group" aria-hidden>{g.name}</span>
               <ul role="none">

@@ -6,7 +6,7 @@
 # deploy/dialin/Dockerfile .`; the compose files' hearth-dialin service
 # does that); Dockerfile.dockerignore beside
 # it sends only dialin/, so a change elsewhere in Hearth never rebuilds it.
-FROM golang:1.27.4-trixie@sha256:f18c3d73a184fb0582828510722e723b63a93f7188d11dd223d9be6f6880e65d AS build
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS build
 WORKDIR /src
 COPY dialin/go.mod dialin/go.sum ./
 RUN --mount=type=cache,id=hearth-dialin-gomod,target=/go/pkg/mod go mod download

@@ -751,7 +751,7 @@ func applyAttendees(c *ical.Component, e Event, me User) {
 		o := ical.NewProp(ical.PropOrganizer)
 		o.Value = "mailto:" + me.OrganizerAddress()
 		if me.DisplayName != "" {
-			o.Params.Set(ical.ParamCommonName, me.DisplayName)
+			o.Params.Set(ical.ParamCommonName, CommonName(me.DisplayName))
 		}
 		c.Props.Set(o)
 	}
@@ -773,7 +773,7 @@ func applyAttendees(c *ical.Component, e Event, me User) {
 				p.Params.Set(k, v)
 			}
 		}
-		set(ical.ParamCommonName, a.Name)
+		set(ical.ParamCommonName, CommonName(a.Name))
 		role := a.Role
 		if role == "" {
 			role = "REQ-PARTICIPANT"

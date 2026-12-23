@@ -88,6 +88,9 @@ func (r *run) epochWrites(m map[string]any) {
 	f := entryOf(a)
 	r.check("8.1", "a create on the present epoch: 201", a.status == 201, a)
 
+	a = with(epoch, req{method: "POST", path: sync + "/files/" + subID + "/move", body: map[string]any{"parent": dirID, "name": "sub2", "ifSeq": entry(subID)["seq"]}})
+	r.check("9.5", "a folder renamed on its number, its storage's epoch named: 200", a.status == 200, a)
+
 	a = create("not an epoch!", dirID, "x.txt", []byte("x"))
 	r.check("8.1", "a malformed X-Hearth-Epoch: 400 bad_request", a.status == 400 && a.code() == "bad_request", a)
 

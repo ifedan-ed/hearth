@@ -62,7 +62,7 @@ export const files: HearthModule = {
     // words and titles only: what was typed shows marked in the passage,
     // and half a word typed does not list whatever is nearest in meaning
     // (the Copilot's search uses both).
-    id: 'contents', name: 'In contents', order: 25, few: 6,
+    id: 'contents', name: 'In contents', order: 40, few: 6,
     remote: lazyRemote(() => import('../screens/search/contents'), 'contents'),
   }],
   fileActions: {

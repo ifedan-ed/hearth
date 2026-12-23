@@ -3,11 +3,11 @@
 // one's approval; /spaces/<slug>/... one space, with its sections on the
 // left (home; Files, Pages, Tables, Forms, Members) and its header (its
 // hub's links, its own links, search) above the content.
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError, type User } from '../../api/client'
 import { useData } from '../../lib/data'
 import { Link, match, navigate, useSearch } from '../../lib/router'
-import type { ScreenProps } from '../../shell/modules'
+import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavToggle } from '../../ui/layout'
 import { Empty, Loading } from '../../ui/ui'
@@ -19,19 +19,21 @@ import './spaces.css'
 // stay in this chunk (a chunk's name is on the first page).
 export { NotNow, steady }
 
-const SpacesHome = lazy(() => import('./SpacesHome'))
-const Approvals = lazy(() => import('./Approvals'))
-const SpaceContents = lazy(() => import('./SpaceContents'))
-const SpaceSettings = lazy(() => import('./SpaceSettings'))
-const SpaceSearch = lazy(() => import('./SpaceSearch'))
-const PageScreen = lazy(() => import('./pages/PageScreen'))
-const PagesList = lazy(() => import('./pages/PagesList'))
-const Wiki = lazy(() => import('./pages/Wiki'))
-const LibraryScreen = lazy(() => import('./LibraryScreen'))
-const ListScreen = lazy(() => import('./ListScreen'))
-const ListForm = lazy(() => import('./ListForm'))
-const Members = lazy(() => import('./Members'))
-const Overview = lazy(() => import('./Overview'))
+// Not React.lazy: its reveal is held back 300 ms (lazyScreen says why), and
+// a space's page waited through two.
+const SpacesHome = lazyScreen(() => import('./SpacesHome'))
+const Approvals = lazyScreen(() => import('./Approvals'))
+const SpaceContents = lazyScreen(() => import('./SpaceContents'))
+const SpaceSettings = lazyScreen(() => import('./SpaceSettings'))
+const SpaceSearch = lazyScreen(() => import('./SpaceSearch'))
+const PageScreen = lazyScreen(() => import('./pages/PageScreen'))
+const PagesList = lazyScreen(() => import('./pages/PagesList'))
+const Wiki = lazyScreen(() => import('./pages/Wiki'))
+const LibraryScreen = lazyScreen(() => import('./LibraryScreen'))
+const ListScreen = lazyScreen(() => import('./ListScreen'))
+const ListForm = lazyScreen(() => import('./ListForm'))
+const Members = lazyScreen(() => import('./Members'))
+const Overview = lazyScreen(() => import('./Overview'))
 
 // SpaceCtx is what every screen of one space is given: the space (with one's
 // level), its hub, its home page, its contents, who is looking, and ways to

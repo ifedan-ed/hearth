@@ -159,7 +159,7 @@ export default function DeckScreen({ path, boot }: ScreenProps) {
             <h1>{path === '/deck/upcoming' ? 'Upcoming cards' : path === '/deck/archived' ? 'Archived boards' : path === '/deck/shared' ? 'Shared with you' : 'All boards'}</h1>
           </div>
           <ErrorText error={error} />
-          {path === '/deck/upcoming' ? <Upcoming /> : boards === null ? <Loading /> : (
+          {path === '/deck/upcoming' ? <Upcoming /> : boards === null ? !error && <Loading /> : (
             <BoardGrid boards={path === '/deck/archived' ? archived : path === '/deck/shared' ? shared : live}
               empty={path === '/deck/archived' ? 'No archived boards' : path === '/deck/shared' ? 'No boards shared with you' : 'No boards yet'}
               onNew={member && path === '/deck' ? () => setDialog({ kind: 'new' }) : undefined} onMenu={boardMenu} />

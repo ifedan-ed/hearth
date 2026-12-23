@@ -146,7 +146,7 @@ function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn, reco
         <fieldset disabled={busy} className="card stack" aria-label="Page" data-surface="card">
           <div className="field-pair">
             <Field label="Name" value={form.title} onChange={(e) => set({ title: e.target.value })} required maxLength={200} autoFocus={!id} />
-            <Field label="Address" value={form.slug ?? ''} onChange={(e) => set({ slug: e.target.value.toLowerCase() })} maxLength={63}
+            <Field label="End of the link" value={form.slug ?? ''} onChange={(e) => set({ slug: e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-/, '') })} maxLength={63}
               pattern="[a-z0-9][a-z0-9\-]{2,62}" placeholder="Made from the name" />
           </div>
           <label className="check-row"><Switch checked={form.active} onChange={(v) => set({ active: v })} label="Taking bookings" /> Taking bookings</label>

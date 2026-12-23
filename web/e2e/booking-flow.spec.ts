@@ -335,6 +335,27 @@ test('the owner sees the page as visitors will before saving it', async ({ page,
     await way(page, 'In person').uncheck()
     await expect(inside.locator('h1')).toHaveText('First talk')
     await expect(inside.locator('.facts')).not.toContainText('in person')
+    // While someone types, the page shown is never blank and stays where
+    // it was scrolled to: the next one takes its place only once drawn.
+    const seen = () => page.locator('iframe[title="Preview of the booking page"]').evaluateAll((all) => all.map((f) => {
+      const w = (f as HTMLIFrameElement).contentWindow!
+      return { drawn: !!w.document.querySelector('h1'), y: Math.round(w.scrollY), visible: getComputedStyle(f).visibility }
+    }))
+    await page.locator('iframe[title="Preview of the booking page"]').evaluate((f) => (f as HTMLIFrameElement).contentWindow!.scrollTo(0, 150))
+    const at = (await seen())[0].y
+    expect(at).toBeGreaterThan(50)
+    for (const t of ['First talk a', 'First talk ab', 'First talk abc']) {
+      await page.getByLabel('Name', { exact: true }).fill(t)
+      for (let i = 0; i < 12; i++) {
+        expect(await seen()).toEqual([{ drawn: true, y: at, visible: 'visible' }])
+        await page.waitForTimeout(60)
+      }
+      await expect(inside.locator('h1')).toHaveText(t)
+    }
+    expect((await seen())[0].y).toBe(at)
+    // The end of the link takes what an address can hold.
+    await page.getByLabel('End of the link').fill('1700 Big Ave')
+    await expect(page.getByLabel('End of the link')).toHaveValue('1700-big-ave')
   }
   await page.getByRole('tab', { name: 'Details' }).click()
   await expect(inside.locator('.ways')).toBeVisible()

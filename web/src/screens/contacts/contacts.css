@@ -89,7 +89,7 @@ a.cfact-value:hover { text-decoration: underline; }
   .clist { padding: 0 4px 24px; }
   .cdetails, .ceditor, .cdupes { padding: 4px 16px 64px; gap: 16px; }
   .cdetails-head { flex-direction: column; text-align: center; gap: 10px; }
-  .cdetails-head .cbook { justify-content: center; }
+  .cdetails-head .cbook, .cdetails-head .person-actions { justify-content: center; }
   .grid2 { grid-template-columns: 1fr; }
   .typed-row select { width: 112px; }
   .cphoto-edit { flex-direction: column; align-items: flex-start; }

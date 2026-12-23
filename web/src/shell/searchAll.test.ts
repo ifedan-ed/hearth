@@ -1,6 +1,6 @@
 // The All view's groups: a few of each provider, more when it has more,
 // a failing or empty provider left out, and the search page's addresses.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Registry, type SearchContext, type SearchProvider, type SearchResult } from './modules'
 import { groupHref, localGroups } from './searchAll'
 import { allGroups } from '../screens/search/remotes'
@@ -33,6 +33,20 @@ describe('searchAll', () => {
       { id: 'contents', name: 'In contents', items: [], more: false, note: 'Search in contents is off' },
       { id: 'more', name: 'More', items: [hit(1)], more: false, note: 'Still indexing' },
     ])
+  })
+
+  // Searching inside documents took two seconds on a full index, and the
+  // box said "No results" until it answered, over files found by name.
+  it('tells what has come at each answer, in the providers\' order', async () => {
+    let answer = (_: { items: SearchResult[] }) => {}
+    const contents: SearchProvider = { id: 'contents', name: 'In contents', order: 1, remote: () => new Promise((r) => { answer = r }) }
+    const files: SearchProvider = { id: 'files', name: 'Files', order: 2, remote: async () => ({ items: [hit(1)] }) }
+    const told: string[][] = []
+    const all = allGroups([contents, files], 'h', ctx, (g) => told.push(g.map((x) => x.id)))
+    await vi.waitFor(() => expect(told).toEqual([['files']]))
+    answer({ items: [hit(2)] })
+    expect((await all).map((g) => g.id)).toEqual(['contents', 'files'])
+    expect(told).toEqual([['files'], ['contents', 'files']])
   })
 
   it('writes the search page address with the group', () => {

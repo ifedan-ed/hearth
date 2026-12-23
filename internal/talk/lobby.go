@@ -8,6 +8,7 @@ import (
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/notifications"
 )
 
 // A meeting's lobby (docs/decisions.md, "Talk meetings: the lobby and the
@@ -100,25 +101,47 @@ func (s *Service) knock(ctx context.Context, q *store.Queries, m store.TalkMeeti
 		return ErrTurnedAway
 	}
 	if k.Fresh {
-		s.tellLobby(ctx, q, *m.RoomID)
+		if !s.tellLobby(ctx, q, *m.RoomID) {
+			s.tellOrganiser(ctx, q, m, v)
+		}
 	}
 	return ErrLobby
 }
 
+// tellOrganiser notifies the organiser that someone waits, when nobody is
+// in a call of Talk's to hear the knock: they are not there yet, or inside
+// another service's meeting, whose page does not show Hearth's lobby. Once
+// while anyone waits, and read when they are let in or turned away.
+func (s *Service) tellOrganiser(ctx context.Context, q *store.Queries, m store.TalkMeetingByTokenRow, v Visitor) {
+	if s.d.Notify == nil {
+		return
+	}
+	if w, err := waiting(ctx, q, *m.RoomID); err != nil || len(w) != 1 {
+		return
+	}
+	announce, err := s.d.Notify.Notify(ctx, nil, m.OwnerID, notifications.KindCalendar, v.Name+" is waiting to join "+m.Title, "/meet/"+m.Token)
+	if err != nil {
+		s.d.Log.Warn("talk: organiser not told of the lobby", "err", err)
+		return
+	}
+	announce()
+}
+
 // tellLobby nudges those in the meeting's call that the lobby changed;
 // their pages ask for it again. Nobody in a call: nobody to nudge (pages
-// outside a call ask now and then by themselves).
-func (s *Service) tellLobby(ctx context.Context, q *store.Queries, room int64) {
+// outside a call ask now and then by themselves), and false.
+func (s *Service) tellLobby(ctx context.Context, q *store.Queries, room int64) bool {
 	if s.d.LiveKit == nil {
-		return
+		return false
 	}
 	c, err := q.TalkLiveCall(ctx, room)
 	if err != nil {
-		return
+		return false
 	}
 	if err := s.d.LiveKit.sendData(ctx, c.ID, LobbyTopic, []byte(`{"lobby":1}`)); err != nil {
 		s.d.Log.Warn("talk: lobby not told", "call", c.ID, "err", err)
 	}
+	return true
 }
 
 // waiting lists who waits now, for someone who may let them in.
@@ -156,6 +179,11 @@ func (s *Service) DecideLobby(ctx context.Context, token string, v Visitor, who 
 	n, err := q.TalkMeetingDecide(ctx, store.TalkMeetingDecideParams{State: state, RoomID: *m.RoomID, Who: who})
 	if err == nil && n > 0 {
 		s.tellLobby(ctx, q, *m.RoomID)
+		if s.d.Notify != nil {
+			if w, err := waiting(ctx, q, *m.RoomID); err == nil && len(w) == 0 {
+				_ = s.d.Notify.ReadAt(ctx, m.OwnerID, notifications.KindCalendar, "/meet/"+token, "")
+			}
+		}
 	}
 	return err
 }
@@ -178,6 +206,13 @@ func (s *Service) SetMeetingDoor(ctx context.Context, owner int64, token string,
 		return s.DecideLobby(ctx, token, Visitor{User: owner}, nil, true)
 	}
 	return nil
+}
+
+// OpenDoorIn opens the door of a meeting just made, in the caller's
+// transaction (a booking: who booked is expected).
+func (s *Service) OpenDoorIn(ctx context.Context, q *store.Queries, owner int64, token string) error {
+	_, err := q.TalkMeetingDoor(ctx, store.TalkMeetingDoorParams{OpenDoor: true, Token: token, OwnerID: owner})
+	return orEnded(err)
 }
 
 // orEnded: a meeting row not updated is one that ended meanwhile.

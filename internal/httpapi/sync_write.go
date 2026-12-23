@@ -642,7 +642,7 @@ func (s *Server) registerSyncWrites(op func(id, method, path, summary string) hu
 				if !ok {
 					return nil, s.syncRefusal(ctx, u, files.ErrPrecondition.With(files.Refused{Failed: files.FailedUnchangedSince, Entry: &row}))
 				}
-				opt.Cond.UnchangedSince = &seq
+				opt.Cond.UnchangedSince, opt.Cond.UnchangedIn = &seq, row.StorageKey
 			} else {
 				etag, err := syncEtag(in.IfMatch)
 				if err != nil {

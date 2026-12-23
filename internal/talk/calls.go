@@ -27,10 +27,14 @@ import (
 
 // Refusals of calls.
 var (
-	ErrCallsOff = fault.New(404, "talk_calls_off", "Calls are not on for this server")
-	ErrBadCall  = fault.Invalid("talk_bad_call", "That is not a call in this chat")
-	ErrNoCall   = fault.New(404, "talk_no_call", "That call has ended")
-	ErrBadHook  = fault.Unauthorized
+	// ErrElsewhere: a call was asked for in a meeting held by another
+	// service (an app that does not know them yet). The code stays the
+	// one apps know.
+	ErrElsewhere = fault.New(404, "talk_calls_off", "This meeting is not in Hearth Talk. Open its link in your web browser to join.")
+	ErrCallsOff  = fault.New(404, "talk_calls_off", "Calls are not on for this server")
+	ErrBadCall   = fault.Invalid("talk_bad_call", "That is not a call in this chat")
+	ErrNoCall    = fault.New(404, "talk_no_call", "That call has ended")
+	ErrBadHook   = fault.Unauthorized
 )
 
 // CallSweepKind is the job that ends calls LiveKit has nobody in.

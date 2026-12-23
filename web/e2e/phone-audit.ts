@@ -35,6 +35,12 @@ const smallTargetAllowed: { selector: string; why: string }[] = [
   // Events in the day and week grids are as tall as they last (an hour is
   // 42 px); every event is also a full-width row in the agenda.
   { selector: '.ev-block', why: 'time-grid event, height is its duration' },
+  // The month's events and the week's all-day ones are a line each: at
+  // 44 px they lay over one another and over the next week. The day's
+  // number opens the day, where each is as large as it lasts.
+  { selector: '.mv-ev, .ev-bar', why: 'a line in a month or all-day row' },
+  // Seven days across the drawer or a 320 px phone are 37 px wide each, 44 px tall.
+  { selector: '.mini-grid, .tg-allcell', why: 'a day as wide as a seventh of its week' },
   // A month day's "+2 more" is a second way to the day; its number,
   // touched 44 px wide, is the first (calendar.css).
   { selector: '.mv-more', why: 'a month day\'s second way to its day' },
@@ -463,6 +469,30 @@ function inDocument({ allowed, frameOf, largeTypeAllowed }: { allowed: string[];
     const text = (el as HTMLElement).innerText?.trim() ?? ''
     const lh = parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.3
     if (text.length >= 12 && r.width < 64 && r.height > lh * 3.5) outPush('text-crushed', `${name(el)} ${Math.round(r.width)}x${Math.round(r.height)}`)
+  }
+
+  // 7j. Words stand in the middle of what they name. The touch rules' 44 px
+  // minimum left a link's name at the top of its box, a gap under it (a
+  // booking page's title, 2026-12-22); as a min-width it also lets a row
+  // shrink a button below its words (Home's chips, whose words ran over
+  // their right edge). And what is placed in a column stays in it: at
+  // 44 px a week's events lay over the next day, and the calendar's small
+  // month lost its Saturdays past the drawer's edge.
+  if (phone) {
+    for (const el of document.querySelectorAll<HTMLElement>('button, a[href], [role=tab], [role=button]')) {
+      if (el.children.length || !shown(el) || el.closest(textSkip) || getComputedStyle(el).display === 'inline') continue
+      const cs = getComputedStyle(el), r = el.getBoundingClientRect()
+      const range = document.createRange(); range.selectNodeContents(el)
+      const w = range.getBoundingClientRect()
+      if (!w.width || !w.height || w.height > r.height) continue
+      const down = (w.top + w.bottom - r.top - r.bottom) / 2
+      if (Math.abs(down) > 6 && !el.closest('.empty')) outPush('words-off-centre', `${name(el)} ${Math.round(down)}px down`)
+      if (cs.overflowX === 'visible' && w.right > r.right - parseFloat(cs.paddingRight) + 3) outPush('words-off-centre', `${name(el)} ${Math.round(w.right - r.right + parseFloat(cs.paddingRight))}px past its padding`)
+    }
+    for (const el of document.querySelectorAll<HTMLElement>('.ev-block, .mini-grid button')) {
+      const box = el.closest('.mini') ?? el.parentElement!
+      if (shown(el) && el.getBoundingClientRect().right > box.getBoundingClientRect().right + 2) outPush('past-its-column', name(el))
+    }
   }
 
   // 7i. The header's name of the open app is whole, never cut mid-word

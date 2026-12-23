@@ -109,6 +109,9 @@ func (s *Service) remove(ctx context.Context, u User, l loc, opt DeleteOptions, 
 			return err
 		}
 		if opt.Cond.UnchangedSince != nil {
+			if opt.Cond.UnchangedIn != l.m.key {
+				return failed(FailedUnchangedSince, &e)
+			}
 			changed, err := h.q.ChangedSince(ctx, store.ChangedSinceParams{StorageKey: l.m.key, Path: l.inner, Seq: *opt.Cond.UnchangedSince})
 			if err != nil {
 				return err

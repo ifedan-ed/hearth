@@ -222,6 +222,8 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
       }
       setStatus('unsaved')
       toast(e instanceof ApiError ? e.message : 'The page could not be saved')
+      // No network: saved when it is back, not only with the next edit.
+      if (!(e instanceof ApiError)) window.addEventListener('online', () => saver.current(), { once: true })
     }
   }, [editor, page.id, page.canEdit, sync, reload])
   const schedule = useCallback(() => {

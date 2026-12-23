@@ -2,10 +2,13 @@ package files
 
 import (
 	"bytes"
+	"context"
 	"errors"
-	"hearth/internal/etag"
+	"slices"
 
+	"hearth/internal/db"
 	"hearth/internal/db/store"
+	"hearth/internal/etag"
 	"hearth/internal/fault"
 )
 
@@ -30,11 +33,16 @@ type Cond struct {
 	IfHash []byte
 	// IfNoneMatch: nothing may have the name (create only).
 	IfNoneMatch bool
-	// IfSeq: the folder's own change number must be exactly this.
+	// IfSeq: the folder's own change number must be exactly this, in a
+	// storage whose epoch the request names (judgeNumber).
 	IfSeq *int64
 	// UnchangedSince: nothing at or below the folder may have a change
 	// number above this (a folder's delete, 9.7).
 	UnchangedSince *int64
+	// UnchangedIn is the storage UnchangedSince is a number of. The folder
+	// may have been moved to another between the caller's look and the
+	// hold, where the number says nothing.
+	UnchangedIn string
 	// ID, when not 0, is the entry the caller means: the entry at the
 	// place must be this one. The doors that address by id (the sync API)
 	// resolved the id to a path before the hold; if the entry was moved
@@ -136,6 +144,38 @@ func (c Cond) judge(e *store.FsEntry, ifMatchName, ifHashName string) error {
 		}
 	}
 	if c.IfSeq != nil && (e == nil || e.ChangeSeq != *c.IfSeq) {
+		return failed(FailedIfSeq, e)
+	}
+	return nil
+}
+
+// ErrEpochUnnamed refuses a folder's number from a device that names no
+// epoch at all: nothing says which storage's number it is.
+var ErrEpochUnnamed = fault.New(428, "precondition_required", "This change needs the epoch of the folder's storage").
+	With(map[string]string{"condition": "epoch"})
+
+// judgeNumber judges which storage a folder's number (IfSeq) is of, once
+// it is known to equal the entry's (docs/sync-api.md 8.1). Each storage
+// counts its own changes, and an entry moved to another takes a number of
+// that one: a folder the web moved from home into a share can carry there
+// the very number it had at home, and a device that has not heard would
+// move it back out, its condition met by chance. The number is the
+// device's only if the device names the epoch of the storage the folder is
+// in now. Etags need no such judgment (random, new with every move), nor
+// do hashes (they name the bytes, wherever they are).
+func (h *held) judgeNumber(ctx context.Context, c Cond, e *store.FsEntry) error {
+	if c.IfSeq == nil {
+		return nil
+	}
+	named, ok := epochsOf(ctx)
+	if !ok {
+		return ErrEpochUnnamed
+	}
+	head, err := h.q.GetHead(ctx, e.StorageKey)
+	if err != nil && !db.NotFound(err) {
+		return err
+	}
+	if err != nil || !slices.Contains(named, head.Epoch) {
 		return failed(FailedIfSeq, e)
 	}
 	return nil
