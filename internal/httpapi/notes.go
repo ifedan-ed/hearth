@@ -41,7 +41,7 @@ type nNameBody struct {
 type nNotebookBody struct {
 	Body struct {
 		Name string `json:"name" minLength:"1" maxLength:"120"`
-		Kind string `json:"kind,omitempty" enum:"notebook,diary" doc:"diary: one page a day, titled with its date; notebook (the default): an ordinary notebook"`
+		Kind string `json:"kind,omitempty" enum:"notebook,diary" doc:"diary: one page a day, named by its date; notebook (the default): an ordinary notebook"`
 	}
 }
 
@@ -66,6 +66,20 @@ type nPagesOutput struct {
 		Pages []notes.NotePageInfo `json:"pages"`
 	}
 }
+
+type nDaysInput struct {
+	ID     int64    `path:"id"`
+	Months []string `query:"months" maxItems:"400" doc:"The months whose pages to list, as 2026-12"`
+}
+
+type nDaysOutput struct{ Body notes.NoteDays }
+
+type nDayInput struct {
+	ID  int64  `path:"id"`
+	Day string `path:"day" minLength:"10" maxLength:"10" doc:"The day, as 2026-12-23"`
+}
+
+type nDayOutput struct{ Body notes.NoteDay }
 
 type nPageCreateInput struct {
 	ID   int64 `path:"id"`
@@ -299,6 +313,18 @@ func (s *Server) registerNotes() {
 			out := &nPagesOutput{}
 			out.Body.Pages = list
 			return out, err
+		})
+	register(s, reg(huma.Operation{OperationID: "notes-days", Method: http.MethodGet, Path: "/notes/sections/{id}/days",
+		Summary: "A diary's days: every month with the days that have a page, and the pages of the months asked for"}), Device,
+		func(ctx context.Context, in *nDaysInput) (*nDaysOutput, error) {
+			d, err := s.notebook.Days(ctx, fuser(principal(ctx)), in.ID, in.Months)
+			return &nDaysOutput{Body: d}, err
+		})
+	register(s, reg(huma.Operation{OperationID: "notes-day", Method: http.MethodPut, Path: "/notes/sections/{id}/days/{day}",
+		Summary: "The page of a day in a diary, made when there is none"}), Device,
+		func(ctx context.Context, in *nDayInput) (*nDayOutput, error) {
+			d, err := s.notebook.OpenDay(ctx, fuser(principal(ctx)), in.ID, in.Day)
+			return &nDayOutput{Body: d}, err
 		})
 	register(s, reg(huma.Operation{OperationID: "notes-page-create", Method: http.MethodPost, Path: "/notes/sections/{id}/pages",
 		Summary: "Make a page in a section", DefaultStatus: 201}), Device,

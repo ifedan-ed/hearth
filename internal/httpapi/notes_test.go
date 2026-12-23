@@ -260,6 +260,12 @@ func TestNotesEveryEndpointChecksAccess(t *testing.T) {
 		t.Fatalf("eve's notice of the shared notebook: %s", r.raw)
 	}
 
+	// A day that has a page opens for a reader; only making one takes more.
+	kept := must(t, d.do("PUT", fmt.Sprintf("/api/v1/notes/sections/%d/days/2026-12-01", sec), nil), 200)
+	if r := must(t, w.eve.do("PUT", fmt.Sprintf("/api/v1/notes/sections/%d/days/2026-12-01", sec), nil), 200); r.body["id"] != kept.body["id"] || r.body["made"] != false {
+		t.Fatalf("eve opened another page for the day: %s", r.raw)
+	}
+
 	fresh := func(kind string) string {
 		switch kind {
 		case "page":
@@ -296,6 +302,8 @@ func TestNotesEveryEndpointChecksAccess(t *testing.T) {
 		{method: "DELETE", path: "/api/v1/notes/sections/{x}", prep: "section"},
 		{method: "GET", path: ns + "/pages", read: true},
 		{method: "POST", path: ns + "/pages", body: map[string]any{"title": "Another"}},
+		{method: "GET", path: ns + "/days?months=2026-12", read: true},
+		{method: "PUT", path: ns + "/days/2026-12-23"},
 		{method: "GET", path: pg, read: true},
 		{method: "PUT", path: pg, body: map[string]any{"doc": docWith("changed", "", "")}},
 		{method: "PATCH", path: pg, body: map[string]any{"after": ""}},

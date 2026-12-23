@@ -16,28 +16,31 @@ import { match, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { NoAccess } from '../../shell/noaccess'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavSettings, NavToggle, useNavigationDrawerOpen } from '../../ui/layout'
-import { Icon } from '../../ui/icons'
 import { NavTreeRow } from '../../ui/navtree'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
-import { arraySource, SelectionBar, SelectMark, useBarAtFoot, useSelection, type BarAction } from '../../ui/selection'
-import { ask, Button, Dialog, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
+import { arraySource, SelectionBar, useBarAtFoot, useSelection, type BarAction, type SelectionApi } from '../../ui/selection'
+import { ask, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { Details } from '../files/Details'
 import { filesApi, type Item } from '../files/fapi'
 import { routeOf } from '../files/paths'
 import { NameDialog } from '../files/parts'
-import { foldedBooks, fullWidth, lastSection, napi, rememberFolded, rememberFullWidth, rememberSection, type Notebook, type Page, type PageInfo, type Section } from './napi'
+import { diaryOffered, foldedBooks, fullWidth, lastDiary, lastSection, napi, refuseDiary, rememberDiary, rememberFolded, rememberFullWidth, rememberSection, type Notebook, type Page, type PageInfo, type Section } from './napi'
 import { PageEditor } from './PageEditor'
-import { accountZone, dayTitle, isDiary } from './diary'
+import { PageRow } from './PageRow'
+import { dayLabel, isDiary } from './diary'
 import './notes.css'
 import '../../ui/shared.css'
 
 // The import dialog, with its styles, loads when it is opened.
 const ImportDialog = lazy(() => import('./Import').then((m) => ({ default: m.ImportDialog })))
+// Choosing a colour or a section, when it is asked.
+const ColourDialog = lazy(() => import('./Choose').then((m) => ({ default: m.ColourDialog })))
+const SectionPicker = lazy(() => import('./Choose').then((m) => ({ default: m.SectionPicker })))
+// A diary's calendar, years and months, only when one is opened.
+const DiaryList = lazy(() => import('./Diary').then((m) => ({ default: m.DiaryList })))
 // The web clipper's tab loads only on /notes/clip, which the bookmarklet
 // opens; opening Notes itself never needs it.
 const ClipScreen = lazy(() => import('./Clip').then((m) => ({ default: m.ClipScreen })))
-
-const palette = ['', '#0070ad', '#2e7d32', '#c62828', '#6a1b9a', '#ef6c00', '#00838f', '#5d4037']
 
 type Dialogs =
   | { kind: 'notebook' }
@@ -108,7 +111,12 @@ function Notes({ path, me }: { path: string; me: number }) {
   const allSections = useMemo(() => (books ?? []).flatMap((b) => b.sections.map((s) => ({ ...s, notebook: b }))), [books])
   const current = allSections.find((s) => s.id === section)
   const canEditHere = current?.notebook.canEdit ?? false
-  const diary = isDiary(current?.notebook)
+  // The open section is a diary's. Until the notebooks have loaded, as
+  // this browser remembers it, so opening a diary asks for its days and
+  // never for every page it has.
+  const diary = books ? isDiary(current?.notebook) : !!section && section === lastDiary()
+  // What a page is called: a diary's by its date written out.
+  const label = useCallback((title: string) => (diary ? dayLabel(title) : title), [diary])
 
   // Notebooks folded away in the navigation (remembered per person on
   // this browser). Opening a section of a folded notebook unfolds it, and
@@ -132,7 +140,7 @@ function Notes({ path, me }: { path: string; me: number }) {
     }
   }, [])
   useEffect(() => { void loadBooks() }, [loadBooks])
-  useEffect(() => { document.title = (page?.title ? page.title + ' - ' : '') + 'Notes - Hearth Suite' }, [page?.title])
+  useEffect(() => { document.title = (page?.title ? label(page.title) + ' - ' : '') + 'Notes - Hearth Suite' }, [page?.title, label])
 
   // New page can be pressed while /notes is still finding the same
   // folder. Both callers share the POST and the notebook refresh.
@@ -203,9 +211,12 @@ function Notes({ path, me }: { path: string; me: number }) {
   // import's files arriving, is still on its way), and an older answer
   // landing last put the previous section's pages under the new one's
   // name (notes-width.spec, after its import).
+  // A diary loads its own (Diary.tsx): it is told to by daysNo.
   const pagesLoad = useRef(0)
+  const [daysNo, setDaysNo] = useState(0)
   const loadPages = useCallback(async (id: number) => {
     const n = ++pagesLoad.current
+    if (diary && id === section) return setDaysNo((x) => x + 1)
     try {
       const list = await napi.pages(id)
       if (n !== pagesLoad.current) return
@@ -216,10 +227,11 @@ function Notes({ path, me }: { path: string; me: number }) {
       setPages([])
       setSectionError(e)
     }
-  }, [])
+  }, [diary, section])
   useEffect(() => {
     if (!section) { setPages(null); return }
     rememberSection(section)
+    if (diary) rememberDiary(section)
     setPages(null)
     setSectionError(null)
     void loadPages(section)
@@ -281,32 +293,26 @@ function Notes({ path, me }: { path: string; me: number }) {
     }
   }
 
-  // today opens the diary's page for today in the account's zone, made
-  // (and put first, so the newest day leads the list) when there is none
-  // yet. One at a time: a second press while the first is on its way
-  // must not make a second page for the same day.
-  const opening = useRef(false)
-  const today = async () => {
-    if (opening.current || !section) return
-    opening.current = true
+  // The one offer of a diary, while the person has none and has not said
+  // no: it makes the diary and opens today's page.
+  const ownDiary = !!books?.some((b) => isDiary(b) && !b.shared)
+  const [offered, setOffered] = useState(() => diaryOffered(me))
+  const starting = useRef(false)
+  const start = async () => {
+    if (starting.current || !books) return
+    starting.current = true
     try {
-      const title = dayTitle(new Date(), await accountZone())
-      const list = await napi.pages(section)
-      const have = list.find((p) => p.title === title && !p.placed)
-      if (have) {
-        navigate(`/notes/p/${have.id}`)
-        return
-      }
-      const p = await napi.createPage(section, title)
-      await napi.change(p.id, { after: '' })
-      void loadPages(section)
-      navigate(`/notes/p/${p.id}`)
+      const id = await (await import('./Diary')).startDiary(books)
+      await loadBooks()
+      navigate(`/notes/p/${id}`)
     } catch (e) {
-      toast(e instanceof ApiError ? e.message : 'Could not open today')
+      toast(e instanceof ApiError ? e.message : 'Could not make the diary')
     } finally {
-      opening.current = false
+      starting.current = false
     }
   }
+  // One's own diary leads the notebooks.
+  const shelf = useMemo(() => books && [...books].sort((a, b) => Number(isDiary(b) && !b.shared) - Number(isDiary(a) && !a.shared)), [books])
 
   const share = async (p: string, section: string) => {
     try {
@@ -320,7 +326,7 @@ function Notes({ path, me }: { path: string; me: number }) {
     e.preventDefault()
     e.stopPropagation()
     setMenu({ at: { x: e.clientX, y: e.clientY }, actions: [
-      { label: 'New section', icon: 'plus', run: () => setDialog({ kind: 'section', nb }), hidden: !nb.canEdit },
+      { label: 'New section', icon: 'plus', run: () => setDialog({ kind: 'section', nb }), hidden: !nb.canEdit || isDiary(nb) },
       { label: 'Rename', icon: 'pencil', run: () => setDialog({ kind: 'rename-notebook', nb }), hidden: nb.shared || nb.default },
       { label: 'Colour', icon: 'palette', run: () => setDialog({ kind: 'color', id: nb.id, what: 'notebook', color: nb.color }), hidden: !nb.canEdit },
       { label: 'Share', icon: 'share', run: () => void share(nb.path, 'sharing'), hidden: nb.shared },
@@ -427,29 +433,30 @@ function Notes({ path, me }: { path: string; me: number }) {
   const source = useMemo(() => arraySource(rows, (p) => p.id), [rows])
   const sel = useSelection({ source, version: rows, reset: section, open: (i) => openPage(rows[i]) })
   const foot = useBarAtFoot()
-  const chosen = rows.filter((p) => sel.keys.has(p.id))
-  const filed = chosen.filter((p) => !p.placed)
-  const bulk = async (fn: (p: PageInfo) => Promise<unknown>, done: string) => {
-    let failed = 0
-    for (const p of chosen) await fn(p).catch(() => failed++)
-    toast(failed ? `${failed} could not be changed` : done)
-    sel.clear()
-    void loadPages(section)
-    reload()
-  }
   const count = (n: number) => (n === 1 ? '1 page' : `${n} pages`)
-  const barActions: BarAction[] = [
-    { label: 'Move to section…', icon: 'move', hidden: !canEditHere || filed.length !== chosen.length, run: () => setDialog({ kind: 'pick', title: `Move ${count(chosen.length)} to`, action: 'Move',
-      run: (to) => bulk((p) => napi.change(p.id, { sectionId: to }), `${count(chosen.length)} moved`) }) },
-    { label: 'Take out of this section', icon: 'x', hidden: filed.length > 0, run: () => void bulk((p) => napi.unplace(p.id, section), `${count(chosen.length)} taken out`) },
-    { label: 'Delete', icon: 'trash', danger: true, hidden: !canEditHere || filed.length !== chosen.length, run: async () => {
-      if (!(await ask(`Delete ${count(chosen.length)}? They go to the trash in Files.`, 'Delete'))) return
-      const open = chosen.some((p) => p.id === pageID)
-      await bulk((p) => napi.deletePage(p.id), `${count(chosen.length)} deleted`)
-      if (open) navigate(`/notes/s/${section}`)
-    } },
-  ]
-  const { toggle, extendTo } = sel
+  const barActions = (sel: SelectionApi<string>, rows: PageInfo[]): BarAction[] => {
+    const chosen = rows.filter((p) => sel.keys.has(p.id))
+    const filed = chosen.filter((p) => !p.placed)
+    const bulk = async (fn: (p: PageInfo) => Promise<unknown>, done: string) => {
+      let failed = 0
+      for (const p of chosen) await fn(p).catch(() => failed++)
+      toast(failed ? `${failed} could not be changed` : done)
+      sel.clear()
+      void loadPages(section)
+      reload()
+    }
+    return [
+      { label: 'Move to section…', icon: 'move', hidden: !canEditHere || filed.length !== chosen.length, run: () => setDialog({ kind: 'pick', title: `Move ${count(chosen.length)} to`, action: 'Move',
+        run: (to) => bulk((p) => napi.change(p.id, { sectionId: to }), `${count(chosen.length)} moved`) }) },
+      { label: 'Take out of this section', icon: 'x', hidden: filed.length > 0, run: () => void bulk((p) => napi.unplace(p.id, section), `${count(chosen.length)} taken out`) },
+      { label: 'Delete', icon: 'trash', danger: true, hidden: !canEditHere || filed.length !== chosen.length, run: async () => {
+        if (!(await ask(`Delete ${count(chosen.length)}? They go to the trash in Files.`, 'Delete'))) return
+        const open = chosen.some((p) => p.id === pageID)
+        await bulk((p) => napi.deletePage(p.id), `${count(chosen.length)} deleted`)
+        if (open) navigate(`/notes/s/${section}`)
+      } },
+    ]
+  }
   return (
     <AppFrame className={`notes-app${pageID ? ' has-page' : ''}`} navigation={
       <AppNavigation label="Notebooks" top={
@@ -465,14 +472,19 @@ function Notes({ path, me }: { path: string; me: number }) {
             never sees a closed drawer before the action takes over. */}
         <NavCaption title="Notebooks" action={<IconButton icon="plus" label="New notebook" onClickCapture={() => setDialog({ kind: 'notebook' })} />} />
         {books === null && <Loading />}
-        {books?.map((nb) => {
-          const open = !folded.includes(nb.id)
+        {books && !ownDiary && offered && (
+          <NavItem name="Diary" icon="calendar" onClick={() => void start()} actions={<IconButton icon="x" label="Do not offer a diary" onClick={() => { refuseDiary(me); setOffered(false) }} />} />
+        )}
+        {shelf?.map((nb) => {
+          // A diary is one row: its days are its one section.
+          const only = isDiary(nb) && nb.sections.length === 1
+          const open = !only && !folded.includes(nb.id)
           // Folded: its sections go, but for the one open now.
-          const shown = open ? nb.sections : nb.sections.filter((s) => s.id === section)
+          const shown = open ? nb.sections : only ? [] : nb.sections.filter((s) => s.id === section)
           return (
             <div key={nb.id} className="note-book" style={{ ['--book' as string]: nb.color || 'var(--accent)' }}>
-              <NavTreeRow depth={0} className="note-book-row" name={<>{nb.name}{nb.shared && <span className="muted"> · {nb.owner}</span>}</>} icon={isDiary(nb) ? 'calendar' : 'notebook'}
-                fold={nb.sections.length ? { open, toggle: () => toggleFold(nb.id), label: nb.name, controls: `note-book-${nb.id}` } : undefined}
+              <NavTreeRow depth={0} className="note-book-row" name={<>{nb.name}{nb.shared && <span className="muted"> · {nb.owner}</span>}</>} icon={isDiary(nb) ? 'calendar' : 'notebook'} active={only && nb.sections[0].id === section}
+                fold={nb.sections.length && !only ? { open, toggle: () => toggleFold(nb.id), label: nb.name, controls: `note-book-${nb.id}` } : undefined}
                 onContextMenu={(e) => bookMenu(e, nb)} onClick={() => nb.sections[0] && navigate(`/notes/s/${nb.sections[0].id}`)}
                 actions={<IconButton icon="more" label={`Actions for ${nb.name}`} onClickCapture={(e) => bookMenu(e, nb)} />} />
               <div id={`note-book-${nb.id}`} role="group" aria-label={nb.name}>
@@ -491,16 +503,21 @@ function Notes({ path, me }: { path: string; me: number }) {
         <LandingSection sections={allSections} defaultFolder={defaultFolder} busy={!!(menu || dialog || panel)} />}
       {gone?.path === path ? <NoAccess what={gone.what} /> : <div className="notes-panes">
         <section className={`notes-list${showList ? ' shown' : ''}`} aria-label="Pages">
-          {sel.selecting && !foot ? <SelectionBar sel={sel} actions={barActions} label="Selection" /> : (
+          {diary ? (
+            <Suspense fallback={<Loading />}>
+              <DiaryList key={section} section={section} name={!current || current.notebook.sections.length === 1 ? current?.notebook.name ?? 'Diary' : current.name} canEdit={canEditHere}
+                pageID={pageID} pageTitle={page?.id === pageID ? page.title : ''} version={daysNo} bar={barActions} onMenu={pageMenu} onNewPage={() => void newPage()} />
+            </Suspense>
+          ) : <>
+          {sel.selecting && !foot ? <SelectionBar sel={sel} actions={barActions(sel, rows)} label="Selection" /> : (
             <div className="notes-list-head">
               <NavToggle />
               <h1>{current ? current.name : 'Notes'}</h1>
-              {current && canEditHere && diary && <Button kind="primary" icon="calendar" onClick={() => void today()}>Today</Button>}
               {current && canEditHere && <IconButton icon="plus" label="New page" onClick={() => void newPage()} />}
               {rows.length > 0 && <IconButton icon="select" label="Select" onClick={sel.enter} />}
             </div>
           )}
-          {(!sel.selecting || foot) && <SelectionBar sel={sel} actions={barActions} label="Selection" />}
+          {(!sel.selecting || foot) && <SelectionBar sel={sel} actions={barActions(sel, rows)} label="Selection" />}
           <ErrorText error={error} />
           {section && sectionError ? <NoAccess what="notebook" error={sectionError} /> : books && books.length === 0 ? (
             <Empty icon="notebook" text="No notebooks yet">
@@ -511,43 +528,23 @@ function Notes({ path, me }: { path: string; me: number }) {
             </Empty>
           ) : !section ? null : pages === null ? <Loading /> : pages.length === 0 ? (
             <Empty icon="doc" text="No pages in this section">
-              {canEditHere && (diary ? <Button kind="primary" icon="calendar" onClick={() => void today()}>Today</Button>
-                : <Button kind="primary" onClick={() => void newPage()}>New page</Button>)}
+              {canEditHere && <Button kind="primary" onClick={() => void newPage()}>New page</Button>}
             </Empty>
           ) : (
             <ul className="notes-pages" role="grid" aria-label="Pages" {...sel.listProps}>
               {pages.map((p, i) => (
-                <li key={p.id} role="row" {...sel.rowProps(i)} className={p.id === pageID ? 'active' : ''} onContextMenu={(e) => pageMenu(e, p)}>
-                  <span className="np-lead sel-slot" role="gridcell">
-                    <Icon name={p.placed ? 'fileIn' : 'doc'} size={18} />
-                    <SelectMark on={sel.keys.has(p.id)} tab={sel.focus === i} label={p.title} onPick={(shift) => (shift ? extendTo(i) : toggle(i))} />
-                  </span>
-                  {/* A grid row holds cells only: the link and the menu
-                      button each sit in one (the button stays placed by
-                      the row, the cell around it is static). Ctrl or
-                      Cmd-click on the title opens the page in a new tab
-                      (data-name-link: useSelection lets it through);
-                      elsewhere on the row it selects, as in every list. */}
-                  <span className="np-cell" role="gridcell">
-                    <a href={pageHref(p)} tabIndex={-1} onClick={(e) => { e.preventDefault(); openPage(p) }}
-                      aria-current={p.id === pageID ? 'page' : undefined}>
-                      <span className="np-title"><span data-name-link="">{p.title}</span></span>
-                      <span className="np-snippet">{p.snippet || 'No text'}</span>
-                      <span className="np-date">{new Date(p.updated).toLocaleDateString()}</span>
-                    </a>
-                  </span>
-                  <span role="gridcell"><button className="icon-btn np-more" tabIndex={-1} aria-label={`Actions for ${p.title}`} onClick={(e) => pageMenu(e, p)}><Icon name="more" size={18} /></button></span>
-                </li>
+                <PageRow key={p.id} page={p} i={i} sel={sel} href={pageHref(p)} active={p.id === pageID} date={new Date(p.updated).toLocaleDateString()} onMenu={(e) => pageMenu(e, p)} />
               ))}
             </ul>
           )}
+          </>}
         </section>
         <section className={`notes-page${pageID ? ' shown' : ''}`} aria-label="Page">
           {pageID ? (
             page ? (
-              <PageEditor key={page.id} page={page} me={me} reload={reload} fullWidth={wide}
+              <PageEditor key={page.id} page={page} me={me} reload={reload} fullWidth={wide} heading={diary && label(page.title) !== page.title ? label(page.title) : undefined}
                 onRenamed={(p) => { setPage((cur) => cur && { ...cur, title: p.title, path: p.path }); void loadPages(section) }}
-                onMenu={(e) => pageMenu(e, { id: page.id, title: page.title, placed: !!fromSection && fromSection !== page.section.id }, page)}
+                onMenu={(e) => pageMenu(e, { id: page.id, title: label(page.title), placed: !!fromSection && fromSection !== page.section.id }, page)}
                 back={() => navigate(`/notes/s/${section || page.section.id}`)} />
             ) : pageError ? <NoAccess what="note" error={pageError} /> : <Loading />
           ) : (
@@ -559,7 +556,7 @@ function Notes({ path, me }: { path: string; me: number }) {
       {panel && <Details key={panel.item.id + panel.section} item={panel.item} section={panel.section} onClose={() => setPanel(null)} onChanged={() => void loadBooks()} />}
       {menu && <RowMenu at={menu.at} actions={menu.actions} close={() => setMenu(null)} />}
       <NameDialog open={dialog?.kind === 'notebook'} title="New notebook" action="Create" initial="" onClose={() => { setDialog(null); setBookKind('notebook') }}
-        lead={
+        lead={!ownDiary &&
           <div className="segmented" role="tablist" aria-label="Kind">
             {(['notebook', 'diary'] as const).map((k) => (
               <button key={k} type="button" role="tab" aria-selected={bookKind === k} onClick={() => setBookKind(k)}>{k === 'notebook' ? 'Notebook' : 'Diary'}</button>
@@ -567,7 +564,7 @@ function Notes({ path, me }: { path: string; me: number }) {
           </div>
         }
         onSave={async (name) => {
-          const nb = await napi.createNotebook(name, bookKind)
+          const nb = await napi.createNotebook(name, ownDiary ? 'notebook' : bookKind)
           await loadBooks()
           navigate(`/notes/s/${nb.sections[0].id}`)
         }} />
@@ -582,60 +579,14 @@ function Notes({ path, me }: { path: string; me: number }) {
         }} />
       <NameDialog open={dialog?.kind === 'rename-section'} title="Rename section" action="Rename" initial={dialog?.kind === 'rename-section' ? dialog.name : ''} onClose={() => setDialog(null)}
         onSave={async (name) => { if (dialog?.kind === 'rename-section') { await napi.updateSection(dialog.id, { name }); await loadBooks() } }} />
-      <Dialog open={dialog?.kind === 'color'} title="Colour" onClose={() => setDialog(null)}>
-        {dialog?.kind === 'color' && (
-          <div className="note-colors" role="radiogroup" aria-label="Colour">
-            {palette.map((c) => (
-              <button key={c || 'none'} type="button" role="radio" aria-checked={dialog.color === c} aria-label={c || 'No colour'} className="note-color"
-                style={{ background: c || 'var(--surface-3)' }} onClick={async () => {
-                  try {
-                    await (dialog.what === 'notebook' ? napi.updateNotebook(dialog.id, { color: c }) : napi.updateSection(dialog.id, { color: c }))
-                    setDialog(null)
-                    void loadBooks()
-                  } catch (e) {
-                    toast(e instanceof ApiError ? e.message : 'Could not change it')
-                  }
-                }} />
-            ))}
-          </div>
-        )}
-      </Dialog>
-      <SectionPicker open={dialog?.kind === 'pick'} books={books ?? []} title={dialog?.kind === 'pick' ? dialog.title : ''} action={dialog?.kind === 'pick' ? dialog.action : ''}
-        onPick={async (id) => { if (dialog?.kind === 'pick') await dialog.run(id) }} onClose={() => setDialog(null)} />
+      <Suspense fallback={null}>
+        {dialog?.kind === 'color' && <ColourDialog color={dialog.color} onClose={() => setDialog(null)} onPick={async (c) => {
+          await (dialog.what === 'notebook' ? napi.updateNotebook(dialog.id, { color: c }) : napi.updateSection(dialog.id, { color: c }))
+          void loadBooks()
+        }} />}
+        {dialog?.kind === 'pick' && <SectionPicker books={books ?? []} title={dialog.title} action={dialog.action} onPick={dialog.run} onClose={() => setDialog(null)} />}
+      </Suspense>
       {dialog?.kind === 'import' && <Suspense fallback={null}><ImportDialog open onClose={() => setDialog(null)} onDone={() => void loadBooks()} /></Suspense>}
     </AppFrame>
-  )
-}
-
-// SectionPicker lists every section one may add pages to.
-function SectionPicker({ open, books, title, action, onPick, onClose }: { open: boolean; books: Notebook[]; title: string; action: string; onPick: (id: number) => Promise<void>; onClose: () => void }) {
-  const [sel, setSel] = useState(0)
-  const [error, setError] = useState<unknown>(null)
-  useEffect(() => { if (open) { setSel(0); setError(null) } }, [open])
-  return (
-    <Dialog open={open} title={title} onClose={onClose}>
-      <div className="note-picker" role="listbox" aria-label="Sections">
-        {books.filter((b) => b.canEdit).map((b) => (
-          <div key={b.id}>
-            <div className="note-picker-book"><Icon name="notebook" size={18} /> {b.name}</div>
-            {b.sections.map((s) => (
-              <button key={s.id} type="button" role="option" aria-selected={sel === s.id} className={sel === s.id ? 'on' : ''} onClick={() => setSel(s.id)}>{s.name}</button>
-            ))}
-          </div>
-        ))}
-      </div>
-      <ErrorText error={error} />
-      <div className="actions">
-        <Button onClick={onClose}>Cancel</Button>
-        <Button kind="primary" disabled={!sel} onClick={async () => {
-          try {
-            await onPick(sel)
-            onClose()
-          } catch (e) {
-            setError(e)
-          }
-        }}>{action}</Button>
-      </div>
-    </Dialog>
   )
 }

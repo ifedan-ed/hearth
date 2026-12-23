@@ -32,7 +32,7 @@ type Settings struct {
 	Color string `json:"color,omitempty"`
 	Order string `json:"order,omitempty"`
 	// Kind is what sort of notebook it is: empty for an ordinary one,
-	// KindDiary for a diary (one page a day, titled with its date).
+	// KindDiary for a diary (one page a day, named by its date).
 	Kind     string                     `json:"kind,omitempty"`
 	Sections map[string]SectionSettings `json:"sections,omitempty"`
 }

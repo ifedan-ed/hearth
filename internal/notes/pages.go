@@ -36,6 +36,8 @@ type NotePageInfo struct {
 	Parent string `json:"parent,omitempty"`
 	// Placed: filed here from another section (its file lives there).
 	Placed bool `json:"placed"`
+	// Day is the page's day, in a diary's list by days (diary.go).
+	Day string `json:"day,omitempty" doc:"The day of a diary's page, as 2026-12-23"`
 }
 
 // NotePageRef names a page and where it is, for backlinks and search.
@@ -120,6 +122,21 @@ func (s *Service) Pages(ctx context.Context, u files.User, sectionID int64) ([]N
 	if err := s.sectionFiles(ctx, u, sec.Path, "", 0, &found); err != nil {
 		return nil, err
 	}
+	rows, byID, err := s.rowsOf(ctx, u, found)
+	if err != nil {
+		return nil, err
+	}
+	out := s.inTreeOrder(rows, byID)
+	placed, err := s.placedIn(ctx, u, secEntry, sectionID, byID)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, placed...), nil
+}
+
+// rowsOf are the index's rows of these page files, any file that changed
+// since it was indexed read again first, and the files by their ids.
+func (s *Service) rowsOf(ctx context.Context, u files.User, found []listed) ([]store.NotePagesByFilesRow, map[int64]listed, error) {
 	byID := map[int64]listed{}
 	ids := make([]int64, 0, len(found))
 	for _, f := range found {
@@ -129,7 +146,7 @@ func (s *Service) Pages(ctx context.Context, u files.User, sectionID int64) ([]N
 	q := s.q()
 	rows, err := q.NotePagesByFiles(ctx, ids)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	known := map[int64]store.NotePagesByFilesRow{}
 	for _, r := range rows {
@@ -151,15 +168,10 @@ func (s *Service) Pages(ctx context.Context, u files.User, sectionID int64) ([]N
 	}
 	if stale {
 		if rows, err = q.NotePagesByFiles(ctx, ids); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	out := s.inTreeOrder(rows, byID)
-	placed, err := s.placedIn(ctx, u, secEntry, sectionID, byID)
-	if err != nil {
-		return nil, err
-	}
-	return append(out, placed...), nil
+	return rows, byID, nil
 }
 
 // inTreeOrder orders a section's pages: siblings by their order keys
@@ -501,6 +513,20 @@ func (s *Service) CreatePage(ctx context.Context, u files.User, sectionID int64,
 // from the title) and indexes it; it answers the page's id and its file.
 // mtime is the file's time (zero: now); importers keep the original's.
 func (s *Service) writeNewPage(ctx context.Context, u files.User, dir, title string, meta doc.Meta, d *doc.Node, mtime time.Time) (string, files.Node, error) {
+	_, children, err := s.files.List(ctx, u, dir)
+	if err != nil {
+		return "", files.Node{}, err
+	}
+	taken := map[string]bool{}
+	for _, c := range children {
+		taken[strings.ToLower(c.Name)] = true
+	}
+	return s.writePageAt(ctx, u, freePath(dir, pageFileName(title), func(n string) bool { return taken[n] }), meta, d, mtime)
+}
+
+// writePageAt writes a new page file at p and indexes it; a file already
+// there is refused (files.ErrPrecondition).
+func (s *Service) writePageAt(ctx context.Context, u files.User, p string, meta doc.Meta, d *doc.Node, mtime time.Time) (string, files.Node, error) {
 	if d == nil {
 		d = doc.Empty()
 	}
@@ -510,15 +536,6 @@ func (s *Service) writeNewPage(ctx context.Context, u files.User, dir, title str
 	if meta.Created.IsZero() {
 		meta.Created = time.Now().UTC().Truncate(time.Second)
 	}
-	_, children, err := s.files.List(ctx, u, dir)
-	if err != nil {
-		return "", files.Node{}, err
-	}
-	taken := map[string]bool{}
-	for _, c := range children {
-		taken[strings.ToLower(c.Name)] = true
-	}
-	p := freePath(dir, pageFileName(title), func(n string) bool { return taken[n] })
 	content := doc.Render(meta, d)
 	n, _, err := s.files.Write(context.WithValue(ctx, savingKey{}, meta.ID), u, p, bytes.NewReader(content), int64(len(content)), files.WriteOptions{IfNoneMatch: "*", MTime: mtime})
 	if err != nil {

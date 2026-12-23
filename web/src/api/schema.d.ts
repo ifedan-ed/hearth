@@ -8852,6 +8852,40 @@ export interface paths {
         patch: operations["notes-section-update"];
         trace?: never;
     };
+    "/notes/sections/{id}/days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A diary's days: every month with the days that have a page, and the pages of the months asked for */
+        get: operations["notes-days"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notes/sections/{id}/days/{day}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** The page of a day in a diary, made when there is none */
+        put: operations["notes-day"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notes/sections/{id}/pages": {
         parameters: {
             query?: never;
@@ -22249,7 +22283,7 @@ export interface components {
         };
         NNotebookBodyBody: {
             /**
-             * @description diary: one page a day, titled with its date; notebook (the default): an ordinary notebook
+             * @description diary: one page a day, named by its date; notebook (the default): an ordinary notebook
              * @enum {string}
              */
             kind?: "notebook" | "diary";
@@ -22531,11 +22565,29 @@ export interface components {
             title?: string;
             url: string;
         };
+        NoteDay: {
+            id: string;
+            made: boolean;
+        };
+        NoteDays: {
+            /** @description Every month with a page, newest first */
+            months: components["schemas"]["NoteMonth"][];
+            /** @description Pages that belong to no day */
+            others: components["schemas"]["NotePageInfo"][];
+            /** @description The pages of the months asked for, newest day first */
+            pages: components["schemas"]["NotePageInfo"][];
+        };
         NoteDefault: {
             /** Format: int64 */
             notebookId: number;
             /** Format: int64 */
             sectionId: number;
+        };
+        NoteMonth: {
+            /** @description The days of the month with a page, newest first */
+            days: number[];
+            /** @description As 2026-12 */
+            month: string;
         };
         NotePage: {
             backlinks: components["schemas"]["NotePageRef"][];
@@ -22570,6 +22622,8 @@ export interface components {
         NotePageInfo: {
             /** Format: date-time */
             created: string;
+            /** @description The day of a diary's page, as 2026-12-23 */
+            day?: string;
             id: string;
             /** Format: int64 */
             level: number;
@@ -22648,7 +22702,7 @@ export interface components {
             default?: boolean;
             /** Format: int64 */
             id: number;
-            /** @description diary: a diary, one page a day titled with its date; absent: an ordinary notebook */
+            /** @description diary: a diary, one page a day named by its date (2026-12-23); absent: an ordinary notebook */
             kind?: string;
             name: string;
             /** @description Its place among the notebooks (a key compared as text) */
@@ -48712,6 +48766,73 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "notes-days": {
+        parameters: {
+            query?: {
+                /** @description The months whose pages to list, as 2026-12 */
+                months?: string[];
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteDays"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "notes-day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                /** @description The day, as 2026-12-23 */
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteDay"];
+                };
             };
             /** @description Error */
             default: {

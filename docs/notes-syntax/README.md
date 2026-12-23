@@ -74,7 +74,10 @@ time), then by name. Sections and notebooks use the same keys, in
 
 `color` and `order` are the notebook's (its place among the notebooks);
 `sections` holds each section's, by folder name. Keys Hearth does not know
-are kept. Losing the file loses colours and order, nothing else.
+are kept. `"kind": "diary"` makes the notebook a diary: a page file whose
+name starts with a date (`2026-12-23.md`, `2026-12-23 Lagos.md`) is the
+page of that day. Losing the file loses colours, order and the kind,
+nothing else.
 
 ## The text
 

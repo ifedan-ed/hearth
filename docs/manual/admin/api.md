@@ -364,6 +364,22 @@ A person sees only the bookings made with them.
   cancelled, newest first, 25 at a time. For the next page, send the
   answer's `next` back as `after`. The last page has no `next`.
 
+## A diary's days
+
+A diary is a notebook of `kind` `diary` in `GET /api/v1/notes/notebooks`.
+Its days are the pages of its first section, each a file named by its
+date (`2026-12-23.md`). `{id}` is the section's id.
+
+- `GET /api/v1/notes/sections/{id}/days?months=2026-12,2026-11` lists
+  every month with the days that have a page, in `months`, and the pages
+  of the months asked for, in `pages`, both newest first. Pages that
+  belong to no day are in `others`. Without `months`, `pages` is empty.
+- `PUT /api/v1/notes/sections/{id}/days/2026-12-23` answers the `id` of
+  that day's page, and makes the page when there is none (`made` is then
+  true). However many devices ask, a day has one page. Making one needs
+  the right to edit the diary; opening one needs only the right to read
+  it.
+
 ## Webhooks and bots
 
 A Talk webhook lets a service post into a Standard chat:

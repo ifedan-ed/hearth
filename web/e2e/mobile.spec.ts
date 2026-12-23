@@ -223,6 +223,9 @@ async function seed(baseURL: string, info: TestInfo) {
   // A live account is seeded again after a failed test (a new worker): names made once per seeding.
   const nb = await a.call('POST', '/notes/notebooks', { name: live ? `Field notes ${Date.now().toString(36)}` : 'Field notes' })
   const page = await a.call('POST', `/notes/sections/${nb.sections[0].id}/pages`, { title: 'Minutes of the site visit' })
+  // A diary with a few days in it.
+  const diary = (await a.call('POST', '/notes/notebooks', { name: live ? `Diary ${Date.now().toString(36)}` : 'Diary', kind: 'diary' })).sections[0].id
+  for (const n of [0, 1, 40]) await a.call('PUT', `/notes/sections/${diary}/days/${new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10)}`)
   // The notebook's link: its page reads as notes (public/Notebook.tsx).
   const nbLink = await a.call('POST', '/shares', { path: nb.path, type: 'link', permissions: 1 })
   // A signing request to someone outside Hearth: the link's page (not on
@@ -235,7 +238,7 @@ async function seed(baseURL: string, info: TestInfo) {
   await a.dispose()
   await ctx.dispose()
   const signLink = ((req as { signers?: { link?: string }[] }).signers?.[0]?.link ?? '') as string
-  return { who, ids, linkToken: link.token as string, notebookToken: nbLink.token as string, space: space.slug as string, notePage: page.id as number, signLink, team: team.id as number }
+  return { who, ids, linkToken: link.token as string, notebookToken: nbLink.token as string, space: space.slug as string, notePage: page.id as number, diary: diary as number, signLink, team: team.id as number }
 }
 
 async function start(page: Page, baseURL: string, info: TestInfo) {
@@ -880,6 +883,9 @@ test('notes, teams, spaces', async ({ page, baseURL }, info) => {
     await page.goto('/notes')
     await page.waitForTimeout(800)
     await w.step('notes')
+    await page.goto(`/notes/s/${s.diary}`)
+    await expect(page.getByRole('group', { name: 'Days' })).toBeVisible()
+    await w.step('notes-diary')
     await page.goto(`/notes/p/${s.notePage}`)
     const ed = page.getByRole('textbox', { name: 'Page text' })
     await expect(ed).toBeVisible()

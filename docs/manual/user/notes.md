@@ -45,12 +45,39 @@ their words.
 
 ### A diary
 
-A diary is a notebook with one page a day. In New notebook, choose Diary
-above the name, then Create. In a diary, Today opens today's page, or
-makes it when there is none yet, titled with the date in full (for
-example, Monday, December 28, 2026). The day is the one in the time zone
-of your account in Settings, or of your browser when none is set. New
-days go to the top of the list. New page still makes an ordinary page.
+A diary is a notebook with one page for each day.
+
+1. Open the navigation in Notes and click Diary. Hearth makes the diary
+   and opens today's page.
+2. Later, click Diary, then Today, to open the page of the day.
+
+If you do not want a diary, click the cross beside Diary; this browser
+does not offer it again. You can still make one: click New notebook and
+choose Diary above the name.
+
+The days are listed under their years and months, newest first. The
+current month is open and older ones are folded: click a year or a month
+to open or fold it. Pages that belong to no day are under Other pages.
+
+The calendar above the list marks the days that have a page with a dot.
+Click any day to open its page. A day without a page, yesterday for
+example, gets one. The arrows turn to other months.
+
+![A diary: the calendar, and the days under their month](../images/notes-diary.png)
+
+The date at the top of the page is written in the language of your
+browser. The day is the one in the time zone of your account in
+Settings, or of your browser when none is set.
+
+On disk a day is a file named by its date, for example
+Notebooks/Diary/Days/2026-12-23.md, so the days are in order in any file
+manager and in the sync apps. A file with such a name that another app
+puts there is that day's page. Words may follow the date (2026-12-23
+Lagos.md).
+
+> Note: Pages of a diary made before December 2026 have the date written
+> out as their name (Monday, December 21, 2026). They stay as they are
+> and are listed on their day.
 
 ## Writing on a page
 

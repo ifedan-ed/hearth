@@ -133,3 +133,25 @@ export function rememberFolded(me: number, ids: number[]) {
     /* private mode */
   }
 }
+
+// The diary's section last open here (so opening it again asks for its
+// days before the notebooks have loaded), and whether a diary is still
+// offered to the person on this browser.
+export const lastDiary = () => Number(kept('hearth.notes.diary'))
+export const rememberDiary = (section: number) => keep('hearth.notes.diary', String(section))
+export const diaryOffered = (me: number) => !kept(`hearth.notes.noDiary.${me}`)
+export const refuseDiary = (me: number) => keep(`hearth.notes.noDiary.${me}`, '1')
+function kept(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+function keep(key: string, v: string) {
+  try {
+    localStorage.setItem(key, v)
+  } catch {
+    /* private mode */
+  }
+}

@@ -53,13 +53,16 @@ type Props = {
   back?: () => void
   // fullWidth: the page fills the pane (the page's menu, Full width).
   fullWidth: boolean
+  // heading: a diary's day, written out; it stands for the title, which is
+  // the date and stays it.
+  heading?: string
 }
 
 // Ready is the page with its co-editing set up (or not, for a reader of a
 // page nobody has opened to edit yet).
 type Ready = { sync: NoteSync | null }
 
-export function PageEditor({ page, me, reload, onRenamed, onMenu, back, fullWidth }: Props) {
+export function PageEditor({ page, me, reload, onRenamed, onMenu, back, fullWidth, heading }: Props) {
   const [ready, setReady] = useState<Ready | null>(null)
   const [viewers, setViewers] = useState<Viewer[]>([])
   // The presence heartbeat answers every 30 s with who is here; the same
@@ -110,10 +113,10 @@ export function PageEditor({ page, me, reload, onRenamed, onMenu, back, fullWidt
 
   if (!ready) return <div className="note-page"><Loading /></div>
   return <PageBody key={page.id + (ready.sync ? ':y' : ':s')} page={page} me={me} sync={ready.sync} viewers={viewers.filter((v) => v.userId !== me)} saver={saver}
-    reload={reload} onRenamed={onRenamed} onMenu={onMenu} back={back} fullWidth={fullWidth} />
+    reload={reload} onRenamed={onRenamed} onMenu={onMenu} back={back} fullWidth={fullWidth} heading={heading} />
 }
 
-function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back, fullWidth }: Props & { sync: NoteSync | null; viewers: Viewer[]; saver: React.RefObject<() => void> }) {
+function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back, fullWidth, heading }: Props & { sync: NoteSync | null; viewers: Viewer[]; saver: React.RefObject<() => void> }) {
   const ctx = useRef<PageCtx>({ id: page.id, path: page.path, canEdit: page.canEdit, upload: async (f, name) => (await napi.addFile(page.id, f, name)).src })
   ctx.current.path = page.path
   const [title, setTitle] = useState(page.title)
@@ -298,11 +301,11 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
   }
 
   return (
-    <article className={`note-page${fullWidth ? ' full-width' : ''}`} aria-label={page.title}>
+    <article className={`note-page${fullWidth ? ' full-width' : ''}`} aria-label={heading ?? page.title}>
       <div className="note-top">
         <span className="note-navtoggle"><NavToggle /></span>
         {back && <button className="icon-btn note-back" aria-label="Back to the pages" onClick={back}><Icon name="back" /></button>}
-        <span className="note-where">{page.notebook.name} › {page.section.name}</span>
+        <span className="note-where">{page.notebook.name}{!heading && ` › ${page.section.name}`}</span>
         <span className="grow" />
         <span className={`note-status ${status}`} aria-live="polite" data-status={status}>{page.canEdit ? (status === 'saved' ? 'Saved' : status === 'saving' ? 'Saving…' : 'Editing') : 'Read only'}</span>
         <span className="note-viewers" role="group" aria-label="Also here">
@@ -317,12 +320,14 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
       <input ref={pictureInput} type="file" multiple hidden onChange={(e) => { addPictures(e.target.files); e.target.value = '' }} />
       <div className="note-scroll">
         <div className="note-sheet">
-          {/* A title wraps rather than being cut off on a phone (a diary's
-              dated titles are long): one line of text, grown to fit by
-              field-sizing, a line break typed or pasted taken out. */}
-          <textarea ref={titleBox} className="note-title" rows={1} value={title} onChange={(e) => setTitle(e.target.value.replace(/[\r\n]+/g, ' '))} onBlur={() => void rename()} onKeyDown={titleKey}
-            readOnly={!page.canEdit} aria-label="Page title" placeholder="Page title" maxLength={200} />
-          <div className="note-date">{new Date(page.created).toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
+          {heading ? <h2 className="note-title">{heading}</h2> : <>
+            {/* A title wraps rather than being cut off on a phone (a
+                long one): one line of text, grown to fit by
+                field-sizing, a line break typed or pasted taken out. */}
+            <textarea ref={titleBox} className="note-title" rows={1} value={title} onChange={(e) => setTitle(e.target.value.replace(/[\r\n]+/g, ' '))} onBlur={() => void rename()} onKeyDown={titleKey}
+              readOnly={!page.canEdit} aria-label="Page title" placeholder="Page title" maxLength={200} />
+            <div className="note-date">{new Date(page.created).toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
+          </>}
           <div ref={bodyRef}><EditorContent editor={editor} /></div>
           <Backlinks refs={page.backlinks} />
         </div>

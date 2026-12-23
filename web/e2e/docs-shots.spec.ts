@@ -341,6 +341,20 @@ test('spaces, notes, tables, deck', async ({ page, baseURL }) => {
     await page.goto(`/notes/p/${s.notePage}`)
     await page.waitForTimeout(1000)
   })
+  await shot(page, 'notes-diary', async () => {
+    const a = await api(baseURL!, 'alex', password)
+    const nb = await a.call('POST', '/notes/notebooks', { name: 'Diary', kind: 'diary' })
+    const text = ['Walked to the market before the rain.', 'Called Sam about the venue.', 'Finished the supplier list.', 'A quiet day.']
+    for (const [i, n] of [0, 1, 2, 5].entries()) {
+      const day = new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10)
+      const { id } = await a.call('PUT', `/notes/sections/${nb.sections[0].id}/days/${day}`)
+      await a.call('PUT', `/notes/pages/${id}`, { doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: text[i] }] }] } })
+    }
+    await a.dispose()
+    await page.goto(`/notes/s/${nb.sections[0].id}`)
+    await page.getByRole('button', { name: 'Today' }).click()
+    await expect(page.getByRole('textbox', { name: 'Page text' })).toContainText('market')
+  })
   await shot(page, 'tables-grid', async () => {
     await page.goto(`/tables/${s.table}`)
     await expect(page.getByText('Send invitations')).toBeVisible()

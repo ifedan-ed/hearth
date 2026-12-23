@@ -1,0 +1,31 @@
+/* A diary's list (Diary.tsx): the month's calendar, then the years and
+   months. The two scroll together, so a low window still reaches the
+   days. */
+.nd-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.nd-scroll > .notes-pages { overflow: visible; }
+
+.nd-cal { padding: 0 8px 8px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
+.nd-cal-head { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: var(--font-size-300); }
+.nd-cal-head .icon-btn:first-child svg { transform: rotate(180deg); }
+.nd-grid { display: grid; grid-template-columns: repeat(7, 1fr); justify-items: center; }
+.nd-weekday { font-size: var(--font-size-200); color: var(--muted); padding: 4px 0; }
+.nd-day { position: relative; width: 100%; max-width: 44px; height: 32px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; font-size: var(--font-size-300); font-variant-numeric: tabular-nums; cursor: pointer; }
+.nd-day:hover { background: var(--surface-2); }
+.nd-day:disabled { color: var(--muted); background: none; cursor: default; }
+/* A day that has a page: a dot under its number, and the number heavier. */
+.nd-day.has { font-weight: 600; }
+.nd-day.has::after { content: ''; position: absolute; left: 50%; bottom: 3px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--accent); }
+.nd-day[aria-current='date'] { box-shadow: inset 0 0 0 1px var(--accent); }
+.nd-day[aria-pressed='true'] { background: var(--accent); color: var(--accent-text); }
+.nd-day[aria-pressed='true']::after { background: var(--accent-text); }
+@media (pointer: coarse) { .nd-day { height: 44px; } .nd-day.has::after { bottom: 7px; } }
+
+.nd-fold { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; font-size: var(--font-size-300); text-align: left; cursor: pointer; }
+.nd-fold:hover { background: var(--surface-2); }
+.nd-year .nd-fold { font-weight: 600; }
+.nd-month .nd-fold { padding-left: 20px; }
+.nd-count { margin-left: auto; color: var(--muted); font-size: var(--font-size-200); font-weight: 400; font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) { .nd-fold { min-height: 44px; } }
+/* The day's number, where a page's icon stands. */
+.nd-num { font-size: var(--font-size-400); font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.notes-pages li.active .nd-num { color: var(--accent-soft-text); }

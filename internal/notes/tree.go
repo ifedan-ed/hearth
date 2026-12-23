@@ -42,13 +42,13 @@ type Notebook struct {
 	Default bool `json:"default,omitempty" doc:"Holds the default folder; it cannot be deleted or renamed"`
 	// Kind is from the notebook's settings file: empty for an ordinary
 	// notebook, "diary" for a diary.
-	Kind string `json:"kind,omitempty" doc:"diary: a diary, one page a day titled with its date; absent: an ordinary notebook"`
+	Kind string `json:"kind,omitempty" doc:"diary: a diary, one page a day named by its date (2026-12-23); absent: an ordinary notebook"`
 }
 
 // KindDiary marks a diary in a notebook's settings file. A diary is an
-// ordinary notebook folder whose pages the screens title by day and list
-// newest first; nothing else about its files differs, so a sync client
-// or another tool sees plain Markdown pages.
+// ordinary notebook folder with one page a day, named by its date
+// (diary.go); nothing else about its files differs, so a sync client or
+// another tool sees plain Markdown pages, in the order of their days.
 const KindDiary = "diary"
 
 // visibleDir is a folder of the given kind ("notebook" or "section") that
@@ -186,6 +186,9 @@ func (s *Service) Notebooks(ctx context.Context, u files.User) ([]Notebook, erro
 // FirstSection is the name of the section a new notebook starts with.
 const FirstSection = "General"
 
+// DaysSection is the section a new diary keeps its days in.
+const DaysSection = "Days"
+
 // CreateNotebook makes a notebook in one's /Notebooks, with one section.
 func (s *Service) CreateNotebook(ctx context.Context, u files.User, name string) (Notebook, error) {
 	return s.CreateNotebookOf(ctx, u, name, "")
@@ -211,7 +214,11 @@ func (s *Service) CreateNotebookOf(ctx context.Context, u files.User, name, kind
 	if err != nil {
 		return Notebook{}, err
 	}
-	sec, err := s.files.Mkdir(ctx, u, nb.Path+"/"+FirstSection)
+	first := FirstSection
+	if kind == KindDiary {
+		first = DaysSection
+	}
+	sec, err := s.files.Mkdir(ctx, u, nb.Path+"/"+first)
 	if err != nil {
 		return Notebook{}, err
 	}
