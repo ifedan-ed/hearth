@@ -319,6 +319,56 @@ func (q *Queries) NoteFolders(ctx context.Context, ids []int64) ([]NoteFolder, e
 	return items, nil
 }
 
+const noteLinksAround = `-- name: NoteLinksAround :many
+SELECT from_id, seq, target, anchor, to_id::text AS to_id FROM note_links
+WHERE target <> '' AND to_id IS NOT NULL
+  AND (from_id = ANY($1::text[]) OR to_id = ANY($1::text[]) OR target_key = ANY($2::text[]))
+ORDER BY from_id, seq
+`
+
+type NoteLinksAroundParams struct {
+	Ids    []string
+	Titles []string
+}
+
+type NoteLinksAroundRow struct {
+	FromID string
+	Seq    int32
+	Target string
+	Anchor string
+	ToID   string
+}
+
+// The links by name that moving these pages may lead astray, with the
+// pages they name now: those in them, those to them, and those written
+// with a title one of them has (a name that was the only one of its kind
+// in a notebook may be so no longer).
+func (q *Queries) NoteLinksAround(ctx context.Context, arg NoteLinksAroundParams) ([]NoteLinksAroundRow, error) {
+	rows, err := q.db.Query(ctx, noteLinksAround, arg.Ids, arg.Titles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NoteLinksAroundRow{}
+	for rows.Next() {
+		var i NoteLinksAroundRow
+		if err := rows.Scan(
+			&i.FromID,
+			&i.Seq,
+			&i.Target,
+			&i.Anchor,
+			&i.ToID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const noteLinksFrom = `-- name: NoteLinksFrom :many
 SELECT seq, target, anchor, embed, coalesce(to_id, '')::text AS to_id FROM note_links WHERE from_id = $1 ORDER BY seq
 `

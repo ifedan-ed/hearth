@@ -130,10 +130,14 @@ test('notes: tags on a page, in its text, across notebooks, renamed everywhere',
   await expect(d.getByText('#mum is already on 1 page: they become one tag')).toBeVisible()
   await d.getByLabel('Name').fill('outdoors')
   await shot(page, info, 'nt5-rename')
+  // The lists have the new name at once, not a moment after the server's
+  // word that files changed: that moment is made a minute here.
+  await page.evaluate(() => { const real = window.setTimeout; window.setTimeout = ((f: TimerHandler, ms?: number, ...a: unknown[]) => real(f, ms === 800 ? 60_000 : ms, ...a)) as typeof setTimeout })
   await d.getByRole('button', { name: 'Rename' }).click()
   await expect(page.getByText('2 pages changed, 1 page kept #garden')).toBeVisible()
   await expect(list(page).getByRole('heading', { level: 1, name: '#outdoors' })).toBeVisible()
   await expect(list(page).getByRole('list', { name: 'Pages tagged outdoors' }).getByRole('link')).toHaveCount(2)
+  if (!isPhone(info)) await expect(page.getByRole('navigation', { name: 'Notebooks' }).getByRole('group', { name: 'Tags' }).getByRole('link', { name: /outdoors ?2$/ })).toBeVisible()
   expect(await file(page, '/Notebooks/Work/General/Meeting.md')).toContain('The #outdoors/party and')
   expect((await f.call('GET', `/notes/pages/${shared.page.id}`)).title).toBe('Shed')
   await a.dispose()

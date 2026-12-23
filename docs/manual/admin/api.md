@@ -405,6 +405,25 @@ its file.
   no page has the tag, and 403 when the person may edit none of the pages
   that do.
 
+## Moving and merging sections of notes
+
+Both need the right to edit and delete in the section, and to add pages
+where it goes. Both answer the section that holds the pages afterwards.
+Links to the pages keep working.
+
+- `POST /api/v1/notes/sections/{id}/move` with `notebookId` moves a section
+  to another notebook. Its `id` stays; its name gets a number when the
+  notebook has one of that name.
+- `POST /api/v1/notes/sections/{id}/merge` with `into`, another section's
+  id, puts the pages after that section's own and sends the empty section
+  to the trash.
+
+Both answer 422 for a notebook of another owner (`section_elsewhere`) or a
+diary (`into_diary`), and 409 for the default folder (`default_folder`).
+A merge answers 409 for an end-to-end encrypted folder
+(`crypt_boundary`). When one file cannot be moved, a merge answers why (423
+when it is locked) and leaves both sections as they were.
+
 ## Webhooks and bots
 
 A Talk webhook lets a service post into a Standard chat:

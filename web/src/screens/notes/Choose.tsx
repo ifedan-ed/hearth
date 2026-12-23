@@ -1,10 +1,11 @@
-// Notes' two small choices, loaded when one is asked for: a notebook's or
-// section's colour, and the section a page goes to.
-import { useState } from 'react'
-import { ApiError } from '../../api/client'
+// Notes' small choices, loaded when one is asked for: a notebook's or
+// section's colour, the section a page goes to, and where a section goes.
+import { useEffect, useRef, useState } from 'react'
+import { api, ApiError, type Schemas } from '../../api/client'
 import { Icon } from '../../ui/icons'
 import { Button, Dialog, ErrorText, toast } from '../../ui/ui'
-import type { Notebook } from './napi'
+import { isDiary } from './diary'
+import type { Notebook, Section } from './napi'
 
 const palette = ['', '#0070ad', '#2e7d32', '#c62828', '#6a1b9a', '#ef6c00', '#00838f', '#5d4037']
 
@@ -29,30 +30,89 @@ export function ColourDialog({ color, onPick, onClose }: { color: string; onPick
 }
 
 // SectionPicker lists every section one may add pages to.
-export function SectionPicker({ books, title, action, onPick, onClose }: { books: Notebook[]; title: string; action: string; onPick: (id: number) => Promise<void>; onClose: () => void }) {
+export function SectionPicker({ books, ...rest }: { books: Notebook[]; title: string; action: string; onPick: (id: number) => Promise<void>; onClose: () => void }) {
+  return <Picker {...rest} label="Sections" groups={books.filter((b) => b.canEdit).map((b) => ({ id: b.id, name: b.name, items: b.sections }))} />
+}
+
+// PlaceSection moves a section to another notebook, or merges it into
+// another section: among the notebooks of the same owner one may write in.
+export function PlaceSection({ sec, nb, merge, books, onDone, onClose }: { sec: Section; nb: Notebook; merge: boolean; books: Notebook[]; onDone: (section: number) => void; onClose: () => void }) {
+  const mine = books.filter((b) => b.canEdit && !isDiary(b) && b.shared === nb.shared && b.owner === nb.owner)
+  const path = (b: Notebook, s?: Section) => (s ? `${b.path}/${s.name}` : b.path)
+  const post = (what: string, body: object) => api<Section>('POST', `/notes/sections/${sec.id}/${what}`, body).then((s) => onDone(s.id))
+  return merge ? (
+    <Picker title={`Merge ${sec.name} into`} action="Merge" label="Sections" onClose={onClose} onPick={(into) => post('merge', { into })}
+      notes={(id) => { const b = mine.find((x) => x.sections.some((s) => s.id === id))!; return sharing([path(nb, sec), path(nb)], [path(b, b.sections.find((s) => s.id === id)), path(b)]) }}
+      groups={mine.map((b) => ({ id: b.id, name: b.name, items: b.sections.filter((s) => s.id !== sec.id) })).filter((g) => g.items.length)} />
+  ) : (
+    <Picker title={`Move ${sec.name} to`} action="Move" label="Notebooks" onClose={onClose} onPick={(notebookId) => post('move', { notebookId })}
+      // The section keeps shares of its own.
+      notes={(id) => sharing([path(nb, sec), path(nb)], [path(nb, sec), path(mine.find((b) => b.id === id)!)])}
+      groups={[{ id: 0, name: '', items: mine.filter((b) => b.id !== nb.id) }]} />
+  )
+}
+
+// audience is who the items at these paths are shared with: each once, by
+// name. Only the shares one may see: all of them in one's own files.
+async function audience(paths: string[]): Promise<Map<string, string>> {
+  const all = await Promise.all(paths.map((p) => api<{ shares: Schemas['Share'][] }>('GET', `/shares?path=${encodeURIComponent(p)}`)))
+  return new Map(all.flatMap((r) => r.shares).map((s) => (s.type === 'link' ? ['link', 'anyone with its link'] : [`${s.type}:${s.withId || s.with}`, s.withName || s.with])))
+}
+
+// sharing says whom the pages would lose, and whom they would gain, when
+// they go from one place to another; nothing where the two are the same.
+async function sharing(from: string[], to: string[]): Promise<string[]> {
+  const [a, b] = await Promise.all([audience(from), audience(to)])
+  const only = (x: Map<string, string>, y: Map<string, string>) => {
+    const names = [...x].filter(([k]) => !y.has(k)).map(([, name]) => name)
+    return names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} others` : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join('')
+  }
+  const lose = only(a, b), gain = only(b, a)
+  return [lose && `No longer shared with ${lose}`, gain && `Will be shared with ${gain}`].filter(Boolean)
+}
+
+// Picker is one choice from a list in groups, then its action. notes are
+// lines about the choice made; the action waits until they are there.
+function Picker({ title, action, label, groups, notes, onPick, onClose }: { notes?: (id: number) => Promise<string[]>; title: string; action: string; label: string; groups: { id: number; name: string; items: { id: number; name: string }[] }[]; onPick: (id: number) => Promise<void>; onClose: () => void }) {
   const [sel, setSel] = useState(0)
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  const [lines, setLines] = useState<string[] | null>([])
+  const asked = useRef(notes)
+  useEffect(() => {
+    if (!sel || !asked.current) return
+    let live = true
+    setLines(null)
+    asked.current(sel).then((l) => { if (live) setLines(l) }, (e) => { if (live) { setError(e); setLines([]) } })
+    return () => { live = false }
+  }, [sel])
+  const none = !groups.some((g) => g.items.length)
   return (
     <Dialog open title={title} onClose={onClose}>
-      <div className="note-picker" role="listbox" aria-label="Sections">
-        {books.filter((b) => b.canEdit).map((b) => (
-          <div key={b.id}>
-            <div className="note-picker-book"><Icon name="notebook" size={18} /> {b.name}</div>
-            {b.sections.map((s) => (
-              <button key={s.id} type="button" role="option" aria-selected={sel === s.id} className={sel === s.id ? 'on' : ''} onClick={() => setSel(s.id)}>{s.name}</button>
-            ))}
-          </div>
-        ))}
-      </div>
+      {none ? <p className="muted">There is no other to choose</p> : (
+        <div className="note-picker" role="listbox" aria-label={label}>
+          {groups.map((g) => (
+            <div key={g.id} role="group" aria-label={g.name || label}>
+              {g.name && <div className="note-picker-book"><Icon name="notebook" size={18} /> {g.name}</div>}
+              {g.items.map((s) => (
+                <button key={s.id} type="button" role="option" aria-selected={sel === s.id} className={sel === s.id ? 'on' : ''} onClick={() => setSel(s.id)}>{s.name}</button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="note-picker-notes" role="status">{lines?.map((l) => <p key={l}>{l}</p>)}</div>
       <ErrorText error={error} />
       <div className="actions">
         <Button onClick={onClose}>Cancel</Button>
-        <Button kind="primary" disabled={!sel} onClick={async () => {
+        <Button kind="primary" disabled={!sel || !lines} busy={busy} onClick={async () => {
+          setBusy(true)
           try {
             await onPick(sel)
             onClose()
           } catch (e) {
             setError(e)
+            setBusy(false)
           }
         }}>{action}</Button>
       </div>

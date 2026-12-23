@@ -12,7 +12,7 @@
 // clipper's tab).
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ScreenProps } from '../../shell/modules'
-import { api, ApiError, type Schemas } from '../../api/client'
+import { ApiError } from '../../api/client'
 import { on } from '../../lib/events'
 import { match, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
@@ -37,6 +37,7 @@ import '../../ui/shared.css'
 const ImportDialog = lazy(() => import('./Import').then((m) => ({ default: m.ImportDialog })))
 // Choosing a colour or a section, when it is asked.
 const ColourDialog = lazy(() => import('./Choose').then((m) => ({ default: m.ColourDialog })))
+const PlaceSection = lazy(() => import('./Choose').then((m) => ({ default: m.PlaceSection })))
 const SectionPicker = lazy(() => import('./Choose').then((m) => ({ default: m.SectionPicker })))
 // A diary's calendar, years and months, only when one is opened.
 const DiaryList = lazy(() => import('./Diary').then((m) => ({ default: m.DiaryList })))
@@ -52,6 +53,7 @@ type Dialogs =
   | { kind: 'section'; nb: Notebook }
   | { kind: 'rename-section'; id: number; name: string }
   | { kind: 'color'; id: number; what: 'notebook' | 'section'; color: string }
+  | { kind: 'place'; sec: Section; nb: Notebook; merge: boolean }
   | { kind: 'pick'; title: string; action: string; run: (section: number) => Promise<void> }
   | { kind: 'import' }
 
@@ -190,27 +192,7 @@ function Notes({ path, me }: { path: string; me: number }) {
     // ?section=<id>: a section's link opened by someone the notebook is
     // shared with (the link's page sends them here) opens at that section.
     const wanted = Number(new URLSearchParams(search).get('section')) || 0
-    const openIn = (list: Notebook[], file: number) => {
-      const secs = list.find((b) => b.id === file)?.sections ?? []
-      const to = secs.find((x) => x.id === wanted) ?? secs[0]
-      navigate(to ? `/notes/s/${to.id}` : '/notes', true)
-    }
-    void (async () => {
-      const { shares } = await api<{ shares: Schemas['Incoming'][] }>('GET', '/shares/with-me')
-      const s = shares.find((x) => x.shareId === share)
-      if (!s) {
-        setGone({ path, what: 'notebook' })
-      } else if (s.path) {
-        openIn(books, s.fileId)
-      } else if (await ask(`${s.name} · ${s.ownerName || s.owner}`, 'Add to my notes', false)) {
-        await api('POST', `/shares/${share}/place`)
-        const list = await napi.notebooks()
-        setBooks(list)
-        openIn(list, s.fileId)
-      } else {
-        navigate('/notes', true)
-      }
-    })().catch(setError)
+    void import('./openShare').then((m) => m.openShare(share, wanted, books, setBooks)).then((found) => { if (!found) setGone({ path, what: 'notebook' }) }, setError)
   }, [path, books])
 
   // The section's pages. Only the latest load's answer is kept: loads
@@ -354,13 +336,17 @@ function Notes({ path, me }: { path: string; me: number }) {
       toast(e instanceof ApiError ? e.message : 'Could not delete it')
     }
   }
-  const sectionMenu = (e: React.MouseEvent, { id, name, color, default: isDefault }: Section, nb: Notebook) => {
+  const sectionMenu = (e: React.MouseEvent, sec: Section, nb: Notebook) => {
+    const { id, name, color, default: isDefault } = sec
+    const stays = !nb.canEdit || isDefault || isDiary(nb)
     e.preventDefault()
     e.stopPropagation()
     setMenu({ at: { x: e.clientX, y: e.clientY }, actions: [
       { label: 'New page', icon: 'plus', run: () => void newPage(id), hidden: !nb.canEdit },
       { label: 'Rename', icon: 'pencil', run: () => setDialog({ kind: 'rename-section', id, name }), hidden: !nb.canEdit || isDefault },
       { label: 'Colour', icon: 'palette', run: () => setDialog({ kind: 'color', id, what: 'section', color }), hidden: !nb.canEdit },
+      { label: 'Move to notebook…', icon: 'move', run: () => setDialog({ kind: 'place', sec, nb, merge: false }), hidden: stays },
+      { label: 'Merge into section…', icon: 'fileIn', run: () => setDialog({ kind: 'place', sec, nb, merge: true }), hidden: stays },
       // A section is its notebook's folder of that name.
       { label: 'Show in Files', icon: 'folder', run: () => navigate(routeOf(nb.path + '/' + name)) },
       // The separator goes with Delete (not the default folder's).
@@ -557,7 +543,7 @@ function Notes({ path, me }: { path: string; me: number }) {
                 back={() => navigate(tag ? `/notes/tags?t=${encodeURIComponent(tag)}` : `/notes/s/${section || page.section.id}`)} />
             ) : pageError ? <NoAccess what="note" error={pageError} /> : <Loading />
           ) : (
-            <Empty icon="notebook" text={section && !sectionError ? 'Pick a page, or make a new one' : 'Pick a section'} />
+            <Empty icon="notebook" text={tags ? 'Pick a page' : section && !sectionError ? 'Pick a page, or make a new one' : 'Pick a section'} />
           )}
         </section>
       </div>}
@@ -593,6 +579,7 @@ function Notes({ path, me }: { path: string; me: number }) {
           await (dialog.what === 'notebook' ? napi.updateNotebook(dialog.id, { color: c }) : napi.updateSection(dialog.id, { color: c }))
           void loadBooks()
         }} />}
+        {dialog?.kind === 'place' && <PlaceSection {...dialog} books={books ?? []} onClose={() => setDialog(null)} onDone={(id) => { void loadBooks(); navigate(`/notes/s/${id}`); void loadPages(id); reload() }} />}
         {dialog?.kind === 'pick' && <SectionPicker books={books ?? []} title={dialog.title} action={dialog.action} onPick={dialog.run} onClose={() => setDialog(null)} />}
       </Suspense>
       {dialog?.kind === 'import' && <Suspense fallback={null}><ImportDialog open onClose={() => setDialog(null)} onDone={() => void loadBooks()} /></Suspense>}

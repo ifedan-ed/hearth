@@ -300,6 +300,8 @@ func TestNotesEveryEndpointChecksAccess(t *testing.T) {
 		{method: "POST", path: nbp + "/sections", body: map[string]string{"name": "New"}},
 		{method: "PATCH", path: ns, body: map[string]any{"color": "#123456"}},
 		{method: "DELETE", path: "/api/v1/notes/sections/{x}", prep: "section"},
+		{method: "POST", path: "/api/v1/notes/sections/{x}/move", body: map[string]any{"notebookId": nb}, prep: "section"},
+		{method: "POST", path: "/api/v1/notes/sections/{x}/merge", body: map[string]any{"into": other}, prep: "section"},
 		{method: "GET", path: ns + "/pages", read: true},
 		{method: "POST", path: ns + "/pages", body: map[string]any{"title": "Another"}},
 		{method: "GET", path: ns + "/days?months=2026-12", read: true},
@@ -654,6 +656,70 @@ func TestNotesClipper(t *testing.T) {
 	pg = must(t, w2.dan.do("GET", "/api/v1/notes/pages/"+r.body["id"].(string), nil), 200)
 	if b := fileText(t, w2.dan, pg.body["path"].(string)); strings.Contains(b, "_resources") || !strings.Contains(b, "Knead") {
 		t.Fatalf("private picture fetched:\n%s", b)
+	}
+}
+
+// TestNotesSectionsShared: who a notebook is shared with to edit moves and
+// merges sections in it, never out of its owner's notebooks; a page open
+// elsewhere stays one; an end-to-end encrypted section is refused whole.
+func TestNotesSectionsShared(t *testing.T) {
+	w := newNotesWorld(t)
+	d := w.dan
+	ann := w.e.user("ann", false, "user")
+	an := w.e.client()
+	must(t, an.signin("ann", pw), 200)
+	team, one := w.notebook(t, d, "Team")
+	section := func(c *client, nb int64, name string) int64 {
+		return num(t, must(t, c.do("POST", fmt.Sprintf("/api/v1/notes/notebooks/%d/sections", nb), map[string]string{"name": name}), 201).body, "id")
+	}
+	two := section(d, team, "Two")
+	p := w.page(t, d, one, "Plan")
+	shareTo(t, d, map[string]any{"path": "/Notebooks/Team", "type": "user", "withId": ann.ID, "permissions": 31})
+	// The section itself, shared to read with eve as a folder.
+	shareTo(t, d, map[string]any{"path": "/Notebooks/Team/Two", "type": "user", "withId": w.eveID, "permissions": 1})
+	mine, annSec := w.notebook(t, an, "Mine")
+	move := func(c *client, what string, id int64, body map[string]any, want int) resp {
+		t.Helper()
+		return must(t, c.do("POST", fmt.Sprintf("/api/v1/notes/sections/%d/%s", id, what), body), want)
+	}
+	// Into one's own notebook, or one's own section into dan's: refused.
+	for _, r := range []resp{move(an, "move", two, map[string]any{"notebookId": mine}, 422), move(an, "merge", annSec, map[string]any{"into": two}, 422)} {
+		if r.body["code"] != "section_elsewhere" {
+			t.Errorf("across owners: %s", r.raw)
+		}
+	}
+	// Merged by ann in dan's notebook: dan's page keeps its address, and
+	// who had the section that took it reads it there.
+	move(an, "merge", one, map[string]any{"into": two}, 200)
+	if pg := must(t, d.do("GET", "/api/v1/notes/pages/"+p["id"].(string), nil), 200); pg.body["path"] != "/Notebooks/Team/Two/Plan.md" {
+		t.Errorf("dan's page: %s", pg.raw)
+	}
+	must(t, w.eve.do("GET", "/api/v1/notes/pages/"+p["id"].(string), nil), 200)
+	must(t, d.do("GET", fmt.Sprintf("/api/v1/notes/sections/%d/pages", one), nil), 404)
+
+	// End to end encrypted: nothing moves in or out by a merge.
+	must(t, d.do("POST", "/api/v1/files/folder", map[string]any{"path": "/Notebooks/Team/Sealed", "e2ee": true}), 201)
+	var sealed int64
+	for _, nb := range must(t, d.do("GET", "/api/v1/notes/notebooks", nil), 200).body["notebooks"].([]any) {
+		for _, sc := range nb.(map[string]any)["sections"].([]any) {
+			if m := sc.(map[string]any); m["name"] == "Sealed" {
+				sealed = num(t, m, "id")
+			}
+		}
+	}
+	for _, r := range []resp{move(d, "merge", two, map[string]any{"into": sealed}, 409), move(d, "merge", sealed, map[string]any{"into": two}, 409)} {
+		if r.body["code"] != "crypt_boundary" {
+			t.Errorf("encrypted: %s", r.raw)
+		}
+	}
+	// Nor an ordinary section into an encrypted notebook. (An encrypted
+	// section moves whole, sealed: notes-sections.spec, with real keys.)
+	vault := num(t, must(t, d.do("POST", "/api/v1/files/folder", map[string]any{"path": "/Notebooks/Vault", "e2ee": true}), 201).body, "id")
+	if r := move(d, "move", two, map[string]any{"notebookId": vault}, 409); r.body["code"] != "crypt_boundary" {
+		t.Errorf("into an encrypted notebook: %s", r.raw)
+	}
+	if pg := must(t, d.do("GET", "/api/v1/notes/pages/"+p["id"].(string), nil), 200); pg.body["path"] != "/Notebooks/Team/Two/Plan.md" {
+		t.Errorf("after the refusals: %s", pg.raw)
 	}
 }
 

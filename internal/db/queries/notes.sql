@@ -52,6 +52,16 @@ ON CONFLICT (from_id, seq) DO UPDATE SET target = EXCLUDED.target, anchor = EXCL
 -- name: NoteLinksFrom :many
 SELECT seq, target, anchor, embed, coalesce(to_id, '')::text AS to_id FROM note_links WHERE from_id = $1 ORDER BY seq;
 
+-- The links by name that moving these pages may lead astray, with the
+-- pages they name now: those in them, those to them, and those written
+-- with a title one of them has (a name that was the only one of its kind
+-- in a notebook may be so no longer).
+-- name: NoteLinksAround :many
+SELECT from_id, seq, target, anchor, to_id::text AS to_id FROM note_links
+WHERE target <> '' AND to_id IS NOT NULL
+  AND (from_id = ANY(sqlc.arg(ids)::text[]) OR to_id = ANY(sqlc.arg(ids)::text[]) OR target_key = ANY(sqlc.arg(titles)::text[]))
+ORDER BY from_id, seq;
+
 -- Links by name that a page of this title may resolve: unresolved ones,
 -- and ones resolved to a page that is gone.
 -- name: NoteLinksToResolve :many

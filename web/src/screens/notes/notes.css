@@ -157,6 +157,8 @@ h2.note-title { margin: 0 0 16px; }
 .note-color { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--border-dark); cursor: pointer; }
 .note-color[aria-checked='true'] { outline: 3px solid var(--text); outline-offset: 2px; }
 .note-picker { max-height: calc(50 * var(--dvh)); overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.note-picker-notes p { margin: 12px 0 0; }
+.note-picker ~ .actions { margin-top: 16px; }
 .note-picker-book { display: flex; align-items: center; gap: 6px; font-weight: 600; padding: 4px 0; }
 .note-picker button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px 12px 8px 32px; border-radius: var(--radius-sm); font: inherit; color: var(--text); cursor: pointer; }
 .note-picker button:hover { background: var(--surface-2); }

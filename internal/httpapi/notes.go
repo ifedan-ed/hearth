@@ -61,6 +61,20 @@ type nSectionCreateInput struct {
 
 type nSectionOutput struct{ Body notes.NoteSection }
 
+type nSectionMoveInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		NotebookID int64 `json:"notebookId"`
+	}
+}
+
+type nSectionMergeInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		Into int64 `json:"into" doc:"The section that takes the pages"`
+	}
+}
+
 type nPagesOutput struct {
 	Body struct {
 		Pages []notes.NotePageInfo `json:"pages"`
@@ -315,6 +329,18 @@ func (s *Server) registerNotes() {
 		func(ctx context.Context, in *nFolderStyleInput) (*empty, error) {
 			_, err := s.notebook.UpdateFolder(ctx, fuser(principal(ctx)), in.ID, "section", in.Body)
 			return &empty{}, err
+		})
+	register(s, reg(huma.Operation{OperationID: "notes-section-move", Method: http.MethodPost, Path: "/notes/sections/{id}/move",
+		Summary: "Move a section to another notebook of the same owner; links to its pages keep working"}), Device,
+		func(ctx context.Context, in *nSectionMoveInput) (*nSectionOutput, error) {
+			sec, err := s.notebook.MoveSection(ctx, fuser(principal(ctx)), in.ID, in.Body.NotebookID)
+			return &nSectionOutput{Body: sec}, err
+		})
+	register(s, reg(huma.Operation{OperationID: "notes-section-merge", Method: http.MethodPost, Path: "/notes/sections/{id}/merge",
+		Summary: "Put a section's pages after another's and take the section away; links to its pages keep working"}), Device,
+		func(ctx context.Context, in *nSectionMergeInput) (*nSectionOutput, error) {
+			sec, err := s.notebook.MergeSection(ctx, fuser(principal(ctx)), in.ID, in.Body.Into)
+			return &nSectionOutput{Body: sec}, err
 		})
 	register(s, reg(huma.Operation{OperationID: "notes-section-delete", Method: http.MethodDelete, Path: "/notes/sections/{id}",
 		Summary: "Delete a section and its pages (to the trash)"}), Device,

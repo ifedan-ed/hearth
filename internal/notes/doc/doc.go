@@ -34,6 +34,7 @@
 package doc
 
 import (
+	"maps"
 	"regexp"
 	"strings"
 	"unicode"
@@ -221,6 +222,61 @@ func PageLinks(d *Node) []PageLink {
 		}
 	})
 	return out
+}
+
+// MapTargets is a copy of a document with the pages its links by name and
+// its embeds name mapped by f: the link as written in, its new target out
+// (escaped, without the anchor), or "" to leave it. Anchors and shown
+// texts stay. The bool says whether any changed.
+func MapTargets(d *Node, f func(PageLink) string) (*Node, bool) {
+	changed := false
+	raw := func(raw string, embed bool) string {
+		t, a := Target(raw)
+		to := f(PageLink{Target: t, Anchor: a, Embed: embed})
+		if to == "" {
+			return raw
+		}
+		changed = true
+		return to + raw[anchorAt(raw):]
+	}
+	out := rewritten(d, func(href string) string {
+		if r, ok := strings.CutPrefix(href, WikiScheme); ok {
+			return WikiScheme + raw(r, false)
+		}
+		return href
+	})
+	Walk(out, func(n *Node) {
+		if n.Type != "markdownInline" {
+			return
+		}
+		src := n.attr("source")
+		if !strings.HasPrefix(src, "![[") || !strings.HasSuffix(src, "]]") {
+			return
+		}
+		r, shown, has := strings.Cut(strings.TrimSuffix(strings.TrimPrefix(src, "![["), "]]"), "|")
+		if to := raw(r, true); to != r {
+			if has {
+				to += "|" + shown
+			}
+			// The copy shares its attributes with the document it is of.
+			n.Attrs = maps.Clone(n.Attrs)
+			n.Attrs["source"] = "![[" + to + "]]"
+		}
+	})
+	return out, changed
+}
+
+// anchorAt is where a raw target's '#' is (its length: none).
+func anchorAt(raw string) int {
+	for i := 0; i < len(raw); i++ {
+		switch raw[i] {
+		case '\\':
+			i++
+		case '#':
+			return i
+		}
+	}
+	return len(raw)
 }
 
 // Target splits a wiki link's raw target into the page's name or path

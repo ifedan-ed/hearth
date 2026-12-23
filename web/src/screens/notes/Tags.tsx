@@ -4,19 +4,22 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { on } from '../../lib/events'
 import { Link, navigate } from '../../lib/router'
+import { Icon } from '../../ui/icons'
 import { NavItem, NavToggle } from '../../ui/layout'
 import { Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast } from '../../ui/ui'
 import { dayLabel } from './diary'
 import type { PageRef } from './napi'
 import { renameTag, tagHref, tagList, tagPages, type Tag } from './tagapi'
 
-// onPages calls f a moment after pages changed anywhere (a save, a sync
-// client, another tab).
+// useOnPages calls f a moment after pages changed anywhere (a save, a
+// sync client, another tab), and at once after a rename made here.
+const shown = new Set<() => void>()
 function useOnPages(f: () => void) {
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined
     const off = on('files', () => { clearTimeout(t); t = setTimeout(f, 800) })
-    return () => { off(); clearTimeout(t) }
+    shown.add(f)
+    return () => { off(); clearTimeout(t); shown.delete(f) }
   }, [f])
 }
 
@@ -75,6 +78,7 @@ function Pages({ tag, pageID }: { tag: string; pageID: string }) {
         <ul className="notes-pages" aria-label={`Pages tagged ${tag}`}>
           {pages.map((p) => (
             <li key={p.id} className={p.id === pageID ? 'active' : ''}>
+              <span className="np-lead"><Icon name="doc" size={18} /></span>
               <Link href={`/notes/p/${p.id}?t=${encodeURIComponent(tag)}`} aria-current={p.id === pageID ? 'page' : undefined}>
                 <span className="np-title"><span>{dayLabel(p.title)}</span></span>
                 <span className="np-snippet">{p.snippet || 'No text'}</span>
@@ -107,6 +111,7 @@ function RenameTag({ tag, onClose }: { tag: string; onClose: () => void }) {
     setBusy(true)
     try {
       const r = await renameTag(tag, to)
+      shown.forEach((load) => load())
       toast(`${pages(r.changed)} changed${r.skipped ? `, ${pages(r.skipped)} kept #${tag}` : ''}`)
       onClose()
       navigate(tagHref(r.tag), true)

@@ -164,6 +164,38 @@ Each page's menu (Page actions) has:
 
 To rename a page, change its title at the top of the page.
 
+### Moving and merging sections
+
+A section's menu in the navigation has:
+
+- Move to notebook…: pick another notebook and click Move. The section
+  goes last there, with its pages, their versions and its colour.
+- Merge into section…: pick a section, of any of your notebooks, and
+  click Merge. The pages go after the ones there, and the empty section
+  goes to the trash. A page whose name is taken gets a number behind it.
+
+Links to the pages keep working, from other pages and from outside
+Hearth.
+
+The menu lists only notebooks of the same owner, and no diaries. Your
+default folder can take another section's pages, but cannot be moved or
+merged itself.
+
+If one page cannot be moved, for example because another app has it
+locked, nothing is merged and the sections stay as they were.
+
+Pages follow the sharing of where they go. When that changes who sees
+them, the dialog says whom they will be shared with and who loses them. A
+section you move keeps the shares it has of its own; one you merge away
+loses them.
+
+> Note: An end-to-end encrypted section can be moved whole, and stays
+> encrypted. It cannot be merged with another, nor can an ordinary section
+> go into an encrypted notebook, as Hearth cannot read or seal the pages.
+
+> Note: A merge cannot be undone in one step. To part the pages again,
+> select them and use Move to section….
+
 ### Tags
 
 A tag marks pages that belong together, whichever notebook they are in.

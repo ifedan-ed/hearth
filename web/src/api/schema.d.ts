@@ -8886,6 +8886,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notes/sections/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put a section's pages after another's and take the section away; links to its pages keep working */
+        post: operations["notes-section-merge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notes/sections/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a section to another notebook of the same owner; links to its pages keep working */
+        post: operations["notes-section-move"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notes/sections/{id}/pages": {
         parameters: {
             query?: never;
@@ -22354,6 +22388,17 @@ export interface components {
         };
         NSectionCreateInputBody: {
             name: string;
+        };
+        NSectionMergeInputBody: {
+            /**
+             * Format: int64
+             * @description The section that takes the pages
+             */
+            into: number;
+        };
+        NSectionMoveInputBody: {
+            /** Format: int64 */
+            notebookId: number;
         };
         NTagRenameInputBody: {
             from: string;
@@ -48901,6 +48946,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NoteDay"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "notes-section-merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NSectionMergeInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteSection"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "notes-section-move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NSectionMoveInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteSection"];
                 };
             };
             /** @description Error */
