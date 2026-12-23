@@ -224,7 +224,7 @@ func TestSigningRequestTwoSigners(t *testing.T) {
 	e, pki, mb := signingEnv(t)
 	owner := e.user("olga", false, "user")
 	bob := e.user("bob", false, "user")
-	e.user("eve", false, "user")
+	eve := e.user("eve", false, "user")
 	oc, bc, ec, anon := e.client(), e.client(), e.client(), e.client()
 	must(t, oc.signin("olga", pw), 200)
 	must(t, bc.signin("bob", pw), 200)
@@ -245,6 +245,16 @@ func TestSigningRequestTwoSigners(t *testing.T) {
 			map[string]any{"signer": 1, "kind": "text", "label": "Job title", "box": map[string]any{"page": 1, "x": 320, "y": 660, "w": 160, "h": 20}},
 			map[string]any{"signer": 1, "kind": "initials", "box": map[string]any{"page": 1, "x": 320, "y": 690, "w": 60, "h": 20}},
 		}}
+	// Eve may only read the document: she cannot send it to others, nor
+	// keep a draft of doing so.
+	shareTo(t, oc, map[string]any{"path": "/Deals/Lease.pdf", "type": "user", "withId": eve.ID, "permissions": 1})
+	draft := map[string]any{"fileId": doc.ID, "draft": map[string]any{"ordered": true, "message": "", "expiresDays": 30, "remindDays": 3, "signers": []any{}, "fields": []any{}}}
+	must(t, ec.do("POST", "/api/v1/signing/requests", req), 403)
+	must(t, ec.do("POST", "/api/v1/signing/drafts", draft), 403)
+	if f := must(t, ec.do("GET", fmt.Sprintf("/api/v1/signing/file?id=%d", doc.ID), nil), 200); f.body["canShare"] != false {
+		t.Fatalf("eve may share: %s", f.raw)
+	}
+
 	// A signer without a signature field is refused.
 	bad := map[string]any{"fileId": doc.ID, "signers": req["signers"], "fields": req["fields"].([]any)[:2]}
 	must(t, oc.do("POST", "/api/v1/signing/requests", bad), 422)

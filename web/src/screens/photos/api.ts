@@ -3,6 +3,7 @@
 // all of Files) and its windows, fetched as the person scrolls and kept
 // in a bounded cache.
 import { api, type Schemas } from '../../api/client'
+import type { Shown, Source } from './source'
 
 export type Spine = Schemas['TimelineSpine']
 export type Window = Schemas['TimelineWindow']
@@ -39,12 +40,12 @@ export const photosApi = {
 
 // Pictures' addresses: the key versions them, so the browser keeps them a
 // year.
-export const tierURL = (id: number, tier: 'grid' | 'preview', key: string) => `/api/v1/photos/${id}/tier/${tier}?k=${key}`
+const tierURL = (id: number | string, tier: 'grid' | 'preview', key: string) => `/api/v1/photos/${id}/tier/${tier}?k=${key}`
 
 // Library holds one view's spine and the windows fetched so far. Windows
 // are dropped oldest first past a bound, so a long scroll through a
 // hundred thousand photos keeps memory flat on a phone.
-export class Library {
+export class Library implements Source {
   readonly view: View
   readonly folder: string
   spine: Spine
@@ -63,6 +64,10 @@ export class Library {
 
   get count() {
     return this.spine.count
+  }
+
+  src(it: Shown, tier: 'grid' | 'preview') {
+    return tierURL(it.id, tier, it.key)
   }
 
   // window is the window holding photo i, if it is here.

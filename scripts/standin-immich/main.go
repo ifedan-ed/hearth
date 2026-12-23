@@ -1,5 +1,6 @@
 // standin-immich serves the stand-in Immich (internal/immichlive/standin)
-// for the browser tests: a made-up library, never anyone's real Immich.
+// for the browser tests: made-up libraries, one for each key (a small one,
+// one of a hundred thousand pictures), never anyone's real Immich.
 // It listens on the address given (127.0.0.1:0 picks a port) and writes
 // the address it took to the file named second.
 //
@@ -26,5 +27,5 @@ func main() {
 	if err := os.WriteFile(os.Args[2], []byte(ln.Addr().String()), 0o600); err != nil {
 		log.Fatal(err)
 	}
-	log.Fatal(http.Serve(ln, standin.New(standin.Options{})))
+	log.Fatal(http.Serve(ln, standin.Hub()))
 }

@@ -418,6 +418,9 @@ func (m module) planRequest(ctx context.Context, c *tool.Call) (filesvc.Node, si
 	if err != nil {
 		return n, req, nil, err
 	}
+	if !n.Perm.Has(filesvc.PermShare) {
+		return n, req, nil, tool.Refuse("you may not share " + n.Name + ", so others cannot be asked to sign it")
+	}
 	list, _ := c.Args["signers"].([]any)
 	if len(list) == 0 || len(list) > 20 {
 		return n, req, nil, tool.Refuse("one to 20 signers")

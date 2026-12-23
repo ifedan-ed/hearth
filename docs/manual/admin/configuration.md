@@ -1478,15 +1478,16 @@ removed first; the running release's own never are.
 
 People connect their own Immich in Settings, Immich, with their own API
 key; the address offered to them is set in Administration, Immich (or
-with `hearth immich default URL`). Its photos are read live: nothing is
-copied or indexed.
+with `hearth immich default URL`). Photos then shows their Immich beside
+the pictures in Files. Its photos are read live, through Hearth, with each
+person's own key: nothing is copied or indexed.
 
 ### IMMICH_CACHE_DIR
 
 Default: empty (no disk cache; browsers still keep the pictures).
 
 A folder where the web server keeps the thumbnails it fetched from
-people's Immich for the picker. It can be emptied at any time.
+people's Immich for Photos and the picker. It can be emptied at any time.
 
 ### IMMICH_CACHE_MB
 

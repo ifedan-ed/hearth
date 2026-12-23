@@ -3,8 +3,9 @@
 // the PDF app: a section of PDF's navigation and its views at
 // /pdf/signing/... (the addresses it had as an app, /signing/..., lead
 // there). A signer's link, /sign/<token>, is its own page outside the
-// app (App.tsx). PDFs get a Signatures tab in Files' details, the Create
-// row a signing request, and Administration a Signing section (disclosure,
+// app (App.tsx). PDFs get a Signatures section in Files'
+// details (their menu there asks for signatures: screens/signing/
+// request.ts), and Administration a Signing section (disclosure,
 // archive, retention, remote signing service).
 import { lazyNamed, lazyScreen, type HearthModule } from '../shell/modules'
 

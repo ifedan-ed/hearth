@@ -22,8 +22,7 @@ export async function verifySigned(page: Page, id: number, via: 'toolbar' | 'toa
     if (await tools.getByRole('button', { name: 'More', exact: true }).isVisible()) {
       await tool(page, 'Verify signatures')
     } else {
-      await tools.getByRole('button', { name: 'Signatures', exact: true }).click()
-      await page.getByRole('menuitem', { name: 'Verify signatures' }).click()
+      await tools.getByRole('link', { name: 'Verify signatures' }).click()
     }
   }
   await expect(page).toHaveURL(new RegExp(`/pdf/signing/verify\\?file=${id}$`))

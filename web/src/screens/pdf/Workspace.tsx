@@ -7,11 +7,10 @@
 // the new version, and the document is drawn again where one was.
 import { inApp } from '../../lib/inApp'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
-import { Link, navigate } from '../../lib/router'
+import { arrival, Link, navigate } from '../../lib/router'
 import { on, onCatchUp } from '../../lib/events'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon, type IconName } from '../../ui/icons'
-import { RowMenu } from '../../ui/rowmenu'
 import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, Loading, PhoneNote, toast } from '../../ui/ui'
 import { download, filesApi, urls } from '../files/fapi'
@@ -35,6 +34,7 @@ import { onFormField } from './widgets'
 import { useMedia, usePhone } from '../../lib/media'
 import './pdf.css'
 import { holdPage } from '../../lib/stale'
+import { requestHref } from '../signing/request'
 import { useLeaveGuard } from '../../ui/leave'
 import type { PdfOutlineEntry } from '../../ui/outline/pdf'
 
@@ -70,6 +70,18 @@ export type Mode =
   | 'comment' | 'stamp' | 'edit' | 'field' | 'redact' | 'crop' | 'marks' | 'fill' // the server's tools
 
 // A scanned page can take a tick even if field detection is unavailable.
+// keptPage reads the page a PDF was last seen at in this tab (0: none),
+// or keeps it.
+function keptPage(id: number, page?: number): number {
+  const key = 'hearth-pdf-page:' + id
+  try {
+    if (page) sessionStorage.setItem(key, String(page))
+    return Number(sessionStorage.getItem(key)) || 0
+  } catch {
+    return 0
+  }
+}
+
 const noFields: Needs = { counts: { fill: 0, sign: 0 }, pages: 0, version: 0, fields: [], signatures: [], suggestions: [] }
 
 const editorOf: Partial<Record<Mode, number>> = {
@@ -228,7 +240,6 @@ export default function Workspace({ path }: ScreenProps) {
     setMarks(marksNow.current)
     setDirty(false)
   }
-  const [more, setMore] = useState<{ x: number; y: number } | null>(null)
   const [question, setQuestion] = useState<Question | null>(null)
   const [needs, setNeeds] = useState<Needs | null>(null)
   const [fillShapes, setFillShapes] = useState<Shape[]>([])
@@ -236,7 +247,10 @@ export default function Workspace({ path }: ScreenProps) {
   const finishFill = useRef<(() => Promise<boolean>) | null>(null)
   const filling = mode === 'fill' || mode === 'marks'
   // The page to show first: ?page=N (a search hit's page), else the first.
-  const restore = useRef(Math.max(1, Number(new URLSearchParams(location.search).get('page')) || 1))
+  // Come back to (from Sign, Request signatures, Read), it is the page
+  // that was in view, kept for this tab.
+  const restore = useRef(Math.max(1, (arrival() === 'pop' && keptPage(id)) || Number(new URLSearchParams(location.search).get('page')) || 1))
+  useEffect(() => { if (surface) keptPage(id, page) }, [id, page, surface])
   // The zoom and scroll a change was made at, for its new version
   // (pagesinit), and keepView, which notes them.
   const kept = useRef<{ scale: number; top: number; left: number } | null>(null)
@@ -1152,6 +1166,8 @@ export default function Workspace({ path }: ScreenProps) {
   // the outline was not to be found); under 375 px, with the editing
   // tools there too (seven tools and Save need 364 px), Sign makes room
   // for it and goes under More.
+  // Asking others to sign comes back here, to the page in view.
+  const requesting = requestHref(id, `/pdf/${id}${page > 1 ? `?page=${page}` : ''}`)
   const sign: PhoneItem = { label: 'Sign', icon: 'signature', run: () => void openNext(`/pdf/signing/sign?file=${id}`) }
   const signInMore = cramped && canEdit && outline.length > 0
   const phoneAfter: PhoneItem[] = [
@@ -1165,13 +1181,11 @@ export default function Workspace({ path }: ScreenProps) {
       { label: 'Redo', icon: 'redo' as IconName, disabled: !canRedo, run: () => void redo() },
     ] : []),
     ...(signInMore ? [sign] : []),
+    ...(info?.canShare ? [{ label: 'Request signatures', icon: 'send' as IconName, run: () => void openNext(requesting) }] : []),
     ...editTools.filter((t) => t.id !== 'edit' && t.id !== 'pages' && t.id !== 'contents' && (!t.edit || canEdit)).map((t) => panelItem(t.id)),
     { label: 'Read', icon: 'read', run: () => void openNext(`/reader/${id}`) },
     ...(info ? [{ label: 'Download', icon: 'download' as IconName, run: () => download(urls.content(info.path, true)) }] : []),
-    ...(info && (info.signed ?? 0) > 0 ? [
-      { label: 'Verify signatures', icon: 'certificate' as IconName, run: () => void openNext(`/pdf/signing/verify?file=${id}`) },
-      { label: 'Request signatures', icon: 'signature' as IconName, run: () => void openNext(`/pdf/signing/new?file=${id}`) },
-    ] : []),
+    ...(info && (info.signed ?? 0) > 0 ? [{ label: 'Verify signatures', icon: 'certificate' as IconName, run: () => void openNext(`/pdf/signing/verify?file=${id}`) }] : []),
   ]
 
   // Never opened: a link to a file that is not theirs, or not there.
@@ -1209,6 +1223,7 @@ export default function Workspace({ path }: ScreenProps) {
             <span className="pdf-spacer" />
             {!narrow && info && <Link onClick={follow} className="btn btn-ghost pdf-link" aria-label="Read" title="Read" href={`/reader/${id}`}><Icon name="read" size={20} /><span>Read</span></Link>}
             {!narrow && info && <Link onClick={follow} className="btn btn-ghost pdf-link" aria-label="Sign" title="Sign" href={`/pdf/signing/sign?file=${id}`}><Icon name="signature" size={20} /><span>Sign</span></Link>}
+            {!narrow && info?.canShare && <Link onClick={follow} className="btn btn-ghost pdf-link pdf-request" aria-label="Request signatures" title="Request signatures" href={requesting}><Icon name="send" size={20} /><span>Request signatures</span></Link>}
             {!narrow && saveButton}
             {!narrow && info && <IconButton icon="download" label="Download" onClick={() => download(urls.content(info.path, true))} />}
           </div>
@@ -1239,21 +1254,11 @@ export default function Workspace({ path }: ScreenProps) {
               </>
             )}
             {info && (info.signed ?? 0) > 0 && (
-              <button type="button" className="btn btn-ghost pdf-verify" aria-label="Signatures" aria-haspopup="menu" aria-expanded={!!more}
-                onClick={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect()
-                  setMore({ x: r.left, y: r.bottom + 4 })
-                }}>
+              <Link onClick={follow} className="btn btn-ghost pdf-verify" aria-label="Verify signatures" title="Verify signatures" href={`/pdf/signing/verify?file=${id}`}>
                 <Icon name="certificate" size={20} /><span>{info.signed} signature{info.signed === 1 ? '' : 's'}</span>
-              </button>
+              </Link>
             )}
           </div>
-        )}
-        {more && info && (
-          <RowMenu at={more} close={() => setMore(null)} actions={[
-            { label: 'Verify signatures', icon: 'certificate', run: () => void openNext(`/pdf/signing/verify?file=${id}`) },
-            { label: 'Request signatures', icon: 'signature', run: () => void openNext(`/pdf/signing/new?file=${id}`) },
-          ]} />
         )}
         {stamp.ui}
         {/* (Not while preparing a form: its fields are being made.) */}

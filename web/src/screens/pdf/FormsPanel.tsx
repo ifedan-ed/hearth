@@ -8,7 +8,7 @@
 // nudges with the arrows, goes with Delete, and shows its properties in
 // a small popover beside it (on a phone, in the sheet). Find fields
 // proposes fields for a flat form; Preview tries the form in pdf.js's
-// own widgets; Send for signature hands it to Request signatures.
+// own widgets; Request signatures sends it.
 //
 // While preparing, pdf.js's fill-in widgets are hidden (forms.css), so a
 // click never types into the field being placed; the fields are drawn
@@ -29,6 +29,7 @@ import type { Shape } from './Overlay'
 import { summary } from './rules'
 import { visibleCentre, type Box } from './viewer'
 import { PanelHead, type PanelProps } from './Workspace'
+import { requestHref } from '../signing/request'
 import './forms.css'
 
 // Selected is a field by name and which of its places (a radio button
@@ -398,8 +399,8 @@ export default function FormsPanel({ info, openNext, surface, mode, setMode, edi
         ))}
       </ul>
       <div className="stack">
-        {!!fields?.some((f) => f.type === 'signature') && (
-          <Button icon="send" disabled={!!next} onClick={() => openNext(`/pdf/signing/new?file=${info.id}`)}>Send for signature</Button>
+        {info.canShare && !!fields?.some((f) => f.type === 'signature') && (
+          <Button icon="send" disabled={!!next} onClick={() => openNext(requestHref(info.id, `/pdf/${info.id}`))}>Request signatures</Button>
         )}
         {!!fields?.length && (
           <Button disabled={!!next} onClick={async () => {

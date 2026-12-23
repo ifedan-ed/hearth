@@ -79,11 +79,26 @@ func CommonName(s string) string {
 
 // EncodeICS writes a calendar back to text.
 func EncodeICS(cal *ical.Calendar) ([]byte, error) {
+	dropCR(cal.Component)
 	var b bytes.Buffer
 	if err := ical.NewEncoder(&b).Encode(cal); err != nil {
 		return nil, err
 	}
 	return b.Bytes(), nil
+}
+
+// dropCR takes the CR out of every value. A browser ends a text box's lines
+// with CR LF; SetText writes the LF as \n and leaves the CR, and one CR
+// makes the whole calendar unwritable.
+func dropCR(c *ical.Component) {
+	for _, props := range c.Props {
+		for i := range props {
+			props[i].Value = strings.ReplaceAll(props[i].Value, "\r", "")
+		}
+	}
+	for _, child := range c.Children {
+		dropCR(child)
+	}
 }
 
 // zones resolves TZIDs within one calendar: IANA names first, then the

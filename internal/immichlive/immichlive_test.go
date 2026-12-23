@@ -25,7 +25,8 @@ import (
 func TestPolicy(t *testing.T) {
 	id := "0000000a-0000-4000-8000-00000000000a"
 	for _, ok := range []string{"GET /api/server/version", "GET /api/timeline/bucket", "GET /api/assets/" + id + "/thumbnail",
-		"GET /api/assets/" + id + "/original", "GET /api/albums/" + id, "POST /api/search/smart", "POST /api/search/metadata", "POST /api/assets",
+		"GET /api/assets/" + id + "/original", "GET /api/albums/" + id, "GET /api/assets/" + id, "GET /api/assets/" + id + "/video/playback",
+		"GET /api/server/features", "GET /api/people", "GET /api/people/" + id, "GET /api/people/" + id + "/thumbnail", "POST /api/search/smart", "POST /api/search/metadata", "POST /api/assets",
 		"PUT /api/assets/" + id + ` {"isFavorite":true}`, "PUT /api/assets/" + id + ` {"isFavorite": false}`,
 		"PATCH /api/assets/" + id + ` {"isFavorite":true}`, "PATCH /api/assets/" + id + ` {"isFavorite":false}`,
 		`DELETE /api/assets {"ids":["` + id + `"],"force":false}`} {
@@ -44,6 +45,9 @@ func TestPolicy(t *testing.T) {
 		"PATCH /api/assets/" + id + ` {"visibility":"timeline"}`, "PATCH /api/assets/" + id + ` {"isFavorite":1}`,
 		`PATCH /api/assets {"ids":["` + id + `"],"isFavorite":true}`,
 		"POST /api/stacks", "DELETE /api/albums/" + id, "PUT /api/assets/" + id + "/x {\"isFavorite\":true}",
+		// A read that starts a transcoding session, and people changed.
+		"GET /api/assets/" + id + "/video/stream/main.m3u8", "GET /api/assets/" + id + "/video/stream/" + id,
+		"PUT /api/people/" + id, "POST /api/people", "DELETE /api/people/" + id, "GET /api/people/" + id + "/statistics",
 		"GET /api/assets/../users", "GET /api/assets/" + id + "/thumbnail/x", "GET /api/admin/users", "POST /api/api-keys", "GET /api/albums/not-an-id"} {
 		m, rest, _ := strings.Cut(no, " ")
 		p, body, _ := strings.Cut(rest, " ")

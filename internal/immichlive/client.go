@@ -1,8 +1,9 @@
 // Package immichlive connects a person's own Immich to Hearth (Maintainer,
 // 2026-12-04): its photos in the attach and insert pickers (Talk, Mail,
-// Notes, Spaces) and "Send to Immich" on a picture in Files. The
-// connection is made in Settings with the person's own API
-// key.
+// Notes, Spaces), "Send to Immich" on a picture in Files and, since
+// 2026-12-23, the Immich side of Photos (its timeline, albums, people and
+// search in the timeline Photos already has). The connection is made in
+// Settings with the person's own API key.
 //
 // Nothing is mirrored, copied or indexed on Hearth's side and no job
 // runs: every list is Immich's answer to a request someone is waiting
@@ -14,6 +15,8 @@
 //     internet only (netguard); the admins' default address alone may be
 //     on a private network (the deployment's own Immich).
 //   - api.go: those operations, typed.
+//   - viewer.go: what only Photos' Immich side reads (people, search by
+//     words, one picture's details, a video's bytes).
 //   - service.go: the connections (the key sealed with the master key),
 //     the admins' default address and a short-lived cache of clients.
 //   - cache.go: a small bounded disk cache of thumbnails and previews,
@@ -67,7 +70,10 @@ func withBody(method, path string, body func([]byte) bool) rule {
 }
 
 // policy is every operation Hearth sends to Immich: reading the library
-// for the pickers, a picture's original, finding a file by checksum, a
+// for the pickers and Photos, a picture's original, a video as Immich has
+// it (assets/{id}/video/playback sends a file and starts nothing; the
+// video/stream addresses beside it start a transcoding session and stay
+// out: docs/decisions.md, 2026-12-23), finding a file by checksum, a
 // new asset (Send to Immich), and two changes a person makes in the
 // picker: a favourite set or cleared, and pictures moved to Immich's
 // trash (never deleted for good). Anything else, or one of these with
@@ -77,12 +83,18 @@ var policy = []rule{
 	op("GET", "server/version"),
 	op("GET", "users/me"),
 	op("GET", "api-keys/me"),
+	op("GET", "server/features"),
 	op("GET", "timeline/buckets"),
 	op("GET", "timeline/bucket"),
+	op("GET", "assets/{id}"),
 	op("GET", "assets/{id}/thumbnail"),
+	op("GET", "assets/{id}/video/playback"),
 	op("GET", "assets/{id}/original"),
 	op("GET", "albums"),
 	op("GET", "albums/{id}"),
+	op("GET", "people"),
+	op("GET", "people/{id}"),
+	op("GET", "people/{id}/thumbnail"),
 	op("POST", "search/smart"),
 	op("POST", "search/metadata"),
 	// "Send to Immich": a new asset.
@@ -223,6 +235,10 @@ type Client struct {
 	key     string
 	hc      *http.Client
 	version atomic.Pointer[Version]
+	// me is the key's account in Immich ("" when not known): pictures of
+	// anyone else are marked (FlagOthers), since only their owner may
+	// change them.
+	me string
 }
 
 // NewClient makes a client for base (normalised by NormalizeURL) and
@@ -336,7 +352,16 @@ func (c *Client) call(ctx context.Context, r request, out any) error {
 	return nil
 }
 
+// How long a list may take: someone is looking at the screen it fills. A
+// search has longer, as Immich may be loading its model for it.
+const (
+	readTime   = 15 * time.Second
+	searchTime = 30 * time.Second
+)
+
 func (c *Client) get(ctx context.Context, path string, q url.Values, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, readTime)
+	defer cancel()
 	return c.call(ctx, request{method: http.MethodGet, path: path, query: q}, out)
 }
 
@@ -345,5 +370,7 @@ func (c *Client) send(ctx context.Context, method, path string, body, out any) e
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, searchTime)
+	defer cancel()
 	return c.call(ctx, request{method: method, path: path, body: bytes.NewReader(b), ctype: "application/json"}, out)
 }

@@ -1,6 +1,6 @@
 package immichlive
 
-// Thumbnails and previews for the Immich picker, through Hearth (Maintainer's
+// Thumbnails and previews for the Immich picker and Photos, through Hearth (Maintainer's
 // ask: streamed from Immich through a proxy with HTTP caching). The browser addresses a
 // picture by its Immich id, size and ThumbHash, so the address changes
 // whenever Immich makes the picture again; the answer is then cached by
@@ -34,8 +34,12 @@ func ETagOf(user int64, id, size, version string) string {
 	return `"` + cacheKey(user, id, size, version)[:24] + `"`
 }
 
+// FaceSize is the size PictureOf takes for a person's face, id then being
+// the person's.
+const FaceSize = "face"
+
 // PictureOf reads an asset's thumbnail or preview (size) from the cache
-// or from Immich. version is the
+// or from Immich, or a person's face (FaceSize). version is the
 // asset's ThumbHash as the timeline had it ("" when unknown: then
 // nothing is cached).
 func (s *Service) PictureOf(ctx context.Context, user int64, id, size, version string) (Picture, error) {
@@ -50,7 +54,11 @@ func (s *Service) PictureOf(ctx context.Context, user int64, id, size, version s
 			return Picture{Data: data, Mime: mime, ETag: etag}, nil
 		}
 	}
-	res, err := c.Picture(ctx, id, size)
+	read := c.Picture
+	if size == FaceSize {
+		read = func(ctx context.Context, id, _ string) (*http.Response, error) { return c.Face(ctx, id) }
+	}
+	res, err := read(ctx, id, size)
 	// Immich can list a new upload before its thumbnail exists. The
 	// browser asks for the image once, so give the worker a short window
 	// on that specific miss. Never fetch the original or cache this reply.

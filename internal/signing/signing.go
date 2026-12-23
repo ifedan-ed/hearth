@@ -125,6 +125,7 @@ func (s *Service) SetClock(now func() time.Time) { s.now = now }
 var (
 	ErrNoEngine     = fault.New(503, "pdf_off", "Signing needs the PDF tools, which are not set up on this server")
 	ErrNotPDF       = fault.Invalid("not_pdf", "Only PDF files can be signed")
+	ErrNoShare      = fault.New(403, "no_permission", "You may not share this PDF, so you cannot ask others to sign it")
 	ErrNoMark       = fault.Invalid("no_signature", "Add your signature first")
 	ErrNoCert       = fault.Invalid("no_certificate", "You have no certificate of that kind yet")
 	ErrNotFound     = fault.New(404, "not_found", "Not found")

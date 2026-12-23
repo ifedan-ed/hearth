@@ -526,6 +526,18 @@ test('photos', async ({ page, baseURL }) => {
     await page.locator('.ph-tile .ph-open').first().click()
     await page.waitForTimeout(1500)
   })
+  // A connected Immich: the stand-in's large library.
+  const alex = await api(baseURL!, 'alex', password)
+  const { defaultUrl } = await alex.call('GET', '/immich')
+  await alex.call('PUT', '/immich', { url: defaultUrl, key: 'standin-immich-large' })
+  await shot(page, 'photos-immich', async () => {
+    await page.goto('/photos')
+    await page.getByRole('tab', { name: 'Immich' }).click()
+    await expect(page.locator('.ph-tile img.in').first()).toBeVisible()
+    await page.waitForTimeout(1500)
+  })
+  await alex.call('DELETE', '/immich')
+  await alex.dispose()
 })
 
 test('copilot', async ({ page, baseURL }) => {

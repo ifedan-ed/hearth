@@ -253,9 +253,9 @@ test('a form from a blank page: every kind placed, named, moved, aligned, undone
   await bar.getByRole('button', { name: 'Preview' }).click()
   await expect(kindButton('Text')).toBeVisible()
 
-  // Send for signature: Request signatures opens with the signature,
+  // Request signatures opens with the signature,
   // initials and date-signed places given to the signer.
-  const send = panel.getByRole('button', { name: 'Send for signature' })
+  const send = panel.getByRole('button', { name: 'Request signatures' })
   const prompt = page.getByRole('dialog', { name: 'Save and continue' })
   await send.click()
   await expect(prompt).toContainText('Preview')

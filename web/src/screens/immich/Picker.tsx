@@ -13,7 +13,7 @@ import { ApiError } from '../../api/client'
 import { Icon } from '../../ui/icons'
 import { Button, Dialog, ErrorText, Field, Loading, ask, toast } from '../../ui/ui'
 import { thumbHashURL } from '../photos/timeline/thumbhash'
-import { immichApi, original, thumbURL, type Album, type Items, type Month, type Status } from './api'
+import { coverURL, immichApi, original, thumbURL, type Album, type Items, type Month, type Status } from './api'
 import './immich.css'
 
 type Tab = 'photos' | 'albums' | 'search'
@@ -208,7 +208,7 @@ function Albums({ onOpen }: { onOpen: (a: Album) => void }) {
     <div className="im-albums">
       {albums.map((a) => (
         <button key={a.id} type="button" className="im-album" onClick={() => onOpen(a)}>
-          <span className="im-cover">{a.cover && <img src={thumbURL(a.cover, '')} alt="" loading="lazy" />}</span>
+          <span className="im-cover">{a.cover && <img src={coverURL(a)} alt="" loading="lazy" />}</span>
           <span className="im-album-name">{a.name}</span>
           <span className="muted">{a.count}</span>
         </button>

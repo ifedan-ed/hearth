@@ -4,7 +4,8 @@ package httpapi
 // their own API key: the connection, the admins' default address, what
 // the Immich picker reads (months, a month's photos, albums, search, the
 // pictures and an original, streamed), the picker's Favourite and Delete
-// (to Immich's trash), Send to Immich, and the lookup for older clients.
+// (to Immich's trash), Send to Immich, and the lookup for older clients;
+// and what the Immich side of Photos adds (immich_photos.go).
 //
 // Every call acts with the person's own key, so Immich decides what they
 // may see; an asset id from the browser is checked to be an Immich id
@@ -50,15 +51,23 @@ type immichAdminInput struct {
 	}
 }
 
-type immichAlbumQuery struct {
-	Album string `query:"album" maxLength:"36"`
+// ImmichViewQuery narrows the timeline to an album, a person or the
+// favourites (one of them). It and ImmichAssetPath are exported because
+// other inputs embed them: huma reads no parameter of an embedded type
+// that is not.
+type ImmichViewQuery struct {
+	Album      string `query:"album" maxLength:"36"`
+	Person     string `query:"person" maxLength:"36"`
+	Favourites bool   `query:"favourites"`
 }
 
-func (q immichAlbumQuery) filter() (immichlive.Filter, error) {
-	if q.Album != "" && !immichlive.ValidID(q.Album) {
-		return immichlive.Filter{}, immichlive.ErrNotFound
+func (q ImmichViewQuery) filter() (immichlive.Filter, error) {
+	for _, id := range []string{q.Album, q.Person} {
+		if id != "" && !immichlive.ValidID(id) {
+			return immichlive.Filter{}, immichlive.ErrNotFound
+		}
 	}
-	return immichlive.Filter{Album: q.Album}, nil
+	return immichlive.Filter{Album: q.Album, Person: q.Person, Favourites: q.Favourites}, nil
 }
 
 type immichMonthsOutput struct {
@@ -68,7 +77,7 @@ type immichMonthsOutput struct {
 }
 
 type immichMonthInput struct {
-	immichAlbumQuery
+	ImmichViewQuery
 	Bucket string `query:"bucket" required:"true" pattern:"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"`
 }
 
@@ -83,8 +92,13 @@ type immichPictureInput struct {
 	IfNoneMatch string `header:"If-None-Match"`
 }
 
-type immichAssetPath struct {
+type ImmichAssetPath struct {
 	Asset string `path:"asset" maxLength:"36"`
+}
+
+type immichOriginalInput struct {
+	ImmichAssetPath
+	Download bool `query:"download" doc:"Answer it as a download"`
 }
 
 type immichAlbumsOutput struct {
@@ -95,6 +109,7 @@ type immichAlbumsOutput struct {
 
 type immichSearchInput struct {
 	Q    string `query:"q" maxLength:"500" required:"true"`
+	By   string `query:"by" enum:"meaning,name,description,text" default:"meaning" doc:"By meaning, or by words in the file name, the description or the picture"`
 	Page int    `query:"page" minimum:"1" default:"1"`
 }
 
@@ -218,7 +233,7 @@ func (s *Server) registerImmich() {
 		})
 
 	register(s, op("immich-months", http.MethodGet, "/immich/months", "The library's months and their counts (or an album's)"), MemberDevice,
-		func(ctx context.Context, in *immichAlbumQuery) (*immichMonthsOutput, error) {
+		func(ctx context.Context, in *ImmichViewQuery) (*immichMonthsOutput, error) {
 			c, err := conn(ctx)
 			if err != nil {
 				return nil, err
@@ -254,7 +269,7 @@ func (s *Server) registerImmich() {
 			out.Body.Albums, err = c.Albums(ctx)
 			return out, immichErr(err)
 		})
-	register(s, op("immich-search", http.MethodGet, "/immich/search", "Immich's search by meaning"), MemberDevice,
+	register(s, op("immich-search", http.MethodGet, "/immich/search", "Immich's search, by meaning or by words"), MemberDevice,
 		func(ctx context.Context, in *immichSearchInput) (*immichPageOutput, error) {
 			c, err := conn(ctx)
 			if err != nil {
@@ -264,7 +279,12 @@ func (s *Server) registerImmich() {
 			if q == "" {
 				return nil, fault.Invalid("no_query", "Say what to look for")
 			}
-			p, err := c.Smart(ctx, q, in.Page)
+			var p immichlive.ImmichPage
+			if in.By == "meaning" {
+				p, err = c.Smart(ctx, q, in.Page)
+			} else {
+				p, err = c.Words(ctx, in.By, q, in.Page)
+			}
 			return &immichPageOutput{Body: p}, immichErr(err)
 		})
 
@@ -280,7 +300,7 @@ func (s *Server) registerImmich() {
 		})
 	orig := op("immich-original", http.MethodGet, "/immich/assets/{asset}/original", "A photo's original (a picked photo, attached or inserted)")
 	register(s, withBytes("The file, with Immich's media type", []string{"image/*", "video/*"}, orig), MemberDevice,
-		func(ctx context.Context, in *immichAssetPath) (*huma.StreamResponse, error) {
+		func(ctx context.Context, in *immichOriginalInput) (*huma.StreamResponse, error) {
 			c, err := conn(ctx)
 			if err != nil {
 				return nil, err
@@ -292,17 +312,10 @@ func (s *Server) registerImmich() {
 			if err != nil {
 				return nil, immichErr(err)
 			}
-			return &huma.StreamResponse{Body: func(hctx huma.Context) {
-				defer res.Body.Close()
-				for _, h := range []string{"Content-Type", "Content-Length", "Content-Disposition"} {
-					if v := res.Header.Get(h); v != "" {
-						hctx.SetHeader(h, v)
-					}
-				}
-				hctx.SetHeader("Cache-Control", "private, max-age=3600")
-				hctx.SetStatus(http.StatusOK)
-				_, _ = io.Copy(hctx.BodyWriter(), res.Body)
-			}}, nil
+			if in.Download {
+				res.Header.Set("Content-Disposition", contentDisposition("attachment", immichFileName(res.Header.Get("Content-Disposition"), in.Asset)))
+			}
+			return immichBytes(res), nil
 		})
 
 	fav := op("immich-favourite", http.MethodPut, "/immich/assets/{asset}/favourite", "Set or clear a photo's favourite in Immich")
@@ -339,6 +352,7 @@ func (s *Server) registerImmich() {
 			}
 			return nil, immichErr(c.Trash(ctx, in.Body.Assets))
 		})
+	s.registerImmichPhotos(op, conn, asset)
 
 	register(s, op("immich-send", http.MethodPost, "/immich/send", "Send a picture or video from Files to Immich, as a new asset"), Member,
 		func(ctx context.Context, in *immichFileInput) (*immichSentOutput, error) {

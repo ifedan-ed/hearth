@@ -19,13 +19,14 @@ import (
 )
 
 // Required are the permissions the pickers need; Sending the one Send to
-// Immich needs; Favouring and Trashing the picker's Favourite and Delete
-// (without them those actions are not offered).
+// Immich needs; Favouring and Trashing Favourite and Delete; Naming the
+// people in Photos (what a key may not do is not offered).
 var (
 	Required  = []string{"user.read", "asset.read", "asset.view", "asset.download", "album.read"}
 	Sending   = []string{"asset.upload"}
 	Favouring = []string{"asset.update"}
 	Trashing  = []string{"asset.delete"}
+	Naming    = []string{"person.read"}
 )
 
 // Service is the live Immich connections.
@@ -171,7 +172,9 @@ func (s *Service) Of(ctx context.Context, user int64) (*Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	c = &Conn{Client: NewClient(row.Url, string(key), sameURL(def, row.Url), s.rt), User: user, URL: row.Url, Name: row.Name,
+	client := NewClient(row.Url, string(key), sameURL(def, row.Url), s.rt)
+	client.me = row.ImmichUser
+	c = &Conn{Client: client, User: user, URL: row.Url, Name: row.Name,
 		ImmichUser: row.ImmichUser, Permissions: row.Permissions, at: time.Now()}
 	return s.remember(entry, c)
 }
@@ -222,6 +225,8 @@ type ImmichStatus struct {
 	Favourite bool `json:"favourite"`
 	// Trash: the key may move pictures to Immich's trash (asset.delete).
 	Trash bool `json:"trash"`
+	// People: the key may read the people Immich knows (person.read).
+	People bool `json:"people"`
 }
 
 // StatusOf reads a person's status.
@@ -244,6 +249,7 @@ func (s *Service) StatusOf(ctx context.Context, user int64) (ImmichStatus, error
 	st.Send = c.Can(Sending...)
 	st.Favourite = c.Can(Favouring...)
 	st.Trash = c.Can(Trashing...)
+	st.People = c.Can(Naming...)
 	return st, nil
 }
 

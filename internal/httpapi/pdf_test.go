@@ -418,6 +418,10 @@ func TestPDFPermissions(t *testing.T) {
 		t.Fatalf("eve's view: %s", in.raw)
 	}
 	etag := in.body["etag"].(string)
+	// Others are asked to sign only by who may share it.
+	if own := info(t, d, id); own.body["canShare"] != true || in.body["canShare"] != false {
+		t.Fatalf("canShare: dan %v, eve %v", own.body["canShare"], in.body["canShare"])
+	}
 	must(t, ev.do("GET", fmt.Sprintf("/api/v1/pdf/%d/paragraphs?page=1", id), nil), 200)
 	must(t, ev.do("POST", fmt.Sprintf("/api/v1/pdf/%d/edit", id), map[string]any{"etag": etag, "ops": []map[string]any{{"op": "blank", "at": 1}}}), 403)
 	must(t, ev.do("POST", fmt.Sprintf("/api/v1/pdf/%d/compress", id), map[string]any{"etag": etag}), 403)

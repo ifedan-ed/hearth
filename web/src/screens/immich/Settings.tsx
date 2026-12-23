@@ -37,6 +37,7 @@ export function Personal({ boot, setBoot }: ScreenProps) {
           <Button onClick={() => void disconnect.run()} busy={disconnect.busy}>Disconnect</Button>
         </SettingRow>
         {!data.send && <SettingRow icon="upload" title="Send to Immich" detail="The key lacks asset.upload" />}
+        {!data.people && <SettingRow icon="people" title="People in Photos" detail="The key lacks person.read" />}
         {(!data.favourite || !data.trash) && <SettingRow icon="star" title="Favourite and Delete" detail="The key lacks asset.update or asset.delete" />}
         <ErrorText error={disconnect.error} />
       </SettingsGroup>

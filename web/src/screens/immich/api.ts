@@ -31,6 +31,10 @@ export const immichApi = {
 export const thumbURL = (id: string, hash: string, size: 'thumbnail' | 'preview' = 'thumbnail') =>
   `/api/v1/immich/assets/${id}/picture/${size}${hash ? `?v=${enc(hash)}` : ''}`
 
+// An album's cover. Not the cover's own thumbnail: Immich may have chosen
+// an archived picture, which Hearth does not show.
+export const coverURL = (a: Album) => `/api/v1/immich/albums/${a.id}/cover?cover=${a.cover}${a.version ? `&v=${enc(a.version)}` : ''}`
+
 // original fetches a picked photo's original as a File, for the target's
 // own upload (Talk, Mail, Notes, Spaces).
 export async function original(id: string): Promise<File> {

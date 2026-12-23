@@ -13,8 +13,13 @@
 // own selection (Files' head's Select picks rows of the list, not
 // photos), so without it a phone could start selecting only by a hold.
 //
+// With an Immich connected, the timeline of all of Files has a switch,
+// "Hearth | Immich", kept on the device: Immich's side
+// (screens/immich/ImmichPhotos.tsx) is a chunk of its own, fetched when it
+// is chosen, and draws with this side's timeline and viewer.
+//
 // Loaded only when the view is chosen, with its own styles.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '../../api/client'
 import { currentBoot } from '../../lib/boot'
 import { on } from '../../lib/events'
@@ -23,10 +28,10 @@ import { Button, Empty, ErrorText, IconButton, Loading, ask, toast } from '../..
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { rangeSource, SelectionBar, useSelection, type BarAction } from '../../ui/selection'
 import { download, urls } from '../files/fapi'
-import { immichApi } from '../immich/api'
+import { lazyScreen } from '../../shell/modules'
 import { F, Library, photosApi, type View } from './api'
 import { Timeline } from './timeline/Timeline'
-import { Viewer } from './viewer/Viewer'
+import { OwnViewer } from './viewer/OwnViewer'
 import './photos.css'
 
 // The bar's views.
@@ -34,7 +39,27 @@ type Mode = '' | 'archive' | 'hidden'
 const MODES: { id: Mode; label: string }[] = [{ id: '', label: 'All' }, { id: 'archive', label: 'Archived' }, { id: 'hidden', label: 'Hidden' }]
 type Mark = 'archive' | 'unarchive' | 'hide' | 'unhide'
 
+const ImmichPhotos = lazyScreen(() => import('../immich/ImmichPhotos'))
+// Which side was used last on this device.
+const SIDE = 'photos.immich'
+
 export default function FilesTimeline({ dir }: { dir: string }) {
+  const [immich, setImmich] = useState(() => { try { return localStorage.getItem(SIDE) === '1' } catch { return false } })
+  if (dir !== '/' || !currentBoot()?.immich) return <OwnTimeline dir={dir} />
+  const pick = (on: boolean) => {
+    try { localStorage.setItem(SIDE, on ? '1' : '0') } catch { /* private window */ }
+    navigate(`${location.pathname}?view=timeline`, true)
+    setImmich(on)
+  }
+  const sides = (
+    <div className="segmented ft-sides" role="tablist" aria-label="Photos from">
+      {['Hearth', 'Immich'].map((name, i) => <button key={name} type="button" role="tab" aria-selected={immich === !!i} onClick={() => pick(!!i)}>{name}</button>)}
+    </div>
+  )
+  return immich ? <ImmichPhotos sides={sides} /> : <OwnTimeline dir={dir} sides={sides} />
+}
+
+function OwnTimeline({ dir, sides }: { dir: string; sides?: ReactNode }) {
   const [mode, setMode] = useState<Mode>('')
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [lib, setLib] = useState<Library | null>(null)
@@ -118,27 +143,7 @@ export default function FilesTimeline({ dir }: { dir: string }) {
     if (ds.length === 1) download(urls.content(ds[0].path, true))
     else download(urls.zip(ds.map((d) => d.path), 'Photos'))
   }
-  const sendSelected = async () => {
-    const wanted = sel.size
-    let sent = 0, already = 0
-    try {
-      const ds = await details()
-      if (ds.length !== wanted || !wanted) return toast('The selection changed. Select the photos again.')
-      for (const d of ds) {
-        try {
-          if ((await immichApi.send(d.id)).already) already++
-          else sent++
-        } catch {
-          /* counted below */
-        }
-      }
-    } catch (e) {
-      toast(e instanceof ApiError ? e.message : 'Could not load the selected photos')
-      return
-    }
-    const failed = wanted - sent - already
-    toast([sent && `${sent} sent to Immich`, already && `${already} already in Immich`, failed && `${failed} could not be sent`].filter(Boolean).join(', '))
-  }
+  const sendSelected = () => void import('../immich/send').then((m) => m.sendSelected(details, sel.size))
 
   const allFav = sel.size > 0 && [...sel.keys].every((i) => ((lib?.at(i)?.flags ?? 0) & F.favourite) !== 0)
   const actions: BarAction[] = [
@@ -157,7 +162,7 @@ export default function FilesTimeline({ dir }: { dir: string }) {
 
   const index = open !== null ? Number(open) : -1
   const viewer = lib && index >= 0 && index < lib.count && (
-    <Viewer lib={lib} index={index} onIndex={(i) => navigate(`${here()}?photo=${i}`, true)}
+    <OwnViewer lib={lib} index={index} onIndex={(i) => navigate(`${here()}?photo=${i}`, true)}
       onClose={() => { scrollTo.current?.(index); history.length > 1 ? history.back() : navigate(here()) }} onChanged={() => reload(true)} />
   )
   let content
@@ -180,10 +185,12 @@ export default function FilesTimeline({ dir }: { dir: string }) {
   const menuActions: MenuAction[] = [
     ...MODES.map((m) => ({ label: m.label, checked: mode === m.id, run: () => { setLib(null); setMode(m.id) } })),
     ...(mounts.length ? ['sep' as const, ...mounts.map((m) => ({ label: m.name, icon: 'monitor' as const, checked: m.shown, run: () => void include(m.point, !m.shown) }))] : []),
+    ...(dir === '/' && !currentBoot()?.immich ? ['sep' as const, { label: 'Connect Immich', icon: 'link' as const, run: () => navigate('/settings/immich') }] : []),
   ]
   return (
     <div className={`ph-page ft-page${sel.selecting ? ' selecting' : ''}`} data-folder={dir}>
       <div className="ft-bar">
+        {sides}
         <Button kind="ghost" icon="chevronDown" className="ft-mode" aria-haspopup="menu"
           onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }) }}>
           {MODES.find((m) => m.id === mode)!.label}

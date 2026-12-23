@@ -32,6 +32,8 @@ type PDFDoc struct {
 	Size    int64  `json:"size"`
 	ETag    string `json:"etag"`
 	CanEdit bool   `json:"canEdit"`
+	// CanShare: others may be asked to sign it (signing.Create).
+	CanShare bool `json:"canShare"`
 	// CanCreate: new files (splits, exports) may be made next to it.
 	CanCreate bool `json:"canCreate"`
 	// Undo, after an Edit saved as an incremental update, is how to go
@@ -54,7 +56,8 @@ type PDFUndo struct {
 }
 
 func (s *Service) doc(ctx context.Context, u files.User, n files.Node) PDFDoc {
-	d := PDFDoc{ID: n.ID, Path: n.Path, Name: n.Name, Size: n.Size, ETag: n.ETag, CanEdit: s.files.Changeable(ctx, u, n) == nil}
+	d := PDFDoc{ID: n.ID, Path: n.Path, Name: n.Name, Size: n.Size, ETag: n.ETag, CanEdit: s.files.Changeable(ctx, u, n) == nil,
+		CanShare: !u.Guest && n.Perm.Has(files.PermShare)}
 	if dir, err := s.files.Stat(ctx, u, path.Dir(n.Path)); err == nil {
 		d.CanCreate = dir.Perm.Has(files.PermCreate)
 	}

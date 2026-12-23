@@ -60,11 +60,18 @@ function Forward({ m, room, mineMsg, close }: { m: Msg; room: number; mineMsg: b
   }
   return (
     <Dialog open title="Forward to" onClose={close}>
-      <ul className="talk-forward-list" aria-label="Chats">
-        {rooms.map((r) => (
-          <li key={r.id}><button type="button" className="talk-forward-row" disabled={busy} onClick={() => void go(r.id)}>{roomName(r)}</button></li>
-        ))}
-      </ul>
+      <Chats rooms={rooms} busy={busy} onPick={(r) => void go(r.id)} />
     </Dialog>
+  )
+}
+
+/** The person's chats to choose one from (Forward, and sending a photo from Photos: sendto.tsx). */
+export function Chats({ rooms, busy, onPick }: { rooms: Room[]; busy: boolean; onPick: (r: Room) => void }) {
+  return (
+    <ul className="talk-forward-list" aria-label="Chats">
+      {rooms.map((r) => (
+        <li key={r.id}><button type="button" className="talk-forward-row" disabled={busy} onClick={() => onPick(r)}>{roomName(r)}</button></li>
+      ))}
+    </ul>
   )
 }

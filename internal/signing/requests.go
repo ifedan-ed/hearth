@@ -38,6 +38,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"hearth/internal/db/store"
+	"hearth/internal/files"
 	"hearth/internal/fault"
 	"hearth/internal/fieldrules"
 	"hearth/internal/pdfengine"
@@ -238,6 +239,9 @@ func (s *Service) Create(ctx context.Context, u User, in NewSignRequest, c Clien
 	node, err := s.fileByID(ctx, fu, in.FileID)
 	if err != nil {
 		return SignRequest{}, err
+	}
+	if !node.Perm.Has(files.PermShare) {
+		return SignRequest{}, ErrNoShare
 	}
 	doc, node, err := s.readPDF(ctx, fu, node.Path)
 	if err != nil {

@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/emersion/go-ical"
 
@@ -213,7 +214,7 @@ type BookInput struct {
 
 // clean checks a booker's input against the page.
 func (in *BookInput) clean(o offer) error {
-	in.Name = strings.Join(strings.Fields(in.Name), " ")
+	in.Name = strings.Join(strings.Fields(plain(in.Name)), " ")
 	in.Email = strings.TrimSpace(in.Email)
 	if in.Name == "" || len(in.Name) > 200 {
 		return fault.Invalid("name", "Give your name")
@@ -241,7 +242,7 @@ func (in *BookInput) clean(o offer) error {
 		in.Answers = append(in.Answers, "")
 	}
 	for i, q := range o.rules.Questions {
-		in.Answers[i] = strings.TrimSpace(in.Answers[i])
+		in.Answers[i] = strings.TrimSpace(plain(in.Answers[i]))
 		if len(in.Answers[i]) > 5000 {
 			return fault.Invalid("answers", "An answer is too long")
 		}
@@ -250,6 +251,19 @@ func (in *BookInput) clean(o offer) error {
 		}
 	}
 	return nil
+}
+
+// plain is typed text as the database and a calendar can hold it: lines end
+// in LF alone (browsers send CR LF), no other control characters, and
+// nothing that is not UTF-8.
+func plain(s string) string {
+	s = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(strings.ToValidUTF8(s, ""))
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 // lock checks the revision again after waiting for another booker.

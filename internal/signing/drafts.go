@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"hearth/internal/db/store"
+	"hearth/internal/files"
 	"hearth/internal/fault"
 	"hearth/internal/fieldrules"
 )
@@ -104,6 +105,9 @@ func (s *Service) SaveDraft(ctx context.Context, u User, in NewSignDraft) (SignD
 	node, err := s.fileByID(ctx, u.files(), in.FileID)
 	if err != nil {
 		return SignDraft{}, err
+	}
+	if !node.Perm.Has(files.PermShare) {
+		return SignDraft{}, ErrNoShare
 	}
 	body, err := json.Marshal(in.Draft)
 	if err != nil {

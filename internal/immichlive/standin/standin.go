@@ -10,6 +10,10 @@
 // that names none gets the locked pictures too (an Immich whose defaults
 // differ), so a picker read that forgets to ask is caught.
 //
+// A large library with everything a real one has is Options.Large
+// (large.go); Hub serves several libraries at one address, one for each
+// key.
+//
 // It keeps what Send to Immich uploads in memory, so a test can see
 // exactly what reached "Immich", and it records every request (Requests)
 // for the policy's tests.
@@ -63,6 +67,16 @@ type Asset struct {
 	// Visibility is Immich's: "timeline" (the zero value means it) or
 	// "locked" (the locked folder).
 	Visibility string
+	// Live: a live photo (its video is its own asset in Immich, never read
+	// here). Stack: how many pictures are stacked under this one.
+	Live  bool
+	Stack int
+	// Description is the caption, Text what Immich read in the picture,
+	// People who is in it.
+	Description, Text string
+	People            []int
+	// AlbumOnly: reached through an album someone shares, not a timeline.
+	AlbumOnly bool
 	// Trashed: moved to the trash (Delete); left out of every read.
 	Trashed bool
 	// Data is an uploaded asset's bytes (an edit); nil: generated.
@@ -83,6 +97,15 @@ type Server struct {
 	requests []string
 	pics     map[string][]byte
 	next     int
+	key      string
+	readOnly string
+	noSmart  bool
+	revoked  bool
+	// shared names the owner of each album that is not the key's own.
+	shared map[int]string
+	people []person
+	// order is every asset, newest first, until one is added (nil).
+	order []*Asset
 }
 
 // Options shape the library.
@@ -93,6 +116,13 @@ type Options struct {
 	Count int
 	// Permissions of the key (default every one Hearth uses).
 	Permissions []string
+	// Large builds the large library (large.go) of Count photos (default
+	// LargeCount).
+	Large bool
+	// NoSmart: smart search is off on this server.
+	NoSmart bool
+	// Key and ReadOnly are the keys taken (default Key and ReadOnlyKey).
+	Key, ReadOnly string
 }
 
 var cities = []struct {
@@ -111,15 +141,27 @@ func New(o Options) *Server {
 	if o.Major == 0 {
 		o.Major = 3
 	}
-	if o.Count == 0 {
+	if o.Count == 0 && o.Large {
+		o.Count = LargeCount
+	} else if o.Count == 0 {
 		o.Count = 480
+	}
+	if o.Key == "" {
+		o.Key = Key
+	}
+	if o.ReadOnly == "" {
+		o.ReadOnly = ReadOnlyKey
 	}
 	if o.Permissions == nil {
 		o.Permissions = []string{"user.read", "asset.read", "asset.view", "asset.download", "album.read", "person.read", "map.read",
 			"asset.upload", "asset.delete", "asset.copy", "stack.read", "stack.create", "stack.delete", "asset.update"}
 	}
 	s := &Server{major: o.Major, byID: map[string]*Asset{}, perms: o.Permissions, pics: map[string][]byte{}, sums: map[string]string{},
-		albums: []string{"Summer by the sea", "Hiking", "Garden year", "Family"}}
+		albums: []string{"Summer by the sea", "Hiking", "Garden year", "Family"}, key: o.Key, readOnly: o.ReadOnly, noSmart: o.NoSmart}
+	if o.Large {
+		s.fillLarge(o.Count)
+		return s
+	}
 	r := rand.New(rand.NewPCG(7, 11))
 	day := time.Date(2026, 11, 28, 17, 30, 0, 0, time.UTC)
 	shapes := [][2]int{{4032, 3024}, {3024, 4032}, {4000, 4000}, {4032, 2268}, {3000, 4000}}
@@ -174,12 +216,27 @@ func (s *Server) Locked() []string {
 	return out
 }
 
+// Kept are the ids of every picture that must never show: locked, archived
+// and hidden ones.
+func (s *Server) Kept() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for _, a := range s.assets {
+		if a.visibility() != "timeline" {
+			out = append(out, a.ID)
+		}
+	}
+	return out
+}
+
 func (s *Server) id() string {
 	s.next++
 	return fmt.Sprintf("%08x-0000-4000-8000-%012x", s.next, s.next)
 }
 
 func (s *Server) add(a *Asset) {
+	s.order = nil
 	s.assets = append(s.assets, a)
 	s.byID[a.ID] = a
 }
@@ -210,6 +267,14 @@ func (s *Server) original(a *Asset) []byte {
 		s.sums[sumOf(b)] = a.ID
 	}
 	return b
+}
+
+// Revoke makes Immich refuse every key from now on, as when the person
+// deletes theirs.
+func (s *Server) Revoke() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.revoked = true
 }
 
 // Requests are the requests seen, as "METHOD /path".
@@ -245,13 +310,16 @@ func (s *Server) IDs() []string {
 
 // visible is every asset not in the trash, newest first.
 func (s *Server) visible() []*Asset {
+	if s.order == nil {
+		s.order = slices.Clone(s.assets)
+		sort.SliceStable(s.order, func(i, j int) bool { return s.order[i].Taken.After(s.order[j].Taken) })
+	}
 	var out []*Asset
-	for _, a := range s.assets {
+	for _, a := range s.order {
 		if !a.Trashed {
 			out = append(out, a)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Taken.After(out[j].Taken) })
 	return out
 }
 
@@ -274,13 +342,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"major": s.major, "minor": minor, "patch": patch})
 		return
 	}
+	if p == "server/features" {
+		writeJSON(w, 200, map[string]any{"smartSearch": !s.noSmart, "ocr": !s.noSmart, "search": true, "facialRecognition": !s.noSmart})
+		return
+	}
 	key := r.Header.Get("x-api-key")
-	if key != Key && key != ReadOnlyKey {
+	if s.revoked || (key != s.key && key != s.readOnly) {
 		writeJSON(w, 401, map[string]any{"message": "Invalid API key"})
 		return
 	}
 	perms := s.perms
-	if key == ReadOnlyKey {
+	if key == s.readOnly {
 		if r.Method != "GET" && p != "search/smart" && p != "search/metadata" {
 			writeJSON(w, 403, map[string]any{"message": "Read only"})
 			return
@@ -301,8 +373,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "albums" && r.Method == "GET":
 		var out []map[string]any
 		for i, n := range s.albums {
-			members := s.filter(func(a *Asset) bool { return slices.Contains(a.Albums, i) && a.seen("timeline") })
-			al := map[string]any{"id": s.albumID(i), "albumName": n, "assetCount": len(members), "shared": i == 3}
+			// Immich counts archived pictures too, and may choose one for
+			// the cover.
+			members := s.filter(func(a *Asset) bool {
+				return slices.Contains(a.Albums, i) && (a.seen("timeline") || a.seen("archive"))
+			})
+			owner, by := Owner, "Sam Example"
+			if o := s.shared[i]; o != "" {
+				owner, by = o, "Ola Other"
+			}
+			al := map[string]any{"id": s.albumID(i), "albumName": n, "assetCount": len(members), "shared": i >= 3, "updatedAt": "2026-11-01T00:00:00.000Z",
+				"albumUsers": []any{map[string]any{"role": "owner", "user": map[string]any{"id": owner, "name": by}}}}
 			if len(members) > 0 {
 				al["albumThumbnailAssetId"] = members[0].ID
 			}
@@ -315,6 +396,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 404, map[string]any{"message": "Not found"})
+	case parts[0] == "people":
+		if !slices.Contains(perms, "person.read") {
+			writeJSON(w, 403, map[string]any{"message": "Missing required permission: person.read"})
+			return
+		}
+		s.peopleOf(w, r, parts[1:])
 	case p == "search/smart" || p == "search/metadata":
 		s.search(w, r, p == "search/smart")
 	case p == "assets" && r.Method == "POST":
@@ -342,7 +429,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if size == "preview" {
 				w0 = 1440
 			}
-			s.picture(w, a.ID+"/"+size, func() []byte { return s.render(a, w0) })
+			s.picture(w, a.pictureKey(size), func() []byte { return s.render(a, w0) })
+		case p == "assets/"+a.ID+"/video/playback":
+			s.playback(w, r, a)
+		case parts[2] == "original" && a.Video:
+			w.Header().Set("Content-Disposition", `inline; filename*=UTF-8''`+a.Name)
+			s.playback(w, r, a)
 		case parts[2] == "original":
 			w.Header().Set("Content-Disposition", `attachment; filename="`+a.Name+`"`)
 			s.picture(w, a.ID+"/original", func() []byte { return s.original(a) })
@@ -382,15 +474,32 @@ func (s *Server) timeline(q map[string][]string) []*Asset {
 		}
 		return ""
 	}
-	album := s.albumIndex(get("albumId"))
+	album, who, v := s.albumIndex(get("albumId")), s.personIndex(get("personId")), get("visibility")
+	inAlbum, ofPerson, favs, partners := get("albumId") != "", get("personId") != "", get("isFavorite") == "true", get("withPartners") == "true"
 	return s.filter(func(a *Asset) bool {
-		return (get("albumId") == "" || slices.Contains(a.Albums, album)) && a.seen(get("visibility"))
+		if inAlbum {
+			return slices.Contains(a.Albums, album) && a.seen(v)
+		}
+		return a.inTimeline(partners) && (!ofPerson || slices.Contains(a.People, who)) && (!favs || a.Fav) && a.seen(v)
 	})
 }
 
 func month(t time.Time) string { return t.Format("2006-01") + "-01" }
 
+// refused answers what Immich refuses: favourites asked for together with
+// partners' pictures.
+func refused(w http.ResponseWriter, q map[string][]string) bool {
+	if len(q["withPartners"]) == 0 || len(q["isFavorite"]) == 0 {
+		return false
+	}
+	writeJSON(w, 400, map[string]any{"message": "Only non-archived, non-trashed, non-favorited, non-locked assets can be requested for other users"})
+	return true
+}
+
 func (s *Server) buckets(w http.ResponseWriter, q map[string][]string) {
+	if refused(w, q) {
+		return
+	}
 	var out []map[string]any
 	for _, a := range s.timeline(q) {
 		m := month(a.Taken) + "T00:00:00.000Z"
@@ -407,39 +516,80 @@ func (s *Server) buckets(w http.ResponseWriter, q map[string][]string) {
 }
 
 func (s *Server) bucket(w http.ResponseWriter, q map[string][]string) {
+	if refused(w, q) {
+		return
+	}
 	tb := ""
 	if v := q["timeBucket"]; len(v) > 0 {
 		tb = v[0]
 	}
+	keys := []string{"id", "ownerId", "ratio", "thumbhash", "fileCreatedAt", "localOffsetHours", "isFavorite", "isImage", "duration", "livePhotoVideoId", "stack",
+		"isTrashed", "visibility"}
 	b := map[string][]any{}
-	for _, k := range []string{"id", "ratio", "thumbhash", "fileCreatedAt", "localOffsetHours", "isFavorite", "isImage", "duration", "livePhotoVideoId", "stack", "isTrashed", "visibility"} {
+	for _, k := range keys {
 		b[k] = []any{}
 	}
 	for _, a := range s.timeline(q) {
 		if !strings.HasPrefix(tb, month(a.Taken)) {
 			continue
 		}
-		vals := []any{a.ID, float64(a.W) / float64(a.H), nil, a.Taken.Add(-time.Hour).Format(time.RFC3339Nano), 1.0, a.Fav, !a.Video, nil, nil, nil, false, a.visibility()}
-		for i, k := range []string{"id", "ratio", "thumbhash", "fileCreatedAt", "localOffsetHours", "isFavorite", "isImage", "duration", "livePhotoVideoId", "stack", "isTrashed", "visibility"} {
+		var stack any
+		if a.Stack > 0 {
+			stack = []string{a.ID, strconv.Itoa(a.Stack)}
+		}
+		vals := []any{a.ID, a.Owner, float64(a.W) / float64(a.H), s.thumbHash(a), a.Taken.Add(-time.Hour).Format("2006-01-02T15:04:05.999999"), 1.0, a.Fav, !a.Video,
+			a.duration(), a.live(), stack, false, a.visibility()}
+		for i, k := range keys {
 			b[k] = append(b[k], vals[i])
 		}
 	}
 	writeJSON(w, 200, b)
 }
 
+// duration is a video's length in milliseconds, live a live photo's video,
+// as Immich gives them (null for the others).
+func (a *Asset) duration() any {
+	if a.Video {
+		return 24000
+	}
+	return nil
+}
+
+func (a *Asset) live() any {
+	if a.Live {
+		return "c" + a.ID[1:]
+	}
+	return nil
+}
+
 func (s *Server) assetJSON(a *Asset) map[string]any {
-	out := map[string]any{"id": a.ID, "type": "IMAGE", "originalFileName": a.Name, "originalMimeType": a.Mime, "ownerId": a.Owner,
+	kind := "IMAGE"
+	if a.Video {
+		kind = "VIDEO"
+	}
+	var stack any
+	if a.Stack > 0 {
+		stack = map[string]any{"id": a.ID, "primaryAssetId": a.ID, "assetCount": a.Stack}
+	}
+	out := map[string]any{"id": a.ID, "type": kind, "thumbhash": s.thumbHash(a), "livePhotoVideoId": a.live(), "stack": stack, "isTrashed": a.Trashed, "originalFileName": a.Name, "originalMimeType": a.Mime, "ownerId": a.Owner,
 		"fileCreatedAt": a.Taken.Add(-time.Hour), "fileModifiedAt": a.Taken, "localDateTime": a.Taken, "isFavorite": a.Fav,
-		"width": a.W, "height": a.H, "duration": nil, "visibility": a.visibility(),
+		"width": a.W, "height": a.H, "duration": a.duration(), "visibility": a.visibility(),
 		"exifInfo": map[string]any{"make": "Fujifilm", "model": "X-T5", "lensModel": "XF 23mm F2", "fNumber": 2.8, "iso": 200,
 			"exposureTime": "1/250", "focalLength": 23, "city": a.City, "country": a.Country, "state": "", "latitude": a.Lat, "longitude": a.Lon,
-			"timeZone": "UTC+1", "fileSizeInByte": 4200000}}
+			"timeZone": "UTC+1", "description": a.Description, "fileSizeInByte": 4200000}}
 	return out
 }
 
 func (s *Server) search(w http.ResponseWriter, r *http.Request, smart bool) {
+	if smart && s.noSmart {
+		writeJSON(w, 400, map[string]any{"message": "Smart search is not enabled"})
+		return
+	}
 	var body struct {
 		Query      string `json:"query"`
+		Name       string `json:"originalFileName"`
+		Caption    string `json:"description"`
+		Text       string `json:"ocr"`
 		City       string `json:"city"`
 		Checksum   string `json:"checksum"`
 		Page       int    `json:"page"`
@@ -449,11 +599,14 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request, smart bool) {
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	words := strings.Fields(strings.ToLower(body.Query))
 	hits := s.filter(func(a *Asset) bool {
-		if !a.seen(body.Visibility) {
+		if !a.seen(body.Visibility) || !a.inTimeline(true) {
 			return false
 		}
 		if body.Checksum != "" {
 			return s.sums[body.Checksum] == a.ID
+		}
+		if body.Name+body.Caption+body.Text != "" {
+			return hasWords(a.Name, body.Name) && hasWords(a.Description, body.Caption) && hasWords(a.Text, body.Text)
 		}
 		if !smart {
 			return a.City == body.City
@@ -543,9 +696,24 @@ func (s *Server) render(a *Asset, w int) []byte {
 	return scene(a.Seed, w, h)
 }
 
+// pictureKey names a picture at a size in pics: pictures of the same scene
+// and shape are the same bytes.
+func (a *Asset) pictureKey(size string) string {
+	if a.Data != nil {
+		return a.ID + "/" + size
+	}
+	return fmt.Sprintf("%d-%dx%d/%s", a.Seed, a.W, a.H, size)
+}
+
 // scene draws a made-up landscape: a sky in a gradient, a sun, two rows
 // of hills; the seed chooses the colours and places.
 func scene(seed uint64, w, h int) []byte {
+	var buf bytes.Buffer
+	_ = jpeg.Encode(&buf, sceneImage(seed, w, h), &jpeg.Options{Quality: 80})
+	return buf.Bytes()
+}
+
+func sceneImage(seed uint64, w, h int) *image.RGBA {
 	r := rand.New(rand.NewPCG(seed, seed>>7))
 	hue := r.Float64()
 	sky1, sky2 := hsv(hue, 0.55, 0.95), hsv(math.Mod(hue+0.12, 1), 0.7, 0.55)
@@ -571,9 +739,7 @@ func scene(seed uint64, w, h int) []byte {
 			img.SetRGBA(x, y, c)
 		}
 	}
-	var buf bytes.Buffer
-	_ = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 80})
-	return buf.Bytes()
+	return img
 }
 
 func mix(a, b color.RGBA, t float64) color.RGBA {
@@ -619,7 +785,7 @@ func (s *Server) update(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	a := s.byID[id]
-	if a == nil || a.Trashed {
+	if a == nil || a.Trashed || a.Owner != Owner {
 		writeJSON(w, 400, map[string]any{"message": "Not found or no asset.update access"})
 		return
 	}
@@ -640,6 +806,12 @@ func (s *Server) trash(w http.ResponseWriter, r *http.Request) {
 		Force bool     `json:"force"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
+	for _, id := range body.IDs {
+		if a := s.byID[id]; a == nil || a.Owner != Owner {
+			writeJSON(w, 400, map[string]any{"message": "Not found or no asset.delete access"})
+			return
+		}
+	}
 	for _, id := range body.IDs {
 		if a := s.byID[id]; a != nil {
 			a.Trashed = true

@@ -27,7 +27,7 @@ The navigation on the left has:
 - Saved pages: the web pages in your ArchiveBox, once you have connected
   it. See [Saved pages](saved-pages.md).
 - Needs my signature: PDFs others asked you to sign. See
-  [Asking others to sign](pdf.md#asking-others-to-sign).
+  [Requesting signatures](pdf.md#requesting-signatures).
 - At the foot: Trash, how much storage you use, and Files settings
   (your WebDAV address).
 

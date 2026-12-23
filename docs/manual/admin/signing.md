@@ -4,7 +4,7 @@ Administration > Signing holds the organisation's settings for signing
 requests: what signers agree to before they sign electronically, archive
 timestamps, how long Hearth keeps its records of requests, an
 optional remote signing service, and the wording of the signing mails. People send PDFs for signing from the
-PDF workspace; see [Asking others to sign](../user/pdf.md#asking-others-to-sign).
+PDF workspace; see [Requesting signatures](../user/pdf.md#requesting-signatures).
 
 ## Changing the disclosure
 

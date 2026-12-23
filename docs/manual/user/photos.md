@@ -5,9 +5,9 @@ subfolders, newest first, by the day each was taken. At the top of
 Files it shows all of them. Photos are ordinary files: the timeline reads
 them where they are and never copies or moves them.
 
-If you connect your own Immich, its photos can also be picked in Talk,
-Mail, Notes and Spaces, and pictures in Files can be sent to it (see
-[Immich](#immich)).
+If you connect your own Immich, you can also look through it here, pick
+its photos in Talk, Mail, Notes and Spaces, and send pictures from Files
+to it (see [Immich](#immich)).
 
 ## The Timeline view
 
@@ -297,7 +297,7 @@ Hearth works with Immich 3.x and 4.x.
    it at least user.read, asset.read, asset.view, asset.download and
    album.read. Add asset.upload to send pictures to Immich, asset.update
    to mark favourites, and asset.delete to delete photos (to Immich's
-   trash).
+   trash). Add person.read to see the people Immich knows.
 2. In Hearth, open Settings, Immich.
 3. Check the Address (your administrator may have filled it in), paste
    the key into API key, and select Connect.
@@ -306,6 +306,64 @@ Disconnect, on the same page, forgets the key.
 
 > Note: Nothing from Immich is copied into Hearth. Each list is read from
 > your Immich when you open it, with your key.
+
+### Looking through your Immich
+
+1. Open Photos (or Timeline at the top of Files).
+2. Select Immich at the top left. Select Hearth to go back to the
+   pictures in Files.
+
+![Photos showing the pictures of a connected Immich, by month.](../images/photos-immich.png)
+
+Photos remembers your choice on that device. Your Immich photos are
+shown by month, newest first, with the same scrubber as the pictures in
+Files. The menu beside the switch has:
+
+- All: your Immich timeline, with your partner's photos if you show them
+  in Immich.
+- Favourites.
+- Albums: your own and those shared with you.
+- People, when your key allows it. Hidden people are left out.
+
+With an Immich connected, Photos is in the app menu even if you keep no
+pictures in Files. If you have no Immich connected, there is no switch. Connect Immich in the
+menu at the top left opens the settings.
+
+> Note: Photos in Immich's locked folder, archive or hidden never appear.
+
+### Searching your Immich
+
+1. Select Search Immich (the magnifying glass).
+2. Type what you are looking for and press Enter.
+3. Under Search by, choose Meaning ("a dog on a beach"), File name,
+   Description or Text in the picture.
+
+These are Immich's own searches. Meaning and Text in the picture appear
+only if they are switched on in your Immich.
+
+### Viewing and using a photo from Immich
+
+Select a photo to open it. It works like the viewer for the pictures in
+Files: swipe or use the arrow keys, zoom, and select Details for the date,
+the camera and the place. Videos play in place, and you can skip to any
+part. A live photo shows its still picture.
+
+- Add to favourites and Delete change the photo in Immich. Delete asks
+  first and moves it to Immich's trash. They appear only if your key
+  allows them, and only on your own photos.
+- Download saves the original file on your device. On a phone it is
+  under More.
+- More has Save to Files, Send in Talk and Attach to a mail. Each uses the
+  original file.
+
+To do the same with several photos, select them as in any list (see
+[Selecting several photos](#selecting-several-photos)). You can save up to
+200 photos to Files at once, and send or attach up to 20.
+
+If your Immich does not answer, or no longer accepts your key, Photos says
+so. The rest of Hearth is not affected.
+
+> Note: To make albums, edit photos or see the map, use Immich itself.
 
 ### Adding photos from Immich
 

@@ -1037,6 +1037,27 @@ test('photos and deck', async ({ page, baseURL }, info) => {
     await page.waitForTimeout(1200)
     await w.step('photos')
   })
+  // Photos' Immich side, on the stand-in (never on a live Hearth).
+  if (!live) await w.part('photos, Immich', async () => {
+    const { defaultUrl } = await page.evaluate(() => fetch('/api/v1/immich').then((r) => r.json()))
+    await page.goto('/settings/immich')
+    await expect(page.getByLabel('Address')).toHaveValue(defaultUrl)
+    await page.getByLabel('API key').fill('standin-immich-large')
+    await page.getByRole('button', { name: 'Connect' }).click()
+    await expect(page.getByRole('button', { name: 'Disconnect' })).toBeVisible()
+    await page.goto('/photos')
+    await page.getByRole('tab', { name: 'Immich' }).click()
+    await expect(page.locator('.ph-tile img.in').first()).toBeVisible()
+    await w.step('photos-immich')
+    for (const im of ['albums', 'people', 'search&q=beach']) {
+      await page.goto(`/files?view=timeline&im=${im}`)
+      await page.waitForTimeout(1200)
+      await w.step(`photos-immich-${im.split('&')[0]}`)
+    }
+    await page.goto('/files?view=timeline&photo=1')
+    await expect(page.getByRole('dialog', { name: 'Photo' })).toBeVisible()
+    await w.step('photos-immich-photo')
+  })
   await w.part('deck', async () => {
     await page.goto('/deck')
     await page.waitForTimeout(800)

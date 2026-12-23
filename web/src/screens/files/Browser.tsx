@@ -32,6 +32,7 @@ import { fromDrop, fromHandle, fromInput, type Source, type Uploader } from './u
 import { captureDrop, pickFolder } from './dropcapture'
 import { useWidth, useWindow } from './virtual'
 import { editPictures, makeOfPictures } from './pictureActions'
+import { mayRequest, requestHref } from '../signing/request'
 import { signature, usePlace } from './place'
 import { choose, isTimeline, loadMarks, saveMarks, settle } from './timelines'
 import { stickyHead } from './sticky'
@@ -760,6 +761,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     { label: 'Extract', icon: 'unarchive', hidden: !extractable(it), run: () => withNow([it], (items) => setArchiving({ kind: 'extract', items })) },
     // A PDF's pages as pictures: the workspace's tool, open at once.
     { label: 'Make pictures', icon: 'pictures', hidden: !currentBoot()?.pdf || !!it.crypt || it.mime !== 'application/pdf', run: () => navigate(`/pdf/${it.id}?tool=images`) },
+    { label: 'Request signatures', icon: 'send', hidden: !mayRequest(it), run: () => navigate(requestHref(it.id)) },
     // Pictures' actions and the modules' on one file (Office's Repair a copy).
     ...[...editPictures([it]), ...makeOfPictures([it]), ...registry.selectionActions([it])].map(starts([it])),
     { label: it.mount === 'share' ? 'Leave share' : 'Delete', icon: 'trash', danger: true, run: () => void remove([it]), hidden: !can(it, P.delete) && it.mount !== 'share' },
@@ -824,6 +826,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     { label: 'Compress', icon: 'archive', hidden: selected.some((s) => s.crypt), run: () => withNow(selected, (items) => setArchiving({ kind: 'compress', items })) },
     { label: 'Extract', icon: 'unarchive', hidden: selected.length !== 1 || !extractable(selected[0]), run: () => withNow(selected, (items) => setArchiving({ kind: 'extract', items })) },
     ...makeOfPictures(selected).map(starts(selected)),
+    { label: 'Request signatures', icon: 'send', hidden: selected.length !== 1 || !mayRequest(selected[0]), run: () => navigate(requestHref(selected[0].id)) },
     { label: 'Rename', icon: 'pencil', hidden: selected.length < 2 || !deletable, run: () => withNow(selected, setRenaming) },
     { label: 'Delete', icon: 'trash', danger: true, hidden: !deletable, run: () => void remove(selected) },
     { label: 'Details', icon: 'info', hidden: selected.length !== 1, run: () => pane(selected[0]) },

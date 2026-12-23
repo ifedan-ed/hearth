@@ -32,6 +32,7 @@ import { FilePicker } from './FilePicker'
 import type { Layout } from './Mail'
 import { AccountDot, AttachmentChip, LinksNote, useShareGate, WhenDialog } from './parts'
 import { Recipients } from './Recipients'
+import { takeFiles } from '../../lib/handover'
 import '../../ui/shared.css'
 
 const ImmichPicker = lazy(() => import('../immich/Picker').then((m) => ({ default: m.ImmichPicker })))
@@ -211,6 +212,11 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
     const files = dropped.flatMap((d) => (d.entry?.isDirectory || !d.file ? [] : [d.file]))
     if (files.length) addLocalFiles(composer.draft.attachments, files, composer.draft.account)
   })
+  // Files another screen sent here (a photo from Photos).
+  useEffect(() => {
+    const given = takeFiles()
+    if (given.length) addLocalFiles(composer.draft.attachments, given, composer.draft.account)
+  }, [])
   const remove = (key: string) => {
     const i = composer.draft.attachments.findIndex((a) => a.key === key)
     if (i !== -1) composer.draft.attachments.splice(i, 1)

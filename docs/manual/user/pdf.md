@@ -5,7 +5,7 @@ PDFs open in the PDF workspace. You can:
 - read and search them, and comment on them;
 - fill in forms, and make new ones;
 - edit their text and pictures, and rearrange their pages;
-- sign them, and ask others to sign;
+- sign them, and request signatures from others;
 - recognise the text of scanned pages.
 
 Every change is saved into the file as a new version, so the earlier one
@@ -178,7 +178,7 @@ it. Hearth has no Replace all.
 ## Changing a signed PDF
 
 A PDF that already carries signatures shows how many in the toolbar.
-Click it for Verify signatures or Request signatures.
+Click it to verify them (on a phone, More > Verify signatures).
 
 > Warning: Editing text or pictures, changing pages or fields, or
 > recognising text makes existing signatures invalid. Hearth asks first,
@@ -280,7 +280,8 @@ resize or move a field and try again.
 - Preview lets you try the form. Any answers you save become part of
   the PDF. Clear sample answers before you send it for signature.
 - Flatten form turns the filled fields into ordinary page content.
-- Send for signature takes the form to Request signatures.
+- Request signatures sends the form to its signers (see
+  [Requesting signatures](#requesting-signatures)).
 
 To start a new form, go to Files, click New, then New PDF form, and
 choose Blank page or From a PDF or document.
@@ -505,7 +506,7 @@ click Sign and confirm Save another copy. This can create a second
 file if the first save succeeded.
 
 For a certificate signature, click Verify in the confirmation. You can
-also check it later from Signatures > Verify signatures in the PDF
+also check it later: click the number of signatures in the PDF
 toolbar, or More > Verify signatures on a phone.
 
 ![Sign a PDF: where, your signature and the certificate.](../images/pdf-sign-yourself.png)
@@ -549,11 +550,13 @@ Certificates (in Signing) holds the certificate your signatures use:
 > organisation's Hearth authority certificate is installed. Download its
 > certificate gets that file.
 
-## Asking others to sign
+## Requesting signatures
 
-1. In the PDF app, go to Signing > Request signatures, and pick the file.
-   From a form you are preparing, Send for signature takes you to the
-   same place.
+1. Open the PDF and click Request signatures, beside Sign (on a phone,
+   More > Request signatures). You also find Request signatures in the
+   PDF's menu in Files, in its details in Files and in a space's
+   library, in Prepare form, and in the PDF app under Signing, where you
+   pick the file.
 2. For each signer, tick Has a Hearth account and type their username,
    or type their name and email. Add a signer adds more (up to 20).
    For someone not known yet (a co-author still to be found), tick Not
@@ -579,6 +582,14 @@ Certificates (in Signing) holds the certificate your signatures use:
 7. Click Send. It is available once every signer has a signature
    field; until then the screen says who still needs one. Each signer
    shows how many fields they have.
+
+After Send, Delete draft or Back you are again where you asked: the PDF
+at the page you were on, or the folder. Open in the message Sent for
+signing shows the request.
+
+> Note: You can request signatures on a PDF you may share. On a file you
+> may only view, on external storage and in an end-to-end encrypted folder
+> it is not offered.
 
 ![Request signatures: the signers on the left, the fields on the pages.](../images/pdf-request.png)
 

@@ -19,7 +19,8 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { Icon } from '../../../ui/icons'
 import { SelectMark, type SelectionApi } from '../../../ui/selection'
 import { useUsable } from '../../../lib/usable'
-import { F, dayLabel, tierURL, type Library } from '../api'
+import { F, dayLabel } from '../api'
+import type { Shown, Source } from '../source'
 import { dayAt, layout, rowAt, type Layout } from './layout'
 import { Scrubber } from './Scrubber'
 import { thumbHashAverage, thumbHashURL, decodeB64 } from './thumbhash'
@@ -28,9 +29,10 @@ import { thumbHashAverage, thumbHashURL, decodeB64 } from './thumbhash'
 const PHONE = 600
 // On a wide screen the scrubber's strip (48 px) is kept clear of photos;
 // on a phone it is a thin handle over them.
-const opts = (width: number) => width < PHONE
-  ? { width, target: 110, gap: 2, heading: 40, padding: 0 }
-  : { width: width - 44, target: 220, gap: 4, heading: 48, padding: 4 }
+// (sections without a heading keep no room for one).
+const opts = (width: number, heads: boolean) => width < PHONE
+  ? { width, target: 110, gap: 2, heading: heads ? 40 : 0, padding: 0 }
+  : { width: width - 44, target: 220, gap: 4, heading: heads ? 48 : 0, padding: 4 }
 
 // How far beyond the screen rows are drawn (screens above and below).
 const ABOVE = 1, BELOW = 1.5
@@ -40,7 +42,11 @@ const FAST = 2.5
 export const MAX_TILES = 350
 
 type Props = {
-  lib: Library
+  lib: Source
+  // How a section's heading reads (a day, unless told otherwise), and a
+  // photo's name where the section's is not enough.
+  head?: (day: number) => string
+  name?: (it: Shown) => string
   // open the viewer at photo i.
   onOpen: (i: number) => void
   sel: SelectionApi<number>
@@ -50,14 +56,14 @@ type Props = {
   stepRef?: { current: ((i: number, key: string) => number) | null }
 }
 
-export function Timeline({ lib, onOpen, sel, scrollToRef, stepRef }: Props) {
+export function Timeline({ lib, head = cachedDayLabel, name, onOpen, sel, scrollToRef, stepRef }: Props) {
   const scroller = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [view, setView] = useState({ top: 0, height: 0 })
   const [fast, setFast] = useState(false)
   // tick re-renders when windows arrive.
   const [, setTick] = useState(0)
-  const loaded = useRef(new Set<number>())
+  const loaded = useRef(new Set<Shown['id']>())
   const last = useRef<{ t: number; y: number }>({ t: 0, y: 0 })
   const slow = useRef<number | undefined>(undefined)
   const scrubbing = useRef(false)
@@ -76,7 +82,19 @@ export function Timeline({ lib, onOpen, sel, scrollToRef, stepRef }: Props) {
   }, [])
 
   const days = lib.spine.days
-  const lay: Layout | null = useMemo(() => width > 0 ? layout(lib.spine.counts, lib.shapes, opts(width)) : null, [lib, width])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const lay: Layout | null = useMemo(() => width > 0 ? layout(lib.spine.counts, lib.shapes, opts(width, days.length > 0)) : null, [lib, lib.rev, width])
+  // Shapes corrected above the screen move what is on it: it is put back
+  // before it is drawn.
+  const was = useRef(lay)
+  useLayoutEffect(() => {
+    const el = scroller.current, old = was.current
+    was.current = lay
+    if (!el || !old || !lay || !lib.keep) return
+    el.scrollTop = lib.keep(old, lay, el.scrollTop)
+    last.current.y = el.scrollTop
+    setView({ top: el.scrollTop, height: el.clientHeight })
+  }, [lay, lib])
 
   // Scrolling: where the screen is, and whether it is moving fast.
   const onScroll = useCallback(() => {
@@ -126,13 +144,10 @@ export function Timeline({ lib, onOpen, sel, scrollToRef, stepRef }: Props) {
   useEffect(() => {
     if (fast || end <= first) return
     let live = true
-    const wants = new Set<number>()
-    for (let i = first; i < end; i += 100) wants.add(i)
-    wants.add(end - 1)
-    for (const i of wants) {
-      if (lib.window(i)) continue
-      lib.load(i).then((w) => { if (live && w) setTick((t) => t + 1) }, () => {})
-    }
+    // One fetch brings many photos: each is waited for once.
+    const wants = new Set<Promise<unknown>>()
+    for (let i = first; i < end; i++) if (!lib.window(i)) wants.add(lib.load(i))
+    for (const p of wants) p.then((w) => { if (live && w) setTick((t) => t + 1) }, () => {})
     return () => { live = false }
   }, [lib, first, end, fast])
 
@@ -140,7 +155,7 @@ export function Timeline({ lib, onOpen, sel, scrollToRef, stepRef }: Props) {
 
   // Stable for every tile, so a tile whose own props did not change is
   // not drawn again while scrolling (Tile is memoised).
-  const markLoaded = useCallback((id: number) => { loaded.current.add(id) }, [])
+  const markLoaded = useCallback((id: Shown['id']) => { loaded.current.add(id) }, [])
   const { toggle, extendTo, setMany } = sel
   const pick = useCallback((i: number, shift: boolean) => (shift ? extendTo(i) : toggle(i)), [toggle, extendTo])
 
@@ -148,26 +163,29 @@ export function Timeline({ lib, onOpen, sel, scrollToRef, stepRef }: Props) {
   if (lay) for (let i = first; i < end; i++) {
     const d = lib.at(i)
     tiles.push(
-      <Tile key={i} i={i} x={lay.x[i]} y={lay.y[i]} w={lay.w[i]} h={lay.h[i]} id={d?.id ?? 0} tierKey={d?.key ?? ''} hash={d?.hash ?? ''}
-        flags={d?.flags ?? 0} duration={d?.duration ?? 0} label={d ? labelOf(d.flags, days[dayOfIndex(lay, i)]) : 'Photo'}
+      <Tile key={i} i={i} x={lay.x[i]} y={lay.y[i]} w={lay.w[i]} h={lay.h[i]} id={d?.id ?? 0} src={d ? lib.src(d, 'grid') : ''} hash={d?.hash ?? ''}
+        flags={d?.flags ?? 0} duration={d?.duration ?? 0} label={d ? name?.(d) ?? labelOf(d.flags, days[dayOfIndex(lay, i)]) : 'Photo'}
+        near={lay.y[i] < view.top + view.height && lay.y[i] + lay.h[i] > view.top}
         fast={fast && !(d && loaded.current.has(d.id))} selected={sel.keys.has(i)} focused={sel.focus === i}
         onLoaded={markLoaded} onOpen={onOpen} onPick={pick} />,
     )
   }
   // Day headings near the screen.
   const heads = []
-  if (lay && lay.dayTop.length) {
+  if (lay && days.length) {
     const d0 = dayAt(lay, view.top - ABOVE * view.height)
     const d1 = dayAt(lay, view.top + (1 + BELOW) * view.height)
     for (let d = d0; d <= d1; d++) {
       const start = lay.dayStart[d], stop = d + 1 < lay.dayStart.length ? lay.dayStart[d + 1] : lib.count
-      const allSel = stop > start && Array.from({ length: stop - start }, (_, k) => start + k).every((k) => sel.keys.has(k))
+      const title = head(days[d])
+      const all = () => Array.from({ length: stop - start }, (_, k) => start + k)
+      const allSel = stop > start && sel.keys.size >= stop - start && all().every((k) => sel.keys.has(k))
       heads.push(
         <div key={'d' + d} className="ph-day" style={{ transform: `translateY(${lay.dayTop[d]}px)` }}>
-          <h3>{cachedDayLabel(days[d])}</h3>
+          <h3>{title}</h3>
           <button type="button" className={`ph-day-check${allSel ? ' on' : ''}`} aria-pressed={allSel}
-            aria-label={allSel ? `Unselect ${cachedDayLabel(days[d])}` : `Select ${cachedDayLabel(days[d])}`}
-            onClick={() => setMany(Array.from({ length: stop - start }, (_, k) => start + k), !allSel)}>
+            aria-label={`${allSel ? 'Unselect' : 'Select'} ${title}`}
+            onClick={() => setMany(all(), !allSel)}>
             <Icon name="check" size={16} />
           </button>
         </div>,
@@ -194,29 +212,36 @@ export function Timeline({ lib, onOpen, sel, scrollToRef, stepRef }: Props) {
 
 type TileProps = {
   i: number; x: number; y: number; w: number; h: number
-  id: number; tierKey: string; hash: string; flags: number; duration: number; label: string
+  id: Shown['id']; src: string; hash: string; flags: number; duration: number; label: string
   // fast: a fling is on and this tile's picture has not been seen: draw
   // its average colour and fetch nothing.
   fast: boolean; selected: boolean
+  // near: on screen now, so its picture is fetched before those around it.
+  near: boolean
   // focused: the keyboard's tile (the one in the tab order).
   focused: boolean
-  onLoaded: (id: number) => void
+  onLoaded: (id: Shown['id']) => void
   onOpen: (i: number) => void
   onPick: (i: number, shift: boolean) => void
 }
+
+// A picture still on its way when its tile goes is given up: browsers
+// finish them otherwise, and the pictures of the place jumped to wait
+// behind those of the place left.
+const letGo = (img: HTMLImageElement | null) => () => img?.removeAttribute('src')
 
 // Tile is one photo in the timeline, drawn only when its own props change.
 // It is a row of the selection (data-sel-index): a click on it opens the
 // photo, and the list's handlers (ui/selection) turn Ctrl, Shift, a hold
 // and taps while selecting into selecting.
-const Tile = memo(function Tile({ i, x, y, w, h, id, tierKey, hash, flags, duration, label, fast, selected, focused, onLoaded, onOpen, onPick }: TileProps) {
+const Tile = memo(function Tile({ i, x, y, w, h, id, src, hash, flags, duration, label, fast, near, selected, focused, onLoaded, onOpen, onPick }: TileProps) {
   const bg = hash ? (fast ? { backgroundColor: thumbHashAverage(decodeB64Cached(hash)) } : { backgroundImage: `url(${thumbHashURL(hash)})` }) : undefined
   return (
     <div className={`ph-tile${selected ? ' selected' : ''}`} data-index={i} data-sel-index={i} role="row" aria-selected={selected} aria-label={label}
       tabIndex={focused ? 0 : -1} style={{ transform: `translate(${x}px,${y}px)`, width: w, height: h }}>
       <div className="ph-pic" style={bg}>
         {id !== 0 && !fast && (
-          <img src={tierURL(id, 'grid', tierKey)} alt="" decoding="async" draggable={false}
+          <img ref={letGo} src={src} alt="" decoding="async" fetchPriority={near ? 'high' : 'low'} draggable={false}
             onLoad={(e) => { onLoaded(id); (e.target as HTMLImageElement).classList.add('in') }}
             onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }} />
         )}

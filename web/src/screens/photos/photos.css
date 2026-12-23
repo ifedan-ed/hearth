@@ -13,6 +13,8 @@
    timeline; while selecting, the selection bar takes its place. */
 .ft-bar { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; flex: none; }
 .ft-mode { font-weight: 600; }
+/* The two sides of Photos (ui/shared.css draws the switch). */
+.ft-sides { flex: none; flex-wrap: nowrap; }
 .ft-note { font-size: var(--font-size-300); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ft-select { margin-left: auto; }
 .ft-page.selecting > .ft-bar { display: none; }

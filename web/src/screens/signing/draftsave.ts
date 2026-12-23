@@ -42,7 +42,12 @@ export function useDraftSaver(file: number, initial: number | null, body: DraftB
           idRef.current = d.id
           if (live.current) {
             setId(d.id)
-            if (location.pathname === '/pdf/signing/new') navigate(`/pdf/signing/new?file=${file}&draft=${d.id}`, true, false, true)
+            if (location.pathname === '/pdf/signing/new') {
+              // The rest of the address stays (from, the way back).
+              const q = new URLSearchParams(location.search)
+              q.set('draft', String(d.id))
+              navigate(`/pdf/signing/new?${q}`, true, false, true)
+            }
           }
         }
         if (live.current) setState('saved')

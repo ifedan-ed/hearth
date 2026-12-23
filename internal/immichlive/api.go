@@ -76,9 +76,12 @@ func (c *Client) Me(ctx context.Context) (Me, error) {
 }
 
 // Filter narrows the timeline: the library's main timeline (with
-// partners' photos and stacks folded, as Immich shows it) or an album.
+// partners' photos and stacks folded, as Immich shows it), an album, a
+// person or the favourites; at most one is set.
 type Filter struct {
-	Album string
+	Album      string
+	Person     string
+	Favourites bool
 }
 
 // shown is the visibility every read of the pickers asks for: the
@@ -89,9 +92,16 @@ const shown = "timeline"
 
 func (f Filter) query() url.Values {
 	q := url.Values{"order": {"desc"}, "withStacked": {"true"}, "visibility": {shown}}
-	if f.Album != "" {
+	switch {
+	case f.Album != "":
 		q.Set("albumId", f.Album)
-	} else {
+	case f.Person != "":
+		q.Set("personId", f.Person)
+	case f.Favourites:
+		// Without partners: Immich refuses the two together, a favourite
+		// being its owner's mark.
+		q.Set("isFavorite", "true")
+	default:
 		q.Set("withPartners", "true")
 	}
 	return q
@@ -134,6 +144,9 @@ const (
 	FlagVideo
 	FlagLive
 	FlagStack
+	// FlagOthers: someone else's picture (a partner's, or in an album
+	// shared with the person): seen and copied, never changed.
+	FlagOthers
 )
 
 // Items are pictures for a grid, as parallel arrays: Immich's id, the
@@ -173,6 +186,7 @@ func (c *Client) MonthItems(ctx context.Context, f Filter, bucket string) (Immic
 	q.Set("timeBucket", bucket+"T00:00:00.000Z")
 	var b struct {
 		ID               []string   `json:"id"`
+		OwnerID          []string   `json:"ownerId"`
 		Ratio            []float64  `json:"ratio"`
 		Thumbhash        []*string  `json:"thumbhash"`
 		FileCreatedAt    []string   `json:"fileCreatedAt"`
@@ -192,6 +206,7 @@ func (c *Client) MonthItems(ctx context.Context, f Filter, bucket string) (Immic
 		if at(b.IsFavorite, i) {
 			flags |= FlagFavourite
 		}
+		flags |= c.others(atS(b.OwnerID, i))
 		if i < len(b.IsImage) && !b.IsImage[i] {
 			flags |= FlagVideo
 		}
@@ -204,7 +219,7 @@ func (c *Client) MonthItems(ctx context.Context, f Filter, bucket string) (Immic
 			stack = int32(n)
 			flags |= FlagStack
 		}
-		taken, _ := time.Parse(time.RFC3339Nano, atS(b.FileCreatedAt, i))
+		taken := bucketTime(atS(b.FileCreatedAt, i))
 		if i < len(b.LocalOffsetHours) {
 			taken = taken.Add(time.Duration(b.LocalOffsetHours[i] * float64(time.Hour)))
 		}
@@ -225,6 +240,25 @@ func (c *Client) MonthItems(ctx context.Context, f Filter, bucket string) (Immic
 	return out, nil
 }
 
+// bucketTime reads a month's fileCreatedAt. Immich 3.4 and 4.0 give it in
+// UTC and do not say so ("2026-11-20T15:00:00"); everywhere else its times
+// name their zone.
+func bucketTime(s string) time.Time {
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t
+	}
+	t, _ := time.Parse("2006-01-02T15:04:05.999999999", s)
+	return t
+}
+
+// others is FlagOthers when owner is known and not the key's account.
+func (c *Client) others(owner string) int32 {
+	if c.me == "" || owner == "" || owner == c.me {
+		return 0
+	}
+	return FlagOthers
+}
+
 func at(v []bool, i int) bool { return i < len(v) && v[i] }
 
 func atS(v []string, i int) string {
@@ -241,6 +275,11 @@ type ImmichAlbum struct {
 	Count  int    `json:"count"`
 	Cover  string `json:"cover,omitempty"`
 	Shared bool   `json:"shared"`
+	// By is the owner's name when the album is someone else's.
+	By string `json:"by,omitempty"`
+	// Version changes when the album does (its cover's address, so the
+	// browser may keep the picture).
+	Version string `json:"version,omitempty"`
 }
 
 // Albums lists the albums the person owns or that are shared with them.
@@ -251,13 +290,27 @@ func (c *Client) Albums(ctx context.Context) ([]ImmichAlbum, error) {
 		AssetCount int     `json:"assetCount"`
 		Thumb      *string `json:"albumThumbnailAssetId"`
 		Shared     bool    `json:"shared"`
+		UpdatedAt  string  `json:"updatedAt"`
+		Users      []struct {
+			Role string `json:"role"`
+			User struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"user"`
+		} `json:"albumUsers"`
 	}
 	if err := c.get(ctx, "/api/albums", nil, &as); err != nil {
 		return nil, err
 	}
 	out := make([]ImmichAlbum, 0, len(as))
 	for _, a := range as {
-		out = append(out, ImmichAlbum{ID: a.ID, Name: a.AlbumName, Count: a.AssetCount, Cover: str(a.Thumb), Shared: a.Shared})
+		al := ImmichAlbum{ID: a.ID, Name: a.AlbumName, Count: a.AssetCount, Cover: str(a.Thumb), Shared: a.Shared, Version: a.UpdatedAt}
+		for _, u := range a.Users {
+			if u.Role == "owner" && c.others(u.User.ID) != 0 {
+				al.By = u.User.Name
+			}
+		}
+		out = append(out, al)
 	}
 	return out, nil
 }
@@ -284,6 +337,7 @@ const PageSize = 200
 // found is one asset of a search answer, the fields read.
 type found struct {
 	ID               string    `json:"id"`
+	OwnerID          string    `json:"ownerId"`
 	Type             string    `json:"type"`
 	LocalDateTime    time.Time `json:"localDateTime"`
 	IsFavorite       bool      `json:"isFavorite"`
@@ -302,7 +356,7 @@ type searchAnswer struct {
 	} `json:"assets"`
 }
 
-func (a searchAnswer) page() ImmichPage {
+func (c *Client) page(a searchAnswer) ImmichPage {
 	out := ImmichPage{Items: emptyItems()}
 	for _, x := range a.Assets.Items {
 		var flags int32
@@ -315,6 +369,7 @@ func (a searchAnswer) page() ImmichPage {
 		if x.LivePhotoVideoID != nil {
 			flags |= FlagLive
 		}
+		flags |= c.others(x.OwnerID)
 		ratio := 1.0
 		if x.Width != nil && x.Height != nil && *x.Height > 0 {
 			ratio = float64(*x.Width) / float64(*x.Height)
@@ -337,7 +392,7 @@ func (c *Client) Smart(ctx context.Context, query string, page int) (ImmichPage,
 	var r searchAnswer
 	err := c.send(ctx, http.MethodPost, "/api/search/smart", map[string]any{"query": query, "page": max(page, 1), "size": PageSize,
 		"visibility": shown}, &r)
-	return r.page(), err
+	return c.page(r), err
 }
 
 // Sizes of a picture Immich makes: thumbnail (250 px, WebP) and preview

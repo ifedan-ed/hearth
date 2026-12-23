@@ -239,12 +239,18 @@ func (s *Server) apps(ctx context.Context, u *users.User) []App {
 		out = append(out, App{ID: "passwords", Name: "Passwords", Path: "/passwords"})
 	}
 	// Photos, for people who use it: they opened it already, or keep a
-	// Photos folder at the top of their files (docs/photos.md 4.15). It
-	// opens Files' Timeline view of all of Files.
+	// Photos folder at the top of their files (docs/photos.md 4.15), or
+	// have their Immich connected, which shows there too. It opens Files'
+	// Timeline view of all of Files.
 	if s.photos != nil && u.Kind != users.KindGuest {
-		if on, err := s.photos.UsesPhotos(ctx, u.ID); err != nil {
+		on, err := s.photos.UsesPhotos(ctx, u.ID)
+		if err != nil {
 			s.log.ErrorContext(ctx, "photos: app menu check failed", "err", err)
-		} else if on {
+		}
+		if !on && s.immich != nil {
+			on, _ = s.immich.Capabilities(ctx, u.ID)
+		}
+		if on {
 			out = append(out, App{ID: "photos", Name: "Photos", Path: "/photos"})
 		}
 	}

@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/emersion/go-ical"
 )
 
 func cal(body string) string {
@@ -243,5 +245,23 @@ END:VEVENT`))
 	occ := o.Occurrences(day(2026, 6, 1), day(2026, 6, 3), 0)
 	if len(occ) != 2 {
 		t.Fatalf("got %d occurrences", len(occ))
+	}
+}
+
+// A CR in any text, as every browser's text box sends, is no reason to
+// refuse the calendar.
+func TestEncodeICSTakesCRLF(t *testing.T) {
+	c := ical.NewCalendar()
+	c.Props.SetText(ical.PropVersion, "2.0")
+	c.Props.SetText(ical.PropProductID, "-//Hearth//Test//EN")
+	ev := ical.NewEvent()
+	ev.Props.SetText(ical.PropUID, "cr@hearth.test")
+	ev.Props.SetDateTime(ical.PropDateTimeStamp, time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC))
+	ev.Props.SetDateTime(ical.PropDateTimeStart, time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC))
+	ev.Props.SetText(ical.PropDescription, "one\r\ntwo")
+	c.Children = append(c.Children, ev.Component)
+	out, err := EncodeICS(c)
+	if err != nil || !strings.Contains(string(out), `DESCRIPTION:one\ntwo`) {
+		t.Fatalf("%v\n%s", err, out)
 	}
 }

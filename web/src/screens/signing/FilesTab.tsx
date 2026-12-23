@@ -4,6 +4,7 @@ import { useData } from '../../lib/data'
 import { Link } from '../../lib/router'
 import { ErrorText, Loading } from '../../ui/ui'
 import type { Item } from '../files/fapi'
+import { mayRequest, requestHref } from './request'
 import { sapi } from './sapi'
 import { Signatures } from './Verify'
 import './signing.css'
@@ -14,7 +15,7 @@ export function SignaturesSection({ item }: { item: Item }) {
     <div className="stack sign-tab">
       <div className="row wrap">
         <Link href={`/pdf/signing/sign?file=${item.id}`} className="btn btn-primary">Sign</Link>
-        <Link href={`/pdf/signing/new?file=${item.id}`} className="btn btn-secondary">Request signatures</Link>
+        {mayRequest(item) && <Link href={requestHref(item.id)} className="btn btn-secondary">Request signatures</Link>}
       </div>
       <ErrorText error={error} />
       {!data && !error && <Loading />}

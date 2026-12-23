@@ -23,6 +23,7 @@ import { arraySource, SelectionBar, SelectMark, useBarAtFoot, useSelection, type
 import { NoAccess } from '../../shell/noaccess'
 import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { filesApi, P, type Item } from '../files/fapi'
+import { isPDF } from '../../modules/pdf'
 import { iconOf, isArchive, kindOf, size } from '../files/paths'
 import { openerFor } from '../files/LinkedFile'
 import { selectFileName, selectFolderName } from '../files/selectName'
@@ -30,6 +31,7 @@ import { ColumnDialog, formatValue, groupItems, ValueView, ValuesForm, ViewDialo
 import { AlertButton } from './alerts'
 import OpenDoc from './OpenDoc'
 import { SpacePermissionsDialog } from './perms'
+import { requestHref, requests } from '../signing/request'
 import { can, docQuery, docURL, libraryBuiltIns, libraryHref, previewURL, reviewETag, uploadDoc, type Approval, type Column, type Doc, type Folder, type Library, type SpaceView } from './sapi'
 import { SpacePage, type SpaceCtx } from './SpacesScreen'
 import { NotNow, refused, steady } from './steady'
@@ -43,6 +45,12 @@ const asItem = (d: Doc, approved: boolean): Item => ({
   id: d.id, name: d.name, path: d.path, isDir: d.isDir, size: d.size, mtime: d.mtime, mime: d.mime, etag: d.etag ?? '',
   permissions: P.read, favourite: false, tags: [], comments: 0, preview: false, approved,
 })
+
+// mayRequest: others are asked to sign what one may share: a library's
+// files with full control, or by editing where the space lets members
+// share (internal/spaces permOf, which the server holds to).
+const mayRequest = (ctx: SpaceCtx, lib: Library, d: Doc) =>
+  requests() && isPDF(d.name) && !d.isDir && (can(lib.level, 'full') || (can(lib.level, 'edit') && ctx.space.membersShare))
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -195,7 +203,7 @@ function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: Librar
       <div className="lib-drop" {...zone.area}>
       {zone.over !== null && <DropOverlay text={`Upload to ${f.path === '/' ? lib.title : lib.title + ' › ' + f.path.split('/').filter(Boolean).join(' › ')}`} />}
       <DocTable docs={f.items} columns={f.columns} view={view} names={names} openName={(openDoc || viewing?.doc)?.name} rows={rows} onDetails={(doc) => setOpen({ doc, folder: f, details: true })} space={space.id} lib={libraryId} edit={edit} onChanged={reload}
-        onOpen={choose} head={(enter) => <>
+        request={(doc) => mayRequest(ctx, lib, doc)} onOpen={choose} head={(enter) => <>
       <div className="lib-tools" role="toolbar" aria-label="Library actions">
         {edit && <Uploader space={space.id} lib={libraryId} folder={f.path} onDone={reload} bind={(fn) => { sendDropped.current = fn }} />}
         {edit && <Button icon="folderPlus" onClick={() => setDialog('folder')}>New folder</Button>}
@@ -287,11 +295,13 @@ function shownColumns(view: SpaceView | undefined, columns: Column[]): { key: st
 // as in every list (ui/selection), in the order shown; while selecting on
 // a computer the selection bar stands where the library's tools (head)
 // were.
-function DocTable({ docs, columns, view, names, openName, rows, onOpen, onDetails, head, space, lib, edit, onChanged }: {
+function DocTable({ docs, columns, view, names, openName, rows, request, onOpen, onDetails, head, space, lib, edit, onChanged }: {
   docs: Doc[]; columns: Column[]; view?: SpaceView; names: Names; openName?: string; onOpen: (d: Doc) => void
   // A file opens on a click, a document in its editor's own page, so its
   // details have a button of their own on the row.
   onDetails: (d: Doc) => void
+  // request says whether others may be asked to sign the file.
+  request: (d: Doc) => boolean
   // rows is given the files in the order shown, for a viewer's Next.
   rows: { current: Doc[] }
   head: (enter?: () => void) => ReactNode; space: number; lib: number; edit: boolean; onChanged: () => void
@@ -314,6 +324,7 @@ function DocTable({ docs, columns, view, names, openName, rows, onOpen, onDetail
   const chosen = order.filter((d) => sel.keys.has(d.id))
   const actions: BarAction[] = [
     { label: 'Download', icon: 'download', hidden: chosen.length !== 1 || chosen[0].isDir, run: () => { location.href = docURL(space, lib, chosen[0], true) } },
+    { label: 'Request signatures', icon: 'send', hidden: chosen.length !== 1 || !request(chosen[0]), run: () => navigate(requestHref(chosen[0].id)) },
     { label: 'Delete', icon: 'trash', danger: true, hidden: !edit, run: async () => {
       if (!(await ask(`Delete ${chosen.length === 1 ? chosen[0].name : `${chosen.length} items`}?`, 'Delete'))) return
       let failed = 0
@@ -536,6 +547,7 @@ function DocSidebar({ ctx, lib, doc, columns, names, folder, onOpen, onClose, on
             {onOpen && <Button icon="eye" onClick={onOpen}>Open</Button>}
             {/* Nothing here shows it: Download is what there is to do. */}
             <a className={`btn ${onOpen ? 'btn-secondary' : 'btn-primary'}`} href={docURL(space, lib.id, doc, true)} download><Icon name="download" size={18} /><span>Download</span></a>
+            {mayRequest(ctx, lib, doc) && <Button icon="send" onClick={() => navigate(requestHref(doc.id))}>Request signatures</Button>}
             {edit && !doc.checkedOutBy && <Button icon="checkOut" onClick={() => act.run(() => post('checkout'), 'Checked out')}>Check out</Button>}
             {edit && doc.checkedOutBy && (mine || full) ? <Button icon="checkIn" onClick={() => setDialog('checkin')}>Check in</Button> : null}
             {edit && doc.checkedOutBy && (mine || full) ? <Button icon="discard" onClick={() => act.run(async () => {

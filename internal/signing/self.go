@@ -252,6 +252,8 @@ type FileRef struct {
 	Name string `json:"name"`
 	// CanUpdate: signing may replace the file (otherwise only a copy).
 	CanUpdate bool `json:"canUpdate"`
+	// CanShare: others may be asked to sign it.
+	CanShare bool `json:"canShare"`
 }
 
 // File finds a PDF of u's by id (the workspace and Files link by id).
@@ -263,5 +265,5 @@ func (s *Service) File(ctx context.Context, u User, id int64) (FileRef, error) {
 	if n.IsDir || !strings.HasSuffix(strings.ToLower(n.Name), ".pdf") {
 		return FileRef{}, ErrNotPDF
 	}
-	return FileRef{ID: n.ID, Path: n.Path, Name: n.Name, CanUpdate: n.Perm.Has(files.PermUpdate)}, nil
+	return FileRef{ID: n.ID, Path: n.Path, Name: n.Name, CanUpdate: n.Perm.Has(files.PermUpdate), CanShare: !u.Guest && n.Perm.Has(files.PermShare)}, nil
 }
