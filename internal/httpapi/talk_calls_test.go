@@ -215,6 +215,18 @@ func TestTalkCalls(t *testing.T) {
 		t.Fatalf("bob has %d call notifications", n)
 	}
 
+	// Bob reads the chat without taking the call: in his bell it is read,
+	// a reminder he set there is not.
+	if _, err := e.app.Pool.Exec(t.Context(), `INSERT INTO notifications (user_id, kind, subject, link) VALUES ($1, 'talk', 'Reminder: stretch', $2)`,
+		b.p.User, fmt.Sprintf("/talk/r/%d", room)); err != nil {
+		t.Fatal(err)
+	}
+	must(t, b.do("PUT", fmt.Sprintf("/api/v1/talk/rooms/%d/read", room), map[string]any{"seq": seq}), 200)
+	var left string
+	if err := e.app.Pool.QueryRow(t.Context(), `SELECT string_agg(subject, ',') FROM notifications WHERE user_id = $1 AND read_at IS NULL`, b.p.User).Scan(&left); err != nil || left != "Reminder: stretch" {
+		t.Fatalf("unread in bob's bell after reading the chat: %q (%v)", left, err)
+	}
+
 	// Bob pressing Call at the same moment joins Alice's call.
 	seqB := b.notice(t, room, 1, 0, `{"v":1,"notice":"call","video":false,"key":"y"}`)
 	if jb := must(t, b.do("POST", start, map[string]any{"seq": seqB, "video": false}), 200).body; int64(jb["call"].(map[string]any)["id"].(float64)) != id {

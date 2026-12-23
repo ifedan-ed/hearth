@@ -7,7 +7,7 @@
 // when the person turns them on: never with the first page.
 import { api } from '../api/client'
 import { navigate } from '../lib/router'
-import type { BellChange } from './bellChange'
+import { concerns, type BellChange } from './bellChange'
 
 const SW = '/sw.js'
 
@@ -88,10 +88,7 @@ export async function closeFor(c: BellChange): Promise<void> {
   const reg = await registration()
   for (const n of await reg.getNotifications()) {
     const m = /^hearth-n:(\d+)$/.exec(n.tag)
-    if (!m) continue
-    const id = Number(m[1])
-    const gone = c.t === 'cleared' ? !c.through || id <= c.through : !c.id || id === c.id
-    if (gone) n.close()
+    if (m && concerns(c, Number(m[1]))) n.close()
   }
 }
 

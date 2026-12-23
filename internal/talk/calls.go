@@ -170,15 +170,23 @@ func (s *Service) answered(ctx context.Context, p Person, c Call) {
 	s.heard(ctx, p, c.Room)
 }
 
-// heard takes a call's bell notification as read once the person took the
-// call or said no: every phone showing "Call from" withdraws it. One
-// nobody answered stays, as the missed call it then is.
+// heard takes a chat's calls in the bell as read once the person took the
+// call, said no, or read the chat, where the call's line is (MarkRead):
+// every phone showing "Call from" withdraws it. One nobody answered stays
+// until then, as the missed call it is.
 func (s *Service) heard(ctx context.Context, p Person, room int64) {
+	s.bellRead(ctx, p.ID, "/talk/r/"+itoa(room), push.CallFrom, push.VideoCallFrom)
+}
+
+// bellRead marks the person's bell notifications that open link, with a
+// subject beginning so, as read: what they tell of was read in Talk. Best
+// effort, as the reading itself is done either way.
+func (s *Service) bellRead(ctx context.Context, user int64, link string, begins ...string) {
 	if s.d.Notify == nil {
 		return
 	}
-	if err := s.d.Notify.ReadAt(ctx, p.ID, "talk", "/talk/r/"+itoa(room), push.CallFrom, push.VideoCallFrom); err != nil {
-		s.d.Log.Warn("talk: a call's notification not taken away", "room", room, "err", err)
+	if err := s.d.Notify.ReadAt(ctx, user, "talk", link, begins...); err != nil {
+		s.d.Log.Warn("talk: a notification not marked read", "link", link, "err", err)
 	}
 }
 

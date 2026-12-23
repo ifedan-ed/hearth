@@ -114,11 +114,18 @@ type apnsPayload struct {
 		Badge    int64  `json:"badge"`
 		Sound    string `json:"sound"`
 		ThreadID string `json:"thread-id,omitempty"`
+		Category string `json:"category,omitempty"`
 	} `json:"aps"`
 	ID   int64  `json:"id,omitempty"`
 	Kind string `json:"kind,omitempty"`
 	Link string `json:"link,omitempty"`
 }
+
+// bellCategory is the category of a push of the bell, which the app
+// registers: iOS tells an app that a notification was dismissed only for
+// a category that asks for it, and the app then marks it read. An app
+// that does not know the category takes no notice of it.
+const bellCategory = "bell"
 
 // Send delivers m to one device in an environment. ErrUnregistered means
 // the token is dead and must be forgotten.
@@ -131,6 +138,9 @@ func (a *APNs) Send(ctx context.Context, env, device string, m Message) error {
 	p.APS.Alert.Title, p.APS.Alert.Body = m.Title, m.Body
 	p.APS.Badge, p.APS.Sound, p.APS.ThreadID = m.Badge, "default", m.Kind
 	p.ID, p.Kind, p.Link = m.ID, m.Kind, m.Link
+	if m.ID != 0 {
+		p.APS.Category = bellCategory
+	}
 	body, err := json.Marshal(p)
 	if err != nil {
 		return err

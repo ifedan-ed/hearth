@@ -5,7 +5,6 @@
 package notifications
 
 import (
-	"cmp"
 	"context"
 	"log/slog"
 	"slices"
@@ -204,13 +203,15 @@ func (s *Service) Unread(ctx context.Context, userID int64, without ...string) (
 // Change is what the event stream says when a person's notifications
 // changed (events.Notifications), so every open tab and app of theirs
 // follows at once: T is "read" (ID, or 0 for all), "removed" (ID) or
-// "cleared" (every one up to Through, or all for 0). Unread is the count
-// left.
+// "cleared" (every one up to Through, or all for 0). IDs names them all
+// when only some were read or removed at once; ID is then the newest, for
+// a tab from before IDs. Unread is the count left.
 type Change struct {
-	T       string `json:"t"`
-	ID      int64  `json:"id,omitempty"`
-	Through int64  `json:"through,omitempty"`
-	Unread  int64  `json:"unread"`
+	T       string  `json:"t"`
+	ID      int64   `json:"id,omitempty"`
+	IDs     []int64 `json:"ids,omitempty"`
+	Through int64   `json:"through,omitempty"`
+	Unread  int64   `json:"unread"`
 }
 
 // changed tells the person's open tabs and apps (the event stream) and
@@ -223,45 +224,21 @@ func (s *Service) changed(ctx context.Context, userID int64, c Change) {
 	if n, err := s.Unread(ctx, userID); err == nil {
 		c.Unread = n
 	}
-	s.tell(ctx, userID, c)
-	if s.push != nil {
-		s.push.Badge(userID)
-	}
-}
-
-// tell sends one change, its count filled in, to the person's open tabs and
-// apps.
-func (s *Service) tell(ctx context.Context, userID int64, c Change) {
 	_ = s.hub.Publish(ctx, []int64{userID}, nil, events.Notifications, c)
-}
-
-// changedEach is changed for some of a person's notifications, each named
-// (t: "read" or "removed"): "all of them" would take the others from the
-// open tabs too. The newest are named, eachMost of them, all with the count
-// left: every app reads its list again at the first, every tab's count is
-// right, and a bell open with older ones shows those as they were until it
-// is opened again. No change says "read the list again" to a tab.
-func (s *Service) changedEach(ctx context.Context, userID int64, t string, ids []int64) {
-	if len(ids) == 0 {
-		return
-	}
-	ctx = context.WithoutCancel(ctx)
-	unread, err := s.Unread(ctx, userID)
-	if err != nil {
-		return
-	}
-	slices.SortFunc(ids, func(a, b int64) int { return cmp.Compare(b, a) })
-	for _, id := range ids[:min(len(ids), eachMost)] {
-		s.tell(ctx, userID, Change{T: t, ID: id, Unread: unread})
-	}
 	if s.push != nil {
 		s.push.Badge(userID)
 	}
 }
 
-// eachMost bounds the changes named one by one: well under what a stream
-// holds for a slow reader (events.Sub), which would otherwise be ended.
-const eachMost = 20
+// changedEach is changed for some of a person's notifications (t: "read"
+// or "removed"), all named in one event however many: "all of them" would
+// take the others from the open tabs too, and an event each would run
+// past what a stream holds for a slow reader (events.Sub).
+func (s *Service) changedEach(ctx context.Context, userID int64, t string, ids []int64) {
+	if len(ids) > 0 {
+		s.changed(ctx, userID, Change{T: t, ID: slices.Max(ids), IDs: ids})
+	}
+}
 
 // MarkRead marks one (id > 0) or all (id == 0) as read, all but the kinds
 // in without: an app marks what it shows. When that read something, the
@@ -290,7 +267,8 @@ func (s *Service) MarkRead(ctx context.Context, userID, id int64, without ...str
 
 // ReadAt marks a person's unread notifications of one kind that open link
 // and whose subject begins with one of begins as read: a ringing call's,
-// once they took it on any device, so no phone goes on showing it.
+// once they took it on any device, so no phone goes on showing it, and
+// Talk's once what they tell of was read there.
 func (s *Service) ReadAt(ctx context.Context, userID int64, kind, link string, begins ...string) error {
 	subjects := make([]string, len(begins))
 	for i, b := range begins {

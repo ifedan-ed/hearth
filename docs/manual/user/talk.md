@@ -281,7 +281,8 @@ Replies in a thread do not count towards the chat's unread messages.
 Threads, at the top of the chat list, lists the threads you are in (those
 on a message you wrote, and those you replied to) with their unread
 replies. A burst of replies brings one notification, not one
-per message.
+per message. Reading the thread marks that notification read under the
+bell; reading a chat does the same for its calls.
 
 ## Sharing files and documents
 

@@ -11,6 +11,13 @@
 // returns. Each (re)connection starts with "hello"; screens that keep
 // data on screen catch up on it (onCatchUp), since what happened while
 // the stream was down was never sent.
+//
+// A computer that slept, or changed networks, can leave the stream "open"
+// with nothing at its other end, and the browser says nothing: the page
+// showed what was there before until it was reloaded. Hearth sends a
+// ping every 25 seconds, so a stream silent for longer than two of them
+// is taken for dead and opened anew (looked at when the tab comes into
+// view, when the network returns, and every half minute).
 type Handler = (data: any) => void
 const handlers = new Map<string, Set<Handler>>()
 let source: EventSource | null = null
@@ -31,13 +38,23 @@ const types = ['hello', 'notification', 'notifications', 'session_ended', 'files
 const RETRY_MS = 1000
 const RETRY_MAX_MS = 30_000
 
+// SILENT_MS without a word from the stream, and it is dead: more than two
+// of Hearth's pings (internal/httpapi, pingEvery). heard: the last word,
+// or the opening; look: the regular look at it.
+const SILENT_MS = 60_000
+const LOOK_MS = 30_000
+let heard = 0
+let look: ReturnType<typeof setInterval> | undefined
+
 function open() {
   clearTimeout(timer)
   timer = undefined
+  heard = Date.now()
   const es = new EventSource('/api/v1/events')
   source = es
   for (const t of types) {
     es.addEventListener(t, (e) => {
+      heard = Date.now()
       const data = JSON.parse((e as MessageEvent).data || '{}')
       handlers.get(t)?.forEach((h) => h(data))
       if (t === 'hello') {
@@ -58,9 +75,19 @@ function open() {
   }
 }
 
+// revive replaces a stream that is open and went silent (one still
+// connecting is the browser's own try).
+function revive() {
+  if (!wanted || source?.readyState !== EventSource.OPEN || Date.now() - heard < SILENT_MS) return
+  source.close()
+  missed = true
+  open()
+}
+
 // now opens a closed stream at once (the tab seen again, the network
 // back) instead of waiting out the current pause.
 function now() {
+  revive()
   if (wanted && !source && document.visibilityState === 'visible') open()
 }
 
@@ -69,6 +96,7 @@ export function connect() {
   wanted = true
   addEventListener('online', now)
   document.addEventListener('visibilitychange', now)
+  look = setInterval(revive, LOOK_MS)
   open()
 }
 
@@ -76,6 +104,7 @@ export function disconnect() {
   wanted = false
   clearTimeout(timer)
   timer = undefined
+  clearInterval(look)
   removeEventListener('online', now)
   document.removeEventListener('visibilitychange', now)
   source?.close()

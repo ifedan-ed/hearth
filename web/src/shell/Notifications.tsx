@@ -2,10 +2,12 @@
 // first, with mark-all-read and dismiss. It loads, with its styles, when
 // the bell is first opened; the unread count is the shell's (Shell.tsx).
 // While open it follows the event stream: a new notification, and what
-// was read, dismissed or cleared in another tab or on a phone.
+// was read, dismissed or cleared in another tab or on a phone. When the
+// stream was down (the tab slept, Hearth restarted), it reads the list
+// again.
 import { useEffect, useState } from 'react'
 import { api, type Schemas } from '../api/client'
-import { on } from '../lib/events'
+import { on, onCatchUp } from '../lib/events'
 import { ago } from '../lib/format'
 import { Link } from '../lib/router'
 import { Button, IconButton, Loading } from '../ui/ui'
@@ -15,13 +17,15 @@ import './notifications.css'
 export default function Notifications({ setUnread, close }: { setUnread: (n: number) => void; close: () => void }) {
   const [items, setItems] = useState<Schemas['Notification'][] | null>(null)
   useEffect(() => {
-    api<Schemas['NotificationsOutputBody']>('GET', '/notifications').then((r) => {
+    const load = () => api<Schemas['NotificationsOutputBody']>('GET', '/notifications').then((r) => {
       setItems(r.items ?? [])
       setUnread(r.unread)
     })
+    void load()
     const offs = [
       on('notification', (n) => setItems((xs) => [n, ...(xs ?? [])])),
       on('notifications', (c) => setItems((xs) => xs && applyChange(xs, c, new Date().toISOString()))),
+      onCatchUp(() => void load()),
     ]
     return () => offs.forEach((off) => off())
   }, [setUnread])

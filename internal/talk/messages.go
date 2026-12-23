@@ -442,7 +442,9 @@ func (s *Service) Messages(ctx context.Context, user, room, before, after int64,
 // the last message) and tells their other devices and the room's members,
 // with the count of written messages read (event.N) so a device knows the
 // unread count without counting reactions; the chat's notifications on
-// their Talk phones are taken away (push.Service.ChatRead).
+// their Talk phones are taken away (push.Service.ChatRead), and its calls
+// in the bell are read. A reminder set for oneself stays: the chat does
+// not show it.
 func (s *Service) MarkRead(ctx context.Context, p Person, room, seq int64) (int64, error) {
 	q := store.New(s.d.Pool)
 	got, err := q.TalkMarkRead(ctx, store.TalkMarkReadParams{RoomID: room, UserID: p.ID, Seq: seq})
@@ -458,6 +460,7 @@ func (s *Service) MarkRead(ctx context.Context, p Person, room, seq int64) (int6
 	if s.d.Phones != nil {
 		s.d.Phones.ChatRead(p.ID, room)
 	}
+	s.heard(ctx, p, room)
 	return got.ReadSeq, nil
 }
 

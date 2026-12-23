@@ -144,9 +144,19 @@ func TestTalkThreads(t *testing.T) {
 		t.Fatalf("thread notice jobs: %d", jobs)
 	}
 
-	// Read: no unread there or in the list; the other devices hear it.
+	// Read: no unread there or in the list; the other devices hear it, and
+	// its notice in the bell is read.
+	unreadNotes := func() int64 {
+		return e.dbCount(`SELECT count(*) FROM notifications WHERE user_id = $1 AND link LIKE '%?thread=%' AND read_at IS NULL`, a.p.User)
+	}
+	if n := unreadNotes(); n != 1 {
+		t.Fatalf("%d unread thread notices before reading", n)
+	}
 	must(t, a.do("PUT", fmt.Sprintf("/api/v1/talk/rooms/%d/threads/%d/read", room, root), nil), 204)
 	waitFor(t, lines, `"t":"thread_read"`)
+	if n := unreadNotes(); n != 0 {
+		t.Fatalf("%d thread notices unread in the bell after reading the thread", n)
+	}
 	if r := roomIn(t, a, room); r["threadUnread"].(float64) != 0 {
 		t.Fatalf("after reading: %v", r["threadUnread"])
 	}

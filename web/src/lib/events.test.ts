@@ -106,4 +106,34 @@ describe('events', () => {
     expect(files).toHaveBeenCalledWith({ name: 'a.txt' })
     ev.disconnect()
   })
+
+  it('opens a stream that went silent anew, and catches up', async () => {
+    const ev = await import('./events')
+    const caught = vi.fn()
+    ev.onCatchUp(caught)
+    ev.connect()
+    FakeSource.all[0].send('hello')
+    // Pings keep it, however long.
+    for (let i = 0; i < 20; i++) {
+      vi.advanceTimersByTime(25_000)
+      FakeSource.all[0].send('ping')
+    }
+    expect(FakeSource.all).toHaveLength(1)
+    // The computer sleeps: timers stand still, the clock goes on, and the
+    // stream looks open. Seen again, the tab opens another at once.
+    vi.setSystemTime(Date.now() + 3_600_000)
+    expect(FakeSource.all[0].readyState).toBe(FakeSource.OPEN)
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(FakeSource.all).toHaveLength(2)
+    expect(FakeSource.all[0].readyState).toBe(FakeSource.CLOSED)
+    FakeSource.all[1].send('hello')
+    expect(caught).toHaveBeenCalledTimes(1)
+    // In view all along (the network changed): within a minute and a half.
+    vi.advanceTimersByTime(90_000)
+    expect(FakeSource.all.length).toBeGreaterThan(2)
+    ev.disconnect()
+    const n = FakeSource.all.length
+    vi.advanceTimersByTime(600_000)
+    expect(FakeSource.all).toHaveLength(n)
+  })
 })

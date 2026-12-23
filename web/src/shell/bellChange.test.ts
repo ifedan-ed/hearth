@@ -25,4 +25,10 @@ describe('a change to the notifications made in another tab or app', () => {
     expect(applyChange(list(), { t: 'cleared', unread: 0 }, at)).toEqual([])
     expect(applyChange(list(), { t: 'cleared', through: 2, unread: 1 }, at).map((x) => x.id)).toEqual([3])
   })
+  it('some read or removed elsewhere, however many: exactly those', () => {
+    const many = Array.from({ length: 100 }, (_, i) => ({ id: 100 - i, kind: 'share', subject: '', link: '/', createdAt: at }))
+    const ids = many.map((x) => x.id).filter((id) => id % 10)
+    expect(applyChange(many, { t: 'removed', id: 99, ids, unread: 10 }, at).map((x) => x.id)).toEqual([100, 90, 80, 70, 60, 50, 40, 30, 20, 10])
+    expect(applyChange(many, { t: 'read', id: 99, ids, unread: 10 }, at).filter((x) => !x.readAt)).toHaveLength(10)
+  })
 })

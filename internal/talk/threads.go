@@ -107,8 +107,8 @@ func (s *Service) MyThreads(ctx context.Context, user int64) ([]MyThread, []Sign
 }
 
 // ThreadRead marks every reply of a thread the person is in as read and
-// tells their other devices. A thread they are not in has nothing to
-// mark: no error.
+// tells their other devices; its notice in the bell is read with it. A
+// thread they are not in has nothing to mark: no error.
 func (s *Service) ThreadRead(ctx context.Context, user, room, root int64) error {
 	_, err := store.New(s.d.Pool).TalkThreadRead(ctx, store.TalkThreadReadParams{RoomID: room, Root: root, UserID: user})
 	if db.NotFound(err) {
@@ -118,11 +118,20 @@ func (s *Service) ThreadRead(ctx context.Context, user, room, root int64) error 
 		return err
 	}
 	s.publish(ctx, []int64{user}, event{T: "thread_read", Room: room, Root: root})
+	s.bellRead(ctx, user, threadLink(room, root), threadNews)
 	return nil
 }
 
 // threadKey is the key of a thread's notify job.
 func threadKey(room, root int64) string { return fmt.Sprintf("%d:%d", room, root) }
+
+// threadNews begins the subject of a thread's notice in the bell, and
+// threadLink is where it leads; reading the thread finds it by both.
+const threadNews = "New replies in a thread"
+
+func threadLink(room, root int64) string {
+	return fmt.Sprintf("/talk/r/%d?thread=%d", room, root)
+}
 
 // replied has the thread's people told of a reply a little later: one
 // keyed job per thread, so a burst of replies is one job, moved on by
@@ -159,13 +168,12 @@ func (s *Service) NotifyThread(ctx context.Context, key string) error {
 	if err != nil {
 		return err
 	}
-	subject := "New replies in a thread"
+	subject := threadNews
 	if r.Kind != "direct" && r.Name != "" {
-		subject = "New replies in a thread in " + r.Name
+		subject = threadNews + " in " + r.Name
 	}
-	link := fmt.Sprintf("/talk/r/%d?thread=%d", room, root)
 	for _, w := range who {
-		announce, err := s.d.Notify.Notify(ctx, nil, w.UserID, "talk", subject, link)
+		announce, err := s.d.Notify.Notify(ctx, nil, w.UserID, "talk", subject, threadLink(room, root))
 		if err != nil {
 			return err
 		}

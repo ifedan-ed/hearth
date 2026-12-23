@@ -113,8 +113,14 @@ func TestAPNsSends(t *testing.T) {
 	aps := f.got[0]["aps"].(map[string]any)
 	alert := aps["alert"].(map[string]any)
 	if alert["title"] != "Hearth" || alert["body"] != "Ada shared Plans" || aps["badge"] != 3.0 || aps["thread-id"] != "share" ||
+		aps["category"] != "bell" ||
 		f.got[0]["link"] != "/files?path=/Plans" || f.got[0]["id"] != 7.0 {
 		t.Fatalf("payload: %v", f.got[0])
+	}
+	// A push that is no notification of the bell (the test push) is plain.
+	_ = a.Send(t.Context(), EnvProduction, "abcd", Message{Title: "Hearth", Body: "Test"})
+	if plain := f.got[1]["aps"].(map[string]any); plain["category"] != nil {
+		t.Fatalf("test push: %v", plain)
 	}
 	// The provider token is reused, not signed for every push...
 	_ = a.Send(t.Context(), EnvProduction, "abcd", m)
@@ -125,7 +131,7 @@ func TestAPNsSends(t *testing.T) {
 	now := time.Now()
 	a.now = func() time.Time { return now.Add(jwtLife + time.Minute) }
 	_ = a.Send(t.Context(), EnvProduction, "abcd", m)
-	if f.tokens[2] == f.tokens[1] {
+	if f.tokens[3] == f.tokens[2] {
 		t.Fatal("old token kept")
 	}
 }

@@ -276,6 +276,10 @@ the bell, on the phone also when the app is closed. The app's bell
 shows the same list as the web's: what you read or clear on one device
 is read or cleared on the others.
 
+A notification you swipe away on the phone is marked read on your other
+devices and on the web. It is not deleted: you still find it under the
+bell.
+
 Hearth Talk rings for calls the same way, also when the app is closed,
 with the phone's own call screen.
 
