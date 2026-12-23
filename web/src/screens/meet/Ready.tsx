@@ -57,11 +57,7 @@ export default function Ready({ name, quiet, hold, under, onCamera }: {
   }, [camera.on, onCamera])
   const picture = useRef<HTMLVideoElement>(null)
   useEffect(() => {
-    const el = picture.current
-    if (!el || !camera.track) return
-    el.srcObject = new MediaStream([camera.track])
-    // Safari can leave a picture given to it later standing still.
-    void el.play().catch(() => {})
+    if (picture.current && camera.track) return showOn(picture.current, camera.track)
   }, [camera.track])
   return (
     <>
@@ -79,6 +75,40 @@ export default function Ready({ name, quiet, hold, under, onCamera }: {
       {under && createPortal(<Choices capture={capture} />, under)}
     </>
   )
+}
+
+// showOn shows a camera's track on an element, and sees to it that the
+// picture moves. Safari's engine left two in five standing (black, or on
+// the first frame, some after a few frames) when the element was new, for
+// good: playing it again did nothing, giving it the picture again always
+// freed it (measured on 2026-12-23; LiveKit cures its own tiles so). So a
+// second without a frame, while the page is seen and the camera sends, and
+// it is given again.
+function showOn(el: HTMLVideoElement, track: MediaStreamTrack): () => void {
+  const show = () => {
+    el.srcObject = new MediaStream([track])
+    void el.play().catch(() => {})
+  }
+  show()
+  // Firefox before 132 cannot say when a frame came, and never needed it.
+  if (!('requestVideoFrameCallback' in el)) return () => {}
+  let frames = 0
+  let still = 0
+  let next = el.requestVideoFrameCallback(function seen() {
+    frames++
+    next = el.requestVideoFrameCallback(seen)
+  })
+  const watch = setInterval(() => {
+    // One frame is not a picture that moves.
+    still = frames > 1 || document.hidden || track.muted ? 0 : still + 1
+    frames = 0
+    // A camera that sends nothing at all is left after a few tries.
+    if (still > 0 && still <= 8) show()
+  }, 1000)
+  return () => {
+    clearInterval(watch)
+    el.cancelVideoFrameCallback(next)
+  }
 }
 
 function Toggle({ icon, label, on, onClick }: { icon: IconName; label: string; on: boolean; onClick: () => void }) {

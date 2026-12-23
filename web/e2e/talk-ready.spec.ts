@@ -131,12 +131,19 @@ const joinShows = async (page: Page, camera: boolean) => {
   if (camera) await expect(drawn).not.toHaveAttribute('d', mdiPhoneOutline)
   else await expect(drawn).toHaveAttribute('d', mdiPhoneOutline)
 }
+// moving is how many new frames the person's own picture drew in half a
+// second. Not its time: that goes on while the picture stands still.
 const moving = (page: Page) => page.evaluate(async () => {
   const v = document.querySelector<HTMLVideoElement>('.meet-preview video')
   if (!v) return 0
-  const from = v.currentTime
-  await new Promise((r) => setTimeout(r, 400))
-  return v.videoWidth > 0 ? v.currentTime - from : 0
+  let frames = 0
+  const seen = () => {
+    frames++
+    v.requestVideoFrameCallback(seen)
+  }
+  v.requestVideoFrameCallback(seen)
+  await new Promise((r) => setTimeout(r, 500))
+  return Math.max(0, frames - 1)
 })
 
 test('ready: the person sees, hears and chooses before joining, and nothing is asked without a press', async ({ page, browserName }, info) => {
@@ -227,6 +234,21 @@ test('ready: the person sees, hears and chooses before joining, and nothing is a
   await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
   expect((await media(page)).live).toEqual([])
   expect(policy).toEqual([])
+})
+
+test('ready: the picture moves every time the camera is turned on', async ({ page, browserName }) => {
+  // Safari's engine left two in five standing until the picture was given
+  // to the element again (Ready.tsx, showOn).
+  test.setTimeout(90_000)
+  if (browserName === 'webkit') await safariDevices(page)
+  await standIn(page)
+  await page.goto(link)
+  const { press } = on(page)
+  for (let i = 0; i < 6; i++) {
+    await press('Turn camera on')
+    await expect.poll(() => moving(page), { message: `time ${i + 1}` }).toBeGreaterThan(0)
+    await press('Turn camera off')
+  }
 })
 
 test('ready: refused, missing or pulled out is a sentence, and Join still works', async ({ page, browserName }, info) => {
