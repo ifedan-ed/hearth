@@ -354,6 +354,11 @@ test('the PDF home: new PDF, merge, convert; the Files tab', async ({ page, base
   await expect(page.getByRole('heading', { name: 'Recent PDFs', level: 1 })).toBeVisible()
   await expect(page.getByRole('link', { name: /Cover\.pdf/ })).toBeVisible()
   await shot(page, info, 'pdf-home')
+  // Opened from here, a PDF comes back here, not to its folder.
+  await page.getByRole('link', { name: /Cover\.pdf/ }).click()
+  await expect(page.locator('.pdf-name')).toHaveText('Cover.pdf', { timeout: 30_000 })
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(page).toHaveURL(/\/pdf$/)
   await page.getByRole('button', { name: /New PDF/ }).click()
   await page.getByRole('button', { name: 'Here' }).click()
   await page.getByLabel('Name').fill('Blank three')

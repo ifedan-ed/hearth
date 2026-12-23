@@ -1713,8 +1713,8 @@ private addresses. Without it only an admin's mounts reach your network.
 
 Default: `false`.
 
-Let the web clipper fetch pictures from private and loopback addresses.
-For tests on one machine only.
+Let the web clipper fetch pictures, and Save a web page in Notes fetch
+pages, from private and loopback addresses. For tests on one machine only.
 
 ### COPILOT_WEB_ALLOW_PRIVATE
 

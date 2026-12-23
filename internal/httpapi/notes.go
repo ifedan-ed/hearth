@@ -243,6 +243,8 @@ type nByFileOutput struct {
 
 type nClipInput struct{ Body notes.NoteClip }
 
+type nWebPageInput struct{ Body notes.NoteWebPage }
+
 // nPasteInput is a clipboard: its HTML (when it has any) and its plain
 // text, as the browser or the app read them.
 type nPasteInput struct {
@@ -529,6 +531,14 @@ func (s *Server) registerNotes() {
 	// rows) is read here, by the page file's own reader, for every editor
 	// alike (internal/notes/paste). It reads nothing of the person's and
 	// stores nothing.
+	register(s, reg(huma.Operation{OperationID: "notes-web-page", Method: http.MethodPost, Path: "/notes/web-page",
+		Summary: "Fetch a web page and save its main text and pictures as a page", DefaultStatus: 201}), Member,
+		func(ctx context.Context, in *nWebPageInput) (*nByFileOutput, error) {
+			id, err := s.notebook.SaveWebPage(ctx, fuser(principal(ctx)), in.Body)
+			out := &nByFileOutput{}
+			out.Body.ID = id
+			return out, err
+		})
 	register(s, reg(huma.Operation{OperationID: "notes-paste", Method: http.MethodPost, Path: "/notes/paste",
 		Summary: "Turn a clipboard (HTML with a table, Markdown, tab-separated rows) into a page's blocks", MaxBodyBytes: notePasteBody}), Device,
 		func(_ context.Context, in *nPasteInput) (*nPasteOutput, error) {

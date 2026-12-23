@@ -260,14 +260,46 @@ if their share lets them. Anyone else who is signed in sees the same
 read-only page as everyone else. To let someone add a notebook to their
 Notes, share it with them; a link alone does not.
 
-## Clipping from the web
+## Saving pages from the web
 
-1. Go to Settings > Notes.
-2. Under Web clipper, drag Clip to Hearth to your browser's bookmarks
-   bar.
-3. On any web page, click the bookmark. It clips your selection, or the
-   page's main text when nothing is selected, with its pictures.
-4. Choose the Section and click Save to Notes.
+There are two ways: by a page's address, which works everywhere, and with
+the web clipper in a computer's browser.
+
+### Save a web page
+
+1. In Notes, open the navigation and click Save a web page.
+2. Paste the page's address, choose the Section and click Save.
+
+Hearth fetches the page and keeps its main text and pictures, with a link
+to where it came from. Menus, adverts and forms are left out.
+
+> Note: Hearth sees the page as someone who is not signed in there. For a
+> page behind a sign-in, or one that says Hearth found no text on it, open
+> it in your browser and use the web clipper.
+
+### The web clipper
+
+Go to Settings > Notes. Under Web clipper:
+
+1. Show the bookmarks bar: press Ctrl+Shift+B (Cmd+Shift+B on a Mac).
+2. Drag Clip to Hearth to it.
+3. On a web page, click Clip to Hearth in the bar.
+
+If dragging does not work, click Copy the code, make a new bookmark in your
+browser and paste the code as its address.
+
+The clipper takes what you selected, or the page's main text when nothing
+is selected, with its pictures. A Hearth tab opens: choose the Section and
+click Save to Notes.
+
+A browser can hand over only so much at once. A very long page is
+shortened: the clipper says that its end is left out, and so does the
+note. Save a web page takes such a page whole.
+
+> Note: If the clipper says the browser stopped the new tab, allow pop-ups
+> for that page and click it again. A clipper made before December 2026
+> goes on working; to have a long page shortened instead of lost, delete
+> that bookmark and add it again.
 
 ## Importing notes
 

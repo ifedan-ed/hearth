@@ -1,6 +1,7 @@
 package notes
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -11,6 +12,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"golang.org/x/net/html/charset"
 
 	"hearth/internal/fault"
 	"hearth/internal/files"
@@ -36,12 +39,30 @@ type NoteClip struct {
 	// Selection: HTML is what the person selected (kept whole); otherwise
 	// it is the page, and its main text is picked out.
 	Selection bool `json:"selection,omitempty"`
+	// Shortened: the page was too long for the clipper to send whole, and
+	// its end is left out; the note says so.
+	Shortened bool `json:"shortened,omitempty"`
 }
+
+// NoteWebPage names a web page to save.
+type NoteWebPage struct {
+	SectionID int64  `json:"sectionId" required:"true"`
+	URL       string `json:"url" required:"true" minLength:"1" maxLength:"4096"`
+}
+
+// ErrNoText: a page whose words are not in what its site sends.
+var ErrNoText = fault.Invalid("page_no_text", "Hearth found no text on that page. It may ask for a sign-in, or be put together in the browser: open it there and use the web clipper")
+
+// webPageMax is the most a saved page's HTML may be.
+const webPageMax = 8 << 20
 
 // NoteClip limits: pictures per clip and bytes per picture.
 const (
 	clipPictures   = 40
 	clipPictureMax = 10 << 20
+	// clipPictureTime is how long a clip waits for its pictures in all:
+	// those not here by then are left out, and the text is kept.
+	clipPictureTime = 60 * time.Second
 )
 
 // clipClient fetches clipped pictures: addresses on the open internet
@@ -58,8 +79,46 @@ func clipClient(allowPrivate bool) *http.Client {
 	}}
 }
 
+// SaveWebPage fetches a web page and saves its main text and pictures as
+// a page of a section, as the clipper does with a page open in the
+// browser. It answers the new page's id.
+func (s *Service) SaveWebPage(ctx context.Context, u files.User, in NoteWebPage) (string, error) {
+	// Refused before anything is fetched when it could not be kept.
+	sec, _, err := s.visibleDir(ctx, u, in.SectionID, "section")
+	if err != nil {
+		return "", err
+	}
+	if !sec.Perm.Has(files.PermCreate) {
+		return "", files.ErrForbidden
+	}
+	addr := strings.TrimSpace(in.URL)
+	if !strings.Contains(addr, "://") {
+		addr = "https://" + addr // As people write one: example.org/bread.
+	}
+	p, err := s.links.Page(ctx, addr, webPageMax)
+	if err != nil {
+		return "", err
+	}
+	// The charset is the header's, else the page's own <meta>.
+	r, err := charset.NewReader(bytes.NewReader(p.Body), p.Type)
+	if err != nil {
+		return "", fault.Invalid("bad_clip", "The page could not be read")
+	}
+	body, err := io.ReadAll(r)
+	if err != nil {
+		return "", fault.Invalid("bad_clip", "The page could not be read")
+	}
+	return s.clip(ctx, u, NoteClip{SectionID: in.SectionID, URL: p.URL, HTML: string(body)}, true)
+}
+
 // ClipPage makes a page from a clip in a section and answers its id.
 func (s *Service) ClipPage(ctx context.Context, u files.User, in NoteClip) (string, error) {
+	return s.clip(ctx, u, in, false)
+}
+
+// clip is both: fetched says Hearth read the page itself, and then a page
+// with no text is refused (a clip is what the person saw).
+func (s *Service) clip(ctx context.Context, u files.User, in NoteClip, fetched bool) (string, error) {
 	sec, _, err := s.visibleDir(ctx, u, in.SectionID, "section")
 	if err != nil {
 		return "", err
@@ -74,16 +133,18 @@ func (s *Service) ClipPage(ctx context.Context, u files.User, in NoteClip) (stri
 		}
 	}
 	notebook := path.Dir(sec.Path)
-	fetched := 0
+	picCtx, cancel := context.WithTimeout(ctx, clipPictureTime)
+	defer cancel()
+	stored := 0
 	pics := func(src string, svg []byte) string {
-		if fetched >= clipPictures {
+		if stored >= clipPictures || picCtx.Err() != nil {
 			return ""
 		}
-		data, name, ok := s.fetchPicture(ctx, src, svg)
+		data, name, ok := s.fetchPicture(picCtx, src, svg)
 		if !ok {
 			return ""
 		}
-		fetched++
+		stored++
 		r, err := s.storeBytes(ctx, u, notebook, name, data)
 		if err != nil {
 			s.log.WarnContext(ctx, "notes: clipped picture not stored", "err", err)
@@ -96,6 +157,9 @@ func (s *Service) ClipPage(ctx context.Context, u files.User, in NoteClip) (stri
 	if err != nil {
 		return "", fault.Invalid("bad_clip", "The clip could not be read")
 	}
+	if fetched && strings.TrimSpace(doc.PlainText(res.Doc)) == "" {
+		return "", ErrNoText
+	}
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
 		title = res.Title
@@ -105,10 +169,14 @@ func (s *Service) ClipPage(ctx context.Context, u files.User, in NoteClip) (stri
 	}
 	d := res.Doc
 	if base != nil {
+		when := " on " + time.Now().Format("2 January 2006")
+		if in.Shortened {
+			when += ", without its end: the page was too long for the clipper"
+		}
 		src := &doc.Node{Type: "paragraph", Content: []*doc.Node{
 			{Type: "text", Text: "Clipped from "},
 			{Type: "text", Text: base.Host + base.EscapedPath(), Marks: []doc.Mark{{Type: "link", Attrs: map[string]any{"href": base.String()}}}},
-			{Type: "text", Text: " on " + time.Now().Format("2 January 2006")},
+			{Type: "text", Text: when},
 		}}
 		d.Content = append([]*doc.Node{src}, d.Content...)
 	}

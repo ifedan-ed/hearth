@@ -37,6 +37,9 @@ export default function Home(props: ScreenProps) {
   return <AppFrame navigation={navigation}>{hosted ? <hosted.view {...props} /> : <Recent tool={tool} />}</AppFrame>
 }
 
+// A PDF opened from here comes back here, not to its folder (lib/from.ts).
+const pdfHref = (id: number) => `/pdf/${id}?from=/pdf`
+
 // Recent is the PDF home's own view: the PDFs worked on lately, with the
 // open tool's dialog over it.
 function Recent({ tool }: { tool: Tool }) {
@@ -44,7 +47,7 @@ function Recent({ tool }: { tool: Tool }) {
   const [error, setError] = useState<unknown>(null)
   const [folder, setFolder] = useState('')
   useEffect(() => { pdfApi.recent().then((r) => setRecent(r.files), setError) }, [])
-  const open = (id: number) => navigate(`/pdf/${id}`)
+  const open = (id: number) => navigate(pdfHref(id))
   const close = () => { setFolder(''); navigate('/pdf', true) }
   return (
     // On a phone the navigation (and its New PDF) is folded away, so the
@@ -55,7 +58,7 @@ function Recent({ tool }: { tool: Tool }) {
         {recent === null ? <Loading /> : recent.length === 0 ? <Empty icon="pdf" text="No PDFs yet" /> : (
           <ul className="pdf-recent">
             {recent.map((f) => (
-              <li key={f.id}><Link href={`/pdf/${f.id}`}>
+              <li key={f.id}><Link href={pdfHref(f.id)}>
                 <Icon name="pdf" size={24} /><span className="pdf-recent-name">{f.name}</span>
                 <span className="muted">{folderOf(f.path)}</span><span className="muted">{size(f.size)}</span>
               </Link></li>

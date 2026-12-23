@@ -36,6 +36,7 @@ import (
 	"hearth/internal/events"
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/linkfetch"
 )
 
 // Root is the folder, in each person's Files, that holds their notebooks.
@@ -78,6 +79,8 @@ type Service struct {
 	// web fetches clipped pages' pictures (netguard keeps it off private
 	// addresses unless the tests allow them).
 	web *http.Client
+	// links fetches a page a person named (Save a web page).
+	links *linkfetch.Fetcher
 	// cache keeps page files parsed by etag (cache.go).
 	cache *fileCache
 }
@@ -89,8 +92,9 @@ type Deps struct {
 	Hub   *events.Hub
 	KV    valkey.Client
 	Log   *slog.Logger
-	// ClipAllowPrivate lets the clipper fetch pictures from private and
-	// loopback addresses (tests on one machine only).
+	// ClipAllowPrivate lets the clipper fetch pictures, and Save a web page
+	// its page, from private and loopback addresses (tests on one machine
+	// only).
 	ClipAllowPrivate bool
 }
 
@@ -98,7 +102,7 @@ type Deps struct {
 // changed through any door is reindexed and the default folder is kept
 // whichever door asks to delete or rename it (keeps).
 func New(d Deps) *Service {
-	s := &Service{pool: d.Pool, files: d.Files, hub: d.Hub, kv: d.KV, log: d.Log, web: clipClient(d.ClipAllowPrivate), cache: newFileCache(cacheBudget)}
+	s := &Service{pool: d.Pool, files: d.Files, hub: d.Hub, kv: d.KV, log: d.Log, web: clipClient(d.ClipAllowPrivate), links: linkfetch.New(d.ClipAllowPrivate), cache: newFileCache(cacheBudget)}
 	if d.Files != nil {
 		d.Files.SetHooks("home", nil, observer{s}, nil)
 		d.Files.AddKeeper(Root, s.keeps)

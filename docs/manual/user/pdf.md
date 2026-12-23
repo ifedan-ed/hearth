@@ -26,7 +26,8 @@ Signing.
 
 Across the top of the workspace are:
 
-- Back to files, the file's name, and on the right Read (opens the PDF in
+- Back to files (Back when you opened the PDF from the PDF app, which it
+  returns to), the file's name, and on the right Read (opens the PDF in
   the [Reader](reader.md)), Sign, Save and Download.
 - The toolbar. Its first group sets what a click on a page does: Select
   and fill in, Highlight, Draw, Text box, Stamp, Comment and Tick or cross.

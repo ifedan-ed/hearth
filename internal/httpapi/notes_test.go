@@ -327,6 +327,9 @@ func TestNotesEveryEndpointChecksAccess(t *testing.T) {
 		{method: "POST", path: "/api/v1/notes/tags/rename", body: map[string]any{"from": "team", "to": "team/plan"}},
 		{method: "GET", path: "/api/v1/notes/by-file/" + itoa(num(t, p, "fileId")), read: true},
 		{method: "POST", path: "/api/v1/notes/clip", body: map[string]any{"sectionId": sec, "url": "https://example.org/a", "html": "<p>clipped</p>", "selection": true}},
+		// Refused for its address once the section is known to be theirs to
+		// write in (409s and address refusals pass the access check).
+		{method: "POST", path: "/api/v1/notes/web-page", body: map[string]any{"sectionId": sec, "url": "http://127.0.0.1/"}},
 		// Reading a clipboard touches nobody's notes: anyone signed in.
 		{method: "POST", path: "/api/v1/notes/paste", body: map[string]any{"text": "# Title"}, read: true},
 		{method: "POST", path: "/api/v1/notes/import?kind=markdown&name=Imp", body: zipOfNote(t), read: true},
@@ -400,7 +403,9 @@ func TestNotesEveryEndpointChecksAccess(t *testing.T) {
 
 // passed: the call got past the access check (a 409 is a name taken or a
 // state already started: refused for what it asked, not for who asked).
-func passed(r resp) bool { return r.status < 400 || r.status == 409 }
+func passed(r resp) bool {
+	return r.status < 400 || r.status == 409 || r.body["code"] == "link_private"
+}
 
 // matchPath compares an OpenAPI path ("/notes/pages/{id}") with a real one.
 func matchPath(pattern, real string) bool {
@@ -656,6 +661,71 @@ func TestNotesClipper(t *testing.T) {
 	pg = must(t, w2.dan.do("GET", "/api/v1/notes/pages/"+r.body["id"].(string), nil), 200)
 	if b := fileText(t, w2.dan, pg.body["path"].(string)); strings.Contains(b, "_resources") || !strings.Contains(b, "Knead") {
 		t.Fatalf("private picture fetched:\n%s", b)
+	}
+}
+
+// TestNotesSaveWebPage: a page named by its address is fetched by Hearth,
+// its main text and pictures kept, its letters read by the charset it
+// says; what is no page, has no text or is not on the internet is
+// refused in words, and nothing is made.
+func TestNotesSaveWebPage(t *testing.T) {
+	article := `<nav>menu</nav><article><h1>Brot</h1><p>Knete den Teig f` + "\xfc" + `r zehn Minuten, dann lass ihn gehen. Backe bei zweihundert Grad, bis er hohl klingt.</p>
+<p>Mehl, Wasser, Salz und Hefe sind alles, was er braucht; die Zeit macht den Rest der Arbeit.</p><img src="pic.png" alt="Laib"></article>`
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/old":
+			http.Redirect(w, r, "/deep/brot", http.StatusFound)
+		case "/deep/brot":
+			w.Header().Set("Content-Type", "text/html; charset=iso-8859-1")
+			_, _ = w.Write([]byte("<html><head><title>Brot</title></head><body>" + article + "</body></html>"))
+		case "/deep/pic.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(tinyPNG())
+		case "/app":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(`<html><head><title>App</title></head><body><div id="root"></div><script>draw()</script></body></html>`))
+		case "/file.pdf":
+			w.Header().Set("Content-Type", "application/pdf")
+			_, _ = w.Write([]byte("%PDF-1.7"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer site.Close()
+	w := newNotesWorld(t, func(c *config.Config) { c.Notes.ClipAllowPrivate = true })
+	d := w.dan
+	_, sec := w.notebook(t, d, "Web")
+	save := func(c *client, sec int64, u string, want int) resp {
+		t.Helper()
+		return must(t, c.do("POST", "/api/v1/notes/web-page", map[string]any{"sectionId": sec, "url": u}), want)
+	}
+	r := save(d, sec, site.URL+"/old#top", 201)
+	pg := must(t, d.do("GET", "/api/v1/notes/pages/"+r.body["id"].(string), nil), 200)
+	body := fileText(t, d, pg.body["path"].(string))
+	for _, want := range []string{"Clipped from", "Teig für zehn Minuten", "](../_resources/", "source: " + site.URL + "/deep/brot\n"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the saved page lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "menu") || pg.body["title"] != "Brot" {
+		t.Errorf("%v:\n%s", pg.body["title"], body)
+	}
+	for u, code := range map[string]string{"/app": "page_no_text", "/file.pdf": "link_not_page", "/gone": "link_status"} {
+		if r := save(d, sec, site.URL+u, 422); r.body["code"] != code {
+			t.Errorf("%s: %s", u, r.raw)
+		}
+	}
+	if r := save(d, sec, "ftp://example.org/x", 422); r.body["code"] != "link_scheme" {
+		t.Errorf("ftp: %s", r.raw)
+	}
+	if n := len(must(t, d.do("GET", fmt.Sprintf("/api/v1/notes/sections/%d/pages", sec), nil), 200).body["pages"].([]any)); n != 1 {
+		t.Errorf("%d pages after one was saved and four refused", n)
+	}
+	// Without the test switch the site, on this machine, is not reached.
+	w2 := newNotesWorld(t)
+	_, sec2 := w2.notebook(t, w2.dan, "Web")
+	if r := save(w2.dan, sec2, site.URL+"/deep/brot", 422); r.body["code"] != "link_private" {
+		t.Errorf("a private address: %s", r.raw)
 	}
 }
 

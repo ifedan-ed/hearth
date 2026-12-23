@@ -51,7 +51,6 @@ export const napi = {
   search: (q: string) => api<{ pages: PageRef[] }>('GET', `${P}/search?q=${encodeURIComponent(q)}`).then((r) => r.pages),
   recent: () => api<{ pages: PageRef[] }>('GET', `${P}/recent`).then((r) => r.pages),
   byFile: (fileId: number) => api<{ id: string }>('GET', `${P}/by-file/${fileId}`).then((r) => r.id),
-  clip: (c: { sectionId: number; url: string; title?: string; html: string; selection?: boolean }) => api<{ id: string }>('POST', `${P}/clip`, c).then((r) => r.id),
   // paste: a clipboard that may be more than words (HTML with a table,
   // Markdown, tab-separated rows) as blocks of a page; kind is empty
   // when there is nothing to convert (internal/notes/paste).

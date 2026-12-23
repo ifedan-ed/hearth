@@ -8972,6 +8972,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notes/web-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fetch a web page and save its main text and pictures as a page */
+        post: operations["notes-web-page"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notifications": {
         parameters: {
             query?: never;
@@ -22648,6 +22665,7 @@ export interface components {
             /** Format: int64 */
             sectionId: number;
             selection?: boolean;
+            shortened?: boolean;
             title?: string;
             url: string;
         };
@@ -22808,6 +22826,11 @@ export interface components {
             tab: string;
             /** Format: int64 */
             userId: number;
+        };
+        NoteWebPage: {
+            /** Format: int64 */
+            sectionId: number;
+            url: string;
         };
         Notebook: {
             canEdit: boolean;
@@ -49144,6 +49167,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NoteTagRenamed"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "notes-web-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteWebPage"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NByFileOutputBody"];
                 };
             };
             /** @description Error */

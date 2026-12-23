@@ -153,6 +153,8 @@ fi
 # Uploads from a link (web/e2e/link-upload.spec.ts): the spec's own file
 # server is on 127.0.0.1, which only this switch lets the fetcher reach.
 export FILES_LINK_ALLOW_PRIVATE=true
+# Notes' Save a web page and clipped pictures: the test's own site.
+export NOTES_CLIP_ALLOW_PRIVATE=true
 # People's own storage and backup targets (web/e2e/personal-backups.spec.ts):
 # the throwaway WebDAV server is on 127.0.0.1 too.
 export EXTERNAL_OWN_ALLOW_PRIVATE=true

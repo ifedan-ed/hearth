@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { dark, emptyInk, fromSVG, merge, newInkWidth, toInk, toSVG, type Ink } from './ink'
 import { fileURL, resolvePath, toB64, fromB64 } from './napi'
-import { bookmarklet } from './Clip'
+import { bookmarklet } from './bookmarklet'
 import { mayNeedReading } from './paste'
 
 const stroke = (id: string, x = 10) => ({ id, c: '#0070ad', s: 4, p: [[x, 10, 0.5], [x + 20, 20, 0.6], [x + 40, 15, 0.7]] as [number, number, number][] })
@@ -70,8 +70,9 @@ describe('paths and bytes', () => {
   })
   it('make a bookmarklet for this Hearth', () => {
     const js = bookmarklet('https://hearth.example')
-    expect(js.startsWith('javascript:(()=>{')).toBe(true)
-    expect(js).toContain('"https://hearth.example/notes/clip"')
+    expect(js.startsWith('javascript:')).toBe(true)
+    expect(js).not.toMatch(/[\s"<>#]/)
+    expect(decodeURIComponent(js)).toContain('"https://hearth.example/notes/clip"')
   })
 })
 

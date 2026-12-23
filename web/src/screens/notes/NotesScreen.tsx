@@ -33,6 +33,7 @@ import { dayLabel, isDiary } from './diary'
 import './notes.css'
 import '../../ui/shared.css'
 
+const SavePage = lazy(() => import('./SavePage'))
 // The import dialog, with its styles, loads when it is opened.
 const ImportDialog = lazy(() => import('./Import').then((m) => ({ default: m.ImportDialog })))
 // Choosing a colour or a section, when it is asked.
@@ -56,6 +57,7 @@ type Dialogs =
   | { kind: 'place'; sec: Section; nb: Notebook; merge: boolean }
   | { kind: 'pick'; title: string; action: string; run: (section: number) => Promise<void> }
   | { kind: 'import' }
+  | { kind: 'save' }
 
 // roomBeyondSheet says whether the open page's pane is wider than the
 // sheet with its margins: the width notes.css's note-scroll container
@@ -109,7 +111,7 @@ function Notes({ path, me }: { path: string; me: number }) {
   // led to no page or notebook of this person's.
   const [sectionError, setSectionError] = useState<unknown>(null)
   const [gone, setGone] = useState<{ path: string; what: 'note' | 'notebook' } | null>(null)
-  const [dialog, setDialog] = useState<Dialogs | null>(null)
+  const [dialog, setDialog] = useState<Dialogs | null>(search === '?save' ? { kind: 'save' } : null)
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; actions: MenuAction[] } | null>(null)
   const [panel, setPanel] = useState<{ item: Item; section: string } | null>(null)
   const [loadNo, setLoadNo] = useState(0)
@@ -456,6 +458,7 @@ function Notes({ path, me }: { path: string; me: number }) {
         <Button kind="primary" icon="plus" onClick={() => void newPage()}>New page</Button>
       } footer={
         <>
+          <NavItem name="Save a web page" icon="globe" onClick={() => setDialog({ kind: 'save' })} />
           <NavItem name="Import notes" icon="importIn" onClick={() => setDialog({ kind: 'import' })} />
           <NavSettings name="Notes settings" href="/settings/notes" />
         </>
@@ -582,6 +585,7 @@ function Notes({ path, me }: { path: string; me: number }) {
         {dialog?.kind === 'place' && <PlaceSection {...dialog} books={books ?? []} onClose={() => setDialog(null)} onDone={(id) => { void loadBooks(); navigate(`/notes/s/${id}`); void loadPages(id); reload() }} />}
         {dialog?.kind === 'pick' && <SectionPicker books={books ?? []} title={dialog.title} action={dialog.action} onPick={dialog.run} onClose={() => setDialog(null)} />}
       </Suspense>
+      {dialog?.kind === 'save' && <Suspense fallback={null}><SavePage onClose={() => setDialog(null)} onSaved={(id) => { void loadBooks(); void loadPages(id) }} /></Suspense>}
       {dialog?.kind === 'import' && <Suspense fallback={null}><ImportDialog open onClose={() => setDialog(null)} onDone={() => void loadBooks()} /></Suspense>}
     </AppFrame>
   )

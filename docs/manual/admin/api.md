@@ -424,6 +424,21 @@ A merge answers 409 for an end-to-end encrypted folder
 (`crypt_boundary`). When one file cannot be moved, a merge answers why (423
 when it is locked) and leaves both sections as they were.
 
+## Saving web pages in notes
+
+- `POST /api/v1/notes/web-page` with `sectionId` and `url` fetches a web
+  page and saves its main text and pictures as a page of the section. It
+  answers the new page's `id`. The address must be on the open internet;
+  Hearth follows at most five redirects and reads at most 8 MB. It answers
+  422 when the address is no web page (`link_not_page`), answers an error
+  (`link_status`), is not on the open internet (`link_private`) or has no
+  text (`page_no_text`).
+- `POST /api/v1/notes/clip`, which the web clipper uses, takes the page's
+  `html` instead, with `selection` when it is what the person selected and
+  `shortened` when its end is left out.
+
+Both need the right to add pages to the section, and refuse guests.
+
 ## Webhooks and bots
 
 A Talk webhook lets a service post into a Standard chat:
