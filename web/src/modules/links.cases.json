@@ -1,0 +1,97 @@
+{
+  "home": [
+    {"path": "/", "says": null}
+  ],
+  "mail": [
+    {"path": "/mail", "says": null}
+  ],
+  "talk": [
+    {"path": "/talk/r/:room", "says": "This chat doesn't exist"},
+    {"path": "/talk/join/AAAAAAAAAAAAAAAAAAAAAA", "says": "This link does not work"}
+  ],
+  "files": [
+    {"path": "/files/id/:file", "says": "This file or folder doesn't exist"},
+    {"path": "/files/all/No%20such%20folder", "says": "This file or folder doesn't exist"},
+    {"path": "/files/all?open=:file", "says": "This file or folder doesn't exist"},
+    {"path": "/files/shared", "says": null}
+  ],
+  "calendar": [
+    {"path": "/calendar/day/2027-03-27?event=:event", "says": "This event doesn't exist"}
+  ],
+  "appointments": [
+    {"path": "/appointments/pages/:bookingPage", "says": "This booking page doesn't exist"},
+    {"path": "/appointments/polls/:poll", "says": "This poll doesn't exist"}
+  ],
+  "contacts": [
+    {"path": "/contacts/c/:contact", "says": "This contact doesn't exist"}
+  ],
+  "tasks": [
+    {"path": "/tasks/t/:task", "says": "This task doesn't exist"}
+  ],
+  "notes": [
+    {"path": "/notes/p/:note", "says": "This page doesn't exist"},
+    {"path": "/notes/s/:section", "says": "This notebook doesn't exist"},
+    {"path": "/notes/shared/:none", "says": "This notebook doesn't exist"},
+    {"path": "/notes/file/:file", "says": "This page doesn't exist"}
+  ],
+  "deck": [
+    {"path": "/deck/board/:board", "says": "This board doesn't exist"}
+  ],
+  "tables": [
+    {"path": "/tables/:table", "says": "This table doesn't exist"}
+  ],
+  "forms": [
+    {"path": "/forms/:form", "says": "This form doesn't exist"}
+  ],
+  "teams": [
+    {"path": "/teams/:team", "says": "This team doesn't exist"}
+  ],
+  "spaces": [
+    {"path": "/spaces/:space", "says": "This space doesn't exist, or you're not a member"},
+    {"path": "/spaces/:space/lists/:list", "says": "This space doesn't exist, or you're not a member"}
+  ],
+  "settings": [
+    {"path": "/settings/profile", "says": null}
+  ],
+  "help": [
+    {"path": "/help", "says": null},
+    {"path": "/help/admin", "says": "Only administrators can open this page"}
+  ],
+  "admin": [
+    {"path": "/admin/users", "says": "Only administrators can open this page"}
+  ],
+  "office": [
+    {"path": "/office/:file", "says": null}
+  ],
+  "copilot": [
+    {"path": "/copilot/c/:none", "says": ["This chat doesn't exist", "Copilot isn't available to this account"]},
+    {"path": "/copilot/shared/none", "says": ["This chat doesn't exist", "Copilot isn't available to this account"]}
+  ],
+  "reader": [
+    {"path": "/reader/:file", "says": "This file or folder doesn't exist"}
+  ],
+  "pdf": [
+    {"path": "/pdf/:file", "says": ["This file or folder doesn't exist", "PDF isn't available to this account"]},
+    {"path": "/pdf/signing/requests/:none", "says": ["This signing request doesn't exist", "PDF isn't available to this account"]},
+    {"path": "/pdf/signing/new?draft=:none", "says": ["This signing request doesn't exist", "PDF isn't available to this account"]}
+  ],
+  "passwords": [
+    {"path": "/passwords", "says": null}
+  ],
+  "photos": [
+    {"path": "/photos", "says": null}
+  ],
+  "typst": [
+    {"path": "/typst/:file", "says": "This file or folder doesn't exist"}
+  ],
+  "devices": [
+    {"path": "/connect/none", "says": "This link is no longer valid"},
+    {"path": "/connect/app/none", "says": "This sign-in has ended"}
+  ],
+  "references": [
+    {"path": "/references/:none", "says": "This library doesn't exist"}
+  ],
+  "search": [
+    {"path": "/search?q=garden", "says": null}
+  ]
+}

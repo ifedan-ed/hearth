@@ -428,7 +428,7 @@ func TestSpaceUses(t *testing.T) {
 	}
 	// The team's space, set up as a family's: managers only.
 	must(t, w.member.do("POST", w.base+"/set-up", map[string]any{"use": "family"}), 403)
-	must(t, w.owner.do("POST", w.base+"/set-up", map[string]any{"use": "family"}), 200)
+	must(t, w.owner.do("POST", w.base+"/set-up", map[string]any{"use": "family", "replaceHome": true}), 200)
 	home = must(t, w.owner.do("GET", "/api/v1/space-at/"+w.slug, nil), 200)
 	if !strings.Contains(string(home.raw), "Chores") && !strings.Contains(string(home.raw), "Coming up") {
 		t.Errorf("family home: %s", home.raw)

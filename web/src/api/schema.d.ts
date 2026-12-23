@@ -12824,6 +12824,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/space-at/{slug}/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask a space's managers to be let in; the answer is the same whether or not the space exists */
+        post: operations["space-join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/space-comments/held": {
         parameters: {
             query?: never;
@@ -13044,6 +13061,40 @@ export interface paths {
         get: operations["space-contents"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/join-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who asks to join a space (full control) */
+        get: operations["space-join-requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/join-requests/{user}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Let someone who asked into a space, or decline (full control) */
+        post: operations["space-join-decide"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13804,9 +13855,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** What each use would add to a space, and what of it is there (full control) */
+        get: operations["space-set-up-plan"];
         put?: never;
-        /** Make a space ready for a use: a family, club, project or class (full control) */
+        /** Make a space ready for a use, adding what is missing: a family, club, project or class (full control) */
         post: operations["space-set-up"];
         delete?: never;
         options?: never;
@@ -21176,6 +21228,28 @@ export interface components {
             lanes: components["schemas"]["LaneState"][];
             load?: components["schemas"]["JobLoad"];
         };
+        JoinDecideInputBody: {
+            approve?: boolean;
+            /**
+             * @description Approved: what they may do
+             * @enum {string}
+             */
+            level?: "read" | "edit";
+        };
+        JoinRequest: {
+            /** Format: date-time */
+            askedAt: string;
+            /**
+             * Format: int64
+             * @description The person
+             */
+            id: number;
+            name: string;
+            username: string;
+        };
+        JoinRequestList: {
+            requests: components["schemas"]["JoinRequest"][];
+        };
         KerberosAdminLinkInputBody: {
             principal: string;
             username: string;
@@ -25272,8 +25346,13 @@ export interface components {
             userAgent: string;
         };
         SetUpInputBody: {
+            replaceHome?: boolean;
             /** @enum {string} */
             use: "family" | "club" | "project" | "class";
+        };
+        SetUpPlan: {
+            homeEdited: boolean;
+            uses: components["schemas"]["UsePlan"][];
         };
         Settings: {
             /** @enum {string} */
@@ -28017,6 +28096,18 @@ export interface components {
         UsageOutputBody: {
             /** Format: int64 */
             used: number;
+        };
+        UsePart: {
+            /** @enum {string} */
+            kind: "list" | "page";
+            title: string;
+        };
+        UsePlan: {
+            missing: components["schemas"]["UsePart"][];
+            present: components["schemas"]["UsePart"][];
+            setUp: boolean;
+            /** @enum {string} */
+            use: "family" | "club" | "project" | "class";
         };
         User: {
             /** Format: date-time */
@@ -57669,6 +57760,35 @@ export interface operations {
             };
         };
     };
+    "space-join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "space-comments-held": {
         parameters: {
             query?: never;
@@ -58231,6 +58351,71 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Contents"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-join-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinRequestList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-join-decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                user: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinDecideInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -60263,6 +60448,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BodyStruct { Hits ListSpaceHit \"json:\\\"hits\\\"\" }Body"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-set-up-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetUpPlan"];
                 };
             };
             /** @description Error */

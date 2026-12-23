@@ -15,6 +15,7 @@ import { currentBoot } from '../../lib/boot'
 import { whenIdle } from '../../lib/idle'
 import { lazyScreen, type Badge, type NewFileContext, type NewFileEntry, type SelectionAction } from '../../shell/modules'
 import { useRegistry } from '../../shell/registry'
+import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, Empty, ErrorText, IconButton, Switch, toast } from '../../ui/ui'
 import { Details, paneSections } from './Details'
 import { viewable } from './viewerKinds'
@@ -104,6 +105,8 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // put back only over its own folder's rows.
   const [listed, setListed] = useState<string | null>(null)
   const [error, setError] = useState<unknown>(null)
+  // lost: the folder a ?open= link's file was not in (a share that ended).
+  const [lost, setLost] = useState('')
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>(() => ({ key: stored('hearth-files-sort', 'name') as SortKey, asc: stored('hearth-files-asc', '1') === '1' }))
   // The view (docs/decisions.md, "Files' views"): List or Grid is the
   // person's way of seeing folders, kept for every folder; Timeline is
@@ -302,7 +305,8 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
           opener.prepare?.(it, 'open')
           setViewing(it)
         } else if (it) setDetails(it)
-        else if (requested || name) toast('This file is unavailable or no longer shared with you')
+        else if (opening) setLost(d)
+        else if (name) toast('This file is unavailable or no longer shared with you')
       }
       // ?select=<id> (Show in Files: a Copilot source, a link copied
       // from the address bar, /files/id/<id>): that row scrolled to,
@@ -345,6 +349,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     shownDir.current = dir
     listedDir.current = null
     setItems(null)
+    setLost('')
     void load(dir)
   }, [dir, load])
   const reload = useCallback(() => load(dir), [dir, load])
@@ -784,10 +789,18 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     return <Suspense fallback={null}><E2EEBrowser dir={dir} folder={folder} items={items} reload={() => void reload()} /></Suspense>
   }
 
+  if (lost === dir) {
+    return (
+      <div className="files-main">
+        <NoAccess what="file"><Button onClick={() => { setLost(''); setItems(null); void load(dir) }}>Files</Button></NoAccess>
+      </div>
+    )
+  }
+
   if (error && listedDir.current !== dir) {
     return (
       <div className="files-main">
-        <Empty icon="folder" text={error instanceof ApiError ? error.message : 'Cannot open this folder'}><Link href="/files">Files</Link></Empty>
+        <NoAccess what="file" error={error}><Link href="/files" className="btn btn-secondary">Files</Link></NoAccess>
       </div>
     )
   }

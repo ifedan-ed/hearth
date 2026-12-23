@@ -12,6 +12,7 @@ import { on, onCatchUp } from '../../lib/events'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon, type IconName } from '../../ui/icons'
 import { RowMenu } from '../../ui/rowmenu'
+import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, Loading, PhoneNote, toast } from '../../ui/ui'
 import { download, filesApi, urls } from '../files/fapi'
 import { fromOf } from '../../lib/from'
@@ -1172,6 +1173,9 @@ export default function Workspace({ path }: ScreenProps) {
       { label: 'Request signatures', icon: 'signature' as IconName, run: () => void openNext(`/pdf/signing/new?file=${id}`) },
     ] : []),
   ]
+
+  // Never opened: a link to a file that is not theirs, or not there.
+  if (error && !info) return <main className="app-frame no-nav"><div className="app-content"><NoAccess what="file" error={error} /></div></main>
 
   return (
     <main className={`app-frame no-nav pdf-ws mode-${mode}${phone ? ' own-pinch' : ''}${panel ? ' with-panel' : ''}${textOpen ? ' te-open' : ''}${editMode.hovering ? ' on-picture' : ''}`}>

@@ -7,6 +7,7 @@
 import { useState, type ReactNode } from 'react'
 import { ApiError, type Boot, type Schemas } from '../../api/client'
 import { currentBoot } from '../../lib/boot'
+import { returnFromSwitch, returnFromTrip } from '../../lib/signinReturn'
 import { theming, type Theming } from '../../lib/theming'
 import { CardFrame } from './card'
 import { readSigninLink, useGuestCode, useKerberos, useReset, useSecondStep, useSignIn } from './flow'
@@ -96,11 +97,15 @@ const ssoNotices: Record<string, string> = {
   sso_required: 'Sign in through your organisation',
 }
 
-// readSSONotice takes ?sso=<code> from the address, once.
+// readSSONotice takes ?sso=<code> from the address, once, and puts back
+// the address the sign-in was for (lib/signinReturn.ts).
 function readSSONotice(): ApiError | null {
   const code = new URLSearchParams(location.search).get('sso')
-  if (!code) return null
-  history.replaceState(null, '', location.pathname)
+  if (!code) {
+    returnFromSwitch()
+    return null
+  }
+  returnFromTrip()
   return new ApiError(400, code, ssoNotices[code] ?? ssoNotices.failed)
 }
 

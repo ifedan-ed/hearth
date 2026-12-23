@@ -12,6 +12,7 @@ import { on } from '../../lib/events'
 import { match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon, type IconName } from '../../ui/icons'
+import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast } from '../../ui/ui'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { CollectionDialog, Dot, ShareDialog, type Collection } from '../pim/collections'
@@ -57,6 +58,13 @@ function remember(key: string, v: unknown) {
 function todayEnd() {
   const n = new Date()
   return new Date(n.getFullYear(), n.getMonth(), n.getDate(), 23, 59, 59)
+}
+
+// noInbox: a guest has no Inbox or default list of their own, and the
+// server refuses them; the lists shared with them are there all the same.
+const noInbox = (e: unknown) => {
+  if (e instanceof ApiError && e.status === 403) return null
+  throw e
 }
 
 // The task can be redrawn by a live update while its details are open.
@@ -147,7 +155,7 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
     const added = new Set<string>()
     latestLoad.current = added
     try {
-      const [l, t, st] = await Promise.all([tapi.lists(), tapi.all(), tapi.settings()])
+      const [l, t, st] = await Promise.all([tapi.lists(), tapi.all(), tapi.settings().catch(noInbox)])
       if (added !== latestLoad.current) return
       setLists(l)
       setSettings(st)
@@ -581,6 +589,9 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
   }
 
   const selected = (tasks ?? []).find((t) => keyOf(t) === selKey) ?? null
+  // The address names a task that is not here (deleted, or in a list no
+  // longer shared).
+  const lost = selKey !== '' && tasks !== null && !error && !selected
   // The Inbox stands above the views, as Todoist's does.
   const inbox = lists.find((l) => l.id === settings?.inbox)
   const counts = (pred: (t: Task) => boolean) => (tasks ?? []).filter((t) => !isDone(t) && pred(t)).length
@@ -627,7 +638,7 @@ export default function Tasks({ path, boot }: Pick<ScreenProps, 'path'> & Partia
             placeholder={view.kind === 'list' ? 'Add a task' : `Add a task to ${target.name}`} />
         )}
         <ErrorText error={error} />
-        {view.kind === 'cards' ? null : tasks === null ? !error && <Loading /> : rows.length === 0 && !(view.kind === 'list' && listOf(view.id) && allSections(listOf(view.id)!).length) ? (
+        {lost ? <NoAccess what="task"><Button onClick={() => navigate('/tasks', true)}>Tasks</Button></NoAccess> : view.kind === 'cards' ? null : tasks === null ? !error && <Loading /> : rows.length === 0 && !(view.kind === 'list' && listOf(view.id) && allSections(listOf(view.id)!).length) ? (
           <Empty icon="checkSquare" text={inView.length > 0 ? 'All done' : view.kind === 'today' ? 'Nothing due today' : view.kind === 'upcoming' ? 'Nothing planned' : 'No tasks here'} />
         ) : groups.map((g) => (
           <section key={g.key} className="tgroup" aria-label={g.title || viewTitle}>

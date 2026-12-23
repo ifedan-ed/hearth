@@ -52,7 +52,8 @@ test('a library from empty: identifiers, a file, search, the record, collections
   await (await nav(page, 'References')).getByRole('button', { name: 'Import' }).click()
   d = page.getByRole('dialog', { name: 'Add references' })
   await d.locator('input[type=file]').setInputFiles(sampleRIS)
-  await expect(d.getByText('3 references added')).toBeVisible()
+  // The server looks the papers up at PubMed before it answers.
+  await expect(d.getByText('3 references added')).toBeVisible({ timeout: 30_000 })
   await d.getByRole('button', { name: 'Done' }).click()
   await expect(list(page).getByRole('row')).toHaveCount(5)
   await shot(page, info, 'references-list')

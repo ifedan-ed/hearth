@@ -7,7 +7,8 @@
 import { useData } from '../../lib/data'
 import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
-import { Badge, Button, Empty, ErrorText, Loading, Page } from '../../ui/ui'
+import { NoAccess } from '../../shell/noaccess'
+import { Badge, Button, Empty, Loading, Page } from '../../ui/ui'
 import { PdfPicker } from './Picker'
 import { sapi, type Verification } from './sapi'
 
@@ -31,10 +32,10 @@ export default function Verify({ file }: { file: number }) {
 function Report({ file }: { file: number }) {
   const { data, error } = useData(() => sapi.verify(file), [file])
   useUsable(data !== null || error !== null)
+  if (error) return <NoAccess what="file" error={error} />
   return (
     <Page title={data ? `Signatures in ${data.name}` : 'Verify'} action={<Button onClick={() => navigate('/pdf/signing/verify')}>Another file</Button>}>
-      <ErrorText error={error} />
-      {!data && !error && <Loading />}
+      {!data && <Loading />}
       {data && <Signatures v={data} />}
     </Page>
   )

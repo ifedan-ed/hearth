@@ -325,6 +325,14 @@ test('shell: dashboard, menus, search, notifications', async ({ page, baseURL },
   await start(page, baseURL!, info)
   await w.step('dashboard')
   await w.step('dashboard-full', { full: true, focus: false })
+  await w.part('no access', async () => {
+    for (const [path, name] of [['/spaces/no-such-space', 'space'], ['/deck/board/999999999', 'board'], ['/no-such-place', 'nothing']]) {
+      await page.goto(path)
+      await expect(page.locator('[data-no-access]')).toBeVisible()
+      await w.step(`no-access-${name}`)
+    }
+  })
+  await page.goto('/')
   await w.part('app menu', async () => {
     await page.getByRole('button', { name: 'Apps', exact: true }).click()
     await expect(page.getByRole('navigation', { name: 'All apps' })).toBeVisible()

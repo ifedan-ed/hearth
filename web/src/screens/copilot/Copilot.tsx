@@ -11,6 +11,7 @@ import { useUsable } from '../../lib/usable'
 import { useRegistry } from '../../shell/registry'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavToggle } from '../../ui/layout'
+import { NoAccess } from '../../shell/noaccess'
 import { Button, IconButton, toast } from '../../ui/ui'
 import type { ChatInfo } from './capi'
 import { Conversation, Welcome } from './Conversation'
@@ -51,6 +52,7 @@ function Chats({ boot, id }: { boot: Boot; id: number | null }) {
   useLayoutEffect(() => { void store.open(id) }, [store, id])
   const info = useStore(store, (s) => s.thread.info)
   const loading = useStore(store, (s) => s.loading)
+  const failed = useStore(store, (s) => s.failed)
   const writing = useStore(store, (s) => s.live !== null)
   useUsable(!loading)
   useEffect(() => {
@@ -108,7 +110,12 @@ function Chats({ boot, id }: { boot: Boot; id: number | null }) {
   )
   return (
     <AppFrame navigation={nav} className="cp-frame">
-      <Conversation store={store} page={page} field={field} autoFocus={!touchScreen()}
+      {failed ? (
+        <div className="cp-main">
+          <div className="cp-head"><NavToggle /></div>
+          <NoAccess what="copilotChat" error={store.why}><Button icon="refresh" onClick={() => void store.open(id)}>Try again</Button></NoAccess>
+        </div>
+      ) : <Conversation store={store} page={page} field={field} autoFocus={!touchScreen()}
         empty={<Welcome onPick={(t) => void store.send({ text: t, ...page() })} />}>
         <div className="cp-head">
           <NavToggle />
@@ -116,7 +123,7 @@ function Chats({ boot, id }: { boot: Boot; id: number | null }) {
           {info?.share && <span className="cp-shared-mark" title="Shared by link"><Icon name="share" size={18} /></span>}
           <IconButton icon="keyboard" label="Keyboard shortcuts" className="icon-btn hide-phone" onClick={() => setHelp(true)} />
         </div>
-      </Conversation>
+      </Conversation>}
       {help && <Suspense fallback={null}><ShortcutsDialog onClose={() => setHelp(false)} /></Suspense>}
     </AppFrame>
   )
@@ -141,7 +148,7 @@ function Shared({ token, boot }: { token: string; boot: Boot }) {
           <h1>{info?.title ?? 'Shared chat'}</h1>
           {owner && <span className="muted cp-owner">{owner}</span>}
         </div>
-        {failed ? <p className="cp-unopened error-text">{failed}</p> : <ThreadView store={store} readOnly />}
+        {failed ? <NoAccess what="copilotChat" error={store.why} /> : <ThreadView store={store} readOnly />}
       </div>
     </AppFrame>
   )

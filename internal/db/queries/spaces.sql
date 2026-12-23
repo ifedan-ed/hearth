@@ -803,3 +803,38 @@ SELECT count(*) FROM comments c
 JOIN space_pages p ON c.kind = 'page' AND p.id = c.target_id AND p.deleted_at IS NULL
 JOIN spaces s ON s.id = p.space_id
 WHERE c.held AND COALESCE(p.scope_id, s.scope_id) = ANY(@scopes::bigint[]);
+
+-- --------------------------------------------------- asking to join (join.go) --
+
+-- Asks, or asks again once a decline is old enough; no row changed means
+-- the managers were told already.
+-- name: AskToJoinSpace :execrows
+INSERT INTO space_join_requests (space_id, user_id) VALUES ($1, $2)
+ON CONFLICT (space_id, user_id) DO UPDATE SET asked_at = now(), declined_at = NULL
+WHERE space_join_requests.declined_at < now() - interval '30 days';
+
+-- name: SpaceJoinRequests :many
+SELECT u.id, u.username, COALESCE(NULLIF(u.display_name, ''), u.username)::text AS name, r.asked_at
+FROM space_join_requests r JOIN users u ON u.id = r.user_id
+WHERE r.space_id = $1 AND r.declined_at IS NULL AND u.disabled_at IS NULL
+ORDER BY r.asked_at, u.id LIMIT 200;
+
+-- name: ApproveSpaceJoin :execrows
+DELETE FROM space_join_requests WHERE space_id = $1 AND user_id = $2 AND declined_at IS NULL;
+
+-- name: DeclineSpaceJoin :execrows
+UPDATE space_join_requests SET declined_at = now() WHERE space_id = $1 AND user_id = $2 AND declined_at IS NULL;
+
+-- ------------------------------------------------ templates' parts (uses.go) --
+
+-- One set-up of a space at a time. NO KEY: rows that name the space can
+-- still be written meanwhile.
+-- name: LockSpaceSetUp :one
+SELECT id FROM spaces WHERE id = $1 FOR NO KEY UPDATE;
+
+-- name: SpaceUseParts :many
+SELECT * FROM space_use_parts WHERE space_id = $1;
+
+-- name: SetSpaceUsePart :exec
+INSERT INTO space_use_parts (space_id, use, kind, part, target_id, major) VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (space_id, use, kind, part) DO UPDATE SET target_id = EXCLUDED.target_id, major = EXCLUDED.major;

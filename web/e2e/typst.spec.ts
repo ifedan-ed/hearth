@@ -76,7 +76,9 @@ function watchPolicy(page: Page) {
     const t = m.text()
     if (/Content Security Policy|Trusted ?Type|TrustedHTML|TrustedScript|CSP violation|EvalError/i.test(t) && !(page.context().browser()?.browserType().name() === 'webkit' && playwrights(t))) bad.push(t)
   })
-  page.on('pageerror', (e) => bad.push(e.message))
+  // Safari's engine reports a request cut off by leaving the page as an
+  // error, "due to access control checks" (the dashboard's recent files).
+  page.on('pageerror', (e) => { if (!e.message.includes('due to access control checks')) bad.push(e.message) })
   return bad
 }
 

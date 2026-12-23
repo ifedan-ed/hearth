@@ -346,6 +346,9 @@ func TestSpacesEveryEndpointChecksLevels(t *testing.T) {
 		{method: "GET", path: b + "/alerts", min: "read"},
 		{method: "PUT", path: b + "/alerts", body: map[string]any{"listId": list, "frequency": "daily"}, min: "read"},
 		{method: "POST", path: b + "/set-up", body: map[string]any{"use": "club"}, min: "full"},
+		{method: "GET", path: b + "/set-up", min: "full"},
+		{method: "GET", path: b + "/join-requests", min: "full"},
+		{method: "POST", path: b + "/join-requests/999999", body: map[string]any{}, min: "full", ok: []int{404}},
 		// The wiki as Collectives, and publishing to the web.
 		{method: "GET", path: pg + "/export?format=md", min: "read"},
 		{method: "PUT", path: wk + "/look", body: map[string]any{"icon": "📘", "isTemplate": false}, min: "edit"},

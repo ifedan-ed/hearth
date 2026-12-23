@@ -34,6 +34,7 @@ import (
 	"hearth/internal/fault"
 	"hearth/internal/files"
 	"hearth/internal/jobs"
+	hmail "hearth/internal/mail"
 	"hearth/internal/moderation"
 	"hearth/internal/notifications"
 	"hearth/internal/publink"
@@ -74,6 +75,10 @@ type Service struct {
 	// comments writes pages' comments; mod checks them (nil: never).
 	comments *comments.Service
 	mod      *moderation.Service
+	// joins counts a person's requests to join (join.go; nil: uncounted);
+	// later does their work after the answer.
+	joins publink.Allower
+	later hmail.Later
 }
 
 // Deps is what the Service is built from.
@@ -93,6 +98,8 @@ type Deps struct {
 	// (comments.go; nil: comments post unchecked).
 	Comments   *comments.Service
 	Moderation *moderation.Service
+	// Joins limits how often a person asks to join spaces (JoinsPerDay).
+	Joins publink.Allower
 }
 
 // New makes the Service and registers its hooks on the files system (the
@@ -100,7 +107,7 @@ type Deps struct {
 // answer to the Tables app for a space's lists.
 func New(d Deps) *Service {
 	s := &Service{pool: d.Pool, tables: d.Tables, files: d.Files, notes: d.Notes, jobs: d.Jobs, hub: d.Hub, log: d.Log, opt: d.Options, links: d.Links,
-		comments: d.Comments, mod: d.Moderation}
+		comments: d.Comments, mod: d.Moderation, joins: d.Joins}
 	if s.comments == nil {
 		s.comments = comments.New(d.Notes)
 	}

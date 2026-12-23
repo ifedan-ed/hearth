@@ -64,6 +64,19 @@ type spaceEditInput struct {
 	Body spaces.SpaceEdit
 }
 
+type joinRequestList struct {
+	Requests []spaces.JoinRequest `json:"requests"`
+}
+
+type joinDecideInput struct {
+	ID   int64 `path:"id"`
+	User int64 `path:"user"`
+	Body struct {
+		Approve bool   `json:"approve,omitempty"`
+		Level   string `json:"level,omitempty" enum:"read,edit" doc:"Approved: what they may do"`
+	}
+}
+
 type teamSpacePath struct {
 	Team int64 `path:"team"`
 }
@@ -177,6 +190,9 @@ type setUpInput struct {
 	ID   int64 `path:"id"`
 	Body struct {
 		Use string `json:"use" enum:"family,club,project,class"`
+		// ReplaceHome: also publish the use's home page. The one before
+		// stays in the page's history.
+		ReplaceHome bool `json:"replaceHome,omitempty"`
 	}
 }
 
@@ -472,6 +488,10 @@ func (s *Server) registerSpaces() {
 		func(ctx context.Context, in *slugPath) (*body[spaces.Home], error) {
 			return out(s.spaces.At(ctx, who(ctx), in.Slug))
 		})
+	register(s, op("space-join", http.MethodPost, "/space-at/{slug}/join", "Ask a space's managers to be let in; the answer is the same whether or not the space exists"), Member,
+		func(ctx context.Context, in *slugPath) (*struct{}, error) {
+			return nil, s.spaces.AskToJoin(ctx, who(ctx), in.Slug)
+		})
 	register(s, op("space-of-team", http.MethodGet, "/space-of-team/{team}", "A team's space"), Browser,
 		func(ctx context.Context, in *teamSpacePath) (*body[spaces.Space], error) {
 			return out(s.spaces.SpaceOfTeam(ctx, who(ctx), in.Team))
@@ -518,6 +538,15 @@ func (s *Server) registerSpaces() {
 	register(s, op("space-members", http.MethodGet, "/spaces/{id}/members", "Who is in a space: its people with their roles, and the grants that put them there"), Browser,
 		func(ctx context.Context, in *idPath) (*body[spaces.MemberList], error) {
 			return out(s.spaces.Members(ctx, who(ctx), in.ID))
+		})
+	register(s, op("space-join-requests", http.MethodGet, "/spaces/{id}/join-requests", "Who asks to join a space (full control)"), Browser,
+		func(ctx context.Context, in *idPath) (*body[joinRequestList], error) {
+			l, err := s.spaces.JoinRequests(ctx, who(ctx), in.ID)
+			return out(joinRequestList{l}, err)
+		})
+	register(s, op("space-join-decide", http.MethodPost, "/spaces/{id}/join-requests/{user}", "Let someone who asked into a space, or decline (full control)"), Browser,
+		func(ctx context.Context, in *joinDecideInput) (*struct{}, error) {
+			return nil, s.spaces.DecideJoin(ctx, who(ctx), in.ID, in.User, in.Body.Approve, in.Body.Level)
 		})
 	register(s, op("space-permissions", http.MethodGet, "/spaces/{id}/permissions", "Who may do what with a space or part of it (full control)"), Browser,
 		func(ctx context.Context, in *permsQuery) (*body[spaces.Permissions], error) {
@@ -637,9 +666,13 @@ func (s *Server) registerSpaces() {
 			return &empty{}, s.spaces.PurgePage(ctx, who(ctx), in.ID, in.Page)
 		})
 
-	register(s, op("space-set-up", http.MethodPost, "/spaces/{id}/set-up", "Make a space ready for a use: a family, club, project or class (full control)"), Browser,
+	register(s, op("space-set-up-plan", http.MethodGet, "/spaces/{id}/set-up", "What each use would add to a space, and what of it is there (full control)"), Browser,
+		func(ctx context.Context, in *idPath) (*body[spaces.SetUpPlan], error) {
+			return out(s.spaces.SetUpPlan(ctx, who(ctx), in.ID))
+		})
+	register(s, op("space-set-up", http.MethodPost, "/spaces/{id}/set-up", "Make a space ready for a use, adding what is missing: a family, club, project or class (full control)"), Browser,
 		func(ctx context.Context, in *setUpInput) (*body[spaces.Space], error) {
-			return out(s.spaces.SetUp(ctx, who(ctx), in.ID, in.Body.Use))
+			return out(s.spaces.SetUp(ctx, who(ctx), in.ID, in.Body.Use, in.Body.ReplaceHome))
 		})
 
 	// ------------------------------------------ published to the web --

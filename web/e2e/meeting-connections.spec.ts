@@ -240,7 +240,9 @@ test('leaving Meetings cancels a held sign-in before it can navigate', async ({ 
 test('guests have no Meetings settings link and a direct visit makes no account request', async ({ page, baseURL }, info) => {
   const list = await accounts(page, baseURL!, info, true)
   await page.goto(settings)
-  await expect(page).toHaveURL(/\/settings\/account$/)
+  // Said at the address, not another section opened in its place.
+  await expect(page.getByText("This setting isn't available to this account")).toBeVisible()
+  await expect(page).toHaveURL(/\/settings\/meetings$/)
   await expect((await nav(page, 'Settings')).getByRole('link', { name: 'Meetings', exact: true })).toHaveCount(0)
   expect(list.gets).toBe(0)
   expect(list.policy).toEqual([])

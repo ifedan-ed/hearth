@@ -85,7 +85,9 @@ function ConnectDevice({ path }: { path: string }) {
     <div className="connect">
       <div className="connect-card">
         <h1>Connect a device</h1>
-        {error ? <p className="connect-note">{error instanceof ApiError && error.status === 404 ? 'This link is no longer valid' : 'Something went wrong'}</p>
+        {error ? <p className="connect-note">{!(error instanceof ApiError) ? 'Something went wrong' : error.status === 404 ? 'This link is no longer valid'
+          // Guests have no files of their own to sync.
+          : error.status === 403 ? "Connecting a device isn't available to this account" : 'Something went wrong'}</p>
           : !data ? <Loading /> : (
             <>
               <div className="connect-device">

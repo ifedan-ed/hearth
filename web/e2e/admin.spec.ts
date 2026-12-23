@@ -69,7 +69,7 @@ test('admin is for admins only', async ({ page, baseURL }, info) => {
   await signedIn(page)
   await expect((await openUserMenu(page)).getByRole('link', { name: 'Administration' })).toHaveCount(0)
   await page.goto('/admin/users')
-  await expect(page.getByText('Not found')).toBeVisible()
+  await expect(page.getByText('Only administrators can open this page')).toBeVisible()
   expect((await page.request.get('/api/v1/admin/users')).status()).toBe(403)
 })
 

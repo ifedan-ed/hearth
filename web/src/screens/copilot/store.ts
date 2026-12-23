@@ -180,7 +180,7 @@ export class ChatStore {
       const [c] = await Promise.all([capi.chat(id, { turns: FIRST }), loadStream()])
       if (n === this.opened) this.set({ thread: fromChat(c), loading: false })
     } catch (e) {
-      if (n === this.opened) this.set({ loading: false, failed: message(e, 'The chat could not be opened') })
+      if (n === this.opened) this.unopened(e)
     }
   }
 
@@ -193,8 +193,15 @@ export class ChatStore {
       const [c] = await Promise.all([capi.shared(token, { turns: FIRST }), loadStream()])
       if (n === this.opened) this.set({ thread: fromChat(c), loading: false })
     } catch (e) {
-      if (n === this.opened) this.set({ loading: false, failed: message(e, 'The chat could not be opened') })
+      if (n === this.opened) this.unopened(e)
     }
+  }
+
+  // why: what kept the chat from opening, for the page that says so.
+  why: unknown = null
+  private unopened(why: unknown) {
+    this.why = why
+    this.set({ loading: false, failed: message(why, 'The chat could not be opened') })
   }
 
   /** older fetches the turns above the first one shown. */

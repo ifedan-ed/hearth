@@ -6,12 +6,13 @@
 // straight in. The ticket is taken out of the address bar at once.
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, type Boot, type Schemas } from '../../api/client'
+import { returnFromTrip } from '../../lib/signinReturn'
 import { useUsable } from '../../lib/usable'
 import { Btn, Notice, Secret, Text, type Frame } from './parts'
 
 function readTicket(): string {
   const t = location.hash.slice(1)
-  history.replaceState(null, '', '/')
+  returnFromTrip()
   return /^[A-Za-z0-9_-]{43}$/.test(t) ? t : ''
 }
 

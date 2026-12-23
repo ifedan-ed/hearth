@@ -5,21 +5,21 @@
 // search providers and widgets exist is the module registry's
 // (modules/index.ts); nothing here names an app.
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { api, setHooks, type Boot } from './api/client'
+import { setHooks, type Boot } from './api/client'
 import { forgetDeviceKeys } from './lib/devicekeys'
 import { connect, disconnect, on } from './lib/events'
 import { followInApp } from './lib/mailtoLinks'
-import { Link, navigate, usePath } from './lib/router'
+import { navigate, usePath } from './lib/router'
 import { registry } from './modules'
 import { setMailRoute, setScheduleRoute } from './people/routes'
 import { closeNotifications, setUnreadTitle, startMailNotifications } from './shell/mailNotify'
 import { Guard } from './shell/Guard'
 import { Header } from './shell/Header'
+import { loadNoAccess, NoAccess } from './shell/noaccess'
 import { RegistryContext } from './shell/registry'
 import { ScannerBanner } from './shell/ScannerBanner'
 import { useBackCloses } from './lib/viewport'
 import { inApp } from './lib/inApp'
-import { Icon } from './ui/icons'
 import { Asker, Loading, Toasts } from './ui/ui'
 
 // A person card's "Schedule a meeting" opens the calendar's new event
@@ -54,7 +54,8 @@ export function Shell({ boot, setBoot }: ShellProps) {
   useEffect(() => {
     setHooks({
       confirm: () => new Promise<boolean>((resolve) => setConfirming(() => resolve)),
-      signedOut: () => location.assign('/'),
+      // At the same address, which signing in again then opens.
+      signedOut: () => location.reload(),
     })
     connect()
     // The rest of the app icons load with the first app screen, in
@@ -93,18 +94,9 @@ export function Shell({ boot, setBoot }: ShellProps) {
     }
   }, [])
 
-  const signOut = async () => {
-    // next: on to the organisation's provider's own sign-out, when the
-    // admins chose that (internal/sso).
-    const out = await api<{ next?: string }>('POST', '/auth/signout').catch(() => null)
-    disconnect()
-    forgetDeviceKeys()
-    // The sign-in page must not sign this tab straight back in with the
-    // computer's Kerberos ticket (screens/signin/flow.ts, signedOutKey;
-    // the name is written out so this page does not load that chunk).
-    try { sessionStorage.setItem('hearth.signed-out', '1') } catch { /* no storage: the page then may try */ }
-    location.assign(out?.next || '/')
-  }
+  // Signing out is with the code that switches accounts (shell/signout.ts),
+  // off the first page.
+  const signOut = () => loadNoAccess().then((m) => m.signOut())
 
   // A header panel (the Copilot) stays open across apps; it closes when
   // its own app is opened full screen. Where it covers the app (a phone,
@@ -136,7 +128,7 @@ export function Shell({ boot, setBoot }: ShellProps) {
   const Panel = open?.component
   const Screen = mod?.screen
   const screen = movedTo ? <Loading /> : Screen ? <Screen boot={boot} setBoot={setBoot} path={path} />
-    : <main className="app-frame no-nav"><div className="app-content"><div className="empty"><Icon name="info" /><p>Not found</p><Link href="/">Dashboard</Link></div></div></main>
+    : <NoAccess path={path} />
 
   return (
     <RegistryContext.Provider value={registry}>

@@ -11,6 +11,7 @@ import { useState, type ReactNode } from 'react'
 import { useData } from '../../lib/data'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { NoAccess } from '../../shell/noaccess'
 import { Button, ErrorText, Loading, Page, toast, useAction } from '../../ui/ui'
 import type { Rules } from '../pdf/rules'
 import { PdfPages } from './PdfPages'
@@ -23,7 +24,7 @@ export default function AddSigner({ id }: { id: number }) {
   const { data: r, error } = useData(() => sapi.request(id), [id])
   useUsable(r !== null || error !== null)
   const back = <Link href={`/pdf/signing/requests/${id}`} className="icon-btn" aria-label="Back to the request">‹</Link>
-  if (error) return <Page title="Add signer" back={back}><ErrorText error={error} /></Page>
+  if (error) return <NoAccess what="signing" error={error} />
   if (!r) return <Loading />
   if (r.status !== 'active') return <Page title="Add signer" back={back}><p className="error-text" role="alert">This signing request is no longer open</p></Page>
   return <Compose r={r} back={back} />

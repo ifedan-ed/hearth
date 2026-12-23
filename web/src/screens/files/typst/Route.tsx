@@ -7,7 +7,8 @@
 import { useEffect, useState } from 'react'
 import { navigate } from '../../../lib/router'
 import type { ScreenProps } from '../../../shell/modules'
-import { ErrorText, Loading } from '../../../ui/ui'
+import { NoAccess } from '../../../shell/noaccess'
+import { Loading } from '../../../ui/ui'
 import { filesApi, type Item } from '../fapi'
 import { parent, routeOf } from '../paths'
 import { TypstFile } from './TypstFile'
@@ -31,7 +32,7 @@ export default function TypstRoute({ path }: ScreenProps) {
     if (item) document.title = `${item.name} - Hearth Suite`
   }, [item])
 
-  if (error) return <ErrorText error={error} />
+  if (error) return <NoAccess what="file" error={error} />
   if (!item) return <Loading />
   return (
     <TypstFile item={item} items={[item]} edit={edit} onOpen={() => {}}

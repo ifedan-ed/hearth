@@ -2437,6 +2437,13 @@ type SpaceDocMetum struct {
 	Hold            bool
 }
 
+type SpaceJoinRequest struct {
+	SpaceID    int64
+	UserID     int64
+	AskedAt    time.Time
+	DeclinedAt *time.Time
+}
+
 type SpaceLegalHold struct {
 	SpaceID int64
 	Reason  string
@@ -2499,6 +2506,15 @@ type SpacePageVersion struct {
 	AuthorID  *int64
 	Comment   string
 	CreatedAt time.Time
+}
+
+type SpaceUsePart struct {
+	SpaceID  int64
+	Use      string
+	Kind     string
+	Part     string
+	TargetID int64
+	Major    int32
 }
 
 type SpaceView struct {

@@ -6,6 +6,7 @@ import { on } from '../../lib/events'
 import { Link, navigate } from '../../lib/router'
 import { Icon, type IconName } from '../../ui/icons'
 import { EditorBar } from '../../ui/editorbar'
+import { NoAccess } from '../../shell/noaccess'
 import { Button, Dialog, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { Dot, type Collection } from '../pim/collections'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
@@ -36,7 +37,7 @@ export function Details({ ref_, books, groups, onDelete, onChanged }: {
     }
   }, [ref_.book, ref_.uri]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (error) return <div className="cdetails"><Back /><ErrorText error={error} /></div>
+  if (error) return <div className="cdetails"><Back /><NoAccess what="contact" error={error} /></div>
   if (!c) return <div className="cdetails"><Loading /></div>
   const book = books.find((b) => b.id === c.book)
   const writable = !!book?.writable

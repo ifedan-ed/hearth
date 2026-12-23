@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
+import { NoAccess } from '../../shell/noaccess'
 import { Avatar, Badge, Button, Dialog, ErrorText, Field, IconButton, Page, ask, toast, useAction } from '../../ui/ui'
 import { ORG_ADMIN, ORG_MANAGER, ORG_OWNER, ORG_USER } from './bw/model'
 import type { Access, Member, Vault } from './bw/vault'
@@ -43,7 +44,7 @@ export function OrgPage({ vault: v, orgId }: { vault: Vault; orgId: string }) {
     setMembers(null)
     void load.run()
   }, [orgId])
-  if (!org) return <Page title="Organisation"><p className="muted pw-page">Not found</p></Page>
+  if (!org) return <NoAccess what="organisation" />
   const manage = org.type === ORG_OWNER || org.type === ORG_ADMIN
   const colls = v.collections.filter((c) => c.orgId === orgId)
   const me = members?.find((m) => m.userId === v.userId)

@@ -368,7 +368,12 @@ test('settings, lock and unlock both ways, import and export', async ({ page }, 
   })
   await page.getByLabel('Lock after').selectOption({ label: '5 min without use' })
   await page.getByLabel('Clear copied values').selectOption({ label: 'After 10 s' })
+  // Both saved before the reload, which would cut the second off (a trace
+  // in Safari's engine: cancelled 4 ms after it was sent).
+  let answered = 0
+  page.on('response', (r) => { if (r.url().endsWith('/api/v1/passwords/settings') && r.request().method() === 'PUT') answered++ })
   release()
+  await expect.poll(() => answered).toBe(2)
   await expect(page.getByLabel('Lock after')).toHaveValue('5')
   await expect(page.getByLabel('Clear copied values')).toHaveValue('10')
   await page.reload()

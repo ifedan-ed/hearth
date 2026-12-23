@@ -328,7 +328,7 @@ test('opening a shared Markdown file keeps edits safe and refuses an old link af
   await o.call('PUT', '/files/content?path=%2FNotes.md', Buffer.from('# Replacement'))
   await o.dispose()
   await page.goto(before)
-  await expect(page.getByText('This file is unavailable or no longer shared with you')).toBeVisible()
+  await expect(page.getByText("This file or folder doesn't exist, or isn't shared with you any more")).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(details).toHaveCount(0)
   expect(bad).toEqual([])

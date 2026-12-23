@@ -29,15 +29,6 @@ const signToken = /^\/sign\/([A-Za-z0-9_-]{20,100})$/.exec(location.pathname)?.[
 const TalkGuest = lazyScreen(() => import('./screens/talk/guest/Guest'))
 const guestLink = /^\/talk\/guest\/([\w-]{22})$/.exec(location.pathname)?.[1]
 
-// A confirmation through the organisation's provider ends at
-// /signin/sso/done in the window the confirmation opened: it tells the
-// page that opened it and closes (internal/sso, Shell's ConfirmPassword).
-if (location.pathname === '/signin/sso/done') {
-  window.opener?.postMessage({ hearthSSO: new URLSearchParams(location.search).get('ok') === '1' }, location.origin)
-  if (window.opener) window.close()
-  history.replaceState(null, '', '/')
-}
-
 export function App({ initial }: { initial: Boot }) {
   const [boot, setBootState] = useState<Boot>(initial)
   // An invitation's link (/invite#<token>) opens its own page, signed in

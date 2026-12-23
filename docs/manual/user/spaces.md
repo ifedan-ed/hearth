@@ -59,14 +59,32 @@ Managers click Manage access to add people, groups, teams or everyone,
 and to change roles. Libraries, lists, pages and even single list items
 use the space's permissions unless they are given their own.
 
+### Asking to join a space
+
+If you open a link to a space you are not in, Hearth says "This space
+doesn't exist, or you're not a member". Hearth does not tell which.
+
+1. Select Ask to join. If the space exists, its managers are told.
+2. When a manager lets you in, a notification under the bell opens the
+   space.
+
+If you have another account that is in the space, select Switch account
+and sign in with it. The same link opens.
+
+> Note: Guests cannot ask to join. You are not told when a request is
+> declined.
+
+### Answering requests to join
+
+Managers get a notification for each person who asks. Open Members:
+under Asking to join, choose Can view or Can edit and select Approve, or
+select Decline. Someone who was declined can ask again after 30 days.
+
 ## Changing a space's settings
 
 Managers open Settings in the space's navigation:
 
 - Title and description.
-- Set up for: Club, Family, Project or Class adds that use's lists and
-  wiki pages and gives the space a new home page. Useful for a team's
-  space, which starts plain.
 - Sharing: Members who can edit may share lets editors share the
   space's files with others. Managers always may.
 - Pages: Pages and news need an owner's approval before they are
@@ -83,6 +101,25 @@ Click Save.
 
 > Note: Delete space is offered only for spaces that do not belong to a
 > team.
+
+### Starting from a template
+
+A template fills a space with the lists and wiki pages of a Club, a
+Family, a Project or a Class. It is useful for a team's space, which
+starts plain.
+
+1. In Settings, under Start from a template, choose the Template.
+2. Read Will be added: the lists and wiki pages the space will get.
+   Already here, left as it is lists those the space has.
+3. Tick Replace the home page to get the template's home page too, with
+   what is new, what is coming up and what is to do. Your present home
+   page stays in its version history.
+4. Select Add to this space.
+
+A space that has everything says "This space is set up as", with the
+template's name. If you delete one of its lists or wiki pages, Add what
+is missing brings back only that one. Lists and pages you renamed or
+changed are left alone.
 
 ## Adding libraries, pages and lists
 

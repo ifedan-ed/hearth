@@ -10,6 +10,7 @@ import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
+import { NoAccess } from '../../shell/noaccess'
 import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { ColumnDialog, ValueView, ValuesForm, type Names } from '../tables/columns'
 import { TableView } from '../tables/TableView'
@@ -51,10 +52,7 @@ export default function ListScreen({ ctx, listId, item }: { ctx: SpaceCtx; listI
   }, [needLookups, open, space.id, listId])
 
   if (error && !refused(error) && !page) return <SpacePage title="List"><NotNow retry={load} /></SpacePage>
-  if (error && (refused(error) || !page)) {
-    const gone = error instanceof ApiError && error.status === 404
-    return <SpacePage title="List"><Empty icon="table" text={gone ? 'This list does not exist or is not shared with you' : 'The list could not be opened'} /></SpacePage>
-  }
+  if (error && (refused(error) || !page)) return <NoAccess what="list" />
   if (!page) return <Loading />
   const { list } = page
   const full = can(list.level, 'full')
@@ -129,7 +127,7 @@ function ItemSidebar({ ctx, list, columns, id, names, lookupItems, onClose, onCh
     onClose()
   })
   const full = can(list.level, 'full')
-  const title = it ? (typeof it.data.title === 'string' && it.data.title) || `#${it.id}` : missing ? 'Not found' : '…'
+  const title = it ? (typeof it.data.title === 'string' && it.data.title) || `#${it.id}` : missing ? 'Item' : '…'
   const conflict = save.error instanceof ApiError && save.error.status === 409
   const person = (n?: number) => (n ? names.people[String(n)] ?? '' : '')
   const calculated = columns.filter((c) => c.kind === 'calculated')

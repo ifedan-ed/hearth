@@ -676,7 +676,8 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	models := llm.New(cfg.LiteLLM.URL, cfg.LiteLLM.Key)
 	a.Moderation = moderation.New(a.Pool, models, nil, a.Log)
 	a.Spaces = spaces.New(spaces.Deps{Pool: a.Pool, Tables: a.Tables, Files: a.Files, Notes: a.notes, Jobs: a.Jobs, Hub: a.Hub, Log: a.Log,
-		Options: spaces.Options{EmbedHosts: cfg.Spaces.EmbedHosts}, Links: pubLinks, Moderation: a.Moderation})
+		Options: spaces.Options{EmbedHosts: cfg.Spaces.EmbedHosts}, Links: pubLinks, Moderation: a.Moderation,
+		Joins: publink.NewLimiterOf(a.KV, "spacejoin", spaces.JoinsPerDay, 24*time.Hour)})
 	a.teams.OnMade(a.Spaces.TeamCreated)
 	// A team's change reaches its members' files at once (its space's
 	// library), not when the mount table's cache lapses.

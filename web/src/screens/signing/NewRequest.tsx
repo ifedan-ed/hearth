@@ -22,6 +22,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useData } from '../../lib/data'
 import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, ErrorText, Field, IconButton, Loading, Page, useAction } from '../../ui/ui'
 import { RowMenu } from '../../ui/rowmenu'
 import { Icon, type IconName } from '../../ui/icons'
@@ -53,7 +54,7 @@ export default function NewRequest({ file, draft }: { file: number; draft: numbe
 function OpenDraft({ id }: { id: number }) {
   const d = useData(() => sapi.draft(id), [id])
   useUsable(d.error !== null)
-  if (d.error) return <Page title="Request signatures"><ErrorText error={d.error} /></Page>
+  if (d.error) return <NoAccess what="signing" error={d.error} />
   if (!d.data) return <Loading />
   return <Compose file={d.data.fileId} draft={d.data} />
 }
@@ -211,7 +212,7 @@ function Compose({ file, draft }: { file: number; draft?: Draft }) {
   const nobody = signers.every((s) => s.placeholder)
   const colour = (i: number) => (i < 0 ? 'unassigned' : `signer-${i % 6}`)
 
-  if (ref.error) return <Page title="Request signatures"><ErrorText error={ref.error} /></Page>
+  if (ref.error) return <NoAccess what="file" error={ref.error} />
   if (!ref.data) return <Loading />
   const open = menu !== null ? fields[menu.i] : undefined
   return (

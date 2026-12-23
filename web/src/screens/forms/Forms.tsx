@@ -15,6 +15,7 @@ import { Link, match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { AppFrame } from '../../ui/layout'
+import { NoAccess } from '../../shell/noaccess'
 import { Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, Page, toast, useAction } from '../../ui/ui'
 import { Editor } from './Editor'
 import { fapi, formHref, type Brief, type Form, type Settings } from './fapi'
@@ -152,7 +153,7 @@ function FormPage({ id, tab }: { id: number; tab: Tab }) {
     const next = await putSettings({ state: open ? 'open' : 'closed', opensAt: open ? undefined : form.settings.opensAt })
     toast(next.taking ? 'Taking answers' : 'Closed')
   })
-  if (error) return <Page title="Form"><ErrorText error={error} /></Page>
+  if (error) return <NoAccess what="form" error={error} />
   if (!form) return <Page title="Form"><Loading /></Page>
   const copy = async () => {
     await navigator.clipboard?.writeText(form.address).catch(() => {})

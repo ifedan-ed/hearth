@@ -9,6 +9,7 @@ import { iconOf } from '../files/paths'
 import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
 import { Markdown } from '../../ui/markdown'
+import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, Copy, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { PickFiles } from '../files/pick'
 import { RecordEditor } from './RecordEditor'
@@ -40,8 +41,8 @@ export default function RecordPanel({ id, lib, collections, canEdit, onClose, on
       tabs={[{ id: 'info', label: 'Info', icon: 'info' }, { id: 'notes', label: `Notes${rec?.notes.length ? ' ' + rec.notes.length : ''}`, icon: 'note' },
         { id: 'files', label: `Files${rec?.files.length ? ' ' + rec.files.length : ''}`, icon: 'pdf' }]}
       tab={tab} onTab={(t) => { setTab(t as Tab); setEditing(false) }}>
-      <ErrorText error={error} />
-      {!rec ? <Loading /> : tab === 'info' ? (
+      {rec && <ErrorText error={error} />}
+      {!rec ? error ? <NoAccess what="reference" error={error} /> : <Loading /> : tab === 'info' ? (
         editing ? <RecordEditor record={rec} onCancel={() => setEditing(false)}
           onSaved={(r) => { setRec(r); setEditing(false); onChanged() }} />
           : <Info rec={rec} collections={collections} canEdit={canEdit} onEdit={() => setEditing(true)} />

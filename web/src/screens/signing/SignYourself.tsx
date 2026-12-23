@@ -24,6 +24,7 @@ import { Link, navigate } from '../../lib/router'
 import { holdPage } from '../../lib/stale'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
+import { NoAccess } from '../../shell/noaccess'
 import { Button, ErrorText, Field, Loading, Page, toast, useAction } from '../../ui/ui'
 import { urls } from '../files/fapi'
 import { parent, routeOf } from '../files/paths'
@@ -136,7 +137,7 @@ function Signer({ file }: { file: number }) {
     else if (sign.error || copyStep === 'check') steps.current?.querySelector('[role="alert"]')?.scrollIntoView({ block: 'nearest' })
   }, [sign.error, copyStep, open])
 
-  if (ref.error) return <Page title="Sign a PDF"><ErrorText error={ref.error} /></Page>
+  if (ref.error) return <NoAccess what="file" error={ref.error} />
   if (!ref.data) return <Loading />
   // The empty signature fields, each a place a press signs in.
   const fields = (needs.data?.signatures ?? []).filter((s) => s.page > 0)

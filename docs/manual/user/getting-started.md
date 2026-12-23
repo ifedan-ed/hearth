@@ -233,6 +233,19 @@ remove it. Each passkey shows when it was last used.
 > Note: If your organisation signs you in through its own system, change
 > your password there instead.
 
+## Opening a link
+
+If you open a link while signed out, sign in and Hearth goes to the
+linked page. If you cannot open it, the page says so and shows the
+account you are signed in as:
+
+- Switch account signs you out and opens the same link once you sign in
+  with another account.
+- Dashboard goes to your start page.
+
+Hearth uses the same words for something that does not exist and
+something that is not shared with you.
+
 ## Signing out
 
 Select your picture, then Sign out.

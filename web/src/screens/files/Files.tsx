@@ -8,7 +8,8 @@ import { useRegistry } from '../../shell/registry'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavItem, NavSettings } from '../../ui/layout'
 import { navigate } from '../../lib/router'
-import { Copy, Dialog, Empty, Loading } from '../../ui/ui'
+import { NoAccess } from '../../shell/noaccess'
+import { Copy, Dialog, Loading } from '../../ui/ui'
 import { Browser } from './Browser'
 import { useFileDrop } from '../../lib/filedrop'
 import { DropOverlay } from '../../ui/dropzone'
@@ -115,16 +116,16 @@ function QuotaBar({ q }: { q: Quota }) {
 // Copilot source's Show): it finds where the item is in this person's
 // tree (their files, a team folder, a share placed among them) and shows
 // a file in its folder, selected and marked (?select=), a folder opened
-// with its details. Someone it is not shared with sees the same "not
-// found" as for an item that does not exist.
+// with its details. Someone it is not shared with sees the same page as
+// for an item that does not exist.
 function ByID({ id }: { id: number }) {
-  const [missing, setMissing] = useState(false)
+  const [error, setError] = useState<unknown>(null)
   useEffect(() => {
     let live = true
     filesApi.byId(id).then((it) => {
       if (live) navigate(it.isDir ? `${routeOf(it.path)}?details=${it.id}` : `${routeOf(parent(it.path))}?select=${it.id}`, true)
-    }, () => live && setMissing(true))
+    }, (e) => live && setError(e))
     return () => { live = false }
   }, [id])
-  return missing ? <Empty icon="file" text="Not found" /> : <Loading />
+  return error ? <NoAccess what="file" error={error} /> : <Loading />
 }

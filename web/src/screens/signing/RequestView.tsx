@@ -10,6 +10,7 @@ import { useState } from 'react'
 import { useData } from '../../lib/data'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { NoAccess } from '../../shell/noaccess'
 import { ask, Badge, Button, Copy, ErrorText, Loading, Page, toast, useAction } from '../../ui/ui'
 import { parent, routeOf } from '../files/paths'
 import { requestDocURL, requestRecordURL, sapi, statementURL, statusWords, verifyWords, type Request, type Signer } from './sapi'
@@ -48,7 +49,7 @@ export default function RequestView({ id }: { id: number }) {
       navigate('/pdf/signing/sent')
     }
   })
-  if (error) return <Page title="Request"><ErrorText error={error} /></Page>
+  if (error) return <NoAccess what="signing" error={error} />
   if (!r) return <Loading />
   const open = r.status === 'active'
   // Finish without the rest: placeholders left, everyone named has signed.

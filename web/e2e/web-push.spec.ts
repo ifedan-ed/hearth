@@ -12,7 +12,7 @@
 import { createDecipheriv, createECDH, hkdfSync, randomBytes } from 'node:crypto'
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import { expect, test, type Page, type Worker } from '@playwright/test'
-import { adminPassword, api, gotoSettings, makeUser, password, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { adminPassword, api, gotoSettings, isIPhone, makeUser, password, signIn, signedIn, unique, watchPolicy } from './helpers'
 import { boxes, connect, deliver, message, openMail, releaseMail, row } from './mail'
 
 test.afterEach(async ({ baseURL }, info) => releaseMail(baseURL!, info.testId))
@@ -207,6 +207,9 @@ test('browser notifications: subscribe, new mail by Web Push, shown by the servi
     origin: location.origin, secure: isSecureContext, push: 'PushManager' in window,
     worker: 'serviceWorker' in navigator, permission: globalThis.Notification?.permission,
   }))
+  // An iPhone's browser has Web Push only in an app on the home screen,
+  // which no test engine is: a page there has no PushManager.
+  test.skip(!native.push && isIPhone(info), 'no Web Push in a page on an iPhone')
   expect(native).toMatchObject({ origin, secure: true, push: true, worker: true })
   if (browserName === 'webkit' && native.permission === 'default') await standInWebKitGrant(page, origin)
   else expect(native.permission, 'notification grant on the signed-in origin').toBe('granted')
@@ -315,7 +318,7 @@ test('browser notifications: subscribe, new mail by Web Push, shown by the servi
     // a tab in front only when that tab shows that chat.
     if (inFront) {
       await page.goto('/talk/r/424242')
-      await expect(page.getByText('This chat is not there')).toBeVisible()
+      await expect(page.getByText("This chat doesn't exist, or you're not in it")).toBeVisible()
       const chat = (room: number, body: string): Sent => ({ kind: 'talk', title: 'Standup', body, tag: `hearth-talk:${room}`, url: `/talk/r/${room}`, room } as Sent)
       await pushIn(w, chat(424242, 'New message from Bob'))
       await page.waitForTimeout(500)

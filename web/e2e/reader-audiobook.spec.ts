@@ -18,8 +18,11 @@ import { api, isPhone, makeUser, password, shot, signIn, signedIn, unique, uploa
 const el = (page: Page) => page.evaluate(() => {
   const a = document.querySelector<HTMLAudioElement>('#audiobook-audio')
   if (!a) return null
+  // Read once: Safari's engine gives new ranges at each read, and they can
+  // be fewer by the second (the next file loading).
+  const b = a.buffered
   const pitch = (a as unknown as Record<string, boolean | undefined>)
-  return { at: a.currentTime, paused: a.paused, ready: a.readyState, network: a.networkState, seeking: a.seeking, buffered: Array.from({ length: a.buffered.length }, (_, i) => [a.buffered.start(i), a.buffered.end(i)]), rate: a.playbackRate, src: a.currentSrc, volume: a.volume, muted: a.muted, pitch: pitch.preservesPitch ?? pitch.webkitPreservesPitch }
+  return { at: a.currentTime, paused: a.paused, ready: a.readyState, network: a.networkState, seeking: a.seeking, buffered: Array.from({ length: b.length }, (_, i) => [b.start(i), b.end(i)]), rate: a.playbackRate, src: a.currentSrc, volume: a.volume, muted: a.muted, pitch: pitch.preservesPitch ?? pitch.webkitPreservesPitch }
 })
 
 // playing waits until the audio is moving: not paused, and its clock

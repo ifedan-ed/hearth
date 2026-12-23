@@ -99,7 +99,11 @@ func (s *Service) createIn(ctx context.Context, q *store.Queries, actor Actor, e
 
 // Get is a table as one sees it.
 func (s *Service) Get(ctx context.Context, open Open) (Table, error) {
-	t, a, err := open(ctx, store.New(s.pool))
+	q := store.New(s.pool)
+	t, a, err := open(ctx, q)
+	if err == nil {
+		err = reaches(ctx, q, t, a)
+	}
 	if err != nil {
 		return Table{}, err
 	}

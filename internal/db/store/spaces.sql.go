@@ -317,6 +317,23 @@ func (q *Queries) ApprovalResponsesFor(ctx context.Context, ids []int64) ([]Appr
 	return items, nil
 }
 
+const approveSpaceJoin = `-- name: ApproveSpaceJoin :execrows
+DELETE FROM space_join_requests WHERE space_id = $1 AND user_id = $2 AND declined_at IS NULL
+`
+
+type ApproveSpaceJoinParams struct {
+	SpaceID int64
+	UserID  int64
+}
+
+func (q *Queries) ApproveSpaceJoin(ctx context.Context, arg ApproveSpaceJoinParams) (int64, error) {
+	result, err := q.db.Exec(ctx, approveSpaceJoin, arg.SpaceID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const approvedSpaceFiles = `-- name: ApprovedSpaceFiles :many
 SELECT e.id, e.etag, m.library_id, coalesce(v.version_id, 0)::bigint AS version_id,
        coalesce(v.size, e.size)::bigint AS size, coalesce(v.mtime, e.mtime)::timestamptz AS mtime
@@ -370,6 +387,29 @@ func (q *Queries) ApprovedSpaceFiles(ctx context.Context, ids []int64) ([]Approv
 		return nil, err
 	}
 	return items, nil
+}
+
+const askToJoinSpace = `-- name: AskToJoinSpace :execrows
+
+INSERT INTO space_join_requests (space_id, user_id) VALUES ($1, $2)
+ON CONFLICT (space_id, user_id) DO UPDATE SET asked_at = now(), declined_at = NULL
+WHERE space_join_requests.declined_at < now() - interval '30 days'
+`
+
+type AskToJoinSpaceParams struct {
+	SpaceID int64
+	UserID  int64
+}
+
+// --------------------------------------------------- asking to join (join.go) --
+// Asks, or asks again once a decline is old enough; no row changed means
+// the managers were told already.
+func (q *Queries) AskToJoinSpace(ctx context.Context, arg AskToJoinSpaceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, askToJoinSpace, arg.SpaceID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const cancelApprovalsFor = `-- name: CancelApprovalsFor :exec
@@ -844,6 +884,23 @@ func (q *Queries) CreateView(ctx context.Context, arg CreateViewParams) (SpaceVi
 		&i.Position,
 	)
 	return i, err
+}
+
+const declineSpaceJoin = `-- name: DeclineSpaceJoin :execrows
+UPDATE space_join_requests SET declined_at = now() WHERE space_id = $1 AND user_id = $2 AND declined_at IS NULL
+`
+
+type DeclineSpaceJoinParams struct {
+	SpaceID int64
+	UserID  int64
+}
+
+func (q *Queries) DeclineSpaceJoin(ctx context.Context, arg DeclineSpaceJoinParams) (int64, error) {
+	result, err := q.db.Exec(ctx, declineSpaceJoin, arg.SpaceID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteAlert = `-- name: DeleteAlert :exec
@@ -2195,6 +2252,20 @@ func (q *Queries) LockLibraryApproval(ctx context.Context, arg LockLibraryApprov
 	var content_approval bool
 	err := row.Scan(&content_approval)
 	return content_approval, err
+}
+
+const lockSpaceSetUp = `-- name: LockSpaceSetUp :one
+
+SELECT id FROM spaces WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// ------------------------------------------------ templates' parts (uses.go) --
+// One set-up of a space at a time. NO KEY: rows that name the space can
+// still be written meanwhile.
+func (q *Queries) LockSpaceSetUp(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRow(ctx, lockSpaceSetUp, id)
+	err := row.Scan(&id)
+	return id, err
 }
 
 const myAlerts = `-- name: MyAlerts :many
@@ -3588,6 +3659,32 @@ func (q *Queries) SetSpaceHome(ctx context.Context, arg SetSpaceHomeParams) erro
 	return err
 }
 
+const setSpaceUsePart = `-- name: SetSpaceUsePart :exec
+INSERT INTO space_use_parts (space_id, use, kind, part, target_id, major) VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (space_id, use, kind, part) DO UPDATE SET target_id = EXCLUDED.target_id, major = EXCLUDED.major
+`
+
+type SetSpaceUsePartParams struct {
+	SpaceID  int64
+	Use      string
+	Kind     string
+	Part     string
+	TargetID int64
+	Major    int32
+}
+
+func (q *Queries) SetSpaceUsePart(ctx context.Context, arg SetSpaceUsePartParams) error {
+	_, err := q.db.Exec(ctx, setSpaceUsePart,
+		arg.SpaceID,
+		arg.Use,
+		arg.Kind,
+		arg.Part,
+		arg.TargetID,
+		arg.Major,
+	)
+	return err
+}
+
 const slugTaken = `-- name: SlugTaken :one
 SELECT EXISTS (SELECT 1 FROM spaces WHERE slug = $1)
 `
@@ -3616,6 +3713,45 @@ func (q *Queries) SpaceCounts(ctx context.Context, spaceID int64) (SpaceCountsRo
 	var i SpaceCountsRow
 	err := row.Scan(&i.Pages, &i.Libraries, &i.Lists)
 	return i, err
+}
+
+const spaceJoinRequests = `-- name: SpaceJoinRequests :many
+SELECT u.id, u.username, COALESCE(NULLIF(u.display_name, ''), u.username)::text AS name, r.asked_at
+FROM space_join_requests r JOIN users u ON u.id = r.user_id
+WHERE r.space_id = $1 AND r.declined_at IS NULL AND u.disabled_at IS NULL
+ORDER BY r.asked_at, u.id LIMIT 200
+`
+
+type SpaceJoinRequestsRow struct {
+	ID       int64
+	Username string
+	Name     string
+	AskedAt  time.Time
+}
+
+func (q *Queries) SpaceJoinRequests(ctx context.Context, spaceID int64) ([]SpaceJoinRequestsRow, error) {
+	rows, err := q.db.Query(ctx, spaceJoinRequests, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SpaceJoinRequestsRow{}
+	for rows.Next() {
+		var i SpaceJoinRequestsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.Name,
+			&i.AskedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const spaceOfTeam = `-- name: SpaceOfTeam :one
@@ -3743,6 +3879,37 @@ func (q *Queries) SpaceScopeLevels(ctx context.Context, arg SpaceScopeLevelsPara
 	for rows.Next() {
 		var i SpaceScopeLevelsRow
 		if err := rows.Scan(&i.ScopeID, &i.Level); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const spaceUseParts = `-- name: SpaceUseParts :many
+SELECT space_id, use, kind, part, target_id, major FROM space_use_parts WHERE space_id = $1
+`
+
+func (q *Queries) SpaceUseParts(ctx context.Context, spaceID int64) ([]SpaceUsePart, error) {
+	rows, err := q.db.Query(ctx, spaceUseParts, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SpaceUsePart{}
+	for rows.Next() {
+		var i SpaceUsePart
+		if err := rows.Scan(
+			&i.SpaceID,
+			&i.Use,
+			&i.Kind,
+			&i.Part,
+			&i.TargetID,
+			&i.Major,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

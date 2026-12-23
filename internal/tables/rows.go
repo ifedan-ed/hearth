@@ -77,6 +77,22 @@ type Query struct {
 	Group *string
 }
 
+// reaches refuses someone who may read neither the table nor a row of it
+// with permissions of its own: to them it does not exist. (A space's list
+// opens for anyone in the space, whatever they may do in the list.)
+func reaches(ctx context.Context, q *store.Queries, t store.TblTable, a Access) error {
+	if a.Level > acl.None {
+		return nil
+	}
+	if len(a.RowScopes) > 0 {
+		some, err := q.TableHasRowInScopes(ctx, store.TableHasRowInScopesParams{TableID: t.ID, Scopes: a.RowScopes})
+		if err != nil || some {
+			return err
+		}
+	}
+	return fault.NotFound
+}
+
 // Rows is a window of a table's rows through a view.
 func (s *Service) Rows(ctx context.Context, open Open, rq Query) (RowsPage, error) {
 	q := store.New(s.pool)
@@ -84,18 +100,8 @@ func (s *Service) Rows(ctx context.Context, open Open, rq Query) (RowsPage, erro
 	if err != nil {
 		return RowsPage{}, err
 	}
-	if a.Level == acl.None {
-		// Someone who cannot read the table may still read rows of it
-		// with permissions of their own; otherwise it does not exist.
-		some := false
-		if len(a.RowScopes) > 0 {
-			if some, err = q.TableHasRowInScopes(ctx, store.TableHasRowInScopesParams{TableID: t.ID, Scopes: a.RowScopes}); err != nil {
-				return RowsPage{}, err
-			}
-		}
-		if !some {
-			return RowsPage{}, fault.NotFound
-		}
+	if err := reaches(ctx, q, t, a); err != nil {
+		return RowsPage{}, err
 	}
 	have, err := Columns(ctx, q, t.ID)
 	if err != nil {

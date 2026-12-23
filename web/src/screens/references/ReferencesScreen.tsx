@@ -17,6 +17,7 @@ import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { AppFrame, AppNavigation, NavCaption, NavItem } from '../../ui/layout'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
+import { NoAccess } from '../../shell/noaccess'
 import { ask, Button, ErrorText, Loading, toast } from '../../ui/ui'
 import { CollectionTree } from './CollectionTree'
 import { AddDialog } from './AddReferences'
@@ -228,14 +229,14 @@ export default function ReferencesScreen({ path }: ScreenProps) {
 
   return (
     <AppFrame navigation={navigation} className="references">
-      {error != null && <div className="actions ref-failed">
+      {error != null && !(libs && lib && !library) && <div className="actions ref-failed">
         <ErrorText error={error} />
         <Button type="button" onClick={libChanged}>Try again</Button>
       </div>}
       <Suspense fallback={<Loading />}>
       {place.view === 'pubmed'
         ? <PubMedView libs={libs ?? []} lib={lib} coll={target} cols={cols} choose={setDestination} onAdded={libChanged} />
-        : !library ? !error && <Loading />
+        : !library ? libs && lib ? <NoAccess what="library" /> : !error && <Loading />
           : place.view === 'duplicates'
             ? <Duplicates lib={lib} name={library.name} coll={place.coll} collections={cols} canEdit={canEdit} canDelete={canDelete} onChanged={libChanged} />
             : <LibraryList key={`${lib}-${place.coll}-${place.view}`} place={{ ...place, lib }} library={library} collections={cols}

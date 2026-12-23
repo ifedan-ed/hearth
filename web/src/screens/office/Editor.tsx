@@ -12,6 +12,7 @@ import { chatOf, fromOf } from '../../lib/from'
 import { navigate } from '../../lib/router'
 import type { ScreenProps } from '../../shell/modules'
 import { AppFrame } from '../../ui/layout'
+import { NoAccess } from '../../shell/noaccess'
 import { IconButton, ErrorText, Button, PhoneNote } from '../../ui/ui'
 import { Details } from '../files/Details'
 import { filesApi, type Item } from '../files/fapi'
@@ -114,7 +115,7 @@ export default function Editor({ path }: ScreenProps) {
           {session?.path && <IconButton icon="restore" label="Versions" onClick={() => void details('versions')} />}
           {session?.path && <IconButton icon="share" label="Share" onClick={() => void details('sharing')} />}
         </div>}
-        <ErrorText error={error} />
+        {error && !session ? <NoAccess what="file" error={error} /> : <ErrorText error={error} />}
         {session && <OfficeFrame session={session} standby={standby} addins onClose={back} onShare={() => void details('sharing')}
           onVersions={() => void details('versions')} onRename={(n) => setName(n + name.slice(name.lastIndexOf('.')))}
           onLoadFailed={() => setFailed(true)} />}

@@ -1,47 +1,88 @@
 // A space's settings (full control): the name and description, whether
 // members may share its files, page approval, who may comment under its
 // pages and whether comments are moderated, hubs, the navigation's
-// links, its access (Manage access), its pages published to the web,
+// links, its access (Manage access), a template's lists and pages, its pages published to the web,
 // and deleting a space that is no team's.
 import { useEffect, useState, type FormEvent } from 'react'
-import { api } from '../../api/client'
+import { api, type Schemas } from '../../api/client'
+import { useData } from '../../lib/data'
 import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { Icon } from '../../ui/icons'
 import { ask, Button, ErrorText, Field, IconButton, toast, useAction } from '../../ui/ui'
 import { SpacePermissionsDialog } from './perms'
 import { SpaceLinks } from './publish'
 import type { Link as SpaceLink, Space } from './sapi'
 import { SpacePage, type SpaceCtx } from './SpacesScreen'
 
-// SetUp makes the space ready for a use (internal/spaces uses.go): its
-// lists, wiki pages and a home page of what is new, coming up and to do.
-function SetUp({ ctx }: { ctx: SpaceCtx }) {
-  const [use, setUse] = useState('club')
+type Plan = Schemas['SetUpPlan']
+type Use = Plan['uses'][number]
+type Part = Use['present'][number]
+
+const useName: Record<Use['use'], string> = { club: 'Club', family: 'Family', project: 'Project', class: 'Class' }
+
+// Template fills the space from a template (internal/spaces uses.go): its
+// lists and wiki pages, only those not there yet, and a home page when the
+// person ticks it. What it would add stands here before anything is
+// pressed; a space that has all of it says so and offers nothing again.
+function Template({ ctx }: { ctx: SpaceCtx }) {
+  const { space } = ctx
+  const { data: plan, error, reload } = useData(() => api<Plan>('GET', `/spaces/${space.id}/set-up`), [space.id])
+  // What the person chose, else what the space was set up as.
+  const [chosen, choose] = useState<Use['use'] | ''>('')
+  const use = plan && (plan.uses.find((u) => u.use === chosen) ?? plan.uses.find((u) => u.setUp) ?? plan.uses[0])
+  // The home page: ticked for a space that keeps the one it was made
+  // with, never by itself over one a person wrote.
+  const [homeTick, setHomeTick] = useState<boolean | null>(null)
+  const home = homeTick ?? (!!plan && !plan.homeEdited && !!use && !use.setUp)
   const run = useAction(async () => {
-    if (!(await ask('This adds lists and wiki pages and replaces the home page.', 'Set up', false))) return
-    await api('POST', `/spaces/${ctx.space.id}/set-up`, { use })
+    await api('POST', `/spaces/${space.id}/set-up`, { use: use!.use, replaceHome: home })
+    setHomeTick(null)
     await ctx.reloadSpace()
     await ctx.reloadContents()
-    toast('Set up')
-    navigate(`/spaces/${ctx.space.slug}`)
+    await reload()
+    toast('Added to the space')
+    if (home) navigate(`/spaces/${space.slug}`)
   })
+  const done = use?.setUp && use.missing.length === 0
   return (
-    <section className="stack">
-      <h3>Set up for</h3>
-      <div className="field-row">
-        <div className="field grow">
-          <label htmlFor="space-use">Use</label>
-          <select id="space-use" value={use} onChange={(e) => setUse(e.target.value)}>
-            <option value="club">Club</option>
-            <option value="family">Family</option>
-            <option value="project">Project</option>
-            <option value="class">Class</option>
-          </select>
-        </div>
-      </div>
-      <ErrorText error={run.error} />
-      <div className="actions pub-start"><Button type="button" busy={run.busy} onClick={() => void run.run()}>Set up</Button></div>
+    <section className="stack" aria-label="Start from a template">
+      <h3>Start from a template</h3>
+      <ErrorText error={error ?? run.error} />
+      {use && (
+        <>
+          <div className="field">
+            <label htmlFor="space-use">Template</label>
+            <select id="space-use" value={use.use} onChange={(e) => { choose(e.target.value as Use['use']); setHomeTick(null) }}>
+              {plan.uses.map((u) => <option key={u.use} value={u.use}>{useName[u.use]}{u.setUp ? ' (in use)' : ''}</option>)}
+            </select>
+          </div>
+          {done && <p role="status">This space is set up as: {useName[use.use]}</p>}
+          <Parts title="Will be added" parts={use.missing} />
+          <Parts title="Already here, left as it is" parts={use.present} />
+          {!done && (
+            <>
+              <label className="check-row"><input type="checkbox" checked={home} onChange={(e) => setHomeTick(e.target.checked)} />{space.homePageId ? 'Replace the home page' : 'Add a home page'}</label>
+              {!!space.homePageId && home && <p className="muted">The home page as it is now stays in its version history{plan.homeEdited && ', with the changes made to it'}.</p>}
+              <div className="actions pub-start"><Button type="button" busy={run.busy} onClick={() => void run.run()}>{use.setUp ? 'Add what is missing' : 'Add to this space'}</Button></div>
+            </>
+          )}
+        </>
+      )}
     </section>
+  )
+}
+
+// Parts names a template's lists and wiki pages.
+function Parts({ title, parts }: { title: string; parts: Part[] }) {
+  if (parts.length === 0) return null
+  return (
+    <div>
+      <h4 className="muted">{title}</h4>
+      <ul className="space-parts" aria-label={title}>
+        {parts.map((p) => <li key={p.kind + p.title}><Icon name={p.kind === 'list' ? 'table' : 'wiki'} size={18} /><span>{p.title}</span><span className="muted">{p.kind === 'list' ? 'List' : 'Wiki page'}</span></li>)}
+      </ul>
+    </div>
   )
 }
 
@@ -132,8 +173,8 @@ export default function SpaceSettings({ ctx }: { ctx: SpaceCtx }) {
           <h3>Navigation</h3>
           {nav.map((l, i) => (
             <div className="field-row" key={i}>
-              <input aria-label={`Link ${i + 1} title`} placeholder="Title" value={l.title} onChange={(e) => setNav((n) => n.map((x, j) => j === i ? { ...x, title: e.target.value } : x))} />
-              <input aria-label={`Link ${i + 1} address`} className="grow" placeholder="https:// or /files" value={l.url} onChange={(e) => setNav((n) => n.map((x, j) => j === i ? { ...x, url: e.target.value } : x))} />
+              <div className="field"><input aria-label={`Link ${i + 1} title`} placeholder="Title" value={l.title} onChange={(e) => setNav((n) => n.map((x, j) => j === i ? { ...x, title: e.target.value } : x))} /></div>
+              <div className="field grow"><input aria-label={`Link ${i + 1} address`} placeholder="https:// or /files" value={l.url} onChange={(e) => setNav((n) => n.map((x, j) => j === i ? { ...x, url: e.target.value } : x))} /></div>
               <IconButton icon="arrowUp" label="Move up" type="button" disabled={i === 0} onClick={() => move(i, -1)} />
               <IconButton icon="arrowDown" label="Move down" type="button" disabled={i === nav.length - 1} onClick={() => move(i, 1)} />
               <IconButton icon="x" label={`Remove link ${i + 1}`} type="button" onClick={() => setNav((n) => n.filter((_, j) => j !== i))} />
@@ -147,7 +188,7 @@ export default function SpaceSettings({ ctx }: { ctx: SpaceCtx }) {
           <Button kind="primary" type="submit" busy={save.busy}>Save</Button>
         </div>
       </form>
-      <div className="space-settings"><SetUp ctx={ctx} /></div>
+      <div className="space-settings"><Template ctx={ctx} /></div>
       {/* Outside the form: its dialog has a form of its own. */}
       <div className="space-settings"><SpaceLinks space={space} /></div>
       <SpacePermissionsDialog open={perms} onClose={() => setPerms(false)} space={space.id} object={{ kind: 'space', id: space.id }} title={space.title} />

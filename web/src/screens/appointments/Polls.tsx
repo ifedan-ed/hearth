@@ -9,6 +9,7 @@ import { holdPage } from '../../lib/stale'
 import { useUsable } from '../../lib/usable'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { useLeaveGuard } from '../../ui/leave'
+import { NoAccess } from '../../shell/noaccess'
 import { ask, Badge, Button, Copy, Empty, ErrorText, Field, IconButton, Loading, Page, toast, useAction } from '../../ui/ui'
 import { allZones, dayOf, format, instantOf, wallAt } from '../calendar/tz'
 import { aapi, minutesText, type Collection, type Poll, type PollInput } from './aapi'
@@ -203,7 +204,7 @@ export function PollDetail({ id, zone, fallback, me }: DisplayZone & { id: numbe
     }
     return top > 0 ? at : 0
   }, [poll])
-  if (error) return <Page title="Poll"><ErrorText error={error} /></Page>
+  if (error) return <NoAccess what="poll" error={error} />
   if (!poll) return <Page title="Poll"><Loading /></Page>
   if (editing && !poll.closed) return <Page title={poll.title}><PollEditor zone={poll.zone} poll={poll} onSaved={setData} /></Page>
   if (!zone) return <Page title={poll.title}><Loading /></Page>

@@ -173,7 +173,7 @@ export class JmapClient {
     // stored sign-in: only signing in again fixes that.
     if (body.code === 'not_connected') throw new NotConnectedError(body.message || 'Sign in to this mailbox again.')
     if (response.status === 401 && body.code === 'unauthorized') {
-      location.assign('/')
+      location.reload()
     }
     throw new TransportError(body.message || `The mail server answered HTTP ${response.status}.`, body.code)
   }

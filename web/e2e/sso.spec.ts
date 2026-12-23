@@ -117,7 +117,8 @@ test.describe('organisation sign-in', () => {
     const email = await person(who)
     await makeUser(baseURL!, `${who}h`, { email })
     await provider(baseURL!)
-    await page.goto('/')
+    // From a link: linking the account ends there.
+    await page.goto('/deck/upcoming')
     await page.getByRole('button', { name: 'Sign in with Hospital' }).click()
     await atProvider(page, who)
     await expect(page.getByRole('heading', { name: 'Link to Hospital' })).toBeVisible()
@@ -126,7 +127,8 @@ test.describe('organisation sign-in', () => {
     await page.getByLabel('Password', { exact: true }).fill(password)
     await shot(page, info, 'sso-link')
     await page.getByRole('button', { name: 'Link and sign in' }).click()
-    await signedIn(page)
+    await expect(page.getByRole('heading', { name: 'Upcoming cards' })).toBeVisible()
+    await expect(page).toHaveURL(/\/deck\/upcoming$/)
   })
 
   test('a group signs in only through the organisation', async ({ page, baseURL }, info) => {
@@ -150,11 +152,12 @@ test.describe('organisation sign-in', () => {
     await provider(baseURL!, { accounts: 'invite' })
     const who = unique(info, 'nx').toLowerCase()
     await person(who)
-    await page.goto('/')
+    await page.goto('/deck/upcoming')
     await page.getByRole('button', { name: 'Sign in with Hospital' }).click()
     await atProvider(page, who)
     await expect(page.getByRole('alert')).toContainText('There is no account for this sign-in')
-    expect(new URL(page.url()).search).toBe('')
+    // The link is kept for another way in.
+    expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe('/deck/upcoming')
     await shot(page, info, 'sso-no-account')
   })
 })

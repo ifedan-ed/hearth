@@ -366,3 +366,11 @@ Administration > Spaces lists every space with its managers and its
 libraries' size and quota. Open a space to set its libraries' quotas, add
 a manager (for a space whose managers have left), or delete a space that
 belongs to no team.
+
+A member who opens a link to a space they are not in can ask to join it.
+The request goes to the space's managers, who answer it on the space's
+Members page; administrators are not asked. Hearth gives the same answer
+whether the space exists or not, and accepts 20 requests a day from one
+person. In the HTTP API these are the operations space-join,
+space-join-requests and space-join-decide; space-set-up-plan lists what a
+template would add to a space.

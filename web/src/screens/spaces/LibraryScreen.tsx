@@ -20,6 +20,7 @@ import { useRegistry } from '../../shell/registry'
 import { Icon, type IconName } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
 import { arraySource, SelectionBar, SelectMark, useBarAtFoot, useSelection, type BarAction } from '../../ui/selection'
+import { NoAccess } from '../../shell/noaccess'
 import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { filesApi, P, type Item } from '../files/fapi'
 import { iconOf, isArchive, kindOf, size } from '../files/paths'
@@ -154,7 +155,7 @@ function LibraryFolder({ ctx, libraryId, path, file, viewId, setViewId }: Librar
   const place = usePlace({ list: `library:${libraryId}:${path}`, sig: listed, ready: !!f, version: f })
 
   if (folder.error && !refused(folder.error) && !f) return <SpacePage title="Library"><NotNow retry={folder.reload} /></SpacePage>
-  if (folder.error && refused(folder.error)) return <SpacePage title="Library"><Empty icon="library" text="This library or folder cannot be opened" /></SpacePage>
+  if (folder.error && refused(folder.error)) return <NoAccess what="file" />
   if (!f) return <Loading />
   const lib = f.library
   const view = f.views.find((v) => v.id === f.viewId)

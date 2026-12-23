@@ -18,6 +18,7 @@ import { AppSidebar } from '../../ui/layout'
 import { PermissionsDialog } from '../../ui/perms'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { rangeSource, SelectBox, SelectionBar, useSelection } from '../../ui/selection'
+import { NoAccess } from '../../shell/noaccess'
 import { ask as confirmIt, Badge, Button, Dialog, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { ColumnDialog, formatValue, ValueInput, type Names } from './columns'
 import { Grid, makerName, valueOf, type Change, type GridCol } from './Grid'
@@ -311,7 +312,7 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
     } },
   ]
 
-  if (store.error) return <div className="tv"><ErrorText error={store.error} /></div>
+  if (store.error) return <div className="tv"><NoAccess what="table" error={store.error} /></div>
   if (!page) return <div className="tv"><Loading /></div>
   const rowAt = record === null ? undefined : store.at(record)
   const filterCount = where.filters.length + (where.groups?.length ?? 0)

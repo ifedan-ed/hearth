@@ -5,9 +5,7 @@ import (
 	"log/slog"
 	"strconv"
 
-	"hearth/internal/acl"
 	"hearth/internal/db/store"
-	"hearth/internal/fault"
 )
 
 // Tables shown live: a tab showing a table (the Tables app, a space's
@@ -40,17 +38,10 @@ func (s *Service) Watch(ctx context.Context, open Open, session string) error {
 	if err != nil {
 		return err
 	}
-	if a.Level == acl.None {
-		some := false
-		if len(a.RowScopes) > 0 {
-			if some, err = q.TableHasRowInScopes(ctx, store.TableHasRowInScopesParams{TableID: t.ID, Scopes: a.RowScopes}); err != nil {
-				return err
-			}
-		}
-		if !some {
-			return fault.NotFound
-		}
+	if err := reaches(ctx, q, t, a); err != nil {
+		return err
 	}
+
 	if s.watchers == nil || session == "" {
 		return nil
 	}

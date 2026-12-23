@@ -3,10 +3,11 @@
 // Anyone who may add items answers it; with "only their own items" they
 // see just their own answers in the list.
 import { useMemo, useState } from 'react'
-import { api, ApiError } from '../../api/client'
+import { api } from '../../api/client'
 import { useData } from '../../lib/data'
 import { Link } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { NoAccess } from '../../shell/noaccess'
 import { Button, Empty, Loading, useAction } from '../../ui/ui'
 import { ValuesForm } from '../tables/columns'
 import { listHref, type FormView } from './sapi'
@@ -27,10 +28,7 @@ export default function ListForm({ ctx, listId }: { ctx: SpaceCtx; listId: numbe
     setSent(true)
   })
   if (error && !refused(error)) return <SpacePage title="Form"><NotNow retry={reload} /></SpacePage>
-  if (error) {
-    const gone = error instanceof ApiError && error.status === 404
-    return <SpacePage title="Form"><Empty icon="form" text={gone ? 'This form does not exist or is not shared with you' : 'The form could not be opened'} /></SpacePage>
-  }
+  if (error) return <NoAccess what="form" />
   if (!data) return <Loading />
   const { list } = data
   return (

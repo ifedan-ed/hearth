@@ -13,6 +13,7 @@
 // that cannot be used reads the same.
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, type Boot, type Schemas } from '../../api/client'
+import { keepForMail, returnFromMail } from '../../lib/signinReturn'
 import { useUsable } from '../../lib/usable'
 import * as webauthn from '../../lib/webauthn'
 import { dropSignup, heldSignup, keepSignup, readToken } from './flow'
@@ -37,6 +38,7 @@ export function SignupForm({ Frame, email, onBack }: { Frame: Frame; email: stri
     try {
       const r = await api<{ browser: string }>('POST', '/auth/signup', passkey ? { ...f, password: '', passkey: true } : f)
       keepSignup(r.browser)
+      keepForMail()
       setSent(true)
     } catch (err) {
       setError(err)
@@ -83,7 +85,10 @@ export function ConfirmForm({ Frame, setBoot }: { Frame: Frame; setBoot: (b: Boo
   const done = (r: Confirmed) => {
     dropSignup()
     if (r.waiting || !r.boot) setState('waiting')
-    else setBoot(r.boot)
+    else {
+      returnFromMail()
+      setBoot(r.boot)
+    }
   }
   const confirm = async (body: { browser?: string; password?: string }) => {
     setBusy(true)
@@ -190,7 +195,9 @@ export function ResetForm({ Frame, setBoot }: { Frame: Frame; setBoot: (b: Boot)
     setBusy(true)
     setError(null)
     try {
-      setBoot(await api<Boot>('POST', '/auth/reset/finish', { token, password }))
+      const b = await api<Boot>('POST', '/auth/reset/finish', { token, password })
+      returnFromMail()
+      setBoot(b)
     } catch (err) {
       // A link that stopped working meanwhile is the page's state.
       if (err instanceof ApiError && err.code === 'reset_gone') setGone(err)

@@ -69,7 +69,10 @@ func (s *Service) applyTemplate(ctx context.Context, q *store.Queries, space sto
 	if err != nil {
 		return err
 	}
-	if _, err := s.publish(ctx, q, page, creator, ""); err != nil {
+	if page, err = s.publish(ctx, q, page, creator, ""); err != nil {
+		return err
+	}
+	if err := recordHome(ctx, q, space.Template, page); err != nil {
 		return err
 	}
 	return q.SetSpaceHome(ctx, store.SetSpaceHomeParams{ID: space.ID, HomePageID: &page.ID})

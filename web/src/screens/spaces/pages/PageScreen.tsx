@@ -6,14 +6,15 @@
 // for it. Version history, permissions and "make home page" are here too,
 // and the comments under the page (comments.tsx).
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, ApiError } from '../../../api/client'
+import { api } from '../../../api/client'
 import { Link, navigate, useSearch } from '../../../lib/router'
 import { holdPage } from '../../../lib/stale'
 import { useUsable } from '../../../lib/usable'
 import { Icon } from '../../../ui/icons'
 import { AppSidebar } from '../../../ui/layout'
 import { useLeaveGuard } from '../../../ui/leave'
-import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../../ui/ui'
+import { NoAccess } from '../../../shell/noaccess'
+import { ask, Badge, Button, Dialog, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../../ui/ui'
 import { SpacePermissionsDialog } from '../perms'
 import { PublishDialog, mayPublish } from '../publish'
 import { can, pageHref, spaceHref, type Block, type Page } from '../sapi'
@@ -46,10 +47,7 @@ export default function PageScreen({ ctx, pageId }: { ctx: SpaceCtx; pageId: num
     if (page?.kind === 'wiki') navigate(spaceHref(ctx.space.slug, `/wiki/${page.id}`), true)
   }, [page, ctx.space.slug])
   if (error && !refused(error)) return <NotNow retry={load} />
-  if (error) {
-    const gone = error instanceof ApiError && error.status === 404
-    return <Empty icon="pageEdit" text={gone ? 'Page not found' : 'The page could not be opened'}><Link href={spaceHref(ctx.space.slug)}>Home</Link></Empty>
-  }
+  if (error) return <NoAccess what="page"><Link href={spaceHref(ctx.space.slug)} className="btn btn-secondary">Home</Link></NoAccess>
   if (!page) return <Loading />
   const editing = new URLSearchParams(search).get('edit') === '1' && can(page.level, 'edit')
   return editing

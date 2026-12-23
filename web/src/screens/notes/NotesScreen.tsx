@@ -14,6 +14,7 @@ import { api, ApiError, type Schemas } from '../../api/client'
 import { on } from '../../lib/events'
 import { match, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { NoAccess } from '../../shell/noaccess'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavSettings, NavToggle, useNavigationDrawerOpen } from '../../ui/layout'
 import { Icon } from '../../ui/icons'
 import { NavTreeRow } from '../../ui/navtree'
@@ -92,6 +93,10 @@ function Notes({ path, me }: { path: string; me: number }) {
   const [page, setPage] = useState<Page | null>(null)
   const [pageError, setPageError] = useState<unknown>(null)
   const [error, setError] = useState<unknown>(null)
+  // Why the open section's pages could not be read, and an address that
+  // led to no page or notebook of this person's.
+  const [sectionError, setSectionError] = useState<unknown>(null)
+  const [gone, setGone] = useState<{ path: string; what: 'note' | 'notebook' } | null>(null)
   const [dialog, setDialog] = useState<Dialogs | null>(null)
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; actions: MenuAction[] } | null>(null)
   const [panel, setPanel] = useState<{ item: Item; section: string } | null>(null)
@@ -147,7 +152,7 @@ function Notes({ path, me }: { path: string; me: number }) {
     if (!books) return
     const file = Number(match('/notes/file/:id', path)?.id)
     if (file) {
-      void napi.byFile(file).then((id) => navigate(`/notes/p/${id}`, true), () => { toast('That file is not a page of a notebook'); navigate('/notes', true) })
+      void napi.byFile(file).then((id) => navigate(`/notes/p/${id}`, true), () => setGone({ path, what: 'note' }))
       return
     }
     if (path === '/notes/new') {
@@ -179,8 +184,7 @@ function Notes({ path, me }: { path: string; me: number }) {
       const { shares } = await api<{ shares: Schemas['Incoming'][] }>('GET', '/shares/with-me')
       const s = shares.find((x) => x.shareId === share)
       if (!s) {
-        toast('That notebook is no longer shared with you')
-        navigate('/notes', true)
+        setGone({ path, what: 'notebook' })
       } else if (s.path) {
         openIn(books, s.fileId)
       } else if (await ask(`${s.name} · ${s.ownerName || s.owner}`, 'Add to my notes', false)) {
@@ -204,17 +208,20 @@ function Notes({ path, me }: { path: string; me: number }) {
     const n = ++pagesLoad.current
     try {
       const list = await napi.pages(id)
-      if (n === pagesLoad.current) setPages(list)
+      if (n !== pagesLoad.current) return
+      setPages(list)
+      setSectionError(null)
     } catch (e) {
       if (n !== pagesLoad.current) return
       setPages([])
-      if (!(e instanceof ApiError && e.status === 404)) setError(e)
+      setSectionError(e)
     }
   }, [])
   useEffect(() => {
     if (!section) { setPages(null); return }
     rememberSection(section)
     setPages(null)
+    setSectionError(null)
     void loadPages(section)
   }, [section, loadPages])
 
@@ -482,7 +489,7 @@ function Notes({ path, me }: { path: string; me: number }) {
     }>
       {path === '/notes' && allSections.length > 0 &&
         <LandingSection sections={allSections} defaultFolder={defaultFolder} busy={!!(menu || dialog || panel)} />}
-      <div className="notes-panes">
+      {gone?.path === path ? <NoAccess what={gone.what} /> : <div className="notes-panes">
         <section className={`notes-list${showList ? ' shown' : ''}`} aria-label="Pages">
           {sel.selecting && !foot ? <SelectionBar sel={sel} actions={barActions} label="Selection" /> : (
             <div className="notes-list-head">
@@ -495,7 +502,7 @@ function Notes({ path, me }: { path: string; me: number }) {
           )}
           {(!sel.selecting || foot) && <SelectionBar sel={sel} actions={barActions} label="Selection" />}
           <ErrorText error={error} />
-          {books && books.length === 0 ? (
+          {section && sectionError ? <NoAccess what="notebook" error={sectionError} /> : books && books.length === 0 ? (
             <Empty icon="notebook" text="No notebooks yet">
               <div className="actions">
                 <Button kind="primary" onClick={() => setDialog({ kind: 'notebook' })}>New notebook</Button>
@@ -542,12 +549,12 @@ function Notes({ path, me }: { path: string; me: number }) {
                 onRenamed={(p) => { setPage((cur) => cur && { ...cur, title: p.title, path: p.path }); void loadPages(section) }}
                 onMenu={(e) => pageMenu(e, { id: page.id, title: page.title, placed: !!fromSection && fromSection !== page.section.id }, page)}
                 back={() => navigate(`/notes/s/${section || page.section.id}`)} />
-            ) : pageError ? <Empty icon="doc" text={pageError instanceof ApiError && pageError.status === 404 ? 'This page is not there, or not shared with you' : 'The page could not be opened'} /> : <Loading />
+            ) : pageError ? <NoAccess what="note" error={pageError} /> : <Loading />
           ) : (
-            <Empty icon="notebook" text={section ? 'Pick a page, or make a new one' : 'Pick a section'} />
+            <Empty icon="notebook" text={section && !sectionError ? 'Pick a page, or make a new one' : 'Pick a section'} />
           )}
         </section>
-      </div>
+      </div>}
 
       {panel && <Details key={panel.item.id + panel.section} item={panel.item} section={panel.section} onClose={() => setPanel(null)} onChanged={() => void loadBooks()} />}
       {menu && <RowMenu at={menu.at} actions={menu.actions} close={() => setMenu(null)} />}

@@ -258,6 +258,10 @@ export type HearthModule = {
   // 'part': no screen of its own, only settings sections, Home's sections, search or file
   // actions in other screens (theming).
   kind: 'app' | 'page' | 'part'
+  // Addresses of an app that open without the app being the person's: what
+  // begins with this is asked of the app's screen, and so of the server (a
+  // space everyone may read, whose link reached someone in no space).
+  reach?: string
   // Who may open a page module at all (admin).
   visible?: (u: User) => boolean
   // Whether a 'part' with a screen of its own is there for the person at
@@ -336,7 +340,7 @@ export class Registry {
       if (!m.route || !m.screen) continue
       const hit = m.route === '/' ? path === '/' : path === m.route || path.startsWith(m.route + '/')
       if (!hit || (best?.route && best.route.length >= m.route.length)) continue
-      if (m.kind === 'app' && !allowed.has(m.id)) continue
+      if (m.kind === 'app' && !allowed.has(m.id) && !(m.reach && path.startsWith(m.reach))) continue
       if (m.visible && !(boot.user && m.visible(boot.user))) continue
       if (m.available && !m.available(boot)) continue
       best = m

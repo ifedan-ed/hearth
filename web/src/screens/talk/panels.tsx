@@ -10,11 +10,12 @@ import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
 import { RowMenu } from '../../ui/rowmenu'
+import { NoAccess } from '../../shell/noaccess'
 import { ask, Avatar, Button, Copy, Dialog, Empty, ErrorText, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { addMembers, join, leave, noteToSelf, setAbout, setAccess, setPicture, startConversation } from './members'
 import { canWrite, deliver, inOrder, refresh, state, type Room } from './store'
 import { call } from './crypt'
-import { RoomAvatar, roomName, UnavailableChat, type MakingWhat } from './Talk'
+import { RoomAvatar, roomName, type MakingWhat } from './Talk'
 import '../../ui/shared.css'
 import './panels.css'
 
@@ -425,10 +426,11 @@ function Browse({ onClose }: { onClose: () => void }) {
 // JoinLink is a conversation link's page: what it leads to, and Join (or
 // Open, for someone in it already).
 export function JoinLink({ token }: { token: string }) {
-  const [r, setR] = useState<OpenRoom | null | undefined>(undefined)
+  const [r, setR] = useState<OpenRoom | null>(null)
+  const [error, setError] = useState<unknown>(null)
   useEffect(() => {
     let live = true
-    void api<OpenRoom>('GET', `/talk/links/${token}`).then((x) => live && setR(x)).catch(() => live && setR(null))
+    void api<OpenRoom>('GET', `/talk/links/${token}`).then((x) => live && setR(x), (e) => live && setError(e))
     return () => {
       live = false
     }
@@ -437,8 +439,8 @@ export function JoinLink({ token }: { token: string }) {
     const room = await join({ token })
     navigate(`/talk/r/${room}`, true)
   })
-  if (r === undefined) return <Loading />
-  if (r === null) return <UnavailableChat text="This link does not work" />
+  if (error) return <NoAccess what="chatLink" error={error} />
+  if (r === null) return <Loading />
   return (
     <div className="talk-join" data-surface="card">
       <span className="only-phone talk-join-back"><Button icon="back" onClick={() => navigate('/talk')}>Chats</Button></span>

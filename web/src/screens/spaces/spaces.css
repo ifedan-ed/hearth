@@ -96,6 +96,12 @@
 .space-filter select { min-width: 0; max-width: 100%; }
 .space-filter input { min-width: 120px; }
 .space-links-edit .field-row { align-items: center; }
+/* What a template adds, or has added (Settings). */
+.space-parts { list-style: none; margin: 4px 0 0; padding: 0; }
+.space-parts li { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+/* Someone asking to join: the answer goes under the name where there is
+   no room beside it. */
+.list > .space-request { flex-wrap: wrap; gap: 8px; }
 .space-settings section { padding: 18px 0; border-bottom: 1px solid var(--border); }
 .space-settings h3 { font-size: var(--font-size-400); margin-bottom: 10px; }
 .space-hits { list-style: none; margin: 0; padding: 0; }
@@ -112,6 +118,12 @@
 .space-hits .hit-snippet { color: var(--muted); font-size: var(--font-size-300); overflow-wrap: anywhere; }
 
 @media (max-width: 719px) {
+  /* A navigation link's title and address a line each, its buttons under. */
+  .space-links-edit .field-row { flex-wrap: wrap; }
+  .space-links-edit .field { flex: 1 1 100%; }
+  .space-request .list-main { flex-basis: 100%; }
+  .space-request .actions { margin-left: auto; }
+  .list > .space-request select { max-width: none; }
   .dialog .field-row { flex-wrap: wrap; }
   .dialog .field-row select { max-width: 100%; }
   /* One row: the toggle, the mark, the name on one line, search. The

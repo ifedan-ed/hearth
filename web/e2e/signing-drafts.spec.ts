@@ -59,6 +59,9 @@ test('a request kept as a draft, reopened, moved, sent; another deleted', async 
   await expect(page).toHaveURL(/[?&]draft=\d+/)
   await expect.poll(async () => (await drafts()).length).toBe(1)
   const count = await fields(page).count()
+  // The signature is in it: "Draft saved" may still be about the save
+  // before it was placed, and a page load now would lose it.
+  await expect.poll(async () => ((await a.call('GET', `/signing/drafts/${(await drafts())[0].id}`)) as Draft).draft?.fields.length).toBe(count)
   await fits(page)
   await shot(page, info, 'sd1-made')
 

@@ -5,7 +5,7 @@
 import { lazyScreen, type HearthModule } from '../shell/modules'
 
 export const photos: HearthModule = {
-  id: 'photos', name: 'Photos', icon: 'photos', route: '/photos', order: 55, kind: 'app', group: 'media',
+  id: 'photos', name: 'Photos', icon: 'photos', route: '/photos', order: 55, kind: 'app', group: 'media', reach: '/photos',
   screen: lazyScreen(() => import('../screens/photos/Redirect')),
   describe: () => 'Files, the timeline',
 }

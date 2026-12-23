@@ -20,6 +20,7 @@ import type { ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavToggle } from '../../ui/layout'
 import { Markdown, type MarkdownOptions } from '../../ui/markdown'
+import { NoAccess } from '../../shell/noaccess'
 import { Empty, Loading } from '../../ui/ui'
 import './help.css'
 
@@ -133,7 +134,8 @@ export default function Help({ boot, path }: ScreenProps) {
           <Icon name="search" size={18} />
           <input type="search" placeholder="Search help" aria-label="Search help" value={q} onChange={(e) => setQ(e.target.value)} maxLength={200} />
         </label>
-        {searching ? <Results q={q} parts={readable.map((p) => p.id)} picked={picked} />
+        {path.startsWith('/help/admin') && !admin && !searching ? <NoAccess what="admin" />
+          : searching ? <Results q={q} parts={readable.map((p) => p.id)} picked={picked} />
           : page === undefined ? <Loading />
           : page === null ? <Empty icon="info" text="This page is not in the manual" />
           : <article className="help-doc" key={key}><Markdown text={body} {...options} /></article>}

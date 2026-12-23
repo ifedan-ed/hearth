@@ -17,6 +17,7 @@ import { useData } from '../../lib/data'
 import { when } from '../../lib/format'
 import { useUsable } from '../../lib/usable'
 import type { Boot } from '../../api/client'
+import { loadNoAccess } from '../../shell/noaccess'
 import { Icon } from '../../ui/icons'
 import { Button, ErrorText, Loading, useAction } from '../../ui/ui'
 import { iso, systemIcon, systemName } from './devices'
@@ -40,14 +41,9 @@ export function AppSignIn({ request, boot }: { request: string; boot: Boot }) {
   }
   const allow = useAction(() => decide('allow'))
   const cancel = useAction(() => decide('cancel'))
-  // Another person's browser session (a shared computer): signed out as
-  // the header's Sign out does, then this same page asks who they are (the
-  // signed-out page forgets the keys kept for them, lib/devicekeys).
-  const other = useAction(async () => {
-    await api('POST', '/auth/signout')
-    try { sessionStorage.setItem('hearth.signed-out', '1') } catch { /* no storage */ }
-    location.reload()
-  })
+  // Another person's browser session (a shared computer): signed out, then
+  // this same page asks who they are (shell/signout.ts, switchAccount).
+  const other = useAction(() => loadNoAccess().then((m) => m.switchAccount()))
   useUsable(data !== null || error !== null)
   // Refused for how this browser signed in: another sign-in puts it right.
   const again = allow.error instanceof ApiError && (allow.error.code === 'sign_in_again' || allow.error.code === 'sso_required')

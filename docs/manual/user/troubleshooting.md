@@ -41,6 +41,18 @@ An authenticator code is valid for only about 30 seconds. Check that the
 time on your phone is set automatically, then type the newest code. If
 you lost the phone, select Use a backup code.
 
+### "This space doesn't exist, or you're not a member", "... isn't shared with you"
+
+The link is wrong, what it led to was deleted, or it is not shared with
+the account you are signed in as, which the page names. Select Switch
+account if you have another one, ask the person who sent the link to
+share it with you, or for a space select Ask to join.
+
+### "... isn't available to this account"
+
+The app the link belongs to is switched off for you or for everyone, or
+guests cannot use it. Ask your administrator.
+
 ### "This account is disabled"
 
 An administrator has switched your account off. Ask them.

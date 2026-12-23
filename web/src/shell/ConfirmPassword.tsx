@@ -8,7 +8,7 @@ import { Button, Dialog, ErrorText, Field } from '../ui/ui'
 // confirmation is too old (the API answers confirm_required). Signed in
 // through the organisation's provider (sso), the person may confirm by
 // signing in there again, in a window of its own that reports back
-// (App.tsx, /signin/sso/done); an account without a password of its own
+// (NoAccess.tsx, /signin/sso/done); an account without a password of its own
 // confirms only so. Signed in with Kerberos, a fresh ticket confirms.
 // Someone with a passkey may use it instead of the password (as opening
 // hidden photos asks, like the iPhone's locked album): the prompt is

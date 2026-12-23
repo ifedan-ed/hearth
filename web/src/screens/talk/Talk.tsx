@@ -14,6 +14,7 @@ import { DropOverlay } from '../../ui/dropzone'
 import { Icon } from '../../ui/icons'
 import { captureDrop } from '../files/dropcapture'
 import { AppFrame } from '../../ui/layout'
+import { NoAccess } from '../../shell/noaccess'
 import { Avatar, Badge, Button, Empty, IconButton, Loading, toast } from '../../ui/ui'
 import { useScrollWindow } from '../../ui/scrollwindow'
 import { asksCopilot, closeRoom, older, open, openRoom, retry, send, typing, useRoomMessages, useTalk, watchRead, wire, type Call, type Msg, type Reaction, type Room } from './store'
@@ -195,19 +196,13 @@ export default function Talk({ boot, path }: ScreenProps) {
           {failed ? null : threads ? <Suspense fallback={<Loading />}><ThreadsView rooms={st.rooms} ready={ready} /></Suspense>
             : link ? <Suspense fallback={<Loading />}>{ready ? <JoinLink token={link} /> : <Loading />}</Suspense>
             : roomId && room ? <RoomPane key={roomId} room={room} me={user.id} copilot={boot.copilot && !guest} calls={st.calls} /> : roomId && ready ? (
-              <UnavailableChat text="This chat is not there" />
+              <NoAccess what="chat" />
             ) : roomId ? <Loading /> : <div className="talk-none"><span className="talk-none-mark"><Icon name="chat" size={40} /></span></div>}
         </section>
       </div>
       {(menu || making) && <Suspense fallback={null}><Making menu={menu} making={making} guest={guest} closeMenu={() => setMenu(null)} onMake={setMaking} /></Suspense>}
     </AppFrame>
   )
-}
-
-// On phones a room link hides the list and the top bar. Even a stale
-// link needs a way back when there is no room header to provide one.
-export function UnavailableChat({ text }: { text: string }) {
-  return <Empty icon="chat" text={text}><Button icon="back" onClick={() => navigate('/talk', true)}>Back to chats</Button></Empty>
 }
 
 const ROW = 68

@@ -8,6 +8,7 @@ import type { ScreenProps } from '../shell/modules'
 import { AppFrame, AppNavigation, NavCaption, NavItem } from '../ui/layout'
 import { useUsable } from '../lib/usable'
 import { Icon } from '../ui/icons'
+import { NoAccess } from '../shell/noaccess'
 import { ask, Avatar, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, Page, toast, useAction } from '../ui/ui'
 
 type Team = Schemas['Team']
@@ -104,7 +105,7 @@ function TeamView({ id, user, onChanged }: { id: number; user: User; onChanged: 
   const [adding, setAdding] = useState(false)
   const act = useAction(async (fn: () => Promise<unknown>) => { await fn() })
   useUsable(data !== null)
-  if (error) return <Page title="Team"><Empty icon="users" text="Team not found"><Link href="/teams">Teams</Link></Empty></Page>
+  if (error) return <NoAccess what="team" error={error}><Link href="/teams" className="btn btn-secondary">Teams</Link></NoAccess>
   if (!data) return <Loading />
   const { team, members } = data
   const manage = team.role === 'owner' || team.role === 'admin'

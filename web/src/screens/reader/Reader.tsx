@@ -18,6 +18,7 @@ import type { ScreenProps } from '../../shell/modules'
 import { AppFrame, AppSidebar } from '../../ui/layout'
 import { Icon } from '../../ui/icons'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
+import { NoAccess } from '../../shell/noaccess'
 import { Button, Dialog, ErrorText, IconButton, Loading, ask, toast, useAction } from '../../ui/ui'
 import { urls } from '../files/fapi'
 import { fromOf } from '../../lib/from'
@@ -220,7 +221,7 @@ function Reading({ id }: { id: number }) {
     else navigate(opened ? routeOf(parent(opened.file.path)) : '/files/library', false, true)
   }
 
-  if (error) return <AppFrame className="reader"><div className="reader-content reader-message"><ErrorText error={error} /><Button onClick={() => navigate('/files/library')}>Library</Button></div></AppFrame>
+  if (error) return <AppFrame className="reader"><div className="reader-content reader-message"><NoAccess what="file" error={error}><Button onClick={() => navigate('/files/library')}>Library</Button></NoAccess></div></AppFrame>
   if (!opened || !settings) return <AppFrame className="reader"><div className="reader-content"><Loading /></div></AppFrame>
   if (opened.kind === 'audiobook') {
     return <Suspense fallback={<AppFrame className="reader"><div className="reader-content"><Loading /></div></AppFrame>}><Audiobook opened={opened} back={back} /></Suspense>

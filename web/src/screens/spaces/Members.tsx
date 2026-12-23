@@ -2,13 +2,14 @@
 // one place that says who is in. It lists people, each once with their
 // role (a team's or group's grant opened into its members by the server),
 // then how they are in: the grants, which managers change with Manage
-// access (the shared permissions dialog). Listing only the grants showed a
+// access (the shared permissions dialog). Managers see first who asks to
+// join (a link's page, shell/NoAccess.tsx). Listing only the grants showed a
 // team space as two rows naming the team, and nobody in it.
 import { useState } from 'react'
-import { api } from '../../api/client'
+import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
-import { Avatar, Button, ErrorText, Loading } from '../../ui/ui'
+import { Avatar, Button, ErrorText, Loading, toast, useAction } from '../../ui/ui'
 import { SpacePermissionsDialog } from './perms'
 import { can } from './sapi'
 import { SpacePage, type SpaceCtx } from './SpacesScreen'
@@ -29,6 +30,7 @@ export default function Members({ ctx }: { ctx: SpaceCtx }) {
   const via = data?.members.filter((g) => g.kind !== 'user') ?? []
   return (
     <SpacePage title="Members" actions={can(space.level, 'full') && <Button icon="shield" onClick={() => setManage(true)}>Manage access</Button>}>
+      {can(space.level, 'full') && <Requests space={space.id} onLetIn={() => void reload()} />}
       <ErrorText error={error} />
       {!data ? !error && <Loading /> : (
         <>
@@ -68,5 +70,53 @@ export default function Members({ ctx }: { ctx: SpaceCtx }) {
       )}
       <SpacePermissionsDialog open={manage} onClose={() => { setManage(false); void reload() }} space={space.id} object={{ kind: 'space', id: space.id }} title={space.title} />
     </SpacePage>
+  )
+}
+
+type Request = Schemas['JoinRequest']
+
+// Requests are the people who asked to join, for the managers to let in
+// with a role or decline. A decline says nothing to them.
+function Requests({ space, onLetIn }: { space: number; onLetIn: () => void }) {
+  const { data, error, reload } = useData(() => api<Schemas['JoinRequestList']>('GET', `/spaces/${space}/join-requests`), [space])
+  if (!data?.requests.length) return <ErrorText error={error} />
+  const answered = () => { void reload(); onLetIn() }
+  return (
+    <>
+      <h3 className="space-section">Asking to join</h3>
+      <ul className="list space-members" aria-label="Asking to join">
+        {data.requests.map((r) => <RequestRow key={r.id} r={r} space={space} onDone={answered} />)}
+      </ul>
+      <h3 className="space-section">In the space</h3>
+    </>
+  )
+}
+
+function RequestRow({ r, space, onDone }: { r: Request; space: number; onDone: () => void }) {
+  const [level, setLevel] = useState('read')
+  const decide = useAction(async (approve: boolean) => {
+    await api('POST', `/spaces/${space}/join-requests/${r.id}`, approve ? { approve, level } : {})
+    toast(approve ? `${r.name} is in the space` : 'Declined')
+    onDone()
+  })
+  return (
+    <li className="space-request">
+      <span className="list-main">
+        <Avatar name={r.name} />
+        <span className="list-text">
+          <span className="list-title">{r.name}</span>
+          {r.name !== r.username && <span className="muted">{r.username}</span>}
+          <ErrorText error={decide.error} />
+        </span>
+      </span>
+      <span className="actions">
+        <select aria-label={`Role for ${r.name}`} value={level} onChange={(e) => setLevel(e.target.value)}>
+          <option value="read">{role.read}</option>
+          <option value="edit">{role.edit}</option>
+        </select>
+        <Button busy={decide.busy} onClick={() => void decide.run(false)}>Decline</Button>
+        <Button kind="primary" busy={decide.busy} onClick={() => void decide.run(true)}>Approve</Button>
+      </span>
+    </li>
   )
 }

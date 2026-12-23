@@ -771,13 +771,18 @@ async function colours(page: Page, dark: boolean): Promise<{ kind: string; detai
   }, { dark })
 }
 
-/** Waits for the page's running transitions (not endless animations, as a spinner's) to end, at most a second. */
+/** Waits until the page's transitions (not endless animations, as a
+ *  spinner's) are over: none running in three looks in a row, two frames
+ *  apart, as a busy machine may start one late (Forms' buttons read white
+ *  in the dark, 1% into their fade). At most five seconds. */
 async function settle(page: Page) {
-  await page.evaluate(() => Promise.race([
-    new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))).then(() =>
-      Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished.catch(() => {})))),
-    new Promise((r) => setTimeout(r, 1000)),
-  ]))
+  await page.evaluate(async () => {
+    const until = performance.now() + 5000
+    for (let still = 0; still < 3 && performance.now() < until;) {
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      still = document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running') ? 0 : still + 1
+    }
+  })
 }
 
 let n = 0

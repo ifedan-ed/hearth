@@ -9,6 +9,7 @@ import { on, onCatchUp } from '../../lib/events'
 import { usePhone } from '../../lib/media'
 import { navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
+import { NoAccess } from '../../shell/noaccess'
 import { Button, Dialog, IconButton, Loading, toast } from '../../ui/ui'
 import { AppFrame, NavToggle } from '../../ui/layout'
 import { Agenda } from './Agenda'
@@ -89,6 +90,10 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
   const [collections, setCollections] = useState<Collection[] | null>(null)
   const [events, setEvents] = useState<Occ[] | null>(null)
   const [error, setError] = useState<unknown>(null)
+  // loaded: the days the events shown are of (from-to). noEvent: a link's
+  // event was not among its day's.
+  const [loaded, setLoaded] = useState('')
+  const [noEvent, setNoEvent] = useState(false)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [scopeAsk, setScopeAsk] = useState<{ verb: string; following: boolean; resolve: (s: Scope | null) => void } | null>(null)
   const range = rangeOf(view, day, weekStart)
@@ -135,6 +140,7 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
       const [list, cards] = await Promise.all([capi.events(from, to, ac.signal), hasDeck ? deckDue(from, to, ac.signal) : []])
       if (!ac.signal.aborted) {
         setEvents([...list, ...cards])
+        setLoaded(`${from}-${to}`)
         setError(null)
       }
     } catch (e) {
@@ -155,6 +161,7 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
   const [eventTick, setEventTick] = useState(0)
   useEffect(() => {
     wantedEvent.current = new URLSearchParams(search).get('event')
+    setNoEvent(false)
     setEventTick((n) => n + 1)
   }, [search])
   useEffect(() => {
@@ -165,11 +172,16 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
     const rid = parts.pop() ?? ''
     const uri = parts.join('/')
     const occ = events.find((o) => o.calendarId === cal && o.uri === uri && (!rid || o.recurrenceId === rid))
-    // Not among these: the day's own load is still to come.
-    if (!occ) return
+    // Not among these: the day's own load is still to come, or it has and
+    // the event is not there for this person.
+    if (!occ) {
+      setNoEvent(loaded === `${from}-${to}`)
+      return
+    }
+    setNoEvent(false)
     wantedEvent.current = null
     setEditing({ kind: 'open', occ })
-  }, [events, eventTick])
+  }, [events, eventTick, loaded, from, to])
 
   // Live: a change anywhere (another tab, a phone, someone sharing) shows
   // here within a moment.
@@ -347,7 +359,7 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
           </Button>
         </div>
         {error !== null && <div className="error-text cal-error" role="alert">{error instanceof ApiError ? error.message : 'Could not load the calendar'}</div>}
-        {events === null || collections === null ? error === null && <Loading /> : (
+        {noEvent ? <NoAccess what="event"><Button onClick={() => navigate(location.pathname, true)}>Calendar</Button></NoAccess> : events === null || collections === null ? error === null && <Loading /> : (
           <>
             {(view === 'day' || view === 'week') && <TimeGrid ctx={ctx} first={range.first} count={range.count} events={shown} phone={phone} />}
             {view === 'month' && <MonthView ctx={ctx} first={range.first} month={day.slice(0, 7)} events={shown} phone={phone} onDay={(d) => go('day', d)} />}

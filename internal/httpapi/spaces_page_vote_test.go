@@ -69,7 +69,7 @@ func TestSpacePageEditAndVote(t *testing.T) {
 			edited, voted := make(chan error, 1), make(chan error, 1)
 			edit := func() {
 				if tc.setup {
-					_, err := w.e.app.Spaces.SetUp(ctx, spaces.Actor{ID: w.ownerID}, w.space, "family")
+					_, err := w.e.app.Spaces.SetUp(ctx, spaces.Actor{ID: w.ownerID}, w.space, "family", true)
 					edited <- err
 					return
 				}

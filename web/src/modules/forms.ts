@@ -6,6 +6,6 @@
 import { lazyScreen, type HearthModule } from '../shell/modules'
 
 export const forms: HearthModule = {
-  id: 'forms', name: 'Forms', icon: 'forms', route: '/forms', order: 69, kind: 'app', group: 'work',
+  id: 'forms', name: 'Forms', icon: 'forms', route: '/forms', order: 69, kind: 'app', group: 'work', reach: '/forms/answer/',
   screen: lazyScreen(() => import('../screens/forms/Forms')),
 }

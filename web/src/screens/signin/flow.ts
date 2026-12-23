@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, type Boot } from '../../api/client'
 import * as webauthn from '../../lib/webauthn'
+import { keepForMail, returnFromMail } from '../../lib/signinReturn'
 import { useUsable } from '../../lib/usable'
 import * as passkey from './passkey'
 
@@ -292,6 +293,7 @@ export function useGuestCode(setBoot: (b: Boot) => void, addr: string) {
     try {
       const r = await api<{ state: string }>('POST', '/auth/signin/guest-code', { address: addr })
       keepState(addr.trim().toLowerCase(), r.state)
+      keepForMail()
       setSent(true)
       setCode('')
       setAgain(30)
@@ -312,6 +314,7 @@ export function useGuestCode(setBoot: (b: Boot) => void, addr: string) {
       const body = link ? { address: link.address, code: link.code, ...(link.mine ? { state: link.state } : {}) } : { address: addr, code }
       const b = await api<Boot>('POST', '/auth/signin/guest-code/verify', body)
       dropState()
+      if (link?.mine) returnFromMail()
       setBoot(b)
     } catch (err) {
       setError(err)
@@ -346,6 +349,7 @@ export function useReset(login: string) {
     setError(null)
     try {
       await api('POST', '/auth/reset', { login })
+      keepForMail()
       setSent(true)
     } catch (err) {
       setError(err)

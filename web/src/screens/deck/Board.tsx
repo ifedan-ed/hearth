@@ -11,7 +11,8 @@ import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { NavToggle } from '../../ui/layout'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
-import { ask, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
+import { NoAccess } from '../../shell/noaccess'
+import { ask, Button, Empty, IconButton, Loading, toast } from '../../ui/ui'
 import { afterFor, cardsIn, filterCount, matches, merge, moveCard, moveStack, noFilter, passes, stacksOf, type CardFilter } from './board'
 import { BoardPanel } from './BoardPanel'
 import { CardPanel } from './CardPanel'
@@ -102,6 +103,26 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
     if (!showArchived) { setArchived(null); return }
     void dapi.archived(id).then(setArchived, (e) => toast(e instanceof ApiError ? e.message : 'Could not read archived cards'))
   }, [showArchived, id, view?.cards])
+
+  // A link to a card that is neither on the board nor in its archive (it
+  // was deleted): said over the board, whose address it then is.
+  // Only as the address is opened: a card archived while open is not one.
+  const arrived = useRef(0)
+  useEffect(() => {
+    if (!cardId || !view || arrived.current === cardId) return
+    if (view.cards.some((c) => c.id === cardId)) { arrived.current = cardId; return }
+    let live = true
+    void dapi.archived(id).then((list) => {
+      if (!live) return
+      arrived.current = cardId
+      if (list.some((c) => c.id === cardId)) setShowArchived(true)
+      else {
+        toast("This card doesn't exist any more")
+        navigate(`/deck/board/${id}`, true)
+      }
+    }, () => {})
+    return () => { live = false }
+  }, [cardId, view, id])
 
   // The boards a card may move to (for the move dialog).
   useEffect(() => {
@@ -358,7 +379,7 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
     return (
       <div className="deck-page">
         <div className="deck-head"><NavToggle /><h1>Deck</h1></div>
-        {error instanceof ApiError && error.status === 404 ? <Empty icon="deck" text="This board is not there, or not shared with you" /> : <ErrorText error={error} />}
+        <NoAccess what="board" error={error} />
       </div>
     )
   }

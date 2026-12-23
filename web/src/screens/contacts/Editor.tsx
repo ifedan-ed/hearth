@@ -8,6 +8,7 @@ import { ApiError } from '../../api/client'
 import { Icon } from '../../ui/icons'
 import { useLeaveGuard } from '../../ui/leave'
 import { EditorBar } from '../../ui/editorbar'
+import { NoAccess } from '../../shell/noaccess'
 import { Button, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { type Collection } from '../pim/collections'
 import { capi, contactPath, mailTypes, phoneTypes, typeLabel, type Address, type Contact, type GroupCount, type Ref, type Typed } from './capi'
@@ -80,7 +81,7 @@ export function Editor({ ref_, books, groups, defaultBook, presetGroup, onSaved 
     onSaved()
   })
 
-  if (loadErr) return <div className="ceditor"><ErrorText error={loadErr} /></div>
+  if (loadErr) return <div className="ceditor"><NoAccess what="contact" error={loadErr} /></div>
   if (!c) return <div className="ceditor"><Loading /></div>
   const set = (patch: Partial<Contact>) => setC({ ...c, ...patch })
   const setName = (k: keyof NonNullable<Contact['name']>, v: string) => set({ name: { ...c.name, [k]: v }, ...(autoFn ? { fn: '' } : {}) })

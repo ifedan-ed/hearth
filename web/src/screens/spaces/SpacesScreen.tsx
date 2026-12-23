@@ -4,13 +4,14 @@
 // left (home; Files, Pages, Tables, Forms, Members) and its header (its
 // hub's links, its own links, search) above the content.
 import { createContext, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { api, ApiError, type User } from '../../api/client'
+import { api, type User } from '../../api/client'
 import { useData } from '../../lib/data'
 import { Link, match, navigate, useSearch } from '../../lib/router'
 import { lazyScreen, type ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
 import { AppFrame, AppNavigation, NavCaption, NavItem, NavToggle } from '../../ui/layout'
-import { Empty, Loading } from '../../ui/ui'
+import { NoAccess } from '../../shell/noaccess'
+import { Loading } from '../../ui/ui'
 import { can, libraryHref, listHref, spaceHref, type Contents, type Home, type Space } from './sapi'
 import { NotNow, refused, steady } from './steady'
 import './spaces.css'
@@ -119,16 +120,7 @@ function OneSpace({ slug, rest, user }: { slug: string; rest: string; user: User
   // Only a refusal takes a space away that is on the screen; a restart
   // meanwhile leaves it as it was.
   if (error && !refused(error) && !(home && contents)) return <AppFrame><NotNow retry={async () => { await reloadSpace(); if (home) await reloadContents().catch(setError) }} /></AppFrame>
-  if (error && refused(error)) {
-    const gone = error instanceof ApiError && error.status === 404
-    return (
-      <AppFrame>
-        <Empty icon="spaces" text={gone ? 'This space does not exist or is not shared with you' : 'The space could not be opened'}>
-          <Link href="/spaces">All spaces</Link>
-        </Empty>
-      </AppFrame>
-    )
-  }
+  if (error && refused(error)) return <AppFrame><NoAccess what="space" space={slug} /></AppFrame>
   if (!home || !contents) return <AppFrame><Loading /></AppFrame>
   const ctx: SpaceCtx = { space: home.space, hub: home.hub, home, contents, user, reloadSpace, reloadContents }
   return (
@@ -169,7 +161,7 @@ function SpaceRoute({ ctx, rest }: { ctx: SpaceCtx; rest: string }) {
   if (p('/members')) return <Members ctx={ctx} />
   if (p('/settings')) return <SpaceSettings ctx={ctx} />
   if (p('/search')) return <SpaceSearch ctx={ctx} q={new URLSearchParams(search).get('q') ?? ''} />
-  return <Empty icon="spaces" text="Not found"><Link href={spaceHref(ctx.space.slug)}>Home</Link></Empty>
+  return <NoAccess what="page"><Link href={spaceHref(ctx.space.slug)} className="btn btn-secondary">Home</Link></NoAccess>
 }
 
 // SpaceNav is the space's navigation: its home, then its sections (sharing

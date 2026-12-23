@@ -6,12 +6,13 @@
 // subpages, downloads as PDF or Markdown and can be published to the web.
 // Saving publishes at once (a new major version), as a wiki should.
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react'
-import { api, ApiError } from '../../../api/client'
+import { api } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { Link, navigate, useSearch } from '../../../lib/router'
 import { useUsable } from '../../../lib/usable'
 import { Icon } from '../../../ui/icons'
 import { RowMenu, type MenuAction } from '../../../ui/rowmenu'
+import { NoAccess } from '../../../shell/noaccess'
 import { ask, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../../ui/ui'
 import { SpacePermissionsDialog } from '../perms'
 import { PublishDialog, mayPublish } from '../publish'
@@ -236,7 +237,7 @@ function WikiPage({ ctx, id, pages, editing, onChanged, onMoved, onSubpage }: {
     onChanged()
   })
   if (error && !refused(error)) return <NotNow retry={async () => setAgain((n) => n + 1)} />
-  if (error) return <Empty icon="wiki" text={error instanceof ApiError && error.status === 404 ? 'Page not found' : 'The page could not be opened'} />
+  if (error) return <NoAccess what="page" />
   if (!page) return <Loading />
   const arriving = page.id !== id
   const edit = can(page.level, 'edit')

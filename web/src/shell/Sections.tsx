@@ -9,6 +9,7 @@ import { navigate } from '../lib/router'
 import { AppFrame, AppNavigation, NavItem, NavToggle } from '../ui/layout'
 import { SettingsHead } from '../ui/settings'
 import { Loading } from '../ui/ui'
+import { NoAccess } from './noaccess'
 import { adminSections } from '../screens/admin/sections'
 import type { ScreenProps, Section } from './modules'
 import { useRegistry } from './registry'
@@ -26,11 +27,15 @@ function SectionsScreen({ kind, props }: { kind: 'settings' | 'admin'; props: Sc
   const user = props.boot.user!
   const sections: Section[] = kind === 'settings' ? registry.settings(user, props.boot.apps.map((a) => a.id)) : registry.admin(user, adminSections)
   const base = `/${kind}/`
-  const open = sections.find((s) => props.path === base + s.id || props.path.startsWith(base + s.id + '/'))
+  const at = (s: Section) => props.path === base + s.id || props.path.startsWith(base + s.id + '/')
+  const open = sections.find(at)
+  // A section there is, but not for this account (an admin's page for a
+  // group's admin, the settings of an app that is off).
+  const barred = !open && [...(kind === 'admin' ? adminSections : []), ...registry.modules.flatMap((m) => m[kind] ?? [])].some(at)
   const title = kind === 'settings' ? 'Settings' : 'Administration'
   useEffect(() => {
-    if (!open && sections.length) navigate(base + sections[0].id, true)
-  }, [open, sections, base])
+    if (!open && !barred && sections.length) navigate(base + sections[0].id, true)
+  }, [open, barred, sections, base])
   useEffect(() => {
     if (open) document.title = `${open.title} - ${title} - Hearth Suite`
   }, [open, title])
@@ -45,6 +50,7 @@ function SectionsScreen({ kind, props }: { kind: 'settings' | 'admin'; props: Sc
       <div className="app-page settings-page">
         <SettingsHead lead={<NavToggle />} icon={open?.icon ?? (kind === 'settings' ? 'settings' : 'shield')} title={open?.title ?? title}
           summary={open ? summaries[`${kind}/${open.id}`] : undefined} />
+        {barred && <NoAccess what={kind === 'admin' ? 'admin' : 'setting'} />}
         {Body && <section aria-label={open!.title} className="settings-body"><Suspense fallback={<Loading />}><Body {...props} /></Suspense></section>}
       </div>
     </AppFrame>

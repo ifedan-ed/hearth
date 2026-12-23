@@ -10,6 +10,7 @@ import { holdPage } from '../../lib/stale'
 import { useUsable } from '../../lib/usable'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { useLeaveGuard } from '../../ui/leave'
+import { NoAccess } from '../../shell/noaccess'
 import { Button, Dialog, ErrorText, Field, IconButton, Loading, Page, Switch, toast } from '../../ui/ui'
 import { addDays, allZones, today } from '../calendar/tz'
 import { useConferences } from '../shared/ConferenceChoices'
@@ -40,7 +41,7 @@ export function PageEditor({ id, zone: preference, fallback }: { id: number } & 
   useUsable((!!zone && data?.id === id) || !!error)
   if (error) return <Page title="Booking page"><ErrorText error={error} /></Page>
   if (!data || data.id !== id || !zone) return <Page title="Booking page"><Loading /></Page>
-  if (id && !data.page) return <Page title="Booking page"><ErrorText error={new Error('Not found')} /></Page>
+  if (id && !data.page) return <NoAccess what="bookingPage" />
   return <BookingForm key={id} {...data} zone={zone} fallback={!id && fallback} />
 }
 
