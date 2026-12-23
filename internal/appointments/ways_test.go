@@ -306,7 +306,7 @@ func TestVisitorsWait(t *testing.T) {
 		want bool
 	}{
 		"talk": {[]Way{talk}, true}, "plugNmeet": {[]Way{{Kind: wayPlugNmeet}}, true}, "Jitsi": {[]Way{conference("jitsi")}, true},
-		"BigBlueButton": {[]Way{conference("bigbluebutton")}, false}, "Zoom": {[]Way{conference("zoom")}, false},
+		"BigBlueButton": {[]Way{conference("bigbluebutton")}, true}, "Zoom": {[]Way{conference("zoom")}, false},
 		"a place": {[]Way{{Kind: wayPlace, Location: "Room 4"}}, false}, "Zoom first": {[]Way{conference("zoom"), talk}, true},
 	} {
 		r := rules("UTC", weekdays(Span{"09:00", "17:00"}))

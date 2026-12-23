@@ -207,7 +207,7 @@ func TestBigBlueButtonJoin(t *testing.T) {
 		v.UserID, v.GuestID, v.GuestName = tt.user, tt.guest, "organiser"
 		p := w.join(t, v)
 		id := p.Get("userID")
-		if p.Get("role") != tt.role || p.Get("fullName") != tt.name || (p.Get("guest") == "true") != (tt.role == "VIEWER") ||
+		if p.Get("role") != tt.role || p.Get("fullName") != tt.name || p.Has("guest") ||
 			len(id) != 32 || seen[id] {
 			t.Fatal("wrong role, display name or participant identity")
 		}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"hearth/internal/bigbluebutton"
 	"hearth/internal/conferenceapi"
 )
 
@@ -27,7 +28,7 @@ func TestBigBlueButtonConfiguration(t *testing.T) {
 	m["BIGBLUEBUTTON_SECRET_FILE"] = "/secret"
 	m["BIGBLUEBUTTON_CA_FILE"] = "/ca"
 	c, err = load(env(m), files(data))
-	if err != nil || c.BigBlueButton == nil || c.BigBlueButton.ConnectionID() == "" || c.Talk.Enabled || c.PlugNmeet.URL != "" {
+	if err != nil || c.BigBlueButton == nil || bigbluebutton.Connect(c.BigBlueButton, nil).Recorder() || c.BigBlueButton.ConnectionID() == "" || c.Talk.Enabled || c.PlugNmeet.URL != "" {
 		t.Fatal("invalid provider settings", err)
 	}
 	if strings.Contains(fmt.Sprintf("%+v %#v", c, c), secret) {

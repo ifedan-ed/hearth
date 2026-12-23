@@ -194,8 +194,10 @@ func wayFacts(r Rules) []fact {
 			text = strings.Join(names[:last], ", ") + " or " + names[last]
 		}
 		out := []fact{{ways[0].icon(), text}}
-		if slices.ContainsFunc(ways, func(w Way) bool { return w.Recording }) {
-			out = append(out, fact{"video", "A plugNmeet meeting may be recorded"})
+		for _, w := range ways {
+			if w.Recording {
+				out = append(out, fact{"video", "A " + w.name() + " meeting may be recorded"})
+			}
 		}
 		return out
 	}

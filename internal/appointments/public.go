@@ -407,8 +407,10 @@ func (s *Service) bookingView(ctx context.Context, o offer, b store.ApptBooking,
 		switch states[*b.Meeting].State {
 		case talk.MeetingPreparing:
 			d.LinkNote = "The meeting is on its way. This link opens it as soon as it is ready."
-		case talk.MeetingFailed, talk.MeetingUncertain, talk.MeetingUnavailable:
+		case talk.MeetingFailed, talk.MeetingUncertain:
 			d.LinkNote = "The meeting is not ready yet. Its details follow at this link."
+		case talk.MeetingUnavailable:
+			d.LinkNote = "The video service for this meeting is not available. Ask " + d.Owner + " how to meet."
 		}
 	}
 	return d

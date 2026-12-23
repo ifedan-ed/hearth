@@ -179,6 +179,16 @@ func (s *Service) CreateConferenceIn(ctx context.Context, q *store.Queries, owne
 	return s.createMeetingIn(ctx, q, owner, title, start, end, row)
 }
 
+// AllowRecordingIn turns recording on for a meeting just made with a
+// booking (its page's choice), in the same transaction. No room is open
+// yet.
+func (s *Service) AllowRecordingIn(ctx context.Context, q *store.Queries, owner int64, token string) error {
+	_, err := q.TalkMeetingRecording(ctx, store.TalkMeetingRecordingParams{
+		Recording: true, NextRoomID: bigbluebutton.NewRoomID(), Token: token, OwnerID: owner,
+	})
+	return err
+}
+
 // RescheduleConferenceIn moves the meeting under the booking's owner lock.
 // Talk bookings share the guard on the original slot, owner and live
 // room. The same update checks the connection for external meetings.
@@ -282,7 +292,9 @@ func (s *Service) jitsiReady(m store.TalkMeetingByTokenRow) bool {
 func (s *Service) providerStatus(ctx context.Context, m store.TalkMeetingByTokenRow, out *MeetingView) error {
 	switch out.Provider {
 	case "plugnmeet":
-		out.Calls = s.plugNmeetReady(m)
+		if out.Calls = s.plugNmeetReady(m); !out.Calls {
+			out.ProviderState = string(conferences.Unavailable)
+		}
 	case bigBlueButton, jitsiMeet:
 		out.Calls = s.bigBlueButtonReady(m) || s.jitsiReady(m)
 		if out.Calls {
@@ -426,6 +438,7 @@ func (s *Service) JoinConference(ctx context.Context, token string, visitor func
 			out.Occurrence = bigbluebutton.Occurrence{
 				RoomID: *current.BigbluebuttonRoomID, ConnectionID: *current.BigbluebuttonConnectionID,
 				OwnerID: current.OwnerID, ExpiresAt: *current.ExpiresAt, Title: current.Title, Limit: plugNmeetParticipants,
+				Recorder: current.BigbluebuttonRecording,
 			}
 			out.UserID, out.GuestID = v.User, v.Guest
 			if v.Guest != 0 {

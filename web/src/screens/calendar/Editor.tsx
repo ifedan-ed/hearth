@@ -493,11 +493,14 @@ function Meeting({ f, set, saved, series, owned, services }: {
       <Switch label={label} checked={f.meeting === value} disabled={disabled} onChange={(on) => set('meeting', on ? value : '')} />
     </div>
   )
+  // Only plugNmeet and BigBlueButton meetings are recorded. With either set
+  // up the list is asked for, whichever of them the meeting was held with.
+  const recorded = currentBoot()?.plugNmeet === true || services.options.some((o) => o.provider === 'bigbluebutton')
   if (saved) return (
     <>
       {row('Keep meeting link', saved)}
       {!f.meeting && <span className="muted" role="status">Saving removes the meeting link from this event.</span>}
-      {owned && currentBoot()?.plugNmeet === true && <MeetingRecordings token={saved} />}
+      {owned && recorded && <MeetingRecordings token={saved} />}
     </>
   )
   const boot = currentBoot()
@@ -528,7 +531,7 @@ function Meeting({ f, set, saved, series, owned, services }: {
 }
 
 // MeetingRecordings links the organiser's recordings of the event's
-// plugNmeet meeting, saved in their Files. Nothing shows without one; the
+// plugNmeet or BigBlueButton meeting, saved in their Files. Nothing shows without one; the
 // list is asked for only for an event that has a meeting.
 function MeetingRecordings({ token }: { token: string }) {
   const [list, setList] = useState<Schemas['Saved'][]>([])

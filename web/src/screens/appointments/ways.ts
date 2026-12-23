@@ -26,6 +26,10 @@ const names: Record<Way['kind'], string> = {
 
 export const wayName = (w: Way) => (w.kind === 'conference' && providerName(w.provider)) || names[w.kind]
 
+// records: the service can record at all (the rules' plugNmeetRecording is
+// the one meeting's, whichever of the two it is).
+export const records = (w: Way) => w.kind === 'plugnmeet' || w.provider === 'bigbluebutton'
+
 // holds: visitors of this way can be kept waiting by Hearth, so the page
 // can say that they are.
 export const holds = (w: Way) => w.kind === 'talk' || w.kind === 'plugnmeet' || (w.kind === 'conference' && !!w.provider && holdsVisitors(w.provider))
@@ -37,7 +41,7 @@ export function readWays(r: Rules): Way[] {
   if (r.callback) return [{ kind: 'call' }]
   if (r.talkMeeting) return [{ kind: 'talk', ...at }]
   if (r.plugNmeet) return [{ kind: 'plugnmeet', ...at, ...(r.plugNmeetRecording ? { recording: true } : {}) }]
-  if (r.conferenceProvider) return [{ kind: 'conference', provider: r.conferenceProvider, connectionId: r.conferenceConnectionId, ...at }]
+  if (r.conferenceProvider) return [{ kind: 'conference', provider: r.conferenceProvider, connectionId: r.conferenceConnectionId, ...at, ...(r.plugNmeetRecording ? { recording: true } : {}) }]
   if (r.link) return [{ kind: 'link', link: r.link, ...at }]
   return r.location ? [{ kind: 'place', ...at }] : []
 }
@@ -81,7 +85,7 @@ export function writeWays(r: Rules, rows: Row[]): Rules {
   return {
     ...none, location: w.kind === 'call' ? '' : w.location ?? '', link: w.kind === 'link' ? w.link ?? '' : '',
     callback: w.kind === 'call', talkMeeting: w.kind === 'talk', plugNmeet: w.kind === 'plugnmeet',
-    ...(w.kind === 'plugnmeet' && w.recording ? { plugNmeetRecording: true } : {}),
+    ...(records(w) && w.recording ? { plugNmeetRecording: true } : {}),
     ...(w.kind === 'conference' ? { conferenceProvider: w.provider as Rules['conferenceProvider'], conferenceConnectionId: w.connectionId } : {}),
   }
 }

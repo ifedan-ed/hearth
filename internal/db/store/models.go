@@ -279,6 +279,9 @@ type BigbluebuttonCleanup struct {
 	DueAt            *time.Time
 	VerifyAfter      time.Time
 	CompletedAt      *time.Time
+	Recording        bool
+	OwnerID          *int64
+	MeetingID        *int64
 }
 
 type Comment struct {
@@ -2867,6 +2870,7 @@ type TalkMeeting struct {
 	PlugnmeetRecording        bool
 	JitsiConnectionID         *string
 	JitsiRoomID               *string
+	BigbluebuttonRecording    bool
 }
 
 type TalkMeetingEvent struct {

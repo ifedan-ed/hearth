@@ -81,6 +81,9 @@ function Pages() {
                 <Link className="appt-card-title" href={`/appointments/pages/${p.id}`}>{p.title}</Link>
                 {!p.active ? <Badge>Off</Badge> : !p.calendarId ? <Badge tone="warn">No calendar</Badge> : null}
               </div>
+              {p.active && p.unavailable && (
+                <p className="appt-way-wrong" role="status">{p.unavailable.join(', ')} {p.unavailable.length > 1 ? 'are' : 'is'} unavailable.{p.closed && ' This page takes no bookings.'}</p>
+              )}
               <p className="muted">{p.rules.durations.map(minutesText).join(', ')} · {hoursText(p.rules)} ({p.rules.zone})</p>
               <Copy value={p.url} label="Link" />
               {target === p.id && <ErrorText error={remove.error} />}

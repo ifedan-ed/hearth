@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -18,19 +17,20 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"hearth/internal/db/store"
+	"hearth/internal/meetrec"
 	"hearth/internal/testenv"
 )
 
 // keeperStub records what the job hands to Files.
 type keeperStub struct{ saved, lost atomic.Int64 }
 
-func (k *keeperStub) Save(_ context.Context, _ Kept, body io.Reader, _ int64) (int64, string, error) {
+func (k *keeperStub) Save(_ context.Context, _ meetrec.Kept, body io.Reader, _ int64) (int64, string, error) {
 	io.Copy(io.Discard, body)
 	k.saved.Add(1)
 	return 1, "saved.mp4", nil
 }
 
-func (k *keeperStub) Lost(context.Context, Kept) { k.lost.Add(1) }
+func (k *keeperStub) Lost(context.Context, meetrec.Kept) { k.lost.Add(1) }
 
 // TestPlugNmeetRecordingFound takes a recording only from a room this
 // connection bound with recording allowed; a notification for any other
@@ -86,7 +86,7 @@ func TestPlugNmeetRecordingFound(t *testing.T) {
 
 	keep := &keeperStub{}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	for attempt := 1; attempt <= recordingAttempts; attempt++ {
+	for attempt := 1; attempt <= meetrec.Attempts; attempt++ {
 		// A refusal is the provider's: logged and tried later, not a
 		// failure of the job.
 		if err := s.Recordings(ctx, keep, log); err != nil {
@@ -101,10 +101,10 @@ func TestPlugNmeetRecordingFound(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT state, due_at FROM plugnmeet_recordings`).Scan(&state, &due); err != nil {
 		t.Fatal(err)
 	}
-	if state != "failed" || due != nil || keep.lost.Load() != 1 || keep.saved.Load() != 0 || tokens.Load() != recordingAttempts {
+	if state != "failed" || due != nil || keep.lost.Load() != 1 || keep.saved.Load() != 0 || tokens.Load() != meetrec.Attempts {
 		t.Fatalf("state %s, due %v, lost %d, saved %d, %d tries", state, due, keep.lost.Load(), keep.saved.Load(), tokens.Load())
 	}
-	if err := s.Recordings(ctx, keep, log); err != nil || tokens.Load() != recordingAttempts {
+	if err := s.Recordings(ctx, keep, log); err != nil || tokens.Load() != meetrec.Attempts {
 		t.Fatal("a recording given up was tried again", err)
 	}
 }
@@ -199,20 +199,5 @@ func TestEventClock(t *testing.T) {
 		if _, err := c.VerifyEvent(http.Header{"Authorization": {raw}}, body); (err == nil) != ok {
 			t.Errorf("clock ahead by %s: %v", ahead, err)
 		}
-	}
-}
-
-// TestCappedRecording fails a body that runs past its limit and passes
-// one that ends on it.
-func TestCappedRecording(t *testing.T) {
-	read := func(body string) error {
-		_, err := io.ReadAll(&capped{ReadCloser: io.NopCloser(strings.NewReader(body)), left: 4})
-		return err
-	}
-	if err := read("four"); err != nil {
-		t.Fatal(err)
-	}
-	if err := read("fives"); !errors.Is(err, errTooLarge) {
-		t.Fatal("an oversized recording was accepted", err)
 	}
 }

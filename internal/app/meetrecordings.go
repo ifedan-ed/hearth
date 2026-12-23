@@ -18,15 +18,15 @@ import (
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/files"
+	"hearth/internal/meetrec"
 	"hearth/internal/notifications"
 	"hearth/internal/pim"
-	"hearth/internal/plugnmeet"
 )
 
 // recordingsFolder is the folder recordings are saved in.
 const recordingsFolder = "/Recordings"
 
-// recordingKeeper is plugnmeet.Keeper over Files and the notifications.
+// recordingKeeper is meetrec.Keeper over Files and the notifications.
 type recordingKeeper struct{ a *App }
 
 // owner is the organiser as Files knows them.
@@ -41,7 +41,7 @@ func (k recordingKeeper) owner(ctx context.Context, id int64) (files.User, error
 // Save writes the recording, after checking there is room for one of
 // known size, so a full quota fails before the download rather than
 // after; Files counts one of unknown size (-1) as it is written.
-func (k recordingKeeper) Save(ctx context.Context, r plugnmeet.Kept, body io.Reader, size int64) (int64, string, error) {
+func (k recordingKeeper) Save(ctx context.Context, r meetrec.Kept, body io.Reader, size int64) (int64, string, error) {
 	id, name, err := k.save(ctx, r, body, size)
 	// Said once, at the first try, while there is still time to make room:
 	// Lost, half a day later, would be the first word of it otherwise.
@@ -51,7 +51,7 @@ func (k recordingKeeper) Save(ctx context.Context, r plugnmeet.Kept, body io.Rea
 	return id, name, err
 }
 
-func (k recordingKeeper) save(ctx context.Context, r plugnmeet.Kept, body io.Reader, size int64) (int64, string, error) {
+func (k recordingKeeper) save(ctx context.Context, r meetrec.Kept, body io.Reader, size int64) (int64, string, error) {
 	u, err := k.owner(ctx, r.Owner)
 	if err != nil {
 		return 0, "", err
@@ -79,7 +79,7 @@ func (k recordingKeeper) save(ctx context.Context, r plugnmeet.Kept, body io.Rea
 }
 
 // Lost tells the organiser a recording could not be saved.
-func (k recordingKeeper) Lost(ctx context.Context, r plugnmeet.Kept) {
+func (k recordingKeeper) Lost(ctx context.Context, r meetrec.Kept) {
 	k.tell(ctx, r.Owner, "A recording of "+meetingTitle(r.Title)+" could not be saved", "/files")
 }
 
@@ -102,7 +102,7 @@ func (k recordingKeeper) tell(ctx context.Context, owner int64, subject, link st
 
 // zone is the organiser's time zone: the one in their settings, else the
 // calendar event's, else UTC.
-func (k recordingKeeper) zone(ctx context.Context, r plugnmeet.Kept) *time.Location {
+func (k recordingKeeper) zone(ctx context.Context, r meetrec.Kept) *time.Location {
 	q := store.New(k.a.Pool)
 	if u, err := q.GetUser(ctx, r.Owner); err == nil {
 		if l := pim.LoadZone(u.Timezone); l != nil {
@@ -122,7 +122,7 @@ func (k recordingKeeper) zone(ctx context.Context, r plugnmeet.Kept) *time.Locat
 // recordingName is "<title> 2026-12-22 14.05.mp4", when the recording
 // started in the zone given, the title cut and cleared of characters a
 // file name cannot hold.
-func recordingName(r plugnmeet.Kept, zone *time.Location) string {
+func recordingName(r meetrec.Kept, zone *time.Location) string {
 	title := strings.Map(func(c rune) rune {
 		if strings.ContainsRune(`/\:*?"<>|`, c) || c < ' ' {
 			return ' '

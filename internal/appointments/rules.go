@@ -39,8 +39,8 @@ type Rules struct {
 	// before it: off.
 	TalkMeeting bool `json:"talkMeeting,omitempty"`
 	PlugNmeet   bool `json:"plugNmeet,omitempty"`
-	// PlugNmeetRecording: each booking's plugNmeet meeting allows
-	// recording (off unless the owner turns it on).
+	// PlugNmeetRecording: each booking's plugNmeet or BigBlueButton meeting
+	// (it began with the first) allows recording (off unless the owner turns it on).
 	PlugNmeetRecording bool `json:"plugNmeetRecording,omitempty"`
 	// ConferenceProvider uses a specific delegated account or the
 	// configured BigBlueButton or Jitsi Meet server. Only the owner sees the binding.

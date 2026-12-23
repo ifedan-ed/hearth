@@ -51,7 +51,7 @@ var SealedColumns = []secretbox.Column{{
 }}
 
 // SavedSettings is one service's saved settings as the page may see them
-// (named apart from plugnmeet.Saved: the API's schemas share one namespace).
+// (named apart from meetrec.Saved: the API's schemas share one namespace).
 type SavedSettings struct {
 	// Values are the plain settings.
 	Values map[string]string `json:"values"`

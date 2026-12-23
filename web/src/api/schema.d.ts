@@ -15458,7 +15458,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** The organiser allows recording in a plugNmeet meeting, or stops allowing it (an open session moves to a new room) */
+        /** The organiser allows recording in a plugNmeet or BigBlueButton meeting, or stops allowing it (an open session moves to a new room) */
         put: operations["talk-meeting-recording"];
         post?: never;
         delete?: never;
@@ -17643,11 +17643,13 @@ export interface components {
             active: boolean;
             /** Format: int64 */
             calendarId: number;
+            closed?: boolean;
             /** Format: int64 */
             id: number;
             rules: components["schemas"]["ApptRules"];
             slug: string;
             title: string;
+            unavailable?: string[];
             url: string;
         };
         ApptPageInput: {
@@ -17659,6 +17661,7 @@ export interface components {
             title: string;
         };
         ApptPagesOutputBody: {
+            bigBlueButtonRecording: boolean;
             pages: components["schemas"]["ApptPage"][];
             plugNmeet: boolean;
             plugNmeetRecording: boolean;
@@ -22152,7 +22155,7 @@ export interface components {
             url: string;
         };
         MeetRecordingInputBody: {
-            /** @description Moderators may record this plugNmeet meeting; everyone in it is shown that it records */
+            /** @description Moderators may record this plugNmeet or BigBlueButton meeting; everyone in it is shown that it records */
             allow: boolean;
         };
         MeetRecordingsOutputBody: {

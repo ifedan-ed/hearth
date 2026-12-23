@@ -5,7 +5,7 @@
 import { Icon, type IconName } from '../../ui/icons'
 import { Button, Field, IconButton, Switch } from '../../ui/ui'
 import { ConferenceStatus, type useConferences } from '../shared/ConferenceChoices'
-import { move, rowKey, wayName, type Row, type Way } from './ways'
+import { move, records, rowKey, wayName, type Row, type Way } from './ways'
 
 const icons: Record<Way['kind'], IconName> = {
   place: 'place', call: 'phone', callMe: 'phone', talk: 'video', plugnmeet: 'video', conference: 'video', link: 'link',
@@ -18,8 +18,8 @@ type Props = {
   // What stops a ticked way from being saved, by its key ("" fine).
   problem: (r: Row) => string
   offered: (r: Row) => boolean
-  // The server can record plugNmeet meetings.
-  recorder: boolean
+  // The service of a way that records has a recorder now.
+  recorder: (w: Way) => boolean
   // The page had it when the editor opened: it stays in the list, off,
   // when it can no longer be ticked, never gone from under the pointer.
   had: (r: Row) => boolean
@@ -57,7 +57,7 @@ export function Ways({ rows, onChange, services, problem, offered, recorder, had
               {r.on && (r.way.kind === 'place' || r.wide) && (
                 <Field label="Location" value={r.way.location ?? ''} required={r.way.kind === 'place'} maxLength={2000} onChange={(e) => set({ location: e.target.value })} />
               )}
-              {r.on && r.way.kind === 'plugnmeet' && (recorder || r.way.recording) && (
+              {r.on && records(r.way) && (recorder(r.way) || r.way.recording) && (
                 <label className="check-row"><Switch checked={!!r.way.recording} onChange={(v) => set({ recording: v || undefined })} label="Allow recording" /> Allow recording</label>
               )}
               {r.on && r.way.kind === 'callMe' && (

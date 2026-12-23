@@ -17,7 +17,7 @@ export const meetingPage = (token: string, provider?: string) => `/${provider ? 
 // holdsVisitors: Hearth's own lobby alone decides who comes into this
 // service's meetings (none: Hearth Talk's), as Way.holds on the server. The
 // others have a waiting room of their own.
-export const holdsVisitors = (id?: string) => !id || id === 'plugnmeet' || id === 'jitsi'
+export const holdsVisitors = (id?: string) => !id || id === 'plugnmeet' || id === 'jitsi' || id === 'bigbluebutton'
 
 export function providerName(id?: string) {
   return id === 'plugnmeet' ? 'plugNmeet' : providers.find((p) => p.id === id)?.name

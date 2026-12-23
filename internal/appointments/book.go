@@ -469,7 +469,7 @@ func (o offer) forBooking(b store.ApptBooking) offer {
 
 // asMeeting is a booking's offer that also says what its meeting says now,
 // for the pages that tell the booker: whether it may be recorded
-// (plugNmeet), and whether they wait until the owner lets them in.
+// (plugNmeet, BigBlueButton), and whether they wait until the owner lets them in.
 func (s *Service) asMeeting(ctx context.Context, o offer, b store.ApptBooking) offer {
 	if b.Meeting == nil || b.Status != "booked" {
 		return o
@@ -479,7 +479,8 @@ func (s *Service) asMeeting(ctx context.Context, o offer, b store.ApptBooking) o
 		s.log.WarnContext(ctx, "booking's meeting not read", "booking", b.ID, "err", err)
 	}
 	open := err == nil && m.EndedAt == nil
-	o.rules.PlugNmeetRecording = open && o.rules.PlugNmeet && m.PlugnmeetRecording
+	o.rules.PlugNmeetRecording = open && (o.rules.PlugNmeet && m.PlugnmeetRecording ||
+		o.rules.ConferenceProvider == bigBlueButton && m.BigbluebuttonRecording)
 	o.rules.VisitorsWait = open && !m.OpenDoor && slices.ContainsFunc(o.rules.Ways(), Way.holds)
 	return o
 }

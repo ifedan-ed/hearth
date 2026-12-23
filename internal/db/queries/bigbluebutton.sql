@@ -17,19 +17,21 @@ WHERE m.bigbluebutton_room_id IS NOT NULL AND m.bigbluebutton_room_id = @room_id
 -- The entire visit has a shorter deadline than this opening lease. A
 -- failed visitor to a room already in use must leave its expiry alone.
 -- name: BigBlueButtonReserve :one
-INSERT INTO bigbluebutton_cleanup AS c (room_id, connection_id, participant_limit, due_at, verify_after)
+INSERT INTO bigbluebutton_cleanup AS c (room_id, connection_id, participant_limit, due_at, verify_after, recording, owner_id, meeting_id)
 SELECT @room_id::text, @connection_id::text, @participant_limit::integer,
-       least(m.expires_at, now() + interval '2 minutes'), now() + interval '2 minutes'
+       least(m.expires_at, now() + interval '2 minutes'), now() + interval '2 minutes', m.bigbluebutton_recording, m.owner_id, m.id
 FROM talk_meetings m
 WHERE m.bigbluebutton_room_id IS NOT NULL AND m.bigbluebutton_room_id = @room_id::text
   AND m.bigbluebutton_connection_id = @connection_id::text AND m.owner_id = @owner_id
   AND m.room_id IS NOT NULL AND m.ended_at IS NULL
   AND m.expires_at = @expires_at::timestamptz AND m.expires_at > now()
+  AND m.bigbluebutton_recording = @recording::boolean
 FOR SHARE OF m
 ON CONFLICT (room_id) DO UPDATE SET
     due_at = CASE WHEN c.issued THEN c.due_at ELSE EXCLUDED.due_at END,
     verify_after = EXCLUDED.verify_after, completed_at = NULL
 WHERE c.connection_id = EXCLUDED.connection_id AND c.participant_limit = EXCLUDED.participant_limit
+  AND c.recording = EXCLUDED.recording
   AND NOT c.retired AND NOT c.closing
 RETURNING c.generation, c.session_id, c.create_time;
 

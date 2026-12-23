@@ -35,6 +35,7 @@ export function PageEditor({ id, zone: preference, fallback }: { id: number } & 
       talkOn: 'talkMeetings' in result && result.talkMeetings === true,
       plugOn: 'plugNmeet' in result && result.plugNmeet === true,
       recordOn: 'plugNmeetRecording' in result && result.plugNmeetRecording === true,
+      blueRecordOn: 'bigBlueButtonRecording' in result && result.bigBlueButtonRecording === true,
     }
   }, [id])
   const zone = data?.page?.rules.zone || preference
@@ -60,8 +61,8 @@ function useWide() {
 }
 
 // Keep the initial form independent of subsequent edits.
-function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn, recordOn }: {
-  id: number; page: PageInput | null; zone: string; fallback?: boolean; calendars: Collection[]; talkOn: boolean; plugOn: boolean; recordOn: boolean
+function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn, recordOn, blueRecordOn }: {
+  id: number; page: PageInput | null; zone: string; fallback?: boolean; calendars: Collection[]; talkOn: boolean; plugOn: boolean; recordOn: boolean; blueRecordOn: boolean
 }) {
   const [opened] = useState<PageInput>(() => {
     if (page) return { slug: page.slug, title: page.title, active: page.active, calendarId: page.calendarId, rules: page.rules }
@@ -169,7 +170,7 @@ function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn, reco
 
         <fieldset disabled={busy} className="card stack" aria-label="How to meet" data-surface="card">
           <h2 className="section-title">How to meet</h2>
-          <Ways rows={rows} onChange={setRows} services={services} problem={problem} offered={offered} recorder={recordOn} had={(r) => openedRows.some((x) => x.on && rowKey(x.way) === rowKey(r.way))} />
+          <Ways rows={rows} onChange={setRows} services={services} problem={problem} offered={offered} recorder={(w) => (w.kind === 'plugnmeet' ? recordOn : blueRecordOn)} had={(r) => openedRows.some((x) => x.on && rowKey(x.way) === rowKey(r.way))} />
           {rows.some((r) => r.on && holds(r.way)) && (
             <label className="check-row"><Switch checked={!!rules.visitorsWait} onChange={(v) => setRules({ visitorsWait: v || undefined })} label="Visitors wait until I let them in" /> Visitors wait until I let them in</label>
           )}

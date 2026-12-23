@@ -88,7 +88,7 @@ func TestBigBlueButtonLifecycle(t *testing.T) {
 		case "create":
 			creates.Add(1)
 			if q.Get("name") != "R&D + planning" || q.Get("maxParticipants") != "25" || q.Get("duration") != "91" ||
-				q.Get("guestPolicy") != "ASK_MODERATOR" || q.Get("allowRequestsWithoutSession") != "true" ||
+				q.Get("guestPolicy") != "ALWAYS_ACCEPT" || q.Get("allowRequestsWithoutSession") != "true" ||
 				q.Get("record") != "false" || q.Get("autoStartRecording") != "false" || q.Get("allowStartStopRecording") != "false" {
 				t.Error("incorrect room policy, expiration or title")
 			}
@@ -102,8 +102,8 @@ func TestBigBlueButtonLifecycle(t *testing.T) {
 				if q.Get("userID") != "host-1" || q.Get("role") != "MODERATOR" || q.Has("guest") {
 					t.Error("host was not admitted as moderator")
 				}
-			} else if q.Get("userID") != "visitor-2" || q.Get("role") != "VIEWER" || q.Get("guest") != "true" {
-				t.Error("visitor bypassed guest admission")
+			} else if q.Get("userID") != "visitor-2" || q.Get("role") != "VIEWER" || q.Has("guest") {
+				t.Error("visitor moderates, or waits a second time")
 			}
 			token := fmt.Sprintf("browserSession%d", n)
 			http.SetCookie(w, &http.Cookie{Name: "provider", Value: "never-forward"})
@@ -125,7 +125,7 @@ func TestBigBlueButtonLifecycle(t *testing.T) {
 	expiry := time.Now().Add(90*time.Minute + 45*time.Second)
 	start := func() Session {
 		t.Helper()
-		s, err := c.EnsureRoom(ctx, roomID, "R&D + planning", 25, expiry)
+		s, err := c.EnsureRoom(ctx, roomID, "R&D + planning", 25, false, expiry)
 		if err != nil || s.ID != sessionID || s.RoomID != roomID || s.CreateTime != 1715261728123 {
 			t.Fatal("missing or incorrect session", err)
 		}
@@ -181,7 +181,7 @@ func TestBigBlueButtonConcurrentStart(t *testing.T) {
 	for range 24 {
 		wg.Go(func() {
 			<-start
-			s, err := c.EnsureRoom(t.Context(), roomID, "Meeting", 10, expiry)
+			s, err := c.EnsureRoom(t.Context(), roomID, "Meeting", 10, false, expiry)
 			if err != nil || s.ID != sessionID {
 				t.Error("missed the accepted create", err)
 			}
@@ -220,7 +220,7 @@ func TestBigBlueButtonCancellation(t *testing.T) {
 	expiry := time.Now().Add(time.Hour)
 	done := make(chan error, 1)
 	go func() {
-		_, err := c.EnsureRoom(ctx, roomID, "Meeting", 10, expiry)
+		_, err := c.EnsureRoom(ctx, roomID, "Meeting", 10, false, expiry)
 		done <- err
 	}()
 	select {
@@ -232,7 +232,7 @@ func TestBigBlueButtonCancellation(t *testing.T) {
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatal("lost caller cancellation", err)
 	}
-	if s, err := c.EnsureRoom(t.Context(), roomID, "Meeting", 10, expiry); err != nil || s.ID != sessionID {
+	if s, err := c.EnsureRoom(t.Context(), roomID, "Meeting", 10, false, expiry); err != nil || s.ID != sessionID {
 		t.Fatal("leader cancellation affected a fresh caller", err)
 	}
 }
@@ -282,7 +282,7 @@ func TestBigBlueButtonPreflight(t *testing.T) {
 		{"", "Meeting", 10, later}, {"x&other", "Meeting", 10, later}, {roomID, "Bad\nname", 10, later},
 		{roomID, "\xff", 10, later}, {roomID, "Meeting", 0, later}, {roomID, "Meeting", 10, time.Now()},
 	} {
-		if _, err := c.EnsureRoom(ctx, bad.room, bad.title, bad.limit, bad.end); err == nil {
+		if _, err := c.EnsureRoom(ctx, bad.room, bad.title, bad.limit, false, bad.end); err == nil {
 			t.Error("accepted invalid meeting")
 		}
 	}
@@ -320,7 +320,7 @@ func TestBigBlueButtonRejectsAmbiguousLookup(t *testing.T) {
 			}
 			_, _ = io.WriteString(w, body)
 		})
-		_, err := c.EnsureRoom(t.Context(), roomID, "Planning", 10, time.Now().Add(time.Hour))
+		_, err := c.EnsureRoom(t.Context(), roomID, "Planning", 10, false, time.Now().Add(time.Hour))
 		if err == nil || strings.Contains(err.Error(), testSecret) {
 			t.Fatal("malformed status accepted or leaked the response")
 		}
@@ -332,7 +332,7 @@ func TestBigBlueButtonRejectsUntrustedJoin(t *testing.T) {
 	for _, bad := range []string{"session changed", "other origin", "wrong token", "role injection", "API URL", "HTTP redirect", "invalid redirect"} {
 		t.Run(bad, func(t *testing.T) {
 			c := provider(t, func(w http.ResponseWriter, r *http.Request, action string, q url.Values) {
-				if action != "join" || q.Get("role") != "VIEWER" || q.Get("guest") != "true" || len(q["role"]) != 1 {
+				if action != "join" || q.Get("role") != "VIEWER" || q.Has("guest") || len(q["role"]) != 1 {
 					t.Error("unsafe join or followed a redirect")
 				}
 				id := sessionID

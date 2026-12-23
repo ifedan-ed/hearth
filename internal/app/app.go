@@ -1016,6 +1016,11 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		a.Jobs.Register(jobs.Kind{Name: bigbluebutton.CleanupKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
 			return a.BigBlueButton.Cleanup(ctx)
 		}})
+		// Also without a recorder now: recordings made before are still
+		// fetched. Asks the server nothing while no room allowed recording.
+		a.Jobs.Register(jobs.Kind{Name: "bigbluebutton.recordings", Every: time.Minute, Timeout: recordingsJobTimeout, Handler: func(ctx context.Context, _ json.RawMessage) error {
+			return a.BigBlueButton.Recordings(ctx, recordingKeeper{a}, a.Log)
+		}})
 	}
 	if j := cfg.Jitsi; j.URL != "" {
 		c, err := jitsi.New(j.URL, j.AppID, j.Secret)

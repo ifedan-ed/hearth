@@ -234,19 +234,21 @@ func (q *Queries) BigBlueButtonReopen(ctx context.Context, arg BigBlueButtonReop
 }
 
 const bigBlueButtonReserve = `-- name: BigBlueButtonReserve :one
-INSERT INTO bigbluebutton_cleanup AS c (room_id, connection_id, participant_limit, due_at, verify_after)
+INSERT INTO bigbluebutton_cleanup AS c (room_id, connection_id, participant_limit, due_at, verify_after, recording, owner_id, meeting_id)
 SELECT $1::text, $2::text, $3::integer,
-       least(m.expires_at, now() + interval '2 minutes'), now() + interval '2 minutes'
+       least(m.expires_at, now() + interval '2 minutes'), now() + interval '2 minutes', m.bigbluebutton_recording, m.owner_id, m.id
 FROM talk_meetings m
 WHERE m.bigbluebutton_room_id IS NOT NULL AND m.bigbluebutton_room_id = $1::text
   AND m.bigbluebutton_connection_id = $2::text AND m.owner_id = $4
   AND m.room_id IS NOT NULL AND m.ended_at IS NULL
   AND m.expires_at = $5::timestamptz AND m.expires_at > now()
+  AND m.bigbluebutton_recording = $6::boolean
 FOR SHARE OF m
 ON CONFLICT (room_id) DO UPDATE SET
     due_at = CASE WHEN c.issued THEN c.due_at ELSE EXCLUDED.due_at END,
     verify_after = EXCLUDED.verify_after, completed_at = NULL
 WHERE c.connection_id = EXCLUDED.connection_id AND c.participant_limit = EXCLUDED.participant_limit
+  AND c.recording = EXCLUDED.recording
   AND NOT c.retired AND NOT c.closing
 RETURNING c.generation, c.session_id, c.create_time
 `
@@ -257,6 +259,7 @@ type BigBlueButtonReserveParams struct {
 	ParticipantLimit int32
 	OwnerID          int64
 	ExpiresAt        time.Time
+	Recording        bool
 }
 
 type BigBlueButtonReserveRow struct {
@@ -274,6 +277,7 @@ func (q *Queries) BigBlueButtonReserve(ctx context.Context, arg BigBlueButtonRes
 		arg.ParticipantLimit,
 		arg.OwnerID,
 		arg.ExpiresAt,
+		arg.Recording,
 	)
 	var i BigBlueButtonReserveRow
 	err := row.Scan(&i.Generation, &i.SessionID, &i.CreateTime)

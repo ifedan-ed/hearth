@@ -7,6 +7,7 @@ import (
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/meetrec"
 	"hearth/internal/plugnmeet"
 )
 
@@ -147,13 +148,14 @@ var ErrNoRecorder = fault.Invalid("plugnmeet_no_recorder", "This meeting service
 // plugNmeet meetings (the provider has a recorder: PLUGNMEET_RECORDING).
 func (s *Service) PlugNmeetRecorder() bool { return s.d.PlugNmeet.Recorder() }
 
+// BigBlueButtonRecorder says the same of BigBlueButton meetings
+// (BIGBLUEBUTTON_RECORDING).
+func (s *Service) BigBlueButtonRecorder() bool { return s.d.BigBlueButton.Recorder() }
+
 // SetMeetingRecording is the organiser's "Allow recording" for a plugNmeet
-// meeting. A change moves the meeting to a new provider room with the new
+// or BigBlueButton meeting. A change moves the meeting to a new provider room with the new
 // policy; people in a session open at that moment join again.
 func (s *Service) SetMeetingRecording(ctx context.Context, owner int64, token string, on bool) error {
-	if on && !s.PlugNmeetRecorder() {
-		return ErrNoRecorder
-	}
 	q := store.New(s.d.Pool)
 	m, err := s.openMeeting(ctx, q, token)
 	if err != nil {
@@ -162,13 +164,20 @@ func (s *Service) SetMeetingRecording(ctx context.Context, owner int64, token st
 	if m.OwnerID != owner {
 		return ErrNotOrganiser
 	}
-	if !s.plugNmeetReady(m) {
+	recorder, was := s.PlugNmeetRecorder(), m.PlugnmeetRecording
+	if m.BigbluebuttonConnectionID != nil {
+		recorder, was = s.BigBlueButtonRecorder(), m.BigbluebuttonRecording
+	}
+	if on && !recorder {
+		return ErrNoRecorder
+	}
+	if !s.plugNmeetReady(m) && !s.bigBlueButtonReady(m) {
 		return ErrPlugNmeetOff
 	}
 	_, err = q.TalkMeetingRecording(ctx, store.TalkMeetingRecordingParams{
 		Recording: on, NextRoomID: plugnmeet.NewRoomID(), Token: token, OwnerID: owner,
 	})
-	if err == nil && m.PlugnmeetRecording != on {
+	if err == nil && was != on {
 		s.closeProviderRooms(ctx)
 	}
 	return orEnded(err)
@@ -176,7 +185,7 @@ func (s *Service) SetMeetingRecording(ctx context.Context, owner int64, token st
 
 // MeetingRecordings lists the recordings of a meeting saved in its
 // organiser's Files, for the organiser only (others: ErrNotOrganiser).
-func (s *Service) MeetingRecordings(ctx context.Context, owner int64, token string) ([]plugnmeet.Saved, error) {
+func (s *Service) MeetingRecordings(ctx context.Context, owner int64, token string) ([]meetrec.Saved, error) {
 	q := store.New(s.d.Pool)
 	m, err := q.TalkMeetingByToken(ctx, token)
 	if db.NotFound(err) {
@@ -188,5 +197,5 @@ func (s *Service) MeetingRecordings(ctx context.Context, owner int64, token stri
 	if m.OwnerID != owner {
 		return nil, ErrNotOrganiser
 	}
-	return plugnmeet.MeetingRecordings(ctx, q, m.ID, owner)
+	return meetrec.MeetingRecordings(ctx, q, m.ID, owner)
 }

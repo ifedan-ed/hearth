@@ -10,8 +10,8 @@ import (
 
 	"hearth/internal/auth/session"
 	"hearth/internal/fault"
+	"hearth/internal/meetrec"
 	"hearth/internal/pim"
-	"hearth/internal/plugnmeet"
 	"hearth/internal/talk"
 )
 
@@ -76,13 +76,13 @@ type meetDoorInput struct {
 type meetRecordingInput struct {
 	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
 	Body  struct {
-		Allow bool `json:"allow" doc:"Moderators may record this plugNmeet meeting; everyone in it is shown that it records"`
+		Allow bool `json:"allow" doc:"Moderators may record this plugNmeet or BigBlueButton meeting; everyone in it is shown that it records"`
 	}
 }
 
 type meetRecordingsOutput struct {
 	Body struct {
-		Recordings []plugnmeet.Saved `json:"recordings"`
+		Recordings []meetrec.Saved `json:"recordings"`
 	}
 }
 
@@ -249,7 +249,7 @@ func (s *Server) registerTalkMeetings(need func() error) {
 		})
 
 	register(s, huma.Operation{OperationID: "talk-meeting-recording", Method: http.MethodPut, Path: "/talk/meet/{token}/recording", Tags: tags,
-		Summary: "The organiser allows recording in a plugNmeet meeting, or stops allowing it (an open session moves to a new room)"}, Member,
+		Summary: "The organiser allows recording in a plugNmeet or BigBlueButton meeting, or stops allowing it (an open session moves to a new room)"}, Member,
 		func(ctx context.Context, in *meetRecordingInput) (*meetViewOutput, error) {
 			if err := need(); err != nil {
 				return nil, err

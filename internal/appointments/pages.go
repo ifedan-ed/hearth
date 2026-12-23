@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -30,6 +31,11 @@ type Page struct {
 	// (the page takes no bookings until another is chosen).
 	CalendarID int64 `json:"calendarId"`
 	Rules      Rules `json:"rules"`
+	// Unavailable names the meeting services the page offers that are
+	// switched off or no longer connected: bookers are not offered them.
+	// Closed: nothing else is left, so the page takes no bookings.
+	Unavailable []string `json:"unavailable,omitempty"`
+	Closed      bool     `json:"closed,omitempty"`
 }
 
 // PageInput is a new page or a change to one.
@@ -96,6 +102,14 @@ func (s *Service) Pages(ctx context.Context, u pim.User) ([]Page, error) {
 		if err != nil {
 			return nil, err
 		}
+		o := offer{page: r, rules: p.Rules, owner: u}
+		open, ok := s.openWays(ctx, o)
+		for _, w := range p.Rules.Ways() {
+			if !slices.ContainsFunc(open, func(x Way) bool { return x.key() == w.key() }) {
+				p.Unavailable = append(p.Unavailable, w.name())
+			}
+		}
+		p.Closed = !ok
 		out = append(out, p)
 	}
 	return out, nil

@@ -28,47 +28,13 @@ func (c *Client) call(ctx context.Context, action, room string, q url.Values) (r
 	if !identifier(room) {
 		return nil, errors.New("invalid BigBlueButton room")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	if q == nil {
 		q = url.Values{}
 	}
 	q.Set("meetingID", room)
-	query := q.Encode()
-	sum := sha256.Sum256([]byte(action + query + c.secret))
-	checksum := hex.EncodeToString(sum[:])
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		c.origin+"/bigbluebutton/api/"+action+"?"+query+"&checksum="+checksum, nil)
+	raw, checksum, err := c.fetch(ctx, action, q, 1<<20)
 	if err != nil {
-		return nil, errReply
-	}
-	req.Header.Set("Accept", "application/xml")
-	req.Header.Set("Cache-Control", "no-store")
-	resp, err := c.http.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, errUnavailable
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 500 {
-		return nil, errUnavailable
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, errReply
-	}
-	const maxReply = 1 << 20
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxReply+1))
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	if err != nil {
-		return nil, errUnavailable
-	}
-	if len(raw) > maxReply {
-		return nil, errReply
+		return nil, err
 	}
 	r := make(reply)
 	d := xml.NewDecoder(bytes.NewReader(raw))
@@ -90,6 +56,49 @@ func (c *Client) call(ctx context.Context, action, room string, q url.Values) (r
 		return nil, errors.New("BigBlueButton refused " + action)
 	}
 	return nil, errReply
+}
+
+// fetch makes one signed request and gives its answer, at most limit
+// bytes, and the checksum it was signed with.
+func (c *Client) fetch(ctx context.Context, action string, q url.Values, limit int64) (raw []byte, checksum string, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	query := q.Encode()
+	sum := sha256.Sum256([]byte(action + query + c.secret))
+	checksum = hex.EncodeToString(sum[:])
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		c.origin+"/bigbluebutton/api/"+action+"?"+query+"&checksum="+checksum, nil)
+	if err != nil {
+		return nil, "", errReply
+	}
+	req.Header.Set("Accept", "application/xml")
+	req.Header.Set("Cache-Control", "no-store")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, "", ctx.Err()
+		}
+		return nil, "", errUnavailable
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 500 {
+		return nil, "", errUnavailable
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", errReply
+	}
+	raw, err = io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if ctx.Err() != nil {
+		return nil, "", ctx.Err()
+	}
+	if err != nil {
+		return nil, "", errUnavailable
+	}
+	if int64(len(raw)) > limit {
+		return nil, "", errReply
+	}
+	return raw, checksum, nil
 }
 
 // reply accepts a single XML envelope. Passwords, user lists and meeting

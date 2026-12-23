@@ -71,6 +71,27 @@ test('plugNmeet is offered only where it is set up, and can be the one way to me
   expect(policy).toEqual([])
 })
 
+test('the list of booking pages names a service that was switched off', async ({ page, baseURL }, info) => {
+  const policy = watchPolicy(page)
+  const owner = unique(info, 'plugoff')
+  await makeUser(baseURL!, owner, { email: `${owner}@hearth.test` })
+  await signIn(page, owner, password)
+  await signedIn(page)
+  const rules = { zone: 'UTC', durations: [30], weekly: [[], [{ from: '09:00', to: '12:00' }], [], [], [], [], []], talkMeeting: false, plugNmeet: true }
+  const row = (id: number, title: string, rest: object) => ({ id, title, slug: `p${id}`, url: `/p/book/p${id}`, active: true, calendarId: 1, rules, ...rest })
+  await page.route((u) => u.pathname === '/api/v1/appointments/pages', (route) => route.fulfill({ json: { talkMeetings: true, plugNmeet: false, pages: [
+    row(1, 'Only there', { unavailable: ['plugNmeet'], closed: true }), row(2, 'Also by phone', { unavailable: ['plugNmeet'] }), row(3, 'Fine', {}),
+    row(4, 'Resting', { active: false, unavailable: ['plugNmeet'], closed: true })] } }))
+  await page.goto('/appointments')
+  const card = (name: string) => page.getByRole('listitem').filter({ has: page.getByRole('link', { name, exact: true }) })
+  await expect(card('Only there').getByRole('status')).toHaveText('plugNmeet is unavailable. This page takes no bookings.')
+  await expect(card('Also by phone').getByRole('status')).toHaveText('plugNmeet is unavailable.')
+  await expect(card('Fine').getByRole('status')).toHaveCount(0)
+  await expect(card('Resting').getByRole('status')).toHaveCount(0)
+  await shotThemes(page, info, 'appt-pages-service-off')
+  expect(policy).toEqual([])
+})
+
 test('only an ordinary Talk invitation offers Talk controls', async ({ page }) => {
   const policy = watchPolicy(page)
   let response: Record<string, unknown> = {}
@@ -80,6 +101,15 @@ test('only an ordinary Talk invitation offers Talk controls', async ({ page }) =
     await page.goto(meeting)
     await expect(page.getByText(/meeting service is unavailable|meeting has ended/)).toBeVisible()
     await expect(page.getByRole('button', { name: /^Join/ })).toHaveCount(0)
+  }
+  // Its service was switched off: said to each, and nothing to press.
+  for (const [organising, text] of [
+    [true, 'plugNmeet is no longer available here. Set up the meeting again with another service.'],
+    [false, 'plugNmeet is no longer available for this meeting. Contact the organiser.']] as const) {
+    response = { ...view, organising, calls: false, providerState: 'unavailable' }
+    await page.goto(meeting)
+    await expect(page.getByText(text)).toBeVisible()
+    await expect(page.getByRole('button', { name: /^(Join|Start)/ })).toHaveCount(0)
   }
   response = { ...view, provider: undefined }
   await page.goto(meeting)

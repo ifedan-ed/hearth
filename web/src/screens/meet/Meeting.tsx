@@ -82,6 +82,10 @@ function providerNotice(view: View) {
       case 'uncertain': return view.organising
         ? `Hearth could not confirm the meeting. Check ${service} before creating another one.`
         : `Hearth could not confirm the meeting with ${service}. Contact the organiser.`
+      // Switched off by the administrator, or its account disconnected.
+      case 'unavailable': return view.organising
+        ? `${service} is no longer available here. Set up the meeting again with another service.`
+        : `${service} is no longer available for this meeting. Contact the organiser.`
       case 'ready':
       case undefined:
         if (view.calls) return
@@ -205,7 +209,7 @@ export default function Meeting({ token }: { token: string }) {
       // One invitation belongs to one service. A partial response from
       // another server during an upgrade must not turn it into a Talk call.
       if (previous?.provider && previous.provider !== v.provider) {
-        return { ...v, provider: previous.provider, providerState: 'unavailable', calls: false }
+        return { ...v, provider: previous.provider, providerState: undefined, calls: false }
       }
       return v
     })

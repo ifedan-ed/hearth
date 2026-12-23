@@ -15,7 +15,6 @@ package plugnmeet
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -26,15 +25,8 @@ import (
 	"time"
 
 	"hearth/internal/db/store"
+	"hearth/internal/meetrec"
 )
-
-// MaxRecording bounds one download: about ten hours of the recorder's
-// 720p. A larger file stays on the provider for its own clean-up.
-const MaxRecording = 8 << 30
-
-// recordingAttempts is how often a recording is tried before it is given
-// up; with the waits below, about half a day.
-const recordingAttempts = 8
 
 // Recorded is one finished recording as the provider lists it. Its
 // metadata (titles, participants) is never decoded.
@@ -84,8 +76,7 @@ func (c *Client) recordings(ctx context.Context, rooms []string) ([]Recorded, er
 
 // download opens a recording's bytes through a one-use download token.
 // The token is in the path only, never logged or kept. The caller closes
-// the body; size is the announced length (-1 when the reply is chunked),
-// refused beyond MaxRecording, and the body never yields more than that.
+// the body (meetrec.Body).
 func (c *Client) download(ctx context.Context, id string) (io.ReadCloser, int64, error) {
 	r, err := c.call(ctx, "recording/getDownloadToken", object{"record_id": id})
 	if err != nil {
@@ -103,36 +94,7 @@ func (c *Client) download(ctx context.Context, id string) (io.ReadCloser, int64,
 		// The URL carries the token: report the failure without it.
 		return nil, 0, errors.New("plugNmeet recording download failed")
 	}
-	if res.StatusCode != http.StatusOK || res.ContentLength == 0 || res.ContentLength > MaxRecording {
-		res.Body.Close()
-		return nil, 0, fmt.Errorf("plugNmeet recording download refused (HTTP %d, %d bytes)", res.StatusCode, res.ContentLength)
-	}
-	return &capped{ReadCloser: res.Body, left: MaxRecording}, res.ContentLength, nil
-}
-
-// errTooLarge: a recording ran past MaxRecording.
-var errTooLarge = errors.New("plugNmeet recording larger than allowed")
-
-// capped fails a body that runs past its limit, so an unannounced length
-// cannot fill the owner's Files beyond MaxRecording.
-type capped struct {
-	io.ReadCloser
-	left int64
-}
-
-func (c *capped) Read(p []byte) (int, error) {
-	if c.left <= 0 {
-		if n, _ := c.ReadCloser.Read(make([]byte, 1)); n > 0 {
-			return 0, errTooLarge
-		}
-		return 0, io.EOF
-	}
-	if int64(len(p)) > c.left {
-		p = p[:c.left]
-	}
-	n, err := c.ReadCloser.Read(p)
-	c.left -= int64(n)
-	return n, err
+	return meetrec.Body(res, "plugNmeet")
 }
 
 // deleteRecording removes a recording from the provider. One already
@@ -172,46 +134,22 @@ func (s *Service) SetRecorder(on bool) { s.recorder = on }
 // Recorder says whether organisers may allow recording.
 func (s *Service) Recorder() bool { return s != nil && s.recorder }
 
-// Kept is a recording on its way to its organiser's Files.
-type Kept struct {
-	Owner      int64
-	Meeting    *int64
-	Title      string
-	RecordedAt time.Time
-	// Attempt counts the tries to save it, from 1.
-	Attempt int
+// Recordings is the minute job (meetrec.Job).
+func (s *Service) Recordings(ctx context.Context, keep meetrec.Keeper, log *slog.Logger) error {
+	return meetrec.Job{Q: s.q, Connection: s.connection, Name: "plugnmeet", Source: recorder{s}, Keep: keep, Log: log}.Run(ctx)
 }
 
-// Keeper writes a recording into the owner's Files and tells them
-// (internal/app). Save gives the new file's id and name; Lost tells the
-// owner a recording could not be saved.
-type Keeper interface {
-	Save(ctx context.Context, k Kept, body io.Reader, size int64) (file int64, name string, err error)
-	Lost(ctx context.Context, k Kept)
+// recorder is the provider as a meetrec.Source.
+type recorder struct{ s *Service }
+
+func (r recorder) Look(ctx context.Context) error { return r.s.lookForRecordings(ctx) }
+
+func (r recorder) Open(ctx context.Context, record, _ string) (io.ReadCloser, int64, error) {
+	return r.s.client.download(ctx, record)
 }
 
-// Recordings is the minute job: note recordings the provider has for
-// rooms that allow recording, then save and delete what is due, one at a
-// time. A failed step is logged and tried again later, and given up after
-// recordingAttempts, leaving the file to the provider's own clean-up; only
-// the database failing fails the job.
-func (s *Service) Recordings(ctx context.Context, keep Keeper, log *slog.Logger) error {
-	if err := s.lookForRecordings(ctx); err != nil {
-		log.WarnContext(ctx, "plugnmeet: listing recordings", "err", err)
-	}
-	due, err := s.q.PlugnmeetRecordingsDue(ctx, s.connection)
-	if err != nil {
-		return err
-	}
-	var errs []error
-	for _, r := range due {
-		if err := s.advance(ctx, keep, r); err != nil {
-			// The record id is the provider's opaque name, not a secret.
-			log.WarnContext(ctx, "plugnmeet: recording", "record", r.RecordID, "state", r.State, "attempt", r.Attempts, "err", err)
-			errs = append(errs, s.retry(ctx, keep, r))
-		}
-	}
-	return errors.Join(errs...)
+func (r recorder) Delete(ctx context.Context, record, room string) error {
+	return r.s.client.deleteRecording(ctx, record, room)
 }
 
 // lookForRecordings asks the provider about the rooms allowing recording.
@@ -237,69 +175,4 @@ func (s *Service) lookForRecordings(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-// advance takes one recording a step: saved into Files, then removed
-// from the provider.
-func (s *Service) advance(ctx context.Context, keep Keeper, r store.PlugnmeetRecording) error {
-	key := struct{ c, r string }{r.ConnectionID, r.RecordID}
-	if r.State == "waiting" {
-		body, size, err := s.client.download(ctx, r.RecordID)
-		if err != nil {
-			return err
-		}
-		k := Kept{Owner: r.OwnerID, Meeting: r.MeetingID, Title: r.Title, RecordedAt: r.RecordedAt, Attempt: int(r.Attempts)}
-		file, name, err := keep.Save(ctx, k, body, size)
-		body.Close()
-		if err != nil {
-			return err
-		}
-		if err := s.q.PlugnmeetRecordingSaved(ctx, store.PlugnmeetRecordingSavedParams{
-			ConnectionID: key.c, RecordID: key.r, FileID: &file, FileName: name,
-		}); err != nil {
-			return err
-		}
-	}
-	if err := s.client.deleteRecording(ctx, r.RecordID, r.RoomID); err != nil {
-		return err
-	}
-	return s.q.PlugnmeetRecordingRemoved(ctx, store.PlugnmeetRecordingRemovedParams{ConnectionID: key.c, RecordID: key.r})
-}
-
-// retry schedules the next try: five minutes, doubling, at most six
-// hours; after the last attempt a recording not yet saved is given up
-// and its owner told.
-func (s *Service) retry(ctx context.Context, keep Keeper, r store.PlugnmeetRecording) error {
-	ctx = context.WithoutCancel(ctx)
-	wait := min(5*time.Minute<<min(max(r.Attempts-1, 0), 10), 6*time.Hour)
-	giveUp := r.Attempts >= recordingAttempts
-	err := s.q.PlugnmeetRecordingRetry(ctx, store.PlugnmeetRecordingRetryParams{
-		ConnectionID: r.ConnectionID, RecordID: r.RecordID, GiveUp: giveUp, Wait: wait.Seconds(),
-	})
-	if err == nil && giveUp && r.State == "waiting" {
-		keep.Lost(ctx, Kept{Owner: r.OwnerID, Meeting: r.MeetingID, Title: r.Title, RecordedAt: r.RecordedAt})
-	}
-	return err
-}
-
-// Saved is one of a meeting's recordings in its organiser's Files.
-type Saved struct {
-	File       int64     `json:"file"`
-	Name       string    `json:"name"`
-	RecordedAt time.Time `json:"recordedAt"`
-}
-
-// MeetingRecordings lists a meeting's saved recordings for its owner.
-func MeetingRecordings(ctx context.Context, q *store.Queries, meeting, owner int64) ([]Saved, error) {
-	rows, err := q.PlugnmeetMeetingRecordings(ctx, store.PlugnmeetMeetingRecordingsParams{MeetingID: &meeting, OwnerID: owner})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Saved, 0, len(rows))
-	for _, r := range rows {
-		if r.FileID != nil {
-			out = append(out, Saved{File: *r.FileID, Name: r.FileName, RecordedAt: r.RecordedAt})
-		}
-	}
-	return out, nil
 }

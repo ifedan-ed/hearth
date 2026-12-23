@@ -238,9 +238,10 @@ See [Meeting accounts](settings.md#meetings) for sign-in and approval.
 When an account or server changes while you edit, choose the service
 again to use the replacement. Choose None to save without a meeting.
 
-Once a plugNmeet meeting has been recorded, the event you organise
-lists its recordings under the meeting link. See
-[Recording a plugNmeet meeting](talk.md#recording-a-plugnmeet-meeting).
+Once a plugNmeet or BigBlueButton meeting has been recorded, the event
+you organise lists its recordings under the meeting link. See
+[Recording a BigBlueButton meeting](talk.md#recording-a-bigbluebutton-meeting)
+and [Recording a plugNmeet meeting](talk.md#recording-a-plugnmeet-meeting).
 
 When adding a Talk meeting to an existing series, choose All events
 or This and following. For a new meeting on just one date in a series,
@@ -346,7 +347,8 @@ which visitors see them.
   of its own.
 - Own video link: paste an existing invitation.
 
-With plugNmeet, turn on Allow recording if the meetings may be recorded.
+With plugNmeet or BigBlueButton, turn on Allow recording if the meetings
+may be recorded.
 Visitors read that before they book and on the confirmation. It is
 offered only when the server can record.
 
@@ -525,9 +527,9 @@ page and use Let people in directly. The words under the switch say what
 happens now: People with the link come straight in, or People wait until
 you let them in.
 
-> Note: The setting appears for Hearth Talk, plugNmeet and Jitsi Meet.
-> Google Meet, Zoom, Microsoft Teams, Webex and BigBlueButton have a
-> waiting room of their own, which decides.
+> Note: The setting appears for Hearth Talk, plugNmeet, BigBlueButton and
+> Jitsi Meet. Google Meet, Zoom, Microsoft Teams and Webex have a waiting
+> room of their own, which decides.
 
 For Google Meet, Zoom and Microsoft Teams, Start opens the service. Sign
 in there with the connected account to be the host. Each service has its

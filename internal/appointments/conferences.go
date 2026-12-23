@@ -26,6 +26,13 @@ type conferenceMover interface {
 	RescheduleConferenceIn(ctx context.Context, q *store.Queries, b store.ApptBooking, start, end time.Time) error
 }
 
+// bookingRecorder is a meeting service that can allow recording in a
+// booking's BigBlueButton meeting.
+type bookingRecorder interface {
+	BigBlueButtonRecorder() bool
+	AllowRecordingIn(ctx context.Context, q *store.Queries, owner int64, token string) error
+}
+
 const (
 	bigBlueButton = "bigbluebutton"
 	jitsiMeet     = "jitsi"
@@ -296,6 +303,10 @@ func (s *Service) createBookingMeeting(ctx context.Context, q *store.Queries, o 
 		switch r.ConferenceProvider {
 		case bigBlueButton:
 			b.BigbluebuttonConnectionID = &r.ConferenceConnectionID
+			// As for plugNmeet below: without a recorder now, made without.
+			if rec, ok := s.meetings.(bookingRecorder); ok && err == nil && r.PlugNmeetRecording && rec.BigBlueButtonRecorder() {
+				err = rec.AllowRecordingIn(ctx, q, b.OwnerID, m.Token)
+			}
 		case jitsiMeet:
 			b.JitsiConnectionID = &r.ConferenceConnectionID
 		default:

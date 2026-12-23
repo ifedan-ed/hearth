@@ -27,6 +27,8 @@ type Client struct {
 	origin, secret, connection string
 	http                       *http.Client
 	starts                     singleflight.Group
+	// recorder: SetRecorder.
+	recorder bool
 }
 
 // New takes an HTTPS origin and the server's shared API secret.
@@ -173,10 +175,14 @@ func (c *Client) Active(ctx context.Context, room string) (bool, error) {
 
 // EnsureRoom is called after authorizing a visit to an immutable room
 // revision. A cancelled leader lets the remaining callers try a new lookup.
-func (c *Client) EnsureRoom(ctx context.Context, room, title string, limit int, expiresAt time.Time) (Session, error) {
+func (c *Client) EnsureRoom(ctx context.Context, room, title string, limit int, record bool, expiresAt time.Time) (Session, error) {
 	if !identifier(room) || len(title) > 8192 || !utf8.ValidString(title) || strings.IndexFunc(title, unicode.IsControl) >= 0 ||
 		limit < 1 || limit > 1<<31-1 || !expiresAt.After(time.Now()) {
 		return Session{}, errors.New("invalid BigBlueButton meeting")
+	}
+	// Said in the client all through the meeting, before anything records.
+	if record {
+		title = "May be recorded: " + strings.TrimSpace(title)
 	}
 	title = meetingTitle(title)
 	ctx, cancel := context.WithDeadline(ctx, expiresAt)
@@ -186,7 +192,7 @@ func (c *Client) EnsureRoom(ctx context.Context, room, title string, limit int, 
 		if err != nil || found {
 			return s, err
 		}
-		return c.create(ctx, room, title, limit, expiresAt)
+		return c.create(ctx, room, title, limit, record, expiresAt)
 	}
 	for retry := false; ; retry = true {
 		if err := ctx.Err(); err != nil {
@@ -210,18 +216,24 @@ func (c *Client) EnsureRoom(ctx context.Context, room, title string, limit int, 
 	}
 }
 
-func (c *Client) create(ctx context.Context, room, title string, limit int, expiresAt time.Time) (Session, error) {
+func (c *Client) create(ctx context.Context, room, title string, limit int, record bool, expiresAt time.Time) (Session, error) {
 	remaining := time.Until(expiresAt)
 	if remaining <= 0 {
 		return Session{}, context.DeadlineExceeded
 	}
+	// With recording allowed nothing records until a moderator starts it;
+	// the client then tells everyone, those who join later too.
+	// Hearth's lobby is the only wait: whoever has a join from Hearth was
+	// let in there, so the provider must not hold them a second time.
+	// Nobody else can join, as only Hearth can sign one.
 	// Only the provider's browser session crosses origins. The browser
 	// cannot present the cookie from Hearth's server-side join request.
 	r, err := c.call(ctx, "create", room, url.Values{
 		"name": {title}, "maxParticipants": {strconv.Itoa(limit)},
 		"duration":    {strconv.Itoa(int((remaining-1)/time.Minute + 1))},
-		"guestPolicy": {"ASK_MODERATOR"}, "allowRequestsWithoutSession": {"true"},
-		"record": {"false"}, "allowStartStopRecording": {"false"}, "autoStartRecording": {"false"},
+		"guestPolicy": {"ALWAYS_ACCEPT"}, "allowRequestsWithoutSession": {"true"},
+		"record": {strconv.FormatBool(record)}, "allowStartStopRecording": {strconv.FormatBool(record)},
+		"autoStartRecording": {"false"}, "notifyRecordingIsOn": {strconv.FormatBool(record)},
 	})
 	if err == nil {
 		return c.session(room, r)
@@ -249,8 +261,9 @@ func (c *Client) JoinURL(ctx context.Context, s Session, user, name string, host
 	if host {
 		q.Set("role", "MODERATOR")
 	} else {
+		// Not a guest: a room made before the policy above would still
+		// hold a guest for a moderator.
 		q.Set("role", "VIEWER")
-		q.Set("guest", "true")
 	}
 	r, err := c.call(ctx, "join", s.RoomID, q)
 	if err != nil {

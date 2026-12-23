@@ -82,6 +82,7 @@ func (r *reader) bigBlueButton(public *url.URL) *bigbluebutton.Client {
 		r.fail("check BIGBLUEBUTTON_URL and BIGBLUEBUTTON_SECRET_FILE")
 		return nil
 	}
+	client.SetRecorder(r.bool("BIGBLUEBUTTON_RECORDING", false))
 	return client
 }
 

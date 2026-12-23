@@ -26,7 +26,7 @@ async function bookingPage(page: Page, base: string, info: TestInfo) {
   const writes: { active: boolean; rules: Record<string, unknown> }[] = []
   await page.route((u) => u.pathname.startsWith('/api/v1/appointments/pages'), (route) => {
     const request = route.request()
-    if (request.method() === 'GET') return route.fulfill({ json: { talkMeetings: true, plugNmeet: true, pages: writes.slice(-1) } })
+    if (request.method() === 'GET') return route.fulfill({ json: { talkMeetings: true, plugNmeet: true, bigBlueButtonRecording: true, pages: writes.slice(-1) } })
     const saved = { ...request.postDataJSON(), id: 45, url: '/book/review' }
     writes.push(saved)
     return route.fulfill({ json: saved })
@@ -138,7 +138,11 @@ test('saving a booking page after an account switch refreshes choices without lo
 test('a different BigBlueButton server needs an explicit choice, even during a slow account check', async ({ page, baseURL }, info) => {
   const { policy, bbb, save, edit, services, commit } = await bookingPage(page, baseURL!, info)
   await bbb.check()
-  const rule = { conferenceProvider: 'bigbluebutton', conferenceConnectionId: server, callback: false, talkMeeting: false, plugNmeet: false, link: '' }
+  // Recording is off until the owner allows it, and stays with the page.
+  const record = page.getByRole('switch', { name: 'Allow recording' })
+  await expect(record).toHaveAttribute('aria-checked', 'false')
+  await record.click()
+  const rule = { conferenceProvider: 'bigbluebutton', conferenceConnectionId: server, plugNmeetRecording: true, callback: false, talkMeeting: false, plugNmeet: false, link: '' }
   expect(await commit()).toMatchObject({ rules: rule })
   services.bigbluebuttonConnectionId = nextServer
   let release!: () => void
@@ -163,6 +167,7 @@ test('a different BigBlueButton server needs an explicit choice, even during a s
   await way(page, 'plugNmeet').check()
   const plug = await commit()
   expect(plug.rules.plugNmeet).toBe(true)
+  expect(plug.rules).not.toHaveProperty('plugNmeetRecording')
   expect(plug.rules).not.toHaveProperty('conferenceConnectionId')
   expect(plug.rules).not.toHaveProperty('conferenceProvider')
   expect(policy).toEqual([])

@@ -43,8 +43,8 @@ type Way struct {
 	// Phone is the number the booker calls (callMe), in international
 	// form. Shown to them once they have booked.
 	Phone string `json:"phone,omitempty" maxLength:"40"`
-	// Recording: a plugNmeet meeting may be recorded, which the booker is
-	// told before booking and after (Rules.PlugNmeetRecording).
+	// Recording: a plugNmeet or BigBlueButton meeting may be recorded, which
+	// the booker is told before booking and after (Rules.PlugNmeetRecording).
 	Recording bool `json:"recording,omitempty"`
 	// Link is the owner's own meeting address (link), shown once booked.
 	Link string `json:"link,omitempty" maxLength:"2000"`
@@ -64,12 +64,11 @@ func (w Way) key() string {
 }
 
 // holds: Hearth itself keeps this meeting's visitors waiting or lets them
-// in (internal/talk lobby.go). The others have a waiting room of their own
-// that decides: Hearth asks BigBlueButton to have a moderator admit each
-// guest, and Google Meet, Zoom, Teams and Webex follow the owner's
-// settings there.
+// in (internal/talk lobby.go): its own calls, and the servers that let in
+// whoever Hearth sends. Google Meet, Zoom, Teams and Webex have a waiting
+// room of their own that decides, as the owner set it there.
 func (w Way) holds() bool {
-	return w.Kind == wayTalk || w.Kind == wayPlugNmeet || w.Kind == wayConference && w.Provider == jitsiMeet
+	return w.Kind == wayTalk || w.Kind == wayPlugNmeet || w.Kind == wayConference && (w.Provider == jitsiMeet || w.Provider == bigBlueButton)
 }
 
 // Ways are the ways the page offers, in the owner's order; none for a
@@ -89,7 +88,7 @@ func (r Rules) Ways() []Way {
 	case r.PlugNmeet:
 		w.Kind, w.Recording = wayPlugNmeet, r.PlugNmeetRecording
 	case r.ConferenceProvider != "":
-		w.Kind, w.Provider, w.ConnectionID = wayConference, r.ConferenceProvider, r.ConferenceConnectionID
+		w.Kind, w.Provider, w.ConnectionID, w.Recording = wayConference, r.ConferenceProvider, r.ConferenceConnectionID, r.PlugNmeetRecording
 	case r.Link != "":
 		w.Kind, w.Link = wayLink, r.Link
 	case r.Location != "":
@@ -118,7 +117,7 @@ func (r Rules) with(w Way) Rules {
 	case wayPlugNmeet:
 		r.PlugNmeet, r.PlugNmeetRecording = true, w.Recording
 	case wayConference:
-		r.ConferenceProvider, r.ConferenceConnectionID = w.Provider, w.ConnectionID
+		r.ConferenceProvider, r.ConferenceConnectionID, r.PlugNmeetRecording = w.Provider, w.ConnectionID, w.Recording
 	case wayLink:
 		r.Link = w.Link
 	}
@@ -205,6 +204,7 @@ func (r *Rules) settleMeet() error {
 				return invalid("conferenceProvider", "Choose a supported meeting service")
 			}
 			clean.Provider, clean.ConnectionID = w.Provider, w.ConnectionID
+			clean.Recording = w.Recording && w.Provider == bigBlueButton
 		default:
 			return invalid("meet", "Unknown way to meet")
 		}
@@ -234,8 +234,8 @@ func (r Rules) checkWay() error {
 		r.hasMeeting() && r.Link != "" {
 		return invalid("link", "Choose one meeting service or a custom video link")
 	}
-	if r.PlugNmeetRecording && !r.PlugNmeet {
-		return invalid("recording", "Recording needs a plugNmeet meeting")
+	if r.PlugNmeetRecording && !r.PlugNmeet && r.ConferenceProvider != bigBlueButton {
+		return invalid("recording", "Recording needs a plugNmeet or BigBlueButton meeting")
 	}
 	if r.Callback && (r.hasMeeting() || r.Link != "" || r.Location != "") {
 		return invalid("callback", "A phone call cannot also have a meeting link or location")

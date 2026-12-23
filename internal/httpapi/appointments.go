@@ -23,6 +23,8 @@ type apptPagesOutput struct {
 		PlugNmeet    bool                `json:"plugNmeet"`
 		// PlugNmeetRecording: a page may allow recording its plugNmeet meetings.
 		PlugNmeetRecording bool `json:"plugNmeetRecording"`
+		// BigBlueButtonRecording: and its BigBlueButton meetings.
+		BigBlueButtonRecording bool `json:"bigBlueButtonRecording"`
 	}
 }
 
@@ -103,6 +105,7 @@ func (s *Server) registerAppointments() {
 			out.Body.TalkMeetings = s.appts.TalkMeetingsOn()
 			out.Body.PlugNmeet = s.appts.PlugNmeetOn()
 			out.Body.PlugNmeetRecording = s.appts.PlugNmeetRecordingOn()
+			out.Body.BigBlueButtonRecording = s.appts.BigBlueButtonRecordingOn()
 			return out, err
 		})
 	register(s, huma.Operation{OperationID: "appt-page-create", Method: http.MethodPost, Path: "/appointments/pages", Tags: tags,

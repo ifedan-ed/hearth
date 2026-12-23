@@ -43,7 +43,7 @@ test('a provider invitation checks pending status and never falls back to Talk o
   await expect(page.getByText('Preparing Microsoft Teams.', { exact: false })).toBeVisible()
   await shotThemes(page, info, 'conference-preparing')
   for (const [value, message] of [
-    ['failed', 'could not be set up'], ['uncertain', 'could not confirm'], ['unavailable', 'is unavailable'],
+    ['failed', 'could not be set up'], ['uncertain', 'could not confirm'], ['unavailable', 'Microsoft Teams is no longer available'],
     ['unexpected', 'is unavailable'], ['older', 'is unavailable'],
   ]) {
     await refresh(value)
@@ -176,7 +176,7 @@ test('a disabled service closes the organiser’s waiting tab and abandons a del
     available = false
     await page.bringToFront()
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-    await expect(page.getByText(/service is unavailable/)).toBeVisible()
+    await expect(page.getByText(/^BigBlueButton is no longer available/)).toBeVisible()
     await expect.poll(() => tab.isClosed()).toBe(true)
   } finally { release() }
   await done

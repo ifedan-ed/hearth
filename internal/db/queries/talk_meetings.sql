@@ -8,10 +8,10 @@ INSERT INTO talk_rooms (kind, name, created_by, members, standard, rotate) VALUE
 -- name: TalkCreateMeeting :one
 INSERT INTO talk_meetings (token, room_id, owner_id, title, starts_at, ends_at, expires_at, plugnmeet_connection_id, plugnmeet_room_id,
     conference_provider, conference_connection_id, bigbluebutton_connection_id, bigbluebutton_room_id, jitsi_connection_id, jitsi_room_id,
-    plugnmeet_recording)
+    plugnmeet_recording, bigbluebutton_recording)
 VALUES (@token, @room_id, @owner_id, @title, @starts_at, sqlc.narg(ends_at), sqlc.narg(expires_at), sqlc.narg(plugnmeet_connection_id), sqlc.narg(plugnmeet_room_id),
     sqlc.narg(conference_provider), sqlc.narg(conference_connection_id), sqlc.narg(bigbluebutton_connection_id), sqlc.narg(bigbluebutton_room_id),
-    sqlc.narg(jitsi_connection_id), sqlc.narg(jitsi_room_id), @plugnmeet_recording)
+    sqlc.narg(jitsi_connection_id), sqlc.narg(jitsi_room_id), @plugnmeet_recording, @bigbluebutton_recording)
 RETURNING *;
 
 -- Only trusted Calendar and appointment creation paths can bind a new
@@ -180,15 +180,20 @@ UPDATE talk_meetings SET until_at = sqlc.narg(until_at),
 WHERE token = @token AND owner_id = @owner_id AND ended_at IS NULL
 RETURNING *;
 
--- The organiser allows recording in a plugNmeet meeting, or stops
--- allowing it. The provider room's policy changes with it, so a change
+-- The organiser allows recording in a plugNmeet or BigBlueButton
+-- meeting, or stops allowing it. The provider room's policy changes with it, so a change
 -- moves the meeting to a new room (an open session there is closed by
 -- the retire trigger); asking for what is already set changes nothing.
 -- name: TalkMeetingRecording :one
-UPDATE talk_meetings SET plugnmeet_recording = @recording::boolean,
-    plugnmeet_room_id = CASE WHEN plugnmeet_recording IS DISTINCT FROM @recording::boolean
-        THEN @next_room_id::text ELSE plugnmeet_room_id END
-WHERE token = @token AND owner_id = @owner_id AND ended_at IS NULL AND plugnmeet_connection_id IS NOT NULL
+UPDATE talk_meetings SET
+    plugnmeet_recording = CASE WHEN plugnmeet_connection_id IS NOT NULL THEN @recording::boolean ELSE false END,
+    bigbluebutton_recording = CASE WHEN bigbluebutton_connection_id IS NOT NULL THEN @recording::boolean ELSE false END,
+    plugnmeet_room_id = CASE WHEN plugnmeet_connection_id IS NOT NULL AND plugnmeet_recording IS DISTINCT FROM @recording::boolean
+        THEN @next_room_id::text ELSE plugnmeet_room_id END,
+    bigbluebutton_room_id = CASE WHEN bigbluebutton_connection_id IS NOT NULL AND bigbluebutton_recording IS DISTINCT FROM @recording::boolean
+        THEN @next_room_id::text ELSE bigbluebutton_room_id END
+WHERE token = @token AND owner_id = @owner_id AND ended_at IS NULL
+  AND (plugnmeet_connection_id IS NOT NULL OR bigbluebutton_connection_id IS NOT NULL)
 RETURNING id;
 
 -- Ending: the row says it ended and lets go of its room, which the caller

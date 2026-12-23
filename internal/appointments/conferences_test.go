@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -668,5 +669,92 @@ func TestBookingConferenceRollback(t *testing.T) {
 	}
 	if len(e.jobs.take(kindMail)) != 0 || len(e.jobs.take(kindReminder)) != 0 || len(e.notes.got) != 0 {
 		t.Fatal("confirmed a failed booking")
+	}
+}
+
+// A service that was switched off is named on its owner's list, and the
+// page says whether anything is left to book.
+func TestPagesNameServicesSwitchedOff(t *testing.T) {
+	e := newEnv(t)
+	owner := e.user("ola", "Africa/Lagos")
+	client, err := plugnmeet.New("https://meeting.private.invalid", "fixture", "fixture-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := talk.Deps{Pool: e.s.pool, Origin: "https://hearth.test", PlugNmeet: plugnmeet.Connect(client, e.s.pool)}
+	e.s.SetMeetings(bookingProvider{talk.New(d)})
+	only := e.page(owner, func(in *PageInput) { in.Rules.Location, in.Rules.Link, in.Rules.PlugNmeet = "", "", true })
+	both := e.page(owner, func(in *PageInput) {
+		in.Rules.Location, in.Rules.Link = "", ""
+		in.Rules.Meet = []Way{{Kind: wayPlugNmeet}, {Kind: wayCall}}
+	})
+	check := func(off bool) {
+		t.Helper()
+		list, err := e.s.Pages(e.ctx, owner)
+		if err != nil || len(list) != 2 {
+			t.Fatal(len(list), err)
+		}
+		for _, p := range list {
+			if named := slices.Equal(p.Unavailable, []string{"plugNmeet"}); named != off || !off && p.Unavailable != nil {
+				t.Errorf("page %d: unavailable %v, service off %v", p.ID, p.Unavailable, off)
+			}
+			if p.Closed != (off && p.ID == only.ID) {
+				t.Errorf("page %d (of %d and %d): closed %v, service off %v", p.ID, only.ID, both.ID, p.Closed, off)
+			}
+		}
+	}
+	check(false)
+	d.PlugNmeet = nil
+	e.s.SetMeetings(bookingProvider{talk.New(d)})
+	check(true)
+}
+
+// A page's BigBlueButton meetings allow recording when its owner chose
+// that and the server can record; the booker is told either way it is.
+func TestBookingBigBlueButtonRecording(t *testing.T) {
+	e := newEnv(t)
+	day := bookingMonday(e)
+	owner := e.user("ife", "Africa/Lagos")
+	client, err := bigbluebutton.New("https://class.private.invalid", "test-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.s.SetMeetings(bookingProvider{talk.New(talk.Deps{Pool: e.s.pool, Origin: "https://hearth.test", BigBlueButton: bigbluebutton.Connect(client, e.s.pool)})})
+	client.SetRecorder(true)
+	p := e.page(owner, func(in *PageInput) {
+		in.Rules.Location, in.Rules.Link = "", ""
+		in.Rules.ConferenceProvider, in.Rules.PlugNmeetRecording, in.Rules.VisitorsWait = bigBlueButton, true, true
+	})
+	for i, recorder := range []bool{true, false} {
+		client.SetRecorder(recorder)
+		made, _, err := e.book(p, day+[]string{" 09:00", " 10:00"}[i], "Sam")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := e.s.q.ApptBookingByID(e.ctx, made.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := e.s.q.TalkMeetingByToken(e.ctx, *b.Meeting)
+		// Hearth's lobby is this service's only wait, so its door keeps
+		// the visitor out until the owner lets them in.
+		if err == nil && m.OpenDoor {
+			t.Fatal("the page keeps visitors waiting, and the meeting's door is open")
+		}
+		if err != nil || m.BigbluebuttonRecording != recorder || m.PlugnmeetRecording {
+			t.Fatalf("server records %v: meeting allows %v (%v)", recorder, m.BigbluebuttonRecording, err)
+		}
+		o, err := e.s.offerBySlug(e.ctx, p.Slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if told := e.s.asMeeting(e.ctx, o.forBooking(b), b).rules; told.PlugNmeetRecording != recorder || !told.VisitorsWait {
+			t.Fatalf("server records %v: booker told of recording %v, of waiting %v", recorder, told.PlugNmeetRecording, told.VisitorsWait)
+		}
+	}
+	in := PageInput{Rules: Rules{Durations: p.Rules.Durations, Zone: p.Rules.Zone, Weekly: p.Rules.Weekly, Horizon: 30, Step: 30,
+		ConferenceProvider: "zoom", ConferenceConnectionID: strings.Repeat("A", 43), PlugNmeetRecording: true}}
+	if in.Rules.Check() == nil {
+		t.Fatal("recording accepted for a service that cannot record")
 	}
 }

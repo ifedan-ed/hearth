@@ -146,6 +146,12 @@ the bin button removes it. Remove forgets the service's saved
 settings. Each change is in the [audit log](audit.md) by setting name,
 never by value.
 
+When a service is switched off, booking pages stop offering it. A page
+that offered nothing else takes no bookings, and its owner sees which
+service is missing under Appointments. Meetings already made with it say
+on their Hearth page that the service is no longer available. Ask owners
+to set those meetings up again before you switch it off.
+
 Saved settings apply when Hearth next starts: the card says Applies
 after restart until then. Restart every Hearth process (web and jobs
 when they run apart). Settings in the server settings always win: a
@@ -287,10 +293,39 @@ the file setting to its mounted path. On
 `config` and `BIGBLUEBUTTON_SECRET_FILE` in `secrets.files`.
 
 With Talk enabled, choose BigBlueButton when creating a single event
-or a booking page. The meeting opens through the Hearth lobby.
+or a booking page. Hearth's lobby is the only wait: whoever is let in
+there goes straight into the meeting, and only the organiser moderates.
+The address a person's browser then shows works for that person and that
+meeting until the meeting ends, or until the organiser removes them and
+prevents them from rejoining. Someone given that address could come in under
+their name, so share only the Hearth invitation.
 Rotating the secret on the same origin keeps its identity. After a
 change of origin, ask owners to review their events and explicitly
 select the replacement server for future bookings.
+
+### Recording BigBlueButton meetings
+
+BigBlueButton normally makes a web page of a recording. Hearth saves the
+one video file that BigBlueButton's `video` format makes of the slides,
+cameras and shared screen (1280 by 720).
+
+1. Turn recording on at the server, and add the
+   [video format](https://docs.bigbluebutton.org/administration/customize#install-additional-recording-processing-formats)
+   (the package `bbb-playback-video`). Leave out the `presentation`
+   format unless you need it: each format takes its own time.
+2. Let only Hearth fetch recordings. BigBlueButton gives a recording to
+   anyone who has its address. In the server's web server, allow
+   `/playback/video/` from Hearth's address alone.
+3. Set [BIGBLUEBUTTON_RECORDING](configuration.md#bigbluebutton_recording)
+   to `true` and restart Hearth.
+
+The server starts on the video when the meeting is over. Hearth's jobs
+ask for finished ones every minute, save each to the organiser's Files,
+notify them and have the server delete it. BigBlueButton then moves its
+copy and the raw material aside; its own daily clean-up removes them
+later. Look at that clean-up's
+[settings](https://docs.bigbluebutton.org/administration/privacy) to
+shorten the time.
 
 ## Configuring Jitsi Meet
 

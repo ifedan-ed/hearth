@@ -1259,6 +1259,18 @@ set the path to one or more PEM CA certificates, without private keys.
 They replace the system trust store for this connection alone. Browsers
 need to trust the server too.
 
+### BIGBLUEBUTTON_RECORDING
+
+Default: `false`.
+
+Set `true` once the server records and makes the `video` format (see
+[Recording BigBlueButton meetings](meetings.md#recording-bigbluebutton-meetings)).
+Organisers can then allow recording per meeting and per booking type;
+both stay off until they do. Finished recordings are saved to the
+organiser's Files under Recordings and deleted on the meeting server.
+Turning it off stops organisers allowing it; recordings made are still
+fetched.
+
 ## Optional Jitsi Meet connection
 
 To schedule Jitsi Meet meetings, enable [Talk](#talk) for the

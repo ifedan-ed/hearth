@@ -49,6 +49,8 @@ type Occurrence struct {
 	ExpiresAt            time.Time
 	Title                string
 	Limit                int
+	// Recorder: moderators may record the meeting.
+	Recorder bool
 }
 
 // Visit comes from the invitation and a verified account or guest
@@ -131,7 +133,7 @@ func (s *Service) lookup(ctx context.Context, room, id string, created int64) (S
 func (s *Service) prepare(ctx context.Context, o Occurrence) (Session, int64, error) {
 	r, err := s.q.BigBlueButtonReserve(ctx, store.BigBlueButtonReserveParams{
 		RoomID: o.RoomID, ConnectionID: o.ConnectionID, OwnerID: o.OwnerID,
-		ExpiresAt: o.ExpiresAt, ParticipantLimit: int32(o.Limit),
+		ExpiresAt: o.ExpiresAt, ParticipantLimit: int32(o.Limit), Recording: o.Recorder,
 	})
 	if db.NotFound(err) {
 		return Session{}, 0, errChanged
@@ -155,7 +157,7 @@ func (s *Service) prepare(ctx context.Context, o Occurrence) (Session, int64, er
 			return Session{}, 0, err
 		}
 	}
-	session, err := s.client.EnsureRoom(ctx, o.RoomID, o.Title, o.Limit, o.ExpiresAt)
+	session, err := s.client.EnsureRoom(ctx, o.RoomID, o.Title, o.Limit, o.Recorder, o.ExpiresAt)
 	if err != nil {
 		return Session{}, 0, err
 	}

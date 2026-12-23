@@ -598,9 +598,10 @@ the meeting opens in a new tab and the Hearth page stays open: it is
 where you let people in. If your browser blocks the tab, allow pop-ups
 for Hearth and select Join again.
 
-The service may ask you to sign in or wait in its own lobby.
-BigBlueButton and Jitsi Meet receive the name you join with. In Jitsi
-Meet only the organiser is a moderator. In the meeting, use
+Other services may ask you to sign in or wait in their own lobby.
+BigBlueButton does not: once you are let in on the Hearth page, you go
+straight into the meeting. BigBlueButton and Jitsi Meet receive the name
+you join with, and only the organiser is a moderator there. In the meeting, use
 the service's controls for the microphone, camera and leaving the call.
 
 Share only the Hearth invitation. Keep the address in the service's
@@ -626,6 +627,25 @@ token for your visit. To invite others, share the Hearth link.
 
 Joining with the same account on another device can disconnect your
 first device. Leave the meeting there before switching devices.
+
+### Recording a BigBlueButton meeting
+
+When the server can record, the organiser's part of the meeting page has
+Allow recording. It is off for every new meeting. Turn it on before the
+meeting starts: changing it closes the room that is open, and everyone
+has to select Join again. For bookings, turn on Allow recording in the
+booking type (see Appointments).
+
+Everyone opening the invitation then reads "This meeting may be
+recorded", and the meeting's name begins "May be recorded:". In the
+meeting, the organiser selects Start recording at the top, and the same
+button pauses it. BigBlueButton tells everyone when it records, also
+those who join later.
+
+The meeting becomes one video, with the paused parts left out. It is made
+after the meeting has ended, which can take as long as the meeting did or
+longer. It is then saved in the organiser's Files under Recordings, as
+described below, and the meeting server's copy is deleted.
 
 ### Recording a plugNmeet meeting
 

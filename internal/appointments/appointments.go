@@ -136,6 +136,13 @@ func (s *Service) PlugNmeetOn() bool {
 	return s.meetings != nil && s.meetings.PlugNmeetConnectionID() != ""
 }
 
+// BigBlueButtonRecordingOn: a booking page may allow recording its
+// BigBlueButton meetings.
+func (s *Service) BigBlueButtonRecordingOn() bool {
+	c, ok := s.meetings.(bookingRecorder)
+	return ok && c.BigBlueButtonRecorder()
+}
+
 // PlugNmeetRecordingOn: a booking page may allow recording its plugNmeet meetings.
 func (s *Service) PlugNmeetRecordingOn() bool {
 	return s.PlugNmeetOn() && s.meetings.PlugNmeetRecorder()

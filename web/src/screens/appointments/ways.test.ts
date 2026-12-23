@@ -9,7 +9,7 @@ describe('ways to meet', () => {
   it('reads a page with one way and writes the same page back', () => {
     const pages: Partial<Rules>[] = [
       {}, { location: 'Room 4' }, { link: 'https://meet.example.net/a', location: 'Room 4' }, { talkMeeting: true }, { plugNmeet: true, location: 'Room 4' }, { plugNmeet: true, plugNmeetRecording: true },
-      { callback: true }, { conferenceProvider: 'zoom', conferenceConnectionId: id },
+      { callback: true }, { conferenceProvider: 'zoom', conferenceConnectionId: id }, { conferenceProvider: 'bigbluebutton', conferenceConnectionId: id, plugNmeetRecording: true },
     ]
     for (const p of pages) {
       const rules = { ...base, callback: false, plugNmeet: false, ...p }
@@ -34,8 +34,8 @@ describe('ways to meet', () => {
 
   it('offers waiting only where Hearth holds the visitors, and tells the preview', () => {
     const conference = (provider: string) => ({ kind: 'conference' as const, provider })
-    expect([{ kind: 'talk' as const }, { kind: 'plugnmeet' as const }, conference('jitsi')].every(holds)).toBe(true)
-    expect([{ kind: 'place' as const }, { kind: 'link' as const }, ...['zoom', 'google_meet', 'teams', 'webex', 'bigbluebutton'].map(conference)].some(holds)).toBe(false)
+    expect([{ kind: 'talk' as const }, { kind: 'plugnmeet' as const }, conference('jitsi'), conference('bigbluebutton')].every(holds)).toBe(true)
+    expect([{ kind: 'place' as const }, { kind: 'link' as const }, ...['zoom', 'google_meet', 'teams', 'webex'].map(conference)].some(holds)).toBe(false)
     const rules: Rules = { ...base, talkMeeting: true, visitorsWait: true }
     expect(writeWays(rules, rowsOf(rules)).visitorsWait).toBe(true)
     expect(JSON.parse(draft('Clinic', rules, rowsOf(rules))).rules.visitorsWait).toBe(true)
