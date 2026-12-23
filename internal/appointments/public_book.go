@@ -120,7 +120,7 @@ func (s *Service) visitOf(w http.ResponseWriter, r *http.Request) (x visit, ok b
 		return x, false
 	}
 	if x.mv != nil {
-		o = s.recorded(ctx, o.forBooking(*x.mv), *x.mv)
+		o = s.asMeeting(ctx, o.forBooking(*x.mv), *x.mv)
 		x.open = s.meetingAvailable(ctx, o, x.mv)
 	} else {
 		var ways []Way
@@ -220,6 +220,9 @@ func wayFacts(r Rules) []fact {
 		text += ", which may be recorded"
 	}
 	out := []fact{{"video", text}}
+	if r.VisitorsWait {
+		out = append(out, fact{"clock", "You wait at the link until the organiser lets you in"})
+	}
 	if w.Location != "" {
 		out = append(out, fact{"pin", w.Location})
 	}
@@ -308,7 +311,7 @@ func (x visit) formStep(start time.Time) view {
 	for _, w := range ways {
 		d.AskPhone = d.AskPhone || w.Kind == wayCall
 		if len(ways) > 1 {
-			d.Ways = append(d.Ways, wayView{Key: w.key(), Icon: w.icon(), Name: w.choice(d.Owner), Note: w.note(d.Owner), On: d.How == w.key(), Phone: w.Kind == wayCall})
+			d.Ways = append(d.Ways, wayView{Key: w.key(), Icon: w.icon(), Name: w.choice(d.Owner), Note: w.note(d.Owner, rules.VisitorsWait), On: d.How == w.key(), Phone: w.Kind == wayCall})
 		}
 	}
 	if d.AskPhone {

@@ -288,3 +288,49 @@ func TestSplitName(t *testing.T) {
 		}
 	}
 }
+
+// "Visitors wait until I let them in" is kept only where Hearth holds the
+// visitors itself, for each way on its own, and bookers are told.
+func TestVisitorsWait(t *testing.T) {
+	id := strings.Repeat("A", 43)
+	// A server's own id is pinned as the page is saved, not here.
+	conference := func(p string) Way {
+		if p == "zoom" {
+			return Way{Kind: wayConference, Provider: p, ConnectionID: id}
+		}
+		return Way{Kind: wayConference, Provider: p}
+	}
+	talk := Way{Kind: wayTalk}
+	for name, c := range map[string]struct {
+		ways []Way
+		want bool
+	}{
+		"talk": {[]Way{talk}, true}, "plugNmeet": {[]Way{{Kind: wayPlugNmeet}}, true}, "Jitsi": {[]Way{conference("jitsi")}, true},
+		"BigBlueButton": {[]Way{conference("bigbluebutton")}, false}, "Zoom": {[]Way{conference("zoom")}, false},
+		"a place": {[]Way{{Kind: wayPlace, Location: "Room 4"}}, false}, "Zoom first": {[]Way{conference("zoom"), talk}, true},
+	} {
+		r := rules("UTC", weekdays(Span{"09:00", "17:00"}))
+		r.Location, r.Link, r.Meet, r.VisitorsWait = "", "", c.ways, true
+		if err := r.Check(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if r.VisitorsWait != c.want {
+			t.Errorf("%s: kept %v", name, r.VisitorsWait)
+		}
+		again := r
+		if err := again.Check(); err != nil || !reflect.DeepEqual(again, r) {
+			t.Errorf("%s: a second save changed it: %v", name, err)
+		}
+		for _, w := range r.Ways() {
+			told := strings.Contains(w.note("Ada", r.VisitorsWait), "until Ada lets you in")
+			if one := r.with(w); one.VisitorsWait != (c.want && w.holds()) || told != one.VisitorsWait {
+				t.Errorf("%s, %s: waits %v, told %v", name, w.key(), one.VisitorsWait, told)
+			}
+		}
+	}
+	// A page from before the setting: nobody waits.
+	var old Rules
+	if err := json.Unmarshal([]byte(`{"talkMeeting":true}`), &old); err != nil || old.VisitorsWait {
+		t.Fatalf("%v, %v", old.VisitorsWait, err)
+	}
+}

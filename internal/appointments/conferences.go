@@ -315,11 +315,10 @@ func (s *Service) createBookingMeeting(ctx context.Context, q *store.Queries, o 
 	if err == nil && m.Token == "" {
 		err = errNoMeeting
 	}
-	if err == nil {
+	if err == nil && !r.VisitorsWait {
 		// Who booked has the link from Hearth itself and is expected: they
-		// come straight in, and the organiser may still shut the door on
-		// the meeting's page. (In the lobby they waited unseen: a host
-		// inside another service's meeting hears no knock.)
+		// come straight in, unless the page says they wait, and the
+		// organiser may still change it on the meeting's page.
 		err = s.meetings.OpenDoorIn(ctx, q, b.OwnerID, m.Token)
 	}
 	if err != nil {

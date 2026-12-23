@@ -178,7 +178,7 @@ test('calls: mute and camera off during a rejoin survive the rejoin and a reload
 // Chromium's extra named devices are aliases of its test mic and camera.
 // Probe the actual capture constraints and the receiving element's sink,
 // keeping real encrypted media flowing through LiveKit during both calls.
-test('calls: a rejoin keeps selected devices for this call only', async ({ baseURL }, info) => {
+test('calls: selected devices last through a rejoin and into the next call', async ({ baseURL }, info) => {
   test.setTimeout(180_000)
   const a = unique(info, 'devicea')
   const b = unique(info, 'deviceb')
@@ -312,8 +312,10 @@ test('calls: a rejoin keeps selected devices for this call only', async ({ baseU
         return hearthCall !== routing.previous && hearthCall?.state === 'connected'
       }), within).toBe(true)
       await flowing()
-      expect(await page.evaluate(() => (globalThis as unknown as Probe).routing.old
-        .map((t) => t.kind + ':' + t.readyState).sort())).toEqual(['audio:ended', 'video:ended'])
+      // Every capture from before is let go of: one of each, or two where a
+      // device was chosen again during the call.
+      expect(await page.evaluate(() => [...new Set((globalThis as unknown as Probe).routing.old
+        .map((t) => t.kind + ':' + t.readyState))].sort())).toEqual(['audio:ended', 'video:ended'])
     }
 
     await dial()
@@ -321,23 +323,29 @@ test('calls: a rejoin keeps selected devices for this call only', async ({ baseU
     await rejoin(true)
     if (systemSpeaker) {
       expect(await requests()).toEqual(['qa-camera', 'qa-mic'])
-      await expect(call.locator('audio[data-test-sink]')).toHaveCount(0)
+      await expect(page.locator('audio[data-test-sink]')).toHaveCount(0)
     } else {
       expect(await requests()).toEqual(['qa-camera', 'qa-mic', 'qa-speaker'])
-      await expect(call.locator('audio[data-call-audio="microphone"]')).toHaveAttribute('data-test-sink', 'qa-speaker')
+      await expect(page.locator('audio[data-call-audio="microphone"]')).toHaveAttribute('data-test-sink', 'qa-speaker')
     }
     await leave()
 
-    // All the devices are still present. A new call starts with defaults.
+    // All the devices are still present. A new call starts with them.
     expect(await page.evaluate(() => {
       const r = (globalThis as unknown as Probe).routing
       r.requests = []
       return r.tracks.splice(0).map((t) => t.readyState)
     })).toEqual(['ended', 'ended'])
     await dial()
-    expect(await requests()).toEqual([])
+    expect(await requests()).toEqual(systemSpeaker ? ['qa-camera', 'qa-mic'] : ['qa-camera', 'qa-mic', 'qa-speaker'])
     await choose()
     await rejoin(false)
+    expect(await requests()).toEqual([])
+    await leave()
+
+    // Still gone at the next call: the browser's own choice, and the call
+    // works.
+    await dial()
     expect(await requests()).toEqual([])
     await leave()
   } finally {

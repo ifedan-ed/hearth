@@ -6,7 +6,7 @@
 import { lazy, StrictMode, Suspense, useEffect, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { chime } from '../../shared/chime'
-import { Icon } from '../../../ui/icons'
+import { LineIcon as Icon } from '../../../ui/lineIcons'
 import { decline, getState, startCall, subscribe, type Ringing } from './index'
 import './call.css'
 

@@ -506,11 +506,28 @@ bookings. Nobody gets a message about it.
 You can start a meeting at any time before it is due. You can leave and
 start the meeting again.
 
-Whoever booked comes straight in, early or while you are away. To decide
-yourself who comes in, turn off Let people in directly on the meeting
-page. Visitors then wait until you let them in: you get a notification,
-and the meeting page shows a button with their name at the top. See
-[The lobby](talk.md#the-lobby).
+Whoever booked comes straight in, early or while you are away, unless
+the booking page says that they wait.
+
+### Letting visitors in yourself
+
+1. In Appointments, open the booking page.
+2. Under How to meet, turn on Visitors wait until I let them in.
+3. Select Save.
+
+Each new booking's meeting then keeps the visitor waiting until you let
+them in. The booking page tells visitors before they book. When someone
+waits you get a notification, and the meeting page shows a button with
+their name at the top. See [The lobby](talk.md#the-lobby).
+
+Bookings already made stay as they are. To change one, open its meeting
+page and use Let people in directly. The words under the switch say what
+happens now: People with the link come straight in, or People wait until
+you let them in.
+
+> Note: The setting appears for Hearth Talk, plugNmeet and Jitsi Meet.
+> Google Meet, Zoom, Microsoft Teams, Webex and BigBlueButton have a
+> waiting room of their own, which decides.
 
 For Google Meet, Zoom and Microsoft Teams, Start opens the service. Sign
 in there with the connected account to be the host. Each service has its

@@ -71,6 +71,7 @@
 .meet-lobby-first .btn-primary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A switch of the organiser's: its words, the switch at the end. */
 .meet-door { width: 100%; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.meet-card .meet-door-now { align-self: flex-start; margin-top: -4px; font-size: var(--font-size-300); text-align: left; }
 /* The meeting's Chat among the call's controls, with its count. */
 .call-ctl-badged { position: relative; display: inline-flex; }
 .call-badge {

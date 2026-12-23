@@ -5,7 +5,7 @@
 // read here, and one way is written back as those fields.
 import type { Schemas } from '../../api/client'
 import type { ConferenceChoice } from '../shared/conferences'
-import { providerName } from '../shared/providers'
+import { holdsVisitors, providerName } from '../shared/providers'
 import type { Rules } from './aapi'
 
 export type Way = Schemas['ApptWay']
@@ -25,6 +25,10 @@ const names: Record<Way['kind'], string> = {
 }
 
 export const wayName = (w: Way) => (w.kind === 'conference' && providerName(w.provider)) || names[w.kind]
+
+// holds: visitors of this way can be kept waiting by Hearth, so the page
+// can say that they are.
+export const holds = (w: Way) => w.kind === 'talk' || w.kind === 'plugnmeet' || (w.kind === 'conference' && !!w.provider && holdsVisitors(w.provider))
 
 // readWays gives the ways a page has, as the server's Rules.Ways does.
 export function readWays(r: Rules): Way[] {

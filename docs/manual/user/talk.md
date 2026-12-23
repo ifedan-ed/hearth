@@ -401,7 +401,9 @@ During a call you can:
 - Raise hand and Lower hand;
 - choose the microphone and camera under Devices, or on a computer with
   the arrow beside each one. The bar under Microphone moves when it hears
-  you. If the browser supports speaker selection, choose the speaker
+  you. Hearth remembers your choice in this browser and starts the next
+  call with it. If that device is not connected, the call uses the
+  browser's own choice. If the browser supports speaker selection, choose the speaker
   there too, and select Test to hear it. In Safari use the device’s
   audio controls to change speakers.
 - switch between Speaker view and Grid view (a large call's grid shows
@@ -464,8 +466,7 @@ screen open. If Talk cannot reconnect, it shows Connection lost.
 If you reload the page in the same tab, Talk tries to rejoin the
 call. A muted microphone stays muted and a camera you turned off
 stays off. To share your screen after a reload, select Share screen
-again. Choose specific devices again after a reload or in a new
-call from a chat. A meeting starts with the devices you last chose. If the browser asks, select Turn on sound to hear the others.
+again. If the browser asks, select Turn on sound to hear the others.
 
 In a direct chat, the other person waits up to 15 seconds for you to
 reconnect. If a meeting's call ended while you were away, select a
@@ -571,7 +572,8 @@ the call will use. Nobody else sees or hears you until you join.
   the speaker. In Safari there is no Speaker: use the device's own audio
   controls.
 
-The browser remembers these choices for your next meeting. You can
+The browser remembers these choices for your next meeting, and the
+devices for your calls too. You can
 change them while you wait to be let in.
 
 If the browser blocks the camera or the microphone, or none is
@@ -684,11 +686,13 @@ Hearth page and at the top of a Talk call.
 
 When the meeting runs in another tab, return to the Hearth tab to let
 people in. Its title says who is waiting, and it plays a short sound.
-The organiser also gets a notification that opens the page. In a
+The organiser also gets a notification that opens the page, unless
+someone who can let people in is already in the Talk call. In a
 plugNmeet meeting, the organiser sees a message inside the meeting too.
 
 > Note: If you do not want to let people in one by one, turn on Let
-> people in directly, under Start on the meeting page.
+> people in directly, under Start on the meeting page. The words under
+> it say whether people wait or come straight in.
 
 ### Joining by phone
 

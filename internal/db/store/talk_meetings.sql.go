@@ -453,8 +453,9 @@ const talkMeetingKnock = `-- name: TalkMeetingKnock :one
 INSERT INTO talk_meeting_waits AS w (room_id, who, name) VALUES ($1, $2, $3)
 ON CONFLICT (room_id, who) DO UPDATE SET name = EXCLUDED.name, seen_at = now(),
     -- Knocking again after a long silence is asking again: back on top.
-    asked_at = CASE WHEN w.seen_at < now() - interval '1 minute' THEN now() ELSE w.asked_at END
-RETURNING state, (asked_at = seen_at)::boolean AS fresh
+    asked_at = CASE WHEN w.seen_at < now() - interval '1 minute' THEN now() ELSE w.asked_at END,
+    told = w.told AND w.seen_at >= now() - interval '1 minute'
+RETURNING state, (asked_at = seen_at)::boolean AS fresh, told
 `
 
 type TalkMeetingKnockParams struct {
@@ -466,6 +467,7 @@ type TalkMeetingKnockParams struct {
 type TalkMeetingKnockRow struct {
 	State string
 	Fresh bool
+	Told  bool
 }
 
 // A visitor knocking: their row (a first knock waits), its name and when
@@ -474,7 +476,7 @@ type TalkMeetingKnockRow struct {
 func (q *Queries) TalkMeetingKnock(ctx context.Context, arg TalkMeetingKnockParams) (TalkMeetingKnockRow, error) {
 	row := q.db.QueryRow(ctx, talkMeetingKnock, arg.RoomID, arg.Who, arg.Name)
 	var i TalkMeetingKnockRow
-	err := row.Scan(&i.State, &i.Fresh)
+	err := row.Scan(&i.State, &i.Fresh, &i.Told)
 	return i, err
 }
 
@@ -507,6 +509,28 @@ func (q *Queries) TalkMeetingRecording(ctx context.Context, arg TalkMeetingRecor
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const talkMeetingTell = `-- name: TalkMeetingTell :execrows
+UPDATE talk_meeting_waits w SET told = true
+WHERE w.room_id = $1 AND w.who = $2 AND w.state = 'waiting' AND NOT w.told
+  AND NOT EXISTS (SELECT 1 FROM talk_meeting_waits o WHERE o.room_id = w.room_id AND o.told
+    AND o.state = 'waiting' AND o.seen_at > now() - interval '20 seconds')
+`
+
+type TalkMeetingTellParams struct {
+	RoomID int64
+	Who    int64
+}
+
+// The organiser is to be notified of this visitor: marked, unless they
+// were already told of someone who still waits. No row: they were.
+func (q *Queries) TalkMeetingTell(ctx context.Context, arg TalkMeetingTellParams) (int64, error) {
+	result, err := q.db.Exec(ctx, talkMeetingTell, arg.RoomID, arg.Who)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const talkMeetingUntil = `-- name: TalkMeetingUntil :one

@@ -5,7 +5,8 @@
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ConnectionQuality, Track, type Participant, type RemoteTrack, type VideoTrack as LkVideo } from 'livekit-client'
 import { handheld } from '../../../lib/viewport'
-import { Icon, type IconName } from '../../../ui/icons'
+import type { IconName } from '../../../ui/icons'
+import { LineIcon as Icon } from '../../../ui/lineIcons'
 import { Avatar } from '../../../ui/ui'
 import * as live from './live'
 import './live.css'
@@ -14,6 +15,8 @@ import './live.css'
 // loaded on the first press. The large grid's pages are one too.
 const Devices = lazy(() => import('./Devices'))
 const Pages = lazy(() => import('./Pages'))
+// Mini: the call in a corner, for a chat's call that was made small.
+const Mini = lazy(() => import('./Mini'))
 // Extras: the whiteboard and breakout rooms (Extras.tsx), their own chunk
 // once the call is on.
 const Extras = lazy(() => import('./Extras'))
@@ -45,20 +48,11 @@ export default function LiveView({ full, tools, aside }: { full: boolean; tools?
     : l.waitingFor ? `Waiting for ${l.waitingFor} to reconnect` : waiting ? 'Calling' : ''
   // The arrow beside the microphone and the camera, on computers.
   const arrow = (kind: string) => !handheld() && <Ctl icon="chevronDown" label={`Choose ${kind}`} onClick={() => setDevices(kind)} />
-  if (!full) {
-    return (
-      <div className="call-mini" data-surface="card" role="region" aria-label={`Call: ${title}`}>
-        <Stage tiles={tiles} grid={false} mini />
-        <div className="call-mini-bar">
-          <span className="call-mini-title">{status || title}</span>
-          <Ctl icon={l.mic ? 'micOn' : 'micOff'} label={l.mic ? 'Mute' : 'Unmute'} on={!l.mic} onClick={live.toggleMic} />
-          <Ctl icon="expand" label="Open the call" onClick={() => live.setFull(true)} />
-          <Ctl icon="hangUp" label="Leave" danger onClick={live.hangUp} />
-        </div>
-      </div>
-    )
-  }
-  return (
+  // The others' sound goes on whichever view is shown, from the same
+  // elements: only the full view had it, and a call made small was silent.
+  const sounds = room && [...room.remoteParticipants.values()].map((p) => <Sounds key={p.identity} p={p} />)
+  if (!full) return <>{sounds}<Suspense><Mini l={l} status={status} /></Suspense></>
+  return <>{sounds}
     <div className="call-full" role="dialog" aria-modal="true" aria-label={`Call: ${title}`}>
       <header className="call-top">
         <span className="call-title">{title}</span>
@@ -84,10 +78,9 @@ export default function LiveView({ full, tools, aside }: { full: boolean; tools?
         <Ctl big icon="hangUp" label="Leave" danger onClick={live.hangUp} />
       </footer>
       {aside}
-      {room && [...room.remoteParticipants.values()].map((p) => <Sounds key={p.identity} p={p} />)}
       {devices !== null && <Suspense><Devices first={devices} onClose={() => setDevices(null)} /></Suspense>}
     </div>
-  )
+  </>
 }
 
 // Ctl is one round control. Its action may be async (live.ts's): the
@@ -110,7 +103,7 @@ type Tile = live.Tile
 // screen, else the latest to speak, else the first other person) large
 // and the rest in a strip. A grid larger than a page goes in pages, the
 // one speaking always on the first (live.gridPage).
-function Stage({ tiles, grid, mini }: { tiles: Tile[]; grid: boolean; mini?: boolean }) {
+export function Stage({ tiles, grid, mini }: { tiles: Tile[]; grid: boolean; mini?: boolean }) {
   const main = live.mainOf(tiles)
   if (!main) return <div className="call-stage" />
   if (mini) return <div className="call-stage mini"><TileView t={main} /></div>

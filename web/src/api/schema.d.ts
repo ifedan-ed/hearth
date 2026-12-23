@@ -17760,6 +17760,7 @@ export interface components {
             /** Format: int64 */
             step: number;
             talkMeeting?: boolean;
+            visitorsWait?: boolean;
             weekly: components["schemas"]["ApptSpan"][][];
             zone: string;
         };

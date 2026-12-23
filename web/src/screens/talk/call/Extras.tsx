@@ -10,7 +10,7 @@
 // extras.css), so LiveView carries nothing of it.
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { Icon } from '../../../ui/icons'
+import { LineIcon as Icon } from '../../../ui/lineIcons'
 import { IconButton } from '../../../ui/ui'
 import * as board from './board'
 import * as bo from './breakouts'

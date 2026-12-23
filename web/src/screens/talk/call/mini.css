@@ -1,0 +1,16 @@
+/* The small call, in a corner while the person reads elsewhere: above
+   the height of a composer or an editor's bar, so a chat's Send stays
+   free. */
+.call-mini {
+  position: fixed; z-index: 65; right: max(16px, var(--safe-right)); bottom: calc(96px + var(--safe-bottom) + var(--kb));
+  width: 280px; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--media-bg); color: var(--on-colour); border-radius: var(--radius-lg); box-shadow: var(--shadow-28);
+}
+.call-stage.mini { height: 158px; padding: 0; flex: none; }
+.call-stage.mini .call-tile { border-radius: 0; }
+.call-mini-bar { display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px; }
+.call-mini-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-300); }
+@media (max-width: 720px) {
+  .call-mini { width: 200px; }
+  .call-stage.mini { height: 112px; }
+}

@@ -24,10 +24,11 @@ import { connect, disconnect, on } from '../../lib/events'
 import { useUsable } from '../../lib/usable'
 import { handheld } from '../../lib/viewport'
 import { Icon } from '../../ui/icons'
+import { LineIcon } from '../../ui/lineIcons'
 import { Button, ErrorText, Field, Loading, Switch } from '../../ui/ui'
 import { Brand } from '../Brand'
 import { chime } from '../shared/chime'
-import { meetingPage, providerName } from '../shared/providers'
+import { holdsVisitors, meetingPage, providerName } from '../shared/providers'
 import { resumable, type Resume } from '../talk/call/resume'
 import type { Capture } from './capture'
 import './meet.css'
@@ -501,7 +502,7 @@ export default function Meeting({ token }: { token: string }) {
     <Frame>
       <div className="meet-card">
         {!inCall && waiting.length > 0 && <Lobby base={base} waiting={waiting} onChange={update} first />}
-        <span className="meet-icon"><Icon name="video" size={28} /></span>
+        <span className="meet-icon"><LineIcon name="video" size={28} /></span>
         <h1>{view.title}</h1>
         <p className="meet-when">{whenText(view)}</p>
         {view.organiser && <p className="meet-muted">Organised by {view.organiser}</p>}
@@ -668,7 +669,7 @@ function ChatButton({ open, unread, onClick }: { open: boolean; unread: number; 
   return (
     <span className="call-ctl-badged">
       <button type="button" className={`call-ctl big${open ? ' active' : ''}`} aria-label={label} title={label} aria-pressed={open || undefined} onClick={onClick}>
-        <Icon name="chat" size={24} />
+        <LineIcon name="chat" size={24} />
       </button>
       {unread > 0 && !open && <span className="call-badge" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}
     </span>
@@ -712,7 +713,8 @@ function local(iso: string): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
-// Door is the organiser's "Let people in directly", under Start.
+// Door is the organiser's "Let people in directly", under Start, and what
+// that means now, where nothing but Hearth decides who comes in.
 function Door({ base, view, onChange }: { base: string; view: View; onChange: (v: View) => void }) {
   const [error, setError] = useState<unknown>(null)
   const door = async (open: boolean) => {
@@ -727,6 +729,7 @@ function Door({ base, view, onChange }: { base: string; view: View; onChange: (v
         <span>Let people in directly</span>
         <Switch label="Let people in directly" checked={view.door} onChange={(v) => void door(v)} />
       </div>
+      {holdsVisitors(view.provider) && <p className="meet-muted meet-door-now" role="status">{view.door ? 'People with the link come straight in' : 'People wait until you let them in'}</p>}
       <ErrorText error={error} />
     </>
   )

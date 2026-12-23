@@ -48,6 +48,7 @@ import { currentBoot } from '../../../lib/boot'
 import { holdPage } from '../../../lib/stale'
 import type { Call, TalkEvent } from '../store'
 import { e2eeWorker } from './e2ee'
+import { picks } from './picks'
 import { remember, resumable, type Resume } from './resume'
 import { arrange, mainOf } from './stage'
 import { POLL_MS, StallWatch } from './stall'
@@ -98,9 +99,9 @@ export type Way = {
 }
 
 // Start is a call's beginning as chosen before it: the microphone and
-// camera on or off, those already open (the call takes them over and lets
-// go of them when it ends), and the devices picked.
-export type Start = { mic: boolean; camera: boolean; tracks: MediaStreamTrack[]; devices: Partial<Record<MediaDeviceKind, string>> }
+// camera on or off, and those already open (the call takes them over and
+// lets go of them when it ends).
+export type Start = { mic: boolean; camera: boolean; tracks: MediaStreamTrack[] }
 
 // LayerPatch is what a call tells its page's layer (index.ts's state).
 export type LayerPatch = { live?: boolean; full?: boolean; inCall?: number }
@@ -201,10 +202,12 @@ function letGo(source: Track.Source) {
   given.get(source)?.stop()
   given.delete(source)
 }
-// Only explicit, successful selections for this call. Device identifiers
-// never go into the tab's reload record, and into a call only by its Start.
+// The devices this call uses: the ones the person last chose in this
+// browser (picks.ts), then what they choose during it.
 const chosen = new Map<MediaDeviceKind, string>()
 const choosing = new Map<MediaDeviceKind, Promise<boolean>>()
+// choices: which of them are there, asked as the call begins.
+let choices: ReturnType<typeof availableChoices> | null = null
 let keys: CallKeys | null = null
 let noAnswer: ReturnType<typeof setTimeout> | undefined
 // alone: in a direct chat's call, the other person's side went (a reload,
@@ -369,7 +372,13 @@ export async function enterBy(room: number, video: boolean, by: Way, call?: Call
   want.mic = by.restore ? by.restore.mic === true : by.start?.mic ?? true
   want.camera = by.restore ? by.restore.camera === true : by.start?.camera ?? video
   for (const t of by.start?.tracks ?? []) given.set(sourceOf(t.kind === 'audio' ? 'mic' : 'camera'), t)
-  for (const [kind, id] of Object.entries(by.start?.devices ?? {})) if (id && id !== 'default') chosen.set(kind as MediaDeviceKind, id)
+  const last = picks()
+  for (const kind of ['audioinput', 'videoinput', 'audiooutput'] as const) {
+    const id = last[kind]
+    if (id && id !== 'default') chosen.set(kind, id)
+  }
+  // Asked for beside the ticket, so the call waits no longer for it.
+  choices = chosen.size ? availableChoices() : null
   live = { phase: 'connecting', room, title: by.title, mini: by.mini, video, encrypted: false, ...want, screen: false, hand: false,
     grid: false, page: 0, facing: 'user', unread: 0, reconnecting: false, stalled: false, weak: false, muteAudio: false, part: 0, split: false, since: Date.now(), version: 0 }
   if (call) setLayer({ inCall: call.id })
@@ -599,7 +608,9 @@ async function loadKey(by: Way, c: Call, first?: () => Promise<Key>) {
 async function open(j: Joining, first: (() => Promise<Key>) | null, kept: Kept) {
   const by = way
   if (!by) return
-  const choice = chosen.size ? await availableChoices() : {}
+  const asked = choices ?? (chosen.size ? availableChoices() : {})
+  choices = null
+  const choice = await asked
   if (way !== by) return
   while ((first || by.talk) && live?.call && callKeyNow?.seq !== live.call.keySeq) {
     await loadKey(by, live.call, first && j.call.keySeq === live.call.keySeq ? first : undefined)

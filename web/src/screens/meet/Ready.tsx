@@ -6,7 +6,8 @@
 // wait for it.
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Icon, type IconName } from '../../ui/icons'
+import type { IconName } from '../../ui/icons'
+import { LineIcon as Icon } from '../../ui/lineIcons'
 import { Avatar, Button } from '../../ui/ui'
 import { testSound } from '../talk/call/hear'
 import Level from '../talk/call/Level'

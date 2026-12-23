@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"html/template"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,7 +42,7 @@ func (s *Service) Preview(ctx context.Context, u pim.User, draft, step, language
 	if err := json.Unmarshal([]byte(draft), &in); err != nil {
 		return "", fault.Invalid("draft", "The page could not be read")
 	}
-	ways := in.Rules.Meet
+	ways, waits := in.Rules.Meet, in.Rules.VisitorsWait
 	in.Rules = in.Rules.with(Way{})
 	if err := in.Rules.Check(); err != nil {
 		return "", err
@@ -58,7 +59,7 @@ func (s *Service) Preview(ctx context.Context, u pim.User, draft, step, language
 			ways[i].Phone = "+44 20 7946 0000"
 		}
 	}
-	in.Rules.Meet = ways
+	in.Rules.Meet, in.Rules.VisitorsWait = ways, waits && slices.ContainsFunc(ways, Way.holds)
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
 		title = "Booking page"

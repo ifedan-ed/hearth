@@ -200,10 +200,9 @@ export class Capture {
   // take hands what is open to the call and ends this.
   take(): Start {
     const { mic, camera } = this.state
-    const { audioinput, videoinput, audiooutput } = picks()
     this.closed = true
     this.stop()
-    return { mic: mic.on, camera: camera.on, tracks: [mic.track, camera.track].filter((t) => !!t), devices: { audioinput, videoinput, audiooutput } }
+    return { mic: mic.on, camera: camera.on, tracks: [mic.track, camera.track].filter((t) => !!t) }
   }
 
   // release lets go of both devices (the page goes, or the person leaves it).

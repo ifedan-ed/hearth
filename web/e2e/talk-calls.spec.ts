@@ -264,6 +264,9 @@ test('calls: a video call, encrypted end to end, both ways', async ({ baseURL },
   await ben.page.getByRole('listitem').filter({ hasText: adaName }).click()
   await expect(ben.page.getByRole('status', { name: 'Video call going on' })).toContainText('You')
   await expect(ben.page.getByRole('region', { name: `Call: ${adaName}` })).toBeVisible()
+  // Small, the call is still heard.
+  await adaCall.getByRole('button', { name: 'Unmute' }).click()
+  await expect.poll(() => soundLevel(ben.page), { timeout: 15_000 }).toBeGreaterThan(0.01)
   await shot(ben.page, info, 'c4-small-call')
 
   // Ada leaves: in a direct chat that ends the call for Ben too, and the

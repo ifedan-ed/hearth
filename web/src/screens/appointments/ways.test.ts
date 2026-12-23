@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { newRules, type Rules } from './aapi'
-import { draft, move, readWays, rowKey, rowsOf, withServices, writeWays } from './ways'
+import { draft, holds, move, readWays, rowKey, rowsOf, withServices, writeWays } from './ways'
 
 const base = newRules('UTC', [1])
 const id = 'A'.repeat(43)
@@ -30,6 +30,15 @@ describe('ways to meet', () => {
     expect(out).toMatchObject({ talkMeeting: false, location: '', link: '' })
     expect(readWays(out)).toEqual(out.meet)
     expect(rowsOf(out).filter((x) => x.on)).toHaveLength(3)
+  })
+
+  it('offers waiting only where Hearth holds the visitors, and tells the preview', () => {
+    const conference = (provider: string) => ({ kind: 'conference' as const, provider })
+    expect([{ kind: 'talk' as const }, { kind: 'plugnmeet' as const }, conference('jitsi')].every(holds)).toBe(true)
+    expect([{ kind: 'place' as const }, { kind: 'link' as const }, ...['zoom', 'google_meet', 'teams', 'webex', 'bigbluebutton'].map(conference)].some(holds)).toBe(false)
+    const rules: Rules = { ...base, talkMeeting: true, visitorsWait: true }
+    expect(writeWays(rules, rowsOf(rules)).visitorsWait).toBe(true)
+    expect(JSON.parse(draft('Clinic', rules, rowsOf(rules))).rules.visitorsWait).toBe(true)
   })
 
   it('keeps links, numbers and accounts out of the preview, and it short', () => {

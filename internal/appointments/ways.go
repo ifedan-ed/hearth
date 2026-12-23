@@ -20,6 +20,7 @@ package appointments
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -62,6 +63,15 @@ func (w Way) key() string {
 	return w.Kind
 }
 
+// holds: Hearth itself keeps this meeting's visitors waiting or lets them
+// in (internal/talk lobby.go). The others have a waiting room of their own
+// that decides: Hearth asks BigBlueButton to have a moderator admit each
+// guest, and Google Meet, Zoom, Teams and Webex follow the owner's
+// settings there.
+func (w Way) holds() bool {
+	return w.Kind == wayTalk || w.Kind == wayPlugNmeet || w.Kind == wayConference && w.Provider == jitsiMeet
+}
+
 // Ways are the ways the page offers, in the owner's order; none for a
 // page that says nothing about where to meet.
 func (r Rules) Ways() []Way {
@@ -97,6 +107,7 @@ func (r Rules) with(w Way) Rules {
 	r.Location, r.Link, r.callMe = w.Location, "", ""
 	r.TalkMeeting, r.PlugNmeet, r.PlugNmeetRecording, r.Callback = false, false, false, false
 	r.ConferenceProvider, r.ConferenceConnectionID = "", ""
+	r.VisitorsWait = r.VisitorsWait && w.holds()
 	switch w.Kind {
 	case wayCall:
 		r.Callback, r.Location = true, ""
@@ -133,13 +144,22 @@ func (r *Rules) repeatFirst() {
 	if first.callMe != "" {
 		first.Location = "Phone call"
 	}
-	first.Meet, first.callMe = r.Meet, ""
+	first.Meet, first.callMe, first.VisitorsWait = r.Meet, "", r.VisitorsWait
 	*r = first
 }
 
 // checkMeet refuses ways to meet that cannot be used, and settles which
 // fields say them.
 func (r *Rules) checkMeet() error {
+	if err := r.settleMeet(); err != nil {
+		return err
+	}
+	// Nothing hidden is stored: waiting only where Hearth holds visitors.
+	r.VisitorsWait = r.VisitorsWait && slices.ContainsFunc(r.Ways(), Way.holds)
+	return nil
+}
+
+func (r *Rules) settleMeet() error {
 	if len(r.Meet) > 0 {
 		// A program that does not know Meet sends it back untouched with
 		// its own change in the older fields: the change counts. Ones that
@@ -297,8 +317,9 @@ func (w Way) choice(owner string) string {
 }
 
 // note is what the booker should know about a way before booking: never
-// the link or the number, which are for those who have booked.
-func (w Way) note(owner string) string {
+// the link or the number, which are for those who have booked. waits: the
+// page's VisitorsWait.
+func (w Way) note(owner string, waits bool) string {
 	switch w.Kind {
 	case wayPlace:
 		return w.Location
@@ -313,6 +334,9 @@ func (w Way) note(owner string) string {
 	}
 	if w.Recording {
 		note += ". The meeting may be recorded"
+	}
+	if waits && w.holds() {
+		note += ". You wait at the link until " + owner + " lets you in"
 	}
 	return note
 }

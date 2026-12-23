@@ -146,7 +146,9 @@ type view struct {
 	Calendars          []link
 	Cancelled, Confirm bool
 	// Recorded: the booked meeting may be recorded.
-	Recorded             bool
+	Recorded bool
+	// Waits: the booker waits at the link until the owner lets them in.
+	Waits                bool
 	CancelURL, Self, ICS string
 	Move, AskCancel      string
 	Again                string
@@ -339,7 +341,7 @@ func (s *Service) serveBooking(w http.ResponseWriter, r *http.Request) {
 		s.message(w, r, http.StatusNotFound, "Not found", "This booking link is not valid.")
 		return
 	}
-	o = s.recorded(ctx, o, b)
+	o = s.asMeeting(ctx, o, b)
 	v := visitorOf(r, b.Zone)
 	self := "/p/booking/" + tok
 	d := s.bookingView(ctx, o, b, v)
@@ -359,7 +361,7 @@ func (s *Service) serveBooking(w http.ResponseWriter, r *http.Request) {
 		m, closed, err := s.bookingInvitation(ctx, s.q, b)
 		if closed {
 			d.Link, d.LinkHost, d.Calendars = "", "", s.webCalendars(o, b, "", "")
-			d.Recorded = false
+			d.Recorded, d.Waits = false, false
 			d.LinkNote = "The video invitation is closed. You can still cancel this booking."
 		} else if err == nil && o.bookable() && s.canMoveInvitation(ctx, s.q, b, m) {
 			d.Move = v.with("/p/book/"+o.page.Slug, url.Values{"r": {tok}})
@@ -374,7 +376,7 @@ func (s *Service) bookingView(ctx context.Context, o offer, b store.ApptBooking,
 	d := view{Title: b.Title, Owner: ownerName(o.owner), Heading: b.Title, Step: "done", When: v.shown(b.StartsAt, b.EndsAt),
 		Facts:    append([]fact{{"clock", durationText(int(b.EndsAt.Sub(b.StartsAt) / time.Minute))}}, wayFacts(o.rules)...),
 		Location: o.rules.Location, Link: s.joinLink(o, b), Cancelled: b.Status != "booked"}
-	d.Name, d.Email, d.Recorded = b.Name, b.Email, o.rules.PlugNmeetRecording
+	d.Name, d.Email, d.Recorded, d.Waits = b.Name, b.Email, o.rules.PlugNmeetRecording, o.rules.VisitorsWait
 	if d.Cancelled {
 		d.Link = ""
 		return d

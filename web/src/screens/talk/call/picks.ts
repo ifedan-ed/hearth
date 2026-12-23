@@ -1,6 +1,6 @@
 // What a person last chose for a call in this browser: the microphone,
-// camera and speaker, and whether a meeting starts with the microphone
-// and the camera on (screens/meet/ready.ts, Devices.tsx). Kept in
+// camera and speaker, for every call, and whether a meeting starts with the
+// microphone and the camera on (screens/meet/capture.ts, Devices.tsx). Kept in
 // localStorage: a device's id means something only in the browser that
 // gave it. A module of its own, without LiveKit, so a meeting's page can
 // read it before the call is loaded.

@@ -2886,6 +2886,7 @@ type TalkMeetingWait struct {
 	State   string
 	AskedAt time.Time
 	SeenAt  time.Time
+	Told    bool
 }
 
 type TalkMember struct {

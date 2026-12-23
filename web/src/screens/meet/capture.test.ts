@@ -160,7 +160,7 @@ it('hands its tracks to the call, and closing after that leaves them alone', asy
   await capture.start(false)
   const start = capture.take()
   capture.close()
-  expect(start).toMatchObject({ mic: true, camera: true, devices: { audioinput: 'headset' } })
+  expect(start).toMatchObject({ mic: true, camera: true })
   expect(start.tracks).toHaveLength(2)
   expect(start.tracks.every((t) => t.readyState === 'live')).toBe(true)
 })

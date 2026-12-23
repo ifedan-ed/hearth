@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -438,9 +439,10 @@ func (o offer) forBooking(b store.ApptBooking) offer {
 	if b.BookedLink != nil {
 		o.rules.Link = *b.BookedLink
 	}
-	// Whether it may be recorded is the meeting's own (recorded), not what
-	// the page allows now.
+	// Whether it may be recorded and whether the booker waits are the
+	// meeting's own (asMeeting), not what the page says now.
 	o.rules.PlugNmeet, o.rules.PlugNmeetRecording = b.PlugnmeetConnectionID != nil, false
+	o.rules.VisitorsWait = false
 	o.rules.ConferenceProvider, o.rules.ConferenceConnectionID = bookingConference(b)
 	o.rules.TalkMeeting = b.Meeting != nil && !o.rules.PlugNmeet && o.rules.ConferenceProvider == ""
 	if b.Meeting != nil {
@@ -465,17 +467,20 @@ func (o offer) forBooking(b store.ApptBooking) offer {
 	return o
 }
 
-// recorded is a booking's offer that also says whether its plugNmeet
-// meeting may be recorded, for the pages that tell the booker.
-func (s *Service) recorded(ctx context.Context, o offer, b store.ApptBooking) offer {
-	if !o.rules.PlugNmeet || b.Meeting == nil || b.Status != "booked" {
+// asMeeting is a booking's offer that also says what its meeting says now,
+// for the pages that tell the booker: whether it may be recorded
+// (plugNmeet), and whether they wait until the owner lets them in.
+func (s *Service) asMeeting(ctx context.Context, o offer, b store.ApptBooking) offer {
+	if b.Meeting == nil || b.Status != "booked" {
 		return o
 	}
 	m, err := s.q.TalkMeetingByToken(ctx, *b.Meeting)
 	if err != nil && !errors.Is(err, errNoRows) {
 		s.log.WarnContext(ctx, "booking's meeting not read", "booking", b.ID, "err", err)
 	}
-	o.rules.PlugNmeetRecording = err == nil && m.EndedAt == nil && m.PlugnmeetRecording
+	open := err == nil && m.EndedAt == nil
+	o.rules.PlugNmeetRecording = open && o.rules.PlugNmeet && m.PlugnmeetRecording
+	o.rules.VisitorsWait = open && !m.OpenDoor && slices.ContainsFunc(o.rules.Ways(), Way.holds)
 	return o
 }
 

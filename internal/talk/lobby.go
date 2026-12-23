@@ -85,7 +85,8 @@ func lobbyOf(ctx context.Context, q *store.Queries, m store.TalkMeetingByTokenRo
 
 // knock is the visitor asking to come in: nil once they may (straight in
 // or let in), ErrLobby while they wait, ErrTurnedAway when refused. A
-// first knock (or one after a long silence) tells those in the call.
+// first knock (or one after a long silence) tells those in the call, and
+// any knock the organiser when nobody there can let them in.
 func (s *Service) knock(ctx context.Context, q *store.Queries, m store.TalkMeetingByTokenRow, v Visitor) error {
 	if m.OpenDoor || invited(m, v) {
 		return nil
@@ -100,24 +101,39 @@ func (s *Service) knock(ctx context.Context, q *store.Queries, m store.TalkMeeti
 	case LobbyRefused:
 		return ErrTurnedAway
 	}
-	if k.Fresh {
-		if !s.tellLobby(ctx, q, *m.RoomID) {
-			s.tellOrganiser(ctx, q, m, v)
-			s.tellInPlugNmeet(ctx, m, v.Name)
-		}
+	nudged := k.Fresh && s.tellLobby(ctx, q, *m.RoomID)
+	if !k.Told && !s.heardInside(ctx, q, m) {
+		s.tellOrganiser(ctx, q, m, v)
+	}
+	if k.Fresh && !nudged {
+		s.tellInPlugNmeet(ctx, m, v.Name)
 	}
 	return ErrLobby
 }
 
-// tellOrganiser notifies the organiser that someone waits, when nobody is
-// in a call of Talk's to hear the knock: they are not there yet, or inside
-// another service's meeting, whose page does not show Hearth's lobby. Once
-// while anyone waits, and read when they are let in or turned away.
+// heardInside: someone who may let people in is in the meeting's Talk
+// call, where their page shows who waits. A guest there cannot, whoever
+// else has the page open. One whose browser went away is in the call for
+// LiveKit a little longer: every knock asks again, so that only delays the
+// notification.
+func (s *Service) heardInside(ctx context.Context, q *store.Queries, m store.TalkMeetingByTokenRow) bool {
+	if s.d.LiveKit == nil {
+		return false
+	}
+	c, err := q.TalkLiveCall(ctx, *m.RoomID)
+	return err == nil && slices.ContainsFunc(c.People, func(id int64) bool { return id > 0 && invited(m, Visitor{User: id}) })
+}
+
+// tellOrganiser notifies the organiser that someone waits, when nobody who
+// may let them in is in a call of Talk's to see it: they are not there, or
+// inside another service's meeting, whose page does not show Hearth's
+// lobby. Once while anyone waits, and read when they are let in or turned
+// away.
 func (s *Service) tellOrganiser(ctx context.Context, q *store.Queries, m store.TalkMeetingByTokenRow, v Visitor) {
 	if s.d.Notify == nil {
 		return
 	}
-	if w, err := waiting(ctx, q, *m.RoomID); err != nil || len(w) != 1 {
+	if n, err := q.TalkMeetingTell(ctx, store.TalkMeetingTellParams{RoomID: *m.RoomID, Who: v.identity()}); err != nil || n == 0 {
 		return
 	}
 	announce, err := s.d.Notify.Notify(ctx, nil, m.OwnerID, notifications.KindCalendar, v.Name+" is waiting to join "+m.Title, meetingPath(m))

@@ -19,7 +19,7 @@ import { aapi, dayName, minutesText, newRules, weekOrder, type Collection, type 
 import { Preview } from './Preview'
 import { zoneLabel, type DisplayZone } from './time'
 import { Ways } from './Ways'
-import { draft, readWays, rowKey, rowsOf, wayName, withServices, writeWays, type Row } from './ways'
+import { draft, holds, readWays, rowKey, rowsOf, wayName, withServices, writeWays, type Row } from './ways'
 
 const lengths = [15, 20, 30, 45, 60, 90, 120]
 const buffers = [0, 5, 10, 15, 20, 30, 45, 60]
@@ -170,6 +170,9 @@ function BookingForm({ id, page, zone, fallback, calendars, talkOn, plugOn, reco
         <fieldset disabled={busy} className="card stack" aria-label="How to meet" data-surface="card">
           <h2 className="section-title">How to meet</h2>
           <Ways rows={rows} onChange={setRows} services={services} problem={problem} offered={offered} recorder={recordOn} had={(r) => openedRows.some((x) => x.on && rowKey(x.way) === rowKey(r.way))} />
+          {rows.some((r) => r.on && holds(r.way)) && (
+            <label className="check-row"><Switch checked={!!rules.visitorsWait} onChange={(v) => setRules({ visitorsWait: v || undefined })} label="Visitors wait until I let them in" /> Visitors wait until I let them in</label>
+          )}
           {unavailable && !services.loading && <p className="muted" role="status">Untick what is unavailable, or turn off Taking bookings, to save this page.</p>}
         </fieldset>
 

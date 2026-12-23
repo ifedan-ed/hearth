@@ -46,6 +46,11 @@ type Rules struct {
 	// configured BigBlueButton or Jitsi Meet server. Only the owner sees the binding.
 	ConferenceProvider     string `json:"conferenceProvider,omitempty" enum:"google_meet,zoom,teams,webex,bigbluebutton,jitsi"`
 	ConferenceConnectionID string `json:"conferenceConnectionId,omitempty" maxLength:"64"`
+	// VisitorsWait: whoever books waits at the meeting's link until the
+	// owner lets them in; off, they come straight in. Only for the meetings
+	// whose visitors Hearth holds itself (Way.holds). Absent in pages made
+	// before it: off.
+	VisitorsWait bool `json:"visitorsWait,omitempty"`
 	// Callback: the owner calls the number supplied by the booker.
 	Callback bool `json:"callback,omitempty"`
 	// SplitName asks for a first and a last name in two fields. One name

@@ -243,8 +243,17 @@ RETURNING *;
 INSERT INTO talk_meeting_waits AS w (room_id, who, name) VALUES (@room_id, @who, @name)
 ON CONFLICT (room_id, who) DO UPDATE SET name = EXCLUDED.name, seen_at = now(),
     -- Knocking again after a long silence is asking again: back on top.
-    asked_at = CASE WHEN w.seen_at < now() - interval '1 minute' THEN now() ELSE w.asked_at END
-RETURNING state, (asked_at = seen_at)::boolean AS fresh;
+    asked_at = CASE WHEN w.seen_at < now() - interval '1 minute' THEN now() ELSE w.asked_at END,
+    told = w.told AND w.seen_at >= now() - interval '1 minute'
+RETURNING state, (asked_at = seen_at)::boolean AS fresh, told;
+
+-- The organiser is to be notified of this visitor: marked, unless they
+-- were already told of someone who still waits. No row: they were.
+-- name: TalkMeetingTell :execrows
+UPDATE talk_meeting_waits w SET told = true
+WHERE w.room_id = @room_id AND w.who = @who AND w.state = 'waiting' AND NOT w.told
+  AND NOT EXISTS (SELECT 1 FROM talk_meeting_waits o WHERE o.room_id = w.room_id AND o.told
+    AND o.state = 'waiting' AND o.seen_at > now() - interval '20 seconds');
 
 -- The visitor's decision, if they ever knocked.
 -- name: TalkMeetingWaitState :one

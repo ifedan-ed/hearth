@@ -356,3 +356,56 @@ test('the calendar event of a booking has the same link in the same state', asyn
   // The browser itself reports the refused request.
   expect(policy.filter((m) => !m.includes('404'))).toEqual([])
 })
+
+test('visitors wait or come straight in, as the booking page says', async ({ page, browser, baseURL }, info) => {
+  const { a } = await owner(page, info, baseURL!)
+  test.skip(!(await a.call('GET', '/appointments/pages')).talkMeetings, 'this server does not make these meetings')
+  const policy = watchPolicy(page)
+  await page.goto('/appointments/pages/new')
+  await page.getByLabel('Name', { exact: true }).fill('Consultation')
+  const meet = page.getByRole('group', { name: 'How to meet' })
+  const wait = meet.getByRole('switch', { name: 'Visitors wait until I let them in' })
+  // Only for meetings whose visitors Hearth holds.
+  await way(page, 'In person').check()
+  await meet.getByLabel('Location').fill('Room 4')
+  await expect(wait).toHaveCount(0)
+  await way(page, 'In person').uncheck()
+  await way(page, 'Hearth Talk').check()
+  await expect(wait).toHaveAttribute('aria-checked', 'false')
+  await wait.click()
+  await wait.scrollIntoViewIfNeeded()
+  await shotThemes(page, info, 'bookings-wait-1-editor')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.locator('.appt-card').filter({ hasText: 'Consultation' })).toBeVisible()
+  const pg = (await a.call('GET', '/appointments/pages')).pages[0]
+  expect(pg.rules.visitorsWait).toBe(true)
+
+  // The visitor reads it before booking and after.
+  const ctx = await browser.newContext({ baseURL, timezoneId: 'UTC', viewport: page.viewportSize() })
+  const guest = await ctx.newPage()
+  await guest.goto(pg.url)
+  await expect(guest.getByText('You wait at the link until the organiser lets you in')).toBeVisible()
+  await shotThemes(guest, info, 'bookings-wait-2-public')
+  await pickTime(guest)
+  await guest.getByLabel('Name').fill('Sam Okafor')
+  await guest.getByLabel('Email').fill('sam@hearth.test')
+  await guest.getByRole('button', { name: 'Book' }).click()
+  await expect(guest.getByText('You wait at the link until Alex Morgan lets you in')).toBeVisible()
+  await shotThemes(guest, info, 'bookings-wait-3-booked')
+
+  // The meeting's page says how it is now, and changes with the switch.
+  const [booked] = (await a.call('GET', '/appointments/bookings')).bookings
+  await page.goto(`/meet/${booked.meeting}`)
+  const door = page.getByRole('switch', { name: 'Let people in directly' })
+  await expect(door).toHaveAttribute('aria-checked', 'false')
+  await expect(page.getByText('People wait until you let them in')).toBeVisible()
+  await door.scrollIntoViewIfNeeded()
+  await shotThemes(page, info, 'bookings-wait-4-meeting')
+  await door.click()
+  await expect(page.getByText('People with the link come straight in')).toBeVisible()
+  await guest.reload()
+  await expect(guest.getByText(/You wait at the link/)).toHaveCount(0)
+  await ctx.close()
+  await a.dispose()
+  expect(policy).toEqual([])
+})
